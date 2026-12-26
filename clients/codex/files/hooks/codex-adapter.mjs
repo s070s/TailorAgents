@@ -6,7 +6,8 @@
 //                  pre-bash.js as a PowerShell command (then the quick sweep's throttle, see preShell), run from its workdir when the input
 //                  names one (after pre-read.js checked another folder than the session's); a shell other than
 //                  PowerShell, an apply_patch through the shell whose patch is not in the command or sits in an expanding
-//                  string with $ or a backtick (apply_patch as a word of rg, grep or git log/show/commit is no call),
+//                  string with $ or a backtick or names a relative path after a folder change (apply_patch as a word
+//                  of rg, grep or git log/show/commit is no call),
 //                  and js_repl (code no guard reads) are refused;
 //                  apply_patch (tool_input.command = the patch text) goes to pre-edit-write.js once per patched file;
 //                  the read tools, MCP tools and any tool this file does not know go to pre-read.js with their input as
@@ -359,6 +360,9 @@ const EXPANDING_PATCH_REFUSAL = 'hook codex-adapter: this apply_patch text is in
   + 'heredoc with an unquoted delimiter) and holds $ or a backtick, which the shell replaces before apply_patch reads it, '
   + "so the files it changes cannot be checked, and it was not run. Use: @'...'@ (single-quoted here-string) or the "
   + 'apply_patch tool';
+const MOVED_PATCH_REFUSAL = 'hook codex-adapter: this command changes the folder before apply_patch and the patch names a file by '
+  + 'a relative path, so the files it changes cannot be checked, and it was not run. Use: the apply_patch tool, or absolute '
+  + 'paths in the patch';
 
 // apply_patch run through the shell (Codex intercepts it as a command name, and an apply_patch program can run it too);
 // a quote, bracket or separator before it counts, so wrappers such as pwsh -c 'apply_patch ...' are seen as well
@@ -380,6 +384,16 @@ const RUNS_PROGRAM_OPTION = /\s--pre\b/i;
 // what PowerShell (or a shell's heredoc) replaces in an expanding string: variables, subexpressions, escapes
 const EXPANSION_MARK = /[$`]/;
 const PATCH_END_LINE = '*** End Patch';
+// what changes the folder of a later command: a folder command as a word (cd.., cd\ and cd~ too, quoted or in a wrapper's
+// script), a drive on its own (D:), pwsh's -WorkingDirectory (-wd, -wo...) and .NET's current directory
+const FOLDER_CHANGE = new RegExp([
+  /(?:^|[\s;&|(){}"'`])(?:cd|chdir|sl|set-location|push-location|pushd|pop-location|popd)(?=$|[\s;&|(){}"'`.\\/~])/,
+  /(?:^|[;&|(){}"'\r\n])\s*[a-z]:(?=\s*(?:$|[;&|(){}"'\r\n]))/,
+  /\s--?(?:wd|wo[a-z]*)(?=[\s:=])/,
+  /CurrentDirectory/,
+].map(pattern => pattern.source).join('|'), 'i');
+// a path that names the same file from every folder: a drive or share path (from / on a system without drives)
+const isFixedPath = filePath => /^(?:[a-z]:[\\/]|[\\/]{2})/i.test(filePath) || (path.sep === '/' && filePath.startsWith('/'));
 
 // Where the statement that holds command[endIndex] starts. The text of a single-quoted string, a @'...'@ here-string
 // and a heredoc with a quoted delimiter is literal (a commit message with a line break or a bracket in it is one
@@ -448,6 +462,13 @@ function expandsPatchText(command) {
   return EXPANSION_MARK.test(command.slice(start, end === -1 ? command.length : end));
 }
 
+// True when the folder may have changed before the patch runs and the patch names a file (a move target too) relative
+// to it: the guards read such a name from the folder the call starts in.
+function patchesFromOtherFolder(command, patchText) {
+  if (!FOLDER_CHANGE.test(command.slice(0, command.indexOf(patch.PATCH_START)))) return false;
+  return patch.parsePatch(patchText).some(file => [file.filePath, ...file.moveTargets].some(name => !isFixedPath(name)));
+}
+
 // Codex cannot ask about a patch, so a patch that deletes a file is refused: Remove-Item as a plain command makes it ask
 // where a prompt rule covers that command (a path with spaces, quotes or other characters has no such form).
 function patchDeletion(patchText, directory) {
@@ -485,8 +506,8 @@ function checkWorkdir(directory, base) {
 }
 
 // A patch written through the shell (apply_patch <<'EOF') is checked like the apply_patch tool; apply_patch with no
-// patch text in the command is refused; a patch text that only appears in another command (rg "*** Begin Patch") is
-// left to pre-bash.
+// patch text in the command is refused, and so is one that names relative paths after a folder change; a patch text
+// that only appears in another command (rg "*** Begin Patch") is left to pre-bash.
 function checkShellPatch(command, base, directory) {
   const patchCalls = shellPatchCalls(command);
   const runsPatch = patchCalls > 0;
@@ -495,6 +516,7 @@ function checkShellPatch(command, base, directory) {
   if (runsPatch && expandsPatchText(command)) return deny(EXPANDING_PATCH_REFUSAL);
   const patchText = patch.patchTextOf(command);
   if (patchText === null) return runsPatch ? deny(SHELL_PATCH_NOT_INLINE) : null;
+  if (runsPatch && patchesFromOtherFolder(command, patchText)) return deny(MOVED_PATCH_REFUSAL);
   const edits = patch.editPayloads(patchText, directory);
   return edits.length > 0 || runsPatch ? checkEdits(edits, base, directory, patchText) : null;
 }

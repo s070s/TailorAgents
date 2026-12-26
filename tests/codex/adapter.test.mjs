@@ -380,6 +380,45 @@ test('pre-tool refuses an apply_patch call whose patch is not the one written ou
   assertAllowed(preTool('Bash', { command: `apply_patch @'\n${inline}'@` }));
 });
 
+test('pre-tool refuses a shell patch of relative paths after a folder change, and permission-request leaves it to the prompt', () => {
+  const guardFolder = TREE_DIR.replace(/\\/g, '/');
+  const relative = patchText('hooks.json');
+  const absolute = patchText(`${PROJECT_DIR.replace(/\\/g, '/')}/a.txt`);
+  const moved = ['*** Begin Patch', `*** Update File: ${PROJECT_DIR.replace(/\\/g, '/')}/a.txt`, '*** Move to: hooks.json', '@@', '-a', '+b', '*** End Patch', ''].join('\n');
+  const inline = text => `apply_patch @'\n${text}'@`;
+  const REFUSAL = 'changes the folder before apply_patch';
+  const denied = [
+    `cd ${guardFolder}; ${inline(relative)}`,
+    `cd ${guardFolder} && ${inline(relative)}`,
+    `cd ${guardFolder}\n${inline(relative)}`,
+    `Set-Location -LiteralPath '${guardFolder}'; ${inline(relative)}`,
+    `Push-Location ${guardFolder}; ${inline(relative)}`,
+    `if ($true) { sl ${guardFolder}; ${inline(relative)} }`,
+    `pushd ${guardFolder} && ${inline(relative)}`,
+    `chdir ${guardFolder}; ${inline(relative)}`,
+    `popd; ${inline(relative)}`,
+    `cd..; ${inline(relative)}`,
+    `cd\\; ${inline(relative)}`,
+    `D:; ${inline(relative)}`,
+    `[Environment]::CurrentDirectory = '${guardFolder}'; ${inline(relative)}`,
+    `pwsh -c "cd ${guardFolder}; apply_patch '${relative}'"`,
+    `pwsh -WorkingDirectory ${guardFolder} -c "apply_patch '${relative}'"`,
+    `pwsh -wd ${guardFolder} -c "apply_patch '${relative}'"`,
+    `cd ${guardFolder}; ${inline(moved)}`,
+  ];
+  for (const command of denied) assertDenied(preTool('Bash', { command }), REFUSAL);
+  assert.equal(permissionRequest('Bash', { command: denied[0] }).stdout, '', 'no approval');
+  for (const command of [
+    `cd src; ${inline(absolute)}`,
+    `pwsh -wd ${PROJECT_DIR.replace(/\\/g, '/')} -c "apply_patch '${absolute}'"`,
+    inline(relative.replace('hooks.json', 'a.txt')),
+    // a folder change after the patch, or a word that only looks like one
+    `${inline(relative.replace('hooks.json', 'a.txt'))}; cd src`,
+    `git log --oneline cd-notes.md; ${inline(relative.replace('hooks.json', 'a.txt'))}`,
+  ]) assertAllowed(preTool('Bash', { command }));
+  assertDenied(preTool('Bash', { command: `cd src; ${inline(patchText(`${guardFolder}/hooks.json`))}` }), 'is an installed guard file');
+});
+
 test('pre-tool refuses apply_patch called by path through the shell', () => {
   for (const command of ['Get-Content C:/x/evil.patch -Raw | & C:/Users/someone/tmp/arg0/apply_patch.bat', '.\\apply_patch (Get-Content evil.patch -Raw)',
     '& C:\\x\\applypatch.exe $patch']) {
