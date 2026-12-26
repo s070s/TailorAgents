@@ -1,6 +1,6 @@
 // The pure comparison of two page snapshots (live and local) made by page-compare.mjs: no browser needed.
 // Text and attributes are compared as ordered sequences, so a moved, repeated or dropped line counts as a difference;
-// a visible element without a partner on the other side counts as a difference; the layout box has x, y and width.
+// a visible element without a partner on the other side counts as a difference; the layout box has x, y, width and height.
 import { createHash } from "node:crypto";
 
 const loaded = (status) => status >= 200 && status < 400;
@@ -55,7 +55,7 @@ function styleSets(rows) {
   return sets;
 }
 
-export function compare(path, width, before, after, { layout = true } = {}) {
+export function compare(path, width, before, after, { layout = true, imageBytes = true } = {}) {
   const result = { path, width, status: before.status === after.status ? "same" : [before.status, after.status], title: before.title === after.title ? "same" : [before.title, after.title] };
   result.loaded = loaded(before.status) && loaded(after.status);
   const text = sequenceDiff(before.lines, after.lines);
@@ -65,20 +65,25 @@ export function compare(path, width, before, after, { layout = true } = {}) {
   result.background = before.bodyBg === after.bodyBg && before.htmlBg === after.htmlBg ? "same" : [before.bodyBg, after.bodyBg, before.htmlBg, after.htmlBg];
   result.variableDiffs = [];
   for (const name of new Set([...Object.keys(before.rootVariables), ...Object.keys(after.rootVariables)])) if (before.rootVariables[name] !== after.rootVariables[name]) result.variableDiffs.push(`${name}: ${before.rootVariables[name]} -> ${after.rootVariables[name]}`);
+  // Pictures loaded on both sides under the same path with other bytes; one loaded on one side only shows as another source.
+  const beforeImages = before.images ?? {}; const afterImages = after.images ?? {};
+  result.imageDiffs = imageBytes ? Object.keys(beforeImages).filter((name) => name in afterImages && beforeImages[name] !== afterImages[name]) : [];
   const beforeRows = indexRows(before.rows); const afterRows = indexRows(after.rows);
-  result.styleDiffs = []; result.layoutDiffs = []; let unmatchedLive = 0; let unmatchedLocal = 0;
+  result.styleDiffs = []; result.layoutDiffs = []; result.unmatchedElements = []; let unmatchedLive = 0; let unmatchedLocal = 0;
   if (layout && before.height !== after.height) result.layoutDiffs.push(`page height ${before.height} -> ${after.height}`);
   for (const [key, row] of beforeRows) {
     const other = afterRows.get(key);
-    if (!other) { if (row.visible) unmatchedLive++; continue; }
-    if (!(row.visible || other.visible)) continue;
+    if (!other) { if (row.visible) { unmatchedLive++; result.unmatchedElements.push(`only live: ${key} ${JSON.stringify(row.props)}`); } continue; }
+    // Faded out on both sides (a reveal that hides again, a slide that waits): it will be seen, so its styles count.
+    const painted = row.visible || other.visible;
+    if (!painted && !(row.faded && other.faded)) continue;
     if (row.visible !== other.visible) result.styleDiffs.push(`${key} [visible] ${row.visible} -> ${other.visible}`);
     for (const name of new Set([...Object.keys(row.props), ...Object.keys(other.props)])) {
       if (row.props[name] !== other.props[name]) result.styleDiffs.push(`${key} [${name}] ${row.props[name]} -> ${other.props[name]}`);
     }
-    if (layout && row.box !== other.box) result.layoutDiffs.push(`${key} ${row.box} -> ${other.box}`);
+    if (layout && painted && row.box !== other.box) result.layoutDiffs.push(`${key} ${row.box} -> ${other.box}`);
   }
-  for (const [key, row] of afterRows) if (row.visible && !beforeRows.has(key)) unmatchedLocal++;
+  for (const [key, row] of afterRows) if (row.visible && !beforeRows.has(key)) { unmatchedLocal++; result.unmatchedElements.push(`only local: ${key} ${JSON.stringify(row.props)}`); }
   result.unmatchedLiveVisible = unmatchedLive; // visible elements without a partner on the other side: each is a difference
   result.unmatchedLocalVisible = unmatchedLocal;
   const beforeSets = styleSets(before.rows); const afterSets = styleSets(after.rows);
@@ -88,6 +93,6 @@ export function compare(path, width, before, after, { layout = true } = {}) {
     const onlyLive = [...a].filter((value) => !b.has(value)); const onlyLocal = [...b].filter((value) => !a.has(value));
     if (onlyLive.length || onlyLocal.length) result.styleSetDiff[name] = { onlyLive, onlyLocal };
   }
-  result.identical = result.loaded && result.status === "same" && result.title === "same" && result.background === "same" && !result.textOnlyLive.length && !result.textOnlyLocal.length && !result.attrOnlyLive.length && !result.attrOnlyLocal.length && !result.variableDiffs.length && !result.styleDiffs.length && !result.layoutDiffs.length && !unmatchedLive && !unmatchedLocal && !Object.keys(result.styleSetDiff).length;
+  result.identical = result.loaded && result.status === "same" && result.title === "same" && result.background === "same" && !result.textOnlyLive.length && !result.textOnlyLocal.length && !result.attrOnlyLive.length && !result.attrOnlyLocal.length && !result.variableDiffs.length && !result.styleDiffs.length && !result.layoutDiffs.length && !result.imageDiffs.length && !unmatchedLive && !unmatchedLocal && !Object.keys(result.styleSetDiff).length;
   return result;
 }

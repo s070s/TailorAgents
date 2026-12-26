@@ -34,10 +34,16 @@ OK. If the profile's deploy-method script (e.g. the read-tree upgrade) is missin
    still compare the local build; a sitemap index is followed to its child sitemaps. Use `--refresh-live` on the first run of a job (the live cache may be from an older
    version). Run it a second time with `--color-scheme dark` when the profile's colour guard covers dark, the site has
    a dark theme, or the change touches colours. In Git Bash prefix the command with `MSYS_NO_PATHCONV=1`. The script sets its own `TEMP`/`TMP` for the browser.
-4. **Read the result.** Exit 0 and `N/N identical` = every page loaded on both sides and its texts, attributes, image
-   sources, fonts, computed colours and layout signal (element left and top edges and widths, page height) match, in the same order; a visible element
+4. **Read the result.** Exit 0 and `N/N identical` = every page loaded on both sides and its texts, attributes, link and
+   form targets, image sources (with `srcset`) and picture bytes, fonts, computed colours, background images, borders,
+   opacity, `::before`/`::after` and layout signal (element left and top edges, widths and heights, page height) match,
+   in the same order, after the page was scrolled once; a visible element
    with no partner on the other side, or one that is shown on one side only, counts as a difference. It is not
-   a pixel compare: for layout work (section variants, alignment, spacing) also look at the `--shots` pairs. Exit 1 =
+   a pixel compare: for layout work (section variants, alignment, spacing) also look at the `--shots` pairs.
+   **Not compared**, so `identical` says nothing about them: what a click, hover or open menu shows (of hidden parts only
+   attributes and targets count), anything from another host (its files are blocked), what is inside an iframe, video or
+   canvas, the drawing inside an inline SVG, corner radius, shadow size, filters, transforms that keep the box, letter
+   spacing, list markers, and scripts. When the change touches one of these, look at it yourself and say so. Exit 1 =
    a difference, `FAIL … NOT LOADED`, or no pages (sitemap missing or empty). **NOT LOADED is never a pass**, however
    "basically identical" the rest is: rerun the same command once (failed live grabs are not cached, so only they
    load again); still NOT LOADED → stop, find out why (live down? local server or build broken?) and tell the Owner —

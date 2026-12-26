@@ -3,9 +3,16 @@
 ## Reading differences
 page-compare.mjs prints, per page and width:
 - text lines only on one side (`only-live` / `only-local`);
-- attributes (aria-label, alt, title, placeholder) and `img-src:` paths;
-- style changes as `old -> new` per element: computed colours, and `[font]` for family, weight, size, style;
-- layout (element left edges and widths, page height) and `:root` CSS variables.
+- attributes (aria-label, alt, title, placeholder), `img-src:` and `srcset:` paths, and targets such as
+  `a-href:<text>|<address>` or `form-action:` (the live and the local host are left out, any other host is kept);
+- style changes as `old -> new` per element: computed colours, borders (`[bT]` = top: width, style, colour), `[bgimg]`,
+  `[opacity]`, `[before]`/`[after]`, and `[font]` for family, weight, size, style;
+- `elements=<live>/<local>`: visible elements on one side only (`unmatchedElements` in the details file). A plain box
+  that got an opacity, a border or a `::before` counts here;
+- layout (element left and top edges, widths and heights, page height), `background=changed` for the page's own
+  background, and `:root` CSS variables;
+- `pictures=<n>`: another picture under the same path. When every picture of a site differs although it looks the same,
+  the live host recompresses pictures: compare a few by eye, rerun with `--no-image-bytes` and say so in the report.
 
 A moving carousel can give layout-only differences that change from run to run: rerun with `--no-layout` and say so
 in the report. `NOT LOADED` = status 0 or 4xx/5xx on one side; it is never a pass (SKILL.md step 4).

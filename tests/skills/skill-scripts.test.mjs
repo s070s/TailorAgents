@@ -1,6 +1,6 @@
 // Checks the helper scripts of the skills that can run without a browser or a network: the browser launch options
 // (TEMP/TMP of the browser and, while it launches, of this process), the Chrome candidates, the sitemap reader, the
-// page-compare comparison, serve-static, wait-live, repo-fingerprint, contrast-scan (one real page), text_health.py,
+// page-compare (the comparison, and two real pages), serve-static, wait-live, repo-fingerprint, contrast-scan (one real page), text_health.py,
 // gdrive_tree.py's title sanitizing and listing,
 // verdict.sh's 0-test failure and repeat_run.sh's stop of noise copies with their children, in a
 // scratch folder. Tests that need python or a POSIX bash skip with a reason when it is missing.
@@ -234,6 +234,24 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.equal(compare('/', 1280, snapshot(), moved, { layout: false }).identical, true);
   });
 
+  test('page-compare: an element faded out on both sides still compares its styles, one hidden on both sides does not (R4-SKWEB-01)', async () => {
+    const { compare } = await import(pathToFileURL(path.join(SAFE_DEPLOY_SCRIPTS, 'compare.mjs')).href);
+    const hidden = (color, faded) => snapshot({ rows: [row('p|One', { visible: false, faded, props: { color } })] });
+    assert.equal(compare('/', 1280, hidden('red', true), hidden('blue', true)).identical, false);
+    assert.equal(compare('/', 1280, hidden('red', true), hidden('red', true)).identical, true);
+    assert.equal(compare('/', 1280, hidden('red', false), hidden('blue', false)).identical, true);
+  });
+
+  test('page-compare: other bytes under the same picture name are a difference, a picture loaded on one side only is not (R4-SKWEB-01)', async () => {
+    const { compare } = await import(pathToFileURL(path.join(SAFE_DEPLOY_SCRIPTS, 'compare.mjs')).href);
+    const withImages = (images) => snapshot({ images });
+    const changed = compare('/', 1280, withImages({ '/a.png': 'one' }), withImages({ '/a.png': 'two' }));
+    assert.equal(changed.identical, false);
+    assert.deepEqual(changed.imageDiffs, ['/a.png']);
+    assert.equal(compare('/', 1280, withImages({ '/a.png': 'one' }), withImages({ '/a.png': 'two' }), { imageBytes: false }).identical, true);
+    assert.equal(compare('/', 1280, withImages({ '/a.png': 'one', '/late.png': 'x' }), withImages({ '/a.png': 'one' })).identical, true);
+  });
+
   test('page-compare: a huge changed block is reported without building the full table', async () => {
     const { sequenceDiff } = await import(pathToFileURL(path.join(SAFE_DEPLOY_SCRIPTS, 'compare.mjs')).href);
     const before = Array.from({ length: 20000 }, (_, index) => `old ${index}`);
@@ -331,6 +349,55 @@ describeEachClient(ALL_CLIENTS, target => {
       assert.match(result.stdout, /2\.1[67]:1 < WCAG AA 3:1 \(large text\)/, 'a faded element with its own background fades as one group');
     } finally {
       server.stop();
+    }
+  });
+
+  // R4-SKWEB-01: each of these changes used to print "same"; the clean page holds what must not differ between two hosts.
+  test('page-compare reports changed links, backgrounds, ::before, opacity, srcset, borders, heights, pictures and scroll-in text, and keeps an equal page equal', async (t) => {
+    const picture = (color) => `<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"><rect width="40" height="40" fill="${color}"/></svg>`;
+    const page = (css, body) => `<!doctype html><meta charset="utf-8"><title>Page</title><style>body{margin:0;background:#fff}${css}</style><body>${body}`;
+    const changedPage = (v) => page(
+      `body{background-image:url(/${v.back}.svg)} #dot::before{content:"";display:block;width:9px;height:9px;background:${v.dot}} #edge{border-bottom:${v.edge}px solid #000} #late{opacity:0;transition:opacity .4s;color:${v.late}} #again{opacity:0;color:${v.late}}`,
+      `<a href="${v.phone}">Call us</a><a href="https://${v.host}.example.com/x">Shop</a><form action="${v.form}"><input name="q"></form>
+      <div id="dot"></div><div id="faded" style="opacity:${v.opacity}"><p>Faded text</p></div><p id="edge">Edge</p><p id="tall" style="height:${v.tall}px">Tall</p>
+      <img alt="wide" width="40" height="40" src="/a.svg" srcset="/a.svg 1x, /${v.wide}.svg 2x"><img alt="same name" width="40" height="40" src="/swap.svg">
+      <nav style="display:none"><a href="${v.menu}">Menu entry</a></nav><div style="height:3000px"></div><p id="late">Late text</p><p id="again">Again text</p>
+      <script>const late = document.getElementById("late"), again = document.getElementById("again");
+      new IntersectionObserver((entries) => { if (entries[0].isIntersecting) late.style.opacity = 1; }).observe(late);
+      new IntersectionObserver((entries) => { again.style.opacity = entries[0].isIntersecting ? 1 : 0; }).observe(again);</script>`);
+    const cleanPage = (base) => page('#menu::after{content:url(/a.svg)} #late{opacity:0;transition:opacity 5s} #pulse{animation:pulse 1.3s infinite} @keyframes pulse{50%{opacity:.2;transform:translateX(30px)}}',
+      `<p id="pulse">Pulsing</p><a href="${base}/x">Absolute</a><a href="?page=2">Query</a><a href="#top">Top</a><a href="">Here</a><form action=""><input name="q"></form><div id="menu">Menu</div>
+      <div style="height:3000px"></div><img alt="lazy" loading="lazy" width="40" height="40" src="${base}/a.svg"><p id="late">Late text</p>
+      <script>new IntersectionObserver((entries) => { if (entries[0].isIntersecting) entries[0].target.style.opacity = 1; }).observe(document.getElementById("late"));</script>`);
+    const live = { back: 'a', dot: '#f00', edge: 1, late: '#111111', phone: 'tel:+301', host: 'one', form: '/send', opacity: 1, tall: 40, wide: 'a', menu: '/old' };
+    const local = { back: 'b', dot: '#00f', edge: 6, late: '#222222', phone: 'tel:+302', host: 'two', form: '/post', opacity: 0.3, tall: 41, wide: 'b', menu: '/new' };
+    const servers = [];
+    try {
+      for (const [name, values] of [['compare-live', live], ['compare-local', local]]) {
+        const root = makeFolder(name);
+        const server = await startServeStatic(root);
+        servers.push(server);
+        for (const [file, text] of Object.entries({ 'changed.html': changedPage(values), 'clean.html': cleanPage(server.base), 'a.svg': picture('red'), 'b.svg': picture('blue'), 'swap.svg': picture(values === live ? 'red' : 'blue') })) fs.writeFileSync(path.join(root, file), text);
+      }
+      const out = path.join(scratchDir, 'compare-out');
+      const compareWith = (...extra) => run(process.execPath, [path.join(SAFE_DEPLOY_SCRIPTS, 'page-compare.mjs'), '--live', servers[0].base, '--local', servers[1].base, '--out', out, '--paths', '/clean,/changed', '--widths', '800', ...extra], { env: { ...process.env, TEMP: scratchDir, TMP: scratchDir } });
+      const result = compareWith();
+      if (/playwright-core not found|no Chrome\/Edge found/.test(result.stderr)) return t.skip('no playwright-core or Chrome here');
+      const report = JSON.parse(fs.readFileSync(path.join(out, 'compare.json'), 'utf8'));
+      assert.match(result.stdout, /^same\s+\/clean@800/m, JSON.stringify(report[0], null, 1) + result.stderr);
+      assert.match(result.stdout, /^DIFF\s+\/changed@800/m);
+      assert.equal(result.status, 1);
+      const [, changed] = report;
+      const onlyLive = changed.attrOnlyLive.join('\n');
+      for (const link of ['tel:+301', 'https://one.example.com/x', '/send', '/old', '/a.svg 1x, /a.svg 2x']) assert.ok(onlyLive.includes(link), `${link} in ${onlyLive}`);
+      assert.notEqual(changed.background, 'same', 'body background image');
+      assert.deepEqual(changed.imageDiffs, ['/swap.svg'], 'another picture under the same name');
+      const styles = changed.styleDiffs.join('\n');
+      for (const expected of [/\[before\].*rgb\(255, 0, 0\).*-> .*rgb\(0, 0, 255\)/, /p\|Edge.*\[bB\] 1px.* -> 6px/, /p\|Late text.*\[color\] rgb\(17, 17, 17\)/, /p\|Again text.*\[color\] rgb\(17, 17, 17\)/]) assert.match(styles, expected);
+      assert.match(changed.unmatchedElements.join('\n'), /^only local: div\|\|Faded text#0 .*"opacity":"0\.3"/, 'a plain box is compared once it is faded');
+      assert.match(changed.layoutDiffs.join('\n'), /p\|Tall.* h40 -> .* h41/);
+    } finally {
+      for (const server of servers) server.stop();
     }
   });
 
