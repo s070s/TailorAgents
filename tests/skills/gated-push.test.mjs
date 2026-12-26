@@ -1,6 +1,7 @@
 // Checks gated-ship's gated-push.mjs on throwaway repos: a scratch bare remote and a work checkout, never a real remote.
 // Covers the dry run, a failing check that stops before the push, the per-step timeout (whole process tree), the
-// --from-log match on branch and commit, and the refusals of a wrong branch, uncommitted changes and a changed checkout.
+// --from-log match on branch and commit, and the refusals of a wrong branch, uncommitted changes, a changed checkout,
+// a log that is not a passed dry run, and a call without a check.
 // It runs against the scratch render of every client (tests/support/rendered-clients.mjs).
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -311,6 +312,60 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.equal(run.summary.reason, 'uncommitted changes before the checks');
     assert.equal(run.summary.stepsPassed, 0);
     assert.equal(run.summary.pushed, false);
+    assert.equal(git(fixture.origin, 'rev-parse', 'main'), originBefore);
+  });
+
+  test('--from-log refuses the log of a dry run whose check failed', () => {
+    const fixture = makeFixture();
+    const originBefore = git(fixture.origin, 'rev-parse', 'main');
+    const dryRun = gatedPush(fixture, ['--chain', FAILING_STEP, '--dry-run', '--log', fixture.logFile]);
+    assert.equal(dryRun.status, STEP_FAILED_EXIT_CODE, dryRun.stdout + dryRun.stderr);
+    const run = gatedPush(fixture, ['--from-log', fixture.logFile, '--chain', FAILING_STEP]);
+    assert.equal(run.status, STEP_FAILED_EXIT_CODE, run.stdout + run.stderr);
+    assert.equal(run.summary?.reason, '--from-log refused: the log is not a fully passed dry run');
+    assert.equal(git(fixture.origin, 'rev-parse', 'main'), originBefore);
+  });
+
+  test('--from-log refuses a log without a readable SUMMARY line of a dry run in which every step and e2e run passed', () => {
+    const fixture = makeFixture();
+    const originBefore = git(fixture.origin, 'rev-parse', 'main');
+    const checks = ['--chain', PASSING_STEP, '--e2e', PASSING_STEP];
+    const dryRun = gatedPush(fixture, [...checks, '--dry-run']);
+    assert.equal(dryRun.status, 0, dryRun.stdout + dryRun.stderr);
+    const changed = fields => `SUMMARY ${JSON.stringify({ ...dryRun.summary, ...fields })}\n`;
+    const notPassed = 'the log is not a fully passed dry run';
+    const cases = [
+      ['PASS  exit=0  0s  a step\n', 'no SUMMARY line in the log'],
+      ['SUMMARY {"testedSha":\n', 'unreadable SUMMARY line'],
+      [changed({ stepsPassed: 0 }), notPassed],
+      [changed({ stepsPassed: 0, stepsTotal: 0 }), notPassed],
+      [changed({ e2ePassed: 0 }), notPassed],
+      [changed({ reason: 'tracked files changed during the checks:\nM first.txt' }), notPassed],
+      [changed({}) + changed({ stepsPassed: 0 }), notPassed], // the last SUMMARY counts
+    ];
+    for (const [logText, reason] of cases) {
+      fs.writeFileSync(fixture.logFile, logText);
+      const run = gatedPush(fixture, ['--from-log', fixture.logFile, ...checks]);
+      assert.equal(run.status, STEP_FAILED_EXIT_CODE, logText + run.stdout + run.stderr);
+      assert.equal(run.summary?.reason, `--from-log refused: ${reason}`, logText);
+    }
+    const missing = gatedPush(fixture, ['--from-log', `${fixture.logFile}.missing`, ...checks]);
+    assert.equal(missing.summary?.reason, `--from-log refused: log not found: ${fixture.logFile}.missing`, missing.stderr);
+    assert.equal(git(fixture.origin, 'rev-parse', 'main'), originBefore);
+  });
+
+  test('a call without any check, or with --runs below 1, is refused and pushes nothing', () => {
+    const fixture = makeFixture();
+    const originBefore = git(fixture.origin, 'rev-parse', 'main');
+    for (const [checks, message] of [
+      [[], /no checks given/],
+      [['--chain', ' && '], /no checks given/],
+      [['--chain', PASSING_STEP, '--e2e', FAILING_STEP, '--runs', '0'], /--runs must be an integer >= 1/],
+    ]) {
+      const run = gatedPush(fixture, checks);
+      assert.equal(run.status, 2, run.stdout + run.stderr);
+      assert.match(run.stderr, message);
+    }
     assert.equal(git(fixture.origin, 'rev-parse', 'main'), originBefore);
   });
 
