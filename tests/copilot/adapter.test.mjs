@@ -479,6 +479,23 @@ test('pre-tool passes a pre-bash block on as a deny with its replacement', () =>
   assertDenied(preTool('Bash', { command: 'Get-ChildItem -Recurse' }), 'Use: fd');
 });
 
+// Node resolves the script to its real path while argv keeps the typed one: a start check that compared the two ran no
+// guard and answered nothing, which Copilot reads as "allowed"
+test('the adapter answers through a config folder that is a junction or symlink', () => {
+  const link = path.join(SCRATCH_DIR, 'tree-link');
+  fs.symlinkSync(TREE_DIR, link, 'junction');
+  try {
+    const run = command => spawnSync(process.execPath, [path.join(link, 'hooks', 'copilot-adapter.mjs'), 'pre-tool'], {
+      input: JSON.stringify({ cwd: PROJECT_DIR, sessionId: 'linked', toolName: 'powershell', toolArgs: { command } }),
+      encoding: 'utf8', timeout: HOOK_TIMEOUT_MS, cwd: PROJECT_DIR,
+    }).stdout;
+    assert.match(run('git reset --hard'), /"permissionDecision":"deny"/);
+    assert.equal(run('git status'), '');
+  } finally {
+    fs.unlinkSync(link);
+  }
+});
+
 test('pre-tool fails closed: an unreadable payload is a deny; other events and an unknown event fail open', () => {
   assertDenied(runAdapter('pre-tool', null, { rawInput: '{not json' }), 'copilot-adapter failed: ');
   assertAllowed(runAdapter('prompt', null, { rawInput: '{not json' }));

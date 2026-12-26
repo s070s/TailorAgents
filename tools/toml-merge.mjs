@@ -24,9 +24,8 @@
 // of it is dropped (named in kept). The result is parsed again and must hold exactly the PC's data plus the block's;
 // any doubt refuses and leaves the file alone. A BOM and CRLF line endings are kept.
 import fs from 'node:fs';
-import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import { fileURLToPath } from 'node:url';
+import { isMainModule } from './main-module.mjs';
 
 export const START_MARKER = '# >>> tailor-agents';
 export const END_MARKER = '# <<< tailor-agents';
@@ -1168,6 +1167,6 @@ function print(result) {
   return 0;
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isMainModule(import.meta.url)) {
   process.exitCode = main(process.argv.slice(2));
 }

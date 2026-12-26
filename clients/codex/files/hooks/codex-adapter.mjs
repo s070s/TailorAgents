@@ -767,4 +767,16 @@ function main() {
   process.exitCode = 0;
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main();
+// Real paths on both sides, in any letter case: Node resolves the started file to its real path, so in a config folder
+// reached through a junction or symlink the typed path differs, and no guard would run. A path that cannot be resolved
+// counts as started, so the guards run rather than stay silent.
+function isStartedDirectly() {
+  if (!process.argv[1]) return false;
+  try {
+    return fs.realpathSync(fileURLToPath(import.meta.url)).toLowerCase() === fs.realpathSync(process.argv[1]).toLowerCase();
+  } catch {
+    return true;
+  }
+}
+
+if (isStartedDirectly()) main();

@@ -10,7 +10,7 @@
 // every client has needs no row (its skill's row covers it).
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { isMainModule } from './main-module.mjs';
 import { REPO_DIR, renderClient } from './render.mjs';
 import { parseToml } from './toml-merge.mjs';
 
@@ -197,6 +197,6 @@ function main(args) {
   return problems.length === 0 ? 0 : 1;
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isMainModule(import.meta.url)) {
   process.exitCode = main(process.argv.slice(2));
 }

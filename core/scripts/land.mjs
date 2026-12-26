@@ -574,7 +574,18 @@ async function main() {
   return exitCode;
 }
 
-// Importing the file (for its helper builder, in tests) must not start a landing.
-if (path.resolve(fileURLToPath(import.meta.url)).toLowerCase() === path.resolve(process.argv[1] || '').toLowerCase()) {
+// Importing the file (for its helper builder, in tests) must not start a landing. Real paths on both sides, in any letter
+// case: Node resolves the started file to its real path, so through a linked config folder the typed path differs and
+// nothing would run.
+function isStartedDirectly() {
+  if (!process.argv[1]) return false;
+  try {
+    return fs.realpathSync(fileURLToPath(import.meta.url)).toLowerCase() === fs.realpathSync(process.argv[1]).toLowerCase();
+  } catch {
+    return false;
+  }
+}
+
+if (isStartedDirectly()) {
   process.exitCode = await main();
 }

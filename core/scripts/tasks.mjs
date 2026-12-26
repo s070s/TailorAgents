@@ -2140,4 +2140,15 @@ function runCommand(command, paths, positional, options) {
   return commandAdopt(paths, positional[0], options);
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main();
+// Importing the file (in tests) must not run a command. Real paths on both sides, in any letter case: Node resolves the
+// started file to its real path, so through a linked config folder the typed path differs and nothing would run.
+function isStartedDirectly() {
+  if (!process.argv[1]) return false;
+  try {
+    return fs.realpathSync(fileURLToPath(import.meta.url)).toLowerCase() === fs.realpathSync(process.argv[1]).toLowerCase();
+  } catch {
+    return false;
+  }
+}
+
+if (isStartedDirectly()) main();

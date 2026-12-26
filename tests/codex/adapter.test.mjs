@@ -702,6 +702,23 @@ test('permission-request prints nothing and exits 0 on garbage input', () => {
   assertAllowed(runAdapter('permission-request', null, { rawInput: '' }));
 });
 
+// Node resolves the script to its real path while argv keeps the typed one: a start check that compared the two ran no
+// guard and answered nothing, which Codex reads as "allowed"
+test('the adapter answers through a config folder that is a junction or symlink', () => {
+  const link = path.join(SCRATCH_DIR, 'tree-link');
+  fs.symlinkSync(TREE_DIR, link, 'junction');
+  try {
+    const run = (eventName, payload) => spawnSync(process.execPath, [path.join(link, 'hooks', 'codex-adapter.mjs'), eventName], {
+      input: JSON.stringify({ cwd: PROJECT_DIR, session_id: 'linked', ...payload }), encoding: 'utf8', timeout: HOOK_TIMEOUT_MS, cwd: PROJECT_DIR,
+    });
+    assert.match(run('pre-tool', { tool_name: 'Bash', tool_input: { command: 'git reset --hard' } }).stdout, /"permissionDecision":"deny"/);
+    assert.equal(run('pre-tool', { tool_name: 'Bash', tool_input: { command: 'git status' } }).stdout, '');
+    assert.ok(run('session-start', { source: 'resume' }).stdout.includes(adapter.ACTIVE_LINE));
+  } finally {
+    fs.unlinkSync(link);
+  }
+});
+
 test('pre-tool passes a pre-bash block on as a deny with its replacement', () => {
   assertDenied(preTool('Bash', { command: 'Get-ChildItem -Recurse' }), 'Use: fd');
 });
