@@ -174,6 +174,23 @@ test('install copilot over an existing set-up: the dry run changes nothing, the 
     assert.deepEqual(readJson(copilotFile(layout, 'settings.json')).disabledMcpServers, ['my-server']);
   });
 
+// R4-INCOPILOT-01: with one or no subagent left to name, the check ended the install with an error
+for (const [folder, withModel, named] of [
+  ['one-model-missing', ['searcher', 'reviewer'], 'implementer'],
+  ['no-model-missing', ['searcher', 'implementer', 'reviewer'], null],
+]) {
+  test(`install copilot finishes when the subagents ${withModel.join(', ')} have a model, and names ${named ? `only ${named}` : 'none'}`, { skip: noPwsh }, () => {
+    const layout = newHome(scratchRoot, folder);
+    writeJson(copilotFile(layout, 'settings.json'), { subagents: { agents: Object.fromEntries(withModel.map(name => [name, { model: 'some-model' }])) } });
+    const result = installCopilot(layout);
+    assert.equal(result.status, 0, result.output);
+    assert.doesNotMatch(result.output, /install stopped/);
+    if (named) assert.ok(result.output.includes(`set a model for the subagents ${named} (`), result.output);
+    else assert.doesNotMatch(result.output, /set a model for the subagents/);
+    assert.match(result.output, /sign in: `copilot`, then `\/login`/, 'the last step is printed');
+  });
+}
+
 test('install copilot with an optional MCP server chosen adds it disabled; dropping the choice removes it from both files', { skip: noPwsh }, () => {
   const layout = newHome(scratchRoot, 'optional-mcp');
   const chosen = runInstall(layout, ['-Clients', 'copilot', '-Set', 'Pick', '-Optional', 'microsoft-docs']);
