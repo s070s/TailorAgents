@@ -2278,8 +2278,8 @@ const linkOf = operators => (operators.length > 0 && operators.every(operator =>
 // stand before the outer command's end. When nothing follows the ), no word is added: the $( after the command (its
 // `after`) tells the checks that a computed word comes there.
 function splitCommands(tokens, dialect = 'posix') {
-  const newCommand = () => ({ words: [], redirectTargets: [], redirectTokens: [], inputs: [], heredocs: [], hereStrings: [], before: 'start',
-    after: 'end', opensBefore: 0, closesAfter: 0 });
+  const newCommand = () => ({ words: [], redirectTargets: [], redirectTokens: [], inputs: [], inputTokens: [], heredocs: [],
+    hereStrings: [], before: 'start', after: 'end', opensBefore: 0, closesAfter: 0 });
   const isSubstitution = token => dialect === 'posix' && token.type === 'op' && token.value === '$(' && token.start !== undefined;
   const all = [];
   let current = newCommand();
@@ -2389,13 +2389,14 @@ function splitCommands(tokens, dialect = 'posix') {
     } else if (token.type === 'op' && WORD_OPERATORS.has(token.value)) {
       // > x, < x and <<< x take the next word; > $(echo src)/x.txt takes the $( )'s output with the word glued after it
       const source = tokens[index + 1];
-      const opensSlot = token.value === 'redir' && Boolean(source) && isSubstitution(source);
+      const opensSlot = token.value !== 'herestring' && Boolean(source) && isSubstitution(source);
       if (source && (source.type === 'word' || opensSlot)) {
         useOuter();
         const written = opensSlot ? { type: 'word', value: '', quoted: false, expansions: [], refs: [], braces: false } : source;
         const texts = current[WORD_OPERATORS.get(token.value)];
         texts.push(written.value);
         if (token.value === 'redir') current.redirectTokens.push(written);
+        if (token.value === 'input') current.inputTokens.push(written);
         lastSlot = { token: written, texts, index: texts.length - 1 };
         glueNext = false;
         if (opensSlot) awaited = lastSlot;
@@ -4952,7 +4953,7 @@ function checkForeignRoots(command, words, start, wrapped, context) {
   // a PowerShell list word (a.txt,~/.x/y) names each of its items
   const listedItems = context.dialect === 'powershell'
     ? command.words.filter((token, index) => isChecked(index)).flatMap(token => listItemsOf(token) || []).filter(Boolean) : [];
-  const candidates = [...command.redirectTargets, ...command.inputs, ...checkedWords, ...listedItems, ...(joinedPath ? [joinedPath] : [])];
+  const candidates = [...command.redirectTargets, ...inputFilesOf(command, context), ...checkedWords, ...listedItems, ...(joinedPath ? [joinedPath] : [])];
   const options = { dotNamesHidden: context.dialect === 'posix' };
   for (const candidate of candidates) {
     stopWhenOutOfTime();
@@ -6680,6 +6681,17 @@ function resolvedRedirectTarget(token, written, context) {
   return !resolved.unresolved && resolved.fields.length === 1 ? resolved.value : written;
 }
 
+// The files the command reads through <: each one as written, and with the values the line gave its variables
+// (f=.env; cat < "$f"), one per value of a loop variable.
+function inputFilesOf(command, context) {
+  if (command.inputs.length === 0) return command.inputs;
+  const files = command.inputTokens.filter(token => token.refs && token.refs.length > 0).flatMap(token => {
+    const resolved = resolveWord(token, context, context.dialect);
+    return resolved.variants || resolved.fields;
+  });
+  return [...new Set([...command.inputs, ...files])];
+}
+
 // The file [IO.File]::WriteAllText($path, ...) and its siblings write, with the variables the line set put in; the
 // written text when a value stays unknown. null for any other word.
 function dotNetWriteTarget(command, start, context) {
@@ -6815,7 +6827,7 @@ function analyzeCommandWords(command, runsAsScript, context, depth, dotSources) 
   checkSwitchSettingsWrites(candidates, command, context);
   checkFoldersHoldingRoots(candidates, context);
   // < .env feeds the secret to any command; so does xargs -a .env
-  const inputFiles = [...command.inputs, ...xargsArgFiles(words.slice(0, start))];
+  const inputFiles = [...inputFilesOf(command, context), ...xargsArgFiles(words.slice(0, start))];
   const secretInput = inputFiles.find(file => secretDirectories(context).some(folder => isSecretFile(file, folder)));
   if (secretInput !== undefined) {
     secretReadBlocked(secretInput, secretDirectories(context).find(folder => isSecretFile(secretInput, folder)));
@@ -6846,8 +6858,8 @@ function analyzeCommandWords(command, runsAsScript, context, depth, dotSources) 
     if (name === '.' && context.dialect === 'powershell' && start + 1 < words.length) {
       // fail closed: a long run of dots would recurse until the stack overflows
       if (dotSources >= MAX_NESTING) stop(`the command chains more than ${MAX_NESTING} dot-source operators`, 'run the inner command directly');
-      const dotSourced = { ...command, words: command.words.slice(start + 1), redirectTargets: [], redirectTokens: [], inputs: [], heredocs: [],
-        hereStrings: [] };
+      const dotSourced = { ...command, words: command.words.slice(start + 1), redirectTargets: [], redirectTokens: [], inputs: [], inputTokens: [],
+        heredocs: [], hereStrings: [] };
       analyzeCommand(dotSourced, runsAsScript, context, depth, dotSources + 1);
       return;
     }
