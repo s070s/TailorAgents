@@ -341,26 +341,38 @@ function switchesTomlOff(before, after) {
   return off.some(entry => !wasOff.includes(entry));
 }
 
-// True when the tool call switches a guard switch off in a project's config.toml. An edit's old text is replaced
-// wherever it stands (whole lines first), since a patch hunk may name its place by a context line only the client
-// reads. An edit without a place (nothing removed, or removed lines that lie apart) is judged as lines of the switch's
-// own table.
-function addsTomlSwitch(toolInput, filePath) {
-  const unixLines = text => text.replace(/\r\n/g, '\n');
+// The text with oldText replaced wherever it stands as whole lines; null when it is empty or stands nowhere so.
+function replaceLines(text, oldText, newText) {
+  const wholeLines = new RegExp(`(?<![^\\n])${escapeRegExp(oldText)}(?![^\\n])`, 'g');
+  return oldText !== '' && text.search(wholeLines) >= 0 ? text.replace(wholeLines, () => newText) : null;
+}
+
+// True when the tool call switches a guard switch off in a project's config.toml. `patched` (patch.js payloadFor)
+// comes with a patch: its text may be the one of a moved file, and each hunk's context lines say where it lands. An
+// old text is replaced wherever it stands, since a hunk may name its place by an @@ line only the client reads. An
+// edit without a place (nothing to find, or context lines that differ from the file's) is judged as lines of the
+// switch's own table too.
+function addsTomlSwitch(toolInput, filePath, patched) {
+  const unixLines = text => (typeof text === 'string' ? text.replace(/\r\n/g, '\n') : '');
   const before = unixLines(readCurrentContent(filePath));
   if (typeof toolInput.content === 'string') return switchesTomlOff(before, unixLines(toolInput.content));
   const tables = new Set(lib.client.tomlGuardSwitches.map(entry => entry.slice(0, entry.lastIndexOf('.'))));
-  let after = before;
-  for (const edit of Array.isArray(toolInput.edits) ? toolInput.edits : [toolInput]) {
+  const { source, hunks = [] } = patched || {};
+  let after = source ? unixLines(readCurrentContent(source)) : before;
+  for (const [index, edit] of (Array.isArray(toolInput.edits) ? toolInput.edits : [toolInput]).entries()) {
     if (!edit || typeof edit !== 'object' || typeof edit.new_string !== 'string') continue;
-    const oldText = typeof edit.old_string === 'string' ? unixLines(edit.old_string) : '';
+    const oldText = unixLines(edit.old_string);
     const newText = unixLines(edit.new_string);
-    const wholeLines = new RegExp(`(?<![^\\n])${escapeRegExp(oldText)}(?![^\\n])`, 'g');
-    if (oldText !== '' && after.includes(oldText)) {
-      after = after.search(wholeLines) >= 0 ? after.replace(wholeLines, () => newText) : after.replaceAll(oldText, () => newText);
-    } else if ([...tables].some(table => switchesTomlOff(`[${table}]\n${oldText}`, `[${table}]\n${newText}`))) {
-      return true;
+    const hunk = hunks[index];
+    const placed = hunk && replaceLines(after, hunk.before, hunk.after);
+    if (typeof placed === 'string') {
+      after = placed;
+      continue;
     }
+    const isFound = oldText !== '' && after.includes(oldText);
+    const [oldLines, newLines] = hunk ? [hunk.before, hunk.after] : [oldText, newText];
+    if ((hunk || !isFound) && [...tables].some(table => switchesTomlOff(`[${table}]\n${oldLines}`, `[${table}]\n${newLines}`))) return true;
+    if (isFound) after = replaceLines(after, oldText, newText) ?? after.replaceAll(oldText, () => newText);
   }
   return switchesTomlOff(before, after);
 }
@@ -435,7 +447,7 @@ const PARENT_SEGMENT = /(^|[\\/])\.\.([\\/]|$)/;
 
 // The guards that refuse a path for where it leads: another client's folder, an installed guard, a settings file
 // that would switch the hooks off.
-function checkPlacement(reading, givenPath, toolInput) {
+function checkPlacement(reading, givenPath, toolInput, patched) {
   // \\?\ prefixes, 8.3 short names and junctions are resolved first
   if (foreign.foreignRootOfPath(reading)) {
     stop(`${givenPath} belongs to another agent client`, foreign.ownCopyHint());
@@ -446,7 +458,7 @@ function checkPlacement(reading, givenPath, toolInput) {
   if (foreign.isSwitchSettingsFile(reading) && addsGuardSwitch(toolInput, reading)) {
     stop(`${givenPath} would switch every hook off (${lib.client.guardSwitches.join(', ')})`, 'ask me');
   }
-  if (foreign.isTomlSwitchFile(reading) && addsTomlSwitch(toolInput, reading)) {
+  if (foreign.isTomlSwitchFile(reading) && addsTomlSwitch(toolInput, reading, patched)) {
     stop(`${givenPath} would switch every hook off (${lib.client.tomlGuardSwitches.join(', ')} = false)`, 'ask me');
   }
 }
@@ -463,7 +475,7 @@ lib.main(HOOK, input => {
   // placement guards check both readings (the second only when it differs).
   const literal = literalPath(givenPath, lib.field(input, 'cwd'));
   const readings = path.resolve(filePath).toLowerCase() === literal.toLowerCase() ? [filePath] : [filePath, literal];
-  for (const reading of readings) checkPlacement(reading, givenPath, toolInput);
+  for (const reading of readings) checkPlacement(reading, givenPath, toolInput, lib.field(input, 'patched'));
   // an allowance (the plan file, scratch folders) needs every reading inside it; a path without .. lies in one place
   const targets = (PARENT_SEGMENT.test(givenPath) ? readings : [filePath]).map(canonical);
   const configPrefixes = prefixesOf([lib.configDir()]);

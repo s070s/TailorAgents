@@ -22,7 +22,8 @@ const isText = value => typeof value === 'string' && value !== '';
 // "+added", "-removed"), in patch order: [{ action, filePath, moveTo, moveTargets[], added[], removed[], hunks[] }].
 // moveTo is the move line Codex reads (the line right after an Update header). moveTargets lists every move-like line of
 // the section, a space-led context line included, so a target Codex might still use is never left unchecked. hunks
-// splits the changed lines at each @@ and *** line: [{ removed[], added[] }].
+// splits an update at each @@ and *** line: [{ removed[], added[], before[], after[] }], where before and after are the
+// hunk's whole old and new lines, context included (Codex reads an empty line as an empty context line).
 function parsePatch(patchText) {
   const files = [];
   let current = null;
@@ -53,11 +54,16 @@ function parsePatch(patchText) {
       continue;
     }
     const isAdded = line.startsWith('+');
-    if (!isAdded && !line.startsWith('-')) continue;
+    const isChanged = isAdded || line.startsWith('-');
+    const isContext = current.action === 'Update' && (line === '' || line.startsWith(' '));
+    if (!isChanged && !isContext) continue;
     if (!openHunk) {
-      openHunk = { removed: [], added: [] };
+      openHunk = { removed: [], added: [], before: [], after: [] };
       current.hunks.push(openHunk);
     }
+    if (!isAdded) openHunk.before.push(line.slice(1));
+    if (isAdded || isContext) openHunk.after.push(line.slice(1));
+    if (!isChanged) continue;
     (isAdded ? current.added : current.removed).push(line.slice(1));
     (isAdded ? openHunk.added : openHunk.removed).push(line.slice(1));
   }
@@ -86,14 +92,23 @@ function resolveFrom(directory, filePath) {
 
 // The Claude-hook payload of one patched file at one path. An added file is a Write of its whole text (Codex ends each
 // + line with a newline), so the checks compare it with the file's current text as they do for any Write; an update is
-// an Edit with one old/new pair per hunk, so a silencer moved from one hunk to another still counts as added.
+// an Edit with one old/new pair per hunk, so a silencer moved from one hunk to another still counts as added. An update
+// also carries `patched`, next to tool_input: the file its text comes from (another one than file_path for a move
+// target) and, for each edit, the hunk's old and new lines with their context, which say where the edit lands.
 function payloadFor(file, target, directory) {
   const filePath = resolveFrom(directory, target);
   if (file.action === 'Add') {
     return { tool_name: 'Write', tool_input: { file_path: filePath, content: file.added.map(line => `${line}\n`).join('') } };
   }
-  const edits = file.hunks.map(hunk => ({ old_string: hunk.removed.join('\n'), new_string: hunk.added.join('\n') }));
-  return { tool_name: 'Edit', tool_input: { file_path: filePath, edits } };
+  const hunks = file.hunks.filter(hunk => hunk.removed.length > 0 || hunk.added.length > 0);
+  const edits = hunks.map(hunk => ({ old_string: hunk.removed.join('\n'), new_string: hunk.added.join('\n') }));
+  const payload = { tool_name: 'Edit', tool_input: { file_path: filePath, edits } };
+  if (file.action !== 'Update') return payload;
+  const patched = {
+    source: resolveFrom(directory, file.filePath),
+    hunks: hunks.map(hunk => ({ before: hunk.before.join('\n'), after: hunk.after.join('\n') })),
+  };
+  return { ...payload, patched };
 }
 
 // Claude-hook edit payloads ({ tool_name, tool_input: { file_path, content | edits } }, see payloadFor) for a patch

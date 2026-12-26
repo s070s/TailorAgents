@@ -131,7 +131,8 @@ test('normalizePayload keeps Codex\'s permission mode names, reads bypassPermiss
 
 test('editPayloads gives one Edit per patched file, relative paths from the session folder', () => {
   const edits = adapter.editPayloads({ command: patchText('a.txt') }, PROJECT_DIR);
-  assert.deepEqual(edits, [{ tool_name: 'Edit', tool_input: { file_path: path.join(PROJECT_DIR, 'a.txt'), edits: [{ old_string: 'a', new_string: 'b' }] } }]);
+  assert.deepEqual(edits, [{ tool_name: 'Edit', tool_input: { file_path: path.join(PROJECT_DIR, 'a.txt'), edits: [{ old_string: 'a', new_string: 'b' }] },
+    patched: { source: path.join(PROJECT_DIR, 'a.txt'), hunks: [{ before: 'a', after: 'b' }] } }]);
   assert.deepEqual(adapter.editPayloads({ file_path: 'b.txt', content: 'x' }, PROJECT_DIR),
     [{ tool_name: 'Edit', tool_input: { file_path: path.join(PROJECT_DIR, 'b.txt'), content: 'x' } }]);
   assert.deepEqual(adapter.editPayloads({}, PROJECT_DIR), []);
@@ -140,7 +141,8 @@ test('editPayloads gives one Edit per patched file, relative paths from the sess
 test('editPayloads keeps a space-led header line inside an Update File section as context of that file', () => {
   const text = ['*** Begin Patch', '*** Update File: a.txt', '@@', ' *** Update File: b.txt', '-old', '+new', '*** End Patch', ''].join('\n');
   assert.deepEqual(adapter.editPayloads({ command: text }, PROJECT_DIR),
-    [{ tool_name: 'Edit', tool_input: { file_path: path.join(PROJECT_DIR, 'a.txt'), edits: [{ old_string: 'old', new_string: 'new' }] } }]);
+    [{ tool_name: 'Edit', tool_input: { file_path: path.join(PROJECT_DIR, 'a.txt'), edits: [{ old_string: 'old', new_string: 'new' }] },
+      patched: { source: path.join(PROJECT_DIR, 'a.txt'), hunks: [{ before: '*** Update File: b.txt\nold', after: '*** Update File: b.txt\nnew' }] } }]);
   // after an Add File section Codex starts the next section at that line and trims it: still a header there
   const afterAdd = ['*** Begin Patch', '*** Add File: a.txt', '+x', '  *** Update File: b.txt', '@@', '-old', '+new', '*** End Patch', ''].join('\n');
   assert.deepEqual(adapter.editPayloads({ command: afterAdd }, PROJECT_DIR).map(edit => [edit.tool_input.file_path, edit.tool_input.content ?? edit.tool_input.edits[0].new_string]),
@@ -593,6 +595,34 @@ test('pre-tool refuses an update of a project .codex/config.toml that switches t
     ['@@ [features]', '+codex_hooks = false', ' web = true'],
   ]) assertDenied(preTool('apply_patch', configPatch('Update', body), { cwd }), SWITCH_REFUSAL);
   assertDenied(preTool('apply_patch', configPatch('Update', ['*** Move to: .codex/config.toml', '@@ [features]', '+hooks = false'], 'other.toml'), { cwd }), SWITCH_REFUSAL);
+});
+
+test('pre-tool places a hunk of a project .codex/config.toml by its context lines, other tables of the hunk included', () => {
+  const cwd = projectConfig('hunk', 'model = "a"\n\n[features]\nweb = true\n\n[mcp_servers.x]\ncommand = "x"\nstartup_timeout_sec = 10\n\n[tools]\nhooks = false\n');
+  for (const body of [
+    // the switch is added in one table, a line of another one changes
+    ['@@', ' [features]', '+hooks = false', ' web = true', ' ', ' [mcp_servers.x]', ' command = "x"', '-startup_timeout_sec = 10', '+startup_timeout_sec = 30'],
+    ['@@', '-model = "a"', '+model = "b"', ' ', ' [features]', '+hooks = false', ' web = true'],
+    // the same with context lines Codex matches without their spaces
+    ['@@', '-model = "a"', '+model = "b"', ' ', ' [features]  ', '+hooks = false', ' web = true'],
+    // a new header takes over the lines below it
+    ['@@', ' [tools]', '+[features]', ' hooks = false'],
+  ]) assertDenied(preTool('apply_patch', configPatch('Update', body), { cwd }), SWITCH_REFUSAL);
+  for (const body of [
+    ['@@', ' [features]', '+codex_hooks = true', ' web = true', ' ', ' [mcp_servers.x]', ' command = "x"', '-startup_timeout_sec = 10', '+startup_timeout_sec = 30'],
+    ['@@', ' [mcp_servers.x]', '+hooks = false', ' command = "x"'],
+    ['@@', '-[tools]', '+[tool]', ' hooks = false'],
+  ]) assertAllowed(preTool('apply_patch', configPatch('Update', body), { cwd }));
+});
+
+test('pre-tool judges a patch that moves a file onto a project .codex/config.toml by the text of the moved file', () => {
+  const cwd = projectConfig('move', '[features]\nweb = true\n');
+  fs.writeFileSync(path.join(cwd, 'off.toml'), 'a = 1\n\n[features]\nhooks = false\n');
+  fs.writeFileSync(path.join(cwd, 'on.toml'), 'a = 1\n\n[features]\nhooks = true\n');
+  const move = (name, ...body) => configPatch('Update', ['*** Move to: .codex/config.toml', '@@', ...body], name);
+  assertDenied(preTool('apply_patch', move('off.toml', '-a = 1', '+a = 2'), { cwd }), SWITCH_REFUSAL);
+  assertAllowed(preTool('apply_patch', move('off.toml', '-hooks = false', '+hooks = true'), { cwd }));
+  assertAllowed(preTool('apply_patch', move('on.toml', '-a = 1', '+a = 2'), { cwd }));
 });
 
 test('pre-tool lets other edits of a project .codex/config.toml pass, an unchanged switch included', () => {

@@ -73,6 +73,16 @@ test('an Add File is a Write of its whole text, an Update is an Edit with one ol
   ]);
 });
 
+test('an Update carries the file its text comes from and each hunk with its context lines', () => {
+  const cwd = path.join(REPO_DIR, 'p');
+  const text = patchOf('*** Update File: a.toml', '*** Move to: b.toml', '@@ [x]', ' keep', '-old', '+new', '', ' last', '@@', ' only context', '@@', '+end');
+  const patched = { source: path.join(cwd, 'a.toml'), hunks: [{ before: 'keep\nold\n\nlast', after: 'keep\nnew\n\nlast' }, { before: '', after: 'end' }] };
+  const edits = patch.editPayloads(text, cwd);
+  assert.deepEqual(edits.map(edit => edit.patched), [patched, patched], 'the file and its move target');
+  assert.deepEqual(edits[1].tool_input.edits, [{ old_string: 'old', new_string: 'new' }, { old_string: '', new_string: 'end' }], 'a hunk without a change is no edit');
+  assert.equal(patch.editPayloads(patchOf('*** Add File: n.ts', '+x'), cwd)[0].patched, undefined);
+});
+
 test('patchTextOf finds the patch in a text or in the command, input, patch or patchText field', () => {
   assert.equal(patch.patchTextOf(SAMPLE), SAMPLE);
   for (const field of ['command', 'input', 'patch', 'patchText']) assert.equal(patch.patchTextOf({ [field]: SAMPLE }), SAMPLE, field);
