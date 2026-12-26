@@ -1,4 +1,5 @@
-// Checks the overall deadline of the two CI watchers: gated-ship's ci-check.mjs and gate-and-ci-verdict's ci_watch.sh.
+// Checks the overall deadline of the two CI watchers: gated-ship's ci-check.mjs and gate-and-ci-verdict's ci_watch.sh,
+// and ci-check's single rerun of a known flake.
 // A fake gh stands in for the real one (a Node script named by GH_BIN for ci-check, a shell script first on PATH for
 // ci_watch), so no network or sign-in is used.
 // It runs against the scratch render of every client (tests/support/rendered-clients.mjs).
@@ -65,6 +66,7 @@ if (args[0] === 'run' && args[1] === 'list') {
   });
 
   // A fake gh for one finished run. <script> picks the answers: the options below are plain data written into the stub.
+  // "run rerun" starts the next attempt, which ends with settings.rerunConclusion (default: the same conclusion).
   function writeFakeGh(name, settings) {
     const file = path.join(scratchDir, `${name}.mjs`);
     const counterFile = path.join(scratchDir, `${name}.count.json`);
@@ -87,7 +89,9 @@ if (key === 'run list') {
   console.log(settings.fullLog ?? '');
 } else if (key === 'run view') {
   const unfinished = counts[key] <= (settings.unfinishedViews ?? 0);
-  console.log(JSON.stringify({ conclusion: unfinished ? '' : settings.conclusion, status: unfinished ? 'in_progress' : 'completed', attempt: 1, jobs: settings.jobs ?? [] }));
+  const reruns = counts['run rerun'] ?? 0;
+  const conclusion = reruns ? settings.rerunConclusion ?? settings.conclusion : settings.conclusion;
+  console.log(JSON.stringify({ conclusion: unfinished ? '' : conclusion, status: unfinished ? 'in_progress' : 'completed', attempt: (settings.attempt ?? 1) + reruns, jobs: settings.jobs ?? [] }));
 } else {
   console.log('{}');
 }
@@ -103,6 +107,8 @@ if (key === 'run list') {
     const jsonStart = result.stdout.indexOf('{\n');
     return { ...result, elapsedMs: Date.now() - started, summary: jsonStart >= 0 ? JSON.parse(result.stdout.slice(jsonStart)) : null };
   }
+
+  const rerunCount = (fakeGh) => JSON.parse(fs.readFileSync(fakeGh.replace(/\.mjs$/, '.count.json'), 'utf8'))['run rerun'] ?? 0;
 
   const TWO_JOBS = [
     { name: 'build', conclusion: 'success', startedAt: '2026-01-01T10:00:00Z', completedAt: '2026-01-01T10:01:30Z' },
@@ -141,6 +147,42 @@ if (key === 'run list') {
     assert.match(tail.at(-1), /AssertionError: expected 1 to equal 2$/);
     assert.ok(tail.every((line) => line.length <= 300 && !/\d{4}-\d\d-\d\dT/.test(line)), 'every line is short and has no timestamp');
     assert.deepEqual(result.summary.results[0].failedJobs, ['smoke']);
+  });
+
+  // R4-SCLAND-05: a known flake gets one rerun, and only on the first attempt.
+  const FLAKY_FAILURE = { conclusion: 'failure', failedLog: 'job\tstep\tError: socket hang up' };
+  const FLAKY_ARGUMENTS = ['--flaky', 'socket hang up'];
+
+  test('ci-check.mjs reruns a run that failed with a known flake once and takes the result of the rerun', () => {
+    const passing = writeFakeGh('flake-then-pass', { ...FLAKY_FAILURE, rerunConclusion: 'success' });
+    const passed = runCiCheck(passing, FLAKY_ARGUMENTS, { CI_CHECK_WAIT_MS: '20' });
+    assert.equal(passed.status, 0, `${passed.stdout}${passed.stderr}`);
+    assert.match(passed.stdout, /^PASS .*retried once: known flake/m);
+    const [result] = passed.summary.results;
+    assert.deepEqual([result.retried, result.attempt, result.conclusion, result.flakyMatch], [true, 2, 'success', 'socket hang up']);
+    assert.equal(rerunCount(passing), 1);
+
+    const failing = writeFakeGh('flake-twice', FLAKY_FAILURE);
+    const failed = runCiCheck(failing, FLAKY_ARGUMENTS, { CI_CHECK_WAIT_MS: '20' });
+    assert.equal(failed.status, 1, `${failed.stdout}${failed.stderr}`);
+    assert.deepEqual([failed.summary.results[0].retried, failed.summary.results[0].conclusion], [true, 'failure']);
+    assert.equal(rerunCount(failing), 1, 'the same flake again gets no second rerun');
+  });
+
+  test('ci-check.mjs starts no rerun on attempt 2 or later, with --no-rerun, or for a failure no --flaky pattern matches', () => {
+    for (const [name, settings, extraArguments, note] of [
+      ['flake-attempt-2', { ...FLAKY_FAILURE, attempt: 2 }, FLAKY_ARGUMENTS, /attempt 2 is already a retry/],
+      ['flake-no-rerun', FLAKY_FAILURE, [...FLAKY_ARGUMENTS, '--no-rerun'], null],
+      ['no-flake', FLAKY_FAILURE, ['--flaky', 'another error'], null],
+    ]) {
+      const fakeGh = writeFakeGh(name, { ...settings, rerunConclusion: 'success' });
+      const run = runCiCheck(fakeGh, extraArguments, { CI_CHECK_WAIT_MS: '20' });
+      assert.equal(run.status, 1, `${name}: ${run.stdout}${run.stderr}`);
+      assert.equal(rerunCount(fakeGh), 0, name);
+      const [result] = run.summary.results;
+      assert.deepEqual([result.retried, result.conclusion], [false, 'failure'], name);
+      if (note) assert.match(result.note, note);
+    }
   });
 
   // R5-18

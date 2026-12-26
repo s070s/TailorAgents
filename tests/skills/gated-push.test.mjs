@@ -1,6 +1,6 @@
 // Checks gated-ship's gated-push.mjs on throwaway repos: a scratch bare remote and a work checkout, never a real remote.
-// Covers the dry run, a failing check that stops before the push, the per-step timeout (whole process tree) and the
-// --from-log match on branch and commit.
+// Covers the dry run, a failing check that stops before the push, the per-step timeout (whole process tree), the
+// --from-log match on branch and commit, and the refusals of a wrong branch, uncommitted changes and a changed checkout.
 // It runs against the scratch render of every client (tests/support/rendered-clients.mjs).
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -246,9 +246,9 @@ describeEachClient(ALL_CLIENTS, target => {
     git(fixture.work, 'checkout', '-q', '--detach');
     const dryRun = gatedPush(fixture, ['--chain', PASSING_STEP, '--branch', 'main', '--dry-run', '--log', fixture.logFile]);
     assert.equal(dryRun.status, 0, dryRun.stdout + dryRun.stderr);
-    const run = gatedPush(fixture, ['--from-log', fixture.logFile, '--branch', 'release']);
+    const run = gatedPush(fixture, ['--from-log', fixture.logFile, '--branch', 'release', '--chain', PASSING_STEP]);
     assert.equal(run.status, STEP_FAILED_EXIT_CODE, run.stdout + run.stderr);
-    assert.match(run.summary.reason, /--from-log refused/);
+    assert.equal(run.summary.reason, '--from-log refused: the log tested branch main, this run pushes release');
     assert.equal(originHas(fixture, 'release'), false);
   });
 
@@ -256,13 +256,61 @@ describeEachClient(ALL_CLIENTS, target => {
     const fixture = makeFixture();
     const dryRun = gatedPush(fixture, ['--chain', PASSING_STEP, '--dry-run', '--log', fixture.logFile]);
     assert.equal(dryRun.status, 0, dryRun.stdout + dryRun.stderr);
+    const loggedSha = git(fixture.work, 'rev-parse', 'HEAD');
     fs.writeFileSync(path.join(fixture.work, 'third.txt'), 'third\n');
     git(fixture.work, 'add', '.');
     git(fixture.work, 'commit', '-q', '-m', 'third');
     const originBefore = git(fixture.origin, 'rev-parse', 'main');
-    const run = gatedPush(fixture, ['--from-log', fixture.logFile]);
+    const run = gatedPush(fixture, ['--from-log', fixture.logFile, '--chain', PASSING_STEP]);
     assert.equal(run.status, STEP_FAILED_EXIT_CODE, run.stdout + run.stderr);
-    assert.match(run.summary.reason, /--from-log refused/);
+    assert.equal(run.summary.reason, `--from-log refused: the log tested ${loggedSha}, HEAD is ${git(fixture.work, 'rev-parse', 'HEAD')}`);
+    assert.equal(git(fixture.origin, 'rev-parse', 'main'), originBefore);
+  });
+
+  // R4-SCLAND-05: the refusals below keep an untested commit from being pushed.
+  test('a commit made while the checks run is not pushed: HEAD moved', () => {
+    const fixture = makeFixture();
+    const originBefore = git(fixture.origin, 'rev-parse', 'main');
+    const testedSha = git(fixture.work, 'rev-parse', 'HEAD');
+    const run = gatedPush(fixture, ['--chain', 'git commit -q --allow-empty -m moved']);
+    assert.equal(run.status, STEP_FAILED_EXIT_CODE, run.stdout + run.stderr);
+    assert.equal(run.summary.stepsPassed, 1);
+    assert.equal(run.summary.pushed, false);
+    assert.equal(run.summary.reason, `HEAD moved from ${testedSha} to ${git(fixture.work, 'rev-parse', 'HEAD')} during the checks`);
+    assert.equal(git(fixture.origin, 'rev-parse', 'main'), originBefore);
+  });
+
+  test('a check that changes a tracked file stops the push', () => {
+    const fixture = makeFixture();
+    const originBefore = git(fixture.origin, 'rev-parse', 'main');
+    const run = gatedPush(fixture, ['--chain', `node -e "require('fs').writeFileSync('first.txt','changed')"`]);
+    assert.equal(run.status, STEP_FAILED_EXIT_CODE, run.stdout + run.stderr);
+    assert.equal(run.summary.stepsPassed, 1);
+    assert.equal(run.summary.pushed, false);
+    assert.match(run.summary.reason, /^tracked files changed during the checks:\n.*first\.txt/);
+    assert.equal(git(fixture.origin, 'rev-parse', 'main'), originBefore);
+  });
+
+  test('HEAD on another branch than --branch is refused before any check runs', () => {
+    const fixture = makeFixture();
+    const originBefore = git(fixture.origin, 'rev-parse', 'main');
+    git(fixture.work, 'checkout', '-q', '-b', 'feature');
+    const run = gatedPush(fixture, ['--chain', PASSING_STEP, '--branch', 'main']);
+    assert.equal(run.status, 2, run.stdout + run.stderr);
+    assert.match(run.stderr, /HEAD is on feature, not main/);
+    assert.doesNotMatch(run.stdout, /^PASS/m);
+    assert.equal(git(fixture.origin, 'rev-parse', 'main'), originBefore);
+  });
+
+  test('uncommitted changes to a tracked file are refused before any check runs', () => {
+    const fixture = makeFixture();
+    const originBefore = git(fixture.origin, 'rev-parse', 'main');
+    fs.writeFileSync(path.join(fixture.work, 'first.txt'), 'changed\n');
+    const run = gatedPush(fixture, ['--chain', PASSING_STEP]);
+    assert.equal(run.status, STEP_FAILED_EXIT_CODE, run.stdout + run.stderr);
+    assert.equal(run.summary.reason, 'uncommitted changes before the checks');
+    assert.equal(run.summary.stepsPassed, 0);
+    assert.equal(run.summary.pushed, false);
     assert.equal(git(fixture.origin, 'rev-parse', 'main'), originBefore);
   });
 
