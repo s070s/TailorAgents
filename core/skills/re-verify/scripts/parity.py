@@ -6,6 +6,9 @@ Subcommands:
     tree <dirA> <dirB>                  two folders: missing, extra and different files
     run <cases.json> [--tolerance N] [--temp-name NAME] [--inherit-env]
                                         same inputs to both programs; exit code, stdout, written files.
+                                        N (default 1e-6) covers numbers with a decimal point or exponent in
+                                        stdout; 0 = equal bytes. Whole numbers and written files compare exactly
+                                        unless the case sets tolerance_whole_numbers or tolerance_files.
                                         Work folders: <temp>/<NAME>/re (NAME default claude: pass the client's
                                         temp folder name). The programs get a small environment (PATH, system
                                         folders, TEMP set to their work folder, plus the case's env), not yours:
@@ -27,6 +30,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 import os
 import re
 import shutil
@@ -43,6 +47,8 @@ TIMEOUT_EXIT_CODE = 124
 KILL_WAIT_SECONDS = 5
 DEFAULT_TIMEOUT_SECONDS = 30
 DEFAULT_TOLERANCE = 1e-6
+# Case keys that let the tolerance cover more than decimal numbers in stdout.
+WHOLE_NUMBERS_KEY, FILES_KEY = "tolerance_whole_numbers", "tolerance_files"
 DEFAULT_TEMP_NAME = "claude"
 # What a program under test gets from the environment unless --inherit-env is given (TEMP, TMP and TMPDIR are the work folder).
 SAFE_ENV_NAMES = ("PATH", "PATHEXT", "SYSTEMROOT", "WINDIR", "COMSPEC", "SYSTEMDRIVE", "OS", "NUMBER_OF_PROCESSORS",
@@ -146,25 +152,36 @@ def compare_tree(dir_a: str, dir_b: str) -> tuple[bool, str]:
 
 
 # ---------- run ----------
-def numbers_close(text_a: str, text_b: str, tolerance: float) -> bool:
-    if text_a == text_b:
-        return True
+def is_whole_number(number: str) -> bool:
+    return not any(character in number for character in ".eE")
+
+
+def numbers_close(text_a: str, text_b: str, tolerance: float, whole_numbers: bool = False) -> bool:
+    """Same text around the numbers, and each pair of numbers has the same text or is close. A pair of whole numbers
+    (counts, ids) is close only with whole_numbers; a number too large for a float is never close."""
     parts_a, parts_b = NUMBER_RE.split(text_a), NUMBER_RE.split(text_b)
     numbers_a, numbers_b = NUMBER_RE.findall(text_a), NUMBER_RE.findall(text_b)
     if parts_a != parts_b or len(numbers_a) != len(numbers_b):
         return False
     for number_a, number_b in zip(numbers_a, numbers_b):
+        if number_a == number_b:
+            continue
+        if not whole_numbers and is_whole_number(number_a) and is_whole_number(number_b):
+            return False
         value_a, value_b = float(number_a), float(number_b)
+        if not (math.isfinite(value_a) and math.isfinite(value_b)):
+            return False
         if abs(value_a - value_b) > tolerance * max(1.0, abs(value_a), abs(value_b)):
             return False
     return True
 
 
-def same_content(data_a: bytes, data_b: bytes, tolerance: float) -> bool:
-    if data_a == data_b:
-        return True
+def close_content(data_a: bytes, data_b: bytes, tolerance: float, whole_numbers: bool = False) -> bool:
+    """True when different bytes are the same text with close numbers; never with tolerance 0."""
+    if tolerance == 0:
+        return False
     try:
-        return numbers_close(data_a.decode("utf-8"), data_b.decode("utf-8"), tolerance)
+        return numbers_close(data_a.decode("utf-8"), data_b.decode("utf-8"), tolerance, whole_numbers)
     except UnicodeDecodeError:
         return False
 
@@ -252,25 +269,42 @@ def run_program(command: list[str], case: dict, timeout: float, inherit_env: boo
         shutil.rmtree(workdir, ignore_errors=True)
 
 
-def compare_case(case: dict, original: dict, rebuilt: dict, tolerance: float) -> list[str]:
-    problems = []
+def compare_case(case: dict, original: dict, rebuilt: dict, tolerance: float) -> tuple[list[str], list[str]]:
+    """(differences, outputs that are equal only within the tolerance)."""
+    problems, within = [], []
+    whole_numbers = bool(case.get(WHOLE_NUMBERS_KEY))
+
+    def compare_output(label: str, data_a: bytes, data_b: bytes, use_tolerance: bool) -> None:
+        if data_a == data_b:
+            return
+        if use_tolerance and close_content(data_a, data_b, tolerance, whole_numbers):
+            within.append(label)
+            return
+        problem = f"{label} differs: " + first_text_difference(data_a, data_b)
+        if close_content(data_a, data_b, tolerance, whole_numbers=True):
+            # the case keys that would let this pass, so a stated tolerance never stops working without a word
+            keys = [] if use_tolerance else [FILES_KEY]
+            if not close_content(data_a, data_b, tolerance, whole_numbers):
+                keys.append(WHOLE_NUMBERS_KEY)
+            problem += f" (within the tolerance, but only a case with {' and '.join(keys)} uses it here)"
+        problems.append(problem)
+
     if original["timed_out"] != rebuilt["timed_out"]:
         side = "original" if original["timed_out"] else "rebuilt"
-        return [f"timeout in the {side} only"]
+        return [f"timeout in the {side} only"], []
     if original["timed_out"]:
-        return []
+        return [], []
     if original["code"] != rebuilt["code"]:
         problems.append(f"exit code {original['code']} vs {rebuilt['code']}")
-    if not same_content(original["stdout"], rebuilt["stdout"], tolerance):
-        problems.append("stdout differs: " + first_text_difference(original["stdout"], rebuilt["stdout"]))
+    compare_output("stdout", original["stdout"], rebuilt["stdout"], use_tolerance=True)
     for name in case.get("outputs") or []:
         data_a, data_b = original["files"].get(name), rebuilt["files"].get(name)
         if data_a is None or data_b is None:
             if data_a is not data_b:
                 problems.append(f"file {name} written by {'original' if data_b is None else 'rebuilt'} only")
-        elif not same_content(data_a, data_b, tolerance):
-            problems.append(f"file {name} differs: " + first_text_difference(data_a, data_b))
-    return problems
+        else:
+            compare_output(f"file {name}", data_a, data_b, use_tolerance=bool(case.get(FILES_KEY)))
+    return problems, within
 
 
 def first_text_difference(data_a: bytes, data_b: bytes) -> str:
@@ -288,6 +322,10 @@ def run_cases(cases_path: str, tolerance_override: float | None, inherit_env: bo
     if not original or not rebuilt or not spec.get("cases"):
         raise ValueError("cases file needs original, rebuilt and cases")
     tolerance = tolerance_override if tolerance_override is not None else float(spec.get("tolerance", DEFAULT_TOLERANCE))
+    if not math.isfinite(tolerance) or tolerance < 0:
+        raise ValueError(f"the tolerance must be a number of 0 or more: {tolerance}")
+    if tolerance_override is None and "tolerance" not in spec and any(case.get(key) for case in spec["cases"] for key in (WHOLE_NUMBERS_KEY, FILES_KEY)):
+        raise ValueError(f"a case with {WHOLE_NUMBERS_KEY} or {FILES_KEY}: state a tolerance in the cases file or with --tolerance")
     default_timeout = float(spec.get("timeout", DEFAULT_TIMEOUT_SECONDS))
     failed = 0
     for index, case in enumerate(spec["cases"]):
@@ -295,9 +333,11 @@ def run_cases(cases_path: str, tolerance_override: float | None, inherit_env: bo
         timeout = float(case.get("timeout", default_timeout))
         result_a = run_program(list(original), case, timeout, inherit_env, temp_name)
         result_b = run_program(list(rebuilt), case, timeout, inherit_env, temp_name)
-        problems = compare_case(case, result_a, result_b, tolerance)
+        problems, within = compare_case(case, result_a, result_b, tolerance)
         failed += bool(problems)
         note = " (both timed out)" if result_a["timed_out"] and result_b["timed_out"] else ""
+        if within and not problems:
+            note = f" (equal only within the tolerance: {', '.join(within)})"
         print(f"{'FAIL' if problems else 'ok  '} {name}{note}" + "".join(f"\n       {problem}" for problem in problems), flush=True)
     return failed == 0, f"{len(spec['cases']) - failed} of {len(spec['cases'])} cases match (tolerance {tolerance:g})"
 

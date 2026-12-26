@@ -143,6 +143,76 @@ test('parity run: numbers inside the tolerance match, outside differ; stdin and 
   assert.equal(runScript(PARITY_SCRIPT, ['run', wordCases]).code, EXIT_DIFFERENT);
 });
 
+// One case per pair: the original prints (or writes to out.txt) the first text, the rebuild the second.
+function makePairFixture(pairs, { inFile = false, ...options } = {}) {
+  const source = (side) => {
+    const table = JSON.stringify(Object.fromEntries(pairs.map((pair) => [pair.name, pair.texts[side]])));
+    return `import json, sys\ntext = json.loads(${JSON.stringify(table)})[sys.argv[1]]\n${inFile ? 'open("out.txt", "w").write(text)' : 'print(text)'}`;
+  };
+  const cases = pairs.map(({ name, keys }) => ({ name, args: [name], ...(inFile ? { outputs: ['out.txt'] } : {}), ...keys }));
+  return makeRunFixture(makeTempDir(), { originalSource: source(0), rebuiltSource: source(1), cases, ...options });
+}
+
+function assertCaseLines(result, expected) {
+  for (const [name, verdict] of Object.entries(expected)) assert.match(result.stdout, new RegExp(`^${verdict}\\s+${name}(?![\\w-])`, 'm'), result.stdout + result.stderr);
+}
+
+test('parity run: tolerance 0 means equal bytes; whole numbers and numbers too large for a float compare as text (R4-SKREB-01)', { skip: SKIP_REASON || !PYTHON_CASES_AVAILABLE && 'no python on PATH for the cases' }, () => {
+  const pairs = [
+    { name: 'trailing-zero', texts: ['1.50', '1.5'] },
+    { name: 'leading-zero', texts: ['007', '7'] },
+    { name: 'plus-sign', texts: ['+5', '5'] },
+    { name: 'big-id', texts: ['id 9007199254740993', 'id 9007199254740992'] },
+    { name: 'count', texts: ['count 10000000', 'count 10000005'] },
+    { name: 'infinite', texts: ['1e999', '5'] },
+    { name: 'infinite-both', texts: ['1e998', '1e999'] },
+    { name: 'close', texts: ['x 1.0000001', 'x 1.0000002'] },
+    { name: 'same-infinite', texts: ['1e999 2.5', '1e999 2.5000001'] },
+    { name: 'same', texts: ['1.50 007', '1.50 007'] },
+  ];
+  const fixture = makePairFixture(pairs);
+  const exact = runScript(PARITY_SCRIPT, ['run', fixture, '--tolerance', '0']);
+  assert.equal(exact.code, EXIT_DIFFERENT);
+  assertCaseLines(exact, Object.fromEntries(pairs.map(({ name }) => [name, name === 'same' ? 'ok' : 'FAIL'])));
+
+  const byDefault = runScript(PARITY_SCRIPT, ['run', fixture]);
+  assert.equal(byDefault.code, EXIT_DIFFERENT);
+  assertCaseLines(byDefault, {
+    'trailing-zero': 'ok', 'leading-zero': 'FAIL', 'plus-sign': 'FAIL', 'big-id': 'FAIL', count: 'FAIL', infinite: 'FAIL', 'infinite-both': 'FAIL',
+    close: 'ok', 'same-infinite': 'ok', same: 'ok',
+  });
+  assert.match(byDefault.stdout, /ok\s+close \(equal only within the tolerance: stdout\)/);
+  assert.match(byDefault.stdout, /ok\s+same$/m, 'an exact match has no tolerance note');
+  assert.match(byDefault.stdout, /FAIL count\n.*stdout differs.*tolerance_whole_numbers/, 'the line names the case key');
+});
+
+test('parity run: a written file compares byte for byte, and a case key asks for the tolerance on files and whole numbers (R4-SKREB-01)', { skip: SKIP_REASON || !PYTHON_CASES_AVAILABLE && 'no python on PATH for the cases' }, () => {
+  const files = [
+    { name: 'whole', texts: ['total=10000000', 'total=10000009'] },
+    { name: 'decimal', texts: ['total=1.0000001', 'total=1.0000002'] },
+    { name: 'asked', texts: ['total=1.0000001', 'total=1.0000002'], keys: { tolerance_files: true } },
+    { name: 'asked-whole', texts: ['total=10000000', 'total=10000009'], keys: { tolerance_files: true } },
+    { name: 'asked-both', texts: ['total=10000000', 'total=10000009'], keys: { tolerance_files: true, tolerance_whole_numbers: true } },
+  ];
+  const written = runScript(PARITY_SCRIPT, ['run', makePairFixture(files, { inFile: true, tolerance: 1e-3 })]);
+  assert.equal(written.code, EXIT_DIFFERENT);
+  assertCaseLines(written, { whole: 'FAIL', decimal: 'FAIL', asked: 'ok', 'asked-whole': 'FAIL', 'asked-both': 'ok' });
+  assert.match(written.stdout, /ok\s+asked \(equal only within the tolerance: file out\.txt\)/);
+  assert.match(written.stdout, /FAIL decimal\n.*file out\.txt differs.*tolerance_files/);
+
+  const wholeNumbers = [
+    { name: 'near', texts: ['count 10000000', 'count 10000005'], keys: { tolerance_whole_numbers: true } },
+    { name: 'far', texts: ['count 10', 'count 11'], keys: { tolerance_whole_numbers: true } },
+  ];
+  const asked = makePairFixture(wholeNumbers, { tolerance: 1e-3 });
+  assertCaseLines(runScript(PARITY_SCRIPT, ['run', asked]), { near: 'ok', far: 'FAIL' });
+  assertCaseLines(runScript(PARITY_SCRIPT, ['run', asked, '--tolerance', '0']), { near: 'FAIL', far: 'FAIL' });
+  const unstated = runScript(PARITY_SCRIPT, ['run', makePairFixture(wholeNumbers)]);
+  assert.equal(unstated.code, EXIT_CANNOT, unstated.stdout);
+  assert.match(unstated.stderr, /state a tolerance/);
+  for (const bad of ['nan', 'inf', '-1']) assert.equal(runScript(PARITY_SCRIPT, ['run', asked, `--tolerance=${bad}`]).code, EXIT_CANNOT, bad);
+});
+
 test('parity run: a per-case timeout fails the case, and matches only when both time out', { skip: SKIP_REASON || !PYTHON_CASES_AVAILABLE && 'no python on PATH for the cases' }, () => {
   const sleeper = 'import time\ntime.sleep(30)';
   const quick = 'print("done")';
