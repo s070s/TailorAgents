@@ -19,6 +19,7 @@
 //   @@GUARD_FILE@@        the client's first guardFiles entry (none for a client without guardFiles: the case is skipped)
 //   @@GUARD_SWITCH@@      the client's first guardSwitches entry (likewise), @@SETTINGS_FOLDER@@ the project folder of its
 //                         switch settings (switchSettingsFolder, else its config dir's name)
+//   @@TOML_SWITCH@@       the client's first tomlGuardSwitches entry (likewise), a key of @@SETTINGS_FOLDER@@/config.toml
 //   @@CREDENTIAL_FILE@@   the client's first credentialPaths entry below the home folder, as an absolute path with
 //                         forward slashes (none for a client without one: the case is skipped); the hook only reads
 //                         its text, never the file
@@ -100,6 +101,7 @@ export function placeholderValues(treeDir, repoDir, tempRoot = os.tmpdir()) {
     '@@CONFIG@@': configDirOf(client),
     '@@GUARD_FILE@@': (client.guardFiles || [])[0],
     '@@GUARD_SWITCH@@': (client.guardSwitches || [])[0],
+    '@@TOML_SWITCH@@': (client.tomlGuardSwitches || [])[0],
     '@@SETTINGS_FOLDER@@': client.switchSettingsFolder || foreignConfigValues(homeRelative(client.configDirDefault))['@@FOREIGN_CONFIG_LEAF@@'],
     '@@CREDENTIAL_FILE@@': homeCredentialFile(client),
   };

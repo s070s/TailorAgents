@@ -791,6 +791,10 @@ describeEachClient(ALL_CLIENTS, target => {
     ['guardSwitches', client => { client.guardSwitches = 'disableAllHooks'; }],
     ['guardSwitches[0]', client => { client.guardSwitches = ['disable.all']; }],
     ['guardSwitches[1]', client => { client.guardSwitches = ['disableAllHooks', '']; }],
+    // tomlGuardSwitches is optional; when present, dotted TOML keys inside a table
+    ['tomlGuardSwitches', client => { client.tomlGuardSwitches = 'features.hooks'; }],
+    ['tomlGuardSwitches[0]', client => { client.tomlGuardSwitches = ['hooks']; }],
+    ['tomlGuardSwitches[1]', client => { client.tomlGuardSwitches = ['features.hooks', 'features.']; }],
     // switchSettingsFolder is optional; when present, a relative folder with forward slashes
     ['switchSettingsFolder', client => { client.switchSettingsFolder = ''; }],
     ['switchSettingsFolder', client => { client.switchSettingsFolder = '.github\\copilot'; }],

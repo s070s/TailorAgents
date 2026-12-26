@@ -30,6 +30,10 @@ const GUARD_FILE_ENTRY = /^(?!\/)(?![A-Za-z]:)(?!.*(^|\/)\.\.?(\/|$))[^\\]+$/;
 // guardSwitches (optional): settings keys that switch every hook off when true (Claude Code's disableAllHooks); a
 // project's settings file wins over the user's, so pre-edit-write and pre-bash refuse turning one on there
 const GUARD_SWITCH_ENTRY = /^[A-Za-z_][A-Za-z0-9_]*$/;
+// tomlGuardSwitches (optional): dotted keys that switch every hook off when false in a project's
+// <config dir's folder name>/config.toml (Codex's features.hooks); pre-edit-write refuses switching one off
+// there, and pre-bash refuses a shell command that writes the file
+const TOML_GUARD_SWITCH_ENTRY = /^[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)+$/;
 // switchSettingsFolder (optional): the project folder whose settings.json and settings.local.json can set a guard
 // switch, relative with forward slashes (Copilot's .github/copilot); without it, the config dir's own folder name
 const SWITCH_SETTINGS_FOLDER = /^(?!\/)(?![A-Za-z]:)(?!.*(^|\/)\.\.?(\/|$))(?!.*\/$)[^\\]+$/;
@@ -151,6 +155,7 @@ function invalidInnerFields(client) {
       if (!isText(item) || !GUARD_SWITCH_ENTRY.test(item)) invalid.push(`guardSwitches[${index}]`);
     });
   }
+  invalid.push(...invalidOptionalList(client, 'tomlGuardSwitches', item => TOML_GUARD_SWITCH_ENTRY.test(item)));
   if (client.switchSettingsFolder !== undefined && !(isText(client.switchSettingsFolder) && SWITCH_SETTINGS_FOLDER.test(client.switchSettingsFolder))) {
     invalid.push('switchSettingsFolder');
   }

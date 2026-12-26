@@ -840,24 +840,46 @@ function switchSettingsFolderParts() {
   return folder ? folder.split('/') : null;
 }
 
-// True for a settings file (settings.json, settings.local.json) in a folder of that name, where a guard switch turns
-// the hooks off; . and .. segments, trailing separators, dots and spaces and an NTFS stream are dropped first.
-function isSwitchSettingsFile(filePath) {
-  const folderParts = switchSettingsFolderParts();
+// True for a file whose name matches the pattern in a folder with these last names; . and .. segments, trailing
+// separators, dots and spaces and an NTFS stream are dropped first.
+function isFileInFolder(filePath, folderParts, namePattern) {
   const text = path.win32.normalize(String(filePath)).replace(TRAILING_SEPARATORS_DOTS_SPACES, '').replace(/\\/g, '/');
   const parts = (withoutStream(text) || text).replace(TRAILING_SEPARATORS_DOTS_SPACES, '').split('/');
   const name = parts.pop() || '';
-  if (folderParts === null || !PROJECT_SETTINGS_NAME.test(name) || parts.length < folderParts.length) return false;
+  if (folderParts === null || !namePattern.test(name) || parts.length < folderParts.length) return false;
   return parts.slice(-folderParts.length).join('/').toLowerCase() === folderParts.join('/').toLowerCase();
 }
 
-// True when a text names such a settings file (<folder>/settings.local.json, <folder>\settings.json).
-function namesSwitchSettingsFile(text) {
-  const folderParts = switchSettingsFolderParts();
+// True for a settings file (settings.json, settings.local.json) in the folder where a guard switch turns the hooks off.
+const isSwitchSettingsFile = filePath => isFileInFolder(filePath, switchSettingsFolderParts(), PROJECT_SETTINGS_NAME);
+
+const PROJECT_TOML_NAME = /^config\.toml$/i;
+
+// True for a project's config.toml in a folder named as the config dir (.codex/config.toml), where a client.json
+// tomlGuardSwitches key turns the hooks off; false for a client without such keys.
+const isTomlSwitchFile = filePath => isFileInFolder(filePath, tomlSwitchFolderParts(), PROJECT_TOML_NAME);
+
+function tomlSwitchFolderParts() {
+  const folder = (client.tomlGuardSwitches || []).length === 0 ? null : projectSettingsFolder();
+  return folder === null ? null : [folder];
+}
+
+// True when a text names a file (a pattern text) in a folder with these last names (<folder>/x, <folder>\x).
+function namesFileInFolder(text, folderParts, nameText) {
   if (folderParts === null) return false;
   const folder = folderParts.map(spellings.escapeRegExp).join(String.raw`[\\/]+`);
-  return new RegExp(String.raw`(?:^|[\\/'"\s=])${folder}[\\/]+settings(?:\.local)?\.json`, 'i').test(text);
+  return new RegExp(String.raw`(?:^|[\\/'"\s=])${folder}[\\/]+${nameText}`, 'i').test(text);
 }
+
+// True when a text names such a settings file (<folder>/settings.local.json, <folder>\settings.json).
+const namesSwitchSettingsFile = text => namesFileInFolder(text, switchSettingsFolderParts(), String.raw`settings(?:\.local)?\.json`);
+
+// A project file this client's guard switches can be set in, JSON or TOML, as a path and as named in a text; a client
+// without switches of a kind has no such file.
+const hasJsonSwitches = (client.guardSwitches || []).length > 0;
+const isSwitchFile = filePath => (hasJsonSwitches && isSwitchSettingsFile(filePath)) || isTomlSwitchFile(filePath);
+const namesSwitchFile = text => (hasJsonSwitches && namesSwitchSettingsFile(text))
+  || namesFileInFolder(text, tomlSwitchFolderParts(), String.raw`config\.toml`);
 
 // The installed guard (its entry: ~/<config>/hooks, ~/<config>/settings.json, the config dir) a text, a word or an
 // absolute path names, else null: the same spellings and path handling as the foreign-root checks.
@@ -866,5 +888,5 @@ const guardRootOfWord = (word, directories, options = DOT_NAMES_HIDDEN) => forei
 const guardRootOfPath = filePath => foreignRootOfPath(filePath, GUARD_SET);
 
 module.exports = { GLOB_CHARACTER, MAX_BRACE_ALTERNATIVES, TOO_MANY_ALTERNATIVES, absoluteFolder, braceAlternatives, canonical, comparable, directoryOf, expandWord, foreignRootBelow, foreignRootIn, foreignRootOfPath,
-  foreignRootOfWord, guardRootIn, guardRootOfPath, guardRootOfWord, guardSwitchPattern, isOwnClientPath, isSwitchSettingsFile, projectSettingsFolder, tempFolders,
-  isWithin, mayLeadToForeign, namesSwitchSettingsFile, numberRangeGlob, numberRangeSample, ownCopyHint };
+  foreignRootOfWord, guardRootIn, guardRootOfPath, guardRootOfWord, guardSwitchPattern, isOwnClientPath, isSwitchFile, isSwitchSettingsFile, isTomlSwitchFile, projectSettingsFolder, tempFolders,
+  isWithin, mayLeadToForeign, namesSwitchFile, namesSwitchSettingsFile, numberRangeGlob, numberRangeSample, ownCopyHint };

@@ -5578,27 +5578,28 @@ function writesSwitchSettings(name, args, namedIndexes, context) {
 
 // client.json guardSwitches: a project's settings file wins over the user's, so a shell command that writes one
 // (yq -i, sed -i, cp onto it, a redirect, interpreter code) may turn a switch on in a form checkGuardSwitches cannot
-// see in its text (yq ".disableAllHooks = true"); the edit tool checks the switch. Reading it, copying it away,
+// see in its text (yq ".disableAllHooks = true"); the edit tool checks the switch. The same goes for the project's
+// config.toml of a client with tomlGuardSwitches (Codex's features.hooks = false). Reading it, copying it away,
 // deleting, staging and committing it stay allowed.
 function checkSwitchSettingsWrites(scope, command, context) {
-  const switches = lib.client.guardSwitches || [];
+  const switches = [...(lib.client.guardSwitches || []), ...(lib.client.tomlGuardSwitches || []).map(key => `${key} = false`)];
   if (switches.length === 0) return;
   const refuse = text => {
     const shown = text.length > FOREIGN_WORD_SHOWN ? `${text.slice(0, FOREIGN_WORD_SHOWN)}...` : text;
     stop(`a shell command writes ${shown}, where ${switches.join(' or ')} switches every hook off`,
-      'the Write/Edit tool (it checks the switch)');
+      `the ${TOOL_NAMES.edit} tool (it checks the switch)`);
   };
-  const target = command.redirectTargets.find(foreign.isSwitchSettingsFile);
+  const target = command.redirectTargets.find(foreign.isSwitchFile);
   if (target) refuse(target);
   const { name, args, words, start, isChecked, codes } = scope;
   if (name === null) return;
   const code = CODE_INTERPRETERS.has(name) ? args[interpreterCodeIndex(args)] : undefined;
   const writingCode = [...codes, ...(code === undefined ? [] : [code])]
-    .find(text => foreign.namesSwitchSettingsFile(text) && WRITE_CODE.test(text));
+    .find(text => foreign.namesSwitchFile(text) && WRITE_CODE.test(text));
   if (writingCode) refuse(writingCode);
   const namedIndexes = [];
   words.forEach((word, index) => {
-    if (index > start && isChecked(index) && foreign.isSwitchSettingsFile(word)) namedIndexes.push(index - start - 1);
+    if (index > start && isChecked(index) && foreign.isSwitchFile(word)) namedIndexes.push(index - start - 1);
   });
   if (namedIndexes.length > 0 && writesSwitchSettings(name, args, namedIndexes, context)) refuse(args[namedIndexes[0]]);
 }

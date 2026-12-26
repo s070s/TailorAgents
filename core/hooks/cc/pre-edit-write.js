@@ -240,6 +240,131 @@ function addsGuardSwitch(toolInput, filePath) {
   return after.some(name => !wasOn.includes(name));
 }
 
+// The parts of a TOML text tomlValues reads, each matched where the last one ended (y).
+const TOML_GAP = /(?:[ \t\r\n]|#[^\n]*)*/y;
+const TOML_SPACES = /[ \t]*/y;
+const TOML_LINE_END = /[ \t]*(?:#[^\n]*)?(?:\r?\n|$)/y;
+const TOML_KEY_PART = /"((?:\\.|[^"\\\n])*)"|'([^'\n]*)'|([A-Za-z0-9_-]+)/y;
+const TOML_STRING = /"""(?:\\[^]|(?!""")[^\\])*"{3,5}|'''(?:(?!''')[^])*'{3,5}|"(?:\\.|[^"\\\n])*"|'[^'\n]*'/y;
+// a number, true, false or a date (which may have a space before its time)
+const TOML_BARE_VALUE = /[^\s,\]}#"'[{=]+(?: \d\d:[^\s,\]}#]*)?/y;
+
+const decodeUnicodeEscapes = text => text.replace(/\\(?:u([0-9a-f]{4})|U([0-9a-f]{8})|x([0-9a-f]{2}))/gi, (match, ...codes) => {
+  const code = parseInt(codes.slice(0, 3).find(Boolean), 16);
+  return code <= 0x10ffff ? String.fromCodePoint(code) : match;
+});
+
+// The values of a TOML text as { path, value } (path: the table's and the key's names; value: the text as written),
+// those of inline tables and arrays included; throws on a text it cannot read. The installed hooks carry no TOML
+// library, and a guard switch can be spelled as a table, a dotted key, an inline table or a quoted key.
+function tomlValues(text) {
+  const values = [];
+  let position = 0;
+  const take = pattern => {
+    pattern.lastIndex = position;
+    const match = pattern.exec(text);
+    if (match) position = pattern.lastIndex;
+    return match;
+  };
+  const takeText = expected => {
+    if (!text.startsWith(expected, position)) return false;
+    position += expected.length;
+    return true;
+  };
+  const need = found => {
+    if (!found) throw new SyntaxError(`unreadable TOML at ${position}`);
+    return found;
+  };
+  const readKey = () => {
+    const names = [];
+    do {
+      take(TOML_SPACES);
+      const [, quoted, literal, bare] = need(take(TOML_KEY_PART));
+      names.push(quoted === undefined ? literal ?? bare : decodeUnicodeEscapes(quoted));
+      take(TOML_SPACES);
+    } while (takeText('.'));
+    return names;
+  };
+  const readPair = table => {
+    const keyPath = [...table, ...readKey()];
+    need(takeText('='));
+    take(TOML_SPACES);
+    readValue(keyPath);
+  };
+  const readList = (close, readItem) => {
+    take(TOML_GAP);
+    while (!takeText(close)) {
+      readItem();
+      take(TOML_GAP);
+      if (!takeText(',')) need(text.startsWith(close, position));
+      take(TOML_GAP);
+    }
+  };
+  const readValue = keyPath => {
+    if (takeText('[')) readList(']', () => readValue([...keyPath, '[]']));
+    else if (takeText('{')) readList('}', () => readPair(keyPath));
+    else values.push({ path: keyPath, value: need(take(TOML_STRING) || take(TOML_BARE_VALUE))[0] });
+  };
+  let table = [];
+  for (take(TOML_GAP); position < text.length; take(TOML_GAP)) {
+    if (takeText('[')) {
+      const isArrayTable = takeText('[');
+      table = readKey();
+      need(takeText(isArrayTable ? ']]' : ']'));
+    } else {
+      readPair(table);
+    }
+    need(take(TOML_LINE_END));
+  }
+  return values;
+}
+
+// The client.json tomlGuardSwitches a TOML text sets to false (in a profile's table too: [profiles.x.features]); null
+// when the text cannot be read.
+function tomlSwitchesOff(text) {
+  try {
+    const off = tomlValues(text.replace(/^﻿/, '')).filter(({ value }) => value === 'false').map(({ path: names }) => names.join('.'));
+    return lib.client.tomlGuardSwitches.filter(entry => off.some(name => name === entry || name.endsWith(`.${entry}`)));
+  } catch {
+    return null;
+  }
+}
+
+// True when a TOML text sets a switch to false that `before` does not, or cannot be read but holds a switch's names and false.
+function switchesTomlOff(before, after) {
+  const off = tomlSwitchesOff(after);
+  if (off === null) {
+    const words = new Set(decodeUnicodeEscapes(after).split(/[^A-Za-z0-9_-]+/));
+    return words.has('false') && lib.client.tomlGuardSwitches.some(entry => entry.split('.').every(name => words.has(name)));
+  }
+  const wasOff = tomlSwitchesOff(before) || [];
+  return off.some(entry => !wasOff.includes(entry));
+}
+
+// True when the tool call switches a guard switch off in a project's config.toml. An edit's old text is replaced
+// wherever it stands (whole lines first), since a patch hunk may name its place by a context line only the client
+// reads. An edit without a place (nothing removed, or removed lines that lie apart) is judged as lines of the switch's
+// own table.
+function addsTomlSwitch(toolInput, filePath) {
+  const unixLines = text => text.replace(/\r\n/g, '\n');
+  const before = unixLines(readCurrentContent(filePath));
+  if (typeof toolInput.content === 'string') return switchesTomlOff(before, unixLines(toolInput.content));
+  const tables = new Set(lib.client.tomlGuardSwitches.map(entry => entry.slice(0, entry.lastIndexOf('.'))));
+  let after = before;
+  for (const edit of Array.isArray(toolInput.edits) ? toolInput.edits : [toolInput]) {
+    if (!edit || typeof edit !== 'object' || typeof edit.new_string !== 'string') continue;
+    const oldText = typeof edit.old_string === 'string' ? unixLines(edit.old_string) : '';
+    const newText = unixLines(edit.new_string);
+    const wholeLines = new RegExp(`(?<![^\\n])${escapeRegExp(oldText)}(?![^\\n])`, 'g');
+    if (oldText !== '' && after.includes(oldText)) {
+      after = after.search(wholeLines) >= 0 ? after.replace(wholeLines, () => newText) : after.replaceAll(oldText, () => newText);
+    } else if ([...tables].some(table => switchesTomlOff(`[${table}]\n${oldText}`, `[${table}]\n${newText}`))) {
+      return true;
+    }
+  }
+  return switchesTomlOff(before, after);
+}
+
 // How the client opens a file path: ~ is the home folder, /c/... is drive C (the Git Bash form), a set environment
 // variable (%NAME%, ${NAME}, $NAME) is its value, and a relative path lies in the session's folder.
 function clientPath(filePath, cwd) {
@@ -320,6 +445,9 @@ function checkPlacement(reading, givenPath, toolInput) {
   // a project's settings file wins over the user's: a guard switch turned on there switches every guard off
   if (foreign.isSwitchSettingsFile(reading) && addsGuardSwitch(toolInput, reading)) {
     stop(`${givenPath} would switch every hook off (${lib.client.guardSwitches.join(', ')})`, 'ask me');
+  }
+  if (foreign.isTomlSwitchFile(reading) && addsTomlSwitch(toolInput, reading)) {
+    stop(`${givenPath} would switch every hook off (${lib.client.tomlGuardSwitches.join(', ')} = false)`, 'ask me');
   }
 }
 

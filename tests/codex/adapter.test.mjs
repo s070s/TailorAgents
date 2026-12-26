@@ -508,6 +508,75 @@ test('pre-tool lets project patches, plain commands and other tools pass with no
   assertAllowed(preTool('spawn_agent', { agent_type: 'searcher', message: 'find x' }));
 });
 
+// client.json tomlGuardSwitches: a trusted project's .codex/config.toml with features.hooks = false switches every hook off
+// (docs/CLIENT-FACTS.md, Codex "Hooks switched off by a project")
+const projectConfig = (name, content) => {
+  const folder = path.join(SCRATCH_DIR, `switch-${name}`);
+  fs.mkdirSync(path.join(folder, '.codex'), { recursive: true });
+  if (content !== undefined) fs.writeFileSync(path.join(folder, '.codex', 'config.toml'), content);
+  return folder;
+};
+const configPatch = (action, body, name = '.codex/config.toml') => ({
+  command: ['*** Begin Patch', `*** ${action} File: ${name}`, ...body, '*** End Patch', ''].join('\n'),
+});
+const SWITCH_REFUSAL = 'would switch every hook off (features.hooks';
+
+test('pre-tool refuses a patch that adds a project .codex/config.toml with the hooks switched off, in every TOML spelling', () => {
+  const cwd = projectConfig('add');
+  const texts = [
+    ['[features]', 'hooks = false'],
+    ['features.hooks = false'],
+    ['features = { web = true, hooks = false }'],
+    ['[features]', 'codex_hooks=false # comment'],
+    ['[features]', '"hooks" = false'],
+    ['[features]', '"h\\u006foks" = false'],
+    ['notes = """', '[other]', '"""', '[ features ]', "'hooks' = false"],
+    ['[profiles.x.features]', 'hooks = false'],
+    // not readable as TOML, but it names the switch
+    ['x = ', '[features]', 'hooks = false'],
+  ];
+  for (const text of texts) {
+    assertDenied(preTool('apply_patch', configPatch('Add', text.map(line => `+${line}`)), { cwd }), SWITCH_REFUSAL);
+  }
+  const added = configPatch('Add', ['+[features]', '+hooks = false']);
+  assert.equal(permissionRequest('apply_patch', added, { cwd }).stdout, '', 'Codex keeps its own prompt');
+  assertDenied(preTool('apply_patch', configPatch('Add', ['+[features]', '+hooks = false'], '.codex\\Config.toml'.replace('\\', path.sep)), { cwd }), SWITCH_REFUSAL);
+});
+
+test('pre-tool refuses an update of a project .codex/config.toml that switches the hooks off, wherever the hunk lands', () => {
+  const cwd = projectConfig('on', '[other]\nhooks = true\n\n[features]\nweb = true\nhooks = true\n\n[mcp_servers.x]\nargs = [\n  "a",\n]\n');
+  for (const body of [
+    ['@@ [features]', ' web = true', '-hooks = true', '+hooks = false'],
+    ['@@ [features]', '-hooks = true', '+hooks = false', ' '],
+    // the removed lines are apart, so they are not found as one text
+    ['@@', '-[features]', ' web = true', '-hooks = true', '+[features]', '+hooks = false'],
+    // nothing removed: the hunk's place is known only to Codex
+    ['@@ [features]', '+codex_hooks = false', ' web = true'],
+  ]) assertDenied(preTool('apply_patch', configPatch('Update', body), { cwd }), SWITCH_REFUSAL);
+  assertDenied(preTool('apply_patch', configPatch('Update', ['*** Move to: .codex/config.toml', '@@ [features]', '+hooks = false'], 'other.toml'), { cwd }), SWITCH_REFUSAL);
+});
+
+test('pre-tool lets other edits of a project .codex/config.toml pass, an unchanged switch included', () => {
+  const on = projectConfig('pass-on', '[features]\nhooks = true\n\n[mcp_servers.x]\nargs = [\n  "a",\n]\n');
+  const off = projectConfig('pass-off', '[features]\nhooks = false # mine\nweb = false\n');
+  const add = projectConfig('pass-add');
+  const mcp = ['+[mcp_servers.y]', '+command = "y"', '+enabled = false'];
+  const cases = [
+    [add, configPatch('Add', mcp)],
+    [add, configPatch('Add', ['+[features]', '+hooks = true', '+web = false'])],
+    // [hooks] is Codex's own hook table; a hooks key of another table is no switch
+    [add, configPatch('Add', ['+[hooks]', '+x = false', '+[tools]', '+hooks = false'])],
+    [add, configPatch('Add', ['+note = """', '+[features]', '+hooks = false', '+"""'])],
+    [add, configPatch('Add', ['+[features]', '+hooks = false'], 'config.toml')],
+    [on, configPatch('Update', ['@@ [mcp_servers.x]', '+enabled = false', ' args = ['])],
+    [on, configPatch('Update', ['@@', '-  "a",', '-]', '+  "a", "b",', '+]'])],
+    [off, configPatch('Update', ['@@', ' hooks = false # mine', '-web = false', '+web = true'])],
+    [off, configPatch('Update', ['@@', '-hooks = false # mine', '+hooks = true'])],
+    [off, configPatch('Update', ['@@', '-hooks = false # mine', '+hooks = false'])],
+  ];
+  for (const [cwd, input] of cases) assertAllowed(preTool('apply_patch', input, { cwd }));
+});
+
 test('pre-tool leaves a covered ask to Codex\'s prompt rule, refuses an uncovered one in every mode, follows plan mode', () => {
   assertAllowed(preTool('Bash', { command: 'git push origin main' }));
   assertAllowed(preTool('Bash', { command: 'git add -A; git commit -m x; git push' }));
