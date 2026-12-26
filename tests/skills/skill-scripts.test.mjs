@@ -527,6 +527,30 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.equal(verdict(t, ['--', 'printf', '%s\\n', 'pkg a: 0 passed\npkg b: 0 passed']).status, 1, 'zero everywhere');
   });
 
+  // R4-SKGATE-01: Node 24 writes the spec reporter to a file ("\u2139 tests 0"), the tap reporter writes TAP ("# tests 0").
+  test('verdict.sh judges a real node --test run in both reporters and in both locales: 0 tests fail, a passing file passes', (t) => {
+    if (!bashPath) return t.skip('bash is not available');
+    const folder = makeFolder('node-runs');
+    fs.writeFileSync(path.join(folder, 'one.test.mjs'), "import { test } from 'node:test';\ntest('one', () => {});\n");
+    const adapter = fs.readFileSync(path.join(SKILLS_DIR, 'gate-and-ci-verdict', 'adapters', 'restoria.md'), 'utf8');
+    const passLine = adapter.match(/`-p '([^']+)'`/)[1]; // the pattern the adapter tells an agent to use
+    // NODE_TEST_CONTEXT of this test run would make the inner node --test report to it instead of to the log
+    const { NODE_TEST_CONTEXT, ...env } = process.env;
+    for (const locale of ['C', 'C.UTF-8']) for (const reporter of [[], ['--test-reporter=spec'], ['--test-reporter=tap']]) {
+      const nodeTest = (options, file) => run(bashPath, [VERDICT, ...options, '--', process.execPath, '--test', ...reporter, file], { cwd: folder, env: { ...env, TMPDIR: scratchDir, LC_ALL: locale } });
+      const label = `${locale} ${reporter.join('') || 'default reporter'}`;
+      const none = nodeTest([], 'none/*.test.mjs');
+      assert.equal(none.status, 1, `${label}: ${none.stdout}${none.stderr}`);
+      assert.match(none.stdout, /VERDICT FAIL .*0 tests/, label);
+      const passing = nodeTest(['-p', passLine], 'one.test.mjs');
+      assert.equal(passing.status, 0, `${label}: ${passing.stdout}${passing.stderr}`);
+    }
+    // one empty package next to one that ran tests, in the spec form
+    const mixed = verdict(t, ['--', 'printf', '%s\\n', '\u2139 tests 0\n\u2139 pass 0\n\u2139 tests 3\n\u2139 pass 3']);
+    assert.equal(mixed.status, 0, mixed.stdout);
+    assert.equal(verdict(t, ['--', 'echo', '\u2139 tests 10']).status, 0, '10 is not 0');
+  });
+
   // R5-13 and R5-11: the default log is in this client's <temp>/logs, and the ANSI-stripped copy is removed.
   test('verdict.sh logs under <temp>/<client>/logs by default and leaves no .clean copy', (t) => {
     const logsFolder = path.join(scratchDir, target.tempName, 'logs');

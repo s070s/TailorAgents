@@ -7,4 +7,4 @@
 - Load injector: `repeat_run.sh 3 -P 4 -- npx tsx --test <file>` (CPU noise); e2e: `node scripts/e2e-editor.mjs --runs N` under load.
 - Typical causes here: tests sharing a temp dir or the `RESTORIA_SECRETS_FILE` path (each test its own `mkdtemp`); real timers (use the node test runner's `mock.timers`); unsorted `fs.readdir` feeding output order (Linux CI differs from NTFS); timezone/locale formatting (pin `TZ` and locale: Greek content); unmocked `fetch`.
 - E2E: wait for UI state, never fixed sleeps.
-- Proof: `repeat_run.sh 10 -- npx tsx --test <file>`, `repeat_run.sh 3 -P 4 -- ...` with `VERDICT_ERROR_RE='^not ok '`; e2e 10 runs alone (`--runs 10`).
+- Proof: `repeat_run.sh 10 -- npx tsx --test <file>`, `repeat_run.sh 3 -P 4 -- ...` with `VERDICT_ERROR_RE='^(not ok|✖) '`; e2e 10 runs alone (`--runs 10`).
