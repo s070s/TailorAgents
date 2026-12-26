@@ -376,14 +376,26 @@ describeEachClient(ALL_CLIENTS, target => {
       <script>const late = document.getElementById("late"), again = document.getElementById("again");
       new IntersectionObserver((entries) => { if (entries[0].isIntersecting) late.style.opacity = 1; }).observe(late);
       new IntersectionObserver((entries) => { again.style.opacity = entries[0].isIntersecting ? 1 : 0; }).observe(again);</script>`);
-    const cleanPage = (base) => page('#menu::after{content:url(/a.svg)} #late{opacity:0;transition:opacity 5s} #pulse{animation:pulse 1.3s infinite} @keyframes pulse{50%{opacity:.2;transform:translateX(30px)}}',
+    // Counters that start when they come into view: a fast one, and one whose number stands still for longer than a settle check.
+    const cleanPage = (base) => page('.count{width:200px} #menu::after{content:url(/a.svg)} #late{opacity:0;transition:opacity 5s} #pulse{animation:pulse 1.3s infinite} @keyframes pulse{50%{opacity:.2;transform:translateX(30px)}}',
       `<p id="pulse">Pulsing</p><a href="${base}/x">Absolute</a><a href="?page=2">Query</a><a href="#top">Top</a><a href="">Here</a><form action=""><input name="q"></form><div id="menu">Menu</div>
-      <div style="height:3000px"></div><img alt="lazy" loading="lazy" width="40" height="40" src="${base}/a.svg"><p id="late">Late text</p>
-      <script>new IntersectionObserver((entries) => { if (entries[0].isIntersecting) entries[0].target.style.opacity = 1; }).observe(document.getElementById("late"));</script>`);
+      <div style="height:3000px"></div><img alt="lazy" loading="lazy" width="40" height="40" src="${base}/a.svg"><img alt="logo" width="40" height="40" src="/logo.svg"><p id="late">Late text</p><p class="count" data-to="500">0</p><p class="count" data-to="3">0</p>
+      <script>new IntersectionObserver((entries) => { if (entries[0].isIntersecting) entries[0].target.style.opacity = 1; }).observe(document.getElementById("late"));
+      for (const count of document.querySelectorAll(".count")) new IntersectionObserver((entries, observer) => {
+        if (!entries[0].isIntersecting) return;
+        observer.disconnect(); const start = performance.now();
+        const tick = (now) => { const part = Math.min(1, Math.max(0, now - start) / 2000); count.textContent = Math.floor(count.dataset.to * part); if (part < 1) requestAnimationFrame(tick); };
+        requestAnimationFrame(tick);
+      }).observe(count);</script>`);
     // What a page must not lose: a box that fades out whole, the page itself, a picture that is missing, a blinking dot, a button text.
     const lostPage = (v) => page(
       `body{opacity:${v.page}} #gone{opacity:${v.box}} #flat{height:0;opacity:${v.box}} #photo{display:block;width:40px;height:40px} #dot{position:absolute;width:9px;height:9px;background:red;animation:blink 2s infinite} @keyframes blink{0%{opacity:0}10%,90%{opacity:1}}`,
       `<div id="gone"><p>Gone text</p></div><div id="flat"><p>Flat text</p></div><img id="photo" alt="" src="/only-live.svg"><input type="submit" value="${v.button}" style="width:200px">${v.dot}`);
+    // Endless animations whose first keyframe looks the same on both sides: what they show later is a difference.
+    const endlessPage = (v) => page(
+      `i{display:block;height:90px;background:red} #blink{width:90px;animation:blink 2s infinite} @keyframes blink{0%{visibility:hidden}10%,90%{visibility:visible}}
+      #grow{animation:grow 2s infinite} @keyframes grow{0%{width:0}10%,90%{width:90px}} #tint::before{content:"Tint";animation:tint ${v.speed}s infinite} @keyframes tint{0%{color:red}50%{color:${v.tint}}}`,
+      `<p id="tint">Text</p>${v.boxes}`);
     // Equal on both sides although the page writes its own address into links, starts the next slide when a bar is full, and holds
     // lazy pictures that scrolling down never loads.
     const ownAddressPage = page('#bar{height:4px;background:#00f;animation:fill 30s linear} @keyframes fill{from{width:0}to{width:100%}} #row{width:300px;overflow-x:auto;white-space:nowrap} #row img{margin-right:4000px}',
@@ -403,25 +415,29 @@ describeEachClient(ALL_CLIENTS, target => {
         const root = makeFolder(name);
         const server = await startServeStatic(root);
         servers.push(server);
+        const endless = values === live ? { speed: 2, tint: 'blue', boxes: '' } : { speed: 3, tint: 'green', boxes: '<i id="blink"></i><i id="grow"></i>' };
         const lost = values === live ? { page: 1, box: 1, button: 'Send', dot: '' } : { page: 0.3, box: 0, button: 'Buy now', dot: '<i id="dot"></i>' };
         if (values === live) fs.writeFileSync(path.join(root, 'only-live.svg'), picture('red'));
-        for (const [file, text] of Object.entries({ 'lost.html': lostPage(lost), 'own-address.html': ownAddressPage, 'changed.html': changedPage(values), 'clean.html': cleanPage(server.base), 'a.svg': picture('red'), 'b.svg': picture('blue'), 'swap.svg': picture(values === live ? 'red' : 'blue') })) fs.writeFileSync(path.join(root, file), text);
+        for (const [file, text] of Object.entries({ 'blinking.html': page('i{display:block;width:90px;height:90px;background:red;animation:blink 2s infinite} @keyframes blink{0%{opacity:0}10%,90%{opacity:1}}', values === live ? '' : '<i></i>'), 'endless.html': endlessPage(endless), 'logo.svg': picture('red').replace('><rect', values === live ? '>\n<rect' : '>\r\n<rect'), 'lost.html': lostPage(lost), 'own-address.html': ownAddressPage, 'changed.html': changedPage(values), 'clean.html': cleanPage(server.base), 'a.svg': picture('red'), 'b.svg': picture('blue'), 'swap.svg': picture(values === live ? 'red' : 'blue') })) fs.writeFileSync(path.join(root, file), text);
       }
       const out = path.join(scratchDir, 'compare-out');
-      const compareWith = (...extra) => run(process.execPath, [path.join(SAFE_DEPLOY_SCRIPTS, 'page-compare.mjs'), '--live', servers[0].base, '--local', servers[1].base, '--out', out, '--paths', '/clean,/changed,/lost,/own-address', '--widths', '800', ...extra], { env: { ...process.env, TEMP: scratchDir, TMP: scratchDir } });
-      const result = compareWith();
+      const compareWith = (pages, ...extra) => run(process.execPath, [path.join(SAFE_DEPLOY_SCRIPTS, 'page-compare.mjs'), '--live', servers[0].base, '--local', servers[1].base, '--out', out, '--paths', pages, '--widths', '800', ...extra], { env: { ...process.env, TEMP: scratchDir, TMP: scratchDir } });
+      const result = compareWith('/clean,/changed,/lost,/own-address,/endless');
       if (/playwright-core not found|no Chrome\/Edge found/.test(result.stderr)) return t.skip('no playwright-core or Chrome here');
       const report = JSON.parse(fs.readFileSync(path.join(out, 'compare.json'), 'utf8'));
       assert.match(result.stdout, /^same\s+\/clean@800/m, JSON.stringify(report[0], null, 1) + result.stderr);
       assert.match(result.stdout, /^DIFF\s+\/changed@800/m);
       assert.equal(result.status, 1);
-      const [, changed, lost, ownAddress] = report;
+      const [, changed, lost, ownAddress, endless] = report;
       assert.equal(ownAddress.identical, true, JSON.stringify(ownAddress, null, 1));
       assert.notEqual(lost.background, 'same', 'a faded page');
       assert.deepEqual(lost.imageDiffs, ['/only-live.svg'], 'a picture missing in the build');
-      assert.deepEqual(lost.attrOnlyLocal, ['input-value:Buy now']);
+      assert.deepEqual(lost.attrOnlyLocal.filter((line) => !line.startsWith('animation:')), ['input-value:Buy now']);
       const lostElements = lost.unmatchedElements.join('\n');
       for (const expected of [/^only local: div\|\|Gone text/m, /^only local: div\|\|Flat text/m, /^only local: i\|\|#0 .*rgb\(255, 0, 0\)/m]) assert.match(lostElements, expected);
+      const endlessLive = endless.attrOnlyLive.join('\n'); const endlessLocal = endless.attrOnlyLocal.join('\n');
+      assert.match(endlessLive, /^animation:p\|Text::before 2000ms.* at 0\.5 .*color rgb\(0, 0, 255\)/m, 'a later keyframe');
+      for (const expected of [/^animation:p\|Text::before 3000ms.* at 0\.5 .*color rgb\(0, 128, 0\)/m, /^animation:i\| 2000ms.*visibility visible/m, /^animation:i\| 2000ms.*width 90px/m]) assert.match(endlessLocal, expected);
       const onlyLive = changed.attrOnlyLive.join('\n');
       for (const link of ['tel:+301', 'https://one.example.com/x', '/send', '/old', '/a.svg 1x, /a.svg 2x']) assert.ok(onlyLive.includes(link), `${link} in ${onlyLive}`);
       assert.notEqual(changed.background, 'same', 'body background image');
@@ -430,6 +446,10 @@ describeEachClient(ALL_CLIENTS, target => {
       for (const expected of [/\[before\].*rgb\(255, 0, 0\).*-> .*rgb\(0, 0, 255\)/, /p\|Edge.*\[bB\] 1px.* -> 6px/, /p\|Late text.*\[color\] rgb\(17, 17, 17\)/, /p\|Again text.*\[color\] rgb\(17, 17, 17\)/]) assert.match(styles, expected);
       assert.match(changed.unmatchedElements.join('\n'), /^only local: div\|\|Faded text#0 .*"opacity":"0\.3"/, 'a plain box is compared once it is faded');
       assert.match(changed.layoutDiffs.join('\n'), /p\|Tall.* h40 -> .* h41/);
+      const shots = path.join(scratchDir, 'compare-shots');
+      assert.match(compareWith('/blinking', '--shots', shots, '--label', 'blinking').stdout, /^DIFF\s+\/blinking@800/m);
+      const [after, before] = fs.readdirSync(shots).sort().map((file) => fs.readFileSync(path.join(shots, file)));
+      assert.equal(before.equals(after), false, 'the pictures for the Owner show a box that blinks');
     } finally {
       for (const server of servers) server.stop();
     }

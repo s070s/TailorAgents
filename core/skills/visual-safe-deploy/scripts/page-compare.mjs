@@ -4,8 +4,9 @@
 // own background (colour and image) and opacity, the computed colours (text, background, SVG fill/stroke, shadows, outlines,
 // underlines), borders, background images, opacity, ::before/::after and fonts (family, weight, size/line-height, style,
 // alignment) of every meaningful element, and a layout signal (each visible element's left edge, top edge, width and
-// height, plus the page height). Each page is scrolled once first, so text that fades in on scroll and lazy pictures are compared too. It is not a pixel compare (SKILL.md step 4
-// lists what it cannot see): look at the page itself for layout changes.
+// height, plus the page height), and the keyframes of endless animations. Each page is scrolled once first, so text that fades
+// in on scroll and lazy pictures are compared too. It is not a pixel compare (SKILL.md step 4 lists what it cannot see): look
+// at the page itself for layout changes.
 // Live pages load with GET only, same-host requests only and no trackers (nothing is sent anywhere); successful live
 // grabs are cached per job (a failed one is never cached).
 // Usage: node page-compare.mjs --live <url> --local <url> --out <folder> [--sitemap <url|file>] [--prefixes /el,/en]
@@ -21,8 +22,10 @@ import { guardContext, launchBrowser, pagePaths, readArguments, visit } from "./
 
 const SETTLE_MS = 1200; // most a page may take to settle (carousels, font swaps) after network idle
 const SETTLE_MIN_MS = 300; // always wait this long after the fonts are ready: a late swap must not be missed
-const SETTLE_STEP_MS = 150; // the page is settled when its layout is the same at two checks this far apart
-const SCHEMA = 6; // bump when collect() changes, so older live caches are fetched again (6: failed pictures, form values, page opacity)
+const SETTLE_STEP_MS = 150; // the page is settled when its layout and text are the same at two checks this far apart
+const TEXT_SETTLE_MS = 3000; // most a page may take when scrolling changed its text: a number that counts up runs 1 to 3 s
+const TEXT_STILL_MS = 1200; // such a text must stand still this long: a slow count to a small number rests between two steps
+const SCHEMA = 7; // bump when collect() changes, so older live caches are fetched again (7: endless animations, line ends of SVG files)
 const MIN_SCROLL_STEP = 400; // px; a step is one viewport less 100 px, as in web-quality-audit contrast-scan.mjs
 const SCROLL_WAIT_MS = 120;
 const MAX_SCROLL_STEPS = 100; // an endless feed must not keep the compare scrolling
@@ -50,10 +53,12 @@ function collect({ ownHosts, stamp }) {
   // CSS animations and transitions with an end jump to it, endless ones (a pulsing button) go back to their start: one caught
   // half way would read as another opacity. Only here, in the same step as the reading: the page hears of an end too late to
   // act on it. Done any earlier, a carousel that waits for the end of its progress bar would be pushed on to another slide.
+  const endlessAnimations = [];
   for (const animation of document.getAnimations()) {
     if (!(animation.timeline instanceof DocumentTimeline)) continue; // tied to the scroll position: the same on both sides at the top
     const endless = !Number.isFinite(animation.effect.getComputedTiming().endTime);
     if (animation.playState === "paused" && !endless) continue; // the page holds it: what it shows now is what a visitor sees
+    if (endless) endlessAnimations.push({ animation, held: animation.playState === "paused" });
     try { if (endless) { animation.pause(); animation.currentTime = 0; } else animation.finish(); } catch { /* cannot be set: read as it is */ }
   }
   const normalise = (text) => (text || "").replace(/\s+/g, " ").trim();
@@ -134,10 +139,17 @@ function collect({ ownHosts, stamp }) {
   }
   // What form fields and input buttons show; hidden ones (tokens, times) and passwords stay out.
   const values = [...document.body.querySelectorAll("input:not([type=hidden i], [type=password i]), select, textarea")].filter((element) => element.getClientRects().length && (element.value || element.checked)).map((element) => `${element.tagName.toLowerCase()}-value:${neutral(normalise(element.value))}${element.checked ? " (checked)" : ""}`);
+  // Endless animations are read at their start only, so what they do later is compared by their keyframes. Sorted: the order of
+  // animations started by a script depends on timing.
+  const animations = endlessAnimations.flatMap(({ animation: { effect }, held }) => {
+    const { duration, delay, direction } = effect.getTiming();
+    const name = `animation:${effect.target.tagName.toLowerCase()}|${ownText(effect.target).slice(0, 40)}${effect.pseudoElement ?? ""} ${duration}ms delay ${delay} ${direction}${held ? " paused" : ""}`;
+    return effect.getKeyframes().map(({ offset, computedOffset, easing, composite, ...props }) => `${name} at ${computedOffset} ${easing}: ${Object.keys(props).sort().map((prop) => `${prop} ${plainUrls(String(props[prop]))}`).join("; ")}`);
+  }).sort();
   const rootVariables = {}; const rootStyle = getComputedStyle(document.documentElement);
   for (const sheet of document.styleSheets) { try { for (const rule of sheet.cssRules) if (rule.selectorText === ":root" || rule.selectorText === "html") for (const name of rule.style) if (name.startsWith("--")) rootVariables[name] = rootStyle.getPropertyValue(name).trim(); } catch { /* cross-origin sheet */ } }
   const pageBackground = (element, style) => [style.opacity === "1" ? "" : `opacity ${style.opacity}`, style.backgroundColor, style.backgroundImage === "none" ? "" : backgroundImage(style), ...["before", "after"].map((name) => { const { look } = pseudoOf(element, name); return look && `${name} ${look}`; })].filter(Boolean).join(" ");
-  return { rows, lines, attributes: [...attributes, ...images, ...srcsets, ...targets, ...values], title: document.title, rootVariables, bodyBg: pageBackground(document.body, getComputedStyle(document.body)), htmlBg: pageBackground(document.documentElement, rootStyle), height: document.documentElement.scrollHeight };
+  return { rows, lines, attributes: [...attributes, ...images, ...srcsets, ...targets, ...values, ...animations], title: document.title, rootVariables, bodyBg: pageBackground(document.body, getComputedStyle(document.body)), htmlBg: pageBackground(document.documentElement, rootStyle), height: document.documentElement.scrollHeight };
 }
 
 // Scrolls the whole page once, then back to the top, so reveal-on-scroll text and lazy pictures are there to compare.
@@ -154,31 +166,52 @@ async function revealByScrolling(page, loading) {
   while (loading.size && Date.now() < deadline) await page.waitForTimeout(IMAGE_STEP_MS);
 }
 
-// A number that changes when any element moves, resizes or fades, so two equal numbers mean the page stopped changing.
-// NaN (never equal) while an animation runs that ends within timeLeft: the page may still act on its end.
-function layoutSignature(timeLeft) {
+// Before a screenshot: puts each endless animation, which collect() left at its start, at a point where its element shows, so
+// a box that starts unseen is in the picture. Half way first, where most differ from their start. The same on both sides.
+function poseEndlessAnimations() {
+  for (const animation of document.getAnimations()) {
+    const { endTime, delay, duration } = animation.effect.getComputedTiming();
+    if (!(animation.timeline instanceof DocumentTimeline) || Number.isFinite(endTime)) continue;
+    const { target, pseudoElement } = animation.effect;
+    const shows = () => {
+      const style = getComputedStyle(target, pseudoElement); const rect = target.getBoundingClientRect();
+      return Number(style.opacity) > 0 && style.visibility !== "hidden" && (pseudoElement || (rect.width > 0 && rect.height > 0));
+    };
+    try { animation.pause(); for (const part of [0.5, 0.25, 0.75, 0]) { animation.currentTime = delay + duration * part; if (shows()) break; } } catch { /* cannot be set: shot as it is */ }
+  }
+}
+
+// What the page shows now: its text, and a number that changes when any element moves, resizes or fades. Two equal ones mean
+// the page stopped changing. The number is NaN (never equal) while an animation runs that ends within timeLeft: the page may
+// still act on its end.
+function pageState(timeLeft) {
+  const text = document.body.innerText;
   const endsSoon = (animation) => animation.playState === "running" && animation.timeline instanceof DocumentTimeline && animation.effect.getComputedTiming().endTime - animation.currentTime < timeLeft;
-  if (document.getAnimations().some(endsSoon)) return NaN;
+  if (document.getAnimations().some(endsSoon)) return { text, sum: NaN };
   let sum = document.documentElement.scrollHeight;
   for (const element of document.body.querySelectorAll("*")) {
     const rect = element.getBoundingClientRect();
     sum = (sum * 31 + Math.round(rect.left) * 7 + Math.round(rect.top + window.scrollY) * 13 + Math.round(rect.width) * 17 + Math.round(rect.height) + Math.round(getComputedStyle(element).opacity * 100) * 19) % 1000000007;
   }
-  return sum;
+  return { text, sum };
 }
 
-// Waits until the fonts are ready and the layout is the same at two checks in a row, at most SETTLE_MS in total;
-// a page that never stops moving is grabbed after that time, as before.
-async function settle(page) {
-  const deadline = Date.now() + SETTLE_MS;
+// Waits until the fonts are ready and the layout is the same at two checks in a row, at most SETTLE_MS in total; a page that
+// never stops moving is grabbed after that time. A text that is not textBefore (the one before the scroll) may be a number
+// that still counts: it must stand still for TEXT_STILL_MS, at most TEXT_SETTLE_MS in total.
+async function settle(page, textBefore) {
+  const started = Date.now();
   await page.evaluate(() => document.fonts.ready).catch(() => { /* no font API: the checks below still run */ });
   await page.waitForTimeout(SETTLE_MIN_MS);
-  const signature = () => page.evaluate(layoutSignature, deadline - Date.now()).catch(() => null);
-  let previous = await signature();
-  while (Date.now() + SETTLE_STEP_MS < deadline) {
+  const look = () => page.evaluate(pageState, started + SETTLE_MS - Date.now()).catch(() => ({ text: textBefore, sum: 0 }));
+  let previous = await look(); let textChanged = Date.now();
+  while (Date.now() + SETTLE_STEP_MS < started + (previous.text === textBefore ? SETTLE_MS : TEXT_SETTLE_MS)) {
     await page.waitForTimeout(SETTLE_STEP_MS);
-    const current = await signature();
-    if (current === previous) return;
+    const current = await look();
+    const sameText = current.text === previous.text;
+    if (!sameText) textChanged = Date.now();
+    const layoutDone = current.sum === previous.sum || Date.now() >= started + SETTLE_MS;
+    if (layoutDone && sameText && (current.text === textBefore || Date.now() - textChanged >= TEXT_STILL_MS)) return;
     previous = current;
   }
 }
@@ -204,17 +237,24 @@ async function grab(browser, base, path, width, shotFile) {
     const { pathname, search } = new URL(request.url());
     if (response.status() >= 400) images[pathname + search] = "failed";
     if (!response.ok()) return;
-    reading.push(response.body().then((bytes) => { images[pathname + search] = createHash("sha256").update(bytes).digest("hex").slice(0, HASH_LENGTH); }).catch(() => { /* body gone (page closed): not compared */ }));
+    // An SVG is text: a Windows checkout may have CRLF where the live site has LF.
+    const isSvg = /^image\/svg\+xml/i.test(response.headers()["content-type"] ?? "");
+    const lineEndsAlike = (bytes) => (isSvg ? Buffer.from(bytes.toString("latin1").replaceAll("\r\n", "\n"), "latin1") : bytes);
+    reading.push(response.body().then((bytes) => { images[pathname + search] = createHash("sha256").update(lineEndsAlike(bytes)).digest("hex").slice(0, HASH_LENGTH); }).catch(() => { /* body gone (page closed): not compared */ }));
   });
   const answer = await visit(page, base + path + cacheBust);
   let data = emptyData();
   if (answer.status) {
+    const textBefore = await page.evaluate(() => document.body.innerText).catch(() => null);
     await revealByScrolling(page, loading).catch(() => { /* the page went away or never answers: collect() below shows what is there */ });
-    await settle(page);
+    await settle(page, textBefore);
     data = await page.evaluate(collect, { ownHosts, stamp }).catch(() => emptyData());
     await Promise.race([Promise.all(reading), page.waitForTimeout(IMAGE_WAIT_MS)]); // a camera picture never ends
     data.images = images;
-    if (shotFile) await page.screenshot({ path: shotFile, fullPage: true }).catch(() => {});
+    if (shotFile) {
+      await page.evaluate(poseEndlessAnimations).catch(() => { /* shot as it is */ });
+      await page.screenshot({ path: shotFile, fullPage: true }).catch(() => {});
+    }
   }
   data.url = page.url().replace(/[?&]x=\d+$/, "");
   data.status = answer.status; // 0 = no answer (timeout, server down)

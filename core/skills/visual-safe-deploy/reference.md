@@ -5,7 +5,8 @@ page-compare.mjs prints, per page and width:
 - text lines only on one side (`only-live` / `only-local`);
 - attributes (aria-label, alt, title, placeholder), `input-value:` and other form values, `img-src:` and `srcset:` paths, and targets such as
   `a-href:<text>|<address>` or `form-action:` (the live and the local host are left out, any other host is kept;
-  `(own host)` = the page's own address inside a share link);
+  `(own host)` = the page's own address inside a share link), and `animation:<element>` with one line per keyframe of an
+  endless animation;
 - style changes as `old -> new` per element: computed colours, borders (`[bT]` = top: width, style, colour), `[bgimg]`,
   `[opacity]`, `[before]`/`[after]`, and `[font]` for family, weight, size, style;
 - `elements=<live>/<local>`: elements on one side only, also faded-out ones (`unmatchedElements` in the details file).
@@ -15,6 +16,10 @@ page-compare.mjs prints, per page and width:
 - `pictures=<n>`: another picture under the same path, or one that loads on one side only (`imageDiffs`; often a file
   missing in the build). When every picture of a site differs although it looks the same,
   the live host recompresses pictures: compare a few by eye, rerun with `--no-image-bytes` and say so in the report.
+
+A number that counts up when it scrolls into view is read once it stands still, at most 3 s after the scroll. A longer count is read
+half way: only that number differs, and by another amount in each run. Rerun once to see that, compare the end number on both
+pages (or in both sources) yourself and name it in the report; the result stays "not identical".
 
 A moving carousel can give layout-only differences that change from run to run: rerun with `--no-layout` and say so
 in the report. `NOT LOADED` = status 0 or 4xx/5xx on one side; it is never a pass (SKILL.md step 4).
