@@ -5543,8 +5543,8 @@ function checkInstalledGuards(scope, command, context) {
 
 // Commands that only delete what they name: a deleted settings file turns no switch on.
 const DELETE_ONLY_COMMANDS = new Set(['rm', 'del', 'erase', 'remove-item', 'ri', 'rmdir', 'rd', 'unlink']);
-// git subcommands that leave the working file as it is: they stage, commit or delete it.
-const GIT_INDEX_SUBCOMMANDS = new Set(['add', 'stage', 'commit', 'rm']);
+// git subcommands that leave the working file as it is: they stage, commit or delete it, or ask about it.
+const GIT_INDEX_SUBCOMMANDS = new Set(['add', 'stage', 'commit', 'rm', 'check-ignore']);
 const MOVE_COMMANDS = new Set(['mv', 'move-item', 'mi', 'move']);
 
 // True when a git command does not change the content of the files it names: the index commands, git restore --staged
@@ -5564,7 +5564,7 @@ function gitLeavesFilesAlone(args, namedIndexes, context) {
 }
 
 // True when a command writes the switch settings files it names at these argument indexes: as guardUse says, but a
-// delete, git add/commit/rm, and a copy or move away from it leave its content alone.
+// delete, git add/commit/rm/check-ignore, and a copy or move away from it leave its content alone.
 function writesSwitchSettings(name, args, namedIndexes, context) {
   if (DELETE_ONLY_COMMANDS.has(name)) return false;
   if (name === 'git' && gitLeavesFilesAlone(args, namedIndexes, context)) return false;
