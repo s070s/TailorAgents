@@ -360,8 +360,8 @@ const EXPANDING_PATCH_REFUSAL = 'hook codex-adapter: this apply_patch text is in
   + 'heredoc with an unquoted delimiter) and holds $ or a backtick, which the shell replaces before apply_patch reads it, '
   + "so the files it changes cannot be checked, and it was not run. Use: @'...'@ (single-quoted here-string) or the "
   + 'apply_patch tool';
-const MOVED_PATCH_REFUSAL = 'hook codex-adapter: this command changes the folder before apply_patch and the patch names a file by '
-  + 'a relative path, so the files it changes cannot be checked, and it was not run. Use: the apply_patch tool, or absolute '
+const MOVED_PATCH_REFUSAL = 'hook codex-adapter: this command may change the folder before apply_patch and the patch names a file '
+  + 'by a relative path, so the files it changes cannot be checked, and it was not run. Use: the apply_patch tool, or absolute '
   + 'paths in the patch';
 
 // apply_patch run through the shell (Codex intercepts it as a command name, and an apply_patch program can run it too);
@@ -385,19 +385,21 @@ const RUNS_PROGRAM_OPTION = /\s--pre\b/i;
 const EXPANSION_MARK = /[$`]/;
 const PATCH_END_LINE = '*** End Patch';
 // what changes the folder of a later command: a folder command as a word (cd.., cd\ and cd~ too, quoted or in a wrapper's
-// script), a drive on its own (D:), pwsh's -WorkingDirectory (-wd, -wo...) and .NET's current directory
+// script), a drive on its own (D:), pwsh's -WorkingDirectory (-wd, -wo...) and .NET's current directory; each match
+// starts at that word
 const FOLDER_CHANGE = new RegExp([
-  /(?:^|[\s;&|(){}"'`])(?:cd|chdir|sl|set-location|push-location|pushd|pop-location|popd)(?=$|[\s;&|(){}"'`.\\/~])/,
-  /(?:^|[;&|(){}"'\r\n])\s*[a-z]:(?=\s*(?:$|[;&|(){}"'\r\n]))/,
-  /\s--?(?:wd|wo[a-z]*)(?=[\s:=])/,
+  /(?<=^|[\s;&|(){}"'`])(?:cd|chdir|sl|set-location|push-location|pushd|pop-location|popd)(?=$|[\s;&|(){}"'`.\\/~])/,
+  /(?<=^|[;&|(){}"'\r\n])\s*[a-z]:(?=\s*(?:$|[;&|(){}"'\r\n]))/,
+  /(?<=\s)--?(?:wd|wo[a-z]*)(?=[\s:=])/,
   /CurrentDirectory/,
-].map(pattern => pattern.source).join('|'), 'i');
+].map(pattern => pattern.source).join('|'), 'gi');
 // a path that names the same file from every folder: a drive or share path (from / on a system without drives)
 const isFixedPath = filePath => /^(?:[a-z]:[\\/]|[\\/]{2})/i.test(filePath) || (path.sep === '/' && filePath.startsWith('/'));
 
 // Where the statement that holds command[endIndex] starts. The text of a single-quoted string, a @'...'@ here-string
 // and a heredoc with a quoted delimiter is literal (a commit message with a line break or a bracket in it is one
-// statement); a double-quoted string breaks at the same characters as the plain text, since $( ) in it runs code.
+// statement); a double-quoted string breaks at the same characters as the plain text, since $( ) in it runs code. A
+// quote in a comment (# don't) opens no string.
 function statementStart(command, endIndex) {
   let start = 0;
   let quote = null;
@@ -415,8 +417,13 @@ function statementStart(command, endIndex) {
       if (char === '`') index++;
       else if (char === '"') quote = null;
       else if (STATEMENT_BREAK.test(char)) start = index + 1;
+    } else if (quote === '#') {
+      if (char === '\n') quote = null;
+      if (STATEMENT_BREAK.test(char)) start = index + 1;
     } else if (char === '`') {
       index++;
+    } else if (char === '#' && /^$|[\s;&|(){}<]/.test(command.charAt(index - 1))) {
+      quote = '#';
     } else if (char === '@' && /^@['"][ \t]*\r?\n/.test(command.slice(index, index + 8))) {
       quote = `@${command[index + 1]}`;
       index++;
@@ -434,12 +441,15 @@ function statementStart(command, endIndex) {
   return start;
 }
 
-// True when an apply_patch word (a SHELL_PATCH match) is only an argument of a search or commit command: it follows a
-// space or a quote inside a statement that such a command starts.
-function isTextWord(command, match) {
-  if (!/^[\s"']$/.test(match[1])) return false;
-  const statement = command.slice(statementStart(command, match.index + match[1].length), match.index + match[1].length).trimStart();
+// True when the word at this index is only an argument of a search or commit command, which starts its statement.
+function isTextArgument(command, index) {
+  const statement = command.slice(statementStart(command, index), index).trimStart();
   return TEXT_ONLY_STATEMENT.test(statement) && !RUNS_PROGRAM_OPTION.test(statement);
+}
+
+// True when an apply_patch word (a SHELL_PATCH match) is only such an argument: it follows a space or a quote.
+function isTextWord(command, match) {
+  return /^[\s"']$/.test(match[1]) && isTextArgument(command, match.index + match[1].length);
 }
 
 // The apply_patch calls of a shell command: each apply_patch word in a command position and each apply_patch path.
@@ -463,9 +473,12 @@ function expandsPatchText(command) {
 }
 
 // True when the folder may have changed before the patch runs and the patch names a file (a move target too) relative
-// to it: the guards read such a name from the folder the call starts in.
+// to it: the guards read such a name from the folder the call starts in. Only the text before the inline patch counts
+// (an earlier "*** Begin Patch" is a word of another command), and a folder word in a commit message or a search does not.
 function patchesFromOtherFolder(command, patchText) {
-  if (!FOLDER_CHANGE.test(command.slice(0, command.indexOf(patch.PATCH_START)))) return false;
+  const [inline] = command.matchAll(SHELL_PATCH_INLINE);
+  const beforePatch = command.slice(0, inline.index);
+  if (![...beforePatch.matchAll(FOLDER_CHANGE)].some(match => !isTextArgument(beforePatch, match.index))) return false;
   return patch.parsePatch(patchText).some(file => [file.filePath, ...file.moveTargets].some(name => !isFixedPath(name)));
 }
 

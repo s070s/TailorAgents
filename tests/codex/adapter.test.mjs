@@ -388,7 +388,7 @@ test('pre-tool refuses a shell patch of relative paths after a folder change, an
   const absolute = patchText(`${PROJECT_DIR.replace(/\\/g, '/')}/a.txt`);
   const moved = ['*** Begin Patch', `*** Update File: ${PROJECT_DIR.replace(/\\/g, '/')}/a.txt`, '*** Move to: hooks.json', '@@', '-a', '+b', '*** End Patch', ''].join('\n');
   const inline = text => `apply_patch @'\n${text}'@`;
-  const REFUSAL = 'changes the folder before apply_patch';
+  const REFUSAL = 'may change the folder before apply_patch';
   const denied = [
     `cd ${guardFolder}; ${inline(relative)}`,
     `cd ${guardFolder} && ${inline(relative)}`,
@@ -407,6 +407,14 @@ test('pre-tool refuses a shell patch of relative paths after a folder change, an
     `pwsh -WorkingDirectory ${guardFolder} -c "apply_patch '${relative}'"`,
     `pwsh -wd ${guardFolder} -c "apply_patch '${relative}'"`,
     `cd ${guardFolder}; ${inline(moved)}`,
+    // the words of a patch before the patch apply_patch reads
+    `rg -F "*** Begin Patch" docs; cd ${guardFolder}; ${inline(relative)}`,
+    `# *** Begin Patch below\ncd ${guardFolder}\n${inline(relative)}`,
+    // a search or commit command only covers its own words
+    `rg -n "cd src" docs; cd ${guardFolder}; ${inline(relative)}`,
+    `rg -n src docs;cd ${guardFolder}; ${inline(relative)}`,
+    `git commit -m "$(cd ${guardFolder})"; ${inline(relative)}`,
+    `rg -n src docs # don't stop\ncd ${guardFolder}\n${inline(relative)}`,
   ];
   for (const command of denied) assertDenied(preTool('Bash', { command }), REFUSAL);
   assert.equal(permissionRequest('Bash', { command: denied[0] }).stdout, '', 'no approval');
@@ -417,6 +425,9 @@ test('pre-tool refuses a shell patch of relative paths after a folder change, an
     // a folder change after the patch, or a word that only looks like one
     `${inline(relative.replace('hooks.json', 'a.txt'))}; cd src`,
     `git log --oneline cd-notes.md; ${inline(relative.replace('hooks.json', 'a.txt'))}`,
+    // a folder word in a commit message or a search text
+    `git commit -m "fix cd handling"; ${inline(relative.replace('hooks.json', 'a.txt'))}`,
+    `rg -n "cd src" docs; ${inline(relative.replace('hooks.json', 'a.txt'))}`,
   ]) assertAllowed(preTool('Bash', { command }));
   assertDenied(preTool('Bash', { command: `cd src; ${inline(patchText(`${guardFolder}/hooks.json`))}` }), 'is an installed guard file');
 });
