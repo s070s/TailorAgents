@@ -1193,7 +1193,7 @@ function waitScanText(text, dialect) {
   }
   let result = '';
   let cursor = 0;
-  // a word made from a $( ) that names the command has no place in the text
+  // a word added from the output of a $( ) has no place in the text
   const placed = ranges.filter(range => range && range.start !== undefined && range.start >= 0);
   const sorted = placed.sort((left, right) => left.start - right.start);
   for (const range of sorted) {
@@ -2038,14 +2038,17 @@ function lex(text, dialect) {
     } else if (char === ')') {
       const closesArithmetic = groups[groups.length - 1] === 'arithmetic' && next === ')';
       const opener = closeGroup();
-      if (opener) opener.body = text.slice(opener.start + 2, index);
+      const end = closesArithmetic ? index + 1 : index;
+      if (opener) opener.body = text.slice(opener.start + 2, end);
       // gluedAfter: a word starts right after the ) and continues the word of the substitution ($(echo gi)t)
-      pushOp(char, { opener, gluedAfter: next !== undefined && !/[\s;&|()<>]/.test(next) });
+      const after = text[end + 1];
+      const closing = { opener, gluedAfter: after !== undefined && !/[\s;&|()<>]/.test(after) };
+      pushOp(char, closesArithmetic ? {} : closing);
       if (closedLevel && closedLevel.listStart >= 0) closeList(closedLevel, next !== undefined && !LITERAL_GROUP_FOLLOWERS.test(next));
       if (closesArithmetic) {
         masked += next;
         index++;
-        pushOp(')');
+        pushOp(')', closing);
       }
     } else if (char === '@' && next === '(' && dialect === 'powershell' && (!inWord || gluedParenKind(index) === 'group')) {
       // a PowerShell array @( ) is a command group like ( ), glued to a word too (see gluedParenKind; closeList for
@@ -2235,144 +2238,228 @@ function opensQuotedSubstitution(text, index, dialect) {
   return !(dialect === 'posix' && text[index + 2] === '(');
 }
 
+// The operators that take the next word, and the command's list its text goes to.
+const WORD_OPERATORS = new Map([['redir', 'redirectTargets'], ['input', 'inputs'], ['herestring', 'hereStrings']]);
+
+// The word a $( ) or $(( )) stands for, as the lexer gives one in quotes or backticks: its text, listed as an expansion.
+// `group`: its commands are among the line's commands too.
+function substitutionWord(opener) {
+  const body = opener.body ?? '';
+  const value = `$(${body})`;
+  return { type: 'word', value, quoted: false, expansions: [value], refs: [{ offset: 0, kind: 'substitution', body, length: value.length }],
+    braces: false, start: opener.start, end: opener.start + value.length, group: true };
+}
+
+// Glues `piece` to the end of the word `token` (x=$(...), $(...)/x).
+function appendToWord(token, piece) {
+  const offset = token.value.length;
+  token.value += piece.value;
+  token.quoted = token.quoted || piece.quoted;
+  piece.expansions.forEach(expansion => token.expansions.push(expansion));
+  piece.refs.forEach(ref => token.refs.push({ ...ref, offset: ref.offset + offset }));
+  token.braces = token.braces || piece.braces;
+  token.group = token.group || piece.group;
+  token.end = piece.end;
+}
+
+// The ) of a case pattern inside a $( ) is read as the end of the $( ): the words after it are a command in the case.
+const endsInCasePattern = body => /\bcase\s/.test(body) && /\sin\s/.test(body) && !/\besac\b/.test(body);
+
+// One name for the operators that join two commands: the operator, or 'mixed' for several different ones.
+const linkOf = operators => (operators.length > 0 && operators.every(operator => operator === operators[0]) ? operators[0] : 'mixed');
+
 // Groups tokens into simple commands: words, redirection targets, heredocs and here-strings. `before` and `after`
 // name the separator joining a command to its neighbours: one operator, 'mixed' for several different ones, 'start'/'end'.
 // `opensBefore` and `closesAfter` count the posix ( ) subshells that open right before a command and close right
 // after it (a 'mixed' link hides them).
+// A bash command goes on after a $( ) among its words: git reset $(git merge-base a b) --hard is one command with the
+// $( ) as a computed word, then the commands inside the $( ). `endOperators` are the operators after its last word, and
+// the command after it has `afterOuter`: the index of that outer command, and how many of its own `beforeOperators`
+// stand before the outer command's end. When nothing follows the ), no word is added: the $( after the command (its
+// `after`) tells the checks that a computed word comes there.
 function splitCommands(tokens, dialect = 'posix') {
   const newCommand = () => ({ words: [], redirectTargets: [], redirectTokens: [], inputs: [], heredocs: [], hereStrings: [], before: 'start',
     after: 'end', opensBefore: 0, closesAfter: 0 });
+  const isSubstitution = token => dialect === 'posix' && token.type === 'op' && token.value === '$(' && token.start !== undefined;
   const all = [];
   let current = newCommand();
+  // after the ) of a $( ) `current` is the outer command again: { used: something follows the ) }; else null
+  let goesOn = null;
+  // the computed word of that $( ), added once something follows it: { word, body, joins: the word it is glued to }
+  let pending = null;
+  // where the last word went ({ token, texts, index }: `texts` lists a redirect's or an input's text), whether the next
+  // word or $( is glued to it, and the redirect that the $( right after it fills
+  let lastSlot = null;
+  let glueNext = false;
+  let awaited = null;
+  // one entry per open ( or $( : bash runs the output of a $( ) that stands where a command name goes ($(echo git) push),
+  // so the command after its ) starts with that computed word (`namesCommand`); any other $( ) belongs to `outer`
+  const groups = [];
+  // the commands whose name is among their words: a later $( ) of theirs names none
+  const named = new Set();
   const tracker = subshellTracker();
   let previousOp = null;
-  // bash runs the output of a $( ) that stands where a command name goes ($(echo git) push): the command after its )
-  // starts with that substitution as one computed word, and a word glued to the ) continues it ($(echo gi)t).
-  const commandNameGroups = [];
-  let glueNextWord = false;
-  // echo x > $(echo src)/x.txt: the target is the substitution's output (with a word glued after its ) ), read like the
-  // quoted "$(echo src)/x.txt"; `pendingRedirect` is the slot the next $( fills, `glueRedirect` the slot a glued word joins
-  let pendingRedirect = null;
-  let glueRedirect = null;
   // { } blocks open around the current command; with the ( ) and $( ) frames: its groupDepth (an assignment in a
   // group may not run, or runs in a subshell)
   let blockDepth = 0;
+  const appendToSlot = piece => {
+    appendToWord(lastSlot.token, piece);
+    if (lastSlot.texts) lastSlot.texts[lastSlot.index] = lastSlot.token.value;
+  };
+  const useOuter = () => {
+    if (goesOn) goesOn.used = true;
+    if (!pending) return;
+    if (pending.joins) appendToWord(pending.joins, pending.word);
+    else current.words.push(pending.word);
+    pending = null;
+  };
+  const finishCommand = () => {
+    if (pending && !glueNext && !pending.arithmetic) addLiteralOutput(current, pending.body, Boolean(pending.joins), dialect);
+    pending = null;
+    if (!goesOn) {
+      tracker.finish(current);
+      all.push(current);
+    } else if (goesOn.used) {
+      all.push({ goesOn: current });
+    }
+  };
   for (let index = 0; index < tokens.length; index++) {
     const token = tokens[index];
     if (token.type === 'op' && token.value === '{') blockDepth++;
     if (token.type === 'op' && token.value === '}') blockDepth = Math.max(0, blockDepth - 1);
     if (token.type === 'op' && SEPARATOR_OPS.has(token.value)) {
-      const substitution = dialect === 'posix' && token.value === '$(' && !token.arithmetic && token.start !== undefined;
-      const namesCommand = substitution && !token.glued
+      const substitution = isSubstitution(token);
+      if (dialect === 'posix' && token.value === '$(' && pending) useOuter();
+      const slot = awaited || (substitution && (token.glued || glueNext) ? lastSlot : null);
+      const namesCommand = substitution && !token.arithmetic && !slot && !named.has(current)
         && current.words.length === commandStart(current.words.map(word => word.value));
-      const outer = current;
+      if (substitution && !token.arithmetic && !slot && !namesCommand) named.add(current);
       // bash <(...): the command reads a file a <( ) group's output fills
       if (token.process === '<') current.afterInputProcess = true;
       // cat x | tee >(bash): the command writes into the group, whose first command reads that output
       if (token.process === '>') current.afterOutputProcess = true;
-      tracker.finish(current);
+      finishCommand();
       tracker.operator(token.value, previousOp);
       // (the ) of a PowerShell method call, $s.Replace('a', 'b'), is told apart for groupStatements: WORD_PAREN)
-      all.push(current, token.wordParen ? WORD_PAREN : token.value);
-      current = newCommand();
-      glueNextWord = false;
-      glueRedirect = null;
+      all.push(token.wordParen ? WORD_PAREN : token.value);
       if (token.value === '$(' || token.value === '(' || token.value === '@(') {
-        const redirect = substitution && pendingRedirect ? { command: pendingRedirect.command, slot: pendingRedirect.slot } : null;
-        commandNameGroups.push({ namesCommand, outer: substitution && !namesCommand && !redirect ? outer : null, glued: token.glued, redirect });
-        pendingRedirect = null;
+        groups.push({ namesCommand, outer: substitution && !namesCommand ? current : null, slot });
       }
-      const group = token.value === ')' && token.opener ? commandNameGroups.pop() : null;
-      if (token.value === ')' && !token.opener && commandNameGroups.length > 0) commandNameGroups.pop();
-      if (group && group.namesCommand) {
-        const value = `$(${token.opener.body ?? ''})`;
-        current.words.push({ type: 'word', value, quoted: false, expansions: [value],
-          refs: [{ offset: 0, kind: 'substitution', body: token.opener.body ?? '', length: value.length }], braces: false });
-        glueNextWord = Boolean(token.gluedAfter);
-      } else if (group && group.redirect) {
-        const value = `$(${token.opener.body ?? ''})`;
-        const { command: owner, slot } = group.redirect;
-        owner.redirectTargets[slot] = value;
-        owner.redirectTokens[slot] = { type: 'word', value, quoted: false, expansions: [value],
-          refs: [{ offset: 0, kind: 'substitution', body: token.opener.body ?? '', length: value.length }], braces: false };
-        glueRedirect = token.gluedAfter ? group.redirect : null;
-      } else if (group && group.outer) {
-        // a word glued after the ) continues the substitution's word in a fragment of its own: left as it is
-        if (!token.gluedAfter) addLiteralOutput(group.outer, token.opener.body ?? '', group.glued, dialect);
-      }
-    } else if (token.type === 'word' && glueNextWord) {
-      const computed = current.words[current.words.length - 1];
-      const offset = computed.value.length;
-      computed.value += token.value;
-      computed.quoted = token.quoted;
-      computed.expansions = [...computed.expansions, ...(token.expansions || [])];
-      computed.refs = [...computed.refs, ...(token.refs || []).map(ref => ({ ...ref, offset: ref.offset + offset }))];
-      computed.braces = Boolean(token.braces);
-      glueNextWord = false;
-    } else if (token.type === 'word' && glueRedirect) {
-      const owner = glueRedirect.command;
-      const written = owner.redirectTokens[glueRedirect.slot];
-      const offset = written.value.length;
-      written.value += token.value;
-      owner.redirectTargets[glueRedirect.slot] = written.value;
-      written.expansions = [...written.expansions, ...(token.expansions || [])];
-      written.refs = [...written.refs, ...(token.refs || []).map(ref => ({ ...ref, offset: ref.offset + offset }))];
-      glueRedirect = null;
-    } else if (token.type === 'op' && token.value === 'redir') {
-      const target = tokens[index + 1];
-      if (target && target.type === 'word') {
-        current.redirectTargets.push(target.value);
-        current.redirectTokens.push(target);
-        index++;
-      } else if (dialect === 'posix' && target && target.type === 'op' && target.value === '$(' && !target.arithmetic && target.start !== undefined) {
-        // the $( ) after it fills this slot (see pendingRedirect)
-        pendingRedirect = { command: current, slot: current.redirectTargets.length };
-        current.redirectTargets.push('$(');
-        current.redirectTokens.push({ type: 'word', value: '$(', quoted: false, expansions: [], refs: [], braces: false });
-      }
-    } else if (token.type === 'op' && token.value === 'input') {
-      const source = tokens[index + 1];
-      if (source && source.type === 'word') {
-        current.inputs.push(source.value);
-        index++;
-      }
-    } else if (token.type === 'op' && token.value === 'herestring') {
-      const hereString = tokens[index + 1];
-      if (hereString && hereString.type === 'word') {
-        current.hereStrings.push(hereString.value);
-        index++;
+      const closed = token.value === ')' ? groups.pop() : null;
+      const group = closed && token.opener ? closed : null;
+      current = newCommand();
+      goesOn = null;
+      lastSlot = null;
+      awaited = null;
+      glueNext = false;
+      if (group && (group.namesCommand || group.outer)) {
+        const word = substitutionWord(token.opener);
+        glueNext = Boolean(token.gluedAfter);
+        if (group.outer && !endsInCasePattern(token.opener.body)) {
+          current = group.outer;
+          goesOn = { used: false };
+        }
+        if (group.namesCommand) {
+          current.words.push(word);
+          lastSlot = { token: word };
+        } else if (group.slot && group.slot.texts) {
+          lastSlot = group.slot;
+          appendToSlot(word);
+        } else if (goesOn) {
+          const joins = group.slot ? group.slot.token : null;
+          pending = { word, body: token.opener.body ?? '', joins, arithmetic: Boolean(token.opener.arithmetic) };
+          lastSlot = { token: joins || word };
+        } else {
+          glueNext = false;
+        }
       }
     } else if (token.type === 'word') {
-      if (current.words.length === 0) {
-        tracker.firstWord(token.value);
-        current.groupDepth = tracker.depth() + blockDepth;
+      if (goesOn && !(glueNext && lastSlot.texts)) useOuter();
+      if (glueNext) {
+        appendToSlot(token);
+      } else {
+        if (current.words.length === 0) {
+          tracker.firstWord(token.value);
+          current.groupDepth = tracker.depth() + blockDepth;
+        }
+        current.words.push(token);
+        lastSlot = { token };
       }
-      current.words.push(token);
+      glueNext = false;
+    } else if (token.type === 'op' && WORD_OPERATORS.has(token.value)) {
+      // > x, < x and <<< x take the next word; > $(echo src)/x.txt takes the $( )'s output with the word glued after it
+      const source = tokens[index + 1];
+      const opensSlot = token.value === 'redir' && Boolean(source) && isSubstitution(source);
+      if (source && (source.type === 'word' || opensSlot)) {
+        useOuter();
+        const written = opensSlot ? { type: 'word', value: '', quoted: false, expansions: [], refs: [], braces: false } : source;
+        const texts = current[WORD_OPERATORS.get(token.value)];
+        texts.push(written.value);
+        if (token.value === 'redir') current.redirectTokens.push(written);
+        lastSlot = { token: written, texts, index: texts.length - 1 };
+        glueNext = false;
+        if (opensSlot) awaited = lastSlot;
+        else index++;
+      }
     } else if (token.type === 'heredoc') {
+      useOuter();
       current.heredocs.push(token.heredoc);
+    } else if (token.value === 'dup') {
+      // $(x)2>&1: nothing is glued after the ) but the duplication
+      glueNext = false;
     }
     previousOp = token.type === 'op' ? token.value : null;
   }
-  tracker.finish(current);
-  all.push(current);
+  finishCommand();
+  return linkCommands(all);
+}
+
+// The commands of splitCommands' list (commands, the operators between them, and { goesOn } where an outer command went
+// on after its $( ) and ends), each linked to its neighbours.
+function linkCommands(all) {
   const commands = [];
+  const places = new Map();
   let operators = [];
   let rawOperators = [];
+  // the outer command that ended after the last command of its $( ), and how many of `operators` came before its end
+  let outer = null;
+  const endOuter = () => {
+    outer.command.endOperators = operators.slice(outer.operatorCount);
+    outer.command.after = linkOf(outer.command.endOperators);
+  };
+  const linkAfter = command => {
+    command.afterOperators = operators;
+    command.afterRawOperators = rawOperators;
+  };
   all.forEach(item => {
     if (typeof item === 'string') {
       operators.push(item === WORD_PAREN ? ')' : item);
       rawOperators.push(item);
       return;
     }
-    if (isEmptyCommand(item)) return;
-    const link = operators.length > 0 && operators.every(operator => operator === operators[0]) ? operators[0] : 'mixed';
     const previous = commands[commands.length - 1];
+    if (item.goesOn) {
+      if (outer) endOuter();
+      else previous.after = linkOf(operators);
+      linkAfter(previous);
+      outer = { command: item.goesOn, index: places.get(item.goesOn), operatorCount: operators.length };
+      outer.command.after = 'end';
+      outer.command.endOperators = [];
+      return;
+    }
+    if (isEmptyCommand(item)) return;
+    const link = linkOf(outer ? operators.slice(outer.operatorCount) : operators);
     if (previous) {
-      previous.after = link;
-      previous.afterOperators = operators;
-      previous.afterRawOperators = rawOperators;
+      if (!outer) previous.after = link;
+      linkAfter(previous);
       // the guard check looks at what follows a ( ): (Get-Item x).Length reads a property of it
       previous.next = item;
+    }
+    if (outer) {
+      endOuter();
+      outer.command.next = item;
+      item.afterOuter = { index: outer.index, operatorCount: outer.operatorCount };
+      outer = null;
     }
     // the command before, for a PowerShell ( ) that is an argument of it: gc (gi .env)
     item.previous = previous;
@@ -2383,6 +2470,7 @@ function splitCommands(tokens, dialect = 'posix') {
     item.afterAmpersand = operators[operators.length - 1] === '&';
     operators = [];
     rawOperators = [];
+    places.set(item, commands.length);
     commands.push(item);
   });
   return commands;
@@ -4316,7 +4404,8 @@ function checkCommand(name, args, context, argTokens = [], inputUnknown = false,
   // PowerShell's aliases sc, ac and ni are Set-Content, Add-Content and New-Item
   const writer = context.dialect === 'powershell' ? POWERSHELL_WRITE_ALIASES.get(name) || name : name;
   if (WRITE_COMMANDS.has(writer) || (writer === 'new-item' && args.some(arg => psParameterPrefix(arg, '-value')))) {
-    asItems(writeCommandTargets(writer, ownValues, context.dialect))
+    // (a target a PowerShell group computes is unknown: its literals are checked by withGroupArguments' reading)
+    asItems(writeCommandTargets(writer, ownValues, context.dialect)).filter(target => target !== COMPUTED_LIST_WORD)
       .forEach(target => checkWriteTarget(target, context.cwd, context.dialect));
   }
   if (PATH_ARG_COMMANDS.has(writer)) {
@@ -6072,7 +6161,7 @@ function expandCommandWords(command, context, dialect) {
 // text a command in such a place runs (eval, Invoke-Expression).
 function mayNotSetVariables(command, context) {
   const before = command.beforeOperators || [];
-  const endsWith = (command.afterOperators || [])[0];
+  const endsWith = (command.endOperators || command.afterOperators || [])[0];
   return context.uncertainRun || command.groupDepth > 0 || !before.every(operator => SURE_RUN_OPERATORS.has(operator))
     || RUNS_APART_OPERATORS.has(endsWith);
 }
@@ -6625,6 +6714,51 @@ function analyzeCommand(command, runsAsScript, context, depth, dotSources = 0) {
   if (literal !== grouped) analyzeCommandWords(literal, runsAsScript, context, depth, dotSources);
   const computedCalls = powershell ? withComputedMethodCalls(written) : written;
   if (computedCalls !== written) analyzeCommandWords(computedCalls, runsAsScript, context, depth, dotSources);
+  const whole = powershell ? withWordsAfterGroups(written) : written;
+  if (whole === written) return;
+  // what the reading leaves for the commands after this one (names fed into a pipe, a path being joined, the waits
+  // added up) stays as the command as written left it
+  const { concatenation, guardNamesFed, guardItemsInBlock, sleepSeconds } = context;
+  Object.assign(context, { concatenation: null, guardNamesFed: false, guardItemsInBlock: false });
+  analyzeCommandWords(whole, runsAsScript, context, depth, dotSources);
+  Object.assign(context, { concatenation, guardNamesFed, guardItemsInBlock, sleepSeconds });
+}
+
+// git reset (git merge-base a b) --hard: the words after the ) are the command's too, but splitCommands gives them as a
+// command of their own. The whole command, each ( ), $( ) or @( ) among its words as a computed word; the command
+// itself when no word follows a group of its, when it is no call (an expression, if, a plain assignment), or when it is
+// itself what follows a ).
+function withWordsAfterGroups(command) {
+  const group = command.next;
+  if (command.before === ')' || !group || group.previous !== command || !isArgumentGroup(group)) return command;
+  const start = commandStart(command.words.map(token => token.value), null, 'powershell');
+  if (start >= command.words.length || !/^[\w.\\/~]/.test(command.words[start].value)) return command;
+  const words = [...command.words];
+  const computed = { type: 'word', value: COMPUTED_LIST_WORD, quoted: false, expansions: [], refs: [], braces: false };
+  let depth = 0;
+  // false at an operator that ends the command
+  const follow = operators => operators.every(operator => {
+    if (GROUP_OPENERS.has(operator)) {
+      if (depth === 0) words.push(computed);
+      depth++;
+    } else if (operator === ')') {
+      depth--;
+    } else if (depth === 0) {
+      return false;
+    }
+    return depth >= 0;
+  });
+  let ended = !follow(group.beforeRawOperators);
+  let goesOn = false;
+  for (let current = group; current && !ended; current = current.next) {
+    if (depth === 0) {
+      goesOn = true;
+      // (Get-Item x).Length: a member of the group's value
+      words.push(...(MEMBER_READ.test(current.words[0]?.value || '') ? current.words.slice(1) : current.words));
+    }
+    ended = !current.next || !follow(current.afterRawOperators);
+  }
+  return goesOn ? { ...command, words, after: 'end', next: undefined } : command;
 }
 
 // The command with each argument that calls a method (git 'stash'.Trim(), see the lexer's methodCall) as a computed
@@ -6997,9 +7131,13 @@ function outputProcessProducer(commands, writerIndex) {
   return pipeLeftSide(commands, writerIndex, writer.beforeOperators.slice(0, pipeAt));
 }
 
-// The commands before a | that feed it: the command right before, or the ( ) or { } group the operators before the |
-// close (`closing`).
+// The commands before a | that feed it: the command right before (an outer command that went on after its $( ), not the
+// last one inside it), or the ( ) or { } group the operators before the | close (`closing`).
 function pipeLeftSide(commands, index, closing) {
+  const { afterOuter } = commands[index];
+  if (afterOuter && !closing.slice(afterOuter.operatorCount).some(operator => GROUP_CLOSE_OPERATORS.has(operator))) {
+    return { start: afterOuter.index, end: afterOuter.index, argument: false };
+  }
   let depth = 0;
   for (let position = closing.length - 1; position >= 0; position--) {
     if (GROUP_CLOSE_OPERATORS.has(closing[position])) depth++;
@@ -7181,7 +7319,8 @@ function withXargsInput(command, commands, index, dialect) {
   if (xargsIndex < 0 || start >= words.length) return command;
   const flags = words.slice(xargsIndex + 1, start);
   const readsFile = flags.some(flag => /^(?:-a|--arg-file)/.test(flag));
-  const producer = index > 0 && continuesPipeline(command) && !readsFile ? commands[index - 1] : null;
+  const leftIndex = command.afterOuter ? command.afterOuter.index : index - 1;
+  const producer = leftIndex >= 0 && continuesPipeline(command) && !readsFile ? commands[leftIndex] : null;
   const text = producer ? producerScriptText(producer, dialect) : null;
   const replace = xargsReplaceString(flags);
   if (text === null) return { ...withUnknownXargsInput(command, start, replace), xargsInputUnknown: true };
@@ -7331,10 +7470,10 @@ function literalPidVariables(commands, dialect) {
 
 // taskkill's /PID values are not plainly safe: one is no number, or a $( ) or ( ) group gives them
 // (taskkill /PID (Get-Process node).Id), unless that group reads a file.
-function isUnsafeTaskkill(command, commands, index, args, dialect) {
+function isUnsafeTaskkill(command, commands, index, args, dialect, filePids) {
   if (command.after === '$(' || command.after === '(') return !readsFileGroup(commands, index, dialect);
   const pids = args.filter((arg, argIndex) => argIndex > 0 && TASKKILL_PID_FLAGS.has(args[argIndex - 1].toLowerCase()));
-  return pids.some(pid => !NUMERIC_PIDS.test(pid));
+  return pids.some(pid => !NUMERIC_PIDS.test(pid) && !filePids.has(pid));
 }
 
 // True when a Get-Process/Stop-Process argument list names a process: a positional, or -Name/-ProcessName;
@@ -7353,9 +7492,17 @@ function hasProcessName(args) {
 // which is a safe source of PIDs; the group's first command is the next command in the list.
 function readsFileGroup(commands, index, dialect) {
   const inner = commands[index + 1];
-  if (!inner) return false;
-  const words = inner.words.map(token => token.value);
-  return FILE_READ_COMMANDS.has(commandName(words[commandStart(words, null, dialect)] || ''));
+  return Boolean(inner) && FILE_READ_COMMANDS.has(commandNameOf(inner, dialect));
+}
+
+// The words of a stop command that are a $( ) it went on after (kill $(cat a.pid) 2>/dev/null): { fromFile: the texts of
+// those that read a file, computed: true when another command gives one }.
+function groupPids(tokens) {
+  const words = tokens.filter(token => token.group);
+  const readsFile = token => token.refs.filter(ref => ref.kind === 'substitution')
+    .every(ref => readsFileGroup(splitCommands(lex(ref.body, 'posix').tokens), -1, 'posix'));
+  const fromFile = new Set(words.filter(readsFile).map(token => token.value));
+  return { fromFile, computed: fromFile.size < new Set(words.map(token => token.value)).size };
 }
 
 // True when a command kills processes with PIDs that are not plainly safe (not only numeric literals or a file read):
@@ -7369,11 +7516,13 @@ function isUnsafeKill(command, commands, index, dialect, literalPids = new Set()
   if (words.some(word => KILL_METHOD.test(word))) return true;
   if (FOREACH_COMMANDS.has(name) && args.some(arg => /^(?:kill|terminate)$/i.test(arg))) return true;
   if (CIM_METHOD_COMMANDS.has(name) && args.some(arg => arg.toLowerCase() === 'terminate')) return true;
-  if (name === 'taskkill') return isUnsafeTaskkill(command, commands, index, args, dialect);
-  if (!STOP_PROCESS_COMMANDS.has(name)) return false;
+  if (name !== 'taskkill' && !STOP_PROCESS_COMMANDS.has(name)) return false;
+  const { fromFile, computed } = groupPids(command.words.slice(start + 1));
+  if (computed) return true;
+  if (name === 'taskkill') return isUnsafeTaskkill(command, commands, index, args, dialect, fromFile);
   if (command.after === '$(' || command.after === '(') return !readsFileGroup(commands, index, dialect);
   const targets = stopTargets(args, name !== 'kill' || dialect === 'powershell');
-  const isLiteral = target => NUMERIC_PIDS.test(target)
+  const isLiteral = target => NUMERIC_PIDS.test(target) || fromFile.has(target)
     || (target.startsWith('$') && literalPids.has(target.slice(1).toLowerCase()));
   return targets.length === 0 || targets.some(target => !isLiteral(target));
 }

@@ -986,6 +986,8 @@ const BASH_ONLY_ASKS = {
   '$(printf %s gi)t reset --hard': 'in PowerShell a $( ) at the start is an expression: the word glued to it is a parse error',
   '$g stash': 'a variable without & runs nothing in PowerShell',
   "sh <(printf 'git push --force')": 'PowerShell has no process substitution: its < is reserved, so the line is a parse error',
+  'PATH=$(pwd)/node_modules/.bin:$PATH rm -rf /c/x': 'PowerShell has no NAME=value assignment: PATH=... is a command name it does not find',
+  'LOG=$(date +%F).log npm publish': 'PowerShell has no NAME=value assignment: LOG=... is a command name it does not find',
 };
 
 test('every shell-policy ask has PowerShell forms in this test', () => {
