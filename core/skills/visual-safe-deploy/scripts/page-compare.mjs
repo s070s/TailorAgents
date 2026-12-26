@@ -1,10 +1,10 @@
 // Compares every page of a local build with the live site, at each width: visible text lines, accessibility
 // attributes (aria-label/alt/title/placeholder), link and form targets, image, video and iframe sources (with srcset), the
-// bytes of the site's own pictures, page title, :root CSS variables, page backgrounds (colour and image), the computed
-// colours (text, background, SVG fill/stroke, shadows, outlines, underlines), borders, background images, opacity,
-// ::before/::after and fonts (family, weight, size/line-height, style, alignment) of every meaningful element, and a layout
-// signal (each visible element's left edge, top edge, width and height, plus the page height). Each page is scrolled once
-// first, so text that fades in on scroll and lazy pictures are compared too. It is not a pixel compare (SKILL.md step 4
+// bytes of the site's own pictures (or that one failed to load), form values, page title, :root CSS variables, the page's
+// own background (colour and image) and opacity, the computed colours (text, background, SVG fill/stroke, shadows, outlines,
+// underlines), borders, background images, opacity, ::before/::after and fonts (family, weight, size/line-height, style,
+// alignment) of every meaningful element, and a layout signal (each visible element's left edge, top edge, width and
+// height, plus the page height). Each page is scrolled once first, so text that fades in on scroll and lazy pictures are compared too. It is not a pixel compare (SKILL.md step 4
 // lists what it cannot see): look at the page itself for layout changes.
 // Live pages load with GET only, same-host requests only and no trackers (nothing is sent anywhere); successful live
 // grabs are cached per job (a failed one is never cached).
@@ -22,11 +22,12 @@ import { guardContext, launchBrowser, pagePaths, readArguments, visit } from "./
 const SETTLE_MS = 1200; // most a page may take to settle (carousels, font swaps) after network idle
 const SETTLE_MIN_MS = 300; // always wait this long after the fonts are ready: a late swap must not be missed
 const SETTLE_STEP_MS = 150; // the page is settled when its layout is the same at two checks this far apart
-const SCHEMA = 5; // bump when collect() changes, so older live caches are fetched again (5: links, pseudo-elements, opacity, picture bytes)
+const SCHEMA = 6; // bump when collect() changes, so older live caches are fetched again (6: failed pictures, form values, page opacity)
 const MIN_SCROLL_STEP = 400; // px; a step is one viewport less 100 px, as in web-quality-audit contrast-scan.mjs
 const SCROLL_WAIT_MS = 120;
 const MAX_SCROLL_STEPS = 100; // an endless feed must not keep the compare scrolling
 const IMAGE_WAIT_MS = 5000; // most a page may wait for the pictures that scrolling started to load
+const IMAGE_STEP_MS = 50;
 const HASH_LENGTH = 16;
 const options = readArguments(process.argv.slice(2));
 if (!options.live || !options.local || !options.out) { console.error("usage: --live <url> --local <url> --out <folder>"); process.exit(2); }
@@ -46,15 +47,39 @@ const loaded = (status) => status >= 200 && status < 400;
 // Runs in the page. ownHosts: the live and the local host, left out of every address, so both builds of one page match;
 // stamp: the value of the x=<time> cache-buster this script put into the live address.
 function collect({ ownHosts, stamp }) {
+  // CSS animations and transitions with an end jump to it, endless ones (a pulsing button) go back to their start: one caught
+  // half way would read as another opacity. Only here, in the same step as the reading: the page hears of an end too late to
+  // act on it. Done any earlier, a carousel that waits for the end of its progress bar would be pushed on to another slide.
+  for (const animation of document.getAnimations()) {
+    if (!(animation.timeline instanceof DocumentTimeline)) continue; // tied to the scroll position: the same on both sides at the top
+    const endless = !Number.isFinite(animation.effect.getComputedTiming().endTime);
+    if (animation.playState === "paused" && !endless) continue; // the page holds it: what it shows now is what a visitor sees
+    try { if (endless) { animation.pause(); animation.currentTime = 0; } else animation.finish(); } catch { /* cannot be set: read as it is */ }
+  }
   const normalise = (text) => (text || "").replace(/\s+/g, " ").trim();
   const ownText = (element) => normalise([...element.childNodes].filter((node) => node.nodeType === 3).map((node) => node.textContent).join(" "));
-  const isVisible = (element) => { const rect = element.getBoundingClientRect(); const style = getComputedStyle(element); return rect.width > 0 && rect.height > 0 && style.visibility !== "hidden" && Number(style.opacity) > 0; };
-  const withoutStamp = (search) => (stamp ? search.replace(new RegExp(`([?&])x=${stamp}(&|$)`), (_, lead, tail) => (tail ? lead : "")) : search);
-  // The path of an own address; an address of another host, tel:, mailto: and data: stay whole. "#top" and "?page=2" stay
-  // as written: a live site may add a slash to the page's own path.
+  const hasSize = (element) => { const rect = element.getBoundingClientRect(); return rect.width > 0 && rect.height > 0; };
+  // Takes the stamp and the live and local host out of a text, also where they are part of a share link (percent-encoded once
+  // or twice).
+  const escaped = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const encodedForms = (text) => [text, encodeURIComponent(text), encodeURIComponent(encodeURIComponent(text))];
+  const [asks, ands, colons, slashes] = ["?", "&", ":", "//"].map(encodedForms);
+  const stampForms = stamp ? asks.map((ask, depth) => new RegExp(`(${escaped(ask)}|${ands[depth]})x(?:=|%(?:25)*3D)${stamp}(${ands[depth]})?`, "gi")) : [];
+  const hostForms = ownHosts.flatMap((host) => encodedForms(host).map((form, depth) => new RegExp(`(?:(?:https?${colons[depth]})?${slashes[depth]})?${escaped(form)}(?![\\w-]|\\.\\w)`, "gi")));
+  const neutral = (text) => {
+    const unstamped = stampForms.reduce((rest, form) => rest.replace(form, (_, lead, tail) => (tail ? lead : "")), text);
+    return hostForms.reduce((rest, form) => rest.replace(form, "(own host)"), unstamped);
+  };
+  // The path of an own address; an address of another host, tel:, mailto: and data: stay whole, but for an own address inside
+  // them. "#top" and "?page=2" stay as written: a live site may add a slash to the page's own path. blob: is random per load.
   const addressOf = (url) => {
-    if (/^([#?]|$)/.test(url)) return url;
-    try { const parsed = new URL(url, document.baseURI); return ownHosts.includes(parsed.host) ? parsed.pathname + withoutStamp(parsed.search) + parsed.hash : parsed.href; } catch { return url; }
+    if (/^data:/i.test(url)) return url;
+    if (/^([#?]|$)/.test(url)) return neutral(url).replace(/^\?(?=#|$)/, "");
+    try {
+      const parsed = new URL(url, document.baseURI);
+      if (parsed.protocol === "blob:") return "blob:";
+      return neutral(ownHosts.includes(parsed.host) ? parsed.pathname + parsed.search + parsed.hash : parsed.href);
+    } catch { return neutral(url); }
   };
   // A long value (an embedded picture) keeps its head and a checksum of the whole.
   const shorten = (text) => { if (text.length <= 200) return text; let sum = 0; for (let i = 0; i < text.length; i++) sum = (sum * 31 + text.charCodeAt(i)) % 4294967291; return `${text.slice(0, 160)}… (${text.length} characters, sum ${sum})`; };
@@ -75,7 +100,7 @@ function collect({ ownHosts, stamp }) {
     if (["SCRIPT", "STYLE", "NOSCRIPT", "TEMPLATE", "IFRAME"].includes(element.tagName)) continue;
     const style = getComputedStyle(element);
     const tag = element.tagName.toLowerCase();
-    const label = ownText(element) || element.getAttribute("aria-label") || element.getAttribute("alt") || (element.getAttribute("href") || "").replace(/^https?:\/\/[^/]+/, "") || "";
+    const label = ownText(element) || element.getAttribute("aria-label") || element.getAttribute("alt") || addressOf(element.getAttribute("href") || "").replace(/^https?:\/\/[^/]+/, "") || "";
     const pseudos = { before: pseudoOf(element, "before"), after: pseudoOf(element, "after") };
     const hasBorder = SIDES.some((side) => borderOf(style, side));
     const meaningful = label || ["a", "button", "svg", "input", "path", "circle", "rect", "img"].includes(tag) || style.backgroundColor !== "rgba(0, 0, 0, 0)" || hasBorder || style.backgroundImage !== "none" || style.opacity !== "1" || pseudos.before.look || pseudos.after.look;
@@ -91,7 +116,12 @@ function collect({ ownHosts, stamp }) {
     if (style.outlineStyle !== "none") props.outline = style.outlineColor;
     if (style.textDecorationLine !== "none") props.deco = style.textDecorationColor;
     const rect = element.getBoundingClientRect();
-    rows.push({ key: `${tag}|${label.slice(0, 50)}|${normalise(element.innerText ?? "").slice(0, 40)}`, visible: isVisible(element), faded: rect.width > 0 && rect.height > 0 && style.visibility !== "hidden" && Number(style.opacity) === 0, props, box: `x${Math.round(rect.left)} y${Math.round(rect.top + window.scrollY)} w${Math.round(rect.width)} h${Math.round(rect.height)}${pseudos.before.size}${pseudos.after.size}` });
+    // A faded box may have no size of its own while its floating or absolute content has.
+    const sized = hasSize(element) || (style.opacity !== "1" && [...element.querySelectorAll("*")].some(hasSize));
+    const visible = sized && style.visibility !== "hidden" && Number(style.opacity) > 0;
+    // In its place but not to be seen: opacity 0, or shrunk to nothing by a transform (offsetWidth leaves transforms out).
+    const faded = !visible && style.visibility !== "hidden" && (sized || (element.offsetWidth > 0 && element.offsetHeight > 0));
+    rows.push({ key: `${tag}|${label.slice(0, 50)}|${normalise(element.innerText ?? "").slice(0, 40)}`, visible, faded, props, box: `x${Math.round(rect.left)} y${Math.round(rect.top + window.scrollY)} w${Math.round(rect.width)} h${Math.round(rect.height)}${pseudos.before.size}${pseudos.after.size}` });
   }
   const lines = document.body.innerText.split("\n").map(normalise).filter(Boolean);
   const attributes = [...document.querySelectorAll("[aria-label],[alt],[title],[placeholder]")].map((element) => `${element.tagName.toLowerCase()}:${element.getAttribute("aria-label") ?? ""}|${element.getAttribute("alt") ?? ""}|${element.getAttribute("title") ?? ""}|${element.getAttribute("placeholder") ?? ""}`);
@@ -102,35 +132,33 @@ function collect({ ownHosts, stamp }) {
   for (const [selector, name] of [["a[href], area[href]", "href"], ["form[action]", "action"], ["[formaction]", "formaction"], ["iframe[src], video[src], audio[src], source[src]", "src"], ["video[poster]", "poster"]]) {
     for (const element of document.body.querySelectorAll(selector)) targets.push(`${element.tagName.toLowerCase()}-${name}:${normalise(element.textContent).slice(0, 40)}|${addressOf(element.getAttribute(name).trim())}`);
   }
+  // What form fields and input buttons show; hidden ones (tokens, times) and passwords stay out.
+  const values = [...document.body.querySelectorAll("input:not([type=hidden i], [type=password i]), select, textarea")].filter((element) => element.getClientRects().length && (element.value || element.checked)).map((element) => `${element.tagName.toLowerCase()}-value:${neutral(normalise(element.value))}${element.checked ? " (checked)" : ""}`);
   const rootVariables = {}; const rootStyle = getComputedStyle(document.documentElement);
   for (const sheet of document.styleSheets) { try { for (const rule of sheet.cssRules) if (rule.selectorText === ":root" || rule.selectorText === "html") for (const name of rule.style) if (name.startsWith("--")) rootVariables[name] = rootStyle.getPropertyValue(name).trim(); } catch { /* cross-origin sheet */ } }
-  const pageBackground = (element, style) => [style.backgroundColor, style.backgroundImage === "none" ? "" : backgroundImage(style), ...["before", "after"].map((name) => { const { look } = pseudoOf(element, name); return look && `${name} ${look}`; })].filter(Boolean).join(" ");
-  return { rows, lines, attributes: [...attributes, ...images, ...srcsets, ...targets], title: document.title, rootVariables, bodyBg: pageBackground(document.body, getComputedStyle(document.body)), htmlBg: pageBackground(document.documentElement, rootStyle), height: document.documentElement.scrollHeight };
+  const pageBackground = (element, style) => [style.opacity === "1" ? "" : `opacity ${style.opacity}`, style.backgroundColor, style.backgroundImage === "none" ? "" : backgroundImage(style), ...["before", "after"].map((name) => { const { look } = pseudoOf(element, name); return look && `${name} ${look}`; })].filter(Boolean).join(" ");
+  return { rows, lines, attributes: [...attributes, ...images, ...srcsets, ...targets, ...values], title: document.title, rootVariables, bodyBg: pageBackground(document.body, getComputedStyle(document.body)), htmlBg: pageBackground(document.documentElement, rootStyle), height: document.documentElement.scrollHeight };
 }
 
 // Scrolls the whole page once, then back to the top, so reveal-on-scroll text and lazy pictures are there to compare.
 // "instant": a page with smooth scrolling would still be on its way at the next step.
-async function revealByScrolling(page) {
+// loading: the picture requests still under way. A lazy picture that scrolling down never starts is not waited for.
+async function revealByScrolling(page, loading) {
   const { height, step } = await page.evaluate((minimum) => ({ height: document.documentElement.scrollHeight, step: Math.max(minimum, window.innerHeight - 100) }), MIN_SCROLL_STEP);
   for (let count = 0, top = 0; top < height && count < MAX_SCROLL_STEPS; count++, top += step) {
     await page.evaluate((y) => window.scrollTo({ top: y, behavior: "instant" }), top);
     await page.waitForTimeout(SCROLL_WAIT_MS);
   }
   await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
-  await page.evaluate((limit) => Promise.race([
-    new Promise((resolve) => setTimeout(resolve, limit)),
-    Promise.all([...document.images].filter((image) => !image.complete && image.getClientRects().length).map((image) => new Promise((resolve) => { image.addEventListener("load", resolve); image.addEventListener("error", resolve); }))),
-  ]).then(() => null), IMAGE_WAIT_MS);
+  const deadline = Date.now() + IMAGE_WAIT_MS;
+  while (loading.size && Date.now() < deadline) await page.waitForTimeout(IMAGE_STEP_MS);
 }
 
 // A number that changes when any element moves, resizes or fades, so two equal numbers mean the page stopped changing.
-// CSS animations and transitions with an end jump to it first, endless ones (a pulsing button) go back to their start:
-// one caught half way would read as another opacity.
-function layoutSignature() {
-  for (const animation of document.getAnimations()) {
-    if (!(animation.timeline instanceof DocumentTimeline)) continue; // tied to the scroll position: the same on both sides at the top
-    try { if (Number.isFinite(animation.effect.getComputedTiming().endTime)) animation.finish(); else { animation.pause(); animation.currentTime = 0; } } catch { /* cannot be set: the checks below still see it move */ }
-  }
+// NaN (never equal) while an animation runs that ends within timeLeft: the page may still act on its end.
+function layoutSignature(timeLeft) {
+  const endsSoon = (animation) => animation.playState === "running" && animation.timeline instanceof DocumentTimeline && animation.effect.getComputedTiming().endTime - animation.currentTime < timeLeft;
+  if (document.getAnimations().some(endsSoon)) return NaN;
   let sum = document.documentElement.scrollHeight;
   for (const element of document.body.querySelectorAll("*")) {
     const rect = element.getBoundingClientRect();
@@ -145,10 +173,11 @@ async function settle(page) {
   const deadline = Date.now() + SETTLE_MS;
   await page.evaluate(() => document.fonts.ready).catch(() => { /* no font API: the checks below still run */ });
   await page.waitForTimeout(SETTLE_MIN_MS);
-  let previous = await page.evaluate(layoutSignature).catch(() => null);
+  const signature = () => page.evaluate(layoutSignature, deadline - Date.now()).catch(() => null);
+  let previous = await signature();
   while (Date.now() + SETTLE_STEP_MS < deadline) {
     await page.waitForTimeout(SETTLE_STEP_MS);
-    const current = await page.evaluate(layoutSignature).catch(() => null);
+    const current = await signature();
     if (current === previous) return;
     previous = current;
   }
@@ -164,16 +193,23 @@ async function grab(browser, base, path, width, shotFile) {
   const separator = path.includes("?") ? "&" : "?";
   const stamp = base === live ? String(Date.now()) : "";
   const cacheBust = stamp ? `${separator}x=${stamp}` : "";
-  const images = {}; const reading = []; // path → checksum of the picture's bytes: another picture may keep the old file name
+  const loading = new Set(); // picture requests under way
+  page.on("request", (request) => { if (request.resourceType() === "image") loading.add(request); });
+  for (const end of ["requestfinished", "requestfailed"]) page.on(end, (request) => loading.delete(request));
+  const images = {}; const reading = []; // path → checksum of the picture's bytes (another picture may keep the old file name), or "failed"
   page.on("response", (response) => {
-    if (response.request().resourceType() !== "image" || !response.ok() || !/^https?:/.test(response.url())) return;
-    const { pathname, search } = new URL(response.url());
+    let request = response.request();
+    if (request.resourceType() !== "image" || !/^https?:/.test(response.url())) return;
+    while (request.redirectedFrom()) request = request.redirectedFrom(); // under the address the page asked for
+    const { pathname, search } = new URL(request.url());
+    if (response.status() >= 400) images[pathname + search] = "failed";
+    if (!response.ok()) return;
     reading.push(response.body().then((bytes) => { images[pathname + search] = createHash("sha256").update(bytes).digest("hex").slice(0, HASH_LENGTH); }).catch(() => { /* body gone (page closed): not compared */ }));
   });
   const answer = await visit(page, base + path + cacheBust);
   let data = emptyData();
   if (answer.status) {
-    await revealByScrolling(page).catch(() => { /* the page went away or never answers: collect() below shows what is there */ });
+    await revealByScrolling(page, loading).catch(() => { /* the page went away or never answers: collect() below shows what is there */ });
     await settle(page);
     data = await page.evaluate(collect, { ownHosts, stamp }).catch(() => emptyData());
     await Promise.race([Promise.all(reading), page.waitForTimeout(IMAGE_WAIT_MS)]); // a camera picture never ends

@@ -225,6 +225,12 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.equal(compare('/', 1280, withExtra, snapshot()).identical, false, 'only on the live side');
     const hiddenExtra = snapshot({ rows: [row('p|One'), row('p|Two'), row('p|Extra', { visible: false })] });
     assert.equal(compare('/', 1280, snapshot(), hiddenExtra).identical, true, 'a hidden extra element is not visible');
+    // A box without own text has a row only while it is faded: opacity 1 on the other side gives none.
+    const fadedExtra = snapshot({ rows: [row('p|One'), row('p|Two'), row('div|Box', { visible: false, faded: true })] });
+    const gone = compare('/', 1280, snapshot(), fadedExtra);
+    assert.equal(gone.identical, false, 'a box faded out on the local side only');
+    assert.match(gone.unmatchedElements.join('\n'), /^only local: div\|Box#0 /);
+    assert.equal(compare('/', 1280, fadedExtra, snapshot()).identical, false, 'a box faded out on the live side only');
   });
 
   test('page-compare: a changed y position is a layout difference, unless layout is off', async () => {
@@ -242,7 +248,7 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.equal(compare('/', 1280, hidden('red', false), hidden('blue', false)).identical, true);
   });
 
-  test('page-compare: other bytes under the same picture name are a difference, a picture loaded on one side only is not (R4-SKWEB-01)', async () => {
+  test('page-compare: other bytes under the same picture name and a picture that fails on one side are differences, one never requested on one side is not (R4-SKWEB-01)', async () => {
     const { compare } = await import(pathToFileURL(path.join(SAFE_DEPLOY_SCRIPTS, 'compare.mjs')).href);
     const withImages = (images) => snapshot({ images });
     const changed = compare('/', 1280, withImages({ '/a.png': 'one' }), withImages({ '/a.png': 'two' }));
@@ -250,6 +256,11 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.deepEqual(changed.imageDiffs, ['/a.png']);
     assert.equal(compare('/', 1280, withImages({ '/a.png': 'one' }), withImages({ '/a.png': 'two' }), { imageBytes: false }).identical, true);
     assert.equal(compare('/', 1280, withImages({ '/a.png': 'one', '/late.png': 'x' }), withImages({ '/a.png': 'one' })).identical, true);
+    for (const options of [{}, { imageBytes: false }]) {
+      assert.deepEqual(compare('/', 1280, withImages({ '/a.png': 'one' }), withImages({ '/a.png': 'failed' }), options).imageDiffs, ['/a.png'], JSON.stringify(options));
+      assert.deepEqual(compare('/', 1280, withImages({ '/a.png': 'failed' }), withImages({ '/a.png': 'one' }), options).imageDiffs, ['/a.png'], JSON.stringify(options));
+      assert.equal(compare('/', 1280, withImages({ '/a.png': 'failed' }), withImages({ '/a.png': 'failed' }), options).identical, true);
+    }
   });
 
   test('page-compare: a huge changed block is reported without building the full table', async () => {
@@ -369,6 +380,21 @@ describeEachClient(ALL_CLIENTS, target => {
       `<p id="pulse">Pulsing</p><a href="${base}/x">Absolute</a><a href="?page=2">Query</a><a href="#top">Top</a><a href="">Here</a><form action=""><input name="q"></form><div id="menu">Menu</div>
       <div style="height:3000px"></div><img alt="lazy" loading="lazy" width="40" height="40" src="${base}/a.svg"><p id="late">Late text</p>
       <script>new IntersectionObserver((entries) => { if (entries[0].isIntersecting) entries[0].target.style.opacity = 1; }).observe(document.getElementById("late"));</script>`);
+    // What a page must not lose: a box that fades out whole, the page itself, a picture that is missing, a blinking dot, a button text.
+    const lostPage = (v) => page(
+      `body{opacity:${v.page}} #gone{opacity:${v.box}} #flat{height:0;opacity:${v.box}} #photo{display:block;width:40px;height:40px} #dot{position:absolute;width:9px;height:9px;background:red;animation:blink 2s infinite} @keyframes blink{0%{opacity:0}10%,90%{opacity:1}}`,
+      `<div id="gone"><p>Gone text</p></div><div id="flat"><p>Flat text</p></div><img id="photo" alt="" src="/only-live.svg"><input type="submit" value="${v.button}" style="width:200px">${v.dot}`);
+    // Equal on both sides although the page writes its own address into links, starts the next slide when a bar is full, and holds
+    // lazy pictures that scrolling down never loads.
+    const ownAddressPage = page('#bar{height:4px;background:#00f;animation:fill 30s linear} @keyframes fill{from{width:0}to{width:100%}} #row{width:300px;overflow-x:auto;white-space:nowrap} #row img{margin-right:4000px}',
+      `<a id="share">Share</a><a id="icon" style="display:inline-block;width:20px;height:20px"></a><a id="next">Next</a><a id="same">Same</a><input id="copy" size="60"><video id="film"></video>
+      <h2 id="slide">Slide 1</h2><div id="bar"></div><div id="row"><img alt="" width="40" height="40" src="/a.svg"><img alt="" width="40" height="40" loading="lazy" src="/b.svg"></div>
+      <script>const find = (id) => document.getElementById(id);
+      find("share").href = "https://share.example/?u=" + encodeURIComponent(location.href) + "&t=1";
+      find("icon").href = "https://share.example/?v=" + encodeURIComponent(encodeURIComponent(location.href));
+      const query = new URLSearchParams(location.search); find("same").setAttribute("href", "?" + query); query.set("page", 2); find("next").setAttribute("href", "?" + query);
+      find("copy").value = location.href; find("film").src = URL.createObjectURL(new Blob(["x"]));
+      let slide = 1; find("bar").addEventListener("animationend", (event) => { find("slide").textContent = "Slide " + ++slide; const bar = event.target; bar.style.animation = "none"; bar.offsetWidth; bar.style.animation = ""; });</script>`);
     const live = { back: 'a', dot: '#f00', edge: 1, late: '#111111', phone: 'tel:+301', host: 'one', form: '/send', opacity: 1, tall: 40, wide: 'a', menu: '/old' };
     const local = { back: 'b', dot: '#00f', edge: 6, late: '#222222', phone: 'tel:+302', host: 'two', form: '/post', opacity: 0.3, tall: 41, wide: 'b', menu: '/new' };
     const servers = [];
@@ -377,17 +403,25 @@ describeEachClient(ALL_CLIENTS, target => {
         const root = makeFolder(name);
         const server = await startServeStatic(root);
         servers.push(server);
-        for (const [file, text] of Object.entries({ 'changed.html': changedPage(values), 'clean.html': cleanPage(server.base), 'a.svg': picture('red'), 'b.svg': picture('blue'), 'swap.svg': picture(values === live ? 'red' : 'blue') })) fs.writeFileSync(path.join(root, file), text);
+        const lost = values === live ? { page: 1, box: 1, button: 'Send', dot: '' } : { page: 0.3, box: 0, button: 'Buy now', dot: '<i id="dot"></i>' };
+        if (values === live) fs.writeFileSync(path.join(root, 'only-live.svg'), picture('red'));
+        for (const [file, text] of Object.entries({ 'lost.html': lostPage(lost), 'own-address.html': ownAddressPage, 'changed.html': changedPage(values), 'clean.html': cleanPage(server.base), 'a.svg': picture('red'), 'b.svg': picture('blue'), 'swap.svg': picture(values === live ? 'red' : 'blue') })) fs.writeFileSync(path.join(root, file), text);
       }
       const out = path.join(scratchDir, 'compare-out');
-      const compareWith = (...extra) => run(process.execPath, [path.join(SAFE_DEPLOY_SCRIPTS, 'page-compare.mjs'), '--live', servers[0].base, '--local', servers[1].base, '--out', out, '--paths', '/clean,/changed', '--widths', '800', ...extra], { env: { ...process.env, TEMP: scratchDir, TMP: scratchDir } });
+      const compareWith = (...extra) => run(process.execPath, [path.join(SAFE_DEPLOY_SCRIPTS, 'page-compare.mjs'), '--live', servers[0].base, '--local', servers[1].base, '--out', out, '--paths', '/clean,/changed,/lost,/own-address', '--widths', '800', ...extra], { env: { ...process.env, TEMP: scratchDir, TMP: scratchDir } });
       const result = compareWith();
       if (/playwright-core not found|no Chrome\/Edge found/.test(result.stderr)) return t.skip('no playwright-core or Chrome here');
       const report = JSON.parse(fs.readFileSync(path.join(out, 'compare.json'), 'utf8'));
       assert.match(result.stdout, /^same\s+\/clean@800/m, JSON.stringify(report[0], null, 1) + result.stderr);
       assert.match(result.stdout, /^DIFF\s+\/changed@800/m);
       assert.equal(result.status, 1);
-      const [, changed] = report;
+      const [, changed, lost, ownAddress] = report;
+      assert.equal(ownAddress.identical, true, JSON.stringify(ownAddress, null, 1));
+      assert.notEqual(lost.background, 'same', 'a faded page');
+      assert.deepEqual(lost.imageDiffs, ['/only-live.svg'], 'a picture missing in the build');
+      assert.deepEqual(lost.attrOnlyLocal, ['input-value:Buy now']);
+      const lostElements = lost.unmatchedElements.join('\n');
+      for (const expected of [/^only local: div\|\|Gone text/m, /^only local: div\|\|Flat text/m, /^only local: i\|\|#0 .*rgb\(255, 0, 0\)/m]) assert.match(lostElements, expected);
       const onlyLive = changed.attrOnlyLive.join('\n');
       for (const link of ['tel:+301', 'https://one.example.com/x', '/send', '/old', '/a.svg 1x, /a.svg 2x']) assert.ok(onlyLive.includes(link), `${link} in ${onlyLive}`);
       assert.notEqual(changed.background, 'same', 'body background image');

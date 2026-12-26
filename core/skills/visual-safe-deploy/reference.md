@@ -3,15 +3,17 @@
 ## Reading differences
 page-compare.mjs prints, per page and width:
 - text lines only on one side (`only-live` / `only-local`);
-- attributes (aria-label, alt, title, placeholder), `img-src:` and `srcset:` paths, and targets such as
-  `a-href:<text>|<address>` or `form-action:` (the live and the local host are left out, any other host is kept);
+- attributes (aria-label, alt, title, placeholder), `input-value:` and other form values, `img-src:` and `srcset:` paths, and targets such as
+  `a-href:<text>|<address>` or `form-action:` (the live and the local host are left out, any other host is kept;
+  `(own host)` = the page's own address inside a share link);
 - style changes as `old -> new` per element: computed colours, borders (`[bT]` = top: width, style, colour), `[bgimg]`,
   `[opacity]`, `[before]`/`[after]`, and `[font]` for family, weight, size, style;
-- `elements=<live>/<local>`: visible elements on one side only (`unmatchedElements` in the details file). A plain box
-  that got an opacity, a border or a `::before` counts here;
+- `elements=<live>/<local>`: elements on one side only, also faded-out ones (`unmatchedElements` in the details file).
+  A plain box that got an opacity (0 = it is gone for the visitor), a border or a `::before` counts here;
 - layout (element left and top edges, widths and heights, page height), `background=changed` for the page's own
-  background, and `:root` CSS variables;
-- `pictures=<n>`: another picture under the same path. When every picture of a site differs although it looks the same,
+  background or opacity, and `:root` CSS variables;
+- `pictures=<n>`: another picture under the same path, or one that loads on one side only (`imageDiffs`; often a file
+  missing in the build). When every picture of a site differs although it looks the same,
   the live host recompresses pictures: compare a few by eye, rerun with `--no-image-bytes` and say so in the report.
 
 A moving carousel can give layout-only differences that change from run to run: rerun with `--no-layout` and say so
