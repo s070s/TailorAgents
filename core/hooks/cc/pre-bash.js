@@ -3350,7 +3350,7 @@ function refusedGitForm(args) {
 }
 
 // restore and reset discard changes in the forms above; checkout with --force or with a path.
-// A path counts when it exists from the followed directory or from the directory the hook was started in.
+// A path counts when it exists from any folder the command may run in (commandFolders), git -C and --work-tree applied.
 function checkGit(args, context, inputUnknown = false, prefixWords = []) {
   const index = gitSubcommandIndex(args);
   if (overridesHooksPath(args, index)) stop('core.hooksPath skips the hooks', 'fix the hook failure');
@@ -3395,7 +3395,7 @@ function checkGit(args, context, inputUnknown = false, prefixWords = []) {
   if (subcommand !== 'checkout') return;
   if (hasGitFlag(rest, '--force', 3, 'f')) stop('never discard changes you did not make', 'git switch <branch> to change branches; else ask');
   if (rest.some(arg => GIT_SAFE_FLAGS.has(arg))) return;
-  const directories = [context.cwd, context.inputCwd].filter(Boolean).map(toWindowsPath);
+  const directories = commandFolders(context, gitFolderChanges(args.slice(0, index), prefixWords));
   const namesPath = rest.some(arg => !arg.startsWith('-')
     && directories.some(directory => pathExists(directory, toWindowsPath(arg))));
   if (rest.includes('--') || namesPath) {
@@ -3447,6 +3447,34 @@ function secretDirectories(context) {
   const folders = followed ? [followed] : [context.inputCwd, ...(context.pathDirectories || [])];
   const known = [...new Set(folders.filter(Boolean).map(toWindowsPath))];
   return known.length > 0 ? known : [undefined];
+}
+
+// Every folder a command may run in, as Windows paths: the followed directory, the start folder and those of
+// secretDirectories (which gives only the followed one when there is one, so the union never loses a folder). With
+// `changes` (the folder values a command's own options give, in order: git -C a -C b) also each of them after the
+// changes. A folder the hook cannot read (cd "$x") adds nothing; the known ones stay.
+function commandFolders(context, changes = []) {
+  const known = [context.cwd, context.inputCwd, ...secretDirectories(context)].filter(Boolean).map(toWindowsPath);
+  // an absolute change stands alone (directoryOf reads /tmp and variables too), a relative one starts at the folder
+  const enter = (folder, change) => foreign.directoryOf(change, []) || path.resolve(folder, toWindowsPath(change));
+  const changed = changes.length === 0 ? [] : known.map(folder => changes.reduce(enter, folder));
+  return [...new Set([...known, ...changed])];
+}
+
+// The folders git's own arguments and variables move it to, in the order git applies them: each -C, then the work tree
+// (--work-tree or GIT_WORK_TREE=).
+function gitFolderChanges(globalArgs, prefixWords) {
+  const folders = [];
+  const workTrees = prefixWords.filter(word => word.startsWith('GIT_WORK_TREE=')).map(word => word.slice('GIT_WORK_TREE='.length));
+  for (let index = 0; index < globalArgs.length; index++) {
+    const arg = globalArgs[index];
+    if (arg.startsWith('--work-tree=')) workTrees.push(arg.slice('--work-tree='.length));
+    if (!GIT_GLOBAL_VALUE_FLAGS.has(arg)) continue;
+    const value = globalArgs[++index];
+    if (arg === '-C') folders.push(value);
+    if (arg === '--work-tree') workTrees.push(value);
+  }
+  return [...folders, ...workTrees.slice(-1)].filter(Boolean);
 }
 
 // A PowerShell command's bound arguments (see powershellArguments) without each -Exclude (-ex, -Exclude:x too) and

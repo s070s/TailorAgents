@@ -15,6 +15,8 @@
 //   @@COMPUTER_NAME@@      this PC's name (\\<name>\c$ is the local drive)
 //   @@FOREIGN_APPDATA@@    the folder below %APPDATA% of the first foreignRoots entry $APPDATA/<folder>
 //   @@REPO_GITBASH@@      the given repo folder in Git Bash form
+//   @@REPO_WIN@@          the given repo folder with forward slashes (none where it has no drive letter: the hook follows a
+//                          relative cd only from a drive path, so the case is skipped)
 //   @@CONFIG@@            the client's config dir as the hook finds it (its configDirEnv, else configDirDefault), forward slashes
 //   @@GUARD_FILE@@        the client's first guardFiles entry (none for a client without guardFiles: the case is skipped)
 //   @@GUARD_SWITCH@@      the client's first guardSwitches entry (likewise), @@SETTINGS_FOLDER@@ the project folder of its
@@ -98,6 +100,7 @@ export function placeholderValues(treeDir, repoDir, tempRoot = os.tmpdir()) {
     '@@COMPUTER_NAME@@': os.hostname(),
     '@@FOREIGN_APPDATA@@': foreignAppData,
     '@@REPO_GITBASH@@': toGitBashPath(repoDir),
+    '@@REPO_WIN@@': /^[A-Za-z]:/.test(repoDir) ? toForwardSlashes(repoDir) : undefined,
     '@@CONFIG@@': configDirOf(client),
     '@@GUARD_FILE@@': (client.guardFiles || [])[0],
     '@@GUARD_SWITCH@@': (client.guardSwitches || [])[0],
