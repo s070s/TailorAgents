@@ -275,6 +275,8 @@ export function configSecretCases(treeDir, scratchRoot) {
   const client = readClient(treeDir);
   const shell = [];
   const reads = [];
+  // /dev/null and /tmp are paths of a client with a posix shell only
+  const posix = client.shellDialect !== 'powershell';
   for (const entry of client.configsWithSecrets || []) {
     const name = entry.replace('<config>/', '');
     const toml = name.endsWith('.toml');
@@ -284,6 +286,8 @@ export function configSecretCases(treeDir, scratchRoot) {
       const { text, plain, holder, sibling, line } = CONFIG_TEXTS[toml ? 'toml' : 'json'](value);
       fs.mkdirSync(configDir, { recursive: true });
       for (const suffix of ['', '.bak-20260101-000000']) fs.writeFileSync(file + suffix, text);
+      // the same with Windows line ends
+      fs.writeFileSync(`${file}.bak-crlf`, text.replace(/\n/g, '\r\n'));
       const env = { [client.configDirEnv]: configDir };
       const refused = folder === 'filled' ? 2 : 0;
       const expected = expect => ({ env, expect, ...(expect === 2 ? { reason: CONFIG_REFUSAL } : {}) });
@@ -303,6 +307,8 @@ export function configSecretCases(treeDir, scratchRoot) {
       read('Grep', { pattern: 'api.key', path: file, output_mode: 'content' }, refused);
       read('Grep', { pattern: 'api.key', path: configDir, output_mode: 'content' }, refused);
       read('Grep', { pattern: toml ? '^url' : 'CI', path: file, output_mode: 'content', '-A': 1 }, refused);
+      read('Grep', { pattern: 'key.*$', path: `${file}.bak-crlf`, output_mode: 'content', '-i': true }, refused);
+      read('Grep', { pattern: '[[:alpha:]]pi.key', path: file, output_mode: 'content', '-i': true }, refused);
       read('Grep', { pattern: plain, path: configDir, output_mode: 'content' }, 0);
       read('Grep', { pattern: 'api.key', path: configDir, output_mode: 'files_with_matches' }, 0);
       read('Glob', { pattern: '*', path: configDir }, 0);
@@ -320,9 +326,41 @@ export function configSecretCases(treeDir, scratchRoot) {
       for (const command of [`Get-Content '${file}' -TotalCount 3`, `Get-Content '${file}' | Select-Object -First 3`,
         `Get-Content '${file}' | rg ${plain}`, `Get-FileHash '${file}'`,
         `Test-Path '${file}'`]) add('PowerShell', command, 0);
+      // a range of lines counted from the start, from the end or in what a command before it left; `after`: the lines below the secret's
+      const after = text.trimEnd().split('\n').length - line;
+      for (const command of [`tail -n +${line - 1} "${forward}" | head -n 3`, `cat "${forward}" | tail -n +${line - 1} | head -n 3`,
+        `tail -n ${after + 2} "${forward}" | head -n 2`, `cat "${forward}" | tail -${after + 1}`, `head -n -${after} "${forward}"`,
+        `tac "${forward}" | head -n 3`, `sort "${forward}" | head -n 2`, `cat "${forward}" "${forward}" | tail -n +${line + 2}`,
+        ...(posix ? [`cat "${forward}" 2>/dev/null`] : [])]) add('Bash', command, refused);
+      for (const command of [`tail -n +2 "${forward}" | head -n 2`, `cat "${forward}" | tail -n +2 | head -n 2`, `tail -n ${after} "${forward}"`,
+        `head -n -${after + 1} "${forward}"`, `head -n 4 "${forward}" | tail -n 3`, `diff -q "${forward}" "${forward}.bak-crlf"`,
+        ...(posix ? [`cat "${forward}" > /dev/null && echo ok`] : [])]) add('Bash', command, 0);
+      for (const command of [`Get-Content '${file}' | Select-Object -Skip ${line - 2} -First 3`, `Get-Content '${file}' | select -First 3 -Skip ${line - 2}`,
+        `Get-Content '${file}' -Tail ${after + 1}`, `Get-Content '${file}' -Tail ${after + 2} | Select-Object -First 2`,
+        `Get-Content '${file}' | Select-Object -Last ${after + 1}`, `Get-Content '${file}' -Raw | Select-Object -First 1`,
+        `Get-Content '${file}' 2>$null`]) add('PowerShell', command, refused);
+      for (const command of [`Get-Content '${file}' | Select-Object -Skip 1 -First 2`, `Get-Content '${file}' -Tail ${after}`,
+        `Get-Content '${file}' | Select-Object -Skip ${line}`, `Get-Content '${file}' > $null`, `(Get-Content '${file}').Count`,
+        `$t = Get-Content '${file}' -Raw; $t | rg ${plain}`]) add('PowerShell', command, 0);
+      // grep's own syntax, POSIX classes, fixed text, Windows line ends
+      for (const command of [`grep -n -i "${plain}\\|api.key" "${forward}"`, `cat "${forward}" | grep -i '${plain}\\|api.key'`, `grep -n -i '\\(api\\|x\\).key' "${forward}"`,
+        `grep -n -i '[[:alpha:]]pi.key' "${forward}"`, `rg -n -i '[[:alpha:]]pi.key' "${forward}"`, `grep -n -i 'key.*$' "${forward}.bak-crlf"`,
+        `rg -n -i 'key.*$' "${forward}.bak-crlf"`, `grep -n -i '\\<dummy' "${forward}"`, `grep -4 ${plain} "${forward}"`,
+        `rg -n -i 'model|api.key' "${forward}"`, `cat -n "${forward}" | rg '^ *${line}'`, `rg -n . "${forward}" | rg '${line}:'`]) add('Bash', command, refused);
+      for (const command of [`grep -n '${plain}\\|absent' "${forward}"`, `grep -n '\\<${plain}\\>' "${forward}"`, `grep -n -i 'api|key' "${forward}"`,
+        `rg -n -F '(' "${forward}"`, `grep -n -i -F 'api.key' "${forward}"`, `rg -n '${plain}.*$' "${forward}.bak-crlf"`,
+        `cat -n "${forward}" | rg ${plain}`]) add('Bash', command, 0);
       const query = toml ? 'yq -p toml' : 'jq';
-      for (const filter of ['.', `.${holder}`, `.${plain}, .`, 'to_entries']) add('Bash', `${query} '${filter}' "${forward}"`, refused);
-      for (const filter of [`.${plain}`, `.${sibling}`, `.${holder} | keys`, '.absentKey']) add('Bash', `${query} '${filter}' "${forward}"`, 0);
+      for (const filter of ['.', `.${holder}`, `.${plain}, .`, 'to_entries', `del(.${plain})`, `.${plain} = "x"`, `.${plain} |= "x"`, `. + {${plain}: "x"}`,
+        'to_entries[] | .value', 'with_entries(select(.key != "model"))', `select(.${plain})`, 'walk(.)', '..', '.[]', `{a: .${holder}} | .a`,
+        `if .${plain} then . else 1 end`, `. as $d | .${plain} | $d`, `.${holder} | del(.absentKey)`]) add('Bash', `${query} '${filter}' "${forward}"`, refused);
+      for (const filter of [`.${plain}`, `.${sibling}`, `.${holder} | keys`, '.absentKey', 'empty', `.${holder} | keys[]`, `.${holder} | length`,
+        `.${plain} // "none"`, `{model, b: .${sibling}}`, `(.${plain}, .${sibling})`, `select(.model) | .${plain}`]) add('Bash', `${query} '${filter}' "${forward}"`, 0);
+      if (posix) {
+        add('Bash', `${query} . "${forward}" > /dev/null && echo ok`, 0);
+        add('Bash', `${query} . "${forward}" 2>/dev/null`, refused);
+        add('Bash', `${query} '.${plain} = "x"' "${forward}" > /tmp/${client.tempName}/edited.txt`, 0);
+      }
       if (toml) continue;
       add('PowerShell', `(Get-Content '${file}' -Raw | ConvertFrom-Json).${holder}`, refused);
       add('PowerShell', `Get-Content '${file}' -Raw | ConvertFrom-Json`, refused);
@@ -332,6 +370,27 @@ export function configSecretCases(treeDir, scratchRoot) {
       add('PowerShell', `$c = Get-Content '${file}' -Raw | ConvertFrom-Json; $c.${plain}`, 0);
       add('PowerShell', `[IO.File]::ReadAllText('${file}') | ConvertFrom-Json | Select-Object ${plain}`, 0);
       add('Bash', `node -p "JSON.parse(require('fs').readFileSync('${forward}', 'utf8')).${plain}"`, 0);
+      add('Bash', `jq .${holder} "${forward}" | jq .DUMMY_API_KEY`, refused);
+      add('Bash', `jq . "${forward}" | head -n 3`, refused);
+      add('Bash', `jq . "${forward}" | rg ${plain}`, 0);
+      const parsed = `Get-Content '${file}' -Raw | ConvertFrom-Json`;
+      for (const command of [`${parsed} | Select-Object * -ExcludeProperty ${plain}`, `$c = ${parsed}; $c | Select-Object -ExcludeProperty ${plain} | ConvertTo-Json`,
+        `$t = Get-Content '${file}' -Raw; $t -replace 'model','x'`, `$c = ${parsed}; $c.${plain} = 'x'; $c | ConvertTo-Json`, `$c = ${parsed}; $c.${plain}; $c.ENV`,
+        `$t = Get-Content '${file}' -Raw; "$t.${plain}"`, `${parsed} | ForEach-Object { $_.${plain}; $_.${holder} }`,
+        `${parsed} | Select-Object ${plain}, ${holder}`]) add('PowerShell', command, refused);
+      for (const command of [`(${parsed}).PSObject.Properties.Name`, `(${parsed}).${holder}.PSObject.Properties.Name`, `${parsed} | ForEach-Object { $_.${plain} }`,
+        `${parsed} | Select-Object model, ${plain} | ConvertTo-Json`, `$c = ${parsed}; "$($c.${plain}) $($c.${sibling})"`, `$c = ${parsed}; $c | Select-Object ${plain}`,
+        `([IO.File]::ReadAllText('${file}') | ConvertFrom-Json).${plain}`]) add('PowerShell', command, 0);
+      const json = `JSON.parse(require('fs').readFileSync('${forward}', 'utf8'))`;
+      const python = `import json; f = open('${forward}'); d = json.load(f)`;
+      for (const code of [`const s = ${json}; delete s.model; console.log(s)`, `const {${plain}, ...rest} = ${json}; console.log(rest)`,
+        `const s = ${json}; console.log(s, s.${plain})`, `const s = ${json}; console.log(s.${holder})`]) add('Bash', `node -e "${code}"`, refused);
+      for (const code of [`const s = ${json}; console.log(s.${plain}, s.${sibling})`, `const {${plain}} = ${json}; console.log(${plain})`,
+        `console.log(Object.keys(${json}.${holder}))`, `const t = require('fs').readFileSync('${forward}', 'utf8'); console.log(JSON.parse(t).${plain})`]) {
+        add('Bash', `node -e "${code}"`, 0);
+      }
+      add('Bash', `python -c "${python}; print(d)"`, refused);
+      add('Bash', `python -c "${python}; print(d['${plain}'], list(d.keys()))"`, 0);
     }
   }
   return { shell, reads };

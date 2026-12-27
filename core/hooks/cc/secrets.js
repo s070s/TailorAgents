@@ -6,7 +6,7 @@
 // .git-credentials, .credentials.json and mcp-auth.json. Names are compared in lower case: Windows file names ignore
 // case. The client's own credential stores (client.json credentialPaths, such as <config>/auth.json) count by their
 // whole path, so an auth.json in a project stays readable. The client's settings files that may hold a token (client.json
-// configsWithSecrets) stay readable too, but for the lines that hold one (configSecretsShown).
+// configsWithSecrets) stay readable too, but for the lines and keys that hold one (configSecretsShown).
 // Node built-ins, client.js, paths.js (the config dir) and foreign.js (brace groups, path spellings) only.
 
 const fs = require('fs');
@@ -388,7 +388,8 @@ function configFileOf(filePath, directory) {
 
 const configsRead = new Map();
 
-// What a settings file holds: { lines, secrets (configStrings' texts that hold one), names (of every key) }, read once;
+// What a settings file holds: { file, lines, secrets (configStrings' texts that hold one), names (of every key, in lower
+// case) }, read once;
 // null when it cannot be read (then no reader shows it either).
 function readConfig(file) {
   if (configsRead.has(file)) return configsRead.get(file);
@@ -396,7 +397,7 @@ function readConfig(file) {
   try {
     const text = fs.readFileSync(file, 'utf8').slice(0, MAX_CONFIG_CHARS);
     const { strings, names } = configStrings(text, /\.toml$/i.test(file.replace(BACKUP_SUFFIX, '')));
-    config = { lines: text.split('\n'), secrets: strings.filter(holdsSecret), names };
+    config = { file, lines: text.split('\n'), secrets: strings.filter(holdsSecret), names: new Set([...names].map(name => name.toLowerCase())) };
   } catch {
     config = null;
   }
@@ -418,34 +419,225 @@ function configSecretsShown(filePath, directory, isShown = () => true) {
 // isShown for a read of `count` lines from `first` on (both from 1; one line more, as some tools count from 0).
 const linesShown = (first, count) => secret => secret.lastLine >= first && secret.firstLine <= first + count;
 
-// isShown for a search: a line that holds the secret, or one within `context` lines of it, matches one of the patterns
-// (letter case ignored, the stricter side; a pattern JavaScript cannot read may match any line).
-function matchesShown(patterns, context = 0) {
-  let expressions;
-  try {
-    expressions = patterns.map(pattern => new RegExp(pattern.replace(/^\(\?[a-z]+\)/, ''), 'i'));
-  } catch {
-    return () => true;
-  }
-  return (secret, { lines }) => lines.slice(Math.max(0, secret.firstLine - 1 - context), secret.lastLine + context)
-    .some(line => expressions.some(expression => expression.test(line)));
+// --- Which lines a search shows ---
+
+const ESCAPED = /[\\^$.*+?()[\]{}|]/g;
+// one step of a pattern: an escape, a [...] class or a character
+const PATTERN_STEP = /\\[\s\S]|\[\^?\]?(?:\\[\s\S]|[^\]\\])*\]|[\s\S]/g;
+const BASIC_OPERATORS = '|(){}+?';
+// what JavaScript reads as grep, and as rg and grep -P, do; any other \<letter> means something else there
+const GREP_ESCAPE = /^\\(?:[wWsSbB1-9]|[^A-Za-z0-9`'])$/;
+const RG_ESCAPE = /^\\(?:[dDwWsSbBntfv1-9]|[^A-Za-z0-9`'])$/;
+
+// A [...] class as JavaScript reads it too; null for one it reads differently ([[:upper:]], []x], [a&&b], grep's [\w]).
+function classStep(step, isGrep) {
+  const body = step.replace(/^\[\^?/, '').slice(0, -1);
+  if (body === '' || body.startsWith(']') || /\[|&&|--|~~/.test(body.replace(/\\[\s\S]/g, ''))) return null;
+  if (isGrep ? body.includes('\\') : /\\[^dDwWsSntfv\W]/.test(body)) return null;
+  return step;
 }
 
-// isShown for a query of single keys (a jq filter, a PowerShell member, code): the last key each of its key paths names
-// (.env.CI: CI) decides. A path that ends at a key on the way to the secret (.env, .env.TOKEN) shows it; so does a query
-// that names no key, or the whole file beside one (., .model). A bare word is a key only when the file has it; in a jq
-// filter (`filter`) .name is one the file may lack.
-function keysShown(query, filter = false) {
-  const asksNamesOnly = /(?:^|[|\s])(?:keys|keys_unsorted|length)(?:\[\])?\s*$/.test(query);
-  const wholeBesideKey = /(?:^\s*|,\s*)\.\s*(?:,|$)/.test(query);
-  const keyPaths = query.split(/[\s,|;(){}]+/).map(part => [...part.matchAll(/(\.|\[?["'])?([\w-]+)/g)]);
-  return (secret, { names }) => {
-    if (asksNamesOnly) return false;
-    const lastKeys = keyPaths.map(parts => parts.filter(([, mark, name]) => names.has(name) || (filter && mark)).pop())
-      .filter(Boolean).map(([, , name]) => name);
-    return wholeBesideKey || lastKeys.length === 0 || lastKeys.some(key => secret.keys.includes(key));
+// One step of grep's basic syntax in JavaScript's: \| \( \) \{ \} \+ \? are the operators and the bare signs text, and so
+// are a ^ that does not start an alternative and a $ that does not end one.
+function basicStep(step, before, after) {
+  if (step.length === 2 && BASIC_OPERATORS.includes(step[1])) return step[1];
+  const isText = BASIC_OPERATORS.includes(step) || (step === '^' && before !== undefined && !/^\\[(|]$/.test(before))
+    || (step === '$' && after !== undefined && !/^\\[)|]$/.test(after));
+  return isText ? `\\${step}` : step;
+}
+
+// A search pattern as a JavaScript expression, letter case ignored (the stricter side); null when JavaScript would read
+// it differently from the tool, so it may match any line. `syntax`: 'rg' (and grep -P), 'basic', 'extended' or 'fixed'.
+function searchExpression(pattern, syntax) {
+  if (syntax === 'fixed') return new RegExp(pattern.replace(ESCAPED, '\\$&'), 'i');
+  const isGrep = syntax !== 'rg';
+  const steps = (isGrep ? pattern : pattern.replace(/^\(\?[imsu]+\)/, '')).match(PATTERN_STEP) || [];
+  const read = steps.map((step, index) => {
+    if (step.length > 2 || step === '[]') return classStep(step, isGrep);
+    if (step === '\\<' || step === '\\>') return '\\b';
+    if (step.length === 2 && !(isGrep ? GREP_ESCAPE : RG_ESCAPE).test(step)) return null;
+    return syntax === 'basic' ? basicStep(step, steps[index - 1], steps[index + 1]) : step;
+  });
+  const source = read.join('');
+  if (read.includes(null) || /\{,/.test(source) || (isGrep ? /\(\?/ : /\(\?(?!:|=|!|<[=!])/).test(source)) return null;
+  try {
+    return new RegExp(source, 'i');
+  } catch {
+    return null;
+  }
+}
+
+// A line as a command before the search may have printed it: behind its number or its file's name, or formatted anew.
+const printedForms = (line, number, file) => [`${foreign.comparable(file)}:${number}:${line}`, `${file}-${number}-${line}`,
+  `${number}\t${line}`, line.replace(/"\s*:\s*/g, '": ')];
+
+// isShown for a search: a line that holds the secret, or one within `context` lines of it, matches one of the patterns.
+// `printed`: the text comes from a command that may have changed the lines (see printedForms), so an anchored pattern may
+// match any of them.
+function matchesShown(patterns, { context = 0, syntax = 'rg', printed = false } = {}) {
+  const single = patterns.flatMap(pattern => pattern.split('\n'));
+  const expressions = single.map(pattern => searchExpression(pattern, syntax));
+  if (expressions.includes(null) || (printed && syntax !== 'fixed' && single.some(pattern => /[\^$]/.test(pattern)))) return () => true;
+  return (secret, { file, lines }) => {
+    const first = Math.max(0, secret.firstLine - 1 - context);
+    return lines.slice(first, secret.lastLine + context).some((text, index) => {
+      // rg and grep keep the \r of a CRLF line, which JavaScript's . does not match
+      const line = text.replace(/\r$/, '');
+      const forms = printed ? [line, ...printedForms(line, first + index + 1, file)] : [line, text];
+      return expressions.some(expression => forms.some(form => expression.test(form)));
+    });
   };
 }
 
-module.exports = { SECRET_HINT, configFileOf, configSecretsShown, globMatches, isSecretPath, keysShown, linesShown, matchesShown,
-  mayNameSecret, secretHint };
+// --- Which keys a query shows ---
+// The places of the file a query prints, as [{ path, opaque }]: `path` the key names that lead there, in lower case ('*'
+// for any one, or none in a list), [] for the whole text; `opaque` when a later key can no longer narrow it (a changed or
+// rebuilt value). No place: names, counts or nothing. What is not read shows the whole of what it is applied to.
+
+const WHOLE_FILE = [{ path: [], opaque: false }];
+const asOpaque = places => places.map(place => ({ ...place, opaque: true }));
+const below = (places, key) => places.map(place => (place.opaque ? place : { path: [...place.path, key.toLowerCase()], opaque: false }));
+
+// True when one of the places holds the secret, or is it.
+function placesHold(places, secret) {
+  const keys = secret.keys.map(key => key.toLowerCase());
+  const leads = (path, index, at) => {
+    if (index === path.length) return true;
+    if (path[index] === '*' && leads(path, index + 1, at)) return true;
+    return at < keys.length && (path[index] === '*' || path[index] === keys[at]) && leads(path, index + 1, at + 1);
+  };
+  return places.some(({ path }) => leads(path, 0, 0));
+}
+
+// Reads another value than its input (a variable, input, yq's parent), prints beside its result (debug), or hides code
+// in a string or a comment.
+const UNREAD_FILTER = /[$#]|\\\(|(?<![.\w"])(?:inputs?|def|parents?|root|debug|stderr|error|halt_error)\b/;
+const NAMES_FILTER = /^(?:keys|keys_unsorted|length|utf8bytelength|type|empty|not|paths|leaf_paths|has\("[^"]*"\))(?:\[\d*\])?\??$/;
+const LITERAL_FILTER = /^(?:"[^"\\]*"|-?\d+(?:\.\d+)?|true|false|null|empty)$/;
+const DEFAULT_VALUE = /\s*\/\/\s*(?:"[^"\\]*"|-?\d+(?:\.\d+)?|true|false|null|empty)$/;
+const FILTER_KEY = { jq: /\.\[?"([^"\\*?]*)"\]?|\["([^"\\*?]*)"\]|\.([A-Za-z_]\w*)|\.?\[(-?\d*(?::-?\d*)?)\]|\?|^\.$/y,
+  // yq takes a dash in a bare key
+  yq: /\.\[?"([^"\\*?]*)"\]?|\["([^"\\*?]*)"\]|\.([A-Za-z_][\w-]*)|\.?\[(-?\d*(?::-?\d*)?)\]|\?|^\.$/y };
+const FILTER_PICK = /^(?:"([^"\\*?]*)"|([A-Za-z_][\w-]*))(?:\s*:\s*([\s\S]+))?$/;
+
+// The parts of a filter between the `separator`s outside its strings and brackets (|= is no pipe); null when a bracket
+// or string does not close.
+function filterParts(text, separator) {
+  const parts = [''];
+  let depth = 0;
+  for (const [step] of text.matchAll(/"(?:[^"\\]|\\[\s\S])*"|[\s\S]/g)) {
+    if (step === '"') return null;
+    if ('([{'.includes(step)) depth++;
+    if (')]}'.includes(step) && --depth < 0) return null;
+    if (step === separator && depth === 0) parts.push('');
+    else parts[parts.length - 1] += step;
+  }
+  if (depth !== 0) return null;
+  // .a |= 1 changes .a and prints the whole
+  return separator === '|' ? parts.reduce((read, part) => {
+    if (part.startsWith('=')) read.push(`${read.pop()}|${part}`);
+    else read.push(part);
+    return read;
+  }, []) : parts;
+}
+
+function pathPlaces(item, input, tool) {
+  const key = FILTER_KEY[tool];
+  let places = input;
+  for (let at = 0; at < item.length; at = key.lastIndex) {
+    key.lastIndex = at;
+    const match = key.exec(item);
+    if (!match) return null;
+    const name = match[1] ?? match[2] ?? match[3];
+    if (name !== undefined) places = below(places, name);
+    else if (match[4] === '') places = below(places, '*');
+  }
+  return places;
+}
+
+function filterItemPlaces(item, input, tool) {
+  if (NAMES_FILTER.test(item) || LITERAL_FILTER.test(item)) return [];
+  const places = item === '' ? null : pathPlaces(item, input, tool);
+  if (places) return places;
+  const call = /^(select|map|map_values)?([([{])([\s\S]*)[)\]}]$/.exec(item);
+  // (.a) + (.b) does not close where it ends
+  const closes = call && filterParts(call[3], '|') !== null;
+  if (closes && call[1] === 'select') return input;
+  if (closes && call[1]) return asOpaque(filterPlaces(call[3], below(input, '*'), tool));
+  if (closes && call[2] === '(') return filterPlaces(call[3], input, tool);
+  if (closes && call[2] === '[') return asOpaque(filterPlaces(call[3], input, tool));
+  const picks = closes ? filterParts(call[3], ',').map(pick => FILTER_PICK.exec(pick.trim())) : [null];
+  if (picks.includes(null)) return asOpaque(input);
+  return asOpaque(picks.flatMap(([, quoted, bare, value]) => (value ? filterPlaces(value, input, tool) : below(input, quoted ?? bare))));
+}
+
+// The places a jq or yq filter prints of its input.
+function filterPlaces(query, input = WHOLE_FILE, tool = 'jq') {
+  const stages = UNREAD_FILTER.test(query) ? null : filterParts(query, '|');
+  if (!stages) return asOpaque(WHOLE_FILE);
+  return stages.reduce((places, stage) => filterParts(stage, ',')
+    .flatMap(item => filterItemPlaces(item.trim().replace(DEFAULT_VALUE, ''), places, tool)), input);
+}
+
+// .name, ?.name, .'name', ['name'], [0] and .get('name') after a value; [name] is a quoted one whose quotes a shell took
+const MEMBER = /^(?:\.get\(\s*(["'])([^"']+)\1[^()]*\)|\??\.(?:(["'])([^"']+)\3|([A-Za-z_][\w]*))|(?:\?\.)?\[\s*(?:(["'`]?)([A-Za-z_][^"'`\]]*)\6|-?\d+)\s*\])/;
+// members that give a count or names of keys
+const NAMES_MEMBER = /^(?:\.psobject\.properties\.name|\.(?:count|length|keys))\b(?!\s*\.)(?:\(\))?/i;
+
+// { places, length }: what the members written at the start of `text` leave of `places`, in PowerShell or code. A name that
+// is no key of the file is a method or a property of the value, which may show the whole of it.
+function memberPlaces(text, places, names) {
+  let left = places;
+  let length = 0;
+  for (;;) {
+    const rest = text.slice(length);
+    const member = MEMBER.exec(rest);
+    const name = member ? member[2] ?? member[4] ?? member[5] ?? member[7] : undefined;
+    const isKey = name !== undefined && names.has(name.toLowerCase()) && rest[member[0].length] !== '(';
+    const counts = isKey ? null : NAMES_MEMBER.exec(rest);
+    if (counts) return { places: [], length: length + counts[0].length };
+    if (!member) return { places: left, length };
+    if (name !== undefined && !isKey) return { places: asOpaque(left), length };
+    if (isKey) left = below(left, name);
+    length += member[0].length;
+  }
+}
+
+// Around a value in code: .read(), .toString() and the like after it; the rest of a call's arguments and its ); before it
+// JSON.parse( or json.load(, and await, require('fs'). or fs. of a read call.
+const TEXT_METHODS = /^(?:\s*\.\s*(?:read|toString|decode|trim|strip|text)\s*\([^()]*\))*/;
+const CALL_END = /^(?:\s*,\s*(?:\w+\s*=\s*)?(?:(["'`])[^"'`]*\1|\{[^{}]*\}|\w+))*\s*\)/;
+const VALUE_LEAD = /([\w$.]*(?:parse|loads?|decode)\s*\(\s*)?(?:await\s+)?(?:(?:require|import)\s*\(\s*["'`][\w:]+["'`]\s*\)\s*\.\s*|[\w$]+\s*\.\s*)*$/;
+const MAX_LEAD_CHARS = 300;
+
+// The places code shows of the value that stands at code.slice(start, end), after which `openCalls` ( are still open:
+// the keys read from it, or those read from the variable it is kept in, in JavaScript, Python and languages like them.
+function codePlaces(code, start, end, names, openCalls = 0, seen = new Set()) {
+  const written = code.slice(Math.max(0, start - MAX_LEAD_CHARS), start);
+  const lead = VALUE_LEAD.exec(written);
+  const before = written.slice(0, lead.index);
+  let after = end + TEXT_METHODS.exec(code.slice(end))[0].length;
+  for (let open = openCalls + (lead[1] ? 1 : 0); open > 0; open--) {
+    const closed = CALL_END.exec(code.slice(after));
+    if (!closed) return WHOLE_FILE;
+    after += closed[0].length;
+    after += TEXT_METHODS.exec(code.slice(after))[0].length;
+  }
+  const { places, length } = memberPlaces(code.slice(after), WHOLE_FILE, names);
+  if (/\b(?:Object\s*\.\s*keys|len)\s*\(\s*$/.test(before)) return [];
+  if (length > 0 || places.length === 0) return places;
+  const picked = /\{([^{}]*)\}\s*=\s*$/.exec(before);
+  if (picked) {
+    const keys = picked[1].split(',').map(key => /^\s*([\w$]+)\s*(?::|=|$)/.exec(key));
+    return keys.includes(null) ? places : keys.flatMap(key => below(places, key[1]));
+  }
+  const kept = /(?:^|[^\w$.])([A-Za-z_$][\w$]*)\s*=\s*$/.exec(before) || /^\s*as\s+([A-Za-z_]\w*)\s*:/.exec(code.slice(after));
+  if (!kept || seen.has(kept[1])) return places;
+  seen.add(kept[1]);
+  // each use of the variable, but not the places it gets a value (s = ..., as f:)
+  const uses = code.matchAll(new RegExp(`(?<![\\w$.]|\\bas\\s+)${kept[1].replace(ESCAPED, '\\$&')}(?![\\w$])(?!\\s*=(?!=))`, 'g'));
+  return [...uses].flatMap(use => codePlaces(code, use.index, use.index + kept[1].length, names, 0, seen));
+}
+
+module.exports = { SECRET_HINT, WHOLE_FILE, asOpaque, below, codePlaces, configFileOf, configSecretsShown, filterPlaces, globMatches,
+  isSecretPath, linesShown, matchesShown, mayNameSecret, memberPlaces, placesHold, secretHint };

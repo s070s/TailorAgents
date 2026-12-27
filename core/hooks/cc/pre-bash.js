@@ -1968,6 +1968,8 @@ function lex(text, dialect) {
       }
       // 2>f and &>f: the word before is part of the operator; x>f: the word before is an argument
       const fdPrefix = inWord && !wordQuoted && /^(\d|&)$/.test(word);
+      // 2>f leaves the output itself where it was
+      const keepsOutput = fdPrefix && word !== '1' && word !== '&';
       if (fdPrefix) {
         word = '';
         inWord = false;
@@ -1989,7 +1991,7 @@ function lex(text, dialect) {
         if (text[cursor] === '&') cursor++;
         masked += text.slice(index + 1, cursor);
         index = cursor - 1;
-        pushOp('redir');
+        pushOp('redir', { keepsOutput });
       }
     } else if (char === '&') {
       if (next === '>' && !inWord) {
@@ -2460,6 +2462,8 @@ function splitCommands(tokens, dialect = 'posix') {
         const texts = current[WORD_OPERATORS.get(token.value)];
         texts.push(written.value);
         if (token.value === 'redir') current.redirectTokens.push(written);
+        // a computed target is no known one
+        if (token.value === 'redir' && !token.keepsOutput) current.outputTarget = opensSlot ? undefined : written.value;
         if (token.value === 'input') current.inputTokens.push(written);
         lastSlot = { token: written, texts, index: texts.length - 1 };
         glueNext = false;
@@ -3731,7 +3735,7 @@ function checkPowershellSecretReads(text, context) {
   for (const pattern of [DOTNET_FILE_READ, DOTNET_FILE_CAST, DOTNET_FILE_NEW_OBJECT]) {
     for (const match of text.matchAll(pattern)) {
       refuseSecretWord(match[2], context);
-      if (!DOTNET_FILE_TRANSFER.test(match[0])) refuseConfigWord(match[2], context, lib.secrets.keysShown(text.replace(match[0], ' ')));
+      if (!DOTNET_FILE_TRANSFER.test(match[0])) refuseDotNetConfigRead(match, text, context);
     }
   }
 }
@@ -3744,16 +3748,20 @@ function checkInterpreterSecretReads(name, args, command, context) {
   if (!CODE_INTERPRETERS.has(name)) return;
   const codes = [...args, ...command.heredocs.map(heredoc => heredoc.body), ...command.hereStrings];
   for (const code of codes) {
+    // the keys the code reads after the call; its ( is still open, that of .read_text is not read yet
+    const showsAfter = (match, openCalls, end) => (secret, config) => lib.secrets.placesHold(
+      lib.secrets.codePlaces(code, match.index, end, config.names, openCalls), secret);
     if (CODE_DEFAULT_ENV_READ.test(code)) secretReadBlocked();
     for (const match of code.matchAll(CODE_READ_CALL)) {
       const writes = match[4] !== undefined && CODE_WRITE_MODE.test(match[4]);
       if (writes) continue;
       refuseSecretWord(match[2], context);
-      refuseConfigWord(match[2], context, lib.secrets.keysShown(code.replace(match[0], ' ')));
+      refuseConfigWord(match[2], context, showsAfter(match, 1, match.index + match[0].length));
     }
     for (const match of code.matchAll(CODE_PATH_READ)) {
       refuseSecretWord(match[2], context);
-      refuseConfigWord(match[2], context, lib.secrets.keysShown(code.replace(match[0], ' ')));
+      const end = match.index + match[0].length;
+      refuseConfigWord(match[2], context, showsAfter(match, 0, end + /^(?:\s*\([^()]*\))?/.exec(code.slice(end))[0].length));
     }
   }
 }
@@ -3984,7 +3992,6 @@ const CONFIG_TEXT_READERS = new Set(['cat', 'head', 'tail', 'less', 'more', 'bat
   'gawk', 'grep', 'egrep', 'fgrep', 'jq', 'yq']);
 // Commands that print none of the text a pipe hands them.
 const TEXT_SINKS = new Set(['wc', 'measure-object', 'measure', 'sha256sum', 'sha1sum', 'md5sum', 'test-json', 'out-null']);
-const FIRST_LINES_PARAMETERS = { 'get-content': ['-totalcount', '-head', '-first'], 'select-object': ['-first'] };
 const HEAD_DEFAULT_LINES = 10;
 
 function refuseConfigSecret(file, directory, isShown) {
@@ -4013,90 +4020,354 @@ function refuseConfigWord(word, context, isShown) {
   }
 }
 
-// Which secrets an rg or grep shows (an isShown of secrets.js): those on the lines its patterns match and in their
-// context; none when it prints only names or counts; undefined (all) for a form that is not read (-v, a pattern file).
-function searchShows(name, args) {
+// What a search prints, read from its arguments: { shown: 'nothing' } for names or counts only, 'all' for a form that is
+// not read (-v, a pattern file), else 'matches', with the patterns, their syntax (secrets.js matchesShown) and the context.
+function searchForm(name, args) {
   const valueFlags = name === 'rg' ? RG_VALUE_FLAGS : GREP_VALUE_FLAGS;
   const letterFlags = new Set([...valueFlags, '-e']);
   const patterns = [];
-  let context = 0;
+  const form = { shown: 'matches', patterns, context: 0, syntax: { rg: 'rg', egrep: 'extended', fgrep: 'fixed' }[name] || 'basic', rewrites: false };
   for (let index = 0; index < args.length && args[index] !== '--'; index++) {
     const arg = args[index];
-    if (/^--(?:files|files-with-matches|files-without-match|count|count-matches|quiet|silent)$/.test(arg)) return () => false;
-    if (/^--(?:invert-match|multiline|null-data|file|passthru)(?:=|$)/.test(arg)) return undefined;
+    if (/^--(?:files|files-with-matches|files-without-match|count|count-matches|quiet|silent)$/.test(arg)) return { shown: 'nothing' };
+    if (/^--(?:invert-match|multiline|null-data|file|passthru)(?:=|$)/.test(arg)) return { shown: 'all' };
     const long = /^--(regexp|context|after-context|before-context)(?:=([\s\S]*))?$/.exec(arg);
     const letter = firstValueLetter(arg, letterFlags);
     const switches = /^-[^-]/.test(arg) ? arg.slice(1).split(letter || /$/)[0] : '';
-    if (/[lcq]/.test(switches)) return () => false;
-    if (/[vUz]/.test(switches) || letter === 'f') return undefined;
+    if (/[lcq]/.test(switches)) return { shown: 'nothing' };
+    if (/[vUz]/.test(switches) || letter === 'f') return { shown: 'all' };
+    if (switches.includes('F') || arg === '--fixed-strings') form.syntax = 'fixed';
+    else if (switches.includes('P') || arg === '--perl-regexp') form.syntax = 'rg';
+    else if (name !== 'rg' && (switches.includes('E') || arg === '--extended-regexp')) form.syntax = 'extended';
+    if (letter === 'r' || /^--replace(?:=|$)/.test(arg)) form.rewrites = true;
+    // grep -3 is -C 3
+    form.context = Math.max(form.context, Number((/\d+/.exec(switches) || [0])[0]));
     if (!long && !letter) continue;
     const glued = long ? long[2] : arg.slice(arg.indexOf(letter, 1) + 1);
     const value = glued || args[++index] || '';
     if (long ? long[1] === 'regexp' : letter === 'e') patterns.push(value);
-    else if (long || 'ABC'.includes(letter)) context = Math.max(context, Number(value) || 0);
+    else if (long || 'ABC'.includes(letter)) form.context = Math.max(form.context, Number(value) || 0);
   }
   if (patterns.length === 0) patterns.push(...positionals(args, valueFlags, new Set(), true).slice(0, 1));
-  return patterns.length > 0 ? lib.secrets.matchesShown(patterns, context) : undefined;
+  return patterns.length > 0 ? form : { shown: 'all' };
 }
 
-// The number of first lines head, Get-Content -TotalCount and Select-Object -First print; null for another form.
-function firstLinesOf(name, args) {
-  if (name === 'head') {
-    if (args.some(arg => /^(?:-c|--bytes)/.test(arg))) return null;
-    const count = /(?:^|\s)-(?:n\s*|-lines[=\s])?(\d+)(?=\s|$)/.exec(args.join(' '));
-    return count ? Number(count[1]) : HEAD_DEFAULT_LINES;
+// Which secrets an rg of a file or folder shows (an isShown of secrets.js); undefined for all.
+function searchShows(name, args) {
+  const form = searchForm(name, args);
+  if (form.shown === 'nothing') return () => false;
+  return form.shown === 'matches' ? lib.secrets.matchesShown(form.patterns, form) : undefined;
+}
+
+// A PowerShell command's arguments: { options (parameter name -> its value), files (the other words) }; null when a word is
+// no parameter of `names`, of which those in `switches` take no value.
+function powershellOptions(args, names, switches) {
+  const options = new Map();
+  const files = [];
+  for (let index = 0; index < args.length; index++) {
+    const parameter = /^-([a-z]+)(?::([\s\S]*))?$/i.exec(args[index]);
+    if (!parameter) {
+      files.push(args[index]);
+      continue;
+    }
+    const typed = parameter[1].toLowerCase();
+    const matches = names.includes(typed) ? [typed] : names.filter(name => name.startsWith(typed));
+    if (matches.length !== 1) return null;
+    options.set(matches[0], parameter[2] || (switches.includes(matches[0]) ? '' : args[++index] ?? ''));
   }
-  const parameters = FIRST_LINES_PARAMETERS[{ gc: 'get-content', select: 'select-object' }[name] || name] || [];
-  const at = args.findIndex(arg => arg.length > 2 && parameters.some(parameter => psParameterPrefix(arg, parameter)));
-  return at >= 0 && Number(args[at + 1]) > 0 ? Number(args[at + 1]) : null;
+  return { options, files };
 }
 
-// Which secrets one command shows of the text it reads or is handed; undefined for one that shows it all.
-function readerShows(name, args) {
-  if (TEXT_SINKS.has(name)) return () => false;
-  if (['rg', 'grep', 'egrep', 'fgrep'].includes(name)) return searchShows(name, args);
-  if (name === 'jq' || name === 'yq') {
-    if (args.some(arg => /^(?:-f|--from-file)/.test(arg))) return undefined;
-    return lib.secrets.keysShown(args.filter(arg => !arg.startsWith('-') && lib.secrets.configFileOf(arg) === null).join(' '), true);
+const GET_CONTENT_SWITCHES = ['raw', 'wait', 'force', 'asbytestream'];
+const GET_CONTENT_PARAMETERS = [...GET_CONTENT_SWITCHES, 'path', 'literalpath', 'pspath', 'readcount', 'totalcount', 'head', 'first', 'tail', 'last',
+  'delimiter', 'encoding', 'filter', 'include', 'exclude', 'credential', 'stream', 'erroraction'];
+const SELECT_SWITCHES = ['unique', 'wait', 'caseinsensitive'];
+const SELECT_PARAMETERS = [...SELECT_SWITCHES, 'property', 'excludeproperty', 'expandproperty', 'first', 'last', 'skip', 'skiplast', 'index',
+  'skipindex'];
+
+const LINE_COUNT = /^([+-]?)(\d+)$/;
+
+// The part of its text a head or tail prints: { part ([first, last] line it is handed -> [first, last] it prints), files };
+// null for a form that is not read (bytes, -f).
+function headOrTailPart(name, args) {
+  let count = String(HEAD_DEFAULT_LINES);
+  const files = [];
+  for (let index = 0; index < args.length; index++) {
+    const lines = /^(?:-n|--lines(?:=|$)|-(?=\d))(.*)$/.exec(args[index]);
+    if (lines) count = lines[1] || args[++index] || '';
+    else if (args[index] === '-' || !args[index].startsWith('-')) files.push(args[index]);
+    else if (!/^(?:-[qv]|--quiet|--silent|--verbose)$/.test(args[index])) return null;
+  }
+  const read = LINE_COUNT.exec(count);
+  if (!read) return null;
+  const number = Number(read[2]);
+  if (name === 'head') return { files, part: ([first, last]) => [first, read[1] === '-' ? last - number : Math.min(last, first + number - 1)] };
+  return { files, part: ([first, last]) => [read[1] === '+' ? first + Math.max(number, 1) - 1 : Math.max(first, last - number + 1), last] };
+}
+
+// The same for Get-Content's and Select-Object's -First, -Last, -Skip and their other names.
+function countedPart(options) {
+  const count = (...names) => {
+    const name = names.find(candidate => options.has(candidate));
+    return name === undefined ? undefined : Number(options.get(name) || NaN);
+  };
+  const head = count('first', 'totalcount', 'head');
+  const tail = count('last', 'tail');
+  const skip = count('skip') ?? 0;
+  const skipLast = count('skiplast') ?? 0;
+  if ([head ?? 0, tail ?? 0, skip, skipLast].some(Number.isNaN) || (head !== undefined && tail !== undefined)) return null;
+  // with -Last, -Skip leaves out lines at the end
+  if (tail !== undefined) return ([first, last]) => [Math.max(first, last - skip - tail + 1), last - skip];
+  return ([first, last]) => [first + skip, Math.min(last - skipLast, head === undefined ? last : first + skip + head - 1)];
+}
+
+// jq's and yq's flags that take values, by how many; the flags that make each value one line or change the text it is in
+const FILTER_VALUE_FLAGS = {
+  jq: { '--arg': 2, '--argjson': 2, '--slurpfile': 2, '--rawfile': 2, '--indent': 1, '-L': 1 },
+  yq: { '-p': 1, '-o': 1, '-I': 1, '-s': 1, '--input-format': 1, '--output-format': 1, '--indent': 1, '--front-matter': 1, '--split-exp': 1 },
+};
+const FILTER_UNREAD_FLAG = /^(?:-[a-zA-Z]*[fR]|--(?:from-file|raw-input|stream|expression)\b)/;
+const FILTER_REWRITING_FLAG = /^(?:-[a-zA-Z]*[cj]|--(?:compact-output|join-output|indent))/;
+
+// The filter of a jq or yq command, null for a form that is not read.
+function filterOf(name, args) {
+  for (let index = 0; index < args.length; index++) {
+    if (FILTER_UNREAD_FLAG.test(args[index])) return null;
+    const isCommand = name === 'yq' && /^(?:e|ea|eval|eval-all)$/.test(args[index]);
+    if (!args[index].startsWith('-') && !isCommand) return args[index];
+    index += FILTER_VALUE_FLAGS[name][args[index]] || 0;
+  }
+  return null;
+}
+
+// What a pipeline prints of a settings file, followed command by command. The state: `lines` (the file's [first, last]
+// lines it may show), `places` (the keys it may show: secrets.js filterPlaces), `checks` (what else a secret must pass to
+// be shown) and `form`: 'file' (these lines as they stand in the file), 'text' (the same as one PowerShell string),
+// 'lines' (lines of the file in another order), 'printed' (lines with a number or name before them, or formatted anew),
+// 'object' (parsed) or 'changed'. A command that is not known shows all it is handed.
+const SHOWS_NOTHING = { form: 'changed', lines: [1, Infinity], places: [], checks: [] };
+const LINE_ORDER_COMMANDS = new Set(['sort', 'tac', 'uniq', 'less', 'more', 'sort-object']);
+const FOLLOWED_NAMES = { gc: 'get-content', select: 'select-object', foreach: 'foreach-object', '%': 'foreach-object', where: 'where-object',
+  '?': 'where-object' };
+const WRITTEN_OUT = /^(?!\/dev\/)/;
+
+// True when the words name one file, so its lines are the first ones of the output.
+const namesOneFile = files => files.length <= 1 && !files.some(file => /[,*?[{]/.test(file));
+
+function afterSearch(state, name, args) {
+  const search = searchForm(name, args);
+  if (search.shown === 'nothing') return SHOWS_NOTHING;
+  const inOrder = state.form === 'file' || state.form === 'text';
+  const isRead = search.shown === 'matches' && (inOrder || (['lines', 'printed'].includes(state.form) && search.context === 0));
+  const checks = isRead ? [...state.checks, lib.secrets.matchesShown(search.patterns, { ...search, printed: state.form === 'printed' })] : state.checks;
+  return { ...state, checks, form: isRead && !search.rewrites ? 'printed' : 'changed' };
+}
+
+function afterFilter(state, name, args) {
+  const filter = filterOf(name, args);
+  const places = filter === null ? lib.secrets.asOpaque(state.places) : lib.secrets.filterPlaces(filter, state.places, name);
+  // yq prints another format than the file's; a rebuilt value may be one line
+  const keepsLines = name === 'jq' && !args.some(arg => FILTER_REWRITING_FLAG.test(arg)) && !places.some(place => place.opaque);
+  return { ...state, places, form: keepsLines ? 'printed' : 'changed' };
+}
+
+function afterSelectObject(state, args, names) {
+  const read = powershellOptions(args, SELECT_PARAMETERS, SELECT_SWITCHES);
+  const { options, files } = read || { options: new Map(), files: [] };
+  const picked = [options.get('property'), options.get('expandproperty'), ...files].filter(Boolean).join(',').split(',').filter(Boolean);
+  const isRead = read && !['excludeproperty', 'index', 'skipindex'].some(name => options.has(name)) && !picked.some(key => /[^\w.-]/.test(key));
+  if (!isRead) return { ...state, form: 'changed', places: lib.secrets.asOpaque(state.places) };
+  if (picked.length > 0) {
+    // a name that is no key of the file may be a property of the value (PSObject)
+    const kept = picked.flatMap(key => lib.secrets.memberPlaces(`.${key}`, state.places, names).places);
+    return { ...state, form: 'object', places: options.has('property') || files.length > 0 ? lib.secrets.asOpaque(kept) : kept };
+  }
+  const part = state.form === 'file' && !options.has('unique') ? countedPart(options) : null;
+  return part ? { ...state, lines: part(state.lines) } : state;
+}
+
+// The state after one command of the pipeline.
+function afterCommand(state, name, args, command, names) {
+  const followed = FOLLOWED_NAMES[name] || name;
+  const isFile = state.form === 'file';
+  const asText = isFile || state.form === 'text';
+  if (TEXT_SINKS.has(followed)) return SHOWS_NOTHING;
+  if (['rg', 'grep', 'egrep', 'fgrep'].includes(followed)) return afterSearch(state, followed, args);
+  if (followed === 'jq' || followed === 'yq') return afterFilter(state, followed, args);
+  if (followed === 'select-object') return afterSelectObject(state, args, names);
+  if (followed === 'tee' || followed === 'tee-object') return state;
+  if (followed === 'where-object') return isFile ? { ...state, form: 'lines' } : state;
+  if (followed === 'convertfrom-json') return { ...state, form: 'object' };
+  if (followed === 'convertto-json') {
+    const oneLine = args.some(arg => psParameterPrefix(arg, '-compress')) || state.places.some(place => place.opaque);
+    return { ...state, form: oneLine ? 'changed' : 'printed' };
+  }
+  if (followed === 'get-content') {
+    const read = powershellOptions(args, GET_CONTENT_PARAMETERS, GET_CONTENT_SWITCHES);
+    if (!read) return { ...state, form: 'changed' };
+    const files = [...read.files, read.options.get('path'), read.options.get('literalpath')].filter(Boolean);
+    const part = countedPart(read.options);
+    const lines = part ? part(state.lines) : state.lines;
+    if (['raw', 'readcount', 'delimiter'].some(option => read.options.has(option))) return { ...state, lines, form: 'text' };
+    return { ...state, lines, form: part && namesOneFile(files) ? 'file' : 'lines' };
+  }
+  if (followed === 'cat' || followed === 'type') {
+    const files = args.filter(arg => arg !== '-');
+    if (files.some(arg => arg.startsWith('-'))) return { ...state, form: 'printed' };
+    return asText && namesOneFile([...files, ...command.inputs]) ? state : { ...state, form: asText ? 'lines' : state.form };
+  }
+  if (followed === 'head' || followed === 'tail') {
+    const read = asText ? headOrTailPart(followed, args) : null;
+    if (!read) return { ...state, form: asText ? 'lines' : state.form };
+    return { ...state, lines: read.part(state.lines), form: namesOneFile([...read.files, ...command.inputs]) ? state.form : 'lines' };
   }
   // sed -n '10,20p'
-  const range = name === 'sed' && args[0] === '-n' ? /^(\d+)(?:,(\d+))?p$/.exec(args[1] || '') : null;
-  if (range) return lib.secrets.linesShown(Number(range[1]), Number(range[2] || range[1]) - Number(range[1]));
-  const count = firstLinesOf(name, args);
-  return count === null ? undefined : lib.secrets.linesShown(1, count);
+  const range = followed === 'sed' && args[0] === '-n' ? /^(\d+)(?:,(\d+|\$))?p$/.exec(args[1] || '') : null;
+  if (range && asText && args.length <= 3) {
+    const [first, last] = state.lines;
+    const end = range[2] === '$' ? last : first + Number(range[2] || range[1]) - 1;
+    return { ...state, lines: [first + Number(range[1]) - 1, Math.min(last, end)] };
+  }
+  if (LINE_ORDER_COMMANDS.has(followed)) {
+    const counts = followed === 'uniq' && args.length > 0;
+    return asText || state.form === 'lines' ? { ...state, form: counts ? 'printed' : 'lines' } : state;
+  }
+  if (followed === 'nl') return { ...state, form: 'printed' };
+  if (followed === 'diff' && args.some(arg => /^(?:-q|--brief)$/.test(arg))) return SHOWS_NOTHING;
+  return { ...state, form: 'changed', places: state.form === 'object' ? lib.secrets.asOpaque(state.places) : state.places };
 }
 
-// The words after a command in its statement: what (Get-Content x | ConvertFrom-Json).model or | ConvertFrom-Json |
-// Select-Object model picks.
-function laterWords(command) {
-  const later = [];
-  for (let current = command; current.next && !MEMBER_READ_ENDS.has(current.after); current = current.next) {
-    later.push(...current.next.words.map(token => token.value));
+const PIPELINE_VALUE = /\$(?:_|PSItem)\b/gi;
+
+// The script block that follows a command (ForEach-Object { ... }): { commands, last, operators (after its }) }; null when
+// none does. The } that ends the text is not among the operators.
+function blockAfter(command) {
+  if ((command.afterOperators || [])[0] !== '{') return null;
+  const commands = [];
+  let depth = 0;
+  let last = command;
+  for (let current = command; current; current = current.next) {
+    if (current !== command) commands.push(current);
+    last = current;
+    const operators = current.afterOperators || [];
+    for (let index = 0; index < operators.length; index++) {
+      if (operators[index] === '{') depth++;
+      if (operators[index] === '}' && --depth === 0) return { commands, last: current, operators: operators.slice(index + 1) };
+    }
   }
-  return later.join(' ');
+  return { commands, last, operators: [] };
 }
 
-// The checks each secret must pass to be shown by a reader of a settings file: the reader's own, those of the commands its
-// text is piped to, and for $x = <reader> what the command line then does with $x.
-function configTextChecks(command, name, args, words, start, context) {
-  const checks = [readerShows(name, args)].filter(Boolean);
-  for (let current = command; PIPE_LINKS.has(current.after) && current.next; current = current.next) {
-    const nextWords = current.next.words.map(token => token.value);
-    const nextStart = commandStart(nextWords, null, context.dialect);
-    const nextName = commandName(nextWords[nextStart] || '');
-    // parsed text that is not kept in a variable shows the keys the rest of the statement names
-    if (nextName === 'convertfrom-json' && !assignsOutput(words, start, context.dialect)) checks.push(lib.secrets.keysShown(laterWords(current.next)));
-    // a line number counts only in the whole text
-    const countsLines = firstLinesOf(nextName, nextWords.slice(nextStart + 1)) !== null || nextName === 'sed';
-    const check = countsLines && checks.length > 0 ? undefined : readerShows(nextName, nextWords.slice(nextStart + 1));
-    if (check) checks.push(check);
+// The places the uses of $_ in a block show; a whole object in a string, or another name for it, shows it all.
+function blockPlaces(commands, places, names) {
+  const words = commands.flatMap(command => command.words);
+  if (words.some(({ value }) => /\$(?:input|args)\b|^param\b/i.test(value))) return lib.secrets.asOpaque(places);
+  return words.flatMap(({ value, quoted }) => [...value.matchAll(PIPELINE_VALUE)].flatMap(use => {
+    const inText = quoted && !value.slice(0, use.index).includes('$(');
+    return lib.secrets.asOpaque(inText ? places : lib.secrets.memberPlaces(value.slice(use.index + use[0].length), places, names).places);
+  }));
+}
+
+// Follows the text a command prints through the pipes, the ) of its groups and the members read after them, up to the
+// end of its statement. `state`: after the command itself; `inArgument`: its output is an argument of another command
+// (rg x <(cat f), Write-Output (gc f | ConvertFrom-Json).model), which shows what it is handed.
+function followPipeline(state, command, inArgument, dialect, names) {
+  let current = command;
+  let operators = command.afterOperators || [];
+  let shown = state;
+  for (;;) {
+    if (current.outputTarget !== undefined && isNullTarget(current.outputTarget, dialect) && !/^(?:&|\/dev\/std)/.test(current.outputTarget)) return SHOWS_NOTHING;
+    const linkIndex = operators.findIndex(operator => operator !== ')');
+    const links = linkIndex < 0 ? [] : operators.slice(linkIndex);
+    const closes = operators.length - links.length;
+    const { next } = current;
+    // (echo a; cat f) | head: the file's lines are not the first ones
+    if (closes > 0 && shown.form === 'file' && (command.beforeOperators || []).at(-1) !== '(') shown = { ...shown, form: 'lines' };
+    if (closes > 0 && links.length === 0 && next && /^[.[]/.test((next.words[0] || {}).value || '')) {
+      const { places } = lib.secrets.memberPlaces(next.words[0].value, shown.places, names);
+      shown = { ...shown, places };
+      if (inArgument) return shown;
+    } else if (links.length === 1 && PIPE_LINKS.has(links[0]) && next && !(closes > 0 && inArgument)) {
+      const words = next.words.map(token => token.value);
+      const start = commandStart(words, null, dialect);
+      const name = commandName(words[start] || '');
+      const args = words.slice(start + 1);
+      const isForEach = (FOLLOWED_NAMES[name] || name) === 'foreach-object';
+      const block = args.length === 0 ? blockAfter(next) : null;
+      if (isForEach && block) shown = { ...shown, form: 'changed', places: blockPlaces(block.commands, shown.places, names) };
+      else if (isForEach && args.length === 1 && /^\w+$/.test(args[0])) {
+        shown = { ...shown, places: lib.secrets.memberPlaces(`.${args[0]}`, shown.places, names).places };
+      } else shown = afterCommand(shown, name, args, next, names);
+      if (block) {
+        current = block.last;
+        operators = block.operators;
+        continue;
+      }
+    } else {
+      if (['jq', 'yq'].includes(commandName((current.words[0] || {}).value || '')) && WRITTEN_OUT.test(current.outputTarget ?? '/dev/')) return SHOWS_NOTHING;
+      return shown;
+    }
+    current = next;
+    operators = next.afterOperators || [];
   }
-  if (assignsOutput(words, start, context.dialect)) {
-    const uses = [...context.raw.matchAll(new RegExp(`${words[0].replace(/[^\w]/g, '\\$&')}(?!\\w)(?!\\s*=)([^;\\n]*)`, 'gi'))];
-    const useChecks = uses.map(use => lib.secrets.keysShown(use[1]));
-    checks.push((secret, config) => useChecks.some(check => check(secret, config)));
+}
+
+// True for a place inside "..." that no $( opens: PowerShell prints a variable there whole ("$c.model").
+function standsInText(text, index) {
+  const before = text.slice(0, index).replace(/`[\s\S]/g, '  ');
+  return before.split('"').length % 2 === 0 && !before.slice(before.lastIndexOf('"')).includes('$(');
+}
+
+// What the command line shows of a variable that keeps a settings file's text or object: one state per use of it.
+function variableStates(target, state, text, names) {
+  const scope = '(?:(?:global|script|local|private):)?';
+  const variable = `${scope}${new RegExp(`^\\$\\{?${scope}([\\w:]+)`, 'i').exec(target)[1]}`;
+  const uses = text.matchAll(new RegExp(`\\$(?:\\{${variable}\\}|${variable}(?![\\w:]))(?!\\s*=)`, 'gi'));
+  return [...uses].map(use => {
+    if (standsInText(text, use.index)) return { ...state, places: lib.secrets.asOpaque(state.places) };
+    const rest = text.slice(use.index + use[0].length);
+    const { places, length } = lib.secrets.memberPlaces(rest, state.places, names);
+    // the statement goes on as if a command had printed the value
+    const [printed] = splitCommands(lex(`x${rest.slice(length)}`, 'powershell').tokens, 'powershell');
+    return printed ? followPipeline({ ...state, places }, printed, false, 'powershell', names) : { ...state, places };
+  });
+}
+
+// Which secrets of a settings file a command that reads it shows (an isShown of secrets.js), with the commands its text
+// is piped to and, for $x = <reader>, with what the command line then does with $x.
+function readerShows(command, name, args, words, start, context) {
+  const statesOf = new Map();
+  const statesFor = config => {
+    const total = config.lines.length - (config.lines.at(-1) === '' ? 1 : 0);
+    const whole = { form: 'file', lines: [1, total], places: lib.secrets.WHOLE_FILE, checks: [] };
+    const read = afterCommand(whole, name, args, command, config.names);
+    const end = followPipeline(read, command, isArgumentGroup(command) || SUBSTITUTION_OPENERS.has(command.before), context.dialect, config.names);
+    return assignsOutput(words, start, context.dialect) ? variableStates(words[0], end, context.text, config.names) : [end];
+  };
+  return (secret, config) => {
+    if (!statesOf.has(config)) statesOf.set(config, statesFor(config));
+    return statesOf.get(config).some(({ lines, places, checks }) => secret.lastLine >= lines[0] && secret.firstLine <= lines[1]
+      && lib.secrets.placesHold(places, secret) && checks.every(check => check(secret, config)));
+  };
+}
+
+// Refuses a [IO.File]::ReadAllText or ReadAllLines of the client's settings file as the Get-Content that reads the same;
+// any other .NET read shows the whole file.
+function refuseDotNetConfigRead(match, text, context) {
+  const call = /::\s*read(alltext|alllines|lines)\s*\(/i.exec(match[0]);
+  const end = text.indexOf(')', match.index + match[0].length);
+  let isShown;
+  if (call && end >= 0) {
+    const reader = `Get-Content '${match[2]}'${call[1].toLowerCase() === 'alltext' ? ' -Raw' : ''}`;
+    const grouped = /[.[]/.test(text[end + 1] || '') ? `(${reader})` : reader;
+    const commands = splitCommands(lex(text.slice(0, match.index) + grouped + text.slice(end + 1), 'powershell').tokens, 'powershell');
+    const command = commands.find(candidate => candidate.words.some(({ value }) => value.toLowerCase() === 'get-content')
+      && candidate.words.some(({ value }) => value === match[2]));
+    const words = command ? command.words.map(token => token.value) : [];
+    const start = commandStart(words, null, 'powershell');
+    if (commandName(words[start] || '') === 'get-content') isShown = readerShows(command, 'get-content', words.slice(start + 1), words, start, context);
   }
-  return checks;
+  refuseConfigWord(match[2], context, isShown);
 }
 
 // Copilot's list of its MCP servers masks env and header values as text, but prints them whole as JSON or on request
@@ -4114,8 +4385,7 @@ function checkCopilotMcpSecrets(name, args) {
 // Refuses a reader of the client's settings file when what it prints holds one of the file's secrets.
 function checkConfigSecretReads(command, name, args, words, start, context) {
   if (!lib.client.configsWithSecrets || !CONFIG_TEXT_READERS.has(name)) return;
-  const checks = configTextChecks(command, name, args, words, start, context);
-  const isShown = (secret, config) => checks.every(check => check(secret, config));
+  const isShown = readerShows(command, name, args, words, start, context);
   // PowerShell's a.txt,b.txt is a list
   [...secretReadCandidates(name, args), ...command.inputs].flatMap(word => (word || '').split(','))
     .forEach(word => refuseConfigWord(word, context, isShown));
@@ -9503,8 +9773,10 @@ function analyzeText(text, context, depth, dialect, inputsRunAsScript = false) {
   const startDialect = context.dialect;
   const startDepth = context.depth;
   const startNamesUse = context.namesUse;
+  const startText = context.text;
   context.dialect = dialect;
   context.depth = depth;
+  context.text = text;
   const { tokens, masked, aligned, substitutions } = lex(text, dialect);
   // stays set for the rest of the command line, nested shells included
   if (FUNCTION_DEFINITION.test(masked)) context.definesFunction = true;
@@ -9611,6 +9883,7 @@ function analyzeText(text, context, depth, dialect, inputsRunAsScript = false) {
   context.dialect = startDialect;
   context.depth = startDepth;
   context.namesUse = startNamesUse;
+  context.text = startText;
 }
 
 // The text of a quoted "$( )" or `...`: it runs in a subshell, so what it sets ends there, and its output is handed on

@@ -327,7 +327,7 @@ function readShows(toolName, toolInput) {
 function grepShows(toolInput) {
   if (GREP_NAME_MODES.has(toolInput.output_mode)) return () => false;
   if (typeof toolInput.pattern !== 'string' || toolInput.multiline === true) return undefined;
-  return lib.secrets.matchesShown([toolInput.pattern], Math.max(0, ...GREP_CONTEXT_FIELDS.map(name => Number(toolInput[name]) || 0)));
+  return lib.secrets.matchesShown([toolInput.pattern], { context: Math.max(0, ...GREP_CONTEXT_FIELDS.map(name => Number(toolInput[name]) || 0)) });
 }
 
 function refuseConfigSecret(filePath, cwd, isShown) {
