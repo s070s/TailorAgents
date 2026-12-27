@@ -146,7 +146,7 @@
   "heavy-shell": " (Git Bash; `--pwsh` for PowerShell)",
   "heavy-background": "",
   "session-close": "close",
-  "reserved-name-removal": "tell me at once and give the exact command (`cmd /c rd /s /q \"\\\\?\\<full path>\"`) for me to run",
+  "reserved-name-removal": "tell me at once and give the exact command (folder `cmd /c rd /s /q \"\\\\?\\<full path>\"`, file `cmd /c del /f /q` with the same path) for me to run",
   "global-5": "- Never start dev servers from a shell (the shell tool waits for the process; the {{agents:pre-bash-hook}} refuses it): ask me to start one in my own terminal, or use the project's build and test commands; sole exception: Playwright `webServer`, skill playwright-e2e.",
   "global-6": "- Test browsers (Playwright, Lighthouse, Chrome CLI, any script): launch only through something that closes them (Playwright `browser.close()`/`context.close()` in `finally`, the MCP `browser_close`, Lighthouse's own exit), with `TEMP` and `TMP` set to `<temp>/browser-profiles` (create it first; never a profile anywhere else); a persistent profile (`--user-data-dir`, `launchPersistentContext`) is one fixed, reused folder per project and purpose under `<temp>/browser-profiles/persistent/`; close every browser before the session ends (the {{agents:sweep-hook}} deletes leftover profiles and stops orphaned test browsers when the session ends).",
   "global-7": "(the edit tool): the old text copied verbatim from the view output (indentation exact) with enough lines to be unique; a successful edit",

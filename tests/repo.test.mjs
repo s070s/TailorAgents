@@ -259,8 +259,10 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.doesNotMatch(text, /session's task list/);
     if (target.id !== 'claude') assert.doesNotMatch(text, /TaskStop/);
     // where the guards refuse every removal, the rules hand the reserved-name recipe to the user instead of running it
-    if (REMOVAL_REFUSED_CLIENTS.includes(target.id)) assert.match(text, /give the exact command \(`cmd \/c rd [^`]+`\) for me to run/);
-    else assert.match(text, /remove it at once \(pwsh: `cmd \/c rd/);
+    // (rd removes only folders, so a file named nul needs the del form)
+    const recipe = /folder `cmd \/c rd \/s \/q "\\\\\?\\<full path>"`, file `cmd \/c del \/f \/q` with the same path\)/.source;
+    if (REMOVAL_REFUSED_CLIENTS.includes(target.id)) assert.match(text, new RegExp(`give the exact command \\(${recipe} for me to run`));
+    else assert.match(text, new RegExp(`remove it at once \\(pwsh: ${recipe} and tell me`));
   });
 
   test('the C# and justfile rules reach the client, as a rule file or inline in the rules file', () => {
