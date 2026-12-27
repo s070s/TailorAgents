@@ -50,7 +50,14 @@ button{font:600 16px Archivo,system-ui,sans-serif;background:var(--red);color:#f
 {
   const OTHER = 'Other (write it in the box)';
   const GROUP_NAMES = { what: 'What', how: 'How', when: 'When' };
-  const data = JSON.parse(document.getElementById('data').textContent);
+  const readData = () => {
+    try {
+      return JSON.parse(document.getElementById('data').textContent);
+    } catch {
+      return { title: 'This form is damaged', intro: 'Its questions could not be read. Ask for them in the chat.' };
+    }
+  };
+  const data = readData();
   const questions = data.questions || [];
   const hot = window.claude?.hot;
   let state = { choices: questions.map(q => q.recommended ?? 0), notes: questions.map(() => ''), extra: '' };
