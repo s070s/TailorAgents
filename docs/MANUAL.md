@@ -23,7 +23,7 @@ Contents:
   winget install -e --id GitHub.cli
   ```
   Open a new PowerShell 7 window afterwards (the one that ran `winget` does not see the new commands yet).
-- **Tell Git who you are** (without a name and an e-mail address no commit works, yours or an agent's):
+- **Tell Git who you are** (without a name and an e-mail address no commit works, yours or an agent's), with your own name and e-mail; skip these two if Git already has them:
   ```powershell
   git config --global user.name "Your Name"
   git config --global user.email "you@example.com"

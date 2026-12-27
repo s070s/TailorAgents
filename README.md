@@ -47,6 +47,7 @@ Full step-by-step guide: [docs/MANUAL.md](docs/MANUAL.md) (install, every option
    ```powershell
    gh auth login
    gh auth setup-git
+   # your own name and e-mail; skip these two if Git already has them
    git config --global user.name "Your Name"
    git config --global user.email "you@example.com"
    gh repo clone s070s/TailorAgents
