@@ -283,14 +283,23 @@ function makeFakeRzDiff(dir, { output, code = 0 }) {
   return { PATH: bin + path.delimiter + process.env.PATH };
 }
 
-// What rz-diff of rizin 0.8.1 printed for two small C programs (rz-diff -j -t functions a b), one entry per line. Its list
-// leaves out main and entry0.
+// The whole output of rz-diff of rizin 0.8.1 for two small C programs (rz-diff -j -t functions a b), one entry per line. Its
+// list leaves out main and entry0, and pairs two original functions with the one sym.imp.printf.
 const REAL_RZ_DIFF_OUTPUT = `[${[
+  '{"similarity":0.900000,"type":"PARTIAL","original":{"name":"fcn.00001040","addr":4160,"size":10},"modified":{"name":"sym.imp.printf","addr":4208,"size":10}}',
   '{"similarity":0.900000,"type":"PARTIAL","original":{"name":"sym.imp.printf","addr":4176,"size":10},"modified":{"name":"sym.imp.printf","addr":4208,"size":10}}',
-  '{"similarity":1.000000,"type":"COMPLETE","original":{"name":"sym.deregister_tm_clones","addr":4240,"size":34},"modified":{"name":"sym.deregister_tm_clones","addr":4240,"size":34}}',
+  '{"similarity":0.911765,"type":"PARTIAL","original":{"name":"sym.deregister_tm_clones","addr":4240,"size":34},"modified":{"name":"sym.deregister_tm_clones","addr":4272,"size":34}}',
   '{"similarity":0.680000,"type":"PARTIAL","original":{"name":"sym.helper","addr":4425,"size":56},"modified":{"name":"sym.helper","addr":4457,"size":75}}',
   '{"similarity":0.395062,"type":"UNLIKE","original":{"name":"sym.only_a","addr":4481,"size":61},"modified":{"name":"sym.only_b","addr":4532,"size":81}}',
+  '{"similarity":0.000000,"type":"UNLIKE","original":null,"modified":{"name":"fcn.00001050","addr":4176,"size":10}}',
   '{"similarity":0.000000,"type":"UNLIKE","original":null,"modified":{"name":"sym.imp.puts","addr":4192,"size":10}}',
+].join(',')}]\n`;
+// The first four entries of its output for the first of the two programs against itself.
+const REAL_RZ_DIFF_SAME = `[${[
+  '{"similarity":1.000000,"type":"COMPLETE","original":{"name":"fcn.00001040","addr":4160,"size":10},"modified":{"name":"fcn.00001040","addr":4160,"size":10}}',
+  '{"similarity":1.000000,"type":"COMPLETE","original":{"name":"sym.imp.printf","addr":4176,"size":10},"modified":{"name":"sym.imp.printf","addr":4176,"size":10}}',
+  '{"similarity":1.000000,"type":"COMPLETE","original":{"name":"sym.deregister_tm_clones","addr":4240,"size":34},"modified":{"name":"sym.deregister_tm_clones","addr":4240,"size":34}}',
+  '{"similarity":1.000000,"type":"COMPLETE","original":{"name":"sym.helper","addr":4425,"size":56},"modified":{"name":"sym.helper","addr":4425,"size":56}}',
 ].join(',')}]\n`;
 const rzFunction = (name) => ({ name, addr: 4096, size: 10 });
 const rzPair = (original, modified, similarity) => ({
@@ -312,12 +321,21 @@ test('parity funcs: rz-diff exit 0 is not a match; only all similarities 1.0 mat
   assert.match(real.stdout, /^sym\.helper: similarity 0\.68$/m);
   assert.match(real.stdout, /^sym\.only_a -> sym\.only_b: similarity 0\.395062$/m);
   assert.match(real.stdout, /^sym\.imp\.puts: only in the rebuilt file$/m);
-  assert.doesNotMatch(real.stdout, /deregister/);
-  assert.equal(run(REAL_RZ_DIFF_OUTPUT, only('sym.deregister_tm_clones')).code, EXIT_MATCH);
+  assert.equal(run(REAL_RZ_DIFF_SAME).code, EXIT_MATCH);
+  assert.equal(run(REAL_RZ_DIFF_SAME, only('sym.helper')).code, EXIT_MATCH);
   // a name without the prefix rizin gives it, and the name of either side
-  assert.equal(run(REAL_RZ_DIFF_OUTPUT, only('deregister_tm_clones')).code, EXIT_MATCH);
+  assert.equal(run(REAL_RZ_DIFF_SAME, only('helper')).code, EXIT_MATCH);
   assert.match(run(REAL_RZ_DIFF_OUTPUT, only('helper')).stdout, /^sym\.helper: similarity 0\.68\n$/);
   for (const name of ['only_a', 'sym.only_b', 'puts']) assert.equal(run(REAL_RZ_DIFF_OUTPUT, only(name)).code, EXIT_DIFFERENT, name);
+  // another original function that rz-diff pairs with the same rebuilt one says nothing about the named function
+  assert.match(run(REAL_RZ_DIFF_OUTPUT, only('printf')).stdout, /^sym\.imp\.printf: similarity 0\.9\n$/);
+  const shared = JSON.stringify([rzPair('sym.old_helper', 'sym.helper', 0.6), rzPair('sym.helper', 'sym.helper', 1), rzPair('fcn.00001040', 'sym.helper', 0.7)]);
+  for (const name of ['sym.helper', 'helper']) assert.equal(run(shared, only(name)).code, EXIT_MATCH, name);
+  assert.match(run(shared, only('old_helper')).stdout, /^sym\.old_helper -> sym\.helper: similarity 0\.6\n$/);
+  // an original without names: the closest original counts for the name of a rebuilt function
+  const nameless = (best) => JSON.stringify([rzPair('fcn.00001040', 'sym.helper', 0.6), rzPair('fcn.00001100', 'sym.helper', best), rzPair('fcn.00001200', 'sym.helper', 0.7)]);
+  assert.equal(run(nameless(1), only('helper')).code, EXIT_MATCH);
+  assert.match(run(nameless(0.8), only('helper')).stdout, /^fcn\.00001100 -> sym\.helper: similarity 0\.8\n$/);
   // a function rz-diff does not list was not compared
   const unlisted = run(REAL_RZ_DIFF_OUTPUT, only('main'));
   assert.equal(unlisted.code, EXIT_CANNOT, unlisted.stdout);

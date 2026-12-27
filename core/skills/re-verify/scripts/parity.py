@@ -421,10 +421,12 @@ def run_cases(cases_path: str, tolerance_override: float | None, inherit_env: bo
 
 
 # ---------- funcs ----------
-# `rz-diff -j -t functions A B` (rizin 0.8.1, librz/main/rz-diff.c, and its real output in the tests) prints a list with one
-# object per function: {"similarity": 0..1, "type": "COMPLETE" | "PARTIAL" | "UNLIKE", "original": {"name", "addr", "size"},
-# "modified": {...}}; the side that has no such function is null. Any other shape means "cannot check". The list leaves out
-# what rizin does not type as a function or symbol, main and entry0 among them.
+# `rz-diff -j -t functions A B` (rizin 0.8.1, librz/main/rz-diff.c, and its real output in the tests) prints a list of
+# pairs: {"similarity": 0..1, "type": "COMPLETE" | "PARTIAL" | "UNLIKE", "original": {"name", "addr", "size"}, "modified": {...}};
+# the side that has no such function is null. Any other shape means "cannot check". An original function without a function
+# of the same name is paired with a lookalike, also with one that has its own pair (librz/arch/similarity.c), so many pairs
+# can hold the same rebuilt function. The list leaves out what rizin does not type as a function or symbol, main and entry0
+# among them.
 SIDES = ("original", "modified")
 FULL_MATCH = "COMPLETE"
 
@@ -445,9 +447,18 @@ def is_function_entry(entry) -> bool:
 
 
 def entries_of(entries: list, function: str) -> list:
-    """The entries of one function by its name in either file; without an exact hit also behind rizin's prefix (sym.helper)."""
-    exact = [entry for entry in entries if function in function_names(entry)]
-    return exact or [entry for entry in entries if any(name and name.endswith("." + function) for name in function_names(entry))]
+    """The entries of one function: by its name in the original, else by its name in the rebuilt file, where of the many
+    originals paired with it the closest counts. A name also finds the one behind rizin's prefix (sym.helper)."""
+    for side in SIDES:
+        named = [entry for entry in entries if entry[side]]
+        found = ([entry for entry in named if entry[side]["name"] == function]
+                 or [entry for entry in named if entry[side]["name"].endswith("." + function)])
+        if found and side == "modified":
+            ranked = sorted(found, key=lambda entry: (entry["similarity"], entry["type"] == FULL_MATCH))
+            found = list({entry[side]["name"]: entry for entry in ranked}.values())
+        if found:
+            return found
+    return []
 
 
 def judge_function_entries(entries: list) -> tuple[bool, str]:
