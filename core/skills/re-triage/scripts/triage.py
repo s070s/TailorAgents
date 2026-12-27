@@ -729,8 +729,11 @@ def parse_cafebabe(data: bytes, r: TriageResult) -> None:
 
 
 GO_BUILDINF = b"\xff Go buildinf:"
-GO_MODLINE = re.compile(rb"(?<![A-Za-z0-9_])(path|mod|dep)\t([^\t\n]+)(?:\t([^\t\n]*))?")
-RUST_CRATE = re.compile(rb"[/\\](?:registry[/\\]src[/\\][^/\\]+|vendor)[/\\]([A-Za-z0-9_\-]+?)-(\d+\.\d+\.\d+(?:-[0-9A-Za-z.\-]+)?)[/\\]")
+# The last two groups are the replacement of the module, which the build info puts on a "=>" line of its own.
+GO_MODLINE = re.compile(rb"(?<![A-Za-z0-9_])(path|mod|dep)\t([^\t\n]+)(?:\t([^\t\n]*))?"
+                        rb"(?:(?:\t[^\t\n]*)?\n=>\t([^\t\n]+)(?:\t([^\t\n]*))?)?")
+RUST_CRATE = re.compile(rb"[/\\](?:registry[/\\]src[/\\][^/\\]+|vendor)[/\\]([A-Za-z0-9_\-]+?)-"
+                        rb"(\d+\.\d+\.\d+(?:-[0-9A-Za-z.\-]+)?(?:\+[0-9A-Za-z.\-]+)?)[/\\]")
 
 
 def _uvarint(buf: bytes, i: int):
@@ -786,8 +789,10 @@ def go_dependencies(path: str, data: bytes):
             info["toolchain"] = m.group(0).decode()
     lines = GO_MODLINE.findall(block) or GO_MODLINE.findall(data)   # older layouts keep modinfo elsewhere
     deps = []
-    for kind, mod_path, ver in lines:
+    for kind, mod_path, ver, new_path, new_ver in lines:
         entry = (mod_path + (b" " + ver if ver else b"")).decode("utf-8", "replace")
+        if new_path:    # the code in the binary is the replacement's
+            entry += " => " + (new_path + (b" " + new_ver if new_ver else b"")).decode("utf-8", "replace")
         if kind == b"path":
             info.setdefault("main_package", entry)
         elif kind == b"mod":
@@ -800,12 +805,10 @@ def go_dependencies(path: str, data: bytes):
 
 def rust_dependencies(data: bytes):
     """Crate names and versions leaked through panic/source paths."""
-    crates = {}
-    for m in RUST_CRATE.finditer(data):
-        crates[m.group(1).decode()] = m.group(2).decode()
+    crates = {(m.group(1).decode(), m.group(2).decode()) for m in RUST_CRATE.finditer(data)}
     if not crates:
         return None
-    info = {"language": "Rust", "packages": sorted("%s %s" % kv for kv in crates.items())}
+    info = {"language": "Rust", "packages": sorted("%s %s" % crate for crate in crates)}
     m = re.search(rb"rustc version (\d+\.\d+\.\d+)", data)
     if m:
         info["toolchain"] = "rustc " + m.group(1).decode()

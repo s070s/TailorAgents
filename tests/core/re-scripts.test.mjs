@@ -1341,3 +1341,24 @@ test('triage.py calls only Office files Office documents, not extensions, NuGet 
     fs.rmSync(directory, { recursive: true, force: true });
   }
 });
+
+test('triage.py lists every version of a crate, versions with build metadata and Go replacements (R4-SKREA2-08)', { skip: SKIP_REASON }, () => {
+  const directory = makeTempDir();
+  try {
+    const packages = (name, text) => runJson(path.join(TRIAGE_SCRIPTS, 'triage.py'), [writeFile(directory, name, Buffer.concat([makeElfAarch64(), Buffer.from(text, 'latin1')])), '--no-strings']).data.dependencies;
+    const registry = '/home/me/.cargo/registry/src/index.crates.io-6f17d22bba15001f/';
+    const crates = ['time-0.3.36', 'time-0.1.43', 'time-0.3.36', 'openssl-src-111.10.0+1.1.1g', 'wasi-0.11.0+wasi-snapshot-preview1', 'rand_core-0.9.0-alpha.1+build.5'];
+    assert.deepEqual(packages('rust', ['/rustc/abc/library', ...crates.map(crate => `${registry}${crate}/src/lib.rs`)].join('\0')).packages, [
+      'openssl-src 111.10.0+1.1.1g', 'rand_core 0.9.0-alpha.1+build.5', 'time 0.1.43', 'time 0.3.36', 'wasi 0.11.0+wasi-snapshot-preview1']);
+    const modules = [
+      'path\texample.com/app', 'mod\texample.com/app\t(devel)\t', 'dep\tgolang.org/x/net\tv0.1.0', '=>\tgolang.org/x/net\tv0.33.0\th1:abc=',
+      'dep\tgolang.org/x/text\tv0.14.0\th1:def=', 'dep\texample.com/lib\tv1.2.3', '=>\t../lib\t(devel)\t', 'build\t-compiler=gc', ''];
+    // A tool that keeps an arrow function in its data: only the line after a module names its replacement.
+    const go = packages('go', `\xff Go buildinf:${'\0'.repeat(18)}go1.22.1\0${modules.join('\n')}\0x =>\ty\n=>\tz\tv9.9.9\n`);
+    assert.equal(go.main_module, 'example.com/app (devel)');
+    assert.deepEqual(go.packages, [
+      'golang.org/x/net v0.1.0 => golang.org/x/net v0.33.0', 'golang.org/x/text v0.14.0', 'example.com/lib v1.2.3 => ../lib (devel)']);
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});
