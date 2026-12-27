@@ -1062,6 +1062,12 @@ const SECRET_FORMS = [
   '<key>ClientSecret</key><string>ValE9x ValE0x</string>',
   'set client_secret "ValF1x ValF2x"', 'set auth_token ValF3x', 'db_password ValF4x', 'pwd ValF5x',
   'Authorization: Basic VmFsRzF4OlZhbEcyeA==', '"Authorization", "Basic VmFsRzN4OlZhbEc0eA"',
+  // a secret name at the end of a string: the closing quote is no opening one, and the value behind it goes as well
+  '{label:"Password:",password:"ValI1x"}', '<input placeholder="Enter Password:" api-key="ValI2x">', 'log("api_key:", secret="ValI3x")',
+  '{label:"Password:",password:"ValI4x ValI5x, ValI6x"}', 'post("/login?password=",{"client_secret":"ValI7x"})',
+  'log("api_key:", client_secret "ValI8x ValI9x")', 'access_token: Bearer ValK1xValK2x', 'password="C:\\dir\\" api_key="ValI0x"',
+  'ClientSecretForProductionEnvironment=ValJ1x', '<ClientSecretForProductionEnvironment>ValJ2x, ValJ3x</ClientSecretForProductionEnvironment>',
+  'set client_secret_for_production_environment "ValJ4x ValJ5x"', '{"name":"ClientSecretForTheProductionEnvironmentOfTheApp","value":"ValJ6x"}',
 ];
 const BASIC_VALUES = ['VmFsRzF4OlZhbEcyeA', 'VmFsRzN4OlZhbEc0eA'];
 // Text that only looks alike and must stay readable.

@@ -26,24 +26,25 @@ SECRET_NAME = (r"(?:(?:api|access|account|private|secret|encryption|signing)[_-]
                r"|(?:access|auth|refresh|session|bearer|security|private|api|(?<!val)id)[_-]?token)")
 SECRET_NAME_RE = re.compile(SECRET_NAME, re.I)
 # The value behind such a name. In quotes (escaped ones too): up to the closing quote or the end of the line, at most
-# 1000 characters. Without quotes, or with no closing quote in reach: up to the next separator.
+# 1000 characters. Without quotes, or with no closing quote in reach: up to the next separator. In every pattern below the
+# value is what follows the last group; secret_spans() relies on that.
 SECRET_VALUE = (r"""(?:(?P<quote>\\{0,3}["'])(?:(?!(?P=quote))(?:\\[^\r\n]|[^\\\r\n]|\\\Z)){1,1000}(?=(?P=quote)|[\r\n]|\Z)"""
                 r"""|(?P<open>\\{0,3}["'])?[^\s"'&;,<]+)""")
 # "password=hunter2", "api_key: abc", 'dbPassword' => 'x y', cfg['password'] = 'x': the name and its separator stay, the value goes.
-KEYWORD_VALUE_RE = re.compile("(" + SECRET_NAME + r"""\w{0,20}\\{0,3}["'>]?\]?\s{0,3}[=:]{1,2}>?\s{0,3})""" + SECRET_VALUE, re.I)
+KEYWORD_VALUE_RE = re.compile("(" + SECRET_NAME + r"""\w{0,60}\\{0,3}["'>]?\]?\s{0,3}[=:]{1,2}>?\s{0,3})""" + SECRET_VALUE, re.I)
 # The name is itself a value: <add key="SmtpPassword" value="x"/>, {"name":"DB_PASSWORD","value":"x"}.
-NAMED_VALUE_RE = re.compile("(" + SECRET_NAME + r"""[\w.:\-]{0,40}\\{0,3}["'][^<>{}]{0,100}?\bvalue\\{0,3}["']?\s{0,3}[=:]\s{0,3})"""
+NAMED_VALUE_RE = re.compile("(" + SECRET_NAME + r"""[\w.:\-]{0,60}\\{0,3}["'][^<>{}]{0,100}?\bvalue\\{0,3}["']?\s{0,3}[=:]\s{0,3})"""
                             + SECRET_VALUE, re.I)
 # <dbPassword>x y</dbPassword>, and in a plist on one line <key>dbPassword</key><string>x y</string>
-ELEMENT_VALUE_RE = re.compile("(" + SECRET_NAME + r"\w{0,20}(?:</key>\s{0,3}<string)?>)[^<\r\n]{1,1000}(?=</)", re.I)
+ELEMENT_VALUE_RE = re.compile("(" + SECRET_NAME + r"\w{0,60}(?:</key>\s{0,3}<string)?>)[^<\r\n]{1,1000}(?=</)", re.I)
 # The first word after the name, even without "=" or ":" (set api_key "value"). Only for text shown because it holds such
-# a name; what redact() has masked stays as it is.
-KEYWORD_FOLLOWER_RE = re.compile("(" + SECRET_NAME + r"""\w{0,20}(?!\w)(?:\\{0,3}["'>]\]?|(?!\\{0,3}["'>]))\s{0,3}(?:[=:]{1,2}>?)?\s{0,3}<?)"""
+# a name: redact(text, followers=True).
+KEYWORD_FOLLOWER_RE = re.compile("(" + SECRET_NAME + r"""\w{0,60}(?!\w)(?:\\{0,3}["'>]\]?|(?!\\{0,3}["'>]))\s{0,3}(?:[=:]{1,2}>?)?\s{0,3}<?)"""
                                  r"""(?![*=:>])""" + SECRET_VALUE, re.I)
 # One-line PEM (escaped backslash-n, as in a service-account JSON): everything after the BEGIN header goes, up to the END.
 PEM_INLINE_RE = re.compile(r"(-----BEGIN [A-Z ]*PRIVATE KEY-----)(?:(?!-----END ).)*(-----END [A-Z ]*PRIVATE KEY-----)?")
 BEARER_RE = re.compile(r"(\bBearer\s+)[A-Za-z0-9._~+/=\-]{12,}", re.I)
-BASIC_RE = re.compile(r"(\bBasic\s+)([A-Za-z0-9+/]{8,}={0,2})", re.I)
+BASIC_RE = re.compile(r"(\bBasic\s+)[A-Za-z0-9+/]{8,}={0,2}", re.I)
 
 # Token shapes, each with the label its mask shows. The JWT branch may not start inside a longer [\w-] run:
 # with only \b, every "-eyJ" in one long run was a fresh start that rescanned the whole run.
@@ -72,11 +73,6 @@ def mask_shape(match: re.Match) -> str:
     return label + REDACTED
 
 
-def mask_value(match: re.Match) -> str:
-    """The name, the separator and an opening quote stay, the value goes (SECRET_VALUE)."""
-    return match.group(1) + (match.group("quote") or match.group("open") or "") + REDACTED
-
-
 def is_basic_login(value: str) -> bool:
     """True when the word after "Basic" decodes to user:password; "Basic authentication" does not."""
     try:
@@ -87,7 +83,7 @@ def is_basic_login(value: str) -> bool:
 
 def holds_login_header(text: str) -> bool:
     """An Authorization value: Bearer with a token, or Basic with a login."""
-    return BEARER_RE.search(text) is not None or any(is_basic_login(m.group(2)) for m in BASIC_RE.finditer(text))
+    return BEARER_RE.search(text) is not None or any(is_basic_login(text[m.end(1):m.end()]) for m in BASIC_RE.finditer(text))
 
 
 def holds_secret_name(text: str) -> bool:
@@ -95,22 +91,45 @@ def holds_secret_name(text: str) -> bool:
     return any(stem in lowered for stem in SECRET_NAME_STEMS) and SECRET_NAME_RE.search(text) is not None
 
 
-def redact(text: str) -> str:
+def secret_spans(text: str, followers: bool) -> list[tuple[int, int]]:
+    """Start and end of every secret value. The search goes on behind the name, not behind the value: in
+    {label:"Password:",password:"x"} the first name takes the closing quote for an opening one, and its value
+    would hide the second name. Of a value longer than 1000 characters (never a quoted one) only the end can hold a
+    name with a value beyond it; skipping the rest keeps a long line fast."""
+    patterns = [BEARER_RE, BASIC_RE]
+    if holds_secret_name(text):
+        patterns += [KEYWORD_VALUE_RE, NAMED_VALUE_RE, ELEMENT_VALUE_RE] + ([KEYWORD_FOLLOWER_RE] if followers else [])
+    spans = []
+    for pattern in patterns:
+        match = pattern.search(text)
+        while match:
+            start = max(match.end(group) for group in range(1, pattern.groups + 1))
+            if pattern is not BASIC_RE or is_basic_login(text[start:match.end()]):
+                spans.append((start, match.end()))
+            match = pattern.search(text, max(match.end(1), match.end() - 1000))
+    return sorted(spans)
+
+
+def mask_secret_values(text: str, followers: bool) -> str:
+    """Every secret value becomes ***; values that overlap become one."""
+    parts, done = [], 0
+    for start, end in secret_spans(text, followers):
+        if start > done:
+            parts += [text[done:start], REDACTED]
+        done = max(end, done)
+    return "".join(parts) + text[done:]
+
+
+def redact(text: str, followers: bool = False) -> str:
     """Hide secrets inside any printed value (URLs included): the userinfo password or token-shaped
     username, the value of a secret-named query parameter or fragment field, the value of a secret name
     ('name=value', attribute pairs, elements), Bearer tokens, Basic logins and every token shape. Host and path
-    stay readable."""
+    stay readable. followers: also the first word after a secret name without "=" or ":"."""
     text = PEM_INLINE_RE.sub(lambda m: m.group(1) + REDACTED + (m.group(2) or ""), text)
     text = URL_USERINFO_RE.sub(lambda m: m.group(1) + REDACTED, text)
     text = URL_TOKEN_USER_RE.sub(lambda m: m.group(1) + REDACTED, text)
     text = SECRET_PARAM_RE.sub(lambda m: m.group(1) + REDACTED, text)
-    if holds_secret_name(text):
-        text = KEYWORD_VALUE_RE.sub(mask_value, text)
-        text = NAMED_VALUE_RE.sub(mask_value, text)
-        text = ELEMENT_VALUE_RE.sub(lambda m: m.group(1) + REDACTED, text)
-    text = BEARER_RE.sub(lambda m: m.group(1) + REDACTED, text)
-    text = BASIC_RE.sub(lambda m: m.group(1) + REDACTED if is_basic_login(m.group(2)) else m.group(0), text)
-    return SECRET_SHAPE_RE.sub(mask_shape, text)
+    return SECRET_SHAPE_RE.sub(mask_shape, mask_secret_values(text, followers))
 
 
 def drop_private_key_bodies(lines: list[str]) -> list[str]:

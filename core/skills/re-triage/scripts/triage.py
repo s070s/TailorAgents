@@ -1032,7 +1032,7 @@ def secret_ish_lines(strings: list, show_secrets: bool) -> list:
         if not looks_secret_ish(text):
             continue
         masked = redact(text)
-        shown = text if show_secrets else _redact.KEYWORD_FOLLOWER_RE.sub(_redact.mask_value, masked)
+        shown = text if show_secrets else redact(text, followers=True)
         shown = shown[:80]
         if masked != text or _redact.PEM_BEGIN_RE.search(text):
             found = with_value
