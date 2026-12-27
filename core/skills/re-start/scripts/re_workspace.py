@@ -13,7 +13,8 @@ What `init` does (safe to run again):
     (<temp> = %TEMP%\\<NAME> on Windows, $TMPDIR/<NAME> elsewhere; NAME = --temp-name, default claude: pass the
     client's temp folder name, the skill text does).
   - The SHA-256 of the target (a file; for a folder, a hash over its relative paths and file hashes) is
-    recorded in .agents/project/re/targets.json: {"targets": [{"name", "path", "sha256", "patterns": [...]}]}.
+    recorded in .agents/project/re/targets.json: {"targets": [{"name", "path", "sha256", "size", "patterns": [...]}]}
+    ("size" in bytes, only for a file: by size and hash the git guard knows a renamed copy).
     A symlink counts by its link text; pipes, devices and sockets are skipped and counted. When the target changed
     since the last init, the old and new hash are printed and the "- SHA-256:" line of STATE.md is updated.
   - Another file of the same name (another path and other content, say a second build) is refused until --name gives it
@@ -176,7 +177,8 @@ def update_targets(targets_path: str, data: dict, entry: dict | None, new: dict)
         data["targets"].append(new)
     else:
         patterns = list(dict.fromkeys(list(entry.get("patterns", [])) + new["patterns"]))
-        merged = {**entry, **new, "patterns": patterns}
+        # a size left from a time when the target was a file goes: a folder has none
+        merged = {**{key: value for key, value in entry.items() if key != "size"}, **new, "patterns": patterns}
         entry.clear()
         entry.update({key: merged[key] for key in dict.fromkeys([*new, *merged])})
     with open(targets_path, "w", encoding="utf-8", newline="\n") as handle:
@@ -238,8 +240,10 @@ def init(target: str, repo: str, extra_patterns: list[str], temp_name: str = DEF
     skipped_special = 0
     if os.path.isdir(target):
         sha256, skipped_special = sha256_of_folder(target)
+        size = {}
     else:
         sha256 = sha256_of_file(target)
+        size = {"size": os.path.getsize(target)}
     patterns = list(dict.fromkeys(default_patterns(os.path.abspath(target), repo) + extra_patterns))
 
     # an entry without a path was written before the path was kept; the same content elsewhere is the same target, moved
@@ -253,7 +257,7 @@ def init(target: str, repo: str, extra_patterns: list[str], temp_name: str = DEF
     templates_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "templates")
     created = copy_templates(templates_dir, workspace_dir, {
         "<temp>/re/<target-name>/": f"<temp>/re/{os.path.basename(scratch_dir)}/", "<target-name>": name, "<sha256>": sha256})
-    old_sha256 = update_targets(targets_path, targets, entry, {"name": name, "path": path, "sha256": sha256, "patterns": patterns})
+    old_sha256 = update_targets(targets_path, targets, entry, {"name": name, "path": path, "sha256": sha256, **size, "patterns": patterns})
     state_path = os.path.join(workspace_dir, "STATE.md")
     state_updated = bool(old_sha256) and refresh_state_hash(state_path, old_sha256, sha256)
     ignored = append_gitignore(os.path.join(repo, ".gitignore"), patterns)

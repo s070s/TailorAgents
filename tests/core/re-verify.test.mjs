@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
+import reArtifacts from '../../core/hooks/cc/re-artifacts.js';
 import { SCRATCH_BASE } from '../support/rendered-clients.mjs';
 
 const REPO_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -504,7 +505,7 @@ test('re_workspace init: creates the workspace, targets.json and .gitignore; a s
   assert.ok(!fs.existsSync(path.join(workspace, 'README.md')), 'the templates README is not copied');
   const sha256 = crypto.createHash('sha256').update(targetBytes).digest('hex');
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(workspace, 'targets.json'), 'utf8')),
-    { targets: [{ name: 'victim.exe', path: 'victim.exe', sha256, patterns: ['/victim.exe'] }] });
+    { targets: [{ name: 'victim.exe', path: 'victim.exe', sha256, size: targetBytes.length, patterns: ['/victim.exe'] }] });
   assert.match(fs.readFileSync(path.join(workspace, 'STATE.md'), 'utf8'), new RegExp(`SHA-256: ${sha256}`));
   assert.ok(fs.statSync(path.join(tempHome, 'claude', 're', 'victim.exe')).isDirectory(), 'scratch folder under <temp>/claude/re');
   // the client's temp folder name decides the scratch folder (S7-01)
@@ -781,4 +782,28 @@ test('re-spec describes requirements in the table format that tasks.mjs reads (R
   // forms neither the checker nor parity.py knows
   assert.doesNotMatch(spec, /`evidence:`|`Acceptance:`|`render-\*`/);
   assert.match(spec, /one cases file per requirement/);
+});
+
+test('re_workspace init: git add of a renamed copy of a target is refused, because targets.json holds its size (R4-HKFILES-06)', { skip: SKIP_REASON }, () => {
+  const { dir, repo, init, read } = makeWorkspaceFixture();
+  const git = (args, options = {}) => spawnSync('git', args, { encoding: 'utf8', timeout: SCRIPT_TIMEOUT_MS, cwd: repo, ...options });
+  assert.equal(git(['init', '-q']).status, 0);
+  const add = (name) => reArtifacts.check({ globalArgs: [], prefixWords: [], subcommand: 'add', rest: [name], folder: repo, commitAll: false, commitPathspecs: [],
+    run: (program, args, options) => spawnSync(program, args, { encoding: 'utf8', ...options }) });
+  const entry = () => JSON.parse(read('targets.json')).targets[0];
+  const target = writeFile(dir, 'firmware', 'first build');
+  assert.equal(init(target).code, 0);
+  assert.equal(entry().size, 'first build'.length);
+  writeFile(repo, 'blob.dat', 'first build');
+  writeFile(repo, 'other.dat', 'other build');
+  assert.match(add('blob.dat')?.rule ?? '', /a copy of target "firmware"/);
+  assert.equal(add('other.dat'), null);
+  // a changed target gets its new size; a folder has none, also when the entry was a file before
+  fs.writeFileSync(target, 'the second build');
+  assert.equal(init(target).code, 0);
+  assert.equal(entry().size, 'the second build'.length);
+  fs.rmSync(target);
+  writeFile(target, 'inner.dat', 'x');
+  assert.equal(init(target).code, 0);
+  assert.ok(!('size' in entry()));
 });
