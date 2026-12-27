@@ -217,8 +217,9 @@ lib.main('session-start', input => {
   const commonDir = commonDirText ? path.resolve(commonDirText) : null;
   if (source === 'compact') {
     // only when there is a wip memory to read, and with its path
-    const wipFile = wip.findWipFile(lib.field(input, 'transcript_path'), top ? [cwd, top] : [cwd], sessionId);
-    if (wipFile) lines.push(`${COMPACT_NOTE} The file: ${wipFile}`);
+    const foundWip = wip.findWipFile(lib.field(input, 'transcript_path'), top ? [cwd, top] : [cwd], sessionId);
+    const otherNote = '. Another session wrote it: continue or delete it only if this session took over its task.';
+    if (foundWip) lines.push(`${COMPACT_NOTE} The file: ${foundWip.file}${foundWip.otherSession ? otherNote : ''}`);
   }
   const notice = hardwareNotice();
   if (notice) lines.push(notice);

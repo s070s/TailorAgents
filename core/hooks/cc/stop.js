@@ -340,10 +340,12 @@ function workflowCommitValue(cwd) {
   }
 }
 
-// What to do about the wip memory at wipFile; the stop is refused once, so the way out is named too.
-function wipAdvice(wipFile, uncommitted, commitSetting) {
-  const advice = `${wipFile}: task finished and every finish check done → delete it; otherwise continue the work, `
-    + 'or if I asked you to stop, you answered a question or you stopped at the deadline, say so in one line and stop again';
+// What to do about the wip memory (wip.findWipFile's result); the stop is refused once, so the way out is named too.
+function wipAdvice({ file, otherSession }, uncommitted, commitSetting) {
+  const advice = otherSession
+    ? `${file}: continue or delete it only if this session took over its task; otherwise leave it, say so in one line and stop again`
+    : `${file}: task finished and every finish check done → delete it; otherwise continue the work, `
+      + 'or if I asked you to stop, you answered a question or you stopped at the deadline, say so in one line and stop again';
   const commitStep = commitSetting === 'ask'
     ? 'ask me before committing them once the task\'s checks and review are done, or report them'
     : 'commit them as the workflow\'s commit setting says once the task\'s checks and review are done, or report them';
@@ -385,14 +387,15 @@ lib.main(HOOK, input => {
   // not over, so the wip and uncommitted checks wait
   const waitingForAnswer = isWaitingForAnswer(entries) || runningBackgroundTasks(entries).length > 0;
   // outside git too: a session launched in a plain folder keeps its wip memory all the same
-  const wipFile = waitingForAnswer ? null : wip.findWipFile(transcriptPath, root ? [cwd, root] : [cwd], sessionId);
-  if (wipFile) {
+  const foundWip = waitingForAnswer ? null : wip.findWipFile(transcriptPath, root ? [cwd, root] : [cwd], sessionId);
+  if (foundWip) {
     // one block for both: the block exits, so the uncommitted files would stay hidden until the wip memory is gone
     // workflow commit=off: the user commits themselves, so the uncommitted files are expected and not named
     const hasChanges = Boolean(root) && hasChangesSinceSnapshot(cwd, root, sessionId, transcriptPath);
     const commitSetting = hasChanges ? workflowCommitValue(cwd) : null;
     const uncommitted = hasChanges && commitSetting !== 'off';
-    lib.block(HOOK, uncommitted ? 'wip memory exists; uncommitted changes' : 'wip memory exists', wipAdvice(wipFile, uncommitted, commitSetting));
+    const reason = foundWip.otherSession ? 'another session\'s wip memory exists' : 'wip memory exists';
+    lib.block(HOOK, uncommitted ? `${reason}; uncommitted changes` : reason, wipAdvice(foundWip, uncommitted, commitSetting));
   }
   if (!root) return;
 

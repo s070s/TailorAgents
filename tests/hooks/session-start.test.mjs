@@ -19,10 +19,10 @@ describeEachClient(ALL_CLIENTS, target => {
   // session-start.js in a new git repository (workflow.mjs finds the project through git), with the render as the
   // client's config dir. Options: seedCommit (one commit, with `subject`), extraCommits (empty commits after it),
   // subdirectory (the session's cwd below the repo top), environment (variables added to the hook's), reuse (a result of
-  // an earlier run: its repo and session id are used again), source (the hook's source field), prepare (a function
+  // an earlier run: its repo and session id are used again), source and transcript (the hook's source and transcript_path fields), prepare (a function
   // called with the repo folder before the hook runs). The result carries projectDir and sessionId.
   function runSessionStart(projectFiles = {}, options = {}) {
-    const { seedCommit = false, subject = 'seed commit subject', extraCommits = 0, subdirectory = '', environment: extraEnvironment = {}, reuse = null, source = 'startup', prepare = null } = options;
+    const { seedCommit = false, subject = 'seed commit subject', extraCommits = 0, subdirectory = '', environment: extraEnvironment = {}, reuse = null, source = 'startup', transcript = undefined, prepare = null } = options;
     const gitIdentity = ['-c', 'user.name=t', '-c', 'user.email=t@example.test', '-c', 'commit.gpgsign=false'];
     const projectDir = reuse ? reuse.projectDir : fs.mkdtempSync(path.join(HOOK_TEMP, 'project-'));
     if (!reuse) {
@@ -48,7 +48,7 @@ describeEachClient(ALL_CLIENTS, target => {
     const startDirectory = path.join(projectDir, subdirectory);
     fs.mkdirSync(startDirectory, { recursive: true });
     const sessionId = reuse ? reuse.sessionId : `start-${path.basename(projectDir)}`;
-    const payload = JSON.stringify({ session_id: sessionId, cwd: startDirectory, source });
+    const payload = JSON.stringify({ session_id: sessionId, cwd: startDirectory, source, transcript_path: transcript });
     const environment = hookEnvironment(HOOK_TEMP, { [target.configDirEnv]: target.treeDir, ...extraEnvironment });
     const result = spawnSync(process.execPath, [SESSION_START], { input: payload, encoding: 'utf8', timeout: RUN_TIMEOUT_MS, env: environment });
     return Object.assign(result, { projectDir, sessionId });
@@ -116,6 +116,22 @@ describeEachClient(ALL_CLIENTS, target => {
     const noteLine = result.stdout.split('\n').find(line => line.startsWith('Context was compacted'));
     assert.ok(noteLine, result.stdout);
     assert.ok(noteLine.includes(wipFile), `the note names ${wipFile}: ${noteLine}`);
+  });
+
+  test('after a compaction session-start says when another session wrote the wip file in the launch folder', () => {
+    const projectDir = path.join(target.treeDir, 'projects', 'compact-two-sessions');
+    const wipFile = path.join(projectDir, 'memory', 'wip.md');
+    fs.mkdirSync(path.dirname(wipFile), { recursive: true });
+    const noteFor = origin => {
+      fs.writeFileSync(wipFile, `---\nname: wip\noriginSessionId: ${origin}\n---\n- next\n`);
+      const result = runSessionStart({}, { source: 'compact', transcript: path.join(projectDir, 'mine.jsonl'), reuse: { projectDir: HOOK_TEMP, sessionId: 'compact-mine' } });
+      assert.equal(result.status, 0, result.stderr);
+      const note = result.stdout.split('\n').find(line => line.startsWith('Context was compacted'));
+      assert.ok(note && note.includes(wipFile), result.stdout);
+      return note;
+    };
+    assert.match(noteFor('other-session'), /Another session wrote it: continue or delete it only if this session took over its task\.$/);
+    assert.doesNotMatch(noteFor('compact-mine'), /another session/i);
   });
 
   test('after a compaction session-start prints no compact note when there is no wip file (L123-07)', () => {

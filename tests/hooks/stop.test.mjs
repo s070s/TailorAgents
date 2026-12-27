@@ -499,6 +499,36 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.equal(runStop({ cwd: other, session_id: 'wip.moved:2', transcript_path: file }).status, 2, 'the session\'s own wip, id with . and :');
   });
 
+  test('another session\'s wip memory in the launch folder -> 2 with its own advice; this session\'s or one naming none -> the usual advice', () => {
+    const launch = makeRepo('wip-two-sessions');
+    const { projectDir, file } = nativeTranscript('wip-two-sessions-project', 'wip-mine');
+    const memoryDir = path.join(projectDir, 'memory');
+    fs.mkdirSync(memoryDir, { recursive: true });
+    const wipFile = path.join(memoryDir, 'wip.md');
+    const stopWith = wipText => {
+      fs.writeFileSync(wipFile, wipText);
+      const result = runStop({ cwd: launch, session_id: 'wip-mine', transcript_path: file });
+      assert.equal(result.status, 2, result.stderr);
+      assert.ok(result.stderr.includes(wipFile), result.stderr);
+      return result.stderr;
+    };
+    const wipOf = origin => `---\nname: wip\nmetadata:\n  originSessionId: ${origin}\n---\n\n- next: finish\n`;
+    const usual = /task finished and every finish check done → delete it; otherwise continue the work/;
+    for (const own of [wipOf('wip-mine'), '# wip\n- next: finish\n']) {
+      assert.match(stopWith(own), usual);
+      assert.doesNotMatch(stopWith(own), /another session/);
+    }
+    const others = stopWith(wipOf('other-session'));
+    assert.match(others, /another session's wip memory exists/);
+    assert.doesNotMatch(others, usual);
+    assert.match(others, /continue or delete it only if this session took over its task; otherwise leave it, say so in one line and stop again/);
+    assert.doesNotMatch(others, /uncommitted/);
+    fs.writeFileSync(path.join(launch, 'tracked.txt'), 'changed');
+    const dirty = stopWith(wipOf('other-session'));
+    assert.match(dirty, /another session's wip memory exists; uncommitted changes/);
+    assert.match(dirty, /uncommitted files: commit them/);
+  });
+
   test('session start and stop in repo/sub: an edit elsewhere in the repo -> 2', () => {
     const repo = makeRepo('subfolder');
     fs.mkdirSync(path.join(repo, 'sub'));

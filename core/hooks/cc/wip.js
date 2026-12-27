@@ -51,14 +51,17 @@ function isOtherSessionsWip(wipFile, sessionId) {
 
 // The transcript's own project folder first (it holds the launch folder's memory even when cwd is a repo below it or
 // no repo at all), then the folders derived from the given directories, unless another session wrote their wip.
-// Returns the wip memory's path, or null when there is none.
+// Returns { file, otherSession }, or null when there is none. otherSession: another session wrote the launch folder's
+// wip, either an earlier one whose task this session took over or one that runs beside it, so the caller must not say
+// that this session may delete it.
 function findWipFile(transcriptPath, directories, sessionId) {
   const projectDir = nativeProjectDir(transcriptPath);
   const nativeWipFile = projectDir ? path.join(projectDir, 'memory', 'wip.md') : null;
-  if (nativeWipFile && fs.existsSync(nativeWipFile)) return nativeWipFile;
+  if (nativeWipFile && fs.existsSync(nativeWipFile)) return { file: nativeWipFile, otherSession: isOtherSessionsWip(nativeWipFile, sessionId) };
   const projectsDir = path.join(paths.configDir(), 'projects');
   const wipFiles = directories.map(directory => path.join(projectsDir, projectSlug(directory), 'memory', 'wip.md'));
-  return wipFiles.find(wipFile => fs.existsSync(wipFile) && !isOtherSessionsWip(wipFile, sessionId)) || null;
+  const file = wipFiles.find(wipFile => fs.existsSync(wipFile) && !isOtherSessionsWip(wipFile, sessionId));
+  return file ? { file, otherSession: false } : null;
 }
 
 module.exports = {
