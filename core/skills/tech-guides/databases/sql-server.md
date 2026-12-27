@@ -131,7 +131,7 @@ Applies to: SQL Server 2022 (16.x) and later, compatibility level 160+, T-SQL. R
 - Non-functional: `SERIALIZABLE`/`HOLDLOCK` holds range locks to transaction end; use only on the narrow statement that needs it. [MERGE
   concurrency][merge-concurrency]
 - Architecture: upgrade the engine first, keep the old compat level while Query Store records a baseline, then raise compat and force plans for regressions. [Query
-  Store upgrade](https://learn.microsoft.com/sql/relational-databases/performance/query-store-usage-scenarios?view=sql-server-ver17#a-b-testing)
+  Store upgrade](https://learn.microsoft.com/sql/relational-databases/performance/query-store-usage-scenarios?view=sql-server-ver17#ab-testing)
 - Architecture: replication-published tables, queued updating subscriptions and `MERGE` do not mix.
   [MERGE][merge]
 

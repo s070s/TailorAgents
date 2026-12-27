@@ -25,8 +25,6 @@ Applies to: scikit-learn 1.9 documentation (TunedThresholdClassifierCV, FrozenEs
 - To avoid refitting while changing a threshold or calibrating, wrap the fitted model in `FrozenEstimator` (`FixedThresholdClassifier(FrozenEstimator(est))`). [fixed threshold](https://scikit-learn.org/stable/modules/classification_threshold.html)
 - Keep a validation split separate from the test split only when CV is too costly; a plain validation set reduces training data and its result depends on one random pair. [cross-validation][cross-validation]
 - Report the scoring function that matches the target (mean, median, quantile, class probabilities) and use the same function for training and evaluation. [choosing a metric](https://scikit-learn.org/stable/modules/model_evaluation.html#gneiting2009)
-
-## Performance
 - Metric choice follows what the problem settles: with imbalanced classes accuracy is inflated by predicting the majority class; use balanced accuracy (drops to `1/n_classes` for a majority-class predictor), precision, recall, F-beta or average precision. [balanced accuracy][balanced-accuracy]
 - Precision, recall and F-measures need an explicit `average=` for multiclass and a `zero_division=` policy; "macro" is the mean of per-class F-scores. [precision, recall, F][precision-recall-f]
 - For rare positives, average precision (`average_precision_score`; random baseline = the positive fraction) reads the minority class directly; it does not interpolate, while `auc` on a curve interpolates linearly (trapezoid), so do not mix the two when comparing models. [average precision][precision-recall-f]
@@ -36,13 +34,14 @@ Applies to: scikit-learn 1.9 documentation (TunedThresholdClassifierCV, FrozenEs
 - Sigmoid calibration suits small samples; isotonic needs enough data (docs: roughly more than 1000 samples), overfits otherwise, and introduces ties that can change ROC AUC. [isotonic][isotonic]
 - F1 of a set of exclusively true negatives returns 0 with an `UndefinedMetricWarning` by default; set `zero_division` deliberately. [precision, recall, F][precision-recall-f]
 - `neg_brier_score` and `neg_log_loss` scorers need `predict_proba` support from the estimator. [Brier score](https://scikit-learn.org/stable/modules/model_evaluation.html#brier-score-loss)
-- Several metrics at once: pass a list or dict of scorers to `scoring` (multimetric) instead of re-running the CV. [multimetric scoring](https://scikit-learn.org/stable/modules/model_evaluation.html#multimetric-scoring)
-- `CalibratedClassifierCV(ensemble=False)` trains one calibrator on `cross_val_predict` out-of-fold predictions: smaller and faster to predict, usually slightly less accurate than `ensemble=True`. [calibration usage][calibration-usage]
 - Scorers follow "higher is better"; losses are exposed with `neg_` (for example `neg_brier_score`). Use `get_scorer_names()` for valid names. [scoring parameter][scoring-parameter]
-- Permutation test (`permutation_test_score`) costs `(n_permutations + 1) * n_cv` fits; docs advise more than 100 permutations. [permutation test][permutation-test]
-
 - Pre-rounded or pre-binned metrics hide variance: report the mean and spread of CV scores, not a single fold. [cross-validation][cross-validation-3]
 - Loss-type metrics can be wrapped with `make_scorer(..., greater_is_better=False)` so search and CV maximise correctly. [scoring callable](https://scikit-learn.org/stable/modules/model_evaluation.html#scoring-callable)
+
+## Performance
+- Several metrics at once: pass a list or dict of scorers to `scoring` (multimetric) instead of re-running the CV. [multimetric scoring](https://scikit-learn.org/stable/modules/model_evaluation.html#multimetric-scoring)
+- `CalibratedClassifierCV(ensemble=False)` trains one calibrator on `cross_val_predict` out-of-fold predictions: smaller and faster to predict, usually slightly less accurate than `ensemble=True`. [calibration usage][calibration-usage]
+- Permutation test (`permutation_test_score`) costs `(n_permutations + 1) * n_cv` fits; docs advise more than 100 permutations. [permutation test][permutation-test]
 
 ## Security
 - Never load a model saved with `pickle`/`joblib` from an untrusted source: unpickling runs arbitrary code. [pickle](https://docs.python.org/3/library/pickle.html)
@@ -94,7 +93,7 @@ Applies to: scikit-learn 1.9 documentation (TunedThresholdClassifierCV, FrozenEs
 - Assert that no row id (or group id) appears in both train and test index sets, and that class counts per fold are as expected. [stratified k-fold][stratifiedkfold]
 - Fix `random_state` in tests, run twice and assert identical metrics. [randomness][randomness]
 - Plot a calibration curve on held-out data before and after calibration. [calibration curves][calibration-curves]
-- Inspect `TunedThresholdClassifierCV.best_score_` against a score on an untouched test set. [threshold tuning](https://scikit-learn.org/stable/modules/classification_threshold.html#tunedthresholdclassifiercv-tuning-on-training-data-via-internal-cv)
+- Inspect `TunedThresholdClassifierCV.best_score_` against a score on an untouched test set. [threshold tuning](https://scikit-learn.org/stable/modules/classification_threshold.html#post-tuning-the-decision-threshold)
 
 [common-pitfalls]: https://scikit-learn.org/stable/common_pitfalls.html#data-leakage
 [cross-validation]: https://scikit-learn.org/stable/modules/cross_validation.html#cross-validation-evaluating-estimator-performance

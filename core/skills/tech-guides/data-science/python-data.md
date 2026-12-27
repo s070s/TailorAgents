@@ -106,12 +106,12 @@ Applies to: NumPy 2.x and pandas 3.0 / 3.1 (rules marked 2.x name the older beha
 
 ## Verify
 - Migrate to pandas 3 by first running the test suite on pandas 2.3 with deprecation warnings enabled and fixing them. [what's new 3.0][what-s-new-3-0-3]
-- Ruff rule `NPY201` finds NumPy 2 removals automatically (`ruff>=0.4.8`). [NumPy 2 migration](https://numpy.org/doc/stable/numpy_2_0_migration_guide.html#automated-fixes)
+- Ruff rule `NPY201` finds NumPy 2 removals automatically (`ruff>=0.4.8`). [NumPy 2 migration](https://numpy.org/doc/stable/numpy_2_0_migration_guide.html#ruff-plugin)
 - Run tests with `-W error` so `FutureWarning`/`DeprecationWarning` from pandas and NumPy fail the build; see [testing](../cross-cutting/testing.md).
 - Assert merge cardinality (`validate=`) and row counts after joins; check `df.dtypes` and `df.isna().sum()` at pipeline boundaries. [merge][merge-uniqueness]
 - Check `.base` when aliasing is in doubt: a view returns the original array, a copy returns `None`. [copies and views][copies-and-views]
 
-[copy-on-write]: https://pandas.pydata.org/docs/user_guide/copy_on_write.html
+[copy-on-write]: https://pandas.pydata.org/docs/user_guide/migration.html#copy-on-write
 [na-in-boolean-context]: https://pandas.pydata.org/docs/user_guide/missing_data.html#na-in-a-boolean-context
 [indexing]: https://pandas.pydata.org/docs/user_guide/indexing.html
 [what-s-new-3-0]: https://pandas.pydata.org/docs/whatsnew/v3.0.0.html#dedicated-string-data-type-by-default

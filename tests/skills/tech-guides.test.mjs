@@ -212,4 +212,23 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.match(xml, /4\.5\.2/);
     assert.match(xml, /prohibit DTDs/);
   });
+
+  test('tech-guides: ml-evaluation.md keeps the metric and calibration rules in Correctness, which SKILL.md always reads, not under Performance', () => {
+    const text = readGuide(path.join('data-science', 'ml-evaluation.md'));
+    const correctness = text.slice(text.indexOf('\n## Correctness'), text.indexOf('\n## Performance'));
+    const performance = text.slice(text.indexOf('\n## Performance'), text.indexOf('\n## Security'));
+    for (const rule of ['`average=`', '`zero_division`', '`CalibrationDisplay.from_estimator`', 'isotonic needs enough data', 'mean and spread of CV scores']) {
+      assert.ok(correctness.includes(rule), `Correctness lacks ${rule}`);
+      assert.ok(!performance.includes(rule), `Performance holds ${rule}`);
+    }
+  });
+
+  test('tech-guides: no guide links to a documentation anchor or page that was renamed', () => {
+    const renamed = ['#tunedthresholdclassifiercv-tuning-on-training-data-via-internal-cv', '#automated-fixes', '#inmemory-as-a-database-fake', '#tracking,-no-tracking', '#a-b-testing', 'user_guide/copy_on_write.html'];
+    const found = guideFiles().flatMap(filePath => {
+      const text = fs.readFileSync(filePath, 'utf8');
+      return renamed.filter(target => text.includes(target)).map(target => `${path.relative(GUIDES_DIR, filePath)}: ${target}`);
+    });
+    assert.deepEqual(found, []);
+  });
 });

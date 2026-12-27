@@ -103,7 +103,7 @@ Applies to: EF Core 10 (.NET 10); version-specific rules name the version. Relat
 |---|---|---|
 | `FromSqlRaw($"... {input}")` | `FromSql($"... {input}")` | Interpolation into Raw is injectable. [SQL queries][sql-queries] |
 | Singleton or static `DbContext` | Scoped per request, or `IDbContextFactory` | Not thread-safe, unbounded tracking. [DbContext][threading] |
-| In-memory provider for tests | The real database, or SQLite in-memory with known differences | No transactions or raw SQL, different case sensitivity. [Testing strategy](https://learn.microsoft.com/ef/core/testing/choosing-a-testing-strategy#inmemory-as-a-database-fake) |
+| In-memory provider for tests | The real database, or SQLite in-memory with known differences | No transactions or raw SQL, different case sensitivity. [Testing strategy](https://learn.microsoft.com/ef/core/testing/choosing-a-testing-strategy#in-memory-as-a-database-fake) |
 | Mocking `DbSet` for queries | Real database or repository layer | LINQ runs in memory with different semantics. [Testing strategy][testing-strategy] |
 | Auto-applying migrations in every app instance at startup | Reviewed idempotent script or bundle as one deployment job | Elevated rights, no review, no easy rollback. [Applying][applying-migrations] |
 | Editing the model snapshot or deleting middle migrations by hand | Remove last migration with the tools, add corrective migrations | Breaks the migration chain. [Managing][remove-a-migration] |
@@ -155,7 +155,7 @@ Applies to: EF Core 10 (.NET 10); version-specific rules name the version. Relat
 [managing-migrations]: https://learn.microsoft.com/ef/core/managing-schemas/migrations/managing#customize-migration-code
 [applying-migrations]: https://learn.microsoft.com/ef/core/managing-schemas/migrations/applying#apply-migrations-at-runtime
 [remove-a-migration]: https://learn.microsoft.com/ef/core/managing-schemas/migrations/managing#remove-a-migration
-[efficient-querying]: https://learn.microsoft.com/ef/core/performance/efficient-querying#tracking,-no-tracking-and-identity-resolution
+[efficient-querying]: https://learn.microsoft.com/ef/core/performance/efficient-querying#tracking-no-tracking-and-identity-resolution
 [efficient-querying-2]: https://learn.microsoft.com/ef/core/performance/efficient-querying#load-related-entities-eagerly-when-possible
 [single-vs-split-2]: https://learn.microsoft.com/ef/core/querying/single-split-queries#performance-issues-with-single-queries
 [efficient-querying-3]: https://learn.microsoft.com/en-us/ef/core/performance/efficient-querying
