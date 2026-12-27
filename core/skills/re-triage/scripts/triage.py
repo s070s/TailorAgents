@@ -131,6 +131,10 @@ ROUTES = {
     "frameworks": "skill re-game (engines) or re-managed (app frameworks) — find the framework's code container (hint below) and use its decompiler",
     "installer": "Installer — extract a copy WITHOUT running it into a fresh dir (`7z x`, innoextract), then triage that dir",
     "browser-ext": "skill re-managed (JS) — a browser extension: read manifest.json, then the background/content scripts",
+    "vscode-ext": "skill re-managed (JS) — a VS Code extension: extract a copy into a fresh dir (`7z x`), read extension/package.json, "
+                  "then the JavaScript its `main` or `browser` field names; triage bundled executables",
+    "dotnet-pkg": "skill re-managed (.NET) — extract a copy into a fresh dir (`7z x`) and triage that dir, then `ilspycmd <dll> -o out/` "
+                  "on its assemblies; read its scripts (.ps1) and build files (.targets, .props) too",
     "windows-pkg": "MSIX/APPX — unzip into a fresh dir, read AppxManifest.xml, triage the dir",
     "python": "Python package — extract the archive, then decompile .pyc with a version-matched tool",
     "office": "OOXML document — if it has vbaProject.bin, inspect macros with `olevba` (oletools); treat as untrusted",
@@ -909,6 +913,23 @@ def run_fingerprints(found: dict, r: TriageResult) -> None:
 # ---------------------------------------------------------------------------
 # containers
 # ---------------------------------------------------------------------------
+OFFICE_FOLDERS = ("word/", "xl/", "ppt/", "visio/")
+
+
+def classify_open_packaging(names: list) -> tuple[str, str]:
+    """(kind, route) of a ZIP with [Content_Types].xml: the packaging format of Office files, extensions, NuGet packages and more."""
+    low = [n.lower() for n in names]
+    if "extension.vsixmanifest" in low:
+        if "extension/package.json" in low:
+            return "VS Code extension (VSIX)", "vscode-ext"
+        return "Visual Studio extension (VSIX)", "dotnet-pkg"
+    if any(n.endswith(".nuspec") and "/" not in n for n in low):
+        return "NuGet package", "dotnet-pkg"
+    if any(n.startswith(OFFICE_FOLDERS) or n.endswith("vbaproject.bin") for n in low):
+        return "Office Open XML document", "office"
+    return "Open Packaging container", "zip"
+
+
 def classify_zip(path: str, r: TriageResult) -> None:
     try:
         with zipfile.ZipFile(path) as zf:
@@ -941,7 +962,7 @@ def classify_zip(path: str, r: TriageResult) -> None:
     elif "AppxManifest.xml" in s or "AppxMetadata/AppxBundleManifest.xml" in s:
         kind, route = "Windows app package (MSIX/APPX)", "windows-pkg"
     elif "[Content_Types].xml" in s:
-        kind, route = "Office Open XML document", "office"
+        kind, route = classify_open_packaging(names)
         if any(n.endswith("vbaProject.bin") for n in names):
             r.fingerprints.append({"name": "VBA macros present", "hint": "inspect with `olevba` (oletools) before anything else"})
     elif "META-INF/MANIFEST.MF" in s or any(n.endswith(".class") for n in names):

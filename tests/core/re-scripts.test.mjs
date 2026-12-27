@@ -1314,3 +1314,30 @@ test('triage.py folder mode tells universal Mach-O files from Java classes and l
     fs.rmSync(directory, { recursive: true, force: true });
   }
 });
+
+test('triage.py calls only Office files Office documents, not extensions, NuGet packages and other Open Packaging files (R4-SKREA2-06)', { skip: SKIP_REASON }, () => {
+  const directory = makeTempDir();
+  try {
+    const types = { '[Content_Types].xml': '<Types/>' };
+    const targets = [
+      ['code.vsix', { 'extension.vsixmanifest': '', 'extension/package.json': '{}', 'extension/out/main.js': '' }, 'vscode-ext', /VS Code extension/, /extension\/package\.json/],
+      ['studio.vsix', { 'extension.vsixmanifest': '', 'manifest.json': '{}', 'Demo.dll': 'MZ' }, 'dotnet-pkg', /Visual Studio extension/, /fresh dir.*ilspycmd/],
+      ['lib.nupkg', { 'Lib.nuspec': '', 'lib/net8.0/Lib.dll': 'MZ' }, 'dotnet-pkg', /NuGet package/, /fresh dir.*ilspycmd/],
+      ['pages.xps', { 'FixedDocSeq.fdseq': '' }, 'zip', /Open Packaging container/, /7z l/],
+      ['text.docx', { 'word/document.xml': '' }, 'office', /Office Open XML document/, /olevba/],
+      ['sheet.xlsm', { 'xl/workbook.xml': '', 'xl/vbaProject.bin': '' }, 'office', /Office Open XML document/, /olevba/],
+      ['slides.pptx', { 'ppt/presentation.xml': '' }, 'office', /Office Open XML document/, /olevba/],
+      ['drawing.vsdx', { 'visio/document.xml': '' }, 'office', /Office Open XML document/, /olevba/],
+      ['moved.docm', { 'other/document.xml': '', 'other/vbaProject.bin': '' }, 'office', /Office Open XML document/, /olevba/],
+    ];
+    for (const [name, members, route, label, step] of targets) {
+      const report = runJson(path.join(TRIAGE_SCRIPTS, 'triage.py'), [writeFile(directory, name, makeZip({ ...types, ...members })), '--no-strings']).data;
+      assert.equal(report.route_key, route, name);
+      assert.match(report.file_label, label, name);
+      assert.match(report.next_steps[0], step, name);
+      assert.equal(fingerprintNames(report).includes('VBA macros present'), Object.keys(members).some(member => member.endsWith('vbaProject.bin')), name);
+    }
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});
