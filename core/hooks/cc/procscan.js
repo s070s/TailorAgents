@@ -564,6 +564,7 @@ function withToolDescendants(targets, candidates, scope) {
 }
 
 module.exports = {
+  CONTROL_CHARACTER_PATTERN,
   HEAVY_RUN_PATTERN,
   MSYS_PATH_PATTERN,
   PROFILE_ROOT_NAME,

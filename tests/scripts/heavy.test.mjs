@@ -507,6 +507,17 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.doesNotMatch(seeing.stdout, /could not read/);
   });
 
+  // R4-SCHEAVY-03: ConvertTo-Json leaves some control characters of a command line raw, which JSON.parse refuses
+  fullTest('heavy: a control character in a command line does not hide the running job of another agent client', () => {
+    writeProfile({ heavySlots: 1, freeRamFloorGb: 0 });
+    const bell = { i: OTHER_HEAVY_PID + 20, pp: 4, n: 'node.exe', c: 'node -e "console.log(\'@\')"', t: Date.now() - HOUR_MS };
+    const listPath = writeProcessList('control-character', [bell, ...otherClientJob(HOUR_MS, true)]);
+    fs.writeFileSync(listPath, fs.readFileSync(listPath, 'utf8').replace('@', '\u0007'));
+    const result = runHeavy(['--', 'echo never'], { ...ownTemp('control-character'), HEAVY_PROCESS_LIST_FILE: listPath, HEAVY_MAX_WAIT_MS: '1500' });
+    assert.equal(result.status, NO_SLOT_EXIT_CODE, result.stdout + result.stderr);
+    assert.doesNotMatch(result.stdout, /could not read the process list/);
+  });
+
   // Runs heavy.mjs without waiting for it, so the test knows its PID.
   function startHeavy(args, extra, cwd) {
     const child = spawn(process.execPath, [HEAVY, ...args], { cwd, env: testEnvironment(extra), stdio: ['ignore', 'pipe', 'pipe'] });

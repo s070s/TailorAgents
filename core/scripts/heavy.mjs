@@ -33,7 +33,9 @@ import { StringDecoder } from 'node:string_decoder';
 import { fileURLToPath } from 'node:url';
 
 const require = createRequire(import.meta.url);
-const lib = require(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'hooks', 'cc', 'lib.js'));
+const HOOKS_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'hooks', 'cc');
+const lib = require(path.join(HOOKS_DIR, 'lib.js'));
+const { CONTROL_CHARACTER_PATTERN, UTF8_OUTPUT } = require(path.join(HOOKS_DIR, 'procscan.js'));
 
 // A number from the environment (0 included), else the fallback.
 function numberFromEnvironment(name, fallback) {
@@ -114,9 +116,12 @@ const NODE_OPTIONS_WITH_VALUE = new Set(['-r', '--require', '--import', '--loade
 const PARENT_PID_VARIABLE = 'HEAVY_PARENT_PID';
 // a lock owner liveLocks could not look up: its lock is kept, since a needless wait beats two jobs in one slot
 const OWNER_UNKNOWN = 'unknown';
-// command lines only of the programs the check reads them from, so the list stays small
+// command lines only of the programs the check reads them from, so the list stays small. In UTF-8: the console's code
+// page turns an arrow or a bullet of a command line into a control character and a curly quote into a plain one, which
+// break the JSON.
 const PROCESS_LIST_SCRIPT = [
   HELPER_MARKER,
+  UTF8_OUTPUT,
   "$list = @(Get-CimInstance Win32_Process -Property ProcessId,ParentProcessId,Name,CommandLine,CreationDate,SessionId | ForEach-Object { [pscustomobject]@{ i = $_.ProcessId; s = $_.SessionId; pp = $_.ParentProcessId; n = $_.Name; c = $(if ($_.Name -match '^(node|pwsh|powershell)\\.exe$') { $_.CommandLine } else { '' }); t = $(if ($_.CreationDate) { ([DateTimeOffset]$_.CreationDate).ToUnixTimeMilliseconds() } else { 0 }) } })",
   'ConvertTo-Json -InputObject $list -Compress',
 ].join('; ');
@@ -361,7 +366,8 @@ function readProcessList() {
   const listFile = process.env.HEAVY_PROCESS_LIST_FILE;
   const parse = text => {
     try {
-      const list = JSON.parse(text.replace(/^﻿/, ''));
+      // a command line can hold raw control characters, which JSON.parse refuses
+      const list = JSON.parse(text.replace(/^﻿/, '').replace(CONTROL_CHARACTER_PATTERN, ' '));
       return Array.isArray(list) ? list : null;
     } catch {
       return null;
