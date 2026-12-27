@@ -339,6 +339,23 @@ describeEachClient(ALL_CLIENTS, target => {
     }
   });
 
+  test('serve-static answers / with the index.html of its root, not with a file beside the root', async () => {
+    const site = makeFolder('static-sibling');
+    const root = makeFolder(path.join('static-sibling', 'out'));
+    fs.writeFileSync(path.join(site, 'out.html'), 'outside');
+    const server = await startServeStatic(root);
+    const answerOf = async (address) => { const response = await fetch(server.base + address); return [response.status, await response.text()]; };
+    try {
+      assert.deepEqual(await answerOf('/'), [404, 'not found'], 'a root without an index.html');
+      fs.writeFileSync(path.join(root, 'index.html'), 'inside');
+      fs.writeFileSync(path.join(root, 'page.html'), 'page');
+      assert.deepEqual(await answerOf('/'), [200, 'inside']);
+      assert.deepEqual(await answerOf('/page'), [200, 'page']);
+    } finally {
+      server.stop();
+    }
+  });
+
   test('wait-live refuses an interval or timeout that is not a number of seconds, at once', () => {
     const WAIT_LIVE = path.join(SAFE_DEPLOY_SCRIPTS, 'wait-live.mjs');
     for (const extra of [['--interval', '20s'], ['--interval', 'abc'], ['--timeout', '15m'], ['--interval', '0'], ['--timeout', '-5']]) {

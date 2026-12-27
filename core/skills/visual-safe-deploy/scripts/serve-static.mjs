@@ -21,7 +21,8 @@ async function handle(request, response) {
   if (urlPath === "/" && options["root-redirect"]) { response.writeHead(302, { location: String(options["root-redirect"]) }); return response.end(); }
   const path = resolve(rootPath, "." + normalize("/" + urlPath));
   if (path !== rootPath && !path.startsWith(rootPath + sep)) { response.writeHead(403); return response.end(); }
-  const hit = (await existingFile(path)) || (await existingFile(path + ".html")) || (await existingFile(join(path, "index.html")));
+  // For the root itself path + ".html" is a file beside it, outside --root.
+  const hit = (await existingFile(path)) || (path !== rootPath && await existingFile(path + ".html")) || (await existingFile(join(path, "index.html")));
   if (!hit) {
     const notFound = await existingFile(join(rootPath, "404.html"));
     response.writeHead(404, { "content-type": TYPES[".html"] });
