@@ -181,4 +181,13 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.match(text, /`pickle\.load` on files from users or network \| `json` or another data-only format/);
     assert.match(text, /allow-list in `find_class\(\)` does not make untrusted data safe/);
   });
+
+  test('tech-guides: bash.md names only the recursive ls as blocked, and ties the winpty advice to missing pseudo console support', () => {
+    const lines = readGuide(path.join('command-line', 'bash.md')).split('\n');
+    const blocked = lines.find(line => line.includes('as direct agent commands'));
+    assert.match(blocked, /blocks `find`, `wc` and `ls -R` as direct agent commands/);
+    const winpty = lines.find(line => line.includes('through `winpty`'));
+    assert.match(winpty, /pseudo console support is off/);
+    assert.match(winpty, /2\.54/);
+  });
 });

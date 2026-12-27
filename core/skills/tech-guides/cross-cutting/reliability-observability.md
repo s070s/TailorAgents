@@ -13,11 +13,10 @@ Applies to: tech-neutral; rules name the tech where specific (Python 3.12+, .NET
 - Use `AbortSignal.timeout()` for `fetch` deadlines; a timeout raises `TimeoutError`, a manual abort `AbortError`. [MDN AbortSignal.timeout][mdn-abortsignal-timeout]
 - Retry only idempotent operations (GET, PUT, DELETE, or calls protected by an idempotency key); retrying POST can repeat its side effect. [MDN Idempotent](https://developer.mozilla.org/en-US/docs/Glossary/Idempotent)
 - Retry with capped exponential backoff and jitter; immediate retries from many clients arrive together and keep the dependency down. [AWS Builders Library][aws-builders-library]
-- Cap the number of retries and retry at one layer only; retries at every layer multiply load. [AWS Builders Library][aws-builders-library]
+- Cap the number of retries and retry at one layer only; retries at every layer multiply load (five layers retrying three times: up to 243x). [AWS Builders Library][aws-builders-library]
 - Set timeouts from the downstream latency distribution; too low causes extra retries, too high wastes resources while callers wait. [AWS Builders Library][aws-builders-library]
 - Release resources in `finally`/`with`/`using`; `with lock:` releases on exceptions, a manual `acquire()` without `finally` does not. [Python threading][python-threading]
-- Dispose of objects that own unmanaged resources, such as `CancellationTokenSource`, when finished. [.NET cancellation](https://learn.microsoft.com/en-us/dotnet/standard/threading/cancellation-in-managed-threads)
-- Re-raise cancellation after cleanup instead of swallowing it. [asyncio tasks](https://docs.python.org/3/library/asyncio-task.html)
+- Disposing a `CancellationTokenSource`, and re-raising cancellation after cleanup: [concurrency](concurrency.md).
 - Store and transmit instants in UTC (or with an explicit offset); an offset is local time minus UTC, and `Z` means UTC. [RFC 3339][rfc-3339]
 - Use RFC 3339 timestamps for interchange. Per RFC 9557 (updates RFC 3339): `Z` = UTC with the local offset unknown; `+00:00` = local time is UTC; `-00:00` is deprecated, same meaning as `Z`. [RFC 9557](https://www.rfc-editor.org/rfc/rfc9557)
 - Use timezone-aware datetimes; a naive datetime has no zone, ordering (`<`) or subtracting naive with aware raises `TypeError`, while `==` silently returns False. [Python datetime][python-datetime]
@@ -37,10 +36,9 @@ Applies to: tech-neutral; rules name the tech where specific (Python 3.12+, .NET
 - Pass logging arguments lazily (`logger.info("x=%s", x)`); the message is formatted only when a record is processed, an f-string is built even if filtered out. [Python logging][python-logging]
 - Keep log handlers off the hot path and non-blocking; network logging inside an event loop stalls every task. [asyncio development][asyncio-development]
 - Limit the size of user input included in log messages. [OWASP Logging Cheat Sheet][owasp-logging-cheat-sheet]
-- Timeouts that are too low cause extra retries and load; measure the downstream latency before choosing one. [AWS Builders Library][aws-builders-library]
 
 ## Security
-- Never log passwords, access tokens, session ids, encryption keys, connection strings, card or bank data, or sensitive personal data; remove, mask, hash or encrypt them. [OWASP Logging Cheat Sheet][owasp-logging-cheat-sheet]
+- Never log secrets, session ids, card or bank data, or sensitive personal data; the full list and what to do with them: [security](security.md).
 - Writing sensitive information to a log file is a weakness in its own right. [CWE-532](https://cwe.mitre.org/data/definitions/532.html)
 - Strip or encode carriage returns, line feeds and delimiters from logged event data to prevent log injection. [OWASP Logging Cheat Sheet][owasp-logging-cheat-sheet]
 - Prefer structured formats such as JSON for logs, and encode data for the output format. [OWASP Logging Cheat Sheet][owasp-logging-cheat-sheet]

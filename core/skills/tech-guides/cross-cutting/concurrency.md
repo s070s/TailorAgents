@@ -80,7 +80,7 @@ Applies to: tech-neutral; rules name the tech where specific (Java Memory Model 
 - Functional: a client that retries after a timeout cannot know whether the first attempt succeeded; the server must dedupe by a client-supplied key. [MDN Idempotent][mdn-idempotent]
 - Functional: once a work item is queued to the .NET thread pool it cannot be cancelled; check the token inside the item. [.NET ThreadPool][net-threadpool]
 - Functional: `Dispose` of a cancellation registration while holding a lock that its callback waits on can deadlock. [.NET cancellation][net-cancellation]
-- Non-functional: retries at every layer multiply (five layers retrying three times can multiply load 243x); retry at one point in the stack. [AWS Builders Library][aws-builders-library]
+- Non-functional: retries at every layer multiply load; retry at one layer only: [reliability and observability](reliability-observability.md).
 - Non-functional: Node.js unhandled rejections and `uncaughtException`: [reliability and observability](reliability-observability.md).
 - Non-functional: signal handlers need the asyncio loop in the main thread. [asyncio development][asyncio-development]
 - UX/UI: blocking work on an event-loop thread delays every other task, which users see as a frozen interface or stalled responses. [asyncio development][asyncio-development]

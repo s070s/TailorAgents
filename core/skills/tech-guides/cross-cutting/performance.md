@@ -29,8 +29,7 @@ Applies to: tech-neutral; rules name the tech where they are specific (.NET 8+, 
 - A cache must be invalidated when the underlying data changes; HTTP caches invalidate the target URI after a successful unsafe method (POST, PUT, DELETE). [RFC 9111 section 4.4][rfc-9111-section-2-4-1]
 - To avoid every client waiting on revalidation at expiry, serve stale content for a bounded window while refreshing in the background (`stale-while-revalidate`). [RFC 5861][rfc-5861]
 - To survive origin failures, allow bounded stale responses on errors (`stale-if-error`); the bound must exist or stale data is served forever. [RFC 5861][rfc-5861]
-- Do not log or profile with network I/O on the hot path of an event loop; a blocking log handler stalls every task. [asyncio development][asyncio-development]
-- Offload CPU-bound work from an event-loop thread to an executor or process pool; the loop cannot serve other tasks meanwhile. [asyncio development][asyncio-development]
+- Blocking or CPU-bound work on an event-loop thread: [concurrency](concurrency.md); log handlers on it: [reliability and observability](reliability-observability.md).
 
 ## Security
 - Bound work done per request (page size, result limits, timeouts); unbounded queries and loops let one caller exhaust memory or CPU. [EF Core efficient querying][ef-core-efficient-querying]
@@ -77,7 +76,7 @@ Applies to: tech-neutral; rules name the tech where they are specific (.NET 8+, 
 - Profilers: `python -m cProfile`, Chrome DevTools Performance panel, the runtime's own sampler; capture before and after.
 - Query checks: log executed SQL and read the plan for every changed query. [EF Core efficient querying][ef-core-efficient-querying]
 - Cache checks: a test that writes, reads and asserts the new value, plus one with differing `Vary` inputs. [RFC 9111][rfc-9111-section-2-4-1]
-- Async checks: Python `asyncio.run(main(), debug=True)` logs callbacks slower than 100 ms. [asyncio development][asyncio-development]
+- Async checks: Python `asyncio.run(main(), debug=True)` logs callbacks slower than 100 ms. [asyncio development](https://docs.python.org/3/library/asyncio-dev.html)
 
 [hyperfine]: https://github.com/sharkdp/hyperfine
 [benchmarkdotnet]: https://benchmarkdotnet.org/articles/guides/good-practices.html
@@ -89,4 +88,3 @@ Applies to: tech-neutral; rules name the tech where they are specific (.NET 8+, 
 [httpclient-guidelines]: https://learn.microsoft.com/en-us/dotnet/fundamentals/networking/http/httpclient-guidelines
 [rfc-9111-section-2-4-1]: https://www.rfc-editor.org/rfc/rfc9111
 [rfc-5861]: https://www.rfc-editor.org/rfc/rfc5861
-[asyncio-development]: https://docs.python.org/3/library/asyncio-dev.html

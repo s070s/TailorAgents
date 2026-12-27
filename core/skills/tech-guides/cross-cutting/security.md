@@ -40,7 +40,7 @@ Applies to: OWASP Cheat Sheet Series (checked 2026-11), RFC 8725, MDN CORS guide
 ### Secrets and cryptography
 - Keep secrets out of source, config files, images and Docker `ENV`/`ARG`; inject them at runtime from a secrets manager or mounted file. Anything committed must be treated as leaked. [OWASP Secrets Management][owasp-secrets-management]
 - Rotate secrets, scope each to the identities that need it, and use short-lived credentials in CI/CD; pipeline output must not print them. A restart does not revoke a stolen secret. [OWASP Secrets Management][owasp-secrets-management]
-- Never log passwords, access tokens, keys, session ids, connection strings or card data; mask or hash them. Logs are widely readable. [OWASP Logging][owasp-logging]
+- Never log passwords, access tokens, keys, session ids, connection strings, card or bank data, or sensitive personal data; remove, mask, hash or encrypt them. Logs are widely readable. [OWASP Logging][owasp-logging]
 - Do not build your own cryptography; use AES (128-bit minimum, 256 preferred) in an authenticated mode (GCM) and RSA with OAEP, at least 2048 bits. Home-made schemes and ECB leak structure. [OWASP Cryptographic Storage][owasp-cryptographic-storage]
 - Generate keys, IVs, session ids and reset tokens with a CSPRNG (`secrets`, `crypto.randomBytes`); general PRNGs and version-1 UUIDs are predictable. [OWASP Cryptographic Storage][owasp-cryptographic-storage]
 - Never reuse an IV or nonce with the same key, and stay within the mode's message-size and operation limits. Reuse in GCM breaks confidentiality and integrity. [OWASP Cryptographic Storage][owasp-cryptographic-storage]
