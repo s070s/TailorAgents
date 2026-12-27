@@ -6536,8 +6536,12 @@ function candidateOutputs(body, context, dialect) {
   if (tokens.length === 0 || tokens.some(token => token.type !== 'word')) return null;
   if (dialect === 'powershell' && tokens.length === 1) return candidateTexts(tokens[0], context, dialect);
   const [command, ...args] = tokens;
-  const name = commandName(command.value);
-  if (command.refs.length > 0 || !SHELL_TEXT_PRODUCERS.has(name)) return null;
+  return command.refs.length > 0 ? null : candidateLines(commandName(command.value), args, context, dialect);
+}
+
+// What echo or printf may print with the candidates of its arguments; null for any other command.
+function candidateLines(name, args, context, dialect) {
+  if (!SHELL_TEXT_PRODUCERS.has(name)) return null;
   let lines = [[]];
   for (const token of args) {
     const texts = partTexts(token, context, dialect);
@@ -6564,6 +6568,22 @@ function withLastOutput(command, context) {
   if (!command.lastGroupJoins || !last) return { ...command, words: [...words, { ...lastGroup, candidates: outputs, candidatesOf: lastGroup }] };
   const joined = { ...last, candidates: appendedTexts(partTexts(last, context, 'posix'), outputs), candidatesOf: lastGroup };
   return { ...command, words: [...words.slice(0, -1), joined] };
+}
+
+// echo "$f" | xargs cat: the xargs command with the texts its input may be as words (or put in for the -I string).
+function withCandidateInput(command, context) {
+  const { xargsSource } = command;
+  if (!xargsSource) return command;
+  const { producer, words, start, replace } = xargsSource;
+  const producerStart = commandStart(producer.words.map(token => token.value), null, context.dialect);
+  const [name, ...args] = producer.words.slice(producerStart);
+  const texts = name && args.some(token => token.candidates) ? candidateLines(commandName(name.value), args, context, context.dialect) : null;
+  if (texts === null) return command;
+  const input = { type: 'word', quoted: false, refs: [{ quoted: false }], unresolved: true };
+  if (replace === null) return { ...command, words: [...words, { ...input, value: XARGS_INPUT_WORD, candidates: texts }] };
+  const putIn = token => (texts === TOO_MANY_CANDIDATES ? texts : texts.map(text => token.value.split(replace).join(text.trim())));
+  return { ...command, words: words.map((token, position) => (position <= start || !token.value.includes(replace) ? token
+    : { ...token, candidates: putIn(token), candidatesOf: { ...token, refs: [] } })) };
 }
 
 // The candidate texts of a word that is a value: the word itself when nothing in it is unknown, [] when the hook
@@ -6800,7 +6820,7 @@ function mayBeRefused(text, name, context, directories) {
 // its text of the same number, so words with the same variable agree.
 function checkCandidateReadings(expanded, context) {
   if (context.dialect === 'cmd') return;
-  const command = withLastOutput(expanded, context);
+  const command = withCandidateInput(withLastOutput(expanded, context), context);
   const redirects = command.redirectTokens.map(token => fileCandidates(token, context));
   const inputs = command.inputTokens.map(token => fileCandidates(token, context));
   if (!command.words.some(token => token.candidates) && ![...redirects, ...inputs].some(Boolean)) return;
@@ -7951,7 +7971,11 @@ function withXargsInput(command, commands, index, dialect) {
   const producer = leftIndex >= 0 && continuesPipeline(command) && !readsFile ? commands[leftIndex] : null;
   const text = producer ? producerScriptText(producer, dialect) : null;
   const replace = xargsReplaceString(flags);
-  if (text === null) return { ...withUnknownXargsInput(command, start, replace), xargsInputUnknown: true };
+  if (text === null) {
+    // (withCandidateInput reads the producer again with the candidates of its variables)
+    const xargsSource = producer && { producer, words: command.words, start, replace };
+    return { ...withUnknownXargsInput(command, start, replace), xargsInputUnknown: true, xargsSource };
+  }
   const input = text.trim();
   if (replace !== null) {
     return { ...command, words: command.words.map((token, position) => (position <= start ? token

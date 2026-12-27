@@ -2790,5 +2790,10 @@
   { "tool": "Bash", "command": "git diff \"${BASE:-origin/main}\"", "expect": 0 },
   { "tool": "Bash", "command": "git checkout \"${B:-main}\"", "expect": 0 },
   { "tool": "Bash", "command": "PORT=\"${PORT:-3000}\" node a.js", "expect": 0 },
-  { "tool": "Bash", "command": "D=\"${NO_SUCH_DIR:-$HOME/@@CONFIG_REL@@}\"; node \"$D/scripts/workflow.mjs\" --config-dir \"$D\" list", "expect": 0 }
+  { "tool": "Bash", "command": "D=\"${NO_SUCH_DIR:-$HOME/@@CONFIG_REL@@}\"; node \"$D/scripts/workflow.mjs\" --config-dir \"$D\" list", "expect": 0 },
+  { "tool": "Bash", "command": "if a; then f=.env; fi; echo \"$f\" | xargs cat", "expect": 2, "reason": "never read secrets from the shell" },
+  { "tool": "Bash", "command": "if a; then f=.env; fi; echo \"$f\" | xargs -I{} cat {}", "expect": 2, "reason": "never read secrets from the shell" },
+  { "tool": "Bash", "command": "fs=(a.txt .env); printf '%s\n' \"${fs[@]}\" | xargs cat", "expect": 2, "reason": "never read secrets from the shell" },
+  { "tool": "Bash", "command": "if a; then f=.env; fi; echo \"$f\" | xargs ls -l", "expect": 0 },
+  { "tool": "Bash", "command": "fs=(a.txt b.txt); printf '%s\n' \"${fs[@]}\" | xargs cat", "expect": 0 }
 ]
