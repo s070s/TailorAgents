@@ -458,6 +458,35 @@ test('sync claude: keeps the recorded secret names this PC does not hold, with t
   assert.match(result.output, /settings\.meta\.json still names 4 secret value\(s\) this PC does not hold.*: MY_API_KEY, /);
 });
 
+// A PC that chose a plugin of a private marketplace and has not added the marketplace yet: install.ps1 wrote the plugin into
+// settings.json, left the marketplace without its address out, and could not install the plugin.
+for (const [place, id] of [['in', 'tool-b@private'], ['outside', 'tool@private']]) {
+  test(`sync claude: a chosen plugin ${place} the inventory that waits for its private marketplace keeps the marketplace and its secret names`, { skip: noPwsh }, () => {
+    const scratch = newCase();
+    const privateSource = { source: { source: 'git' } };
+    const market = { source: { source: 'github', repo: 'owner/market' } };
+    writeLeanPcCase(scratch, { enabledPlugins: { 'tool-a@market': true, [id]: true }, extraKnownMarketplaces: { private: privateSource, unused: privateSource, market } },
+      { marketplaces: [], plugins: [{ id, scope: 'user', enabled: true }] });
+    writeJson(path.join(scratch.configDir, 'skills', 'fresh-pc-setup', 'inventory.json'), { plugins: ['tool-a@market', 'tool-b@private'].map(name => ({ id: name, tier: 'optional' })) });
+    const metaPath = path.join(scratch.repoFiles, 'settings.meta.json');
+    writeJson(metaPath, {
+      secretEnvKeys: [],
+      secretSettingKeys: ['extraKnownMarketplaces.private.source.url', 'extraKnownMarketplaces.unused.source.url'],
+      secretPluginKeys: ['marketplaces.private.url', 'marketplaces.unused.url'],
+    });
+    writeSelection(scratch, ['tool-a', id.split('@')[0]]);
+    writeLiveSettings(scratch, { enabledPlugins: { 'tool-a@market': true, [id]: true }, extraKnownMarketplaces: { market } });
+    const result = runSync(scratch);
+    assert.equal(result.status, 0, result.output);
+    const settings = readJson(path.join(scratch.repoFiles, 'settings.json'));
+    assert.deepEqual(settings.enabledPlugins, { 'tool-a@market': true, [id]: true });
+    assert.deepEqual(settings.extraKnownMarketplaces, { private: privateSource, market });
+    const meta = readJson(metaPath);
+    assert.deepEqual(meta.secretSettingKeys, ['extraKnownMarketplaces.private.source.url']);
+    assert.deepEqual(meta.secretPluginKeys, ['marketplaces.private.url']);
+  });
+}
+
 test('sync claude: exports only user-scope plugins, one entry each, and no folder path of this PC', { skip: noPwsh }, () => {
   const scratch = newCase();
   const homeForward = scratch.layout.home.replace(/\\/g, '/');
