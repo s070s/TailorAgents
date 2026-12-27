@@ -196,19 +196,20 @@ describeEachClient(ALL_CLIENTS, target => {
   // it and prints the given lines.
   // logCalls false for pwsh: its arguments hold a script that a .cmd file cannot echo safely. onlyFor: the subcommand the
   // output and the exit code belong to; the tool's other ones print nothing and exit 0.
-  function writeFakeTool(folder, name, { output = [], exitCode = 0, logCalls = true, onlyFor } = {}) {
+  // hangs: after its output the tool goes on for 20 seconds.
+  function writeFakeTool(folder, name, { output = [], exitCode = 0, logCalls = true, onlyFor, hangs = false } = {}) {
     if (process.platform === 'win32') {
       const only = onlyFor ? `if not "%~1"=="${onlyFor}" exit /b 0\r\n` : '';
       const echoes = only + output.map(line => `echo ${line.replaceAll('%', '%%')}`).join('\r\n');
       const logLine = logCalls ? `echo %*>>"%~dp0calls-${name}.txt"\r\ncd>>"%~dp0cwd-${name}.txt"\r\n` : '';
-      fs.writeFileSync(path.join(folder, `${name}.cmd`), `@echo off\r\n${logLine}${echoes}\r\nexit /b ${exitCode}\r\n`);
+      fs.writeFileSync(path.join(folder, `${name}.cmd`), `@echo off\r\n${logLine}${echoes}\r\n${hangs ? 'ping -n 20 127.0.0.1 >nul\r\n' : ''}exit /b ${exitCode}\r\n`);
       return;
     }
     const only = onlyFor ? `[ "$1" = '${onlyFor}' ] || exit 0\n` : '';
     const echoes = only + output.map(line => `echo '${line}'`).join('\n');
     const logLine = logCalls ? `echo "$@" >> "$(dirname "$0")/calls-${name}.txt"\npwd >> "$(dirname "$0")/cwd-${name}.txt"\n` : '';
     const stub = path.join(folder, name);
-    fs.writeFileSync(stub, `#!/bin/sh\n${logLine}${echoes}\nexit ${exitCode}\n`);
+    fs.writeFileSync(stub, `#!/bin/sh\n${logLine}${echoes}\n${hangs ? 'exec sleep 20\n' : ''}exit ${exitCode}\n`);
     fs.chmodSync(stub, 0o755);
   }
 
@@ -237,9 +238,9 @@ describeEachClient(ALL_CLIENTS, target => {
       fs.mkdirSync(path.dirname(path.join(repo, name)), { recursive: true });
       fs.writeFileSync(path.join(repo, name), text);
     }
-    const edit = (file, sessionId = 'fake-tools-test') => {
+    const edit = (file, sessionId = 'fake-tools-test', changes = {}) => {
       const input = JSON.stringify({ tool_input: { file_path: path.join(repo, file), old_string: 'a', new_string: 'b' }, session_id: sessionId });
-      const environment = hookEnvironment(HOOK_TEMP, { PATH: `${toolsFolder}${path.delimiter}${process.env.PATH}` });
+      const environment = hookEnvironment(HOOK_TEMP, { PATH: `${toolsFolder}${path.delimiter}${process.env.PATH}`, ...changes });
       return spawnSync(process.execPath, [HOOK], { input, encoding: 'utf8', timeout: RUN_TIMEOUT_MS, env: environment, cwd: repo });
     };
     return { repo, toolsFolder, edit };
@@ -603,5 +604,20 @@ describeEachClient(ALL_CLIENTS, target => {
     const failed = formatted.edit('a.md');
     assert.equal(failed.status, 2);
     assert.match(failed.stderr, /prettier\S* failed on .*a\.md \(exit 1\):\nsyntax problem/);
+  });
+
+  test('post-edit-write says that a tool did not check the file when it hangs or no time is left, and does not call that a failure', () => {
+    const project = projectWithFakeTools({ '.prettierrc': '{}\n', 'a.md': 'a\n' }, {});
+    const binFolder = path.join(project.repo, 'node_modules', '.bin');
+    fs.mkdirSync(binFolder, { recursive: true });
+    writeFakeTool(binFolder, 'prettier', { hangs: true });
+    const assertNotChecked = result => {
+      assert.equal(result.status, 0, result.stderr);
+      assert.match(contextOf(result), /^prettier\S* not checked \(timeout\) on .*a\.md$/);
+    };
+    assertNotChecked(project.edit('a.md', 'no-time-left', { AGENT_HOOK_DEADLINE_MS: String(Date.now()) }));
+    assert.deepEqual(callsOf(binFolder, 'prettier'), [], 'not started without time');
+    // the hook keeps 2 seconds of the deadline for itself
+    assertNotChecked(project.edit('a.md', 'tool-hangs', { AGENT_HOOK_DEADLINE_MS: String(Date.now() + 3500) }));
   });
 });
