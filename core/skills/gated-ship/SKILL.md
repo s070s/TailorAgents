@@ -64,6 +64,8 @@ whether you may push after green checks; known flaky CI errors (or none). Write 
      nested, it runs in the outer job's slot (the inner `--gate` only matters when a step runs outside the outer job), and the second run of an unchanged commit reprints the pass.
    - Environment variables (BASE_URL, E2E_SITES_DIR, TEMP/TMP, the temp secrets path): set them in the shell that
      launches the script; commands run in cmd.exe on Windows, so no `VAR=x cmd` inside `--chain` (`reference.md`).
+   - Each chain part runs in its own shell in `--repo`: a profile chain with a `cd` or `set` part (`cd web && npm test`) goes
+     in as one `--step "cd web && npm test"`; as `--chain` it is refused.
    - An e2e command that repeats itself (e.g. its own `--runs 2`) gets `--runs 1`, or it runs N×N times.
    - `--dry-run` runs every check without pushing (no go yet, or the user wants to look first). It merges nothing
      and skips step 6, because CI runs only after a push; the report says both ("no merge, no push, CI not watched:

@@ -222,6 +222,34 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.ok(seconds < 15, `the step waited ${seconds}s for the pipes`);
   });
 
+  // R4-SCLAND-02: every check has a shell of its own, so a cd or set in one does not reach the next.
+  test('a check that only changes its own shell is refused with the --step form, which runs in that folder', () => {
+    const fixture = makeFixture();
+    const originBefore = git(fixture.origin, 'rev-parse', 'main');
+    fs.mkdirSync(path.join(fixture.work, 'web'));
+    fs.writeFileSync(path.join(fixture.work, 'check.mjs'), 'process.exit(0);\n');
+    fs.writeFileSync(path.join(fixture.work, 'web', 'check.mjs'), 'process.exit(5);\n');
+    for (const lost of ['cd web', 'cd "a && b"', 'CD /d web', 'cd..', 'cd\\web', 'chdir web', 'pushd web', 'popd', 'set CI=1', 'set "CI=1"', 'export CI=1', 'CI=1', 'A=1 B="x y"', '. ./env.sh', 'source env.sh']) {
+      const run = gatedPush(fixture, ['--chain', `${lost} && node check.mjs`]);
+      assert.equal(run.status, 2, `${lost}: ${run.stdout}${run.stderr}`);
+      assert.ok(run.stderr.includes(`--step "${lost} && <command>"`), run.stderr);
+      assert.doesNotMatch(run.stdout, /^(PASS|FAIL)/m);
+    }
+    const inWeb = gatedPush(fixture, ['--step', 'cd web && node check.mjs']);
+    assert.equal(inWeb.status, STEP_FAILED_EXIT_CODE, inWeb.stdout + inWeb.stderr);
+    assert.match(inWeb.summary.reason, /^step failed: cd web && node check\.mjs/);
+    assert.equal(git(fixture.origin, 'rev-parse', 'main'), originBefore);
+  });
+
+  test('a check that starts like a shell change but runs a program is not refused', () => {
+    const fixture = makeFixture();
+    for (const step of ['cd web; node check.mjs', 'cd web || node check.mjs', 'set-version.cmd', 'export-docs', './check.sh', 'source/build.sh', 'settings check', 'cdk synth', 'CI=1 node check.mjs']) {
+      // the second check is never reached or fails: what counts is that the script went past its refusals (exit 1, not 2)
+      const run = gatedPush(fixture, ['--dry-run', '--step', FAILING_STEP, '--step', step]);
+      assert.equal(run.status, STEP_FAILED_EXIT_CODE, `${step}: ${run.stdout}${run.stderr}`);
+    }
+  });
+
   // R4-SCLAND-01
   test('an option the script does not know is refused before anything runs', () => {
     const fixture = makeFixture();

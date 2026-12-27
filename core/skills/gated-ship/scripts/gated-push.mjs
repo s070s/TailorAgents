@@ -6,6 +6,8 @@
 //   node gated-push.mjs --repo <path> --from-log <file> [--remote origin] [--branch main]
 // --chain is split on "&&" outside quotes so each command is reported separately; --step adds more commands after it.
 // A step with a pipe is refused (exit 2): its exit code would be that of the last command, so a failing suite would pass.
+// Each command runs in a shell of its own, in --repo. One that only changes its shell (cd web, set CI=1) is refused (exit 2):
+// the next one would run without it, e.g. the tests of the repo root instead of web's. Write --step "cd web && npm test".
 // At least one check is required: with none the script refuses (exit 2) instead of pushing an untested commit.
 // Commands run through the platform shell (cmd.exe on Windows, /bin/sh elsewhere); environment variables pass through.
 // --dry-run runs every check but does not push. --from-log pushes without rerunning the checks, only when that log's
@@ -74,6 +76,18 @@ function hasPipe(command) {
     index++;
   }
   return false;
+}
+
+// Whether the command is a single one that only changes the shell it runs in: a cd, pushd, set, export, sourced file or bare
+// VAR=x, in the forms of cmd.exe and /bin/sh. Quoted text is cut first, so a separator inside it does not count.
+const SHELL_STATE_ONLY = new RegExp([
+  String.raw`^(?:cd|chdir)(?:$|[\s\\]|\.\.|/d\s)`, // cmd.exe also takes cd.. and cd\web without a space
+  String.raw`^(?:pushd|popd|set|setlocal|export|unset|source|\.)(?:$|\s)`,
+  String.raw`^\w+=\S*(?:\s+\w+=\S*)*$`,
+].join("|"), "i");
+function changesOnlyItsShell(command) {
+  const unquoted = command.replace(/"[^"]*"|'[^']*'/g, "q");
+  return !/[;&|\n]/.test(unquoted) && SHELL_STATE_ONLY.test(unquoted);
 }
 
 function git(repo, args, extra = {}) {
@@ -202,6 +216,8 @@ if (!options["from-log"] && !steps.length) { console.error("no checks given (--c
 if (options.e2e && !(Number.isInteger(e2eRuns) && e2eRuns >= 1)) { console.error("--runs must be an integer >= 1"); process.exit(2); }
 const piped = [...steps, options.e2e ?? ""].find(hasPipe);
 if (piped) { console.error(`a check with a pipe is refused, its exit code is that of the last command: ${piped} (leave out "| tail": a failed step's last lines are printed anyway)`); process.exit(2); }
+const lost = steps.find(changesOnlyItsShell);
+if (lost) { console.error(`a check that only changes its own shell is refused, the next check would run without it: ${lost} (put it in one check with its command: --step "${lost} && <command>")`); process.exit(2); }
 const stepTimeoutMinutes = Number(options["step-timeout"] ?? DEFAULT_STEP_TIMEOUT_MINUTES);
 if (!(stepTimeoutMinutes > 0)) { console.error("--step-timeout must be a positive number of minutes"); process.exit(2); }
 const stepTimeoutMs = stepTimeoutMinutes * 60_000;
