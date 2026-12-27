@@ -1,7 +1,7 @@
 // Checks the helper scripts of the skills that can run without a browser or a network: the browser launch options
 // (TEMP/TMP of the browser and, while it launches, of this process), the Chrome candidates, the sitemap reader, the
 // page-compare (the comparison, and real pages), serve-static, wait-live, repo-fingerprint, contrast-scan and heading-outline (real pages), text_health.py,
-// the programs tailor-cv relies on, the domains in the evals, gdrive_tree.py's title sanitizing and listing,
+// the programs tailor-cv relies on, where terminator-desktop's MCP server comes from, the domains in the evals, gdrive_tree.py's title sanitizing and listing,
 // verdict.sh's 0-test failure and repeat_run.sh's stop of noise copies with their children, in a
 // scratch folder. Tests that need python or a POSIX bash skip with a reason when it is missing.
 // It runs against the scratch render of every client (tests/support/rendered-clients.mjs).
@@ -796,6 +796,15 @@ describeEachClient(ALL_CLIENTS, target => {
     const used = [...new Set(skill.match(/\bpdf(?:totext|info|toppm|fonts)\b/g))];
     assert.ok(used.length >= 3, `found ${used.join(', ')}`);
     assert.deepEqual(used.filter((program) => !inputs.includes(`\`${program}\``)), []);
+  });
+
+  // ---- terminator-desktop --------------------------------------------------------------------------------------------
+
+  // The installer never adds this MCP server, so a session without its tools must learn where the add command is.
+  test('terminator-desktop: names the skill that has this client\'s command to add its MCP server', () => {
+    const readSkill = (name) => fs.readFileSync(path.join(SKILLS_DIR, name, 'SKILL.md'), 'utf8');
+    assert.match(readSkill('terminator-desktop'), /skill fresh-pc-setup/);
+    assert.match(readSkill('fresh-pc-setup'), /\bterminator-mcp-agent@\d/);
   });
 
   // ---- text_health.py ---------------------------------------------------------------------------------------------
