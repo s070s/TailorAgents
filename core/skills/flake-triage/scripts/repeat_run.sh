@@ -60,8 +60,10 @@ kill_tree() {
 
 pids=()
 stop_noise() { for p in "${pids[@]+"${pids[@]}"}"; do kill_tree "$p"; done; }
-# Ctrl+C or a TERM signal stops the noise copies too, instead of leaving them to run until their own timeout.
-trap 'stop_noise; exit 130' INT TERM
+# Ctrl+C or a TERM signal stops the measured run and the noise at once. Bash holds a trap back while a foreground
+# command runs, so the measured run is a background job and the script waits for it.
+measured=""; log=""
+trap '[ -n "$measured" ] && kill_tree "$measured"; stop_noise; wait 2> /dev/null; [ -n "$log" ] && rm -f "$log".copy* "$log.verdict"; exit 130' INT TERM
 
 for i in $(seq 1 "$n"); do
   pids=()
@@ -77,7 +79,9 @@ for i in $(seq 1 "$n"); do
     ( end=$((SECONDS + noise_backstop)); while [ "$SECONDS" -lt "$end" ]; do :; done ) < /dev/null > /dev/null 2>&1 &
     pids+=($!)
   done
-  line=$(bash "$verdict" -t "$t" ${err:+-e "$err"} "${judge[@]+"${judge[@]}"}" -l "$log" -- "$@"); rc=$?
+  bash "$verdict" -t "$t" ${err:+-e "$err"} "${judge[@]+"${judge[@]}"}" -l "$log" -- "$@" > "$log.verdict" &
+  measured=$!; wait "$measured"; rc=$?; measured=""
+  line=$(< "$log.verdict")
   took=$((${EPOCHREALTIME//[!0-9]/} - started)); warnings=""
   for copy in $(seq 1 "$noise"); do
     read -r copy_rc copy_end 2> /dev/null < "$log.copy$copy" || continue # still running
@@ -91,7 +95,7 @@ for i in $(seq 1 "$n"); do
     fi
   done
   stop_noise; wait 2>/dev/null
-  rm -f "$log".copy*
+  rm -f "$log".copy* "$log.verdict"
   [ $rc -eq 2 ] && exit 2 # verdict.sh refused its options and said why: no run would be judged
   [ $rc -eq 0 ] && pass=$((pass+1))
   echo "run $i/$n: $line"

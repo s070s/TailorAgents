@@ -13,8 +13,8 @@
 # over at once when that pid is gone; a waiting run says who holds it every 30 s.
 # Output: one line per key "<key> rc=<exit> err=<error-marker lines> t=<s>" and a final "DONE <green>/<keys> green", which is
 # printed too. rc=missing = no result: the run of that key was killed, or never started because another one was.
-# Exit: 0 every key green | 1 a key is red or has no result | 2 nothing ran: main checkout refused, or
-# <outfile> is no regular file that can be written (it is read back for the count).
+# Exit: 0 every key green | 1 a key is red or has no result | 2 nothing ran: main checkout refused, VERDICT_ERROR_RE
+# is no valid pattern, or <outfile> is no regular file that can be written (it is read back for the count).
 # Green = rc=0 and err=0. Error markers: VERDICT_ERROR_RE (empty = none). Timeout per run: RUN_TIMEOUT (300).
 set -uo pipefail
 wt=${1:?worktree}; P=${2:?parallel}; out=${3:?outfile}; tmpl=${4:?command template}; shift 4
@@ -29,6 +29,8 @@ is_main_checkout() {
 if [ -z "${PAR_ALLOW_MAIN:-}" ] && is_main_checkout; then
   echo "par_run: refusing the main checkout ($wt): pass a linked worktree (PAR_ALLOW_MAIN=1 overrides, for example for a separate clone)" >&2; exit 2
 fi
+printf '' | grep -qE -- "${VERDICT_ERROR_RE:-}"
+[ $? -lt 2 ] || { echo "par_run: VERDICT_ERROR_RE is not a valid regular expression: /$VERDICT_ERROR_RE/" >&2; exit 2; }
 tmp=${TMPDIR:-/tmp/{{agents:temp-name}}}
 . "$(dirname "${BASH_SOURCE[0]}")/lock.sh"
 logd=$tmp/par_run_logs/$(basename "$wt"); mkdir -p "$logd" "$tmp/par_run_locks"

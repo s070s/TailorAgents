@@ -24,6 +24,7 @@ describeEachClient(ALL_CLIENTS, target => {
   const GDRIVE_TREE_DIR = path.join(SKILLS_DIR, 'licensed-asset-sourcing', 'scripts');
   const VERDICT = path.join(SKILLS_DIR, 'gate-and-ci-verdict', 'scripts', 'verdict.sh');
   const REPEAT_RUN = path.join(SKILLS_DIR, 'flake-triage', 'scripts', 'repeat_run.sh');
+  const PAR_RUN = path.join(SKILLS_DIR, 'worktree-item-pipeline', 'scripts', 'par_run.sh').replaceAll('\\', '/');
   const RUN_TIMEOUT_MS = 60000;
   // The sleeper must start (bash, then node) and record its pid before this limit stops the run; the run always lasts
   // the whole limit, so it is sized for a cold, loaded PC (several seconds per process start), not for a desktop.
@@ -1296,6 +1297,36 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.ok(Date.now() - started < 45000, 'the run ended without waiting for the 60 s sleepers');
   });
 
+  // R4-SKOPT-12: bash holds a trap back while a foreground command runs, so the measured run went on to its own end.
+  test('repeat_run.sh ends the measured run, its copies and its loops at once on TERM and on Ctrl+C', (t) => {
+    if (!bashPath) return t.skip('bash is not available');
+    for (const signal of ['TERM', 'INT']) {
+      const folder = makeFolder(`stopped-${signal}`).replaceAll('\\', '/');
+      fs.mkdirSync(`${folder}/pids`);
+      // The test's own shell sends the signal and looks at the pids: node cannot do either in Git Bash on Windows.
+      // set -m: without job control a background job ignores Ctrl+C.
+      fs.writeFileSync(`${folder}/drive.sh`, [
+        'set -m',
+        `bash "${REPEAT_RUN.replaceAll('\\', '/')}" 2 -L 1 -P 1 -- bash -c 'touch "$0/$$"; exec sleep 40' "${folder}/pids" > "${folder}/out.txt" 2>&1 &`,
+        'script=$!',
+        `for _ in $(seq 100); do [ "$(ls "${folder}/pids" | wc -l)" -ge 2 ] && break; sleep 0.2; done`,
+        'sent=$SECONDS',
+        `kill -${signal} "$script"; wait "$script"`,
+        'echo "exit=$? seconds=$((SECONDS - sent))"',
+        'sleep 1; left=0',
+        `for pid in $(ls "${folder}/pids"); do kill -0 "$pid" 2> /dev/null && { left=$((left + 1)); kill "$pid"; }; done`,
+        `echo "started=$(ls "${folder}/pids" | wc -l) left=$left"`,
+      ].join('\n'));
+      const result = run(bashPath, [`${folder}/drive.sh`], { env: { ...process.env, TMPDIR: folder } });
+      const [, code, seconds] = /exit=(\d+) seconds=(\d+)/.exec(result.stdout) ?? [];
+      assert.equal(code, '130', `${signal}: ${result.stdout}${result.stderr}`);
+      assert.ok(Number(seconds) < 15, `${signal}: the script ended ${seconds} s after the signal, the run lasts 40 s`);
+      assert.match(result.stdout, /started=2 left=0/, signal);
+      assert.doesNotMatch(fs.readFileSync(`${folder}/out.txt`, 'utf8'), /run \d|PASS/, `${signal}: no result of a stopped run`);
+      assert.deepEqual(fs.readdirSync(folder).filter((name) => /\.(copy\d+|verdict)$/.test(name)), [], signal);
+    }
+  });
+
   function repeatRun(args, env = {}) {
     const { VERDICT_SH, VERDICT_ERROR_RE, NODE_TEST_CONTEXT, ...clean } = process.env;
     return run(bashPath, [REPEAT_RUN, ...args], { env: { ...clean, TMPDIR: scratchDir, ...env } });
@@ -1425,7 +1456,8 @@ describeEachClient(ALL_CLIENTS, target => {
   });
 
   // R4-SKGATE-02: grep's exit code 2 (bad pattern) was read as "no match", so a typing mistake turned the check off.
-  test('verdict.sh and repeat_run.sh stop with exit 2 at a pattern that is not a valid regular expression, before the command runs', (t) => {
+  // R4-SWFAIL-12: par_run.sh has its own copy of the check.
+  test('verdict.sh, repeat_run.sh and par_run.sh stop with exit 2 at a pattern that is not a valid regular expression, before the command runs', (t) => {
     if (!bashPath) return t.skip('bash is not available');
     const mark = path.join(makeFolder('bad-pattern'), 'ran').replaceAll('\\', '/');
     const { VERDICT_SH, VERDICT_ERROR_RE, ...clean } = process.env;
@@ -1434,6 +1466,8 @@ describeEachClient(ALL_CLIENTS, target => {
       judged([VERDICT, '-e', 'debug>|(']), judged([VERDICT, '-p', 'debug>|(']), judged([VERDICT], { VERDICT_ERROR_RE: 'debug>|(' }),
       judged([REPEAT_RUN, '3', '-p', 'debug>|(']), judged([REPEAT_RUN, '3'], { VERDICT_ERROR_RE: 'debug>|(' }),
     ];
+    const folder = path.dirname(mark);
+    cases.push(run(bashPath, [PAR_RUN, folder, '1', `${folder}/out.txt`, `touch "${mark}"; : {}`, 'key'], { env: { ...clean, TMPDIR: scratchDir, VERDICT_ERROR_RE: 'debug>|(' } }));
     for (const [index, result] of cases.entries()) {
       assert.equal(result.status, 2, `case ${index}: ${result.stdout}${result.stderr}`);
       assert.ok(result.stderr.includes('/debug>|(/'), `case ${index} names the pattern: ${result.stderr}`);
