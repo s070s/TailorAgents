@@ -469,10 +469,16 @@ function spellingIn(searched, root) {
   return false;
 }
 
-// The foreignRoots entry a text names (a path, a word, a code string), else null; each brace alternative counts.
+// The foreignRoots entry a text names (a path, a word, a code string), else null; each brace alternative counts, and so
+// does the text with its ${NAME<operator>word} in their plain spelling (${HOME:?}/x is $HOME/x).
 function foreignRootIn(text, set = FOREIGN_SET) {
   // every spelling and join holds one of these; most words of a command hold none
   if (!MAY_NAME_A_ROOT.test(text)) return null;
+  const plain = withPlainExpansions(String(text));
+  return foreignRootInSpelling(text, set) || (plain === String(text) ? null : foreignRootInSpelling(plain, set));
+}
+
+function foreignRootInSpelling(text, set) {
   const direct = foreignRootInText(text, set);
   if (direct || text.length > MAX_BRACE_TEXT) return direct;
   for (const alternative of braceAlternatives(String(text))) {
@@ -645,11 +651,116 @@ function variableValue(name) {
   return undefined;
 }
 
+// The longest ${...} read; a longer one stays as written.
+const MAX_EXPANSION_TEXT = 1024;
+const EXPANSION_PARTS = /^([A-Za-z_]\w*|[0-9@*])(\[[^\]]*\])?(?:(:?[-=+?]|%%?|##?|\/\/?|\^\^?|,,?|:)([\s\S]*))?$/;
+// ${x:-word}, ${x-word}, ${x:=word}, ${x=word}: the word when x is unset (or empty)
+const DEFAULT_OPERATORS = new Set([':-', '-', ':=', '=']);
+// ${x:+word}, ${x+word}: the word when x is set
+const ALTERNATE_OPERATORS = new Set([':+', '+']);
+
+// Where the } of the ${ at `offset` is, or -1; ${A:-${B:-x}} nests, and \} is a plain character when `escapes` is true.
+function closingBrace(text, offset, escapes) {
+  const end = Math.min(text.length, offset + MAX_EXPANSION_TEXT);
+  let depth = 0;
+  for (let at = offset + 2; at < end; at++) {
+    if (escapes && text[at] === '\\') at++;
+    else if (text[at] === '$' && text[at + 1] === '{') {
+      depth++;
+      at++;
+    } else if (text[at] === '}') {
+      if (depth === 0) return at;
+      depth--;
+    }
+  }
+  return -1;
+}
+
+// The bash expansion ${NAME[index]<operator>word} at `offset`, up to its own closing brace: { name, index, operator,
+// word, length }. `name` is null for a form this does not read (${#x}, ${!x}, ${x@Q}); null when the brace is not closed.
+function parameterExpansion(text, offset) {
+  let close = closingBrace(text, offset, true);
+  // (${x%\\} in double quotes reaches the hook as ${x%\})
+  if (close < 0) close = closingBrace(text, offset, false);
+  if (close < 0) return null;
+  const [, name = null, index = '', operator = '', word = ''] = EXPANSION_PARTS.exec(text.slice(offset + 2, close)) || [];
+  return { name, index, operator, word, length: close + 1 - offset };
+}
+
+// A ${x%pattern} or ${x#pattern} pattern as the source of a regular expression, or null for one this does not read: a
+// class, an expansion or more than one *.
+function affixSource(pattern) {
+  const plain = pattern.replace(/["']/g, '');
+  if (/[[$`(]/.test(plain) || plain.split('*').length > 2) return null;
+  return plain.replace(/\\(.)/g, '$1').replace(/[\\^$.|+()[\]{}]/g, '\\$&').replace(/\*/g, '[\\s\\S]*').replace(/\?/g, '[\\s\\S]');
+}
+
+// A value without the shortest (% #) or longest (%% ##) end or start its pattern matches.
+function withoutAffix(value, operator, pattern) {
+  const source = affixSource(pattern);
+  if (source === null || value.length > MAX_EXPANSION_TEXT) return null;
+  const matcher = new RegExp(`^${source}$`);
+  const fromEnd = operator.startsWith('%');
+  for (let step = 0; step <= value.length; step++) {
+    const size = operator.length === 1 ? step : value.length - step;
+    const affix = fromEnd ? value.slice(value.length - size) : value.slice(0, size);
+    if (matcher.test(affix)) return fromEnd ? value.slice(0, value.length - size) : value.slice(size);
+  }
+  return value;
+}
+
+// What ${x<operator>word} makes of the value x is set to; null for a word this does not read.
+function operatorValue(value, operator, word) {
+  if (operator === '' || DEFAULT_OPERATORS.has(operator) || operator === ':?' || operator === '?') return value;
+  if (operator[0] === '%' || operator[0] === '#') return withoutAffix(value, operator, word);
+  if (operator[0] === '/') {
+    // ${x//\\//}: only the slashes change, which the comparison does itself
+    if (/^[\\/]*$/.test(word)) return value;
+    const [, pattern, replacement = ''] = /^((?:\\.|[^\\/])+)(?:\/([\s\S]*))?$/.exec(word.replace(/["']/g, '')) || [];
+    if (pattern === undefined || /[*?[$`]|^[#%]/.test(pattern) || /[$`]/.test(replacement)) return null;
+    const from = pattern.replace(/\\(.)/g, '$1');
+    return operator === '//' ? value.replaceAll(from, () => replacement) : value.replace(from, () => replacement);
+  }
+  if (word !== '') return null;
+  if (operator === '^^') return value.toUpperCase();
+  if (operator === ',,') return value.toLowerCase();
+  if (operator === '^') return value.slice(0, 1).toUpperCase() + value.slice(1);
+  return operator === ',' ? value.slice(0, 1).toLowerCase() + value.slice(1) : null;
+}
+
+const withoutEndSlash = folder => folder.replace(/\\/g, '/').replace(/\/+$/, '');
+
+// The plain spelling of an expansion with an operator, or null when it stays as written: ${HOME:?} and ${HOME%/} are
+// ${HOME}, ${XDG_DATA_HOME:-$HOME/.local/share} is its word when the variable is unset here.
+function plainExpansion({ name, index, operator, word }) {
+  if (name === null || index !== '' || operator === '') return null;
+  const value = variableValue(name);
+  const usesWord = value === undefined ? DEFAULT_OPERATORS.has(operator) : ALTERNATE_OPERATORS.has(operator);
+  if (usesWord) return withPlainExpansions(word.replace(/["']/g, ''));
+  const changed = value === undefined ? null : operatorValue(value, operator, word);
+  if (changed === null) return null;
+  return withoutEndSlash(changed) === withoutEndSlash(value) ? `\${${name}}` : changed;
+}
+
+// A text with every ${NAME<operator>word} it can read in its plain spelling.
+function withPlainExpansions(text) {
+  let result = '';
+  let cursor = 0;
+  for (let at = text.indexOf('${'); at >= 0; at = text.indexOf('${', cursor)) {
+    const expansion = parameterExpansion(text, at);
+    const plain = expansion ? plainExpansion(expansion) : null;
+    const end = plain === null ? at + 2 : at + expansion.length;
+    result += text.slice(cursor, at) + (plain === null ? '${' : plain);
+    cursor = end;
+  }
+  return result + text.slice(cursor);
+}
+
 // A word as the absolute or relative path a shell would make of it (forward slashes), or null when it holds a
 // variable that is not set here.
 function expandWord(word) {
   let unknown = false;
-  let text = word.replace(VARIABLE_REFERENCE, (match, ...groups) => {
+  let text = withPlainExpansions(word).replace(VARIABLE_REFERENCE, (match, ...groups) => {
     const value = variableValue(groups.slice(0, 5).find(Boolean));
     if (value === undefined) {
       unknown = true;
@@ -887,6 +998,7 @@ const guardRootIn = text => foreignRootIn(text, GUARD_SET);
 const guardRootOfWord = (word, directories, options = DOT_NAMES_HIDDEN) => foreignRootOfWord(word, directories, options, GUARD_SET);
 const guardRootOfPath = filePath => foreignRootOfPath(filePath, GUARD_SET);
 
-module.exports = { GLOB_CHARACTER, MAX_BRACE_ALTERNATIVES, TOO_MANY_ALTERNATIVES, absoluteFolder, braceAlternatives, canonical, comparable, directoryOf, expandWord, foreignRootBelow, foreignRootIn, foreignRootOfPath,
-  foreignRootOfWord, guardRootIn, guardRootOfPath, guardRootOfWord, guardSwitchPattern, isOwnClientPath, isSwitchFile, isSwitchSettingsFile, isTomlSwitchFile, projectSettingsFolder, tempFolders,
-  isWithin, mayLeadToForeign, namesSwitchFile, namesSwitchSettingsFile, numberRangeGlob, numberRangeSample, ownCopyHint };
+module.exports = { ALTERNATE_OPERATORS, DEFAULT_OPERATORS, GLOB_CHARACTER, MAX_BRACE_ALTERNATIVES, TOO_MANY_ALTERNATIVES, absoluteFolder, braceAlternatives, canonical, comparable, directoryOf,
+  expandWord, foreignRootBelow, foreignRootIn, foreignRootOfPath, foreignRootOfWord, guardRootIn, guardRootOfPath, guardRootOfWord, guardSwitchPattern, isOwnClientPath, isSwitchFile,
+  isSwitchSettingsFile, operatorValue, parameterExpansion, isTomlSwitchFile, projectSettingsFolder, tempFolders, isWithin, mayLeadToForeign, namesSwitchFile, namesSwitchSettingsFile, numberRangeGlob,
+  numberRangeSample, ownCopyHint };

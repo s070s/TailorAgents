@@ -5214,13 +5214,14 @@ function comparablePath(word) {
 
 // The indexes of the --config-dir values when node runs this client's own scripts/workflow.mjs and every such value
 // is the config dir itself; else none. A word whose expansion the hook cannot read (HOME="$(cat f)" earlier in the
-// line) is never trusted: the hook's environment would spell it differently from the shell's.
+// line) is never trusted: the hook's environment would spell it differently from the shell's. One with operators on
+// variables the line does not set (${NAME:-$HOME/x}) is: both read the same environment.
 function ownWorkflowConfigDirIndexes(args, scriptIndex, tokens) {
   const none = new Set();
   const configDir = lib.configDir();
   const ownDir = configDir ? comparablePath(configDir) : null;
   if (scriptIndex < 0 || !ownDir) return none;
-  const unresolved = index => Boolean(tokens && tokens[index] && tokens[index].unresolved);
+  const unresolved = index => Boolean(tokens && tokens[index] && tokens[index].unresolved && !tokens[index].fromEnvironment);
   if (unresolved(scriptIndex) || comparablePath(args[scriptIndex]) !== `${ownDir}/${OWN_WORKFLOW_SCRIPT}`) return none;
   const values = new Set();
   for (let index = scriptIndex + 1; index < args.length; index++) {
@@ -6213,6 +6214,15 @@ function stopTooManyAlternatives() {
   stop(`a {...} group has more than ${foreign.MAX_BRACE_ALTERNATIVES} alternatives to check`, 'write the words out');
 }
 
+// True for a bash word whose variables all keep the value of the environment: none is set in the line, no file was
+// sourced, and no $( ) stands in it.
+function readsOnlyEnvironment(token, context) {
+  if (context.unknownValues.has('posix') || token.refs.some(ref => ref.kind === 'substitution')) return false;
+  const names = [...token.value.matchAll(/\$\{?([A-Za-z_]\w*)/g)].map(match => match[1]);
+  return !token.value.includes('$(') && !token.value.includes('`') && names.every(name => !context.knownValues.has(name)
+    && !context.ambiguousVariables.has(name) && !context.candidates.has(name));
+}
+
 // The command's words as the shell will run them, as far as the hook can read them: variables set to literal text
 // earlier in the line and substitutions that print literal text put in (bash then splits an unquoted result into
 // words, so $IFS splits too), and bash's brace expansion. A word whose expansion stays unknown is marked unresolved.
@@ -6260,7 +6270,8 @@ function expandCommandWords(command, context, dialect) {
     const tooManyLoopValues = Boolean(resolved.tooManyLoopValues);
     if (!resolved.changed && values.length === 1 && values[0] === token.value) {
       const marked = unresolved || variants;
-      words.push(marked ? { ...token, unresolved, variants, splitUnknown, tooManyLoopValues, candidates, candidatesOf: token } : token);
+      const fromEnvironment = unresolved && hasRefs && dialect === 'posix' && readsOnlyEnvironment(token, context);
+      words.push(marked ? { ...token, fromEnvironment, unresolved, variants, splitUnknown, tooManyLoopValues, candidates, candidatesOf: token } : token);
       if (marked) changed = true;
       return;
     }
