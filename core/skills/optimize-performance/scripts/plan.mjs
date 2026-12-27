@@ -1,7 +1,8 @@
 // Prints the test, analysis and profiling plan for a project, with no reasoning needed: which stacks its files show,
 // the guides to read, and per role (tests, coverage, mutation, analyze, security, secrets, sast, outdated, cpu, memory,
 // benchmark, load, page) the first tool that is ready here with its command, plus the tools still missing and how to
-// install them. Usage:
+// install them. Options of a role that do different jobs carry a "kind" in stacks.json (types, lint, format): each kind
+// gets its first ready tool, or every tool of it that the project declares. Usage:
 //   node plan.mjs [project folder] [--roles tests,analyze]
 // --roles prints only those roles (names as in stacks.json), anywhere in the arguments; the folder is the first
 // argument that is not a flag and defaults to '.'.
@@ -422,6 +423,14 @@ function projectPackage(option, context) {
   return option.package && context.declared.has(normalizeName(option.package)) ? option.package : null;
 }
 
+// What the project declares of an option, or null: the package above, or for an option with a kind its program by name
+// (mypy in pyproject.toml).
+function declaredTool(option, context) {
+  const fromPackage = projectPackage(option, context);
+  if (fromPackage || !option.kind) return fromPackage;
+  return [].concat(option.bin || []).find(bin => context.declared.has(normalizeName(bin))) || null;
+}
+
 // A perf folder with a space (a user name with one) is quoted as a whole argument (-o "C:/A B/x.json",
 // "--dir=C:/A B/prof"), which pwsh and Git Bash read alike; an argument already in quotes is left as it is.
 function placeholdersFilled(text, context) {
@@ -470,29 +479,39 @@ function proposal(options, context) {
   return candidates.find(candidate => candidate.missing.every(part => part.kind === 'program')) || candidates[0] || null;
 }
 
+// The options to name for one kind of a role: every one the project declares, else the first that is ready. Options
+// without a kind are alternatives, so one is enough: the first that is ready or that the project's own install brings.
+function namedOptions(options, context) {
+  const usable = options
+    .map(option => ({ option, missing: missingParts(option, context), declared: declaredTool(option, context) }))
+    .filter(({ missing, declared }) => missing.length === 0 || (declared && missing.every(part => part.kind === 'program')));
+  const own = usable.filter(({ option, declared }) => option.kind && declared);
+  return own.length > 0 ? own : usable.slice(0, 1);
+}
+
 function printRole(role, allOptions, context, installs) {
   const label = role.padEnd(9);
   const options = allOptions.filter(option => applies(option, context));
-  // The project's own tool (declared, but not installed yet) wins over any later fallback.
-  for (const option of options) {
-    const missing = missingParts(option, context);
+  const kinds = [...new Set(options.map(option => option.kind))];
+  const named = kinds.flatMap(kind => namedOptions(options.filter(option => option.kind === kind), context));
+  for (const { option, missing } of named) {
+    const fromPackage = projectPackage(option, context);
     if (missing.length === 0) {
       console.log(`  ${label} ready    ${commandText(option, context)}`);
-      return;
-    }
-    // The program comes from the project's own install (node_modules/.bin), not from the setup script.
-    const fromPackage = projectPackage(option, context);
-    if (fromPackage && missing.every(part => part.kind === 'program')) {
+    } else if (fromPackage) {
+      // The program comes from the project's own install (node_modules/.bin), not from the setup script.
       console.log(`  ${label} missing  ${missing.map(part => part.text).join(', ')} (the project declares ${fromPackage}: install the project's dependencies); then ${commandText(option, context)}`);
-      return;
+    } else {
+      printProposal(label, option, missing, context, installs);
     }
   }
+  if (named.length > 0) return;
   const proposed = proposal(options, context);
-  if (!proposed) {
-    console.log(`  ${label} n/a      no option applies to this project`);
-    return;
-  }
-  const { option, missing } = proposed;
+  if (proposed) printProposal(label, proposed.option, proposed.missing, context, installs);
+  else console.log(`  ${label} n/a      no option applies to this project`);
+}
+
+function printProposal(label, option, missing, context, installs) {
   console.log(`  ${label} missing  ${option.tool}: ${missing.map(part => part.text).join(', ')}; then ${commandText(option, context)}`);
   // Each missing program is its own item (python is cpython, not the hyperfine option's tool); a module is the option's.
   // A project bin comes with the project dependency, so the setup script has nothing to install for it.

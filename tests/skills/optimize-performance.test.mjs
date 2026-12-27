@@ -411,6 +411,82 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.match(step, /go into the report, not fixed first/);
   });
 
+  // Fake programs by their bare names, which the plan finds on every system.
+  function programFolder(name, programs) {
+    const folder = path.join(testDir, name);
+    for (const program of programs) writeFile(path.join(folder, program), FAKE_PROGRAM);
+    return folder;
+  }
+
+  // The lines of one role in a stack block, without the indent.
+  function roleLines(block, role) {
+    return block.split('\n').filter(line => line.startsWith(`  ${role.padEnd(9)} `)).map(line => line.trim());
+  }
+
+  test('plan: tools of a role that do different jobs are all named, alternatives only once', () => {
+    const node = project('kinds-node', {
+      'package.json': JSON.stringify({ devDependencies: { typescript: '^5.0.0', eslint: '^9.0.0' } }),
+      'tsconfig.json': '{}', 'node_modules/.bin/tsc': FAKE_PROGRAM, 'node_modules/.bin/eslint': FAKE_PROGRAM,
+    });
+    const nodeLines = roleLines(stackBlock(runPlan(node), 'Node.js'), 'analyze');
+    assert.equal(nodeLines.length, 2, nodeLines.join('\n'));
+    assert.match(nodeLines[0], /^analyze {3}ready {4}npx tsc --noEmit/);
+    assert.match(nodeLines[1], /^analyze {3}ready {4}npx eslint \./);
+
+    const pythonTools = programFolder('kinds-python-bin', ['ruff', 'mypy', 'pyright', 'bandit', 'pip-audit']);
+    const python = stackBlock(runPlan(project('kinds-python', { 'pyproject.toml': '[project]\nname = "app"\n' }), pythonTools), 'Python');
+    assert.deepEqual(roleLines(python, 'analyze'), ['analyze   ready    ruff check .', 'analyze   ready    mypy .']);
+    assert.deepEqual(roleLines(python, 'security'), ['security  ready    pip-audit']);
+    assert.match(roleLines(python, 'sast').join('\n'), /^sast {6}ready {4}bandit [^\n]*$/);
+
+    const dotnetTools = programFolder('kinds-dotnet-bin', ['dotnet', 'reportgenerator']);
+    const csproj = '<Project><ItemGroup><PackageReference Include="coverlet.collector" Version="6.0.0" /></ItemGroup></Project>';
+    const dotnet = stackBlock(runPlan(project('kinds-dotnet', { 'Api.csproj': csproj }), dotnetTools), '.NET');
+    assert.match(roleLines(dotnet, 'coverage').join('\n'), /^coverage {2}ready {4}dotnet test [^\n]*\ncoverage {2}ready {4}reportgenerator [^\n]*$/);
+    assert.match(roleLines(dotnet, 'analyze').join('\n'), /^analyze {3}ready {4}dotnet build [^\n]*\nanalyze {3}ready {4}dotnet format --verify-no-changes$/);
+  });
+
+  test('plan: beside a ready tool, a missing one is named only when the project declares it', () => {
+    const ruffOnly = programFolder('declared-python-bin', ['ruff']);
+    const plain = runPlan(project('declared-none', { 'pyproject.toml': '[project]\nname = "app"\n' }), ruffOnly);
+    assert.deepEqual(roleLines(stackBlock(plain, 'Python'), 'analyze'), ['analyze   ready    ruff check .']);
+    assert.doesNotMatch(plain, /\b(mypy|pyright)\b/);
+
+    const declared = runPlan(project('declared-mypy', { 'pyproject.toml': '[dependency-groups]\ndev = ["mypy"]\n' }), ruffOnly);
+    assert.deepEqual(roleLines(stackBlock(declared, 'Python'), 'analyze'), [
+      'analyze   ready    ruff check .', 'analyze   missing  mypy: program mypy; then mypy .',
+    ]);
+    assert.match(declared, /-Only [^\n]*\bmypy\b/);
+
+    const biome = runPlan(project('declared-biome', {
+      'package.json': JSON.stringify({ devDependencies: { '@biomejs/biome': '^2.0.0' } }), 'node_modules/.bin/biome': FAKE_PROGRAM,
+    }));
+    assert.match(roleLines(stackBlock(biome, 'Node.js'), 'analyze').join('\n'), /^analyze {3}ready {4}npx biome check \.[^\n]*$/);
+    assert.doesNotMatch(biome, /eslint/);
+
+    const both = roleLines(stackBlock(runPlan(project('declared-both', {
+      'package.json': JSON.stringify({ devDependencies: { eslint: '^9.0.0', oxlint: '^1.0.0' } }), 'node_modules/.bin/oxlint': FAKE_PROGRAM,
+    })), 'Node.js'), 'analyze');
+    assert.equal(both.length, 2, both.join('\n'));
+    assert.match(both[0], /missing {2}program eslint \(the project declares eslint: install the project's dependencies\)/);
+    assert.match(both[1], /ready {4}(npx )?oxlint/);
+  });
+
+  test('stacks.json: no option hides behind an earlier one of its kind that needs no more than it does', () => {
+    const { stacks } = JSON.parse(fs.readFileSync(path.join(SKILL_DIR, 'stacks.json'), 'utf8'));
+    const needs = option => [option.bin, option.dependency, option.path, option.module?.name, option.when, option.unless && `not ${option.unless}`].flat().filter(Boolean);
+    const hidden = [];
+    for (const stack of stacks) {
+      for (const [role, options] of Object.entries(stack.options)) {
+        options.forEach((option, index) => {
+          const earlier = options.slice(0, index).find(other => other.kind === option.kind && needs(other).every(need => needs(option).includes(need)));
+          if (earlier) hidden.push(`${stack.id}.${role}: ${option.tool} behind ${earlier.tool}`);
+        });
+      }
+    }
+    assert.deepEqual(hidden, []);
+  });
+
   test('the Lighthouse skill pins the version the inventory names', () => {
     const inventory = JSON.parse(fs.readFileSync(path.join(SKILLS_DIR, 'fresh-pc-setup', 'inventory.json'), 'utf8'));
     const inventoryVersion = /lighthouse@(\d+\.\d+\.\d+)/.exec(inventory.tools.find(item => item.id === 'lighthouse').reason)[1];

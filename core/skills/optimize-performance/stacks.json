@@ -13,13 +13,13 @@
           { "tool": "dotnet-test", "bin": "dotnet", "run": "dotnet test -c Release --nologo" }
         ],
         "coverage": [
-          { "tool": "coverlet", "bin": "dotnet", "dependency": "coverlet.collector", "run": "dotnet test -c Release --collect:\"XPlat Code Coverage\" --results-directory <temp>/coverage" },
-          { "tool": "reportgenerator", "bin": "reportgenerator", "run": "reportgenerator -reports:<temp>/coverage/**/coverage.cobertura.xml -targetdir:<temp>/coverage/report -reporttypes:TextSummary", "dependency": "coverlet.collector" }
+          { "tool": "coverlet", "bin": "dotnet", "dependency": "coverlet.collector", "run": "dotnet test -c Release --collect:\"XPlat Code Coverage\" --results-directory <temp>/coverage", "note": "it writes only XML (coverage.cobertura.xml); reportgenerator turns that into totals" },
+          { "tool": "reportgenerator", "kind": "report", "bin": ["dotnet", "reportgenerator"], "run": "reportgenerator -reports:<temp>/coverage/**/coverage.cobertura.xml -targetdir:<temp>/coverage/report -reporttypes:TextSummary", "dependency": "coverlet.collector", "note": "run it after the test command; the totals are in <temp>/coverage/report/Summary.txt" }
         ],
         "analyze": [
-          { "tool": "dotnet-sdk-analyzers", "bin": "dotnet", "run": "dotnet build -c Release -warnaserror -p:AnalysisMode=All" },
-          { "tool": "dotnet-format", "bin": "dotnet", "run": "dotnet format --verify-no-changes" },
-          { "tool": "roslynator", "bin": "roslynator", "run": "roslynator analyze" }
+          { "tool": "dotnet-sdk-analyzers", "kind": "code", "bin": "dotnet", "run": "dotnet build -c Release -warnaserror -p:AnalysisMode=All" },
+          { "tool": "dotnet-format", "kind": "format", "bin": "dotnet", "run": "dotnet format --verify-no-changes" },
+          { "tool": "roslynator", "kind": "lint", "bin": "roslynator", "run": "roslynator analyze" }
         ],
         "security": [
           { "tool": "dotnet-list-vulnerable", "bin": "dotnet", "run": "dotnet list package --vulnerable --include-transitive" }
@@ -62,13 +62,15 @@
           { "tool": "coverage-py", "bin": "python", "dependency": "coverage", "run": "python -m coverage run -m pytest -q && python -m coverage report -m --skip-covered" }
         ],
         "analyze": [
-          { "tool": "ruff", "bin": "ruff", "run": "ruff check ." },
-          { "tool": "mypy", "bin": "mypy", "run": "mypy ." },
-          { "tool": "pyright", "bin": "pyright", "run": "pyright" }
+          { "tool": "ruff", "kind": "lint", "bin": "ruff", "run": "ruff check ." },
+          { "tool": "mypy", "kind": "types", "bin": "mypy", "run": "mypy ." },
+          { "tool": "pyright", "kind": "types", "bin": "pyright", "run": "pyright" }
         ],
         "security": [
-          { "tool": "bandit", "bin": "bandit", "run": "bandit -r . -q -x ./.venv,./tests" },
           { "tool": "pip-audit", "bin": "pip-audit", "run": "pip-audit" }
+        ],
+        "sast": [
+          { "tool": "bandit", "bin": "bandit", "run": "bandit -r . -q -x ./.venv,./tests" }
         ],
         "outdated": [
           { "tool": "uv", "bin": "uv", "run": "uv pip list --outdated" }
@@ -118,10 +120,10 @@
           { "tool": "node", "bin": "node", "unless": ["vitest", "jest", "mocha"], "run": "node --test --experimental-test-coverage" }
         ],
         "analyze": [
-          { "tool": "tsc", "bin": "tsc", "package": "typescript", "run": "npx tsc --noEmit", "path": "tsconfig.json" },
-          { "tool": "eslint", "bin": "eslint", "run": "npx eslint .", "dependency": "eslint", "projectBin": true },
-          { "tool": "biome", "bin": "biome", "run": "npx biome check .", "dependency": "@biomejs/biome", "projectBin": true },
-          { "tool": "oxlint", "bin": "oxlint", "run": "oxlint", "dependency": "oxlint", "projectBin": true }
+          { "tool": "tsc", "kind": "types", "bin": "tsc", "package": "typescript", "run": "npx tsc --noEmit", "path": "tsconfig.json" },
+          { "tool": "eslint", "kind": "lint", "bin": "eslint", "run": "npx eslint .", "dependency": "eslint", "projectBin": true },
+          { "tool": "biome", "kind": "lint", "bin": "biome", "run": "npx biome check .", "dependency": "@biomejs/biome", "projectBin": true },
+          { "tool": "oxlint", "kind": "lint", "bin": "oxlint", "run": "oxlint", "dependency": "oxlint", "projectBin": true }
         ],
         "security": [
           { "tool": "node", "bin": "npm", "path": "package-lock.json", "run": "npm audit --omit=dev" },
@@ -161,8 +163,8 @@
       "guides": [],
       "options": {
         "security": [
-          { "tool": "osv-scanner", "bin": "osv-scanner", "run": "osv-scanner scan source -r ." },
-          { "tool": "trivy", "bin": "trivy", "run": "trivy fs --scanners vuln,misconfig ." }
+          { "tool": "osv-scanner", "kind": "dependencies", "bin": "osv-scanner", "run": "osv-scanner scan source -r ." },
+          { "tool": "trivy", "kind": "misconfiguration", "bin": "trivy", "run": "trivy fs --scanners vuln,misconfig ." }
         ],
         "secrets": [
           { "tool": "gitleaks", "bin": "gitleaks", "run": "gitleaks git --redact --no-banner --report-format json --report-path <temp>/gitleaks.json .", "note": "scans the git history; uncommitted files: gitleaks dir; before 8.19 both were gitleaks detect (check gitleaks --help)" },
@@ -208,9 +210,9 @@
           { "tool": "llvm-cov", "bin": "llvm-cov", "run": "RUSTFLAGS=\"-C instrument-coverage\" LLVM_PROFILE_FILE=\"<temp>/cov/%p-%m.profraw\" cargo test, then llvm-profdata merge -sparse <temp>/cov/*.profraw -o <temp>/cov.profdata and llvm-cov report --instr-profile=<temp>/cov.profdata --object <test binary>" }
         ],
         "analyze": [
-          { "tool": "clippy", "bin": "cargo-clippy", "run": "cargo clippy --all-targets --all-features -- -D warnings" },
-          { "tool": "cargo-fmt", "bin": "cargo-fmt", "run": "cargo fmt --check" },
-          { "tool": "cargo-machete", "bin": "cargo-machete", "run": "cargo machete" }
+          { "tool": "clippy", "kind": "lint", "bin": "cargo-clippy", "run": "cargo clippy --all-targets --all-features -- -D warnings" },
+          { "tool": "cargo-fmt", "kind": "format", "bin": "cargo-fmt", "run": "cargo fmt --check" },
+          { "tool": "cargo-machete", "kind": "dependencies", "bin": "cargo-machete", "run": "cargo machete" }
         ],
         "security": [
           { "tool": "cargo-audit", "bin": "cargo-audit", "run": "cargo audit" },
@@ -237,8 +239,8 @@
           { "tool": "meson", "bin": "meson", "path": "meson.build", "run": "meson test -C build --print-errorlogs" }
         ],
         "analyze": [
-          { "tool": "clang-tidy", "bin": "clang-tidy", "run": "clang-tidy -p build <files>", "note": "needs build/compile_commands.json: configure with -DCMAKE_EXPORT_COMPILE_COMMANDS=ON" },
-          { "tool": "cppcheck", "bin": "cppcheck", "run": "cppcheck --project=build/compile_commands.json --enable=warning,performance,portability --error-exitcode=1 -q" }
+          { "tool": "clang-tidy", "kind": "lint", "bin": "clang-tidy", "run": "clang-tidy -p build <files>", "note": "needs build/compile_commands.json: configure with -DCMAKE_EXPORT_COMPILE_COMMANDS=ON" },
+          { "tool": "cppcheck", "kind": "code", "bin": "cppcheck", "run": "cppcheck --project=build/compile_commands.json --enable=warning,performance,portability --error-exitcode=1 -q" }
         ],
         "security": [
           { "tool": "address-sanitizer", "bin": "clang", "run": "build and run the tests with -fsanitize=address,undefined (clang) or /fsanitize=address (MSVC)" }
@@ -320,8 +322,8 @@
       "guides": ["command-line/bash.md"],
       "options": {
         "analyze": [
-          { "tool": "shellcheck", "bin": "shellcheck", "run": "shellcheck -x <files>" },
-          { "tool": "shfmt", "bin": "shfmt", "run": "shfmt -d ." }
+          { "tool": "shellcheck", "kind": "lint", "bin": "shellcheck", "run": "shellcheck -x <files>" },
+          { "tool": "shfmt", "kind": "format", "bin": "shfmt", "run": "shfmt -d ." }
         ],
         "tests": [
           { "tool": "bats", "bin": "bats", "run": "bats <test folder>" }

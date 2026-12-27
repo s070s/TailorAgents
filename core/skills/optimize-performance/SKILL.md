@@ -9,7 +9,7 @@ runs at below-normal priority, so baseline and later runs share the same conditi
 
 1. Plan: `node "{{agents:optimize-performance-2}}/scripts/plan.mjs" <project folder>`. It prints each stack it finds, the tech guides
    to read, the command per role (tests, coverage, analyze, security, cpu, memory, benchmark, load, page) of the first
-   tool that is ready, and the missing tools in lists. The plan ends with what its "install now", "only after the user
+   tool that is ready (several where the tools do different jobs, such as types and lint), and the missing tools in lists. The plan ends with what its "install now", "only after the user
    agrees" and "by hand" lines mean (skill fresh-pc-setup, `-DryRun` first); ask the "only after the user agrees" lines
    together with the goal questions of step 2, never run them before a yes. The project's own scripts (package.json,
    justfile, mise tasks) come before the printed commands.
