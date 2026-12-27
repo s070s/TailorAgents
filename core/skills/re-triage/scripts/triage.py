@@ -987,7 +987,7 @@ def classify_zip(path: str, r: TriageResult) -> None:
         fw.append(("React Native" + (" (Hermes bytecode)" if hermes else " (plain JS bundle)"),
                    "the app logic is the JS bundle — " + ("decompile Hermes bytecode with hermes-dec" if hermes else "beautify and read it")))
     if has(lambda n: n.endswith("libil2cpp.so") or n.endswith("global-metadata.dat") or "unityframework.framework/" in n):
-        fw.append(("Unity (IL2CPP)", "C# compiled to native — recover types/method names with Il2CppDumper or Cpp2IL, then Ghidra"))
+        fw.append(("Unity (IL2CPP)", "C# compiled to native — recover types/method names with Il2CppDumper (metadata 16 to 31) or Cpp2IL (23 to 106), then Ghidra"))
     elif has(lambda n: n.endswith("managed/assembly-csharp.dll")):
         fw.append(("Unity (Mono)", "game code is Assembly-CSharp.dll — decompile with ILSpy"))
     if has(lambda n: n.endswith("libmonodroid.so") or n.startswith("assemblies/") or "libxamarin-app.so" in n or "libassemblies." in n):

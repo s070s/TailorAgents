@@ -12,7 +12,7 @@ Scope, guardrails and evidence rules: skill `re-start`. Work only on copies of g
 | Engine | Tool (see `re-start/tools.md`) | What you get |
 |---|---|---|
 | Unity, Mono | ILSpy on `Managed/Assembly-CSharp.dll` | game logic as C# |
-| Unity, IL2CPP | Il2CppDumper or Cpp2IL on `GameAssembly.dll` + `global-metadata.dat` | type and method names, then `re-native` |
+| Unity, IL2CPP | Il2CppDumper (metadata 16 to 31) or Cpp2IL (23 to 106) on `GameAssembly.dll` + `global-metadata.dat`; `app_inspect.py` prints the metadata version and the tool that fits | type and method names, then `re-native` |
 | Unity assets | AssetRipper | scenes, meshes, textures, audio |
 | Godot | GDRE Tools | project files, scripts |
 | Unreal | `re-native` on the executable; assets with the engine version's own tools | |

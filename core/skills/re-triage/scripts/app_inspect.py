@@ -562,6 +562,21 @@ def _pe_summary(data, path):
 # --------------------------------------------------------------------------
 # Games: Unity, Unreal, Godot
 # --------------------------------------------------------------------------
+# First and last global-metadata.dat version each tool reads (Il2CppDumper 6.7.46, Cpp2IL 2022.1.0-pre-release.21).
+IL2CPP_TOOLS = {"Il2CppDumper": (16, 31), "Cpp2IL": (23, 106)}
+
+
+def il2cpp_next_step(version):
+    """The next step for an IL2CPP game: only tools that read this metadata version (None = version not known)."""
+    if version is None:
+        ranges = " or ".join(f"{tool} (metadata {first} to {last})" for tool, (first, last) in IL2CPP_TOOLS.items())
+        return f"recover types/method names with {ranges}, then Ghidra"
+    fits = [tool for tool, (first, last) in IL2CPP_TOOLS.items() if first <= version <= last]
+    if not fits:
+        return f"neither Il2CppDumper 6.7.46 nor Cpp2IL pre-release.21 reads metadata version {version}: look for a newer Cpp2IL"
+    return f"recover types/method names with {' or '.join(fits)}, which read{'s' if len(fits) == 1 else ''} metadata version {version}, then Ghidra"
+
+
 def inspect_game_dir(root, skipped=None):
     found, files = {}, []
     for dp, dn, fn in os.walk(root, followlinks=False):
@@ -591,7 +606,7 @@ def inspect_game_dir(root, skipped=None):
                 g["il2cpp_metadata_version"] = struct.unpack_from("<i", head, 4)[0]
         g["code"] = mono or [k for k in rel if k.lower().endswith(("gameassembly.dll", "libil2cpp.so", "global-metadata.dat"))]
         g["next"] = ("decompile Assembly-CSharp.dll with ILSpy" if not il2cpp else
-                     "recover types/method names with Il2CppDumper or Cpp2IL (metadata version above), then Ghidra")
+                     il2cpp_next_step(g.get("il2cpp_metadata_version")))
         found = g
     paks = [k for k in rel if k.lower().endswith(".pak") and "/content/paks/" in "/" + k.lower()]
     if paks and not found:

@@ -25,8 +25,8 @@ All free. "toolkit" = the optional inventory group `reverse-engineering` of skil
 | frida-tools | runtime function tracing | CLI | toolkit: `pipx:frida-tools` (mise) |
 | mitmproxy | HTTP(S) traffic | CLI, web UI | toolkit: `mitmproxy.mitmproxy` |
 | Wireshark, tshark | packet capture | CLI, GUI | toolkit: `WiresharkFoundation.Wireshark` (Npcap by hand) |
-| Il2CppDumper | Unity IL2CPP names | CLI | toolkit: `Perfare.Il2CppDumper` |
-| Cpp2IL | Unity IL2CPP, alternative | CLI | by hand: the pre-release `Cpp2IL-2022.1.0-pre-release.21-Windows.exe` from github.com/SamboyCoding/Cpp2IL/releases (the mise package is too old) |
+| Il2CppDumper | Unity IL2CPP names, metadata 16 to 31 (before Unity 6.3) | CLI | toolkit: `Perfare.Il2CppDumper` |
+| Cpp2IL | Unity IL2CPP, metadata 23 to 106 (Unity 6.3 and later need it) | CLI | by hand: the pre-release `Cpp2IL-2022.1.0-pre-release.21-Windows.exe` from github.com/SamboyCoding/Cpp2IL/releases (the mise package is too old) |
 | AssetRipper | Unity assets | GUI, web UI | toolkit: `AssetRipper.AssetRipper` |
 | GDRE Tools | Godot projects | CLI, GUI | toolkit: `GDRETools.gdsdecomp` |
 | UndertaleModTool | GameMaker `data.win` | GUI, CLI | by hand: release zip from github.com/UnderminersTeam/UndertaleModTool/releases |

@@ -1424,3 +1424,39 @@ test('triage.py hides a complete private key whose lines are short and stand in 
     fs.rmSync(directory, { recursive: true, force: true });
   }
 });
+
+// ---- audit 4, low severity: tool limits, pinned downloads, console table, entry points ----------------------------------
+
+test('Il2CppDumper is named only for the metadata versions it reads (R4-SWDEPS-01)', { skip: SKIP_REASON }, () => {
+  const directory = makeTempDir();
+  try {
+    const metadata = path.join('Demo_Data', 'il2cpp_data', 'Metadata', 'global-metadata.dat');
+    const nextStep = (version) => {
+      const game = path.join(directory, `game-${version}`);
+      const head = Buffer.alloc(8);
+      head.writeUInt32LE(version === null ? 0 : 0xfab11baf, 0);
+      head.writeInt32LE(version ?? 0, 4);
+      writeFile(game, metadata, head);
+      return runJson(path.join(TRIAGE_SCRIPTS, 'app_inspect.py'), [game]).data.next;
+    };
+    for (const version of [23, 29, 31]) assert.match(nextStep(version), /with Il2CppDumper or Cpp2IL/, `version ${version}`);
+    assert.match(nextStep(22), /with Il2CppDumper,/);
+    for (const version of [32, 39, 106]) {
+      assert.match(nextStep(version), /with Cpp2IL,/, `version ${version}`);
+      assert.doesNotMatch(nextStep(version), /Il2CppDumper/, `version ${version}`);
+    }
+    assert.match(nextStep(107), /look for a newer Cpp2IL/);
+    assert.match(nextStep(null), /Il2CppDumper \(metadata 16 to 31\) or Cpp2IL \(metadata 23 to 106\)/, 'an unknown version gets both limits');
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test('every text that offers Il2CppDumper names its last metadata version (R4-SWDEPS-01)', () => {
+  const files = [path.join('re-start', 'tools.md'), path.join('re-game', 'SKILL.md'), path.join('re-triage', 'scripts', 'triage.py'), path.join('fresh-pc-setup', 'inventory.json')];
+  for (const file of files) {
+    const lines = fs.readFileSync(path.join(SKILLS_DIR, file), 'utf8').split('\n').filter(line => line.includes('Il2CppDumper'));
+    assert.ok(lines.length > 0, file);
+    for (const line of lines) assert.match(line, /metadata 16 to 31/, `${file}: ${line.trim().slice(0, 80)}`);
+  }
+});
