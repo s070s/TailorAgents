@@ -7,8 +7,9 @@ Changes nothing and needs no elevation: it only reads the event logs, the reliab
 disk health and the OS build. A section that needs elevation or is unavailable says so ("status": "skipped" with the
 reason) instead of failing the run; an event section of which only some queries failed lists them under "notRead".
 The full report goes to -OutDir; the console gets a short summary and the path.
-Event IDs: System log Kernel-Power 41 (restart without a clean shutdown), EventLog 6008 (unexpected shutdown),
-BugCheck 1001 (blue screen); Application log Application Error 1000 (crash), Application Hang 1002 (freeze).
+Event IDs: System log Kernel-Power 41 (restart without a clean shutdown, with its BugcheckCode and
+PowerButtonTimestamp), EventLog 6008 (unexpected shutdown), BugCheck 1001 (blue screen); Application log Application
+Error 1000 (crash), Application Hang 1002 (freeze).
 Exit codes: 0 report written, 2 bad arguments.
 .EXAMPLE
 pwsh -NoProfile -NonInteractive -File collect.ps1 -Days 14
@@ -45,6 +46,16 @@ function Test-Elevated {
     return $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 }
 
+# The named data fields of an event, which its message leaves out.
+function Get-EventField($Record, [string[]] $Names) {
+    $fields = [ordered]@{}
+    foreach ($node in ([xml] $Record.ToXml()).GetElementsByTagName('Data')) {
+        $name = $node.GetAttribute('Name')
+        if ($name -in $Names) { $fields[$name] = $node.InnerText }
+    }
+    return $fields
+}
+
 # The wanted events of one log. "No events found" is an answer; any other error means the log was not read, so it goes
 # to $NotRead, and to the caller when no query worked: a failed read must not look like a PC without crashes.
 function Get-CrashEvent([string] $LogName, [hashtable[]] $Wanted, [datetime] $Since, [Collections.Generic.List[string]] $NotRead) {
@@ -62,13 +73,15 @@ function Get-CrashEvent([string] $LogName, [hashtable[]] $Wanted, [datetime] $Si
     foreach ($record in @($found | Sort-Object TimeCreated -Descending)) {
         $message = [string] $record.Message
         if ($message.Length -gt $MAX_MESSAGE_LENGTH) { $message = $message.Substring(0, $MAX_MESSAGE_LENGTH) }
-        [ordered]@{
+        $item = [ordered]@{
             time     = $record.TimeCreated.ToString('o')
             log      = $LogName
             id       = $record.Id
             provider = $record.ProviderName
             message  = $message
         }
+        if ($record.Id -eq 41) { $item += Get-EventField $record 'BugcheckCode', 'PowerButtonTimestamp' }
+        $item
     }
 }
 

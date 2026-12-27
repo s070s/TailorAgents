@@ -55,23 +55,23 @@ test('collect.ps1 hides no Get-WinEvent error: only "no events found" counts as 
 });
 
 // Loads the script's functions without its run, then reads three queries through a stand-in Get-WinEvent: each id
-// answers as named (an event, no events, a failed read).
-function readEventSection(answers) {
+// answers as named (an event, no events, a failed read). An event's XML is `eventXml`.
+function readEventSection(answers, { ids = answers.map((_, index) => index), eventXml = '<Event/>' } = {}) {
   const command = [
     "$ErrorActionPreference = 'Stop'; Set-StrictMode -Version 3.0; $MAX_EVENTS_PER_LOG = 5; $MAX_MESSAGE_LENGTH = 50",
     '$ast = [Management.Automation.Language.Parser]::ParseFile($env:COLLECT_SCRIPT, [ref]$null, [ref]$null)',
     '$ast.EndBlock.Statements | Where-Object { $_ -is [Management.Automation.Language.FunctionDefinitionAst] } | ForEach-Object { . ([scriptblock]::Create($_.Extent.Text)) }',
-    "$answers = $env:EVENT_ANSWERS -split ','",
+    "$answers = $env:EVENT_ANSWERS -split ','; $ids = [int[]] ($env:EVENT_IDS -split ',')",
     'function Get-WinEvent { [CmdletBinding()] param($FilterHashtable, $MaxEvents)',
-    '  $answer = $answers[$FilterHashtable.Id]',
-    "  if ($answer -eq 'event') { return [pscustomobject]@{ TimeCreated = Get-Date; Id = $FilterHashtable.Id; ProviderName = 'P'; Message = 'm' } }",
+    '  $answer = $answers[$ids.IndexOf($FilterHashtable.Id)]',
+    "  if ($answer -eq 'event') { return [pscustomobject]@{ TimeCreated = Get-Date; Id = $FilterHashtable.Id; ProviderName = 'P'; Message = 'm' } | Add-Member -PassThru ScriptMethod ToXml { $env:EVENT_XML } }",
     "  $errorId = if ($answer -eq 'none') { 'NoMatchingEventsFound' } else { 'Other' }",
     "  $PSCmdlet.WriteError([Management.Automation.ErrorRecord]::new([Exception]::new(\"$answer $MaxEvents\"), $errorId, 'NotSpecified', $null)) }",
-    "$wanted = @(0..2 | ForEach-Object { @{ Provider = 'P'; Id = $_ } })",
+    "$wanted = @($ids | ForEach-Object { @{ Provider = 'P'; Id = $_ } })",
     "Get-EventSection -LogName 'System' -Wanted $wanted -Since (Get-Date) | ConvertTo-Json -Compress -Depth 5",
   ].join('\n');
   const run = spawnSync('pwsh', ['-NoProfile', '-NonInteractive', '-Command', command],
-    { encoding: 'utf8', timeout: RUN_TIMEOUT_MS, env: { ...process.env, COLLECT_SCRIPT: COLLECT, EVENT_ANSWERS: answers.join(',') } });
+    { encoding: 'utf8', timeout: RUN_TIMEOUT_MS, env: { ...process.env, COLLECT_SCRIPT: COLLECT, EVENT_ANSWERS: answers.join(','), EVENT_IDS: ids.join(','), EVENT_XML: eventXml } });
   assert.equal(run.status, 0, run.stderr);
   return JSON.parse(run.stdout);
 }
@@ -84,6 +84,23 @@ test('a failed event-log read is never "0 items": some failed queries are listed
   assert.deepEqual(partly.data.map(event => event.id), [0]);
   assert.deepEqual(partly.notRead, ['P 2: damaged 5']);
   assert.deepEqual(readEventSection(['damaged', 'damaged', 'damaged']), { status: 'skipped', reason: 'damaged 5' });
+});
+
+test('a Kernel-Power 41 in the report has its stop code and power button time, the other events only their message', t => {
+  if (pwshMissingReason) return t.skip(pwshMissingReason);
+  const eventXml = '<Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event"><EventData><Data Name="BugcheckCode">159</Data>'
+    + '<Data Name="BugcheckParameter1">0x3</Data><Data Name="PowerButtonTimestamp">0</Data></EventData></Event>';
+  const { status, data } = readEventSection(['event', 'none', 'event'], { ids: [41, 6008, 1001], eventXml });
+  assert.equal(status, 'ok');
+  const [restart, blueScreen] = [41, 1001].map(id => data.find(event => event.id === id));
+  assert.deepEqual([restart.BugcheckCode, restart.PowerButtonTimestamp], ['159', '0']);
+  assert.deepEqual(Object.keys(restart).filter(key => !(key in blueScreen)), ['BugcheckCode', 'PowerButtonTimestamp']);
+});
+
+test('the skill makes and checks a restore point in Windows PowerShell, because pwsh has no such commands', () => {
+  const commands = [...fs.readFileSync(SKILL, 'utf8').matchAll(/`([^`]*(?:Checkpoint-Computer|Get-ComputerRestorePoint)[^`]*)`/g)].map(match => match[1]);
+  assert.equal(commands.length, 2, commands.join(' | '));
+  for (const command of commands) assert.match(command, /^powershell\.exe -NoProfile -Command "[^"]+"$/);
 });
 
 test('a days value out of range is refused and writes no report', t => {
@@ -117,18 +134,19 @@ test('runs without elevation, exits 0 and writes a report with every section ok 
 test('the jq queries of the skill count the events, name the oldest and the newest time and print no message', t => {
   if (spawnSync('jq', ['--version'], { encoding: 'utf8' }).status !== 0) return t.skip('jq is not available on this PC');
   const event = (id, day, message = 'a long message') => ({ time: `2026-12-${day}T08:00:00.0000000+02:00`, id, message });
+  const restart = (day, BugcheckCode, PowerButtonTimestamp) => ({ ...event(41, day), BugcheckCode, PowerButtonTimestamp });
   const crash = (day, module) => event(1000, day, `Faulting application name: app.exe, version: 1.0\r\nFaulting module name: ${module}, version: 2.0`);
   // Newest first, as collect.ps1 writes them.
   const report = {
-    systemEvents: { status: 'ok', data: [event(41, 25), event(6008, 24), event(41, 22), event(41, 20)] },
+    systemEvents: { status: 'ok', data: [restart(25, '159', '0'), event(6008, 24), restart(22, '0', '131728546170882432'), restart(20, '0', '0')] },
     applicationEvents: { status: 'ok', data: [event(1002, 26, 'The program app.exe stopped interacting with Windows'), crash(25, 'one.dll'), crash(23, 'two.dll'), event(1000, 22, 'a message in another language'), crash(21, 'one.dll')] },
   };
   const file = path.join(outDir, 'made-up.json');
   fs.writeFileSync(file, JSON.stringify(report));
   t.after(() => fs.rmSync(file, { force: true }));
   const queries = [...fs.readFileSync(SKILL, 'utf8').matchAll(/`jq '([^']+)' <report>`/g)].map(match => match[1]);
-  assert.equal(queries.length, 2, 'the skill quotes two whole jq commands');
-  const [system, application] = queries.map(query => {
+  assert.equal(queries.length, 3, 'the skill quotes three whole jq commands');
+  const [system, restarts, application] = queries.map(query => {
     const result = spawnSync('jq', ['-c', query, file], { encoding: 'utf8' });
     assert.equal(result.status, 0, result.stderr);
     assert.doesNotMatch(result.stdout, /message|version/, 'a query prints whole events');
@@ -136,6 +154,11 @@ test('the jq queries of the skill count the events, name the oldest and the newe
   });
   const time = day => event(0, day).time;
   assert.deepEqual(system, [{ id: 41, count: 3, first: time(20), last: time(25) }, { id: 6008, count: 1, first: time(24), last: time(24) }]);
+  assert.deepEqual(restarts, [
+    { time: time(25), BugcheckCode: '159', PowerButtonTimestamp: '0' },
+    { time: time(22), BugcheckCode: '0', PowerButtonTimestamp: '131728546170882432' },
+    { time: time(20), BugcheckCode: '0', PowerButtonTimestamp: '0' },
+  ]);
   assert.deepEqual(application, [
     { module: 'not named', count: 1, first: time(22), last: time(22) },
     { module: 'one.dll', count: 2, first: time(21), last: time(25) },
