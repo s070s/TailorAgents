@@ -866,7 +866,9 @@ export async function createGuards({ configDir, ctx, nodeCommand = null }) {
     const candidates = sameFolder.length > 0 ? sameFolder : sameText;
     const call = candidates.find(({ dialects }) => !dialects.includes(dialect)) || candidates[0];
     const key = callKey(call.sessionID, call.callId);
-    checkedCommands.delete(key);
+    // this may be the start of a call already checked for this shell: the unchecked one then stays for its own start
+    const handled = candidates.find(({ dialects }) => dialects.includes(dialect)) || call;
+    checkedCommands.delete(callKey(handled.sessionID, handled.callId));
     if (call.dialects.includes(dialect)) return;
     const reason = dialect ? await startedShellRefusal(call, dialect, pendingAsks.get(key)) : OTHER_SHELL_REFUSAL;
     if (!reason) return;

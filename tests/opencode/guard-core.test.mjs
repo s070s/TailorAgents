@@ -1217,6 +1217,18 @@ test('a started call is not matched again: another session\'s call with the same
   assert.equal(effectOf(first, 's1'), 'ask', 'its dialog is still open');
 });
 
+// The first call's start took the second call's entry off the list, so its own start was not checked for this shell.
+test('of two waiting calls with the same text, the one not checked for the started shell stays to be checked again', async () => {
+  const guards = await newGuards();
+  const command = 'Start-Process git push';
+  await beforeCall(guards, 'shell', { command });
+  await beforeCall(guards, 'shell', { command: 'git status' });
+  await startShell(guards, 'git status', PWSH);
+  await beforeCall(guards, 'shell', { command }, { sessionID: 's2' });
+  assert.match((await startShell(guards, command, PWSH)).command, /^\[Console\]::Error/);
+  assert.match((await startShell(guards, command, PWSH)).command, /^\[Console\]::Error/);
+});
+
 test('a started shell no guard reads runs no agent command, and a refusal text cannot end its quotes', async () => {
   const guards = await newGuards();
   await beforeCall(guards, 'shell', { command: 'dir' });
