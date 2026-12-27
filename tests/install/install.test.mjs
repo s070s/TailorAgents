@@ -255,6 +255,37 @@ function runCommon(layout, statements, extraEnv = {}) {
   return runPwsh(['-Command', script], scratchEnv(layout, extraEnv));
 }
 
+// Runs PowerShell statements with install.ps1's own functions (not its run) and the script-scope state they read. A
+// whole run cannot stand in for a PC without Node: its toolkit step adds the real PATH of the registry again.
+function runInstallFunctions(layout, statements, extraEnv = {}) {
+  return runCommon(layout, [
+    `. ${quotePwsh(path.join(REPO_DIR, 'installer', 'apps.ps1'))}`,
+    `$installAst = [Management.Automation.Language.Parser]::ParseFile(${quotePwsh(path.join(REPO_DIR, 'install.ps1'))}, [ref]$null, [ref]$null)`,
+    '$installAst.EndBlock.Statements | Where-Object { $_ -is [Management.Automation.Language.FunctionDefinitionAst] } | ForEach-Object { . ([scriptblock]::Create($_.Extent.Text)) }',
+    '$DryRun = $true', '$SkipToolkit = $false', "$TreeDir = ''", '$PrintedIssueCount = 0', '$ClientOptions = [ordered]@{ SkipApp = $false; SkipCli = $false; SkipPlugins = $true }',
+    `$StagingDir = ${quotePwsh(path.join(layout.temp, 'staging'))}`, ...statements,
+  ], extraEnv);
+}
+
+test('a dry run on a PC without Node lists the client programs and a note, no issue; with -SkipToolkit it stays an issue', { skip: noPwsh }, () => {
+  const layout = newHome(scratchRoot, 'dry-run-no-node');
+  const nodeFree = (process.env.PATH || process.env.Path || '').split(path.delimiter).filter(folder => folder && !fs.existsSync(path.join(folder, 'node.exe')) && !fs.existsSync(path.join(folder, 'node.cmd')));
+  const env = { PATH: [layout.bin, ...nodeFree].join(path.delimiter) };
+  const installEach = "foreach ($client in 'claude', 'opencode', 'copilot', 'codex') { Select-Client $client; Install-Client $client }";
+  const dryRun = runInstallFunctions(layout, [installEach, '"issues=$($Issues.Count)"'], env);
+  assert.equal(dryRun.status, 0, dryRun.output);
+  for (const client of ['claude', 'opencode', 'copilot', 'codex']) {
+    assert.match(dryRun.output, new RegExp(`^note: node is not on this PC yet; .* files and settings of ${client}\\r?$`, 'm'));
+  }
+  assert.match(dryRun.output, /^dry-run: winget install -e --id Anthropic\.ClaudeCode/m);
+  assert.match(dryRun.output, /^issues=0\r?$/m);
+  assert.doesNotMatch(dryRun.output, /install Node/);
+
+  const withoutToolkit = runInstallFunctions(layout, ['$SkipToolkit = $true', "Select-Client 'claude'", "Install-Client 'claude'"], env);
+  assert.match(withoutToolkit.output, /^issue: claude: node is not on PATH, so the tree could not be rendered; install Node, then run install\.ps1 again/m);
+  assert.doesNotMatch(withoutToolkit.output, /^note: node is not on this PC yet/m);
+});
+
 // A root spelled differently from the file paths (8.3 short names do the same) must not shift the relative paths.
 test('the tree copy puts files at their relative paths when the tree root is spelled with a .., forward slashes and a trailing separator', { skip: noPwsh }, () => {
   const layout = newHome(scratchRoot, 'tree-root-spelling');

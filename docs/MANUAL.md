@@ -81,7 +81,7 @@ Each client touches only its own folders, so you can add another one later with 
 | Option | What it does |
 |---|---|
 | `-Clients <names>` | `claude`, `opencode`, `copilot`, `codex` (comma-separated) or `all` |
-| `-DryRun` | List what would be created, replaced or merged, and which live files differ; write nothing |
+| `-DryRun` | List what would be created, replaced or merged, and which live files differ; write nothing. On a PC without Node yet it lists the toolkit and the client programs, not the files (the toolkit step of the real run brings Node) |
 | `-Set Essentials` | Toolkit: the essential tools only |
 | `-Set All` | Toolkit: every essential and optional tool |
 | `[-Set Pick] -Optional <groups or names>` | Toolkit: the essentials plus the optional groups or tools you name, e.g. `-Optional python,hyperfine`. A group can leave members out with `:-<member>`, e.g. `-Optional terminal-for-you:-bat:-delta` (a left-out member still comes when another chosen group has it or a chosen tool needs it) |

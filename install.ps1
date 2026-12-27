@@ -144,6 +144,13 @@ function Install-Client([string]$Client) {
     $issueCountBefore = $Issues.Count
     # The steps print even when a later step throws: an earlier one may have added a step the person still needs.
     try {
+        # A dry toolkit step installs nothing, so on a PC without Node there is no tree to compare yet: no issue, the real
+        # run renders it after the toolkit step brought Node.
+        if ($DryRun -and -not $SkipToolkit -and -not $TreeDir -and -not (Get-Command node -ErrorAction SilentlyContinue)) {
+            Write-Output "note: node is not on this PC yet; the toolkit step of a real run brings it, and only then can a dry run list the files and settings of $Client"
+            Invoke-ClientStep $Client 'Install-ClientApp'
+            return
+        }
         $script:ClientTree = Get-ClientTree $Client 'install.ps1'
         if ($ClientTree) {
             Invoke-ClientStep $Client 'Install-ClientApp'
