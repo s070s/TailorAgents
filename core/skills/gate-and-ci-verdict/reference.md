@@ -9,7 +9,7 @@
 | Phase gate | full suite, both modes, in a **detached gate worktree** (`git worktree add --detach <dir> main`, rebuild caches there) | phase end, before a release, before a stable stop |
 | CI | the pushed SHA, watched to completion | after every push that changes code, only with `ci=github-actions` (Settings in {{agents:instruction-file}}); `ci=off` → no CI level, report "CI: off by setting" |
 
-Rerun any red alone 3 times before calling it a flake, then treat it with `flake-triage`. Never run gates in the main checkout when its caches go stale between merges (adapter), and never run two sweeps over the same tests at once if they share state on disk.
+Rerun any red alone 3 times before calling it a flake, then treat it with `flake-triage`; green reruns clear a change only when it touches neither the test nor code it covers. Never run gates in the main checkout when its caches go stale between merges (adapter), and never run two sweeps over the same tests at once if they share state on disk.
 
 ## Reading CI
 

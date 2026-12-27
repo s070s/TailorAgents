@@ -698,6 +698,22 @@ describeEachClient(ALL_CLIENTS, target => {
     for (const field of ['area', 'why']) assert.match(format[3], new RegExp(`\\b${field}\\b`), field);
   });
 
+  // R4-SKOPT-06: the pipeline texts reran a red test once, the gate rule three times, and a green rerun cleared the branch's own bug.
+  test('every text about a red test asks for 3 reruns alone, and green ones clear only a branch that does not touch the test', () => {
+    const texts = {
+      'gate reference': skillText('gate-and-ci-verdict', 'reference.md').match(/^Rerun any red .*$/m)[0],
+      'flake-triage pipeline': skillText('flake-triage', 'SKILL.md').split('## Inside a merge pipeline')[1].split('\n## ')[0],
+      'pipeline skill': skillText('worktree-item-pipeline', 'SKILL.md').match(/^4\. A red test.*$/m)[0],
+      'integrator protocol': skillText('worktree-item-pipeline', 'references', 'integrator-protocol.md').match(/^5\. Red test.*$/m)[0],
+    };
+    if (target.id === 'claude') texts['item-pipeline.js'] = skillText('worktree-item-pipeline', 'scripts', 'item-pipeline.js').match(/^4\. Red test.*$/m)[0];
+    for (const [name, text] of Object.entries(texts)) {
+      assert.match(text, /\balone 3 times/i, name);
+      assert.doesNotMatch(text, /alone once/i, name);
+      assert.match(text, /neither the test nor (the )?code it covers/, name);
+    }
+  });
+
   // R4-SKAUDIT-03: every finding needs a quote as evidence, so a found secret would land in the registry and the report.
   test('the audit skill, both briefs and the severity rules keep the value of a secret out of the evidence', () => {
     const briefs = skillText('audit', 'references', 'briefs.md');

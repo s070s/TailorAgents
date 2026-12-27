@@ -61,7 +61,7 @@ Tests that depend on the bug, and proxy guards:
 
 ## Inside a merge pipeline
 
-Integrators rerun a red test alone once: green -> record as a load flake and continue; red -> main A/B -> pre-existing (record, don't fix in this item) or regression (fix). The coordinator sweeps the recorded flakes later with this skill; a flake list that only grows means CPU is oversubscribed (see `usage-pacing-and-stable-stop`).
+Integrators rerun a red test alone 3 times. All green, and the branch changes neither the test nor code it covers -> record as a load flake and continue. Otherwise -> A/B before the merge, on main and on the branch: once each when all 3 reruns were red, else 10 times each with `repeat_run.sh` (a bug that shows in 1 of 6 runs passes 3 reruns more often than not). Red on main -> pre-existing (record, don't fix in this item); red only on the branch -> regression (fix); green on both -> load flake (record). The coordinator sweeps the recorded flakes later with this skill; a flake list that only grows means CPU is oversubscribed (see `usage-pacing-and-stable-stop`).
 
 ## Common mistakes
 
