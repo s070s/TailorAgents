@@ -71,6 +71,9 @@ for i in $(seq 1 "$n"); do
   log=$(mktemp "$scratch/repeat.$i.XXXX.log")
   # EPOCHREALTIME without its decimal mark is the time in microseconds.
   started=${EPOCHREALTIME//[!0-9]/}
+  # Job control gives each job a process group of its own. Without it, a signal to the group of this script (`timeout <n>
+  # bash repeat_run.sh ...`) also ends the jobs' shells, and kill_tree no longer finds the timeouts they started.
+  set -m
   for copy in $(seq 1 "$noise"); do
     ( timeout --kill-after=10 "$noise_backstop" "$@"; echo "$? ${EPOCHREALTIME//[!0-9]/}" > "$log.copy$copy" ) < /dev/null > /dev/null 2>&1 &
     pids+=($!)
@@ -80,7 +83,8 @@ for i in $(seq 1 "$n"); do
     pids+=($!)
   done
   bash "$verdict" -t "$t" ${err:+-e "$err"} "${judge[@]+"${judge[@]}"}" -l "$log" -- "$@" > "$log.verdict" &
-  measured=$!; wait "$measured"; rc=$?; measured=""
+  measured=$!; set +m
+  wait "$measured"; rc=$?; measured=""
   line=$(< "$log.verdict")
   took=$((${EPOCHREALTIME//[!0-9]/} - started)); warnings=""
   for copy in $(seq 1 "$noise"); do

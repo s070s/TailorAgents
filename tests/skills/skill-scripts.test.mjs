@@ -1300,14 +1300,16 @@ describeEachClient(ALL_CLIENTS, target => {
   // R4-SKOPT-12: bash holds a trap back while a foreground command runs, so the measured run went on to its own end.
   test('repeat_run.sh ends the measured run, its copies and its loops at once on TERM and on Ctrl+C', (t) => {
     if (!bashPath) return t.skip('bash is not available');
-    for (const signal of ['TERM', 'INT']) {
-      const folder = makeFolder(`stopped-${signal}`).replaceAll('\\', '/');
+    // Under timeout the signal reaches the whole process group, the helper shells of the script too.
+    for (const [signal, bound] of [['TERM', ''], ['INT', ''], ['TERM', 'timeout 90 '], ['INT', 'timeout 90 ']]) {
+      const form = `${bound}${signal}`;
+      const folder = makeFolder(`stopped-${signal}${bound && '-bound'}`).replaceAll('\\', '/');
       fs.mkdirSync(`${folder}/pids`);
       // The test's own shell sends the signal and looks at the pids: node cannot do either in Git Bash on Windows.
       // set -m: without job control a background job ignores Ctrl+C.
       fs.writeFileSync(`${folder}/drive.sh`, [
         'set -m',
-        `bash "${REPEAT_RUN.replaceAll('\\', '/')}" 2 -L 1 -P 1 -- bash -c 'touch "$0/$$"; exec sleep 40' "${folder}/pids" > "${folder}/out.txt" 2>&1 &`,
+        `${bound}bash "${REPEAT_RUN.replaceAll('\\', '/')}" 2 -L 1 -P 1 -- bash -c 'touch "$0/$$"; exec sleep 40' "${folder}/pids" > "${folder}/out.txt" 2>&1 &`,
         'script=$!',
         `for _ in $(seq 100); do [ "$(ls "${folder}/pids" | wc -l)" -ge 2 ] && break; sleep 0.2; done`,
         'sent=$SECONDS',
@@ -1319,11 +1321,11 @@ describeEachClient(ALL_CLIENTS, target => {
       ].join('\n'));
       const result = run(bashPath, [`${folder}/drive.sh`], { env: { ...process.env, TMPDIR: folder } });
       const [, code, seconds] = /exit=(\d+) seconds=(\d+)/.exec(result.stdout) ?? [];
-      assert.equal(code, '130', `${signal}: ${result.stdout}${result.stderr}`);
-      assert.ok(Number(seconds) < 15, `${signal}: the script ended ${seconds} s after the signal, the run lasts 40 s`);
-      assert.match(result.stdout, /started=2 left=0/, signal);
-      assert.doesNotMatch(fs.readFileSync(`${folder}/out.txt`, 'utf8'), /run \d|PASS/, `${signal}: no result of a stopped run`);
-      assert.deepEqual(fs.readdirSync(folder).filter((name) => /\.(copy\d+|verdict)$/.test(name)), [], signal);
+      assert.equal(code, '130', `${form}: ${result.stdout}${result.stderr}`);
+      assert.ok(Number(seconds) < 15, `${form}: the script ended ${seconds} s after the signal, the run lasts 40 s`);
+      assert.match(result.stdout, /started=2 left=0/, form);
+      assert.doesNotMatch(fs.readFileSync(`${folder}/out.txt`, 'utf8'), /run \d|PASS/, `${form}: no result of a stopped run`);
+      assert.deepEqual(fs.readdirSync(folder).filter((name) => /\.(copy\d+|verdict)$/.test(name)), [], form);
     }
   });
 
