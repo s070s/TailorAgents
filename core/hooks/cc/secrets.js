@@ -120,10 +120,16 @@ function longBaseNameOf(filePath, directory) {
   }
 }
 
-// The names a path's file is opened by: its own name and, for an 8.3 short name, the long one.
+let lastNames = { filePath: null, directory: null, names: [] };
+
+// The names a path's file is opened by: its own name and, for an 8.3 short name, the long one. The last path's are kept:
+// a file of a listing is asked about more than once.
 function namesOf(filePath, directory) {
-  const longName = longBaseNameOf(filePath, directory);
-  return longName ? [baseNameOf(filePath), longName] : [baseNameOf(filePath)];
+  if (lastNames.filePath !== filePath || lastNames.directory !== directory) {
+    const longName = longBaseNameOf(filePath, directory);
+    lastNames = { filePath, directory, names: longName ? [baseNameOf(filePath), longName] : [baseNameOf(filePath)] };
+  }
+  return lastNames.names;
 }
 
 // True when a glob name (.e*, id_*, *.pem, [.]env, *.{env,local}) could match a secret name but no everyday file, so
@@ -212,17 +218,17 @@ function openedAbsolutes(filePath, directory) {
 // The credentialPaths entry a path names, else null: a store itself, or anything below a store that is a folder. Only a
 // path whose file name is a store's name, or that has a folder store's name (or an 8.3 short name) in it, is resolved,
 // so a listing of many files costs no disk lookups.
-function credentialEntryOf(filePath, directory, knownNames) {
+function credentialEntryOf(filePath, directory) {
   if (filePath === undefined || filePath === null) return null;
   // a client without credential stores (Copilot) needs no names, so no second realpath of an 8.3 name
   if (credentialStoresOf().length === 0) return null;
-  const names = knownNames || namesOf(filePath, directory);
-  const absolutes = openedAbsolutes(filePath, directory);
-  const mayBeBelow = store => store.isFolder
-    && absolutes.some(absolute => SHORT_NAME_PART.test(absolute) || absolute.toLowerCase().includes(store.name));
+  const names = namesOf(filePath, directory);
+  // the folder it is relative to may lie in a store, and a variable may hold the store's name
+  const written = `${directory || process.cwd()}/${filePath}`.toLowerCase();
+  const mayBeBelow = store => written.includes(store.name) || SHORT_NAME_PART.test(written) || /[$%]/.test(written);
   const stores = credentialStoresOf().filter(store => (store.isFolder ? mayBeBelow(store) : names.includes(store.name)));
   if (stores.length === 0) return null;
-  const forms = absolutes.flatMap(comparableForms);
+  const forms = openedAbsolutes(filePath, directory).flatMap(comparableForms);
   const store = stores.find(candidate => candidate.forms.some(form => (candidate.isFolder
     ? forms.some(opened => opened.startsWith(`${form}/`)) : forms.includes(form))));
   return store ? store.entry : null;
@@ -231,8 +237,7 @@ function credentialEntryOf(filePath, directory, knownNames) {
 // True when the path's file name is a secret one (a template is not), by its own or its long name, or the path is one
 // of the client's credential stores.
 function isSecretPath(filePath, directory) {
-  const names = namesOf(filePath, directory);
-  return names.some(isSecretName) || credentialEntryOf(filePath, directory, names) !== null;
+  return namesOf(filePath, directory).some(isSecretName) || credentialEntryOf(filePath, directory) !== null;
 }
 
 // True when the path's file name is a secret one, or a glob that could match one.
