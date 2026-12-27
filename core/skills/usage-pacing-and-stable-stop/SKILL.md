@@ -51,7 +51,7 @@ Use the user's own wording if the adapter records it, and execute every clause. 
 5. Red: fix at the root, push again, watch again.
 6. Cleanup, limited to what this session created: its worktrees (`git worktree remove` + `prune`), its merged branches, its stashes, its temp logs and scratch files, background processes it started (by PID), its finished driver documents. Anything else is ask-first. **List every deleted path** in the report.
 7. Final ledger entry ("STOPPED AT A CLEAN BOUNDARY", CI run id and verdict when `ci=github-actions`, flakes to sweep, RESUME line).
-8. Report: merged, pushed, CI verdict (`ci=github-actions`), what is parked, next step.
+8. Report: merged, pushed, CI verdict (`ci=github-actions`), and what is parked or not finished; what the user must decide is a question. What comes next stays in the ledger's RESUME line.
 
 Clean-stop acceptance: CI green on the pushed SHA (`ci=github-actions`; with `ci=off` the local gate green on it); `main == origin/main`; none of this session's worktrees, branches, stashes or test processes left; working tree holds only known machine-local edits.
 

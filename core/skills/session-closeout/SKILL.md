@@ -83,7 +83,8 @@ is left (else rewrite its list to the current truth).
    where, the exact check/delete command, "check at the start of every session; delete this memory when done", plus
    an index line marked PENDING. If one already exists, rewrite its list to the current truth (grouped: waits for a
    restart / in use by <job>), don't append duplicates.
-8. **Report** (owner-report format): what is done and live, what is next, what is pending and why.
+8. **Report** (owner-report format): what is done and live, and what was not finished, under Changes; a pending item only
+   as a question or a human step. What comes next stays in the notes of steps 4 and 7.
 
 ## Done checklist
 - [ ] Work merged/pushed (through gated-ship, with a go) or explicitly listed as unmerged

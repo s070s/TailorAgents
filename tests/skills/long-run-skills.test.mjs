@@ -608,6 +608,15 @@ describeEachClient(ALL_CLIENTS, target => {
     if (usesPowerShell) assert.match(pacing, /ask them to paste/);
   });
 
+  test('the final reports of session-closeout and usage-pacing ask for no "next" part, which owner-report has not', () => {
+    assert.match(skillText('owner-report', 'SKILL.md'), /there is no issues or follow-up section/);
+    for (const skill of ['session-closeout', 'usage-pacing-and-stable-stop']) {
+      const step = /^8\. (?:\*\*)?Report[\s\S]*?(?=\n\n)/m.exec(skillText(skill, 'SKILL.md'))[0].replace(/\s+/g, ' ');
+      assert.doesNotMatch(step, /what is next|next step/, step);
+      assert.match(step, /not (?:done|finished)/, step);
+    }
+  });
+
   test('the auditor brief points at rg -uu, never at Bash grep, and keeps the one kinds list', () => {
     const briefs = skillText('audit', 'references', 'briefs.md');
     assert.doesNotMatch(briefs, /Bash grep/);
