@@ -43,6 +43,8 @@ $DefenderName = 'Windows Defender'
 $UnknownValue = 'unknown'
 # The real user config dirs: with AGENTS_INSTALL_TEST=1 no write may land in them.
 $RealConfigDirNames = @('.claude', '.config\opencode', '.copilot', '.codex', '.agents')
+# A menu number: ASCII digits, few enough for [int]; anything else in an answer is read as a name.
+$MenuNumberPattern = '^[0-9]{1,4}$'
 $SelectionFolderName = 'TailorAgents'
 # The data folder's name before the repo was renamed from OptimizeAgentsForPc (2026-12-20); Move-FormerSelectionFolder.
 $FormerSelectionFolderName = 'OptimizeAgentsForPc'
@@ -447,17 +449,18 @@ function Read-ClientChoice([string[]]$Available) {
         $answer = (Read-Host -Prompt $prompt).Trim()
         if ($answer) {
             $names = @($answer -split '[,\s]+' | Where-Object { $_ } | ForEach-Object {
-                    if ($_ -match '^\d+$' -and [int]$_ -ge 1 -and [int]$_ -le $Available.Count) { $Available[[int]$_ - 1] } else { $_ }
+                    if ($_ -match $MenuNumberPattern -and [int]$_ -ge 1 -and [int]$_ -le $Available.Count) { $Available[[int]$_ - 1] } else { $_ }
                 })
             try { return @(Resolve-ClientName $names) } catch { $prompt = "$($_.Exception.Message); names or numbers, comma-separated, or all" }
         }
     }
 }
 
-# The requested clients in a fixed order; a client without an installer yet is refused with its task.
+# The requested clients in a fixed order; an empty choice (a lone comma) is refused, a client without an installer yet is refused with its task.
 function Resolve-ClientName([string[]]$Requested) {
     $available = Get-AvailableClient
     $names = @($Requested | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim().ToLowerInvariant() } | Where-Object { $_ })
+    if ($names.Count -eq 0) { throw "no client named; available: $($available -join ', '), all" }
     if ('all' -in $names) { return $available }
     $unknown = @($names | Where-Object { $_ -notin $KnownClients })
     if ($unknown.Count -gt 0) { throw "unknown client(s): $($unknown -join ', '); known: $($KnownClients -join ', '), all" }
@@ -602,12 +605,12 @@ function Read-OptionalPick($Inventory, $MenuEntries) {
         $answer = (Read-Host -Prompt $prompt).Trim()
         if ($answer -eq '') { return @() }
         $tokens = @($answer -split '[,\s]+' | Where-Object { $_ })
-        $outOfRange = @($tokens | Where-Object { $_ -match '^\d+$' -and ([int]$_ -lt 1 -or [int]$_ -gt $MenuEntries.Count) })
+        $outOfRange = @($tokens | Where-Object { $_ -match $MenuNumberPattern -and ([int]$_ -lt 1 -or [int]$_ -gt $MenuEntries.Count) })
         if ($outOfRange.Count -gt 0) {
             $prompt = "Numbers go from 1 to $($MenuEntries.Count); numbers or group/tool names, comma-separated (empty = none)"
             continue
         }
-        $names = @($tokens | ForEach-Object { if ($_ -match '^\d+$') { $MenuEntries[[int]$_ - 1]['name'] } else { $_ } } | Select-Object -Unique)
+        $names = @($tokens | ForEach-Object { if ($_ -match $MenuNumberPattern) { $MenuEntries[[int]$_ - 1]['name'] } else { $_ } } | Select-Object -Unique)
         try { Resolve-InventoryName -Inventory $Inventory -Names $names | Out-Null }
         catch {
             $prompt = "$($_.Exception.Message)`nNumbers or group/tool names, comma-separated (empty = none)"
@@ -628,7 +631,7 @@ function Read-GroupMemberPick($Inventory, [string]$GroupId) {
     $prompt = "$GroupId members, all chosen:`n$($lines -join "`n")`nNumbers or names to leave out, comma-separated (empty = keep all)"
     for (;;) {
         $tokens = @((Read-Host -Prompt $prompt).Trim() -split '[,\s]+' | Where-Object { $_ })
-        $leftOut = @($tokens | ForEach-Object { if ($_ -match '^\d+$' -and [int]$_ -ge 1 -and [int]$_ -le $names.Count) { $names[[int]$_ - 1] } else { $_ } } | Select-Object -Unique)
+        $leftOut = @($tokens | ForEach-Object { if ($_ -match $MenuNumberPattern -and [int]$_ -ge 1 -and [int]$_ -le $names.Count) { $names[[int]$_ - 1] } else { $_ } } | Select-Object -Unique)
         if (@($leftOut | Where-Object { $_ -notin $names }).Count -eq 0) { return (@($GroupId) + $leftOut) -join ':-' }
         $prompt = "Numbers go from 1 to $($names.Count), names as listed; numbers or names to leave out, comma-separated (empty = keep all)"
     }

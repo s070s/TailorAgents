@@ -212,6 +212,16 @@ test('the console encoding is set inside the try whose finally restores it, so a
   assert.match(bogus.output, /unknown client/i);
 });
 
+test('an empty choice of clients is refused: -Clients with only a comma names no client', { skip: noPwsh }, () => {
+  const env = scratchEnv(newHome(scratchRoot, 'lone-comma'));
+  for (const args of [[INSTALL, '-Clients', ',', '-DryRun'], [path.join(REPO_DIR, 'uninstall.ps1'), '-Clients', ',', '-Parts', 'setup', '-DryRun']]) {
+    const result = runPwsh(['-File', ...args], env);
+    assert.equal(result.status, 1, result.output);
+    // pwsh wraps its error text at the console width: join the wrapped lines
+    assert.match(result.output.replace(/\r?\n\s*\|\s*/g, ' '), /no client named; available: claude, opencode, copilot, codex, all/);
+  }
+});
+
 test('with an inventory of its own per client, a server of another client\'s inventory is not Copilot\'s to remove', { skip: noPwsh }, () => {
   const layout = newHome(scratchRoot, 'inventory-per-client');
   writeJson(path.join(layout.copilot, 'mcp-config.json'), { mcpServers: { github: { type: 'http', url: 'https://example.invalid/mcp' } } });

@@ -343,6 +343,33 @@ test('the Codex step for a new terminal is left out when the run has the general
   assert.match(steps[3], /^changed=False add C:\\not\\on\\path to your user PATH/);
 });
 
+test('a menu asks again after a number too long for it, digits of another script or a lone comma', { skip: noPwsh }, () => {
+  const layout = newHome(scratchRoot, 'menu-numbers');
+  const inventory = {
+    groups: [{ id: 'shell-automation' }],
+    tools: [
+      { id: 'just', tier: 'optional', kind: 'winget', groups: ['shell-automation'], why: 'w' },
+      { id: 'hyperfine', tier: 'optional', kind: 'winget', groups: ['shell-automation'], why: 'w' },
+    ],
+  };
+  const result = runInstallFunctions(layout, [
+    loadInventoryScript(layout),
+    `$Inventory = ConvertFrom-Json ${quotePwsh(JSON.stringify(inventory))} -AsHashtable`,
+    "$KnownClients = @('claude', 'opencode', 'copilot', 'codex')", '$PlannedClients = @{}',
+    // each answer is used once; running out of answers ends the call
+    'function Read-Host([string]$Prompt) { if ($Answers.Count -eq 0) { throw "no answer left" }; $Answers.Dequeue() }',
+    'function Set-Answer([string[]]$Texts) { $script:Answers = [System.Collections.Generic.Queue[string]]::new($Texts) }',
+    "$entries = @([ordered]@{ name = 'just'; text = 't' }, [ordered]@{ name = 'hyperfine'; text = 't' })",
+    "Set-Answer '99999999999', '\u0663', '2'", '"optional=$(@(Read-OptionalPick $Inventory $entries) -join \',\') left=$($Answers.Count)"',
+    "Set-Answer '99999999999', '1'", '"member=$(Read-GroupMemberPick $Inventory \'shell-automation\') left=$($Answers.Count)"',
+    "Set-Answer '99999999999', ',', '2,1'", '"client=$(@(Read-ClientChoice (Get-AvailableClient)) -join \',\') left=$($Answers.Count)"',
+  ]);
+  assert.equal(result.status, 0, result.output);
+  assert.match(result.output, /^optional=hyperfine left=0\r?$/m);
+  assert.match(result.output, /^member=shell-automation:-just left=0\r?$/m);
+  assert.match(result.output, /^client=claude,opencode left=0\r?$/m);
+});
+
 // A root spelled differently from the file paths (8.3 short names do the same) must not shift the relative paths.
 test('the tree copy puts files at their relative paths when the tree root is spelled with a .., forward slashes and a trailing separator', { skip: noPwsh }, () => {
   const layout = newHome(scratchRoot, 'tree-root-spelling');
