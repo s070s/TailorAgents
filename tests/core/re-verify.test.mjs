@@ -807,3 +807,17 @@ test('re_workspace init: git add of a renamed copy of a target is refused, becau
   assert.equal(init(target).code, 0);
   assert.ok(!('size' in entry()));
 });
+
+test('re_workspace init: a target name outside the code page of the PC does not end the run with an error (R4-SWWIN-06)', { skip: SKIP_REASON }, () => {
+  const { dir, repo } = makeWorkspaceFixture();
+  const target = writeFile(dir, '\u03c0\u03b1\u03b9\u03c7\u03bd\u03af\u03b4\u03b9.exe', 'x');
+  // the output of a pipe on Windows with a Western code page
+  const program = 'import io, runpy, sys\nscript = sys.argv[1]\nsys.argv = sys.argv[1:]\n'
+    + 'sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="cp1252")\nrunpy.run_path(script, run_name="__main__")';
+  const result = spawnSync('uv', ['run', '--no-project', 'python', '-I', '-c', program, WORKSPACE_SCRIPT, 'init', target, '--repo', repo], {
+    encoding: 'utf8', timeout: SCRIPT_TIMEOUT_MS, env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1', TEMP: dir, TMP: dir, TMPDIR: dir },
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /^target \u03c0\u03b1\u03b9\u03c7\u03bd\u03af\u03b4\u03b9\.exe sha256 /m);
+  assert.match(result.stdout, /^scratch /m);
+});

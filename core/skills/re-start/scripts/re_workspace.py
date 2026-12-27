@@ -267,7 +267,15 @@ def init(target: str, repo: str, extra_patterns: list[str], temp_name: str = DEF
             "in_state": state_names(state_path, name), "skipped_special": skipped_special}
 
 
+def use_utf8_output() -> None:
+    """Windows pipes default to the ANSI code page; the name of a target may not fit it."""
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
+
+
 def main() -> int:
+    use_utf8_output()
     parser = argparse.ArgumentParser(description="Reverse-engineering workspace of a target.")
     sub = parser.add_subparsers(dest="command", required=True)
     init_parser = sub.add_parser("init")
