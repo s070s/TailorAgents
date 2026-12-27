@@ -835,6 +835,25 @@ function makeParityFixture() {
   return { parityFile, record };
 }
 
+// Runs a script with every folder listing of a name that starts with "locked" refused: a folder without rights, on any system.
+function runWithLockedFolders(scriptPath, args, options) {
+  const wrapper = writeFile(makeTempDir(), 'wrapper.py', [
+    'import errno, os, runpy, sys',
+    'scandir = os.scandir',
+    'def refuse(folder="."):',
+    '    if os.path.basename(str(folder)).startswith("locked"):',
+    '        raise PermissionError(errno.EACCES, "Permission denied", str(folder))',
+    '    return scandir(folder)',
+    'os.scandir = refuse',
+    'sys.argv = sys.argv[1:]',
+    'runpy.run_path(sys.argv[0], run_name="__main__")',
+  ].join('\n'));
+  return runScript(wrapper, [scriptPath, ...args], options);
+}
+
+// On Windows a junction, which needs no symlink right; elsewhere a symlink.
+const linkFolder = (target, link) => fs.symlinkSync(target, link, 'junction');
+
 test('parity --parity: a row that cannot be written ends with exit 2 and a reason, not as a difference (R4-SKREB-06)', { skip: SKIP_REASON }, () => {
   const encoded = makeParityFixture();
   fs.writeFileSync(encoded.parityFile, Buffer.from([0x23, 0x20, 0xe4, 0x0a]));
@@ -863,4 +882,57 @@ test('parity --parity: a rerun without --item keeps the text of the row (R4-SKRE
   fs.writeFileSync(parityFile, '| FR-1 |  | red | |\n');
   record('--evidence', 'fifth');
   assert.equal(row(), '| FR-1 | bytes | green | fifth |');
+});
+
+test('parity tree: a link to a folder counts by its target, a folder that cannot be listed is no match, empty folders are named (R4-SKREB-08)', { skip: SKIP_REASON }, () => {
+  const dir = makeTempDir();
+  const [first, second] = ['a', 'b'].map(name => path.join(dir, name));
+  const tree = () => runScript(PARITY_SCRIPT, ['tree', first, second]);
+  for (const folder of [first, second]) writeFile(folder, 'sub/same.txt', 'x');
+  const outside = path.join(dir, 'outside');
+  writeFile(outside, 'inner.txt', 'x');
+  linkFolder(outside, path.join(first, 'link'));
+  const missing = tree();
+  assert.equal(missing.code, EXIT_DIFFERENT, missing.stdout + missing.stderr);
+  assert.match(missing.stdout, /^missing in B: link\r?\n1 missing, 0 extra, 0 different/);
+  linkFolder(outside, path.join(second, 'link'));
+  const same = tree();
+  assert.equal(same.code, EXIT_MATCH, same.stdout + same.stderr);
+  assert.match(same.stdout, /^equal \(2 files\)\r?\n$/);
+  fs.unlinkSync(path.join(second, 'link'));
+  linkFolder(path.join(dir, 'a', 'sub'), path.join(second, 'link'));
+  assert.match(tree().stdout, /^different: link /);
+  fs.unlinkSync(path.join(first, 'link'));
+  fs.unlinkSync(path.join(second, 'link'));
+
+  fs.mkdirSync(path.join(first, 'sub', 'empty'));
+  const empty = tree();
+  assert.equal(empty.code, EXIT_MATCH);
+  assert.match(empty.stdout, /^equal \(1 files\) \(not compared: empty folders, 1 only in A and 0 only in B\)\r?\n$/);
+
+  writeFile(first, 'locked/file.txt', 'x');
+  const locked = runWithLockedFolders(PARITY_SCRIPT, ['tree', first, second]);
+  assert.equal(locked.code, EXIT_CANNOT, locked.stdout + locked.stderr);
+  assert.match(locked.stderr, /^cannot check: .*Permission denied.*locked/);
+});
+
+test('re_workspace init: a link to a folder counts in the hash of a target, and a folder that cannot be listed stops it (R4-SKREB-08)', { skip: SKIP_REASON }, () => {
+  const { dir, repo, workspace, init } = makeWorkspaceFixture();
+  const target = path.join(dir, 'extracted');
+  writeFile(target, 'one.bin', 'x');
+  writeFile(target, 'locked/file.txt', 'x');
+  const locked = runWithLockedFolders(WORKSPACE_SCRIPT, ['init', target, '--repo', repo], { env: { TEMP: dir, TMP: dir, TMPDIR: dir } });
+  assert.equal(locked.code, EXIT_CANNOT, locked.stdout + locked.stderr);
+  assert.match(locked.stderr, /^cannot init: .*Permission denied.*locked/);
+  assert.ok(!fs.existsSync(workspace), 'nothing was written');
+
+  const plain = init(target).report.sha256;
+  const outside = path.join(dir, 'outside');
+  writeFile(outside, 'inner.txt', 'x');
+  linkFolder(outside, path.join(target, 'link'));
+  const linked = init(target).report.sha256;
+  assert.notEqual(linked, plain);
+  // the link itself counts, not what lies behind it
+  writeFile(outside, 'more.txt', 'x');
+  assert.equal(init(target).report.sha256, linked);
 });

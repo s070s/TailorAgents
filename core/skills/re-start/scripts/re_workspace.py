@@ -15,8 +15,9 @@ What `init` does (safe to run again):
   - The SHA-256 of the target (a file; for a folder, a hash over its relative paths and file hashes) is
     recorded in .agents/project/re/targets.json: {"targets": [{"name", "path", "sha256", "size", "patterns": [...]}]}
     ("size" in bytes, only for a file: by size and hash the git guard knows a renamed copy).
-    A symlink counts by its link text; pipes, devices and sockets are skipped and counted. When the target changed
-    since the last init, the old and new hash are printed and the "- SHA-256:" line of STATE.md is updated.
+    A link, also one to a folder, counts by its link text; pipes, devices and sockets are skipped and counted; a
+    folder that cannot be listed stops the run. When the target changed since the last init, the old and new hash are
+    printed and the "- SHA-256:" line of STATE.md is updated.
   - Another file of the same name (another path and other content, say a second build) is refused until --name gives it
     a label of its own for the entry, the scratch folder and STATE.md. Later runs find the entry by the path.
   - The target's ignore patterns are added to the repo's .gitignore (each line only once): `/<repo-relative path>`
@@ -38,6 +39,7 @@ import tempfile
 TEMPLATE_NAMES = ("STATE.md", "FINDINGS.md", "CONTRACT.md", "PARITY.md")
 WORKSPACE_RELATIVE = os.path.join(".agents", "project", "re")
 CHUNK_BYTES = 1 << 20
+JUNCTION_TAG = 0xA0000003                                    # stat.IO_REPARSE_TAG_MOUNT_POINT, which only Windows has
 GITIGNORE_HEADING = "# reverse-engineering targets (re_workspace.py)"
 DEFAULT_TEMP_NAME = "claude"
 GHIDRA_PROJECT_FOLDER = "ghidra"                             # named in the export commands of skill re-native
@@ -61,22 +63,34 @@ def sha256_of_file(path: str) -> str:
     return digest.hexdigest()
 
 
+def is_link(path: str) -> bool:
+    """True for a symlink and for a Windows junction, which os.path.islink does not know."""
+    return os.path.islink(path) or getattr(os.lstat(path), "st_reparse_tag", 0) == JUNCTION_TAG
+
+
+def stop_walk(error: OSError) -> None:
+    """os.walk leaves out a folder it cannot list without a word; the hash would not cover it."""
+    raise error
+
+
 def sha256_of_folder(path: str) -> tuple[str, int]:
-    """(hash, number of skipped entries): a regular file counts by content, a symlink by its link text (a dangling
-    one is fine); pipes, devices and sockets are skipped."""
+    """(hash, number of skipped entries): a regular file counts by content, a link (to a folder too) by its link text
+    (a dangling one is fine); pipes, devices and sockets are skipped."""
     digest = hashlib.sha256()
     entries = []
     skipped = 0
-    for current, _dirs, names in os.walk(path):
-        for name in names:
+    for current, folders, names in os.walk(path, onerror=stop_walk):
+        links = [name for name in folders if is_link(os.path.join(current, name))]
+        folders[:] = [name for name in folders if name not in links]
+        for name in links + names:
             full = os.path.join(current, name)
-            mode = os.lstat(full).st_mode
-            if stat.S_ISREG(mode) or stat.S_ISLNK(mode):
-                entries.append((os.path.relpath(full, path).replace(os.sep, "/"), full, stat.S_ISLNK(mode)))
+            linked = is_link(full)
+            if linked or stat.S_ISREG(os.lstat(full).st_mode):
+                entries.append((os.path.relpath(full, path).replace(os.sep, "/"), full, linked))
             else:
                 skipped += 1
-    for relative, full, is_link in sorted(entries):
-        content_hash = "link:" + os.readlink(full) if is_link else sha256_of_file(full)
+    for relative, full, linked in sorted(entries):
+        content_hash = "link:" + os.readlink(full) if linked else sha256_of_file(full)
         digest.update(f"{relative}\0{content_hash}\n".encode("utf-8"))
     return digest.hexdigest(), skipped
 

@@ -3,7 +3,8 @@
 
 Subcommands:
     bytes <a> <b>                       two files: equal, or the first difference
-    tree <dirA> <dirB>                  two folders: missing, extra and different files
+    tree <dirA> <dirB>                  two folders: missing, extra and different files. A link, also one to a folder,
+                                        counts by its link text; empty folders are only counted in the result.
     run <cases.json> [--tolerance N] [--temp-name NAME] [--inherit-env]
                                         same inputs to both programs; exit code, stdout, written files.
                                         N (default 1e-6) covers numbers with a decimal point or exponent in
@@ -50,6 +51,7 @@ import time
 EXIT_MATCH, EXIT_DIFFERENT, EXIT_CANNOT = 0, 1, 2
 CONTEXT_BYTES = 16
 CHUNK_BYTES = 1 << 20
+JUNCTION_TAG = 0xA0000003                                    # stat.IO_REPARSE_TAG_MOUNT_POINT, which only Windows has
 TIMEOUT_EXIT_CODE = 124
 KILL_WAIT_SECONDS = 5
 DEFAULT_TIMEOUT_SECONDS = 30
@@ -115,25 +117,41 @@ def compare_bytes(path_a: str, path_b: str) -> tuple[bool, str]:
 
 
 # ---------- tree ----------
-def list_files(root: str) -> tuple[dict[str, str], int]:
-    """(relative name -> path of every regular file and symlink, number of skipped pipes, devices and sockets)."""
+def is_link(path: str) -> bool:
+    """True for a symlink and for a Windows junction, which os.path.islink does not know."""
+    return os.path.islink(path) or getattr(os.lstat(path), "st_reparse_tag", 0) == JUNCTION_TAG
+
+
+def stop_walk(error: OSError) -> None:
+    """os.walk leaves out a folder it cannot list without a word; a compare without it would say nothing about it."""
+    raise error
+
+
+def list_files(root: str) -> tuple[dict[str, str], int, set[str]]:
+    """(relative name -> path of every regular file and link, number of skipped pipes, devices and sockets, relative
+    names of the empty folders). A link to a folder counts as a link; what lies behind it is not walked."""
     found = {}
     skipped = 0
-    for current, _dirs, names in os.walk(root):
-        for name in names:
+    empty = set()
+    for current, folders, names in os.walk(root, onerror=stop_walk):
+        relative = os.path.relpath(current, root).replace(os.sep, "/")
+        if not folders and not names and relative != ".":
+            empty.add(relative)
+        links = [name for name in folders if is_link(os.path.join(current, name))]
+        folders[:] = [name for name in folders if name not in links]
+        for name in links + names:
             full = os.path.join(current, name)
-            mode = os.lstat(full).st_mode
-            if stat.S_ISREG(mode) or stat.S_ISLNK(mode):
+            if is_link(full) or stat.S_ISREG(os.lstat(full).st_mode):
                 found[os.path.relpath(full, root).replace(os.sep, "/")] = full
             else:
                 skipped += 1
-    return found, skipped
+    return found, skipped, empty
 
 
 def sha256_of(path: str) -> str:
-    """The content hash of a file; a symlink (also a dangling one) counts by its link text."""
+    """The content hash of a file; a link (to a folder too, also a dangling one) counts by its link text."""
     digest = hashlib.sha256()
-    if os.path.islink(path):
+    if is_link(path):
         digest.update(b"link:" + os.readlink(path).encode("utf-8", errors="replace"))
         return digest.hexdigest()
     with open(path, "rb") as handle:
@@ -146,8 +164,10 @@ def compare_tree(dir_a: str, dir_b: str) -> tuple[bool, str]:
     for folder in (dir_a, dir_b):
         if not os.path.isdir(folder):
             raise FileNotFoundError(folder)
-    (files_a, skipped_a), (files_b, skipped_b) = list_files(dir_a), list_files(dir_b)
-    skipped_note = f" (skipped {skipped_a} and {skipped_b} pipes, devices or sockets)" if skipped_a or skipped_b else ""
+    (files_a, skipped_a, empty_a), (files_b, skipped_b, empty_b) = list_files(dir_a), list_files(dir_b)
+    note = f" (skipped {skipped_a} and {skipped_b} pipes, devices or sockets)" if skipped_a or skipped_b else ""
+    if empty_a != empty_b:
+        note += f" (not compared: empty folders, {len(empty_a - empty_b)} only in A and {len(empty_b - empty_a)} only in B)"
     missing = sorted(set(files_a) - set(files_b))
     extra = sorted(set(files_b) - set(files_a))
     different = []
@@ -159,8 +179,8 @@ def compare_tree(dir_a: str, dir_b: str) -> tuple[bool, str]:
     lines += [f"extra in B: {name}" for name in extra]
     lines += [f"different: {entry}" for entry in different]
     if not lines:
-        return True, f"equal ({len(files_a)} files){skipped_note}"
-    return False, "\n".join(lines) + f"\n{len(missing)} missing, {len(extra)} extra, {len(different)} different{skipped_note}"
+        return True, f"equal ({len(files_a)} files){note}"
+    return False, "\n".join(lines) + f"\n{len(missing)} missing, {len(extra)} extra, {len(different)} different{note}"
 
 
 # ---------- run ----------
