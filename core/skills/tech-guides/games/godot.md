@@ -28,7 +28,7 @@ Applies to: Godot 4.x, rules checked against the stable (4.x) manual and class r
 - Use an autoload only for systems that track their own data, need global access and can run in isolation; autoloads load top to bottom in the listed order and sit before the current scene under root. [Scene organization][scene-organization], [Singletons (autoload)][singletons-autoload]
 - Never `free()` or `queue_free()` an autoload at runtime; the engine crashes. [Singletons (autoload)][singletons-autoload]
 - Resources are cached by path: every load of the same path returns the same object, so changing a loaded resource changes it for all users. [Resource][resource]
-- `Resource.duplicate()` is shallow by default (nested arrays, dictionaries and resources stay shared); use `duplicate(true)` or `duplicate_deep()` (4.5+) for independent copies. [Resource][resource]
+- `Resource.duplicate()` is shallow by default (nested arrays, dictionaries and resources stay shared); a deep copy depends on the version. From 4.5, `duplicate(true)` and `duplicate_deep()` copy only nested resources without a file path of their own (built-in or scene-local); `duplicate_deep(Resource.DEEP_DUPLICATE_ALL)` also copies those saved as separate files. Before 4.5, `duplicate(true)` copies nested resources held in properties, external files included, but never those inside arrays and dictionaries; duplicate these by hand. [Resource][resource]
 - `resource_local_to_scene = true` gives each scene instance its own copy of the resource; it defaults to `false`, and changing it at runtime does not affect copies that already exist. [Resource][resource]
 - Custom resources do not emit `changed` automatically on property change; call `emit_changed()` from the setter. [Resource][resource]
 - Collision: a layer is where an object is, a mask is the layers it scans; an object is ignored if it is on none of the other's mask layers. Both default to layer 1. [Physics introduction][physics-introduction]
@@ -74,7 +74,7 @@ Applies to: Godot 4.x, rules checked against the stable (4.x) manual and class r
 | Connection error on `connect()` (`ERR_INVALID_PARAMETER`) | Medium | Same signal and Callable connected twice | `is_connected()` guard |
 | Error on `disconnect()` | Medium | Connection does not exist | `is_connected()` guard |
 | Character moves at different speed per frame rate | High | Movement in `_process`, or `delta` misapplied | Move in `_physics_process`; do not multiply `velocity` by `delta` for `move_and_slide()` |
-| All enemies share health / state | High | Shared resource (cached by path) modified at runtime | `duplicate()` or `resource_local_to_scene` |
+| All enemies share health / state | High | Shared resource (cached by path) modified at runtime | `duplicate()` or `resource_local_to_scene`; nested resources: see the `duplicate()` rule |
 | Object does not collide | High | Layer/mask mismatch, no shape, shape scaled | Check layers, masks and shape |
 | Engine crash after freeing a singleton | Critical | `free()`/`queue_free()` on an autoload | Never free autoloads |
 | Save works in editor, fails in export | High | Wrote to `res://` | Write to `user://` |

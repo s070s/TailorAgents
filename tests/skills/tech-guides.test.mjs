@@ -167,4 +167,11 @@ describeEachClient(ALL_CLIENTS, target => {
       fs.rmSync(scratchDir, { recursive: true, force: true });
     }
   });
+
+  test('tech-guides: godot.md says which nested resources a deep duplicate leaves shared and names DEEP_DUPLICATE_ALL', () => {
+    const rule = readGuide(path.join('games', 'godot.md')).split('\n').find(line => line.startsWith('- `Resource.duplicate()`'));
+    assert.match(rule, /duplicate_deep\(Resource\.DEEP_DUPLICATE_ALL\)/);
+    assert.match(rule, /without a file path of their own/);
+    assert.match(rule, /Before 4\.5/);
+  });
 });
