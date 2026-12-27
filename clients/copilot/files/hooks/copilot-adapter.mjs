@@ -564,11 +564,15 @@ function preShell(payload, base, runSweep) {
 }
 
 // Reads, searches and every tool this adapter does not know (MCP tools, a tool Copilot adds later): pre-read.js checks
-// each text of the input as a path. pre-read.js skips a plain string input, so it goes in as { input }.
+// each text of the input as a path. An unknown tool goes in as mcp__<name>, the form by which pre-read.js tells prose,
+// search words and web addresses from paths (Copilot's own MCP names lack it: github-mcp-server-search_code). A plain
+// string input names no field to tell them apart by: it goes in as { input } under the tool's own name, checked whole.
 function preRead(payload, base) {
   const name = String(payload.tool_name).toLowerCase();
-  const toolInput = typeof payload.tool_input === 'string' ? { input: payload.tool_input } : payload.tool_input;
-  const refusal = guardVerdict('pre-read.js', { ...base, tool_name: READ_TOOLS.get(name) || payload.tool_name, tool_input: toolInput }, payload.cwd);
+  const isPlainText = typeof payload.tool_input === 'string';
+  const toolName = READ_TOOLS.get(name) || (isPlainText ? payload.tool_name : `mcp__${payload.tool_name}`);
+  const toolInput = isPlainText ? { input: payload.tool_input } : payload.tool_input;
+  const refusal = guardVerdict('pre-read.js', { ...base, tool_name: toolName, tool_input: toolInput }, payload.cwd);
   return refusal ? deny(refusal) : null;
 }
 

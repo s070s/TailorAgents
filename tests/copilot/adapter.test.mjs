@@ -483,6 +483,25 @@ test('pre-tool hands MCP and other unknown tools to pre-read: a foreign or secre
   assertAllowed(preTool('ask_user', { question: `May I read ${FOREIGN_FILE}?` }));
 });
 
+// pre-read.js tells a file name from prose by the mcp__ prefix, which Copilot's tool names do not have, so a search word,
+// an issue title or a web address counted as a path
+test('pre-tool reads the input of an unknown tool as pre-read reads an MCP tool\'s: prose, search words and web addresses are no file', () => {
+  const searchTool = 'github-mcp-server-search_code';
+  for (const query of ['id_rsa', '.env', 'path to server.key']) assertAllowed(preTool(searchTool, { query }));
+  assertAllowed(preTool('github-mcp-server-issue_write', { title: 'Rotate server.key', body: 'Renew the certificate\nthen replace cert.pem.' }));
+  assertAllowed(preTool('WebFetch', { url: 'https://example.com/docs/.env.production' }));
+  const secretRefusal = 'is a secret file';
+  for (const name of ['.env', 'id_rsa', 'C:/Users/me/app/.env', 'C:/Users/Jane Doe/app/.env', 'my notes/server.key']) {
+    assertDenied(preTool('filesystem-read_text_file', { path: name }), secretRefusal);
+  }
+  assertDenied(preTool('filesystem-read_multiple_files', { paths: ['a.txt', 'C:/Users/Jane Doe/app/id_rsa'] }), secretRefusal);
+  assertDenied(preTool('playwright-browser_navigate', { url: 'file:///C:/Users/me/app/.env' }), secretRefusal);
+  assertDenied(preTool('playwright-browser_navigate', { url: `file:///${FOREIGN_FILE.replace(/^\//, '')}` }), FOREIGN_REFUSAL);
+  // a plain text names no field, so it stays checked as a path; prose that holds a client's folder as a whole path too
+  assertDenied(preTool('some_tool', '.env'), secretRefusal);
+  assertDenied(preTool(searchTool, { query: `where is ${FOREIGN_FILE} written` }), FOREIGN_REFUSAL);
+});
+
 test('pre-tool refuses a patch that deletes a file as it refuses rm: a deny with the ask hint', () => {
   const patch = '*** Begin Patch\n*** Update File: a.txt\n@@\n-x\n+y\n*** Delete File: old.txt\n*** End Patch\n';
   const result = preTool('Edit', patch);
