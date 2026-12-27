@@ -2307,7 +2307,8 @@ const linkOf = operators => (operators.length > 0 && operators.every(operator =>
 // $( ) as a computed word, then the commands inside the $( ). `endOperators` are the operators after its last word, and
 // the command after it has `afterOuter`: the index of that outer command, and how many of its own `beforeOperators`
 // stand before the outer command's end. When nothing follows the ), no word is added: the $( after the command (its
-// `after`) tells the checks that a computed word comes there, and `lastGroup` is that word. The first word after a ) with
+// `after`) tells the checks that a computed word comes there, and `lastGroup` is that word (`lastGroupJoins`: glued to
+// the word before it). The first word after a ) with
 // nothing glued to it has `afterGroup` (see commandsInArguments).
 function splitCommands(tokens, dialect = 'posix') {
   const newCommand = () => ({ words: [], redirectTargets: [], redirectTokens: [], inputs: [], inputTokens: [], heredocs: [],
@@ -2348,7 +2349,10 @@ function splitCommands(tokens, dialect = 'posix') {
     pending = null;
   };
   const finishCommand = () => {
-    if (pending) current.lastGroup = pending.word;
+    if (pending) {
+      current.lastGroup = pending.word;
+      current.lastGroupJoins = Boolean(pending.joins);
+    }
     if (pending && !glueNext && !pending.arithmetic) addLiteralOutput(current, pending.body, Boolean(pending.joins), dialect);
     pending = null;
     if (!goesOn) {
@@ -2418,6 +2422,8 @@ function splitCommands(tokens, dialect = 'posix') {
     } else if (token.type === 'word') {
       if (goesOn && !(glueNext && lastSlot.texts)) useOuter();
       if (token.bodies) current.bodies.push(...token.bodies);
+      // (Get-Item x).Length: right after the )
+      if (index > 0 && tokens[index - 1].gluedAfter) token.followsGroup = true;
       if (glueNext) {
         appendToSlot(token);
         // (> $(x)/a: the ) belongs to the redirect, the word after it does not)
@@ -6445,11 +6451,13 @@ function candidatesOfVariable(name, context, dialect) {
   return context.candidates.get(candidateKey(name, dialect)) || null;
 }
 
-// The texts a word may stand for, with the values its variables hold or may hold put in; null when a part of it is
-// unknown, TOO_MANY_CANDIDATES above MAX_CANDIDATE_TEXTS.
+// The texts a word may stand for, with the values its variables hold or may hold put in. An unknown part stays: a
+// variable as written, a $( ) as $(...), because the literal end is what names the file ("$root/.env"). null for a word
+// with no known part, TOO_MANY_CANDIDATES above MAX_CANDIDATE_TEXTS.
 function candidateTexts(token, context, dialect) {
   let texts = [''];
   let cursor = 0;
+  let hasKnownPart = false;
   const join = choices => {
     if (choices === TOO_MANY_CANDIDATES || texts.length * choices.length > MAX_CANDIDATE_TEXTS) return false;
     texts = texts.flatMap(text => choices.map(choice => text + choice));
@@ -6458,21 +6466,20 @@ function candidateTexts(token, context, dialect) {
   for (const ref of token.refs || []) {
     if (ref.offset < cursor) continue;
     join([token.value.slice(cursor, ref.offset)]);
-    cursor = ref.offset;
     const { choices, length } = candidateChoices(token, ref, context, dialect);
-    if (choices === null) return null;
-    if (!join(choices)) return TOO_MANY_CANDIDATES;
-    cursor += length;
+    hasKnownPart = hasKnownPart || choices !== null || ref.offset > cursor;
+    cursor = ref.offset + length;
+    const written = ref.kind === 'substitution' ? COMPUTED_LIST_WORD : token.value.slice(ref.offset, cursor);
+    if (!join(choices || [written])) return TOO_MANY_CANDIDATES;
   }
   join([token.value.slice(cursor)]);
-  return uniqueCandidates(texts);
+  return hasKnownPart || cursor < token.value.length ? uniqueCandidates(texts) : null;
 }
 
 // What one expansion of a word may stand for: { choices (null: unknown), length (of the expansion in the word) }.
 function candidateChoices(token, ref, context, dialect) {
   if (ref.kind === 'substitution') {
-    const output = literalOutput(ref.body, dialect);
-    return { choices: output === null ? null : [output], length: ref.length };
+    return { choices: candidateOutputs(ref.body, context, dialect), length: ref.length };
   }
   const variable = variableAt(token.value, ref.offset, dialect, ref.quoted);
   if (!variable) return { choices: [''], length: 0 };
@@ -6483,6 +6490,44 @@ function candidateChoices(token, ref, context, dialect) {
   // $HOME and the like stay as written: the path checks read them
   const readable = choices === null && variableValue(variable.name, context, dialect).readable;
   return { choices: readable ? [written] : choices, length: variable.length };
+}
+
+// The texts a substitution body may print: the literal output of echo and printf (formats filled in), with the
+// candidates of the variables in their arguments ($(printf '%s/.env' "$root")), and in PowerShell a lone variable ($($p));
+// null for any other body.
+function candidateOutputs(body, context, dialect) {
+  const { tokens } = lex(body, dialect);
+  if (tokens.length === 0 || tokens.some(token => token.type !== 'word')) return null;
+  if (dialect === 'powershell' && tokens.length === 1) return candidateTexts(tokens[0], context, dialect);
+  const [command, ...args] = tokens;
+  const name = commandName(command.value);
+  if (command.refs.length > 0 || !SHELL_TEXT_PRODUCERS.has(name)) return null;
+  let lines = [[]];
+  for (const token of args) {
+    const texts = partTexts(token, context, dialect);
+    if (texts === TOO_MANY_CANDIDATES || lines.length * texts.length > MAX_CANDIDATE_TEXTS) return TOO_MANY_CANDIDATES;
+    lines = lines.flatMap(line => texts.map(text => [...line, text]));
+  }
+  const outputs = lines.map(line => producerText(name, line)).filter(output => output !== null);
+  return outputs.length === 0 ? null : uniqueCandidates(outputs.map(output => output.replace(/\n+$/, '')));
+}
+
+// The candidate texts of a word that is a part of a text; the word as written when nothing in it is known.
+function partTexts(token, context, dialect) {
+  const texts = valueTexts(token, context, dialect);
+  return texts.length === 0 ? [token.value] : texts;
+}
+
+// The command with the $( ) its line ends with as its last word, or glued to it, when the hook can read what that $( )
+// prints (cat $(printf '%s/.env' "$root"), f=$(printf '%s/.env' src)); else the command itself.
+function withLastOutput(command, context) {
+  const { lastGroup, words } = command;
+  const outputs = context.dialect === 'posix' && lastGroup && !command.afterResolved ? candidateTexts(lastGroup, context, 'posix') : null;
+  if (outputs === null) return command;
+  const last = words[words.length - 1];
+  if (!command.lastGroupJoins || !last) return { ...command, words: [...words, { ...lastGroup, candidates: outputs, candidatesOf: lastGroup }] };
+  const joined = { ...last, candidates: appendedTexts(partTexts(last, context, 'posix'), outputs), candidatesOf: lastGroup };
+  return { ...command, words: [...words.slice(0, -1), joined] };
 }
 
 // The candidate texts of a word that is a value: the word itself when nothing in it is unknown, [] when the hook
@@ -6578,7 +6623,7 @@ function recordCandidates(command, context, dialect) {
     setCandidates(candidateKey(name, dialect), appended || texts, replaces, context);
   };
   if (dialect === 'powershell') recordPowershellCandidates(command, context, add);
-  else if (dialect === 'posix') recordPosixCandidates(command, context, add);
+  else if (dialect === 'posix') recordPosixCandidates(withLastOutput(command, context), context, add);
 }
 
 // x+=y: each earlier text with each new one after it.
@@ -6619,7 +6664,7 @@ function recordPosixCandidates(command, context, add) {
   statement.filter(isAssignment).forEach(token => {
     const [assigned, name, append] = /^([A-Za-z_]\w*)(\+?)=/.exec(token.value);
     // f=$(x): the output of a $( ) that ends the line is no part of the word
-    const glued = command.lastGroup && command.after === '$(' && token === words[words.length - 1] && !token.substituted;
+    const glued = command.lastGroupJoins && token === words[words.length - 1] && !token.substituted && !token.candidates;
     const texts = valueTexts(token, context, 'posix');
     add(name, glued ? [] : texts === TOO_MANY_CANDIDATES ? texts : texts.map(text => text.slice(assigned.length)), append !== '');
   });
@@ -6677,12 +6722,22 @@ function recordPowershellCandidates(command, context, add) {
   let texts = [];
   if (valueTokens.length === 0) {
     texts = groupItems();
+  } else if (valueTokens[0].value.toLowerCase() === 'join-path') {
+    texts = joinedPathTexts(command, valueTokens.slice(1), context);
   } else if (valueTokens.every((token, index) => token.quoted || token.candidates || /^\$\w+$/.test(token.value)
     || (index > 0 && token.value === ','))) {
     // (a word with nothing quoted is a command: $a = git status)
     texts = listItems(valueTokens);
   }
   add(name, texts, operator === '+=');
+}
+
+// The paths Join-Path may make of its arguments; the arguments go on after a ( ) among them: Join-Path (Split-Path $x) '.env'.
+function joinedPathTexts(command, args, context) {
+  const followsGroup = token => Boolean(token) && Boolean(token.followsGroup) && !token.quoted;
+  const parts = [...args, ...(wordsAfterGroups(command, followsGroup) || [])].filter(token => !token.value.startsWith('-'));
+  return parts.map(token => partTexts(token, context, 'powershell'))
+    .reduce((paths, texts) => (paths === null ? texts : appendedTexts(appendedTexts(paths, ['/']), texts)), null) || [];
 }
 
 // True when a text put in place of a word's variables could make a check refuse the command: it names, whole or in one
@@ -6701,8 +6756,9 @@ function mayBeRefused(text, name, context, directories) {
 // Checks a command with the texts its variables may hold (context.candidates) put in. Only a text that could be refused
 // (mayBeRefused; every text for git, whose options can discard changes) costs a reading. In a reading every word takes
 // its text of the same number, so words with the same variable agree.
-function checkCandidateReadings(command, context) {
+function checkCandidateReadings(expanded, context) {
   if (context.dialect === 'cmd') return;
+  const command = withLastOutput(expanded, context);
   const redirects = command.redirectTokens.map(token => fileCandidates(token, context));
   const inputs = command.inputTokens.map(token => fileCandidates(token, context));
   if (!command.words.some(token => token.candidates) && ![...redirects, ...inputs].some(Boolean)) return;
@@ -7249,11 +7305,19 @@ function commandsInArguments(command, dialect) {
 // itself when no word follows a group of its, when it is no call (an expression, if, a plain assignment), or when it is
 // itself what follows a ).
 function withWordsAfterGroups(command) {
-  const group = command.next;
-  if (command.before === ')' || !group || group.previous !== command || !isArgumentGroup(group)) return command;
   const start = commandStart(command.words.map(token => token.value), null, 'powershell');
   if (start >= command.words.length || !/^[\w.\\/~]/.test(command.words[start].value)) return command;
-  const words = [...command.words];
+  // (Get-Item x).Length: a member of the group's value
+  const added = wordsAfterGroups(command, token => MEMBER_READ.test(token ? token.value : ''));
+  return added ? { ...command, words: [...command.words, ...added], after: 'end', next: undefined } : command;
+}
+
+// The words a PowerShell command has from its first ( ), $( ) or @( ) argument on: each group as a computed word, then the
+// words after it, without a first one that `isMember` takes for a member read of the group; null when no word follows.
+function wordsAfterGroups(command, isMember) {
+  const group = command.next;
+  if (command.before === ')' || !group || group.previous !== command || !isArgumentGroup(group)) return null;
+  const words = [];
   const computed = { type: 'word', value: COMPUTED_LIST_WORD, quoted: false, expansions: [], refs: [], braces: false };
   let depth = 0;
   // false at an operator that ends the command
@@ -7273,12 +7337,11 @@ function withWordsAfterGroups(command) {
   for (let current = group; current && !ended; current = current.next) {
     if (depth === 0) {
       goesOn = true;
-      // (Get-Item x).Length: a member of the group's value
-      words.push(...(MEMBER_READ.test(current.words[0]?.value || '') ? current.words.slice(1) : current.words));
+      words.push(...(isMember(current.words[0]) ? current.words.slice(1) : current.words));
     }
     ended = !current.next || !follow(current.afterRawOperators);
   }
-  return goesOn ? { ...command, words, after: 'end', next: undefined } : command;
+  return goesOn ? words : null;
 }
 
 // The command with each argument that calls a method (git 'stash'.Trim(), see the lexer's methodCall) as a computed
