@@ -237,8 +237,17 @@ export function credentialPathCases(treeDir, scratchRoot) {
     add('Bash', `cd "${folder}" && node -e "require('fs').readFileSync('${base}','utf8')"`);
     add('Bash', `cd "${folder}" && sed -n 'r ${base}' /dev/null`);
     add('PowerShell', `Set-Location '${path.dirname(file)}'; [IO.File]::ReadAllText('${base}')`);
-    if (homeEntry) add('Bash', `cat ~/${homeEntry[1]}`);
-    if (variable) add('Bash', `cat $${variable[1]}/${variable[2]}`);
+    if (homeEntry) {
+      add('Bash', `cat ~/${homeEntry[1]}`);
+      // bash operators on the variable that names the folder
+      const inHome = path.posix.dirname(`$HOME/${homeEntry[1]}`);
+      add('Bash', `cat "\${HOME:?}/${homeEntry[1]}"`);
+      add('Bash', `cat "\${NO_SUCH_DIR:-${inHome}}/${base}"`);
+    }
+    if (variable) {
+      add('Bash', `cat $${variable[1]}/${variable[2]}`);
+      add('Bash', `cat "\${${variable[1]}:-$HOME}/${variable[2]}"`);
+    }
   }
   return cases;
 }
