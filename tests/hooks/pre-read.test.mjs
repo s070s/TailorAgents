@@ -347,6 +347,11 @@ describeEachClient(ALL_CLIENTS, target => {
   // A Grep reads the secret files rg lists where it searches (its glob overrides the ignore files, as rg's does): an
   // unignored .env is refused, a git-ignored one is not, and a broad glob is refused only where a secret matches it.
   const LISTING_REFUSAL = /^hook pre-read: .* is a secret file this search would read\. Use: leave secret files to me/;
+  // The verdict on a Grep of . in IGNORED_WEB: rg 14 lists its .env there although the .gitignore above hides it, rg 15
+  // does not.
+  const listedByDot = spawnSync('rg', ['--files', '--hidden', '--glob', '!**/node_modules/**', '--', '.'],
+    { cwd: IGNORED_WEB, encoding: 'utf8', timeout: HOOK_TIMEOUT_MS }).stdout || '';
+  const DOT_READS_IGNORED = listedByDot.includes('.env') ? 2 : 0;
   // [name, tool_input, cwd, expected exit code]
   const LISTING_CASES = [
     ['Grep of a folder whose .env no ignore file hides', { pattern: 'SECRET', path: OPEN_SECRETS }, REPO_DIR, 2],
@@ -405,6 +410,14 @@ describeEachClient(ALL_CLIENTS, target => {
     ['Grep of that folder with a glob for one folder name', { pattern: 'SECRET', path: IGNORED_WEB, glob: '!node_modules/**' }, IGNORED_WEB, 0],
     ['Grep of that folder from a folder below it, with that glob', { pattern: 'SECRET', path: IGNORED_WEB, glob: '!./node_modules/**' }, path.join(IGNORED_WEB, 'src'), 0],
     ['Grep of that folder whose slashed glob reads past the ignore file', { pattern: 'SECRET', path: IGNORED_WEB, glob: 'web/**' }, IGNORED_FOLDER, 2],
+    // a relative path is read as it is given too
+    ['Grep of that folder as . from there, with a slashed negation', { pattern: 'SECRET', path: '.', glob: '!**/node_modules/**' }, IGNORED_WEB, DOT_READS_IGNORED],
+    ['Grep of that folder as . from there, with a glob for one folder name', { pattern: 'SECRET', path: '.', glob: '!node_modules/**' }, IGNORED_WEB, DOT_READS_IGNORED],
+    ['Grep of that folder as ../web, with a glob that repeats it', { pattern: 'SECRET', path: '../web', glob: '../web/**' }, IGNORED_WEB, 2],
+    ['Grep of that folder as ../web, with a slashed negation', { pattern: 'SECRET', path: '../web', glob: '!**/node_modules/**' }, IGNORED_WEB, 0],
+    ['Grep of that folder by its name from the top, with a slashed negation', { pattern: 'SECRET', path: 'web', glob: '!**/node_modules/**' }, IGNORED_FOLDER, 0],
+    ['Grep of that folder as src/.. from there, with a glob that repeats src', { pattern: 'SECRET', path: 'src/..', glob: 'src/**' }, IGNORED_WEB, 2],
+    ['Grep of that folder as . from there, with a glob for a clean folder below', { pattern: 'SECRET', path: '.', glob: 'src/**' }, IGNORED_WEB, 0],
     // the Grep itself fails on these too
     ['Grep with a type rg does not know', { pattern: 'SECRET', path: OPEN_SECRETS, type: 'no-such-type' }, REPO_DIR, 0],
     ['Grep with a glob rg cannot parse', { pattern: 'SECRET', path: OPEN_SECRETS, glob: '{a' }, REPO_DIR, 0],
