@@ -93,6 +93,9 @@ keeping both sides, rerun the check chain, commit, and report the new head." The
   output, caches) nor the same in the main checkout (`"ignored": [first 20 paths]`). `--force`, after asking the user,
   overrides only `dirty` and `ignored`. After a removal, `"stillThere": true` = a file is in use:
   windows-dev-env `remove-folder.mjs`. Exit 2 = bad arguments.
+- `add` prints `warning` and `notThisWorktree` for workspace packages that load other code than the worktree's: all of
+  them with `junction`; with `copy`, which links the rest to the worktree, only those the branch does not have. The
+  worktree's own packages have no build output yet: build the ones that others import.
 - `remove` reports `linksUnlinked` (junctions and links unlinked inside the worktree before the delete).
 - `list` adds `locked=true|false`; `changed-files=unknown` when git status fails there.
 - `remove` keeps the branch when it is not merged into `--base` (`branchKept`), does not exist, or `git branch -d`

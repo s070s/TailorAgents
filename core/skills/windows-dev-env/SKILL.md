@@ -36,7 +36,8 @@ there a system Chrome. Write the profile and continue.
 - **node_modules in a worktree:** `robocopy <repo>\node_modules <wt>\node_modules /E /MT:16 /NFL /NDL /NJH /NJS /NP`
   — exit code 1 means success (0–7 are fine). A junction (`New-Item -ItemType Junction`) is fast but bundlers
   (Turbopack/Next build, `next dev`) refuse it: junction = typecheck/lint/test only. Is it a junction?
-  `(Get-Item <path>).LinkType` → `Junction`.
+  `(Get-Item <path>).LinkType` → `Junction`. In a repo with workspaces both ways load the repo's own packages from the
+  main checkout: use parallel-helpers `worktree.mjs add --node-modules copy`, which links them to the worktree.
 - **Remove a stubborn folder:** `node "{{agents:skills-dir}}/windows-dev-env/scripts/remove-folder.mjs" --path <folder>`
   — a `--path` that is itself a junction is unlinked only (target untouched); junctions inside are unlinked before
   the delete; long paths are emptied by mirroring; locks are reported with the likely holder. It refuses a drive

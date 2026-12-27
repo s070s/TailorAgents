@@ -74,7 +74,9 @@ check it has each line before launching — these are the ones that went missing
 ## 3. Start the helpers
 - Create worktrees yourself or let each helper do it:
   `node "{{agents:skills-dir}}/parallel-helpers/scripts/worktree.mjs" add --repo <repo> --name <wt-folder> --branch <branch> --node-modules copy|junction|none`.
-  Use `copy` when the helper must build or run a server, `junction` for typecheck/lint/test only.
+  Use `copy` when the helper must build or run a server, `junction` for typecheck/lint/test only. In a repo with
+  workspaces use `copy`: with `junction` its own packages load from the main checkout, not from the branch
+  (`notThisWorktree` in the output names them).
 - Launch all independent helpers **in one message** ({{agents:parallel-helpers-1}}). Prompt template:
   `reference.md` → "Helper prompt". {{agents:parallel-helpers-2}} a second,
   auto-named worktree and the helper {{agents:parallel-helpers-3}}.

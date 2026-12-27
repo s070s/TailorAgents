@@ -276,6 +276,105 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.ok(fs.existsSync(path.join(shared, 'keep.txt')), 'the junction target was emptied');
   });
 
+  // A repo with npm workspaces: node_modules/@x/shared links to packages/shared (an absolute junction on Windows), and the
+  // branch changed packages/shared. Returns null where links cannot be made.
+  function makeWorkspaceRepo(name) {
+    const repo = makeRepo(name);
+    writeIn(repo, 'packages/shared/index.js', "module.exports = 'main version';\n");
+    writeIn(repo, 'packages/extra/index.js', "module.exports = 'extra';\n");
+    git(repo, 'add', 'packages');
+    git(repo, 'commit', '-q', '-m', 'add packages');
+    writeIn(repo, 'node_modules/plain/index.js', "module.exports = 'plain';\n");
+    writeIn(repo, 'node_modules/.pnpm/plain@1/node_modules/plain/index.js', "module.exports = 'plain';\n");
+    fs.mkdirSync(path.join(repo, 'node_modules', '@x'));
+    const link = (target, ...place) => fs.symlinkSync(path.join(repo, target), path.join(repo, 'node_modules', ...place), 'junction');
+    try {
+      link('packages/shared', '@x', 'shared');
+      link('packages/shared', '.pnpm', 'plain@1', 'node_modules', 'shared');
+      link('packages/extra', 'extra');
+      link('node_modules/plain', 'alias');
+    } catch (error) {
+      return { skipReason: `no junctions or links here (${error.code})` };
+    }
+    git(repo, 'checkout', '-q', '-b', 'feat/shared');
+    writeIn(repo, 'packages/shared/index.js', "module.exports = 'branch version';\n");
+    git(repo, 'rm', '-q', '-r', '--cached', 'packages/extra');
+    git(repo, 'commit', '-q', '-am', 'change shared, drop extra');
+    git(repo, 'checkout', '-q', '-f', 'main');
+    return { repo };
+  }
+
+  const loadedFrom = (folder, name) => spawnSync(process.execPath, ['-p', `require(${JSON.stringify(name)})`], { encoding: 'utf8', cwd: folder }).stdout.trim();
+
+  test('worktree add --node-modules copy points workspace packages at the worktree, and names one that the branch does not have', t => {
+    const { repo, skipReason } = makeWorkspaceRepo('workspace-copy-repo');
+    if (skipReason) { t.skip(skipReason); return; }
+    const added = runWorktree('add', '--repo', repo, '--name', 'workspace-copy-wt', '--branch', 'feat/shared', '--node-modules', 'copy');
+    assert.equal(added.code, 0, added.stdout);
+    const worktree = added.json.added;
+    assert.equal(loadedFrom(worktree, '@x/shared'), 'branch version');
+    assert.equal(loadedFrom(path.join(worktree, 'node_modules', '.pnpm', 'plain@1', 'node_modules', 'plain'), 'shared'), 'branch version');
+    assert.equal(loadedFrom(worktree, 'plain'), 'plain');
+    assert.equal(loadedFrom(worktree, 'alias'), 'plain');
+    assert.deepEqual(added.json.notThisWorktree, ['extra']);
+    assert.match(added.json.warning, /do not load this worktree's code/);
+    assert.equal(loadedFrom(repo, '@x/shared'), 'main version', 'the node_modules of the main checkout changed');
+    const removed = runWorktree('remove', '--repo', repo, '--name', 'workspace-copy-wt');
+    assert.equal(removed.code, 0, removed.stdout);
+    assert.ok(fs.existsSync(path.join(repo, 'packages', 'shared', 'index.js')));
+  });
+
+  // robocopy follows junctions, so on Windows the copy holds real folders in their place; cp -rL does the same here.
+  test('worktree add --node-modules copy replaces a workspace package that was copied as a real folder', t => {
+    const { repo, skipReason } = makeWorkspaceRepo('workspace-frozen-repo');
+    if (skipReason) { t.skip(skipReason); return; }
+    const preload = path.join(testDir, 'frozen-preload.mjs');
+    fs.writeFileSync(preload, `import childProcess from 'node:child_process';
+import { syncBuiltinESMExports } from 'node:module';
+const { execFileSync } = childProcess;
+childProcess.execFileSync = (command, args, options) => execFileSync(command, command === 'cp' ? ['-rL', ...args.slice(1)] : args, options);
+syncBuiltinESMExports();
+`);
+    const added = spawnSync(process.execPath, ['--import', pathToFileURL(preload).href, WORKTREE, 'add', '--repo', repo, '--name', 'workspace-frozen-wt',
+      '--branch', 'feat/shared', '--node-modules', 'copy'], { encoding: 'utf8', env: gitEnvironment, cwd: testDir, timeout: RUN_TIMEOUT_MS });
+    assert.equal(added.status, 0, added.stdout + added.stderr);
+    const nodeModules = path.join(testDir, 'workspace-frozen-wt', 'node_modules');
+    assert.ok(!fs.lstatSync(path.join(nodeModules, 'extra')).isSymbolicLink(), 'sanity: the copy follows links');
+    assert.ok(fs.lstatSync(path.join(nodeModules, '@x', 'shared')).isSymbolicLink());
+    assert.equal(loadedFrom(path.dirname(nodeModules), '@x/shared'), 'branch version');
+    assert.equal(loadedFrom(repo, '@x/shared'), 'main version', 'the node_modules of the main checkout changed');
+  });
+
+  test('worktree add --node-modules junction warns and names the workspace packages that load the main checkout', t => {
+    const { repo, skipReason } = makeWorkspaceRepo('workspace-junction-repo');
+    if (skipReason) { t.skip(skipReason); return; }
+    const added = runWorktree('add', '--repo', repo, '--name', 'workspace-junction-wt', '--branch', 'feat/shared', '--node-modules', 'junction');
+    assert.equal(added.code, 0, added.stdout);
+    assert.deepEqual(added.json.notThisWorktree, ['.pnpm/plain@1/node_modules/shared', '@x/shared', 'extra']);
+    assert.match(added.json.warning, /do not load this worktree's code.*--node-modules copy/);
+  });
+
+  test('worktree add --node-modules copy from a checkout whose node_modules is a junction makes a real copy and leaves the source alone', t => {
+    const { repo, skipReason } = makeWorkspaceRepo('workspace-chain-repo');
+    if (skipReason) { t.skip(skipReason); return; }
+    const first = runWorktree('add', '--repo', repo, '--name', 'workspace-chain-1', '--branch', 'feat/one', '--node-modules', 'junction');
+    assert.equal(first.code, 0, first.stdout);
+    const second = runWorktree('add', '--repo', first.json.added, '--name', 'workspace-chain-2', '--branch', 'feat/shared', '--node-modules', 'copy');
+    assert.equal(second.code, 0, second.stdout);
+    assert.ok(!fs.lstatSync(path.join(second.json.added, 'node_modules')).isSymbolicLink());
+    assert.equal(loadedFrom(second.json.added, '@x/shared'), 'branch version');
+    assert.equal(loadedFrom(repo, '@x/shared'), 'main version', 'the node_modules of the main checkout changed');
+  });
+
+  test('worktree add without workspace packages prints no warning', () => {
+    const repo = makeRepo('no-workspace-repo');
+    writeIn(repo, 'node_modules/plain/index.js', "module.exports = 'plain';\n");
+    const added = runWorktree('add', '--repo', repo, '--name', 'no-workspace-wt', '--branch', 'feat/none', '--node-modules', 'copy');
+    assert.equal(added.code, 0, added.stdout);
+    assert.deepEqual([added.json.warning, added.json.notThisWorktree], [undefined, undefined]);
+    assert.equal(loadedFrom(added.json.added, 'plain'), 'plain');
+  });
+
   // Runs remove with a preload that acts at the moment git gets "worktree remove", so the test decides what happens
   // between the script's own check and git's.
   function removeWithPreload(repo, name, action) {

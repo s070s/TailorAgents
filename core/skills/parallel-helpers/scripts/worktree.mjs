@@ -2,6 +2,8 @@
 // Usage:
 //   node worktree.mjs add    --repo <repo> --name <folder|abs path> --branch <branch> [--base main] [--node-modules copy|junction|none]
 //                            [--node-modules-from <other repo whose node_modules to use>]
+//     node_modules links to the repo's own packages (workspaces) lead to the checkout it comes from: copy points them at
+//     the worktree; junction cannot, and warns. "notThisWorktree" names the ones that load other code.
 //   node worktree.mjs remove --repo <repo> --name <folder|abs path> [--branch <branch>] [--base main] [--force]
 //   node worktree.mjs list   --repo <repo> [--base main]
 // A relative --name is created next to the repo folder. No packages needed.
@@ -104,6 +106,49 @@ function copyNodeModules(source, target) {
   execFileSync("cp", ["-a", source, target], { stdio: "inherit" });
 }
 
+function isRealFolder(path) {
+  try { return lstatSync(path).isDirectory(); } catch { return false; }
+}
+
+// Every package link in a node_modules folder: its own, those of scopes, of nested node_modules and of the pnpm and npm stores.
+function* packageLinks(nodeModules) {
+  for (const entry of readdirSync(nodeModules, { withFileTypes: true })) {
+    const fullPath = join(nodeModules, entry.name);
+    if (entry.isSymbolicLink()) { yield fullPath; continue; }
+    if (!entry.isDirectory()) continue;
+    const holdsPackages = entry.name.startsWith("@") || ["node_modules", ".pnpm", ".store"].includes(entry.name);
+    const folder = holdsPackages ? fullPath : join(fullPath, "node_modules");
+    if (isRealFolder(folder)) yield* packageLinks(folder);
+  }
+}
+
+// The links that lead to a package of the repo itself: { link: path in node_modules, folder: the package's path in the repo }.
+function readWorkspaceLinks(nodeModules) {
+  const root = dirname(nodeModules);
+  const found = [];
+  for (const link of packageLinks(nodeModules)) {
+    let real;
+    try { real = realpathSync.native(link); } catch { continue; } // a link to nothing
+    const folder = relative(root, real);
+    if (isInside(real, root) && !folder.split(sep).includes("node_modules") && isRealFolder(real)) found.push({ link: relative(nodeModules, link), folder });
+  }
+  return found;
+}
+
+// In a copy, a workspace link is a frozen copy of the package (robocopy follows junctions) or still leads to the source
+// repo. Each becomes a link to the same package in the worktree. Returns the links whose package the worktree does not have.
+function pointLinksToWorktree(nodeModules, worktree, workspaceLinks) {
+  return workspaceLinks.filter(({ link, folder }) => {
+    const ownPackage = join(worktree, folder);
+    const copied = join(nodeModules, link);
+    if (!isRealFolder(ownPackage)) return true;
+    if (samePath(copied, ownPackage)) return false; // a relative link is right as copied
+    if (isRealFolder(copied)) rmSync(copied, { recursive: true, force: true }); else unlinkLink(copied);
+    symlinkSync(ownPackage, copied, "junction");
+    return false;
+  });
+}
+
 function addWorktree(options) {
   needText(options, "repo", "name", "branch");
   const repo = options.repo;
@@ -120,9 +165,24 @@ function addWorktree(options) {
   const branchExists = git(repo, ["rev-parse", "--verify", "--quiet", `refs/heads/${options.branch}`], true).ok;
   const args = branchExists ? ["worktree", "add", path, options.branch] : ["worktree", "add", path, "-b", options.branch, base];
   git(repo, args);
-  if (mode === "copy") copyNodeModules(source, target);
-  if (mode === "junction") symlinkSync(source, target, "junction");
-  console.log(JSON.stringify({ added: path, branch: options.branch, reusedBranch: branchExists, nodeModules: mode }));
+  const result = { added: path, branch: options.branch, reusedBranch: branchExists, nodeModules: mode };
+  if (mode !== "none") {
+    // The real folder: cp -a of a node_modules that is itself a link would copy only that link.
+    const realSource = realpathSync.native(source);
+    let foreignLinks = readWorkspaceLinks(realSource);
+    if (mode === "copy") {
+      copyNodeModules(realSource, target);
+      foreignLinks = pointLinksToWorktree(target, path, foreignLinks);
+    } else {
+      symlinkSync(source, target, "junction");
+    }
+    if (foreignLinks.length > 0) {
+      result.warning = "the packages in notThisWorktree do not load this worktree's code; "
+        + (mode === "copy" ? "this branch does not have their folders" : "if the work changes or tests one of them, use --node-modules copy");
+      result.notThisWorktree = foreignLinks.map(({ link }) => link.split(sep).join("/")).sort();
+    }
+  }
+  console.log(JSON.stringify(result));
 }
 
 // Every junction and symbolic link inside the worktree (node_modules junctions at any depth) is unlinked before
