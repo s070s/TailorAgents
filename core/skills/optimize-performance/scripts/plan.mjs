@@ -33,6 +33,8 @@ const SKIPPED_FOLDERS = new Set([
   '.godot', 'coverage', 'htmlcov', '_build', 'site', '__pycache__', '.tox', '.pytest_cache', '.mypy_cache', 'vendor',
   'third_party', '.vs', '.idea',
 ]);
+// stands for "the project uses Yarn 2 or newer" in the "when" and "unless" lists of stacks.json
+const MODERN_YARN = 'yarn@2+';
 const NODE_BIN_FOLDER = path.join('node_modules', '.bin');
 const LOCAL_BIN_FOLDERS = [NODE_BIN_FOLDER, path.join('.venv', 'Scripts'), path.join('.venv', 'bin')];
 const UNITY_HUB_EDITORS = path.join(process.env.ProgramFiles || 'C:\\Program Files', 'Unity', 'Hub', 'Editor');
@@ -182,6 +184,39 @@ function tomlTables(text) {
   return tables;
 }
 
+// The requirements of setup.cfg: the indented lines, or the value itself, of the *_require(s) keys in [options], and
+// every list in [options.extras_require].
+function setupCfgDependencies(text) {
+  const names = [];
+  for (const table of tomlTables(text)) {
+    if (!['options', 'options.extras_require'].includes(table.header)) continue;
+    let listed = false;
+    for (const line of table.lines) {
+      const entry = /^([^\s=:][^=:]*?)\s*[=:](.*)$/.exec(line);
+      if (entry) listed = table.header === 'options.extras_require' || /^(?:install|setup|tests)[_-]requires?$/.test(entry[1]);
+      if (listed) names.push(requirementName(entry ? entry[2] : line));
+    }
+  }
+  return names;
+}
+
+// The requirements written out in a setup.py: the strings in the [list] or {dictionary} of its *_require(s) arguments,
+// without the dictionary's keys (the names of extras).
+function setupPyDependencies(source) {
+  const names = [];
+  const argument = /\b(?:install|setup|tests|extras)_requires?\s*=\s*(\[(?:[^\]"']|"[^"]*"|'[^']*')*\]|\{(?:[^}"']|"[^"]*"|'[^']*')*\})/g;
+  for (const [, value] of withoutComments(source, '#').matchAll(argument)) {
+    for (const [, , text, colon] of value.matchAll(/(["'])(.*?)\1(\s*:)?/g)) if (!colon) names.push(requirementName(text));
+  }
+  return names;
+}
+
+// Keys of the package tables of a Pipfile.
+function pipfileDependencies(text) {
+  return tomlTables(text).filter(table => ['packages', 'dev-packages'].includes(table.header))
+    .flatMap(table => table.lines.map(line => TOML_KEY.exec(line)?.[1]));
+}
+
 const TOML_KEY = /^\s*["']?([A-Za-z0-9][A-Za-z0-9._-]*)["']?\s*=/;
 
 // The quoted strings of every array value in the lines, keyed by the array's key; a ] inside a quoted string
@@ -267,6 +302,12 @@ function declaredNames(name, text) {
     collect(/^\s*([A-Za-z0-9][A-Za-z0-9._-]*)/gm, withoutComments(text, '#'));
   } else if (name === 'pyproject.toml') {
     names.push(...pyprojectDependencies(text));
+  } else if (name === 'setup.cfg') {
+    names.push(...setupCfgDependencies(text));
+  } else if (name === 'setup.py') {
+    names.push(...setupPyDependencies(text));
+  } else if (name === 'Pipfile') {
+    names.push(...pipfileDependencies(text));
   } else if (name === 'Cargo.toml') {
     names.push(...cargoDependencies(text));
   } else if (name === 'CMakeLists.txt') {
@@ -286,17 +327,21 @@ function declaredNames(name, text) {
 }
 
 // The dependencies the stack's own manifests (stacks.json "manifests") declare in its folder or below; a pattern
-// with a leading / counts only directly in the stack's folder (a nested package.json is another package).
+// with a leading / counts only directly in the stack's folder (a nested package.json is another package), one with a
+// leading .../ also in the folders above it (MSBuild reads its Directory.*.props files there).
 function declaredDependencies(stack, projectDir, files, folder) {
   const prefix = folder === '.' ? '' : `${folder}/`;
   const declared = new Set();
   const isManifest = file => (stack.manifests || []).some(pattern => {
+    const fileFolder = path.posix.dirname(file);
+    const isAbove = fileFolder === '.' || prefix.startsWith(`${fileFolder}/`);
+    if (pattern.startsWith('.../') && isAbove) return nameMatches(pattern.slice('.../'.length), fileName(file));
+    if (!file.startsWith(prefix)) return false;
     const relative = file.slice(prefix.length);
     if (pattern.startsWith('/')) return !relative.includes('/') && nameMatches(pattern.slice(1), relative);
-    return nameMatches(pattern, fileName(file));
+    return nameMatches(pattern.replace(/^\.\.\.\//, ''), fileName(file));
   });
-  for (const file of files) {
-    if (!file.startsWith(prefix) || !isManifest(file)) continue;
+  for (const file of files.filter(isManifest)) {
     for (const dependency of declaredNames(fileName(file), readText(path.join(projectDir, file)))) declared.add(dependency);
   }
   return declared;
@@ -518,6 +563,11 @@ function packageManifest(stackDir) {
   }
 }
 
+// Yarn 2 and newer, which have other commands than Yarn 1: .yarnrc.yml or the packageManager field shows them.
+function usesModernYarn(stackDir, manifest) {
+  return fs.existsSync(path.join(stackDir, '.yarnrc.yml')) || /^yarn@(?!1\.)/.test(manifest.packageManager || '');
+}
+
 // The other packages in the folder of a workspace root (npm, Yarn or pnpm) with what each declares; empty elsewhere,
 // where a package.json further down is another project.
 function workspaceMembers(folder, manifest, shared) {
@@ -582,24 +632,27 @@ function printProposal(label, option, missing, context, installs) {
 
 function printStack(entry, roles, shared, installs) {
   const { stack, folder, marker } = entry;
-  // With --roles, a stack that has no tool for them stays out of the output.
-  if (!roles.some(role => (stack.options[role] || []).length > 0)) return;
+  const hasTools = roles.some(role => (stack.options[role] || []).length > 0);
+  if (!hasTools && stack.always) return;
   const stackDir = path.join(shared.projectDir, folder);
   const pathFolders = (process.env.PATH || process.env.Path || '').split(path.delimiter).filter(Boolean);
   const binFolders = [...LOCAL_BIN_FOLDERS.map(local => path.join(stackDir, local)), ...pathFolders];
   const declared = declaredDependencies(stack, shared.projectDir, shared.files, folder);
   const unity = stack.id === 'unity' ? unityEditor(stackDir) : null;
   const manifest = stack.id === 'node' ? packageManifest(stackDir) : {};
+  if (stack.id === 'node' && usesModernYarn(stackDir, manifest)) declared.add(MODERN_YARN);
   const members = stack.id === 'node' ? workspaceMembers(folder, manifest, shared) : [];
   const context = { ...shared, folder, stackDir, binFolders, declared, members, unityEditor: unity };
   console.log(`\n${stack.name} in ${folder} (${marker})`);
   if (folder !== '.') console.log(`  run its commands in: ${folder}`);
-  if (stack.guides.length > 0) console.log(`  guides: ${stack.guides.map(guide => path.join(GUIDES_DIR, guide)).join(', ')}`);
+  if (hasTools && stack.guides.length > 0) console.log(`  guides: ${stack.guides.map(guide => path.join(GUIDES_DIR, guide)).join(', ')}`);
   const scripts = Object.keys(manifest.scripts || {});
   if (scripts.length > 0) console.log(`  package.json scripts (the project's own come first): ${scripts.join(', ')}`);
   for (const role of roles) {
     const options = stack.options[role] || [];
     if (options.length > 0) printRole(role, options, context, installs);
+    // A role asked for with --roles is never left out in silence: that would read as nothing to do.
+    else if (shared.rolesGiven && !stack.always) console.log(`  ${role.padEnd(9)} n/a      no tool in this plan`);
   }
 }
 
@@ -665,7 +718,7 @@ function main() {
     console.log(`plan: no known stack in ${projectDir} (markers: stacks.json); repository-wide tools only`);
   }
   const installs = { install: new Set(), ask: new Set(), dependencies: new Set(), byHand: new Map() };
-  const shared = { projectDir, files, inventoryById, chosen, programs };
+  const shared = { projectDir, files, inventoryById, chosen, programs, rolesGiven: requestedRoles !== null };
   for (const entry of detected) printStack(entry, roles, shared, installs);
   printInstalls(installs);
   return 0;

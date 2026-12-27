@@ -6,7 +6,7 @@
       "id": "dotnet",
       "name": ".NET",
       "markers": ["*.csproj", "*.fsproj", "*.sln", "*.slnx", "global.json"],
-      "manifests": ["*.csproj", "*.fsproj", "Directory.Packages.props"],
+      "manifests": ["*.csproj", "*.fsproj", ".../Directory.Packages.props", ".../Directory.Build.props"],
       "guides": ["software/csharp-dotnet.md", "full-stack/aspnet-core.md", "databases/ef-core.md"],
       "options": {
         "tests": [
@@ -51,7 +51,7 @@
       "id": "python",
       "name": "Python",
       "markers": ["pyproject.toml", "requirements.txt", "setup.py", "setup.cfg", "uv.lock", "Pipfile"],
-      "manifests": ["pyproject.toml", "requirements*.txt"],
+      "manifests": ["pyproject.toml", "requirements*.txt", "setup.cfg", "setup.py", "Pipfile"],
       "guides": ["software/python.md", "data-science/python-data.md", "data-science/ml-evaluation.md", "software/pyside6-qt.md"],
       "options": {
         "tests": [
@@ -79,9 +79,9 @@
           { "tool": "mutation-testing-jvm-py", "bin": "mutmut", "run": "mutmut run", "note": "needs Linux or macOS (WSL on Windows)" }
         ],
         "cpu": [
-          { "tool": "py-spy", "bin": "py-spy", "run": "py-spy record -f speedscope -o <temp>/profile.speedscope.json -- python <app>" },
-          { "tool": "cprofile", "bin": "python", "run": "python -m cProfile -o <temp>/profile.pstats <app>", "note": "read it: python -m pstats <temp>/profile.pstats, then sort cumulative, stats 30" },
-          { "tool": "pyinstrument", "bin": "pyinstrument", "run": "pyinstrument -r html -o <temp>/profile.html <app>" }
+          { "tool": "py-spy", "bin": "py-spy", "run": "py-spy record -f speedscope -o <temp>/profile.speedscope.json -- python <app>", "note": "a running server: py-spy record --pid <pid> --duration 30 -f speedscope -o <temp>/profile.speedscope.json" },
+          { "tool": "cprofile", "bin": "python", "run": "python -m cProfile -o <temp>/profile.pstats <app>", "note": "read it: python -m pstats <temp>/profile.pstats, then sort cumulative, stats 30; no form for the PID of a running server (py-spy has one)" },
+          { "tool": "pyinstrument", "bin": "pyinstrument", "run": "pyinstrument -r html -o <temp>/profile.html <app>", "note": "no form for the PID of a running server (py-spy has one)" }
         ],
         "memory": [
           { "tool": "scalene", "bin": "scalene", "run": "scalene run --memory -o <temp>/scalene-profile.json <app>", "note": "then read it with scalene view --cli (scalene view --help shows how to pass the profile file); memory profiling on Windows needs Scalene 2.0 or newer" },
@@ -131,13 +131,15 @@
         ],
         "outdated": [
           { "tool": "node", "bin": "npm", "path": "package-lock.json", "run": "npm outdated", "note": "exit code 1 only means something is outdated" },
-          { "tool": "pnpm", "bin": "pnpm", "path": "pnpm-lock.yaml", "run": "pnpm outdated" }
+          { "tool": "pnpm", "bin": "pnpm", "path": "pnpm-lock.yaml", "run": "pnpm outdated" },
+          { "tool": "yarn", "bin": "yarn", "path": "yarn.lock", "unless": ["yarn@2+"], "run": "yarn outdated", "note": "exit code 1 only means something is outdated" },
+          { "tool": "yarn", "bin": "yarn", "path": "yarn.lock", "when": ["yarn@2+"], "run": "yarn npm info <packages> --fields version", "note": "Yarn 2 and newer have no outdated command: compare these newest versions with the ones in yarn.lock" }
         ],
         "mutation": [
           { "tool": "stryker-js", "bin": "stryker", "dependency": "@stryker-mutator/core", "projectBin": true, "run": "npx stryker run --reporters clear-text,progress" }
         ],
         "cpu": [
-          { "tool": "node-profilers", "bin": "node", "run": "node --cpu-prof --cpu-prof-dir=<temp>/prof <app.js>", "note": "the profile is written only on a clean exit (a forced kill writes none): end a server through a shutdown path; open the .cpuprofile in Chrome DevTools Performance or speedscope" }
+          { "tool": "node-profilers", "bin": "node", "run": "node --cpu-prof --cpu-prof-dir=<temp>/prof <app.js>", "note": "no form for the PID of a running server: start the server with this command; the profile is written only on a clean exit (a forced kill writes none): end a server through a shutdown path; open the .cpuprofile in Chrome DevTools Performance or speedscope" }
         ],
         "memory": [
           { "tool": "node-profilers", "bin": "node", "run": "node --heap-prof --heap-prof-dir=<temp>/prof <app.js>", "note": "written only on a clean exit; a leak shows as heap that grows across repeated runs of the same work: compare heap snapshots" }
@@ -207,7 +209,7 @@
           { "tool": "cargo", "bin": "cargo", "run": "cargo test --all-targets" }
         ],
         "coverage": [
-          { "tool": "llvm-cov", "bin": "llvm-cov", "run": "RUSTFLAGS=\"-C instrument-coverage\" LLVM_PROFILE_FILE=\"<temp>/cov/%p-%m.profraw\" cargo test, then llvm-profdata merge -sparse <temp>/cov/*.profraw -o <temp>/cov.profdata and llvm-cov report --instr-profile=<temp>/cov.profdata --object <test binary>" }
+          { "tool": "llvm-cov", "bin": "llvm-cov", "run": "env RUSTFLAGS=\"-C instrument-coverage\" LLVM_PROFILE_FILE=\"<temp>/cov/%p-%m.profraw\" cargo test", "note": "then llvm-profdata merge -sparse <temp>/cov -o <temp>/cov.profdata and llvm-cov report --instr-profile=<temp>/cov.profdata --object <test binary>" }
         ],
         "analyze": [
           { "tool": "clippy", "kind": "lint", "bin": "cargo-clippy", "run": "cargo clippy --all-targets --all-features -- -D warnings" },
@@ -217,6 +219,9 @@
         "security": [
           { "tool": "cargo-audit", "bin": "cargo-audit", "run": "cargo audit" },
           { "tool": "cargo-deny", "bin": "cargo-deny", "run": "cargo deny check" }
+        ],
+        "outdated": [
+          { "tool": "cargo", "bin": "cargo", "run": "cargo update --dry-run --verbose", "note": "changes nothing; Updating lines are allowed by Cargo.toml, \"available\" names a newer version outside its range" }
         ],
         "cpu": [
           { "tool": "samply", "bin": "samply", "run": "samply record --save-only -o <temp>/profile.json.gz -- <target/release/app>", "note": "release build with debug = true under [profile.release] for symbols (since Rust 1.77 a profile without debuginfo strips it)" }
@@ -235,12 +240,12 @@
       "guides": ["low-level/c-cpp.md"],
       "options": {
         "tests": [
-          { "tool": "cmake", "bin": "ctest", "path": "CMakeLists.txt", "run": "ctest --test-dir build --output-on-failure" },
+          { "tool": "cmake", "bin": "ctest", "path": "CMakeLists.txt", "run": "ctest --test-dir build -C Release --output-on-failure", "note": "-C names the built configuration, which the Visual Studio generator needs; Ninja and Makefiles ignore it" },
           { "tool": "meson", "bin": "meson", "path": "meson.build", "run": "meson test -C build --print-errorlogs" }
         ],
         "analyze": [
-          { "tool": "clang-tidy", "kind": "lint", "bin": "clang-tidy", "run": "clang-tidy -p build \"--warnings-as-errors=*\" <files>", "note": "needs build/compile_commands.json: configure with -DCMAKE_EXPORT_COMPILE_COMMANDS=ON" },
-          { "tool": "cppcheck", "kind": "code", "bin": "cppcheck", "run": "cppcheck --project=build/compile_commands.json --enable=warning,performance,portability --error-exitcode=1 -q" }
+          { "tool": "clang-tidy", "kind": "lint", "bin": "clang-tidy", "run": "clang-tidy -p build \"--warnings-as-errors=*\" <files>", "note": "needs build/compile_commands.json: configure with -G Ninja -DCMAKE_EXPORT_COMPILE_COMMANDS=ON (the Visual Studio generator ignores that option)" },
+          { "tool": "cppcheck", "kind": "code", "bin": "cppcheck", "run": "cppcheck --project=build/compile_commands.json --enable=warning,performance,portability --error-exitcode=1 -q", "note": "that file needs cmake -G Ninja -DCMAKE_EXPORT_COMPILE_COMMANDS=ON; with the Visual Studio generator use --project=<solution.sln>" }
         ],
         "security": [
           { "tool": "address-sanitizer", "bin": "clang", "run": "build and run the tests with -fsanitize=address,undefined (clang) or /fsanitize=address (MSVC)" }

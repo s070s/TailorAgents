@@ -27,8 +27,8 @@ runs at below-normal priority, so baseline and later runs share the same conditi
    allocations, p95/p99 latency).
 5. Profile the goal scenario: cpu first, then memory or allocations when time goes to GC or the heap grows; database
    time with the query plan; pages with the Lighthouse or trace breakdown. A running server is profiled by attaching
-   to its PID for a fixed duration (the plan's notes give the form). List the top hotspots by inclusive and self time
-   with `path:line`.
+   to its PID for a fixed duration where the plan's notes give a form for that; else start it with the printed command.
+   List the top hotspots by inclusive and self time with `path:line`.
 6. Change loop, one hypothesis at a time, biggest hotspot first: change → tests pass → measure exactly as in the
    baseline. Keep it only when the new range (min to max, or the confidence interval) does not overlap the baseline's,
    a second measured run confirms it, and no other recorded metric got worse beyond its own range; otherwise revert

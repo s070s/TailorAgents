@@ -297,7 +297,7 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.match(node, /outdated {2}ready {4}npm outdated/);
     assert.doesNotMatch(node, /analyze|security|coverage/);
     assert.match(result.stdout, /PowerShell in/);
-    assert.doesNotMatch(runPlanWith(['--roles', 'outdated', projectDir]).stdout, /PowerShell in/);
+    assert.match(stackBlock(runPlanWith(['--roles', 'outdated', projectDir]).stdout, 'PowerShell in .'), /outdated {2}n\/a {6}no tool in this plan/);
     assert.doesNotMatch(result.stdout, /Any repository/);
     assert.equal(runPlanWith(['--roles=tests', projectDir]).stdout.includes('outdated'), false);
   });
@@ -343,6 +343,15 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.ok(declaredNames('Cargo.toml', '[dev-dependencies.criterion]\nversion = "0.5"\n').includes('criterion'));
     assert.ok(!declaredNames('Api.csproj', '<!-- <PackageReference Include="BenchmarkDotNet" /> -->').includes('benchmarkdotnet'));
     assert.deepEqual(declaredNames('vcpkg.json', 'not json'), []);
+    assert.deepEqual(declaredNames('Directory.Build.props', '<PackageReference Include="coverlet.collector" />'), ['coverlet.collector']);
+    const pipfile = '[[source]]\nname = "pypi"\n[packages]\nrequests = "*"\n[dev-packages]\npytest-cov = {version = "*"} # tests\n[requires]\npython_version = "3.13"\n';
+    assert.deepEqual(declaredNames('Pipfile', pipfile), ['requests', 'pytest-cov']);
+    const setupCfg = '[metadata]\nname = pyperf\n[options]\npackages = find:\ninstall_requires =\n    requests>=2\n    # criterion\n    coverage[toml]; python_version > "3"\npython_requires = >=3.11\n'
+      + '[options.extras_require]\ntest = pytest-cov\ndev =\n    mypy\n[tool:pytest]\naddopts = --cov\n';
+    assert.deepEqual(declaredNames('setup.cfg', setupCfg), ['requests', 'coverage', 'pytest-cov', 'mypy']);
+    const setupPy = 'setup(\n  name="pyperf", install_requires=["requests>=2", \'coverage[toml]\'],  # "criterion"\n'
+      + '  extras_require={"test": ["pytest_cov"], "dev": ["mypy; python_version>\'3\'"]},\n  python_requires=">=3.11",\n)\nprint("hyperfine")\n';
+    assert.deepEqual(declaredNames('setup.py', setupPy), ['requests', 'coverage', 'pytest-cov', 'mypy']);
     assert.equal(isProgram(path.join(binDir, 'python.exe')), false);
     assert.equal(isProgram(path.join(binDir, 'node.exe')), true);
     assert.equal(isProgram(path.join(binDir, 'missing.exe')), false);
@@ -500,7 +509,7 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.match(python, /^ {2}run its commands in: backend$/m);
     assert.deepEqual(roleLines(python, 'tests'), [`tests     ready    ${venvFolder}/pytest -q`]);
     assert.ok(roleLines(python, 'coverage')[0].endsWith(` ${venvFolder}/python -m coverage run -m pytest -q && ${venvFolder}/python -m coverage report -m --skip-covered`), python);
-    assert.ok(roleLines(python, 'cpu')[0].endsWith(` -- ${venvFolder}/python <app>`), python);
+    assert.ok(roleLines(python, 'cpu')[0].includes(` -- ${venvFolder}/python <app>  (`), python);
     assert.ok(roleLines(python, 'benchmark')[0].endsWith(` "${venvFolder}/python <app>"`), python);
     if (process.platform !== 'win32') {
       fs.chmodSync(path.join(venv, 'backend', venvFolder, 'pytest'), 0o755);
@@ -609,6 +618,55 @@ describeEachClient(ALL_CLIENTS, target => {
     }
     const skill = fs.readFileSync(path.join(SKILLS_DIR, 'security-audit', 'SKILL.md'), 'utf8');
     assert.ok(skill.includes("`heavy.mjs -- '<command>'`"), 'security-audit gives the same form');
+  });
+
+  test('plan: packages declared in a Directory.Build.props above the stack, or in a Pipfile, are not proposed again', () => {
+    const props = '<Project><ItemGroup><PackageReference Include="coverlet.collector" Version="6.0.0" /></ItemGroup></Project>';
+    const dotnet = runPlan(project('build-props', { 'Directory.Build.props': props, 'src/App.sln': '', 'src/App/App.csproj': '<Project />' }));
+    stackBlock(dotnet, '.NET in src (*.sln)');
+    assert.doesNotMatch(dotnet, /project dependency coverlet\.collector|add project dependencies: [^\n]*coverlet/);
+    const beside = runPlan(project('build-props-beside', { 'other/Directory.Build.props': props, 'src/App.sln': '', 'src/App/App.csproj': '<Project />' }));
+    assert.match(beside, /project dependency coverlet\.collector/, 'a file in a folder beside the stack does not count');
+    const pipfile = runPlan(project('pipfile', { Pipfile: '[dev-packages]\npytest-cov = "*"\n' }));
+    assert.doesNotMatch(pipfile, /project dependency pytest-cov/);
+  });
+
+  test('stacks.json: a Python marker that can declare dependencies is also read for them', () => {
+    const python = JSON.parse(fs.readFileSync(path.join(SKILL_DIR, 'stacks.json'), 'utf8')).stacks.find(stack => stack.id === 'python');
+    const lockFiles = ['uv.lock'];
+    assert.deepEqual(python.markers.filter(marker => !lockFiles.includes(marker) && !python.manifests.some(manifest => manifest === marker || (manifest === 'requirements*.txt' && marker === 'requirements.txt'))), []);
+  });
+
+  test('plan: Rust and both kinds of Yarn have an outdated line, and --roles never leaves a role out in silence', () => {
+    const programs = programFolder('outdated-bin', ['cargo', 'yarn', 'node']);
+    const outdated = (name, files) => runPlanWith(['--roles', 'outdated,mutation', project(`outdated-${name}`, files)], programs).stdout;
+    const rust = stackBlock(outdated('rust', { 'Cargo.toml': '[package]\nname = "app"\n' }), 'Rust in .');
+    assert.match(roleLines(rust, 'outdated')[0], /^outdated {2}ready {4}cargo update --dry-run --verbose {2}\(/);
+    assert.deepEqual(roleLines(rust, 'mutation'), ['mutation  n/a      no tool in this plan']);
+    const yarnLine = (name, files) => roleLines(stackBlock(outdated(name, { 'yarn.lock': '', ...files }), 'Node.js'), 'outdated');
+    for (const [name, files] of [['yarn1', { 'package.json': '{}' }], ['yarn1-field', { 'package.json': '{"packageManager":"yarn@1.22.22"}' }]]) {
+      assert.match(yarnLine(name, files).join('\n'), /^outdated {2}ready {4}yarn outdated {2}\([^\n]*$/, name);
+    }
+    for (const [name, files] of [['yarn4', { 'package.json': '{"packageManager":"yarn@4.5.0"}' }], ['yarnrc', { 'package.json': '{}', '.yarnrc.yml': '' }]]) {
+      assert.match(yarnLine(name, files).join('\n'), /^outdated {2}ready {4}yarn npm info [^\n]*Yarn 2 and newer have no outdated command[^\n]*$/, name);
+    }
+    const bash = outdated('bash', { 'run.sh': '' });
+    assert.match(bash, /\nBash in \. \(\*\.sh\)\n {2}mutation {2}n\/a {6}no tool in this plan\n {2}outdated {2}n\/a {6}no tool in this plan\n/);
+    assert.doesNotMatch(bash, /Any repository/);
+  });
+
+  test('stacks.json: commands run through heavy.mjs, fit the Visual Studio generator, and cpu tools say how a running server is read', () => {
+    const { stacks } = JSON.parse(fs.readFileSync(path.join(SKILL_DIR, 'stacks.json'), 'utf8'));
+    // heavy.mjs quotes a first word NAME=value with a space, and the shell then looks for a program of that name
+    const assignments = stacks.flatMap(stack => Object.values(stack.options).flat()).filter(option => /^\w+=/.test(option.run));
+    assert.deepEqual(assignments, []);
+    const byId = id => stacks.find(stack => stack.id === id).options;
+    assert.match(byId('rust').coverage[0].run, /^env RUSTFLAGS="[^"]+" LLVM_PROFILE_FILE="[^"]+" cargo test$/);
+    assert.match(byId('cpp').tests[0].run, /^ctest [^\n]*-C Release /);
+    for (const option of byId('cpp').analyze) assert.match(option.note, /-G Ninja -DCMAKE_EXPORT_COMPILE_COMMANDS=ON/, option.tool);
+    for (const id of ['dotnet', 'python', 'node']) {
+      for (const option of byId(id).cpu) assert.match(`${option.run} ${option.note || ''}`, /<pid>|no form for the PID/, `${id}: ${option.tool}`);
+    }
   });
 
   test('the Lighthouse skill pins the version the inventory names', () => {

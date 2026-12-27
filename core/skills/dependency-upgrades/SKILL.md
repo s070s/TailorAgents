@@ -10,12 +10,13 @@ Every build, test and tool run below is a heavy job: `node {{agents:config-dir}}
    The plan ends with what its "install now", "only after the user agrees" and "by hand" lines mean (skill fresh-pc-setup, `-DryRun` first).
    Upgrading packages is an install: ask first.
 2. Baseline: tests (and the build) must pass before the first upgrade. Run the outdated command and write the list
-   (package, current, wanted, latest) to `<temp>/dependency-upgrades/outdated.md`.
+   (package, current, wanted, latest) to `<temp>/dependency-upgrades/outdated.md`. A stack with `outdated n/a` was not
+   checked: use its package manager's own list if it has one, else say so in the report.
 3. Order: security fixes first, then patch and minor versions, then majors. One package, or one tightly coupled group
    (a framework and its plugins), per change.
 4. Major version: read its changelog and migration notes first; plan the code changes they require.
 5. Upgrade with the package manager the lockfile names (`package-lock.json` → npm, `pnpm-lock.yaml` → pnpm,
-   `uv.lock` → uv, NuGet through `dotnet`). The manager regenerates the lockfile; never edit it by hand and never
+   `yarn.lock` → yarn, `uv.lock` → uv, `Cargo.lock` → cargo, NuGet through `dotnet`). The manager regenerates the lockfile; never edit it by hand and never
    create a second one.
 6. Build and run the tests (read the tech guides the plan prints before changing code). Green → commit that upgrade
    alone. Red → fix the code for the new version or revert the upgrade; never leave one half-done.
