@@ -7,7 +7,11 @@
       "name": ".NET",
       "markers": ["*.csproj", "*.fsproj", "*.sln", "*.slnx", "global.json"],
       "manifests": ["*.csproj", "*.fsproj", ".../Directory.Packages.props", ".../Directory.Build.props"],
-      "guides": ["software/csharp-dotnet.md", "full-stack/aspnet-core.md", "databases/ef-core.md"],
+      "guides": [
+        "software/csharp-dotnet.md",
+        { "guide": "full-stack/aspnet-core.md", "when": ["Microsoft.NET.Sdk.Web", "Microsoft.AspNetCore.*"] },
+        { "guide": "databases/ef-core.md", "when": ["*EntityFrameworkCore*"] }
+      ],
       "options": {
         "tests": [
           { "tool": "dotnet-test", "bin": "dotnet", "run": "dotnet test -c Release --nologo" }
@@ -52,7 +56,12 @@
       "name": "Python",
       "markers": ["pyproject.toml", "requirements.txt", "setup.py", "setup.cfg", "uv.lock", "Pipfile"],
       "manifests": ["pyproject.toml", "requirements*.txt", "setup.cfg", "setup.py", "Pipfile"],
-      "guides": ["software/python.md", "data-science/python-data.md", "data-science/ml-evaluation.md", "software/pyside6-qt.md"],
+      "guides": [
+        "software/python.md",
+        { "guide": "data-science/python-data.md", "when": ["numpy", "pandas", "scipy", "scikit-learn"] },
+        { "guide": "data-science/ml-evaluation.md", "when": ["scikit-learn", "torch", "tensorflow*", "keras", "xgboost", "lightgbm", "catboost"] },
+        { "guide": "software/pyside6-qt.md", "when": ["pyside*", "pyqt*"] }
+      ],
       "options": {
         "tests": [
           { "tool": "pytest", "bin": "pytest", "run": "pytest -q" }
@@ -104,7 +113,12 @@
       "name": "Node.js, TypeScript, JavaScript",
       "markers": ["package.json"],
       "manifests": ["/package.json"],
-      "guides": ["software/typescript-javascript.md", "full-stack/node.md", "full-stack/react.md", "full-stack/nextjs.md"],
+      "guides": [
+        "software/typescript-javascript.md",
+        "full-stack/node.md",
+        { "guide": "full-stack/react.md", "when": ["react", "next"] },
+        { "guide": "full-stack/nextjs.md", "when": ["next"] }
+      ],
       "options": {
         "tests": [
           { "tool": "js-test-runners", "bin": "vitest", "dependency": "vitest", "when": ["vitest"], "projectBin": true, "run": "npx vitest run" },
@@ -344,6 +358,7 @@
       "markers": ["*.sql", "*.db", "*.sqlite", "*.sqlite3"],
       "manifests": [],
       "guides": ["databases/sql.md", "databases/sqlite.md", "databases/postgresql.md", "databases/sql-server.md"],
+      "guidesNote": "read only those of the databases this project uses",
       "options": {
         "analyze": [
           { "tool": "sqlfluff", "bin": "sqlfluff", "run": "sqlfluff lint --dialect <ansi|tsql|postgres|sqlite> <files>" }

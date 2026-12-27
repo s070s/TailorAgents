@@ -297,7 +297,9 @@ function declaredNames(name, text) {
       // a malformed package.json declares nothing
     }
   } else if (/\.(cs|fs)proj$|\.props$/i.test(name)) {
-    collect(/<Package(?:Reference|Version)\s+[^>]*?Include="([^"]+)"/gi, text.replace(/<!--[\s\S]*?-->/g, ''));
+    const source = text.replace(/<!--[\s\S]*?-->/g, '');
+    collect(/<(?:Package(?:Reference|Version)|FrameworkReference)\s+[^>]*?Include="([^"]+)"/gi, source);
+    collect(/<Project\s+[^>]*?Sdk="([^"/]+)/gi, source);
   } else if (/^requirements.*\.txt$/i.test(name)) {
     collect(/^\s*([A-Za-z0-9][A-Za-z0-9._-]*)/gm, withoutComments(text, '#'));
   } else if (name === 'pyproject.toml') {
@@ -328,8 +330,9 @@ function declaredNames(name, text) {
 
 // The dependencies the stack's own manifests (stacks.json "manifests") declare in its folder or below; a pattern
 // with a leading / counts only directly in the stack's folder (a nested package.json is another package), one with a
-// leading .../ also in the folders above it (MSBuild reads its Directory.*.props files there).
-function declaredDependencies(stack, projectDir, files, folder) {
+// leading .../ also in the folders above it (MSBuild reads its Directory.*.props files there). withNested counts the
+// nested packages too.
+function declaredDependencies(stack, projectDir, files, folder, withNested = false) {
   const prefix = folder === '.' ? '' : `${folder}/`;
   const declared = new Set();
   const isManifest = file => (stack.manifests || []).some(pattern => {
@@ -338,8 +341,8 @@ function declaredDependencies(stack, projectDir, files, folder) {
     if (pattern.startsWith('.../') && isAbove) return nameMatches(pattern.slice('.../'.length), fileName(file));
     if (!file.startsWith(prefix)) return false;
     const relative = file.slice(prefix.length);
-    if (pattern.startsWith('/')) return !relative.includes('/') && nameMatches(pattern.slice(1), relative);
-    return nameMatches(pattern.replace(/^\.\.\.\//, ''), fileName(file));
+    if (pattern.startsWith('/') && !withNested) return !relative.includes('/') && nameMatches(pattern.slice(1), relative);
+    return nameMatches(pattern.replace(/^(\.\.\.)?\//, ''), fileName(file));
   });
   for (const file of files.filter(isManifest)) {
     for (const dependency of declaredNames(fileName(file), readText(path.join(projectDir, file)))) declared.add(dependency);
@@ -630,6 +633,15 @@ function printProposal(label, option, missing, context, installs) {
   if (missing.some(part => part.kind === 'dependency')) installs.dependencies.add(`${option.dependency} (${context.folder})`);
 }
 
+// The guides to read: every plain name, and { guide, when } once a manifest of the stack, also one of a nested package,
+// declares a dependency that a "when" pattern names.
+function guidesFor(stack, shared, folder) {
+  const declared = [...declaredDependencies(stack, shared.projectDir, shared.files, folder, true)];
+  return stack.guides
+    .filter(entry => !entry.when || entry.when.some(pattern => declared.some(name => nameMatches(normalizeName(pattern), name))))
+    .map(entry => path.join(GUIDES_DIR, entry.guide || entry));
+}
+
 function printStack(entry, roles, shared, installs) {
   const { stack, folder, marker } = entry;
   const hasTools = roles.some(role => (stack.options[role] || []).length > 0);
@@ -645,7 +657,9 @@ function printStack(entry, roles, shared, installs) {
   const context = { ...shared, folder, stackDir, binFolders, declared, members, unityEditor: unity };
   console.log(`\n${stack.name} in ${folder} (${marker})`);
   if (folder !== '.') console.log(`  run its commands in: ${folder}`);
-  if (hasTools && stack.guides.length > 0) console.log(`  guides: ${stack.guides.map(guide => path.join(GUIDES_DIR, guide)).join(', ')}`);
+  if (hasTools && stack.guides.length > 0) {
+    console.log(`  guides: ${guidesFor(stack, shared, folder).join(', ')}${stack.guidesNote ? `  (${stack.guidesNote})` : ''}`);
+  }
   const scripts = Object.keys(manifest.scripts || {});
   if (scripts.length > 0) console.log(`  package.json scripts (the project's own come first): ${scripts.join(', ')}`);
   for (const role of roles) {

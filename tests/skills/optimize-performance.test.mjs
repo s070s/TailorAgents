@@ -104,7 +104,11 @@ describeEachClient(ALL_CLIENTS, target => {
     for (const [bin, tool] of Object.entries(programs)) assert.ok(ids.has(tool), `programs.${bin}: ${tool} is not in inventory.json`);
     for (const stack of stacks) {
       assert.ok(stack.always || stack.markers.length > 0, `${stack.id} has no markers`);
-      for (const guide of stack.guides) assert.ok(fs.existsSync(path.join(SKILLS_DIR, 'tech-guides', guide)), `${stack.id}: missing guide ${guide}`);
+      for (const entry of stack.guides) {
+        const guide = entry.guide || entry;
+        assert.ok(fs.existsSync(path.join(SKILLS_DIR, 'tech-guides', guide)), `${stack.id}: missing guide ${guide}`);
+        if (entry.guide) assert.ok(entry.when.length > 0 && stack.manifests.length > 0, `${stack.id}: ${guide} needs "when" and manifests to read`);
+      }
       for (const [role, options] of Object.entries(stack.options)) {
         assert.ok(roles.includes(role), `${stack.id}: unknown role ${role}`);
         for (const option of options) {
@@ -667,6 +671,27 @@ describeEachClient(ALL_CLIENTS, target => {
     for (const id of ['dotnet', 'python', 'node']) {
       for (const option of byId(id).cpu) assert.match(`${option.run} ${option.note || ''}`, /<pid>|no form for the PID/, `${id}: ${option.tool}`);
     }
+  });
+
+  test('plan: a guide for a framework is named only when the project, or a package in it, declares the framework', () => {
+    const guides = (name, files) => /^ {2}guides: (.*)$/m.exec(runPlan(project(`guides-${name}`, files)))[1]
+      .split(', ').map(guide => guide.split(path.sep).slice(-1)[0]);
+    const manifest = dependencies => JSON.stringify({ dependencies });
+    const webProject = '<Project Sdk="Microsoft.NET.Sdk.Web"><ItemGroup><PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.0" /></ItemGroup></Project>';
+    const library = '<Project Sdk="Microsoft.NET.Sdk"><ItemGroup><FrameworkReference Include="Microsoft.AspNetCore.App" /></ItemGroup></Project>';
+    const node = ['typescript-javascript.md', 'node.md'];
+    for (const [name, files, expected] of [
+      ['node', { 'package.json': manifest({ express: '^5.0.0' }) }, node],
+      ['react', { 'package.json': manifest({ react: '^19.0.0' }) }, [...node, 'react.md']],
+      ['next-below', { 'package.json': '{}', 'apps/web/package.json': manifest({ next: '^16.0.0' }) }, [...node, 'react.md', 'nextjs.md']],
+      ['python', { 'requirements.txt': 'requests\n' }, ['python.md']],
+      ['pandas', { 'requirements.txt': 'pandas\n' }, ['python.md', 'python-data.md']],
+      ['ml-qt', { 'requirements.txt': 'scikit_learn\nPySide6-Addons\n' }, ['python.md', 'python-data.md', 'ml-evaluation.md', 'pyside6-qt.md']],
+      ['console', { 'App.csproj': '<Project Sdk="Microsoft.NET.Sdk" />' }, ['csharp-dotnet.md']],
+      ['web', { 'App.csproj': webProject }, ['csharp-dotnet.md', 'aspnet-core.md', 'ef-core.md']],
+      ['web-library', { 'App.csproj': library }, ['csharp-dotnet.md', 'aspnet-core.md']],
+    ]) assert.deepEqual(guides(name, files), expected, name);
+    assert.match(runPlan(project('guides-sql', { 'schema.sql': '' })), /^ {2}guides: .*sql-server\.md {2}\(read only those of the databases this project uses\)$/m);
   });
 
   test('the Lighthouse skill pins the version the inventory names', () => {
