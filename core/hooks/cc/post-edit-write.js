@@ -135,7 +135,8 @@ function plannedSteps(root, filePath) {
   }
   if (extension === '.py' && configured.has('ruff')) {
     const ruff = ruffPath(folders);
-    if (ruff) steps.push({ executable: ruff, args: ['format', filePath] }, { executable: ruff, args: ['check', '--fix', filePath], kind: STEP_KIND.lint });
+    // F401 (unused import) stays a finding: its fix would delete an import added one edit before its first use
+    if (ruff) steps.push({ executable: ruff, args: ['format', filePath] }, { executable: ruff, args: ['check', '--fix', '--unfixable', 'F401', filePath], kind: STEP_KIND.lint });
   }
   if (POWERSHELL_EXTENSIONS.has(extension)) {
     const pwsh = lib.resolveCommand('pwsh');

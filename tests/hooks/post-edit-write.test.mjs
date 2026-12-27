@@ -228,7 +228,8 @@ describeEachClient(ALL_CLIENTS, target => {
       assert.equal(calls.length, expectedCalls, JSON.stringify(files));
       if (expectedCalls > 0) {
         assert.match(calls[0], /^format /);
-        assert.match(calls[1], /^check --fix /);
+        // an import added before its first use is reported, not removed
+        assert.match(calls[1], /^check --fix --unfixable F401 /);
       }
     }
   });
