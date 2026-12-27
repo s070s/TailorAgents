@@ -629,7 +629,9 @@ describeEachClient(BASH_CLIENTS, target => {
         'cp ../dump/new.iso . && git add *.iso new.txt', 'cp ../dump/new.iso src && git -C src add new.iso', 'cp ../dump/new.iso . && git add :/new.iso',
         'cp ../dump/new.iso . && git add --pathspec-from-file=iso.list',
         // a missing name next to a target that is there
-        'touch new.txt && git add game.iso new.txt', 'touch new.txt && git add new.txt game.iso'];
+        'touch new.txt && git add game.iso new.txt', 'touch new.txt && git add new.txt game.iso',
+        // a glob next to a missing name: what it matches once the part before ran is not known, so its own ending counts
+        'touch new.txt && git add *.exe new.txt', 'git add {new,other}.iso', 'git add {new.iso,notes.md}'];
       for (const command of blocked) checkResult(runHook(command, { cwd: repo }), 2, REFUSAL);
       checkResult(runHook('Copy-Item ../dump/new.iso .; git add new.iso', { cwd: repo, tool: 'PowerShell' }), 2, REFUSAL);
       checkResult(runHook(`cp ../dump/new.iso ${repo} && git --git-dir=${repo}/.git --work-tree=${repo} add new.iso`, { cwd: DEFAULT_CWD }), 2, REFUSAL);
@@ -637,7 +639,7 @@ describeEachClient(BASH_CLIENTS, target => {
         // deleted, unchanged and ignored targets next to a missing name stage nothing new
         'touch new.txt && git add old.iso new.txt', 'touch new.txt && git add olddir new.txt', 'touch new.txt && git add tool.exe new.txt',
         'touch new.txt && git add kept/x.iso new.txt', "touch new.txt && git add new.txt ':!new.iso'", 'touch new.txt && git add --pathspec-from-file=src.list',
-        'git add -n new.iso'];
+        'git add -n new.iso', 'touch new.txt && git add src/*.ts new.txt', 'git add {new,other}.md'];
       for (const command of allowed) checkResult(runHook(command, { cwd: repo }), 0);
       const withoutRe = makeRepo('not-yet-no-re', { files: SOURCES });
       checkResult(runHook('cp ../dump/new.iso . && git add new.iso', { cwd: withoutRe }), 0);

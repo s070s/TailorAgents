@@ -326,6 +326,8 @@ function pathOfPathspec(word, folder, call) {
 
 // The words of a git add that name nothing yet: an earlier part of the command (cp, curl -o) may write that file
 // before git runs. A name that is there is listed by the dry run, and a deleted one (`removed`) stages nothing new.
+// A glob counts as such a name even when all it matches now is tracked and unchanged: the part before may write a new
+// match.
 function namesNotThereYet(call, removed) {
   const dashes = call.rest.indexOf('--');
   const words = call.rest.filter((word, index) => (dashes >= 0 && index > dashes) || !word.startsWith('-'));
