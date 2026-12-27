@@ -56,7 +56,7 @@ Full step-by-step guide: [docs/MANUAL.md](docs/MANUAL.md) (install, every option
    ```powershell
    pwsh -NoProfile -ExecutionPolicy Bypass -File .\install.ps1 -Clients claude
    ```
-3. Do the steps the installer lists at the end (sign in, restart the client).
+3. Do the steps the installer lists at the end (open a new terminal, sign in, restart the client).
 
 | Task | Where |
 |---|---|

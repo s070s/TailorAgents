@@ -286,6 +286,7 @@ Copies the live native config (Claude `settings.json`, `plugins.json`; OpenCode 
 
 ## 7. Steps only you can do
 
+- **Open a new terminal window** after an install that added programs: the new commands (`claude`, `copilot`, `opencode`, `codex`, `gh`) are not found in the one that ran `install.ps1`.
 - **Sign in**: Claude Code (`claude`, then `/login`), Copilot CLI (`copilot`, then `/login`; needs a Copilot plan), Codex CLI (ChatGPT sign-in), and an OpenCode model provider (then choose the model).
 - **Codex**: start `codex`, run `/hooks` once and approve the installed hooks; until then no guard runs. Codex's Windows sandbox may ask for a one-time set-up (a Windows prompt) the first time it writes a file.
 - **GitHub**: `gh auth login`, then `gh auth setup-git`, so `git push` uses that login.
@@ -299,6 +300,7 @@ Copies the live native config (Claude `settings.json`, `plugins.json`; OpenCode 
 | Message or symptom | What to do |
 |---|---|
 | "Run install.ps1 from a normal terminal, not from inside a packaged desktop app ..." or "Run uninstall.ps1 from a normal terminal, not from inside the Claude desktop app ..." | Open Windows Terminal or PowerShell 7 outside the agent's app and run it there |
+| `claude` (or `copilot`, `opencode`, `codex`, `gh`) "is not recognized" right after an install | Open a new terminal window: the one that ran the install keeps its old PATH |
 | "it is running (...), so nothing of it was removed" | Close every window and terminal of that client (Task Manager shows leftovers), then run again |
 | "its plugins stayed" | Same: Claude Code was running; close it and run again |
 | A config file "was left alone" (comments, not plain JSON/TOML) | Remove the comments or fix the file, then run again |

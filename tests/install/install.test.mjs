@@ -286,6 +286,23 @@ test('a dry run on a PC without Node lists the client programs and a note, no is
   assert.doesNotMatch(withoutToolkit.output, /^note: node is not on this PC yet/m);
 });
 
+test('after a run that installed a program the first closing step is a new terminal window; without one it is not listed', { skip: noPwsh }, () => {
+  const layout = newHome(scratchRoot, 'new-terminal-step');
+  const closingSteps = changed => {
+    const { status, output } = runInstallFunctions(layout, [
+      "function Get-ClientTree { return 'tree' }", 'function Install-ClientTree { }', 'function Install-PcFile { }',
+      'function Invoke-ClientStep([string]$Client, [string]$Step) { if ($Step -eq "Complete-ClientInstall") { $ManualSteps.Add("sign in to $Client") } }',
+      '$SkipToolkit = $true', '$Counts = [ordered]@{ created = 0; replaced = 0; merged = 0; unchanged = 0 }', `$ProgramChanged = $${changed}`,
+      "foreach ($client in 'claude', 'copilot') { Select-Client $client; Install-Client $client }",
+    ]);
+    assert.equal(status, 0, output);
+    return output.split(/\r?\n/).filter(line => /^-(?:--)? (?:steps|open|sign)/.test(line));
+  };
+  const newTerminal = '- open a new terminal window first: the new commands (claude, copilot, opencode, codex, gh) are not found in this one';
+  assert.deepEqual(closingSteps(true), ['--- steps only you can do (claude)', newTerminal, '- sign in to claude', '--- steps only you can do (copilot)', newTerminal, '- sign in to copilot']);
+  assert.deepEqual(closingSteps(false), ['--- steps only you can do (claude)', '- sign in to claude', '--- steps only you can do (copilot)', '- sign in to copilot']);
+});
+
 // A root spelled differently from the file paths (8.3 short names do the same) must not shift the relative paths.
 test('the tree copy puts files at their relative paths when the tree root is spelled with a .., forward slashes and a trailing separator', { skip: noPwsh }, () => {
   const layout = newHome(scratchRoot, 'tree-root-spelling');

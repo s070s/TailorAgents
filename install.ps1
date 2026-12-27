@@ -174,6 +174,8 @@ function Install-Client([string]$Client) {
     finally {
         Write-NewIssue
         Write-Output "--- steps only you can do ($Client)"
+        # The window install.ps1 was started from keeps its old PATH, and the sign-in steps type the new commands.
+        if ($script:ProgramChanged) { Write-Output '- open a new terminal window first: the new commands (claude, copilot, opencode, codex, gh) are not found in this one' }
         foreach ($step in $ManualSteps) { Write-Output "- $step" }
     }
 }
