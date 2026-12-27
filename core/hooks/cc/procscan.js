@@ -14,20 +14,31 @@ const LOGGED_COMMAND_CHARS = 200;
 // masking rarely lengthens a command line, so the first 1000 characters hold the 200 that are logged
 const REDACTED_INPUT_CHARS = 1000;
 // the value after a flag naming a password, token, secret, key or credential (--access-token, --client-secret,
-// --private-key …) or after an Authorization header
-const SECRET_VALUE_PATTERN = /((?:^|\s)--?[\w-]*(?:password|passwd|pass|token|secret|key|credential)s?(?:=|\s+)|authorization[:=]\s*(?:(?:bearer|basic|token)\s+)?)("[^"]*"|'[^']*'|\S+)/gi;
+// --private-key-passphrase, -Token:x; with a slash only when : or = follows: /password:x, not the path /secrets …)
+const SECRET_VALUE_PATTERN = /((?:^|[\s"'])(?:--?|\/(?=[\w-]+[:=]))[\w-]*(?:password|passwd|passphrase|pass|pwd|token|secret|key|credential)s?(?:=|:\s*|\s+))("[^"]*"|'[^']*'|\S+)/gi;
+// an Authorization header's name, with the quote that closes it in JSON or a PowerShell hashtable; its value (any
+// scheme) goes up to the closing quote around the header, and unquoted it is one word, or two for a scheme and its value
+// (a flag, a quoted text or a URL is no such second word)
+const AUTHORIZATION_NAME_PATTERN = /authorization(?:\\?["'])?\s*[:=]\s*/gi;
+const UNQUOTED_AUTHORIZATION_VALUE = /^(?:"[^"]*"|'[^']*'|\S+(?:\s+(?!-|["']|\S*:\/\/)\S+)?)/;
+// npm's //registry/:_authToken and :_password, set or passed with a space or =
+const NPM_SECRET_PATTERN = /((?:^|[\s"'/:])_(?:auth(?:token)?|password)(?:=|\s+))("[^"]*"|'[^']*'|\S+)/gi;
+// openssl's -passin pass:VALUE and -passout pass:VALUE
+const OPENSSL_PASSWORD_PATTERN = /((?:^|[\s"'])pass:)([^\s"']+)/gi;
 // mysql's -pVALUE: lower-case and attached only, so -p 3000, mkdir -p and -Path stay readable
 const ATTACHED_PASSWORD_PATTERN = /((?:^|\s)-p)(?=[^\s-])(\S+)/g;
-// the password of a user:password@host URL (the lookbehind, unlike \b, keeps long dotted words fast)
-const URL_PASSWORD_PATTERN = /((?<![\w+.-])[a-z][\w+.-]*:\/\/[^\s/:@]+:)[^\s/@]+@/gi;
+// the password of a user:password@host URL, which may hold an @ itself: up to the last one before the path (the
+// lookbehind, unlike \b, keeps long dotted words fast)
+const URL_PASSWORD_PATTERN = /((?<![\w+.-])[a-z][\w+.-]*:\/\/[^\s/:@]*:)[^\s/]+@/gi;
 // NAME=value (PGPASSWORD=..., set API_KEY=..., /p:Password=...) where NAME holds a secret-like word
-const ASSIGNED_SECRET_PATTERN = /((?:^|[\s&|;:"'?])[\w.-]*(?:password|passwd|pwd|token|secret|(?:api|access|private|client|secret|account|subscription|ssh)[_.-]?key|credential)[\w.-]*\s*=\s*)("[^"]*"|'[^']*'|[^\s&|;"']+)/gi;
+const ASSIGNED_SECRET_PATTERN = /((?:^|[\s&|;:"'?])[\w.-]*(?:password|passwd|passphrase|pwd|token|secret|(?:api|access|private|client|secret|account|subscription|ssh)[_.-]?key|credential)[\w.-]*\s*=\s*)("[^"]*"|'[^']*'|[^\s&|;"']+)/gi;
 // a JSON member named like a secret ("password":"x", also with the quotes escaped as in a shell argument)
-const JSON_SECRET_PATTERN = /(\\?"[\w.-]*(?:password|passwd|pwd|token|secret|api[_-]?key|credential)[\w.-]*\\?"\s*:\s*)(\\?"[^"]*"|'[^']*')/gi;
+const JSON_SECRET_PATTERN = /(\\?"[\w.-]*(?:password|passwd|passphrase|pwd|token|secret|api[_-]?key|credential)[\w.-]*\\?"\s*:\s*)(\\?"[^"]*"|'[^']*')/gi;
 // ConvertTo-SecureString "x" -AsPlainText: the plain text sits in front of the switch
 const SECURE_STRING_PATTERN = /(ConvertTo-SecureString\s+(?:-String\s+)?)("[^"]*"|'[^']*'|[^\s"']+)(?=\s+-AsPlainText)/gi;
-// a header value after a header name ending in key, token, auth or cookie (X-Api-Key: ..., X-Auth-Token: ..., Cookie: ...)
-const HEADER_SECRET_PATTERN = /((?:^|[\s"'=])[\w-]*(?:(?:api|access|private|client|secret|account|subscription|ssh)[_.-]?key|key-id|token|auth|cookie):\s*(?:(?:bearer|basic|token)\s+)?)("[^"]*"|'[^']*'|[^\s"']+)/gi;
+// a header value after a header name ending in key, token, secret, password, auth or cookie (X-Api-Key: ...,
+// X-Auth-Token: ..., Cookie: ...)
+const HEADER_SECRET_PATTERN = /((?:^|[\s"'=])[\w-]*(?:(?:api|access|private|client|secret|account|subscription|ssh)[_.-]?key|key-id|token|secret|password|auth|cookie):\s*(?:(?:bearer|basic|token|apikey)\s+)?)("[^"]*"|'[^']*'|[^\s"']+)/gi;
 // a Cookie header holds several name=value pairs: everything up to the closing quote or the line end goes
 const COOKIE_HEADER_PATTERN = /((?:^|[\s"'=])cookie:\s*)[^"'\r\n]+/gi;
 // a quoted -u "user:pass word": the whole password up to the closing quote goes
@@ -430,11 +441,13 @@ function isSweepTarget(processInfo, scope, processesById) {
 }
 
 // hooks.log stays on disk: the value after a password or token flag, a NAME=value secret, a key/token/Authorization
-// header, curl's -u user:password or a login command's -p is masked, and so is any long word mixing letters and digits (a token, key or hash).
+// header, a URL's or curl's -u user:password or a login command's -p is masked, and so is any long word mixing letters and digits (a token, key or hash).
 function redactCommandLine(commandLine) {
   // cut before masking: the patterns must not run over a 32k-character word, and the log keeps only the first 200
-  return commandLine.replace(/\s+/g, ' ').slice(0, REDACTED_INPUT_CHARS)
+  return maskAuthorization(commandLine.replace(/\s+/g, ' ').slice(0, REDACTED_INPUT_CHARS))
     .replace(SECRET_VALUE_PATTERN, (match, prefix) => `${prefix}${MASK}`)
+    .replace(NPM_SECRET_PATTERN, (match, prefix) => `${prefix}${MASK}`)
+    .replace(OPENSSL_PASSWORD_PATTERN, (match, prefix) => `${prefix}${MASK}`)
     .replace(JSON_SECRET_PATTERN, (match, prefix) => `${prefix}${MASK}`)
     .replace(SECURE_STRING_PATTERN, (match, prefix) => `${prefix}${MASK}`)
     .replace(ATTACHED_PASSWORD_PATTERN, (match, prefix) => `${prefix}${MASK}`)
@@ -447,6 +460,42 @@ function redactCommandLine(commandLine) {
     .replace(LOGIN_PASSWORD_PATTERN, (match, prefix) => `${prefix}${MASK}`)
     .replace(URL_PASSWORD_PATTERN, (match, prefix) => `${prefix}${MASK}@`)
     .replace(LONG_WORD_WITH_SLASH_PATTERN, maskLongWord);
+}
+
+// True for a quote with no backslash in front: it opens or closes a quoted part of a command line.
+function isPlainQuote(text, index) {
+  return (text[index] === '"' || text[index] === "'") && text[index - 1] !== '\\';
+}
+
+// Where the quoted part that holds the character at `start` ends (the end of the text when nothing closes it); -1 when
+// it is in no quoted part.
+function quotedPartEnd(text, start) {
+  let quote = null;
+  for (let index = 0; index < text.length; index++) {
+    if (index >= start && quote === null) return -1;
+    if (!isPlainQuote(text, index)) continue;
+    if (quote === null) quote = text[index];
+    else if (text[index] === quote) {
+      if (index >= start) return index;
+      quote = null;
+    }
+  }
+  return quote === null ? -1 : text.length;
+}
+
+// The command line with the value of every Authorization header masked, whatever its scheme.
+function maskAuthorization(commandLine) {
+  let masked = '';
+  let copiedTo = 0;
+  for (const match of commandLine.matchAll(AUTHORIZATION_NAME_PATTERN)) {
+    const start = match.index + match[0].length;
+    if (match.index < copiedTo || start === commandLine.length) continue;
+    const quotedEnd = quotedPartEnd(commandLine, start);
+    const unquoted = UNQUOTED_AUTHORIZATION_VALUE.exec(commandLine.slice(start));
+    masked += `${commandLine.slice(copiedTo, start)}${MASK}`;
+    copiedTo = quotedEnd >= 0 ? quotedEnd : start + (unquoted ? unquoted[0].length : 0);
+  }
+  return masked + commandLine.slice(copiedTo);
 }
 
 // A long run mixing letters and digits is a token, key or hash. A run with slashes is masked only when it is no path;

@@ -668,6 +668,32 @@ describeEachClient(ALL_CLIENTS, target => {
       ['curl -d {\\"api_key\\":\\"hunter23\\"} https://a.test', 'hunter23'],
       ['pwsh -Command $env:PGPASSWORD = "hunter24"; psql', 'hunter24'],
       ['pwsh -Command ConvertTo-SecureString "Hunter25!" -AsPlainText -Force', 'Hunter25!'],
+      // passphrase and pwd flags, a colon as separator, a slash as flag start
+      ['ssh-keygen --passphrase hunter26 -f k', 'hunter26'],
+      ['gpg --passphrase=hunter27 -d f', 'hunter27'],
+      ['tool --private-key-passphrase hunter28 run', 'hunter28'],
+      ['tool --pwd hunter29 run', 'hunter29'],
+      ['tool /pass:hunter30 run', 'hunter30'],
+      ['tool /password:hunter31 run', 'hunter31'],
+      ['tool --password:hunter32 run', 'hunter32'],
+      ['tool "/password:hunter33 x" run', 'hunter33'],
+      ['SSH_PASSPHRASE=hunter34 ssh-add', 'hunter34'],
+      ['curl -d {"passphrase":"hunter35"} https://a.test', 'hunter35'],
+      ['npm config set //registry.test/:_authToken hunter36', 'hunter36'],
+      ['npm config set //registry.test/:_password=hunter37', 'hunter37'],
+      ['openssl rsa -in k -passin pass:hunter38 -out o', 'hunter38'],
+      // an Authorization header of any scheme, quoted, unquoted or in JSON
+      ['curl -H "Authorization: ApiKey hunter39" https://a.test', 'hunter39'],
+      ['curl -H \'Authorization: Digest username="u", response="hunter40"\' https://a.test', 'hunter40'],
+      ['curl -H Authorization:hunter41 https://a.test', 'hunter41'],
+      ['curl --header "Proxy-Authorization: AWS4-HMAC Credential=u, Signature=hunter42" https://a.test', 'hunter42'],
+      ['curl -d "{\\"Authorization\\":\\"ApiKey hunter43\\"}" https://a.test', 'hunter43'],
+      ['pwsh -Command irm https://a.test -Headers @{Authorization = "Splunk hunter44"}', 'hunter44'],
+      ['wget Authorization: SSWS hunter45 -q', 'hunter45'],
+      ['curl -H "X-Api-Secret: hunter46" https://a.test', 'hunter46'],
+      // a URL password with an @, and one without a user name
+      ['git clone https://u:p@hunter47@h.test/r', 'hunter47'],
+      ['redis-cli -u redis://:hunter48@h.test:6379', 'hunter48'],
       ['aws configure set aws_secret_access_key wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY', 'wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY'],
     ];
     // none of these has a secret: they must stay as they are
@@ -683,10 +709,14 @@ describeEachClient(ALL_CLIENTS, target => {
       'node /usr/local/lib/node_modules/some-package-with-a-long-name2/bin/run.js',
       'node C:/Users/someone/projects/application-number-1/src/index.js',
       'curl https://example.test/downloads/release-2026-11-24/archive.zip',
+      'curl http://host:8080/a@b',
+      'robocopy C:/a D:/b /MIR /LOG:C:/x.log',
+      'ls /secrets /mnt/x',
+      'curl -H "Authorization: ***" https://a.test --name visible',
     ];
     writeState([
       ...secretForms.map(([commandLine], index) => processInfo(710 + index, MISSING_PARENT, 'form.exe', age, { p: 'C:\Tools\form.exe', c: commandLine, ...busyFor(age) })),
-      ...normals.map((commandLine, index) => processInfo(730 + index, MISSING_PARENT, 'plain.exe', age, { p: 'C:\Tools\plain.exe', c: commandLine, ...busyFor(age) })),
+      ...normals.map((commandLine, index) => processInfo(790 + index, MISSING_PARENT, 'plain.exe', age, { p: 'C:\Tools\plain.exe', c: commandLine, ...busyFor(age) })),
     ]);
     const result = runHook(SWEEP, ['--orphans']);
     assert.equal(result.status, 0, result.stderr);
@@ -698,7 +728,7 @@ describeEachClient(ALL_CLIENTS, target => {
       assert.match(line, /\*\*\*/);
     });
     normals.forEach((commandLine, index) => {
-      const plainLine = logLines.filter(entry => entry.includes(`${730 + index} plain.exe`)).pop();
+      const plainLine = logLines.filter(entry => entry.includes(`${790 + index} plain.exe`)).pop();
       assert.ok(plainLine && plainLine.endsWith(commandLine), plainLine);
     });
   });
