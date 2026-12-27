@@ -68,7 +68,7 @@ $script:KnownClients = @('claude', 'opencode', 'copilot', 'codex')
 $script:PlannedClients = @{}
 # Milliseconds and the process id: two runs in the same second must not share a backup name.
 $Timestamp = "$(Get-Date -Format 'yyyyMMdd-HHmmss-fff')-$PID"
-$Counts = [ordered]@{ created = 0; replaced = 0; merged = 0; unchanged = 0 }
+$Counts = [ordered]@{ created = 0; replaced = 0; merged = 0; unchanged = 0; removed = 0 }
 $Issues = [System.Collections.Generic.List[string]]::new()
 $PrintedIssueCount = 0
 $ManualSteps = [System.Collections.Generic.List[string]]::new()
@@ -140,6 +140,7 @@ function Write-NewIssue {
 function Install-Client([string]$Client) {
     Write-Output "=== $Client -> $ConfigDir$(if ($DryRun) { ' (dry run)' })"
     foreach ($key in @($Counts.Keys)) { $Counts[$key] = 0 }
+    $script:ClientProgramChanged = $false
     $ManualSteps.Clear()
     $issueCountBefore = $Issues.Count
     # The steps print even when a later step throws: an earlier one may have added a step the person still needs.
@@ -168,7 +169,7 @@ function Install-Client([string]$Client) {
                 if ($Issues.Count -eq $issueCountBefore) { Save-InstalledRepoState $Client }
                 else { Clear-InstalledRepoState $Client }
             }
-            Write-Output "--- summary ($Client): $($Counts.created) created, $($Counts.replaced) replaced (backed up as *.bak-$Timestamp), $($Counts.merged) merged, $($Counts.unchanged) unchanged"
+            Write-Output "--- summary ($Client): $($Counts.created) created, $($Counts.replaced) replaced (backed up as *.bak-$Timestamp), $($Counts.merged) merged, $($Counts.unchanged) unchanged, $($Counts['removed']) removed"
         }
     }
     finally {

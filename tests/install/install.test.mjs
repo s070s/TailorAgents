@@ -303,6 +303,25 @@ test('after a run that installed a program the first closing step is a new termi
   assert.deepEqual(closingSteps(false), ['--- steps only you can do (claude)', '- sign in to claude', '--- steps only you can do (copilot)', '- sign in to copilot']);
 });
 
+test('a client program installed in the run asks only its own client for a restart, a toolkit change asks every client', { skip: noPwsh }, () => {
+  const layout = newHome(scratchRoot, 'restart-per-client');
+  const setup = path.join(layout.home, 'changed-setup.ps1');
+  fs.writeFileSync(setup, "'toolkit changed: programs, PATH or shell profiles'\n");
+  const restarts = before => {
+    const { status, output } = runInstallFunctions(layout, [
+      "function Get-ClientTree { return 'tree' }", 'function Install-ClientTree { }', 'function Install-PcFile { }', 'function Add-RegistryPathToSession { }',
+      // as Invoke-WingetInstall reports a program it installed
+      'function Invoke-ClientStep([string]$Client, [string]$Step) { if ($Step -eq "Install-ClientApp" -and $Client -eq "opencode") { $script:ProgramChanged = $true; $script:ClientProgramChanged = $true }; if ($Step -eq "Complete-ClientInstall") { "restart $Client=$(Test-ClientChanged)" } }',
+      '$Counts = [ordered]@{ created = 0; replaced = 0; merged = 0; unchanged = 0; removed = 0 }', ...before, '$SkipToolkit = $true',
+      "foreach ($client in 'claude', 'opencode', 'copilot') { Select-Client $client; Install-Client $client }",
+    ]);
+    assert.equal(status, 0, output);
+    return output.split(/\r?\n/).filter(line => line.startsWith('restart '));
+  };
+  assert.deepEqual(restarts([]), ['restart claude=False', 'restart opencode=True', 'restart copilot=False']);
+  assert.deepEqual(restarts([`Install-Toolkit -SetupScript ${quotePwsh(setup)} -ToolIds @('git')`]), ['restart claude=True', 'restart opencode=True', 'restart copilot=True']);
+});
+
 test('the Codex step for a new terminal is left out when the run has the general one; a folder missing from the PATH stays a step', { skip: noPwsh }, () => {
   const result = runInstallFunctions(newHome(scratchRoot, 'codex-path-step'), [
     `. ${quotePwsh(path.join(REPO_DIR, 'clients', 'codex', 'install.ps1'))}`,

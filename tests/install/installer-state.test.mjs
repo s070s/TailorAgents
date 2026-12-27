@@ -57,6 +57,26 @@ test('a second run asks for no restart; a run that only merges settings.json cou
   assert.match(merged.output, RESTART_STEP, 'a merge changed the config');
 });
 
+test('a run that only removes a file the repo dropped counts it and asks for a restart; a dry run counts it too', { skip: noPwsh }, () => {
+  const layout = newHome(scratchRoot, 'restart-on-removal');
+  assert.equal(installClaude(layout).status, 0);
+  const goneFile = path.join(layout.claude, ...RETIRED_FILE.split('/'));
+  fs.mkdirSync(path.dirname(goneFile), { recursive: true });
+  fs.writeFileSync(goneFile, 'what the repo once had\n');
+  const recordPath = path.join(layout.claude, 'repo-files.json');
+  writeJson(recordPath, { ...readJson(recordPath), [RETIRED_FILE.replaceAll('/', '\\')]: sha256('what the repo once had\n') });
+  for (const extraArgs of [['-DryRun'], []]) {
+    const result = installClaude(layout, extraArgs);
+    assert.equal(result.status, 0, result.output);
+    assert.match(result.output, /summary \(claude\): 0 created, 0 replaced \(backed up as [^)]*\), 0 merged, \d+ unchanged, 1 removed/);
+    assert.match(result.output, RESTART_STEP, 'running sessions still hold the removed text');
+  }
+  assert.ok(!fs.existsSync(goneFile), 'the file went to its backup');
+  const after = installClaude(layout);
+  assert.match(after.output, /\d+ unchanged, 0 removed/);
+  assert.doesNotMatch(after.output, RESTART_STEP);
+});
+
 test('steps collected before a client\'s install throws still print, and the failure is reported after them', { skip: noPwsh }, () => {
   const layout = newHome(scratchRoot, 'steps-on-throw');
   assert.equal(installClaude(layout).status, 0);

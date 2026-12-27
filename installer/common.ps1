@@ -1034,6 +1034,8 @@ function Move-RetiredRepoFile([string]$TargetDir, [System.Collections.IDictionar
                 Move-Item -LiteralPath $targetPath -Destination "$targetPath.bak-$Timestamp" -Force
                 Clear-OlderBackup $targetPath -OwnHash @($previous[$relativePath]) -KeepOwnEdit
             }
+            # by key: a caller's counters may lack it
+            $Counts['removed']++
             Write-Change 'removed (backed up)' $relativePath
         }
     }
@@ -1247,12 +1249,16 @@ function Save-MergedJson([string]$Path, $Live, $Merged, [string]$Label) {
     Write-Change $state $Label
 }
 
-# True when this client's part of the run changed something: a file written or merged, or a program installed.
+# True when this client's part of the run changed something: a file written, merged or removed, its program installed, or
+# the toolkit (which every client uses) changed.
 function Test-ClientChanged {
-    return ($Counts.created + $Counts.replaced + $Counts.merged) -gt 0 -or $script:ProgramChanged
+    return ($Counts.created + $Counts.replaced + $Counts.merged + $Counts['removed']) -gt 0 -or $script:ClientProgramChanged -or $script:ToolkitChanged
 }
 
 # --- toolkit
+
+# True when the toolkit step changed programs, PATH or a shell profile.
+$ToolkitChanged = $false
 
 function Install-Toolkit([string]$SetupScript, [string[]]$ToolIds, [string]$RuntimeVersion) {
     Write-Output '--- toolkit (setup.ps1)'
@@ -1263,7 +1269,7 @@ function Install-Toolkit([string]$SetupScript, [string[]]$ToolIds, [string]$Runt
     $PSNativeCommandUseErrorActionPreference = $false
     # setup.ps1 ends with a "toolkit changed" line when it installed programs or changed PATH or a shell profile.
     & pwsh @arguments | ForEach-Object {
-        if ($_ -match '^toolkit changed:') { $script:ProgramChanged = $true }
+        if ($_ -match '^toolkit changed:') { $script:ProgramChanged = $true; $script:ToolkitChanged = $true }
         $_
     }
     if ($LASTEXITCODE -ne 0) { $Issues.Add("toolkit: setup.ps1 exited with $LASTEXITCODE (see its output above)") }

@@ -8,8 +8,12 @@ $TestPackagesVariable = 'AGENTS_TEST_INSTALLED_PACKAGES'
 $TestProcessesVariable = 'AGENTS_TEST_RUNNING_PROCESSES'
 # winget exit codes that mean "nothing to do": already installed, no applicable update
 $WingetNothingToDoExitCodes = @(-1978335135, -1978335189)
-# True when this run installed a client program (or the toolkit changed programs or PATH): the clients then ask for a restart.
+# True when this run installed a client program or the toolkit changed programs or PATH: the closing steps then start with
+# a new terminal window.
 $ProgramChanged = $false
+# True when the current client's own program was installed (install.ps1 resets it per client): only that client then asks
+# for a restart, while a toolkit change ($ToolkitChanged in common.ps1) concerns every client (Test-ClientChanged).
+$ClientProgramChanged = $false
 # What Get-InstalledPackageSet found: one set of keys (winget ids, npm:, mise:, psmodule:, plugin:), each source read
 # once per run, on first use (an install adds its id; an uninstall empties the cache).
 $InstalledPackageCache = $null
@@ -184,15 +188,15 @@ function Install-AppPackage($App) {
 # The one winget install of a client program (the desktop apps and every CLI use it): a package already there is left
 # alone (--no-upgrade, like setup.ps1), "nothing to do" exit codes count as done and the session PATH is refreshed.
 # Prints "done: ..." or adds an issue with the exit code and the last 200 characters of winget's text; returns whether it worked (the
-# line goes to the information stream, not the output, which carries the result). $ProgramChanged is set only by a real
-# install.
+# line goes to the information stream, not the output, which carries the result). $ProgramChanged and
+# $ClientProgramChanged are set only by a real install.
 function Invoke-WingetInstall([string]$PackageId, [string]$Name) {
     $PSNativeCommandUseErrorActionPreference = $false
     $output = & winget install -e --no-upgrade --id $PackageId --disable-interactivity --accept-package-agreements --accept-source-agreements 2>&1
     $exitCode = $LASTEXITCODE
     if ($exitCode -eq 0 -or $exitCode -in $WingetNothingToDoExitCodes) {
         Write-Information "done: winget install $PackageId" -InformationAction Continue
-        if ($exitCode -eq 0) { $script:ProgramChanged = $true }
+        if ($exitCode -eq 0) { $script:ProgramChanged = $true; $script:ClientProgramChanged = $true }
         # the next Get-AppSource of this run sees it without another `winget export`
         if ($null -ne $script:InstalledPackageCache) { [void]$script:InstalledPackageCache.Add($PackageId) }
         # its command is on the registry PATH now; the later steps of this run look for it here
