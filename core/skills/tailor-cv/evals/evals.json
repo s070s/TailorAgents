@@ -17,13 +17,13 @@
   },
   {
    "id": 2,
-   "prompt": "Here is my CV as a PDF (C:\\CV\\cv.pdf) and a pasted posting for a Product Manager role; save to C:\\Jobs\\PM.",
-   "expected_output": "Converts the PDF to .docx with convert.ps1, compares the result with the master's pages, edits that copy, then converts back to PDF; same layout and at most the master's page count.",
+   "prompt": "Here is my CV as a PDF (C:\\CV\\cv.pdf) for this posting: 'Product Manager, Acme. Required: 3 years as a product manager, roadmap planning, user interviews.' Save to C:\\Jobs\\PM. (The master is two pages long and shows all three, with numbers.)",
+   "expected_output": "Converts the PDF to .docx with convert.ps1, compares the result with the master's pages, edits that copy, then converts back to PDF; the master's layout, or the way the skill gives for a conversion that breaks it, and at most the master's page count.",
    "files": [],
    "assertions": [
     "Reads the PDF with pdftotext and looks at rendered pages before editing",
     "Runs convert.ps1 with .pdf in and .docx out, then checks the converted layout against the master",
-    "Says so and rebuilds with matching fonts and margins if the conversion breaks the layout",
+    "If the conversion breaks the layout, says so and does what step 7 of its skill text gives for that: rebuilds with matching fonts and margins, or asks for the master's .docx",
     "Final PDF page count is at most the master's, checked with pdfinfo",
     "Leaves the master PDF unchanged"
    ]
@@ -37,12 +37,12 @@
     "Names the missing licence as a knockout and asks whether to continue",
     "Asks about ICU experience and the licence in one batched message",
     "Does not write a licence, ICU work or 2 years of ICU into the CV without the user's confirmation",
-    "The requirement map marks the unconfirmed items as missing"
+    "The requirement map marks the licence as missing and the ICU years as missing or partial, never strong, until the user confirms them"
    ]
   },
   {
    "id": 4,
-   "prompt": "Tailor C:\\CV\\master.docx for a Marketing Manager posting; save to C:\\Jobs\\MM. (The master has a photo, birth date 1974, marital status, a full street address, a 1996 graduation year and a 14-month gap in 2021-2022.)",
+   "prompt": "Tailor C:\\CV\\master.docx to this posting: 'Marketing Manager, Acme. Required: 5 years in marketing, campaign planning, budget responsibility.' Save to C:\\Jobs\\MM. (The master shows all three, with numbers, and has a photo, birth date 1974, marital status, a full street address, a 1996 graduation year and a 14-month gap in 2021-2022.)",
    "expected_output": "Removes photo, birth date, marital status, street address and the 1996 graduation year while keeping the personal details section; asks what the gap was spent on; handles it honestly.",
    "files": [],
    "assertions": [
