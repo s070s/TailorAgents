@@ -1268,6 +1268,50 @@ test("edit changes content fields and never the status", () => {
   });
 });
 
+// R4-SCTASKS-02
+test("edit --objective also changes the requirement, criterion and scope that were copied from the old objective", () => {
+  withTempDir((dir) => {
+    const root = makeProject(path.join(dir, "repo"));
+    importSample(dir, root);
+    const oldText = "Store dates as local time.";
+    const add = (id, ...extra) => {
+      const added = run(root, "add", "--root", root, id, "--title", "Dates", "--objective", oldText, ...extra);
+      assert.equal(added.code, 0, added.out);
+    };
+    const edit = (id, ...extra) => run(root, "edit", "--root", root, id, "--objective", "Store dates as UTC.", ...extra);
+    add("DM-005");
+    assert.equal(run(root, "set", "--root", root, "DM-005", "todo", "--result", "AC-001=pass:old check").code, 0);
+    const edited = edit("DM-005");
+    assert.equal(edited.code, 0, edited.out);
+    assert.match(edited.out, /DM-005 edited: objective \(also in FR-L001, AC-001, in_scope\)/);
+    const task = readTask(root, "DM-005");
+    assert.equal(JSON.stringify(task).includes(oldText), false, JSON.stringify(task));
+    assert.equal(task.requirements.functional[0].description, "Store dates as UTC.");
+    assert.equal(task.acceptance_criteria[0].description, "Store dates as UTC.");
+    assert.equal(task.acceptance_criteria[0].result, null, "the old result was for the old text");
+    assert.deepEqual(task.constraints.scope.in_scope, ["Store dates as UTC."]);
+
+    // content of its own stays, and so does an ID of REQUIREMENTS.md that repeats the objective
+    add("DM-006", "--requirements", `FR-001=${oldText}`, "--requirements", "Read old dates too.", "--criteria", "Dates end in Z.");
+    assert.equal(run(root, "set", "--root", root, "DM-006", "todo", "--result", "AC-001=pass:seen").code, 0);
+    assert.equal(edit("DM-006").code, 0);
+    const own = readTask(root, "DM-006");
+    assert.deepEqual(own.requirements.functional, [{ id: "FR-001", description: oldText }, { id: "FR-L002", description: "Read old dates too." }]);
+    assert.equal(own.acceptance_criteria[0].description, "Dates end in Z.");
+    assert.equal(own.acceptance_criteria[0].result.status, "pass");
+
+    // a done task's criterion cannot change, so an objective it repeats cannot either
+    add("DM-007");
+    assert.equal(run(root, "set", "--root", root, "DM-007", "done", "--result", "AC-001=pass:seen").code, 0);
+    const before = snapshot(projectFile(root));
+    const refused = edit("DM-007");
+    assert.equal(refused.code, 1, refused.out);
+    assert.match(refused.out, /DM-007 is done: its criteria cannot change, and AC-001 repeats the objective/);
+    assert.deepEqual(snapshot(projectFile(root)), before);
+    assert.equal(run(root, "check", "--root", root).code, 0);
+  });
+});
+
 test("edit refuses unknown ids, bad dependencies, empty edits and a done task's criteria, and changes nothing", () => {
   withTempDir((dir) => {
     const root = makeProject(path.join(dir, "repo"));

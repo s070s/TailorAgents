@@ -1330,6 +1330,26 @@ function applyContentEdits(task, content) {
   return changed;
 }
 
+// `add` and `import` copy the objective into a requirement, a criterion and the scope when these are not given: the copies
+// follow a new objective, and a changed criterion loses its result. A requirement with an ID of REQUIREMENTS.md keeps its
+// wording. Returns the names of the copies it replaced.
+function replaceObjectiveCopies(task, objective) {
+  const old = task.task.objective;
+  if (objective === old) return [];
+  const requirements = asList(task.requirements?.functional)
+    .filter((item) => item.description === old && String(item.id).startsWith(`FR-${LOCAL_ID_MARK}`));
+  const criteria = asList(task.acceptance_criteria).filter((item) => item.description === old);
+  if (criteria.length > 0 && task.tracking.status === "done") {
+    fail(`${task.task_id} is done: its criteria cannot change, and ${criteria[0].id} repeats the objective`);
+  }
+  for (const item of [...requirements, ...criteria]) item.description = objective;
+  for (const criterion of criteria) criterion.result = null;
+  const scope = task.constraints.scope;
+  const inScope = asList(scope.in_scope);
+  if (inScope.includes(old)) scope.in_scope = inScope.map((item) => (item === old ? objective : item));
+  return [...requirements, ...criteria].map((item) => item.id).concat(inScope.includes(old) ? ["in_scope"] : []);
+}
+
 // Applies the options to the task in memory; returns the names of the fields it changed.
 function applyEdits(task, options) {
   const changed = [];
@@ -1338,8 +1358,10 @@ function applyEdits(task, options) {
     changed.push("title");
   }
   if (options.objective !== undefined) {
-    task.task.objective = requireText("--objective", options.objective);
-    changed.push("objective");
+    const objective = requireText("--objective", options.objective);
+    const copies = replaceObjectiveCopies(task, objective);
+    task.task.objective = objective;
+    changed.push(copies.length > 0 ? `objective (also in ${copies.join(", ")})` : "objective");
   }
   if (options.order !== undefined) {
     task.tracking.execution_order = parseOrderOption(options.order);
