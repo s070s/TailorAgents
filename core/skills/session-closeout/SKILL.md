@@ -1,6 +1,6 @@
 ---
 name: session-closeout
-description: Use when a session or milestone ends (wrap up, leave notes true), and at session START to re-check pending cleanups. Not for program-ledger.
+description: Use when a session or milestone ends (wrap up, leave notes true), or when the session start names a pending cleanup. Not for program-ledger.
 ---
 
 # Session closeout
@@ -26,9 +26,10 @@ project's current state; is there a done-log/schedule; which temp folders the wo
 continue. Ports you cannot find: say so in the report rather than guessing a list.
 
 ## At the start of a session
-List the project's memory folder yourself (no hook prints it on every client) and look for pending-cleanup memories (the profile's name, else `project-*-cleanup.md`). Run their check (e.g. list the
-folders), delete what is now free, report what is still locked, and delete the memory + its index line once nothing
-is left (else rewrite its list to the current truth).
+The session-start note names the pending-cleanup memories (`project-*-cleanup.md` in the project's memory folder). If the
+profile gives them another name, look in that folder yourself. Run their check (e.g. list the folders), delete what is
+now free, report what is still locked, and delete the memory + its index line once nothing is left (else rewrite its
+list to the current truth).
 
 ## Steps at the end
 1. **Work landed first.** If usage-pacing-and-stable-stop ran the wrap-up, take its result (merged, pushed, CI
@@ -79,9 +80,9 @@ is left (else rewrite its list to the current truth).
    DONE-log line each (`<ISO time with offset>  <id>  <repo>  <hash|retired>  <text>`), and their schedule rows removed.
    No matching todo → skip; never invent one.
 7. **Pending items:** anything that could not be cleaned (locked folders, a server you could not stop, an item you
-   asked about and got no answer) becomes a pending memory in the memory folder (the profile's file name): what,
-   where, the exact check/delete command, "check at the start of every session; delete this memory when done", plus
-   an index line marked PENDING. If one already exists, rewrite its list to the current truth (grouped: waits for a
+   asked about and got no answer) becomes a pending memory in the memory folder (the profile's file name,
+   else `project-<topic>-cleanup.md`): what, where, the exact check/delete command, "check
+   at the start of every session; delete this memory when done", plus an index line marked PENDING. If one already exists, rewrite its list to the current truth (grouped: waits for a
    restart / in use by <job>), don't append duplicates.
 8. **Report** (owner-report format): what is done and live, and what was not finished, under Changes; a pending item only
    as a question or a human step. What comes next stays in the notes of steps 4 and 7.

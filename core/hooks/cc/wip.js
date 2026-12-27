@@ -1,12 +1,16 @@
 'use strict';
 // The session's wip memory file (<config dir>/projects/<project>/memory/wip.md), which stop.js checks and session-start.js
-// names after a compaction.
+// names after a compaction, and the other notes of that folder that a session start names.
 const fs = require('fs');
 const path = require('path');
 const paths = require('./paths');
 
 // enough of a wip memory to hold its frontmatter
 const WIP_HEAD_BYTES = 2048;
+// the pending-cleanup note that skill session-closeout writes
+const CLEANUP_NOTE = /^project-.*cleanup\.md$/i;
+// a ledger of skill program-ledger; a path with spaces counts only in quotes or backticks
+const LEDGER_PATH = /[`"']([^`"'\r\n]+\.ledger\.md)[`"']|([^\s`"'()<>|]+\.ledger\.md)/;
 
 // The project memory folder name: the Windows path with every non-alphanumeric character as '-'
 // (<config dir>/projects/<slug>/memory/wip.md: the client's memory folder, which its rules name).
@@ -64,7 +68,33 @@ function findWipFile(transcriptPath, directories, sessionId) {
   return file ? { file, otherSession: false } : null;
 }
 
+// The project's pending-cleanup notes, from the first memory folder that holds any (the same folders as findWipFile).
+function findCleanupNotes(transcriptPath, directories) {
+  const projectsDir = path.join(paths.configDir(), 'projects');
+  const projectDirs = [nativeProjectDir(transcriptPath), ...directories.map(directory => path.join(projectsDir, projectSlug(directory)))];
+  for (const projectDir of projectDirs.filter(Boolean)) {
+    const memoryDir = path.join(projectDir, 'memory');
+    let names = [];
+    try { names = fs.readdirSync(memoryDir); } catch { /* no memory folder */ }
+    const notes = names.filter(name => CLEANUP_NOTE.test(name)).sort();
+    if (notes.length > 0) return notes.map(name => path.join(memoryDir, name));
+  }
+  return [];
+}
+
+// The path of the program ledger that the wip memory names, or null.
+function ledgerNamedIn(wipFile) {
+  try {
+    const match = LEDGER_PATH.exec(fs.readFileSync(wipFile, 'utf8'));
+    return match && (match[1] || match[2]);
+  } catch {
+    return null;
+  }
+}
+
 module.exports = {
+  findCleanupNotes,
   findWipFile,
+  ledgerNamedIn,
   nativeProjectDir,
 };

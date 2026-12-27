@@ -272,7 +272,7 @@ function wipSizeNote(filePath) {
   const longLines = text.split(/\r?\n/).filter(line => line.length > WIP_MAX_LINE_CHARS).length;
   const bytes = Buffer.byteLength(text, 'utf8');
   if (bytes <= WIP_MAX_BYTES && longLines === 0) return null;
-  return `wip.md is ${Math.round(bytes / 1024)} KB with ${longLines} line(s) over ${WIP_MAX_LINE_CHARS} characters: keep only the in-flight table (edited in place, about 300 characters per row), Done (one short line per landed task), Next, Decisions, Blockers; move history to git or the handoff files (skill program-ledger)`;
+  return `wip.md is ${Math.round(bytes / 1024)} KB with ${longLines} line(s) over ${WIP_MAX_LINE_CHARS} characters: keep only the in-flight table (edited in place, about 300 characters per row), Done (one short line per landed task), Next, Decisions, Blockers, the ledger's path; move history to git or the handoff files (skill program-ledger)`;
 }
 
 // A file the repo does not track yet, written with LF only, in a folder whose tracked files are committed with CRLF:

@@ -10,7 +10,7 @@ const git = require('./git');
 const wip = require('./wip');
 
 // Lines per section (its `$ command` header included), so a long git status or task list cannot push out the git log:
-// the four context lines above the sections plus these stay within 60 lines.
+// the context lines above the sections (eight at most) plus these stay within 65 lines.
 const STATUS_MAX_LINES = 20;
 const LOG_MAX_LINES = 11;
 const TASK_LIST_MAX_LINES = 12;
@@ -215,12 +215,19 @@ lib.main('session-start', input => {
   const topLevel = lib.run('git', ['-C', cwd, 'rev-parse', '--path-format=absolute', '--show-toplevel', '--git-common-dir']);
   const [top = null, commonDirText = null] = topLevel.status === 0 ? topLevel.stdout.trim().split('\n').map(line => line.trim()) : [];
   const commonDir = commonDirText ? path.resolve(commonDirText) : null;
-  if (source === 'compact') {
-    // only when there is a wip memory to read, and with its path
-    const foundWip = wip.findWipFile(lib.field(input, 'transcript_path'), top ? [cwd, top] : [cwd], sessionId);
+  const transcriptPath = lib.field(input, 'transcript_path');
+  const directories = top ? [cwd, top] : [cwd];
+  const foundWip = wip.findWipFile(transcriptPath, directories, sessionId);
+  // only when there is a wip memory to read, and with its path
+  if (source === 'compact' && foundWip) {
     const otherNote = '. Another session wrote it: continue or delete it only if this session took over its task.';
-    if (foundWip) lines.push(`${COMPACT_NOTE} The file: ${foundWip.file}${foundWip.otherSession ? otherNote : ''}`);
+    lines.push(`${COMPACT_NOTE} The file: ${foundWip.file}${foundWip.otherSession ? otherNote : ''}`);
   }
+  // named here, so that no session loads these skills only to look
+  const cleanupNotes = wip.findCleanupNotes(transcriptPath, directories);
+  if (cleanupNotes.length > 0) lines.push(`pending cleanup: ${cleanupNotes.join(', ')} (skill session-closeout, "At the start of a session")`);
+  const ledger = foundWip && wip.ledgerNamedIn(foundWip.file);
+  if (ledger) lines.push(`program ledger: ${ledger} (skill program-ledger)`);
   const notice = hardwareNotice();
   if (notice) lines.push(notice);
   const workflow = workflowLine(cwd);

@@ -1,6 +1,6 @@
 ---
 name: orient
-description: "Orient in a project before planning or asking (Workflow step 1): wip, git state, task list, only the files the task needs."
+description: "Use only when the user asks to orient in the project: wip, git state, task list, only the files the task needs."
 ---
 
 Orient as the rules file's Workflow step 1 says, once per project per session (a later task reuses it):

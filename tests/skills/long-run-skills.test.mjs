@@ -617,6 +617,16 @@ describeEachClient(ALL_CLIENTS, target => {
     }
   });
 
+  // The session start names a pending cleanup or a ledger; a description that says "session start" loads the skill for nothing.
+  test('no skill description asks to be loaded at every session start', () => {
+    for (const skill of ['session-closeout', 'program-ledger', 'orient']) {
+      const description = /^description: (.*)$/m.exec(skillText(skill, 'SKILL.md'))[1];
+      assert.doesNotMatch(description, /at session start|session start when|before planning/i, skill);
+    }
+    assert.match(skillText('session-closeout', 'SKILL.md'), /^description: .*names a pending cleanup/m);
+    assert.match(skillText('program-ledger', 'SKILL.md'), /^description: .*names a ledger/m);
+  });
+
   test('the auditor brief points at rg -uu, never at Bash grep, and keeps the one kinds list', () => {
     const briefs = skillText('audit', 'references', 'briefs.md');
     assert.doesNotMatch(briefs, /Bash grep/);

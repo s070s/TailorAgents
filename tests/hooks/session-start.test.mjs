@@ -145,6 +145,36 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.doesNotMatch(result.stdout, /Context was compacted/);
   });
 
+  // The project's memory folder of this client, as writeWip fills it.
+  const writeMemory = (projectDir, name, text) => {
+    const file = path.join(path.dirname(writeWip(projectDir)), name);
+    fs.writeFileSync(file, text);
+    return file;
+  };
+
+  test('session-start names a pending cleanup note of the project, with the skill to load, also from a subfolder', () => {
+    let note = '';
+    const prepare = projectDir => { note = writeMemory(projectDir, 'project-site-cleanup.md', 'PENDING\n'); };
+    const result = runSessionStart({}, { prepare, subdirectory: 'sub' });
+    assert.equal(result.status, 0, result.stderr);
+    const lines = result.stdout.split('\n').filter(line => line.startsWith('pending cleanup'));
+    assert.deepEqual(lines, [`pending cleanup: ${note} (skill session-closeout, "At the start of a session")`]);
+    writeMemory(result.projectDir, 'project-app-cleanup.md', 'PENDING\n');
+    assert.match(runSessionStart({}, { reuse: result }).stdout, /^pending cleanup: .*project-app-cleanup\.md, .*project-site-cleanup\.md \(skill/m);
+  });
+
+  test('session-start names the ledger that the wip memory names, with the skill to load', () => {
+    const prepare = projectDir => writeMemory(projectDir, 'wip.md', 'Ledger: `C:/Users/me/plans/app-move.ledger.md` (newest entry first)\n');
+    const result = runSessionStart({}, { prepare });
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /^program ledger: C:\/Users\/me\/plans\/app-move\.ledger\.md \(skill program-ledger\)$/m);
+  });
+
+  test('session-start prints no cleanup or ledger line for a memory folder with neither, and none without one', () => {
+    const prepare = projectDir => writeMemory(projectDir, 'project-notes.md', 'cleanup\n');
+    for (const options of [{ prepare }, {}]) assert.doesNotMatch(runSessionStart({}, options).stdout, /pending cleanup|program ledger/);
+  });
+
   test('session-start prints the project resume task when the session starts in a subfolder of the repo (L123-02)', () => {
     const index = { resume_task_id: 'T-9', resume_label: 'next task', tasks: [{ task_id: 'T-9', title: 'Top level task', status: 'todo' }] };
     const result = runSessionStart({ [TASK_INDEX]: JSON.stringify(index) }, { subdirectory: 'sub/deeper' });
