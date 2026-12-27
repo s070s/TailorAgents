@@ -1166,6 +1166,21 @@ test('a question that only the started shell\'s check asks stops the command wit
   assert.equal(check.effect, 'allow', 'only the message is left to run');
 });
 
+// An ordinary git push lost its dialog on the first call after the shell differed, though both dialects ask about it.
+test('a command both shells\' checks ask about keeps its dialog when OpenCode starts the other shell', async () => {
+  const guards = await newGuards();
+  for (const command of ['git push', 'rm -rf build', 'npm publish']) {
+    const call = await beforeCall(guards, 'shell', { command });
+    assert.equal((await startShell(guards, command, PWSH)).command, command);
+    const check = evaluation(call.id);
+    guards.hooks['permission.evaluate'](check);
+    assert.equal(check.effect, 'ask', command);
+    assert.match(check.message, /^hook pre-bash: /, command);
+    guards.ctx.events.push({ type: 'config.updated', data: {} });
+    await eventsDelivered(guards);
+  }
+});
+
 // The start of a second call with the same text was taken for the first one's, whose ask was dropped.
 test('a started call is not matched again: another session\'s call with the same text leaves its open dialog alone', async () => {
   const guards = await newGuards();
