@@ -493,6 +493,14 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.match(skillText('worktree-item-pipeline', 'SKILL.md'), /heavy\.mjs" -- bash "[^"]*\/worktree-item-pipeline\/scripts\/par_run\.sh"/);
   });
 
+  // The red test is often a change to a tracked file: a patch of the whole diff does not apply again while that change is still there.
+  test('wired-one-end-hunter saves only the fix files for the A/B proof', () => {
+    const text = skillText('wired-one-end-hunter', 'SKILL.md');
+    assert.match(text, /`git diff -- <fix files> > <temp>\/fix\.patch`/);
+    assert.match(text, /`git apply <temp>\/fix\.patch`/);
+    assert.doesNotMatch(text, /git diff >/);
+  });
+
   test('portable commands: no head or bare date in program-ledger, no list_sessions or fixed --ci 48m outside claude and stop_math', () => {
     const ledger = skillText('program-ledger', 'SKILL.md');
     assert.doesNotMatch(ledger, /\| head -1/);
