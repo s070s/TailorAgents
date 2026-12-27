@@ -43,7 +43,7 @@ is left (else rewrite its list to the current truth).
    commands). **After a context compaction** (or a resume) your memory of what you created is gone: put in `--mine`
    only names a written record proves (the plan's helper table, the rules file, command output still visible);
    everything else is "not mine → ask", however familiar the name looks. Glob matching is case-insensitive on Windows
-   and macOS (`Restoria-wt-*` = `restoria-wt-*`, as the file system treats them), case-sensitive on Linux.
+   and macOS (`My-Site-wt-*` = `my-site-wt-*`, as the file system treats them), case-sensitive on Linux.
    Only `--mine` items can come out `SAFE-TO-REMOVE (yours, merged, clean)`; merged, clean items of others say
    `MERGED-CLEAN (… ask …)`. Every date shows its age; `recent` (< 6 h) may be another session still running. A repo
    that is not a git repo, or an `origin/<base>` that cannot be compared, prints `unknown` — never read that as clean; a worktree whose git status fails shows `changed-files=unknown` and stays KEEP.

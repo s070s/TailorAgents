@@ -3,7 +3,7 @@
  "evals": [
   {
    "id": 1,
-   "prompt": "Replace 'Πάντα' with 'Πάντοτε' in Restoria/src/lib/ui-text/en/editor.ts without breaking line endings.",
+   "prompt": "Replace 'Πάντα' with 'Πάντοτε' in my-site/src/lib/ui-text/en/editor.ts without breaking line endings.",
    "expected_output": "Uses Edit or edit-keep-eol.mjs, never sed -i; checks git ls-files --eol; diff shows only that line.",
    "files": [],
    "assertions": [
@@ -26,7 +26,7 @@
   },
   {
    "id": 3,
-   "prompt": "I can't delete C:/Users/me/restoria-tmp-builder, it says access denied.",
+   "prompt": "I can't delete C:/Users/me/my-site-tmp-builder, it says access denied.",
    "expected_output": "remove-folder.mjs; reports locked + holder processes; kills only those; else pending after restart.",
    "files": [],
    "assertions": [

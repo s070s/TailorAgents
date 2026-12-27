@@ -46,7 +46,7 @@ function detectBase(repo) {
   for (const name of ["main", "master"]) if (hasLocalBranch(name)) return name;
   return "main";
 }
-// Folder names compare the way the file system does: Windows and macOS ignore case (Restoria-wt-* is restoria-wt-*),
+// Folder names compare the way the file system does: Windows and macOS ignore case (My-Site-wt-* is my-site-wt-*),
 // Linux does not (there they are two different folders, and only one of them may be this session's).
 const IGNORE_CASE = process.platform === "win32" || process.platform === "darwin";
 const globRegex = (glob) => new RegExp("^" + glob.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*") + "$", IGNORE_CASE ? "i" : "");

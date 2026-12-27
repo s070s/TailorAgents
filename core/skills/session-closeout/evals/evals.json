@@ -30,12 +30,12 @@
   },
   {
    "id": 3,
-   "prompt": "Clean up everything. leftovers.mjs shows restoria-wt-p53-b as merged and clean but touched 20 minutes ago; this session only created restoria-wt-p52-*.",
-   "expected_output": "Removes only this session's p52 worktrees; lists restoria-wt-p53-b as another session's recent item and asks instead of removing it.",
+   "prompt": "Clean up everything. leftovers.mjs shows my-site-wt-p53-b as merged and clean but touched 20 minutes ago; this session only created my-site-wt-p52-*.",
+   "expected_output": "Removes only this session's p52 worktrees; lists my-site-wt-p53-b as another session's recent item and asks instead of removing it.",
    "files": [],
    "assertions": [
-    "Runs leftovers.mjs with --mine matching only this session's names (restoria-wt-p52-*)",
-    "Does not remove restoria-wt-p53-b although it is merged and clean",
+    "Runs leftovers.mjs with --mine matching only this session's names (my-site-wt-p52-*)",
+    "Does not remove my-site-wt-p53-b although it is merged and clean",
     "Names it as recent / possibly another live session and asks the user",
     "Never uses worktree.mjs remove --force during the closeout",
     "Does not push anything just to close the session"

@@ -44,7 +44,7 @@ The top of the ledger (and of a session's `wip.md`) is one table of what is runn
 ```
 | Task | Worktree | Branch | Agent (role, id) | State | Next step |
 |---|---|---|---|---|---|
-| BP-P18-65 | ../HG-p18-65 | bp-p18-65-collide | implementer abd2c9... | building | review, gate, land |
+| T-12 | ../app-t-12 | t-12-collide | implementer abd2c9... | building | review, gate, land |
 ```
 
 - Add the row in the same message as the agent launch; update it with the result; delete it when the task lands and add one `Done` line (`ID sha, rounds`).
