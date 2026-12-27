@@ -27,8 +27,8 @@ describeEachClient(ALL_CLIENTS, target => {
   }
 
   // A new git repo with the three stub tools, the given files, and src/deep/file.ts; returns the tools that ran after an edit of it.
-  // options.outerFiles: files in the folder that holds the repo (above its root); options.lowerCaseDrive: the edited
-  // path with a lower-case drive letter, as a client may send it (Windows only).
+  // options.edited: another file than src/deep/file.ts; options.outerFiles: files in the folder that holds the repo (above
+  // its root); options.lowerCaseDrive: the edited path with a lower-case drive letter, as a client may send it (Windows only).
   function toolsRunAfterEdit(projectFiles, options = {}) {
     const outer = fs.mkdtempSync(path.join(HOOK_TEMP, 'outer-'));
     for (const [name, text] of Object.entries(options.outerFiles || {})) fs.writeFileSync(path.join(outer, name), text);
@@ -39,8 +39,9 @@ describeEachClient(ALL_CLIENTS, target => {
     const binFolder = path.join(repo, 'node_modules', '.bin');
     fs.mkdirSync(binFolder, { recursive: true });
     for (const name of TOOLS) writeStub(binFolder, name);
-    const edited = path.join(repo, 'src', 'deep', 'file.ts');
-    for (const [name, text] of Object.entries({ 'src/deep/file.ts': 'const x = 1;\n', ...projectFiles })) {
+    const editedName = options.edited || 'src/deep/file.ts';
+    const edited = path.join(repo, editedName);
+    for (const [name, text] of Object.entries({ [editedName]: 'const x = 1;\n', ...projectFiles })) {
       fs.mkdirSync(path.dirname(path.join(repo, name)), { recursive: true });
       fs.writeFileSync(path.join(repo, name), text);
     }
@@ -68,6 +69,25 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.deepEqual(toolsRunAfterEdit({ 'biome.json': '{}' }), ['biome']);
     assert.deepEqual(toolsRunAfterEdit({ 'biome.jsonc': '{}' }), ['biome']);
     assert.deepEqual(toolsRunAfterEdit({ 'eslint.config.js': 'module.exports = [];', 'biome.json': '{}' }), ['eslint']);
+  });
+
+  test('post-edit-write runs prettier, eslint and biome on .mjs, .cjs, .mts and .cts files too, and prettier on .jsonc', () => {
+    for (const extension of ['.mjs', '.cjs', '.mts', '.cts']) {
+      const edited = `src/deep/file${extension}`;
+      assert.deepEqual(toolsRunAfterEdit({ '.prettierrc': '{}', 'eslint.config.js': 'module.exports = [];' }, { edited }), ['prettier', 'eslint'], extension);
+      assert.deepEqual(toolsRunAfterEdit({ 'biome.json': '{}' }, { edited }), ['biome'], extension);
+    }
+    assert.deepEqual(toolsRunAfterEdit({ '.prettierrc': '{}', 'eslint.config.js': 'module.exports = [];' }, { edited: 'src/a.jsonc' }), ['prettier']);
+  });
+
+  test('post-edit-write runs biome on .json, .jsonc and .css files when prettier has no config; eslint does not take its place there', () => {
+    for (const edited of ['src/a.json', 'src/a.jsonc', 'src/a.css']) {
+      assert.deepEqual(toolsRunAfterEdit({ 'biome.json': '{}' }, { edited }), ['biome'], edited);
+      assert.deepEqual(toolsRunAfterEdit({ 'biome.json': '{}', 'eslint.config.js': 'module.exports = [];' }, { edited }), ['biome'], edited);
+      assert.deepEqual(toolsRunAfterEdit({ 'biome.json': '{}', '.prettierrc': '{}' }, { edited }), ['prettier'], edited);
+      assert.deepEqual(toolsRunAfterEdit({ 'package.json': '{"name":"x"}' }, { edited }), [], edited);
+    }
+    assert.deepEqual(toolsRunAfterEdit({ 'biome.json': '{}' }, { edited: 'src/a.md' }), []);
   });
 
   test('post-edit-write runs eslint for an eslintConfig key in package.json', () => {
@@ -148,6 +168,19 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.equal(fs.readFileSync(attributed, 'utf8'), 'x\n');
   });
 
+  test('post-edit-write asks git for the line ends of the files in the new file\'s own folder only', () => {
+    const repo = crlfRepo();
+    const trace = path.join(repo, 'git-trace.txt');
+    const created = path.join(repo, 'new.md');
+    fs.writeFileSync(created, 'x\n');
+    const input = JSON.stringify({ tool_input: { file_path: created, ...WRITE }, session_id: 'post-edit-test' });
+    const result = spawnSync(process.execPath, [HOOK], { input, encoding: 'utf8', timeout: RUN_TIMEOUT_MS, env: hookEnvironment(HOOK_TEMP, { GIT_TRACE: trace }), cwd: repo });
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(fs.readFileSync(created, 'utf8'), 'x\n', 'the CRLF files are in a subfolder');
+    // "." would read every tracked file of the subfolders as well
+    assert.match(fs.readFileSync(trace, 'utf8'), /ls-files --eol -- '?:\(glob\)\*'?\s*$/m);
+  });
+
   test('post-edit-write notes a wip.md that grew into a log; a short one gets no note', () => {
     const memory = path.join(fs.mkdtempSync(path.join(HOOK_TEMP, 'wip-')), 'memory');
     fs.mkdirSync(memory);
@@ -161,15 +194,18 @@ describeEachClient(ALL_CLIENTS, target => {
 
   // Fake tools first on PATH: each logs its arguments to calls-<name>.txt and its working directory to cwd-<name>.txt beside
   // it and prints the given lines.
-  // logCalls false for pwsh: its arguments hold a script that a .cmd file cannot echo safely.
-  function writeFakeTool(folder, name, { output = [], exitCode = 0, logCalls = true } = {}) {
+  // logCalls false for pwsh: its arguments hold a script that a .cmd file cannot echo safely. onlyFor: the subcommand the
+  // output and the exit code belong to; the tool's other ones print nothing and exit 0.
+  function writeFakeTool(folder, name, { output = [], exitCode = 0, logCalls = true, onlyFor } = {}) {
     if (process.platform === 'win32') {
-      const echoes = output.map(line => `echo ${line}`).join('\r\n');
+      const only = onlyFor ? `if not "%~1"=="${onlyFor}" exit /b 0\r\n` : '';
+      const echoes = only + output.map(line => `echo ${line.replaceAll('%', '%%')}`).join('\r\n');
       const logLine = logCalls ? `echo %*>>"%~dp0calls-${name}.txt"\r\ncd>>"%~dp0cwd-${name}.txt"\r\n` : '';
       fs.writeFileSync(path.join(folder, `${name}.cmd`), `@echo off\r\n${logLine}${echoes}\r\nexit /b ${exitCode}\r\n`);
       return;
     }
-    const echoes = output.map(line => `echo '${line}'`).join('\n');
+    const only = onlyFor ? `[ "$1" = '${onlyFor}' ] || exit 0\n` : '';
+    const echoes = only + output.map(line => `echo '${line}'`).join('\n');
     const logLine = logCalls ? `echo "$@" >> "$(dirname "$0")/calls-${name}.txt"\npwd >> "$(dirname "$0")/cwd-${name}.txt"\n` : '';
     const stub = path.join(folder, name);
     fs.writeFileSync(stub, `#!/bin/sh\n${logLine}${echoes}\nexit ${exitCode}\n`);
@@ -229,7 +265,7 @@ describeEachClient(ALL_CLIENTS, target => {
       if (expectedCalls > 0) {
         assert.match(calls[0], /^format /);
         // an import added before its first use is reported, not removed
-        assert.match(calls[1], /^check --fix --unfixable F401 /);
+        assert.match(calls[1], /^check --fix --unfixable F401 --output-format github /);
       }
     }
   });
@@ -438,14 +474,17 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.doesNotMatch(third, /finding number/);
   });
 
-  // Edits src/a.js once per list of eslint findings (the same session); returns the note after each edit, split into its lines.
-  function notesAfterEdits(sessionId, findingLists) {
-    const project = projectWithFakeTools({ 'eslint.config.js': 'module.exports = [];\n', 'src/a.js': 'a\n' }, {});
-    const binFolder = path.join(project.repo, 'node_modules', '.bin');
+  // Edits src/a.js once per list of the lint tool's output lines (the same session); returns the note after each edit,
+  // split into its lines. `tool`: eslint, biome or ruff (which gets src/a.py).
+  function notesAfterEdits(sessionId, findingLists, tool = 'eslint') {
+    const edited = tool === 'ruff' ? 'src/a.py' : 'src/a.js';
+    const configs = { eslint: { 'eslint.config.js': 'module.exports = [];\n' }, biome: { 'biome.json': '{}\n' }, ruff: { 'ruff.toml': '\n' } };
+    const project = projectWithFakeTools({ ...configs[tool], [edited]: 'a\n' }, {});
+    const binFolder = tool === 'ruff' ? project.toolsFolder : path.join(project.repo, 'node_modules', '.bin');
     fs.mkdirSync(binFolder, { recursive: true });
     return findingLists.map(output => {
-      writeFakeTool(binFolder, 'eslint', { output, exitCode: output.length > 0 ? 1 : 0 });
-      const result = project.edit('src/a.js', sessionId);
+      writeFakeTool(binFolder, tool, { output, exitCode: output.length > 0 ? 1 : 0, onlyFor: tool === 'eslint' ? undefined : 'check' });
+      const result = project.edit(edited, sessionId);
       assert.equal(result.status, 0, result.stderr);
       const note = contextOf(result);
       return note === '' ? [] : note.split('\n').slice(1);
@@ -471,6 +510,64 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.deepEqual(notesAfterEdits('equal-findings-shown-left', [many, many.slice(0, 5)])[1], [], 'only shown ones are left');
     assert.deepEqual(notesAfterEdits('equal-findings-counted-left', [many, many.slice(0, 22)])[1],
       [...many.slice(20, 22), '(20 earlier findings unchanged)'], 'the counted ones that are left, no shown one');
+  });
+
+  // The tools' own output: a finding that moved, or whose neighbour was fixed, is not sent again, and headers, code frames
+  // and totals are no findings.
+  test('post-edit-write takes eslint\'s findings without the file header and the totals, whatever the column widths', () => {
+    const header = path.resolve('/project/src/a.js');
+    const both = [
+      header,
+      '  1:7  warning  x is assigned a value but never used  no-unused-vars',
+      '  2:1  error    foo is not defined                    no-undef',
+      '✖ 2 problems (1 error, 1 warning)',
+      '  0 errors and 1 warning potentially fixable with the `--fix` option.',
+    ];
+    const oneFixed = [header, '  3:1  error  foo is not defined  no-undef', '✖ 1 problem (1 error, 0 warnings)'];
+    const oneMore = [...oneFixed.slice(0, 2), '  9:10  error  bar is not defined  no-undef', '✖ 2 problems (2 errors, 0 warnings)'];
+    const notes = notesAfterEdits('eslint-layout', [both, oneFixed, oneMore]);
+    assert.deepEqual(notes[0], ['1:7 warning x is assigned a value but never used no-unused-vars', '2:1 error foo is not defined no-undef']);
+    assert.deepEqual(notes[1], [], 'one fixed, the other moved: nothing new');
+    assert.deepEqual(notes[2], ['9:10 error bar is not defined no-undef', '(1 earlier findings unchanged)']);
+    // the second line of a message is part of what the model needs
+    const parsingError = ['  0:0  error  Parsing error: the project setting has been provided', 'The file was not found in any of the provided projects'];
+    assert.deepEqual(notesAfterEdits('eslint-long-message', [[header, ...parsingError, '✖ 1 problem (1 error, 0 warnings)']])[0],
+      ['0:0 error Parsing error: the project setting has been provided', 'The file was not found in any of the provided projects']);
+  });
+
+  test('post-edit-write takes one line per ruff finding, without source lines, help and escapes', () => {
+    const annotation = (line, column, rule, message) => `::error title=ruff (${rule}),file=/project/src/a.py,line=${line},col=${column},endLine=${line},endColumn=${column + 3}::a.py:${line}:${column}: ${rule} ${message}`;
+    const unused = line => annotation(line, 8, 'F401', '`os` imported but unused%0A  help: Remove unused import: `os`');
+    const badFormat = line => annotation(line, 5, 'F509', '`%25`-format string has unsupported format character `y`');
+    const notes = notesAfterEdits('ruff-layout', [[unused(1), badFormat(4)], [unused(3), badFormat(6)], [badFormat(6)]], 'ruff');
+    assert.deepEqual(notes[0], ['a.py:1:8: F401 `os` imported but unused', 'a.py:4:5: F509 `%`-format string has unsupported format character `y`']);
+    assert.deepEqual(notes.slice(1), [[], []], 'moved, then one fixed: nothing new');
+  });
+
+  test('post-edit-write takes one line per biome finding; an output that holds none, as for a broken biome.json, comes as it is', () => {
+    const annotation = (line, column, rule, message) => `::error title=${rule},file=/project/src/a.js,line=${line},endLine=${line},col=${column},endColumn=${column + 2}::${message}`;
+    const doubleEquals = line => annotation(line, 7, 'lint/suspicious/noDoubleEquals', 'Using == may be unsafe.');
+    const debuggerUse = line => annotation(line, 1, 'lint/suspicious/noDebugger', 'This is an unexpected use of the debugger statement.');
+    const closing = ['check ----------', '  x Some errors were emitted while applying fixes.'];
+    const notes = notesAfterEdits('biome-layout', [[debuggerUse(1), doubleEquals(2), ...closing], [doubleEquals(5), ...closing]], 'biome');
+    assert.deepEqual(notes[0], ['1:1 error lint/suspicious/noDebugger This is an unexpected use of the debugger statement.', '2:7 error lint/suspicious/noDoubleEquals Using == may be unsafe.']);
+    assert.deepEqual(notes[1], [], 'one fixed, the other moved: nothing new');
+    const broken = ['biome.json:1:12 deserialize ----------', 'Found an unknown key.'];
+    assert.deepEqual(notesAfterEdits('biome-config', [broken], 'biome')[0], broken);
+  });
+
+  test('post-edit-write tells prettier and biome to pass over a file they do not handle', () => {
+    const callFor = (name, config, edited) => {
+      const project = projectWithFakeTools({ [config]: '{}\n', '.prettierignore': 'dist\n', [edited]: 'a\n' }, {});
+      const binFolder = path.join(project.repo, 'web', 'node_modules', '.bin');
+      fs.mkdirSync(binFolder, { recursive: true });
+      writeFakeTool(binFolder, name);
+      assert.equal(project.edit(edited).status, 0);
+      return callsOf(binFolder, name).join('\n');
+    };
+    // never right before the file: prettier before 2.3 does not know the option and takes the next word as its value
+    assert.match(callFor('prettier', '.prettierrc', 'web/a.svelte'), /^--write .*a\.svelte"? --ignore-unknown --ignore-path /);
+    assert.match(callFor('biome', 'biome.json', 'web/a.js'), /^check --write --no-errors-on-unmatched --reporter=github .*a\.js/);
   });
 
   test('post-edit-write sends the findings it only counted as (+n more) once one of the shown ones is gone', () => {

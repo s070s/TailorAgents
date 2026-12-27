@@ -7,11 +7,13 @@ const path = require('path');
 
 const HOOK = 'post-edit-write';
 const lib = require('./boot').loadLib(HOOK, 'report');
-const PRETTIER_EXTENSIONS = new Set(['.js', '.jsx', '.ts', '.tsx', '.json', '.css', '.scss', '.md', '.yaml', '.yml', '.html', '.vue', '.svelte']);
-const ESLINT_EXTENSIONS = new Set(['.js', '.jsx', '.ts', '.tsx', '.vue', '.svelte']);
+const ESLINT_EXTENSIONS = new Set(['.js', '.jsx', '.mjs', '.cjs', '.ts', '.tsx', '.mts', '.cts', '.vue', '.svelte']);
+const PRETTIER_EXTENSIONS = new Set([...ESLINT_EXTENSIONS, '.json', '.jsonc', '.css', '.scss', '.md', '.yaml', '.yml', '.html']);
+const BIOME_EXTENSIONS = new Set([...ESLINT_EXTENSIONS, '.json', '.jsonc', '.css']);
 const POWERSHELL_EXTENSIONS = new Set(['.ps1', '.psm1', '.psd1']);
 const MAX_REPORT_LINES = 20;
 const TOOL_TIMEOUT_MS = 50000;
+const GIT_TIMEOUT_MS = 5000;
 const PRETTIER_CONFIGS = [/^\.prettierrc/, /^prettier\.config\./];
 const ESLINT_FLAT_CONFIG = /^eslint\.config\./;
 const ESLINT_CONFIGS = [ESLINT_FLAT_CONFIG, /^\.eslintrc/];
@@ -181,28 +183,65 @@ function rustfmtStep(executable, folders, filePath) {
 // left after --fix) and a report step's output (always exit 0) are findings, information for the model.
 const STEP_KIND = { lint: 'lint', report: 'report' };
 
-// Each step: { executable, args, cwd, kind, label, stdin }; the ones without a cwd run in the repo root, and one with a
-// stdin (the file's bytes) prints the formatted file. Only tools that already exist in the project or on PATH.
+const nonBlankLines = text => text.split(/\r?\n/).filter(line => line.trim() !== '');
+
+// Eslint prints a table under the file's path, with the totals below it: the path and the totals are no findings, and the
+// width of the columns depends on the other findings.
+const ESLINT_TOTALS = /^\S+ \d+ problems? \(|^\d+ errors? and \d+ warnings? potentially fixable/;
+
+function eslintFindings(output, filePath) {
+  const isHeader = line => path.isAbsolute(line) && path.basename(line).toLowerCase() === path.basename(filePath).toLowerCase();
+  return nonBlankLines(output).map(line => line.trim().replace(/\s{2,}/g, ' ')).filter(line => !isHeader(line) && !ESLINT_TOTALS.test(line));
+}
+
+// Ruff and biome print one line per finding as GitHub annotations: "::error title=<rule>,file=<path>,line=1,...,col=5,...::<text>"
+// (% and line breaks in the text as %25 and %0A). Their other lines are totals.
+const ANNOTATION = /^::(\w+) title=([^,]*),.*?,line=(\d+),.*?\bcol=(\d+),.*?::(.*)$/;
+
+function annotationsOf(output) {
+  return nonBlankLines(output).map(line => ANNOTATION.exec(line)).filter(Boolean)
+    .map(([, level, title, line, column, text]) => ({ level, title, line, column, text: text.replace(/%0[AD].*$/, '').replace(/%25/g, '%') }));
+}
+
+// a ruff text holds its place and rule already: "a.py:1:8: F401 ..."
+const ruffFindings = output => annotationsOf(output).map(({ text }) => text);
+const biomeFindings = output => annotationsOf(output).map(({ level, title, line, column, text }) => `${line}:${column} ${level} ${title} ${text}`);
+
+// Each step: { executable, args, cwd, kind, findingsOf, label, stdin }; the ones without a cwd run in the repo root, a lint
+// step's findingsOf(stdout, file) gives its findings, one line each, and a step with a stdin (the file's bytes) prints the
+// formatted file. Only tools that already exist in the project or on PATH.
 function plannedSteps(root, filePath) {
   const extension = path.extname(filePath).toLowerCase();
   const steps = [];
   const folders = foldersUpwards(root, filePath);
-  const configured = PRETTIER_EXTENSIONS.has(extension) || ESLINT_EXTENSIONS.has(extension) || extension === '.py'
+  const configured = [PRETTIER_EXTENSIONS, ESLINT_EXTENSIONS, BIOME_EXTENSIONS].some(extensions => extensions.has(extension)) || extension === '.py'
     ? configuredTools(folders) : new Set();
   if (PRETTIER_EXTENSIONS.has(extension)) {
     const prettier = localBin(folders, 'prettier');
-    if (prettier && configured.has('prettier')) steps.push({ executable: prettier.executable, args: ['--write', filePath, ...prettierIgnoreArgs(folders, prettier)], cwd: prettier.folder });
+    // --ignore-unknown passes over a file without a parser (.svelte without its plugin). A prettier too old to know it takes
+    // a word after it as its value, so it does not stand before the file.
+    const args = prettier ? ['--write', filePath, '--ignore-unknown', ...prettierIgnoreArgs(folders, prettier)] : [];
+    if (prettier && configured.has('prettier')) steps.push({ executable: prettier.executable, args, cwd: prettier.folder });
   }
-  if (ESLINT_EXTENSIONS.has(extension)) {
-    const eslint = configured.has('eslint') ? localBin(folders, 'eslint') : null;
-    const biome = configured.has('biome') ? localBin(folders, 'biome') : null;
-    if (eslint) steps.push({ executable: eslint.executable, args: ['--fix', filePath], cwd: eslintFolder(folders, eslint), kind: STEP_KIND.lint });
-    else if (biome) steps.push({ executable: biome.executable, args: ['check', '--write', filePath], cwd: configFolder(folders, biome, BIOME_CONFIG), kind: STEP_KIND.lint });
+  if (BIOME_EXTENSIONS.has(extension)) {
+    const isScript = ESLINT_EXTENSIONS.has(extension);
+    const eslint = isScript && configured.has('eslint') ? localBin(folders, 'eslint') : null;
+    // biome formats too: a file that is no script is prettier's where the project configures prettier
+    const biome = configured.has('biome') && (isScript || !configured.has('prettier')) ? localBin(folders, 'biome') : null;
+    if (eslint) {
+      steps.push({ executable: eslint.executable, args: ['--fix', filePath], cwd: eslintFolder(folders, eslint), kind: STEP_KIND.lint, findingsOf: eslintFindings });
+    } else if (biome) {
+      // a file the project's biome.json leaves out is no error
+      const args = ['check', '--write', '--no-errors-on-unmatched', '--reporter=github', filePath];
+      steps.push({ executable: biome.executable, args, cwd: configFolder(folders, biome, BIOME_CONFIG), kind: STEP_KIND.lint, findingsOf: biomeFindings });
+    }
   }
   if (extension === '.py' && configured.has('ruff')) {
     const ruff = ruffPath(folders);
-    // F401 (unused import) stays a finding: its fix would delete an import added one edit before its first use
-    if (ruff) steps.push({ executable: ruff, args: ['format', filePath] }, { executable: ruff, args: ['check', '--fix', '--unfixable', 'F401', filePath], kind: STEP_KIND.lint });
+    // F401 (unused import) stays a finding: its fix would delete an import added one edit before its first use. The github
+    // format is the one-line form every ruff knows; concise came with 0.2.
+    const checkArgs = ['check', '--fix', '--unfixable', 'F401', '--output-format', 'github', filePath];
+    if (ruff) steps.push({ executable: ruff, args: ['format', filePath] }, { executable: ruff, args: checkArgs, kind: STEP_KIND.lint, findingsOf: ruffFindings });
   }
   if (POWERSHELL_EXTENSIONS.has(extension)) {
     const pwsh = lib.resolveCommand('pwsh');
@@ -283,17 +322,18 @@ function matchNeighbourLineEndings(root, filePath) {
   if (bytes.includes(BYTE.cr) || bytes.includes(BYTE.nul) || !bytes.includes(BYTE.lf) || isShellScript(filePath, bytes)) return null;
   const folder = path.dirname(filePath);
   const extension = path.extname(filePath).toLowerCase();
-  const listing = lib.run('git', ['-C', folder, '-c', 'core.quotePath=false', 'ls-files', '--eol', '--', '.']);
+  // only the files of the folder itself: --eol reads each file it lists, and "." would list the subfolders' too
+  const listing = lib.run('git', ['-C', folder, '-c', 'core.quotePath=false', 'ls-files', '--eol', '--', ':(glob)*'], { timeout: GIT_TIMEOUT_MS });
   if (listing.status !== 0) return null;
   const entries = listing.stdout.split(/\r?\n/).filter(line => line.trim() !== '').map(line => ({ line, name: line.split('\t').pop() }));
   // a tracked file keeps the line ends it has
   if (entries.some(entry => entry.name.toLowerCase() === path.basename(filePath).toLowerCase())) return null;
-  const sameKind = entries.filter(entry => !entry.name.includes('/') && path.extname(entry.name).toLowerCase() === extension).map(entry => entry.line);
+  const sameKind = entries.filter(entry => path.extname(entry.name).toLowerCase() === extension).map(entry => entry.line);
   const indexEndings = sameKind.slice(0, EOL_NEIGHBOURS_CHECKED).map(line => (/^i\/(\S+)/.exec(line) || [])[1]).filter(Boolean);
   const crlf = indexEndings.filter(ending => ending === 'crlf').length;
   if (indexEndings.length === 0 || crlf * 2 <= indexEndings.length) return null;
   // an eol or text attribute (.gitattributes) already decides how git stores the file
-  const attributes = lib.run('git', ['-C', folder, 'check-attr', 'eol', 'text', '--', path.basename(filePath)]);
+  const attributes = lib.run('git', ['-C', folder, 'check-attr', 'eol', 'text', '--', path.basename(filePath)], { timeout: GIT_TIMEOUT_MS });
   if (attributes.status !== 0 || /: (?:eol|text): (?!unspecified)/.test(attributes.stdout)) return null;
   fs.writeFileSync(filePath, withCrlf(bytes));
   return `${path.relative(root, filePath)}: line endings set to CRLF like the tracked files of its folder`;
@@ -389,7 +429,7 @@ lib.main(HOOK, input => {
   const findings = [];
   const notChecked = [];
   // absolute, because a tool may run in another folder than the hook
-  for (const { executable, args, cwd = root, kind, label, stdin } of plannedSteps(root, path.resolve(filePath))) {
+  for (const { executable, args, cwd = root, kind, findingsOf, label, stdin } of plannedSteps(root, path.resolve(filePath))) {
     const result = lib.run(executable, args, { cwd, input: stdin, timeout: TOOL_TIMEOUT_MS });
     // a step with a stdin prints the file, or a part of it when it fails: not a message
     const output = `${stdin ? '' : result.stdout}${result.stderr}`.trim();
@@ -407,7 +447,9 @@ lib.main(HOOK, input => {
     }
     if (stdin && result.stdout !== '' && !stdin.equals(Buffer.from(result.stdout))) fs.writeFileSync(filePath, result.stdout);
     if (output && (kind === STEP_KIND.report || isLintFinding)) {
-      findings.push(...output.split(/\r?\n/).filter(line => line.trim() !== '').map(line => ({ label: toolName, line })));
+      // an output without a finding of the known form (a broken config) comes as it is
+      const known = findingsOf ? findingsOf(result.stdout, filePath) : [];
+      findings.push(...(known.length > 0 ? known : nonBlankLines(output)).map(line => ({ label: toolName, line })));
     } else if (output) {
       lib.log(HOOK, `${toolName}: ${output.split(/\r?\n/)[0]}`);
     }
