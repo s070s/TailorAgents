@@ -1446,6 +1446,10 @@ test('Il2CppDumper is named only for the metadata versions it reads (R4-SWDEPS-0
       assert.doesNotMatch(nextStep(version), /Il2CppDumper/, `version ${version}`);
     }
     assert.match(nextStep(107), /look for a newer Cpp2IL/);
+    for (const version of [15, -5]) {
+      assert.match(nextStep(version), /neither .* reads metadata version -?\d+: .*go on in Ghidra/, `version ${version}`);
+      assert.doesNotMatch(nextStep(version), /newer/, `version ${version}`);
+    }
     assert.match(nextStep(null), /Il2CppDumper \(metadata 16 to 31\) or Cpp2IL \(metadata 23 to 106\)/, 'an unknown version gets both limits');
   } finally {
     fs.rmSync(directory, { recursive: true, force: true });

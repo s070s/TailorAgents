@@ -594,7 +594,9 @@ def il2cpp_next_step(version):
         return f"recover types/method names with {ranges}, then Ghidra"
     fits = [tool for tool, (first, last) in IL2CPP_TOOLS.items() if first <= version <= last]
     if not fits:
-        return f"neither Il2CppDumper 6.7.46 nor Cpp2IL pre-release.21 reads metadata version {version}: look for a newer Cpp2IL"
+        advice = ("look for a newer Cpp2IL" if version > max(last for _, last in IL2CPP_TOOLS.values())
+                  else "it is older than both read, or the header was changed; go on in Ghidra without the names")
+        return f"neither Il2CppDumper 6.7.46 nor Cpp2IL pre-release.21 reads metadata version {version}: {advice}"
     return f"recover types/method names with {' or '.join(fits)}, which read{'s' if len(fits) == 1 else ''} metadata version {version}, then Ghidra"
 
 
