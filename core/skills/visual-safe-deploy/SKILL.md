@@ -56,13 +56,14 @@ OK. If the profile's deploy-method script (e.g. the read-tree upgrade) is missin
    `MISSING CSS` = a stylesheet of another host was blocked, so both sides were read without it: also `N/N identical` is then
    no pass; rerun with the `--allow-hosts` it prints, in every later run of this job too. `LIVE CSS` = the build links its CSS by
    the live address, so its own CSS was not read, and no option loads it: build with the local address or relative links.
-   **NOT LOADED is never a pass**, however "basically identical" the rest is: rerun the same command once (failed live
-   grabs are not cached, so only they load again); still NOT LOADED → stop, find out why (live down? local server or build broken?) and tell the Owner —
+   **NOT LOADED is never a pass**, however "basically identical" the rest is: rerun the same command once without
+   `--refresh-live` (failed live grabs are not cached, so of the live pages only they load again); still NOT LOADED → stop, find out why (live down? local server or build broken?) and tell the Owner —
    no deploy. `local=404`: the build folder is incomplete or changed during the run — rebuild, rerun. Every other
-   difference is listed by page (how to read each kind: `reference.md` → "Reading differences") and is either the
+   difference is counted on the line of its page and written out in the details file that the summary line names (how to read
+   each kind: `reference.md` → "Reading differences") and is either the
    intended change or a regression to fix before going further.
-5. **Screenshots for the Owner.** For every page that changed, `--shots` saved `<page>-<width>-<light|dark>-before.png` (a
-   fresh live grab) and `-after.png`; send the pairs of every mode that differs. Make a side-by-side sheet when it helps (web-quality-audit `compare-sheet.mjs`) and
+5. **Screenshots for the Owner.** For every page that changed, `--shots` saved `<page>-<hash>-<width>-<light|dark>-before.png` (a
+   fresh live grab; `<page>` is the path with `_` in place of its symbols) and `-after.png`; send the pairs of every mode that differs. Make a side-by-side sheet when it helps (web-quality-audit `compare-sheet.mjs`) and
    send them (owner-report skill). Never shoot admin, inbox or form-submission screens (personal data).
    **Sending files:** as the owner-report skill says (no sending tool: list each full absolute path; never write
    "attached" or "sent" for a file that was not sent).

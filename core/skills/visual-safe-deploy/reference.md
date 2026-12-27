@@ -1,19 +1,26 @@
 # visual-safe-deploy — reference
 
 ## Reading differences
-page-compare.mjs prints, per page and width:
-- text lines only on one side (`only-live` / `only-local`);
-- attributes (aria-label, alt, title, placeholder), `input-value:` and other form values, `img-src:` and `srcset:` paths, and targets such as
+page-compare.mjs prints one line per page and width with counts only, such as `text=1/0 attr=0/0 styles=3` (`1/0` = one
+only on the live page, none only on the local one). What differs is in the details file its summary line names
+(`<out>/compare-light.json` or `compare-dark.json`, with `--label` `<out>/<label>.json`): one entry per page and width,
+with these keys:
+- `textOnlyLive`, `textOnlyLocal`: text lines on one side only;
+- `title` and `status`: `same`, or the live one and the local one (a title has no count: `DIFF` with only zeros);
+- `attrOnlyLive`, `attrOnlyLocal`: attributes (aria-label, alt, title, placeholder), `input-value:` and other form values,
+  `img-src:` and `srcset:` paths, and targets such as
   `a-href:<text>|<address>` or `form-action:` (the live and the local host are left out, any other host is kept;
   `(own host)` = the page's own address inside a share link), and `animation:<element>` with one line per keyframe of an
   endless animation;
-- style changes as `old -> new` per element: computed colours, borders (`[bT]` = top: width, style, colour), `[bgimg]`,
+- `styleDiffs`: style changes as `old -> new` per element: computed colours, borders (`[bT]` = top: width, style,
+  colour), `[bgimg]`,
   `[opacity]`, `[before]`/`[after]`, and `[font]` for family, weight, size, style;
-- `elements=<live>/<local>`: elements on one side only, also faded-out ones (`unmatchedElements` in the details file).
+  `styleSetDiff` (`sets=`): values that occur on one side only, whatever the element;
+- `unmatchedElements` (`elements=`): elements on one side only, also faded-out ones.
   A plain box that got an opacity (0 = it is gone for the visitor), a border or a `::before` counts here;
-- layout (element left and top edges, widths and heights, page height), `background=changed` for the page's own
-  background or opacity, and `:root` CSS variables;
-- `pictures=<n>`: another picture under the same path, or one that loads on one side only (`imageDiffs`; often a file
+- `layoutDiffs` (element left and top edges, widths and heights, page height), `background` for the page's own
+  background or opacity, and `variableDiffs` (`vars=`) for `:root` CSS variables;
+- `imageDiffs` (`pictures=`): another picture under the same path, or one that loads on one side only (often a file
   missing in the build). When every picture of a site differs although it looks the same,
   the live host recompresses pictures: compare a few by eye, rerun with `--no-image-bytes` and say so in the report.
 
@@ -34,9 +41,10 @@ compare its slides on both pages yourself and name it in the report; the result 
 `NOT LOADED` = status 0 or 4xx/5xx on one side; it is never a pass (SKILL.md step 4).
 
 ## Asking for the go
-Write the question after the run, with the numbers from its output:
+Write the question after the run, with the numbers from its summary line: `<N>/<N>` counts checks, one per page and
+width, so the pages have a number of their own (`68/68 identical (34 pages × 2 widths, light)` → `<P>` is 34):
 ```
-The new version is identical to the live site on <N>/<N> pages at <widths> in <modes>.
+The new version is identical to the live site: <P> pages at <widths>, <N>/<N> checks identical in <modes>.
 Put it live now? a) Yes (recommended) — visitors see no difference. b) Not now — nothing changes.
 If yes: I put it live (deploy), wait until the site shows the new version (wait-live), re-compare the changed pages
 live (then every page), and re-record the baseline. If live differs, I prepare an undo (`git revert -m 1 <merge sha>`)
