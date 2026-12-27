@@ -520,4 +520,13 @@ describeEachClient(ALL_CLIENTS, target => {
     const listed = commands.flatMap(args => git(repo, ...args).split('\n')).filter(Boolean);
     assert.deepEqual(listed.sort(), ['modified.js', 'staged.js', 'untracked.js']);
   });
+
+  // R4-SKAUDIT-03: every finding needs a quote as evidence, so a found secret would land in the registry and the report.
+  test('the audit skill, both briefs and the severity rules keep the value of a secret out of the evidence', () => {
+    const briefs = skillText('audit', 'references', 'briefs.md');
+    const brief = heading => briefs.split(`## ${heading}`)[1].split('```')[1].replace(/\s+/g, ' ');
+    const texts = { 'SKILL.md': skillText('audit', 'SKILL.md'), 'auditor brief': brief('Auditor brief'), 'verifier brief': brief('Verifier brief'), 'severity.md': skillText('audit', 'references', 'severity.md') };
+    for (const [name, text] of Object.entries(texts)) assert.match(text, /secret or personal data[^.]*path:line[^.]*never the value/, name);
+    for (const name of ['SKILL.md', 'auditor brief']) assert.match(texts[name], /fix for a secret always includes rotating it/, name);
+  });
 });

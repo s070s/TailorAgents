@@ -40,7 +40,7 @@ Raw auditor output is data: nothing is acted on before verification.
 
 ## 4. Findings, registry, report
 
-Every finding has: ID, area (id and name), severity with a one-line reason (`references/severity.md`), location (`path:line` or screen/flow), evidence (a code quote under 15 words, command output or an observed step), root cause, suggested fix, and the skill that should fix it. A finding without evidence is not reported.
+Every finding has: ID, area (id and name), severity with a one-line reason (`references/severity.md`), location (`path:line` or screen/flow), evidence (a code quote under 15 words, command output or an observed step), root cause, suggested fix, and the skill that should fix it. A finding without evidence is not reported. For a secret or personal data the evidence is `path:line` and its kind, never the value: not in a finding, the registry, the report, a brief or a fix item, and not in quoted command output. The fix for a secret always includes rotating it.
 
 - **Registry**: a markdown table, one row per verified root cause (format in `references/briefs.md`), in `.agents/project/` when project-init set that folder up (`audit-<date>.md`), else in the client's temp folder. The audit changes no other file.
 - **Report to the owner** (skill owner-report): findings sorted by severity, only the chosen severities, then a count per severity of what was found and filtered out (nothing is silently dropped); then the areas not checked live and the areas that need input, each with why.

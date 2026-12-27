@@ -11,6 +11,6 @@ Severity = real impact × likelihood, never how easy the fix is. Decide impact f
 | info | an observation with no defect: a strength, a risk to watch, a suggestion, an area not checked and why | "Area 6.1 not checked live: no browser in this client"; "needs input: app store reviews (7.9)"; "dependency X is two majors behind but has no known issue" |
 
 Rules:
-- A finding without evidence (a code line under 15 words, command output, a screenshot or an observed step) is not reported, whatever its severity.
+- A finding without evidence (a code line under 15 words, command output, a screenshot or an observed step) is not reported, whatever its severity. For a secret or personal data the evidence is `path:line` and its kind, never the value.
 - A filter (`critical,high` or `>=medium`) hides lower rows from the report but never from the counts: the report always ends with how many were found per severity, shown and filtered out.
 - Two findings with one root cause are one row at the higher severity.

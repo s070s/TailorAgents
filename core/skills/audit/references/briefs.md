@@ -15,7 +15,9 @@ UI/UX; accessibility; localization; data integrity; build and release; test heal
 for risky code); security; docs vs code drift; licensing.
 Areas whose evidence is "running app": check them live if you can, else mark each "not checked live: <why>".
 Areas whose evidence is "owner data": use only the supplied files <list or none>; else report "needs input: <what>".
-Verify every finding against the CURRENT code. Return ONLY compact findings, no file dumps:
+Verify every finding against the CURRENT code. Evidence is a code quote under 15 words, command output or an
+observed step; for a secret or personal data it is path:line and its kind (API key, password, e-mail list), never the value.
+The fix for a secret always includes rotating it. Return ONLY compact findings, no file dumps:
 {id, area, severity, reason, location: ["path:line" or "screen/flow"], evidence, root_cause, fix, fix_skill, verified_live: true|false}
 Search ignored folders with `rg -uu` when the scope includes them (the {{agents:tool-grep}} tool and plain `rg` skip them).
 ```
@@ -27,7 +29,7 @@ You are an ADVERSARIAL VERIFIER for auditor <areas>. For each finding below, try
 is it stale (already fixed: git log -S), wrong (the code does not do that), already guarded by a test, outside the scope,
 or severity-inflated (references/severity.md)? Read the cited lines and their callers. Verdict per finding:
 confirmed | severity_changed (new severity + why) | refuted (evidence) | unverified (could not check: why).
-Read-only. Compact output only.
+Read-only. Compact output only. For a secret or personal data give path:line and its kind, never the value.
 Findings: <json>
 ```
 
