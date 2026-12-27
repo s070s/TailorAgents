@@ -1,7 +1,7 @@
 # OpenCode part of sync.ps1 (dot-sourced by it): opencode.json, env.json and opencode.meta.json rebuilt from the live
 # config. Left out: the per-PC keys (model, small_model, provider, providers, enabled_providers, disabled_providers,
 # username, shell and each agent's model and variant) and secret-looking values. Uses sync.ps1's helpers and state:
-# $ConfigDir, ConvertTo-PortableNode, Clear-TokenValue, Clear-IncompleteListItem, Get-SecretName, Read-RepoLayout,
+# $ConfigDir, Read-LiveConfig, Get-RepoOrderedNode, ConvertTo-PortableNode, Clear-TokenValue, Clear-IncompleteListItem, Get-SecretName, Read-RepoLayout,
 # Format-LayoutJson, Read-RepoJson, Get-PreviousMetaList, $SlotSentinelPrefix, Read-SyncInventory,
 # ConvertTo-ExportRecord. opencode.json keeps the repo copy's layout and its {{agents:opencode-shell-asks}} line, so a
 # sync that changes nothing leaves the repo file byte for byte as it was.
@@ -98,10 +98,11 @@ function Restore-DefaultConfigDirGlob($Config) {
     }
 }
 
-# The opencode.json text sync writes and the dotted paths of the values it left out; $null without a live opencode.json.
+# The opencode.json text sync writes and the dotted paths of the values it left out; $null without a live opencode.json
+# or with an empty one.
 function Get-PortableConfig {
-    if (-not (Test-Path -LiteralPath $LiveConfigPath)) { return $null }
-    $config = ConvertFrom-JsonText (Get-Content -LiteralPath $LiveConfigPath -Raw)
+    $config = Read-LiveConfig $LiveConfigPath
+    if ($null -eq $config) { return $null }
     foreach ($key in $NonPortableTopLevelKeys) { $config.Remove($key) }
     foreach ($mapKey in $AgentMapKeys) {
         if (-not $config.Contains($mapKey) -or $config[$mapKey] -isnot [System.Collections.IDictionary]) { continue }
@@ -214,10 +215,11 @@ function Restore-ShellAskSlot($Portable, $Repo) {
     $Portable['permissions'] = $kept
 }
 
-# The env.json text sync writes and the names it left out; $null without a live env.json.
+# The env.json text sync writes and the names it left out; $null without a live env.json or with an
+# empty one.
 function Get-PortableEnv {
-    if (-not (Test-Path -LiteralPath $LiveEnvPath)) { return $null }
-    $environment = ConvertFrom-JsonText (Get-Content -LiteralPath $LiveEnvPath -Raw)
+    $environment = Read-LiveConfig $LiveEnvPath
+    if ($null -eq $environment) { return $null }
     $secretNames = @(Get-SecretName $environment)
     foreach ($name in $secretNames) { $environment.Remove($name) }
     $environment = Get-RepoOrderedNode (ConvertTo-PortableNode $environment) (Read-RepoJson 'env.json')
@@ -228,10 +230,10 @@ function Get-PortableEnv {
 function Get-ClientExport {
     $config = Get-PortableConfig
     if ($config) { ConvertTo-ExportRecord 'opencode.json' $config.text @($LiveConfigPath) $true "opencode.json exported ($($config.secretPaths.Count) secret value(s) left out)" }
-    else { ConvertTo-ExportRecord 'opencode.json' $null @() $false 'absent: opencode.json' }
+    else { ConvertTo-ExportRecord 'opencode.json' $null @() $false (Get-AbsentText $LiveConfigPath) }
     $environment = Get-PortableEnv
     if ($environment) { ConvertTo-ExportRecord 'env.json' $environment.text @($LiveEnvPath) $true "env.json exported ($($environment.secretNames.Count) secret env key(s) left out)" }
-    else { ConvertTo-ExportRecord 'env.json' $null @() $false 'absent: env.json' }
+    else { ConvertTo-ExportRecord 'env.json' $null @() $false (Get-AbsentText $LiveEnvPath) }
     # the meta file only with an export; the names of a file not exported this time stay as the repo copy has them
     if (-not $config -and -not $environment) { return }
     $previous = Read-RepoJson 'opencode.meta.json'

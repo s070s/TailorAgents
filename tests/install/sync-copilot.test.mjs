@@ -146,6 +146,29 @@ test('sync copilot keeps the repo\'s secret names of a file it did not export, a
   assert.deepEqual(readJson(metaPath).secretListFlags, flagMap, 'the flag map of the file not exported stays');
 });
 
+// install.ps1 takes an empty config file for a missing one, so sync does too; anything else without a JSON object is named.
+for (const [emptyName, otherName] of [['mcp-config.json', 'settings.json'], ['settings.json', 'mcp-config.json']]) {
+  test(`sync copilot: an empty ${emptyName} is absent, leaves the repo copy and does not stop the export of ${otherName}; a broken one is named`, { skip: noPwsh }, () => {
+    const scratch = newCase();
+    const repoText = '{ "from": "another PC" }\n';
+    fs.writeFileSync(path.join(scratch.repoFiles, emptyName), repoText);
+    fs.writeFileSync(path.join(scratch.configDir, emptyName), '');
+    writeJson(path.join(scratch.configDir, otherName), { own: 'value' });
+    const result = runSync(scratch);
+    assert.equal(result.status, 0, result.output);
+    assert.ok(result.output.includes(`absent: ${emptyName} (empty on this PC`), result.output);
+    assert.equal(fs.readFileSync(path.join(scratch.repoFiles, emptyName), 'utf8'), repoText);
+    assert.equal(readJson(path.join(scratch.repoFiles, otherName)).own, 'value');
+    for (const [text, message] of [['[]', 'holds no JSON object'], ['{ "a": 1', 'is not valid JSON']]) {
+      fs.writeFileSync(path.join(scratch.configDir, emptyName), text);
+      const refused = runSync(scratch);
+      assert.notEqual(refused.status, 0, refused.output);
+      // pwsh wraps a long error message onto lines that start with "|", so the text is compared without blanks
+      assert.ok(refused.output.replace(/[\s|]+/g, '').includes(`${emptyName}${message.replaceAll(' ', '')}`), refused.output);
+    }
+  });
+}
+
 // ConvertFrom-Json would read a date-like text as a DateTime and write it back in this PC's time zone
 test('sync copilot keeps a date-like text of the PC\'s settings.json and mcp-config.json byte for byte', { skip: noPwsh }, () => {
   const scratch = newCase();

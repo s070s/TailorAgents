@@ -346,6 +346,28 @@ test('sync opencode: keeps a PC\'s own rule order in the permissions list', { sk
 });
 
 // ConvertFrom-Json would read a date-like text as a DateTime and write it back in this PC's time zone
+for (const [emptyName, otherName] of [['env.json', 'opencode.json'], ['opencode.json', 'env.json']]) {
+  test(`sync opencode: an empty ${emptyName} is absent, leaves the repo copy and does not stop the export of ${otherName}; a broken one is named`, { skip: noPwsh }, () => {
+    const scratch = newCase();
+    const repoText = '{ "FROM": "another PC" }\n';
+    fs.writeFileSync(path.join(scratch.repoFiles, emptyName), repoText);
+    fs.writeFileSync(path.join(scratch.configDir, emptyName), '');
+    writeLive(scratch, otherName, { OWN: 'value' });
+    const result = runSync(scratch);
+    assert.equal(result.status, 0, result.output);
+    assert.ok(result.output.includes(`absent: ${emptyName} (empty on this PC`), result.output);
+    assert.equal(fs.readFileSync(path.join(scratch.repoFiles, emptyName), 'utf8'), repoText);
+    assert.equal(readJson(path.join(scratch.repoFiles, otherName)).OWN, 'value');
+    for (const [text, message] of [['[]', 'holds no JSON object'], ['{ "a": 1', 'is not valid JSON']]) {
+      fs.writeFileSync(path.join(scratch.configDir, emptyName), text);
+      const refused = runSync(scratch);
+      assert.notEqual(refused.status, 0, refused.output);
+      // pwsh wraps a long error message onto lines that start with "|", so the text is compared without blanks
+      assert.ok(refused.output.replace(/[\s|]+/g, '').includes(`${emptyName}${message.replaceAll(' ', '')}`), refused.output);
+    }
+  });
+}
+
 test('sync opencode keeps the repo\'s key order in opencode.json and env.json, so a PC with another order moves nothing', { skip: noPwsh }, () => {
   const scratch = newCase();
   const repoTexts = {
