@@ -418,58 +418,48 @@ def run_cases(cases_path: str, tolerance_override: float | None, inherit_env: bo
 
 
 # ---------- funcs ----------
-# Assumed shape of `rz-diff -j -t functions A B` (rizin librz/main/rz-diff.c; rizin is not installed where this
-# was written, so the parser accepts only what it can read with certainty): a JSON list (or an object holding the
-# list under "functions" or "diff") with one object per function. A matched pair carries a number under
-# "similarity" (0..1, 1.0 = identical); an unmatched function carries a "type"/"status"/"state" such as
-# "new", "old", "added", "removed" or "unmatched" and no score. Any other shape means "cannot check".
-SCORE_KEYS = ("similarity", "score", "ratio")
-STATE_KEYS = ("type", "status", "state")
-NAME_KEYS = ("name", "name_a", "name_b", "old", "new")
-UNMATCHED_STATES = {"new", "old", "added", "removed", "deleted", "unmatched", "unmatch", "missing"}
-LIST_KEYS = ("functions", "diff")
+# `rz-diff -j -t functions A B` (rizin 0.8.1, librz/main/rz-diff.c, and its real output in the tests) prints a list with one
+# object per function: {"similarity": 0..1, "type": "COMPLETE" | "PARTIAL" | "UNLIKE", "original": {"name", "addr", "size"},
+# "modified": {...}}; the side that has no such function is null. Any other shape means "cannot check". The list leaves out
+# what rizin does not type as a function or symbol, main and entry0 among them.
+SIDES = ("original", "modified")
+FULL_MATCH = "COMPLETE"
 
 
-def function_entries(parsed) -> list | None:
-    if isinstance(parsed, dict):
-        # another non-empty list (say "added" or "unmatched") may hold functions the pairs do not show: never a match
-        other_lists = [key for key, value in parsed.items()
-                       if key not in LIST_KEYS and key != "files" and isinstance(value, list) and value]
-        if other_lists:
-            return None
-        parsed = next((parsed[key] for key in LIST_KEYS if isinstance(parsed.get(key), list)), None)
-    if not isinstance(parsed, list) or not parsed or not all(isinstance(entry, dict) for entry in parsed):
-        return None
-    return parsed
+def function_names(entry: dict) -> tuple[str | None, str | None]:
+    """The function's name in the original and in the rebuilt file; None where it does not exist."""
+    return tuple(entry[side]["name"] if entry[side] else None for side in SIDES)
 
 
-def entry_score(entry: dict) -> float | None:
-    for key in SCORE_KEYS:
-        value = entry.get(key)
-        if isinstance(value, (int, float)) and not isinstance(value, bool):
-            return float(value)
-    return None
+def is_function_entry(entry) -> bool:
+    """The shape above, with a name on at least one side."""
+    if not isinstance(entry, dict) or any(side not in entry for side in SIDES):
+        return False
+    found = [entry[side] for side in SIDES if entry[side] is not None]
+    similarity = entry.get("similarity")
+    return (bool(found) and all(isinstance(side, dict) and isinstance(side.get("name"), str) for side in found)
+            and isinstance(similarity, (int, float)) and not isinstance(similarity, bool) and isinstance(entry.get("type"), str))
 
 
-def entry_unmatched(entry: dict) -> bool:
-    return any(isinstance(entry.get(key), str) and entry[key].lower() in UNMATCHED_STATES for key in STATE_KEYS)
+def entries_of(entries: list, function: str) -> list:
+    """The entries of one function by its name in either file; without an exact hit also behind rizin's prefix (sym.helper)."""
+    exact = [entry for entry in entries if function in function_names(entry)]
+    return exact or [entry for entry in entries if any(name and name.endswith("." + function) for name in function_names(entry))]
 
 
-def judge_function_entries(entries: list) -> tuple[bool | None, str]:
-    """True when every pair scores 1.0 and nothing is unmatched; None when an entry is not understood."""
+def judge_function_entries(entries: list) -> tuple[bool, str]:
+    """True when every function exists in both files and matches in full."""
     differences = []
     for entry in entries:
-        label = next((entry[key] for key in NAME_KEYS if isinstance(entry.get(key), str)), "?")
-        score = entry_score(entry)
-        if entry_unmatched(entry):
-            differences.append(f"{label}: unmatched")
-        elif score is None:
-            return None, f"rz-diff JSON entry not understood (no similarity score): {json.dumps(entry)[:200]}"
-        elif score != 1.0:
-            differences.append(f"{label}: similarity {score:g}")
+        original, rebuilt = function_names(entry)
+        if original is None or rebuilt is None:
+            differences.append(f"{original or rebuilt}: only in the {'original' if rebuilt is None else 'rebuilt file'}")
+        elif entry["similarity"] != 1 or entry["type"] != FULL_MATCH:
+            label = original if original == rebuilt else f"{original} -> {rebuilt}"
+            differences.append(f"{label}: similarity {entry['similarity']:g}")
     if differences:
         return False, "\n".join(differences)
-    return True, f"all {len(entries)} functions match (similarity 1.0)"
+    return True, f"{len(entries)} function(s) match (similarity 1.0)"
 
 
 def compare_functions(original: str, rebuilt: str, function: str | None) -> tuple[bool | None, str]:
@@ -482,15 +472,16 @@ def compare_functions(original: str, rebuilt: str, function: str | None) -> tupl
     if done.returncode != 0:
         return None, f"rz-diff failed (exit {done.returncode}): {((done.stdout or '') + (done.stderr or ''))[:300]}"
     try:
-        entries = function_entries(json.loads(done.stdout))
+        entries = json.loads(done.stdout)
     except ValueError:
         entries = None
-    if entries is None:
+    if not isinstance(entries, list) or not entries or not all(is_function_entry(entry) for entry in entries):
         return None, f"rz-diff JSON output not understood: {(done.stdout or '')[:300]}"
     if function:
-        entries = [entry for entry in entries if function in [value for value in entry.values() if isinstance(value, str)]]
+        entries = entries_of(entries, function)
         if not entries:
-            return False, f"function {function} not listed in the rz-diff output of the two files"
+            return None, (f"function {function} is not in the rz-diff list, so it was not compared (rizin leaves out main "
+                          "and entry0; diff two Ghidra exports as text instead)")
     return judge_function_entries(entries)
 
 

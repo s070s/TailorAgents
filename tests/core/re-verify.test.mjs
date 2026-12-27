@@ -283,6 +283,21 @@ function makeFakeRzDiff(dir, { output, code = 0 }) {
   return { PATH: bin + path.delimiter + process.env.PATH };
 }
 
+// What rz-diff of rizin 0.8.1 printed for two small C programs (rz-diff -j -t functions a b), one entry per line. Its list
+// leaves out main and entry0.
+const REAL_RZ_DIFF_OUTPUT = `[${[
+  '{"similarity":0.900000,"type":"PARTIAL","original":{"name":"sym.imp.printf","addr":4176,"size":10},"modified":{"name":"sym.imp.printf","addr":4208,"size":10}}',
+  '{"similarity":1.000000,"type":"COMPLETE","original":{"name":"sym.deregister_tm_clones","addr":4240,"size":34},"modified":{"name":"sym.deregister_tm_clones","addr":4240,"size":34}}',
+  '{"similarity":0.680000,"type":"PARTIAL","original":{"name":"sym.helper","addr":4425,"size":56},"modified":{"name":"sym.helper","addr":4457,"size":75}}',
+  '{"similarity":0.395062,"type":"UNLIKE","original":{"name":"sym.only_a","addr":4481,"size":61},"modified":{"name":"sym.only_b","addr":4532,"size":81}}',
+  '{"similarity":0.000000,"type":"UNLIKE","original":null,"modified":{"name":"sym.imp.puts","addr":4192,"size":10}}',
+].join(',')}]\n`;
+const rzFunction = (name) => ({ name, addr: 4096, size: 10 });
+const rzPair = (original, modified, similarity) => ({
+  similarity, type: similarity >= 1 ? 'COMPLETE' : similarity >= 0.5 ? 'PARTIAL' : 'UNLIKE',
+  original: original && rzFunction(original), modified: modified && rzFunction(modified),
+});
+
 test('parity funcs: rz-diff exit 0 is not a match; only all similarities 1.0 match', { skip: SKIP_REASON }, () => {
   const dir = makeTempDir();
   const first = writeFile(dir, 'a.bin', 'a');
@@ -290,23 +305,40 @@ test('parity funcs: rz-diff exit 0 is not a match; only all similarities 1.0 mat
   let counter = 0;
   const run = (output, extra = [], code = 0) => runScript(PARITY_SCRIPT, ['funcs', first, second, ...extra],
     { env: makeFakeRzDiff(path.join(dir, `fake-${counter++}`), { output, code }) });
-  const differing = JSON.stringify([{ name: 'main', similarity: 1.0 }, { name: 'helper', similarity: 0.5 }]);
-  const differs = run(differing);
-  assert.equal(differs.code, EXIT_DIFFERENT, differs.stdout + differs.stderr);
-  assert.match(differs.stdout, /helper: similarity 0\.5/);
-  assert.equal(run(JSON.stringify([{ name: 'main', similarity: 1.0 }, { name: 'extra', type: 'new' }])).code, EXIT_DIFFERENT);
-  const same = JSON.stringify([{ name: 'main', similarity: 1.0 }, { name: 'helper', similarity: 1 }]);
+  const only = (name) => ['--function', name];
+
+  const real = run(REAL_RZ_DIFF_OUTPUT);
+  assert.equal(real.code, EXIT_DIFFERENT, real.stdout + real.stderr);
+  assert.match(real.stdout, /^sym\.helper: similarity 0\.68$/m);
+  assert.match(real.stdout, /^sym\.only_a -> sym\.only_b: similarity 0\.395062$/m);
+  assert.match(real.stdout, /^sym\.imp\.puts: only in the rebuilt file$/m);
+  assert.doesNotMatch(real.stdout, /deregister/);
+  assert.equal(run(REAL_RZ_DIFF_OUTPUT, only('sym.deregister_tm_clones')).code, EXIT_MATCH);
+  // a name without the prefix rizin gives it, and the name of either side
+  assert.equal(run(REAL_RZ_DIFF_OUTPUT, only('deregister_tm_clones')).code, EXIT_MATCH);
+  assert.match(run(REAL_RZ_DIFF_OUTPUT, only('helper')).stdout, /^sym\.helper: similarity 0\.68\n$/);
+  for (const name of ['only_a', 'sym.only_b', 'puts']) assert.equal(run(REAL_RZ_DIFF_OUTPUT, only(name)).code, EXIT_DIFFERENT, name);
+  // a function rz-diff does not list was not compared
+  const unlisted = run(REAL_RZ_DIFF_OUTPUT, only('main'));
+  assert.equal(unlisted.code, EXIT_CANNOT, unlisted.stdout);
+  assert.match(unlisted.stdout, /main is not in the rz-diff list/);
+
+  const same = JSON.stringify([rzPair('main', 'main', 1), rzPair('helper', 'helper', 1)]);
   assert.equal(run(same).code, EXIT_MATCH);
-  assert.equal(run(differing, ['--function', 'main']).code, EXIT_MATCH);
-  assert.equal(run(differing, ['--function', 'helper']).code, EXIT_DIFFERENT);
-  assert.equal(run(differing, ['--function', 'nope']).code, EXIT_DIFFERENT);
+  assert.equal(run(same, only('main')).code, EXIT_MATCH);
+  const gone = run(JSON.stringify([rzPair('main', 'main', 1), rzPair('extra', null, 0)]));
+  assert.equal(gone.code, EXIT_DIFFERENT);
+  assert.match(gone.stdout, /^extra: only in the original$/m);
+  // 0.9999999 prints as 1.000000; the type still says that it is no full match
+  assert.equal(run(JSON.stringify([{ ...rzPair('main', 'main', 1), type: 'PARTIAL' }])).code, EXIT_DIFFERENT);
   assert.equal(run('not json').code, EXIT_CANNOT);
   assert.equal(run('{"something":"else"}').code, EXIT_CANNOT);
   assert.equal(run('[{"name":"main"}]').code, EXIT_CANNOT);
+  assert.equal(run('[{"name":"main","similarity":1}]').code, EXIT_CANNOT);
   assert.equal(run('[]').code, EXIT_CANNOT);
   assert.equal(run(same, [], 1).code, EXIT_CANNOT);
-  // an object with another non-empty list may hide unmatched functions: cannot check, never a match
-  assert.equal(run(JSON.stringify({ functions: [{ name: 'main', similarity: 1 }], added: [{ name: 'x' }] })).code, EXIT_CANNOT);
+  // an object with a list may hide unmatched functions: cannot check, never a match
+  assert.equal(run(JSON.stringify({ functions: [rzPair('main', 'main', 1)], added: [rzPair(null, 'x', 0)] })).code, EXIT_CANNOT);
 });
 
 test('parity run: a case file or output name that leaves the work folder is refused; work folders live under <temp>/claude/re', { skip: SKIP_REASON || !PYTHON_CASES_AVAILABLE && 'no python on PATH for the cases' }, () => {
