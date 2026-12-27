@@ -116,7 +116,7 @@ After `git pull`, run the same install command again. It is safe over an existin
 
 Codex only: where winget gives Codex no `codex` command (no Developer Mode, so no symbolic link), the installer puts a `codex.exe` hard link beside the program. Run the install again after each `winget upgrade OpenAI.Codex` to renew it.
 
-Codex only: hooks that are new or changed do not run until you approve them, and Codex says nothing about it. When the installer prints `not trusted yet: the guard hooks ...` or `not confirmed: Codex trust of the guard hooks ...`, start `codex`, run `/hooks` and approve them again; until then commands and edits run without the changed guard. A later install that changes nothing does not print it again: if you are not sure that you approved them, look at `/hooks`, which lists the hooks that are new or changed.
+Codex only: hooks that are new or changed do not run until you approve them, and Codex says nothing about it. When the installer prints `not trusted yet: the guard hooks ...` or `not confirmed: Codex trust of the guard hooks ...`, start `codex`, run `/hooks` and approve them again; until then commands and edits run without the changed guard. A later install that changes nothing does not print `not confirmed` again: if you are not sure that you approved them, look at `/hooks`, which lists the hooks that are new or changed.
 
 ## 4. Remove
 
