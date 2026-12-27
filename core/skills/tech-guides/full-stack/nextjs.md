@@ -22,13 +22,16 @@ Applies to: Next.js 16 App Router (docs pages dated Aug-Oct 2026), React 19.2 fe
 - With Cache Components, data that must be fresh per request is not cached: render it inside `<Suspense>` with a fallback, and the fallback ships in the static shell. [Caching][caching]
 - With Cache Components, runtime data (`cookies`, `headers`, `searchParams`, dynamic `params`) must be read inside a `<Suspense>` boundary or the dev overlay reports a blocking route. [Caching][caching]
 - With Cache Components, extract runtime values (cookie, header, `searchParams`) outside the cached function and pass them as arguments, which makes them part of the cache key; `'use cache: private'` is the variant that reads them directly and caches in the browser only. [Caching][caching]
-- With Cache Components, `Math.random()`, `Date.now()` and `crypto.randomUUID()` need explicit handling: `await connection()` inside `<Suspense>` for a per-request value, or cache the result to share one value. [Caching][caching]
+- With Cache Components, `Math.random()`, `Date.now()` and `crypto.randomUUID()` need explicit handling: `await io()` (from `next/cache`, 16.3+) inside `<Suspense>` for a per-request value, or cache the result to share one value. [Caching][caching]
+- With Cache Components, use `await connection()` before 16.3 or where the code must wait for a real user request; inside `'use cache'` it throws, while `io()` resolves at once. [io](https://nextjs.org/docs/app/api-reference/functions/io)
 - With Cache Components, by default a cached result lives in a per-instance in-memory store that is ephemeral on serverless; `'use cache: remote'` stores entries in the remote handler the platform or `cacheHandlers` config provides. [Caching][caching]
-- With Cache Components, cache entries are scoped to one deployment (the key includes the build id); a new deploy starts with an empty cache. [Caching][caching]
+- With Cache Components, a new deploy starts with an empty in-memory store, but entries in a durable handler (`'use cache: remote'`, or a `cacheHandlers` entry for plain `'use cache'`) are reused after a deploy while the function code, the Next.js version and the env variables it reads are unchanged; clear them with a tag, not with a redeploy. [use cache: remote][use-cache-remote]
+- With Cache Components, the key includes the build id, so no entry outlives the deploy, in webpack builds and when the cached code reads `process.env` dynamically. [use cache: remote][use-cache-remote]
 - `revalidateTag(tag)` with one argument is deprecated in 16 and a TypeScript error; pass a profile (`revalidateTag('posts', 'max')`) for stale-while-revalidate. [Upgrade to 16][upgrade-to-16]
 - `updateTag(tag)` (Server Actions only) expires and refreshes in the same request for read-your-writes; `refresh()` refreshes the client router but does not revalidate tagged data. [Upgrade to 16][upgrade-to-16]
 - `cacheLife` and `cacheTag` are stable in 16: import them without the `unstable_` prefix. [Upgrade to 16][upgrade-to-16]
 - `experimental.dynamicIO`, `experimental.useCache` and `experimental_ppr` are removed; use top-level `cacheComponents`. Enabling it is not a rename and can surface build errors for uncached data outside `<Suspense>`. [Upgrade to 16][upgrade-to-16]
+- Set `partialPrefetching` (16.3+) explicitly next to `cacheComponents`: unset it logs a warning, and without `cacheComponents` it throws at config validation. [partialPrefetching](https://nextjs.org/docs/app/api-reference/config/next-config-js/partialPrefetching)
 - `redirect()` throws a framework control-flow exception, so code after it never runs: call `revalidatePath`/`revalidateTag` before it. [Mutating data][mutating-data]
 - Setting or deleting a cookie in a Server Action re-renders the current page and layouts so the UI reflects it. [Mutating data][mutating-data]
 - Never mutate during render (set cookies, revalidate, log out); Next.js blocks cookie setting and revalidation in render, use Server Actions. [Data security][data-security]
@@ -107,7 +110,7 @@ Applies to: Next.js 16 App Router (docs pages dated Aug-Oct 2026), React 19.2 fe
 | `middleware.ts` in a new 16 project | `proxy.ts` / `proxy()` | Deprecated name |
 | `process.env[name]` for public variables | Literal `process.env.NEXT_PUBLIC_X` | Not inlined otherwise |
 | Reading `cookies()` at the page root of a prerenderable route | Read inside a Suspense child | Keeps the static shell (Cache Components) |
-| `Math.random()` in a cached component | `connection()` + Suspense, or cache on purpose | Cache Components flags it (Cache Components) |
+| `Math.random()` in a prerendered component | `io()` (16.3+) or `connection()` + Suspense, or cache on purpose | Cache Components flags it (Cache Components) |
 | `<img>` for content images | `next/image` | Sizing, formats, layout shift |
 | `images.domains` | `images.remotePatterns` | Deprecated, less strict |
 | Fetching the same record in `generateMetadata` and the page | `React.cache` loader | Duplicate queries |
@@ -141,6 +144,7 @@ Applies to: Next.js 16 App Router (docs pages dated Aug-Oct 2026), React 19.2 fe
 [upgrade-to-16]: https://nextjs.org/docs/app/guides/upgrading/version-16
 [proxy-js]: https://nextjs.org/docs/app/api-reference/file-conventions/proxy
 [caching]: https://nextjs.org/docs/app/getting-started/caching
+[use-cache-remote]: https://nextjs.org/docs/app/api-reference/directives/use-cache-remote#persistence-across-deploys
 [mutating-data]: https://nextjs.org/docs/app/getting-started/mutating-data
 [data-security]: https://nextjs.org/docs/app/guides/data-security
 [route-js]: https://nextjs.org/docs/app/api-reference/file-conventions/route

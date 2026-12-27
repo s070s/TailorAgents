@@ -293,4 +293,13 @@ describeEachClient(ALL_CLIENTS, target => {
       assert.ok(rule?.includes(securityLink), `${file}: ${start}`);
     }
   });
+
+  test('tech-guides: nextjs.md says which cache entries survive a deploy, and knows io() and partialPrefetching of 16.3', () => {
+    const text = readGuide(path.join('full-stack', 'nextjs.md'));
+    assert.doesNotMatch(text, /cache entries are scoped to one deployment/);
+    assert.match(text, /durable handler[^\n]*reused after a deploy/);
+    assert.match(text, /build id[^\n]*webpack builds[^\n]*`process\.env` dynamically/);
+    assert.match(text, /`crypto\.randomUUID\(\)`[^\n]*`await io\(\)`[^\n]*16\.3/);
+    assert.match(text, /`partialPrefetching`[^\n]*16\.3[^\n]*logs a warning/);
+  });
 });
