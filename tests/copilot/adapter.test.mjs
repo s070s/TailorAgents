@@ -18,6 +18,7 @@ import { pathToFileURL } from 'node:url';
 import { REPO_DIR, renderTo } from '../../tools/render.mjs';
 import { readShellPolicy } from '../../tools/generators.mjs';
 import { configSecretCases, credentialPathCases, fillPlaceholders, foreignRootCases, guardFileCases, loadCases, placeholderValues } from '../core/pre-bash-cases.mjs';
+import { NOT_BARE_FORMS, STILL_BARE_FORMS } from '../support/bare-interpreter-cases.mjs';
 
 const SCRATCH_DIR = path.join(process.env.AGENTS_TEST_SCRATCH_DIR || path.join(os.tmpdir(), 'claude'),
   `test-copilot-${crypto.randomBytes(6).toString('hex')}`);
@@ -213,6 +214,11 @@ test('keystrokeRefusalOf refuses a line left without Enter, keys that are no tex
   assert.equal(adapter.keystrokeRefusalOf({ input: ['git', 'push'] }), adapter.UNREADABLE_KEYS_REFUSAL);
   assert.equal(adapter.keystrokeRefusalOf({ input: 'x{tab}{enter}' }), adapter.LINE_EDIT_REFUSAL);
   assert.equal(adapter.shellTextOf('write_powershell', { input: 'git pu' }), null);
+});
+
+test('bareInterpreterOf lets a pipe over two lines, a quoted list entry and a script with its own -i run', () => {
+  for (const command of NOT_BARE_FORMS) assert.equal(adapter.bareInterpreterOf(command), null, JSON.stringify(command));
+  for (const command of STILL_BARE_FORMS) assert.ok(adapter.bareInterpreterOf(command), JSON.stringify(command));
 });
 
 test('bareInterpreterOf finds an interpreter started bare (only interactive flags), and nothing else', () => {

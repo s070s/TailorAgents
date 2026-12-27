@@ -12,12 +12,32 @@ const INTERACTIVE_FLAGS = new Set(['-i', '-q', '-noprofile', '-nop', '-nologo', 
   '-login', '--login', '/k', '/q', '-']);
 // python's own flags, case-sensitive (node's -e runs code, python's -E only ignores the environment, -I only isolates)
 const INTERACTIVE_FLAGS_CASED = new Set(['-u', '-B', '-E', '-I']);
-// the py launcher's version flag: py -3, py -3.12
-const LAUNCHER_VERSION_FLAG = /^-\d(\.\d+)?$/;
-// flags that keep the interpreter reading input whatever else is on the command line; only PowerShell reads them in any
-// letter case (python's -I and ruby's -I are other flags than -i)
+// the py launcher's version flag: py -3, py -3.12 (py -0 lists the installed versions and ends)
+const LAUNCHER_VERSION_FLAG = /^-[1-9](\.\d+)?$/;
+// flags of the interpreter itself that keep it reading input although it got a script or code; only PowerShell reads them
+// in any letter case (python's -I is another flag than -i)
 const KEEP_OPEN_FLAGS = new Set(['-i', '-noexit', '-interactive', '--interactive']);
-const ANY_CASE_FLAG_PROGRAMS = new Set(['pwsh', 'powershell']);
+const POWERSHELL_PROGRAMS = new Set(['pwsh', 'powershell']);
+// ruby -i edits its files in place
+const NO_KEEP_OPEN_PROGRAMS = new Set(['ruby']);
+// bash -i -c "ls" ends after the command
+const POSIX_SHELLS = new Set(['bash', 'sh']);
+const POSIX_CODE_FLAG = /^-[a-zA-Z]*c$/;
+// what follows -File or -Command goes to the script; every PowerShell flag but these switches takes a value
+const POWERSHELL_SCRIPT_FLAG = /^-(?:f|file|c|command|cwa|commandwithargs)$/i;
+const POWERSHELL_SWITCHES = new Set(['-noexit', '-interactive', '-i', '-noninteractive', '-noni', '-noprofile', '-nop', '-nologo', '-nol',
+  '-noprofileloadtime', '-login', '-l', '-mta', '-sta']);
+// flags after whose value the interpreter still reads flags of its own (node -e 1 -i opens a prompt)
+const OPTION_VALUE_FLAGS = {
+  python: /^-[XW]$/,
+  node: /^(?:-e|--eval|-p|-pe|--print|-r|--require|--import|--loader|--experimental-loader|-C|--conditions)$/,
+  lua: /^-[el]$/,
+  ipython: /^(?:-c|--profile)$/,
+  bash: /^(?:--rcfile|--init-file|-[oO])$/,
+  sh: /^-[oO]$/,
+};
+// programs that read their flags after a file name too
+const LATE_FLAG_PROGRAMS = new Set(['sqlite3']);
 // flags whose value (the next word, or glued to the flag) is no script: python's -X and -W, ruby's -I
 const VALUE_FLAGS = { python: /^-[XW]/, ruby: /^-I/ };
 // a remote or WSL shell with no command of its own: the flags that take a value, so the value is no command
@@ -53,18 +73,32 @@ function hereStringClosingIndex(text, openerIndex) {
 // Every command of the script counts (one per line, and per ; && || outside quotes): a REPL started after another
 // command, or with a trailing ;, reads input just the same.
 function bareInterpreterOf(command) {
-  for (const segment of commandSegments(String(command))) {
-    const bareProgram = bareStartOf(segment);
+  for (const words of commandsOf(String(command))) {
+    const bareProgram = bareStartOf(words);
     if (bareProgram) return bareProgram;
   }
   return null;
 }
 
-// The commands of a script: split at a line break, ; && and || outside quotes (a backtick escapes the next character).
-function commandSegments(script) {
-  const segments = [];
-  let current = '';
+// The commands of a script, each as its list of words: split at a line break, ; && and || outside quotes (a backtick
+// escapes the next character, a line break too). A line break after a | ends no command: the next line reads the pipe.
+// Words keep their quotes.
+function commandsOf(script) {
+  const commands = [];
+  let words = [];
+  let word = '';
   let quote = '';
+  let afterPipe = false;
+  const endWord = () => {
+    if (word) words.push(word);
+    word = '';
+  };
+  const endCommand = () => {
+    endWord();
+    commands.push(words);
+    words = [];
+    afterPipe = false;
+  };
   for (let index = 0; index < script.length; index += 1) {
     const char = script[index];
     const closingIndex = quote === '' && char === '@' && (script[index + 1] === "'" || script[index + 1] === '"')
@@ -72,45 +106,83 @@ function commandSegments(script) {
     if (closingIndex !== null) {
       // a here-string is one literal block: its lines and quotes belong to the current command
       const blockEnd = closingIndex === -1 ? script.length : closingIndex + 1;
-      current += script.slice(index, blockEnd);
+      word += script.slice(index, blockEnd);
+      afterPipe = false;
       index = blockEnd - 1;
+    } else if (quote === '' && /^`\r?\n/.test(script.slice(index, index + 3))) {
+      endWord();
+      index += script[index + 1] === '\r' ? 2 : 1;
     } else if (char === '`' && quote !== "'") {
-      current += script.slice(index, index + 2);
+      word += script.slice(index, index + 2);
+      afterPipe = false;
       index += 1;
-    } else if (quote === '' && (char === '\n' || char === '\r' || char === ';' || script.startsWith('&&', index) || script.startsWith('||', index))) {
-      segments.push(current);
-      current = '';
-      if (char === '&' || char === '|') index += 1;
+    } else if (quote === '' && (char === ';' || script.startsWith('&&', index) || script.startsWith('||', index))) {
+      endCommand();
+      if (char !== ';') index += 1;
+    } else if (quote === '' && (char === '\n' || char === '\r') && !afterPipe) {
+      endCommand();
+    } else if (quote === '' && /\s/.test(char)) {
+      endWord();
     } else {
       if (quote === '' && (char === "'" || char === '"')) quote = char;
       else if (char === quote) quote = '';
-      current += char;
+      word += char;
+      afterPipe = quote === '' && char === '|';
     }
   }
-  segments.push(current);
-  return segments;
+  endCommand();
+  return commands;
 }
 
 // The program of one command when it starts bare, else null.
-function bareStartOf(command) {
-  const words = command.trim().split(/\s+/);
-  if (words[0] === '&') words.shift();
-  const programWord = (words.shift() || '').replace(/^["']|["']$/g, '');
+function bareStartOf(commandWords) {
+  const words = [...commandWords];
+  const called = words[0] === '&';
+  if (called) words.shift();
+  const firstWord = words.shift() || '';
+  // without the call operator a quoted word is a string (an entry of a list), no command
+  if (!called && /^["']/.test(firstWord)) return null;
+  const programWord = firstWord.replace(/^["']|["']$/g, '');
   const program = programWord.split(/[\\/]/).pop().toLowerCase().replace(PROGRAM_EXTENSION, '');
   if (!BARE_INTERPRETERS.has(program) && !PYTHON_VERSIONED.test(program)) return null;
   if (ALWAYS_INTERACTIVE.has(program)) return programWord;
   if (REMOTE_VALUE_FLAGS[program]) return hasNoRemoteCommand(program, words) ? programWord : null;
+  const family = program === 'py' || PYTHON_VERSIONED.test(program) ? 'python' : program;
+  if (staysOpen(family, words)) return programWord;
   const flags = [];
-  const valueFlags = VALUE_FLAGS[program === 'py' || PYTHON_VERSIONED.test(program) ? 'python' : program];
+  const valueFlags = VALUE_FLAGS[family];
   for (let index = 0; index < words.length; index += 1) {
     // -ExecutionPolicy <value> only sets a policy
     if (['-executionpolicy', '-ep'].includes(words[index].toLowerCase())) index += 1;
     else if (valueFlags && valueFlags.test(words[index])) index += words[index].length === 2 ? 1 : 0;
     else flags.push(words[index]);
   }
-  const anyCase = ANY_CASE_FLAG_PROGRAMS.has(program);
-  if (flags.some(word => KEEP_OPEN_FLAGS.has(anyCase ? word.toLowerCase() : word))) return programWord;
   return flags.every(isInteractiveFlag) ? programWord : null;
+}
+
+// Whether a flag of the interpreter itself keeps it reading input after its script or code (python -i x.py).
+function staysOpen(family, words) {
+  if (NO_KEEP_OPEN_PROGRAMS.has(family)) return false;
+  const flags = ownFlagsOf(family, words);
+  if (POSIX_SHELLS.has(family) && flags.some(flag => POSIX_CODE_FLAG.test(flag))) return false;
+  const anyCase = POWERSHELL_PROGRAMS.has(family);
+  return flags.some(flag => KEEP_OPEN_FLAGS.has(anyCase ? flag.toLowerCase() : flag));
+}
+
+// The flags the interpreter reads itself: those before its script, code or module, whose own flags come after it
+// (python tool.py -i in.csv).
+function ownFlagsOf(family, words) {
+  if (LATE_FLAG_PROGRAMS.has(family)) return words;
+  const powerShell = POWERSHELL_PROGRAMS.has(family);
+  const flags = [];
+  for (let index = 0; index < words.length && words[index].startsWith('-'); index += 1) {
+    const flag = words[index];
+    if (powerShell && POWERSHELL_SCRIPT_FLAG.test(flag)) break;
+    flags.push(flag);
+    const takesValue = powerShell ? !POWERSHELL_SWITCHES.has(flag.toLowerCase()) : OPTION_VALUE_FLAGS[family]?.test(flag);
+    if (takesValue) index += 1;
+  }
+  return flags;
 }
 
 const isInteractiveFlag = word => INTERACTIVE_FLAGS.has(word.toLowerCase()) || INTERACTIVE_FLAGS_CASED.has(word) || LAUNCHER_VERSION_FLAG.test(word);
@@ -128,8 +200,8 @@ function sshFlagLetters(word, valueFlags) {
 }
 
 // ssh or wsl with a host or distribution and no command to run: it opens a shell that reads later input. Flags and
-// their values are skipped; wsl may name the home folder (~). ssh -f goes to the background and opens no shell, nor does
-// ssh -T unless a later -t asks for a terminal again.
+// their values are skipped; wsl may name the home folder (~). ssh -f goes to the background and -N runs no command, so
+// neither opens a shell, nor does ssh -T unless a later -t asks for a terminal again.
 function hasNoRemoteCommand(program, words) {
   const valueFlags = REMOTE_VALUE_FLAGS[program];
   const rest = [];
@@ -139,7 +211,7 @@ function hasNoRemoteCommand(program, words) {
     const flag = program === 'ssh' ? words[index] : words[index].toLowerCase();
     if (program === 'ssh') {
       const letters = sshFlagLetters(words[index], valueFlags);
-      if (letters.includes('f')) return false;
+      if (letters.includes('f') || letters.includes('N')) return false;
       for (const letter of letters) if (SSH_TERMINAL_LETTERS.has(letter)) terminalLetter = letter;
     }
     if (valueFlags.has(flag)) index += 1;

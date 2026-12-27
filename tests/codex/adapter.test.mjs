@@ -17,6 +17,7 @@ import { pathToFileURL } from 'node:url';
 import { REPO_DIR, renderTo } from '../../tools/render.mjs';
 import { readShellPolicy } from '../../tools/generators.mjs';
 import { fillPlaceholders, foreignRootCases, guardFileCases, loadCases, placeholderValues } from '../core/pre-bash-cases.mjs';
+import { NOT_BARE_FORMS, STILL_BARE_FORMS } from '../support/bare-interpreter-cases.mjs';
 
 const SCRATCH_DIR = path.join(process.env.AGENTS_TEST_SCRATCH_DIR || path.join(os.tmpdir(), 'claude'),
   `test-codex-${crypto.randomBytes(6).toString('hex')}`);
@@ -578,6 +579,11 @@ test('pre-tool refuses an interpreter started bare without a tty field, and lets
   assertDenied(preTool('Bash', { command: `${patchCall}\npython` }), 'started bare goes on reading input itself');
   // no approval either: Codex's own prompt stays
   assertAllowed(permissionRequest('Bash', { command: 'pwsh' }));
+});
+
+test('pre-tool lets a pipe over two lines, a quoted list entry and a script with its own -i run, and refuses their bare neighbours', () => {
+  for (const command of NOT_BARE_FORMS) assertAllowed(preTool('Bash', { command }));
+  for (const command of STILL_BARE_FORMS) assertDenied(preTool('Bash', { command }), 'started bare goes on reading input itself');
 });
 
 // write_stdin text under input (not chars) was never read: git push went into a running shell unchecked.
