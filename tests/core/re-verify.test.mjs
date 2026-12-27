@@ -821,3 +821,46 @@ test('re_workspace init: a target name outside the code page of the PC does not 
   assert.match(result.stdout, /^target \u03c0\u03b1\u03b9\u03c7\u03bd\u03af\u03b4\u03b9\.exe sha256 /m);
   assert.match(result.stdout, /^scratch /m);
 });
+
+// ---- audit 4, low severity: rows that cannot be written or lose their text, links to folders and unreadable folders -----
+
+// A repo with one parity file, and a run of `parity.py bytes` on two equal files that records a row there.
+function makeParityFixture() {
+  const dir = makeTempDir();
+  const repo = path.join(dir, 'repo');
+  const parityFile = path.join(repo, '.agents', 'project', 're', 'PARITY.md');
+  fs.mkdirSync(path.dirname(parityFile), { recursive: true });
+  const file = writeFile(dir, 'a.bin', 'abc');
+  const record = (...extra) => runScript(PARITY_SCRIPT, ['bytes', file, file, '--parity', 'FR-1', '--repo', repo, ...extra]);
+  return { parityFile, record };
+}
+
+test('parity --parity: a row that cannot be written ends with exit 2 and a reason, not as a difference (R4-SKREB-06)', { skip: SKIP_REASON }, () => {
+  const encoded = makeParityFixture();
+  fs.writeFileSync(encoded.parityFile, Buffer.from([0x23, 0x20, 0xe4, 0x0a]));
+  const folder = makeParityFixture();
+  fs.mkdirSync(folder.parityFile);
+  for (const { record } of [encoded, folder]) {
+    const result = record();
+    assert.equal(result.code, EXIT_CANNOT, result.stdout + result.stderr);
+    assert.match(result.stderr, /^not recorded: .+\r?\n$/);
+  }
+  assert.deepEqual([...fs.readFileSync(encoded.parityFile)], [0x23, 0x20, 0xe4, 0x0a]);
+});
+
+test('parity --parity: a rerun without --item keeps the text of the row (R4-SKREB-07)', { skip: SKIP_REASON }, () => {
+  const { parityFile, record } = makeParityFixture();
+  const row = () => fs.readFileSync(parityFile, 'utf8').split('\n').filter(line => line.startsWith('| FR-1 |')).join('\n');
+  record('--item', 'header | C:\\dump\\ rule', '--status', 'red', '--evidence', 'first');
+  assert.equal(row(), '| FR-1 | header \\| C:\\dump\\ rule | red | first |');
+  for (const evidence of ['second', 'third']) {
+    assert.equal(record('--evidence', evidence).code, EXIT_MATCH);
+    assert.equal(row(), `| FR-1 | header \\| C:\\dump\\ rule | green | ${evidence} |`);
+  }
+  record('--item', 'new text', '--evidence', 'fourth');
+  assert.equal(row(), '| FR-1 | new text | green | fourth |');
+  // a row without a text gets the command, as a new row does
+  fs.writeFileSync(parityFile, '| FR-1 |  | red | |\n');
+  record('--evidence', 'fifth');
+  assert.equal(row(), '| FR-1 | bytes | green | fifth |');
+});

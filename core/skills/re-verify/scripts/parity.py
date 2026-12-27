@@ -73,6 +73,7 @@ PARITY_HEADER = (
     "| id | item | status | evidence |\n"
     "|---|---|---|---|\n"
 )
+CELL_END_RE = re.compile(r"(?<!\\)\|")                       # cell() escapes a | inside a cell
 NUMBER_RE = re.compile(r"[-+]?(?:\d+\.\d*|\.\d+|\d+)(?:[eE][-+]?\d+)?")
 
 
@@ -577,31 +578,35 @@ def replace_text(path: str, text: str) -> None:
             os.unlink(draft)
 
 
-def record_row(repo: str, row_id: str, item: str, status: str, evidence: str) -> str:
+def record_row(repo: str, row_id: str, item: str | None, command: str, status: str, evidence: str) -> str:
     path = os.path.join(repo, PARITY_RELATIVE_PATH)
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with file_lock(path):
-        write_row(path, row_id, item, status, evidence)
+        write_row(path, row_id, item, command, status, evidence)
     return path
 
 
-def write_row(path: str, row_id: str, item: str, status: str, evidence: str) -> None:
+def write_row(path: str, row_id: str, item: str | None, command: str, status: str, evidence: str) -> None:
+    """Replace or add the row of the id. Without an item the row keeps its text, and a row without one gets the command."""
     text = PARITY_HEADER
     if os.path.isfile(path):
         with open(path, encoding="utf-8", newline="") as handle:
             text = handle.read()
     newline = "\r\n" if "\r\n" in text else "\n"
     lines = text.replace("\r\n", "\n").split("\n")
-    new_row = f"| {cell(row_id)} | {cell(item)} | {status} | {cell(evidence)} |"
     prefix = f"| {cell(row_id)} |"
+
+    def new_row(old_item: str = "") -> str:
+        return f"{prefix} {cell(item or '') or old_item or command} | {status} | {cell(evidence)} |"
+
     for position, line in enumerate(lines):
         if line.startswith(prefix):
-            lines[position] = new_row
+            lines[position] = new_row(CELL_END_RE.split(line[len(prefix):])[0].strip())
             break
     else:
         while lines and lines[-1] == "":
             lines.pop()
-        lines.append(new_row)
+        lines.append(new_row())
         lines.append("")
     replace_text(path, newline.join(lines))
 
@@ -617,7 +622,7 @@ def main() -> int:
         for argument in arguments:
             command.add_argument(argument)
         command.add_argument("--parity", help="row id to write into .agents/project/re/PARITY.md")
-        command.add_argument("--item", help="what the row checks (default: the command)")
+        command.add_argument("--item", help="what the row checks (default: the text the row has, else the command)")
         command.add_argument("--status", choices=["green", "yellow", "red"])
         command.add_argument("--evidence", help="default: the command line")
         command.add_argument("--repo", default=".", help="repo root holding .agents/ (default: current folder)")
@@ -659,7 +664,7 @@ def main() -> int:
             return EXIT_DIFFERENT
         evidence = args.evidence or "parity.py " + " ".join(sys.argv[1:])
         try:
-            path = record_row(args.repo, args.parity, args.item or args.command, status, evidence)
+            path = record_row(args.repo, args.parity, args.item, args.command, status, evidence)
         except (OSError, ValueError) as error:
             print(f"not recorded: {error}", file=sys.stderr)
             return EXIT_CANNOT
