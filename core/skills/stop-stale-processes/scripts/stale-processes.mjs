@@ -1,7 +1,8 @@
 // Finds the processes agent sessions left running on this PC (closed sessions and open ones) and, when asked, stops
 // them by exact PID, children before parents, each only while its start time still matches.
 // Usage: node stale-processes.mjs [--stop] [--stop-ids <pid,pid>] [--min-age-minutes <n>]
-//   no option       lists only: STOP lines (sure leftovers) and ASK lines (unsure: the user decides)
+//   no option       lists only: STOP lines (sure leftovers) and ASK lines (unsure: the user decides), each ASK line with
+//                   an indented "below <pid>:" line for every process that stops with it
 //   --stop          stops every STOP process
 //   --stop-ids      stops the listed lines the user approved, by the PID that starts the line (an ASK line takes the
 //                   processes below it along); a PID that starts no current line is refused and nothing is stopped
@@ -335,10 +336,16 @@ function openSessionItems(context, processes, minAgeMs, claimedIds) {
   });
 }
 
-function processLine(verdict, processInfo, reason) {
+// name, age and CPU time of a process, why it is listed (when given) and its command line, secrets masked
+function processDetails(processInfo, reason) {
   const command = scan.redactCommandLine(String(processInfo.c || '')).slice(0, SHOWN_COMMAND_CHARS);
   const cpuSeconds = Math.round((Number(processInfo.k) || 0) / 1000);
-  return `${verdict.padEnd(4)}  ${processInfo.i}  ${processInfo.n}  age=${ageText(processInfo)}  cpu=${cpuSeconds} s  ${reason}  | ${command}`;
+  const shownReason = reason ? `${reason}  ` : '';
+  return `${processInfo.i}  ${processInfo.n}  age=${ageText(processInfo)}  cpu=${cpuSeconds} s  ${shownReason}| ${command}`;
+}
+
+function processLine(verdict, processInfo, reason) {
+  return `${verdict.padEnd(4)}  ${processDetails(processInfo, reason)}`;
 }
 
 function printItems(items) {
@@ -350,6 +357,7 @@ function printItems(items) {
   for (const item of items.filter(entry => entry.verdict === 'ASK').sort(byRootId)) {
     const belowCount = item.members.length - 1;
     console.log(processLine('ASK', item.root, belowCount > 0 ? `${item.reason} (+${belowCount} below)` : item.reason));
+    for (const member of item.members.slice(0, -1).reverse()) console.log(`      below ${item.root.i}: ${processDetails(member)}`);
   }
 }
 

@@ -340,15 +340,19 @@ describeEachClient(ALL_CLIENTS, target => {
   fullRunTest(target)('--stop-ids stops an approved ASK line with what is below it, and refuses a PID that starts no line', () => {
     writeState([
       processInfo(901, MISSING_PARENT, 'python.exe', HOUR_MS, { p: 'C:\\Python\\python.exe', c: 'python serve.py' }),
-      processInfo(902, 901, 'python.exe', HOUR_MS - 1000, { p: 'C:\\Python\\python.exe', c: 'python worker.py' }),
+      processInfo(902, 901, 'blender.exe', HOUR_MS - 1000, { p: 'C:\\Blender\\blender.exe', c: 'blender --background --api-key=abcdef' }),
+      processInfo(904, 902, 'python.exe', HOUR_MS - 2000, { p: 'C:\\Python\\python.exe', c: 'python worker.py' }),
       processInfo(903, MISSING_PARENT, 'node.exe', HOUR_MS, { p: NODE, c: 'node other.js' }),
     ]);
     const listed = runScript([]);
     assert.deepEqual(listedIds(listed.stdout, 'ASK'), [901, 903]);
-    assert.match(linesOf(listed.stdout, 'ASK')[0], /\(\+1 below\)/);
+    assert.match(linesOf(listed.stdout, 'ASK')[0], /\(\+2 below\)/);
+    // each program that stops with it is named, on lines that are no ASK line of their own
+    assert.match(listed.stdout, /^ +below 901: 902 {2}blender\.exe .*\| blender --background --api-key=\*\*\*$/m);
+    assert.match(listed.stdout, /^ +below 901: 904 {2}python\.exe .*\| python worker\.py$/m);
     const approved = runScript(['--stop-ids', '901']);
     assert.equal(approved.status, 0, approved.stderr);
-    assert.deepEqual(wouldStop(approved.stdout), [902, 901]);
+    assert.deepEqual(wouldStop(approved.stdout), [904, 902, 901]);
     // 902 is listed only below 901: approving it alone, or an unknown PID, stops nothing
     for (const id of ['902', '903,123456']) {
       const refused = runScript(['--stop-ids', id]);

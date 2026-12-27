@@ -20,12 +20,12 @@ The script decides; relay its lines, never widen them.
 - Never listed: Windows' own programs, the user's apps and tray tools, terminals, an open session's MCP servers, jobs younger than 2 h, and this run's own parent chain. The open-session part needs the client's shell-tool forms (`client.json` `shellToolForms`, `clientProcessNames`); a client without them gets the orphan part only.
 
 ## Steps
-1. List: `node "{{agents:skills-dir}}/stop-stale-processes/scripts/stale-processes.mjs"`. It prints one line per process: `STOP|ASK  <pid>  <name>  age  cpu  reason  | command` (secrets masked), then the counts. It takes about 15 s when open sessions have old jobs (CPU sample). Add `--min-age-minutes <n>` only when the user names another age.
+1. List: `node "{{agents:skills-dir}}/stop-stale-processes/scripts/stale-processes.mjs"`. It prints `STOP|ASK  <pid>  <name>  age  cpu  reason  | command` (secrets masked), then the counts: a STOP line for every process that would stop; an ASK line for the program to ask about, with an indented `below <pid>: <pid>  <name> ...` line for each process that stops with it. It takes about 15 s when open sessions have old jobs (CPU sample). Add `--min-age-minutes <n>` only when the user names another age.
 2. Stop the sure ones: run it again with `--stop`. Each process is stopped by its exact PID, children before parents, and only while its start time still matches the list (a reused PID is left alone). A line it prints:
    - `stopped <pid> <name>`: done;
    - `gone <pid> <name>`: it ended by itself;
    - `not stopped <pid> <name> (...)`: access denied or the PID changed hands (exit 1): report it, never retry with another tool or by name.
-3. ASK lines: show them to the user once, in plain words (what the program is, how old, why it is unsure, what stops with it), and ask which to stop; recommend per line. Nothing more is stopped without an answer.
+3. ASK lines: show them to the user once, in plain words (what the program is, how old, why it is unsure, which programs stop with it: its `below` lines), and ask which to stop; recommend per line. Nothing more is stopped without an answer.
 4. Approved lines: `--stop-ids <pid,pid>` with the PIDs that start them (it re-reads the list; a PID that no longer starts a line is refused with exit 2 and nothing is stopped: list again and ask again).
 5. Report: every stopped PID with its name and why, the ones that were gone or could not be stopped, and the ASK lines left running at the user's word.
 
