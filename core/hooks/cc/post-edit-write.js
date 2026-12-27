@@ -13,14 +13,21 @@ const POWERSHELL_EXTENSIONS = new Set(['.ps1', '.psm1', '.psd1']);
 const MAX_REPORT_LINES = 20;
 const TOOL_TIMEOUT_MS = 50000;
 const PRETTIER_CONFIGS = [/^\.prettierrc/, /^prettier\.config\./];
-const ESLINT_CONFIGS = [/^eslint\.config\./, /^\.eslintrc/];
-const BIOME_CONFIGS = [/^biome\.jsonc?$/];
+const ESLINT_FLAT_CONFIG = /^eslint\.config\./;
+const ESLINT_CONFIGS = [ESLINT_FLAT_CONFIG, /^\.eslintrc/];
+const BIOME_CONFIG = /^biome\.jsonc?$/;
 const RUFF_CONFIGS = [/^\.?ruff\.toml$/];
 
-function localBin(root, name) {
-  const base = path.join(root, 'node_modules', '.bin', name);
-  const candidates = process.platform === 'win32' ? [`${base}.cmd`, `${base}.exe`] : [base];
-  return candidates.find(candidate => fs.existsSync(candidate)) || null;
+// A project tool in the node_modules/.bin nearest to the file (`folders`: foldersUpwards), with the folder that holds
+// that node_modules; null when none has it.
+function localBin(folders, name) {
+  for (const folder of folders) {
+    const base = path.join(folder, 'node_modules', '.bin', name);
+    const candidates = process.platform === 'win32' ? [`${base}.cmd`, `${base}.exe`] : [base];
+    const executable = candidates.find(candidate => fs.existsSync(candidate));
+    if (executable) return { executable, folder };
+  }
+  return null;
 }
 
 // Per tool: the config file names, the package.json key that also configures it (null for none), and a pyproject.toml
@@ -28,7 +35,7 @@ function localBin(root, name) {
 const TOOL_CONFIGS = {
   prettier: { names: PRETTIER_CONFIGS, packageJsonKey: 'prettier', pyprojectTable: null },
   eslint: { names: ESLINT_CONFIGS, packageJsonKey: 'eslintConfig', pyprojectTable: null },
-  biome: { names: BIOME_CONFIGS, packageJsonKey: null, pyprojectTable: null },
+  biome: { names: [BIOME_CONFIG], packageJsonKey: null, pyprojectTable: null },
   ruff: { names: RUFF_CONFIGS, packageJsonKey: null, pyprojectTable: /^\s*\[tool\.ruff[\].]/m },
 };
 
@@ -39,15 +46,30 @@ function isInside(root, folder) {
   return relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
 }
 
-// The tools (names of TOOL_CONFIGS) the project has a config for in the file's folder or any folder above it up to the
-// repo root, each folder listed once: a hoisted tool without a project config would reformat the file by its own
-// defaults.
-function configuredTools(root, filePath) {
+// The file's folder and every folder above it up to the repo root, the nearest first.
+function foldersUpwards(root, filePath) {
   const stop = path.resolve(root);
-  const found = new Set();
+  const folders = [];
   let folder = path.resolve(path.dirname(filePath));
   while (isInside(stop, folder)) {
-    const entries = fs.existsSync(folder) ? fs.readdirSync(folder) : [];
+    folders.push(folder);
+    const parent = path.dirname(folder);
+    if (parent === folder) break;
+    folder = parent;
+  }
+  return folders;
+}
+
+function entriesOf(folder) {
+  return fs.existsSync(folder) ? fs.readdirSync(folder) : [];
+}
+
+// The tools (names of TOOL_CONFIGS) the project has a config for in one of the folders: a hoisted tool without a
+// project config would reformat the file by its own defaults.
+function configuredTools(folders) {
+  const found = new Set();
+  for (const folder of folders) {
+    const entries = entriesOf(folder);
     const packageKeys = packageJsonKeys(path.join(folder, 'package.json'));
     const pyprojectText = entries.includes('pyproject.toml') ? readText(path.join(folder, 'pyproject.toml')) : '';
     for (const [tool, { names, packageJsonKey, pyprojectTable }] of Object.entries(TOOL_CONFIGS)) {
@@ -56,11 +78,16 @@ function configuredTools(root, filePath) {
       const hasPyprojectTable = pyprojectTable !== null && pyprojectTable.test(pyprojectText);
       if (hasConfigFile || hasPackageKey || hasPyprojectTable) found.add(tool);
     }
-    const parent = path.dirname(folder);
-    if (parent === folder) break;
-    folder = parent;
   }
   return found;
+}
+
+// The folder to run a project tool in: the one that holds its node_modules, because prettier reads .prettierignore, and
+// eslint .eslintignore, only from there. A tool that looks for its config from the working directory upwards (eslint 9
+// with eslint.config.*, biome) misses one below that folder, so it runs in the folder of the config nearest to the file.
+function toolFolder(folders, tool, configName) {
+  const below = folders.slice(0, folders.indexOf(tool.folder));
+  return below.find(folder => entriesOf(folder).some(entry => configName.test(entry))) || tool.folder;
 }
 
 function readText(file) {
@@ -79,49 +106,51 @@ function packageJsonKeys(file) {
   }
 }
 
-function ruffPath(root) {
-  const venvRuff = path.join(root, '.venv', 'Scripts', 'ruff.exe');
-  return fs.existsSync(venvRuff) ? venvRuff : lib.resolveCommand('ruff');
+function ruffPath(folders) {
+  const venvRuff = folders.map(folder => path.join(folder, '.venv', 'Scripts', 'ruff.exe')).find(candidate => fs.existsSync(candidate));
+  return venvRuff || lib.resolveCommand('ruff');
 }
 
 // How a step's output counts: a formatter (no kind) that fails is a failure; a lint step's exit 1 with output (what is
 // left after --fix) and a report step's output (always exit 0) are findings, information for the model.
 const STEP_KIND = { lint: 'lint', report: 'report' };
 
-// Each step: [executable, args, kind, label]. Only tools that already exist in the project or on PATH.
+// Each step: { executable, args, cwd, kind, label }; the ones without a cwd run in the repo root. Only tools that already
+// exist in the project or on PATH.
 function plannedSteps(root, filePath) {
   const extension = path.extname(filePath).toLowerCase();
   const steps = [];
+  const folders = foldersUpwards(root, filePath);
   const configured = PRETTIER_EXTENSIONS.has(extension) || ESLINT_EXTENSIONS.has(extension) || extension === '.py'
-    ? configuredTools(root, filePath) : new Set();
+    ? configuredTools(folders) : new Set();
   if (PRETTIER_EXTENSIONS.has(extension)) {
-    const prettier = localBin(root, 'prettier');
-    if (prettier && configured.has('prettier')) steps.push([prettier, ['--write', filePath]]);
+    const prettier = localBin(folders, 'prettier');
+    if (prettier && configured.has('prettier')) steps.push({ executable: prettier.executable, args: ['--write', filePath], cwd: prettier.folder });
   }
   if (ESLINT_EXTENSIONS.has(extension)) {
-    const eslint = configured.has('eslint') ? localBin(root, 'eslint') : null;
-    const biome = configured.has('biome') ? localBin(root, 'biome') : null;
-    if (eslint) steps.push([eslint, ['--fix', filePath], STEP_KIND.lint]);
-    else if (biome) steps.push([biome, ['check', '--write', filePath], STEP_KIND.lint]);
+    const eslint = configured.has('eslint') ? localBin(folders, 'eslint') : null;
+    const biome = configured.has('biome') ? localBin(folders, 'biome') : null;
+    if (eslint) steps.push({ executable: eslint.executable, args: ['--fix', filePath], cwd: toolFolder(folders, eslint, ESLINT_FLAT_CONFIG), kind: STEP_KIND.lint });
+    else if (biome) steps.push({ executable: biome.executable, args: ['check', '--write', filePath], cwd: toolFolder(folders, biome, BIOME_CONFIG), kind: STEP_KIND.lint });
   }
   if (extension === '.py' && configured.has('ruff')) {
-    const ruff = ruffPath(root);
-    if (ruff) steps.push([ruff, ['format', filePath]], [ruff, ['check', '--fix', filePath], STEP_KIND.lint]);
+    const ruff = ruffPath(folders);
+    if (ruff) steps.push({ executable: ruff, args: ['format', filePath] }, { executable: ruff, args: ['check', '--fix', filePath], kind: STEP_KIND.lint });
   }
   if (POWERSHELL_EXTENSIONS.has(extension)) {
     const pwsh = lib.resolveCommand('pwsh');
     const quotedPath = filePath.replace(/'/g, "''");
     // report only: -Fix renamed functions without their calls and added a BOM; findings are information (exit 0)
     const script = `if (Get-Module -ListAvailable -Name PSScriptAnalyzer) { Invoke-ScriptAnalyzer -Path '${quotedPath}' | ForEach-Object { "$($_.Severity) line $($_.Line) $($_.RuleName): $($_.Message)" } }`;
-    if (pwsh) steps.push([pwsh, ['-NoProfile', '-NonInteractive', '-Command', script], STEP_KIND.report, 'PSScriptAnalyzer']);
+    if (pwsh) steps.push({ executable: pwsh, args: ['-NoProfile', '-NonInteractive', '-Command', script], kind: STEP_KIND.report, label: 'PSScriptAnalyzer' });
   }
   if (extension === '.rs') {
     const rustfmt = lib.resolveCommand('rustfmt');
-    if (rustfmt) steps.push([rustfmt, [filePath]]);
+    if (rustfmt) steps.push({ executable: rustfmt, args: [filePath] });
   }
   if (extension === '.go') {
     const gofmt = lib.resolveCommand('gofmt');
-    if (gofmt) steps.push([gofmt, ['-w', filePath]]);
+    if (gofmt) steps.push({ executable: gofmt, args: ['-w', filePath] });
   }
   return steps;
 }
@@ -265,8 +294,9 @@ lib.main(HOOK, input => {
 
   const findings = [];
   const notChecked = [];
-  for (const [executable, args, kind, label] of plannedSteps(root, filePath)) {
-    const result = lib.run(executable, args, { cwd: root, timeout: TOOL_TIMEOUT_MS });
+  // absolute, because a tool may run in another folder than the hook
+  for (const { executable, args, cwd = root, kind, label } of plannedSteps(root, path.resolve(filePath))) {
+    const result = lib.run(executable, args, { cwd, timeout: TOOL_TIMEOUT_MS });
     const output = `${result.stdout}${result.stderr}`.trim();
     const toolName = label || path.basename(executable);
     if (result.status !== 0 && isTimeout(result)) {

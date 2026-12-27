@@ -159,17 +159,18 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.match(note, /^wip\.md is \d+ KB with 1 line\(s\) over 400 characters: keep only the in-flight table/);
   });
 
-  // Fake tools first on PATH: each logs its arguments to calls-<name>.txt beside it and prints the given lines.
+  // Fake tools first on PATH: each logs its arguments to calls-<name>.txt and its working directory to cwd-<name>.txt beside
+  // it and prints the given lines.
   // logCalls false for pwsh: its arguments hold a script that a .cmd file cannot echo safely.
   function writeFakeTool(folder, name, { output = [], exitCode = 0, logCalls = true } = {}) {
     if (process.platform === 'win32') {
       const echoes = output.map(line => `echo ${line}`).join('\r\n');
-      const logLine = logCalls ? `echo %*>>"%~dp0calls-${name}.txt"\r\n` : '';
+      const logLine = logCalls ? `echo %*>>"%~dp0calls-${name}.txt"\r\ncd>>"%~dp0cwd-${name}.txt"\r\n` : '';
       fs.writeFileSync(path.join(folder, `${name}.cmd`), `@echo off\r\n${logLine}${echoes}\r\nexit /b ${exitCode}\r\n`);
       return;
     }
     const echoes = output.map(line => `echo '${line}'`).join('\n');
-    const logLine = logCalls ? 'echo "$@" >> "$(dirname "$0")/calls-' + name + '.txt"\n' : '';
+    const logLine = logCalls ? `echo "$@" >> "$(dirname "$0")/calls-${name}.txt"\npwd >> "$(dirname "$0")/cwd-${name}.txt"\n` : '';
     const stub = path.join(folder, name);
     fs.writeFileSync(stub, `#!/bin/sh\n${logLine}${echoes}\nexit ${exitCode}\n`);
     fs.chmodSync(stub, 0o755);
@@ -178,6 +179,15 @@ describeEachClient(ALL_CLIENTS, target => {
   const callsOf = (folder, name) => {
     const log = path.join(folder, `calls-${name}.txt`);
     return fs.existsSync(log) ? fs.readFileSync(log, 'utf8').split(/\r?\n/).filter(Boolean) : [];
+  };
+
+  // The folders the fake tool ran in, relative to the repo ('' for its root).
+  const foldersOf = (repo, folder, name) => {
+    const log = path.join(folder, `cwd-${name}.txt`);
+    if (!fs.existsSync(log)) return [];
+    const root = fs.realpathSync.native(repo);
+    return fs.readFileSync(log, 'utf8').split(/\r?\n/).filter(Boolean)
+      .map(line => path.relative(root, fs.realpathSync.native(line)).replaceAll(path.sep, '/'));
   };
 
   // A repo holding the given files, and a tools folder with the given fake tools on PATH. edit() runs the hook on a file.
@@ -221,6 +231,62 @@ describeEachClient(ALL_CLIENTS, target => {
         assert.match(calls[1], /^check --fix /);
       }
     }
+  });
+
+  // Edits web/src/a.ts in a project with the given files and the fake tool in <binParent>/node_modules/.bin; returns the
+  // folders the tool ran in.
+  function toolFoldersAfterEdit(projectFiles, binParent, name) {
+    const project = projectWithFakeTools({ 'web/src/a.ts': 'const x = 1;\n', ...projectFiles }, {});
+    const binFolder = path.join(project.repo, binParent, 'node_modules', '.bin');
+    fs.mkdirSync(binFolder, { recursive: true });
+    writeFakeTool(binFolder, name);
+    const result = project.edit('web/src/a.ts');
+    assert.equal(result.status, 0, result.stderr);
+    return foldersOf(project.repo, binFolder, name);
+  }
+
+  test('post-edit-write finds a tool installed in a subfolder of the repo and runs it in the folder that holds its node_modules', () => {
+    assert.deepEqual(toolFoldersAfterEdit({ 'web/.prettierrc': '{}' }, 'web', 'prettier'), ['web']);
+    assert.deepEqual(toolFoldersAfterEdit({ '.prettierrc': '{}' }, 'web', 'prettier'), ['web']);
+    assert.deepEqual(toolFoldersAfterEdit({ 'web/eslint.config.js': 'module.exports = [];' }, 'web', 'eslint'), ['web']);
+    assert.deepEqual(toolFoldersAfterEdit({ 'eslint.config.js': 'module.exports = [];' }, 'web', 'eslint'), ['web']);
+    // the one nearest to the file wins over a hoisted one
+    const project = projectWithFakeTools({ '.prettierrc': '{}', 'web/src/a.ts': 'const x = 1;\n' }, {});
+    const binFolders = ['.', 'web'].map(folder => path.join(project.repo, folder, 'node_modules', '.bin'));
+    for (const binFolder of binFolders) {
+      fs.mkdirSync(binFolder, { recursive: true });
+      writeFakeTool(binFolder, 'prettier');
+    }
+    assert.equal(project.edit('web/src/a.ts').status, 0);
+    assert.deepEqual(binFolders.map(binFolder => callsOf(binFolder, 'prettier').length), [0, 1]);
+    // a tool above the repo is none of the project's
+    const inner = projectWithFakeTools({ 'inner/.prettierrc': '{}', 'inner/a.ts': 'const x = 1;\n' }, {});
+    assert.equal(spawnSync('git', ['init', '-q', path.join(inner.repo, 'inner')], { timeout: RUN_TIMEOUT_MS }).status, 0);
+    const outerBin = path.join(inner.repo, 'node_modules', '.bin');
+    fs.mkdirSync(outerBin, { recursive: true });
+    writeFakeTool(outerBin, 'prettier');
+    assert.equal(inner.edit('inner/a.ts').status, 0);
+    assert.deepEqual(callsOf(outerBin, 'prettier'), []);
+  });
+
+  test('post-edit-write runs a hoisted eslint or biome in the folder of the nearest eslint.config.* or biome.json(c), and prettier and an .eslintrc eslint where their ignore file is', () => {
+    assert.deepEqual(toolFoldersAfterEdit({ 'web/eslint.config.mjs': 'export default [];' }, '.', 'eslint'), ['web']);
+    assert.deepEqual(toolFoldersAfterEdit({ 'eslint.config.mjs': 'export default [];' }, '.', 'eslint'), ['']);
+    assert.deepEqual(toolFoldersAfterEdit({ 'web/biome.jsonc': '{}' }, '.', 'biome'), ['web']);
+    assert.deepEqual(toolFoldersAfterEdit({ 'biome.json': '{}' }, '.', 'biome'), ['']);
+    // prettier reads .prettierignore, and eslint .eslintignore, only from the working directory
+    assert.deepEqual(toolFoldersAfterEdit({ '.prettierignore': 'web/src/gen\n', 'web/src/.prettierrc': '{}' }, '.', 'prettier'), ['']);
+    assert.deepEqual(toolFoldersAfterEdit({ '.eslintignore': 'web/src/gen\n', 'web/.eslintrc.json': '{}' }, '.', 'eslint'), ['']);
+  });
+
+  test('post-edit-write runs the ruff of the nearest .venv', { skip: process.platform === 'win32' && 'a script cannot stand in for ruff.exe' }, () => {
+    const project = projectWithFakeTools({ 'api/ruff.toml': 'line-length = 100\n', 'api/src/a.py': 'x = 1\n' }, { ruff: {} });
+    const venvFolder = path.join(project.repo, 'api', '.venv', 'Scripts');
+    fs.mkdirSync(venvFolder, { recursive: true });
+    writeFakeTool(venvFolder, 'ruff.exe');
+    assert.equal(project.edit('api/src/a.py').status, 0);
+    assert.equal(callsOf(venvFolder, 'ruff.exe').length, 2);
+    assert.deepEqual(callsOf(project.toolsFolder, 'ruff'), []);
   });
 
   test('post-edit-write runs rustfmt on .rs and gofmt -w on .go files', () => {
