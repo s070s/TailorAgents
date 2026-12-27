@@ -22,8 +22,8 @@ const GUIDE_HEADINGS = ['## Correctness', '## Performance', '## Security', '## E
 const MAX_GUIDE_LINES = 250;
 const RULE_SECTIONS = ['## Correctness', '## Performance', '## Security', '## Edge cases'];
 // Clients whose rules run long jobs in one foreground call (OpenCode does not use its background shells: the stop guard
-// cannot track them; Codex has none).
-const FOREGROUND_ONLY_CLIENTS = ['opencode', 'codex'];
+// cannot track them).
+const FOREGROUND_ONLY_CLIENTS = ['opencode'];
 // Clients whose guards refuse a removal command instead of asking (Copilot cannot show a hook's question; Codex refuses
 // every wrapped form such as `cmd /c rd`).
 const REMOVAL_REFUSED_CLIENTS = ['copilot', 'codex'];
@@ -257,6 +257,16 @@ describeEachClient(ALL_CLIENTS, target => {
       assert.match(implementer[1], /one foreground `heavy\.mjs` call/);
     } else {
       assert.match(implementer[1], /never in a sleep or polling loop/);
+    }
+    // Codex's shell call has no timeout: it hands back a running job after 30 s (docs/CLIENT-FACTS.md, Codex "Long shell calls")
+    if (target.id === 'codex') {
+      const waiting = /returns after at most 30 s[^\n]*`write_stdin`/;
+      assert.match(implementer[1], waiting);
+      assert.match(rulesText(), waiting);
+      assert.match(fs.readFileSync(path.join(SKILLS_DIR, 'rules-tests', 'SKILL.md'), 'utf8'), waiting);
+      for (const filePath of filesUnder(target.treeDir, '')) {
+        assert.doesNotMatch(fs.readFileSync(filePath, 'utf8'), /no background mode|whose timeout covers|shell tool (waits for|cannot keep)/, label(filePath));
+      }
     }
   });
 

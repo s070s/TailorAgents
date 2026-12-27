@@ -34,7 +34,7 @@
   "agentWaitLoopForms": ["^(?=[\\s\\S]*\\s-noninteractive\\b)[\\s\\S]*\\s-(?:c|command)\\s"],
   "toolNames": { "edit": "apply_patch", "read": "Get-Content or rg shell" },
   "devServerHint": {
-    "rule": "dev servers are not started from a shell (the shell tool waits for the process)",
+    "rule": "dev servers are not started from a shell (one left running outlives the task)",
     "use": "the project's build or test command, or ask the user to start the server in their own terminal"
   },
   "waitHint": "{{agents:wait-hint}}",
