@@ -31,9 +31,9 @@ Practical notes (measured: 287 cases, a .NET console as original and a Python sc
 - Negative control before trusting a green run: run the same cases against a copy of the rebuild with one rule deliberately removed; it must go red.
 
 ## Loop
-1. Reverser (see `re-native`) writes or fixes the rebuilt code from findings; the behaviour contract is `CONTRACT.md`.
+1. Reverser (see `re-native`) writes or fixes the rebuilt code from findings. Under the clean-room option (`re-spec` section 2) the reverser never writes it: the implementer (another agent or person) does, from `CONTRACT.md` and the requirements only.
 2. Checker (another agent or a fresh context) writes the parity cases from the requirements, runs `parity.py` and records each row in `PARITY.md` with the command as evidence.
-3. A red or yellow row goes back to tracing: the reverser reads the first difference, finds the cause in the original (`re-native`, `re-dynamic`), updates `FINDINGS.md`, fixes the code; the checker reruns that row.
+3. A red or yellow row goes back to tracing: the reverser reads the first difference, finds the cause in the original (`re-native`, `re-dynamic`), updates `FINDINGS.md`, fixes the code; the checker reruns that row. Under the clean-room option the reverser changes only `FINDINGS.md` and `CONTRACT.md` (behaviour, no code of the original); the implementer fixes the code from the contract, the requirements and the checker's parity output.
 4. Three failed rounds on one item: write it under dead ends in `STATE.md` (item, three attempts, what is known), keep the row red, change approach or ask the owner.
 
-The checker never edits the rebuilt code; the reverser never edits `PARITY.md` rows.
+The checker never edits the rebuilt code; the reverser and the implementer never edit `PARITY.md` rows.

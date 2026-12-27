@@ -624,3 +624,13 @@ test('re_workspace init: targets.json keeps no user name in the path of a target
   assert.equal(init(writeFile(repo, 'sub/inner.exe', 'y')).code, 0);
   assert.deepEqual(JSON.parse(read('targets.json')).targets.map(entry => entry.path), ['~/downloads/tool.exe', 'sub/inner.exe']);
 });
+
+test('the loop of re-verify keeps the reverser away from the new code under the clean-room option (R4-SKREB-17)', () => {
+  const loop = fs.readFileSync(path.join(SKILLS_DIR, 're-verify', 'SKILL.md'), 'utf8').split('## Loop')[1];
+  const step = (number) => loop.split('\n').find(line => line.startsWith(`${number}. `));
+  for (const number of [1, 3]) {
+    assert.match(step(number), /clean-room option/, `step ${number}`);
+    assert.match(step(number), /implementer/, `step ${number}`);
+  }
+  assert.match(step(3), /only `FINDINGS\.md` and `CONTRACT\.md`/);
+});
