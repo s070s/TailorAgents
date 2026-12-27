@@ -4,6 +4,11 @@ _The ONLY live state of this program (plan: `<plan file>`; spec: `<prompt or bri
 
 _Resume: (1) read the newest entry and its RESUME line; (2) verify with `git log --oneline -10`, `git status --short`, `git worktree list`, running tasks; (3) take a usage reading before launching anything; (4) write an entry with what you found, then continue without asking._
 
+## In flight
+
+| Task | Worktree | Branch | Agent (role, id) | State | Next step |
+|---|---|---|---|---|---|
+
 ## Entries
 
 - YYYY-MM-DD HH:MM <TZ>. <what finished or changed, with SHAs, commit count, review rounds, new tests>. Flakes: <suite + mode + evidence>. Decisions: <D-nn>. Follow-ups: <finding -> later ID>. In flight: <workflow ids / worktrees / branches>. Usage <5h %> / <weekly %>. <Pushed a..b, CI run <id> <verdict>.>

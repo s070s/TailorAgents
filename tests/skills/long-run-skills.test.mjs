@@ -588,6 +588,15 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.doesNotMatch(text, /git diff >/);
   });
 
+  test('the ledger template holds the in-flight table of program-ledger above its entries, and the set-up check names it', () => {
+    const skill = skillText('program-ledger', 'SKILL.md');
+    const header = /^\| Task \| Worktree \|.*$/m.exec(skill)[0];
+    const template = skillText('program-ledger', 'assets', 'ledger-template.md');
+    assert.ok(template.includes(`## In flight\n\n${header}\n|---|---|---|---|---|---|\n`), template);
+    assert.ok(template.indexOf('## In flight') < template.indexOf('## Entries'));
+    assert.match(skill, /finish with this check: .*ledger has the header \(statuses\), the in-flight table,/);
+  });
+
   test('portable commands: no head or bare date in program-ledger, no list_sessions or fixed --ci 48m outside claude and stop_math', () => {
     const ledger = skillText('program-ledger', 'SKILL.md');
     assert.doesNotMatch(ledger, /\| head -1/);
