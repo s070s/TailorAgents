@@ -1971,3 +1971,28 @@ test('triage.py knows split APKs without dex code and sets of split APKs (R4-SKR
     fs.rmSync(directory, { recursive: true, force: true });
   }
 });
+
+test('triage.py shows the place that matched in a long secret-ish string, with the value masked (R4-SKREA2-11)', { skip: SKIP_REASON }, () => {
+  const directory = makeTempDir();
+  try {
+    const triage = path.join(TRIAGE_SCRIPTS, 'triage.py');
+    const filler = 'x'.repeat(300);
+    const hits = (text, ...options) => runJson(triage, [writeFile(directory, 'a.bin', `\0${text}\0`), ...options]).data.interesting['secret-ish'];
+    for (const [text, place] of [
+      [`${filler} password=ValA1x ${filler}`, 'password=***'],
+      [`${filler} "Enter password:" ${filler} apiKey:"ValA2x"`, 'password:'],
+      [`${filler} ImportPrivateKeyBlob`, 'ImportPrivateKey'],
+      [`${filler} ${FAKE_AWS_KEY} ${filler}`, 'AKIA***'],
+      [`${filler} -----BEGIN RSA PRIVATE KEY----- ${filler}`, '-----BEGIN RSA PRIVATE KEY-----'],
+      ['db_password=ValA3x', 'db_password=***'],
+    ]) {
+      const found = hits(text);
+      assert.equal(found.length, 1, JSON.stringify(found));
+      assert.ok(found[0].includes(place), found[0]);
+      assert.ok(found[0].length <= 90 && !/ValA|EFGH/.test(found[0]), found[0]);
+    }
+    assert.match(hits(`${filler} password=ValA1x ${filler}`, '--show-secrets')[0], /password=ValA1x/);
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});

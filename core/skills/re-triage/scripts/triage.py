@@ -1097,8 +1097,21 @@ def looks_secret_ish(text: str) -> bool:
             or _redact.SECRET_SHAPE_RE.search(text) is not None or _redact.holds_login_header(text))
 
 
+def secret_window(text: str, shown: str) -> str:
+    """80 characters of `shown` (the masked text, or the text itself) around the first hidden value, or behind the first name."""
+    if len(shown) <= 80:
+        return shown
+    masked = redact(text, followers=True)
+    if masked != text:
+        place = len(os.path.commonprefix([text, masked]))
+    else:
+        match = _redact.PRIVATE_KEY_HEADER_RE.search(text) or _redact.SECRET_NAME_RE.search(text)
+        place = match.end() if match else 0
+    return shown[:80] if place <= 77 else "..." + shown[place - 40:place + 40]   # 77: a mask of 3 characters still fits
+
+
 def secret_ish_lines(strings: list, show_secrets: bool) -> list:
-    """The strings that hold a secret-looking word or token, each cut at 80 characters, values masked. First
+    """The strings that hold a secret-looking word or token, each cut to 80 characters around it, values masked. First
     those with a value or a private key, then those with a secret name as a word of its own ("Enter password:"), then
     longer names (ImportPrivateKey), which a binary can hold by the hundred."""
     with_value, words, names = [], [], []
@@ -1107,8 +1120,7 @@ def secret_ish_lines(strings: list, show_secrets: bool) -> list:
         if not looks_secret_ish(text):
             continue
         masked = redact(text)
-        shown = text if show_secrets else redact(text, followers=True)
-        shown = shown[:80]
+        shown = secret_window(text, text if show_secrets else redact(text, followers=True))
         if masked != text or _redact.PRIVATE_KEY_HEADER_RE.search(text):
             found = with_value
         else:
