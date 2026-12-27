@@ -47,7 +47,7 @@ ELEMENT_VALUE_RE = re.compile("(" + SECRET_NAME + r"\w{0,60}(?:</key>\s{0,3}<str
 KEYWORD_FOLLOWER_RE = re.compile("((?P<word>" + SECRET_NAME + r""")\w{0,60}(?!\w)(?:\\{0,3}["'>]\]?|(?!\\{0,3}["'>]))\s{0,3}(?:[=:]{1,2}>?)?\s{0,3}<?)"""
                                  r"""(?![*=:>])""" + SECRET_VALUE, re.I)
 # One-line PEM (escaped backslash-n, as in a service-account JSON): everything after the BEGIN header goes, up to the END.
-PEM_INLINE_RE = re.compile(r"(-----BEGIN [A-Z ]*PRIVATE KEY-----)(?:(?!-----END ).)*(-----END [A-Z ]*PRIVATE KEY-----)?")
+PEM_INLINE_RE = re.compile(r"(-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----)(?:(?!-----END ).)*(-----END [A-Z ]*PRIVATE KEY(?: BLOCK)?-----)?")
 BEARER_RE = re.compile(r"(\bBearer\s+)[A-Za-z0-9._~+/=\-]{12,}", re.I)
 BASIC_RE = re.compile(r"(\bBasic\s+)[A-Za-z0-9+/]{8,}={0,2}", re.I)
 
@@ -71,9 +71,13 @@ SECRET_SHAPES = [
 ]
 SECRET_SHAPE_RE = re.compile(r"\b(%s)" % "|".join(pattern for _, pattern in SECRET_SHAPES))   # group 1 = the whole token
 SECRET_SHAPE_LABELS = [(label, re.compile(pattern)) for label, pattern in SECRET_SHAPES]
-PEM_BEGIN_RE = re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----")
-PEM_END_RE = re.compile(r"-----END [A-Z ]*PRIVATE KEY-----")
-PRIVATE_KEY_HEADER_RE = PEM_BEGIN_RE   # what the reports name as a private key
+PEM_BEGIN_RE = re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----")   # " BLOCK": a PGP key
+PEM_END_RE = re.compile(r"-----END [A-Z ]*PRIVATE KEY(?: BLOCK)?-----")
+PRIVATE_KEY_HEADER_RE = re.compile(PEM_BEGIN_RE.pattern + r"|PuTTY-User-Key-File-\d:")   # what the reports name as a private key
+PGP_BEGIN_RE = re.compile(r"-----BEGIN PGP PRIVATE KEY BLOCK-----")
+PGP_HEADER_RE = re.compile(r"\b(?:Version|Comment|Hash|MessageID|Charset): ")   # between the BEGIN line and the body
+PUTTY_BODY_RE = re.compile(r"\bPrivate-Lines: \d")   # the line before the body of a PuTTY key
+PUTTY_BODY_END = "Private-MAC:"
 REDACTED = "***"
 
 
@@ -151,7 +155,7 @@ def redact(text: str, followers: bool = False) -> str:
 # A line of a key body: base64 alone or with the quotes, commas and plus signs of source code around it, a long base64 run
 # in any other wrapping, or a header of an encrypted key. A URL can hold a long run too, but is no key.
 KEY_DECORATION_RE = re.compile(r"""\\[nr]|["'`,;()\\+]|(?<!\w)\s+|\s+(?!\w)""")   # a space between two words stays: a sentence is no key
-KEY_BASE64_RE = re.compile(r"[A-Za-z0-9/]*={0,2}")
+KEY_BASE64_RE = re.compile(r"[A-Za-z0-9/]*={0,2}|=[A-Za-z0-9/]{1,4}")   # the second one: the checksum line of a PGP key
 KEY_LONG_RUN_RE = re.compile(r"[A-Za-z0-9+/]{40}")
 KEY_SHORT_RUN_RE = re.compile(r"[A-Za-z0-9+/]{24,}")
 KEY_HEADER_RE = re.compile(r"\b(?:Proc-Type|DEK-Info):")
@@ -176,6 +180,9 @@ def private_key_end(lines: list[str], start: int) -> int:
     its END line goes as a whole, whatever stands between its lines: one of its first lines holds a long base64 run, or two
     hold a short one (one alone may be a name in a program). Otherwise (cut off, or a program that only holds the marker
     text, like GLib) the key ends at the first line that is no key material."""
+    if PGP_BEGIN_RE.search(lines[start - 1]):
+        while start < len(lines) and PGP_HEADER_RE.search(lines[start]):
+            start += 1
     window = lines[start:start + MAX_KEY_LINES]
     marker = next((i for i, line in enumerate(window) if PEM_END_RE.search(line) or PEM_BEGIN_RE.search(line)), None)
     if marker is not None and PEM_END_RE.search(window[marker]):
@@ -190,7 +197,7 @@ def private_key_end(lines: list[str], start: int) -> int:
 
 
 def drop_private_key_bodies(lines: list[str]) -> list[str]:
-    """Keep the BEGIN line of a private key, drop its body and its END line."""
+    """Keep the BEGIN line of a private key, drop its body and its END line. Of a PuTTY key only the private lines go."""
     kept, position = [], 0
     while position < len(lines):
         line = lines[position]
@@ -198,4 +205,7 @@ def drop_private_key_bodies(lines: list[str]) -> list[str]:
         position += 1
         if PEM_BEGIN_RE.search(line) and not PEM_END_RE.search(line):
             position = private_key_end(lines, position)
+        elif PUTTY_BODY_RE.search(line):
+            while position < len(lines) and is_key_material(lines[position]) and PUTTY_BODY_END not in lines[position]:
+                position += 1
     return kept

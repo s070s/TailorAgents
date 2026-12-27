@@ -1563,3 +1563,33 @@ test('extract_endpoints.py reports the header of a private key file as a secret-
     fs.rmSync(directory, { recursive: true, force: true });
   }
 });
+
+test('triage.py hides the body of PGP private-key blocks and PuTTY keys and keeps the strings after them (R4-SKREA2-V1)', { skip: SKIP_REASON }, () => {
+  const directory = makeTempDir();
+  try {
+    const triage = path.join(TRIAGE_SCRIPTS, 'triage.py');
+    const after = ['https://after.example.io/v1/login', 'This string stands behind the key', ''];
+    const pgpHeaders = ['Version: Example v2', 'Comment: made with https://pgp.example.io', 'Comment: second', 'Comment: third', 'Comment: fourth', ''];
+    const pgp = ['-----BEGIN PGP PRIVATE KEY BLOCK-----', ...pgpHeaders, ...FAKE_PEM_BODY, KEY_TAIL, '=aB+4'];
+    const ppk = ['PuTTY-User-Key-File-3: ssh-rsa', 'Encryption: none', 'Comment: demo', 'Public-Lines: 1', 'AAAAB3NzaC1yc2EAAAADAQABAAAAgQ', 'Private-Lines: 4',
+      ...FAKE_PEM_BODY, KEY_TAIL, `Private-MAC: ${'0a1b2c3d'.repeat(8)}`];
+    const cases = {
+      'PGP with END': [[...pgp, '-----END PGP PRIVATE KEY BLOCK-----'], 'BEGIN PGP PRIVATE KEY BLOCK'],
+      'PGP without END': [pgp, 'BEGIN PGP PRIVATE KEY BLOCK'],
+      PuTTY: [ppk, 'PuTTY-User-Key-File-3'],
+      'PuTTY, cut off': [ppk.slice(0, -1), 'PuTTY-User-Key-File-3'],
+      'PuTTY in source code': [ppk.map(line => `"${line}\\n"`), 'PuTTY-User-Key-File-3'],
+    };
+    for (const [label, [lines, header]] of Object.entries(cases)) {
+      const { data, stdout } = runJson(triage, [writeFile(directory, 'key.bin', [...lines, ...after].join('\n'))]);
+      for (const line of [...FAKE_PEM_BODY, KEY_TAIL]) assert.ok(!stdout.includes(line), `${label}: ${line} is printed`);
+      assert.ok((data.interesting['secret-ish'] || []).some(found => found.includes(header)), `${label}: the header is listed`);
+      assert.ok(data.interesting.url.includes(after[0]) && data.sample_strings.includes(after[1]), `${label}: the strings after the key stay`);
+      if (label === 'PuTTY') assert.ok(data.sample_strings.some(found => found.startsWith('Private-MAC:')), 'the body ends at Private-MAC');
+    }
+    const oneLine = writeFile(directory, 'one-line.json', `{"pgp":"-----BEGIN PGP PRIVATE KEY BLOCK-----\\n\\n${FAKE_PEM_BODY[0]}\\n-----END PGP PRIVATE KEY BLOCK-----"}`);
+    assert.ok(!runPython(triage, [oneLine]).stdout.includes(FAKE_PEM_BODY[0]));
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});

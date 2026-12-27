@@ -1043,7 +1043,7 @@ SECRET_WORD_RE = re.compile(r"(?<!\w)%s(?!\w)" % _redact.SECRET_NAME, re.I)   # 
 
 def looks_secret_ish(text: str) -> bool:
     """A secret name (password, api_key ...), a token shape, a Bearer or Basic header or a private-key header."""
-    return (_redact.holds_secret_name(text) or _redact.PEM_BEGIN_RE.search(text) is not None
+    return (_redact.holds_secret_name(text) or _redact.PRIVATE_KEY_HEADER_RE.search(text) is not None
             or _redact.SECRET_SHAPE_RE.search(text) is not None or _redact.holds_login_header(text))
 
 
@@ -1059,7 +1059,7 @@ def secret_ish_lines(strings: list, show_secrets: bool) -> list:
         masked = redact(text)
         shown = text if show_secrets else redact(text, followers=True)
         shown = shown[:80]
-        if masked != text or _redact.PEM_BEGIN_RE.search(text):
+        if masked != text or _redact.PRIVATE_KEY_HEADER_RE.search(text):
             found = with_value
         else:
             found = words if SECRET_WORD_RE.search(text) else names
