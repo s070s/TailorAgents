@@ -819,6 +819,44 @@ test("init --git tracked is refused while the shared exclude hides the project",
   });
 });
 
+// R4-G1SCTASKS-03: the line in .git/info/exclude matches only at the git top level.
+test("a project in a subfolder leaves the local mode of the top-level project alone", () => {
+  withTempDir((dir) => {
+    const main = makeGitRepo(path.join(dir, "main"));
+    assert.equal(run(main, "init", "--root", main, "--git", "local").code, 0);
+    const exclude = path.join(main, ".git", "info", "exclude");
+    const excludeBefore = fs.readFileSync(exclude, "utf8");
+    for (const [name, gitOptions, mode] of [["x", [], "tracked"], ["y", ["--git", "tracked"], "tracked"], ["z", ["--git", "ignored"], "ignored"]]) {
+      const root = path.join(main, "packages", name);
+      fs.mkdirSync(root, { recursive: true });
+      const initialised = run(root, "init", "--root", root, ...gitOptions);
+      assert.equal(initialised.code, 0, initialised.out);
+      assert.equal(readJsonFile(projectFile(root, "config.json")).git, mode);
+      const checked = run(root, "check", "--root", root);
+      assert.equal(checked.code, 0, checked.out);
+      assert.equal(isIgnored(root), mode === "ignored");
+      const tracked = run(root, "git-mode", "--root", root, "tracked");
+      assert.equal(tracked.code, 0, tracked.out);
+      assert.doesNotMatch(tracked.out, /other worktrees/);
+      assert.equal(run(root, "check", "--root", root).code, 0);
+    }
+    assert.equal(fs.readFileSync(exclude, "utf8"), excludeBefore);
+    assert.ok(isIgnored(main));
+    assert.equal(run(main, "check", "--root", main).code, 0);
+
+    // The line does not hide this project, so a config that says local is a problem, with a way out that works.
+    const root = path.join(main, "packages", "x");
+    const config = projectFile(root, "config.json");
+    fs.writeFileSync(config, fs.readFileSync(config, "utf8").replace('"git": "tracked"', '"git": "local"'));
+    const checked = run(root, "check", "--root", root);
+    assert.equal(checked.code, 1, checked.out);
+    assert.match(checked.out, /not the git top-level folder \(run git-mode tracked or ignored\)/);
+    assert.equal(run(root, "git-mode", "--root", root, "ignored").code, 0);
+    assert.equal(run(root, "check", "--root", root).code, 0);
+    assert.equal(fs.readFileSync(exclude, "utf8"), excludeBefore);
+  });
+});
+
 test("git-mode tracked repairs a worktree whose config says tracked while the shared exclude hides it", () => {
   withTempDir((dir) => {
     const main = makeGitRepo(path.join(dir, "main"));

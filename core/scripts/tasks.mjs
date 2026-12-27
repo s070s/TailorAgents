@@ -2094,18 +2094,23 @@ function gitignoreFile(root) {
   return path.join(root, ".gitignore");
 }
 
+// Asked of git, not by comparing paths: a link or a short Windows name in the root would look like another folder.
+function isGitTopLevel(root) {
+  return runGit(root, ["rev-parse", "--show-prefix"]) === "";
+}
+
 // .git/info/exclude of the main repository: a linked worktree shares it through the common git dir.
+// Null for a root below the git top level: the line matches only there, so for this project it is another project's line.
 function excludeFile(root) {
+  if (!isGitTopLevel(root)) return null;
   const commonDir = runGit(root, ["rev-parse", "--path-format=absolute", "--git-common-dir"]);
   if (!commonDir) return null;
   return path.join(path.resolve(commonDir), "info", "exclude");
 }
 
 function requireLocalModeRoot(root) {
-  const topLevel = runGit(root, ["rev-parse", "--show-toplevel"]);
-  if (!topLevel) fail("git mode local needs a git repository");
-  // The exclude line is relative to the top-level folder, so it only matches when the project root is that folder.
-  if (path.relative(path.resolve(topLevel), root) !== "") fail("git mode local needs the project root to be the git top-level folder");
+  if (!runGit(root, ["rev-parse", "--show-toplevel"])) fail("git mode local needs a git repository");
+  if (!isGitTopLevel(root)) fail("git mode local needs the project root to be the git top-level folder");
 }
 
 // Writes the marked line where the mode wants it and removes it from .gitignore otherwise; returns the files it changed.
@@ -2131,6 +2136,7 @@ function gitModeProblems(root, mode) {
   const inExclude = hasMarkedBlock(exclude);
   if (mode === "tracked" && (inGitignore || inExclude)) return ["git mode tracked, but a tasks.mjs ignore line is present (run git-mode tracked)"];
   if (mode === "ignored" && (!inGitignore || inExclude)) return ["git mode ignored, but .gitignore does not hold the tasks.mjs line alone (run git-mode ignored)"];
+  if (mode === "local" && !exclude) return ["git mode local, but the project root is not the git top-level folder (run git-mode tracked or ignored)"];
   if (mode === "local" && (!inExclude || inGitignore)) return ["git mode local, but .git/info/exclude does not hold the tasks.mjs line alone (run git-mode local)"];
   return [];
 }
@@ -2170,11 +2176,8 @@ function scaffold(paths, newConfig, options) {
     fail("the shared .git/info/exclude keeps .agents/project/ out of git (another worktree uses local mode): use --git local");
   }
   // A new project in a repo whose shared exclude file already holds the local line (the main repo or another worktree
-  // uses local mode) defaults to local too, when the project root is the git top-level folder; a "tracked" default would
-  // make init strip that line.
-  const topLevel = runGit(paths.root, ["rev-parse", "--show-toplevel"]);
-  const rootIsTopLevel = path.relative(path.resolve(topLevel ?? ""), paths.root) === "";
-  const joinsLocalMode = !existing && !options.git && sharedExcludeHasLine && rootIsTopLevel;
+  // uses local mode) defaults to local too; a "tracked" default would make init strip that line.
+  const joinsLocalMode = !existing && !options.git && sharedExcludeHasLine;
   const config = existing ?? (joinsLocalMode ? { ...newConfig, git: "local" } : newConfig);
   // Refuse an impossible git mode before writing anything.
   if (config.git === "local") requireLocalModeRoot(paths.root);
