@@ -172,6 +172,34 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.deepEqual(listedIds(killed.stdout, 'STOP'), [403, 404], 'the stub is gone: the script was left behind');
   });
 
+  // bash takes out quotes and fills in ~, variables and globs, so the program's arguments are not the stub's text
+  test('orphans: a program with quotes, ~ or a variable in its live `bash -c` text is not listed; one the text does not name is ASK', () => {
+    const MSYS_BASH = `${GIT_TOOLS}\\bash.exe`;
+    const listedWith = (stubText, program, programArguments) => {
+      const name = path.win32.basename(program);
+      writeState([
+        clientProcess(),
+        processInfo(401, CLIENT, 'bash.exe', 91 * MINUTE_MS, { p: GIT_LAUNCHER, c: `"${GIT_LAUNCHER}" -c job` }),
+        ...(stubText === null ? [] : [processInfo(402, 401, 'bash.exe', 90 * MINUTE_MS, { p: MSYS_BASH, c: `"${MSYS_BASH}" -c "${stubText}"` })]),
+        processInfo(403, MISSING_PARENT, name, 80 * MINUTE_MS, { p: program, c: `"${program}" ${programArguments}` }),
+      ], { msysRows: [[501, 403, MSYS_INIT, 501]] });
+      const result = runScript([]);
+      assert.equal(result.status, 0, result.stderr);
+      return { stop: listedIds(result.stdout, 'STOP'), ask: listedIds(result.stdout, 'ASK') };
+    };
+    for (const [stubText, program, programArguments] of [
+      ["grep -rE 'foo|bar' src docs", `${GIT_TOOLS}\\grep.exe`, '-rE foo|bar src docs'],
+      ["tests/run.sh 'my case' all", MSYS_BASH, 'tests/run.sh "my case" all'],
+      ['tests/run.sh $HOME/work/app all', MSYS_BASH, 'tests/run.sh /c/Users/me/work/app all'],
+      ['node ~/.cfg/scripts/heavy.mjs -- npm test', NODE, 'C:/Users/me/.cfg/scripts/heavy.mjs -- npm test'],
+      ['./t.sh', MSYS_BASH, './t.sh'],
+    ]) {
+      assert.deepEqual(listedWith(stubText, program, programArguments), { stop: [], ask: [] }, stubText);
+      assert.deepEqual(listedWith(null, program, programArguments), { stop: [403], ask: [] }, `without the stub: ${stubText}`);
+    }
+    assert.deepEqual(listedWith('$RUNNER src docs', `${GIT_TOOLS}\\grep.exe`, 'src docs -r'), { stop: [], ask: [403] });
+  });
+
   test('orphans: a STOP line takes the processes below it along, children first, and a console host stays', () => {
     writeState([
       // a heavy.mjs run whose caller is gone, with its job shell, the test run under it and a console host

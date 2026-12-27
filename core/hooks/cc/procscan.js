@@ -77,8 +77,8 @@ const MSYS_TABLE_SCRIPT = 'for d in /proc/[0-9]*; do read -r w < "$d/winpid" && 
 const MSYS_INIT_PID = 1;
 const SIGHUP_IGNORED_BIT = 1;
 const MAX_ANCESTOR_STEPS = 64;
-// the program part of a command line (a quoted path or one word), and the shortest arguments an exec stub is matched by
-// (shorter ones, such as `sleep 1`'s, could be any shell's)
+// the program part of a command line (a quoted path or one word), and the shortest arguments that alone match an exec
+// stub (shorter ones, such as `sleep 1`'s, could be any shell's)
 const PROGRAM_PREFIX = /^\s*(?:"[^"]*"|\S+)\s*/;
 const MIN_STUB_ARGUMENTS_LENGTH = 8;
 // both start times come from the same Windows value; the margin only absorbs rounding
@@ -266,56 +266,100 @@ function commandArguments(processInfo) {
   return String(processInfo.c || '').replace(PROGRAM_PREFIX, '').trim();
 }
 
-// The shell a Git Bash program replaced itself with (exec, as `bash -c "<script> ..."` does): a live Git Bash process
-// missing from the table, started no later than the program, whose command line holds the program's arguments. Its
-// Windows process stays while the program runs, but the program's own Windows parent (a helper of the exec) may be
-// gone already (seen 2026-12-20 under heavy.mjs). null when there is none.
-function execStubOf(processInfo, processesById, msysTable) {
-  const programArguments = commandArguments(processInfo);
-  if (programArguments.length < MIN_STUB_ARGUMENTS_LENGTH) return null;
-  for (const candidate of processesById.values()) {
-    if (candidate.i === processInfo.i || msysEntryOf(candidate, msysTable)) continue;
-    if (!executablePath(candidate).includes(MSYS_PATH_PATTERN)) continue;
-    if (candidate.t && processInfo.t && candidate.t > processInfo.t + START_TIME_TOLERANCE_MS) continue;
-    if (String(candidate.c || '').includes(programArguments)) return candidate;
+// A command line's text as the exec stub check compares it: bash has taken the quotes out of what the program got.
+function plainText(text) {
+  return lib.normalizeSlashes(text.replace(/\\?["']/g, '')).toLowerCase();
+}
+
+// The first argument of a Git shell that is no option, as its base name (run.sh of `bash -e tests/run.sh all`); null
+// when it runs a -c text or no script.
+function scriptNameOf(processInfo) {
+  const words = commandArguments(processInfo).match(/"[^"]*"|'[^']*'|\S+/g) || [];
+  for (let index = 0; index < words.length; index++) {
+    if (/^-[a-z]*c$/i.test(words[index])) return null;
+    if (/^[-+]o$/i.test(words[index])) index++; // -o pipefail
+    else if (!/^[-+]/.test(words[index])) return path.posix.basename(plainText(words[index]));
   }
   return null;
 }
 
+const isGitShell = processInfo => GIT_SHELL_NAMES.has(String(processInfo.n || '').toLowerCase());
+
+// True when the live Git Bash process `stub` ran the program: its text holds the program's arguments, or names the
+// program (find, node), or for a script, which its shell runs, the script. The names alone count too, because bash fills
+// in variables, ~ and globs before the program gets its arguments.
+function startedByStub(processInfo, stub) {
+  const stubText = plainText(commandArguments(stub));
+  const programArguments = plainText(commandArguments(processInfo));
+  if (programArguments.length >= MIN_STUB_ARGUMENTS_LENGTH && stubText.includes(programArguments)) return true;
+  const name = isGitShell(processInfo) ? scriptNameOf(processInfo) : String(processInfo.n || '').toLowerCase().replace(/\.exe$/, '');
+  if (!name) return false;
+  const escapedName = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`(?:^|[\\s;&|(){}=\`/])${escapedName}(?:\\.exe)?(?=$|[\\s;&|(){}<>\`])`).test(stubText);
+}
+
+// The shells a Git Bash program may have replaced (exec, as `bash -c "<script> ..."` does with its last command): live
+// Git Bash processes missing from the table, started no later than the program. Such a stub's Windows process stays while
+// the program runs, but the program's own Windows parent (a helper of the exec) may be gone already (seen 2026-12-20
+// under heavy.mjs). { matching, others }: the ones startedByStub, and the other shells that run a -c text or a script.
+function execStubsOf(processInfo, processesById, msysTable) {
+  const matching = [];
+  const others = [];
+  for (const candidate of processesById.values()) {
+    if (candidate.i === processInfo.i || msysEntryOf(candidate, msysTable)) continue;
+    if (!executablePath(candidate).includes(MSYS_PATH_PATTERN)) continue;
+    if (candidate.t && processInfo.t && candidate.t > processInfo.t + START_TIME_TOLERANCE_MS) continue;
+    if (startedByStub(processInfo, candidate)) matching.push(candidate);
+    else if (isGitShell(candidate) && (/\s-[a-z]*c\s/i.test(String(candidate.c || '')) || scriptNameOf(candidate))) others.push(candidate);
+  }
+  return { matching, others };
+}
+
+// Whether the Windows program that started a Git Bash session leader still runs: 'alive', 'gone', or 'unsure' when its
+// own parent is gone and a live exec stub is there that does not name it (the program came from a variable).
 // A Git Bash program started by a Windows program (an agent, pwsh, node) leads its own session.
 // Its Windows parent can be a Git Bash stub that is not in the table (the shell that replaced itself with the
 // program): look past those to the Windows program that started it.
-function launcherGone(processInfo, processesById, msysTable) {
+function launcherState(processInfo, processesById, msysTable, seen = new Set()) {
   let current = processInfo;
   for (let step = 0; step < MAX_ANCESTOR_STEPS; step++) {
+    seen.add(current.i);
     if (windowsParentGone(current, processesById)) {
-      const stub = execStubOf(current, processesById, msysTable);
-      if (!stub) return true;
-      current = stub;
-      continue;
+      const { matching, others } = execStubsOf(current, processesById, msysTable);
+      const states = matching.filter(stub => !seen.has(stub.i)).map(stub => launcherState(stub, processesById, msysTable, seen));
+      if (states.includes('alive')) return 'alive';
+      if (states.length > 0) return states.includes('unsure') ? 'unsure' : 'gone';
+      return others.some(stub => !seen.has(stub.i)) ? 'unsure' : 'gone';
     }
     const parent = processesById.get(current.pp);
     const isStub = executablePath(parent).includes(MSYS_PATH_PATTERN) && !msysEntryOf(parent, msysTable);
-    if (!isStub) return false;
+    if (!isStub) return 'alive';
     current = parent;
   }
-  return false;
+  return 'alive';
 }
 
 // A Git Bash program is orphaned when the shell that ran the command (its session leader) is gone. A force-killed
 // shell leaves its children with the dead shell as parent (taskkill /T misses them: their Windows parent has already
 // exited), and a program under a surviving middle one (timeout, xargs) shares the leader too. A session leader is
 // orphaned when the Windows program that started it is gone. A Git Bash program missing from the table (unreadable,
-// or another Git install) never counts.
-function isOrphan(processInfo, processesById, msysTable) {
+// or another Git install) never counts. 'orphan', 'unsure' (launcherState) or null.
+function orphanState(processInfo, processesById, msysTable) {
+  const orphanWhen = isOrphaned => (isOrphaned ? 'orphan' : null);
   const msysEntry = msysEntryOf(processInfo, msysTable);
   if (msysEntry) {
-    if (msysEntry.sessionPid !== msysEntry.pid) return !msysTable.livePids.has(msysEntry.sessionPid);
-    if (msysEntry.parentPid !== MSYS_INIT_PID) return !msysTable.livePids.has(msysEntry.parentPid);
-    return launcherGone(processInfo, processesById, msysTable);
+    if (msysEntry.sessionPid !== msysEntry.pid) return orphanWhen(!msysTable.livePids.has(msysEntry.sessionPid));
+    if (msysEntry.parentPid !== MSYS_INIT_PID) return orphanWhen(!msysTable.livePids.has(msysEntry.parentPid));
+    const launcher = launcherState(processInfo, processesById, msysTable);
+    return launcher === 'unsure' ? 'unsure' : orphanWhen(launcher === 'gone');
   }
-  if (executablePath(processInfo).includes(MSYS_PATH_PATTERN)) return false;
-  return windowsParentGone(processInfo, processesById);
+  if (executablePath(processInfo).includes(MSYS_PATH_PATTERN)) return null;
+  return orphanWhen(windowsParentGone(processInfo, processesById));
+}
+
+// An unsure one counts too: the skill asks about it. verdict() never stops it.
+function isOrphan(processInfo, processesById, msysTable) {
+  return orphanState(processInfo, processesById, msysTable) !== null;
 }
 
 // Left behind by a killed shell or crashed launcher, not started to outlive it: walking up, the first ancestor whose
@@ -328,7 +372,7 @@ function leftByKilledShell(processInfo, processesById, msysTable) {
     if (entry.ignoresHangup) return false;
     if (entry.parentPid === MSYS_INIT_PID) {
       const leader = entry.sessionPid === entry.pid && processesById.get(entry.windowsPid);
-      return Boolean(leader) && launcherGone(leader, processesById, msysTable);
+      return Boolean(leader) && launcherState(leader, processesById, msysTable) === 'gone';
     }
     const parent = msysTable.byPid.get(entry.parentPid);
     if (!parent) return true;
@@ -385,8 +429,8 @@ function isOwnBrowser(processInfo, scope) {
 // covers it, see client.json backgroundTasks; 2026-11-18 one ran 11 h after its agent ended.)
 function isWaitLoopShell(processInfo) {
   const name = String(processInfo.n || '').toLowerCase();
-  const isGitShell = GIT_SHELL_NAMES.has(name) && gitProgramFolders().shellFolders.some(folder => executablePath(processInfo).includes(folder));
-  return (isGitShell || POWERSHELL_NAMES.has(name)) && WAIT_LOOP_PATTERN.test(String(processInfo.c || ''));
+  const isGitsOwnShell = GIT_SHELL_NAMES.has(name) && gitProgramFolders().shellFolders.some(folder => executablePath(processInfo).includes(folder));
+  return (isGitsOwnShell || POWERSHELL_NAMES.has(name)) && WAIT_LOOP_PATTERN.test(String(processInfo.c || ''));
 }
 
 let powershellForms = null;
@@ -550,7 +594,8 @@ function isReportable(processInfo) {
 // purpose, or any other busy one, is reported. Other programs: the known leftovers are stopped, other busy ones,
 // lighthouse runs and test browsers that are not this client's reported.
 function verdict(processInfo, processesById, msysTable, scope) {
-  if (!isOrphan(processInfo, processesById, msysTable)) return null;
+  // unsure: it may be a running job of an open session
+  if (orphanState(processInfo, processesById, msysTable) !== 'orphan') return null;
   const sure = msysTable && msysTable.unreadable ? 'unsure' : 'stop';
   if (isOwnToolProcess(processInfo, scope, msysTable)) return sure;
   const busy = isBusy(processInfo);

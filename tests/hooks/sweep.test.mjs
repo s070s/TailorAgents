@@ -951,6 +951,56 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.deepEqual(queued.map(entry => Number(entry.split(' ')[0])), [815]);
   });
 
+  // A bash -c shell that replaced itself with its last command stays as a stub while the program's own Windows parent is
+  // gone. Bash has taken out the quotes and filled in ~, variables and globs, so the program's arguments are not the
+  // stub's text. [stub's -c text, program, its arguments]
+  const MSYS_BASH = `${GIT_TOOLS}\\bash.exe`;
+  const NODE = 'C:\\Program Files\\nodejs\\node.exe';
+  const EXEC_JOBS = [
+    ['find src -name core.log -mtime +3', `${GIT_TOOLS}\\find.exe`, 'src -name core.log -mtime +3'],
+    ["find src -name '*.log' -mtime +3", `${GIT_TOOLS}\\find.exe`, 'src -name *.log -mtime +3'],
+    ['find $HOME/work/app -name x', `${GIT_TOOLS}\\find.exe`, 'C:/Users/me/work/app -name x'],
+    ["grep -rE 'foo|bar' ~/src docs", `${GIT_TOOLS}\\grep.exe`, '-rE foo|bar /c/Users/me/src docs'],
+    ['cat a*.txt', `${GIT_TOOLS}\\cat.exe`, 'a1.txt a2.txt'],
+    ['node ~/.cfg/scripts/heavy.mjs -- npm test', NODE, 'C:/Users/me/.cfg/scripts/heavy.mjs -- npm test'],
+    ["npm run build && ./t.sh 'a b'", MSYS_BASH, './t.sh "a b"'],
+    ['./t.sh', MSYS_BASH, './t.sh'],
+    ['set -e; tests/run.sh $HOME/work/app all', MSYS_BASH, '-e -o pipefail tests/run.sh /c/Users/me/work/app all'],
+    // the program came from a variable: no name to match, so it is not stopped either
+    ['"$RUNNER" src docs', `${GIT_TOOLS}\\find.exe`, 'src docs'],
+  ];
+
+  // The client's job shell and its stub (left out for `stubText` null) with the program; the stub is 20 minutes older.
+  // `launcher` false: the job shell that started the stub is gone.
+  function writeExecJob(stubText, program, programArguments, launcher = true) {
+    const age = 30 * MINUTE_MS;
+    const name = path.win32.basename(program);
+    const stub = stubText === null ? [] : [processInfo(402, 401, 'bash.exe', age, { p: MSYS_BASH, c: `"${MSYS_BASH}" -c "${stubText.replace(/"/g, '\\"')}"` })];
+    writeState([
+      processInfo(300, 1, 'claude.exe', 90 * MINUTE_MS),
+      ...(launcher ? [processInfo(401, 300, 'bash.exe', age + 1000, { p: 'C:\\Program Files\\Git\\bin\\bash.exe', c: 'bash.exe -c job' })] : []),
+      ...stub,
+      processInfo(403, MISSING_PARENT, name, 10 * MINUTE_MS, { p: program, c: `"${program}" ${programArguments}`, ...busyFor(10 * MINUTE_MS) }),
+    ], [[501, 403, MSYS_INIT, 501]]);
+  }
+
+  test('sweep: a busy program that replaced its live bash -c shell is not stopped, however bash changed its arguments; without the shell it is', () => {
+    for (const [stubText, program, programArguments] of EXEC_JOBS) {
+      resetReports();
+      writeExecJob(stubText, program, programArguments);
+      const live = runHook(SWEEP, ['--orphans']);
+      assert.equal(live.status, 0, live.stderr);
+      assert.deepEqual(stoppedIds(live.stdout), [], stubText);
+      assert.equal(fs.existsSync(clientTempFile('busy-orphans.json')), false, `not reported: ${stubText}`);
+      writeExecJob(null, program, programArguments);
+      assert.deepEqual(stoppedIds(runHook(SWEEP, ['--orphans']).stdout), [403], `without the stub: ${stubText}`);
+    }
+    // the stub still runs, but the program that started it is gone
+    const [stubText, program, programArguments] = EXEC_JOBS[1];
+    writeExecJob(stubText, program, programArguments, false);
+    assert.deepEqual(stoppedIds(runHook(SWEEP, ['--orphans']).stdout), [403]);
+  });
+
   // real processes: a parent node starts a burner and a harmless sleeper and exits; the sweep stops only the burner
   test('sweep: ends a real orphaned CPU burner by PID and leaves a non-matching orphan running', { skip: process.platform !== 'win32' }, async () => {
     resetReports();
