@@ -49,9 +49,9 @@ Applies to: EF Core 10 (.NET 10); version-specific rules name the version. Relat
 ## Performance
 - Use `AsNoTracking()` for read-only queries: it skips the change-tracker dictionary and snapshots; `AsTracking()` opts back in per query.
   [Efficient querying][efficient-querying]
-- Load related data with `Include` or a projection in the same query; touching a lazy or unloaded navigation inside a loop causes N+1 queries. Lazy loading is off by
-  default and best avoided in web apps. [Efficient
-  querying][efficient-querying-2]
+- Load related data with `Include` or a projection in the same query. With lazy loading (off by default, best avoided in web apps) or one query per item, a loop
+  causes N+1 queries; without lazy loading, a navigation that was not loaded is null, empty or only partly filled and no query is sent, so the result is wrong.
+  [Efficient querying][efficient-querying-2]
 - Project only the needed columns with `Select`; big columns on the principal table are duplicated per related row in a join. [Single vs
   split][single-vs-split-2]
 - Two sibling collection `Include`s in a single query multiply rows (cartesian explosion); nested `ThenInclude` does not. Use `AsSplitQuery()` or restructure.
@@ -92,6 +92,7 @@ Applies to: EF Core 10 (.NET 10); version-specific rules name the version. Relat
 | Renamed property loses its data after migration | Critical | Scaffold generated drop+add column | Edit migration to `RenameColumn`. [Migrations][managing-migrations] |
 | Migration scaffolding warns of possible data loss | High | Drop/alter column in the migration | Review and rewrite the migration; back up first. [Migrations][managing-migrations] |
 | Many near-identical queries per request in logs | Medium | N+1 from lazy or per-item loading | `Include`/projection. [Efficient querying][efficient-querying-2] |
+| Related data is null, empty or incomplete, no error | High | Navigation not loaded; lazy loading is off by default | `Include` or a projection. [Efficient querying][efficient-querying-2] |
 | Huge result sets / slow query with multiple `Include`s | Medium | Cartesian explosion | `AsSplitQuery()` or separate queries. [Single vs split](https://learn.microsoft.com/ef/core/querying/single-split-queries) |
 | Bulk `ExecuteUpdate` change reverted after `SaveChanges` | High | Tracked stale instances overwrite it | Do not mix; use a new context. [ExecuteUpdate][executeupdate-2] |
 | `ef database update` fails on SQLite after dropping/altering a column | Medium | Unsupported or non-rebuildable operation | Hand-written table rebuild in the migration. [SQLite limits](https://learn.microsoft.com/ef/core/providers/sqlite/limitations#migrations-limitations) |
@@ -114,8 +115,9 @@ Applies to: EF Core 10 (.NET 10); version-specific rules name the version. Relat
 - Functional: a retrying execution strategy buffers results internally even if you stream, so memory is used twice with `ToList`. [Efficient querying][efficient-querying-3]
 - Functional: `Skip`/`Take` without a unique ordering returns unstable pages, worse on EF < 10 with split queries. [Single vs
   split][single-vs-split]
-- Functional: the SQLite provider cannot translate comparison or ordering of `DateTimeOffset`, `TimeSpan` or `ulong` (evaluated on the client); `decimal` ordering
-  uses registered functions; use `DateTime` in UTC, or `double` via a value converter. [SQLite
+- Functional: the SQLite provider cannot order or compare (`<`, `>`) `DateTimeOffset`, `TimeSpan` or `ulong`: ordering throws `NotSupportedException`, comparison
+  throws `could not be translated`. Store `DateTime` in UTC or use a value converter, or switch with `AsEnumerable()` after filtering on other columns. `decimal`
+  ordering uses registered functions; `double` via a value converter avoids them. [SQLite
   limits](https://learn.microsoft.com/ef/core/providers/sqlite/limitations#query-limitations)
 - Functional: SQLite provider does not support schemas, sequences or database-generated concurrency tokens, and cannot generate idempotent migration scripts. [SQLite
   limits](https://learn.microsoft.com/ef/core/providers/sqlite/limitations)

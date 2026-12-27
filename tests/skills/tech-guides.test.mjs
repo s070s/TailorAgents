@@ -231,4 +231,13 @@ describeEachClient(ALL_CLIENTS, target => {
     });
     assert.deepEqual(found, []);
   });
+
+  test('tech-guides: ef-core.md says SQLite throws on DateTimeOffset ordering, and that an unloaded navigation without lazy loading sends no query', () => {
+    const text = readGuide(path.join('databases', 'ef-core.md')).replace(/\s+/g, ' ');
+    assert.doesNotMatch(text, /\(evaluated on the client\)/);
+    assert.match(text, /`DateTimeOffset`, `TimeSpan` or `ulong`: ordering throws `NotSupportedException`/);
+    assert.doesNotMatch(text, /lazy or unloaded navigation/);
+    assert.match(text, /null, empty or only partly filled and no query is sent/);
+    assert.match(text, /\| Related data is null, empty or incomplete, no error \| High \|/);
+  });
 });
