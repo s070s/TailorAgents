@@ -511,8 +511,8 @@ syncBuiltinESMExports();
     return result.status === 0 ? result.stdout.trim() : `exit ${result.status}: ${result.stderr}`;
   }
 
-  // Plain git worktree remove knows nothing of a node_modules junction to the main checkout, and git branch -d is a
-  // question, which a subagent cannot answer and Copilot and Codex refuse.
+  // It is not proven that plain git worktree remove leaves the target of a node_modules junction alone, and git branch -d
+  // is a question, which a subagent cannot answer and Copilot and Codex refuse.
   test('the integrator cleans up with worktree.mjs remove, and no command of its steps is asked about or refused', () => {
     const texts = [['references', 'integrator-protocol.md'], ['SKILL.md']];
     if (target.id === 'claude') texts.push(['scripts', 'item-pipeline.js']);
