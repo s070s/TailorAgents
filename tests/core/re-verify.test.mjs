@@ -763,3 +763,22 @@ test('parity --parity: runs that end at the same time all keep their row (R4-SKR
   assert.ok(Date.now() - started < 10000, `${Date.now() - started} ms`);
   assert.deepEqual(fs.readdirSync(folder), ['PARITY.md']);
 });
+
+// ---- audit 4, low severity: requirement rows, size of a target, output encoding -----------------------------------------
+
+test('re-spec describes requirements in the table format that tasks.mjs reads (R4-SKREB-18)', () => {
+  const spec = fs.readFileSync(path.join(SKILLS_DIR, 're-spec', 'SKILL.md'), 'utf8');
+  const examples = [...spec.matchAll(/`(\| (?:FR|NFR|EC)-\d+ \|.*?\|)`/g)].map(match => match[1]);
+  assert.deepEqual(examples.map(row => row.split('|')[1].trim()), ['FR-001', 'NFR-001', 'EC-001']);
+  const tables = [['ID', 'Requirement', 'Source', 'Verification'], ['ID', 'Category', 'Requirement', 'Target', 'Source', 'Verification'],
+    ['ID', 'Case', 'Expected behaviour', 'Guards', 'Source', 'Verification']]
+    .map((columns, index) => `| ${columns.join(' | ')} |\n|${'---|'.repeat(columns.length)}\n${examples[index]}\n`);
+  const root = makeTempDir();
+  writeFile(root, '.agents/project/REQUIREMENTS.md', `# Requirements\n\n${tables.join('\n')}`);
+  const result = spawnSync(process.execPath, [path.join(REPO_DIR, 'core', 'scripts', 'tasks.mjs'), 'requirements', '--root', root], { encoding: 'utf8', timeout: SCRIPT_TIMEOUT_MS });
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.match(result.stdout, /ok: 3 requirement row/);
+  // forms neither the checker nor parity.py knows
+  assert.doesNotMatch(spec, /`evidence:`|`Acceptance:`|`render-\*`/);
+  assert.match(spec, /one cases file per requirement/);
+});

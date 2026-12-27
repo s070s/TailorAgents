@@ -22,7 +22,7 @@ Turns a request into testable requirements in `.agents/project/REQUIREMENTS.md`,
 Verification methods: `unit_test`, `integration_test`, `e2e_test`, `benchmark`, `security_scan`, `source_inspection`, `manual_verification`.
 
 ## Rules
-- Source column: the owner (with date), a doc path, or `path:line` in the code.
+- Source column: the owner (with date), a doc path, `path:line` in the code, or finding ids with their labels (skill `re-spec`).
 - Requirements are atomic and testable: no "fast" or "easy" without a target.
 - IDs are never reused or renumbered. A dropped requirement keeps its row; its Verification cell is replaced by `dropped: <reason>` (the cell must start with `dropped:`, so `tasks.mjs coverage` skips it).
 - `node "{{agents:config-dir-home}}/scripts/tasks.mjs" requirements` checks this file: unique well-formed IDs, a measurable target on every NFR, every edge case guarding an existing FR, a listed verification method, a source where the table has one.
