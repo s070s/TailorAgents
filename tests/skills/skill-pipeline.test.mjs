@@ -167,6 +167,83 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.ok(!fs.existsSync(worktree));
   });
 
+  // Ignored files never show in a plain git status, so they went with the folder without a word.
+  function makeIgnoringRepo(name) {
+    const repo = makeRepo(name);
+    commitFile(repo, '.gitignore', 'node_modules/\n.env.local\nplans/\ndist/\n.claude/\n');
+    return repo;
+  }
+
+  function writeIn(folder, file, text) {
+    fs.mkdirSync(path.dirname(path.join(folder, file)), { recursive: true });
+    fs.writeFileSync(path.join(folder, file), text);
+  }
+
+  test('worktree remove refuses ignored files that exist nowhere else, names them, and removes them with --force', () => {
+    const repo = makeIgnoringRepo('ignored-repo');
+    const worktree = addWorktree(repo, 'ignored-wt', 'feat/ignored');
+    writeIn(repo, '.env.local', 'KEY=main\n');
+    writeIn(worktree, '.env.local', 'KEY=else\n');
+    writeIn(worktree, 'plans/dist/notes.md', 'only copy\n');
+    writeIn(worktree, 'node_modules/pkg/index.js', 'rebuildable\n');
+    const refused = runWorktree('remove', '--repo', repo, '--name', 'ignored-wt');
+    assertRefused(refused, worktree, /^git-ignored files/);
+    assert.deepEqual(refused.json.ignored, ['.env.local', 'plans/dist/notes.md']);
+    assert.equal(refused.json.dirty, undefined);
+    writeIn(worktree, 'draft.txt', 'unsaved work\n');
+    const both = runWorktree('remove', '--repo', repo, '--name', 'ignored-wt');
+    assertRefused(both, worktree, /uncommitted or untracked files, and git-ignored files/);
+    assert.deepEqual([both.json.dirty, both.json.ignored], [['?? draft.txt'], refused.json.ignored]);
+    const forced = runWorktree('remove', '--repo', repo, '--name', 'ignored-wt', '--force');
+    assert.equal(forced.code, 0, forced.stdout);
+    assert.ok(!fs.existsSync(worktree));
+  });
+
+  test('worktree remove takes a worktree whose ignored files can be rebuilt or are the same in the main checkout', () => {
+    const repo = makeIgnoringRepo('rebuildable-repo');
+    const worktree = addWorktree(repo, 'rebuildable-wt', 'feat/rebuildable');
+    for (const folder of [repo, worktree]) writeIn(folder, '.env.local', 'KEY=same\n');
+    writeIn(worktree, 'node_modules/pkg/index.js', 'x\n');
+    writeIn(worktree, 'packages/app/dist/app.js', 'x\n');
+    writeIn(worktree, '.claude/tool/node_modules/pkg/index.js', 'x\n');
+    fs.mkdirSync(path.join(worktree, 'plans'));
+    const removed = runWorktree('remove', '--repo', repo, '--name', 'rebuildable-wt');
+    assert.equal(removed.code, 0, removed.stdout);
+    assert.ok(!fs.existsSync(worktree));
+  });
+
+  test('worktree remove counts untracked files also where status.showUntrackedFiles=no hides them', () => {
+    const repo = makeRepo('hidden-untracked-repo');
+    const worktree = addWorktree(repo, 'hidden-untracked-wt', 'feat/hidden-untracked');
+    git(repo, 'config', 'status.showUntrackedFiles', 'no');
+    fs.writeFileSync(path.join(worktree, 'draft.txt'), 'unsaved work\n');
+    const refused = runWorktree('remove', '--repo', repo, '--name', 'hidden-untracked-wt');
+    assertRefused(refused, worktree, /uncommitted or untracked/);
+    assert.deepEqual(refused.json.dirty, ['?? draft.txt']);
+  });
+
+  test('worktree remove refuses, also with --force, while another worktree of the repo lies inside the folder', () => {
+    const repo = makeIgnoringRepo('nested-repo');
+    const outer = addWorktree(repo, 'nested-outer', 'feat/outer');
+    const inner = addWorktree(repo, path.join(outer, '.claude', 'worktrees', 'inner'), 'feat/inner');
+    fs.writeFileSync(path.join(inner, 'draft.txt'), 'unsaved work\n');
+    const stale = addWorktree(repo, path.join(outer, '.claude', 'worktrees', 'stale'), 'feat/stale');
+    fs.rmSync(stale, { recursive: true, force: true });
+    git(repo, 'worktree', 'lock', inner);
+    for (const extra of [[], ['--force']]) {
+      const refused = runWorktree('remove', '--repo', repo, '--name', 'nested-outer', ...extra);
+      assertRefused(refused, inner, /other worktrees of the repo lie inside/);
+      assert.equal(refused.json.worktreesInside.length, 1, refused.stdout);
+      assert.match(refused.json.worktreesInside[0], /inner \(locked\)$/);
+    }
+    git(repo, 'worktree', 'unlock', inner);
+    fs.rmSync(path.join(inner, 'draft.txt'));
+    assert.equal(runWorktree('remove', '--repo', repo, '--name', inner).code, 0);
+    const removed = runWorktree('remove', '--repo', repo, '--name', 'nested-outer');
+    assert.equal(removed.code, 0, removed.stdout);
+    assert.ok(!fs.existsSync(outer));
+  });
+
   // A status git cannot produce (the .git link is gone) must never count as clean.
   test('worktree remove refuses a listed worktree whose .git link is missing', () => {
     const repo = makeRepo('broken-repo');

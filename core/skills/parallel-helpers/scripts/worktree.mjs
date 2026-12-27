@@ -8,16 +8,27 @@
 // Output: one JSON line (add/remove) or one tab-separated line per worktree (list). Exit 0 = done; 1 = refused or
 // failed (JSON has "error" or "reason"); 2 = bad arguments.
 // remove deletes only a linked worktree that `git worktree list` names for --repo: never the main working tree, an
-// unlisted folder (a sibling repo, any other folder) or a locked worktree. It refuses uncommitted or untracked files
-// unless --force: those files exist nowhere else. When git refuses, the status is read again before anything is deleted.
+// unlisted folder (a sibling repo, any other folder), a locked worktree or one with another worktree of the repo inside.
+// It refuses uncommitted or untracked files, and git-ignored ones that no tool rebuilds and that the main checkout does
+// not have with the same content, unless --force: those files exist nowhere else. When git refuses, the status is read
+// again before anything is deleted.
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, lstatSync, mkdtempSync, readdirSync, realpathSync, rmSync, symlinkSync, unlinkSync, rmdirSync } from "node:fs";
-import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { existsSync, lstatSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, unlinkSync, rmdirSync } from "node:fs";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { tmpdir } from "node:os";
 
 const ROBOCOPY_SUCCESS_MAX = 7; // robocopy exit codes 0–7 mean success (1 = files copied)
 const NODE_MODULES_MODES = ["copy", "junction", "none"];
 const DIRTY_LINES_SHOWN = 20;
+const GIT_OUTPUT_MAX_BYTES = 256 * 1024 * 1024; // the default of 1 MB fails the status of a worktree with many ignored files
+// The options settle what a user's git config can change (status.showUntrackedFiles=no hides untracked files).
+const STATUS = ["status", "--porcelain", "-z", "--untracked-files=normal", "--no-renames"];
+// Ignored content that a tool makes again. TOOL_FOLDERS count at any depth; OUTPUT_FOLDERS are ordinary words, so they
+// count only where git ignores that folder itself, not somewhere inside an ignored folder of notes.
+const TOOL_FOLDERS = new Set(["node_modules", ".next", ".nuxt", ".svelte-kit", ".turbo", ".vite", ".cache", ".parcel-cache", ".nyc_output",
+  "__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache", ".venv", ".godot"]);
+const OUTPUT_FOLDERS = new Set(["dist", "build", "out", "bin", "obj", "target", "coverage", "test-results", "playwright-report"]);
+const TOOL_FILES = /^(next-env\.d\.ts|\.eslintcache|\.ds_store|thumbs\.db|.*\.tsbuildinfo|.*\.pyc)$/i;
 
 function fail(message, code = 1) {
   console.log(JSON.stringify({ error: message }));
@@ -44,7 +55,7 @@ function needText(options, ...keys) {
 const gitEnvironment = { ...process.env, GIT_OPTIONAL_LOCKS: "0" };
 
 function git(repo, args, allowFailure = false) {
-  const result = spawnSync("git", ["-C", repo, ...args], { encoding: "utf8", env: gitEnvironment });
+  const result = spawnSync("git", ["-C", repo, ...args], { encoding: "utf8", env: gitEnvironment, maxBuffer: GIT_OUTPUT_MAX_BYTES });
   if (result.status !== 0 && !allowFailure) throw new Error(`git ${args.join(" ")} failed: ${(result.stderr || result.error?.message || "").trim()}`);
   return { ok: result.status === 0, output: (result.stdout || "").trim(), rawOutput: result.stdout || "", error: (result.stderr || "").trim() };
 }
@@ -144,13 +155,46 @@ function removeLongPathFolder(path) {
   rmSync(path, { recursive: true, force: true });
 }
 
+function sameContent(left, right) {
+  try { return lstatSync(left).size === lstatSync(right).size && readFileSync(left).equals(readFileSync(right)); }
+  catch { return false; } // missing or unreadable: not proven to be the same
+}
+
+// The files below an ignored path that would be lost: not rebuildable, not a link, not the same in the main checkout.
+function* lostIgnoredFiles(worktree, mainCheckout, ignoredPath) {
+  if (OUTPUT_FOLDERS.has(basename(ignoredPath).toLowerCase()) && lstatSync(join(worktree, ignoredPath)).isDirectory()) return;
+  const pending = [ignoredPath];
+  while (pending.length > 0) {
+    const current = pending.pop();
+    const fullPath = join(worktree, current);
+    const stats = lstatSync(fullPath);
+    if (stats.isDirectory()) {
+      if (!TOOL_FOLDERS.has(basename(current).toLowerCase())) pending.push(...readdirSync(fullPath).sort().reverse().map(name => `${current}/${name}`));
+    } else if (stats.isFile() && !TOOL_FILES.test(basename(current)) && !sameContent(fullPath, join(mainCheckout, current))) {
+      yield current;
+    }
+  }
+}
+
+function readLostIgnoredFiles(worktree, mainCheckout, ignoredPaths) {
+  const lost = [];
+  for (const ignoredPath of ignoredPaths) {
+    for (const file of lostIgnoredFiles(worktree, mainCheckout, ignoredPath)) {
+      if (lost.length === DIRTY_LINES_SHOWN) return [...lost, "... and more"];
+      lost.push(file);
+    }
+  }
+  return lost;
+}
+
 function refuse(path, reason, details = {}) {
   console.log(JSON.stringify({ removed: false, path, reason, ...details }));
   process.exit(1);
 }
 
-// Exits through refuse() unless path is a listed, unlocked, linked worktree of repo whose git status is readable
-// and clean (or force is set). A status git cannot produce never counts as clean.
+// Exits through refuse() unless path is a listed, unlocked, linked worktree of repo with no other worktree inside, whose
+// git status is readable and clean, without ignored files that would be lost (or force is set). A status git cannot
+// produce never counts as clean.
 function checkRemovable(repo, path, force) {
   const worktrees = readWorktreeList(repo);
   if (!worktrees) refuse(path, `git cannot list the worktrees of ${repo} (not a git repo?); nothing removed`);
@@ -163,16 +207,30 @@ function checkRemovable(repo, path, force) {
     refuse(path, "the worktree is locked; nothing removed. The user checks why and runs git worktree unlock <path>, then remove again");
   }
   if (!existsSync(path)) return;
+  // git status of this worktree says nothing of the others. An entry whose folder is gone has nothing left to lose.
+  const inside = worktrees.filter((entry, position) => position !== index && existsSync(entry.path) && isInside(normalizedPath(entry.path), normalizedPath(path)));
+  if (inside.length > 0) {
+    refuse(path, "other worktrees of the repo lie inside this one and would be deleted with it; nothing removed. Check and remove those first",
+      { worktreesInside: inside.map(entry => (entry.locked ? `${entry.path} (locked)` : entry.path)) });
+  }
   // Without its own .git link, git answers for a repo further up and would report that one's status.
   const top = git(path, ["rev-parse", "--show-toplevel"], true);
   if (!top.ok || !samePath(top.output, path)) {
     refuse(path, "git sees no worktree at this folder (its .git link is missing or broken); nothing removed", { gitSaid: top.error });
   }
-  const status = git(path, ["status", "--porcelain"], true);
+  const status = git(path, [...STATUS, "--ignored=matching"], true);
   if (!status.ok) refuse(path, "git status failed inside the worktree, so it cannot count as clean; nothing removed", { gitSaid: status.error });
-  if (status.output && !force) {
-    refuse(path, "uncommitted or untracked files; commit them, or ask the user and pass --force", { dirty: status.output.split("\n").slice(0, DIRTY_LINES_SHOWN) });
-  }
+  if (force) return;
+  const entries = status.rawOutput.split("\0").filter(Boolean);
+  const dirty = entries.filter(entry => !entry.startsWith("!! "));
+  const ignoredPaths = entries.filter(entry => entry.startsWith("!! ")).map(entry => entry.slice("!! ".length).replace(/\/$/, ""));
+  const ignored = readLostIgnoredFiles(path, worktrees[0].path, ignoredPaths);
+  const found = [];
+  if (dirty.length > 0) found.push("uncommitted or untracked files");
+  if (ignored.length > 0) found.push("git-ignored files that the main checkout does not have with the same content");
+  if (found.length === 0) return;
+  refuse(path, `${found.join(", and ")}; commit or save them, or ask the user and pass --force`,
+    { ...(dirty.length > 0 && { dirty: dirty.slice(0, DIRTY_LINES_SHOWN) }), ...(ignored.length > 0 && { ignored }) });
 }
 
 // git worktree remove refused or failed without --force. While git still lists the worktree it has deleted nothing, so
@@ -182,7 +240,7 @@ function checkStillClean(repo, path, links, gitSaid) {
   const listed = readWorktreeList(repo);
   if (listed && !listed.some(entry => samePath(entry.path, path))) return;
   const details = { linksUnlinked: links.length, gitSaid };
-  const status = git(path, ["status", "--porcelain", "-z"], true);
+  const status = git(path, STATUS, true);
   if (!status.ok) refuse(path, "git refused the removal and git status fails inside the worktree; no file deleted", details);
   const unlinked = new Set(links.map(link => ` D ${relative(path, link).split(sep).join("/")}`));
   const dirty = status.rawOutput.split("\0").filter(entry => entry && !unlinked.has(entry));

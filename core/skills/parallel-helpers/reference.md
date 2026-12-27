@@ -87,9 +87,11 @@ keeping both sides, rerun the check chain, commit, and report the new head." The
 - `add` / `remove` print one JSON line; `list` prints one tab-separated line per worktree.
 - Exit 0 = done. Exit 1 = refused or failed: `{"error": …}`, or for `remove` `{"removed": false, "reason": …}`
   with nothing deleted: not a linked worktree of `--repo` (a sibling repo or any other folder), the main working
-  tree, the `--repo` checkout itself, locked (ask the user to check and `git worktree unlock`), no readable git
-  status there (`gitSaid`), or uncommitted work (`"dirty": [first 20 status lines]` — ask before `--force`;
-  `--force` never overrides the other refusals). After a removal, `"stillThere": true` = a file is in use:
+  tree, the `--repo` checkout itself, locked (ask the user to check and `git worktree unlock`), another worktree of
+  the repo inside it (`worktreesInside`: remove those first), no readable git status there (`gitSaid`), uncommitted
+  work (`"dirty": [first 20 status lines]`), or git-ignored files that are neither rebuildable (node_modules, build
+  output, caches) nor the same in the main checkout (`"ignored": [first 20 paths]`). `--force`, after asking the user,
+  overrides only `dirty` and `ignored`. After a removal, `"stillThere": true` = a file is in use:
   windows-dev-env `remove-folder.mjs`. Exit 2 = bad arguments.
 - `remove` reports `linksUnlinked` (junctions and links unlinked inside the worktree before the delete).
 - `list` adds `locked=true|false`; `changed-files=unknown` when git status fails there.
