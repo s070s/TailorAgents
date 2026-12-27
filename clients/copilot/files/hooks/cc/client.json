@@ -49,7 +49,17 @@
     "$APPDATA/ai.opencode.desktop", "$OPENCODE_CONFIG_DIR", "$OPENCODE_CONFIG", "$ProgramData/opencode", "$LOCALAPPDATA/Packages/Claude_pzs8sxrjxfjjc"
   ],
   "ownedPaths": ["$LOCALAPPDATA/copilot", "$COPILOT_CACHE_HOME"],
-  "credentialPaths": [{ "path": "<config>/config.json", "use": "copilot help config for the settings" }, { "path": "~/.copilot/config.json", "use": "copilot help config for the settings" }],
+  "credentialPaths": [
+    { "path": "<config>/config.json", "use": "copilot help config for the settings" },
+    { "path": "~/.copilot/config.json", "use": "copilot help config for the settings" },
+    { "path": "<config>/providers.json", "use": "ask me which model providers are set up" },
+    { "path": "~/.copilot/providers.json", "use": "ask me which model providers are set up" },
+    { "path": "<config>/mcp-oauth-config/", "use": "copilot mcp list, or copilot mcp get <name>, without --json (they mask the values)" },
+    { "path": "~/.copilot/mcp-oauth-config/", "use": "copilot mcp list, or copilot mcp get <name>, without --json (they mask the values)" },
+    { "path": "<config>/mcp-secrets/", "use": "copilot mcp list, or copilot mcp get <name>, without --json (they mask the values)" },
+    { "path": "~/.copilot/mcp-secrets/", "use": "copilot mcp list, or copilot mcp get <name>, without --json (they mask the values)" }
+  ],
+  "configsWithSecrets": ["<config>/mcp-config.json"],
   "guardFiles": ["settings.json", "mcp-config.json", "agents/implementer.agent.md", "agents/reviewer.agent.md", "agents/searcher.agent.md"],
   "guardSwitches": ["disableAllHooks"],
   "switchSettingsFolder": ".github/copilot",

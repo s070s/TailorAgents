@@ -4099,6 +4099,18 @@ function configTextChecks(command, name, args, words, start, context) {
   return checks;
 }
 
+// Copilot's list of its MCP servers masks env and header values as text, but prints them whole as JSON or on request
+// (docs/CLIENT-FACTS.md, Copilot, "Credential stores").
+const CLEAR_VALUE_FLAG = /^--(?:json|show-secrets)(?:=|$)/i;
+
+function checkCopilotMcpSecrets(name, args) {
+  if (name !== 'copilot') return;
+  const mcpIndex = args.indexOf('mcp');
+  const subcommand = mcpIndex < 0 ? undefined : args.slice(mcpIndex + 1).find(arg => !arg.startsWith('-'));
+  if ((subcommand !== 'list' && subcommand !== 'get') || !args.some(arg => CLEAR_VALUE_FLAG.test(arg))) return;
+  stop('copilot mcp with --json or --show-secrets prints the MCP servers\' tokens', 'copilot mcp list, or copilot mcp get <name>, without them (they mask the values)');
+}
+
 // Refuses a reader of the client's settings file when what it prints holds one of the file's secrets.
 function checkConfigSecretReads(command, name, args, words, start, context) {
   if (!lib.client.configsWithSecrets || !CONFIG_TEXT_READERS.has(name)) return;
@@ -8685,6 +8697,7 @@ function analyzeCommandWords(command, runsAsScript, context, depth, dotSources) 
     checkInterpreterSecretReads(name, args, command, context);
     if (name === 'rg') checkSecretFilesSearched(command, args, context);
     checkConfigSecretReads(command, name, args, words, start, context);
+    checkCopilotMcpSecrets(name, args);
     // computed names and words hide what runs ($g push, git $c, git $('push')); an alias renames an ask command.
     // PowerShell runs a computed name only after & (checkComputedCalls reads the text for the other forms):
     // foreach ($r in $x) and if ($c -eq 'push') start with a variable and run nothing.

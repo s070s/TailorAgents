@@ -62,7 +62,7 @@ A cell is `present` (the client's render holds the item), `equivalent: <what the
 | `guard:compactNote` | present | present | present | present |
 | `guard:configDirDefault` | present | present | present | present |
 | `guard:configDirEnv` | present | present | present | present |
-| `guard:configsWithSecrets` | present | present | present | equivalent: `credentialPaths` names its files with tokens whole |
+| `guard:configsWithSecrets` | present | present | present | present |
 | `guard:credentialPaths` | present | present | present | present |
 | `guard:devServerHint` | present | present | present | present |
 | `guard:foreignRoots` | present | present | present | present |

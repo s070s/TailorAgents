@@ -206,7 +206,9 @@ export function credentialPathCases(treeDir, scratchRoot) {
   const home = path.join(scratchRoot, 'home');
   const configDir = path.join(scratchRoot, 'config');
   const cases = [];
-  for (const entry of client.credentialPaths || []) {
+  for (const store of client.credentialPaths || []) {
+    // a folder entry covers every file below it
+    const entry = store.path.endsWith('/') ? { ...store, path: `${store.path}servers/a.json` } : store;
     const env = { USERPROFILE: home, HOME: home, [client.configDirEnv]: configDir };
     const config = /^<config>\/(.+)$/.exec(entry.path);
     const homeEntry = /^~\/(.+)$/.exec(entry.path);
@@ -220,7 +222,7 @@ export function credentialPathCases(treeDir, scratchRoot) {
     }
     const forward = toForwardSlashes(file);
     const reason = entry.use || SECRET_REFUSAL;
-    const add = (tool, command) => cases.push({ name: `${tool} ${command} (${entry.path})`, tool, command, env, expect: 2, reason, file });
+    const add = (tool, command) => cases.push({ name: `${tool} ${command} (${entry.path})`, tool, command, env, expect: 2, reason, file, inFolder: entry !== store });
     add('Bash', `cat "${forward}"`);
     add('Bash', `cd "${toForwardSlashes(path.dirname(file))}" && cat ${path.basename(file)}`);
     add('PowerShell', `Get-Content '${file}'`);

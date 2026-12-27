@@ -17,7 +17,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { REPO_DIR, renderTo } from '../../tools/render.mjs';
 import { readShellPolicy } from '../../tools/generators.mjs';
-import { fillPlaceholders, foreignRootCases, guardFileCases, loadCases, placeholderValues } from '../core/pre-bash-cases.mjs';
+import { configSecretCases, credentialPathCases, fillPlaceholders, foreignRootCases, guardFileCases, loadCases, placeholderValues } from '../core/pre-bash-cases.mjs';
 
 const SCRATCH_DIR = path.join(process.env.AGENTS_TEST_SCRATCH_DIR || path.join(os.tmpdir(), 'claude'),
   `test-copilot-${crypto.randomBytes(6).toString('hex')}`);
@@ -1080,6 +1080,15 @@ describe('cases', { concurrency: CASE_CONCURRENCY }, () => {
   for (const testCase of guardFileCases(TREE_DIR).filter(candidate => candidate.tool === 'PowerShell')) {
     test(`copilot pre-bash installed guard: ${testCase.name} -> ${testCase.expect}`, async () => {
       checkPreBash(await runPreBash(testCase.command, { tool: testCase.tool }), testCase.expect, testCase.reason);
+    });
+  }
+
+  // the files and folders that keep keys and tokens, and mcp-config.json with and without a token in it
+  const readsStore = candidate => candidate.tool === 'PowerShell' && candidate.command.startsWith('Get-Content ');
+  for (const testCase of [...credentialPathCases(TREE_DIR, path.join(SCRATCH_DIR, 'credentials')),
+    ...configSecretCases(TREE_DIR, path.join(SCRATCH_DIR, 'configs')).shell].filter(readsStore)) {
+    test(`copilot pre-bash secret store: ${testCase.name.replaceAll(SCRATCH_DIR, '<scratch>')} -> ${testCase.expect}`, async () => {
+      checkPreBash(await runPreBash(testCase.command, { tool: testCase.tool, env: testCase.env }), testCase.expect, testCase.reason);
     });
   }
 

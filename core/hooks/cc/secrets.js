@@ -169,12 +169,12 @@ function credentialAbsolute(entryPath) {
 const comparableForms = absolute => [...new Set([absolute, foreign.canonical(absolute)]
   .map(form => foreign.comparable(form).replace(/\/$/, '')))];
 
-// The files a client.json list of entries names: { entry, name, forms }.
+// The files, and folders (a path that ends in /), a client.json list of entries names: { entry, name, isFolder, forms }.
 function storesOf(entries) {
   return entries.flatMap(entry => {
     const absolute = credentialAbsolute(entry.path);
     if (!absolute) return [];
-    return [{ entry, name: path.basename(absolute).toLowerCase(), forms: comparableForms(absolute) }];
+    return [{ entry, name: path.basename(absolute).toLowerCase(), isFolder: entry.path.endsWith('/'), forms: comparableForms(absolute) }];
   });
 }
 
@@ -209,17 +209,22 @@ function openedAbsolutes(filePath, directory) {
   return readings;
 }
 
-// The credentialPaths entry a path names, else null. Only a path whose file name is a store's name is resolved, so a
-// listing of many files costs no disk lookups.
+// The credentialPaths entry a path names, else null: a store itself, or anything below a store that is a folder. Only a
+// path whose file name is a store's name, or that has a folder store's name (or an 8.3 short name) in it, is resolved,
+// so a listing of many files costs no disk lookups.
 function credentialEntryOf(filePath, directory, knownNames) {
   if (filePath === undefined || filePath === null) return null;
   // a client without credential stores (Copilot) needs no names, so no second realpath of an 8.3 name
   if (credentialStoresOf().length === 0) return null;
   const names = knownNames || namesOf(filePath, directory);
-  const stores = credentialStoresOf().filter(store => names.includes(store.name));
+  const absolutes = openedAbsolutes(filePath, directory);
+  const mayBeBelow = store => store.isFolder
+    && absolutes.some(absolute => SHORT_NAME_PART.test(absolute) || absolute.toLowerCase().includes(store.name));
+  const stores = credentialStoresOf().filter(store => (store.isFolder ? mayBeBelow(store) : names.includes(store.name)));
   if (stores.length === 0) return null;
-  const forms = openedAbsolutes(filePath, directory).flatMap(comparableForms);
-  const store = stores.find(candidate => candidate.forms.some(form => forms.includes(form)));
+  const forms = absolutes.flatMap(comparableForms);
+  const store = stores.find(candidate => candidate.forms.some(form => (candidate.isFolder
+    ? forms.some(opened => opened.startsWith(`${form}/`)) : forms.includes(form))));
   return store ? store.entry : null;
 }
 

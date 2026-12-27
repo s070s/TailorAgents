@@ -912,6 +912,9 @@ describeEachClient(ALL_CLIENTS, target => {
     ['credentialPaths[0]', client => { client.credentialPaths = [{ path: '<config>/a/./auth.json' }]; }],
     ['credentialPaths[0]', client => { client.credentialPaths = [{ path: '~/.x\\auth.json' }]; }],
     ['credentialPaths[0]', client => { client.credentialPaths = [{ path: '<config>/' }]; }],
+    ['credentialPaths[0]', client => { client.credentialPaths = [{ path: '~/.x/tokens//' }]; }],
+    // a credential store may be a folder (it ends in /), a settings file may not
+    ['configsWithSecrets[0]', client => { client.credentialPaths = [{ path: '<config>/tokens/' }]; client.configsWithSecrets = ['<config>/tokens/']; }],
     ['credentialPaths[1]', client => { client.credentialPaths = [{ path: '~/.x/auth.json' }, { path: '$X/auth.json', use: '' }]; }],
     // configsWithSecrets is optional; when present, paths as in credentialPaths
     ['configsWithSecrets', client => { client.configsWithSecrets = '<config>/settings.json'; }],

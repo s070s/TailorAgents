@@ -299,7 +299,7 @@ describeEachClient(ALL_CLIENTS, target => {
   // it (SECRETS-06).
   const CREDENTIALS_ROOT = makeScratchTemp('pre-read-credentials');
   const credentialStores = new Map(credentialPathCases(TREE_DIR, CREDENTIALS_ROOT).map(testCase => [testCase.file, testCase]));
-  for (const { file, env, reason } of credentialStores.values()) {
+  for (const { file, env, reason, inFolder } of credentialStores.values()) {
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, '{}\n');
     test(`Read of the credential store ${path.relative(CREDENTIALS_ROOT, file)} -> 2`, () => {
@@ -323,7 +323,18 @@ describeEachClient(ALL_CLIENTS, target => {
     test(`Grep of the folder holding ${path.relative(CREDENTIALS_ROOT, file)} -> 2`, { skip: rgSkip }, () => {
       const result = runHook('Grep', { pattern: 'x', path: path.dirname(file) }, REPO_DIR, env);
       assert.equal(result.status, 2, result.stderr || '(no stderr)');
+      // a folder below a store that is a folder is refused itself
+      assert.match(result.stderr, inFolder ? /is a secret file\. Use: / : /is a secret file this search would read/);
+    });
+    if (!inFolder) continue;
+    test(`Grep of the folder above the one holding ${path.relative(CREDENTIALS_ROOT, file)} -> 2`, { skip: rgSkip }, () => {
+      const result = runHook('Grep', { pattern: 'x', path: path.dirname(path.dirname(file)) }, REPO_DIR, env);
+      assert.equal(result.status, 2, result.stderr || '(no stderr)');
       assert.match(result.stderr, /is a secret file this search would read/);
+    });
+    test(`Glob of the folder holding ${path.relative(CREDENTIALS_ROOT, file)} -> 0`, () => {
+      const result = runHook('Glob', { pattern: '*', path: path.dirname(path.dirname(file)) }, REPO_DIR, env);
+      assert.equal(result.status, 0, result.stderr);
     });
   }
 

@@ -62,10 +62,10 @@ const PROCESS_NAME_ENTRY = /^[\w.-]+$/;
 
 // credentialPaths (optional): this client's own credential stores, which the guards refuse to read by their whole path
 // (secrets.js), as { path, use? }: path is <config>/<path> (the config dir), ~/<path> or $NAME/<path>, with no . or ..
-// part; use, when given, is what to run instead (the refusal's Use: text)
-const CREDENTIAL_PATH_ENTRY = /^(<config>|~|\$[A-Za-z_][A-Za-z0-9_]*)(\/(?!\.\.?(\/|$))[^\\/]+)+$/;
+// part, a folder with everything below it when it ends in /; use, when given, is what to run instead (the refusal's Use: text)
+const CREDENTIAL_PATH_ENTRY = /^(<config>|~|\$[A-Za-z_][A-Za-z0-9_]*)(\/(?!\.\.?(\/|$))[^\\/]+)+\/?$/;
 
-// configsWithSecrets (optional): this client's own settings files (paths as in credentialPaths) that an agent reads for
+// configsWithSecrets (optional): this client's own settings files (file paths as in credentialPaths) that an agent reads for
 // ordinary work but that may hold a token (an MCP server's header, an env value). The guards refuse a read of one, or
 // of a .bak copy of it, only when the lines it shows hold a filled secret (secrets.js configSecretsShown).
 
@@ -186,7 +186,7 @@ function invalidInnerFields(client) {
   invalid.push(...invalidOptionalList(client, 'clientProcessNames', item => PROCESS_NAME_ENTRY.test(item)));
   invalid.push(...invalidNativeGitStatus(client.nativeGitStatus));
   invalid.push(...invalidCredentialPaths(client.credentialPaths));
-  invalid.push(...invalidOptionalList(client, 'configsWithSecrets', item => CREDENTIAL_PATH_ENTRY.test(item)));
+  invalid.push(...invalidOptionalList(client, 'configsWithSecrets', item => CREDENTIAL_PATH_ENTRY.test(item) && !item.endsWith('/')));
   return invalid;
 }
 
