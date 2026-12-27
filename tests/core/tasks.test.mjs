@@ -2539,6 +2539,19 @@ test("import --force does not excuse a problem of a row because the old file had
     const forced = run(root, "import", "--root", root, writeRows(dir, [{ ...rows[0], depends_on: ["P-404"] }]), "--force");
     assert.equal(forced.code, 1);
     assert.match(forced.out, /depends_on unknown task P-404/);
+
+    // a cycle line names no file, only the ids along it
+    const pair = [{ ...rows[0], order: 10 }, { id: "P-2", title: "Two", objective: "x", order: 10 }];
+    changeTask(root, "P-1", (task) => (task.tracking.depends_on = []));
+    assert.equal(run(root, "import", "--root", root, writeRows(dir, [pair[1]])).code, 0);
+    changeTask(root, "P-1", (task) => (task.tracking.depends_on = ["P-2"]));
+    changeTask(root, "P-2", (task) => (task.tracking.depends_on = ["P-1"]));
+    const cycle = run(root, "import", "--root", root, writeRows(dir, [{ ...pair[0], depends_on: ["P-2"] }]), "--force");
+    assert.equal(cycle.code, 1, cycle.out);
+    assert.match(cycle.out, /dependency cycle: P-1 -> P-2 -> P-1/);
+    // a task of the cycle can still be edited, and a row beside the cycle imported
+    assert.equal(run(root, "edit", "--root", root, "P-2", "--title", "New").code, 0);
+    assert.equal(run(root, "import", "--root", root, writeRows(dir, [{ id: "P-3", title: "Three", objective: "x" }])).code, 0);
   });
 });
 

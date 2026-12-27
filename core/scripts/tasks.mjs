@@ -867,7 +867,8 @@ function importProblems(paths, config, template, entries, changedEntries = []) {
   const changedFiles = new Set(allChanged.map((entry) => entry.file));
   const storedChanged = storedEntries.filter((entry) => changedFiles.has(entry.file) && hasTemplateShape(template, entry.data));
   const storedProblems = new Set(changeProblems(template, config, storedChanged, storedEntries));
-  const isOfNewEntry = (problem) => entries.some((entry) => problem.startsWith(`tasks/${entry.file}`));
+  const isOfNewEntry = (problem) =>
+    entries.some((entry) => problem.startsWith(`tasks/${entry.file}`) || idsOfCycleProblem(problem).includes(entry.data.task_id));
   return problems.filter((problem) => isOfNewEntry(problem) || !storedProblems.has(problem));
 }
 
@@ -995,6 +996,18 @@ function entryDependencyProblems(entry, entryById) {
   return problems;
 }
 
+const CYCLE_PREFIX = "dependency cycle: ";
+const CYCLE_ARROW = " -> ";
+
+function cycleProblem(cycle) {
+  return `${CYCLE_PREFIX}${cycle.join(CYCLE_ARROW)}`;
+}
+
+// The ids along the cycle a problem line reports; none for any other problem.
+function idsOfCycleProblem(problem) {
+  return problem.startsWith(CYCLE_PREFIX) ? problem.slice(CYCLE_PREFIX.length).split(CYCLE_ARROW) : [];
+}
+
 // Unknown, self and later-ordered dependencies and cycles. scopeFiles (a Set of file names) limits the report to those
 // tasks, so a command that changes some tasks never complains about the others.
 function dependencyProblems(entries, scopeFiles = null) {
@@ -1002,7 +1015,7 @@ function dependencyProblems(entries, scopeFiles = null) {
   const inScope = (entry) => scopeFiles === null || scopeFiles.has(entry.file);
   const problems = entries.filter(inScope).flatMap((entry) => entryDependencyProblems(entry, entryById));
   for (const cycle of findCycles(entryById)) {
-    if (cycle.some((id) => inScope(entryById.get(id)))) problems.push(`dependency cycle: ${cycle.join(" -> ")}`);
+    if (cycle.some((id) => inScope(entryById.get(id)))) problems.push(cycleProblem(cycle));
   }
   return problems;
 }
