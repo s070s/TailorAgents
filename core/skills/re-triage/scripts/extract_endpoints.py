@@ -110,6 +110,8 @@ WIDE_TEXT_MARKS = ((codecs.BOM_UTF32_LE, "utf-32"), (codecs.BOM_UTF32_BE, "utf-3
 # A real hostname essentially never starts with one of these labels.
 REVERSE_DNS_FIRST = {"com", "org", "net", "io", "android", "androidx", "java", "javax", "kotlin",
                      "kotlinx", "dalvik", "sun", "edu", "gov", "okhttp3", "retrofit2", "dagger", "jakarta"}
+# Two of them do start real hosts (android.googleapis.com, jakarta.apache.org); android.support.v4.net is a package.
+PACKAGE_LIKE_HOST_RE = re.compile(r"(?:android|jakarta)\.(?!support\.)(?:[a-z0-9-]+\.)+(?:com|net|org)")
 NOISE_HOSTS = {"schemas.android.com", "www.w3.org", "w3.org", "schemas.microsoft.com", "xmlpull.org",
                "java.sun.com", "www.apache.org", "apache.org", "json-schema.org", "purl.org",
                "ns.adobe.com", "www.gnu.org", "gnu.org", "opensource.org", "creativecommons.org",
@@ -161,11 +163,15 @@ def clean_url(url: str) -> str:
 # Generic TLDs are rarely the tail of a dotted identifier; ccTLD-like ones (.de,
 # .info, .local, .to ...) constantly are ("editor.language.de", minified "a.info").
 STRONG_TLDS = {"com", "net", "org", "io", "dev", "app", "co", "ai", "cloud", "gov", "edu"}
+# With one of these labels in front, a whole literal of three or more labels is a host with any ending (api.myservice.de).
+SERVICE_LABELS = {"api", "www", "cdn", "auth", "ws", "push", "static", "img", "mail", "app"}
 
 
 def plausible_host(h: str) -> bool:
     labels = h.lower().split(".")
-    return labels[0] not in REVERSE_DNS_FIRST and not all(l.isdigit() for l in labels[:-1])
+    if labels[0] in REVERSE_DNS_FIRST and not PACKAGE_LIKE_HOST_RE.fullmatch(h.lower()):
+        return False
+    return not all(l.isdigit() for l in labels[:-1])
 
 
 def host_in_context(chunk: str, start: int, end: int, h: str) -> bool:
@@ -177,7 +183,9 @@ def host_in_context(chunk: str, start: int, end: int, h: str) -> bool:
     tld = h.rsplit(".", 1)[-1].lower()
     whole = chunk.strip().lower() == h
     first = h.split(".", 1)[0]
-    return tld in STRONG_TLDS and (whole or len(first) > 2)
+    if tld in STRONG_TLDS:
+        return whole or len(first) > 2
+    return whole and first in SERVICE_LABELS and h.count(".") >= 2
 
 
 REDACTED = _redact.REDACTED
@@ -260,7 +268,7 @@ def scan_text(text: str, rel: str, is_code: bool, res: Results, keep_noise: bool
             chunk = URL_USERINFO_RE.sub(lambda m: m.group(1) + REDACTED, chunk)
             for hm in HOST_RE.finditer(chunk):
                 h = hm.group(1).lower()
-                if not (plausible_host(h) and host_in_context(chunk, hm.start(1), hm.end(1), h)):
+                if not keep_noise and not (plausible_host(h) and host_in_context(chunk, hm.start(1), hm.end(1), h)):
                     continue
                 if keep_noise or not is_noise(h):
                     res.add("host", h, loc)
@@ -363,7 +371,7 @@ def main(argv=None) -> int:
     ap.add_argument("--all-ext", action="store_true", help="scan every file regardless of extension")
     ap.add_argument("--max-bytes", type=int, default=25_000_000, help="skip files larger than this (default 25MB)")
     ap.add_argument("--show-secrets", action="store_true", help="print secret-shaped strings in full (masked by default)")
-    ap.add_argument("--keep-noise", action="store_true", help="keep well-known schema/doc/library hosts")
+    ap.add_argument("--keep-noise", action="store_true", help="keep well-known schema/doc/library hosts and dotted names that may be no host")
     ap.add_argument("--top", type=int, default=20, help="entries shown per category in the text report (default 20)")
     args = ap.parse_args(argv)
 

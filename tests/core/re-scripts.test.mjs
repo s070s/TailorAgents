@@ -1690,3 +1690,18 @@ test('check_tools.py on Windows offers no Xcode, brew or apt step outside WSL, a
     fs.rmSync(directory, { recursive: true, force: true });
   }
 });
+
+test('extract_endpoints.py lists hosts with a country ending or an android label when a whole literal reads like one; --keep-noise lists the rest (R4-SKREA1-06)', { skip: SKIP_REASON }, () => {
+  const directory = makeTempDir();
+  try {
+    const script = path.join(TRIAGE_SCRIPTS, 'extract_endpoints.py');
+    const hosts = ['api.myservice.de', 'cdn.game.gg', 'android.googleapis.com', 'api.myservice.com'];
+    const identifiers = ['com.example.app', 'android.app', 'java.net', 'androidx.core.app', 'android.support.v4.net', 'kotlin.io', 'editor.language.de', 'api.info', 'com.example.net'];
+    writeFile(directory, 'Hosts.java', [...hosts, ...identifiers].map(name => `String s = "${name}";`).join('\n') + '\nString t = "see api.other.de for it";\n');
+    assert.deepEqual(Object.keys(runJson(script, [directory]).data.findings.host).sort(), [...hosts].sort());
+    const all = runJson(script, [directory, '--keep-noise']).data.findings.host;
+    for (const name of [...hosts, ...identifiers, 'api.other.de']) assert.ok(all[name], name);
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});
