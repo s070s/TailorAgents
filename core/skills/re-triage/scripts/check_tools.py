@@ -80,7 +80,7 @@ TOOLS = {
     "xxd":       ("triage: hex dump", "part of vim-common / busybox"),
     "strings":   ("triage: extract strings", "binutils (apt install binutils)"),
     # native disassembly / decompilation
-    "ghidra":    ("native: decompiler+disassembler (GUI)", "toolkit group reverse-engineering (install.ps1 -Optional reverse-engineering, or setup.ps1 -Only ghidra; needs JDK 21)"),
+    "ghidra":    ("native: decompiler+disassembler (GUI)", "toolkit group reverse-engineering (setup.ps1 -Only ghidra, skill fresh-pc-setup; brings the JDK)"),
     "analyzeHeadless": ("native: Ghidra headless (scripting/batch)", "ships in Ghidra support/ ; found via GHIDRA_INSTALL_DIR or --ghidra-dir"),
     "pyghidraRun": ("native: Ghidra with CPython 3 (PyGhidra)", "ships in Ghidra 12+ ; run once to install the Python module"),
     "rizin":     ("native: CLI disasm engine (scriptable)", "toolkit group reverse-engineering (winget Rizin.Rizin) / apt install rizin"),

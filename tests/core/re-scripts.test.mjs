@@ -1037,3 +1037,14 @@ test('the Ghidra export takes "-" as no name filter, and no text offers the empt
   assert.doesNotMatch(reference, /`""`/);
   assert.doesNotMatch(java, /pass "" to skip/);
 });
+
+test('the toolkit hints add the group with setup.ps1 and say that install.ps1 -Optional replaces the stored choice (R4-SKREB-16)', () => {
+  const tools = fs.readFileSync(path.join(SKILLS_DIR, 're-start', 'tools.md'), 'utf8');
+  const adding = tools.indexOf('setup.ps1 -Only reverse-engineering');
+  const replacing = tools.indexOf('install.ps1 -Clients');
+  assert.ok(adding >= 0 && adding < replacing, 'setup.ps1 comes first');
+  assert.match(tools, /replaces the stored choice/);
+  const optional = [...tools.matchAll(/-Optional ([^`]+)`/g)].map(match => match[1]);
+  assert.deepEqual(optional, ['<groups already chosen>,reverse-engineering']);
+  assert.doesNotMatch(fs.readFileSync(path.join(TRIAGE_SCRIPTS, 'check_tools.py'), 'utf8'), /install\.ps1/);
+});

@@ -1,6 +1,6 @@
 # Reverse-engineering tools
 
-All free. "toolkit" = the optional inventory group `reverse-engineering` of skill `fresh-pc-setup`; install the whole group with `install.ps1 -Set Pick -Optional reverse-engineering` (or `setup.ps1 -Only reverse-engineering`, one tool: `-Only <id>`), it brings the runtimes the tools need (OpenJDK 21, .NET SDK, uv). "by hand" = not installable by the toolkit: download outside the repo. Ask before installing anything. Package ids verified 2026-11-24 (`winget show`, `mise ls-remote`).
+All free. "toolkit" = the optional inventory group `reverse-engineering` of skill `fresh-pc-setup`; install the whole group with that skill's `setup.ps1 -Only reverse-engineering` (one tool: `-Only <id>`): it adds the tools and the runtimes they need (OpenJDK 21, .NET SDK, uv) and leaves the PC's stored choice alone. Only `install.ps1` also brings the two MCP entries below, but its `-Optional` replaces the stored choice, and what the list leaves out is no longer covered (optional plugins of a left-out group are switched off). So name every group and tool chosen before (`chosen` in `%LOCALAPPDATA%\TailorAgents\selection.json`): `install.ps1 -Clients <clients> -Set Pick -Optional <groups already chosen>,reverse-engineering`. "by hand" = not installable by the toolkit: download outside the repo. Ask before installing anything. Package ids verified 2026-11-24 (`winget show`, `mise ls-remote`).
 
 | Tool | Use | Runs as | Install |
 |---|---|---|---|
