@@ -105,8 +105,12 @@ describeEachClient(ALL_CLIENTS, target => {
 
   test('tech-guides: Unity docs links use one version, the one the Applies-to line names (6000.0)', () => {
     for (const relativePath of [path.join('games', 'unity.md'), path.join('games', 'game-dev.md')]) {
-      assert.doesNotMatch(readGuide(relativePath), /engine\/current/, relativePath);
+      const versions = [...readGuide(relativePath).matchAll(/docs\.unity\.com\/en-us\/engine\/([^/]+)\//g)].map(match => match[1]);
+      assert.deepEqual([...new Set(versions)], ['6000.0'], relativePath);
     }
+    const unity = readGuide(path.join('games', 'unity.md'));
+    assert.match(unity, /^Applies to: Unity 6, checked against the 6000\.0 manual and script reference;/m);
+    assert.doesNotMatch(unity, /quantized/, 'the 6000.0 page does not say it');
   });
 
   test('tech-guides: SKILL.md says cross-cutting guides are read for the touched topic only', () => {
@@ -225,7 +229,8 @@ describeEachClient(ALL_CLIENTS, target => {
 
   test('tech-guides: no guide links to a documentation anchor or page that was renamed', () => {
     const renamed = ['#tunedthresholdclassifiercv-tuning-on-training-data-via-internal-cv', '#automated-fixes', '#inmemory-as-a-database-fake', '#tracking,-no-tracking', '#a-b-testing', 'user_guide/copy_on_write.html',
-      'customize-the-%60webapplicationfactory%60', 'httprequest-httpresponse-body', 'use-%60ioptionssnapshot%60', "#httpcontext-isn't-thread-safe", 'with-%60ivalidatableobject%60'];
+      'customize-the-%60webapplicationfactory%60', 'httprequest-httpresponse-body', 'use-%60ioptionssnapshot%60', "#httpcontext-isn't-thread-safe", 'with-%60ivalidatableobject%60',
+      'fundamental-unity-types/class-scriptable-object'];
     const found = guideFiles().flatMap(filePath => {
       const text = fs.readFileSync(filePath, 'utf8');
       return renamed.filter(target => text.includes(target)).map(target => `${path.relative(GUIDES_DIR, filePath)}: ${target}`);

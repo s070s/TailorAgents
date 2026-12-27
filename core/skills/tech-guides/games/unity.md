@@ -1,14 +1,13 @@
 # Unity
 
-Applies to: Unity 6 (6000.x) manual and script reference; Input System package 1.17 to 1.20; Addressables 2.3; Memory Profiler 1.1. Related: [game development](game-dev.md), [Godot](godot.md), [C# and .NET](../software/csharp-dotnet.md), [performance](../cross-cutting/performance.md), [concurrency](../cross-cutting/concurrency.md), [testing](../cross-cutting/testing.md), [UX, UI and accessibility](../cross-cutting/ux-ui-accessibility.md)
+Applies to: Unity 6, checked against the 6000.0 manual and script reference; Input System package 1.17 to 1.20; Addressables 2.3; Memory Profiler 1.1. Related: [game development](game-dev.md), [Godot](godot.md), [C# and .NET](../software/csharp-dotnet.md), [performance](../cross-cutting/performance.md), [concurrency](../cross-cutting/concurrency.md), [testing](../cross-cutting/testing.md), [UX, UI and accessibility](../cross-cutting/ux-ui-accessibility.md)
 
 ## Correctness
 - Event function summaries: `Awake` runs when a script instance loads; `OnEnable` when the component of an active GameObject is enabled; `Start` on the frame the script is enabled, just before its first `Update`. [MonoBehaviour][monobehaviour]
 - `FixedUpdate` runs at regular intervals as part of the physics update; `Update` and `LateUpdate` run every frame only while the behaviour is enabled. [MonoBehaviour][monobehaviour]
 - Do not rely on the order of the same event function across different GameObjects or instances of one script; order between different scripts is set in Script Execution Order. [Order of execution for event functions][order-of-execution-for-event-functions]
 - `sceneLoaded` is raised after `OnEnable` and before `Start` for all objects in the scene. [Order of execution for event functions][order-of-execution-for-event-functions]
-- Move physics bodies and apply forces in `FixedUpdate`; the fixed interval is `Time.fixedDeltaTime` of in-game time and is affected by `Time.timeScale`. [Time.fixedDeltaTime][time-fixeddeltatime]
-- `Time.fixedDeltaTime` is quantized when set; the value read back can differ by one unit of least precision. [Time.fixedDeltaTime][time-fixeddeltatime]
+- Move physics bodies and apply forces in `FixedUpdate`; the fixed interval is `Time.fixedDeltaTime` of in-game time and is affected by `Time.timeScale`. [Time.fixedDeltaTime](https://docs.unity.com/en-us/engine/6000.0/script-reference/unityengine/time/fixeddeltatime)
 - A destroyed `UnityEngine.Object` still exists as a C# object but `== null` returns true, because Unity's `==` checks the native object as well as the managed reference. [Object equality operator](https://docs.unity.com/en-us/engine/6000.0/script-reference/unityengine/object/op-equality)
 - A destroyed MonoBehaviour does not support the null-conditional (`?.`) or null-coalescing (`??`) operators; test with `== null`, `!= null` or the implicit bool conversion instead. [MonoBehaviour][monobehaviour]
 - Static analysers flag `?.`, `??`, `is null` and `ReferenceEquals` on Unity objects as bypassing the lifetime check; write an explicit `== null` when the lifetime is meant. [Rider/ReSharper: unintended bypass of lifetime check][rider-resharper-unintended-bypass-of-lifetime-check]
@@ -20,9 +19,10 @@ Applies to: Unity 6 (6000.x) manual and script reference; Input System package 1
 - Dictionaries, multidimensional arrays, jagged arrays and nested containers do not serialize; wrap in a `[Serializable]` class or struct, or implement `ISerializationCallbackReceiver`. [Script serialization rules][script-serialization-rules]
 - Custom classes serialize inline by value and need `[Serializable]`; inline serialization cannot hold `null` (an object with default fields appears instead) and drops derived-type data. [Script serialization rules][script-serialization-rules]
 - Use `[SerializeReference]` for null, polymorphism or shared references; it keeps the derived type, but inline serialization is more efficient when you do not need those. [Script serialization rules][script-serialization-rules]
-- A ScriptableObject is shared by all references; a runtime change affects every user of that asset. In the Editor, changes made in Play mode can persist into Edit mode. [ScriptableObject][scriptableobject]
-- In a built Player, ScriptableObject assets are read-only data; keep runtime state in non-serialized fields or plain C# objects, and reset it in `OnEnable`. [ScriptableObject][scriptableobject]
-- Script edits to a ScriptableObject in Edit mode need `EditorUtility.SetDirty` or they may not persist. [ScriptableObject][scriptableobject]
+- A ScriptableObject is shared by all references; a runtime change affects every user of that asset. [ScriptableObject][scriptableobject]
+- In the Editor, ScriptableObject changes made in Play mode can persist into Edit mode. [Saving ScriptableObject data][save-scriptableobject]
+- In a built Player, ScriptableObject assets are read-only data; keep runtime state in non-serialized fields or plain C# objects. [Saving ScriptableObject data][save-scriptableobject]
+- Script edits to a ScriptableObject in Edit mode need `EditorUtility.SetDirty` or they may not persist. [Saving ScriptableObject data][save-scriptableobject]
 - With Domain Reload disabled, static fields and static event subscriptions survive between Play sessions; reset them in a `[RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]` method (runtime code) or `[InitializeOnEnterPlayMode]` (editor code). [Domain reloading][domain-reloading]
 - With Scene Reload disabled, scene objects keep their prior state; do not assume freshly loaded scene values. [Enter Play Mode settings][enter-play-mode-settings]
 - Asset database refreshes that detect script changes still trigger a domain reload even when reload on entering Play mode is disabled. [Domain reloading][domain-reloading]
@@ -53,7 +53,7 @@ Applies to: Unity 6 (6000.x) manual and script reference; Input System package 1
 - Disabling Domain and Scene reload speeds entering Play mode at the cost of accuracy; test with the most restrictive setting your project uses. [Enter Play Mode settings][enter-play-mode-settings]
 
 ## Security
-- Do not rely on ScriptableObject or Player-side assets for tamper-proof state; they are readable data in a build. Persist player progress in files and validate on load; see [security](../cross-cutting/security.md). [ScriptableObject][scriptableobject]
+- Do not rely on ScriptableObject or Player-side assets for tamper-proof state; they are readable data in a build. Persist player progress in files and validate on load; see [security](../cross-cutting/security.md). [Saving ScriptableObject data][save-scriptableobject]
 - Loaded Addressables content and save data are untrusted input; see [security](../cross-cutting/security.md). [Addressables memory management][addressables-memory-management]
 
 ## Errors and causes
@@ -106,11 +106,11 @@ Applies to: Unity 6 (6000.x) manual and script reference; Input System package 1
 
 [monobehaviour]: https://docs.unity.com/en-us/engine/6000.0/script-reference/unityengine/monobehaviour
 [order-of-execution-for-event-functions]: https://docs.unity.com/en-us/engine/6000.0/manual/scripting/managing-update-order/execution-order
-[time-fixeddeltatime]: https://docs.unity.com/en-us/engine/6000.0/script-reference/unityengine/time/fixeddeltatime
 [rider-resharper-unintended-bypass-of-lifetime-check]: https://github.com/JetBrains/resharper-unity/wiki/Possible-unintended-bypass-of-lifetime-check-of-underlying-Unity-engine-object
 [object-destroy]: https://docs.unity.com/en-us/engine/6000.0/script-reference/unityengine/object/destroy
 [script-serialization-rules]: https://docs.unity.com/en-us/engine/6000.0/manual/programming-environment/code-reload-serialization/script-serialization/rules
-[scriptableobject]: https://docs.unity.com/en-us/engine/6000.0/manual/scripting/get-started/fundamental-unity-types/class-scriptable-object
+[scriptableobject]: https://docs.unity.com/en-us/engine/6000.0/manual/scripting/get-started/fundamental-unity-types/scriptable-object/class-scriptable-object
+[save-scriptableobject]: https://docs.unity.com/en-us/engine/6000.0/manual/scripting/get-started/fundamental-unity-types/scriptable-object/save-scriptable-object-data
 [domain-reloading]: https://docs.unity3d.com/6/Documentation/Manual/domain-reloading.html
 [enter-play-mode-settings]: https://docs.unity.com/en-us/engine/6000.0/manual/programming-environment/code-reload-serialization/code-reloading-editor/configurable-enter-play-mode
 [awaitable-introduction]: https://docs.unity.com/en-us/engine/6000.0/manual/scripting/programming-distribute-work-threads/async-await-support/async-awaitable-introduction
