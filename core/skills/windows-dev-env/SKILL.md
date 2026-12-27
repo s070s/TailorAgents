@@ -35,9 +35,10 @@ there a system Chrome. Write the profile and continue.
   browsers are the exception: their `TEMP`/`TMP` is always `<temp>/browser-profiles` (Git Bash
   `{{agents:temp-git-bash}}/browser-profiles`), a persistent profile only under `<temp>/browser-profiles/persistent/<project>-<purpose>`;
   the {{agents:sweep-hook}} cleans leftovers.
-- **node_modules in a worktree:** `robocopy <repo>\node_modules <wt>\node_modules /E /MT:16 /NFL /NDL /NJH /NJS /NP`
-  — exit code 1 means success (0–7 are fine). A junction (`New-Item -ItemType Junction`) is fast but bundlers
-  (Turbopack/Next build, `next dev`) refuse it: junction = typecheck/lint/test only. Is it a junction?
+- **node_modules in a worktree:** in PowerShell (Git Bash rewrites `/E` and eats the backslashes)
+  `robocopy "<repo>\node_modules" "<wt>\node_modules" /E /MT:16 /NFL /NDL /NJH /NJS /NP` — exit code 1 means
+  success (0–7 are fine). A junction (`New-Item -ItemType Junction`) is fast but bundlers (Turbopack/Next build,
+  `next dev`) refuse it: junction = typecheck/lint/test only. Is it a junction?
   `(Get-Item <path>).LinkType` → `Junction`. In a repo with workspaces both ways load the repo's own packages from the
   main checkout: use parallel-helpers `worktree.mjs add --node-modules copy`, which links them to the worktree.
 - **Remove a stubborn folder:** `node "{{agents:skills-dir}}/windows-dev-env/scripts/remove-folder.mjs" --path <folder>`
