@@ -8,7 +8,10 @@
 // --cache (test suites and gates only, never benchmarks or flake reruns): when the cwd is inside a git checkout with
 // no uncommitted or untracked files, a pass (exit 0) is stored under the checkout's tree hash, the cwd inside it and
 // the command; the same command on the same clean tree within CACHE_MAX_AGE_MS then prints the stored result again
-// without running. The same code, already tested, is not tested twice (implementer, reviewer, landing gate).
+// without running. The same code, already tested, is not tested twice (implementer, reviewer, landing gate). The tree
+// hash describes the checkout around the cwd only: start heavy.mjs in the folder under test. The cache is off, with the
+// reason printed, in a folder git ignores and for a command that works in a folder outside the checkout or that git
+// ignores (cd, git -C, npm --prefix), or names a path in another checkout.
 // --gate (landing gates, full suites, e2e): waits ahead of every job without it and up to MAX_GATE_WAIT_MS; a job
 // already running keeps its slot. Every waiting job prints its place in line.
 // The CPU check ("a calm PC") applies only while no other heavy job runs: a running heavy job's own load would otherwise
@@ -54,6 +57,19 @@ const MAX_WAIT_MS = numberFromEnvironment('HEAVY_MAX_WAIT_MS', 5 * 60 * 1000);
 // --gate (a landing gate, full suite or e2e run whose result the work waits on): it goes ahead of every waiting job
 // without --gate and waits this long for a slot, so scoped runs cannot starve it into exit 75
 const MAX_GATE_WAIT_MS = numberFromEnvironment('HEAVY_GATE_MAX_WAIT_MS', 30 * 60 * 1000);
+// --cache: the commands that change the folder the rest of a command line runs in
+const CHANGE_FOLDER_COMMANDS = new Set(['cd', 'chdir', 'pushd', 'set-location', 'sl', 'push-location']);
+const RETURN_FOLDER_COMMANDS = new Set(['popd', 'pop-location']);
+// options whose value is the folder a program works in (git -C, npm --prefix, yarn --cwd, pnpm --dir, uv --directory,
+// env --chdir)
+const FOLDER_OPTIONS = new Set(['-C', '--prefix', '--cwd', '--dir', '--directory', '--chdir']);
+// words before a command that leave it the command of its line (NAME=value words too)
+const SHELL_KEYWORDS = new Set(['{', '!', 'if', 'then', 'elif', 'else', 'while', 'until', 'do', 'time']);
+const ASSIGNMENT_WORD = /^[A-Za-z_]\w*=/;
+// bash -c, bash -lc, pwsh -Command, cmd /c: the next word is a command line of its own
+const SHELL_COMMAND_OPTION = /^(?:-\w*c|-command|\/c)$/i;
+// this client's skills folder, for one client not in its config dir
+const SKILLS_DIR = '{{agents:skills-dir}}';
 // spawnSync stops a child whose output passes 1 MB: the file list of a big repo needs more
 const GIT_LIST_MAX_BYTES = 512 * 1024 * 1024;
 const NO_SLOT_EXIT_CODE = 75;
@@ -849,16 +865,180 @@ function recordDuration(command, seconds, code) {
 // GIT_OPTIONAL_LOCKS=0: git status must not take index.lock, which would make another session's commit fail.
 function gitRun(args, options = {}) {
   const run = spawnSync('git', args, { encoding: 'utf8', windowsHide: true, timeout: GIT_TIMEOUT_MS, env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' }, ...options });
-  return { output: run.status === 0 ? (run.stdout || '').trim() : null, error: run.error };
+  return { output: run.status === 0 ? (run.stdout || '').trim() : null, status: run.status, error: run.error };
 }
 
 function gitOutput(args, options) {
   return gitRun(args, options).output;
 }
 
+// The words of a command line without their quotes, and the operators between them ({ operator: true }). $(...) stays
+// part of its word.
+function shellTokens(command, usePwsh) {
+  const escape = usePwsh ? '`' : '\\';
+  const tokens = [];
+  let word = null;
+  let quote = '';
+  const endWord = () => {
+    if (word !== null) tokens.push({ text: word });
+    word = null;
+  };
+  for (let at = 0; at < command.length; at++) {
+    const character = command[at];
+    // inside double quotes bash keeps a backslash before any other character
+    const escapes = character === escape && quote !== "'" && (!quote || usePwsh || /[$`"\\\n]/.test(command[at + 1] ?? ''));
+    if (quote !== "'" && command.startsWith('$(', at)) {
+      const end = substitutionEnd(command, at + 1);
+      word = (word ?? '') + command.slice(at, end);
+      at = end - 1;
+    } else if (escapes) {
+      at++;
+      // an escaped line end only continues the line
+      if (command[at] !== '\n') word = (word ?? '') + (command[at] ?? '');
+    } else if (character === quote) {
+      quote = '';
+    } else if (quote) {
+      word += character;
+    } else if (character === '"' || character === "'") {
+      quote = character;
+      word ??= '';
+    } else if (/[\n;&|()<>]/.test(character)) {
+      endWord();
+      tokens.push({ text: character, operator: true });
+    } else if (/\s/.test(character)) {
+      endWord();
+    } else {
+      word = (word ?? '') + character;
+    }
+  }
+  endWord();
+  return tokens;
+}
+
+// The index after the bracket that closes the one at `start`.
+function substitutionEnd(command, start) {
+  let depth = 0;
+  for (let at = start; at < command.length; at++) {
+    if (command[at] === '(') depth++;
+    if (command[at] === ')') depth--;
+    if (depth === 0) return at + 1;
+  }
+  return command.length;
+}
+
+// The absolute path a word names in the folder, or null when only the shell knows it: a command substitution, or a
+// variable that is not set here or that the command sets itself. A network path is not looked up (null too).
+function pathOfWord(word, folder, command) {
+  const names = [...word.matchAll(/\$\{?(\w+)/g)].map(match => match[1]);
+  const setByCommand = name => name === 'OLDPWD' || new RegExp(`(?:^|[\\s;&|(])\\$?${name}\\s*=`, 'i').test(command);
+  if (/\$\(|`/.test(word) || names.some(setByCommand)) return null;
+  const expanded = lib.foreign.expandWord(word.replace(/\$PWD\b|\$\{PWD\}/g, () => folder));
+  if (expanded === null || expanded.includes('$') || expanded.startsWith('//')) return null;
+  return path.resolve(folder, expanded);
+}
+
+// The real path of the nearest part of the path that exists, so a link or junction counts as the folder it leads to.
+function realExistingPath(filePath) {
+  try {
+    return fs.realpathSync.native(filePath);
+  } catch {
+    const parent = path.dirname(filePath);
+    return parent === filePath ? filePath : realExistingPath(parent);
+  }
+}
+
+// The root of the checkout the path lies in: toplevel itself, or another one (also when that is nested in this one); null
+// when it lies in none.
+function checkoutRootOf(filePath, toplevel) {
+  let folder = realExistingPath(filePath);
+  while (path.relative(toplevel, folder) !== '') {
+    if (fs.existsSync(path.join(folder, '.git'))) return folder;
+    const parent = path.dirname(folder);
+    if (parent === folder) return null;
+    folder = parent;
+  }
+  return toplevel;
+}
+
+// Whether the path is one of the client's own scripts, in a config dir or skills folder kept in git: they run the test,
+// they are not it. A checkout inside those folders (a worktree a client keeps there) is not the client's own.
+function isOwnFile(filePath, root) {
+  return [lib.configDir(), lib.foreign.expandWord(SKILLS_DIR)].filter(Boolean).map(realExistingPath)
+    .some(own => lib.foreign.isWithin(realExistingPath(filePath), own) && lib.foreign.isWithin(own, root));
+}
+
+// Whether git ignores the folder, so the tree hash says nothing about its files; also when git cannot tell. A folder
+// with tracked files is not ignored.
+function isIgnoredFolder(folder, toplevel) {
+  const relative = path.relative(toplevel, realExistingPath(folder)).split(path.sep).join('/');
+  return relative !== '' && gitRun(['check-ignore', '-q', '--', `./${relative}`], { cwd: toplevel }).status !== 1;
+}
+
+// { folder } the word names for a command to work in, or { reason } why the tree hash does not cover that folder.
+function workFolder(word, folder, command, toplevel) {
+  const target = word === '-' || /[*?[]/.test(word) ? null : pathOfWord(word, folder, command);
+  if (target === null) return { reason: `only the shell knows which folder ${word} is` };
+  if (checkoutRootOf(target, toplevel) !== toplevel) return { reason: `the command works in ${word}, outside this checkout` };
+  if (isIgnoredFolder(target, toplevel)) return { reason: `the command works in ${word}, which git ignores` };
+  return { folder: target };
+}
+
+// Why the tree hash of the checkout does not describe what the command tests, or null: the command works in a folder
+// the hash does not cover, or names a path in another checkout. The client's own scripts may be named. Read word by
+// word as a shell would, for the forms an agent writes; it is no full shell parser.
+function otherFolderReason(command, usePwsh, toplevel, startFolder) {
+  const tokens = shellTokens(command, usePwsh);
+  const outerFolders = [];
+  const pushedFolders = [];
+  let folder = startFolder;
+  let atCommandStart = true;
+  for (const [index, { text, operator }] of tokens.entries()) {
+    if (operator) {
+      // a ( ... ) subshell gives the folder back
+      if (text === '(') outerFolders.push(folder);
+      if (text === ')') folder = outerFolders.pop() ?? folder;
+      atCommandStart = !'<>'.includes(text);
+      continue;
+    }
+    const commandName = atCommandStart ? text.toLowerCase() : '';
+    atCommandStart = atCommandStart && (SHELL_KEYWORDS.has(text) || ASSIGNMENT_WORD.test(text));
+    const nextWord = tokens[index + 1]?.operator ? undefined : tokens[index + 1]?.text;
+    if (CHANGE_FOLDER_COMMANDS.has(commandName)) {
+      const changed = workFolder(folderOperand(tokens, index + 1), folder, command, toplevel);
+      if (changed.reason) return changed.reason;
+      if (commandName.startsWith('push')) pushedFolders.push(folder);
+      folder = changed.folder;
+      continue;
+    }
+    if (RETURN_FOLDER_COMMANDS.has(commandName)) folder = pushedFolders.pop() ?? folder;
+    if (SHELL_COMMAND_OPTION.test(text) && /\s/.test(nextWord ?? '')) {
+      const reason = otherFolderReason(nextWord, usePwsh, toplevel, folder);
+      if (reason) return reason;
+    }
+    const [, name, value] = text.match(/^((?:--?)?[\w-]+)=(.*)$/s) ?? [null, text, null];
+    const folderWord = FOLDER_OPTIONS.has(name) ? value ?? nextWord : undefined;
+    const worked = folderWord === undefined ? {} : workFolder(folderWord, folder, command, toplevel);
+    if (worked.reason) return worked.reason;
+    const named = /[\n]|:\/\//.test(value ?? text) ? null : pathOfWord(value ?? text, folder, command);
+    const root = named === null ? null : checkoutRootOf(named, toplevel);
+    if (root !== null && root !== toplevel && !isOwnFile(named, root)) {
+      return `the command names ${value ?? text}, in another git checkout`;
+    }
+  }
+  return null;
+}
+
+// The folder a cd or its like changes to: its first word that is no option (-Path) and not cmd's /d; ~ without one.
+function folderOperand(tokens, start) {
+  const end = tokens.findIndex((token, index) => index >= start && token.operator);
+  const words = tokens.slice(start, end === -1 ? undefined : end).map(token => token.text);
+  return words.find((word, index) => !/^-\w/.test(word) && !(word.toLowerCase() === '/d' && index < words.length - 1)) ?? '~';
+}
+
 // What a cached result is filed under, or why the cache is off for this run: the tree hash only describes the files
 // when nothing is uncommitted or untracked (ignored files, such as build output, do not count). The status flags
-// override a repo's own settings that would hide untracked files or changed submodules.
+// override a repo's own settings that would hide untracked files or changed submodules. The hash describes only this
+// checkout, without the folders it ignores: a command that tests another one must not be filed under it.
 function cacheKeyFor(command, usePwsh) {
   const top = gitRun(['rev-parse', '--show-toplevel']);
   if (top.error) return { reason: `git could not run (${top.error.code || top.error.message})` };
@@ -873,6 +1053,10 @@ function cacheKeyFor(command, usePwsh) {
   if (tags.split('\n').some(line => /^[a-zS] /.test(line))) return { reason: 'files hidden from git status (assume-unchanged or skip-worktree)' };
   const tree = gitOutput(['rev-parse', 'HEAD^{tree}']);
   if (tree === null) return { reason: 'no commit yet' };
+  const checkout = realExistingPath(path.resolve(toplevel));
+  const otherFolder = isIgnoredFolder(process.cwd(), checkout)
+    ? 'git ignores this folder' : otherFolderReason(command, usePwsh, checkout, process.cwd());
+  if (otherFolder) return { reason: `${otherFolder}; start heavy.mjs in the folder under test` };
   const relativeCwd = path.relative(path.resolve(toplevel), process.cwd()).split(path.sep).join('/');
   const shell = usePwsh ? 'pwsh' : 'bash';
   // the environment that commonly changes what a suite does: CI mode, NODE_ENV and the Node version

@@ -830,6 +830,91 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.match(noGit.stdout, /cache off for this run \(not inside a git checkout\)/);
   });
 
+  // R4-G2SCHEAVY-01: the tree hash describes the checkout around the cwd, so a pass of another folder's tests must not
+  // be filed under it
+  fullTest('heavy --cache: a command that tests another checkout or an ignored folder is never cached', () => {
+    writeProfile({ heavySlots: 1, freeRamFloorGb: 0 });
+    const extra = ownTemp('cache-elsewhere');
+    const { checkout } = makeCheckout('cache-here');
+    const { checkout: other } = makeCheckout('cache-there');
+    const commit = (cwd, message) => git(cwd, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-q', '-am', message);
+    fs.writeFileSync(path.join(checkout, 'a.txt'), 'different\n');
+    fs.writeFileSync(path.join(checkout, '.gitignore'), 'ignored/\n');
+    git(checkout, 'add', '.gitignore');
+    commit(checkout, 'ignore');
+    fs.mkdirSync(path.join(checkout, 'ignored'));
+    git(checkout, 'worktree', 'add', '-q', path.join('ignored', 'wt'), '-b', 'side');
+    const run = (command, cwd = checkout) => runHeavyIn(cwd, ['--cache', '--', command], extra);
+
+    // the pass of the other checkout's test, then a commit there that breaks it
+    const testOther = 'cd ../cache-there && grep -q two sub/b.txt';
+    assert.equal(run(testOther).status, 0);
+    fs.writeFileSync(path.join(other, 'sub', 'b.txt'), 'broken\n');
+    commit(other, 'broken');
+    const broken = run(testOther);
+    assert.equal(broken.status, 1, broken.stdout + broken.stderr);
+    assert.match(broken.stdout, /cache off for this run \(the command works in \.\.\/cache-there, outside this checkout; start heavy\.mjs in the folder under test\)/);
+
+    const absoluteOther = other.split(path.sep).join('/');
+    for (const [command, reason] of [
+      [`cd '${absoluteOther}'; true`, /works in .*cache-there, outside this checkout/],
+      ['cd sub && (cd ../../cache-there; true)', /works in \.\.\/\.\.\/cache-there, outside/],
+      ["bash -c 'cd ../cache-there && true'", /works in \.\.\/cache-there, outside/],
+      ['cd .. && true', /works in \.\., outside this checkout/],
+      ['echo npm --prefix ../cache-there test', /works in \.\.\/cache-there, outside/],
+      ['echo npm --prefix=../cache-there test', /works in \.\.\/cache-there, outside/],
+      ['git -C ../cache-there status', /works in \.\.\/cache-there, outside/],
+      ['cd ignored/wt && true', /works in ignored\/wt, outside this checkout/],
+      ['cd ignored && true', /works in ignored, which git ignores/],
+      ['cat ../cache-there/sub/*.txt', /names \.\.\/cache-there\/sub\/\*\.txt, in another git checkout/],
+      ['cat ignored/wt/a.txt', /names ignored\/wt\/a\.txt, in another git checkout/],
+      ['WT=../cache-there; cd "$WT" && true', /names \.\.\/cache-there, in another|only the shell knows/],
+      ['cd "$NOT_SET_ANYWHERE" ; true', /only the shell knows which folder \$NOT_SET_ANYWHERE is/],
+      ['cd "$(pwd)" && true', /only the shell knows which folder \$\(pwd\) is/],
+    ]) {
+      const result = run(command);
+      assert.equal(result.status, 0, command + result.stdout + result.stderr);
+      assert.match(result.stdout, /cache off for this run/, command);
+      assert.match(result.stdout, reason, command);
+    }
+    // a worktree kept in the client's config dir is not one of the client's own scripts
+    const ownWorktree = path.join(configDir, 'worktrees', 'side-2');
+    git(checkout, 'worktree', 'add', '-q', ownWorktree, '-b', 'side-2');
+    assert.match(run(`cat '${ownWorktree.split(path.sep).join('/')}/a.txt'`).stdout, /side-2\/a\.txt, in another git checkout/);
+    const ignoredCwd = run('true', path.join(checkout, 'ignored'));
+    assert.match(ignoredCwd.stdout, /cache off for this run \(git ignores this folder; start heavy\.mjs in the folder under test\)/);
+  });
+
+  fullTest('heavy --cache: folders of the same checkout, paths outside any checkout and the client\'s own scripts keep the cache', () => {
+    const extra = ownTemp('cache-kept');
+    const { checkout, countFile } = makeCheckout('cache-kept');
+    // a config dir that is a checkout of its own, as a user may keep it
+    const { checkout: ownConfig } = makeCheckout('cache-own-config');
+    fs.writeFileSync(path.join(ownConfig, 'pc-profile.json'), JSON.stringify({ heavySlots: 1, freeRamFloorGb: 0 }));
+    fs.writeFileSync(path.join(ownConfig, 'verdict.sh'), '"$@"\n');
+    const counting = countingCommand(countFile).replace(/; exit 0$/, '');
+    const verdict = path.join(ownConfig, 'verdict.sh').split(path.sep).join('/');
+    const commands = [
+      `cd sub && ${counting}`,
+      `cd sub; cd ..; cat a.txt; ${counting}`,
+      `(cd sub && cat b.txt); cat sub/b.txt; ${counting}`,
+      `cd sub; pushd ..; popd; cd ..; pushd sub; popd; cat a.txt; ${counting}`,
+      `cd "$PWD/sub" && ${counting}`,
+      `cd '${checkout.split(path.sep).join('/')}' && ${counting}`,
+      `git -C sub status; grep -C 3 one a.txt; ${counting}`,
+      `bash '${verdict}' cat a.txt; ${counting}`,
+      `echo 'cd ../cache-own-config' https://example.com/x; ${counting}`,
+    ];
+    for (const [index, command] of commands.entries()) {
+      for (let round = 0; round < 2; round++) {
+        const result = runHeavyIn(checkout, ['--cache', '--', command], { ...extra, [target.configDirEnv]: ownConfig });
+        assert.equal(result.status, 0, command + result.stdout + result.stderr);
+        assert.doesNotMatch(result.stdout, /cache off|not cached/, command);
+      }
+      assert.equal(runCount(countFile), index + 1, `the second run must come from the cache: ${command}`);
+    }
+  });
+
   // A floor above this PC's whole RAM: the free RAM is always below it.
   const UNREACHABLE_FLOOR_GB = 1000000;
 
