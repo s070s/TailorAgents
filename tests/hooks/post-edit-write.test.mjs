@@ -290,12 +290,87 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.deepEqual(callsOf(project.toolsFolder, 'ruff'), []);
   });
 
-  test('post-edit-write runs rustfmt on .rs and gofmt -w on .go files', () => {
-    const project = projectWithFakeTools({ 'src/a.rs': 'fn main() {}\n', 'src/a.go': 'package a\n' }, { rustfmt: {}, gofmt: {} });
-    assert.equal(project.edit('src/a.rs').status, 0);
+  test('post-edit-write runs gofmt -w on .go files', () => {
+    const project = projectWithFakeTools({ 'src/a.go': 'package a\n' }, { gofmt: {} });
     assert.equal(project.edit('src/a.go').status, 0);
-    assert.match(callsOf(project.toolsFolder, 'rustfmt').join('\n'), /a\.rs/);
     assert.match(callsOf(project.toolsFolder, 'gofmt').join('\n'), /^-w .*a\.go/);
+  });
+
+  // A stand-in for rustfmt that formats its stdin to stdout ("fn  a" => "fn a") and logs each run's arguments, working
+  // directory and stdin. `body` replaces the formatting.
+  function writeFakeRustfmt(folder, body = "process.stdout.write(text.replace(/fn {2,}/g, 'fn '));") {
+    const script = path.join(folder, 'fake-rustfmt.cjs');
+    fs.writeFileSync(script, `const fs = require('fs');
+      const text = fs.readFileSync(0, 'utf8');
+      const run = { args: process.argv.slice(2).join(' '), cwd: process.cwd(), text };
+      fs.appendFileSync(__dirname + '/rustfmt-runs.jsonl', JSON.stringify(run) + '\\n');
+      ${body}\n`);
+    if (process.platform === 'win32') {
+      fs.writeFileSync(path.join(folder, 'rustfmt.cmd'), `@"${process.execPath}" "%~dp0fake-rustfmt.cjs" %*\r\n`);
+      return;
+    }
+    fs.writeFileSync(path.join(folder, 'rustfmt'), `#!/bin/sh\nexec "${process.execPath}" "$(dirname "$0")/fake-rustfmt.cjs" "$@"\n`);
+    fs.chmodSync(path.join(folder, 'rustfmt'), 0o755);
+  }
+
+  // Edits src/main.rs in a project with the given files and the stand-in for rustfmt; returns the hook's result, the one
+  // run of rustfmt (undefined for none) and the file's text afterwards.
+  function rustEdit(projectFiles, body) {
+    const project = projectWithFakeTools({ 'src/main.rs': 'mod other;\nfn  main() {}\n', ...projectFiles }, {});
+    writeFakeRustfmt(project.toolsFolder, body);
+    const result = project.edit('src/main.rs');
+    const log = path.join(project.toolsFolder, 'rustfmt-runs.jsonl');
+    const runs = fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n').map(line => JSON.parse(line)) : [];
+    assert.ok(runs.length <= 1, 'one run per edit');
+    return { result, run: runs[0], repo: project.repo, text: fs.readFileSync(path.join(project.repo, 'src', 'main.rs'), 'utf8') };
+  }
+
+  test('post-edit-write gives rustfmt only the edited file\'s text, in its folder, and writes the result back', () => {
+    const { result, run, repo, text } = rustEdit({ 'src/other.rs': 'pub fn  g() {}\n' });
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(run.text, 'mod other;\nfn  main() {}\n');
+    assert.doesNotMatch(run.args, /main\.rs/, 'a file argument would format the modules it declares too');
+    assert.equal(fs.realpathSync.native(run.cwd), fs.realpathSync.native(path.join(repo, 'src')), 'rustfmt.toml is searched from there');
+    assert.equal(text, 'mod other;\nfn main() {}\n');
+    assert.equal(fs.readFileSync(path.join(repo, 'src', 'other.rs'), 'utf8'), 'pub fn  g() {}\n');
+  });
+
+  test('post-edit-write leaves a .rs file as it is when rustfmt fails or prints nothing', () => {
+    const failed = rustEdit({}, "process.stdout.write('half'); console.error('error: unclosed delimiter'); process.exitCode = 1;");
+    assert.equal(failed.result.status, 2);
+    assert.match(failed.result.stderr, /rustfmt\S* failed on .*main\.rs \(exit 1\):\nerror: unclosed delimiter/);
+    assert.equal(failed.text, 'mod other;\nfn  main() {}\n');
+    const silent = rustEdit({}, '');
+    assert.equal(silent.result.status, 0, silent.result.stderr);
+    assert.equal(silent.text, 'mod other;\nfn  main() {}\n');
+  });
+
+  test('post-edit-write tells rustfmt the edition of the crate, as cargo fmt does', () => {
+    const cases = [
+      [{ 'Cargo.toml': '[package]\nname = "x"\nedition = "2018" # old\n' }, '2018'],
+      [{ 'Cargo.toml': '[package]\r\nname = "x"\r\nedition = \'2024\'\r\n[dependencies]\r\n' }, '2024'],
+      [{ 'src/Cargo.toml': '[package]\nedition.workspace = true\n', 'Cargo.toml': '[workspace]\nmembers = ["src"]\n\n[workspace.package]\nedition = "2021"\n' }, '2021'],
+      [{ 'src/Cargo.toml': '[package]\nedition = { workspace = true }\n', 'Cargo.toml': '[workspace.package]\nedition = "2024"\n' }, '2024'],
+      // no edition key: cargo and rustfmt both take 2015; another table's edition is not the package's
+      [{ 'Cargo.toml': '[package]\nname = "x"\n\n[package.metadata.tool]\nedition = "2021"\n' }, null],
+      // the project's rustfmt.toml decides where no Cargo.toml does
+      [{ 'rustfmt.toml': 'edition = "2018"\n' }, null],
+      [{ 'src/.rustfmt.toml': 'max_width = 80\n' }, '2021'],
+      [{}, '2021'],
+    ];
+    for (const [files, expected] of cases) {
+      const { result, run } = rustEdit(files);
+      assert.equal(result.status, 0, result.stderr);
+      assert.equal((/--edition (\S+)/.exec(run.args) || [])[1] || null, expected, JSON.stringify(files));
+    }
+  });
+
+  test('post-edit-write keeps the line endings of a .rs file, unless the project\'s rustfmt.toml sets them', () => {
+    const styleOf = files => (/--config newline_style=(\S+)/.exec(rustEdit(files).run.args) || [])[1] || null;
+    assert.equal(styleOf({}), 'Unix');
+    assert.equal(styleOf({ 'src/main.rs': 'fn main() {\r\n}\r\n' }), 'Windows');
+    assert.equal(styleOf({ 'src/main.rs': 'fn main() {\r\n}\r\n', 'rustfmt.toml': 'newline_style = "Auto"\n' }), 'Windows');
+    assert.equal(styleOf({ 'src/main.rs': 'fn main() {\r\n}\r\n', 'rustfmt.toml': 'newline_style = "Unix"\n' }), null);
   });
 
   test('post-edit-write shows the first 20 findings of PSScriptAnalyzer with the count of the rest, and sends none of them twice', () => {

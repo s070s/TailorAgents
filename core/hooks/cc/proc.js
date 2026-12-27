@@ -155,7 +155,7 @@ const TREE_END_MS = 1000;
 function shellRunner() {
   const { workerData } = require('worker_threads');
   const { spawn } = require('child_process');
-  const { shared, port, commandLine, shellOptions, maxBytes, STATES, CELLS } = workerData;
+  const { shared, port, commandLine, shellOptions, input, maxBytes, STATES, CELLS } = workerData;
   const cells = new Int32Array(shared);
   const setState = state => {
     Atomics.store(cells, CELLS.STATE, state);
@@ -202,7 +202,7 @@ function shellRunner() {
     });
   }
   child.stdin.on('error', () => {}); // a tool that exits at once closes its end first
-  child.stdin.end();
+  child.stdin.end(input);
   child.on('error', error => {
     errorCode = errorCode || error.code;
   });
@@ -264,7 +264,7 @@ function runShellInWorker(commandLine, spawnOptions) {
   const shellOptions = { cwd: spawnOptions.cwd, env: { ...spawnOptions.env }, windowsHide: true, shell };
   const worker = new Worker(`(${shellRunner})()`, {
     eval: true,
-    workerData: { shared, port: port2, commandLine, shellOptions, maxBytes: spawnOptions.maxBuffer, STATES: RUNNER_STATES, CELLS: RUNNER_CELLS },
+    workerData: { shared, port: port2, commandLine, shellOptions, input: spawnOptions.input, maxBytes: spawnOptions.maxBuffer, STATES: RUNNER_STATES, CELLS: RUNNER_CELLS },
     transferList: [port2],
   });
   worker.on('error', () => {}); // a crashed worker never reports DONE, so the timeout path handles it
@@ -284,6 +284,7 @@ function runShellInWorker(commandLine, spawnOptions) {
 // Runs a program without a shell; .cmd/.bat files need one, so they get quoted arguments and, on Windows, a worker
 // thread that runs the shell while run() owns the timeout (see runShellInWorker); a plain shell: true elsewhere.
 // The timeout never reaches past the hook's own (see HOOK_TIME_BUDGETS_MS); without time left nothing runs.
+// options.input: text or bytes for the program's stdin.
 function run(command, args, options = {}) {
   // spawnSync takes whole milliseconds only
   const timeout = Math.floor(Math.min(options.timeout || DEFAULT_RUN_TIMEOUT_MS, remainingMs()));
@@ -294,6 +295,7 @@ function run(command, args, options = {}) {
     maxBuffer: MAX_OUTPUT_BYTES,
     cwd: options.cwd,
     env: options.env || process.env,
+    input: options.input,
     windowsHide: true,
   };
   const isBatchFile = /\.(cmd|bat)$/i.test(command);

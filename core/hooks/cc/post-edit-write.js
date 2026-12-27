@@ -111,12 +111,53 @@ function ruffPath(folders) {
   return venvRuff || lib.resolveCommand('ruff');
 }
 
+// The body of a TOML table ([name] on a line of its own, up to the next table), '' without one.
+function tomlTable(text, name) {
+  const lines = text.split(/\r?\n/);
+  const start = lines.findIndex(line => new RegExp(`^\\s*\\[\\s*${name.replace('.', '\\s*\\.\\s*')}\\s*\\]`).test(line));
+  if (start === -1) return '';
+  const body = lines.slice(start + 1);
+  const end = body.findIndex(line => /^\s*\[/.test(line));
+  return body.slice(0, end === -1 ? body.length : end).join('\n');
+}
+
+const EDITION = /^\s*edition\s*=\s*["'](\d{4})["']/m;
+const INHERITED_EDITION = /^\s*edition\s*(?:\.\s*workspace\s*=\s*true|=\s*\{[^}\n]*\bworkspace\s*=\s*true)/m;
+// for a file of no crate and no edition in rustfmt.toml: rustfmt's own default is 2015, which knows no async
+const DEFAULT_RUST_EDITION = '2021';
+
+// The Rust edition of the file's crate, as cargo fmt passes it to rustfmt: from the nearest Cargo.toml of a package, or
+// from the workspace's it inherits from. Null when rustfmt is to take its own: rustfmt.toml's, else 2015.
+function rustEdition(folders, rustfmtConfig) {
+  const manifests = folders.map(folder => readText(path.join(folder, 'Cargo.toml')));
+  const packageTable = manifests.map(text => tomlTable(text, 'package')).find(Boolean);
+  const editionTable = INHERITED_EDITION.test(packageTable || '')
+    ? manifests.map(text => tomlTable(text, 'workspace.package')).find(Boolean) : packageTable;
+  const edition = EDITION.exec(editionTable || '');
+  if (edition) return edition[1];
+  return packageTable || EDITION.test(rustfmtConfig) ? null : DEFAULT_RUST_EDITION;
+}
+
+// rustfmt formats the modules a file declares (mod other;) with it when it gets the file's name, so it gets the text on
+// stdin and the hook writes its output back. It runs in the file's folder, where it starts the search for rustfmt.toml.
+// Its line endings of a stdin text do not follow the text, so they are named, unless the project sets them.
+function rustfmtStep(executable, folders, filePath) {
+  const rustfmtConfig = folders.flatMap(folder => [path.join(folder, '.rustfmt.toml'), path.join(folder, 'rustfmt.toml')]).map(readText).find(Boolean) || '';
+  const bytes = fs.readFileSync(filePath);
+  const edition = rustEdition(folders, rustfmtConfig);
+  const args = edition ? ['--edition', edition] : [];
+  if (!/^\s*newline_style\s*=\s*["'](?!Auto\b)/m.test(rustfmtConfig)) {
+    args.push('--config', `newline_style=${bytes[bytes.indexOf(BYTE.lf) - 1] === BYTE.cr ? 'Windows' : 'Unix'}`);
+  }
+  return { executable, args, cwd: path.dirname(filePath), stdin: bytes };
+}
+
 // How a step's output counts: a formatter (no kind) that fails is a failure; a lint step's exit 1 with output (what is
 // left after --fix) and a report step's output (always exit 0) are findings, information for the model.
 const STEP_KIND = { lint: 'lint', report: 'report' };
 
-// Each step: { executable, args, cwd, kind, label }; the ones without a cwd run in the repo root. Only tools that already
-// exist in the project or on PATH.
+// Each step: { executable, args, cwd, kind, label, stdin }; the ones without a cwd run in the repo root, and one with a
+// stdin (the file's bytes) prints the formatted file. Only tools that already exist in the project or on PATH.
 function plannedSteps(root, filePath) {
   const extension = path.extname(filePath).toLowerCase();
   const steps = [];
@@ -147,7 +188,7 @@ function plannedSteps(root, filePath) {
   }
   if (extension === '.rs') {
     const rustfmt = lib.resolveCommand('rustfmt');
-    if (rustfmt) steps.push({ executable: rustfmt, args: [filePath] });
+    if (rustfmt) steps.push(rustfmtStep(rustfmt, folders, filePath));
   }
   if (extension === '.go') {
     const gofmt = lib.resolveCommand('gofmt');
@@ -322,9 +363,10 @@ lib.main(HOOK, input => {
   const findings = [];
   const notChecked = [];
   // absolute, because a tool may run in another folder than the hook
-  for (const { executable, args, cwd = root, kind, label } of plannedSteps(root, path.resolve(filePath))) {
-    const result = lib.run(executable, args, { cwd, timeout: TOOL_TIMEOUT_MS });
-    const output = `${result.stdout}${result.stderr}`.trim();
+  for (const { executable, args, cwd = root, kind, label, stdin } of plannedSteps(root, path.resolve(filePath))) {
+    const result = lib.run(executable, args, { cwd, input: stdin, timeout: TOOL_TIMEOUT_MS });
+    // a step with a stdin prints the file, or a part of it when it fails: not a message
+    const output = `${stdin ? '' : result.stdout}${result.stderr}`.trim();
     const toolName = label || path.basename(executable);
     if (result.status !== 0 && isTimeout(result)) {
       notChecked.push(`${toolName} not checked (timeout)`);
@@ -337,6 +379,7 @@ lib.main(HOOK, input => {
       lib.writeErr(`hook ${HOOK}: ${path.basename(executable)} failed on ${filePath} (exit ${result.status}):\n${firstLines}\n`);
       process.exit(2);
     }
+    if (stdin && result.stdout !== '' && !stdin.equals(Buffer.from(result.stdout))) fs.writeFileSync(filePath, result.stdout);
     if (output && (kind === STEP_KIND.report || isLintFinding)) {
       findings.push(...output.split(/\r?\n/).filter(line => line.trim() !== '').map(line => ({ label: toolName, line })));
     } else if (output) {
