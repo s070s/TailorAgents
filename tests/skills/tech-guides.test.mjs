@@ -122,4 +122,10 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.match(verify, /Assert the zone inside the run/);
     assert.doesNotMatch(readGuide(path.join('cross-cutting', 'reliability-observability.md')), /TZ=UTC/, 'the how-to lives in testing.md only');
   });
+
+  test('tech-guides: testing.md promises the argument check for autospec only, not for spec', () => {
+    const text = readGuide(path.join('cross-cutting', 'testing.md'));
+    assert.doesNotMatch(text, /doubles with `autospec`\/`spec`|without `spec`\/`autospec`/);
+    assert.match(text, /`spec` alone checks only attribute names, not call arguments/);
+  });
 });

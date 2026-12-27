@@ -15,7 +15,7 @@ Applies to: tech-neutral; rules name the tech where specific (Python 3.12+ with 
 - Use your own `random.Random(seed)` instance per test, not the module-level functions, which share one hidden generator. [Python random][python-random]
 - Do not use a seeded generator to produce secrets in code under test; `random` is not for security. [Python random][python-random]
 - Patch a name where the code under test looks it up (`b.SomeClass` when `b` does `from a import SomeClass`), not where it is defined; otherwise the real object is used. [unittest.mock][unittest-mock]
-- Create test doubles with `autospec`/`spec`: a call with the wrong arguments raises `TypeError` and a missing attribute `AttributeError`, so a double cannot drift from the real API. [unittest.mock][unittest-mock]
+- Create test doubles with `create_autospec` or `autospec=True`: a call with the wrong arguments raises `TypeError` and a missing attribute `AttributeError`, so a double cannot drift from the real API; `spec` alone checks only attribute names, not call arguments. [unittest.mock][unittest-mock]
 - Isolate the unit from the network: serve canned responses (Playwright `route`/network API) rather than calling third-party sites. [Playwright best practices][playwright-best-practices]
 - Test only what you control; a test that depends on an external service fails when that service does. [Playwright best practices][playwright-best-practices]
 - Wait on conditions, never on fixed sleeps: use auto-waiting locators and web-first assertions that retry until the condition holds. [Playwright best practices][playwright-best-practices]
@@ -50,7 +50,7 @@ Applies to: tech-neutral; rules name the tech where specific (Python 3.12+ with 
 | Intermittent failure, retry makes it pass | High | Race, fixed sleep, unordered results, shared resource | Wait on a condition, remove the race, see [concurrency](concurrency.md) |
 | `RuntimeWarning: coroutine ... was never awaited` in a test | High | Missing `await`; test asserts nothing | Await it; treat warnings as errors |
 | Patch has no effect, real service called | High | Patched where defined, not where used | Patch the importing module's name |
-| Mock accepts a wrong call, production fails | High | Mock without `spec`/`autospec` | `autospec=True` |
+| Mock accepts a wrong call, production fails | High | Mock without `autospec` (`spec` alone does not check arguments) | `autospec=True` |
 | `Aborting after running 100000 timers, assuming an infinite loop!` | Medium | `runAllTimers()` with recursive timers | `advanceTimersByTime` / `runOnlyPendingTimers` |
 | Test leaves files behind, parallel runs collide | Medium | Fixed temp path | `tmp_path` / unique directory per test |
 | Tests pass yet defects ship | High | Assertions too weak, branches untested | Mutation testing, failure-path cases |
@@ -64,7 +64,7 @@ Applies to: tech-neutral; rules name the tech where specific (Python 3.12+ with 
 | Calling the real clock, random, network | Inject and fake them | Deterministic, fast |
 | Tests that depend on run order | Independent tests with own state | Parallel and random order safe |
 | Shared global fixture mutated by tests | Fresh state or read-only shared fixture | Cross-test leaks |
-| `Mock()` without spec | `create_autospec` / `autospec=True` | Catches API drift |
+| `Mock()` or `Mock(spec=...)` | `create_autospec` / `autospec=True` | Catches API drift |
 | Rerun-until-green or retries to hide flakes | Find and fix the cause | Hides real races |
 | Asserting only the happy path | Add error, boundary and empty cases | Failure paths break in production |
 | Skipping or deleting a failing test | Fix the cause or the expectation | Silences the regression check |
