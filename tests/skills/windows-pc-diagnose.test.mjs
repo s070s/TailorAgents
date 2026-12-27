@@ -44,6 +44,46 @@ test('collect.ps1 changes nothing: no write command outside its own report', () 
   assert.equal(writes, null, `write or repair commands in collect.ps1: ${writes}`);
 });
 
+test('collect.ps1 hides no Get-WinEvent error: only "no events found" counts as an empty result', () => {
+  const script = fs.readFileSync(COLLECT, 'utf8');
+  const calls = script.split(/\r?\n/).filter(line => /^[^#]*Get-WinEvent /.test(line));
+  assert.ok(calls.length > 0, 'the script reads the event logs');
+  for (const call of calls) assert.match(call, /-ErrorAction Stop\b/);
+  assert.match(script, /FullyQualifiedErrorId -like 'NoMatchingEventsFound\*'/);
+});
+
+// Loads the script's functions without its run, then reads three queries through a stand-in Get-WinEvent: each id
+// answers as named (an event, no events, a failed read).
+function readEventSection(answers) {
+  const command = [
+    "$ErrorActionPreference = 'Stop'; Set-StrictMode -Version 3.0; $MAX_EVENTS_PER_LOG = 5; $MAX_MESSAGE_LENGTH = 50",
+    '$ast = [Management.Automation.Language.Parser]::ParseFile($env:COLLECT_SCRIPT, [ref]$null, [ref]$null)',
+    '$ast.EndBlock.Statements | Where-Object { $_ -is [Management.Automation.Language.FunctionDefinitionAst] } | ForEach-Object { . ([scriptblock]::Create($_.Extent.Text)) }',
+    "$answers = $env:EVENT_ANSWERS -split ','",
+    'function Get-WinEvent { [CmdletBinding()] param($FilterHashtable, $MaxEvents)',
+    '  $answer = $answers[$FilterHashtable.Id]',
+    "  if ($answer -eq 'event') { return [pscustomobject]@{ TimeCreated = Get-Date; Id = $FilterHashtable.Id; ProviderName = 'P'; Message = 'm' } }",
+    "  $errorId = if ($answer -eq 'none') { 'NoMatchingEventsFound' } else { 'Other' }",
+    "  $PSCmdlet.WriteError([Management.Automation.ErrorRecord]::new([Exception]::new(\"$answer $MaxEvents\"), $errorId, 'NotSpecified', $null)) }",
+    "$wanted = @(0..2 | ForEach-Object { @{ Provider = 'P'; Id = $_ } })",
+    "Get-EventSection -LogName 'System' -Wanted $wanted -Since (Get-Date) | ConvertTo-Json -Compress -Depth 5",
+  ].join('\n');
+  const run = spawnSync('pwsh', ['-NoProfile', '-NonInteractive', '-Command', command],
+    { encoding: 'utf8', timeout: RUN_TIMEOUT_MS, env: { ...process.env, COLLECT_SCRIPT: COLLECT, EVENT_ANSWERS: answers.join(',') } });
+  assert.equal(run.status, 0, run.stderr);
+  return JSON.parse(run.stdout);
+}
+
+test('a failed event-log read is never "0 items": some failed queries are listed, all failed queries skip the section', t => {
+  if (pwshMissingReason) return t.skip(pwshMissingReason);
+  assert.deepEqual(readEventSection(['none', 'none', 'none']), { status: 'ok', data: [] });
+  const partly = readEventSection(['event', 'none', 'damaged']);
+  assert.equal(partly.status, 'ok');
+  assert.deepEqual(partly.data.map(event => event.id), [0]);
+  assert.deepEqual(partly.notRead, ['P 2: damaged 5']);
+  assert.deepEqual(readEventSection(['damaged', 'damaged', 'damaged']), { status: 'skipped', reason: 'damaged 5' });
+});
+
 test('a days value out of range is refused and writes no report', t => {
   if (pwshMissingReason) return t.skip(pwshMissingReason);
   const run = runCollect('-Days', '0', '-OutDir', outDir);

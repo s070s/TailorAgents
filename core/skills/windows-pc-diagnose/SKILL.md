@@ -42,5 +42,5 @@ List these with exact clicks or commands, say why (elevation, reboot or GUI), an
 ## Gotchas
 - Kernel-Power 41 only says the PC restarted without a clean shutdown; the cause is in the events before it (a 1001 means a blue screen, none means power or hardware).
 - Event messages vary by Windows language: filter on IDs and providers, not on message text, except to pick out the faulting module.
-- A "skipped" section is not a healthy section.
+- A section that is `skipped` or has `notRead` is not healthy.
 - SSD: do not defragment; for TRIM check `fsutil behavior query DisableDeleteNotify` (0 = on, read-only).

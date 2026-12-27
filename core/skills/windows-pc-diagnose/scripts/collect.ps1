@@ -5,7 +5,8 @@ Collects read-only evidence for a Windows PC problem (crash, freeze, slow boot) 
 .DESCRIPTION
 Changes nothing and needs no elevation: it only reads the event logs, the reliability records, the startup items, the
 disk health and the OS build. A section that needs elevation or is unavailable says so ("status": "skipped" with the
-reason) instead of failing the run. The full report goes to -OutDir; the console gets a short summary and the path.
+reason) instead of failing the run; an event section of which only some queries failed lists them under "notRead".
+The full report goes to -OutDir; the console gets a short summary and the path.
 Event IDs: System log Kernel-Power 41 (restart without a clean shutdown), EventLog 6008 (unexpected shutdown),
 BugCheck 1001 (blue screen); Application log Application Error 1000 (crash), Application Hang 1002 (freeze).
 Exit codes: 0 report written, 2 bad arguments.
@@ -44,11 +45,20 @@ function Test-Elevated {
     return $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 }
 
-function Get-CrashEvent([string] $LogName, [hashtable[]] $Wanted, [datetime] $Since) {
+# The wanted events of one log. "No events found" is an answer; any other error means the log was not read, so it goes
+# to $NotRead, and to the caller when no query worked: a failed read must not look like a PC without crashes.
+function Get-CrashEvent([string] $LogName, [hashtable[]] $Wanted, [datetime] $Since, [Collections.Generic.List[string]] $NotRead) {
+    $lastError = $null
     $found = foreach ($want in $Wanted) {
         $filter = @{ LogName = $LogName; ProviderName = $want.Provider; Id = $want.Id; StartTime = $Since }
-        Get-WinEvent -FilterHashtable $filter -MaxEvents $MAX_EVENTS_PER_LOG -ErrorAction SilentlyContinue
+        try { Get-WinEvent -FilterHashtable $filter -MaxEvents $MAX_EVENTS_PER_LOG -ErrorAction Stop }
+        catch {
+            if ($_.FullyQualifiedErrorId -like 'NoMatchingEventsFound*') { continue }
+            $lastError = $_
+            $NotRead.Add("$($want.Provider) $($want.Id): $($_.Exception.Message)")
+        }
     }
+    if ($NotRead.Count -eq $Wanted.Count) { throw $lastError }
     foreach ($record in @($found | Sort-Object TimeCreated -Descending)) {
         $message = [string] $record.Message
         if ($message.Length -gt $MAX_MESSAGE_LENGTH) { $message = $message.Substring(0, $MAX_MESSAGE_LENGTH) }
@@ -60,6 +70,14 @@ function Get-CrashEvent([string] $LogName, [hashtable[]] $Wanted, [datetime] $Si
             message  = $message
         }
     }
+}
+
+# Get-CrashEvent as a report section, with the queries that failed beside the events the others found.
+function Get-EventSection([string] $LogName, [hashtable[]] $Wanted, [datetime] $Since) {
+    $notRead = [Collections.Generic.List[string]]::new()
+    $section = Get-Section { Get-CrashEvent -LogName $LogName -Wanted $Wanted -Since $Since -NotRead $notRead }
+    if ($section.status -eq 'ok' -and $notRead.Count -gt 0) { $section['notRead'] = $notRead.ToArray() }
+    return $section
 }
 
 function Get-RunKeyItem {
@@ -95,8 +113,8 @@ $report = [ordered]@{
         $os = Get-CimInstance Win32_OperatingSystem
         [ordered]@{ caption = $os.Caption; version = $os.Version; build = $os.BuildNumber; lastBoot = $os.LastBootUpTime.ToString('o') }
     }
-    systemEvents      = Get-Section { Get-CrashEvent -LogName 'System' -Wanted $systemWanted -Since $since }
-    applicationEvents = Get-Section { Get-CrashEvent -LogName 'Application' -Wanted $applicationWanted -Since $since }
+    systemEvents      = Get-EventSection -LogName 'System' -Wanted $systemWanted -Since $since
+    applicationEvents = Get-EventSection -LogName 'Application' -Wanted $applicationWanted -Since $since
     reliability       = Get-Section {
         Get-CimInstance Win32_ReliabilityRecords |
             Where-Object { $_.TimeGenerated -ge $since } |
@@ -126,7 +144,10 @@ $report | ConvertTo-Json -Compress -Depth $JSON_DEPTH | Set-Content -LiteralPath
 
 $summary = foreach ($name in 'os', 'systemEvents', 'applicationEvents', 'reliability', 'startupCommands', 'runKeys', 'disks') {
     $section = $report[$name]
-    if ($section.status -eq 'ok') { '{0}: {1} item(s)' -f $name, @($section.data).Count }
+    if ($section.status -eq 'ok') {
+        $notReadText = if ($section.Contains('notRead')) { "; not read: $($section.notRead -join '; ')" } else { '' }
+        '{0}: {1} item(s){2}' -f $name, @($section.data).Count, $notReadText
+    }
     else { '{0}: skipped ({1})' -f $name, $section.reason }
 }
 Write-Output ("elevated: $elevated; days: $Days")
