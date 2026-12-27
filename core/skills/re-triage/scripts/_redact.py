@@ -132,14 +132,44 @@ def redact(text: str, followers: bool = False) -> str:
     return SECRET_SHAPE_RE.sub(mask_shape, mask_secret_values(text, followers))
 
 
+# A line of a key body: base64 alone or with the quotes, commas and plus signs of source code around it, a long base64 run
+# in any other wrapping, or a header of an encrypted key. A URL can hold a long run too, but is no key.
+KEY_DECORATION_RE = re.compile(r"""\\[nr]|["'`,;()\\+]|(?<!\w)\s+|\s+(?!\w)""")   # a space between two words stays: a sentence is no key
+KEY_BASE64_RE = re.compile(r"[A-Za-z0-9/]*={0,2}")
+KEY_LONG_RUN_RE = re.compile(r"[A-Za-z0-9+/]{40}")
+KEY_HEADER_RE = re.compile(r"\b(?:Proc-Type|DEK-Info):")
+MAX_KEY_LINES = 250   # more than the 200 lines of a 16384-bit RSA key
+
+
+def is_key_material(line: str) -> bool:
+    if "://" in line:
+        return False
+    return (KEY_LONG_RUN_RE.search(line) is not None or KEY_HEADER_RE.search(line) is not None
+            or KEY_BASE64_RE.fullmatch(KEY_DECORATION_RE.sub("", line)) is not None)
+
+
+def private_key_end(lines: list[str], start: int) -> int:
+    """Index of the first line after the private key whose BEGIN line stands before start. A body that starts at once and has
+    its END line goes as a whole, whatever stands between its lines. Otherwise (cut off, or a program that only holds the marker
+    text, like GLib) the key ends at the first line that is no key material."""
+    window = lines[start:start + MAX_KEY_LINES]
+    marker = next((i for i, line in enumerate(window) if PEM_END_RE.search(line) or PEM_BEGIN_RE.search(line)), None)
+    if (marker is not None and PEM_END_RE.search(window[marker])
+            and any(KEY_LONG_RUN_RE.search(line) and is_key_material(line) for line in window[:min(marker, 5)])):
+        return start + marker + 1
+    end = start
+    while end < len(lines) and is_key_material(lines[end]):
+        end += 1
+    return end + 1 if end < len(lines) and PEM_END_RE.search(lines[end]) else end
+
+
 def drop_private_key_bodies(lines: list[str]) -> list[str]:
-    """Keep the BEGIN line, drop every line up to and including the matching END line of a private key."""
-    kept, inside = [], False
-    for line in lines:
-        if inside:
-            inside = PEM_END_RE.search(line) is None
-            continue
+    """Keep the BEGIN line of a private key, drop its body and its END line."""
+    kept, position = [], 0
+    while position < len(lines):
+        line = lines[position]
         kept.append(line)
+        position += 1
         if PEM_BEGIN_RE.search(line) and not PEM_END_RE.search(line):
-            inside = True
+            position = private_key_end(lines, position)
     return kept

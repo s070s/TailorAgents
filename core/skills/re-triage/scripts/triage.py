@@ -991,12 +991,11 @@ def classify_zip(path: str, r: TriageResult) -> None:
 # ---------------------------------------------------------------------------
 # strings
 # ---------------------------------------------------------------------------
-def extract_strings(data: bytes, min_len: int):
+def extract_strings(data: bytes, min_len: int) -> tuple[list, list]:
+    """The ASCII strings and the UTF-16LE strings, each list in file order."""
     ascii_re = re.compile(rb"[\x20-\x7e]{%d,}" % min_len)
     utf16_re = re.compile(rb"(?:[\x20-\x7e]\x00){%d,}" % min_len)
-    out = [m.group(0) for m in ascii_re.finditer(data)]
-    out += [m.group(0)[::2] for m in utf16_re.finditer(data)]
-    return out
+    return [m.group(0) for m in ascii_re.finditer(data)], [m.group(0)[::2] for m in utf16_re.finditer(data)]
 
 
 def valid_ipv4(s: bytes) -> bool:
@@ -1046,9 +1045,14 @@ def secret_ish_lines(strings: list, show_secrets: bool) -> list:
 
 
 def surface_strings(data: bytes, r: TriageResult, min_len: int, top_n: int, show_secrets: bool = False) -> None:
-    strings = extract_strings(data, min_len)
+    ascii_strings, utf16_strings = extract_strings(data, min_len)
+    strings = ascii_strings + utf16_strings
     if not show_secrets:
-        strings = hide_private_key_bodies(strings)
+        # each list on its own: a key body never goes on in the other one
+        kept = hide_private_key_bodies(ascii_strings) + hide_private_key_bodies(utf16_strings)
+        if len(kept) < len(strings):
+            r.notes.append("%d string(s) after a private-key header are hidden as key material" % (len(strings) - len(kept)))
+        strings = kept
     # The one masking step: every category but secret-ish searches the redacted strings (so an
     # email cut from "user:pass@host" cannot leak the password); secret-ish needs the originals.
     safe_strings = strings if show_secrets else [redact(s.decode("latin-1")).encode("latin-1", "replace") for s in strings]

@@ -1125,3 +1125,63 @@ test('masking stays fast on long lines of secret words, quotes and backslashes (
     fs.rmSync(directory, { recursive: true, force: true });
   }
 });
+
+// Forms a private key has in files and source code, without the BEGIN line; each ends in a line shorter than the others.
+const KEY_TAIL = 'Kj3TailOfTheFakeKeyQ==';
+const KEY_BODY_FORMS = {
+  plain: line => line,
+  indented: line => `    ${line}`,
+  quoted: line => `"${line}\\n"`,
+  concatenated: line => `  "${line}\\n" +`,
+  'array of strings': line => `'${line}',`,
+};
+
+test('triage.py hides the body of a private key in every source form, with and without its END line (R4-SKREA2-02)', { skip: SKIP_REASON }, () => {
+  const directory = makeTempDir();
+  try {
+    const triage = path.join(TRIAGE_SCRIPTS, 'triage.py');
+    const check = (label, bytes) => {
+      const { data, stdout } = runJson(triage, [writeFile(directory, 'key.bin', bytes)]);
+      for (const line of [...FAKE_PEM_BODY, KEY_TAIL]) assert.ok(!stdout.includes(line), `${label}: ${line} is printed`);
+      assert.ok(stdout.includes('BEGIN RSA PRIVATE KEY'), `${label}: the header line stays`);
+      assert.ok(data.interesting.url.includes('https://after.example.io/v1/login'), `${label}: the URL after the key is listed`);
+      assert.match(data.notes.join('\n'), /string\(s\) after a private-key header/, label);
+    };
+    for (const [form, write] of Object.entries(KEY_BODY_FORMS)) {
+      const body = [write('-----BEGIN RSA PRIVATE KEY-----'), ...[...FAKE_PEM_BODY, KEY_TAIL].map(write)];
+      const after = ['https://after.example.io/v1/login', ''];
+      check(`${form}, with END`, [...body, write('-----END RSA PRIVATE KEY-----'), ...after].join('\n'));
+      check(`${form}, without END`, [...body, ...after].join('\n'));
+      check(`${form}, UTF-16`, Buffer.from([...body, ...after].join('\0'), 'utf16le'));
+    }
+    const headers = ['Proc-Type: 4,ENCRYPTED', 'DEK-Info: AES-128-CBC,00112233445566778899AABBCCDDEEFF'];
+    check('encrypted', ['-----BEGIN RSA PRIVATE KEY-----', ...headers, ...FAKE_PEM_BODY, KEY_TAIL, 'https://after.example.io/v1/login'].join('\n'));
+    // a line that is no key material inside a complete key does not show the rest of it
+    check('interrupted', ['-----BEGIN RSA PRIVATE KEY-----', FAKE_PEM_BODY[0], '(the key goes on: here)', ...FAKE_PEM_BODY.slice(1), `// ${KEY_TAIL}`,
+      '-----END RSA PRIVATE KEY-----', 'https://after.example.io/v1/login'].join('\n'));
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test('triage.py keeps the strings after a private-key marker that starts no key, and counts what it hides (R4-SKREA2-02)', { skip: SKIP_REASON }, () => {
+  const directory = makeTempDir();
+  try {
+    const triage = path.join(TRIAGE_SCRIPTS, 'triage.py');
+    const marker = '-----BEGIN PRIVATE KEY-----';
+    const later = ['This is not a private key file', 'https://api.example.io/v1/login', 'C:\\Program Files\\App\\app.ini'];
+    const lone = Buffer.concat([Buffer.from([marker, ...later, ''].join('\0')), Buffer.from('https://wide.example.io/v1/items\0', 'utf16le')]);
+    const report = runJson(triage, [writeFile(directory, 'lone.bin', lone)]).data;
+    assert.deepEqual(report.interesting.url, ['https://api.example.io/v1/login', 'https://wide.example.io/v1/items']);
+    assert.ok(report.interesting.path.some(found => found.startsWith('C:')), JSON.stringify(report.interesting));
+    assert.deepEqual(report.notes.filter(note => note.includes('private-key')), [], 'nothing hidden, no note');
+    // both markers as constants, with ordinary strings between them
+    const pair = [marker, ...later, '-----END PRIVATE KEY-----', ''].join('\0');
+    assert.deepEqual(runJson(triage, [writeFile(directory, 'pair.bin', pair)]).data.interesting.url, ['https://api.example.io/v1/login']);
+    // a word made of base64 characters is hidden, and the text report says how many strings went
+    const word = runPython(triage, [writeFile(directory, 'word.bin', [marker, 'certificate', ...later, ''].join('\0'))]).stdout;
+    assert.match(word, /note: 1 string\(s\) after a private-key header are hidden as key material/);
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});
