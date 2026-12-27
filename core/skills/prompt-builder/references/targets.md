@@ -1,6 +1,6 @@
 # Per-target notes
 
-Short notes, each only what the target's own docs state, with the page it comes from and the date it was read (as-of). Docs change: when a row is older than the target's current version, or the target is not listed, read the official docs again and update the row. A note applies only to its target.
+Short notes, each only what the target's own docs state, with the page it comes from and the date it was read (as-of). Docs change: when a row is older than the target's current version, or the target is not listed, read the official docs again and use them for this prompt; update the row only in the TailorAgents repo (`core/skills/prompt-builder/references/targets.md`), since the next install replaces an installed copy. A note applies only to its target.
 
 ## Claude (any surface)
 - Source: https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices (read 2026-12-22). The page lists one prompting page per model (Fable, Opus, Sonnet, Haiku); read the one for the model in use, then the general techniques.
