@@ -5964,7 +5964,8 @@ function cdPathTargets(target, latest, context) {
 
 // The variable that starts at `offset` of a word: { name, length }, or { length, complex: true } for a form the hook
 // does not follow (${x:-y}, ${#x}, PowerShell $x.Path and $x[0] outside quotes); null when no variable starts there.
-// An item of a list (${a[0]}, ${a[@]}, $a[0]) also has `list`, the list's name, and `itemLength`, the length with the index.
+// An item of a list (${a[0]}, ${a[@]}, $a[0]) also has `list`, the list's name, and `itemLength`, the length with the
+// index; a bash form with an operator has `expansion` (foreign.parameterExpansion).
 function variableAt(value, offset, dialect, quoted) {
   const rest = value.slice(offset);
   if (rest.startsWith('${')) {
@@ -5973,8 +5974,10 @@ function variableAt(value, offset, dialect, quoted) {
     const inner = rest.slice(2, close);
     const simple = dialect === 'powershell' ? /^[^}]+$/.test(inner) : /^[A-Za-z_]\w*$/.test(inner);
     if (simple) return { name: inner, length: close + 1 };
-    const item = dialect === 'posix' ? /^([A-Za-z_]\w*)\[[^\]]*\]$/.exec(inner) : null;
-    return { length: close + 1, complex: true, list: item ? item[1] : undefined, itemLength: close + 1 };
+    const expansion = dialect === 'posix' ? foreign.parameterExpansion(rest, 0) : null;
+    if (!expansion) return { length: close + 1, complex: true };
+    const { name, index, operator, length } = expansion;
+    return { length, complex: true, expansion, list: index !== '' && operator === '' ? name : undefined, itemLength: length };
   }
   if (dialect === 'powershell') {
     const match = /^\$((?:env:|script:|global:|local:)?[A-Za-z_]\w*)/i.exec(rest);
@@ -6495,12 +6498,34 @@ function candidateChoices(token, ref, context, dialect) {
   const variable = variableAt(token.value, ref.offset, dialect, ref.quoted);
   if (!variable) return { choices: [''], length: 0 };
   if (variable.list) return { choices: candidatesOfVariable(variable.list, context, dialect), length: variable.itemLength };
-  if (variable.complex) return { choices: null, length: variable.length };
+  if (variable.complex) return { choices: expansionTexts(variable.expansion, context), length: variable.length };
   const choices = candidatesOfVariable(variable.name, context, dialect);
   const written = token.value.slice(ref.offset, ref.offset + variable.length);
   // $HOME and the like stay as written: the path checks read them
   const readable = choices === null && variableValue(variable.name, context, dialect).readable;
   return { choices: readable ? [written] : choices, length: variable.length };
+}
+
+// The texts ${NAME<operator>word} may stand for: the values of NAME with the operator applied, and the word where the
+// operator can put it (${x:-word} unless x is surely set, ${x:+word}); null when none is known.
+function expansionTexts(expansion, context) {
+  if (!expansion || expansion.name === null || expansion.index !== '') return null;
+  const { name, operator, word } = expansion;
+  const held = candidatesOfVariable(name, context, 'posix');
+  if (held === TOO_MANY_CANDIDATES) return held;
+  if (foreign.ALTERNATE_OPERATORS.has(operator)) return joinedLists([wordTexts(word, context), ['']]);
+  if (foreign.DEFAULT_OPERATORS.has(operator)) {
+    const isSet = Boolean(variableValue(name, context, 'posix').value);
+    return isSet ? held : joinedLists([held || [], wordTexts(word, context)]);
+  }
+  const texts = (held || []).map(value => foreign.operatorValue(value, operator, word)).filter(value => value !== null);
+  return texts.length === 0 ? null : uniqueCandidates(texts);
+}
+
+// The candidate texts of the word inside a ${x:-word}.
+function wordTexts(word, context) {
+  const [token] = lex(`"${word.replace(/"/g, '')}"`, 'posix').tokens;
+  return token ? partTexts(token, context, 'posix') : [''];
 }
 
 // The texts a substitution body may print: the literal output of echo and printf (formats filled in), with the
@@ -6649,6 +6674,12 @@ const BASH_ARRAY = /^([A-Za-z_]\w*)(\+?)=\(/;
 
 function recordPosixCandidates(command, context, add) {
   const { words } = command;
+  // ${x:=word} sets x where it stands, when x was unset
+  words.forEach(token => ((token.candidatesOf || token).refs || []).forEach(ref => {
+    const written = token.candidatesOf || token;
+    const expansion = ref.kind === 'substitution' ? null : variableAt(written.value, ref.offset, 'posix', ref.quoted)?.expansion;
+    if (expansion && expansion.name !== null && /^:?=$/.test(expansion.operator)) add(expansion.name, expansionTexts(expansion, context) || []);
+  }));
   let at = 0;
   while (at < words.length - 1 && (BLOCK_INNER_WORDS.has(words[at].value) || STATEMENT_KEYWORDS.has(words[at].value))) at++;
   const statement = words.slice(at);
