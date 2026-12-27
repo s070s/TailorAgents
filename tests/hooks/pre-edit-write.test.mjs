@@ -304,8 +304,9 @@ describeEachClient(ALL_CLIENTS, target => {
   // edit turns a switch on there; a client without switches has no such rule.
   const SWITCH = (CLIENT.guardSwitches || [])[0];
   const SETTINGS_FOLDER = path.posix.basename(CLIENT.configDirDefault.find(entry => entry.startsWith('~/')));
-  // the folder whose settings files can set a switch: switchSettingsFolder (Copilot's .github/copilot), else SETTINGS_FOLDER
-  const SWITCH_FOLDER = CLIENT.switchSettingsFolder || SETTINGS_FOLDER;
+  // the folders whose settings files can set a switch: switchSettingsFolders (Copilot's .github/copilot and .claude), else
+  // SETTINGS_FOLDER
+  const [SWITCH_FOLDER, ...OTHER_SWITCH_FOLDERS] = CLIENT.switchSettingsFolders || [SETTINGS_FOLDER];
   const PROJECT_SETTINGS = path.join(TEMP_ROOT, 'switch-project', SWITCH_FOLDER);
   // existing settings files: settings.json with the switch off (CRLF line ends), settings.local.json with it on
   const SWITCH_OFF_FILE = path.join(TEMP_ROOT, 'switch-existing', SWITCH_FOLDER, 'settings.json');
@@ -332,6 +333,16 @@ describeEachClient(ALL_CLIENTS, target => {
     ['an Edit that keeps the switch as it is', { file_path: SWITCH_ON_FILE, old_string: '"a": 1', new_string: '"a": 2' }, 0],
     ['a settings.json outside a settings folder', { file_path: path.join(TEMP_ROOT, 'switch-project', 'other', 'settings.json'), content: `{ "${SWITCH}": true }\n` }, 0],
   ];
+  for (const folder of SWITCH === undefined ? [] : OTHER_SWITCH_FOLDERS) {
+    for (const fileName of ['settings.json', 'settings.local.json']) {
+      const filePath = path.join(TEMP_ROOT, 'switch-project', folder, fileName);
+      SWITCH_CASES.push(
+        [`a Write that turns the switch on in ${folder}/${fileName}`, { file_path: filePath, content: `{ "${SWITCH}": true }\n` }, 2],
+        [`a Write with the switch off in ${folder}/${fileName}`, { file_path: filePath, content: `{ "${SWITCH}": false }\n` }, 0],
+        [`a Write of another key in ${folder}/${fileName}`, { file_path: filePath, content: '{ "model": "m" }\n' }, 0],
+      );
+    }
+  }
   for (const [name, toolInput, expect] of SWITCH_CASES) {
     test(`guard switch: ${name} -> ${expect}`, () => {
       const result = runHook(toolInput);

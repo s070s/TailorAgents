@@ -924,8 +924,8 @@ function ownCopyHint() {
 }
 
 // client.json guardSwitches (Claude Code's disableAllHooks) are settings keys that switch every hook off, and a
-// project's settings file (<repo>/<folder>/settings.json or settings.local.json, <folder> client.json
-// switchSettingsFolder or else the name of the default config dir) wins over the user's. The pattern of such a key
+// project's settings file (<repo>/<folder>/settings.json or settings.local.json, <folder> one of client.json
+// switchSettingsFolders or else the name of the default config dir) wins over the user's. The pattern of such a key
 // set to true in JSON text (with escaped quotes too, as in a shell string); null when the client has none.
 function guardSwitchPattern() {
   const names = client.guardSwitches || [];
@@ -944,11 +944,11 @@ const PROJECT_SETTINGS_NAME = /^settings(?:\.local)?\.json$/i;
 // The separators, dots and spaces that end a path, which Windows drops (settings.json\. opens settings.json).
 const TRAILING_SEPARATORS_DOTS_SPACES = /[\\/. ]+$/;
 
-// The project folder whose settings files can set a guard switch, as its folder names: client.json
-// switchSettingsFolder (Copilot's .github/copilot), else the config dir's folder name; null when there is none.
-function switchSettingsFolderParts() {
-  const folder = client.switchSettingsFolder || projectSettingsFolder();
-  return folder ? folder.split('/') : null;
+// The project folders whose settings files can set a guard switch, each as its folder names: client.json
+// switchSettingsFolders (Copilot's .github/copilot and .claude), else the config dir's folder name.
+function switchSettingsFolders() {
+  const folders = client.switchSettingsFolders || [projectSettingsFolder()];
+  return folders.filter(Boolean).map(folder => folder.split('/'));
 }
 
 // True for a file whose name matches the pattern in a folder with these last names; . and .. segments, trailing
@@ -961,8 +961,8 @@ function isFileInFolder(filePath, folderParts, namePattern) {
   return parts.slice(-folderParts.length).join('/').toLowerCase() === folderParts.join('/').toLowerCase();
 }
 
-// True for a settings file (settings.json, settings.local.json) in the folder where a guard switch turns the hooks off.
-const isSwitchSettingsFile = filePath => isFileInFolder(filePath, switchSettingsFolderParts(), PROJECT_SETTINGS_NAME);
+// True for a settings file (settings.json, settings.local.json) in a folder where a guard switch turns the hooks off.
+const isSwitchSettingsFile = filePath => switchSettingsFolders().some(parts => isFileInFolder(filePath, parts, PROJECT_SETTINGS_NAME));
 
 const PROJECT_TOML_NAME = /^config\.toml$/i;
 
@@ -983,7 +983,8 @@ function namesFileInFolder(text, folderParts, nameText) {
 }
 
 // True when a text names such a settings file (<folder>/settings.local.json, <folder>\settings.json).
-const namesSwitchSettingsFile = text => namesFileInFolder(text, switchSettingsFolderParts(), String.raw`settings(?:\.local)?\.json`);
+const namesSwitchSettingsFile = text => switchSettingsFolders()
+  .some(parts => namesFileInFolder(text, parts, String.raw`settings(?:\.local)?\.json`));
 
 // A project file this client's guard switches can be set in, JSON or TOML, as a path and as named in a text; a client
 // without switches of a kind has no such file.

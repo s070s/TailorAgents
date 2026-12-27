@@ -890,12 +890,13 @@ describeEachClient(ALL_CLIENTS, target => {
     ['tomlGuardSwitches', client => { client.tomlGuardSwitches = 'features.hooks'; }],
     ['tomlGuardSwitches[0]', client => { client.tomlGuardSwitches = ['hooks']; }],
     ['tomlGuardSwitches[1]', client => { client.tomlGuardSwitches = ['features.hooks', 'features.']; }],
-    // switchSettingsFolder is optional; when present, a relative folder with forward slashes
-    ['switchSettingsFolder', client => { client.switchSettingsFolder = ''; }],
-    ['switchSettingsFolder', client => { client.switchSettingsFolder = '.github\\copilot'; }],
-    ['switchSettingsFolder', client => { client.switchSettingsFolder = '../copilot'; }],
-    ['switchSettingsFolder', client => { client.switchSettingsFolder = 'C:/copilot'; }],
-    ['switchSettingsFolder', client => { client.switchSettingsFolder = '.github/copilot/'; }],
+    // switchSettingsFolders is optional; when present, relative folders with forward slashes
+    ['switchSettingsFolders', client => { client.switchSettingsFolders = '.github/copilot'; }],
+    ['switchSettingsFolders[0]', client => { client.switchSettingsFolders = ['']; }],
+    ['switchSettingsFolders[0]', client => { client.switchSettingsFolders = ['.github\\copilot']; }],
+    ['switchSettingsFolders[1]', client => { client.switchSettingsFolders = ['.github/copilot', '../copilot']; }],
+    ['switchSettingsFolders[0]', client => { client.switchSettingsFolders = ['C:/copilot']; }],
+    ['switchSettingsFolders[0]', client => { client.switchSettingsFolders = ['.github/copilot/']; }],
     // searchPathsField is optional; when present, true or false
     ['searchPathsField', client => { client.searchPathsField = 'paths'; }],
     // showLocalInstructions likewise

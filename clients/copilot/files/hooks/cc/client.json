@@ -62,6 +62,6 @@
   "configsWithSecrets": ["<config>/mcp-config.json"],
   "guardFiles": ["settings.json", "mcp-config.json", "agents/implementer.agent.md", "agents/reviewer.agent.md", "agents/searcher.agent.md"],
   "guardSwitches": ["disableAllHooks"],
-  "switchSettingsFolder": ".github/copilot",
+  "switchSettingsFolders": [".github/copilot", ".claude"],
   "searchPathsField": true
 }
