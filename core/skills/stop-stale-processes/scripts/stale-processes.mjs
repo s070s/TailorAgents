@@ -438,8 +438,10 @@ function chosenTargets(items, options, context) {
 function printNextCommands(items, options) {
   const age = options.minAgeMs === DEFAULT_MIN_AGE_MINUTES * MINUTE_MS ? '' : ` --min-age-minutes ${options.minAgeMs / MINUTE_MS}`;
   const sureIds = membersOf(items, 'STOP').map(member => member.i).sort((left, right) => left - right);
-  const stopSure = sureIds.length > 0 ? `--stop ${sureIds.join(',')}${age} stops the STOP lines above, ` : '';
-  console.log(`nothing was stopped (list only): ${stopSure}--stop-ids <pid,pid>${age} the ASK lines the user approved`);
+  const commands = [];
+  if (sureIds.length > 0) commands.push(`--stop ${sureIds.join(',')}${age} stops the STOP lines above`);
+  if (items.some(item => item.verdict === 'ASK')) commands.push(`--stop-ids <pid,pid>${age} stops the ASK lines the user approved`);
+  console.log(`nothing was stopped (list only)${commands.length > 0 ? `: ${commands.join(', ')}` : ''}`);
 }
 
 function main() {

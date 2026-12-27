@@ -126,6 +126,24 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.deepEqual(wouldStop(result.stdout), []);
   });
 
+  fullRunTest(target)('the line after a list names only the commands that have something to stop', () => {
+    const sure = processInfo(101, MISSING_PARENT, 'find.exe', MINUTE_MS, { p: `${GIT_TOOLS}\\find.exe` });
+    const unsure = processInfo(104, MISSING_PARENT, 'node.exe', HOUR_MS, { p: NODE, c: 'node watch.js' });
+    const stopSure = '--stop 101 stops the STOP lines above';
+    const stopApproved = '--stop-ids <pid,pid> stops the ASK lines the user approved';
+    for (const [name, procs, expected] of [
+      ['nothing found', [], 'nothing was stopped (list only)'],
+      ['only STOP', [sure], `nothing was stopped (list only): ${stopSure}`],
+      ['only ASK', [unsure], `nothing was stopped (list only): ${stopApproved}`],
+      ['both', [sure, unsure], `nothing was stopped (list only): ${stopSure}, ${stopApproved}`],
+    ]) {
+      writeState([processInfo(200, 1, 'explorer.exe', 9 * HOUR_MS, { p: 'C:\\Windows\\explorer.exe' }), ...procs], { msysRows: [[40, 101, DEAD_LEADER, DEAD_LEADER]] });
+      const result = runScript([]);
+      assert.equal(result.status, 0, result.stderr);
+      assert.equal(result.stdout.trimEnd().split('\n').at(-1), expected, name);
+    }
+  });
+
   // Seen live 2026-12-20: `bash -c "tools/run_suites.sh ..."` under heavy.mjs replaced itself with the script; the
   // script's bash leads its own Git Bash session with init as parent, and its Windows parent (a helper of that exec) is
   // gone, while the stub that ran `-c` lives on under the job's launcher. A running job, not a leftover.
