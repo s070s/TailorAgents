@@ -86,7 +86,7 @@ Applies to: Godot 4.x, rules checked against the stable (4.x) manual and class r
 | Instead of | Do | Why |
 |---|---|---|
 | Setting `position` each tick on a `CharacterBody` or `RigidBody` | `move_and_slide()` / forces / `_integrate_forces()` (`position` only to teleport) | Bypasses collision and simulation |
-| `x == null` to test a freed object | `is_instance_valid(x)` | The class reference asks for it and it states the intent; `x == null` is also true in Godot 4 for a freed object, so the old form is not a bug ([Object][object]) |
+| `x == null` to test a freed object | `is_instance_valid(x)` | The class reference asks for it ([Object][object]) and it states the intent; `x == null` is also true in Godot 4 for a freed object, so the old form is not a bug |
 | `free()` on nodes | `queue_free()` | Immediate free breaks pending callbacks |
 | `get_node("../Other")` from a child | Parent passes the reference, or a signal | Scene depends on its surroundings |
 | Autoload for everything | Autoload for self-contained systems only | Hidden global coupling |

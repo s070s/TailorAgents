@@ -357,7 +357,7 @@ describeEachClient(ALL_CLIENTS, target => {
     const text = readGuide(path.join('games', 'godot.md'));
     assert.doesNotMatch(text, /Freed objects are not `null`/);
     assert.doesNotMatch(text, /not `== null`/);
-    assert.match(text, /\| `x == null` to test a freed object \| `is_instance_valid\(x\)` \|[^\n]*also true in Godot 4/);
+    assert.match(text, /\| `x == null` to test a freed object \| `is_instance_valid\(x\)` \| The class reference asks for it \(\[Object\]\[object\]\)[^\n]*also true in Godot 4/);
   });
 
   test('tech-guides: c-cpp.md knows the MSVC versions of strcpy_s, the platforms of ThreadSanitizer and the linker defaults that /DEBUG changes', () => {
