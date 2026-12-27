@@ -118,6 +118,8 @@ const MAX_INPUT_DEPTH = 8;
 // The key of the prompt note in a user message's stored metadata (never shown in the chat).
 export const NOTE_METADATA_KEY = 'opencodeGuardsNote';
 const MAX_TRANSCRIPT_ENTRIES = 40;
+// OpenCode read changed config files again and applied them (docs/OPENCODE-FACTS.md section 1).
+const CONFIG_UPDATED_EVENT = 'config.updated';
 // The events that end a session's turn (docs/OPENCODE-FACTS.md section 9).
 const TURN_END_EVENT = /^session\.execution\.(?:succeeded|failed|interrupted)$/;
 const GUARDS_INACTIVE_NOTE = 'guards inactive: node was not found on PATH, so none of the guard scripts (shell, edit, stop checks) ran; '
@@ -566,13 +568,25 @@ function shellOfFiles(files) {
 
 // The guard dialect of the program the shell tool runs: PowerShell for pwsh and Windows PowerShell, Bash for bash (Git
 // Bash) and sh; null for any other shell (cmd.exe, zsh, ...), whose syntax pre-bash does not read. Without a configured
-// shell, OpenCode runs Windows PowerShell 5.1 on Windows.
+// shell, OpenCode takes %SHELL%, else pwsh, then Windows PowerShell; checkStartedShell sees which one really starts.
 export function shellDialectOf(shell, platform = process.platform) {
   if (typeof shell !== 'string' || shell.trim() === '') return platform === 'win32' ? 'PowerShell' : 'Bash';
   const match = SHELL_PROGRAM.exec(shell.trim());
   const program = match ? match.slice(1).find(Boolean) : '';
   const name = path.win32.basename(program).toLowerCase().replace(/\.exe$/, '');
   return SHELL_DIALECTS.get(name) || null;
+}
+
+// The program name of a shell's path, lower case, without .exe.
+const shellName = shell => path.win32.basename(shell).toLowerCase().replace(/\.exe$/, '');
+
+// A command for `shell` (the path of its program) that prints the reason to stderr and fails. PowerShell also ends a
+// '...' string at a typographic single quote; cmd.exe has no quotes for echo, so its special characters are dropped.
+export function failingCommand(reason, shell) {
+  const text = reason.replace(/\s+/g, ' ').trim();
+  if (shellDialectOf(`"${shell}"`) === 'PowerShell') return `[Console]::Error.WriteLine('${text.replace(/['\u2018-\u201b]/g, '$&$&')}'); exit 1`;
+  if (shellName(shell) === 'cmd') return `>&2 echo ${text.replace(/["&|<>^%!()]/g, '')}& exit 1`;
+  return `printf '%s\\n' '${text.replaceAll("'", "'\\''")}' >&2; exit 1`;
 }
 
 // Without a valid hooks/cc/client.json no guard script can run: every tool call is refused with the reason, and every
@@ -602,18 +616,28 @@ export async function createGuards({ configDir, ctx, nodeCommand = null }) {
   const pendingAsks = new Map();
   let nodeMissing = false;
   const noteSweepStartFailure = code => { if (code === 'ENOENT') nodeMissing = true; };
-  // OpenCode reads its config once at start, and so does the plugin. null when the dialect is unknown (a config file
-  // that cannot be read or parsed): every command is then checked as both, the stricter answer winning.
+  // The dialect of the configured shell, or of the shell OpenCode last started a checked command in. null when it is
+  // unknown (a config file that cannot be read or parsed): every command is then checked as both, the stricter answer
+  // winning.
   let shellDialect = null;
   // a configured shell pre-bash cannot read: every shell call is refused
   let unsupportedShell = false;
-  try {
-    const configured = configuredDialect(configDir, directory);
-    shellDialect = configured.dialect;
-    unsupportedShell = configured.unsupported;
-  } catch (error) {
-    log(`shell dialect unknown, every command is checked as PowerShell and as Bash: ${describeError(error)}`);
+  // Read at start and again when OpenCode reports a changed config, which it applies without a restart.
+  function readDialect() {
+    try {
+      const configured = configuredDialect(configDir, directory);
+      shellDialect = configured.dialect;
+      unsupportedShell = configured.unsupported;
+    } catch (error) {
+      shellDialect = null;
+      unsupportedShell = false;
+      log(`shell dialect unknown, every command is checked as PowerShell and as Bash: ${describeError(error)}`);
+    }
   }
+  readDialect();
+  // The running shell calls whose command was not refused, by callKey: { sessionID, callId, dialects (the ones it was
+  // checked in), payload (pre-bash's, without tool_name) }, until the call or its session's turn ends.
+  const checkedCommands = new Map();
 
   // The dialects a shell command is checked in; null for a shell whose syntax no guard reads.
   function shellDialects() {
@@ -647,9 +671,11 @@ export async function createGuards({ configDir, ctx, nodeCommand = null }) {
     return [...pendingAsks.values()].find(pending => pending.callId === callId && pending.action === event.action);
   }
 
-  // A session's turn ended: none of its calls waits for an answer any more.
-  function dropAsksOf(sessionID) {
-    for (const [key, pending] of pendingAsks) if (pending.sessionID === sessionID) pendingAsks.delete(key);
+  // A session's turn ended: none of its calls runs or waits for an answer any more.
+  function dropCallsOf(sessionID) {
+    for (const calls of [pendingAsks, checkedCommands]) {
+      for (const [key, call] of calls) if (call.sessionID === sessionID) calls.delete(key);
+    }
   }
 
   // parentID: the session that started this one (a subagent's), from its session.created event or the session lookup;
@@ -776,13 +802,7 @@ export async function createGuards({ configDir, ctx, nodeCommand = null }) {
     }
     const workdir = hasWorkdir ? resolveFrom(directory, input.workdir) : directory;
     const toolInput = input.background === true ? { command: input.command, run_in_background: true } : { command: input.command };
-    const payloads = dialects.map(dialect => ({
-      tool_name: dialect,
-      tool_input: toolInput,
-      cwd: workdir,
-      permission_mode: mode,
-      session_id: event.sessionID,
-    }));
+    const payload = { tool_input: toolInput, cwd: workdir, permission_mode: mode, session_id: event.sessionID };
     // the project folder itself needs no read check: a call without workdir runs there too
     const checksWorkdir = hasWorkdir && !isSameFolder(workdir, directory);
     const workdirCheck = checksWorkdir
@@ -791,7 +811,7 @@ export async function createGuards({ configDir, ctx, nodeCommand = null }) {
     if (quickSweep && quickSweep.quickRunDue()) {
       startDetachedSweep(configDir, noteSweepStartFailure, nodeCommand, ['--orphans']);
     }
-    const results = await Promise.all(payloads.map(payload => run('pre-bash.js', [], payload)));
+    const results = await Promise.all(dialects.map(dialect => run('pre-bash.js', [], { tool_name: dialect, ...payload })));
     const workdirResult = await workdirCheck;
     if (workdirResult) {
       const workdirRefusal = failureOf('pre-read.js', workdirResult) || refusalOf(workdirResult);
@@ -800,9 +820,48 @@ export async function createGuards({ configDir, ctx, nodeCommand = null }) {
     // a refusal of any dialect wins over an ask, an ask over a pass
     const refusal = results.map(result => failureOf('pre-bash.js', result) || refusalOf(result)).find(Boolean);
     if (refusal) return refusal;
+    checkedCommands.set(callKey(event.sessionID, event.id), { sessionID: event.sessionID, callId: event.id, dialects, payload });
     const ask = results.map(askOf).find(Boolean);
     if (!ask) return null;
     return holdAsk(event.id, SHELL_TOOL, `hook pre-bash: ${ask.replace(CONFIRMATION_SUFFIX, '')}`, event.sessionID);
+  }
+
+  // OpenCode names the program it starts for a command in shell.create.before, after execute.before and before the call's
+  // permission check (docs/OPENCODE-FACTS.md section 5): another one than the config files say after a config change or
+  // when the configured shell is not on disk. A command checked for another dialect is checked again for this one, and on
+  // a refusal or a question replaced by one that prints the reason and fails (a throw in this hook is a defect to
+  // OpenCode, no tool error). The event names no call, so the command is found by its text and folder; one that no call
+  // brought (the user's own ! command) is left alone.
+  async function checkStartedShell(event) {
+    if (process.env[DIALECT_ENV] || typeof event.shell !== 'string') return;
+    const sameText = [...checkedCommands.values()].filter(call => call.payload.tool_input.command === event.command);
+    if (sameText.length === 0) return;
+    const dialect = shellDialectOf(`"${event.shell}"`);
+    // a shell no guard reads is not kept for later calls: they would all be refused, and none could show it is gone
+    if (dialect) shellDialect = dialect;
+    const sameFolder = sameText.filter(call => isSameFolder(call.payload.cwd, event.cwd));
+    const call = (sameFolder.length > 0 ? sameFolder : sameText).find(({ dialects }) => !dialects.includes(dialect));
+    if (!call) return;
+    const reason = dialect ? await startedShellRefusal(call, dialect) : OTHER_SHELL_REFUSAL;
+    if (!reason) return;
+    // what is left to run only prints the reason, so it needs no dialog
+    pendingAsks.delete(callKey(call.sessionID, call.callId));
+    event.command = failingCommand(reason, event.shell);
+  }
+
+  // Why a call's command may not run in this dialect, or null.
+  async function startedShellRefusal(call, dialect) {
+    try {
+      const result = await run('pre-bash.js', [], { tool_name: dialect, ...call.payload });
+      const refusal = failureOf('pre-bash.js', result) || refusalOf(result);
+      if (refusal) return refusal;
+      const ask = askOf(result);
+      return ask && `hook pre-bash: ${ask.replace(CONFIRMATION_SUFFIX, '')}. OpenCode started ${dialect}, not the shell this `
+        + 'command was checked for, so it was not run. Use: run the call again, which then shows the question';
+    } catch (error) {
+      log(`started shell: ${describeError(error)}`);
+      return `hook guard: internal error (${error && error.message}), so the call was not run. ${INTERNAL_ERROR_HINT}`;
+    }
   }
 
   // An edit call's refusal, or null: every file goes to pre-edit-write.js; an edit that names no file is refused, and a
@@ -839,6 +898,7 @@ export async function createGuards({ configDir, ctx, nodeCommand = null }) {
     let refusal = null;
     // what a stopped call with the same id left behind is not this call's
     pendingAsks.delete(callKey(event.sessionID, event.id));
+    checkedCommands.delete(callKey(event.sessionID, event.id));
     try {
       const state = sessionState(event.sessionID);
       noteAgent(state, event.agent);
@@ -898,6 +958,7 @@ export async function createGuards({ configDir, ctx, nodeCommand = null }) {
     const key = callKey(event.sessionID, event.id);
     const pending = pendingAsks.get(key);
     pendingAsks.delete(key);
+    checkedCommands.delete(key);
     if (pending && !pending.shown) {
       // the call ran without the guard's dialog: OpenCode named no call id this plugin knows (the action only, as the
       // reason names the command)
@@ -1028,12 +1089,13 @@ export async function createGuards({ configDir, ctx, nodeCommand = null }) {
   const pendingChecks = new Set();
 
   // The event stream (fields under `data` in 2.3, `properties` in 2.0): a new session's parent is kept, finished
-  // assistant text joins the transcript, a finished turn runs the Stop guard.
+  // assistant text joins the transcript, a finished turn runs the Stop guard. config.updated names no session.
   function onEvent(event) {
+    if (event && event.type === CONFIG_UPDATED_EVENT) readDialect();
     const properties = (event && (event.data || event.properties)) || {};
     const sessionId = properties.sessionID;
     if (!sessionId) return;
-    if (TURN_END_EVENT.test(event.type)) dropAsksOf(sessionId);
+    if (TURN_END_EVENT.test(event.type)) dropCallsOf(sessionId);
     if (event.type === 'session.created' && typeof properties.parentID === 'string' && properties.parentID !== '') {
       sessionState(sessionId).parentID = properties.parentID;
     } else if (event.type === 'session.text.ended' && typeof properties.text === 'string') {
@@ -1063,7 +1125,10 @@ export async function createGuards({ configDir, ctx, nodeCommand = null }) {
   await ctx.tool.hook('execute.before', beforeTool);
   await ctx.tool.hook('execute.after', afterTool);
   await ctx.permission.hook('evaluate', evaluatePermission);
-  await ctx.shell.hook('create.before', event => { Object.assign(event.env, readShellEnv(configDir)); });
+  await ctx.shell.hook('create.before', async event => {
+    Object.assign(event.env, readShellEnv(configDir));
+    await checkStartedShell(event);
+  });
   await ctx.session.hook('prompt', prompt);
   await ctx.session.hook('context', context);
   await ctx.session.hook('compaction', compaction);

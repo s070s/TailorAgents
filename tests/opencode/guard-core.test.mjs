@@ -1076,6 +1076,88 @@ test('patch: the shared parser reads space-led headers and any patch field; a pa
   await assert.rejects(beforeCall(guards, 'write', { file: 'x.txt', content: 'x' }), /names no file path the guard can read/);
 });
 
+// The dialect was read from the config files at start only, while OpenCode reloads its config and falls back to pwsh or
+// powershell when the configured shell is not on disk: Start-Process git stash was read as Bash and ran.
+const PWSH = 'C:\\Program Files\\PowerShell\\7\\pwsh.exe';
+const CMD = 'C:\\Windows\\System32\\cmd.exe';
+// The shell start of a command as OpenCode 2.3 announces it, after execute.before and before the permission check
+async function startShell(guards, command, shell, cwd = projectDir) {
+  const event = { command, cwd, timeout: 1000, shell, env: {} };
+  const logSizeBefore = hookLogSize();
+  await guards.hooks['shell.create.before'](event);
+  assertNoGuardCrashSince(logSizeBefore);
+  return event;
+}
+
+test('a command OpenCode starts in another shell than the one it was checked for is checked again for that shell', async () => {
+  const guards = await newGuards();
+  const command = 'Start-Process git stash';
+  await beforeCall(guards, 'shell', { command });
+  const started = await startShell(guards, command, PWSH);
+  assert.match(started.command, /^\[Console\]::Error\.WriteLine\('hook pre-bash: .*'\); exit 1$/, 'it prints the refusal and fails instead');
+  assert.equal(started.env.PAGER, 'cat');
+  await assert.rejects(beforeCall(guards, 'shell', { command }), /hook pre-bash: /, 'later calls are checked for the shell OpenCode reported');
+  // a command that is fine in both runs as it is
+  await beforeCall(guards, 'shell', { command: 'git status' });
+  assert.equal((await startShell(guards, 'git status', GIT_BASH)).command, 'git status');
+  // back in Bash: backticks run a command there only
+  const backticks = 'echo `git stash`';
+  await assert.rejects(beforeCall(guards, 'shell', { command: backticks }), /hook pre-bash: /);
+});
+
+test('a question that only the started shell\'s check asks stops the command with the reason, and no dialog follows', async () => {
+  const guards = await newGuards();
+  const command = 'Start-Process git push';
+  const call = await beforeCall(guards, 'shell', { command });
+  const started = await startShell(guards, command, PWSH);
+  assert.match(started.command, /^\[Console\]::Error\.WriteLine\('hook pre-bash: .*'\); exit 1$/);
+  const check = evaluation(call.id);
+  guards.hooks['permission.evaluate'](check);
+  assert.equal(check.effect, 'allow', 'only the message is left to run');
+});
+
+test('a started shell no guard reads runs no agent command, and a refusal text cannot end its quotes', async () => {
+  const guards = await newGuards();
+  await beforeCall(guards, 'shell', { command: 'dir' });
+  const inCmd = await startShell(guards, 'dir', CMD);
+  assert.match(inCmd.command, /^>&2 echo hook guard: this shell's syntax is not checked [^"&|<>^%()]*& exit 1$/);
+  const inZsh = await startShell(guards, 'dir', '/bin/zsh');
+  assert.match(inZsh.command, /^printf '%s\\n' 'hook guard: this shell'\\''s syntax is not checked .*' >&2; exit 1$/);
+  assert.equal(core.failingCommand('it\u2019s "x"\nb', PWSH), `[Console]::Error.WriteLine('it\u2019\u2019s "x" b'); exit 1`);
+  // the plugin does not lock itself out: the next call is checked for the configured shell again
+  await beforeCall(guards, 'shell', { command: 'git status' });
+});
+
+test('a shell start the guards did not check (the user\'s own ! command) is left alone, also after the call ended', async () => {
+  const guards = await newGuards();
+  const command = 'Start-Process git stash';
+  assert.equal((await startShell(guards, command, PWSH)).command, command);
+  const call = await beforeCall(guards, 'shell', { command });
+  await afterCall(guards, call);
+  assert.equal((await startShell(guards, command, PWSH)).command, command);
+  await beforeCall(guards, 'shell', { command });
+  guards.ctx.events.push({ type: 'session.execution.interrupted', data: { sessionID: 's1' } });
+  await eventsDelivered(guards);
+  assert.equal((await startShell(guards, command, PWSH)).command, command);
+});
+
+test('a config change while OpenCode runs switches the shell dialect', async () => {
+  const project = path.join(testDir, 'config-change-project');
+  fs.mkdirSync(project, { recursive: true });
+  const file = path.join(project, 'opencode.json');
+  fs.writeFileSync(file, JSON.stringify({ shell: GIT_BASH }));
+  const guards = await newGuards({ directory: project });
+  await beforeCall(guards, 'shell', { command: 'Start-Process git stash' });
+  fs.writeFileSync(file, JSON.stringify({ shell: WINDOWS_POWERSHELL }));
+  guards.ctx.events.push({ type: 'config.updated', data: {} });
+  await eventsDelivered(guards);
+  await assert.rejects(beforeCall(guards, 'shell', { command: 'Start-Process git stash' }), /hook pre-bash: /);
+  fs.writeFileSync(file, JSON.stringify({ shell: 'cmd.exe' }));
+  guards.ctx.events.push({ type: 'config.updated', data: {} });
+  await eventsDelivered(guards);
+  await assert.rejects(beforeCall(guards, 'shell', { command: 'dir' }), /this shell's syntax is not checked/);
+});
+
 // A patch that deleted a file ran with no question, while rm and Remove-Item ask.
 test('patch: deleting a file becomes the dialog of the call\'s edit permission; a call without an id is refused', async () => {
   const guards = await newGuards();
