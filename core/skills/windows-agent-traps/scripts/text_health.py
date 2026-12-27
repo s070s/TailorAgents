@@ -1,6 +1,6 @@
 """Report line endings, BOM, encoding and mojibake for files (the reliable replacement for `grep -c $'\\r'`).
 
-usage: python -I -X utf8 text_health.py <file or dir> [...] [--ext .md,.gd,.ts] [--staged] [--verbose]
+usage: uv run --no-project python -I -X utf8 text_health.py <file or dir> [...] [--ext .md,.gd,.ts] [--staged] [--verbose]
   --staged   check the staged versions (git show :path) of staged files instead (only those under the given paths,
              when there are any), to catch mojibake that a partial-staging script put into the INDEX while the
              working tree looks fine.

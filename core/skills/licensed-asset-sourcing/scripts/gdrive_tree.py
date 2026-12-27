@@ -1,6 +1,6 @@
 """List a PUBLIC Google Drive folder tree without an API key or account.
 
-usage: python -I -X utf8 gdrive_tree.py <FOLDER_ID> [--max-depth 6]
+usage: uv run --no-project python -I -X utf8 gdrive_tree.py <FOLDER_ID> [--max-depth 6]
 prints:  <relative/path><TAB><file_id>      (folders are recursed, not printed; two files that would get the same
          path, e.g. equal titles, get "~<first 6 characters of the id>" before the extension)
 Download each file with (--create-dirs: the paths are nested):

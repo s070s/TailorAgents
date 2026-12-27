@@ -1,6 +1,6 @@
 """Group fix items into batches whose files are disjoint, in severity order, respecting waits.
 
-usage: python -I -X utf8 batch_plan.py items.json [--size 3] [--md]
+usage: uv run --no-project python -I -X utf8 batch_plan.py items.json [--size 3] [--md]
 items.json: [{"id": "F01", "sev": "C|H|M|L", "files": ["a.gd", "b.gd"], "waits": ["F03"], "last": false}, ...]
   waits = items that must MERGE before this one starts (same file edited earlier, or a design dependency);
   last  = true for items that touch everything (allowlists, docs/count truth): they go in the final batches.

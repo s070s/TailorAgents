@@ -1,6 +1,6 @@
 """Apply exact-text edits to a file safely on Windows: keeps its encoding, BOM and line endings, asserts every anchor.
 
-usage: python -I -X utf8 safe_edit.py <file> <edits.json> [--dry-run]
+usage: uv run --no-project python -I -X utf8 safe_edit.py <file> <edits.json> [--dry-run]
 edits.json: [{"old": "exact text", "new": "replacement", "count": 1}, ...]   (count defaults to 1)
 Write edits.json with the file-write tool (never a heredoc: heredocs collapse backslashes and break on backticks).
 Rules enforced:

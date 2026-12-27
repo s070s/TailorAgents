@@ -82,6 +82,18 @@ describeEachClient(ALL_CLIENTS, target => {
   });
 
   // Collects every problem before failing, so one run lists them all.
+  // uv is an essential tool, CPython an optional one: on a PC without it `python` is missing or only the Store alias.
+  test('skills: every text and script header that starts a Python script does it with uv run', () => {
+    const plainPython = /(?<!uv run [^`\n]*)\bpython3?(?:\.exe)? (?:-\S+ (?:utf8 )?)*"?[^\s"`]+\.py\b/;
+    const problems = [];
+    for (const filePath of [...filesUnder(SKILLS_DIR, '.md'), ...filesUnder(SKILLS_DIR, '.py')].filter(name => !name.startsWith(TECH_GUIDES_DIR + path.sep))) {
+      readLines(filePath).forEach((line, index) => {
+        if (plainPython.test(line)) problems.push(`${label(filePath)}:${index + 1}`);
+      });
+    }
+    assert.deepEqual(problems, []);
+  });
+
   test('tech-guides: every relative link resolves, every guide is indexed and has the required headings', () => {
     const problems = [];
     for (const filePath of filesUnder(TECH_GUIDES_DIR, '.md')) {

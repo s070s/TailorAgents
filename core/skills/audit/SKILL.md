@@ -49,7 +49,7 @@ Every finding has: ID, area (id and name), severity with a one-line reason (`ref
 ## 5. Fixing (only after the owner's OK)
 
 - A few findings: fix tasks through skill project-tasks (`tasks.mjs add`), one root cause each, red test first.
-- Many: fix items (format in `references/briefs.md`), then `python -I -X utf8 "{{agents:skills-dir}}/audit/scripts/batch_plan.py" items.json --size 3` (severity `C`, `H`, `M`, `L` for critical to low; info never becomes a fix item) builds batches with **disjoint files**, criticals first, waits honoured, items that touch everything last; run the batches with `parallel-helpers` or `worktree-item-pipeline`.
+- Many: fix items (format in `references/briefs.md`), then `uv run --no-project python -I -X utf8 "{{agents:skills-dir}}/audit/scripts/batch_plan.py" items.json --size 3` (severity `C`, `H`, `M`, `L` for critical to low; info never becomes a fix item) builds batches with **disjoint files**, criticals first, waits honoured, items that touch everything last; run the batches with `parallel-helpers` or `worktree-item-pipeline`.
 - After a large fix round: a second audit by fresh auditors who have not seen the registry, plus a regression lens over what the fixes touched; done when it finds no new critical, high or medium.
 
 ## Gotchas

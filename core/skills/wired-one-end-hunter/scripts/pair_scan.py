@@ -1,8 +1,8 @@
 """Find channels wired on one end: keys that are produced but never consumed outside tests, or consumed but never produced.
 
 usage:
-  python -I -X utf8 pair_scan.py --root <repo> --preset godot-signals [--src "**/*.gd" --src "**/*.tscn"] [--tests tests/]
-  python -I -X utf8 pair_scan.py --root <repo> --produce 'emit\\(\\s*["\\x27]([\\w:.-]+)' --consume '\\.on\\(\\s*["\\x27]([\\w:.-]+)' --src "src/**/*.ts" --tests "**/*.test.ts"
+  uv run --no-project python -I -X utf8 pair_scan.py --root <repo> --preset godot-signals [--src "**/*.gd" --src "**/*.tscn"] [--tests tests/]
+  uv run --no-project python -I -X utf8 pair_scan.py --root <repo> --produce 'emit\\(\\s*["\\x27]([\\w:.-]+)' --consume '\\.on\\(\\s*["\\x27]([\\w:.-]+)' --src "src/**/*.ts" --tests "**/*.test.ts"
   [--declare REGEX] [--allow allowlist.txt] [--json] [--skip-dir NAME] [--include-dir NAME]
 
 Each REGEX's first non-empty capture group is the channel key. Several --produce/--consume/--declare may be given.

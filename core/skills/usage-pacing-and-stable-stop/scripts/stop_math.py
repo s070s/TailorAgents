@@ -1,6 +1,6 @@
 """Work back from a hard stop: latest start time per item size, merge-by and wrap-up times.
 
-usage: python stop_math.py --stop 05:00 --item M=3h12 --item S=2h15 --ci <measured> [--fix 30m] [--cleanup 20m] [--now 21:30]
+usage: uv run --no-project python -I stop_math.py --stop 05:00 --item M=3h12 --item S=2h15 --ci <measured> [--fix 30m] [--cleanup 20m] [--now 21:30]
 
 wrap-up block = ci + fix + cleanup. --ci is required: the measured time of the last gate that runs before the stop
                 (CI wait under ci=github-actions, the local landing gate under ci=off; 0m only when no gate runs).
