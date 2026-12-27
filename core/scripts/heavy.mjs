@@ -12,8 +12,9 @@
 // without running. The same code, already tested, is not tested twice (implementer, reviewer, landing gate). The tree
 // hash describes the checkout around the cwd only: start heavy.mjs in the folder under test. The cache is off, with the
 // reason printed, in a folder git ignores and for a command that works in a folder outside the checkout or that git
-// ignores (cd, git -C, npm --prefix), or names a path in another checkout (one behind an ignored link, such as a linked
-// node_modules, does not count). HEAVY_NO_CACHE=1 runs the command whatever is stored. A failure of a --cache run removes the stored pass of the same tree, cwd and command.
+// ignores (cd, git -C, npm --prefix), or names a path in another checkout (a submodule belongs to this one, and a path
+// behind an ignored link, such as a linked node_modules, does not count). HEAVY_NO_CACHE=1 runs the command whatever is
+// stored. A failure of a --cache run removes the stored pass of the same tree, cwd and command.
 // --gate (landing gates, full suites, e2e): waits ahead of every job without it and up to MAX_GATE_WAIT_MS; a job
 // already running keeps its slot. Every waiting job prints its place in line.
 // The CPU check ("a calm PC") applies only while no other heavy job runs: a running heavy job's own load would otherwise
@@ -963,12 +964,18 @@ function realExistingPath(filePath) {
   }
 }
 
-// The root of the checkout the path lies in: toplevel itself, or another one (also when that is nested in this one); null
-// when it lies in none.
+// Whether the folder is a submodule of the checkout: the tree hash holds its commit, and git status shows its changes.
+function isSubmodule(folder, toplevel) {
+  const relative = path.relative(toplevel, folder).split(path.sep).join('/');
+  return /^160000 /.test(gitOutput(['--literal-pathspecs', 'ls-files', '-s', '--', relative], { cwd: toplevel }) ?? '');
+}
+
+// The root of the checkout the path lies in: toplevel itself (its submodules included), or another one (also when that
+// is nested in this one); null when it lies in none.
 function checkoutRootOf(filePath, toplevel) {
   let folder = realExistingPath(filePath);
   while (path.relative(toplevel, folder) !== '') {
-    if (fs.existsSync(path.join(folder, '.git'))) return folder;
+    if (fs.existsSync(path.join(folder, '.git')) && !isSubmodule(folder, toplevel)) return folder;
     const parent = path.dirname(folder);
     if (parent === folder) return null;
     folder = parent;
@@ -996,10 +1003,9 @@ function passesIgnoredLink(filePath, toplevel) {
 }
 
 // Whether git ignores the folder, so the tree hash says nothing about its files; also when git cannot tell. A folder
-// with tracked files is not ignored.
-function isIgnoredFolder(folder, toplevel) {
-  const relative = path.relative(toplevel, realExistingPath(folder)).split(path.sep).join('/');
-  return relative !== '' && gitRun(['check-ignore', '-q', '--', `./${relative}`], { cwd: toplevel }).status !== 1;
+// with tracked files is not ignored. Asked in the folder itself, since git answers for a submodule only inside it.
+function isIgnoredFolder(folder) {
+  return gitRun(['check-ignore', '-q', '.'], { cwd: realExistingPath(folder) }).status !== 1;
 }
 
 // { folder } the word names for a command to work in, or { reason } why the tree hash does not cover that folder.
@@ -1007,7 +1013,7 @@ function workFolder(word, folder, command, toplevel) {
   const target = word === '-' || /[*?[]/.test(word) ? null : pathOfWord(word, folder, command);
   if (target === null) return { reason: `only the shell knows which folder ${word} is` };
   if (checkoutRootOf(target, toplevel) !== toplevel) return { reason: `the command works in ${word}, outside this checkout` };
-  if (isIgnoredFolder(target, toplevel)) return { reason: `the command works in ${word}, which git ignores` };
+  if (isIgnoredFolder(target)) return { reason: `the command works in ${word}, which git ignores` };
   return { folder: target };
 }
 
@@ -1103,7 +1109,7 @@ function cacheKeyFor(command, usePwsh) {
   const tree = gitOutput(['rev-parse', 'HEAD^{tree}']);
   if (tree === null) return { reason: 'no commit yet' };
   const checkout = realExistingPath(path.resolve(toplevel));
-  const otherFolder = isIgnoredFolder(process.cwd(), checkout)
+  const otherFolder = isIgnoredFolder(process.cwd())
     ? 'git ignores this folder' : otherFolderReason(command, usePwsh, checkout, process.cwd());
   if (otherFolder) return { reason: `${otherFolder}; start heavy.mjs in the folder under test` };
   const relativeCwd = path.relative(path.resolve(toplevel), process.cwd()).split(path.sep).join('/');

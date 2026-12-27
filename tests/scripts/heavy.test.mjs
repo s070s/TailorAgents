@@ -919,7 +919,14 @@ describeEachClient(ALL_CLIENTS, target => {
     fs.writeFileSync(path.join(main, 'node_modules', 'tool', 'run.sh'), 'true\n');
     fs.appendFileSync(path.join(checkout, '.git', 'info', 'exclude'), 'node_modules\n');
     fs.symlinkSync(path.join(main, 'node_modules'), path.join(checkout, 'node_modules'), 'junction');
+    const { checkout: library } = makeCheckout('cache-library');
+    fs.writeFileSync(path.join(library, '.gitignore'), 'build/\n');
+    git(library, 'add', '.gitignore');
+    git(library, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-q', '-m', 'ignore');
+    git(checkout, '-c', 'protocol.file.allow=always', 'submodule', '--quiet', 'add', library, 'vendor/lib');
+    git(checkout, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-q', '-m', 'submodule');
     const commands = [
+      `cat vendor/lib/a.txt; cd vendor/lib && cat a.txt && cd sub && cat b.txt; ${counting}`,
       `bash node_modules/tool/run.sh; ${counting}`,
       `cd sub && bash ../node_modules/tool/run.sh; ${counting}`,
       [`cd sub && cat b.txt && cd .. && cat sub/b.txt; ${counting}`, nested],
@@ -946,6 +953,9 @@ describeEachClient(ALL_CLIENTS, target => {
       }
       assert.equal(runCount(countFile), index + 1, `the second run must come from the cache: ${command}`);
     }
+    fs.mkdirSync(path.join(checkout, 'vendor', 'lib', 'build'));
+    const inBuild = runHeavyIn(checkout, ['--cache', '--', 'cd vendor/lib/build && true'], { ...extra, [target.configDirEnv]: ownConfig });
+    assert.match(inBuild.stdout, /cache off for this run \(the command works in vendor\/lib\/build, which git ignores/);
   });
 
   // R4-G2SCHEAVY-02: a known failure must not be followed by the reprint of an older pass
