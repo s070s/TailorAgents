@@ -3,6 +3,7 @@
 // and none failed. A skipped or neutral run is neither: it gets a SKIPPED line and its name in the summary's "skipped".
 // Usage: node ci-check.mjs --repo <owner/name> --sha <commit> [--branch <name>] [--flaky "<regex>"]... [--no-rerun] [--timeout <minutes>]
 //                          [--summary-re "<regex>"]
+// --sha takes the full commit id: for a short one no run is found.
 // --branch judges only the runs of that branch and waits for them to appear: after a push of a commit that another branch
 // already has, the list holds only the old runs of that branch at first. Without it every run of the commit counts.
 // --summary-re prints the last lines of each run's log that match it (e.g. 'suite\(s\):'), under the per-job times.
@@ -20,6 +21,7 @@ const SETTLE_WAIT_MS = Number(process.env.CI_CHECK_WAIT_MS ?? 3_000); // between
 const OLD_RUN_SECONDS = 60;          // all runs completed and older than this: no further workflow is about to appear
 const SUMMARY_LINES_SHOWN = 5;
 const MAX_LOG_LINE_LENGTH = 300;
+const FULL_SHA_LENGTH = 40;          // GitHub finds the runs of a commit by its full id only
 const KNOWN_FLAGS = new Set(["--repo", "--sha", "--branch", "--flaky", "--no-rerun", "--timeout", "--summary-re"]);
 const RERUN_START_TRIES = 6;         // after "gh run rerun" the old attempt stays completed for a few seconds
 const FAILED_LOG_LINES_SHOWN = 25;
@@ -190,7 +192,7 @@ catch (error) { console.error(`invalid --summary-re pattern: ${error.message}`);
 
 try {
   const runs = findRuns(options);
-  if (!runs.length) { console.log(JSON.stringify({ sha: options.sha, runs: [], note: `CI unchecked: no CI run found for this commit${options.branch ? ` on branch ${options.branch}` : ""}` })); process.exit(1); }
+  if (!runs.length) { console.log(JSON.stringify({ sha: options.sha, runs: [], note: `CI unchecked: no CI run found for this commit${options.branch ? ` on branch ${options.branch}` : ""}${options.sha.length < FULL_SHA_LENGTH ? "; give the full commit id (git rev-parse <commit>)" : ""}` })); process.exit(1); }
   const results = runs.map((run) => checkRun(options, run));
   for (const result of results) {
     console.log(`${result.conclusion === "success" ? "PASS" : isSkipped(result.conclusion) ? "SKIPPED" : "FAIL"}  ${result.workflow}  run ${result.runId}${result.branch ? `  ${result.branch} (${result.event})` : ""}${result.retried ? "  (retried once: known flake)" : ""}`);

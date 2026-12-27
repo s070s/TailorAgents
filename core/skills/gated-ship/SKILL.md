@@ -88,7 +88,8 @@ whether you may push after green checks; known flaky CI errors (or none). Write 
    ```
    node "{{agents:skills-dir}}/gated-ship/scripts/ci-check.mjs" --repo <owner/name> --sha <testedSha> --branch <branch> --flaky "<pattern>" [--flaky "<pattern>"] [--timeout <minutes>]
    ```
-   (`--repo` here is the GitHub `owner/name`, not the local path.) It watches every workflow of the commit on that branch once and
+   (`--repo` here is the GitHub `owner/name`, not the local path; `--sha` needs the full id: `testedSha` of the SUMMARY, after
+   land.mjs its `mergeShaFull`.) It watches every workflow of the commit on that branch once and
    reruns a known-flake failure once (never a run already on attempt 2+). Run it {{agents:gated-ship-2}} polling loop,
    cron or wake-up around it. It prints each job's conclusion and seconds, and with `--summary-re "<regex>"` the last matching log lines of every run. Judge the result by gate-and-ci-verdict's rule (summary line, duration vs usual).
    `--timeout` is the overall deadline in minutes (default 30); on timeout it prints `CI unchecked: timed out` and

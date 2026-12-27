@@ -16,8 +16,9 @@
 // It stops when the program that started it has ended (a stopped background task, a closed shell): a running gate or post
 // command is killed with its tree (exit 129), and nothing is merged, pushed or run after that; `state` says how far it got.
 // --push-helper gh:<user> pushes with `gh auth token -u <user>` as the password (the helper list is reset first).
-// JSON fields: ok, failedStep, state (what the repo looks like now), detail, mergeSha, gateExit, pushOk (null = not
-// attempted), postExit (null = not run), cleanupOk (null = not reached); only when there is something to tell: unpushedBefore (older
+// JSON fields: ok, failedStep, state (what the repo looks like now), detail, mergeSha, mergeShaFull (the full id: ci-check.mjs
+// needs it), gateExit, pushOk (null = not attempted), postExit (null = not run), cleanupOk (null = not reached); only when
+// there is something to tell: autoResolved (the files whose conflict merge-keep-both.mjs resolved), unpushedBefore (older
 // commits of the base branch that the remote lacked: the push publishes them too), warnings (a leftover lock folder, files
 // ignored by git that were deleted with the worktree or are still in it after a failed removal). Exit: 0 landed, 1 refused or failed, 2 usage,
 // 12 main moved before the merge.
@@ -54,6 +55,8 @@ const PIPE_DRAIN_MS = 2000;
 const MAX_GIT_OUTPUT_BYTES = 64 * 1024 * 1024; // spawnSync's 1 MiB default would kill git on a huge diffstat
 const COMMAND_MAX_OUTPUT_CHARS = 64 * 1024; // only the tail is reported
 const LOCK_POLL_MS = 500;
+// What mkdir answers for a lock folder that is there or, on Windows, just being removed (as in tasks.mjs).
+const LOCK_BUSY_CODES = new Set(['EEXIST', 'EPERM', 'EACCES', 'EBUSY']);
 const DETAIL_MAX_CHARS = 600;
 const MAX_NAMED_FILES = 10;
 // Ignored folders any build, install or test run makes again: deleting them with the worktree is not worth a warning.
@@ -69,7 +72,7 @@ const USAGE_TEXT = 'usage: node land.mjs --repo <path> --branch <name> --gate "<
 
 const result = {
   ok: false, failedStep: null, state: 'nothing changed', detail: null,
-  mergeSha: null, gateExit: null, pushOk: null, postExit: null, cleanupOk: null,
+  mergeSha: null, mergeShaFull: null, gateExit: null, pushOk: null, postExit: null, cleanupOk: null,
 };
 
 // A stop at the first failure: the step, what the repo looks like now, why, and the exit code.
@@ -135,6 +138,11 @@ function samePath(first, second) {
 function tail(text) {
   const trimmed = (text || '').trim();
   return trimmed.length > DETAIL_MAX_CHARS ? `...${trimmed.slice(-DETAIL_MAX_CHARS)}` : trimmed;
+}
+
+function reportMerge(repo, sha) {
+  result.mergeShaFull = sha;
+  result.mergeSha = git(repo, ['rev-parse', '--short', sha]).out;
 }
 
 function addWarning(text) {
@@ -206,7 +214,7 @@ function runChecks(options) {
     }
   }
   if (Number(gitOrStop('checks', 'nothing changed', repo, ['rev-list', '--count', `${baseBranch}..${branch}`])) === 0) {
-    throw new Stop('checks', 'nothing changed', `${branch} is not ahead of ${baseBranch}: nothing to land`);
+    throw notAheadStop(options);
   }
   const worktree = findWorktree(repo, branch);
   if (!worktree || samePath(worktree, repo)) throw new Stop('checks', 'nothing changed', `${branch} is not checked out in a separate worktree; create one with git -C "${repo}" worktree add "<folder>" ${branch}`);
@@ -217,14 +225,47 @@ function runChecks(options) {
   return { worktree, remoteTip: options.noPush ? null : requireRemoteNotAhead(options) };
 }
 
+// The stop for a branch without commits the base lacks. A landing that was ended between its merge and its end may have
+// printed nothing: when the base holds a merge of exactly this branch, the state says what is left to do.
+function notAheadStop(options) {
+  const { repo, branch, baseBranch, remote, noPush } = options;
+  const branchTip = gitOrStop('checks', 'nothing changed', repo, ['rev-parse', `refs/heads/${branch}`]);
+  const merge = findMerge(repo, branchTip, branchTip);
+  if (!merge) return new Stop('checks', 'nothing changed', `${branch} is not ahead of ${baseBranch}: nothing to land`);
+  reportMerge(repo, merge.sha);
+  const worktree = findWorktree(repo, branch);
+  const { remoteTip, problem } = noPush ? { remoteTip: null, problem: null } : fetchRemoteTip(options);
+  const isIn = (commit, tip) => git(repo, ['merge-base', '--is-ancestor', commit, tip]).status === 0;
+  const holds = `${baseBranch} holds the merge ${result.mergeSha}`;
+  const byHand = push => `when no other landing of ${branch} still runs, finish by hand${options.post ? ' (the post command only when it has not run yet)' : ''}: ${remainingCommands(options, worktree, { push, post: true, keepUnsaved: true })}`;
+  let state;
+  if (noPush) state = `merged locally (--no-push): ${holds}; ${byHand(false)}`;
+  else if (problem) state = `merged locally: ${holds}, not known whether ${remote} has it (${problem}); ${byHand(true)}`;
+  else if (remoteTip && isIn(merge.sha, remoteTip)) state = `merged and pushed: ${holds}; ${byHand(false)}`;
+  else if (remoteTip && !isIn(remoteTip, `refs/heads/${baseBranch}`)) state = `merged locally, not pushed: ${holds}, and ${remote}/${baseBranch} has new commits; ${undoAndLandAgain(options, merge)}`;
+  else {
+    state = `merged locally, not pushed: ${holds}; ${byHand(true)}`;
+    reportOlderUnpushed(options, remoteTip, merge.baseTip);
+  }
+  return new Stop('checks', state, `${branch} is not ahead of ${baseBranch}: it was already merged before this run`);
+}
+
+// Fetches the base branch: { remoteTip: its commit on the remote, or null when the remote has no such branch, problem: why
+// that is not known, or null }.
+function fetchRemoteTip(options) {
+  const { repo, remote, baseBranch, helperArgs } = options;
+  const fetch = git(repo, [...helperArgs, 'fetch', '--quiet', remote, baseBranch], PUSH_TIMEOUT_MS);
+  if (fetch.status === 0) return { remoteTip: gitOrStop('checks', 'nothing changed', repo, ['rev-parse', '--verify', 'FETCH_HEAD^{commit}']), problem: null };
+  return { remoteTip: null, problem: /couldn't find remote ref/.test(fetch.err) ? null : `git fetch ${remote} ${baseBranch}: ${fetch.err}` };
+}
+
 // A base branch that the remote has moved past would make the push fail after the whole gate ran: stop before it.
 // Returns the remote's commit, or null when the remote has no such branch.
 function requireRemoteNotAhead(options) {
-  const { repo, remote, baseBranch, helperArgs } = options;
-  const fetch = git(repo, [...helperArgs, 'fetch', '--quiet', remote, baseBranch], PUSH_TIMEOUT_MS);
-  if (fetch.status !== 0 && /couldn't find remote ref/.test(fetch.err)) return null; // the push creates the branch
-  if (fetch.status !== 0) throw new Stop('checks', 'nothing changed', `git fetch ${remote} ${baseBranch}: ${fetch.err} (use --no-push to land without a push)`);
-  const remoteTip = gitOrStop('checks', 'nothing changed', repo, ['rev-parse', '--verify', 'FETCH_HEAD^{commit}']);
+  const { repo, remote, baseBranch } = options;
+  const { remoteTip, problem } = fetchRemoteTip(options);
+  if (problem) throw new Stop('checks', 'nothing changed', `${problem} (use --no-push to land without a push)`);
+  if (remoteTip === null) return null; // the push creates the branch
   if (git(repo, ['merge-base', '--is-ancestor', remoteTip, `refs/heads/${baseBranch}`]).status !== 0) {
     throw new Stop('checks', 'nothing changed', `${remote}/${baseBranch} has commits that local ${baseBranch} lacks: run ${remoteCommand(options, `pull --ff-only ${remote} ${baseBranch}`)}, then land again`);
   }
@@ -241,35 +282,44 @@ function newOnBothSides(worktree, conflicted) {
   return conflicted.filter(file => ours.has(file) && theirs.has(file) && !ancestor.has(file));
 }
 
+// Takes an unfinished merge in the worktree back and returns the state text. The tree decides, not the abort's exit code:
+// git may have refused the merge before it began, and then there is nothing to abort.
+function abortMerge(options, worktree, tipBefore) {
+  const { baseBranch, branch } = options;
+  git(worktree, ['merge', '--abort']);
+  const status = git(worktree, CLEAN_TREE_STATUS);
+  if (git(worktree, ['rev-parse', 'HEAD']).out === tipBefore && status.status === 0 && status.out === '') return `merge aborted, ${branch} and ${baseBranch} unchanged`;
+  return `${worktree} is NOT as it was before the merge of ${baseBranch} (${branch} was at ${tipBefore}): run git -C "${worktree}" status, and while it shows an unfinished merge git -C "${worktree}" merge --abort; ${baseBranch} unchanged`;
+}
+
 // Step 1: the branch gets the base branch merged in; append-only conflicts are resolved by keeping both sides.
 function mergeBaseIntoBranch(options, worktree) {
   const { baseBranch, branch } = options;
+  const tipBefore = gitOrStop('merge-main', 'nothing changed', worktree, ['rev-parse', 'HEAD']);
   const merge = git(worktree, ['-c', 'merge.conflictStyle=diff3', 'merge', '--no-edit', '--no-stat', baseBranch]);
   if (merge.status === 0) return;
   const conflicted = git(worktree, ['-c', 'core.quotePath=false', 'diff', '--name-only', '-z', '--diff-filter=U']).out.split('\0').filter(Boolean);
-  const abortedState = `merge aborted, ${branch} and ${baseBranch} unchanged`;
   if (conflicted.length === 0) {
-    git(worktree, ['merge', '--abort']);
-    throw new Stop('merge-main', abortedState, `merging ${baseBranch} into ${branch} failed: ${merge.err}`);
+    throw new Stop('merge-main', abortMerge(options, worktree, tipBefore), `merging ${baseBranch} into ${branch} failed: ${merge.err}`);
   }
   const bothNew = newOnBothSides(worktree, conflicted);
   if (bothNew.length > 0) {
-    git(worktree, ['merge', '--abort']);
-    throw new Stop('merge-main', abortedState, `conflict in ${bothNew.join(', ')}: new in both ${branch} and ${baseBranch} with different content, so keeping both would glue two files into one; merge ${baseBranch} into ${branch} by hand in ${worktree}, then land again`);
+    throw new Stop('merge-main', abortMerge(options, worktree, tipBefore), `conflict in ${bothNew.join(', ')}: new in both ${branch} and ${baseBranch} with different content, so keeping both would glue two files into one; merge ${baseBranch} into ${branch} by hand in ${worktree}, then land again`);
   }
   const keepBoth = spawnSync(process.execPath, [KEEP_BOTH_SCRIPT, '--theirs-first', ...conflicted.map(file => path.join(worktree, file))], {
     encoding: 'utf8', timeout: GIT_TIMEOUT_MS,
   });
   if (keepBoth.status !== 0) {
-    git(worktree, ['merge', '--abort']);
-    throw new Stop('merge-main', abortedState, `conflict in ${conflicted.join(', ')}; merge-keep-both refused: ${tail(keepBoth.stderr)}`);
+    throw new Stop('merge-main', abortMerge(options, worktree, tipBefore), `conflict in ${conflicted.join(', ')}; merge-keep-both refused: ${tail(keepBoth.stderr)}`);
   }
   const finish = git(worktree, ['add', '--', ...conflicted]);
   const commit = finish.status === 0 ? git(worktree, ['commit', '--no-edit', '-q']) : finish;
   if (commit.status !== 0) {
-    git(worktree, ['merge', '--abort']);
-    throw new Stop('merge-main', abortedState, `could not finish the resolved merge: ${commit.err}`);
+    throw new Stop('merge-main', abortMerge(options, worktree, tipBefore), `could not finish the resolved merge: ${commit.err}`);
   }
+  // merge-keep-both prints one line per file, in the order it got them
+  const lines = keepBoth.stdout.trim().split(/\r?\n/);
+  result.autoResolved = conflicted.map((file, index) => `${file}: ${/\d+ blocks? resolved$/.exec(lines[index])?.[0] ?? 'resolved'}`);
 }
 
 // Git's bash on Windows (a bare "bash" there can be the WSL launcher); "bash" elsewhere.
@@ -441,8 +491,12 @@ function removeStaleLock(lockDir) {
 // A guard folder left by a taker that crashed would block every takeover: remove it once it is old.
 function removeOldTakeoverGuard(lockDir) {
   const guard = `${lockDir}.takeover`;
-  const ageMs = Date.now() - (fs.statSync(guard, { throwIfNoEntry: false })?.mtimeMs ?? Date.now());
-  if (ageMs > TAKEOVER_GUARD_STALE_MS) fs.rmSync(guard, { recursive: true, force: true });
+  try {
+    const ageMs = Date.now() - (fs.statSync(guard, { throwIfNoEntry: false })?.mtimeMs ?? Date.now());
+    if (ageMs > TAKEOVER_GUARD_STALE_MS) fs.rmSync(guard, { recursive: true, force: true });
+  } catch {
+    // another landing is removing it: the wait loop looks again
+  }
 }
 
 // The locks live in the repo's own git folder (shared by all its worktrees), so every agent client's land.mjs, each
@@ -478,38 +532,44 @@ function acquireLock(repo) {
   const mergeItemLock = path.join(commonDir, 'merge_item.lock');
   const deadline = Date.now() + LOCK_WAIT_MS;
   let mergeItemWasHolder = false;
+  let busyCode = 'EEXIST';
   while (Date.now() < deadline) {
     try {
       fs.mkdirSync(lockDir);
-      try {
-        fs.writeFileSync(path.join(lockDir, LOCK_OWNER_FILE), JSON.stringify({ pid: process.pid, startedAt: new Date().toISOString(), processStartedAt: ownStartTime() }));
-      } catch (ownerError) {
-        fs.rmSync(lockDir, { recursive: true, force: true });
-        throw ownerError;
-      }
-      mergeItemWasHolder = mergeItemHolds(mergeItemLock);
-      if (mergeItemWasHolder) {
-        fs.rmSync(lockDir, { recursive: true, force: true });
-        waitForLock();
-        continue;
-      }
-      return () => {
-        try {
-          fs.rmSync(lockDir, { recursive: true, force: true });
-        } catch (error) {
-          // the owner pid is dead after this run ends, so the next run takes the lock over
-          addWarning(`lock folder ${lockDir} not removed: ${error.code || error.message}`);
-        }
-      };
     } catch (error) {
-      if (error.code !== 'EEXIST') throw error;
+      if (!LOCK_BUSY_CODES.has(error.code)) throw error;
+      busyCode = error.code;
       mergeItemWasHolder = false;
-      removeOldTakeoverGuard(lockDir);
-      removeStaleLock(lockDir);
+      if (busyCode === 'EEXIST') {
+        removeOldTakeoverGuard(lockDir);
+        removeStaleLock(lockDir);
+      }
       waitForLock();
+      continue;
     }
+    try {
+      fs.writeFileSync(path.join(lockDir, LOCK_OWNER_FILE), JSON.stringify({ pid: process.pid, startedAt: new Date().toISOString(), processStartedAt: ownStartTime() }));
+    } catch (ownerError) {
+      fs.rmSync(lockDir, { recursive: true, force: true });
+      throw ownerError;
+    }
+    mergeItemWasHolder = mergeItemHolds(mergeItemLock);
+    if (mergeItemWasHolder) {
+      fs.rmSync(lockDir, { recursive: true, force: true });
+      waitForLock();
+      continue;
+    }
+    return () => {
+      try {
+        fs.rmSync(lockDir, { recursive: true, force: true });
+      } catch (error) {
+        // the owner pid is dead after this run ends, so the next run takes the lock over
+        addWarning(`lock folder ${lockDir} not removed: ${error.code || error.message}`);
+      }
+    };
   }
   if (mergeItemWasHolder) throw new Stop('merge', null, `merge_item.sh holds its lock ${mergeItemLock} (free once it has ended, at the latest after 10 min): land again then`);
+  if (busyCode !== 'EEXIST') throw new Stop('merge', null, `the lock folder ${lockDir} could not be made (${busyCode}): another program has it open, or this user may not write in ${commonDir}; land again once that is settled`);
   const owner = readLockOwner(lockDir);
   const ownerText = owner ? ` (owner pid ${owner.pid}, held for ${Math.round((Date.now() - Date.parse(owner.startedAt)) / 60000)} min; taken over once the owner has ended or after 30 min)` : '';
   throw new Stop('merge', null, `another landing holds the lock ${lockDir}${ownerText}`);
@@ -552,7 +612,7 @@ function mergeIntoBase(options, gatedSha) {
     }
     if (landed.baseTip !== baseTip) {
       // A merge commit already sits on the base, so this is not "nothing merged" (exit 12): say how to undo it.
-      result.mergeSha = git(repo, ['rev-parse', '--short', landed.sha]).out;
+      reportMerge(repo, landed.sha);
       throw new Stop('merge', `${baseBranch} moved while merging: it now holds the merge ${result.mergeSha} onto a moved ${baseBranch}, not gated and not pushed; ${undoText(options, landed, ', then land again')}`, `${baseBranch} moved during the merge`);
     }
     return landed;
@@ -577,6 +637,12 @@ function undoText(options, merge, nextStep = '') {
   return `${baseBranch} has newer commits on top of it, which a reset would drop: look at them by hand; undo only the merge with git -C "${repo}" revert -m 1 ${merge.sha}`;
 }
 
+// For a merge that the remote's new commits keep from being pushed.
+function undoAndLandAgain(options, merge) {
+  const { remote, baseBranch } = options;
+  return undoText(options, merge, `, then ${remoteCommand(options, `pull --ff-only ${remote} ${baseBranch}`)}, then land again`);
+}
+
 // A merge that failed partway may leave no MERGE_HEAD for --abort: reset --merge is safe because the base was clean.
 function failedMergeStop(options, baseTip, mergeError) {
   const { repo, baseBranch, branch } = options;
@@ -593,24 +659,26 @@ function deleteRemoteCommand(options) {
   return `${remoteCommand(options, `push ${remote} --delete ${branch}`)} (only when it exists on ${remote} and is merged)`;
 }
 
-// The commands that finish a landing by hand, for the state text after a stop.
+// The commands that finish a landing by hand, for the state text after a stop. steps.keepUnsaved: git refuses to remove a
+// worktree with files that are not committed.
 function remainingCommands(options, worktree, steps) {
   const { repo, branch, remote, baseBranch } = options;
   const commands = [];
   if (steps.push) commands.push(remoteCommand(options, `push ${remote} ${result.mergeSha}:refs/heads/${baseBranch}`));
   if (steps.post && options.post) commands.push(`post command: ${options.post} (in ${repo})`);
-  commands.push(`git -C "${repo}" worktree remove --force "${worktree}"`, `git -C "${repo}" branch -d ${branch}`);
+  if (worktree) commands.push(`git -C "${repo}" worktree remove ${steps.keepUnsaved ? '' : '--force '}"${worktree}"`);
+  commands.push(`git -C "${repo}" branch -d ${branch}`);
   if (!options.noPush) commands.push(deleteRemoteCommand(options));
   return commands.join('; ');
 }
 
-// "<short id> <subject>" of each commit the base branch held before this landing and the remote lacks, newest first and at
-// most MAX_NAMED_FILES of them; a landed branch counts as its merge commit.
-function olderUnpushedCommits(options, remoteTip, baseTip) {
+// Sets unpushedBefore to "<short id> <subject>" of each commit the base branch held before this landing and the remote lacks,
+// newest first and at most MAX_NAMED_FILES of them; a landed branch counts as its merge commit.
+function reportOlderUnpushed(options, remoteTip, baseTip) {
   const range = remoteTip ? `${remoteTip}..${baseTip}` : baseTip;
   const commits = git(options.repo, ['log', '--first-parent', '--format=%h %s', range]).out.split('\n').filter(Boolean);
   const more = commits.length - MAX_NAMED_FILES;
-  return more > 0 ? [...commits.slice(0, MAX_NAMED_FILES), `and ${more} more`] : commits;
+  if (commits.length > 0) result.unpushedBefore = more > 0 ? [...commits.slice(0, MAX_NAMED_FILES), `and ${more} more`] : commits;
 }
 
 function pushBase(options, worktree, merge) {
@@ -620,7 +688,7 @@ function pushBase(options, worktree, merge) {
   result.pushOk = push.status === 0;
   if (!result.pushOk) {
     if (/non-fast-forward|fetch first/.test(push.err)) {
-      throw new Stop('push', `merged locally, not pushed: ${baseBranch} holds the merge ${result.mergeSha}, not gated against the new commits on ${remote}/${baseBranch}; worktree and branch kept; ${undoText(options, merge, `, then ${remoteCommand(options, `pull --ff-only ${remote} ${baseBranch}`)}, then land again`)}`, push.err);
+      throw new Stop('push', `merged locally, not pushed: ${baseBranch} holds the merge ${result.mergeSha}, not gated against the new commits on ${remote}/${baseBranch}; worktree and branch kept; ${undoAndLandAgain(options, merge)}`, push.err);
     }
     throw new Stop('push', `merged locally, not pushed: ${baseBranch} holds the merge ${result.mergeSha}; worktree and branch kept; a rerun stops at "not ahead", so run by hand: ${remainingCommands(options, worktree, { push: true, post: true })}`, push.err);
   }
@@ -755,11 +823,10 @@ async function land(options) {
   requireCleanWorktree('gate', result.state, worktree);
 
   const merge = mergeIntoBase(options, gatedSha);
-  result.mergeSha = git(options.repo, ['rev-parse', '--short', merge.sha]).out;
+  reportMerge(options.repo, merge.sha);
   result.state = `merged locally, not pushed: ${options.baseBranch} holds the merge ${result.mergeSha}`;
   if (!options.noPush) {
-    const older = olderUnpushedCommits(options, remoteTip, merge.baseTip);
-    if (older.length > 0) result.unpushedBefore = older;
+    reportOlderUnpushed(options, remoteTip, merge.baseTip);
     pushBase(options, worktree, merge);
   }
 

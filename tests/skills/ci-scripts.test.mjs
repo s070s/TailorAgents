@@ -178,6 +178,20 @@ if (key === 'run list' && settings.lists) {
     assert.match(red.stdout, /^FAIL {2}ci {2}run 4 /m);
   });
 
+  // R4-G1SCLAND-07: GitHub finds the runs of a commit by its full id only
+  test('ci-check.mjs asks for the full commit id when it finds no run for a short one, and step 6 of SKILL.md names land.mjs\'s field with it', () => {
+    const noRuns = (name, sha) => {
+      const result = spawnSync(process.execPath, [CI_CHECK, '--repo', 'o/r', '--sha', sha], {
+        encoding: 'utf8', timeout: TEST_LIMIT_MS, env: { ...process.env, GH_BIN: writeFakeGh(name, { lists: [[]] }), CI_CHECK_WAIT_MS: '20' },
+      });
+      assert.equal(result.status, 1, `${result.stdout}${result.stderr}`);
+      return JSON.parse(result.stdout).note;
+    };
+    assert.match(noRuns('short-id', 'abc1234'), /^CI unchecked: no CI run found for this commit; give the full commit id/);
+    assert.equal(noRuns('full-id', 'a'.repeat(40)), 'CI unchecked: no CI run found for this commit');
+    assert.match(fs.readFileSync(path.join(target.treeDir, 'skills', 'gated-ship', 'SKILL.md'), 'utf8'), /mergeShaFull/);
+  });
+
   // R5-06
   test('ci-check.mjs watches again when gh run watch returns while the run is still going', () => {
     const fakeGh = writeFakeGh('early-watch', { conclusion: 'success', watchExit: 1, unfinishedViews: 1 });

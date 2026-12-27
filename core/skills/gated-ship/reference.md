@@ -43,9 +43,11 @@ the worktree and deletes the branch locally and on origin (only when origin's ti
 outside the worktree: a parent shell whose cwd is inside it keeps Windows from deleting it, and the script then
 reports `failedStep: "cleanup"` with the exact command to run. Files or commits that reach the worktree after the
 gate also give `failedStep: "cleanup"`: the worktree and the branch are kept. After a failed push or post a rerun stops at "not
-ahead": `state` lists the commands to finish by hand. It prints one JSON line (`ok`, `failedStep`, `state`,
-`detail`, `mergeSha`, `gateExit`, `pushOk`, `postExit`, `cleanupOk`); report from it. Also tell the user what these two
-hold when they are there: `unpushedBefore`, older commits of main that origin lacked and that the push publishes too, and `warnings`, such as
+ahead": `state` lists the commands to finish by hand. A run that was killed after its merge printed nothing:
+start it again, and `state` says whether the push is missing and what is left to do. It prints one JSON line (`ok`, `failedStep`, `state`,
+`detail`, `mergeSha`, `mergeShaFull` (for ci-check's `--sha`), `gateExit`, `pushOk`, `postExit`, `cleanupOk`); report from it. Also tell the user what these three
+hold when they are there: `autoResolved`, the files whose conflict land.mjs resolved by keeping both sides, which no reviewer saw (look
+at those places yourself; a later run does not name them again), `unpushedBefore`, older commits of main that origin lacked and that the push publishes too, and `warnings`, such as
 ignored files (a local settings file) that were deleted with the worktree, or are still there after a failed removal.{{agents:gated-ship-push}} It does not
 replace this skill's gate for a project with a profile: pass that gate's chain as `--gate`. Write the gate as
 `node {{agents:config-dir}}/scripts/heavy.mjs --gate --cache -- <suite>` (`--gate` goes ahead of waiting scoped runs and
@@ -55,7 +57,7 @@ That wait counts against land's `--timeout` (default 30 minutes): pass `--timeou
 
 ## ci-check.mjs
 - `--repo` = GitHub `owner/name`. Needs a signed-in `gh`; never prints tokens.
-- Finds the runs of `--sha` (waits up to 6 × 10 s for them to appear, then until the list stops growing so a second
+- Finds the runs of `--sha` (the full commit id: GitHub finds none for a short one; waits up to 6 × 10 s for them to appear, then until the list stops growing so a second
   workflow is not missed), watches each once, prints `PASS|FAIL <workflow> run <id> <branch> (<event>)` and a JSON summary. Exit 0 only
   when at least one run succeeded and none failed. `SKIPPED` = skipped or neutral: not in `passed`/`total`, named in the summary's `skipped`; only such runs → CI unchecked, exit 1.
 - `--branch <name>` (the pushed branch) counts only that branch's runs and waits for them. Without it all runs of the commit

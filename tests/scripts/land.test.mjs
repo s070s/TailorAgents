@@ -118,6 +118,8 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.equal(json.postExit, 0);
     assert.equal(json.cleanupOk, true);
     assert.equal(json.mergeSha, git(fixture.main, 'rev-parse', '--short', 'HEAD'));
+    assert.equal(json.mergeShaFull, git(fixture.main, 'rev-parse', 'HEAD'));
+    assert.equal('autoResolved' in json, false);
     assert.equal(git(fixture.main, 'log', '-1', '--format=%s'), 'Land the feature');
     assert.equal(git(fixture.main, 'rev-list', '--parents', '-1', 'HEAD').split(' ').length, 3, 'a merge commit has two parents');
     assert.equal(git(fixture.origin, 'rev-parse', 'main'), git(fixture.main, 'rev-parse', 'HEAD'));
@@ -258,6 +260,44 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.equal(git(fixture.origin, 'rev-parse', 'main'), git(fixture.main, 'rev-parse', 'HEAD'));
   });
 
+  // R4-G1SCLAND-08
+  fullTest('conflicts the landing resolved by itself are named in autoResolved, also when the gate fails after that', () => {
+    for (const [gate, exitCode] of [[gatePass, 0], [gateFail, FAILED_EXIT_CODE]]) {
+      const fixture = makeFixture();
+      for (const [cwd, side] of [[fixture.main, 'main'], [fixture.worktree, 'branch']]) {
+        commitFile(cwd, 'readme.txt', `one\nfrom ${side}\n`, `${side} appends`);
+      }
+      const { status, json } = land(fixture, ['--gate', gate]);
+      assert.equal(status, exitCode, JSON.stringify(json));
+      assert.deepEqual(json.autoResolved, ['readme.txt: 1 block resolved']);
+    }
+  });
+
+  // R4-SWFAIL-11
+  fullTest('a merge that could not be aborted is not reported as aborted: the state names the worktree and the abort command', () => {
+    const fixture = makeFixture();
+    commitFile(fixture.main, 'readme.txt', 'main edit\n', 'main edits line one');
+    commitFile(fixture.worktree, 'readme.txt', 'branch edit\n', 'branch edits line one');
+    // git merge --abort fails while another program has a file or the index open
+    const preload = path.join(fixture.root, 'failing-abort.cjs');
+    fs.writeFileSync(preload, `
+      const childProcess = require('node:child_process');
+      const spawnSync = childProcess.spawnSync;
+      childProcess.spawnSync = (command, args, options) => (command === 'git' && args.includes('--abort')
+        ? { status: 128, stdout: '', stderr: 'fatal: could not reset the index' } : spawnSync(command, args, options));
+      require('node:module').syncBuiltinESMExports();
+    `);
+    const { status, json } = land(fixture, ['--gate', gatePass], { nodeArgs: ['--require', preload] });
+    assert.equal(status, FAILED_EXIT_CODE, JSON.stringify(json));
+    assert.equal(json.failedStep, 'merge-main');
+    assert.match(git(fixture.worktree, 'status', '--porcelain'), /^UU readme\.txt$/m, 'sanity: the merge is unfinished');
+    assert.doesNotMatch(json.state, /merge aborted/);
+    const command = /git -C "([^"]+)" merge --abort/.exec(json.state);
+    assert.ok(command, json.state);
+    git(command[1], 'merge', '--abort');
+    assert.equal(git(fixture.worktree, 'status', '--porcelain'), '');
+  });
+
   fullTest('main moved after the branch was prepared (not an ancestor under the lock): exit 12', () => {
     const fixture = makeFixture();
     // The gate itself moves main, as another landing would between the gate and the merge.
@@ -295,6 +335,32 @@ describeEachClient(ALL_CLIENTS, target => {
     const landed = land(fixture, ['--gate', gatePass, '--no-push'], { env: { LAND_LOCK_WAIT_MS: '5000' } });
     assert.equal(landed.status, 0, JSON.stringify(landed.json));
     assert.equal(fs.existsSync(lockDir), false, 'the lock is released after the merge');
+  });
+
+  // R4-G1SCLAND-10: Windows answers so while another landing removes the lock folder
+  fullTest('a lock folder that mkdir may not make for a moment is waited for; when that lasts, the detail names the code', () => {
+    const landWithBusyLock = (code, times, waitMs) => {
+      const fixture = makeFixture();
+      const preload = path.join(fixture.root, 'busy-lock.cjs');
+      fs.writeFileSync(preload, `
+        const fs = require('node:fs');
+        const mkdirSync = fs.mkdirSync;
+        let left = ${times};
+        fs.mkdirSync = (target, ...rest) => {
+          if (String(target).endsWith('land.lock') && left-- > 0) throw Object.assign(new Error('refused'), { code: ${JSON.stringify(code)} });
+          return mkdirSync(target, ...rest);
+        };
+      `);
+      return land(fixture, ['--gate', gatePass, '--no-push'], { nodeArgs: ['--require', preload], env: { LAND_LOCK_WAIT_MS: waitMs } });
+    };
+    for (const code of ['EPERM', 'EACCES', 'EBUSY']) {
+      const landed = landWithBusyLock(code, 1, '20000');
+      assert.equal(landed.status, 0, `${code}: ${JSON.stringify(landed.json)}`);
+    }
+    const refused = landWithBusyLock('EPERM', 1000, '1200');
+    assert.equal(refused.status, FAILED_EXIT_CODE);
+    assert.equal(refused.json.failedStep, 'merge', JSON.stringify(refused.json));
+    assert.match(refused.json.detail, /land\.lock could not be made \(EPERM\)/);
   });
 
   fullTest('a commit pushed to the branch during the gate is not merged: nothing lands, main is untouched', () => {
@@ -558,7 +624,57 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.equal(status, FAILED_EXIT_CODE);
     assert.equal(json.failedStep, 'checks');
     assert.match(json.detail, /not ahead/);
+    assert.equal(json.state, 'nothing changed');
     assert.equal(fs.existsSync(fixture.worktree), true);
+  });
+
+  // R4-G1SCLAND-09: a landing that is killed after its merge prints nothing
+  fullTest('a branch that an ended run already merged: the state says whether the push is missing and lists what is left to do', () => {
+    const fixture = makeFixture();
+    const originBefore = git(fixture.origin, 'rev-parse', 'main');
+    git(fixture.main, 'merge', '-q', '--no-ff', '-m', 'landed by the ended run', BRANCH);
+    const merge = git(fixture.main, 'rev-parse', 'HEAD');
+    const rerun = (...extraArgs) => {
+      const { status, json } = land(fixture, ['--gate', gatePass, '--post', 'echo after', ...extraArgs]);
+      assert.equal(status, FAILED_EXIT_CODE, JSON.stringify(json));
+      assert.equal(json.failedStep, 'checks');
+      assert.equal(json.gateExit, null);
+      assert.match(json.detail, /not ahead/);
+      assert.equal(json.mergeShaFull, merge);
+      return json;
+    };
+    const push = `push origin ${git(fixture.main, 'rev-parse', '--short', 'HEAD')}:refs/heads/main`;
+    const cleanUp = ['echo after', `worktree remove "${path.resolve(fixture.worktree)}"`, `branch -d ${BRANCH}`];
+    const unpushed = rerun();
+    assert.match(unpushed.state, /^merged locally, not pushed/);
+    for (const command of [push, ...cleanUp]) assert.ok(unpushed.state.includes(command), `${command} is not in: ${unpushed.state}`);
+    assert.equal('unpushedBefore' in unpushed, false);
+    assert.match(rerun('--no-push').state, /^merged locally \(--no-push\)/);
+    assert.equal(git(fixture.origin, 'rev-parse', 'main'), originBefore, 'the rerun pushed nothing');
+
+    git(fixture.main, 'push', '-q', 'origin', 'main');
+    const pushed = rerun();
+    assert.match(pushed.state, /^merged and pushed/);
+    assert.equal(pushed.state.includes(push), false, pushed.state);
+    for (const command of cleanUp) assert.ok(pushed.state.includes(command), `${command} is not in: ${pushed.state}`);
+
+    git(fixture.main, 'remote', 'set-url', 'origin', path.join(fixture.root, 'gone.git'));
+    const offline = rerun();
+    assert.match(offline.state, /not known whether origin has it/);
+    assert.ok(offline.state.includes(push), offline.state);
+  });
+
+  fullTest('a branch that an ended run merged while origin moved on: the state names the undo and the pull, no push by hand', () => {
+    const fixture = makeFixture();
+    const mainBefore = git(fixture.main, 'rev-parse', 'HEAD');
+    const other = otherClone(fixture);
+    commitFile(other, 'elsewhere.txt', 'from another PC\n', 'elsewhere');
+    git(other, 'push', '-q', 'origin', 'main');
+    git(fixture.main, 'merge', '-q', '--no-ff', '-m', 'landed by the ended run', BRANCH);
+    const { json } = land(fixture, ['--gate', gatePass]);
+    assert.match(json.state, /^merged locally, not pushed/, JSON.stringify(json));
+    assert.ok(json.state.includes(`reset --keep ${mainBefore}`) && json.state.includes('pull --ff-only origin main'), json.state);
+    assert.equal(json.state.includes('push origin'), false, json.state);
   });
 
   fullTest('dirty worktree: refuses, the uncommitted file is kept', () => {
