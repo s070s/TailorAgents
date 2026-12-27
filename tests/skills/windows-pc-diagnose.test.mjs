@@ -1,9 +1,9 @@
 // Checks the skill windows-pc-diagnose's scripts/collect.ps1. Its code is the same in every render except the temp
 // folder, so the run happens only against the claude render and every render is checked for its own temp folder.
-// The script must run without elevation, exit 0, write one JSON report with every section (ok or skipped with a
-// reason) and change nothing outside the output folder. The tests assert on the report's structure and the exit code,
-// never on this PC's event log content. They skip with a reason when pwsh is not on the PC or is the Store alias.
-// The jq queries SKILL.md quotes run on a made-up report (skipped without jq).
+// The script must run without elevation, exit 0, write one JSON report with every section (ok, or skipped for a reason
+// of the PC, never for an error of the script) and change nothing outside the output folder. The tests assert on the
+// report's structure and the exit code, never on this PC's event log content. They skip with a reason when pwsh is not
+// on the PC or is the Store alias. The jq queries SKILL.md quotes run on a made-up report (skipped without jq).
 import { test, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -17,6 +17,10 @@ const SKILL = path.join(TREE_DIR, 'skills', 'windows-pc-diagnose', 'SKILL.md');
 // The event logs and the reliability records are slow to read on a loaded PC with a large log.
 const RUN_TIMEOUT_MS = 240000;
 const SECTIONS = ['os', 'systemEvents', 'applicationEvents', 'reliability', 'startupCommands', 'runKeys', 'disks'];
+// Windows gives these two only to some shells and PCs; the other sections need no elevation, so they must be ok.
+const MAY_BE_SKIPPED = ['reliability', 'disks'];
+// How PowerShell 7 (English on every Windows) words an error of the script itself, such as a misspelled name.
+const SCRIPT_ERROR = /cannot be found on this object|is not recognized as (?:a|the) name of|because it has not been set|on a null-valued expression|does not contain a method named|parameter cannot be found that|Cannot bind|Cannot convert|Cannot index into|Unable to find type|Missing an argument for parameter/;
 
 let outDir;
 let pwshMissingReason = null;
@@ -110,7 +114,35 @@ test('a days value out of range is refused and writes no report', t => {
   assert.deepEqual(fs.readdirSync(outDir), []);
 });
 
-test('runs without elevation, exits 0 and writes a report with every section ok or skipped with a reason', t => {
+// What is wrong with one section of a report, or null.
+function sectionProblem(name, section) {
+  if (!section) return `${name} is missing`;
+  const scriptError = [section.reason, ...(section.notRead ?? [])].find(reason => SCRIPT_ERROR.test(reason));
+  if (scriptError) return `${name} has a script error: ${scriptError}`;
+  if (section.status === 'skipped' && section.reason && MAY_BE_SKIPPED.includes(name)) return null;
+  if (section.status !== 'ok') return `${name} is ${section.status}: ${section.reason}`;
+  if (!Array.isArray(section.data)) return `${name}.data is not a list`;
+  if (name === 'os' && !/^\d+$/.test(section.data[0]?.build)) return 'os has no build number';
+  return null;
+}
+
+test('the report check refuses a section that a script error skipped, and accepts one that needs elevation or is not on the PC', () => {
+  const skipped = reason => ({ status: 'skipped', reason });
+  const misspelled = "The property 'Captoin' cannot be found on this object. Verify that the property exists.";
+  const unknown = "The term 'Get-Dsik' is not recognized as a name of a cmdlet, function, script file, or executable program.";
+  for (const name of SECTIONS) {
+    for (const reason of [misspelled, unknown]) assert.match(sectionProblem(name, skipped(reason)) ?? '', /script error/, name);
+    const expected = sectionProblem(name, skipped('needs an elevated prompt: Access denied'));
+    if (MAY_BE_SKIPPED.includes(name)) assert.equal(expected, null, name);
+    else assert.match(expected ?? '', / is skipped: /, name);
+  }
+  assert.match(sectionProblem('systemEvents', { status: 'ok', data: [], notRead: [`EventLog 6008: ${unknown}`] }) ?? '', /script error/);
+  assert.equal(sectionProblem('systemEvents', { status: 'ok', data: [], notRead: ['EventLog 6008: The event log file is corrupted'] }), null);
+  assert.equal(sectionProblem('os', { status: 'ok', data: [] }), 'os has no build number');
+  assert.equal(sectionProblem('os', { status: 'ok', data: [{ build: '26100' }] }), null);
+});
+
+test('runs without elevation, exits 0 and writes a report whose sections are ok, or skipped for a reason of the PC', t => {
   if (pwshMissingReason) return t.skip(pwshMissingReason);
   const run = runCollect('-Days', '1', '-OutDir', outDir);
   assert.equal(run.status, 0, run.stderr);
@@ -120,15 +152,7 @@ test('runs without elevation, exits 0 and writes a report with every section ok 
   const report = JSON.parse(fs.readFileSync(path.join(outDir, reports[0]), 'utf8'));
   assert.equal(typeof report.elevated, 'boolean');
   assert.equal(report.days, 1);
-  for (const name of SECTIONS) {
-    const section = report[name];
-    assert.ok(section, `section ${name} is present`);
-    if (section.status === 'ok') assert.ok(Array.isArray(section.data), `${name}.data is a list`);
-    else {
-      assert.equal(section.status, 'skipped', `${name} status`);
-      assert.ok(section.reason, `${name} says why it was skipped`);
-    }
-  }
+  assert.deepEqual(SECTIONS.map(name => sectionProblem(name, report[name])).filter(Boolean), []);
 });
 
 test('the jq queries of the skill count the events, name the oldest and the newest time and print no message', t => {
