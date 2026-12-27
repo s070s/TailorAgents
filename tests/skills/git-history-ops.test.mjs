@@ -166,8 +166,8 @@ describeEachClient(ALL_CLIENTS, target => {
 
   test('the user\'s own diff settings change neither the listed names nor the patches', () => {
     const settings = {
-      'diff.noprefix': 'true', 'diff.mnemonicPrefix': 'true', 'diff.context': '0', 'diff.submodule': 'log',
-      'diff.ignoreSubmodules': 'all', 'diff.upper.textconv': 'tr a-z A-Z <',
+      'diff.noprefix': 'true', 'diff.mnemonicPrefix': 'true', 'diff.context': '0', 'diff.interHunkContext': '20',
+      'diff.submodule': 'log', 'diff.ignoreSubmodules': 'all', 'diff.upper.textconv': 'tr a-z A-Z <',
     };
     const repo = makeRepo('settings');
     for (const [name, value] of Object.entries(settings)) git(repo, 'config', name, value);
@@ -176,7 +176,7 @@ describeEachClient(ALL_CLIENTS, target => {
     fs.writeFileSync(path.join(repo, 'f.doc'), Buffer.from([0, 97, 98, 10]));
     commitAll(repo, 'start');
     const start = git(repo, 'rev-parse', 'HEAD');
-    write(repo, 'app.txt', numberedLines().replace('line 20\n', 'line twenty\n'));
+    write(repo, 'app.txt', numberedLines().replace('line 5\n', 'line five\n').replace('line 20\n', 'line twenty\n'));
     fs.writeFileSync(path.join(repo, 'f.doc'), Buffer.from([0, 97, 99, 10]));
     git(repo, 'add', '-A');
     git(repo, 'update-index', '--add', '--cacheinfo', `160000,${start},module`);
@@ -185,11 +185,12 @@ describeEachClient(ALL_CLIENTS, target => {
     const planned = split(repo, 'plan');
     assert.equal(planned.status, 0, planned.stderr);
     const names = planned.stdout.split('\n').filter(line => /^\d+\t/.test(line)).map(line => line.split('  ')[0]);
-    assert.deepEqual(names, ['1\tapp.txt', '2\tf.doc', '3\tmodule']);
+    assert.deepEqual(names, ['1\tapp.txt', '2\tapp.txt', '3\tf.doc', '4\tmodule']);
     const first = split(repo, 'commit', '--ids', '1', '--message', 'text');
     assert.equal(first.status, 0, first.stderr);
     assert.equal(git(repo, 'diff-tree', '-r', '--name-only', start, 'HEAD'), 'app.txt', 'only the chosen file is committed');
-    const rest = split(repo, 'commit', '--ids', '2-3', '--message', 'document and module');
+    assert.equal(git(repo, 'show', 'HEAD:app.txt'), numberedLines().replace('line 5\n', 'line five\n').trim(), 'only the chosen hunk is committed');
+    const rest = split(repo, 'commit', '--ids', '2-4', '--message', 'the rest');
     assert.equal(rest.status, 0, rest.stderr);
     assert.equal(git(repo, 'rev-parse', 'HEAD^{tree}'), plannedTree);
   });

@@ -116,11 +116,12 @@ function refuseUnsafeRepoState(cwd) {
   if (git(cwd, ['symbolic-ref', '-q', 'HEAD']).status !== 0) fail('HEAD is detached: check out a branch first');
 }
 
-// Every option the user's git config or attributes could set otherwise is fixed here: git apply must be able to read
-// the patch, and no staged file may be missing from it.
+// The user's git config and attributes must not decide what this patch holds: git apply must be able to read it, no
+// staged file may be missing from it, and separate changes stay separate hunks.
 function stagedPatch(cwd) {
   return gitOrFail(cwd, ['diff', '--cached', '--binary', '--no-color', '--no-ext-diff', '--no-textconv', '--no-renames',
-    '--no-relative', '--src-prefix=a/', '--dst-prefix=b/', '--unified=3', '--submodule=short', '--ignore-submodules=none']);
+    '--no-relative', '--src-prefix=a/', '--dst-prefix=b/', '--unified=3', '--inter-hunk-context=0',
+    '--submodule=short', '--ignore-submodules=none']);
 }
 
 function makeBackupBranch(cwd) {
