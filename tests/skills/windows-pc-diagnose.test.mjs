@@ -3,6 +3,7 @@
 // The script must run without elevation, exit 0, write one JSON report with every section (ok or skipped with a
 // reason) and change nothing outside the output folder. The tests assert on the report's structure and the exit code,
 // never on this PC's event log content. They skip with a reason when pwsh is not on the PC or is the Store alias.
+// The jq queries SKILL.md quotes run on a made-up report (skipped without jq).
 import { test, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -12,6 +13,7 @@ import { SCRATCH_BASE, ALL_CLIENTS, FULL_RUN_CLIENT, renderClients } from '../su
 
 const TREE_DIR = renderClients([FULL_RUN_CLIENT])[0].treeDir;
 const COLLECT = path.join(TREE_DIR, 'skills', 'windows-pc-diagnose', 'scripts', 'collect.ps1');
+const SKILL = path.join(TREE_DIR, 'skills', 'windows-pc-diagnose', 'SKILL.md');
 // The event logs and the reliability records are slow to read on a loaded PC with a large log.
 const RUN_TIMEOUT_MS = 240000;
 const SECTIONS = ['os', 'systemEvents', 'applicationEvents', 'reliability', 'startupCommands', 'runKeys', 'disks'];
@@ -110,4 +112,33 @@ test('runs without elevation, exits 0 and writes a report with every section ok 
       assert.ok(section.reason, `${name} says why it was skipped`);
     }
   }
+});
+
+test('the jq queries of the skill count the events, name the oldest and the newest time and print no message', t => {
+  if (spawnSync('jq', ['--version'], { encoding: 'utf8' }).status !== 0) return t.skip('jq is not available on this PC');
+  const event = (id, day, message = 'a long message') => ({ time: `2026-12-${day}T08:00:00.0000000+02:00`, id, message });
+  const crash = (day, module) => event(1000, day, `Faulting application name: app.exe, version: 1.0\r\nFaulting module name: ${module}, version: 2.0`);
+  // Newest first, as collect.ps1 writes them.
+  const report = {
+    systemEvents: { status: 'ok', data: [event(41, 25), event(6008, 24), event(41, 22), event(41, 20)] },
+    applicationEvents: { status: 'ok', data: [event(1002, 26, 'The program app.exe stopped interacting with Windows'), crash(25, 'one.dll'), crash(23, 'two.dll'), event(1000, 22, 'a message in another language'), crash(21, 'one.dll')] },
+  };
+  const file = path.join(outDir, 'made-up.json');
+  fs.writeFileSync(file, JSON.stringify(report));
+  t.after(() => fs.rmSync(file, { force: true }));
+  const queries = [...fs.readFileSync(SKILL, 'utf8').matchAll(/`jq '([^']+)' <report>`/g)].map(match => match[1]);
+  assert.equal(queries.length, 2, 'the skill quotes two whole jq commands');
+  const [system, application] = queries.map(query => {
+    const result = spawnSync('jq', ['-c', query, file], { encoding: 'utf8' });
+    assert.equal(result.status, 0, result.stderr);
+    assert.doesNotMatch(result.stdout, /message|version/, 'a query prints whole events');
+    return JSON.parse(result.stdout);
+  });
+  const time = day => event(0, day).time;
+  assert.deepEqual(system, [{ id: 41, count: 3, first: time(20), last: time(25) }, { id: 6008, count: 1, first: time(24), last: time(24) }]);
+  assert.deepEqual(application, [
+    { module: 'not named', count: 1, first: time(22), last: time(22) },
+    { module: 'one.dll', count: 2, first: time(21), last: time(25) },
+    { module: 'two.dll', count: 1, first: time(23), last: time(23) },
+  ]);
 });
