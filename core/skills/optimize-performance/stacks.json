@@ -148,7 +148,7 @@
           { "tool": "hyperfine", "bin": ["hyperfine", "node"], "run": "hyperfine -N -w 3 -r 10 \"node <app.js>\"" }
         ],
         "load": [
-          { "tool": "autocannon", "bin": "autocannon", "run": "autocannon -c 50 -d 30 <url>" },
+          { "tool": "autocannon", "bin": "autocannon", "package": "autocannon", "run": "autocannon -c 50 -d 30 <url>" },
           { "tool": "oha", "bin": "oha", "run": "oha -z 30s -c 50 --no-tui <url>" },
           { "tool": "k6", "bin": "k6", "run": "k6 run --vus 50 --duration 30s <script.js>" }
         ]

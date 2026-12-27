@@ -32,7 +32,8 @@ const SKIPPED_FOLDERS = new Set([
   '.godot', 'coverage', 'htmlcov', '_build', 'site', '__pycache__', '.tox', '.pytest_cache', '.mypy_cache', 'vendor',
   'third_party', 'packages', '.vs', '.idea',
 ]);
-const LOCAL_BIN_FOLDERS = [path.join('node_modules', '.bin'), path.join('.venv', 'Scripts'), path.join('.venv', 'bin')];
+const NODE_BIN_FOLDER = path.join('node_modules', '.bin');
+const LOCAL_BIN_FOLDERS = [NODE_BIN_FOLDER, path.join('.venv', 'Scripts'), path.join('.venv', 'bin')];
 const UNITY_HUB_EDITORS = path.join(process.env.ProgramFiles || 'C:\\Program Files', 'Unity', 'Hub', 'Editor');
 // <temp> in commands: the perf output folder, with forward slashes so the same path works in pwsh and Git Bash.
 const PERF_DIR = path.join(os.tmpdir(), '{{agents:temp-name}}', 'perf').split(path.sep).join('/');
@@ -440,9 +441,31 @@ function placeholdersFilled(text, context) {
   return withTemp.replace(/<temp>/g, PERF_DIR).replace(/<Unity\.exe>/g, context.unityEditor || '<Unity.exe>');
 }
 
+// How the shell reaches a program that the project's own install brings, relative to the stack's folder: npx for
+// node_modules/.bin (also before that install ran), the path for .venv. Null for a program on the PATH, or for none.
+function projectForm(bin, option, context) {
+  const found = findProgram(bin, context.binFolders);
+  if (!found) return projectPackage(option, context) ? `npx ${bin}` : null;
+  const folder = LOCAL_BIN_FOLDERS.find(local => path.dirname(found) === path.join(context.stackDir, local));
+  if (!folder) return null;
+  return folder === NODE_BIN_FOLDER ? `npx ${bin}` : `${folder.split(path.sep).join('/')}/${bin}`;
+}
+
+// The option's programs in a command or note, each in the form that runs here; python too, which some commands start
+// for another program (py-spy record -- python <app>).
+function programsReachable(text, option, context) {
+  let reachable = text;
+  for (const bin of new Set([...[].concat(option.bin || []), 'python'])) {
+    const form = projectForm(bin, option, context);
+    const word = bin.replace(/[.+]/g, '\\$&');
+    if (form) reachable = reachable.replace(new RegExp(`(?<=^|[\\s"(])(?<!\\bnpx )${word}(?=\\s|$)`, 'g'), form);
+  }
+  return reachable;
+}
+
 function commandText(option, context) {
-  const command = placeholdersFilled(option.run, context);
-  return option.note ? `${command}  (${placeholdersFilled(option.note, context)})` : command;
+  const [command, note] = [option.run, option.note || ''].map(text => placeholdersFilled(programsReachable(text, option, context), context));
+  return note ? `${command}  (${note})` : command;
 }
 
 // The item that a setup run installs for a tool: the tool itself, or its host for an item bundled with another.
@@ -533,6 +556,7 @@ function printStack(entry, roles, shared, installs) {
   const unity = stack.id === 'unity' ? unityEditor(stackDir) : null;
   const context = { ...shared, folder, stackDir, binFolders, declared, unityEditor: unity };
   console.log(`\n${stack.name} in ${folder} (${marker})`);
+  if (folder !== '.') console.log(`  run its commands in: ${folder}`);
   if (stack.guides.length > 0) console.log(`  guides: ${stack.guides.map(guide => path.join(GUIDES_DIR, guide)).join(', ')}`);
   const scripts = stack.id === 'node' ? packageScripts(stackDir) : [];
   if (scripts.length > 0) console.log(`  package.json scripts (the project's own come first): ${scripts.join(', ')}`);

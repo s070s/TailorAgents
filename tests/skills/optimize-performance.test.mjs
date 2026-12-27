@@ -229,7 +229,7 @@ describeEachClient(ALL_CLIENTS, target => {
     const output = runPlan(projectDir);
     const node = stackBlock(output, 'Node.js, TypeScript, JavaScript in . (package.json)');
     assert.match(node, /analyze {3}missing {2}program tsc \(the project declares typescript: install the project's dependencies\)/);
-    assert.match(node, /coverage {2}missing {2}program c8 \(the project declares c8: install the project's dependencies\); then c8 --reporter=text-summary npx mocha/);
+    assert.match(node, /coverage {2}missing {2}program c8 \(the project declares c8: install the project's dependencies\); then npx c8 --reporter=text-summary npx mocha/);
     assert.doesNotMatch(output, /-Only [^\n]*\b(c8|tsc)\b/);
   });
 
@@ -485,6 +485,47 @@ describeEachClient(ALL_CLIENTS, target => {
       }
     }
     assert.deepEqual(hidden, []);
+  });
+
+  // A shell finds neither node_modules/.bin nor .venv: a bare name fails there, or runs the tool of another environment.
+  test('plan: a program found only in the project is printed in a form that the shell can run', () => {
+    const venvFolder = process.platform === 'win32' ? '.venv/Scripts' : '.venv/bin';
+    const venv = project('local-python', {
+      'backend/pyproject.toml': '[project]\nname = "app"\ndependencies = ["coverage"]\n',
+      [`backend/${venvFolder}/pytest`]: '#!/bin/sh\necho "project pytest $*"\n',
+      [`backend/${venvFolder}/python`]: FAKE_PROGRAM,
+    });
+    const output = runPlan(venv, programFolder('local-python-bin', ['pytest', 'python', 'hyperfine', 'py-spy']));
+    const python = stackBlock(output, 'Python in backend');
+    assert.match(python, /^ {2}run its commands in: backend$/m);
+    assert.deepEqual(roleLines(python, 'tests'), [`tests     ready    ${venvFolder}/pytest -q`]);
+    assert.ok(roleLines(python, 'coverage')[0].endsWith(` ${venvFolder}/python -m coverage run -m pytest -q && ${venvFolder}/python -m coverage report -m --skip-covered`), python);
+    assert.ok(roleLines(python, 'cpu')[0].endsWith(` -- ${venvFolder}/python <app>`), python);
+    assert.ok(roleLines(python, 'benchmark')[0].endsWith(` "${venvFolder}/python <app>"`), python);
+    if (process.platform !== 'win32') {
+      fs.chmodSync(path.join(venv, 'backend', venvFolder, 'pytest'), 0o755);
+      const run = spawnSync(roleLines(python, 'tests')[0].replace(/^tests +ready +/, ''), { shell: true, cwd: path.join(venv, 'backend'), encoding: 'utf8' });
+      assert.equal(run.stdout, 'project pytest -q\n', run.stderr);
+    }
+
+    const local = stackBlock(runPlan(project('local-node', {
+      'package.json': JSON.stringify({ devDependencies: { mocha: '^11.0.0', c8: '^10.0.0', oxlint: '^1.0.0', autocannon: '^8.0.0' } }),
+      ...Object.fromEntries(['mocha', 'c8', 'oxlint', 'autocannon'].map(program => [`node_modules/.bin/${program}`, FAKE_PROGRAM])),
+    })), 'Node.js');
+    assert.doesNotMatch(local, /run its commands in/);
+    assert.deepEqual(roleLines(local, 'tests'), ['tests     ready    npx mocha']);
+    assert.deepEqual(roleLines(local, 'coverage'), ['coverage  ready    npx c8 --reporter=text-summary npx mocha']);
+    assert.match(roleLines(local, 'analyze').join('\n'), /^analyze {3}ready {4}npx oxlint\b[^\n]*$/);
+    assert.deepEqual(roleLines(local, 'load'), ['load      ready    npx autocannon -c 50 -d 30 <url>']);
+  });
+
+  test('plan: a program on the PATH keeps its bare name', () => {
+    const programs = programFolder('path-bin', ['pytest', 'python', 'c8', 'node', 'autocannon']);
+    const output = runPlan(project('path-tools', { 'pyproject.toml': '[project]\nname = "app"\n', 'package.json': '{}' }), programs);
+    assert.deepEqual(roleLines(stackBlock(output, 'Python'), 'tests'), ['tests     ready    pytest -q']);
+    const node = stackBlock(output, 'Node.js');
+    assert.deepEqual(roleLines(node, 'coverage'), ['coverage  ready    c8 --reporter=text-summary node --test']);
+    assert.deepEqual(roleLines(node, 'load'), ['load      ready    autocannon -c 50 -d 30 <url>']);
   });
 
   test('the Lighthouse skill pins the version the inventory names', () => {
