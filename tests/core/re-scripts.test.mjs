@@ -1362,3 +1362,16 @@ test('triage.py lists every version of a crate, versions with build metadata and
     fs.rmSync(directory, { recursive: true, force: true });
   }
 });
+
+test('triage.py masks the value behind a second secret name that starts inside the ending of the first', { skip: SKIP_REASON }, () => {
+  const directory = makeTempDir();
+  try {
+    const lines = ['clientSecret_auth-token  ValL1x', 'my_password_api-key "ValL2x ValL3x"', 'secret_refresh-token ValL4x next'];
+    const target = writeFile(directory, 'names.bin', [...lines, 'password_reset-page opened', ''].join('\n'));
+    const { data, stdout } = runJson(path.join(TRIAGE_SCRIPTS, 'triage.py'), [target]);
+    assert.doesNotMatch(stdout, /Val\w\dx/);
+    assert.ok(data.interesting['secret-ish'].some(line => line.startsWith('clientSecret_auth')), stdout);
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});

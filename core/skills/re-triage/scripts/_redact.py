@@ -39,7 +39,7 @@ NAMED_VALUE_RE = re.compile("(" + SECRET_NAME + r"""[\w.:\-]{0,60}\\{0,3}["'][^<
 ELEMENT_VALUE_RE = re.compile("(" + SECRET_NAME + r"\w{0,60}(?:</key>\s{0,3}<string)?>)[^<\r\n]{1,1000}(?=</)", re.I)
 # The first word after the name, even without "=" or ":" (set api_key "value"). Only for text shown because it holds such
 # a name: redact(text, followers=True).
-KEYWORD_FOLLOWER_RE = re.compile("(" + SECRET_NAME + r"""\w{0,60}(?!\w)(?:\\{0,3}["'>]\]?|(?!\\{0,3}["'>]))\s{0,3}(?:[=:]{1,2}>?)?\s{0,3}<?)"""
+KEYWORD_FOLLOWER_RE = re.compile("((?P<word>" + SECRET_NAME + r""")\w{0,60}(?!\w)(?:\\{0,3}["'>]\]?|(?!\\{0,3}["'>]))\s{0,3}(?:[=:]{1,2}>?)?\s{0,3}<?)"""
                                  r"""(?![*=:>])""" + SECRET_VALUE, re.I)
 # One-line PEM (escaped backslash-n, as in a service-account JSON): everything after the BEGIN header goes, up to the END.
 PEM_INLINE_RE = re.compile(r"(-----BEGIN [A-Z ]*PRIVATE KEY-----)(?:(?!-----END ).)*(-----END [A-Z ]*PRIVATE KEY-----)?")
@@ -95,18 +95,20 @@ def secret_spans(text: str, followers: bool) -> list[tuple[int, int]]:
     """Start and end of every secret value. The search goes on behind the name, not behind the value: in
     {label:"Password:",password:"x"} the first name takes the closing quote for an opening one, and its value
     would hide the second name. Of a value longer than 1000 characters (never a quoted one) only the end can hold a
-    name with a value beyond it; skipping the rest keeps a long line fast."""
+    name with a value beyond it; skipping the rest keeps a long line fast. Without "=" or ":" the search goes on right
+    behind the secret word, because a second name can start in the ending of the first (clientSecret_auth-token x)."""
     patterns = [BEARER_RE, BASIC_RE]
     if holds_secret_name(text):
         patterns += [KEYWORD_VALUE_RE, NAMED_VALUE_RE, ELEMENT_VALUE_RE] + ([KEYWORD_FOLLOWER_RE] if followers else [])
     spans = []
     for pattern in patterns:
+        name_group = "word" if pattern is KEYWORD_FOLLOWER_RE else 1
         match = pattern.search(text)
         while match:
             start = max(match.end(group) for group in range(1, pattern.groups + 1))
             if pattern is not BASIC_RE or is_basic_login(text[start:match.end()]):
                 spans.append((start, match.end()))
-            match = pattern.search(text, max(match.end(1), match.end() - 1000))
+            match = pattern.search(text, max(match.end(name_group), match.end() - 1000))
     return sorted(spans)
 
 
