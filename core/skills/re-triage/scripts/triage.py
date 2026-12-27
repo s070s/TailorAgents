@@ -182,6 +182,10 @@ ROUTES = {
               "Ghidra's import list offers one, else import each object raw as x86:LE:32:default; run it in DOSBox-X",
 }
 
+# Step of the "android" route for an APK without dex code.
+SPLIT_APK_STEP = ("skill re-managed (Android) — no dex code here: the Java/Kotlin code is in the base APK of the same app; libraries under "
+                  "lib/ go to skill re-native, resources and the manifest open with `apktool d`")
+
 # First step for a disc image with raw sectors, before the route's own text.
 RAW_SECTORS_STEP = ("Raw 2352-byte sectors: 7z cannot open this image — copy the 2048 data bytes of each sector into an .iso "
                     "first (command: skill re-game, references/consoles.md) and use that .iso below")
@@ -969,6 +973,7 @@ def classify_open_packaging(names: list) -> tuple[str, str]:
 
 # What zipfile raises for a damaged archive or member; ValueError covers a member name that is no UTF-8.
 ZIP_ERRORS = (zipfile.BadZipFile, zlib.error, lzma.LZMAError, EOFError, OSError, RuntimeError, KeyError, ValueError)
+SPLIT_BUNDLE = "split-APK bundle (XAPK/APKM/APKS) — triage the base APK inside (base.apk, splits/base-master.apk)"
 
 
 def classify_zip(path: str, r: TriageResult) -> None:
@@ -991,15 +996,19 @@ def classify_zip(path: str, r: TriageResult) -> None:
 
     s = set(names)
     low = [n.lower() for n in names]
+    apks = [n for n in low if n.endswith(".apk")]
     kind, route = "generic ZIP", "zip"
     if "AndroidManifest.xml" in s and any(n.startswith("classes") and n.endswith(".dex") for n in names):
         kind, route = "Android APK", "android"
     elif "AndroidManifest.xml" in s and "classes.jar" in s:
         kind, route = "Android library (AAR)", "android"
+    elif "AndroidManifest.xml" in s and not any(n.endswith((".class", ".java", ".kt")) for n in names):   # not android.jar or sources
+        kind, route = "Android split or resource APK (no dex code)", "android"
+        r._first_step = SPLIT_APK_STEP
     elif "base/manifest/AndroidManifest.xml" in s:
         kind, route = "Android App Bundle (AAB)", "android"
-    elif any(n.endswith(".apk") for n in names) and ("manifest.json" in s or "info.json" in s):
-        kind, route = "split-APK bundle (XAPK/APKM/APKS) — triage base.apk inside", "android"
+    elif apks and ("manifest.json" in s or "info.json" in s or "toc.pb" in s):
+        kind, route = SPLIT_BUNDLE, "android"
     elif any(n.startswith("Payload/") and ".app/" in n for n in names):
         kind, route = "iOS app (IPA)", "ios"
     elif "AppxManifest.xml" in s or "AppxMetadata/AppxBundleManifest.xml" in s:
@@ -1016,6 +1025,8 @@ def classify_zip(path: str, r: TriageResult) -> None:
         kind, route = "browser extension (CRX/XPI/zip)", "browser-ext"
     elif any(n.endswith(".asar") for n in names):
         kind, route = "archive containing an Electron app (.asar)", "asar"
+    elif len(apks) > 1:
+        kind, route = SPLIT_BUNDLE, "android"
 
     # framework fingerprints from member names (mobile + desktop)
     def has(pred):
@@ -1354,7 +1365,7 @@ def triage_file(path: str, r: TriageResult, args) -> None:
     if not args.no_strings:
         surface_strings(data, r, args.min_len, args.strings, args.show_secrets)
 
-    r.next_steps = [ROUTES.get(r.route_key, ROUTES["unknown"])]
+    r.next_steps = [getattr(r, "_first_step", None) or ROUTES.get(r.route_key, ROUTES["unknown"])]
     if r.format_details.get("layout", "").startswith("raw 2352-byte sectors"):
         r.next_steps.insert(0, RAW_SECTORS_STEP)
     if r.crypto:

@@ -1943,3 +1943,31 @@ test('triage.py calls a DOS program with text at 0x3C no PE, and folder mode rea
     fs.rmSync(directory, { recursive: true, force: true });
   }
 });
+
+test('triage.py knows split APKs without dex code and sets of split APKs (R4-SKREA2-10)', { skip: SKIP_REASON }, () => {
+  const directory = makeTempDir();
+  try {
+    const members = (...names) => makeZip(Object.fromEntries(names.map(name => [name, 'x'])));
+    const targets = [
+      ['config.arm64_v8a.apk', 'android', /split or resource APK/, members('AndroidManifest.xml', 'lib/arm64-v8a/libil2cpp.so', 'META-INF/MANIFEST.MF')],
+      ['config.de.apk', 'android', /split or resource APK/, members('AndroidManifest.xml', 'resources.arsc')],
+      ['app.apks', 'android', /split-APK bundle/, members('toc.pb', 'splits/base-master.apk')],
+      ['saved.apks', 'android', /split-APK bundle/, members('base.apk', 'split_config.de.apk')],
+      ['app.apk', 'android', /Android APK$/, members('AndroidManifest.xml', 'classes.dex')],
+      ['lib.aar', 'android', /Android library/, members('AndroidManifest.xml', 'classes.jar')],
+      // the SDK's android.jar, the sources of an app, and an archive that only holds one APK are none
+      ['android.jar', 'java', /Java JAR/, members('AndroidManifest.xml', 'resources.arsc', 'android/app/Activity.class', 'META-INF/MANIFEST.MF')],
+      ['sources.zip', 'zip', /generic ZIP/, members('AndroidManifest.xml', 'src/com/demo/Main.java')],
+      ['download.zip', 'zip', /generic ZIP/, members('readme.txt', 'app.apk')],
+    ];
+    for (const [name, route, label, bytes] of targets) {
+      const report = runJson(path.join(TRIAGE_SCRIPTS, 'triage.py'), [writeFile(directory, name, bytes), '--no-strings']).data;
+      assert.equal(report.route_key, route, `${name}: ${report.file_label}`);
+      assert.match(report.file_label, label, name);
+      assert.equal(/jadx/.test(report.next_steps[0]), ['android', 'java'].includes(route) && !name.startsWith('config.'), `${name}: ${report.next_steps[0]}`);
+      if (name.startsWith('config.')) assert.match(report.next_steps[0], /base APK.*re-native.*apktool/, name);
+    }
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});
