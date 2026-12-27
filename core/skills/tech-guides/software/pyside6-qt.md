@@ -68,7 +68,7 @@ Applies to: PySide6 6.12 (Qt 6, Python 3.10 to 3.15 per PyPI); the Qt rules belo
 | `processEvents()` loops to keep UI responsive | Background thread, progress signal | Discouraged; re-entrancy bugs |
 | Keeping a pointer to an object after its parent closed | Connect `destroyed`, or drop the reference | Wrapped C++ object already deleted |
 | Parentless widget kept in a local variable | Parent it or store on `self` | Garbage collected |
-| `QueuedConnection` assumed for same-thread objects | Let auto connection choose | A blocking queued connection in one thread deadlocks |
+| `BlockingQueuedConnection` between objects of one thread | Auto connection, or `QueuedConnection` to run the slot after the current handler | A blocking queued connection in one thread deadlocks |
 | Hard-coded pixel sizes | Layouts and logical sizes | Per-monitor scaling changes the ratio |
 ## Edge cases
 - Functional: `deleteLater()` posts deletion to the object's own thread loop; never `delete` an object from another thread. [per-thread event loop][per-thread-event-loop]

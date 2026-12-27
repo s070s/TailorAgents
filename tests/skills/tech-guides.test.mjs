@@ -377,4 +377,9 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.match(lines.find(line => line.startsWith('- `git filter-repo`')), /prunes the old objects at once[^\n]*fresh clone[^\n]*backup clone/);
     assert.match(lines.find(line => line.includes('`post-*` hooks')), /exit status of `post-checkout` becomes that of `git switch`\/`git checkout`/);
   });
+
+  test('tech-guides: pyside6-qt.md gives the deadlock of one thread as a reason against BlockingQueuedConnection only', () => {
+    const row = readGuide(path.join('software', 'pyside6-qt.md')).split('\n').find(line => line.startsWith('| ') && line.includes('in one thread deadlocks'));
+    assert.match(row, /^\| `BlockingQueuedConnection` between objects of one thread \|[^|]*`QueuedConnection`/);
+  });
 });
