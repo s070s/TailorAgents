@@ -28,7 +28,7 @@ Applies to: WCAG 2.2 (A and AA criteria), WAI-ARIA Authoring Practices, MDN web 
 - Functions triggered by device motion also work through UI controls, and motion response can be disabled. [WCAG 2.5.4][wcag-1-1-1]
 - A visible text label must be contained in the accessible name (voice control targets the visible text). [WCAG 2.5.3][wcag-1-1-1]
 - Time limits: the user can turn off, adjust (at least 10x) or extend (warning, at least 20 s, at least ten times) them, except real-time or essential limits. [WCAG 2.2.1][wcag-1-1-1]
-- Moving, blinking or scrolling content that starts automatically and lasts over 5 seconds is pausable, stoppable or hideable; audio that plays over 3 seconds can be paused or its volume controlled. [WCAG 2.2.2, 1.4.2][wcag-1-1-1]
+- Moving, blinking or scrolling content that starts automatically and lasts over 5 seconds is pausable, stoppable or hideable; auto-updating content (tickers, live feeds) needs pause, stop, hide or frequency control however long it lasts; audio that plays over 3 seconds can be paused or its volume controlled. [WCAG 2.2.2, 1.4.2][wcag-1-1-1]
 - Nothing flashes more than three times in any one-second period unless below the flash thresholds. [WCAG 2.3.1][wcag-1-1-1]
 - Honor `@media (prefers-reduced-motion: reduce)` by removing or replacing large movement (scaling, panning, parallax). [MDN prefers-reduced-motion](https://developer.mozilla.org/en-US/docs/Web/CSS/@media/prefers-reduced-motion)
 
@@ -56,7 +56,6 @@ Applies to: WCAG 2.2 (A and AA criteria), WAI-ARIA Authoring Practices, MDN web 
 - Allow for text expansion: short English strings can grow to about 3x in translation (up to 300% for 10 characters or less); use flexible containers, no fixed-width labels. [W3C text size in translation][w3c-text-size-in-translation]
 
 ## Performance
-- Auto-updating content (tickers, live feeds) that starts automatically needs pause, stop, hide or frequency control. [WCAG 2.2.2][wcag-1-1-1]
 - Loading and layout metrics (Core Web Vitals, image sizing) are in [HTML and CSS](../full-stack/html-css.md) and [performance](performance.md); a slow action shows progress (see Forms, feedback and localization).
 
 ## Security

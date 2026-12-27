@@ -41,8 +41,8 @@ Applies to: SQL Server 2022 (16.x) and later, compatibility level 160+, T-SQL. R
   triggers](https://learn.microsoft.com/sql/t-sql/statements/merge-transact-sql?view=sql-server-ver17#trigger-implementation)
 - Use the `OUTPUT` clause (with `$action` for `MERGE`) to read affected rows and generated keys instead of querying afterwards. [MERGE
   OUTPUT][merge-arguments]
-- Handle deadlock victim error 1205 by retrying the whole transaction after a short randomized pause. [Deadlocks
-  guide][deadlocks-guide]
+- Handle deadlock victim error 1205 by retrying the whole transaction after a short randomized pause, not only the last statement: all of it was rolled back.
+  [Deadlocks guide](https://learn.microsoft.com/sql/relational-databases/sql-server-deadlocks-guide?view=sql-server-ver17#handle-deadlocks)
 
 ## Performance
 - Parameter sniffing: the plan is compiled for the first parameter values and reused; for skewed data it can be slow for other values. SQL Server 2022 Parameter
@@ -130,8 +130,6 @@ Applies to: SQL Server 2022 (16.x) and later, compatibility level 160+, T-SQL. R
   versioning][row-versioning]
 - Non-functional: `SERIALIZABLE`/`HOLDLOCK` holds range locks to transaction end; use only on the narrow statement that needs it. [MERGE
   concurrency][merge-concurrency]
-- Non-functional: after a deadlock the whole transaction is rolled back; retry the entire unit of work, not the last statement. [Deadlocks
-  guide][deadlocks-guide]
 - Architecture: upgrade the engine first, keep the old compat level while Query Store records a baseline, then raise compat and force plans for regressions. [Query
   Store upgrade](https://learn.microsoft.com/sql/relational-databases/performance/query-store-usage-scenarios?view=sql-server-ver17#a-b-testing)
 - Architecture: replication-published tables, queued updating subscriptions and `MERGE` do not mix.
@@ -157,7 +155,6 @@ Applies to: SQL Server 2022 (16.x) and later, compatibility level 160+, T-SQL. R
 [merge-concurrency]: https://learn.microsoft.com/sql/t-sql/statements/merge-transact-sql?view=sql-server-ver17#concurrency-considerations-for-merge
 [merge]: https://learn.microsoft.com/sql/t-sql/statements/merge-transact-sql?view=sql-server-ver17#remarks
 [merge-arguments]: https://learn.microsoft.com/sql/t-sql/statements/merge-transact-sql?view=sql-server-ver17#arguments
-[deadlocks-guide]: https://learn.microsoft.com/sql/relational-databases/sql-server-deadlocks-guide?view=sql-server-ver17#handle-deadlocks
 [parameter-sensitive-plan]: https://learn.microsoft.com/sql/relational-databases/performance/parameter-sensitive-plan-optimization?view=sql-server-ver17#considerations
 [row-versioning]: https://learn.microsoft.com/sql/relational-databases/sql-server-transaction-locking-and-row-versioning-guide?view=sql-server-ver17#locking-and-row-versioning-basics
 [statistics]: https://learn.microsoft.com/sql/relational-databases/statistics/statistics?view=sql-server-ver17#when-to-update-statistics

@@ -20,7 +20,7 @@ Applies to: scikit-learn 1.9 documentation (TunedThresholdClassifierCV, FrozenEs
 - Calibrate probabilities on data the classifier was not trained on; `CalibratedClassifierCV` does this with cross-validation. Calibrating on training data pushes probabilities toward 0 and 1. [calibration][calibration]
 - Compare against a baseline first: `DummyClassifier` (`most_frequent`, `prior`, `stratified`, `uniform`, `constant`) or `DummyRegressor`; a model must beat it on the chosen metric. [DummyClassifier][dummyclassifier]
 - Reproducibility: create one `RandomState` (or pass ints) at the top of the program and give it to every `random_state`; avoid `np.random.seed`. [reproducible results](https://scikit-learn.org/stable/common_pitfalls.html#getting-reproducible-results-across-multiple-executions)
-- For estimators in CV pass a `RandomState` instance or `None` so each fold gets different randomness; for splitters pass an int so folds are comparable across calls. [general recommendations][general-recommendations]
+- For estimators in CV pass a `RandomState` instance or `None` so each fold gets different randomness (an int repeats the same in every fold); for splitters pass an int so folds are comparable across calls. [general recommendations][general-recommendations]
 - State which `random_state` types were used when reporting results; they change what the numbers mean. [general recommendations][general-recommendations]
 - To avoid refitting while changing a threshold or calibrating, wrap the fitted model in `FrozenEstimator` (`FixedThresholdClassifier(FrozenEstimator(est))`). [fixed threshold](https://scikit-learn.org/stable/modules/classification_threshold.html)
 - Keep a validation split separate from the test split only when CV is too costly; a plain validation set reduces training data and its result depends on one random pair. [cross-validation][cross-validation]
@@ -29,13 +29,12 @@ Applies to: scikit-learn 1.9 documentation (TunedThresholdClassifierCV, FrozenEs
 ## Performance
 - Metric choice follows what the problem settles: with imbalanced classes accuracy is inflated by predicting the majority class; use balanced accuracy (drops to `1/n_classes` for a majority-class predictor), precision, recall, F-beta or average precision. [balanced accuracy][balanced-accuracy]
 - Precision, recall and F-measures need an explicit `average=` for multiclass and a `zero_division=` policy; "macro" is the mean of per-class F-scores. [precision, recall, F][precision-recall-f]
-- For rare positives, average precision (random baseline = the positive fraction) reads the minority class directly; it does not interpolate. [average precision][precision-recall-f]
+- For rare positives, average precision (`average_precision_score`; random baseline = the positive fraction) reads the minority class directly; it does not interpolate, while `auc` on a curve interpolates linearly (trapezoid), so do not mix the two when comparing models. [average precision][precision-recall-f]
 - ROC AUC needs probabilities or `decision_function` scores of the positive class (`predict_proba(X)[:, 1]`), not hard labels; multiclass needs one-vs-rest or one-vs-one plus an `average`. [ROC AUC](https://scikit-learn.org/stable/modules/model_evaluation.html#receiver-operating-characteristic-roc)
 - Log loss and Brier score evaluate probabilities and need `predict_proba`; a lower Brier loss does not by itself mean a better calibrated model. [calibration curves][calibration-curves]
 - Judge calibration with a reliability curve (`CalibrationDisplay.from_estimator`), on held-out data. [calibration curves][calibration-curves]
 - Sigmoid calibration suits small samples; isotonic needs enough data (docs: roughly more than 1000 samples), overfits otherwise, and introduces ties that can change ROC AUC. [isotonic][isotonic]
 - F1 of a set of exclusively true negatives returns 0 with an `UndefinedMetricWarning` by default; set `zero_division` deliberately. [precision, recall, F][precision-recall-f]
-- `average_precision_score` does not interpolate, while `auc` on a curve interpolates linearly (trapezoid); do not mix the two when comparing models. [average precision][precision-recall-f]
 - `neg_brier_score` and `neg_log_loss` scorers need `predict_proba` support from the estimator. [Brier score](https://scikit-learn.org/stable/modules/model_evaluation.html#brier-score-loss)
 - Several metrics at once: pass a list or dict of scorers to `scoring` (multimetric) instead of re-running the CV. [multimetric scoring](https://scikit-learn.org/stable/modules/model_evaluation.html#multimetric-scoring)
 - `CalibratedClassifierCV(ensemble=False)` trains one calibrator on `cross_val_predict` out-of-fold predictions: smaller and faster to predict, usually slightly less accurate than `ensemble=True`. [calibration usage][calibration-usage]
@@ -79,14 +78,12 @@ Applies to: scikit-learn 1.9 documentation (TunedThresholdClassifierCV, FrozenEs
 | No baseline | Compare with `DummyClassifier`/`DummyRegressor` | Cannot tell if the model learned anything |
 
 ## Edge cases
-- Functional: with `random_state=<int>` in an estimator every CV fold reuses the same randomness; pass a `RandomState` instance or `None` to vary it per fold. [randomness][randomness-2]
-- Functional: cloning an estimator holding a `RandomState` instance gives clones only "in the statistical sense"; `GridSearchCV` clones internally. [cloning][randomness-2]
+- Functional: cloning an estimator holding a `RandomState` instance gives clones only "in the statistical sense"; `GridSearchCV` clones internally. [cloning](https://scikit-learn.org/stable/common_pitfalls.html#common-pitfalls-and-subtleties)
 - Functional: with `CalibratedClassifierCV(ensemble=True)` every class must appear in each train and test fold, otherwise calibrators are ineffective. [calibration usage][calibration-usage]
 - Functional: temperature scaling does not change the argmax, so accuracy is unchanged. [temperature scaling](https://scikit-learn.org/stable/modules/calibration.html#temperature-scaling)
 - Functional: `DummyClassifier(strategy="stratified"/"uniform")` is random; set `random_state`. [DummyClassifier][dummyclassifier]
 - Functional: an integer `cv` with a classifier uses `StratifiedKFold`. [cross-validation][cross-validation-3]
-- Non-functional: reproducibility needs the seed, the library versions (scikit-learn, NumPy, pandas) and the data version recorded together; see [Python data stack](python-data.md) for NumPy stream compatibility. [NumPy Generator][numpy-generator]
-- Non-functional: a fixed seed reproduces results within one version only; NumPy's `Generator` gives no cross-version stream guarantee. [Generator][numpy-generator]
+- Non-functional: reproducibility needs the seed, the library versions (scikit-learn, NumPy, pandas) and the data version recorded together: a fixed seed reproduces results within one version only, because NumPy's `Generator` gives no cross-version stream guarantee; see [Python data stack](python-data.md). [NumPy Generator](https://numpy.org/doc/stable/reference/random/generator.html)
 - Non-functional: nested cross-validation (an inner search inside an outer CV) keeps outer test folds out of tuning. [nested vs non-nested CV](https://scikit-learn.org/stable/modules/cross_validation.html#cross-validation-and-model-selection)
 - UX/UI: report metrics with the class of interest, the positive label and the threshold used; a bare "accuracy" hides the failure mode. [model evaluation](https://scikit-learn.org/stable/modules/model_evaluation.html)
 - Architecture: persist the whole fitted `Pipeline` (preprocessing + model + threshold wrapper) as one artifact so serving applies the same transforms. [common pitfalls][inconsistent-preprocessing]
@@ -119,5 +116,3 @@ Applies to: scikit-learn 1.9 documentation (TunedThresholdClassifierCV, FrozenEs
 [permutation-test]: https://scikit-learn.org/stable/modules/cross_validation.html#permutation-test-score
 [cross-validation-3]: https://scikit-learn.org/stable/modules/cross_validation.html#computing-cross-validated-metrics
 [randomness]: https://scikit-learn.org/stable/common_pitfalls.html#controlling-randomness
-[randomness-2]: https://scikit-learn.org/stable/common_pitfalls.html#common-pitfalls-and-subtleties
-[numpy-generator]: https://numpy.org/doc/stable/reference/random/generator.html
