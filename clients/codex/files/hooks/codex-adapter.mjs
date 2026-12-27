@@ -385,12 +385,12 @@ const RUNS_PROGRAM_OPTION = /\s--pre\b/i;
 const EXPANSION_MARK = /[$`]/;
 const PATCH_END_LINE = '*** End Patch';
 // what changes the folder of a later command: a folder command as a word (cd.., cd\ and cd~ too, quoted or in a wrapper's
-// script), a drive on its own (D:), pwsh's -WorkingDirectory (-wd, -wo...) and .NET's current directory; each match
-// starts at that word
+// script), a drive on its own (D:), pwsh's -WorkingDirectory (-wd and its beginnings from -wo on, not --workers or
+// --workspace) and .NET's current directory; each match starts at that word
 const FOLDER_CHANGE = new RegExp([
   /(?<=^|[\s;&|(){}"'`])(?:cd|chdir|sl|set-location|push-location|pushd|pop-location|popd)(?=$|[\s;&|(){}"'`.\\/~])/,
   /(?<=^|[;&|(){}"'\r\n])\s*[a-z]:(?=\s*(?:$|[;&|(){}"'\r\n]))/,
-  /(?<=\s)--?(?:wd|wo[a-z]*)(?=[\s:=])/,
+  /(?<=\s)--?(?:wd|wo(?:r(?:k(?:i[a-z]*)?)?)?)(?=[\s:=])/,
   /CurrentDirectory/,
 ].map(pattern => pattern.source).join('|'), 'gi');
 // a path that names the same file from every folder: a drive or share path (from / on a system without drives)

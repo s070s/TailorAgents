@@ -406,6 +406,8 @@ test('pre-tool refuses a shell patch of relative paths after a folder change, an
     `pwsh -c "cd ${guardFolder}; apply_patch '${relative}'"`,
     `pwsh -WorkingDirectory ${guardFolder} -c "apply_patch '${relative}'"`,
     `pwsh -wd ${guardFolder} -c "apply_patch '${relative}'"`,
+    `pwsh -wo ${guardFolder} -c "apply_patch '${relative}'"`,
+    `pwsh -workingdir:${guardFolder} -c "apply_patch '${relative}'"`,
     `cd ${guardFolder}; ${inline(moved)}`,
     // the words of a patch before the patch apply_patch reads
     `rg -F "*** Begin Patch" docs; cd ${guardFolder}; ${inline(relative)}`,
@@ -428,6 +430,9 @@ test('pre-tool refuses a shell patch of relative paths after a folder change, an
     // a folder word in a commit message or a search text
     `git commit -m "fix cd handling"; ${inline(relative.replace('hooks.json', 'a.txt'))}`,
     `rg -n "cd src" docs; ${inline(relative.replace('hooks.json', 'a.txt'))}`,
+    // an option of another program that starts like -WorkingDirectory
+    `pytest --workers 4; ${inline(relative.replace('hooks.json', 'a.txt'))}`,
+    `npm run build --workspace app; ${inline(relative.replace('hooks.json', 'a.txt'))}`,
   ]) assertAllowed(preTool('Bash', { command }));
   assertDenied(preTool('Bash', { command: `cd src; ${inline(patchText(`${guardFolder}/hooks.json`))}` }), 'is an installed guard file');
 });
