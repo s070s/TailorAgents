@@ -40,7 +40,7 @@ const MAX_INPUT_DEPTH = 8;
 // line break, or a URL other than file:, is prose: it is searched for a client's folder spelled as a whole path (code
 // such as readFileSync('~/.client/auth.json')), never for a secret's name. A line with a space is a path all the same
 // when it starts like a rooted one (ROOTED_START) and no second one follows (C:/a.js reads C:/.env), or when it holds a
-// slash in a field named for a file (C:/Users/Jane Doe/app/.env). A bare name (.env, server.key) counts as a file only
+// slash in a field named for a file (C:/Users/Test User/app/.env). A bare name (.env, server.key) counts as a file only
 // in a field named for one.
 const MCP_TOOL = /^mcp__/;
 const URL_SCHEME = /^[a-z][\w+.-]*:\/\//i;

@@ -1019,7 +1019,7 @@ describeEachClient(ALL_CLIENTS, target => {
       // under a minute of CPU time
       processInfo(817, MISSING_PARENT, 'node.exe', MINUTE_MS / 2, { ...node, c: 'node -e "for(;;){}"', ...busyFor(MINUTE_MS / 2) }),
       // heavy.mjs in a client's scripts folder, quoted and relative
-      processInfo(818, MISSING_PARENT, 'node.exe', age, { ...node, c: 'node "C:\\Users\\Jane Doe\\.cfg\\scripts\\heavy.mjs" -- npm test' }),
+      processInfo(818, MISSING_PARENT, 'node.exe', age, { ...node, c: 'node "C:\\Users\\Test User\\.cfg\\scripts\\heavy.mjs" -- npm test' }),
       processInfo(819, MISSING_PARENT, 'node.exe', age, { ...node, c: 'node scripts/heavy.mjs -- npm test' }),
     ], [
       [44, 814, MSYS_INIT, DEAD_LEADER, '0000000000000001'],
