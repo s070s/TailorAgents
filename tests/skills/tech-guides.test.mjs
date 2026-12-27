@@ -190,4 +190,12 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.match(winpty, /pseudo console support is off/);
     assert.match(winpty, /2\.54/);
   });
+
+  test('tech-guides: the API guide keeps -00:00 readable (RFC 9557) and names every header a 304 repeats (RFC 9110)', () => {
+    const text = readGuide(path.join('cross-cutting', 'architecture-api.md'));
+    assert.match(text, /still accept `-00:00`/);
+    const notModified = text.split('\n').find(line => line.startsWith('- `204` and `304`'));
+    for (const header of ['ETag', 'Date', 'Content-Location', 'Vary', 'Cache-Control', 'Expires']) assert.ok(notModified.includes(`\`${header}\``), header);
+    assert.doesNotMatch(readGuide(path.join('cross-cutting', 'reliability-observability.md')), /-00:00/, 'the offsets are explained in architecture-api.md only');
+  });
 });

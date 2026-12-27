@@ -18,7 +18,7 @@ Applies to: tech-neutral; rules name the tech where specific (Python 3.12+, .NET
 - Release resources in `finally`/`with`/`using`; `with lock:` releases on exceptions, a manual `acquire()` without `finally` does not. [Python threading][python-threading]
 - Disposing a `CancellationTokenSource`, and re-raising cancellation after cleanup: [concurrency](concurrency.md).
 - Store and transmit instants in UTC (or with an explicit offset); an offset is local time minus UTC, and `Z` means UTC. [RFC 3339][rfc-3339]
-- Use RFC 3339 timestamps for interchange. Per RFC 9557 (updates RFC 3339): `Z` = UTC with the local offset unknown; `+00:00` = local time is UTC; `-00:00` is deprecated, same meaning as `Z`. [RFC 9557](https://www.rfc-editor.org/rfc/rfc9557)
+- Use RFC 3339 timestamps for interchange; what the offsets `Z` and `+00:00` say: [architecture and APIs](architecture-api.md). [RFC 3339][rfc-3339]
 - Use timezone-aware datetimes; a naive datetime has no zone, ordering (`<`) or subtracting naive with aware raises `TypeError`, while `==` silently returns False. [Python datetime][python-datetime]
 - Do not use `datetime.utcnow()` or `utcfromtimestamp()` (deprecated in Python 3.12): they return naive objects; use `datetime.datetime.now(datetime.UTC)` (or `from datetime import datetime, UTC` then `datetime.now(UTC)`). [Python datetime][python-datetime]
 - `replace(tzinfo=...)` only attaches a zone and keeps the clock fields; `astimezone()` converts the instant. [Python datetime][python-datetime]
