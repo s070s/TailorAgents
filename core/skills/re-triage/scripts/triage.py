@@ -1162,10 +1162,13 @@ def triage_directory(root: str, r: TriageResult, max_files: int) -> None:
             scanned += 1
             total += size
             label, route = detect_magic(head)
-            if route in ("native-pe", "unknown"):
+            if route in ("native-pe", "unknown", "cafebabe"):
                 content = TriageResult(path=path)
                 content.file_label, content.route_key, content.size_bytes = label, route, size
-                identify_content(head, content)
+                if route == "cafebabe":
+                    parse_cafebabe(head, content)
+                else:
+                    identify_content(head, content)
                 label, route = content.file_label, content.route_key
             if route == "native-pe" and b"PE\x00\x00" in head:
                 tmp = TriageResult(path=path)

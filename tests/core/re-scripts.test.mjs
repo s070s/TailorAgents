@@ -1297,3 +1297,20 @@ test('extract_endpoints.py lists download and update addresses on GitHub and npm
   }
   assert.match(fs.readFileSync(path.join(SKILLS_DIR, 're-triage', 'SKILL.md'), 'utf8'), /--keep-noise/);
 });
+
+test('triage.py folder mode tells universal Mach-O files from Java classes and lists them as notable (R4-SKREA2-03)', { skip: SKIP_REASON }, () => {
+  const directory = makeTempDir();
+  try {
+    const cafebabe = (bytes, size) => Buffer.concat([Buffer.from([0xca, 0xfe, 0xba, ...bytes]), Buffer.alloc(size)]);
+    writeFile(directory, 'Demo.app/Contents/MacOS/Demo', cafebabe([0xbe, 0, 0, 0, 2, 1, 0, 0, 7], 8000));
+    writeFile(directory, 'Demo.app/Contents/MacOS/helper64', cafebabe([0xbf, 0, 0, 0, 1, 1, 0, 0, 12], 6000));
+    writeFile(directory, 'Demo.app/Contents/Java/Main.class', cafebabe([0xbe, 0, 0, 0, 0x41], 32));
+    writeFile(directory, 'Demo.app/Contents/Resources/cut.bin', cafebabe([0xbe], 0));
+    const report = runJson(path.join(TRIAGE_SCRIPTS, 'triage.py'), [directory]).data.directory;
+    assert.deepEqual(report.by_route, { 'macho-fat': 2, 'java-class': 1, 'text/other': 1 });
+    assert.deepEqual(report.notable_files.map(file => [path.posix.basename(file.path), file.type]), [
+      ['Demo', 'Mach-O universal (fat) binary'], ['helper64', 'Mach-O universal (fat64) binary'], ['Main.class', 'Java class file']]);
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});
