@@ -14,7 +14,7 @@ Applies to: Godot 4.x, rules checked against the stable (4.x) manual and class r
 - `add_child()` fails if the node already has a parent; call `remove_child()` first. [Node][node]
 - A node added with `add_child()` and no `owner` is not saved with the scene and is not shown in the editor tree; owner must be an ancestor (usually the scene root). [Node][node]
 - `queue_free()` deletes the node and all its children at the end of the frame, is safe to call repeatedly, and leaves the node usable until then; prefer it to `free()`. [Node][node]
-- `free()` deletes immediately and invalidates every reference; the variable is not set to `null`, so check validity with `is_instance_valid()`, not `== null`. `is_queued_for_deletion()` is true only for the node you queued, not its children. [Object][object]
+- `free()` deletes immediately and invalidates every reference without setting the variable to `null`; check validity with `is_instance_valid()`, as the class reference asks. `is_queued_for_deletion()` is true only for the node you queued, not its children. [Object][object]
 - `remove_child()` does not delete the node or its children; you must free it yourself. [Node][node]
 - Free a branch by freeing its top node; children go with it. [Nodes and scene instances][nodes-and-scene-instances]
 - Connect signals with a Callable: `signal_name.connect(method)` (no strings), usually in `_ready()`; emit with `signal_name.emit(args)`. [Using signals](https://docs.godotengine.org/en/stable/getting_started/step_by_step/signals.html)

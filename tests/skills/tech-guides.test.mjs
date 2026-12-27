@@ -327,6 +327,7 @@ describeEachClient(ALL_CLIENTS, target => {
   test('tech-guides: godot.md does not say that a freed object differs from null', () => {
     const text = readGuide(path.join('games', 'godot.md'));
     assert.doesNotMatch(text, /Freed objects are not `null`/);
+    assert.doesNotMatch(text, /not `== null`/);
     assert.match(text, /\| `x == null` to test a freed object \| `is_instance_valid\(x\)` \|[^\n]*also true in Godot 4/);
   });
 
