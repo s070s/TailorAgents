@@ -139,4 +139,32 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.match(text, /`experimental\.serverActions\.allowedOrigins`/);
     assert.doesNotMatch(text, /(?<!experimental\.)serverActions\.allowedOrigins/);
   });
+
+  test('tech-guides: the git call node.md recommends does not read user input as an option', () => {
+    const call = /`execFile\('git', \[([^\]]*)\]\)`/.exec(readGuide(path.join('full-stack', 'node.md')));
+    assert.ok(call, 'node.md must show the execFile form');
+    const argsFor = userInput => call[1].split(',').map(part => part.trim()).map(part => (part === 'userInput' ? userInput : part.replace(/^'|'$/g, '')));
+    fs.mkdirSync(SCRATCH_BASE, { recursive: true });
+    const scratchDir = fs.mkdtempSync(path.join(SCRATCH_BASE, 'tech-guides-node-'));
+    try {
+      const git = (...args) => spawnSync('git', args, {
+        cwd: scratchDir,
+        encoding: 'utf8',
+        timeout: GIT_TIMEOUT_MS,
+        stdio: ['ignore', 'pipe', 'pipe'],
+        env: { ...process.env, GIT_CONFIG_NOSYSTEM: '1', HOME: scratchDir, USERPROFILE: scratchDir },
+      });
+      assert.equal(git('init', '-q').status, 0);
+      assert.equal(git('-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-q', '--allow-empty', '-m', 'base').status, 0);
+      const victim = path.join(scratchDir, 'victim.txt');
+      fs.writeFileSync(victim, 'keep\n');
+      git(...argsFor('--output=victim.txt'));
+      assert.equal(fs.readFileSync(victim, 'utf8'), 'keep\n', 'git wrote over a file named by the input');
+      const valid = git(...argsFor('HEAD'));
+      assert.equal(valid.status, 0, valid.stderr);
+      assert.match(valid.stdout, /base/);
+    } finally {
+      fs.rmSync(scratchDir, { recursive: true, force: true });
+    }
+  });
 });

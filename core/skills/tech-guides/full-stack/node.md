@@ -48,7 +48,7 @@ Applies to: Node 24 (docs v24.x), npm 11 docs. Related: [TypeScript and JavaScri
 - Broader rules: [performance](../cross-cutting/performance.md).
 
 ## Security
-- Never pass unsanitized input to `exec()` (it runs a shell; metacharacters execute arbitrary commands); prefer `execFile`/`spawn` with an argument array and no `shell` option. [Node child_process][node-child-process]
+- Never pass unsanitized input to `exec()` (it runs a shell; metacharacters execute arbitrary commands); prefer `execFile`/`spawn` with an argument array and no `shell` option. The array does not stop input that starts with `-` from being read as an option: check it against an allow-list and put the separator before it (`--`, for git revisions `--end-of-options`). [Node child_process][node-child-process], [gitcli](https://git-scm.com/docs/gitcli)
 - If `shell: true` is set on `spawn`/`execFile`, the same injection warning applies; passing `args` together with `shell: true` is deprecated (v23.11.0, v22.15.0). [Node child_process][node-child-process]
 - `path.isAbsolute()` only checks the string and is not a path-traversal defense; resolve, then verify the result stays inside the allowed base directory. [Node path][node-path]
 - Regexes with nested quantifiers on request data allow denial of service on the event loop; bound length and avoid `(a+)*`, `(a|a)*`, backreferences. [Node: don't block the event loop][node-don-t-block-the-event-loop]
@@ -82,7 +82,7 @@ Applies to: Node 24 (docs v24.x), npm 11 docs. Related: [TypeScript and JavaScri
 | `process.exit(1)` after logging | `process.exitCode = 1` and return | Avoids truncated output |
 | `process.on('uncaughtException', log)` and continuing | Log, clean up synchronously, exit; restart under a supervisor | State is undefined after an uncaught exception |
 | `a.pipe(b).pipe(c)` | `await pipeline(a, b, c)` | Cleanup and error propagation |
-| `exec(\`git log ${userInput}\`)` | `execFile('git', ['log', userInput])` | No shell, no injection |
+| `exec(\`git log ${userInput}\`)` | `execFile('git', ['log', '--end-of-options', userInput])` after an allow-list check of the value | No shell; the separator keeps input that starts with `-` (`--output=<file>` overwrites a file) from being read as an option |
 | `dir + '/' + name` | `path.join(dir, name)` plus a base-directory check | Separators and traversal |
 | `process.env.PORT = undefined` | `delete process.env.PORT` | Stores the string `"undefined"` |
 | `execSync` in startup of a server under load | Async variant, or do it once before listening | Blocks the loop |
