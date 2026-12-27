@@ -340,12 +340,13 @@ function takeNewFindings(sessionId, filePath, findings) {
   const state = new Map();
   for (const [key, group] of byKey) {
     const last = lastByKey.get(key) || { count: 0, shown: [] };
-    const onlyCounted = Math.min(last.count - last.shown.length, group.length);
-    const stillOnlyCounted = isShownOneGone ? 0 : onlyCounted;
-    const freshCount = Math.max(0, group.length - last.count) + onlyCounted - stillOnlyCounted;
     // of findings with the same text the ones at a place shown before are the old ones, else the later ones are new
     const isAtShownPlace = finding => last.shown.includes(finding.line);
-    const ordered = [...group.filter(isAtShownPlace), ...group.filter(finding => !isAtShownPlace(finding))];
+    const [shownBefore, elsewhere] = [group.filter(isAtShownPlace), group.filter(finding => !isAtShownPlace(finding))];
+    const onlyCounted = Math.min(last.count - last.shown.length, elsewhere.length);
+    const stillOnlyCounted = isShownOneGone ? 0 : onlyCounted;
+    const freshCount = Math.max(0, group.length - last.count) + onlyCounted - stillOnlyCounted;
+    const ordered = [...shownBefore, ...elsewhere];
     const oldCount = group.length - freshCount;
     for (const finding of ordered.slice(oldCount)) fresh.add(finding);
     state.set(key, { count: group.length, shown: ordered.slice(0, oldCount - stillOnlyCounted).map(finding => finding.line) });

@@ -440,6 +440,11 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.deepEqual(notes[2], []);
     assert.deepEqual(notes[3], [], 'fewer of them, moved: nothing new');
     assert.deepEqual(notes[4], [anyAt(4), '(2 earlier findings unchanged)'], 'one fixed and one added later counts as new');
+    // 20 of 25 shown, 5 only counted
+    const many = Array.from({ length: 25 }, (unused, index) => anyAt(index + 1));
+    assert.deepEqual(notesAfterEdits('equal-findings-shown-left', [many, many.slice(0, 5)])[1], [], 'only shown ones are left');
+    assert.deepEqual(notesAfterEdits('equal-findings-counted-left', [many, many.slice(0, 22)])[1],
+      [...many.slice(20, 22), '(20 earlier findings unchanged)'], 'the counted ones that are left, no shown one');
   });
 
   test('post-edit-write sends the findings it only counted as (+n more) once one of the shown ones is gone', () => {
