@@ -331,7 +331,9 @@ describeEachClient(ALL_CLIENTS, target => {
   const CLEAN_FOLDER = path.join(TEMP_ROOT, 'clean-folder');
   const SECRET_BELOW = path.join(TEMP_ROOT, 'secret-below');
   const IGNORED_FOLDER = path.join(TEMP_ROOT, 'ignored-folder');
+  const DEEP_SECRET = path.join(TEMP_ROOT, 'deep-secret');
   for (const file of [path.join(CLEAN_FOLDER, 'notes.md'), path.join(SECRET_BELOW, 'a', 'notes.md'), path.join(SECRET_BELOW, 'b', '.env'),
+    path.join(DEEP_SECRET, 'cfg', 'live', '.env'),
     path.join(IGNORED_FOLDER, 'notes.md'), path.join(IGNORED_FOLDER, 'out', 'server.key')]) {
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, 'SECRET=x\n');
@@ -381,6 +383,23 @@ describeEachClient(ALL_CLIENTS, target => {
     ['Grep of two paths whose glob reaches *.key files', { pattern: 'x', paths: [CLEAN_FOLDER, OPEN_SECRETS], glob: '*.key' }, REPO_DIR, 2],
     ['Grep of two paths whose glob names the folder below that holds a .env', { pattern: 'x', paths: [CLEAN_FOLDER, SECRET_BELOW], glob: 'b/**' }, REPO_DIR, 2],
     ['Grep of two paths whose glob names a clean folder below', { pattern: 'x', paths: [CLEAN_FOLDER, SECRET_BELOW], glob: 'a/**' }, REPO_DIR, 0],
+    // a glob with a slash is read from the search folder and from the working directory (docs/CLIENT-FACTS.md does not say
+    // where each client starts rg)
+    ['Grep of a folder whose glob repeats that folder, with a .env in it', { pattern: 'SECRET', path: path.join(SECRET_BELOW, 'b'), glob: 'b/**' }, SECRET_BELOW, 2],
+    ['Grep of a relative folder whose glob repeats it', { pattern: 'SECRET', path: 'b', glob: 'b/**' }, SECRET_BELOW, 2],
+    ['Grep of a folder whose glob repeats it among others', { pattern: 'SECRET', path: path.join(SECRET_BELOW, 'b'), glob: '{a,b}/**' }, SECRET_BELOW, 2],
+    ['Grep of a folder whose glob repeats it down to the .env', { pattern: 'SECRET', path: path.join(DEEP_SECRET, 'cfg'), glob: 'cfg/*/.env' }, DEEP_SECRET, 2],
+    ['Grep of a clean folder whose glob repeats it, next to a .env', { pattern: 'SECRET', path: path.join(SECRET_BELOW, 'a'), glob: 'a/**' }, SECRET_BELOW, 0],
+    ['Grep of a clean folder whose glob names the folder next to it', { pattern: 'SECRET', path: path.join(SECRET_BELOW, 'a'), glob: 'b/**' }, SECRET_BELOW, 0],
+    ['Grep whose glob names a clean folder, with a .env outside it', { pattern: 'SECRET', glob: 'a/**' }, SECRET_BELOW, 0],
+    ['Grep whose glob reaches a .env two folders down', { pattern: 'SECRET', glob: 'cfg/*/.env' }, DEEP_SECRET, 2],
+    ['Grep of a folder above with a glob that reaches the .env from there', { pattern: 'SECRET', path: DEEP_SECRET, glob: 'cfg/*/.env' }, REPO_DIR, 2],
+    ['Grep of a folder whose {...} glob reaches the .env from there', { pattern: 'SECRET', path: DEEP_SECRET, glob: '{cfg,x}/**' }, REPO_DIR, 2],
+    ['Grep of a missing folder whose glob repeats it', { pattern: 'SECRET', path: path.join(CLEAN_FOLDER, 'gone'), glob: 'gone/**' }, CLEAN_FOLDER, 0],
+    // the Grep itself fails on these too
+    ['Grep with a type rg does not know', { pattern: 'SECRET', path: OPEN_SECRETS, type: 'no-such-type' }, REPO_DIR, 0],
+    ['Grep with a glob rg cannot parse', { pattern: 'SECRET', path: OPEN_SECRETS, glob: '{a' }, REPO_DIR, 0],
+    ['Grep of a missing folder', { pattern: 'SECRET', path: path.join(CLEAN_FOLDER, 'gone') }, REPO_DIR, 0],
   ];
   const RG_MISSING_SKIP = lookupOnPath('rg') ? false : 'rg is not installed (toolkit essential)';
 
@@ -411,6 +430,15 @@ describeEachClient(ALL_CLIENTS, target => {
       if (expect === 2) assert.match(result.stderr, LISTING_REFUSAL);
     });
   }
+
+  // rg that ends with another error before it lists a file proves nothing (a stand-in rg, first on PATH)
+  test('a Grep whose rg listing fails is refused, not taken for a folder without secret files', { skip: process.platform === 'win32' && 'a shell script stands in for rg' }, () => {
+    const folder = makeScratchTemp('pre-read-rg-fails');
+    fs.writeFileSync(path.join(folder, 'rg'), '#!/bin/sh\necho "rg: something else went wrong" >&2\nexit 2\n', { mode: 0o755 });
+    const result = runHook('Grep', { pattern: 'SECRET', path: folder }, REPO_DIR, { PATH: `${folder}${path.delimiter}${process.env.PATH}` });
+    assert.equal(result.status, 2, result.stderr || '(no stderr)');
+    assert.match(result.stderr, /could not be listed in time for secret files \(rg\)/);
+  });
 
   // The rg listing out of time is refused, not let through. The hook's budget is cut to just above proc.js's 2000 ms
   // margin in a scratch copy of the hooks, so no time is left at the listing on any PC speed. The input has no text to
