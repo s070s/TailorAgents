@@ -619,6 +619,38 @@ describeEachClient(BASH_CLIENTS, target => {
       checkResult(runHook('git add missing.txt', translated), 0);
     });
 
+    test('git add of a name that is not there yet is checked by its words: an earlier part of the command may write it', () => {
+      const repo = makeRepo('not-yet', { files: { ...SOURCES, 'game.iso': 'x', 'old.iso': 'x', 'olddir/a.iso': 'x', 'tool.exe': 'x', 'kept/x.iso': 'x',
+        'src.list': 'new.txt\n', 'iso.list': 'new.iso\n' }, tracked: ['src/app.ts', 'old.iso', 'olddir/a.iso', 'tool.exe'], reFolder: true, targets: TARGETS, ignore: 'kept/\n' });
+      fs.rmSync(path.join(repo, 'old.iso'));
+      fs.rmSync(path.join(repo, 'olddir'), { recursive: true });
+      const blocked = ['cp ../dump/new.iso . && git add new.iso', 'cp ../dump/new.iso . && git add new.iso && git commit -m x', 'cp ../dump/new.iso . && git add -- new.iso',
+        'curl -o fw.bin https://example.com/fw.bin && git add fw.bin', 'cp ../dump/new.dat . && git stage -f new.dat', 'cp ../dump/a target/ && git add target/a',
+        'cp ../dump/new.iso . && git add *.iso new.txt', 'cp ../dump/new.iso src && git -C src add new.iso', 'cp ../dump/new.iso . && git add :/new.iso',
+        'cp ../dump/new.iso . && git add --pathspec-from-file=iso.list',
+        // a missing name next to a target that is there
+        'touch new.txt && git add game.iso new.txt', 'touch new.txt && git add new.txt game.iso'];
+      for (const command of blocked) checkResult(runHook(command, { cwd: repo }), 2, REFUSAL);
+      checkResult(runHook('Copy-Item ../dump/new.iso .; git add new.iso', { cwd: repo, tool: 'PowerShell' }), 2, REFUSAL);
+      checkResult(runHook(`cp ../dump/new.iso ${repo} && git --git-dir=${repo}/.git --work-tree=${repo} add new.iso`, { cwd: DEFAULT_CWD }), 2, REFUSAL);
+      const allowed = ['cp ../x/new.md . && git add new.md', 'touch new.txt && git add new.txt notes.md', 'git add missing.txt', 'git add old.iso',
+        // deleted, unchanged and ignored targets next to a missing name stage nothing new
+        'touch new.txt && git add old.iso new.txt', 'touch new.txt && git add olddir new.txt', 'touch new.txt && git add tool.exe new.txt',
+        'touch new.txt && git add kept/x.iso new.txt', "touch new.txt && git add new.txt ':!new.iso'", 'touch new.txt && git add --pathspec-from-file=src.list',
+        'git add -n new.iso'];
+      for (const command of allowed) checkResult(runHook(command, { cwd: repo }), 0);
+      const withoutRe = makeRepo('not-yet-no-re', { files: SOURCES });
+      checkResult(runHook('cp ../dump/new.iso . && git add new.iso', { cwd: withoutRe }), 0);
+    });
+
+    test('git add of a path spelled with ~ is checked like the path it stands for', () => {
+      const repo = makeRepo('tilde', { files: { ...SOURCES, 'fw/img.uf2': 'x', 'game.iso': 'x' }, reFolder: true });
+      const home = path.dirname(repo);
+      const options = { cwd: repo, env: { HOME: home, USERPROFILE: home } };
+      for (const command of ['git add ~/repo/game.iso', 'git add ~/repo/fw', 'cp x.iso ~/repo && git add ~/repo/new.iso']) checkResult(runHook(command, options), 2, REFUSAL);
+      for (const command of ['git add ~/repo/notes.md', 'git add ~/repo/src', 'git add ~/other/notes.md']) checkResult(runHook(command, options), 0);
+    });
+
     test('a commit checks what is staged, whatever put it there (F6-08); a message after -qm is no pathspec (F6-06)', () => {
       const repo = makeRepo('staged', { files: { ...SOURCES, 'a.iso': 'x', 'plain.txt': 'p' }, tracked: ['src/app.ts', 'plain.txt'], reFolder: true, targets: TARGETS });
       checkResult(runHook('git commit -m x', { cwd: repo }), 0);

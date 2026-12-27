@@ -259,19 +259,26 @@ function safeGlobalArgs(globalArgs, toPath) {
   return kept;
 }
 
-// git's messages in English whatever the user's language: gitLines reads the text "did not match any file"
+// git's messages in English whatever the user's language: gitListing reads the text "did not match any file"
 const ENGLISH_GIT_ENV = { LC_ALL: 'C', LANGUAGE: 'C' };
 
-// The text lines of a git run; null when git did not run (time out, no git).
-function gitLines(call, args) {
+// The text lines of a git run, and whether it named a pathspec that matches no file; null when git did not run (time
+// out, no git).
+function gitListing(call, args) {
   const config = ['-c', 'core.quotePath=false', '-c', 'core.fsmonitor=false'];
   const result = call.run('git', [...safeGlobalArgs(call.globalArgs, call.toPath), ...config, ...args],
     { cwd: call.folder, timeout: LISTING_TIMEOUT_MS, env: { ...process.env, ...call.gitEnv, ...ENGLISH_GIT_ENV } });
   if (result.status === null || result.status < 0) return null;
   // a dry run that died (index.lock held, another fatal error) lists nothing, which is not "nothing staged"; an
-  // unmatched pathspec is no failure here, the real command fails on it too
-  if (result.status >= FATAL_STATUS && !/did not match any file/.test(result.stderr)) return null;
-  return result.stdout.split(/\r?\n/).filter(Boolean);
+  // unmatched pathspec is no failure here, the real command fails on it too (pathsOfAdd looks at the name itself)
+  const hasUnmatched = result.status >= FATAL_STATUS && /did not match any file/.test(result.stderr);
+  if (result.status >= FATAL_STATUS && !hasUnmatched) return null;
+  return { lines: result.stdout.split(/\r?\n/).filter(Boolean), hasUnmatched };
+}
+
+function gitLines(call, args) {
+  const listing = gitListing(call, args);
+  return listing === null ? null : listing.lines;
 }
 
 function unquoted(line) {
@@ -303,15 +310,54 @@ function withoutInteractiveFlags(words) {
   });
 }
 
+const isInside = (folder, absolute) => {
+  const relative = path.relative(folder, absolute);
+  return relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
+};
+
+// The file or folder a pathspec word names, as an absolute path; null for an excluding one (:!x, :(exclude)x).
+function pathOfPathspec(word, folder, call) {
+  const magic = /^:(?:\(([^)]*)\)|([/!^]+):?)(.*)$/.exec(word);
+  if (!magic) return path.resolve(folder, call.toPath(word));
+  if (/[!^]/.test(magic[2] || '') || /\bexclude\b/.test(magic[1] || '')) return null;
+  const isFromTop = (magic[2] || '').includes('/') || /\btop\b/.test(magic[1] || '');
+  return path.resolve(isFromTop ? call.top : folder, magic[3]);
+}
+
+// The words of a git add that name nothing yet: an earlier part of the command (cp, curl -o) may write that file
+// before git runs. A name that is there is listed by the dry run, and a deleted one (`removed`) stages nothing new.
+function namesNotThereYet(call, removed) {
+  const dashes = call.rest.indexOf('--');
+  const words = call.rest.filter((word, index) => (dashes >= 0 && index > dashes) || !word.startsWith('-'));
+  const fromFile = pathspecFile(call.rest).present ? pathspecsFromFile(call) || [] : [];
+  // git takes names from the top of a work tree that does not hold the folder it runs in (--work-tree)
+  const folder = isInside(call.top, call.workFolder) ? call.workFolder : call.top;
+  return [...words, ...fromFile].map(word => pathOfPathspec(word, folder, call))
+    .filter(absolute => absolute !== null && !fs.existsSync(absolute) && !removed.some(gone => isInside(absolute, gone)));
+}
+
+// ~/repo/x as the path the shell gives git, when it lies in the repo (git stops at a path outside it).
+function withoutTilde(word, call) {
+  if (!/^~(?:[\\/]|$)/.test(word)) return word;
+  const absolute = path.resolve(call.toPath(word));
+  return isInside(call.top, absolute) ? absolute : word;
+}
+
 // The paths git add would take, relative to the repo top: git add --dry-run with the same flags and pathspecs (it
-// honors .gitignore, -A, -u, -f). An interactive add (-p, -i, -e) may stage any tracked change: listed as -u.
+// honors .gitignore, -A, -u, -f). An interactive add (-p, -i, -e) may stage any tracked change: listed as -u. One name
+// that matches nothing ends the dry run before it lists the others: it runs again without that name, which is checked
+// as it is written.
 function pathsOfAdd(call) {
   const interactive = call.rest.some(isInteractiveFlag);
-  const flags = interactive ? ['-u', ...withoutInteractiveFlags(call.rest)] : call.rest;
-  const lines = gitLines(call, ['add', '--dry-run', ...flags]);
+  const flags = (interactive ? ['-u', ...withoutInteractiveFlags(call.rest)] : call.rest).map(word => withoutTilde(word, call));
+  const first = gitListing(call, ['add', '--dry-run', ...flags]);
+  if (first === null) return null;
+  const lines = first.hasUnmatched ? gitLines(call, ['add', '--dry-run', '--ignore-missing', ...flags]) : first.lines;
   if (lines === null) return null;
   // a "remove" line is a deletion: it takes nothing new into the repo
-  return { fromGit: lines.map(line => /^add (.*)$/.exec(line)).filter(Boolean).map(match => unquoted(match[1])), fromWords: [] };
+  const named = action => lines.filter(line => line.startsWith(`${action} `)).map(line => unquoted(line.slice(action.length + 1)));
+  const removed = first.hasUnmatched ? named('remove').map(name => path.resolve(call.top, name)) : [];
+  return { fromGit: named('add'), fromWords: first.hasUnmatched ? namesNotThereYet(call, removed) : [] };
 }
 
 // git mv: the words (relative to the folder) and each possible destination of a "Renaming <a> to <b>" line, which
@@ -482,7 +528,7 @@ function check(call) {
   const what = `git ${call.subcommand}`;
   const fileFlags = call.subcommand === 'add' || call.subcommand === 'stage' || call.subcommand === 'commit' ? pathspecFile(call.rest) : null;
   if (call.inputUnknown || (fileFlags && fileFlags.readsInput)) return listingFailure(what);
-  const listed = pathsOf({ ...call, toPath, gitEnv: places.env });
+  const listed = pathsOf({ ...call, toPath, gitEnv: places.env, top, workFolder: folder });
   if (listed === null) return listingFailure(what);
   // git prints names from the repo top; the words of the command are relative to its folder
   const absolutes = [...listed.fromGit.map(name => path.resolve(top, name)), ...listed.fromWords.map(name => path.resolve(folder, name))];

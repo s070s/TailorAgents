@@ -1771,6 +1771,9 @@
   { "tool": "Bash", "command": "git mv rom.sfc rom2.sfc", "expect": 0, "cwd": "@@TEMP_WIN@@" },
   { "tool": "Bash", "command": "git commit -am \"update\"", "expect": 0, "cwd": "@@TEMP_WIN@@" },
   { "tool": "PowerShell", "command": "git add game.iso", "expect": 0, "cwd": "@@TEMP_WIN@@" },
+  { "tool": "Bash", "command": "cp ../dump/new.iso . && git add new.iso", "expect": 0, "cwd": "@@TEMP_WIN@@" },
+  { "tool": "Bash", "command": "touch new.txt && git add new.txt game.iso", "expect": 0, "cwd": "@@TEMP_WIN@@" },
+  { "tool": "Bash", "command": "curl -o fw.bin https://example.com/fw.bin && git add fw.bin && git stash", "expect": 2, "cwd": "@@TEMP_WIN@@", "reason": "never stash changes you did not make" },
 
   { "tool": "Bash", "command": "git commit -m \"fix \\`lex\\` bug\" && git stash", "expect": 2, "reason": "never stash changes you did not make" },
   { "tool": "Bash", "command": "echo \"a \\$(b\" ; git push --force origin main", "expect": "ask", "reason": "git push" },
