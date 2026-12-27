@@ -329,4 +329,13 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.doesNotMatch(text, /Freed objects are not `null`/);
     assert.match(text, /\| `x == null` to test a freed object \| `is_instance_valid\(x\)` \|[^\n]*also true in Godot 4/);
   });
+
+  test('tech-guides: c-cpp.md knows the MSVC versions of strcpy_s, the platforms of ThreadSanitizer and the linker defaults that /DEBUG changes', () => {
+    const lines = readGuide(path.join('low-level', 'c-cpp.md')).split('\n');
+    const annexK = lines.find(line => line.startsWith('- Annex K functions'));
+    assert.doesNotMatch(annexK, /exist only if/);
+    assert.match(annexK, /`__STDC_WANT_LIB_EXT1__`[^\n]*MSVC has its own versions without the macro/);
+    assert.match(lines.find(line => line.startsWith('- ThreadSanitizer:')), /not for Windows targets[^\n]*WSL/);
+    assert.match(lines.find(line => line.startsWith('- Profile a release build')), /`\/DEBUG \/OPT:REF \/OPT:ICF \/INCREMENTAL:NO`/);
+  });
 });

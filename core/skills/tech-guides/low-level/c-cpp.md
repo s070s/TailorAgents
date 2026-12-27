@@ -18,7 +18,7 @@ Applies to: C17/C23 and C++20/23 (cppreference); GCC and Clang current documenta
 - A data race (unsynchronized conflicting accesses, one a write) is UB; see [concurrency](../cross-cutting/concurrency.md) for locking design. [cppreference UB][cppreference-ub]
 - `gets` was removed in C11 because it cannot bound its input; use `fgets` with the buffer size. [gets][gets]
 - `strcpy` has UB when the destination is too small, the source is not terminated, or the buffers overlap; the destination needs `strlen(src) + 1` bytes. [strcpy][strcpy]
-- Annex K functions (`strcpy_s`, `gets_s`) exist only if the implementation defines `__STDC_LIB_EXT1__`; do not assume them. [strcpy][strcpy]
+- Annex K functions (`strcpy_s`, `gets_s`): the standard guarantees them only if the implementation defines `__STDC_LIB_EXT1__` and the code defines `__STDC_WANT_LIB_EXT1__` to 1; portable code cannot rely on them. MSVC has its own versions without the macro, so do not guard MSVC-only code with it. [strcpy][strcpy], [MSVC strcpy_s](https://learn.microsoft.com/en-us/cpp/c-runtime-library/reference/strcpy-s-wcscpy-s-mbscpy-s)
 - A class that needs a user-defined destructor, copy constructor or copy assignment almost certainly needs all three (rule of three). [rule of three/five/zero][rule-of-three-five-zero]
 - Declaring a destructor, copy constructor or copy assignment (even `= default`) suppresses the implicit move operations; declare all five or none (rule of five). [rule of three/five/zero][rule-of-three-five-zero]
 - Classes that do not manage a resource declare none of the five special members and hold members that own their resources (rule of zero); a polymorphic base declares `virtual ~Base() = default;` and defaults the other four. [rule of three/five/zero][rule-of-three-five-zero]
@@ -36,7 +36,7 @@ Applies to: C17/C23 and C++20/23 (cppreference); GCC and Clang current documenta
 
 ## Performance
 - Build the version you measure with optimization on; debug information does not change optimization (`-g` with `-O`, MSVC `/Zi`). [GCC debugging options][gcc-debugging-options]
-- Profile a release build with debug info: GCC/Clang `-O2 -g`; MSVC `/O2 /Zi` plus linker `/DEBUG` so symbols resolve. [GCC debugging options][gcc-debugging-options]
+- Profile a release build with debug info: GCC/Clang `-O2 -g`; MSVC `/O2 /Zi` plus linker `/DEBUG /OPT:REF /OPT:ICF /INCREMENTAL:NO`, because `/DEBUG` alone keeps unreferenced and identical functions and links incrementally, unlike the release build. [GCC debugging options][gcc-debugging-options], [/DEBUG](https://learn.microsoft.com/en-us/cpp/build/reference/debug-generate-debug-info)
 - MSVC `/Zi` puts symbols in a PDB and does not affect optimizations; `/ZI` (Edit and Continue) disables most optimizations. [/Z7, /Zi, /ZI](https://learn.microsoft.com/en-us/cpp/build/reference/z7-zi-zi-debug-information-format)
 - Sanitizer builds are for testing, not for benchmarking: ASan slows about 2x, TSan about 5-15x. [ASan][asan], [TSan][tsan]
 - `std::make_shared` does one allocation for object and control block; constructing from a raw pointer needs two. [shared_ptr][shared-ptr]
@@ -101,7 +101,7 @@ Applies to: C17/C23 and C++20/23 (cppreference); GCC and Clang current documenta
 - AddressSanitizer: compile and link with `-fsanitize=address -O1 -g -fno-omit-frame-pointer`; catches heap/stack/global overflow, use after free/return/scope, double free. [ASan][asan]
 - MSVC AddressSanitizer: `cl /fsanitize=address /Zi`. [MSVC ASan][msvc-asan]
 - UndefinedBehaviorSanitizer: `-fsanitize=undefined`; add `-fno-sanitize-recover=...` to stop at the first report; `unsigned-integer-overflow` is not in the group. [UBSan][ubsan]
-- ThreadSanitizer: `-fsanitize=thread -O1 -g`, in its own build. [TSan][tsan]
+- ThreadSanitizer: `-fsanitize=thread -O1 -g`, in its own build; for Linux, macOS, FreeBSD, NetBSD and Android, not for Windows targets: there run the portable part under WSL or on Linux. [TSan][tsan]
 - Static analysis, Clang: `clang-tidy` with `-checks=` (families `bugprone-`, `cppcoreguidelines-`, `clang-analyzer-`, `performance-`) and `--warnings-as-errors`. [clang-tidy](https://clang.llvm.org/extra/clang-tidy/)
 - Static analysis, MSVC: `/analyze` (use `/analyze:ruleset` to choose rules, `/analyze:external-` to skip external headers). [/analyze](https://learn.microsoft.com/en-us/cpp/build/reference/analyze-code-analysis)
 - Run the sanitizer builds over the unit tests; see [testing](../cross-cutting/testing.md).
