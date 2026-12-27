@@ -128,4 +128,9 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.doesNotMatch(text, /doubles with `autospec`\/`spec`|without `spec`\/`autospec`/);
     assert.match(text, /`spec` alone checks only attribute names, not call arguments/);
   });
+
+  test('tech-guides: the rebuild recipe of sqlite.md turns foreign keys on again after the commit', () => {
+    const recipe = readGuide(path.join('databases', 'sqlite.md')).split('\n- ').find(bullet => bullet.includes('12-step rebuild')).replace(/\s+/g, ' ');
+    assert.match(recipe, /`foreign_keys=OFF`, transaction.*`foreign_key_check`, commit, then `foreign_keys=ON`/);
+  });
 });

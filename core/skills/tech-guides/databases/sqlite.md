@@ -28,8 +28,10 @@ Applies to: SQLite 3.37+ (STRICT tables; the guide targets 3.4x releases, EF Cor
 - `BEGIN` does not nest; use `SAVEPOINT`/`RELEASE` for nested units of work. [Transactions][transactions]
 - A write transaction that started as a read (`DEFERRED`, the default) fails with `SQLITE_BUSY` when upgrading if another connection wrote meanwhile; use `BEGIN
   IMMEDIATE` for transactions that will write. [Isolation][isolation]
-- Schema changes beyond rename, add column and (restricted) drop column use the 12-step rebuild: `foreign_keys=OFF`, transaction, create new table, copy, drop old,
-  rename new, recreate indexes/views/triggers, `foreign_key_check`, commit. [ALTER TABLE][alter-table]
+- Schema changes beyond rename, add column, (restricted) drop column and (3.53+) `NOT NULL` use the 12-step rebuild: `foreign_keys=OFF`, transaction, create new
+  table, copy, drop old, rename new, recreate indexes/views/triggers, `foreign_key_check`, commit, then `foreign_keys=ON` again if it was on (after a rollback too);
+  without that last step the connection goes on unchecked. [ALTER TABLE][alter-table]
+- SQLite 3.53+ sets or drops `NOT NULL` directly: `ALTER TABLE t ALTER COLUMN c SET NOT NULL` / `DROP NOT NULL`. [ALTER TABLE][alter-table]
 - `ADD COLUMN` cannot add `PRIMARY KEY`/`UNIQUE`, a non-constant default, or `NOT NULL` without a non-NULL default; `DROP COLUMN` fails for indexed, keyed, or
   referenced columns. [ALTER TABLE][alter-table]
 
