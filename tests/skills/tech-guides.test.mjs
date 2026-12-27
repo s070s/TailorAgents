@@ -320,7 +320,7 @@ describeEachClient(ALL_CLIENTS, target => {
     const invalidCall = text.split('\n').find(line => line.startsWith('| ') && line.includes('"Invalid hook call"'));
     assert.match(invalidCall, /outside a component[^\n]*`react-dom` versions[^\n]*more than one copy of React[^\n]*`npm ls react`[^\n]*invalid-hook-call-warning/);
     assert.doesNotMatch(text, /mismatches that React does not patch/);
-    assert.match(text, /- A text or element mismatch[^\n]*again on the client[^\n]*attribute differences[^\n]*not patched/);
+    assert.match(text, /- A text or element mismatch[^\n]*again on the client[^\n]*react-18-upgrade-guide[^\n]*attribute differences[^\n]*not patched[^\n]*\[hydrateroot\]/);
     assert.match(text, /- Architecture: keep state as local as it can be[^\n]*\[memo\]\[memo\]/);
   });
 
