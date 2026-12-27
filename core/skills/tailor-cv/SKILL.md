@@ -78,6 +78,10 @@ straight on.
 
 ## 7. Build the CV files
 File names: `<First Last> - CV - <Company>.docx` and `.pdf` in the save folder.
+Before the first write, look in the save folder for the four names of this step and step 9. When one is there from
+an earlier run, or is the master itself, never write over it, it may be the sent version with hand edits: name the CV
+`<First Last> - CV - <Company> - <Role>`, and when one of the four is still taken, end all four names with the same
+free number (` (2)`). Only files this run made are replaced. Name the kept files in the report.
 {{agents:tailor-cv-docx-edit}}
 - `.pdf` master: first `convert.ps1` it to `.docx` (below), convert that back to a PDF in the scratch folder and
   compare its pages with the master's. Looser spacing or a changed page break: set the paragraph spacing back to the
@@ -97,7 +101,7 @@ File names: `<First Last> - CV - <Company>.docx` and `.pdf` in the save folder.
 - No removed personal detail is left (header, footer, document properties: author is fine, nothing else personal).
 
 ## 9. Job document (private, not for the employer)
-`PRIVATE - <Company> - <Role> - job notes.docx` and `.pdf` in the save folder, {{agents:tailor-cv-job-notes}}. Contents as reference.md "Job document": the employer's problem and pitch, the requirement map,
+`PRIVATE - <Company> - <Role> - job notes.docx` and `.pdf` in the save folder (a taken name: step 7), {{agents:tailor-cv-job-notes}}. Contents as reference.md "Job document": the employer's problem and pitch, the requirement map,
 red flags with interview answers, cover letter, recruiter messages, keyword coverage, changes against the master.
 
 ## 10. Report
@@ -105,7 +109,8 @@ The four file paths (full; not the scratch folder), the match count (strong / pa
 and one line: read "Changes against the master" in the job notes before sending the CV.
 
 ## Done checklist
-- [ ] Posting, master path and save folder came from the user; master file unchanged
+- [ ] Posting, master path and save folder came from the user; master file unchanged; no file of an
+      earlier run written over
 - [ ] Every requirement in the map has a CV location or is marked missing; questions asked in one message, answers used
 - [ ] Sections, order and headings as in the master; page count at most the master's; personal details trimmed as step 6
 - [ ] CV `.docx` + `.pdf` and job notes `.docx` + `.pdf` saved; every PDF page looked at; keywords found by `pdftotext`
