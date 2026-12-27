@@ -471,6 +471,33 @@ describeEachClient(ALL_CLIENTS, target => {
     }
   });
 
+  claudeRenderTest('heading-outline reads a heading by its label and picture texts, and calls it empty only without any', async (t) => {
+    const root = makeFolder('heading-site');
+    const picture = 'src="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%2240%22 height=%2240%22/%3E" width="40" height="40"';
+    const svg = (inner) => `<svg width="40" height="40">${inner}<rect width="40" height="40"/></svg>`;
+    const pages = {
+      alt: `<h1><img alt="Clinic" ${picture}></h1>`, label: `<h1 aria-label="Clinic"><img alt="" ${picture}></h1>`, 'label-inside': `<h1><a href="/" aria-label="Clinic">${svg('')}</a></h1>`,
+      'labelled-by': `<h1 aria-labelledby="part-a part-b">${svg('')}</h1><p id="part-a">Clinic</p><p id="part-b">Athens</p>`, 'svg-title': `<h1>${svg('<title>Clinic</title>')}</h1>`,
+      'no-alt': `<h1><img alt="" ${picture}></h1>`, 'svg-style': `<h1>${svg('<style>rect{fill:red}</style>')}</h1>`,
+      skips: `<h1><img alt="Clinic" ${picture}>Athens</h1><h3><img alt="Opening hours" ${picture}></h3>`,
+    };
+    for (const [name, body] of Object.entries(pages)) fs.writeFileSync(path.join(root, `${name}.html`), plainPage(body).replace('<!doctype html>', '<!doctype html><html lang="en">'));
+    const server = await startServeStatic(root);
+    try {
+      const result = auditScript('heading-outline.mjs', '--base', server.base, '--paths', Object.keys(pages).map((name) => `/${name}`).join(','), '--show-all');
+      if (noBrowserHere(result)) return t.skip('no playwright-core or Chrome here');
+      assert.equal(result.status, 0, result.stdout + result.stderr);
+      assert.deepEqual(result.stdout.trim().split(/\r?\n/), [
+        '/alt  ok', '   h1 Clinic', '/label  ok', '   h1 Clinic', '/label-inside  ok', '   h1 Clinic', '/labelled-by  ok', '   h1 Clinic Athens', '/svg-title  ok', '   h1 Clinic',
+        '/no-alt  PROBLEMS: empty h1', '   h1 ', '/svg-style  PROBLEMS: empty h1', '   h1 ',
+        '/skips  PROBLEMS: skips h1 → h3 at "Opening hours"', '   h1 Clinic Athens', '       h3 Opening hours',
+        'pages 8; checked 8; with heading problems 3',
+      ]);
+    } finally {
+      server.stop();
+    }
+  });
+
   // R4-SKWEB-01: each of these changes used to print "same"; the clean page holds what must not differ between two hosts.
   test('page-compare reports changed links, backgrounds, ::before, opacity, srcset, borders, heights, pictures and scroll-in text, and keeps an equal page equal', async (t) => {
     const picture = (color) => `<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"><rect width="40" height="40" fill="${color}"/></svg>`;

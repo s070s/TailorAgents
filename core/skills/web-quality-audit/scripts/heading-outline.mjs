@@ -1,5 +1,5 @@
-// Heading outline check per page: exactly one visible <h1>, no skipped levels (h2 → h4), no empty headings, plus
-// the page title and <html lang>. Prints only pages with problems (or every outline with --show-all).
+// Heading outline check per page: exactly one visible <h1>, no skipped levels (h2 → h4), no empty headings (a label or the alt text
+// of a picture counts as text), plus the page title and <html lang>. Prints only pages with problems (or every outline with --show-all).
 // Usage: node heading-outline.mjs --base <url> [--sitemap <url|file>] [--prefixes /el,/en] [--paths /a,/b]
 //        [--width 1280] [--show-all] [--json <file>] [--allow-hosts cdn.example.com]
 // Loads pages GET-only from their own host and the --allow-hosts, with no trackers. Exit 0 = every page checked (problems or
@@ -15,9 +15,21 @@ const paths = await pagePaths(options, base);
 
 function readOutline() {
   const visible = (element) => { const rect = element.getBoundingClientRect(); const style = getComputedStyle(element); return rect.width > 0 && rect.height > 0 && style.visibility !== "hidden" && !element.closest("[hidden],[aria-hidden='true']"); };
+  // The name a screen reader reads: a label, else the text with the alt texts of the pictures in it.
+  const nameOf = (node) => {
+    if (node.nodeType === Node.TEXT_NODE) return node.textContent;
+    if (node.nodeType !== Node.ELEMENT_NODE || /^(script|style)$/i.test(node.tagName)) return "";
+    const label = node.getAttribute("aria-label");
+    if (label?.trim()) return ` ${label} `;
+    return node.tagName === "IMG" ? ` ${node.alt} ` : [...node.childNodes].map(nameOf).join("");
+  };
+  const headingName = (element) => {
+    const labels = (element.getAttribute("aria-labelledby") ?? "").split(/\s+/).map((id) => document.getElementById(id)).filter(Boolean);
+    return [labels.map(nameOf).join(" "), nameOf(element)].map((name) => name.replace(/\s+/g, " ").trim()).find(Boolean) ?? "";
+  };
   const headings = [...document.querySelectorAll("h1,h2,h3,h4,h5,h6,[role='heading']")].map((element) => ({
     level: Number(element.getAttribute("aria-level") ?? (/^H[1-6]$/.test(element.tagName) ? element.tagName.slice(1) : 2)), // ARIA default level is 2
-    text: element.textContent.replace(/\s+/g, " ").trim().slice(0, 60),
+    text: headingName(element).slice(0, 60),
     visible: visible(element),
   }));
   return { title: document.title, lang: document.documentElement.lang, headings };
