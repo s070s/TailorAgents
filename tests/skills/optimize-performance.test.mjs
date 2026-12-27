@@ -554,6 +554,63 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.match(analyzer, /-Severity ParseError,Warning,Error /);
   });
 
+  test('plan: a packages folder is project code, unless NuGet filled it', () => {
+    const monorepo = runPlan(project('monorepo', { 'packages/api/pyproject.toml': '[project]\nname = "api"\n', 'packages/web/package.json': '{}' }));
+    stackBlock(monorepo, 'Python in packages/api (pyproject.toml)');
+    stackBlock(monorepo, 'Node.js, TypeScript, JavaScript in packages/web (package.json)');
+    const nuget = project('nuget', { 'packages/jQuery.3.7.1/jQuery.3.7.1.nupkg': '', 'packages/jQuery.3.7.1/Tools/install.ps1': '', 'packages/repositories.config': '' });
+    assert.match(runPlan(nuget), /plan: no known stack/);
+  });
+
+  test('plan: in a workspace root, node --test says which packages it does not test', () => {
+    const programs = programFolder('workspace-bin', ['node']);
+    const vitest = JSON.stringify({ devDependencies: { vitest: '^3.0.0' } });
+    const note = 'does not run the tests of packages/web (vitest): run the plan for those folders too';
+    for (const [name, files] of [
+      ['npm', { 'package.json': JSON.stringify({ workspaces: ['packages/*'] }) }],
+      ['pnpm', { 'package.json': '{}', 'pnpm-workspace.yaml': 'packages:\n  - packages/*\n' }],
+    ]) {
+      const node = stackBlock(runPlan(project(`workspace-${name}`, { ...files, 'packages/web/package.json': vitest, 'packages/lib/package.json': '{}' }), programs), 'Node.js');
+      assert.deepEqual(roleLines(node, 'tests'), [`tests     ready    node --test  (${note})`]);
+      assert.ok(roleLines(node, 'coverage')[0].endsWith(`node --test --experimental-test-coverage  (${note})`), node);
+    }
+    const ownTests = project('workspace-node-test', { 'package.json': JSON.stringify({ workspaces: ['packages/*'] }), 'packages/lib/package.json': '{}' });
+    assert.deepEqual(roleLines(stackBlock(runPlan(ownTests, programs), 'Node.js'), 'tests'), ['tests     ready    node --test']);
+  });
+
+  test('plan: an unknown option or a second folder prints the usage and exits 1', () => {
+    const projectDir = project('arguments', { 'package.json': '{}' });
+    for (const [planArguments, problem] of [
+      [['--role', 'tests', projectDir], 'unknown option --role'],
+      [[projectDir, '-r', 'tests'], 'unknown option -r'],
+      [[projectDir, 'tests'], 'one project folder only, not also tests'],
+    ]) {
+      const result = runPlanWith(planArguments);
+      assert.equal(result.status, 1, result.stdout);
+      assert.equal(result.stdout, `plan: ${problem}\nusage: node plan.mjs [project folder] [--roles tests,analyze]\n`);
+    }
+  });
+
+  test('plan: with a space in the temp folder the notes name the right files, and the secret scan stays one word', () => {
+    const spacedTemp = path.join(testDir, 'scan temp');
+    fs.mkdirSync(spacedTemp, { recursive: true });
+    const programs = programFolder('scan-bin', ['trufflehog', 'python']);
+    const env = { ...planEnvironment(programs), TEMP: spacedTemp, TMP: spacedTemp, TMPDIR: spacedTemp };
+    const result = spawnSync(process.execPath, [PLAN, project('scan', { 'setup.py': '' })], { encoding: 'utf8', env, timeout: RUN_TIMEOUT_MS });
+    assert.equal(result.status, 0, result.stderr);
+    const perfDir = path.join(spacedTemp, target.tempName, 'perf').split(path.sep).join('/');
+    assert.ok(result.stdout.includes(`errors: "${perfDir}/trufflehog.log"; run it as one word in single quotes, heavy.mjs -- '<this command>')`), result.stdout);
+    assert.ok(result.stdout.includes(`python -m pstats "${perfDir}/profile.pstats", then sort`), result.stdout);
+    const command = /^ {2}secrets {3}ready {4}(trufflehog .*?) {2}\(/m.exec(result.stdout)[1];
+    assert.ok(command.endsWith(` > "${perfDir}/trufflehog.jsonl" 2> "${perfDir}/trufflehog.log"`), command);
+    if (process.platform !== 'win32') {
+      const word = spawnSync(`printf '[%s]' '${command}'`, { shell: true, encoding: 'utf8' });
+      assert.equal(word.stdout, `[${command}]`, 'a shell passes the command on as one unchanged word');
+    }
+    const skill = fs.readFileSync(path.join(SKILLS_DIR, 'security-audit', 'SKILL.md'), 'utf8');
+    assert.ok(skill.includes("`heavy.mjs -- '<command>'`"), 'security-audit gives the same form');
+  });
+
   test('the Lighthouse skill pins the version the inventory names', () => {
     const inventory = JSON.parse(fs.readFileSync(path.join(SKILLS_DIR, 'fresh-pc-setup', 'inventory.json'), 'utf8'));
     const inventoryVersion = /lighthouse@(\d+\.\d+\.\d+)/.exec(inventory.tools.find(item => item.id === 'lighthouse').reason)[1];

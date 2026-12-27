@@ -22,5 +22,5 @@ Every build, test and tool run below is a heavy job: `node {{agents:config-dir}}
    could not run.
 
 Rules: scan only the user's own project; the output of a scanner that may hold a secret (trufflehog) goes to a file
-inside the command (the plan prints it so, run as one quoted word: `heavy.mjs -- "<command>"`), so heavy.mjs never
+inside the command (the plan prints it so, run as one quoted word: `heavy.mjs -- '<command>'`), so heavy.mjs never
 shows it; it is not read, only counted (`jq -s length`) and mapped to file and line.

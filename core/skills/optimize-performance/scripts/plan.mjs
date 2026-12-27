@@ -4,9 +4,9 @@
 // install them. Options of a role that do different jobs carry a "kind" in stacks.json (types, lint, format): each kind
 // gets its first ready tool, or every tool of it that the project declares. Usage:
 //   node plan.mjs [project folder] [--roles tests,analyze]
-// --roles prints only those roles (names as in stacks.json), anywhere in the arguments; the folder is the first
-// argument that is not a flag and defaults to '.'.
-// Exit code: 0, or 1 when the folder does not exist or a role is unknown.
+// --roles prints only those roles (names as in stacks.json), anywhere in the arguments; the folder is the one other
+// argument and defaults to '.'.
+// Exit code: 0, or 1 when the folder does not exist, a role or an option is unknown, or a second folder is given.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -24,13 +24,14 @@ const STACKS_PATH = path.join(SKILL_DIR, 'stacks.json');
 const INVENTORY_PATH = path.join(SKILLS_DIR, 'fresh-pc-setup', 'inventory.json');
 const SETUP_PATH = path.join(SKILLS_DIR, 'fresh-pc-setup', 'scripts', 'setup.ps1');
 const GUIDES_DIR = path.join(SKILLS_DIR, 'tech-guides');
+const USAGE_TEXT = 'usage: node plan.mjs [project folder] [--roles tests,analyze]';
 // Markers deeper than this are a vendored or sample project, not the app.
 const MAX_MARKER_DEPTH = 3;
 // Dependency, build, cache and generated-report folders: their files never mark a stack.
 const SKIPPED_FOLDERS = new Set([
   'node_modules', '.git', '.venv', 'venv', 'bin', 'obj', 'target', 'build', 'dist', 'out', '.next', 'Library', 'Temp',
   '.godot', 'coverage', 'htmlcov', '_build', 'site', '__pycache__', '.tox', '.pytest_cache', '.mypy_cache', 'vendor',
-  'third_party', 'packages', '.vs', '.idea',
+  'third_party', '.vs', '.idea',
 ]);
 const NODE_BIN_FOLDER = path.join('node_modules', '.bin');
 const LOCAL_BIN_FOLDERS = [NODE_BIN_FOLDER, path.join('.venv', 'Scripts'), path.join('.venv', 'bin')];
@@ -90,6 +91,18 @@ function nameMatches(pattern, name) {
   return new RegExp(`^${expression}$`, 'i').test(name);
 }
 
+// A packages folder that NuGet filled: packages/<id>.<version>/ with the .nupkg file in it. In a JavaScript monorepo a
+// folder of that name holds the project's own code.
+function isNugetFolder(folder) {
+  if (path.basename(folder) !== 'packages') return false;
+  try {
+    return fs.readdirSync(folder, { withFileTypes: true })
+      .some(entry => entry.isDirectory() && fs.readdirSync(path.join(folder, entry.name)).some(name => /\.nupkg$/i.test(name)));
+  } catch {
+    return false;
+  }
+}
+
 // Every file under the project, as paths relative to it with forward slashes, down to MAX_MARKER_DEPTH folders.
 // Symbolic links are not followed, so a link loop cannot recurse.
 function projectFiles(projectDir) {
@@ -104,7 +117,7 @@ function projectFiles(projectDir) {
     for (const entry of entries) {
       const fullPath = path.join(directory, entry.name);
       if (entry.isFile()) found.push(path.relative(projectDir, fullPath).split(path.sep).join('/'));
-      else if (entry.isDirectory() && depth < MAX_MARKER_DEPTH && !SKIPPED_FOLDERS.has(entry.name)) visit(fullPath, depth + 1);
+      else if (entry.isDirectory() && depth < MAX_MARKER_DEPTH && !SKIPPED_FOLDERS.has(entry.name) && !isNugetFolder(fullPath)) visit(fullPath, depth + 1);
     }
   };
   visit(projectDir, 0);
@@ -433,10 +446,11 @@ function declaredTool(option, context) {
 }
 
 // A perf folder with a space (a user name with one) is quoted as a whole argument (-o "C:/A B/x.json",
-// "--dir=C:/A B/prof"), which pwsh and Git Bash read alike; an argument already in quotes is left as it is.
+// "--dir=C:/A B/prof"), which pwsh and Git Bash read alike; an argument already in quotes is left as it is, and the
+// punctuation after a path in a note stays outside the quotes.
 function placeholdersFilled(text, context) {
   const withTemp = /\s/.test(PERF_DIR)
-    ? text.replace(/(^|\s)([^\s"]*<temp>[^\s"]*)(?=\s|$)/g, (match, space, argument) => `${space}"${argument}"`)
+    ? text.replace(/(^|\s)([^\s"]*<temp>[^\s"]*?)(?=[;,.)]*(?:\s|$))/g, (match, space, argument) => `${space}"${argument}"`)
     : text;
   return withTemp.replace(/<temp>/g, PERF_DIR).replace(/<Unity\.exe>/g, context.unityEditor || '<Unity.exe>');
 }
@@ -463,8 +477,19 @@ function programsReachable(text, option, context) {
   return reachable;
 }
 
+// For a fallback such as node --test in a workspace root: the packages whose declared runner it stands in for, since it
+// finds none of their tests and still passes.
+function uncoveredMembers(option, context) {
+  const uncovered = context.members.flatMap(({ folder, declared }) => {
+    const runner = (option.unless || []).find(name => declared.has(normalizeName(name)));
+    return runner ? [`${folder} (${runner})`] : [];
+  });
+  return uncovered.length > 0 ? `does not run the tests of ${uncovered.join(', ')}: run the plan for those folders too` : '';
+}
+
 function commandText(option, context) {
-  const [command, note] = [option.run, option.note || ''].map(text => placeholdersFilled(programsReachable(text, option, context), context));
+  const [command, ownNote] = [option.run, option.note || ''].map(text => placeholdersFilled(programsReachable(text, option, context), context));
+  const note = [ownNote, uncoveredMembers(option, context)].filter(Boolean).join('; ');
   return note ? `${command}  (${note})` : command;
 }
 
@@ -485,12 +510,22 @@ function recordInstall(toolId, context, installs) {
   return (free ? installs.install : installs.ask).add(host.id);
 }
 
-function packageScripts(stackDir) {
+function packageManifest(stackDir) {
   try {
-    return Object.keys(readJson(path.join(stackDir, 'package.json'))?.scripts || {});
+    return readJson(path.join(stackDir, 'package.json')) || {};
   } catch {
-    return [];
+    return {};
   }
+}
+
+// The other packages in the folder of a workspace root (npm, Yarn or pnpm) with what each declares; empty elsewhere,
+// where a package.json further down is another project.
+function workspaceMembers(folder, manifest, shared) {
+  if (!manifest.workspaces && !fs.existsSync(path.join(shared.projectDir, folder, 'pnpm-workspace.yaml'))) return [];
+  const prefix = folder === '.' ? '' : `${folder}/`;
+  return shared.files
+    .filter(file => file.startsWith(prefix) && file.slice(prefix.length).endsWith('/package.json'))
+    .map(file => ({ folder: path.posix.dirname(file), declared: new Set(declaredNames('package.json', readText(path.join(shared.projectDir, file)))) }));
 }
 
 // The option to propose when none is ready: the first one that applies and lacks only programs, else the
@@ -554,11 +589,13 @@ function printStack(entry, roles, shared, installs) {
   const binFolders = [...LOCAL_BIN_FOLDERS.map(local => path.join(stackDir, local)), ...pathFolders];
   const declared = declaredDependencies(stack, shared.projectDir, shared.files, folder);
   const unity = stack.id === 'unity' ? unityEditor(stackDir) : null;
-  const context = { ...shared, folder, stackDir, binFolders, declared, unityEditor: unity };
+  const manifest = stack.id === 'node' ? packageManifest(stackDir) : {};
+  const members = stack.id === 'node' ? workspaceMembers(folder, manifest, shared) : [];
+  const context = { ...shared, folder, stackDir, binFolders, declared, members, unityEditor: unity };
   console.log(`\n${stack.name} in ${folder} (${marker})`);
   if (folder !== '.') console.log(`  run its commands in: ${folder}`);
   if (stack.guides.length > 0) console.log(`  guides: ${stack.guides.map(guide => path.join(GUIDES_DIR, guide)).join(', ')}`);
-  const scripts = stack.id === 'node' ? packageScripts(stackDir) : [];
+  const scripts = Object.keys(manifest.scripts || {});
   if (scripts.length > 0) console.log(`  package.json scripts (the project's own come first): ${scripts.join(', ')}`);
   for (const role of roles) {
     const options = stack.options[role] || [];
@@ -578,7 +615,8 @@ function printInstalls(installs) {
   for (const [tool, reason] of installs.byHand) console.log(`by hand: ${tool}: ${reason}`);
 }
 
-// The folder (first non-flag argument) and the --roles list (--roles a,b or --roles=a,b), or null for all roles.
+// The folder and the --roles list (--roles a,b or --roles=a,b), or null for all roles; "problem" names an argument that is
+// neither, since a plan for the wrong folder looks like a valid one.
 function parseArguments(argv) {
   const parsed = { folder: '.', roles: null };
   let folderGiven = false;
@@ -586,7 +624,9 @@ function parseArguments(argv) {
     const argument = argv[index];
     if (argument === '--roles') parsed.roles = (argv[++index] || '').split(',');
     else if (argument.startsWith('--roles=')) parsed.roles = argument.slice('--roles='.length).split(',');
-    else if (!argument.startsWith('--') && !folderGiven) {
+    else if (argument.startsWith('-')) return { problem: `unknown option ${argument}` };
+    else if (folderGiven) return { problem: `one project folder only, not also ${argument}` };
+    else {
       parsed.folder = argument;
       folderGiven = true;
     }
@@ -595,7 +635,11 @@ function parseArguments(argv) {
 }
 
 function main() {
-  const { folder, roles: requestedRoles } = parseArguments(process.argv.slice(2));
+  const { folder, roles: requestedRoles, problem } = parseArguments(process.argv.slice(2));
+  if (problem) {
+    console.log(`plan: ${problem}\n${USAGE_TEXT}`);
+    return 1;
+  }
   const projectDir = path.resolve(folder);
   if (!fs.existsSync(projectDir) || !fs.statSync(projectDir).isDirectory()) {
     console.log(`plan: no folder ${projectDir}`);
