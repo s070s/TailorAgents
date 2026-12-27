@@ -108,7 +108,7 @@ When everything is merged and pushed:
 - `node "{{agents:skills-dir}}/parallel-helpers/scripts/worktree.mjs" remove --repo <repo> --name <wt-folder> --branch <branch>`
   per helper: unlinks every junction and link inside it (node_modules at any depth), removes the worktree, deletes
   the branch only if merged. It removes only a linked worktree that `git worktree list` names for `--repo`; it
-  refuses (exit 1, JSON `reason`, nothing deleted) the main checkout, any unlisted folder, a locked worktree (the
+  refuses (exit 1, JSON `reason`, no file deleted) the main checkout, any unlisted folder, a locked worktree (the
   user checks why and runs `git worktree unlock`), one with another worktree inside (remove that first), a folder
   where `git status` fails, and a worktree with uncommitted or untracked files, or git-ignored ones that are neither
   rebuildable nor the same in the main checkout (`.env.local`, notes; lists them): those files exist nowhere else —

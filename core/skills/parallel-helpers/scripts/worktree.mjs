@@ -301,10 +301,18 @@ function checkRemovable(repo, path, force) {
 function checkStillClean(repo, path, links, gitSaid) {
   const listed = readWorktreeList(repo);
   if (listed && !listed.some(entry => samePath(entry.path, path))) return;
-  const details = { linksUnlinked: links.length, gitSaid };
+  const linkNames = links.map(link => relative(path, link).split(sep).join("/"));
+  const details = {
+    linksUnlinked: links.length,
+    ...(links.length > 0 && {
+      unlinked: linkNames.slice(0, DIRTY_LINES_SHOWN),
+      restore: "these links are gone from the worktree: git restore <link> brings back a tracked one, a node_modules link has to be made again",
+    }),
+    gitSaid,
+  };
   const status = git(path, STATUS, true);
   if (!status.ok) refuse(path, "git refused the removal and git status fails inside the worktree; no file deleted", details);
-  const unlinked = new Set(links.map(link => ` D ${relative(path, link).split(sep).join("/")}`));
+  const unlinked = new Set(linkNames.map(name => ` D ${name}`));
   const dirty = status.rawOutput.split("\0").filter(entry => entry && !unlinked.has(entry));
   if (dirty.length > 0) {
     refuse(path, "the worktree changed after the first check (is a helper still writing?); no file deleted", { dirty: dirty.slice(0, DIRTY_LINES_SHOWN), ...details });

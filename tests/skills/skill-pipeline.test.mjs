@@ -409,6 +409,7 @@ syncBuiltinESMExports();
     assertRefused(result, worktree, /changed after the first check/);
     assert.deepEqual(result.json.dirty, ['?? late.txt']);
     assert.equal(fs.readFileSync(path.join(worktree, 'late.txt'), 'utf8'), 'written by a helper');
+    assert.deepEqual([result.json.linksUnlinked, result.json.unlinked, result.json.restore], [0, undefined, undefined]);
   });
 
   // git unregisters the worktree once it has started to delete it; what it could not delete then has no status any more.
@@ -437,6 +438,9 @@ syncBuiltinESMExports();
     const refused = removeWithPreload(repo, 'late-link-wt', "fs.writeFileSync(worktree + '/late.txt', 'written by a helper');");
     assertRefused(refused, late, /changed after the first check/);
     assert.deepEqual(refused.json.dirty, ['?? late.txt']);
+    // The link is gone by then: without its name the next refusal ("D a link") looks like the helper's work.
+    assert.deepEqual([refused.json.linksUnlinked, refused.json.unlinked], [1, ['a link']]);
+    assert.match(refused.json.restore, /git restore/);
     const worktree = addWorktree(repo, 'tracked-link-wt', 'feat/tracked-link');
     const removed = runWorktree('remove', '--repo', repo, '--name', 'tracked-link-wt');
     assert.equal(removed.code, 0, removed.stdout);

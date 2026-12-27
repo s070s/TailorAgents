@@ -86,7 +86,7 @@ keeping both sides, rerun the check chain, commit, and report the new head." The
 ## worktree.mjs output and exit codes
 - `add` / `remove` print one JSON line; `list` prints one tab-separated line per worktree.
 - Exit 0 = done. Exit 1 = refused or failed: `{"error": …}`, or for `remove` `{"removed": false, "reason": …}`
-  with nothing deleted: not a linked worktree of `--repo` (a sibling repo or any other folder), the main working
+  with no file deleted: not a linked worktree of `--repo` (a sibling repo or any other folder), the main working
   tree, the `--repo` checkout itself, locked (ask the user to check and `git worktree unlock`), another worktree of
   the repo inside it (`worktreesInside`: remove those first), no readable git status there (`gitSaid`), uncommitted
   work (`"dirty": [first 20 status lines]`), or git-ignored files that are neither rebuildable (node_modules, build
@@ -98,7 +98,9 @@ keeping both sides, rerun the check chain, commit, and report the new head." The
   worktree's own packages have no build output yet: build the ones that others import.
   Only the root node_modules is copied or linked. Where packages have a node_modules of their own (always with pnpm, with
   npm on a version conflict), use `--node-modules none` and run the package manager's install in the worktree.
-- `remove` reports `linksUnlinked` (junctions and links unlinked inside the worktree before the delete).
+- `remove` reports `linksUnlinked` (junctions and links unlinked inside the worktree before the delete). A refusal
+  because the worktree changed after the first check comes after that step: no file is deleted, but the links in
+  `unlinked` are gone (`git restore <link>` brings back a tracked one; make a node_modules link again).
 - `list` adds `locked=true|false`; `changed-files=unknown` when git status fails there.
 - `remove` keeps the branch when it is not merged into `--base` (`branchKept`), does not exist, or `git branch -d`
   refuses (`deleteError`, e.g. merged into `--base` but not into the repo's current HEAD).
