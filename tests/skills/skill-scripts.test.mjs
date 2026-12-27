@@ -1477,6 +1477,18 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.equal(judged([VERDICT, '-e', 'debug>|\\(']).status, 0, 'an escaped bracket is a valid pattern');
   });
 
+  // R4-SKGATE-04: verdict.sh does not know how many tests to expect; the skill says so and shows the option that checks it.
+  test('gate-and-ci-verdict says that verdict.sh checks the expected number of tests only with -p, and its example works', (t) => {
+    const skill = fs.readFileSync(path.join(SKILLS_DIR, 'gate-and-ci-verdict', 'SKILL.md'), 'utf8');
+    const paragraph = skill.split('\n').find((line) => line.startsWith('`scripts/verdict.sh` implements'));
+    const [, pattern] = /expected (?:number|count)[^`]*`-p '([^']+)'`/.exec(paragraph) ?? [];
+    assert.ok(pattern, paragraph);
+    const expected = verdict(t, ['-p', pattern, '--', 'echo', '412 passed in 9s']);
+    if (!expected) return;
+    assert.equal(expected.status, 0, expected.stdout);
+    for (const fewer of ['3 passed in 1s', '1412 passed in 1s']) assert.equal(verdict(t, ['-p', pattern, '--', 'echo', fewer]).status, 1, fewer);
+  });
+
   // R4-SKGATE-V1: the messages of vstest for a filter without a match; dotnet test exits 0 with them.
   test('verdict.sh fails a dotnet test run whose filter matches no test, unless another project ran tests', (t) => {
     const messages = [
