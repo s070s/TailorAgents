@@ -20,7 +20,7 @@ Plus `OWNER_DOWNLOADS.md` in the staging folder: what is still missing, file nam
 **Direct files** (OpenGameArt `opengameart.org/sites/default/files/<name>`, Kenney `kenney.nl/media/pages/assets/<slug>/<hash>/<file>.zip`):
 `for u in <urls>; do curl -sSLf -O "$u" && echo "ok $u" || echo "FAIL $u"; done; ls -la`
 
-**itch.io "name your own price" / free packs** (no account). Scripted keys from `/download_url` are rejected (`invalid key`); do it inside the in-app browser session:
+**itch.io "name your own price" / free packs** (no account). Scripted keys from `/download_url` are rejected (`invalid key`); do it in a browser the user can see (without one, put the pack on the user's link list):
 1. navigate `https://<user>.itch.io/<game>/purchase`; click "No thanks, just take me to the downloads";
 2. on the `/download/<key>` page run in the page:
    `fetch(location.pathname.replace(/\/download\/.*/, '') + '/file/' + uploadId + '?source=game_download&after_download_lightbox=1&as_props=1', {method:'POST', headers:{'X-Requested-With':'XMLHttpRequest','Content-Type':'application/x-www-form-urlencoded'}, body:'csrf_token=' + encodeURIComponent(document.querySelector('meta[name=csrf_token]').content)}).then(r => r.json())` (upload ids are on the download buttons' `data-upload_id`);
@@ -30,13 +30,13 @@ Plus `OWNER_DOWNLOADS.md` in the staging folder: what is still missing, file nam
 - list: `curl -sSL "https://drive.google.com/embeddedfolderview?id=<FOLDER_ID>"`, parse `flip-entry` entries (id + title; a link containing `/drive/folders/<id>` is a subfolder: recurse). `scripts/gdrive_tree.py <FOLDER_ID>` prints `path<TAB>file_id` lines.
 - filter to the formats you need (e.g. FBX/glTF, not Blend/OBJ duplicates), then per file:
   `curl -sSLf --create-dirs -o "$path" "https://drive.usercontent.google.com/download?id=$id&export=download&confirm=t"`
-- verify: `rg -uu -il "<html" <dir>` must print nothing (an HTML file = quota or virus-scan interstitial). Long runs (>10 min): run in the background with a results file.
+- verify: `rg -uu -il "<html" <dir>` must print nothing (an HTML file = quota or virus-scan interstitial). Long runs (>10 min) keep a results file; {{agents:background-mode}}.
 
-**Freesound** (originals need login): the user signs in themselves in the in-app browser. Per sound: open the page, check the license in-page (`/Creative Commons 0/.test(document.body.innerText)`), click "Download sound", wait ~6 s between clicks (human pace, avoids bot flags); the browser shows a native Save dialog that **the user** confirms. Partially saved files can appear as `<guid>.tmp` in Downloads: wait until the size is stable, then rename by the page id. Move files from Downloads into the staging folder. Prefer this over asking the user to fetch 24 files by hand.
+**Freesound** (originals need login): the user signs in themselves in a browser they can see (without one, put the sounds on their link list). Per sound: open the page, check the license in-page (`/Creative Commons 0/.test(document.body.innerText)`), click "Download sound", wait ~6 s between clicks (human pace, avoids bot flags); the browser shows a native Save dialog that **the user** confirms. Partially saved files can appear as `<guid>.tmp` in Downloads: wait until the size is stable, then rename by the page id. Move files from Downloads into the staging folder. Prefer this over asking the user to fetch 24 files by hand.
 
 **Quaternius**: pages use itch or Drive buttons (only the free tier); **Mixamo**: Adobe login, user-only: give the exact list (character, animation names, FBX Binary, 30 fps, In Place, with/without skin).
 
-**Browser pane hidden**: every browser tool times out ("pane is currently hidden"). Check with `tabs_context` right before a browser step and ask the user to show the pane.
+**Browser hidden**: browser tools can time out while the browser is not shown ("pane is currently hidden"). Check that it is visible right before a browser step and ask the user to show it.
 
 ## Tooling checks before downloading
 
