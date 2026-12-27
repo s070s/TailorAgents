@@ -130,12 +130,6 @@ function Write-Utf8LfFile([string]$Path, [string]$Text) {
     }
 }
 
-function Test-SameByte([string]$PathA, [string]$PathB) {
-    if (-not (Test-Path -LiteralPath $PathA) -or -not (Test-Path -LiteralPath $PathB)) { return $false }
-    if ((Get-Item -LiteralPath $PathA).Length -ne (Get-Item -LiteralPath $PathB).Length) { return $false }
-    return (Get-FileHash -LiteralPath $PathA -Algorithm SHA256).Hash -eq (Get-FileHash -LiteralPath $PathB -Algorithm SHA256).Hash
-}
-
 # Backs a file up next to itself as <file>.bak-<timestamp>. Older backups of it that an earlier run made are removed so
 # repeated installs do not pile up copies: all of them, or with -OwnHash only those that hold a text this installer
 # wrote (a backup that differs holds this PC's own edit and stays).
