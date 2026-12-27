@@ -57,14 +57,13 @@ Applies to: ANSI/ISO SQL semantics as documented for PostgreSQL 18 and SQL Serve
   EXPLAIN][pg-explain]
 
 ## Security
-- Pass every value as a bound parameter; never concatenate or interpolate user input into SQL text. Parameters are treated as literals, not code. [SQL
+- Pass every value as a bound parameter, never as part of the SQL text; see [security](../cross-cutting/security.md).
+- Identifiers cannot be parameters: use an allow-list as in [security](../cross-cutting/security.md), or the engine's quoting function (SQL Server `QUOTENAME`). [SQL
   injection][sql-injection]
-- Identifiers (table, column, sort direction) cannot be parameters: map them from an allow-list, or quote with the engine's quoting function (SQL Server
-  `QUOTENAME`). [SQL injection][sql-injection]
 - Escape `LIKE` wildcards (`%`, `_`, and `[` on SQL Server) in user-supplied search text, or users can force full scans or broaden matches. [SQL
   injection][sql-injection]
-- Dynamic SQL inside a stored procedure is injectable unless parameterized (SQL Server `sp_executesql` with parameters); data stored earlier can inject when later
-  concatenated. [SQL injection][sql-injection]
+- Dynamic SQL inside a stored procedure must be parameterized too (see [security](../cross-cutting/security.md)): on SQL Server `sp_executesql` with parameters. Data stored
+  earlier can inject when later concatenated. [SQL injection][sql-injection]
 - Application accounts get only the privileges they need (no DDL, no superuser); see [security](../cross-cutting/security.md) for credentials and secrets.
 
 ## Errors and causes

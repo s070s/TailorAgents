@@ -274,4 +274,23 @@ describeEachClient(ALL_CLIENTS, target => {
     const proxies = lines.find(line => line.includes('`KnownProxies`'));
     assert.match(proxies, /only loopback is trusted by default/);
   });
+
+  test('tech-guides: html-css.md names the common triggers of a stacking context', () => {
+    const rule = readGuide(path.join('full-stack', 'html-css.md')).split('\n').find(line => line.startsWith('- A stacking context is created by'));
+    for (const trigger of ['translate', 'rotate', 'scale', 'backdrop-filter', 'perspective', 'mix-blend-mode', 'container-type', 'top layer']) assert.ok(rule.includes(trigger), trigger);
+  });
+
+  test('tech-guides: html-css.md, sql.md, aspnet-core.md and nextjs.md link the rules a cross-cutting guide holds', () => {
+    const htmlCss = readGuide(path.join('full-stack', 'html-css.md'));
+    assert.doesNotMatch(htmlCss, /Do not put links or buttons inside a `<label>`|\| Placeholder text instead of a label|\| `autocomplete="off"` on login|- Honor `prefers-reduced-motion/);
+    assert.match(htmlCss, /`<label>`[^\n]*`autocomplete`[^\n]*`prefers-reduced-motion`[^\n]*\(\.\.\/cross-cutting\/ux-ui-accessibility\.md\)/);
+    const securityLink = '[security](../cross-cutting/security.md)';
+    for (const [file, start] of [
+      ['databases/sql.md', 'Pass every value as a bound parameter'], ['databases/sql.md', 'Identifiers'], ['databases/sql.md', 'Dynamic SQL inside a stored procedure'],
+      ['full-stack/aspnet-core.md', 'Keep stack traces'], ['full-stack/nextjs.md', 'Check ownership'],
+    ]) {
+      const rule = readGuide(file).replace(/\n {2}/g, ' ').split('\n').find(line => line.startsWith(`- ${start}`));
+      assert.ok(rule?.includes(securityLink), `${file}: ${start}`);
+    }
+  });
 });
