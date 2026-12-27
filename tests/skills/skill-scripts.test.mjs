@@ -533,6 +533,32 @@ describeEachClient(ALL_CLIENTS, target => {
     }
   });
 
+  claudeRenderTest('preview-css applies its CSS on a page whose security policy forbids inline styles, and fails when it cannot', async (t) => {
+    const root = makeFolder('strict-site');
+    const text = '<main><p>A paragraph that is long enough to be the sample of the preview.</p></main>';
+    fs.writeFileSync(path.join(root, 'strict.html'), plainPage(text).replace('<title>', '<meta http-equiv="Content-Security-Policy" content="default-src \'self\'"><title>'));
+    fs.writeFileSync(path.join(root, 'headless.html'), plainPage(`${text}<script>document.head.remove();</script>`)); // nowhere to put a style tag
+    const server = await startServeStatic(root);
+    try {
+      const preview = (page, css) => auditScript('preview-css.mjs', '--url', `${server.base}/${page}`, '--css', css, '--out', path.join(root, 'shots'));
+      const strict = preview('strict', 'main p{color:#f00}');
+      if (noBrowserHere(strict)) return t.skip('no playwright-core or Chrome here');
+      assert.equal(strict.status, 0, strict.stdout + strict.stderr);
+      assert.match(strict.stdout, /after: .* #ff0000 /);
+      assert.doesNotMatch(strict.stdout, /@import/);
+      const imported = preview('strict', '@import url(https://fonts.example/a.css); main p{color:#f00}');
+      assert.equal(imported.status, 0, imported.stdout + imported.stderr);
+      assert.match(imported.stdout, /note: an @import in the CSS did not load/);
+      assert.match(imported.stdout, /after: .* #ff0000 /, 'the rest of the CSS applies');
+      const failed = preview('headless', 'main p{color:#f00}');
+      assert.equal(failed.status, 1, failed.stdout + failed.stderr);
+      assert.match(failed.stderr, /^FAIL: the CSS was not applied/m);
+      assert.doesNotMatch(failed.stdout, /after:/);
+    } finally {
+      server.stop();
+    }
+  });
+
   claudeRenderTest('contrast-scan measures text that fades in on scroll when the fade has ended, by CSS or by script', async (t) => {
     const root = makeFolder('fading-site');
     fs.writeFileSync(path.join(root, 'index.html'), plainPage(`<style>.late{opacity:0;color:#000}#css{transition:opacity .8s}#pulse{animation:pulse 2s infinite}@keyframes pulse{50%{transform:scale(1.1)}}</style>

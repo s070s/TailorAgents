@@ -46,7 +46,7 @@ const describe = (state) => `"${state.text}" ${state.colour} (css ${state.css}) 
 const browser = await launchBrowser();
 // Closed in finally, so a failed page never leaves the browser (and its profile folder) behind.
 try {
-  const context = await browser.newContext({ viewport: { width: Number(options.width ?? 390), height: 844 }, serviceWorkers: "block", reducedMotion: "no-preference", colorScheme });
+  const context = await browser.newContext({ viewport: { width: Number(options.width ?? 390), height: 844 }, serviceWorkers: "block", reducedMotion: "no-preference", colorScheme, bypassCSP: true }); // a strict security policy of the page would refuse the added CSS
   await guardContext(context, String(options.url), allowHosts); // read-only: nothing can be submitted, booked or tracked
   await context.addInitScript(colourTools);
   const page = await context.newPage();
@@ -63,8 +63,10 @@ try {
   await page.screenshot({ path: join(String(options.out), `before${suffix}.png`) });
   console.log(`[${colorScheme}] before: ${describe(before)}${options["find-variable"] ? `; variables with this colour: ${before.variables.join(", ") || "none"}` : ""}`);
   if (css) {
-    // A style tag fails as a whole when an @import cannot load (host not allowed, offline): say so, keep going.
-    await page.addStyleTag({ content: css }).catch(() => console.log("note: an @import in the CSS did not load (host not in --allow-hosts, or offline); the rest of the CSS still applies"));
+    // A style tag reports an error when an @import cannot load (host not allowed, offline): say so, keep going.
+    const error = await page.addStyleTag({ content: css }).then(() => null, (reason) => reason);
+    if (error && !/@import/i.test(css)) { console.error(`FAIL: the CSS was not applied (${error.message.split("\n")[0]})`); await browser.close(); process.exit(1); }
+    if (error) console.log("note: an @import in the CSS did not load (host not in --allow-hosts, or offline); the rest of the CSS still applies");
     await page.waitForLoadState("networkidle", { timeout: 10000 }).catch(() => {});
     await page.evaluate(() => document.fonts.ready);
     await page.waitForTimeout(300);
