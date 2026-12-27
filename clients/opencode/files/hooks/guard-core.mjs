@@ -1123,8 +1123,9 @@ export async function createGuards({ configDir, ctx, nodeCommand = null }) {
   // Stop checks still running: the cleanup waits for them before its sweep.
   const pendingChecks = new Set();
 
-  // The event stream (fields under `data` in 2.3, `properties` in 2.0): a new session's parent is kept, finished
-  // assistant text joins the transcript, a finished turn runs the Stop guard. config.updated names no session.
+  // The event stream (fields under `data` in 2.3, `properties` in 2.0): a new session's parent is kept, and the agent the
+  // user switches a session to (it may start a subagent before its next request), finished assistant text joins the
+  // transcript, a finished turn runs the Stop guard. config.updated names no session.
   function onEvent(event) {
     if (event && event.type === CONFIG_UPDATED_EVENT) readDialect();
     const properties = (event && (event.data || event.properties)) || {};
@@ -1135,6 +1136,8 @@ export async function createGuards({ configDir, ctx, nodeCommand = null }) {
       const state = sessionState(sessionId);
       state.parentID = properties.parentID;
       inheritMode(state);
+    } else if (event.type === 'session.agent.selected') {
+      noteAgent(sessionState(sessionId), properties.agent);
     } else if (event.type === 'session.text.ended' && typeof properties.text === 'string') {
       // a subagent's transcript is never read
       const state = sessionState(sessionId);

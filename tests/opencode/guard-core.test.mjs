@@ -990,6 +990,24 @@ test('a subagent keeps the mode its work was handed over in when the user switch
   }
 });
 
+// A slash command can start a subagent before the main session makes a request under the agent the user switched to: the
+// guard then handed on the mode of the agent before.
+test('a subagent started right after the user switched the main session\'s agent gets the mode of the new agent', async () => {
+  const guards = await newGuards();
+  const writeAs = sessionID => beforeCall(guards, 'write', { path: path.join(projectDir, 'notes.md'), content: 'x' }, { sessionID, agent: 'general' });
+  for (const [before, after] of [['build', 'plan'], ['plan', 'build']]) {
+    const [parent, child] = [`${after}-switched`, `${after}-switched-sub`];
+    await startTurn(guards, parent, before);
+    guards.ctx.events.push({ type: 'session.agent.selected', data: { sessionID: parent, agent: after, previous: before } });
+    await createChildSession(guards, child, parent);
+    await guards.hooks['session.prompt']({ sessionID: child, messageID: 'm', prompt: { text: 'do it', files: [] }, delivery: 'steer' });
+    // the main session goes on in the agent before: the work keeps the mode it was handed over in
+    await guards.hooks['session.context']({ sessionID: parent, agent: before, system: [], messages: [], tools: {}, options: {} });
+    if (after === 'plan') await assert.rejects(writeAs(child), /plan mode is read-only/);
+    else await writeAs(child);
+  }
+});
+
 // A session whose parent chain is not known yet must not keep the mode default for good.
 test('a subagent of a session whose own parent is not known yet is held to plan mode once that parent is known', async () => {
   const guards = await newGuards();
