@@ -2,8 +2,10 @@
 # usage: ci_watch.sh <owner/repo> <sha> [poll_seconds=60] [appear_timeout_seconds=600] [overall_timeout_seconds=1800]
 # Watches every GitHub Actions run whose head_sha is <sha> (never "the newest run": right after a push that
 # can still be the previous one) until all complete, then prints per-job conclusion + duration and, if
-# CI_SUMMARY_RE is set (e.g. 'suite\(s\):'), the matching log lines. Exit 0 = every run succeeded,
-# 1 = some run failed/cancelled, 2 = no run appeared / gh unavailable / the gh api call failed ("GH_API_FAILED"), 3 = the overall deadline passed while a run
+# CI_SUMMARY_RE is set (e.g. 'suite\(s\):'), the matching log lines. <sha> is the full one, or one that the repo of the
+# current folder knows. Exit 0 = at least one run succeeded and none failed (skipped and neutral runs are named in the
+# last line), 1 = some run failed/cancelled, 2 = unchecked: no run appeared / every run was skipped or neutral / no full
+# SHA / gh unavailable / the gh api call failed ("GH_API_FAILED"), 3 = the overall deadline passed while a run
 # was still queued or running ("CI UNCHECKED: timed out"; a queued run would otherwise be waited for forever).
 set -uo pipefail
 repo=${1:?owner/repo}; sha=${2:?sha}; poll=${3:-60}; appear=${4:-600}; overall=${5:-1800}
@@ -12,8 +14,9 @@ pause() { sleep "$wait_s"; wait_s=$(( wait_s + 20 > poll ? poll : wait_s + 20 ))
 last_progress=""
 command -v gh >/dev/null || { echo "gh not installed: CI UNCHECKED"; exit 2; }
 gh auth status >/dev/null 2>&1 || { echo "gh not authenticated (token expired?): CI UNCHECKED"; exit 2; }
-full=$(git rev-parse "$sha" 2>/dev/null || echo "$sha")
-start=$(date +%s); fails=0
+full=$(git rev-parse --verify --quiet "$sha^{commit}" 2>/dev/null) || full=$sha
+[[ $full =~ ^[0-9a-fA-F]{40}$ ]] || { echo "$sha is no commit that the repo of this folder knows, and the API takes only the full SHA (40 characters): CI UNCHECKED"; exit 2; }
+start=$(date +%s); fails=0; settled=""
 errfile=$(mktemp); trap 'rm -f "$errfile"' EXIT
 while :; do
   rows=$(gh api "repos/$repo/actions/runs?head_sha=$full&per_page=100" \
@@ -36,13 +39,19 @@ while :; do
     [ "$progress" = "$last_progress" ] || echo "[$el min] $progress"
     last_progress=$progress; pause; continue
   fi
-  if ! printf '%s\n' "$rows" | awk -F'\t' '$3 != "completed" {found=1} END {exit !found}'; then break; fi
+  if ! printf '%s\n' "$rows" | awk -F'\t' '$3 != "completed" {found=1} END {exit !found}'; then
+    # Several workflows on one push appear one by one: while the newest run is less than a minute old, look again until
+    # the list stops growing. UTC times in one format compare as text; an unreadable one counts as old.
+    count=$(grep -c '' <<< "$rows"); minute_ago=$(date -u -d "@$((now - 60))" +%Y-%m-%dT%H:%M:%SZ)
+    if [ "$count" = "$settled" ] || ! awk -F'\t' -v limit="$minute_ago" '$5 > limit {found=1} END {exit !found}' <<< "$rows"; then break; fi
+    settled=$count; pause; continue
+  fi
   progress="$(printf '%s\n' "$rows" | awk -F'\t' '{printf "%s=%s ", $2, $3}')"
   [ "$progress" = "$last_progress" ] || echo "[$el min] $progress"  # a line only when a status changed
   last_progress=$progress
   pause
 done
-bad=0
+bad=0; succeeded=0; skipped=""
 while IFS=$'\t' read -r id name status concl created; do
   echo "RUN $id '$name' conclusion=$concl"
   gh api "repos/$repo/actions/runs/$id/jobs" --jq '.jobs[] | "  JOB \(.name): \(.conclusion) (\(.started_at) -> \(.completed_at))"'
@@ -56,7 +65,13 @@ while IFS=$'\t' read -r id name status concl created; do
       fi
     done
   fi
-  [ "$concl" = success ] || bad=1
+  case $concl in
+    success) succeeded=1 ;;
+    skipped|neutral) skipped+=" '$name' ($concl)" ;;
+    *) bad=1 ;;
+  esac
 done <<< "$rows"
 echo "elapsed $(( ($(date +%s) - start) / 60 )) min"
+if [ "$bad$succeeded" = 00 ]; then echo "CI UNCHECKED: no run did anything:$skipped"; exit 2; fi
+[ -z "$skipped" ] || echo "neither passed nor failed:$skipped"
 exit $bad

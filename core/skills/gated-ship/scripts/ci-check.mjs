@@ -1,5 +1,6 @@
 // Watches the CI runs of one commit ONCE (gh run watch, no polling loop), and retries a run once when its failure log
-// matches a known flaky pattern. Prints one line per run and a JSON summary; exit 0 only when every run succeeded.
+// matches a known flaky pattern. Prints one line per run and a JSON summary; exit 0 only when at least one run succeeded
+// and none failed. A skipped or neutral run is neither: it gets a SKIPPED line and its name in the summary's "skipped".
 // Usage: node ci-check.mjs --repo <owner/name> --sha <commit> [--branch <name>] [--flaky "<regex>"]... [--no-rerun] [--timeout <minutes>]
 //                          [--summary-re "<regex>"]
 // --branch judges only the runs of that branch and waits for them to appear: after a push of a commit that another branch
@@ -24,6 +25,8 @@ const RERUN_START_TRIES = 6;         // after "gh run rerun" the old attempt sta
 const FAILED_LOG_LINES_SHOWN = 25;
 const DEFAULT_TIMEOUT_MINUTES = 30;
 const TIMED_OUT_EXIT_CODE = 3;
+
+const isSkipped = (conclusion) => conclusion === "skipped" || conclusion === "neutral"; // GitHub does not count these as failed
 
 class Unchecked extends Error {}
 class TimedOut extends Unchecked {}
@@ -153,7 +156,7 @@ function checkRun(options, run) {
   let view = watchOnce(options, run.databaseId);
   const result = { workflow: run.workflowName, runId: run.databaseId, branch: run.headBranch, event: run.event, conclusion: view.conclusion, attempt: view.attempt, retried: false, jobs: jobTimes(view) };
   if (options.summaryRegex) result.summary = lastSummaryLines(options, run.databaseId);
-  if (view.conclusion === "success") return result;
+  if (view.conclusion === "success" || isSkipped(view.conclusion)) return result;
   let logText = failedLog(options, run.databaseId);
   const flakyMatch = options.flakyRegexes.find((regex) => regex.test(logText));
   if (flakyMatch && (view.attempt ?? 1) > 1) result.note = `matches the known flake but attempt ${view.attempt} is already a retry; not retrying again`;
@@ -190,13 +193,16 @@ try {
   if (!runs.length) { console.log(JSON.stringify({ sha: options.sha, runs: [], note: `CI unchecked: no CI run found for this commit${options.branch ? ` on branch ${options.branch}` : ""}` })); process.exit(1); }
   const results = runs.map((run) => checkRun(options, run));
   for (const result of results) {
-    console.log(`${result.conclusion === "success" ? "PASS" : "FAIL"}  ${result.workflow}  run ${result.runId}${result.branch ? `  ${result.branch} (${result.event})` : ""}${result.retried ? "  (retried once: known flake)" : ""}`);
+    console.log(`${result.conclusion === "success" ? "PASS" : isSkipped(result.conclusion) ? "SKIPPED" : "FAIL"}  ${result.workflow}  run ${result.runId}${result.branch ? `  ${result.branch} (${result.event})` : ""}${result.retried ? "  (retried once: known flake)" : ""}`);
     for (const job of result.jobs) console.log(`  job ${job.name}: ${job.conclusion}${job.seconds === null ? "" : ` ${job.seconds}s`}`);
     for (const line of result.summary ?? []) console.log(`  summary: ${line}`);
   }
   const passed = results.filter((result) => result.conclusion === "success").length;
-  console.log(JSON.stringify({ sha: options.sha, passed, total: results.length, results }, null, 1));
-  process.exit(passed === results.length ? 0 : 1);
+  const skipped = results.filter((result) => isSkipped(result.conclusion)).map((result) => result.workflow);
+  const total = results.length - skipped.length;
+  const note = total ? undefined : "CI unchecked: every run was skipped or neutral";
+  console.log(JSON.stringify({ sha: options.sha, note, passed, total, results, skipped }, null, 1));
+  process.exit(total && passed === total ? 0 : 1);
 } catch (error) {
   if (!(error instanceof Unchecked)) throw error;
   console.log(JSON.stringify({ sha: options.sha, note: `CI unchecked: ${error.message}` }));

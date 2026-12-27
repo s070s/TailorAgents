@@ -16,6 +16,7 @@ describeEachClient(ALL_CLIENTS, target => {
   const CI_WATCH = path.join(target.treeDir, 'skills', 'gate-and-ci-verdict', 'scripts', 'ci_watch.sh');
   const TIMED_OUT_EXIT_CODE = 3;
   const TINY_TIMEOUT_MINUTES = '0.04'; // 2.4 seconds
+  const FULL_SHA = 'abc1234def'.repeat(4); // ci_watch.sh asks the API, which takes only the full SHA
   const TEST_LIMIT_MS = 30000; // a watcher without a deadline would run into this and fail the test
 
   let scratchDir;
@@ -159,6 +160,24 @@ if (key === 'run list' && settings.lists) {
     assert.match(skill, /ci-check\.mjs" --repo <owner\/name> --sha <testedSha> --branch <branch> /);
   });
 
+  // R4-SKGATE-14: a workflow whose jobs are all left out by an "if:" ends as skipped; that is no failure, and no proof either.
+  test('ci-check.mjs names a skipped or neutral run without failing the commit, but does not pass on such runs alone', () => {
+    const others = [{ ...STAGING_RUN, databaseId: 2, workflowName: 'docs', conclusion: 'skipped' }, { ...STAGING_RUN, databaseId: 3, workflowName: 'scan', conclusion: 'neutral' }];
+    const green = runCiCheck(writeFakeGh('skipped-green', { lists: [[STAGING_RUN, ...others]] }));
+    assert.equal(green.status, 0, `${green.stdout}${green.stderr}`);
+    assert.match(green.stdout, /^SKIPPED {2}docs {2}run 2 .*\nSKIPPED {2}scan {2}run 3 /m);
+    assert.deepEqual([green.summary.passed, green.summary.total, green.summary.skipped], [1, 1, ['docs', 'scan']]);
+    assert.equal(green.summary.results[1].logTail, undefined, 'no failure log of a skipped run');
+
+    const only = runCiCheck(writeFakeGh('skipped-only', { lists: [others] }));
+    assert.equal(only.status, 1, `${only.stdout}${only.stderr}`);
+    assert.match(only.summary.note, /^CI unchecked: every run was skipped/);
+
+    const red = runCiCheck(writeFakeGh('skipped-red', { lists: [[...others, { ...MAIN_RUN, databaseId: 4 }]] }));
+    assert.equal(red.status, 1, `${red.stdout}${red.stderr}`);
+    assert.match(red.stdout, /^FAIL {2}ci {2}run 4 /m);
+  });
+
   // R5-06
   test('ci-check.mjs watches again when gh run watch returns while the run is still going', () => {
     const fakeGh = writeFakeGh('early-watch', { conclusion: 'success', watchExit: 1, unfinishedViews: 1 });
@@ -247,7 +266,7 @@ if (key === 'run list' && settings.lists) {
     const fakeGh = '#!/usr/bin/env bash\nif [ "$1" = api ]; then printf \'1\\tci\\tqueued\\t-\\t2026-01-01\\n\'; fi\nexit 0\n';
     fs.writeFileSync(path.join(shimDir, 'gh'), fakeGh, { mode: 0o755 });
     const environment = { ...process.env, PATH: `${shimDir}${path.delimiter}${process.env.PATH}` };
-    const result = spawnSync(bash, [forwardSlashes(CI_WATCH), 'o/r', 'abc', '1', '600', '2'], { encoding: 'utf8', timeout: TEST_LIMIT_MS, env: environment, cwd: scratchDir });
+    const result = spawnSync(bash, [forwardSlashes(CI_WATCH), 'o/r', FULL_SHA, '1', '600', '2'], { encoding: 'utf8', timeout: TEST_LIMIT_MS, env: environment, cwd: scratchDir });
     assert.equal(result.status, TIMED_OUT_EXIT_CODE, `${result.stdout}${result.stderr}`);
     assert.match(result.stdout, /CI UNCHECKED: timed out/);
   });
@@ -259,7 +278,7 @@ if (key === 'run list' && settings.lists) {
     const fakeGh = `#!/usr/bin/env bash\nif [ "$1" = api ]; then echo "$2" >> "${argumentLog}"; echo "HTTP 502 bad gateway" >&2; exit 1; fi\nexit 0\n`;
     fs.writeFileSync(path.join(shimDir, 'gh'), fakeGh, { mode: 0o755 });
     const environment = { ...process.env, PATH: `${shimDir}${path.delimiter}${process.env.PATH}` };
-    const result = spawnSync(bash, [forwardSlashes(CI_WATCH), 'o/r', 'abc', '1', '600', '60'], { encoding: 'utf8', timeout: TEST_LIMIT_MS, env: environment, cwd: scratchDir });
+    const result = spawnSync(bash, [forwardSlashes(CI_WATCH), 'o/r', FULL_SHA, '1', '600', '60'], { encoding: 'utf8', timeout: TEST_LIMIT_MS, env: environment, cwd: scratchDir });
     assert.equal(result.status, 2, `${result.stdout}${result.stderr}`);
     assert.match(result.stdout, /GH_API_FAILED/);
     assert.match(result.stdout, /502/);
@@ -275,7 +294,7 @@ if (key === 'run list' && settings.lists) {
     const fakeGh = ['#!/usr/bin/env bash', 'case "$1 $2" in "api "*actions/runs?head_sha*)', ...rows, '  ;;', 'esac', 'exit 0', ''].join('\n');
     fs.writeFileSync(path.join(shimDir, 'gh'), fakeGh, { mode: 0o755 });
     const environment = { ...process.env, PATH: `${shimDir}${path.delimiter}${process.env.PATH}` };
-    return spawnSync(bash, [forwardSlashes(CI_WATCH), 'o/r', 'abc', '1', appearSeconds, '60'], { encoding: 'utf8', timeout: TEST_LIMIT_MS, env: environment, cwd: scratchDir });
+    return spawnSync(bash, [forwardSlashes(CI_WATCH), 'o/r', FULL_SHA, '1', appearSeconds, '60'], { encoding: 'utf8', timeout: TEST_LIMIT_MS, env: environment, cwd: scratchDir });
   }
 
   test('ci_watch.sh exits 0 when every run succeeded, 1 when any run failed or was cancelled, 2 when no run appears', { skip: bash ? false : 'Git Bash was not found next to git' }, () => {
@@ -284,14 +303,80 @@ if (key === 'run list' && settings.lists) {
       ['shim-runs-failed-first', [['ci', 'failure'], ['lint', 'success']], 1],
       ['shim-runs-failed-last', [['ci', 'success'], ['lint', 'failure']], 1],
       ['shim-runs-cancelled', [['ci', 'cancelled']], 1],
+      // R4-SKGATE-14: a skipped or neutral run is no failure, and no proof either.
+      ['shim-runs-skipped', [['ci', 'success'], ['docs', 'skipped'], ['scan', 'neutral']], 0],
+      ['shim-runs-skipped-red', [['docs', 'skipped'], ['ci', 'failure']], 1],
+      ['shim-runs-only-skipped', [['docs', 'skipped']], 2],
     ]) {
       const result = runWatchWithRuns(name, runs);
       assert.equal(result.status, code, `${name}: ${result.stdout}${result.stderr}`);
       for (const [workflow, conclusion] of runs) assert.ok(result.stdout.includes(`'${workflow}' conclusion=${conclusion}`), `${name}: ${result.stdout}`);
+      const lastLine = result.stdout.trimEnd().split('\n').at(-1);
+      for (const [workflow, conclusion] of runs) assert.equal(lastLine.includes(`'${workflow}' (${conclusion})`), ['skipped', 'neutral'].includes(conclusion), `${name}: ${lastLine}`);
     }
     const none = runWatchWithRuns('shim-runs-none', [], '0');
     assert.equal(none.status, 2, `${none.stdout}${none.stderr}`);
-    assert.match(none.stdout, /^no run for abc/m);
+    assert.match(none.stdout, /^no run for abc1234/m);
+  });
+
+  // R4-SKGATE-12: git rev-parse prints an unknown name back, so the id stood twice in the request, with a line break.
+  test('ci_watch.sh asks for the full SHA when the folder does not know a short one, and takes a full one as given', { skip: bash ? false : 'Git Bash was not found next to git' }, () => {
+    const shimDir = path.join(scratchDir, 'shim-sha');
+    const repo = path.join(scratchDir, 'sha-repo');
+    fs.mkdirSync(shimDir);
+    const argumentLog = path.join(shimDir, 'args.txt');
+    const fakeGh = `#!/usr/bin/env bash\nif [ "$1" = api ]; then echo "$2" >> "${forwardSlashes(argumentLog)}"; case "$2" in *head_sha*) printf '1\\tci\\tcompleted\\tsuccess\\t2026-01-01\\n';; esac; fi\nexit 0\n`;
+    fs.writeFileSync(path.join(shimDir, 'gh'), fakeGh, { mode: 0o755 });
+    const environment = { ...process.env, PATH: `${shimDir}${path.delimiter}${process.env.PATH}` };
+    const git = (...args) => spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'init.defaultBranch=main', ...args], { encoding: 'utf8' }).stdout.trim();
+    git('init', '-q', repo);
+    git('-C', repo, 'commit', '-q', '--allow-empty', '-m', 'one');
+    const head = git('-C', repo, 'rev-parse', 'HEAD');
+    assert.match(head, /^[0-9a-f]{40}$/);
+    const watch = (sha) => {
+      fs.rmSync(argumentLog, { force: true });
+      const result = spawnSync(bash, [forwardSlashes(CI_WATCH), 'o/r', sha, '1', '5', '10'], { encoding: 'utf8', timeout: TEST_LIMIT_MS, env: environment, cwd: repo });
+      return { ...result, requests: fs.existsSync(argumentLog) ? fs.readFileSync(argumentLog, 'utf8') : '' };
+    };
+    const unknown = watch('abc1234');
+    assert.equal(unknown.status, 2, `${unknown.stdout}${unknown.stderr}`);
+    assert.match(unknown.stdout, /^.*abc1234.*full SHA.*CI UNCHECKED\n$/);
+    assert.equal(unknown.requests, '');
+    for (const [given, asked] of [[head.slice(0, 7), head], [FULL_SHA, FULL_SHA]]) {
+      const known = watch(given);
+      assert.equal(known.status, 0, `${given}: ${known.stdout}${known.stderr}`);
+      assert.ok(known.requests.startsWith(`repos/o/r/actions/runs?head_sha=${asked}&per_page=100\n`), known.requests);
+    }
+  });
+
+  // R4-SKGATE-13: several workflows on one push appear one by one.
+  test('ci_watch.sh looks at the run list again while the newest finished run is young, and judges a workflow that appears late', { skip: bash ? false : 'Git Bash was not found next to git' }, () => {
+    const watchLists = (name, createdAt, laterRows) => {
+      const shimDir = path.join(scratchDir, name);
+      fs.mkdirSync(shimDir);
+      const counter = forwardSlashes(path.join(shimDir, 'count.txt'));
+      const fakeGh = [
+        '#!/usr/bin/env bash',
+        'case "$1 $2" in "api "*actions/runs?head_sha*)',
+        `  n=$(cat "${counter}" 2>/dev/null || echo 0); echo $((n+1)) > "${counter}"`,
+        `  printf '1\\tlint\\tcompleted\\tsuccess\\t${createdAt}\\n'`,
+        ...laterRows.map((row, index) => `  [ "$n" -gt ${index} ] && printf '%s\\t${createdAt}\\n' $'${row}'`),
+        '  ;;', 'esac', 'exit 0', ''].join('\n');
+      fs.writeFileSync(path.join(shimDir, 'gh'), fakeGh, { mode: 0o755 });
+      const environment = { ...process.env, PATH: `${shimDir}${path.delimiter}${process.env.PATH}` };
+      const result = spawnSync(bash, [forwardSlashes(CI_WATCH), 'o/r', FULL_SHA, '1', '600', '60'], { encoding: 'utf8', timeout: TEST_LIMIT_MS, env: environment, cwd: scratchDir });
+      return { ...result, looks: Number(fs.readFileSync(path.join(shimDir, 'count.txt'), 'utf8')) };
+    };
+    // An hour ahead: a slow PC does not make the run old during the test.
+    const justNow = new Date(Date.now() + 3600_000).toISOString().replace(/\.\d+Z$/, 'Z');
+    const late = watchLists('shim-late', justNow, ['2\\ttest\\tcompleted\\tfailure', '3\\tdeploy\\tcompleted\\tsuccess']);
+    assert.equal(late.status, 1, `${late.stdout}${late.stderr}`);
+    assert.match(late.stdout, /RUN 2 'test' conclusion=failure\nRUN 3 'deploy'/);
+    assert.equal(late.looks, 4, 'until the list stops growing');
+    const alone = watchLists('shim-alone', justNow, []);
+    assert.deepEqual([alone.status, alone.looks], [0, 2], `${alone.stdout}${alone.stderr}`);
+    const old = watchLists('shim-old', '2026-01-01T00:00:00Z', ['2\\ttest\\tcompleted\\tfailure']);
+    assert.deepEqual([old.status, old.looks], [0, 1], `${old.stdout}${old.stderr}`);
   });
 
   // Fake gh whose api call fails the first <failures> times (counted in a file), then lists one completed run.
@@ -302,7 +387,7 @@ if (key === 'run list' && settings.lists) {
     const fakeGh = `#!/usr/bin/env bash\nif [ "$1" = api ]; then\n  case "$2" in\n    *actions/runs?head_sha*)\n      n=$(cat "${counter}" 2>/dev/null || echo 0); echo $((n+1)) > "${counter}"\n      if [ "$n" -lt ${failures} ]; then echo "HTTP 502" >&2; exit 1; fi\n      printf '1\\tci\\tcompleted\\tsuccess\\t2026-01-01\\n';;\n  esac\nfi\nexit 0\n`;
     fs.writeFileSync(path.join(shimDir, 'gh'), fakeGh, { mode: 0o755 });
     const environment = { ...process.env, PATH: `${shimDir}${path.delimiter}${process.env.PATH}` };
-    return spawnSync(bash, [forwardSlashes(CI_WATCH), 'o/r', 'abc', '1', '600', '60'], { encoding: 'utf8', timeout: TEST_LIMIT_MS, env: environment, cwd: scratchDir });
+    return spawnSync(bash, [forwardSlashes(CI_WATCH), 'o/r', FULL_SHA, '1', '600', '60'], { encoding: 'utf8', timeout: TEST_LIMIT_MS, env: environment, cwd: scratchDir });
   }
 
   test('ci_watch.sh gives up with GH_API_FAILED after 3 failed gh api calls in a row', { skip: bash ? false : 'Git Bash was not found next to git' }, () => {
@@ -333,7 +418,7 @@ if (key === 'run list' && settings.lists) {
     ].join('\n');
     fs.writeFileSync(path.join(shimDir, 'gh'), fakeGh, { mode: 0o755 });
     const environment = { ...process.env, PATH: `${shimDir}${path.delimiter}${process.env.PATH}`, CI_SUMMARY_RE: 'suite' };
-    const result = spawnSync(bash, [forwardSlashes(CI_WATCH), 'o/r', 'abc', '1', '600', '60'], { encoding: 'utf8', timeout: TEST_LIMIT_MS, env: environment, cwd: scratchDir });
+    const result = spawnSync(bash, [forwardSlashes(CI_WATCH), 'o/r', FULL_SHA, '1', '600', '60'], { encoding: 'utf8', timeout: TEST_LIMIT_MS, env: environment, cwd: scratchDir });
     assert.equal(result.status, 0, `${result.stdout}${result.stderr}`);
     assert.equal(result.stdout.split('\n').filter((line) => /ci=queued/.test(line)).length, 1, result.stdout);
     assert.match(result.stdout, /LOG summary log not fetched for job 7/);

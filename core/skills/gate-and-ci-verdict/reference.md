@@ -21,7 +21,7 @@ Only with `ci=github-actions`; with `ci=off` the answer is "CI: off by setting" 
 4. Report elapsed and expected time while waiting.
 5. Red with no code cause: artifact storage quota full (an 80 MB artifact per push fills a private repo's quota), expired caches, a renamed release asset, a tool version pin that moved locally but not in CI.
 
-`scripts/ci_watch.sh <owner/repo> <sha> [poll=60] [appear_timeout=600] [overall_timeout=1800]` is the older poller (polls `gh api` from 20 s up to `poll` seconds, prints a line only when a status changes; per-job conclusions, durations and `CI_SUMMARY_RE` lines from each finished job's log). Its exit codes differ from ci-check.mjs: 0 = every run succeeded, 1 = a run failed, 2 = CI unchecked (no run, gh missing or not signed in, `GH_API_FAILED`), 3 = timed out. Prefer ci-check.mjs; use this one only where node is not available.
+`scripts/ci_watch.sh <owner/repo> <sha> [poll=60] [appear_timeout=600] [overall_timeout=1800]` is the older poller (polls `gh api` from 20 s up to `poll` seconds, prints a line only when a status changes; per-job conclusions, durations and `CI_SUMMARY_RE` lines from each finished job's log). Its exit codes differ from ci-check.mjs: 0 = at least one run succeeded and none failed (its last line names skipped and neutral runs), 1 = a run failed, 2 = CI unchecked (no run, only skipped runs, a short SHA the folder's repo does not know, gh missing or not signed in, `GH_API_FAILED`), 3 = timed out. Prefer ci-check.mjs; use this one only where node is not available.
 
 ## Writing runners and CI
 

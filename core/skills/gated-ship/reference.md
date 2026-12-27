@@ -55,7 +55,7 @@ That wait counts against land's `--timeout` (default 30 minutes): pass `--timeou
 - `--repo` = GitHub `owner/name`. Needs a signed-in `gh`; never prints tokens.
 - Finds the runs of `--sha` (waits up to 6 × 10 s for them to appear, then until the list stops growing so a second
   workflow is not missed), watches each once, prints `PASS|FAIL <workflow> run <id> <branch> (<event>)` and a JSON summary. Exit 0 only
-  when every run succeeded.
+  when at least one run succeeded and none failed. `SKIPPED` = skipped or neutral: not in `passed`/`total`, named in the summary's `skipped`; only such runs → CI unchecked, exit 1.
 - `--branch <name>` (the pushed branch) counts only that branch's runs and waits for them. Without it all runs of the commit
   count, and finished runs of an earlier push of the same commit to another branch pass before the new run exists.
 - Known flake (`--flaky <regex>`, repeatable; invalid regex → exit 2): reruns the failed jobs once, waits until the new
