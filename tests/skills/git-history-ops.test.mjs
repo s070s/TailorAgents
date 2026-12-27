@@ -197,12 +197,67 @@ describeEachClient(ALL_CLIENTS, target => {
     write(repo, 'other.txt', 'unrelated\n');
     git(repo, 'add', 'other.txt');
     git(repo, 'commit', '-q', '-m', 'unrelated');
-    const hook = path.join(repo, '.git', 'hooks', 'pre-commit');
-    fs.writeFileSync(hook, '#!/bin/sh\necho extra >> app.txt\ngit add app.txt\n', { mode: 0o755 });
+    writePreCommitHook(repo, 'echo extra >> app.txt', 'git add app.txt');
     const last = split(repo, 'commit', '--ids', '3-4', '--message', 'two');
     assert.equal(last.status, 1, last.stdout);
     assert.match(last.stdout, /all hunks committed/);
     assert.match(last.stderr, /not as planned: app\.txt \(compare: git diff [0-9a-f]{40} HEAD\)/);
+  });
+
+  function writePreCommitHook(repo, ...lines) {
+    const hook = path.join(repo, '.git', 'hooks', 'pre-commit');
+    fs.writeFileSync(hook, ['#!/bin/sh', ...lines, ''].join('\n'), { mode: 0o755 });
+    return hook;
+  }
+
+  test('a commit a hook refuses puts the staging back, prints the hook\'s output, and the same call works afterwards', () => {
+    const repo = makeMixedStagedRepo();
+    // staged text the work tree no longer has: only the index holds it
+    write(repo, NON_ASCII_NAME, 'one\nother text\n');
+    const stagedBefore = git(repo, 'diff', '--cached', '--binary');
+    split(repo, 'plan');
+    const hook = writePreCommitHook(repo, 'echo first hook line', 'echo naïve second line >&2', 'exit 1');
+    const firstCall = ['commit', '--ids', '1,3', '--message', 'one'];
+    const refused = split(repo, ...firstCall);
+    assert.equal(refused.status, 1);
+    assert.match(refused.stderr, /first hook line/);
+    assert.match(refused.stderr, /naïve second line/);
+    assert.match(refused.stderr, /staging is back as it was/);
+    assert.equal(git(repo, 'diff', '--cached', '--binary'), stagedBefore);
+    fs.rmSync(hook);
+    const repeated = split(repo, ...firstCall);
+    assert.equal(repeated.status, 0, repeated.stderr);
+
+    // the same between two groups: nothing is staged there, and nothing stays staged
+    writePreCommitHook(repo, 'exit 1');
+    assert.equal(split(repo, 'commit', '--ids', '2,4', '--message', 'two').status, 1);
+    assert.equal(git(repo, 'diff', '--cached', '--name-only'), '');
+    fs.rmSync(hook);
+    const last = split(repo, 'commit', '--ids', '2,4', '--message', 'two');
+    assert.equal(last.status, 0, last.stderr);
+    assert.equal(git(repo, 'show', `HEAD:${NON_ASCII_NAME}`), 'one\ntwo');
+  });
+
+  test('a new plan keeps the saved diff of an unfinished split and drops it when the split is done or the same', () => {
+    const repo = makeMixedStagedRepo();
+    const savedPlans = () => fs.readdirSync(path.join(repo, '.git')).filter(name => name.startsWith('git-history-ops'));
+    split(repo, 'plan');
+    const savedDiff = fs.readFileSync(path.join(repo, '.git', 'git-history-ops', 'all.patch'));
+    split(repo, 'plan');
+    assert.deepEqual(savedPlans(), ['git-history-ops'], 'the same staged change: nothing to keep');
+
+    write(repo, 'app.txt', 'something else\n');
+    git(repo, 'add', 'app.txt');
+    const replanned = split(repo, 'plan');
+    assert.match(replanned.stdout, /unfinished split .*git-history-ops-2/);
+    assert.deepEqual(fs.readFileSync(path.join(repo, '.git', 'git-history-ops-2', 'all.patch')), savedDiff);
+
+    const count = replanned.stdout.split('\n').filter(line => /^\d+\t/.test(line)).length;
+    assert.equal(split(repo, 'commit', '--ids', `1-${count}`, '--message', 'all').status, 0);
+    write(repo, 'app.txt', 'third text\n');
+    git(repo, 'add', 'app.txt');
+    assert.equal(split(repo, 'plan').status, 0);
+    assert.deepEqual(savedPlans(), ['git-history-ops', 'git-history-ops-2'], 'a finished split is not kept');
   });
 
   test('refuses outside a repo, with nothing staged, on a changed index and on a repeated hunk', () => {
@@ -222,7 +277,11 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.equal(split(repo, 'plan').status, 0);
     write(repo, 'a.txt', 'a\nb\nc\n');
     git(repo, 'add', 'a.txt');
-    assert.match(split(repo, 'commit', '--ids', '1', '--message', 'x').stderr, /differ from the plan/);
+    const changed = split(repo, 'commit', '--ids', '1', '--message', 'x').stderr;
+    assert.match(changed, /differ from the plan/);
+    // the printed way out of a run that was cut off brings the planned staging back
+    git(repo, ...changed.match(/git (read-tree [0-9a-f]{40})/)[1].split(' '));
+    assert.equal(git(repo, 'show', ':a.txt'), 'a\nb');
   });
 
   test('refuses a repeated hunk and a hunk number that does not exist', () => {

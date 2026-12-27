@@ -6,21 +6,25 @@
 //   node split-staged.mjs commit --ids 1,3-4 --message "<text>" [--cwd <repo>]
 //     stages exactly those hunks (git apply --cached) and commits them; the rest stay in the working tree, unstaged.
 //     After the last hunk it compares the planned files with the staged change of the plan.
+//     A commit that fails (a hook, no user.name) leaves the index as it was before the call, so the call can be repeated.
 // It only adds commits: it never rewrites, resets or pushes anything. Exit 0 = done, 1 = refused, or all
-// committed but not as planned (one line says why).
+// committed but not as planned (the message says why).
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 
 const STATE_FOLDER = 'git-history-ops';
 const GIT_TIMEOUT_MS = 60000;
+// git commit runs the project's hooks, which may build and test.
+const COMMIT_TIMEOUT_MS = 30 * 60000;
 const MAX_BUFFER = 1024 * 1024 * 1024;
 const HUNK_START = /^@@ /m;
 const HUNK_RANGES = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/;
 
+class Refusal extends Error {}
+
 function fail(message) {
-  console.error(`split-staged: ${message}`);
-  process.exit(1);
+  throw new Refusal(message);
 }
 
 function parseArguments(argv) {
@@ -35,9 +39,9 @@ function parseArguments(argv) {
 }
 
 // Runs git and returns its output as a latin1 string, so patch bytes survive a round trip unchanged.
-function git(cwd, args, input) {
+function git(cwd, args, input, timeout = GIT_TIMEOUT_MS) {
   const result = spawnSync('git', ['-c', 'core.quotePath=false', ...args], {
-    cwd, input, encoding: 'latin1', timeout: GIT_TIMEOUT_MS, maxBuffer: MAX_BUFFER,
+    cwd, input, encoding: 'latin1', timeout, maxBuffer: MAX_BUFFER,
   });
   if (result.error) fail(`git did not run: ${result.error.message}`);
   return { status: result.status, out: result.stdout, err: result.stderr.trim() };
@@ -123,6 +127,25 @@ function makeBackupBranch(cwd) {
   return name;
 }
 
+// The folder of an unfinished split can hold the only copy of text that was staged and is not in the work tree: it is
+// moved aside, never deleted. Returns its new path, or null when there was nothing to keep.
+function setAsideOldPlan(folder, patchText) {
+  const statePath = path.join(folder, 'state.json');
+  if (fs.existsSync(statePath)) {
+    const old = JSON.parse(fs.readFileSync(statePath, 'utf8'));
+    const isDone = old.committed.length === old.unitCount;
+    const isSamePlan = fs.readFileSync(path.join(folder, 'all.patch'), 'latin1') === patchText;
+    if (!isDone && !isSamePlan) {
+      let number = 2;
+      while (fs.existsSync(`${folder}-${number}`)) number += 1;
+      fs.renameSync(folder, `${folder}-${number}`);
+      return `${folder}-${number}`;
+    }
+  }
+  fs.rmSync(folder, { recursive: true, force: true });
+  return null;
+}
+
 // The saved patch of one unit, in its two parts; hunk is empty for a whole-file unit.
 function readUnit(folder, id) {
   const patch = fs.readFileSync(path.join(folder, `hunk-${id}.patch`), 'latin1');
@@ -171,7 +194,7 @@ function plan(cwd) {
   const head = gitOrFail(cwd, ['rev-parse', 'HEAD']).trim();
   const units = splitIntoUnits(patchText);
   const folder = stateFolder(cwd);
-  fs.rmSync(folder, { recursive: true, force: true });
+  const keptFolder = setAsideOldPlan(folder, patchText);
   fs.mkdirSync(folder, { recursive: true });
   const backup = makeBackupBranch(cwd);
   fs.writeFileSync(path.join(folder, 'all.patch'), patchText, 'latin1');
@@ -184,7 +207,35 @@ function plan(cwd) {
   };
   fs.writeFileSync(path.join(folder, 'state.json'), JSON.stringify(state, null, 1));
   console.log(`backup branch ${backup} (way back, only after asking: git reset --soft ${backup} undoes the split's commits and stages their changes again, no file changes; staged diff saved in ${folder})`);
+  if (keptFolder) console.log(`the saved diff of an earlier, unfinished split is kept in ${keptFolder}`);
   state.unitSummaries.forEach((line, index) => console.log(`${index + 1}\t${line}`));
+}
+
+// Stages the hunks and commits them. Whatever fails, the index file is put back, so the same call can be repeated.
+function stageAndCommit(cwd, folder, state, ids, message) {
+  const indexPath = path.resolve(cwd, readableName(gitOrFail(cwd, ['rev-parse', '--git-path', 'index']).replace(/\r?\n$/, '')));
+  const indexBefore = fs.readFileSync(indexPath);
+  try {
+    if (state.phase === 'planned') {
+      // Unstage everything; the working tree keeps every change, so nothing is lost.
+      gitOrFail(cwd, ['apply', '--cached', '-R', path.join(folder, 'all.patch')]);
+      if (stagedPatch(cwd).length > 0) fail('the staged changes could not all be unstaged');
+    }
+    const idsInIndex = [...state.committed];
+    for (const id of ids) {
+      const applied = git(cwd, ['apply', '--cached'], patchToApply(folder, id, idsInIndex));
+      if (applied.status !== 0) fail(`hunk ${id} does not apply: ${applied.err.split('\n')[0]}`);
+      idsInIndex.push(id);
+    }
+    const committed = git(cwd, ['commit', '-q', '-m', message], undefined, COMMIT_TIMEOUT_MS);
+    if (committed.status !== 0) {
+      const output = readableName(`${committed.out}${committed.err}`).trim();
+      fail(`git commit failed; the staging is back as it was: fix the cause, then repeat this call. Its output:\n${output}`);
+    }
+  } catch (error) {
+    fs.writeFileSync(indexPath, indexBefore);
+    throw error;
+  }
 }
 
 function commit(cwd, options) {
@@ -200,21 +251,13 @@ function commit(cwd, options) {
   const stagedNow = stagedPatch(cwd);
   if (state.phase === 'planned') {
     const planned = fs.readFileSync(path.join(folder, 'all.patch'), 'latin1');
-    if (stagedNow !== planned) fail('the staged changes differ from the plan: run plan again');
-    // Unstage everything; the working tree keeps every change, so nothing is lost.
-    gitOrFail(cwd, ['apply', '--cached', '-R', path.join(folder, 'all.patch')]);
-    if (stagedPatch(cwd).length > 0) fail('the staged changes could not all be unstaged');
+    const wayBack = state.plannedTree ? ` (or, after a commit call that was cut off and with no git process left, git read-tree ${state.plannedTree} stages the plan again)` : '';
+    if (stagedNow !== planned) fail(`the staged changes differ from the plan: run plan again${wayBack}`);
   } else if (stagedNow.length > 0) {
     fail('something is staged that this split did not stage: commit or unstage it first');
   }
 
-  const idsInIndex = [...state.committed];
-  for (const id of ids) {
-    const applied = git(cwd, ['apply', '--cached'], patchToApply(folder, id, idsInIndex));
-    if (applied.status !== 0) fail(`hunk ${id} does not apply: ${applied.err.split('\n')[0]}`);
-    idsInIndex.push(id);
-  }
-  gitOrFail(cwd, ['commit', '-q', '-m', options.message]);
+  stageAndCommit(cwd, folder, state, ids, options.message);
   state.phase = 'splitting';
   state.committed.push(...ids);
   fs.writeFileSync(statePath, JSON.stringify(state, null, 1));
@@ -226,11 +269,21 @@ function commit(cwd, options) {
   if (remaining.length === 0) checkPlannedFiles(cwd, state);
 }
 
-const { command, options } = parseArguments(process.argv.slice(2));
-const startFolder = path.resolve(options.cwd ?? process.cwd());
-if (!['plan', 'commit'].includes(command)) fail('usage: split-staged.mjs plan | commit --ids <list> --message <text> [--cwd <repo>]');
-if (!fs.existsSync(startFolder)) fail(`no folder ${startFolder}`);
-refuseUnsafeRepoState(startFolder);
-const topFolder = workTreeTop(startFolder);
-if (command === 'plan') plan(topFolder);
-else commit(topFolder, options);
+function main() {
+  const { command, options } = parseArguments(process.argv.slice(2));
+  const startFolder = path.resolve(options.cwd ?? process.cwd());
+  if (!['plan', 'commit'].includes(command)) fail('usage: split-staged.mjs plan | commit --ids <list> --message <text> [--cwd <repo>]');
+  if (!fs.existsSync(startFolder)) fail(`no folder ${startFolder}`);
+  refuseUnsafeRepoState(startFolder);
+  const topFolder = workTreeTop(startFolder);
+  if (command === 'plan') plan(topFolder);
+  else commit(topFolder, options);
+}
+
+try {
+  main();
+} catch (error) {
+  if (!(error instanceof Refusal)) throw error;
+  console.error(`split-staged: ${error.message}`);
+  process.exitCode = 1;
+}
