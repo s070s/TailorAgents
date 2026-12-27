@@ -21,6 +21,16 @@ Scratch folder for this run (page pictures, conversion checks): `{{agents:temp}}
 `<Company>` in file names is the company as the posting names it; `<Role>` is the posting's title without a team
 suffix ("Data Analyst - Retail Insights" → "Data Analyst"); characters a file name cannot hold are dropped.
 
+Reading a PDF and the checks of step 8 use the Poppler programs `pdfinfo`, `pdftoppm`, `pdftotext` and `pdffonts`,
+which Windows does not have. Look for all four first (`pdfinfo -v`, …). When one is missing, say in the message above
+what cannot be done without it and ask whether to install Poppler (`winget search poppler`) or go on without; install
+only after a yes. Going on without:
+- `pdftotext`: read a `.docx` master from its zip's `word/document.xml`; a `.pdf` master is first turned into a
+  `.docx` with `convert.ps1` (step 7) and read the same way. Step 8 then looks for the keywords in the finished
+  `.docx`; the reading order in the PDF is **not checked**.
+- `pdfinfo`, `pdftoppm`, `pdffonts`: page count, look at the pages and fonts are **not checked**.
+Never tick or report a check that was not run: the report names each one, for the user to look at the PDF.
+
 ## 1. Read the master CV
 {{agents:tailor-cv-docx-read}}
 - `.pdf`: `pdftotext -layout <cv.pdf> -` for the text, `pdfinfo` for the page count, `pdftoppm -r 80 -png` into
@@ -106,6 +116,7 @@ red flags with interview answers, cover letter, recruiter messages, keyword cove
 
 ## 10. Report
 The four file paths (full; not the scratch folder), the match count (strong / partial / missing of must-haves and nice-to-haves), open gaps,
+the checks not done because Poppler is missing (step 0),
 and one line: read "Changes against the master" in the job notes before sending the CV.
 
 ## Done checklist
@@ -114,6 +125,7 @@ and one line: read "Changes against the master" in the job notes before sending 
 - [ ] Every requirement in the map has a CV location or is marked missing; questions asked in one message, answers used
 - [ ] Sections, order and headings as in the master; page count at most the master's; personal details trimmed as step 6
 - [ ] CV `.docx` + `.pdf` and job notes `.docx` + `.pdf` saved; every PDF page looked at; keywords found by `pdftotext`
+      (without Poppler: the report names these checks as not done)
 - [ ] Every CV line traces to the master or a confirmed answer
 
 ## Hard rules

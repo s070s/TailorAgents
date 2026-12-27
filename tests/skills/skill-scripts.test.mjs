@@ -520,6 +520,17 @@ describeEachClient(ALL_CLIENTS, target => {
     }
   });
 
+  // ---- tailor-cv ----------------------------------------------------------------------------------------------------
+
+  // Poppler comes with neither Windows nor this repo's toolkit, so the skill must look for it before it relies on it.
+  test('tailor-cv: every Poppler program the skill uses is checked for in its step 0', () => {
+    const skill = fs.readFileSync(path.join(SKILLS_DIR, 'tailor-cv', 'SKILL.md'), 'utf8');
+    const inputs = skill.slice(skill.indexOf('## 0. Inputs'), skill.indexOf('## 1. Read the master CV'));
+    const used = [...new Set(skill.match(/\bpdf(?:totext|info|toppm|fonts)\b/g))];
+    assert.ok(used.length >= 3, `found ${used.join(', ')}`);
+    assert.deepEqual(used.filter((program) => !inputs.includes(`\`${program}\``)), []);
+  });
+
   // ---- text_health.py ---------------------------------------------------------------------------------------------
 
   const MOJIBAKE_TEXT = 'caf\u00c3\u00a9\n';
