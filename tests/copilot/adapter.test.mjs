@@ -537,10 +537,10 @@ test('pre-tool reads the input of an unknown tool as pre-read reads an MCP tool\
   assertAllowed(preTool('github-mcp-server-issue_write', { title: 'Rotate server.key', body: 'Renew the certificate\nthen replace cert.pem.' }));
   assertAllowed(preTool('WebFetch', { url: 'https://example.com/docs/.env.production' }));
   const secretRefusal = 'is a secret file';
-  for (const name of ['.env', 'id_rsa', 'C:/Users/me/app/.env', 'C:/Users/Jane Doe/app/.env', 'my notes/server.key']) {
+  for (const name of ['.env', 'id_rsa', 'C:/Users/me/app/.env', 'C:/Users/Test User/app/.env', 'my notes/server.key']) {
     assertDenied(preTool('filesystem-read_text_file', { path: name }), secretRefusal);
   }
-  assertDenied(preTool('filesystem-read_multiple_files', { paths: ['a.txt', 'C:/Users/Jane Doe/app/id_rsa'] }), secretRefusal);
+  assertDenied(preTool('filesystem-read_multiple_files', { paths: ['a.txt', 'C:/Users/Test User/app/id_rsa'] }), secretRefusal);
   assertDenied(preTool('playwright-browser_navigate', { url: 'file:///C:/Users/me/app/.env' }), secretRefusal);
   assertDenied(preTool('playwright-browser_navigate', { url: `file:///${FOREIGN_FILE.replace(/^\//, '')}` }), FOREIGN_REFUSAL);
   // a plain text names no field, so it stays checked as a path; prose that holds a client's folder as a whole path too
