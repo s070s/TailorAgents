@@ -636,7 +636,7 @@ export async function createGuards({ configDir, ctx, nodeCommand = null }) {
   }
   readDialect();
   // The running shell calls whose command was not refused, by callKey: { sessionID, callId, dialects (the ones it was
-  // checked in), payload (pre-bash's, without tool_name) }, until the call or its session's turn ends.
+  // checked in), payload (pre-bash's, without tool_name) }, until its shell starts, or the call or its session's turn ends.
   const checkedCommands = new Map();
 
   // The dialects a shell command is checked in; null for a shell whose syntax no guard reads.
@@ -852,8 +852,9 @@ export async function createGuards({ configDir, ctx, nodeCommand = null }) {
   // permission check (docs/OPENCODE-FACTS.md section 5): another one than the config files say after a config change or
   // when the configured shell is not on disk. A command checked for another dialect is checked again for this one, and on
   // a refusal or a question replaced by one that prints the reason and fails (a throw in this hook is a defect to
-  // OpenCode, no tool error). The event names no call, so the command is found by its text and folder; one that no call
-  // brought (the user's own ! command) is left alone.
+  // OpenCode, no tool error). The event names no call, so the command is found by its text and folder, one not checked for
+  // this shell first, and once: a later start is another call's. One that no call brought (the user's own ! command) is
+  // left alone.
   async function checkStartedShell(event) {
     if (process.env[DIALECT_ENV] || typeof event.shell !== 'string') return;
     const sameText = [...checkedCommands.values()].filter(call => call.payload.tool_input.command === event.command);
@@ -862,12 +863,15 @@ export async function createGuards({ configDir, ctx, nodeCommand = null }) {
     // a shell no guard reads is not kept for later calls: they would all be refused, and none could show it is gone
     if (dialect) shellDialect = dialect;
     const sameFolder = sameText.filter(call => isSameFolder(call.payload.cwd, event.cwd));
-    const call = (sameFolder.length > 0 ? sameFolder : sameText).find(({ dialects }) => !dialects.includes(dialect));
-    if (!call) return;
+    const candidates = sameFolder.length > 0 ? sameFolder : sameText;
+    const call = candidates.find(({ dialects }) => !dialects.includes(dialect)) || candidates[0];
+    const key = callKey(call.sessionID, call.callId);
+    checkedCommands.delete(key);
+    if (call.dialects.includes(dialect)) return;
     const reason = dialect ? await startedShellRefusal(call, dialect) : OTHER_SHELL_REFUSAL;
     if (!reason) return;
     // what is left to run only prints the reason, so it needs no dialog
-    pendingAsks.delete(callKey(call.sessionID, call.callId));
+    pendingAsks.delete(key);
     event.command = failingCommand(reason, event.shell);
   }
 

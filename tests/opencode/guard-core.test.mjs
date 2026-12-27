@@ -1166,11 +1166,30 @@ test('a question that only the started shell\'s check asks stops the command wit
   assert.equal(check.effect, 'allow', 'only the message is left to run');
 });
 
+// The start of a second call with the same text was taken for the first one's, whose ask was dropped.
+test('a started call is not matched again: another session\'s call with the same text leaves its open dialog alone', async () => {
+  const guards = await newGuards();
+  const command = 'git push; Start-Process git stash';
+  const effectOf = (call, sessionID) => {
+    const check = { ...evaluation(call.id), sessionID };
+    guards.hooks['permission.evaluate'](check);
+    return check.effect;
+  };
+  const first = await beforeCall(guards, 'shell', { command });
+  assert.equal((await startShell(guards, command, GIT_BASH)).command, command);
+  assert.equal(effectOf(first, 's1'), 'ask');
+  const second = await beforeCall(guards, 'shell', { command }, { sessionID: 's2' });
+  assert.match((await startShell(guards, command, PWSH)).command, /^\[Console\]::Error/);
+  assert.equal(effectOf(second, 's2'), 'allow', 'only the message is left to run');
+  assert.equal(effectOf(first, 's1'), 'ask', 'its dialog is still open');
+});
+
 test('a started shell no guard reads runs no agent command, and a refusal text cannot end its quotes', async () => {
   const guards = await newGuards();
   await beforeCall(guards, 'shell', { command: 'dir' });
   const inCmd = await startShell(guards, 'dir', CMD);
   assert.match(inCmd.command, /^>&2 echo hook guard: this shell's syntax is not checked [^"&|<>^%()]*& exit 1$/);
+  await beforeCall(guards, 'shell', { command: 'dir' });
   const inZsh = await startShell(guards, 'dir', '/bin/zsh');
   assert.match(inZsh.command, /^printf '%s\\n' 'hook guard: this shell'\\''s syntax is not checked .*' >&2; exit 1$/);
   assert.equal(core.failingCommand('it\u2019s "x"\nb', PWSH), `[Console]::Error.WriteLine('it\u2019\u2019s "x" b'); exit 1`);
