@@ -13,7 +13,7 @@ One folder per skill, named like the skill (lowercase, hyphens). Only what the s
 - `scripts/`: the commands the body runs (see "Scripts, not model work").
 - `references/`: long reference text (tables, catalogues, worked cases) the body names with when to read it.
 - `assets/`: templates and files the skill copies or fills.
-- `adapters/<repo-folder-name>.md`: what differs for one project (its commands, paths, pins); the body says to read the adapter of the current repo when one exists.
+- `adapters/<project>.md`: what differs for one project (its commands, paths, pins); the body says to list the folder and read the adapter whose name or first lines match the current project, when one does.
 - `evals/evals.json`: the scenarios that check the skill (see "Evals").
 
 ## Frontmatter

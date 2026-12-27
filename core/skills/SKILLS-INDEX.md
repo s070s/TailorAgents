@@ -1,6 +1,6 @@
 # Engineering skills index (built 2026-10-10 from the CyberJank sessions)
 
-User-level engineering skills, project-agnostic (the table below lists them; other skill folders here are not part of this index). Each has `SKILL.md` (generic), `adapters/cyberjank.md` + `adapters/restoria.md` (example web/CMS adapter), `evals/evals.json`, and scripts/references where useful. Project facts are discovered from `adapters/<repo-folder-name>.md`, then the repo's {{agents:project-profile}}, then at run time. Test commands and the verdict rule live once, in `gate-and-ci-verdict/adapters/`; other skills point there.
+User-level engineering skills, project-agnostic (the table below lists them; other skill folders here are not part of this index). Each has `SKILL.md` (generic), `adapters/cyberjank.md` + `adapters/restoria.md` (example web/CMS adapter), `evals/evals.json`, and scripts/references where useful. Project facts are discovered from the file in the skill's `adapters` folder whose name or first lines match the project, then the repo's {{agents:project-profile}}, then at run time. Test commands and the verdict rule live once, in `gate-and-ci-verdict/adapters/`; other skills point there.
 
 | Skill | Triggers on | Prevents (evidence) | Adapter needs |
 |---|---|---|---|

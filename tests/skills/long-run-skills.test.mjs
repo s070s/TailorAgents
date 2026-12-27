@@ -618,6 +618,23 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.deepEqual(listed.sort(), ['modified.js', 'staged.js', 'untracked.js']);
   });
 
+  // R4-SKAUDIT-10: PowerShell ends an argument after a leading $(...), so git got two arguments and printed its usage text.
+  test('the audit command for a branch lists only the changes of the branch and needs no command substitution', () => {
+    const command = skillText('audit', 'SKILL.md').match(/the branch against its base \(`git ([^`]+)`\)/)[1];
+    assert.doesNotMatch(command, /\$\(/);
+    const repo = makeRepo('audit-branch');
+    git(repo, 'switch', '-q', '-c', 'work');
+    writeFile('audit-branch/of-branch.js', 'new\n');
+    git(repo, 'add', '.');
+    git(repo, 'commit', '-q', '-m', 'branch');
+    git(repo, 'switch', '-q', 'main');
+    writeFile('audit-branch/of-main.js', 'new\n');
+    git(repo, 'add', '.');
+    git(repo, 'commit', '-q', '-m', 'main moved');
+    git(repo, 'switch', '-q', 'work');
+    assert.equal(git(repo, ...command.replace('<base>', 'main').split(' ')), 'of-branch.js');
+  });
+
   // R4-SKAUDIT-03: every finding needs a quote as evidence, so a found secret would land in the registry and the report.
   test('the audit skill, both briefs and the severity rules keep the value of a secret out of the evidence', () => {
     const briefs = skillText('audit', 'references', 'briefs.md');

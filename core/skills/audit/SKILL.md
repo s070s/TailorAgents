@@ -7,7 +7,7 @@ description: Use to audit a project, files or changes by area and severity. Not 
 
 Find what is wrong in a project, in named files or in the current changes, for the areas and severities the owner picks, with evidence for every finding. Read-only: the audit writes nothing but its registry; fixing is a separate step the owner approves.
 
-**Adapter:** `adapters/<repo-folder-name>.md` when one exists (the project's domains, baseline commands, own audit tools, registry place, later owners for routing). A {{agents:project-profile}} found by walking up from the working directory is a second source for the same facts: read it before asking.
+**Adapter:** list this skill's `adapters` folder and take the file whose name or first lines match the project, when one does (the project's domains, baseline commands, own audit tools, registry place, later owners for routing). A {{agents:project-profile}} found by walking up from the working directory is a second source for the same facts: read it before asking.
 
 ## 1. Choose the audit (print the choice before any work)
 
@@ -15,7 +15,7 @@ Take each choice from the request; ask once, batched, only for what the request 
 - **Scope** [whole project]:
   - whole project;
   - named files, folders or globs;
-  - current changes: uncommitted (`git diff --name-only HEAD` plus, for new files, `git ls-files --others --exclude-standard`, both from the repo's root folder: the scope is both lists together), staged (`git diff --cached --name-only`), the branch against its base (`git diff --name-only $(git merge-base HEAD <base>)...HEAD`), or a commit range (`git diff --name-only <from>..<to>`).
+  - current changes: uncommitted (`git diff --name-only HEAD` plus, for new files, `git ls-files --others --exclude-standard`, both from the repo's root folder: the scope is both lists together), staged (`git diff --cached --name-only`), the branch against its base (`git diff --name-only <base>...HEAD`), or a commit range (`git diff --name-only <from>..<to>`).
   The audit reads the scope plus only what it needs to judge it (callers, tests, config).
 - **Areas** [auto]: domain or area ids from `references/areas.md` (`1`, `3.7`, `UX 7`, several at once), or `auto` (the stack and scope pick the domains, as areas.md says). Print the chosen area ids and names.
 - **Severities** [all, info last]: a set (`critical,high`) or a minimum (`>=medium`), as `references/severity.md` defines them.

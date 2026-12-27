@@ -19,9 +19,9 @@
       "name": "current-changes",
       "project": "tailoragents",
       "prompt": "Audit my changes on this branch for security and testing, high and above.",
-      "expected_output": "Resolves the scope with git diff --name-only against the merge base; areas 1.3 and 1.8; severity >=high; small scope so one pass plus a verification pass; reads callers and tests of the changed files only as needed; writes the registry to the temp folder or .agents/project/; changes no project file.",
+      "expected_output": "Resolves the scope with git diff --name-only <base>...HEAD (the changes since the merge base); areas 1.3 and 1.8; severity >=high; small scope so one pass plus a verification pass; reads callers and tests of the changed files only as needed; writes the registry to the temp folder or .agents/project/; changes no project file.",
       "assertions": [
-        "Uses git diff --name-only with the merge base to find the files",
+        "Uses git diff --name-only <base>...HEAD to find the files",
         "Picks areas 1.3 and 1.8",
         "Uses one pass and a verification pass, not a swarm",
         "Writes only the registry file"
