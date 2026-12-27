@@ -254,14 +254,15 @@ test('bareInterpreterOf finds an interpreter started bare (only interactive flag
   for (const command of notBare) assert.equal(adapter.bareInterpreterOf(command), null, JSON.stringify(command));
 });
 
-// every command line of the rendered skills that runs a script, in a fenced block or as inline code
+// every command line of the rendered skills that runs a script, in a fenced block or as inline code; one that starts it
+// through uv (uv run --no-project python -I x.py) counts by the interpreter uv starts
 function skillScriptCommands() {
   const skillsDir = path.join(TREE_DIR, 'skills');
   return fs.readdirSync(skillsDir, { recursive: true }).filter(name => name.endsWith('.md')).flatMap(name => {
     const text = fs.readFileSync(path.join(skillsDir, name), 'utf8');
     const fenced = [...text.matchAll(/^[ \t]*```[^\n]*\n([\s\S]*?)^[ \t]*```/gm)].flatMap(match => match[1].split('\n'));
     const inline = [...text.matchAll(/(?<!`)`([^`\n]+)`(?!`)/g)].map(match => match[1]);
-    return [...fenced, ...inline].map(line => line.trim())
+    return [...fenced, ...inline].map(line => line.trim().replace(/^uv run (?:--no-project )?(?:--with \S+ )*(?=python)/, ''))
       .filter(line => /^(?:python3?|py|node|ruby|bash|sh|pwsh|powershell)\s.*\S\.(?:py|mjs|js|rb|sh|ps1)\b/.test(line));
   });
 }
