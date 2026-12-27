@@ -31,8 +31,8 @@ Secret values never go into notes, findings or requirements: mask them; never pa
 | firmware image (router, camera, device update) | `re-triage`, then `re-firmware` | `triage.py <image>`, then extract and walk it with `re-firmware` |
 | Windows/Linux/macOS native executable or library, DOS or 16-bit Windows executable (MZ, NE, LE/LX), PS-X EXE | `re-native` | headless Ghidra export; 16-bit and extender files need the loader named by `triage.py` |
 | .NET, Java, Android APK, iOS app, JS/Electron, WASM, web API, network protocol | `re-managed` | the matching decompiler or capture |
-| Flutter app | `re-managed` for the shell, `re-native` on `libapp.so` | `app_inspect.py`, then blutter |
-| game (Unity, Godot, Unreal, GameMaker, Ren'Py, RPG Maker, Love2D, Cocos, Defold, other engines) | `re-game` | engine detection with `app_inspect.py` |
+| Flutter app | `re-managed` for the shell, `re-native` on `libapp.so` | fingerprint `Flutter` (APK, IPA or `.app`: `triage.py`; folder: also `app_inspect.py`), then blutter |
+| game (Unity, Godot, Unreal, GameMaker, Ren'Py, RPG Maker, Love2D, Cocos, Defold, other engines) | `re-game` | engine detection with `app_inspect.py` (APK, IPA or `.app`: `triage.py`) |
 | console ROM (NES, SNES, Game Boy, GBA, N64, DS, Mega Drive) | `re-game` (`references/consoles.md`), then `re-native` | `triage.py` header, Ghidra processor from the table |
 | disc image (ISO, BIN/CUE, PlayStation disc) | `re-triage` to list and extract, then `re-game` | `triage.py <image>`; raw 2352-byte sectors (most BIN files) first into an ISO (`re-game/references/consoles.md`), then `7z x` into a fresh folder, triage the boot file |
 | data file with a known or unknown format (saves, assets, archives, captures) | this skill, `references/file-formats.md` | samples, header table, then the unknown-format route (entropy, magic search, ImHex patterns, compare variants) |

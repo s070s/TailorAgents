@@ -1639,3 +1639,25 @@ test('app_inspect.py calls no DOS, NE, LE or LX program a Windows PE and reads o
     fs.rmSync(directory, { recursive: true, force: true });
   }
 });
+
+test('the skills send APK, IPA and .app targets to triage.py for the engine, and it names Flutter and Unity there (R4-SKREA1-11)', { skip: SKIP_REASON }, () => {
+  const directory = makeTempDir();
+  try {
+    const triage = path.join(TRIAGE_SCRIPTS, 'triage.py');
+    const names = files => fingerprintNames(runJson(triage, [writeFile(directory, 'app.zip', makeZip(files))]).data);
+    const android = { 'AndroidManifest.xml': 'x', 'classes.dex': 'dex' };
+    assert.ok(names({ ...android, 'lib/arm64-v8a/libflutter.so': 'x', 'lib/arm64-v8a/libapp.so': 'x' }).includes('Flutter'));
+    assert.ok(names({ ...android, 'lib/arm64-v8a/libil2cpp.so': 'x' }).includes('Unity (IL2CPP)'));
+    assert.ok(names({ 'Payload/Demo.app/Info.plist': 'x', 'Payload/Demo.app/Frameworks/Flutter.framework/Flutter': 'x' }).includes('Flutter'));
+    writeFile(directory, 'Demo.app/Contents/Info.plist', 'x');
+    writeFile(directory, 'Demo.app/Contents/Resources/Data/Managed/Assembly-CSharp.dll', 'x');
+    const markers = runJson(triage, [path.join(directory, 'Demo.app')]).data.directory.app_markers.map(entry => entry.name);
+    assert.ok(markers.includes('Unity (Mono)'), JSON.stringify(markers));
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+  const rows = (skill, pattern) => fs.readFileSync(path.join(SKILLS_DIR, skill, 'SKILL.md'), 'utf8').split('\n').filter(line => pattern.test(line));
+  const texts = [...rows('re-start', /^\| (?:Flutter app|game \()/), ...rows('re-triage', /^\| `app_inspect\.py/)];
+  assert.equal(texts.length, 3);
+  for (const text of texts) assert.match(text, /APK, IPA or `\.app`[^|]*`triage\.py`/, text);
+});
