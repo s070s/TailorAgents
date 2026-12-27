@@ -359,6 +359,31 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.equal(runs.status, 0, runs.stdout + runs.stderr);
   });
 
+  // R4-SCHEAVY-06: the process list does not lead from the inner heavy.mjs to the outer one, its lock names it
+  fullTest('heavy: a heavy.mjs inside a job counts once for its own client where the parent chain is broken', () => {
+    writeProfile({ heavySlots: 2, freeRamFloorGb: 0 });
+    const extra = ownTemp('broken-chain');
+    const startedAt = Date.now() - HOUR_MS;
+    const [outer, shell] = runningOuterJob(startedAt);
+    const inner = { i: OTHER_HEAVY_PID + 12, pp: 4, n: 'node.exe', c: 'node C:\\x\\scripts\\heavy.mjs -- npm test', t: startedAt + 3000 };
+    const innerShell = { i: OTHER_HEAVY_PID + 13, pp: inner.i, n: 'bash.exe', c: '', t: startedAt + 4000 };
+    const locks = path.join(extra.TEMP, target.tempName, 'heavy');
+    fs.mkdirSync(locks);
+    fs.writeFileSync(path.join(locks, `${inner.i}.lock`), JSON.stringify({ ownerPid: inner.i, startedAt: inner.t, takenAt: inner.t, running: true, parentPid: outer.i }));
+    const run = processes => runHeavy(['--', 'echo outsider-ran'], { ...extra, HEAVY_PROCESS_LIST_FILE: writeProcessList('broken-chain', processes), HEAVY_MAX_WAIT_MS: '1500' });
+    const beside = run([outer, shell, inner, innerShell]);
+    assert.equal(beside.status, 0, beside.stdout + beside.stderr);
+    // the named PID now belongs to a job that started later: the inner one is a job of its own
+    const reused = run([{ ...outer, t: inner.t + 1000 }, { ...shell, t: inner.t + 2000 }, inner, innerShell]);
+    assert.equal(reused.status, NO_SLOT_EXIT_CODE, reused.stdout + reused.stderr);
+    // a job two levels down, whose own chain is broken too, still runs in the slot of the job that started it
+    writeProfile({ heavySlots: 1, freeRamFloorGb: 0 });
+    const lists = writeProcessList('broken-chain-deeper', [outer, shell, inner, innerShell]);
+    const deeper = runHeavy(['--', 'cat "$HEAVY_LOCKS"/*.lock'], { ...extra, HEAVY_LOCKS: locks.split(path.sep).join('/'), HEAVY_PROCESS_LIST_FILE: lists, HEAVY_PARENT_PID: String(inner.i), HEAVY_MAX_WAIT_MS: '1500' });
+    assert.equal(deeper.status, 0, deeper.stdout + deeper.stderr);
+    assert.match(deeper.stdout, new RegExp(`"parentPid":${inner.i}\\b`), 'a nested run names its parent in its lock');
+  });
+
   fullTest('heavy: a heavy.mjs ancestor that runs no job (a node shim) gives no slot', () => {
     writeProfile({ heavySlots: 1, freeRamFloorGb: 0 });
     const shim = { i: process.pid, pp: process.ppid, n: 'node.exe', c: 'node C:\\shim\\scripts\\heavy.mjs -- echo never', t: Date.now() - HOUR_MS };
@@ -542,6 +567,50 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.notEqual(logPaths[0], logPaths[1]);
     assert.match(fs.readFileSync(logPaths[0], 'utf8'), /first/);
     assert.match(fs.readFileSync(logPaths[1], 'utf8'), /second/);
+  });
+
+  // R4-SCHEAVY-02
+  fullTest('heavy: a log that cannot be opened is noted, and the job keeps its exit code and frees its slot', async () => {
+    writeProfile({ heavySlots: 1, freeRamFloorGb: 0 });
+    const extra = ownTemp('no-log');
+    const agentTemp = path.join(extra.TEMP, target.tempName);
+    const list = writeProcessList('no-log-busy', otherClientJob(HOUR_MS, true));
+    const job = startHeavy(['--', 'echo tail-without-log; exit 3'], { ...extra, HEAVY_PROCESS_LIST_FILE: list, HEAVY_MAX_WAIT_MS: '20000' });
+    // the log folder goes while the job waits for its slot, so opening the log fails
+    const logDir = path.join(agentTemp, 'logs');
+    assert.ok(await eventually(() => fs.existsSync(path.join(agentTemp, 'heavy', `${job.pid}.lock`)), 15000), 'the job should wait');
+    fs.rmSync(logDir, { recursive: true });
+    fs.writeFileSync(list, '[]');
+    const { code, output } = await job.done;
+    assert.equal(code, 3, output);
+    assert.match(output, /heavy: log not complete \(ENOENT\)/);
+    assert.match(output, /tail-without-log/);
+    assert.deepEqual(fs.readdirSync(path.join(agentTemp, 'heavy')), []);
+    // a first word longer than a file name may be
+    const longWord = runHeavy(['--', `true||${'x'.repeat(300)}`], extra);
+    assert.equal(longWord.status, 0, longWord.stdout + longWord.stderr);
+  });
+
+  // R4-SCHEAVY-05: a gate ranks ahead of an older waiting job, so each has to see what the other did during its CPU sample
+  fullTest('heavy: a job that came ahead during the CPU sample is seen before the start', async () => {
+    writeProfile({ heavySlots: 1, freeRamFloorGb: 0 });
+    const [gate, gateChild] = otherClientJob(-HOUR_MS, false);
+    gate.c = 'node C:\\other-client\\scripts\\heavy.mjs --gate -- npm test';
+    const cases = [
+      { name: 'newer-gate', options: [], before: [], after: [gate, gateChild] },
+      { name: 'older-job-started', options: ['--gate'], before: otherClientJob(HOUR_MS, false), after: otherClientJob(HOUR_MS, true) },
+    ];
+    for (const { name, options, before, after } of cases) {
+      const extra = ownTemp(name);
+      const list = writeProcessList(name, before);
+      const job = startHeavy([...options, '--', 'echo never'], { ...extra, HEAVY_PROCESS_LIST_FILE: list, HEAVY_MAX_WAIT_MS: '3000', HEAVY_GATE_MAX_WAIT_MS: '3000' });
+      // the first list is read right after the lock is written, the CPU sample takes a second
+      assert.ok(await eventually(() => fs.existsSync(path.join(extra.TEMP, target.tempName, 'heavy', `${job.pid}.lock`)), 15000), 'no lock');
+      await new Promise(resolve => setTimeout(resolve, 200));
+      fs.writeFileSync(list, JSON.stringify(after));
+      const { code, output } = await job.done;
+      assert.equal(code, NO_SLOT_EXIT_CODE, `${name}: ${output}`);
+    }
   });
 
   // Waits until a heavy job's lock says its job runs.
@@ -814,6 +883,31 @@ describeEachClient(ALL_CLIENTS, target => {
       runHeavyIn(checkout, ['--cache', '--', countingCommand(countFile)]);
       assert.equal(runCount(countFile), 2, `${flag}: a result must be neither stored nor reused`);
     }
+  });
+
+  // R4-SCHEAVY-07
+  fullTest('heavy --cache: a hidden file elsewhere in the checkout turns the cache off in a subfolder too', () => {
+    writeProfile({ heavySlots: 1, freeRamFloorGb: 0 });
+    const { checkout, countFile } = makeCheckout('cache-hidden-above');
+    git(checkout, 'update-index', '--assume-unchanged', 'a.txt');
+    const run = runHeavyIn(path.join(checkout, 'sub'), ['--cache', '--', countingCommand(countFile)], ownTemp('hidden-above'));
+    assert.match(run.stdout, /cache off for this run \(files hidden from git status/);
+  });
+
+  // R4-SCWORKFLOW-14
+  fullTest('heavy: a duration line names its project by a hash: one per checkout, whatever the folder in it, and no path', () => {
+    writeProfile({ heavySlots: 1, freeRamFloorGb: 0 });
+    const extra = { ...ownTemp('projects'), GIT_CEILING_DIRECTORIES: testDir };
+    const { checkout } = makeCheckout('duration-project');
+    const outside = path.join(testDir, 'duration-folder');
+    fs.mkdirSync(outside, { recursive: true });
+    for (const cwd of [checkout, path.join(checkout, 'sub'), outside]) assert.equal(runHeavyIn(cwd, ['--', 'echo', 'same'], extra).status, 0);
+    const text = fs.readFileSync(path.join(extra.TEMP, target.tempName, 'durations.jsonl'), 'utf8');
+    const [root, sub, other] = text.trim().split('\n').map(line => JSON.parse(line));
+    const hashOf = folder => crypto.createHash('sha256').update(fs.realpathSync.native(folder).split(path.sep).join('/').toLowerCase()).digest('hex').slice(0, 12);
+    assert.deepEqual([root.projectHash, sub.projectHash, other.projectHash], [hashOf(checkout), hashOf(checkout), hashOf(outside)]);
+    assert.equal(root.commandHash, other.commandHash);
+    assert.doesNotMatch(text, /duration-/);
   });
 
   fullTest('heavy --cache: a job that changes a tracked file is not cached, and outside git the cache is off', () => {

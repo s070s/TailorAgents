@@ -28,7 +28,8 @@
 // heavy job that runs heavy.mjs again never waits for itself). Every heavy.mjs ranks all jobs by process start time,
 // so all of them agree on which jobs hold the slots. A heavy.mjs started inside a running heavy job (found through its
 // parent chain, or HEAVY_PARENT_PID, which heavy.mjs sets for its job) runs in that job's slot at once, and nobody
-// counts it as a job of its own.
+// counts it as a job of its own. Where the parent chain breaks, only its own client knows (its lock names the outer
+// heavy.mjs); another client then counts two jobs, which costs a needless wait, never a job too many.
 import { spawn, spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import { createRequire } from 'node:module';
@@ -119,13 +120,16 @@ const RENAME_RETRY_MS = 50;
 const RENAME_RETRY_CODES = ['EPERM', 'EBUSY', 'EACCES'];
 const LOG_DIR = path.join(lib.TEMP_DIR, 'logs');
 const DURATIONS_FILE = path.join(lib.TEMP_DIR, 'durations.jsonl');
-// durations.jsonl keeps the last lines only; each names the program and a short hash of the command line.
+// durations.jsonl keeps the last lines only; each names the program and short hashes of the command line and the
+// project folder.
 const MAX_DURATION_LINES = 2000;
 const DURATION_TRIM_SLACK_LINES = 500;
 const DURATIONS_LOCK_WAIT_MS = 2000;
 const DURATIONS_LOCK_RETRY_MS = 20;
 const DURATIONS_LOCK_STALE_MS = 10000;
-const COMMAND_HASH_LENGTH = 12;
+const SHORT_HASH_LENGTH = 12;
+// a longer first word is cut: a file name has at most 255 characters
+const MAX_PROGRAM_NAME_LENGTH = 40;
 const PROCESS_LIST_TIMEOUT_MS = 15000;
 const PROCESS_LIST_MAX_BYTES = 64 * 1024 * 1024;
 // Starts each PowerShell helper of heavy.mjs, so another heavy.mjs never takes a helper for a running job.
@@ -518,7 +522,9 @@ function outermostShim(heavyPids, runningHeavy, processesById) {
 // yet). Each job's place in line is its process start time; a lock of a PID missing from the list keeps its takenAt.
 // A heavy.mjs with another listed heavy.mjs in its parent chain (run inside that one's job, or started through a node
 // shim) is left out: the outer one already counts, ranked by its own start time and running while it or a heavy.mjs
-// inside it runs a job. So this run, when a shim started it, takes the shim's place in line, the one the others see.
+// inside it runs a job. The same for a lock that names a counted job as its parent, where the parent chain is broken
+// (a named PID that started later is another program). So this run, when a shim started it, takes the shim's place in
+// line, the one the others see.
 function heavyJobs(locks, processes) {
   const processesById = new Map((processes || []).map(entry => [entry.i, entry]));
   const heavyParent = heavyParentPid();
@@ -536,14 +542,18 @@ function heavyJobs(locks, processes) {
     order: (lock.ownerPid === process.pid && shim?.t) || processesById.get(lock.ownerPid)?.t || lock.takenAt,
     running: lock.running === true || runningHeavy.has(lock.ownerPid),
     gate: lock.gate === true || isGateCommandLine(processesById.get(lock.ownerPid)?.c),
+    parentPid: lock.parentPid,
     unlocked: false,
   }));
   for (const entry of processes || []) {
     if (!heavyPids.has(entry.i) || lockedPids.has(entry.i) || entry.i === process.pid) continue;
     jobs.push({ ownerPid: entry.i, order: entry.t, running: runningHeavy.has(entry.i), gate: isGateCommandLine(entry.c), unlocked: true });
   }
+  const orderOf = new Map(jobs.map(job => [job.ownerPid, job.order]));
+  // a job above this run stays: it gives this run its slot
+  const insideNamedHeavy = job => !ancestors.has(job.ownerPid) && orderOf.get(job.parentPid) <= job.order;
   return jobs
-    .filter(job => job.ownerPid === process.pid || !insideOtherHeavy(job.ownerPid))
+    .filter(job => job.ownerPid === process.pid || !(insideOtherHeavy(job.ownerPid) || insideNamedHeavy(job)))
     .map(job => ({ ...job, ancestor: job.ownerPid !== process.pid && ancestors.has(job.ownerPid) }));
 }
 
@@ -579,7 +589,6 @@ function lineRank(job) {
 async function waitReason(limits) {
   // the CPU sample starts before the process list query, so the two overlap and the run starts about 0.65 s sooner
   const sampleStart = { totals: cpuTotals(), at: Date.now() };
-  // one process list per check: the other jobs' processes exist before they check, so it cannot miss a new one
   const processes = processList();
   const slot = slotState(limits, processes);
   if (slot.reason) return slot.reason;
@@ -590,8 +599,9 @@ async function waitReason(limits) {
     if (busy >= CPU_BUSY_LIMIT_PERCENT) busy = await cpuBusyPercent();
     if (busy >= CPU_BUSY_LIMIT_PERCENT) return `CPU at ${busy} %`;
   }
-  // checked again: another job may have taken the slot during the CPU sample
-  const recheck = slotState(limits, processes);
+  // checked again: another job may have taken the slot during the CPU sample. With a new process list then: a gate that
+  // started meanwhile goes ahead of this job, and a gate has to see that an older waiting job started
+  const recheck = slotState(limits, slot.otherJobRuns ? processes : processList());
   if (recheck.reason) return recheck.reason;
   const freeGb = os.freemem() / BYTES_PER_GB;
   if (freeGb >= limits.ramFloorGb) return null;
@@ -634,7 +644,7 @@ function sleepUntilPollOrLockChange() {
 
 // Waits for a slot; once it has one, marks its lock as running, so other jobs skip the CPU check.
 async function takeSlot(lockPath, limits, isGate) {
-  const lock = { ownerPid: process.pid, startedAt: ownStartTime(), takenAt: Date.now(), running: false, gate: isGate };
+  const lock = { ownerPid: process.pid, startedAt: ownStartTime(), takenAt: Date.now(), running: false, gate: isGate, parentPid: heavyParentPid() ?? undefined };
   ownLock = lock;
   writeLock(lockPath, lock);
   const deadline = Date.now() + waitLimitMs(isGate);
@@ -682,7 +692,7 @@ function firstWordOf(command) {
     }
     return word !== 'env';
   }) || 'job';
-  return path.basename(program).replace(/[^A-Za-z0-9_.-]/g, '') || 'job';
+  return path.basename(program).replace(/[^A-Za-z0-9_.-]/g, '').slice(0, MAX_PROGRAM_NAME_LENGTH) || 'job';
 }
 
 function logPathFor(command) {
@@ -756,6 +766,8 @@ function tailCollector(tail) {
 function runJob(shell, logPath, onStart) {
   return new Promise(resolve => {
     const log = fs.createWriteStream(logPath);
+    // a refused or full log costs only the log: the job runs on, and later writes to the closed stream do nothing
+    log.on('error', error => console.log(`heavy: log not complete (${error.code || error.message})`));
     const tail = [];
     const output = tailCollector(tail);
     const errors = tailCollector(tail);
@@ -798,8 +810,8 @@ function runJob(shell, logPath, onStart) {
   });
 }
 
-function commandHash(command) {
-  return crypto.createHash('sha256').update(command).digest('hex').slice(0, COMMAND_HASH_LENGTH);
+function shortHash(text) {
+  return crypto.createHash('sha256').update(text).digest('hex').slice(0, SHORT_HASH_LENGTH);
 }
 
 // A line from an older heavy.mjs holds the whole command line, which can carry a token or a password: it keeps only
@@ -808,7 +820,7 @@ function redactedDurationLine(line) {
   try {
     const { command, ...rest } = JSON.parse(line);
     if (typeof command !== 'string') return line;
-    return JSON.stringify({ at: rest.at, program: firstWordOf(command), commandHash: commandHash(command), ...rest });
+    return JSON.stringify({ at: rest.at, program: firstWordOf(command), commandHash: shortHash(command), ...rest });
   } catch {
     return null;
   }
@@ -853,11 +865,18 @@ function withDurationsLock(action) {
   }
 }
 
-// One line per run: the program and a short hash tell repeated runs of one command apart without storing it. A lost
-// line only costs a later estimate: the job's own result stands.
+// Tells the projects in durations.jsonl apart without their paths: the hash of the checkout's root, else of the working
+// folder, in lower case with forward slashes.
+function projectHash() {
+  const folder = gitOutput(['rev-parse', '--show-toplevel']) ?? realExistingPath(process.cwd());
+  return shortHash(folder.split(path.sep).join('/').toLowerCase());
+}
+
+// One line per run: the program and short hashes tell the runs of one command in one project apart without storing
+// either. A lost line only costs a later estimate: the job's own result stands.
 function recordDuration(command, seconds, code) {
-  const entry = { at: new Date().toISOString(), program: firstWordOf(command), commandHash: commandHash(command), seconds, exitCode: code };
   try {
+    const entry = { at: new Date().toISOString(), program: firstWordOf(command), commandHash: shortHash(command), projectHash: projectHash(), seconds, exitCode: code };
     withDurationsLock(() => {
       fs.appendFileSync(DURATIONS_FILE, JSON.stringify(entry) + '\n');
       try {
@@ -1128,8 +1147,9 @@ function cacheKeyFor(command, usePwsh) {
   const status = gitOutput(['status', '--porcelain', '--untracked-files=normal', '--ignore-submodules=none']);
   if (status === null) return { reason: 'git status failed' };
   if (status !== '') return { reason: 'uncommitted or untracked files' };
-  // git status does not show edits to assume-unchanged (lower-case tag) or skip-worktree ('S') files
-  const tags = gitOutput(['ls-files', '-v'], { maxBuffer: GIT_LIST_MAX_BYTES });
+  // git status does not show edits to assume-unchanged (lower-case tag) or skip-worktree ('S') files; ls-files lists only
+  // the folder it runs in
+  const tags = gitOutput(['ls-files', '-v'], { cwd: toplevel, maxBuffer: GIT_LIST_MAX_BYTES });
   if (tags === null) return { reason: 'git ls-files failed' };
   if (tags.split('\n').some(line => /^[a-zS] /.test(line))) return { reason: 'files hidden from git status (assume-unchanged or skip-worktree)' };
   const tree = gitOutput(['rev-parse', 'HEAD^{tree}']);
@@ -1224,7 +1244,7 @@ async function storePass(cache, command, usePwsh, startedAt, seconds, logPath, t
     return;
   }
   // a temporary file of its own per process: two runs storing one key together never share it
-  lib.writeFileAtomic(cachePathFor(cache.key), JSON.stringify({ storedAt, tree: cache.tree, commandHash: commandHash(command), seconds, logPath, tail }));
+  lib.writeFileAtomic(cachePathFor(cache.key), JSON.stringify({ storedAt, tree: cache.tree, commandHash: shortHash(command), seconds, logPath, tail }));
 }
 
 function printCachedPass(entry) {
