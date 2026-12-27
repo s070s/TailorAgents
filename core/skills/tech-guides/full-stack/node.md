@@ -49,7 +49,7 @@ Applies to: Node 24 (docs v24.x), npm 11 docs. Related: [TypeScript and JavaScri
 
 ## Security
 - Never pass unsanitized input to `exec()` (it runs a shell; metacharacters execute arbitrary commands); prefer `execFile`/`spawn` with an argument array and no `shell` option. The array does not stop input that starts with `-` from being read as an option: check it against an allow-list and put the separator before it (`--`, for git revisions `--end-of-options`). [Node child_process][node-child-process], [gitcli](https://git-scm.com/docs/gitcli)
-- If `shell: true` is set on `spawn`/`execFile`, the same injection warning applies; passing `args` together with `shell: true` is deprecated (v23.11.0, v22.15.0). [Node child_process][node-child-process]
+- If `shell: true` is set on `spawn`/`execFile`, the same injection warning applies; passing `args` together with `shell: true` is deprecated (v23.11.0, v22.15.0) and prints the runtime warning `DEP0190` since v24.0.0. [Node child_process][node-child-process], [DEP0190](https://nodejs.org/docs/latest-v24.x/api/deprecations.html#DEP0190)
 - `path.isAbsolute()` only checks the string and is not a path-traversal defense; resolve, then verify the result stays inside the allowed base directory. [Node path][node-path]
 - Regexes with nested quantifiers on request data allow denial of service on the event loop; bound length and avoid `(a+)*`, `(a|a)*`, backreferences. [Node: don't block the event loop][node-don-t-block-the-event-loop]
 - Set `requestTimeout` and `headersTimeout` (defaults 300000 ms and min(`requestTimeout`, 60000)) when no reverse proxy enforces them; they bound slow-request attacks (408 on expiry). [Node http][node-http]
@@ -93,7 +93,7 @@ Applies to: Node 24 (docs v24.x), npm 11 docs. Related: [TypeScript and JavaScri
 ## Edge cases
 - Functional: `--env-file` supports multiple files (later files override earlier ones), quoted and multi-line values (since v21.7.0, v20.12.0), and ignores a leading `export`. [Node CLI][node-cli]
 - Functional: an ES module whose top-level `await` never resolves makes the process exit with status 13. [Node ESM](https://nodejs.org/docs/latest-v24.x/api/esm.html)
-- Functional: `node --test` runs files matching `**/*.test.{cjs,mjs,js}`, `**/*-test.*`, `**/*_test.*`, `**/test-*.*`, `**/test.*` and anything under `**/test/`; a test file name outside these patterns is silently not run. [Node test runner][node-test-runner]
+- Functional: `node --test` runs files matching `**/*.test.{cjs,mjs,js}`, `**/*-test.*`, `**/*_test.*`, `**/test-*.*`, `**/test.*` and anything under `**/test/`, and the same patterns with `.ts`, `.mts` and `.cts` unless `--no-strip-types` is given; a test file name outside these patterns is silently not run. [Node test runner][node-test-runner]
 - Functional: each test file runs in its own child process by default; module state is not shared between files. [Node test runner][node-test-runner]
 - Functional: test timers and dates can be mocked with `mock.timers.enable({ apis: [...] })`, so tests need no real sleeps. [Node test runner][node-test-runner]
 - Non-functional (performance): `npm ci` deletes `node_modules` first and never writes `package.json` or the lockfile; it cannot add one package. [npm ci][npm-ci]

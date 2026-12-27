@@ -302,4 +302,11 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.match(text, /`crypto\.randomUUID\(\)`[^\n]*`await io\(\)`[^\n]*16\.3/);
     assert.match(text, /`partialPrefetching`[^\n]*16\.3[^\n]*logs a warning/);
   });
+
+  test('tech-guides: node.md says that node --test runs TypeScript files, and names the DEP0190 warning of Node 24', () => {
+    const lines = readGuide(path.join('full-stack', 'node.md')).split('\n');
+    const patterns = lines.find(line => line.includes('`node --test` runs files matching'));
+    for (const name of ['.ts', '.mts', '.cts', '--no-strip-types']) assert.ok(patterns.includes(`\`${name}\``), name);
+    assert.match(lines.find(line => line.includes('If `shell: true` is set')), /`DEP0190`[^\n]*v24\.0\.0/);
+  });
 });
