@@ -618,6 +618,14 @@ const ENV_SETUP_TOOL_DEFINITION = /(?:^|[^\w.-])(?:ssh-agent|mise|direnv|fnm|opa
 const POWERSHELL_SHELL_WORDS = new Set(['pwsh', 'powershell']);
 // The most values of for-loop variables one word or command text is checked with, one by one.
 const MAX_LOOP_VALUES = 16;
+// The most texts one word is checked with for the values its variables may hold (context.candidates).
+const MAX_CANDIDATE_TEXTS = 256;
+// a word (or a variable) with more texts than that
+const TOO_MANY_CANDIDATES = Symbol('too many candidate texts');
+// The words a bash block starts and ends with, at the head of a statement (openCandidateBlocks)
+const BLOCK_OPENING_WORDS = new Set(['if', 'while', 'until', 'for', 'select', 'case']);
+const BLOCK_CLOSING_WORDS = new Set(['fi', 'done', 'esac']);
+const BLOCK_INNER_WORDS = new Set(['then', 'do', '!', 'time', 'builtin']);
 // bash commands that set variables from NAME=value arguments, and those that set them from input or a list
 const DECLARE_COMMANDS = new Set(['export', 'declare', 'typeset', 'local', 'readonly']);
 const VARIABLE_READ_COMMANDS = new Set(['read', 'mapfile', 'readarray']);
@@ -3480,8 +3488,8 @@ function refusedGitForm(args) {
   return discards || stashes ? `git ${args.join(' ')}` : null;
 }
 
-// restore and reset discard changes in the forms above; checkout with --force or with a path.
-// A path counts when it exists from any folder the command may run in (commandFolders), git -C and --work-tree applied.
+// What a git command may not do: skip the hooks, hide its real subcommand, print a secret file, commit RE artifacts or
+// discard changes.
 function checkGit(args, context, inputUnknown = false, prefixWords = []) {
   const index = gitSubcommandIndex(args);
   if (overridesHooksPath(args, index)) stop('core.hooksPath skips the hooks', 'fix the hook failure');
@@ -3492,10 +3500,24 @@ function checkGit(args, context, inputUnknown = false, prefixWords = []) {
   const subcommand = args[index];
   const rest = args.slice(index + 1);
   const flagWords = withoutFlagValues(rest, GIT_MESSAGE_VALUE_FLAGS, subcommand === 'commit' ? GIT_COMMIT_VALUE_GROUP : undefined);
+  checkGitNoVerify(subcommand, flagWords);
+  checkGitSecretReads(subcommand, rest);
+  checkGitReArtifacts(args.slice(0, index), subcommand, rest, flagWords, context, inputUnknown, prefixWords);
+  if (subcommand === 'config') checkGitConfig(rest, context);
+  if (subcommand !== undefined && !GIT_COMMANDS.has(subcommand) && !isComputedWord(subcommand)) {
+    checkGitAliasUse(subcommand, rest, context);
+  }
+  checkGitDiscards(args, index, context, prefixWords);
+}
+
+function checkGitNoVerify(subcommand, flagWords) {
   if (hasGitFlag(flagWords, '--no-verify', 9)
     || (subcommand === 'commit' && shortGroupHas(flagWords, 'n', GIT_COMMIT_VALUE_LETTERS))) {
     stop('--no-verify skips the hooks', 'fix the hook failure');
   }
+}
+
+function checkGitSecretReads(subcommand, rest) {
   // git diff --no-index /dev/null .env and git show :.env / HEAD:.env read a secret file's contents, and so do
   // git cat-file -p HEAD:.env and git diff HEAD~1:.env HEAD:.env (a REV:path word names the file after its last :)
   const secretRevArg = arg => isSecretFile(arg.includes(':') ? arg.slice(arg.lastIndexOf(':') + 1) : arg);
@@ -3514,11 +3536,13 @@ function checkGit(args, context, inputUnknown = false, prefixWords = []) {
   if ((showsPatch || stashPatch || rangeDiffPatch || (GIT_PATCH_LOG_SUBCOMMANDS.has(subcommand) && patchFlag)) && rest.some(secretRevArg)) {
     secretReadBlocked();
   }
-  checkGitReArtifacts(args.slice(0, index), subcommand, rest, flagWords, context, inputUnknown, prefixWords);
-  if (subcommand === 'config') checkGitConfig(rest, context);
-  if (subcommand !== undefined && !GIT_COMMANDS.has(subcommand) && !isComputedWord(subcommand)) {
-    checkGitAliasUse(subcommand, rest, context);
-  }
+}
+
+// restore and reset discard changes in the forms of discardsChanges; checkout with --force or with a path.
+// A path counts when it exists from any folder the command may run in (commandFolders), git -C and --work-tree applied.
+function checkGitDiscards(args, index, context, prefixWords) {
+  const subcommand = args[index];
+  const rest = args.slice(index + 1);
   if (discardsChanges(subcommand, rest, dropsCleanForce(args, index))) stop('never discard changes you did not make', discardHint(subcommand));
   if (subcommand === 'stash' && !GIT_STASH_READ_ONLY.has(rest[0])) {
     stop('never stash changes you did not make', 'commit your own work on a branch or use git worktree add; git stash list or show to read; else ask');
@@ -3592,7 +3616,7 @@ function refuseSecretWord(word, context) {
 function secretDirectories(context) {
   // a followed cd's folder is a Git Bash path (cd /tmp/x && ...): resolved as recordDirectoryChange resolves it
   const followed = context.cwd ? foreign.directoryOf(context.cwd, context.pathDirectories || []) : null;
-  const folders = followed ? [followed] : [context.inputCwd, ...(context.pathDirectories || [])];
+  const folders = followed ? [followed] : [context.inputCwd, ...(context.pathDirectories || []), ...context.candidateDirectories];
   const known = [...new Set(folders.filter(Boolean).map(toWindowsPath))];
   return known.length > 0 ? known : [undefined];
 }
@@ -4395,6 +4419,29 @@ function checkCommandWords(name, args, dialect) {
   }
 }
 
+// A PowerShell command's arguments with the words of each list bound together (powershellArguments; null in another
+// dialect or without the words' tokens), and the items of each list by its text.
+function boundArguments(args, argTokens, context) {
+  const bound = context.dialect === 'powershell' && argTokens.length === args.length ? powershellArguments(argTokens) : null;
+  return { bound, listItems: new Map((bound || []).filter(arg => arg.items).map(arg => [arg.value, arg.items])) };
+}
+
+// A command that reads the files its arguments name is refused when one is a secret file, or a glob that reaches one.
+function checkSecretArguments(name, args, argTokens, context) {
+  if (SECRET_SAFE_COMMANDS.has(name)) return;
+  const { bound, listItems } = boundArguments(args, argTokens, context);
+  // PowerShell's -Exclude names what a copy, move or read leaves out (Copy-Item src d -Exclude .env,.git)
+  const kept = bound && EXCLUDE_COMMANDS.has(name) ? withoutExcludeValues(bound) : bound;
+  const readArgs = kept ? kept.flatMap(arg => arg.words) : args;
+  const readValues = kept && listItems.size > 0 ? secretReadCandidates(name, kept.map(arg => arg.value)) : [];
+  const directories = secretDirectories(context);
+  for (const arg of [...secretReadCandidates(name, readArgs), ...readValues.flatMap(value => listItems.get(value) || [])]) {
+    const matched = directories.findIndex(folder => isSecretFile(arg, folder));
+    if (matched >= 0) secretReadBlocked(arg, directories[matched]);
+    if (globReachesSecretFile(arg, context)) secretReadBlocked(arg, directories[0]);
+  }
+}
+
 function checkCommand(name, args, context, argTokens = [], inputUnknown = false, prefixWords = []) {
   const lowerArgs = args.map(arg => arg.toLowerCase());
   const shortFlags = args.filter(arg => /^-[^-]/.test(arg));
@@ -4431,27 +4478,13 @@ function checkCommand(name, args, context, argTokens = [], inputUnknown = false,
   checkCommandWords(name, args, context.dialect);
   // PowerShell lists ('.env','x.txt', a.txt, b.txt, $f = @('.env', 'x.txt')): every item is a path to check, and a
   // native program such as git gets each item as an argument of its own
-  const bound = context.dialect === 'powershell' && argTokens.length === args.length ? powershellArguments(argTokens) : null;
-  const listItems = new Map((bound || []).filter(arg => arg.items).map(arg => [arg.value, arg.items]));
-  const boundValues = bound ? bound.map(arg => arg.value) : args;
-  const itemsOf = values => (listItems.size === 0 ? [] : values.flatMap(value => listItems.get(value) || []));
+  const { bound, listItems } = boundArguments(args, argTokens, context);
   // a list is its items only (Set-Content -Path 'a.txt','b.txt' writes a.txt and b.txt, no file named a.txt,b.txt)
   const asItems = values => values.flatMap(value => listItems.get(value) || [value]);
   // the command's own arguments: not the literals of a command group after it (see withGroupArguments)
   const ownValues = bound ? bound.filter(arg => !arg.fromGroup).map(arg => arg.value) : args;
   const ownArgs = bound ? args.filter((arg, index) => !argTokens[index].fromGroup) : args;
-  // PowerShell's -Exclude names what a copy, move or read leaves out (Copy-Item src d -Exclude .env,.git)
-  const kept = bound && EXCLUDE_COMMANDS.has(name) ? withoutExcludeValues(bound) : bound;
-  const readArgs = kept ? kept.flatMap(arg => arg.words) : args;
-  const readValues = kept ? kept.map(arg => arg.value) : boundValues;
-  if (!SECRET_SAFE_COMMANDS.has(name)) {
-    const directories = secretDirectories(context);
-    for (const arg of [...secretReadCandidates(name, readArgs), ...itemsOf(secretReadCandidates(name, readValues))]) {
-      const matched = directories.findIndex(folder => isSecretFile(arg, folder));
-      if (matched >= 0) secretReadBlocked(arg, directories[matched]);
-      if (globReachesSecretFile(arg, context)) secretReadBlocked(arg, directories[0]);
-    }
-  }
+  checkSecretArguments(name, args, argTokens, context);
   if (name === 'git') checkGit(args, context, inputUnknown, prefixWords);
   if (name === 'git' && listItems.size > 0) checkGit(bound.flatMap(arg => arg.items || [arg.value]), context, inputUnknown, prefixWords);
   // fd -x git add {}: the names come from fd's output
@@ -4990,11 +5023,10 @@ function refuseForeign(text) {
   stop(`${shown} belongs to another agent client`, foreign.ownCopyHint());
 }
 
-// Another client's folders (client.json foreignRoots) are neither read nor written: every redirect, input and word of
-// the command is checked as text (code strings included) and as a path resolved against the working directories,
-// except the text-only arguments and the words read again as a script; so is the code a heredoc or here-string feeds
-// to an interpreter.
-function checkForeignRoots(command, words, start, wrapped, context) {
+// What the path checks look at in a command: every redirect, input and word (code strings included), except the
+// text-only arguments and the words read again as a script, the texts its words join to, and the code a heredoc or
+// here-string feeds to an interpreter; and the working directories a relative word is resolved against.
+function pathScope(command, words, start, wrapped, context) {
   const name = start < words.length ? commandName(words[start]) : null;
   const args = words.slice(start + 1);
   // what echo prints into a $( ) or <( ) becomes a word of the outer command (cat $(echo ~/.x)/y), and what it prints
@@ -5014,6 +5046,15 @@ function checkForeignRoots(command, words, start, wrapped, context) {
     ? command.words.filter((token, index) => isChecked(index)).flatMap(token => listItemsOf(token) || []).filter(Boolean) : [];
   const candidates = [...command.redirectTargets, ...inputFilesOf(command, context), ...checkedWords, ...listedItems, ...(joinedPath ? [joinedPath] : [])];
   const options = { dotNamesHidden: context.dialect === 'posix' };
+  const concatenation = concatenatedTexts(command, isChecked, context);
+  const codes = CODE_INTERPRETERS.has(name) ? [...command.heredocs.map(heredoc => heredoc.body), ...command.hereStrings] : [];
+  return { name, args, words, start, isChecked, directories, options, candidates, joinedPath, concatenation, codes };
+}
+
+// Another client's folders (client.json foreignRoots) are neither read nor written: everything in the command's
+// pathScope is checked as text and as a path.
+function checkForeignRoots(scope) {
+  const { directories, options, candidates, concatenation, codes } = scope;
   for (const candidate of candidates) {
     stopWhenOutOfTime();
     const found = foreignRootOfCandidate(candidate, directories, options);
@@ -5026,16 +5067,12 @@ function checkForeignRoots(command, words, start, wrapped, context) {
     }
     if (found) refuseForeign(candidate);
   }
-  const concatenation = concatenatedTexts(command, isChecked, context);
   for (const concatenated of concatenation.texts) {
     if (foreign.foreignRootIn(concatenated)) refuseForeign(concatenated);
   }
-  const codes = CODE_INTERPRETERS.has(name) ? [...command.heredocs.map(heredoc => heredoc.body), ...command.hereStrings] : [];
   for (const code of codes) {
     if (foreign.foreignRootIn(code)) refuseForeign(code);
   }
-  // the same candidates for checkInstalledGuards
-  return { name, args, words, start, isChecked, directories, options, joinedPath, concatenation, codes };
 }
 
 // --- The installed guards (<config dir>/hooks/, client.json guardFiles, the config dir itself) ---
@@ -5646,8 +5683,8 @@ function checkGuardItemsInBlock(command, name, args, words, start, context) {
   if (!expression && guardUse(name, args, [-1], context.dialect) === 'write') refuseGuard(shown, `${name} may write them`);
 }
 
-// The installed guards are never written, moved, deleted or linked by a shell command, in any mode: the candidates of
-// checkForeignRoots (redirect targets, checked words, the joined path, the concatenated texts and an interpreter's
+// The installed guards are never written, moved, deleted or linked by a shell command, in any mode: what pathScope
+// lists (redirect targets, checked words, the joined path, the concatenated texts and an interpreter's
 // code) are compared with them, and a command that names one passes only when it reads it (guardUse). Names printed
 // into a pipe pass only to readers; into a $( ), a variable or an outer command of a ( ) expression only to a reader.
 function checkInstalledGuards(scope, command, context) {
@@ -5805,8 +5842,9 @@ function folderDestinationIndexes(name, args, dialect) {
 }
 
 // A move, copy, archive or delete of a folder that holds another client's folder (the home folder only for a move or
-// delete), or of a folder above this client's config dir, is refused; its destination is not checked.
-function checkFoldersHoldingRoots(scope, context) {
+// delete), or of a folder above this client's config dir, is refused; its destination is not checked. A reading with
+// candidate values (checkCandidateReading) looks only for the config dir.
+function checkFoldersHoldingRoots(scope, context, checksForeign = true) {
   const { name, args, start, isChecked, directories } = scope;
   const movesOrDeletes = FOLDER_MOVE_COMMANDS.has(name);
   if (!movesOrDeletes && !FOLDER_COPY_COMMANDS.has(name)) return;
@@ -5817,7 +5855,7 @@ function checkFoldersHoldingRoots(scope, context) {
     if (isSwitch || destinations.has(index) || !isChecked(start + 1 + index)) return;
     const folder = foreign.directoryOf(arg, directories);
     if (!folder) return;
-    const root = foreign.foreignRootBelow(folder, !movesOrDeletes);
+    const root = checksForeign ? foreign.foreignRootBelow(folder, !movesOrDeletes) : null;
     if (root) {
       stop(`${arg} holds ${root}, which belongs to another agent client`, 'name only the files or folders of this task inside it');
     }
@@ -5842,12 +5880,21 @@ function recordDirectoryChange(command, context) {
   // a bare cd goes home; cd - and an unreadable target leave the folders as they are
   if (target === undefined && args.length > 0) return;
   const latest = context.pathDirectories.slice(-1);
+  if (target) recordCandidateDirectories(target, latest, context);
   const texts = target === undefined ? [''] : directoryTargetTexts(target, context.dialect);
   const directories = texts.map(text => foreign.directoryOf(text, latest)).filter(Boolean);
   if (directories.length === 0) return;
   const cdPathDirectories = name === 'cd' && target !== undefined ? cdPathTargets(target.value, latest, context) : [];
   const added = [...new Set([...directories, ...cdPathDirectories])];
   context.pathDirectories = [...context.pathDirectories.filter(folder => !added.includes(folder)), ...added];
+}
+
+// The folders a cd goes to for the values its variables may hold (context.candidates), for the secret, guard and git
+// checks; the other clients' folders are not looked for in them.
+function recordCandidateDirectories(target, latest, context) {
+  if (!Array.isArray(target.candidates)) return;
+  const folders = target.candidates.filter(text => !/[*?[]/.test(text)).map(text => foreign.directoryOf(text, latest)).filter(Boolean);
+  context.candidateDirectories = [...new Set([...context.candidateDirectories, ...folders])];
 }
 
 // The word a cd, Set-Location or Push-Location goes to: the value of -Path or -LiteralPath (spelled out, a prefix or
@@ -5910,6 +5957,7 @@ function cdPathTargets(target, latest, context) {
 
 // The variable that starts at `offset` of a word: { name, length }, or { length, complex: true } for a form the hook
 // does not follow (${x:-y}, ${#x}, PowerShell $x.Path and $x[0] outside quotes); null when no variable starts there.
+// An item of a list (${a[0]}, ${a[@]}, $a[0]) also has `list`, the list's name, and `itemLength`, the length with the index.
 function variableAt(value, offset, dialect, quoted) {
   const rest = value.slice(offset);
   if (rest.startsWith('${')) {
@@ -5917,13 +5965,17 @@ function variableAt(value, offset, dialect, quoted) {
     if (close < 0) return { length: rest.length, complex: true };
     const inner = rest.slice(2, close);
     const simple = dialect === 'powershell' ? /^[^}]+$/.test(inner) : /^[A-Za-z_]\w*$/.test(inner);
-    return simple ? { name: inner, length: close + 1 } : { length: close + 1, complex: true };
+    if (simple) return { name: inner, length: close + 1 };
+    const item = dialect === 'posix' ? /^([A-Za-z_]\w*)\[[^\]]*\]$/.exec(inner) : null;
+    return { length: close + 1, complex: true, list: item ? item[1] : undefined, itemLength: close + 1 };
   }
   if (dialect === 'powershell') {
     const match = /^\$((?:env:|script:|global:|local:)?[A-Za-z_]\w*)/i.exec(rest);
     if (!match) return null;
-    const member = !quoted && /^(?:\.[A-Za-z_]|\[)/.test(rest.slice(match[0].length));
-    return member ? { length: match[0].length, complex: true } : { name: match[1], length: match[0].length };
+    const member = quoted ? null : /^(?:\.[A-Za-z_]|\[(?:[^\]]*\])?)/.exec(rest.slice(match[0].length));
+    if (!member) return { name: match[1], length: match[0].length };
+    return { length: match[0].length, complex: true, list: member[0].startsWith('[') ? match[1] : undefined,
+      itemLength: match[0].length + member[0].length };
   }
   const match = /^\$([A-Za-z_]\w*|[0-9@*#?$!-])/.exec(rest);
   return match ? { name: match[1], length: match[0].length } : null;
@@ -6176,6 +6228,7 @@ function expandCommandWords(command, context, dialect) {
     }
     const resolved = hasRefs ? resolveWord(token, context, dialect)
       : { value: token.value, fields: [token.value], changed: false, unresolved: false, variants: null };
+    const candidates = resolved.unresolved || resolved.variants ? candidateTexts(token, context, dialect) : null;
     let values = resolved.fields;
     let sampled = false;
     if (expandsBraces) {
@@ -6201,14 +6254,15 @@ function expandCommandWords(command, context, dialect) {
     const tooManyLoopValues = Boolean(resolved.tooManyLoopValues);
     if (!resolved.changed && values.length === 1 && values[0] === token.value) {
       const marked = unresolved || variants;
-      words.push(marked ? { ...token, unresolved, variants, splitUnknown, tooManyLoopValues } : token);
+      words.push(marked ? { ...token, unresolved, variants, splitUnknown, tooManyLoopValues, candidates, candidatesOf: token } : token);
       if (marked) changed = true;
       return;
     }
     changed = true;
     // (the lexer's list items of the word as written no longer fit its value: a list variable gives its own)
     values.forEach((value, at) => words.push({ ...token, value, refs: [], braces: false, unresolved, variants, splitUnknown,
-      sampled, tooManyLoopValues, afterGroup: token.afterGroup && at === 0, items: values.length === 1 ? resolved.items : undefined }));
+      sampled, tooManyLoopValues, afterGroup: token.afterGroup && at === 0, items: values.length === 1 ? resolved.items : undefined,
+      candidates: at === 0 ? candidates : null, candidatesOf: token }));
   });
   // the words as written keep the asks a computed word gets (analyzeCommand): a value the hook reads only adds checks
   return changed ? { ...command, words, writtenWords: command.writtenWords || command.words } : command;
@@ -6345,16 +6399,373 @@ class LayeredValues {
   }
 }
 
-// Runs a nested text (bash -c, pwsh -Command, $( ), a wrapper's command) with its own layer of the known values: what
-// it sets ends with its process or subshell.
+// Runs a nested text (bash -c, pwsh -Command, $( ), a wrapper's command) with its own layer of the known values and of
+// the candidates: what it sets ends with its process or subshell.
 function withOwnKnownValues(context, run) {
-  const shared = context.knownValues;
-  context.knownValues = new LayeredValues(shared);
+  const { knownValues, candidates } = context;
+  context.knownValues = new LayeredValues(knownValues);
+  context.candidates = new LayeredValues(candidates);
   try {
     run();
   } finally {
-    context.knownValues = shared;
+    Object.assign(context, { knownValues, candidates });
   }
+}
+
+// --- Candidate values (context.candidates) ---
+// The asks need a value that is sure, so context.knownValues holds nothing for a variable set in a branch, a function or a
+// loop, set twice, or holding a bash array. The checks that refuse by path need the opposite: every literal text the
+// variable may hold by now. `candidates` keeps that list per variable, and checkCandidateReadings runs those checks
+// once more with each text in place. It only adds refusals; the asks never read it, and neither do the checks for the
+// other clients' folders.
+
+const candidateKey = (name, dialect) => (dialect === 'powershell' ? `ps:${name.toLowerCase().replace(/^(?:script|global|local|private):/, '')}` : name);
+
+// A list of candidate texts, each once. Plain numbers count as one text (a counter names no other file than its first
+// value does), and so do more than MAX_LOOP_VALUES single letters, so {1..500} and {a..z} stay one candidate.
+function uniqueCandidates(texts) {
+  const countsAsOne = [/^\d+$/];
+  if (new Set(texts.filter(text => /^[A-Za-z]$/.test(text))).size > MAX_LOOP_VALUES) countsAsOne.push(/^[A-Za-z]$/);
+  const unique = new Set();
+  const counted = new Set();
+  for (const text of texts) {
+    const kind = countsAsOne.find(pattern => pattern.test(text));
+    if (!counted.has(kind)) unique.add(text);
+    if (kind) counted.add(kind);
+    if (unique.size > MAX_CANDIDATE_TEXTS) return TOO_MANY_CANDIDATES;
+  }
+  return [...unique];
+}
+
+// The candidates of a variable by now; null when the hook knows none.
+function candidatesOfVariable(name, context, dialect) {
+  const known = variableValue(name, context, dialect);
+  if (known.list) return known.list;
+  if (known.value !== undefined) return [known.value];
+  return context.candidates.get(candidateKey(name, dialect)) || null;
+}
+
+// The texts a word may stand for, with the values its variables hold or may hold put in; null when a part of it is
+// unknown, TOO_MANY_CANDIDATES above MAX_CANDIDATE_TEXTS.
+function candidateTexts(token, context, dialect) {
+  let texts = [''];
+  let cursor = 0;
+  const join = choices => {
+    if (choices === TOO_MANY_CANDIDATES || texts.length * choices.length > MAX_CANDIDATE_TEXTS) return false;
+    texts = texts.flatMap(text => choices.map(choice => text + choice));
+    return true;
+  };
+  for (const ref of token.refs || []) {
+    if (ref.offset < cursor) continue;
+    join([token.value.slice(cursor, ref.offset)]);
+    cursor = ref.offset;
+    const { choices, length } = candidateChoices(token, ref, context, dialect);
+    if (choices === null) return null;
+    if (!join(choices)) return TOO_MANY_CANDIDATES;
+    cursor += length;
+  }
+  join([token.value.slice(cursor)]);
+  return uniqueCandidates(texts);
+}
+
+// What one expansion of a word may stand for: { choices (null: unknown), length (of the expansion in the word) }.
+function candidateChoices(token, ref, context, dialect) {
+  if (ref.kind === 'substitution') {
+    const output = literalOutput(ref.body, dialect);
+    return { choices: output === null ? null : [output], length: ref.length };
+  }
+  const variable = variableAt(token.value, ref.offset, dialect, ref.quoted);
+  if (!variable) return { choices: [''], length: 0 };
+  if (variable.list) return { choices: candidatesOfVariable(variable.list, context, dialect), length: variable.itemLength };
+  if (variable.complex) return { choices: null, length: variable.length };
+  const choices = candidatesOfVariable(variable.name, context, dialect);
+  const written = token.value.slice(ref.offset, ref.offset + variable.length);
+  // $HOME and the like stay as written: the path checks read them
+  const readable = choices === null && variableValue(variable.name, context, dialect).readable;
+  return { choices: readable ? [written] : choices, length: variable.length };
+}
+
+// The candidate texts of a word that is a value: the word itself when nothing in it is unknown, [] when the hook
+// cannot read it.
+function valueTexts(token, context, dialect) {
+  if (token.candidates) return token.candidates;
+  // (a word no command has expanded, such as one inside @( ))
+  if (!token.candidatesOf && !token.unresolved && (token.refs || []).length > 0) return candidateTexts(token, context, dialect) || [];
+  return token.unresolved ? [] : [token.value];
+}
+
+// Every text of several lists; TOO_MANY_CANDIDATES when one of them is.
+const joinedLists = lists => (lists.includes(TOO_MANY_CANDIDATES) ? TOO_MANY_CANDIDATES : uniqueCandidates(lists.flat()));
+
+// Sets a variable's candidates: in place of the earlier ones when the statement surely runs in its block, else added to
+// them.
+function setCandidates(key, texts, replaces, context) {
+  const earlier = replaces ? undefined : context.candidates.get(key);
+  const all = earlier ? joinedLists([earlier, texts]) : texts;
+  if (all.length === 0) context.candidates.delete(key);
+  else context.candidates.set(key, all);
+}
+
+// A block (a branch, a loop, a function, a group, a nested text) has its own layer: what a statement sets takes the
+// place of the earlier values inside it, and is added to them once the block ends, which may not have run.
+function enterCandidateBlock(context, kind) {
+  context.candidateBlocks.push({ kind, outer: context.candidates });
+  context.candidates = new LayeredValues(context.candidates);
+}
+
+function leaveCandidateBlock(context) {
+  const { outer } = context.candidateBlocks.pop();
+  const { own } = context.candidates;
+  context.candidates = outer;
+  own.forEach((texts, key) => setCandidates(key, texts, false, context));
+}
+
+// Enters and leaves the blocks between the command before and this one: ( ), $( ), @( ) and { }, and bash's if, loops and
+// case with each branch as a block of its own.
+function followCandidateBlocks(command, context, dialect) {
+  const blocks = context.candidateBlocks;
+  const inBlock = kind => blocks[blocks.length - 1].kind === kind;
+  const nextBranch = () => {
+    const { kind } = blocks[blocks.length - 1];
+    leaveCandidateBlock(context);
+    enterCandidateBlock(context, kind);
+  };
+  let previous = null;
+  // (the ) of a method call, WORD_PAREN among the raw operators, closes none)
+  for (const operator of command.beforeRawOperators || []) {
+    if (GROUP_OPEN_OPERATORS.has(operator)) enterCandidateBlock(context, 'group');
+    else if (GROUP_CLOSE_OPERATORS.has(operator) && inBlock('group')) leaveCandidateBlock(context);
+    // the ) of a pattern and the ;; of a branch
+    else if (inBlock('case') && (operator === ')' || (operator === ';' && previous === ';'))) nextBranch();
+    previous = operator;
+  }
+  if (dialect !== 'posix') return;
+  for (const { value, quoted } of command.words) {
+    if (quoted) return;
+    if (BLOCK_CLOSING_WORDS.has(value)) {
+      if (inBlock('branch') || inBlock('case')) leaveCandidateBlock(context);
+      return;
+    }
+    if (value === 'else' || value === 'elif') {
+      if (inBlock('branch')) nextBranch();
+    } else if (BLOCK_OPENING_WORDS.has(value)) {
+      enterCandidateBlock(context, value === 'case' ? 'case' : 'branch');
+      if (value === 'for' || value === 'select' || value === 'case') return;
+    } else if (!BLOCK_INNER_WORDS.has(value)) {
+      return;
+    }
+  }
+}
+
+// True when a statement surely runs once its block does, in the same shell: nothing before it (&&, ||, a pipe) decides
+// whether it runs, and it runs in no pipe and not in the background.
+function runsWithItsBlock(command) {
+  const before = command.beforeOperators || [];
+  const lastGroup = before.findLastIndex(operator => GROUP_OPEN_OPERATORS.has(operator) || GROUP_CLOSE_OPERATORS.has(operator));
+  return before.slice(lastGroup + 1).every(operator => SURE_RUN_OPERATORS.has(operator))
+    && !RUNS_APART_OPERATORS.has((command.endOperators || command.afterOperators || [])[0]);
+}
+
+// Records the literal texts a statement may give its variables, in every place recordKnownValues stores none.
+function recordCandidates(command, context, dialect) {
+  if (command.words.length === 0) return;
+  const replaces = runsWithItsBlock(command);
+  const add = (name, texts, appends = false) => {
+    const earlier = appends ? candidatesOfVariable(name, context, dialect) : null;
+    // (PowerShell's += adds an item to a list, and text to a text)
+    const appended = earlier && dialect === 'powershell' ? joinedLists([earlier, texts, appendedTexts(earlier, texts)])
+      : earlier && appendedTexts(earlier, texts);
+    setCandidates(candidateKey(name, dialect), appended || texts, replaces, context);
+  };
+  if (dialect === 'powershell') recordPowershellCandidates(command, context, add);
+  else if (dialect === 'posix') recordPosixCandidates(command, context, add);
+}
+
+// x+=y: each earlier text with each new one after it.
+function appendedTexts(earlier, texts) {
+  if (earlier === TOO_MANY_CANDIDATES || texts === TOO_MANY_CANDIDATES) return TOO_MANY_CANDIDATES;
+  return earlier.length * texts.length > MAX_CANDIDATE_TEXTS ? TOO_MANY_CANDIDATES
+    : uniqueCandidates(earlier.flatMap(start => texts.map(end => start + end)));
+}
+
+// a=(x y), a+=(z)
+const BASH_ARRAY = /^([A-Za-z_]\w*)(\+?)=\(/;
+
+function recordPosixCandidates(command, context, add) {
+  const { words } = command;
+  let at = 0;
+  while (at < words.length - 1 && (BLOCK_INNER_WORDS.has(words[at].value) || STATEMENT_KEYWORDS.has(words[at].value))) at++;
+  const statement = words.slice(at);
+  const first = statement[0].value;
+  const arrayAt = DECLARE_COMMANDS.has(first) ? statement.findIndex(token => BASH_ARRAY.test(token.value)) : 0;
+  const array = arrayAt < 0 ? null : BASH_ARRAY.exec(statement[arrayAt].value);
+  if (array) {
+    const lists = arrayItems(command, statement.slice(arrayAt), array[0].length, context);
+    // (a+=(x) adds an item, not text to the last one)
+    const earlier = array[2] ? context.candidates.get(array[1]) : undefined;
+    add(array[1], joinedLists(earlier ? [earlier, ...lists] : lists));
+    return;
+  }
+  if ((first === 'for' || first === 'select') && statement.length > 3 && statement[2].value === 'in') {
+    add(statement[1].value, joinedLists(statement.slice(3).map(token => candidateFields(token, context, 'posix'))));
+    return;
+  }
+  if (first === 'unset' || VARIABLE_READ_COMMANDS.has(first)) {
+    statement.slice(1).filter(token => /^[A-Za-z_]\w*$/.test(token.value)).forEach(token => add(token.value, []));
+    return;
+  }
+  const isAssignment = token => /^[A-Za-z_]\w*\+?=/.test(token.value);
+  if (!DECLARE_COMMANDS.has(first) && !statement.every(isAssignment)) return;
+  statement.filter(isAssignment).forEach(token => {
+    const [assigned, name, append] = /^([A-Za-z_]\w*)(\+?)=/.exec(token.value);
+    // f=$(x): the output of a $( ) that ends the line is no part of the word
+    const glued = command.lastGroup && command.after === '$(' && token === words[words.length - 1] && !token.substituted;
+    const texts = valueTexts(token, context, 'posix');
+    add(name, glued ? [] : texts === TOO_MANY_CANDIDATES ? texts : texts.map(text => text.slice(assigned.length)), append !== '');
+  });
+}
+
+// The texts of the items of a bash array, one list per word: a=(x "$y"), a=([0]=x), over several lines too.
+function arrayItems(command, statement, openerLength, context) {
+  const lists = [];
+  const addWord = (token, skipped) => {
+    const texts = candidateFields(token, context, 'posix');
+    lists.push(texts === TOO_MANY_CANDIDATES ? texts : texts.map(text => text.slice(skipped).replace(/^\[[^\]]*\]=/, '')).filter(Boolean));
+  };
+  statement.forEach((token, index) => addWord(token, index === 0 ? openerLength : 0));
+  for (let current = command; current.next && current.afterOperators.every(operator => operator === '\n'); current = current.next) {
+    current.next.words.forEach(token => addWord(token, 0));
+  }
+  return lists;
+}
+
+// The words the shell makes of each text a word may stand for: an unquoted expansion splits at its spaces, and a brace
+// group makes a word of each alternative.
+function candidateFields(token, context, dialect) {
+  const texts = valueTexts(token, context, dialect);
+  if (texts === TOO_MANY_CANDIDATES) return texts;
+  return joinedLists(texts.map(text => fieldsOfText(text, token, dialect)));
+}
+
+function fieldsOfText(text, token, dialect) {
+  const written = token.candidatesOf || token;
+  const splits = dialect === 'posix' && (written.refs || []).some(ref => !ref.quoted);
+  const fields = splits ? text.split(DEFAULT_IFS_SPLIT).filter(Boolean) : [text];
+  return dialect === 'posix' && written.braces ? fields.flatMap(field => braceExpansions(field) || [field]) : fields;
+}
+
+function recordPowershellCandidates(command, context, add) {
+  const { words } = command;
+  const listItems = tokens => joinedLists(tokens.map(token => {
+    if (token.type === 'op' || token.value === ',') return [];
+    return token.items || valueTexts(token, context, 'powershell');
+  }));
+  // @("$d\x", 'y'): the group is the next command
+  const groupItems = () => (command.afterOperators[0] === '@(' && command.next
+    ? listItems(command.next.words.filter(token => token.quoted)) : []);
+  // foreach ($f in 'a','b'), foreach ($f in $fs), foreach ($f in @("$d\x"))
+  const source = foreachSourceWords(command, command.previous, 'powershell');
+  if (source && /^\$\w+$/.test(words[0].value)) {
+    add(words[0].value.slice(1), words.length > 2 ? listItems(words.slice(2)) : groupItems());
+    return;
+  }
+  const assignment = powershellAssignment(words);
+  if (!assignment || /[.[]/.test(assignment.target)) return;
+  const { operator, valueTokens } = assignment;
+  if (operator !== '=' && operator !== '+=') return;
+  const name = assignment.target.replace(/^\{|\}$/g, '');
+  let texts = [];
+  if (valueTokens.length === 0) {
+    texts = groupItems();
+  } else if (valueTokens.every((token, index) => token.quoted || token.candidates || /^\$\w+$/.test(token.value)
+    || (index > 0 && token.value === ','))) {
+    // (a word with nothing quoted is a command: $a = git status)
+    texts = listItems(valueTokens);
+  }
+  add(name, texts, operator === '+=');
+}
+
+// True when a text put in place of a word's variables could make a check refuse the command: it names, whole or in one
+// of its parts (--file=x, HEAD:x, @x, open('x')), a secret file, an installed guard or a folder that holds the guards.
+function mayBeRefused(text, name, context, directories) {
+  if (/[*?[]/.test(text) || foreign.guardRootIn(text) || foreign.isSwitchSettingsFile(text)) return true;
+  const options = { dotNamesHidden: context.dialect === 'posix' };
+  const parts = [...new Set([text, ...text.split(/[:=,@<\s"'()]+/)])].filter(Boolean);
+  if (parts.some(part => namesSecretFile(part, context) || foreign.guardRootOfWord(part, directories, options))) return true;
+  if (!FOLDER_MOVE_COMMANDS.has(name)) return false;
+  const folder = foreign.directoryOf(text, directories);
+  const configDir = lib.configDir();
+  return Boolean(folder && configDir) && foreign.isWithin(configDir, folder);
+}
+
+// Checks a command with the texts its variables may hold (context.candidates) put in. Only a text that could be refused
+// (mayBeRefused; every text for git, whose options can discard changes) costs a reading. In a reading every word takes
+// its text of the same number, so words with the same variable agree.
+function checkCandidateReadings(command, context) {
+  if (context.dialect === 'cmd') return;
+  const redirects = command.redirectTokens.map(token => fileCandidates(token, context));
+  const inputs = command.inputTokens.map(token => fileCandidates(token, context));
+  if (!command.words.some(token => token.candidates) && ![...redirects, ...inputs].some(Boolean)) return;
+  const written = command.words.map(token => token.value);
+  const start = commandStart(written, null, context.dialect);
+  const name = start < written.length ? commandName(written[start]) : null;
+  const lists = [...command.words.map(token => token.candidates), ...redirects, ...inputs].filter(Boolean);
+  if (lists.includes(TOO_MANY_CANDIDATES)) {
+    if (SHELL_TEXT_PRODUCERS.has(name) || ASSIGNMENT.test(written[0])) return;
+    stop(`a word stands for more than ${MAX_CANDIDATE_TEXTS} texts to check`, 'use fewer literal values per call');
+  }
+  const directories = [...context.pathDirectories, ...context.candidateDirectories];
+  const numbers = new Set(lists.flatMap(texts => texts.flatMap((text, number) => {
+    stopWhenOutOfTime();
+    return name === 'git' || mayBeRefused(text, name, context, directories) ? [number] : [];
+  })));
+  const textOf = (texts, number) => (number < texts.length ? texts[number] : texts[0]);
+  numbers.forEach(number => {
+    const fileText = (texts, file) => (texts ? textOf(texts, number) : file);
+    const words = command.words.flatMap(token => (token.candidates
+      ? fieldsOfText(textOf(token.candidates, number), token, context.dialect).map(value => ({ ...token, value, refs: [], unresolved: false,
+        variants: null, items: token.items ? value.split(',') : undefined })) : [token]));
+    checkCandidateReading({ ...command, words, redirectTargets: command.redirectTargets.map((file, index) => fileText(redirects[index], file)),
+      inputs: command.inputs.map((file, index) => fileText(inputs[index], file)), inputTokens: [] }, written[start], context);
+  });
+}
+
+// The texts of the file word after > or < that has variables, else null.
+function fileCandidates(token, context) {
+  return token.refs && token.refs.length > 0 ? candidateTexts(token, context, context.dialect) : null;
+}
+
+// The checks that refuse by path (the installed guards, the switch settings, the folder of the config dir, secret files)
+// and the refused git forms, on one reading of a command. A git subcommand that is itself computed keeps its ask.
+function checkCandidateReading(command, writtenName, context) {
+  stopWhenOutOfTime();
+  const words = command.words.map(token => token.value);
+  const wrapped = { text: null, dialect: null };
+  const start = commandStart(words, wrapped, context.dialect);
+  const { concatenation, guardNamesFed, guardItemsInBlock } = context;
+  Object.assign(context, { concatenation: null, guardNamesFed: false, guardItemsInBlock: false });
+  const scope = pathScope(command, words, start, wrapped, context);
+  scope.directories.push(...context.candidateDirectories);
+  checkInstalledGuards(scope, command, context);
+  checkSwitchSettingsWrites(scope, command, context);
+  checkFoldersHoldingRoots(scope, context, false);
+  // (names a reading prints into a pipe reach the next command too)
+  Object.assign(context, { concatenation, guardNamesFed: guardNamesFed || context.guardNamesFed, guardItemsInBlock });
+  [...command.inputs, ...xargsArgFiles(words.slice(0, start))].forEach(file => refuseSecretWord(file, context));
+  const { name, args } = scope;
+  // (a computed command name keeps its ask)
+  if (name === null || words[start] !== writtenName) return;
+  const argTokens = command.words.slice(start + 1);
+  checkSecretArguments(name, args, argTokens, context);
+  checkSecretNamesHandedOn(command, name, args, words, start, context);
+  checkInterpreterSecretReads(name, args, command, context);
+  if (name !== 'git') return;
+  const index = gitSubcommandIndex(args);
+  if (index >= args.length || argTokens[index].candidates) return;
+  const rest = args.slice(index + 1);
+  checkGitNoVerify(args[index], withoutFlagValues(rest, GIT_MESSAGE_VALUE_FLAGS, args[index] === 'commit' ? GIT_COMMIT_VALUE_GROUP : undefined));
+  checkGitSecretReads(args[index], rest);
+  checkGitDiscards(args, index, context, words.slice(0, start));
 }
 
 // A nested text built from words the hook put known values in (eval git $x run as git status) is read again as
@@ -6368,6 +6779,7 @@ function analyzeWrittenText(writtenText, text, context, depth, dialect, inputsRu
     pathDirectories: [...(context.pathDirectories || [])] };
   const cause = blockCause;
   context.knownValues = new Map();
+  context.candidates = new LayeredValues(new Map());
   writtenReadings++;
   try {
     analyzeText(writtenText, context, depth, dialect, inputsRunAsScript);
@@ -6914,20 +7326,19 @@ function analyzeCommandWords(command, runsAsScript, context, depth, dotSources) 
   const wrapped = { text: null, dialect: null };
   const start = commandStart(words, wrapped, context.dialect);
   // first, so a write into another client's folder names that folder rather than the write
-  const candidates = checkForeignRoots(command, words, start, wrapped, context);
+  const scope = pathScope(command, words, start, wrapped, context);
+  checkForeignRoots(scope);
+  // the folders a cd may have reached count for the guards only
+  scope.directories.push(...context.candidateDirectories);
   command.redirectTargets.forEach((target, index) => {
     if (isCmdNullDevice(target, context.dialect)) return;
     checkWriteTarget(resolvedRedirectTarget(command.redirectTokens[index], target, context), context.cwd, context.dialect);
   });
-  checkInstalledGuards(candidates, command, context);
-  checkSwitchSettingsWrites(candidates, command, context);
-  checkFoldersHoldingRoots(candidates, context);
+  checkInstalledGuards(scope, command, context);
+  checkSwitchSettingsWrites(scope, command, context);
+  checkFoldersHoldingRoots(scope, context);
   // < .env feeds the secret to any command; so does xargs -a .env
-  const inputFiles = [...inputFilesOf(command, context), ...xargsArgFiles(words.slice(0, start))];
-  const secretInput = inputFiles.find(file => secretDirectories(context).some(folder => isSecretFile(file, folder)));
-  if (secretInput !== undefined) {
-    secretReadBlocked(secretInput, secretDirectories(context).find(folder => isSecretFile(secretInput, folder)));
-  }
+  [...inputFilesOf(command, context), ...xargsArgFiles(words.slice(0, start))].forEach(file => refuseSecretWord(file, context));
   // [Diagnostics.Process]::Start('git', 'push') and [scriptblock]::Create('git push') run their text as commands
   const dotNetRun = context.dialect === 'powershell' ? dotNetRunText(command, context) : null;
   if (dotNetRun && dotNetRun.computed) stopComputedText(dotNetRun.form);
@@ -7812,6 +8223,10 @@ function analyzeText(text, context, depth, dialect, inputsRunAsScript = false) {
   let followedCd = false;
   // eval $( ... ), source <( ... ): from there on, heredocs are the script's source
   let insideScriptGroup = false;
+  // what the text sets is one block: a statement that may not run may have run it (eval)
+  const outerBlocks = context.candidateBlocks;
+  context.candidateBlocks = [];
+  enterCandidateBlock(context, 'text');
   // bash <( ... ): the <( ) groups whose output a shell runs, checked when their last command has been
   const scriptGroups = [];
   // a posix ( ) subshell's TEMP=x or export ends with it: the variables as they were before each open (
@@ -7819,6 +8234,7 @@ function analyzeText(text, context, depth, dialect, inputsRunAsScript = false) {
   collectConfirmation(context);
   commands.forEach((unexpanded, index) => {
     stopWhenOutOfTime();
+    followCandidateBlocks(unexpanded, context, dialect);
     // the words as the shell runs them, as far as the hook can read them; later checks of the line see them too
     const command = withXargsInput(expandCommandWords(unexpanded, context, dialect), commands, index, dialect);
     commands[index] = command;
@@ -7836,7 +8252,9 @@ function analyzeText(text, context, depth, dialect, inputsRunAsScript = false) {
     context.uncertainRun = mayNotSetVariables(command, context);
     analyzeCommand(command, runsAsScript, context, depth);
     context.uncertainRun = outerUncertain;
+    checkCandidateReadings(command, context);
     recordKnownValues(command, context, dialect);
+    recordCandidates(command, context, dialect);
     recordStatementAssignments(command, context);
     recordDirectoryChange(command, context);
     for (let close = 0; dialect === 'posix' && close < command.closesAfter && subshellProfileVariables.length > 0; close++) {
@@ -7856,6 +8274,8 @@ function analyzeText(text, context, depth, dialect, inputsRunAsScript = false) {
   });
   // (one that stands in no command's words)
   checkBodies(substitutions);
+  while (context.candidateBlocks.length > 0) leaveCandidateBlock(context);
+  context.candidateBlocks = outerBlocks;
   // a cd inside the text moves the folder its own .NET reads name their file from
   if (dialect === 'powershell') checkPowershellSecretReads(text, { ...context, cwd: null });
   context.cwd = startCwd;
@@ -7954,10 +8374,13 @@ lib.main(HOOK, input => {
   // profileVariables: TEMP and TMP once a statement has set them to the browser-profiles folder
   // pathDirectories: every folder the command line may be in (the start folder and each cd target), for
   // checkForeignRoots
+  // candidates: every literal text a variable may hold by now, for the checks that refuse by path (see candidateTexts);
+  // candidateBlocks: the open blocks of the text being read; candidateDirectories: the folders a cd reaches with them
   // confirmations: the asks of the commands checked so far (collectConfirmation), confirmation the current one's
   const context = { raw: command, cwd: startDirectory, inputCwd: startDirectory, confirmation: null, confirmations: [],
     definesFunction: false, runsInBackground, monitored, sleepSeconds: 0,
     dialect: null, depth: 0, profileVariables: new Set(), knownValues: new Map(), uncertainRun: false,
+    candidates: new LayeredValues(new Map()), candidateBlocks: [], candidateDirectories: [],
     ambiguousVariables: ambiguousVariables(command), envSetupShadowed: ENV_SETUP_TOOL_DEFINITION.test(command),
     unknownValues: new Set(POWERSHELL_VARIABLE_WRITE.test(command) ? ['powershell'] : []),
     pathDirectories: [foreign.directoryOf(path.resolve(startDirectory), [])].filter(Boolean) };
