@@ -3834,10 +3834,11 @@ function listsSecretFile(name, args, context) {
 // of its folder finds a secret file among them (a dot name only where the glob matches one: PowerShell, or a glob that
 // starts with a dot). A glob in the folder part or a variable is not followed.
 function globReachesSecretFile(word, context) {
-  return filesOfGlob(word, context).some(file => lib.secrets.isSecretPath(file));
+  return filesOfGlob(word, context).some(({ file }) => lib.secrets.isSecretPath(file));
 }
 
-// The files a glob word matches in the folders the command line may be in, as Windows paths.
+// The files a glob word matches in the folders the command line may be in: { file (a Windows path), typed (as the shell
+// writes the word) }.
 function filesOfGlob(word, context) {
   if (!word || word.startsWith('-')) return [];
   const normalized = lib.normalizeSlashes(word);
@@ -3855,7 +3856,7 @@ function filesOfGlob(word, context) {
       return [];
     }
     return entries.filter(entry => (matchesDotNames || !entry.startsWith('.')) && lib.secrets.globMatches(pattern, entry))
-      .map(entry => path.join(folder, entry));
+      .map(entry => ({ file: path.join(folder, entry), typed: `${normalized.slice(0, slash + 1)}${entry}` }));
   });
 }
 
@@ -3952,7 +3953,7 @@ function checkSecretFilesSearchedIn(directory, args, roots) {
 // credentialPaths `use`) is named.
 function secretReadBlocked(word, directory) {
   const value = word === undefined ? null : secretCandidateOf(word);
-  const listed = listedSecretNames.has(value) ? `: ${value} is a secret file this command would read` : '';
+  const listed = listedSecretNames.has(value) ? `: ${value} is a secret file this command may read` : '';
   stop(`never read secrets from the shell${listed}`, value ? lib.secrets.secretHint(value, directory) : lib.secrets.SECRET_HINT);
 }
 
@@ -4451,7 +4452,7 @@ function boundArguments(args, argTokens, context) {
 
 // A command that reads the files its arguments name is refused when one is a secret file, or a glob that reaches one.
 function checkSecretArguments(name, args, argTokens, context) {
-  if (context.holdsValue || SECRET_SAFE_COMMANDS.has(name)) return;
+  if (context.passesNames || SECRET_SAFE_COMMANDS.has(name)) return;
   const { bound, listItems } = boundArguments(args, argTokens, context);
   // PowerShell's -Exclude names what a copy, move or read leaves out (Copy-Item src d -Exclude .env,.git)
   const kept = bound && EXCLUDE_COMMANDS.has(name) ? withoutExcludeValues(bound) : bound;
@@ -6502,12 +6503,14 @@ function combinedTexts(lists, join) {
   return uniqueCandidates([...textsOf(rows), ...(several.length > 1 ? several.flat() : [])]);
 }
 
-// The candidates of a variable by now; null when the hook knows none.
-function candidatesOfVariable(name, context, dialect) {
+// The candidates of a variable by now; null when the hook knows none. `asText`: in bash quotes, where the names a $( )
+// gave it are one text ("$files").
+function candidatesOfVariable(name, context, dialect, asText = false) {
   const known = variableValue(name, context, dialect);
   if (known.list) return known.list;
   if (known.value !== undefined) return [known.value];
-  return heldCandidates(context.candidates.get(candidateKey(name, dialect)), context);
+  const held = context.candidates.get(candidateKey(name, dialect));
+  return heldCandidates((asText && held?.asText) || held, context);
 }
 
 // The texts a word may stand for, with the values its variables hold or may hold put in. An unknown part stays: a
@@ -6549,7 +6552,7 @@ function candidateChoices(token, ref, context, dialect) {
   }
   if (variable.list) return { choices: candidatesOfVariable(variable.list, context, dialect), length: variable.itemLength };
   if (variable.complex) return { choices: expansionTexts(variable.expansion, context), length: variable.length };
-  const choices = candidatesOfVariable(variable.name, context, dialect);
+  const choices = candidatesOfVariable(variable.name, context, dialect, dialect === 'posix' && ref.quoted);
   const written = token.value.slice(ref.offset, ref.offset + variable.length);
   // $HOME and the like stay as written: the path checks read them
   const readable = choices === null && variableValue(variable.name, context, dialect).readable;
@@ -6661,6 +6664,7 @@ function joinedNames(lists) {
 function setCandidates(key, texts, replaces, context) {
   const earlier = replaces ? undefined : context.candidates.get(key);
   const all = earlier ? joinedNames([earlier, texts]) : texts;
+  if (earlier && typeof all === 'function' && (earlier.asText || texts.asText)) all.asText = joinedNames([earlier.asText || earlier, texts.asText || texts]);
   if (typeof all !== 'function' && all.length === 0) context.candidates.delete(key);
   else context.candidates.set(key, all);
 }
@@ -6936,6 +6940,9 @@ function checkCandidateReadings(expanded, context, line, at) {
   const start = commandStart(written, null, context.dialect);
   const name = start < written.length ? commandName(written[start]) : null;
   if (isPowershellValue(command, start, context.dialect)) return;
+  // a loop's head or a command that only shows a name: a name from a pipe or a listing among its words is not read there
+  // (the command it reaches is checked with it)
+  const passesNames = context.namesUse !== 'reads';
   const lists = [...command.words.map(token => token.candidates), ...redirects, ...inputs].filter(Boolean);
   if (lists.includes(TOO_MANY_CANDIDATES)) {
     if (SHELL_TEXT_PRODUCERS.has(name) || ASSIGNMENT.test(written[0])) return;
@@ -6947,7 +6954,9 @@ function checkCandidateReadings(expanded, context, line, at) {
     return name === 'git' || mayBeRefused(text, name, context, directories) ? [number] : [];
   })));
   const textOf = (texts, number) => (number < texts.length ? texts[number] : texts[0]);
+  const isPassedOn = text => [...pipedSecretNames].some(piped => text.includes(piped)) || !mayBeRefused(text, name, context, directories);
   numbers.forEach(number => {
+    context.passesNames = passesNames && lists.every(texts => isPassedOn(textOf(texts, number)));
     const fileText = (texts, file) => (texts ? textOf(texts, number) : file);
     const words = command.words.flatMap(token => (token.candidates
       ? fieldsOfText(textOf(token.candidates, number), token, context.dialect).map(value => ({ ...token, value, refs: [], unresolved: false,
@@ -6955,6 +6964,7 @@ function checkCandidateReadings(expanded, context, line, at) {
     checkCandidateReading({ ...command, words, redirectTargets: command.redirectTargets.map((file, index) => fileText(redirects[index], file)),
       inputs: command.inputs.map((file, index) => fileText(inputs[index], file)), inputTokens: [] }, written[start], context);
   });
+  context.passesNames = false;
 }
 
 // The texts of the file word after > or < that has variables, else null.
@@ -6986,7 +6996,7 @@ function checkCandidateReading(command, writtenName, context) {
   if (name === null || words[start] !== writtenName) return;
   const argTokens = command.words.slice(start + 1);
   checkSecretArguments(name, args, argTokens, context);
-  checkSecretNamesHandedOn(command, name, args, words, start, context);
+  if (!context.passesNames) checkSecretNamesHandedOn(command, name, args, words, start, context);
   checkInterpreterSecretReads(name, args, command, context);
   if (name !== 'git') return;
   const index = gitSubcommandIndex(args);
@@ -7030,6 +7040,13 @@ const WHERE_COMMANDS = new Set(['where-object', 'where', '?']);
 const PIPED_PATH_COMMANDS = new Set(['get-content', 'gc', 'cat', 'type', 'import-csv', 'ipcsv', 'import-clixml',
   'get-filehash', 'copy-item', 'copy', 'cp', 'cpi', 'move-item', 'move', 'mv', 'mi', 'rename-item', 'ren',
   'rni', 'remove-item', 'rm', 'del', 'erase', 'ri', 'rd', 'rmdir', 'compress-archive', 'invoke-item', 'ii']);
+// Commands that only show, compare, cut or measure the names they get, beside SECRET_SAFE_COMMANDS
+const NAME_SHOWERS = new Set(['split-path', 'join-path', 'resolve-path', 'rvpa', 'convert-path', 'cvpa', 'compare-object',
+  'compare', 'diff', 'convertto-json', 'measure-object', 'measure', 'get-unique', 'gu', 'throw', 'write-warning', 'write-error',
+  'write-verbose', 'case']);
+// Commands that print the path they get: a reader around them or after their pipe reads that file (gc (Join-Path $PWD $_))
+const PATH_PRINTERS = new Set(['join-path', 'resolve-path', 'rvpa', 'convert-path', 'cvpa', 'get-item', 'gi', 'get-childitem',
+  'gci', 'ls', 'realpath', 'readlink', 'cygpath']);
 // the members of a pipeline item that hold its path: $_.FullName, $f.Name
 const POWERSHELL_ITEM_PATH = /^\$(\w+)(?:\[[^\]]*\])?\.(?:fullname|name|path|providerpath|pspath|pschildname)(?![\w.([])/i;
 // the variables a script block has the pipeline's item in, and the one a nested text has xargs' word in
@@ -7076,8 +7093,12 @@ function fileListing(name, args, context) {
   const inEachFolder = list => () => secretDirectories(context).filter(Boolean).flatMap(list);
   // the shell or the lister fills in the glob: ls keys/* | xargs cat reads what cat keys/* reads
   if (FOLDER_LISTERS.has(name) || name === 'get-item' || name === 'gi') {
-    const globs = args.filter(arg => !arg.startsWith('-') && /[*?[]/.test(arg));
-    return globs.length === 0 ? null : () => globs.flatMap(glob => filesOfGlob(glob, context)).map(file => listedLine(file));
+    const powershell = context.dialect === 'powershell' && name !== 'eza';
+    const { words, picks } = powershell ? childItemFilter(args) : { words: args, picks: () => true };
+    const globs = words.filter(arg => !arg.startsWith('-') && /[*?[]/.test(arg));
+    if (globs.length === 0) return null;
+    return () => globs.flatMap(glob => filesOfGlob(glob, context)).filter(({ file }) => picks(path.basename(file)))
+      .map(({ file, typed }) => listedLine(powershell ? file : typed, file));
   }
   if (args.some(arg => /\$|`/.test(arg) && !/^\$(?:home|\{home\}|env:userprofile)(?:[\\/]|$)/i.test(arg))) return null;
   if (name === 'rg' && args.includes('--files')) {
@@ -7090,10 +7111,41 @@ function fileListing(name, args, context) {
   }
   if (name === 'fd') {
     if (args.some(arg => FD_LISTING_ACTIONS.test(arg)) || searchRoots('fd', args).some(root => BAD_SEARCH_ROOT.test(root))) return null;
-    const words = args.map(arg => (/^[~$]/.test(arg) ? toWindowsPath(arg) : arg));
+    const words = args.map(arg => programPath(arg, context));
     return inEachFolder(directory => listedLines('fd', words, directory).map(line => listedLine(line)));
   }
-  return name === 'git' ? gitListing(args, inEachFolder) : null;
+  return name === 'git' ? gitListing(args.map(arg => programPath(arg, context)), inEachFolder) : null;
+}
+
+// A word as the program gets it: the shell puts the home folder in, and Git Bash writes /c/x and /tmp/x as Windows paths.
+function programPath(word, context) {
+  if (context.dialect === 'posix' && /^\/tmp(?:\/|$)/.test(word)) return foreign.directoryOf(word, []) || word;
+  return /^[~$]/.test(word) || (context.dialect === 'posix' && /^\/[a-z](?:\/|$)/i.test(word)) ? toWindowsPath(word) : word;
+}
+
+// The words of a Get-ChildItem without -Include, -Filter, -Exclude and their values, and whether these pick a file by its
+// name (gci .\* -Include *.md,*.json).
+function childItemFilter(args) {
+  const values = { '-include': [], '-filter': [], '-exclude': [] };
+  const words = [];
+  let open = null;
+  args.forEach((arg, index) => {
+    const parameter = Object.keys(values).find(full => psParameterPrefix(arg, full));
+    if (parameter) {
+      const glued = arg.includes(':') ? arg.slice(arg.indexOf(':') + 1) : '';
+      values[parameter].push(glued);
+      open = glued === '' || glued.endsWith(',') ? parameter : null;
+    } else if (open) {
+      values[open].push(arg);
+      if (!arg.endsWith(',') && !(args[index + 1] || '').startsWith(',')) open = null;
+    } else {
+      words.push(arg);
+    }
+  });
+  const [included, filtered, excluded] = Object.values(values).map(texts => texts.flatMap(text => text.split(',')).filter(Boolean));
+  const matches = (globs, file) => globs.some(glob => lib.secrets.globMatches(glob, file));
+  const picks = file => [included, filtered].every(globs => globs.length === 0 || matches(globs, file)) && !matches(excluded, file);
+  return { words, picks };
 }
 
 // fileListing for git: the same subcommand and words in the folders its -C goes to, with no other global option, no
@@ -7190,6 +7242,10 @@ function outputOfCommand(line, at, context, from) {
   const name = commandName(tokens[0].value);
   const args = tokens.slice(1);
   if (SHELL_TEXT_PRODUCERS.has(name) && !(powershell && args.length === 0) && !viaXargs(command, dialect)) {
+    // files=$(git ls-files); echo "$files" | xargs cat
+    if (args.some(token => holdsListing(token, context))) {
+      return printedOutput(true, context, () => printedTexts(name, args.map(token => withCurrentTexts(token, context)), context).map(literalLine));
+    }
     return printedOutput(false, context, () => printedTexts(name, args, context).map(literalLine));
   }
   if (!powershell && printsOnlyHeredocs(command)) {
@@ -7207,10 +7263,21 @@ function outputOfCommand(line, at, context, from) {
   return input && printedOutput(input.runs, context, () => filter(input.lines()));
 }
 
-// True for a PowerShell variable that holds the names of a listing not run yet ($files = git ls-files).
+// True for a word with a variable that holds the names of a listing not run yet ($files = git ls-files, "$files").
 function holdsListing(token, context) {
-  const [, name] = /^\$(\w+)/.exec(token.value) || [];
-  return name !== undefined && typeof context.candidates.get(candidateKey(name, 'powershell')) === 'function';
+  const { dialect } = context;
+  const written = token.candidatesOf || token;
+  return (written.refs || []).some(ref => {
+    const variable = ref.kind === 'substitution' ? null : variableAt(written.value, ref.offset, dialect, ref.quoted);
+    const name = variable && (variable.name || variable.list);
+    return Boolean(name) && typeof context.candidates.get(candidateKey(name, dialect)) === 'function';
+  });
+}
+
+// A word with the texts its variables may hold now, the names of a listing among them.
+function withCurrentTexts(token, context) {
+  const written = token.candidatesOf || token;
+  return (written.refs || []).length === 0 ? token : { ...token, candidates: candidateTexts(written, context, context.dialect) };
 }
 
 // The values of a PowerShell expression that is only quoted texts, variables and lists of them.
@@ -7224,7 +7291,7 @@ function listedValues(tokens, context) {
 function printedTexts(name, args, context) {
   if (context.dialect === 'powershell') return listedValues(args.filter(token => token.quoted || !token.value.startsWith('-')), context);
   const texts = candidateLines(name, args, context, context.dialect);
-  return texts === null || texts === TOO_MANY_CANDIDATES ? [] : texts.flatMap(text => text.split('\n')).filter(Boolean);
+  return texts === null || texts === TOO_MANY_CANDIDATES ? [] : texts.flatMap(text => text.split(/[\n\0]/)).filter(Boolean);
 }
 
 // What a command reads: the left side of its pipe (past the script block of a Where-Object), or its own here-string,
@@ -7308,11 +7375,16 @@ function namesToCheck(lines, context) {
     return (checksAll && !line.listed) || namesSecretFile(line.name, context);
   });
   names.filter(line => line.listed).forEach(line => listedSecretNames.add(line.name));
+  names.flatMap(line => (line.listed ? [line.name] : line.name.split(/\s+/).filter(part => part && namesSecretFile(part, context))))
+    .forEach(name => pipedSecretNames.add(name));
   return [...new Set(names.map(line => line.name))].slice(0, MAX_CANDIDATE_TEXTS);
 }
 
 // The file names listings gave to a reader, for the refusal's text (secretReadBlocked).
 const listedSecretNames = new Set();
+// The secret names that reached a variable or a word from a pipe, a listing or an input, for the commands that only pass
+// them on (checkCandidateReadings).
+const pipedSecretNames = new Set();
 
 // The names an output holds as the candidates of a word or variable: at once for literals, else worked out when a command
 // that reads files takes them (heldCandidates).
@@ -7436,7 +7508,8 @@ function comparisonTest(operator, right) {
 
 // What a command does with file names among its words: 'reads' (the files, so a listing is worth running), 'sets' (it gives
 // them to a variable) or 'none' (it only shows, tests, changes or deletes them).
-function namesUseOf(command, dialect) {
+function namesUseOf(command, context) {
+  const { dialect } = context;
   const words = command.words.map(token => token.value);
   const start = commandStart(words, null, dialect);
   if (start >= words.length) return 'sets';
@@ -7447,8 +7520,24 @@ function namesUseOf(command, dialect) {
     return GIT_SECRET_READ_SUBCOMMANDS.has(subcommand) || GIT_PATCH_LOG_SUBCOMMANDS.has(subcommand) || subcommand === 'show' ? 'reads' : 'none';
   }
   if (foreachSourceWords(command, command.previous, dialect)) return 'sets';
+  // (switch -File x reads the file)
+  if (dialect === 'powershell' && name === 'switch') return words.some(word => /^-f/i.test(word)) ? 'reads' : 'none';
   if (dialect === 'powershell' && (/^\$/.test(words[start]) || isPowershellValue(command, start, dialect))) return start > 0 ? 'sets' : 'none';
-  return SECRET_SAFE_COMMANDS.has(name) ? 'none' : 'reads';
+  if (!assignsOutput(words, start, dialect) && PATH_PRINTERS.has(name) && printsForReader(command, context)) return 'reads';
+  if (!SECRET_SAFE_COMMANDS.has(name) && !(NAME_SHOWERS.has(name) && (dialect === 'powershell' || name === 'case'))) return 'reads';
+  return start > 0 && dialect === 'powershell' ? 'sets' : 'none';
+}
+
+// True when what a command prints reaches one that reads files: gi $_ | gc, gc (Join-Path $PWD $_).
+function printsForReader(command, context) {
+  const { dialect } = context;
+  for (let at = command; PIPE_LINKS.has(at.after) && at.next; at = at.next) {
+    const name = commandNameOf(at.next, dialect);
+    if (viaXargs(at.next, dialect)) return !SECRET_SAFE_COMMANDS.has(name);
+    if (!NAME_ONLY_FILTERS.has(name)) return dialect === 'powershell' && PIPED_PATH_COMMANDS.has(name);
+  }
+  const outer = GROUP_OPENERS.has(command.before) ? command.previous : null;
+  return Boolean(outer) && outer.words.length > 0 && namesUseOf(outer, context) === 'reads';
 }
 
 // True for a PowerShell statement that is a value and runs nothing: a quoted text ("- $_"), a list that starts with one
@@ -7534,7 +7623,7 @@ function substitutedNames(token, offset, context) {
   const ref = (written.refs || [])[0];
   if (!ref || ref.kind !== 'substitution' || ref.offset !== offset || ref.length !== written.value.length - offset) return null;
   const output = outputOfBody(ref.body, context, 'posix');
-  return output && candidateNames(output, context);
+  return output && Object.assign(candidateNames(output, context), { asText: candidateOutput(output, context) });
 }
 
 // --- Nested texts read again as written ---
@@ -8152,10 +8241,10 @@ function analyzeCommandWords(command, runsAsScript, context, depth, dotSources) 
     context.fdNamesHandedOn = name === 'fd' && Boolean(context.outputHandedOn || SUBSTITUTION_OPENERS.has(command.before)
       || followNamesPipe(command, context).reachesPathUser);
     // 'a', '.env' | ForEach-Object { ... }: a list reads nothing, the command it feeds does (withFedNames)
-    context.holdsValue = command.words[start].quoted && isPowershellValue(command, start, context.dialect);
+    context.passesNames = command.words[start].quoted && isPowershellValue(command, start, context.dialect);
     checkCommand(name, args, context, command.words.slice(start + 1), Boolean(command.xargsInputUnknown),
       words.slice(0, start));
-    context.holdsValue = false;
+    context.passesNames = false;
     checkSecretNamesHandedOn(command, name, args, words, start, context);
     checkInterpreterSecretReads(name, args, command, context);
     if (name === 'rg') checkSecretFilesSearched(command, args, context);
@@ -9021,7 +9110,7 @@ function analyzeText(text, context, depth, dialect, inputsRunAsScript = false) {
   commands.forEach((unexpanded, index) => {
     stopWhenOutOfTime();
     followCandidateBlocks(unexpanded, context, dialect);
-    const namesUse = namesUseOf(unexpanded, dialect);
+    const namesUse = namesUseOf(unexpanded, context);
     context.namesUse = namesUse;
     // the words as the shell runs them, as far as the hook can read them; later checks of the line see them too
     const command = withXargsInput(expandCommandWords(unexpanded, context, dialect), commands, index, dialect);
@@ -9168,13 +9257,13 @@ lib.main(HOOK, input => {
   // candidates: every literal text a variable may hold by now, for the checks that refuse by path (see candidateTexts);
   // candidateBlocks: the open blocks of the text being read; candidateDirectories: the folders a cd reaches with them
   // namesUse: what the command being read does with file names (namesUseOf); blockItem: the names $_ of the next script
-  // block may be (bindFedNames); holdsValue: the PowerShell statement being checked is a list or text, no command
+  // block may be (bindFedNames); passesNames: the command being checked only passes on the names among its words
   // confirmations: the asks of the commands checked so far (collectConfirmation), confirmation the current one's
   const context = { raw: command, cwd: startDirectory, inputCwd: startDirectory, confirmation: null, confirmations: [],
     definesFunction: false, runsInBackground, monitored, sleepSeconds: 0,
     dialect: null, depth: 0, profileVariables: new Set(), knownValues: new Map(), uncertainRun: false,
     candidates: new LayeredValues(new Map()), candidateBlocks: [], candidateDirectories: [],
-    namesUse: null, blockItem: null, holdsValue: false,
+    namesUse: null, blockItem: null, passesNames: false,
     ambiguousVariables: ambiguousVariables(command), envSetupShadowed: ENV_SETUP_TOOL_DEFINITION.test(command),
     unknownValues: new Set(POWERSHELL_VARIABLE_WRITE.test(command) ? ['powershell'] : []),
     pathDirectories: [foreign.directoryOf(path.resolve(startDirectory), [])].filter(Boolean) };

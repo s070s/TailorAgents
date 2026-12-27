@@ -2866,5 +2866,9 @@
   { "tool": "Bash", "command": "printf '%s\\n' .env a | while read f; do [ -f \"$f\" ] && echo \"$f\"; done", "expect": 0 },
   { "tool": "Bash", "command": "printf '%s\\n' .env a.txt | grep -v env | while read f; do cat \"$f\"; done", "expect": 0 },
   { "tool": "Bash", "command": "while read -r l; do echo \"$l\"; done <<'X'\n.env\nX", "expect": 0 },
-  { "tool": "Bash", "command": "git commit -m \"$(cat <<'X'\nread .env\n.env\nX\n)\"", "expect": 0 }
+  { "tool": "Bash", "command": "git commit -m \"$(cat <<'X'\nread .env\n.env\nX\n)\"", "expect": 0 },
+  { "tool": "PowerShell", "command": "git ls-files | % { Split-Path $_ -Leaf }", "expect": 0 },
+  { "tool": "PowerShell", "command": "gci core\\* -Include *.md, *.json | gc", "expect": 0 },
+  { "tool": "Bash", "command": "files=$(git ls-files core/policy); for f in $files; do cat \"$f\"; done", "expect": 0 },
+  { "tool": "Bash", "command": "files=$(git ls-files core/policy); echo \"$files\" | xargs cat", "expect": 0 }
 ]

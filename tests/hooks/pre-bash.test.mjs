@@ -395,7 +395,7 @@ describeEachClient(BASH_CLIENTS, target => {
       assert.equal(spawnSync('git', args, { cwd: root, encoding: 'utf8', timeout: 20000 }).status, 0);
     }
     const options = { cwd: root.replace(/\\/g, '/') };
-    const LISTED = 'server.key is a secret file this command would read';
+    const LISTED = 'server.key is a secret file this command may read';
     const REFUSAL = 'never read secrets from the shell';
     for (const command of ['rg --files keys | xargs cat', "rg --files -g '*.key' | xargs cat", 'cat $(rg --files keys)', 'cat "$(rg --files keys)"',
       'rg --files -0 keys | xargs -0 cat', "rg --files keys | xargs -I{} sh -c 'cat {}'", 'cat $(ls keys/*)', 'git ls-files | xargs cat',
@@ -406,7 +406,7 @@ describeEachClient(BASH_CLIENTS, target => {
       checkResult(runHook(command, options), 2, LISTED);
     }
     checkResult(runHook('rg --files --hidden --no-ignore | xargs head -n 3', options), 2, REFUSAL);
-    checkResult(runHook('git ls-files -o | xargs cat', options), 2, '.env is a secret file this command would read');
+    checkResult(runHook('git ls-files -o | xargs cat', options), 2, '.env is a secret file this command may read');
     for (const command of ['gc (rg --files keys)', 'gc @(git ls-files)', 'rg --files keys | Get-Content', "[IO.Directory]::GetFiles('keys') | % { gc $_ }",
       "foreach ($f in [IO.Directory]::EnumerateFiles('keys')) { gc $f }", "$x = [IO.Directory]::GetFiles('keys'); gc $x", 'gci keys\\* | gc',
       'gci keys\\* | % { gc $_.FullName }', 'git ls-files | % { gc $_ }', 'git ls-files | % { [IO.File]::ReadAllText($_) }',
@@ -432,6 +432,50 @@ describeEachClient(BASH_CLIENTS, target => {
     checkResult(runHook('fd . keys | xargs cat', withFd), 2, LISTED);
     checkResult(runHook('cat $(fd . keys)', withFd), 2, LISTED);
     checkResult(runHook('fd . keys | sort', withFd), 0);
+  });
+
+  // A listing kept in a variable, its names walked, cut or shown, and Get-ChildItem's own choice of files: only a command
+  // that reads one of the listed secret files is refused
+  test('a listing in a variable, a loop or Get-ChildItem -Include is refused only when a secret file among it is read', () => {
+    const root = path.join(makeScratchTemp('pre-bash-listed-uses'), 'repo');
+    for (const [file, text] of Object.entries({ 'keys/server.key': 'fake\n', 'keys/a.md': 'a\n', '.env': 'FAKE=1\n', 'src/app.ts': 'export {};\n', 'notes.md': 'n\n' })) {
+      fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+      fs.writeFileSync(path.join(root, file), text);
+    }
+    for (const args of [['init', '-q'], ['add', '-f', 'keys', 'src', 'notes.md']]) {
+      assert.equal(spawnSync('git', args, { cwd: root, encoding: 'utf8', timeout: 20000 }).status, 0);
+    }
+    const options = { cwd: root.replace(/\\/g, '/') };
+    const REFUSAL = 'never read secrets from the shell';
+    for (const command of ['files=$(git ls-files); for f in $files; do cat "$f"; done', 'files=($(git ls-files)); for f in "${files[@]}"; do cat "$f"; done',
+      'files=$(git ls-files); echo "$files" | xargs cat', 'files=$(git ls-files); echo "$files" | while read -r f; do cat "$f"; done',
+      "files=$(git ls-files); printf '%s\\n' $files | xargs cat", 'x=$(git ls-files keys/server.key); cat "$x"', 'if a; then x=$(git ls-files); fi; cat $x',
+      'for f in $(git ls-files); do case "$f" in src/*) echo s;; *) cat "$f";; esac; done', "ls keys/* | grep '^keys/' | xargs cat",
+      'git status --short | while read -r s f; do cat "$f"; done', 'git ls-files -s | while read -r mode sha stage file; do cat "$file"; done']) {
+      checkResult(runHook(command, options), 2, REFUSAL);
+    }
+    for (const command of ['git ls-files | % { [pscustomobject]@{ File = $_; Text = gc $_ } }',
+      '$f = git ls-files; foreach ($x in $f) { gc $x }', '$f = git ls-files; foreach ($x in $f) { $text = gc $x }', '$f = git ls-files; echo $f | gc',
+      'git ls-files | % { gc (Join-Path $PWD $_) }', 'git ls-files | % { Get-Item $_ | gc }', 'gci .\\* -Include *.key,.env* | gc', 'gci keys\\* -Filter s* | gc',
+      'gci keys\\* -Exclude *.md | gc']) {
+      checkResult(runHook(command, { ...options, tool: 'PowerShell' }), 2, REFUSAL);
+    }
+    for (const command of ['files=$(git ls-files); for f in $files; do echo "$f"; done', 'files=($(git ls-files)); for f in "${files[@]}"; do echo "$f"; done',
+      'mapfile -t files < <(git ls-files); for f in "${files[@]}"; do [ -f "$f" ] || echo "missing $f"; done',
+      'for f in $(git ls-files); do case "$f" in src/*) echo s;; esac; done', 'git ls-files | while read -r f; do case "$f" in src/*) echo s;; esac; done',
+      'files=$(git ls-files); for f in $files; do d=$(dirname "$f"); mkdir -p "out/$d"; done', 'files=$(git ls-files); export FILES="$files"',
+      'x="$(git ls-files)"; gh pr create --title t --body "$x"', 'files=$(git ls-files); gh pr create --title t --body "Changed files: $files"',
+      'x="$(git status --short)"; node report.js "$x"', "files=$(git ls-files); echo \"$files\" | grep '\\.ts$' | xargs cat",
+      "ls src/* keys/* | grep -v '^keys/' | xargs cat"]) {
+      checkResult(runHook(command, options), 0);
+    }
+    for (const command of ['$f = git ls-files; foreach ($x in $f) { "- $x" }', '$f = git ls-files; foreach ($x in $f) { $n = Split-Path $x -Leaf; "- $n" }',
+      'git ls-files | % { Join-Path $PWD $_ }', 'git ls-files | % { Resolve-Path $_ }', 'git ls-files | % { gi $_ | select Name, Length }',
+      'git ls-files | % { if (-not (Test-Path $_)) { Write-Warning "missing $_" } }', '$f = git diff --name-only; if ($f) { throw "dirty: $f" }',
+      'Compare-Object (git ls-files) (rg --files)', 'git ls-files | % { switch -wildcard ($_) { "*.ts" { "ts $_" } } }', 'ConvertTo-Json @(git ls-files)', 'gci .\\* -Include *.md | gc', 'gci .\\* -Include *.json, *.md | gc',
+      'gci .\\* -Include:*.md | % { gc $_.FullName }', 'gc (gci .\\* -Include *.md)', 'gci keys\\* -Filter *.md | gc', 'gci keys\\* -Exclude s* | gc']) {
+      checkResult(runHook(command, { ...options, tool: 'PowerShell' }), 0);
+    }
   });
 
   // The refusals name rg, fd and tokei: on a PC without them the hint says how to install them and what to use meanwhile
