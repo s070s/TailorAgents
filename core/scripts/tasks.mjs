@@ -703,7 +703,7 @@ function taskShapeProblem(task) {
   if (!isPlainObject(task.tracking)) return "tracking is missing";
   if (typeof task.tracking.execution_order !== "number") return "tracking.execution_order must be a number";
   if (!Array.isArray(task.tracking.depends_on)) return "tracking.depends_on must be a list";
-  if (!Array.isArray(task.acceptance_criteria)) return "acceptance_criteria must be a list";
+  if (!Array.isArray(task.acceptance_criteria) || !task.acceptance_criteria.every(isPlainObject)) return "acceptance_criteria must be a list of objects";
   return null;
 }
 

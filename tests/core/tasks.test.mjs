@@ -2828,11 +2828,12 @@ test("a task file of the wrong shape stops every command with one line that name
       ["tracking.depends_on", (task) => { delete task.tracking.depends_on; return task; }],
       ["task.title", (task) => { delete task.task; return task; }],
       ["acceptance_criteria", (task) => { task.acceptance_criteria = {}; return task; }],
+      ["acceptance_criteria", (task) => { task.acceptance_criteria = [null]; return task; }],
     ];
     for (const [name, change] of cases) {
       writeJsonFile(badFile, change(structuredClone(good)));
       const before = snapshot(root);
-      for (const args of [["set", "W-1", "doing"], ["set", "W-2", "doing"], ["edit", "W-1", "--title", "New"], ["build"], ["next"], ["show", "W-2"], ["check"]]) {
+      for (const args of [["set", "W-1", "doing"], ["set", "W-2", "blocked", "--error", "x"], ["edit", "W-1", "--title", "New"], ["build"], ["next"], ["show", "W-2"], ["check"]]) {
         const result = run(root, ...args, "--root", root);
         assert.equal(result.code, 1, `${name}, ${args.join(" ")}: ${result.out}`);
         assert.match(result.out, /tasks\/W-2\.json/, `${name}, ${args.join(" ")}`);
