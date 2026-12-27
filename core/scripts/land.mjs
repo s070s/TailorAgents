@@ -5,7 +5,7 @@
 // merge-keep-both.mjs (--theirs-first: the base's lines first) and, when that refuses or a conflicted file is new on both
 // sides (two whole files, not two additions to one), the merge is aborted; (2) run --gate in the worktree; (3) merge --no-ff
 // into the base branch of --repo under a short lock (<git common dir>/land.lock, holding the owner's pid; a dead owner's
-// lock is taken over), exactly the commit the gate ran on (a branch that moved during the gate stops the landing), only
+// lock is taken over; merge_item.sh of worktree-item-pipeline has a lock of its own there, and each waits for the other's), exactly the commit the gate ran on (a branch that moved during the gate stops the landing), only
 // when that commit still contains the base (else exit 12: main moved, redo the merge and the gate); (4) push that merge, never forced and never a later commit; (5) run --post in --repo;
 // (6) keep the worktree and the branch when they got files or commits after the gate, else remove the worktree from a cwd outside it and delete a leftover folder; (7) delete the branch locally and, when it exists on the remote and
 // the push worked and its tip is already merged, there (a lease on that tip, never a force). --gate and --post run through
@@ -39,6 +39,7 @@ const LOCK_STALE_MS = 600000; // only for a lock folder with no readable owner f
 const LOCK_OWNER_MAX_HOLD_MS = 30 * 60000; // above the most git calls held under the lock (about 11 × GIT_TIMEOUT_MS)
 const TAKEOVER_GUARD_STALE_MS = 60000; // a takeover guard folder older than this was left by a crashed taker
 const LOCK_OWNER_FILE = 'owner.json';
+const MERGE_ITEM_LOCK_STALE_MS = 600000; // as merge_item.sh judges its own lock
 // the owner's process start time, as written and as Windows reports it, differ by the moment node needs to start up
 const OWNER_START_TOLERANCE_MS = 30000;
 const OWNER_START_LOOKUP_TIMEOUT_MS = 15000;
@@ -120,9 +121,14 @@ export function buildHelperArgs(pushHelper) {
   return ['-c', 'credential.helper=', '-c', `credential.helper=${helper}`];
 }
 
+// The folder both paths lead to counts, not their text: git prints the real path of one given through a link or a short name.
 // Windows paths differ in case only; elsewhere case matters.
 function samePath(first, second) {
-  const normalize = filePath => (IS_WINDOWS ? path.resolve(filePath).toLowerCase() : path.resolve(filePath));
+  const normalize = filePath => {
+    let full;
+    try { full = fs.realpathSync.native(filePath); } catch { full = path.resolve(filePath); }
+    return IS_WINDOWS ? full.toLowerCase() : full;
+  };
   return normalize(first) === normalize(second);
 }
 
@@ -135,10 +141,19 @@ function addWarning(text) {
   result.warnings = [...(result.warnings || []), text];
 }
 
-// Runs git without a terminal prompt; never throws.
+// A git command that talks to the remote, for a text that hands it to the user: with --push-helper it signs in as that user.
+function remoteCommand(options, args) {
+  const { repo, pushHelper, helperArgs } = options;
+  if (!pushHelper) return `git -C "${repo}" ${args}`;
+  const signIn = helperArgs.map(word => (word === '-c' ? word : `'${word}'`)).join(' ');
+  return `git -C "${repo}" ${signIn} ${args} (in Git Bash: it signs in as ${pushHelper.slice('gh:'.length)})`;
+}
+
+// Runs git without a terminal prompt; never throws. GIT_OPTIONAL_LOCKS=0: a git status must not take index.lock, which
+// would make another session's commit fail; a merge or commit still takes the locks it needs.
 function git(cwd, args, timeout = GIT_TIMEOUT_MS) {
   const run = spawnSync('git', args, {
-    cwd, encoding: 'utf8', timeout, maxBuffer: MAX_GIT_OUTPUT_BYTES, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
+    cwd, encoding: 'utf8', timeout, maxBuffer: MAX_GIT_OUTPUT_BYTES, env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0' },
   });
   return { status: run.status ?? -1, out: (run.stdout || '').trim(), err: tail(run.stderr || run.error?.message || run.stdout) };
 }
@@ -211,7 +226,7 @@ function requireRemoteNotAhead(options) {
   if (fetch.status !== 0) throw new Stop('checks', 'nothing changed', `git fetch ${remote} ${baseBranch}: ${fetch.err} (use --no-push to land without a push)`);
   const remoteTip = gitOrStop('checks', 'nothing changed', repo, ['rev-parse', '--verify', 'FETCH_HEAD^{commit}']);
   if (git(repo, ['merge-base', '--is-ancestor', remoteTip, `refs/heads/${baseBranch}`]).status !== 0) {
-    throw new Stop('checks', 'nothing changed', `${remote}/${baseBranch} has commits that local ${baseBranch} lacks: run git -C "${repo}" pull --ff-only ${remote} ${baseBranch}, then land again`);
+    throw new Stop('checks', 'nothing changed', `${remote}/${baseBranch} has commits that local ${baseBranch} lacks: run ${remoteCommand(options, `pull --ff-only ${remote} ${baseBranch}`)}, then land again`);
   }
   return remoteTip;
 }
@@ -430,16 +445,39 @@ function removeOldTakeoverGuard(lockDir) {
   if (ageMs > TAKEOVER_GUARD_STALE_MS) fs.rmSync(guard, { recursive: true, force: true });
 }
 
-// The lock lives in the repo's own git folder (shared by all its worktrees), so every agent client's land.mjs, each
+// The locks live in the repo's own git folder (shared by all its worktrees), so every agent client's land.mjs, each
 // with its own temp folder, waits for the same lock.
-function lockDirFor(repo) {
-  const commonDir = gitOrStop('merge', null, repo, ['rev-parse', '--git-common-dir']);
-  return path.join(path.resolve(repo, commonDir), 'land.lock');
+function gitCommonDir(repo) {
+  return path.resolve(repo, gitOrStop('merge', null, repo, ['rev-parse', '--git-common-dir']));
 }
 
+// Whether a running merge_item.sh holds its lock, whose owner file holds "<bash pid> <start epoch> <pid of the system>". It
+// is only looked at, never taken over: merge_item.sh judges it itself. Without the third number (an older merge_item.sh)
+// only the age counts, since Windows does not know a Git Bash pid.
+function mergeItemHolds(mergeItemLock) {
+  const folder = fs.statSync(mergeItemLock, { throwIfNoEntry: false });
+  if (!folder) return false;
+  let owner = '';
+  try {
+    owner = fs.readFileSync(path.join(mergeItemLock, 'owner'), 'utf8');
+  } catch {
+    // just created or just released
+  }
+  const [, epoch, systemPid] = /^\d+ (\d+)(?: (\d+))?/.exec(owner) ?? [];
+  if (Date.now() - (epoch ? Number(epoch) * 1000 : folder.mtimeMs) > MERGE_ITEM_LOCK_STALE_MS) return false;
+  return !systemPid || isProcessAlive(Number(systemPid));
+}
+
+const waitForLock = () => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, LOCK_POLL_MS);
+
+// merge_item.sh merges into the same checkout under its own lock. Each side takes its own lock first, then looks at the
+// other's and gives its own back when that one is held: so one of the two always sees the other, and neither waits forever.
 function acquireLock(repo) {
-  const lockDir = lockDirFor(repo);
+  const commonDir = gitCommonDir(repo);
+  const lockDir = path.join(commonDir, 'land.lock');
+  const mergeItemLock = path.join(commonDir, 'merge_item.lock');
   const deadline = Date.now() + LOCK_WAIT_MS;
+  let mergeItemWasHolder = false;
   while (Date.now() < deadline) {
     try {
       fs.mkdirSync(lockDir);
@@ -448,6 +486,12 @@ function acquireLock(repo) {
       } catch (ownerError) {
         fs.rmSync(lockDir, { recursive: true, force: true });
         throw ownerError;
+      }
+      mergeItemWasHolder = mergeItemHolds(mergeItemLock);
+      if (mergeItemWasHolder) {
+        fs.rmSync(lockDir, { recursive: true, force: true });
+        waitForLock();
+        continue;
       }
       return () => {
         try {
@@ -459,19 +503,21 @@ function acquireLock(repo) {
       };
     } catch (error) {
       if (error.code !== 'EEXIST') throw error;
+      mergeItemWasHolder = false;
       removeOldTakeoverGuard(lockDir);
       removeStaleLock(lockDir);
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, LOCK_POLL_MS);
+      waitForLock();
     }
   }
+  if (mergeItemWasHolder) throw new Stop('merge', null, `merge_item.sh holds its lock ${mergeItemLock} (free once it has ended, at the latest after 10 min): land again then`);
   const owner = readLockOwner(lockDir);
   const ownerText = owner ? ` (owner pid ${owner.pid}, held for ${Math.round((Date.now() - Date.parse(owner.startedAt)) / 60000)} min; taken over once the owner has ended or after 30 min)` : '';
   throw new Stop('merge', null, `another landing holds the lock ${lockDir}${ownerText}`);
 }
 
 // Step 3: optimistic merge under a short lock: the branch must already contain the base (merge_item.sh protocol).
-// The lock is this script's own, so the base's tip is read under it and the new merge commit must have that tip as its
-// first parent: a landing that skipped the lock shows up as exit 12 instead of a silent mix.
+// Someone may still commit without the lock, so the base's tip is read under it and the new merge commit must have that tip
+// as its first parent: anything else stops the landing instead of passing as a silent mix.
 // Only the commit the gate ran on (gatedSha) is merged: a branch that moved during the gate stops the landing.
 // Returns { sha, baseTip }: the merge commit and the base's tip before it. The lock ends here, so main can move on: every
 // later step names these commits, never whatever main is by then.
@@ -500,15 +546,35 @@ function mergeIntoBase(options, gatedSha) {
     requireCaller('merge', null); // the last look before the base branch changes
     const merge = git(repo, ['merge', '--no-ff', '--no-stat', '-m', message, gatedSha]);
     if (merge.status !== 0) throw failedMergeStop(options, baseTip, merge.err);
-    if (git(repo, ['rev-parse', 'HEAD^1']).out !== baseTip) {
-      // A merge commit already sits on the base, so this is not "nothing merged" (exit 12): say how to undo it.
-      result.mergeSha = git(repo, ['rev-parse', '--short', 'HEAD']).out;
-      throw new Stop('merge', `${baseBranch} moved while merging: it now holds the merge ${result.mergeSha} onto a moved ${baseBranch}, not gated and not pushed; undo with git -C "${repo}" reset --keep ${baseTip}, then land again`, `${baseBranch} moved during the merge`);
+    const landed = findMerge(repo, baseTip, gatedSha);
+    if (!landed) {
+      throw new Stop('merge', `${baseBranch} moved while merging: no merge of ${gatedSha.slice(0, 8)} on top of ${baseTip.slice(0, 8)} was found; look at git -C "${repo}" log ${baseBranch} by hand`, `${baseBranch} moved during the merge`);
     }
-    return { sha: git(repo, ['rev-parse', 'HEAD']).out, baseTip };
+    if (landed.baseTip !== baseTip) {
+      // A merge commit already sits on the base, so this is not "nothing merged" (exit 12): say how to undo it.
+      result.mergeSha = git(repo, ['rev-parse', '--short', landed.sha]).out;
+      throw new Stop('merge', `${baseBranch} moved while merging: it now holds the merge ${result.mergeSha} onto a moved ${baseBranch}, not gated and not pushed; ${undoText(options, landed, ', then land again')}`, `${baseBranch} moved during the merge`);
+    }
+    return landed;
   } finally {
     release();
   }
+}
+
+// The merge of the gated commit among the base's commits after baseTip, as { sha, baseTip: its first parent }, or null. Not
+// simply HEAD: another session may have committed on top of it already.
+function findMerge(repo, baseTip, gatedSha) {
+  const merges = git(repo, ['rev-list', '--first-parent', '--merges', '--parents', `${baseTip}..HEAD`]).out.split('\n');
+  const [sha, firstParent] = merges.map(line => line.split(' ')).find(([, , second]) => second === gatedSha) ?? [];
+  return sha ? { sha, baseTip: firstParent } : null;
+}
+
+// How to take the merge back, and what to do after that. With newer commits on top a reset would drop those too, so only a
+// revert is offered then, without the next step: a reverted branch counts as merged and cannot simply land again.
+function undoText(options, merge, nextStep = '') {
+  const { repo, baseBranch } = options;
+  if (git(repo, ['rev-parse', 'HEAD']).out === merge.sha) return `undo with git -C "${repo}" reset --keep ${merge.baseTip}${nextStep}`;
+  return `${baseBranch} has newer commits on top of it, which a reset would drop: look at them by hand; undo only the merge with git -C "${repo}" revert -m 1 ${merge.sha}`;
 }
 
 // A merge that failed partway may leave no MERGE_HEAD for --abort: reset --merge is safe because the base was clean.
@@ -522,14 +588,19 @@ function failedMergeStop(options, baseTip, mergeError) {
   return new Stop('merge', state, `merge --no-ff ${branch}: ${mergeError}`);
 }
 
+function deleteRemoteCommand(options) {
+  const { remote, branch } = options;
+  return `${remoteCommand(options, `push ${remote} --delete ${branch}`)} (only when it exists on ${remote} and is merged)`;
+}
+
 // The commands that finish a landing by hand, for the state text after a stop.
 function remainingCommands(options, worktree, steps) {
   const { repo, branch, remote, baseBranch } = options;
   const commands = [];
-  if (steps.push) commands.push(`git -C "${repo}" push ${remote} ${result.mergeSha}:refs/heads/${baseBranch}`);
+  if (steps.push) commands.push(remoteCommand(options, `push ${remote} ${result.mergeSha}:refs/heads/${baseBranch}`));
   if (steps.post && options.post) commands.push(`post command: ${options.post} (in ${repo})`);
   commands.push(`git -C "${repo}" worktree remove --force "${worktree}"`, `git -C "${repo}" branch -d ${branch}`);
-  if (!options.noPush) commands.push(`git -C "${repo}" push ${remote} --delete ${branch} (only when it exists on ${remote} and is merged)`);
+  if (!options.noPush) commands.push(deleteRemoteCommand(options));
   return commands.join('; ');
 }
 
@@ -544,12 +615,12 @@ function olderUnpushedCommits(options, remoteTip, baseTip) {
 
 function pushBase(options, worktree, merge) {
   const { repo, remote, baseBranch, helperArgs } = options;
-  requireCaller('push', `merged locally, not pushed: ${baseBranch} holds the merge ${result.mergeSha}; worktree and branch kept; undo with git -C "${repo}" reset --keep ${merge.baseTip}, or finish by hand: ${remainingCommands(options, worktree, { push: true, post: true })}`);
+  requireCaller('push', `merged locally, not pushed: ${baseBranch} holds the merge ${result.mergeSha}; worktree and branch kept; ${undoText(options, merge)}, or finish by hand: ${remainingCommands(options, worktree, { push: true, post: true })}`);
   const push = git(repo, [...helperArgs, 'push', remote, `${merge.sha}:refs/heads/${baseBranch}`], PUSH_TIMEOUT_MS);
   result.pushOk = push.status === 0;
   if (!result.pushOk) {
     if (/non-fast-forward|fetch first/.test(push.err)) {
-      throw new Stop('push', `merged locally, not pushed: ${baseBranch} holds the merge ${result.mergeSha}, not gated against the new commits on ${remote}/${baseBranch}; worktree and branch kept; undo with git -C "${repo}" reset --keep ${merge.baseTip}, then git -C "${repo}" pull --ff-only ${remote} ${baseBranch}, then land again`, push.err);
+      throw new Stop('push', `merged locally, not pushed: ${baseBranch} holds the merge ${result.mergeSha}, not gated against the new commits on ${remote}/${baseBranch}; worktree and branch kept; ${undoText(options, merge, `, then ${remoteCommand(options, `pull --ff-only ${remote} ${baseBranch}`)}, then land again`)}`, push.err);
     }
     throw new Stop('push', `merged locally, not pushed: ${baseBranch} holds the merge ${result.mergeSha}; worktree and branch kept; a rerun stops at "not ahead", so run by hand: ${remainingCommands(options, worktree, { push: true, post: true })}`, push.err);
   }
@@ -581,7 +652,7 @@ function namedFiles(statusText) {
 // Work that reached the worktree or the branch after the gate (during the wait for the lock, the push or --post): the
 // merge does not hold it, and the forced removal would delete it. A text that names it, or null.
 function workSinceGate(options, worktree, gatedSha) {
-  const { repo, branch, remote } = options;
+  const { repo, branch } = options;
   const found = [];
   const worktreeExists = fs.existsSync(worktree);
   const tips = [git(repo, ['rev-parse', `refs/heads/${branch}`]), ...(worktreeExists ? [git(worktree, ['rev-parse', 'HEAD'])] : [])];
@@ -594,7 +665,7 @@ function workSinceGate(options, worktree, gatedSha) {
   }
   if (found.length === 0) return null;
   const remove = [`git -C "${repo}" worktree remove "${worktree}"`, `git -C "${repo}" branch -d ${branch}`];
-  if (!options.noPush) remove.push(`git -C "${repo}" push ${remote} --delete ${branch} (only when it exists on ${remote} and is merged)`);
+  if (!options.noPush) remove.push(deleteRemoteCommand(options));
   return `${found.join('; ')}; nothing was removed; when all of it is saved: ${remove.join('; ')}`;
 }
 

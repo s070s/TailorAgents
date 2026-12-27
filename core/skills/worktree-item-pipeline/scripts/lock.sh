@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Sourced by merge_item.sh and par_run.sh: a lock folder that records who holds it.
 #   acquire_lock <lock folder> <stale seconds> <give-up seconds> <poll seconds> <label>
-#     0 = this process holds the lock (it wrote "<pid> <start epoch>" into <lock>/owner); 1 = gave up waiting.
+#     0 = this process holds the lock (it wrote "<pid> <start epoch> <Windows pid>" into <lock>/owner; outside
+#     Windows the pid twice; land.mjs reads the third, since only Git Bash knows a Git Bash pid); 1 = gave up waiting.
 #   release_lock <lock folder>
 # A lock is stale when its holder's pid is gone, or when it is older than <stale seconds> (a holder that wrote no
 # owner file yet, or a pid that was reused). A stale lock is taken over under a short steal mutex (<lock>.steal): the
@@ -60,7 +61,7 @@ acquire_lock() {
     sleep "$poll"
     waited=$(( waited + poll ))
   done
-  echo "$$ $(date +%s)" > "$lock/owner"
+  echo "$$ $(date +%s) $(cat "/proc/$$/winpid" 2>/dev/null || echo "$$")" > "$lock/owner"
   return 0
 }
 

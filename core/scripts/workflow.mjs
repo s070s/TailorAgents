@@ -754,8 +754,12 @@ function resetCommand(parsed) {
   return existed ? `removed ${filePath}\n` : `nothing to reset (${filePath} does not exist)\n`;
 }
 
+// git diff must not rewrite the index of files that only got a new time: that takes index.lock, which would make another
+// session's commit fail. GIT_OPTIONAL_LOCKS does not cover git diff. --numstat leaves such files out either way.
+const NO_INDEX_REFRESH = ['-c', 'diff.autoRefreshIndex=false'];
+
 function runGit(workingDir, args, input = undefined) {
-  const result = spawnSync('git', args, { cwd: workingDir, encoding: 'utf8', timeout: GIT_TIMEOUT_MS, maxBuffer: GIT_MAX_BUFFER_BYTES, input });
+  const result = spawnSync('git', [...NO_INDEX_REFRESH, ...args], { cwd: workingDir, encoding: 'utf8', timeout: GIT_TIMEOUT_MS, maxBuffer: GIT_MAX_BUFFER_BYTES, input });
   if (result.error) throw new FailedError(gitErrorReason(result.error));
   if (result.status !== 0) throw new FailedError(`git ${args[0]} failed: ${result.stderr.trim().split('\n')[0]}`);
   return result.stdout;
@@ -855,7 +859,7 @@ function hasHead(top) {
 // first and the no-commit case is looked up only when that fails, so the usual run spends no extra git call on it.
 function trackedChangesAgainstHead(top) {
   const args = ['diff', '--numstat', '-z', '-M', 'HEAD', '--'];
-  const result = spawnSync('git', args, { cwd: top, encoding: 'utf8', timeout: GIT_TIMEOUT_MS, maxBuffer: GIT_MAX_BUFFER_BYTES });
+  const result = spawnSync('git', [...NO_INDEX_REFRESH, ...args], { cwd: top, encoding: 'utf8', timeout: GIT_TIMEOUT_MS, maxBuffer: GIT_MAX_BUFFER_BYTES });
   if (!result.error && result.status === 0) return parseNumstat(result.stdout);
   if (hasHead(top)) return parseNumstat(runGit(top, args));
   return parseNumstat(runGit(top, ['diff', '--numstat', '-z', '-M', emptyTreeSha(top), '--']));

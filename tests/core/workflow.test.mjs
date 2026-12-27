@@ -1011,6 +1011,22 @@ test('review-kind: a small low-risk change is self, with lines, files and the li
   assert.equal(kindText(), 'self: 34 changed lines in 2 files (limit 80), no risky path\n');
 }));
 
+// R4-SWRACE-06
+test('review-kind: a file that only got a new time is no change, and the index is not rewritten', withRepo(({ rootDir, write, kindText }) => {
+  const indexFile = path.join(rootDir, '.git', 'index');
+  const later = new Date(Date.now() + 5000);
+  write('new.txt', 'one line\n');
+  fs.utimesSync(path.join(rootDir, 'README.md'), later, later);
+  const before = fs.readFileSync(indexFile);
+  const text = kindText();
+  assert.match(text, /\b1 file/);
+  assert.doesNotMatch(text, /README/);
+  assert.equal(kindText('--base', 'HEAD'), text);
+  assert.deepEqual(fs.readFileSync(indexFile), before, 'review-kind rewrote the index');
+  git(rootDir, 'diff', '--stat');
+  assert.notDeepEqual(fs.readFileSync(indexFile), before, 'sanity: a plain git diff refreshes the index here');
+}));
+
 test('review-kind: a large docs-only change is self, with the reason docs only', withRepo(({ write, kindText }) => {
   write('README.md', numberedLines(200));
   write('docs/notes.md', numberedLines(5));

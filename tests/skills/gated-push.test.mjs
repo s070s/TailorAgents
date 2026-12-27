@@ -81,6 +81,19 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.equal(git(fixture.origin, 'rev-parse', 'main'), originBefore);
   });
 
+  // R4-SWRACE-06
+  test('a dry run leaves the index alone, so another session can commit meanwhile (GIT_OPTIONAL_LOCKS=0)', () => {
+    const fixture = makeFixture();
+    const indexFile = path.join(fixture.work, '.git', 'index');
+    const later = new Date(Date.now() + 5000);
+    fs.utimesSync(path.join(fixture.work, 'first.txt'), later, later);
+    const before = fs.readFileSync(indexFile);
+    assert.equal(gatedPush(fixture, ['--chain', PASSING_STEP, '--dry-run']).status, 0);
+    assert.deepEqual(fs.readFileSync(indexFile), before, 'the gate rewrote the index');
+    git(fixture.work, 'status', '--porcelain');
+    assert.notDeepEqual(fs.readFileSync(indexFile), before, 'sanity: a plain git status refreshes the index here');
+  });
+
   test('a passing chain pushes exactly the tested commit', () => {
     const fixture = makeFixture();
     const run = gatedPush(fixture, ['--chain', PASSING_STEP]);

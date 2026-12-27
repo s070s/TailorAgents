@@ -93,8 +93,9 @@ function changesOnlyItsShell(command) {
   return !/[;&|\n]/.test(unquoted) && SHELL_STATE_ONLY.test(unquoted);
 }
 
+// GIT_OPTIONAL_LOCKS=0: git status must not take index.lock, which would make another session's commit fail.
 function git(repo, args, extra = {}) {
-  const result = spawnSync("git", ["-C", repo, ...args], { encoding: "utf8", ...extra });
+  const result = spawnSync("git", ["-C", repo, ...args], { encoding: "utf8", env: { ...process.env, GIT_OPTIONAL_LOCKS: "0" }, ...extra });
   const timedOut = result.error?.code === "ETIMEDOUT";
   return { ok: result.status === 0, timedOut, output: (result.stdout || "").trim(), error: (result.stderr || result.error?.message || "").trim() };
 }

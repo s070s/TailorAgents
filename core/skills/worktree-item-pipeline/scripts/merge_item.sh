@@ -11,7 +11,8 @@
 # 12 MAIN_MOVED | 13 merged, but a local hunk did not re-apply (file reset to the committed version, patch path
 # printed) | 14 LOCK_TIMEOUT (the merge lock stayed held for MERGE_LOCK_WAIT seconds; it names the holder) | 2 usage
 # The lock records its holder (pid, start time) and is taken over when that pid is gone or after 600 s; a waiter says
-# who holds it every 30 s. Scratch files (patches) go to $TMPDIR, default the client's temp folder.
+# who holds it every 30 s. land.mjs merges into the same checkout under its own land.lock: each side takes its own lock, then
+# looks at the other's and gives its own back while that one is held. Scratch files (patches) go to $TMPDIR, default the client's temp folder.
 set -uo pipefail
 br=${1:?usage: merge_item.sh <branch>}
 M=${MAIN:?set MAIN to the main checkout path}
@@ -24,7 +25,34 @@ key=$(printf '%s' "$M" | cksum | cut -d' ' -f1)
 # The lock lives inside the repo's common git dir: every spelling of the path and every worktree reach the same folder.
 common=$(git -C "$M" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || { echo "$M is not a git checkout"; exit 10; }
 lock=$common/merge_item.lock
-acquire_lock "$lock" 600 "${MERGE_LOCK_WAIT:-900}" 2 merge_item || { echo "LOCK_TIMEOUT: merge lock $lock not free"; exit 14; }
+land_lock=$common/land.lock
+land_pid() { sed -n 's/.*"pid":\([0-9]*\).*/\1/p' "$land_lock/owner.json" 2>/dev/null; }
+land_holds() { # a running land.mjs holds its lock; only looked at, never taken over. Its limits: 30 min, 10 min without an owner
+  local pid age limit=600
+  [ -d "$land_lock" ] || return 1
+  pid=$(land_pid)
+  [ -n "$pid" ] && limit=1800
+  age=$(( $(date +%s) - $(stat -c %Y "$land_lock" 2>/dev/null || echo 0) ))
+  [ "$age" -le "$limit" ] || return 1
+  [ -n "$pid" ] || return 0
+  # kill -0 in Git Bash does not know a Windows pid: ps -W lists those; when it lists nothing, the age decides
+  if [ -r "/proc/$$/winpid" ]; then
+    ps -W 2>/dev/null | awk -v pid="$pid" '{ for (i = 1; i <= 5; i++) if ($i == pid) found = 1 } END { exit !(found || NR < 2) }'
+  else
+    kill -0 "$pid" 2>/dev/null
+  fi
+}
+give_up_at=$(( $(date +%s) + ${MERGE_LOCK_WAIT:-900} )); told=
+while :; do
+  left=$(( give_up_at - $(date +%s) )); [ "$left" -gt 0 ] || left=0
+  acquire_lock "$lock" 600 "$left" 2 merge_item || { echo "LOCK_TIMEOUT: merge lock $lock not free"; exit 14; }
+  land_holds || break
+  release_lock "$lock"
+  [ "$(date +%s)" -lt "$give_up_at" ] || { echo "LOCK_TIMEOUT: land.mjs (pid $(land_pid)) holds its lock $land_lock"; exit 14; }
+  [ -n "$told" ] || echo "merge_item: waiting for land.mjs, which holds the lock $land_lock" >&2
+  told=1
+  sleep 1
+done
 trap 'release_lock "$lock"' EXIT
 cd "$M" || exit 10
 # A missing branch or base is no reason to rebase and retry: report it as its own error, never as MAIN_MOVED.

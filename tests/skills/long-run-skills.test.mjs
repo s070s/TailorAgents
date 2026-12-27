@@ -494,6 +494,33 @@ describeEachClient(ALL_CLIENTS, target => {
     }
   });
 
+  // land.mjs merges into the same checkout under .git/land.lock
+  test('merge_item.sh waits for a running land.mjs, not for one that ended, and writes a pid land.mjs can check', { skip: noBash() }, () => {
+    const repo = makeRepo('mi2-land');
+    makeFeatureBranch(repo, 'feat/land');
+    const landLock = path.join(repo, '.git', 'land.lock');
+    const writeOwner = pid => fs.writeFileSync(path.join(landLock, 'owner.json'), JSON.stringify({ pid, startedAt: new Date().toISOString(), processStartedAt: 1 }));
+    fs.mkdirSync(landLock);
+    writeOwner(process.pid);
+    const held = runMergeItem(repo, 'feat/land', { MERGE_LOCK_WAIT: '2' });
+    assert.equal(held.code, 14, held.output);
+    assert.match(held.output, new RegExp(`LOCK_TIMEOUT: land\\.mjs \\(pid ${process.pid}\\) holds its lock`));
+    assert.ok(!fs.existsSync(path.join(repo, '.git', 'merge_item.lock')), 'the own lock was left behind');
+    assert.notEqual(git(repo, 'rev-parse', 'main'), git(repo, 'rev-parse', 'feat/land'));
+
+    writeOwner(spawnSync(process.execPath, ['-e', '']).pid);
+    const hook = path.join(repo, '.git', 'hooks', 'post-merge');
+    fs.mkdirSync(path.dirname(hook), { recursive: true });
+    fs.writeFileSync(hook, '#!/bin/sh\ncat .git/merge_item.lock/owner > .git/owner-seen\n');
+    fs.chmodSync(hook, 0o755);
+    const merged = runMergeItem(repo, 'feat/land', { MERGE_LOCK_WAIT: '20' });
+    assert.equal(merged.code, 0, merged.output);
+    assert.ok(fs.existsSync(landLock), 'the lock of land.mjs is left alone');
+    const [bashPid, , systemPid] = fs.readFileSync(path.join(repo, '.git', 'owner-seen'), 'utf8').trim().split(' ');
+    assert.match(systemPid, /^\d+$/);
+    if (process.platform !== 'win32') assert.equal(systemPid, bashPid);
+  });
+
   test('par_run.sh takes over a lock whose holder pid is gone and runs the key', { skip: noBash() }, () => {
     const worktree = path.join(testDir, 'pr2-dead');
     fs.mkdirSync(worktree, { recursive: true });

@@ -664,22 +664,20 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.equal(git(fixture.origin, 'rev-parse', 'main'), git(fixture.main, 'rev-parse', 'HEAD'));
   });
 
-  // A preload that commits on main when land.mjs starts the git command with this argument: `when` before or after it.
-  function commitOnMainAt(fixture, argument, when) {
+  // A preload that commits on main when land.mjs starts the git command with this argument: before it, after it or both.
+  function commitOnMainAt(fixture, argument, ...when) {
     const preload = path.join(fixture.root, 'commit-on-main.cjs');
     fs.writeFileSync(preload, `
       const childProcess = require('node:child_process');
       const spawnSync = childProcess.spawnSync;
       let done = false;
-      const commit = () => {
-        done = true;
-        spawnSync('git', ['commit', '-q', '--allow-empty', '-m', 'someone else, untested'], { cwd: ${JSON.stringify(fixture.main)} });
-      };
+      const commit = () => spawnSync('git', ['commit', '-q', '--allow-empty', '-m', 'someone else, untested'], { cwd: ${JSON.stringify(fixture.main)} });
       childProcess.spawnSync = (command, args, options) => {
         const hit = !done && command === 'git' && args.includes(${JSON.stringify(argument)});
-        if (hit && ${when === 'before'}) commit();
+        done ||= hit;
+        if (hit && ${when.includes('before')}) commit();
         const run = spawnSync(command, args, options);
-        if (hit && ${when === 'after'}) commit();
+        if (hit && ${when.includes('after')}) commit();
         return run;
       };
       require('node:module').syncBuiltinESMExports();
@@ -695,6 +693,37 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.equal(git(fixture.main, 'log', '-1', '--format=%s'), 'someone else, untested');
     assert.equal(git(fixture.origin, 'rev-parse', 'main'), git(fixture.main, 'rev-parse', 'HEAD^1'));
     assert.equal(git(fixture.main, 'rev-parse', '--short', 'HEAD^1'), json.mergeSha);
+  });
+
+  // R4-SWRACE-04
+  fullTest('a commit made on main just before the merge: the printed undo takes back only the merge, that commit stays', () => {
+    const fixture = makeFixture();
+    const { status, json } = land(fixture, ['--gate', gatePass], commitOnMainAt(fixture, '--no-ff', 'before'));
+    assert.equal(status, FAILED_EXIT_CODE, JSON.stringify(json));
+    assert.equal(json.failedStep, 'merge');
+    assert.match(json.state, /moved while merging/);
+    const target = /reset --keep ([0-9a-f]{40}), then land again/.exec(json.state)?.[1];
+    assert.ok(target, json.state);
+    git(fixture.main, 'reset', '-q', '--keep', target);
+    assert.equal(git(fixture.main, 'log', '-1', '--format=%s'), 'someone else, untested');
+  });
+
+  fullTest('commits made on main before and right after the merge: the state names the merge to revert, no reset', () => {
+    const fixture = makeFixture();
+    const { status, json } = land(fixture, ['--gate', gatePass], commitOnMainAt(fixture, '--no-ff', 'before', 'after'));
+    assert.equal(status, FAILED_EXIT_CODE, JSON.stringify(json));
+    assert.ok(json.state.includes(`revert -m 1 ${git(fixture.main, 'rev-parse', 'HEAD^1')}`), json.state);
+    assert.match(json.state, /newer commits on top/);
+    assert.doesNotMatch(json.state, /reset --keep|land again/);
+    assert.equal(json.mergeSha, git(fixture.main, 'rev-parse', '--short', 'HEAD^1'));
+  });
+
+  fullTest('a commit made on main right after the merge does not stop the landing and is not pushed', () => {
+    const fixture = makeFixture();
+    const { status, json } = land(fixture, ['--gate', gatePass], commitOnMainAt(fixture, '--no-ff', 'after'));
+    assert.equal(status, 0, JSON.stringify(json));
+    assert.equal(git(fixture.origin, 'rev-parse', 'main'), git(fixture.main, 'rev-parse', 'HEAD^1'));
+    assert.equal(json.mergeSha, git(fixture.main, 'rev-parse', '--short', 'HEAD^1'));
   });
 
   // R4-SCLAND-08
@@ -734,6 +763,68 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.equal(json.cleanupOk, true);
     assert.equal(fs.existsSync(fixture.worktree), false);
     assert.equal(branchExists(fixture.main, BRANCH), false);
+  });
+
+  // R4-SCLAND-12
+  fullTest('--repo given through a directory link lands', () => {
+    const fixture = makeFixture();
+    const link = path.join(fixture.root, 'link');
+    fs.symlinkSync(fixture.main, link, 'junction');
+    const { status, json } = land({ ...fixture, main: link }, ['--gate', gatePass]);
+    assert.equal(status, 0, JSON.stringify(json));
+    assert.equal(json.cleanupOk, true);
+  });
+
+  // R4-SCLAND-13
+  fullTest('a rejected push with --push-helper: the commands to run by hand sign in as that user', () => {
+    const fixture = makeFixture();
+    const hook = path.join(fixture.origin, 'hooks', 'pre-receive');
+    fs.writeFileSync(hook, '#!/bin/sh\nexit 1\n');
+    fs.chmodSync(hook, 0o755);
+    const { json } = land(fixture, ['--gate', gatePass, '--push-helper', 'gh:some-user']);
+    assert.equal(json.failedStep, 'push', JSON.stringify(json));
+    const byHand = [...json.state.matchAll(/git -C "[^"]+" -c 'credential\.helper=' -c 'credential\.helper=!f\(\)[^']+' (push origin \S+(?: feature)?) \(in Git Bash: it signs in as some-user\)/g)];
+    assert.deepEqual(byHand.map(match => match[1]), [`push origin ${json.mergeSha}:refs/heads/main`, 'push origin --delete feature'], json.state);
+  });
+
+  // R4-SWRACE-05
+  fullTest('a lock that a running merge_item.sh holds stops the landing; one of an ended or too old run does not', () => {
+    const lockDir = fixture => path.join(fixture.main, '.git', 'merge_item.lock');
+    const landWithOwner = (owner, waitMs) => {
+      const fixture = makeFixture();
+      fs.mkdirSync(lockDir(fixture));
+      fs.writeFileSync(path.join(lockDir(fixture), 'owner'), `${owner}\n`);
+      const run = land(fixture, ['--gate', gatePass, '--no-push'], { env: { LAND_LOCK_WAIT_MS: waitMs } });
+      assert.equal(fs.existsSync(lockDir(fixture)), true, 'the lock of merge_item.sh is left alone');
+      assert.equal(fs.existsSync(path.join(fixture.main, '.git', 'land.lock')), false, 'the own lock is given back');
+      return run;
+    };
+    const now = Math.floor(Date.now() / 1000);
+    const dead = spawnSync(process.execPath, ['-e', '']).pid;
+    // the bash pid comes first and means nothing here; an older merge_item.sh wrote no third number
+    for (const owner of [`${dead} ${now} ${process.pid}`, `${dead} ${now}`]) {
+      const held = landWithOwner(owner, '1500');
+      assert.equal(held.status, FAILED_EXIT_CODE, JSON.stringify(held.json));
+      assert.equal(held.json.failedStep, 'merge');
+      assert.match(held.json.detail, /merge_item\.sh holds its lock/);
+    }
+    for (const owner of [`${process.pid} ${now} ${dead}`, `${process.pid} ${now - 700} ${process.pid}`]) {
+      const landed = landWithOwner(owner, '20000');
+      assert.equal(landed.status, 0, JSON.stringify(landed.json));
+    }
+  });
+
+  // R4-SWRACE-06
+  fullTest('a landing whose gate fails leaves the index of the main checkout alone (GIT_OPTIONAL_LOCKS=0)', () => {
+    const fixture = makeFixture();
+    const indexFile = path.join(fixture.main, '.git', 'index');
+    const later = new Date(Date.now() + 5000);
+    fs.utimesSync(path.join(fixture.main, 'readme.txt'), later, later);
+    const before = fs.readFileSync(indexFile);
+    assert.equal(land(fixture, ['--gate', gateFail]).json.failedStep, 'gate');
+    assert.deepEqual(fs.readFileSync(indexFile), before, 'the checks rewrote the index');
+    git(fixture.main, 'status', '--porcelain');
+    assert.notDeepEqual(fs.readFileSync(indexFile), before, 'sanity: a plain git status refreshes the index here');
   });
 
   // R4-SCLAND-11
