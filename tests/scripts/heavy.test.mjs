@@ -889,6 +889,9 @@ describeEachClient(ALL_CLIENTS, target => {
       assert.match(result.stdout, /cache off for this run/, command);
       assert.match(result.stdout, reason, command);
     }
+    // an ignored link keeps the cache only for a named path, not for the folder a command works in
+    fs.symlinkSync(other, path.join(checkout, 'ignored', 'link'), 'junction');
+    assert.match(run('cd ignored/link && true').stdout, /works in ignored\/link, outside this checkout/);
     // a worktree kept in the client's config dir is not one of the client's own scripts
     const ownWorktree = path.join(configDir, 'worktrees', 'side-2');
     git(checkout, 'worktree', 'add', '-q', ownWorktree, '-b', 'side-2');
@@ -910,7 +913,15 @@ describeEachClient(ALL_CLIENTS, target => {
     fs.appendFileSync(path.join(checkout, '.git', 'info', 'exclude'), 'ignored/\n');
     const nested = path.join(checkout, 'ignored', 'wt');
     git(checkout, 'worktree', 'add', '-q', nested, '-b', 'side');
+    // node_modules linked to the one of another checkout, as for the worktree of a helper
+    const { checkout: main } = makeCheckout('cache-main');
+    fs.mkdirSync(path.join(main, 'node_modules', 'tool'), { recursive: true });
+    fs.writeFileSync(path.join(main, 'node_modules', 'tool', 'run.sh'), 'true\n');
+    fs.appendFileSync(path.join(checkout, '.git', 'info', 'exclude'), 'node_modules\n');
+    fs.symlinkSync(path.join(main, 'node_modules'), path.join(checkout, 'node_modules'), 'junction');
     const commands = [
+      `bash node_modules/tool/run.sh; ${counting}`,
+      `cd sub && bash ../node_modules/tool/run.sh; ${counting}`,
       [`cd sub && cat b.txt && cd .. && cat sub/b.txt; ${counting}`, nested],
       [`cd .. && cat sub/b.txt; ${counting}`, path.join(nested, 'sub')],
       [`pushd sub; cd ..; ${counting}`, nested],

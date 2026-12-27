@@ -12,8 +12,8 @@
 // without running. The same code, already tested, is not tested twice (implementer, reviewer, landing gate). The tree
 // hash describes the checkout around the cwd only: start heavy.mjs in the folder under test. The cache is off, with the
 // reason printed, in a folder git ignores and for a command that works in a folder outside the checkout or that git
-// ignores (cd, git -C, npm --prefix), or names a path in another checkout. HEAVY_NO_CACHE=1 runs the command whatever is
-// stored. A failure of a --cache run removes the stored pass of the same tree, cwd and command.
+// ignores (cd, git -C, npm --prefix), or names a path in another checkout (one behind an ignored link, such as a linked
+// node_modules, does not count). HEAVY_NO_CACHE=1 runs the command whatever is stored. A failure of a --cache run removes the stored pass of the same tree, cwd and command.
 // --gate (landing gates, full suites, e2e): waits ahead of every job without it and up to MAX_GATE_WAIT_MS; a job
 // already running keeps its slot. Every waiting job prints its place in line.
 // The CPU check ("a calm PC") applies only while no other heavy job runs: a running heavy job's own load would otherwise
@@ -983,6 +983,18 @@ function isOwnFile(filePath, root) {
     .some(own => lib.foreign.isWithin(realExistingPath(filePath), own) && lib.foreign.isWithin(own, root));
 }
 
+// Whether the path leaves this checkout through a link that git ignores, such as a node_modules linked to the one of
+// the main checkout: the hash says as little about it as about any other ignored file. A tracked link does not count.
+function passesIgnoredLink(filePath, toplevel) {
+  let part = filePath;
+  while (checkoutRootOf(path.dirname(part), toplevel) !== toplevel) {
+    if (path.dirname(part) === part) return false;
+    part = path.dirname(part);
+  }
+  if (!fs.lstatSync(part, { throwIfNoEntry: false })?.isSymbolicLink()) return false;
+  return gitRun(['check-ignore', '-q', '--', `./${path.basename(part)}`], { cwd: realExistingPath(path.dirname(part)) }).status === 0;
+}
+
 // Whether git ignores the folder, so the tree hash says nothing about its files; also when git cannot tell. A folder
 // with tracked files is not ignored.
 function isIgnoredFolder(folder, toplevel) {
@@ -1000,8 +1012,9 @@ function workFolder(word, folder, command, toplevel) {
 }
 
 // Why the tree hash of the checkout does not describe what the command tests, or null: the command works in a folder
-// the hash does not cover, or names a path in another checkout. The client's own scripts may be named. Read word by
-// word as a shell would, for the forms an agent writes; it is no full shell parser.
+// the hash does not cover, or names a path in another checkout. The client's own scripts and an ignored link
+// (node_modules) may be named. Read word by word as a shell would, for the forms an agent writes; it is no full shell
+// parser.
 function otherFolderReason(command, usePwsh, toplevel, startFolder) {
   const { tokens, unclosed } = shellTokens(command, usePwsh);
   if (unclosed) return 'heavy.mjs cannot tell where a quote or $( of the command ends';
@@ -1055,7 +1068,7 @@ function otherFolderInTokens(tokens, command, usePwsh, toplevel, startFolder) {
     if (worked.reason) return worked.reason;
     const named = /[\n]|:\/\//.test(value ?? text) ? null : pathOfWord(value ?? text, folder, command);
     const root = named === null ? null : checkoutRootOf(named, toplevel);
-    if (root !== null && root !== toplevel && !isOwnFile(named, root)) {
+    if (root !== null && root !== toplevel && !isOwnFile(named, root) && !passesIgnoredLink(named, toplevel)) {
       return `the command names ${value ?? text}, in another git checkout`;
     }
   }
