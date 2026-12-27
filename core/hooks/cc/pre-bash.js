@@ -6903,6 +6903,9 @@ function fieldsOfText(text, token, dialect) {
 const LIST_KIND = ['list'];
 const TEXT_KIND = ['text'];
 const UNKNOWN_KIND = ['list', 'text'];
+// [string[]]'a.txt', [array]"$d/a": a type in front of a quoted text, which the lexer leaves in the word
+const POWERSHELL_CAST = /^\[[a-z][\w.]*(?:\[[\w.,]*\])*\](?=\S)/i;
+const POWERSHELL_TEXT_CAST = /^\[(?:system\.)?string\]/i;
 
 function recordPowershellCandidates(command, context, replaces, line, at) {
   const { words } = command;
@@ -6950,7 +6953,12 @@ function recordPowershellCandidates(command, context, replaces, line, at) {
     || (index > 0 && token.value === ','))) {
     // (a word with nothing quoted is a command: $a = git status)
     texts = valueItems(valueTokens);
+    const { value } = valueTokens[0];
+    const isCast = valueTokens.length === 1 && POWERSHELL_CAST.test(value);
+    if (isCast) texts = joinedLists([texts, changedTexts(texts, text => text.replace(POWERSHELL_CAST, ''))]);
     if (valueTokens.length > 1 || valueTokens[0].items || valueTokens[0].isArray) kind = LIST_KIND;
+    // (any other type may make a list of the text)
+    else if (isCast) kind = POWERSHELL_TEXT_CAST.test(value) ? TEXT_KIND : UNKNOWN_KIND;
     // ('a,b'.Split(',') is a list)
     else if (valueTokens[0].quoted && (command.afterRawOperators || [])[0] !== WORD_PAREN
       && !GROUP_OPENERS.has(command.after)) kind = TEXT_KIND;
