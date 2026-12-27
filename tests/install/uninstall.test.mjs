@@ -295,6 +295,12 @@ test('no text of the uninstall promises the Recycle Bin for programs, tools and 
   assert.match(question, /programs, tools and plugins .* only with a new install/);
 });
 
+// a program put down by the client's own installer and a release-zip tool do go to the bin (Move-PathToBin)
+test('the last line of the uninstall names who uninstalled what is not in the Recycle Bin', () => {
+  const lastLine = /^Write-Output '(- restart each client [^']*)'/m.exec(readText(UNINSTALL))[1];
+  assert.match(lastLine, /removed files and folders are in the Recycle Bin; programs, tools and plugins that winget, npm, mise, PowerShell or Claude Code uninstalled are not, and come back only with a new install/);
+});
+
 test('uninstall -DryRun lists what would go and writes nothing; a winget program is a dry-run line', { skip: noPwsh }, () => {
   const layout = newLayout('dry');
   install(layout, 'claude,opencode');
@@ -308,7 +314,7 @@ test('uninstall -DryRun lists what would go and writes nothing; a winget program
   assert.match(result.output, /--- check\r?\nskipped in a dry run: nothing changed/);
   assert.match(result.output, /dry-run: winget uninstall -e --id Anthropic\.Claude /);
   assert.match(result.output, /dry-run: winget uninstall -e --id Anomaly\.OpenCode\.Desktop /);
-  assert.match(result.output, /uninstalled programs, tools and plugins are not in it/);
+  assert.match(result.output, /that winget, npm, mise, PowerShell or Claude Code uninstalled are not/);
   assert.deepEqual(installedHashes(layout), before);
   assert.deepEqual(fileHashes(layout.temp), tempBefore);
   assert.equal(trashCount(layout), 0);

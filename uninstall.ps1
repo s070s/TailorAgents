@@ -809,5 +809,5 @@ if ($script:BackedUpCount -gt 0) {
 Write-Output '--- steps only you can do'
 # a step a second config pass added again is printed once
 foreach ($step in @($ManualSteps | Select-Object -Unique)) { Write-Output "- $step" }
-Write-Output '- restart each client whose set-up or tools changed, so it loads what is left; removed files and folders are in the Recycle Bin, uninstalled programs, tools and plugins are not in it (they come back only with a new install)'
+Write-Output '- restart each client whose set-up or tools changed, so it loads what is left; removed files and folders are in the Recycle Bin; programs, tools and plugins that winget, npm, mise, PowerShell or Claude Code uninstalled are not, and come back only with a new install'
 if ($Issues.Count -gt 0) { exit 1 }
