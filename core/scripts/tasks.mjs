@@ -264,9 +264,7 @@ function removeStaleLock(lockDir) {
     return; // another run is taking over
   }
   try {
-    if (lockIsStale(lockDir)) fs.rmSync(lockDir, { recursive: true, force: true });
-  } catch {
-    // busy or already gone: the wait loop tries again
+    if (lockIsStale(lockDir)) removeLockFolder(lockDir); // refused: the wait loop tries again
   } finally {
     fs.rmSync(guard, { recursive: true, force: true });
   }
@@ -274,12 +272,21 @@ function removeStaleLock(lockDir) {
 
 const LOCK_BUSY_CODES = new Set(["EEXIST", "EPERM", "EACCES", "EBUSY"]);
 
-// Windows can refuse this for a moment while a scanner or the indexer holds the folder; returns the last error, or null.
+// Windows can refuse this for a moment while a scanner or the indexer holds the folder; returns the last error, or null
+// when the folder is gone. The owner file can be deleted by then: it is written again, because a lock without an owner
+// blocks every run until it is old. Never over a file that is there: another run may have made the folder anew.
 function removeLockFolder(lockDir) {
+  const owner = readLockOwner(lockDir);
   try {
     fs.rmSync(lockDir, { recursive: true, force: true, maxRetries: RENAME_ATTEMPTS, retryDelay: RENAME_WAIT_MS });
     return null;
   } catch (error) {
+    if (!fs.existsSync(lockDir)) return null;
+    try {
+      if (owner) fs.writeFileSync(path.join(lockDir, LOCK_OWNER_FILE), JSON.stringify(owner), { flag: "wx" });
+    } catch {
+      // still there, or refused too: then the age of the folder counts
+    }
     return error;
   }
 }
@@ -321,8 +328,10 @@ function withProjectLock(root, body, whenBusy = fail) {
     if (released) return;
     released = true;
     const error = removeLockFolder(lockDir);
+    if (!error) return;
     // The work is done and this process ends: the next run takes the lock of a dead owner over.
-    if (error) console.error(`warning: lock folder ${lockDir} not removed (${error.code ?? error.message}); the next run takes it over`);
+    const takeover = readLockOwner(lockDir) ? "the next run takes it over" : "it is taken over after a minute";
+    console.error(`warning: lock folder ${lockDir} not removed (${error.code ?? error.message}); ${takeover}`);
   };
   process.on("exit", release);
   try {
@@ -2346,7 +2355,7 @@ function trackedModeProblems(root) {
   const isIgnored = runGit(root, ["check-ignore", "-q", "--no-index", "--", file]) !== null;
   if (!isIgnored) return [];
   const rule = runGit(root, ["check-ignore", "-v", "--no-index", "--", file])?.split("\t")[0];
-  return [`git mode tracked, but git ignores .agents/project/ by the rule ${rule}: change that rule, or run git-mode ignored or local`];
+  return [`git mode tracked, but git ignores ${file} by the rule ${rule}: change that rule, or run git-mode ignored or local`];
 }
 
 function gitModeProblems(root, mode) {

@@ -2993,7 +2993,7 @@ test("--date refuses a day or time that does not exist", () => {
 test("mode tracked: init and git-mode note, and check reports, that a rule of the user keeps the folder out of git", () => {
   withTempDir((dir) => {
     const root = makeGitRepo(path.join(dir, "repo"));
-    const rule = /git ignores \.agents\/project\/ by the rule \.gitignore:2:\.agents\//;
+    const rule = /git ignores \.agents\/project\/config\.json by the rule \.gitignore:2:\.agents\//;
     fs.writeFileSync(path.join(root, ".gitignore"), "node_modules/\n.agents/\n");
     const initialised = run(root, "init", "--git", "tracked");
     assert.equal(initialised.code, 0, initialised.out);
@@ -3055,8 +3055,9 @@ test("requirements reports the rows of a table whose columns it does not know, a
   });
 });
 
-// Runs tasks.mjs with a preload in which the first `times` calls of fs.<method> on a matching path fail with EPERM.
-function runWithRefusal(dir, root, { method, pathPattern, times }, extraEnv, ...args) {
+// Runs tasks.mjs with a preload in which the first `times` calls of fs.<method> on a matching path fail with EPERM,
+// after the code `first` (a call that did a part of its work before it was refused).
+function runWithRefusal(dir, root, { method, pathPattern, times, first = "" }, extraEnv, ...args) {
   const preload = path.join(dir, `refuse-${method}.cjs`);
   fs.writeFileSync(preload, `
     const fs = require("node:fs");
@@ -3065,6 +3066,7 @@ function runWithRefusal(dir, root, { method, pathPattern, times }, extraEnv, ...
     fs.${method} = (target, ...rest) => {
       if (left > 0 && ${pathPattern}.test(String(target))) {
         left -= 1;
+        ${first}
         throw Object.assign(new Error("EPERM: operation not permitted"), { code: "EPERM" });
       }
       return original(target, ...rest);
@@ -3091,19 +3093,36 @@ test("a refused write of the lock's owner file is tried again, and one that last
   });
 });
 
-test("a refused removal of the lock is one warning line: the change is saved and the exit code stays 0", () => {
+test("a refused removal of the lock is one warning line: the change is saved, the exit code stays 0 and the next run takes the lock over", () => {
   withTempDir((dir) => {
     const root = makeProject(path.join(dir, "repo"));
     importSample(dir, root, [{ id: "L-1", title: "Lock", objective: "x" }]);
+    // the system deletes the content of the folder and then refuses the folder itself
+    const refusal = { method: "rmSync", pathPattern: "/agents-tasks-lock-[0-9a-f]+$/", first: "original(`${target}/owner.json`, { force: true });" };
+    const shortWait = { TASKS_LOCK_WAIT_MS: "2000" };
+    const warnings = (result) => result.out.match(/^warning: lock folder .*$/gm) ?? [];
     try {
-      const refusal = { method: "rmSync", pathPattern: "/agents-tasks-lock-[0-9a-f]+$/", times: "Infinity" };
-      const result = runWithRefusal(dir, root, refusal, {}, "set", "L-1", "doing");
+      const result = runWithRefusal(dir, root, { ...refusal, times: "Infinity" }, {}, "set", "L-1", "doing");
       assert.equal(result.code, 0, result.out);
       assert.match(result.out, /^L-1 -> doing$/m);
-      assert.equal(result.out.match(/^warning: lock folder .* not removed \(EPERM\).*$/gm)?.length, 1, result.out);
+      assert.equal(warnings(result).length, 1, result.out);
+      assert.match(warnings(result)[0], /not removed \(EPERM\); the next run takes it over$/);
       assert.equal(readTask(root, "L-1").tracking.status, "doing");
-      const next = run(root, "set", "--root", root, "L-1", "blocked");
-      assert.equal(next.code, 0, `the lock of the ended run is taken over: ${next.out}`);
+
+      const next = runWithRefusal(dir, root, { ...refusal, times: 1 }, shortWait, "set", "L-1", "blocked", "--error", "x");
+      assert.equal(next.code, 0, `the lock of the ended run is taken over, also when that is refused once: ${next.out}`);
+      assert.deepEqual(warnings(next), []);
+      assert.equal(fs.existsSync(projectLockDir(root)), false);
+
+      const isGone = runWithRefusal(dir, root, { ...refusal, first: "original(target, ...rest);", times: 1 }, {}, "set", "L-1", "todo");
+      assert.equal(isGone.code, 0, isGone.out);
+      assert.deepEqual(warnings(isGone), [], "a folder that is gone after all is nothing to report");
+
+      // a folder in the place of the owner file: the owner cannot be written again
+      const first = `${refusal.first} fs.mkdirSync(\`\${target}/owner.json\`);`;
+      const ownerless = runWithRefusal(dir, root, { ...refusal, first, times: "Infinity" }, {}, "set", "L-1", "doing");
+      assert.equal(ownerless.code, 0, ownerless.out);
+      assert.match(warnings(ownerless)[0], /not removed \(EPERM\); it is taken over after a minute$/);
     } finally {
       fs.rmSync(projectLockDir(root), { recursive: true, force: true });
     }
