@@ -81,7 +81,6 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.ok(total <= DESCRIPTION_BUDGET_CHARS, `descriptions total ${total} characters`);
   });
 
-  // Collects every problem before failing, so one run lists them all.
   // uv is an essential tool, CPython an optional one: on a PC without it `python` is missing or only the Store alias.
   test('skills: every text and script header that starts a Python script does it with uv run', () => {
     const plainPython = /(?<!uv run [^`\n]*)\bpython3?(?:\.exe)? (?:-\S+ (?:utf8 )?)*"?[^\s"`]+\.py\b/;
@@ -94,6 +93,7 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.deepEqual(problems, []);
   });
 
+  // Collects every problem before failing, so one run lists them all.
   test('tech-guides: every relative link resolves, every guide is indexed and has the required headings', () => {
     const problems = [];
     for (const filePath of filesUnder(TECH_GUIDES_DIR, '.md')) {
