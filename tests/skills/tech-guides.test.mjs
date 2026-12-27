@@ -133,4 +133,10 @@ describeEachClient(ALL_CLIENTS, target => {
     const recipe = readGuide(path.join('databases', 'sqlite.md')).split('\n- ').find(bullet => bullet.includes('12-step rebuild')).replace(/\s+/g, ' ');
     assert.match(recipe, /`foreign_keys=OFF`, transaction.*`foreign_key_check`, commit, then `foreign_keys=ON`/);
   });
+
+  test('tech-guides: nextjs.md names serverActions.allowedOrigins under experimental, the only place Next.js reads it', () => {
+    const text = readGuide(path.join('full-stack', 'nextjs.md'));
+    assert.match(text, /`experimental\.serverActions\.allowedOrigins`/);
+    assert.doesNotMatch(text, /(?<!experimental\.)serverActions\.allowedOrigins/);
+  });
 });

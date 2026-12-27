@@ -69,7 +69,7 @@ Applies to: Next.js 16 App Router (docs pages dated Aug-Oct 2026), React 19.2 fe
 - Return only what the UI needs from an action; return values are serialized to the client, so raw database rows can leak fields. [Data security][data-security]
 - Variables captured by an inline Server Action closure are sent to the client encrypted; do not rely on that encryption alone for secrets. [Data security][data-security]
 - When self-hosting on several servers, set `NEXT_SERVER_ACTIONS_ENCRYPTION_KEY` (base64, 16, 24 or 32 bytes decoded) so every instance uses the same key. [Data security][data-security]
-- Server Actions compare `Origin` with `Host`/`X-Forwarded-Host` as CSRF protection; behind a proxy with a different host list the allowed origins in `serverActions.allowedOrigins`. [Data security][data-security]
+- Server Actions compare `Origin` with `Host`/`X-Forwarded-Host` as CSRF protection; behind a proxy with a different host list the allowed origins in `experimental.serverActions.allowedOrigins` of `next.config` (a top-level `serverActions` key is ignored with only a warning). [Data security][data-security]
 - Only `NEXT_PUBLIC_` variables reach the client; unprefixed ones are replaced with an empty string. Never put a secret in a `NEXT_PUBLIC_` variable. [Server and Client Components][server-and-client-components]
 - Mark server-only modules with `import 'server-only'` so importing them from a Client Component is a build error. [Server and Client Components][server-and-client-components]
 - Use a Data Access Layer that runs only on the server, authorizes, and returns minimal DTOs; read `process.env` secrets only there. [Data security][data-security]
