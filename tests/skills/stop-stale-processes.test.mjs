@@ -93,7 +93,8 @@ describeEachClient(ALL_CLIENTS, target => {
   }
 
   // the client's own session process and old processes under it, for the open-session tests
-  const CLIENT = 300;
+  // (made-up IDs from 999000 on: a run leaves out its own parent chain, whose real IDs may be small)
+  const CLIENT = 999300;
   const clientProcess = () => processInfo(CLIENT, 1, 'claude.exe', 5 * HOUR_MS);
   const shellJob = (id, ageMs, extra = {}) => processInfo(id, CLIENT, 'bash.exe', ageMs, { p: GIT_LAUNCHER, c: CLAUDE_BASH, ...extra });
 
@@ -161,7 +162,7 @@ describeEachClient(ALL_CLIENTS, target => {
       processInfo(402, 401, 'node.exe', HOUR_MS - 2000, { p: NODE, c: 'node --test a.test.mjs' }),
       processInfo(403, 400, 'conhost.exe', HOUR_MS - 1000, { p: 'C:\\Windows\\System32\\conhost.exe' }),
     ]);
-    const result = runScript(['--stop']);
+    const result = runScript(['--stop', '402,401,400']);
     assert.equal(result.status, 0, result.stderr);
     assert.deepEqual(listedIds(result.stdout, 'STOP'), [400, 401, 402]);
     assert.deepEqual(wouldStop(result.stdout), [402, 401, 400]);
@@ -173,26 +174,26 @@ describeEachClient(ALL_CLIENTS, target => {
     const chrome = extra => ({ p: 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe', c: `chrome.exe ${extra}` });
     writeState([
       // an editor opened by a run whose caller is gone
-      processInfo(410, MISSING_PARENT, 'node.exe', HOUR_MS, heavyRun),
-      processInfo(411, 410, 'cmd.exe', HOUR_MS - 1000, { p: 'C:\\Windows\\System32\\cmd.exe', c: 'cmd.exe /c code notes.md' }),
-      processInfo(412, 411, 'Code.exe', HOUR_MS - 2000, CODE),
+      processInfo(999410, MISSING_PARENT, 'node.exe', HOUR_MS, heavyRun),
+      processInfo(999411, 999410, 'cmd.exe', HOUR_MS - 1000, { p: 'C:\\Windows\\System32\\cmd.exe', c: 'cmd.exe /c code notes.md' }),
+      processInfo(999412, 999411, 'Code.exe', HOUR_MS - 2000, CODE),
       // the user's own browser window below a run, and a test browser with a helper process of its own
-      processInfo(420, MISSING_PARENT, 'node.exe', HOUR_MS, heavyRun),
-      processInfo(421, 420, 'chrome.exe', HOUR_MS - 1000, chrome('https://a.test')),
-      processInfo(430, MISSING_PARENT, 'node.exe', HOUR_MS, heavyRun),
-      processInfo(431, 430, 'chrome.exe', HOUR_MS - 1000, chrome('--headless')),
-      processInfo(432, 431, 'chrome.exe', HOUR_MS - 2000, chrome('--type=renderer')),
-      processInfo(433, 430, 'git.exe', HOUR_MS - 1000, { p: 'C:\\Program Files\\Git\\cmd\\git.exe' }),
-      processInfo(434, 430, 'ssh-agent.exe', HOUR_MS - 1000, { p: `${GIT_TOOLS}\\ssh-agent.exe` }),
+      processInfo(999420, MISSING_PARENT, 'node.exe', HOUR_MS, heavyRun),
+      processInfo(999421, 999420, 'chrome.exe', HOUR_MS - 1000, chrome('https://a.test')),
+      processInfo(999430, MISSING_PARENT, 'node.exe', HOUR_MS, heavyRun),
+      processInfo(999431, 999430, 'chrome.exe', HOUR_MS - 1000, chrome('--headless')),
+      processInfo(999432, 999431, 'chrome.exe', HOUR_MS - 2000, chrome('--type=renderer')),
+      processInfo(999433, 999430, 'git.exe', HOUR_MS - 1000, { p: 'C:\\Program Files\\Git\\cmd\\git.exe' }),
+      processInfo(999434, 999430, 'ssh-agent.exe', HOUR_MS - 1000, { p: `${GIT_TOOLS}\\ssh-agent.exe` }),
     ]);
-    const result = runScript(['--stop']);
+    const result = runScript(['--stop', '999430,999431,999432,999433']);
     assert.equal(result.status, 0, result.stderr);
-    assert.deepEqual(listedIds(result.stdout, 'ASK'), [410, 420], result.stdout);
+    assert.deepEqual(listedIds(result.stdout, 'ASK'), [999410, 999420], result.stdout);
     const askLines = linesOf(result.stdout, 'ASK');
     assert.match(askLines[0], /Code\.exe below it may be the user's own/);
     assert.match(askLines[1], /chrome\.exe below it may be the user's own/);
-    assert.deepEqual(listedIds(result.stdout, 'STOP'), [430, 431, 432, 433]);
-    assert.deepEqual(wouldStop(result.stdout).sort(), [430, 431, 432, 433]);
+    assert.deepEqual(listedIds(result.stdout, 'STOP'), [999430, 999431, 999432, 999433]);
+    assert.deepEqual(wouldStop(result.stdout).sort(), [999430, 999431, 999432, 999433]);
   });
 
   test('Git Bash\'s table unreadable: nothing is a sure leftover, what looks parentless is ASK, and a note says so', () => {
@@ -204,7 +205,7 @@ describeEachClient(ALL_CLIENTS, target => {
     ];
     writeState(procs);
     fs.rmSync(msysFile);
-    const result = runScript(['--stop']);
+    const result = runScript(['--stop', '999701,999703']);
     assert.equal(result.status, 0, result.stderr);
     assert.deepEqual(listedIds(result.stdout, 'STOP'), [], result.stdout);
     assert.deepEqual(listedIds(result.stdout, 'ASK'), [999701]);
@@ -220,10 +221,10 @@ describeEachClient(ALL_CLIENTS, target => {
   });
 
   testIf(hasOpenSessionForms)('open sessions: with Git Bash\'s table unreadable an idle job is ASK, since not all that runs below it is known', () => {
-    writeState([clientProcess(), shellJob(551, 3 * HOUR_MS)]);
+    writeState([clientProcess(), shellJob(999551, 3 * HOUR_MS)]);
     fs.rmSync(msysFile);
-    const result = runScript(['--stop']);
-    assert.deepEqual(listedIds(result.stdout, 'ASK'), [551], result.stdout);
+    const result = runScript(['--stop', '999551']);
+    assert.deepEqual(listedIds(result.stdout, 'ASK'), [999551], result.stdout);
     assert.match(linesOf(result.stdout, 'ASK')[0], /process table could not be read/);
     assert.deepEqual(wouldStop(result.stdout), []);
   });
@@ -231,11 +232,11 @@ describeEachClient(ALL_CLIENTS, target => {
   testIf(hasOpenSessionForms)('open sessions: an old idle job with a program of the user below it is ASK', () => {
     writeState([
       clientProcess(),
-      shellJob(541, 3 * HOUR_MS),
-      processInfo(542, 541, 'notepad.exe', 3 * HOUR_MS - 1000, { p: 'C:\\Windows\\System32\\notepad.exe', c: 'notepad.exe notes.txt' }),
+      shellJob(999541, 3 * HOUR_MS),
+      processInfo(999542, 999541, 'notepad.exe', 3 * HOUR_MS - 1000, { p: 'C:\\Windows\\System32\\notepad.exe', c: 'notepad.exe notes.txt' }),
     ]);
-    const result = runScript(['--stop']);
-    assert.deepEqual(listedIds(result.stdout, 'ASK'), [541], result.stdout);
+    const result = runScript(['--stop', '999541']);
+    assert.deepEqual(listedIds(result.stdout, 'ASK'), [999541], result.stdout);
     assert.match(result.stdout, /notepad\.exe below it may be the user's own/);
     assert.deepEqual(wouldStop(result.stdout), []);
   });
@@ -273,7 +274,7 @@ describeEachClient(ALL_CLIENTS, target => {
     const later = procs.map(entry => (entry.i === 503 ? { ...entry, k: entry.k + 5000 } : entry));
     later.push(processInfo(512, 507, 'git.exe', 0, { p: 'C:\\Program Files\\Git\\cmd\\git.exe' }));
     writeState(procs, { secondProcs: later, listening: [[505, 3000]] });
-    const result = runScript(['--stop']);
+    const result = runScript(['--stop', '501,502,510,511']);
     assert.equal(result.status, 0, result.stderr);
     assert.deepEqual(listedIds(result.stdout, 'STOP'), [501, 502, 510, 511]);
     assert.deepEqual(listedIds(result.stdout, 'ASK'), [503, 504, 506, 507, 513, 515]);
@@ -290,16 +291,16 @@ describeEachClient(ALL_CLIENTS, target => {
     const PWSH = 'C:\\Program Files\\PowerShell\\7\\pwsh.exe';
     // what runs below each idle job shell: [PID, program, its command line]
     const waiting = [
-      [521, 'sleep.exe', { p: `${GIT_TOOLS}\\sleep.exe`, c: 'sleep 60' }],
-      [523, 'tail.exe', { p: `${GIT_TOOLS}\\tail.exe`, c: 'tail -fn 100 build.log' }],
-      [525, 'tail.exe', { p: `${GIT_TOOLS}\\tail.exe`, c: 'tail -200f build.log' }],
-      [527, 'pwsh.exe', { p: PWSH, c: 'pwsh -NoProfile -Command "gc build.log -Wait"' }],
-      [529, 'pwsh.exe', { p: PWSH, c: 'pwsh -NoProfile -Command "cat build.log -Tail 5 -Wait"' }],
-      [531, target.client.clientProcessNames[0], { c: 'client -p "review the diff"' }],
+      [999521, 'sleep.exe', { p: `${GIT_TOOLS}\\sleep.exe`, c: 'sleep 60' }],
+      [999523, 'tail.exe', { p: `${GIT_TOOLS}\\tail.exe`, c: 'tail -fn 100 build.log' }],
+      [999525, 'tail.exe', { p: `${GIT_TOOLS}\\tail.exe`, c: 'tail -200f build.log' }],
+      [999527, 'pwsh.exe', { p: PWSH, c: 'pwsh -NoProfile -Command "gc build.log -Wait"' }],
+      [999529, 'pwsh.exe', { p: PWSH, c: 'pwsh -NoProfile -Command "cat build.log -Tail 5 -Wait"' }],
+      [999531, target.client.clientProcessNames[0], { c: 'client -p "review the diff"' }],
     ];
     const finished = [
-      [533, 'tail.exe', { p: `${GIT_TOOLS}\\tail.exe`, c: 'tail -n 5 build-final.log' }],
-      [535, 'pwsh.exe', { p: PWSH, c: 'pwsh -NoProfile -Command "gc build.log -Tail 5"' }],
+      [999533, 'tail.exe', { p: `${GIT_TOOLS}\\tail.exe`, c: 'tail -n 5 build-final.log' }],
+      [999535, 'pwsh.exe', { p: PWSH, c: 'pwsh -NoProfile -Command "gc build.log -Tail 5"' }],
     ];
     writeState([
       clientProcess(),
@@ -310,14 +311,50 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.deepEqual(listedIds(result.stdout, 'ASK'), waiting.map(([id]) => id - 1), result.stdout);
     assert.deepEqual(listedIds(result.stdout, 'STOP'), finished.flatMap(([id]) => [id - 1, id]));
     const askLine = id => linesOf(result.stdout, 'ASK').find(line => line.includes(` ${id} `));
-    assert.match(askLine(520), /waits in a sleep/);
-    assert.match(askLine(530), /a session of this client below it/);
+    assert.match(askLine(999520), /waits in a sleep/);
+    assert.match(askLine(999530), /a session of this client below it/);
+  });
+
+  testIf(hasOpenSessionForms)('--stop stops only the named STOP lines: a job listed as ASK stays, though its next sample is quiet', () => {
+    const jobs = [clientProcess(), shellJob(999561, 3 * HOUR_MS), shellJob(999562, 3 * HOUR_MS), shellJob(999563, 3 * HOUR_MS)];
+    const busyIn = (...ids) => jobs.map(entry => (ids.includes(entry.i) ? { ...entry, k: 900 } : entry));
+    writeState(jobs, { secondProcs: busyIn(999561) });
+    const listed = runScript([]);
+    assert.deepEqual(listedIds(listed.stdout, 'ASK'), [999561], listed.stdout);
+    assert.deepEqual(listedIds(listed.stdout, 'STOP'), [999562, 999563]);
+    assert.match(listed.stdout, /--stop 999562,999563 stops the STOP lines/);
+    // the next sample falls into a pause of 999561, while 999563 works again; 999564 ended by itself
+    writeState(jobs, { secondProcs: busyIn(999563) });
+    const result = runScript(['--stop', '999562,999563,999564']);
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(wouldStop(result.stdout), [999562], result.stdout);
+    assert.match(result.stdout, /^left running 999563 bash\.exe \(now an ASK line/m);
+    assert.match(result.stdout, /^left running 999561 bash\.exe \(a STOP line of this list that was not named/m);
+    assert.match(result.stdout, /^gone 999564 /m);
+  });
+
+  test('--stop leaves a process it was not given running, also one below a named line, and names one that is no leftover any more', () => {
+    const heavyRun = processInfo(999405, MISSING_PARENT, 'node.exe', HOUR_MS, { p: NODE, c: `"${NODE}" C:\\Users\\me\\.cfg\\scripts\\heavy.mjs -- npm test` });
+    writeState([
+      heavyRun,
+      processInfo(999406, 999405, 'node.exe', HOUR_MS - 1000, { p: NODE, c: 'node run.js' }),
+      processInfo(999407, 999405, 'node.exe', 1000, { p: NODE, c: 'node started-after-the-list.js' }),
+      processInfo(999200, 1, 'explorer.exe', 9 * HOUR_MS, { p: 'C:\\Windows\\explorer.exe' }),
+      processInfo(999408, 999200, 'node.exe', HOUR_MS, { p: NODE }),
+    ]);
+    const result = runScript(['--stop', '999405,999406,999408']);
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(wouldStop(result.stdout), [999406, 999405], result.stdout);
+    assert.match(result.stdout, /^left running 999407 node\.exe /m);
+    assert.match(result.stdout, /^left running 999408 node\.exe \(no STOP line any more\)/m);
   });
 
   testIf(hasOpenSessionForms)('open sessions: --min-age-minutes lowers the age a job must reach', () => {
     writeState([clientProcess(), shellJob(601, 30 * MINUTE_MS)]);
     assert.deepEqual(listedIds(runScript([]).stdout, 'STOP'), []);
     assert.deepEqual(listedIds(runScript(['--min-age-minutes', '20']).stdout, 'STOP'), [601]);
+    // the printed stop command keeps the age: without it 601 is no line at all
+    assert.match(runScript(['--min-age-minutes', '20']).stdout, /--stop 601 --min-age-minutes 20 stops the STOP lines/);
   });
 
   testIf(!hasOpenSessionForms)('open sessions: a client without shellToolForms judges only orphans', () => {
@@ -332,7 +369,7 @@ describeEachClient(ALL_CLIENTS, target => {
       processInfo(801, MISSING_PARENT, 'bash.exe', HOUR_MS, { p: GIT_LAUNCHER, c: CLAUDE_BASH }),
       processInfo(802, 801, 'node.exe', HOUR_MS - 1000, { p: NODE, c: 'node server.js' }),
     ]);
-    const result = runScript(['--stop']);
+    const result = runScript(['--stop', '801,802']);
     assert.deepEqual(listedIds(result.stdout, 'STOP'), [801, 802]);
     assert.deepEqual(wouldStop(result.stdout), [802, 801]);
   });
@@ -372,7 +409,7 @@ describeEachClient(ALL_CLIENTS, target => {
 
   fullRunTest(target)('bad arguments exit 2 and stop nothing', () => {
     writeState([processInfo(960, MISSING_PARENT, 'find.exe', MINUTE_MS, { p: `${GIT_TOOLS}\\find.exe` })], { msysRows: [[43, 960, DEAD_LEADER, DEAD_LEADER]] });
-    for (const args of [['--stop-ids'], ['--stop-ids', '1,x'], ['--min-age-minutes', '0'], ['--force']]) {
+    for (const args of [['--stop'], ['--stop', '--min-age-minutes', '20'], ['--stop', '960,x'], ['--stop-ids'], ['--stop-ids', '1,x'], ['--min-age-minutes', '0'], ['--force']]) {
       const result = runScript(args);
       assert.equal(result.status, 2, `${args.join(' ')}: ${result.stdout}`);
       assert.deepEqual(wouldStop(result.stdout), []);
@@ -396,7 +433,7 @@ describeEachClient(ALL_CLIENTS, target => {
         processInfo(kept.pid, MISSING_PARENT, 'node.exe', 0, { ...mcpServer, t: startTime(kept.pid) - 5000 }),
         processInfo(stopped.pid, MISSING_PARENT, 'node.exe', 0, { ...mcpServer, t: startTime(stopped.pid) }),
       ]);
-      const result = runScript(['--stop'], { AGENT_SWEEP_DRY: '0' });
+      const result = runScript(['--stop', `${kept.pid},${stopped.pid}`], { AGENT_SWEEP_DRY: '0' });
       assert.equal(result.status, 1, result.stdout + result.stderr);
       assert.match(result.stdout, new RegExp(`^stopped ${stopped.pid} `, 'm'));
       assert.match(result.stdout, new RegExp(`^not stopped ${kept.pid} `, 'm'));

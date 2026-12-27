@@ -1,9 +1,11 @@
 // Finds the processes agent sessions left running on this PC (closed sessions and open ones) and, when asked, stops
 // them by exact PID, children before parents, each only while its start time still matches.
-// Usage: node stale-processes.mjs [--stop] [--stop-ids <pid,pid>] [--min-age-minutes <n>]
+// Usage: node stale-processes.mjs [--stop <pid,pid>] [--stop-ids <pid,pid>] [--min-age-minutes <n>]
 //   no option       lists only: STOP lines (sure leftovers) and ASK lines (unsure: the user decides), each ASK line with
 //                   an indented "below <pid>:" line for every process that stops with it
-//   --stop          stops every STOP process
+//   --stop          stops the named processes that are STOP lines in this run too: the PIDs of the STOP lines a list run
+//                   showed. A named one that is ASK or no line by now is left running and printed, and so is a STOP
+//                   process that was not named: each run judges anew, and what it finds has not been shown to anyone
 //   --stop-ids      stops the listed lines the user approved, by the PID that starts the line (an ASK line takes the
 //                   processes below it along); a PID that starts no current line is refused and nothing is stopped
 //   --min-age-minutes  how old a background job of an open session must be to count (default 120)
@@ -67,7 +69,7 @@ const SLEEP_NAME = 'sleep.exe';
 // a listening socket's foreign address ends in ":0" (the word LISTENING is translated by Windows)
 const LISTENING_SOCKET = /^\s*TCP\s+\S+:(\d+)\s+\S+:0\s+\S+\s+(\d+)/i;
 const TABLE_UNREADABLE = "Git Bash's process table could not be read";
-const USAGE = 'Usage: node stale-processes.mjs [--stop] [--stop-ids <pid,pid>] [--min-age-minutes <n>]';
+const USAGE = 'Usage: node stale-processes.mjs [--stop <pid,pid>] [--stop-ids <pid,pid>] [--min-age-minutes <n>]';
 
 const lowerName = processInfo => String(processInfo.n || '').toLowerCase();
 
@@ -77,20 +79,20 @@ function usageError(message) {
   process.exit(EXIT_BAD_ARGUMENTS);
 }
 
-function readIdList(text) {
+function readIdList(optionName, text) {
   const parts = String(text ?? '').split(',').map(part => part.trim()).filter(Boolean);
-  if (parts.length === 0 || parts.some(part => !/^\d+$/.test(part))) usageError('--stop-ids needs PIDs separated by commas');
+  if (parts.length === 0 || parts.some(part => !/^\d+$/.test(part))) usageError(`${optionName} needs PIDs separated by commas`);
   return parts.map(Number);
 }
 
 function readArguments(argv) {
-  const options = { stop: false, stopIds: [], minAgeMs: DEFAULT_MIN_AGE_MINUTES * MINUTE_MS };
+  const options = { stopSureIds: [], stopIds: [], minAgeMs: DEFAULT_MIN_AGE_MINUTES * MINUTE_MS };
   for (let index = 0; index < argv.length; index++) {
     const argument = argv[index];
     if (argument === '--stop') {
-      options.stop = true;
+      options.stopSureIds = readIdList(argument, argv[++index]);
     } else if (argument === '--stop-ids') {
-      options.stopIds = readIdList(argv[++index]);
+      options.stopIds = readIdList(argument, argv[++index]);
     } else if (argument === '--min-age-minutes') {
       const minutes = Number(argv[++index]);
       if (!Number.isFinite(minutes) || minutes <= 0) usageError('--min-age-minutes needs a number above 0');
@@ -398,9 +400,26 @@ function stopProcesses(targets) {
   return allStopped;
 }
 
+const membersOf = (items, verdict) => items.filter(item => item.verdict === verdict).flatMap(item => item.members);
+
+// Says why processes stay although --stop was given: named ones that are no STOP line of this run, and STOP lines of
+// this run that were not named (nobody was shown them, or they were left out on purpose).
+function printLeftRunning(items, options, targets, context) {
+  const targetIds = new Set(targets.map(target => target.i));
+  const askIds = new Set(membersOf(items, 'ASK').map(member => member.i));
+  for (const id of options.stopSureIds.filter(namedId => !targetIds.has(namedId))) {
+    const processInfo = context.byId.get(id);
+    if (!processInfo) console.log(`gone ${id} (ended by itself)`);
+    else console.log(`left running ${id} ${processInfo.n} (${askIds.has(id) ? 'now an ASK line: ask the user' : 'no STOP line any more'})`);
+  }
+  for (const member of membersOf(items, 'STOP').filter(sure => !targetIds.has(sure.i))) {
+    console.log(`left running ${member.i} ${member.n} (a STOP line of this list that was not named)`);
+  }
+}
+
 // The processes to stop for the options, children first; null (after a message) when an approved PID starts no line.
-function chosenTargets(items, options) {
-  const chosen = options.stop ? items.filter(item => item.verdict === 'STOP') : [];
+function chosenTargets(items, options, context) {
+  const chosen = [];
   for (const id of options.stopIds) {
     const item = items.find(entry => entry.root.i === id);
     if (!item) {
@@ -409,7 +428,18 @@ function chosenTargets(items, options) {
     }
     if (!chosen.includes(item)) chosen.push(item);
   }
-  return chosen.flatMap(item => item.members);
+  const sureTargets = membersOf(items, 'STOP').filter(member => options.stopSureIds.includes(member.i));
+  const targets = [...new Set([...sureTargets, ...chosen.flatMap(item => item.members)])];
+  if (options.stopSureIds.length > 0) printLeftRunning(items, options, targets, context);
+  return targets;
+}
+
+// The commands that stop what the list shows, with the age this list was made with.
+function printNextCommands(items, options) {
+  const age = options.minAgeMs === DEFAULT_MIN_AGE_MINUTES * MINUTE_MS ? '' : ` --min-age-minutes ${options.minAgeMs / MINUTE_MS}`;
+  const sureIds = membersOf(items, 'STOP').map(member => member.i).sort((left, right) => left - right);
+  const stopSure = sureIds.length > 0 ? `--stop ${sureIds.join(',')}${age} stops the STOP lines above, ` : '';
+  console.log(`nothing was stopped (list only): ${stopSure}--stop-ids <pid,pid>${age} the ASK lines the user approved`);
 }
 
 function main() {
@@ -427,13 +457,12 @@ function main() {
   const items = [...orphanItems(context, claimedIds), ...openSessionItems(context, processes, options.minAgeMs, claimedIds)];
   if (tableUnreadable(context)) console.log(`note: ${TABLE_UNREADABLE}: no line is a sure leftover, run it again for a full answer`);
   printItems(items);
-  const sureCount = items.filter(item => item.verdict === 'STOP').reduce((total, item) => total + item.members.length, 0);
-  console.log(`sure: ${sureCount}  unsure: ${items.filter(item => item.verdict === 'ASK').length}`);
-  if (!options.stop && options.stopIds.length === 0) {
-    console.log('nothing was stopped (list only): --stop stops the STOP lines, --stop-ids <pid,pid> the lines the user approved');
+  console.log(`sure: ${membersOf(items, 'STOP').length}  unsure: ${items.filter(item => item.verdict === 'ASK').length}`);
+  if (options.stopSureIds.length === 0 && options.stopIds.length === 0) {
+    printNextCommands(items, options);
     return EXIT_DONE;
   }
-  const targets = chosenTargets(items, options);
+  const targets = chosenTargets(items, options, context);
   if (!targets) return EXIT_BAD_ARGUMENTS;
   if (targets.length === 0) {
     console.log('nothing to stop');
