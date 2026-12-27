@@ -1002,6 +1002,31 @@ function passesIgnoredLink(filePath, toplevel) {
   return gitRun(['check-ignore', '-q', '--', `./${path.basename(part)}`], { cwd: realExistingPath(path.dirname(part)) }).status === 0;
 }
 
+// What the path stands for when a part of it holds a wildcard: the matches of the path up to that part; else nothing.
+function wildcardMatches(filePath) {
+  const { root } = path.parse(filePath);
+  const parts = filePath.slice(root.length).split(path.sep);
+  const at = parts.findIndex(part => /[*?[]/.test(part));
+  if (at === -1) return [];
+  const parent = path.join(root, ...parts.slice(0, at));
+  // ** is a plain * to bash; as a glob it would walk the whole tree
+  return fs.globSync(parts[at].replace(/\*+/g, '*'), { cwd: parent }).map(name => path.join(parent, name));
+}
+
+// Whether the path, or one its first wildcard matches (../wt-*/test.sh), lies in another checkout. The client's own
+// scripts and what an ignored link leads to do not count.
+function namesOtherCheckout(filePath, toplevel) {
+  const otherRootOf = named => {
+    const root = checkoutRootOf(named, toplevel);
+    return root === toplevel ? null : root;
+  };
+  const paths = otherRootOf(filePath) ? [filePath] : wildcardMatches(filePath);
+  return paths.some(named => {
+    const root = otherRootOf(named);
+    return root !== null && !isOwnFile(named, root) && !passesIgnoredLink(named, toplevel);
+  });
+}
+
 // Whether git ignores the folder, so the tree hash says nothing about its files; also when git cannot tell. A folder
 // with tracked files is not ignored. Asked in the folder itself, since git answers for a submodule only inside it.
 function isIgnoredFolder(folder) {
@@ -1073,8 +1098,7 @@ function otherFolderInTokens(tokens, command, usePwsh, toplevel, startFolder) {
     const worked = folderWord === undefined ? {} : workFolder(folderWord, folder, command, toplevel);
     if (worked.reason) return worked.reason;
     const named = /[\n]|:\/\//.test(value ?? text) ? null : pathOfWord(value ?? text, folder, command);
-    const root = named === null ? null : checkoutRootOf(named, toplevel);
-    if (root !== null && root !== toplevel && !isOwnFile(named, root) && !passesIgnoredLink(named, toplevel)) {
+    if (named !== null && namesOtherCheckout(named, toplevel)) {
       return `the command names ${value ?? text}, in another git checkout`;
     }
   }
