@@ -382,4 +382,10 @@ describeEachClient(ALL_CLIENTS, target => {
     const row = readGuide(path.join('software', 'pyside6-qt.md')).split('\n').find(line => line.startsWith('| ') && line.includes('in one thread deadlocks'));
     assert.match(row, /^\| `BlockingQueuedConnection` between objects of one thread \|[^|]*`QueuedConnection`/);
   });
+
+  test('tech-guides: every python.md rule on the locale encoding names the version it holds for (UTF-8 mode is the default from 3.15)', () => {
+    const rules = readGuide(path.join('software', 'python.md')).split('\n').filter(line => /^- .*(locale encoding|follows the locale|UTF-8 mode \(`-X utf8`)/.test(line));
+    assert.equal(rules.length, 4);
+    for (const rule of rules) assert.match(rule, /3\.15/);
+  });
 });

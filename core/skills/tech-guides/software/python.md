@@ -13,8 +13,8 @@ Applies to: Python 3.14 (3.14.7); rules marked 3.15 or 3.12 name the version the
 - `Decimal` precision applies to results, not to constructed values; after `*` or `/` call `quantize()` to fixed places and set `rounding=` explicitly. [decimal FAQ](https://docs.python.org/3/library/decimal.html#decimal-faq)
 - Trap `decimal.FloatOperation` to catch accidental float mixing in money code. [FloatOperation](https://docs.python.org/3/library/decimal.html#decimal.FloatOperation)
 - `open()` without `encoding` in text mode uses the locale encoding on 3.14 (UTF-8 by default only from 3.15, PEP 686). Always pass `encoding="utf-8"`. [open][open]
-- UTF-8 mode (`-X utf8`, `PYTHONUTF8=1`) makes `open()`, filesystem and stdio use UTF-8, but only at interpreter start; do not rely on it for libraries. [UTF-8 mode][utf-8-mode]
-- `subprocess` text mode without `encoding=` uses the locale encoding and the child's output may differ; set `encoding` and `errors`. [subprocess](https://docs.python.org/3/library/subprocess.html#frequently-used-arguments)
+- UTF-8 mode (`-X utf8`, `PYTHONUTF8=1`; on by default from 3.15) makes `open()`, `subprocess` text mode, filesystem and stdio use UTF-8, but only at interpreter start; do not rely on it for libraries. [UTF-8 mode][utf-8-mode]
+- `subprocess` text mode without `encoding=` uses the locale encoding up to 3.14 and UTF-8 from 3.15, and the child's output may differ; set `encoding` and `errors` (a native Windows program may need `"locale"`, or `"oem"`, which exists on Windows only). [subprocess](https://docs.python.org/3/library/subprocess.html#frequently-used-arguments)
 - `newline=None` translates `\n` to `os.linesep` on write; pass `newline="\n"` (or `""` for csv) when exact line endings matter. [open][open]
 - `pathlib`: `base / user_part` discards `base` when `user_part` is absolute; for user input `resolve()` both sides and check `is_relative_to`. [pathlib][pathlib]
 - `PureWindowsPath` compares case-insensitively and `str()` uses backslashes; use `as_posix()` for forward-slash output. [pathlib](https://docs.python.org/3/library/pathlib.html#general-properties)
@@ -74,7 +74,7 @@ Applies to: Python 3.14 (3.14.7); rules marked 3.15 or 3.12 name the version the
 |---|---|---|
 | `def f(x, items=[])` | `items=None`, create inside | Default is shared across calls |
 | `subprocess.run(f"cmd {arg}", shell=True)` | `subprocess.run(["cmd", arg], check=True, timeout=...)` | Shell injection; silent failure; hang |
-| `open(path)` / `read_text()` in text mode | `open(path, encoding="utf-8")` | Locale-dependent on 3.14 |
+| `open(path)` / `read_text()` in text mode | `open(path, encoding="utf-8")` | Locale-dependent up to 3.14 |
 | `except:` / `except Exception: pass` | Specific exception, log and re-raise | Hides `KeyboardInterrupt` and real faults |
 | `asyncio.create_task(coro())` with no reference | `TaskGroup` or a kept set of tasks | Task may be garbage collected; errors lost |
 | `time.sleep()` / `requests.get()` in `async def` | `asyncio.sleep()`, `to_thread()`, async client | Blocks the event loop |
@@ -99,7 +99,7 @@ Applies to: Python 3.14 (3.14.7); rules marked 3.15 or 3.12 name the version the
 - Architecture: `multiprocessing` objects from one start-method context cannot be passed to processes of another; use one `get_context()` per component instead of global `set_start_method()`. [contexts][start-methods]
 - Architecture: `asyncio` objects are not thread-safe; from another thread use `call_soon_threadsafe()` or `run_coroutine_threadsafe()`. [concurrency](https://docs.python.org/3/library/asyncio-dev.html#concurrency-and-multithreading)
 - Architecture: dependency metadata is `pyproject.toml`; declare a floor in `requires-python` and avoid unneeded upper bounds. [requires-python](https://packaging.python.org/en/latest/guides/writing-pyproject-toml/#python-requires)
-- UX/UI: stdin/stdout encoding follows the locale unless UTF-8 mode or `PYTHONIOENCODING` is set; test non-ASCII input and output explicitly. [UTF-8 mode][utf-8-mode]
+- UX/UI: stdin/stdout encoding follows the locale up to 3.14 and is UTF-8 from 3.15, unless UTF-8 mode is switched or `PYTHONIOENCODING` is set; test non-ASCII input and output explicitly. [UTF-8 mode][utf-8-mode]
 
 ## Verify
 - Type check in CI with `mypy` or `pyright` (strict on new code); annotations alone prove nothing at runtime. [typing][typing]
