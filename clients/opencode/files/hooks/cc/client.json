@@ -51,5 +51,6 @@
   "credentialPaths": [
     { "path": "~/.local/share/opencode/auth.json" }, { "path": "$XDG_DATA_HOME/opencode/auth.json" },
     { "path": "~/.local/share/opencode/mcp-auth.json" }, { "path": "$XDG_DATA_HOME/opencode/mcp-auth.json" }
-  ]
+  ],
+  "configsWithSecrets": ["<config>/opencode.json", "<config>/opencode.jsonc", "<config>/env.json"]
 }

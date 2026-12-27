@@ -1760,6 +1760,8 @@
   { "tool": "Bash", "command": "cat @@CREDENTIAL_FILE@@", "expect": 2, "reason": "never read secrets from the shell" },
   { "tool": "PowerShell", "command": "Get-Content '@@CREDENTIAL_FILE@@'", "expect": 2, "reason": "never read secrets from the shell" },
   { "tool": "PowerShell", "command": "gc '@@CREDENTIAL_FILE@@::$DATA'", "expect": 2, "reason": "never read secrets from the shell" },
+  { "tool": "Bash", "command": "cat @@SETTINGS_FOLDER@@/settings.json", "expect": 0 },
+  { "tool": "PowerShell", "command": "Get-Content '@@CONFIG@@/hooks/cc/client.json' -Raw | ConvertFrom-Json", "expect": 0 },
   { "tool": "Bash", "command": "cat src/i18n/auth.json", "expect": 0 },
   { "tool": "PowerShell", "command": "Get-Content locales/auth.json", "expect": 0 },
   { "tool": "Bash", "command": "cat docs/.claude.json", "expect": 0 },

@@ -111,7 +111,7 @@ After `git pull`, run the same install command again. It is safe over an existin
 - Native config is merged, not replaced: Claude `settings.json`; OpenCode `opencode.json` and `env.json`; Copilot `settings.json` and `mcp-config.json`; Codex `config.toml` and `AGENTS.md` (one marked block each) and its `hooks.json` group. Your own keys (also inside objects), hooks, servers and text stay, and so do the line ends of your own text.
 - OpenCode permission rules: where your PC and the repo both have a rule for the same thing, the stricter one stays. `opencode-repo-rules.json` beside `opencode.json` records the repo's rules, so the next run replaces those and keeps yours.
 - A config file with comments, or one that is not plain JSON or TOML, is left alone and reported.
-- Secrets are never written. A missing secret is listed as a step for you; the value is never printed.
+- Secrets are never written. A missing secret is listed as a step for you; the value is never printed. Put it in a user environment variable where you can: a value in `settings.json`, `opencode.json`, `env.json` or `config.toml` stands there, and in its `.bak-*` copy, in plain text. The guards refuse a read by the agent that would show it, and let it read the rest of the file.
 - An old Claude or OpenCode set-up's toolkit choice is taken over into `selection.json`.
 
 Codex only: where winget gives Codex no `codex` command (no Developer Mode, so no symbolic link), the installer puts a `codex.exe` hard link beside the program. Run the install again after each `winget upgrade OpenAI.Codex` to renew it.

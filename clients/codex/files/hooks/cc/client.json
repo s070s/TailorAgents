@@ -49,6 +49,7 @@
   ],
   "ownedPaths": ["~/.agents/skills"],
   "credentialPaths": [{ "path": "<config>/auth.json" }, { "path": "~/.codex/auth.json" }],
+  "configsWithSecrets": ["<config>/config.toml"],
   "guardFiles": ["hooks.json", "config.toml", "rules/tailor-agents.rules", "agents/implementer.toml", "agents/reviewer.toml", "agents/searcher.toml"],
   "tomlGuardSwitches": ["features.hooks", "features.codex_hooks"],
   "readOnlyModes": ["plan"]

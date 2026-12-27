@@ -913,6 +913,9 @@ describeEachClient(ALL_CLIENTS, target => {
     ['credentialPaths[0]', client => { client.credentialPaths = [{ path: '~/.x\\auth.json' }]; }],
     ['credentialPaths[0]', client => { client.credentialPaths = [{ path: '<config>/' }]; }],
     ['credentialPaths[1]', client => { client.credentialPaths = [{ path: '~/.x/auth.json' }, { path: '$X/auth.json', use: '' }]; }],
+    // configsWithSecrets is optional; when present, paths as in credentialPaths
+    ['configsWithSecrets', client => { client.configsWithSecrets = '<config>/settings.json'; }],
+    ['configsWithSecrets[1]', client => { client.configsWithSecrets = ['<config>/settings.json', 'settings.json']; }],
     // nativeGitStatus is optional; when present, an object of environment names, a settings key and relative files
     ['nativeGitStatus', client => { client.nativeGitStatus = 'CLAUDE_CODE_REMOTE'; }],
     ['nativeGitStatus.offWhenEnv', client => { client.nativeGitStatus = { offWhenEnv: 'CLAUDE_CODE_REMOTE' }; }],

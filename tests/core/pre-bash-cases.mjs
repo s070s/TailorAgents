@@ -26,7 +26,8 @@
 //                         forward slashes (none for a client without one: the case is skipped); the hook only reads
 //                         its text, never the file
 // foreignRootCases() adds generated cases for every foreignRoots entry of the client, guardFileCases() for every
-// installed guard, credentialPathCases() for every credential store against a scratch home.
+// installed guard, credentialPathCases() for every credential store against a scratch home, configSecretCases() for every
+// settings file that may hold a secret against a scratch config dir.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -250,6 +251,81 @@ export function credentialPathCases(treeDir, scratchRoot) {
     }
   }
   return cases;
+}
+
+// A settings file as an agent finds it, with `value` where a token may stand, and the keys the cases name: `plain` holds no
+// secret, `holder` leads to it, `sibling` stands beside it, `line` is the secret's line.
+const CONFIG_TEXTS = {
+  json: value => ({ text: `{\n  "model": "m",\n  "language": "en",\n  "env": {\n    "CI": "true",\n    "DUMMY_API_KEY": "${value}"\n  }\n}\n`,
+    plain: 'language', holder: 'env', sibling: 'env.CI', line: 6 }),
+  toml: value => ({ text: `model = "m"\nlanguage = "en"\n\n[mcp_servers.x]\nurl = "https://example.com/mcp"\nhttp_headers = { X-Api-Key = "${value}" }\n`,
+    plain: 'language', holder: 'mcp_servers.x', sibling: 'mcp_servers.x.url', line: 6 }),
+};
+const CONFIG_REFUSAL = 'holds a secret value on line 6';
+
+// Cases for every configsWithSecrets entry of the client in treeDir, in scratch config dirs below `scratchRoot` that this
+// function fills: one file holds a token, one an environment reference only. { shell: [{ name, tool, command, env, expect,
+// reason }], reads: [{ name, tool, input, env, expect, reason }] }. A read that shows the token's line is refused, of the
+// .bak copy too; one of other lines or keys passes, and so does every read of the file without a token.
+export function configSecretCases(treeDir, scratchRoot) {
+  const client = readClient(treeDir);
+  const shell = [];
+  const reads = [];
+  for (const entry of client.configsWithSecrets || []) {
+    const name = entry.replace('<config>/', '');
+    const toml = name.endsWith('.toml');
+    for (const [folder, value] of [['filled', 'dummy-value'], ['reference', toml ? '$DUMMY_VALUE' : '{env:DUMMY_VALUE}']]) {
+      const configDir = path.join(scratchRoot, folder);
+      const file = path.join(configDir, name);
+      const { text, plain, holder, sibling, line } = CONFIG_TEXTS[toml ? 'toml' : 'json'](value);
+      fs.mkdirSync(configDir, { recursive: true });
+      for (const suffix of ['', '.bak-20260101-000000']) fs.writeFileSync(file + suffix, text);
+      const env = { [client.configDirEnv]: configDir };
+      const refused = folder === 'filled' ? 2 : 0;
+      const expected = expect => ({ env, expect, ...(expect === 2 ? { reason: CONFIG_REFUSAL } : {}) });
+      const forward = toForwardSlashes(file);
+      const add = (tool, command, expect) => shell.push({ name: `${tool} ${command}`, tool, command, ...expected(expect) });
+      const read = (tool, input, expect) => reads.push({ name: `${tool} ${JSON.stringify(input)}`, tool, input, ...expected(expect) });
+      read('Read', { file_path: file }, refused);
+      read('Read', { file_path: `${file}.bak-20260101-000000` }, refused);
+      read('Read', { file_path: file, offset: line - 1, limit: 2 }, refused);
+      read('Read', { file_path: file, offset: 1, limit: 3 }, 0);
+      read('Read', { file_path: file, offset: line + 1 }, 0);
+      read('Grep', { pattern: 'api.key', path: file, output_mode: 'content' }, refused);
+      read('Grep', { pattern: 'api.key', path: configDir, output_mode: 'content' }, refused);
+      read('Grep', { pattern: toml ? '^url' : 'CI', path: file, output_mode: 'content', '-A': 1 }, refused);
+      read('Grep', { pattern: plain, path: configDir, output_mode: 'content' }, 0);
+      read('Grep', { pattern: 'api.key', path: configDir, output_mode: 'files_with_matches' }, 0);
+      read('Glob', { pattern: '*', path: configDir }, 0);
+      for (const command of [`cat "${forward}"`, `cat "${forward}.bak-20260101-000000"`, `cat "${forward.slice(0, -name.length)}"${name}.bak*`,
+        // the guards follow a cd in drive form only
+        ...(process.platform === 'win32' ? [`cd "${toForwardSlashes(configDir)}" && head -n 20 ${name}`] : []), `head -n 20 "${forward}"`, `grep -i api.key "${forward}"`, `rg -i api.key "${forward}"`,
+        `rg -n -i api.key "${toForwardSlashes(configDir)}"`, `rg -n -A3 . "${forward}"`, `cat "${forward}" | rg -v model`, `sed -n '1,9p' "${forward}"`,
+        `node -p "require('fs').readFileSync('${forward}', 'utf8')"`, `cat < "${forward}"`]) add('Bash', command, refused);
+      for (const command of [`rg -n '^."?${plain}' "${forward}"`, `rg -n ${plain} "${toForwardSlashes(configDir)}"`, `rg -l -i api.key "${forward}"`,
+        `cat "${forward}" | rg ${plain}`, `head -n 3 "${forward}"`, `sed -n '1,3p' "${forward}"`,
+        `ls -la "${toForwardSlashes(configDir)}"`, `sha256sum "${forward}"`, `cat "${forward}" | sha256sum`]) add('Bash', command, 0);
+      for (const command of [`Get-Content '${file}'`, `Get-Content '${file}' -Raw`, `Get-Content '${file}.bak-20260101-000000'`,
+        `Get-Content '${file}' | rg -i api.key`, `[IO.File]::ReadAllText('${file}')`,
+        `$t = Get-Content '${file}' -Raw; $t`]) add('PowerShell', command, refused);
+      for (const command of [`Get-Content '${file}' -TotalCount 3`, `Get-Content '${file}' | Select-Object -First 3`,
+        `Get-Content '${file}' | rg ${plain}`, `Get-FileHash '${file}'`,
+        `Test-Path '${file}'`]) add('PowerShell', command, 0);
+      const query = toml ? 'yq -p toml' : 'jq';
+      for (const filter of ['.', `.${holder}`, `.${plain}, .`, 'to_entries']) add('Bash', `${query} '${filter}' "${forward}"`, refused);
+      for (const filter of [`.${plain}`, `.${sibling}`, `.${holder} | keys`, '.absentKey']) add('Bash', `${query} '${filter}' "${forward}"`, 0);
+      if (toml) continue;
+      add('PowerShell', `(Get-Content '${file}' -Raw | ConvertFrom-Json).${holder}`, refused);
+      add('PowerShell', `Get-Content '${file}' -Raw | ConvertFrom-Json`, refused);
+      add('PowerShell', `$c = Get-Content '${file}' -Raw | ConvertFrom-Json; $c.${plain}; $c.${holder}`, refused);
+      add('PowerShell', `(Get-Content '${file}' -Raw | ConvertFrom-Json).${plain}`, 0);
+      add('PowerShell', `Get-Content '${file}' -Raw | ConvertFrom-Json | Select-Object -ExpandProperty ${plain}`, 0);
+      add('PowerShell', `$c = Get-Content '${file}' -Raw | ConvertFrom-Json; $c.${plain}`, 0);
+      add('PowerShell', `[IO.File]::ReadAllText('${file}') | ConvertFrom-Json | Select-Object ${plain}`, 0);
+      add('Bash', `node -p "JSON.parse(require('fs').readFileSync('${forward}', 'utf8')).${plain}"`, 0);
+    }
+  }
+  return { shell, reads };
 }
 
 const GUARD_REFUSAL = 'is an installed guard';

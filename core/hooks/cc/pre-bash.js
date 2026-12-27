@@ -409,6 +409,8 @@ const DOTNET_FILE_READ = /\[\s*(?:system\.)?io\.(?:file|fileinfo|streamreader|fi
 // ([IO.StreamReader]'.env').ReadToEnd() and New-Object System.IO.StreamReader('.env') open the file as well
 const DOTNET_FILE_CAST = /\[\s*(?:system\.)?io\.(?:fileinfo|streamreader|filestream|binaryreader)\s*\]\s*(['"])([^'"]*)\1/gi;
 const DOTNET_FILE_NEW_OBJECT = /new-object\s+(?:-typename\s+)?(?:system\.)?io\.(?:streamreader|filestream|fileinfo|binaryreader)\b[^;|\n]*?(['"])([^'"]*)\1/gi;
+// the .NET calls among them that move or copy a file and print nothing
+const DOTNET_FILE_TRANSFER = /::\s*(?:copy|move|replace)/i;
 // An interpreter's read call with a quoted path as its first argument, and the quoted mode after it (open('.env', 'w')).
 const CODE_READ_CALL = /\b(?:open|openSync|fopen|file|read|readFile|readFileSync|readTextFile|readTextFileSync|readlines|createReadStream|read_text|read_bytes|file_get_contents|loadEnvFile|dotenv_values|load_dotenv)\s*\(\s*(?:(?:file|path|filename|dotenv_path)\s*=\s*)?[rRbBuU]{0,2}(['"`])([^'"`]+)\1(?:\s*,\s*(?:mode\s*=\s*)?(['"`])([^'"`]*)\3)?/g;
 // Path('.env').read_text() and .open()
@@ -3727,7 +3729,10 @@ function secretReadCandidates(name, args) {
 function checkPowershellSecretReads(text, context) {
   for (const match of text.matchAll(PROVIDER_PATH_WORD)) refuseSecretWord(match[1], context);
   for (const pattern of [DOTNET_FILE_READ, DOTNET_FILE_CAST, DOTNET_FILE_NEW_OBJECT]) {
-    for (const match of text.matchAll(pattern)) refuseSecretWord(match[2], context);
+    for (const match of text.matchAll(pattern)) {
+      refuseSecretWord(match[2], context);
+      if (!DOTNET_FILE_TRANSFER.test(match[0])) refuseConfigWord(match[2], context, lib.secrets.keysShown(text.replace(match[0], ' ')));
+    }
   }
 }
 
@@ -3742,9 +3747,14 @@ function checkInterpreterSecretReads(name, args, command, context) {
     if (CODE_DEFAULT_ENV_READ.test(code)) secretReadBlocked();
     for (const match of code.matchAll(CODE_READ_CALL)) {
       const writes = match[4] !== undefined && CODE_WRITE_MODE.test(match[4]);
-      if (!writes) refuseSecretWord(match[2], context);
+      if (writes) continue;
+      refuseSecretWord(match[2], context);
+      refuseConfigWord(match[2], context, lib.secrets.keysShown(code.replace(match[0], ' ')));
     }
-    for (const match of code.matchAll(CODE_PATH_READ)) refuseSecretWord(match[2], context);
+    for (const match of code.matchAll(CODE_PATH_READ)) {
+      refuseSecretWord(match[2], context);
+      refuseConfigWord(match[2], context, lib.secrets.keysShown(code.replace(match[0], ' ')));
+    }
   }
 }
 
@@ -3905,8 +3915,9 @@ function rgShortGroupSelection(group, nextWord, flags) {
   return 0;
 }
 
-// The rg listings checkSecretFilesSearched already found free of secret files (folder and arguments), for this run.
-const searchesListed = new Set();
+// The rg listings checkSecretFilesSearched already found free of secret files (folder and arguments), for this run, with
+// the client's settings files each lists.
+const searchesListed = new Map();
 
 // rg reads every file below its folders that its flags choose (rg -uu reads an ignored .env, rg BEGIN keys reads a
 // plain id_ed25519): rg --files with the same flags lists them, and a secret file among them refuses the search, as the
@@ -3939,8 +3950,13 @@ function checkSecretFilesSearchedIn(directory, args, roots) {
   if (listingArgs === null) return;
   // the same search twice in one command line is listed once
   const key = JSON.stringify([directory, listingArgs]);
-  if (searchesListed.has(key)) return;
-  searchesListed.add(key);
+  const refuseShown = files => files.forEach(file => refuseConfigSecret(file, directory, searchShows('rg', args)));
+  if (searchesListed.has(key)) {
+    refuseShown(searchesListed.get(key));
+    return;
+  }
+  const configFiles = [];
+  searchesListed.set(key, configFiles);
   const timeout = Math.min(SEARCH_LISTING_MAX_MS, lib.remainingMs() - SEARCH_LISTING_RESERVE_MS);
   const result = lib.run('rg', listingArgs, { cwd: directory, timeout });
   // no rg: the search does not run either
@@ -3952,10 +3968,145 @@ function checkSecretFilesSearchedIn(directory, args, roots) {
   let scanned = 0;
   for (const line of result.stdout.split(/\r?\n/)) {
     if (++scanned % SEARCH_LISTING_CHECK_INTERVAL === 0) stopWhenOutOfTime();
+    if (line !== '' && lib.secrets.configFileOf(line, directory) !== null) configFiles.push(line);
     if (line === '' || !lib.secrets.isSecretPath(line, directory)) continue;
     stop(`never read secrets from the shell: ${line} is a secret file this search would read`,
       `${lib.secrets.secretHint(line, directory)}, or a folder or -g glob that leaves it out`);
   }
+  refuseShown(configFiles);
+}
+
+// --- The client's own settings files (client.json configsWithSecrets): readable, but for the secrets they hold ---
+
+// Commands that print a file's text, whole or in part (rg with a path: checkSecretFilesSearchedIn).
+const CONFIG_TEXT_READERS = new Set(['cat', 'head', 'tail', 'less', 'more', 'bat', 'type', 'get-content', 'gc', 'nl', 'tac',
+  'strings', 'od', 'xxd', 'hexdump', 'base64', 'sort', 'uniq', 'cut', 'tr', 'diff', 'difft', 'compare-object', 'sed', 'awk',
+  'gawk', 'grep', 'egrep', 'fgrep', 'jq', 'yq']);
+// Commands that print none of the text a pipe hands them.
+const TEXT_SINKS = new Set(['wc', 'measure-object', 'measure', 'sha256sum', 'sha1sum', 'md5sum', 'test-json', 'out-null']);
+const FIRST_LINES_PARAMETERS = { 'get-content': ['-totalcount', '-head', '-first'], 'select-object': ['-first'] };
+const HEAD_DEFAULT_LINES = 10;
+
+function refuseConfigSecret(file, directory, isShown) {
+  const rule = lib.secrets.configSecretsShown(file, directory, isShown);
+  if (rule) stop(`never read secrets from the shell: ${rule}`, "name one key that holds no secret (jq '.<key>' <file>, rg -n '<key>' <file>)");
+}
+
+// refuseConfigSecret for a word, in every folder it may be relative to; a glob (settings.json.bak-*) by the files it matches.
+function refuseConfigWord(word, context, isShown) {
+  const value = secretCandidateOf(word);
+  if (!value) return;
+  for (const directory of secretDirectories(context)) {
+    if (!/[*?[]/.test(path.basename(value))) {
+      refuseConfigSecret(value, directory, isShown);
+      continue;
+    }
+    const folder = path.resolve(directory || '.', foreign.expandWord(path.dirname(value)) || path.dirname(value));
+    let entries = [];
+    try {
+      entries = fs.readdirSync(folder);
+    } catch {
+      // no such folder: the command reads nothing there
+    }
+    entries.filter(entry => lib.secrets.globMatches(path.basename(value), entry))
+      .forEach(entry => refuseConfigSecret(path.join(folder, entry), undefined, isShown));
+  }
+}
+
+// Which secrets an rg or grep shows (an isShown of secrets.js): those on the lines its patterns match and in their
+// context; none when it prints only names or counts; undefined (all) for a form that is not read (-v, a pattern file).
+function searchShows(name, args) {
+  const valueFlags = name === 'rg' ? RG_VALUE_FLAGS : GREP_VALUE_FLAGS;
+  const letterFlags = new Set([...valueFlags, '-e']);
+  const patterns = [];
+  let context = 0;
+  for (let index = 0; index < args.length && args[index] !== '--'; index++) {
+    const arg = args[index];
+    if (/^--(?:files|files-with-matches|files-without-match|count|count-matches|quiet|silent)$/.test(arg)) return () => false;
+    if (/^--(?:invert-match|multiline|null-data|file|passthru)(?:=|$)/.test(arg)) return undefined;
+    const long = /^--(regexp|context|after-context|before-context)(?:=([\s\S]*))?$/.exec(arg);
+    const letter = firstValueLetter(arg, letterFlags);
+    const switches = /^-[^-]/.test(arg) ? arg.slice(1).split(letter || /$/)[0] : '';
+    if (/[lcq]/.test(switches)) return () => false;
+    if (/[vUz]/.test(switches) || letter === 'f') return undefined;
+    if (!long && !letter) continue;
+    const glued = long ? long[2] : arg.slice(arg.indexOf(letter, 1) + 1);
+    const value = glued || args[++index] || '';
+    if (long ? long[1] === 'regexp' : letter === 'e') patterns.push(value);
+    else if (long || 'ABC'.includes(letter)) context = Math.max(context, Number(value) || 0);
+  }
+  if (patterns.length === 0) patterns.push(...positionals(args, valueFlags, new Set(), true).slice(0, 1));
+  return patterns.length > 0 ? lib.secrets.matchesShown(patterns, context) : undefined;
+}
+
+// The number of first lines head, Get-Content -TotalCount and Select-Object -First print; null for another form.
+function firstLinesOf(name, args) {
+  if (name === 'head') {
+    if (args.some(arg => /^(?:-c|--bytes)/.test(arg))) return null;
+    const count = /(?:^|\s)-(?:n\s*|-lines[=\s])?(\d+)(?=\s|$)/.exec(args.join(' '));
+    return count ? Number(count[1]) : HEAD_DEFAULT_LINES;
+  }
+  const parameters = FIRST_LINES_PARAMETERS[{ gc: 'get-content', select: 'select-object' }[name] || name] || [];
+  const at = args.findIndex(arg => arg.length > 2 && parameters.some(parameter => psParameterPrefix(arg, parameter)));
+  return at >= 0 && Number(args[at + 1]) > 0 ? Number(args[at + 1]) : null;
+}
+
+// Which secrets one command shows of the text it reads or is handed; undefined for one that shows it all.
+function readerShows(name, args) {
+  if (TEXT_SINKS.has(name)) return () => false;
+  if (['rg', 'grep', 'egrep', 'fgrep'].includes(name)) return searchShows(name, args);
+  if (name === 'jq' || name === 'yq') {
+    if (args.some(arg => /^(?:-f|--from-file)/.test(arg))) return undefined;
+    return lib.secrets.keysShown(args.filter(arg => !arg.startsWith('-') && lib.secrets.configFileOf(arg) === null).join(' '), true);
+  }
+  // sed -n '10,20p'
+  const range = name === 'sed' && args[0] === '-n' ? /^(\d+)(?:,(\d+))?p$/.exec(args[1] || '') : null;
+  if (range) return lib.secrets.linesShown(Number(range[1]), Number(range[2] || range[1]) - Number(range[1]));
+  const count = firstLinesOf(name, args);
+  return count === null ? undefined : lib.secrets.linesShown(1, count);
+}
+
+// The words after a command in its statement: what (Get-Content x | ConvertFrom-Json).model or | ConvertFrom-Json |
+// Select-Object model picks.
+function laterWords(command) {
+  const later = [];
+  for (let current = command; current.next && !MEMBER_READ_ENDS.has(current.after); current = current.next) {
+    later.push(...current.next.words.map(token => token.value));
+  }
+  return later.join(' ');
+}
+
+// The checks each secret must pass to be shown by a reader of a settings file: the reader's own, those of the commands its
+// text is piped to, and for $x = <reader> what the command line then does with $x.
+function configTextChecks(command, name, args, words, start, context) {
+  const checks = [readerShows(name, args)].filter(Boolean);
+  for (let current = command; PIPE_LINKS.has(current.after) && current.next; current = current.next) {
+    const nextWords = current.next.words.map(token => token.value);
+    const nextStart = commandStart(nextWords, null, context.dialect);
+    const nextName = commandName(nextWords[nextStart] || '');
+    // parsed text that is not kept in a variable shows the keys the rest of the statement names
+    if (nextName === 'convertfrom-json' && !assignsOutput(words, start, context.dialect)) checks.push(lib.secrets.keysShown(laterWords(current.next)));
+    // a line number counts only in the whole text
+    const countsLines = firstLinesOf(nextName, nextWords.slice(nextStart + 1)) !== null || nextName === 'sed';
+    const check = countsLines && checks.length > 0 ? undefined : readerShows(nextName, nextWords.slice(nextStart + 1));
+    if (check) checks.push(check);
+  }
+  if (assignsOutput(words, start, context.dialect)) {
+    const uses = [...context.raw.matchAll(new RegExp(`${words[0].replace(/[^\w]/g, '\\$&')}(?!\\w)(?!\\s*=)([^;\\n]*)`, 'gi'))];
+    const useChecks = uses.map(use => lib.secrets.keysShown(use[1]));
+    checks.push((secret, config) => useChecks.some(check => check(secret, config)));
+  }
+  return checks;
+}
+
+// Refuses a reader of the client's settings file when what it prints holds one of the file's secrets.
+function checkConfigSecretReads(command, name, args, words, start, context) {
+  if (!lib.client.configsWithSecrets || !CONFIG_TEXT_READERS.has(name)) return;
+  const checks = configTextChecks(command, name, args, words, start, context);
+  const isShown = (secret, config) => checks.every(check => check(secret, config));
+  // PowerShell's a.txt,b.txt is a list
+  [...secretReadCandidates(name, args), ...command.inputs].flatMap(word => (word || '').split(','))
+    .forEach(word => refuseConfigWord(word, context, isShown));
 }
 
 // `word`, when known, is the word that names the secret file: a credential store's own replacement (its client.json
@@ -8533,6 +8684,7 @@ function analyzeCommandWords(command, runsAsScript, context, depth, dotSources) 
     checkSecretNamesHandedOn(command, name, args, words, start, context);
     checkInterpreterSecretReads(name, args, command, context);
     if (name === 'rg') checkSecretFilesSearched(command, args, context);
+    checkConfigSecretReads(command, name, args, words, start, context);
     // computed names and words hide what runs ($g push, git $c, git $('push')); an alias renames an ask command.
     // PowerShell runs a computed name only after & (checkComputedCalls reads the text for the other forms):
     // foreach ($r in $x) and if ($c -eq 'push') start with a variable and run nothing.

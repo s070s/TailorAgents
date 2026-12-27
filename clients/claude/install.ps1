@@ -328,12 +328,12 @@ function Add-MissingSecretStep($Incoming, $Live) {
     $environment = if ($Live -is [System.Collections.IDictionary] -and $Live.Contains('env')) { $Live['env'] } else { $null }
     foreach ($name in @($meta['secretEnvKeys'] | Where-Object { $_ })) {
         if (Test-EnvValueSet $name $environment) { continue }
-        $ManualSteps.Add("set the env value `"$name`" (settings.json env, or a user environment variable); sync.ps1 keeps secret values out of the repo")
+        $ManualSteps.Add("set the env value `"$name`" as a user environment variable (or in settings.json env, where it is stored in plain text); sync.ps1 keeps secret values out of the repo")
     }
     foreach ($dottedPath in @($(if ($meta.Contains('secretSettingKeys')) { $meta['secretSettingKeys'] }) | Where-Object { $_ })) {
         if (Test-SettingPathSet $Live $dottedPath) { continue }
         Clear-IncompleteSetting $Incoming $dottedPath
-        $ManualSteps.Add("set `"$dottedPath`" in settings.json on this PC; sync.ps1 keeps secret values out of the repo")
+        $ManualSteps.Add("set `"$dottedPath`" in settings.json on this PC (best with the secret in a user environment variable it names); sync.ps1 keeps secret values out of the repo")
     }
 }
 

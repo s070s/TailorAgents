@@ -14,7 +14,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { credentialPathCases, fillPlaceholders, foreignRootCases, guardFileCases, loadCases, placeholderValues, toGitBashPath } from '../core/pre-bash-cases.mjs';
+import { configSecretCases, credentialPathCases, fillPlaceholders, foreignRootCases, guardFileCases, loadCases, placeholderValues, toGitBashPath } from '../core/pre-bash-cases.mjs';
 import { REPO_DIR, ALL_CLIENTS, BASH_CLIENTS, describeEachClient, hookEnvironment, makeScratchTemp, SCRATCH_BASE } from '../support/rendered-clients.mjs';
 
 const DEFAULT_CWD = REPO_DIR.replace(/\\/g, '/');
@@ -222,6 +222,12 @@ describeEachClient(BASH_CLIENTS, target => {
       fs.mkdirSync(path.dirname(testCase.file), { recursive: true });
       fs.writeFileSync(testCase.file, '{}\n');
       test(`credential store: ${testCase.name} -> ${testCase.expect}`, () => withHarness(async harness => {
+        harness.checkResult(await harness.runHookAsync(testCase.command, { tool: testCase.tool, env: testCase.env }), testCase.expect, testCase.reason);
+      }));
+    }
+
+    for (const testCase of configSecretCases(TREE_DIR, makeScratchTemp('pre-bash-configs')).shell) {
+      test(`settings file: ${testCase.name} -> ${testCase.expect}`, () => withHarness(async harness => {
         harness.checkResult(await harness.runHookAsync(testCase.command, { tool: testCase.tool, env: testCase.env }), testCase.expect, testCase.reason);
       }));
     }

@@ -6,7 +6,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { credentialPathCases, readClient } from '../core/pre-bash-cases.mjs';
+import { configSecretCases, credentialPathCases, readClient } from '../core/pre-bash-cases.mjs';
 import { REPO_DIR, ALL_CLIENTS, describeEachClient, hookEnvironment, makeScratchTemp } from '../support/rendered-clients.mjs';
 
 // The first PATH folder holding the command (rg), or null.
@@ -324,6 +324,17 @@ describeEachClient(ALL_CLIENTS, target => {
       const result = runHook('Grep', { pattern: 'x', path: path.dirname(file) }, REPO_DIR, env);
       assert.equal(result.status, 2, result.stderr || '(no stderr)');
       assert.match(result.stderr, /is a secret file this search would read/);
+    });
+  }
+
+  // This client's settings files that may hold a secret (client.json configsWithSecrets): only a read that shows the
+  // secret's line is refused.
+  for (const testCase of configSecretCases(TREE_DIR, makeScratchTemp('pre-read-configs')).reads) {
+    const skip = testCase.tool === 'Grep' && !lookupOnPath('rg') ? 'rg is not installed (toolkit essential)' : false;
+    test(`settings file: ${testCase.name} -> ${testCase.expect}`, { skip }, () => {
+      const result = runHook(testCase.tool, testCase.input, REPO_DIR, testCase.env);
+      assert.equal(result.status, testCase.expect, result.stderr || '(no stderr)');
+      if (testCase.expect === 2) assert.match(result.stderr, new RegExp(`${testCase.reason}\\. Use: `));
     });
   }
 

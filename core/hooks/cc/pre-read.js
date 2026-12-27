@@ -3,9 +3,10 @@
 // input as it is) and for MCP tools (Claude's matcher ^mcp__; the adapters also send the tools they do not know):
 // refuses a read of another agent client's folders and files (client.json foreignRoots), so their
 // settings, sign-ins and sessions stay unread, as pre-bash refuses cat and Get-Content of them, and a read of a secret
-// file (secrets.js: .env, *.pem, id_rsa, ...) in any folder, except by a tool that only lists names. Every text of the
-// input, in arrays and nested objects too, is checked as a path (relative ones against the tool's path field and the
-// working directory) and as a folder the tool may search recursively; a search's pattern is text.
+// file (secrets.js: .env, *.pem, id_rsa, ...) in any folder, except by a tool that only lists names, and of the lines of
+// this client's settings files that hold a secret. Every text of the input, in arrays and nested objects too, is checked
+// as a path (relative ones against the tool's path field and the working directory) and as a folder the tool may search
+// recursively; a search's pattern is text.
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
@@ -63,6 +64,10 @@ const PATH_FIELD = /path|file|dir|folder|cwd|root|uri|location|source|target|des
 const REPOSITORY_FIELDS = ['owner', 'repo'];
 const LOCAL_ROOTED = /^(?:[a-z]:|~|\$|%)/i;
 const GREP_TOOL = 'grep';
+const READ_TOOL = 'read';
+// Grep's output modes that print no matched line, and its fields for the lines shown around one
+const GREP_NAME_MODES = new Set(['files_with_matches', 'count']);
+const GREP_CONTEXT_FIELDS = ['-A', '-B', '-C', 'context'];
 // more texts than this in one input (counted once each) are refused unchecked; checking stops when less than
 // MIN_REMAINING_MS is left, so a large input is checked as far as the time allows and refused, not let through
 const MAX_INPUT_TEXTS = 5000;
@@ -303,6 +308,26 @@ function listedFiles(run, type) {
   return run.cwd ? listed.map(line => path.resolve(run.cwd, line)) : listed;
 }
 
+// Whether a read of a settings file that holds a secret shows it (secrets.js configSecretsShown): the Read tool's offset
+// and limit, else the whole file.
+function readShows(toolName, { offset, limit }) {
+  if (toolName !== READ_TOOL || (offset === undefined && limit === undefined)) return undefined;
+  const count = Number(limit);
+  return lib.secrets.linesShown(Number(offset) || 0, count > 0 ? count : Infinity);
+}
+
+// The same for a Grep: the lines its pattern matches and their context.
+function grepShows(toolInput) {
+  if (GREP_NAME_MODES.has(toolInput.output_mode)) return () => false;
+  if (typeof toolInput.pattern !== 'string' || toolInput.multiline === true) return undefined;
+  return lib.secrets.matchesShown([toolInput.pattern], Math.max(0, ...GREP_CONTEXT_FIELDS.map(name => Number(toolInput[name]) || 0)));
+}
+
+function refuseConfigSecret(filePath, cwd, isShown) {
+  const rule = lib.secrets.configSecretsShown(filePath, cwd, isShown);
+  if (rule) stop(rule, 'Read other lines of it (offset and limit), or search it for one key that holds no secret');
+}
+
 // The secret files (secrets.js) a Grep of `folders` reads: rg lists the files the search covers as Grep runs it (hidden
 // files included, the ignore files honoured, its glob and type applied; a glob overrides the ignore files), and the
 // secret ones are picked out. A git-ignored .env is thus no reason to refuse; an unignored one, or *.toml reaching an
@@ -323,7 +348,10 @@ function secretFilesSearched(folders, names, toolInput, cwd) {
     if (!Array.isArray(listed)) return listed;
     const secretFiles = listed.filter(file => lib.secrets.isSecretPath(file));
     if (secretFiles.length > 0) return secretFiles;
-    if (cacheKey) keepCleanListing(cacheKey, folder, listed, startMs);
+    // a settings file among them is judged by its text and the pattern, so its listing is not kept as clean
+    const configFiles = listed.filter(file => lib.secrets.configFileOf(file) !== null);
+    configFiles.forEach(file => refuseConfigSecret(file, undefined, grepShows(toolInput)));
+    if (cacheKey && configFiles.length === 0) keepCleanListing(cacheKey, folder, listed, startMs);
   }
   return [];
 }
@@ -470,6 +498,7 @@ lib.main(HOOK, input => {
     // a file: URL is checked as written and as a browser decodes it (%2Eclient is .client)
     for (const form of [value, decodedFileUrl(value)].filter(Boolean)) {
       if (checksName && lib.secrets.mayNameSecret(form, cwd)) stop(`${shownText(form)} is a secret file`, lib.secrets.secretHint(form, cwd));
+      if (checksName && !isGrep) refuseConfigSecret(form, cwd, readShows(toolName, toolInput));
       const refusal = refusalOf(form, field === FOLDER_LIST_FIELD ? directories : patternDirectories, search, checks);
       if (refusal) stop(refusal, foreign.ownCopyHint());
     }

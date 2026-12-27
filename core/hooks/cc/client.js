@@ -65,6 +65,10 @@ const PROCESS_NAME_ENTRY = /^[\w.-]+$/;
 // part; use, when given, is what to run instead (the refusal's Use: text)
 const CREDENTIAL_PATH_ENTRY = /^(<config>|~|\$[A-Za-z_][A-Za-z0-9_]*)(\/(?!\.\.?(\/|$))[^\\/]+)+$/;
 
+// configsWithSecrets (optional): this client's own settings files (paths as in credentialPaths) that an agent reads for
+// ordinary work but that may hold a token (an MCP server's header, an env value). The guards refuse a read of one, or
+// of a .bak copy of it, only when the lines it shows hold a filled secret (secrets.js configSecretsShown).
+
 // tempName becomes a folder name under the OS temp folder: no path separators, no . or ..
 const TEMP_NAME = /^[A-Za-z0-9_-][A-Za-z0-9._-]*$/;
 
@@ -182,6 +186,7 @@ function invalidInnerFields(client) {
   invalid.push(...invalidOptionalList(client, 'clientProcessNames', item => PROCESS_NAME_ENTRY.test(item)));
   invalid.push(...invalidNativeGitStatus(client.nativeGitStatus));
   invalid.push(...invalidCredentialPaths(client.credentialPaths));
+  invalid.push(...invalidOptionalList(client, 'configsWithSecrets', item => CREDENTIAL_PATH_ENTRY.test(item)));
   return invalid;
 }
 
