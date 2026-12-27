@@ -21,10 +21,11 @@ Codex configs when their set-up goes (they become the PC's own).
 A file or config value the PC changed since the install stays and is listed; a prompt (or -RemoveChanged) takes it too.
 Before a changed file, a config holding changed values or a *.bak-* file goes, it is copied into
 %USERPROFILE%\TailorAgents-backup\<timestamp>\<client>\, and the run prints that folder at the end.
-Everything removed goes to the Recycle Bin, a rewritten config file's old version too. A client that is running is left
-alone (close it first). A tool something still needs (Git, Node, mise, PowerShell 7, a tool another tool needs) is
-refused, naming who needs it. At the end every client is checked: its config still reads, names no removed file, and
-its command still starts. -DryRun lists what would go and writes nothing.
+Files and folders go to the Recycle Bin, a rewritten config file's old version too; programs, tools and plugins that
+winget, npm, mise, PowerShell or Claude Code uninstall do not, and come back only with a new install. A client that is
+running is left alone (close it first). A tool something still needs (Git, Node, mise, PowerShell 7, a tool another
+tool needs) is refused, naming who needs it. At the end every client is checked: its config still reads, names no
+removed file, and its command still starts. -DryRun lists what would go and writes nothing.
 .EXAMPLE
 pwsh -NoProfile -ExecutionPolicy Bypass -File .\uninstall.ps1 -Clients codex -Parts setup,backups,temp -DryRun
 .EXAMPLE
@@ -721,7 +722,7 @@ try {
     }
     $anything = @($chosenPlans | Where-Object { $_.chosen.Count -gt 0 }).Count -gt 0 -or $toolPlan.going.Count -gt 0
     if (-not $anything) { Write-Output 'nothing to remove' }
-    elseif (-not $DryRun -and $null -eq $requestedParts -and -not (Read-YesNo 'Go ahead (everything removed goes to the Recycle Bin)?')) { Write-Output 'stopped: nothing was removed'; $anything = $false }
+    elseif (-not $DryRun -and $null -eq $requestedParts -and -not (Read-YesNo 'Go ahead? Files and folders go to the Recycle Bin; programs, tools and plugins are uninstalled and come back only with a new install')) { Write-Output 'stopped: nothing was removed'; $anything = $false }
 
     if ($anything) {
         if (@($chosenPlans | Where-Object { 'setup' -in $_.chosen }).Count -gt 0) { $script:PcProfile = Get-PcProfile }
@@ -808,5 +809,5 @@ if ($script:BackedUpCount -gt 0) {
 Write-Output '--- steps only you can do'
 # a step a second config pass added again is printed once
 foreach ($step in @($ManualSteps | Select-Object -Unique)) { Write-Output "- $step" }
-Write-Output '- restart each client whose set-up or tools changed, so it loads what is left; anything removed is in the Recycle Bin'
+Write-Output '- restart each client whose set-up or tools changed, so it loads what is left; removed files and folders are in the Recycle Bin, uninstalled programs, tools and plugins are not in it (they come back only with a new install)'
 if ($Issues.Count -gt 0) { exit 1 }

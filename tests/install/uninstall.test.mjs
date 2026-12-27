@@ -283,6 +283,18 @@ test('a config the uninstall cannot read keeps the set-up files it names, and th
   assert.deepEqual(Object.keys(readJson(layout.clientsFile).clients), ['claude'], 'still listed');
 });
 
+// winget, npm, mise and Claude Code delete what they uninstall for good; only files and folders go to the Recycle Bin.
+test('no text of the uninstall promises the Recycle Bin for programs, tools and plugins', () => {
+  const script = readText(UNINSTALL);
+  const manual = readText(path.join(REPO_DIR, 'docs', 'MANUAL.md'));
+  for (const [name, text] of [['uninstall.ps1', script], ['docs/MANUAL.md', manual]]) {
+    assert.doesNotMatch(text, /(everything|anything) removed (goes to|is in) the \**Recycle Bin/i, name);
+  }
+  const question = /Read-YesNo '(Go ahead[^']*)'/.exec(script)[1];
+  assert.match(question, /Files and folders go to the Recycle Bin/);
+  assert.match(question, /programs, tools and plugins .* only with a new install/);
+});
+
 test('uninstall -DryRun lists what would go and writes nothing; a winget program is a dry-run line', { skip: noPwsh }, () => {
   const layout = newLayout('dry');
   install(layout, 'claude,opencode');
@@ -296,6 +308,7 @@ test('uninstall -DryRun lists what would go and writes nothing; a winget program
   assert.match(result.output, /--- check\r?\nskipped in a dry run: nothing changed/);
   assert.match(result.output, /dry-run: winget uninstall -e --id Anthropic\.Claude /);
   assert.match(result.output, /dry-run: winget uninstall -e --id Anomaly\.OpenCode\.Desktop /);
+  assert.match(result.output, /uninstalled programs, tools and plugins are not in it/);
   assert.deepEqual(installedHashes(layout), before);
   assert.deepEqual(fileHashes(layout.temp), tempBefore);
   assert.equal(trashCount(layout), 0);
