@@ -36,10 +36,11 @@ class Refusal extends Error {
   }
 }
 
-// Lines with their own ending: [{ text, eol }]; the last line has eol '' when the file does not end with a newline.
+// Lines with their own ending: [{ text, eol }]. Every character belongs to a line: a lone CR (progress output, a doubled
+// CR CR LF line end) is part of its text. The last line has eol '' when the file does not end with a newline.
 function splitLines(text) {
   const lines = [];
-  for (const match of text.matchAll(/([^\r\n]*)(\r\n|\n|$)/g)) {
+  for (const match of text.matchAll(/([^\n]*?)(\r?\n|$)/g)) {
     if (match[0] === '' && match.index >= text.length) break;
     lines.push({ text: match[1], eol: match[2] });
   }
@@ -126,7 +127,10 @@ function resolveFile(file, theirsFirst) {
   const hasBom = text.startsWith(BOM);
   const body = hasBom ? text.slice(BOM.length) : text;
   const fileEol = body.includes('\r\n') ? '\r\n' : '\n';
-  const { lines, resolved } = resolveLines(splitLines(body), fileEol, theirsFirst);
+  const bodyLines = splitLines(body);
+  // a line the split lost would be deleted from the file without a word
+  if (bodyLines.map(line => line.text + line.eol).join('') !== body) throw new Refusal('the lines of the file could not be read without a loss');
+  const { lines, resolved } = resolveLines(bodyLines, fileEol, theirsFirst);
   // markers of another size (conflict-marker-size) or a file git did not mark: nothing was resolved
   if (resolved === 0) throw new Refusal('no conflict block with 7-character markers found');
   const resolvedText = (hasBom ? BOM : '') + lines.map(line => line.text + line.eol).join('');

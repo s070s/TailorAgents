@@ -64,6 +64,16 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.equal(bytes.toString('utf8').replace(/\r\n/g, '').includes('\n'), false, 'no bare LF was introduced');
   });
 
+  // R4-G1SCLAND-01
+  test('lone carriage returns before, inside and after a block stay as they are', () => {
+    const before = 'keep me\r\r\nprogress 1\rprogress 2\n\r\n';
+    const content = `${before}${block({ base: ['last'], ours: ['last', 'a 1\ra 2'], theirs: ['last', 'b 1\r'] })}tail\rend\r`;
+    const file = writeFile('lone-cr.txt', content);
+    const result = run([file]);
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(fs.readFileSync(file, 'utf8'), `${before}last\na 1\ra 2\n\nb 1\r\ntail\rend\r`);
+  });
+
   test('several blocks in one file: each is resolved and the count is printed', () => {
     const content = `a\n${block({ ours: ['o1'], theirs: ['t1'] })}b\n${block({ ours: ['o2'], theirs: ['t2'] })}c\n`;
     const file = writeFile('several.txt', content);
