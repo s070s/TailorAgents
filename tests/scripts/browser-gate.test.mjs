@@ -82,9 +82,32 @@ describeEachClient(ALL_CLIENTS, target => {
       timeout: RUN_TIMEOUT_MS,
       env: { ...process.env, TEMP: scriptTemp, TMP: scriptTemp, ...env },
     });
+    // lines of failures and page errors, then the JSON summary as the last line
     const lines = run.stdout.trim().split(/\r?\n/).filter(Boolean);
-    assert.equal(lines.length, 1, `expected one stdout line, got: ${run.stdout} / stderr: ${run.stderr}`);
-    return { status: run.status, json: JSON.parse(lines[0]), stderr: run.stderr };
+    const last = lines.pop() ?? '';
+    assert.match(last, /^\{.*\}$/, `expected a JSON summary as the last line, got: ${run.stdout} / stderr: ${run.stderr}`);
+    const linesOf = label => lines.filter(line => line.startsWith(label)).map(line => line.slice(label.length));
+    return { status: run.status, json: JSON.parse(last), failures: linesOf('failed: '), pageErrors: linesOf('page error: '), lines };
+  }
+
+  // A stand-in playwright-core (with its headless shell folder) whose page evaluates in the gate's own process, so a test
+  // of the gate's logic needs no browser: loadPage(emit) is what page.goto runs, emit(message) is an uncaught page error.
+  function fakePlaywright(coreDir, loadPage = () => {}) {
+    fs.mkdirSync(path.join(coreDir, '.local-browsers', 'chromium_headless_shell-1'), { recursive: true });
+    fs.writeFileSync(path.join(coreDir, 'package.json'), JSON.stringify({ name: 'playwright-core', version: '1.0.0', main: 'index.js' }));
+    fs.writeFileSync(path.join(coreDir, 'browsers.json'), JSON.stringify({ browsers: [{ name: 'chromium-headless-shell', revision: '1' }] }));
+    fs.writeFileSync(path.join(coreDir, 'index.js'), `const listeners = {};
+      const emit = message => listeners.pageerror(new Error(message));
+      const page = {
+        on: (name, listener) => { listeners[name] = listener; },
+        goto: async () => (${loadPage})(emit),
+        evaluate: async expression => (0, eval)(expression),
+      };
+      const context = { newPage: async () => page };
+      const server = { wsEndpoint: () => '', close: async () => {} };
+      exports.chromium = { launchServer: async () => server, connect: async () => ({ newContext: async () => context }) };
+    `);
+    return { PLAYWRIGHT_CORE_DIR: coreDir, PLAYWRIGHT_CORE: '', PLAYWRIGHT_BROWSERS_PATH: path.join(coreDir, '.local-browsers') };
   }
 
   // Count of browser processes whose command line mentions this test's folder.
@@ -107,35 +130,37 @@ describeEachClient(ALL_CLIENTS, target => {
 
   browserTest('all pass: one JSON summary, exit 0, a dialog on the page is accepted', () => {
     const url = writePage('pass.html', PASSING_PAGE);
-    const { status, json } = gate(['--url', url, '--ready', 'window.READY === true', '--run', 'window.runTests()']);
+    const { status, json, lines } = gate(['--url', url, '--ready', 'window.READY === true', '--run', 'window.runTests()']);
     assert.equal(status, 0, JSON.stringify(json));
     assert.equal(json.ok, true);
     assert.equal(json.total, 2);
     assert.equal(json.pass, 2);
-    assert.deepEqual(json.failures, []);
+    assert.equal(json.failureCount, 0);
     assert.equal(json.pageErrorCount, 0);
+    assert.deepEqual(lines, []);
   });
 
   fullBrowserTest('a failing test: exit 1 with the failing name and detail', () => {
     const url = writePage('fail.html', `<script>
     window.runTests = () => [{ name: 'good', pass: true }, { name: 'bad one', pass: false, detail: 'expected 3 got 4' }];
   </script>`);
-    const { status, json } = gate(['--url', url, '--ready', 'true', '--run', 'window.runTests()']);
+    const { status, json, failures } = gate(['--url', url, '--ready', 'true', '--run', 'window.runTests()']);
     assert.equal(status, FAILED_EXIT_CODE);
     assert.equal(json.ok, false);
     assert.equal(json.total, 2);
     assert.equal(json.pass, 1);
-    assert.deepEqual(json.failures, [{ name: 'bad one', detail: 'expected 3 got 4' }]);
+    assert.equal(json.failureCount, 1);
+    assert.deepEqual(failures, ['bad one: expected 3 got 4']);
   });
 
   fullBrowserTest('a truthy pass that is not true (a string, a number) counts as a failure', () => {
     const url = writePage('truthy.html', `<script>
     window.runTests = () => [{ name: 'real', pass: true }, { name: 'string', pass: 'no' }, { name: 'number', pass: 1 }];
   </script>`);
-    const { status, json } = gate(['--url', url, '--ready', 'true', '--run', 'window.runTests()']);
+    const { status, json, failures } = gate(['--url', url, '--ready', 'true', '--run', 'window.runTests()']);
     assert.equal(status, FAILED_EXIT_CODE);
     assert.equal(json.pass, 1);
-    assert.deepEqual(json.failures.map(failure => failure.name), ['string', 'number']);
+    assert.deepEqual(failures, ['string', 'number']);
   });
 
   fullBrowserTest('a page whose CSP forbids eval still runs the --ready and --run strings', () => {
@@ -143,7 +168,7 @@ describeEachClient(ALL_CLIENTS, target => {
     <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'">
     <script>
       window.runTests = () => [{ name: 'csp', pass: true, detail: '' }];
-      // ready later, so the gate polls: Playwright's polling compiles the --ready string inside the page
+      // ready later, so the gate polls: the --ready string is compiled inside the page
       setTimeout(() => { window.READY = true; }, 300);
     </script>`);
     const { status, json } = gate(['--url', url, '--ready', 'window.READY === true', '--run', 'window.runTests()']);
@@ -156,11 +181,11 @@ describeEachClient(ALL_CLIENTS, target => {
     const url = writePage('custom.html', '<p>x</p>');
     const run = '({ checks: 4, broken: [{ name: "w", why: innerWidth + "x" + innerHeight }] })';
     const summary = 'r => ({ total: r.checks, pass: r.checks - r.broken.length, failures: r.broken.map(b => ({ name: b.name, detail: b.why })) })';
-    const { status, json } = gate(['--url', url, '--ready', 'true', '--run', run, '--summary', summary, '--viewport', '800x600']);
+    const { status, json, failures } = gate(['--url', url, '--ready', 'true', '--run', run, '--summary', summary, '--viewport', '800x600']);
     assert.equal(status, FAILED_EXIT_CODE);
     assert.equal(json.total, 4);
     assert.equal(json.pass, 3);
-    assert.deepEqual(json.failures, [{ name: 'w', detail: '800x600' }]);
+    assert.deepEqual(failures, ['w: 800x600']);
   });
 
   fullBrowserTest('ready timeout: exit 1, the failed stage is named, no hang past the timeout', () => {
@@ -176,13 +201,13 @@ describeEachClient(ALL_CLIENTS, target => {
 
   fullBrowserTest('a page that throws: the run error and the page error are reported, exit 1', () => {
     const url = writePage('throws.html', '<script>throw new Error("page blew up");</script>');
-    const { status, json } = gate(['--url', url, '--ready', 'true', '--run', '(() => { throw new Error("run blew up"); })()']);
+    const { status, json, pageErrors } = gate(['--url', url, '--ready', 'true', '--run', '(() => { throw new Error("run blew up"); })()']);
     assert.equal(status, FAILED_EXIT_CODE);
     assert.equal(json.ok, false);
     assert.equal(json.stage, 'run');
     assert.match(json.error, /run blew up/);
-    assert.ok(json.pageErrors.some(message => message.includes('page blew up')), JSON.stringify(json.pageErrors));
-    assert.equal(json.pageErrorCount, json.pageErrors.length);
+    assert.ok(pageErrors.some(message => message.includes('page blew up')), JSON.stringify(pageErrors));
+    assert.equal(json.pageErrorCount, pageErrors.length);
     assert.ok(json.pageErrorCount >= 1);
   });
 
@@ -191,6 +216,77 @@ describeEachClient(ALL_CLIENTS, target => {
     const { status, json } = gate(['--url', url, '--ready', 'true', '--run', '({ nope: 1 })']);
     assert.equal(status, FAILED_EXIT_CODE);
     assert.equal(json.stage, 'summary');
+  });
+
+  fullBrowserTest('--ready waits for a page that builds its object late, and across a navigation, with no page error', () => {
+    const late = `<script>setTimeout(() => { window.APP = { state: 'ready' }; }, 700);</script>`;
+    const urls = [writePage('late.html', late), writePage('redirect.html', `<script>setTimeout(() => { location.href = 'late.html'; }, 300);</script>`)];
+    for (const url of urls) {
+      const { status, json } = gate(['--url', url, '--ready', "APP.state === 'ready'", '--run', '[{ name: APP.state, pass: true }]', '--timeout', '20']);
+      assert.equal(status, 0, `${url}: ${JSON.stringify(json)}`);
+      assert.equal(json.pageErrorCount, 0);
+    }
+  });
+
+  // R4-SCHEAVY-10: heavy.mjs shows the last 20 lines of a failure and cuts each at 400 characters
+  fullTest('many long failures and page errors: short lines before the JSON summary, whole when run under heavy.mjs', () => {
+    const env = fakePlaywright(path.join(testDir, 'core-many'), emit => { for (let at = 1; at <= 8; at++) emit(`page error ${at}\n${'p'.repeat(300)}`); });
+    const run = 'Array.from({ length: 14 }, (_, at) => ({ name: "test " + (at + 1) + " " + "n".repeat(300), pass: at > 12, detail: "line one\\nline two " + "d".repeat(300) }))';
+    const args = ['--url', 'about:blank', '--ready', 'true', '--run', run];
+    const { status, json, failures, pageErrors, lines } = gate(args, env);
+    assert.equal(status, FAILED_EXIT_CODE);
+    assert.deepEqual([json.ok, json.total, json.pass, json.failureCount, json.pageErrorCount], [false, 14, 1, 13, 8]);
+    assert.deepEqual(failures.map(failure => failure.match(/^test \d+/)[0]), Array.from({ length: 10 }, (_, at) => `test ${at + 1}`));
+    assert.match(failures[0], /: line one line two d+\.\.\.$/);
+    assert.equal(pageErrors.length, 5);
+    assert.deepEqual(lines.filter(line => line.startsWith('... ')), ['... and 3 more (page error)', '... and 3 more (failed)']);
+    assert.ok(lines.length < 20 && lines.every(line => line.length < 400), lines.join('\n'));
+    const configDir = path.join(testDir, 'config');
+    fs.mkdirSync(configDir, { recursive: true });
+    const processList = path.join(testDir, 'no-processes.json');
+    fs.writeFileSync(processList, '[]');
+    const heavy = spawnSync(process.execPath, [path.join(target.treeDir, 'scripts', 'heavy.mjs'), '--', process.execPath, SCRIPT, ...args], {
+      encoding: 'utf8',
+      timeout: RUN_TIMEOUT_MS,
+      env: { ...process.env, TEMP: scriptTemp, TMP: scriptTemp, [target.configDirEnv]: configDir, HEAVY_PROCESS_LIST_FILE: processList, HEAVY_CPU_LIMIT_PERCENT: '101', ...env },
+    });
+    assert.equal(heavy.status, FAILED_EXIT_CODE, heavy.stdout + heavy.stderr);
+    for (const line of lines) assert.ok(heavy.stdout.includes(line), `missing: ${line}`);
+    assert.equal(JSON.parse(heavy.stdout.trim().split(/\r?\n/).pop()).failureCount, 13);
+  });
+
+  // R4-G2SCHEAVY-04, R4-G2SCHEAVY-V1
+  fullTest('--ready polls on while it throws, calls a function and waits for a promise; only a syntax error ends it at once', () => {
+    const env = fakePlaywright(path.join(testDir, 'core-late'), () => { setTimeout(() => { globalThis.APP = { state: 'ready' }; }, 700); });
+    const run = '[{ name: APP.state, pass: true }]';
+    const ready = (expression, timeoutSeconds = '20') => gate(['--url', 'about:blank', '--ready', expression, '--run', run, '--timeout', timeoutSeconds], env);
+    for (const expression of ["APP.state === 'ready'", "APP.state === 'ready'; ", '() => globalThis.APP', 'async () => Boolean(globalThis.APP)', 'APP // late']) {
+      const { status, json } = ready(expression);
+      assert.equal(status, 0, `${expression}: ${JSON.stringify(json)}`);
+      assert.equal(json.pageErrorCount, 0);
+    }
+    for (const expression of ['() => false', 'async () => false', 'Promise.resolve(false)', 'new Promise(() => {})']) {
+      const { status, json } = ready(expression, '1');
+      assert.deepEqual([status, json.stage, json.error], [FAILED_EXIT_CODE, 'ready', 'ready timed out'], expression);
+    }
+    const throwing = ready('NEVER_SET.state', '1');
+    assert.equal(throwing.json.stage, 'ready');
+    assert.match(throwing.json.error, /^ready timed out \(last error: .*NEVER_SET is not defined/);
+    const broken = ready('APP.state ===');
+    assert.equal(broken.json.stage, 'ready');
+    assert.doesNotMatch(broken.json.error, /timed out/);
+  });
+
+  // R4-SCHEAVY-12
+  fullTest('a --summary function whose result has the wrong shape fails with stage summary and the expected shape', () => {
+    const env = fakePlaywright(path.join(testDir, 'core-summary'));
+    const summarize = summary => gate(['--url', 'about:blank', '--ready', 'true', '--run', '[1]', '--summary', summary], env);
+    for (const summary of ['r => { r; }', 'r => ({ total: 1, passed: 1 })', 'r => ({ total: 1, pass: 1, failures: 0 })', 'async r => ({ total: 1, pass: 1 })']) {
+      const { status, json } = summarize(summary);
+      assert.deepEqual([status, json.stage], [FAILED_EXIT_CODE, 'summary'], summary);
+      assert.match(json.error, /\{total, pass, failures/);
+    }
+    assert.equal(summarize('r => ({ total: 1, pass: 1 })').status, 0, 'failures may be missing');
   });
 
   fullTest('usage: missing --url is exit 2; an unusable PLAYWRIGHT_CORE_DIR is a clear error naming it', () => {
@@ -238,6 +334,31 @@ describeEachClient(ALL_CLIENTS, target => {
     const json = JSON.parse(run.stdout.trim().split(/\r?\n/).filter(Boolean).pop());
     assert.notEqual(json.stage, 'playwright', run.stdout + run.stderr);
     assert.equal(fs.existsSync(marker), false, 'npm root -g ran although the current folder had a usable copy');
+  });
+
+  // R4-SCHEAVY-11: npm install -g puts playwright-core below the package that needs it
+  fullTest('a global playwright or @playwright/test, a relative PLAYWRIGHT_CORE and PLAYWRIGHT_BROWSERS_PATH=0 are found', () => {
+    const emptyDir = path.join(testDir, 'empty-project');
+    const fakeBin = path.join(testDir, 'fake-global-bin');
+    for (const dir of [emptyDir, fakeBin]) fs.mkdirSync(dir, { recursive: true });
+    const run = env => {
+      const result = spawnSync(process.execPath, [SCRIPT, '--url', 'about:blank', '--ready', 'true', '--run', '[{ name: "a", pass: true }]'], {
+        cwd: emptyDir,
+        encoding: 'utf8',
+        timeout: RUN_TIMEOUT_MS,
+        env: { ...process.env, TEMP: scriptTemp, TMP: scriptTemp, PLAYWRIGHT_CORE_DIR: '', PLAYWRIGHT_CORE: '', PLAYWRIGHT_BROWSERS_PATH: '0', ...env },
+      });
+      assert.equal(result.status, 0, result.stdout + result.stderr);
+    };
+    for (const owner of ['playwright', '@playwright/test']) {
+      const globalRoot = path.join(testDir, `global-${path.basename(owner)}`);
+      fakePlaywright(path.join(globalRoot, owner, 'node_modules', 'playwright-core'));
+      fs.writeFileSync(path.join(fakeBin, 'npm.cmd'), `@echo off\r\necho ${globalRoot}\r\n`);
+      fs.writeFileSync(path.join(fakeBin, 'npm'), `#!/bin/sh\necho "${globalRoot}"\n`, { mode: 0o755 });
+      run({ PATH: `${fakeBin}${path.delimiter}${process.env.PATH}` });
+    }
+    fakePlaywright(path.join(testDir, 'core-relative'));
+    run({ PLAYWRIGHT_CORE: path.join('..', 'core-relative') });
   });
 
   fullTest('a Playwright copy whose Chromium revision is installed only as full chromium (no headless shell) is not usable', () => {

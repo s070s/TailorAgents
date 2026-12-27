@@ -1,11 +1,13 @@
-// Runs a page's in-browser self-test in headless Chromium and prints one JSON summary. Usage:
+// Runs a page's in-browser self-test in headless Chromium and prints a JSON summary as its last line. Usage:
 //   node {{agents:config-dir}}/scripts/browser-gate.mjs --url <url> --ready "<js expr>" --run "<js expr, may return a promise>"
 //     [--summary "<js fn(results) -> {total, pass, failures:[{name, detail}]}>"] [--viewport 1280x720] [--timeout <s>]
-// --ready is polled in the page until truthy; --run is then evaluated in the page; without --summary its result must be an
-// array of {name, pass, detail}. Dialogs are accepted. --timeout (default 60 s) covers load, ready and run together; the
-// summary function runs in this process. Exit: 0 everything passed, 1 a failure, a timeout or a throw inside --run,
-// 2 usage error. Uncaught page errors are listed under pageErrors (first 10) with their number in pageErrorCount, but
-// they do not fail the gate: the self-test result decides.
+// --ready is polled in the page until truthy (a throw counts as not ready yet, a function is called, a promise awaited);
+// --run is then evaluated in the page; without --summary its result must be an array of {name, pass, detail}. Dialogs are
+// accepted. --timeout (default 60 s) covers load, ready and run together; the summary function runs in this process.
+// Exit: 0 everything passed, 1 a failure, a timeout or a throw inside --run, 2 usage error.
+// The first page errors ("page error: ...") and failures ("failed: <name>: <detail>") stand on lines before the summary,
+// few and short enough for the tail heavy.mjs prints; the summary holds their numbers. Uncaught page errors do not fail
+// the gate: the self-test result decides.
 // The browser always closes in finally (also on timeout, Ctrl+C and SIGTERM); a close that takes longer than 10 s is
 // followed by killing that browser process (the one this script started, by its handle). TEMP/TMP point to
 // <temp>/{{agents:temp-name}}/browser-profiles, created first, so Chromium's profile folders never land anywhere else; a TEMP that
@@ -13,13 +15,14 @@
 // Playwright is not a dependency of this repo: it is found, in order, at $PLAYWRIGHT_CORE_DIR or $PLAYWRIGHT_CORE (the
 // playwright-core folder, the name the Playwright skills use too; used alone when set), from the current folder, in `npm root -g`, then in the npx cache. A candidate counts only
 // when the headless shell of the Chromium revision it wants is installed under %PLAYWRIGHT_BROWSERS_PATH% (default
-// %LOCALAPPDATA%\ms-playwright); a headless launch needs it, the full Chromium alone is not enough.
+// %LOCALAPPDATA%\ms-playwright; 0 = inside the playwright-core folder); a headless launch needs it, the full Chromium alone is not enough.
 // When none qualifies the gate fails with stage "playwright" and installs nothing.
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
+import { inspect } from 'node:util';
 
 const FAILED_EXIT_CODE = 1;
 const USAGE_EXIT_CODE = 2;
@@ -28,7 +31,10 @@ const DEFAULT_TIMEOUT_SECONDS = 60;
 const DEFAULT_VIEWPORT = '1280x720';
 const READY_POLL_MS = 100;
 const DETAIL_MAX_CHARS = 200;
-const PAGE_ERRORS_MAX = 10;
+const NAME_MAX_CHARS = 100;
+// heavy.mjs prints the last 20 lines of a failure, 10 of a pass: both lists and the summary must fit
+const FAILURES_MAX = 10;
+const PAGE_ERRORS_MAX = 5;
 const EXIT_FALLBACK_MS = 5000;
 const CLOSE_TIMEOUT_MS = 10000;
 const PROFILES_FOLDER_NAME = 'browser-profiles';
@@ -43,9 +49,16 @@ class GateError extends Error {
   }
 }
 
-function short(value) {
-  const text = String(value ?? '');
-  return text.length > DETAIL_MAX_CHARS ? `${text.slice(0, DETAIL_MAX_CHARS)}...` : text;
+// The value as text on one line, cut at maxChars.
+function short(value, maxChars = DETAIL_MAX_CHARS) {
+  const text = (typeof value === 'object' && value ? inspect(value) : String(value ?? '')).replace(/\s+/g, ' ').trim();
+  return text.length > maxChars ? `${text.slice(0, maxChars)}...` : text;
+}
+
+function failureText(failure) {
+  if (failure?.name == null) return short(failure);
+  const detail = short(failure.detail);
+  return short(failure.name, NAME_MAX_CHARS) + (detail && `: ${detail}`);
 }
 
 function parseArgs(argv) {
@@ -67,7 +80,9 @@ function parseArgs(argv) {
   return options;
 }
 
-function browsersRoot() {
+function browsersRoot(coreDir) {
+  // 0 is Playwright's own value for browsers kept inside the package
+  if (process.env.PLAYWRIGHT_BROWSERS_PATH === '0') return path.join(coreDir, '.local-browsers');
   if (process.env.PLAYWRIGHT_BROWSERS_PATH) return process.env.PLAYWRIGHT_BROWSERS_PATH;
   return path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'), 'ms-playwright');
 }
@@ -81,7 +96,7 @@ function hasMatchingBrowser(coreDir) {
     return false;
   }
   const headlessShell = browsers.find(entry => entry.name === 'chromium-headless-shell');
-  return Boolean(headlessShell) && fs.existsSync(path.join(browsersRoot(), `chromium_headless_shell-${headlessShell.revision}`));
+  return Boolean(headlessShell) && fs.existsSync(path.join(browsersRoot(coreDir), `chromium_headless_shell-${headlessShell.revision}`));
 }
 
 function globalNpmRoot() {
@@ -110,7 +125,9 @@ function* candidateDirs() {
     // not installed for the current folder
   }
   const globalRoot = globalNpmRoot();
-  if (globalRoot) yield path.join(globalRoot, 'playwright-core');
+  // npm install -g keeps the playwright-core of a package below that package
+  const owners = [[], ['playwright', 'node_modules'], ['@playwright', 'test', 'node_modules']];
+  if (globalRoot) yield* owners.map(owner => path.join(globalRoot, ...owner, 'playwright-core'));
   yield* npxCacheDirs();
 }
 
@@ -127,11 +144,11 @@ function findUsableDir(candidateSource) {
 
 function loadChromium() {
   const explicitName = ['PLAYWRIGHT_CORE_DIR', 'PLAYWRIGHT_CORE'].find(name => process.env[name]);
-  const explicit = explicitName ? process.env[explicitName] : '';
+  const explicit = explicitName ? path.resolve(process.env[explicitName]) : '';
   if (explicit && !fs.existsSync(explicit)) throw new GateError('playwright', `${explicitName} ${explicit} does not exist`);
   const { usable, candidates } = findUsableDir(explicit ? [explicit] : candidateDirs());
   if (!usable) {
-    const seen = candidates.length > 0 ? `found playwright-core at ${candidates.join(', ')} but no matching Chromium in ${browsersRoot()}` : 'no playwright-core found (current folder, npm root -g, npx cache)';
+    const seen = candidates.length > 0 ? `found playwright-core at ${candidates.join(', ')} but no matching Chromium in ${[...new Set(candidates.map(browsersRoot))].join(', ')}` : 'no playwright-core found (current folder, npm root -g, npx cache)';
     throw new GateError('playwright', `${seen}. Install one (ask first): npx playwright install chromium, or set PLAYWRIGHT_CORE_DIR (or PLAYWRIGHT_CORE)`);
   }
   return createRequire(import.meta.url)(usable).chromium;
@@ -154,15 +171,49 @@ async function withDeadline(stage, deadlineMs, step) {
 
 function summarize(results, summaryFunction) {
   if (summaryFunction) {
+    let summary;
     try {
-      return new Function(`return (${summaryFunction});`)()(results);
+      summary = new Function(`return (${summaryFunction});`)()(results);
     } catch (error) {
       throw new GateError('summary', `--summary failed: ${short(error.message)}`);
     }
+    const { total, pass, failures = [] } = summary ?? {};
+    if (Number.isInteger(total) && Number.isInteger(pass) && Array.isArray(failures)) return { total, pass, failures };
+    throw new GateError('summary', `--summary must return {total, pass, failures: [{name, detail}]}, got ${summary === undefined ? 'nothing' : short(summary)}`);
   }
   if (!Array.isArray(results)) throw new GateError('summary', 'the run result is not an array of {name, pass, detail}; pass --summary');
-  const failures = results.filter(entry => entry?.pass !== true).map(entry => ({ name: short(entry?.name), detail: short(entry?.detail) }));
+  const failures = results.filter(entry => entry?.pass !== true);
   return { total: results.length, pass: results.length - failures.length, failures };
+}
+
+// Polls the --ready expression in the page until it is truthy. page.evaluate, unlike waitForFunction, waits for a promise,
+// and the wrapper catches a throw (the page may still be setting up) and calls a function. Only an expression that does
+// not parse, or a page that has gone, fails at once.
+async function waitUntilReady(page, readyExpression, deadlineMs) {
+  // the line break keeps a trailing // comment from swallowing the rest
+  const probe = `(async () => { try {
+    let value = (${readyExpression.replace(/[;\s]+$/, '')}
+    );
+    if (typeof value === 'function') value = value();
+    return { ready: Boolean(await value) };
+  } catch (error) { return { error: String(error?.message ?? error) }; } })()`;
+  let lastError = '';
+  const poll = async () => {
+    while (Date.now() < deadlineMs) {
+      const state = await page.evaluate(probe).catch(error => {
+        // the page navigated meanwhile: the next poll asks the new document
+        if (/context was destroyed/.test(error.message)) return { error: error.message };
+        throw new GateError('ready', short(error.message));
+      });
+      if (state.ready) return;
+      lastError = state.error ?? '';
+      await new Promise(resolve => setTimeout(resolve, READY_POLL_MS));
+    }
+    throw new GateError('ready', 'ready timed out');
+  };
+  await withDeadline('ready', deadlineMs, poll).catch(error => {
+    throw lastError && /timed out$/.test(error.message) ? new GateError('ready', `${error.message} (last error: ${short(lastError)})`) : error;
+  });
 }
 
 async function runInPage(page, options, pageErrors, countPageError) {
@@ -175,10 +226,7 @@ async function runInPage(page, options, pageErrors, countPageError) {
   await withDeadline('load', deadlineMs, remainingMs => page.goto(options.url, { timeout: remainingMs })).catch(error => {
     throw error instanceof GateError ? error : new GateError('load', short(error.message));
   });
-  await withDeadline('ready', deadlineMs, remainingMs => page.waitForFunction(options.ready, undefined, { timeout: remainingMs, polling: READY_POLL_MS }))
-    .catch(error => {
-      throw error instanceof GateError ? error : new GateError('ready', /Timeout/.test(error.message) ? 'ready timed out' : short(error.message));
-    });
+  await waitUntilReady(page, options.ready, deadlineMs);
   const results = await withDeadline('run', deadlineMs, () => page.evaluate(`(${options.run})`)).catch(error => {
     throw error instanceof GateError ? error : new GateError('run', short(error.message));
   });
@@ -191,6 +239,7 @@ let activeServer = null;
 async function main() {
   const pageErrors = [];
   let pageErrorCount = 0;
+  let failures = [];
   const startedMs = Date.now();
   let server = null;
   let outcome;
@@ -213,8 +262,9 @@ async function main() {
     const context = await browser.newContext({ viewport: options.viewportSize, bypassCSP: true });
     const page = await context.newPage();
     const summary = await runInPage(page, options, pageErrors, () => { pageErrorCount++; });
-    const passed = summary.total > 0 && summary.pass === summary.total && (summary.failures || []).length === 0;
-    outcome = { ok: passed, total: summary.total, pass: summary.pass, failures: summary.failures || [] };
+    failures = summary.failures;
+    const passed = summary.total > 0 && summary.pass === summary.total && failures.length === 0;
+    outcome = { ok: passed, total: summary.total, pass: summary.pass, failureCount: failures.length };
     if (summary.total === 0) outcome.error = 'no tests ran';
   } catch (error) {
     const stage = error instanceof GateError ? error.stage : 'browser';
@@ -222,12 +272,18 @@ async function main() {
   } finally {
     await closeBrowser(server);
   }
-  outcome.pageErrors = pageErrors;
   outcome.pageErrorCount = pageErrorCount;
   outcome.seconds = Math.round((Date.now() - startedMs) / 100) / 10;
+  printList('page error', pageErrors, pageErrorCount);
+  printList('failed', failures.slice(0, FAILURES_MAX).map(failureText), failures.length);
   console.log(JSON.stringify(outcome));
   if (outcome.stage === 'usage') return USAGE_EXIT_CODE;
   return outcome.ok ? 0 : FAILED_EXIT_CODE;
+}
+
+function printList(label, texts, count) {
+  for (const text of texts) console.log(`${label}: ${text}`);
+  if (count > texts.length) console.log(`... and ${count - texts.length} more (${label})`);
 }
 
 // Closes the browser; when that takes longer than CLOSE_TIMEOUT_MS the browser process is killed.
