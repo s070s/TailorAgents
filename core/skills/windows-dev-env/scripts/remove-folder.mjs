@@ -3,22 +3,27 @@
 // and when files are locked, lists the processes whose command line mentions the folder (it never kills them).
 // A --path that is itself a junction/symlink is unlinked only; its target is never touched.
 // Refuses a drive root, the home folder or any folder above it (the Users folder), the Windows, Program Files and
-// ProgramData folders, a folder holding the current directory, and a main repo checkout (a folder with a .git
-// directory; worktrees have a .git file and stay removable).
-// Usage: node remove-folder.mjs --path <folder> [--path <folder2>]...
+// ProgramData folders, a folder holding the current directory, a main repo checkout (a folder with a .git
+// directory; worktrees have a .git file and stay removable) and a .git folder itself. Refuses a folder with a git
+// repository (a main checkout or a bare one) anywhere in it too, before it unlinks anything, and names them; only
+// --allow-repos lets those go, or a --path inside the temp folder, where sessions make throw-away clones.
+// Usage: node remove-folder.mjs --path <folder> [--path <folder2>]... [--allow-repos]
 // Exit 0 = every path is gone; 1 = something was refused or is still there (see the "refused"/"locked" lines).
 import { spawnSync } from "node:child_process";
-import { existsSync, lstatSync, mkdtempSync, readdirSync, rmdirSync, rmSync, unlinkSync } from "node:fs";
+import { existsSync, lstatSync, mkdtempSync, readdirSync, realpathSync, rmdirSync, rmSync, unlinkSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { isAbsolute, join, parse, relative, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, parse, relative, resolve } from "node:path";
 
+const USAGE = "usage: --path <folder> [--allow-repos]";
 const paths = [];
-for (let index = 2; index < process.argv.length; index += 2) {
+let allowRepos = false;
+for (let index = 2; index < process.argv.length; index++) {
   const value = process.argv[index + 1];
-  if (process.argv[index] === "--path" && value && !value.startsWith("--")) paths.push(value);
-  else { console.error(`unexpected argument ${process.argv[index]}; usage: --path <folder>`); process.exit(2); }
+  if (process.argv[index] === "--allow-repos") allowRepos = true;
+  else if (process.argv[index] === "--path" && value && !value.startsWith("--")) { paths.push(value); index++; }
+  else { console.error(`unexpected argument ${process.argv[index]}; ${USAGE}`); process.exit(2); }
 }
-if (!paths.length) { console.error("usage: --path <folder>"); process.exit(2); }
+if (!paths.length) { console.error(USAGE); process.exit(2); }
 
 const isInside = (child, parent) => { const rel = relative(parent, child); return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel)); };
 
@@ -27,25 +32,51 @@ function unlinkLink(path) {
   try { rmdirSync(path); return true; } catch { return false; }
 }
 
-// Returns { count, stuck }: links unlinked, and links that could not be unlinked.
+const GIT_DIR_ENTRIES = ["HEAD", "objects", "refs"];
+const isDotGit = (folder) => basename(folder).toLowerCase() === ".git";
+
+// Reads the whole tree and changes nothing. Returns { links, repos, stuck }: the links in it (never followed), the git
+// repositories (the checkout, or the git directory itself when it is a bare one) and what could not be read.
 // The entry types come with the directory listing (one call per folder); lstat runs only for a link (a cloud
 // placeholder is also reported as a link, but lstat says it is a real folder) or for an entry of unknown type.
-function unlinkLinks(folder, stuck = []) {
-  let count = 0;
+function survey(folder, found = { links: [], repos: [], stuck: [] }, inGitDir = false) {
   let entries = [];
-  try { entries = readdirSync(folder, { withFileTypes: true }); } catch (error) { if (error.code !== "ENOENT") stuck.push(folder); return { count, stuck }; }
+  try { entries = readdirSync(folder, { withFileTypes: true }); } catch (error) { if (error.code !== "ENOENT") found.stuck.push(folder); return found; }
+  // Below a git directory nothing more is named: its modules folder holds one git directory per submodule.
+  if (!inGitDir && (isDotGit(folder) || GIT_DIR_ENTRIES.every((name) => entries.some((entry) => entry.name === name)))) {
+    found.repos.push(isDotGit(folder) ? dirname(folder) : folder);
+    inGitDir = true;
+  }
   for (const entry of entries) {
     if (entry.isFile()) continue;
     const path = join(folder, entry.name);
     let isLink = false; let isFolder = entry.isDirectory();
     if (entry.isSymbolicLink() || !isFolder) {
-      let stats; try { stats = lstatSync(path); } catch (error) { if (error.code !== "ENOENT") stuck.push(path); continue; }
+      let stats; try { stats = lstatSync(path); } catch (error) { if (error.code !== "ENOENT") found.stuck.push(path); continue; }
       isLink = stats.isSymbolicLink(); isFolder = stats.isDirectory();
     }
-    if (isLink) { if (unlinkLink(path)) count++; else stuck.push(path); continue; }
-    if (isFolder) count += unlinkLinks(path, stuck).count;
+    if (isLink) found.links.push(path);
+    else if (isFolder) survey(path, found, inGitDir);
   }
-  return { count, stuck };
+  return found;
+}
+
+// Strictly inside the temp folder, both by their real paths: %TEMP% is often a short (8.3) name, and a link in the
+// temp folder can lead out of it.
+function isInsideTemp(full) {
+  try { const temp = realpathSync.native(tmpdir()); const real = realpathSync.native(full); return real !== temp && isInside(real, temp); } catch { return false; }
+}
+
+const MAX_NAMED_REPOS = 10;
+function repoList(repos) {
+  const more = repos.length - MAX_NAMED_REPOS;
+  return `${repos.length} git ${repos.length === 1 ? "repository" : "repositories"}: ${repos.slice(0, MAX_NAMED_REPOS).join(", ")}${more > 0 ? ` and ${more} more` : ""}`;
+}
+
+function repoRefusal(full, repos) {
+  if (!repos.length || allowRepos || isInsideTemp(full)) return null;
+  const what = repos[0] === full ? "it is a git repository" : `it holds ${repoList(repos)}`;
+  return `${what}; nothing deleted. Commits that were never pushed would be lost: rerun with --allow-repos only when every one of them is a throw-away clone of yours, or the user said so`;
 }
 
 function tryRemove(folder) {
@@ -85,6 +116,7 @@ function refusal(full) {
   const systemRefusal = systemFolderRefusal(full);
   if (systemRefusal) return systemRefusal;
   if (isInside(resolve(process.cwd()), full)) return "it holds the current directory; cd out first";
+  if (isDotGit(full)) return "the .git folder of a repo";
   try { if (lstatSync(join(full, ".git")).isDirectory()) return "a main repo checkout (.git directory)"; } catch { /* no .git */ }
   return null;
 }
@@ -98,14 +130,18 @@ for (const folder of paths) {
     else { console.log(`locked    ${full} (could not unlink the link)`); failed++; }
     continue;
   }
-  const refused = refusal(full);
+  let refused = refusal(full);
+  const { links, repos, stuck } = refused ? {} : survey(full);
+  refused ??= repoRefusal(full, repos);
   if (refused) { console.log(`refused   ${full} (${refused})`); failed++; continue; }
-  const { count: links, stuck } = unlinkLinks(full);
+  // One entry that could not be read: no link is unlinked either.
+  if (!stuck.length) stuck.push(...links.filter((link) => !unlinkLink(link)));
   // A link left in place would be followed by the delete and by robocopy /MIR (it purges the link's target; /XJ does not help).
   if (stuck.length) { console.log(`locked    ${full} (could not check or unlink: ${stuck.join(", ")}; nothing deleted, the link targets are untouched)`); failed++; continue; }
-  if (tryRemove(full)) { console.log(`deleted   ${full}${links ? ` (${links} link(s) unlinked first)` : ""}`); continue; }
+  const withRepos = repos.length ? `, with ${repoList(repos)}` : "";
+  if (tryRemove(full)) { console.log(`deleted   ${full}${links.length ? ` (${links.length} link(s) unlinked first)` : ""}${withRepos}`); continue; }
   mirrorEmpty(full);
-  if (tryRemove(full)) { console.log(`deleted   ${full} (after emptying long paths)`); continue; }
+  if (tryRemove(full)) { console.log(`deleted   ${full} (after emptying long paths)${withRepos}`); continue; }
   const holders = likelyHolders(full);
   console.log(`locked    ${full}${holders.length ? ` — held by: ${holders.join(", ")}` : " — no process names it; retry after a restart"}`);
   failed++;

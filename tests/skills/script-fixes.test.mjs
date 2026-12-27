@@ -1,4 +1,4 @@
-// Checks the helper scripts remove-folder.mjs (links it cannot unlink), edit-keep-eol.mjs, safe_edit.py (BOM, temp file),
+// Checks the helper scripts remove-folder.mjs (links it cannot unlink, repos it refuses), edit-keep-eol.mjs, safe_edit.py (BOM, temp file),
 // merge_item.sh (lock inside the git dir, no-ff parent), leftovers.mjs (failed git status) and par_run.sh (stale lock
 // follows RUN_TIMEOUT) in a scratch folder. Tests that need python or a POSIX bash skip with a reason when it is missing.
 // It runs against the scratch render of every client (tests/support/rendered-clients.mjs).
@@ -101,9 +101,10 @@ describeEachClient(ALL_CLIENTS, target => {
 
   // ---- remove-folder.mjs ----
 
-  function runRemoveFolder(folder, preload) {
+  function runRemoveFolder(folder, preload, { extra = [], temp } = {}) {
     const preloadArguments = preload ? ['--import', pathToFileURL(preload).href] : [];
-    const result = spawnSync(process.execPath, [...preloadArguments, REMOVE_FOLDER, '--path', folder], { encoding: 'utf8', timeout: RUN_TIMEOUT_MS, cwd: testDir });
+    const env = temp ? { ...process.env, TEMP: temp, TMP: temp, TMPDIR: temp } : process.env;
+    const result = spawnSync(process.execPath, [...preloadArguments, REMOVE_FOLDER, '--path', folder, ...extra], { encoding: 'utf8', timeout: RUN_TIMEOUT_MS, cwd: testDir, env });
     return { code: result.status, output: `${result.stdout}${result.stderr}` };
   }
 
@@ -160,6 +161,74 @@ syncBuiltinESMExports();
     assert.match(result.output, /1 link\(s\) unlinked first/);
     assert.ok(!fs.existsSync(folder), 'the folder is still there');
     assert.equal(fs.readFileSync(path.join(target, 'keep.txt'), 'utf8'), 'keep', 'the link target lost its files');
+  });
+
+  // Repos below the folder. The scratch folder can lie in the real temp folder, where clones may go, so these runs get
+  // a temp folder of their own.
+  test('remove-folder.mjs refuses a folder that holds repos, before it unlinks anything, and names them', () => {
+    const temp = makeFolder('rf-temp');
+    const target = makeFolder('rf-target-repos');
+    const work = makeFolder('rf-work');
+    const repo = makeRepo(path.join('rf-work', 'group', 'repo'));
+    git(work, 'clone', '-q', '--bare', repo, path.join(work, 'mirror'));
+    const link = path.join(work, 'a-link');
+    makeLink(target, link);
+    const result = runRemoveFolder(work, undefined, { temp });
+    assert.equal(result.code, 1, result.output);
+    assert.match(result.output, /^refused .*holds 2 git repositories/m);
+    assert.ok(result.output.includes(repo), result.output);
+    assert.ok(result.output.includes(path.join(work, 'mirror')), result.output);
+    assert.match(result.output, /--allow-repos/);
+    assert.ok(fs.existsSync(path.join(repo, '.git', 'HEAD')) && fs.existsSync(path.join(repo, 'base.txt')), 'the repo lost files');
+    assert.ok(fs.lstatSync(link).isSymbolicLink(), 'a refused run unlinked a link');
+    const allowed = runRemoveFolder(work, undefined, { temp, extra: ['--allow-repos'] });
+    assert.equal(allowed.code, 0, allowed.output);
+    assert.ok(!fs.existsSync(work), 'the folder is still there');
+    assert.ok(fs.existsSync(target), 'the link target is gone');
+  });
+
+  test('remove-folder.mjs refuses a repo, its .git folder and a bare repo named directly', () => {
+    const temp = makeFolder('rf-temp');
+    const repo = makeRepo('rf-direct');
+    const bare = path.join(testDir, 'rf-direct-bare');
+    git(repo, 'clone', '-q', '--bare', repo, bare);
+    for (const [folder, reason] of [[repo, /main repo checkout/], [path.join(repo, '.git'), /\.git folder of a repo/], [bare, /is a git repository/]]) {
+      const result = runRemoveFolder(folder, undefined, { temp });
+      assert.equal(result.code, 1, result.output);
+      assert.match(result.output, /^refused /m);
+      assert.match(result.output, reason);
+    }
+    // The option is for clones further down: it does not open the refusals of a checkout and its .git folder.
+    for (const folder of [repo, path.join(repo, '.git')]) assert.equal(runRemoveFolder(folder, undefined, { temp, extra: ['--allow-repos'] }).code, 1);
+    git(repo, 'fsck');
+    git(bare, 'fsck');
+    assert.ok(fs.existsSync(path.join(repo, 'base.txt')), 'the repo lost files');
+  });
+
+  test('remove-folder.mjs still deletes a worktree, a folder that only links to a repo, and a folder with clones inside the temp folder', () => {
+    const temp = makeFolder('rf-temp');
+    const repo = makeRepo('rf-main');
+    const worktree = path.join(testDir, 'rf-worktree');
+    git(repo, 'worktree', 'add', '-q', worktree);
+    const linking = makeFolder('rf-linking');
+    makeLink(repo, path.join(linking, 'repo-link'));
+    const session = path.join(temp, 'session');
+    makeRepo(path.join('rf-temp', 'session', 'clone'));
+    for (const folder of [worktree, linking, session]) {
+      const result = runRemoveFolder(folder, undefined, { temp });
+      assert.equal(result.code, 0, result.output);
+      assert.ok(!fs.existsSync(folder), `${folder} is still there`);
+    }
+    assert.ok(fs.existsSync(path.join(repo, 'base.txt')), 'the linked repo lost files');
+    // The temp folder itself, and a folder that a link in the temp folder leads to, are not "inside" it.
+    const outside = makeFolder('rf-outside');
+    const outsideRepo = makeRepo(path.join('rf-outside', 'deep', 'repo'));
+    makeLink(outside, path.join(temp, 'way-out'));
+    const through = runRemoveFolder(path.join(temp, 'way-out', 'deep'), undefined, { temp });
+    assert.equal(through.code, 1, through.output);
+    assert.ok(fs.existsSync(path.join(outsideRepo, 'base.txt')), 'the repo behind the link lost files');
+    makeRepo(path.join('rf-temp', 'clone'));
+    assert.equal(runRemoveFolder(temp, undefined, { temp }).code, 1, 'the whole temp folder with a clone in it went');
   });
 
   // The system folders come from the environment. Node itself cannot start with a wrong SystemRoot, so a preload sets

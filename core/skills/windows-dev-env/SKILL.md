@@ -41,8 +41,10 @@ there a system Chrome. Write the profile and continue.
   — a `--path` that is itself a junction is unlinked only (target untouched); junctions inside are unlinked before
   the delete; long paths are emptied by mirroring; locks are reported with the likely holder. It refuses a drive
   root, the home folder (and the Users folder), the Windows, Program Files and ProgramData folders, a main repo
-  checkout and a folder holding the cwd; exit 1 = something refused or still
-  there. Never leave your shell's cwd inside a folder you remove.
+  checkout, a `.git` folder and a folder holding the cwd; exit 1 = something refused or still there. It also refuses
+  a folder with git repos anywhere in it and names them (not inside `%TEMP%`, where clones are throw-away): add
+  `--allow-repos` only when each one is a clone you made with nothing unpushed, or the user named them for deletion.
+  Never leave your shell's cwd inside a folder you remove.
 - **Servers:** one dev server per checkout; never `build` in a checkout while its dev server or production server
   runs (the build replaces files under it). {{agents:windows-dev-env-1}}; worktree dev servers need cwd inside
   the worktree.
