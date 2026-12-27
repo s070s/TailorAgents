@@ -9,8 +9,8 @@
 // live site and a fast local build are read in the same state. It is not a pixel compare (SKILL.md step 4 lists what it cannot see): look
 // at the page itself for layout changes.
 // Pages load with GET only, from the site's own host and the --allow-hosts, and with no trackers (nothing is sent anywhere);
-// successful live grabs are cached per job (a failed one is never cached). The local build never loads a file of the live site,
-// also not with --allow-hosts: its old CSS would hide what the build changes.
+// successful live grabs are cached per job (a failed one is never cached, and the older cache of its page is deleted). The local build
+// never loads a file of the live site, also not with --allow-hosts: its old CSS would hide what the build changes.
 // Usage: node page-compare.mjs --live <url> --local <url> --out <folder> [--sitemap <url|file>] [--prefixes /el,/en]
 //        [--paths /a,/b] [--widths 1280,390] [--color-scheme light|dark] [--refresh-live]
 //        [--shots <folder> [--shot-paths /a,/b]] [--no-layout] [--no-image-bytes] [--label name]
@@ -23,7 +23,7 @@
 // identical; exit 1 on any difference, a page that did not load (status 0 or 4xx/5xx), CSS of another host
 // that was not loaded (MISSING CSS names it), CSS the local build links from the live site (LIVE CSS), or an empty page list.
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { compare, safeName } from "./compare.mjs";
 import { allowedHosts, countByHost, guardContext, launchBrowser, pagePaths, readArguments, reportBlocked, siteOf, visit } from "./browser.mjs";
@@ -358,7 +358,11 @@ try {
       try { before = JSON.parse(readFileSync(cacheFile, "utf8")); } catch { before = null; }
       if (!before || before.schema !== SCHEMA || before.base !== live || before.allowHosts !== allowHosts.join() || !loaded(before.status)) before = null; // old format, other live site or hosts, or a failed grab: fetch again
     }
-    if (!before) { before = await grab(browser, live, path, width); if (loaded(before.status)) writeFileSync(cacheFile, JSON.stringify(before)); }
+    if (!before) {
+      rmSync(cacheFile, { force: true }); // else a failed grab leaves the older one, and a rerun without --refresh-live reads it as the live page
+      before = await grab(browser, live, path, width);
+      if (loaded(before.status)) writeFileSync(cacheFile, JSON.stringify(before));
+    }
     const liveHost = hostOf(before.url);
     const after = await grab(browser, local, path, width, { liveHost });
     const liveSites = liveSiteHosts(liveHost).map(siteOf);

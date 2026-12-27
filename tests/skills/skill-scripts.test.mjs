@@ -593,16 +593,16 @@ describeEachClient(ALL_CLIENTS, target => {
   // Serves two sites (file name → text); compareSites(...options) runs page-compare on them
   // (a --live among the options takes the place of the first one).
   async function withTwoSites(name, sites, action) {
-    const servers = [];
+    const servers = []; const roots = {};
     try {
       for (const [side, files] of Object.entries(sites)) {
-        const root = makeFolder(`${name}-${side}`);
+        const root = roots[side] = makeFolder(`${name}-${side}`);
         for (const [file, text] of Object.entries(files)) fs.writeFileSync(path.join(root, file), text);
         servers.push(await startServeStatic(root));
       }
       const out = path.join(scratchDir, `${name}-out`);
       const compareSites = (...extra) => run(process.execPath, [path.join(SAFE_DEPLOY_SCRIPTS, 'page-compare.mjs'), ...(extra.includes('--live') ? [] : ['--live', servers[0].base]), '--local', servers[1].base, '--out', out, '--widths', '800', ...extra], { env: { ...process.env, TEMP: scratchDir, TMP: scratchDir } });
-      await action({ servers, out, compareSites });
+      await action({ servers, roots, out, compareSites });
     } finally {
       for (const server of servers) server.stop();
     }
@@ -626,6 +626,22 @@ describeEachClient(ALL_CLIENTS, target => {
         const refused = compareSites('--paths', '/same,/other', ...extra);
         assert.equal(refused.status, 2, refused.stdout + refused.stderr);
         assert.match(refused.stderr, message);
+      }
+    });
+  });
+
+  claudeRenderTest('page-compare: a live page that no longer loads is not read from the older cache by the next run', async (t) => {
+    const same = { 'gone.html': plainPage('<p>Same text</p>'), 'stays.html': plainPage('<p>Other text</p>') };
+    await withTwoSites('gone-live', { live: same, local: same }, async ({ roots, compareSites }) => {
+      const first = compareSites('--paths', '/gone,/stays', '--refresh-live');
+      if (noBrowserHere(first)) return t.skip('no playwright-core or Chrome here');
+      assert.equal(first.status, 0, first.stdout + first.stderr);
+      fs.rmSync(path.join(roots.live, 'gone.html'));
+      for (const extra of [['--refresh-live'], []]) {
+        const result = compareSites('--paths', '/gone,/stays', ...extra);
+        assert.equal(result.status, 1, result.stdout + result.stderr);
+        assert.match(result.stdout, /^FAIL  \/gone@800  NOT LOADED: live=404/m);
+        assert.match(result.stdout, /^1\/2 identical, 1 NOT LOADED/m);
       }
     });
   });

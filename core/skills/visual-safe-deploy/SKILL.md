@@ -57,7 +57,7 @@ OK. If the profile's deploy-method script (e.g. the read-tree upgrade) is missin
    no pass; rerun with the `--allow-hosts` it prints, in every later run of this job too. `LIVE CSS` = the build links its CSS by
    the live address, so its own CSS was not read, and no option loads it: build with the local address or relative links.
    **NOT LOADED is never a pass**, however "basically identical" the rest is: rerun the same command once without
-   `--refresh-live` (failed live grabs are not cached, so of the live pages only they load again); still NOT LOADED → stop, find out why (live down? local server or build broken?) and tell the Owner —
+   `--refresh-live` (a failed live grab leaves no cache of its page, so of the live pages only these load again); still NOT LOADED → stop, find out why (live down? local server or build broken?) and tell the Owner —
    no deploy. `local=404`: the build folder is incomplete or changed during the run — rebuild, rerun. Every other
    difference is counted on the line of its page and written out in the details file that the summary line names (how to read
    each kind: `reference.md` → "Reading differences") and is either the
