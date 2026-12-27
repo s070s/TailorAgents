@@ -730,6 +730,26 @@ test('toolkit: -Optional and the last choice keep group:-item names; an old grou
   assert.match(result.output, /^kept: terminal-for-you:-bat,claude-workflow,claude-extending$/m);
 });
 
+// A later inventory can make a left-out member essential, a reference, or a member of another group.
+test('toolkit: a recorded left-out name that is no optional member of its group is ignored, not refused; -Optional still refuses it', { skip: noPwsh }, () => {
+  const layout = newHome(scratchRoot, 'group-members-moved');
+  const kept = name => `"${name} kept: " + ((Select-KnownName $inventory @('${name}')) -join ',')`;
+  const result = runInventoryLines(layout, [
+    "$previous = [ordered]@{ chosen = @('terminal-for-you:-hyperfine:-bat'); migrated = @() }",
+    "$names = @(Resolve-Selection -Inventory $inventory -MenuEntries $entries -PreviousSelection $previous -SetChoice '' -OptionalChoice @())",
+    "\"names: $($names -join ',') -> $((Resolve-InventoryName -Inventory $inventory -Names $names) -join ',')\"",
+    kept('terminal-for-you:-git'), kept('hyperfine:-bat'),
+    "($inventory['tools'] | Where-Object { $_['id'] -eq 'bat' })['tier'] = 'essential'", kept('terminal-for-you:-bat'),
+    "try { Resolve-Selection -Inventory $inventory -MenuEntries $entries -PreviousSelection $null -SetChoice 'Pick' -OptionalChoice @('terminal-for-you:-hyperfine') } catch { \"refused: $($_.Exception.Message)\" }",
+  ]);
+  assert.equal(result.status, 0, result.output);
+  assert.match(result.output, /^names: terminal-for-you:-bat -> fzf,delta$/m);
+  assert.match(result.output, /^terminal-for-you:-git kept: terminal-for-you$/m);
+  assert.match(result.output, /^hyperfine:-bat kept: hyperfine$/m);
+  assert.match(result.output, /^terminal-for-you:-bat kept: terminal-for-you$/m);
+  assert.match(result.output, /^refused: hyperfine is not a member of group terminal-for-you/m);
+});
+
 test('toolkit: the menu opens a chosen group\'s optional members, all kept, and the answer leaves some out', { skip: noPwsh }, () => {
   const layout = newHome(scratchRoot, 'group-members-menu');
   const result = runInventoryLines(layout, [

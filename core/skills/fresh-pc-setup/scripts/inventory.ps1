@@ -27,13 +27,14 @@ function Split-ChosenName([string]$Name) {
 }
 
 # The names this inventory knows, in the order given; names dropped from it since a choice was recorded are left out,
-# and so is a left-out member it dropped (there is nothing left to leave out).
+# and so is a left-out name that is no optional member of its group any more (Resolve-InventoryName refuses it).
 function Select-KnownName($Inventory, [string[]]$Names) {
     $knownNames = Get-KnownInventoryName $Inventory
     return @(foreach ($name in $Names) {
             $parts = Split-ChosenName $name
             if ($parts.name -notin $knownNames) { continue }
-            (@($parts.name) + @($parts.leftOut | Where-Object { $_ -in $knownNames })) -join ':-'
+            $memberNames = @(Get-GroupMember $Inventory $parts.name | ForEach-Object { Get-PluginName $_['id'] })
+            (@($parts.name) + @($parts.leftOut | Where-Object { $_ -in $memberNames })) -join ':-'
         })
 }
 
