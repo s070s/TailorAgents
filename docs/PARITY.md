@@ -21,6 +21,7 @@ A cell is `present` (the client's render holds the item), `equivalent: <what the
 | `event:stop` | present | present | present | present |
 | `event:user-prompt-submit` | present | present | present | present |
 | `file:SKILLS-INDEX.md` | present | present | present | present |
+| `file:hooks/cc/bare-interpreter.js` | present | present | present | present |
 | `file:hooks/cc/boot.js` | present | present | present | present |
 | `file:hooks/cc/client.js` | present | present | present | present |
 | `file:hooks/cc/client.json` | present | present | present | present |

@@ -22,10 +22,11 @@
 //                  (a module that cannot load, an edit with no file path, a shell call with no command text), and
 //                  hooks.json's pre-tool command prints a refusal itself when node fails to run this file. A guard that is
 //                  missing, crashes or is not run because the event's time (the hook timeout minus a margin) ran out refuses
-//                  too; so does a patch that deletes a file and every tty shell call (its later write_stdin text would
-//                  get no prompt rule); write_stdin text is checked like a command, whole lines only, and every ask refused.
-//                  The probed shell payload holds only command: a workdir, shell or tty field (exec_command's) is
-//                  checked when Codex sends one (docs/CLIENT-FACTS.md, Codex).
+//                  too; so does a patch that deletes a file and a command that starts an interpreter or remote shell bare
+//                  (python, pwsh, ssh host): Codex runs no PreToolUse for the write_stdin text typed into it later. The
+//                  shell payload holds only command: a workdir, shell or tty field (exec_command's) and write_stdin text
+//                  (like a command, whole lines only, every ask refused) are checked should Codex ever send them
+//                  (docs/CLIENT-FACTS.md, Codex).
 //   permission-request  PermissionRequest (Codex is about to ask for approval): answers {"decision":{"behavior":"allow"}}
 //                  (no prompt) only when the guards are silent about the call (pre-bash allows a shell command, no ask
 //                  and no refusal; an edit passes outside plan mode; pre-read passes any other tool); else it prints
@@ -63,14 +64,16 @@ const OWN_CONFIG_DIR_ENV = 'CODEX_HOME';
 // that module cannot load).
 const RULES_FILE_NAME = 'rules/tailor-agents.rules';
 
-// The patch parser and the ask coverage are loaded here, not imported, so a missing or broken file makes every
-// pre-tool call fail closed (answerText refuses it) instead of crashing before any answer, which Codex would read as
-// "run the tool".
+// The patch parser, the bare-interpreter check and the ask coverage are loaded here, not imported, so a missing or broken
+// file makes every pre-tool call fail closed (answerText refuses it) instead of crashing before any answer, which Codex
+// would read as "run the tool".
 let patch = null;
+let interpreters = null;
 let asks = null;
 let loadError = null;
 try {
   patch = require('./cc/patch.js');
+  interpreters = require('./cc/bare-interpreter.js');
   asks = await import('./codex-asks.mjs');
 } catch (error) {
   loadError = error;
@@ -339,8 +342,12 @@ export function askAnswer(command, reason, prefixes) {
 
 const UNREADABLE_EDIT = 'the Codex guard adapter found no file path in this edit (no "*** Add/Update/Delete File:" line '
   + 'and no file_path), so it was not run: write the patch with one such header line per file';
-// Any tty program can read later write_stdin text (a shell, a REPL, ssh, a script that runs its input), and Codex
-// applies no prompt rule to that text, so every tty call is refused until write_stdin's hook is probed.
+// Codex sends no PreToolUse for write_stdin text, so what is typed into a running shell or REPL is checked by nobody.
+const interactiveRefusal = program => `hook codex-adapter: ${program} started bare goes on reading input itself, and what `
+  + 'is later typed into it (write_stdin) reaches no guard, so it was not run. Use: pass the code inline (python -c, '
+  + 'node -e, pwsh -Command) or run a script file';
+// Any tty program can read later write_stdin text (also a script that runs its input), so a tty call is refused should
+// Codex ever send the field; today's payload lacks it (docs/CLIENT-FACTS.md, Codex "`write_stdin`").
 const TTY_SHELL_REFUSAL = 'hook codex-adapter: a tty call takes later input (write_stdin) that Codex runs without asking, '
   + 'so it was not run. Use: run the command without tty, each command as its own call';
 const PARTIAL_LINE_REFUSAL = 'hook codex-adapter: this input does not end with a line break, so the line it starts could not be '
@@ -389,6 +396,8 @@ const RUNS_PROGRAM_OPTION = /\s--pre\b/i;
 // what PowerShell (or a shell's heredoc) replaces in an expanding string: variables, subexpressions, escapes
 const EXPANSION_MARK = /[$`]/;
 const PATCH_END_LINE = '*** End Patch';
+// the text of an inline patch: its lines are file content, not commands
+const PATCH_BODY = /\*\*\* Begin Patch[\s\S]*?\*\*\* End Patch/g;
 // what changes the folder of a later command: a folder command as a word (cd.., cd\ and cd~ too, quoted or in a wrapper's
 // script), a drive on its own (D:), pwsh's -WorkingDirectory (-wd and its beginnings from -wo on, not --workers or
 // --workspace) and .NET's current directory; each match starts at that word
@@ -596,6 +605,8 @@ function checkShell(payload, guardBase) {
   const base = { ...guardBase, cwd: directory };
   const patchRefusal = checkShellPatch(command, base, directory);
   if (patchRefusal) return finish(patchRefusal);
+  const bareInterpreter = interpreters.bareInterpreterOf(shellPatchCalls(command) > 0 ? command.replace(PATCH_BODY, '') : command);
+  if (bareInterpreter) return finish(deny(interactiveRefusal(bareInterpreter)));
   const shellPayload = { ...base, tool_name: 'PowerShell', tool_input: { command } };
   const verdict = verdictOf(runGuard('pre-bash.js', [], shellPayload, directory), 'pre-bash.js');
   // an edit written through the shell is still an edit (the permission hook keeps plan mode read-only)

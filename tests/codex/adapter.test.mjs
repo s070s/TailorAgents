@@ -549,7 +549,6 @@ test('pre-tool refuses every tty call, and checks or refuses write_stdin input',
   for (const cmd of ['pwsh', 'node', 'pwsh -NoExit -Command echo', 'cmd /c pwsh', '& "C:\\Program Files\\PowerShell\\7\\pwsh.exe"', 'ssh host', 'node script.js']) {
     assertDenied(preTool('exec_command', { cmd, tty: true }), 'run the command without tty');
   }
-  assertAllowed(preTool('exec_command', { cmd: 'pwsh', tty: false }));
   // Codex applies no prompt rule to write_stdin text: an ask is refused even where a rule covers the plain command
   assertDenied(preTool('write_stdin', { session_id: 1, chars: 'git push --force\n' }), 'hook pre-bash');
   assertDenied(preTool('write_stdin', { session_id: 1, chars: 'git pu' }), 'does not end with a line break');
@@ -560,6 +559,25 @@ test('pre-tool refuses every tty call, and checks or refuses write_stdin input',
   assertAllowed(preTool('write_stdin', { session_id: 1, chars: '' }));
   assertAllowed(preTool('write_stdin', { session_id: 1 }));
   assertAllowed(preTool('write_stdin', { session_id: 1, yield_time_ms: 500, max_output_tokens: 100 }));
+});
+
+// Codex tells the hook no tty and runs no PreToolUse for the write_stdin text typed later (docs/CLIENT-FACTS.md, Codex
+// "`write_stdin`"), so a call that starts a shell or REPL bare is refused by its command text.
+test('pre-tool refuses an interpreter started bare without a tty field, and lets one with a script, code or a command run', () => {
+  const bare = ['pwsh', 'pwsh -NoProfile', 'pwsh -NoExit -Command echo', 'bash', 'cmd', 'cmd /k', 'python', 'py -3', 'python -i x.py', 'node',
+    'ssh me@host', 'wsl', 'Enter-PSSession box', '& "C:\\Windows\\System32\\cmd.exe"', 'Set-Location src; python'];
+  for (const command of bare) assertDenied(preTool('Bash', { command }), 'started bare goes on reading input itself');
+  assertDenied(preTool('exec_command', { cmd: 'pwsh', tty: false }), 'started bare goes on reading input itself');
+  assertDenied(preTool('write_stdin', { session_id: 1, chars: 'python\n' }), 'started bare goes on reading input itself');
+  const running = ['python x.py', 'python -c "print(1)"', 'pwsh -File x.ps1', 'pwsh -NoProfile -Command "Get-Date"', 'node x.mjs', 'node -e "1"',
+    'node --version', 'cmd /c ver', 'ssh -T git@github.com', 'ssh me@host uptime', 'wsl ls', 'Get-Content x.py | python -', 'rg python'];
+  for (const command of running) assertAllowed(preTool('Bash', { command }));
+  // a line of a patch is file content, a command after the patch is not
+  const patchCall = `apply_patch <<'EOF'\n${patchText('notes.md', ['@@', ' python', '-a', '+b'])}EOF`;
+  assertAllowed(preTool('Bash', { command: patchCall }));
+  assertDenied(preTool('Bash', { command: `${patchCall}\npython` }), 'started bare goes on reading input itself');
+  // no approval either: Codex's own prompt stays
+  assertAllowed(permissionRequest('Bash', { command: 'pwsh' }));
 });
 
 // write_stdin text under input (not chars) was never read: git push went into a running shell unchecked.

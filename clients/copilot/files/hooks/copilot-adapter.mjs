@@ -53,12 +53,14 @@ export const CONFIG_DIR = path.dirname(HOOKS_DIR);
 const GLOBAL_RULES_FILE = 'tailor-agents.instructions.md';
 const OWN_CONFIG_DIR_ENV = 'COPILOT_HOME';
 
-// The patch parser every client shares, loaded here, not imported, so a missing or broken file makes every pre-tool
-// call a deny (handleEvent throws, main refuses) instead of a crash before any answer.
+// The patch parser and the bare-interpreter check the clients share, loaded here, not imported, so a missing or broken
+// file makes every pre-tool call a deny (handleEvent throws, main refuses) instead of a crash before any answer.
 let patch = null;
+let interpreters = null;
 let loadError = null;
 try {
   patch = require('./cc/patch.js');
+  interpreters = require('./cc/bare-interpreter.js');
 } catch (error) {
   loadError = error;
 }
@@ -115,39 +117,6 @@ export const PARTIAL_LINE_REFUSAL = 'hook copilot-adapter: this input ends with 
   + 'Use: end the input with {enter}, one whole command per line';
 export const UNREADABLE_KEYS_REFUSAL = 'hook copilot-adapter: this input to a running shell is not plain text, so the guards '
   + 'cannot check it. Use: send the command as plain text';
-// Interpreters that, started bare in an async shell, read their own input: what is typed into the shell later goes to
-// them, not to PowerShell (A5-05). Only a bare start is refused; any other command is no REPL start.
-const BARE_INTERPRETERS = new Set(['python', 'python3', 'py', 'node', 'deno', 'bun', 'irb', 'ruby', 'lua', 'sqlite3', 'psql', 'mysql',
-  'pwsh', 'powershell', 'cmd', 'bash', 'sh', 'ipython', 'ssh', 'wsl', 'enter-pssession']);
-// flags that leave a bare interpreter interactive
-const INTERACTIVE_FLAGS = new Set(['-i', '-q', '-noprofile', '-nop', '-nologo', '-nol', '-noexit', '-interactive', '--interactive', '-l',
-  '-login', '--login', '/k', '/q', '-']);
-// python's own flags, case-sensitive (node's -e runs code, python's -E only ignores the environment, -I only isolates)
-const INTERACTIVE_FLAGS_CASED = new Set(['-u', '-B', '-E', '-I']);
-// the py launcher's version flag: py -3, py -3.12
-const LAUNCHER_VERSION_FLAG = /^-\d(\.\d+)?$/;
-// flags that keep the interpreter reading input whatever else is on the command line; only PowerShell reads them in any
-// letter case (python's -I and ruby's -I are other flags than -i)
-const KEEP_OPEN_FLAGS = new Set(['-i', '-noexit', '-interactive', '--interactive']);
-const ANY_CASE_FLAG_PROGRAMS = new Set(['pwsh', 'powershell']);
-// flags whose value (the next word, or glued to the flag) is no script: python's -X and -W, ruby's -I
-const VALUE_FLAGS = { python: /^-[XW]/, ruby: /^-I/ };
-// a remote or WSL shell with no command of its own: the flags that take a value, so the value is no command
-const REMOTE_VALUE_FLAGS = {
-  // ssh flags are case-sensitive (-f goes to the background and takes no value, -F names a config file)
-  ssh: new Set(['-B', '-b', '-c', '-D', '-E', '-e', '-F', '-I', '-i', '-J', '-L', '-l', '-m', '-O', '-o', '-P', '-p', '-Q',
-    '-R', '-S', '-W', '-w']),
-  wsl: new Set(['-d', '--distribution', '-u', '--user', '--cd']),
-};
-// ssh flags that print something and exit without opening a shell
-const SSH_PRINT_AND_EXIT_FLAGS = new Set(['-V', '-G', '-Q']);
-// ssh -T asks for no terminal, as a login test does (`ssh -T git@github.com`; owner's choice 2026-11-28 to let it run);
-// a later -t asks for one again
-const SSH_TERMINAL_LETTERS = new Set(['t', 'T']);
-// Enter-PSSession opens a remote prompt whatever its arguments
-const ALWAYS_INTERACTIVE = new Set(['enter-pssession']);
-const PYTHON_VERSIONED = /^python3(\.\d+)?$/;
-const PROGRAM_EXTENSION = /\.(exe|cmd|bat)$/i;
 // (the PostToolUse matcher of tailor-agents.hooks.json names the same tools; the adapter test keeps the two equal)
 export const EDIT_TOOLS = new Set(['edit', 'create', 'write', 'multiedit', 'str_replace', 'str_replace_editor', 'apply_patch', 'notebookedit']);
 const READ_TOOLS = new Map([['read', 'Read'], ['view', 'Read'], ['glob', 'Glob'], ['grep', 'Grep'], ['search', 'Grep'],
@@ -292,22 +261,14 @@ function keystrokeTextOf(toolInput) {
 // here-string opener.
 const UNFINISHED_LINE_END = /(`|\||[(\[{]|@['"])\s*$/;
 
-// For the here-string opener at `openerIndex` (@' or @"): the index of the @ of its closing line, -1 when the text ends
-// before the block closes, null when the opener is no here-string (text follows it on its line).
-function hereStringClosingIndex(text, openerIndex) {
-  const lineEnd = text.indexOf('\n', openerIndex);
-  if (lineEnd === -1) return text.slice(openerIndex + 2).trim() === '' ? -1 : null;
-  if (text.slice(openerIndex + 2, lineEnd).trim() !== '') return null;
-  const closingLine = text.indexOf(`\n${text[openerIndex + 1]}@`, lineEnd);
-  return closingLine === -1 ? -1 : closingLine + 2;
-}
+
 function leavesInputUnfinished(text) {
   let quote = '';
   for (let index = 0; index < text.length; index += 1) {
     const char = text[index];
     if (quote === '' && char === '@' && (text[index + 1] === "'" || text[index + 1] === '"')) {
       // a here-string is one literal block up to the line that starts with '@ or "@: quotes inside it open nothing
-      const closingIndex = hereStringClosingIndex(text, index);
+      const closingIndex = interpreters.hereStringClosingIndex(text, index);
       if (closingIndex === -1) return true;
       if (closingIndex !== null) {
         index = closingIndex;
@@ -348,108 +309,7 @@ export function shellTextOf(toolName, toolInput) {
   return keystrokeTextOf(toolInput).replace(ENTER_KEY, '\n');
 }
 
-// The interpreter a command starts bare, or null: the whole command is one of BARE_INTERPRETERS with no other word
-// than flags that keep it interactive (no -c, -Command, -File, script, pipe or redirection). Such a program goes on
-// reading input itself, and later write_powershell input would go to it while the guards check it as PowerShell.
-// Every command of the script counts (one per line, and per ; && || outside quotes): a REPL started after another
-// command, or with a trailing ;, reads input just the same.
-export function bareInterpreterOf(command) {
-  for (const segment of commandSegments(String(command))) {
-    const bareProgram = bareStartOf(segment);
-    if (bareProgram) return bareProgram;
-  }
-  return null;
-}
-
-// The commands of a script: split at a line break, ; && and || outside quotes (a backtick escapes the next character).
-function commandSegments(script) {
-  const segments = [];
-  let current = '';
-  let quote = '';
-  for (let index = 0; index < script.length; index += 1) {
-    const char = script[index];
-    const closingIndex = quote === '' && char === '@' && (script[index + 1] === "'" || script[index + 1] === '"')
-      ? hereStringClosingIndex(script, index) : null;
-    if (closingIndex !== null) {
-      // a here-string is one literal block: its lines and quotes belong to the current command
-      const blockEnd = closingIndex === -1 ? script.length : closingIndex + 1;
-      current += script.slice(index, blockEnd);
-      index = blockEnd - 1;
-    } else if (char === '`' && quote !== "'") {
-      current += script.slice(index, index + 2);
-      index += 1;
-    } else if (quote === '' && (char === '\n' || char === '\r' || char === ';' || script.startsWith('&&', index) || script.startsWith('||', index))) {
-      segments.push(current);
-      current = '';
-      if (char === '&' || char === '|') index += 1;
-    } else {
-      if (quote === '' && (char === "'" || char === '"')) quote = char;
-      else if (char === quote) quote = '';
-      current += char;
-    }
-  }
-  segments.push(current);
-  return segments;
-}
-
-// The program of one command when it starts bare, else null.
-function bareStartOf(command) {
-  const words = command.trim().split(/\s+/);
-  if (words[0] === '&') words.shift();
-  const programWord = (words.shift() || '').replace(/^["']|["']$/g, '');
-  const program = programWord.split(/[\\/]/).pop().toLowerCase().replace(PROGRAM_EXTENSION, '');
-  if (!BARE_INTERPRETERS.has(program) && !PYTHON_VERSIONED.test(program)) return null;
-  if (ALWAYS_INTERACTIVE.has(program)) return programWord;
-  if (REMOTE_VALUE_FLAGS[program]) return hasNoRemoteCommand(program, words) ? programWord : null;
-  const flags = [];
-  const valueFlags = VALUE_FLAGS[program === 'py' || PYTHON_VERSIONED.test(program) ? 'python' : program];
-  for (let index = 0; index < words.length; index += 1) {
-    // -ExecutionPolicy <value> only sets a policy
-    if (['-executionpolicy', '-ep'].includes(words[index].toLowerCase())) index += 1;
-    else if (valueFlags && valueFlags.test(words[index])) index += words[index].length === 2 ? 1 : 0;
-    else flags.push(words[index]);
-  }
-  const anyCase = ANY_CASE_FLAG_PROGRAMS.has(program);
-  if (flags.some(word => KEEP_OPEN_FLAGS.has(anyCase ? word.toLowerCase() : word))) return programWord;
-  return flags.every(isInteractiveFlag) ? programWord : null;
-}
-
-const isInteractiveFlag = word => INTERACTIVE_FLAGS.has(word.toLowerCase()) || INTERACTIVE_FLAGS_CASED.has(word) || LAUNCHER_VERSION_FLAG.test(word);
-
-// The letters of a group of ssh flags (-fN, -Tv) up to the first flag that takes a value (-o StrictHostKeyChecking=no
-// holds an f that is no flag); none for a word that is no flag group.
-function sshFlagLetters(word, valueFlags) {
-  if (!/^-[^-]/.test(word)) return [];
-  const letters = [];
-  for (const letter of word.slice(1)) {
-    letters.push(letter);
-    if (valueFlags.has(`-${letter}`)) break;
-  }
-  return letters;
-}
-
-// ssh or wsl with a host or distribution and no command to run: it opens a shell that reads later input. Flags and
-// their values are skipped; wsl may name the home folder (~). ssh -f goes to the background and opens no shell, nor does
-// ssh -T unless a later -t asks for a terminal again.
-function hasNoRemoteCommand(program, words) {
-  const valueFlags = REMOTE_VALUE_FLAGS[program];
-  const rest = [];
-  let terminalLetter = null;
-  for (let index = 0; index < words.length; index += 1) {
-    if (program === 'ssh' && SSH_PRINT_AND_EXIT_FLAGS.has(words[index])) return false;
-    const flag = program === 'ssh' ? words[index] : words[index].toLowerCase();
-    if (program === 'ssh') {
-      const letters = sshFlagLetters(words[index], valueFlags);
-      if (letters.includes('f')) return false;
-      for (const letter of letters) if (SSH_TERMINAL_LETTERS.has(letter)) terminalLetter = letter;
-    }
-    if (valueFlags.has(flag)) index += 1;
-    else rest.push(words[index]);
-  }
-  if (terminalLetter === 'T') return false;
-  if (program === 'wsl') return rest.every(word => word === '~');
-  return rest.filter(word => !word.startsWith('-')).length <= 1;
-}
+export const bareInterpreterOf = command => interpreters.bareInterpreterOf(command);
 
 const interactiveRefusal = program => `hook copilot-adapter: ${program} started bare goes on reading input itself, and what `
   + 'is later typed into this shell (write_powershell) would go to it while the guards check it as PowerShell. '

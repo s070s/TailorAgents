@@ -5,6 +5,7 @@ agents/searcher.toml
 codex-hooks.json
 codex.meta.json
 config.toml
+hooks/cc/bare-interpreter.js
 hooks/cc/boot.js
 hooks/cc/client.js
 hooks/cc/client.json

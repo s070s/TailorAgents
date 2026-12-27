@@ -2,6 +2,7 @@ agents/implementer.agent.md
 agents/reviewer.agent.md
 agents/searcher.agent.md
 copilot.meta.json
+hooks/cc/bare-interpreter.js
 hooks/cc/boot.js
 hooks/cc/client.js
 hooks/cc/client.json

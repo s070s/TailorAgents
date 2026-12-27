@@ -17,6 +17,7 @@ commands/reverse-engineer.md
 commands/task-decompose.md
 commands/workflow.md
 env.json
+hooks/cc/bare-interpreter.js
 hooks/cc/boot.js
 hooks/cc/client.js
 hooks/cc/client.json
