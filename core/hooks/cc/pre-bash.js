@@ -3746,6 +3746,9 @@ function checkPowershellSecretReads(text, context) {
   for (const match of text.matchAll(PROVIDER_PATH_WORD)) refuseSecretWord(match[1], context);
   for (const pattern of [DOTNET_FILE_READ, DOTNET_FILE_CAST, DOTNET_FILE_NEW_OBJECT]) {
     for (const match of text.matchAll(pattern)) {
+      // $p = '.env'; [IO.File]::ReadAllText($p)
+      const variable = /^\$([A-Za-z_]\w*)$/.exec(match[2].trim());
+      match[2] = (variable && variableValue(variable[1], context, 'powershell').value) || match[2];
       refuseSecretWord(match[2], context);
       if (!DOTNET_FILE_TRANSFER.test(match[0])) refuseDotNetConfigRead(match, text, context);
     }
@@ -8780,8 +8783,8 @@ function checkSleepWords(command, words, start, context) {
   if (unknown || context.sleepSeconds > MAX_FOREGROUND_SLEEP_SECONDS) stop(FOREGROUND_WAIT_RULE, FOREGROUND_WAIT_USE);
 }
 
-// The redirect target with the variables the line set put in ("$W/out.txt" after W=/tmp/x), so a target in temp is
-// judged by where it lands; the written text when a value stays unknown or the word splits into several.
+// The redirect target or < input with the variables the line set put in ("$W/out.txt" after W=/tmp/x), so a target in temp
+// is judged by where it lands; the written text when a value stays unknown or the word splits into several.
 function resolvedRedirectTarget(token, written, context) {
   if (!token || !token.refs || token.refs.length === 0) return written;
   const resolved = resolveWord(token, context, context.dialect);
@@ -9899,6 +9902,7 @@ function analyzeText(text, context, depth, dialect, inputsRunAsScript = false) {
     const command = withXargsInput(expandCommandWords(unexpanded, context, dialect), commands, index, dialect);
     commands[index] = command;
     bindFedNames(command, line, index, context);
+    command.inputs = command.inputs.map((written, slot) => resolvedRedirectTarget(command.inputTokens[slot], written, context));
     if (command.before !== '&&' && followedCd) {
       context.cwd = null;
       followedCd = false;

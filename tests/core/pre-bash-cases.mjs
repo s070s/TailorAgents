@@ -381,10 +381,12 @@ export function configSecretCases(treeDir, scratchRoot) {
         // PowerShell has no <
         ...(posix ? [`python3 -m json.tool < "${forward}"`, `python3 -c "import sys; print(sys.stdin.read())" < "${forward}"`, `xargs echo < "${forward}"`,
           `echo "$(<"${forward}")"`, `x=$(<"${forward}"); echo "$x"`, `mapfile -t lines < "${forward}"; echo "\${lines[@]}"`,
-          `while read -r l; do echo "$l"; done < "${forward}"`] : [])]) add('Bash', command, refused);
+          `while read -r l; do echo "$l"; done < "${forward}"`, `F="${forward}"; cat < "$F"`] : [])]) add('Bash', command, refused);
       for (const command of [`rg ${plain} < "${forward}"`, `head -n 3 < "${forward}"`, `sha256sum < "${forward}"`, `cat < "${forward}" | rg ${plain}`]) {
         add('Bash', command, 0);
       }
+      if (posix) add('Bash', `F="${forward}"; head -n 3 < "$F"`, 0);
+      add('PowerShell', `$p = '${file}'; [IO.File]::ReadAllText($p)`, refused);
       // its name handed to a reader
       for (const command of [`ls "${forward}" | xargs cat`, ...(posix ? [`cat "$(realpath "${forward}")"`, `cat $(ls -t "${forward}" | head -n 1)`] : [])]) {
         add('Bash', command, refused);
