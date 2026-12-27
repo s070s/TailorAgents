@@ -145,7 +145,8 @@ ROUTES = {
                 "BOOT2= is PS2), then skill re-native (PS1: Ghidra MIPS:LE:32:default + PS-X EXE loader; PS2: community "
                 "Emotion Engine module); skill re-game, references/consoles.md",
     "disc-cue": "CUE sheet — a text file listing the track files; triage the BIN/WAV files it names (the first data "
-                "track holds the file system, see disc-iso), skill re-game references/consoles.md",
+                "track holds the file system; a MODE1/2352 or MODE2/2352 track needs the conversion to 2048-byte "
+                "sectors before 7z), skill re-game references/consoles.md",
     "nes": "NES ROM — skill re-game (references/consoles.md): Ghidra 6502 (+ community NES loader), program ROM "
            "follows the 16-byte header, the mapper decides banking; debugger: Mesen",
     "snes": "SNES ROM — skill re-game (references/consoles.md): Ghidra 65816 (community module + SNES loader), header "
@@ -169,6 +170,10 @@ ROUTES = {
     "le-exe": "32-bit DOS-extender program or VxD (LE/LX) — skill re-native: pick the Linear Executable loader if "
               "Ghidra's import list offers one, else import each object raw as x86:LE:32:default; run it in DOSBox-X",
 }
+
+# First step for a disc image with raw sectors, before the route's own text.
+RAW_SECTORS_STEP = ("Raw 2352-byte sectors: 7z cannot open this image — copy the 2048 data bytes of each sector into an .iso "
+                    "first (command: skill re-game, references/consoles.md) and use that .iso below")
 
 # Binary fingerprints: (label, route-or-None, hint, any-of marker tuples).
 # Each entry matches if ALL bytes in any one of its marker tuples are present.
@@ -1261,6 +1266,8 @@ def triage_file(path: str, r: TriageResult, args) -> None:
         surface_strings(data, r, args.min_len, args.strings, args.show_secrets)
 
     r.next_steps = [ROUTES.get(r.route_key, ROUTES["unknown"])]
+    if r.format_details.get("layout", "").startswith("raw 2352-byte sectors"):
+        r.next_steps.insert(0, RAW_SECTORS_STEP)
     if r.crypto:
         r.next_steps.append("Crypto constants found: jump to each address in Ghidra (or search memory for the "
                             "bytes) and follow xrefs to the routine that uses it")

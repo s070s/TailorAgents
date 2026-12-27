@@ -939,3 +939,53 @@ test('Ghidra export scripts agree: API groups, section headings, limits and time
   }
   assert.ok(java.includes('hasStringValue()') && python.includes('hasStringValue()'));
 });
+
+// ---- audit 4: disc images, bundles, Ghidra export, toolkit hints, secret names -----------------------------------------
+
+// A disc track as a drive dumps it: 2352-byte sectors, the 2048 data bytes behind a 16-byte (mode 1) or 24-byte (mode 2) header.
+function rawTrack(cooked, mode) {
+  const sectors = [];
+  for (let start = 0; start < cooked.length; start += 2048) {
+    const sector = Buffer.alloc(2352, 0xee);
+    Buffer.from(RAW_SYNC).copy(sector, 0);
+    sector[15] = mode;
+    cooked.copy(sector, mode === 1 ? 16 : 24, start, start + 2048);
+    sectors.push(sector);
+  }
+  return Buffer.concat(sectors);
+}
+
+test('a raw 2352-byte disc image is sent through the 2048-byte conversion before 7z, and the command of consoles.md does it (R4-SKREB-13)', { skip: SKIP_REASON }, () => {
+  const directory = makeTempDir();
+  try {
+    const triage = path.join(TRIAGE_SCRIPTS, 'triage.py');
+    const consoles = fs.readFileSync(path.join(SKILLS_DIR, 're-game', 'references', 'consoles.md'), 'utf8');
+    const program = consoles.match(/python -I -c "([^"]+)" <track\.bin> <track\.iso>/)?.[1];
+    assert.ok(program, 'consoles.md holds the conversion command');
+    const cooked = Buffer.alloc(20 * 2048, 0x41);
+    blobWith(0x40, [[0, [1]], [1, 'CD001'], [0x28, 'MY_VOLUME']]).copy(cooked, 0x8000);
+    Buffer.from('SYSTEM.CNF;1').copy(cooked, 18 * 2048);
+    Buffer.from('\0BOOT = cdrom:\\SLUS_000.01;1\r\n').copy(cooked, 19 * 2048);
+    for (const mode of [1, 2]) {
+      const raw = writeFile(directory, `mode${mode}.bin`, rawTrack(cooked, mode));
+      const iso = path.join(directory, `mode${mode}.iso`);
+      const report = runJson(triage, [raw, '--no-strings']).data;
+      assert.equal(report.route_key, 'disc-psx', report.file_label);
+      assert.match(report.next_steps[0], /2352.*7z.*consoles\.md/, `mode ${mode}: the conversion is the first step`);
+      const convert = () => spawnSync('uv', ['run', '--no-project', 'python', '-I', '-c', program, raw, iso], { encoding: 'utf8', timeout: SCRIPT_TIMEOUT_MS });
+      const converted = convert();
+      assert.equal(converted.status, 0, converted.stderr);
+      assert.ok(fs.readFileSync(iso).equals(cooked), `mode ${mode}: the 2048 data bytes of every sector`);
+      assert.notEqual(convert().status, 0, 'an existing file is not overwritten');
+      const isoReport = runJson(triage, [iso, '--no-strings']).data;
+      assert.equal(isoReport.format_details.boot_file, 'SLUS_000.01');
+      assert.doesNotMatch(isoReport.next_steps[0], /2352/, 'a 2048-byte image goes to 7z directly');
+    }
+    const plainRaw = CONSOLE_IMAGES.find(entry => entry[0] === 'raw.bin')[2];
+    assert.match(runJson(triage, [writeFile(directory, 'raw.bin', plainRaw), '--no-strings']).data.next_steps[0], /2352/);
+    const cue = CONSOLE_IMAGES.find(entry => entry[0] === 'game.cue')[2];
+    assert.match(runJson(triage, [writeFile(directory, 'game.cue', cue), '--no-strings']).data.next_steps[0], /2352/);
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});

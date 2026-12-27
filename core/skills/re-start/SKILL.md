@@ -34,7 +34,7 @@ Secret values never go into notes, findings or requirements: mask them; never pa
 | Flutter app | `re-managed` for the shell, `re-native` on `libapp.so` | `app_inspect.py`, then blutter |
 | game (Unity, Godot, Unreal, GameMaker, Ren'Py, RPG Maker, Love2D, Cocos, Defold, other engines) | `re-game` | engine detection with `app_inspect.py` |
 | console ROM (NES, SNES, Game Boy, GBA, N64, DS, Mega Drive) | `re-game` (`references/consoles.md`), then `re-native` | `triage.py` header, Ghidra processor from the table |
-| disc image (ISO, BIN/CUE, PlayStation disc) | `re-triage` to list and extract, then `re-game` | `7z x` into a fresh folder, triage the boot file |
+| disc image (ISO, BIN/CUE, PlayStation disc) | `re-triage` to list and extract, then `re-game` | `triage.py <image>`; raw 2352-byte sectors (most BIN files) first into an ISO (`re-game/references/consoles.md`), then `7z x` into a fresh folder, triage the boot file |
 | data file with a known or unknown format (saves, assets, archives, captures) | this skill, `references/file-formats.md` | samples, header table, then the unknown-format route (entropy, magic search, ImHex patterns, compare variants) |
 | behaviour that static reading cannot settle | `re-dynamic` | sandbox first |
 | a rebuilt program that must match the original | `re-verify` | parity checks against the original's behaviour |
