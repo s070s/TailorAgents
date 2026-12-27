@@ -25,6 +25,7 @@ const FOLDER_FIELDS = ['path', 'directory', 'cwd', 'dir_path'];
 // folders instead of the working directory: another may drop the unknown field and search the working directory.
 const FOLDER_LIST_FIELD = 'paths';
 const PATHS_REPLACE_CWD = lib.client.searchPathsField === true;
+const READ_RANGE_FIELD = lib.client.readRangeField;
 // the file tools that search or list a folder (Grep, Glob, List: the adapters pass their clients' file tools under
 // these names): they read the working directory without a path. Any other tool (a web search, an MCP tool named
 // search or list) reads no file of the working directory.
@@ -308,10 +309,16 @@ function listedFiles(run, type) {
   return run.cwd ? listed.map(line => path.resolve(run.cwd, line)) : listed;
 }
 
-// Whether a read of a settings file that holds a secret shows it (secrets.js configSecretsShown): the Read tool's offset
-// and limit, else the whole file.
-function readShows(toolName, { offset, limit }) {
-  if (toolName !== READ_TOOL || (offset === undefined && limit === undefined)) return undefined;
+// Whether a read of a settings file that holds a secret shows it (secrets.js configSecretsShown): the lines the Read tool's
+// input names (offset and limit, or client.json readRangeField: [first, last], -1 for the end), else the whole file.
+function readShows(toolName, toolInput) {
+  if (toolName !== READ_TOOL) return undefined;
+  if (READ_RANGE_FIELD) {
+    const [first, last] = [toolInput[READ_RANGE_FIELD]].flat().map(Number);
+    return first > 0 && Number.isInteger(last) ? lib.secrets.linesShown(first, last < 0 ? Infinity : last - first) : undefined;
+  }
+  const { offset, limit } = toolInput;
+  if (offset === undefined && limit === undefined) return undefined;
   const count = Number(limit);
   return lib.secrets.linesShown(Number(offset) || 0, count > 0 ? count : Infinity);
 }
@@ -325,7 +332,7 @@ function grepShows(toolInput) {
 
 function refuseConfigSecret(filePath, cwd, isShown) {
   const rule = lib.secrets.configSecretsShown(filePath, cwd, isShown);
-  if (rule) stop(rule, 'Read other lines of it (offset and limit), or search it for one key that holds no secret');
+  if (rule) stop(rule, 'Read other lines of it (a line range), or search it for one key that holds no secret');
 }
 
 // The secret files (secrets.js) a Grep of `folders` reads: rg lists the files the search covers as Grep runs it (hidden

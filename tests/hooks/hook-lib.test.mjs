@@ -901,6 +901,9 @@ describeEachClient(ALL_CLIENTS, target => {
     ['searchPathsField', client => { client.searchPathsField = 'paths'; }],
     // showLocalInstructions likewise
     ['showLocalInstructions', client => { client.showLocalInstructions = 'yes'; }],
+    // readRangeField is optional; when present, a field name
+    ['readRangeField', client => { client.readRangeField = true; }],
+    ['readRangeField', client => { client.readRangeField = 'view range'; }],
     // readOnlyModes is optional; when present, plain permission mode names
     ['readOnlyModes', client => { client.readOnlyModes = 'plan'; }],
     ['readOnlyModes[0]', client => { client.readOnlyModes = ['plan mode']; }],

@@ -292,9 +292,14 @@ export function configSecretCases(treeDir, scratchRoot) {
       const read = (tool, input, expect) => reads.push({ name: `${tool} ${JSON.stringify(input)}`, tool, input, ...expected(expect) });
       read('Read', { file_path: file }, refused);
       read('Read', { file_path: `${file}.bak-20260101-000000` }, refused);
-      read('Read', { file_path: file, offset: line - 1, limit: 2 }, refused);
-      read('Read', { file_path: file, offset: 1, limit: 3 }, 0);
-      read('Read', { file_path: file, offset: line + 1 }, 0);
+      // a line range in the field this client's Read tool names it by; another client's field narrows nothing
+      const field = client.readRangeField;
+      const range = (first, last) => (field ? { [field]: [first, last] } : { offset: first, ...(last > 0 ? { limit: last - first + 1 } : {}) });
+      read('Read', { file_path: file, ...range(line - 1, line) }, refused);
+      read('Read', { file_path: file, ...range(2, -1) }, refused);
+      read('Read', { file_path: file, ...range(1, 3) }, 0);
+      read('Read', { file_path: file, ...range(line + 1, -1) }, 0);
+      read('Read', { file_path: file, ...(field ? { offset: 1, limit: 3 } : { view_range: [1, 3] }) }, refused);
       read('Grep', { pattern: 'api.key', path: file, output_mode: 'content' }, refused);
       read('Grep', { pattern: 'api.key', path: configDir, output_mode: 'content' }, refused);
       read('Grep', { pattern: toml ? '^url' : 'CI', path: file, output_mode: 'content', '-A': 1 }, refused);
