@@ -526,7 +526,8 @@ def inspect_pe(path):
 
 def _mz_format(data):
     """PE, or an older format that starts with MZ too (same rules as triage.py): NE, LE, LX, or MZ for a plain DOS
-    program. A file that ends before its header counts as PE, whose reader reports the cut."""
+    program or an offset beyond the end of the file. A file too short to hold the offset counts as PE, whose reader
+    reports the cut."""
     if len(data) < 0x40:
         return "PE"
     new_header = struct.unpack_from("<I", data, 0x3C)[0]
@@ -534,8 +535,6 @@ def _mz_format(data):
         return "PE"
     if struct.unpack_from("<H", data, 0x18)[0] < 0x40:     # relocation table before 0x40: 0x3C is no header offset
         return "MZ"
-    if new_header + 2 > len(data):
-        return "PE"
     kind = data[new_header:new_header + 2]
     return kind.decode() if kind in (b"NE", b"LE", b"LX") else "MZ"
 

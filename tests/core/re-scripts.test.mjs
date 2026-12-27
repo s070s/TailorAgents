@@ -1629,6 +1629,10 @@ test('app_inspect.py calls no DOS, NE, LE or LX program a Windows PE and reads o
       assert.match(data.next, /triage\.py/);
       assert.ok(!('dotnet' in data) && !('signed' in data), `${name}: ${JSON.stringify(data)}`);
     }
+    // text where a PE has the offset of its header: beyond the end of the file, a DOS program as in triage.py
+    const packed = blobWith(0x200, [[0, 'MZ'], [0x18, uint16(0x52)], [0x1e, 'PKLITE Copr. 1992 PKWARE Inc. All Rights Reserved']]);
+    const packedReport = runJson(inspect, [writeFile(directory, 'packed.exe', packed)]);
+    assert.deepEqual([packedReport.code, packedReport.data.platform, packedReport.data.format], [0, 'dos/16-bit', 'MZ']);
     const cut = runJson(inspect, [writeFile(directory, 'cut.exe', makePe().subarray(0, 0x90))]);
     assert.equal(cut.code, 1);
     assert.equal(cut.data.error, 'PE headers truncated');
@@ -1995,7 +1999,7 @@ test('triage.py shows the place that matched in a long secret-ish string, with t
       const found = hits(text);
       assert.equal(found.length, 1, JSON.stringify(found));
       assert.ok(found[0].includes(place), found[0]);
-      assert.ok(found[0].length <= 90 && !/ValA|EFGH/.test(found[0]), found[0]);
+      assert.ok(found[0].length <= 90 && !/ValA|QRST/.test(found[0]), found[0]);
     }
     assert.match(hits(`${filler} password=ValA1x ${filler}`, '--show-secrets')[0], /password=ValA1x/);
   } finally {
