@@ -5,7 +5,9 @@
 //     (binary files, renames-as-delete+add and mode changes are one unit each) and lists them.
 //   node split-staged.mjs commit --ids 1,3-4 --message "<text>" [--cwd <repo>]
 //     stages exactly those hunks (git apply --cached) and commits them; the rest stay in the working tree, unstaged.
-// It only adds commits: it never rewrites, resets or pushes anything. Exit 0 = done, 1 = refused (one line says why).
+//     After the last hunk it compares the planned files with the staged change of the plan.
+// It only adds commits: it never rewrites, resets or pushes anything. Exit 0 = done, 1 = refused, or all
+// committed but not as planned (one line says why).
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -14,6 +16,7 @@ const STATE_FOLDER = 'git-history-ops';
 const GIT_TIMEOUT_MS = 60000;
 const MAX_BUFFER = 1024 * 1024 * 1024;
 const HUNK_START = /^@@ /m;
+const HUNK_RANGES = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/;
 
 function fail(message) {
   console.error(`split-staged: ${message}`);
@@ -85,6 +88,11 @@ function parseIds(text, count) {
   return [...ids];
 }
 
+// git diff --cached covers the whole repo, git apply only the folder it runs in: every git call runs at the top.
+function workTreeTop(cwd) {
+  return path.resolve(readableName(gitOrFail(cwd, ['rev-parse', '--show-toplevel']).replace(/\r?\n$/, '')));
+}
+
 function stateFolder(cwd) {
   const gitDir = gitOrFail(cwd, ['rev-parse', '--absolute-git-dir']).trim();
   return path.join(gitDir, STATE_FOLDER);
@@ -115,9 +123,52 @@ function makeBackupBranch(cwd) {
   return name;
 }
 
+// The saved patch of one unit, in its two parts; hunk is empty for a whole-file unit.
+function readUnit(folder, id) {
+  const patch = fs.readFileSync(path.join(folder, `hunk-${id}.patch`), 'latin1');
+  const hunkStart = patch.search(HUNK_START);
+  if (hunkStart === -1) return { header: patch, hunk: '' };
+  return { header: patch.slice(0, hunkStart), hunk: patch.slice(hunkStart) };
+}
+
+function addedMinusRemoved(hunk) {
+  const [, , oldCount = '1', , newCount = '1'] = hunk.match(HUNK_RANGES);
+  return Number(newCount) - Number(oldCount);
+}
+
+// git apply looks for a hunk from its new-side line on, a number that counts every earlier hunk of the file as applied.
+// Between equal blocks it would take the wrong one, so the number is corrected for the hunks that are not in the index.
+function patchToApply(folder, id, idsInIndex) {
+  const { header, hunk } = readUnit(folder, id);
+  if (hunk === '') return header;
+  let missingLines = 0;
+  for (let earlierId = id - 1; earlierId >= 1; earlierId -= 1) {
+    const earlier = readUnit(folder, earlierId);
+    if (earlier.header !== header) break;
+    if (!idsInIndex.includes(earlierId)) missingLines += addedMinusRemoved(earlier.hunk);
+  }
+  const moved = hunk.replace(/^(@@ -\S+ \+)(\d+)/, (_, before, newStart) => `${before}${Number(newStart) - missingLines}`);
+  return header + moved;
+}
+
+function changedFiles(cwd, from, to) {
+  return gitOrFail(cwd, ['diff', '--name-only', '--no-renames', '-z', from, to, '--']).split('\0').filter(name => name.length > 0);
+}
+
+// Other files may have been committed between the groups; only the files of the plan must be as they were staged.
+function checkPlannedFiles(cwd, state) {
+  if (!state.plannedTree) return;
+  const planned = new Set(changedFiles(cwd, state.head, state.plannedTree));
+  const different = changedFiles(cwd, state.plannedTree, 'HEAD').filter(name => planned.has(name));
+  if (different.length === 0) return;
+  fail(`all hunks are committed, but not as planned: ${different.map(readableName).join(', ')} (compare: git diff ${state.plannedTree} HEAD); a commit hook or another commit may have changed them`);
+}
+
 function plan(cwd) {
   const patchText = stagedPatch(cwd);
   if (patchText.length === 0) fail('nothing is staged');
+  const plannedTree = gitOrFail(cwd, ['write-tree']).trim();
+  const head = gitOrFail(cwd, ['rev-parse', 'HEAD']).trim();
   const units = splitIntoUnits(patchText);
   const folder = stateFolder(cwd);
   fs.rmSync(folder, { recursive: true, force: true });
@@ -128,7 +179,7 @@ function plan(cwd) {
     fs.writeFileSync(path.join(folder, `hunk-${index + 1}.patch`), unit.patch, 'latin1');
   });
   const state = {
-    unitCount: units.length, committed: [], phase: 'planned',
+    unitCount: units.length, committed: [], phase: 'planned', head, plannedTree,
     unitSummaries: units.map(unit => `${unit.file}  ${unit.summary}`),
   };
   fs.writeFileSync(path.join(folder, 'state.json'), JSON.stringify(state, null, 1));
@@ -142,7 +193,7 @@ function commit(cwd, options) {
   const statePath = path.join(folder, 'state.json');
   if (!fs.existsSync(statePath)) fail('no plan: run plan first');
   const state = JSON.parse(fs.readFileSync(statePath, 'utf8'));
-  const ids = parseIds(options.ids, state.unitCount);
+  const ids = parseIds(options.ids, state.unitCount).sort((left, right) => left - right);
   const already = ids.filter(id => state.committed.includes(id));
   if (already.length > 0) fail(`hunk ${already.join(',')} is already committed`);
 
@@ -152,13 +203,16 @@ function commit(cwd, options) {
     if (stagedNow !== planned) fail('the staged changes differ from the plan: run plan again');
     // Unstage everything; the working tree keeps every change, so nothing is lost.
     gitOrFail(cwd, ['apply', '--cached', '-R', path.join(folder, 'all.patch')]);
+    if (stagedPatch(cwd).length > 0) fail('the staged changes could not all be unstaged');
   } else if (stagedNow.length > 0) {
     fail('something is staged that this split did not stage: commit or unstage it first');
   }
 
+  const idsInIndex = [...state.committed];
   for (const id of ids) {
-    const applied = git(cwd, ['apply', '--cached', path.join(folder, `hunk-${id}.patch`)]);
+    const applied = git(cwd, ['apply', '--cached'], patchToApply(folder, id, idsInIndex));
     if (applied.status !== 0) fail(`hunk ${id} does not apply: ${applied.err.split('\n')[0]}`);
+    idsInIndex.push(id);
   }
   gitOrFail(cwd, ['commit', '-q', '-m', options.message]);
   state.phase = 'splitting';
@@ -169,12 +223,14 @@ function commit(cwd, options) {
     .filter(item => !state.committed.includes(item.id));
   const head = gitOrFail(cwd, ['rev-parse', '--short', 'HEAD']).trim();
   console.log(`committed ${ids.join(',')} as ${head}; ${remaining.length === 0 ? 'all hunks committed' : `left: ${remaining.map(item => item.id).join(',')}`}`);
+  if (remaining.length === 0) checkPlannedFiles(cwd, state);
 }
 
 const { command, options } = parseArguments(process.argv.slice(2));
-const cwd = path.resolve(options.cwd ?? process.cwd());
+const startFolder = path.resolve(options.cwd ?? process.cwd());
 if (!['plan', 'commit'].includes(command)) fail('usage: split-staged.mjs plan | commit --ids <list> --message <text> [--cwd <repo>]');
-if (!fs.existsSync(cwd)) fail(`no folder ${cwd}`);
-refuseUnsafeRepoState(cwd);
-if (command === 'plan') plan(cwd);
-else commit(cwd, options);
+if (!fs.existsSync(startFolder)) fail(`no folder ${startFolder}`);
+refuseUnsafeRepoState(startFolder);
+const topFolder = workTreeTop(startFolder);
+if (command === 'plan') plan(topFolder);
+else commit(topFolder, options);

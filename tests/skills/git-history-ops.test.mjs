@@ -135,6 +135,76 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.doesNotMatch(SKILL_TEXT, /reset --hard/);
   });
 
+  test('run from a subfolder, commit takes only the chosen file and leaves the other for later', () => {
+    const repo = makeRepo('subfolder');
+    write(repo, 'root.txt', 'one\n');
+    write(repo, 'sub/s.txt', 'one\n');
+    commitAll(repo, 'start');
+    write(repo, 'root.txt', 'one\ntwo\n');
+    write(repo, 'sub/s.txt', 'one\ntwo\n');
+    git(repo, 'add', '-A');
+    const subfolder = path.join(repo, 'sub');
+    const hunkLines = split(subfolder, 'plan').stdout.split('\n').filter(line => /^\d+\t/.test(line));
+    const idOf = text => hunkLines.find(line => line.includes(text)).split('\t')[0];
+    const committedFiles = () => git(repo, 'show', '--name-only', '--format=', 'HEAD');
+
+    const first = split(subfolder, 'commit', '--ids', idOf('sub/s.txt'), '--message', 'the file in sub');
+    assert.equal(first.status, 0, first.stderr);
+    assert.equal(committedFiles(), 'sub/s.txt');
+    const second = split(subfolder, 'commit', '--ids', idOf('root.txt'), '--message', 'the file in the root');
+    assert.equal(second.status, 0, second.stderr);
+    assert.equal(committedFiles(), 'root.txt');
+    assert.equal(git(repo, 'status', '--porcelain'), '');
+  });
+
+  // Equal blocks: git apply finds a hunk's context in several places and takes the one next to the line it starts at.
+  // Staged: hunk 1 adds a block near the top, hunk 2 removes lines further down, hunk 3 changes line 60.
+  function makeEqualBlocksRepo() {
+    const BLOCK = ['- item:', '  a: 1', '  b: 2', '  c: 3', '  d: 4', '  e: 5', '  f: 6', '  g: 7'];
+    const repo = makeRepo('blocks');
+    const lines = Array.from({ length: 12 }, () => BLOCK).flat();
+    write(repo, 'f.yml', `${lines.join('\n')}\n`);
+    commitAll(repo, 'start');
+    lines[59] = '  c: CHANGED';
+    lines.splice(32, 3);
+    lines.splice(8, 0, ...BLOCK.map(line => `${line} new`));
+    write(repo, 'f.yml', `${lines.join('\n')}\n`);
+    git(repo, 'add', '-A');
+    return repo;
+  }
+
+  for (const groups of [['3', '2', '1'], ['2', '1,3'], ['3,1', '2'], ['3,2,1']]) {
+    test(`hunks of a file with equal blocks land on their own lines, committed as ${groups.join(' then ')}`, () => {
+      const repo = makeEqualBlocksRepo();
+      const plannedTree = git(repo, 'write-tree');
+      const plan = split(repo, 'plan').stdout;
+      assert.equal(plan.split('\n').filter(line => /^\d+\t/.test(line)).length, 3, plan);
+      let last;
+      for (const ids of groups) {
+        last = split(repo, 'commit', '--ids', ids, '--message', `group ${ids}`);
+        assert.equal(last.status, 0, last.stderr);
+        if (ids === '3') assert.equal(git(repo, 'show', 'HEAD:f.yml').split('\n')[59], '  c: CHANGED');
+      }
+      assert.match(last.stdout, /all hunks committed/);
+      assert.equal(git(repo, 'rev-parse', 'HEAD^{tree}'), plannedTree);
+    });
+  }
+
+  test('the last commit fails loudly when a planned file is not what was planned, another file does not matter', () => {
+    const repo = makeMixedStagedRepo();
+    split(repo, 'plan');
+    assert.equal(split(repo, 'commit', '--ids', '1-2', '--message', 'one').status, 0);
+    write(repo, 'other.txt', 'unrelated\n');
+    git(repo, 'add', 'other.txt');
+    git(repo, 'commit', '-q', '-m', 'unrelated');
+    const hook = path.join(repo, '.git', 'hooks', 'pre-commit');
+    fs.writeFileSync(hook, '#!/bin/sh\necho extra >> app.txt\ngit add app.txt\n', { mode: 0o755 });
+    const last = split(repo, 'commit', '--ids', '3-4', '--message', 'two');
+    assert.equal(last.status, 1, last.stdout);
+    assert.match(last.stdout, /all hunks committed/);
+    assert.match(last.stderr, /not as planned: app\.txt \(compare: git diff [0-9a-f]{40} HEAD\)/);
+  });
+
   test('refuses outside a repo, with nothing staged, on a changed index and on a repeated hunk', () => {
     const outside = path.join(testDir, 'not-a-repo');
     fs.mkdirSync(outside, { recursive: true });
