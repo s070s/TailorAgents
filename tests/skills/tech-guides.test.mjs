@@ -210,7 +210,7 @@ describeEachClient(ALL_CLIENTS, target => {
   test('tech-guides: bash.md names only the recursive ls as blocked, and ties the winpty advice to missing pseudo console support', () => {
     const lines = readGuide(path.join('command-line', 'bash.md')).split('\n');
     const blocked = lines.find(line => line.includes('as direct agent commands'));
-    assert.match(blocked, /blocks `find`, `wc` and `ls -R` as direct agent commands/);
+    assert.match(blocked, /^- `find`, `wc` and `ls` are fine inside scripts;[^\n]*blocks `find`, `wc` and `ls -R` as direct agent commands/);
     const winpty = lines.find(line => line.includes('through `winpty`'));
     assert.match(winpty, /pseudo console support is off/);
     assert.match(winpty, /2\.54/);

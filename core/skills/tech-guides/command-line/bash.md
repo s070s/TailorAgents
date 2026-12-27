@@ -91,7 +91,7 @@ Applies to: Bash 5.x (GNU Bash reference manual), ShellCheck wiki, Git Bash / MS
 ## Verify
 - `shellcheck script.sh` on every script; it reports the SC codes cited above. [ShellCheck wiki][shellcheck-sc2086]
 - Test with filenames containing spaces, a leading `-`, a newline and `*`; and with an empty and an unset variable. See [testing](../cross-cutting/testing.md).
-- The commands shown above are fine inside scripts; the {{agents:tech-guides-command-line-bash-1}}{{agents:pre-bash-hook}} blocks `find`, `wc` and `ls -R` as direct agent commands (use `fd`, `rg -c`, `eza -T`).
+- `find`, `wc` and `ls` are fine inside scripts; the {{agents:tech-guides-command-line-bash-1}}{{agents:pre-bash-hook}} blocks `find`, `wc` and `ls -R` as direct agent commands (use `fd`, `rg -c`, `eza -T`).
 
 [shellcheck-sc2086]: https://www.shellcheck.net/wiki/SC2086
 [bash-arrays]: https://www.gnu.org/software/bash/manual/html_node/Arrays.html
