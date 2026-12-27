@@ -1,6 +1,7 @@
 // The native configs of OpenCode, Copilot and Codex are written by hand; these checks tie them to each other and to
 // the shared lists: every agent file and MCP config of a render is a guard root, the MCP servers and the agent role
 // descriptions are the same in every client, and OpenCode's native read rules give the verdict of secrets.js.
+// The guard lists of every client.json are compared with a copy written out here.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -32,6 +33,58 @@ test('every rendered agent file and MCP config of each client is a guard root (O
     const mcpFile = MCP_CONFIG_FILE[target.id];
     if (mcpFile) assert.ok(isGuardRoot(target, mcpFile), `${target.id}: ${mcpFile}`);
   }
+});
+
+// The guard lists of each client.json, written out here on purpose: the hook suites build their cases from client.json
+// itself, so an entry that is lost there takes its cases with it. A change of a list is made in both places.
+const COPILOT_STORES = ['config.json', 'providers.json', 'mcp-oauth-config/', 'mcp-secrets/'];
+const OPENCODE_DATA_STORES = ['auth.json', 'mcp-auth.json', 'opencode.db', 'opencode.db-wal', 'opencode.db-shm',
+  'opencode-next.db', 'opencode-next.db-wal', 'opencode-next.db-shm'];
+const GUARD_LISTS = {
+  claude: {
+    credentialPaths: ['<config>/.credentials.json', '~/.claude.json', '<config>/.claude.json'],
+    configsWithSecrets: ['<config>/settings.json'],
+    guardFiles: ['settings.json', 'agents/implementer.md', 'agents/reviewer.md', 'agents/searcher.md'],
+    guardSwitches: ['disableAllHooks'],
+  },
+  opencode: {
+    credentialPaths: [
+      ...OPENCODE_DATA_STORES.map(name => `~/.local/share/opencode/${name}`),
+      ...OPENCODE_DATA_STORES.map(name => `$XDG_DATA_HOME/opencode/${name}`),
+      '<config>/service.json', '$OPENCODE_CONFIG_DIR/service.json', '~/.local/state/opencode/service.json',
+      '$XDG_STATE_HOME/opencode/service.json',
+    ],
+    configsWithSecrets: ['<config>/opencode.json', '<config>/opencode.jsonc', '<config>/env.json'],
+    guardFiles: ['opencode.json', 'opencode.jsonc', 'opencode-repo-rules.json', 'env.json', 'plugins/',
+      'agents/implementer.md', 'agents/reviewer.md', 'agents/searcher.md'],
+  },
+  copilot: {
+    credentialPaths: [...COPILOT_STORES.map(name => `<config>/${name}`), ...COPILOT_STORES.map(name => `~/.copilot/${name}`)],
+    configsWithSecrets: ['<config>/mcp-config.json'],
+    guardFiles: ['settings.json', 'mcp-config.json', 'agents/implementer.agent.md', 'agents/reviewer.agent.md', 'agents/searcher.agent.md'],
+    guardSwitches: ['disableAllHooks'],
+    switchSettingsFolders: ['.github/copilot', '.claude'],
+  },
+  codex: {
+    credentialPaths: ['<config>/auth.json', '~/.codex/auth.json'],
+    configsWithSecrets: ['<config>/config.toml'],
+    guardFiles: ['hooks.json', 'config.toml', 'rules/tailor-agents.rules', 'agents/implementer.toml', 'agents/reviewer.toml', 'agents/searcher.toml'],
+    tomlGuardSwitches: ['features.hooks', 'features.codex_hooks'],
+  },
+};
+const GUARD_LIST_NAMES = ['credentialPaths', 'configsWithSecrets', 'guardFiles', 'guardSwitches', 'tomlGuardSwitches', 'switchSettingsFolders'];
+
+test('the guard lists of every client.json hold exactly the entries written out in this file', () => {
+  const problems = [];
+  for (const target of [claude, opencode, copilot, codex]) {
+    for (const listName of GUARD_LIST_NAMES) {
+      const expected = GUARD_LISTS[target.id][listName] || [];
+      const actual = (target.client[listName] || []).map(entry => entry.path ?? entry);
+      problems.push(...expected.filter(entry => !actual.includes(entry)).map(entry => `${target.id} ${listName}: ${entry} is missing in client.json`),
+        ...actual.filter(entry => !expected.includes(entry)).map(entry => `${target.id} ${listName}: ${entry} is not in GUARD_LISTS of this test`));
+    }
+  }
+  assert.deepEqual(problems, []);
 });
 
 // A server as { url } or { command, args, env }, the same shape for every client

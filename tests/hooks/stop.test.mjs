@@ -357,6 +357,40 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.ok(result.stderr.includes(firstSha.slice(0, 8)), result.stderr);
   });
 
+  // One line for each text the client.json attributionPatterns must find, written out here: a line matches one pattern
+  // only, so a pattern or a name that is lost in client.json leaves its commit unreported.
+  const ATTRIBUTION_LINES = [
+    'Co-Authored-By: Claude <bot@example.com>',
+    'Co-Authored-By: Assistant <noreply@anthropic.com>',
+    'Generated with [Claude Code](https://example.com)',
+    'Claude-Session: 0123',
+    'https://claude.ai/code/session_0123',
+    ...{
+      claude: [],
+      opencode: ['Co-Authored-By: opencode <bot@example.com>', 'Generated with [opencode](https://example.com)', 'https://opencode.ai/s/0123'],
+      copilot: ['Co-Authored-By: Copilot <bot@example.com>', 'Generated with GitHub Copilot'],
+      codex: ['Co-Authored-By: Codex <bot@example.com>', 'Co-Authored-By: Assistant <noreply@openai.com>', 'Generated with Codex',
+        'Generated with [OpenAI Codex](https://example.com)', 'https://chatgpt.com/codex/tasks/0123'],
+    }[target.id],
+  ];
+
+  test('each kind of attribution line is reported -> 2, a person as co-author is not', () => {
+    const repo = makeRepo('attribution-lines');
+    fs.writeFileSync(sessionFile('attribution-lines', 'start'), String(Math.floor(Date.now() / 1000) - 60));
+    const commitLine = line => {
+      git(repo, ['commit', '-q', '--allow-empty', '-m', `change\n\n${line}`]);
+      return git(repo, ['rev-parse', 'HEAD']).trim().slice(0, 8);
+    };
+    const personSha = commitLine('Co-Authored-By: Jane Doe <jane@example.com>');
+    const commits = ATTRIBUTION_LINES.map(line => ({ line, sha: commitLine(line) }));
+    const result = runStop({ cwd: repo, session_id: 'attribution-lines', transcript_path: writeTranscript('attribution-lines', 'Done.') });
+    assert.equal(result.status, 2, result.stderr);
+    assert.deepEqual(commits.filter(({ sha }) => !result.stderr.includes(sha)).map(({ line }) => line), [], 'lines the hook does not report');
+    assert.ok(!result.stderr.includes(personSha), result.stderr);
+    const withoutLine = target.client.attributionPatterns.filter(pattern => !ATTRIBUTION_LINES.some(line => new RegExp(pattern, 'i').test(line)));
+    assert.deepEqual(withoutLine, [], 'patterns of client.json without a line in ATTRIBUTION_LINES');
+  });
+
   test('an attributed commit on another branch, with HEAD back on the first branch -> 2', () => {
     const repo = makeRepo('other-branch');
     fs.writeFileSync(sessionFile('other-branch', 'start'), String(Math.floor(Date.now() / 1000) - 60));
