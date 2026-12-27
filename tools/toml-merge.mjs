@@ -330,7 +330,8 @@ class Parser {
     if (SPECIAL_FLOAT.test(token)) return token.endsWith('nan') ? NaN : (token.startsWith('-') ? -Infinity : Infinity);
     if (FLOAT.test(token)) return Number(token.replace(/_/g, ''));
     if (this.isDateTime(token)) return new TomlDateTime(token);
-    return this.fail(`not a TOML value: ${token}`, start);
+    // the text itself stays out of the message: it can be a secret without its quotes
+    return this.fail('not a TOML value (a text needs quotes)', start);
   }
 
   isDateTime(token) {
@@ -677,7 +678,8 @@ const tableOf = section => lookUp(parseToml(section.text).data, section.key).val
 const keepsPcValue = (tableKey, pairKey) => tableKey[0] === 'mcp_servers' && keyId(pairKey) === keyId(['enabled']);
 
 // The template section with the PC's edits of the old block's section of the same table: keys the template does not set
-// stay, an MCP server's `enabled` stays, any other differing value goes back to the template's and is noted.
+// stay, an MCP server's `enabled` stays, any other differing value goes back to the template's and is noted by its name
+// only (the old value can hold a secret, and an agent may read the install's output).
 function carryPcEdits(template, live, liveText, notes, oldRepoKeys) {
   const templatePairs = pairsOf(template);
   const templateTable = tableOf(template);
@@ -701,8 +703,7 @@ function carryPcEdits(template, live, liveText, notes, oldRepoKeys) {
       edits.push({ start: match.start - base, end: match.end - base, text: liveLine });
       continue;
     }
-    const oldValue = liveLine.replace(/^[^=]*=/, '').trim().replace(/\s*\n\s*/g, ' ');
-    notes.push(`config.toml: ${[...template.key, ...livePair.key].join('.')} reset to the repo value (was ${oldValue})`);
+    notes.push(`config.toml: ${[...template.key, ...livePair.key].join('.')} reset to the repo value`);
   }
   let text = template.text;
   for (const edit of edits.sort((a, b) => b.start - a.start)) text = text.slice(0, edit.start) + edit.text + text.slice(edit.end);

@@ -152,13 +152,30 @@ test('the PC\'s edits inside a block table survive a re-install: extra keys and 
   assert.equal(data.sandbox_workspace_write.network_access, false, 'another differing value goes back to the repo value');
   assert.deepEqual(data.sandbox_workspace_write.writable_roots, ['C:/a']);
   assert.deepEqual(result.notes, [
-    'config.toml: sandbox_workspace_write.network_access reset to the repo value (was true)',
-    'config.toml: sandbox_workspace_write.writable_roots reset to the repo value (was ["C:/a", "C:/b"])',
+    'config.toml: sandbox_workspace_write.network_access reset to the repo value',
+    'config.toml: sandbox_workspace_write.writable_roots reset to the repo value',
   ]);
   assert.ok(result.text.indexOf('startup_timeout_sec') < result.text.indexOf(END_MARKER));
   const again = mergeManagedBlock(result.text, template);
   assert.equal(again.state, 'unchanged');
   assert.deepEqual(again.notes, []);
+});
+
+test('no note and no parse error holds a value of the PC: a token in a reset value or without quotes is not printed', () => {
+  const token = `gh${'p_'}${'a'.repeat(36)}`;
+  const template = `${BLOCK}[shell_environment_policy]\nset = { CI = "true" }\n`;
+  const installed = mergeManagedBlock('model = "x"\n', template).text;
+  const edited = installed
+    .replace('set = { CI = "true" }', `set = { CI = "true", GITHUB_TOKEN = "${token}" }`)
+    .replace('"@playwright/mcp@0.0.84"]', `"@playwright/mcp@0.0.84", "--token=${token}"]`);
+  assert.deepEqual(mergeManagedBlock(edited, template).notes, [
+    'config.toml: mcp_servers.playwright.args reset to the repo value',
+    'config.toml: shell_environment_policy.set reset to the repo value',
+  ]);
+  const refused = mergeManagedBlock(`model = "x"\napi_key = ${token}\n`, template);
+  assert.equal(refused.state, 'refused');
+  assert.match(refused.notes[0], /line 2, column 11: not a TOML value/);
+  assert.ok(!refused.notes[0].includes(token), 'the parse error holds the token');
 });
 
 test('a key the repo wrote earlier and dropped is removed with a note; the PC\'s own key in that table stays', () => {

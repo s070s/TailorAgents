@@ -131,6 +131,22 @@ test('install codex over an existing set-up keeps the PC\'s keys, servers, profi
   assert.match(second.output, /unchanged: AGENTS\.md/);
 });
 
+test('install codex names a reset config.toml value and its backup, never the value; a dry run names no backup', { skip: noPwsh }, () => {
+  const layout = newCodexHome('reset');
+  assert.equal(installCodex(layout).status, 0);
+  const configPath = path.join(layout.codex, 'config.toml');
+  fs.writeFileSync(configPath, readText(configPath).replace('set = { CI = "true",', 'set = { MY_TOKEN = "not-to-be-printed", CI = "true",'));
+  const dryRun = installCodex(layout, ['-DryRun']);
+  assert.match(dryRun.output, /note: config\.toml: shell_environment_policy\.set reset to the repo value/);
+  assert.doesNotMatch(dryRun.output, /the values before the reset are in/);
+  const result = installCodex(layout);
+  assert.equal(result.status, 0, result.output);
+  assert.doesNotMatch(dryRun.output + result.output, /not-to-be-printed/);
+  const backup = /note: the values before the reset are in (.*config\.toml\.bak-\S+)/.exec(result.output);
+  assert.ok(backup, result.output);
+  assert.match(readText(backup[1].trim()), /not-to-be-printed/);
+});
+
 test('install codex keeps the hook group in place when Codex appended its trust tables inside the config block', { skip: noPwsh }, () => {
   const layout = newCodexHome('trust');
   assert.equal(installCodex(layout).status, 0);

@@ -430,7 +430,11 @@ function Install-CodexConfig {
     switch ($result['state']) {
         'refused' { $Issues.Add((@($result['notes']) -join '; ')) }
         'unchanged' { Write-Output "unchanged: $ConfigTemplateName" }
-        default { Save-CodexText -Path $targetPath -Text $result['text'] -State $(if ($result['state'] -eq 'created') { 'created' } else { 'merged' }) -Label $ConfigTemplateName }
+        default {
+            Save-CodexText -Path $targetPath -Text $result['text'] -State $(if ($result['state'] -eq 'created') { 'created' } else { 'merged' }) -Label $ConfigTemplateName
+            # the notes name the reset keys only: an old value can hold a secret (a dry run makes no backup)
+            if (-not $DryRun -and @($result['notes'] | Where-Object { $_ -match 'reset to the repo value$' }).Count -gt 0) { Write-Output "note: the values before the reset are in $targetPath.bak-$Timestamp" }
+        }
     }
 }
 
