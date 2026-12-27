@@ -32,6 +32,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import contextlib
 import hashlib
 import json
 import math
@@ -44,6 +45,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 
 EXIT_MATCH, EXIT_DIFFERENT, EXIT_CANNOT = 0, 1, 2
 CONTEXT_BYTES = 16
@@ -51,6 +53,7 @@ CHUNK_BYTES = 1 << 20
 TIMEOUT_EXIT_CODE = 124
 KILL_WAIT_SECONDS = 5
 DEFAULT_TIMEOUT_SECONDS = 30
+LOCK_WAIT_SECONDS, LOCK_POLL_SECONDS = 30, 0.05
 DEFAULT_TOLERANCE = 1e-6
 # Case keys that let the tolerance cover more than decimal numbers in stdout.
 WHOLE_NUMBERS_KEY, FILES_KEY = "tolerance_whole_numbers", "tolerance_files"
@@ -495,9 +498,77 @@ def is_parity_repo(repo: str) -> bool:
     return os.path.isdir(os.path.join(repo, os.path.dirname(PARITY_RELATIVE_PATH))) or os.path.exists(os.path.join(repo, ".git"))
 
 
+def try_lock(lock_path: str) -> int | None:
+    """An open, locked lock file, or None while another run holds it. The system drops the lock when its process ends."""
+    try:
+        handle = os.open(lock_path, os.O_RDWR | os.O_CREAT)
+    except PermissionError:
+        if os.name != "nt" or os.path.isdir(lock_path):
+            raise
+        return None                                          # Windows: the other run is deleting it
+    try:
+        if os.name == "nt":
+            import msvcrt
+            msvcrt.locking(handle, msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        if os.path.samestat(os.fstat(handle), os.stat(lock_path)):
+            return handle
+    except OSError:                                          # locked, or deleted by the run that held it
+        pass
+    os.close(handle)
+    return None
+
+
+@contextlib.contextmanager
+def file_lock(path: str):
+    """Only one run at a time changes path; the others wait."""
+    lock_path = path + ".lock"
+    deadline = time.monotonic() + LOCK_WAIT_SECONDS
+    while (handle := try_lock(lock_path)) is None:
+        if time.monotonic() > deadline:
+            raise TimeoutError(f"another run holds {lock_path} for more than {LOCK_WAIT_SECONDS} seconds")
+        time.sleep(LOCK_POLL_SECONDS)
+    try:
+        yield
+    finally:
+        if os.name != "nt":                                  # before the lock goes, so no run locks a file that is deleted later
+            os.unlink(lock_path)
+        os.close(handle)
+        if os.name == "nt":                                  # Windows deletes no open file: the last run removes it
+            with contextlib.suppress(OSError):
+                os.unlink(lock_path)
+
+
+def replace_text(path: str, text: str) -> None:
+    """Write a file in one step: a run that is ended half-way leaves the old text."""
+    draft = f"{path}.{os.getpid()}.tmp"
+    try:
+        with open(draft, "w", encoding="utf-8", newline="") as handle:
+            handle.write(text)
+        for attempts_left in reversed(range(20)):
+            try:
+                os.replace(draft, path)
+                return
+            except PermissionError:                          # Windows: an editor or a scanner has the file open
+                if os.name != "nt" or not attempts_left:
+                    raise
+                time.sleep(LOCK_POLL_SECONDS)
+    finally:
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(draft)
+
+
 def record_row(repo: str, row_id: str, item: str, status: str, evidence: str) -> str:
     path = os.path.join(repo, PARITY_RELATIVE_PATH)
     os.makedirs(os.path.dirname(path), exist_ok=True)
+    with file_lock(path):
+        write_row(path, row_id, item, status, evidence)
+    return path
+
+
+def write_row(path: str, row_id: str, item: str, status: str, evidence: str) -> None:
     text = PARITY_HEADER
     if os.path.isfile(path):
         with open(path, encoding="utf-8", newline="") as handle:
@@ -515,9 +586,7 @@ def record_row(repo: str, row_id: str, item: str, status: str, evidence: str) ->
             lines.pop()
         lines.append(new_row)
         lines.append("")
-    with open(path, "w", encoding="utf-8", newline="") as handle:
-        handle.write(newline.join(lines))
-    return path
+    replace_text(path, newline.join(lines))
 
 
 def main() -> int:
@@ -572,7 +641,11 @@ def main() -> int:
             print("not recorded: status green is refused on a difference (use yellow or red)", file=sys.stderr)
             return EXIT_DIFFERENT
         evidence = args.evidence or "parity.py " + " ".join(sys.argv[1:])
-        path = record_row(args.repo, args.parity, args.item or args.command, status, evidence)
+        try:
+            path = record_row(args.repo, args.parity, args.item or args.command, status, evidence)
+        except (OSError, ValueError) as error:
+            print(f"not recorded: {error}", file=sys.stderr)
+            return EXIT_CANNOT
         print(f"recorded {args.parity} = {status} in {path}")
     return EXIT_MATCH if matched else EXIT_DIFFERENT
 

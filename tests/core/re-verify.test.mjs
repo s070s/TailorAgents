@@ -720,3 +720,28 @@ test('parity run: a program that starts a child and ends at once is cut off at t
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, Math.max(0, 12000 - (Date.now() - started)));
   assert.ok(!fs.existsSync(alive), 'the child was ended with the case');
 });
+
+test('parity --parity: runs that end at the same time all keep their row (R4-SKREB-05)', { skip: SKIP_REASON }, async () => {
+  const dir = makeTempDir();
+  const repo = path.join(dir, 'repo');
+  fs.mkdirSync(path.join(repo, '.git'), { recursive: true });
+  const file = writeFile(dir, 'a.bin', 'abc');
+  const ids = Array.from({ length: 12 }, (_, index) => `FR-${100 + index}`);
+  const codes = await Promise.all(ids.map(id => new Promise((resolve, reject) => {
+    const child = spawn('uv', ['run', '--no-project', 'python', '-I', PARITY_SCRIPT, 'bytes', file, file, '--parity', id, '--repo', repo],
+      { env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' }, stdio: 'ignore' });
+    child.on('error', reject);
+    child.on('exit', resolve);
+  })));
+  assert.deepEqual(codes, ids.map(() => EXIT_MATCH));
+  const folder = path.join(repo, '.agents', 'project', 're');
+  const text = fs.readFileSync(path.join(folder, 'PARITY.md'), 'utf8');
+  assert.deepEqual([...text.matchAll(/^\| (FR-\d+) \|/gm)].map(match => match[1]).sort(), ids);
+  assert.deepEqual(fs.readdirSync(folder), ['PARITY.md'], 'no lock or temporary file is left');
+  // a lock file whose run was killed holds nobody up
+  writeFile(folder, 'PARITY.md.lock', '');
+  const started = Date.now();
+  assert.equal(runScript(PARITY_SCRIPT, ['bytes', file, file, '--parity', 'FR-200', '--repo', repo]).code, EXIT_MATCH);
+  assert.ok(Date.now() - started < 10000, `${Date.now() - started} ms`);
+  assert.deepEqual(fs.readdirSync(folder), ['PARITY.md']);
+});
