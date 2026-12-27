@@ -462,7 +462,7 @@ test('re_workspace init: creates the workspace, targets.json and .gitignore; a s
   assert.ok(!fs.existsSync(path.join(workspace, 'README.md')), 'the templates README is not copied');
   const sha256 = crypto.createHash('sha256').update(targetBytes).digest('hex');
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(workspace, 'targets.json'), 'utf8')),
-    { targets: [{ name: 'victim.exe', sha256, patterns: ['/victim.exe'] }] });
+    { targets: [{ name: 'victim.exe', path: 'victim.exe', sha256, patterns: ['/victim.exe'] }] });
   assert.match(fs.readFileSync(path.join(workspace, 'STATE.md'), 'utf8'), new RegExp(`SHA-256: ${sha256}`));
   assert.ok(fs.statSync(path.join(tempHome, 'claude', 're', 'victim.exe')).isDirectory(), 'scratch folder under <temp>/claude/re');
   // the client's temp folder name decides the scratch folder (S7-01)
@@ -572,4 +572,55 @@ test('re_workspace init: a target that lies where its scratch folder would be ge
   assert.equal(root.code, EXIT_CANNOT, root.stdout);
   assert.match(root.stderr, /holds the scratch root/);
   assert.deepEqual(fs.readdirSync(repo), []);
+});
+
+test('re_workspace init: a second target with the same file name is refused without --name and kept apart with it (R4-SKREB-10)', { skip: SKIP_REASON }, () => {
+  const { dir, repo, workspace, scratchRoot, init, read } = makeWorkspaceFixture();
+  const first = writeFile(dir, 'v1/app.exe', 'version 1');
+  const second = writeFile(dir, 'v2/app.exe', 'version 2');
+  assert.equal(init(first).code, 0);
+  const snapshot = () => [fs.readdirSync(workspace), read('targets.json'), read('STATE.md'), fs.readdirSync(scratchRoot)];
+  const before = snapshot();
+  const refused = init(second);
+  assert.equal(refused.code, EXIT_CANNOT, refused.stdout);
+  assert.match(refused.stderr, /--name <label>/);
+  assert.deepEqual(snapshot(), before, 'a refusal changes nothing');
+
+  const named = init(second, '--name', 'app-v2.exe');
+  assert.equal(named.code, 0, named.stderr);
+  assert.equal(named.report.in_state, false, 'STATE.md describes the first one');
+  const names = () => JSON.parse(read('targets.json')).targets.map(entry => entry.name);
+  assert.deepEqual(names(), ['app.exe', 'app-v2.exe']);
+  assert.deepEqual(fs.readdirSync(scratchRoot).sort(), ['app-v2.exe', 'app.exe']);
+  assert.equal(read('STATE.md'), before[2]);
+  const text = runScript(WORKSPACE_SCRIPT, ['init', second, '--repo', repo], { env: { TEMP: path.join(dir, 'tmp'), TMPDIR: path.join(dir, 'tmp') } });
+  assert.match(text.stdout, /STATE\.md does not name app-v2\.exe/);
+
+  // a later run finds the entry by its path, without --name
+  fs.writeFileSync(second, 'version 2, patched');
+  const again = init(second);
+  assert.equal(again.report.name, 'app-v2.exe', again.stderr);
+  assert.notEqual(again.report.changed_from, null);
+  assert.deepEqual(names(), ['app.exe', 'app-v2.exe']);
+  // the same bytes at another place are the same target
+  const moved = writeFile(dir, 'moved/app.exe', 'version 1');
+  assert.equal(init(moved).code, 0);
+  assert.match(JSON.parse(read('targets.json')).targets[0].path, /moved\/app\.exe$/);
+  // an entry written before the path was kept takes the given one
+  const targets = JSON.parse(read('targets.json'));
+  delete targets.targets[0].path;
+  writeFile(workspace, 'targets.json', JSON.stringify(targets));
+  const other = writeFile(dir, 'v3/app.exe', 'version 3');
+  assert.equal(init(other).code, 0);
+  assert.match(JSON.parse(read('targets.json')).targets[0].path, /v3\/app\.exe$/);
+  for (const label of ['a/b', '..', '', 'a:b']) assert.equal(init(first, '--name', label).code, EXIT_CANNOT, `label "${label}"`);
+});
+
+test('re_workspace init: targets.json keeps no user name in the path of a target (R4-SKREB-10)', { skip: SKIP_REASON }, () => {
+  const { dir, repo, init, read } = makeWorkspaceFixture();
+  const env = { HOME: dir, USERPROFILE: dir };
+  const outside = writeFile(dir, 'downloads/tool.exe', 'x');
+  assert.equal(runScript(WORKSPACE_SCRIPT, ['init', outside, '--repo', repo], { env: { ...env, TEMP: dir, TMP: dir, TMPDIR: dir } }).code, 0);
+  assert.equal(init(writeFile(repo, 'sub/inner.exe', 'y')).code, 0);
+  assert.deepEqual(JSON.parse(read('targets.json')).targets.map(entry => entry.path), ['~/downloads/tool.exe', 'sub/inner.exe']);
 });

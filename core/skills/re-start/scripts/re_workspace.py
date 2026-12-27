@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Create the reverse-engineering workspace of a target (skill re-start).
 
-    uv run --no-project python -I re_workspace.py init <target-path> [--repo DIR] [--pattern GLOB ...] [--temp-name NAME] [--json]
+    uv run --no-project python -I re_workspace.py init <target-path> [--repo DIR] [--name LABEL] [--pattern GLOB ...] [--temp-name NAME]
+                                                       [--json]
 
 What `init` does (safe to run again):
   - .agents/project/re/ in the repo (default: the current folder) gets STATE.md, FINDINGS.md, CONTRACT.md
@@ -12,9 +13,11 @@ What `init` does (safe to run again):
     (<temp> = %TEMP%\\<NAME> on Windows, $TMPDIR/<NAME> elsewhere; NAME = --temp-name, default claude: pass the
     client's temp folder name, the skill text does).
   - The SHA-256 of the target (a file; for a folder, a hash over its relative paths and file hashes) is
-    recorded in .agents/project/re/targets.json: {"targets": [{"name", "sha256", "patterns": [...]}]}.
+    recorded in .agents/project/re/targets.json: {"targets": [{"name", "path", "sha256", "patterns": [...]}]}.
     A symlink counts by its link text; pipes, devices and sockets are skipped and counted. When the target changed
     since the last init, the old and new hash are printed and the "- SHA-256:" line of STATE.md is updated.
+  - Another file of the same name (another path and other content, say a second build) is refused until --name gives it
+    a label of its own for the entry, the scratch folder and STATE.md. Later runs find the entry by the path.
   - The target's ignore patterns are added to the repo's .gitignore (each line only once): `/<repo-relative path>`
     (escaped) for a target inside the repo, nothing for one outside it unless --pattern is given.
 
@@ -37,6 +40,7 @@ CHUNK_BYTES = 1 << 20
 GITIGNORE_HEADING = "# reverse-engineering targets (re_workspace.py)"
 DEFAULT_TEMP_NAME = "claude"
 GHIDRA_PROJECT_FOLDER = "ghidra"                             # named in the export commands of skill re-native
+LABEL_RE = re.compile(r"""(?!\.)[^\\/:*?"<>|\x00-\x1f]*[^\\/:*?"<>|\x00-\x1f. ]""")   # a folder name Windows takes as it is
 STATE_HASH_LINE_RE = re.compile(r"^(- SHA-256: )(.*?)(\r?)$", re.MULTILINE)
 
 
@@ -105,6 +109,29 @@ def holds(folder: str, path: str) -> bool:
         return False
 
 
+def path_for_notes(target: str, repo: str) -> str:
+    """The target's path as targets.json keeps it: relative to the repo, or from the home folder on as ~/..., because
+    the file may be committed and a full path often holds the user name."""
+    real = os.path.realpath(target)
+    for base, prefix in ((repo, ""), (os.path.expanduser("~"), "~/")):
+        if holds(base, real):
+            return prefix + os.path.relpath(real, os.path.realpath(base)).replace(os.sep, "/")
+    return real.replace(os.sep, "/")
+
+
+def same_name(name_a, name_b: str) -> bool:
+    return isinstance(name_a, str) and os.path.normcase(name_a) == os.path.normcase(name_b)
+
+
+def find_entry(targets: list, label: str | None, basename: str, path: str) -> tuple[str, dict | None]:
+    """(name, entry or None) of this target: the entry of the label or file name, or without a label the one with its path."""
+    name = label or basename
+    entry = next((item for item in targets if same_name(item.get("name"), name)), None)
+    if label is None and (entry is None or not same_name(entry.get("path"), path)):
+        entry = next((item for item in targets if same_name(item.get("path"), path)), entry)
+    return (entry["name"] if entry else name), entry
+
+
 def scratch_folder(target: str, name: str, temp_name: str) -> str:
     """<temp>/re/<name>, or <name>-work when a file or the target itself has that path. A target inside its scratch
     folder is fine: the hash covers only the target."""
@@ -132,25 +159,30 @@ def copy_templates(templates_dir: str, workspace_dir: str, substitutions: dict[s
     return created
 
 
-def update_targets(targets_path: str, name: str, sha256: str, patterns: list[str]) -> str | None:
+def read_targets(targets_path: str) -> dict:
+    if not os.path.isfile(targets_path):
+        return {"targets": []}
+    with open(targets_path, encoding="utf-8") as handle:
+        data = json.load(handle)
+    if not isinstance(data.get("targets"), list):
+        raise ValueError(f"{targets_path} has no targets list")
+    return data
+
+
+def update_targets(targets_path: str, data: dict, entry: dict | None, new: dict) -> str | None:
     """Write the target's entry; returns the hash the entry held before when it differs from the new one."""
-    data = {"targets": []}
-    if os.path.isfile(targets_path):
-        with open(targets_path, encoding="utf-8") as handle:
-            data = json.load(handle)
-        if not isinstance(data.get("targets"), list):
-            raise ValueError(f"{targets_path} has no targets list")
-    entry = next((item for item in data["targets"] if item.get("name") == name), None)
+    old_sha256 = entry.get("sha256") if entry else None
     if entry is None:
-        entry = {"name": name, "sha256": sha256, "patterns": []}
-        data["targets"].append(entry)
-    old_sha256 = entry.get("sha256")
-    entry["sha256"] = sha256
-    entry["patterns"] = list(dict.fromkeys(list(entry.get("patterns", [])) + patterns))
+        data["targets"].append(new)
+    else:
+        patterns = list(dict.fromkeys(list(entry.get("patterns", [])) + new["patterns"]))
+        merged = {**entry, **new, "patterns": patterns}
+        entry.clear()
+        entry.update({key: merged[key] for key in dict.fromkeys([*new, *merged])})
     with open(targets_path, "w", encoding="utf-8", newline="\n") as handle:
         json.dump(data, handle, indent=2)
         handle.write("\n")
-    return old_sha256 if old_sha256 and old_sha256 != sha256 else None
+    return old_sha256 if old_sha256 and old_sha256 != new["sha256"] else None
 
 
 def refresh_state_hash(state_path: str, old_sha256: str, new_sha256: str) -> bool:
@@ -166,6 +198,12 @@ def refresh_state_hash(state_path: str, old_sha256: str, new_sha256: str) -> boo
     with open(state_path, "w", encoding="utf-8", newline="") as handle:
         handle.write(text)
     return True
+
+
+def state_names(state_path: str, name: str) -> bool:
+    """True when STATE.md holds the target's name as a whole word."""
+    with open(state_path, encoding="utf-8", errors="replace") as handle:
+        return re.search(rf"(?<![\w.-]){re.escape(name)}(?![\w-]|\.\w)", handle.read()) is not None
 
 
 def append_gitignore(gitignore_path: str, patterns: list[str]) -> list[str]:
@@ -185,12 +223,18 @@ def append_gitignore(gitignore_path: str, patterns: list[str]) -> list[str]:
     return added
 
 
-def init(target: str, repo: str, extra_patterns: list[str], temp_name: str = DEFAULT_TEMP_NAME) -> dict:
+def init(target: str, repo: str, extra_patterns: list[str], temp_name: str = DEFAULT_TEMP_NAME,
+         label: str | None = None) -> dict:
+    if label is not None and not LABEL_RE.fullmatch(label):
+        raise ValueError(f"--name must be a plain folder name: {label!r}")
     if not os.path.exists(target):
         raise FileNotFoundError(f"target not found: {target}")
     if not os.path.isdir(repo):
         raise FileNotFoundError(f"repo folder not found: {repo}")
-    name = os.path.basename(os.path.normpath(os.path.abspath(target)))
+    workspace_dir = os.path.join(repo, WORKSPACE_RELATIVE)
+    targets_path = os.path.join(workspace_dir, "targets.json")
+    targets, path = read_targets(targets_path), path_for_notes(target, repo)
+    name, entry = find_entry(targets["targets"], label, os.path.basename(os.path.normpath(os.path.abspath(target))), path)
     skipped_special = 0
     if os.path.isdir(target):
         sha256, skipped_special = sha256_of_folder(target)
@@ -198,19 +242,25 @@ def init(target: str, repo: str, extra_patterns: list[str], temp_name: str = DEF
         sha256 = sha256_of_file(target)
     patterns = list(dict.fromkeys(default_patterns(os.path.abspath(target), repo) + extra_patterns))
 
+    # an entry without a path was written before the path was kept; the same content elsewhere is the same target, moved
+    if entry and entry.get("path") and not same_name(entry["path"], path) and entry.get("sha256") != sha256:
+        raise ValueError(f"{name} in targets.json is another target ({entry['path']}): pass --name <label> to add this one "
+                         "(a second build, say), or delete the \"path\" line of that entry when it is the same target, moved")
+
     scratch_dir = scratch_folder(target, name, temp_name)
     os.makedirs(os.path.join(scratch_dir, GHIDRA_PROJECT_FOLDER), exist_ok=True)
 
     templates_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "templates")
-    workspace_dir = os.path.join(repo, WORKSPACE_RELATIVE)
     created = copy_templates(templates_dir, workspace_dir, {
         "<temp>/re/<target-name>/": f"<temp>/re/{os.path.basename(scratch_dir)}/", "<target-name>": name, "<sha256>": sha256})
-    old_sha256 = update_targets(os.path.join(workspace_dir, "targets.json"), name, sha256, patterns)
-    state_updated = bool(old_sha256) and refresh_state_hash(os.path.join(workspace_dir, "STATE.md"), old_sha256, sha256)
+    old_sha256 = update_targets(targets_path, targets, entry, {"name": name, "path": path, "sha256": sha256, "patterns": patterns})
+    state_path = os.path.join(workspace_dir, "STATE.md")
+    state_updated = bool(old_sha256) and refresh_state_hash(state_path, old_sha256, sha256)
     ignored = append_gitignore(os.path.join(repo, ".gitignore"), patterns)
     return {"name": name, "sha256": sha256, "patterns": patterns, "workspace": workspace_dir,
             "scratch": scratch_dir, "created": created, "gitignore_added": ignored,
-            "changed_from": old_sha256, "state_hash_updated": state_updated, "skipped_special": skipped_special}
+            "changed_from": old_sha256, "state_hash_updated": state_updated,
+            "in_state": state_names(state_path, name), "skipped_special": skipped_special}
 
 
 def main() -> int:
@@ -219,13 +269,15 @@ def main() -> int:
     init_parser = sub.add_parser("init")
     init_parser.add_argument("target")
     init_parser.add_argument("--repo", default=".", help="repo root (default: current folder)")
+    init_parser.add_argument("--name", help="label of the target in the workspace (default: its file name); a second target "
+                                             "with the same file name needs one")
     init_parser.add_argument("--pattern", action="append", default=[], help="extra ignore pattern (repeatable)")
     init_parser.add_argument("--temp-name", default=DEFAULT_TEMP_NAME,
                              help="the client's temp folder name under <temp> (default: claude)")
     init_parser.add_argument("--json", action="store_true")
     args = parser.parse_args()
     try:
-        result = init(args.target, os.path.abspath(args.repo), args.pattern, args.temp_name)
+        result = init(args.target, os.path.abspath(args.repo), args.pattern, args.temp_name, args.name)
     except (OSError, ValueError) as error:
         print(f"cannot init: {error}", file=sys.stderr)
         return 2
@@ -237,6 +289,8 @@ def main() -> int:
         if result["changed_from"]:
             print(f"target changed: {result['changed_from']} -> {result['sha256']}"
                   + ("; STATE.md SHA-256 line updated" if result["state_hash_updated"] else "; STATE.md not touched, update its SHA-256 line"))
+        if not result["in_state"]:
+            print(f"STATE.md does not name {result['name']}: add its name, SHA-256 and scratch folder there")
         if result["skipped_special"]:
             print(f"skipped {result['skipped_special']} special files (pipes, devices, sockets) in the hash")
         print(f"scratch {result['scratch']}")

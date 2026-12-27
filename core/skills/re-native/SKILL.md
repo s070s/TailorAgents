@@ -21,4 +21,4 @@ When GhidraMCP (`ghidra-mcp`) is connected, use its tools for listing, decompili
 Split the work: a reverser proposes what a function does; a checker confirms each claim against the export (callers, callees, constants, strings) before it becomes a finding. A claim the checker cannot tie to tool output stays `inferred`.
 
 ## Versions
-Two builds of the same program: diff exports (`rz-diff`, or a text diff of the two exports) and record changed behaviour, not changed bytes.
+Two builds of the same program: run `re_workspace.py init` for each, the second with `--name <label>`, so each has its own scratch folder; diff exports (`rz-diff`, or a text diff of the two exports) and record changed behaviour, not changed bytes.
