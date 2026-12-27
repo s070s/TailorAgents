@@ -5,7 +5,7 @@
 # skill re-native. 2026-11-24: aligned with DecompileExport.java (imports as library!name capped at 600,
 # defined strings by hasStringValue, max_funcs counted after the filter, time budget, progress, flush,
 # orientation over the filtered functions); tests/core/re-scripts.test.mjs compares the two.
-# 2026-12-27: "-" as the name filter means no filter.
+# 2026-12-27: "-" as the name filter means no filter; the entry point list says "truncated" only when an entry is left out.
 #
 # Ghidra headless post-script: export decompiled C + a program map to a text file.
 #
@@ -46,6 +46,7 @@ DEFAULT_MAX_FUNCS = 4000
 DEFAULT_MAX_SECONDS = 1200
 PROGRESS_EVERY = 100
 FLUSH_EVERY = 50
+MAX_ENTRY_POINTS_SHOWN = 200
 MAX_IMPORTS_SHOWN = 600
 MAX_STRINGS_SHOWN = 400
 
@@ -161,13 +162,13 @@ def main():
         fh.write("-- ENTRY POINTS --\n")
         count = 0
         for addr in st.getExternalEntryPointIterator():
+            if count >= MAX_ENTRY_POINTS_SHOWN:
+                fh.write("  ... (truncated)\n")
+                break
             sym = st.getPrimarySymbol(addr)
             label = sym.getName() if sym is not None else "?"
             fh.write("  %s  %s\n" % (addr.toString(), label))
             count += 1
-            if count >= 200:
-                fh.write("  ... (truncated)\n")
-                break
         fh.write("\n")
 
         # imports (external functions), with the library each comes from

@@ -1502,3 +1502,15 @@ test('the Ghidra set-up starts with the toolkit item, and a download by hand nam
   assert.ok(reference.includes(`version ${version}`), `names ${version}`);
   assert.match(reference, /GHIDRA_INSTALL_DIR/);
 });
+
+test('both Ghidra export scripts say when the entry point list is cut (R4-SKREB-21)', () => {
+  const java = fs.readFileSync(path.join(NATIVE_SCRIPTS, 'DecompileExport.java'), 'utf8');
+  const python = fs.readFileSync(path.join(NATIVE_SCRIPTS, 'decompile_export.py'), 'utf8');
+  const limit = java.match(/MAX_ENTRY_POINTS_SHOWN = (\d+);/)?.[1];
+  assert.ok(limit, 'the Java script names the limit');
+  assert.equal(python.match(/^MAX_ENTRY_POINTS_SHOWN = (\d+)$/m)?.[1], limit);
+  const block = (text) => text.slice(text.indexOf('-- ENTRY POINTS --'), text.indexOf('-- IMPORTS ('));
+  // the line comes only when an entry is left out, not at exactly the limit
+  assert.match(block(java), /eps\.hasNext\(\) && n < MAX_ENTRY_POINTS_SHOWN[^]*\}\s+if \(eps\.hasNext\(\)\) \{\s+out\.println\(" {2}\.\.\. \(truncated\)"\);/);
+  assert.match(block(python), /for addr in [^\n]+\n\s+if count >= MAX_ENTRY_POINTS_SHOWN:\n\s+fh\.write\(" {2}\.\.\. \(truncated\)\\n"\)\n\s+break/);
+});

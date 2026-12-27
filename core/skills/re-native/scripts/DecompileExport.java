@@ -3,7 +3,7 @@
 // License, Version 2.0; the full text is in docs/THIRD-PARTY-NOTICES.md of TailorAgents.
 // Modified for TailorAgents, 2026-11-16: licence header added. 2026-11-24: optional time budget
 // (max_seconds), progress lines, periodic flush, and the orientation pass covers only the filtered functions.
-// 2026-12-27: "-" as the name filter means no filter.
+// 2026-12-27: "-" as the name filter means no filter; a cut entry point list says so.
 //
 // Ghidra headless post-script: export decompiled C plus a program map to a text file.
 //
@@ -66,6 +66,7 @@ public class DecompileExport extends GhidraScript {
     private static final int DEFAULT_MAX_SECONDS = 1200;
     private static final int PROGRESS_EVERY = 100;
     private static final int FLUSH_EVERY = 50;
+    private static final int MAX_ENTRY_POINTS_SHOWN = 200;
     private static final int MAX_IMPORTS_SHOWN = 600;
     private static final int MAX_STRINGS_SHOWN = 400;
 
@@ -210,11 +211,14 @@ public class DecompileExport extends GhidraScript {
             out.println("-- ENTRY POINTS --");
             AddressIterator eps = st.getExternalEntryPointIterator();
             int n = 0;
-            while (eps.hasNext() && n < 200) {
+            while (eps.hasNext() && n < MAX_ENTRY_POINTS_SHOWN) {
                 Address a = eps.next();
                 Symbol s = st.getPrimarySymbol(a);
                 out.println("  " + a + "  " + (s != null ? s.getName() : "?"));
                 n++;
+            }
+            if (eps.hasNext()) {
+                out.println("  ... (truncated)");
             }
             out.println();
 
