@@ -2052,3 +2052,22 @@ test('triage.py gives a .NET single-file bundle the ilspycmd steps of re-managed
     fs.rmSync(directory, { recursive: true, force: true });
   }
 });
+
+test('triage.py calls a folder a Godot game by the header of the pack, and prints the hint of a framework in a folder too (R4-SKREA2-14)', { skip: SKIP_REASON }, () => {
+  const directory = makeTempDir();
+  try {
+    const triage = path.join(TRIAGE_SCRIPTS, 'triage.py');
+    writeFile(directory, 'sound/audio.pck', Buffer.concat([Buffer.from('AKPK'), Buffer.alloc(60)]));
+    assert.deepEqual(runJson(triage, [path.join(directory, 'sound')]).data.directory.app_markers, []);
+    writeFile(directory, 'godot/data.pck', GODOT_PACK);
+    writeFile(directory, 'unity/Game_Data/Managed/Assembly-CSharp.dll', makePe({ clr: true }));
+    for (const [folder, name, hint] of [['godot', 'Godot game', 'GDRE Tools'], ['unity', 'Unity (Mono)', 'ILSpy']]) {
+      const report = runPython(triage, [path.join(directory, folder)]).stdout;
+      const line = report.split(/\r?\n/).find(text => text.includes(`* ${name}`)) ?? '';
+      assert.ok(line.includes(hint), report);
+      assert.match(report, /code container \(hint under APP MARKERS or FINGERPRINTS\)/);
+    }
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});

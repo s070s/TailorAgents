@@ -134,7 +134,7 @@ ROUTES = {
     "archive": "Extract into a fresh empty dir (7z x / tar -xf / ar x), then triage the directory",
     "firmware": "firmware image — skill re-firmware (extract into a fresh dir: `wsl binwalk` or 7z), then skill re-native on the extracted binaries",
     "ole": "OLE2: an .msi installer (extract with `7z x` or lessmsi) or a legacy Office doc (`olevba` for macros)",
-    "frameworks": "skill re-game (engines) or re-managed (app frameworks) — find the framework's code container (hint below) and use its decompiler",
+    "frameworks": "skill re-game (engines) or re-managed (app frameworks) — find the framework's code container (hint under APP MARKERS or FINGERPRINTS) and use its decompiler",
     "installer": "Installer — extract a copy WITHOUT running it into a fresh dir (`7z x`, innoextract), then triage that dir",
     "browser-ext": "skill re-managed (JS) — a browser extension: read manifest.json, then the background/content scripts",
     "vscode-ext": "skill re-managed (JS) — a VS Code extension: extract a copy into a fresh dir (`7z x`), read extension/package.json, "
@@ -251,6 +251,16 @@ FINGERPRINTS = [
 FRAMEWORK_FILE_HINTS = {
     b"GDPC": ("Godot game", "the game pack (.pck) holds scripts/assets; GDRE Tools can recover GDScript"),
     HERMES_MAGIC: ("React Native (Hermes bytecode)", "decompile Hermes bytecode with hermes-dec"),
+}
+
+# The same for the app markers of a folder that take the "frameworks" step; the APK and IPA fingerprints use them too.
+FOLDER_HINTS = {
+    "Flutter app": "Dart AOT code is in libapp.so / App.framework (Windows: data/app.so) — use blutter; Java/Kotlin layer is thin",
+    "Unity (IL2CPP)": "C# compiled to native — recover types/method names with Il2CppDumper (metadata 16 to 31) or Cpp2IL (23 to 106), then Ghidra",
+    "Unity (Mono)": "game code is Assembly-CSharp.dll — decompile with ILSpy",
+    "Godot game": FRAMEWORK_FILE_HINTS[b"GDPC"][1],
+    "PyInstaller one-dir app": "extract the executable with pyinstxtractor(-ng), then decompile the .pyc with a version-matched decompiler",
+    "embedded Python runtime": "the app's .py or .pyc files lie beside the runtime or in a .zip; decompile a .pyc with a version-matched decompiler",
 }
 
 # Markers common enough in ordinary programs that alone they only make a "possible" fingerprint.
@@ -1043,15 +1053,15 @@ def classify_zip(path: str, r: TriageResult) -> None:
         return any(pred(n) for n in low)
     fw = []
     if has(lambda n: n.endswith("libflutter.so") or "flutter.framework/" in n or n.startswith("assets/flutter_assets/")):
-        fw.append(("Flutter", "Dart AOT code is in libapp.so / App.framework — use blutter; Java/Kotlin layer is thin"))
+        fw.append(("Flutter", FOLDER_HINTS["Flutter app"]))
     if js_bundle:
         fw.append(("React Native (%s)" % js_kind, "the app logic is the JS bundle — " + {
             "Hermes bytecode": "decompile Hermes bytecode with hermes-dec", "plain JS bundle": "beautify and read it",
         }.get(js_kind, "it cannot be read here (damaged or encrypted archive)")))
     if has(lambda n: n.endswith("libil2cpp.so") or n.endswith("global-metadata.dat") or "unityframework.framework/" in n):
-        fw.append(("Unity (IL2CPP)", "C# compiled to native — recover types/method names with Il2CppDumper (metadata 16 to 31) or Cpp2IL (23 to 106), then Ghidra"))
+        fw.append(("Unity (IL2CPP)", FOLDER_HINTS["Unity (IL2CPP)"]))
     elif has(lambda n: n.endswith("managed/assembly-csharp.dll")):
-        fw.append(("Unity (Mono)", "game code is Assembly-CSharp.dll — decompile with ILSpy"))
+        fw.append(("Unity (Mono)", FOLDER_HINTS["Unity (Mono)"]))
     if has(lambda n: n.endswith("libmonodroid.so") or n.startswith("assemblies/") or "libxamarin-app.so" in n or "libassemblies." in n):
         fw.append(("Xamarin / .NET MAUI", "managed .NET assemblies are packed in the APK — extract them (assembly store) then ILSpy"))
     if has(lambda n: n.endswith("cordova.js") or n.endswith("capacitor.config.json")):
@@ -1184,6 +1194,7 @@ def surface_strings(data: bytes, r: TriageResult, min_len: int, top_n: int, show
 # ---------------------------------------------------------------------------
 # directory mode
 # ---------------------------------------------------------------------------
+# By path. A Godot game is known by the header of its pack instead: other engines have sound packages named .pck.
 DIR_APP_MARKERS = [
     # Electron ships either resources/app.asar or an unpacked resources/app/ (VS Code
     # does the latter, plus node_modules.asar), so match any of those.
@@ -1194,7 +1205,6 @@ DIR_APP_MARKERS = [
     ("Flutter app", lambda p: p.endswith("/flutter_windows.dll") or "/flutter_assets/" in p or "flutter.framework/" in p or p.endswith("/libflutter.so")),
     ("Unity (IL2CPP)", lambda p: p.endswith("/gameassembly.dll") or p.endswith("/global-metadata.dat") or p.endswith("/libil2cpp.so")),
     ("Unity (Mono)", lambda p: p.endswith("/managed/assembly-csharp.dll")),
-    ("Godot game", lambda p: p.endswith(".pck")),
     ("Qt app", lambda p: re.search(r"/qt[56]core\.dll$|/libqt[56]core\.so|qtcore\.framework/", p) is not None),
     (".NET app", lambda p: p.endswith(".runtimeconfig.json") or p.endswith(".deps.json")),
     ("PyInstaller one-dir app", lambda p: p.endswith("/base_library.zip")),
@@ -1283,6 +1293,8 @@ def triage_directory(root: str, r: TriageResult, max_files: int) -> None:
             counts["text/other" if route == "unknown" else route] += 1
             rel = os.path.relpath(path, root).replace("\\", "/")
             relp = "/" + rel.lower()
+            if head.startswith(b"GDPC"):
+                apps.setdefault("Godot game", rel)
             for name, pred in DIR_APP_MARKERS:
                 if name not in apps and pred(relp):
                     apps[name] = rel
@@ -1296,7 +1308,7 @@ def triage_directory(root: str, r: TriageResult, max_files: int) -> None:
     r.directory = {
         "files_scanned": scanned,
         "by_route": dict(counts.most_common()),
-        "app_markers": [{"name": k, "evidence": v} for k, v in apps.items()],
+        "app_markers": [{"name": k, "evidence": v, "hint": FOLDER_HINTS.get(k, "")} for k, v in apps.items()],
         "notable_files": [{"size": s, "path": p, "type": l} for s, p, l in heapq.nlargest(20, notable)],
         "notable_total": len(notable),
         "skipped_special": skipped_special,
@@ -1314,7 +1326,7 @@ def triage_directory(root: str, r: TriageResult, max_files: int) -> None:
     for name in apps:
         if name.startswith("Electron"):
             steps.append(ROUTES["asar"] + " (if the app ships an unpacked resources/app/ folder, read it directly)")
-        elif name in ("Flutter app", "Unity (IL2CPP)", "Unity (Mono)", "Godot game", "PyInstaller one-dir app", "embedded Python runtime"):
+        elif name in FOLDER_HINTS:
             steps.append(ROUTES["frameworks"])
         elif name == ".NET app":
             steps.append(ROUTES["dotnet"])
@@ -1514,7 +1526,7 @@ def print_report(r: TriageResult, strings_shown: int) -> None:
         if d["app_markers"]:
             print("APP MARKERS :")
             for m in d["app_markers"]:
-                print("  * %s  (%s)" % (m["name"], m["evidence"]))
+                print("  * %s  (%s)%s" % (m["name"], m["evidence"], " — " + m["hint"] if m["hint"] else ""))
         if d["notable_files"]:
             print("NOTABLE FILES (largest code/containers):")
             for nf in d["notable_files"][:15]:
