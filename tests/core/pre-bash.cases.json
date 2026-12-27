@@ -2939,5 +2939,17 @@
   { "tool": "PowerShell", "command": "'a','.env' | % { if (-not (gc $_)) { $_ } }", "expect": 2, "reason": "never read secrets from the shell" },
   { "tool": "PowerShell", "command": "'a','.env' | % { if (![IO.File]::ReadAllText($_)) { $_ } }", "expect": 2, "reason": "never read secrets from the shell" },
   { "tool": "PowerShell", "command": "'a','.env' | % { return gc $_ }", "expect": 2, "reason": "never read secrets from the shell" },
-  { "tool": "PowerShell", "command": "'a','.env' | % { [string]$t = gc $_ }", "expect": 2, "reason": "never read secrets from the shell" }
+  { "tool": "PowerShell", "command": "'a','.env' | % { [string]$t = gc $_ }", "expect": 2, "reason": "never read secrets from the shell" },
+  { "tool": "Bash", "command": "git checkout $(git merge-base main HEAD) $(git diff --name-only)", "expect": "ask", "reason": "of files the hook cannot see" },
+  { "tool": "Bash", "command": "git checkout -q $(git merge-base main HEAD) \"$(git diff --name-only)\" && ls", "expect": "ask", "reason": "of files the hook cannot see" },
+  { "tool": "Bash", "command": "for f in $(git diff --name-only); do git checkout $(git merge-base main HEAD) \"$f\"; done", "expect": "ask", "reason": "of files the hook cannot see" },
+  { "tool": "Bash", "command": "git checkout $(git merge-base main HEAD)", "expect": 0 },
+  { "tool": "Bash", "command": "git checkout -b $(cat name) $(git merge-base main HEAD)", "expect": 0 },
+  { "tool": "Bash", "command": "git checkout --detach $(git merge-base main HEAD) $y", "expect": 0 },
+  { "tool": "Bash", "command": "git switch $(cat branch) $(cat flags)", "expect": 0 },
+  { "tool": "PowerShell", "command": "git checkout (git merge-base main HEAD) \"$f\"", "expect": "ask", "reason": "of files the hook cannot see" },
+  { "tool": "PowerShell", "command": "git diff --name-only | % { git checkout $(git merge-base main HEAD) $_ }", "expect": "ask", "reason": "of files the hook cannot see" },
+  { "tool": "PowerShell", "command": "git checkout (git merge-base main HEAD)", "expect": 0 },
+  { "tool": "PowerShell", "command": "git checkout -b (gc name) (git merge-base main HEAD)", "expect": 0 },
+  { "tool": "PowerShell", "command": "git diff (git merge-base main HEAD) (git rev-parse HEAD)", "expect": 0 }
 ]

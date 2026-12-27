@@ -3571,7 +3571,9 @@ function checkGitDiscards(args, index, context, prefixWords) {
 
 // git -C $(git rev-parse --show-toplevel) checkout src/a.txt: the hook cannot look the word up in a folder a $( ) gives,
 // so it may be a file whose changes the checkout throws away. submodule foreach, bisect run and rebase -x run a command
-// there. A $( ) in any other option before the subcommand counts too. `tokens` are git's words, `args` their texts (with the word xargs adds and the $( ) the line ends with).
+// there. A $( ) in any other option before the subcommand counts too. git checkout $(git merge-base main HEAD) "$f" puts
+// files back whose names the hook cannot see, wherever it runs. `tokens` are git's words, `args` their texts (with the
+// word xargs adds and the $( ) the line ends with).
 function computedFolderReason(tokens, args) {
   const index = gitSubcommandIndex(args);
   const subcommand = args[index];
@@ -3581,9 +3583,13 @@ function computedFolderReason(tokens, args) {
     || (subcommand === 'rebase' && hasGitFlag(rest, '--exec', 4, 'x'));
   const mayNameFile = subcommand === 'checkout' && firstWord !== undefined && !rest.some(arg => GIT_SAFE_FLAGS.has(arg));
   if (!runsCommand && !mayNameFile) return null;
-  if (!tokens.slice(0, index).some(token => token.group)) return null;
   const risk = runsCommand ? 'it runs a command the hook does not check' : 'it may discard changes to a file';
-  return `git ${subcommand} ${rest.join(' ')} (in a folder the hook cannot see, or with a computed option; ${risk})`;
+  if (tokens.slice(0, index).some(token => token.group)) {
+    return `git ${subcommand} ${rest.join(' ')} (in a folder the hook cannot see, or with a computed option; ${risk})`;
+  }
+  const revision = mayNameFile ? tokens.findIndex((token, at) => at > index && token.group) : -1;
+  if (revision < 0 || !args.slice(revision + 1).some(arg => !arg.startsWith('-') && /[$`]/.test(arg))) return null;
+  return `git checkout ${rest.join(' ')} (of files the hook cannot see; ${risk})`;
 }
 
 // The file a word may read: a flag word's glued value (--file=.env, -Path:.env), dd's if=/of= value, curl's @file;
@@ -8346,23 +8352,24 @@ function commandsInArguments(command, dialect) {
 
 // git reset (git merge-base a b) --hard: the words after the ) are the command's too, but splitCommands gives them as a
 // command of their own. The whole command, each ( ), $( ) or @( ) among its words as a computed word; the command
-// itself when no word follows a group of its, when it is no call (an expression, if, a plain assignment), or when it is
-// itself what follows a ).
+// itself when neither a word nor a second group follows a group of its, when it is no call (an expression, if, a plain
+// assignment), or when it is itself what follows a ).
 function withWordsAfterGroups(command) {
   const start = commandStart(command.words.map(token => token.value), null, 'powershell');
   if (start >= command.words.length || !/^[\w.\\/~]/.test(command.words[start].value)) return command;
   // (Get-Item x).Length: a member of the group's value
-  const added = wordsAfterGroups(command, token => MEMBER_READ.test(token ? token.value : ''));
+  const added = wordsAfterGroups(command, token => MEMBER_READ.test(token ? token.value : ''), true);
   return added ? { ...command, words: [...command.words, ...added], after: 'end', next: undefined } : command;
 }
 
 // The words a PowerShell command has from its first ( ), $( ) or @( ) argument on: each group as a computed word, then the
-// words after it, without a first one that `isMember` takes for a member read of the group; null when no word follows.
-function wordsAfterGroups(command, isMember) {
+// words after it, without a first one that `isMember` takes for a member read of the group; null when no word follows, nor,
+// with `countsGroups`, a second group.
+function wordsAfterGroups(command, isMember, countsGroups = false) {
   const group = command.next;
   if (command.before === ')' || !group || group.previous !== command || !isArgumentGroup(group)) return null;
   const words = [];
-  const computed = { type: 'word', value: COMPUTED_LIST_WORD, quoted: false, expansions: [], refs: [], braces: false };
+  const computed = { type: 'word', value: COMPUTED_LIST_WORD, quoted: false, expansions: [], refs: [], braces: false, group: true };
   let depth = 0;
   // false at an operator that ends the command
   const follow = operators => operators.every(operator => {
@@ -8385,7 +8392,7 @@ function wordsAfterGroups(command, isMember) {
     }
     ended = !current.next || !follow(current.afterRawOperators);
   }
-  return goesOn ? words : null;
+  return goesOn || (countsGroups && words.length > 1) ? words : null;
 }
 
 // The command with each argument that calls a method (git 'stash'.Trim(), see the lexer's methodCall) as a computed
