@@ -2123,3 +2123,46 @@ test("set checks --commit and --base against the project's repository", () => {
     assert.equal(readTask(root, "C-1").tracking.done_commit, head);
   });
 });
+
+// R4-SCTASKS-03
+test("an option the command does not use is refused by name and changes nothing", () => {
+  withTempDir((dir) => {
+    const root = makeProject(path.join(dir, "repo"));
+    importSample(dir, root);
+    const rowsPath = writeRows(dir, [{ id: "DM-009", title: "Nine", objective: "x" }]);
+    const before = snapshot(root);
+    const add = ["add", "DM-009", "--title", "T", "--objective", "O"];
+    const cases = [
+      [[...add, "--note", "hi"], /add does not take --note/],
+      [["edit", "DM-003", "--title", "T", "--status", "done"], /unknown option --status/],
+      [["edit", "DM-003", "--title", "T", "--reason", "why"], /edit does not take --reason/],
+      [["drop", "DM-003", "--reason", "why", "--note", "keep me"], /drop does not take --note/],
+      [["split", "DM-003", rowsPath, "--force"], /split does not take --force/],
+      [["import", rowsPath, "--order", "5"], /import does not take --order/],
+      [["show", "DM-003", "--note", "x"], /show does not take --note/],
+      [["next", "--full"], /next does not take --full/],
+      [["check", "--force"], /check does not take --force/],
+      [["build", "--force"], /build does not take --force/],
+      [["git-mode", "tracked", "--git", "local"], /git-mode does not take --git/],
+      [["init", "--force"], /init does not take --force/],
+      [["adopt", dir, "--full"], /adopt does not take --full/],
+      [["set", "DM-003", "doing", "--title", "New"], /set does not take --title/],
+      [["set", "DM-003", "blocked", "--reason", "waiting for the vendor API", "--action", "ask"], /set blocked does not take --reason, --action \(only blocked_owner does; .*--error.*--note/],
+      [["set", "DM-003", "doing", "--resume", "later"], /set doing does not take --resume/],
+      [["set", "DM-003", "doing", "--date", "2026-01-01"], /set doing does not take --date \(only done does\)/],
+      [["set", "DM-003", "blocked", "--error", "e", "--commit", "abc"], /set blocked does not take --commit \(only done does\)/],
+    ];
+    for (const [args, pattern] of cases) {
+      const result = run(root, ...args, "--root", root);
+      assert.equal(result.code, 1, `${args.join(" ")}: ${result.out}`);
+      assert.match(result.out, pattern, args.join(" "));
+    }
+    assert.deepEqual(snapshot(root), before);
+    // the same options where they belong
+    const owner = run(root, "set", "--root", root, "DM-003", "blocked_owner", "--reason", "r", "--action", "a", "--resume", "w");
+    assert.equal(owner.code, 0, owner.out);
+    const done = run(root, "set", "--root", root, "DM-003", "done", "--date", "2026-01-01", "--commit", "abc", "--result", "AC-001=pass:ok");
+    assert.equal(done.code, 0, done.out);
+    assert.equal(readTask(root, "DM-003").tracking.done_date, "2026-01-01");
+  });
+});

@@ -30,7 +30,7 @@ Statuses: `todo`, `doing`, `blocked`, `blocked_owner` (only the owner can do it)
 The task rules (scope, size, checks, clarification, completion criteria) are written out in each skill that creates or splits tasks; the one list of the fields a row (`import`, `split`) may hold is in skill `project-tasks`, section "Row fields".
 
 ## Commands
-`tasks.mjs` is installed in each client's config dir under `scripts/`, the template under `project/`. Run it from anywhere inside the repo (the root is the git top-level) or pass `--root <dir>`. Exit 0 = ok, 1 = check failed or usage error (one line says why).
+`tasks.mjs` is installed in each client's config dir under `scripts/`, the template under `project/`. Run it from anywhere inside the repo (the root is the git top-level) or pass `--root <dir>`. Exit 0 = ok, 1 = check failed or usage error (one line says why). An option the command does not use is refused; for `set`, `--reason`, `--action` and `--resume` belong to `blocked_owner`, `--commit` and `--date` to `done`.
 ```
 node tasks.mjs init [--title T] [--prefix P] [--git tracked|ignored|local]
 node tasks.mjs git-mode <tracked|ignored|local>

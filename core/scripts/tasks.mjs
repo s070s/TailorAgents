@@ -90,6 +90,18 @@ const VALUE_OPTIONS = new Set([
 // Options that may be given more than once; their values are collected into a list.
 const REPEATABLE_OPTIONS = new Set(["files", "criteria", "requirements", "result"]);
 const FLAG_OPTIONS = new Set(["force", "retry", "no-depends-on", "full"]);
+const CONTENT_OPTIONS = ["title", "objective", "order", "depends-on", "no-depends-on", "files", "criteria", "verify", "requirements"];
+// The options each command reads, besides --root. Another one is refused: its value would be lost without a word.
+const COMMAND_OPTIONS = {
+  init: ["title", "prefix", "git"],
+  import: ["force"],
+  add: CONTENT_OPTIONS,
+  edit: CONTENT_OPTIONS,
+  drop: ["reason"],
+  show: ["full"],
+  set: ["base", "branch", "commit", "date", "error", "note", "reason", "action", "resume", "result", "force", "retry"],
+  adopt: ["title", "prefix", "git", "force"],
+};
 const USAGE =
   "usage: tasks.mjs init | git-mode | import | build | add | edit | drop | split | next | show | set | check | coverage | requirements | template | adopt (see the header of tasks.mjs)";
 // Commands that write under .agents/project/: they run one at a time per project (see withProjectLock).
@@ -1155,8 +1167,20 @@ function requireAttemptsLeft(task, options) {
   );
 }
 
+// Options that only one status stores.
+function requireStatusOptions(status, options) {
+  const given = (names) => names.filter((name) => options[name] !== undefined).map((name) => `--${name}`).join(", ");
+  const ownerOnly = given(OWNER_DETAILS.map(({ option }) => option));
+  if (status !== "blocked_owner" && ownerOnly) {
+    fail(`set ${status} does not take ${ownerOnly} (only blocked_owner does; --error stores what failed, --note how to resume)`);
+  }
+  const doneOnly = given(["commit", "date"]);
+  if (status !== "done" && doneOnly) fail(`set ${status} does not take ${doneOnly} (only done does)`);
+}
+
 function commandSet(paths, taskId, status, options) {
   if (!STATUSES.includes(status)) fail(`status must be one of ${STATUSES.join(", ")}`);
+  requireStatusOptions(status, options);
   if (options.date !== undefined && !DATE_OR_TIMESTAMP.test(options.date)) fail("--date must be YYYY-MM-DD or YYYY-MM-DDTHH:MM:SSZ");
   requireKnownCommit(paths.root, "--commit", options.commit);
   requireKnownCommit(paths.root, "--base", options.base);
@@ -2113,6 +2137,12 @@ function parseOptions(args) {
   return { options, positional };
 }
 
+function requireCommandOptions(command, options) {
+  const allowed = COMMAND_OPTIONS[command] ?? [];
+  const foreign = Object.keys(options).filter((name) => name !== "root" && !allowed.includes(name));
+  if (foreign.length > 0) fail(`${command} does not take ${foreign.map((name) => `--${name}`).join(", ")}`);
+}
+
 function requireCount(positional, count, usage) {
   if (positional.length !== count) fail(`usage: ${usage}`);
 }
@@ -2140,6 +2170,7 @@ function main() {
   };
   if (!Object.hasOwn(commands, command ?? "")) fail(USAGE);
   commands[command]();
+  requireCommandOptions(command, options);
   const paths = projectPaths(resolveRoot(options));
   if (LOCKED_COMMANDS.has(command)) {
     return withProjectLock(paths.root, () => {
