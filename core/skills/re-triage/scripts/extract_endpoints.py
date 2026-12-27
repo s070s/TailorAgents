@@ -98,8 +98,10 @@ GRADLE_PROJECT_FILES = {"build.gradle", "build.gradle.kts", "settings.gradle", "
 BINARY_PEEK_BYTES = 8192
 PRINTABLE_RUN_RE = re.compile(rb"[\x20-\x7e]{6,}")
 # Windows API literals and .NET user strings. The last letter of an ASCII string and its end NUL are no part of the
-# UTF-16 string right behind them; the length byte in front of a .NET string may be printable.
+# UTF-16 string right behind them; the length byte in front of a .NET string may be printable. Behind an ASCII string of
+# fewer than 6 characters the two look the same, so that letter stays, except in front of a URL, which it would hide.
 UTF16_RUN_RE = re.compile(rb"(?<![\x20-\x7e]{5})(?:[\x20-\x7e]\x00){6,}")
+STRAY_LETTER_RE = re.compile(r"\w(?=(?:https?|wss?)://)")
 # UTF-32LE first: its mark starts with the one of UTF-16LE.
 WIDE_TEXT_MARKS = ((codecs.BOM_UTF32_LE, "utf-32"), (codecs.BOM_UTF32_BE, "utf-32"),
                    (codecs.BOM_UTF16_LE, "utf-16"), (codecs.BOM_UTF16_BE, "utf-16"))
@@ -283,7 +285,10 @@ def decode_wide_text(data: bytes) -> str | None:
 def printable_runs(data: bytes) -> list[tuple[int, str]]:
     """(file offset, text) of every ASCII and UTF-16LE run of a binary, in file order."""
     runs = [(m.start(), m.group().decode("ascii")) for m in PRINTABLE_RUN_RE.finditer(data)]
-    runs += [(m.start(), m.group()[::2].decode("ascii")) for m in UTF16_RUN_RE.finditer(data)]
+    for m in UTF16_RUN_RE.finditer(data):
+        text = m.group()[::2].decode("ascii")
+        stray = 1 if STRAY_LETTER_RE.match(text) else 0
+        runs.append((m.start() + 2 * stray, text[stray:]))
     return sorted(runs)
 
 

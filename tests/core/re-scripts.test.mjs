@@ -1375,3 +1375,23 @@ test('triage.py masks the value behind a second secret name that starts inside t
     fs.rmSync(directory, { recursive: true, force: true });
   }
 });
+
+test('extract_endpoints.py finds a UTF-16 URL right behind a short ASCII string', { skip: SKIP_REASON }, () => {
+  const directory = makeTempDir();
+  try {
+    const script = path.join(TRIAGE_SCRIPTS, 'extract_endpoints.py');
+    const wide = Buffer.from('https://wide.example.io/api\0', 'utf16le');
+    for (const [index, before] of ['', 'a', 'abc', 'open', '%s=%d', 'abcdef'].entries()) {
+      const start = 4 + (before ? before.length + 1 : 0);
+      const binary = writeFile(directory, `net${index}.dll`, Buffer.concat([Buffer.from(`MZ\0\0${before ? `${before}\0` : ''}`), wide]));
+      assert.deepEqual(runJson(script, [binary]).data.findings.url, { 'https://wide.example.io/api': [`net${index}.dll@0x${start.toString(16)}`] }, `behind "${before}"`);
+    }
+    // a string of its own that only holds an address further on keeps its first letter
+    const text = writeFile(directory, 'text.dll', Buffer.concat([Buffer.from('MZ\0\0'), Buffer.from('AES https://inner.example.io/api\0', 'utf16le')]));
+    const { findings } = runJson(script, [text]).data;
+    assert.deepEqual(Object.keys(findings.url), ['https://inner.example.io/api']);
+    assert.deepEqual(Object.keys(findings.crypto), ['AES']);
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});
