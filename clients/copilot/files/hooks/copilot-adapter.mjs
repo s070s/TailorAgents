@@ -91,7 +91,8 @@ const EVENTS_TAIL_BYTES = 2 * 1024 * 1024;
 const MAX_TRANSCRIPT_ENTRIES = 200;
 const CONFIRMATION_SUFFIX = / \(skipped in Bypass permissions mode\)$/;
 export const ASK_HINT = 'Copilot cannot show this hook\'s question, so the command was not run. Use: ask the user in chat; '
-  + 'after a yes the user runs it at the Copilot prompt (a lone $ and Enter opens a shell), then go on';
+  + 'after a yes the user runs it at the Copilot prompt as ! <command> (it runs in PowerShell; a lone $ and Enter opens '
+  + 'cmd.exe, where pwsh comes first), then go on';
 // Copilot's tool names (PascalCase events map some of them to Claude's names); compared in lower case.
 const SHELL_TOOL = /^(write_)?(bash|powershell|pwsh|shell)$/;
 // write_powershell types its input into a running shell: {enter} is the Enter key. Keys that complete, revert or edit

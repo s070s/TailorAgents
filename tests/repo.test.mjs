@@ -287,6 +287,8 @@ describeEachClient(ALL_CLIENTS, target => {
       assert.match(text, /`update_plan` if offered, else a numbered list in chat/);
     }
     if (target.id !== 'claude') assert.doesNotMatch(text, /TaskStop/);
+    // a lone $ opens cmd.exe on Windows (docs/CLIENT-FACTS.md, Copilot "User's own shell at the prompt")
+    if (target.id === 'copilot') assert.match(text, /`! <command>` at the Copilot prompt runs it in PowerShell; a lone `\$` opens cmd\.exe: type `pwsh` first/);
     // where the guards refuse every removal, the rules hand the reserved-name recipe to the user instead of running it
     // (rd removes only folders, so a file named nul needs the del form)
     const recipe = /folder `cmd \/c rd \/s \/q "\\\\\?\\<full path>"`, file `cmd \/c del \/f \/q` with the same path\)/.source;

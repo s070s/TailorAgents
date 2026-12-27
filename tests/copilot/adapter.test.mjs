@@ -289,6 +289,8 @@ test('refusalOf turns exit 2, deny and ask into a refusal text, the ask with the
   const ask = JSON.stringify({ hookSpecificOutput: { permissionDecision: 'ask',
     permissionDecisionReason: 'git push needs your confirmation (skipped in Bypass permissions mode)' } });
   assert.equal(adapter.refusalOf({ status: 0, stdout: ask, stderr: '' }), `hook pre-bash: git push needs your confirmation. ${adapter.ASK_HINT}.`);
+  // a lone $ opens cmd.exe on Windows, where the PowerShell command does not run (docs/CLIENT-FACTS.md, Copilot)
+  assert.match(adapter.ASK_HINT, /! <command> \(it runs in PowerShell; a lone \$ and Enter opens cmd\.exe, where pwsh comes first\)/);
   const deny = JSON.stringify({ hookSpecificOutput: { permissionDecision: 'deny', permissionDecisionReason: 'plan mode' } });
   assert.equal(adapter.refusalOf({ status: 0, stdout: deny, stderr: '' }), 'plan mode');
   assert.equal(adapter.refusalOf({ status: 0, stdout: '', stderr: '' }), null);
