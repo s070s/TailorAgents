@@ -755,6 +755,40 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.deepEqual(json.warnings, ['deleted with the worktree, ignored by git and in no commit: local.env, notes/']);
   });
 
+  fullTest('a removal that fails after it emptied the worktree: the deleted ignored files are named, and those still there', () => {
+    // like git when a program works in the folder: the content goes, the folder stays, the worktree is no longer known
+    const landWithLeftovers = leftovers => {
+      const fixture = makeFixture();
+      commitFile(fixture.worktree, '.gitignore', '*.env\nnotes/\n', 'ignore list');
+      fs.mkdirSync(path.join(fixture.worktree, 'notes', 'old'), { recursive: true });
+      for (const file of ['local.env', 'my own.env', 'notes/old/idea.txt']) fs.writeFileSync(path.join(fixture.worktree, file), 'x\n');
+      const preload = path.join(fixture.root, 'failing-removal.cjs');
+      fs.writeFileSync(preload, `
+        const childProcess = require('node:child_process');
+        const fs = require('node:fs');
+        const spawnSync = childProcess.spawnSync;
+        childProcess.spawnSync = (command, args, options) => {
+          const run = spawnSync(command, args, options);
+          if (command !== 'git' || args[0] !== 'worktree' || args[1] !== 'remove') return run;
+          fs.mkdirSync(${JSON.stringify(path.join(fixture.worktree, 'notes', 'old'))}, { recursive: true });
+          for (const file of ${JSON.stringify(leftovers.map(file => path.join(fixture.worktree, file)))}) fs.writeFileSync(file, 'x');
+          return { ...run, status: 255, stderr: 'error: failed to delete the folder: Permission denied' };
+        };
+        require('node:module').syncBuiltinESMExports();
+      `);
+      const { status, json } = land(fixture, ['--gate', gatePass], { nodeArgs: ['--require', preload] });
+      assert.equal(status, FAILED_EXIT_CODE, JSON.stringify(json));
+      assert.equal(json.failedStep, 'cleanup');
+      assert.match(json.detail, /worktree remove failed .*not a working tree, delete the folder by hand/);
+      return json.warnings;
+    };
+    assert.deepEqual(landWithLeftovers([]), ['deleted with the worktree, ignored by git and in no commit: local.env, my own.env, notes/']);
+    const [deleted, left, ...rest] = landWithLeftovers(['notes/old/idea.txt']);
+    assert.equal(deleted, 'deleted with the worktree, ignored by git and in no commit: local.env, my own.env');
+    assert.match(left, /^still in .*: notes\/; save what is needed/);
+    assert.deepEqual(rest, []);
+  });
+
   // R4-SCLAND-10
   fullTest('a relative --repo lands with a full cleanup', () => {
     const fixture = makeFixture();

@@ -46,7 +46,7 @@ gate also give `failedStep: "cleanup"`: the worktree and the branch are kept. Af
 ahead": `state` lists the commands to finish by hand. It prints one JSON line (`ok`, `failedStep`, `state`,
 `detail`, `mergeSha`, `gateExit`, `pushOk`, `postExit`, `cleanupOk`); report from it. Also tell the user what these two
 hold when they are there: `unpushedBefore`, older commits of main that origin lacked and that the push publishes too, and `warnings`, such as
-ignored files (a local settings file) that were deleted with the worktree.{{agents:gated-ship-push}} It does not
+ignored files (a local settings file) that were deleted with the worktree, or are still there after a failed removal.{{agents:gated-ship-push}} It does not
 replace this skill's gate for a project with a profile: pass that gate's chain as `--gate`. Write the gate as
 `node {{agents:config-dir}}/scripts/heavy.mjs --gate --cache -- <suite>` (`--gate` goes ahead of waiting scoped runs and
 waits up to 30 minutes for a slot, not 5): when main has not moved, the merge leaves the reviewed tree

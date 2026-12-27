@@ -19,7 +19,7 @@
 // JSON fields: ok, failedStep, state (what the repo looks like now), detail, mergeSha, gateExit, pushOk (null = not
 // attempted), postExit (null = not run), cleanupOk (null = not reached); only when there is something to tell: unpushedBefore (older
 // commits of the base branch that the remote lacked: the push publishes them too), warnings (a leftover lock folder, files
-// ignored by git that were deleted with the worktree). Exit: 0 landed, 1 refused or failed, 2 usage,
+// ignored by git that were deleted with the worktree or are still in it after a failed removal). Exit: 0 landed, 1 refused or failed, 2 usage,
 // 12 main moved before the merge.
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -642,11 +642,15 @@ function deleteRemoteBranch(options) {
   return deleted.status === 0 ? null : `remote branch delete: ${deleted.err}`;
 }
 
-// The names of the files git status lists, at most MAX_NAMED_FILES of them.
-function namedFiles(statusText) {
-  const names = statusText.split(/\r?\n/).map(line => line.trim().replace(/^\S+\s+/, ''));
+// The names as one text, at most MAX_NAMED_FILES of them.
+function nameList(names) {
   const more = names.length - MAX_NAMED_FILES;
   return names.slice(0, MAX_NAMED_FILES).join(', ') + (more > 0 ? ` and ${more} more` : '');
+}
+
+// The names of the files git status lists.
+function namedFiles(statusText) {
+  return nameList(statusText.split(/\r?\n/).map(line => line.trim().replace(/^\S+\s+/, '')));
 }
 
 // Work that reached the worktree or the branch after the gate (during the wait for the lock, the push or --post): the
@@ -669,12 +673,30 @@ function workSinceGate(options, worktree, gatedSha) {
   return `${found.join('; ')}; nothing was removed; when all of it is saved: ${remove.join('; ')}`;
 }
 
-// The ignored files and folders git status lists in the worktree, without those a build makes again; '' = none.
+// The ignored files and folders git status lists in the worktree, without those a build makes again.
 function ignoredFilesWorthNaming(worktree) {
-  const status = git(worktree, ['-c', 'core.quotePath=false', ...CLEAN_TREE_STATUS, '--ignored=matching']);
-  const ignored = status.out.split(/\r?\n/).filter(line => line.startsWith('!! ')
-    && !line.slice(3).replace(/"/g, '').split('/').some(segment => REBUILT_FOLDERS.has(segment)));
-  return ignored.length > 0 ? namedFiles(ignored.join('\n')) : '';
+  return git(worktree, [...CLEAN_TREE_STATUS, '-z', '--ignored=matching']).out.split('\0')
+    .filter(entry => entry.startsWith('!! ')).map(entry => entry.slice(3))
+    .filter(name => !name.split('/').some(segment => REBUILT_FOLDERS.has(segment)));
+}
+
+// Whether the path is a file, or a folder that still holds one at any depth; one that cannot be read counts too.
+function holdsFile(filePath) {
+  try {
+    const stat = fs.lstatSync(filePath, { throwIfNoEntry: false });
+    if (!stat?.isDirectory()) return stat !== undefined;
+    return fs.readdirSync(filePath, { recursive: true, withFileTypes: true }).some(entry => !entry.isDirectory());
+  } catch {
+    return true;
+  }
+}
+
+// Names the ignored files after the removal, also after a failed one: git may have emptied the folder before it failed.
+function warnAboutIgnoredFiles(worktree, ignored) {
+  const left = ignored.filter(name => holdsFile(path.join(worktree, name)));
+  const deleted = ignored.filter(name => !left.includes(name));
+  if (deleted.length > 0) addWarning(`deleted with the worktree, ignored by git and in no commit: ${nameList(deleted)}`);
+  if (left.length > 0) addWarning(`still in ${worktree} (of a folder perhaps only a part), ignored by git and in no commit: ${nameList(left)}; save what is needed before the folder is deleted`);
 }
 
 // Removes the worktree and deletes the branch locally and, after a successful push, on the remote; keeps both when they
@@ -690,10 +712,9 @@ function cleanUp(options, worktree, gatedSha) {
   const problems = [];
   // Our own cwd must not be inside the worktree; a parent process's cwd cannot be moved, that case is reported below.
   process.chdir(repo);
-  const removeCommand = `git -C "${repo}" worktree remove --force "${worktree}" (run it from a folder outside the worktree), then git -C "${repo}" worktree prune`;
+  const removeCommand = `git -C "${repo}" worktree remove --force "${worktree}" (run it from a folder outside the worktree; when git says it is not a working tree, delete the folder by hand), then git -C "${repo}" worktree prune`;
   const ignored = ignoredFilesWorthNaming(worktree);
   const remove = git(repo, ['worktree', 'remove', '--force', worktree]);
-  if (remove.status === 0 && ignored) addWarning(`deleted with the worktree, ignored by git and in no commit: ${ignored}`);
   if (remove.status !== 0) problems.push(`worktree remove failed (${remove.err}); run: ${removeCommand}`);
   if (remove.status === 0 && fs.existsSync(worktree)) {
     try {
@@ -702,6 +723,7 @@ function cleanUp(options, worktree, gatedSha) {
       problems.push(`the folder ${worktree} could not be deleted (${error.code || error.message}); delete it by hand`);
     }
   }
+  warnAboutIgnoredFiles(worktree, ignored);
   git(repo, ['worktree', 'prune']);
   if (fs.existsSync(worktree) && remove.status === 0 && problems.length === 0) problems.push(`the folder ${worktree} is still there`);
   // branch -d compares with the branch's upstream when it has one; what counts here is that the base holds it
