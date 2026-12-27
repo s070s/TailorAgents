@@ -265,6 +265,8 @@ function removeStaleLock(lockDir) {
   }
   try {
     if (lockIsStale(lockDir)) removeLockFolder(lockDir); // refused: the wait loop tries again
+  } catch {
+    // Windows can refuse even the look at a folder that is being removed: the wait loop tries again
   } finally {
     fs.rmSync(guard, { recursive: true, force: true });
   }
