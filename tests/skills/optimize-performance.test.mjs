@@ -550,6 +550,8 @@ describeEachClient(ALL_CLIENTS, target => {
     // the script analyzer's own -EnableExit counts findings, so 256 of them end with 0; $ would not survive Git Bash
     const analyzer = stacks.find(stack => stack.id === 'powershell').options.analyze[0].run;
     assert.doesNotMatch(analyzer, /\$|-EnableExit/);
+    // a script that does not parse is a finding of its own severity
+    assert.match(analyzer, /-Severity ParseError,Warning,Error /);
   });
 
   test('the Lighthouse skill pins the version the inventory names', () => {

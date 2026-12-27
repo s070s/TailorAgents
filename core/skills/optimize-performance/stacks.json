@@ -304,7 +304,7 @@
       "guides": ["command-line/powershell.md"],
       "options": {
         "analyze": [
-          { "tool": "psscriptanalyzer", "bin": "pwsh", "run": "pwsh -NoProfile -NonInteractive -Command \"if (Invoke-ScriptAnalyzer -Path . -Recurse -Severity Warning,Error -OutVariable found) { Get-Variable found -ValueOnly; exit 1 }\"", "module": {"name": "PSScriptAnalyzer", "minimumMajor": 1} }
+          { "tool": "psscriptanalyzer", "bin": "pwsh", "run": "pwsh -NoProfile -NonInteractive -Command \"if (Invoke-ScriptAnalyzer -Path . -Recurse -Severity ParseError,Warning,Error -OutVariable found) { Get-Variable found -ValueOnly; exit 1 }\"", "module": {"name": "PSScriptAnalyzer", "minimumMajor": 1} }
         ],
         "tests": [
           { "tool": "pester", "bin": "pwsh", "run": "pwsh -NoProfile -NonInteractive -Command \"Import-Module Pester -MinimumVersion 5.0.0; Invoke-Pester -CI\"", "module": {"name": "Pester", "minimumMajor": 5} }
