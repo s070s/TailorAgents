@@ -10,8 +10,8 @@
 - **The employer's problem**: why the role is open now. Read the clues: new team or product (build), growth (scale),
   replacement (keep things running), a named pain ("modernise", "improve reliability", "reduce churn"). Write it as one
   sentence: "They need someone who can <outcome> in <context>, because <reason>." The CV's top third answers it.
-- **Keywords**: the job title, hard skills and tools, methods, domain terms, certificates, in the posting's spelling.
-  Count repeats: a term named 2-3 times matters most.
+- **Keywords**: the job title, hard skills and tools, methods, domain terms, certificates, in the posting's spelling (a
+  posting in another language: SKILL.md step 0). Count repeats: a term named 2-3 times matters most.
 
 ## What the hiring manager asks while reading
 1. Can you do the job? (must-haves visible in the top third)

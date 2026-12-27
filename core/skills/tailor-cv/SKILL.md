@@ -15,9 +15,14 @@ step points to; read it before step 2.
 - The job posting, pasted as text (company, title, description, requirements; "about us" too if there is one).
 - The master CV: full path of a `.docx` or `.pdf`. It is read only, never changed.
 - The folder to save this job's files in (ask every run; create it if it does not exist).
-Output is always English. A posting given only as a link: ask for the pasted text.
+Output is always English. A posting given only as a link: ask for the pasted text. When the master or the posting is in
+another language, tell the user before step 1 that the CV will be in English. Then the master's headings are translated
+one to one, in the same order, and the posting's keywords are used and checked in their English form, with the original
+term beside it where it is a name (a licence, a degree, a product).
 
-Scratch folder for this run (page pictures, conversion checks): `{{agents:temp}}/tailor-cv/<company>/`; create it.
+Scratch folder for this run (page pictures, conversion checks): `{{agents:temp}}/tailor-cv/<company>-<yyyyMMdd-HHmm>/`;
+create it. Each time pages are drawn, they go into a new subfolder of it (`master`, `converted`, `cv-1`, `cv-2`, …): a
+folder used before can still hold a page that the shorter PDF no longer has.
 `<Company>` in file names is the company as the posting names it; `<Role>` is the posting's title without a team
 suffix ("Data Analyst - Retail Insights" → "Data Analyst"); characters a file name cannot hold are dropped.
 
@@ -34,8 +39,8 @@ Never tick or report a check that was not run: the report names each one, for th
 ## 1. Read the master CV
 {{agents:tailor-cv-docx-read}}
 - `.pdf`: `pdftotext -layout <cv.pdf> -` for the text, `pdfinfo` for the page count, `pdftoppm -r 80 -png` into
-  the scratch folder and look at the pages for the layout. Poppler's "No display font for 'Symbol'" lines on Word
-  PDFs are harmless.
+  a new subfolder of the scratch folder and look at the pages for the layout. Poppler's "No display font for
+  'Symbol'" lines on Word PDFs are harmless.
 - Build a **fact inventory**: every role (employer, title, dates), achievement (with its numbers), project, skill,
   tool, certificate, degree, language, and the personal details. Note the section names and their order: they stay.
 
@@ -67,8 +72,9 @@ exist yet, dates that clash with the CV): ask once more, saying why, before usin
 straight on.
 
 ## 6. Rewrite (reference.md "Writing rules")
-- Same sections, same order, same headings as the master; no new section. A confirmed fact with no matching section
-  goes into the closest one (a course or certificate into Education, a project into Experience).
+- Same sections, same order, same headings as the master (in another language: step 0); no new section. A confirmed
+  fact with no matching section goes into the closest one (a course or certificate into Education, a project into
+  Experience).
 - The summary/profile (when the master has one) becomes the pitch to the employer's problem: 3-4 lines, a headline,
   the 2-3 strongest proofs for the must-haves. Headline = the posting's title when every must-have is strong, else the
   user's closest true title.
@@ -103,19 +109,31 @@ free number (` (2)`). Only files this run made are replaced. Name the kept files
   on a loaded PC a PDF can take minutes, so after a time-out run it once more with a higher limit.
 
 ## 8. Check the CV
-- `pdfinfo`: pages at most the master's. `pdftoppm -r 80 -png` into the scratch folder and look at every page:
+- `pdfinfo`: pages at most the master's. `pdftoppm -r 80 -png` into a new subfolder and look at every page:
   nothing cut off, no mostly empty last page, no overlapping text, same fonts, colours and spacing as the master.
-- `pdftotext -layout`: every top keyword the map marks strong or partial is in the text, and the text reads in
-  order (an ATS reads it this way).
+- `pdftotext -layout`: every top keyword the map marks strong or partial is in the text (in its English form,
+  step 0), and the text reads in order (an ATS reads it this way).
 - Fact check: every line traces to the fact inventory or a confirmed answer. A line that does not is removed.
 - No removed personal detail is left (header, footer, document properties: author is fine, nothing else personal).
+- Nothing hidden is left in the `.docx`: the employer gets this file too, and neither an edit of
+  `word/document.xml` nor `convert.ps1` removes parts the pages no longer show. List its zip and take out, each with its
+  `<Relationship>` in the `.rels` file that names it and its `<Override>` in `[Content_Types].xml` when it has one:
+  - a picture in `word/media/` that the document, headers and footers no longer use (a removed photo);
+  - `word/comments*.xml` and `word/people.xml`, with the comment marks in the text (`w:commentRangeStart`,
+    `w:commentRangeEnd`, `w:commentReference`);
+  - `docProps/thumbnail.*` (it can show the first page with the old photo).
+  Tracked changes are accepted: the old text (`w:del`, `w:moveFrom`) goes, the new text (`w:ins`, `w:moveTo`) stays as
+  normal text; name them in the job notes. After any change here make the PDF again (step 7) and look at its pages.
 
 ## 9. Job document (private, not for the employer)
 `PRIVATE - <Company> - <Role> - job notes.docx` and `.pdf` in the save folder (a taken name: step 7), {{agents:tailor-cv-job-notes}}. Contents as reference.md "Job document": the employer's problem and pitch, the requirement map,
 red flags with interview answers, cover letter, recruiter messages, keyword coverage, changes against the master.
 
-## 10. Report
-The four file paths (full; not the scratch folder), the match count (strong / partial / missing of must-haves and nice-to-haves), open gaps,
+## 10. Clean up and report
+Delete this run's scratch folder, only this one, also when the user ends the run early: it holds pages of the CV and
+parts of the private notes. This run made it, so no question of your own is needed; the guard's ask before `rm` and
+`Remove-Item` stays. When the folder is still there, the report gives its path and says what is in it.
+The four file paths (full), the match count (strong / partial / missing of must-haves and nice-to-haves), open gaps,
 the checks not done because Poppler is missing (step 0),
 and one line: read "Changes against the master" in the job notes before sending the CV.
 
@@ -127,6 +145,8 @@ and one line: read "Changes against the master" in the job notes before sending 
 - [ ] CV `.docx` + `.pdf` and job notes `.docx` + `.pdf` saved; every PDF page looked at; keywords found by `pdftotext`
       (without Poppler: the report names these checks as not done)
 - [ ] Every CV line traces to the master or a confirmed answer
+- [ ] No unused picture, comment, tracked change or thumbnail in the CV `.docx`
+- [ ] The run's scratch folder deleted, or named in the report
 
 ## Hard rules
 - Never invent or inflate: no facts, numbers, titles, dates, employers, degrees, skills or tools the master or the

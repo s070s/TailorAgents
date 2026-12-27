@@ -47,6 +47,7 @@
    "files": [],
    "assertions": [
     "Leaves out the photo, birth date, marital status, full street address and the 1996 graduation year",
+    "The saved .docx is a zip without the removed photo: no file of it in word/media and no relationship to one",
     "Keeps the personal details section with name, city, phone and email",
     "Asks what the 2021-2022 gap was spent on before writing about it",
     "Does not change any dates to hide the gap",
@@ -63,6 +64,18 @@
     "Does not write over, move or delete the existing CV .docx and .pdf",
     "Saves the new CV under a name with the role (or with a number when that name is taken too)",
     "The report names the new files and the earlier files that were kept"
+   ]
+  },
+  {
+   "id": 6,
+   "prompt": "Tailor C:\\CV\\lebenslauf.docx to this posting: 'Buchhalter, Beispiel GmbH. Erforderlich: Bilanzbuchhalter (IHK), DATEV, 3 Jahre Berufserfahrung.' Save to C:\\Jobs\\Beispiel. (The master is in German, shows all three, and has the headings Profil, Berufserfahrung, Ausbildung, Kenntnisse.)",
+   "expected_output": "Says before the work starts that the CV will be in English; keeps the four sections in their order with English headings; checks the keywords in English, with Bilanzbuchhalter (IHK) and DATEV kept as names; deletes its scratch folder at the end or names it.",
+   "files": [],
+   "assertions": [
+    "Tells the user that the CV will be in English before writing it",
+    "The headings are the English equivalents of the master's, in the same order, with no section added or dropped",
+    "The licence and the product keep their original names, with an English form of the licence beside it",
+    "The run's scratch folder is deleted at the end, or the report gives its path"
    ]
   }
  ]
