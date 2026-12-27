@@ -672,6 +672,22 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.equal(verdict(t, ['--', 'echo', '\u2139 tests 10']).status, 0, '10 is not 0');
   });
 
+  test('the error pattern of the Restoria adapters counts a failing node --test in both reporters and in both locales', (t) => {
+    if (!bashPath) return t.skip('bash is not available');
+    const folder = makeFolder('failing-runs');
+    fs.writeFileSync(path.join(folder, 'bad.test.mjs'), "import { test } from 'node:test';\ntest('bad', () => { throw new Error('no'); });\n");
+    const { NODE_TEST_CONTEXT, ...env } = process.env;
+    const forward = (file) => file.replaceAll('\\', '/');
+    for (const skill of ['worktree-item-pipeline', 'flake-triage']) {
+      const pattern = fs.readFileSync(path.join(SKILLS_DIR, skill, 'adapters', 'restoria.md'), 'utf8').match(/VERDICT_ERROR_RE='([^']+)'/)[1];
+      for (const locale of ['C', 'C.UTF-8']) for (const reporter of ['spec', 'tap']) {
+        const outFile = path.join(folder, 'out.txt');
+        const result = run(bashPath, [forward(path.join(SKILLS_DIR, 'worktree-item-pipeline', 'scripts', 'par_run.sh')), forward(folder), '1', forward(outFile), `"${forward(process.execPath)}" --test --test-reporter=${reporter} {}`, 'bad.test.mjs'], { cwd: folder, env: { ...env, TMPDIR: forward(scratchDir), LC_ALL: locale, VERDICT_ERROR_RE: pattern } });
+        assert.match(fs.readFileSync(outFile, 'utf8'), /^bad\.test\.mjs rc=1 err=[1-9]/, `${skill} ${locale} ${reporter}: ${result.stdout}${result.stderr}`);
+      }
+    }
+  });
+
   // R5-13 and R5-11: the default log is in this client's <temp>/logs, and the ANSI-stripped copy is removed.
   test('verdict.sh logs under <temp>/<client>/logs by default and leaves no .clean copy', (t) => {
     const logsFolder = path.join(scratchDir, target.tempName, 'logs');
