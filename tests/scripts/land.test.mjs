@@ -163,6 +163,13 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.equal(branchExists(fixture.main, BRANCH), true);
   });
 
+  // R4-G1SCLAND-13: GitHub names managed company accounts <name>_<short code>
+  fullTest('--push-helper takes an account name with an underscore, but not as its first character', async () => {
+    const { buildHelperArgs } = await import(pathToFileURL(SCRIPT).href);
+    assert.match(buildHelperArgs('gh:some-user_corp').at(-1), /gh auth token -u some-user_corp\)/);
+    for (const name of ['_corp', 'some_user$(x)', 'some_user;x', 'some_user x']) assert.throws(() => buildHelperArgs(`gh:${name}`), /plain GitHub user name/, name);
+  });
+
   fullTest('gate failure: main is untouched, worktree and branch stay, state says so', () => {
     const fixture = makeFixture();
     const mainBefore = git(fixture.main, 'rev-parse', 'HEAD');
@@ -1138,6 +1145,48 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.ok(json.state.includes(`reset --keep ${mainBefore}`), json.state);
     assert.ok(json.state.includes('pull --ff-only origin main'), json.state);
     assert.equal(json.state.includes('run by hand'), false, json.state);
+  });
+
+  // R4-G1SCLAND-12
+  fullTest('git messages in another language: an empty origin gets main, and a push refused because origin moved names the undo', () => {
+    // git with translated messages: what it says on stderr is another text, its exit code and porcelain output are the same
+    const translated = fixture => {
+      const preload = path.join(fixture.root, 'translated.cjs');
+      fs.writeFileSync(preload, `
+        const childProcess = require('node:child_process');
+        const spawnSync = childProcess.spawnSync;
+        childProcess.spawnSync = (command, args, options) => {
+          const run = spawnSync(command, args, options);
+          return command === 'git' && run.stderr ? { ...run, stderr: 'Schwerwiegend: Meldung in einer anderen Sprache' } : run;
+        };
+        require('node:module').syncBuiltinESMExports();
+      `);
+      return { nodeArgs: ['--require', preload] };
+    };
+    const empty = makeFixture();
+    git(empty.origin, 'update-ref', '-d', 'refs/heads/main');
+    const first = land(empty, ['--gate', gatePass], translated(empty));
+    assert.equal(first.status, 0, JSON.stringify(first.json));
+    assert.equal(git(empty.origin, 'rev-parse', 'main'), git(empty.main, 'rev-parse', 'HEAD'));
+
+    const moved = makeFixture();
+    const other = otherClone(moved);
+    git(other, 'commit', '-q', '--allow-empty', '-m', 'pushed during the gate');
+    const mainBefore = git(moved.main, 'rev-parse', 'HEAD');
+    const { json } = land(moved, ['--gate', `git -C "${slash(other)}" push -q origin main`], translated(moved));
+    assert.equal(json.failedStep, 'push', JSON.stringify(json));
+    assert.ok(json.state.includes(`reset --keep ${mainBefore}`) && json.state.includes('pull --ff-only origin main'), json.state);
+    assert.match(json.detail, /\[rejected\]/);
+  });
+
+  // R4-G1SCLAND-11
+  fullTest('merge.ff=only in the git settings does not keep a moved main from being merged into the branch', () => {
+    const fixture = makeFixture();
+    git(fixture.main, 'config', 'merge.ff', 'only');
+    commitFile(fixture.main, 'main.txt', 'main moved\n', 'main moves on');
+    const { status, json } = land(fixture, ['--gate', gatePass]);
+    assert.equal(status, 0, JSON.stringify(json));
+    assert.equal(fs.existsSync(path.join(fixture.main, 'feature.txt')), true);
   });
 
   // R234-02

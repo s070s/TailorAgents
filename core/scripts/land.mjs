@@ -65,7 +65,7 @@ const REBUILT_FOLDERS = new Set([
   'coverage', 'htmlcov', 'TestResults', '__pycache__', '.pytest_cache', '.mypy_cache', '.ruff_cache', '.tox', '.cache', '.turbo', '.gradle',
 ]);
 const IS_WINDOWS = process.platform === 'win32';
-const HELPER_USER_PATTERN = /^[A-Za-z0-9][A-Za-z0-9-]*$/;
+const HELPER_USER_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]*$/; // a managed company account is <name>_<short code>
 const KEEP_BOTH_SCRIPT = path.join(path.dirname(fileURLToPath(import.meta.url)), 'merge-keep-both.mjs');
 const USAGE_TEXT = 'usage: node land.mjs --repo <path> --branch <name> --gate "<cmd>" [--post "<cmd>"] [--message <text>] '
   + '[--push-helper gh:<user>] [--no-push] [--base main] [--remote origin] [--timeout <minutes>]';
@@ -251,12 +251,13 @@ function notAheadStop(options) {
 }
 
 // Fetches the base branch: { remoteTip: its commit on the remote, or null when the remote has no such branch, problem: why
-// that is not known, or null }.
+// that is not known, or null }. The exit code of ls-remote tells a missing branch, not git's message, which may be translated.
 function fetchRemoteTip(options) {
   const { repo, remote, baseBranch, helperArgs } = options;
   const fetch = git(repo, [...helperArgs, 'fetch', '--quiet', remote, baseBranch], PUSH_TIMEOUT_MS);
   if (fetch.status === 0) return { remoteTip: gitOrStop('checks', 'nothing changed', repo, ['rev-parse', '--verify', 'FETCH_HEAD^{commit}']), problem: null };
-  return { remoteTip: null, problem: /couldn't find remote ref/.test(fetch.err) ? null : `git fetch ${remote} ${baseBranch}: ${fetch.err}` };
+  const onRemote = git(repo, [...helperArgs, 'ls-remote', '--exit-code', '--heads', remote, `refs/heads/${baseBranch}`], PUSH_TIMEOUT_MS);
+  return { remoteTip: null, problem: onRemote.status === 2 ? null : `git fetch ${remote} ${baseBranch}: ${fetch.err}` };
 }
 
 // A base branch that the remote has moved past would make the push fail after the whole gate ran: stop before it.
@@ -296,7 +297,8 @@ function abortMerge(options, worktree, tipBefore) {
 function mergeBaseIntoBranch(options, worktree) {
   const { baseBranch, branch } = options;
   const tipBefore = gitOrStop('merge-main', 'nothing changed', worktree, ['rev-parse', 'HEAD']);
-  const merge = git(worktree, ['-c', 'merge.conflictStyle=diff3', 'merge', '--no-edit', '--no-stat', baseBranch]);
+  // --ff: with merge.ff=only in the user's git settings a moved base could never be merged
+  const merge = git(worktree, ['-c', 'merge.conflictStyle=diff3', 'merge', '--ff', '--no-edit', '--no-stat', baseBranch]);
   if (merge.status === 0) return;
   const conflicted = git(worktree, ['-c', 'core.quotePath=false', 'diff', '--name-only', '-z', '--diff-filter=U']).out.split('\0').filter(Boolean);
   if (conflicted.length === 0) {
@@ -684,13 +686,16 @@ function reportOlderUnpushed(options, remoteTip, baseTip) {
 function pushBase(options, worktree, merge) {
   const { repo, remote, baseBranch, helperArgs } = options;
   requireCaller('push', `merged locally, not pushed: ${baseBranch} holds the merge ${result.mergeSha}; worktree and branch kept; ${undoText(options, merge)}, or finish by hand: ${remainingCommands(options, worktree, { push: true, post: true })}`);
-  const push = git(repo, [...helperArgs, 'push', remote, `${merge.sha}:refs/heads/${baseBranch}`], PUSH_TIMEOUT_MS);
+  const push = git(repo, [...helperArgs, 'push', '--porcelain', remote, `${merge.sha}:refs/heads/${baseBranch}`], PUSH_TIMEOUT_MS);
   result.pushOk = push.status === 0;
   if (!result.pushOk) {
-    if (/non-fast-forward|fetch first/.test(push.err)) {
-      throw new Stop('push', `merged locally, not pushed: ${baseBranch} holds the merge ${result.mergeSha}, not gated against the new commits on ${remote}/${baseBranch}; worktree and branch kept; ${undoAndLandAgain(options, merge)}`, push.err);
+    // --porcelain puts the line about a refused branch on stdout, in a fixed form whatever the user's language
+    const refusal = push.out.split(/\r?\n/).find(line => line.startsWith('!'))?.replaceAll('\t', ' ') ?? '';
+    const detail = [push.err, refusal].filter(Boolean).join('\n');
+    if (/non-fast-forward|fetch first/.test(refusal)) {
+      throw new Stop('push', `merged locally, not pushed: ${baseBranch} holds the merge ${result.mergeSha}, not gated against the new commits on ${remote}/${baseBranch}; worktree and branch kept; ${undoAndLandAgain(options, merge)}`, detail);
     }
-    throw new Stop('push', `merged locally, not pushed: ${baseBranch} holds the merge ${result.mergeSha}; worktree and branch kept; a rerun stops at "not ahead", so run by hand: ${remainingCommands(options, worktree, { push: true, post: true })}`, push.err);
+    throw new Stop('push', `merged locally, not pushed: ${baseBranch} holds the merge ${result.mergeSha}; worktree and branch kept; a rerun stops at "not ahead", so run by hand: ${remainingCommands(options, worktree, { push: true, post: true })}`, detail);
   }
 }
 
