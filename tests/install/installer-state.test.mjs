@@ -6,7 +6,7 @@ import { spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { INSTALL, REPO_DIR, SCRIPT_TIMEOUT_MS, newHome, newScratchRoot, noPwsh, readJson, removeScratchRoot, runInstall, runPwsh, scratchEnv, writeJson } from './helpers.mjs';
+import { INSTALL, REPO_DIR, SCRIPT_TIMEOUT_MS, SYNC, newHome, newScratchRoot, noPwsh, quotePwsh, readJson, removeScratchRoot, runInstall, runPwsh, scratchEnv, writeJson, writeTree } from './helpers.mjs';
 
 const RULE_FILE = 'rules/tests.md';
 const RETIRED_FILE = 'skills/retired-example/SKILL.md';
@@ -298,6 +298,19 @@ test('an install with an issue drops the client\'s sync-state records (RR-INST-0
   const result = installClaude(layout);
   assert.match(result.output, /issue: settings\.json on this PC is not plain JSON/);
   assert.ok(!(settingsKey in readJson(statePath)), 'the stale record is gone');
+});
+
+test('relative folders given to sync.ps1 and install.ps1 count from the folder of the prompt, not from where pwsh started', { skip: noPwsh }, () => {
+  const layout = newHome(scratchRoot, 'relative-folders');
+  const prompt = path.join(layout.home, 'prompt');
+  writeJson(path.join(prompt, 'live', 'settings.json'), {});
+  writeTree(path.join(prompt, 'tree'), { 'rules/from-the-prompt.md': 'a\n' });
+  // runPwsh starts pwsh in this repo; the commands run after a change of folder
+  const run = command => runPwsh(['-Command', `Set-Location ${quotePwsh(prompt)}; ${command}`], scratchEnv(layout));
+  const sync = run(`& ${quotePwsh(SYNC)} -Client claude -ConfigDir live -RepoDir ./other-clone -DryRun`);
+  assert.ok(sync.output.includes(`sync ${path.join(prompt, 'live')} -> ${path.join(prompt, 'other-clone', 'clients', 'claude', 'files')} (dry run)`), sync.output);
+  const install = run(`& ${quotePwsh(INSTALL)} -Clients claude -Set Essentials -SkipToolkit -SkipPlugins -SkipApp -DryRun -TreeDir ./tree`);
+  assert.match(install.output, /^would create: rules\\from-the-prompt\.md\r?$/m);
 });
 
 // RR-INST-04: a hard-linked config is written in place, so the link to the other copy stays.

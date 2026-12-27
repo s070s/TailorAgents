@@ -63,6 +63,7 @@ $RepoDir = [IO.Path]::GetFullPath($PSScriptRoot).TrimEnd('\', '/')
 if (Test-PackagedProcess) {
     throw 'Run install.ps1 from a normal terminal, not from inside a packaged desktop app such as the Claude desktop app (its MSIX container redirects %LOCALAPPDATA%).'
 }
+if ($TreeDir) { $TreeDir = Resolve-ParameterPath $TreeDir }
 
 $script:KnownClients = @('claude', 'opencode', 'copilot', 'codex')
 $script:PlannedClients = @{}

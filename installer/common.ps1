@@ -235,6 +235,12 @@ function Get-FullPath([string]$Path) {
     return [IO.Path]::GetFullPath($Path).TrimEnd('\', '/')
 }
 
+# A folder given as a parameter, as a full path: a relative one from the folder of the prompt (after Set-Location .NET
+# still resolves from the folder the process started in).
+function Resolve-ParameterPath([string]$Path) {
+    return Get-FullPath $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Path)
+}
+
 function Test-PathInside([string]$Path, [string]$Root) {
     $fullPath = Get-FullPath $Path
     $fullRoot = Get-FullPath $Root

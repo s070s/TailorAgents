@@ -38,9 +38,10 @@ $PSNativeCommandUseErrorActionPreference = $true
 
 # -RepoDir is only where the export goes; manifests, phrases and the client scripts come from this script's own repo
 # ($RepoDir from here on, as installer/common.ps1 expects).
-$ExportRepoDir = [IO.Path]::GetFullPath($RepoDir).TrimEnd('\', '/')
+$ExportRepoDir = $RepoDir
 $RepoDir = [IO.Path]::GetFullPath($PSScriptRoot).TrimEnd('\', '/')
 . (Join-Path $RepoDir 'installer\common.ps1')
+$ExportRepoDir = Resolve-ParameterPath $ExportRepoDir
 
 # A value stays on this PC (only its name goes to the .meta.json file) when its name or its value looks secret.
 # Short words count only as a whole _-separated part of the name (NODE_PATH, PYTHONPATH and AUTO_CONNECT are not secrets).
@@ -76,12 +77,12 @@ $LongWordPattern = '^(?=[^0-9]*[0-9])(?=[^A-Za-z]*[A-Za-z])[A-Za-z0-9+/=_-]{32,}
 $ClientManifest = Read-ClientManifest $Client
 if (-not $ConfigDir) { $ConfigDir = Get-ClientConfigDir $ClientManifest }
 $ConfigDirAsGiven = $ConfigDir.TrimEnd('\', '/')
-$ConfigDir = [IO.Path]::GetFullPath($ConfigDir).TrimEnd('\', '/')
+$ConfigDir = Resolve-ParameterPath $ConfigDir
 $Target = Join-Path $ExportRepoDir "clients\$Client\files"
 # The config dir only as a whole path: followed by a separator, the end, or a character that does not continue a
 # folder name (space, quote, bracket, wildcard), so a sibling such as .claude-other or .claude.json keeps its path.
 $WholePathEnd = '(?=$|[\\/\s"''`;,|()<>\[\]{}*?:])'
-# GetFullPath expands an 8.3 short name (C:\Users\RUNNER~1), while the config may hold the form the caller gave: both count.
+# Resolve-ParameterPath expands an 8.3 short name (C:\Users\RUNNER~1), while the config may hold the form the caller gave: both count.
 $ConfigDirForms = @(@($ConfigDir, $ConfigDirAsGiven) | Where-Object { [IO.Path]::IsPathRooted($_) } | Select-Object -Unique)
 
 function Get-PathPattern([string[]]$Forms, [string]$Separator) {
