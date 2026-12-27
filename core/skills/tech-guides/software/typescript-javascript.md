@@ -3,7 +3,8 @@
 Applies to: Node 24, TypeScript 5.x to 7 (flag semantics from the tsconfig reference; not individually re-checked against 7), ECMAScript as documented on MDN. Related: [Node.js](../full-stack/node.md), [React](../full-stack/react.md), [security](../cross-cutting/security.md), [concurrency](../cross-cutting/concurrency.md), [reliability and observability](../cross-cutting/reliability-observability.md), [testing](../cross-cutting/testing.md)
 
 ## Correctness
-- `strict` (set it in a new project; in an existing one, only when the owner asks) turns on the family of strict checks, and without it whole classes of null and implicit-`any` bugs compile silently. [TSConfig strict][tsconfig-strict]
+- `strict` (set it in a new project; in an existing one, only when the owner asks) is on by default since TypeScript 6.0; in 5.x it is off unless set, and whole classes of null and implicit-`any` bugs then compile silently. [TSConfig strict][tsconfig-strict]
+- New errors after an upgrade from 5.x can come from that default: report it, and set `strict: false` to keep the old behaviour only when the owner wants that. [TypeScript 6.0](https://www.typescriptlang.org/docs/handbook/release-notes/typescript-6-0.html)
 - `noUncheckedIndexedAccess` (new project or owner request): indexing an array or record then yields `T | undefined`, otherwise out-of-range reads are typed as present and crash later. [TSConfig][tsconfig-strict]
 - `exactOptionalPropertyTypes` (new project or owner request): an optional property then means "absent", not "may be `undefined`", so `{ a: undefined }` is rejected for `a?: number`. [TSConfig][tsconfig-strict]
 - Keep `useUnknownInCatchVariables` on (part of `strict`); a caught value is `unknown` and must be narrowed before `.message` is read. [TSConfig][tsconfig-strict]
@@ -37,7 +38,7 @@ Applies to: Node 24, TypeScript 5.x to 7 (flag semantics from the tsconfig refer
 - CommonJS named exports seen from ESM are detected statically; names added to `module.exports` at runtime are not found, use the default import. [Node ESM][node-esm]
 - `require()` of an ES module works only if that module has no top-level `await`. [Node ESM][node-esm]
 - `verbatimModuleSyntax` (or at least `isolatedModules`; new project or owner request) applies when files are transpiled one at a time: it flags type-only imports and constructs a single-file transpiler cannot handle. [TSConfig][tsconfig-strict]
-- `erasableSyntaxOnly` errors on TypeScript-only constructs with runtime behavior (enums, namespaces with code, parameter properties); enable it when the runtime strips types without compiling them. [TSConfig][tsconfig-strict]
+- `erasableSyntaxOnly` (new project or owner request) errors on TypeScript-only constructs with runtime behavior (enums, namespaces with code, parameter properties); it is for code whose runtime strips types without compiling them. [TSConfig][tsconfig-strict]
 
 ## Performance
 - Avoid regexes with nested quantifiers `(a+)*`, overlapping alternation `(a|a)*` or backreferences `(a.*) \1`; crafted input makes matching take exponential time and freezes the thread. [Node: don't block the event loop][node-don-t-block-the-event-loop]
@@ -59,7 +60,7 @@ Applies to: Node 24, TypeScript 5.x to 7 (flag semantics from the tsconfig refer
 ## Errors and causes
 | Error or symptom | Severity | Cause | Fix |
 |---|---|---|---|
-| `TypeError: Cannot read properties of undefined (reading 'x')` | High | Unchecked index or optional value; assertion or `any` hid it | `noUncheckedIndexedAccess`, narrow before use, validate at the boundary |
+| `TypeError: Cannot read properties of undefined (reading 'x')` | High | Unchecked index or optional value; assertion or `any` hid it | Narrow before use, validate at the boundary; `noUncheckedIndexedAccess` (new project or owner request) finds such reads |
 | ID or amount off by a few units after JSON round trip | High | Integer above `MAX_SAFE_INTEGER` parsed as `Number` | Transport as string, parse to `BigInt` |
 | `0.1 + 0.2 !== 0.3` check fails | Medium | Binary floating point | Tolerance comparison or integer minor units |
 | Date one month off, or one day off in some time zones | High | 0-based month; date-only string parsed as UTC then shown in local time | Pass explicit month index; always use explicit offset or `Z`; format with a fixed time zone |
@@ -99,7 +100,7 @@ Applies to: Node 24, TypeScript 5.x to 7 (flag semantics from the tsconfig refer
 - Architecture: once `"exports"` is defined in a package, unlisted subpaths fail with `ERR_PACKAGE_PATH_NOT_EXPORTED`; list every previously supported entry point when adding it. [Node packages][node-packages]
 
 ## Verify
-- Compiler: `tsc --noEmit` with `strict`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, `noImplicitOverride` and `verbatimModuleSyntax` on. [TSConfig][tsconfig-strict]
+- Compiler: `tsc --noEmit` with the project's own tsconfig; in a new project or when the owner asks, also with `strict`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, `noImplicitOverride` and `verbatimModuleSyntax` on. [TSConfig][tsconfig-strict]
 - Linter: typescript-eslint rules `no-floating-promises`, `no-misused-promises`, `no-explicit-any`, `no-non-null-assertion`, plus core ESLint `eqeqeq`; run the project's configured linter.
 - Runtime checks: run with `node --unhandled-rejections=strict` in tests so a stray rejection fails the run. [Node process](https://nodejs.org/docs/latest-v24.x/api/process.html)
 - Tests: add cases for `0`, empty string, `NaN`, values above `MAX_SAFE_INTEGER`, month 11/0, and a date-only versus date-time string, with the time zone pinned (see [testing](../cross-cutting/testing.md)).

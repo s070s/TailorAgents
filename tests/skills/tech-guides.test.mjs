@@ -105,6 +105,10 @@ describeEachClient(ALL_CLIENTS, target => {
       assert.doesNotMatch(readGuide(relativePath), imperative, relativePath);
     }
     assert.match(readGuide(path.join('software', 'csharp-dotnet.md')), /new project or when the owner asks/);
+    const settingRule = /^- (Compiler: |`(strict|noImplicitAny|noUncheckedIndexedAccess|exactOptionalPropertyTypes|noImplicitOverride|verbatimModuleSyntax|erasableSyntaxOnly)`)/;
+    const settingRules = readGuide(path.join('software', 'typescript-javascript.md')).split('\n').filter(line => settingRule.test(line));
+    assert.equal(settingRules.length, 8);
+    for (const rule of settingRules) assert.match(rule, /new project.*owner/);
   });
 
   test('tech-guides: package-manager commands carry the lockfile condition', () => {
@@ -387,5 +391,10 @@ describeEachClient(ALL_CLIENTS, target => {
     const rules = readGuide(path.join('software', 'python.md')).split('\n').filter(line => /^- .*(locale encoding|follows the locale|UTF-8 mode \(`-X utf8`)/.test(line));
     assert.equal(rules.length, 4);
     for (const rule of rules) assert.match(rule, /3\.15/);
+  });
+
+  test('tech-guides: typescript-javascript.md says since when strict is the default', () => {
+    const rule = readGuide(path.join('software', 'typescript-javascript.md')).split('\n').find(line => line.startsWith('- `strict`'));
+    assert.match(rule, /default since TypeScript 6\.0; in 5\.x it is off unless set/);
   });
 });
