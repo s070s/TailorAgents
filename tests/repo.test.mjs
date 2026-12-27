@@ -257,6 +257,10 @@ describeEachClient(ALL_CLIENTS, target => {
   test('the rules file names only this client\'s tools and steps', () => {
     const text = rulesText();
     assert.doesNotMatch(text, /session's task list/);
+    // Codex offers update_plan only when config.toml turns it on (docs/CLIENT-FACTS.md, Codex "Plan tool")
+    if (/`update_plan`/.test(text) && !/^\[tools\.update_plan\]/m.test(fs.readFileSync(path.join(target.treeDir, 'config.toml'), 'utf8'))) {
+      assert.match(text, /`update_plan` if offered, else a numbered list in chat/);
+    }
     if (target.id !== 'claude') assert.doesNotMatch(text, /TaskStop/);
     // where the guards refuse every removal, the rules hand the reserved-name recipe to the user instead of running it
     // (rd removes only folders, so a file named nul needs the del form)
