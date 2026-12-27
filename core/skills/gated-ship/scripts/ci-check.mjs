@@ -33,7 +33,8 @@ let deadline = Infinity; // set from --timeout before the first gh call
 function readArguments(argv) {
   const options = { flaky: [] };
   for (let index = 0; index < argv.length; index++) {
-    const key = argv[index].replace(/^--/, "");
+    if (!KNOWN_FLAGS.has(argv[index])) { console.error(`unknown option ${argv[index]}; known: ${[...KNOWN_FLAGS].join(" ")}`); process.exit(2); }
+    const key = argv[index].slice("--".length);
     if (key === "no-rerun") { options.noRerun = true; continue; }
     const value = argv[++index];
     if (value === undefined || KNOWN_FLAGS.has(value)) { console.error(`--${key} needs a value`); process.exit(2); }

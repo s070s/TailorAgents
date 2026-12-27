@@ -9,7 +9,7 @@
   the script — PowerShell `$env:BASE_URL = "http://127.0.0.1:3200"`, Git Bash `export BASE_URL=…` — they pass through.
 - Refusals, exit 2 (nothing run): no `--chain`/`--step` (a push with zero checks would push untested code); `--runs`
   not an integer ≥ 1; HEAD on a branch other than `--branch` (merge first; a detached temp merge worktree is allowed);
-  a flag without a value; `--step-timeout` not a positive number; a check with a `|` outside quotes (the shell returns the
+  an unknown option; a flag without a value; `--step-timeout` not a positive number; a check with a `|` outside quotes (the shell returns the
   exit code of the last command, so a failing suite before `| tail` would pass; no tail is needed, a failed step prints
   its last lines; `||` in a `--step` is fine).
 - Stops, exit 1, with `reason` in the SUMMARY: tracked changes before the checks; a failed step; a step or e2e run over `--step-timeout` (minutes, default 30; its whole process tree is killed, reason `step timed out`); an e2e run that failed or timed out (the gate stops there: `e2e run <n>/<N> failed`, the later runs do not start; `e2ePassed` counts the runs before it);
@@ -59,6 +59,6 @@ That wait counts against land's `--timeout` (default 30 minutes): pass `--timeou
   attempt 2+ gets `note: … already a retry` and no rerun. A refused rerun is reported as `rerunError`.
 - `gh` missing, an error or non-JSON answer, or no run for the commit → `{"note": "CI unchecked: <reason>"}`, exit 1.
 - Prints each job's name, conclusion and seconds (also in the JSON `jobs`); `--summary-re <regex>` adds the last 5 log lines of each run that match it (`summary`). A failed run's `logTail` holds the LAST 25 error lines, timestamps stripped, each cut at 300 characters (no error line: the last lines of the log). `gh run watch` that returns while the run is still going is repeated until the run is completed or the deadline passes.
-- `--no-rerun` reports a known flake without rerunning it. A value may start with `--` unless it is exactly another flag of this script.
+- `--no-rerun` reports a known flake without rerunning it. A value may start with `--` unless it is exactly another flag of this script; an unknown option → exit 2.
 - `--timeout <minutes>` (default 30, decimals allowed) must exceed the longest job: a project whose CI job takes 47 minutes needs `--timeout 75`.
 - Tests: `GH_BIN=<node script that answers like gh>` and `CI_CHECK_WAIT_MS=10` exercise every path without GitHub.

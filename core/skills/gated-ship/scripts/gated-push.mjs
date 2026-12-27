@@ -34,7 +34,8 @@ const KNOWN_FLAGS = new Set(["--repo", "--chain", "--step", "--e2e", "--runs", "
 function readArguments(argv) {
   const options = { step: [] };
   for (let index = 0; index < argv.length; index++) {
-    const key = argv[index].replace(/^--/, "");
+    if (!KNOWN_FLAGS.has(argv[index])) { console.error(`unknown option ${argv[index]}; known: ${[...KNOWN_FLAGS].join(" ")}`); process.exit(2); }
+    const key = argv[index].slice("--".length);
     if (key === "dry-run") { options.dryRun = true; continue; }
     const value = argv[++index];
     if (value === undefined || KNOWN_FLAGS.has(value)) { console.error(`--${key} needs a value`); process.exit(2); }

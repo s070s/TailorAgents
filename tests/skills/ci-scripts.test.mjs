@@ -224,6 +224,17 @@ if (key === 'run list' && settings.lists) {
     assert.equal(runCiCheck(fakeGh, ['--flaky', '--no-rerun']).status, 2);
   });
 
+  // R4-SCLAND-01
+  test('ci-check.mjs refuses an option it does not know before it asks gh anything', () => {
+    for (const [option, ...value] of [['--no_rerun'], ['--no_rerun', 'x'], ['--flakey', 'x'], ['--branch=main'], ['no-rerun']]) {
+      const fakeGh = writeFakeGh(`unknown-${crypto.randomBytes(4).toString('hex')}`, { conclusion: 'success' });
+      const run = runCiCheck(fakeGh, [option, ...value]);
+      assert.equal(run.status, 2, `${option}: ${run.stdout}${run.stderr}`);
+      assert.ok(run.stderr.startsWith(`unknown option ${option};`), run.stderr);
+      assert.equal(fs.existsSync(fakeGh.replace(/\.mjs$/, '.count.json')), false, `${option}: gh was asked`);
+    }
+  });
+
   test('ci-check.mjs rejects a --timeout that is not a positive number', () => {
     const result = spawnSync(process.execPath, [CI_CHECK, '--repo', 'o/r', '--sha', 'abc', '--timeout', 'soon'], { encoding: 'utf8', timeout: TEST_LIMIT_MS });
     assert.equal(result.status, 2);

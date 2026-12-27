@@ -222,6 +222,21 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.ok(seconds < 15, `the step waited ${seconds}s for the pipes`);
   });
 
+  // R4-SCLAND-01
+  test('an option the script does not know is refused before anything runs', () => {
+    const fixture = makeFixture();
+    const originBefore = git(fixture.origin, 'rev-parse', 'main');
+    const marker = path.join(fixture.root, 'ran.txt').replace(/\\/g, '/');
+    const chain = `node -e "require('fs').writeFileSync('${marker}','x')"`;
+    for (const [option, ...value] of [['--steps', FAILING_STEP], ['--e2e-cmd', FAILING_STEP], ['--step=' + FAILING_STEP], ['--dryrun'], ['step', FAILING_STEP]]) {
+      const run = gatedPush(fixture, ['--chain', chain, option, ...value]);
+      assert.equal(run.status, 2, `${option}: ${run.stdout}${run.stderr}`);
+      assert.ok(run.stderr.startsWith(`unknown option ${option};`), run.stderr);
+    }
+    assert.equal(fs.existsSync(marker), false);
+    assert.equal(git(fixture.origin, 'rev-parse', 'main'), originBefore);
+  });
+
   test('--step-timeout must be a positive number', () => {
     const fixture = makeFixture();
     const run = gatedPush(fixture, ['--chain', PASSING_STEP, '--step-timeout', '0']);
