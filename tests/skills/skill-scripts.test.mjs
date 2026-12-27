@@ -522,17 +522,27 @@ describeEachClient(ALL_CLIENTS, target => {
     });
   });
 
-  // The second host is "localhost", the first "127.0.0.1": two names of this PC, so two hosts for the browser.
+  // The second host is "localhost", the first "127.0.0.1": two names of this PC, so two hosts for the browser, which also
+  // knows every name under .localhost as this PC.
   claudeRenderTest('contrast-scan, heading-outline and page-compare name the CSS of another host they did not load, and load it with --allow-hosts', async (t) => {
     const secondHost = makeFolder('second-host');
-    const files = { 'pale.css': 'p{color:#ddd} .second{display:none}', 'other.css': 'p{color:#abc;font-size:20px}', 'pale.html': plainPage('<link rel="stylesheet" href="/pale.css"><p>Pale text</p><a href="/next">Next</a>') };
+    const files = { 'pale.css': 'p{color:#ddd} .second{display:none}', 'other.css': 'p{color:#abc;font-size:20px}', 'pale.html': plainPage('<link rel="stylesheet" href="/pale.css"><p>Pale text</p><a href="/next">Next</a><a id="share">Share</a><script>document.getElementById("share").href = "https://share.example/?u=" + encodeURIComponent(location.href);</script>') };
     for (const [file, text] of Object.entries(files)) fs.writeFileSync(path.join(secondHost, file), text);
     const cdn = await startServeStatic(secondHost);
     const cdnBase = cdn.base.replace('127.0.0.1', 'localhost');
+    fs.writeFileSync(path.join(secondHost, 'importing.css'), `@import url("${cdn.base.replace('127.0.0.1', 'import.localhost')}/pale.css");`);
     const styledBy = (href) => `<!doctype html><html lang="en"><meta charset="utf-8"><title>Page</title><link rel="stylesheet" href="${href}"><body style="margin:0;background:#fff"><h1>One</h1><h1 class="second">Two</h1><p>Text</p>`;
-    const site = (sheet) => ({ 'cdn.html': styledBy(`${cdnBase}/${sheet}`), 'fonts.html': styledBy('https://fonts.googleapis.com/css2?family=Lato'), 'pale.html': files['pale.html'], 'pale.css': files['pale.css'] });
+    // site.localhost answers with www.site.localhost, on one port, so the second name holds the whole first one.
     const redirectPort = await freePort();
-    const redirecting = spawn(process.execPath, ['-e', `require('node:http').createServer((request, response) => { response.writeHead(302, { location: '${cdnBase}' + request.url }); response.end(); }).listen(${redirectPort}, '127.0.0.1', () => console.log('ready'))`], { stdio: ['ignore', 'pipe', 'inherit'] });
+    const redirectBase = `http://site.localhost:${redirectPort}`; const wwwBase = `http://www.site.localhost:${redirectPort}`;
+    const wwwFiles = { '/pale': files['pale.html'], '/pale.css': files['pale.css'], '/absolute': styledBy(`${wwwBase}/pale.css`), '/twin': styledBy(`${redirectBase}/pale.css`) };
+    const redirecting = spawn(process.execPath, ['-e', `const files = ${JSON.stringify(wwwFiles)};
+      require('node:http').createServer((request, response) => {
+        if (!request.headers.host.startsWith('www.')) { response.writeHead(302, { location: '${wwwBase}' + request.url }); return response.end(); }
+        const { pathname } = new URL(request.url, '${wwwBase}');
+        response.writeHead(files[pathname] ? 200 : 404, { 'content-type': pathname.endsWith('.css') ? 'text/css' : 'text/html' }); response.end(files[pathname]);
+      }).listen(${redirectPort}, '127.0.0.1', () => console.log('ready'))`], { stdio: ['ignore', 'pipe', 'inherit'] });
+    const site = (sheet) => ({ 'cdn.html': styledBy(`${cdnBase}/${sheet}`), 'import.html': styledBy(`${cdnBase}/importing.css`), 'fonts.html': styledBy('https://fonts.googleapis.com/css2?family=Lato'), 'absolute.html': wwwFiles['/absolute'], 'twin.html': wwwFiles['/twin'], 'pale.html': files['pale.html'], 'pale.css': files['pale.css'] });
     try {
       await new Promise((resolve) => { redirecting.stdout.once('data', resolve); });
       await withTwoSites('second-host-sites', { live: site('pale.css'), local: site('other.css') }, async ({ servers, compareSites }) => {
@@ -554,17 +564,30 @@ describeEachClient(ALL_CLIENTS, target => {
         assert.match(scan('heading-outline.mjs', servers[0].base, '/cdn', '--allow-hosts', 'localhost').stdout, /with heading problems 0/, 'the CSS hides the second h1');
         assert.match(compareSites('--paths', '/cdn', '--allow-hosts', 'localhost').stdout, /^DIFF .*styles=[1-9]/m, 'a cached live page read without the CSS is not reused');
 
+        // The CSS of an allowed host asks for a further host: the printed list keeps the first one.
+        const importing = scan('contrast-scan.mjs', servers[0].base, '/import', '--allow-hosts', 'localhost');
+        assert.equal(importing.status, 1, importing.stdout + importing.stderr);
+        assert.match(importing.stdout, /^MISSING CSS .*--allow-hosts localhost,import\.localhost$/m);
+
         const fonts = scan('contrast-scan.mjs', servers[0].base, '/fonts');
         assert.equal(fonts.status, 0, 'a stylesheet that only loads fonts is named, not a failure');
         assert.match(fonts.stdout, /^blocked, other hosts: fonts\.googleapis\.com 1 stylesheet$/m);
 
         // https://example.com that answers with https://www.example.com: that host is the site.
-        const redirectBase = `http://127.0.0.1:${redirectPort}`;
         const redirected = scan('contrast-scan.mjs', redirectBase, '/pale');
         assert.equal(redirected.status, 0, redirected.stdout + redirected.stderr);
         assert.match(redirected.stdout, /#dddddd on #ffffff/);
         const sameSite = compareSites('--live', redirectBase, '--paths', '/pale');
         assert.equal(sameSite.status, 0, sameSite.stdout + sameSite.stderr);
+
+        // A build whose pages link the CSS by the live address would be read with the old CSS of the live site, so a changed
+        // stylesheet would pass. Also by the address that redirects to the live one, and whatever --allow-hosts says.
+        for (const [liveBase, page, ...extra] of [[redirectBase, '/absolute'], [redirectBase, '/absolute', '--allow-hosts', 'www.site.localhost'], [wwwBase, '/twin', '--allow-hosts', '*']]) {
+          const result = compareSites('--live', liveBase, '--paths', page, ...extra);
+          assert.equal(result.status, 1, result.stdout + result.stderr);
+          assert.match(result.stdout, /^LIVE CSS \(not a pass\): .*site\.localhost 1 stylesheet/m);
+          assert.doesNotMatch(result.stdout, /MISSING CSS|^same/m);
+        }
       });
     } finally {
       redirecting.kill();

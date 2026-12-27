@@ -108,12 +108,18 @@ const FONT_STYLESHEET_HOSTS = ["fonts.googleapis.com"];
 
 const inMainFrame = (request) => { try { return !request.frame().parentFrame(); } catch { return false; } }; // a new window has no frame yet
 
+// www.example.com and example.com are one site: mostly one of the two redirects to the other.
+export const siteOf = (host) => host.replace(/^www\./, "");
+
 // Read-only guard for a browser context: GET only (no form posts, beacons or pings), no trackers, and hosts limited
 // to the page's own, the one its address redirects to (example.com → www.example.com) and those allowHosts lists
-// ("*" = any host; GET and the tracker block still apply). Returns what the host limit blocked, for reportBlocked():
-// address → type, filled while pages load.
-export async function guardContext(context, pageUrl, allowHosts = []) {
+// ("*" = any host; GET and the tracker block still apply). refusedHosts (host with port, with or without "www.") are never
+// loaded, whatever allowHosts or a redirect says. Returns what the host limit blocked, for reportBlocked(): address → type,
+// filled while pages load.
+export async function guardContext(context, pageUrl, allowHosts = [], refusedHosts = []) {
   const hosts = new Set([new URL(pageUrl).hostname, ...allowHosts.map((host) => String(host).trim()).filter(Boolean)]);
+  const refusedSites = new Set(refusedHosts.map(siteOf));
+  refusedSites.delete(siteOf(new URL(pageUrl).host));
   const listed = (hostname) => hosts.has("*") || hosts.has(hostname);
   const blockedFiles = new Map();
   let redirectHost = ""; // of the page shown now; a redirect does not pass through route()
@@ -127,7 +133,7 @@ export async function guardContext(context, pageUrl, allowHosts = []) {
     const request = route.request(); const url = new URL(request.url());
     if (url.protocol === "data:" || url.protocol === "blob:") return route.continue();
     if (request.method() !== "GET" || ["beacon", "ping"].includes(request.resourceType()) || TRACKERS.test(url.hostname)) return route.abort();
-    if (listed(url.hostname) || url.hostname === redirectHost) return route.continue();
+    if (!refusedSites.has(siteOf(url.host)) && (listed(url.hostname) || url.hostname === redirectHost)) return route.continue();
     if (REPORTED_TYPES.includes(request.resourceType())) blockedFiles.set(url.href, request.resourceType());
     return route.abort();
   });
@@ -139,20 +145,26 @@ export function allowedHosts(options) {
   return [].concat(options["allow-hosts"] ?? []).filter((list) => list !== true).flatMap((list) => list.split(",")).map((host) => host.trim()).filter(Boolean);
 }
 
-// Prints which hosts were blocked, with the number of files. True when CSS is missing that may change how a page looks:
-// what was measured is then not what a visitor sees, so the caller must not exit 0.
-export function reportBlocked(blockedFiles) {
+// "cdn.example.com 1 stylesheet, 2 scripts; …": the blocked files (address → type) counted per host.
+export function countByHost(blockedFiles) {
   const byHost = new Map();
   for (const [url, type] of blockedFiles) {
     const { hostname } = new URL(url); const counts = byHost.get(hostname) ?? {};
     counts[type] = (counts[type] ?? 0) + 1;
     byHost.set(hostname, counts);
   }
-  if (!byHost.size) return false;
   const files = (counts) => REPORTED_TYPES.filter((type) => counts[type]).map((type) => `${counts[type]} ${type}${counts[type] === 1 ? "" : "s"}`).join(", ");
-  console.log(`blocked, other hosts: ${[...byHost].map(([host, counts]) => `${host} ${files(counts)}`).join("; ")}`);
-  const missingCss = [...byHost].filter(([host, counts]) => counts.stylesheet && !FONT_STYLESHEET_HOSTS.includes(host)).map(([host]) => host);
-  if (missingCss.length) console.log(`MISSING CSS (not a pass): the pages were read without it, so not as a visitor sees them. Rerun with --allow-hosts ${missingCss.join(",")}`);
+  return [...byHost].map(([host, counts]) => `${host} ${files(counts)}`).join("; ");
+}
+
+// Prints which hosts were blocked, with the number of files. True when CSS is missing that may change how a page looks:
+// what was measured is then not what a visitor sees, so the caller must not exit 0. allowHosts: the hosts this run allowed
+// already; the printed option names them too, so a rerun with it keeps them.
+export function reportBlocked(blockedFiles, allowHosts = []) {
+  if (!blockedFiles.size) return false;
+  console.log(`blocked, other hosts: ${countByHost(blockedFiles)}`);
+  const missingCss = [...blockedFiles].filter(([, type]) => type === "stylesheet").map(([url]) => new URL(url).hostname).filter((host) => !FONT_STYLESHEET_HOSTS.includes(host));
+  if (missingCss.length) console.log(`MISSING CSS (not a pass): the pages were read without it, so not as a visitor sees them. Rerun with --allow-hosts ${[...new Set([...allowHosts, ...missingCss])].join(",")}`);
   return missingCss.length > 0;
 }
 

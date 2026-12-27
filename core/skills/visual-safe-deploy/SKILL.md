@@ -51,11 +51,12 @@ OK. If the profile's deploy-method script (e.g. the read-tree upgrade) is missin
    appears). These never run: a `setInterval` of 2 s or more, a `setTimeout` of more than 10 s, and any timer of 2 s or more
    set after those ran, also by one of them. So a slider shows one or two slides, and a preloader with two long steps
    stays closed. When the change touches one of these, look at
-   it yourself and say so. Exit 1 = a difference, `FAIL … NOT LOADED`, `MISSING CSS`, or no pages (sitemap missing or empty).
+   it yourself and say so. Exit 1 = a difference, `FAIL … NOT LOADED`, `MISSING CSS`, `LIVE CSS`, or no pages (sitemap missing or empty).
    `MISSING CSS` = a stylesheet of another host was blocked, so both sides were read without it: also `N/N identical` is then
-   no pass; rerun with the `--allow-hosts` it prints, in every later run of this job too. **NOT LOADED is never a pass**, however
-   "basically identical" the rest is: rerun the same command once (failed live grabs are not cached, so only they
-   load again); still NOT LOADED → stop, find out why (live down? local server or build broken?) and tell the Owner —
+   no pass; rerun with the `--allow-hosts` it prints, in every later run of this job too. `LIVE CSS` = the build links its CSS by
+   the live address, so its own CSS was not read, and no option loads it: build with the local address or relative links.
+   **NOT LOADED is never a pass**, however "basically identical" the rest is: rerun the same command once (failed live
+   grabs are not cached, so only they load again); still NOT LOADED → stop, find out why (live down? local server or build broken?) and tell the Owner —
    no deploy. `local=404`: the build folder is incomplete or changed during the run — rebuild, rerun. Every other
    difference is listed by page (how to read each kind: `reference.md` → "Reading differences") and is either the
    intended change or a regression to fix before going further.

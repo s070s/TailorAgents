@@ -61,7 +61,7 @@ try {
   console.log(`pages ${paths.length}; checked ${report.length}; with heading problems ${pagesWithProblems}`);
   if (failed.length) console.log(`NOT LOADED (not checked, ${failed.length}): ${failed.join("; ")}`);
   if (options.json) writeFileSync(String(options.json), JSON.stringify({ failed, report }, null, 1));
-  const missingCss = reportBlocked(blockedFiles);
+  const missingCss = reportBlocked(blockedFiles, allowedHosts(options));
   process.exitCode = failed.length || missingCss ? 1 : 0;
 } finally {
   await browser.close();

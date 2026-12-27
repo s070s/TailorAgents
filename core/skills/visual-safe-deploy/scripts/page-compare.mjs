@@ -9,7 +9,8 @@
 // live site and a fast local build are read in the same state. It is not a pixel compare (SKILL.md step 4 lists what it cannot see): look
 // at the page itself for layout changes.
 // Pages load with GET only, from the site's own host and the --allow-hosts, and with no trackers (nothing is sent anywhere);
-// successful live grabs are cached per job (a failed one is never cached).
+// successful live grabs are cached per job (a failed one is never cached). The local build never loads a file of the live site,
+// also not with --allow-hosts: its old CSS would hide what the build changes.
 // Usage: node page-compare.mjs --live <url> --local <url> --out <folder> [--sitemap <url|file>] [--prefixes /el,/en]
 //        [--paths /a,/b] [--widths 1280,390] [--color-scheme light|dark] [--refresh-live]
 //        [--shots <folder> [--shot-paths /a,/b]] [--no-layout] [--no-image-bytes] [--label name]
@@ -20,12 +21,12 @@
 // file only without --label).
 // Prints one line per page×width and "N/N identical". Exit 0 only when every page loaded on both sides and is
 // identical; exit 1 on any difference, a page that did not load (status 0 or 4xx/5xx), CSS of another host
-// that was not loaded (MISSING CSS names it), or an empty page list.
+// that was not loaded (MISSING CSS names it), CSS the local build links from the live site (LIVE CSS), or an empty page list.
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { compare, safeName } from "./compare.mjs";
-import { allowedHosts, guardContext, launchBrowser, pagePaths, readArguments, reportBlocked, visit } from "./browser.mjs";
+import { allowedHosts, countByHost, guardContext, launchBrowser, pagePaths, readArguments, reportBlocked, siteOf, visit } from "./browser.mjs";
 
 const SETTLE_MS = 1200; // most a page may take to settle (carousels, font swaps) after network idle
 const SETTLE_MIN_MS = 300; // always wait this long after the fonts are ready: a late swap must not be missed
@@ -275,12 +276,14 @@ async function settle(page, textBefore) {
 }
 
 const hostOf = (url) => { try { return new URL(url).host; } catch { return ""; } };
+// The hosts of the live site: --live and where the live page ended up.
+const liveSiteHosts = (liveHost) => [new URL(live).host, liveHost].filter(Boolean);
 const emptyData = () => ({ rows: [], lines: [], attributes: [], title: "", rootVariables: {}, bodyBg: "", htmlBg: "", height: 0 });
 
 // liveHost: where the live page ended up, for the local grab: --live example.com may redirect to www.example.com.
 async function grab(browser, base, path, width, { liveHost, shotFile } = {}) {
   const context = await browser.newContext({ viewport: { width, height: 900 }, isMobile: width < 768, hasTouch: width < 768, reducedMotion: "reduce", colorScheme: scheme, serviceWorkers: "block" });
-  const blockedFiles = await guardContext(context, base, allowHosts); // GET to the site's own host only: no form posts, no analytics, no third-party calls
+  const blockedFiles = await guardContext(context, base, allowHosts, base === live ? [] : liveSiteHosts(liveHost)); // GET to the site's own host only: no form posts, no analytics, no third-party calls
   await context.addInitScript(holdLongTimers, { long: LONG_TIMER_MS, last: LAST_TIMER_MS, key: TIMERS_KEY });
   const page = await context.newPage();
   page.on("dialog", (dialog) => dialog.dismiss());
@@ -312,7 +315,8 @@ async function grab(browser, base, path, width, { liveHost, shotFile } = {}) {
       await settle(page, textBefore);
     };
     const textNow = () => page.evaluate(() => document.body.innerText).catch(() => null);
-    const siteHosts = [...new Set([...ownHosts, liveHost ?? hostOf(page.url())])].filter(Boolean);
+    // The longest first: example.com is also the end of www.example.com, which must go as a whole.
+    const siteHosts = [...new Set([...ownHosts, liveHost ?? hostOf(page.url())])].filter(Boolean).sort((one, other) => other.length - one.length);
     const read = () => page.evaluate(collect, { ownHosts: siteHosts, stamp }).catch(() => emptyData());
     await scrollAndSettle(await textNow());
     data = await read();
@@ -346,7 +350,7 @@ async function grab(browser, base, path, width, { liveHost, shotFile } = {}) {
 const browser = await launchBrowser();
 // Closed in finally, so a failed page never leaves the browser (and its profile folder) behind.
 try {
-  const report = []; const blockedFiles = new Map();
+  const report = []; const blockedFiles = new Map(); const liveFiles = new Map(); // liveFiles: files of the live site the local build asked for
   for (const path of paths) for (const width of widths) {
     const cacheFile = join(out, "livecache", `${safeName(path)}-${width}-${scheme}.json`);
     let before = null;
@@ -357,7 +361,9 @@ try {
     if (!before) { before = await grab(browser, live, path, width); if (loaded(before.status)) writeFileSync(cacheFile, JSON.stringify(before)); }
     const liveHost = hostOf(before.url);
     const after = await grab(browser, local, path, width, { liveHost });
-    for (const [url, type] of [...before.blocked, ...after.blocked]) blockedFiles.set(url, type);
+    const liveSites = liveSiteHosts(liveHost).map(siteOf);
+    for (const [url, type] of before.blocked) blockedFiles.set(url, type);
+    for (const [url, type] of after.blocked) (liveSites.includes(siteOf(hostOf(url))) ? liveFiles : blockedFiles).set(url, type);
     const result = compare(path, width, before, after, { layout, imageBytes });
     if (options.shots && result.loaded && (!result.identical || shotPaths.includes(path))) {
       const shotBase = join(String(options.shots), `${safeName(path)}-${width}-${scheme}`);
@@ -376,8 +382,11 @@ try {
   const detailFile = join(out, `${options.label ?? `compare-${scheme}`}.json`);
   writeFileSync(detailFile, JSON.stringify(report, null, 1));
   console.log(`${identical}/${report.length} identical${notLoaded ? `, ${notLoaded} NOT LOADED (not a pass)` : ""} (${paths.length} pages × ${widths.length} widths, ${scheme}${layout ? "" : ", layout not compared"}${imageBytes ? "" : ", picture bytes not compared"}); details: ${detailFile}`);
-  const missingCss = reportBlocked(blockedFiles);
-  process.exitCode = report.length > 0 && identical === report.length && !missingCss ? 0 : 1;
+  const missingCss = reportBlocked(blockedFiles, allowHosts);
+  const liveCss = [...liveFiles.values()].includes("stylesheet");
+  if (liveCss) console.log(`LIVE CSS (not a pass): the local build links files of the live site, which it never loads here: ${countByHost(liveFiles)}. Its own CSS was not read. Build it with the local address (or relative links) and compare again`);
+  else if (liveFiles.size) console.log(`blocked, files of the live site that the local build links: ${countByHost(liveFiles)}`);
+  process.exitCode = report.length > 0 && identical === report.length && !missingCss && !liveCss ? 0 : 1;
 } finally {
   await browser.close();
 }

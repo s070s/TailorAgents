@@ -93,7 +93,7 @@ try {
   for (const group of sorted.slice(0, 40)) console.log(`${group.pair}  ${group.ratio}:1 < ${group.rule}  w${group.weight} ${group.size}px  css ${group.css}  "${group.text}"  — ${group.places.length} places, e.g. ${group.places[0]}`);
   if (failed.length) console.log(`NOT LOADED (not scanned, ${failed.length}): ${failed.join("; ")}`);
   if (options.json) writeFileSync(String(options.json), JSON.stringify({ failed, groups: sorted }, null, 1));
-  const missingCss = reportBlocked(blockedFiles);
+  const missingCss = reportBlocked(blockedFiles, allowedHosts(options));
   process.exitCode = failed.length || missingCss ? 1 : 0;
 } finally {
   await browser.close();
