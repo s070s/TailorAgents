@@ -294,6 +294,28 @@ test("check catches broken tasks", () => {
   });
 });
 
+// R4-SCTASKS-01
+test("text with {{ }} that is not a template placeholder is content: add, set and check accept it", () => {
+  withTempDir((dir) => {
+    const root = makeProject(path.join(dir, "repo"));
+    importSample(dir, root);
+    const added = run(root, "add", "--root", root, "DM-005", "--title", "Fix ${{ matrix.os }} in CI", "--objective", "Render {{name}}.");
+    assert.equal(added.code, 0, added.out);
+    const blocked = run(root, "set", "--root", root, "DM-005", "blocked", "--error", "no ${{ matrix.os }}", "--note", "{{name}}", "--result", "AC-001=fail:{{ name }}");
+    assert.equal(blocked.code, 0, blocked.out);
+    const checked = run(root, "check", "--root", root);
+    assert.equal(checked.code, 0, checked.out);
+    assert.equal(readTask(root, "DM-005").tracking.execution_history.last_error, "no ${{ matrix.os }}");
+
+    const unfilled = readTask(root, "DM-005");
+    unfilled.constraints.scope.in_scope = ["{{required_change}}"];
+    writeJsonFile(projectFile(root, "tasks", "DM-005.json"), unfilled);
+    const caught = run(root, "check", "--root", root);
+    assert.equal(caught.code, 1);
+    assert.match(caught.out, /DM-005\.json\.constraints\.scope\.in_scope\.0: unfilled \{\{placeholder\}\}/);
+  });
+});
+
 test("import rejects unsafe ids without writing any file", () => {
   withTempDir((dir) => {
     const root = makeProject(path.join(dir, "repo"));

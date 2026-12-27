@@ -1561,8 +1561,15 @@ function compareShape(templateValue, actualValue, where, problems, keyPath = "")
   }
 }
 
+// The template's own {{...}} texts. Other text with {{ }} (a GitHub Actions, Vue or Jinja expression) is content.
+let placeholderTextsCache = null;
+function placeholderTexts() {
+  placeholderTextsCache ??= new Set(JSON.stringify(loadFullTemplate()).match(/\{\{[^{}]+\}\}/g));
+  return placeholderTextsCache;
+}
+
 function findPlaceholders(value, where, found) {
-  if (typeof value === "string" && value.includes("{{")) found.push(where);
+  if (typeof value === "string" && placeholderTexts().has(value)) found.push(where);
   if (value && typeof value === "object") {
     for (const [key, child] of Object.entries(value)) findPlaceholders(child, `${where}.${key}`, found);
   }
