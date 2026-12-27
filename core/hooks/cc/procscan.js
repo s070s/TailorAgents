@@ -15,16 +15,26 @@ const LOGGED_COMMAND_CHARS = 200;
 const REDACTED_INPUT_CHARS = 1000;
 // the value after a flag naming a password, token, secret, key or credential (--access-token, --client-secret,
 // --private-key-passphrase, -Token:x; with a slash only when : or = follows: /password:x, not the path /secrets …)
-const SECRET_VALUE_PATTERN = /((?:^|[\s"'])(?:--?|\/(?=[\w-]+[:=]))[\w-]*(?:password|passwd|passphrase|pass|pwd|token|secret|key|credential)s?(?:=|:\s*|\s+))("[^"]*"|'[^']*'|\S+)/gi;
+const SECRET_VALUE_PATTERN = /((?:^|[\s"'])(?:--?|\/(?=[\w-]+[:=]))[\w-]*(?:password|passwd|passphrase|pass|pwd|token|secret|key|credential)s?(?:=|:\s*|\s+))(?!\*{3}(?:["'\s\\]|$))("[^"]*"|'[^']*'|\S+)/gi;
+// such a flag with : or =, or openssl's pass:, whose argument is quoted as a whole ("/password:two words"): up to the
+// closing quote
+const QUOTED_SECRET_ARGUMENT_PATTERN = /((?:^|\s)(\\?["'])(?:(?:--?|\/(?:p(?:roperty)?:)?)[\w-]*(?:password|passwd|passphrase|pass|pwd|token|secret|key|credential)s?[:=]|pass:)(?!\s*\2))(?:\\\2|(?!\2).)+/gi;
 // an Authorization header's name, with the quote that closes it in JSON or a PowerShell hashtable; its value (any
-// scheme) goes up to the closing quote around the header, and unquoted it is one word, or two for a scheme and its value
-// (a flag, a quoted text or a URL is no such second word)
+// scheme) goes up to the closing quote around the header and takes what is glued to that quote ("... Bearer "abc) unless
+// that starts with a separator, as in JSON. Unquoted it is one word, or two for a scheme and its value: any word after a
+// known scheme, but no flag, quoted text or URL after another one
 const AUTHORIZATION_NAME_PATTERN = /authorization(?:\\?["'])?\s*[:=]\s*/gi;
-const UNQUOTED_AUTHORIZATION_VALUE = /^(?:"[^"]*"|'[^']*'|\S+(?:\s+(?!-|["']|\S*:\/\/)\S+)?)/;
+const GLUED_TO_QUOTE = String.raw`(?:(?![,;&|)}\]])(?:"[^"]*"|'[^']*'|\S)+)?`;
+const GLUED_TO_QUOTE_PATTERN = new RegExp(`^${GLUED_TO_QUOTE}`);
+// a header whose quote closes before any value but its scheme: the value is what follows the quote
+const HEADER_WITHOUT_VALUE = /^\s*(?:(?:bearer|basic|token|apikey)\s*)?$/i;
+const QUOTED_VALUE = `(?:"[^"]*"|'[^']*')${GLUED_TO_QUOTE}`;
+const UNQUOTED_AUTHORIZATION_VALUE = new RegExp(String.raw`^(?:(?:bearer|basic|token|apikey)\s+(?:${QUOTED_VALUE}|\S+)`
+  + String.raw`|${QUOTED_VALUE}|\S+(?:\s+(?!-|["']|\S*:\/\/)\S+)?)`, 'i');
 // npm's //registry/:_authToken and :_password, set or passed with a space or =
 const NPM_SECRET_PATTERN = /((?:^|[\s"'/:])_(?:auth(?:token)?|password)(?:=|\s+))("[^"]*"|'[^']*'|\S+)/gi;
 // openssl's -passin pass:VALUE and -passout pass:VALUE
-const OPENSSL_PASSWORD_PATTERN = /((?:^|[\s"'])pass:)([^\s"']+)/gi;
+const OPENSSL_PASSWORD_PATTERN = /((?:^|[\s"'])pass:)("[^"]*"|'[^']*'|[^\s"']+)/gi;
 // mysql's -pVALUE: lower-case and attached only, so -p 3000, mkdir -p and -Path stay readable
 const ATTACHED_PASSWORD_PATTERN = /((?:^|\s)-p)(?=[^\s-])(\S+)/g;
 // the password of a user:password@host URL, which may hold an @ itself: up to the last one before the path (the
@@ -489,6 +499,7 @@ function isSweepTarget(processInfo, scope, processesById) {
 function redactCommandLine(commandLine) {
   // cut before masking: the patterns must not run over a 32k-character word, and the log keeps only the first 200
   return maskAuthorization(commandLine.replace(/\s+/g, ' ').slice(0, REDACTED_INPUT_CHARS))
+    .replace(QUOTED_SECRET_ARGUMENT_PATTERN, (match, prefix) => `${prefix}${MASK}`)
     .replace(SECRET_VALUE_PATTERN, (match, prefix) => `${prefix}${MASK}`)
     .replace(NPM_SECRET_PATTERN, (match, prefix) => `${prefix}${MASK}`)
     .replace(OPENSSL_PASSWORD_PATTERN, (match, prefix) => `${prefix}${MASK}`)
@@ -534,10 +545,21 @@ function maskAuthorization(commandLine) {
   for (const match of commandLine.matchAll(AUTHORIZATION_NAME_PATTERN)) {
     const start = match.index + match[0].length;
     if (match.index < copiedTo || start === commandLine.length) continue;
-    const quotedEnd = quotedPartEnd(commandLine, start);
-    const unquoted = UNQUOTED_AUTHORIZATION_VALUE.exec(commandLine.slice(start));
     masked += `${commandLine.slice(copiedTo, start)}${MASK}`;
-    copiedTo = quotedEnd >= 0 ? quotedEnd : start + (unquoted ? unquoted[0].length : 0);
+    copiedTo = start;
+    let pattern = UNQUOTED_AUTHORIZATION_VALUE;
+    const quotedEnd = quotedPartEnd(commandLine, start);
+    if (quotedEnd >= 0) {
+      masked += commandLine.charAt(quotedEnd);
+      copiedTo = quotedEnd + 1;
+      if (HEADER_WITHOUT_VALUE.test(commandLine.slice(start, quotedEnd))) {
+        // curl -H "Authorization:" https://… takes the header out: a flag or URL after the space is no value
+        const gap = /^ +(?!-|\S*:\/\/)/.exec(commandLine.slice(copiedTo));
+        if (gap) copiedTo += gap[0].length;
+      } else pattern = GLUED_TO_QUOTE_PATTERN;
+    }
+    const value = pattern.exec(commandLine.slice(copiedTo));
+    if (value) copiedTo += value[0].length;
   }
   return masked + commandLine.slice(copiedTo);
 }

@@ -645,6 +645,7 @@ describeEachClient(ALL_CLIENTS, target => {
   test('sweep: masks the secret forms of a command line a plain flag pattern misses, and leaves a normal command alone', () => {
     resetReports();
     const age = 5 * MINUTE_MS;
+    // [command line, the secret in it, a part behind it that stays readable]
     const secretForms = [
       ['PGPASSWORD=hunter2 psql -h db', 'hunter2'],
       ['cmd /c set API_KEY=sk-short1 && run', 'sk-short1'],
@@ -691,6 +692,23 @@ describeEachClient(ALL_CLIENTS, target => {
       ['pwsh -Command irm https://a.test -Headers @{Authorization = "Splunk hunter44"}', 'hunter44'],
       ['wget Authorization: SSWS hunter45 -q', 'hunter45'],
       ['curl -H "X-Api-Secret: hunter46" https://a.test', 'hunter46'],
+      // the token glued to the header's closing quote, or quoted, or with a dash in front, after a known scheme
+      ['curl -H "Authorization: Bearer "hunter49 https://a.test', 'hunter49', 'https://a.test'],
+      ['curl -H "Authorization: "Basic hunter62 https://a.test', 'hunter62', 'https://a.test'],
+      ['curl -H "Authorization:" -u user:hunter63 https://a.test', 'hunter63', 'https://a.test'],
+      ['curl -H Authorization:Bearer "hunter50" https://a.test', 'hunter50', 'https://a.test'],
+      ["curl -H Authorization: Bearer 'hunter51' https://a.test", 'hunter51', 'https://a.test'],
+      ['curl -H Authorization=Bearer "hunter52" https://a.test', 'hunter52', 'https://a.test'],
+      ['curl -H Authorization: Bearer -hunter53 https://a.test', 'hunter53', 'https://a.test'],
+      ['curl -H Authorization: Basic -hunter54 https://a.test', 'hunter54', 'https://a.test'],
+      ['curl -d \'{"a":1}\' -H {"Authorization":"Bearer hunter55","name":"visible"}', 'hunter55', '"name":"visible"'],
+      // the quote stands around the whole argument: a password of several words goes up to it
+      ['tool "/password:two words hunter56" run', 'hunter56', '" run'],
+      ["tool '--passphrase=two words hunter57' run", 'hunter57', "' run"],
+      ['openssl rsa -in k -passin "pass:two words hunter58" -out o', 'hunter58', '" -out o'],
+      ['openssl rsa -in k -passin pass:"two words hunter59" -out o', 'hunter59', ' -out o'],
+      ['bash -c "tool \\"/password:two words hunter60\\" run"', 'hunter60', '\\" run"'],
+      ['msbuild "/p:Password=two words hunter61" /v:q', 'hunter61', '" /v:q'],
       // a URL password with an @, and one without a user name
       ['git clone https://u:p@hunter47@h.test/r', 'hunter47'],
       ['redis-cli -u redis://:hunter48@h.test:6379', 'hunter48'],
@@ -713,6 +731,7 @@ describeEachClient(ALL_CLIENTS, target => {
       'robocopy C:/a D:/b /MIR /LOG:C:/x.log',
       'ls /secrets /mnt/x',
       'curl -H "Authorization: ***" https://a.test --name visible',
+      'tool "/password:***" --name visible',
     ];
     writeState([
       ...secretForms.map(([commandLine], index) => processInfo(710 + index, MISSING_PARENT, 'form.exe', age, { p: 'C:\Tools\form.exe', c: commandLine, ...busyFor(age) })),
@@ -721,11 +740,12 @@ describeEachClient(ALL_CLIENTS, target => {
     const result = runHook(SWEEP, ['--orphans']);
     assert.equal(result.status, 0, result.stderr);
     const logLines = fs.readFileSync(clientTempFile('hooks.log'), 'utf8').split('\n');
-    secretForms.forEach(([commandLine, secret], index) => {
+    secretForms.forEach(([commandLine, secret, readable = ''], index) => {
       const line = logLines.filter(entry => entry.includes(`${710 + index} form.exe`)).pop();
       assert.ok(line, commandLine);
       assert.ok(!line.includes(secret), `${secret} in: ${line}`);
       assert.match(line, /\*\*\*/);
+      assert.ok(line.includes(readable), `${readable} is gone from: ${line}`);
     });
     normals.forEach((commandLine, index) => {
       const plainLine = logLines.filter(entry => entry.includes(`${790 + index} plain.exe`)).pop();
