@@ -6,7 +6,8 @@
 What `init` does (safe to run again):
   - .agents/project/re/ in the repo (default: the current folder) gets STATE.md, FINDINGS.md, CONTRACT.md
     and PARITY.md from ../templates; a file that exists is never overwritten.
-  - <temp>/re/<target-name>/ is created for copies, dumps and decompiled code
+  - <temp>/re/<target-name>/ is created for copies, dumps and decompiled code, with an empty ghidra/ in it:
+    analyzeHeadless does not make its project folder and stops without it
     (<temp> = %TEMP%\\<NAME> on Windows, $TMPDIR/<NAME> elsewhere; NAME = --temp-name, default claude: pass the
     client's temp folder name, the skill text does).
   - The SHA-256 of the target (a file; for a folder, a hash over its relative paths and file hashes) is
@@ -34,6 +35,7 @@ WORKSPACE_RELATIVE = os.path.join(".agents", "project", "re")
 CHUNK_BYTES = 1 << 20
 GITIGNORE_HEADING = "# reverse-engineering targets (re_workspace.py)"
 DEFAULT_TEMP_NAME = "claude"
+GHIDRA_PROJECT_FOLDER = "ghidra"                             # named in the export commands of skill re-native
 STATE_HASH_LINE_RE = re.compile(r"^(- SHA-256: )(.*?)(\r?)$", re.MULTILINE)
 
 
@@ -180,7 +182,7 @@ def init(target: str, repo: str, extra_patterns: list[str], temp_name: str = DEF
     workspace_dir = os.path.join(repo, WORKSPACE_RELATIVE)
     created = copy_templates(templates_dir, workspace_dir, {"<target-name>": name, "<sha256>": sha256})
     scratch_dir = os.path.join(temp_root(temp_name), "re", name)
-    os.makedirs(scratch_dir, exist_ok=True)
+    os.makedirs(os.path.join(scratch_dir, GHIDRA_PROJECT_FOLDER), exist_ok=True)
     old_sha256 = update_targets(os.path.join(workspace_dir, "targets.json"), name, sha256, patterns)
     state_updated = bool(old_sha256) and refresh_state_hash(os.path.join(workspace_dir, "STATE.md"), old_sha256, sha256)
     ignored = append_gitignore(os.path.join(repo, ".gitignore"), patterns)

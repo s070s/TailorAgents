@@ -995,3 +995,31 @@ test('re-managed names the ilspycmd option that writes the assemblies of a singl
   assert.match(managed, /`ilspycmd --dump-package -o <out> <exe>`/);
   assert.doesNotMatch(managed, /cannot be extracted/);
 });
+
+test('the Ghidra project folder exists before the export runs: init makes it, both texts name mkdir (R4-SKREB-11)', () => {
+  for (const file of ['SKILL.md', path.join('references', 'ghidra-headless.md')]) {
+    const text = fs.readFileSync(path.join(SKILLS_DIR, 're-native', file), 'utf8');
+    const folderStep = text.indexOf('mkdir -p "<temp>/re/<target>/ghidra"');
+    assert.ok(folderStep >= 0 && folderStep < text.indexOf('-postScript DecompileExport.java'), `${file} makes the folder before the command`);
+  }
+});
+
+test('re_workspace.py init makes the Ghidra project folder in the scratch folder (R4-SKREB-11)', { skip: SKIP_REASON }, () => {
+  const directory = makeTempDir();
+  try {
+    const target = writeFile(directory, 'app.exe', makePe());
+    const repo = path.join(directory, 'repo');
+    fs.mkdirSync(repo);
+    const script = path.join(SKILLS_DIR, 're-start', 'scripts', 're_workspace.py');
+    const init = () => spawnSync('uv', ['run', '--no-project', 'python', '-I', script, 'init', target, '--repo', repo, '--json'], {
+      encoding: 'utf8', timeout: SCRIPT_TIMEOUT_MS, env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1', TEMP: directory, TMP: directory, TMPDIR: directory },
+    });
+    for (const run of ['first', 'second']) {
+      const result = init();
+      assert.equal(result.status, 0, `${run} run: ${result.stderr}`);
+      assert.ok(fs.statSync(path.join(JSON.parse(result.stdout).scratch, 'ghidra')).isDirectory(), `${run} run`);
+    }
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});
