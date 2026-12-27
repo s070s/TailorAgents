@@ -42,6 +42,7 @@ Setup and safety:
   dependency>; no real calls to <external services> from code or tests (mock fetch). Never contact the client.
 - Existing output must stay identical (goldens/snapshots byte-identical) unless your part is about changing it —
   then say so in the commit and the report.
+- File-type rules, which may not load by themselves in a worktree beside the project: {{agents:parallel-helpers-reference-3}}.
 - Code style: <project style line>. Files are <CRLF/LF>: edit with the file-edit/write tools or node, never sed -i.
 - Verify — junction helpers: `<quick chain>`; copy helpers: `<full check chain>` (+ `<e2e>` when you touched <area>).
   All must pass before you report; paste the result lines.

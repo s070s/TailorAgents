@@ -140,6 +140,7 @@
     "isolation."
   ],
   "parallel-helpers-reference-2": "SendMessage",
+  "parallel-helpers-reference-3": "before you edit a test, a PowerShell or C# file or a justfile, read `tests.md`, `powershell.md`, `csharp.md` or `justfile.md` in `{{agents:config-dir}}/rules/`",
   "program-ledger-1": "AskUserQuestion",
   "security-audit-1": "${CLAUDE_SKILL_DIR}",
   "session-closeout-1": "/ `.claude/launch.json` ",

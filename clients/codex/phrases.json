@@ -70,6 +70,7 @@
   "parallel-helpers-5": "Pick the agent tier per part ({{agents:instruction-file}} Agents rule): the reviewer tier for design, refactors and unclear work, the implementer tier for clearly specified fixes, sweeps and tests. A reviewer or verifier agent, and any agent that merges into main, never runs below the reviewer tier.",
   "parallel-helpers-reference-1": "Subagent call: `spawn_agent` with the implementer agent type (or the default one); the effort comes from the agent's role file and the model from this PC ({{agents:instruction-file}} Agents rule): the reviewer tier for design and refactors, the implementer tier for specified fixes, a reviewer or verifier agent never below the reviewer tier. The worktree above is the helper's isolation.",
   "parallel-helpers-reference-2": "`send_input` to the helper (else a brief to a fresh helper in the same worktree)",
+  "parallel-helpers-reference-3": "before you edit a test or a PowerShell file, load the skill rules-tests or rules-powershell",
   "program-ledger-1": "a plain chat message",
   "security-audit-1": "{{agents:skills-dir}}/security-audit",
   "session-closeout-1": "",

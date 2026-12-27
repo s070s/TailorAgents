@@ -566,6 +566,23 @@ syncBuiltinESMExports();
     assert.equal(git(repo, 'worktree', 'list').split('\n').length, 1);
   });
 
+  // A helper's worktree lies beside the project, where the file-type rules of the client may not load by themselves.
+  test('the helper rules tell a helper to take the rules for tests and PowerShell before it edits such a file', () => {
+    const reference = fs.readFileSync(path.join(SKILLS_DIR, 'parallel-helpers', 'reference.md'), 'utf8');
+    const rulesFile = /^## Rules file \(template\)\n[\s\S]*?(?=^## )/m.exec(reference)[0].replace(/\s+/g, ' ');
+    const step = /- File-type rules, [^:]*: (.+?) - /.exec(rulesFile)?.[1] ?? '';
+    const folder = { claude: '/rules/', copilot: '/instructions/' }[target.id];
+    const names = folder ? ['tests', 'powershell', 'csharp', 'justfile'] : ['rules-tests', 'rules-powershell'];
+    for (const name of names) {
+      assert.ok(step.includes(name), `${name} is missing: ${step}`);
+      const file = folder ? path.join(folder, `${name}${target.id === 'copilot' ? '.instructions' : ''}.md`) : path.join('skills', name, 'SKILL.md');
+      assert.ok(fs.existsSync(path.join(target.treeDir, file)), `${file} is not installed`);
+    }
+    if (folder) assert.ok(step.includes(folder), step);
+    const skill = fs.readFileSync(path.join(SKILLS_DIR, 'parallel-helpers', 'SKILL.md'), 'utf8');
+    assert.match(skill, /- \[ \] the file-type rules line/);
+  });
+
   // Most subagent tools start in the coordinator's folder: without this step every implementer edits the main checkout.
   test('the Implement stage says how the item worktree is made where the subagent tool makes none', () => {
     const skill = fs.readFileSync(path.join(PIPELINE_DIR, 'SKILL.md'), 'utf8');

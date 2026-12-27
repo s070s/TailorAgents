@@ -66,6 +66,7 @@ check it has each line before launching — these are the ones that went missing
       notifications, and uncommitted work is lost at cleanup)
 - [ ] the exact check chain it runs (quick or full, from the profile) and that it must pass before the report
 - [ ] safety: the profile's Forbidden section; no push, no merge into main, no git/build in the main checkouts
+- [ ] the file-type rules line (tests, PowerShell and others): they may not load in a worktree beside the project
 - [ ] code style and commit format, with no AI attribution (no `Co-Authored-By` or "Generated with" lines: the
       {{agents:instruction-file}} Git rule; a profile that asks for a trailer is outdated)
 - [ ] report format, ≤ 40 lines, with the evidence table (one row per requirement: claim | evidence | measured or

@@ -10,6 +10,7 @@ Version: CLI 2.1.302 (`claude --version`) and the desktop app's own Claude Code 
 |---|---|---|---|
 | Config home | `%USERPROFILE%\.claude`; env `CLAUDE_CONFIG_DIR` overrides it | `legacy/claude-pc/claude/hooks/cc/lib.js:150-152`; `legacy/claude-pc/bootstrap.ps1:22` | run |
 | Global instructions | `<cfg>/CLAUDE.md`; project `CLAUDE.md` (may `@import` `AGENTS.md`); size cap not recorded | `legacy/claude-pc/claude/CLAUDE.md`; `CLAUDE.md` of this repo | run |
+| User-level rule files with `paths:` in a git worktree | the patterns of `<cfg>/rules/*.md` are relative to the session's primary working directory; "To have path-scoped rules load for files in a sibling git worktree, start Claude Code in that worktree or move the session there". So parallel-helpers tells a helper which rule files to read itself | code.claude.com/docs/en/memory, 2026-12-27 | doc (loading not tested) |
 | Skills | `<cfg>/skills/<id>/SKILL.md` | `legacy/claude-pc/claude/skills/` | run |
 | Agents | `<cfg>/agents/*.md`; frontmatter `tools`, `model`, `effort` | `.agents/project/DESIGN.md`, "Measured differences between A and B" (agents) | run |
 | Hook config | `<cfg>/settings.json`, key `hooks.<Event>[{matcher, hooks:[{type:"command", command, timeout}]}]` | `legacy/claude-pc/claude/settings.json:64-146` | run |
