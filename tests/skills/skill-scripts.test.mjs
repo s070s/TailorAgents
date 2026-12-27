@@ -385,6 +385,25 @@ describeEachClient(ALL_CLIENTS, target => {
     }
   });
 
+  test('wait-live reads a plain-text or quoted SHA also when it looks like a number', async () => {
+    const root = makeFolder('version-files');
+    const files = { digits: ['1234567', '1234567'], exponent: ['12345e7\n', '12345e7'], quoted: ['"ABCDEF1"', 'abcdef1'], field: ['{"commitSha":"abcdef1234"}', 'abcdef1'] };
+    for (const [name, [text]] of Object.entries({ ...files, 'other-field': ['{"sha":"abcdef1"}'], nothing: ['null'] })) fs.writeFileSync(path.join(root, name), text);
+    const server = await startServeStatic(root);
+    const waitFor = (name, sha) => run(process.execPath, [path.join(SAFE_DEPLOY_SCRIPTS, 'wait-live.mjs'), '--url', `${server.base}/${name}`, '--expect', sha, '--interval', '1', '--timeout', '0.5']);
+    try {
+      for (const [name, [, sha]] of Object.entries(files)) {
+        const result = waitFor(name, sha);
+        assert.equal(result.status, 0, `${name}: ${result.stdout}${result.stderr}`);
+      }
+      assert.match(waitFor('digits', '7654321').stdout, /^timeout: live still 1234567$/m);
+      assert.match(waitFor('other-field', 'abcdef1').stdout, /^timeout: live still no field commitsha$/m);
+      assert.match(waitFor('nothing', 'abcdef1').stdout, /^timeout: live still null$/m);
+    } finally {
+      server.stop();
+    }
+  });
+
   test('repo-fingerprint --repo . names its files after the folder, not "."', () => {
     const repo = makeFolder('fingerprint-repo');
     const gitIn = (...args) => run('git', ['-c', 'user.name=test', '-c', 'user.email=test@example.com', ...args], { cwd: repo });

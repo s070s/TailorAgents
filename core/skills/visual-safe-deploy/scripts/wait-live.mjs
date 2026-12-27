@@ -3,7 +3,7 @@
 // Usage: node wait-live.mjs --url <https://site/build-info.json> --expect <sha, 7-40 hex> [--field commitSha]
 //        [--interval 20] [--timeout 900]
 // Exit 0 when live, 1 on timeout, 2 on bad arguments. The version file may be JSON (field) or plain text holding
-// only the SHA. A short SHA on either side matches the full one; an HTML page (error or fallback) never matches.
+// only the SHA, quoted or not. A short SHA on either side matches the full one; an HTML page (error or fallback) never matches.
 import { readArguments } from "./browser.mjs";
 
 const options = readArguments(process.argv.slice(2), "url expect field interval timeout");
@@ -27,7 +27,10 @@ async function readLiveVersion() {
   const text = (await response.text()).trim();
   if (!response.ok) return `http ${response.status}`;
   if (text.startsWith("<")) return "html page, not a version file";
-  try { return String(JSON.parse(text)[field] ?? `no field ${field}`).trim().toLowerCase(); } catch { return text.toLowerCase(); }
+  let parsed = null;
+  try { parsed = JSON.parse(text); } catch { /* plain text */ }
+  if (parsed && typeof parsed === "object") return String(parsed[field] ?? `no field ${field}`).trim().toLowerCase();
+  return text.replace(/^"|"$/g, "").trim().toLowerCase(); // also a SHA of digits only, which parses as a number
 }
 
 const matches = (seen) => /^[0-9a-f]{7,40}$/.test(seen) && (seen.startsWith(expected) || expected.startsWith(seen));
