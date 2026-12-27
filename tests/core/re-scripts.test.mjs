@@ -2120,3 +2120,28 @@ test('triage.py knows a CUE sheet saved with a UTF-8 byte order mark (R4-SKREA2-
     fs.rmSync(directory, { recursive: true, force: true });
   }
 });
+
+test('triage.py says what --max-read limits, and holds no next step that nothing can reach (R4-SKREA2-17)', { skip: SKIP_REASON }, () => {
+  const directory = makeTempDir();
+  try {
+    const triage = path.join(TRIAGE_SCRIPTS, 'triage.py');
+    const target = writeFile(directory, 'big.exe', makePe({ extra: Buffer.concat([Buffer.alloc(2 * 1024 * 1024), Buffer.from('NullsoftInst')]) }));
+    const limited = (bytes) => runJson(triage, [target, '--no-strings', '--max-read', String(bytes)]).data;
+    const small = limited(1000);
+    assert.ok(small.notes.includes('analyzed the first 1000 bytes only (raise --max-read for more)'), JSON.stringify(small.notes));
+    assert.ok(limited(1024 * 1024).notes.includes('analyzed the first 1 MiB only (raise --max-read for more)'));
+    // the fingerprints come from the whole file, and the help says so
+    assert.ok(small.fingerprints.some(entry => /NSIS/.test(entry.name)), JSON.stringify(small.fingerprints));
+    const help = runPython(triage, ['--help']).stdout.replace(/\s+/g, ' ');
+    assert.match(help, /max bytes analyzed for strings and entropy \(default 64 MiB; hashes and fingerprints always cover the whole file\)/);
+
+    // a folder report builds its own steps, so what it sets as route is no use of a next step
+    const source = fs.readFileSync(triage, 'utf8').replaceAll('\r\n', '\n');
+    const [, table] = source.match(/\nROUTES = \{\n([\s\S]*?)\n\}\n/);
+    const rest = source.replace(table, '').replace(/r\.(?:kind|route_key) = "directory"/g, '');
+    const unused = [...table.matchAll(/^ {4}"([\w-]+)":/gm)].map(match => match[1]).filter(key => !rest.includes(`"${key}"`));
+    assert.deepEqual(unused, []);
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});

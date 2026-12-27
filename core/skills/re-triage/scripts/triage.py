@@ -150,7 +150,6 @@ ROUTES = {
     "office": "OOXML document — if it has vbaProject.bin, inspect macros with `olevba` (oletools); treat as untrusted",
     "zip": "ZIP container — `7z l`, then route by contents (APK -> android, IPA -> ios, JAR -> java, .asar -> electron)",
     "resource": "A data/resource file, not code. Inspect with a format-specific tool (ImHex); it may be embedded in a larger target",
-    "directory": "See the per-file routing above; start with the largest executable or the app's code container",
     "unknown": "Unknown format — skill re-start, references/file-formats.md: entropy map, magic search (a short script or `wsl binwalk`), "
                "structure guessing with ImHex patterns, compare variants",
     "disc-iso": "ISO 9660 disc image — `7z l` to list, `7z x` a copy into a fresh dir (never mount or run it), triage the "
@@ -1430,7 +1429,8 @@ def triage_file(path: str, r: TriageResult, args) -> None:
     data = bytes(buf)
     r.hashes = {k: h.hexdigest() for k, h in hashers.items()}
     if r.size_bytes > len(data):
-        r.notes.append("analyzed the first %d MiB only (raise --max-read for more)" % (len(data) // (1024 * 1024)))
+        mib = len(data) // (1024 * 1024)
+        r.notes.append("analyzed the first %s only (raise --max-read for more)" % ("%d MiB" % mib if mib else "%d bytes" % len(data)))
 
     r.entropy = shannon_entropy(data)
     r.entropy_note = entropy_note(r.entropy)
@@ -1498,7 +1498,7 @@ def main(argv=None) -> int:
     ap.add_argument("--min-len", type=int, default=5, help="minimum string length (default 5)")
     ap.add_argument("--no-strings", action="store_true", help="skip string extraction")
     ap.add_argument("--max-read", type=int, default=64 * 1024 * 1024,
-                    help="max bytes analyzed for strings/entropy/fingerprints (default 64 MiB; hashes always cover the whole file)")
+                    help="max bytes analyzed for strings and entropy (default 64 MiB; hashes and fingerprints always cover the whole file)")
     ap.add_argument("--max-files", type=int, default=20000, help="directory mode: max files to scan (default 20000)")
     ap.add_argument("--show-secrets", action="store_true", help="print secret-shaped strings in full (masked by default)")
     ap.add_argument("--json", action="store_true", help="emit JSON instead of a report")
