@@ -85,11 +85,14 @@ test('a CLAUDE.md or AGENTS.md from before the install is not put back, and a st
   // the file each step names, by client
   const named = output => Object.fromEntries([...output.replace(/\r/g, '').matchAll(/^- (\w+): the text \S+ held before an install replaced it .* it is in (.+): copy it to /gm)].map(match => [match[1], match[2]]));
 
-  const setupOnly = named(uninstall(layout, ['-Clients', 'claude,opencode,codex', '-Parts', 'setup', '-DryRun']).output);
-  assert.deepEqual(Object.keys(setupOnly).sort(), ['claude', 'opencode'], 'Codex keeps the text in its AGENTS.md');
-  for (const [folder, name, client] of ownFiles) {
-    assert.equal(realFolder(setupOnly[client]), realFolder(path.join(folder, name)));
-    assert.equal(readText(setupOnly[client]), `My own ${name}.\n`);
+  // a dry run makes no backup folder, so it names the backups where they are now, with the backups part too
+  for (const parts of ['setup', 'setup,backups']) {
+    const dryRun = named(uninstall(layout, ['-Clients', 'claude,opencode,codex', '-Parts', parts, '-DryRun']).output);
+    assert.deepEqual(Object.keys(dryRun).sort(), ['claude', 'opencode'], `${parts}: Codex keeps the text in its AGENTS.md`);
+    for (const [folder, name, client] of ownFiles) {
+      assert.equal(realFolder(dryRun[client]), realFolder(path.join(folder, name)), parts);
+      assert.equal(readText(dryRun[client]), `My own ${name}.\n`, parts);
+    }
   }
 
   const result = uninstall(layout, ['-Clients', 'claude,opencode,codex', '-Parts', 'setup,backups']);

@@ -492,11 +492,12 @@ function Find-RulesBackup {
     return @(Get-ChildItem -LiteralPath $ConfigDir -File -Force -Filter "$name.bak-*" | Where-Object { $_.Name -match $BackupNamePattern } | Sort-Object Name | ForEach-Object { $_.FullName })
 }
 
-# The step that names those backups: in the backup folder when the backups part took them (-BackupsWent), else in place.
+# The step that names those backups: in the backup folder when the backups part took them (-BackupsWent; a dry run makes
+# no such folder), else in place.
 function Add-RulesBackupStep([string]$Client, [string[]]$Backups, [switch]$BackupsWent) {
     if ($Backups.Count -eq 0) { return }
     $name = $ClientManifest['targets']['rules/global.md']
-    $paths = @(foreach ($backup in $Backups) { if ($BackupsWent -and -not $BackupFailures.Contains($backup)) { Join-Path $BackupRoot $Client (Split-Path -Leaf $backup) } else { $backup } })
+    $paths = @(foreach ($backup in $Backups) { if ($BackupsWent -and -not $DryRun -and -not $BackupFailures.Contains($backup)) { Join-Path $BackupRoot $Client (Split-Path -Leaf $backup) } else { $backup } })
     $ManualSteps.Add("$Client`: the text $name held before an install replaced it (your own rules) is not put back; it is in $($paths -join ', ')$(if ($paths.Count -gt 1) { ' (oldest first)' }): copy it to $(Join-Path $ConfigDir $name) to use it again")
 }
 
