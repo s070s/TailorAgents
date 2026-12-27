@@ -255,6 +255,11 @@ function runCommon(layout, statements, extraEnv = {}) {
   return runPwsh(['-Command', script], scratchEnv(layout, extraEnv));
 }
 
+// The statement that loads the toolkit's inventory.ps1 (Resolve-InventoryName), rendered as install.ps1 does it.
+function loadInventoryScript(layout) {
+  return `. (Join-Path (Expand-ToolkitTree 'claude' ${quotePwsh(path.join(layout.temp, 'toolkit'))}) 'scripts\\inventory.ps1')`;
+}
+
 // Runs PowerShell statements with install.ps1's own functions (not its run) and the script-scope state they read. A
 // whole run cannot stand in for a PC without Node: its toolkit step adds the real PATH of the registry again.
 function runInstallFunctions(layout, statements, extraEnv = {}) {
@@ -550,6 +555,7 @@ test('the machine rules list optional tools that are on PATH but not chosen, and
     ],
   };
   const result = runCommon(layout, [
+    loadInventoryScript(layout),
     `$Inventory = ConvertFrom-Json ${quotePwsh(JSON.stringify(inventory))} -AsHashtable`,
     '$PcProfile = [ordered]@{ os = "Windows"; cpu = "cpu"; cores = 1; threads = 1; ramGb = 8; drives = "C:"; homeDrive = "C:"; pwsh = "7"; antivirus = "none"; heavySlots = 1; freeRamFloorGb = 4 }',
     '"MACHINE-START"; Get-MachineRuleText -PcProfile $PcProfile -Inventory $Inventory -ChosenNames @("hyperfine")',
@@ -571,6 +577,7 @@ test('the machine rules find an optional tool whatever the letter case of its fi
     for (const file of files) fs.writeFileSync(path.join(folder, file), '@echo off\r\n');
     const inventory = { groups: [], tools: [{ id: 'just', tier: 'optional', kind: 'winget' }] };
     const result = runCommon(layout, [
+      loadInventoryScript(layout),
       `$Inventory = ConvertFrom-Json ${quotePwsh(JSON.stringify(inventory))} -AsHashtable`,
       // twice: the second call reads the names kept from the first
       'foreach ($call in 1, 2) { "present$call=$(@(Get-PresentOptionalTool $Inventory @()) -join \',\')." }',
@@ -587,22 +594,26 @@ test('the machine rules find an optional tool whatever the letter case of its fi
 test('the machine rules do not list the members of a chosen group or the tools they need as not chosen', { skip: noPwsh }, () => {
   const layout = newHome(scratchRoot, 'machine-group');
   fs.mkdirSync(layout.bin, { recursive: true });
-  for (const name of ['just', 'direnv', 'hyperfine']) fs.writeFileSync(path.join(layout.bin, `${name}.cmd`), '@echo off\r\n');
+  for (const name of ['just', 'direnv', 'watchexec', 'hyperfine', 'jq']) fs.writeFileSync(path.join(layout.bin, `${name}.cmd`), '@echo off\r\n');
   const inventory = {
     groups: [{ id: 'shell-automation' }],
     tools: [
       { id: 'just', tier: 'optional', kind: 'winget', groups: ['shell-automation'], needs: 'direnv' },
-      { id: 'direnv', tier: 'optional', kind: 'winget' },
-      { id: 'hyperfine', tier: 'optional', kind: 'winget' },
+      { id: 'direnv', tier: 'optional', kind: 'winget', needs: 'watchexec' },
+      { id: 'watchexec', tier: 'optional', kind: 'winget' },
+      { id: 'hyperfine', tier: 'optional', kind: 'winget', groups: ['shell-automation'] },
+      { id: 'jq', tier: 'optional', kind: 'winget' },
     ],
   };
   const result = runCommon(layout, [
+    loadInventoryScript(layout),
     `$Inventory = ConvertFrom-Json ${quotePwsh(JSON.stringify(inventory))} -AsHashtable`,
     '$PcProfile = [ordered]@{ os = "Windows"; cpu = "cpu"; cores = 1; threads = 1; ramGb = 8; drives = "C:"; homeDrive = "C:"; pwsh = "7"; antivirus = "none"; heavySlots = 1; freeRamFloorGb = 4 }',
-    '"MACHINE-START"; Get-MachineRuleText -PcProfile $PcProfile -Inventory $Inventory -ChosenNames @("shell-automation")',
+    '"MACHINE-START"; Get-MachineRuleText -PcProfile $PcProfile -Inventory $Inventory -ChosenNames @("shell-automation:-hyperfine")',
   ]);
   assert.equal(result.status, 0, result.output);
-  assert.match(result.output, /groups shell-automation; single items none\. .*already on this PC \(use them, no question\): hyperfine\./);
+  // direnv and watchexec come through needs, one behind the other; a member left out of the group is not chosen
+  assert.match(result.output, /groups shell-automation \(without hyperfine\); single items none\. .*already on this PC \(use them, no question\): hyperfine, jq\./);
 });
 
 // A home an earlier install left with the skill and the OpenCode command under their old names (before the rename to

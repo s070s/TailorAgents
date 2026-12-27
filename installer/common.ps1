@@ -878,13 +878,10 @@ function Get-PathCommandName {
     return , $names
 }
 
-# The ids the installer treats as chosen: the chosen names with groups expanded and what the tools need.
+# The ids the installer treats as chosen: the chosen names with groups expanded and what the tools need
+# (Resolve-InventoryName of the toolkit's inventory.ps1, which install.ps1 loads first).
 function Get-ChosenToolId($Inventory, [string[]]$ChosenNames) {
-    if (Get-Command Resolve-InventoryName -ErrorAction SilentlyContinue) {
-        return @(Resolve-InventoryName -Inventory $Inventory -Names $ChosenNames) + $ChosenNames
-    }
-    $members = @($Inventory['tools'] | Where-Object { $_['id'] -in $ChosenNames -or @($_['groups'] | Where-Object { $_ -in $ChosenNames }).Count -gt 0 })
-    return @($members | ForEach-Object { $_['id']; $_['needs'] }) + $ChosenNames
+    return @(Resolve-InventoryName -Inventory $Inventory -Names $ChosenNames) + $ChosenNames
 }
 
 function Get-PresentOptionalTool($Inventory, [string[]]$ChosenNames) {
