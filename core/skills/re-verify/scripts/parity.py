@@ -43,6 +43,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import threading
 
 EXIT_MATCH, EXIT_DIFFERENT, EXIT_CANNOT = 0, 1, 2
 CONTEXT_BYTES = 16
@@ -224,10 +225,37 @@ def program_environment(workdir: str, inherit_env: bool) -> dict:
     return env
 
 
-def kill_process_tree(process: subprocess.Popen) -> None:
+class WindowsJob:
+    """A Windows job object with the program in it: it holds every process the program starts, also after the program
+    itself has ended, when taskkill /T finds no tree any more. Without one (Windows refuses it) taskkill is all there is."""
+
+    def __init__(self, process: subprocess.Popen) -> None:
+        import ctypes
+        from ctypes import wintypes
+        self.kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        self.kernel32.CreateJobObjectW.argtypes = (wintypes.LPVOID, wintypes.LPCWSTR)
+        self.kernel32.CreateJobObjectW.restype = wintypes.HANDLE
+        self.kernel32.AssignProcessToJobObject.argtypes = (wintypes.HANDLE, wintypes.HANDLE)
+        self.kernel32.TerminateJobObject.argtypes = (wintypes.HANDLE, wintypes.UINT)
+        self.kernel32.CloseHandle.argtypes = (wintypes.HANDLE,)
+        self.handle = self.kernel32.CreateJobObjectW(None, None)
+        if self.handle:
+            self.kernel32.AssignProcessToJobObject(self.handle, int(process._handle))
+
+    def end_processes(self) -> None:
+        if self.handle:
+            self.kernel32.TerminateJobObject(self.handle, 1)
+
+    def close(self) -> None:
+        if self.handle:
+            self.kernel32.CloseHandle(self.handle)
+
+
+def kill_process_tree(process: subprocess.Popen, job: WindowsJob | None) -> None:
     """Kill the program and the children it started: run()'s own timeout kills only the direct process."""
-    if os.name == "nt":
+    if job is not None:
         subprocess.run(["taskkill", "/T", "/F", "/PID", str(process.pid)], capture_output=True, timeout=KILL_WAIT_SECONDS * 3)
+        job.end_processes()
     else:
         try:
             os.killpg(process.pid, signal.SIGKILL)
@@ -256,17 +284,22 @@ def run_program_group(command: list[str], workdir: str, env: dict, stdin_bytes: 
     group_options = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == "nt" else {"start_new_session": True}
     process = subprocess.Popen(command, cwd=workdir, env=env, stdout=subprocess.PIPE, stderr=errors,
                                stdin=subprocess.DEVNULL if stdin_bytes is None else subprocess.PIPE, **group_options)
+    job = WindowsJob(process) if os.name == "nt" else None
     try:
         stdout, _ = process.communicate(input=stdin_bytes, timeout=timeout)
         return {"code": process.returncode, "stdout": stdout, "timed_out": False}
     except subprocess.TimeoutExpired:
-        kill_process_tree(process)
+        kill_process_tree(process, job)
         try:
             stdout, _ = process.communicate(timeout=KILL_WAIT_SECONDS)
         except subprocess.TimeoutExpired:                    # a child that escaped the kill still holds the pipe
             stdout = b""
-            process.stdout.close()
+            if job is None:                                  # on Windows a thread reads the pipe, and close() would wait for it
+                process.stdout.close()
         return {"code": TIMEOUT_EXIT_CODE, "stdout": stdout or b"", "timed_out": True}
+    finally:
+        if job is not None:
+            job.close()
 
 
 def run_program(command: list[str], case: dict, timeout: float, inherit_env: bool, temp_name: str) -> dict:
@@ -553,5 +586,14 @@ def main() -> int:
     return EXIT_MATCH if matched else EXIT_DIFFERENT
 
 
+def leave(code: int) -> None:
+    """Exit. A thread that still reads the pipe of a child that escaped the kill (Windows) would hold a normal exit."""
+    sys.stdout.flush()
+    sys.stderr.flush()
+    if any(thread.daemon for thread in threading.enumerate()):
+        os._exit(code)
+    sys.exit(code)
+
+
 if __name__ == "__main__":
-    sys.exit(main())
+    leave(main())

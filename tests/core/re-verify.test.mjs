@@ -673,3 +673,18 @@ test('parity run: a program that ends with an error shows the end of its error t
   assert.doesNotMatch(one.stdout, /a warning/, 'only the text of a program that failed');
   assert.match(fs.readFileSync(path.join(SKILLS_DIR, 're-verify', 'SKILL.md'), 'utf8'), /stderr is not compared/);
 });
+
+test('parity run: a program that starts a child and ends at once is cut off at the timeout, and its child is ended (R4-SKREB-03)', { skip: PYTHON_CASES_SKIP }, () => {
+  const dir = makeTempDir();
+  const alive = path.join(dir, 'alive.txt');
+  const child = `import time; time.sleep(6); open(${JSON.stringify(alive)}, "w").write("x"); time.sleep(34)`;
+  const launcher = `import subprocess, sys\nsubprocess.Popen([sys.executable, "-c", ${JSON.stringify(child)}])\nprint("started")`;
+  const fixture = makeRunFixture(dir, { originalSource: 'print("started")', rebuiltSource: launcher, cases: [{ name: 'launcher', timeout: 2 }] });
+  const started = Date.now();
+  const result = runScript(PARITY_SCRIPT, ['run', fixture]);
+  assert.equal(result.code, EXIT_DIFFERENT, result.stdout + result.stderr);
+  assert.match(result.stdout, /timeout in the rebuilt only/);
+  assert.ok(Date.now() - started < 30000, `took ${Date.now() - started} ms; the child's 40 s must not hold the run`);
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, Math.max(0, 12000 - (Date.now() - started)));
+  assert.ok(!fs.existsSync(alive), 'the child was ended with the case');
+});
