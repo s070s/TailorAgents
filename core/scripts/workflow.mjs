@@ -951,17 +951,24 @@ function decideReview(values, reviewAlways, changes) {
   return { kind, reason, lines: facts.lines, files: facts.files, limit: facts.limit, risky: facts.risky };
 }
 
-function pushReviewSummary(commitCount, shortShas) {
+// review_at=push: the push review is the only review, so no commit of the range has had its own, whatever review_push says.
+function isOnlyReviewAtPush(values) {
+  return values.review_at === 'push' && values.review !== 'off';
+}
+
+function pushReviewSummary(values, commitCount, shortShas) {
   if (shortShas === null) return 'off (review_push=off)';
   if (shortShas.length === 0) return 'nothing to review';
+  if (isOnlyReviewAtPush(values)) return `review_at=push: one review over the whole range, ${shortShas.length} of ${commitCount} commits: ${shortShas.join(' ')}`;
   return `${shortShas.length} of ${commitCount} commits had only a self-review: ${shortShas.join(' ')}`;
 }
 
 function rangeResult(values, reviewAlways, top, range) {
   const commits = commitsOfRange(top, range).map(({ sha, changes }) => ({ sha: sha.slice(0, SHORT_SHA_LENGTH), ...decideReview(values, reviewAlways, changes) }));
-  const selfShas = commits.filter((commit) => commit.kind === 'self').map((commit) => commit.sha);
-  const pushReview = values.review_push === 'off' ? null : selfShas;
-  const summary = pushReviewSummary(commits.length, pushReview);
+  const onlyReview = isOnlyReviewAtPush(values);
+  const unreviewedShas = commits.filter((commit) => (onlyReview ? commit.kind !== 'none' : commit.kind === 'self')).map((commit) => commit.sha);
+  const pushReview = values.review_push === 'off' && !onlyReview ? null : unreviewedShas;
+  const summary = pushReviewSummary(values, commits.length, pushReview);
   return {
     kind: pushReview?.length > 0 ? 'agent' : 'none',
     reason: summary,

@@ -1289,6 +1289,36 @@ test('review-kind: --range with review_push=off still prints the commits, then s
   assert.equal(JSON.parse(context.kindText('--range', `${first}..HEAD`, '--json')).push_review, null);
 }));
 
+test('review-kind: --range with review_at=push names every commit for the push review, whatever review_push says', withRepo((context) => {
+  const { first, small, large, risky } = threeCommits(context);
+  const wholeRange = `push review: review_at=push: one review over the whole range, 3 of 3 commits: ${small} ${large} ${risky}`;
+  for (const reviewPush of ['off', 'agent']) {
+    assert.equal(context.run('set', 'review_at=push', `review_push=${reviewPush}`).status, 0);
+    assert.equal(context.kindText('--range', `${first}..HEAD`).trim().split('\n').at(-1), wholeRange, `review_push=${reviewPush}`);
+    const json = JSON.parse(context.kindText('--range', `${first}..HEAD`, '--json'));
+    assert.equal(json.kind, 'agent');
+    assert.deepEqual(json.push_review, [small, large, risky]);
+  }
+  assert.equal(context.kindText('--range', 'HEAD..HEAD'), 'push review: nothing to review\n');
+  assert.equal(context.run('set', 'review=off').status, 0);
+  assert.match(context.kindText('--range', `${first}..HEAD`), /\npush review: nothing to review\n$/);
+}));
+
+// After per-task commits the working tree is clean: a review at the end or before the push must name its base.
+test('the texts that run a review after commits name the base of the whole range', () => {
+  const coreText = (...parts) => fs.readFileSync(path.join(path.dirname(SCRIPT_PATH), '..', ...parts), 'utf8');
+  const pushBase = '--base "$(git merge-base HEAD <upstream>)"';
+  const finish = coreText('skills', 'finish-checklist', 'SKILL.md');
+  assert.match(finish, /`review_at=end`[^;]*--base <commit before the first task>/);
+  assert.ok(finish.includes(pushBase), 'finish-checklist: push base');
+  const levels = coreText('skills', 'workflow', 'SKILL.md').split('\n');
+  assert.match(levels.find((line) => line.startsWith('| | end |')), /git rev-parse HEAD.*--base/);
+  assert.ok(levels.find((line) => line.startsWith('| | push | once over everything')).includes(pushBase), 'workflow skill: push base');
+  const ship = coreText('skills', 'gated-ship', 'SKILL.md');
+  assert.ok(ship.includes(pushBase) && ship.includes('review_at=push'), 'gated-ship: push base');
+  assert.match(coreText('rules', 'global.md'), /review-kind --base <HEAD noted before the first task>/);
+});
+
 test('review-kind: --range with review=self counts every commit as self-reviewed, with review=off none', withRepo((context) => {
   const { first, small, large, risky } = threeCommits(context);
   assert.equal(context.run('set', 'review=self').status, 0);
