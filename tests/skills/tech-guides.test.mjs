@@ -318,4 +318,10 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.match(text, /- A text or element mismatch[^\n]*again on the client[^\n]*attribute differences[^\n]*not patched/);
     assert.match(text, /- Architecture: keep state as local as it can be[^\n]*\[memo\]\[memo\]/);
   });
+
+  test('tech-guides: godot.md does not say that a freed object differs from null', () => {
+    const text = readGuide(path.join('games', 'godot.md'));
+    assert.doesNotMatch(text, /Freed objects are not `null`/);
+    assert.match(text, /\| `x == null` to test a freed object \| `is_instance_valid\(x\)` \|[^\n]*also true in Godot 4/);
+  });
 });
