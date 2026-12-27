@@ -540,6 +540,32 @@ syncBuiltinESMExports();
     assert.match(recovery, /log --oneline main\.\.<br>/);
   });
 
+  // After a merge in a detached worktree beside a busy main checkout, the local main lacks it until it is fast-forwarded.
+  test('the clean-up of parallel-helpers after a merge in the temp worktree leaves neither that worktree nor the branch', () => {
+    const skill = fs.readFileSync(path.join(SKILLS_DIR, 'parallel-helpers', 'SKILL.md'), 'utf8');
+    const cleanUp = /^## 5\. Clean up\n[\s\S]*?(?=^## )/m.exec(skill)[0].replace(/\s+/g, ' ');
+    assert.match(cleanUp, /Remove `<tmp>` first: the command below with `--name <tmp>` and no `--branch`/);
+    assert.match(cleanUp, /`not merged into main`: fast-forward it first/);
+
+    const repo = makeRepo('busy-repo');
+    const origin = path.join(testDir, 'busy-origin.git');
+    git(testDir, 'init', '-q', '--bare', origin);
+    git(repo, 'remote', 'add', 'origin', origin);
+    const helper = addWorktree(repo, 'busy-wt', 'feat/busy');
+    commitFile(helper, 'feature.txt', 'feature\n');
+    const temporary = path.join(testDir, 'busy-tmp');
+    git(repo, 'worktree', 'add', '-q', '--detach', temporary, 'main');
+    git(temporary, 'merge', '-q', '--no-ff', 'feat/busy');
+    git(temporary, 'push', '-q', 'origin', 'HEAD:refs/heads/main');
+
+    assert.equal(runWorktree('remove', '--repo', repo, '--name', temporary).code, 0);
+    git(repo, 'fetch', '-q', 'origin');
+    git(repo, 'merge', '-q', '--ff-only', 'origin/main');
+    const removed = runWorktree('remove', '--repo', repo, '--name', helper, '--branch', 'feat/busy');
+    assert.equal(removed.json.branchDeleted, true, removed.stdout);
+    assert.equal(git(repo, 'worktree', 'list').split('\n').length, 1);
+  });
+
   // Most subagent tools start in the coordinator's folder: without this step every implementer edits the main checkout.
   test('the Implement stage says how the item worktree is made where the subagent tool makes none', () => {
     const skill = fs.readFileSync(path.join(PIPELINE_DIR, 'SKILL.md'), 'utf8');

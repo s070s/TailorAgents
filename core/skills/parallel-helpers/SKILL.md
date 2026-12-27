@@ -105,6 +105,10 @@ For each finished helper, in the plan's merge order (none given: producers befor
 
 ## 5. Clean up
 When everything is merged and pushed:
+- Merged in the temp worktree (step 4.2, busy)? Remove `<tmp>` first: the command below with `--name <tmp>` and no
+  `--branch`. The local `main` does not have the merge yet, and the command keeps each branch as
+  `not merged into main`: fast-forward it first (last line of step 4.2). While the main checkout stays busy, leave
+  the helper worktrees and branches and list them as pending.
 - `node "{{agents:skills-dir}}/parallel-helpers/scripts/worktree.mjs" remove --repo <repo> --name <wt-folder> --branch <branch>`
   per helper: unlinks every junction and link inside it (node_modules at any depth), removes the worktree, deletes
   the branch only if merged. It removes only a linked worktree that `git worktree list` names for `--repo`; it
