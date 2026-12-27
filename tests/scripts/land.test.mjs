@@ -201,7 +201,7 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.equal(json.failedStep, 'push');
     assert.equal(json.pushOk, false);
     assert.equal(json.postExit, null, 'post does not run after a failed push');
-    for (const remaining of ['push origin main', 'worktree remove --force', 'branch -d', 'push origin --delete']) {
+    for (const remaining of [`push origin ${json.mergeSha}:refs/heads/main`, 'worktree remove --force', 'branch -d', 'push origin --delete']) {
       assert.ok(json.state.includes(remaining), `state lists the remaining command: ${remaining}`);
     }
     assert.match(json.state, /merged locally, not pushed/);
@@ -452,7 +452,7 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.equal(unpushed.failedStep, 'push', JSON.stringify(unpushed));
     assert.equal(unpushed.pushOk, null, 'no push was tried');
     assert.match(unpushed.state, /^merged locally, not pushed/);
-    assert.ok(unpushed.state.includes(`reset --keep ${originBefore}`) && unpushed.state.includes('push origin main'), unpushed.state);
+    assert.ok(unpushed.state.includes(`reset --keep ${originBefore}`) && unpushed.state.includes(`push origin ${unpushed.mergeSha}:refs/heads/main`), unpushed.state);
     assert.equal(unpushed.mergeSha, git(beforePush.main, 'rev-parse', '--short', 'HEAD'));
     assert.equal(git(beforePush.origin, 'rev-parse', 'main'), originBefore);
     assert.equal(branchExists(beforePush.main, BRANCH), true);
@@ -662,6 +662,93 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.match(json.detail, /not merged/);
     assert.equal(git(fixture.origin, 'rev-parse', BRANCH), extraSha, 'the extra commit is still on origin');
     assert.equal(git(fixture.origin, 'rev-parse', 'main'), git(fixture.main, 'rev-parse', 'HEAD'));
+  });
+
+  // A preload that commits on main when land.mjs starts the git command with this argument: `when` before or after it.
+  function commitOnMainAt(fixture, argument, when) {
+    const preload = path.join(fixture.root, 'commit-on-main.cjs');
+    fs.writeFileSync(preload, `
+      const childProcess = require('node:child_process');
+      const spawnSync = childProcess.spawnSync;
+      let done = false;
+      const commit = () => {
+        done = true;
+        spawnSync('git', ['commit', '-q', '--allow-empty', '-m', 'someone else, untested'], { cwd: ${JSON.stringify(fixture.main)} });
+      };
+      childProcess.spawnSync = (command, args, options) => {
+        const hit = !done && command === 'git' && args.includes(${JSON.stringify(argument)});
+        if (hit && ${when === 'before'}) commit();
+        const run = spawnSync(command, args, options);
+        if (hit && ${when === 'after'}) commit();
+        return run;
+      };
+      require('node:module').syncBuiltinESMExports();
+    `);
+    return { nodeArgs: ['--require', preload] };
+  }
+
+  // R4-SCLAND-07
+  fullTest('a commit made on main between the merge and the push is not pushed: origin gets the merge the gate ran on', () => {
+    const fixture = makeFixture();
+    const { status, json } = land(fixture, ['--gate', gatePass], commitOnMainAt(fixture, 'push', 'before'));
+    assert.equal(status, 0, JSON.stringify(json));
+    assert.equal(git(fixture.main, 'log', '-1', '--format=%s'), 'someone else, untested');
+    assert.equal(git(fixture.origin, 'rev-parse', 'main'), git(fixture.main, 'rev-parse', 'HEAD^1'));
+    assert.equal(git(fixture.main, 'rev-parse', '--short', 'HEAD^1'), json.mergeSha);
+  });
+
+  // R4-SCLAND-08
+  fullTest('older commits of main that origin lacks are named in unpushedBefore; without any the field is absent', () => {
+    const fixture = makeFixture();
+    git(fixture.main, 'commit', '-q', '--allow-empty', '-m', 'local only, not to publish');
+    const older = git(fixture.main, 'rev-parse', '--short', 'HEAD');
+    const { status, json } = land(fixture, ['--gate', gatePass]);
+    assert.equal(status, 0, JSON.stringify(json));
+    assert.deepEqual(json.unpushedBefore, [`${older} local only, not to publish`]);
+
+    const plain = land(makeFixture(), ['--gate', gatePass]);
+    assert.equal(plain.status, 0, JSON.stringify(plain.json));
+    assert.equal('unpushedBefore' in plain.json, false);
+    assert.equal('warnings' in plain.json, false);
+  });
+
+  // R4-SCLAND-09
+  fullTest('ignored files deleted with the worktree are named in warnings, folders a build makes again are not', () => {
+    const fixture = makeFixture();
+    commitFile(fixture.worktree, '.gitignore', '*.env\nnotes/\nnode_modules/\n', 'ignore list');
+    for (const file of ['local.env', 'notes/idea.txt', 'node_modules/pkg/index.js', 'app/node_modules/pkg/index.js']) {
+      fs.mkdirSync(path.dirname(path.join(fixture.worktree, file)), { recursive: true });
+      fs.writeFileSync(path.join(fixture.worktree, file), 'x\n');
+    }
+    const { status, json } = land(fixture, ['--gate', gatePass]);
+    assert.equal(status, 0, JSON.stringify(json));
+    assert.equal(json.cleanupOk, true);
+    assert.deepEqual(json.warnings, ['deleted with the worktree, ignored by git and in no commit: local.env, notes/']);
+  });
+
+  // R4-SCLAND-10
+  fullTest('a relative --repo lands with a full cleanup', () => {
+    const fixture = makeFixture();
+    const { status, json } = land({ ...fixture, main: 'main' }, ['--gate', gatePass], { cwd: fixture.root });
+    assert.equal(status, 0, JSON.stringify(json));
+    assert.equal(json.cleanupOk, true);
+    assert.equal(fs.existsSync(fixture.worktree), false);
+    assert.equal(branchExists(fixture.main, BRANCH), false);
+  });
+
+  // R4-SCLAND-11
+  fullTest('a locked worktree: refused at checks with the reason and the unlock command, nothing is merged', () => {
+    const fixture = makeFixture();
+    git(fixture.main, 'worktree', 'lock', '--reason', 'agent at work', fixture.worktree);
+    const mainBefore = git(fixture.main, 'rev-parse', 'HEAD');
+    const locked = land(fixture, ['--gate', gatePass]);
+    assert.equal(locked.status, FAILED_EXIT_CODE, JSON.stringify(locked.json));
+    assert.equal(locked.json.failedStep, 'checks');
+    assert.match(locked.json.detail, /is locked \(agent at work\).*worktree unlock/);
+    assert.equal(git(fixture.main, 'rev-parse', 'HEAD'), mainBefore);
+    git(fixture.main, 'worktree', 'unlock', fixture.worktree);
+    git(fixture.main, 'worktree', 'lock', fixture.worktree);
+    assert.match(land(fixture, ['--gate', gatePass]).json.detail, /is locked \(no reason given\)/);
   });
 
   fullTest('a passing gate that prints 2 MB is not reported as a failure', () => {

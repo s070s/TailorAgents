@@ -6,7 +6,7 @@
 // sides (two whole files, not two additions to one), the merge is aborted; (2) run --gate in the worktree; (3) merge --no-ff
 // into the base branch of --repo under a short lock (<git common dir>/land.lock, holding the owner's pid; a dead owner's
 // lock is taken over), exactly the commit the gate ran on (a branch that moved during the gate stops the landing), only
-// when that commit still contains the base (else exit 12: main moved, redo the merge and the gate); (4) push, never forced; (5) run --post in --repo;
+// when that commit still contains the base (else exit 12: main moved, redo the merge and the gate); (4) push that merge, never forced and never a later commit; (5) run --post in --repo;
 // (6) keep the worktree and the branch when they got files or commits after the gate, else remove the worktree from a cwd outside it and delete a leftover folder; (7) delete the branch locally and, when it exists on the remote and
 // the push worked and its tip is already merged, there (a lease on that tip, never a force). --gate and --post run through
 // bash (Git Bash on Windows) with a timeout (the whole process tree is killed on expiry), so $HOME, ~ and single quotes work, and with
@@ -17,7 +17,9 @@
 // command is killed with its tree (exit 129), and nothing is merged, pushed or run after that; `state` says how far it got.
 // --push-helper gh:<user> pushes with `gh auth token -u <user>` as the password (the helper list is reset first).
 // JSON fields: ok, failedStep, state (what the repo looks like now), detail, mergeSha, gateExit, pushOk (null = not
-// attempted), postExit (null = not run), cleanupOk (null = not reached). Exit: 0 landed, 1 refused or failed, 2 usage,
+// attempted), postExit (null = not run), cleanupOk (null = not reached); only when there is something to tell: unpushedBefore (older
+// commits of the base branch that the remote lacked: the push publishes them too), warnings (a leftover lock folder, files
+// ignored by git that were deleted with the worktree). Exit: 0 landed, 1 refused or failed, 2 usage,
 // 12 main moved before the merge.
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -53,6 +55,11 @@ const COMMAND_MAX_OUTPUT_CHARS = 64 * 1024; // only the tail is reported
 const LOCK_POLL_MS = 500;
 const DETAIL_MAX_CHARS = 600;
 const MAX_NAMED_FILES = 10;
+// Ignored folders any build, install or test run makes again: deleting them with the worktree is not worth a warning.
+const REBUILT_FOLDERS = new Set([
+  'node_modules', '.venv', 'venv', 'bin', 'obj', 'target', 'build', 'dist', 'out', '.next', '.vs', '.godot', 'Library', 'Temp',
+  'coverage', 'htmlcov', 'TestResults', '__pycache__', '.pytest_cache', '.mypy_cache', '.ruff_cache', '.tox', '.cache', '.turbo', '.gradle',
+]);
 const IS_WINDOWS = process.platform === 'win32';
 const HELPER_USER_PATTERN = /^[A-Za-z0-9][A-Za-z0-9-]*$/;
 const KEEP_BOTH_SCRIPT = path.join(path.dirname(fileURLToPath(import.meta.url)), 'merge-keep-both.mjs');
@@ -95,6 +102,7 @@ function parseArgs(argv) {
   }
   options.timeoutMinutes = Number(options.timeoutMinutes);
   if (!(options.timeoutMinutes > 0)) throw new Stop('usage', 'nothing changed', '--timeout must be a positive number of minutes', USAGE_EXIT_CODE);
+  options.repo = path.resolve(options.repo); // cleanUp changes the current folder
   options.message = options.message || `Merge branch '${options.branch}'`;
   options.helperArgs = buildHelperArgs(options.pushHelper);
   return options;
@@ -123,6 +131,10 @@ function tail(text) {
   return trimmed.length > DETAIL_MAX_CHARS ? `...${trimmed.slice(-DETAIL_MAX_CHARS)}` : trimmed;
 }
 
+function addWarning(text) {
+  result.warnings = [...(result.warnings || []), text];
+}
+
 // Runs git without a terminal prompt; never throws.
 function git(cwd, args, timeout = GIT_TIMEOUT_MS) {
   const run = spawnSync('git', args, {
@@ -137,18 +149,23 @@ function gitOrStop(step, state, cwd, args) {
   return run.out;
 }
 
-// The folder of the worktree that has the branch checked out, or null.
+// The folder of the worktree that has the branch checked out, or null. A locked one stops the landing: git refuses to
+// remove it, so the cleanup would fail after the push.
 function findWorktree(repo, branch) {
   const listing = gitOrStop('checks', 'nothing changed', repo, ['worktree', 'list', '--porcelain']);
-  let currentPath = null;
-  for (const line of listing.split(/\r?\n/)) {
-    if (line.startsWith('worktree ')) currentPath = line.slice('worktree '.length);
-    if (line === `branch refs/heads/${branch}`) return path.resolve(currentPath);
+  const lines = listing.split(/\r?\n\r?\n/).map(entry => entry.split(/\r?\n/)).find(entry => entry.includes(`branch refs/heads/${branch}`));
+  if (!lines) return null;
+  const worktree = path.resolve(lines[0].slice('worktree '.length));
+  const lock = lines.find(line => /^locked(?: |$)/.test(line));
+  if (lock !== undefined) {
+    const reason = lock.slice('locked '.length) || 'no reason given';
+    throw new Stop('checks', 'nothing changed', `the worktree ${worktree} is locked (${reason}), so git would refuse to remove it after the landing: the user checks why and runs git -C "${repo}" worktree unlock "${worktree}", then land again`);
   }
-  return null;
+  return worktree;
 }
 
 // The worktree is removed with --force after the merge, so anything it holds that is not committed would be lost.
+// Ignored files do not stop a landing (build output is ignored too): cleanUp names the deleted ones in `warnings`.
 // The flags list untracked files and submodule changes whatever status.showUntrackedFiles or diff.ignoreSubmodules say.
 const CLEAN_TREE_STATUS = ['status', '--porcelain', '--untracked-files=normal', '--ignore-submodules=none'];
 
@@ -158,6 +175,7 @@ function requireCleanWorktree(step, state, worktree) {
   }
 }
 
+// Returns { worktree, remoteTip }: the branch's worktree, and the base branch's commit on the remote (null = none or --no-push).
 function runChecks(options) {
   const { repo, branch, baseBranch, remote } = options;
   const toplevel = gitOrStop('checks', 'nothing changed', repo, ['rev-parse', '--show-toplevel']);
@@ -181,20 +199,21 @@ function runChecks(options) {
   if (!options.noPush && git(repo, ['remote', 'get-url', remote]).status !== 0) {
     throw new Stop('checks', 'nothing changed', `no remote ${remote} in ${repo} (use --no-push to land without a push)`);
   }
-  if (!options.noPush) requireRemoteNotAhead(options);
-  return worktree;
+  return { worktree, remoteTip: options.noPush ? null : requireRemoteNotAhead(options) };
 }
 
 // A base branch that the remote has moved past would make the push fail after the whole gate ran: stop before it.
+// Returns the remote's commit, or null when the remote has no such branch.
 function requireRemoteNotAhead(options) {
   const { repo, remote, baseBranch, helperArgs } = options;
   const fetch = git(repo, [...helperArgs, 'fetch', '--quiet', remote, baseBranch], PUSH_TIMEOUT_MS);
-  if (fetch.status !== 0 && /couldn't find remote ref/.test(fetch.err)) return; // the push creates the branch
+  if (fetch.status !== 0 && /couldn't find remote ref/.test(fetch.err)) return null; // the push creates the branch
   if (fetch.status !== 0) throw new Stop('checks', 'nothing changed', `git fetch ${remote} ${baseBranch}: ${fetch.err} (use --no-push to land without a push)`);
   const remoteTip = gitOrStop('checks', 'nothing changed', repo, ['rev-parse', '--verify', 'FETCH_HEAD^{commit}']);
   if (git(repo, ['merge-base', '--is-ancestor', remoteTip, `refs/heads/${baseBranch}`]).status !== 0) {
     throw new Stop('checks', 'nothing changed', `${remote}/${baseBranch} has commits that local ${baseBranch} lacks: run git -C "${repo}" pull --ff-only ${remote} ${baseBranch}, then land again`);
   }
+  return remoteTip;
 }
 
 // The conflicted files that each side made its own: the index holds both versions (stages 2 and 3) and none of the common
@@ -435,7 +454,7 @@ function acquireLock(repo) {
           fs.rmSync(lockDir, { recursive: true, force: true });
         } catch (error) {
           // the owner pid is dead after this run ends, so the next run takes the lock over
-          result.warnings = [...(result.warnings || []), `lock folder ${lockDir} not removed: ${error.code || error.message}`];
+          addWarning(`lock folder ${lockDir} not removed: ${error.code || error.message}`);
         }
       };
     } catch (error) {
@@ -454,6 +473,8 @@ function acquireLock(repo) {
 // The lock is this script's own, so the base's tip is read under it and the new merge commit must have that tip as its
 // first parent: a landing that skipped the lock shows up as exit 12 instead of a silent mix.
 // Only the commit the gate ran on (gatedSha) is merged: a branch that moved during the gate stops the landing.
+// Returns { sha, baseTip }: the merge commit and the base's tip before it. The lock ends here, so main can move on: every
+// later step names these commits, never whatever main is by then.
 function mergeIntoBase(options, gatedSha) {
   const { repo, branch, baseBranch, message } = options;
   const release = acquireLock(repo);
@@ -484,7 +505,7 @@ function mergeIntoBase(options, gatedSha) {
       result.mergeSha = git(repo, ['rev-parse', '--short', 'HEAD']).out;
       throw new Stop('merge', `${baseBranch} moved while merging: it now holds the merge ${result.mergeSha} onto a moved ${baseBranch}, not gated and not pushed; undo with git -C "${repo}" reset --keep ${baseTip}, then land again`, `${baseBranch} moved during the merge`);
     }
-    return git(repo, ['rev-parse', '--short', 'HEAD']).out;
+    return { sha: git(repo, ['rev-parse', 'HEAD']).out, baseTip };
   } finally {
     release();
   }
@@ -505,22 +526,30 @@ function failedMergeStop(options, baseTip, mergeError) {
 function remainingCommands(options, worktree, steps) {
   const { repo, branch, remote, baseBranch } = options;
   const commands = [];
-  if (steps.push) commands.push(`git -C "${repo}" push ${remote} ${baseBranch}`);
+  if (steps.push) commands.push(`git -C "${repo}" push ${remote} ${result.mergeSha}:refs/heads/${baseBranch}`);
   if (steps.post && options.post) commands.push(`post command: ${options.post} (in ${repo})`);
   commands.push(`git -C "${repo}" worktree remove --force "${worktree}"`, `git -C "${repo}" branch -d ${branch}`);
   if (!options.noPush) commands.push(`git -C "${repo}" push ${remote} --delete ${branch} (only when it exists on ${remote} and is merged)`);
   return commands.join('; ');
 }
 
-function pushBase(options, worktree) {
+// "<short id> <subject>" of each commit the base branch held before this landing and the remote lacks, newest first and at
+// most MAX_NAMED_FILES of them; a landed branch counts as its merge commit.
+function olderUnpushedCommits(options, remoteTip, baseTip) {
+  const range = remoteTip ? `${remoteTip}..${baseTip}` : baseTip;
+  const commits = git(options.repo, ['log', '--first-parent', '--format=%h %s', range]).out.split('\n').filter(Boolean);
+  const more = commits.length - MAX_NAMED_FILES;
+  return more > 0 ? [...commits.slice(0, MAX_NAMED_FILES), `and ${more} more`] : commits;
+}
+
+function pushBase(options, worktree, merge) {
   const { repo, remote, baseBranch, helperArgs } = options;
-  requireCaller('push', `merged locally, not pushed: ${baseBranch} holds the merge ${result.mergeSha}; worktree and branch kept; undo with git -C "${repo}" reset --keep ${git(repo, ['rev-parse', 'HEAD^1']).out}, or finish by hand: ${remainingCommands(options, worktree, { push: true, post: true })}`);
-  const push = git(repo, [...helperArgs, 'push', remote, baseBranch], PUSH_TIMEOUT_MS);
+  requireCaller('push', `merged locally, not pushed: ${baseBranch} holds the merge ${result.mergeSha}; worktree and branch kept; undo with git -C "${repo}" reset --keep ${merge.baseTip}, or finish by hand: ${remainingCommands(options, worktree, { push: true, post: true })}`);
+  const push = git(repo, [...helperArgs, 'push', remote, `${merge.sha}:refs/heads/${baseBranch}`], PUSH_TIMEOUT_MS);
   result.pushOk = push.status === 0;
   if (!result.pushOk) {
     if (/non-fast-forward|fetch first/.test(push.err)) {
-      const baseTip = git(repo, ['rev-parse', 'HEAD^1']).out;
-      throw new Stop('push', `merged locally, not pushed: ${baseBranch} holds the merge ${result.mergeSha}, not gated against the new commits on ${remote}/${baseBranch}; worktree and branch kept; undo with git -C "${repo}" reset --keep ${baseTip}, then git -C "${repo}" pull --ff-only ${remote} ${baseBranch}, then land again`, push.err);
+      throw new Stop('push', `merged locally, not pushed: ${baseBranch} holds the merge ${result.mergeSha}, not gated against the new commits on ${remote}/${baseBranch}; worktree and branch kept; undo with git -C "${repo}" reset --keep ${merge.baseTip}, then git -C "${repo}" pull --ff-only ${remote} ${baseBranch}, then land again`, push.err);
     }
     throw new Stop('push', `merged locally, not pushed: ${baseBranch} holds the merge ${result.mergeSha}; worktree and branch kept; a rerun stops at "not ahead", so run by hand: ${remainingCommands(options, worktree, { push: true, post: true })}`, push.err);
   }
@@ -569,6 +598,14 @@ function workSinceGate(options, worktree, gatedSha) {
   return `${found.join('; ')}; nothing was removed; when all of it is saved: ${remove.join('; ')}`;
 }
 
+// The ignored files and folders git status lists in the worktree, without those a build makes again; '' = none.
+function ignoredFilesWorthNaming(worktree) {
+  const status = git(worktree, ['-c', 'core.quotePath=false', ...CLEAN_TREE_STATUS, '--ignored=matching']);
+  const ignored = status.out.split(/\r?\n/).filter(line => line.startsWith('!! ')
+    && !line.slice(3).replace(/"/g, '').split('/').some(segment => REBUILT_FOLDERS.has(segment)));
+  return ignored.length > 0 ? namedFiles(ignored.join('\n')) : '';
+}
+
 // Removes the worktree and deletes the branch locally and, after a successful push, on the remote; keeps both when they
 // hold work the gate did not see.
 function cleanUp(options, worktree, gatedSha) {
@@ -583,7 +620,9 @@ function cleanUp(options, worktree, gatedSha) {
   // Our own cwd must not be inside the worktree; a parent process's cwd cannot be moved, that case is reported below.
   process.chdir(repo);
   const removeCommand = `git -C "${repo}" worktree remove --force "${worktree}" (run it from a folder outside the worktree), then git -C "${repo}" worktree prune`;
+  const ignored = ignoredFilesWorthNaming(worktree);
   const remove = git(repo, ['worktree', 'remove', '--force', worktree]);
+  if (remove.status === 0 && ignored) addWarning(`deleted with the worktree, ignored by git and in no commit: ${ignored}`);
   if (remove.status !== 0) problems.push(`worktree remove failed (${remove.err}); run: ${removeCommand}`);
   if (remove.status === 0 && fs.existsSync(worktree)) {
     try {
@@ -595,8 +634,9 @@ function cleanUp(options, worktree, gatedSha) {
   git(repo, ['worktree', 'prune']);
   if (fs.existsSync(worktree) && remove.status === 0 && problems.length === 0) problems.push(`the folder ${worktree} is still there`);
   // branch -d compares with the branch's upstream when it has one; what counts here is that the base holds it
-  const mergedIntoBase = git(repo, ['merge-base', '--is-ancestor', `refs/heads/${branch}`, 'HEAD']).status === 0;
-  const deleteLocal = mergedIntoBase ? git(repo, ['branch', '-D', branch]) : { status: 1, err: `${branch} is not merged into ${options.baseBranch}` };
+  const mergedIntoBase = git(repo, ['merge-base', '--is-ancestor', `refs/heads/${branch}`, 'HEAD']);
+  const notMerged = mergedIntoBase.status === 1 ? `${branch} is not merged into ${options.baseBranch}` : `git merge-base: ${mergedIntoBase.err}`;
+  const deleteLocal = mergedIntoBase.status === 0 ? git(repo, ['branch', '-D', branch]) : { status: 1, err: notMerged };
   if (deleteLocal.status !== 0) problems.push(`deleting branch ${branch} failed (${deleteLocal.err}); run it again after the worktree is gone`);
   if (result.pushOk === true) {
     const remoteProblem = deleteRemoteBranch(options);
@@ -609,7 +649,7 @@ function cleanUp(options, worktree, gatedSha) {
 }
 
 async function land(options) {
-  const worktree = runChecks(options);
+  const { worktree, remoteTip } = runChecks(options);
   result.state = 'nothing changed';
   mergeBaseIntoBranch(options, worktree);
 
@@ -621,9 +661,14 @@ async function land(options) {
   // a file the gate (or someone during it) left in the worktree would be deleted with it
   requireCleanWorktree('gate', result.state, worktree);
 
-  result.mergeSha = mergeIntoBase(options, gatedSha);
+  const merge = mergeIntoBase(options, gatedSha);
+  result.mergeSha = git(options.repo, ['rev-parse', '--short', merge.sha]).out;
   result.state = `merged locally, not pushed: ${options.baseBranch} holds the merge ${result.mergeSha}`;
-  if (!options.noPush) pushBase(options, worktree);
+  if (!options.noPush) {
+    const older = olderUnpushedCommits(options, remoteTip, merge.baseTip);
+    if (older.length > 0) result.unpushedBefore = older;
+    pushBase(options, worktree, merge);
+  }
 
   if (options.post) {
     const postState = what => `merged${options.noPush ? ' locally' : ' and pushed'}; the post command ${what}; worktree and branches kept; a rerun stops at "not ahead", so run by hand: ${remainingCommands(options, worktree, { post: true })}`;
