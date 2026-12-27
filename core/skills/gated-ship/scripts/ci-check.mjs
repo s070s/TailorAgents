@@ -1,7 +1,9 @@
 // Watches the CI runs of one commit ONCE (gh run watch, no polling loop), and retries a run once when its failure log
 // matches a known flaky pattern. Prints one line per run and a JSON summary; exit 0 only when every run succeeded.
-// Usage: node ci-check.mjs --repo <owner/name> --sha <commit> [--flaky "<regex>"]... [--no-rerun] [--timeout <minutes>]
+// Usage: node ci-check.mjs --repo <owner/name> --sha <commit> [--branch <name>] [--flaky "<regex>"]... [--no-rerun] [--timeout <minutes>]
 //                          [--summary-re "<regex>"]
+// --branch judges only the runs of that branch and waits for them to appear: after a push of a commit that another branch
+// already has, the list holds only the old runs of that branch at first. Without it every run of the commit counts.
 // --summary-re prints the last lines of each run's log that match it (e.g. 'suite\(s\):'), under the per-job times.
 // --timeout is the overall deadline for everything below (default 30 minutes, decimals allowed). When it passes, a
 // running gh is killed, "CI unchecked: timed out ..." is printed and the exit code is 3 (1 = failed or unchecked, 2 = usage).
@@ -17,7 +19,7 @@ const SETTLE_WAIT_MS = Number(process.env.CI_CHECK_WAIT_MS ?? 3_000); // between
 const OLD_RUN_SECONDS = 60;          // all runs completed and older than this: no further workflow is about to appear
 const SUMMARY_LINES_SHOWN = 5;
 const MAX_LOG_LINE_LENGTH = 300;
-const KNOWN_FLAGS = new Set(["--repo", "--sha", "--flaky", "--no-rerun", "--timeout", "--summary-re"]);
+const KNOWN_FLAGS = new Set(["--repo", "--sha", "--branch", "--flaky", "--no-rerun", "--timeout", "--summary-re"]);
 const RERUN_START_TRIES = 6;         // after "gh run rerun" the old attempt stays completed for a few seconds
 const FAILED_LOG_LINES_SHOWN = 25;
 const DEFAULT_TIMEOUT_MINUTES = 30;
@@ -72,7 +74,8 @@ function allRunsSettled(runs) {
 
 // Waits for the runs to appear, then until the list stops growing: several workflows on one push appear one by one.
 function findRuns(options) {
-  const list = () => ghJson(["run", "list", "-R", options.repo, "--commit", options.sha, "--json", "databaseId,workflowName,status,conclusion,createdAt", "--limit", "50"]);
+  const ofBranch = options.branch ? ["--branch", options.branch] : [];
+  const list = () => ghJson(["run", "list", "-R", options.repo, "--commit", options.sha, ...ofBranch, "--json", "databaseId,workflowName,status,conclusion,createdAt,headBranch,event", "--limit", "50"]);
   let runs = [];
   for (let attempt = 1; attempt <= RUN_APPEAR_TRIES && !runs.length; attempt++) {
     runs = list();
@@ -147,7 +150,7 @@ function rerunAndWatch(options, runId, attemptBefore, result) {
 
 function checkRun(options, run) {
   let view = watchOnce(options, run.databaseId);
-  const result = { workflow: run.workflowName, runId: run.databaseId, conclusion: view.conclusion, attempt: view.attempt, retried: false, jobs: jobTimes(view) };
+  const result = { workflow: run.workflowName, runId: run.databaseId, branch: run.headBranch, event: run.event, conclusion: view.conclusion, attempt: view.attempt, retried: false, jobs: jobTimes(view) };
   if (options.summaryRegex) result.summary = lastSummaryLines(options, run.databaseId);
   if (view.conclusion === "success") return result;
   let logText = failedLog(options, run.databaseId);
@@ -175,7 +178,7 @@ const options = readArguments(process.argv.slice(2));
 const timeoutMinutes = Number(options.timeout ?? DEFAULT_TIMEOUT_MINUTES);
 if (!(timeoutMinutes > 0)) { console.error("--timeout needs a number of minutes above 0"); process.exit(2); }
 deadline = Date.now() + timeoutMinutes * 60_000;
-if (!options.repo || !options.sha) { console.error("usage: --repo <owner/name> --sha <commit> [--flaky <regex>]..."); process.exit(2); }
+if (!options.repo || !options.sha || options.branch === "") { console.error("usage: --repo <owner/name> --sha <commit> [--branch <name>] [--flaky <regex>]..."); process.exit(2); }
 try { options.flakyRegexes = options.flaky.map((pattern) => new RegExp(pattern)); }
 catch (error) { console.error(`invalid --flaky pattern: ${error.message}`); process.exit(2); }
 try { if (options["summary-re"]) options.summaryRegex = new RegExp(options["summary-re"]); }
@@ -183,10 +186,10 @@ catch (error) { console.error(`invalid --summary-re pattern: ${error.message}`);
 
 try {
   const runs = findRuns(options);
-  if (!runs.length) { console.log(JSON.stringify({ sha: options.sha, runs: [], note: "CI unchecked: no CI run found for this commit" })); process.exit(1); }
+  if (!runs.length) { console.log(JSON.stringify({ sha: options.sha, runs: [], note: `CI unchecked: no CI run found for this commit${options.branch ? ` on branch ${options.branch}` : ""}` })); process.exit(1); }
   const results = runs.map((run) => checkRun(options, run));
   for (const result of results) {
-    console.log(`${result.conclusion === "success" ? "PASS" : "FAIL"}  ${result.workflow}  run ${result.runId}${result.retried ? "  (retried once: known flake)" : ""}`);
+    console.log(`${result.conclusion === "success" ? "PASS" : "FAIL"}  ${result.workflow}  run ${result.runId}${result.branch ? `  ${result.branch} (${result.event})` : ""}${result.retried ? "  (retried once: known flake)" : ""}`);
     for (const job of result.jobs) console.log(`  job ${job.name}: ${job.conclusion}${job.seconds === null ? "" : ` ${job.seconds}s`}`);
     for (const line of result.summary ?? []) console.log(`  summary: ${line}`);
   }

@@ -50,8 +50,10 @@ That wait counts against land's `--timeout` (default 30 minutes): pass `--timeou
 ## ci-check.mjs
 - `--repo` = GitHub `owner/name`. Needs a signed-in `gh`; never prints tokens.
 - Finds the runs of `--sha` (waits up to 6 × 10 s for them to appear, then until the list stops growing so a second
-  workflow is not missed), watches each once, prints `PASS|FAIL <workflow> run <id>` and a JSON summary. Exit 0 only
+  workflow is not missed), watches each once, prints `PASS|FAIL <workflow> run <id> <branch> (<event>)` and a JSON summary. Exit 0 only
   when every run succeeded.
+- `--branch <name>` (the pushed branch) counts only that branch's runs and waits for them. Without it all runs of the commit
+  count, and finished runs of an earlier push of the same commit to another branch pass before the new run exists.
 - Known flake (`--flaky <regex>`, repeatable; invalid regex → exit 2): reruns the failed jobs once, waits until the new
   attempt has started (otherwise the watch would return the old failure at once), watches again. A run already on
   attempt 2+ gets `note: … already a retry` and no rerun. A refused rerun is reported as `rerunError`.

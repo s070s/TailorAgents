@@ -67,6 +67,7 @@ if (args[0] === 'run' && args[1] === 'list') {
 
   // A fake gh for one finished run. <script> picks the answers: the options below are plain data written into the stub.
   // "run rerun" starts the next attempt, which ends with settings.rerunConclusion (default: the same conclusion).
+  // settings.lists gives the run list of each "run list" call instead (the last one stays); a run's own conclusion then counts.
   function writeFakeGh(name, settings) {
     const file = path.join(scratchDir, `${name}.mjs`);
     const counterFile = path.join(scratchDir, `${name}.count.json`);
@@ -79,7 +80,11 @@ const args = process.argv.slice(2);
 const key = args.slice(0, 2).join(' ');
 counts[key] = (counts[key] ?? 0) + 1;
 fs.writeFileSync(counterFile, JSON.stringify(counts));
-if (key === 'run list') {
+const listed = settings.lists?.[Math.min(counts['run list'] ?? 0, settings.lists.length) - 1] ?? [];
+if (key === 'run list' && settings.lists) {
+  const branch = args.includes('--branch') ? args[args.indexOf('--branch') + 1] : null;
+  console.log(JSON.stringify(listed.filter((run) => !branch || run.headBranch === branch)));
+} else if (key === 'run list') {
   console.log(JSON.stringify([{ databaseId: 1, workflowName: 'ci', status: 'completed', conclusion: settings.conclusion, createdAt: '2020-01-01T00:00:00Z' }]));
 } else if (key === 'run watch') {
   process.exit(settings.watchExit ?? 0);
@@ -90,7 +95,8 @@ if (key === 'run list') {
 } else if (key === 'run view') {
   const unfinished = counts[key] <= (settings.unfinishedViews ?? 0);
   const reruns = counts['run rerun'] ?? 0;
-  const conclusion = reruns ? settings.rerunConclusion ?? settings.conclusion : settings.conclusion;
+  const conclusion = listed.find((run) => String(run.databaseId) === args[2])?.conclusion
+    ?? (reruns ? settings.rerunConclusion ?? settings.conclusion : settings.conclusion);
   console.log(JSON.stringify({ conclusion: unfinished ? '' : conclusion, status: unfinished ? 'in_progress' : 'completed', attempt: (settings.attempt ?? 1) + reruns, jobs: settings.jobs ?? [] }));
 } else {
   console.log('{}');
@@ -125,6 +131,32 @@ if (key === 'run list') {
     assert.deepEqual(result.summary.results[0].jobs[0], { name: 'build', conclusion: 'success', seconds: 90 });
     assert.deepEqual(result.summary.results[0].summary, ['job\tstep\tsuite(s): 3 passed', 'job\tstep\tsuite(s): 5 passed, 0 failed']);
     assert.ok(result.elapsedMs < 8000, `the settle wait (10 s before) was skipped: ${result.elapsedMs} ms`);
+  });
+
+  // R4-G1SCLAND-05: the same commit pushed to staging first, then to main.
+  const STAGING_RUN = { databaseId: 1, workflowName: 'ci', status: 'completed', conclusion: 'success', createdAt: '2020-01-01T00:00:00Z', headBranch: 'staging', event: 'push' };
+  const MAIN_RUN = { ...STAGING_RUN, databaseId: 2, conclusion: 'failure', headBranch: 'main' };
+
+  test('ci-check.mjs --branch waits for the run of that branch instead of taking an older run of the commit on another one', () => {
+    const lists = [[STAGING_RUN], [STAGING_RUN, MAIN_RUN]];
+    const onMain = runCiCheck(writeFakeGh('branch-main', { lists }), ['--branch', 'main'], { CI_CHECK_WAIT_MS: '20' });
+    assert.equal(onMain.status, 1, `${onMain.stdout}${onMain.stderr}`);
+    assert.match(onMain.stdout, /^FAIL {2}ci {2}run 2 {2}main \(push\)$/m);
+    assert.deepEqual(onMain.summary.results.map((result) => [result.runId, result.branch]), [[2, 'main']]);
+
+    const missing = runCiCheck(writeFakeGh('branch-missing', { lists: [[STAGING_RUN]] }), ['--branch', 'main'], { CI_CHECK_WAIT_MS: '20' });
+    assert.equal(missing.status, 1, `${missing.stdout}${missing.stderr}`);
+    assert.match(missing.stdout, /CI unchecked: no CI run found for this commit on branch main/);
+
+    const anyBranch = runCiCheck(writeFakeGh('branch-any', { lists }), [], { CI_CHECK_WAIT_MS: '20' });
+    assert.equal(anyBranch.status, 0, `${anyBranch.stdout}${anyBranch.stderr}`);
+    assert.match(anyBranch.stdout, /^PASS {2}ci {2}run 1 {2}staging \(push\)$/m);
+  });
+
+  test('ci-check.mjs refuses an empty --branch, and step 6 of SKILL.md passes the pushed branch', () => {
+    assert.equal(runCiCheck(writeFakeGh('branch-empty', { conclusion: 'success' }), ['--branch', '']).status, 2);
+    const skill = fs.readFileSync(path.join(target.treeDir, 'skills', 'gated-ship', 'SKILL.md'), 'utf8');
+    assert.match(skill, /ci-check\.mjs" --repo <owner\/name> --sha <testedSha> --branch <branch> /);
   });
 
   // R5-06

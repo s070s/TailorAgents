@@ -82,9 +82,9 @@ whether you may push after green checks; known flaky CI errors (or none). Write 
 6. **Watch CI once** after a real push, only with `ci=github-actions` (order: the project's `workflow.json`, then the `Settings:` line of its
    {{agents:instruction-file}}, then the user file; the `workflow:` line printed at session start shows the two files' values); with `ci=off` skip this step and report "CI: off by setting", never "CI unchecked":
    ```
-   node "{{agents:skills-dir}}/gated-ship/scripts/ci-check.mjs" --repo <owner/name> --sha <testedSha> --flaky "<pattern>" [--flaky "<pattern>"] [--timeout <minutes>]
+   node "{{agents:skills-dir}}/gated-ship/scripts/ci-check.mjs" --repo <owner/name> --sha <testedSha> --branch <branch> --flaky "<pattern>" [--flaky "<pattern>"] [--timeout <minutes>]
    ```
-   (`--repo` here is the GitHub `owner/name`, not the local path.) It watches every workflow of the commit once and
+   (`--repo` here is the GitHub `owner/name`, not the local path.) It watches every workflow of the commit on that branch once and
    reruns a known-flake failure once (never a run already on attempt 2+). Run it {{agents:gated-ship-2}} polling loop,
    cron or wake-up around it. It prints each job's conclusion and seconds, and with `--summary-re "<regex>"` the last matching log lines of every run. Judge the result by gate-and-ci-verdict's rule (summary line, duration vs usual).
    `--timeout` is the overall deadline in minutes (default 30); on timeout it prints `CI unchecked: timed out` and
