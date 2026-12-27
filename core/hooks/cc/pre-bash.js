@@ -618,8 +618,11 @@ const ENV_SETUP_TOOL_DEFINITION = /(?:^|[^\w.-])(?:ssh-agent|mise|direnv|fnm|opa
 const POWERSHELL_SHELL_WORDS = new Set(['pwsh', 'powershell']);
 // The most values of for-loop variables one word or command text is checked with, one by one.
 const MAX_LOOP_VALUES = 16;
-// The most texts one word is checked with for the values its variables may hold (context.candidates).
+// The most ways to put the values of a word's variables together that are all checked (context.candidates); above it a
+// sample with each value in it is (combinedTexts, uniqueCandidates).
 const MAX_CANDIDATE_TEXTS = 256;
+// The most texts of one word or variable after that; above it a command that takes the word is refused.
+const MAX_SAMPLED_TEXTS = 1024;
 // a word (or a variable) with more texts than that
 const TOO_MANY_CANDIDATES = Symbol('too many candidate texts');
 // The words a bash block starts and ends with, at the head of a statement (openCandidateBlocks)
@@ -1710,6 +1713,8 @@ function lex(text, dialect) {
     const token = words.length === 1 && !words[0].literalList && !listItemsOf(words[0]) ? words[0]
       : { type: 'word', value: items.join(','), quoted: words.some(word => word.quoted), expansions: [], refs: [],
         braces: false, start: level.opensAt, end: position + 1, items, literalList: true };
+    // (@('x') is a list all the same, for the += of recordPowershellCandidates)
+    if (text[level.opensAt] === '@') token.isArray = true;
     if (bodies.length > 0) token.bodies = bodies;
     tokens.push(token);
     noteWord(token);
@@ -6441,9 +6446,20 @@ function withOwnKnownValues(context, run) {
 
 const candidateKey = (name, dialect) => (dialect === 'powershell' ? `ps:${name.toLowerCase().replace(/^(?:script|global|local|private):/, '')}` : name);
 
-// A list of candidate texts, each once. Plain numbers count as one text (a counter names no other file than its first
-// value does), and so do more than MAX_LOOP_VALUES single letters, so {1..500} and {a..z} stay one candidate.
+// A list of candidate texts, each once. Above MAX_CANDIDATE_TEXTS, the words they are made of and the longest text stand
+// for them when those are fewer: nine flags that may each be added (args="$args --x") make 512 texts of ten words.
 function uniqueCandidates(texts) {
+  const unique = withoutRepeats(texts);
+  if (unique.length <= MAX_CANDIDATE_TEXTS) return unique;
+  const longest = unique.reduce((long, text) => (text.length > long.length ? text : long));
+  const words = withoutRepeats([...unique.flatMap(text => text.split(/[\s,]+/)).filter(Boolean), longest]);
+  const kept = words.length < unique.length ? words : unique;
+  return kept.length > MAX_SAMPLED_TEXTS ? TOO_MANY_CANDIDATES : kept;
+}
+
+// Each text once. Plain numbers count as one text (a counter names no other file than its first value does), and so do
+// more than MAX_LOOP_VALUES single letters, so {1..500} and {a..z} stay one candidate.
+function withoutRepeats(texts) {
   const countsAsOne = [/^\d+$/];
   if (new Set(texts.filter(text => /^[A-Za-z]$/.test(text))).size > MAX_LOOP_VALUES) countsAsOne.push(/^[A-Za-z]$/);
   const unique = new Set();
@@ -6452,9 +6468,25 @@ function uniqueCandidates(texts) {
     const kind = countsAsOne.find(pattern => pattern.test(text));
     if (!counted.has(kind)) unique.add(text);
     if (kind) counted.add(kind);
-    if (unique.size > MAX_CANDIDATE_TEXTS) return TOO_MANY_CANDIDATES;
   }
   return [...unique];
+}
+
+const joinedParts = parts => parts.join('');
+
+// The texts `join` makes of one text from each list (null for none), in every combination. Above MAX_CANDIDATE_TEXTS
+// combinations, as many as put each text in place once, and the texts of the lists alone: for "$dir/$name" over two long
+// lists that still names each folder and each file. (A pair only the skipped combinations make is not seen.)
+function combinedTexts(lists, join) {
+  if (lists.includes(TOO_MANY_CANDIDATES)) return TOO_MANY_CANDIDATES;
+  const ways = lists.reduce((count, texts) => count * texts.length, 1);
+  const textsOf = rows => rows.map(join).filter(text => text !== null);
+  if (ways <= MAX_CANDIDATE_TEXTS) {
+    return uniqueCandidates(textsOf(lists.reduce((rows, texts) => rows.flatMap(row => texts.map(text => [...row, text])), [[]])));
+  }
+  const several = lists.filter(texts => texts.length > 1);
+  const rows = Array.from({ length: Math.max(...several.map(texts => texts.length)) }, (_, at) => lists.map(texts => texts[at % texts.length]));
+  return uniqueCandidates([...textsOf(rows), ...(several.length > 1 ? several.flat() : [])]);
 }
 
 // The candidates of a variable by now; null when the hook knows none.
@@ -6467,27 +6499,28 @@ function candidatesOfVariable(name, context, dialect) {
 
 // The texts a word may stand for, with the values its variables hold or may hold put in. An unknown part stays: a
 // variable as written, a $( ) as $(...), because the literal end is what names the file ("$root/.env"). null for a word
-// with no known part, TOO_MANY_CANDIDATES above MAX_CANDIDATE_TEXTS.
+// with no known part.
 function candidateTexts(token, context, dialect) {
-  let texts = [''];
+  const lists = [['']];
   let cursor = 0;
   let hasKnownPart = false;
-  const join = choices => {
-    if (choices === TOO_MANY_CANDIDATES || texts.length * choices.length > MAX_CANDIDATE_TEXTS) return false;
-    texts = texts.flatMap(text => choices.map(choice => text + choice));
-    return true;
+  // (parts with one text stay one list)
+  const add = choices => {
+    const last = lists[lists.length - 1];
+    if (last.length === 1 && choices.length === 1) lists[lists.length - 1] = [last[0] + choices[0]];
+    else lists.push(choices);
   };
   for (const ref of token.refs || []) {
     if (ref.offset < cursor) continue;
-    join([token.value.slice(cursor, ref.offset)]);
+    add([token.value.slice(cursor, ref.offset)]);
     const { choices, length } = candidateChoices(token, ref, context, dialect);
     hasKnownPart = hasKnownPart || choices !== null || ref.offset > cursor;
     cursor = ref.offset + length;
     const written = ref.kind === 'substitution' ? COMPUTED_LIST_WORD : token.value.slice(ref.offset, cursor);
-    if (!join(choices || [written])) return TOO_MANY_CANDIDATES;
+    add(choices || [written]);
   }
-  join([token.value.slice(cursor)]);
-  return hasKnownPart || cursor < token.value.length ? uniqueCandidates(texts) : null;
+  add([token.value.slice(cursor)]);
+  return hasKnownPart || cursor < token.value.length ? combinedTexts(lists, joinedParts) : null;
 }
 
 // What one expansion of a word may stand for: { choices (null: unknown), length (of the expansion in the word) }.
@@ -6542,14 +6575,9 @@ function candidateOutputs(body, context, dialect) {
 // What echo or printf may print with the candidates of its arguments; null for any other command.
 function candidateLines(name, args, context, dialect) {
   if (!SHELL_TEXT_PRODUCERS.has(name)) return null;
-  let lines = [[]];
-  for (const token of args) {
-    const texts = partTexts(token, context, dialect);
-    if (texts === TOO_MANY_CANDIDATES || lines.length * texts.length > MAX_CANDIDATE_TEXTS) return TOO_MANY_CANDIDATES;
-    lines = lines.flatMap(line => texts.map(text => [...line, text]));
-  }
-  const outputs = lines.map(line => producerText(name, line)).filter(output => output !== null);
-  return outputs.length === 0 ? null : uniqueCandidates(outputs.map(output => output.replace(/\n+$/, '')));
+  const outputs = combinedTexts(args.map(token => partTexts(token, context, dialect)),
+    line => producerText(name, line)?.replace(/\n+$/, '') ?? null);
+  return outputs.length === 0 ? null : outputs;
 }
 
 // The candidate texts of a word that is a part of a text; the word as written when nothing in it is known.
@@ -6673,21 +6701,14 @@ function recordCandidates(command, context, dialect) {
   const replaces = runsWithItsBlock(command);
   const add = (name, texts, appends = false) => {
     const earlier = appends ? candidatesOfVariable(name, context, dialect) : null;
-    // (PowerShell's += adds an item to a list, and text to a text)
-    const appended = earlier && dialect === 'powershell' ? joinedLists([earlier, texts, appendedTexts(earlier, texts)])
-      : earlier && appendedTexts(earlier, texts);
-    setCandidates(candidateKey(name, dialect), appended || texts, replaces, context);
+    setCandidates(candidateKey(name, dialect), earlier ? appendedTexts(earlier, texts) : texts, replaces, context);
   };
-  if (dialect === 'powershell') recordPowershellCandidates(command, context, add);
+  if (dialect === 'powershell') recordPowershellCandidates(command, context, replaces);
   else if (dialect === 'posix') recordPosixCandidates(withLastOutput(command, context), context, add);
 }
 
 // x+=y: each earlier text with each new one after it.
-function appendedTexts(earlier, texts) {
-  if (earlier === TOO_MANY_CANDIDATES || texts === TOO_MANY_CANDIDATES) return TOO_MANY_CANDIDATES;
-  return earlier.length * texts.length > MAX_CANDIDATE_TEXTS ? TOO_MANY_CANDIDATES
-    : uniqueCandidates(earlier.flatMap(start => texts.map(end => start + end)));
-}
+const appendedTexts = (earlier, texts) => combinedTexts([earlier, texts], joinedParts);
 
 // a=(x y), a+=(z)
 const BASH_ARRAY = /^([A-Za-z_]\w*)(\+?)=\(/;
@@ -6761,8 +6782,18 @@ function fieldsOfText(text, token, dialect) {
   return dialect === 'posix' && written.braces ? fields.flatMap(field => braceExpansions(field) || [field]) : fields;
 }
 
-function recordPowershellCandidates(command, context, add) {
+// What a PowerShell variable holds decides what its += does. It is kept beside its candidates, as a list of one or both.
+const LIST_KIND = ['list'];
+const TEXT_KIND = ['text'];
+const UNKNOWN_KIND = ['list', 'text'];
+
+function recordPowershellCandidates(command, context, replaces) {
   const { words } = command;
+  const set = (name, texts, kind) => {
+    const key = candidateKey(name, 'powershell');
+    setCandidates(key, texts, replaces, context);
+    setCandidates(`${key} kind`, kind, replaces, context);
+  };
   const listItems = tokens => joinedLists(tokens.map(token => {
     if (token.type === 'op' || token.value === ',') return [];
     return token.items || valueTexts(token, context, 'powershell');
@@ -6773,7 +6804,7 @@ function recordPowershellCandidates(command, context, add) {
   // foreach ($f in 'a','b'), foreach ($f in $fs), foreach ($f in @("$d\x"))
   const source = foreachSourceWords(command, command.previous, 'powershell');
   if (source && /^\$\w+$/.test(words[0].value)) {
-    add(words[0].value.slice(1), words.length > 2 ? listItems(words.slice(2)) : groupItems());
+    set(words[0].value.slice(1), words.length > 2 ? listItems(words.slice(2)) : groupItems(), UNKNOWN_KIND);
     return;
   }
   const assignment = powershellAssignment(words);
@@ -6782,16 +6813,39 @@ function recordPowershellCandidates(command, context, add) {
   if (operator !== '=' && operator !== '+=') return;
   const name = assignment.target.replace(/^\{|\}$/g, '');
   let texts = [];
+  let kind = UNKNOWN_KIND;
   if (valueTokens.length === 0) {
     texts = groupItems();
+    if (command.afterOperators[0] === '@(') kind = LIST_KIND;
   } else if (valueTokens[0].value.toLowerCase() === 'join-path') {
     texts = joinedPathTexts(command, valueTokens.slice(1), context);
+    kind = TEXT_KIND;
   } else if (valueTokens.every((token, index) => token.quoted || token.candidates || /^\$\w+$/.test(token.value)
     || (index > 0 && token.value === ','))) {
     // (a word with nothing quoted is a command: $a = git status)
     texts = listItems(valueTokens);
+    if (valueTokens.length > 1 || valueTokens[0].items || valueTokens[0].isArray) kind = LIST_KIND;
+    // ('a,b'.Split(',') is a list)
+    else if (valueTokens[0].quoted && (command.afterRawOperators || [])[0] !== WORD_PAREN
+      && !GROUP_OPENERS.has(command.after)) kind = TEXT_KIND;
   }
-  add(name, texts, operator === '+=');
+  if (operator === '=') {
+    set(name, texts, kind);
+    return;
+  }
+  const earlier = candidatesOfVariable(name, context, 'powershell');
+  const earlierKind = context.candidates.get(`${candidateKey(name, 'powershell')} kind`) || UNKNOWN_KIND;
+  // (an unknown value added to a known one leaves the texts it had)
+  if (earlier === null) set(name, texts, earlierKind);
+  else if (texts.length > 0) set(name, powershellAppended(earlier, texts, earlierKind), earlierKind);
+}
+
+// $x += y: an item more in a list, text at the end of a text. When $x may be either, the items so far and the last text
+// joined with the new one, so the texts grow with the statements and do not double with each.
+function powershellAppended(earlier, texts, kind) {
+  if (kind.length === 1 && kind[0] === 'text') return appendedTexts(earlier, texts);
+  const items = joinedLists([earlier, texts]);
+  return kind.length === 1 || items === TOO_MANY_CANDIDATES ? items : joinedLists([items, appendedTexts(earlier.slice(-1), texts)]);
 }
 
 // The paths Join-Path may make of its arguments; the arguments go on after a ( ) among them: Join-Path (Split-Path $x) '.env'.
@@ -6830,7 +6884,7 @@ function checkCandidateReadings(expanded, context) {
   const lists = [...command.words.map(token => token.candidates), ...redirects, ...inputs].filter(Boolean);
   if (lists.includes(TOO_MANY_CANDIDATES)) {
     if (SHELL_TEXT_PRODUCERS.has(name) || ASSIGNMENT.test(written[0])) return;
-    stop(`a word stands for more than ${MAX_CANDIDATE_TEXTS} texts to check`, 'use fewer literal values per call');
+    stop(`a word stands for more than ${MAX_SAMPLED_TEXTS} texts to check`, 'use fewer literal values per call');
   }
   const directories = [...context.pathDirectories, ...context.candidateDirectories];
   const numbers = new Set(lists.flatMap(texts => texts.flatMap((text, number) => {
