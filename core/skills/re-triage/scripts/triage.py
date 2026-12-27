@@ -1301,16 +1301,6 @@ DEEP_HEAD_EXTENSIONS = (".iso", ".bin", ".img", ".sfc", ".smc")
 DEEP_HEAD_BYTES = 0x10000 + SNES_COPIER_HEADER
 
 
-def _is_regular(path: str, follow: bool = False) -> bool:
-    """True only for a regular file. FIFOs, sockets and device nodes block or never end on read.
-    lstat by default, so a symlink is never regular; follow=True stats the link target."""
-    try:
-        st = os.stat(path) if follow else os.lstat(path)
-    except OSError:
-        return False
-    return stat.S_ISREG(st.st_mode)
-
-
 def _inside(path: str, root_real: str) -> bool:
     real = os.path.realpath(path)
     return real == root_real or real.startswith(root_real.rstrip(os.sep) + os.sep)
@@ -1342,10 +1332,10 @@ def triage_directory(root: str, r: TriageResult, max_files: int) -> None:
                 if not _inside(path, root_real):
                     skipped_out_of_tree += 1
                 continue
-            if not _is_regular(path):
-                skipped_special += 1     # FIFO, socket or device node: open()/read() would block
-                continue
             try:
+                if not stat.S_ISREG(os.lstat(path).st_mode):
+                    skipped_special += 1     # FIFO, socket or device node: open()/read() would block
+                    continue
                 size = os.path.getsize(path)
                 with open(path, "rb") as f:
                     head = f.read(DEEP_HEAD_BYTES if fn.lower().endswith(DEEP_HEAD_EXTENSIONS) else 4096)
@@ -1514,7 +1504,7 @@ def main(argv=None) -> int:
         print("error: no such file or directory: %s" % args.path, file=sys.stderr)
         return 2
 
-    if not os.path.isdir(args.path) and not _is_regular(args.path, follow=True):
+    if not os.path.isdir(args.path) and not os.path.isfile(args.path):   # reading one can block or never end
         print("error: not a regular file or directory (FIFO, socket or device?): %s" % args.path, file=sys.stderr)
         return 2
 

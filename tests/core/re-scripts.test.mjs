@@ -1759,19 +1759,20 @@ test('extract_endpoints.py reads addresses written with escaped slashes (R4-SKRE
   }
 });
 
-// A wrapper that runs a script (first argument) with every open() and folder listing of a name that starts with "locked" refused:
+// A wrapper that runs a script (first argument) with every open() and folder listing of a name that starts with "locked" refused,
+// and every os.lstat() of a name that starts with "hidden", as for a file in a folder that can be listed but not entered:
 // read rights cannot be taken away the same way on every system.
 function writeLockedWrapper(directory) {
   return writeFile(directory, 'run-locked.py', [
     'import builtins, importlib.util, os, sys',
     'sys.dont_write_bytecode = True',
-    'def refusing(function):',
+    'def refusing(function, prefix="locked"):',
     '    def call(target, *arguments, **options):',
-    '        if os.path.basename(str(target)).startswith("locked"):',
+    '        if os.path.basename(str(target)).startswith(prefix):',
     '            raise PermissionError(13, "Permission denied", target)',
     '        return function(target, *arguments, **options)',
     '    return call',
-    'builtins.open, os.scandir = refusing(open), refusing(os.scandir)',
+    'builtins.open, os.scandir, os.lstat = refusing(open), refusing(os.scandir), refusing(os.lstat, "hidden")',
     'spec = importlib.util.spec_from_file_location("wrapped", sys.argv[1])',
     'module = importlib.util.module_from_spec(spec)',
     'sys.modules["wrapped"] = module',
@@ -1831,13 +1832,13 @@ test('triage.py folder mode names what it cannot read and the folders it leaves 
     const script = path.join(TRIAGE_SCRIPTS, 'triage.py');
     const wrapper = writeLockedWrapper(directory);
     const tree = path.join(directory, 'tree');
-    for (const name of ['open.txt', 'locked.txt', 'locked-folder/a.txt', 'app/node_modules/native.node', '.git/HEAD']) writeFile(tree, name, 'x\n');
+    for (const name of ['open.txt', 'locked.txt', 'hidden.txt', 'locked-folder/a.txt', 'app/node_modules/native.node', '.git/HEAD']) writeFile(tree, name, 'x\n');
     const report = JSON.parse(runPython(wrapper, [script, tree, '--json']).stdout).directory;
-    assert.deepEqual([report.files_scanned, report.skipped_unreadable, report.skipped_by_name], [1, 2, 2]);
+    assert.deepEqual([report.files_scanned, report.skipped_unreadable, report.skipped_special, report.skipped_by_name], [1, 3, 0, 2]);
     const text = runPython(wrapper, [script, tree]);
     assert.equal(text.code, 0);
-    assert.match(text.stdout, /SKIPPED {5}: 2 unreadable, 0 special .*, 2 folder\(s\) by name/);
-    assert.match(text.stdout, /note: could not read 2 file\(s\) or folder\(s\), so the scan is not complete, e\.g\. .*locked.*: Permission denied/);
+    assert.match(text.stdout, /SKIPPED {5}: 3 unreadable, 0 special .*, 2 folder\(s\) by name/);
+    assert.match(text.stdout, /note: could not read 3 file\(s\) or folder\(s\), so the scan is not complete, e\.g\. .*(?:locked|hidden).*: Permission denied/);
     assert.match(text.stdout, /note: left out by name: .*app\/node_modules/);
     const failing = runPython(wrapper, [script, path.join(tree, 'locked-folder')]);
     assert.equal(failing.code, 2, failing.output);
@@ -2002,7 +2003,6 @@ test('triage.py shows the place that matched in a long secret-ish string, with t
   }
 });
 
-test('triage.py says how much of each list its report leaves out, and prints as many longest strings as --strings asks for (R4-SKREA2-12)', { skip: SKIP_REASON }, () => {
 test('triage.py masks no further secret-ish string once its list is full, and still counts them (R4-SKREA2-11)', { skip: SKIP_REASON }, () => {
   const program = `
 import importlib.util, json, sys
@@ -2028,6 +2028,7 @@ print(json.dumps(results))
   assert.deepEqual(long, [15, 200, full[2], false]);
 });
 
+test('triage.py says how much of each list its report leaves out, and prints as many longest strings as --strings asks for (R4-SKREA2-12)', { skip: SKIP_REASON }, () => {
   const directory = makeTempDir();
   try {
     const triage = path.join(TRIAGE_SCRIPTS, 'triage.py');
