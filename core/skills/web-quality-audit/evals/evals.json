@@ -16,7 +16,7 @@
   },
   {
    "id": 2,
-   "prompt": "Which font does asonitis-kardio.gr use for its title, and what's the closest free font with Greek?",
+   "prompt": "Which font does clinic.example use for its title, and what's the closest free font with Greek?",
    "expected_output": "fonts-drawn on the URL; finds the title is an image/SVG; font-match with the exact lines; top 3 on a compare-sheet; recommendation.",
    "files": [],
    "assertions": [

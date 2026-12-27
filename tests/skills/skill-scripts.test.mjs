@@ -520,6 +520,23 @@ describeEachClient(ALL_CLIENTS, target => {
     }
   });
 
+  // ---- evals ------------------------------------------------------------------------------------------------------
+
+  // The repo is public: an eval names a made-up site, never one of the owner's clients. Domains reserved for examples, and
+  // the public asset stores and documentation sites the evals are about.
+  test('the evals name only example domains and well-known public sites', () => {
+    const allowed = /(^|\.)(example|example\.(com|org|net)|itch\.io|python\.org)$/;
+    const domains = [];
+    for (const skill of fs.readdirSync(SKILLS_DIR)) {
+      const file = path.join(SKILLS_DIR, skill, 'evals', 'evals.json');
+      if (!fs.existsSync(file)) continue;
+      const text = fs.readFileSync(file, 'utf8');
+      for (const [domain] of text.matchAll(/\b(?:[a-z0-9-]+\.)+(?:com|net|org|info|eu|io|gr|example)\b(?![\w-])/gi)) domains.push({ skill, domain });
+    }
+    assert.ok(domains.length, 'the evals were read');
+    assert.deepEqual(domains.filter(({ domain }) => !allowed.test(domain.toLowerCase())), []);
+  });
+
   // ---- tailor-cv ----------------------------------------------------------------------------------------------------
 
   // Poppler comes with neither Windows nor this repo's toolkit, so the skill must look for it before it relies on it.
