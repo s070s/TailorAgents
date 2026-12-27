@@ -40,6 +40,7 @@ import hashlib
 import heapq
 import importlib.util
 import json
+import lzma
 import math
 import os
 import re
@@ -47,6 +48,7 @@ import stat
 import struct
 import sys
 import zipfile
+import zlib
 from collections import Counter
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
@@ -63,6 +65,8 @@ def _load_redact():
 
 
 _redact = _load_redact()
+
+HERMES_MAGIC = b"\xc6\x1f\xbc\x03\xc1\x03\x19\x1f"
 
 # ---------------------------------------------------------------------------
 # Magic-byte signatures, checked at offset 0 in order (more specific first).
@@ -91,7 +95,7 @@ SIGNATURES = [
     (b"!<arch>\n", "ar archive (.deb package or static library)", "archive"),
     (b"\xed\xab\xee\xdb", "RPM package", "archive"),
     (b"\x00asm", "WebAssembly module (.wasm)", "wasm"),
-    (b"\xc6\x1f\xbc\x03\xc1\x03\x19\x1f", "Hermes bytecode (React Native)", "frameworks"),
+    (HERMES_MAGIC, "Hermes bytecode (React Native)", "frameworks"),
     (b"\x27\x05\x19\x56", "U-Boot legacy uImage (firmware)", "firmware"),
     (b"\xd0\x0d\xfe\xed", "Flattened device tree / FIT image (firmware)", "firmware"),
     (b"UBI#", "UBI firmware volume", "firmware"),
@@ -935,19 +939,25 @@ def classify_open_packaging(names: list) -> tuple[str, str]:
     return "Open Packaging container", "zip"
 
 
+# What zipfile raises for a damaged archive or member; ValueError covers a member name that is no UTF-8.
+ZIP_ERRORS = (zipfile.BadZipFile, zlib.error, lzma.LZMAError, EOFError, OSError, RuntimeError, KeyError, ValueError)
+
+
 def classify_zip(path: str, r: TriageResult) -> None:
     try:
         with zipfile.ZipFile(path) as zf:
             names = zf.namelist()
-            hermes = False
-            if "assets/index.android.bundle" in names:
-                with zf.open("assets/index.android.bundle") as fh:
-                    hermes = fh.read(8) == b"\xc6\x1f\xbc\x03\xc1\x03\x19\x1f"
-            ipa_bundle = next((n for n in names if n.startswith("Payload/") and n.endswith(".app/main.jsbundle")), None)
-            if ipa_bundle:
-                with zf.open(ipa_bundle) as fh:
-                    hermes = hermes or fh.read(8) == b"\xc6\x1f\xbc\x03\xc1\x03\x19\x1f"
-    except (zipfile.BadZipFile, OSError, RuntimeError, KeyError) as e:
+            js_bundle = next((n for n in names if n == "assets/index.android.bundle"
+                              or n.startswith("Payload/") and n.endswith(".app/main.jsbundle")), None)
+            js_kind = ""
+            if js_bundle:
+                try:
+                    with zf.open(js_bundle) as fh:
+                        js_kind = "Hermes bytecode" if fh.read(8) == HERMES_MAGIC else "plain JS bundle"
+                except ZIP_ERRORS as e:
+                    js_kind = "bundle not readable"
+                    r.notes.append("cannot read %s in the archive: %s" % (js_bundle, e))
+    except ZIP_ERRORS as e:
         r.notes.append("ZIP open failed: %s" % e)
         return
 
@@ -985,9 +995,10 @@ def classify_zip(path: str, r: TriageResult) -> None:
     fw = []
     if has(lambda n: n.endswith("libflutter.so") or "flutter.framework/" in n or n.startswith("assets/flutter_assets/")):
         fw.append(("Flutter", "Dart AOT code is in libapp.so / App.framework — use blutter; Java/Kotlin layer is thin"))
-    if "assets/index.android.bundle" in s or ipa_bundle:
-        fw.append(("React Native" + (" (Hermes bytecode)" if hermes else " (plain JS bundle)"),
-                   "the app logic is the JS bundle — " + ("decompile Hermes bytecode with hermes-dec" if hermes else "beautify and read it")))
+    if js_bundle:
+        fw.append(("React Native (%s)" % js_kind, "the app logic is the JS bundle — " + {
+            "Hermes bytecode": "decompile Hermes bytecode with hermes-dec", "plain JS bundle": "beautify and read it",
+        }.get(js_kind, "it cannot be read here (damaged or encrypted archive)")))
     if has(lambda n: n.endswith("libil2cpp.so") or n.endswith("global-metadata.dat") or "unityframework.framework/" in n):
         fw.append(("Unity (IL2CPP)", "C# compiled to native — recover types/method names with Il2CppDumper (metadata 16 to 31) or Cpp2IL (23 to 106), then Ghidra"))
     elif has(lambda n: n.endswith("managed/assembly-csharp.dll")):

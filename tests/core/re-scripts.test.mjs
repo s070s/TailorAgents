@@ -1846,3 +1846,47 @@ test('triage.py folder mode names what it cannot read and the folders it leaves 
     fs.rmSync(directory, { recursive: true, force: true });
   }
 });
+
+// The archive with one member marked as deflated, whose bytes are no deflate stream; badName also gives it a name that is no UTF-8.
+function damageZipEntry(zip, name, { badName = false } = {}) {
+  const damaged = Buffer.from(zip);
+  const local = damaged.indexOf(name) - 30;
+  const central = damaged.lastIndexOf(name) - 46;
+  if (badName) {
+    for (const [header, flags, start] of [[local, 6, 30], [central, 8, 46]]) {
+      damaged.writeUInt16LE(0x800, header + flags);
+      damaged[header + start] = 0xff;
+    }
+    return damaged;
+  }
+  damaged.writeUInt16LE(8, local + 8);
+  damaged.writeUInt16LE(8, central + 10);
+  damaged.fill(0xff, local + 30 + name.length, local + 30 + name.length + 16);
+  return damaged;
+}
+
+test('triage.py reports a ZIP with a damaged member or a broken member name instead of ending with a traceback (R4-SKREA2-05)', { skip: SKIP_REASON }, () => {
+  const directory = makeTempDir();
+  try {
+    const triage = path.join(TRIAGE_SCRIPTS, 'triage.py');
+    const android = 'assets/index.android.bundle';
+    const ios = 'Payload/Demo.app/main.jsbundle';
+    const targets = [
+      ['damaged.apk', damageZipEntry(makeZip({ 'AndroidManifest.xml': 'x', 'classes.dex': 'x', [android]: 'x'.repeat(64) }), android), 'android', /cannot read assets\/index\.android\.bundle/],
+      ['damaged.ipa', damageZipEntry(makeZip({ 'Payload/Demo.app/Info.plist': 'x', [ios]: 'x'.repeat(64) }), ios), 'ios', /cannot read Payload\/Demo\.app\/main\.jsbundle/],
+      ['badname.zip', damageZipEntry(makeZip({ 'broken.txt': 'x' }), 'broken.txt', { badName: true }), 'zip', /ZIP open failed/],
+    ];
+    for (const [name, bytes, route, note] of targets) {
+      const result = runJson(triage, [writeFile(directory, name, bytes), '--no-strings']);
+      assert.equal(result.code, 0, `${name}: ${result.data.raw}`);
+      assert.equal(result.data.route_key, route, name);
+      assert.equal(result.data.hashes.sha256.length, 64, name);
+      assert.ok(result.data.notes.some(line => note.test(line)), `${name}: ${result.data.notes}`);
+      if (route !== 'zip') assert.deepEqual(fingerprintNames(result.data), ['React Native (bundle not readable)'], name);
+    }
+    const plain = writeFile(directory, 'plain.apk', makeZip({ 'AndroidManifest.xml': 'x', 'classes.dex': 'x', [android]: 'var a = 1;' }));
+    assert.deepEqual(fingerprintNames(runJson(triage, [plain, '--no-strings']).data), ['React Native (plain JS bundle)']);
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});
