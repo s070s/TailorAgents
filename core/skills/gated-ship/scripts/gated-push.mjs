@@ -211,6 +211,10 @@ function dryRunProblem(file, testedSha, branch, gate) {
   return null;
 }
 
+// A caller that ends takes the reading end of the output pipe along. Without a listener the next output would end this
+// script on the spot, and the running step would live on; so it goes on until its look at the caller stops both.
+for (const stream of [process.stdout, process.stderr]) stream.on("error", (error) => { if (error.code !== "EPIPE") throw error; });
+
 const options = readArguments(process.argv.slice(2));
 if (!options.repo) { console.error("missing --repo"); process.exit(2); }
 const steps = [...splitChain(options.chain ?? ""), ...options.step];

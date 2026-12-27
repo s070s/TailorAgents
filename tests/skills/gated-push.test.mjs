@@ -163,20 +163,24 @@ describeEachClient(ALL_CLIENTS, target => {
   });
 
   // R4-SWRACE-01: a stopped task or a killed shell ends only the process it started
-  test('the caller ends while a step runs: the step is killed, the later steps do not start and nothing is pushed', async () => {
+  for (const [title, callerReads] of [
+    ['the caller ends while a step runs: the step is killed, the later steps do not start and nothing is pushed', false],
+    ['the caller that read the output ends while a step prints: the step is killed and --log gets the SUMMARY', true],
+  ]) test(title, async () => {
     const fixture = makeFixture();
     const originBefore = git(fixture.origin, 'rev-parse', 'main');
     const inRoot = name => path.join(fixture.root, name);
     const file = name => JSON.stringify(inRoot(name));
-    fs.writeFileSync(inRoot('sleeper.mjs'), `import fs from "node:fs";\nfs.writeFileSync(${file('step.pid')}, String(process.pid));\nsetTimeout(() => {}, 8000);\n`);
+    fs.writeFileSync(inRoot('sleeper.mjs'), `import fs from "node:fs";\nfs.writeFileSync(${file('step.pid')}, String(process.pid));\nprocess.stdout.on("error", () => {});\nsetInterval(() => console.log("tick"), 200);\nsetTimeout(() => process.exit(), 8000);\n`);
     fs.writeFileSync(inRoot('later.mjs'), `import fs from "node:fs";\nfs.writeFileSync(${file('later.txt')}, "x");\n`);
     // the launcher is the caller; detached: without it Windows ends the gate together with the launcher
     fs.writeFileSync(inRoot('launcher.mjs'), [
       'import { spawn } from "node:child_process";',
       'import fs from "node:fs";',
-      `const out = fs.openSync(${file('out.txt')}, "w");`,
-      `const args = ${JSON.stringify([SCRIPT, '--repo', fixture.work, '--step', `node "${inRoot('sleeper.mjs')}"`, '--step', `node "${inRoot('later.mjs')}"`])};`,
-      'spawn(process.execPath, args, { detached: true, stdio: ["ignore", out, out] });',
+      `const out = ${callerReads ? '"pipe"' : `fs.openSync(${file('stdout.txt')}, "w")`};`,
+      `const args = ${JSON.stringify([SCRIPT, '--repo', fixture.work, '--log', inRoot('out.txt'), '--step', `node "${inRoot('sleeper.mjs')}"`, '--step', `node "${inRoot('later.mjs')}"`])};`,
+      'const gate = spawn(process.execPath, args, { detached: true, stdio: ["ignore", out, out] });',
+      'for (const stream of [gate.stdout, gate.stderr]) stream?.resume();',
       'setInterval(() => {}, 1000);',
     ].join('\n'));
     const read = name => (fs.existsSync(inRoot(name)) ? fs.readFileSync(inRoot(name), 'utf8') : '');
