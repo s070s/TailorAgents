@@ -15,10 +15,11 @@ step points to; read it before step 2.
 - The job posting, pasted as text (company, title, description, requirements; "about us" too if there is one).
 - The master CV: full path of a `.docx` or `.pdf`. It is read only, never changed.
 - The folder to save this job's files in (ask every run; create it if it does not exist).
-Output is always English. A posting given only as a link: ask for the pasted text. When the master or the posting is in
-another language, tell the user before step 1 that the CV will be in English. Then the master's headings are translated
-one to one, in the same order, and the posting's keywords are used and checked in their English form, with the original
-term beside it where it is a name (a licence, a degree, a product).
+Output is always English. A posting given only as a link: ask for the pasted text. When the posting or the master is in
+another language, tell the user as soon as you see it (the master: right after step 1, before step 2) that the CV will
+be in English. Then the master's headings are translated one to one, in the same order, and the posting's keywords are
+used and checked in their English form, with the original term beside it where it is a name (a licence, a degree, a
+product).
 
 Scratch folder for this run (page pictures, conversion checks): `{{agents:temp}}/tailor-cv/<company>-<yyyyMMdd-HHmm>/`;
 create it. Each time pages are drawn, they go into a new subfolder of it (`master`, `converted`, `cv-1`, `cv-2`, …): a
@@ -118,7 +119,9 @@ free number (` (2)`). Only files this run made are replaced. Name the kept files
 - Nothing hidden is left in the `.docx`: the employer gets this file too, and neither an edit of
   `word/document.xml` nor `convert.ps1` removes parts the pages no longer show. List its zip and take out, each with its
   `<Relationship>` in the `.rels` file that names it and its `<Override>` in `[Content_Types].xml` when it has one:
-  - a picture in `word/media/` that the document, headers and footers no longer use (a removed photo);
+  - a picture in `word/media/` that no part uses any more (a removed photo). Headers, footers, footnotes, bullets
+    (`numbering.xml`) and the theme use pictures too: look in every `.rels` file under `word/` that names it, and keep it
+    when the part of one of them still has that relationship id;
   - `word/comments*.xml` and `word/people.xml`, with the comment marks in the text (`w:commentRangeStart`,
     `w:commentRangeEnd`, `w:commentReference`);
   - `docProps/thumbnail.*` (it can show the first page with the old photo).
