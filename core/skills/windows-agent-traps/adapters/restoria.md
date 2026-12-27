@@ -6,4 +6,4 @@
 - Paths contain spaces (`Restoria CMS and Businesses`): quote every path.
 - Greek text everywhere (content, commit subjects with « » quotes): Python with `-X utf8`; check edits with `text_health.py` (Greek read as cp1252 shows as `Î`/`Ï` sequences); JSON may hold `\u03..` escapes: search both forms; commit messages from a UTF-8 file with `git commit -F`.
 - Never read the profile's "Forbidden" paths, even when debugging paths.
-- Worktrees are `<Repo>-wt-*` folders in the workspace root: `git worktree remove` first, then the folder (long node_modules paths or junctions: windows-dev-env's `remove-folder.mjs`).
+- Worktrees are `<Repo>-wt-*` folders in the workspace root: remove them with parallel-helpers' `worktree.mjs remove` (it unlinks junctions first and handles long node_modules paths), never with plain `git worktree remove`; a folder that git no longer lists: windows-dev-env's `remove-folder.mjs`.

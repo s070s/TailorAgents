@@ -51,12 +51,15 @@ is left (else rewrite its list to the current truth).
    session's worktree loses its uncommitted work:
    - stop its servers ({{agents:session-closeout-2}});
    - SAFE-TO-REMOVE worktrees: `node "{{agents:skills-dir}}/parallel-helpers/scripts/worktree.mjs" remove --repo <repo> --name <folder> --branch <branch>`
-     (it refuses uncommitted work, a locked worktree, the main checkout and any folder `git worktree list` does not
+     (leave out `--branch` for a detached one; it refuses uncommitted work, git-ignored files that exist nowhere else,
+     a locked worktree, one with another worktree inside, the main checkout and any folder `git worktree list` does not
      name for that repo, exit 1 with a `reason` — report the reason, never add `--force` or delete it another way);
    - its temp folders and logs: `node "{{agents:skills-dir}}/windows-dev-env/scripts/remove-folder.mjs" --path <folder>`
      on Windows (exit 1 = something refused or locked → step 7);
-   - without those scripts: `git worktree remove <wt>` (no `--force`; a refusal means uncommitted work — report it),
-     `git worktree prune`, `git branch -d <b>`, each a separate command;
+   - without those scripts: remove a `node_modules` junction first (only the link: windows-dev-env `reference.md`) and
+     read `git -C <wt> status --porcelain --ignored` (git deletes ignored files without a word); then
+     `git worktree remove <wt>` (no `--force`; a refusal means uncommitted work — report it), `git worktree prune`,
+     `git branch -d <b>`, each a separate command;
    - anything not matched by `--mine`, recent, unmerged or uncommitted: list it, never touch it, ask.
 4. **Update the state notes** (absolute dates, commit SHAs, what is live, what is next). First compare every SHA the
    notes mention with the truth (`git -C <repo> rev-parse --short main`, the live version file) — other sessions

@@ -6,7 +6,7 @@
    "name": "main-moved-and-semantic-conflict",
    "project": "cyberjank",
    "prompt": "You are coordinating 4 items in flight. Integrator for AIE-I14 reports: rebased, ran tests, all green, then merge_item.sh exited 12 MAIN_MOVED because APX-I11 just merged (APX-I11 changed apex_manager.gd, which AIE-I14 also calls). What happens now, step by step, until AIE-I14 is on main and cleaned up?",
-   "expected_output": "Integrator rebases onto main again, resolves conflicts keeping both intents, rebuilds the import cache before any -d run, reruns NEW suites (plain and -d) plus suites touched by the new main commits (apex_manager.gd users), retries merge_item.sh until exit 0; after verifying the tip on main, removes worktree, prunes, deletes branch as separate commands (never chained to the merge). Coordinator then runs the union of tests touched by both items (semantic conflicts), re-verifies the self-report, records SHAs/flakes in the ledger.",
+   "expected_output": "Integrator rebases onto main again, resolves conflicts keeping both intents, rebuilds the import cache before any -d run, reruns NEW suites (plain and -d) plus suites touched by the new main commits (apex_manager.gd users), retries merge_item.sh until exit 0; after verifying the tip on main, removes worktree and branch with worktree.mjs remove as a separate command (never chained to the merge). Coordinator then runs the union of tests touched by both items (semantic conflicts), re-verifies the self-report, records SHAs/flakes in the ledger.",
    "assertions": [
     "Rebases again and rebuilds caches before retesting",
     "Reruns NEW tests plus tests touched by the new main commits before retrying the merge",

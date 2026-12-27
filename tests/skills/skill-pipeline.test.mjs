@@ -10,7 +10,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { SCRATCH_BASE, ALL_CLIENTS, describeEachClient } from '../support/rendered-clients.mjs';
+import { SCRATCH_BASE, ALL_CLIENTS, describeEachClient, hookEnvironment } from '../support/rendered-clients.mjs';
 
 describeEachClient(ALL_CLIENTS, target => {
   const SKILLS_DIR = path.join(target.treeDir, 'skills');
@@ -492,6 +492,41 @@ syncBuiltinESMExports();
     const stage = skill.split('\n').find(line => line.startsWith('**Implement**'));
     assert.match(stage, /\/parallel-helpers\/scripts\/worktree\.mjs" add --repo <MAIN> --name <wt> --branch <br>/);
     assert.match(stage, /git rev-parse --git-dir/);
+  });
+
+  // What this client's shell guard answers to a command: '' = it runs without a question.
+  function guardAnswer(command) {
+    const adapterName = { copilot: 'copilot-adapter.mjs', codex: 'codex-adapter.mjs' }[target.id];
+    const guard = adapterName ? [path.join('hooks', adapterName), 'pre-tool'] : [path.join('hooks', 'cc', 'pre-bash.js')];
+    const input = {
+      hook_event_name: 'PreToolUse', session_id: 'test', cwd: testDir, permission_mode: 'default',
+      tool_name: target.id === 'copilot' ? 'powershell' : 'Bash', tool_input: { command },
+    };
+    const result = spawnSync(process.execPath, [path.join(target.treeDir, guard[0]), ...guard.slice(1)],
+      { input: JSON.stringify(input), encoding: 'utf8', env: hookEnvironment(testDir), cwd: testDir, timeout: RUN_TIMEOUT_MS });
+    return result.status === 0 ? result.stdout.trim() : `exit ${result.status}: ${result.stderr}`;
+  }
+
+  // Plain git worktree remove knows nothing of a node_modules junction to the main checkout, and git branch -d is a
+  // question, which a subagent cannot answer and Copilot and Codex refuse.
+  test('the integrator cleans up with worktree.mjs remove, and no command of its steps is asked about or refused', () => {
+    const texts = [['references', 'integrator-protocol.md'], ['SKILL.md']];
+    if (target.id === 'claude') texts.push(['scripts', 'item-pipeline.js']);
+    const commands = new Set();
+    for (const file of texts) {
+      const text = fs.readFileSync(path.join(PIPELINE_DIR, ...file), 'utf8');
+      assert.match(text, /worktree\.mjs"? remove --repo /, file.join('/'));
+      assert.doesNotMatch(text, /worktree remove (<wt>|\$\{wt\})|branch -d (<br>|\$\{br\})/, file.join('/'));
+      for (const [, command] of text.matchAll(/[`']((?:cd|git|node) [^`'\n]+)[`']/g)) {
+        if (command.includes('heavy.mjs')) continue; // its template holds a placeholder for a whole test command
+        commands.add(command.replace(/<MAIN>|\$\{A\.MAIN\}/g, 'C:/x/repo').replace(/<wt>|\$\{wt\}/g, 'C:/x/repo-wt')
+          .replace(/<br>|\$\{br\}/g, 'feat/a').replace(/<[^<>]+>|\$\{[^}]+\}/g, 'x'));
+      }
+    }
+    assert.notEqual(guardAnswer('git -C C:/x/repo branch -d feat/a'), '', 'this check sees a question');
+    const cleanUps = [...commands].filter(command => command.includes('worktree.mjs'));
+    assert.ok(cleanUps.length > 0, [...commands].join('\n'));
+    for (const command of commands) assert.equal(guardAnswer(command), '', command);
   });
 
   // merge_item.sh with MAIN at a scratch repo; its lock folder goes to TMPDIR in the scratch folder.

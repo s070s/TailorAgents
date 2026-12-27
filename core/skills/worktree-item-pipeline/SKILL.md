@@ -36,7 +36,7 @@ Every agent call {{agents:worktree-item-pipeline-1}}): implement and fix {{agent
 3. Tests: NEW (added by the branch) in every mode + TOUCHED (any test mentioning a changed file or class) + the implementer's list.
 4. A red test: rerun alone once -> green = load flake (record); red -> run it on main in a detached worktree -> red there too = pre-existing (record, do not fix); else a regression: fix at the root, new commit. Never weaken an assertion.
 5. Merge only via `scripts/merge_item.sh` (exit 0 merged; 12 main moved -> rebase, rebuild, rerun NEW + tests touched by the new main commits, retry; 11 branch or base missing -> no retry, report it; 10 not a fast-forward, or MERGE_RACE (the no-ff merge landed but main had moved under it: check main by hand, do not retry); 13 machine-local hunk failed to re-apply; 14 LOCK_TIMEOUT: the merge lock stayed held, the printed line names its holder: check that holder, wait, retry, never delete a lock whose pid lives).
-6. After a verified merge (`git log main` shows the tip): `git worktree remove <wt>` (no `--force`: if it refuses, something uncommitted is left: report it), prune, `git branch -d`, as separate commands. **Never chain branch deletion after a merge that can fail**: a branch was lost that way (recovered with `git fsck --lost-found`; unreachable commits survive until gc, ~2 weeks).
+6. After a verified merge (`git log main` shows the tip), as a separate command: `cd <MAIN> && node "{{agents:skills-dir}}/parallel-helpers/scripts/worktree.mjs" remove --repo <MAIN> --name <wt> --branch <br>` (unlinks junctions first, prunes, deletes only a merged branch; no `--force`: if it refuses, report its reason). Not with git's own commands: they know nothing of junctions, and the branch delete is a question that a subagent cannot answer. **Never chain the clean-up after a merge that can fail**: a branch was lost that way (recovered with `git fsck --lost-found`; unreachable commits survive until gc, ~2 weeks).
 
 ## Coordinator duties
 
@@ -69,6 +69,6 @@ Script paths: `{{agents:skills-dir}}/worktree-item-pipeline/scripts/<file>`. {{a
 | Reviewer that only reads the diff | the reviewer re-runs the tests itself; say so whenever you describe or launch the pipeline |
 | Asking "go?" after the user said to run it | an explicit request to run the batch is the opt-in; take the usage reading and launch |
 | Hand-merged generated file | regenerate |
-| `git branch -d` chained after merge | separate step after verifying the merge |
+| Clean-up chained after the merge | separate step after verifying the merge |
 
 Reshaping history outside an item (collapsing branches and worktrees, trial merges, merging another repo): skill `git-history-ops`.
