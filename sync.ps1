@@ -315,6 +315,25 @@ function Read-RepoJson([string]$Name) {
     return Read-JsonFile (Join-Path $Target $Name)
 }
 
+# A live native config file as a parsed object; $null when this PC has none or an empty one (nothing to export, the repo
+# copy stays). A file that holds no JSON object stops the sync with its path: read as empty it would empty the repo copy.
+function Read-LiveConfig([string]$Path) {
+    if (-not (Test-Path -LiteralPath $Path)) { return $null }
+    $text = Get-Content -LiteralPath $Path -Raw
+    if (-not "$text".Trim()) { return $null }
+    try { $document = ConvertFrom-JsonText $text }
+    catch { throw "$Path is not valid JSON, so nothing was exported: repair it and sync again ($($_.Exception.Message))" }
+    if ($document -isnot [System.Collections.IDictionary]) { throw "$Path holds no JSON object, so nothing was exported: repair it and sync again" }
+    return $document
+}
+
+# The line sync prints for a live file Read-LiveConfig found nothing in.
+function Get-AbsentText([string]$Path) {
+    $name = Split-Path -Leaf $Path
+    if (Test-Path -LiteralPath $Path) { return "absent: $name (empty on this PC; the repo copy stays as it is)" }
+    return "absent: $name"
+}
+
 # --- layout-keeping JSON: a repo copy that is a template keeps its line breaks and its {{agents:<slot>}} lines
 
 # A marker line standing as an array item ({{agents:<slot>}}, render.mjs fills it with rules) reads as this string.

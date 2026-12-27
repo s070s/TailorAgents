@@ -418,6 +418,84 @@ test('sync claude: keeps a repo plugin outside the inventory that this PC never 
   assert.deepEqual(readJson(path.join(scratch.repoFiles, 'plugins.json')).plugins.map(entry => entry.id), ['kept@elsewhere', 'tool-a@market']);
 });
 
+// A PC that never chose a plugin has neither the plugin nor its marketplace; other PCs need both to install it.
+test('sync claude: keeps the marketplace of a kept repo plugin in both files, and drops one no plugin comes from', { skip: noPwsh }, () => {
+  const scratch = newCase();
+  const source = name => ({ source: { source: 'github', repo: `owner/${name}` } });
+  const entry = name => ({ name, source: 'github', repo: `owner/${name}` });
+  writeLeanPcCase(scratch, { enabledPlugins: { 'kept@side': true }, extraKnownMarketplaces: { side: source('side'), unused: source('unused') } },
+    { marketplaces: [entry('unused'), entry('side')], plugins: [{ id: 'kept@side', scope: 'user', enabled: true }] });
+  writeLiveSettings(scratch, { enabledPlugins: { 'tool-a@market': true }, extraKnownMarketplaces: { market: source('market') } });
+  const result = runSync(scratch);
+  assert.equal(result.status, 0, result.output);
+  const settings = readJson(path.join(scratch.repoFiles, 'settings.json'));
+  assert.deepEqual(settings.extraKnownMarketplaces, { market: source('market'), side: source('side') });
+  assert.deepEqual(readJson(path.join(scratch.repoFiles, 'plugins.json')).marketplaces, [entry('market'), entry('side')]);
+});
+
+// A value set as a user environment variable, or not set yet, never shows in settings.json: other PCs still need the name.
+test('sync claude: keeps the recorded secret names this PC does not hold, with the setting that waits for one, and says so', { skip: noPwsh }, () => {
+  const scratch = newCase();
+  const privateSource = { source: { source: 'git' } };
+  writeLeanPcCase(scratch, { statusLine: { type: 'command', padding: 0 }, enabledPlugins: { 'tool@private': true }, extraKnownMarketplaces: { gone: privateSource, private: privateSource } },
+    { marketplaces: [], plugins: [{ id: 'tool@private', scope: 'user', enabled: true }] });
+  writeJson(path.join(scratch.repoFiles, 'settings.meta.json'), {
+    secretEnvKeys: ['MY_API_KEY', 'NOW_PLAIN'],
+    secretSettingKeys: ['apiKeyHelper', 'extraKnownMarketplaces.gone.source.url', 'extraKnownMarketplaces.private.source.url', 'permissions.allow.1', 'statusLine.command'],
+    secretPluginKeys: ['marketplaces.gone.url', 'marketplaces.private.url'],
+  });
+  writeLiveSettings(scratch, { env: { NOW_PLAIN: 'x', LIVE_TOKEN: 'plain-by-name' }, apiKeyHelper: 'echo plain' });
+  const result = runSync(scratch);
+  assert.equal(result.status, 0, result.output);
+  const meta = readJson(path.join(scratch.repoFiles, 'settings.meta.json'));
+  // a name this PC holds with a plain value goes, and so do a list position and a marketplace no plugin comes from
+  assert.deepEqual(meta.secretEnvKeys, ['LIVE_TOKEN', 'MY_API_KEY']);
+  assert.deepEqual(meta.secretSettingKeys, ['extraKnownMarketplaces.private.source.url', 'statusLine.command']);
+  assert.deepEqual(meta.secretPluginKeys, ['marketplaces.private.url']);
+  const settings = readJson(path.join(scratch.repoFiles, 'settings.json'));
+  assert.deepEqual(settings.statusLine, { type: 'command', padding: 0 });
+  assert.deepEqual(settings.extraKnownMarketplaces, { private: privateSource });
+  assert.match(result.output, /settings\.meta\.json still names 4 secret value\(s\) this PC does not hold.*: MY_API_KEY, /);
+});
+
+test('sync claude: exports only user-scope plugins, one entry each, and no folder path of this PC', { skip: noPwsh }, () => {
+  const scratch = newCase();
+  const homeForward = scratch.layout.home.replace(/\\/g, '/');
+  const plugin = (id, scope) => ({ id, scope, enabled: true });
+  const marketplaces = [{ name: 'git', source: 'git', url: `${homeForward}/dev/market.git` }, { name: 'local', source: 'directory', path: path.join(scratch.layout.home, 'dev', 'plugins') }];
+  fs.writeFileSync(path.join(scratch.layout.bin, 'marketplaces.txt'), JSON.stringify(marketplaces, null, 2));
+  fs.writeFileSync(path.join(scratch.layout.bin, 'plugins.txt'), JSON.stringify([plugin('p@git', 'user'), plugin('p@git', 'project'), plugin('only@git', 'project')], null, 2));
+  writeLeanPcCase(scratch, {}, { marketplaces: [], plugins: [plugin('old@git', 'project')] });
+  writeLiveSettings(scratch, {});
+  const result = runSync(scratch);
+  assert.equal(result.status, 0, result.output);
+  const exported = readJson(path.join(scratch.repoFiles, 'plugins.json'));
+  assert.deepEqual(exported.plugins, [plugin('p@git', 'user')]);
+  assert.deepEqual(exported.marketplaces, [{ name: 'git', source: 'git', url: '<HOME>/dev/market.git' }, { name: 'local', source: 'directory' }]);
+});
+
+test('sync claude: an empty settings.json is absent and leaves the repo copy; one that is no JSON object stops the sync and is named', { skip: noPwsh }, () => {
+  const scratch = newCase();
+  const livePath = path.join(scratch.configDir, 'settings.json');
+  const repoPath = path.join(scratch.repoFiles, 'settings.json');
+  writeJson(repoPath, { env: { CI: 'true' } });
+  const repoText = fs.readFileSync(repoPath, 'utf8');
+  fs.writeFileSync(livePath, '');
+  const empty = runSync(scratch);
+  assert.equal(empty.status, 0, empty.output);
+  assert.match(empty.output, /^absent: settings\.json \(empty on this PC/m);
+  assert.equal(fs.readFileSync(repoPath, 'utf8'), repoText);
+  for (const [text, message] of [['null', 'holds no JSON object'], ['{ "a": 1', 'is not valid JSON']]) {
+    fs.writeFileSync(livePath, text);
+    const refused = runSync(scratch);
+    assert.notEqual(refused.status, 0, refused.output);
+    // pwsh wraps a long error message onto lines that start with "|", so the text is compared without blanks
+    const squeezed = refused.output.replace(/[\s|]+/g, '');
+    assert.ok(squeezed.includes(`settings.json${message.replaceAll(' ', '')}`), refused.output);
+    assert.equal(fs.readFileSync(repoPath, 'utf8'), repoText);
+  }
+});
+
 test('sync claude: keeps the repo\'s order of permission rules and adds new ones at the end', { skip: noPwsh }, () => {
   const scratch = newCase();
   writeLeanPcCase(scratch, { permissions: { deny: ['Read(a)', 'Read(b)', 'Read(c)'] } }, { plugins: [] });

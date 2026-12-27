@@ -1,7 +1,7 @@
 # Claude Code part of sync.ps1 (dot-sourced by it): settings.json, settings.meta.json and plugins.json rebuilt from
 # the live config. Uses sync.ps1's helpers and state: $ConfigDir, $Target, ConvertTo-PortableNode, Get-SecretName,
-# Clear-TokenValue, Clear-IncompleteListItem, Read-RepoJson, Read-SyncInventory, Read-ChosenName,
-# ConvertTo-ExportRecord, and Invoke-ClaudeJson from the rendered shared.ps1.
+# Clear-TokenValue, Clear-IncompleteListItem, Read-LiveConfig, Read-RepoJson, Read-SyncInventory, Read-ChosenName,
+# Get-PreviousMetaList, ConvertTo-ExportRecord, and Invoke-ClaudeJson from the rendered shared.ps1.
 
 $PluginIdsNotPortable = '@synced$|@inline$|@skills-dir$'
 # Keys the app regenerates per PC (autoMode holds a profile naming local repos); they never leave the PC.
@@ -28,13 +28,30 @@ function Test-KeptRepoPlugin([string]$PluginId, [string[]]$InventoryIds, [string
 }
 
 # Repo plugins this PC did not install that stay in plugins.json (Test-KeptRepoPlugin), so a sync from a lean PC does
-# not drop them.
+# not drop them. An entry of another scope than user goes: a project's plugins are no part of the global set-up.
 function Get-UninstalledRepoPlugin([string[]]$InstalledIds) {
     $previous = Read-RepoJson 'plugins.json'
     if ($previous -isnot [System.Collections.IDictionary]) { return @() }
     $inventoryIds = Get-InventoryPluginId
     $chosenNames = Read-ChosenName
-    return @(@($previous['plugins']) | Where-Object { $_ -and $_['id'] -notin $InstalledIds -and (Test-KeptRepoPlugin $_['id'] $inventoryIds $chosenNames) })
+    return @(@($previous['plugins']) | Where-Object { $_ -and $_['scope'] -eq 'user' -and $_['id'] -notin $InstalledIds -and (Test-KeptRepoPlugin $_['id'] $inventoryIds $chosenNames) })
+}
+
+# The marketplaces a list of plugin ids (<name>@<marketplace>) comes from.
+function Get-MarketplaceName([string[]]$PluginIds) {
+    return @($PluginIds | Where-Object { $_ -like '*@*' } | ForEach-Object { $_.Substring($_.LastIndexOf('@') + 1) } | Select-Object -Unique)
+}
+
+# The marketplaces of plugins.json by name (ordinal, as the plugins): this PC's, and the repo's own entry of one this PC
+# lacks while an exported plugin comes from it (install.ps1 leaves it out on a PC that chose none of its plugins).
+function Merge-RepoMarketplace($Live, [string[]]$UsedNames) {
+    $liveNames = @($Live | ForEach-Object { $_['name'] })
+    $previous = Read-RepoJson 'plugins.json'
+    $repoEntries = @(if ($previous -is [System.Collections.IDictionary]) { @($previous['marketplaces']) | Where-Object { $_ } })
+    $merged = @($Live) + @($repoEntries | Where-Object { $_['name'] -notin $liveNames -and $_['name'] -in $UsedNames })
+    $names = [string[]]@($merged | ForEach-Object { $_['name'] })
+    [Array]::Sort($names, $merged, [StringComparer]::Ordinal)
+    return , $merged
 }
 
 # enabledPlugins in the repo's order: the live values, the repo's entries for plugins this PC did not install that
@@ -62,17 +79,31 @@ function Select-RepoOrder($Live, $Repo) {
     return , $ordered.ToArray()
 }
 
-# The parts of the portable settings whose order or lean-PC gaps would otherwise churn the repo copy.
-function Merge-RepoSetting($Portable) {
-    $repo = Read-RepoJson 'settings.json'
-    if ($repo -isnot [System.Collections.IDictionary]) { return }
-    if ($repo['enabledPlugins'] -is [System.Collections.IDictionary]) {
+# extraKnownMarketplaces with the repo's entry of each marketplace this PC lacks while a plugin kept from the repo copy
+# comes from it; returns the names of the entries it put back.
+function Add-RepoMarketplaceSetting($Portable, $Repo, [string[]]$KeptPluginIds) {
+    if ($Repo['extraKnownMarketplaces'] -isnot [System.Collections.IDictionary]) { return }
+    $live = if ($Portable['extraKnownMarketplaces'] -is [System.Collections.IDictionary]) { $Portable['extraKnownMarketplaces'] } else { [ordered]@{} }
+    $usedNames = Get-MarketplaceName $KeptPluginIds
+    foreach ($name in @($Repo['extraKnownMarketplaces'].Keys | Where-Object { $_ -in $usedNames -and -not $live.Contains($_) })) {
+        $live[$name] = $Repo['extraKnownMarketplaces'][$name]
+        $Portable['extraKnownMarketplaces'] = $live
+        $name
+    }
+}
+
+# The parts of the portable settings whose order or lean-PC gaps would otherwise churn the repo copy; returns the names
+# of the marketplaces it kept from the repo copy.
+function Merge-RepoSetting($Portable, $Repo) {
+    if ($Repo -isnot [System.Collections.IDictionary]) { return }
+    if ($Repo['enabledPlugins'] -is [System.Collections.IDictionary]) {
         $live = if ($Portable['enabledPlugins'] -is [System.Collections.IDictionary]) { $Portable['enabledPlugins'] } else { [ordered]@{} }
-        $merged = Merge-RepoEnabledPlugin $live $repo['enabledPlugins']
+        $merged = Merge-RepoEnabledPlugin $live $Repo['enabledPlugins']
         if ($merged.Count -gt 0) { $Portable['enabledPlugins'] = $merged }
+        Add-RepoMarketplaceSetting $Portable $Repo @($merged.Keys | Where-Object { -not $live.Contains($_) })
     }
     $livePermissions = $Portable['permissions']
-    $repoPermissions = $repo['permissions']
+    $repoPermissions = $Repo['permissions']
     if ($livePermissions -isnot [System.Collections.IDictionary] -or $repoPermissions -isnot [System.Collections.IDictionary]) { return }
     foreach ($key in @($livePermissions.Keys)) {
         if ($livePermissions[$key] -is [System.Collections.IList] -and $repoPermissions[$key] -is [System.Collections.IList]) {
@@ -81,15 +112,42 @@ function Merge-RepoSetting($Portable) {
     }
 }
 
+# The secret setting paths of the repo's meta file ($PreviousPaths) that stay recorded though this PC does not hold them
+# (it never set the value, so install.ps1 left the setting out): one goes when this PC has a plain value there, when it
+# points into a list (the position means another item after a change), or with a marketplace the export no longer keeps.
+# The object the repo copy holds without its value (statusLine without its command) goes back into $Portable: the part
+# install.ps1's Clear-IncompleteSetting takes out.
+function Restore-RepoSecretSetting($Portable, $Repo, [string[]]$PreviousPaths, [string[]]$LiveSecretPaths, [string[]]$KeptMarketplaces) {
+    foreach ($path in $PreviousPaths) {
+        $parts = @($path -split '\.')
+        if ($path -in $LiveSecretPaths -or @($parts -match '^\d+$').Count -gt 0 -or (Get-ConfigNode $Portable $parts).found) { continue }
+        if ($parts[0] -eq 'extraKnownMarketplaces' -and $parts.Count -gt 1 -and $parts[1] -notin $KeptMarketplaces) { continue }
+        $path
+        if ($parts.Count -lt 2 -or $Repo -isnot [System.Collections.IDictionary] -or -not $Repo.Contains($parts[0])) { continue }
+        if ($parts.Count -eq 2) {
+            if (-not $Portable.Contains($parts[0])) { $Portable[$parts[0]] = $Repo[$parts[0]] }
+            continue
+        }
+        $repoEntry = Get-ConfigNode $Repo $parts[0..1]
+        if (-not $repoEntry.found) { continue }
+        if (-not $Portable.Contains($parts[0])) { $Portable[$parts[0]] = [ordered]@{} }
+        $parent = $Portable[$parts[0]]
+        if ($parent -is [System.Collections.IDictionary] -and -not $parent.Contains($parts[1])) { $parent[$parts[1]] = $repoEntry.node }
+    }
+}
+
 # The settings.json text sync writes (secret-looking env values, other token values anywhere, per-PC keys left out,
-# paths as tokens), the env names and the dotted paths of the other values it left out; $null without a live
-# settings.json.
+# paths as tokens), the env names and the dotted paths of the other values it left out, and those the repo's meta file
+# records and this PC does not hold (keptNames, keptPaths: other PCs still need the reminder); $null without a live
+# settings.json or with an empty one.
 function Get-PortableSetting {
-    if (-not (Test-Path -LiteralPath $LiveSettingsPath)) { return $null }
-    $settings = Read-JsonFile $LiveSettingsPath
-    if ($settings -isnot [System.Collections.IDictionary]) { $settings = [ordered]@{} }
+    $settings = Read-LiveConfig $LiveSettingsPath
+    if ($null -eq $settings) { return $null }
+    $previousMeta = Read-RepoJson 'settings.meta.json'
     $secretNames = @()
+    $keptNames = @(Get-PreviousMetaList $previousMeta 'secretEnvKeys')
     if ($settings.Contains('env') -and $settings['env'] -is [System.Collections.IDictionary]) {
+        $keptNames = @($keptNames | Where-Object { -not $settings['env'].Contains($_) })
         $secretNames = @(Get-SecretName $settings['env'])
         foreach ($name in $secretNames + $PcDerivedEnvKeys) { $settings['env'].Remove($name) }
     }
@@ -98,32 +156,39 @@ function Get-PortableSetting {
     Clear-TokenValue -Node $settings -Path '' -Removed $secretPaths
     Clear-IncompleteListItem $settings @($secretPaths)
     $portable = ConvertTo-PortableNode $settings
-    Merge-RepoSetting $portable
+    $repo = Read-RepoJson 'settings.json'
+    $keptMarketplaces = @(Merge-RepoSetting $portable $repo)
+    $keptPaths = @(Restore-RepoSecretSetting -Portable $portable -Repo $repo -PreviousPaths (Get-PreviousMetaList $previousMeta 'secretSettingKeys') -LiveSecretPaths @($secretPaths) -KeptMarketplaces $keptMarketplaces)
     $text = (($portable | ConvertTo-Json -Depth 50) + "`n") -replace "`r`n", "`n"
-    return [ordered]@{ text = $text; secretNames = $secretNames; secretPaths = @($secretPaths | Sort-Object -Unique) }
+    return [ordered]@{ text = $text; secretNames = $secretNames; secretPaths = @($secretPaths | Sort-Object -Unique); keptNames = $keptNames; keptPaths = $keptPaths }
 }
 
-# The plugins.json text sync writes and the dotted paths of the values it left out (a marketplace whose address holds
-# a token goes whole, as a list item without its value does); $null when claude is not on PATH.
+# The plugins.json text sync writes (user-scope plugins only, the marketplaces' local folder paths left out), the dotted
+# paths of the values it left out (a marketplace whose address holds a token goes whole, as a list item without its value
+# does), and those the repo's meta file records for a marketplace this PC lacks and an exported plugin comes from
+# (keptPaths); $null when claude is not on PATH.
 function Get-PortablePlugin {
     if (-not (Get-Command claude -ErrorAction SilentlyContinue)) { return $null }
     $marketplaces = @(Invoke-ClaudeJson -Arguments @('plugin', 'marketplace', 'list', '--json') -Required)
     $plugins = @(Invoke-ClaudeJson -Arguments @('plugin', 'list', '--json') -Required)
     $portableMarketplaces = foreach ($marketplace in $marketplaces) {
         $entry = [ordered]@{}
-        foreach ($key in @('name', 'source', 'repo', 'url', 'path', 'ref')) { if ($marketplace.Contains($key)) { $entry[$key] = $marketplace[$key] } }
+        foreach ($key in @('name', 'source', 'repo', 'url', 'ref')) { if ($marketplace.Contains($key)) { $entry[$key] = $marketplace[$key] } }
         $entry
     }
     $portablePlugins = foreach ($plugin in $plugins) {
-        if ($plugin['id'] -match $PluginIdsNotPortable) { continue }
+        # the list holds every scope (docs/CLIENT-FACTS.md); a project or local install belongs to that project
+        if ($plugin['scope'] -ne 'user' -or $plugin['id'] -match $PluginIdsNotPortable) { continue }
         [ordered]@{ id = $plugin['id']; scope = $plugin['scope']; enabled = [bool]$plugin['enabled'] }
     }
     $portablePlugins = @($portablePlugins) + @(Get-UninstalledRepoPlugin @($portablePlugins | ForEach-Object { $_['id'] }))
     # by id (ordinal), so installed plugins and the ones kept from the repo copy do not trade places between PCs
     $pluginIds = [string[]]@($portablePlugins | ForEach-Object { $_['id'] })
     [Array]::Sort($pluginIds, $portablePlugins, [StringComparer]::Ordinal)
-    $document = [ordered]@{ marketplaces = @($portableMarketplaces); plugins = @($portablePlugins) }
-    $marketplaceNames = @($portableMarketplaces | ForEach-Object { $_['name'] })
+    $usedMarketplaces = Get-MarketplaceName $pluginIds
+    $exportedMarketplaces = Merge-RepoMarketplace @($portableMarketplaces) $usedMarketplaces
+    $document = [ordered]@{ marketplaces = $exportedMarketplaces; plugins = @($portablePlugins) }
+    $marketplaceNames = @($exportedMarketplaces | ForEach-Object { $_['name'] })
     $secretPaths = [System.Collections.Generic.List[string]]::new()
     Clear-TokenValue -Node $document -Path '' -Removed $secretPaths
     Clear-IncompleteListItem $document @($secretPaths)
@@ -131,15 +196,20 @@ function Get-PortablePlugin {
     $namedSecretPaths = foreach ($path in $secretPaths) {
         if ($path -match '^marketplaces\.(\d+)\.(.+)$') { "marketplaces.$($marketplaceNames[[int]$Matches[1]]).$($Matches[2])" } else { $path }
     }
+    $liveMarketplaces = @($marketplaces | ForEach-Object { $_['name'] })
+    $keptPaths = @(Get-PreviousMetaList (Read-RepoJson 'settings.meta.json') 'secretPluginKeys' |
+        Where-Object { $_ -match '^marketplaces\.(.+)\.[^.]+$' -and $Matches[1] -in $usedMarketplaces -and $Matches[1] -notin $liveMarketplaces })
+    # the url of a git marketplace can be a folder of this PC too
+    $document = ConvertTo-PortableNode $document
     $text = (($document | ConvertTo-Json -Depth 10) + "`n") -replace "`r`n", "`n"
     $summary = "$(@($document.marketplaces).Count) marketplace(s), $(@($document.plugins).Count) plugin(s), $($secretPaths.Count) secret value(s) left out"
-    return [ordered]@{ text = $text; summary = $summary; secretPaths = @($namedSecretPaths | Sort-Object -Unique) }
+    return [ordered]@{ text = $text; summary = $summary; secretPaths = @($namedSecretPaths | Sort-Object -Unique); keptPaths = $keptPaths }
 }
 
 function Get-ClientExport {
     $setting = Get-PortableSetting
     if ($setting) { ConvertTo-ExportRecord 'settings.json' $setting.text @($LiveSettingsPath) $true "settings.json exported ($($setting.secretNames.Count) secret env key(s) left out, $($setting.secretPaths.Count) other secret value(s) left out)" }
-    else { ConvertTo-ExportRecord 'settings.json' $null @() $false 'absent: settings.json' }
+    else { ConvertTo-ExportRecord 'settings.json' $null @() $false (Get-AbsentText $LiveSettingsPath) }
     $plugin = Get-PortablePlugin
     if ($plugin) { ConvertTo-ExportRecord 'plugins.json' $plugin.text $LivePluginStatePaths $true "plugins.json exported ($($plugin.summary))" }
     else { ConvertTo-ExportRecord 'plugins.json' $null @() $false 'skip: plugins.json (claude not on PATH)' }
@@ -147,10 +217,12 @@ function Get-ClientExport {
     if (-not $setting -and -not $plugin) { return }
     $previous = Read-RepoJson 'settings.meta.json'
     $meta = [ordered]@{
-        secretEnvKeys     = @(if ($setting) { $setting.secretNames } else { Get-PreviousMetaList $previous 'secretEnvKeys' })
-        secretSettingKeys = @(if ($setting) { $setting.secretPaths } else { Get-PreviousMetaList $previous 'secretSettingKeys' })
-        secretPluginKeys  = @(if ($plugin) { $plugin.secretPaths } else { Get-PreviousMetaList $previous 'secretPluginKeys' })
+        secretEnvKeys     = @(if ($setting) { $setting.secretNames + $setting.keptNames | Sort-Object -Unique } else { Get-PreviousMetaList $previous 'secretEnvKeys' })
+        secretSettingKeys = @(if ($setting) { $setting.secretPaths + $setting.keptPaths | Sort-Object -Unique } else { Get-PreviousMetaList $previous 'secretSettingKeys' })
+        secretPluginKeys  = @(if ($plugin) { $plugin.secretPaths + $plugin.keptPaths | Sort-Object -Unique } else { Get-PreviousMetaList $previous 'secretPluginKeys' })
         tokens            = [ordered]@{ $ForwardToken = 'config dir with forward slashes'; $BackslashToken = 'config dir with backslashes'; $HomeForwardToken = 'home dir with forward slashes'; $HomeBackslashToken = 'home dir with backslashes' }
     }
-    ConvertTo-ExportRecord 'settings.meta.json' (($meta | ConvertTo-Json -Depth 10) + "`n") @() $false ''
+    $kept = @(if ($setting) { $setting.keptNames; $setting.keptPaths }) + @(if ($plugin) { $plugin.keptPaths })
+    $keptText = if ($kept.Count -gt 0) { "settings.meta.json still names $($kept.Count) secret value(s) this PC does not hold, for the PCs that need them: $($kept -join ', '); delete a name there once no PC needs it" } else { '' }
+    ConvertTo-ExportRecord 'settings.meta.json' (($meta | ConvertTo-Json -Depth 10) + "`n") @() $false $keptText
 }

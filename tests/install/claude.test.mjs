@@ -322,13 +322,8 @@ test('install claude -SkipPlugins records the repo files as installed except plu
   assert.ok(!(path.join(filesFolder, 'plugins.json').toLowerCase() in recorded), 'plugins.json was not applied, so it is not recorded');
 });
 
-// Install-Plugin run on its own with a fake `claude` function: a marketplace whose address holds a token (named in
-// settings.meta.json secretPluginKeys) is a manual step and its plugins wait; the other marketplace is added.
-test('install claude names a private marketplace as a manual step and skips its plugins', { skip: noPwsh }, () => {
-  const treeDir = writeTree(path.join(scratchRoot, 'private-marketplace-tree'), {
-    'plugins.json': JSON.stringify({ marketplaces: [{ name: 'market', source: 'github', repo: 'owner/market' }], plugins: [] }),
-    'settings.meta.json': JSON.stringify({ secretPluginKeys: ['marketplaces.private.url'] }),
-  });
+// Install-Plugin run on its own (dry run, a fake `claude` function that lists nothing): its output lines and manual steps.
+function runPluginStep(treeDir, inventoryIds, chosenIds) {
   const script = [
     '$ErrorActionPreference = "Stop"',
     `. '${path.join(REPO_DIR, 'installer', 'common.ps1')}'`,
@@ -337,18 +332,42 @@ test('install claude names a private marketplace as a manual step and skips its 
     'function Invoke-ClaudeJson { @() }',
     '$DryRun = $true',
     `$ClientTree = '${treeDir}'`,
-    "$Inventory = [ordered]@{ plugins = @([ordered]@{ id = 'tool@private' }, [ordered]@{ id = 'other@market' }) }",
-    "$Selection = [ordered]@{ pluginIds = @('tool@private', 'other@market') }",
+    `$ConfigDir = '${path.join(scratchRoot, 'plugin-step', '.claude')}'`,
+    `$Inventory = [ordered]@{ plugins = @(${inventoryIds.map(id => `[ordered]@{ id = '${id}' }`).join(', ')}) }`,
+    `$Selection = [ordered]@{ pluginIds = @(${chosenIds.map(id => `'${id}'`).join(', ')}) }`,
     '$ManualSteps = [System.Collections.Generic.List[string]]::new()',
     '$Issues = [System.Collections.Generic.List[string]]::new()',
     '$script:InstalledPluginList = @()',
     '$lines = @(Install-Plugin)',
-    '[ordered]@{ lines = $lines; steps = @($ManualSteps) } | ConvertTo-Json -Depth 5 -Compress',
+    '[ordered]@{ lines = $lines; steps = @($ManualSteps); home = $HOME } | ConvertTo-Json -Depth 5 -Compress',
   ].join('\n');
   const result = spawnSync('pwsh', [...PWSH_ARGS, '-Command', script], { encoding: 'utf8', timeout: SCRIPT_TIMEOUT_MS });
   assert.equal(result.status, 0, result.stderr);
-  const { lines, steps } = JSON.parse(result.stdout);
+  return JSON.parse(result.stdout);
+}
+
+// A marketplace whose address holds a token (named in settings.meta.json secretPluginKeys) is a manual step and its
+// plugins wait; the other marketplace is added.
+test('install claude names a private marketplace as a manual step and skips its plugins', { skip: noPwsh }, () => {
+  const treeDir = writeTree(path.join(scratchRoot, 'private-marketplace-tree'), {
+    'plugins.json': JSON.stringify({ marketplaces: [{ name: 'market', source: 'github', repo: 'owner/market' }], plugins: [] }),
+    'settings.meta.json': JSON.stringify({ secretPluginKeys: ['marketplaces.private.url'] }),
+  });
+  const { lines, steps } = runPluginStep(treeDir, ['tool@private', 'other@market'], ['tool@private', 'other@market']);
   assert.deepEqual(steps.map(step => step.replace(/ \(.*$/, '')), ['add marketplace private by hand']);
   assert.ok(lines.includes('dry-run: claude plugin install other@market --scope user --json'), lines.join('\n'));
   assert.ok(!lines.some(line => line.includes('tool@private')), 'a plugin of the private marketplace waits');
+});
+
+// An older sync wrote every scope: a chosen plugin whose last or only entry is a project one was skipped without a line.
+test('install claude installs a chosen plugin that plugins.json also or only lists at project scope, and expands a home folder in a marketplace address', { skip: noPwsh }, () => {
+  const treeDir = writeTree(path.join(scratchRoot, 'project-scope-tree'), {
+    'plugins.json': JSON.stringify({
+      marketplaces: [{ name: 'market', source: 'git', url: '<HOME>/dev/market.git' }],
+      plugins: [{ id: 'both@market', scope: 'user', enabled: true }, { id: 'both@market', scope: 'project', enabled: true }, { id: 'only@market', scope: 'project', enabled: true }],
+    }),
+  });
+  const { lines, home } = runPluginStep(treeDir, ['both@market', 'only@market'], ['both@market', 'only@market']);
+  for (const id of ['both@market', 'only@market']) assert.ok(lines.includes(`dry-run: claude plugin install ${id} --scope user --json`), lines.join('\n'));
+  assert.ok(lines.includes(`dry-run: claude plugin marketplace add ${home.replace(/\\/g, '/')}/dev/market.git`), lines.join('\n'));
 });

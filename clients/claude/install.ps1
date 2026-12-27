@@ -360,7 +360,7 @@ function Get-PrivateMarketplaceName {
 function Install-Plugin {
     Write-Output '--- plugins'
     if (-not (Get-Command claude -ErrorAction SilentlyContinue)) { $ManualSteps.Add('install Claude Code, sign in (`claude`, then `/login`), then run install.ps1 -Clients claude again for the plugins'); return }
-    $pluginsDocument = Read-JsonFile (Join-Path $ClientTree 'plugins.json')
+    $pluginsDocument = ConvertFrom-PortableNode (Read-JsonFile (Join-Path $ClientTree 'plugins.json'))
     $wanted = if ($pluginsDocument) { $pluginsDocument } else { [ordered]@{ marketplaces = @(); plugins = @() } }
     $presentMarketplaces = @(@(Invoke-ClaudeJson @('plugin', 'marketplace', 'list', '--json')) | ForEach-Object { $_['name'] })
     # only the marketplaces a chosen plugin comes from
@@ -379,14 +379,14 @@ function Install-Plugin {
     # the inventory step already listed them (installer/apps.ps1); ask claude only when it did not
     $installedPlugins = if ($null -ne $script:InstalledPluginList) { $script:InstalledPluginList } else { Invoke-ClaudeJson @('plugin', 'list', '--json') }
     foreach ($plugin in @($installedPlugins)) { if ($plugin['scope'] -eq 'user') { $present[$plugin['id']] = [bool]$plugin['enabled'] } }
-    # plugins.json is what the source PC had installed; the inventory decides what is wanted and which stay disabled.
+    # plugins.json is what the source PC had installed; the inventory decides what is wanted and which stay disabled. An
+    # entry of another scope than user (older copies hold them) says nothing about this install.
     $listed = @{}
-    foreach ($plugin in @($wanted['plugins'])) { $listed[$plugin['id']] = $plugin }
+    foreach ($plugin in @($wanted['plugins'])) { if ($plugin['scope'] -eq 'user') { $listed[$plugin['id']] = $plugin } }
     $inventoryPlugins = @{}
     foreach ($plugin in @($Inventory['plugins'])) { $inventoryPlugins[$plugin['id']] = $plugin }
     foreach ($id in $Selection.pluginIds) {
         if ($id -match $PluginIdsNotPortable -or (Get-PluginMarketplace $id) -in $privateMarketplaces) { continue }
-        if ($listed.ContainsKey($id) -and $listed[$id]['scope'] -ne 'user') { continue }
         $entry = if ($inventoryPlugins.ContainsKey($id)) { $inventoryPlugins[$id] } else { $listed[$id] }
         $keepEnabled = -not ($entry.Contains('enabled') -and -not $entry['enabled'])
         if (-not $present.ContainsKey($id)) { Invoke-PluginCommand @('plugin', 'install', $id, '--scope', 'user', '--json') "install $id"; $present[$id] = $true }
