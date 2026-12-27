@@ -228,6 +228,9 @@ test('bareInterpreterOf finds an interpreter started bare (only interactive flag
   bare.push('ssh -B eth0 host', 'ssh -P tag host', 'ssh -oStrictHostKeyChecking=no host');
   // a later -t asks for a terminal again; -l and -o take T as their value
   bare.push('ssh -T -t host', 'ssh -Tt host', 'ssh -l T host', 'ssh -lT host', 'ssh -o T host');
+  // python's -I is no -i: without a script it still reads its input, whatever value -X or -W got; ruby -I takes a folder
+  bare.push('python -I', 'python -I -X utf8', 'python -Xutf8', 'python -W ignore', 'py -3 -I', 'python3.12 -I', 'ruby -I lib', 'ruby -Ilib',
+    'python -I -i x.py', 'bash -i', 'lua -i x.lua', 'PWSH -I', 'pwsh -NOEXIT -Command x', 'cmd /K');
   for (const command of bare) assert.ok(adapter.bareInterpreterOf(command), command);
   const chained = ['Set-Location tests; python', 'Set-Location tests\npython', 'Set-Location tests\r\npython\r\n', 'python;', 'git status && node',
     'git status || python -u', 'Set-Location tests{enter}python'.replace('{enter}', '\n'), 'echo "a;b"; ssh host'];
@@ -244,8 +247,29 @@ test('bareInterpreterOf finds an interpreter started bare (only interactive flag
     // owner's choice 2026-11-28: -T (no terminal, a login test) runs
     'ssh -T git@github.com', 'ssh -Tv host', 'ssh -vT -p 22 host',
     // RR-AD-03: an apostrophe inside a here-string opens no quote, and its lines are no commands
-    "$m = @'\nfix: don't break\nnode\n'@\ngit status"];
+    "$m = @'\nfix: don't break\nnode\n'@\ngit status",
+    // -I is python's isolated mode and ruby's load path, not -i
+    'python -I x.py', 'python -I -X utf8 "x.py" a', 'python -I -Xutf8 x.py', 'python -I -c "print(1)"', 'python -I -m json.tool x.json',
+    'py -3 -I x.py', 'python3 -W ignore x.py', 'ruby -I lib x.rb', 'ruby -Ilib x.rb'];
   for (const command of notBare) assert.equal(adapter.bareInterpreterOf(command), null, JSON.stringify(command));
+});
+
+// every command line of the rendered skills that runs a script, in a fenced block or as inline code
+function skillScriptCommands() {
+  const skillsDir = path.join(TREE_DIR, 'skills');
+  return fs.readdirSync(skillsDir, { recursive: true }).filter(name => name.endsWith('.md')).flatMap(name => {
+    const text = fs.readFileSync(path.join(skillsDir, name), 'utf8');
+    const fenced = [...text.matchAll(/^[ \t]*```[^\n]*\n([\s\S]*?)^[ \t]*```/gm)].flatMap(match => match[1].split('\n'));
+    const inline = [...text.matchAll(/(?<!`)`([^`\n]+)`(?!`)/g)].map(match => match[1]);
+    return [...fenced, ...inline].map(line => line.trim())
+      .filter(line => /^(?:python3?|py|node|ruby|bash|sh|pwsh|powershell)\s.*\S\.(?:py|mjs|js|rb|sh|ps1)\b/.test(line));
+  });
+}
+
+test('no command of the rendered skills that runs a script counts as an interpreter started bare', () => {
+  const commands = skillScriptCommands();
+  assert.ok(commands.some(command => command.startsWith('python -I ')), 'the skills hold a python -I command');
+  assert.deepEqual(commands.filter(command => adapter.bareInterpreterOf(command)), []);
 });
 
 test('a REPL started after a here-string that holds an apostrophe is still found (RR-AD-03)', () => {

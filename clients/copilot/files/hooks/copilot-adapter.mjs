@@ -121,12 +121,16 @@ const BARE_INTERPRETERS = new Set(['python', 'python3', 'py', 'node', 'deno', 'b
 // flags that leave a bare interpreter interactive
 const INTERACTIVE_FLAGS = new Set(['-i', '-q', '-noprofile', '-nop', '-nologo', '-nol', '-noexit', '-interactive', '--interactive', '-l',
   '-login', '--login', '/k', '/q', '-']);
-// python's own flags, case-sensitive (node's -e runs code, python's -E only ignores the environment)
-const INTERACTIVE_FLAGS_CASED = new Set(['-u', '-B', '-E']);
+// python's own flags, case-sensitive (node's -e runs code, python's -E only ignores the environment, -I only isolates)
+const INTERACTIVE_FLAGS_CASED = new Set(['-u', '-B', '-E', '-I']);
 // the py launcher's version flag: py -3, py -3.12
 const LAUNCHER_VERSION_FLAG = /^-\d(\.\d+)?$/;
-// flags that keep the interpreter reading input whatever else is on the command line
+// flags that keep the interpreter reading input whatever else is on the command line; only PowerShell reads them in any
+// letter case (python's -I and ruby's -I are other flags than -i)
 const KEEP_OPEN_FLAGS = new Set(['-i', '-noexit', '-interactive', '--interactive']);
+const ANY_CASE_FLAG_PROGRAMS = new Set(['pwsh', 'powershell']);
+// flags whose value (the next word, or glued to the flag) is no script: python's -X and -W, ruby's -I
+const VALUE_FLAGS = { python: /^-[XW]/, ruby: /^-I/ };
 // a remote or WSL shell with no command of its own: the flags that take a value, so the value is no command
 const REMOTE_VALUE_FLAGS = {
   // ssh flags are case-sensitive (-f goes to the background and takes no value, -F names a config file)
@@ -397,12 +401,15 @@ function bareStartOf(command) {
   if (ALWAYS_INTERACTIVE.has(program)) return programWord;
   if (REMOTE_VALUE_FLAGS[program]) return hasNoRemoteCommand(program, words) ? programWord : null;
   const flags = [];
+  const valueFlags = VALUE_FLAGS[program === 'py' || PYTHON_VERSIONED.test(program) ? 'python' : program];
   for (let index = 0; index < words.length; index += 1) {
     // -ExecutionPolicy <value> only sets a policy
     if (['-executionpolicy', '-ep'].includes(words[index].toLowerCase())) index += 1;
+    else if (valueFlags && valueFlags.test(words[index])) index += words[index].length === 2 ? 1 : 0;
     else flags.push(words[index]);
   }
-  if (flags.some(word => KEEP_OPEN_FLAGS.has(word.toLowerCase()))) return programWord;
+  const anyCase = ANY_CASE_FLAG_PROGRAMS.has(program);
+  if (flags.some(word => KEEP_OPEN_FLAGS.has(anyCase ? word.toLowerCase() : word))) return programWord;
   return flags.every(isInteractiveFlag) ? programWord : null;
 }
 
