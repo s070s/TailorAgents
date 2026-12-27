@@ -1491,3 +1491,14 @@ test('the npx commands of the reverse-engineering skills name a version, the sam
   }
   assert.deepEqual([...versions.keys()].sort(), ['@electron/asar', 'prettier']);
 });
+
+test('the Ghidra set-up starts with the toolkit item, and a download by hand names the same version (R4-SKREB-20)', () => {
+  const reference = fs.readFileSync(path.join(SKILLS_DIR, 're-native', 'references', 'ghidra-headless.md'), 'utf8');
+  const inventory = fs.readFileSync(path.join(SKILLS_DIR, 'fresh-pc-setup', 'inventory.json'), 'utf8');
+  const version = inventory.match(/"id": "ghidra",.*?"version": "([^"]+)"/)[1];
+  const toolkit = reference.indexOf('toolkit item `ghidra`');
+  const byHand = reference.indexOf('github.com/NationalSecurityAgency/ghidra/releases');
+  assert.ok(toolkit >= 0 && toolkit < byHand, 'the toolkit item comes first');
+  assert.ok(reference.includes(`version ${version}`), `names ${version}`);
+  assert.match(reference, /GHIDRA_INSTALL_DIR/);
+});
