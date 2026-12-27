@@ -29,17 +29,18 @@ $InventoryPath = Join-Path (Split-Path -Parent $PSScriptRoot) 'inventory.json'
 {{agents:fresh-pc-setup-setup-ps1-2}}
 $PcProfilePath = Join-Path $ConfigDir 'pc-profile.json'
 # winget exit codes that mean "nothing to do": already installed, no applicable update
-$WingetOkCodes = @(0, -1978335135, -1978335189)
+$WingetNothingToDoCodes = @(-1978335135, -1978335189)
 # 0x8A150109 INSTALL_REBOOT_REQUIRED_TO_FINISH: installed; Windows finishes it at the next restart
 $WingetRebootCode = -1978334967
 # --no-upgrade: a package already installed (Git, PowerShell) is left alone; upgrading it asks for admin and replaces
 # files in use. Upgrades are the user's call (winget upgrade).
 $WingetInstallArguments = @('install', '-e', '--no-upgrade', '--disable-interactivity', '--accept-package-agreements', '--accept-source-agreements')
-# A download that waits this many seconds for the next bytes is stalled and stops (it is retried); a slow one that
-# keeps moving goes on, however long it takes.
+# A download that waits this many seconds for the next bytes is stalled and stops (Save-WebFile tries it again); a slow
+# one that keeps moving goes on, however long it takes.
 $DownloadStallSeconds = 60
 $DownloadConnectSeconds = 30
 $DownloadRetries = 2
+$DownloadRetryWaitSeconds = 5
 # The release feeds that name each vendor's newest LTS and newest release; a feed that does not answer in time falls
 # back to the item's pinned package.
 $RuntimeFeedSeconds = 15
@@ -111,6 +112,16 @@ function Invoke-ChangeStep {
     param([string]$Description, [scriptblock]$Action)
     Invoke-Step $Description $Action
     if (-not $IsDryRun) { $script:ToolkitChanged = $true }
+}
+
+# One line for the plugins and MCP servers among the names given with -Only: they are in the inventory, but this script
+# installs tools only.
+function Write-NotInstalledHere {
+    param($Inventory, [string[]]$OnlyNames)
+    if (-not $OnlyNames) { return }
+    $otherNames = @(@($Inventory['plugins']) + @($Inventory['mcp']) | Where-Object { $null -ne $_ } | ForEach-Object { Get-PluginName $_['id'] })
+    $chosenNames = @(Resolve-InventoryName -Inventory $Inventory -Names $OnlyNames | Where-Object { $_ -in $otherNames })
+    if ($chosenNames.Count -gt 0) { Write-Output "not installed here: $($chosenNames -join ', '); plugins and MCP servers come with install.ps1" }
 }
 
 # Names the optional choice comes from: -Only, else the ones recorded for this PC, else none (essentials only).
@@ -223,12 +234,22 @@ function Get-InstalledWingetId {
     finally { Remove-Item -LiteralPath $exportPath -Force -ErrorAction SilentlyContinue }
 }
 
-# The mise tools of the global config as name -> requested version, from one `mise ls -g --json`; empty when mise gives none.
+# The mise tools of the global config as name -> requested version, from one `mise ls -g --json`; empty when mise gives
+# none (a config it cannot read), with mise's own reason in one line.
 function Get-InstalledMiseTool {
     $tools = @{}
     if (-not (Get-Command mise -ErrorAction SilentlyContinue)) { return $tools }
     $PSNativeCommandUseErrorActionPreference = $false
-    try { $listing = (mise ls -g --json 2>$null) -join "`n" | ConvertFrom-Json -AsHashtable -Depth 10 } catch { return $tools }
+    $output = @(mise ls -g --json 2>&1)
+    $errorLines, $jsonLines = $output.Where({ $_ -is [Management.Automation.ErrorRecord] }, 'Split')
+    # no output at all parses to $null without an error
+    try { $listing = $jsonLines -join "`n" | ConvertFrom-Json -AsHashtable -Depth 10 } catch { $listing = $null }
+    if ($listing -isnot [System.Collections.IDictionary]) {
+        $reason = ($errorLines -join ' ') -replace '\s+', ' '
+        $detail = if ($reason) { " ($($reason.Substring(0, [Math]::Min(300, $reason.Length))))" } else { '' }
+        Write-Information "mise gives no list of its tools$detail; every mise item is tried" -InformationAction Continue
+        return $tools
+    }
     foreach ($name in @($listing.Keys)) {
         foreach ($entry in @($listing[$name])) {
             if ($entry -is [System.Collections.IDictionary] -and $entry['installed']) { $tools[$name] = "$($entry['requested_version'])" }
@@ -237,13 +258,16 @@ function Get-InstalledMiseTool {
     return $tools
 }
 
+# A failed install counts as a change too (it can leave some behind); "nothing to do" does not.
 function Install-WingetPackage {
     param([string]$Id)
-    Invoke-ChangeStep "winget $($WingetInstallArguments -join ' ') $Id" {
+    Invoke-Step "winget $($WingetInstallArguments -join ' ') $Id" {
         $PSNativeCommandUseErrorActionPreference = $false
         $output = winget @WingetInstallArguments $Id
+        if ($LASTEXITCODE -in $WingetNothingToDoCodes) { return }
+        $script:ToolkitChanged = $true
         if ($LASTEXITCODE -eq $WingetRebootCode) { Write-Output "note: restart Windows to finish installing $Id"; return }
-        if ($LASTEXITCODE -notin $WingetOkCodes) {
+        if ($LASTEXITCODE -ne 0) {
             # winget's own text says why (no such package, no network); the last line that has any
             $lastLine = @($output | ForEach-Object { "$_".Trim() } | Where-Object { $_ -and $_ -notmatch '^[-\\|/ ]+$' }) | Select-Object -Last 1
             $detail = if ($lastLine) { ": $($lastLine.Substring(0, [Math]::Min(200, $lastLine.Length)))" } else { '' }
@@ -296,6 +320,23 @@ function Install-MiseTool {
     Invoke-ChangeStep "mise use -g $Tool" { mise use -g $Tool }
 }
 
+# Downloads a file, from zero again after a failure: Invoke-WebRequest's own -MaximumRetryCount covers HTTP error answers,
+# not a download that stalls half-way.
+function Save-WebFile {
+    param([string]$Uri, [string]$Path)
+    for ($retriesLeft = $DownloadRetries; ; $retriesLeft--) {
+        try {
+            Invoke-WebRequest -Uri $Uri -OutFile $Path -ConnectionTimeoutSeconds $DownloadConnectSeconds -OperationTimeoutSeconds $DownloadStallSeconds
+            return
+        }
+        catch {
+            if ($retriesLeft -le 0) { throw }
+            Write-Information "the download stopped ($($_.Exception.Message)); trying again" -InformationAction Continue
+            Start-Sleep -Seconds $DownloadRetryWaitSeconds
+        }
+    }
+}
+
 # release-zip item: a pinned release zip, its SHA-256 checked, unpacked to %LOCALAPPDATA%\Programs\<id>\<folder> (outside
 # any repo); the user variable named by the item points at that folder. A folder already there is kept (same version).
 function Install-ReleaseZip {
@@ -308,7 +349,7 @@ function Install-ReleaseZip {
             $zipPath = Join-Path ([IO.Path]::GetTempPath()) "$($Tool['id'])-$($Tool['version']).zip"
             $stagingDir = Join-Path $programsRoot '.staging'
             try {
-                Invoke-WebRequest -Uri $Tool['url'] -OutFile $zipPath -ConnectionTimeoutSeconds $DownloadConnectSeconds -OperationTimeoutSeconds $DownloadStallSeconds -MaximumRetryCount $DownloadRetries -RetryIntervalSec 5
+                Save-WebFile -Uri $Tool['url'] -Path $zipPath
                 $actualHash = (Get-FileHash -LiteralPath $zipPath -Algorithm SHA256).Hash
                 if ($actualHash -ne $Tool['sha256']) { throw "SHA-256 mismatch: expected $($Tool['sha256']), got $actualHash" }
                 if (Test-Path -LiteralPath $stagingDir) { Remove-Item -LiteralPath $stagingDir -Recurse -Force }
@@ -434,19 +475,24 @@ function Install-WingetTool {
 }
 
 # Installs the mise items that are not in mise's global config yet (at the pinned version when the item pins one), then
-# reshims when something was installed.
+# reshims when something was installed. It runs in the home folder: mise reads the config of the folder it runs in, and
+# every call fails in a project whose mise.toml it does not trust yet.
 function Install-MiseToolList {
     param([object[]]$Tools)
-    $installedTools = if ($IsDryRun) { @{} } else { Get-InstalledMiseTool }
-    $installedAny = $false
-    foreach ($tool in $Tools) {
-        $toolName = Get-MiseToolName $tool['package']
-        $requestedVersion = if ($tool['package'].Length -gt $toolName.Length) { $tool['package'].Substring($toolName.Length + 1) } else { '' }
-        if ($installedTools.ContainsKey($toolName) -and (-not $requestedVersion -or $installedTools[$toolName] -eq $requestedVersion)) { continue }
-        Install-MiseTool $tool['package']
-        $installedAny = $true
+    Push-Location -LiteralPath $HOME
+    try {
+        $installedTools = if ($IsDryRun) { @{} } else { Get-InstalledMiseTool }
+        $installedAny = $false
+        foreach ($tool in $Tools) {
+            $toolName = Get-MiseToolName $tool['package']
+            $requestedVersion = if ($tool['package'].Length -gt $toolName.Length) { $tool['package'].Substring($toolName.Length + 1) } else { '' }
+            if ($installedTools.ContainsKey($toolName) -and (-not $requestedVersion -or $installedTools[$toolName] -eq $requestedVersion)) { continue }
+            Install-MiseTool $tool['package']
+            $installedAny = $true
+        }
+        if ($IsDryRun -or $installedAny) { Invoke-Step 'mise reshim' { mise reshim } }
     }
-    if ($IsDryRun -or $installedAny) { Invoke-Step 'mise reshim' { mise reshim } }
+    finally { Pop-Location }
 }
 
 function Initialize-Git {
@@ -470,6 +516,8 @@ $selectedIds = @($selected | ForEach-Object { $_['id'] })
 $notInstallable = @($selected | Where-Object { -not (Test-InstallableItem $_) })
 Write-Output "tools: $(@($selected | Where-Object { Test-InstallableItem $_ } | ForEach-Object { $_['id'] }) -join ', ')"
 Write-ReferenceItem $notInstallable
+Write-NotInstalledHere $inventory $Only
+if ($IsDryRun) { Write-Output 'a dry run does not check which winget and mise tools are already installed; the real run skips those' }
 Resolve-SelectedRuntime $selected (Get-RuntimeLine $RuntimeVersion)
 
 Install-WingetTool @($selected | Where-Object { $_['kind'] -eq 'winget' })

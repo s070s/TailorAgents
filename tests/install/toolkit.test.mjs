@@ -603,6 +603,37 @@ test('toolkit: a failed winget install reports the last line of winget\'s own te
   assert.match(output, /^changed=True$/m);
 });
 
+test('toolkit: a winget install with nothing to do is no toolkit change; an install, one that needs a restart and a failed one are', { skip: noPwsh }, () => {
+  const { status, output } = runSetupHarness('claude', 'winget-changed', [
+    'function winget { $global:LASTEXITCODE = $script:StubExit }',
+    'foreach ($code in @(-1978335135, -1978335189, 0, -1978334967, 1)) {',
+    '  $ToolkitChanged = $false; $script:StubExit = $code; Install-WingetPackage "Pkg.$code"; "changed after ${code}: $ToolkitChanged"',
+    '}',
+  ]);
+  assert.equal(status, 0, output);
+  const changed = Object.fromEntries([...output.matchAll(/^changed after (-?\d+): (\w+)/gm)].map(match => [match[1], match[2]]));
+  assert.deepEqual(changed, { '-1978335135': 'False', '-1978335189': 'False', 0: 'True', '-1978334967': 'True', 1: 'True' }, output);
+});
+
+test('toolkit: a mise that gives no tool list is named with its reason, every item is still tried, and mise runs in the home folder', { skip: noPwsh }, () => {
+  const { status, output, calls } = setupRun('mise-no-list', [
+    "$project = New-Item -ItemType Directory -Force (Join-Path $env:TEMP 'project'); Set-Location -LiteralPath $project",
+    "Install-MiseToolList @(@{ package = 'node@lts' }, @{ package = 'npm:fresh' })",
+    '"home=$HOME"', '"back=$((Get-Location).Path -eq $project.FullName)"',
+  ], {
+    fakes: layout => writeFakeProgram(layout, 'mise', [
+      'echo mise %* >> "%FAKE_LOG%"', '>> "%FAKE_LOG%" echo folder %CD%', 'if /i not "%1"=="ls" exit /b 0',
+      'echo mise ERROR Config files in mise.toml are not trusted. 1>&2', 'exit /b 1',
+    ]),
+  });
+  assert.equal(status, 0, output);
+  assert.match(output, /^mise gives no list of its tools \(mise ERROR Config files in mise\.toml are not trusted\. ?\); every mise item is tried/m);
+  assert.deepEqual(calls.filter(call => call.startsWith('mise ')).map(call => call.trim()), ['mise ls -g --json', 'mise use -g node@lts', 'mise use -g npm:fresh', 'mise reshim']);
+  const home = output.match(/^home=(.*?)\r?$/m)[1].toLowerCase();
+  for (const call of calls.filter(text => text.startsWith('folder '))) assert.equal(call.slice('folder '.length).trim().toLowerCase(), home);
+  assert.match(output, /^back=True/m, 'the caller\'s folder is set again');
+});
+
 test('toolkit: mise items already in the global config (at the pinned version) start no mise use', { skip: noPwsh }, () => {
   const listing = '{"node":[{"installed":true,"requested_version":"lts"}],"npm:old":[{"installed":true,"requested_version":"latest"}],"npm:pinned":[{"installed":true,"requested_version":"1.0.0"}]}';
   const fakeMise = layout => writeFakeProgram(layout, 'mise', ['echo mise %* >> "%FAKE_LOG%"', `if /i "%1"=="ls" echo ${listing}`]);
@@ -646,21 +677,49 @@ test('toolkit: the delta pager is set only when delta is installed', { skip: noP
   }
 });
 
-test('toolkit: a stalled download stops after the stall time and is a failed step, not a hang', { skip: noPwsh }, async () => {
-  const server = http.createServer((request, response) => { response.writeHead(200, { 'Content-Length': '1000000' }); response.write('x'); });
-  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-  const layout = newHome(scratchRoot, 'stalled-download');
-  const script = setupHarness('claude', layout.home, [
-    '$IsDryRun = $false', '$DownloadStallSeconds = 2', '$DownloadRetries = 0',
-    `Install-ReleaseZip @{ id = 'stalltest'; version = '1'; url = 'http://127.0.0.1:${server.address().port}/x.zip'; sha256 = '00'; folder = 'x'; environmentVariable = 'AGENTS_STALLTEST_DIR' } 'Process'`,
-    '$Failures | ForEach-Object { "failure: $_" }',
-  ]);
-  const startedAt = Date.now();
-  const child = spawn('pwsh', [...PWSH_ARGS, '-Command', script], { env: scratchEnv(layout), stdio: ['ignore', 'pipe', 'pipe'] });
+// Runs the harness without blocking, so a server of this process can answer it.
+async function runHarnessAsync(layout, statements) {
+  const child = spawn('pwsh', [...PWSH_ARGS, '-Command', setupHarness('claude', layout.home, statements)], { env: scratchEnv(layout), stdio: ['ignore', 'pipe', 'pipe'] });
   let output = '';
   child.stdout.on('data', chunk => { output += chunk; });
   child.stderr.on('data', chunk => { output += chunk; });
   const status = await new Promise(resolve => child.on('close', resolve));
+  return { status, output };
+}
+
+test('toolkit: a download that stalls once is started again and arrives whole', { skip: noPwsh }, async () => {
+  const body = Buffer.alloc(200000, 'a');
+  let requests = 0;
+  const server = http.createServer((request, response) => {
+    requests++;
+    response.writeHead(200, { 'Content-Length': String(body.length) });
+    if (requests === 1) response.write('b'.repeat(1000)); else response.end(body);
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const layout = newHome(scratchRoot, 'stalled-once');
+  const target = path.join(layout.home, 'x.zip');
+  const { status, output } = await runHarnessAsync(layout, [
+    '$DownloadStallSeconds = 2', '$DownloadRetryWaitSeconds = 0',
+    `Save-WebFile -Uri 'http://127.0.0.1:${server.address().port}/x.zip' -Path ${quotePwsh(target)}`,
+  ]);
+  server.closeAllConnections();
+  await new Promise(resolve => server.close(resolve));
+  assert.equal(status, 0, output);
+  assert.equal(requests, 2, output);
+  assert.match(output, /^the download stopped \(.*\); trying again/m);
+  assert.ok(fs.readFileSync(target).equals(Buffer.alloc(body.length, 'a')), 'the second try wrote the whole file');
+});
+
+test('toolkit: a stalled download stops after the stall time and is a failed step, not a hang', { skip: noPwsh }, async () => {
+  const server = http.createServer((request, response) => { response.writeHead(200, { 'Content-Length': '1000000' }); response.write('x'); });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const layout = newHome(scratchRoot, 'stalled-download');
+  const startedAt = Date.now();
+  const { status, output } = await runHarnessAsync(layout, [
+    '$IsDryRun = $false', '$DownloadStallSeconds = 2', '$DownloadRetries = 0',
+    `Install-ReleaseZip @{ id = 'stalltest'; version = '1'; url = 'http://127.0.0.1:${server.address().port}/x.zip'; sha256 = '00'; folder = 'x'; environmentVariable = 'AGENTS_STALLTEST_DIR' } 'Process'`,
+    '$Failures | ForEach-Object { "failure: $_" }',
+  ]);
   server.closeAllConnections();
   await new Promise(resolve => server.close(resolve));
   assert.equal(status, 0, output);
@@ -775,6 +834,25 @@ test('toolkit: setup.ps1 -DryRun of a group with a member left out lists the oth
   const tools = listedTools(result.output);
   assert.ok(tools.includes('fzf') && tools.includes('delta'), result.output);
   assert.ok(!tools.includes('bat'), result.output);
+});
+
+test('toolkit: setup.ps1 -Only names the plugins and MCP servers it does not install, and a dry run says that it checks no installed tool', { skip: noPwsh }, () => {
+  for (const [client, name, ids] of [['claude', 'claude-web', /not installed here: .*\bfrontend-design\b.*; plugins and MCP servers come with install\.ps1/], ['opencode', 'microsoft-docs', /not installed here: microsoft-docs; plugins and MCP servers come with install\.ps1/]]) {
+    const layout = newHome(scratchRoot, `only-plugins-${client}`);
+    const configDir = configDirOf(layout, client);
+    fs.mkdirSync(configDir, { recursive: true });
+    const runSetup = extraArgs => runPwsh(['-File', path.join(renders[client], 'scripts', 'setup.ps1'), '-DryRun', ...extraArgs], scratchEnv(layout));
+    const named = runSetup(['-Only', name]);
+    assert.equal(named.status, 0, named.output);
+    assert.match(named.output, ids);
+    assert.match(named.output, /a dry run does not check which winget and mise tools are already installed/);
+    // the recorded choice holds plugin and MCP names as well: they came with install.ps1
+    fs.writeFileSync(path.join(configDir, 'pc-profile.json'), JSON.stringify({ selection: { chosen: [name], optional: [name] } }));
+    for (const quiet of [runSetup([]), runSetup(['-Only', 'hyperfine'])]) {
+      assert.equal(quiet.status, 0, quiet.output);
+      assert.doesNotMatch(quiet.output, /not installed here/);
+    }
+  }
 });
 
 test('toolkit: install.ps1\'s menu keeps the PC\'s last choice on Enter, and says what it ignores', { skip: noPwsh }, () => {
