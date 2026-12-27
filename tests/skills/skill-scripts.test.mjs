@@ -376,6 +376,31 @@ describeEachClient(ALL_CLIENTS, target => {
     }
   });
 
+  const auditScript = (script, ...args) => run(process.execPath, [path.join(QUALITY_AUDIT_SCRIPTS, script), ...args], { env: { ...process.env, TEMP: scratchDir, TMP: scratchDir } });
+
+  claudeRenderTest('compare-sheet shows a page below the first screen, down to --max-height', async (t) => {
+    const root = makeFolder('sheet-site');
+    fs.writeFileSync(path.join(root, 'long.html'), plainPage('<div style="height:900px;background:#c00"></div><div style="height:900px;background:#0c0"></div>'));
+    const server = await startServeStatic(root);
+    try {
+      const sheetHeight = (...extra) => {
+        const out = path.join(root, 'sheet.png');
+        const result = auditScript('compare-sheet.mjs', '--item', `Now=${server.base}/long`, '--item', `Proposal=${server.base}/long`, '--out', out, ...extra);
+        if (noBrowserHere(result)) return null;
+        assert.equal(result.status, 0, result.stdout + result.stderr);
+        return fs.readFileSync(out).readUInt32BE(20); // the height in the PNG header
+      };
+      const whole = sheetHeight();
+      if (whole === null) return t.skip('no playwright-core or Chrome here');
+      // Shown 520 px wide, a page of 1280 x 1800 is 731 px high and one screen of it 366 px.
+      assert.ok(whole > 731 && whole < 900, `the sheet is ${whole} px high`);
+      const cut = sheetHeight('--max-height', '1300');
+      assert.ok(cut > 528 && cut < 700, `with --max-height 1300 the sheet is ${cut} px high`);
+    } finally {
+      server.stop();
+    }
+  });
+
   // R4-SKWEB-01: each of these changes used to print "same"; the clean page holds what must not differ between two hosts.
   test('page-compare reports changed links, backgrounds, ::before, opacity, srcset, borders, heights, pictures and scroll-in text, and keeps an equal page equal', async (t) => {
     const picture = (color) => `<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"><rect width="40" height="40" fill="${color}"/></svg>`;

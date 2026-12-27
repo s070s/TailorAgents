@@ -32,7 +32,8 @@ try {
       const answer = await visit(page, item.target);
       if (!answer.ok) { console.error(`FAIL: ${item.target} did not load (${answer.status || answer.error})`); await browser.close(); process.exit(1); }
       const pageHeight = await page.evaluate(() => document.documentElement.scrollHeight);
-      picture = await page.screenshot({ clip: { x: 0, y: 0, width, height: Math.min(pageHeight, maxHeight) } });
+      // Without fullPage the clip ends at the bottom of the viewport.
+      picture = await page.screenshot({ fullPage: true, clip: { x: 0, y: 0, width, height: Math.min(pageHeight, maxHeight) } });
       await context.close();
     } else {
       picture = readFileSync(item.target); mime = MIME[extname(item.target).toLowerCase()];
