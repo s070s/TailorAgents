@@ -240,6 +240,16 @@ function pidFromLockName(name) {
   return match ? Number(match[1]) : null;
 }
 
+// Removes a lock. A refused removal (an antivirus scan or a reader holds the file) never ends a run or replaces its
+// result: a lock whose job has ended counts for nothing, and the next check or run tries again.
+function removeLock(lockPath) {
+  try {
+    fs.rmSync(lockPath, { force: true });
+  } catch {
+    // left for the next check
+  }
+}
+
 // this run's own lock as written, for a check while the file cannot be read or has gone
 let ownLock = null;
 
@@ -294,10 +304,10 @@ function liveLocks(processes) {
   const details = ownerDetails(ownerPids, processes);
   for (const { lockPath, lock } of others) {
     if (lockHolds(lock, details)) locks.push(lock);
-    else fs.rmSync(lockPath, { force: true });
+    else removeLock(lockPath);
   }
   for (const { lockPath, ownerPid } of [...unreadable, ...temporaries]) {
-    if (!lockHolds({ ownerPid }, details)) fs.rmSync(lockPath, { force: true });
+    if (!lockHolds({ ownerPid }, details)) removeLock(lockPath);
   }
   return sortedLocks(locks);
 }
@@ -801,24 +811,33 @@ function withDurationsLock(action) {
     } catch (error) {
       if (error.code !== 'EEXIST') break;
       const age = Date.now() - (fs.statSync(lockPath, { throwIfNoEntry: false })?.mtimeMs ?? Date.now());
-      if (age > DURATIONS_LOCK_STALE_MS) fs.rmSync(lockPath, { force: true });
+      if (age > DURATIONS_LOCK_STALE_MS) removeLock(lockPath);
       else pauseMs(DURATIONS_LOCK_RETRY_MS);
     }
   }
   try {
     action();
   } finally {
-    if (held) fs.rmSync(lockPath, { force: true });
+    if (held) removeLock(lockPath);
   }
 }
 
-// One line per run: the program and a short hash tell repeated runs of one command apart without storing it.
+// One line per run: the program and a short hash tell repeated runs of one command apart without storing it. A lost
+// line only costs a later estimate: the job's own result stands.
 function recordDuration(command, seconds, code) {
   const entry = { at: new Date().toISOString(), program: firstWordOf(command), commandHash: commandHash(command), seconds, exitCode: code };
-  withDurationsLock(() => {
-    fs.appendFileSync(DURATIONS_FILE, JSON.stringify(entry) + '\n');
-    trimDurations();
-  });
+  try {
+    withDurationsLock(() => {
+      fs.appendFileSync(DURATIONS_FILE, JSON.stringify(entry) + '\n');
+      try {
+        trimDurations();
+      } catch {
+        // the line is recorded; the next run trims
+      }
+    });
+  } catch (error) {
+    console.log(`heavy: duration not recorded (${error.code || error.message})`);
+  }
 }
 
 // GIT_OPTIONAL_LOCKS=0: git status must not take index.lock, which would make another session's commit fail.
@@ -923,7 +942,7 @@ async function main() {
   // slot before exiting
   const leave = exitCode => {
     stopJob(job);
-    fs.rmSync(lockPath, { force: true });
+    removeLock(lockPath);
     // the log's queued writes need the event loop: end the stream first, but never hang on it
     if (!jobLog) process.exit(exitCode);
     setTimeout(() => process.exit(exitCode), LOG_END_WAIT_MS).unref();
@@ -981,7 +1000,7 @@ async function main() {
     if (printedTail.length > 0) console.log(printedTail.join('\n'));
     return result.code;
   } finally {
-    fs.rmSync(lockPath, { force: true });
+    removeLock(lockPath);
   }
 }
 

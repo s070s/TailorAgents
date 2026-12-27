@@ -78,6 +78,14 @@ describeEachClient(ALL_CLIENTS, target => {
     return path.join(tempDir, target.tempName, 'heavy');
   }
 
+  // A temp folder of its own (as extra for runHeavy), for a test whose locks, durations or stored passes must not meet
+  // those of the other tests.
+  function ownTemp(name) {
+    const folder = path.join(testDir, `tmp-${name}`);
+    fs.mkdirSync(path.join(folder, target.tempName), { recursive: true });
+    return { TEMP: folder, TMP: folder };
+  }
+
   test('heavy: passes the exit code through and prints only the tail', () => {
     writeProfile({ heavySlots: 1, freeRamFloorGb: 0 });
     const result = runHeavy(['--', 'for i in $(seq 1 30); do echo line$i; done; exit 3']);
@@ -208,6 +216,34 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.equal(result.status, 0, result.stdout + result.stderr);
     assert.ok(!fs.existsSync(durationsLock), 'the stale durations lock should be removed');
     assert.equal(JSON.parse(fs.readFileSync(durationsPath, 'utf8').trim().split('\n').at(-1)).program, 'echo');
+  });
+
+  // R4-SCHEAVY-01: a folder where heavy.mjs expects its own file makes every write to it and every removal of it fail, as
+  // an antivirus scan or a reader that holds the file can
+  fullTest('heavy: a refused write of the duration record or removal of a lock never replaces the result of the job', () => {
+    writeProfile({ heavySlots: 1, freeRamFloorGb: 0 });
+    const extra = ownTemp('refused-writes');
+    const agentTemp = path.join(extra.TEMP, target.tempName);
+    fs.mkdirSync(path.join(agentTemp, 'durations.jsonl'));
+    for (const code of [0, 3]) {
+      const result = runHeavy(['--', `echo suite-tail-line; exit ${code}`], extra);
+      assert.equal(result.status, code, result.stdout + result.stderr);
+      assert.match(result.stdout, /heavy: duration not recorded \(E[A-Z]+\)/);
+      assert.match(result.stdout, new RegExp(`heavy: exit ${code} after .* \\| log .+\\.log`));
+      assert.match(result.stdout, /suite-tail-line/);
+    }
+    // the job turns the lock of its own heavy.mjs into a folder
+    const locks = path.join(agentTemp, 'heavy');
+    const ownLock = runHeavy(['--', `for f in '${locks.split(path.sep).join('/')}'/*.lock; do rm "$f"; mkdir "$f"; done; echo suite-tail-line; exit 3`], extra);
+    assert.equal(ownLock.status, 3, ownLock.stdout + ownLock.stderr);
+    assert.match(ownLock.stdout, /suite-tail-line/);
+    assert.equal(fs.readdirSync(locks).length, 1, 'the job did replace the lock');
+    // a stale lock, whose PID the process list shows as another program, that cannot be removed
+    fs.rmSync(locks, { recursive: true });
+    fs.mkdirSync(path.join(locks, `${DEAD_PID}.lock`), { recursive: true });
+    const otherProgram = writeProcessList('stale-lock-refused', [{ i: DEAD_PID, pp: 4, n: 'cmd.exe', c: '', t: Date.now() - HOUR_MS }]);
+    const staleLock = runHeavy(['--', 'echo ran'], { ...extra, HEAVY_PROCESS_LIST_FILE: otherProgram });
+    assert.equal(staleLock.status, 0, staleLock.stdout + staleLock.stderr);
   });
 
   // A job command that holds its slot until the test creates releasePath (never a fixed sleep: on a slow PC the second
