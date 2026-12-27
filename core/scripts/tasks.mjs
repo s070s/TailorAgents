@@ -137,19 +137,17 @@ const ROW_FIELD_HINTS = {
 };
 // Requirement IDs of REQUIREMENTS.md (skill project-requirements): functional, non-functional, business rule, edge case.
 const REQUIREMENTS_FILE = "REQUIREMENTS.md";
+const NO_REQUIREMENT_ROWS = `${REQUIREMENTS_FILE}: no requirement rows found`;
 const REQUIREMENT_ID = /^(FR|NFR|BR|EC)-\d+$/;
 // The mark of a task-local requirement ID (FR-L001): a plain-text requirement of one task, not a REQUIREMENTS.md row.
 const LOCAL_ID_MARK = "L";
-// A REQUIREMENTS.md table row: its first cell (an ID, optionally bold) and whether a later cell starts with "dropped:".
-const REQUIREMENT_ROW = /^\|\s*\**([A-Z]+-\d+)\**\s*\|/;
-const DROPPED_CELL = /\|\s*dropped:/i;
 const DROPPED_NOTE = /^\s*dropped:/i;
 const REQUIREMENT_ID_IN_TEXT = /\b(?:FR|NFR|BR|EC)-\d+\b/g;
 // What the `requirements` command checks (skill project-requirements): the verification methods it allows, and
 // which table is which by its columns.
 const VERIFICATION_METHODS = ["unit_test", "integration_test", "e2e_test", "benchmark", "security_scan", "source_inspection", "manual_verification"];
 const WELL_FORMED_ID = /^(FR|NFR|BR|EC)-\d{3,}$/;
-const DROPPED_VERIFICATION = /^dropped:/i;
+const DROPPED_CELL = /^dropped:/i;
 const FUNCTIONAL_ID = /\bFR-\d+\b/g;
 const HAS_DIGIT = /\d/;
 
@@ -1820,16 +1818,18 @@ function commandCheck(paths) {
 
 // ---------- coverage ----------
 
-// The live requirement IDs of REQUIREMENTS.md: the first cell of each table row; rows marked "dropped:" do not count.
+// The requirement IDs of REQUIREMENTS.md, whatever the columns of their table: the first cell of each table row. A row
+// with a cell that starts with "dropped:" is not live; hasRows tells a file of dropped rows from one without any ID.
 function requirementIdsOf(markdown) {
-  const ids = new Set();
+  const live = new Set();
+  let hasRows = false;
   for (const line of markdown.split(/\r?\n/)) {
-    const firstCell = line.match(REQUIREMENT_ROW);
-    if (!firstCell || !REQUIREMENT_ID.test(firstCell[1])) continue;
-    if (DROPPED_CELL.test(line)) continue;
-    ids.add(firstCell[1]);
+    const [id, ...cells] = tableCellsOf(line) ?? [];
+    if (!REQUIREMENT_ID.test(id ?? "")) continue;
+    hasRows = true;
+    if (!cells.some((cell) => DROPPED_CELL.test(cell))) live.add(id);
   }
-  return ids;
+  return { live, hasRows };
 }
 
 // Every requirement ID a task names: its requirement lists, its acceptance criteria's requirement_ids, and IDs cited
@@ -1853,10 +1853,10 @@ function referencedIdsOf(task) {
 function commandCoverage(paths) {
   const requirementsPath = path.join(paths.dir, REQUIREMENTS_FILE);
   if (!fs.existsSync(requirementsPath)) fail(`${REQUIREMENTS_FILE} not found in ${paths.dir} (skill project-requirements)`);
-  const required = requirementIdsOf(fs.readFileSync(requirementsPath, "utf8"));
+  const { live: required, hasRows } = requirementIdsOf(fs.readFileSync(requirementsPath, "utf8"));
   const entries = loadTaskEntries(paths.tasks);
   const covered = new Set();
-  const problems = [];
+  const problems = hasRows ? [] : [NO_REQUIREMENT_ROWS];
   for (const entry of entries) {
     // A dropped task (`drop`, or older ones marked `set <id> done --note "dropped: <reason>"`) covers nothing.
     if (entry.data.tracking?.status === DROPPED_STATUS) continue;
@@ -1886,6 +1886,14 @@ function splitTableRow(line) {
   return cells.map((cell) => cell.replaceAll("\\|", "|").trim());
 }
 
+// The cells of a table row without bold and code marks, for `requirements` and `coverage` alike; null for a line that is
+// no row or the line under a header.
+function tableCellsOf(rawLine) {
+  const line = rawLine.trim();
+  if (!line.startsWith("|") || TABLE_SEPARATOR_ROW.test(line)) return null;
+  return splitTableRow(line).map((cell) => cell.replace(/[*`]/g, "").trim());
+}
+
 // Which requirement table a header belongs to, by its columns (skill project-requirements); null for the
 // assumption and open-question tables.
 function tableKind(columns) {
@@ -1901,18 +1909,17 @@ function requirementRowsOf(markdown) {
   const rows = [];
   let columns = null;
   markdown.split(/\r?\n/).forEach((rawLine, index) => {
-    const line = rawLine.trim();
-    if (!line.startsWith("|")) columns = null;
-    if (!line.startsWith("|") || TABLE_SEPARATOR_ROW.test(line)) return;
-    const cells = splitTableRow(line);
-    const id = cells[0].replace(/[*`]/g, "");
+    if (!rawLine.trim().startsWith("|")) columns = null;
+    const cells = tableCellsOf(rawLine);
+    if (!cells) return;
+    const [id] = cells;
     if (id.toLowerCase() === "id") {
       columns = cells.map((cell) => cell.toLowerCase());
       return;
     }
     const kind = columns ? tableKind(columns) : null;
     if (!kind) return;
-    const byColumn = Object.fromEntries(columns.map((name, position) => [name, (cells[position] ?? "").replace(/`/g, "")]));
+    const byColumn = Object.fromEntries(columns.map((name, position) => [name, cells[position] ?? ""]));
     rows.push({ line: index + 1, kind, id, cells: byColumn });
   });
   return rows;
@@ -1931,7 +1938,7 @@ function requirementRowProblems(row, functionalIds) {
   if (!WELL_FORMED_ID.test(row.id) || !row.id.startsWith(`${row.kind}-`)) problems.push(`${label} is not a well-formed ${row.kind}-### ID`);
   if ("source" in row.cells && row.cells.source === "") problems.push(`${label} has no source`);
   // A dropped row keeps its ID and source; what it no longer promises is not checked.
-  if (DROPPED_VERIFICATION.test(row.cells.verification ?? "")) return problems;
+  if (DROPPED_CELL.test(row.cells.verification ?? "")) return problems;
   const verification = verificationProblem(row.cells.verification ?? "");
   if (verification) problems.push(`${label} ${verification}`);
   if (row.kind === "NFR" && !HAS_DIGIT.test(row.cells.target)) problems.push(`${label} needs a measurable target (a number with its unit, or a named standard with its version)`);
@@ -1950,7 +1957,7 @@ function commandRequirements(paths) {
   if (!fs.existsSync(requirementsPath)) fail(`${REQUIREMENTS_FILE} not found in ${paths.dir} (skill project-requirements)`);
   const rows = requirementRowsOf(fs.readFileSync(requirementsPath, "utf8"));
   const problems = [];
-  if (rows.length === 0) problems.push(`${REQUIREMENTS_FILE}: no requirement rows found`);
+  if (rows.length === 0) problems.push(NO_REQUIREMENT_ROWS);
   const functionalIds = new Set(rows.filter((row) => row.kind === "FR").map((row) => row.id));
   const firstLineOfId = new Map();
   for (const row of rows) {

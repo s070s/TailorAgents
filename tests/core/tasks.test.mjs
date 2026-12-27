@@ -2268,3 +2268,41 @@ test("add and edit write guidance, out_of_scope, commands and NFR rows; edit rep
     assert.deepEqual(snapshot(projectFile(root)), before);
   });
 });
+
+// R4-SCTASKS-06
+test("coverage reads IDs as requirements does: bold, in backticks, in an indented table, and a dropped cell in either", () => {
+  withTempDir((dir) => {
+    const root = makeProject(path.join(dir, "repo"));
+    const requirementsPath = projectFile(root, "REQUIREMENTS.md");
+    fs.writeFileSync(requirementsPath, [
+      "  | ID | Requirement | Source | Verification |",
+      "  |---|---|---|---|",
+      "  | `FR-001` | Shows a \\| b. | owner | `unit_test` |",
+      "  | **`FR-002`** | Sorts. | owner | unit_test |",
+      "| FR-003 | Exports. | owner | `dropped: not needed` |",
+      "| FR-004 | Prints. | owner | **dropped:** later |",
+      "| FR-005 | Never `dropped: x` inside a text. | owner | unit_test |",
+      "",
+    ].join("\n"));
+    const checked = run(root, "requirements", "--root", root);
+    assert.equal(checked.code, 0, checked.out);
+    assert.match(checked.out, /ok: 5 requirement row\(s\)/);
+    importSample(dir, root, [{ id: "C-1", title: "Plain", objective: "x" }]);
+    const gaps = run(root, "coverage", "--root", root);
+    assert.equal(gaps.code, 1, gaps.out);
+    assert.deepEqual(gaps.out.match(/^\S+(?=: no task covers it)/gm), ["FR-001", "FR-002", "FR-005"]);
+    const covering = ["FR-001=a", "FR-002=b", "FR-005=c"].flatMap((text) => ["--requirements", text]);
+    assert.equal(run(root, "edit", "--root", root, "C-1", ...covering).code, 0);
+    assert.match(run(root, "coverage", "--root", root).out, /ok: 3 requirement\(s\) covered/);
+
+    // only dropped rows is a file with IDs; no ID at all is no proof of anything
+    importSample(dir, root, [{ id: "C-2", title: "Plain", objective: "x" }]);
+    assert.equal(run(root, "drop", "--root", root, "C-1", "--reason", "gone").code, 0);
+    fs.writeFileSync(requirementsPath, "| ID | Requirement | Verification |\n|---|---|---|\n| FR-001 | x | dropped: no |\n");
+    assert.equal(run(root, "coverage", "--root", root).code, 0);
+    fs.writeFileSync(requirementsPath, "# Requirements\n\n- FR-001 as a list item\n");
+    const none = run(root, "coverage", "--root", root);
+    assert.equal(none.code, 1, none.out);
+    assert.match(none.out, /REQUIREMENTS\.md: no requirement rows found/);
+  });
+});
