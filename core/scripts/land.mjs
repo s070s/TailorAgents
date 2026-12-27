@@ -11,6 +11,8 @@
 // bash (Git Bash on Windows) with a timeout (the whole process tree is killed on expiry), so $HOME, ~ and single quotes work. Run this script from a folder outside the
 // worktree: a parent process whose cwd is inside it keeps Windows from deleting it; the script then reports the exact
 // command to run instead of crashing.
+// It stops when the program that started it has ended (a stopped background task, a closed shell): a running gate or post
+// command is killed with its tree (exit 129), and nothing is merged, pushed or run after that; `state` says how far it got.
 // --push-helper gh:<user> pushes with `gh auth token -u <user>` as the password (the helper list is reset first).
 // JSON fields: ok, failedStep, state (what the repo looks like now), detail, mergeSha, gateExit, pushOk (null = not
 // attempted), postExit (null = not run), cleanupOk (null = not reached). Exit: 0 landed, 1 refused or failed, 2 usage,
@@ -36,6 +38,10 @@ const LOCK_OWNER_FILE = 'owner.json';
 const OWNER_START_TOLERANCE_MS = 30000;
 const OWNER_START_LOOKUP_TIMEOUT_MS = 15000;
 const TIMED_OUT_STATUS = 124;
+const CALLER_GONE_STATUS = 129; // as heavy.mjs ends when its caller is gone
+const CALLER_PID = process.ppid;
+const CALLER_POLL_MS = 1000;
+const CALLER_GONE_TEXT = 'the program that started this landing has ended (a stopped task or a closed shell)';
 const KILL_GRACE_MS = 5000;
 // how long a command's output pipes may stay open after its shell exited (a background program may hold them)
 const PIPE_DRAIN_MS = 2000;
@@ -236,13 +242,30 @@ function killProcessTree(pid) {
   }
 }
 
-// Runs a bash command (gate, post) with a timeout; resolves { status, output }. On timeout the whole process tree is
-// killed, so no gate grandchild keeps running (and holding the heavy slot) after the landing stopped.
+// Whether the program that started this script has ended: stopping a task or a shell ends only the process it started,
+// and this script lives on. Windows keeps the ended parent's pid; elsewhere the orphan gets a new parent.
+function callerGone() {
+  if (process.ppid !== CALLER_PID) return true;
+  try {
+    process.kill(CALLER_PID, 0);
+    return false;
+  } catch (error) {
+    return error.code === 'ESRCH';
+  }
+}
+
+function requireCaller(step, state) {
+  if (callerGone()) throw new Stop(step, state, CALLER_GONE_TEXT);
+}
+
+// Runs a bash command (gate, post) with a timeout; resolves { status, output }. On timeout, and when the caller
+// has ended, the whole process tree is killed, so no gate grandchild keeps running (and holding the heavy slot) after
+// the landing stopped.
 function runShell(command, cwd, timeoutMinutes) {
   return new Promise(resolve => {
     const child = spawn(findBash(), ['-c', command], { cwd, detached: !IS_WINDOWS, stdio: ['ignore', 'pipe', 'pipe'] });
     let collected = '';
-    let timedOut = false;
+    let killed = null; // { status, note } once this script ended the command
     let finished = false;
     let shellExited = false;
     const timeoutNote = `\ntimed out after ${timeoutMinutes} minutes; process tree killed`;
@@ -255,16 +278,21 @@ function runShell(command, cwd, timeoutMinutes) {
       if (finished) return;
       finished = true;
       clearTimeout(timer);
+      clearInterval(callerPoll);
       resolve({ status, output: tail(`${collected}${extra}`) });
     };
-    const timer = setTimeout(() => {
+    const kill = (status, note) => {
       // an exited shell has its status already and its pid may belong to another program by now: kill nothing then
-      if (shellExited) return;
-      timedOut = true;
+      if (shellExited || killed) return;
+      killed = { status, note };
       killProcessTree(child.pid);
       // a pipe held open by a process that survived the kill must not hang the landing
-      setTimeout(() => finish(TIMED_OUT_STATUS, timeoutNote), KILL_GRACE_MS).unref();
-    }, timeoutMinutes * 60000);
+      setTimeout(() => finish(status, note), KILL_GRACE_MS).unref();
+    };
+    const timer = setTimeout(() => kill(TIMED_OUT_STATUS, timeoutNote), timeoutMinutes * 60000);
+    const callerPoll = setInterval(() => {
+      if (callerGone()) kill(CALLER_GONE_STATUS, `\n${CALLER_GONE_TEXT}; process tree killed`);
+    }, CALLER_POLL_MS);
     child.on('error', error => finish(-1, `\n${error.message}`));
     // The command ends with its shell, not with its pipes: a background program that outlives it holds them open.
     child.on('exit', code => {
@@ -272,10 +300,10 @@ function runShell(command, cwd, timeoutMinutes) {
       setTimeout(() => {
         child.stdout.destroy();
         child.stderr.destroy();
-        finish(timedOut ? TIMED_OUT_STATUS : code ?? -1, timedOut ? timeoutNote : '');
+        finish(killed?.status ?? code ?? -1, killed?.note);
       }, PIPE_DRAIN_MS).unref();
     });
-    child.on('close', code => finish(timedOut ? TIMED_OUT_STATUS : code ?? -1, timedOut ? timeoutNote : ''));
+    child.on('close', code => finish(killed?.status ?? code ?? -1, killed?.note));
   });
 }
 
@@ -428,6 +456,7 @@ function mergeIntoBase(options, gatedSha) {
     if (git(repo, ['status', '--porcelain', '--untracked-files=no']).out !== '') {
       throw new Stop('merge', null, `${baseBranch} got uncommitted changes while the gate ran`);
     }
+    requireCaller('merge', null); // the last look before the base branch changes
     const merge = git(repo, ['merge', '--no-ff', '--no-stat', '-m', message, gatedSha]);
     if (merge.status !== 0) throw failedMergeStop(options, baseTip, merge.err);
     if (git(repo, ['rev-parse', 'HEAD^1']).out !== baseTip) {
@@ -465,6 +494,7 @@ function remainingCommands(options, worktree, steps) {
 
 function pushBase(options, worktree) {
   const { repo, remote, baseBranch, helperArgs } = options;
+  requireCaller('push', `merged locally, not pushed: ${baseBranch} holds the merge ${result.mergeSha}; worktree and branch kept; undo with git -C "${repo}" reset --keep ${git(repo, ['rev-parse', 'HEAD^1']).out}, or finish by hand: ${remainingCommands(options, worktree, { push: true, post: true })}`);
   const push = git(repo, [...helperArgs, 'push', remote, baseBranch], PUSH_TIMEOUT_MS);
   result.pushOk = push.status === 0;
   if (!result.pushOk) {
@@ -576,7 +606,9 @@ async function land(options) {
   if (!options.noPush) pushBase(options, worktree);
 
   if (options.post) {
-    result.state = `merged${options.noPush ? ' locally' : ' and pushed'}; the post command failed; worktree and branches kept; a rerun stops at "not ahead", so run by hand: ${remainingCommands(options, worktree, { post: true })}`;
+    const postState = what => `merged${options.noPush ? ' locally' : ' and pushed'}; the post command ${what}; worktree and branches kept; a rerun stops at "not ahead", so run by hand: ${remainingCommands(options, worktree, { post: true })}`;
+    requireCaller('post', postState('was not started'));
+    result.state = postState('failed');
     const post = await runShell(options.post, options.repo, options.timeoutMinutes);
     result.postExit = post.status;
     if (post.status !== 0) throw new Stop('post', result.state, `post exited ${post.status}: ${post.output}`);

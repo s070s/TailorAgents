@@ -10,6 +10,8 @@
 // --dry-run runs every check but does not push. --from-log pushes without rerunning the checks, only when that log's
 // last SUMMARY is a passed dry run of the commit HEAD is on now and of this run's branch.
 // A step (or e2e run) that exceeds --step-timeout is killed with its whole process tree and counts as failed.
+// When the program that started the gate has ended (a stopped background task, a closed shell), the running step is
+// killed with its tree and nothing is pushed.
 // The first failed e2e run ends the gate (reason "e2e run <n>/<N> failed"); the counts stay in the SUMMARY.
 // A step's output is shown as it comes; when it fails, its last lines are repeated next to the FAIL line (and in --log).
 // With --from-log the same --chain/--step/--e2e/--remote must be given again: the dry run's SUMMARY holds their hash.
@@ -24,6 +26,8 @@ const DEFAULT_STEP_TIMEOUT_MINUTES = 30;
 const FAILED_STEP_TAIL_LINES = 40;
 const RECENT_OUTPUT_CHARS = 20_000;
 const PIPE_DRAIN_MS = 2000; // after the step's shell exits, how long its output pipes may stay open
+const CALLER_PID = process.ppid;
+const CALLER_POLL_MS = 1000;
 const KNOWN_FLAGS = new Set(["--repo", "--chain", "--step", "--e2e", "--runs", "--remote", "--branch", "--dry-run", "--log", "--step-timeout", "--from-log"]);
 
 function readArguments(argv) {
@@ -71,7 +75,21 @@ function killProcessTree(pid) {
   try { process.kill(-pid, "SIGKILL"); } catch { /* the group is already gone */ }
 }
 
-// Runs one step with a timeout; resolves { passed, timedOut }. On timeout the whole process tree is killed.
+// Whether the program that started this script has ended: stopping a task or a shell ends only the process it started,
+// and this script lives on. Windows keeps the ended parent's pid; elsewhere the orphan gets a new parent.
+function callerGone() {
+  if (process.ppid !== CALLER_PID) return true;
+  try { process.kill(CALLER_PID, 0); return false; } catch (error) { return error.code === "ESRCH"; }
+}
+
+function stopWithoutCaller(options, summary) {
+  if (!callerGone()) return;
+  summary.reason = "the program that started this gate has ended (a stopped task or a closed shell): stopped, nothing pushed";
+  finish(options, summary, 1);
+}
+
+// Runs one step with a timeout; resolves { passed, timedOut }. On timeout, and when the caller has ended, the whole
+// process tree is killed.
 function runCommand(options, command) {
   return new Promise((resolve) => {
     const started = Date.now();
@@ -83,30 +101,33 @@ function runCommand(options, command) {
     };
     child.stdout.on("data", (chunk) => passOn(process.stdout, chunk));
     child.stderr.on("data", (chunk) => passOn(process.stderr, chunk));
-    let timedOut = false;
+    let killed = null; // the label of the result line once this script ended the step
     let settled = false;
     let shellExited = false;
     const settle = (exitCode) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      clearInterval(callerPoll);
       const seconds = Math.round((Date.now() - started) / 1000);
-      const passed = !timedOut && exitCode === 0;
+      const passed = !killed && exitCode === 0;
       if (!passed) {
         const tail = recentOutput.split(/\r?\n/).filter((line) => line.trim()).slice(-FAILED_STEP_TAIL_LINES);
         if (tail.length) log(options, `--- last ${tail.length} lines of the failed step ---\n${tail.join("\n")}\n---`);
       }
-      const label = timedOut ? `TIMEOUT  limit=${stepTimeoutMs / 1000}s` : `${exitCode === 0 ? "PASS" : "FAIL"}  exit=${exitCode}`;
+      const label = killed ?? `${exitCode === 0 ? "PASS" : "FAIL"}  exit=${exitCode}`;
       log(options, `${label}  ${seconds}s  ${command}`);
-      resolve({ passed, timedOut });
+      resolve({ passed, timedOut: killed?.startsWith("TIMEOUT") ?? false });
     };
-    const timer = setTimeout(() => {
+    const kill = (label) => {
       // an exited shell has its status already and its pid may belong to another program by now: kill nothing then
-      if (shellExited) return;
-      timedOut = true;
+      if (shellExited || killed) return;
+      killed = label;
       killProcessTree(child.pid);
       setTimeout(() => settle(1), 5_000).unref(); // a survivor holding the handle must not hang the gate
-    }, stepTimeoutMs);
+    };
+    const timer = setTimeout(() => kill(`TIMEOUT  limit=${stepTimeoutMs / 1000}s`), stepTimeoutMs);
+    const callerPoll = setInterval(() => { if (callerGone()) kill("STOPPED  caller ended"); }, CALLER_POLL_MS);
     child.on("error", () => settle(1));
     // The step ends with its shell, not with its pipes: a background program that outlives it holds them open.
     child.on("exit", (code) => {
@@ -183,11 +204,13 @@ if (options["from-log"]) {
   log(options, `gated-push ${testedSha} → ${remote}/${branch} (${steps.length} steps, e2e ×${e2eRuns})`);
   for (const step of steps) {
     const outcome = await runCommand(options, step);
+    stopWithoutCaller(options, summary);
     if (!outcome.passed) { summary.reason = `${outcome.timedOut ? "step timed out" : "step failed"}: ${step}`; finish(options, summary, 1); }
     summary.stepsPassed++;
   }
   for (let run = 1; run <= e2eRuns; run++) {
     const outcome = await runCommand(options, options.e2e);
+    stopWithoutCaller(options, summary);
     if (!outcome.passed) { summary.reason = `e2e run ${run}/${e2eRuns} ${outcome.timedOut ? "timed out" : "failed"}; the remaining runs were not started`; finish(options, summary, 1); }
     summary.e2ePassed++;
   }
@@ -197,6 +220,7 @@ const problem = stateProblem(options.repo, testedSha);
 if (problem) { summary.reason = problem; finish(options, summary, 1); }
 if (options.dryRun) { summary.reason = "dry run: all checks passed, push skipped"; finish(options, summary, 0); }
 
+stopWithoutCaller(options, summary);
 // Push the exact tested commit, not whatever the branch points to by then. No prompts: fail instead of hanging.
 const push = git(options.repo, ["push", remote, `${testedSha}:refs/heads/${branch}`], {
   timeout: PUSH_TIMEOUT_MS, env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },

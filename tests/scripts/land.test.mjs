@@ -3,7 +3,7 @@
 // It runs against the scratch render of every client (tests/support/rendered-clients.mjs).
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -336,6 +336,118 @@ describeEachClient(ALL_CLIENTS, target => {
     } finally {
       if (grandchildPid && isAlive(grandchildPid)) process.kill(grandchildPid);
     }
+  });
+
+  // Starts the landing from a launcher process of its own, so a test can end the caller while the landing runs on.
+  // detached: without it Windows ends the landing together with the launcher.
+  function landFromLauncher(fixture, extraArgs) {
+    const outFile = path.join(fixture.root, 'land-out.txt');
+    const launcher = path.join(fixture.root, 'launcher.mjs');
+    fs.writeFileSync(launcher, [
+      'import { spawn } from "node:child_process";',
+      'import fs from "node:fs";',
+      `const out = fs.openSync(${JSON.stringify(outFile)}, "w");`,
+      `const args = ${JSON.stringify([SCRIPT, '--repo', fixture.main, '--branch', BRANCH, ...extraArgs])};`,
+      `fs.writeFileSync(${JSON.stringify(path.join(fixture.root, 'launcher.pid'))}, String(process.pid));`,
+      `spawn(process.execPath, args, { cwd: ${JSON.stringify(fixture.main)}, detached: true, stdio: ["ignore", out, out] });`,
+      'setInterval(() => {}, 1000);',
+    ].join('\n'));
+    const child = spawn(process.execPath, [launcher], { stdio: 'ignore' });
+    const output = () => (fs.existsSync(outFile) ? fs.readFileSync(outFile, 'utf8') : '');
+    return { child, output };
+  }
+
+  async function waitFor(condition, what) {
+    const deadline = Date.now() + RUN_TIMEOUT_MS;
+    while (!condition()) {
+      assert.ok(Date.now() < deadline, `waited too long for ${what()}`);
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+  }
+
+  // Lands from a launcher until the JSON line is there; `whileRunning` may end the launcher.
+  async function landWithEndingCaller(fixture, extraArgs, whileRunning = async () => {}) {
+    const launched = landFromLauncher(fixture, extraArgs);
+    try {
+      await whileRunning(launched.child);
+      await waitFor(() => /^\{.*\}\r?\n$/m.test(launched.output()), () => `the JSON line, got: ${launched.output()}`);
+      return JSON.parse(launched.output().trim());
+    } finally {
+      launched.child.kill('SIGKILL');
+    }
+  }
+
+  // A script that ends the launcher and returns once it is gone, for a gate or a hook that must end the caller itself.
+  function callerKiller(fixture) {
+    const killer = path.join(fixture.root, 'end-caller.mjs');
+    fs.writeFileSync(killer, [
+      'import fs from "node:fs";',
+      `const pid = Number(fs.readFileSync(${JSON.stringify(path.join(fixture.root, 'launcher.pid'))}, "utf8"));`,
+      'process.kill(pid, "SIGKILL");',
+      'const alive = () => { try { process.kill(pid, 0); return true; } catch { return false; } };',
+      'for (let wait = 0; wait < 100 && alive(); wait++) await new Promise(resolve => setTimeout(resolve, 100));',
+    ].join('\n'));
+    return `node "${slash(killer)}"`;
+  }
+
+  // A post-merge hook that ends the launcher: it runs inside the merge into main.
+  function endCallerInMerge(fixture) {
+    const hook = path.join(fixture.main, '.git', 'hooks', 'post-merge');
+    fs.mkdirSync(path.dirname(hook), { recursive: true });
+    fs.writeFileSync(hook, `#!/bin/sh\n${callerKiller(fixture)}\n`);
+    fs.chmodSync(hook, 0o755);
+  }
+
+  // R4-SWRACE-01: a stopped task or a killed shell ends only the process it started
+  fullTest('the caller ends while the gate runs: the gate tree is killed, nothing is merged or pushed', async () => {
+    const fixture = makeFixture();
+    const mainBefore = git(fixture.main, 'rev-parse', 'HEAD');
+    const pidFile = path.join(fixture.root, 'gate.pid');
+    const sleeper = path.join(fixture.root, 'sleeper.mjs');
+    fs.writeFileSync(sleeper, `import fs from "node:fs";\nfs.writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));\nsetTimeout(() => {}, 8000);\n`);
+    const gatePid = () => (fs.existsSync(pidFile) ? Number(fs.readFileSync(pidFile, 'utf8')) : 0);
+    const json = await landWithEndingCaller(fixture, ['--gate', `node "${slash(sleeper)}"`], async launcher => {
+      await waitFor(() => gatePid() > 0, () => 'the gate to start');
+      launcher.kill('SIGKILL');
+    });
+    assert.equal(json.failedStep, 'gate', JSON.stringify(json));
+    assert.equal(json.gateExit, 129);
+    assert.match(json.detail, /program that started this landing has ended/);
+    assert.match(json.state, /main unchanged/);
+    assert.equal(git(fixture.main, 'rev-parse', 'HEAD'), mainBefore);
+    assert.equal(git(fixture.origin, 'rev-parse', 'main'), mainBefore);
+    assert.equal(fs.existsSync(fixture.worktree), true);
+    await waitFor(() => !isAlive(gatePid()), () => 'the end of the gate');
+  });
+
+  fullTest('the caller ends right before the merge, the push or the post command: the landing stops there and says how far it got', async () => {
+    const beforeMerge = makeFixture();
+    const mainBefore = git(beforeMerge.main, 'rev-parse', 'HEAD');
+    const unmerged = await landWithEndingCaller(beforeMerge, ['--gate', callerKiller(beforeMerge)]);
+    assert.equal(unmerged.failedStep, 'merge', JSON.stringify(unmerged));
+    assert.equal(unmerged.gateExit, 0);
+    assert.match(unmerged.state, /main unchanged/);
+    assert.equal(git(beforeMerge.main, 'rev-parse', 'HEAD'), mainBefore);
+    assert.equal(git(beforeMerge.origin, 'rev-parse', 'main'), mainBefore);
+
+    const beforePush = makeFixture();
+    const originBefore = git(beforePush.origin, 'rev-parse', 'main');
+    endCallerInMerge(beforePush);
+    const unpushed = await landWithEndingCaller(beforePush, ['--gate', gatePass]);
+    assert.equal(unpushed.failedStep, 'push', JSON.stringify(unpushed));
+    assert.equal(unpushed.pushOk, null, 'no push was tried');
+    assert.match(unpushed.state, /^merged locally, not pushed/);
+    assert.ok(unpushed.state.includes(`reset --keep ${originBefore}`) && unpushed.state.includes('push origin main'), unpushed.state);
+    assert.equal(unpushed.mergeSha, git(beforePush.main, 'rev-parse', '--short', 'HEAD'));
+    assert.equal(git(beforePush.origin, 'rev-parse', 'main'), originBefore);
+    assert.equal(branchExists(beforePush.main, BRANCH), true);
+
+    const beforePost = makeFixture();
+    endCallerInMerge(beforePost);
+    const noPost = await landWithEndingCaller(beforePost, ['--no-push', '--gate', gatePass, '--post', gatePass]);
+    assert.equal(noPost.failedStep, 'post', JSON.stringify(noPost));
+    assert.equal(noPost.postExit, null);
+    assert.match(noPost.state, /^merged locally; the post command was not started/);
   });
 
   fullTest('a lock whose owner process is dead is taken over at once; one whose owner lives is kept even when old', () => {

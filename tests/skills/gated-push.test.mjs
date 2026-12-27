@@ -5,7 +5,7 @@
 // It runs against the scratch render of every client (tests/support/rendered-clients.mjs).
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -138,6 +138,49 @@ describeEachClient(ALL_CLIENTS, target => {
     } finally {
       if (grandchildPid && isAlive(grandchildPid)) process.kill(grandchildPid);
     }
+  });
+
+  // R4-SWRACE-01: a stopped task or a killed shell ends only the process it started
+  test('the caller ends while a step runs: the step is killed, the later steps do not start and nothing is pushed', async () => {
+    const fixture = makeFixture();
+    const originBefore = git(fixture.origin, 'rev-parse', 'main');
+    const inRoot = name => path.join(fixture.root, name);
+    const file = name => JSON.stringify(inRoot(name));
+    fs.writeFileSync(inRoot('sleeper.mjs'), `import fs from "node:fs";\nfs.writeFileSync(${file('step.pid')}, String(process.pid));\nsetTimeout(() => {}, 8000);\n`);
+    fs.writeFileSync(inRoot('later.mjs'), `import fs from "node:fs";\nfs.writeFileSync(${file('later.txt')}, "x");\n`);
+    // the launcher is the caller; detached: without it Windows ends the gate together with the launcher
+    fs.writeFileSync(inRoot('launcher.mjs'), [
+      'import { spawn } from "node:child_process";',
+      'import fs from "node:fs";',
+      `const out = fs.openSync(${file('out.txt')}, "w");`,
+      `const args = ${JSON.stringify([SCRIPT, '--repo', fixture.work, '--step', `node "${inRoot('sleeper.mjs')}"`, '--step', `node "${inRoot('later.mjs')}"`])};`,
+      'spawn(process.execPath, args, { detached: true, stdio: ["ignore", out, out] });',
+      'setInterval(() => {}, 1000);',
+    ].join('\n'));
+    const read = name => (fs.existsSync(inRoot(name)) ? fs.readFileSync(inRoot(name), 'utf8') : '');
+    const waitFor = async (condition, what) => {
+      const deadline = Date.now() + RUN_TIMEOUT_MS;
+      while (!condition()) {
+        assert.ok(Date.now() < deadline, `waited too long for ${what}: ${read('out.txt')}`);
+        await new Promise(resolve => setTimeout(resolve, 100));
+      }
+    };
+    const launcher = spawn(process.execPath, [inRoot('launcher.mjs')], { stdio: 'ignore' });
+    try {
+      await waitFor(() => Number(read('step.pid')) > 0, 'the step to start');
+      launcher.kill('SIGKILL');
+      await waitFor(() => /^SUMMARY .*\}\r?\n/m.test(read('out.txt')), 'the SUMMARY');
+    } finally {
+      launcher.kill('SIGKILL');
+    }
+    const summary = JSON.parse(/^SUMMARY (.*)$/m.exec(read('out.txt'))[1]);
+    assert.match(summary.reason, /^the program that started this gate has ended/);
+    assert.equal(summary.stepsPassed, 0);
+    assert.equal(summary.pushed, false);
+    assert.match(read('out.txt'), /^STOPPED {2}caller ended/m);
+    assert.equal(fs.existsSync(inRoot('later.txt')), false);
+    assert.equal(git(fixture.origin, 'rev-parse', 'main'), originBefore);
+    await waitFor(() => !isAlive(Number(read('step.pid'))), 'the end of the step');
   });
 
   // A background program that holds the step's output pipes must not make the step wait for --step-timeout.

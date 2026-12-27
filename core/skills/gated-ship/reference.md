@@ -12,7 +12,9 @@
   a flag without a value; `--step-timeout` not a positive number.
 - Stops, exit 1, with `reason` in the SUMMARY: tracked changes before the checks; a failed step; a step or e2e run over `--step-timeout` (minutes, default 30; its whole process tree is killed, reason `step timed out`); an e2e run that failed or timed out (the gate stops there: `e2e run <n>/<N> failed`, the later runs do not start; `e2ePassed` counts the runs before it);
   HEAD moved or tracked files changed during the checks; the push refused or timed out (3 min,
-  `GIT_TERMINAL_PROMPT=0`: a credential prompt fails instead of hanging the background job).
+  `GIT_TERMINAL_PROMPT=0`: a credential prompt fails instead of hanging the background job); the program that started the
+  gate ended (a stopped task or a closed shell: the running step is killed, nothing is pushed), so keep the shell that
+  starts it open until it ends.
 - `--from-log <file>`: pushes without running checks only when the file's last `SUMMARY` is a passed `--dry-run` of the
   commit HEAD is on now, of the same `--branch`, and of the same checks: repeat `--chain`/`--step`/`--e2e`/`--runs`/`--remote`
   exactly (the SUMMARY holds their `gateHash`), with at least one step. Anything else → refused.
@@ -32,7 +34,7 @@ A reviewed worktree branch lands in one call with
 it merges main in (append-only conflicts via merge-keep-both.mjs, anything else aborts), runs the gate in the
 worktree, merges exactly the commit the gate ran on `--no-ff` under a lock (exit 12 = main moved: rerun; a commit added to the branch during the gate stops it with "moved during the gate": land again), pushes without force, runs `--post`, removes
 the worktree and deletes the branch locally and on origin (only when origin's tip is already merged). `--gate` and
-`--post` run through bash (Git Bash on Windows), so `$HOME`, `~` and single quotes work there. `--timeout` (default 30 minutes) kills the gate's or post's whole process tree; `gateExit`/`postExit` is then 124. Run it from a folder
+`--post` run through bash (Git Bash on Windows), so `$HOME`, `~` and single quotes work there. `--timeout` (default 30 minutes) kills the gate's or post's whole process tree; `gateExit`/`postExit` is then 124. When the program that started land.mjs has ended (a stopped task or a closed shell), a running gate or post is killed the same way (129) and nothing more is merged or pushed; `state` says how far it got. Run it from a folder
 outside the worktree: a parent shell whose cwd is inside it keeps Windows from deleting it, and the script then
 reports `failedStep: "cleanup"` with the exact command to run. After a failed push or post a rerun stops at "not
 ahead": `state` lists the commands to finish by hand. It prints one JSON line (`ok`, `failedStep`, `state`,
