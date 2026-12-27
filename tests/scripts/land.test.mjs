@@ -175,6 +175,21 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.equal(branchExists(fixture.main, BRANCH), true);
   });
 
+  // R4-G1SCLAND-04
+  fullTest('a gate or post command that fails before a pipe fails the landing', () => {
+    const fixture = makeFixture();
+    const mainBefore = git(fixture.main, 'rev-parse', 'HEAD');
+    const gated = land(fixture, ['--gate', `${gateFail} | tail -5`]);
+    assert.equal(gated.status, FAILED_EXIT_CODE, JSON.stringify(gated.json));
+    assert.equal(gated.json.failedStep, 'gate');
+    assert.equal(gated.json.gateExit, 3);
+    assert.equal(git(fixture.main, 'rev-parse', 'HEAD'), mainBefore);
+    const posted = land(fixture, ['--no-push', '--gate', `${gatePass} | tail -5`, '--post', `${gateFail} | tail -5`]);
+    assert.equal(posted.json.gateExit, 0, JSON.stringify(posted.json));
+    assert.equal(posted.json.failedStep, 'post');
+    assert.equal(posted.json.postExit, 3);
+  });
+
   fullTest('push failure: main holds the finished merge locally, nothing is deleted, no force push', () => {
     const fixture = makeFixture();
     git(fixture.main, 'push', '-q', 'origin', BRANCH);

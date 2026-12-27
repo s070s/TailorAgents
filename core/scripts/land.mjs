@@ -9,7 +9,8 @@
 // when that commit still contains the base (else exit 12: main moved, redo the merge and the gate); (4) push, never forced; (5) run --post in --repo;
 // (6) keep the worktree and the branch when they got files or commits after the gate, else remove the worktree from a cwd outside it and delete a leftover folder; (7) delete the branch locally and, when it exists on the remote and
 // the push worked and its tip is already merged, there (a lease on that tip, never a force). --gate and --post run through
-// bash (Git Bash on Windows) with a timeout (the whole process tree is killed on expiry), so $HOME, ~ and single quotes work. Run this script from a folder outside the
+// bash (Git Bash on Windows) with a timeout (the whole process tree is killed on expiry), so $HOME, ~ and single quotes work, and with
+// pipefail, so a failing suite before a pipe fails the gate. Run this script from a folder outside the
 // worktree: a parent process whose cwd is inside it keeps Windows from deleting it; the script then reports the exact
 // command to run instead of crashing.
 // It stops when the program that started it has ended (a stopped background task, a closed shell): a running gate or post
@@ -276,7 +277,7 @@ function requireCaller(step, state) {
 // the landing stopped.
 function runShell(command, cwd, timeoutMinutes) {
   return new Promise(resolve => {
-    const child = spawn(findBash(), ['-c', command], { cwd, detached: !IS_WINDOWS, stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn(findBash(), ['-o', 'pipefail', '-c', command], { cwd, detached: !IS_WINDOWS, stdio: ['ignore', 'pipe', 'pipe'] });
     let collected = '';
     let killed = null; // { status, note } once this script ended the command
     let finished = false;

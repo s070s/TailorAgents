@@ -5,6 +5,7 @@
 //                       [--remote origin] [--branch main] [--dry-run] [--log <file>] [--step-timeout <minutes, default 30>]
 //   node gated-push.mjs --repo <path> --from-log <file> [--remote origin] [--branch main]
 // --chain is split on "&&" outside quotes so each command is reported separately; --step adds more commands after it.
+// A step with a pipe is refused (exit 2): its exit code would be that of the last command, so a failing suite would pass.
 // At least one check is required: with none the script refuses (exit 2) instead of pushing an untested commit.
 // Commands run through the platform shell (cmd.exe on Windows, /bin/sh elsewhere); environment variables pass through.
 // --dry-run runs every check but does not push. --from-log pushes without rerunning the checks, only when that log's
@@ -55,6 +56,23 @@ function splitChain(chain) {
   }
   parts.push(current);
   return parts.map((part) => part.trim()).filter(Boolean);
+}
+
+// Whether the command holds a pipe outside quotes ("||" is none), read as the step's shell reads it: cmd.exe knows only
+// double quotes and escapes with ^ outside them, /bin/sh knows both quotes and escapes with a backslash.
+function hasPipe(command) {
+  const isCmd = process.platform === "win32";
+  let quote = null;
+  for (let index = 0; index < command.length; index++) {
+    const char = command[index];
+    if (isCmd ? char === "^" && !quote : char === "\\" && quote !== "'") { index++; continue; }
+    if (quote) { if (char === quote) quote = null; continue; }
+    if (char === '"' || (char === "'" && !isCmd)) { quote = char; continue; }
+    if (char !== "|") continue;
+    if (command[index + 1] !== "|") return true;
+    index++;
+  }
+  return false;
 }
 
 function git(repo, args, extra = {}) {
@@ -181,6 +199,8 @@ const steps = [...splitChain(options.chain ?? ""), ...options.step];
 const e2eRuns = options.e2e ? Number(options.runs ?? 1) : 0;
 if (!options["from-log"] && !steps.length) { console.error("no checks given (--chain/--step); refusing to push an untested commit"); process.exit(2); }
 if (options.e2e && !(Number.isInteger(e2eRuns) && e2eRuns >= 1)) { console.error("--runs must be an integer >= 1"); process.exit(2); }
+const piped = [...steps, options.e2e ?? ""].find(hasPipe);
+if (piped) { console.error(`a check with a pipe is refused, its exit code is that of the last command: ${piped} (leave out "| tail": a failed step's last lines are printed anyway)`); process.exit(2); }
 const stepTimeoutMinutes = Number(options["step-timeout"] ?? DEFAULT_STEP_TIMEOUT_MINUTES);
 if (!(stepTimeoutMinutes > 0)) { console.error("--step-timeout must be a positive number of minutes"); process.exit(2); }
 const stepTimeoutMs = stepTimeoutMinutes * 60_000;

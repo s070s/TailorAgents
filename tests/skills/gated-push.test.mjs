@@ -101,6 +101,28 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.equal(git(fixture.origin, 'rev-parse', 'main'), originBefore);
   });
 
+  // R4-G1SCLAND-04
+  test('a check with a pipe is refused before anything runs; ||, a quoted | and an escaped one are not', () => {
+    const fixture = makeFixture();
+    const originBefore = git(fixture.origin, 'rev-parse', 'main');
+    for (const checks of [
+      ['--chain', `${PASSING_STEP} && ${FAILING_STEP} | tail -5`],
+      ['--step', `${FAILING_STEP} 2>&1|tail -5`],
+      ['--step', `${FAILING_STEP} || ${FAILING_STEP} | tail -5`],
+      ['--chain', PASSING_STEP, '--e2e', `${FAILING_STEP} | tail -5`],
+    ]) {
+      const run = gatedPush(fixture, checks);
+      assert.equal(run.status, 2, checks.join(' ') + run.stdout + run.stderr);
+      assert.match(run.stderr, /a check with a pipe is refused/);
+      assert.doesNotMatch(run.stdout, /^(PASS|FAIL)/m);
+    }
+    const escaped = process.platform === 'win32' ? 'echo a^|b' : 'node -e "console.log(\\"a|b\\")"';
+    const accepted = gatedPush(fixture, ['--dry-run', '--step', `${FAILING_STEP} || ${PASSING_STEP}`, '--step', 'node -e "process.exit(1 | 1 ? 0 : 1)"', '--step', escaped]);
+    assert.equal(accepted.status, 0, accepted.stdout + accepted.stderr);
+    assert.equal(accepted.summary.stepsPassed, 3);
+    assert.equal(git(fixture.origin, 'rev-parse', 'main'), originBefore);
+  });
+
   function isAlive(pid) {
     try {
       process.kill(pid, 0);
