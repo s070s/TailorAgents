@@ -692,6 +692,30 @@ describeEachClient(ALL_CLIENTS, target => {
     });
   });
 
+  claudeRenderTest('page-compare: a page whose content cannot be read is NOT LOADED, never identical, and a picture that cannot be saved is named', async (t) => {
+    const { safeName } = await import(pathToFileURL(path.join(SAFE_DEPLOY_SCRIPTS, 'compare.mjs')).href);
+    // Fields with these names take the place of the form's own properties, which the reading uses.
+    const unreadable = plainPage('<form><input name="childNodes"><input name="getAttribute"></form><p>Same text</p>');
+    // Here such a form comes from a held timer, so only the second reading fails.
+    const later = plainPage('<p>Same text</p><script>setTimeout(() => { document.body.insertAdjacentHTML("beforeend", \'<form><input name="childNodes"></form>\'); }, 3000);</script>');
+    const pages = { 'form.html': unreadable, 'later.html': later, 'fine.html': plainPage('<p>Same text</p>') };
+    await withTwoSites('unreadable', { live: pages, local: pages }, async ({ out, compareSites }) => {
+      const shots = path.join(scratchDir, 'unreadable-shots');
+      const blocked = path.join(shots, `${safeName('/fine')}-800-light-before.png`);
+      fs.mkdirSync(blocked, { recursive: true }); // a folder of that name: the picture cannot be written
+      const result = compareSites('--paths', '/form,/later,/fine', '--shots', shots, '--shot-paths', '/fine');
+      if (noBrowserHere(result)) return t.skip('no playwright-core or Chrome here');
+      assert.equal(result.status, 1, result.stdout + result.stderr);
+      for (const page of ['form', 'later']) assert.match(result.stdout, new RegExp(`^FAIL  /${page}@800  NOT LOADED: live=content not read: .+ local=content not read: `, 'm'));
+      assert.match(result.stdout, /^same  \/fine@800/m);
+      assert.match(result.stdout, /^1\/3 identical, 2 NOT LOADED/m);
+      assert.deepEqual(fs.readdirSync(path.join(out, 'livecache')), [`${safeName('/fine')}-800-light.json`], 'a reading that failed is not cached');
+      const notes = result.stdout.split(/\r?\n/).filter((line) => line.startsWith('NO PICTURE'));
+      assert.equal(notes.length, 1, result.stdout);
+      assert.ok(notes[0].startsWith(`NO PICTURE ${blocked}: `), notes[0]);
+    });
+  });
+
   // The second host is "localhost", the first "127.0.0.1": two names of this PC, so two hosts for the browser, which also
   // knows every name under .localhost as this PC.
   claudeRenderTest('contrast-scan, heading-outline and page-compare name the CSS of another host they did not load, and load it with --allow-hosts', async (t) => {

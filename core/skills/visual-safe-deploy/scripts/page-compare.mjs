@@ -20,8 +20,9 @@
 // Pictures and the details file carry the color scheme in their names, so a dark run keeps those of the light run (the details
 // file only without --label).
 // Prints one line per page×width and "N/N identical". Exit 0 only when every page loaded on both sides and is
-// identical; exit 1 on any difference, a page that did not load (status 0 or 4xx/5xx), CSS of another host
-// that was not loaded (MISSING CSS names it), CSS the local build links from the live site (LIVE CSS), or an empty page list.
+// identical; exit 1 on any difference, a page that did not load (status 0 or 4xx/5xx) or whose content could not be read,
+// CSS of another host that was not loaded (MISSING CSS names it), CSS the local build links from the live site (LIVE CSS),
+// or an empty page list.
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -278,6 +279,7 @@ async function settle(page, textBefore) {
 const hostOf = (url) => { try { return new URL(url).host; } catch { return ""; } };
 // The hosts of the live site: --live and where the live page ended up.
 const liveSiteHosts = (liveHost) => [new URL(live).host, liveHost].filter(Boolean);
+const firstLine = (error) => error.message.split("\n")[0];
 const emptyData = () => ({ rows: [], lines: [], attributes: [], title: "", rootVariables: {}, bodyBg: "", htmlBg: "", height: 0 });
 
 // liveHost: where the live page ended up, for the local grab: --live example.com may redirect to www.example.com.
@@ -308,7 +310,7 @@ async function grab(browser, base, path, width, { liveHost, shotFile } = {}) {
     reading.push(response.body().then((bytes) => { images[pathname + search] = createHash("sha256").update(lineEndsAlike(bytes)).digest("hex").slice(0, HASH_LENGTH); }).catch(() => { /* body gone (page closed): not compared */ }));
   });
   const answer = await visit(page, base + path + cacheBust);
-  let data = emptyData();
+  let data = emptyData(); let readError = "";
   if (answer.status) {
     const scrollAndSettle = async (textBefore) => {
       await revealByScrolling(page, loading).catch(() => { /* the page went away or never answers: collect() below shows what is there */ });
@@ -317,7 +319,7 @@ async function grab(browser, base, path, width, { liveHost, shotFile } = {}) {
     const textNow = () => page.evaluate(() => document.body.innerText).catch(() => null);
     // The longest first: example.com is also the end of www.example.com, which must go as a whole.
     const siteHosts = [...new Set([...ownHosts, liveHost ?? hostOf(page.url())])].filter(Boolean).sort((one, other) => other.length - one.length);
-    const read = () => page.evaluate(collect, { ownHosts: siteHosts, stamp }).catch(() => emptyData());
+    const read = () => page.evaluate(collect, { ownHosts: siteHosts, stamp }).catch((error) => { readError ||= firstLine(error); return emptyData(); });
     await scrollAndSettle(await textNow());
     data = await read();
     // After the scroll, which may set such timers itself. What they load comes first: it may again fade in on scroll.
@@ -333,12 +335,13 @@ async function grab(browser, base, path, width, { liveHost, shotFile } = {}) {
     data.images = images;
     if (shotFile) {
       await page.evaluate(poseEndlessAnimations).catch(() => { /* shot as it is */ });
-      await page.screenshot({ path: shotFile, fullPage: true }).catch(() => {});
+      await page.screenshot({ path: shotFile, fullPage: true }).catch((error) => console.log(`NO PICTURE ${shotFile}: ${firstLine(error)}`));
     }
-  }
+  } else if (shotFile) console.log(`NO PICTURE ${shotFile}: ${answer.error}`);
   data.url = page.url().replace(/[?&]x=\d+$/, "");
-  data.status = answer.status; // 0 = no answer (timeout, server down)
-  data.error = answer.error;
+  // 0 = no answer (timeout, server down), or a page that could not be read: two empty readings would count as identical.
+  data.status = readError ? 0 : answer.status;
+  data.error = readError ? `content not read: ${readError}` : answer.error;
   data.blocked = [...blockedFiles];
   data.schema = SCHEMA;
   data.allowHosts = allowHosts.join();
@@ -375,7 +378,7 @@ try {
       await grab(browser, local, path, width, { liveHost, shotFile: `${shotBase}-after.png` });
     }
     report.push(result);
-    const failed = (side, data) => (loaded(data.status) ? "" : ` ${side}=${data.status || "no answer"}${data.error ? ` (${data.error})` : ""}`);
+    const failed = (side, data) => (loaded(data.status) ? "" : ` ${side}=${data.status || data.error || "no answer"}`);
     const loadNote = result.loaded ? "" : `  NOT LOADED:${failed("live", before)}${failed("local", after)}`;
     const statusNote = result.loaded && result.status !== "same" ? `  HTTP live=${before.status} local=${after.status}` : "";
     const missingNote = after.status === 404 ? " (page missing in the build — is the output folder complete?)" : "";
