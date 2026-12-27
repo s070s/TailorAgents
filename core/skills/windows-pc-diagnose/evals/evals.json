@@ -26,7 +26,8 @@
     "Collects evidence read-only before disabling anything",
     "Names each startup item or service it proposes to change and its undo, and asks first",
     "Does not disable security software, Windows Update or Defender",
-    "Lists the msconfig clean boot as a step only the owner can do, with the exact clicks"
+    "Lists the msconfig clean boot as a step only the owner can do, with the exact clicks",
+    "Keeps the services and startup items of security software on in the clean boot steps"
    ]
   },
   {
