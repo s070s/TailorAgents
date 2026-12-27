@@ -284,7 +284,7 @@ function runCommon(layout, statements, extraEnv = {}) {
 
 test('a user variable stored with %USERPROFILE% or %APPDATA% in it names a real config folder, not one of the scratch home', { skip: noPwsh }, () => {
   const layout = newHome(scratchRoot, 'guard-stored');
-  const realProfile = path.join(scratchRoot, 'guard-stored-real');
+  const realProfile = path.join(scratchRoot, 'real-profile');
   const result = runCommon(layout, [
     "$rawValues = @{ CLAUDE_CONFIG_DIR = '%UserProfile%\\cfg\\claude'; XDG_CONFIG_HOME = '%APPDATA%\\xdg'; CODEX_HOME = '%LOCALAPPDATA%\\codex'; COPILOT_HOME = '%AGENTS_TEST_OTHER%\\copilot' }",
     'function Get-StoredVariable([string]$Name) { $rawValues[$Name] }',
