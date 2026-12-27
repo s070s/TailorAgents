@@ -58,7 +58,7 @@ Applies to: Rust stable, 2024 edition; Cargo reference, Rust Reference, Tokio tu
 |---|---|---|---|
 | Panic message: called Option::unwrap() on a None value | High | `unwrap` on absent value | Handle the case or propagate with `?` ([Option][option-unwrap]) |
 | `attempt to add with overflow` (debug) but silent wrong value in release | High | Overflow panics only with overflow checks | Use `checked_*`/`wrapping_*` explicitly ([Book][rust-book-ch-3-2]) |
-| error[E0277]: future cannot be sent between threads safely (MutexGuard held across await) | Medium | `std` guard held across `.await` | End the lock scope before `.await` ([Tokio][tokio-shared-state]) |
+| error: future cannot be sent between threads safely (no code; note: has type `MutexGuard<'_, T>` which is not `Send`) | Medium | `std` guard held across `.await` | End the lock scope before `.await` ([Tokio][tokio-shared-state]) |
 | Async server freezes under load | High | Blocking call or heavy CPU on a worker thread | `spawn_blocking` ([docs][spawn-blocking]) |
 | Process aborts when a callback panics | High | Panic reached a plain `extern "C"` boundary | `catch_unwind` at the boundary, or `"C-unwind"` on both sides ([Nomicon][nomicon-ffi]) |
 | error[E0277]: Rc cannot be sent between threads safely | Medium | Non-atomic refcount moved across threads | Use `Arc` ([Send][send]) |

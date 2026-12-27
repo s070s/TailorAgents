@@ -338,4 +338,10 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.match(lines.find(line => line.startsWith('- ThreadSanitizer:')), /not for Windows targets[^\n]*WSL/);
     assert.match(lines.find(line => line.startsWith('- Profile a release build')), /`\/DEBUG \/OPT:REF \/OPT:ICF \/INCREMENTAL:NO`/);
   });
+
+  test('tech-guides: rust.md quotes the "future cannot be sent" error as rustc prints it, without a code', () => {
+    const row = readGuide(path.join('low-level', 'rust.md')).split('\n').find(line => line.includes('future cannot be sent between threads safely'));
+    assert.match(row, /^\| error: future cannot be sent/);
+    assert.match(row, /which is not `Send`/);
+  });
 });
