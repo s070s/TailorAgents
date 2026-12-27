@@ -9,7 +9,7 @@ import { guardContext, launchBrowser, readArguments, visit } from "./browser.mjs
 
 const COLUMN_WIDTH = 520; // each screenshot is shown at this width on the sheet
 const MIME = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp" };
-const options = readArguments(process.argv.slice(2));
+const options = readArguments(process.argv.slice(2), "item width height max-height title out");
 const items = [].concat(options.item ?? []).map((item) => { const text = String(item); const at = text.indexOf("="); return { label: at > 0 ? text.slice(0, at) : "", target: text.slice(at + 1) }; });
 // "https://x/?a=b" without a label would split inside the URL: require a plain label and a URL or an image file.
 const validItem = (item) => item.label && !/^https?:/i.test(item.label) && (/^https?:/.test(item.target) || MIME[extname(item.target).toLowerCase()]);

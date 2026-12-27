@@ -6,7 +6,7 @@
 // only the SHA. A short SHA on either side matches the full one; an HTML page (error or fallback) never matches.
 import { readArguments } from "./browser.mjs";
 
-const options = readArguments(process.argv.slice(2));
+const options = readArguments(process.argv.slice(2), "url expect field interval timeout");
 const expected = String(options.expect ?? "").trim().toLowerCase();
 if (!options.url || !/^[0-9a-f]{7,40}$/.test(expected)) { console.error("usage: --url <version file> --expect <sha: 7-40 hex characters>"); process.exit(2); }
 const field = String(options.field ?? "commitSha");

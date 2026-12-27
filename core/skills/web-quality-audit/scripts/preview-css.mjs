@@ -17,7 +17,7 @@ import { guardContext, launchBrowser, readArguments, visit } from "./browser.mjs
 import { colourTools } from "./colour.mjs";
 
 const SETTLE_MS = 1500;
-const options = readArguments(process.argv.slice(2));
+const options = readArguments(process.argv.slice(2), "url css css-file focus width color-scheme find-variable allow-hosts out");
 const css = options["css-file"] ? readFileSync(String(options["css-file"]), "utf8") : options.css === undefined ? "" : [].concat(options.css).join("\n");
 if (!options.url || (!css && !options["find-variable"]) || !options.out) { console.error("usage: --url <page> --css \"...\" --out <folder> [--find-variable]"); process.exit(2); }
 const focus = String(options.focus ?? "main p");

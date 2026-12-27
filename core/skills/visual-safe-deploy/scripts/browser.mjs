@@ -210,13 +210,14 @@ async function sitemapLocPaths(source, depth = 0) {
   return pages;
 }
 
-// Reads every page path from a sitemap (URL or file); keeps only paths under the optional prefixes (e.g. "/el,/en").
+// Reads every page path from a sitemap (URL or file); keeps only paths under the optional prefixes (e.g. "/el,/en";
+// a slash at the end makes no difference, "/" is every page).
 // Only the path of each <loc> is kept, so a local build whose sitemap names the live host still scans the local copy.
 // Throws when the sitemap cannot be read or lists no pages: "0 pages checked" must never look like a pass.
 export async function sitemapPaths(source, prefixes) {
   const paths = await sitemapLocPaths(source);
-  const wanted = prefixes ? String(prefixes).split(",").map((prefix) => "/" + prefix.replace(/^\/+/, "")) : null;
-  const result = [...new Set(paths)].filter((path) => !wanted || wanted.some((prefix) => path === prefix || path.startsWith(prefix + "/")));
+  const wanted = prefixes ? String(prefixes).split(",").map((prefix) => prefix.trim()).filter(Boolean).map((prefix) => "/" + prefix.replace(/^\/+|\/+$/g, "")) : null;
+  const result = [...new Set(paths)].filter((path) => !wanted || wanted.some((prefix) => prefix === "/" || path === prefix || path.startsWith(prefix + "/")));
   if (!result.length) throw new Error(`sitemap ${source}: no <loc> pages${wanted ? " under " + wanted.join(",") : ""}`);
   return result;
 }
@@ -234,11 +235,18 @@ export async function pagePaths(options, base) {
 // for a machine-wide or a per-user Git install. Safer still: run with MSYS_NO_PATHCONV=1 in Git Bash.
 const MSYS_CONVERTED = /^[A-Za-z]:[\\/](?:Program Files|Users[\\/][^\\/]+[\\/]AppData[\\/]Local[\\/]Programs)[\\/]Git(?=[\\/])/;
 
-// Small shared argument reader: --key value pairs, repeated keys become arrays, bare --flag becomes true.
-export function readArguments(argv) {
+// Small shared argument reader: --key value pairs, repeated keys become arrays, bare --flag becomes true. names: the
+// options the script has, with a space between them; anything else ends the script with exit 2, because a misspelled
+// option would else leave the default in place without a word.
+export function readArguments(argv, names) {
+  const known = names.split(" ").map((name) => `--${name}`);
   const options = {};
   for (let index = 0; index < argv.length; index++) {
-    const key = argv[index].replace(/^--/, "");
+    if (!known.includes(argv[index])) {
+      console.error(`unknown option ${argv[index]} (this script has ${known.join(", ")}; write them as --name value)`);
+      process.exit(2);
+    }
+    const key = argv[index].slice(2);
     const next = argv[index + 1];
     const value = next === undefined || next.startsWith("--") ? true : (index++, next.replace(MSYS_CONVERTED, ""));
     if (options[key] === undefined) options[key] = value;

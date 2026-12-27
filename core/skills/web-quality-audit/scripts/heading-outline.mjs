@@ -8,7 +8,7 @@
 import { writeFileSync } from "node:fs";
 import { allowedHosts, guardContext, launchBrowser, pagePaths, readArguments, reportBlocked, visit } from "./browser.mjs";
 
-const options = readArguments(process.argv.slice(2));
+const options = readArguments(process.argv.slice(2), "base sitemap prefixes paths width show-all json allow-hosts");
 if (!options.base) { console.error("missing --base"); process.exit(2); }
 const base = String(options.base).replace(/\/$/, "");
 const paths = await pagePaths(options, base);

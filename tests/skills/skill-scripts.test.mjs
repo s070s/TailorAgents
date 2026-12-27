@@ -163,6 +163,18 @@ describeEachClient(ALL_CLIENTS, target => {
       fs.writeFileSync(path.join(folder, 'plain.xml'), urlSet('/only'));
       assert.deepEqual(await sitemapPaths(path.join(folder, 'plain.xml')), ['/only'], 'a plain sitemap is unchanged');
     });
+
+    test(`${skillName}: --prefixes takes the pages of a section with or without a slash at the end`, async () => {
+      const { sitemapPaths } = await import(pathToFileURL(path.join(scriptsDir, 'browser.mjs')).href);
+      const file = path.join(makeFolder(`prefixes-${skillName}`), 'sitemap.xml');
+      const pages = ['/', '/el/', '/el/a/', '/el/b/', '/en', '/en/a', '/elections/'];
+      fs.writeFileSync(file, `<urlset>${pages.map((page) => `<url><loc>https://live.example${page}</loc></url>`).join('')}</urlset>`);
+      const greek = ['/el/', '/el/a/', '/el/b/'];
+      for (const [prefixes, expected] of [['/el', greek], ['/el/', greek], ['el//', greek], ['/el/,', greek], ['/el/, /en/', [...greek, '/en', '/en/a']], ['/', pages]]) {
+        assert.deepEqual(await sitemapPaths(file, prefixes), expected, prefixes);
+      }
+      await assert.rejects(sitemapPaths(file, '/fr/'), /no <loc> pages under \/fr$/);
+    });
   }
 
   test('both browser.mjs copies stay identical', () => {
@@ -333,6 +345,26 @@ describeEachClient(ALL_CLIENTS, target => {
       const result = run(process.execPath, [WAIT_LIVE, '--url', 'http://127.0.0.1:9/version.json', '--expect', 'abcdef1', ...extra], { timeout: 20000 });
       assert.equal(result.status, 2, `${extra.join(' ')}: ${result.stdout}${result.stderr}`);
       assert.match(result.stderr, /positive numbers of seconds/);
+    }
+  });
+
+  test('the visual-safe-deploy and web-quality-audit scripts stop at an option they do not have, and name it', () => {
+    const scripts = {
+      [SAFE_DEPLOY_SCRIPTS]: ['page-compare', 'serve-static', 'wait-live', 'repo-fingerprint'],
+      [QUALITY_AUDIT_SCRIPTS]: ['contrast-scan', 'heading-outline', 'fonts-drawn', 'font-match', 'compare-sheet', 'preview-css'],
+    };
+    const runScript = (folder, script, ...args) => run(process.execPath, [path.join(folder, `${script}.mjs`), ...args], { timeout: 20000 });
+    for (const [folder, names] of Object.entries(scripts)) for (const script of names) {
+      const result = runScript(folder, script, '--no-such-option', '390');
+      assert.equal(result.status, 2, `${script}: ${result.stdout}${result.stderr}`);
+      assert.match(result.stderr, /unknown option --no-such-option\b.*--\w/, script);
+    }
+    // The name another script uses, a typing error, the = form, and a word that belongs to no option.
+    const compareArguments = ['--live', 'http://127.0.0.1:9', '--local', 'http://127.0.0.1:9', '--out', path.join(scratchDir, 'unknown-option-out'), '--paths', '/a'];
+    for (const [extra, named] of [[['--width', '390'], '--width'], [['--color-schema', 'dark'], '--color-schema'], [['--widths=390'], '--widths=390'], [['--no-layout', '--widths', '390', '1280'], '1280']]) {
+      const result = runScript(SAFE_DEPLOY_SCRIPTS, 'page-compare', ...compareArguments, ...extra);
+      assert.equal(result.status, 2, `${extra.join(' ')}: ${result.stdout}${result.stderr}`);
+      assert.ok(result.stderr.includes(`unknown option ${named} `), result.stderr);
     }
   });
 

@@ -11,7 +11,7 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { guardContext, launchBrowser, readArguments, visit } from "./browser.mjs";
 
-const options = readArguments(process.argv.slice(2));
+const options = readArguments(process.argv.slice(2), "url width selectors shot");
 const urls = [].concat(options.url ?? []);
 if (!urls.length) { console.error("missing --url"); process.exit(2); }
 const selectors = String(options.selectors ?? "h1,h2,h3,p,nav a,button");

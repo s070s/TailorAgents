@@ -44,7 +44,7 @@ const LONG_TIMER_MS = 2000; // a script timer this long is held: whether it ran 
 const LAST_TIMER_MS = 10000; // a longer one-time timer never runs: a visitor who reads the page has rarely seen its result
 const TIMERS_KEY = "page-compare held timers"; // names the function that runs a frame's held timers
 const FRAME_WAIT_MS = 2000; // most a frame may take to answer
-const options = readArguments(process.argv.slice(2));
+const options = readArguments(process.argv.slice(2), "live local out sitemap prefixes paths widths color-scheme refresh-live shots shot-paths no-layout no-image-bytes label allow-hosts");
 if (!options.live || !options.local || !options.out) { console.error("usage: --live <url> --local <url> --out <folder>"); process.exit(2); }
 const live = String(options.live).replace(/\/$/, "");
 const local = String(options.local).replace(/\/$/, "");

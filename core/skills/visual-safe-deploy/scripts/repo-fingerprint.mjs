@@ -8,7 +8,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileS
 import { basename, join, resolve } from "node:path";
 import { readArguments } from "./browser.mjs";
 
-const options = readArguments(process.argv.slice(2));
+const options = readArguments(process.argv.slice(2), "repo out name");
 if (!options.repo || !options.out) { console.error("usage: --repo <path> --out <folder> [--name prefix]"); process.exit(2); }
 const repo = resolve(String(options.repo)); // "--repo ." must not name the files ".-git.txt"
 const name = String(options.name ?? basename(repo));

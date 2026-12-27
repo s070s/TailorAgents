@@ -14,7 +14,7 @@ import { launchBrowser, readArguments } from "./browser.mjs";
 const DEFAULT_FONTS = ["Ubuntu", "Ubuntu Sans", "Commissioner", "Geologica", "Sofia Sans", "Fira Sans", "Didact Gothic", "Advent Pro", "Jura", "Play", "Murecho", "Noto Sans", "Open Sans", "Roboto", "Inter", "Manrope", "Source Sans 3", "Alegreya Sans", "Ysabeau Office", "GFS Neohellenic", "Comfortaa", "Arimo", "Roboto Condensed", "Noto Sans Display", "Andika", "Literata", "Wix Madefor Display", "Gentium Book Plus", "Piazzolla", "Mulish", "Kanit", "Sofia Sans Semi Condensed"];
 const MIME = { ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp" };
 
-const options = readArguments(process.argv.slice(2));
+const options = readArguments(process.argv.slice(2), "image lines fonts weights pick top fonts-css");
 if (!options.image || !options.lines) { console.error("usage: --image <file> --lines \"line 1|line 2\""); process.exit(2); }
 const fonts = options.fonts ? String(options.fonts).split(",").map((font) => font.trim()) : DEFAULT_FONTS;
 const weights = String(options.weights ?? "400,500,600,700").split(",").map(Number);
