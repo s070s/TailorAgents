@@ -17,7 +17,7 @@ an extracted firmware root filesystem, or any source tree, and pulls out:
   - URLs, WebSocket URLs, and hostnames found inside string literals
   - likely API path templates ("/v1/users/{id}")
   - auth/header markers, networking libraries, crypto markers
-  - secret-shaped strings (masked by default; --show-secrets to reveal)
+  - secret-shaped strings (masked by default; --show-secrets to reveal) and headers of private keys
 
 Each hit carries file:line so you can jump straight to it. Files are read as
 text (UTF-8, or UTF-16/32 with a byte order mark) and never executed. Any other file with a
@@ -269,6 +269,8 @@ def scan_text(text: str, rel: str, is_code: bool, res: Results, keep_noise: bool
         for cat, pat in PATTERNS.items():
             for pm in pat.finditer(line):
                 res.add(cat, pm.group(1), loc)
+        for pm in _redact.PRIVATE_KEY_HEADER_RE.finditer(line):
+            res.add("secret_ish", pm.group(0), loc)
 
 
 def decode_wide_text(data: bytes) -> str | None:

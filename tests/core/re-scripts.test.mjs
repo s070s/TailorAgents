@@ -1514,3 +1514,52 @@ test('both Ghidra export scripts say when the entry point list is cut (R4-SKREB-
   assert.match(block(java), /eps\.hasNext\(\) && n < MAX_ENTRY_POINTS_SHOWN[^]*\}\s+if \(eps\.hasNext\(\)\) \{\s+out\.println\(" {2}\.\.\. \(truncated\)"\);/);
   assert.match(block(python), /for addr in [^\n]+\n\s+if count >= MAX_ENTRY_POINTS_SHOWN:\n\s+fh\.write\(" {2}\.\.\. \(truncated\)\\n"\)\n\s+break/);
 });
+
+// Fake tokens, each built from parts so the source holds no token-shaped literal: [text, the part no report may print, its mask].
+const SERVICE_TOKENS = [
+  ['https://hooks.slack.com/services/T0AB/B0CD/' + 'xSlackHookCredential1', 'xSlackHookCredential1', 'hooks.slack.com/services/T0AB/B0CD/***'],
+  ['https://discord.com/api/webhooks/123456789/' + 'abcDEFghiJKL_mn', 'abcDEFghiJKL_mn', 'discord.com/api/webhooks/123456789/***'],
+  ['https://discordapp.com/api/v10/webhooks/123456789/' + 'qrsTUVwxyZAB-cd/slack', 'qrsTUVwxyZAB-cd', 'webhooks/123456789/***/slack'],
+  ['https://api.telegram.org/bot123456:' + 'ABC-DEF1234ghIkl/sendMessage', 'ABC-DEF1234ghIkl', 'api.telegram.org/bot123456:***/sendMessage'],
+  ['123456789:' + 'AA' + 'Hq9'.repeat(11), 'Hq9Hq9', 'telegram***'],
+  ['glpat-' + 'Gl7'.repeat(7), 'Gl7Gl7', 'glpat-***'],
+  ['npm_' + 'Np4'.repeat(12), 'Np4Np4', 'npm_***'],
+  ['sk_test_' + 'St5'.repeat(6), 'St5St5', 'sk_test***'],
+  ['rk_live_' + 'Rk6'.repeat(6), 'Rk6Rk6', 'rk_live***'],
+];
+
+test('both scripts mask webhook addresses, Telegram bot, GitLab, npm and Stripe test tokens and keep host and path (R4-SKREA1-02)', { skip: SKIP_REASON }, () => {
+  const directory = makeTempDir();
+  try {
+    const harmless = ['https://hooks.slack.com/services', 'https://discord.com/api/webhooks', 'https://api.example.io/bot12/status'];
+    const target = writeFile(directory, 'tokens.txt', [...SERVICE_TOKENS.map(entry => entry[0]), ...harmless].map(text => `value = "${text}"\n`).join(''));
+    for (const [script, args] of [['triage.py', [target]], ['extract_endpoints.py', [target]]]) {
+      for (const extra of [[], ['--json']]) {
+        const output = runPython(path.join(TRIAGE_SCRIPTS, script), [...args, ...extra]).stdout;
+        for (const [, secret, mask] of SERVICE_TOKENS) {
+          assert.ok(!output.includes(secret), `${script} ${extra}: ${mask} is printed in full`);
+          if (extra.length) assert.ok(output.includes(mask), `${script}: ${mask}`);   // the text report cuts long values
+        }
+        for (const text of harmless) assert.ok(!extra.length || output.includes(text), `${script}: ${text} stays`);
+      }
+    }
+    // written with escaped slashes, as some JSON encoders do
+    const escaped = writeFile(directory, 'escaped.json', `{"hook":"${SERVICE_TOKENS[0][0].replaceAll('/', '\\/')}"}`);
+    assert.ok(!runPython(path.join(TRIAGE_SCRIPTS, 'triage.py'), [escaped]).stdout.includes(SERVICE_TOKENS[0][1]));
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test('extract_endpoints.py reports the header of a private key file as a secret-shaped string (R4-SKREA1-02)', { skip: SKIP_REASON }, () => {
+  const directory = makeTempDir();
+  try {
+    writeFile(directory, 'etc/server.key', ['-----BEGIN RSA PRIVATE KEY-----', ...FAKE_PEM_BODY, '-----END RSA PRIVATE KEY-----', ''].join('\n'));
+    writeFile(directory, 'etc/server.pem', '-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n-----BEGIN PUBLIC KEY-----\n');
+    const { data, stdout } = runJson(path.join(TRIAGE_SCRIPTS, 'extract_endpoints.py'), [directory]);
+    assert.deepEqual(data.findings.secret_ish, { '-----BEGIN RSA PRIVATE KEY-----***': ['etc/server.key:1'] });
+    for (const line of FAKE_PEM_BODY) assert.ok(!stdout.includes(line));
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});

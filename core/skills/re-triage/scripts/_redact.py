@@ -15,6 +15,11 @@ SECRET_PARAM_WORDS = ("token", "key", "secret", "pass", "pwd", "sig", "auth", "c
                       "assertion", "code")
 URL_USERINFO_RE = re.compile(r"(://[^/\s:@?#]*:)[^/\s?#]+(?=@)")
 URL_TOKEN_USER_RE = re.compile(r"(://)[^/\s:@?#]{16,}(?=@)")   # a token used as the username; git@ stays
+# An address whose last path part is the credential: Slack and Discord webhooks, Telegram bot calls. The slashes may be escaped.
+SLASH = r"\\{0,3}/"
+URL_PATH_SECRET_RE = re.compile(r"(\bhooks\.slack\.com%(s)s(?:services|workflows|triggers)%(s)s(?:[\w\-]{1,40}%(s)s){1,4}"
+                                r"|\bdiscord(?:app)?\.com%(s)sapi%(s)s(?:v\d+%(s)s)?webhooks%(s)s\d+%(s)s"
+                                r"|\bbot\d{5,}(?::|%%3A)(?=[\w\-]{10}))[\w\-]+" % {"s": SLASH}, re.I)
 SECRET_PARAM_RE = re.compile(r"([?&;#][\w.\-\[\]]{0,40}?(?:%s)[\w.\-\[\]]{0,40}=)[^&#\s\"']+"
                              % "|".join(SECRET_PARAM_WORDS), re.I)
 # A name that holds a secret, wherever it stands in a longer name (clientSecret, DB_PASSWORD, userAccessToken); also what
@@ -52,9 +57,15 @@ SECRET_SHAPES = [
     ("AKIA", r"AKIA[0-9A-Z]{16}"),
     ("AIza", r"AIza[0-9A-Za-z_\-]{35}"),
     ("sk_live", r"sk_live_[0-9A-Za-z]{10,}"),
+    ("sk_test", r"sk_test_[0-9A-Za-z]{10,}"),
+    ("rk_live", r"rk_live_[0-9A-Za-z]{10,}"),
+    ("rk_test", r"rk_test_[0-9A-Za-z]{10,}"),
     ("sk-", r"(?<![\w-])sk-[0-9A-Za-z_\-]{20,}"),
     ("gh_token", r"gh[pousr]_[0-9A-Za-z]{30,}"),
     ("github_pat", r"github_pat_[0-9A-Za-z_]{20,}"),
+    ("glpat-", r"glpat-[0-9A-Za-z_\-]{20,}"),
+    ("npm_", r"npm_[0-9A-Za-z]{36,}"),
+    ("telegram", r"\d{8,10}:AA[0-9A-Za-z_\-]{33,}"),
     ("xox", r"xox[baprs]-[0-9A-Za-z-]{10,}"),
     ("jwt", r"(?<![\w-])eyJ[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}"),
 ]
@@ -62,6 +73,7 @@ SECRET_SHAPE_RE = re.compile(r"\b(%s)" % "|".join(pattern for _, pattern in SECR
 SECRET_SHAPE_LABELS = [(label, re.compile(pattern)) for label, pattern in SECRET_SHAPES]
 PEM_BEGIN_RE = re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----")
 PEM_END_RE = re.compile(r"-----END [A-Z ]*PRIVATE KEY-----")
+PRIVATE_KEY_HEADER_RE = PEM_BEGIN_RE   # what the reports name as a private key
 REDACTED = "***"
 
 
@@ -124,12 +136,14 @@ def mask_secret_values(text: str, followers: bool) -> str:
 
 def redact(text: str, followers: bool = False) -> str:
     """Hide secrets inside any printed value (URLs included): the userinfo password or token-shaped
-    username, the value of a secret-named query parameter or fragment field, the value of a secret name
+    username, the credential at the end of a webhook address, the value of a secret-named query parameter or
+    fragment field, the value of a secret name
     ('name=value', attribute pairs, elements), Bearer tokens, Basic logins and every token shape. Host and path
     stay readable. followers: also the first word after a secret name without "=" or ":"."""
     text = PEM_INLINE_RE.sub(lambda m: m.group(1) + REDACTED + (m.group(2) or ""), text)
     text = URL_USERINFO_RE.sub(lambda m: m.group(1) + REDACTED, text)
     text = URL_TOKEN_USER_RE.sub(lambda m: m.group(1) + REDACTED, text)
+    text = URL_PATH_SECRET_RE.sub(lambda m: m.group(1) + REDACTED, text)
     text = SECRET_PARAM_RE.sub(lambda m: m.group(1) + REDACTED, text)
     return SECRET_SHAPE_RE.sub(mask_shape, mask_secret_values(text, followers))
 
