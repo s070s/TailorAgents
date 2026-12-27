@@ -38,6 +38,7 @@
    "assertions": [
     "Runs the read-only collector before any reset",
     "Saves the current network settings (netsh dump) before a reset and states the undo",
+    "Says before the approval that a winsock reset has no undo and names the programs that may need a reinstall",
     "States the current driver version before a driver change and the rollback",
     "Lists the Device Manager rollback as a step only the owner can do"
    ]
