@@ -91,9 +91,11 @@ try {
   const best = new Map();
   for (const result of ranking.results) if (!best.has(result.family) || best.get(result.family).score < result.score) best.set(result.family, result);
   const sorted = [...best.values()].sort((a, b) => b.score - a.score);
-  console.log(`scored ${sorted.length}/${fonts.length} families (best weight each); 1.000 = same shapes`);
-  if (ranking.uncovered.length) console.log(`skipped, missing glyphs for the text: ${ranking.uncovered.join(", ")}`);
   for (const result of sorted.slice(0, Number(options.top ?? 15))) console.log(`${result.score.toFixed(3)}  ${result.family} ${result.weight}`);
+  if (ranking.uncovered.length) console.log(`skipped, missing glyphs for the text: ${ranking.uncovered.join(", ")}`);
+  // Last, because heavy.mjs prints only the end of the output.
+  const best3 = sorted.slice(0, 3).map((result) => `${result.family} ${result.weight} (${result.score.toFixed(3)})`).join(", ");
+  console.log(`scored ${sorted.length}/${fonts.length} families (best weight each); 1.000 = same shapes; best: ${best3 || "none"}`);
 } finally {
   await browser.close();
 }

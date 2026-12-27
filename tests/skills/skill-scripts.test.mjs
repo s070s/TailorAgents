@@ -401,6 +401,30 @@ describeEachClient(ALL_CLIENTS, target => {
     }
   });
 
+  // heavy.mjs prints only the last 10 lines of a run that passes.
+  claudeRenderTest('contrast-scan and font-match end with their summary, font-match with the three best fonts', async (t) => {
+    const root = makeFolder('summary-site');
+    fs.writeFileSync(path.join(root, 'pale.html'), plainPage(['#ddd', '#ccc', '#bbb'].map((colour) => `<p style="color:${colour}">Pale text</p>`).join('')));
+    // Every family draws with one of two fonts of this PC; the picture is drawn with the first one.
+    const families = Array.from({ length: 14 }, (_, index) => `Family ${index}`); const alike = ['Family 3', 'Family 7', 'Family 11'];
+    const face = (family) => `@font-face{font-family:"${family}";font-weight:400;src:${alike.includes(family) ? 'local("Liberation Sans"),local("Arial")' : 'local("Liberation Serif"),local("Times New Roman")'}}`;
+    fs.writeFileSync(path.join(root, 'fonts.css'), families.map(face).join('\n'));
+    const picture = path.join(root, 'title.svg');
+    fs.writeFileSync(picture, '<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="200"><text x="20" y="130" font-size="120" font-family="Liberation Sans, Arial">Hamburg</text></svg>');
+    const server = await startServeStatic(root);
+    try {
+      const lastLine = (result) => { assert.equal(result.status, 0, result.stdout + result.stderr); return result.stdout.trim().split(/\r?\n/).at(-1); };
+      const scan = auditScript('contrast-scan.mjs', '--base', server.base, '--paths', '/pale', '--widths', '800');
+      if (noBrowserHere(scan)) return t.skip('no playwright-core or Chrome here');
+      assert.match(lastLine(scan), /^pages 1 .*colour pairs failing WCAG AA 3/);
+      const match = auditScript('font-match.mjs', '--image', picture, '--lines', 'Hamburg', '--fonts', families.join(','), '--weights', '400', '--fonts-css', `${server.base}/fonts.css`);
+      const best = lastLine(match);
+      assert.match(best, /^scored 14\/14 families .*; best: Family (3|7|11) 400 \(\d\.\d{3}\), Family (3|7|11) 400 \(\d\.\d{3}\), Family (3|7|11) 400 \(\d\.\d{3}\)$/);
+    } finally {
+      server.stop();
+    }
+  });
+
   // R4-SKWEB-01: each of these changes used to print "same"; the clean page holds what must not differ between two hosts.
   test('page-compare reports changed links, backgrounds, ::before, opacity, srcset, borders, heights, pictures and scroll-in text, and keeps an equal page equal', async (t) => {
     const picture = (color) => `<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"><rect width="40" height="40" fill="${color}"/></svg>`;

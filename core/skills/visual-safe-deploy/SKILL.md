@@ -34,6 +34,7 @@ OK. If the profile's deploy-method script (e.g. the read-tree upgrade) is missin
    still compare the local build; a sitemap index is followed to its child sitemaps. Use `--refresh-live` on the first run of a job (the live cache may be from an older
    version). Run it a second time with `--color-scheme dark` when the profile's colour guard covers dark, the site has
    a dark theme, or the change touches colours. In Git Bash prefix the command with `MSYS_NO_PATHCONV=1`. The script sets its own `TEMP`/`TMP` for the browser.
+   heavy.mjs prints the log path and only the last 10 lines (20 when it fails): with more pages and widths than that, read the `DIFF` and `FAIL` lines in that log.
 4. **Read the result.** Exit 0 and `N/N identical` = every page loaded on both sides and its texts, attributes, form
    values, link and form targets, image sources (with `srcset`) and picture bytes, fonts, computed colours, background
    images, borders, opacity, `::before`/`::after`, endless animations (their keyframes) and layout signal (element left and
