@@ -9,6 +9,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { SCRATCH_BASE, ALL_CLIENTS, describeEachClient, fullRunTest } from '../support/rendered-clients.mjs';
 
+const noPwsh = spawnSync('pwsh', ['-NoProfile', '-Command', 'exit 0']).status === 0 ? false : 'pwsh is not installed';
+
 describeEachClient(ALL_CLIENTS, target => {
   const HEAVY = path.join(target.treeDir, 'scripts', 'heavy.mjs');
   // every test runs against the full-run render; the others run only the tests of what differs between clients
@@ -115,6 +117,32 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.match(result.stdout, /where\.exe/i);
   });
 
+  fullTest('heavy: --pwsh keeps the exit code of a program that failed', { skip: noPwsh }, () => {
+    writeProfile({ heavySlots: 1, freeRamFloorGb: 0 });
+    const extra = ownTemp('pwsh-exit-codes');
+    const cases = [
+      { command: 'node -e "process.exit(75)"', code: 75 },
+      { command: 'node -e "process.exit(3)" # a comment', code: 3 },
+      { command: 'exit 5', code: 5 },
+      { command: 'Get-Item ./no-such-file', code: 1 },
+      { command: 'Write-Output ok', code: 0 },
+    ];
+    for (const { command, code } of cases) {
+      const result = runHeavy(['--pwsh', '--', command], extra);
+      assert.equal(result.status, code, command + result.stdout + result.stderr);
+    }
+  });
+
+  fullTest('heavy: --pwsh passes words on whole that PowerShell would split, drop or refuse', { skip: noPwsh }, () => {
+    writeProfile({ heavySlots: 1, freeRamFloorGb: 0 });
+    const script = path.join(testDir, 'print-arguments.cjs');
+    fs.writeFileSync(script, 'console.log(JSON.stringify(process.argv.slice(2)));');
+    const words = ['-Dmaven.test.skip=true', '-coverprofile=c.out', '-bench=.', '-tags=a,b', '@args', '@args.rsp', '-p:Version=1.2', '--grep=a.b', '-Name'];
+    const result = runHeavy(['--pwsh', '--', 'node', script, ...words], ownTemp('pwsh-words'));
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    assert.ok(result.stdout.includes(JSON.stringify(words)), result.stdout);
+  });
+
   // R1-03: a progress meter redraws one line with \r; its tail line must not hold every redraw
   fullTest('heavy: a carriage-return progress line and a very long line stay short in the tail, the log keeps all', () => {
     writeProfile({ heavySlots: 1, freeRamFloorGb: 0 });
@@ -124,6 +152,15 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.match(result.stdout, /ok/);
     const logPath = result.stdout.match(/log (.+\.log)/)[1];
     assert.ok(fs.readFileSync(logPath, 'utf8').length > 10000, 'the log keeps the full output');
+  });
+
+  fullTest('heavy: 40 MB without a line break costs no quadratic time, and a line break cut between two chunks loses no line', () => {
+    writeProfile({ heavySlots: 1, freeRamFloorGb: 0 });
+    const result = runHeavy(['--', 'printf "kept-line\\r"; sleep 0.5; printf "\\nold-state\\r"; sleep 0.5; printf "new-state\\n"; head -c 40000000 /dev/zero | tr "\\0" "y"'], ownTemp('no-line-break'));
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    assert.deepEqual(result.stdout.trimEnd().split('\n').slice(-3), ['kept-line', 'new-state', `${'y'.repeat(400)}…`]);
+    const seconds = Number(result.stdout.match(/after ([\d.]+) s/)[1]);
+    assert.ok(seconds < 10, `it took ${seconds} s`);
   });
 
   // R1-10: a pass prints the last 10 lines (the runner's summary), a failure the last 20
@@ -267,6 +304,26 @@ describeEachClient(ALL_CLIENTS, target => {
       fs.writeFileSync(releasePath, '');
       assert.equal(await firstDone, 0);
     }
+  });
+
+  fullTest('heavy: waits up to its limit, whatever the poll, checks once more there and prints the time it really waited', async () => {
+    writeProfile({ heavySlots: 1, freeRamFloorGb: 0 });
+    // a poll of 30 s, and only the process list changes, which wakes nobody
+    const longPoll = { ...ownTemp('last-check'), HEAVY_POLL_MS: '30000' };
+    const busy = writeProcessList('last-check', otherClientJob(HOUR_MS, true));
+    const started = Date.now();
+    const gaveUp = runHeavy(['--', 'echo never'], { ...longPoll, HEAVY_PROCESS_LIST_FILE: busy, HEAVY_MAX_WAIT_MS: '2000' });
+    const seconds = (Date.now() - started) / 1000;
+    assert.equal(gaveUp.status, NO_SLOT_EXIT_CODE, gaveUp.stdout + gaveUp.stderr);
+    const printed = Number(gaveUp.stdout.match(/not started after (\d+) s/)[1]);
+    assert.ok(seconds >= 2 && printed >= 2 && printed <= seconds + 0.5, `${gaveUp.stdout} in ${seconds} s`);
+    const job = startHeavy(['--', 'echo ran-at-the-limit'], { ...longPoll, HEAVY_PROCESS_LIST_FILE: busy, HEAVY_MAX_WAIT_MS: '6000' });
+    assert.ok(await eventually(() => fs.existsSync(path.join(longPoll.TEMP, target.tempName, 'heavy', `${job.pid}.lock`)), 15000), 'the job should wait');
+    await new Promise(resolve => setTimeout(resolve, 1500));
+    fs.writeFileSync(busy, '[]');
+    const { code, output } = await job.done;
+    assert.equal(code, 0, output);
+    assert.match(output, /heavy: waiting[^]*ran-at-the-limit/);
   });
 
   // A heavy.mjs of another agent client as the process list shows it (its locks live in its own temp folder): started
@@ -779,6 +836,25 @@ describeEachClient(ALL_CLIENTS, target => {
       assert.ok(!path.basename(logPath).includes(word), args.join(' '));
       const durations = fs.readFileSync(path.join(tempDir, target.tempName, 'durations.jsonl'), 'utf8').trim().split('\n');
       assert.equal(JSON.parse(durations.at(-1)).program, 'echo');
+    }
+  });
+
+  fullTest('heavy: an assignment in parentheses, after another command or with += never becomes the program name', () => {
+    writeProfile({ heavySlots: 1, freeRamFloorGb: 0 });
+    const extra = ownTemp('hidden-assignments');
+    const cases = [
+      ['(TOKEN=abc echo hi)', 'echo'],
+      ['! { ( TOKEN=abc echo hi ); } || true', 'echo'],
+      ['TOKEN+=abc echo hi', 'echo'],
+      ['true&&TOKEN=abc', 'job'],
+    ];
+    for (const [command, program] of cases) {
+      const result = runHeavy(['--', command], extra);
+      const logName = path.basename(result.stdout.match(/log (.+\.log)/)[1]);
+      assert.ok(logName.endsWith(`-${program}.log`), `${command}: ${logName}`);
+      const durations = fs.readFileSync(path.join(extra.TEMP, target.tempName, 'durations.jsonl'), 'utf8');
+      assert.equal(JSON.parse(durations.trim().split('\n').at(-1)).program, program);
+      assert.doesNotMatch(durations, /abc/);
     }
   });
 

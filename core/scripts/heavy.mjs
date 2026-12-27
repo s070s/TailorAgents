@@ -155,8 +155,10 @@ const PROCESS_LIST_SCRIPT = [
 ].join('; ');
 
 // Quotes one word for the target shell, so `-- printf '%s' "a  b"` keeps its words as they were passed.
+// PowerShell splits or refuses a bare word such as -Dname.x=y or -tags=a,b at the dot or comma, and drops @name.
 function quoteWord(word, usePwsh) {
-  if (/^[A-Za-z0-9_\/.:=@%+,-]+$/.test(word)) return word;
+  const staysWhole = /^[A-Za-z0-9_\/.:=@%+,-]+$/.test(word) && !(usePwsh && /^-(?!-)[^:]*[.,]|^@/.test(word));
+  if (staysWhole) return word;
   return usePwsh ? `'${word.replace(/'/g, "''")}'` : `'${word.replace(/'/g, "'\\''")}'`;
 }
 
@@ -618,12 +620,12 @@ function waitLimitMs(isGate) {
 }
 
 // A lock of this client going away (its job ended) frees a slot at once: waiting out the whole poll would idle up to
-// POLL_MS. Other clients' jobs are still seen at the next poll.
-function sleepUntilPollOrLockChange() {
+// POLL_MS. Other clients' jobs are still seen at the next poll, the last one at the end of the wait (limitMs from now).
+function sleepUntilPollOrLockChange(limitMs) {
   return new Promise(resolve => {
     let watcher = null;
     let debounce = null;
-    const timer = setTimeout(done, POLL_MS);
+    const timer = setTimeout(done, Math.min(POLL_MS, limitMs));
     function done() {
       clearTimeout(timer);
       clearTimeout(debounce);
@@ -651,12 +653,12 @@ async function takeSlot(lockPath, limits, isGate) {
   let reason = await waitReason(limits);
   let printedReason = null;
   while (reason) {
-    if (Date.now() + POLL_MS > deadline) return reason;
+    if (Date.now() >= deadline) return reason;
     // one line per cause, not per poll (a CPU reading that only moves by a few percent is the same cause)
     const reasonKey = reason.replace(/^CPU at \d+ %/, 'CPU busy');
     if (reasonKey !== printedReason) console.log(`heavy: waiting (${reason})`);
     printedReason = reasonKey;
-    await sleepUntilPollOrLockChange();
+    await sleepUntilPollOrLockChange(deadline - Date.now());
     reason = await waitReason(limits);
   }
   ownLock = { ...lock, running: true };
@@ -664,21 +666,24 @@ async function takeSlot(lockPath, limits, isGate) {
   return null;
 }
 
+// pwsh -Command ends with 1 for any last command that failed: this line after it passes a program's own code on.
+const PWSH_EXIT_CODE_LINE = 'if (-not $?) { if ($LASTEXITCODE) { exit $LASTEXITCODE }; exit 1 }';
+
 // Bash with pipefail: a pipe otherwise gives the exit code of its last stage only, and `npm test | tail` always passes.
 // null when the shell is not found (checked before the wait for a slot): never a bare `bash`, which can resolve to
 // WSL's bash.exe in System32 (see lib.findGitBash)
 function shellFor(usePwsh, command) {
-  if (usePwsh) return lib.resolveCommand('pwsh') ? { program: 'pwsh', args: ['-NoProfile', '-NonInteractive', '-Command', command] } : null;
+  if (usePwsh) return lib.resolveCommand('pwsh') ? { program: 'pwsh', args: ['-NoProfile', '-NonInteractive', '-Command', `${command}\n${PWSH_EXIT_CODE_LINE}`] } : null;
   const bash = lib.findGitBash();
   return bash ? { program: bash, args: ['-o', 'pipefail', '-c', command] } : null;
 }
 
 // The program name of a command line, safe for a file name.
 // Leading NAME=value words, `$env:NAME=value;` assignments and an `env` word are skipped (quoted parts stay whole),
-// so a secret in `TOKEN=x npm test` never becomes the name.
+// so a secret in `TOKEN=x npm test` or `(TOKEN=x npm test)` never becomes the name; nor does any other word with a =.
 function firstWordOf(command) {
-  const words = command.trim().match(/(?:[^\s"']+|"[^"]*"|'[^']*')+/g) || [];
-  const isAssignment = word => /^(\$env:)?[A-Za-z_]\w*=/.test(word);
+  const words = (command.trim().match(/(?:[^\s"']+|"[^"]*"|'[^']*')+/g) || []).map(word => word.replace(/^[({!]+/, '')).filter(Boolean);
+  const isAssignment = word => /^(\$env:)?[A-Za-z_]\w*\+?=/.test(word);
   let insideAssignment = false;
   const program = words.find(word => {
     if (isAssignment(word)) {
@@ -692,6 +697,7 @@ function firstWordOf(command) {
     }
     return word !== 'env';
   }) || 'job';
+  if (program.includes('=')) return 'job';
   return path.basename(program).replace(/[^A-Za-z0-9_.-]/g, '').slice(0, MAX_PROGRAM_NAME_LENGTH) || 'job';
 }
 
@@ -745,6 +751,14 @@ function shortTailLine(line) {
   return lastState.length > MAX_TAIL_LINE_LENGTH ? `${lastState.slice(0, MAX_TAIL_LINE_LENGTH)}…` : lastState;
 }
 
+// What shortTailLine needs of a line that is still being written, so output without line breaks is never scanned again
+// from its start. A \r at the end stays: the next chunk may begin with the \n that belongs to it.
+function unfinishedLine(line) {
+  const lastState = line.slice(line.lastIndexOf('\r', line.length - 2) + 1);
+  if (lastState.length <= MAX_TAIL_LINE_LENGTH + 2) return lastState;
+  return lastState.slice(0, MAX_TAIL_LINE_LENGTH + 1) + (lastState.endsWith('\r') ? '\r' : '');
+}
+
 // Collects the last lines of one output stream; a decoder per stream keeps lines and UTF-8 characters whole.
 function tailCollector(tail) {
   const decoder = new StringDecoder('utf8');
@@ -752,7 +766,7 @@ function tailCollector(tail) {
   return {
     add(chunk) {
       const lines = (partial + decoder.write(chunk)).split(/\r?\n/);
-      partial = lines.pop();
+      partial = unfinishedLine(lines.pop());
       tail.push(...lines.map(shortTailLine));
       tail.splice(0, Math.max(0, tail.length - TAIL_LINES));
     },
@@ -1301,9 +1315,10 @@ async function main() {
         : 'heavy: Git Bash not found, so the shell could not be started (install Git for Windows or set gitBash in pc-profile.json)');
       return START_FAILED_EXIT_CODE;
     }
+    const waitStartedAt = Date.now();
     const reason = await takeSlot(lockPath, limits, isGate);
     if (reason) {
-      console.log(`heavy: not started after ${Math.round(waitLimitMs(isGate) / 1000)} s (${reason}); ask before running it anyway`);
+      console.log(`heavy: not started after ${Math.round((Date.now() - waitStartedAt) / 1000)} s (${reason}); ask before running it anyway`);
       return NO_SLOT_EXIT_CODE;
     }
     // the same command may have passed on this tree while this run waited, and the tree may have changed meanwhile
