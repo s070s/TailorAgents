@@ -1,5 +1,5 @@
 // Checks the overall deadline of the two CI watchers: gated-ship's ci-check.mjs and gate-and-ci-verdict's ci_watch.sh,
-// and ci-check's single rerun of a known flake.
+// ci-check's single rerun of a known flake and ci_watch's verdict on finished runs.
 // A fake gh stands in for the real one (a Node script named by GH_BIN for ci-check, a shell script first on PATH for
 // ci_watch), so no network or sign-in is used.
 // It runs against the scratch render of every client (tests/support/rendered-clients.mjs).
@@ -265,6 +265,33 @@ if (key === 'run list' && settings.lists) {
     assert.match(result.stdout, /502/);
     assert.doesNotMatch(result.stdout, /no run for/);
     assert.match(fs.readFileSync(path.join(scratchDir, 'api-args.txt'), 'utf8'), /per_page=100/);
+  });
+
+  // Fake gh that lists the named runs as completed; a run is [workflow name, conclusion].
+  function runWatchWithRuns(name, runs, appearSeconds = '600') {
+    const shimDir = path.join(scratchDir, name);
+    fs.mkdirSync(shimDir, { recursive: true });
+    const rows = runs.map(([workflow, conclusion], index) => `printf '${index + 1}\\t${workflow}\\tcompleted\\t${conclusion}\\t2026-01-01\\n'`);
+    const fakeGh = ['#!/usr/bin/env bash', 'case "$1 $2" in "api "*actions/runs?head_sha*)', ...rows, '  ;;', 'esac', 'exit 0', ''].join('\n');
+    fs.writeFileSync(path.join(shimDir, 'gh'), fakeGh, { mode: 0o755 });
+    const environment = { ...process.env, PATH: `${shimDir}${path.delimiter}${process.env.PATH}` };
+    return spawnSync(bash, [forwardSlashes(CI_WATCH), 'o/r', 'abc', '1', appearSeconds, '60'], { encoding: 'utf8', timeout: TEST_LIMIT_MS, env: environment, cwd: scratchDir });
+  }
+
+  test('ci_watch.sh exits 0 when every run succeeded, 1 when any run failed or was cancelled, 2 when no run appears', { skip: bash ? false : 'Git Bash was not found next to git' }, () => {
+    for (const [name, runs, code] of [
+      ['shim-runs-green', [['ci', 'success'], ['lint', 'success']], 0],
+      ['shim-runs-failed-first', [['ci', 'failure'], ['lint', 'success']], 1],
+      ['shim-runs-failed-last', [['ci', 'success'], ['lint', 'failure']], 1],
+      ['shim-runs-cancelled', [['ci', 'cancelled']], 1],
+    ]) {
+      const result = runWatchWithRuns(name, runs);
+      assert.equal(result.status, code, `${name}: ${result.stdout}${result.stderr}`);
+      for (const [workflow, conclusion] of runs) assert.ok(result.stdout.includes(`'${workflow}' conclusion=${conclusion}`), `${name}: ${result.stdout}`);
+    }
+    const none = runWatchWithRuns('shim-runs-none', [], '0');
+    assert.equal(none.status, 2, `${none.stdout}${none.stderr}`);
+    assert.match(none.stdout, /^no run for abc/m);
   });
 
   // Fake gh whose api call fails the first <failures> times (counted in a file), then lists one completed run.

@@ -242,6 +242,19 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.match(result.out, /last new M/);
   });
 
+  test('stop_math.py counts back from the stop: merge-by time, last start per size, and PAST for a size that no longer fits', { skip: noPython() }, () => {
+    const defaults = runPython(STOP_MATH, ['--stop', '05:00', '--now', '23:10', '--ci', '48m']);
+    assert.equal(defaults.code, 0, defaults.err);
+    assert.match(defaults.out, /^merged by  \w+ 04:00 {2}\(wrap-up block 1:00:00: /m);
+    assert.match(defaults.out, /^last new M +\w+ 00:48 {2}\(1:38:00 left\)/m);
+    assert.match(defaults.out, /^last new S +\w+ 01:45 {2}\(2:35:00 left\)/m);
+    const own = runPython(STOP_MATH, ['--stop', '05:00', '--now', '01:00', '--ci', '48m', '--fix', '30m', '--cleanup', '20m', '--item', 'L=2.5h', '--item', 'XS=45m']);
+    assert.equal(own.code, 0, own.err);
+    assert.match(own.out, /^merged by  \w+ 03:22 {2}\(wrap-up block 1:38:00: /m);
+    assert.match(own.out, /^last new L +\w+ 00:52 {2}\(PAST - do not start\)/m);
+    assert.match(own.out, /^last new XS +\w+ 02:37 {2}\(1:37:00 left\)/m);
+  });
+
   // ---- leftovers.mjs and worktree.mjs ----
 
   const runLeftovers = (...args) => spawnSync(process.execPath, [LEFTOVERS, ...args], { encoding: 'utf8', env: gitEnvironment, timeout: RUN_TIMEOUT_MS });
@@ -274,6 +287,30 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.match(line('lo2-other-clean'), /MERGED-CLEAN \(not matched by --mine: ask before removing\)/);
     assert.match(line('lo2-gate-ahead'), /ahead=1 .*KEEP \(unmerged or uncommitted work\)/);
     assert.match(line('lo2-gate-dirty'), /ahead=0  changed-files=1 .*KEEP \(unmerged or uncommitted work\)/);
+  });
+
+  test('leftovers.mjs says SAFE-TO-REMOVE only for a merged, clean worktree that --mine names, MERGED-CLEAN for another one and KEEP for unmerged or changed work', () => {
+    const repo = makeRepo('lo2-verdict');
+    const addWorktree = name => {
+      const worktree = path.join(testDir, `lo2-verdict-${name}`);
+      git(repo, 'worktree', 'add', '-q', '-b', `verdict/${name}`, worktree);
+      return worktree;
+    };
+    addWorktree('merged');
+    const ahead = addWorktree('ahead');
+    fs.writeFileSync(path.join(ahead, 'feature.txt'), 'feature\n');
+    git(ahead, 'add', 'feature.txt');
+    git(ahead, 'commit', '-q', '-m', 'feature');
+    fs.writeFileSync(path.join(addWorktree('changed'), 'draft.txt'), 'unsaved work\n');
+    const KEEP = 'KEEP (unmerged or uncommitted work)';
+    const NOT_YOURS = 'MERGED-CLEAN (not matched by --mine: ask before removing)';
+    for (const [mine, mergedVerdict] of [[[], NOT_YOURS], [['--mine', 'other-*'], NOT_YOURS], [['--mine', 'lo2-verdict-*'], 'SAFE-TO-REMOVE (yours, merged, clean)']]) {
+      const result = runLeftovers('--repo', repo, ...mine);
+      for (const [name, facts, verdict] of [['merged', 'ahead=0  changed-files=0', mergedVerdict], ['ahead', 'ahead=1  changed-files=0', KEEP], ['changed', 'ahead=0  changed-files=1', KEEP]]) {
+        const line = result.stdout.split('\n').find(text => text.includes(`  branch=verdict/${name}  `));
+        assert.ok(line?.includes(`  ${facts}  `) && line.trimEnd().endsWith(`  ${verdict}`), `${name} with [${mine}]: ${result.stdout}${result.stderr}`);
+      }
+    }
   });
 
   test('leftovers.mjs finds the base branch itself: master repo, no --base, no "cannot compare main" line', () => {
