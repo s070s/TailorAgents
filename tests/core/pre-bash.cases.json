@@ -2951,5 +2951,9 @@
   { "tool": "PowerShell", "command": "git diff --name-only | % { git checkout $(git merge-base main HEAD) $_ }", "expect": "ask", "reason": "of files the hook cannot see" },
   { "tool": "PowerShell", "command": "git checkout (git merge-base main HEAD)", "expect": 0 },
   { "tool": "PowerShell", "command": "git checkout -b (gc name) (git merge-base main HEAD)", "expect": 0 },
-  { "tool": "PowerShell", "command": "git diff (git merge-base main HEAD) (git rev-parse HEAD)", "expect": 0 }
+  { "tool": "PowerShell", "command": "git diff (git merge-base main HEAD) (git rev-parse HEAD)", "expect": 0 },
+  { "tool": "Bash", "command": "env -S git $(echo stash)", "expect": 2 },
+  { "tool": "Bash", "command": "env -S git $(echo reset) --hard", "expect": 2 },
+  { "tool": "Bash", "command": "env -S git $(echo status)", "expect": 0 },
+  { "tool": "Bash", "command": "env -S $(echo git stash)", "expect": 2 }
 ]

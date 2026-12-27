@@ -2377,10 +2377,11 @@ function splitCommands(tokens, dialect = 'posix') {
       const slot = awaited || (substitution && (token.glued || glueNext) ? lastSlot : null);
       const mayName = substitution && !token.arithmetic && !slot && !named.has(current);
       // (read with the $( as a word: timeout $(x) takes it as its duration, npx -c $(x) and env -S git $(x) run it as
-      // part of their command line)
+      // part of their command line; env -S git $(echo stash): an output the hook can read is an argument of that git)
       const wrapped = { text: null };
       const nameIndex = mayName ? commandStart([...current.words.map(word => word.value), '$('], wrapped) : -1;
-      const namesCommand = mayName && (nameIndex === current.words.length || /(?:^| )\$\($/.test(wrapped.text || ''));
+      const namesCommand = mayName && (nameIndex === current.words.length || wrapped.text === '$('
+        || (/ \$\($/.test(wrapped.text || '') && literalOutput(token.body ?? '', dialect) === null));
       if (mayName && nameIndex < current.words.length) named.add(current);
       // bash <(...): the command reads a file a <( ) group's output fills
       if (token.process === '<') current.afterInputProcess = true;
