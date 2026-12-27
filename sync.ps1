@@ -334,6 +334,20 @@ function Get-AbsentText([string]$Path) {
     return "absent: $name"
 }
 
+# A value with the keys of every object in the order the repo copy ($RepoNode, parsed) has them, keys it lacks last: a PC
+# whose file holds its keys in another order moves no lines of the repo copy. Lists stay as they are; the rules whose
+# order counts are lists (OpenCode's permissions, docs/OPENCODE-FACTS.md).
+function Get-RepoOrderedNode($Node, $RepoNode) {
+    if ($Node -isnot [System.Collections.IDictionary] -or $RepoNode -isnot [System.Collections.IDictionary]) { return , $Node }
+    $nodeKeys = @($Node.Keys)
+    $repoKeys = @($RepoNode.Keys)
+    $ordered = [ordered]@{}
+    foreach ($key in @($repoKeys | Where-Object { $_ -cin $nodeKeys }) + @($nodeKeys | Where-Object { $_ -cnotin $repoKeys })) {
+        $ordered[$key] = Get-RepoOrderedNode $Node[$key] $RepoNode[$key]
+    }
+    return $ordered
+}
+
 # --- layout-keeping JSON: a repo copy that is a template keeps its line breaks and its {{agents:<slot>}} lines
 
 # A marker line standing as an array item ({{agents:<slot>}}, render.mjs fills it with rules) reads as this string.
@@ -460,11 +474,11 @@ function Format-LayoutNode($Node, $Template, [string]$Path, [bool]$HasTemplate, 
     return "$open`n$($lines -join ",`n")`n$($JsonIndent * $Depth)$close"
 }
 
-# The text sync writes for a document, laid out like the repo copy ($Template from Read-RepoLayout, or $null).
+# The text sync writes for a document, in the key order and layout of the repo copy ($Template from Read-RepoLayout, or $null).
 function Format-LayoutJson($Document, $Template) {
     $hasTemplate = $null -ne $Template
     $templateDocument = if ($hasTemplate) { $Template.document } else { $null }
-    return (Format-LayoutNode -Node $Document -Template $Template -Path '' -HasTemplate $hasTemplate -TemplateNode $templateDocument -Depth 0) + "`n"
+    return (Format-LayoutNode -Node (Get-RepoOrderedNode $Document $templateDocument) -Template $Template -Path '' -HasTemplate $hasTemplate -TemplateNode $templateDocument -Depth 0) + "`n"
 }
 
 # The inventory: the live installed copy, else this repo's, rendered for the client.

@@ -220,7 +220,7 @@ function Get-PortableEnv {
     $environment = ConvertFrom-JsonText (Get-Content -LiteralPath $LiveEnvPath -Raw)
     $secretNames = @(Get-SecretName $environment)
     foreach ($name in $secretNames) { $environment.Remove($name) }
-    $environment = ConvertTo-PortableNode $environment
+    $environment = Get-RepoOrderedNode (ConvertTo-PortableNode $environment) (Read-RepoJson 'env.json')
     $text = (($environment | ConvertTo-Json -Depth 5) + "`n") -replace "`r`n", "`n"
     return [ordered]@{ text = $text; secretNames = $secretNames }
 }

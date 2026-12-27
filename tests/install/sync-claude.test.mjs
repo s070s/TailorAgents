@@ -506,6 +506,26 @@ test('sync claude: keeps the repo\'s order of permission rules and adds new ones
   assert.deepEqual(settings.permissions.deny, ['Read(a)', 'Read(c)', 'Read(new)']);
 });
 
+// A settings.json from before the first install keeps its own key order through every install (Merge-Setting).
+test('sync claude: writes settings.json in the repo\'s key order at every depth, new keys last, so a sync without a change moves nothing', { skip: noPwsh }, () => {
+  const scratch = newCase();
+  const repoSettings = { env: { CI: 'true', PAGER: 'cat' }, permissions: { allow: ['Read(a)'], deny: ['Read(b)'] }, hooks: { PreToolUse: [], Stop: [] }, effortLevel: 'high' };
+  writeLiveSettings(scratch, repoSettings);
+  assert.equal(runSync(scratch).status, 0);
+  const repoPath = path.join(scratch.repoFiles, 'settings.json');
+  const repoText = fs.readFileSync(repoPath, 'utf8');
+  const reordered = { effortLevel: 'high', hooks: { Stop: [], PreToolUse: [] }, permissions: { deny: ['Read(b)'], allow: ['Read(a)'] }, env: { PAGER: 'cat', CI: 'true' } };
+  writeLiveSettings(scratch, reordered);
+  const result = runSync(scratch);
+  assert.equal(result.status, 0, result.output);
+  assert.equal(fs.readFileSync(repoPath, 'utf8'), repoText);
+  writeLiveSettings(scratch, { model: 'x', ...reordered, env: { NEW: '1', PAGER: 'cat', CI: 'false' } });
+  assert.equal(runSync(scratch).status, 0);
+  const changed = readJson(repoPath);
+  assert.deepEqual(Object.keys(changed), [...Object.keys(repoSettings), 'model']);
+  assert.deepEqual(Object.entries(changed.env), [['CI', 'false'], ['PAGER', 'cat'], ['NEW', '1']]);
+});
+
 test('sync claude: lists the plugins in plugins.json by id, installed or kept from the repo copy', { skip: noPwsh }, () => {
   const scratch = newCase();
   const kept = { id: 'aaa@market', scope: 'user', enabled: true };

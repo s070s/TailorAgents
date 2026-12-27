@@ -172,6 +172,20 @@ test('sync copilot right after an install of this repo gives back settings.json,
   }
 });
 
+test('sync copilot keeps the repo\'s key order in settings.json and mcp-config.json, so a PC with another order moves nothing', { skip: noPwsh }, () => {
+  const scratch = newCase();
+  const repoTexts = {
+    'settings.json': '{\n  "powershellFlags": ["-NoProfile", "-NonInteractive"],\n  "footer": { "a": 1, "b": 2 }\n}\n',
+    'mcp-config.json': '{\n  "mcpServers": {\n    "mine": { "type": "local", "command": "srv" }\n  }\n}\n',
+  };
+  for (const [name, text] of Object.entries(repoTexts)) fs.writeFileSync(path.join(scratch.repoFiles, name), text);
+  writeJson(path.join(scratch.configDir, 'settings.json'), { footer: { b: 2, a: 1 }, powershellFlags: ['-NoProfile', '-NonInteractive'] });
+  writeJson(path.join(scratch.configDir, 'mcp-config.json'), { mcpServers: { mine: { command: 'srv', type: 'local' } } });
+  const result = runSync(scratch);
+  assert.equal(result.status, 0, result.output);
+  for (const [name, text] of Object.entries(repoTexts)) assert.equal(fs.readFileSync(path.join(scratch.repoFiles, name), 'utf8'), text, name);
+});
+
 test('sync copilot after an install over live server secrets keeps them out of the repo copy', { skip: noPwsh }, () => {
   const scratch = newCase();
   writeJson(path.join(scratch.configDir, 'mcp-config.json'), {

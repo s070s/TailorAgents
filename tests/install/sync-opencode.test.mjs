@@ -346,6 +346,20 @@ test('sync opencode: keeps a PC\'s own rule order in the permissions list', { sk
 });
 
 // ConvertFrom-Json would read a date-like text as a DateTime and write it back in this PC's time zone
+test('sync opencode keeps the repo\'s key order in opencode.json and env.json, so a PC with another order moves nothing', { skip: noPwsh }, () => {
+  const scratch = newCase();
+  const repoTexts = {
+    'opencode.json': '{\n  "update": "notify",\n  "experimental": { "a": true, "b": false }\n}\n',
+    'env.json': '{\n  "CI": "true",\n  "PAGER": "cat"\n}\n',
+  };
+  for (const [name, text] of Object.entries(repoTexts)) fs.writeFileSync(path.join(scratch.repoFiles, name), text);
+  writeLive(scratch, 'opencode.json', { experimental: { b: false, a: true }, update: 'notify' });
+  writeLive(scratch, 'env.json', { PAGER: 'cat', CI: 'true' });
+  const result = runSync(scratch);
+  assert.equal(result.status, 0, result.output);
+  for (const [name, text] of Object.entries(repoTexts)) assert.equal(fs.readFileSync(path.join(scratch.repoFiles, name), 'utf8'), text, name);
+});
+
 test('sync opencode keeps a date-like text of the PC\'s opencode.json and env.json byte for byte', { skip: noPwsh }, () => {
   const scratch = newCase();
   const dates = { lastSeen: '2026-11-17T10:00:00.123456+05:00', lastSeenWest: '2026-11-17T10:00:00.123456-07:00' };

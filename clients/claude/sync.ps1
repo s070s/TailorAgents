@@ -1,7 +1,7 @@
 # Claude Code part of sync.ps1 (dot-sourced by it): settings.json, settings.meta.json and plugins.json rebuilt from
 # the live config. Uses sync.ps1's helpers and state: $ConfigDir, $Target, ConvertTo-PortableNode, Get-SecretName,
 # Clear-TokenValue, Clear-IncompleteListItem, Read-LiveConfig, Read-RepoJson, Read-SyncInventory, Read-ChosenName,
-# Get-PreviousMetaList, ConvertTo-ExportRecord, and Invoke-ClaudeJson from the rendered shared.ps1.
+# Get-PreviousMetaList, Get-RepoOrderedNode, ConvertTo-ExportRecord, and Invoke-ClaudeJson from the rendered shared.ps1.
 
 $PluginIdsNotPortable = '@synced$|@inline$|@skills-dir$'
 # Keys the app regenerates per PC (autoMode holds a profile naming local repos); they never leave the PC.
@@ -159,7 +159,7 @@ function Get-PortableSetting {
     $repo = Read-RepoJson 'settings.json'
     $keptMarketplaces = @(Merge-RepoSetting $portable $repo)
     $keptPaths = @(Restore-RepoSecretSetting -Portable $portable -Repo $repo -PreviousPaths (Get-PreviousMetaList $previousMeta 'secretSettingKeys') -LiveSecretPaths @($secretPaths) -KeptMarketplaces $keptMarketplaces)
-    $text = (($portable | ConvertTo-Json -Depth 50) + "`n") -replace "`r`n", "`n"
+    $text = ((Get-RepoOrderedNode $portable $repo | ConvertTo-Json -Depth 50) + "`n") -replace "`r`n", "`n"
     return [ordered]@{ text = $text; secretNames = $secretNames; secretPaths = @($secretPaths | Sort-Object -Unique); keptNames = $keptNames; keptPaths = $keptPaths }
 }
 
