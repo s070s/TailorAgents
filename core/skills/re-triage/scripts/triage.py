@@ -122,7 +122,8 @@ ROUTES = {
     "android": "skill re-managed (Android) — `jadx -d out/ <apk>` then extract_endpoints.py out/; `apktool d` for resources",
     "ios": "skill re-managed (iOS) — unzip, find Payload/*.app, check LC_ENCRYPTION_INFO, then the Mach-O with re-native",
     "java": "skill re-managed (Java) — `jadx -d out/ <jar>`, then rg / extract_endpoints.py",
-    "asar": "skill re-managed (Electron) — `npx @electron/asar extract app.asar out/`, then read the JS",
+    "asar": "skill re-managed (Electron) — `npx --yes @electron/asar@4.3.4 extract app.asar out/` (ask before the "
+            "first download), then read the JS",
     "wasm": "skill re-managed (WebAssembly) — `wasm2wat`, `wasm-objdump -x`, `wasm-decompile`",
     "compressed": "Decompress a copy into a fresh dir (7z x / gzip -d / xz -d / zstd -d), then re-triage the output",
     "archive": "Extract into a fresh empty dir (7z x / tar -xf / ar x), then triage the directory",

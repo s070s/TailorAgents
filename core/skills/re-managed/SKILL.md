@@ -12,8 +12,8 @@ Scope, guardrails and evidence rules: skill `re-start`. Decompiled output goes t
 | .NET assembly | ILSpy command line | `ilspycmd -p -o <out> <assembly>` (toolkit: mise `dotnet:ilspycmd`; by hand: `dotnet tool install -g ilspycmd`) |
 | Java JAR, Android APK | jadx | `jadx -d <out> <file>` |
 | Android resources and manifest | apktool | `java -jar <apktool.jar> d <apk> -o <out>` (bare jar, by hand: `re-start/tools.md`) |
-| Electron app | asar unpack | `npx --yes @electron/asar extract <app.asar> <out>` (ask before the first `npx` download) |
-| JavaScript bundle | source maps, prettier | read `*.map` first, then `npx --yes prettier <file> > <out>` (ask before the first `npx` download) |
+| Electron app | asar unpack | `npx --yes @electron/asar@4.3.4 extract <app.asar> <out>` (ask before the first `npx` download) |
+| JavaScript bundle | source maps, prettier | read `*.map` first, then `npx --yes prettier@3.10.3 <file> > <out>` (ask before the first `npx` download) |
 | WASM | WABT | `wasm2wat <file> -o <out>.wat` |
 | iOS app | `app_inspect.py`, `re-native` | unzip the IPA, run `app_inspect.py`, read the Mach-O with `re-native`; only the developer's own unencrypted build |
 | Web API, own app's traffic | mitmproxy, browser dev tools HAR | capture in `re-dynamic` |

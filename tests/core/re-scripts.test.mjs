@@ -1476,3 +1476,18 @@ test('the Ghidra language ids of consoles.md and triage.py are ids Ghidra knows,
   assert.match(consoles.split('\n').find(line => line.startsWith('| Nintendo 64 |')), /game code from offset 0x1000/);
   assert.match(triage.match(/"n64": [^]*?",\n/)[0], /game code from offset 0x1000/);
 });
+
+test('the npx commands of the reverse-engineering skills name a version, the same one for the same package (R4-SWDEPS-07)', () => {
+  const versions = new Map();
+  for (const skill of RE_SKILLS) {
+    for (const file of fs.readdirSync(path.join(SKILLS_DIR, skill), { recursive: true }).filter(name => /\.(md|py)$/.test(name))) {
+      const text = fs.readFileSync(path.join(SKILLS_DIR, skill, file), 'utf8');
+      for (const [command, name, version] of text.matchAll(/`npx (?:-\S+ )*((?:@[\w.-]+\/)?[\w.-]+)(?:@([\w.-]+))?/g)) {
+        assert.match(version ?? '', /^\d+\.\d+\.\d+$/, `${skill}/${file}: ${command}`);
+        assert.equal(version, versions.get(name) ?? version, `${skill}/${file}: ${command}`);
+        versions.set(name, version);
+      }
+    }
+  }
+  assert.deepEqual([...versions.keys()].sort(), ['@electron/asar', 'prettier']);
+});
