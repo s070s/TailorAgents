@@ -212,6 +212,35 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.deepEqual(wouldStop(result.stdout), [502, 501, 511, 510]);
   });
 
+  testIf(hasOpenSessionForms)('open sessions: a job that waits inside a script, follows a file or holds a nested session is ASK, though idle', () => {
+    const age = 3 * HOUR_MS;
+    const PWSH = 'C:\\Program Files\\PowerShell\\7\\pwsh.exe';
+    // what runs below each idle job shell: [PID, program, its command line]
+    const waiting = [
+      [521, 'sleep.exe', { p: `${GIT_TOOLS}\\sleep.exe`, c: 'sleep 60' }],
+      [523, 'tail.exe', { p: `${GIT_TOOLS}\\tail.exe`, c: 'tail -fn 100 build.log' }],
+      [525, 'tail.exe', { p: `${GIT_TOOLS}\\tail.exe`, c: 'tail -200f build.log' }],
+      [527, 'pwsh.exe', { p: PWSH, c: 'pwsh -NoProfile -Command "gc build.log -Wait"' }],
+      [529, 'pwsh.exe', { p: PWSH, c: 'pwsh -NoProfile -Command "cat build.log -Tail 5 -Wait"' }],
+      [531, target.client.clientProcessNames[0], { c: 'client -p "review the diff"' }],
+    ];
+    const finished = [
+      [533, 'tail.exe', { p: `${GIT_TOOLS}\\tail.exe`, c: 'tail -n 5 build-final.log' }],
+      [535, 'pwsh.exe', { p: PWSH, c: 'pwsh -NoProfile -Command "gc build.log -Tail 5"' }],
+    ];
+    writeState([
+      clientProcess(),
+      ...[...waiting, ...finished].flatMap(([id, name, extra]) => [shellJob(id - 1, age), processInfo(id, id - 1, name, age - 1000, extra)]),
+    ]);
+    const result = runScript([]);
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(listedIds(result.stdout, 'ASK'), waiting.map(([id]) => id - 1), result.stdout);
+    assert.deepEqual(listedIds(result.stdout, 'STOP'), finished.flatMap(([id]) => [id - 1, id]));
+    const askLine = id => linesOf(result.stdout, 'ASK').find(line => line.includes(` ${id} `));
+    assert.match(askLine(520), /waits in a sleep/);
+    assert.match(askLine(530), /a session of this client below it/);
+  });
+
   testIf(hasOpenSessionForms)('open sessions: --min-age-minutes lowers the age a job must reach', () => {
     writeState([clientProcess(), shellJob(601, 30 * MINUTE_MS)]);
     assert.deepEqual(listedIds(runScript([]).stdout, 'STOP'), []);

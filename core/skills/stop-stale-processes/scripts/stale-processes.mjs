@@ -14,7 +14,8 @@
 // nothing during the sample, listens on no port and runs no wait loop.
 // ASK: any other orphan of a kind agents start (node, python, dotnet build servers, Godot, PowerShell, test browsers
 // of unknown owner, jobs started with nohup or &), and an old background job of an open session that is busy, listens
-// on a port, waits in a loop, follows a file (tail -f) or holds a heavy.mjs job (it may wait in line for a slot).
+// on a port, waits (a loop, a sleep below it), follows a file (tail -f), holds a session of this client (it may wait for
+// an answer) or a heavy.mjs job (it may wait in line for a slot).
 // Never listed: Windows' own programs, the user's apps, terminals, the helpers of an open session (MCP servers), young
 // jobs, and this run's own parent chain.
 // Tests: AGENT_SWEEP_STATE_FILE and AGENT_SWEEP_MSYS_FILE give a fixed process list and Git Bash table (as for the
@@ -50,8 +51,11 @@ const GODOT_NAME = /^godot.*\.exe$/;
 // a console host ends with the programs in its console
 const CONSOLE_HOST_NAME = 'conhost.exe';
 const PLAYWRIGHT_MCP = '@playwright/mcp';
-// a monitor that follows a file (tail -f, tail --follow, Get-Content -Wait) is idle until the line it waits for comes
-const FOLLOW_PATTERN = /\btail(?:\.exe)?"?\s+(?:[^|;&]*\s)?-(?:[A-Za-z]*[fF]\b|-follow\b)|\bGet-Content\b[^|;]*\s-Wait\b/i;
+// a monitor that follows a file is idle until the line it waits for comes: tail -f in any flag group (-fn 100, -200f),
+// tail --follow, and Get-Content or an alias of it with -Wait (PowerShell takes a shortened -W too)
+const FOLLOW_PATTERN = /\btail(?:\.exe)?"?\s+(?:[^|;&]*\s)?-(?:[a-z\d]*f|-follow\b)|\b(?:Get-Content|gc|cat|type)\b[^|;]*\s-W(?:a|ai|ait)?\b/i;
+// a script that polls inside its own file shows its wait only as this program below it
+const SLEEP_NAME = 'sleep.exe';
 // a listening socket's foreign address ends in ":0" (the word LISTENING is translated by Windows)
 const LISTENING_SOCKET = /^\s*TCP\s+\S+:(\d+)\s+\S+:0\s+\S+\s+(\d+)/i;
 const USAGE = 'Usage: node stale-processes.mjs [--stop] [--stop-ids <pid,pid>] [--min-age-minutes <n>]';
@@ -261,6 +265,8 @@ function judgeOpenSessionJob(root, members, activity, listeningPorts) {
   else if (activity.cpuMs > IDLE_CPU_MS || activity.startedProcess) stillDoes.push(`still working (${activity.cpuMs} ms CPU in ${SAMPLE_MS / 1000} s)`);
   if (ports.length > 0) stillDoes.push(`listens on port ${ports.join(', ')}`);
   if (members.some(member => scan.isWaitLoopShell(member) || FOLLOW_PATTERN.test(String(member.c || '')))) stillDoes.push('wait or monitor loop');
+  if (members.some(member => lowerName(member) === SLEEP_NAME)) stillDoes.push('waits in a sleep');
+  if (members.some(member => clientNames.has(lowerName(member)))) stillDoes.push('a session of this client below it (may wait for an answer)');
   // idle while it waits in line for a heavy slot, which is still useful
   if (members.some(member => scan.HEAVY_RUN_PATTERN.test(String(member.c || '')))) stillDoes.push('heavy.mjs job (waits for a slot or runs)');
   const what = `background job of an open session, ${ageText(root)} old`;
