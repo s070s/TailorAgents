@@ -110,7 +110,9 @@ const CONFIRMATION_SUFFIX = / \(skipped in Bypass permissions mode\)$/;
 export const ACTIVE_LINE = 'guards: active (TailorAgents hooks for Codex)';
 export const ASK_HINT = 'Codex asks before an ask-first command only when it runs as a plain top-level command spelled as '
   + `in ${RULES_FILE_NAME} (words of letters, digits and _ . / - : = only, commands joined only by ;; no `
-  + 'variables, quotes, wildcards, redirects, backslashes, wrappers, && || | or line breaks), so this form was not run. Use: that plain form on its own, so '
+  + 'variables, quotes, wildcards, redirects, backslashes, wrappers, && || | or line breaks; no .exe or .cmd, no option '
+  + 'before the subcommand), so this form was not run. Use: that plain form on its own, in another folder with '
+  + '`Set-Location <dir>; git push` or workdir instead of git -C, so '
   + 'Codex asks the user; or ask the user in chat and let them run it';
 // A plain command no prompt rule starts like (rsync --delete, robocopy /MIR, node land.mjs): its plain form is refused
 // again, so the hint sends the agent to the user at once.

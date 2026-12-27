@@ -99,10 +99,26 @@ export function caseOnlyMatch(script, prefixes) {
   return null;
 }
 
-// True when a command of the plain script starts like a prompt rule in its first word and, where the rule has a second
-// word, in that word too (git worktree remove x --force and the rule git worktree remove --force): the plain form of
-// the command may then reach a rule. False for a script that is no chain of plain words, and for a command no rule starts.
+const PROGRAM_EXTENSION = /\.(?:exe|cmd|bat)$/i;
+
+// True when `word` is the command's first argument, or stands after leading options that take at most one value each
+// (git -C <dir> push, git --no-pager push, npm --prefix app install).
+function followsOptions(words, word) {
+  let index = 1;
+  while (index < words.length && words[index] !== word) {
+    if (!words[index].startsWith('-')) return false;
+    const hasValue = words[index + 1] !== word && !String(words[index + 1]).startsWith('-');
+    index += hasValue ? 2 : 1;
+  }
+  return index < words.length;
+}
+
+// True when a command of the plain script starts like a prompt rule in its first word (git.exe and npm.cmd too) and,
+// where the rule has a second word, in that word too, options before it left out (git worktree remove x --force and the
+// rule git worktree remove --force): the plain form of the command may then reach a rule. False for a script that is no
+// chain of plain words, and for a command no rule starts.
 export function startsLikeRule(script, prefixes) {
   const commands = scriptCommands(script) || [];
-  return commands.some(words => prefixes.some(prefix => prefix[0] === words[0] && (prefix.length < 2 || prefix[1] === words[1])));
+  return commands.some(words => prefixes.some(prefix => prefix[0] === words[0].replace(PROGRAM_EXTENSION, '')
+    && (prefix.length < 2 || followsOptions(words, prefix[1]))));
 }

@@ -200,7 +200,8 @@ test('askAnswer sends a command no prompt rule starts like straight to the user,
     assert.ok(!refusal.includes('that plain form'), `${command}: ${refusal}`);
   }
   // a command a rule starts keeps the plain-form hint, and so does a form that is not plain words
-  for (const command of ['git worktree remove x --force', 'git push && echo done', 'git push "origin"']) {
+  for (const command of ['git worktree remove x --force', 'git push && echo done', 'git push "origin"',
+    'git -C C:/x/repo push origin main', 'git.exe push', 'git --no-pager push', 'npm.cmd install', 'npm --prefix app install']) {
     const refusal = adapter.askAnswer(command, 'needs your confirmation', PREFIXES).hookSpecificOutput.permissionDecisionReason;
     assert.ok(refusal.includes(adapter.ASK_HINT), `${command}: ${refusal}`);
   }

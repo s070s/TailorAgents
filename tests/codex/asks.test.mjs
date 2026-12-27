@@ -88,6 +88,10 @@ test('startsLikeRule: the first word, and the second where the rule has one, mus
   assert.equal(startsLikeRule('yarn', prefixes), false);
   assert.equal(startsLikeRule('rsync --delete a b', prefixes), false);
   assert.equal(startsLikeRule('git "push"', prefixes), false, 'not plain words');
+  // a program extension and options before the rule's second word, each with at most one value, change nothing
+  for (const command of ['git -C C:/x/repo push origin main', 'git.exe push', 'git --no-pager push', 'git -c user.name=x push',
+    'git --no-pager -C x push', 'yarn.cmd --cwd app add x']) assert.equal(startsLikeRule(command, prefixes), true, command);
+  for (const command of ['git -C x status', 'git --no-pager diff --output x', 'git -C', 'gitk.exe push']) assert.equal(startsLikeRule(command, prefixes), false, command);
 });
 
 test('the generated rules hold every argv prefix of the shell policy, except a one-word ask that asks only bare', () => {
