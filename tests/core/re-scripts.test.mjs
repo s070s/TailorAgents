@@ -989,3 +989,9 @@ test('a raw 2352-byte disc image is sent through the 2048-byte conversion before
     fs.rmSync(directory, { recursive: true, force: true });
   }
 });
+
+test('re-managed names the ilspycmd option that writes the assemblies of a single-file bundle (R4-SKREB-15)', () => {
+  const managed = fs.readFileSync(path.join(SKILLS_DIR, 're-managed', 'SKILL.md'), 'utf8');
+  assert.match(managed, /`ilspycmd --dump-package -o <out> <exe>`/);
+  assert.doesNotMatch(managed, /cannot be extracted/);
+});
