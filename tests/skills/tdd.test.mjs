@@ -31,7 +31,7 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.match(lineStartingWith(workflow, '| `tdd` |'), /skill tdd/);
     assert.match(lineStartingWith(workflow, '| tests | tdd |'), /skill tdd/);
     const testsRule = readText(readManifest(target.id).targets['rules/tests.md'] ?? 'rules/tests.md');
-    assert.match(lineStartingWith(testsRule, '- The `workflow:` line:'), /skill tdd/);
+    assert.match(lineStartingWith(testsRule, '- The `workflow:` line (an agent: the test keys of its brief):'), /skill tdd/);
     const doneStep = lineStartingWith(readText('skills/project-tasks/SKILL.md'), '- Done:');
     assert.match(doneStep, /tests=tdd.*RED.*GREEN.*skill tdd/);
   });
