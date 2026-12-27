@@ -7,13 +7,15 @@ items.json: [{"id": "F01", "sev": "C|H|M|L", "files": ["a.gd", "b.gd"], "waits":
 Rules (greedy, deterministic):
   * order by severity C<H<M<L, then input order; 'last' items start only after every ordinary batch;
   * an item joins the earliest batch after all its waits' batches whose files it does not overlap and that is not full;
+  * two spellings of one path (src/a.ts, src\\a.ts, ./src/A.ts) are the same file;
   * items sharing a file therefore land in successive batches = the hot-spot chain is serialized automatically.
 Prints each batch, then the serialized chains per hot file (files used by >= 3 items).
 Bad input (unreadable or invalid JSON, a missing or duplicate id, a severity outside C/H/M/L, a wait on an unknown
-item or on a 'last' item) prints one line to stderr and exits 2.
+item or on a 'last' item, a --size below 1) prints one line to stderr and exits 2.
 """
 import argparse
 import json
+import posixpath
 import sys
 
 SEV = {"C": 0, "H": 1, "M": 2, "L": 3}
@@ -57,12 +59,18 @@ def load_items(path):
     return items
 
 
+def file_key(path):
+    return posixpath.normpath(path.replace("\\", "/")).lower()
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("items")
     ap.add_argument("--size", type=int, default=3)
     ap.add_argument("--md", action="store_true")
     a = ap.parse_args()
+    if a.size < 1:
+        bad_input(f"--size {a.size} is below 1; a batch holds at least one item")
     items = load_items(a.items)
     order = sorted(range(len(items)), key=lambda i: (bool(items[i].get("last")), SEV[items[i]["sev"]], i))
     batches, where = [], {}
@@ -81,7 +89,7 @@ def main():
                     continue
                 floor = tail_start if it.get("last") else 0
                 start = max([where[w] + 1 for w in it.get("waits", [])] + [floor])
-                files = set(it.get("files", []))
+                files = {file_key(f) for f in it.get("files", [])}
                 b = start
                 while True:
                     if b == len(batches):
@@ -99,15 +107,18 @@ def main():
     for n, b in enumerate(batches, 1):
         line = ", ".join(f"{it['id']}({it['sev']})" for it in b["items"])
         print(f"| B{n} | {line} |" if a.md else f"B{n}: {line}")
-    use = {}
+    use, spelling = {}, {}
     for it in items:
         for f in it.get("files", []):
-            use.setdefault(f, []).append(it["id"])
+            ids = use.setdefault(file_key(f), [])
+            if it["id"] not in ids:
+                ids.append(it["id"])
+            spelling.setdefault(file_key(f), f)
     chains = {f: sorted(v, key=lambda i: where[i]) for f, v in use.items() if len(v) >= 3}
     if chains:
         print("\nSerialized hot-file chains:")
         for f, v in sorted(chains.items(), key=lambda kv: -len(kv[1])):
-            print(f"  {f}: " + " > ".join(v))
+            print(f"  {spelling[f]}: " + " > ".join(v))
 
 
 if __name__ == "__main__":

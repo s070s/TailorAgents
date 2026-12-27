@@ -123,6 +123,24 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.match(result.out, /B2: B\(M\)/);
   });
 
+  // R4-SKAUDIT-13: a size below 1 never let an item into a batch, so new batches were added for ever.
+  test('batch_plan.py exits 2 with one line for a --size below 1', { skip: noPython() }, () => {
+    const file = writeFile('size-items.json', JSON.stringify([{ id: 'A', sev: 'H' }]));
+    for (const size of ['0', '-1']) {
+      const result = spawnSync(python, ['-I', '-B', '-X', 'utf8', BATCH_PLAN, file, '--size', size], { encoding: 'utf8', timeout: SHORT_RUN_TIMEOUT_SECONDS * 1000 });
+      assert.equal(result.status, 2, `--size ${size}: ${result.stderr || 'no exit in time'}`);
+      assert.match(result.stderr, new RegExp(`^batch_plan: --size ${size}[^\\n]*\\n$`));
+    }
+  });
+
+  // R4-SKAUDIT-14: raw strings were compared, so two helpers could get the same file.
+  test('batch_plan.py takes src/a.ts, src\\a.ts and ./src/A.ts as one file, in the batches and in the hot-file chain', { skip: noPython() }, () => {
+    const items = [{ id: 'A', sev: 'H', files: ['src/a.ts'] }, { id: 'B', sev: 'H', files: ['src\\a.ts', 'src/a.ts'] }, { id: 'C', sev: 'H', files: ['./src/A.ts'] }, { id: 'D', sev: 'H', files: ['src/b.ts'] }];
+    const result = runPython(BATCH_PLAN, [writeFile('spelling-items.json', JSON.stringify(items))]);
+    assert.equal(result.code, 0, result.err);
+    assert.deepEqual(result.out.trim().split(/\r?\n/), ['B1: A(H), D(H)', 'B2: B(H)', 'B3: C(H)', '', 'Serialized hot-file chains:', '  src/a.ts: A > B > C']);
+  });
+
   // ---- pair_scan.py ----
 
   function scanTree(name, files) {
