@@ -841,21 +841,34 @@ function buildImportEntries(rows, config, template, firstOrder) {
   });
 }
 
-// Problems of the new entries and of the changed ones (a task `split` or `edit` rewrites), against the whole project.
-function importProblems(paths, config, template, entries, changedEntries = []) {
+// Problems of the changed tasks themselves, and the dependency problems of these and of the tasks that depend on them: a
+// new order of a changed task can make it "ordered later".
+function changeProblems(template, config, changed, allEntries) {
   const problems = [];
-  [...entries, ...changedEntries].forEach((entry) => checkTask(template, config, entry, problems));
-  const entryById = new Map();
-  for (const entry of [...loadTaskEntries(paths.tasks), ...changedEntries, ...entries]) entryById.set(entry.data.task_id, entry);
-  const allChanged = [...entries, ...changedEntries];
-  const changedIds = new Set(allChanged.map((entry) => entry.data.task_id));
-  const scopeFiles = new Set(allChanged.map((entry) => entry.file));
-  // A task that depends on a changed one is in scope too: a new order of the changed task can make it "ordered later".
-  for (const entry of entryById.values()) {
+  changed.forEach((entry) => checkTask(template, config, entry, problems));
+  const changedIds = new Set(changed.map((entry) => entry.data.task_id));
+  const scopeFiles = new Set(changed.map((entry) => entry.file));
+  for (const entry of allEntries) {
     if (asList(entry.data.tracking?.depends_on).some((id) => changedIds.has(id))) scopeFiles.add(entry.file);
   }
-  problems.push(...dependencyProblems([...entryById.values()], scopeFiles));
+  problems.push(...dependencyProblems(allEntries, scopeFiles));
   return problems;
+}
+
+// The problems the change adds: every problem of the new entries, and for a changed one (a task `split` or `edit`
+// rewrites) and the tasks that depend on either only what the files on disk did not have already.
+function importProblems(paths, config, template, entries, changedEntries = []) {
+  const storedEntries = loadTaskEntries(paths.tasks);
+  const allChanged = [...entries, ...changedEntries];
+  const entryById = new Map([...storedEntries, ...allChanged].map((entry) => [entry.data.task_id, entry]));
+  const problems = changeProblems(template, config, allChanged, [...entryById.values()]);
+  if (problems.length === 0) return problems;
+  // A stored task of the wrong shape excuses nothing: the lists could not be built from it after the write.
+  const changedFiles = new Set(allChanged.map((entry) => entry.file));
+  const storedChanged = storedEntries.filter((entry) => changedFiles.has(entry.file) && hasTemplateShape(template, entry.data));
+  const storedProblems = new Set(changeProblems(template, config, storedChanged, storedEntries));
+  const isOfNewEntry = (problem) => entries.some((entry) => problem.startsWith(`tasks/${entry.file}`));
+  return problems.filter((problem) => isOfNewEntry(problem) || !storedProblems.has(problem));
 }
 
 function failWithProblems(problems, outcome) {
@@ -956,6 +969,12 @@ function findCycles(entryById) {
   return cycles;
 }
 
+// The order means something only while both tasks are still open.
+function isOrderedLater(dependency, tracking) {
+  if (isClosedStatus(tracking.status) || isClosedStatus(dependency?.status)) return false;
+  return dependency?.execution_order > tracking.execution_order;
+}
+
 function entryDependencyProblems(entry, entryById) {
   const problems = [];
   const where = `tasks/${entry.file}`;
@@ -963,14 +982,14 @@ function entryDependencyProblems(entry, entryById) {
   for (const id of asList(tracking.depends_on)) {
     if (id === entry.data.task_id) problems.push(`${where}: depends_on itself`);
     else if (!entryById.has(id)) problems.push(`${where}: depends_on unknown task ${id}`);
-    else if (entryById.get(id).data.tracking?.execution_order > tracking.execution_order) problems.push(`${where}: depends_on ${id}, which is ordered later`);
+    else if (isOrderedLater(entryById.get(id).data.tracking, tracking)) problems.push(`${where}: depends_on ${id}, which is ordered later`);
   }
   if (tracking.parent_id && !entryById.has(tracking.parent_id)) problems.push(`${where}: parent_id unknown task ${tracking.parent_id}`);
   return problems;
 }
 
 // Unknown, self and later-ordered dependencies and cycles. scopeFiles (a Set of file names) limits the report to those
-// tasks, so a command that changes some tasks never complains about problems that were already there.
+// tasks, so a command that changes some tasks never complains about the others.
 function dependencyProblems(entries, scopeFiles = null) {
   const entryById = new Map(entries.map((entry) => [entry.data.task_id, entry]));
   const inScope = (entry) => scopeFiles === null || scopeFiles.has(entry.file);
@@ -1729,6 +1748,12 @@ function compareShape(templateValue, actualValue, where, problems, keyPath = "")
   }
 }
 
+function hasTemplateShape(template, task) {
+  const problems = [];
+  compareShape(template, task, "", problems);
+  return problems.length === 0;
+}
+
 // The template's own {{...}} texts. Other text with {{ }} (a GitHub Actions, Vue or Jinja expression) is content.
 let placeholderTextsCache = null;
 function placeholderTexts() {
@@ -1836,9 +1861,9 @@ function checkGeneratedFiles(paths, config, tasks, problems) {
   if (stale) problems.push("TASKS.md or tasks/index.json is out of date (run build)");
 }
 
-function commandCheck(paths) {
+// Every problem `check` reports, and the number of tasks it looked at.
+function projectProblems(paths, config) {
   const template = loadTemplate();
-  const config = loadConfig(paths);
   const problems = [];
   checkConfig(paths, config, problems);
   const { entries, errors } = readTaskEntries(paths.tasks);
@@ -1852,12 +1877,17 @@ function commandCheck(paths) {
   problems.push(...dependencyProblems(entries));
   // The generated files are compared only once the tasks themselves are valid: rendering needs sound tracking data.
   if (problems.length === 0) checkGeneratedFiles(paths, config, entries.map((entry) => entry.data), problems);
+  return { problems, taskCount: entries.length };
+}
+
+function commandCheck(paths) {
+  const { problems, taskCount } = projectProblems(paths, loadConfig(paths));
   if (problems.length > 0) {
     problems.forEach((problem) => console.error(problem));
     console.error(`${problems.length} problem(s)`);
     process.exit(1);
   }
-  console.log(`ok: ${entries.length} task(s) checked`);
+  console.log(`ok: ${taskCount} task(s) checked`);
 }
 
 // ---------- coverage ----------
@@ -2198,6 +2228,24 @@ function adoptConflicts(paths, entries, archiveFolder, archiveItems) {
   return [...taskTargets, ...archiveTargets].filter((target) => fs.existsSync(target));
 }
 
+// A handoffs project may order an open task before one it waits for. The open tasks then share out their own orders again,
+// in the sequence in which `next` reaches them; tasks in a cycle come last, for `check` to report. Returns how many changed.
+function orderByDependencies(tasks) {
+  const waiting = tasks.filter((task) => !isClosedStatus(task.tracking.status)).sort(byOrder);
+  const orders = waiting.map((task) => task.tracking.execution_order);
+  if (!orders.every(Number.isFinite)) return 0;
+  const openIds = new Set(waiting.map((task) => task.task_id));
+  let changedCount = 0;
+  for (const order of orders) {
+    const ready = waiting.findIndex((task) => !task.tracking.depends_on.some((id) => openIds.has(id)));
+    const [task] = waiting.splice(Math.max(ready, 0), 1);
+    openIds.delete(task.task_id);
+    if (task.tracking.execution_order !== order) changedCount += 1;
+    task.tracking.execution_order = order;
+  }
+  return changedCount;
+}
+
 function commandAdopt(paths, sourceFolder, options) {
   validateSetupOptions(options);
   const source = path.resolve(sourceFolder);
@@ -2223,6 +2271,7 @@ function commandAdopt(paths, sourceFolder, options) {
   requireNoLostWork(loadTaskEntries(paths.tasks), entries);
   const conflicts = adoptConflicts(paths, entries, archiveFolder, archiveItems);
   if (conflicts.length > 0 && !options.force) fail(`${shortPath(paths.root, conflicts[0])} exists (use --force to overwrite)`);
+  const reorderedCount = orderByDependencies(entries.map((entry) => entry.data));
   const { config, created, changed, configExisted } = scaffold(paths, configFromHandoffs(project, paths.root, options), options);
   for (const entry of entries) {
     // Tasks are written as 2.3 (loadTaskEntries already migrated them) and belong to this project's id and root.
@@ -2237,6 +2286,9 @@ function commandAdopt(paths, sourceFolder, options) {
   reportChanges(paths.root, created, changed);
   if (configExisted) console.log(`kept the existing config.json; the handoffs project.json is in archive/handoffs/${path.basename(source)}/`);
   console.log(`adopted ${entries.length} tasks and ${archiveItems.length} archive item(s) from ${source}`);
+  if (reorderedCount > 0) console.log(`${reorderedCount} open task(s) got another execution_order, so that each comes after what it depends on`);
+  const { problems } = projectProblems(paths, config);
+  if (problems.length > 0) console.log(`${problems.length} problem(s) left: run check`);
 }
 
 // ---------- template ----------

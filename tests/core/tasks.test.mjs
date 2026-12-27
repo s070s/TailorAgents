@@ -2383,3 +2383,101 @@ test("adopt --force refuses to undo work done in the repo, and takes a source ta
     assert.deepEqual(snapshot(root), before);
   });
 });
+
+// R4-G1SCTASKS-02
+function changeTask(root, id, change) {
+  const task = readTask(root, id);
+  change(task);
+  writeJsonFile(projectFile(root, "tasks", `${id}.json`), task);
+}
+
+test("a later-ordered dependency counts only between open tasks", () => {
+  withTempDir((dir) => {
+    const root = makeProject(path.join(dir, "repo"));
+    importSample(dir, root, ["O-1", "O-2", "O-3", "O-4"].map((id) => ({ id, title: id, objective: "x" })));
+    const pass = ["--result", "AC-001=pass:ok"];
+    assert.equal(run(root, "set", "--root", root, "O-1", "done", ...pass).code, 0);
+    assert.equal(run(root, "set", "--root", root, "O-4", "done", ...pass).code, 0);
+    changeTask(root, "O-1", (task) => (task.tracking.depends_on = ["O-3"])); // done, waits for a later open one
+    changeTask(root, "O-2", (task) => (task.tracking.depends_on = ["O-4", "O-3"])); // open: O-4 is done, O-3 is not
+    const checked = run(root, "check", "--root", root);
+    assert.equal(checked.code, 1);
+    assert.deepEqual(checked.out.match(/^tasks.*$/gm), ["tasks/O-2.json: depends_on O-3, which is ordered later"]);
+    assert.equal(run(root, "drop", "--root", root, "O-3", "--reason", "gone").code, 0);
+    assert.equal(run(root, "check", "--root", root).code, 0);
+  });
+});
+
+test("edit and split fail only on problems they add, not on those the task already had", () => {
+  withTempDir((dir) => {
+    const root = makeProject(path.join(dir, "repo"));
+    importSample(dir, root, ["P-1", "P-2", "P-3", "P-4"].map((id) => ({ id, title: id, objective: "x" })));
+    changeTask(root, "P-1", (task) => {
+      task.tracking.depends_on = ["P-2"];
+      task.context.background = "{{relevant_project_context}}";
+    });
+    changeTask(root, "P-3", (task) => (task.tracking.depends_on = ["P-1"]));
+    const titled = run(root, "edit", "--root", root, "P-1", "--title", "New");
+    assert.equal(titled.code, 0, titled.out);
+    assert.equal(readTask(root, "P-1").task.title, "New");
+
+    const before = snapshot(projectFile(root));
+    const worse = run(root, "edit", "--root", root, "P-1", "--depends-on", "P-2,P-4");
+    assert.equal(worse.code, 1, worse.out);
+    assert.match(worse.out, /P-1\.json: depends_on P-4, which is ordered later\nerror: 1 problem\(s\) after the edit/);
+    // behind its dependency, but now behind P-3 too, which waits for it
+    assert.match(run(root, "edit", "--root", root, "P-1", "--order", "40").out, /P-3\.json: depends_on P-1, which is ordered later/);
+    assert.deepEqual(snapshot(projectFile(root)), before);
+    const parts = writeRows(dir, [{ id: "P-1-a", title: "Part", objective: "x" }]);
+    const split = run(root, "split", "--root", root, "P-1", parts);
+    assert.equal(split.code, 1, "the new subtask inherits the later-ordered dependency");
+    assert.match(split.out, /P-1-a\.json: depends_on P-2, which is ordered later/);
+
+    // a file of the wrong shape is still refused before it is written: the lists could not be built from it
+    changeTask(root, "P-4", (task) => delete task.tracking.blocked_by);
+    const broken = run(root, "edit", "--root", root, "P-4", "--title", "New");
+    assert.equal(broken.code, 1);
+    assert.match(broken.out, /P-4\.json\.tracking: keys differ from the template/);
+  });
+});
+
+test("import --force does not excuse a problem of a row because the old file had it", () => {
+  withTempDir((dir) => {
+    const root = makeProject(path.join(dir, "repo"));
+    const rows = [{ id: "P-1", title: "One", objective: "x" }];
+    importSample(dir, root, rows);
+    changeTask(root, "P-1", (task) => (task.tracking.depends_on = ["P-404"]));
+    const forced = run(root, "import", "--root", root, writeRows(dir, [{ ...rows[0], depends_on: ["P-404"] }]), "--force");
+    assert.equal(forced.code, 1);
+    assert.match(forced.out, /depends_on unknown task P-404/);
+  });
+});
+
+test("adopt orders open tasks behind their dependencies and says how many problems check still reports", () => {
+  withTempDir((dir) => {
+    const folder = makeHandoffsFolder(dir);
+    const change = (parts, edit) => {
+      const task = readJsonFile(path.join(folder, "tasks", ...parts));
+      edit(task);
+      writeJsonFile(path.join(folder, "tasks", ...parts), task);
+    };
+    change(["done", "DM-001.json"], (task) => (task.tracking.depends_on = ["DM-004"]));
+    change(["DM-002.json"], (task) => (task.tracking.depends_on = ["DM-004"]));
+    const clean = makeGitRepo(path.join(dir, "clean"));
+    const adopted = run(clean, "adopt", "--root", clean, folder);
+    assert.equal(adopted.code, 0, adopted.out);
+    assert.match(adopted.out, /3 open task\(s\) got another execution_order/);
+    assert.doesNotMatch(adopted.out, /problem/);
+    assert.deepEqual(["DM-001", "DM-003", "DM-004", "DM-002"].map((id) => readTask(clean, id).tracking.execution_order), [10, 20, 30, 40]);
+    assert.equal(run(clean, "check", "--root", clean).code, 0);
+
+    // a cycle and an unknown dependency stay for the owner to repair, and adopt says so
+    change(["DM-003.json"], (task) => (task.tracking.depends_on = ["DM-002", "DM-404"]));
+    const root = makeGitRepo(path.join(dir, "repo"));
+    const broken = run(root, "adopt", "--root", root, folder);
+    assert.equal(broken.code, 0, broken.out);
+    const count = /(\d+) problem\(s\) left: run check/.exec(broken.out);
+    assert.ok(count, broken.out);
+    assert.match(run(root, "check", "--root", root).out, new RegExp(`^${count[1]} problem\\(s\\)$`, "m"));
+  });
+});
