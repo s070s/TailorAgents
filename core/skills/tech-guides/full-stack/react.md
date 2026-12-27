@@ -41,7 +41,8 @@ Applies to: React 19 (react.dev reference as fetched; React Compiler 1.0 docs). 
 - `useActionState(reducerAction, initialState)` passes the previous state first and the `FormData` second; it queues dispatches and runs them one after another. [useActionState][useactionstate]
 - Return expected errors as state from the action; a thrown error cancels all queued actions and goes to the nearest Error Boundary. [useActionState][useactionstate]
 - Calling `dispatchAction` outside a form/action prop must be wrapped in `startTransition`. [useActionState][useactionstate]
-- Hydration needs the first client render to match the server HTML; `typeof window` checks, browser-only APIs and time- or locale-dependent values in render cause mismatches that React does not patch. [hydrateRoot][hydrateroot]
+- Hydration needs the first client render to match the server HTML; `typeof window` checks, browser-only APIs and time- or locale-dependent values in render cause mismatches. [hydrateRoot][hydrateroot]
+- A text or element mismatch makes React discard the server HTML up to the nearest Suspense boundary and render that part again on the client (slow, a visible flash); attribute differences, and text under `suppressHydrationWarning`, are not patched. [hydrateRoot][hydrateroot]
 - For client-only content render the server output first and switch in an Effect (`useState(false)` plus `useEffect`); `suppressHydrationWarning` is an escape hatch that works one level deep. [hydrateRoot][hydrateroot]
 - Strict Mode (development only) renders twice and runs one extra Effect setup/cleanup and one extra ref-callback cycle; code that breaks under it has an impurity or a missing cleanup. [StrictMode][strictmode]
 - Updater and initializer functions are also called twice in Strict Mode; a mutating updater (`prev.push(...)`) shows up as duplicates. [useState][usestate]
@@ -69,7 +70,8 @@ Applies to: React 19 (react.dev reference as fetched; React Compiler 1.0 docs). 
 ## Errors and causes
 | Error or symptom | Severity | Cause | Fix |
 |---|---|---|---|
-| "Rendered more hooks than during the previous render" / "Invalid hook call" | High | Hook inside a condition, loop, nested function, early return, or called outside a component | Move Hooks to the top level of the component or custom Hook |
+| "Rendered more hooks than during the previous render" | High | Hook inside a condition or loop, or after an early return | Move Hooks to the top level of the component or custom Hook |
+| "Invalid hook call" | High | Hook in a nested function or called outside a component; `react` and `react-dom` versions that do not match; more than one copy of React in the app (linked package, monorepo) | Move the Hook to the top level of a component; if it is there already, check `npm ls react` and `npm ls react-dom` (or the project's package manager), align the versions, dedupe, and make React a peer dependency of the library ([Invalid Hook Call](https://react.dev/warnings/invalid-hook-call-warning)) |
 | "Each child in a list should have a unique key" | Medium | Missing or duplicate keys | Stable id per item |
 | Input loses focus or typed text on every keystroke | High | Unstable key (`Math.random()`) or a component defined inside another component | Stable keys; define components at module level |
 | List items show the wrong state after reorder/delete | High | Array index used as key | Use item ids |
@@ -112,7 +114,7 @@ Applies to: React 19 (react.dev reference as fetched; React Compiler 1.0 docs). 
 - Non-functional (reliability): if a component throws during server rendering inside Suspense, React emits the fallback and retries on the client. [Suspense][suspense]
 - UX/UI: show pending state with `useFormStatus` / `isPending` and keep the previous UI during a transition; see [UX, UI and accessibility](../cross-cutting/ux-ui-accessibility.md). [form][form]
 - UX/UI: two-pass rendering for client-only content makes hydration slower and can look jarring if JavaScript loads late. [hydrateRoot][hydrateroot]
-- Architecture: render providers as deep as possible and keep state as local as it can be; moving state up only to share it re-renders more. [You might not need an Effect][you-might-not-need-an-effect]
+- Architecture: keep state as local as it can be; state lifted further up than necessary re-renders more components. [memo][memo]
 
 ## Verify
 - Lint: `eslint-plugin-react-hooks` (rules-of-hooks and exhaustive-deps) with no suppressions. [useEffect][useeffect]

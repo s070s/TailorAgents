@@ -309,4 +309,13 @@ describeEachClient(ALL_CLIENTS, target => {
     for (const name of ['.ts', '.mts', '.cts', '--no-strip-types']) assert.ok(patterns.includes(`\`${name}\``), name);
     assert.match(lines.find(line => line.includes('If `shell: true` is set')), /`DEP0190`[^\n]*v24\.0\.0/);
   });
+
+  test('tech-guides: react.md gives the three causes of "Invalid hook call", and says which hydration mismatches React repairs', () => {
+    const text = readGuide(path.join('full-stack', 'react.md'));
+    const invalidCall = text.split('\n').find(line => line.startsWith('| ') && line.includes('"Invalid hook call"'));
+    assert.match(invalidCall, /outside a component[^\n]*`react-dom` versions[^\n]*more than one copy of React[^\n]*`npm ls react`[^\n]*invalid-hook-call-warning/);
+    assert.doesNotMatch(text, /mismatches that React does not patch/);
+    assert.match(text, /- A text or element mismatch[^\n]*again on the client[^\n]*attribute differences[^\n]*not patched/);
+    assert.match(text, /- Architecture: keep state as local as it can be[^\n]*\[memo\]\[memo\]/);
+  });
 });
