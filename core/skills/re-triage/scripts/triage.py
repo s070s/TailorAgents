@@ -483,6 +483,7 @@ def identify_disc(data: bytes, r: TriageResult) -> bool:
 
 
 def identify_cue(data: bytes, r: TriageResult) -> bool:
+    data = data.removeprefix(b"\xef\xbb\xbf")              # a UTF-8 byte order mark
     head = data[:4096]
     if b"\x00" in head[:512] or not (CUE_FILE_LINE.search(head) and CUE_TRACK_LINE.search(head)):
         return False

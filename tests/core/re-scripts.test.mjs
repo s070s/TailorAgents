@@ -2108,3 +2108,15 @@ test('triage.py knows LZMA and cpio files and lists the firmware parts inside an
     fs.rmSync(directory, { recursive: true, force: true });
   }
 });
+
+test('triage.py knows a CUE sheet saved with a UTF-8 byte order mark (R4-SKREA2-16)', { skip: SKIP_REASON }, () => {
+  const directory = makeTempDir();
+  try {
+    const cue = Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), CONSOLE_IMAGES.find(entry => entry[0] === 'game.cue')[2]]);
+    const report = runJson(path.join(TRIAGE_SCRIPTS, 'triage.py'), [writeFile(directory, 'game.cue', cue), '--no-strings']).data;
+    assert.equal(report.route_key, 'disc-cue', report.file_label);
+    assert.deepEqual(report.format_details.files, ['FILE "game.bin" BINARY']);
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});
