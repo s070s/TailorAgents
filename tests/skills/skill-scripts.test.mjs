@@ -913,7 +913,7 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.doesNotMatch(quick.stdout, /warning/);
   });
 
-  test('flake-triage says when -L and when -P fits, and the CyberJank proof does not run copies of one suite', () => {
+  test("flake-triage says when -L and when -P fits, and one adapter's proof does not run copies of one suite", () => {
     const read = (...parts) => fs.readFileSync(path.join(SKILLS_DIR, 'flake-triage', ...parts), 'utf8');
     assert.match(read('SKILL.md'), /`-L <K>`[^]*`-P <K>`[^.]*own state/);
     const proof = read('adapters', 'cyberjank.md').match(/^- Proof runs:.*$/m)[0];
