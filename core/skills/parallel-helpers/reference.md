@@ -96,6 +96,8 @@ keeping both sides, rerun the check chain, commit, and report the new head." The
 - `add` prints `warning` and `notThisWorktree` for workspace packages that load other code than the worktree's: all of
   them with `junction`; with `copy`, which links the rest to the worktree, only those the branch does not have. The
   worktree's own packages have no build output yet: build the ones that others import.
+  Only the root node_modules is copied or linked. Where packages have a node_modules of their own (always with pnpm, with
+  npm on a version conflict), use `--node-modules none` and run the package manager's install in the worktree.
 - `remove` reports `linksUnlinked` (junctions and links unlinked inside the worktree before the delete).
 - `list` adds `locked=true|false`; `changed-files=unknown` when git status fails there.
 - `remove` keeps the branch when it is not merged into `--base` (`branchKept`), does not exist, or `git branch -d`

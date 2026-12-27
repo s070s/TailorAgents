@@ -24,7 +24,7 @@
 |---|---|---|
 | typecheck, lint, unit tests | junction: `New-Item -ItemType Junction -Path <wt>\node_modules -Target <repo>\node_modules` | no (bundlers reject it) |
 | build, dev server, e2e | robocopy copy (`/E /MT:16`, exit ≤ 7 = ok, 1 = copied) | yes |
-| any of these in a repo with workspaces | parallel-helpers `worktree.mjs add --node-modules copy`: both ways above load the repo's own packages from the main checkout, not from the branch | yes |
+| any of these in a repo with workspaces | parallel-helpers `worktree.mjs add --node-modules copy`: both ways above load the repo's own packages from the main checkout, not from the branch. Packages with a node_modules of their own (pnpm): run the install in the worktree instead | yes |
 Remove a junction before deleting the worktree: `scripts/remove-folder.mjs --path <wt>\node_modules` (a junction
 `--path` is unlinked only) or `[System.IO.Directory]::Delete("<wt>\node_modules")` (link only — never add `$true`).
 `Remove-Item -Recurse` on a junction can delete the TARGET. Check first: `(Get-Item <path>).LinkType` → `Junction`.
