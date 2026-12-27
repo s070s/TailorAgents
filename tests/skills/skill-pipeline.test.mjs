@@ -206,6 +206,11 @@ describeEachClient(ALL_CLIENTS, target => {
     writeIn(worktree, 'node_modules/pkg/index.js', 'x\n');
     writeIn(worktree, 'packages/app/dist/app.js', 'x\n');
     writeIn(worktree, '.claude/tool/node_modules/pkg/index.js', 'x\n');
+    // Tool folders that ignore themselves: git status then names what is in them, not the folder.
+    for (const [folder, file] of [['.pytest_cache', 'v/cache/lastfailed'], ['api/.venv', 'lib/site.py']]) {
+      writeIn(worktree, `${folder}/.gitignore`, '*\n');
+      writeIn(worktree, `${folder}/${file}`, 'x\n');
+    }
     fs.mkdirSync(path.join(worktree, 'plans'));
     const removed = runWorktree('remove', '--repo', repo, '--name', 'rebuildable-wt');
     assert.equal(removed.code, 0, removed.stdout);

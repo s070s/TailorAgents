@@ -222,6 +222,8 @@ function sameContent(left, right) {
 
 // The files below an ignored path that would be lost: not rebuildable, not a link, not the same in the main checkout.
 function* lostIgnoredFiles(worktree, mainCheckout, ignoredPath) {
+  // A tool folder that ignores itself (its own .gitignore holds "*") is not named by git, only what is in it.
+  if (dirname(ignoredPath).split("/").some(folder => TOOL_FOLDERS.has(folder.toLowerCase()))) return;
   if (OUTPUT_FOLDERS.has(basename(ignoredPath).toLowerCase()) && lstatSync(join(worktree, ignoredPath)).isDirectory()) return;
   const pending = [ignoredPath];
   while (pending.length > 0) {
