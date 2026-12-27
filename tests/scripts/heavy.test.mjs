@@ -915,6 +915,56 @@ describeEachClient(ALL_CLIENTS, target => {
     }
   });
 
+  // R4-G2SCHEAVY-02: a known failure must not be followed by the reprint of an older pass
+  fullTest('heavy --cache: a failed forced rerun removes the stored pass, also when it leaves a report in the checkout', () => {
+    writeProfile({ heavySlots: 1, freeRamFloorGb: 0 });
+    const extra = ownTemp('cache-forced');
+    const { checkout, countFile } = makeCheckout('cache-forced');
+    const flag = path.join(testDir, 'cache-forced.flag');
+    const report = path.join(checkout, 'report.txt');
+    const command = `${countingCommand(countFile).replace(/; exit 0$/, '')}; if [ -f '${flag.split(path.sep).join('/')}' ]; then echo failed > report.txt; exit 1; fi`;
+    const run = more => runHeavyIn(checkout, ['--cache', '--', command], { ...extra, ...more });
+    assert.equal(run().status, 0);
+    fs.writeFileSync(flag, '');
+    const forced = run({ HEAVY_NO_CACHE: '1' });
+    assert.equal(forced.status, 1, forced.stdout + forced.stderr);
+    assert.match(forced.stdout, /heavy: stored pass removed/);
+    fs.rmSync(report);
+    const next = run();
+    assert.equal(next.status, 1, next.stdout + next.stderr);
+    assert.equal(runCount(countFile), 3, 'the run after the failure must really run');
+    // a pass after the failure is stored and reused again, a forced one too
+    fs.rmSync(report);
+    fs.rmSync(flag);
+    assert.equal(run({ HEAVY_NO_CACHE: '1' }).status, 0);
+    assert.match(run().stdout, /cached: this command passed/);
+    assert.equal(runCount(countFile), 4);
+  });
+
+  fullTest('heavy --cache: a pass is not stored after a failure noted while it ran', async () => {
+    writeProfile({ heavySlots: 2, freeRamFloorGb: 0 });
+    const extra = ownTemp('cache-side-by-side');
+    const { checkout, countFile } = makeCheckout('cache-side-by-side');
+    const flag = path.join(testDir, 'cache-side-by-side.flag');
+    const releasePath = path.join(testDir, 'cache-side-by-side.release');
+    const command = `${countingCommand(countFile).replace(/; exit 0$/, '')}; if [ -f '${flag.split(path.sep).join('/')}' ]; then exit 1; fi; ${holdUntilReleased(releasePath)}`;
+    const passing = startHeavy(['--cache', '--', command], extra, checkout);
+    try {
+      for (let waited = 0; runCount(countFile) < 1 && waited < 20000; waited += 100) await new Promise(resolve => setTimeout(resolve, 100));
+      fs.writeFileSync(flag, '');
+      const failing = runHeavyIn(checkout, ['--cache', '--', command], extra);
+      assert.equal(failing.status, 1, failing.stdout + failing.stderr);
+    } finally {
+      fs.rmSync(flag, { force: true });
+      fs.writeFileSync(releasePath, '');
+    }
+    const { code, output } = await passing.done;
+    assert.equal(code, 0, output);
+    assert.match(output, /pass not cached \(the same command failed on this tree while it ran\)/);
+    assert.equal(runHeavyIn(checkout, ['--cache', '--', command], extra).status, 0);
+    assert.equal(runCount(countFile), 3, 'the run after both must really run');
+  });
+
   // A floor above this PC's whole RAM: the free RAM is always below it.
   const UNREACHABLE_FLOOR_GB = 1000000;
 

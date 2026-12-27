@@ -11,7 +11,8 @@
 // without running. The same code, already tested, is not tested twice (implementer, reviewer, landing gate). The tree
 // hash describes the checkout around the cwd only: start heavy.mjs in the folder under test. The cache is off, with the
 // reason printed, in a folder git ignores and for a command that works in a folder outside the checkout or that git
-// ignores (cd, git -C, npm --prefix), or names a path in another checkout.
+// ignores (cd, git -C, npm --prefix), or names a path in another checkout. HEAVY_NO_CACHE=1 runs the command whatever is
+// stored. A failure of a --cache run removes the stored pass of the same tree, cwd and command.
 // --gate (landing gates, full suites, e2e): waits ahead of every job without it and up to MAX_GATE_WAIT_MS; a job
 // already running keeps its slot. Every waiting job prints its place in line.
 // The CPU check ("a calm PC") applies only while no other heavy job runs: a running heavy job's own load would otherwise
@@ -158,7 +159,7 @@ function parseArguments(argv) {
   if (unknown.length > 0) return { error: `unknown option(s): ${unknown.join(' ')}` };
   const words = argv.slice(separator + 1);
   const usePwsh = options.includes('--pwsh');
-  const useCache = options.includes('--cache') && process.env.HEAVY_NO_CACHE !== '1';
+  const useCache = options.includes('--cache');
   const isGate = options.includes('--gate');
   const quotedWords = words.map(word => quoteWord(word, usePwsh));
   // PowerShell reads a quoted first word as a string, not a program: the call operator runs it
@@ -1069,14 +1070,50 @@ function cachePathFor(key) {
   return path.join(CACHE_DIR, `${key}.json`);
 }
 
-// A stored pass younger than CACHE_MAX_AGE_MS, or null.
+// Beside a stored pass: when a run filed under the key last failed. It is never printed as a result.
+function failurePathFor(key) {
+  return path.join(CACHE_DIR, `${key}.failed.json`);
+}
+
+// In ms since 1970; 0 when no failure is noted.
+function lastFailureAt(key) {
+  try {
+    return JSON.parse(fs.readFileSync(failurePathFor(key), 'utf8')).failedAt;
+  } catch {
+    return 0;
+  }
+}
+
+// A stored pass younger than CACHE_MAX_AGE_MS and newer than the last failure, or null.
 function readCachedPass(key) {
   try {
     const entry = JSON.parse(fs.readFileSync(cachePathFor(key), 'utf8'));
-    return Date.now() - entry.storedAt <= CACHE_MAX_AGE_MS ? entry : null;
+    return Date.now() - entry.storedAt <= CACHE_MAX_AGE_MS && entry.storedAt > lastFailureAt(key) ? entry : null;
   } catch {
     return null;
   }
+}
+
+// A failure makes an older pass of the same key worthless. The note outlasts the pass, so a run that started before the
+// failure does not store its own pass afterwards; each step is tried even when the other is refused.
+function noteFailure(key) {
+  const passPath = cachePathFor(key);
+  const hadPass = fs.existsSync(passPath);
+  const steps = [
+    () => {
+      fs.mkdirSync(CACHE_DIR, { recursive: true });
+      lib.writeFileAtomic(failurePathFor(key), JSON.stringify({ failedAt: Date.now() }));
+    },
+    () => fs.rmSync(passPath, { force: true }),
+  ];
+  for (const step of steps) {
+    try {
+      step();
+    } catch (error) {
+      console.log(`heavy: failure not noted in the cache (${error.code || error.message})`);
+    }
+  }
+  if (hadPass && !fs.existsSync(passPath)) console.log('heavy: stored pass removed (the same command has now failed on this tree)');
 }
 
 // Removes entries past their age, so the folder stays small.
@@ -1088,8 +1125,9 @@ function pruneCache() {
   }
 }
 
-// Stores a pass only when the run left the tree as it found it: a job that changed tracked files tested other code.
-async function storePass(cache, command, usePwsh, seconds, logPath, tail) {
+// Stores a pass only when the run left the tree as it found it: a job that changed tracked files tested other code. Not
+// when the same command failed on this tree since the run started (two runs side by side): the failure counts.
+async function storePass(cache, command, usePwsh, startedAt, seconds, logPath, tail) {
   const after = cacheKeyFor(command, usePwsh);
   if (after.key !== cache.key) {
     console.log(`heavy: pass not cached (${after.reason || 'the job changed the files'})`);
@@ -1097,8 +1135,14 @@ async function storePass(cache, command, usePwsh, seconds, logPath, tail) {
   }
   fs.mkdirSync(CACHE_DIR, { recursive: true });
   pruneCache();
+  // taken before the check, so a failure noted after it is newer than this pass
+  const storedAt = Date.now();
+  if (lastFailureAt(cache.key) >= startedAt) {
+    console.log('heavy: pass not cached (the same command failed on this tree while it ran)');
+    return;
+  }
   // a temporary file of its own per process: two runs storing one key together never share it
-  lib.writeFileAtomic(cachePathFor(cache.key), JSON.stringify({ storedAt: Date.now(), tree: cache.tree, commandHash: commandHash(command), seconds, logPath, tail }));
+  lib.writeFileAtomic(cachePathFor(cache.key), JSON.stringify({ storedAt, tree: cache.tree, commandHash: commandHash(command), seconds, logPath, tail }));
 }
 
 function printCachedPass(entry) {
@@ -1114,9 +1158,11 @@ async function main() {
     return USAGE_EXIT_CODE;
   }
   for (const directory of [LOCK_DIR, LOG_DIR]) fs.mkdirSync(directory, { recursive: true });
+  // HEAVY_NO_CACHE=1 skips only the reading: the forced run still replaces or removes the stored pass
+  const readPass = key => (process.env.HEAVY_NO_CACHE === '1' ? null : readCachedPass(key));
   let cache = useCache ? cacheKeyFor(command, usePwsh) : null;
   if (cache?.key) {
-    const cached = readCachedPass(cache.key);
+    const cached = readPass(cache.key);
     if (cached) {
       printCachedPass(cached);
       return 0;
@@ -1161,7 +1207,7 @@ async function main() {
     // the same command may have passed on this tree while this run waited, and the tree may have changed meanwhile
     if (cache?.key) {
       cache = cacheKeyFor(command, usePwsh);
-      const passedWhileWaiting = cache.key ? readCachedPass(cache.key) : null;
+      const passedWhileWaiting = cache.key ? readPass(cache.key) : null;
       if (passedWhileWaiting) {
         printCachedPass(passedWhileWaiting);
         return 0;
@@ -1178,11 +1224,14 @@ async function main() {
     recordDuration(command, seconds, result.code);
     if (cache?.key && result.code === 0) {
       try {
-        await storePass(cache, command, usePwsh, seconds, logPath, result.tail);
+        await storePass(cache, command, usePwsh, startedAt, seconds, logPath, result.tail);
       } catch (cacheError) {
         // a lost cache entry only costs a later rerun; the job's own result stands
         console.log(`heavy: pass not cached (${cacheError.code || cacheError.message})`);
       }
+    } else if (cache?.key) {
+      // the key from before the job: a failing run often leaves reports behind, which would turn the cache off now
+      noteFailure(cache.key);
     }
     const signalText = result.signal ? ` (${result.signal})` : '';
     console.log(`heavy: exit ${result.code}${signalText} after ${seconds} s | log ${logPath}`);
