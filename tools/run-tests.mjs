@@ -6,9 +6,12 @@
 // `node --test --test-concurrency=<n> <files>`, exiting with its code. AGENTS_TEST_CONCURRENCY (a positive integer)
 // sets the number instead. The default files are the repo's own, whatever the cwd; every argument is expanded here and
 // one that matches no file exits 2 (node --test would report "tests 0" and exit 0, a false green). A test that runs
-// longer than AGENTS_TEST_TIMEOUT_MS (default 10 minutes) fails with its name instead of hanging the run. At its start it
-// also deletes the scratch parent folders of test runs that were killed before their cleanup (removeDeadScratchParents).
-import { spawnSync } from 'node:child_process';
+// longer than AGENTS_TEST_TIMEOUT_MS (default 10 minutes) fails with its name instead of hanging the run. That limit
+// covers single tests only: a file that never ends (an open timer or server, a child process that holds its output) is
+// stopped with the whole run after AGENTS_TEST_RUN_TIMEOUT_MS (default 3 hours), which names the files still running and
+// exits 1. (--test-force-exit is no way out: it drops results and still exits 0.) At its start it also deletes the
+// scratch parent folders of test runs that were killed before their cleanup (removeDeadScratchParents).
+import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -25,6 +28,12 @@ const REPO_ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const TIMEOUT_VARIABLE = 'AGENTS_TEST_TIMEOUT_MS';
 // above the slowest single test (an install test takes about a minute), below the Bash tool's longest timeout
 const DEFAULT_TEST_TIMEOUT_MS = 10 * 60 * 1000;
+const RUN_TIMEOUT_VARIABLE = 'AGENTS_TEST_RUN_TIMEOUT_MS';
+// well above a full run: about 25 minutes on a 6-core desktop, a few times that with one file at once
+const DEFAULT_RUN_TIMEOUT_MS = 3 * 60 * 60 * 1000;
+// setTimeout runs a longer delay at once
+const LONGEST_TIMER_MS = 2 ** 31 - 1;
+const STOP_COMMAND_TIMEOUT_MS = 30000;
 
 // Every test file puts its scratch folders in one parent folder, test-run-<pid>-XXXXXX, of the scratch base (see
 // tests/support/rendered-clients.mjs): a test run killed before its cleanup leaves only that parent, and the name starts
@@ -79,8 +88,17 @@ export function pickConcurrency(cores, freeBytes, override) {
 // The milliseconds one test may run: `override` (the text of AGENTS_TEST_TIMEOUT_MS) when it is a positive integer,
 // else the default. A bad override throws, like the concurrency one.
 export function pickTestTimeout(override) {
-  if (override === undefined || override === '') return DEFAULT_TEST_TIMEOUT_MS;
-  if (!/^[1-9]\d*$/.test(String(override).trim())) throw new Error(`${TIMEOUT_VARIABLE} must be a positive integer, got "${override}"`);
+  return pickMilliseconds(TIMEOUT_VARIABLE, override, DEFAULT_TEST_TIMEOUT_MS);
+}
+
+// The milliseconds the whole run may take, from the text of AGENTS_TEST_RUN_TIMEOUT_MS in the same way.
+export function pickRunTimeout(override) {
+  return Math.min(pickMilliseconds(RUN_TIMEOUT_VARIABLE, override, DEFAULT_RUN_TIMEOUT_MS), LONGEST_TIMER_MS);
+}
+
+function pickMilliseconds(variable, override, defaultMs) {
+  if (override === undefined || override === '') return defaultMs;
+  if (!/^[1-9]\d*$/.test(String(override).trim())) throw new Error(`${variable} must be a positive integer, got "${override}"`);
   return Number(String(override).trim());
 }
 
@@ -98,14 +116,87 @@ export function expandTestFiles(patterns, cwd) {
   return { files: [...new Set(files)], unmatched };
 }
 
-function main(args) {
+// Loaded by the `node --test` process as a second reporter: prints nothing and tells runFiles which test files started
+// and ended. The runner reports each file as a test of its own, named by the file's path.
+export default async function* reportFiles(events) {
+  for await (const { type, data } of events) {
+    if (type !== 'test:dequeue' && type !== 'test:complete') continue;
+    if (data.file && path.resolve(data.name) === data.file) process.send?.({ file: data.file, ended: type === 'test:complete' });
+  }
+}
+
+// The reporter options that add reportFiles to the ones the caller gave: node wants a destination for each reporter once
+// there are two, and uses its default one (spec to stdout) only when none is named.
+function reporterFlags(flags) {
+  const count = option => flags.filter(flag => flag.startsWith(`${option}=`)).length;
+  const reporters = count('--test-reporter');
+  const added = reporters === 0 ? ['--test-reporter=spec'] : [];
+  if (reporters <= 1 && count('--test-reporter-destination') === 0) added.push('--test-reporter-destination=stdout');
+  return [...added, `--test-reporter=${import.meta.url}`, '--test-reporter-destination=stdout'];
+}
+
+// Stops a process and everything it started; a process whose parent already ended is out of reach on both systems.
+function stopProcessTree(pid) {
+  if (process.platform === 'win32') {
+    spawnSync('taskkill', ['/T', '/F', '/PID', String(pid)], { stdio: 'ignore', timeout: STOP_COMMAND_TIMEOUT_MS });
+    return;
+  }
+  const listing = spawnSync('ps', ['-eo', 'pid=,ppid='], { encoding: 'utf8', timeout: STOP_COMMAND_TIMEOUT_MS }).stdout || '';
+  const processes = listing.trim().split('\n').map(line => line.trim().split(/\s+/).map(Number));
+  const tree = [pid];
+  for (const parent of tree) tree.push(...processes.filter(([, parentPid]) => parentPid === parent).map(([childPid]) => childPid));
+  for (const treePid of tree) {
+    try {
+      process.kill(treePid, 'SIGKILL');
+    } catch {
+      // it ended meanwhile
+    }
+  }
+}
+
+// Runs `node --test` with these arguments and gives its exit code; at the limit it stops the run and names the files.
+function runFiles(nodeArgs, files, runTimeoutMs) {
+  return new Promise(resolve => {
+    const running = new Set();
+    let started = 0;
+    let timedOut = false;
+    // the tests' hooks claim the quick sweep like a real shell call: no detached sweep of the real process list from a test
+    const child = spawn(process.execPath, nodeArgs, { stdio: ['inherit', 'inherit', 'inherit', 'ipc'], env: { AGENT_SWEEP_NO_CHILD: '1', ...process.env } });
+    const timer = setTimeout(() => {
+      timedOut = true;
+      const names = [...running].map(file => path.relative(process.cwd(), file)).join(', ') || 'none';
+      process.stderr.write(`run-tests: stopped, the run took longer than ${runTimeoutMs} ms (${RUN_TIMEOUT_VARIABLE}); files still running: ${names}; files not started: ${files.length - started}\n`);
+      stopProcessTree(child.pid);
+    }, runTimeoutMs);
+    child.on('message', ({ file, ended }) => {
+      if (ended) running.delete(file);
+      else {
+        running.add(file);
+        started++;
+      }
+    });
+    const finish = code => {
+      clearTimeout(timer);
+      resolve(code);
+    };
+    child.on('error', error => {
+      process.stderr.write(`run-tests: ${error.message}\n`);
+      finish(1);
+    });
+    child.on('exit', code => finish(timedOut ? 1 : code ?? 1));
+  });
+}
+
+async function main(args) {
   const cores = os.availableParallelism();
   const freeBytes = os.freemem();
   let concurrency;
   let testTimeoutMs;
+  let runTimeoutMs;
   try {
     concurrency = pickConcurrency(cores, freeBytes, process.env[OVERRIDE_VARIABLE]);
     testTimeoutMs = pickTestTimeout(process.env[TIMEOUT_VARIABLE]);
+    runTimeoutMs = pickRunTimeout(process.env[RUN_TIMEOUT_VARIABLE]);
   } catch (error) {
     process.stderr.write(`run-tests: ${error.message}\n`);
     return 2;
@@ -122,11 +213,8 @@ function main(args) {
     return 2;
   }
   removeDeadScratchParents(process.env.AGENTS_TEST_SCRATCH_DIR || path.join(os.tmpdir(), 'claude'));
-  const nodeArgs = ['--test', `--test-concurrency=${concurrency}`, `--test-timeout=${testTimeoutMs}`, ...flags, ...files];
-  // the tests' hooks claim the quick sweep like a real shell call: no detached sweep of the real process list from a test
-  const result = spawnSync(process.execPath, nodeArgs, { stdio: 'inherit', env: { AGENT_SWEEP_NO_CHILD: '1', ...process.env } });
-  if (result.error) process.stderr.write(`run-tests: ${result.error.message}\n`);
-  return result.status ?? 1;
+  const nodeArgs = ['--test', `--test-concurrency=${concurrency}`, `--test-timeout=${testTimeoutMs}`, ...flags, ...reporterFlags(flags), ...files];
+  return runFiles(nodeArgs, files, runTimeoutMs);
 }
 
 // Importing the file (for pickConcurrency, in tests) must not run the suite; a junction or symlink to the repo still runs it.
@@ -139,4 +227,4 @@ function isMainModule() {
   }
 }
 
-if (isMainModule()) process.exitCode = main(process.argv.slice(2));
+if (isMainModule()) process.exitCode = await main(process.argv.slice(2));

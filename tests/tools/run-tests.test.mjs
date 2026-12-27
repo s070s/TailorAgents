@@ -4,8 +4,9 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
-import { DEFAULT_TEST_GLOB, expandTestFiles, pickConcurrency, pickTestTimeout, removeDeadScratchParents } from '../../tools/run-tests.mjs';
+import { DEFAULT_TEST_GLOB, expandTestFiles, pickConcurrency, pickRunTimeout, pickTestTimeout, removeDeadScratchParents } from '../../tools/run-tests.mjs';
 import { SCRATCH_BASE } from '../support/rendered-clients.mjs';
 
 const GB = 1024 ** 3;
@@ -48,6 +49,13 @@ test('the test timeout is ten minutes unless a positive integer override says ot
   }
 });
 
+test('the run timeout is three hours unless a positive integer override says otherwise, and never too long for a timer', () => {
+  assert.equal(pickRunTimeout(undefined), 3 * 60 * 60 * 1000);
+  assert.equal(pickRunTimeout(' 2000 '), 2000);
+  assert.equal(pickRunTimeout('99999999999'), 2 ** 31 - 1);
+  assert.throws(() => pickRunTimeout('0'), /AGENTS_TEST_RUN_TIMEOUT_MS must be a positive integer/);
+});
+
 const RUNNER = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'tools', 'run-tests.mjs');
 const RUN_TIMEOUT_MS = 120000;
 const USAGE_EXIT_CODE = 2;
@@ -88,6 +96,49 @@ test('a test that never ends fails with its name after AGENTS_TEST_TIMEOUT_MS in
   const run = runRunner([hanging], { AGENTS_TEST_TIMEOUT_MS: '2000' });
   assert.notEqual(run.status, 0, run.stdout + run.stderr);
   assert.match(run.stdout + run.stderr, /timed out after 2000ms/);
+});
+
+function isRunning(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// AGENTS_TEST_TIMEOUT_MS ends single tests only: no test here fails, but two of the files never end. node starts the files
+// in alphabetical order, so the last one waits for a place.
+test('a test file that never ends stops the run at AGENTS_TEST_RUN_TIMEOUT_MS, names the file and leaves no process of the run', async () => {
+  const pidFile = path.join(scratch, 'timer.pid');
+  const files = {
+    'timer.test.mjs': `import fs from 'node:fs';\nimport { test } from 'node:test';\nfs.writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));\ntest('passes', () => {});\nsetInterval(() => {}, 1000);\n`,
+    'top-level.test.mjs': 'setInterval(() => {}, 1000);\nawait new Promise(() => {});\n',
+    'fine.test.mjs': "import { test } from 'node:test';\ntest('fine', () => {});\n",
+    'zz-late.test.mjs': "import { test } from 'node:test';\ntest('late', () => {});\n",
+  };
+  for (const [name, text] of Object.entries(files)) fs.writeFileSync(path.join(scratch, name), text);
+  const run = runRunner(['fine.test.mjs', 'timer.test.mjs', 'top-level.test.mjs', 'zz-late.test.mjs'],
+    { AGENTS_TEST_CONCURRENCY: '2', AGENTS_TEST_TIMEOUT_MS: '2000', AGENTS_TEST_RUN_TIMEOUT_MS: '15000' });
+  assert.equal(run.status, 1, run.stdout + run.stderr);
+  assert.match(run.stderr, /run-tests: stopped, the run took longer than 15000 ms \(AGENTS_TEST_RUN_TIMEOUT_MS\); files still running: timer\.test\.mjs, top-level\.test\.mjs; files not started: 1\n/);
+  const pid = Number(fs.readFileSync(pidFile, 'utf8'));
+  // the system may need a moment to drop a process that was killed
+  for (let tries = 0; tries < 50 && isRunning(pid); tries++) await delay(200);
+  assert.ok(!isRunning(pid), 'the hanging file is stopped');
+});
+
+test('the results reach the caller through its own reporter too, with and without a destination', () => {
+  const passing = path.join(scratch, 'passing.test.mjs');
+  fs.writeFileSync(passing, "import { test } from 'node:test';\ntest('shown', () => {});\n");
+  const tap = runRunner(['--test-reporter=tap', passing]);
+  assert.equal(tap.status, 0, tap.stderr);
+  assert.match(tap.stdout, /^TAP version 13\n[\s\S]*\nok 1 - shown\n/);
+  const output = path.join(scratch, 'result.tap');
+  const both = runRunner(['--test-reporter=tap', `--test-reporter-destination=${output}`, '--test-reporter=spec', '--test-reporter-destination=stdout', passing]);
+  assert.equal(both.status, 0, both.stderr);
+  assert.match(both.stdout, /shown/);
+  assert.equal(fs.readFileSync(output, 'utf8').split('\nok 1 - shown\n').length, 2);
 });
 
 const TEST_FILE_EXTENSIONS = /\.(?:[cm]?js|ts)$/;
