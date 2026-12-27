@@ -1545,13 +1545,21 @@ function homeSubstitutionEnd(text, open, escapeChar, dialect) {
 // Splits a command line into words and operators. Quoted text stays inside its word, so separators and
 // redirections inside quotes are ignored; `masked` is the text with every quoted part blanked out.
 // `dialect` (posix, powershell or cmd) sets the escape character, the quotes, comments and heredocs.
-// `substitutions` holds the command text of each `...` and of each $( ) inside double quotes: it runs too.
+// `substitutions` holds the command text of each `...` and of each $( ) inside double quotes: it runs too. The word it
+// stands in lists the same entries ({ body }) as its `bodies`.
 function lex(text, dialect) {
   const posix = dialect === 'posix';
   const escapeChar = ESCAPE_CHARS[dialect];
   const quoteChars = dialect === 'cmd' ? '"' : dialect === 'powershell' ? POWERSHELL_QUOTE_CHARS : '\'"';
   const tokens = [];
   const substitutions = [];
+  // the substitutions of the word being read
+  let wordBodies = [];
+  const addSubstitution = body => {
+    const substitution = { body };
+    substitutions.push(substitution);
+    wordBodies.push(substitution);
+  };
   let masked = '';
   // where the masked text is shorter than the text (an escape or a line continuation): for alignedMask
   const maskShifts = [];
@@ -1647,6 +1655,7 @@ function lex(text, dialect) {
         braces: wordBraces, start: wordStart, end: position };
       if (wordCommas.length > 0) token.items = splitAtOffsets(word, wordCommas);
       if (wordMethodCall) token.methodCall = true;
+      if (wordBodies.length > 0) token.bodies = wordBodies;
       tokens.push(token);
       if (dialect === 'powershell') noteWord(token);
     }
@@ -1656,6 +1665,7 @@ function lex(text, dialect) {
     wordExpansions = [];
     wordRefs = [];
     wordBraces = false;
+    wordBodies = [];
     wordMethodCall = false;
     wordCommas = [];
     wordNesting = 0;
@@ -1687,11 +1697,12 @@ function lex(text, dialect) {
   };
   const collapseLiteralList = (level, items) => {
     const words = level.content.filter(token => token.type === 'word');
-    tokens.splice(level.listStart);
+    const bodies = bodiesOf(tokens.splice(level.listStart));
     // one plain word stays as it is, with what it expands ("$HOME/.ssh/id_rsa"); a list is its items
     const token = words.length === 1 && !words[0].literalList && !listItemsOf(words[0]) ? words[0]
       : { type: 'word', value: items.join(','), quoted: words.some(word => word.quoted), expansions: [], refs: [],
         braces: false, start: level.opensAt, end: position + 1, items, literalList: true };
+    if (bodies.length > 0) token.bodies = bodies;
     tokens.push(token);
     noteWord(token);
   };
@@ -1714,13 +1725,14 @@ function lex(text, dialect) {
       return;
     }
     const openerLength = text[level.opensAt] === '(' ? 1 : 2;
-    substitutions.push(text.slice(level.opensAt + openerLength, position));
+    const list = { body: text.slice(level.opensAt + openerLength, position) };
+    substitutions.push(list);
     // the quoted literals anywhere in it, script blocks too (@(foreach ($i in 1) { 'stash' })), as withGroupArguments
     // reads those of a group
     token.groupLiterals = tokens.slice(level.listStart).filter(word => word.type === 'word' && word.quoted)
       .flatMap(word => (listItemsOf(word) || powershellIdParts(word.value)).filter(Boolean))
       .map(part => ({ type: 'word', value: part, quoted: true, expansions: [], refs: [], braces: false, fromGroup: true }));
-    tokens.splice(level.listStart);
+    token.bodies = [...bodiesOf(tokens.splice(level.listStart)), list];
     tokens.push(token);
     noteWord(token);
   };
@@ -1767,7 +1779,7 @@ function lex(text, dialect) {
     if (homeEnd >= 0) return homeEnd - 1;
     const { end, body } = readSubstitution(text, index, escapeChar);
     wordRefs.push({ offset: word.length, kind: 'substitution', body, length: end + 1 - index, quoted: quote !== null });
-    substitutions.push(body);
+    addSubstitution(body);
     // kept as written in the word, and listed: bash replaces it by its output before the program starts
     wordExpansions.push(text.slice(index, end + 1));
     word += text.slice(index, end + 1);
@@ -1856,7 +1868,7 @@ function lex(text, dialect) {
             scan++;
           } else if (text[scan] === '$' && text[scan + 1] === '(') {
             const close = closingParen(text, scan + 1, escapeChar);
-            substitutions.push(text.slice(scan + 2, close));
+            addSubstitution(text.slice(scan + 2, close));
             scan = close;
           }
         }
@@ -2072,7 +2084,7 @@ function lex(text, dialect) {
       if (parenKind === 'method' && !atExpressionStart()) wordMethodCall = true;
       if (wordNesting > 0 && index > inlineGroupEnd) {
         inlineGroupEnd = closingParen(text, index, escapeChar);
-        substitutions.push(text.slice(index + 1, inlineGroupEnd));
+        addSubstitution(text.slice(index + 1, inlineGroupEnd));
       }
       levels[levels.length - 1].wordParens++;
       wordNesting++;
@@ -2113,6 +2125,9 @@ function lex(text, dialect) {
   pushWord();
   return { tokens, masked, aligned: alignedMask(masked, maskShifts), substitutions };
 }
+
+// The substitutions the words of a token list hold.
+const bodiesOf = tokens => tokens.flatMap(token => token.bodies || []);
 
 // A PowerShell word that takes a script block glued to it: Where-Object{, ForEach-Object{, %{, ?{.
 function opensScriptBlock(word) {
@@ -2277,6 +2292,7 @@ const linkOf = operators => (operators.length > 0 && operators.every(operator =>
 
 // Groups tokens into simple commands: words, redirection targets, heredocs and here-strings. `before` and `after`
 // name the separator joining a command to its neighbours: one operator, 'mixed' for several different ones, 'start'/'end'.
+// `bodies` are the quoted "$( )" and `...` among a command's words, which run right before it.
 // `opensBefore` and `closesAfter` count the posix ( ) subshells that open right before a command and close right
 // after it (a 'mixed' link hides them).
 // A bash command goes on after a $( ) among its words: git reset $(git merge-base a b) --hard is one command with the
@@ -2287,7 +2303,7 @@ const linkOf = operators => (operators.length > 0 && operators.every(operator =>
 // nothing glued to it has `afterGroup` (see commandsInArguments).
 function splitCommands(tokens, dialect = 'posix') {
   const newCommand = () => ({ words: [], redirectTargets: [], redirectTokens: [], inputs: [], inputTokens: [], heredocs: [],
-    hereStrings: [], before: 'start', after: 'end', opensBefore: 0, closesAfter: 0 });
+    hereStrings: [], bodies: [], before: 'start', after: 'end', opensBefore: 0, closesAfter: 0 });
   const isSubstitution = token => dialect === 'posix' && token.type === 'op' && token.value === '$(' && token.start !== undefined;
   const all = [];
   let current = newCommand();
@@ -2393,6 +2409,7 @@ function splitCommands(tokens, dialect = 'posix') {
       }
     } else if (token.type === 'word') {
       if (goesOn && !(glueNext && lastSlot.texts)) useOuter();
+      if (token.bodies) current.bodies.push(...token.bodies);
       if (glueNext) {
         appendToSlot(token);
         // (> $(x)/a: the ) belongs to the redirect, the word after it does not)
@@ -2415,6 +2432,7 @@ function splitCommands(tokens, dialect = 'posix') {
       if (source && (source.type === 'word' || opensSlot)) {
         useOuter();
         const written = opensSlot ? { type: 'word', value: '', quoted: false, expansions: [], refs: [], braces: false } : source;
+        if (source.bodies) current.bodies.push(...source.bodies);
         const texts = current[WORD_OPERATORS.get(token.value)];
         texts.push(written.value);
         if (token.value === 'redir') current.redirectTokens.push(written);
@@ -7779,17 +7797,11 @@ function analyzeText(text, context, depth, dialect, inputsRunAsScript = false) {
     stop('GIT_CONFIG, GIT_CONFIG_GLOBAL or GIT_CONFIG_SYSTEM points git at a config file the hook cannot see',
       'run the git command itself');
   }
-  // a $( ) runs in a subshell: what it sets ends there
-  // (and its output is handed on: checkSecretNamesHandedOn)
-  substitutions.forEach(body => withOwnKnownValues(context, () => {
-    const outer = context.outputHandedOn;
-    context.outputHandedOn = true;
-    try {
-      analyzeText(body, context, depth + 1, dialect);
-    } finally {
-      context.outputHandedOn = outer;
-    }
-  }));
+  // each quoted "$( )" and `...` is checked once, right before the command that holds it, so it sees the values, the
+  // folder and the variables the line has set by then
+  const uncheckedBodies = new Set(substitutions);
+  const checkBodies = bodies => bodies.filter(substitution => uncheckedBodies.delete(substitution))
+    .forEach(substitution => analyzeSubstitution(substitution.body, context, depth, dialect));
   // A relative redirect is judged against the directory of a `cd <dir> &&` before it. Any other way of reaching
   // the redirect (||, ;, |, &, newline, subshell, $( ), a failed cd or another directory command leaves it unknown.
   const startCwd = context.cwd;
@@ -7817,6 +7829,7 @@ function analyzeText(text, context, depth, dialect, inputsRunAsScript = false) {
     for (let open = 0; dialect === 'posix' && open < command.opensBefore; open++) {
       subshellProfileVariables.push(new Set(context.profileVariables));
     }
+    checkBodies(command.bodies);
     const runsAsScript = inputsRunAsScript || insideScriptGroup || feedsShellAt[index];
     // eval text of a statement that may not run sets nothing for sure either
     const outerUncertain = context.uncertainRun;
@@ -7841,11 +7854,27 @@ function analyzeText(text, context, depth, dialect, inputsRunAsScript = false) {
     followedCd = changed !== null && CD_FOLLOWABLE_BEFORE.has(command.before) && command.after === '&&';
     context.cwd = followedCd ? changed : null;
   });
+  // (one that stands in no command's words)
+  checkBodies(substitutions);
   // a cd inside the text moves the folder its own .NET reads name their file from
   if (dialect === 'powershell') checkPowershellSecretReads(text, { ...context, cwd: null });
   context.cwd = startCwd;
   context.dialect = startDialect;
   context.depth = startDepth;
+}
+
+// The text of a quoted "$( )" or `...`: it runs in a subshell, so what it sets ends there, and its output is handed on
+// (checkSecretNamesHandedOn). What the command before it leaves for the one that holds it (names fed into a pipe, a path
+// being joined) stays, and its own ask joins the line's list.
+function analyzeSubstitution(body, context, depth, dialect) {
+  const { outputHandedOn, concatenation, guardNamesFed, guardItemsInBlock } = context;
+  Object.assign(context, { outputHandedOn: true, concatenation: null, guardNamesFed: false, guardItemsInBlock: false });
+  try {
+    withOwnKnownValues(context, () => analyzeText(body, context, depth + 1, dialect));
+  } finally {
+    Object.assign(context, { outputHandedOn, concatenation, guardNamesFed, guardItemsInBlock });
+  }
+  collectConfirmation(context);
 }
 
 // Moves the ask found so far into the line's list, so the next command's ask is found too: git push && rm -rf x

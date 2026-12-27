@@ -2635,5 +2635,18 @@
   { "tool": "Bash", "command": "for f in a.txt b.txt; do cat < \"$f\"; done", "expect": 0 },
   { "tool": "Bash", "command": "while read -r l; do echo \"$l\"; done < \"$1\"", "expect": 0 },
   { "tool": "Bash", "command": "cat < $(git rev-parse --show-toplevel)/README.md", "expect": 0 },
-  { "tool": "Bash", "command": "f=.env; echo \"$f\"", "expect": 0 }
+  { "tool": "Bash", "command": "f=.env; echo \"$f\"", "expect": 0 },
+  { "tool": "Bash", "command": "f=.env; x=\"$(cat \"$f\")\"", "expect": 2, "reason": "never read secrets from the shell" },
+  { "tool": "Bash", "command": "f=.env; echo \"$(cat $f)\"", "expect": 2, "reason": "never read secrets from the shell" },
+  { "tool": "Bash", "command": "f=.env; x=`cat $f`", "expect": 2, "reason": "never read secrets from the shell" },
+  { "tool": "Bash", "command": "f=.env; echo \"a `cat $f`\"", "expect": 2, "reason": "never read secrets from the shell" },
+  { "tool": "Bash", "command": "p=~/@@CONFIG_REL@@/hooks/cc/pre-bash.js; x=\"$(cp a.txt \"$p\")\"", "expect": 2, "reason": "is an installed guard" },
+  { "tool": "PowerShell", "command": "$f = '.env'; $x = \"$(Get-Content $f)\"", "expect": 2, "reason": "never read secrets from the shell" },
+  { "tool": "PowerShell", "command": "$f = '.env'; \"a $(gc $f) b\"", "expect": 2, "reason": "never read secrets from the shell" },
+  { "tool": "Bash", "command": "f=a.txt; x=\"$(cat \"$f\")\"", "expect": 0 },
+  { "tool": "Bash", "command": "f=.env.example; x=\"$(cat $f)\"", "expect": 0 },
+  { "tool": "Bash", "command": "x=\"$(cat \"$f\")\"; f=.env", "expect": 0 },
+  { "tool": "Bash", "command": "f=.env; x=\"$(test -f \"$f\" && echo yes)\"", "expect": 0 },
+  { "tool": "Bash", "command": "p=1; x=\"$(printf '%s' \"$p\")\"", "expect": 0 },
+  { "tool": "PowerShell", "command": "$f = 'a.txt'; $x = \"$(Get-Content $f)\"", "expect": 0 }
 ]
