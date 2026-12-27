@@ -24,7 +24,7 @@ Usage:
     uv run --no-project python -I check_tools.py --all           # also the macOS/Linux-only tools on Windows
 
 Tasks: triage, native, debug, android, ios, dotnet, java, js, wasm, dynamic,
-       network, firmware, emulation, diffing
+       network, firmware, game, emulation, diffing
 """
 from __future__ import annotations
 
@@ -186,6 +186,13 @@ TASKS = {
 }
 
 
+# Windows hints of tools whose hint above names only a macOS or Linux way.
+WINDOWS_HINTS = {
+    "lldb": "toolkit item llvm (setup.ps1 -Only llvm, skill fresh-pc-setup; winget LLVM.LLVM)",
+    "strings": "Sysinternals Strings, by hand: learn.microsoft.com/sysinternals/downloads/strings",
+    "curl": "ships with Windows",
+}
+
 # Tools that exist only on macOS or Linux: not listed on Windows unless --all is given.
 UNIX_ONLY_TOOLS = {"otool", "lipo", "plutil", "codesign", "dtruss", "strace", "ltrace"}
 
@@ -202,6 +209,8 @@ def install_hint(name: str) -> str:
     hint = TOOLS[name][1]
     if os.name != "nt":
         return hint
+    if name in WINDOWS_HINTS:
+        return WINDOWS_HINTS[name]
     hint = re.sub(r"\s*/\s*(?:apt|brew) install .*$", "", hint)
     if hint.startswith(("apt install", "brew install", "preinstalled")):
         return "no Windows package; in WSL: " + TOOLS[name][1]
@@ -436,7 +445,7 @@ def main(argv=None) -> int:
             mark = "OK  " if libs[name] else "--  "
             line = "  {}{:<16} {}".format(mark, name, use)
             if not libs[name]:
-                line += "\n        install: pip install {}".format(pip_name)
+                line += "\n        per run: uv run --no-project --with {} python -I <script>".format(pip_name)
             print(line)
     print("\n" + "-" * 70)
     print("Tip: install only what the current target needs, not everything.")

@@ -1661,3 +1661,32 @@ test('the skills send APK, IPA and .app targets to triage.py for the engine, and
   assert.equal(texts.length, 3);
   for (const text of texts) assert.match(text, /APK, IPA or `\.app`[^|]*`triage\.py`/, text);
 });
+
+test('check_tools.py on Windows offers no Xcode, brew or apt step outside WSL, and libraries per run with uv (R4-SKREA1-13)', { skip: SKIP_REASON }, () => {
+  const directory = makeTempDir();
+  try {
+    const script = path.join(TRIAGE_SCRIPTS, 'check_tools.py');
+    const wrapper = writeFile(directory, 'windows_hints.py', [
+      'import importlib.util, json, os, sys',
+      'spec = importlib.util.spec_from_file_location("check_tools", sys.argv[1])',
+      'module = importlib.util.module_from_spec(spec)',
+      'sys.dont_write_bytecode = True',
+      'spec.loader.exec_module(module)',
+      'os.name = "nt"',
+      'print(json.dumps({name: module.install_hint(name) for name in module.relevant_tools(False)}))', ''].join('\n'));
+    const hints = JSON.parse(runPython(wrapper, [script]).stdout);
+    for (const [tool, hint] of Object.entries(hints)) {
+      assert.doesNotMatch(hint.replace(/^no Windows package; in WSL: .*/, ''), /Xcode|brew|apt install/, `${tool}: ${hint}`);
+    }
+    assert.match(hints.lldb, /LLVM\.LLVM/);
+    assert.match(hints.strings, /Sysinternals/);
+    assert.equal(hints.curl, 'ships with Windows');
+    const verbose = runPython(script, ['--verbose']).stdout;
+    assert.doesNotMatch(verbose, /install: pip install (?:capstone|z3-solver)/);
+    assert.match(verbose, /per run: uv run --no-project --with z3-solver python -I/);
+    const groups = fs.readFileSync(script, 'utf8').match(/^Tasks: ([^"]*)"""/m)[1].trim().split(/,\s+/);
+    assert.deepEqual(groups.sort(), Object.keys(JSON.parse(runPython(script, ['--json']).stdout).by_task).sort(), 'the header names every task');
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});
