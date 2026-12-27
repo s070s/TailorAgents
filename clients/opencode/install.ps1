@@ -529,7 +529,7 @@ function Add-MissingSecretStep {
 function Add-McpTokenStep {
     if ('github' -notin $Selection.mcpIds) { return }
     if (-not (Test-EnvValueSet 'GITHUB_MCP_TOKEN')) {
-        $ManualSteps.Add('to use the github MCP server set the user environment variable GITHUB_MCP_TOKEN (a GitHub token of yours) and set "disabled": false for mcp.servers.github in a project''s opencode.json; gh covers GitHub without it')
+        $ManualSteps.Add('to use the github MCP server set the user environment variable GITHUB_MCP_TOKEN (a GitHub token of yours), copy the whole mcp.servers.github entry of the global opencode.json into a project''s opencode.json and set "disabled" to false there ("disabled" alone does not switch it on); gh covers GitHub without it')
     }
 }
 

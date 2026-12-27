@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { renderClients } from '../support/rendered-clients.mjs';
+import { REPO_DIR, renderClients } from '../support/rendered-clients.mjs';
 import { filesUnder, readFrontmatter, readJson, skillFiles } from '../support/tree-files.mjs';
 
 const TREE_DIR = renderClients(['opencode'])[0].treeDir;
@@ -182,4 +182,17 @@ test('the Bypass rule counts no "always" answer to one dialog as approval of eve
   const bypass = fs.readFileSync(path.join(TREE_DIR, 'AGENTS.md'), 'utf8').split('\n').find(line => line.startsWith('- Bypass:'));
   assert.match(bypass, /`opencode run --auto`.*I say "bypass": every ask-first item counts as approved/);
   assert.doesNotMatch(bypass, /always/);
+});
+
+// A project's server entry replaces the global one whole, and one without its command or url is dropped (docs/OPENCODE-FACTS.md)
+test('the texts that switch an MCP server on in a project give or ask for the whole server entry', () => {
+  const globalServers = readJson(path.join(TREE_DIR, 'opencode.json')).mcp.servers;
+  const skillDir = path.join(SKILLS_DIR, 'fresh-pc-setup');
+  const example = /`("mcp": \{ "servers": .*?\})`/.exec(fs.readFileSync(path.join(skillDir, 'SKILL.md'), 'utf8'));
+  assert.ok(example, 'the skill shows an example entry');
+  const { servers } = JSON.parse(`{ ${example[1]} }`).mcp;
+  assert.ok(Object.keys(servers).length > 0);
+  for (const [name, server] of Object.entries(servers)) assert.deepEqual(server, { ...globalServers[name], disabled: false }, name);
+  assert.match(fs.readFileSync(path.join(skillDir, 'scripts', 'setup.ps1'), 'utf8'), /^# MCP servers are switched on per project \(the whole server entry [^\n]*disabled/m);
+  assert.match(fs.readFileSync(path.join(REPO_DIR, 'clients', 'opencode', 'install.ps1'), 'utf8'), /copy the whole mcp\.servers\.github entry/);
 });
