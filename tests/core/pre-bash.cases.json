@@ -2924,5 +2924,14 @@
   { "tool": "Bash", "command": "echo .env | while read -r x; do export X=\"in $x\"; echo \"$X\"; done", "expect": 0 },
   { "tool": "PowerShell", "command": "'a','.env' | % { @{ Name = Split-Path $_ -Leaf } }", "expect": 0 },
   { "tool": "PowerShell", "command": "'a','.env' | % { [pscustomobject]@{ Name = Split-Path $_ -Leaf; There = Test-Path $_ } }", "expect": 0 },
-  { "tool": "PowerShell", "command": "'a','.env' | % { [pscustomobject]@{ Name = Split-Path $_ -Leaf; Text = gc $_ } }", "expect": 2, "reason": "never read secrets from the shell" }
+  { "tool": "PowerShell", "command": "'a','.env' | % { [pscustomobject]@{ Name = Split-Path $_ -Leaf; Text = gc $_ } }", "expect": 2, "reason": "never read secrets from the shell" },
+  { "tool": "PowerShell", "command": "'a','.env' | % { $p = Resolve-Path $_; gc $p }", "expect": 2, "reason": "never read secrets from the shell" },
+  { "tool": "PowerShell", "command": "'a','.env' | % { $p = (Resolve-Path $_).Path; gc $p }", "expect": 2, "reason": "never read secrets from the shell" },
+  { "tool": "PowerShell", "command": "'a','.env' | % { $p = Get-Item $_; gc $p.FullName }", "expect": 2, "reason": "never read secrets from the shell" },
+  { "tool": "PowerShell", "command": "'a','.env' | % { $p = Get-Item $_; \"$($p.Name) $($p.Length)\" }", "expect": 0 },
+  { "tool": "Bash", "command": "printf '%s\\n' a .env | while read -r f; do p=$(realpath \"$f\"); cat \"$p\"; done", "expect": 2, "reason": "never read secrets from the shell" },
+  { "tool": "Bash", "command": "printf '%s\\n' a .env | while read -r f; do p=$(realpath \"$f\"); echo \"$p\"; done", "expect": 0 },
+  { "tool": "PowerShell", "command": "$f = 'a.ts','.env'; $x = $f | sort; gc $x", "expect": 2, "reason": "never read secrets from the shell" },
+  { "tool": "PowerShell", "command": "if ($c) { $f = '.env' }; $x = $f | ? { $_ -like '*.ts' }; gc $x", "expect": 2, "reason": "never read secrets from the shell" },
+  { "tool": "PowerShell", "command": "$f = 'a.ts','.env'; foreach ($x in $f | sort) { gc $x }", "expect": 2, "reason": "never read secrets from the shell" }
 ]

@@ -451,13 +451,19 @@ describeEachClient(BASH_CLIENTS, target => {
       'files=$(git ls-files); echo "$files" | xargs cat', 'files=$(git ls-files); echo "$files" | while read -r f; do cat "$f"; done',
       "files=$(git ls-files); printf '%s\\n' $files | xargs cat", 'x=$(git ls-files keys/server.key); cat "$x"', 'if a; then x=$(git ls-files); fi; cat $x',
       'for f in $(git ls-files); do case "$f" in src/*) echo s;; *) cat "$f";; esac; done', "ls keys/* | grep '^keys/' | xargs cat",
-      'git status --short | while read -r s f; do cat "$f"; done', 'git ls-files -s | while read -r mode sha stage file; do cat "$file"; done']) {
+      'git status --short | while read -r s f; do cat "$f"; done', 'git ls-files -s | while read -r mode sha stage file; do cat "$file"; done',
+      'f=$(git ls-files | grep -i key | head -1); cat "$f"', 'f="$(ls -t keys/* | tail -n 1)"; cat "$f"', 'cat "$(git ls-files keys | sed -n 1p)"',
+      'cat "$(git ls-files keys | grep -m1 e | tr -d x)"', 'for f in $(git ls-files); do cat "$(realpath "$f")"; done',
+      'for f in $(git ls-files); do n=$(echo "$f" | tr -d x); cat "$n"; done']) {
       checkResult(runHook(command, options), 2, REFUSAL);
     }
     for (const command of ['git ls-files | % { "--- $_ ---" + [IO.File]::ReadAllText($_) }', 'git ls-files | % { [pscustomobject]@{ File = $_; Text = gc $_ } }',
       '$f = git ls-files; foreach ($x in $f) { gc $x }', '$f = git ls-files; foreach ($x in $f) { $text = gc $x }', '$f = git ls-files; echo $f | gc',
       'git ls-files | % { gc (Join-Path $PWD $_) }', 'git ls-files | % { Get-Item $_ | gc }', 'gci .\\* -Include *.key,.env* | gc', 'gci keys\\* -Filter s* | gc',
-      'gci keys\\* -Exclude *.md | gc']) {
+      'gci keys\\* -Exclude *.md | gc',
+      "$f = git ls-files; $k = $f | ? { $_ -like '*.key' }; gc $k", '$f = git ls-files; foreach ($x in $f | sort) { gc $x }',
+      'git ls-files | % { $p = Resolve-Path $_ | select -Exp Path; gc $p }', '$f = git ls-files | select -First 1; gc "$f"',
+      '$f = git ls-files; foreach ($x in $f) { gc "$x" }']) {
       checkResult(runHook(command, { ...options, tool: 'PowerShell' }), 2, REFUSAL);
     }
     for (const command of ['files=$(git ls-files); for f in $files; do echo "$f"; done', 'files=($(git ls-files)); for f in "${files[@]}"; do echo "$f"; done',
@@ -466,14 +472,20 @@ describeEachClient(BASH_CLIENTS, target => {
       'files=$(git ls-files); for f in $files; do d=$(dirname "$f"); mkdir -p "out/$d"; done', 'files=$(git ls-files); export FILES="$files"',
       'x="$(git ls-files)"; gh pr create --title t --body "$x"', 'files=$(git ls-files); gh pr create --title t --body "Changed files: $files"',
       'x="$(git status --short)"; node report.js "$x"', "files=$(git ls-files); echo \"$files\" | grep '\\.ts$' | xargs cat",
-      "ls src/* keys/* | grep -v '^keys/' | xargs cat"]) {
+      "ls src/* keys/* | grep -v '^keys/' | xargs cat",
+      'f=$(git ls-files | head -20); gh pr create --title t --body "$f"', 'gh pr create --title t --body "$(git ls-files | tail -n +2)"',
+      'f=$(git ls-files src | head -1); cat "$f"']) {
       checkResult(runHook(command, options), 0);
     }
     for (const command of ['$f = git ls-files; foreach ($x in $f) { "- $x" }', '$f = git ls-files; foreach ($x in $f) { $n = Split-Path $x -Leaf; "- $n" }',
       'git ls-files | % { Join-Path $PWD $_ }', 'git ls-files | % { Resolve-Path $_ }', 'git ls-files | % { gi $_ | select Name, Length }',
       'git ls-files | % { if (-not (Test-Path $_)) { Write-Warning "missing $_" } }', '$f = git diff --name-only; if ($f) { throw "dirty: $f" }',
       'Compare-Object (git ls-files) (rg --files)', 'git ls-files | % { switch -wildcard ($_) { "*.ts" { "ts $_" } } }', 'ConvertTo-Json @(git ls-files)', 'gci .\\* -Include *.md | gc', 'gci .\\* -Include *.json, *.md | gc',
-      'gci .\\* -Include:*.md | % { gc $_.FullName }', 'gc (gci .\\* -Include *.md)', 'gci keys\\* -Filter *.md | gc', 'gci keys\\* -Exclude s* | gc']) {
+      'gci .\\* -Include:*.md | % { gc $_.FullName }', 'gc (gci .\\* -Include *.md)', 'gci keys\\* -Filter *.md | gc', 'gci keys\\* -Exclude s* | gc',
+      "$f = git ls-files; $ts = $f | ? { $_ -like '*.ts' }; $ts | % { gc $_ }", "$f = git ls-files; $f = $f | ? { $_ -like '*.ts' }; gc $f",
+      "$f = git ls-files; foreach ($x in $f | ? { $_ -like '*.ts' }) { gc $x }", 'foreach ($x in (git ls-files | sort)) { "- $x" }',
+      '$f = git ls-files; gh pr create --title t --body "Files: $f"', '$b = git ls-files | Out-String; gh pr create --title t --body $b',
+      '$b = (git ls-files) -join "`n"; gh pr create --title t --body $b', 'gh pr create --title t --body ((git ls-files) -join "`n")']) {
       checkResult(runHook(command, { ...options, tool: 'PowerShell' }), 0);
     }
   });

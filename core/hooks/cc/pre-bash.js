@@ -6536,8 +6536,8 @@ function combinedTexts(lists, join) {
   return withOwnParts(uniqueCandidates([...textsOf(rows), ...alone.flat()]), [...partsOf(rows), ...alone.flatMap(ownParts)]);
 }
 
-// The candidates of a variable by now; null when the hook knows none. `asText`: in bash quotes, where the names a $( )
-// gave it are one text ("$files").
+// The candidates of a variable by now; null when the hook knows none. `asText`: in quotes, where the names of a listing
+// are one text ("$files").
 function candidatesOfVariable(name, context, dialect, asText = false) {
   const known = variableValue(name, context, dialect);
   if (known.list) return known.list;
@@ -6585,7 +6585,7 @@ function candidateChoices(token, ref, context, dialect) {
   }
   if (variable.list) return { choices: candidatesOfVariable(variable.list, context, dialect), length: variable.itemLength };
   if (variable.complex) return { choices: expansionTexts(variable.expansion, context), length: variable.length };
-  const choices = candidatesOfVariable(variable.name, context, dialect, dialect === 'posix' && ref.quoted);
+  const choices = candidatesOfVariable(variable.name, context, dialect, ref.quoted);
   const written = token.value.slice(ref.offset, ref.offset + variable.length);
   // $HOME and the like stay as written: the path checks read them
   const readable = choices === null && variableValue(variable.name, context, dialect).readable;
@@ -6767,12 +6767,13 @@ function followCandidateBlocks(command, context, dialect) {
 }
 
 // True when a statement surely runs once its block does, in the same shell: nothing before it (&&, ||, a pipe) decides
-// whether it runs, and it runs in no pipe and not in the background.
-function runsWithItsBlock(command) {
+// whether it runs, and it runs in no pipe and not in the background. `feedsPipe`: a pipe after it changes nothing
+// (PowerShell's $x = a | b sets $x).
+function runsWithItsBlock(command, feedsPipe = false) {
   const before = command.beforeOperators || [];
   const lastGroup = before.findLastIndex(operator => GROUP_OPEN_OPERATORS.has(operator) || GROUP_CLOSE_OPERATORS.has(operator));
   return before.slice(lastGroup + 1).every(operator => SURE_RUN_OPERATORS.has(operator))
-    && !RUNS_APART_OPERATORS.has((command.endOperators || command.afterOperators || [])[0]);
+    && !(feedsPipe ? ['&'] : [...RUNS_APART_OPERATORS]).includes((command.endOperators || command.afterOperators || [])[0]);
 }
 
 // Records the literal texts a statement may give its variables, in every place recordKnownValues stores none.
@@ -6883,10 +6884,10 @@ const UNKNOWN_KIND = ['list', 'text'];
 
 function recordPowershellCandidates(command, context, replaces, line, at) {
   const { words } = command;
-  const set = (name, texts, kind) => {
+  const set = (name, texts, kind, isSure = replaces) => {
     const key = candidateKey(name, 'powershell');
-    setCandidates(key, texts, replaces, context);
-    setCandidates(`${key} kind`, kind, replaces, context);
+    setCandidates(key, texts, isSure, context);
+    setCandidates(`${key} kind`, kind, isSure, context);
   };
   const listItems = tokens => joinedLists(tokens.map(token => {
     if (token.type === 'op' || token.value === ',') return [];
@@ -6895,10 +6896,17 @@ function recordPowershellCandidates(command, context, replaces, line, at) {
   // @("$d\x", 'y'): the group is the next command
   const groupItems = () => (command.afterOperators[0] === '@(' && command.next
     ? listItems(command.next.words.filter(token => token.quoted)) : []);
+  // the names a listing gave a value go through the rest of its pipe ($f | ? { $_ -like '*.ts' }: pipelineNames); a text
+  // the line set stays, whatever the pipe does
+  const goesOn = pipeFollowsLastClose(command.afterOperators || []);
+  const valueItems = tokens => {
+    const items = listItems(tokens);
+    return goesOn && items.fed ? items.filter(text => !items.fed.has(text)) : items;
+  };
   // foreach ($f in 'a','b'), foreach ($f in $fs), foreach ($f in @("$d\x"))
   const source = foreachSourceWords(command, command.previous, 'powershell');
   if (source && /^\$\w+$/.test(words[0].value)) {
-    const items = words.length > 2 ? listItems(words.slice(2)) : groupItems();
+    const items = words.length > 2 ? valueItems(words.slice(2)) : groupItems();
     const names = words.length > 2 ? pipelineNames(line, at, context, words.slice(2)) : groupNames(command, line, at, context);
     set(words[0].value.slice(1), joinedNames([items, names || []]), UNKNOWN_KIND);
     return;
@@ -6919,17 +6927,22 @@ function recordPowershellCandidates(command, context, replaces, line, at) {
   } else if (valueTokens.every((token, index) => token.quoted || token.candidates || /^\$\w+$/.test(token.value)
     || (index > 0 && token.value === ','))) {
     // (a word with nothing quoted is a command: $a = git status)
-    texts = listItems(valueTokens);
+    texts = valueItems(valueTokens);
     if (valueTokens.length > 1 || valueTokens[0].items || valueTokens[0].isArray) kind = LIST_KIND;
     // ('a,b'.Split(',') is a list)
     else if (valueTokens[0].quoted && (command.afterRawOperators || [])[0] !== WORD_PAREN
       && !GROUP_OPENERS.has(command.after)) kind = TEXT_KIND;
   }
-  if (texts.length === 0 || DOTNET_FILE_LISTING.test(valueTokens[0]?.value)) {
-    texts = (valueTokens.length === 0 ? groupNames(command, line, at, context) : pipelineNames(line, at, context, valueTokens)) || [];
+  // ($f = $f | ? { ... } takes the place of the names $f had, when the hook knows what the pipe leaves)
+  let isSure = replaces;
+  const isKnown = texts.length > 0 && !DOTNET_FILE_LISTING.test(valueTokens[0]?.value);
+  if (!isKnown || goesOn) {
+    const names = valueTokens.length === 0 ? groupNames(command, line, at, context) : pipelineNames(line, at, context, valueTokens);
+    if (names && goesOn) isSure = runsWithItsBlock(command, true);
+    texts = isKnown ? joinedNames([texts, names || []]) : names || [];
   }
   if (operator === '=') {
-    set(name, texts, kind);
+    set(name, texts, kind, isSure);
     return;
   }
   const earlier = candidatesOfVariable(name, context, 'powershell');
@@ -7092,6 +7105,7 @@ const NAME_SHOWERS = new Set(['split-path', 'join-path', 'resolve-path', 'rvpa',
 // Commands that print the path they get: a reader around them or after their pipe reads that file (gc (Join-Path $PWD $_))
 const PATH_PRINTERS = new Set(['join-path', 'resolve-path', 'rvpa', 'convert-path', 'cvpa', 'get-item', 'gi', 'get-childitem',
   'gci', 'ls', 'realpath', 'readlink', 'cygpath']);
+const POSIX_PATH_PRINTERS = new Set(['realpath', 'readlink', 'cygpath']);
 // PowerShell commands that only show, test, sort or count what the pipe gives them; ForEach-Object and Where-Object do
 // when their block holds nothing else
 const ITEM_SHOWERS = new Set(['foreach-object', 'foreach', '%', 'where-object', 'where', '?', 'test-path', 'sort-object', 'sort',
@@ -7103,6 +7117,8 @@ const SHOWN_ITEM_WORD = /^(?:\$(?:_|psitem)(?:\.\w+)*|[\w*.]+|-(?!ov$|outv|pv$|p
 const HASHTABLE_START = /^(?:\[[\w.]+\])?@\{/;
 // the members of a pipeline item that hold its path: $_.FullName, $f.Name
 const POWERSHELL_ITEM_PATH = /^\$(\w+)(?:\[[^\]]*\])?\.(?:fullname|name|path|providerpath|pspath|pschildname)(?![\w.([])/i;
+// a property of a list or a file that holds no path
+const NO_PATH_MEMBER = /^\.(?:count|length|exists|mode|extension|creationtime|lastwritetime|lastaccesstime)(?:utc)?\b/i;
 // the variables a script block has the pipeline's item in, and the one a nested text has xargs' word in
 // (withUnknownXargsInput)
 const PIPELINE_ITEM_VARIABLES = ['_', 'psitem'];
@@ -7239,6 +7255,7 @@ function dotnetFileListing(tokens, context) {
 
 // What the hook knows of a command's output: { runs, lines }. `lines` gives them (literalLine, listedLine), worked out
 // once and only when a reader needs them; `runs`: that starts a program. The values are those the variables hold now.
+// `oneLine`: the pipe may leave one of the lines (head -1); `isText`: the lines are one text (Out-String, -join).
 function printedOutput(runs, context, readLines) {
   const { candidates, dialect } = context;
   let known = null;
@@ -7266,10 +7283,13 @@ function outputOfRange(line, start, end, context) {
     const last = takesBlock(command) && at < end ? groupEndIndex(commands, at + 1) : at;
     const goesOn = last < end && pipeFollowsLastClose(commands[last].afterOperators || []);
     const output = goesOn ? null : outputOfCommand(line, at, context);
-    if (output) outputs.push(output);
+    // (git diff --name-only) -join "`n"
+    const isJoined = context.dialect === 'powershell' && (commands[last].afterOperators || []).at(-1) === ')'
+      && /^-join/i.test(commands[last + 1]?.words[0]?.value);
+    if (output) outputs.push(isJoined ? { ...output, isText: true } : output);
     at = last;
   }
-  if (outputs.length === 0) return null;
+  if (outputs.length <= 1) return outputs[0] || null;
   return printedOutput(outputs.some(output => output.runs), context, () => outputs.flatMap(output => output.lines()));
 }
 
@@ -7282,7 +7302,9 @@ function outputOfCommand(line, at, context, from) {
   const command = line.commands[at];
   const { dialect } = context;
   const powershell = dialect === 'powershell';
-  const tokens = from || command.words.slice(commandStart(command.words.map(token => token.value), null, dialect));
+  // (foreach ($x in $files | sort): the words after `in`)
+  const head = foreachSourceWords(command, command.previous, dialect) ? 2 : commandStart(command.words.map(token => token.value), null, dialect);
+  const tokens = from || command.words.slice(head);
   if (tokens.length === 0) return null;
   const listsDotnetFiles = powershell ? dotnetFileListing(tokens, context) : null;
   if (listsDotnetFiles) return printedOutput(true, context, listsDotnetFiles);
@@ -7297,7 +7319,8 @@ function outputOfCommand(line, at, context, from) {
   if (SHELL_TEXT_PRODUCERS.has(name) && !(powershell && args.length === 0) && !viaXargs(command, dialect)) {
     // files=$(git ls-files); echo "$files" | xargs cat
     if (args.some(token => holdsListing(token, context))) {
-      return printedOutput(true, context, () => printedTexts(name, args.map(token => withCurrentTexts(token, context)), context).map(literalLine));
+      const output = printedOutput(true, context, () => printedTexts(name, args.map(token => withCurrentTexts(token, context)), context).map(literalLine));
+      return { ...output, oneLine: args.some(token => holdsListing(token, context, true)) };
     }
     return printedOutput(false, context, () => printedTexts(name, args, context).map(literalLine));
   }
@@ -7311,19 +7334,51 @@ function outputOfCommand(line, at, context, from) {
     const listing = printsFileNames(name, values) ? fileListing(name, values, context) : null;
     if (listing) return printedOutput(true, context, listing);
   }
-  const filter = lineFilter(line, at, name, args.map(token => token.value), context);
+  const paths = printedPaths(command, name, args, context);
+  if (paths) return paths;
+  const values = args.map(token => token.value);
+  const filter = lineFilter(line, at, name, values, context);
   const input = filter ? commandInput(line, at, context) : null;
-  return input && printedOutput(input.runs, context, () => filter(input.lines()));
+  return input && { ...printedOutput(input.runs, context, () => filter(input.lines())), oneLine: input.oneLine || leavesOneLine(name, values),
+    isText: input.isText || (name === 'out-string' && !values.some(value => /^-s/i.test(value))) };
 }
 
-// True for a word with a variable that holds the names of a listing not run yet ($files = git ls-files, "$files").
-function holdsListing(token, context) {
+// What a PATH_PRINTERS command prints for the variables among its words: $p = Resolve-Path $_, p=$(realpath "$f"); null for
+// another command or without one.
+function printedPaths(command, name, args, context) {
+  const { dialect } = context;
+  if (!(dialect === 'powershell' ? PATH_PRINTERS : POSIX_PATH_PRINTERS).has(name) || viaXargs(command, dialect)) return null;
+  const isVariable = token => (token.candidatesOf || token).refs?.length > 0;
+  if (!args.some(isVariable)) return null;
+  const output = printedOutput(true, context, () => {
+    const current = args.map(token => withCurrentTexts(token, context));
+    const texts = name === 'join-path' ? joinedPathTexts(command, current, context)
+      : joinedLists(current.filter(isVariable).map(token => token.candidates || []));
+    return texts === TOO_MANY_CANDIDATES ? [] : texts.map(text => listedLine(text.replace(/^-\w+:/, '')));
+  });
+  return { ...output, oneLine: true };
+}
+
+// True when a filter may leave one line of many: head -1, tail -n 1, sed -n 5p, grep -m1, awk 'NR==1', select -First 1.
+function leavesOneLine(name, args) {
+  const text = args.join(' ');
+  if (name === 'head' || name === 'tail') return /(?:^|\s)-(?:n\s*|-lines[= ])?1(?=\s|$)/.test(text);
+  if (name === 'sed') return /(?:^|[\s;])(?:\d+|\$)\s*(?:\{?\s*p|q|!d)/.test(text);
+  if (name === 'awk' || name === 'gawk') return /\bNR\s*==|\bexit\b|\bEND\b/.test(text);
+  if (name === 'select-object' || name === 'select') return /(?:^|\s)-(?:[fl]\w*[: ]1|i\w*[: ]\d+)(?=\s|$)/i.test(text);
+  return SEARCH_COMMANDS.has(name) && /(?:^|\s)(?:-[a-zA-Z]*m\s*|--max-count[= ])1(?=\s|$)/.test(text);
+}
+
+// True for a word with a variable that holds the names of a listing not run yet ($files = git ls-files, "$files");
+// `single`: one of them at a time, as a loop's variable or that of read does.
+function holdsListing(token, context, single = false) {
   const { dialect } = context;
   const written = token.candidatesOf || token;
   return (written.refs || []).some(ref => {
     const variable = ref.kind === 'substitution' ? null : variableAt(written.value, ref.offset, dialect, ref.quoted);
     const name = variable && (variable.name || variable.list);
-    return Boolean(name) && typeof context.candidates.get(candidateKey(name, dialect)) === 'function';
+    const held = name ? context.candidates.get(candidateKey(name, dialect)) : null;
+    return typeof held === 'function' && !(single && (variable.list || held.asText));
   });
 }
 
@@ -7471,15 +7526,20 @@ const listedSecretNames = new Set();
 
 // The names an output holds as the candidates of a word or variable: at once for literals, else worked out when a command
 // that reads files takes them (heldCandidates).
-const candidateNames = (output, context) => laterWhenRun(output, () => namesToCheck(output.lines(), context));
+const candidateNames = (output, context) => (output.isText ? candidateOutput(output, context)
+  : laterWhenRun(output, () => namesToCheck(output.lines(), context)));
 
-// The output as the one text a $( ) gives. A text of several lines ends in one that names no file: in quotes it is no path.
+// The output as the one text a $( ) gives. A text of several lines ends in one that names no file: in quotes it is no
+// path. When the pipe may leave one line (head -1), any of the names may be that line.
 const candidateOutput = (output, context) => laterWhenRun(output, () => {
   const lines = output.lines();
   const names = namesToCheck(lines, context);
-  if (names.length === 0) return [];
-  return [lines.length === 1 ? names[0] : [...names, '...'].join('\n')];
+  return names.length === 0 || lines.length === 1 || output.oneLine ? names : [[...names, '...'].join('\n')];
 });
+
+// candidateNames for a variable, with the text that a listing is in quotes.
+const candidateValue = (output, context) => (output.runs
+  ? Object.assign(candidateNames(output, context), { asText: candidateOutput(output, context) }) : candidateNames(output, context));
 
 function laterWhenRun(output, texts) {
   const fedTexts = () => {
@@ -7499,8 +7559,12 @@ function lineFilter(line, at, name, args, context) {
   const command = line.commands[at];
   const block = takesBlock(command);
   if (COUNT_FILTERS.has(name)) return null;
-  // % FullName, % { ... }: the member of each item is its path, a block may print anything
-  if (FOREACH_COMMANDS.has(name)) return !block && args.length === 1 && POWERSHELL_ITEM_PATH.test(`$_.${args[0]}`) ? lines => lines : null;
+  // % FullName, % { Join-Path $PWD $_ }: the path of each item; another block may print anything
+  if (FOREACH_COMMANDS.has(name)) {
+    const printsPath = block ? printsItemPath(line.commands.slice(at + 1, groupEndIndex(line.commands, at + 1) + 1))
+      : args.length === 1 && POWERSHELL_ITEM_PATH.test(`$_.${args[0]}`);
+    return printsPath ? lines => lines : null;
+  }
   if (viaXargs(line.commands[at], context.dialect)) return SECRET_SAFE_COMMANDS.has(name) ? lines => lines : null;
   // (PowerShell's cat reads the files the pipe names)
   if (['cat', 'tac', 'nl'].includes(name) && context.dialect === 'posix') return args.some(arg => !arg.startsWith('-')) ? null : lines => lines;
@@ -7516,6 +7580,15 @@ function lineFilter(line, at, name, args, context) {
   if (!SEARCH_COMMANDS.has(name)) return lines => lines;
   if (shortGroupHas(args, 'c', SEARCH_VALUE_LETTERS.grep) || args.includes('--count')) return null;
   return secretReadCandidates(name, args).some(arg => !arg.startsWith('-')) ? null : searchFilter(name, args);
+}
+
+// True when all a script block does is to print the path of its item: { $_ }, { "$PWD/$_" }, { $_.FullName },
+// { Resolve-Path $_ }.
+function printsItemPath(commands) {
+  const [first, ...rest] = commands.length === 1 ? commands[0].words : [];
+  if (!first) return false;
+  if (PATH_PRINTERS.has(commandName(first.value))) return rest.some(token => PIPELINE_ITEM.test(token.value));
+  return rest.length === 0 && (/^(?:\S*[\\/])?\$(?:_|psitem)$/i.test(first.value) || (!first.quoted && POWERSHELL_ITEM_PATH.test(first.value)));
 }
 
 // True when xargs runs the command: it takes the names as its words.
@@ -7610,7 +7683,9 @@ function namesUseOf(command, context) {
     const subcommand = words[start + 1 + gitSubcommandIndex(words.slice(start + 1))];
     return GIT_SECRET_READ_SUBCOMMANDS.has(subcommand) || GIT_PATCH_LOG_SUBCOMMANDS.has(subcommand) || subcommand === 'show' ? 'reads' : 'none';
   }
+  // foreach ($x in $files | sort): the head, and the word before its (
   if (foreachSourceWords(command, command.previous, dialect)) return 'sets';
+  if (dialect === 'powershell' && name === 'foreach' && start === words.length - 1) return 'none';
   // (switch -File x reads the file)
   if (dialect === 'powershell' && name === 'switch') return words.some(word => /^-f/i.test(word)) ? 'reads' : 'none';
   if (dialect === 'powershell' && (/^\$/.test(words[start]) || isPowershellValue(command, start, dialect))) return start > 0 ? 'sets' : 'none';
@@ -7734,15 +7809,15 @@ function withFedNames(command, line, at, context) {
   return { ...command, words: [...command.words, word] };
 }
 
-// The names the ( ), $( ) or @( ) right after a PowerShell command gives it; null without one, for a count of them
-// ((git ls-files).Count), or when the hook knows none.
+// The names the ( ), $( ) or @( ) right after a PowerShell command gives it; null without one, for a count or another
+// property that is no path ((git ls-files).Count, (gi $_).Length), or when the hook knows none.
 function groupNames(command, line, at, context) {
   if (!GROUP_OPENERS.has((command.afterOperators || [])[0]) || at + 1 >= line.commands.length) return null;
   const end = groupEndIndex(line.commands, at + 1);
   const member = line.commands[end + 1]?.words[0]?.value || '';
-  if (line.commands[end + 1]?.previous === line.commands[end] && /^\.(?:count|length)\b/i.test(member)) return null;
+  if (line.commands[end + 1]?.previous === line.commands[end] && NO_PATH_MEMBER.test(member)) return null;
   const output = outputOfRange(line, at + 1, end, context);
-  return output && candidateNames(output, context);
+  return output && candidateValue(output, context);
 }
 
 // Candidates as they are now: those of a listing only for a command that reads files or sets a variable (null else,
@@ -7763,7 +7838,7 @@ function pipelineNames(line, at, context, tokens) {
     end = last + 1;
   }
   const output = end === at ? outputOfCommand(line, at, context, tokens) : outputOfCommand(line, end, context);
-  return output && candidateNames(output, context);
+  return output && candidateValue(output, context);
 }
 
 // The names a $( ) that is a whole value, from `offset` of its word on, lists (x=$(git ls-files), "$(rg --files)"); null
@@ -7773,7 +7848,7 @@ function substitutedNames(token, offset, context) {
   const ref = (written.refs || [])[0];
   if (!ref || ref.kind !== 'substitution' || ref.offset !== offset || ref.length !== written.value.length - offset) return null;
   const output = outputOfBody(ref.body, context, 'posix');
-  return output && Object.assign(candidateNames(output, context), { asText: candidateOutput(output, context) });
+  return output && candidateValue(output, context);
 }
 
 // --- Nested texts read again as written ---
