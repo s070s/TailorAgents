@@ -415,12 +415,14 @@ const DOTNET_FILE_TRANSFER = /::\s*(?:copy|move|replace)/i;
 const CODE_READ_CALL = /\b(?:open|openSync|fopen|file|read|readFile|readFileSync|readTextFile|readTextFileSync|readlines|createReadStream|read_text|read_bytes|file_get_contents|loadEnvFile|dotenv_values|load_dotenv)\s*\(\s*(?:(?:file|path|filename|dotenv_path)\s*=\s*)?[rRbBuU]{0,2}(['"`])([^'"`]+)\1(?:\s*,\s*(?:mode\s*=\s*)?(['"`])([^'"`]*)\3)?/g;
 // Path('.env').read_text() and .open()
 const CODE_PATH_READ = /\bPath\s*\(\s*[rRbBuU]{0,2}(['"`])([^'"`]+)\1\s*\)\s*\.\s*(?:read_text|read_bytes|open)\b/g;
-// import s from './x.json', and the quoted path a variable is given before a call takes it (p = '.env'; open(p)), also
-// behind Python's os.path.expanduser
+// Path('~/x').expanduser() names the same file
+const CODE_SAME_PATH = /(\bPath\s*\(\s*[rRbBuU]{0,2}(['"`])[^'"`]+\2\s*\))(?:\s*\.\s*(?:expanduser|resolve|absolute)\s*\(\s*\))+/g;
+// import s from './x.json', and the quoted path a variable is given, as a Path too, before a call takes it or it is read
+// (p = '.env'; open(p); p = Path('.env'); p.read_text(), but not p.open('w')), also behind Python's os.path.expanduser
 const CODE_IMPORT = /\bimport\b([\w$*{}\s,]+?)\bfrom\s*((['"`])[^'"`]+\3)/g;
 const CODE_EXPANDED_PATH = /\b(?:os\s*\.\s*path\s*\.\s*)?expanduser\s*\(\s*([rRbBuU]{0,2}(['"`])[^'"`]*\2)\s*\)/g;
-const CODE_PATH_VARIABLE = /(?<![\w$.])([A-Za-z_$][\w$]*)\s*=\s*([rRbBuU]{0,2}(['"`])[^'"`\n]+\3)/g;
-const CODE_VARIABLE_ARGUMENT = /\(\s*([A-Za-z_$][\w$]*)\s*(?=[,)])/g;
+const CODE_PATH_VARIABLE = /(?<![\w$.])([A-Za-z_$][\w$]*)\s*=\s*(?:(?:pathlib\s*\.\s*)?Path\s*\(\s*)?([rRbBuU]{0,2}(['"`])[^'"`\n]+\3)(?!\s*\)\s*[./])/g;
+const CODE_VARIABLE_USE = /\(\s*([A-Za-z_$][\w$]*)\s*(?=[,)])|(?<![\w$.])([A-Za-z_$][\w$]*)(?=\s*\.\s*(?:read_text|read_bytes|open(?!\s*\(\s*(?:mode\s*=\s*)?['"][wax]))\b)/g;
 // a JSON file loaded as a module
 const CODE_MODULE_READ = /\b(?:require|import)\s*\(\s*(['"`])([^'"`]+)\1/g;
 // The dotenv loaders called with no path read .env: process.loadEnvFile(), load_dotenv(), dotenv_values(),
@@ -3780,15 +3782,16 @@ function checkInterpreterSecretReads(name, args, command, context) {
   }
 }
 
-// Code with the quoted path written where a call takes it: p = 'x'; open(p) as open('x'), and import s from 'x' as
-// s = require('x').
+// Code with the quoted path written where a call takes it: p = 'x'; open(p) as open('x'), p = Path('x'); p.read_text() as
+// Path('x').read_text(), and import s from 'x' as s = require('x').
 function withQuotedPaths(code) {
-  const written = code.replace(CODE_EXPANDED_PATH, '$1').replace(CODE_IMPORT, '$1 = require($2)');
+  const written = code.replace(CODE_EXPANDED_PATH, '$1').replace(CODE_SAME_PATH, '$1').replace(CODE_IMPORT, '$1 = require($2)');
   const assigned = [...written.matchAll(CODE_PATH_VARIABLE)];
   if (assigned.length === 0) return written;
-  return written.replace(CODE_VARIABLE_ARGUMENT, (text, name, index) => {
-    const value = assigned.findLast(match => match[1] === name && match.index < index);
-    return value ? `(${value[2]}` : text;
+  return written.replace(CODE_VARIABLE_USE, (text, argument, receiver, index) => {
+    const value = assigned.findLast(match => match[1] === (argument || receiver) && match.index < index);
+    if (!value) return text;
+    return argument ? `(${value[2]}` : `Path(${value[2]})`;
   });
 }
 

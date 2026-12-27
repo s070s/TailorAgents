@@ -445,11 +445,16 @@ export function configSecretCases(treeDir, scratchRoot) {
         `node --input-type=module -e "import s from '${forward}' with { type: 'json' }; console.log(s)"`,
         `node -e "const p = '${forward}'; console.log(require('fs').readFileSync(p, 'utf8'))"`,
         `python -c "import json; p = '${forward}'; print(json.load(open(p))['${holder}'])"`,
-        `python -c "import os; print(open(os.path.expanduser('${forward}')).read())"`]) add('Bash', command, refused);
+        `python -c "import os; print(open(os.path.expanduser('${forward}')).read())"`,
+        `python -c "from pathlib import Path; p = Path('${forward}'); print(p.read_text())"`,
+        `python -c "import json, pathlib; p = pathlib.Path('${forward}'); print(json.load(p.open())['${holder}'])"`,
+        `python -c "from pathlib import Path; print(Path('${forward}').expanduser().read_text())"`]) add('Bash', command, refused);
       for (const command of [`node -p "require('${forward}').${plain}"`, `node -e "const { ${plain} } = require('${forward}'); console.log(${plain})"`,
         `node --input-type=module -e "import s from '${forward}' with { type: 'json' }; console.log(s.${plain})"`,
         `node -e "const p = '${forward}'; console.log(require('fs').existsSync(p))"`,
-        `python -c "import json; p = '${forward}'; print(json.load(open(p))['${plain}'])"`]) add('Bash', command, 0);
+        `python -c "import json; p = '${forward}'; print(json.load(open(p))['${plain}'])"`,
+        `python -c "from pathlib import Path; p = Path('${forward}'); print(p.exists())"`,
+        `python -c "import json; from pathlib import Path; p = Path('${forward}'); print(json.loads(p.read_text())['${plain}'])"`]) add('Bash', command, 0);
       add('PowerShell', `node -p "require('${forward}').${holder}"`, refused);
       add('Bash', `python -c "${python}; print(d)"`, refused);
       add('Bash', `python -c "${python}; print(d['${plain}'], list(d.keys()))"`, 0);
