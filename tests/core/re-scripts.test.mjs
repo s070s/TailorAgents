@@ -1220,3 +1220,32 @@ test('check_tools.py finds 7-Zip and Wireshark in their install folders and prin
   }
   assert.match(fs.readFileSync(path.join(SKILLS_DIR, 're-triage', 'SKILL.md'), 'utf8'), /not on PATH/);
 });
+
+test('extract_endpoints.py reads UTF-16 strings of binaries and UTF-16 and UTF-32 text files (R4-SKREA1-03)', { skip: SKIP_REASON }, () => {
+  const directory = makeTempDir();
+  try {
+    const script = path.join(TRIAGE_SCRIPTS, 'extract_endpoints.py');
+    const wide = text => Buffer.from(text, 'utf16le');
+    const lines = '[net]\r\nserver=https://ini.example.io/v1/items\r\n';
+    const binary = writeFile(directory, 'bin/net.dll', Buffer.concat([
+      Buffer.from('MZ\0\0'), wide('https://wide.example.io/api/login\0'), Buffer.from('\0\x01https://ascii.example.io/v1/status\0', 'latin1'), wide('AES/CBC\0')]));
+    const urls = runJson(script, [binary]).data.findings;
+    assert.deepEqual(urls.url, { 'https://wide.example.io/api/login': ['net.dll@0x4'], 'https://ascii.example.io/v1/status': ['net.dll@0x4a'] });
+    assert.deepEqual(urls.crypto.AES, ['net.dll@0x6d'], 'the UTF-16 string right behind an ASCII one starts with its own first letter');
+    writeFile(directory, 'text/le.ini', Buffer.concat([Buffer.from([0xff, 0xfe]), wide(lines)]));
+    writeFile(directory, 'text/be.ini', Buffer.concat([Buffer.from([0xfe, 0xff]), wide(lines).swap16()]));
+    writeFile(directory, 'text/wide32.ini', Buffer.concat([...`\ufeff${lines}`].map(char => {
+      const unit = Buffer.alloc(4);
+      unit.writeUInt32LE(char.codePointAt(0));
+      return unit;
+    })));
+    const text = runJson(script, [path.join(directory, 'text')]).data;
+    assert.deepEqual(text.findings.url['https://ini.example.io/v1/items'].sort(), ['be.ini:2', 'le.ini:2', 'wide32.ini:2']);
+    assert.equal(text.binary_files_scanned_as_strings, 0);
+    // A binary that only starts like a UTF-16 file is still read as strings (d8 00 is half a character pair).
+    const lookalike = writeFile(directory, 'bin/lookalike', Buffer.concat([Buffer.from([0xff, 0xfe, 0, 0xd8, 0, 0]), Buffer.from('https://raw.example.io/v1/ping'), Buffer.alloc(2)]));
+    assert.deepEqual(runJson(script, [lookalike]).data.findings.url, { 'https://raw.example.io/v1/ping': ['lookalike@0x6'] });
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});

@@ -20,8 +20,9 @@ an extracted firmware root filesystem, or any source tree, and pulls out:
   - secret-shaped strings (masked by default; --show-secrets to reveal)
 
 Each hit carries file:line so you can jump straight to it. Files are read as
-text and never executed. A file with a NUL byte in its first 8 KiB (a firmware binary)
-is scanned only for runs of 6 or more printable characters; its hits carry file@0xOFFSET.
+text (UTF-8, or UTF-16/32 with a byte order mark) and never executed. Any other file with a
+NUL byte in its first 8 KiB (a program or firmware binary) is scanned only for runs of 6 or
+more printable characters, ASCII or UTF-16LE; its hits carry file@0xOFFSET.
 Treat results as leads to confirm, not conclusions.
 
 Usage:
@@ -31,6 +32,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import codecs
 import importlib.util
 import json
 import os
@@ -94,6 +96,12 @@ GRADLE_ONLY_DIRS = {"build", ".gradle"}
 GRADLE_PROJECT_FILES = {"build.gradle", "build.gradle.kts", "settings.gradle", "settings.gradle.kts"}
 BINARY_PEEK_BYTES = 8192
 PRINTABLE_RUN_RE = re.compile(rb"[\x20-\x7e]{6,}")
+# Windows API literals and .NET user strings. The last letter of an ASCII string and its end NUL are no part of the
+# UTF-16 string right behind them; the length byte in front of a .NET string may be printable.
+UTF16_RUN_RE = re.compile(rb"(?<![\x20-\x7e]{5})(?:[\x20-\x7e]\x00){6,}")
+# UTF-32LE first: its mark starts with the one of UTF-16LE.
+WIDE_TEXT_MARKS = ((codecs.BOM_UTF32_LE, "utf-32"), (codecs.BOM_UTF32_BE, "utf-32"),
+                   (codecs.BOM_UTF16_LE, "utf-16"), (codecs.BOM_UTF16_BE, "utf-16"))
 
 # Reverse-DNS package names (com.example.app, android.app, java.net) look like hosts.
 # A real hostname essentially never starts with one of these labels.
@@ -239,6 +247,24 @@ def scan_text(text: str, rel: str, is_code: bool, res: Results, keep_noise: bool
                 res.add(cat, pm.group(1), loc)
 
 
+def decode_wide_text(data: bytes) -> str | None:
+    """Text of a file with a UTF-16 or UTF-32 byte order mark; None for every other file and for a binary that only starts like one."""
+    for mark, encoding in WIDE_TEXT_MARKS:
+        if data.startswith(mark):
+            try:
+                return data.decode(encoding)
+            except UnicodeDecodeError:
+                continue
+    return None
+
+
+def printable_runs(data: bytes) -> list[tuple[int, str]]:
+    """(file offset, text) of every ASCII and UTF-16LE run of a binary, in file order."""
+    runs = [(m.start(), m.group().decode("ascii")) for m in PRINTABLE_RUN_RE.finditer(data)]
+    runs += [(m.start(), m.group()[::2].decode("ascii")) for m in UTF16_RUN_RE.finditer(data)]
+    return sorted(runs)
+
+
 def _inside(path: str, root_real: str) -> bool:
     real = os.path.realpath(path)
     return real == root_real or real.startswith(root_real.rstrip(os.sep) + os.sep)
@@ -328,13 +354,15 @@ def main(argv=None) -> int:
             continue
         n += 1
         rel = os.path.relpath(path, base).replace("\\", "/")
-        if b"\0" in data[:BINARY_PEEK_BYTES]:
+        text = decode_wide_text(data)
+        if text is None and b"\0" in data[:BINARY_PEEK_BYTES]:
             binary_files += 1
-            runs = list(PRINTABLE_RUN_RE.finditer(data))
-            scan_text("\n".join(run.group().decode("ascii") for run in runs), rel, False, res, args.keep_noise,
-                      [run.start() for run in runs])
+            runs = printable_runs(data)
+            scan_text("\n".join(run for _, run in runs), rel, False, res, args.keep_noise, [offset for offset, _ in runs])
             continue
-        scan_text(data.decode("utf-8", errors="replace"), rel, os.path.splitext(path)[1].lower() in CODE_EXT, res, args.keep_noise)
+        if text is None:
+            text = data.decode("utf-8", errors="replace")
+        scan_text(text, rel, os.path.splitext(path)[1].lower() in CODE_EXT, res, args.keep_noise)
 
     findings = res.data
     if not args.show_secrets:
@@ -382,7 +410,7 @@ def main(argv=None) -> int:
     if skipped_all["dirs"]:
         print("note: skipped folders: " + ", ".join("%s x%d" % item for item in sorted(skipped_all["dirs"].items())))
     if binary_files:
-        print("note: %d binary file(s) scanned as printable strings only; hits show file@0xOFFSET" % binary_files)
+        print("note: %d binary file(s) scanned as printable strings only (ASCII and UTF-16); hits show file@0xOFFSET" % binary_files)
     if skipped_all["special"]:
         print("note: skipped %d non-regular file(s) (FIFO/socket/device), e.g. %s"
               % (len(skipped_all["special"]), skipped_all["special"][0]))
