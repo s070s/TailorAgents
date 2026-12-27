@@ -556,6 +556,62 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.match(edited.stderr, /uncommitted changes/);
   });
 
+  // The first stop in a repo the session did not start in has no snapshot of it: only the times of the file, or of the
+  // folder it left, tell the session's change from the user's own. Each change returns the paths whose time shows when.
+  const REPO_FILES = { 'src/kept.txt': 'kept', 'src/moved.txt': 'moved', 'src/deep/only.txt': 'only', 'top.txt': 'top' };
+  const FIRST_STOP_CHANGES = [
+    ['an edited file', repo => {
+      fs.writeFileSync(path.join(repo, 'src', 'kept.txt'), 'edited');
+      return ['src/kept.txt'];
+    }],
+    ['a new file', repo => {
+      fs.writeFileSync(path.join(repo, 'src', 'new.txt'), 'new');
+      return ['src/new.txt'];
+    }],
+    ['a deleted file', repo => {
+      fs.rmSync(path.join(repo, 'src', 'kept.txt'));
+      return ['src'];
+    }],
+    ['a deleted file at the repo top', repo => {
+      fs.rmSync(path.join(repo, 'top.txt'));
+      return ['.'];
+    }],
+    ['a renamed file', repo => {
+      git(repo, ['mv', 'src/moved.txt', 'src/renamed.txt']);
+      return ['src'];
+    }],
+    ['a file deleted with its folder', repo => {
+      fs.rmSync(path.join(repo, 'src', 'deep'), { recursive: true });
+      return ['src'];
+    }],
+  ];
+  FIRST_STOP_CHANGES.forEach(([label, change], index) => {
+    test(`the first stop in a repo the session did not start in: ${label} from after the session start -> 2, from before it -> 0`, () => {
+      const statusOf = fromSession => {
+        const name = `first-stop-${index}-${fromSession ? 'after' : 'before'}`;
+        const repo = makeRepo(name);
+        for (const [file, text] of Object.entries(REPO_FILES)) {
+          fs.mkdirSync(path.dirname(path.join(repo, file)), { recursive: true });
+          fs.writeFileSync(path.join(repo, file), text);
+        }
+        git(repo, ['add', '-A']);
+        git(repo, ['commit', '-q', '-m', 'files']);
+        const changedPaths = change(repo);
+        writeFutureStartFile(name);
+        const later = new Date(Date.now() + 2 * SESSION_AHEAD_SECONDS * 1000);
+        if (fromSession) for (const changedPath of changedPaths) fs.utimesSync(path.join(repo, changedPath), later, later);
+        const input = { cwd: repo, session_id: name, transcript_path: writeTranscript(name, 'Done.') };
+        const first = runStop(input);
+        assert.equal(fs.existsSync(repoSnapshotFile(name, repo)), true, 'the stop keeps a snapshot of the repo');
+        assert.equal(runStop(input).status, first.status, 'a later stop gives the same answer');
+        if (fromSession) assert.match(first.stderr, /uncommitted changes/);
+        return first.status;
+      };
+      assert.equal(statusOf(true), 2, 'the session\'s own change');
+      assert.equal(statusOf(false), 0, 'the user\'s own change');
+    });
+  });
+
   test('no start file: the client\'s own transcript\'s birth is the session start; without either every dirty path counts', () => {
     const repo = makeRepo('birth');
     userDirtyBefore(repo, 'tracked.txt');
