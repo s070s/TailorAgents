@@ -878,7 +878,7 @@ describeEachClient(ALL_CLIENTS, target => {
       ['T="$(echo ")"; cat "$(echo ../cache-there/a.txt)")"; true', /names \.\.\/cache-there\/a\.txt, in another/],
       ['T=`cat ../cache-there/a.txt`; true', /names \.\.\/cache-there\/a\.txt, in another/],
       ["# the worktree's tests\ncd ../cache-there && true", /works in \.\.\/cache-there, outside/],
-      ["cat <<'EOF'\nit's text\nEOF\ncd ../cache-there && true", /cannot tell where a quote or \$\( of the command ends/],
+      ["cat <<'EOF'\nit's text\nEOF\ncd ../cache-there && true", /cannot tell where a quote or \$\( of the command ends; put the command in a script of this checkout\)/],
       ['eval "cd ../cache-there && true"', /works in \.\.\/cache-there, outside/],
       ['echo make -C../cache-there test', /works in \.\.\/cache-there, outside/],
       // Git Bash turns a single /c into a drive; a backslash is a path separator there and in PowerShell

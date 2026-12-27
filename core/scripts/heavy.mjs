@@ -1042,13 +1042,15 @@ function workFolder(word, folder, command, toplevel) {
   return { folder: target };
 }
 
+const UNCLOSED_REASON = 'heavy.mjs cannot tell where a quote or $( of the command ends; put the command in a script of this checkout';
+
 // Why the tree hash of the checkout does not describe what the command tests, or null: the command works in a folder
 // the hash does not cover, or names a path in another checkout. The client's own scripts and an ignored link
 // (node_modules) may be named. Read word by word as a shell would, for the forms an agent writes; it is no full shell
 // parser.
 function otherFolderReason(command, usePwsh, toplevel, startFolder) {
   const { tokens, unclosed } = shellTokens(command, usePwsh);
-  if (unclosed) return 'heavy.mjs cannot tell where a quote or $( of the command ends';
+  if (unclosed) return UNCLOSED_REASON;
   return otherFolderInTokens(tokens, command, usePwsh, toplevel, startFolder);
 }
 
@@ -1135,6 +1137,7 @@ function cacheKeyFor(command, usePwsh) {
   const checkout = realExistingPath(path.resolve(toplevel));
   const otherFolder = isIgnoredFolder(process.cwd())
     ? 'git ignores this folder' : otherFolderReason(command, usePwsh, checkout, process.cwd());
+  if (otherFolder === UNCLOSED_REASON) return { reason: otherFolder };
   if (otherFolder) return { reason: `${otherFolder}; start heavy.mjs in the folder under test` };
   const relativeCwd = path.relative(path.resolve(toplevel), process.cwd()).split(path.sep).join('/');
   // pipefail in the key: a pass an older heavy.mjs stored without it may be a failure that a pipe hid
