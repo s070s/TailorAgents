@@ -504,24 +504,37 @@ def identify_rom(data: bytes, r: TriageResult) -> bool:
     return False
 
 
+def _read_at(path: str, offset: int, count: int) -> bytes:
+    try:
+        with open(path, "rb") as f:
+            f.seek(offset)
+            return f.read(count)
+    except OSError:
+        return b""
+
+
 def identify_mz(data: bytes, r: TriageResult) -> None:
     """MZ is also the start of DOS, NE and LE/LX programs; only a PE signature keeps the PE route."""
     if len(data) < 0x40:
         return
     new_header = u32(data, 0x3C)
-    if data[new_header:new_header + 4] == b"PE\x00\x00":
+    header = data[new_header:new_header + 0x40]
+    if len(data) < new_header + 0x40 and len(data) < r.size_bytes:
+        header = _read_at(r.path, new_header, 0x40)         # `data` can be only the first part: a folder scan reads 4 KiB
+    if header[:4] == b"PE\x00\x00":
         return
     has_new_header_field = u16(data, 0x18) >= 0x40          # relocation table at 0x40 or later: e_lfanew exists
-    if has_new_header_field and new_header + 2 > len(data):
-        return                                              # analysis window ends first; parse_pe reports it
-    kind = data[new_header:new_header + 2] if has_new_header_field else b""
+    kind = header[:2] if has_new_header_field else b""
+    if has_new_header_field and new_header + 2 > r.size_bytes:
+        r.notes.append("the header offset at 0x3C lies beyond the end of the file: a DOS program with other data there, "
+                       "or a cut-off PE, NE or LE file")
     d = r.format_details
     if kind == b"NE":
-        flags, target = u16(data, new_header + 0x0C), data[new_header + 0x36]
+        flags, target = u16(header, 0x0C), header[0x36]
         d.update(format="NE", image="DLL" if flags & 0x8000 else "EXE", target_os=NE_TARGET_OS.get(target, str(target)))
         r.file_label, r.route_key = "NE (16-bit Windows/OS/2 executable)", "ne-exe"
     elif kind in (b"LE", b"LX"):
-        cpu, target = struct.unpack_from("<HH", data, new_header + 8)
+        cpu, target = struct.unpack_from("<HH", header, 8)
         d.update(format=kind.decode(), cpu=LE_CPUS.get(cpu, str(cpu)), target_os=LE_TARGET_OS.get(target, str(target)))
         r.file_label, r.route_key = "%s (32-bit DOS-extender program or VxD)" % kind.decode(), "le-exe"
     else:

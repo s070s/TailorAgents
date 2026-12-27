@@ -1920,3 +1920,26 @@ test('triage.py knows an Electron archive and a Godot pack by their header, alon
     fs.rmSync(directory, { recursive: true, force: true });
   }
 });
+
+test('triage.py calls a DOS program with text at 0x3C no PE, and folder mode reads a header beyond its first bytes (R4-SKREA2-09)', { skip: SKIP_REASON }, () => {
+  const directory = makeTempDir();
+  try {
+    const triage = path.join(TRIAGE_SCRIPTS, 'triage.py');
+    const farHeader = kind => blobWith(0x5200, [[0, 'MZ'], [0x18, uint16(0x40)], [0x3c, uint32(0x5000)], [0x5000, kind], [0x5008, uint16(2)], [0x500a, uint16(3)]]);
+    const targets = [
+      ['packed.exe', 'dos-exe', blobWith(0x200, [[0, 'MZ'], [2, uint16(0x30)], [4, uint16(1)], [8, uint16(4)], [0x18, uint16(0x52)], [0x1e, 'PKLITE Copr. 1992 PKWARE Inc. All Rights Reserved']])],
+      ['game.exe', 'le-exe', farHeader('LE')],
+      ['win16.exe', 'ne-exe', farHeader('NE')],
+      ['far.exe', 'native-pe', farHeader('PE\0\0')],
+    ];
+    for (const [name, route, bytes] of targets) {
+      const report = runJson(triage, [writeFile(directory, name, bytes), '--no-strings']).data;
+      assert.equal(report.route_key, route, `${name}: ${report.file_label}`);
+      assert.equal(report.notes.some(note => /beyond the end of the file/.test(note)), name === 'packed.exe', `${name}: ${report.notes}`);
+    }
+    const byRoute = runJson(triage, [directory]).data.directory.by_route;
+    assert.deepEqual(byRoute, { 'dos-exe': 1, 'le-exe': 1, 'ne-exe': 1, 'native-pe': 1 });
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});
