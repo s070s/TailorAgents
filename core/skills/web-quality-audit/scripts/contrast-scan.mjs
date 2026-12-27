@@ -69,7 +69,8 @@ function scanPage({ lightWeight, lightTarget }) {
       if (NO_TEXT_INPUTS.includes(element.type)) return "";
       if (element.type === "password") return element.value && "(password)";
       if (DATE_INPUTS.includes(element.type)) return element.value || `(empty ${element.type})`;
-      return element.value || { submit: "Submit", reset: "Reset" }[element.type] || ""; // Chrome's own button labels
+      if (element.hasAttribute("value")) return element.value; // value="" shows no text: an icon-only button
+      return { submit: "Submit", reset: "Reset" }[element.type] ?? element.value; // Chrome's own button labels
     }
     if (element.tagName === "SELECT") return isDropDown(element) ? element.selectedOptions[0]?.textContent ?? "" : "";
     if (element.tagName === "OPTION" && element.closest("select") && isDropDown(element.closest("select"))) return "";

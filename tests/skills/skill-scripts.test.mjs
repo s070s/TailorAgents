@@ -452,7 +452,7 @@ describeEachClient(ALL_CLIENTS, target => {
       <input type="submit" value="Send" ${pale('#d6d6d6')}><input type="reset" ${pale('#d7d7d7')}><input type="date" ${pale('#dadada')}><button ${pale('#d8d8d8')}>Call</button>
       <select ${pale('#d9d9d9')}><option>First choice</option><option>Second choice</option></select>
       <input id="floating" placeholder="Label above">
-      <input type="checkbox" ${pale('#e1e1e1')}><input type="color" value="#123456" ${pale('#e2e2e2')}><input type="hidden" value="x"><input value="" ${pale('#e3e3e3')}>
+      <input type="checkbox" ${pale('#e1e1e1')}><input type="color" value="#123456" ${pale('#e2e2e2')}><input type="hidden" value="x"><input value="" ${pale('#e3e3e3')}><input type="submit" value="" ${pale('#e7e7e7')}><input type="reset" value="" ${pale('#e8e8e8')}>
       <input value="Not active" disabled ${pale('#e4e4e4')}><button disabled ${pale('#e5e5e5')}>Not active</button><fieldset disabled><input type="submit" value="Not active" ${pale('#e6e6e6')}></fieldset></form>`));
     const server = await startServeStatic(root);
     try {
