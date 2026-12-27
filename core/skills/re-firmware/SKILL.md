@@ -21,7 +21,7 @@ Search the extracted root with `rg` and `fd`; read single files.
 - Boot: `/etc/inittab`, `/etc/init.d/`, `rcS`, systemd units, `/etc/rc.local`: which programs start, in which order, with which arguments.
 - Services and ports: init scripts, `inetd.conf`, `xinetd.d`, listening programs named in scripts.
 - Web roots: `/www`, `/var/www`, `/usr/share/www`, CGI folders, lighttpd/nginx/uhttpd configs.
-- Configs: `/etc`, `/usr/etc`, `/mnt`, `/config`. `extract_endpoints.py <root>` (skill `re-triage`) lists URLs, hostnames and secret-shaped strings with the values masked. Never write a secret value into notes; never use `--show-secrets`.
+- Configs: `/etc`, `/usr/etc`, `/mnt`, `/config`. `extract_endpoints.py <root> --all-ext` (skill `re-triage`; without `--all-ext` it leaves out the `.so` libraries) lists URLs, hostnames and secret-shaped strings with the values masked. Never write a secret value into notes; never use `--show-secrets`.
 - Binaries and libraries: identify with `triage.py`, then `re-native` for the programs that matter (start with those the init scripts and the web server call).
 
 ## 4. Raw images (no header)

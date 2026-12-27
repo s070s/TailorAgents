@@ -1249,3 +1249,24 @@ test('extract_endpoints.py reads UTF-16 strings of binaries and UTF-16 and UTF-3
     fs.rmSync(directory, { recursive: true, force: true });
   }
 });
+
+test('extract_endpoints.py counts the files it leaves out by extension and names --all-ext (R4-SKREA1-04)', { skip: SKIP_REASON }, () => {
+  const directory = makeTempDir();
+  try {
+    const script = path.join(TRIAGE_SCRIPTS, 'extract_endpoints.py');
+    for (const name of ['libcloud.so', 'libnet.so', 'libc.so.1', 'a.p1', 'a.p2', 'a.p3', 'a.p4', 'a.p5']) writeFile(directory, name, `https://${name.replaceAll('.', '-')}.example.io/v1/x\n`);
+    for (const name of ['login.cgi', 'App.config', 'server.pem', 'app.toml']) writeFile(directory, name, `https://${name.replaceAll('.', '-').toLowerCase()}.example.io/v1/x\n`);
+    const report = runJson(script, [directory]).data;
+    assert.deepEqual(report.skipped_extensions, { '.so': 2, '.1': 1, '.p1': 1, '.p2': 1, '.p3': 1, '.p4': 1, '.p5': 1 });
+    assert.deepEqual(Object.keys(report.findings.url).sort(), ['app-config', 'app-toml', 'login-cgi', 'server-pem'].map(host => `https://${host}.example.io/v1/x`));
+    assert.match(runPython(script, [directory]).stdout, /note: skipped 8 file\(s\) by extension: \.so x2, \.1 x1, \.p1 x1, \.p2 x1, \.p3 x1, \.p4 x1, \+1 more; --all-ext scans them/);
+    const all = runJson(script, [directory, '--all-ext']).data;
+    assert.ok(all.findings.url['https://libcloud-so.example.io/v1/x']);
+    assert.deepEqual(all.skipped_extensions, {});
+    assert.doesNotMatch(runPython(script, [directory, '--all-ext']).stdout, /by extension/);
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+  assert.match(fs.readFileSync(path.join(SKILLS_DIR, 're-triage', 'SKILL.md'), 'utf8'), /--all-ext/);
+  assert.match(fs.readFileSync(path.join(SKILLS_DIR, 're-firmware', 'SKILL.md'), 'utf8'), /extract_endpoints\.py <root> --all-ext/);
+});

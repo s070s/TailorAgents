@@ -89,7 +89,8 @@ CODE_EXT = {".java", ".kt", ".kts", ".smali", ".js", ".jsx", ".ts", ".tsx", ".mj
             ".rb", ".php", ".cs", ".dart", ".lua", ".gradle", ".vue", ".svelte"}
 DEFAULT_EXT = CODE_EXT | {".json", ".xml", ".plist", ".html", ".htm", ".cfg", ".conf", ".ini",
                           ".properties", ".txt", ".yaml", ".yml", ".env", ".sh", ".wat", ".proto",
-                          ".graphql", ".gql", ""}  # "" = extensionless config/binaries in firmware roots
+                          ".graphql", ".gql", ".config", ".cgi", ".asp", ".aspx", ".jsp", ".strings",
+                          ".pem", ".key", ".toml", ".resx", ""}  # "" = extensionless config/binaries in firmware roots
 SKIP_DIRS = {".git", "node_modules", ".gradle", "build", "__pycache__", ".idea", ".svn"}
 # build/ and .gradle/ are skipped only beside a Gradle project file: elsewhere "build" can be app code.
 GRADLE_ONLY_DIRS = {"build", ".gradle"}
@@ -291,6 +292,7 @@ def iter_files(root: str, exts, max_bytes: int, skipped: dict):
         for fn in filenames:
             ext = os.path.splitext(fn)[1].lower()
             if exts is not None and ext not in exts:
+                skipped["extensions"][ext] = skipped["extensions"].get(ext, 0) + 1
                 continue
             path = os.path.join(dirpath, fn)
             try:
@@ -309,6 +311,12 @@ def iter_files(root: str, exts, max_bytes: int, skipped: dict):
             except OSError:
                 continue
             yield path
+
+
+def tally_text(counts: dict, shown: int = 6) -> str:
+    """The highest counts of a tally as ".so x12, .cgi x3, +4 more"."""
+    ordered = sorted(counts.items(), key=lambda item: (-item[1], item[0]))
+    return ", ".join(["%s x%d" % item for item in ordered[:shown]] + (["+%d more" % (len(ordered) - shown)] if len(ordered) > shown else []))
 
 
 def use_utf8_output() -> None:
@@ -343,7 +351,7 @@ def main(argv=None) -> int:
 
     base = args.path if os.path.isdir(args.path) else (os.path.dirname(args.path) or ".")
     res, n = Results(), 0
-    skipped_all = {"large": [], "special": [], "symlink_out_of_tree": [], "dirs": {}}
+    skipped_all = {"large": [], "special": [], "symlink_out_of_tree": [], "dirs": {}, "extensions": {}}
     skipped = skipped_all["large"]
     binary_files = 0
     for path in iter_files(args.path, exts, args.max_bytes, skipped_all):
@@ -372,7 +380,8 @@ def main(argv=None) -> int:
         print(json.dumps({"files_scanned": n, "skipped_large": len(skipped),
                           "skipped_special": len(skipped_all["special"]),
                           "skipped_symlink_out_of_tree": len(skipped_all["symlink_out_of_tree"]),
-                          "skipped_dirs": skipped_all["dirs"], "binary_files_scanned_as_strings": binary_files,
+                          "skipped_dirs": skipped_all["dirs"], "skipped_extensions": skipped_all["extensions"],
+                          "binary_files_scanned_as_strings": binary_files,
                           "findings": findings}, indent=2))
         return 0
 
@@ -409,6 +418,9 @@ def main(argv=None) -> int:
         print("\nnote: skipped %d file(s) over --max-bytes, e.g. %s" % (len(skipped), skipped[0]))
     if skipped_all["dirs"]:
         print("note: skipped folders: " + ", ".join("%s x%d" % item for item in sorted(skipped_all["dirs"].items())))
+    if skipped_all["extensions"]:
+        print("note: skipped %d file(s) by extension: %s; --all-ext scans them"
+              % (sum(skipped_all["extensions"].values()), tally_text({ext or "(none)": n for ext, n in skipped_all["extensions"].items()})))
     if binary_files:
         print("note: %d binary file(s) scanned as printable strings only (ASCII and UTF-16); hits show file@0xOFFSET" % binary_files)
     if skipped_all["special"]:
