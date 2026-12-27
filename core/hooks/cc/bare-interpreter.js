@@ -14,9 +14,13 @@ const INTERACTIVE_FLAGS = new Set(['-i', '-q', '-noprofile', '-nop', '-nologo', 
 const INTERACTIVE_FLAGS_CASED = new Set(['-u', '-B', '-E', '-I']);
 // the py launcher's version flag: py -3, py -3.12 (py -0 lists the installed versions and ends)
 const LAUNCHER_VERSION_FLAG = /^-[1-9](\.\d+)?$/;
+// flags of the list above that make this program print something and end: psql -l lists the databases
+const PRINT_AND_EXIT_FLAGS = { psql: new Set(['-l']) };
 // flags of the interpreter itself that keep it reading input although it got a script or code; only PowerShell reads them
 // in any letter case (python's -I is another flag than -i)
 const KEEP_OPEN_FLAGS = new Set(['-i', '-noexit', '-interactive', '--interactive']);
+// programs with keep-open flags of their own
+const OWN_KEEP_OPEN_FLAGS = { sqlite3: new Set(['-interactive', '--interactive']) };
 const POWERSHELL_PROGRAMS = new Set(['pwsh', 'powershell']);
 // ruby -i edits its files in place
 const NO_KEEP_OPEN_PROGRAMS = new Set(['ruby']);
@@ -33,9 +37,11 @@ const OPTION_VALUE_FLAGS = {
   node: /^(?:-e|--eval|-p|-pe|--print|-r|--require|--import|--loader|--experimental-loader|-C|--conditions)$/,
   lua: /^-[el]$/,
   ipython: /^(?:-c|--profile)$/,
-  bash: /^(?:--rcfile|--init-file|-[oO])$/,
-  sh: /^-[oO]$/,
+  bash: /^(?:--rcfile|--init-file|[-+][oO])$/,
+  sh: /^[-+][oO]$/,
 };
+// bash +e turns an option off
+const POSIX_FLAG = /^[-+]/;
 // programs that read their flags after a file name too
 const LATE_FLAG_PROGRAMS = new Set(['sqlite3']);
 // flags whose value (the next word, or glued to the flag) is no script: python's -X and -W, ruby's -I
@@ -56,6 +62,8 @@ const SSH_TERMINAL_LETTERS = new Set(['t', 'T']);
 const ALWAYS_INTERACTIVE = new Set(['enter-pssession']);
 const PYTHON_VERSIONED = /^python3(\.\d+)?$/;
 const PROGRAM_EXTENSION = /\.(exe|cmd|bat)$/i;
+// a word up to its first | that is neither escaped nor in quotes
+const BEFORE_PIPE = /^(?:`[^]|'[^']*'|"(?:`[^]|[^"`])*"|[^|`'"])*/;
 
 // For the here-string opener at `openerIndex` (@' or @"): the index of the @ of its closing line, -1 when the text ends
 // before the block closes, null when the opener is no here-string (text follows it on its line).
@@ -81,14 +89,14 @@ function bareInterpreterOf(command) {
 }
 
 // The commands of a script, each as its list of words: split at a line break, ; && and || outside quotes (a backtick
-// escapes the next character, a line break too). A line break after a | ends no command: the next line reads the pipe.
-// Words keep their quotes.
+// escapes the next character, a line break too). A line break after a | or a comma ends no command: the next line reads the
+// pipe or goes on with the list. Comments are left out. Words keep their quotes.
 function commandsOf(script) {
   const commands = [];
   let words = [];
   let word = '';
   let quote = '';
-  let afterPipe = false;
+  let goesOn = false;
   const endWord = () => {
     if (word) words.push(word);
     word = '';
@@ -97,7 +105,7 @@ function commandsOf(script) {
     endWord();
     commands.push(words);
     words = [];
-    afterPipe = false;
+    goesOn = false;
   };
   for (let index = 0; index < script.length; index += 1) {
     const char = script[index];
@@ -107,19 +115,21 @@ function commandsOf(script) {
       // a here-string is one literal block: its lines and quotes belong to the current command
       const blockEnd = closingIndex === -1 ? script.length : closingIndex + 1;
       word += script.slice(index, blockEnd);
-      afterPipe = false;
+      goesOn = false;
       index = blockEnd - 1;
+    } else if (quote === '' && word === '' && (char === '#' || script.startsWith('<#', index))) {
+      index = commentEnd(script, index) - 1;
     } else if (quote === '' && /^`\r?\n/.test(script.slice(index, index + 3))) {
       endWord();
       index += script[index + 1] === '\r' ? 2 : 1;
     } else if (char === '`' && quote !== "'") {
       word += script.slice(index, index + 2);
-      afterPipe = false;
+      goesOn = false;
       index += 1;
     } else if (quote === '' && (char === ';' || script.startsWith('&&', index) || script.startsWith('||', index))) {
       endCommand();
       if (char !== ';') index += 1;
-    } else if (quote === '' && (char === '\n' || char === '\r') && !afterPipe) {
+    } else if (quote === '' && (char === '\n' || char === '\r') && !goesOn) {
       endCommand();
     } else if (quote === '' && /\s/.test(char)) {
       endWord();
@@ -127,11 +137,19 @@ function commandsOf(script) {
       if (quote === '' && (char === "'" || char === '"')) quote = char;
       else if (char === quote) quote = '';
       word += char;
-      afterPipe = quote === '' && char === '|';
+      goesOn = quote === '' && (char === '|' || char === ',');
     }
   }
   endCommand();
   return commands;
+}
+
+// The index after the comment that starts at `start`: a # comment ends before its line break, a <# comment after its #>.
+function commentEnd(script, start) {
+  const isBlock = script[start] === '<';
+  const end = script.indexOf(isBlock ? '#>' : '\n', start + (isBlock ? 2 : 1));
+  if (end === -1) return script.length;
+  return isBlock ? end + 2 : end;
 }
 
 // The program of one command when it starts bare, else null.
@@ -157,7 +175,7 @@ function bareStartOf(commandWords) {
     else if (valueFlags && valueFlags.test(words[index])) index += words[index].length === 2 ? 1 : 0;
     else flags.push(words[index]);
   }
-  return flags.every(isInteractiveFlag) ? programWord : null;
+  return flags.every(flag => isInteractiveFlag(flag) && !PRINT_AND_EXIT_FLAGS[family]?.has(flag)) ? programWord : null;
 }
 
 // Whether a flag of the interpreter itself keeps it reading input after its script or code (python -i x.py).
@@ -166,16 +184,30 @@ function staysOpen(family, words) {
   const flags = ownFlagsOf(family, words);
   if (POSIX_SHELLS.has(family) && flags.some(flag => POSIX_CODE_FLAG.test(flag))) return false;
   const anyCase = POWERSHELL_PROGRAMS.has(family);
-  return flags.some(flag => KEEP_OPEN_FLAGS.has(anyCase ? flag.toLowerCase() : flag));
+  const keepOpenFlags = OWN_KEEP_OPEN_FLAGS[family] || KEEP_OPEN_FLAGS;
+  return flags.some(flag => keepOpenFlags.has(anyCase ? flag.toLowerCase() : flag));
+}
+
+function wordsBeforePipe(words) {
+  const before = [];
+  for (const word of words) {
+    const start = word.match(BEFORE_PIPE)[0];
+    const hasPipe = word[start.length] === '|';
+    before.push(hasPipe ? start : word);
+    if (hasPipe) break;
+  }
+  return before;
 }
 
 // The flags the interpreter reads itself: those before its script, code or module, whose own flags come after it
-// (python tool.py -i in.csv).
-function ownFlagsOf(family, words) {
+// (python tool.py -i in.csv), and before a pipe, behind which another program stands (sqlite3 a.db ".schema" | rg -i x).
+function ownFlagsOf(family, commandWords) {
+  const words = wordsBeforePipe(commandWords);
   if (LATE_FLAG_PROGRAMS.has(family)) return words;
+  const isFlag = word => (POSIX_SHELLS.has(family) ? POSIX_FLAG.test(word) : word.startsWith('-'));
   const powerShell = POWERSHELL_PROGRAMS.has(family);
   const flags = [];
-  for (let index = 0; index < words.length && words[index].startsWith('-'); index += 1) {
+  for (let index = 0; index < words.length && isFlag(words[index]); index += 1) {
     const flag = words[index];
     if (powerShell && POWERSHELL_SCRIPT_FLAG.test(flag)) break;
     flags.push(flag);
