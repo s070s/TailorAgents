@@ -493,6 +493,40 @@ function loadConfig(paths) {
   return readJson(paths.config);
 }
 
+// Every new task copies these three fields: a wrong shape in them would fail each row with a message about the row's
+// task file. Accepts exactly what the copy accepts (a stack item may be a plain text, `required` may be missing).
+function configShapeProblems(config) {
+  const problems = [];
+  asList(config.stack).map(toStackItem).forEach((item, index) => {
+    if (!isStackItem(item)) problems.push(`config.json: stack[${index}] needs a name and a version text or null`);
+  });
+  const versions = config.runtime_versions ?? {};
+  if (!isPlainObject(versions) || !Object.values(versions).every((version) => typeof version === "string")) {
+    problems.push('config.json: runtime_versions must be an object of version texts, like {"node": "24.11.0"}; leave out a runtime with no pinned version');
+  }
+  asList(config.validation_commands).forEach((item, index) => {
+    if (!isFilledText(item?.command) || !isFilledText(item?.purpose)) {
+      problems.push(`config.json: validation_commands[${index}] must be {"command": "...", "purpose": "..."}, both non-empty texts`);
+    }
+  });
+  return problems;
+}
+
+// For the commands that make new tasks from config.json.
+function loadConfigForNewTasks(paths) {
+  const config = loadConfig(paths);
+  failWithProblems(configShapeProblems(config), "in config.json; nothing was written");
+  return config;
+}
+
+function isFilledText(value) {
+  return typeof value === "string" && value.trim() !== "";
+}
+
+function isStackItem(item) {
+  return typeof item?.name === "string" && (item.version === null || typeof item.version === "string");
+}
+
 function validateSetupOptions(options) {
   if (options.git !== undefined && !GIT_MODES.includes(options.git)) fail(`--git must be one of ${GIT_MODES.join(", ")}`);
   if (options.prefix !== undefined && !SAFE_PREFIX.test(options.prefix)) fail("--prefix must be letters and digits, starting with a letter");
@@ -941,7 +975,7 @@ function prepareRows(paths, config, template, rows, force, changedEntries = []) 
 }
 
 function commandImport(paths, rowsPath, force) {
-  const config = loadConfig(paths);
+  const config = loadConfigForNewTasks(paths);
   const template = loadTemplate();
   const rows = readJson(path.resolve(rowsPath));
   const { entries, targets } = prepareRows(paths, config, template, rows, force);
@@ -1412,7 +1446,7 @@ function nextOrder(entries) {
 
 function commandAdd(paths, taskId, options) {
   if (!options.title || !options.objective) fail("add needs --title and --objective");
-  const config = loadConfig(paths);
+  const config = loadConfigForNewTasks(paths);
   const template = loadTemplate();
   requireNewIds(paths, [taskId]);
   const row = {
@@ -1607,7 +1641,7 @@ function requireOpenSubtaskRows(rows) {
 }
 
 function commandSplit(paths, parentId, rowsPath) {
-  const config = loadConfig(paths);
+  const config = loadConfigForNewTasks(paths);
   const template = loadTemplate();
   const { filePath, task: parent } = loadTaskFile(paths, parentId, true);
   if (isClosedStatus(parent.tracking.status)) fail(`${parentId} is ${parent.tracking.status}: it cannot be split`);
@@ -1790,8 +1824,7 @@ function findPlaceholders(value, where, found) {
 
 function checkStack(task, where, problems) {
   const stack = task.context?.stack ?? [];
-  const badItem = asList(stack).find((item) => typeof item?.name !== "string" || (item.version !== null && typeof item.version !== "string"));
-  if (badItem) problems.push(`${where}: context.stack items need a name and a version string or null`);
+  if (!asList(stack).every(isStackItem)) problems.push(`${where}: context.stack items need a name and a version string or null`);
   const versions = task.context?.runtime_versions ?? {};
   const badVersion = Object.values(versions).find((version) => typeof version !== "string");
   if (badVersion !== undefined) problems.push(`${where}: context.runtime_versions values must be strings`);
@@ -1870,6 +1903,7 @@ function checkConfig(paths, config, problems) {
   missing.forEach((key) => problems.push(`config.json: missing key ${key}`));
   if (config.schema !== CONFIG_SCHEMA) problems.push(`config.json: schema must be ${CONFIG_SCHEMA}`);
   if (typeof config.project_id !== "string" || config.project_id === "") problems.push("config.json: project_id must be a non-empty string");
+  problems.push(...configShapeProblems(config));
   if (!GIT_MODES.includes(config.git)) problems.push(`config.json: git must be one of ${GIT_MODES.join(", ")}`);
   else gitModeProblems(paths.root, config.git).forEach((problem) => problems.push(problem));
 }

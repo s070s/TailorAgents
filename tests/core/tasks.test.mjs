@@ -1901,6 +1901,43 @@ function projectLockDir(root) {
   return path.join(os.tmpdir(), `agents-tasks-lock-${hash}`);
 }
 
+// What an agent may fill in for the three config.json fields whose values every new task copies.
+const BAD_CONFIG_VALUES = [
+  ["validation_commands", ["npm test"], /config\.json: validation_commands\[0\] must be \{"command"/],
+  ["validation_commands", [{ command: "npm test", purpose: "tests" }, { command: "npm run lint" }], /config\.json: validation_commands\[1\]/],
+  ["runtime_versions", { node: null }, /config\.json: runtime_versions must be an object of version texts/],
+  ["runtime_versions", [{ name: "node", version: "24.11.0" }], /config\.json: runtime_versions must be/],
+  ["stack", [{ name: "node", version: 24 }], /config\.json: stack\[0\] needs a name and a version text or null/],
+];
+
+test("check, import, add and split name config.json when a field every task copies has the wrong shape", () => {
+  withTempDir((dir) => {
+    const root = makeProject(path.join(dir, "repo"));
+    importSample(dir, root, [{ id: "A-1", title: "One", objective: "One." }]);
+    const configPath = projectFile(root, "config.json");
+    const goodConfig = readJsonFile(configPath);
+    const rowsPath = writeRows(dir, [{ id: "A-2", title: "Two", objective: "Two." }]);
+    for (const [field, value, message] of BAD_CONFIG_VALUES) {
+      writeJsonFile(configPath, { ...goodConfig, [field]: value });
+      const before = snapshot(root);
+      const calls = [["check"], ["import", rowsPath], ["add", "A-2", "--title", "Two", "--objective", "Two."], ["split", "A-1", rowsPath]];
+      for (const [command, ...args] of calls) {
+        const result = run(root, command, "--root", root, ...args);
+        assert.equal(result.code, 1, `${command} ${field}: ${result.out}`);
+        assert.match(result.out, message, command);
+        assert.doesNotMatch(result.out, /tasks\/A-/, command);
+      }
+      assert.deepEqual(snapshot(root), before);
+    }
+    // Shapes that import today stay accepted: no `required`, a stack item as a plain text or without a version.
+    writeJsonFile(configPath, { ...goodConfig, validation_commands: [{ command: "npm test", purpose: "tests" }], stack: ["react", { name: "node" }], runtime_versions: {} });
+    const imported = run(root, "import", "--root", root, rowsPath);
+    assert.equal(imported.code, 0, imported.out);
+    const checked = run(root, "check", "--root", root);
+    assert.equal(checked.code, 0, checked.out);
+  });
+});
+
 test("import and split refuse a row key that would be dropped silently, and write nothing", () => {
   withTempDir((dir) => {
     const root = makeProject(path.join(dir, "repo"));
