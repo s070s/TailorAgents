@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { SCRATCH_BASE, ALL_CLIENTS, describeEachClient } from '../support/rendered-clients.mjs';
+import { SCRATCH_BASE, ALL_CLIENTS, describeEachClient, hookEnvironment, makeScratchTemp } from '../support/rendered-clients.mjs';
 
 describeEachClient(ALL_CLIENTS, target => {
   const GUIDES_DIR = path.join(target.treeDir, 'skills', 'tech-guides');
@@ -37,11 +37,28 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.deepEqual(leaving, []);
   });
 
-  test('tech-guides: git.md names no command the guard refuses (reset --hard ORIG_HEAD, stash)', () => {
+  test('tech-guides: git.md names no command the guard refuses (reset --hard ORIG_HEAD, stash, any git command of a Do or Fix cell)', () => {
     const text = readGuide(path.join('software', 'git.md'));
     assert.doesNotMatch(text, /reset --hard ORIG_HEAD/);
     assert.match(text, /reset --keep ORIG_HEAD/);
     assert.doesNotMatch(text, /stash/i);
+    const advised = new Set();
+    let adviceColumn = -1;
+    for (const line of text.split('\n')) {
+      const cells = line.startsWith('|') ? line.split(/(?<!\\)\|/).map(cell => cell.trim()) : [];
+      const header = cells.findIndex(cell => cell === 'Do' || cell === 'Fix');
+      if (header !== -1 || cells.length === 0) adviceColumn = header;
+      else if (adviceColumn !== -1) for (const match of cells[adviceColumn].matchAll(/`(git [^`]+)`/g)) advised.add(match[1].replace(/<([^>]+)>/g, '$1'));
+    }
+    assert.ok(advised.has('git clean -nd') && advised.has('git rebase --onto new old'), [...advised].join('; '));
+    const environment = hookEnvironment(makeScratchTemp('tech-guides-guard'));
+    const verdictOf = command => spawnSync(process.execPath, [path.join(target.treeDir, 'hooks', 'cc', 'pre-bash.js')], {
+      input: JSON.stringify({ tool_name: 'Bash', tool_input: { command } }), encoding: 'utf8', timeout: GIT_TIMEOUT_MS, env: environment,
+    });
+    assert.equal(verdictOf('git clean -fd').status, 2, 'the guard must run');
+    const refused = [...advised].map(command => [command, verdictOf(command)]).filter(([, run]) => run.status !== 0).map(([command, run]) => `${command}: ${run.stderr}`);
+    assert.deepEqual(refused, []);
+    assert.doesNotMatch(text, /`-fd`/, 'the short form would not reach the check above');
   });
 
   test('tech-guides: the rebase command of git.md finishes without a todo editor', () => {
@@ -351,5 +368,13 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.doesNotMatch(lines.join('\n'), /affects only the C# compiler/);
     assert.match(lines.find(line => line.includes('`-warnaserror`')), /NuGet restore[^\n]*`NU1901` to `NU1904`[^\n]*`WarningsNotAsErrors`/);
     assert.match(lines.find(line => line.includes('Collection was modified')), /adding to a `Dictionary` \(its `Remove` and `Clear` are safe since \.NET Core 3\.0\)/);
+  });
+
+  test('tech-guides: git.md keeps filter-branch and filter-repo apart, and says that post-checkout sets the exit status', () => {
+    const lines = readGuide(path.join('software', 'git.md')).split('\n');
+    assert.deepEqual(lines.filter(line => line.includes('filter-repo') && line.includes('refs/original')), []);
+    for (const line of lines.filter(entry => entry.includes('`refs/original`'))) assert.match(line, /`git filter-branch`/);
+    assert.match(lines.find(line => line.startsWith('- `git filter-repo`')), /prunes the old objects at once[^\n]*fresh clone[^\n]*backup clone/);
+    assert.match(lines.find(line => line.includes('`post-*` hooks')), /exit status of `post-checkout` becomes that of `git switch`\/`git checkout`/);
   });
 });

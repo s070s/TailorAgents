@@ -32,7 +32,7 @@ Applies to: Git 2.5x on Windows (rules checked against the git-scm.com manual pa
 - Windows API paths are limited to 260 characters (`MAX_PATH`); Git for Windows handles longer paths only with `git config --global core.longpaths true` (its own `git help config`, not upstream; Git Bash tools and Explorer still fail on them), so also keep clone paths short. [Windows path limit](https://learn.microsoft.com/windows/win32/fileio/maximum-file-path-limitation)
 - Hooks live in `$GIT_DIR/hooks` (or `core.hooksPath`), are not part of the tracked project, and on POSIX must have the executable bit set, or Git ignores them with a hint. [githooks][githooks]
 - `pre-commit` and `commit-msg` can be skipped with `--no-verify`; enforce rules that must hold, security rules included, in a server-side `pre-receive`/`update` hook or in CI. [githooks][githooks]
-- `prepare-commit-msg` is not suppressed by `--no-verify`; `post-*` hooks cannot change the result of the command. [githooks][githooks]
+- `prepare-commit-msg` is not suppressed by `--no-verify`; `post-*` hooks run after the work is done and cannot undo it, but the exit status of `post-checkout` becomes that of `git switch`/`git checkout`. [githooks][githooks]
 - A submodule records one commit of another repository (mode 160000); a plain `git clone` leaves its directory empty. Use `git clone --recurse-submodules` or `git submodule update --init --recursive`. [Submodules][submodules]
 - Submodules are checked out detached; commits made there can be lost on the next `git submodule update` unless you check out a branch first. [Submodules][submodules]
 - Push submodule commits before the superproject: `git push --recurse-submodules=check` fails if they are unpublished, `=on-demand` pushes them first. [Submodules][submodules]
@@ -43,17 +43,18 @@ Applies to: Git 2.5x on Windows (rules checked against the git-scm.com manual pa
 - Store large files (audio, video, datasets, graphics) with Git LFS, which keeps text pointers in Git and the content on a server. [Git LFS][git-lfs]
 - Define LFS patterns (`git lfs track "*.psd"`, stored in `.gitattributes`) before adding the files; tracking does not rewrite existing history, `git lfs migrate` does. [Git LFS][git-lfs]
 - `git filter-branch` has serious performance and safety problems; its manual recommends `git filter-repo`. [git-filter-branch][git-filter-branch]
-- After a history rewrite, shrinking the repository needs removal of `refs/original`, `git reflog expire --expire=now --all` and `git gc --prune=now`; back up first. [git-filter-branch][git-filter-branch]
+- After a rewrite with `git filter-branch`, shrinking the repository needs removal of `refs/original`, `git reflog expire --expire=now --all` and `git gc --prune=now`; back up first. [git-filter-branch][git-filter-branch]
 - `fetch.prune=true` makes every fetch delete remote-tracking branches removed on the remote. [git-config][git-config]
 
 ## Security
 - A committed secret is compromised: rotate or revoke it first; removing it from history may then be unnecessary. [Removing sensitive data][removing-sensitive-data]
-- To purge it from history use `git filter-repo` locally, force-push the rewritten refs, and ask the host to clear cached views and pull-request refs. [Removing sensitive data][removing-sensitive-data]
+- To purge it from history use `git filter-repo` in a fresh clone, force-push the rewritten refs, and ask the host to clear cached views and pull-request refs. [Removing sensitive data][removing-sensitive-data]
 - Clones and forks keep the old data; collaborators must re-clone or rebase (not merge), or a pull and push can reintroduce the secret. [Removing sensitive data][removing-sensitive-data]
 - History rewriting changes hashes of affected and later commits and removes commit and tag signatures. [Removing sensitive data][removing-sensitive-data]
 - Prevent recurrence: ignore secret files, load secrets from environment or a manager, use a secret-scanning pre-commit hook and push protection. [Removing sensitive data][removing-sensitive-data]
 - A valid signature proves the commit was made with a particular key; it identifies the author only if you trust that key. [Signing your work][signing-your-work]
-- Rewrites by `filter-branch`/`filter-repo` do not update commit messages that cite old hashes, and `refs/original` still holds the old history until removed. [git-filter-branch][git-filter-branch]
+- `git filter-branch` does not update commit messages that cite old hashes, and `refs/original` still holds the old history until removed. [git-filter-branch][git-filter-branch]
+- `git filter-repo` updates cited hashes, but by default it expires the reflog and prunes the old objects at once, so that clone keeps nothing to go back to: run it in a fresh clone, without `--force`, and keep a backup clone. [git-filter-repo](https://github.com/newren/git-filter-repo/blob/main/Documentation/git-filter-repo.txt)
 
 ## Errors and causes
 | Error or symptom | Severity | Cause | Fix |
@@ -78,7 +79,7 @@ Applies to: Git 2.5x on Windows (rules checked against the git-scm.com manual pa
 |---|---|---|
 | `git push --force` | `git push --force-with-lease` (+ `--force-if-includes`) | Fails when the remote has moved |
 | `git reset --hard` to "undo" | `git reset --soft`/`--mixed`, or `git revert` for shared commits | Hard discards uncommitted work; reset rewrites shared history |
-| `git clean -fdx` without a dry run | `git clean -nd`, then `-fd` | Removes ignored/build files |
+| `git clean -fdx` without a dry run | `git clean -nd` to list, then delete only the listed paths you created, or ask | Removes ignored/build files |
 | `core.autocrlf` as the team's only line-ending rule | `.gitattributes` in the repo | Attributes are versioned, config is per machine |
 | Committing build outputs, `node_modules`, `bin/obj` | `.gitignore` them from the start | Bloat and conflicts; ignoring later does not untrack |
 | Large or often-changed binaries in plain Git | Git LFS | Every version stays in every clone |
