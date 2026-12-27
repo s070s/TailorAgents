@@ -679,15 +679,16 @@ export async function createGuards({ configDir, ctx, nodeCommand = null }) {
   }
 
   // parentID: the session that started this one (a subagent's), from its session.created event or the session lookup;
-  // lineage: that lookup, once it started. startText: the session-start text, null until gathered; startFailed: one
-  // run of it failed; startSource: the source of the next run (compact after a compaction). stopPromptSent: the stop
-  // guard sent its follow-up since the last user prompt; followUpText: that follow-up's text, until it comes back
-  // through the prompt hook.
+  // lineage: that lookup, once it started; lookedUp: it answered. inheritedMode: a subagent's mode, the one its parent
+  // was in when it handed over the work, null until known (see inheritMode). startText: the session-start text, null
+  // until gathered; startFailed: one run of it failed; startSource: the source of the next run (compact after a
+  // compaction). stopPromptSent: the stop guard sent its follow-up since the last user prompt; followUpText: that
+  // follow-up's text, until it comes back through the prompt hook.
   function sessionState(sessionId) {
     if (!sessions.has(sessionId)) {
       sessions.set(sessionId, {
-        agent: null, parentID: null, lineage: null, startText: null, startFailed: false, startSource: null, transcript: [],
-        stopPromptSent: false, followUpText: null,
+        agent: null, parentID: null, lineage: null, lookedUp: false, inheritedMode: null, startText: null, startFailed: false,
+        startSource: null, transcript: [], stopPromptSent: false, followUpText: null,
       });
     }
     return sessions.get(sessionId);
@@ -730,6 +731,7 @@ export async function createGuards({ configDir, ctx, nodeCommand = null }) {
     if (!ctx.session || typeof ctx.session.get !== 'function') return;
     const learn = info => {
       if (!info || typeof info !== 'object') return;
+      state.lookedUp = true;
       if (!state.parentID && typeof info.parentID === 'string' && info.parentID !== '') state.parentID = info.parentID;
       if (!state.agent) noteAgent(state, info.agent);
     };
@@ -754,14 +756,34 @@ export async function createGuards({ configDir, ctx, nodeCommand = null }) {
     }
   }
 
-  // The permission mode of a call: plan for the plan agent and for every session a plan session started (a subagent
-  // launched from plan mode stays read-only), default otherwise.
+  // The mode a session hands to a subagent now, or null while its own agent, or whether a session started it, is not
+  // known: a mode kept too early would stay wrong for the subagent's whole work.
+  function modeToHandOn(sessionId, depth = 0) {
+    const state = sessions.get(sessionId);
+    if (!state || !state.agent || depth > MAX_PARENT_DEPTH) return null;
+    if (modeForAgent(state.agent) === 'plan') return 'plan';
+    if (!state.parentID) return state.lookedUp ? 'default' : null;
+    return state.inheritedMode || modeToHandOn(state.parentID, depth + 1);
+  }
+
+  // Keeps the mode of the parent in the state of its subagent: a subagent runs in the background, and the user may
+  // switch the parent's agent meanwhile. Set when work is handed over and, when that was not seen, as soon as the
+  // parent's mode is known. OpenCode sends the first task and each follow-up through the prompt hook, the results of
+  // background work not (the published @opencode/core 2.3.0, subagent tool and SessionPrompt, read 2026-12-27).
+  function inheritMode(state, { newWork = false } = {}) {
+    if (state.parentID && (newWork || !state.inheritedMode)) state.inheritedMode = modeToHandOn(state.parentID);
+  }
+
+  // The permission mode of a call: plan for the plan agent and for every session a plan session gave its work (a
+  // subagent launched from plan mode stays read-only, whatever agent its parent has later), default otherwise. While the
+  // inherited mode is not known, the agents the parents have now decide.
   function modeForSession(sessionId, agentName) {
     let agent = agentName;
     let state = sessions.get(sessionId);
     for (let depth = 0; depth <= MAX_PARENT_DEPTH; depth++) {
       if (modeForAgent(agent || (state && state.agent)) === 'plan') return 'plan';
       if (!state || !state.parentID) break;
+      if (state.inheritedMode) return state.inheritedMode;
       state = sessions.get(state.parentID);
       agent = state && state.agent;
     }
@@ -875,7 +897,7 @@ export async function createGuards({ configDir, ctx, nodeCommand = null }) {
     // choice 2026-11-28): its late answer still counts for every later call.
     const inPlanChild = mode === 'plan' && modeForAgent(state.agent) !== 'plan';
     if (inPlanChild && !edits.every(payload => isInTempFolder(payload.tool_input.file_path))) {
-      return `hook guard: plan mode is read-only: this session was started from a plan session, so ${event.tool} was not `
+      return `hook guard: plan mode is read-only: a plan session gave this session its work, so ${event.tool} was not `
         + `run. ${PLAN_HINT} (scratch files may go to ${TEMP_DIR})`;
     }
     for (const payload of edits) {
@@ -903,6 +925,7 @@ export async function createGuards({ configDir, ctx, nodeCommand = null }) {
       const state = sessionState(event.sessionID);
       noteAgent(state, event.agent);
       await learnLineage(event.sessionID);
+      inheritMode(state);
       // a known subagent session is no transcript (the stop check reads user-facing ones; a session whose agent is not known yet counts as one)
       if (!isKnownSubagentSession(state)) remember(state, toolEntry(tool, input));
       const mode = modeForSession(event.sessionID, event.agent);
@@ -994,6 +1017,7 @@ export async function createGuards({ configDir, ctx, nodeCommand = null }) {
       state.stopPromptSent = false;
       state.followUpText = null;
       await learnLineage(event.sessionID);
+      inheritMode(state, { newWork: true });
       if (state.parentID || (state.agent && !isUserFacingAgent(state.agent))) return;
       const note = (await run('user-prompt-submit.js', [], { session_id: event.sessionID, cwd: directory, permission_mode: 'default' })).stdout.trim();
       if (note) event.metadata = { ...(event.metadata || {}), [NOTE_METADATA_KEY]: note };
@@ -1097,7 +1121,9 @@ export async function createGuards({ configDir, ctx, nodeCommand = null }) {
     if (!sessionId) return;
     if (TURN_END_EVENT.test(event.type)) dropCallsOf(sessionId);
     if (event.type === 'session.created' && typeof properties.parentID === 'string' && properties.parentID !== '') {
-      sessionState(sessionId).parentID = properties.parentID;
+      const state = sessionState(sessionId);
+      state.parentID = properties.parentID;
+      inheritMode(state);
     } else if (event.type === 'session.text.ended' && typeof properties.text === 'string') {
       // a subagent's transcript is never read
       const state = sessionState(sessionId);

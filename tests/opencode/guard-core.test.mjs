@@ -955,6 +955,56 @@ test('a session started from a plan session is read-only: plan refusals for ask-
   await beforeCall(guards, 'write', { path: path.join(projectDir, 'notes.md'), content: 'x' }, { sessionID: 'build-child', agent: 'general' });
 });
 
+// The mode was worked out from the parent's agent of the moment: a subagent still running in the background lost its write
+// access, or gained it, when the user switched the agent of the main session.
+test('a subagent keeps the mode its work was handed over in when the user switches the parent\'s agent, until its next prompt', async () => {
+  const guards = await newGuards();
+  const notes = { path: path.join(projectDir, 'notes.md'), content: 'x' };
+  const writeAs = sessionID => beforeCall(guards, 'write', notes, { sessionID, agent: 'general' });
+  const requestAs = (sessionID, agent) => guards.hooks['session.context']({ sessionID, agent, system: [], messages: [], tools: {}, options: {} });
+  const hand = sessionID => guards.hooks['session.prompt']({ sessionID, messageID: 'm', prompt: { text: 'do it', files: [] }, delivery: 'steer' });
+  const planRefusal = /plan mode is read-only/;
+  // each child as OpenCode starts it (created, then prompted), and one whose prompt the plugin did not see
+  for (const [prompted, name] of [[true, 'prompted'], [false, 'unprompted']]) {
+    const [buildParent, buildChild, planParent, planChild] = ['build-main', 'build-sub', 'plan-main', 'plan-sub'].map(id => `${name}-${id}`);
+    await startTurn(guards, buildParent, 'build');
+    await startTurn(guards, planParent, 'plan');
+    for (const [child, parent] of [[buildChild, buildParent], [planChild, planParent]]) {
+      await createChildSession(guards, child, parent);
+      if (prompted) await hand(child);
+    }
+    await requestAs(buildParent, 'plan');
+    await requestAs(planParent, 'build');
+    await writeAs(buildChild);
+    await assert.rejects(writeAs(planChild), planRefusal);
+    await assert.rejects(beforeCall(guards, 'shell', { command: 'git push origin main' }, { sessionID: planChild, agent: 'general' }), planRefusal);
+    // a subagent of the plan child is handed the child's kept mode, not the main session's new one
+    await createChildSession(guards, `${planChild}-sub`, planChild);
+    await hand(`${planChild}-sub`);
+    await assert.rejects(writeAs(`${planChild}-sub`), planRefusal);
+    // the next work the parent hands over comes in the parent's mode of then
+    await hand(buildChild);
+    await assert.rejects(writeAs(buildChild), planRefusal);
+    await hand(planChild);
+    await writeAs(planChild);
+  }
+});
+
+// A session whose parent chain is not known yet must not keep the mode default for good.
+test('a subagent of a session whose own parent is not known yet is held to plan mode once that parent is known', async () => {
+  const guards = await newGuards();
+  const SLOW_ANSWER_MS = 2600;
+  guards.ctx.sessionInfos.set('chain-child', { parentID: 'chain-plan', agent: 'general' });
+  guards.ctx.sessionInfos.set('chain-plan', { agent: 'plan' });
+  const quickGet = guards.ctx.session.get;
+  guards.ctx.session.get = ({ sessionID }) => (sessionID === 'chain-child'
+    ? new Promise(resolve => setTimeout(() => resolve(quickGet({ sessionID })), SLOW_ANSWER_MS)) : quickGet({ sessionID }));
+  await beforeCall(guards, 'read', { path: 'readme.md' }, { sessionID: 'chain-child', agent: 'general' });
+  await createChildSession(guards, 'chain-grandchild', 'chain-child');
+  await new Promise(resolve => setTimeout(resolve, SLOW_ANSWER_MS));
+  await assert.rejects(beforeCall(guards, 'write', { path: path.join(projectDir, 'notes.md'), content: 'x' }, { sessionID: 'chain-grandchild', agent: 'explore' }), /plan mode is read-only/);
+});
+
 // A child session whose session.created the plugin never saw (a call before that event, or a child of a session started
 // before the plugin) ran outside plan mode.
 test('a session whose start the plugin did not see gets its parent from the session lookup, once, and stays in plan mode', async () => {
