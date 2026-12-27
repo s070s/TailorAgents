@@ -139,7 +139,7 @@ function stopStaleProcesses(processes, dryRun) {
   const processesById = new Map(processes.map(processInfo => [processInfo.i, processInfo]));
   const protectedIds = ownAncestors(processesById);
   const scope = tempScope();
-  const msysTable = readMsysTable();
+  const msysTable = readMsysTable(HOOK);
   const candidates = processes.filter(processInfo => !protectedIds.has(processInfo.i));
   const verdicts = new Map(candidates.map(processInfo => [processInfo, verdict(processInfo, processesById, msysTable, scope)]));
   const targets = withToolDescendants(

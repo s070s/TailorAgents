@@ -181,17 +181,23 @@ function gitProgramFolders() {
   return gitFolders;
 }
 
-// null when it cannot be read; then no Git Bash program counts as orphaned.
-function readMsysTable() {
+// Stands for a table that could not be read: no Git Bash program counts as orphaned then, and any other program that
+// looks parentless may have been started by a live Git Bash (Windows lists it with a parent that has exited).
+const UNREADABLE_MSYS_TABLE = { byWindowsPid: new Map(), byPid: new Map(), livePids: new Set(), unreadable: true };
+
+// logName: as for readSystemState. null on a PC without Git Bash, UNREADABLE_MSYS_TABLE when the query failed.
+function readMsysTable(logName) {
   if (process.env.AGENT_SWEEP_MSYS_FILE) {
     // tests: a missing file stands for a table that could not be read
-    if (!fs.existsSync(process.env.AGENT_SWEEP_MSYS_FILE)) return null;
+    if (!fs.existsSync(process.env.AGENT_SWEEP_MSYS_FILE)) return UNREADABLE_MSYS_TABLE;
     return parseMsysTable(fs.readFileSync(process.env.AGENT_SWEEP_MSYS_FILE, 'utf8'));
   }
   const bash = gitBashPath();
   if (!bash) return null;
   const result = lib.run(bash, ['--noprofile', '--norc', '-c', MSYS_TABLE_SCRIPT], { timeout: QUERY_TIMEOUT_MS });
-  return result.status === 0 ? parseMsysTable(result.stdout) : null;
+  if (result.status === 0) return parseMsysTable(result.stdout);
+  lib.log(logName, `Git Bash process table query failed (${lib.describeRunFailure(result)})`);
+  return UNREADABLE_MSYS_TABLE;
 }
 
 // A path as the checks compare it: resolved . and .., forward slashes, lower case, one trailing slash, so a prefix
@@ -478,13 +484,16 @@ function isReportable(processInfo) {
   return executable !== '' && !executable.startsWith(windowsFolder);
 }
 
-// 'stop', 'report' or null.
+// 'stop', 'unsure', 'report' or null. 'unsure': it would be stopped, but Git Bash's table could not be read, so a live
+// Git Bash may have started it (the sweep leaves it alone, the skill asks). A wait loop in Git's launcher (git\bin) is
+// sure all the same: only a Windows program starts that one, a Git Bash finds usr\bin first.
 // Git Bash programs: a find, wait-loop shell or busy Unix tool a killed shell left behind is stopped; one started on
 // purpose, or any other busy one, is reported. Other programs: the known leftovers are stopped, other busy ones,
 // lighthouse runs and test browsers that are not this client's reported.
 function verdict(processInfo, processesById, msysTable, scope) {
   if (!isOrphan(processInfo, processesById, msysTable)) return null;
-  if (isOwnToolProcess(processInfo, scope)) return 'stop';
+  const sure = msysTable && msysTable.unreadable ? 'unsure' : 'stop';
+  if (isOwnToolProcess(processInfo, scope)) return sure;
   const busy = isBusy(processInfo);
   if (msysEntryOf(processInfo, msysTable)) {
     const leftover = leftByKilledShell(processInfo, processesById, msysTable);
@@ -492,7 +501,8 @@ function verdict(processInfo, processesById, msysTable, scope) {
     const reportable = busy || (leftover && isWaitLoopShell(processInfo));
     return reportable && isReportable(processInfo) ? 'report' : null;
   }
-  if (isSweepTarget(processInfo, scope, processesById)) return 'stop';
+  const isGitLoop = GIT_SHELL_NAMES.has(String(processInfo.n || '').toLowerCase()) && isWaitLoopShell(processInfo);
+  if (isSweepTarget(processInfo, scope, processesById)) return isGitLoop ? 'stop' : sure;
   // an orphaned lighthouse, test browser or wait loop that is not provably ours is the user's (or its own client's)
   const othersLeftover = isLighthouse(processInfo) || isTestBrowser(processInfo, scope) || isWaitLoopShell(processInfo);
   if ((busy || othersLeftover) && isReportable(processInfo)) return 'report';
@@ -533,7 +543,7 @@ function withWaitLoopChildren(targets, candidates, msysTable) {
     const children = candidates.filter(candidate => {
       const parent = parents.get(candidate.pp);
       if (!parent || result.has(candidate) || (parent.t && candidate.t && candidate.t < parent.t)) return false;
-      if (!msysTable && executablePath(candidate).includes(MSYS_PATH_PATTERN)) return false;
+      if ((!msysTable || msysTable.unreadable) && executablePath(candidate).includes(MSYS_PATH_PATTERN)) return false;
       const msysEntry = msysEntryOf(candidate, msysTable);
       if (msysEntry && msysEntry.ignoresHangup) return false;
       return isWaitLoopShell(candidate) || isLeftoverTool(candidate);

@@ -195,6 +195,39 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.deepEqual(wouldStop(result.stdout).sort(), [430, 431, 432, 433]);
   });
 
+  test('Git Bash\'s table unreadable: nothing is a sure leftover, what looks parentless is ASK, and a note says so', () => {
+    // a heavy.mjs run of a live Git Bash: Windows lists it with a parent that has exited
+    const procs = [
+      processInfo(999701, MISSING_PARENT, 'node.exe', HOUR_MS, { p: NODE, c: `"${NODE}" C:\\Users\\me\\.cfg\\scripts\\heavy.mjs -- npm test` }),
+      processInfo(999702, 999701, 'sh.exe', HOUR_MS - 1000, { p: `${GIT_TOOLS}\\sh.exe`, c: 'sh -c "npm test"' }),
+      processInfo(999703, 999701, 'node.exe', HOUR_MS - 1000, { p: NODE, c: 'node run.js' }),
+    ];
+    writeState(procs);
+    fs.rmSync(msysFile);
+    const result = runScript(['--stop']);
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(listedIds(result.stdout, 'STOP'), [], result.stdout);
+    assert.deepEqual(listedIds(result.stdout, 'ASK'), [999701]);
+    assert.match(linesOf(result.stdout, 'ASK')[0], /process table could not be read/);
+    assert.match(result.stdout, /^note: Git Bash's process table could not be read/m);
+    assert.deepEqual(wouldStop(result.stdout), []);
+    // a Git program below may be a nohup job, which only the table shows
+    assert.deepEqual(wouldStop(runScript(['--stop-ids', '999701']).stdout), [999703, 999701]);
+    // a PC without Git Bash has no table to miss (on a PC with one, its real table does not hold these PIDs)
+    const without = runScript([], { AGENT_SWEEP_MSYS_FILE: '', AGENT_GIT_BASH_PATH: '' });
+    assert.deepEqual(listedIds(without.stdout, 'STOP'), [999701, 999702, 999703], without.stdout);
+    assert.doesNotMatch(without.stdout, /^note:/m);
+  });
+
+  testIf(hasOpenSessionForms)('open sessions: with Git Bash\'s table unreadable an idle job is ASK, since not all that runs below it is known', () => {
+    writeState([clientProcess(), shellJob(551, 3 * HOUR_MS)]);
+    fs.rmSync(msysFile);
+    const result = runScript(['--stop']);
+    assert.deepEqual(listedIds(result.stdout, 'ASK'), [551], result.stdout);
+    assert.match(linesOf(result.stdout, 'ASK')[0], /process table could not be read/);
+    assert.deepEqual(wouldStop(result.stdout), []);
+  });
+
   testIf(hasOpenSessionForms)('open sessions: an old idle job with a program of the user below it is ASK', () => {
     writeState([
       clientProcess(),

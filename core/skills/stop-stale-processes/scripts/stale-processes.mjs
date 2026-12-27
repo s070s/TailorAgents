@@ -17,6 +17,8 @@
 // on a port, waits (a loop, a sleep below it), follows a file (tail -f), holds a session of this client (it may wait for
 // an answer) or a heavy.mjs job (it may wait in line for a slot); and any of the STOP kinds with a program below it that
 // is no Git tool, shell, agent-kind program, test browser or console helper (an editor the user may have unsaved work in).
+// Everything is ASK when Git Bash's process table could not be read: without it a program a live Git Bash started looks
+// parentless.
 // Never listed: Windows' own programs, the user's apps, terminals, the helpers of an open session (MCP servers), young
 // jobs, and this run's own parent chain.
 // Tests: AGENT_SWEEP_STATE_FILE and AGENT_SWEEP_MSYS_FILE give a fixed process list and Git Bash table (as for the
@@ -63,6 +65,7 @@ const FOLLOW_PATTERN = /\btail(?:\.exe)?"?\s+(?:[^|;&]*\s)?-(?:[a-z\d]*f|-follow
 const SLEEP_NAME = 'sleep.exe';
 // a listening socket's foreign address ends in ":0" (the word LISTENING is translated by Windows)
 const LISTENING_SOCKET = /^\s*TCP\s+\S+:(\d+)\s+\S+:0\s+\S+\s+(\d+)/i;
+const TABLE_UNREADABLE = "Git Bash's process table could not be read";
 const USAGE = 'Usage: node stale-processes.mjs [--stop] [--stop-ids <pid,pid>] [--min-age-minutes <n>]';
 
 const lowerName = processInfo => String(processInfo.n || '').toLowerCase();
@@ -104,7 +107,7 @@ function buildContext(processes) {
   const protectedIds = scan.ownAncestors(byId);
   return {
     byId,
-    msysTable: scan.readMsysTable(),
+    msysTable: scan.readMsysTable(LOG_NAME),
     scope: scan.tempScope(),
     candidates: processes.filter(processInfo => !protectedIds.has(processInfo.i)),
   };
@@ -112,6 +115,8 @@ function buildContext(processes) {
 
 const clientForms = (lib.client.shellToolForms || []).map(text => new RegExp(text, 'i'));
 const clientNames = new Set((lib.client.clientProcessNames || []).map(name => name.toLowerCase()));
+
+const tableUnreadable = context => Boolean(context.msysTable && context.msysTable.unreadable);
 
 // The command line this client's shell tool starts (client.json shellToolForms).
 function isShellToolProcess(processInfo) {
@@ -156,8 +161,14 @@ function leftoverKind(processInfo, scope) {
 // Sure: what the sweep stops, a Git tool or agent-kind program a killed shell left behind (the shell an agent's stopped
 // background task ran in), and a shell in this client's shell-tool form whose client process is gone.
 function judgeOrphan(processInfo, context) {
+  const finding = judgeByTable(processInfo, context);
+  if (!finding || !tableUnreadable(context)) return finding;
+  return { verdict: 'ASK', reason: `looks parentless, but ${TABLE_UNREADABLE}: a running Git Bash may have started it` };
+}
+
+function judgeByTable(processInfo, context) {
   const sweepVerdict = scan.verdict(processInfo, context.byId, context.msysTable, context.scope);
-  if (sweepVerdict === 'stop') return { verdict: 'STOP', reason: `${leftoverKind(processInfo, context.scope)} whose starter is gone` };
+  if (sweepVerdict === 'stop' || sweepVerdict === 'unsure') return { verdict: 'STOP', reason: `${leftoverKind(processInfo, context.scope)} whose starter is gone` };
   const viaGitBash = Boolean(scan.msysEntryOf(processInfo, context.msysTable));
   const leftBehind = viaGitBash && scan.leftByKilledShell(processInfo, context.byId, context.msysTable);
   const knownKind = scan.isLeftoverTool(processInfo) || isAgentKind(processInfo);
@@ -180,9 +191,10 @@ function orphanAskReason(processInfo, sweepVerdict, { viaGitBash, leftBehind, kn
 // True when the candidate runs below a process of the tree: by its Windows parent (a child that started before its
 // parent holds a reused PID), or by its Git Bash parent or session leader (Windows lists a program started by a live Git
 // Bash with a parent that has exited). Never a console host, a key agent or terminal window (they outlive their launcher
-// on purpose), nor a Git Bash job started with nohup.
+// on purpose), nor a Git Bash job started with nohup (without the table, no Git Bash program: nohup cannot be told).
 function runsBelow(candidate, treeIds, context) {
   if (lowerName(candidate) === CONSOLE_HOST_NAME || scan.NEVER_STOPPED_NAMES.has(lowerName(candidate))) return false;
+  if (tableUnreadable(context) && scan.executablePath(candidate).includes(scan.MSYS_PATH_PATTERN)) return false;
   const msysEntry = scan.msysEntryOf(candidate, context.msysTable);
   if (msysEntry && msysEntry.ignoresHangup) return false;
   const msysRelatives = msysEntry ? [msysEntry.parentPid, msysEntry.sessionPid].map(pid => context.msysTable.byPid.get(pid)) : [];
@@ -304,6 +316,7 @@ function judgeOpenSessionJob([root, ...below], activity, listeningPorts, context
   if (members.some(member => scan.HEAVY_RUN_PATTERN.test(String(member.c || '')))) stillDoes.push('heavy.mjs job (waits for a slot or runs)');
   const userPrograms = userProgramsReason(below, context);
   if (userPrograms) stillDoes.push(userPrograms);
+  if (tableUnreadable(context)) stillDoes.push(`${TABLE_UNREADABLE}, so what runs below it is not known for sure`);
   const what = `background job of an open session, ${ageText(root)} old`;
   if (stillDoes.length > 0) return { verdict: 'ASK', reason: `${what}: ${stillDoes.join(', ')}` };
   return { verdict: 'STOP', reason: `idle ${what}: no CPU in ${SAMPLE_MS / 1000} s, no port` };
@@ -404,6 +417,7 @@ function main() {
   const context = buildContext(processes);
   const claimedIds = new Set();
   const items = [...orphanItems(context, claimedIds), ...openSessionItems(context, processes, options.minAgeMs, claimedIds)];
+  if (tableUnreadable(context)) console.log(`note: ${TABLE_UNREADABLE}: no line is a sure leftover, run it again for a full answer`);
   printItems(items);
   const sureCount = items.filter(item => item.verdict === 'STOP').reduce((total, item) => total + item.members.length, 0);
   console.log(`sure: ${sureCount}  unsure: ${items.filter(item => item.verdict === 'ASK').length}`);

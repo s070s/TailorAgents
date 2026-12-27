@@ -296,6 +296,28 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.deepEqual(stoppedIds(result.stdout), [530]);
   });
 
+  test('sweep: with Git Bash\'s table unreadable, a node or PowerShell that looks parentless is not stopped: a live Git Bash may have started it', () => {
+    const node = { p: 'C:\\Program Files\\nodejs\\node.exe' };
+    const age = 30 * MINUTE_MS;
+    const looksParentless = [
+      processInfo(540, MISSING_PARENT, 'node.exe', age, { ...node, c: 'node C:\\Users\\me\\.cfg\\scripts\\heavy.mjs -- npm test', ...busyFor(age) }),
+      processInfo(541, 540, 'node.exe', age - 1000, { ...node, c: 'node run.js' }),
+      processInfo(542, MISSING_PARENT, 'node.exe', age, { ...node, c: 'node C:\\x\\npx\\node_modules\\@playwright/mcp\\cli.js' }),
+      processInfo(543, MISSING_PARENT, 'pwsh.exe', age, { p: 'C:\\Program Files\\PowerShell\\7\\pwsh.exe',
+        c: 'pwsh -NoProfile -NonInteractive -Command "while (-not (Test-Path done.txt)) { Start-Sleep -Seconds 5 }"' }),
+    ];
+    for (const [readable, expected] of [[true, [540, 541, 542, 543]], [false, []]]) {
+      resetReports();
+      writeState(looksParentless);
+      if (!readable) fs.rmSync(msysFile);
+      const result = runHook(SWEEP, ['--orphans']);
+      assert.equal(result.status, 0, result.stderr);
+      assert.deepEqual(stoppedIds(result.stdout), expected, `table readable: ${readable}`);
+      // a running job is not reported as an orphan either
+      assert.ok(!fs.existsSync(clientTempFile('busy-orphans.json')), `table readable: ${readable}`);
+    }
+  });
+
   test('sweep: stops busy Git tools a killed shell left behind, reports other busy orphans once, and the next prompt shows them once', () => {
     resetReports();
     const age = 5 * MINUTE_MS;
