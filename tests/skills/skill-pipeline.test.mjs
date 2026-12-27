@@ -9,6 +9,7 @@ import { spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { SCRATCH_BASE, ALL_CLIENTS, describeEachClient } from '../support/rendered-clients.mjs';
 
 describeEachClient(ALL_CLIENTS, target => {
@@ -196,6 +197,69 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.equal(removed.json.linksUnlinked, 2);
     assert.ok(!fs.existsSync(worktree));
     assert.ok(fs.existsSync(path.join(shared, 'keep.txt')), 'the junction target was emptied');
+  });
+
+  // Runs remove with a preload that acts at the moment git gets "worktree remove", so the test decides what happens
+  // between the script's own check and git's.
+  function removeWithPreload(repo, name, action) {
+    const preload = path.join(testDir, `${name}-preload.mjs`);
+    fs.writeFileSync(preload, `import childProcess from 'node:child_process';
+import fs from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
+const { spawnSync } = childProcess;
+childProcess.spawnSync = (command, args, options) => {
+  if (command === 'git' && args.includes('worktree') && args.includes('remove')) {
+    const worktree = args.at(-1);
+    ${action}
+  }
+  return spawnSync(command, args, options);
+};
+syncBuiltinESMExports();
+`);
+    const result = spawnSync(process.execPath, ['--import', pathToFileURL(preload).href, WORKTREE, 'remove', '--repo', repo, '--name', name],
+      { encoding: 'utf8', env: gitEnvironment, cwd: testDir, timeout: RUN_TIMEOUT_MS });
+    return { code: result.status, stdout: result.stdout, json: JSON.parse(result.stdout.trim()) };
+  }
+
+  test('worktree remove keeps a file that was written after its check, and names it', () => {
+    const repo = makeRepo('late-repo');
+    const worktree = addWorktree(repo, 'late-wt', 'feat/late');
+    const result = removeWithPreload(repo, 'late-wt', "fs.writeFileSync(worktree + '/late.txt', 'written by a helper');");
+    assertRefused(result, worktree, /changed after the first check/);
+    assert.deepEqual(result.json.dirty, ['?? late.txt']);
+    assert.equal(fs.readFileSync(path.join(worktree, 'late.txt'), 'utf8'), 'written by a helper');
+  });
+
+  // git unregisters the worktree once it has started to delete it; what it could not delete then has no status any more.
+  test('worktree remove finishes what git began to delete and could not', () => {
+    const repo = makeRepo('partial-repo');
+    const worktree = addWorktree(repo, 'partial-wt', 'feat/partial');
+    const removed = removeWithPreload(repo, 'partial-wt', `fs.rmSync(worktree + '/.git');
+    spawnSync('git', ['-C', args[1], 'worktree', 'prune'], options);
+    return { status: 1, stdout: '', stderr: 'failed to delete: Filename too long' };`);
+    assert.equal(removed.code, 0, removed.stdout);
+    assert.match(removed.json.gitSaid, /Filename too long/);
+    assert.ok(!fs.existsSync(worktree));
+  });
+
+  test('worktree remove takes a clean worktree with a tracked symbolic link, and refuses one with a late file beside it', t => {
+    const repo = makeRepo('tracked-link-repo');
+    try {
+      fs.symlinkSync('.gitignore', path.join(repo, 'a link'));
+    } catch (error) {
+      t.skip(`no symbolic links here (${error.code})`);
+      return;
+    }
+    git(repo, '-c', 'core.symlinks=true', 'add', 'a link');
+    git(repo, 'commit', '-q', '-m', 'add a link');
+    const late = addWorktree(repo, 'late-link-wt', 'feat/late-link');
+    const refused = removeWithPreload(repo, 'late-link-wt', "fs.writeFileSync(worktree + '/late.txt', 'written by a helper');");
+    assertRefused(refused, late, /changed after the first check/);
+    assert.deepEqual(refused.json.dirty, ['?? late.txt']);
+    const worktree = addWorktree(repo, 'tracked-link-wt', 'feat/tracked-link');
+    const removed = runWorktree('remove', '--repo', repo, '--name', 'tracked-link-wt');
+    assert.equal(removed.code, 0, removed.stdout);
+    assert.ok(!fs.existsSync(worktree));
   });
 
   function filesUnder(directory) {

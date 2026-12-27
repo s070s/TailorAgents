@@ -9,10 +9,10 @@
 // failed (JSON has "error" or "reason"); 2 = bad arguments.
 // remove deletes only a linked worktree that `git worktree list` names for --repo: never the main working tree, an
 // unlisted folder (a sibling repo, any other folder) or a locked worktree. It refuses uncommitted or untracked files
-// unless --force: those files exist nowhere else.
+// unless --force: those files exist nowhere else. When git refuses, the status is read again before anything is deleted.
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, lstatSync, mkdtempSync, readdirSync, realpathSync, rmSync, symlinkSync, unlinkSync, rmdirSync } from "node:fs";
-import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { tmpdir } from "node:os";
 
 const ROBOCOPY_SUCCESS_MAX = 7; // robocopy exit codes 0–7 mean success (1 = files copied)
@@ -46,7 +46,7 @@ const gitEnvironment = { ...process.env, GIT_OPTIONAL_LOCKS: "0" };
 function git(repo, args, allowFailure = false) {
   const result = spawnSync("git", ["-C", repo, ...args], { encoding: "utf8", env: gitEnvironment });
   if (result.status !== 0 && !allowFailure) throw new Error(`git ${args.join(" ")} failed: ${(result.stderr || result.error?.message || "").trim()}`);
-  return { ok: result.status === 0, output: (result.stdout || "").trim(), error: (result.stderr || "").trim() };
+  return { ok: result.status === 0, output: (result.stdout || "").trim(), rawOutput: result.stdout || "", error: (result.stderr || "").trim() };
 }
 
 function worktreePath(repo, name) {
@@ -116,19 +116,19 @@ function addWorktree(options) {
 
 // Every junction and symbolic link inside the worktree (node_modules junctions at any depth) is unlinked before
 // removal, or a delete that follows it (robocopy /MIR) empties the real folder it points at. Links are unlinked,
-// never entered. A failed unlink throws, so no delete runs after it.
+// never entered. A failed unlink throws, so no delete runs after it. Returns the paths of the links.
 function unlinkFolderLinks(folder) {
-  let count = 0;
+  const links = [];
   const pending = [folder];
   while (pending.length > 0) {
     const current = pending.pop();
     for (const entry of readdirSync(current, { withFileTypes: true })) {
       const fullPath = join(current, entry.name);
-      if (entry.isSymbolicLink()) { unlinkLink(fullPath); count++; continue; }
+      if (entry.isSymbolicLink()) { unlinkLink(fullPath); links.push(fullPath); continue; }
       if (entry.isDirectory()) pending.push(fullPath);
     }
   }
-  return count;
+  return links;
 }
 
 // A directory junction on Windows can refuse unlink; rmdir then removes the link itself, not its target.
@@ -175,6 +175,22 @@ function checkRemovable(repo, path, force) {
   }
 }
 
+// git worktree remove refused or failed without --force. While git still lists the worktree it has deleted nothing, so
+// its reason can be a file written after checkRemovable: exits through refuse() when the status shows anything but the
+// links this script unlinked itself. Once git has begun to delete, it no longer lists the worktree: its own check passed.
+function checkStillClean(repo, path, links, gitSaid) {
+  const listed = readWorktreeList(repo);
+  if (listed && !listed.some(entry => samePath(entry.path, path))) return;
+  const details = { linksUnlinked: links.length, gitSaid };
+  const status = git(path, ["status", "--porcelain", "-z"], true);
+  if (!status.ok) refuse(path, "git refused the removal and git status fails inside the worktree; no file deleted", details);
+  const unlinked = new Set(links.map(link => ` D ${relative(path, link).split(sep).join("/")}`));
+  const dirty = status.rawOutput.split("\0").filter(entry => entry && !unlinked.has(entry));
+  if (dirty.length > 0) {
+    refuse(path, "the worktree changed after the first check (is a helper still writing?); no file deleted", { dirty: dirty.slice(0, DIRTY_LINES_SHOWN), ...details });
+  }
+}
+
 function removeWorktree(options) {
   needText(options, "repo", "name");
   const repo = options.repo;
@@ -183,13 +199,16 @@ function removeWorktree(options) {
   if (isInside(resolve(process.cwd()), path)) throw new Error("cwd is inside the worktree; cd out first");
   const force = options.force === true;
   checkRemovable(repo, path, force);
-  const linksUnlinked = existsSync(path) ? unlinkFolderLinks(path) : 0;
+  const links = existsSync(path) ? unlinkFolderLinks(path) : [];
   const removed = git(repo, ["worktree", "remove", ...(force ? ["--force"] : []), path], true);
   // Reached only for a listed, unlocked, clean (or --force) worktree whose links are all unlinked: what git could
   // not delete (long paths, a file in use) gets the robocopy fallback.
-  if (!removed.ok && existsSync(path)) removeLongPathFolder(path);
+  if (!removed.ok && existsSync(path)) {
+    if (!force) checkStillClean(repo, path, links, removed.error);
+    removeLongPathFolder(path);
+  }
   if (!existsSync(path)) git(repo, ["worktree", "prune"], true);
-  const result = { removed: path, linksUnlinked, stillThere: existsSync(path) };
+  const result = { removed: path, linksUnlinked: links.length, stillThere: existsSync(path) };
   if (!removed.ok) result.gitSaid = removed.error;
   if (typeof options.branch === "string") {
     result.branch = options.branch;
