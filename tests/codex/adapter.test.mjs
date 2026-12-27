@@ -875,11 +875,34 @@ test('pre-compact leaves the compact note for the session\'s next prompt only, a
   assert.deepEqual(fs.readdirSync(path.join(TEMP_DIR, 'codex')).filter(name => name.startsWith('codex-compacted-')), []);
 });
 
+// A post-edit-write.js that reports by the edited file's name, each way the real one can: a refusal on stderr, a context
+// note, or nothing.
+const STUB_POST_EDIT = `const name = require('path').basename(JSON.parse(require('fs').readFileSync(0, 'utf8')).tool_input.file_path);
+if (name === 'refused.txt') { process.stderr.write('stub: lint error in ' + name + '\\n'); process.exitCode = 2; }
+if (name === 'noted.txt') process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: 'stub: formatted ' + name } }));
+`;
+
 test('post-tool answers a patch with the post-edit report as PostToolUse additionalContext, or nothing', () => {
-  const result = runAdapter('post-tool', { hook_event_name: 'PostToolUse', session_id: 'post', cwd: PROJECT_DIR, tool_name: 'apply_patch',
-    tool_input: { command: '*** Begin Patch\n*** Add File: plain.txt\n+hello\n*** End Patch\n' }, tool_response: 'ok' });
-  assert.equal(result.status, 0, result.stderr);
-  if (result.answer) assert.equal(result.answer.hookSpecificOutput.hookEventName, 'PostToolUse');
+  const patchOf = names => ({ hook_event_name: 'PostToolUse', session_id: 'post', cwd: PROJECT_DIR, tool_name: 'apply_patch', tool_response: 'ok',
+    tool_input: { command: `*** Begin Patch\n${names.map(name => `*** Add File: ${name}\n+hello\n`).join('')}*** End Patch\n` } });
+  // the real script has nothing to say about a plain text file
+  assertAllowed(runAdapter('post-tool', patchOf(['plain.txt'])));
+  const tree = path.join(SCRATCH_DIR, 'stub-post-edit');
+  renderTo('codex', tree);
+  fs.writeFileSync(path.join(tree, 'hooks', 'cc', 'post-edit-write.js'), STUB_POST_EDIT);
+  for (const [names, report] of [
+    [['refused.txt'], 'stub: lint error in refused.txt'],
+    [['noted.txt'], 'stub: formatted noted.txt'],
+    [['silent.txt'], null],
+    [['refused.txt', 'silent.txt', 'noted.txt'], 'stub: lint error in refused.txt\nstub: formatted noted.txt'],
+  ]) {
+    const result = spawnSync(process.execPath, [path.join(tree, 'hooks', 'codex-adapter.mjs'), 'post-tool'], {
+      input: JSON.stringify(patchOf(names)), encoding: 'utf8', timeout: HOOK_TIMEOUT_MS, cwd: PROJECT_DIR,
+    });
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(result.stdout.trim() === '' ? null : JSON.parse(result.stdout),
+      report && { hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: report } }, names.join(', '));
+  }
   assertAllowed(runAdapter('post-tool', { tool_name: 'Bash', tool_input: { command: 'git status' }, cwd: PROJECT_DIR }));
 });
 
