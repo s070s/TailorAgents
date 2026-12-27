@@ -1,7 +1,8 @@
 // docs/PARITY.md holds one matrix row per item of any client's render (tools/parity-inventory.mjs lists them) with a
 // cell for each client: present, or what it has instead (equivalent) or why it has none (gap). These checks fail when a
-// client gains or loses an item the matrix does not show, in every direction, when a manifest exclusion has no row,
-// and when a phrase slot holds text for one client and is empty for another without a row.
+// client gains or loses an item the matrix does not show, in every direction, when a manifest exclusion has no row or a row has
+// no exclusion, and when the rows of the phrase slots that hold text for one client and are empty for another do not
+// match those slots.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -17,11 +18,11 @@ const RENDERS = Object.fromEntries(CLIENTS.map(client => [client, renderClient(c
 const INVENTORIES = Object.fromEntries(CLIENTS.map(client => [client, inventoryOf(RENDERS[client])]));
 
 // The rows of one "## " section of PARITY.md.
-function sectionRows(heading) {
-  const start = PARITY_TEXT.indexOf(`## ${heading}`);
+function sectionRows(heading, parityText = PARITY_TEXT) {
+  const start = parityText.indexOf(`## ${heading}`);
   assert.ok(start >= 0, `docs/PARITY.md has a "## ${heading}" section`);
-  const end = PARITY_TEXT.indexOf('\n## ', start + 1);
-  return PARITY_TEXT.slice(start, end < 0 ? undefined : end).split('\n').filter((line) => line.startsWith('| `'))
+  const end = parityText.indexOf('\n## ', start + 1);
+  return parityText.slice(start, end < 0 ? undefined : end).split('\n').filter((line) => line.startsWith('| `'))
     .map((line) => line.split('|').slice(1, -1).map((cell) => cell.trim()));
 }
 
@@ -76,30 +77,60 @@ test('a client that loses an item its row calls present fails the check', () => 
   assert.deepEqual(problems, ['skill:orient: codex lacks it and the cell is neither "equivalent: ..." nor "gap: ..." ("present")']);
 });
 
-test('every manifest exclusion of another client has a row naming that client', () => {
-  const rows = sectionRows('Files a client leaves out').map((cells) => `${cells[0].replace(/`/g, '')} ${cells[1]}`);
+// Every way the "Files a client leaves out" table and the manifests' `exclude` lists disagree, as sentences.
+function excludeProblems(parityText) {
   const clientNames = { opencode: 'OpenCode', codex: 'Codex', copilot: 'Copilot' };
-  for (const client of OTHER_CLIENTS) {
-    for (const excluded of readJson(`clients/${client}/manifest.json`).exclude) {
-      assert.ok(rows.includes(`${excluded} ${clientNames[client]}`), `docs/PARITY.md lists ${excluded} for ${client}`);
-    }
-  }
-});
+  const rows = sectionRows('Files a client leaves out', parityText).map((cells) => `${cells[0].replace(/`/g, '')} ${cells[1]}`);
+  const excluded = OTHER_CLIENTS.flatMap(client => readJson(`clients/${client}/manifest.json`).exclude.map(entry => `${entry} ${clientNames[client]}`));
+  return [
+    ...excluded.filter(entry => !rows.includes(entry)).map(entry => `${entry}: excluded but has no row`),
+    ...rows.filter(row => !excluded.includes(row)).map(row => `${row}: has a row but no manifest excludes it`),
+  ];
+}
 
-test('every phrase slot with text for one client that another client leaves empty has a row with a cell for each client', () => {
+// Every way the "Client-only wording" table and the phrase slots with text for some clients and empty for others
+// disagree, as sentences: `text: ...` stands exactly in the cells of the clients whose slot has text.
+function wordingProblems(parityText) {
   const phrases = Object.fromEntries(CLIENTS.map(client => [client, readJson(`clients/${client}/phrases.json`)]));
   const slots = new Set(CLIENTS.flatMap(client => Object.keys(phrases[client])));
   const isEmpty = (client, slot) => Object.hasOwn(phrases[client], slot) && slotText(phrases[client][slot]).trim() === '';
   const hasText = (client, slot) => slotText(phrases[client][slot]).trim() !== '';
   const uneven = [...slots].filter(slot => CLIENTS.some(client => hasText(client, slot)) && CLIENTS.some(client => isEmpty(client, slot)));
   assert.ok(uneven.length > 0);
-  const rows = new Map(sectionRows('Client-only wording').map(cells => [cells[0].replace(/`/g, ''), cells.slice(1)]));
+  const rows = new Map(sectionRows('Client-only wording', parityText).map(cells => [cells[0].replace(/`/g, ''), cells.slice(1)]));
+  const problems = [...rows.keys()].filter(slot => !uneven.includes(slot)).map(slot => `${slot}: has a row but is no slot with text for some clients and empty for others`);
   for (const slot of uneven) {
-    assert.ok(rows.has(slot), `docs/PARITY.md lists the slot ${slot}`);
     const cells = rows.get(slot);
-    assert.equal(cells.length, CLIENTS.length, `${slot}: a cell for each client`);
-    CLIENTS.forEach((client, index) => {
-      if (isEmpty(client, slot)) assert.ok(cells[index].length > 3 && !cells[index].startsWith('text:'), `${slot}: ${client} says why it is empty`);
-    });
+    if (!cells) problems.push(`${slot}: has no row`);
+    else if (cells.length !== CLIENTS.length) problems.push(`${slot}: ${cells.length} cells, not one for each client`);
+    else {
+      CLIENTS.forEach((client, index) => {
+        const saysText = cells[index].startsWith('text:');
+        if (hasText(client, slot) && !saysText) problems.push(`${slot}: ${client} has text and the cell does not start with "text:" ("${cells[index]}")`);
+        if (!hasText(client, slot) && (saysText || cells[index].length <= 3)) problems.push(`${slot}: ${client} has no text and the cell does not say why ("${cells[index]}")`);
+      });
+    }
   }
+  return problems;
+}
+
+test('every manifest exclusion of another client has a row naming that client, and every row its exclusion', () => {
+  assert.deepEqual(excludeProblems(PARITY_TEXT), []);
+  const staleRow = PARITY_TEXT.replace('| `agents/` | Codex |', '| `rules/gone.md` | Copilot | x |\n| `agents/` | Codex |');
+  assert.deepEqual(excludeProblems(staleRow), ['rules/gone.md Copilot: has a row but no manifest excludes it']);
+  const missingRow = PARITY_TEXT.replace('| `agents/` | Codex |', '| agents | Codex |');
+  assert.deepEqual(excludeProblems(missingRow), ['agents/ Codex: excluded but has no row']);
+});
+
+test('every phrase slot with text for one client that another client leaves empty has a row whose cells match each client, and no other slot has one', () => {
+  assert.deepEqual(wordingProblems(PARITY_TEXT), []);
+  const row = PARITY_TEXT.split('\n').find(line => line.startsWith('| `heavy-background` |'));
+  const [claudeCell, openCodeCell] = row.split('|').slice(2, 4);
+  assert.deepEqual(wordingProblems(PARITY_TEXT.replace(row, `| \`no-such-slot\` | text: a | gap: b | gap: c | gap: d |\n${row}`)),
+    ['no-such-slot: has a row but is no slot with text for some clients and empty for others']);
+  assert.deepEqual(wordingProblems(PARITY_TEXT.replace(row, row.replace(claudeCell, ' gap: wrong on purpose '))),
+    ['heavy-background: claude has text and the cell does not start with "text:" ("gap: wrong on purpose")']);
+  assert.deepEqual(wordingProblems(PARITY_TEXT.replace(row, row.replace(openCodeCell, ' text: wrong on purpose '))),
+    ['heavy-background: opencode has no text and the cell does not say why ("text: wrong on purpose")']);
+  assert.deepEqual(wordingProblems(PARITY_TEXT.replace(`${row}\n`, '')), ['heavy-background: has no row']);
 });
