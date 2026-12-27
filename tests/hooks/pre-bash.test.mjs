@@ -454,7 +454,7 @@ describeEachClient(BASH_CLIENTS, target => {
       'git status --short | while read -r s f; do cat "$f"; done', 'git ls-files -s | while read -r mode sha stage file; do cat "$file"; done']) {
       checkResult(runHook(command, options), 2, REFUSAL);
     }
-    for (const command of ['git ls-files | % { [pscustomobject]@{ File = $_; Text = gc $_ } }',
+    for (const command of ['git ls-files | % { "--- $_ ---" + [IO.File]::ReadAllText($_) }', 'git ls-files | % { [pscustomobject]@{ File = $_; Text = gc $_ } }',
       '$f = git ls-files; foreach ($x in $f) { gc $x }', '$f = git ls-files; foreach ($x in $f) { $text = gc $x }', '$f = git ls-files; echo $f | gc',
       'git ls-files | % { gc (Join-Path $PWD $_) }', 'git ls-files | % { Get-Item $_ | gc }', 'gci .\\* -Include *.key,.env* | gc', 'gci keys\\* -Filter s* | gc',
       'gci keys\\* -Exclude *.md | gc']) {

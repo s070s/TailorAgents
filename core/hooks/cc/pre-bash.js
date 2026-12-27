@@ -6196,8 +6196,12 @@ function splitPattern(context, pieces) {
   if (ifs.value === undefined) return null;
   if (ifs.value === DEFAULT_IFS) return DEFAULT_IFS_SPLIT;
   if (ifs.value === '') return NO_SPLIT;
-  return new RegExp(`[${[...ifs.value].map(char => `\\u${char.charCodeAt(0).toString(16).padStart(4, '0')}`).join('')}]+`);
+  return new RegExp(`${characterClass(ifs.value)}+`);
 }
+
+// A pattern's source for one of these characters (no character: matches nothing).
+const characterClass = chars => (chars === '' ? '(?:(?!))'
+  : `[${[...chars].map(char => `\\u${char.charCodeAt(0).toString(16).padStart(4, '0')}`).join('')}]`);
 
 // The words bash makes of a word's pieces: the text of an unquoted expansion splits at the IFS characters, literal
 // and quoted text never does; `pass` gives the for-loop variables their values. Empty words from a split are dropped.
@@ -6939,10 +6943,10 @@ function checkCandidateReadings(expanded, context, line, at) {
   const written = command.words.map(token => token.value);
   const start = commandStart(written, null, context.dialect);
   const name = start < written.length ? commandName(written[start]) : null;
-  if (isPowershellValue(command, start, context.dialect)) return;
-  // a loop's head or a command that only shows a name: a name from a pipe or a listing among its words is not read there
-  // (the command it reaches is checked with it)
-  const passesNames = context.namesUse !== 'reads';
+  // a list, a text, a loop's head or a command that only shows a name: a name from a pipe or a listing among its words is
+  // not read there (the command it reaches is checked with it)
+  const passesNames = context.namesUse !== 'reads' || isPowershellValue(command, start, context.dialect)
+    || (context.dialect === 'powershell' && hashtableEntry(command.words) !== null);
   const lists = [...command.words.map(token => token.candidates), ...redirects, ...inputs].filter(Boolean);
   if (lists.includes(TOO_MANY_CANDIDATES)) {
     if (SHELL_TEXT_PRODUCERS.has(name) || ASSIGNMENT.test(written[0])) return;
@@ -6991,7 +6995,10 @@ function checkCandidateReading(command, writtenName, context) {
   [...command.inputs, ...xargsArgFiles(words.slice(0, start))].forEach(file => refuseSecretWord(file, context));
   const { name, args } = scope;
   // [IO.File]::ReadAllText($_)
-  if (context.dialect === 'powershell') checkPowershellSecretReads(words.join(' '), context);
+  if (context.dialect === 'powershell') {
+    checkPowershellSecretReads(dotnetCallText(words), context);
+    checkHashtableEntryReads(command.words, context);
+  }
   // (a computed command name keeps its ask)
   if (name === null || words[start] !== writtenName) return;
   const argTokens = command.words.slice(start + 1);
@@ -7047,6 +7054,15 @@ const NAME_SHOWERS = new Set(['split-path', 'join-path', 'resolve-path', 'rvpa',
 // Commands that print the path they get: a reader around them or after their pipe reads that file (gc (Join-Path $PWD $_))
 const PATH_PRINTERS = new Set(['join-path', 'resolve-path', 'rvpa', 'convert-path', 'cvpa', 'get-item', 'gi', 'get-childitem',
   'gci', 'ls', 'realpath', 'readlink', 'cygpath']);
+// PowerShell commands that only show, test, sort or count what the pipe gives them; ForEach-Object and Where-Object do
+// when their block holds nothing else
+const ITEM_SHOWERS = new Set(['foreach-object', 'foreach', '%', 'where-object', 'where', '?', 'test-path', 'sort-object', 'sort',
+  'select-object', 'select', 'measure-object', 'measure', 'group-object', 'group', 'get-unique', 'gu', 'write-host', 'write-output',
+  'echo', 'out-string', 'out-host', 'oh', 'out-null', 'format-table', 'ft', 'format-list', 'fl', 'format-wide', 'fw']);
+// A word of theirs that reads nothing: the item and its properties, a name or number, an operator or flag, a comma
+const SHOWN_ITEM_WORD = /^(?:\$(?:_|psitem)(?:\.\w+)*|[\w*.]+|-(?!ov$|outv|pv$|pi)[a-z]+|[+,!])$/i;
+// [pscustomobject]@{ or @{ at the start of a word
+const HASHTABLE_START = /^(?:\[[\w.]+\])?@\{/;
 // the members of a pipeline item that hold its path: $_.FullName, $f.Name
 const POWERSHELL_ITEM_PATH = /^\$(\w+)(?:\[[^\]]*\])?\.(?:fullname|name|path|providerpath|pspath|pschildname)(?![\w.([])/i;
 // the variables a script block has the pipeline's item in, and the one a nested text has xargs' word in
@@ -7234,8 +7250,7 @@ function outputOfCommand(line, at, context, from) {
   if (listsDotnetFiles) return printedOutput(true, context, listsDotnetFiles);
   // ('a,b'.Split(','), & 'git')
   const isExpression = powershell && !command.afterAmpersand && (command.afterRawOperators || [])[0] !== WORD_PAREN;
-  const isValue = token => token.quoted || Boolean(token.items) || /^,+$/.test(token.value) || /^\$\w+(?:\[|$)/.test(token.value);
-  if (isExpression && tokens.every(isValue)) {
+  if (isExpression && tokens.every(isListWord)) {
     return printedOutput(tokens.some(token => holdsListing(token, context)), context, () => listedValues(tokens, context).map(literalLine));
   }
   if (tokens[0].quoted && isExpression) return null;
@@ -7330,20 +7345,55 @@ function redirectedInput(line, at, context) {
   return outputOfRange(line, at + 1, groupEndIndex(line.commands, at + 1), context);
 }
 
-// The candidates `read` or `mapfile` gives its variables, and those variables: [name, texts] pairs. Several variables share
-// the words of a line.
+// The candidates `read` or `mapfile` gives its variables, and those variables: [name, texts] pairs. As in bash, read cuts
+// a line at the characters of IFS, one field for each variable and the rest of the line for the last; with an IFS the
+// hook cannot read, each variable may hold the whole line.
 function readVariables(line, at, context) {
-  const words = line.commands[at].words.map(token => token.value);
-  const start = commandStart(words, null, 'posix');
-  if (!VARIABLE_READ_COMMANDS.has(words[start])) return [];
-  const named = words.slice(start + 1).filter(word => /^[A-Za-z_]\w*$/.test(word));
-  const names = named.length > 0 ? named : [words[start] === 'read' ? 'REPLY' : 'MAPFILE'];
+  const { words: tokens } = line.commands[at];
+  const start = commandStart(tokens.map(token => token.value), null, 'posix');
+  const command = tokens[start]?.value;
+  if (!VARIABLE_READ_COMMANDS.has(command)) return [];
+  const takesValue = command === 'read' ? /^-[a-zA-Z]*[dinNptu]$/ : /^-[a-zA-Z]*[dnOsuCc]$/;
+  // (-d'' is one quoted word)
+  const isFlagValue = token => Boolean(token) && !token.quoted && takesValue.test(token.value);
+  const args = tokens.slice(start + 1);
+  const named = args.filter((token, index) => /^[A-Za-z_]\w*$/.test(token.value) && !isFlagValue(args[index - 1])).map(token => token.value);
+  const names = named.length > 0 ? named : [command === 'read' ? 'REPLY' : 'MAPFILE'];
   const input = readInput(line, at, context);
   if (!input) return names.map(name => [name, []]);
-  const splits = words[start] === 'read' && names.length > 1;
-  const read = !splits ? input : printedOutput(input.runs, context, () => input.lines()
-    .flatMap(item => (item.listed ? [item] : item.text.split(DEFAULT_IFS_SPLIT).filter(Boolean).map(literalLine))));
-  return names.map(name => [name, candidateNames(read, context)]);
+  const fillsArray = args.some(token => /^-[a-zA-Z]*a$/.test(token.value));
+  const separators = command === 'read' && (fillsArray || names.length > 1) ? readSeparators(tokens.slice(0, start), context) : null;
+  if (separators === null) return names.map(name => [name, candidateNames(input, context)]);
+  const fieldsAt = position => item => {
+    const fields = readFields(item.text, separators, fillsArray ? Infinity : names.length);
+    const taken = fillsArray ? fields : fields.slice(position, position + 1);
+    return taken.map(field => (item.listed ? listedLine(field, field.includes(item.name) ? item.name : field) : literalLine(field)));
+  };
+  return names.map((name, position) => [name,
+    candidateNames(printedOutput(input.runs, context, () => input.lines().flatMap(fieldsAt(position))), context)]);
+}
+
+// The characters `read` cuts a line at: those of the IFS= before it, else of the shell's IFS; null when it is computed.
+function readSeparators(prefixTokens, context) {
+  const own = prefixTokens.findLast(token => token.value.startsWith('IFS='));
+  if (own) return own.unresolved ? null : own.value.slice('IFS='.length);
+  return variableValue('IFS', context, 'posix').value ?? null;
+}
+
+// The fields bash makes of a line: blanks around a field go, any other separator ends one, the last field is the rest.
+function readFields(text, separators, count) {
+  const blanks = characterClass(separators.replace(/[^ \t\n]/g, ''));
+  const others = characterClass(separators.replace(/[ \t\n]/g, ''));
+  const separator = new RegExp(`${blanks}*${others}${blanks}*|${blanks}+`);
+  let rest = text.replace(new RegExp(`^${blanks}+|${blanks}+$`, 'g'), '');
+  const fields = [];
+  while (fields.length < count - 1) {
+    const cut = separator.exec(rest);
+    if (!cut) break;
+    fields.push(rest.slice(0, cut.index));
+    rest = rest.slice(cut.index + cut[0].length);
+  }
+  return [...fields, rest];
 }
 
 // What `read` or `mapfile` reads: its own input, else that of the loop it opens (while read f; do ...; done < <(x)).
@@ -7513,6 +7563,10 @@ function namesUseOf(command, context) {
   const words = command.words.map(token => token.value);
   const start = commandStart(words, null, dialect);
   if (start >= words.length) return 'sets';
+  // "- $_" + [IO.File]::ReadAllText($_)
+  if (dialect === 'powershell' && dotnetCallText(words).search(DOTNET_FILE_READ) >= 0) return 'reads';
+  const entry = dialect === 'powershell' ? hashtableEntry(command.words) : null;
+  if (entry) return entry.length > 0 ? namesUseOf({ ...command, words: entry }, context) : 'none';
   const name = commandName(words[start]);
   if (DECLARE_COMMANDS.has(name) || name === 'for' || name === 'select') return 'sets';
   if (name === 'git') {
@@ -7527,6 +7581,9 @@ function namesUseOf(command, context) {
   if (!SECRET_SAFE_COMMANDS.has(name) && !(NAME_SHOWERS.has(name) && (dialect === 'powershell' || name === 'case'))) return 'reads';
   return start > 0 && dialect === 'powershell' ? 'sets' : 'none';
 }
+
+// The words of a PowerShell statement as text, with the ( of a static call the lexer took as a word's end.
+const dotnetCallText = words => words.join(' ').replace(/(::\w+) /g, '$1(');
 
 // True when what a command prints reaches one that reads files: gi $_ | gc, gc (Join-Path $PWD $_).
 function printsForReader(command, context) {
@@ -7545,7 +7602,62 @@ function printsForReader(command, context) {
 function isPowershellValue(command, start, dialect) {
   const first = command.words[start];
   if (dialect !== 'powershell' || command.afterAmpersand || !first) return false;
-  return first.quoted ? !DOTNET_STATIC_CALL.test(first.value) : /^(?:\[[\w.]+\])?@\{/.test(first.value);
+  return first.quoted ? !DOTNET_STATIC_CALL.test(first.value) : HASHTABLE_START.test(first.value);
+}
+
+// The words that give an entry of a PowerShell hashtable its value, as the lexer leaves them (@{ Text = gc $_ }, or
+// Text = gc $_ } after a ; or a line break), when they are a command; [] for another value, null for no entry.
+function hashtableEntry(words) {
+  const opens = words.length > 0 && !words[0].quoted && HASHTABLE_START.test(words[0].value);
+  const equals = words.findIndex(token => !token.quoted && /^[^$]*=/.test(token.value));
+  if (!opens && !(equals === 0 && /^\w+=/.test(words[0].value)) && !(equals === 1 && words[1].value === '=' && /^\w+$/.test(words[0].value))) return null;
+  if (equals < 0) return [];
+  const { value } = words[equals];
+  const glued = value.slice(value.indexOf('=') + 1);
+  const [first, ...rest] = [...(glued ? [{ ...words[equals], value: glued }] : []), ...words.slice(equals + 1)];
+  if (!first || first.quoted || first.candidates || !/^[a-z]/i.test(first.value)) return [];
+  return [first, ...rest.map(token => (token.quoted ? token : { ...token, value: token.value.replace(/\}+$/, '') })).filter(token => token.quoted || token.value)];
+}
+
+// @{ Text = gc $_ }: the command of an entry reads the files its arguments name.
+function checkHashtableEntryReads(words, context) {
+  const [command, ...args] = hashtableEntry(words) || [];
+  if (command) checkSecretArguments(commandName(command.value), args.map(token => token.value), args, { ...context, passesNames: false });
+}
+
+// True for a list of quoted texts ('a', '.env' | % { Test-Path $_ }) that is a statement of its own and whose items every
+// command of the rest of its pipe only shows, tests, sorts or counts: it names no file that is read. In any other place (a
+// variable, a ( ), a function, before .ForEach( )) the words of the list are checked as a command's.
+function isListOnlyShown(command, start, context) {
+  if (start > 0 || context.depth > 0 || command.groupDepth > 0 || command.redirectTargets.length > 0) return false;
+  if (!isPowershellValue(command, start, context.dialect) || !command.words.every(isListWord)) return false;
+  let depth = 0;
+  for (let at = command; at; at = at.next) {
+    if (at !== command && !onlyShowsItems(at)) return false;
+    const operators = at.afterOperators || [];
+    operators.forEach(operator => {
+      if (GROUP_OPEN_OPERATORS.has(operator)) depth++;
+      if (GROUP_CLOSE_OPERATORS.has(operator)) depth--;
+    });
+    if (depth === 0 && !pipeFollowsLastClose(operators) && MEMBER_READ_ENDS.has(operators.at(-1))) return true;
+  }
+  return true;
+}
+
+// A word of a PowerShell expression that is only values: a quoted text, a list, a comma, $x or $x[0].
+const isListWord = token => token.quoted || Boolean(token.items) || /^,+$/.test(token.value) || /^\$\w+(?:\[|$)/.test(token.value);
+
+// True for a command of a pipe or its script block that only shows or tests the items: a text or property of the item, an
+// if with such a test, or an ITEM_SHOWERS command with words that read nothing.
+function onlyShowsItems(command) {
+  if (command.redirectTargets.length > 0 || command.afterAmpersand) return false;
+  const statement = command.words.slice(command.words.findIndex(token => token.quoted || !/^(?:if|elseif|else|-not|!)$/i.test(token.value)));
+  const [first, ...rest] = statement;
+  if (!first || /^(?:if|elseif|else|-not|!)$/i.test(first.value)) return true;
+  const showsOnly = token => (token.quoted ? (token.refs || []).every(ref => ref.kind !== 'substitution'
+    || splitCommands(lex(ref.body, 'powershell').tokens, 'powershell').every(onlyShowsItems)) : SHOWN_ITEM_WORD.test(token.value));
+  const isValue = first.quoted || /^\$/.test(first.value);
+  return (isValue ? showsOnly(first) : ITEM_SHOWERS.has(commandName(first.value))) && rest.every(showsOnly);
 }
 
 // [IO.File]::ReadAllText($_) as the first word, which expandCommandWords leaves as written, with its candidate texts.
@@ -8240,8 +8352,7 @@ function analyzeCommandWords(command, runsAsScript, context, depth, dotSources) 
     // fd's names go to a command that reads them (| xargs cat, $(fd ...)): checkSearchRoots keeps home closed then
     context.fdNamesHandedOn = name === 'fd' && Boolean(context.outputHandedOn || SUBSTITUTION_OPENERS.has(command.before)
       || followNamesPipe(command, context).reachesPathUser);
-    // 'a', '.env' | ForEach-Object { ... }: a list reads nothing, the command it feeds does (withFedNames)
-    context.passesNames = command.words[start].quoted && isPowershellValue(command, start, context.dialect);
+    context.passesNames = isListOnlyShown(command, start, context);
     checkCommand(name, args, context, command.words.slice(start + 1), Boolean(command.xargsInputUnknown),
       words.slice(0, start));
     context.passesNames = false;
