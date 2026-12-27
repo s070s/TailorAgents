@@ -228,6 +228,7 @@ export function credentialPathCases(treeDir, scratchRoot) {
     add('Bash', `cat "${forward}"`);
     add('Bash', `cd "${toForwardSlashes(path.dirname(file))}" && cat ${path.basename(file)}`);
     add('PowerShell', `Get-Content '${file}'`);
+    add('PowerShell', `Get-Content (Join-Path '${path.dirname(file)}' '${path.basename(file)}')`);
     // a cd the hook cannot follow to one folder (no &&, a newline, a subshell, pushd, Set-Location) still names it
     const folder = toForwardSlashes(path.dirname(file));
     const base = path.basename(file);
@@ -258,14 +259,23 @@ export function credentialPathCases(treeDir, scratchRoot) {
 }
 
 // A settings file as an agent finds it, with `value` where a token may stand, and the keys the cases name: `plain` holds no
-// secret, `holder` leads to it, `sibling` stands beside it, `line` is the secret's line.
+// secret, `holder` leads to it, `sibling` stands beside it, `line` is the secret's line, `capitals` a pattern that finds
+// this line only while letter case counts.
 const CONFIG_TEXTS = {
   json: value => ({ text: `{\n  "model": "m",\n  "language": "en",\n  "env": {\n    "CI": "true",\n    "DUMMY_API_KEY": "${value}"\n  }\n}\n`,
-    plain: 'language', holder: 'env', sibling: 'env.CI', line: 6 }),
+    plain: 'language', holder: 'env', sibling: 'env.CI', line: 6, capitals: '[^a-z]_[^a-z]' }),
   toml: value => ({ text: `model = "m"\nlanguage = "en"\n\n[mcp_servers.x]\nurl = "https://example.com/mcp"\nhttp_headers = { X-Api-Key = "${value}" }\n`,
-    plain: 'language', holder: 'mcp_servers.x', sibling: 'mcp_servers.x.url', line: 6 }),
+    plain: 'language', holder: 'mcp_servers.x', sibling: 'mcp_servers.x.url', line: 6, capitals: '[^a-z]pi-' }),
 };
-const CONFIG_REFUSAL = 'holds a secret value on line 6';
+// Values that are no secret under a name that looks like one, and like values that are one (on line 1, in TOML on line 2).
+const CONFIG_VALUES = {
+  json: [['{ "env": { "API_KEY_HELPER_TTL_MS": "3600000" } }', 0], ['{ "env": { "DUMMY_API_KEY": "3600000" } }', 2],
+    ['{ "permissions": { "allow": ["Bash(git config --global credential.helper=store)"] } }', 0],
+    ['{ "permissions": { "allow": ["Bash(git config --global credential.username=dummy password=dummy)"] } }', 2]],
+  toml: [['[shell_environment_policy]\nset = { API_KEY_HELPER_TTL_MS = "3600000" }', 0], ['[shell_environment_policy]\nset = { DUMMY_API_KEY = "3600000" }', 2],
+    ['[mcp_servers.x]\nargs = ["-c", "credential.helper=store"]', 0], ['[mcp_servers.x]\nargs = ["-c", "password=dummy"]', 2]],
+};
+const CONFIG_REFUSAL = 'holds a secret value on line';
 
 // Cases for every configsWithSecrets entry of the client in treeDir, in scratch config dirs below `scratchRoot` that this
 // function fills: one file holds a token, one an environment reference only. { shell: [{ name, tool, command, env, expect,
@@ -280,17 +290,24 @@ export function configSecretCases(treeDir, scratchRoot) {
   for (const entry of client.configsWithSecrets || []) {
     const name = entry.replace('<config>/', '');
     const toml = name.endsWith('.toml');
+    CONFIG_VALUES[toml ? 'toml' : 'json'].forEach(([text, expect], index) => {
+      const configDir = path.join(scratchRoot, `value-${index}`);
+      fs.mkdirSync(configDir, { recursive: true });
+      fs.writeFileSync(path.join(configDir, name), `${text}\n`);
+      reads.push({ name: `Read of ${name} with ${JSON.stringify(text)}`, tool: 'Read', input: { file_path: path.join(configDir, name) },
+        env: { [client.configDirEnv]: configDir }, expect, ...(expect === 2 ? { reason: `${CONFIG_REFUSAL} ${toml ? 2 : 1}` } : {}) });
+    });
     for (const [folder, value] of [['filled', 'dummy-value'], ['reference', toml ? '$DUMMY_VALUE' : '{env:DUMMY_VALUE}']]) {
       const configDir = path.join(scratchRoot, folder);
       const file = path.join(configDir, name);
-      const { text, plain, holder, sibling, line } = CONFIG_TEXTS[toml ? 'toml' : 'json'](value);
+      const { text, plain, holder, sibling, line, capitals } = CONFIG_TEXTS[toml ? 'toml' : 'json'](value);
       fs.mkdirSync(configDir, { recursive: true });
       for (const suffix of ['', '.bak-20260101-000000']) fs.writeFileSync(file + suffix, text);
       // the same with Windows line ends
       fs.writeFileSync(`${file}.bak-crlf`, text.replace(/\n/g, '\r\n'));
       const env = { [client.configDirEnv]: configDir };
       const refused = folder === 'filled' ? 2 : 0;
-      const expected = expect => ({ env, expect, ...(expect === 2 ? { reason: CONFIG_REFUSAL } : {}) });
+      const expected = expect => ({ env, expect, ...(expect === 2 ? { reason: `${CONFIG_REFUSAL} ${line}` } : {}) });
       const forward = toForwardSlashes(file);
       const add = (tool, command, expect) => shell.push({ name: `${tool} ${command}`, tool, command, ...expected(expect) });
       const read = (tool, input, expect) => reads.push({ name: `${tool} ${JSON.stringify(input)}`, tool, input, ...expected(expect) });
@@ -309,6 +326,9 @@ export function configSecretCases(treeDir, scratchRoot) {
       read('Grep', { pattern: toml ? '^url' : 'CI', path: file, output_mode: 'content', '-A': 1 }, refused);
       read('Grep', { pattern: 'key.*$', path: `${file}.bak-crlf`, output_mode: 'content', '-i': true }, refused);
       read('Grep', { pattern: '[[:alpha:]]pi.key', path: file, output_mode: 'content', '-i': true }, refused);
+      for (const searched of [file, configDir]) read('Grep', { pattern: capitals, path: searched, output_mode: 'content' }, refused);
+      read('Grep', { pattern: '\\b{start}dummy', path: file, output_mode: 'content', '-i': true }, refused);
+      read('Grep', { pattern: `[^A-Z]${plain.slice(1)}`, path: file, output_mode: 'content' }, 0);
       read('Grep', { pattern: plain, path: configDir, output_mode: 'content' }, 0);
       read('Grep', { pattern: 'api.key', path: configDir, output_mode: 'files_with_matches' }, 0);
       read('Glob', { pattern: '*', path: configDir }, 0);
@@ -350,6 +370,34 @@ export function configSecretCases(treeDir, scratchRoot) {
       for (const command of [`grep -n '${plain}\\|absent' "${forward}"`, `grep -n '\\<${plain}\\>' "${forward}"`, `grep -n -i 'api|key' "${forward}"`,
         `rg -n -F '(' "${forward}"`, `grep -n -i -F 'api.key' "${forward}"`, `rg -n '${plain}.*$' "${forward}.bak-crlf"`,
         `cat -n "${forward}" | rg ${plain}`]) add('Bash', command, 0);
+      // a class that leaves letters out, a word boundary JavaScript lacks, and lines with a number or more from the command before
+      for (const command of [`rg -n '${capitals}' "${forward}"`, `grep -n '${capitals}' "${forward}"`, `cat "${forward}" | rg '${capitals}'`,
+        `rg -i '\\b{start}dummy' "${forward}"`, `cat -n "${forward}" | grep ' ${line}'`, `nl -ba "${forward}" | rg ' ${line}'`,
+        `uniq -c "${forward}" | rg ' 1 '`, `rg --json . "${forward}" | rg match`]) add('Bash', command, refused);
+      for (const command of [`rg -n '[^A-Z]${plain.slice(1)}' "${forward}"`, `grep -n '[^A-Z]${plain.slice(1)}' "${forward}"`,
+        `nl -ba "${forward}" | rg ${plain}`]) add('Bash', command, 0);
+      // the file as a command's input
+      for (const command of [`rg -i api.key < "${forward}"`, `cat "${forward}" | xargs echo`,
+        // PowerShell has no <
+        ...(posix ? [`python3 -m json.tool < "${forward}"`, `python3 -c "import sys; print(sys.stdin.read())" < "${forward}"`, `xargs echo < "${forward}"`,
+          `echo "$(<"${forward}")"`, `x=$(<"${forward}"); echo "$x"`, `mapfile -t lines < "${forward}"; echo "\${lines[@]}"`,
+          `while read -r l; do echo "$l"; done < "${forward}"`] : [])]) add('Bash', command, refused);
+      for (const command of [`rg ${plain} < "${forward}"`, `head -n 3 < "${forward}"`, `sha256sum < "${forward}"`, `cat < "${forward}" | rg ${plain}`]) {
+        add('Bash', command, 0);
+      }
+      // its name handed to a reader
+      for (const command of [`ls "${forward}" | xargs cat`, ...(posix ? [`cat "$(realpath "${forward}")"`, `cat $(ls -t "${forward}" | head -n 1)`] : [])]) {
+        add('Bash', command, refused);
+      }
+      add('Bash', `ls -l "${forward}" | head -n 1`, 0);
+      if (posix) add('Bash', `echo "$(ls -l "${forward}" | head -n 1)"`, 0);
+      for (const command of [`Get-Content (Resolve-Path '${file}')`, `Get-Item '${file}' | Get-Content`, `Get-ChildItem '${file}' | gc -Raw`,
+        `Get-Content (Join-Path '${configDir}' '${name}')`]) add('PowerShell', command, refused);
+      for (const command of [`Get-Item '${file}' | Select-Object Length`, `(Get-Item '${file}').Length`]) add('PowerShell', command, 0);
+      // a begin block before the one that prints the lines; two variables filled at once
+      add('PowerShell', `Get-Content '${file}' | % { $i = 0 } { "$i $_" }`, refused);
+      add('PowerShell', `Get-Content '${file}' -TotalCount 3 | % { $i = 0 } { "$i $_" }`, 0);
+      add('PowerShell', `$a = $b = Get-Content '${file}'; $b`, refused);
       const query = toml ? 'yq -p toml' : 'jq';
       for (const filter of ['.', `.${holder}`, `.${plain}, .`, 'to_entries', `del(.${plain})`, `.${plain} = "x"`, `.${plain} |= "x"`, `. + {${plain}: "x"}`,
         'to_entries[] | .value', 'with_entries(select(.key != "model"))', `select(.${plain})`, 'walk(.)', '..', '.[]', `{a: .${holder}} | .a`,
@@ -362,6 +410,8 @@ export function configSecretCases(treeDir, scratchRoot) {
         add('Bash', `${query} '.${plain} = "x"' "${forward}" > /tmp/${client.tempName}/edited.txt`, 0);
       }
       if (toml) continue;
+      add('Bash', `jq .${plain} < "${forward}"`, 0);
+      add('PowerShell', `Get-Content '${file}' -Raw | ConvertFrom-Json | % { $i = 0 } { $_.${plain} }`, 0);
       add('PowerShell', `(Get-Content '${file}' -Raw | ConvertFrom-Json).${holder}`, refused);
       add('PowerShell', `Get-Content '${file}' -Raw | ConvertFrom-Json`, refused);
       add('PowerShell', `$c = Get-Content '${file}' -Raw | ConvertFrom-Json; $c.${plain}; $c.${holder}`, refused);
@@ -389,6 +439,18 @@ export function configSecretCases(treeDir, scratchRoot) {
         `console.log(Object.keys(${json}.${holder}))`, `const t = require('fs').readFileSync('${forward}', 'utf8'); console.log(JSON.parse(t).${plain})`]) {
         add('Bash', `node -e "${code}"`, 0);
       }
+      // the file loaded as a module, or its path kept in a variable first
+      for (const command of [`node -p "require('${forward}').${holder}"`, `node -p "JSON.stringify(require('${forward}'), null, 2)"`,
+        `node -e "const s = require('${forward}'); console.log(s.${holder})"`, `node -e "import('${forward}', { with: { type: 'json' } }).then(console.log)"`,
+        `node --input-type=module -e "import s from '${forward}' with { type: 'json' }; console.log(s)"`,
+        `node -e "const p = '${forward}'; console.log(require('fs').readFileSync(p, 'utf8'))"`,
+        `python -c "import json; p = '${forward}'; print(json.load(open(p))['${holder}'])"`,
+        `python -c "import os; print(open(os.path.expanduser('${forward}')).read())"`]) add('Bash', command, refused);
+      for (const command of [`node -p "require('${forward}').${plain}"`, `node -e "const { ${plain} } = require('${forward}'); console.log(${plain})"`,
+        `node --input-type=module -e "import s from '${forward}' with { type: 'json' }; console.log(s.${plain})"`,
+        `node -e "const p = '${forward}'; console.log(require('fs').existsSync(p))"`,
+        `python -c "import json; p = '${forward}'; print(json.load(open(p))['${plain}'])"`]) add('Bash', command, 0);
+      add('PowerShell', `node -p "require('${forward}').${holder}"`, refused);
       add('Bash', `python -c "${python}; print(d)"`, refused);
       add('Bash', `python -c "${python}; print(d['${plain}'], list(d.keys()))"`, 0);
     }

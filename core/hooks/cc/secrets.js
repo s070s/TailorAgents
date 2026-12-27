@@ -257,7 +257,8 @@ function secretHint(filePath, directory) {
 // Such a file is JSON (comments allowed) or TOML. What counts as a secret follows sync.ps1 and tools/toml-merge.mjs,
 // which keep the same values out of the set-up repo: the value of a secret-looking name in a map of environment
 // variables or headers, a value that looks like a token wherever it stands, a name=value pair or a flag with a secret
-// name in a command. Not counted: a reference ({env:NAME}, $NAME, <placeholder>), a number or switch, a path.
+// name in a command. Not counted: a reference ({env:NAME}, $NAME, <placeholder>), a number or switch, a path, the name of
+// a program that keeps the secret (credential.helper=store).
 
 // The copies the installer and hand edits leave beside a file: settings.json.bak-20260101-120000, config.toml.bak
 const BACKUP_SUFFIX = /\.bak(?:[-.][^\\/]*)?$/i;
@@ -287,6 +288,9 @@ const FLAG_ITEM = /^-{1,2}([A-Za-z0-9_.-]+)$/;
 const SWITCH_FLAG = /^(?:no|use|enable|disable|with|without|skip)-/i;
 const PLAIN_VALUE = /^(?:\d{1,6}|true|false|on|off|yes|no|none|null|allow|ask|deny)$/i;
 const PATH_VALUE = /^(?:[A-Za-z]:|~|\.{1,2})[\\/]/;
+// a time or a limit, whose value may be a long number (API_KEY_HELPER_TTL_MS)
+const MEASURE_NAME = /_(?:MS|SECS?|SECONDS|MINUTES|HOURS|DAYS|TTL|TIMEOUT|LIMIT|SIZE|COUNT)$/i;
+const HELPER_NAME = /(?:^|\.)helper$/i;
 // One token of the text: space, a comment, a string, a separator or a bare word.
 const JSON_TOKEN = /\s+|\/\/[^\n]*|\/\*[\s\S]*?(?:\*\/|$)|"(?:[^"\\]|\\[\s\S])*"|[{}[\]:,]|[^\s{}[\]:,"/]+|[\s\S]/g;
 const TOML_TOKEN = /\n|[^\S\n]+|#[^\n]*|\"{3}[\s\S]*?\"{3}|'{3}[\s\S]*?'{3}|"(?:[^"\\\n]|\\.)*"|'[^'\n]*'|[{}[\]=,.]|[^\s{}[\]=,."'#]+|[\s\S]/g;
@@ -356,7 +360,9 @@ function isFilledValue(value) {
   return /[A-Za-z0-9]/.test(rest) && !PLAIN_VALUE.test(rest) && !PATH_VALUE.test(rest);
 }
 
-const isSecretArgument = (name, value) => SECRET_KEY_NAME.test(name) && !SWITCH_FLAG.test(name) && isFilledValue(value);
+const isMeasure = (name, value) => MEASURE_NAME.test(name) && /^\d+$/.test(value);
+const isSecretArgument = (name, value) => SECRET_KEY_NAME.test(name) && !SWITCH_FLAG.test(name) && !HELPER_NAME.test(name)
+  && !isMeasure(name, value) && isFilledValue(value);
 
 // True when one of configStrings' texts holds a secret.
 function holdsSecret({ keys, value, previous }) {
@@ -367,7 +373,7 @@ function holdsSecret({ keys, value, previous }) {
   if (flag && !text.startsWith('-') && isSecretArgument(flag[1], text)) return true;
   const name = keys[keys.length - 1] || '';
   const map = keys[keys.length - 2] || '';
-  if (NAMES_VARIABLES.test(name) || NAMES_VARIABLES.test(map) || !isFilledValue(text)) return false;
+  if (NAMES_VARIABLES.test(name) || NAMES_VARIABLES.test(map) || isMeasure(name, text) || !isFilledValue(text)) return false;
   if (SECRET_VALUE_KEY.test(name)) return true;
   return (VALUE_MAP.test(map) || ENVIRONMENT_NAME.test(name)) && (SECRET_KEY_NAME.test(name) || LONG_WORD.test(text));
 }
@@ -446,10 +452,11 @@ function basicStep(step, before, after) {
   return isText ? `\\${step}` : step;
 }
 
-// A search pattern as a JavaScript expression, letter case ignored (the stricter side); null when JavaScript would read
-// it differently from the tool, so it may match any line. `syntax`: 'rg' (and grep -P), 'basic', 'extended' or 'fixed'.
-function searchExpression(pattern, syntax) {
-  if (syntax === 'fixed') return new RegExp(pattern.replace(ESCAPED, '\\$&'), 'i');
+// A search pattern as JavaScript expressions, one that ignores letter case and one that does not: the tool may do either,
+// and each matches lines the other leaves out (KEY, [^a-z]). Null when JavaScript would read the pattern differently from
+// the tool, so it may match any line. `syntax`: 'rg' (and grep -P), 'basic', 'extended' or 'fixed'.
+function searchExpressions(pattern, syntax) {
+  if (syntax === 'fixed') return [new RegExp(pattern.replace(ESCAPED, '\\$&'), 'i')];
   const isGrep = syntax !== 'rg';
   const steps = (isGrep ? pattern : pattern.replace(/^\(\?[imsu]+\)/, '')).match(PATTERN_STEP) || [];
   const read = steps.map((step, index) => {
@@ -459,24 +466,27 @@ function searchExpression(pattern, syntax) {
     return syntax === 'basic' ? basicStep(step, steps[index - 1], steps[index + 1]) : step;
   });
   const source = read.join('');
+  // rg's \b{start} is a word boundary, JavaScript's the text {start} after one
+  if (read.some((step, index) => /^\\[bB]$/.test(step) && read[index + 1] === '{')) return null;
   if (read.includes(null) || /\{,/.test(source) || (isGrep ? /\(\?/ : /\(\?(?!:|=|!|<[=!])/).test(source)) return null;
   try {
-    return new RegExp(source, 'i');
+    return [new RegExp(source, 'i'), new RegExp(source)];
   } catch {
     return null;
   }
 }
 
-// A line as a command before the search may have printed it: behind its number or its file's name, or formatted anew.
+// A line as a command before the search may have printed it: behind its number (in a column of six, as cat -n and nl write
+// it) or its file's name, or formatted anew.
 const printedForms = (line, number, file) => [`${foreign.comparable(file)}:${number}:${line}`, `${file}-${number}-${line}`,
-  `${number}\t${line}`, line.replace(/"\s*:\s*/g, '": ')];
+  `${String(number).padStart(6)}\t${line}`, line.replace(/"\s*:\s*/g, '": ')];
 
 // isShown for a search: a line that holds the secret, or one within `context` lines of it, matches one of the patterns.
 // `printed`: the text comes from a command that may have changed the lines (see printedForms), so an anchored pattern may
 // match any of them.
 function matchesShown(patterns, { context = 0, syntax = 'rg', printed = false } = {}) {
   const single = patterns.flatMap(pattern => pattern.split('\n'));
-  const expressions = single.map(pattern => searchExpression(pattern, syntax));
+  const expressions = single.flatMap(pattern => searchExpressions(pattern, syntax));
   if (expressions.includes(null) || (printed && syntax !== 'fixed' && single.some(pattern => /[\^$]/.test(pattern)))) return () => true;
   return (secret, { file, lines }) => {
     const first = Math.max(0, secret.firstLine - 1 - context);
