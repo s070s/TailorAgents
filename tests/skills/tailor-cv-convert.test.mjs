@@ -157,7 +157,36 @@ test('Word past -TimeoutSeconds exits 1 with a message and leaves no Word or PDF
   assert.equal(run.status, 1, run.stderr);
   assert.match(run.stderr, /Microsoft Word did not finish within 1 s and was stopped/);
   assert.deepEqual(processIds('WINWORD').filter(id => !wordIdsBefore.includes(id)), [], 'a Word started by the script is still running');
+  // with another Word open the helper is left alone (the next test)
+  if (wordIdsBefore.length > 0 || processIds('WINWORD').length > 0) return;
   assert.deepEqual(processIds('PDFREFLOW').filter(id => !reflowIdsBefore.includes(id)), [], 'a PDF reflow helper started by the script is still running');
+});
+
+// The time limit's own command, run with stand-ins for the process commands: Word 11 is the script's, helpers 21 and 22
+// started before and after it.
+test('the time limit stops the PDF reflow helpers started since its Word only when no other Word is running', t => {
+  const run = spawnSync('pwsh', ['-NoProfile', '-NonInteractive', '-Command', [
+    "$ErrorActionPreference = 'Stop'", 'Set-StrictMode -Version 3.0',
+    '$tree = [Management.Automation.Language.Parser]::ParseFile($env:CONVERT_SCRIPT, [ref]$null, [ref]$null)',
+    "$limit = $tree.Find({ param($node) $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Register-WordTimeLimit' }, $true)",
+    ". ([scriptblock]::Create($limit.Extent.Text.Replace('[Diagnostics.Process]', '[object]')))",
+    'function Start-Process { param($FilePath, $ArgumentList, $WindowStyle, [switch] $PassThru) $ArgumentList[-1] }',
+    'function Start-Sleep { }',
+    'function Get-Process { param($Name, $Id, $ErrorAction) $script:running | Where-Object { if ($Id) { $_.Id -eq $Id } else { $_.Name -eq $Name } } }',
+    'function Stop-Process { param([Parameter(ValueFromPipelineByPropertyName)] $Id, [switch] $Force) process { $script:stopped += $Id } }',
+    'function New-StandIn($Name, $Id, $Ticks) { [pscustomobject]@{ Name = $Name; Id = $Id; StartTime = [datetime]::new($Ticks) } }',
+    "$word = New-StandIn 'WINWORD' 11 500",
+    '$command = Register-WordTimeLimit $word 1',
+    "foreach ($others in @(), @(New-StandIn 'WINWORD' 12 400)) {",
+    "  $running = @($word) + $others + @((New-StandIn 'PDFREFLOW' 21 400), (New-StandIn 'PDFREFLOW' 22 600))",
+    '  $stopped = @()',
+    '  . ([scriptblock]::Create($command))',
+    '  "other Words $($others.Count): stopped $($stopped -join \',\')"',
+    '}'].join('\n')], { encoding: 'utf8', timeout: RUN_TIMEOUT_MS, env: { ...process.env, CONVERT_SCRIPT: CONVERT } });
+  if (run.error?.code === 'ENOENT') return t.skip('pwsh is not installed');
+  assert.equal(run.status, 0, run.stderr);
+  assert.match(run.stdout, /^other Words 0: stopped 11,22\s*$/m);
+  assert.match(run.stdout, /^other Words 1: stopped 11\s*$/m);
 });
 
 test('.docx -> .pdf with LibreOffice', t => {
