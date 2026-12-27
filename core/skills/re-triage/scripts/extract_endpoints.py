@@ -222,7 +222,8 @@ class Results:
 def scan_text(text: str, rel: str, is_code: bool, res: Results, keep_noise: bool, offsets: list | None = None) -> None:
     """offsets: for a binary's printable runs (one per line), the file offset of each run, used instead of the line number."""
     pending_smali = None
-    for lineno, line in enumerate(text.splitlines(), 1):
+    # only at a line feed, as rg and editors count: splitlines() also ends a line at a form feed or U+2028
+    for lineno, line in enumerate(text.split("\n"), 1):
         line = ESCAPED_SLASH_RE.sub("/", line)
         loc = "%s:%d" % (rel, lineno) if offsets is None else "%s@%#x" % (rel, offsets[lineno - 1])
         # smali Retrofit annotations span lines: the annotation type, then `value = "..."`
@@ -412,6 +413,8 @@ def main(argv=None) -> int:
         if text is None and b"\0" in data[:BINARY_PEEK_BYTES]:
             binary_files += 1
             runs = printable_runs(data)
+            if not runs:
+                continue
             scan_text("\n".join(run for _, run in runs), rel, False, res, args.keep_noise, [offset for offset, _ in runs])
             continue
         if text is None:

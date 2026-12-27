@@ -1760,3 +1760,21 @@ test('extract_endpoints.py names what it cannot read and exits 2 when that is th
     fs.rmSync(directory, { recursive: true, force: true });
   }
 });
+
+test('extract_endpoints.py counts lines as editors and rg do, only at a line feed (R4-SKREA1-09)', { skip: SKIP_REASON }, () => {
+  const directory = makeTempDir();
+  try {
+    const script = path.join(TRIAGE_SCRIPTS, 'extract_endpoints.py');
+    writeFile(directory, 'lines.js', 'a = 1;\f\r\nb = "x\u2028y\u0085z";\r\nc = "https://api.example.io/v1/items";\r\nd = "api.example.net"\r\n');
+    const { findings } = runJson(script, [directory]).data;
+    assert.deepEqual(findings.url, { 'https://api.example.io/v1/items': ['lines.js:3'] });
+    assert.deepEqual(findings.host['api.example.net'], ['lines.js:4']);
+    // a binary without any printable run, and an empty file
+    const silent = runJson(script, [writeFile(directory, 'silent.bin', Buffer.alloc(64))]);
+    assert.equal(silent.code, 0, silent.stdout);
+    assert.equal(silent.data.binary_files_scanned_as_strings, 1);
+    assert.equal(runJson(script, [writeFile(directory, 'empty.txt', '')]).code, 0);
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});
