@@ -8841,6 +8841,7 @@ function dotNetWriteTarget(command, start, context) {
 function analyzeCommand(command, runsAsScript, context, depth, dotSources = 0) {
   const powershell = context.dialect === 'powershell';
   const written = powershell ? withGluedAssignmentSplit(command) : command;
+  const waitedBefore = context.sleepSeconds || 0;
   analyzeCommandWords(written, runsAsScript, context, depth, dotSources);
   const grouped = powershell ? withGroupArguments(written) : written;
   if (grouped !== written) analyzeCommandWords(grouped, runsAsScript, context, depth, dotSources);
@@ -8863,7 +8864,15 @@ function analyzeCommand(command, runsAsScript, context, depth, dotSources = 0) {
     readAlso(whole);
     context.sleepSeconds = sleepSeconds;
   }
-  commandsInArguments(written, context.dialect).forEach(readAlso);
+  // the command as written counted the waits its shell text holds (docker exec $(x) bash -c "sleep 20"): the longest
+  // reading counts, not the sum of the readings
+  let longest = context.sleepSeconds || 0;
+  for (const reading of commandsInArguments(written, context.dialect)) {
+    context.sleepSeconds = waitedBefore;
+    readAlso(reading);
+    longest = Math.max(longest, context.sleepSeconds);
+  }
+  context.sleepSeconds = longest;
 }
 
 // flock $(x) git stash, docker exec $(docker ps -q) rm -rf /x: a program may run the words after a $( ) of its arguments
