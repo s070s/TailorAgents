@@ -384,6 +384,17 @@ test('exportManagedBlock leaves out a webhook address, whose path is the secret,
   for (const line of plainLines) assert.ok(result.text.includes(line), line);
 });
 
+test('exportManagedBlock names the keys in which the export differs from the repo file, never their values', () => {
+  const repo = '[agents.searcher]\ndescription = "pulled"\nmodel = "m"\n\n[shell_environment_policy]\nset = { CI = "true", PAGER = "cat" }\n\n[sandbox_workspace_write]\nwritable_roots = ["a"]\n';
+  const pc = '[agents.searcher]\ndescription = "old"\nextra = 1\n\n[shell_environment_policy]\nset = { CI = "secret-value", PAGER = "cat" }\n\n[sandbox_workspace_write]\nwritable_roots = ["a", "b"]\n';
+  const spec = { paths: [], secrets: REAL_SECRETS };
+  assert.deepEqual(exportManagedBlock(mergeManagedBlock('', pc).text, repo, spec).differingKeys, [
+    'agents.searcher.description', 'agents.searcher.model (only in the repo)', 'agents.searcher.extra (only on this PC)',
+    'shell_environment_policy.set.CI', 'sandbox_workspace_write.writable_roots',
+  ]);
+  assert.deepEqual(exportManagedBlock(mergeManagedBlock('', repo).text, `# layout only\n${repo}`, spec).differingKeys, []);
+});
+
 test('exportManagedBlock keeps an argument list whose secret-named flag only holds a reference or is an on/off switch', () => {
   const template = '[mcp_servers.ctx]\ncommand = "npx"\n';
   const liveBlock = '[mcp_servers.ctx]\ncommand = "npx"\nargs = ["mcp-remote", "https://x", "--header", "Authorization: Bearer {env:TOKEN}"]\n\n'

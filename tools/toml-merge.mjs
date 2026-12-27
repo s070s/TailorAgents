@@ -10,7 +10,8 @@
 //   node tools/toml-merge.mjs merge <live config.toml> <block template> [--omit <table key>]...
 //       -> { state: created|merged|unchanged|refused, text, notes[], kept[] }; the file is not written
 //   node tools/toml-merge.mjs export <live config.toml> <repo template> <spec.json>
-//       -> { text, secretPaths[], notes[] }: the repo template with the live managed block's tables (sync.ps1)
+//       -> { text, secretPaths[], differingKeys[], notes[] }: the repo template with the live managed block's tables
+//          (sync.ps1)
 //   node tools/toml-merge.mjs remove <live config.toml> [<block template>] [--remove-changed] [--keep <root>]...
 //       -> { state: removed|unchanged|refused, text, notes[], kept[] }: the managed block taken out (uninstall.ps1);
 //          with the template, repo values the PC changed stay and are named in kept, unless --remove-changed; the
@@ -1074,6 +1075,18 @@ function portableSection(section, spec, secretPaths, templateSection) {
   return text;
 }
 
+// The dotted names of the keys in which the repo file and the export differ (a list counts as one value), for the message
+// of sync.ps1; names only, because a value can be a secret. sync.ps1 Get-DifferingKey does the same for JSON.
+function differingKeys(repo, exported, path = []) {
+  return [...new Set([...Object.keys(repo), ...Object.keys(exported)])].flatMap(key => {
+    const name = [...path, key];
+    if (!hasKey(exported, key)) return [`${name.join('.')} (only in the repo)`];
+    if (!hasKey(repo, key)) return [`${name.join('.')} (only on this PC)`];
+    if (isTable(repo[key]) && isTable(exported[key])) return differingKeys(repo[key], exported[key], name);
+    return isDeepStrictEqual(repo[key], exported[key]) ? [] : [name.join('.')];
+  });
+}
+
 // spec: { paths: [[pc path, token]], secrets: { namePattern, valuePatterns[], longWordPattern? } }; a pattern is a
 // regular expression text or { source, flags }.
 export function exportManagedBlock(rawLive, rawTemplate, spec) {
@@ -1081,7 +1094,7 @@ export function exportManagedBlock(rawLive, rawTemplate, spec) {
   const template = rawTemplate.replace(/\r\n/g, '\n');
   const parsed = parseToml(live);
   const block = findBlock(parsed.statements);
-  if (!block) return { text: null, secretPaths: [], notes: ['config.toml has no managed block (install.ps1 has not run here)'] };
+  if (!block) return { text: null, secretPaths: [], differingKeys: [], notes: ['config.toml has no managed block (install.ps1 has not run here)'] };
   const ownedIds = new Set(block.owned.map(keyId));
   const liveSections = sections(live, parsed.statements, block.bodyStart, block.bodyEnd).slice(1).filter(section => ownedIds.has(keyId(section.key)));
   const templateParsed = parseToml(template);
@@ -1096,8 +1109,7 @@ export function exportManagedBlock(rawLive, rawTemplate, spec) {
   for (const section of liveById.values()) pieces.push(portableSection(section, spec, secretPaths));
   const body = pieces.map(ensureNewline).join('');
   const text = ensureNewline(`${templatePreamble.text}${body}`.replace(/\n+$/, '\n'));
-  parseToml(text);
-  return { text, secretPaths, notes: [] };
+  return { text, secretPaths, differingKeys: differingKeys(templateParsed.data, parseToml(text).data), notes: [] };
 }
 
 // --- command line

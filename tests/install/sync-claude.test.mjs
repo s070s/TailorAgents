@@ -308,6 +308,32 @@ test('sync claude: refuses a repo file changed since this PC last synced it, eve
   assert.equal(readJson(repoPath).env.CI, 'false');
 });
 
+// Each way out drops one side: install.ps1 this PC's changes of the repo's keys, -Force the pulled ones.
+test('sync claude: the refusal names the keys that differ (never their values) and what install and -Force each drop', { skip: noPwsh }, () => {
+  const scratch = newCase();
+  const base = { effortLevel: 'medium', env: { CI: 'true', PAGER: 'cat' }, permissions: { allow: ['Read(a)'] } };
+  writeLiveSettings(scratch, base);
+  assert.equal(runSync(scratch).status, 0);
+  const pulled = { ...base, env: { CI: 'pulled-value', PAGER: 'cat', NEW: '1' } };
+  writeJson(path.join(scratch.repoFiles, 'settings.json'), pulled);
+  writeLiveSettings(scratch, { ...base, effortLevel: 'own-value', permissions: { allow: ['Read(a)', 'Read(b)'] } });
+  const refused = runSync(scratch);
+  assert.notEqual(refused.status, 0, refused.output);
+  const line = /^differs: settings\.json: (.*)$/m.exec(refused.output.replace(/\r/g, ''));
+  assert.ok(line, refused.output);
+  assert.deepEqual(line[1].split(', ').sort(), ['effortLevel', 'env.CI', 'env.NEW (only in the repo)', 'permissions.allow']);
+  assert.doesNotMatch(refused.output, /own-value|pulled-value|Read\(b\)/);
+  // pwsh wraps a long error message onto lines that start with "|"
+  const flat = refused.output.replace(/\r?\n[\s|]*/g, ' ');
+  assert.match(flat, /install\.ps1 -Clients claude first: it puts the repo's values back over this PC's changes of those keys/);
+  assert.match(flat, /-Force, which drops the repo's changes/);
+  assert.deepEqual(readJson(path.join(scratch.repoFiles, 'settings.json')), pulled);
+  // a repo copy that differs in its layout only names no key
+  writeLiveSettings(scratch, pulled);
+  fs.writeFileSync(path.join(scratch.repoFiles, 'settings.json'), JSON.stringify(pulled));
+  assert.match(runSync(scratch, ['-DryRun']).output, /^differs: settings\.json: no key, only the layout\r?$/m);
+});
+
 test('sync claude: leaves a marketplace whose address holds a token out of plugins.json and names it in settings.meta.json', { skip: noPwsh }, () => {
   const scratch = newCase();
   const token = `ghp${'_'}${'g'.repeat(36)}`;

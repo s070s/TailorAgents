@@ -28,7 +28,7 @@ function Get-CodexPathToken {
     return , $pairs
 }
 
-# The config.toml text sync writes and the dotted paths it left out; $null without a live file or managed block.
+# The config.toml text sync writes, the dotted paths it left out and the keys that differ from the repo copy; $null without a live file or managed block.
 function Get-PortableCodexConfig {
     if (-not (Test-Path -LiteralPath $LiveCodexConfigPath)) { return $null }
     if (-not (Get-Command node -ErrorAction SilentlyContinue)) { throw 'sync.ps1 -Client codex needs node on PATH (config.toml is read by tools/toml-merge.mjs)' }
@@ -50,7 +50,7 @@ function Get-PortableCodexConfig {
         throw "sync.ps1 -Client codex: $failure"
     }
     $result = $outputText | ConvertFrom-Json -AsHashtable
-    return [ordered]@{ text = $result['text']; secretPaths = @(@($result['secretPaths']) | Where-Object { $_ } | Sort-Object -Unique) }
+    return [ordered]@{ text = $result['text']; secretPaths = @(@($result['secretPaths']) | Where-Object { $_ } | Sort-Object -Unique); differingKeys = @(@($result['differingKeys']) | Where-Object { $_ }) }
 }
 
 function Get-ClientExport {
@@ -63,7 +63,7 @@ function Get-ClientExport {
         ConvertTo-ExportRecord 'config.toml' $null @() $false 'absent: config.toml or its tailor-agents block'
         return
     }
-    ConvertTo-ExportRecord 'config.toml' $config.text @($LiveCodexConfigPath) $true "config.toml exported ($($config.secretPaths.Count) secret value(s) left out)"
+    ConvertTo-ExportRecord 'config.toml' $config.text @($LiveCodexConfigPath) $true "config.toml exported ($($config.secretPaths.Count) secret value(s) left out)" $config.differingKeys
     $meta = [ordered]@{
         secretConfigKeys = @($config.secretPaths)
         tokens           = [ordered]@{ $ForwardToken = 'config dir with forward slashes'; $CodexTempToken = 'the client temp folder with forward slashes'; $HomeForwardToken = 'home dir with forward slashes' }

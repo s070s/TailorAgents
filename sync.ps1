@@ -12,7 +12,9 @@ No secret reaches the repo: values whose name or value looks secret are left out
 .meta.json file), per-PC keys are left out, and this PC's config-dir path is replaced by the tokens <CFG> and <CFGW>,
 and its home dir by <HOME> and <HOMEW> (Codex: <CFG>, <TEMP> and <HOME>).
 A repo file that changed since this PC last installed or synced it (a pull install.ps1 has not applied yet) stops the
-sync unless -Force; what this PC last installed or synced is recorded in %LOCALAPPDATA%\TailorAgents\sync-state.json.
+sync unless -Force, and the keys that differ are listed: installing first puts the repo's values back over this PC's
+changes of those keys, -Force drops the repo's changes. What this PC last installed or synced is recorded in
+%LOCALAPPDATA%\TailorAgents\sync-state.json.
 .EXAMPLE
 pwsh -NoProfile -NonInteractive -File .\sync.ps1 -Client claude -DryRun
 #>
@@ -486,8 +488,35 @@ function Test-RepoAheadExport($Export, $SyncState) {
 
 # One file sync writes: its name under clients/<client>/files, the text ($null = absent on this PC, nothing written),
 # the live files it is rebuilt from, whether a newer repo copy stops the sync, and the line printed after writing it.
-function ConvertTo-ExportRecord([string]$Name, $Text, [string[]]$LivePaths, [bool]$CheckAhead, [string]$Summary) {
-    return [ordered]@{ name = $Name; text = $Text; livePaths = @($LivePaths); checkAhead = $CheckAhead; summary = $Summary }
+# $DifferingKeys: the keys that differ from the repo copy, for a file that is not JSON (Get-ExportDifference).
+function ConvertTo-ExportRecord([string]$Name, $Text, [string[]]$LivePaths, [bool]$CheckAhead, [string]$Summary, $DifferingKeys = $null) {
+    return [ordered]@{ name = $Name; text = $Text; livePaths = @($LivePaths); checkAhead = $CheckAhead; summary = $Summary; differingKeys = $DifferingKeys }
+}
+
+# The dotted names of the keys in which two parsed JSON objects differ (a list counts as one value); names only, because
+# a value can be a secret.
+function Get-DifferingKey($RepoNode, $PcNode, [string]$Path = '') {
+    foreach ($key in @(@($RepoNode.Keys) + @($PcNode.Keys) | Select-Object -Unique)) {
+        $name = "$Path.$key".TrimStart('.')
+        if (-not $PcNode.Contains($key)) { "$name (only in the repo)" }
+        elseif (-not $RepoNode.Contains($key)) { "$name (only on this PC)" }
+        elseif ($RepoNode[$key] -is [System.Collections.IDictionary] -and $PcNode[$key] -is [System.Collections.IDictionary]) { Get-DifferingKey $RepoNode[$key] $PcNode[$key] $name }
+        elseif (-not (Test-SameJson $RepoNode[$key] $PcNode[$key])) { $name }
+    }
+}
+
+# What differs between the repo copy of an export and what sync would write, as one line of key names.
+function Get-ExportDifference($Export) {
+    $keys = $Export.differingKeys
+    if ($null -eq $keys) {
+        try {
+            $repoDocument = (Read-RepoLayout $Export.name).document
+            $keys = @(Get-DifferingKey $repoDocument (Read-LayoutJson -Text $Export.text -Label $Export.name).document)
+        }
+        catch { return 'the repo file could not be read as JSON' }
+    }
+    if (@($keys).Count -eq 0) { return 'no key, only the layout' }
+    return @($keys) -join ', '
 }
 
 # With AGENTS_INSTALL_TEST=1 (set by every test) the real config dir is never read and this repo is written only in
@@ -513,9 +542,12 @@ finally {
     if ((Test-Path -LiteralPath $stagingParent) -and -not (Get-ChildItem -LiteralPath $stagingParent -Force)) { Remove-Item -LiteralPath $stagingParent -Force -ErrorAction SilentlyContinue }
 }
 $syncState = Read-SyncState
-$repoAhead = @($exports | Where-Object { Test-RepoAheadExport $_ $syncState } | ForEach-Object { $_.name })
+$repoAhead = @($exports | Where-Object { Test-RepoAheadExport $_ $syncState })
 if ($repoAhead.Count -gt 0) {
-    $message = "$($repoAhead.Count) repo file(s) changed in the repo since this PC last installed or synced them; run install.ps1 -Clients $Client first, or -Force to overwrite: $($repoAhead -join ', ')"
+    foreach ($export in $repoAhead) { Write-Output "differs: $($export.name): $(Get-ExportDifference $export)" }
+    $message = "$($repoAhead.Count) repo file(s) changed in the repo since this PC last installed or synced them (the `"differs:`" lines above name the keys). " +
+        "To take the repo's changes, run install.ps1 -Clients $Client first: it puts the repo's values back over this PC's changes of those keys, so note yours and set them again before the next sync. " +
+        "To keep this PC's values, pass -Force, which drops the repo's changes. Files it would overwrite: $(@($repoAhead | ForEach-Object { $_.name }) -join ', ')"
     if (-not $Force -and -not $DryRun) { throw $message }
     Write-Warning $message
 }

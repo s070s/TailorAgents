@@ -282,7 +282,7 @@ pwsh -NoProfile -File .\sync.ps1 -Client claude -DryRun
 ```powershell
 pwsh -NoProfile -File .\sync.ps1 -Client claude
 ```
-Copies the live native config (Claude `settings.json`, `plugins.json`; OpenCode `opencode.json`, `env.json`; Copilot `settings.json`, `mcp-config.json`; Codex the managed `config.toml` block) back into `clients/<client>/files/`, so `git diff` shows what changed. Secrets (token-like values and webhook addresses anywhere in the file, and the value after a secret-named argument such as `--api-key`) and per-PC keys are left out; install keeps the PC's own values for them and lists the ones a PC lacks. Skills, hooks, scripts and rules are never synced back: edit them in the repo. If the repo file changed since this PC last installed or synced it (you pulled but did not install yet), the sync stops: run `install.ps1` first, or pass `-Force` to overwrite. What this PC last installed or synced is recorded in `%LOCALAPPDATA%\TailorAgents\sync-state.json`.
+Copies the live native config (Claude `settings.json`, `plugins.json`; OpenCode `opencode.json`, `env.json`; Copilot `settings.json`, `mcp-config.json`; Codex the managed `config.toml` block) back into `clients/<client>/files/`, so `git diff` shows what changed. Secrets (token-like values and webhook addresses anywhere in the file, and the value after a secret-named argument such as `--api-key`) and per-PC keys are left out; install keeps the PC's own values for them and lists the ones a PC lacks. Skills, hooks, scripts and rules are never synced back: edit them in the repo. If the repo file changed since this PC last installed or synced it (you pulled but did not install yet), the sync stops and lists the keys that differ (names only). Each way on drops one side: `install.ps1` first takes the repo's changes, but puts the repo's values back over this PC's changes of those keys, so note yours and set them again before the next sync; `-Force` keeps this PC's values and drops the repo's changes. What this PC last installed or synced is recorded in `%LOCALAPPDATA%\TailorAgents\sync-state.json`.
 
 ## 7. Steps only you can do
 
@@ -310,5 +310,5 @@ Copies the live native config (Claude `settings.json`, `plugins.json`; OpenCode 
 | A tool "stayed" with a reason | Something still needs it (the reason names what); remove that first or keep it |
 | `heavy.mjs` exits 75 | No free heavy-job slot in time: wait for the other build or test run to finish |
 | The agent says a guard refused a command | The guard hooks block risky commands; the message names the allowed alternative |
-| `sync.ps1` stops: repo file changed | Run `install.ps1` first, or `sync.ps1 -Force` to overwrite the repo file |
+| `sync.ps1` stops: repo file changed | Its `differs:` lines name the keys. Note this PC's own changes of them, run `install.ps1` (it puts the repo's values back), set yours again and sync; or `sync.ps1 -Force`, which drops the repo's changes |
 | Codex: no guard runs | Run `/hooks` in `codex` once and approve |
