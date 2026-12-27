@@ -47,17 +47,52 @@ function budgetKey(argv) {
   return [path.basename(argv[1] || ''), ...modes].join(' ');
 }
 
+const EMPTY_INPUT = 'the hook input is empty';
+// A non-blocking stdin with nothing in it yet (EAGAIN) is read again for this long after its last bytes.
+const INPUT_WAIT_MS = 2000;
+const INPUT_RETRY_MS = 10;
+const INPUT_CHUNK_BYTES = 64 * 1024;
+
+// All of stdin as text; throws the read error.
+function readStdin() {
+  const chunks = [];
+  const chunk = Buffer.alloc(INPUT_CHUNK_BYTES);
+  let lastReadMs = Date.now();
+  for (;;) {
+    try {
+      const count = fs.readSync(0, chunk, 0, chunk.length, null);
+      if (count === 0) break;
+      chunks.push(Buffer.from(chunk.subarray(0, count)));
+      lastReadMs = Date.now();
+    } catch (error) {
+      if (error.code === 'EOF') break; // how Windows may report the end of a pipe
+      if (error.code !== 'EAGAIN' || Date.now() - lastReadMs >= INPUT_WAIT_MS) throw error;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(Int32Array.BYTES_PER_ELEMENT)), 0, 0, INPUT_RETRY_MS);
+    }
+  }
+  return Buffer.concat(chunks).toString('utf8');
+}
+
+// The hook's input as { input, problem }: problem says why there is no input to check, else null. A hook that guards
+// nothing goes on with the empty input {}; input is null for text that is no JSON, which no hook goes on with.
 function readInput() {
-  let text = '';
+  let text;
   try {
-    text = fs.readFileSync(0, 'utf8');
-  } catch {
-    text = '';
+    text = readStdin();
+  } catch (error) {
+    return { input: {}, problem: `the hook input could not be read (${error.code || error.message})` };
   }
   if (text.charCodeAt(0) === 0xfeff) text = text.slice(1);
-  if (text.trim() === '') return {};
-  const parsed = JSON.parse(text);
-  return parsed && typeof parsed === 'object' ? parsed : {};
+  if (text.trim() === '') return { input: {}, problem: EMPTY_INPUT };
+  let parsed;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    // the parser's message quotes the input, which may hold a secret
+    return { input: null, problem: 'the hook input is not valid JSON' };
+  }
+  const isPayload = parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed);
+  return isPayload ? { input: parsed, problem: null } : { input: {}, problem: 'the hook input is no JSON object' };
 }
 
 // Optional fields are null when absent, never undefined.
@@ -407,9 +442,11 @@ function findGitBash() {
   return [besideGit, defaultPath].find(candidate => candidate && fs.existsSync(candidate)) || null;
 }
 
-// A module that cannot be found or parsed: the install is partial, and rephrasing the command cannot help.
+// A module that cannot be found or parsed: the install is partial, and rephrasing the command cannot help. The stack of
+// a module's syntax error starts with the module's path, that of a text parsed at run time (JSON, a pattern) does not.
 function isBrokenInstall(error) {
-  return Boolean(error) && (error.code === 'MODULE_NOT_FOUND' || error instanceof SyntaxError);
+  return Boolean(error) && (error.code === 'MODULE_NOT_FOUND'
+    || (error instanceof SyntaxError && !String(error.stack).startsWith('SyntaxError')));
 }
 
 // The note on busy orphaned processes for the session-start line (sweep.js) and the prompt note
@@ -422,13 +459,17 @@ function formatBusyReports(reports) {
 }
 
 // Runs a hook body; any error is logged. The hook then exits 0 (fail open), or, with `failClosed` (the guards that
-// refuse a call), refuses with exit 2 so that a crash never lets the call through.
+// refuse a call), refuses with exit 2 so that neither a crash nor an input it cannot read lets the call through.
 function main(hookName, handler, options = {}) {
   try {
     const budgetMs = HOOK_TIME_BUDGETS_MS[budgetKey(process.argv)];
     if (budgetMs) startTimeBudget(budgetMs);
     limitToAdapterDeadline();
-    handler(readInput());
+    const { input, problem } = readInput();
+    // the sweep starts without input (stdin ignored), so an empty one is no line in the log of a hook that goes on
+    if (problem && (options.failClosed || problem !== EMPTY_INPUT)) log(hookName, problem);
+    if (problem && options.failClosed) block(hookName, `${problem}, so the guard refuses this to stay safe`, 'repeat the call');
+    if (input) handler(input);
     process.exit(0);
   } catch (error) {
     log(hookName, `error: ${error && error.stack ? error.stack.split('\n').slice(0, 2).join(' | ') : error}`);

@@ -57,7 +57,7 @@ describeEachClient(ALL_CLIENTS, target => {
       `const paths = require(${JSON.stringify(path.join(path.dirname(LIB), 'paths.js'))});`,
       body,
     ].join('\n');
-    return spawnSync(process.execPath, ['-e', script], { encoding: 'utf8', timeout: RUN_TIMEOUT_MS, env: hookEnvironment(HOOK_TEMP, changes) });
+    return spawnSync(process.execPath, ['-e', script], { input: '{}', encoding: 'utf8', timeout: RUN_TIMEOUT_MS, env: hookEnvironment(HOOK_TEMP, changes) });
   }
 
   test('main() fails open on an error, and refuses (exit 2) with failClosed', () => {
@@ -726,6 +726,67 @@ describeEachClient(ALL_CLIENTS, target => {
     });
   });
 
+  // Runs a hook of the render with this stdin text (or `stdio`), after `preload` (code) when given.
+  function runHookFile(hook, args, { input, stdio, preload } = {}) {
+    const environment = hookEnvironment(HOOK_TEMP, { AGENT_SWEEP_NO_CHILD: '1', AGENT_SWEEP_STATE_FILE: EMPTY_PROCESS_LIST });
+    const loaded = [];
+    if (preload) {
+      const file = path.join(HOOK_TEMP, `preload-${crypto.randomBytes(6).toString('hex')}.js`);
+      fs.writeFileSync(file, preload);
+      loaded.push('--require', file);
+    }
+    return spawnSync(process.execPath, [...loaded, path.join(HOOKS_DIR, hook), ...args],
+      { input, stdio, encoding: 'utf8', timeout: RUN_TIMEOUT_MS, env: environment });
+  }
+  const EMPTY_PROCESS_LIST = path.join(HOOK_TEMP, 'no-processes.json');
+  fs.writeFileSync(EMPTY_PROCESS_LIST, '{"procs":[]}');
+  // stdin that has nothing to read (EAGAIN) `failures` times, then this text
+  const lateInput = (failures, text) => `const fs = require('fs'); const real = fs.readSync; let left = ${failures}; let sent = false;
+    fs.readSync = (fd, buffer, ...rest) => {
+      if (fd !== 0) return real(fd, buffer, ...rest);
+      if (left-- > 0) throw Object.assign(new Error('EAGAIN: resource temporarily unavailable, read'), { code: 'EAGAIN' });
+      if (sent) return 0;
+      sent = true;
+      return buffer.write(${JSON.stringify(text)});
+    };`;
+
+  test('a guard that gets no input it can check refuses the call and logs why', () => {
+    const NEVER_READY = lateInput('Infinity', '');
+    const BROKEN_READ = "const fs = require('fs'); const real = fs.readSync; fs.readSync = (fd, ...rest) => { if (fd === 0) throw Object.assign(new Error('EIO: i/o error, read'), { code: 'EIO' }); return real(fd, ...rest); };";
+    const unreadable = [
+      [{ input: '' }, 'the hook input is empty'],
+      [{ input: ' \n' }, 'the hook input is empty'],
+      [{ input: 'null' }, 'the hook input is no JSON object'],
+      [{ input: '7' }, 'the hook input is no JSON object'],
+      [{ input: '[{"tool_name":"Bash"}]' }, 'the hook input is no JSON object'],
+      [{ input: '{"tool_name":"Bash","tool_input":{"command":"echo s3cr3t' }, 'the hook input is not valid JSON'],
+      [{ input: '{}', preload: NEVER_READY }, 'the hook input could not be read (EAGAIN)'],
+      [{ input: '{}', preload: BROKEN_READ }, 'the hook input could not be read (EIO)'],
+    ];
+    for (const hook of Object.keys(GUARD_PAYLOADS)) {
+      for (const [how, problem] of unreadable) {
+        const result = runHookFile(hook, [], how);
+        const details = `${hook} ${JSON.stringify(how.input)} ${problem}: exit ${result.status}, stderr ${result.stderr}`;
+        assert.equal(result.status, 2, details);
+        assert.equal(result.stderr, `hook ${hook.replace('.js', '')}: ${problem}, so the guard refuses this to stay safe. Use: repeat the call.\n`, details);
+        assert.ok(fs.readFileSync(path.join(HOOK_TEMP, target.tempName, 'hooks.log'), 'utf8').trim().endsWith(`${hook.replace('.js', '')}: ${problem}`), details);
+      }
+    }
+  });
+
+  test('a guard reads an input that arrives late, and the hooks that guard nothing go on without one', () => {
+    const late = payload => runHookFile('pre-bash.js', [], { input: '', preload: lateInput(20, JSON.stringify(payload)) });
+    assert.equal(late({ tool_name: 'Bash', tool_input: { command: 'echo x' }, cwd: HOOK_TEMP }).status, 0);
+    const refused = late({ tool_name: 'Bash', tool_input: { command: 'git reset --hard HEAD~3' }, cwd: HOOK_TEMP });
+    assert.equal(refused.status, 2, refused.stderr);
+    assert.match(refused.stderr, /never discard changes you did not make/);
+    for (const how of [{ stdio: ['ignore', 'pipe', 'pipe'] }, { input: '' }, { input: '[]' }]) {
+      const sweep = runHookFile('sweep.js', ['--orphans'], how);
+      assert.equal(sweep.status, 0, sweep.stderr);
+      assert.equal(sweep.stderr, '');
+    }
+  });
+
   test('a guard whose failure note cannot be written (closed stderr) still exits 2', () => {
     withHooksCopy(folder => {
       fs.rmSync(path.join(folder, 'client.json'));
@@ -746,6 +807,15 @@ describeEachClient(ALL_CLIENTS, target => {
       const missing = run("require('./re-artifacts-gone');");
       assert.equal(missing.status, 2, missing.stderr);
       assert.match(missing.stderr, /hooks folder incomplete or unusable \(.*re-artifacts-gone.*\).*Use: reinstall this client\./s);
+      fs.writeFileSync(path.join(folder, 'broken-module.js'), 'const = ;\n');
+      const unparsable = run("require('./broken-module');");
+      assert.equal(unparsable.status, 2, unparsable.stderr);
+      assert.match(unparsable.stderr, /hooks folder incomplete or unusable .*Use: reinstall this client\./s);
+      for (const code of ["JSON.parse('{a');", "new RegExp('(');"]) {
+        const parsedText = run(code);
+        assert.equal(parsedText.status, 2, parsedText.stderr);
+        assert.match(parsedText.stderr, /internal error.*Use: rephrase or split the command/s);
+      }
       const plain = run("throw new Error('boom');");
       assert.equal(plain.status, 2, plain.stderr);
       assert.match(plain.stderr, /internal error.*Use: rephrase or split the command/s);
