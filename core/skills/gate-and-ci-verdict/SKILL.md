@@ -16,7 +16,7 @@ REQUIRED BACKGROUND: `finish-checklist` (evidence before claims). This skill sup
 The commands in this skill (`timeout`, `sed`, `${PIPESTATUS[0]}`, `verdict.sh`) are Git Bash; from a PowerShell shell run them through Git Bash (`heavy.mjs` without `--pwsh` does).
 
 1. Run bounded and non-interactive: `timeout --kill-after=10 <limit> <cmd> < /dev/null > <log> 2>&1`. Without `< /dev/null` a debugger prompt waits forever; without `timeout` a hang never ends.
-2. Strip ANSI colour codes before grepping (`sed 's/\x1b\[[0-9;]*m//g'`).
+2. Strip ANSI colour codes and the CR of Windows line ends before grepping (`sed 's/\x1b\[[0-9;]*m//g; s/\r$//'`).
 3. FAIL if any: exit code non-zero (124/137 = hung and killed: almost always an error inside an async path, not slowness), an error marker from the adapter, a "nothing matched / 0 tests ran" condition, fewer tests than expected.
 4. Never judge by one pass string: runners print several formats (four different pass formats coexisted in one project).
 5. Debug/strict modes (adapter, e.g. Godot `-d`, `NODE_OPTIONS=--trace-warnings`, `-Werror`) belong in the local gate, under timeout; they turn errors into hangs, so CI stays on the plain mode.

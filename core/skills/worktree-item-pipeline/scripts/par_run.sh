@@ -59,7 +59,7 @@ run_one() {
   trap - EXIT; release_lock "$lock"
   err=0
   if [ -n "${VERDICT_ERROR_RE:-}" ]; then
-    err=$(sed 's/\x1b\[[0-9;]*m//g' "$logd/$name.log" | grep -cE -- "$VERDICT_ERROR_RE")
+    err=$(sed 's/\x1b\[[0-9;]*m//g; s/\r$//' "$logd/$name.log" | grep -cE -- "$VERDICT_ERROR_RE")
   fi
   echo "$key rc=$rc err=$err t=$(( $(date +%s) - t0 )) log=$logd/$name.log" >> "$out"
 }

@@ -1489,6 +1489,55 @@ describeEachClient(ALL_CLIENTS, target => {
     for (const fewer of ['3 passed in 1s', '1412 passed in 1s']) assert.equal(verdict(t, ['-p', pattern, '--', 'echo', fewer]).status, 1, fewer);
   });
 
+  // R4-SKGATE-03: programs that write Windows line ends.
+  test('verdict.sh and par_run.sh match a pattern that ends in $ also in a log with Windows line ends', (t) => {
+    const zero = verdict(t, ['--', 'printf', '# tests 0\\r\\n']);
+    if (!zero) return;
+    assert.equal(zero.status, 1, zero.stdout);
+    assert.match(zero.stdout, /0 tests ran/);
+    const passing = verdict(t, ['-p', '^all passed$', '-z', '--', 'printf', 'all passed\\r\\n']);
+    assert.equal(passing.status, 0, passing.stdout);
+    assert.equal(verdict(t, ['-e', '^boom$', '--', 'printf', 'boom\\r\\n']).status, 1);
+    const folder = makeFolder('crlf').replaceAll('\\', '/');
+    const marked = run(bashPath, [PAR_RUN, folder, '1', `${folder}/out.txt`, "printf '%s\\r\\n' {}", 'boom'], { env: { ...process.env, TMPDIR: folder, VERDICT_ERROR_RE: '^boom$' } });
+    assert.match(fs.readFileSync(`${folder}/out.txt`, 'utf8'), /^boom rc=0 err=1 /, marked.stdout + marked.stderr);
+  });
+
+  // R4-SKGATE-05: a mistake in the call is no failed run.
+  test('verdict.sh exits 2 without a verdict for an option without a value, a bad time limit or a log it cannot write', (t) => {
+    if (!bashPath) return t.skip('bash is not available');
+    const folder = makeFolder('call-mistakes').replaceAll('\\', '/');
+    fs.writeFileSync(`${folder}/file`, '');
+    const mistakes = [['-t'], ['-e'], ['-p'], ['-l'], ['-z'], ['-t', 'soon', '--', 'touch', `${folder}/ran`], ['-l', `${folder}/file/x.log`, '--', 'touch', `${folder}/ran`], ['-l', folder, '--', 'touch', `${folder}/ran`]];
+    for (const args of mistakes) {
+      const result = verdict(t, args);
+      assert.equal(result.status, 2, `${args.join(' ')}: ${result.stdout}${result.stderr}`);
+      assert.doesNotMatch(result.stdout, /VERDICT/, args.join(' '));
+      assert.match(result.stderr, /verdict\.sh/, args.join(' '));
+    }
+    assert.equal(fs.existsSync(`${folder}/ran`), false, 'the command did not run');
+    const created = verdict(t, ['-t', '1.5m', '-l', `${folder}/new/deep/x.log`, '-z', '--', 'echo', 'hi']);
+    assert.equal(created.status, 0, created.stdout + created.stderr);
+    assert.equal(fs.readFileSync(`${folder}/new/deep/x.log`, 'utf8'), 'hi\n');
+  });
+
+  // R4-SKGATE-06: a stand-in for the cygpath of Git Bash; the file tools and PowerShell do not know its /tmp.
+  test('verdict.sh prints the path of its log as cygpath -m gives it, also from repeat_run.sh', (t) => {
+    if (!bashPath) return t.skip('bash is not available');
+    const folder = makeFolder('native-path');
+    fs.mkdirSync(path.join(folder, 'bin'));
+    fs.writeFileSync(path.join(folder, 'bin', 'cygpath'), '#!/usr/bin/env bash\n[ "$1" = -m ] && echo "Q:/native/${2##*/}"\n', { mode: 0o755 });
+    const env = { ...process.env, TMPDIR: folder, PATH: `${path.join(folder, 'bin')}${path.delimiter}${process.env.PATH}` };
+    const log = `${folder.replaceAll('\\', '/')}/named.log`;
+    for (const [command, verdictWord] of [['true', 'PASS'], ['false', 'FAIL']]) {
+      const { stdout } = run(bashPath, [VERDICT, '-l', log, '--', command], { env });
+      assert.match(stdout, new RegExp(`^VERDICT ${verdictWord} \\(.*\\) log=Q:/native/named\\.log$`, 'm'));
+    }
+    assert.ok(fs.existsSync(log), 'the log itself is where -l says');
+    const repeated = run(bashPath, [REPEAT_RUN, '1', '--', 'true'], { env });
+    assert.match(repeated.stdout, /^run 1\/1: VERDICT PASS .* log=Q:\/native\/repeat\.1\./m, repeated.stderr);
+  });
+
   // R4-SKGATE-V1: the messages of vstest for a filter without a match; dotnet test exits 0 with them.
   test('verdict.sh fails a dotnet test run whose filter matches no test, unless another project ran tests', (t) => {
     const messages = [
