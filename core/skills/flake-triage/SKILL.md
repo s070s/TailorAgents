@@ -9,7 +9,7 @@ A "flake" is a hypothesis, not a diagnosis. Most of the reds called flakes in th
 
 REQUIRED BACKGROUND: `debug-protocol` (root cause before fixes). Test commands and verdict rule: `gate-and-ci-verdict` (its adapter). Project injectors and pins: `adapters/<project>.md`. `scripts/repeat_run.sh` kills its noise copies with their child processes when a run ends or the script gets Ctrl+C or TERM (a hard kill of the script itself leaves them to their own timeout, VERDICT_TIMEOUT + 40 s, which on Windows can miss a native grandchild such as node). A {{agents:project-profile}} found by walking up from the working directory (the profile used by parallel-helpers / gated-ship; it may sit above the repo, at the workspace root), when present, is a second source for the same facts: read it before asking.
 
-Repeat one test with `bash "{{agents:skills-dir}}/flake-triage/scripts/repeat_run.sh" <N> [-P <K>] -- <the one failing test or file>`, started through `heavy.mjs` (no `--cache`: a cached pass is not a rerun). {{agents:posix-script}}
+Repeat one test with `bash "{{agents:skills-dir}}/flake-triage/scripts/repeat_run.sh" <N> [-P <K>] [-z] [-p '<regex>'] -- <the one failing test or file>`, started through `heavy.mjs` (no `--cache`: a cached pass is not a rerun). {{agents:posix-script}} It judges each run with `verdict.sh` of `gate-and-ci-verdict`: the adapter's error pattern goes into `VERDICT_ERROR_RE`, and a run that reports 0 tests fails unless `-z` allows it. A name filter that matches nothing can still look like a pass (`node --test --test-name-pattern` then counts the file as one passed test): give `-p '<the test's name>'`, which fails a run whose log does not name the test, or check in the first log that the test ran.
 
 ## Triage
 
@@ -53,7 +53,7 @@ Tests that depend on the bug, and proxy guards:
 
 ## Proof standard
 
-- A flake fix needs: root cause written in the commit message; **10 runs alone (each mode that failed) + 3 runs under the load that failed** of the one failing test or file (never the whole suite for each run; run the whole suite once at the end), all green; for CI-only causes, two green CI runs (one green run after a flake fix is weak evidence).
+- A flake fix needs: root cause written in the commit message; **10 runs alone (each mode that failed) + 3 runs under the load that failed** of the one failing test or file (never the whole suite for each run; run the whole suite once at the end), all green and with the test named in the log; for CI-only causes, two green CI runs (one green run after a flake fix is weak evidence).
 - One commit per suite; never mix a flake fix with a feature.
 - Prove the test still has teeth: reintroduce the defect (or the old wait) and watch it go red.
 - Unresolved: no silent quarantine. Leave the suspected mechanism and the repro recipe next to the assertion, record it in the ledger's "Flakes to sweep" list, and file an item.

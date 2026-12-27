@@ -1,17 +1,30 @@
 #!/usr/bin/env bash
-# usage: repeat_run.sh <N> [-P parallel_noise] -- cmd [args...]
+# usage: repeat_run.sh <N> [-P parallel_noise] [-z] [-p required_pass_regex] -- cmd [args...]
 # Runs cmd N times sequentially (the "alone" proof), judging each run with gate-and-ci-verdict's verdict.sh
-# when VERDICT_SH points at it (else exit code + VERDICT_ERROR_RE). With -P K, K extra copies of the same
+# (VERDICT_SH names another one): exit code, VERDICT_ERROR_RE and "0 tests ran" fail it; -z allows 0 tests and -p names
+# a line that must be in the log, for example the name of the test. With -P K, K extra copies of the same
 # command run concurrently as background load during every measured run (the "under load" proof).
 # Each noise copy is stopped with all its child processes when its measured run ends (VERDICT_TIMEOUT, default 300 s,
 # plus a 10 s kill grace at most). Its own timeout is only a backstop for a hard-killed script, set past that end, so
 # the tree kill stops it and not its timeout: on Windows a timeout can miss a native grandchild such as node.
-# Prints one line per run and a tally "PASS x/N"; exits 0 only when all N passed.
+# Prints one line per run and a tally "PASS x/N"; exits 0 only when all N passed, 1 when not, 2 on a usage error.
 set -uo pipefail
-n=${1:?N}; shift; noise=0
-[ "${1:-}" = -P ] && { noise=$2; shift 2; }
-[ "${1:-}" = -- ] && shift
-[ $# -gt 0 ] || { echo "usage: repeat_run.sh N [-P K] -- cmd..." >&2; exit 2; }
+usage() { echo "usage: repeat_run.sh N [-P K] [-z] [-p re] -- cmd..." >&2; exit 2; }
+n=${1:-}; shift; noise=0; judge=()
+while [ $# -gt 0 ]; do
+  case $1 in
+    -P) noise=${2:-}; shift 2 || usage ;;
+    -p) judge+=(-p "${2:-}"); shift 2 || usage ;;
+    -z) judge+=(-z); shift ;;
+    --) shift; break ;;
+    *) break ;;
+  esac
+done
+[ $# -gt 0 ] || usage
+case $n in ''|0*|*[!0-9]*) usage ;; esac
+case $noise in ''|*[!0-9]*) usage ;; esac
+verdict=${VERDICT_SH:-$(dirname "${BASH_SOURCE[0]//\\//}")/../../gate-and-ci-verdict/scripts/verdict.sh}
+[ -f "$verdict" ] || { echo "repeat_run.sh: $verdict not found" >&2; exit 2; }
 t=${VERDICT_TIMEOUT:-300}; err=${VERDICT_ERROR_RE:-}
 case $t in ''|*[!0-9]*) echo "repeat_run.sh: VERDICT_TIMEOUT must be whole seconds" >&2; exit 2 ;; esac
 noise_backstop=$((t + 40))
@@ -50,13 +63,7 @@ for i in $(seq 1 "$n"); do
   for _ in $(seq 1 "$noise"); do ( timeout --kill-after=10 "$noise_backstop" "$@" < /dev/null > /dev/null 2>&1 ) & pids+=($!); done
   scratch=${TMPDIR:-/tmp/{{agents:temp-name}}}; mkdir -p "$scratch"
   log=$(mktemp "$scratch/repeat.$i.XXXX.log")
-  if [ -n "${VERDICT_SH:-}" ]; then
-    line=$(bash "$VERDICT_SH" -t "$t" ${err:+-e "$err"} -l "$log" -- "$@"); rc=$?
-  else
-    timeout --kill-after=10 "$t" "$@" < /dev/null > "$log" 2>&1; rc=$?
-    if [ $rc -eq 0 ] && [ -n "$err" ] && sed 's/\x1b\[[0-9;]*m//g' "$log" | grep -qE -- "$err"; then rc=1; fi
-    line="rc=$rc log=$log"
-  fi
+  line=$(bash "$verdict" -t "$t" ${err:+-e "$err"} "${judge[@]+"${judge[@]}"}" -l "$log" -- "$@"); rc=$?
   stop_noise; wait 2>/dev/null
   [ $rc -eq 0 ] && pass=$((pass+1))
   echo "run $i/$n: $line"

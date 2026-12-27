@@ -792,4 +792,42 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.deepEqual(survivors, [], 'no sleeper survived');
     assert.ok(Date.now() - started < 45000, 'the run ended without waiting for the 60 s sleepers');
   });
+
+  function repeatRun(args, env = {}) {
+    const { VERDICT_SH, VERDICT_ERROR_RE, NODE_TEST_CONTEXT, ...clean } = process.env;
+    return run(bashPath, [REPEAT_RUN, ...args], { env: { ...clean, TMPDIR: scratchDir, ...env } });
+  }
+
+  // R4-SKOPT-04: the proof runs are judged by verdict.sh without a variable that nobody sets.
+  test('repeat_run.sh judges each run with verdict.sh: 0 tests fail, -z allows them, -p needs its line', (t) => {
+    if (!bashPath) return t.skip('bash is not available');
+    const zero = repeatRun(['1', '--', 'echo', '# tests 0']);
+    assert.equal(zero.status, 1, zero.stdout + zero.stderr);
+    assert.match(zero.stdout, /run 1\/1: VERDICT FAIL .*0 tests[^]*PASS 0\/1/);
+    for (const args of [['2', '--', 'echo', '# tests 3'], ['1', '-z', '--', 'echo', '# tests 0'], ['1', '-p', '^ok$', '--', 'echo', 'ok'], ['1', 'echo', 'ok']]) {
+      const passing = repeatRun(args);
+      assert.equal(passing.status, 0, `${args.join(' ')}: ${passing.stdout}${passing.stderr}`);
+    }
+    assert.equal(repeatRun(['1', '-p', '^ok$', '--', 'echo', 'nope']).status, 1);
+    assert.equal(repeatRun(['1', '--', 'echo', 'boom'], { VERDICT_ERROR_RE: 'boom' }).status, 1);
+    for (const args of [['0', '--', 'true'], ['00', '--', 'true'], ['1', '-p'], ['1', '-P', 'many', '--', 'true'], ['1', '--']]) assert.equal(repeatRun(args).status, 2, `${args.join(' ')}: a usage error, no pass`);
+    const missing = repeatRun(['1', '--', 'true'], { VERDICT_SH: `${scratchDir.replaceAll('\\', '/')}/none.sh` });
+    assert.equal(missing.status, 2, missing.stdout);
+    assert.match(missing.stderr, /none\.sh/);
+  });
+
+  // node --test counts the file as one passed test when the name pattern matches nothing: only -p sees that.
+  test('repeat_run.sh -p with the test name fails a node --test run whose name pattern matches nothing', (t) => {
+    if (!bashPath) return t.skip('bash is not available');
+    const file = path.join(makeFolder('name-pattern'), 'one.test.mjs').replaceAll('\\', '/');
+    fs.writeFileSync(file, "import { test } from 'node:test';\ntest('saves the draft', () => {});\n");
+    const named = (pattern) => repeatRun(['1', '-p', 'saves the draft', '--', process.execPath, '--test', '--test-name-pattern', pattern, file]);
+    const right = named('saves the draft');
+    assert.equal(right.status, 0, right.stdout + right.stderr);
+    const typo = named('saves teh draft');
+    assert.equal(typo.status, 1, typo.stdout + typo.stderr);
+    const skill = fs.readFileSync(path.join(SKILLS_DIR, 'flake-triage', 'SKILL.md'), 'utf8');
+    assert.match(skill, /0 tests fails/);
+    assert.match(skill, /`-p '<[^>]*name[^>]*>'`/);
+  });
 });
