@@ -270,6 +270,16 @@ describeEachClient(ALL_CLIENTS, target => {
     }
   });
 
+  // An agent never sees the `workflow:` line, so the brief has to carry its test keys and the agent has to follow them.
+  test('the brief carries the workflow test keys, and the implementer runs no full suite or single test on its own account', () => {
+    const [, implementer] = [...agentTexts()].find(([name]) => name.startsWith('implementer.'));
+    assert.match(rulesText(), /^- Brief fully [^\n]*`tests` and `test_\*` keys of the `workflow:` line/m);
+    assert.match(implementer, /as the brief's test keys say \(`tests`, `test_each_task`, `test_end`, `test_scope`, `test_gate`\)/);
+    assert.match(implementer, /full suite or e2e only when the brief asks for that run/);
+    assert.match(implementer, /With `test_each_task=on` run each new or changed test at once/);
+    assert.doesNotMatch(implementer, /final check run and run the full suite and e2e/);
+  });
+
   test('no agent description offers reviews to the implementer, and the reviewer answers a non-review brief directly', () => {
     const files = [...agentTexts().values()];
     const codexConfig = path.join(target.treeDir, 'config.toml');

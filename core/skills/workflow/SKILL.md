@@ -122,6 +122,7 @@ Every list of a key's values (this table, `values`, the menus) puts them most de
 ## Combinations
 - `tests=off` writes no tests; the runs still happen as `test_each_task`, `test_end` and `test_gate` say (existing tests).
 - `test_each_task=off`: no scoped or single-test runs during the work, the per-task flow included.
+- An agent never sees the `workflow:` line: the brief of a coding agent names the `tests` and `test_*` keys the line sets, and the implementer takes a key it does not name at its default.
 - `review=off` wins over `review_at` and `review_push`.
 - `push=never`: the push review runs once at the end of the work.
 - A gate tied to an event that never happens (`test_gate=push` or `review_at=push` with `push=never`; `test_gate=commit` with `commit=off`) runs once at the end instead.
