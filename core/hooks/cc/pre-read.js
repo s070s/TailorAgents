@@ -38,8 +38,9 @@ const TOOL_GLOBS = { dotNamesHidden: false, globStar: true };
 const MAX_INPUT_DEPTH = 8;
 // An MCP tool's input mixes paths with prose, search queries, typed text and web addresses. A text with a space or a
 // line break, or a URL other than file:, is prose: it is searched for a client's folder spelled as a whole path (code
-// such as readFileSync('~/.client/auth.json')), never for a secret's name. A bare name (.env, server.key) counts as a
-// file only in a field named for one.
+// such as readFileSync('~/.client/auth.json')), never for a secret's name. A line with a space is a path all the same
+// when it starts like a rooted one (ROOTED_START), or when it holds a slash in a field named for a file (C:/Users/Jane
+// Doe/app/.env). A bare name (.env, server.key) counts as a file only in a field named for one.
 const MCP_TOOL = /^mcp__/;
 const URL_SCHEME = /^[a-z][\w+.-]*:\/\//i;
 const FILE_URL = /^file:/i;
@@ -47,6 +48,9 @@ const FILE_URL = /^file:/i;
 const FILE_URL_IN_TEXT = /file:/i;
 const URL_ESCAPE = /%([0-9a-f]{2})/gi;
 const LEGACY_URL_DRIVE = /(file:\/*)([a-z])\|/gi;
+// C:/x, ~/x, $HOME/x, ${HOME}/x, $env:TEMP/x, %TEMP%/x, file:/x and, of the texts that start with a slash, one with a
+// second folder level: "/renew the server.pem" is a slash command and "// reads ./.env" a comment.
+const ROOTED_START = /^(?:(?:[a-z]:|~|\$\{?[\w:]+\}?|%[^%\s]+%|file:)[\\/]|[\\/]{1,2}[^\\/\s][^\\/]*[\\/])/i;
 const BARE_NAME = /^[^/\\~$%]+$/;
 const PATH_FIELD = /path|file|dir|folder|cwd|root|uri|location|source|target|dest/i;
 // An input with these text fields names a path inside a remote repository (GitHub's get_file_contents {owner, repo,
@@ -126,8 +130,11 @@ function textsOf(value, field, depth, found) {
 const SHOWN_TEXT_TOOLS = new Set((lib.client.questionTools || []).map(tool => String(tool.name).toLowerCase()));
 
 // True for an MCP text that is prose or a web address, not a path (MCP_TOOL above).
-function isProse(value) {
-  return /\s/.test(value) || (URL_SCHEME.test(value) && !FILE_URL.test(value));
+function isProse(value, field) {
+  if (URL_SCHEME.test(value) && !FILE_URL.test(value)) return true;
+  if (!/\s/.test(value)) return false;
+  const isSpacedPath = ROOTED_START.test(value) || (PATH_FIELD.test(field) && /[\\/]/.test(value));
+  return /[\r\n]/.test(value) || !isSpacedPath;
 }
 
 // A text as a refusal quotes it: control characters (a line break inside a path) escaped so the refusal stays one
@@ -372,7 +379,7 @@ lib.main(HOOK, input => {
   if (texts.length > MAX_INPUT_TEXTS) stop(`the input holds ${texts.length} texts, more than the ${MAX_INPUT_TEXTS} the guard checks`, 'split the call');
   for (const { value, field } of texts) {
     if (lib.remainingMs() < MIN_REMAINING_MS) stop('the input could not be checked in time', 'split the call');
-    const prose = mcpTool && isProse(value);
+    const prose = mcpTool && isProse(value, field);
     const namesFile = !(mcpTool && BARE_NAME.test(value) && !PATH_FIELD.test(field));
     // Grep's glob reads a secret only when one is on disk where it searches (refuseSecretsSearched below)
     const checksName = readsContents && !prose && namesFile && !(isGrep && GREP_GLOB_FIELDS.includes(field));
