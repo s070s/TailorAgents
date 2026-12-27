@@ -1041,6 +1041,24 @@ test('a shell ask of a call without a usable id is refused', async () => {
   }
 });
 
+// OpenCode 2 keeps the background server's password in service.json and the provider sign-ins in its database
+// (docs/OPENCODE-FACTS.md section 1); only the 1.x token files were on the credential list.
+test('the files OpenCode 2 keeps its credentials in are refused as credential stores, a project\'s own service.json is not', async () => {
+  const guards = await newGuards();
+  const home = os.homedir().replace(/\\/g, '/');
+  const databases = ['opencode.db', 'opencode.db-wal', 'opencode.db-shm', 'opencode-next.db'];
+  const stores = [`${configDir.replace(/\\/g, '/')}/service.json`, `${home}/.local/state/opencode/service.json`,
+    ...databases.map(name => `${home}/.local/share/opencode/${name}`)];
+  for (const store of stores) {
+    await assert.rejects(beforeCall(guards, 'read', { path: store }), /hook pre-read: .*is a secret file/, store);
+    await assert.rejects(beforeCall(guards, 'shell', { command: `cat "${store}"` }), /hook pre-bash: /, store);
+  }
+  await assert.rejects(beforeCall(guards, 'shell', { command: 'sqlite3 ~/.local/share/opencode/opencode.db "select value from credential"' }), /hook pre-bash: /);
+  await beforeCall(guards, 'read', { path: path.join(projectDir, 'service.json') });
+  await beforeCall(guards, 'shell', { command: 'cat deploy/service.json' });
+  await beforeCall(guards, 'read', { path: path.join(projectDir, 'opencode.db') });
+});
+
 // A workdir in another client's folder ran the command from there unchecked (Get-Content auth.json read Codex's sign-in).
 test('the shell tool: a workdir is checked by the read guard first, then the command runs from it', async () => {
   const guards = await newGuards();
