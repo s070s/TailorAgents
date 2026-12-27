@@ -20,8 +20,10 @@ const GREP_GLOB_FIELDS = ['glob', 'include'];
 // the input fields that name the folder a tool reads in (Glob's and Grep's path, Codex list_dir's dir_path)
 const FOLDER_FIELDS = ['path', 'directory', 'cwd', 'dir_path'];
 // the field a search tool names several folders in, as one text or a list (Copilot's Grep and Glob: docs/CLIENT-FACTS.md);
-// any other tool's paths (an MCP tool's) lists files
+// any other tool's paths (an MCP tool's) lists files. Only a client with client.json searchPathsField searches those
+// folders instead of the working directory: another may drop the unknown field and search the working directory.
 const FOLDER_LIST_FIELD = 'paths';
+const PATHS_REPLACE_CWD = lib.client.searchPathsField === true;
 // the file tools that search or list a folder (Grep, Glob, List: the adapters pass their clients' file tools under
 // these names): they read the working directory without a path. Any other tool (a web search, an MCP tool named
 // search or list) reads no file of the working directory.
@@ -90,11 +92,13 @@ function folderFieldsOf(toolInput) {
 }
 
 // The folders a search tool reads, as its input names them: its first folder field and every entry of paths. An empty
-// text stands for the working directory, which is also the one folder when the input names none.
+// text stands for the working directory, which is read too when no folder field, nor paths where it counts as one
+// (PATHS_REPLACE_CWD), names a folder.
 function searchFolders(toolInput) {
   const listed = [toolInput[FOLDER_LIST_FIELD]].flat(MAX_INPUT_DEPTH).filter(value => typeof value === 'string');
-  const folders = [...folderFieldsOf(toolInput).slice(0, 1), ...listed];
-  return folders.length > 0 ? [...new Set(folders)] : [''];
+  const single = folderFieldsOf(toolInput).slice(0, 1);
+  const namesFolder = single.length > 0 || (PATHS_REPLACE_CWD && listed.length > 0);
+  return [...new Set([...(namesFolder ? single : ['']), ...listed])];
 }
 
 // The working directories a relative input field is read from: the folders the tool names, then the session's folder.

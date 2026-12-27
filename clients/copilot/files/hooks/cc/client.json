@@ -51,5 +51,6 @@
   "credentialPaths": [{ "path": "<config>/config.json", "use": "copilot help config for the settings" }, { "path": "~/.copilot/config.json", "use": "copilot help config for the settings" }],
   "guardFiles": ["settings.json", "mcp-config.json", "agents/implementer.agent.md", "agents/reviewer.agent.md", "agents/searcher.agent.md"],
   "guardSwitches": ["disableAllHooks"],
-  "switchSettingsFolder": ".github/copilot"
+  "switchSettingsFolder": ".github/copilot",
+  "searchPathsField": true
 }

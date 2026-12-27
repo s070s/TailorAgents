@@ -50,6 +50,9 @@ describeEachClient(ALL_CLIENTS, target => {
   // a path with its last character as a %xx URL escape (.claude -> .claud%65), as a browser decodes it
   const lastEscaped = text => `${text.slice(0, -1)}%${text.charCodeAt(text.length - 1).toString(16)}`;
   const FOREIGN_CONFIG_NAME = path.basename(FOREIGN_CONFIG);
+  // Only Copilot's Grep and Glob search the folders of a paths field instead of the working directory (client.json
+  // searchPathsField); a client without the field may drop it and search the working directory, so that stays checked.
+  const PATHS_REPLACE_CWD = target.id === 'copilot' ? 0 : 2;
 
   function runHook(toolName, toolInput, cwd = REPO_DIR, env = {}) {
     const input = { tool_name: toolName, tool_input: toolInput, cwd };
@@ -121,11 +124,12 @@ describeEachClient(ALL_CLIENTS, target => {
     ['Grep without a path in the project folder', 'Grep', { pattern: 'x' }, REPO_DIR, 0],
     ['List without a path in a folder that holds another client\'s temp folder', 'List', {}, TEMP_ROOT, 2],
     // Copilot's Grep and Glob name their folders in paths, as a text or a list; the working directory is searched only
-    // when paths names none (an empty text is the working directory)
-    ['Grep whose paths text names the project, in a folder that holds another client\'s temp folder', 'Grep', { pattern: 'x', paths: REPO_DIR }, TEMP_ROOT, 0],
-    ['Grep whose paths list names the project, there', 'Grep', { pattern: 'x', paths: [REPO_DIR] }, TEMP_ROOT, 0],
-    ['Glob whose paths text names the project, there', 'Glob', { pattern: '*.md', paths: REPO_DIR }, TEMP_ROOT, 0],
-    ['Glob whose paths list names the project, there', 'Glob', { pattern: '*.md', paths: [REPO_DIR] }, TEMP_ROOT, 0],
+    // when paths names none (an empty text is the working directory). For the other clients it is always searched too.
+    ['Grep whose paths text names the project, in a folder that holds another client\'s temp folder', 'Grep', { pattern: 'x', paths: REPO_DIR }, TEMP_ROOT, PATHS_REPLACE_CWD],
+    ['Grep whose paths list names the project, there', 'Grep', { pattern: 'x', paths: [REPO_DIR] }, TEMP_ROOT, PATHS_REPLACE_CWD],
+    ['Glob whose paths text names the project, there', 'Glob', { pattern: '*.md', paths: REPO_DIR }, TEMP_ROOT, PATHS_REPLACE_CWD],
+    ['Glob whose paths list names the project, there', 'Glob', { pattern: '*.md', paths: [REPO_DIR] }, TEMP_ROOT, PATHS_REPLACE_CWD],
+    ['Grep whose path names the project and whose paths names it too, there', 'Grep', { pattern: 'x', path: REPO_DIR, paths: [REPO_DIR] }, TEMP_ROOT, 0],
     ['Grep with an empty paths list, there', 'Grep', { pattern: 'x', paths: [] }, TEMP_ROOT, 2],
     ['Glob with an empty paths text, there', 'Glob', { pattern: '*.md', paths: '' }, TEMP_ROOT, 2],
     ['Grep whose paths list holds the project and an empty text, there', 'Grep', { pattern: 'x', paths: [REPO_DIR, ''] }, TEMP_ROOT, 2],
@@ -332,15 +336,18 @@ describeEachClient(ALL_CLIENTS, target => {
     // Codex grep_files and OpenCode grep name their filter include
     ['Grep there whose include limits it to *.md', { pattern: 'SECRET', path: OPEN_SECRETS, include: '*.md' }, REPO_DIR, 0],
     ['Grep there whose include reaches .env', { pattern: 'SECRET', path: OPEN_SECRETS, include: '*.env' }, REPO_DIR, 2],
-    // Copilot's paths, as a text or a list: those folders are searched, not the working directory
+    // Copilot's paths, as a text or a list: those folders are searched, not the working directory; for a client without
+    // that field both are checked
     ['Grep whose paths text names a folder with an unignored .env', { pattern: 'SECRET', paths: OPEN_SECRETS }, REPO_DIR, 2],
     ['Grep whose paths list names that folder', { pattern: 'SECRET', paths: [OPEN_SECRETS] }, REPO_DIR, 2],
     ['Grep whose paths list names that folder second', { pattern: 'SECRET', paths: [CLEAN_FOLDER, OPEN_SECRETS] }, REPO_DIR, 2],
     ['Grep whose path is clean and whose paths names that folder', { pattern: 'SECRET', path: CLEAN_FOLDER, paths: [OPEN_SECRETS] }, REPO_DIR, 2],
     ['Grep whose paths names an ignored folder that holds a key', { pattern: 'SECRET', paths: path.join(IGNORED_FOLDER, 'out') }, IGNORED_FOLDER, 2],
-    ['Grep whose paths text names a clean folder, in a folder with a .env', { pattern: 'SECRET', paths: CLEAN_FOLDER }, OPEN_SECRETS, 0],
-    ['Grep whose paths list names clean folders, in a folder with a .env', { pattern: 'SECRET', paths: [CLEAN_FOLDER, path.join(SECRET_BELOW, 'a')] }, OPEN_SECRETS, 0],
-    ['Grep whose paths names one plain file, in a folder with a .env', { pattern: 'SECRET', paths: [path.join(OPEN_SECRETS, 'notes.md')] }, OPEN_SECRETS, 0],
+    ['Grep whose paths text names a clean folder, in a folder with a .env', { pattern: 'SECRET', paths: CLEAN_FOLDER }, OPEN_SECRETS, PATHS_REPLACE_CWD],
+    ['Grep whose paths list names clean folders, in a folder with a .env', { pattern: 'SECRET', paths: [CLEAN_FOLDER, path.join(SECRET_BELOW, 'a')] }, OPEN_SECRETS, PATHS_REPLACE_CWD],
+    ['Grep whose paths names one plain file, in a folder with a .env', { pattern: 'SECRET', paths: [path.join(OPEN_SECRETS, 'notes.md')] }, OPEN_SECRETS, PATHS_REPLACE_CWD],
+    ['Grep whose path and paths name clean folders, in a folder with a .env', { pattern: 'SECRET', path: CLEAN_FOLDER, paths: [path.join(SECRET_BELOW, 'a')] }, OPEN_SECRETS, 0],
+    ['Grep whose paths names a clean folder, in a folder without a secret file', { pattern: 'SECRET', paths: [path.join(SECRET_BELOW, 'a')] }, CLEAN_FOLDER, 0],
     ['Grep with an empty paths list in a folder with a .env', { pattern: 'SECRET', paths: [] }, OPEN_SECRETS, 2],
     ['Grep whose paths list holds an empty text in a folder with a .env', { pattern: 'SECRET', paths: [CLEAN_FOLDER, ''] }, OPEN_SECRETS, 2],
     ['Grep of two paths with the glob *.md', { pattern: 'SECRET', paths: [CLEAN_FOLDER, OPEN_SECRETS], glob: '*.md' }, REPO_DIR, 0],
