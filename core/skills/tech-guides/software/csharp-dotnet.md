@@ -31,7 +31,7 @@ Applies to: C# 14 / .NET 10 (analyzer and API facts checked against Microsoft Le
 ## Performance
 - Reuse `HttpClient`: a static/singleton instance with `PooledConnectionLifetime` set, or clients from `IHttpClientFactory`; one per request exhausts ports. [HttpClient guidelines][httpclient-guidelines]
 - `HttpClient` resolves DNS only when it opens a connection; a long-lived client without `PooledConnectionLifetime` never sees DNS changes. [HttpClient guidelines][httpclient-guidelines]
-- Do not use `IHttpClientFactory` when the app depends on cookies; pooled handlers share one `CookieContainer` and lose it on recycle. [HttpClient guidelines][httpclient-guidelines]
+- Do not use `IHttpClientFactory` when the app depends on cookies; pooled handlers share one `CookieContainer` and lose it on recycle. Use a dedicated client. [HttpClient guidelines][httpclient-guidelines]
 - Use `Task.Run` only for CPU-bound work; I/O-bound code awaits the async API directly and gains nothing from a thread hop. [Async scenarios][async-scenarios]
 - Blocking a thread to wait for a task reduces scalability and risks thread-pool starvation; make the call chain async. [Async scenarios][async-scenarios]
 - An `async` method with no `await` still builds a state machine; return the task directly or drop `async`. [Async scenarios][async-scenarios]
@@ -52,7 +52,7 @@ Applies to: C# 14 / .NET 10 (analyzer and API facts checked against Microsoft Le
 |---|---|---|---|
 | Request or UI hangs forever after `.Result`/`.Wait()` | High | Blocked context thread; the continuation needs it | `await` all the way; `ConfigureAwait(false)` in libraries |
 | Exception in `async void` crashes the process | Critical | Nobody can observe the exception | Return `Task`; keep `async void` for event handlers only |
-| `InvalidOperationException: Collection was modified; enumeration operation may not execute.` | High | Adding/removing during `foreach` on a `List<T>`/`Dictionary` | Enumerate a copy, collect changes then apply, or use a concurrent collection |
+| `InvalidOperationException: Collection was modified; enumeration operation may not execute.` | High | Adding or removing during `foreach` on a `List<T>`, or adding to a `Dictionary` (its `Remove` and `Clear` are safe since .NET Core 3.0) | Enumerate a copy, collect changes then apply, or use a concurrent collection |
 | Corrupt or inconsistent `Dictionary`/`List` under load | Critical | Generic collections have no thread synchronization | `ConcurrentDictionary`/lock; see [concurrency](../cross-cutting/concurrency.md) |
 | `SocketException`, "Only one usage of each socket address" | High | `new HttpClient()` per request | Shared client with `PooledConnectionLifetime` or the factory |
 | Stack trace starts in the catch block | Medium | `throw ex;` | `throw;` (CA2200) |
@@ -90,8 +90,7 @@ Applies to: C# 14 / .NET 10 (analyzer and API facts checked against Microsoft Le
 - Non-functional: `ConfigureAwait(false)` changes scheduling, not `ExecutionContext` flow (AsyncLocal values still flow). [Consuming TAP](https://learn.microsoft.com/dotnet/standard/asynchronous-programming-patterns/consuming-the-task-based-asynchronous-pattern)
 - Reliability: constructors that throw after creating a disposable leave it undisposed unless the constructor cleans up. [Implement DisposeAsync][implement-disposeasync]
 - Reliability: roll back or restore state when an exception interrupts a multi-step update; callers assume no side effects. [Exception best practices][exception-best-practices]
-- Architecture: do not use the `IHttpClientFactory` pooled handler for per-user cookie sessions; create a dedicated client. [HttpClient guidelines][httpclient-guidelines]
-- Architecture: `TreatWarningsAsErrors` affects only the C# compiler; `-warnaserror` on the command line also affects other MSBuild tasks. [Compiler options][compiler-options]
+- Architecture: `TreatWarningsAsErrors` covers the C# compiler and NuGet restore, so a new audit warning (`NU1901` to `NU1904`) breaks the build unless `WarningsNotAsErrors` lists it; `-warnaserror` on the command line also covers other MSBuild tasks. [NuGet auditing](https://learn.microsoft.com/en-us/nuget/concepts/auditing-packages), [compiler options][compiler-options]
 
 ## Verify
 - For a new project or when the owner asks (never as a drive-by change to an existing build): `<Nullable>enable</Nullable>` with `<TreatWarningsAsErrors>true</TreatWarningsAsErrors>` fails the build on any warning; `<WarningsAsErrors>nullable</WarningsAsErrors>` makes only nullability warnings errors. [Compiler options][compiler-options]

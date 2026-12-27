@@ -345,4 +345,11 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.match(row, /^\| error: future cannot be sent/);
     assert.match(row, /which is not `Send`/);
   });
+
+  test('tech-guides: csharp-dotnet.md says that NuGet obeys TreatWarningsAsErrors, and that Dictionary.Remove is safe during foreach', () => {
+    const lines = readGuide(path.join('software', 'csharp-dotnet.md')).split('\n');
+    assert.doesNotMatch(lines.join('\n'), /affects only the C# compiler/);
+    assert.match(lines.find(line => line.includes('`-warnaserror`')), /NuGet restore[^\n]*`NU1901` to `NU1904`[^\n]*`WarningsNotAsErrors`/);
+    assert.match(lines.find(line => line.includes('Collection was modified')), /adding to a `Dictionary` \(its `Remove` and `Clear` are safe since \.NET Core 3\.0\)/);
+  });
 });

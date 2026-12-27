@@ -19,7 +19,7 @@ Applies to: Node 24, TypeScript 5.x to 7 (flag semantics from the tsconfig refer
 - Use `BigInt` for integers that can exceed 2^53 - 1 (database ids, counters, money in minor units beyond that range); parsing them into `Number` rounds them silently. [MDN MAX_SAFE_INTEGER][mdn-max-safe-integer]
 - Binary floating point cannot hold most decimals exactly; arithmetic beyond about 15 to 17 significant digits rounds. Compare with a tolerance (`Number.EPSILON` scaled to the magnitude), never `===`. [MDN Number][mdn-number]
 - `Number("")` and `Number(null)` are `0`, `Number("100a")` is `NaN`; validate string input before converting. [MDN Number][mdn-number]
-- `Date` months are 0-based (`0` is January, `11` December) and out-of-range values roll over (month 12 becomes January of the next year). [MDN Date][mdn-date]
+- `Date` months are 0-based (`0` is January, `11` December) and out-of-range values roll over (month 12 becomes January of the next year) instead of failing; validate user-supplied parts first. [MDN Date][mdn-date]
 - Without an offset, a date-only ISO string (`"2011-10-10"`) is parsed as UTC but a date-time string (`"2011-10-10T14:48:00"`) as local time; always write an explicit offset or `Z`. [MDN Date][mdn-date]
 - Only the ISO date-time format is guaranteed to parse everywhere; any other string is implementation-dependent, including its time zone. [MDN Date][mdn-date]
 - A `Date` outside +/- 8.64e15 ms or built from garbage holds `NaN` ("Invalid Date") and does not throw; check `Number.isNaN(date.getTime())` after parsing. [MDN Date][mdn-date]
@@ -29,7 +29,7 @@ Applies to: Node 24, TypeScript 5.x to 7 (flag semantics from the tsconfig refer
 - In strict code (all classes and ES modules) a detached method's `this` is `undefined` and `this.x` throws `TypeError`. [MDN this][mdn-this]
 - Arrow functions take `this` from the enclosing scope and ignore `call`, `apply` and `bind`; `bind` only works once, the first binding wins. [MDN this][mdn-this]
 - Return (or `await`) every promise you start in a `then` callback; an un-returned promise is "floating", its failure is untracked and the next step races it. [MDN using promises][mdn-using-promises]
-- `Promise.all` rejects at the first failure but the other operations keep running and their results are unavailable; use `Promise.allSettled` when all outcomes matter. [MDN using promises][mdn-using-promises]
+- `Promise.all` rejects at the first failure but the other operations keep running and their results are unavailable; use `Promise.allSettled` when all outcomes matter, or cancel the rest (for example with an `AbortSignal`, see [concurrency](../cross-cutting/concurrency.md)). [MDN using promises][mdn-using-promises]
 - A `try`/`catch` catches a rejection only if the promise is `await`ed inside it; a missing `await` lets the rejection escape as an unhandled rejection. [MDN using promises][mdn-using-promises]
 - Put `"type"` in `package.json` (`"module"` or `"commonjs"`); it decides how `.js` files load, and `.mjs`/`.cjs` always override it. [Node packages][node-packages]
 - ES modules need full relative specifiers with the file extension (`./a.js`), have no `__dirname`/`__filename` (use `import.meta.dirname`/`import.meta.filename`) and no `require` (use `module.createRequire`). [Node ESM][node-esm]
@@ -91,10 +91,8 @@ Applies to: Node 24, TypeScript 5.x to 7 (flag semantics from the tsconfig refer
 
 ## Edge cases
 - Functional: `document.all == null` is true but `document.all === null` is false, a documented exception to the equality rules. [MDN equality][mdn-equality]
-- Functional: a `Date` month past the valid range rolls over silently instead of failing (month 12 becomes January of the next year); validate user-supplied parts first. [MDN Date][mdn-date]
 - Functional: binding a class method in the constructor (`this.m = this.m.bind(this)`) copies the function per instance; accept that cost only where the method is detached. [MDN this][mdn-this]
 - Non-functional (reliability): adding a `process.on("unhandledRejection")` listener that does nothing silently drops every rejection. [MDN using promises][mdn-using-promises]
-- Non-functional (reliability): `Promise.all` leaves the other operations running after one rejects, so cancel them (for example with an `AbortSignal`) where cleanup matters; see [concurrency](../cross-cutting/concurrency.md). [MDN using promises][mdn-using-promises]
 - Non-functional (security): `Object.freeze(Object.prototype)` makes assignments fail silently in sloppy mode and throw in strict mode, and polyfills must load before it. [MDN prototype pollution][mdn-prototype-pollution]
 - Non-functional (security): spread (`{ ...obj }`) does not trigger the `__proto__` setter, but `Object.assign` does. [MDN prototype pollution][mdn-prototype-pollution]
 - Architecture: a package that exposes both `import` and `require` entry points can be loaded twice, producing two module instances with separate state; Node's docs flag this as a hazard of the dual `"import"`/`"require"` conditions. [Node packages][node-packages]

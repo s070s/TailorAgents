@@ -12,7 +12,7 @@ Applies to: Git 2.5x on Windows (rules checked against the git-scm.com manual pa
 - Use `git push --force-with-lease` instead of `--force`; plain `--force` skips the check and can erase others' commits, and applies to every pushed ref. [git-push][git-push]
 - A background `git fetch` updates remote-tracking refs and weakens `--force-with-lease`; add `--force-if-includes` or give the expected value (`--force-with-lease=<ref>:<sha>`). [git-push][git-push]
 - Delete a remote branch with `git push origin --delete <branch>`; `--prune` also deletes remote branches with no local counterpart, so check before using it. [git-push][git-push]
-- Server settings (`receive.denyNonFastForwards`, `receive.denyDeletes`) override `--force`. [git-push][git-push]
+- Server-side rules (branch protection, `receive.denyNonFastForwards`, `receive.denyDeletes`) override `--force`. [git-push][git-push]
 - Rebase replays commits as new commits with new IDs; the old tip stays reachable through `ORIG_HEAD` (until a later reset, merge or rebase overwrites it) and the branch reflog (`<branch>@{1}`). [git-rebase][git-rebase]
 - Rebase drops merge commits by default and linearizes history; use `--rebase-merges` to keep topology. [git-rebase][git-rebase]
 - If someone rebased a branch you build on, `git rebase --onto <new-base> <old-base>` moves your commits; a merge duplicates them, and so does a plain rebase when the upstream rewrite changed those commits. [git-rebase][git-rebase]
@@ -27,11 +27,11 @@ Applies to: Git 2.5x on Windows (rules checked against the git-scm.com manual pa
 - `core.autocrlf` applies only when `text` is unspecified; the `text`/`eol` attributes in `.gitattributes` win and travel with the repository, unlike per-machine config. [gitattributes][gitattributes]
 - `core.autocrlf=true` equals `text=auto` plus `core.eol=crlf`; `input` converts only on commit. `core.safecrlf` warns or aborts on irreversible conversions. [git-config][git-config]
 - To introduce normalization to an existing repository: add `.gitattributes`, run `git add --renormalize .`, review `git status`, commit the change on its own. [gitattributes][gitattributes]
-- `core.ignoreCase` makes Git work around case-insensitive file systems (NTFS, APFS, FAT); `git init`/`git clone` set it by probing, so do not hand-edit it. [git-config][git-config]
+- `core.ignoreCase` makes Git work around case-insensitive file systems (NTFS, APFS, FAT); `git init`/`git clone` set it by probing, so do not hand-edit it. Two paths differing only in case still collide in one working tree there. [git-config][git-config]
 - `core.protectNTFS` (default true on all platforms since Git 2.24.1) blocks checkout of paths that conflict with 8.3 short names or NTFS special names. [git-config][git-config]
 - Windows API paths are limited to 260 characters (`MAX_PATH`); Git for Windows handles longer paths only with `git config --global core.longpaths true` (its own `git help config`, not upstream; Git Bash tools and Explorer still fail on them), so also keep clone paths short. [Windows path limit](https://learn.microsoft.com/windows/win32/fileio/maximum-file-path-limitation)
 - Hooks live in `$GIT_DIR/hooks` (or `core.hooksPath`), are not part of the tracked project, and on POSIX must have the executable bit set, or Git ignores them with a hint. [githooks][githooks]
-- `pre-commit` and `commit-msg` can be skipped with `--no-verify`; enforce rules that must hold in a server-side `pre-receive`/`update` hook or in CI. [githooks][githooks]
+- `pre-commit` and `commit-msg` can be skipped with `--no-verify`; enforce rules that must hold, security rules included, in a server-side `pre-receive`/`update` hook or in CI. [githooks][githooks]
 - `prepare-commit-msg` is not suppressed by `--no-verify`; `post-*` hooks cannot change the result of the command. [githooks][githooks]
 - A submodule records one commit of another repository (mode 160000); a plain `git clone` leaves its directory empty. Use `git clone --recurse-submodules` or `git submodule update --init --recursive`. [Submodules][submodules]
 - Submodules are checked out detached; commits made there can be lost on the next `git submodule update` unless you check out a branch first. [Submodules][submodules]
@@ -54,7 +54,6 @@ Applies to: Git 2.5x on Windows (rules checked against the git-scm.com manual pa
 - Prevent recurrence: ignore secret files, load secrets from environment or a manager, use a secret-scanning pre-commit hook and push protection. [Removing sensitive data][removing-sensitive-data]
 - A valid signature proves the commit was made with a particular key; it identifies the author only if you trust that key. [Signing your work][signing-your-work]
 - Rewrites by `filter-branch`/`filter-repo` do not update commit messages that cite old hashes, and `refs/original` still holds the old history until removed. [git-filter-branch][git-filter-branch]
-- Do not rely on client hooks for security; clients can bypass them with `--no-verify`. [githooks][githooks]
 
 ## Errors and causes
 | Error or symptom | Severity | Cause | Fix |
@@ -91,12 +90,10 @@ Applies to: Git 2.5x on Windows (rules checked against the git-scm.com manual pa
 | `git add -A` blindly | Stage by path and review `git diff --cached` | Avoids committing stray files and secrets |
 
 ## Edge cases
-- Functional: on case-insensitive file systems two paths differing only in case collide in one working tree; `core.ignoreCase` is set by probing at `init`/`clone`. [git-config][git-config]
 - Functional: `git mv` renames in the index but the change still needs a commit. [git-mv](https://git-scm.com/docs/git-mv)
 - Functional: `text=auto` does not convert a file that already has CRLF in the repository; `text` (set) normalizes on every check-in. [gitattributes][gitattributes]
 - Functional: the `binary` macro unsets `text`, `diff` and `merge`; macros can be set but not unset. [gitattributes][gitattributes]
 - Non-functional: submodule state is not carried when switching branches; use `git checkout --recurse-submodules` (Git 2.13+) or `submodule.recurse`. [Submodules][submodules]
-- Non-functional: a force push cannot bypass server-side rules; branch protection and `receive.deny*` win. [git-push][git-push]
 - Non-functional: only positive refs named on the command line are rewritten by `filter-branch`; use `-- --all` and tag filters for all refs. [git-filter-branch][git-filter-branch]
 - Architecture: with `git commit --fixup` + `rebase --autosquash` history can be tidied before sharing; do not do it after sharing. [git-rebase][git-rebase]
 - Architecture: path-based `.gitignore` rules belong in the repository; personal rules go in `core.excludesFile` or `.git/info/exclude`. [gitignore][gitignore]

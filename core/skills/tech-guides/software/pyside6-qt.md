@@ -90,11 +90,10 @@ Applies to: PySide6 6.12 (Qt 6, Python 3.10 to 3.15 per PyPI); the Qt rules belo
 - pytest-qt: register widgets with `qtbot.addWidget()` so they are closed after each test; `qapp` gives the application object. [tutorial][tutorial]
 - Prefer widget methods (`setCurrentText`, `click()`) to simulated mouse and key events, which depend on the event loop and can be flaky. [tutorial][tutorial]
 - Synchronise on asynchronous work with `qtbot.waitSignal(signal, timeout=...)` / `waitSignals`; assert quiet with `assertNotEmitted(..., wait=ms)`. [signals][signals]
-- `waitSignal(timeout=None)` waits forever and `timeout=0` expects the signal inside the `with` block; always set a finite timeout in CI. [signals][signals]
+- `waitSignal(timeout=None)` waits forever and `timeout=0` expects the signal inside the `with` block; always set a finite timeout, so a missing signal fails fast instead of hanging. [signals][signals]
 - `waitSignals([...], order="strict")` requires exact order, `"simple"` allows other signals in between; use `check_params_cb` to match arguments. [signals][signals]
 - The `qt_default_raising` ini option changes the default of `raising`; an explicit `raising` argument overrides it. [signals][signals]
 - By default a `waitSignal` timeout raises `qtbot.TimeoutError`; with `raising=False` check `blocker.signal_triggered`. [signals][signals]
-- Run tests with a finite `waitSignal` timeout so a missing signal fails fast instead of hanging. [signals][signals]
 - Check the pinned PySide6 version and supported Python range before upgrading. [PyPI](https://pypi.org/project/PySide6/)
 
 [threads-and-modules]: https://doc.qt.io/qt-6/threads-modules.html#painting-in-threads
