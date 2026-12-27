@@ -4,7 +4,7 @@
 // fainter; it is reported separately, since it is the project's target, not WCAG. Problems are grouped by colour pair.
 // Text on a photo or gradient is counted as "not judged", and so is hidden or zero-size text. Opacity below 1 (the
 // element's and its ancestors') fades the measured colours. Each page is scrolled once first, so text that fades in
-// when it comes into view is measured. Any CSS colour works (oklch, color-mix: see colour.mjs).
+// when it comes into view is measured, after the fade (1.5 s at most). Any CSS colour works (oklch, color-mix: see colour.mjs).
 // Usage: node contrast-scan.mjs --base <url> [--sitemap <url|file>] [--prefixes /el,/en] [--paths /a,/b]
 //        [--widths 390,1280] [--light-weight 300 [--light-target 7]] [--color-scheme light|dark] [--json <file>]
 //        [--allow-hosts cdn.example.com]
@@ -24,6 +24,8 @@ const lightTarget = Number(options["light-target"] ?? 7);
 const MIN_SCROLL_STEP = 400; // px; a step is one viewport less 100 px, so text that fades in when it comes into view is reached
 const SCROLL_WAIT_MS = 120;
 const MAX_SCROLL_STEPS = 100; // an endless feed must not keep the scan scrolling
+const MAX_FADE_MS = 1500; // a longer or endless fade is measured as it is then
+const FADE_CHECK_MS = 100;
 
 // Scrolls the whole page once (then back to the top) so reveal-on-scroll text is shown before it is measured.
 async function revealByScrolling(page) {
@@ -34,6 +36,22 @@ async function revealByScrolling(page) {
     await page.waitForTimeout(SCROLL_WAIT_MS);
   }
   await page.evaluate(() => window.scrollTo(0, 0));
+  await page.evaluate(fadesEnded, { limit: MAX_FADE_MS, pause: FADE_CHECK_MS });
+}
+
+// Runs inside the page: waits until no CSS transition or finite animation runs and, for a fade that a script draws with
+// inline styles, until every opacity is the same at two checks.
+async function fadesEnded({ limit, pause }) {
+  const opacities = () => [...document.querySelectorAll("body, body *")].map((element) => getComputedStyle(element).opacity).join();
+  const running = () => document.getAnimations().some((animation) => animation.playState === "running" && Number.isFinite(animation.effect?.getComputedTiming().endTime));
+  const end = performance.now() + limit;
+  let before = opacities();
+  while (performance.now() < end) {
+    await new Promise((resolve) => setTimeout(resolve, pause));
+    const now = opacities();
+    if (now === before && !running()) return;
+    before = now;
+  }
 }
 
 function scanPage({ lightWeight, lightTarget }) {

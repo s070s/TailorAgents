@@ -59,9 +59,9 @@ visit; never submit a site's forms yourself. Third-party sites ("compare with X"
    places use it. WCAG AA: 4.5:1 normal text, 3:1 large text (≥ 24 px or ≥ 18.66 px bold). 7:1 for Light text is the
    profile's house rule, not WCAG: pass `--light-weight 300` only when the profile or the user sets it, and report
    those lines as "passes WCAG, misses our 7:1 target". Any CSS colour is measured (oklch, color-mix); opacity below 1
-   fades the measured colours, and each page is scrolled once first so text that fades in on scroll is measured. Text
-   on photos or gradients, and hidden or zero-size text, is counted as not judged (both numbers are in the summary),
-   and hero text over a positioned photo is judged against the colour behind
+   fades the measured colours, and each page is scrolled once first so text that fades in on scroll is measured, after
+   its fade. Text on photos or gradients, and hidden or zero-size text, is counted as not judged (both numbers are in
+   the summary), and hero text over a positioned photo is judged against the colour behind
    it — check those by eye.
 3. **Headings:** one visible h1 per page, no skipped levels, no empty headings, a title and `lang` on every page.
 4. **Fonts:** `drawn=` shows the real fonts and glyph counts. A system font listed next to the web font means missing

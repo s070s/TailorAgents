@@ -425,6 +425,24 @@ describeEachClient(ALL_CLIENTS, target => {
     }
   });
 
+  claudeRenderTest('contrast-scan measures text that fades in on scroll when the fade has ended, by CSS or by script', async (t) => {
+    const root = makeFolder('fading-site');
+    fs.writeFileSync(path.join(root, 'index.html'), plainPage(`<style>.late{opacity:0;color:#000}#css{transition:opacity .8s}#pulse{animation:pulse 2s infinite}@keyframes pulse{50%{transform:scale(1.1)}}</style>
+      <p id="pulse">Pulsing</p><div style="height:3000px"></div><p id="css" class="late">Faded in by CSS</p><p id="script" class="late">Faded in by script</p>
+      <script>const seen = (id, show) => new IntersectionObserver((entries, observer) => { if (entries[0].isIntersecting) { observer.disconnect(); show(entries[0].target); } }).observe(document.getElementById(id));
+      seen("css", (element) => { element.style.opacity = 1; });
+      seen("script", (element) => { const start = performance.now(); const tick = () => { const part = Math.min(1, (performance.now() - start) / 900); element.style.opacity = part; if (part < 1) requestAnimationFrame(tick); }; tick(); });</script>`));
+    const server = await startServeStatic(root);
+    try {
+      const result = auditScript('contrast-scan.mjs', '--base', server.base, '--paths', '/index.html', '--widths', '800');
+      if (noBrowserHere(result)) return t.skip('no playwright-core or Chrome here');
+      assert.equal(result.status, 0, result.stdout + result.stderr);
+      assert.match(result.stdout, /text elements checked 3;.*colour pairs failing WCAG AA 0$/m);
+    } finally {
+      server.stop();
+    }
+  });
+
   // R4-SKWEB-01: each of these changes used to print "same"; the clean page holds what must not differ between two hosts.
   test('page-compare reports changed links, backgrounds, ::before, opacity, srcset, borders, heights, pictures and scroll-in text, and keeps an equal page equal', async (t) => {
     const picture = (color) => `<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"><rect width="40" height="40" fill="${color}"/></svg>`;
