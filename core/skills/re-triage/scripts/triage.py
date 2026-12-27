@@ -266,7 +266,7 @@ INTERESTING_PATTERNS = [
     (re.compile(rb"(?<![\w.])(?:\d{1,3}\.){3}\d{1,3}(?![\w.])"), "ipv4", b"."),
     (re.compile(rb"[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,253}\.[A-Za-z]{2,}"), "email", b"@"),
     (re.compile(rb"-----BEGIN [A-Z ]+-----"), "pem-key/cert", b"-----BEGIN"),
-    (re.compile(rb"(?i)\b(?:password|passwd|secret|api[_-]?key|access[_-]?token)\b|AKIA[0-9A-Z]{16}"), "secret-ish", None),
+    (None, "secret-ish", None),                          # its own search: secret_ish_lines()
     (re.compile(rb"(?:/usr/|/bin/|/etc/|/data/data/|[A-Za-z]:\\[\w .-]+\\|\\Windows\\|\\Program Files)"), "path", None),
     (re.compile(rb"(?:GCC: \(|clang version|rustc |go1\.\d+|Microsoft \(R\)|\.NETFramework|\.NETCoreApp|(?<![A-Za-z])mono(?![A-Za-z]))"), "toolchain", None),
     (re.compile(rb"(?:CreateRemoteThread|VirtualAllocEx|WriteProcessMemory|URLDownloadToFile|WinHttpOpen|"
@@ -1004,7 +1004,6 @@ def valid_ipv4(s: bytes) -> bool:
     return all(p.isdigit() and int(p) <= 255 for p in parts) and parts[0] not in (b"0",)
 
 
-REDACTED = _redact.REDACTED
 redact = _redact.redact   # one redaction for triage.py and extract_endpoints.py
 
 
@@ -1014,33 +1013,36 @@ def hide_private_key_bodies(strings: list) -> list:
     return [line.encode("latin-1") for line in _redact.drop_private_key_bodies(lines)]
 
 
-# Fail-closed pass after redact(): the first word after a secret keyword goes even without "=" or ":"
-# (api_key "value"); a value redact() already masked (*** or its separator) is left alone.
-KEYWORD_FOLLOWER_RE = re.compile(r"""(?i)((?<![A-Za-z0-9])(?:password|passwd|pwd|secret|api[_-]?key|access[_-]?token|auth[_-]?token)"""
-                                 r"""\w{0,20}["'>]?\s{0,3}[=:]?\s{0,3}["'<]?)(?![*=:>])[^\s"'&;,<>]+""")
+SECRET_WORD_RE = re.compile(r"(?<!\w)%s(?!\w)" % _redact.SECRET_NAME, re.I)   # not a part of a longer name
 
 
-def looks_secret_ish(text: bytes, keyword_pattern) -> bool:
-    """A keyword hit (password, api_key ...), a token shape, a Bearer header or a private-key header."""
-    decoded = text.decode("latin-1")
-    return (keyword_pattern.search(text) is not None or _redact.PEM_BEGIN_RE.search(decoded) is not None
-            or _redact.SECRET_SHAPE_RE.search(decoded) is not None or _redact.BEARER_RE.search(decoded) is not None)
+def looks_secret_ish(text: str) -> bool:
+    """A secret name (password, api_key ...), a token shape, a Bearer or Basic header or a private-key header."""
+    return (_redact.holds_secret_name(text) or _redact.PEM_BEGIN_RE.search(text) is not None
+            or _redact.SECRET_SHAPE_RE.search(text) is not None or _redact.holds_login_header(text))
 
 
-def secret_ish_lines(strings: list, keyword_pattern, show_secrets: bool) -> list:
-    """The strings that hold a secret-looking word or token, each cut at 80 characters, values masked."""
-    found = []
+def secret_ish_lines(strings: list, show_secrets: bool) -> list:
+    """The strings that hold a secret-looking word or token, each cut at 80 characters, values masked. First
+    those with a value or a private key, then those with a secret name as a word of its own ("Enter password:"), then
+    longer names (ImportPrivateKey), which a binary can hold by the hundred."""
+    with_value, words, names = [], [], []
     for s in strings:
-        if not looks_secret_ish(s, keyword_pattern):
+        text = s.decode("latin-1")
+        if not looks_secret_ish(text):
             continue
-        text = s.decode("latin-1", "replace")
-        shown = text if show_secrets else KEYWORD_FOLLOWER_RE.sub(r"\1" + REDACTED, redact(text))
+        masked = redact(text)
+        shown = text if show_secrets else _redact.KEYWORD_FOLLOWER_RE.sub(_redact.mask_value, masked)
         shown = shown[:80]
-        if shown not in found:
+        if masked != text or _redact.PEM_BEGIN_RE.search(text):
+            found = with_value
+        else:
+            found = words if SECRET_WORD_RE.search(text) else names
+        if shown not in found and len(found) < 15:
             found.append(shown)
-        if len(found) >= 15:
+        if len(with_value) >= 15:
             break
-    return found
+    return (with_value + words + names)[:15]
 
 
 def surface_strings(data: bytes, r: TriageResult, min_len: int, top_n: int, show_secrets: bool = False) -> None:
@@ -1053,7 +1055,7 @@ def surface_strings(data: bytes, r: TriageResult, min_len: int, top_n: int, show
     interesting = {}
     for pat, name, pre in INTERESTING_PATTERNS:
         if name == "secret-ish":
-            interesting_found = secret_ish_lines(strings, pat, show_secrets)
+            interesting_found = secret_ish_lines(strings, show_secrets)
             if interesting_found:
                 interesting[name] = interesting_found
             continue
@@ -1075,8 +1077,7 @@ def surface_strings(data: bytes, r: TriageResult, min_len: int, top_n: int, show
     sample_pool = strings
     if not show_secrets:
         # A secret inside one of the longest strings would print in full there.
-        secret_pattern = next(pat for pat, name, _ in INTERESTING_PATTERNS if name == "secret-ish")
-        sample_pool = [s for s in strings if not looks_secret_ish(s, secret_pattern)]
+        sample_pool = [s for s in strings if not looks_secret_ish(s.decode("latin-1"))]
     samples = [s.decode("latin-1", "replace") for s in heapq.nlargest(top_n, sample_pool, key=len)]
     r.sample_strings = [(sample if show_secrets else redact(sample))[:160] for sample in samples]
 

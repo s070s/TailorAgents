@@ -1048,3 +1048,74 @@ test('the toolkit hints add the group with setup.ps1 and say that install.ps1 -O
   assert.deepEqual(optional, ['<groups already chosen>,reverse-engineering']);
   assert.doesNotMatch(fs.readFileSync(path.join(TRIAGE_SCRIPTS, 'check_tools.py'), 'utf8'), /install\.ps1/);
 });
+
+// Names and forms a secret has in configs, bundles and binaries; every value starts with "Val" so one search finds a leak.
+const SECRET_FORMS = [
+  '{"clientSecret":"ValA1x","dbPassword": "ValA2x","googleApiKey":"ValA3x","userAccessToken":"ValA4x"}',
+  'dbPassword=ValB1x', 'refresh_token=ValB2x', 'DB_PASS=ValB3x', 'passphrase: ValB4x', 'privateKey = ValB5x', 'secret-key: ValB6x',
+  'awsCredential=ValB7x', 'AccountName=store;AccountKey=ValB8x==;EndpointSuffix=example.com', 'signing_key := ValB9x',
+  'password="ValC1x,ValC2x;ValC3x ValC4x"', "smtpPassword='ValC5x&ValC6x<ValC7x'", 'password="ValC8x\\"ValC9x, ValC0x" next=1',
+  '{\\"clientSecret\\":\\"ValD1x, ValD2x\\",\\"page\\":2}', "'db_password' => 'ValD3x ValD4x',",
+  'password="ValD5x, ValD6x', "cfg['password'] = 'ValD7x, ValD8x'", "Data Source=db;Password='ValD9x;ValD0x';Timeout=5",
+  '<add key="SmtpPassword" value="ValE1x, ValE2x" />', '{"name":"DB_PASSWORD","value":"ValE3x ValE4x"}',
+  '<add name="Main" connectionString="Server=db;User Id=app;Password=ValE5x;Timeout=ValE6x" />', '<dbPassword>ValE7x, ValE8x</dbPassword>',
+  '<key>ClientSecret</key><string>ValE9x ValE0x</string>',
+  'set client_secret "ValF1x ValF2x"', 'set auth_token ValF3x', 'db_password ValF4x', 'pwd ValF5x',
+  'Authorization: Basic VmFsRzF4OlZhbEcyeA==', '"Authorization", "Basic VmFsRzN4OlZhbEc0eA"',
+];
+const BASIC_VALUES = ['VmFsRzF4OlZhbEcyeA', 'VmFsRzN4OlZhbEc0eA'];
+// Text that only looks alike and must stay readable.
+const HARMLESS_LINES = [
+  'System.Xml, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089',
+  'Basic authentication is required for this server',
+  'tokenizer: wordpiece, compass: north, bypass=enabled, keyboard=qwerty',
+  'https://api.example.io:8443/v1/items?page=2',
+];
+
+test('triage.py masks camelCase, prefixed and quoted secrets, attribute pairs and Basic headers, and keeps harmless text (R4-SKREA1-01, R4-SKREA2-01)', { skip: SKIP_REASON }, () => {
+  const directory = makeTempDir();
+  try {
+    const triage = path.join(TRIAGE_SCRIPTS, 'triage.py');
+    for (const [index, form] of SECRET_FORMS.entries()) {
+      const target = writeFile(directory, `form${index}.bin`, `${form}\n${HARMLESS_LINES.join('\n')}\n`);
+      const output = runPython(triage, [target, '--json']).stdout;
+      assert.doesNotMatch(output, /Val\w\dx/, form);
+      for (const value of BASIC_VALUES) assert.ok(!output.includes(value), form);
+      for (const line of HARMLESS_LINES) assert.ok(output.includes(line), `${form}: "${line}" stays`);
+    }
+    // extract_endpoints.py goes through the same redaction
+    writeFile(directory, 'src/app.js', 'fetch("https://api.example.io/v1?clientSecret=ValH1x&page=2#dbPassword=ValH2x")\n');
+    const endpoints = runPython(path.join(TRIAGE_SCRIPTS, 'extract_endpoints.py'), [path.join(directory, 'src'), '--json']).stdout;
+    assert.doesNotMatch(endpoints, /Val\w\dx/);
+    assert.ok(endpoints.includes('page=2'));
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test('triage.py lists lines that hold a secret value before plain names with a secret word (R4-SKREA1-01)', { skip: SKIP_REASON }, () => {
+  const directory = makeTempDir();
+  try {
+    const names = Array.from({ length: 40 }, (_, index) => `ImportPrivateKeyStep${index}`);
+    const target = writeFile(directory, 'many.bin', [...names, 'Enter password:', 'dbPassword=hunter2hunter2', ''].join('\n'));
+    const lines = runJson(path.join(TRIAGE_SCRIPTS, 'triage.py'), [target]).data.interesting['secret-ish'];
+    assert.equal(lines.length, 15);
+    assert.deepEqual(lines.slice(0, 3), ['dbPassword=***', 'Enter password:', names[0]]);
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test('masking stays fast on long lines of secret words, quotes and backslashes (R4-SKREA1-01)', { skip: SKIP_REASON }, () => {
+  const directory = makeTempDir();
+  try {
+    const size = 256 * 1024;
+    const hostile = ['password', 'password="', 'password="\\', 'secret_', 'password" ', 'basic ', '<password>', 'password"value', 'basic a', 'pwd=\\\\\\'];
+    const target = writeFile(directory, 'hostile.bin', hostile.map(part => part.repeat(Math.ceil(size / part.length))).join('\n') + '\n' + 'Basic ' + 'a'.repeat(size) + '\n');
+    const started = Date.now();
+    assert.equal(runPython(path.join(TRIAGE_SCRIPTS, 'triage.py'), [target]).code, 0);
+    assert.ok(Date.now() - started < 60000, `${Date.now() - started} ms`);
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});
