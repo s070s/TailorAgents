@@ -176,3 +176,10 @@ test('no skill uses Claude-only agent options, and the helper template names an 
   const reference = fs.readFileSync(path.join(SKILLS_DIR, 'parallel-helpers', 'reference.md'), 'utf8');
   assert.match(reference, /Task call: the project's implementer agent/);
 });
+
+// "always" saves the asked command patterns only (docs/OPENCODE-FACTS.md): it approves no other ask-first item
+test('the Bypass rule counts no "always" answer to one dialog as approval of every ask-first item', () => {
+  const bypass = fs.readFileSync(path.join(TREE_DIR, 'AGENTS.md'), 'utf8').split('\n').find(line => line.startsWith('- Bypass:'));
+  assert.match(bypass, /`opencode run --auto`.*I say "bypass": every ask-first item counts as approved/);
+  assert.doesNotMatch(bypass, /always/);
+});

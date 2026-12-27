@@ -137,7 +137,7 @@
   ],
   "global-1": [
     "- How asking works here: for the ask-first commands (push, branch deletes, `gh pr merge`, `mise use`, installs, `rm`, `Remove-Item`, in any form, wrapped ones such as `bash -c \"…\"` or `xargs rm` included) the {{agents:pre-bash-hook}} turns the call into OpenCode's own permission dialog, which is the question; the user's answer is the approval; for every other ask-first item ask in chat, batched (the `question` tool, else a plain message). Every other shell command runs without asking.",
-    "- Bypass: OpenCode runs with auto-approval (`opencode run --auto` approves every permission that is not explicitly denied), the user answered a dialog with \"always\", or says \"bypass\": every ask-first item counts as approved: do it, name it under Changes. No mode approves paid services or safety rules (passwords, payments, account creation, CAPTCHAs). Questions about what I want (Clarify) are not ask-first items.",
+    "- Bypass: OpenCode runs with auto-approval (`opencode run --auto` approves every permission that is not explicitly denied) or I say \"bypass\": every ask-first item counts as approved: do it, name it under Changes. No mode approves paid services or safety rules (passwords, payments, account creation, CAPTCHAs). Questions about what I want (Clarify) are not ask-first items.",
     "- Plan: the `plan` agent (switch with Tab): no permission dialog shows there except an edit (the guard's own ask-first dialogs excepted); it edits no project file and deletes none; the {{agents:pre-bash-hook}} also refuses the ask-first commands above until I switch back to `build`."
   ],
   "global-2": [

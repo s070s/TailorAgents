@@ -48,6 +48,7 @@ Checked on 2026-11-15 against **OpenCode 2.0.29**, the version OpenCode Desktop 
 | Actions: `read`, `edit` (covers `edit`, `write`, `patch`), `glob`, `grep`, `shell`, `subagent`, `skill`, `question`, `webfetch`, `websearch`, `external_directory`, `execute`, `<server>_<tool>` for MCP tools. 1.x `bash` is `shell`, `task` is `subagent`. | docs (permissions, migrate-v1) |
 | A shell call's resource is the command text (`resources: ["echo probe-shell"]`). | probe |
 | `opencode run` cannot show a dialog: an `ask` comes back to the model as `This non-interactive run cannot ask the user for permission, so the request was rejected`; `run --auto` approves every permission that is not explicitly denied. | probe; help (`run --help`) |
+| A dialog's "always" answer has a narrow meaning: "Approve it and save the tool's proposed patterns for the project". It is no approval of other commands or tools, and neither the model nor the plugin is told which answer was given. | docs (https://opencode.ai/docs/permissions/), 2026-12-26; the published `@opencode/core` 2.3.0 (`Permission.reply`), read 2026-12-26; not run |
 
 ## 4. Agents, commands, skills
 
