@@ -1015,11 +1015,14 @@ function otherFolderInTokens(tokens, command, usePwsh, toplevel, startFolder) {
   let folder = startFolder;
   let atCommandStart = true;
   let program = '';
+  let judgedUpTo = -1;
   for (const [index, { text, operator, substitutions = [] }] of tokens.entries()) {
     for (const inner of substitutions) {
       const reason = otherFolderInTokens(inner, command, usePwsh, toplevel, folder);
       if (reason) return reason;
     }
+    // the folder of a cd is judged from the folder before it, not once more from the one it leads to
+    if (index <= judgedUpTo) continue;
     if (operator) {
       // a ( ... ) subshell gives the folder back
       if (text === '(') outerFolders.push(folder);
@@ -1032,7 +1035,8 @@ function otherFolderInTokens(tokens, command, usePwsh, toplevel, startFolder) {
     if (commandName && !atCommandStart) program = commandName;
     const nextWord = tokens[index + 1]?.operator ? undefined : tokens[index + 1]?.text;
     if (CHANGE_FOLDER_COMMANDS.has(commandName)) {
-      const changed = workFolder(folderOperand(tokens, index + 1), folder, command, toplevel);
+      judgedUpTo = folderOperandIndex(tokens, index + 1);
+      const changed = workFolder(tokens[judgedUpTo]?.text ?? '~', folder, command, toplevel);
       if (changed.reason) return changed.reason;
       if (commandName.startsWith('push')) pushedFolders.push(folder);
       folder = changed.folder;
@@ -1058,11 +1062,13 @@ function otherFolderInTokens(tokens, command, usePwsh, toplevel, startFolder) {
   return null;
 }
 
-// The folder a cd or its like changes to: its first word that is no option (-Path, --) and not cmd's /d; ~ without one.
-function folderOperand(tokens, start) {
+// Where the folder a cd or its like changes to stands: its first word that is no option (-Path, --) and not cmd's /d;
+// -1 without one (the home folder).
+function folderOperandIndex(tokens, start) {
   const end = tokens.findIndex((token, index) => index >= start && token.operator);
   const words = tokens.slice(start, end === -1 ? undefined : end).map(token => token.text);
-  return words.find((word, index) => !/^-(?:-$|\w)/.test(word) && !(word.toLowerCase() === '/d' && index < words.length - 1)) ?? '~';
+  const found = words.findIndex((word, index) => !/^-(?:-$|\w)/.test(word) && !(word.toLowerCase() === '/d' && index < words.length - 1));
+  return found === -1 ? -1 : start + found;
 }
 
 // What a cached result is filed under, or why the cache is off for this run: the tree hash only describes the files

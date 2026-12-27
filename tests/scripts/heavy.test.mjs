@@ -906,7 +906,14 @@ describeEachClient(ALL_CLIENTS, target => {
     fs.writeFileSync(path.join(ownConfig, 'verdict.sh'), '"$@"\n');
     const counting = countingCommand(countFile).replace(/; exit 0$/, '');
     const verdict = path.join(ownConfig, 'verdict.sh').split(path.sep).join('/');
+    // a worktree inside the main checkout, where .. of its root is another checkout
+    fs.appendFileSync(path.join(checkout, '.git', 'info', 'exclude'), 'ignored/\n');
+    const nested = path.join(checkout, 'ignored', 'wt');
+    git(checkout, 'worktree', 'add', '-q', nested, '-b', 'side');
     const commands = [
+      [`cd sub && cat b.txt && cd .. && cat sub/b.txt; ${counting}`, nested],
+      [`cd .. && cat sub/b.txt; ${counting}`, path.join(nested, 'sub')],
+      [`pushd sub; cd ..; ${counting}`, nested],
       `cd sub && ${counting}`,
       `cd sub; cd ..; cat a.txt; ${counting}`,
       `(cd sub && cat b.txt); cat sub/b.txt; ${counting}`,
@@ -919,9 +926,10 @@ describeEachClient(ALL_CLIENTS, target => {
       `out=$(cd sub && cat b.txt) && cat a.txt; ${counting}`,
       `# it's cd ../cache-own-config\ncat a.txt; echo '#' "\`cat sub/b.txt\`"; ${counting}`,
     ];
-    for (const [index, command] of commands.entries()) {
+    for (const [index, entry] of commands.entries()) {
+      const [command, cwd] = [entry, checkout].flat();
       for (let round = 0; round < 2; round++) {
-        const result = runHeavyIn(checkout, ['--cache', '--', command], { ...extra, [target.configDirEnv]: ownConfig });
+        const result = runHeavyIn(cwd, ['--cache', '--', command], { ...extra, [target.configDirEnv]: ownConfig });
         assert.equal(result.status, 0, command + result.stdout + result.stderr);
         assert.doesNotMatch(result.stdout, /cache off|not cached/, command);
       }
