@@ -1460,3 +1460,19 @@ test('every text that offers Il2CppDumper names its last metadata version (R4-SW
     for (const line of lines) assert.match(line, /metadata 16 to 31/, `${file}: ${line.trim().slice(0, 80)}`);
   }
 });
+
+// Ghidra compares language ids exactly, upper and lower case too. These are the ids of Ghidra 12.1.4 (its .ldefs files) that the texts use.
+const GHIDRA_LANGUAGE_IDS = ['6502:LE:16:default', '68000:BE:32:default', 'ARM:LE:32:v4t', 'ARM:LE:32:v5t', 'MIPS:BE:64:default', 'MIPS:LE:32:default',
+  'PowerPC:BE:32:default', 'SuperH4:LE:32:default', 'x86:LE:16:Protected Mode', 'x86:LE:16:Real Mode', 'x86:LE:32:default', 'z80:LE:16:default'];
+
+test('the Ghidra language ids of consoles.md and triage.py are ids Ghidra knows, and N64 game code starts at 0x1000 (R4-SKREB-14)', () => {
+  const consoles = fs.readFileSync(path.join(SKILLS_DIR, 're-game', 'references', 'consoles.md'), 'utf8');
+  const triage = fs.readFileSync(path.join(TRIAGE_SCRIPTS, 'triage.py'), 'utf8');
+  for (const [name, text] of [['consoles.md', consoles], ['triage.py', triage]]) {
+    const ids = [...text.matchAll(/\b\w+:(?:LE|BE):\d+:(?:\w+ Mode|\w+)/g)].map(match => match[0]);
+    assert.ok(ids.length > 0, name);
+    for (const id of ids) assert.ok(GHIDRA_LANGUAGE_IDS.includes(id), `${name}: ${id}`);
+  }
+  assert.match(consoles.split('\n').find(line => line.startsWith('| Nintendo 64 |')), /game code from offset 0x1000/);
+  assert.match(triage.match(/"n64": [^]*?",\n/)[0], /game code from offset 0x1000/);
+});

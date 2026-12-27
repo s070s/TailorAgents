@@ -160,7 +160,8 @@ ROUTES = {
     "gba": "Game Boy Advance ROM — skill re-game (references/consoles.md): Ghidra ARM:LE:32:v4t, raw binary at "
            "0x08000000, ARM and Thumb code mixed; debugger: mGBA",
     "n64": "Nintendo 64 ROM — skill re-game (references/consoles.md): convert to big-endian .z64 first, Ghidra "
-           "MIPS:BE:64:default (+ community N64 loader), boot code loads to 0x80000400; debugger: ares or Project64",
+           "MIPS:BE:64:default (+ community N64 loader), game code from offset 0x1000 loads to the entry point at header "
+           "+0x08 (usually 0x80000400); debugger: ares or Project64",
     "nds": "Nintendo DS ROM — skill re-game (references/consoles.md): `ndstool -x` splits ARM9/ARM7 binaries and "
            "overlays; Ghidra ARM:LE:32:v5t (ARM9) and ARM:LE:32:v4t (ARM7); debugger: DeSmuME or melonDS",
     "megadrive": "Mega Drive / Genesis ROM — skill re-game (references/consoles.md): Ghidra 68000:BE:32:default "
