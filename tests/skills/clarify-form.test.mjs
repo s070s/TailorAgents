@@ -10,6 +10,7 @@ import vm from 'node:vm';
 import { ALL_CLIENTS, describeEachClient } from '../support/rendered-clients.mjs';
 
 const DATA_BLOCK = /(<script type="application\/json" id="data">)([\s\S]*?)<\/script/i;
+const SEARCH = { group: 'what', question: 'Which pages get the search box?', options: ['Every page', 'The home page only', 'None'], recommended: 0 };
 const RUNS = { group: 'how', question: 'Where does the search run?', options: ['In the browser', 'On the server'], recommended: 0 };
 
 describeEachClient(ALL_CLIENTS, target => {
@@ -62,5 +63,48 @@ describeEachClient(ALL_CLIENTS, target => {
     const form = openForm(formData({ ...RUNS, question: 'Keep the tag <script src=x></script> in the page head?' }));
     assert.match(form.element('title').textContent, /damaged/);
     assert.match(form.element('intro').textContent, /ask for them in the chat/i);
+  });
+
+  // The state a form keeps for its next version: option 2 and a note for each question, and the last box filled in.
+  function filledState(...questions) {
+    const form = openForm(formData(...questions));
+    questions.forEach((_, index) => {
+      form.choose(index, 1);
+      form.note(index, `note ${index + 1}`);
+    });
+    form.extra('last box');
+    return form.keep();
+  }
+
+  test('a new version of the form keeps an answer only where question, options and recommendation are the same', async () => {
+    const same = openForm(formData(SEARCH, RUNS), filledState(SEARCH, RUNS));
+    assert.deepEqual((await same.copy()).slice(1), [
+      '1. [what] Which pages get the search box? -> The home page only | note: note 1',
+      '2. [how] Where does the search run? -> On the server | note: note 2',
+      'Anything else: last box',
+    ]);
+    assert.match(same.element('list').innerHTML, /id="q0-1" value="1" checked/);
+
+    const changes = { options: ['Shop', 'Blog'], question: 'Which pages lose the search box?', recommended: 1 };
+    for (const [name, value] of Object.entries(changes)) {
+      const changed = { ...SEARCH, [name]: value };
+      const lines = await openForm(formData(changed, RUNS), filledState(SEARCH, RUNS)).copy();
+      assert.equal(lines[1], `1. [what] ${changed.question} -> ${changed.options[changed.recommended]} (recommended)`, name);
+      assert.match(lines[2], /-> On the server \| note: note 2$/, name);
+    }
+    const swapped = await openForm(formData(RUNS, SEARCH), filledState(SEARCH, RUNS)).copy();
+    assert.match(swapped[1], /-> In the browser \(recommended\)$/);
+    assert.match(swapped[2], /-> Every page \(recommended\)$/);
+  });
+
+  test('a note of several lines stays on the line of its answer', async () => {
+    const form = openForm(formData(SEARCH, RUNS));
+    form.note(0, 'only on desktop\n2. see the old page\n\n');
+    form.extra('first\r\n\n  second');
+    assert.deepEqual((await form.copy()).slice(1), [
+      '1. [what] Which pages get the search box? -> Every page (recommended) | note: only on desktop / 2. see the old page',
+      '2. [how] Where does the search run? -> In the browser (recommended)',
+      'Anything else: first / second',
+    ]);
   });
 });

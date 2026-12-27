@@ -60,9 +60,11 @@ button{font:600 16px Archivo,system-ui,sans-serif;background:var(--red);color:#f
   const data = readData();
   const questions = data.questions || [];
   const hot = window.claude?.hot;
-  let state = { choices: questions.map(q => q.recommended ?? 0), notes: questions.map(() => ''), extra: '' };
+  const textOf = q => JSON.stringify([q.question, q.options, q.recommended ?? 0]);
+  const state = { asked: questions.map(textOf), choices: questions.map(q => q.recommended ?? 0), notes: questions.map(() => ''), extra: '' };
 
   const escape = text => String(text).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+  const oneLine = text => text.trim().replace(/\s*[\r\n]+\s*/g, ' / ');
   const optionsOf = q => [...q.options, OTHER];
 
   function questionHtml(q, i) {
@@ -94,10 +96,10 @@ button{font:600 16px Archivo,system-ui,sans-serif;background:var(--red);color:#f
     const lines = questions.map((q, i) => {
       const choice = state.choices[i];
       const tag = choice === (q.recommended ?? 0) ? ' (recommended)' : '';
-      const note = state.notes[i].trim() ? ` | note: ${state.notes[i].trim()}` : '';
+      const note = state.notes[i].trim() ? ` | note: ${oneLine(state.notes[i])}` : '';
       return `${i + 1}. [${q.group}] ${q.question} -> ${optionsOf(q)[choice]}${tag}${note}`;
     });
-    if (state.extra.trim()) lines.push(`Anything else: ${state.extra.trim()}`);
+    if (state.extra.trim()) lines.push(`Anything else: ${oneLine(state.extra)}`);
     return `Answers: ${data.title}\n${lines.join('\n')}`;
   }
 
@@ -128,10 +130,15 @@ button{font:600 16px Archivo,system-ui,sans-serif;background:var(--red);color:#f
   });
   document.getElementById('copy').addEventListener('click', copyAnswers);
 
-  // Keeps what was chosen and typed when a new version of the page reloads it.
+  // Keeps what was chosen and typed when a new version of the page reloads it, for each question that did not change.
   hot?.snapshot(() => state);
   const start = saved => {
-    if (saved?.choices?.length === questions.length) state = saved;
+    questions.forEach((_, i) => {
+      if (saved?.asked?.[i] !== state.asked[i]) return;
+      state.choices[i] = saved.choices[i];
+      state.notes[i] = saved.notes[i];
+    });
+    if (saved?.extra) state.extra = saved.extra;
     render();
   };
   hot?.ready ? hot.ready(start) : start(hot?.data);
