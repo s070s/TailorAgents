@@ -328,12 +328,12 @@ function findProjectRoot(parsed, gitTimeoutMs) {
     if (!fs.existsSync(rootPath) || !fs.statSync(rootPath).isDirectory()) throw new FailedError(`no such folder: ${parsed.root}`);
     return { root: rootPath, problem: null };
   }
-  // One call gives the top level and the common git dir (git 2.31 and later).
-  const result = spawnSync('git', ['rev-parse', '--path-format=absolute', '--show-toplevel', '--git-common-dir'], { encoding: 'utf8', timeout: gitTimeoutMs });
+  // One call gives the top level, the common git dir and the index review-kind copies (git 2.31 and later).
+  const result = spawnSync('git', ['rev-parse', '--path-format=absolute', '--show-toplevel', '--git-common-dir', '--git-path', 'index'], { encoding: 'utf8', timeout: gitTimeoutMs });
   if (result.error) return { root: null, problem: gitErrorReason(result.error) };
   if (result.status !== 0) return { root: null, problem: null };
-  const [top, commonDir = null] = result.stdout.trim().split('\n').map((line) => line.trim());
-  return { root: path.resolve(top), commonDir: commonDir && path.resolve(commonDir), problem: null };
+  const [top, commonDir = null, indexPath = null] = result.stdout.trim().split('\n').map((line) => line.trim());
+  return { root: path.resolve(top), commonDir: commonDir && path.resolve(commonDir), indexPath, problem: null };
 }
 
 // A linked worktree has no copy of an uncommitted, ignored or local .agents/project, so when its own folder is missing
@@ -347,14 +347,14 @@ function projectFolderRoot(top, commonDir) {
 
 // Returns { filePath, problem }; filePath is null when there is no project root (an error when `required`).
 function projectFileLookup(parsed, required, gitTimeoutMs = GIT_TIMEOUT_MS) {
-  const { root, commonDir, problem } = findProjectRoot(parsed, gitTimeoutMs);
+  const { root, commonDir, indexPath, problem } = findProjectRoot(parsed, gitTimeoutMs);
   if (!root && required) {
     const reason = problem ?? 'run inside a git repository';
     throw new FailedError(`no project root: ${reason} or pass --root <dir>`);
   }
   // An explicit --root is used as given; git's top level may be a linked worktree without the folder.
   const folderRoot = root && !parsed.root ? projectFolderRoot(root, commonDir) : root;
-  return { filePath: folderRoot ? path.join(folderRoot, PROJECT_SETTINGS_SUBPATH) : null, problem, root };
+  return { filePath: folderRoot ? path.join(folderRoot, PROJECT_SETTINGS_SUBPATH) : null, problem, root, indexPath };
 }
 
 // True when the file was written for the old test keys: it has full_suite or test_writing, or a tests value only the old
@@ -511,7 +511,7 @@ function effectiveSettings(parsed, gitTimeoutMs = GIT_TIMEOUT_MS) {
   const project = readSettingsFile(projectLookup.filePath, { ignoredKeys: ignoredProject, allowList: true });
   const ignored = [['user file', ignoredUser], ['project file', ignoredProject]].filter(([, keys]) => keys.length > 0);
   const reviewAlways = project[REVIEW_ALWAYS_KEY] ?? null;
-  return { ...mergeLayers(user, project), reviewAlways, ignored, projectProblem: projectLookup.problem, projectRoot: projectLookup.root };
+  return { ...mergeLayers(user, project), reviewAlways, ignored, projectProblem: projectLookup.problem, projectRoot: projectLookup.root, indexPath: projectLookup.indexPath };
 }
 
 // The file a write goes to: the project file with --project, else the user file.
@@ -855,8 +855,7 @@ function hasHead(top) {
 // got a new time, and index.lock would make another session's commit fail, so it works on a copy (GIT_OPTIONAL_LOCKS does
 // not cover git diff, and without diff.autoRefreshIndex a binary file with a new time is listed as changed). The copy
 // keeps the index's time, rounded down: git compares the content of files that are not older than the index.
-function withIndexCopy(top, readChanges) {
-  const indexPath = path.resolve(top, runGit(top, ['rev-parse', '--git-path', 'index']).trimEnd());
+function withIndexCopy(indexPath, readChanges) {
   let folder = null;
   try {
     folder = fs.mkdtempSync(path.join(os.tmpdir(), 'agents-index-'));
@@ -892,8 +891,8 @@ function trackedChangesAgainstHead(top, env) {
 
 // The working tree (staged, unstaged and untracked files that are not ignored) against a ref; without a ref, against
 // HEAD, or against the empty tree in a repository with no commit yet.
-function workingTreeChanges(top, ref) {
-  const tracked = withIndexCopy(top, (env) => (ref
+function workingTreeChanges(top, indexPath, ref) {
+  const tracked = withIndexCopy(indexPath, (env) => (ref
     ? parseNumstat(runGit(top, ['diff', '--numstat', '-z', '-M', ref, '--'], { env }))
     : trackedChangesAgainstHead(top, env)));
   const untracked = runGit(top, ['ls-files', '--others', '--exclude-standard', '-z']).split('\0').filter(Boolean);
@@ -1032,12 +1031,14 @@ function reviewKindCommand(parsed) {
   if (parsed.base !== null && parsed.range !== null) throw new UsageError('review-kind takes --base or --range, not both');
   if (parsed.base !== null) checkRefText(parsed.base, '--base');
   if (parsed.range !== null) checkRange(parsed.range);
-  const { values, reviewAlways, projectRoot, projectProblem } = effectiveSettings(parsed);
+  const { values, reviewAlways, projectRoot, projectProblem, indexPath: foundIndexPath } = effectiveSettings(parsed);
   if (!projectRoot) throw new FailedError(projectProblem ?? 'not inside a git repository (pass --root <dir>)');
   // Without --root the root found is already the top level; --root may name a folder inside the repository.
-  const top = parsed.root ? path.resolve(runGit(projectRoot, ['rev-parse', '--show-toplevel']).trim()) : projectRoot;
+  const [top, indexPath] = parsed.root
+    ? runGit(projectRoot, ['rev-parse', '--path-format=absolute', '--show-toplevel', '--git-path', 'index']).trim().split('\n').map((line) => path.resolve(line.trim()))
+    : [projectRoot, foundIndexPath];
   if (parsed.range === null) {
-    const result = decideReview(values, reviewAlways, workingTreeChanges(top, parsed.base));
+    const result = decideReview(values, reviewAlways, workingTreeChanges(top, indexPath, parsed.base));
     return parsed.json ? `${JSON.stringify(result, null, 2)}\n` : `${result.kind}: ${result.reason}\n`;
   }
   const result = rangeResult(values, reviewAlways, top, parsed.range);
