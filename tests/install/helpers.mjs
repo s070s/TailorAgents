@@ -1,7 +1,8 @@
 // Shared set-up for the install.ps1 and sync.ps1 tests: scratch homes and runs of the scripts against them.
 // Every run points HOME, USERPROFILE, APPDATA, LOCALAPPDATA, XDG_CONFIG_HOME, each client's config-dir variable, TEMP
 // and TMP into a scratch folder and sets AGENTS_INSTALL_TEST=1, so install.ps1 refuses to write into the real user's
-// folders even if a variable were missed. Scratch folders live under $AGENTS_TEST_SCRATCH_DIR when set, else under
+// folders even if a variable were missed; scratchEnv hands it the config folders this process's own variables name, since
+// one set only in a shell profile is not in the registry. Scratch folders live under $AGENTS_TEST_SCRATCH_DIR when set, else under
 // <tmp>/claude. A fake-bin folder comes first on PATH with stand-ins for claude and opencode.
 import { spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
@@ -64,6 +65,16 @@ function environmentWithoutPath() {
   return env;
 }
 
+// The config folder each client's own variable names in this process (';' list), a real one unless the caller set it.
+function realConfigDirs() {
+  const clientsDir = path.join(REPO_DIR, 'clients');
+  return fs.readdirSync(clientsDir).map(client => path.join(clientsDir, client, 'manifest.json')).filter(file => fs.existsSync(file))
+    .map(file => readJson(file).install?.configDir ?? {})
+    .filter(spec => spec.env && process.env[spec.env])
+    .map(spec => path.join(process.env[spec.env], spec.envChild ?? ''))
+    .join(';');
+}
+
 export function scratchEnv(layout, extra = {}) {
   return {
     ...environmentWithoutPath(),
@@ -78,6 +89,7 @@ export function scratchEnv(layout, extra = {}) {
     TEMP: layout.temp,
     TMP: layout.temp,
     AGENTS_INSTALL_TEST: '1',
+    AGENTS_TEST_REAL_CONFIG_DIRS: realConfigDirs(),
     PATH: `${layout.bin};${process.env.PATH || process.env.Path || ''}`,
     // the machine rules list the optional tools found here, not on the host's PATH (installer/common.ps1)
     AGENTS_OPTIONAL_TOOL_PATH: layout.bin,

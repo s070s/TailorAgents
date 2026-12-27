@@ -225,6 +225,33 @@ test('with AGENTS_INSTALL_TEST=1 install refuses a config dir in the real user\'
   assert.ok(!fs.existsSync(realClaudeDir));
 });
 
+test('with AGENTS_INSTALL_TEST=1 install refuses a real config folder that a variable moved out of the profile', { skip: noPwsh }, () => {
+  const layout = newHome(scratchRoot, 'guard-moved');
+  // stands for a real folder of this user, handed over as scratchEnv hands over the variables of the test process
+  const movedDir = path.join(scratchRoot, 'guard-moved-real-config');
+  const env = { CLAUDE_CONFIG_DIR: movedDir };
+  const args = ['-Clients', 'claude', '-Set', 'Essentials', '-DryRun'];
+  const refused = runInstall(layout, args, { extraEnv: { ...env, AGENTS_TEST_REAL_CONFIG_DIRS: `${path.join(scratchRoot, 'another')};${movedDir}` } });
+  assert.notEqual(refused.status, 0, refused.output);
+  assert.match(refused.output, /AGENTS_INSTALL_TEST=1 and this run would touch the real user's folders/);
+  assert.ok(!fs.existsSync(movedDir));
+  const scratchFolder = runInstall(layout, args, { extraEnv: { ...env, AGENTS_TEST_REAL_CONFIG_DIRS: '' } });
+  assert.equal(scratchFolder.status, 0, scratchFolder.output);
+});
+
+test('scratchEnv hands the config folders of this process\'s own variables to the scratch-home check', () => {
+  const saved = { XDG_CONFIG_HOME: process.env.XDG_CONFIG_HOME, CODEX_HOME: process.env.CODEX_HOME };
+  const moved = path.join(scratchRoot, 'moved');
+  try {
+    process.env.XDG_CONFIG_HOME = moved;
+    process.env.CODEX_HOME = path.join(moved, 'codex-home');
+    const folders = scratchEnv(newHome(scratchRoot, 'handed-over')).AGENTS_TEST_REAL_CONFIG_DIRS.split(';');
+    assert.ok(folders.includes(path.join(moved, 'opencode')) && folders.includes(path.join(moved, 'codex-home')), folders.join(';'));
+  } finally {
+    for (const [name, value] of Object.entries(saved)) { if (value === undefined) delete process.env[name]; else process.env[name] = value; }
+  }
+});
+
 // setup.ps1 (dry run) reads ~/.bashrc to add its profile lines; a folder of that name makes it fail.
 test('install prints an issue of the toolkit step once and exits 1', { skip: noPwsh }, () => {
   const layout = newHome(scratchRoot, 'toolkit-issue');

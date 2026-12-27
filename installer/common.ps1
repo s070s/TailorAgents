@@ -41,8 +41,10 @@ $MinimumFreeRamFloorGb = 2
 $AntivirusStateEnabled = 1
 $DefenderName = 'Windows Defender'
 $UnknownValue = 'unknown'
-# The real user config dirs: with AGENTS_INSTALL_TEST=1 no write may land in them.
+# The real user config dirs: with AGENTS_INSTALL_TEST=1 no write may land in them, nor in one a variable of the user
+# names (Get-RealConfigDir; tests hand over the variables of their own process in AGENTS_TEST_REAL_CONFIG_DIRS, a ';' list).
 $RealConfigDirNames = @('.claude', '.config\opencode', '.copilot', '.codex', '.agents')
+$RealConfigDirsVariable = 'AGENTS_TEST_REAL_CONFIG_DIRS'
 # A menu number: ASCII digits, few enough for [int]; anything else in an answer is read as a name.
 $MenuNumberPattern = '^[0-9]{1,4}$'
 $SelectionFolderName = 'TailorAgents'
@@ -396,6 +398,25 @@ function Get-ClientFolder([string]$Client, $Manifest, [string]$MainConfigDir) {
     }
 }
 
+# The real user's config folders: the default ones below the profile, and for each client the folder its variable names in
+# the user or machine environment or in the test runner's own ($RealConfigDirsVariable).
+function Get-RealConfigDir([string]$RealProfile) {
+    $folders = [System.Collections.Generic.List[string]]::new()
+    foreach ($name in $RealConfigDirNames) { $folders.Add((Join-Path $RealProfile $name)) }
+    foreach ($manifestFile in @(Get-ChildItem -Path (Join-Path $RepoDir 'clients\*\manifest.json') -File)) {
+        $manifest = Read-JsonFile $manifestFile.FullName
+        if (-not $manifest.Contains('install')) { continue }
+        $spec = $manifest['install']['configDir']
+        if (-not $spec.Contains('env')) { continue }
+        foreach ($scope in @('User', 'Machine')) {
+            $value = [Environment]::GetEnvironmentVariable($spec['env'], $scope)
+            if ($value) { $folders.Add($(if ($spec.Contains('envChild')) { Join-Path $value $spec['envChild'] } else { $value })) }
+        }
+    }
+    foreach ($folder in @("$([Environment]::GetEnvironmentVariable($RealConfigDirsVariable))" -split ';' | Where-Object { $_ })) { $folders.Add($folder) }
+    return @($folders)
+}
+
 # With AGENTS_INSTALL_TEST=1 (set by every test), a run whose home, app-data or temp folder, or any folder it writes,
 # is the real user's is refused before anything is written. The real profile comes from Windows, not from the
 # environment the test overrides.
@@ -412,7 +433,7 @@ function Assert-ScratchHome([string[]]$WriteRoots, [string[]]$TempDirs) {
             if ((Get-FullPath $pair[1]) -ieq (Get-FullPath $real)) { $problems.Add("$($pair[0]) is the real $real") }
         }
     }
-    $forbidden = @($RealConfigDirNames | ForEach-Object { Join-Path $realProfile $_ }) + @($SelectionFolderName, $FormerSelectionFolderName | ForEach-Object { Join-Path $realLocalAppData $_ })
+    $forbidden = @(Get-RealConfigDir $realProfile) + @($SelectionFolderName, $FormerSelectionFolderName | ForEach-Object { Join-Path $realLocalAppData $_ })
     foreach ($root in $WriteRoots) {
         foreach ($real in $forbidden) { if (Test-PathInside $root $real) { $problems.Add("$root is inside the real $real") } }
     }
