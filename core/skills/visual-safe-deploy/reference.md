@@ -21,6 +21,9 @@ A number that counts up when it scrolls into view is read once it stands still, 
 half way: only that number differs, and by another amount in each run. Rerun once to see that, compare the end number on both
 pages (or in both sources) yourself and name it in the report; the result stays "not identical".
 
+Animation lines that differ only in duration or delay, and by other amounts in each run, come from a script that picks them at
+random: rerun once to see that and name it in the report; the result stays "not identical".
+
 A slider or changing word driven by a script timer of 2 s or more is read in the same state on both sides (SKILL.md step 4).
 One driven by a shorter timer or frame by frame (`requestAnimationFrame`) can still be caught at another point, so its differences
 change from run to run. Layout only: rerun with `--no-layout` and say so in the report. Text, styles or elements too:
