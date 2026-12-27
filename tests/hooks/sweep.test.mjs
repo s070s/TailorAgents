@@ -170,6 +170,68 @@ describeEachClient(ALL_CLIENTS, target => {
     fs.rmSync(tempRootStale, { recursive: true, force: true });
   });
 
+  // A preload for the sweep in which every profile folder is locked and time is a clock of its own: reading the process
+  // list takes queryMs, and a rmSync of a profile folder fails after the waits Node makes (retryDelay x the attempt's
+  // number, after the last attempt too). At the end it writes the ms the run took and the folders it tried to delete.
+  function lockedProfilesPreload(queryMs, resultFile) {
+    const preload = path.join(testDir, 'locked-profiles.cjs');
+    fs.writeFileSync(preload, `
+      const fs = require('fs');
+      const realNow = Date.now;
+      const start = realNow() - process.uptime() * 1000;
+      let passedMs = 0;
+      let tried = 0;
+      Date.now = () => realNow() + passedMs;
+      const realRead = fs.readFileSync;
+      fs.readFileSync = (file, ...rest) => {
+        if (file === process.env.AGENT_SWEEP_STATE_FILE) passedMs += ${queryMs};
+        return realRead(file, ...rest);
+      };
+      const realRemove = fs.rmSync;
+      fs.rmSync = (target, options = {}) => {
+        if (!String(target).includes('browser-profiles')) return realRemove(target, options);
+        tried++;
+        const { maxRetries = 0, retryDelay = 100 } = options;
+        for (let attempt = 1; maxRetries > 0 && attempt <= maxRetries + 1; attempt++) passedMs += attempt * retryDelay;
+        throw Object.assign(new Error('EPERM: locked'), { code: 'EPERM' });
+      };
+      process.on('exit', () => fs.writeFileSync(${JSON.stringify(resultFile)}, JSON.stringify({ tookMs: Date.now() - start, tried })));
+    `);
+    return preload;
+  }
+
+  test('sweep: locked profile folders never hold a run beyond its hook\'s time limit, and the session start only briefly', () => {
+    resetReports();
+    const twoHoursAgo = new Date(Date.now() - 120 * MINUTE_MS);
+    const folders = [1, 2, 3, 4].map(number => clientTempFile(path.join('browser-profiles', `locked-${number}`)));
+    for (const folder of folders) {
+      fs.mkdirSync(folder, { recursive: true });
+      fs.utimesSync(folder, twoHoursAgo, twoHoursAgo);
+    }
+    writeState([]);
+    const resultFile = path.join(testDir, 'locked-result.json');
+    const runLocked = (args, queryMs) => {
+      fs.rmSync(resultFile, { force: true });
+      const result = runHook('-r', [lockedProfilesPreload(queryMs, resultFile), SWEEP, ...args]);
+      assert.equal(result.status, 0, result.stderr);
+      return { stdout: result.stdout, ...JSON.parse(fs.readFileSync(resultFile, 'utf8')) };
+    };
+    // --report: a time limit of 30 s, folders until 15 s after its start
+    for (const queryMs of [0, 14000]) {
+      const start = runLocked(['--report'], queryMs);
+      assert.ok(start.tried >= 1, `query ${queryMs} ms: a folder is tried`);
+      assert.ok(start.stdout.startsWith('load: ') && start.stdout.includes(`still locked ${start.tried} `), start.stdout);
+      assert.ok(start.tookMs < queryMs + 5000, `query ${queryMs} ms: the session start took ${start.tookMs} ms`);
+    }
+    // the plain run: a time limit of 60 s
+    for (const queryMs of [0, 5000, 9000, 15000, 30000]) {
+      const end = runLocked([], queryMs);
+      assert.ok(end.tried >= 1, `query ${queryMs} ms: a folder is tried`);
+      assert.ok(end.tookMs < 60000, `query ${queryMs} ms: the session end took ${end.tookMs} ms`);
+    }
+    for (const folder of folders) fs.rmSync(folder, { recursive: true, force: true });
+  });
+
   test('sweep: judges Git Bash programs by Git Bash\'s table, not by their exited Windows parent', () => {
     resetReports();
     const stub = (id, parentId) => processInfo(id, parentId, 'bash.exe', 10 * MINUTE_MS, { p: `${GIT_TOOLS}\\bash.exe` });

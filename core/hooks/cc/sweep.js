@@ -47,10 +47,12 @@ const TEST_SWITCHES = ['AGENT_SWEEP_STATE_FILE', 'AGENT_SWEEP_MSYS_FILE', 'AGENT
   'AGENT_SWEEP_QUERY_TIMEOUT_MS'];
 const REPORT_BUDGET_MS = 15000;
 const END_BUDGET_MS = 50000;
-// the longest a locked profile folder can hold up its rmSync (maxRetries x retryDelay) after the deadline check
-const PROFILE_DELETE_RETRIES = 3;
-const PROFILE_DELETE_RETRY_DELAY_MS = 2000;
-const PROFILE_DELETE_RESERVE_MS = PROFILE_DELETE_RETRIES * PROFILE_DELETE_RETRY_DELAY_MS + 1000;
+// how often a locked profile folder is tried again; the session start waits for its run (--report), so there it is one
+// short retry (the session end tries the folder again)
+const PROFILE_DELETE_RETRY = { maxRetries: 3, retryDelay: 2000 };
+const REPORT_PROFILE_DELETE_RETRY = { maxRetries: 1, retryDelay: 200 };
+// what the run still needs after its last profile folder
+const FINISH_RESERVE_MS = 1000;
 const BYTES_PER_GB = 1024 * 1024 * 1024;
 // two samples of the CPU counters this far apart give the load
 const CPU_SAMPLE_MS = 250;
@@ -230,7 +232,13 @@ function logTestSwitches() {
   if (setSwitches.length > 0) lib.log(HOOK, `test switches set: ${setSwitches.join(', ')} (they change what this run does)`);
 }
 
-function deleteStaleProfiles(processes, deadline) {
+// The longest a locked folder can hold up its rmSync: Node waits retryDelay x the attempt's number after each attempt,
+// the last one too.
+function longestRetryWaitMs({ maxRetries, retryDelay }) {
+  return retryDelay * (maxRetries + 1) * (maxRetries + 2) / 2;
+}
+
+function deleteStaleProfiles(processes, deadline, retry) {
   const commandLines = processes.map(processInfo => lib.normalizeSlashes(processInfo.c || '').toLowerCase()).join('\n');
   let deleted = 0;
   let locked = 0;
@@ -238,7 +246,7 @@ function deleteStaleProfiles(processes, deadline) {
     if (Date.now() > deadline) break;
     if (!isStaleProfile(folder, commandLines)) continue;
     try {
-      fs.rmSync(folder, { recursive: true, force: true, maxRetries: PROFILE_DELETE_RETRIES, retryDelay: PROFILE_DELETE_RETRY_DELAY_MS });
+      fs.rmSync(folder, { recursive: true, force: true, ...retry });
     } catch (error) {
       lib.log(HOOK, `locked ${folder}: ${error.code || error.message}`);
     }
@@ -291,7 +299,9 @@ lib.main(HOOK, () => {
   const report = process.argv.includes('--report');
   const orphansOnly = process.argv.includes('--orphans');
   // the last folder may still retry after the deadline: that time must fit in the hook's own timeout too
-  const deadline = Date.now() + Math.min(report ? REPORT_BUDGET_MS : END_BUDGET_MS, lib.remainingMs() - PROFILE_DELETE_RESERVE_MS);
+  const retry = report ? REPORT_PROFILE_DELETE_RETRY : PROFILE_DELETE_RETRY;
+  const reserveMs = longestRetryWaitMs(retry) + FINISH_RESERVE_MS;
+  const deadline = Date.now() + Math.min(report ? REPORT_BUDGET_MS : END_BUDGET_MS, lib.remainingMs() - reserveMs);
   if (!orphansOnly) deleteOldSessionFiles();
   const state = readSystemState(HOOK);
   const processes = state && Array.isArray(state.procs) ? state.procs : null;
@@ -300,7 +310,7 @@ lib.main(HOOK, () => {
   // without a process list nothing is provably orphaned or unused: do nothing
   if (processes) {
     swept = stopStaleProcesses(processes, process.env.AGENT_SWEEP_DRY === '1');
-    if (!orphansOnly) profiles = deleteStaleProfiles(processes, deadline);
+    if (!orphansOnly) profiles = deleteStaleProfiles(processes, deadline, retry);
   }
   if (!report) {
     // the queue first: a run that fails or is killed in between then reports again instead of losing the report
