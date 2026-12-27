@@ -332,6 +332,11 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.match(text, /`partialPrefetching`[^\n]*16\.3[^\n]*logs a warning/);
   });
 
+  test('tech-guides: nextjs.md asks for the ownership check in actions, route handlers and pages', () => {
+    const rule = readGuide(path.join('full-stack', 'nextjs.md')).split('\n').find(line => line.startsWith('- Check ownership'));
+    for (const place of ['action', 'route handler', 'page']) assert.ok(rule.includes(place), place);
+  });
+
   test('tech-guides: node.md says that node --test runs TypeScript files, and names the DEP0190 warning of Node 24', () => {
     const lines = readGuide(path.join('full-stack', 'node.md')).split('\n');
     const patterns = lines.find(line => line.includes('`node --test` runs files matching'));

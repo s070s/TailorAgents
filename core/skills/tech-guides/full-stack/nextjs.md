@@ -67,7 +67,7 @@ Applies to: Next.js 16 App Router (docs pages dated Aug-Oct 2026), React 19.2 fe
 ## Security
 - A Server Function is a public HTTP endpoint (reachable by direct POST even if no page uses it): authenticate and authorize inside every one. [Mutating data][mutating-data]
 - A page-level auth check does not cover a Server Action defined in that page; re-check inside the action. [Data security][data-security]
-- Check ownership of the specific resource inside the action, not only the login (IDOR, see [security](../cross-cutting/security.md)). [Data security][data-security]
+- Check ownership of the specific resource in every action, route handler and page that loads it by id, not only the login (IDOR, see [security](../cross-cutting/security.md)). [Data security][data-security]
 - Validate all arguments, `FormData`, URL params, headers and `searchParams` inside the action; never trust values from the client, such as `isAdmin=true` in `searchParams`. [Data security][data-security]
 - Return only what the UI needs from an action; return values are serialized to the client, so raw database rows can leak fields. [Data security][data-security]
 - Variables captured by an inline Server Action closure are sent to the client encrypted; do not rely on that encryption alone for secrets. [Data security][data-security]
