@@ -22,8 +22,9 @@ Applies to: SQLite 3.37+ (STRICT tables; the guide targets 3.4x releases, EF Cor
   [Datatypes][datatypes]
 - Without `AUTOINCREMENT`, new rowids come from the current maximum, so ids of deleted rows can be reused; `AUTOINCREMENT` never reuses but adds cost per insert.
   [AUTOINCREMENT][autoincrement]
-- `INSERT OR REPLACE` deletes the conflicting row and inserts a new one (delete triggers fire only with recursive triggers enabled); use a plain `UPDATE` when the
-  row must be kept. [Conflict resolution][conflict-resolution]
+- `INSERT OR REPLACE` deletes the conflicting row and inserts a new one (delete triggers fire only with recursive triggers enabled). To keep the
+  row use `INSERT ... ON CONFLICT(key) DO UPDATE SET ...` where it may be missing and `UPDATE` where it must exist (`UPDATE` adds no row and reports no error).
+  [Conflict resolution][conflict-resolution] · [Upsert][upsert]
 - Division by zero returns NULL rather than an error. [Datatypes][datatypes]
 - `BEGIN` does not nest; use `SAVEPOINT`/`RELEASE` for nested units of work. [Transactions][transactions]
 - A write transaction that started as a read (`DEFERRED`, the default) fails with `SQLITE_BUSY` when upgrading if another connection wrote meanwhile; use `BEGIN
@@ -39,6 +40,7 @@ Applies to: SQLite 3.37+ (STRICT tables; the guide targets 3.4x releases, EF Cor
 - Each statement outside a transaction is its own transaction and syncs to disk; wrap bulk writes in one `BEGIN ... COMMIT` so the commit cost is paid once per
   batch. [FAQ][faq]
 - Use WAL (`PRAGMA journal_mode=WAL`) when readers and a writer run concurrently: readers do not block the writer or vice versa; it persists in the file.
+  With several connections use SQLite 3.51.3+ (or the backports 3.50.7 and 3.44.6), which fix a rare corruption bug; check with `SELECT sqlite_version()`.
   [WAL][wal]
 - Automatic checkpoints run at about 1000 pages (`wal_autocheckpoint`) and are PASSIVE; a long-running read transaction can stop the WAL from being reset and it
   keeps growing. Keep read transactions short. [WAL][wal]
@@ -64,6 +66,7 @@ Applies to: SQLite 3.37+ (STRICT tables; the guide targets 3.4x releases, EF Cor
 | `foreign key mismatch` | Medium | Parent key not unique/primary | Add `UNIQUE`/primary key on parent columns. [Foreign keys][foreign-keys] |
 | Orphan rows despite `FOREIGN KEY` declarations | High | `foreign_keys` pragma off on that connection | Enable per connection; verify with `PRAGMA foreign_key_check`. [Foreign keys][foreign-keys] |
 | Database corrupt or committed rows missing after copying/moving the file | Critical | `-wal` file separated from the database file | Copy/move with the `-wal` file, or checkpoint and close first. [WAL][wal] |
+| Corrupt database in WAL mode, file never copied or moved | Critical | WAL-reset bug of 3.7.0 to 3.51.2 (rare): two connections write or checkpoint at the same instant | Upgrade to 3.51.3+, 3.50.7 or 3.44.6. [WAL][wal] |
 | Corruption or "locked" errors on a network share | Critical | Network file systems have unreliable locking and sync | Keep the file on local disk; use a client/server DB for shared access. [Network use][network-use] |
 | WAL file keeps growing | Medium | Overlapping readers prevent checkpoint reset, or checkpoints disabled | Close idle read transactions; checkpoint. [WAL][wal] |
 | `SQLITE_FULL` on insert with `AUTOINCREMENT` | Medium | Maximum rowid reached | Use a different key scheme. [AUTOINCREMENT][autoincrement] |
@@ -75,7 +78,7 @@ Applies to: SQLite 3.37+ (STRICT tables; the guide targets 3.4x releases, EF Cor
 |---|---|---|
 | Relying on `FOREIGN KEY` clauses without the pragma | `PRAGMA foreign_keys=ON` on every connection | Enforcement is off by default. [Foreign keys][foreign-keys] |
 | One autocommit insert per row | One transaction per batch | Commit cost per statement. [FAQ][faq] |
-| `INSERT OR REPLACE` to "update" | `UPDATE` | REPLACE deletes the old row. [Conflict][conflict-resolution] |
+| `INSERT OR REPLACE` to "update" | `INSERT ... ON CONFLICT(key) DO UPDATE SET ...`, or `UPDATE` where the row must exist | REPLACE deletes the old row. [Conflict][conflict-resolution] |
 | Untyped columns and `VARCHAR(n)` for validation | `STRICT` tables with `CHECK` constraints | Affinity does not enforce types or lengths. [Datatypes][datatypes] |
 | `PRAGMA synchronous=OFF` for durable data | `NORMAL` (WAL) or `FULL` | Power loss can corrupt or lose commits. [PRAGMA][pragma] |
 | Renaming a table first when rebuilding | Create new, copy, drop old, rename new | Renaming the old table first can corrupt references. [ALTER TABLE][alter-table] |
@@ -117,6 +120,7 @@ Applies to: SQLite 3.37+ (STRICT tables; the guide targets 3.4x releases, EF Cor
 [strict-tables]: https://sqlite.org/stricttables.html
 [autoincrement]: https://sqlite.org/autoinc.html
 [conflict-resolution]: https://sqlite.org/lang_conflict.html
+[upsert]: https://sqlite.org/lang_upsert.html
 [transactions]: https://sqlite.org/lang_transaction.html
 [isolation]: https://sqlite.org/isolation.html
 [alter-table]: https://sqlite.org/lang_altertable.html

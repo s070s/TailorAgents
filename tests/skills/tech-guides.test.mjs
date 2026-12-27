@@ -247,4 +247,12 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.match(text, /\| Duplicate key from identity column after data load \|[^|]*\|[^|]*\|[^|]*`setval\(pg_get_serial_sequence\([^|]*not `COPY`/);
     assert.match(text, /PostgreSQL 18 caps[^.]*`autovacuum_vacuum_max_threshold`/);
   });
+
+  test('tech-guides: sqlite.md names the versions that fix the WAL-reset bug, and the upsert form in place of INSERT OR REPLACE', () => {
+    const text = readGuide(path.join('databases', 'sqlite.md')).replace(/\s+/g, ' ');
+    const wal = text.split(' - ').find(bullet => bullet.startsWith('Use WAL'));
+    for (const version of ['3.51.3', '3.50.7', '3.44.6']) assert.ok(wal.includes(version), version);
+    assert.match(text, /\| Critical \| WAL-reset bug/);
+    assert.match(text, /\| `INSERT OR REPLACE` to "update" \| `INSERT \.\.\. ON CONFLICT\(key\) DO UPDATE SET \.\.\.`/);
+  });
 });
