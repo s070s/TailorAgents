@@ -76,9 +76,18 @@ const changed = options.all ? text.split(find).join(replace) : text.replace(find
 const restored = usesCrlf ? changed.replace(/\n/g, "\r\n") : changed;
 // Written to a temp file in the same folder, then renamed over the original: a crash or a full disk never leaves a truncated file.
 const temporary = join(dirname(options.file), `.${basename(options.file)}.edit-${process.pid}.tmp`);
+// An antivirus scan or an editor can hold the file for a moment on Windows, so a refused rename is tried again.
+function renameWithRetry(from, to) {
+  for (let attempt = 1; ; attempt++) {
+    try { renameSync(from, to); return; } catch (error) {
+      if (attempt >= 10 || !["EPERM", "EBUSY", "EACCES"].includes(error.code)) throw error;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
+    }
+  }
+}
 try {
   writeFileSync(temporary, (hasBom ? "\uFEFF" : "") + restored, { mode: statSync(options.file).mode });
-  renameSync(temporary, options.file);
+  renameWithRetry(temporary, options.file);
 } catch (error) {
   rmSync(temporary, { force: true });
   console.error(`could not write ${options.file}: ${error.message}; the file is unchanged`);

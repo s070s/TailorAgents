@@ -458,6 +458,22 @@ for (const root of ${JSON.stringify(roots)}) console.log('refusal ' + refusal(ro
     }
   });
 
+  // R4-SWWIN-04
+  test('edit-keep-eol.mjs tries a rename again that Windows refuses for a moment, and gives up without a temp file when it lasts', () => {
+    const folder = makeFolder('eol-busy');
+    const file = path.join(folder, 'busy.txt');
+    const preload = path.join(testDir, 'eol-busy.cjs');
+    for (const [failures, code, text] of [[1, 0, 'new\n'], [Infinity, 1, 'old\n']]) {
+      fs.writeFileSync(file, 'old\n');
+      fs.writeFileSync(preload, `const fs = require('node:fs'); const rename = fs.renameSync; let left = ${failures};
+fs.renameSync = (...args) => { if (left-- > 0) throw Object.assign(new Error('busy'), { code: 'EPERM' }); return rename(...args); };`);
+      const result = spawnSync(process.execPath, ['--require', preload, EDIT_KEEP_EOL, '--file', file, '--find', 'old', '--replace', 'new'], { encoding: 'utf8', timeout: RUN_TIMEOUT_MS });
+      assert.equal(result.status, code, result.stdout + result.stderr);
+      assert.equal(fs.readFileSync(file, 'utf8'), text);
+      assert.deepEqual(fs.readdirSync(folder), ['busy.txt']);
+    }
+  });
+
   // ---- safe_edit.py ----
 
   function runSafeEdit(file, editsFile, extra = []) {
@@ -500,6 +516,32 @@ for (const root of ${JSON.stringify(roots)}) console.log('refusal ' + refusal(ro
     assert.equal(result.code, 1, result.output);
     assert.equal(fs.readFileSync(file, 'utf8'), 'a a\n');
     assert.deepEqual(leftoverTempFiles(folder), []);
+  });
+
+  // R4-SWWIN-04
+  test('safe_edit.py tries a replace again that Windows refuses for a moment, and gives up without a temp file when it lasts', { skip: noPython() }, () => {
+    const folder = makeFolder('se-busy');
+    const file = path.join(folder, 'target.txt');
+    const edits = writeEdits('se-busy.json', [{ old: 'hello', new: 'bye' }]);
+    // Runs the script in a Python whose first <failures> calls of os.replace are refused.
+    const wrapper = `import os, runpy, sys
+real, left = os.replace, int(sys.argv[1])
+def replace(*args):
+    global left
+    left -= 1
+    if left >= 0:
+        raise PermissionError(13, "busy")
+    return real(*args)
+os.replace = replace
+sys.argv = sys.argv[2:]
+runpy.run_path(sys.argv[0], run_name="__main__")`;
+    for (const [failures, text] of [[1, 'bye\n'], [1000, 'hello\n']]) {
+      fs.writeFileSync(file, 'hello\n');
+      const result = spawnSync(python, ['-I', '-B', '-X', 'utf8', '-c', wrapper, String(failures), SAFE_EDIT, file, edits], { encoding: 'utf8', timeout: RUN_TIMEOUT_MS });
+      assert.equal(result.status === 0, text === 'bye\n', result.stdout + result.stderr);
+      assert.equal(fs.readFileSync(file, 'utf8'), text);
+      assert.deepEqual(leftoverTempFiles(folder), []);
+    }
   });
 
   // A read-only file makes os.replace fail on Windows; the temp file must not stay behind.

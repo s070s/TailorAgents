@@ -14,6 +14,22 @@ import json
 import os
 import sys
 import tempfile
+import time
+
+RENAME_ATTEMPTS = 10
+RENAME_RETRY_SECONDS = 0.05
+
+
+def replace_with_retry(source, target):
+    """An antivirus scan or an editor can hold a file for a moment on Windows, so a refused rename is tried again."""
+    for attempt in range(1, RENAME_ATTEMPTS + 1):
+        try:
+            os.replace(source, target)
+            return
+        except PermissionError:
+            if attempt == RENAME_ATTEMPTS:
+                raise
+            time.sleep(RENAME_RETRY_SECONDS)
 
 
 def main():
@@ -56,7 +72,7 @@ def main():
     try:
         with os.fdopen(fd, "wb") as f:
             f.write(data)
-        os.replace(tmp, path)
+        replace_with_retry(tmp, path)
     finally:
         # After a successful replace the temp name is gone; after any error it is removed here.
         if os.path.exists(tmp):

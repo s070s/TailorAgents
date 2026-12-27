@@ -38,9 +38,9 @@ describeEachClient(ALL_CLIENTS, target => {
     return spawnSync(process.execPath, [...nodeArguments, SCRIPT, ...files], { encoding: 'utf8', timeout: RUN_TIMEOUT_MS });
   }
 
-  // Runs the script with a preload in which the <failingCall>th call of fs.<method> fails with <code>. A failing write
-  // leaves half a file behind, as a full disk does.
-  function runWithFailure(files, { method, failingCall, code }) {
+  // Runs the script with a preload in which the <failingCall>th call of fs.<method> fails with <code>, and with
+  // <lasting> every call after it too. A failing write leaves half a file behind, as a full disk does.
+  function runWithFailure(files, { method, failingCall, code, lasting = false }) {
     const preload = path.join(testDir, `${crypto.randomBytes(4).toString('hex')}-preload.cjs`);
     fs.writeFileSync(preload, `
 const fs = require('node:fs');
@@ -48,7 +48,7 @@ const original = fs[${JSON.stringify(method)}];
 let calls = 0;
 fs[${JSON.stringify(method)}] = (...args) => {
   calls++;
-  if (calls !== ${failingCall}) return original(...args);
+  if (${lasting} ? calls < ${failingCall} : calls !== ${failingCall}) return original(...args);
   if (${JSON.stringify(method)} === 'writeFileSync') original(args[0], String(args[1]).slice(0, 5));
   throw Object.assign(new Error('simulated failure'), { code: ${JSON.stringify(code)} });
 };
@@ -222,13 +222,25 @@ fs[${JSON.stringify(method)}] = (...args) => {
     const content = block({ ours: ['o'], theirs: ['t'] });
     for (const failingCall of [1, 2]) {
       const files = ['first', 'second', 'third'].map(name => writeFile(`${name}.txt`, content));
-      const result = runWithFailure(files, { method: 'renameSync', failingCall, code: 'EPERM' });
+      const result = runWithFailure(files, { method: 'renameSync', failingCall, code: 'EPERM', lasting: true });
       assert.equal(result.status, REFUSED_EXIT_CODE, result.stdout + result.stderr);
       const resolved = files.slice(0, failingCall - 1);
       assert.equal(result.stderr.trim(), `merge-keep-both: could not replace a file (EPERM); already resolved: ${resolved.join(', ') || 'none'}`);
       for (const file of files) assert.equal(fs.readFileSync(file, 'utf8'), resolved.includes(file) ? 'o\n\nt\n' : content);
       assert.deepEqual(tempFilesLeft(), []);
     }
+  });
+
+  // R4-SWWIN-04
+  test('a rename that Windows refuses for a moment is tried again, so every file is resolved', () => {
+    const files = ['first', 'second'].map(name => writeFile(`${name}.txt`, block({ ours: ['o'], theirs: ['t'] })));
+    for (const code of ['EPERM', 'EACCES', 'EBUSY']) {
+      for (const file of files) fs.writeFileSync(file, block({ ours: ['o'], theirs: ['t'] }));
+      const result = runWithFailure(files, { method: 'renameSync', failingCall: 2, code });
+      assert.equal(result.status, 0, result.stderr);
+      for (const file of files) assert.equal(fs.readFileSync(file, 'utf8'), 'o\n\nt\n');
+    }
+    assert.deepEqual(tempFilesLeft(), []);
   });
 
   test('a file that is not UTF-8 is refused and keeps its bytes', () => {
@@ -288,6 +300,73 @@ fs[${JSON.stringify(method)}] = (...args) => {
     const tableFile = writeFile('order-table.md', block({ ours: ['| A-02 |'], theirs: ['| A-01 |'] }));
     assert.equal(run(['--theirs-first', tableFile]).status, 0);
     assert.equal(fs.readFileSync(tableFile, 'utf8'), '| A-01 |\n| A-02 |\n');
+  });
+
+  // R4-G1SCLAND-03
+  test('blank lines and headings both sides added alike are kept once, any other common line stays in both', () => {
+    for (const [ours, theirs, expected] of [
+      [['', '## 2026-01-02', '', '- branch'], ['', '## 2026-01-02', '', '- main'], '\n## 2026-01-02\n\n- branch\n- main\n'],
+      [['## d'], ['## d', '- main'], '## d\n- main\n'],
+      [['  {', '    "id": 2'], ['  {', '    "id": 1'], '  {\n    "id": 2\n\n  {\n    "id": 1\n'],
+      [['## d', 'same', 'branch'], ['## d', 'same', 'main'], '## d\nsame\nbranch\n\nsame\nmain\n'],
+    ]) {
+      const file = writeFile('alike.md', `x\n${block({ ours, theirs })}`);
+      const result = run([file]);
+      assert.equal(result.status, 0, result.stderr);
+      assert.equal(fs.readFileSync(file, 'utf8'), `x\n${expected}`);
+    }
+    const file = writeFile('alike-order.md', block({ base: ['x'], ours: ['x', '## d', '- branch'], theirs: ['x', '## d', '- main'] }));
+    assert.equal(run(['--theirs-first', file]).status, 0);
+    assert.equal(fs.readFileSync(file, 'utf8'), 'x\n## d\n- main\n- branch\n');
+  });
+
+  // A repo whose merge of "theirs" into "ours" ended in a conflict in dir/<name>, with diff3 markers; returns the file.
+  function conflictInRepo(name, { base, ours, theirs }) {
+    const repo = path.join(testDir, crypto.randomBytes(4).toString('hex'));
+    const file = path.join(repo, 'dir', name);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    const git = (...args) => spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'merge.conflictStyle=diff3', ...args],
+      { cwd: repo, encoding: 'utf8', timeout: RUN_TIMEOUT_MS });
+    const commit = lines => {
+      fs.writeFileSync(file, lines.map(line => `${line}\n`).join(''));
+      git('add', '-A');
+      assert.equal(git('commit', '-q', '-m', 'step').status, 0);
+    };
+    git('init', '-q', '-b', 'main');
+    commit(base);
+    git('switch', '-q', '-c', 'theirs');
+    commit(theirs);
+    git('switch', '-q', 'main');
+    commit(ours);
+    assert.equal(git('merge', 'theirs').status, 1, 'the merge ends in a conflict');
+    return file;
+  }
+
+  // R4-SCLAND-15
+  test('a ======= heading underline that both sides changed is part of the base: refused, file unchanged', () => {
+    const underline = line => ['Title', line, 'body'];
+    const file = conflictInRepo('heading.md', { base: underline('======='), ours: underline('-------'), theirs: underline('*******') });
+    const content = fs.readFileSync(file, 'utf8');
+    const result = run([file]);
+    assert.equal(result.status, REFUSED_EXIT_CODE, result.stdout);
+    assert.ok(result.stderr.includes(`${file}:2: the base is not the start of both sides`), result.stderr);
+    assert.equal(fs.readFileSync(file, 'utf8'), content);
+  });
+
+  test('an added ======= heading is kept as text: git\'s versions of the file show where the base ends', () => {
+    const file = conflictInRepo('added.md', { base: ['x'], ours: ['x', 'from ours'], theirs: ['x', 'Theirs', '=======', 'from theirs'] });
+    const result = run([file]);
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(fs.readFileSync(file, 'utf8'), 'x\nfrom ours\n\nTheirs\n=======\nfrom theirs\n');
+  });
+
+  test('more than one ======= line after the base marker is refused where git has no versions of the file', () => {
+    const content = `head\n${block({ ours: ['o'], theirs: ['Theirs', '=======', 't'] })}`;
+    const file = writeFile('no-stages.md', content);
+    const result = run([file]);
+    assert.equal(result.status, REFUSED_EXIT_CODE, result.stdout);
+    assert.ok(result.stderr.includes(`${file}:2: the block has more than one ======= line`), result.stderr);
+    assert.equal(fs.readFileSync(file, 'utf8'), content);
   });
 
   // R234-10
