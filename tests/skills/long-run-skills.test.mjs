@@ -660,6 +660,26 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.ok(JSON.parse(skillText('optimize-performance', 'stacks.json')).roles.includes('load'));
   });
 
+  // R4-SKAUDIT-15: the Markdown fix item says "Severity high", the script wants sev, files, waits and last.
+  test('the JSON example of the fix items in briefs.md runs through batch_plan.py', { skip: noPython() }, () => {
+    const example = skillText('audit', 'references', 'briefs.md').split('## Fix item block')[1].match(/```json\r?\n([\s\S]+?)```/)[1];
+    const items = JSON.parse(example);
+    for (const field of ['id', 'sev', 'files', 'waits', 'last']) assert.ok(items.some(item => field in item), field);
+    const result = runPython(BATCH_PLAN, [writeFile('briefs-items.json', example)]);
+    assert.equal(result.code, 0, result.err);
+    assert.match(result.out, /B1: F03\(C\)/);
+  });
+
+  // R4-SKAUDIT-16: the auditor was asked for seed verdicts and unchecked areas that its return format had no place for.
+  test('the auditor return format has a field for every column the registry takes from it, for each seed and for areas not checked', () => {
+    const briefs = skillText('audit', 'references', 'briefs.md');
+    const format = briefs.split('## Auditor brief')[1].split('```')[1].match(/\{findings: \[\{([^}]+)\}\],\s*seeds: \[\{([^}]+)\}\],\s*not_checked: \[\{([^}]+)\}\]\}/);
+    assert.ok(format, 'no {findings, seeds, not_checked} object');
+    for (const field of ['id', 'title', 'area', 'severity', 'location', 'evidence', 'root_cause', 'fix', 'fix_skill']) assert.match(format[1], new RegExp(`\\b${field}\\b`), field);
+    for (const field of ['seed', 'result', 'evidence']) assert.match(format[2], new RegExp(`\\b${field}\\b`), field);
+    for (const field of ['area', 'why']) assert.match(format[3], new RegExp(`\\b${field}\\b`), field);
+  });
+
   // R4-SKAUDIT-03: every finding needs a quote as evidence, so a found secret would land in the registry and the report.
   test('the audit skill, both briefs and the severity rules keep the value of a secret out of the evidence', () => {
     const briefs = skillText('audit', 'references', 'briefs.md');

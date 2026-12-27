@@ -17,8 +17,10 @@ Areas whose evidence is "running app": check them live if you can, else mark eac
 Areas whose evidence is "owner data": use only the supplied files <list or none>; else report "needs input: <what>".
 Verify every finding against the CURRENT code. Evidence is a code quote under 15 words, command output or an
 observed step; for a secret or personal data it is path:line and its kind (API key, password, e-mail list), never the value.
-The fix for a secret always includes rotating it. Return ONLY compact findings, no file dumps:
-{id, area, severity, reason, location: ["path:line" or "screen/flow"], evidence, root_cause, fix, fix_skill, verified_live: true|false}
+The fix for a secret always includes rotating it. Return ONLY this object, compact, no file dumps:
+{findings: [{id, title, area, severity, reason, location: ["path:line" or "screen/flow"], evidence, root_cause, fix, fix_skill, verified_live: true|false}],
+ seeds: [{seed, result: confirmed|narrowed|stale|wrong, evidence}], not_checked: [{area, why: "not checked live: ..." or "needs input: ..."}]}
+Every seed gets an entry; a confirmed or narrowed one is a finding too.
 Search ignored folders with `rg -uu` when the scope includes them (the {{agents:tool-grep}} tool and plain `rg` skip them).
 ```
 
@@ -50,6 +52,13 @@ Red test (real producer -> real consumer): <test>.
 Files: <list> (hot: <file>).
 Conflicts/waits: after F03 merges (both edit <file>).
 Acceptance: <lines>.
+```
+
+`batch_plan.py` reads the same items as a JSON list with these field names (`sev` is `C`, `H`, `M` or `L`; `waits` = ids that must merge first; `last` = true for an item that touches everything; `waits` and `last` may be left out):
+
+```json
+[{"id": "F03", "sev": "C", "files": ["src/api/order.ts"]},
+ {"id": "F07", "sev": "H", "files": ["src/api/order.ts", "src/api/cart.ts"], "waits": ["F03"], "last": false}]
 ```
 
 ## Tallies to keep (registry summary)
