@@ -79,14 +79,17 @@ function hasPipe(command) {
 }
 
 // Whether the command is a single one that only changes the shell it runs in: a cd, pushd, set, export, sourced file or bare
-// VAR=x, in the forms of cmd.exe and /bin/sh. Quoted text is cut first, so a separator inside it does not count.
+// VAR=x, in the forms of cmd.exe and /bin/sh. Quoted text is cut first, so a separator inside it does not count; a redirect
+// and a closing "|| exit 1" are cut too, because they run no program.
 const SHELL_STATE_ONLY = new RegExp([
   String.raw`^(?:cd|chdir)(?:$|[\s\\]|\.\.|/d\s)`, // cmd.exe also takes cd.. and cd\web without a space
   String.raw`^(?:pushd|popd|set|setlocal|export|unset|source|\.)(?:$|\s)`,
   String.raw`^\w+=\S*(?:\s+\w+=\S*)*$`,
 ].join("|"), "i");
+const REDIRECT = /(?:&|\d*)>{1,2}&?\s*[^\s;&|<>]+/g;
+const CLOSING_EXIT = /\s*\|\|\s*exit(?:\s+\/b)?(?:\s+[^\s;&|"']+)?\s*$/i;
 function changesOnlyItsShell(command) {
-  const unquoted = command.replace(/"[^"]*"|'[^']*'/g, "q");
+  const unquoted = command.replace(/"[^"]*"|'[^']*'/g, "q").replace(REDIRECT, "").replace(CLOSING_EXIT, "").trim();
   return !/[;&|\n]/.test(unquoted) && SHELL_STATE_ONLY.test(unquoted);
 }
 
@@ -217,7 +220,12 @@ if (options.e2e && !(Number.isInteger(e2eRuns) && e2eRuns >= 1)) { console.error
 const piped = [...steps, options.e2e ?? ""].find(hasPipe);
 if (piped) { console.error(`a check with a pipe is refused, its exit code is that of the last command: ${piped} (leave out "| tail": a failed step's last lines are printed anyway)`); process.exit(2); }
 const lost = steps.find(changesOnlyItsShell);
-if (lost) { console.error(`a check that only changes its own shell is refused, the next check would run without it: ${lost} (put it in one check with its command: --step "${lost} && <command>")`); process.exit(2); }
+if (lost) {
+  // without its "|| exit 1": cmd.exe reads "a || exit 1 && b" as "a || (exit 1 && b)" and would pass without running b
+  const example = `${lost.replace(CLOSING_EXIT, "")} && <command>`;
+  console.error(`a check that only changes its own shell is refused, the next check would run without it: ${lost} (put it in one check with its command: --step "${example}")`);
+  process.exit(2);
+}
 const stepTimeoutMinutes = Number(options["step-timeout"] ?? DEFAULT_STEP_TIMEOUT_MINUTES);
 if (!(stepTimeoutMinutes > 0)) { console.error("--step-timeout must be a positive number of minutes"); process.exit(2); }
 const stepTimeoutMs = stepTimeoutMinutes * 60_000;

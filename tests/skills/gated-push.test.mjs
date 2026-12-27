@@ -229,10 +229,12 @@ describeEachClient(ALL_CLIENTS, target => {
     fs.mkdirSync(path.join(fixture.work, 'web'));
     fs.writeFileSync(path.join(fixture.work, 'check.mjs'), 'process.exit(0);\n');
     fs.writeFileSync(path.join(fixture.work, 'web', 'check.mjs'), 'process.exit(5);\n');
-    for (const lost of ['cd web', 'cd "a && b"', 'CD /d web', 'cd..', 'cd\\web', 'chdir web', 'pushd web', 'popd', 'set CI=1', 'set "CI=1"', 'export CI=1', 'CI=1', 'A=1 B="x y"', '. ./env.sh', 'source env.sh']) {
+    for (const lost of ['cd web', 'cd "a && b"', 'CD /d web', 'cd..', 'cd\\web', 'chdir web', 'pushd web', 'popd', 'set CI=1', 'set "CI=1"', 'export CI=1', 'CI=1', 'A=1 B="x y"', '. ./env.sh', 'source env.sh',
+      'cd web 2>/dev/null', 'cd web >/dev/null 2>&1', 'CI=1 2>&1', 'cd web || exit 1', 'cd web >nul 2>&1 || exit /b 1', 'cd web||exit']) {
       const run = gatedPush(fixture, ['--chain', `${lost} && node check.mjs`]);
       assert.equal(run.status, 2, `${lost}: ${run.stdout}${run.stderr}`);
-      assert.ok(run.stderr.includes(`--step "${lost} && <command>"`), run.stderr);
+      // the form shown leaves "|| exit 1" out: in cmd.exe the command after it would never run
+      assert.ok(run.stderr.includes(`--step "${lost.replace(/ ?\|\|.*/, '')} && <command>"`), run.stderr);
       assert.doesNotMatch(run.stdout, /^(PASS|FAIL)/m);
     }
     const inWeb = gatedPush(fixture, ['--step', 'cd web && node check.mjs']);
@@ -243,7 +245,7 @@ describeEachClient(ALL_CLIENTS, target => {
 
   test('a check that starts like a shell change but runs a program is not refused', () => {
     const fixture = makeFixture();
-    for (const step of ['cd web; node check.mjs', 'cd web || node check.mjs', 'set-version.cmd', 'export-docs', './check.sh', 'source/build.sh', 'settings check', 'cdk synth', 'CI=1 node check.mjs']) {
+    for (const step of ['cd web; node check.mjs', 'cd web || node check.mjs', 'cd web 2>&1; node check.mjs', 'cd web >out.txt & node check.mjs', 'cd web || exit 1; node check.mjs', 'set-version.cmd', 'export-docs', './check.sh', 'source/build.sh', 'settings check', 'cdk synth', 'CI=1 node check.mjs']) {
       // the second check is never reached or fails: what counts is that the script went past its refusals (exit 1, not 2)
       const run = gatedPush(fixture, ['--dry-run', '--step', FAILING_STEP, '--step', step]);
       assert.equal(run.status, STEP_FAILED_EXIT_CODE, `${step}: ${run.stdout}${run.stderr}`);
