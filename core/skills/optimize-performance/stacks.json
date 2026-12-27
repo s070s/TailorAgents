@@ -22,7 +22,7 @@
           { "tool": "roslynator", "kind": "lint", "bin": "roslynator", "run": "roslynator analyze" }
         ],
         "security": [
-          { "tool": "dotnet-list-vulnerable", "bin": "dotnet", "run": "dotnet list package --vulnerable --include-transitive" }
+          { "tool": "dotnet-list-vulnerable", "bin": "dotnet", "run": "dotnet list package --vulnerable --include-transitive", "note": "exit code 0 also with findings: search the whole log for lines with >, each is a vulnerable package" }
         ],
         "outdated": [
           { "tool": "dotnet-sdk", "bin": "dotnet", "run": "dotnet list package --outdated --include-transitive" }
@@ -121,9 +121,9 @@
         ],
         "analyze": [
           { "tool": "tsc", "kind": "types", "bin": "tsc", "package": "typescript", "run": "npx tsc --noEmit", "path": "tsconfig.json" },
-          { "tool": "eslint", "kind": "lint", "bin": "eslint", "run": "npx eslint .", "dependency": "eslint", "projectBin": true },
-          { "tool": "biome", "kind": "lint", "bin": "biome", "run": "npx biome check .", "dependency": "@biomejs/biome", "projectBin": true },
-          { "tool": "oxlint", "kind": "lint", "bin": "oxlint", "run": "oxlint", "dependency": "oxlint", "projectBin": true }
+          { "tool": "eslint", "kind": "lint", "bin": "eslint", "run": "npx eslint .", "note": "exit code 0 when there are only warnings: read the count at the end", "dependency": "eslint", "projectBin": true },
+          { "tool": "biome", "kind": "lint", "bin": "biome", "run": "npx biome check .", "note": "exit code 0 when there are only warnings: read the count at the end", "dependency": "@biomejs/biome", "projectBin": true },
+          { "tool": "oxlint", "kind": "lint", "bin": "oxlint", "run": "oxlint", "note": "exit code 0 when there are only warnings: read the count at the end", "dependency": "oxlint", "projectBin": true }
         ],
         "security": [
           { "tool": "node", "bin": "npm", "path": "package-lock.json", "run": "npm audit --omit=dev" },
@@ -164,7 +164,7 @@
       "options": {
         "security": [
           { "tool": "osv-scanner", "kind": "dependencies", "bin": "osv-scanner", "run": "osv-scanner scan source -r ." },
-          { "tool": "trivy", "kind": "misconfiguration", "bin": "trivy", "run": "trivy fs --scanners vuln,misconfig ." }
+          { "tool": "trivy", "kind": "misconfiguration", "bin": "trivy", "run": "trivy fs --scanners vuln,misconfig --exit-code 1 ." }
         ],
         "secrets": [
           { "tool": "gitleaks", "bin": "gitleaks", "run": "gitleaks git --redact --no-banner --report-format json --report-path <temp>/gitleaks.json .", "note": "scans the git history; uncommitted files: gitleaks dir; before 8.19 both were gitleaks detect (check gitleaks --help)" },
@@ -239,7 +239,7 @@
           { "tool": "meson", "bin": "meson", "path": "meson.build", "run": "meson test -C build --print-errorlogs" }
         ],
         "analyze": [
-          { "tool": "clang-tidy", "kind": "lint", "bin": "clang-tidy", "run": "clang-tidy -p build <files>", "note": "needs build/compile_commands.json: configure with -DCMAKE_EXPORT_COMPILE_COMMANDS=ON" },
+          { "tool": "clang-tidy", "kind": "lint", "bin": "clang-tidy", "run": "clang-tidy -p build \"--warnings-as-errors=*\" <files>", "note": "needs build/compile_commands.json: configure with -DCMAKE_EXPORT_COMPILE_COMMANDS=ON" },
           { "tool": "cppcheck", "kind": "code", "bin": "cppcheck", "run": "cppcheck --project=build/compile_commands.json --enable=warning,performance,portability --error-exitcode=1 -q" }
         ],
         "security": [
@@ -304,7 +304,7 @@
       "guides": ["command-line/powershell.md"],
       "options": {
         "analyze": [
-          { "tool": "psscriptanalyzer", "bin": "pwsh", "run": "pwsh -NoProfile -NonInteractive -Command \"Invoke-ScriptAnalyzer -Path . -Recurse -Severity Warning,Error\"", "module": {"name": "PSScriptAnalyzer", "minimumMajor": 1} }
+          { "tool": "psscriptanalyzer", "bin": "pwsh", "run": "pwsh -NoProfile -NonInteractive -Command \"if (Invoke-ScriptAnalyzer -Path . -Recurse -Severity Warning,Error -OutVariable found) { Get-Variable found -ValueOnly; exit 1 }\"", "module": {"name": "PSScriptAnalyzer", "minimumMajor": 1} }
         ],
         "tests": [
           { "tool": "pester", "bin": "pwsh", "run": "pwsh -NoProfile -NonInteractive -Command \"Import-Module Pester -MinimumVersion 5.0.0; Invoke-Pester -CI\"", "module": {"name": "Pester", "minimumMajor": 5} }

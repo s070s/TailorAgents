@@ -528,6 +528,30 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.deepEqual(roleLines(node, 'load'), ['load      ready    autocannon -c 50 -d 30 <url>']);
   });
 
+  // heavy.mjs shows only the last lines of a pass, so a scan that ends with 0 although it found something looks clean.
+  test('stacks.json: every scan fails on findings, or its note says that exit code 0 is not clean', () => {
+    const { stacks } = JSON.parse(fs.readFileSync(path.join(SKILL_DIR, 'stacks.json'), 'utf8'));
+    // tools whose documented default is an exit code other than 0 with findings
+    const failsByDefault = new Set([
+      'roslynator', 'ruff', 'mypy', 'pyright', 'bandit', 'pip-audit', 'tsc', 'node', 'pnpm', 'osv-scanner', 'gitleaks', 'pa11y',
+      'cargo-machete', 'cargo-audit', 'cargo-deny', 'address-sanitizer', 'godot', 'shellcheck', 'shfmt', 'sqlfluff',
+    ]);
+    const flag = / (-warnaserror|--verify-no-changes|--exit-code 1|--fail|--error|--exit|-D warnings|--check|"--warnings-as-errors=\*"|--error-exitcode=1)( |$)|; exit 1 \}"$/;
+    const silent = [];
+    for (const stack of stacks) {
+      for (const role of ['analyze', 'security', 'secrets', 'sast']) {
+        for (const option of stack.options[role] || []) {
+          const known = failsByDefault.has(option.tool) || flag.test(option.run) || /exit code 0/.test(option.note || '');
+          if (!known) silent.push(`${stack.id}.${role}: ${option.tool}`);
+        }
+      }
+    }
+    assert.deepEqual(silent, []);
+    // the script analyzer's own -EnableExit counts findings, so 256 of them end with 0; $ would not survive Git Bash
+    const analyzer = stacks.find(stack => stack.id === 'powershell').options.analyze[0].run;
+    assert.doesNotMatch(analyzer, /\$|-EnableExit/);
+  });
+
   test('the Lighthouse skill pins the version the inventory names', () => {
     const inventory = JSON.parse(fs.readFileSync(path.join(SKILLS_DIR, 'fresh-pc-setup', 'inventory.json'), 'utf8'));
     const inventoryVersion = /lighthouse@(\d+\.\d+\.\d+)/.exec(inventory.tools.find(item => item.id === 'lighthouse').reason)[1];
