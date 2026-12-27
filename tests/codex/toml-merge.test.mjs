@@ -364,6 +364,26 @@ test('exportManagedBlock leaves out a token after --url= or #access_token=, and 
   assert.ok(result.text.includes('?tokenizer=bpe') && result.text.includes('?keyword=x'));
 });
 
+// Webhook addresses, built from parts so no file holds a secret-shaped literal: the path itself is the secret.
+const webhooks = {
+  slack: `https://hooks.slack.com/${'services'}/T0000/B0000/${'aB1'.repeat(8)}`,
+  discord: `https://discord.com/api/${'webhooks'}/123456789/${'aB1_'.repeat(12)}`,
+  discordBeta: `https://ptb.discordapp.com/api/v10/${'webhooks'}/123456789/${'aB1_'.repeat(12)}`,
+  office: `https://example.${'webhook'}.office.com/webhookb2/${'a1b2'.repeat(4)}`,
+  telegram: `https://api.telegram.org/${'bot'}123456:${'aB1'.repeat(8)}/sendMessage`,
+};
+
+test('exportManagedBlock leaves out a webhook address, whose path is the secret, and keeps a reference or the bare host', () => {
+  const template = '[mcp_servers.a]\ncommand = "x"\n';
+  const leaking = Object.entries(webhooks).map(([name, address]) => `[mcp_servers.${name}]\nargs = ["-d", "{}", "${address}"]\n\n`).join('');
+  const plainLines = ['url = "https://hooks.slack.com/services/{env:SLACK_PATH}"', 'args = ["https://discord.com/api/v10/channels/1", "https://hooks.slack.com", "https://api.telegram.org/bots"]'];
+  const liveBlock = `${leaking}[mcp_servers.named]\nenv = { SLACK_WEBHOOK_URL = "https://example.com/x" }\n\n[mcp_servers.plain]\n${plainLines.join('\n')}\n`;
+  const result = exportManagedBlock(mergeManagedBlock('', liveBlock).text, template, { paths: [], secrets: REAL_SECRETS });
+  assert.deepEqual(result.secretPaths.sort(), [...Object.keys(webhooks).map(name => `mcp_servers.${name}.args`), 'mcp_servers.named.env'].sort());
+  for (const address of Object.values(webhooks)) assert.ok(!result.text.includes(address), 'a webhook address reached the repo');
+  for (const line of plainLines) assert.ok(result.text.includes(line), line);
+});
+
 test('exportManagedBlock keeps an argument list whose secret-named flag only holds a reference or is an on/off switch', () => {
   const template = '[mcp_servers.ctx]\ncommand = "npx"\n';
   const liveBlock = '[mcp_servers.ctx]\ncommand = "npx"\nargs = ["mcp-remote", "https://x", "--header", "Authorization: Bearer {env:TOKEN}"]\n\n'

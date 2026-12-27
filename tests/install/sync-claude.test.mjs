@@ -149,6 +149,25 @@ test('sync claude: leaves a token inside a URL or a command string out of settin
   assert.deepEqual(readJson(path.join(scratch.repoFiles, 'settings.meta.json')).secretSettingKeys, ['statusLine.command']);
 });
 
+test('sync claude: leaves a hook that posts to a webhook address out of settings.json, and an env value that holds one', { skip: noPwsh }, () => {
+  const scratch = newCase();
+  // built from parts: the path of such an address is its secret
+  const slack = `https://hooks.slack.com/${'services'}/T0000/B0000/${'aB1'.repeat(8)}`;
+  const discord = `https://discord.com/api/${'webhooks'}/123456789/${'aB1_'.repeat(12)}`;
+  writeLiveSettings(scratch, {
+    env: { DISCORD_HOOK: discord, SLACK_WEBHOOK_URL: 'plain-by-name', SLACK_HOST: 'https://hooks.slack.com' },
+    hooks: { Stop: [{ hooks: [{ type: 'command', command: `curl -s -X POST -d '{}' ${slack}` }] }] },
+  });
+  const result = runSync(scratch);
+  assert.equal(result.status, 0, result.output);
+  const settingsText = fs.readFileSync(path.join(scratch.repoFiles, 'settings.json'), 'utf8');
+  assert.ok(!settingsText.includes(slack) && !settingsText.includes(discord), 'a webhook address reached the repo');
+  assert.deepEqual(JSON.parse(settingsText).env, { SLACK_HOST: 'https://hooks.slack.com' });
+  const meta = readJson(path.join(scratch.repoFiles, 'settings.meta.json'));
+  assert.deepEqual(meta.secretEnvKeys, ['DISCORD_HOOK', 'SLACK_WEBHOOK_URL']);
+  assert.deepEqual(meta.secretSettingKeys, ['hooks.Stop.0.hooks.0.command']);
+});
+
 test('sync claude: leaves a list item that holds a token out (a permissions.allow rule), and install keeps the PC\'s own', { skip: noPwsh }, () => {
   const scratch = newCase();
   const ruleToken = `ghp${'_'}${'f'.repeat(36)}`;

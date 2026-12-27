@@ -44,7 +44,7 @@ $RepoDir = [IO.Path]::GetFullPath($PSScriptRoot).TrimEnd('\', '/')
 # Short words count only as a whole _-separated part of the name (NODE_PATH, PYTHONPATH and AUTO_CONNECT are not secrets).
 # Counts and people are no secrets: TOKENS and TOKEN_LIMIT (MAX_THINKING_TOKENS, model_auto_compact_token_limit),
 # AUTHOR (GIT_AUTHOR_NAME; AUTHORIZATION still counts) and KEYBOARD.
-$SecretNamePattern = '(?i)(KEY(?!BOARD|WORDS?)|TOKEN(?!S|_LIMIT|I[SZ])|SECRET|PASSWORD|PASSWD|CRED|AUTH(?!OR(?!I[SZ]))|HEADER|COOKIE|SESSION)|(^|_)(PAT|PWD|DSN|CONN|CONNSTR|CONNECTION)(_|$)'
+$SecretNamePattern = '(?i)(KEY(?!BOARD|WORDS?)|TOKEN(?!S|_LIMIT|I[SZ])|SECRET|PASSWORD|PASSWD|WEBHOOK|CRED|AUTH(?!OR(?!I[SZ]))|HEADER|COOKIE|SESSION)|(^|_)(PAT|PWD|DSN|CONN|CONNSTR|CONNECTION)(_|$)'
 # In a list (command arguments): a flag (--api-key, -token) whose next item is its value, and a name=value item
 # (--token=..., API_KEY=...); with a secret name the value is a secret whatever it looks like.
 $FlagItemPattern = '^-{1,2}([A-Za-z0-9_.-]+)$'
@@ -62,6 +62,11 @@ $SecretValuePatterns = @(
     '(?<![A-Za-z0-9])(ghp_|gho_|ghs_|github_pat_|sk-|xox[abpsr]-|AKIA|AIza|glpat-|npm_)[A-Za-z0-9_-]{8,}'
     # a JWT
     'eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.'
+    # a webhook or bot address, whose path is the secret: Slack, Discord, Microsoft 365, Telegram
+    '(?i)\bhooks\.slack(-gov)?\.com/(services|workflows|triggers)/\w'
+    '(?i)\bdiscord(app)?\.com/api/(v\d+/)?webhooks/\w'
+    '(?i)(\.webhook\.office\.com|\boutlook\.office(365)?\.com/webhook)/\w'
+    '(?i)\bapi\.telegram\.org/(file/)?bot\d+:\w'
 )
 # One long random-looking word: letters and digits mixed, no dot (dotted model or host ids are not secrets). Used for
 # values of a name -> value map (env values, mcp headers and environment), where such a word is a token.
