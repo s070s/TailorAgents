@@ -85,7 +85,7 @@ function Get-MenuEntry($Inventory) {
 
 # Item names for group or item names (comma-separated allowed), plus everything they need, in inventory order. A
 # group name may leave optional members out (group:-item:-item); a left-out member still comes when another chosen
-# name or a member's needs bring it.
+# name or a member's needs bring it. The programs it holds (kind included) leave with it: they would only bring it back.
 function Resolve-InventoryName($Inventory, [string[]]$Names) {
     $items = Get-InventoryItem $Inventory
     $groupIds = @($Inventory['groups'] | ForEach-Object { $_['id'] })
@@ -111,7 +111,8 @@ function Resolve-InventoryName($Inventory, [string[]]$Names) {
         $members = @($items | Where-Object { $_.Contains('groups') -and $name -in $_['groups'] })
         foreach ($member in $members) {
             $memberName = Get-PluginName $member['id']
-            if ($memberName -notin $parts.leftOut) { $pending.Enqueue($memberName) }
+            $heldByLeftOut = $member['kind'] -eq 'included' -and $member['with'] -in $parts.leftOut
+            if ($memberName -notin $parts.leftOut -and -not $heldByLeftOut) { $pending.Enqueue($memberName) }
         }
     }
     $chosen = [System.Collections.Generic.HashSet[string]]::new()

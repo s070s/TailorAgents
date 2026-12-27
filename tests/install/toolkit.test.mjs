@@ -701,6 +701,7 @@ test('toolkit: a group with members left out (group:-item) installs the other me
   const result = runInventoryLines(layout, [
     resolve('terminal-for-you:-bat'), resolve('terminal-for-you:-bat:-delta'), resolve('java:-gradle kotlin'),
     resolve('dotnet:-dotnet-sdk'),
+    resolve('python:-cpython'), resolve('cpp:-llvm'), resolve('graphics-gpu:-vulkan-sdk'), resolve('containers:-kubectl'), resolve('cpp:-llvm swift'),
     "try { Resolve-InventoryName -Inventory $inventory -Names @('terminal-for-you:-hyperfine') } catch { \"refused: $($_.Exception.Message)\" }",
   ]);
   assert.equal(result.status, 0, result.output);
@@ -708,6 +709,12 @@ test('toolkit: a group with members left out (group:-item) installs the other me
   assert.match(result.output, /^terminal-for-you:-bat:-delta: fzf$/m);
   assert.match(result.output, /^java:-gradle kotlin: .*\bgradle\b/m, 'kotlin keeps gradle');
   assert.match(result.output, /^dotnet:-dotnet-sdk: dotnet-sdk,.*\broslynator\b/m, 'the members still pull in what they need');
+  // clang-tidy and the like are part of the left-out package: they must not bring it back
+  assert.match(result.output, /^python:-cpython: (?!.*\b(?:cpython|cprofile|pip-pipx)\b).*\bruff\b/m);
+  assert.match(result.output, /^cpp:-llvm: (?!.*\b(?:llvm|clang-tidy)\b).*\bcmake\b/m);
+  assert.match(result.output, /^graphics-gpu:-vulkan-sdk: (?!.*\b(?:vulkan-sdk|spirv-tools)\b).*\brenderdoc\b/m);
+  assert.match(result.output, /^containers:-kubectl: (?!.*\b(?:kubectl|kustomize)\b).*\bhelm\b/m);
+  assert.match(result.output, /^cpp:-llvm swift: .*\bllvm\b/m, 'swift keeps llvm');
   assert.match(result.output, /^refused: hyperfine is not a member of group terminal-for-you \(members: fzf, bat, delta\)$/m);
 });
 
