@@ -233,8 +233,9 @@ const RG_READS_NOTHING = /unrecognized file type|error parsing glob|\(os error (
 // A glob rg matches the same from every folder: a name alone (*.md), or a name below ** (**/*.ts). A glob with any other
 // slash is matched against the path from the folder rg was started in.
 const UNANCHORED_GLOB = /^!?(?:\*\*\/)*[^\\/]*$/;
-// A path that goes into a folder and out again (src/..): rg names the files below it src/../x, which the glob src/** matches.
-const CLIMBS_BACK = /[^\\/.][\\/]+\.\.(?:[\\/]|$)/;
+// A path that goes into a folder and out again (src/..): rg names the files below it src/../x, which the glob src/** matches,
+// and takes the working directory off an absolute one (<cwd>/../web gives ../web/x).
+const CLIMBS_BACK = /[^\\/.](?:[\\/]+\.)*[\\/]+\.\.(?:[\\/]|$)/;
 
 function isFolder(folder) {
   try {
@@ -248,9 +249,10 @@ function isFolder(folder) {
 // not recorded, so a glob with a slash is read both ways: from the search folder (config/** there is <folder>/config/**)
 // and from the working directory (config/** with the path <cwd>/config is that folder itself). Each run starts at the
 // literal folders of its glob, so a glob that names a project below the home folder does not walk the whole home folder.
-// A relative path is also given to rg as it is (`names`, the folders as the input names them): for the target . in a
-// folder below a repo's top, rg 14 lists a .env that the .gitignore at the top hides, and only ../web matches the glob
-// ../web/**. The other runs never have the target ., so an absolute path or none keeps to that .gitignore.
+// A relative path, and an absolute one that climbs back, is also given to rg as it is (`names`, the folders as the input
+// names them): for the target . in a folder below a repo's top, rg 14 lists a .env that the .gitignore at the top hides,
+// and only ../web matches the glob ../web/**. The other runs never have the target ., so a plain absolute path or none
+// keeps to that .gitignore.
 function listingRuns(folders, names, glob, cwd) {
   const globs = grepGlobs(glob);
   if (globs.every(part => UNANCHORED_GLOB.test(part))) return [{ targets: folders, globs }];
@@ -266,7 +268,7 @@ function listingRuns(folders, names, glob, cwd) {
     const target = isCwd ? null : targetFromCwd(folder, fromCwd, glob, cwd);
     if (target) runs.push({ cwd, targets: [target], globs });
     const name = names[index];
-    if (name === '' || name === target || path.isAbsolute(name) || !isFolder(path.resolve(cwd, name))) continue;
+    if (name === '' || name === target || (path.isAbsolute(name) && !CLIMBS_BACK.test(name)) || !isFolder(path.resolve(cwd, name))) continue;
     // a glob that starts with a literal folder overrides the ignore files, so the runs above list what this one would
     if (fromCwd.glob === glob || CLIMBS_BACK.test(name)) runs.push({ cwd, targets: [name], globs });
   }

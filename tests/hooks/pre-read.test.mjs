@@ -417,6 +417,11 @@ describeEachClient(ALL_CLIENTS, target => {
     ['Grep of that folder as ../web, with a slashed negation', { pattern: 'SECRET', path: '../web', glob: '!**/node_modules/**' }, IGNORED_WEB, 0],
     ['Grep of that folder by its name from the top, with a slashed negation', { pattern: 'SECRET', path: 'web', glob: '!**/node_modules/**' }, IGNORED_FOLDER, 0],
     ['Grep of that folder as src/.. from there, with a glob that repeats src', { pattern: 'SECRET', path: 'src/..', glob: 'src/**' }, IGNORED_WEB, 2],
+    // rg takes the working directory off an absolute path too: <web>/../web is ../web to the glob
+    ['Grep of that folder by an absolute path out of it and back, with a glob that repeats it', { pattern: 'SECRET', path: `${IGNORED_WEB}/../web`, glob: '../web/**' }, IGNORED_WEB, 2],
+    ['Grep of that folder by that path, with a glob for a clean folder below', { pattern: 'SECRET', path: `${IGNORED_WEB}/../web`, glob: '../web/src/**' }, IGNORED_WEB, 0],
+    ['Grep of that folder by that path, with a slashed negation', { pattern: 'SECRET', path: `${IGNORED_WEB}/../web`, glob: '!**/node_modules/**' }, IGNORED_WEB, 0],
+    ['Grep of that folder as src/./.. from there, with a glob that repeats src', { pattern: 'SECRET', path: 'src/./..', glob: 'src/**' }, IGNORED_WEB, 2],
     ['Grep of that folder as . from there, with a glob for a clean folder below', { pattern: 'SECRET', path: '.', glob: 'src/**' }, IGNORED_WEB, 0],
     // the Grep itself fails on these too
     ['Grep with a type rg does not know', { pattern: 'SECRET', path: OPEN_SECRETS, type: 'no-such-type' }, REPO_DIR, 0],
