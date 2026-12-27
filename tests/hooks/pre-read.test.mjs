@@ -327,18 +327,21 @@ describeEachClient(ALL_CLIENTS, target => {
     });
   }
 
-  // A folder without a secret file, one whose .env lies in b/, and a repo that ignores the whole folder its key lies in.
+  // A folder without a secret file, one whose .env lies in b/, and a repo that ignores the whole folder its key lies in
+  // and the .env in web/.
   const CLEAN_FOLDER = path.join(TEMP_ROOT, 'clean-folder');
   const SECRET_BELOW = path.join(TEMP_ROOT, 'secret-below');
   const IGNORED_FOLDER = path.join(TEMP_ROOT, 'ignored-folder');
+  const IGNORED_WEB = path.join(IGNORED_FOLDER, 'web');
   const DEEP_SECRET = path.join(TEMP_ROOT, 'deep-secret');
   for (const file of [path.join(CLEAN_FOLDER, 'notes.md'), path.join(SECRET_BELOW, 'a', 'notes.md'), path.join(SECRET_BELOW, 'b', '.env'),
     path.join(DEEP_SECRET, 'cfg', 'live', '.env'),
-    path.join(IGNORED_FOLDER, 'notes.md'), path.join(IGNORED_FOLDER, 'out', 'server.key')]) {
+    path.join(IGNORED_FOLDER, 'notes.md'), path.join(IGNORED_FOLDER, 'out', 'server.key'),
+    path.join(IGNORED_WEB, '.env'), path.join(IGNORED_WEB, 'src', 'a.ts')]) {
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, 'SECRET=x\n');
   }
-  fs.writeFileSync(path.join(IGNORED_FOLDER, '.gitignore'), 'out/\n');
+  fs.writeFileSync(path.join(IGNORED_FOLDER, '.gitignore'), 'out/\n.env\n');
   spawnSync('git', ['init', '-q', IGNORED_FOLDER], { timeout: HOOK_TIMEOUT_MS });
 
   // A Grep reads the secret files rg lists where it searches (its glob overrides the ignore files, as rg's does): an
@@ -396,6 +399,12 @@ describeEachClient(ALL_CLIENTS, target => {
     ['Grep of a folder above with a glob that reaches the .env from there', { pattern: 'SECRET', path: DEEP_SECRET, glob: 'cfg/*/.env' }, REPO_DIR, 2],
     ['Grep of a folder whose {...} glob reaches the .env from there', { pattern: 'SECRET', path: DEEP_SECRET, glob: '{cfg,x}/**' }, REPO_DIR, 2],
     ['Grep of a missing folder whose glob repeats it', { pattern: 'SECRET', path: path.join(CLEAN_FOLDER, 'gone'), glob: 'gone/**' }, CLEAN_FOLDER, 0],
+    // the ignore file at the repo's top holds for a search below it, whatever folder rg starts in
+    ['Grep of a folder below the ignore file that hides its .env, with a slashed negation', { pattern: 'SECRET', path: IGNORED_WEB, glob: '!**/node_modules/**' }, IGNORED_FOLDER, 0],
+    ['Grep without a path in that folder, with that glob', { pattern: 'SECRET', glob: '!**/node_modules/**' }, IGNORED_WEB, 0],
+    ['Grep of that folder with a glob for one folder name', { pattern: 'SECRET', path: IGNORED_WEB, glob: '!node_modules/**' }, IGNORED_WEB, 0],
+    ['Grep of that folder from a folder below it, with that glob', { pattern: 'SECRET', path: IGNORED_WEB, glob: '!./node_modules/**' }, path.join(IGNORED_WEB, 'src'), 0],
+    ['Grep of that folder whose slashed glob reads past the ignore file', { pattern: 'SECRET', path: IGNORED_WEB, glob: 'web/**' }, IGNORED_FOLDER, 2],
     // the Grep itself fails on these too
     ['Grep with a type rg does not know', { pattern: 'SECRET', path: OPEN_SECRETS, type: 'no-such-type' }, REPO_DIR, 0],
     ['Grep with a glob rg cannot parse', { pattern: 'SECRET', path: OPEN_SECRETS, glob: '{a' }, REPO_DIR, 0],
@@ -437,7 +446,8 @@ describeEachClient(ALL_CLIENTS, target => {
     fs.writeFileSync(path.join(folder, 'rg'), '#!/bin/sh\necho "rg: something else went wrong" >&2\nexit 2\n', { mode: 0o755 });
     const result = runHook('Grep', { pattern: 'SECRET', path: folder }, REPO_DIR, { PATH: `${folder}${path.delimiter}${process.env.PATH}` });
     assert.equal(result.status, 2, result.stderr || '(no stderr)');
-    assert.match(result.stderr, /could not be listed in time for secret files \(rg\)/);
+    assert.match(result.stderr, /could not be checked for secret files, rg failed \(rg: something else went wrong\)\. Use: fix what rg reports/);
+    assert.doesNotMatch(result.stderr, /in time/);
   });
 
   // The rg listing out of time is refused, not let through. The hook's budget is cut to just above proc.js's 2000 ms

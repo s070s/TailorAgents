@@ -246,6 +246,8 @@ function isFolder(folder) {
 // not recorded, so a glob with a slash is read both ways: from the search folder (config/** there is <folder>/config/**)
 // and from the working directory (config/** with the path <cwd>/config is that folder itself). Each run starts at the
 // literal folders of its glob, so a glob that names a project below the home folder does not walk the whole home folder.
+// The target is never '.': rg 14 started in a folder below a repo's top with that target lists a .env that the .gitignore
+// at the top hides.
 function listingRuns(folders, glob, cwd) {
   const globs = grepGlobs(glob);
   if (globs.every(part => UNANCHORED_GLOB.test(part))) return [{ targets: folders, globs }];
@@ -253,7 +255,7 @@ function listingRuns(folders, glob, cwd) {
   for (const folder of folders.map(name => path.resolve(cwd, name))) {
     const below = narrowedSearch(folder, glob);
     // a missing folder holds no file, and a file is checked by its name
-    if (isFolder(below.folder)) runs.push({ cwd: below.folder, targets: ['.'], globs: grepGlobs(below.glob) });
+    if (isFolder(below.folder)) runs.push({ cwd: below.folder, targets: [below.folder], globs: grepGlobs(below.glob) });
     if (!isFolder(cwd) || foreign.comparable(folder) === foreign.comparable(path.resolve(cwd))) continue;
     const target = targetFromCwd(folder, narrowedSearch(cwd, glob), glob, cwd);
     if (target) runs.push({ cwd, targets: [target], globs });
@@ -265,14 +267,14 @@ function listingRuns(folders, glob, cwd) {
 // none. `fromCwd` is narrowedSearch of the working directory: its folder has the glob's own spelling of the names,
 // which rg compares by case.
 function targetFromCwd(folder, fromCwd, glob, cwd) {
-  const relative = target => path.relative(cwd, target) || '.';
+  const relative = target => path.relative(cwd, target) || path.resolve(cwd);
   if (fromCwd.glob === glob) return foreign.isWithin(folder, cwd) ? relative(folder) : folder;
   if (foreign.isWithin(folder, fromCwd.folder)) return relative(path.join(fromCwd.folder, path.relative(fromCwd.folder, folder)));
   return foreign.isWithin(fromCwd.folder, folder) && fs.existsSync(fromCwd.folder) ? relative(fromCwd.folder) : null;
 }
 
 // The files one rg run lists; null when rg could not list them in time, RG_MISSING when rg does not start (lib.run
-// reports both as status -1).
+// reports both as status -1), { rgError } with rg's own words when it failed.
 function listedFiles(run, type) {
   const args = ['--files', '--hidden', ...run.globs.flatMap(glob => ['--glob', glob])];
   if (type !== '') args.push('--type', type);
@@ -283,14 +285,16 @@ function listedFiles(run, type) {
   const listed = result.stdout.split(/\r?\n/).filter(line => line !== '');
   // rg failed before it listed anything: no proof that there is no secret file
   const errors = result.stderr.split(/\r?\n/).filter(Boolean);
-  if (result.status > 1 && listed.length === 0 && !(errors.length > 0 && errors.every(line => RG_READS_NOTHING.test(line)))) return null;
+  if (result.status > 1 && listed.length === 0 && !(errors.length > 0 && errors.every(line => RG_READS_NOTHING.test(line)))) {
+    return { rgError: errors[0] || `exit code ${result.status}` };
+  }
   return run.cwd ? listed.map(line => path.resolve(run.cwd, line)) : listed;
 }
 
 // The secret files (secrets.js) a Grep of `folders` reads: rg lists the files the search covers as Grep runs it (hidden
 // files included, the ignore files honoured, its glob and type applied; a glob overrides the ignore files), and the
 // secret ones are picked out. A git-ignored .env is thus no reason to refuse; an unignored one, or *.toml reaching an
-// ignored mise.local.toml, is. Null or RG_MISSING as listedFiles.
+// ignored mise.local.toml, is. Null, RG_MISSING or { rgError } as listedFiles.
 function secretFilesSearched(folders, toolInput, cwd) {
   const glob = grepGlobOf(toolInput);
   const type = typeof toolInput.type === 'string' ? toolInput.type : '';
@@ -304,7 +308,7 @@ function secretFilesSearched(folders, toolInput, cwd) {
   for (const run of listingRuns(folders, glob, cwd)) {
     const startMs = Date.now();
     const listed = listedFiles(run, type);
-    if (listed === null || listed === RG_MISSING) return listed;
+    if (!Array.isArray(listed)) return listed;
     const secretFiles = listed.filter(file => lib.secrets.isSecretPath(file));
     if (secretFiles.length > 0) return secretFiles;
     if (cacheKey) keepCleanListing(cacheKey, folder, listed, startMs);
@@ -403,6 +407,7 @@ function refuseSecretsSearched(folders, toolInput, cwd) {
   const shown = shownText(folders.join(', '));
   if (found === RG_MISSING) stop(`rg is not installed, so the files ${shown} holds cannot be checked for secret files`, 'install the toolkit (skill fresh-pc-setup)');
   if (found === null) stop(`the files ${shown} holds could not be listed in time for secret files (rg)`, 'search a smaller folder or name a glob');
+  if (found.rgError) stop(`the files ${shown} holds could not be checked for secret files, rg failed (${shownText(found.rgError)})`, 'fix what rg reports, or read the files by name');
   if (found.length > 0) stop(`${shownText(found[0])} is a secret file this search would read`, `${lib.secrets.secretHint(found[0])}, or a glob that leaves it out`);
 }
 
