@@ -14,7 +14,7 @@
 //   node tasks.mjs drop <task_id> --reason text         status dropped: the task stays, covers nothing, blocks nothing
 //   node tasks.mjs split <task_id> <rows.json>          import subtasks just below the parent; the parent depends on all of them
 //   node tasks.mjs next                                 the resume task: id, title, objective, file
-//   node tasks.mjs show <task_id> [--full]              title, status, dependencies, files, criteria, commands, stored notes and scope;
+//   node tasks.mjs show <task_id> [--full]              title, status, dependencies, files, criteria, commands, stored notes and limits;
 //                                         --full adds the fixed texts of the template (rules, checks, retry limit, report format)
 //   node tasks.mjs set <task_id> <status> [--commit sha] [--base sha] [--branch name]
 //                                         [--error text] [--note text] [--date YYYY-MM-DD]
@@ -1541,25 +1541,45 @@ function listLines(name, items) {
 function requirementTexts(task) {
   const requirements = task.requirements ?? {};
   const functional = asList(requirements.functional).filter((item) => item?.description !== task.task.objective);
-  return [...functional, ...asList(requirements.non_functional), ...asList(requirements.business_rules)].map(
-    (item) => `${item.id} ${item.description}`,
-  );
+  const plainText = (item) => `${item.id} ${item.description}`;
+  const nonFunctional = asList(requirements.non_functional).map((item) => {
+    const target = item.target ? `target ${item.target}` : null;
+    return `${plainText(item)} (${[item.category, target, item.verification_method].filter(Boolean).join(", ")})`;
+  });
+  return [...functional.map(plainText), ...nonFunctional, ...asList(requirements.business_rules).map(plainText)];
+}
+
+// Everything the constraints of a task forbid or allow beyond the template's defaults; in_scope only when it says more
+// than the objective.
+function limitLines(task) {
+  const { scope, technical, dependencies, file_operations: fileOperations, additional } = task.constraints ?? {};
+  const lines = [
+    ...listLines("in_scope", asList(scope?.in_scope).filter((item) => item !== task.task.objective)),
+    ...listLines("out_of_scope", asList(scope?.out_of_scope)),
+    ...listLines("restricted_paths", asList(fileOperations?.restricted_paths)),
+    ...listLines("technical", asList(technical)),
+    ...listLines("additional", asList(additional)),
+    ...listLines("allowed_packages", asList(dependencies?.allowed_packages)),
+    ...listLines("forbidden_packages", asList(dependencies?.forbidden_packages)),
+  ];
+  if (dependencies?.allow_new_dependencies) lines.push("allow_new_dependencies: true");
+  if (fileOperations?.allow_deletion) lines.push("allow_deletion: true");
+  return lines;
 }
 
 // The fields a reader of `show` needs and would else open the task file for: what the task stored when it stopped,
-// the git facts, and the scope. Empty ones are left out.
+// the git facts, and the limits. Empty ones are left out.
 function storedNoteLines(task) {
   const history = task.tracking.execution_history ?? {};
   const human = task.tracking.human_intervention ?? {};
   const git = task.tracking.git ?? {};
-  const lines = [];
+  const lines = listLines("blocked_by", asList(task.tracking.blocked_by));
   if (history.resume_note) lines.push(`resume_note: ${history.resume_note}`);
   if (history.last_error) lines.push(`last_error: ${history.last_error}`);
   if (human.reason) lines.push(`owner step: ${human.reason}; action: ${human.action_required}; resume when: ${human.resume_condition}`);
   if (git.base_commit || git.branch) lines.push(`git: base ${git.base_commit ?? "none"}, branch ${git.branch ?? "none"}`);
   lines.push(...listLines("guidance", asList(task.implementation?.guidance)));
-  lines.push(...listLines("out_of_scope", asList(task.constraints?.scope?.out_of_scope)));
-  lines.push(...listLines("restricted_paths", asList(task.constraints?.file_operations?.restricted_paths)));
+  lines.push(...limitLines(task));
   lines.push(...listLines("requirements", requirementTexts(task)));
   return lines;
 }

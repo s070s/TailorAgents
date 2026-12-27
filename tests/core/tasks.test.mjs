@@ -2166,3 +2166,39 @@ test("an option the command does not use is refused by name and changes nothing"
     assert.equal(readTask(root, "DM-003").tracking.done_date, "2026-01-01");
   });
 });
+
+// R4-SCTASKS-04
+test("show prints every limit of a task, and a plain task none of these lines", () => {
+  withTempDir((dir) => {
+    const root = makeProject(path.join(dir, "repo"));
+    importSample(dir, root, [
+      {
+        id: "L-1", title: "Limits", objective: "Do it.",
+        technical: ["No threads."], additional: ["Keep the log format."],
+        allowed_packages: ["left-pad"], forbidden_packages: ["moment"],
+        allow_new_dependencies: true, allow_deletion: true, blocked_by: ["vendor ticket 7"], in_scope: ["the list page"],
+        nfr: [
+          { id: "NFR-001", category: "performance", description: "Fast list", target: "<= 200 ms", verification_method: "benchmark" },
+          { id: "NFR-002", category: "security", description: "No secrets", verification_method: "security_scan" },
+        ],
+      },
+      { id: "L-2", title: "Plain", objective: "Do that." },
+    ]);
+    const shown = run(root, "show", "--root", root, "L-1").out;
+    for (const text of [
+      "blocked_by:\n  - vendor ticket 7\n",
+      "in_scope:\n  - the list page\n",
+      "technical:\n  - Keep it small.\n  - No threads.\n",
+      "additional:\n  - Keep the log format.\n",
+      "allowed_packages:\n  - left-pad\n",
+      "forbidden_packages:\n  - moment\n",
+      "allow_new_dependencies: true\n",
+      "allow_deletion: true\n",
+      "  - NFR-001 Fast list (performance, target <= 200 ms, benchmark)\n",
+      "  - NFR-002 No secrets (security, security_scan)\n",
+    ]) assert.ok(shown.includes(text), `${text} is missing in:\n${shown}`);
+    const plain = run(root, "show", "--root", root, "L-2").out;
+    assert.match(plain, /technical:\n {2}- Keep it small\./, "a limit of config.json counts for every task");
+    assert.doesNotMatch(plain, /blocked_by|in_scope|additional|packages|allow_|requirements:/);
+  });
+});
