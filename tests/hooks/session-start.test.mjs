@@ -19,8 +19,9 @@ describeEachClient(ALL_CLIENTS, target => {
   // session-start.js in a new git repository (workflow.mjs finds the project through git), with the render as the
   // client's config dir. Options: seedCommit (one commit, with `subject`), extraCommits (empty commits after it),
   // subdirectory (the session's cwd below the repo top), environment (variables added to the hook's), reuse (a result of
-  // an earlier run: its repo and session id are used again), source and transcript (the hook's source and transcript_path fields), prepare (a function
-  // called with the repo folder before the hook runs). The result carries projectDir and sessionId.
+  // an earlier run: its repo and session id are used again), source (the hook's source field), transcript (the hook's
+  // transcript_path field: a path, or a function that gets the start folder), prepare (a function called with the repo
+  // folder before the hook runs). The result carries projectDir and sessionId.
   function runSessionStart(projectFiles = {}, options = {}) {
     const { seedCommit = false, subject = 'seed commit subject', extraCommits = 0, subdirectory = '', environment: extraEnvironment = {}, reuse = null, source = 'startup', transcript = undefined, prepare = null } = options;
     const gitIdentity = ['-c', 'user.name=t', '-c', 'user.email=t@example.test', '-c', 'commit.gpgsign=false'];
@@ -48,7 +49,8 @@ describeEachClient(ALL_CLIENTS, target => {
     const startDirectory = path.join(projectDir, subdirectory);
     fs.mkdirSync(startDirectory, { recursive: true });
     const sessionId = reuse ? reuse.sessionId : `start-${path.basename(projectDir)}`;
-    const payload = JSON.stringify({ session_id: sessionId, cwd: startDirectory, source, transcript_path: transcript });
+    const transcriptPath = typeof transcript === 'function' ? transcript(startDirectory) : transcript;
+    const payload = JSON.stringify({ session_id: sessionId, cwd: startDirectory, source, transcript_path: transcriptPath });
     const environment = hookEnvironment(HOOK_TEMP, { [target.configDirEnv]: target.treeDir, ...extraEnvironment });
     const result = spawnSync(process.execPath, [SESSION_START], { input: payload, encoding: 'utf8', timeout: RUN_TIMEOUT_MS, env: environment });
     return Object.assign(result, { projectDir, sessionId });
@@ -168,6 +170,25 @@ describeEachClient(ALL_CLIENTS, target => {
     const result = runSessionStart({}, { prepare });
     assert.equal(result.status, 0, result.stderr);
     assert.match(result.stdout, /^program ledger: C:\/Users\/me\/plans\/app-move\.ledger\.md \(skill program-ledger\)$/m);
+  });
+
+  test('session-start in a linked worktree names the cleanup note and the ledger of the main checkout\'s memory folder', () => {
+    const main = runSessionStart({}, { seedCommit: true });
+    const linked = fs.realpathSync.native(fs.mkdtempSync(path.join(HOOK_TEMP, 'linked-')));
+    const added = spawnSync('git', ['-C', main.projectDir, 'worktree', 'add', '-q', '-b', 'linked', linked], { encoding: 'utf8', timeout: RUN_TIMEOUT_MS });
+    assert.equal(added.status, 0, added.stderr);
+    const mainDir = fs.realpathSync.native(main.projectDir);
+    const note = writeMemory(mainDir, 'project-site-cleanup.md', 'PENDING\n');
+    writeMemory(mainDir, 'wip.md', '---\noriginSessionId: an-earlier-session\n---\nLedger: `C:/plans/app.ledger.md`\n');
+    // the client's own transcript lies in the folder of the launch directory
+    const launchedIn = directory => () => path.join(target.treeDir, 'projects', directory.replace(/[^A-Za-z0-9]/g, '-'), 'id.jsonl');
+    const start = options => runSessionStart({}, { reuse: { projectDir: linked, sessionId: 'start-linked' }, ...options });
+    const result = start({ transcript: launchedIn(linked) });
+    assert.equal(result.status, 0, result.stderr);
+    assert.ok(result.stdout.split('\n').includes(`pending cleanup: ${note} (skill session-closeout, "At the start of a session")`), result.stdout);
+    assert.match(result.stdout, /^program ledger: C:\/plans\/app\.ledger\.md \(skill program-ledger\)$/m);
+    // a session of another project that moved here takes no ledger from another session's wip
+    assert.doesNotMatch(start({ transcript: launchedIn(HOOK_TEMP), source: 'compact' }).stdout, /program ledger/);
   });
 
   test('session-start prints no cleanup or ledger line for a memory folder with neither, and none without one', () => {

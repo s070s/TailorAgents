@@ -133,14 +133,17 @@ function oneLine(text) {
   return text.replace(/[\r\n]/g, ' ');
 }
 
+// The main worktree of a repo: the parent of its common git dir. Null for a bare repo or a submodule.
+function mainWorktree(commonDir) {
+  return commonDir && path.basename(commonDir) === '.git' ? path.dirname(commonDir) : null;
+}
+
 // The repo top that holds relativePath. A linked worktree has no copy of an uncommitted, ignored or local file or folder
-// (.agents/project): when its own is missing, the main worktree's (the parent of the common git dir) is used; the
-// worktree's own wins when it exists.
+// (.agents/project): when its own is missing, the main worktree's is used; the worktree's own wins when it exists.
 function topHolding(relativePath, top, commonDir) {
   if (fs.existsSync(path.join(top, relativePath))) return top;
-  if (!commonDir || path.basename(commonDir) !== '.git') return top;
-  const mainTop = path.dirname(commonDir);
-  return fs.existsSync(path.join(mainTop, relativePath)) ? mainTop : top;
+  const mainTop = mainWorktree(commonDir);
+  return mainTop && fs.existsSync(path.join(mainTop, relativePath)) ? mainTop : top;
 }
 
 function resumeTaskLine(projectRoot) {
@@ -216,17 +219,18 @@ lib.main('session-start', input => {
   const [top = null, commonDirText = null] = topLevel.status === 0 ? topLevel.stdout.trim().split('\n').map(line => line.trim()) : [];
   const commonDir = commonDirText ? path.resolve(commonDirText) : null;
   const transcriptPath = lib.field(input, 'transcript_path');
-  const directories = top ? [cwd, top] : [cwd];
-  const foundWip = wip.findWipFile(transcriptPath, directories, sessionId);
+  const foundWip = wip.findWipFile(transcriptPath, top ? [cwd, top] : [cwd], sessionId);
   // only when there is a wip memory to read, and with its path
   if (source === 'compact' && foundWip) {
     const otherNote = '. Another session wrote it: continue or delete it only if this session took over its task.';
     lines.push(`${COMPACT_NOTE} The file: ${foundWip.file}${foundWip.otherSession ? otherNote : ''}`);
   }
-  // named here, so that no session loads these skills only to look
+  // Named here, so that no session loads these skills only to look. The worktrees of a repo share the memory folder of its
+  // main one (docs/CLIENT-FACTS.md).
+  const directories = [cwd, top, mainWorktree(commonDir)].filter(Boolean);
   const cleanupNotes = wip.findCleanupNotes(transcriptPath, directories);
   if (cleanupNotes.length > 0) lines.push(`pending cleanup: ${cleanupNotes.join(', ')} (skill session-closeout, "At the start of a session")`);
-  const ledger = foundWip && wip.ledgerNamedIn(foundWip.file);
+  const ledger = wip.findLedger(transcriptPath, directories, sessionId);
   if (ledger) lines.push(`program ledger: ${ledger} (skill program-ledger)`);
   const notice = hardwareNotice();
   if (notice) lines.push(notice);

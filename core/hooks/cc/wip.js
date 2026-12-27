@@ -68,12 +68,16 @@ function findWipFile(transcriptPath, directories, sessionId) {
   return file ? { file, otherSession: false } : null;
 }
 
-// The project's pending-cleanup notes, from the first memory folder that holds any (the same folders as findWipFile).
-function findCleanupNotes(transcriptPath, directories) {
+// The memory folders of the project, in the order of findWipFile.
+function memoryFolders(transcriptPath, directories) {
   const projectsDir = path.join(paths.configDir(), 'projects');
   const projectDirs = [nativeProjectDir(transcriptPath), ...directories.map(directory => path.join(projectsDir, projectSlug(directory)))];
-  for (const projectDir of projectDirs.filter(Boolean)) {
-    const memoryDir = path.join(projectDir, 'memory');
+  return projectDirs.filter(Boolean).map(projectDir => path.join(projectDir, 'memory'));
+}
+
+// The project's pending-cleanup notes, from the first memory folder that holds any.
+function findCleanupNotes(transcriptPath, directories) {
+  for (const memoryDir of memoryFolders(transcriptPath, directories)) {
     let names = [];
     try { names = fs.readdirSync(memoryDir); } catch { /* no memory folder */ }
     const notes = names.filter(name => CLEANUP_NOTE.test(name)).sort();
@@ -92,9 +96,25 @@ function ledgerNamedIn(wipFile) {
   }
 }
 
+// The path of the program ledger that a wip memory of the project names, or null. A ledger goes from session to session, so
+// another session's wip counts when this session was launched in one of the directories; after a move into another
+// project's folder it does not (as in findWipFile).
+function findLedger(transcriptPath, directories, sessionId) {
+  const projectDir = nativeProjectDir(transcriptPath);
+  const projectsDir = path.join(paths.configDir(), 'projects');
+  const launchedHere = projectDir !== null && directories.some(directory => samePath(projectDir, path.join(projectsDir, projectSlug(directory))));
+  for (const [index, memoryDir] of memoryFolders(transcriptPath, directories).entries()) {
+    const wipFile = path.join(memoryDir, 'wip.md');
+    const own = launchedHere || (projectDir !== null && index === 0);
+    const ledger = own || !isOtherSessionsWip(wipFile, sessionId) ? ledgerNamedIn(wipFile) : null;
+    if (ledger) return ledger;
+  }
+  return null;
+}
+
 module.exports = {
   findCleanupNotes,
+  findLedger,
   findWipFile,
-  ledgerNamedIn,
   nativeProjectDir,
 };
