@@ -1,7 +1,7 @@
 // Checks the helper scripts of the skills that can run without a browser or a network: the browser launch options
 // (TEMP/TMP of the browser and, while it launches, of this process), the Chrome candidates, the sitemap reader, the
-// page-compare (the comparison, and two real pages), serve-static, wait-live, repo-fingerprint, contrast-scan (one real page), text_health.py,
-// gdrive_tree.py's title sanitizing and listing,
+// page-compare (the comparison, and real pages), serve-static, wait-live, repo-fingerprint, contrast-scan and heading-outline (real pages), text_health.py,
+// the programs tailor-cv relies on, the domains in the evals, gdrive_tree.py's title sanitizing and listing,
 // verdict.sh's 0-test failure and repeat_run.sh's stop of noise copies with their children, in a
 // scratch folder. Tests that need python or a POSIX bash skip with a reason when it is missing.
 // It runs against the scratch render of every client (tests/support/rendered-clients.mjs).
@@ -468,7 +468,8 @@ describeEachClient(ALL_CLIENTS, target => {
     }
   });
 
-  // Two sites with one page that differs and one that is equal; compareSites(...options) runs page-compare on them.
+  // Serves two sites (file name → text); compareSites(...options) runs page-compare on them
+  // (a --live among the options takes the place of the first one).
   async function withTwoSites(name, sites, action) {
     const servers = [];
     try {
@@ -478,7 +479,7 @@ describeEachClient(ALL_CLIENTS, target => {
         servers.push(await startServeStatic(root));
       }
       const out = path.join(scratchDir, `${name}-out`);
-      const compareSites = (...extra) => run(process.execPath, [path.join(SAFE_DEPLOY_SCRIPTS, 'page-compare.mjs'), '--live', servers[0].base, '--local', servers[1].base, '--out', out, '--widths', '800', ...extra], { env: { ...process.env, TEMP: scratchDir, TMP: scratchDir } });
+      const compareSites = (...extra) => run(process.execPath, [path.join(SAFE_DEPLOY_SCRIPTS, 'page-compare.mjs'), ...(extra.includes('--live') ? [] : ['--live', servers[0].base]), '--local', servers[1].base, '--out', out, '--widths', '800', ...extra], { env: { ...process.env, TEMP: scratchDir, TMP: scratchDir } });
       await action({ servers, out, compareSites });
     } finally {
       for (const server of servers) server.stop();
@@ -519,6 +520,56 @@ describeEachClient(ALL_CLIENTS, target => {
       const colourChanges = (scheme) => JSON.parse(fs.readFileSync(path.join(out, `compare-${scheme}.json`), 'utf8'))[0].styleDiffs.filter((line) => line.includes('[color]')).length;
       assert.deepEqual([colourChanges('light'), colourChanges('dark')], [0, 2], 'each file holds its own mode: both texts change colour in dark only');
     });
+  });
+
+  // The second host is "localhost", the first "127.0.0.1": two names of this PC, so two hosts for the browser.
+  claudeRenderTest('contrast-scan, heading-outline and page-compare name the CSS of another host they did not load, and load it with --allow-hosts', async (t) => {
+    const secondHost = makeFolder('second-host');
+    const files = { 'pale.css': 'p{color:#ddd} .second{display:none}', 'other.css': 'p{color:#abc;font-size:20px}', 'pale.html': plainPage('<link rel="stylesheet" href="/pale.css"><p>Pale text</p><a href="/next">Next</a>') };
+    for (const [file, text] of Object.entries(files)) fs.writeFileSync(path.join(secondHost, file), text);
+    const cdn = await startServeStatic(secondHost);
+    const cdnBase = cdn.base.replace('127.0.0.1', 'localhost');
+    const styledBy = (href) => `<!doctype html><html lang="en"><meta charset="utf-8"><title>Page</title><link rel="stylesheet" href="${href}"><body style="margin:0;background:#fff"><h1>One</h1><h1 class="second">Two</h1><p>Text</p>`;
+    const site = (sheet) => ({ 'cdn.html': styledBy(`${cdnBase}/${sheet}`), 'fonts.html': styledBy('https://fonts.googleapis.com/css2?family=Lato'), 'pale.html': files['pale.html'], 'pale.css': files['pale.css'] });
+    const redirectPort = await freePort();
+    const redirecting = spawn(process.execPath, ['-e', `require('node:http').createServer((request, response) => { response.writeHead(302, { location: '${cdnBase}' + request.url }); response.end(); }).listen(${redirectPort}, '127.0.0.1', () => console.log('ready'))`], { stdio: ['ignore', 'pipe', 'inherit'] });
+    try {
+      await new Promise((resolve) => { redirecting.stdout.once('data', resolve); });
+      await withTwoSites('second-host-sites', { live: site('pale.css'), local: site('other.css') }, async ({ servers, compareSites }) => {
+        const scan = (script, base, page, ...extra) => run(process.execPath, [path.join(QUALITY_AUDIT_SCRIPTS, script), '--base', base, '--paths', page, ...extra], { env: { ...process.env, TEMP: scratchDir, TMP: scratchDir } });
+        const blind = scan('contrast-scan.mjs', servers[0].base, '/cdn');
+        if (noBrowserHere(blind)) return t.skip('no playwright-core or Chrome here');
+        const heading = scan('heading-outline.mjs', servers[0].base, '/cdn');
+        const compared = compareSites('--paths', '/cdn');
+        const fromCache = compareSites('--paths', '/cdn'); // the live side comes from the cache now
+        for (const result of [blind, heading, compared, fromCache]) {
+          assert.equal(result.status, 1, result.stdout + result.stderr);
+          assert.match(result.stdout, /^blocked, other hosts: localhost [12] stylesheets?$/m);
+          assert.match(result.stdout, /^MISSING CSS .*--allow-hosts localhost$/m);
+        }
+        const seen = scan('contrast-scan.mjs', servers[0].base, '/cdn', '--allow-hosts', 'localhost');
+        assert.equal(seen.status, 0, seen.stdout + seen.stderr);
+        assert.match(seen.stdout, /#dddddd on #ffffff/);
+        assert.doesNotMatch(seen.stdout, /blocked|MISSING/);
+        assert.match(scan('heading-outline.mjs', servers[0].base, '/cdn', '--allow-hosts', 'localhost').stdout, /with heading problems 0/, 'the CSS hides the second h1');
+        assert.match(compareSites('--paths', '/cdn', '--allow-hosts', 'localhost').stdout, /^DIFF .*styles=[1-9]/m, 'a cached live page read without the CSS is not reused');
+
+        const fonts = scan('contrast-scan.mjs', servers[0].base, '/fonts');
+        assert.equal(fonts.status, 0, 'a stylesheet that only loads fonts is named, not a failure');
+        assert.match(fonts.stdout, /^blocked, other hosts: fonts\.googleapis\.com 1 stylesheet$/m);
+
+        // https://example.com that answers with https://www.example.com: that host is the site.
+        const redirectBase = `http://127.0.0.1:${redirectPort}`;
+        const redirected = scan('contrast-scan.mjs', redirectBase, '/pale');
+        assert.equal(redirected.status, 0, redirected.stdout + redirected.stderr);
+        assert.match(redirected.stdout, /#dddddd on #ffffff/);
+        const sameSite = compareSites('--live', redirectBase, '--paths', '/pale');
+        assert.equal(sameSite.status, 0, sameSite.stdout + sameSite.stderr);
+      });
+    } finally {
+      redirecting.kill();
+      cdn.stop();
+    }
   });
 
   // A slow live site is read later than the fast local build, so a timer that runs in between must not decide what is read.

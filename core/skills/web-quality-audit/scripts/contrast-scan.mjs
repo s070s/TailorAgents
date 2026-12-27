@@ -7,9 +7,11 @@
 // when it comes into view is measured. Any CSS colour works (oklch, color-mix: see colour.mjs).
 // Usage: node contrast-scan.mjs --base <url> [--sitemap <url|file>] [--prefixes /el,/en] [--paths /a,/b]
 //        [--widths 390,1280] [--light-weight 300 [--light-target 7]] [--color-scheme light|dark] [--json <file>]
-// Exit 0 = every page was scanned (problems or not); 1 = no page list, or a page did not load (listed).
+//        [--allow-hosts cdn.example.com]
+// Loads pages GET-only from their own host and the --allow-hosts, with no trackers. Exit 0 = every page was scanned (problems
+// or not); 1 = no page list, a page did not load (listed), or CSS of another host is missing (MISSING CSS names it).
 import { writeFileSync } from "node:fs";
-import { guardContext, launchBrowser, pagePaths, readArguments, visit } from "./browser.mjs";
+import { allowedHosts, guardContext, launchBrowser, pagePaths, readArguments, reportBlocked, visit } from "./browser.mjs";
 import { colourTools } from "./colour.mjs";
 
 const options = readArguments(process.argv.slice(2));
@@ -63,10 +65,10 @@ function scanPage({ lightWeight, lightTarget }) {
 const browser = await launchBrowser();
 // Closed in finally, so a failed page never leaves the browser (and its profile folder) behind.
 try {
-  const groups = new Map(); let checked = 0; let notJudged = 0; let hidden = 0; const failed = [];
+  const blockedFiles = new Map(); const groups = new Map(); let checked = 0; let notJudged = 0; let hidden = 0; const failed = [];
   for (const width of widths) {
     const context = await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: "reduce", colorScheme: options["color-scheme"] ?? "light", serviceWorkers: "block" });
-    await guardContext(context, base);
+    const blocked = await guardContext(context, base, allowedHosts(options));
     await context.addInitScript(colourTools);
     const page = await context.newPage();
     for (const path of paths) {
@@ -83,6 +85,7 @@ try {
       }
     }
     await context.close();
+    for (const [url, type] of blocked) blockedFiles.set(url, type);
   }
   const sorted = [...groups.values()].sort((a, b) => b.wcagFail - a.wcagFail || b.places.length - a.places.length);
   const wcagGroups = sorted.filter((group) => group.wcagFail).length;
@@ -90,7 +93,8 @@ try {
   for (const group of sorted.slice(0, 40)) console.log(`${group.pair}  ${group.ratio}:1 < ${group.rule}  w${group.weight} ${group.size}px  css ${group.css}  "${group.text}"  — ${group.places.length} places, e.g. ${group.places[0]}`);
   if (failed.length) console.log(`NOT LOADED (not scanned, ${failed.length}): ${failed.join("; ")}`);
   if (options.json) writeFileSync(String(options.json), JSON.stringify({ failed, groups: sorted }, null, 1));
-  process.exitCode = failed.length ? 1 : 0;
+  const missingCss = reportBlocked(blockedFiles);
+  process.exitCode = failed.length || missingCss ? 1 : 0;
 } finally {
   await browser.close();
 }

@@ -21,8 +21,8 @@ Run every browser script below through `node {{agents:config-dir}}/scripts/heavy
 `S="{{agents:skills-dir}}/web-quality-audit/scripts"` (in PowerShell: `$S = "{{agents:skills-dir}}/web-quality-audit/scripts"`)
 | need | command |
 |---|---|
-| contrast of all text | `node "$S/contrast-scan.mjs" --base <url> [--prefixes /el,/en] [--widths 390,1280] [--light-weight 300] [--color-scheme dark] [--json f]` |
-| heading outline | `node "$S/heading-outline.mjs" --base <url> [--prefixes …] [--show-all]` |
+| contrast of all text | `node "$S/contrast-scan.mjs" --base <url> [--prefixes /el,/en] [--widths 390,1280] [--light-weight 300] [--color-scheme dark] [--allow-hosts <cdn host>] [--json f]` |
+| heading outline | `node "$S/heading-outline.mjs" --base <url> [--prefixes …] [--show-all] [--allow-hosts <cdn host>]` |
 | fonts really drawn | `node "$S/fonts-drawn.mjs" --url <url> [--url <url2>] [--shot <folder>]` |
 | closest free font to a lettering image | `font-match.mjs` (command below) |
 | preview a CSS change, nothing saved | `preview-css.mjs` (command below) |
@@ -37,6 +37,9 @@ Pages come from `<base>/sitemap.xml` (or `--sitemap <file>`, or `--paths /a,/b`)
 used, so a local build whose sitemap names the live host still scans the local build (a sitemap index is followed to its child sitemaps). No sitemap or no pages → exit 1
 ("nothing was checked"), never an empty pass. A page that does not load is listed as `NOT LOADED` and the scan goes on
 (exit 1): rerun those pages before reporting. Problems found are a normal result (exit 0).
+The contrast and heading scans load files only from the page's own host (and the one it redirects to); the last lines
+name the other hosts whose CSS, fonts or scripts were blocked. `MISSING CSS` (exit 1) = the page was judged without a
+stylesheet a visitor gets: rerun with the `--allow-hosts` it prints, never report that run.
 For "check the client's site", audit a **local build served statically** (visual-safe-deploy's `serve-static.mjs`)
 when one exists, and the live site only for what is live now; dev servers add overlays and differ from production.
 Every script loads pages GET-only and blocks analytics and trackers, so an audit never submits anything or counts as a

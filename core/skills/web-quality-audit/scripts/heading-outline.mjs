@@ -1,11 +1,12 @@
 // Heading outline check per page: exactly one visible <h1>, no skipped levels (h2 → h4), no empty headings, plus
 // the page title and <html lang>. Prints only pages with problems (or every outline with --show-all).
 // Usage: node heading-outline.mjs --base <url> [--sitemap <url|file>] [--prefixes /el,/en] [--paths /a,/b]
-//        [--width 1280] [--show-all] [--json <file>]
-// Loads pages GET-only from their own host, with no trackers. Exit 0 = every page checked (problems or not);
-// 1 = no page list, or a page did not load (listed).
+//        [--width 1280] [--show-all] [--json <file>] [--allow-hosts cdn.example.com]
+// Loads pages GET-only from their own host and the --allow-hosts, with no trackers. Exit 0 = every page checked (problems or
+// not); 1 = no page list, a page did not load (listed), or CSS of another host is missing (MISSING CSS names it: it may hide
+// or show headings).
 import { writeFileSync } from "node:fs";
-import { guardContext, launchBrowser, pagePaths, readArguments, visit } from "./browser.mjs";
+import { allowedHosts, guardContext, launchBrowser, pagePaths, readArguments, reportBlocked, visit } from "./browser.mjs";
 
 const options = readArguments(process.argv.slice(2));
 if (!options.base) { console.error("missing --base"); process.exit(2); }
@@ -42,7 +43,7 @@ const browser = await launchBrowser();
 // Closed in finally, so a failed page never leaves the browser (and its profile folder) behind.
 try {
   const context = await browser.newContext({ viewport: { width: Number(options.width ?? 1280), height: 900 }, serviceWorkers: "block" });
-  await guardContext(context, base);
+  const blockedFiles = await guardContext(context, base, allowedHosts(options));
   const page = await context.newPage();
   const report = []; let pagesWithProblems = 0; const failed = [];
   for (const path of paths) {
@@ -60,7 +61,8 @@ try {
   console.log(`pages ${paths.length}; checked ${report.length}; with heading problems ${pagesWithProblems}`);
   if (failed.length) console.log(`NOT LOADED (not checked, ${failed.length}): ${failed.join("; ")}`);
   if (options.json) writeFileSync(String(options.json), JSON.stringify({ failed, report }, null, 1));
-  process.exitCode = failed.length ? 1 : 0;
+  const missingCss = reportBlocked(blockedFiles);
+  process.exitCode = failed.length || missingCss ? 1 : 0;
 } finally {
   await browser.close();
 }

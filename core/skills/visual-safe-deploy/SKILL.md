@@ -7,8 +7,8 @@ description: Use for any deploy or engine upgrade of a live client website (is t
 
 A live client site must change only where the change was approved. The compare reads what Chrome renders on every
 page — not the diff of the source — because engine changes, CSS order or a font weight can alter pages nobody
-edited. Live pages are loaded with GET only, same-host requests only and no trackers, so the check never sends
-anything and never counts as a visit in the client's statistics.
+edited. Live pages are loaded with GET only, from the site's own host (another one only when `--allow-hosts` names it)
+and with no trackers, so the check never sends anything and never counts as a visit in the client's statistics.
 
 ## 0. Read the project profile first
 Read {{agents:project-profile}} (walk up from the working directory). You need, per live site: live URL, repo +
@@ -28,7 +28,7 @@ OK. If the profile's deploy-method script (e.g. the read-tree upgrade) is missin
 3. **Compare** every sitemap page at the profile widths (default 1280 and 390):
    ```
    node {{agents:config-dir}}/scripts/heavy.mjs -- node "{{agents:skills-dir}}/visual-safe-deploy/scripts/page-compare.mjs" --live <live url> --local http://127.0.0.1:<port> \
-     --out <scratch>/compare --shots <plan folder>/shots [--prefixes /el,/en] [--refresh-live]
+     --out <scratch>/compare --shots <plan folder>/shots [--prefixes /el,/en] [--refresh-live] [--allow-hosts <cdn host>]
    ```
    Pages come from the build's `sitemap.xml`; only the path of each `<loc>` is used, so locs naming the live host
    still compare the local build; a sitemap index is followed to its child sitemaps. Use `--refresh-live` on the first run of a job (the live cache may be from an older
@@ -42,7 +42,7 @@ OK. If the profile's deploy-method script (e.g. the read-tree upgrade) is missin
    a pixel compare: for layout work (section variants, alignment, spacing) add `--shot-paths /a,/b` with the worked-on pages
    and look at their `--shots` pairs (without it only pages that differ are shot).
    **Not compared**, so `identical` says nothing about them: what a click, hover, swipe or open menu shows (of hidden
-   parts only attributes and targets count), anything from another host (its files are blocked), what is inside an iframe,
+   parts only attributes and targets count), anything from another host that `--allow-hosts` does not name (its files are blocked; the last lines name the hosts of blocked CSS, fonts and scripts), what is inside an iframe,
    video or canvas, the drawing inside an inline SVG, corner radius, shadow size, text shadow, filters, picture crop
    (`object-fit`, `object-position`), masks (often icons), `clip-path`, which of two overlapping elements is on top,
    transforms that keep the box, letter spacing, list markers, what a one-time or scroll-tied animation shows on its way,
@@ -51,7 +51,9 @@ OK. If the profile's deploy-method script (e.g. the read-tree upgrade) is missin
    appears). These never run: a `setInterval` of 2 s or more, a `setTimeout` of more than 10 s, and any timer of 2 s or more
    set after those ran, also by one of them. So a slider shows one or two slides, and a preloader with two long steps
    stays closed. When the change touches one of these, look at
-   it yourself and say so. Exit 1 = a difference, `FAIL … NOT LOADED`, or no pages (sitemap missing or empty). **NOT LOADED is never a pass**, however
+   it yourself and say so. Exit 1 = a difference, `FAIL … NOT LOADED`, `MISSING CSS`, or no pages (sitemap missing or empty).
+   `MISSING CSS` = a stylesheet of another host was blocked, so both sides were read without it: also `N/N identical` is then
+   no pass; rerun with the `--allow-hosts` it prints, in every later run of this job too. **NOT LOADED is never a pass**, however
    "basically identical" the rest is: rerun the same command once (failed live grabs are not cached, so only they
    load again); still NOT LOADED → stop, find out why (live down? local server or build broken?) and tell the Owner —
    no deploy. `local=404`: the build folder is incomplete or changed during the run — rebuild, rerun. Every other

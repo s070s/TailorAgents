@@ -8,29 +8,31 @@
 // in on scroll and lazy pictures are compared too. Script timers of 2 s and more wait for this script (holdLongTimers), so a slow
 // live site and a fast local build are read in the same state. It is not a pixel compare (SKILL.md step 4 lists what it cannot see): look
 // at the page itself for layout changes.
-// Live pages load with GET only, same-host requests only and no trackers (nothing is sent anywhere); successful live
-// grabs are cached per job (a failed one is never cached).
+// Pages load with GET only, from the site's own host and the --allow-hosts, and with no trackers (nothing is sent anywhere);
+// successful live grabs are cached per job (a failed one is never cached).
 // Usage: node page-compare.mjs --live <url> --local <url> --out <folder> [--sitemap <url|file>] [--prefixes /el,/en]
 //        [--paths /a,/b] [--widths 1280,390] [--color-scheme light|dark] [--refresh-live]
 //        [--shots <folder> [--shot-paths /a,/b]] [--no-layout] [--no-image-bytes] [--label name]
+//        [--allow-hosts cdn.example.com]
 // --shots saves a before (live) and after (local) picture of every page that differs, and of the --shot-paths pages also when
 // they are identical (layout work, the check of the live site after a deploy).
 // Pictures and the details file carry the color scheme in their names, so a dark run keeps those of the light run (the details
 // file only without --label).
 // Prints one line per page×width and "N/N identical". Exit 0 only when every page loaded on both sides and is
-// identical; exit 1 on any difference, a page that did not load (status 0 or 4xx/5xx), or an empty page list.
+// identical; exit 1 on any difference, a page that did not load (status 0 or 4xx/5xx), CSS of another host
+// that was not loaded (MISSING CSS names it), or an empty page list.
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { compare, safeName } from "./compare.mjs";
-import { guardContext, launchBrowser, pagePaths, readArguments, visit } from "./browser.mjs";
+import { allowedHosts, guardContext, launchBrowser, pagePaths, readArguments, reportBlocked, visit } from "./browser.mjs";
 
 const SETTLE_MS = 1200; // most a page may take to settle (carousels, font swaps) after network idle
 const SETTLE_MIN_MS = 300; // always wait this long after the fonts are ready: a late swap must not be missed
 const SETTLE_STEP_MS = 150; // the page is settled when its layout and text are the same at two checks this far apart
 const TEXT_SETTLE_MS = 3000; // most a page may take when scrolling changed its text: a number that counts up runs 1 to 3 s
 const TEXT_STILL_MS = 1200; // such a text must stand still this long: a slow count to a small number rests between two steps
-const SCHEMA = 9; // bump when what is read changes, so older live caches are fetched again (9: read before and after the held timers)
+const SCHEMA = 10; // bump when what is read changes, so older live caches are fetched again (10: blocked files, the host of a redirect)
 const MIN_SCROLL_STEP = 400; // px; a step is one viewport less 100 px, as in web-quality-audit contrast-scan.mjs
 const SCROLL_WAIT_MS = 120;
 const MAX_SCROLL_STEPS = 100; // an endless feed must not keep the compare scrolling
@@ -50,6 +52,7 @@ const scheme = String(options["color-scheme"] ?? "light");
 const layout = !options["no-layout"];
 const imageBytes = !options["no-image-bytes"];
 const ownHosts = [new URL(live).host, new URL(local).host];
+const allowHosts = allowedHosts(options);
 const paths = await pagePaths(options, local);
 const widths = String(options.widths ?? "1280,390").split(",").map(Number);
 const shotPaths = options["shot-paths"] === undefined ? [] : [].concat(options["shot-paths"]).flatMap((list) => String(list).split(","));
@@ -271,11 +274,13 @@ async function settle(page, textBefore) {
   }
 }
 
+const hostOf = (url) => { try { return new URL(url).host; } catch { return ""; } };
 const emptyData = () => ({ rows: [], lines: [], attributes: [], title: "", rootVariables: {}, bodyBg: "", htmlBg: "", height: 0 });
 
-async function grab(browser, base, path, width, shotFile) {
+// liveHost: where the live page ended up, for the local grab: --live example.com may redirect to www.example.com.
+async function grab(browser, base, path, width, { liveHost, shotFile } = {}) {
   const context = await browser.newContext({ viewport: { width, height: 900 }, isMobile: width < 768, hasTouch: width < 768, reducedMotion: "reduce", colorScheme: scheme, serviceWorkers: "block" });
-  await guardContext(context, base); // GET to the site's own host only: no form posts, no analytics, no third-party calls
+  const blockedFiles = await guardContext(context, base, allowHosts); // GET to the site's own host only: no form posts, no analytics, no third-party calls
   await context.addInitScript(holdLongTimers, { long: LONG_TIMER_MS, last: LAST_TIMER_MS, key: TIMERS_KEY });
   const page = await context.newPage();
   page.on("dialog", (dialog) => dialog.dismiss());
@@ -307,7 +312,8 @@ async function grab(browser, base, path, width, shotFile) {
       await settle(page, textBefore);
     };
     const textNow = () => page.evaluate(() => document.body.innerText).catch(() => null);
-    const read = () => page.evaluate(collect, { ownHosts, stamp }).catch(() => emptyData());
+    const siteHosts = [...new Set([...ownHosts, liveHost ?? hostOf(page.url())])].filter(Boolean);
+    const read = () => page.evaluate(collect, { ownHosts: siteHosts, stamp }).catch(() => emptyData());
     await scrollAndSettle(await textNow());
     data = await read();
     // After the scroll, which may set such timers itself. What they load comes first: it may again fade in on scroll.
@@ -329,7 +335,9 @@ async function grab(browser, base, path, width, shotFile) {
   data.url = page.url().replace(/[?&]x=\d+$/, "");
   data.status = answer.status; // 0 = no answer (timeout, server down)
   data.error = answer.error;
+  data.blocked = [...blockedFiles];
   data.schema = SCHEMA;
+  data.allowHosts = allowHosts.join();
   data.base = base; // a cache made for another --live site (staging vs production) is never reused
   await context.close();
   return data;
@@ -338,21 +346,23 @@ async function grab(browser, base, path, width, shotFile) {
 const browser = await launchBrowser();
 // Closed in finally, so a failed page never leaves the browser (and its profile folder) behind.
 try {
-  const report = [];
+  const report = []; const blockedFiles = new Map();
   for (const path of paths) for (const width of widths) {
     const cacheFile = join(out, "livecache", `${safeName(path)}-${width}-${scheme}.json`);
     let before = null;
     if (existsSync(cacheFile) && !options["refresh-live"]) {
       try { before = JSON.parse(readFileSync(cacheFile, "utf8")); } catch { before = null; }
-      if (!before || before.schema !== SCHEMA || before.base !== live || !loaded(before.status)) before = null; // old format, other live site or a failed grab: fetch again
+      if (!before || before.schema !== SCHEMA || before.base !== live || before.allowHosts !== allowHosts.join() || !loaded(before.status)) before = null; // old format, other live site or hosts, or a failed grab: fetch again
     }
     if (!before) { before = await grab(browser, live, path, width); if (loaded(before.status)) writeFileSync(cacheFile, JSON.stringify(before)); }
-    const after = await grab(browser, local, path, width);
+    const liveHost = hostOf(before.url);
+    const after = await grab(browser, local, path, width, { liveHost });
+    for (const [url, type] of [...before.blocked, ...after.blocked]) blockedFiles.set(url, type);
     const result = compare(path, width, before, after, { layout, imageBytes });
     if (options.shots && result.loaded && (!result.identical || shotPaths.includes(path))) {
       const shotBase = join(String(options.shots), `${safeName(path)}-${width}-${scheme}`);
-      await grab(browser, live, path, width, `${shotBase}-before.png`); // a fresh live grab, not the cached one
-      await grab(browser, local, path, width, `${shotBase}-after.png`);
+      await grab(browser, live, path, width, { shotFile: `${shotBase}-before.png` }); // a fresh live grab, not the cached one
+      await grab(browser, local, path, width, { liveHost, shotFile: `${shotBase}-after.png` });
     }
     report.push(result);
     const failed = (side, data) => (loaded(data.status) ? "" : ` ${side}=${data.status || "no answer"}${data.error ? ` (${data.error})` : ""}`);
@@ -366,7 +376,8 @@ try {
   const detailFile = join(out, `${options.label ?? `compare-${scheme}`}.json`);
   writeFileSync(detailFile, JSON.stringify(report, null, 1));
   console.log(`${identical}/${report.length} identical${notLoaded ? `, ${notLoaded} NOT LOADED (not a pass)` : ""} (${paths.length} pages × ${widths.length} widths, ${scheme}${layout ? "" : ", layout not compared"}${imageBytes ? "" : ", picture bytes not compared"}); details: ${detailFile}`);
-  process.exitCode = report.length > 0 && identical === report.length ? 0 : 1;
+  const missingCss = reportBlocked(blockedFiles);
+  process.exitCode = report.length > 0 && identical === report.length && !missingCss ? 0 : 1;
 } finally {
   await browser.close();
 }

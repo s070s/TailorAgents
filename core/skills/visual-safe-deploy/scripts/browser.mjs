@@ -101,17 +101,59 @@ export async function launchBrowser() {
 // compare does not count as a visit in the client's statistics.
 const TRACKERS = /(^|\.)(google-analytics\.com|googletagmanager\.com|doubleclick\.net|plausible\.io|facebook\.(com|net)|hotjar\.com|clarity\.ms|segment\.(io|com)|matomo\.cloud|cloudflareinsights\.com|stats\.wp\.com)$/;
 
+// What decides how a page looks; other blocked files (pictures, frames) are not reported.
+const REPORTED_TYPES = ["stylesheet", "font", "script"];
+// Their stylesheets only load fonts: without them a page keeps its colours, sizes and layout rules.
+const FONT_STYLESHEET_HOSTS = ["fonts.googleapis.com"];
+
+const inMainFrame = (request) => { try { return !request.frame().parentFrame(); } catch { return false; } }; // a new window has no frame yet
+
 // Read-only guard for a browser context: GET only (no form posts, beacons or pings), no trackers, and hosts limited
-// to the page's own unless allowHosts lists more ("*" = any host; GET and the tracker block still apply).
+// to the page's own, the one its address redirects to (example.com → www.example.com) and those allowHosts lists
+// ("*" = any host; GET and the tracker block still apply). Returns what the host limit blocked, for reportBlocked():
+// address → type, filled while pages load.
 export async function guardContext(context, pageUrl, allowHosts = []) {
   const hosts = new Set([new URL(pageUrl).hostname, ...allowHosts.map((host) => String(host).trim()).filter(Boolean)]);
+  const listed = (hostname) => hosts.has("*") || hosts.has(hostname);
+  const blockedFiles = new Map();
+  let redirectHost = ""; // of the page shown now; a redirect does not pass through route()
+  context.on("request", (request) => {
+    if (!request.isNavigationRequest() || !inMainFrame(request)) return;
+    const { hostname } = new URL(request.url());
+    if (request.redirectedFrom()) redirectHost = hostname;
+    else if (listed(hostname)) redirectHost = "";
+  });
   await context.route("**/*", (route) => {
     const request = route.request(); const url = new URL(request.url());
     if (url.protocol === "data:" || url.protocol === "blob:") return route.continue();
-    const blocked = request.method() !== "GET" || ["beacon", "ping"].includes(request.resourceType()) || TRACKERS.test(url.hostname)
-      || !(hosts.has("*") || hosts.has(url.hostname));
-    return blocked ? route.abort() : route.continue();
+    if (request.method() !== "GET" || ["beacon", "ping"].includes(request.resourceType()) || TRACKERS.test(url.hostname)) return route.abort();
+    if (listed(url.hostname) || url.hostname === redirectHost) return route.continue();
+    if (REPORTED_TYPES.includes(request.resourceType())) blockedFiles.set(url.href, request.resourceType());
+    return route.abort();
   });
+  return blockedFiles;
+}
+
+// The hosts of --allow-hosts a.example,b.example (may be repeated).
+export function allowedHosts(options) {
+  return [].concat(options["allow-hosts"] ?? []).filter((list) => list !== true).flatMap((list) => list.split(",")).map((host) => host.trim()).filter(Boolean);
+}
+
+// Prints which hosts were blocked, with the number of files. True when CSS is missing that may change how a page looks:
+// what was measured is then not what a visitor sees, so the caller must not exit 0.
+export function reportBlocked(blockedFiles) {
+  const byHost = new Map();
+  for (const [url, type] of blockedFiles) {
+    const { hostname } = new URL(url); const counts = byHost.get(hostname) ?? {};
+    counts[type] = (counts[type] ?? 0) + 1;
+    byHost.set(hostname, counts);
+  }
+  if (!byHost.size) return false;
+  const files = (counts) => REPORTED_TYPES.filter((type) => counts[type]).map((type) => `${counts[type]} ${type}${counts[type] === 1 ? "" : "s"}`).join(", ");
+  console.log(`blocked, other hosts: ${[...byHost].map(([host, counts]) => `${host} ${files(counts)}`).join("; ")}`);
+  const missingCss = [...byHost].filter(([host, counts]) => counts.stylesheet && !FONT_STYLESHEET_HOSTS.includes(host)).map(([host]) => host);
+  if (missingCss.length) console.log(`MISSING CSS (not a pass): the pages were read without it, so not as a visitor sees them. Rerun with --allow-hosts ${missingCss.join(",")}`);
+  return missingCss.length > 0;
 }
 
 // Loads one page without throwing: waits for "load", then up to idleMs for the network to go quiet (a map embed or a
