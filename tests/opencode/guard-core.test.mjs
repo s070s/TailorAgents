@@ -1256,7 +1256,8 @@ test('a shell ask of a call without a usable id is refused', async () => {
 test('the files OpenCode 2 keeps its credentials in are refused as credential stores, a project\'s own service.json is not', async () => {
   const guards = await newGuards();
   const home = os.homedir().replace(/\\/g, '/');
-  const databases = ['opencode.db', 'opencode.db-wal', 'opencode.db-shm', 'opencode-next.db'];
+  const databases = ['opencode.db', 'opencode.db-wal', 'opencode.db-shm',
+    'opencode-next.db', 'opencode-next.db-wal', 'opencode-next.db-shm'];
   const stores = [`${configDir.replace(/\\/g, '/')}/service.json`, `${home}/.local/state/opencode/service.json`,
     ...databases.map(name => `${home}/.local/share/opencode/${name}`)];
   for (const store of stores) {

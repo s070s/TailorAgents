@@ -59,10 +59,14 @@
     { "path": "~/.local/share/opencode/opencode.db-wal", "use": "opencode stats for the usage, or ask me for what you need from a session" },
     { "path": "~/.local/share/opencode/opencode.db-shm", "use": "opencode stats for the usage, or ask me for what you need from a session" },
     { "path": "~/.local/share/opencode/opencode-next.db", "use": "opencode stats for the usage, or ask me for what you need from a session" },
+    { "path": "~/.local/share/opencode/opencode-next.db-wal", "use": "opencode stats for the usage, or ask me for what you need from a session" },
+    { "path": "~/.local/share/opencode/opencode-next.db-shm", "use": "opencode stats for the usage, or ask me for what you need from a session" },
     { "path": "$XDG_DATA_HOME/opencode/opencode.db", "use": "opencode stats for the usage, or ask me for what you need from a session" },
     { "path": "$XDG_DATA_HOME/opencode/opencode.db-wal", "use": "opencode stats for the usage, or ask me for what you need from a session" },
     { "path": "$XDG_DATA_HOME/opencode/opencode.db-shm", "use": "opencode stats for the usage, or ask me for what you need from a session" },
-    { "path": "$XDG_DATA_HOME/opencode/opencode-next.db", "use": "opencode stats for the usage, or ask me for what you need from a session" }
+    { "path": "$XDG_DATA_HOME/opencode/opencode-next.db", "use": "opencode stats for the usage, or ask me for what you need from a session" },
+    { "path": "$XDG_DATA_HOME/opencode/opencode-next.db-wal", "use": "opencode stats for the usage, or ask me for what you need from a session" },
+    { "path": "$XDG_DATA_HOME/opencode/opencode-next.db-shm", "use": "opencode stats for the usage, or ask me for what you need from a session" }
   ],
   "configsWithSecrets": ["<config>/opencode.json", "<config>/opencode.jsonc", "<config>/env.json"]
 }
