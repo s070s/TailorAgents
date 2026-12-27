@@ -235,8 +235,9 @@ describeEachClient(ALL_CLIENTS, target => {
   });
 
   // Edits web/src/a.ts in a project with the given files and the fake tool in <binParent>/node_modules/.bin; returns the
-  // folders that tool ran in. `hoisted`: the root has the tool too.
-  function toolFoldersAfterEdit(projectFiles, binParent, name, { hoisted = false } = {}) {
+  // folders that tool ran in and the files it got with --ignore-path, all relative to the repo. `hoisted`: the root has
+  // the tool too.
+  function toolRunAfterEdit(projectFiles, binParent, name, { hoisted = false } = {}) {
     const project = projectWithFakeTools({ 'web/src/a.ts': 'const x = 1;\n', ...projectFiles }, {});
     const binFolder = path.join(project.repo, binParent, 'node_modules', '.bin');
     for (const folder of hoisted ? [binFolder, path.join(project.repo, 'node_modules', '.bin')] : [binFolder]) {
@@ -245,8 +246,12 @@ describeEachClient(ALL_CLIENTS, target => {
     }
     const result = project.edit('web/src/a.ts');
     assert.equal(result.status, 0, result.stderr);
-    return foldersOf(project.repo, binFolder, name);
+    const ignoreFiles = callsOf(binFolder, name).flatMap(call => call.split('--ignore-path').slice(1))
+      .map(argument => path.relative(project.repo, argument.trim().replace(/^"|"$/g, '')).replaceAll(path.sep, '/'));
+    return { folders: foldersOf(project.repo, binFolder, name), ignoreFiles };
   }
+
+  const toolFoldersAfterEdit = (...project) => toolRunAfterEdit(...project).folders;
 
   test('post-edit-write finds a tool installed in a subfolder of the repo and runs it in the folder that holds its node_modules', () => {
     assert.deepEqual(toolFoldersAfterEdit({ 'web/.prettierrc': '{}' }, 'web', 'prettier'), ['web']);
@@ -272,29 +277,50 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.deepEqual(callsOf(outerBin, 'prettier'), []);
   });
 
-  test('post-edit-write runs a hoisted eslint or biome in the folder of the nearest eslint.config.* or biome.json(c), and prettier and an .eslintrc eslint where their ignore file is', () => {
+  test('post-edit-write runs a hoisted eslint or biome in the folder of the nearest eslint.config.* or biome.json(c), and an .eslintrc eslint where its ignore file is', () => {
     assert.deepEqual(toolFoldersAfterEdit({ 'web/eslint.config.mjs': 'export default [];' }, '.', 'eslint'), ['web']);
     assert.deepEqual(toolFoldersAfterEdit({ 'eslint.config.mjs': 'export default [];' }, '.', 'eslint'), ['']);
     assert.deepEqual(toolFoldersAfterEdit({ 'web/biome.jsonc': '{}' }, '.', 'biome'), ['web']);
     assert.deepEqual(toolFoldersAfterEdit({ 'biome.json': '{}' }, '.', 'biome'), ['']);
-    // prettier reads .prettierignore, and eslint .eslintignore, only from the working directory
-    assert.deepEqual(toolFoldersAfterEdit({ '.prettierignore': 'web/src/gen\n', 'web/src/.prettierrc': '{}' }, '.', 'prettier'), ['']);
+    // eslint reads .eslintignore only from the working directory; the one beside its node_modules counts first
     assert.deepEqual(toolFoldersAfterEdit({ '.eslintignore': 'web/src/gen\n', 'web/.eslintrc.json': '{}' }, '.', 'eslint'), ['']);
+    assert.deepEqual(toolFoldersAfterEdit({ '.eslintignore': 'web/src/gen\n', 'web/.eslintignore': 'dist\n', '.eslintrc.json': '{}' }, '.', 'eslint'), ['']);
+    assert.deepEqual(toolFoldersAfterEdit({ 'web/.eslintignore': 'dist\n', '.eslintrc.json': '{}' }, '.', 'eslint'), ['web']);
   });
 
-  test('post-edit-write runs the prettier or .eslintrc eslint of a subfolder where the nearest ignore file is, so an ignored file stays as it is', () => {
+  test('post-edit-write runs the .eslintrc eslint of a subfolder where the ignore file is, so an ignored file stays as it is', () => {
     for (const hoisted of [false, true]) {
-      const ranIn = (projectFiles, name) => toolFoldersAfterEdit(projectFiles, 'web', name, { hoisted });
-      assert.deepEqual(ranIn({ '.prettierignore': 'web/src\n', '.prettierrc': '{}' }, 'prettier'), ['']);
-      assert.deepEqual(ranIn({ '.prettierignore': 'web/src\n', 'web/.prettierignore': 'dist\n', '.prettierrc': '{}' }, 'prettier'), ['web']);
-      // prettier 3 reads the .gitignore of its working directory too
-      assert.deepEqual(ranIn({ '.gitignore': 'web/src\n', 'web/.gitignore': 'dist\n', '.prettierrc': '{}' }, 'prettier'), ['']);
-      assert.deepEqual(ranIn({ '.gitignore': 'web/src\n', 'web/.prettierignore': 'dist\n', '.prettierrc': '{}' }, 'prettier'), ['web']);
-      assert.deepEqual(ranIn({ '.eslintignore': 'web/src\n', 'web/.eslintrc.json': '{}' }, 'eslint'), ['']);
-      assert.deepEqual(ranIn({ 'package.json': '{"eslintIgnore":["web/src"]}', 'web/.eslintrc.json': '{}' }, 'eslint'), ['']);
+      const ranIn = projectFiles => toolFoldersAfterEdit(projectFiles, 'web', 'eslint', { hoisted });
+      assert.deepEqual(ranIn({ '.eslintignore': 'web/src\n', 'web/.eslintrc.json': '{}' }), ['']);
+      assert.deepEqual(ranIn({ '.eslintignore': 'web/src\n', 'web/.eslintignore': 'dist\n', 'web/.eslintrc.json': '{}' }), ['web']);
+      assert.deepEqual(ranIn({ 'package.json': '{"eslintIgnore":["web/src"]}', 'web/.eslintrc.json': '{}' }), ['']);
       // eslint.config.* holds its own ignores
-      assert.deepEqual(ranIn({ '.eslintignore': 'web/src\n', 'web/eslint.config.mjs': 'export default [];' }, 'eslint'), ['web']);
+      assert.deepEqual(ranIn({ '.eslintignore': 'web/src\n', 'web/eslint.config.mjs': 'export default [];' }), ['web']);
     }
+  });
+
+  test('post-edit-write runs prettier in the folder that holds its node_modules, where it finds its plugins, and names the ignore files of the other folders', () => {
+    const ran = (binParent, ignoreNames) => {
+      const ignoreFiles = Object.fromEntries(ignoreNames.map(name => [name, 'dist\n']));
+      return toolRunAfterEdit({ '.prettierrc': '{}', ...ignoreFiles }, binParent, 'prettier');
+    };
+    // [ignore files in the project, the ones named]; the last one is the only one prettier 2 reads
+    const packageCases = [
+      [[], []],
+      [['web/.gitignore', 'web/.prettierignore'], []],
+      [['.prettierignore'], ['.prettierignore']],
+      [['.gitignore'], ['.gitignore']],
+      [['.gitignore', 'web/.gitignore', 'web/.prettierignore'], ['.gitignore', 'web/.gitignore', 'web/.prettierignore']],
+      [['.prettierignore', 'web/.prettierignore', 'web/src/.prettierignore'], ['.prettierignore', 'web/src/.prettierignore', 'web/.prettierignore']],
+    ];
+    for (const [present, named] of packageCases) assert.deepEqual(ran('web', present), { folders: ['web'], ignoreFiles: named }, present.join());
+    const hoistedCases = [
+      [['.gitignore', '.prettierignore'], []],
+      [['web/.prettierignore'], ['web/.prettierignore']],
+      [['.prettierignore', 'web/.prettierignore'], ['web/.prettierignore', '.prettierignore']],
+      [['.gitignore', 'web/.prettierignore'], ['.gitignore', 'web/.prettierignore']],
+    ];
+    for (const [present, named] of hoistedCases) assert.deepEqual(ran('.', present), { folders: [''], ignoreFiles: named }, present.join());
   });
 
   test('post-edit-write runs the ruff of the nearest .venv', { skip: process.platform === 'win32' && 'a script cannot stand in for ruff.exe' }, () => {

@@ -15,7 +15,6 @@ const TOOL_TIMEOUT_MS = 50000;
 const PRETTIER_CONFIGS = [/^\.prettierrc/, /^prettier\.config\./];
 const ESLINT_FLAT_CONFIG = /^eslint\.config\./;
 const ESLINT_CONFIGS = [ESLINT_FLAT_CONFIG, /^\.eslintrc/];
-const PRETTIER_IGNORE = /^\.prettierignore$/;
 const BIOME_CONFIG = /^biome\.jsonc?$/;
 const RUFF_CONFIGS = [/^\.?ruff\.toml$/];
 
@@ -95,19 +94,25 @@ function configFolder(folders, tool, configName) {
   return nearestWith(folders.slice(0, folders.indexOf(tool.folder)), configName) || tool.folder;
 }
 
-// Prettier reads .prettierignore, and prettier 3 .gitignore, only from the working directory, so it runs in the folder
-// of the .prettierignore nearest to the file, else in a repo root with a .gitignore: an ignored file stays as it is.
-function prettierFolder(folders, tool) {
-  const repoRoot = folders.at(-1);
-  return nearestWith(folders, PRETTIER_IGNORE) || (fs.existsSync(path.join(repoRoot, '.gitignore')) ? repoRoot : tool.folder);
+// Prettier looks for a plugin its config names from the working directory, so it runs in the folder that holds its
+// node_modules. Of the ignore files it reads there only that folder's .prettierignore, and prettier 3 its .gitignore, so
+// when another folder up to the repo root has one, all of them are named: an ignored file stays as it is. Prettier 3
+// reads every file named, prettier 2 only the last: the .prettierignore it reads by itself, else the nearest one.
+function prettierIgnoreArgs(folders, tool) {
+  const existing = name => folders.map(folder => path.join(folder, name)).filter(file => fs.existsSync(file)).reverse();
+  const isOwn = file => path.dirname(file) === tool.folder;
+  const prettierIgnores = existing('.prettierignore');
+  const ignoreFiles = [...existing('.gitignore'), ...prettierIgnores.filter(file => !isOwn(file)), ...prettierIgnores.filter(isOwn)];
+  return ignoreFiles.every(isOwn) ? [] : ignoreFiles.flatMap(file => ['--ignore-path', file]);
 }
 
-// The same for eslint with an .eslintrc: it reads .eslintignore, or package.json's eslintIgnore, only from the working
-// directory. An eslint.config.* holds its own ignores.
+// Eslint with an .eslintrc reads .eslintignore, or package.json's eslintIgnore, only from the working directory, and one
+// per run: it runs in the folder that holds its node_modules when that has one, else in the nearest folder that does. An
+// eslint.config.* holds its own ignores.
 function eslintFolder(folders, tool) {
   if (nearestWith(folders, ESLINT_FLAT_CONFIG)) return configFolder(folders, tool, ESLINT_FLAT_CONFIG);
   const hasIgnores = folder => fs.existsSync(path.join(folder, '.eslintignore')) || packageJsonKeys(path.join(folder, 'package.json')).includes('eslintIgnore');
-  return folders.find(hasIgnores) || tool.folder;
+  return [tool.folder, ...folders].find(hasIgnores) || tool.folder;
 }
 
 function readText(file) {
@@ -186,7 +191,7 @@ function plannedSteps(root, filePath) {
     ? configuredTools(folders) : new Set();
   if (PRETTIER_EXTENSIONS.has(extension)) {
     const prettier = localBin(folders, 'prettier');
-    if (prettier && configured.has('prettier')) steps.push({ executable: prettier.executable, args: ['--write', filePath], cwd: prettierFolder(folders, prettier) });
+    if (prettier && configured.has('prettier')) steps.push({ executable: prettier.executable, args: ['--write', filePath, ...prettierIgnoreArgs(folders, prettier)], cwd: prettier.folder });
   }
   if (ESLINT_EXTENSIONS.has(extension)) {
     const eslint = configured.has('eslint') ? localBin(folders, 'eslint') : null;
