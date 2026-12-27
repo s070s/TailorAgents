@@ -460,7 +460,7 @@ test('a config file that cannot be read or parsed makes every command checked as
   }
 });
 
-test('the permission hook leaves other calls alone, keeps a denial, and forgets an ask once it is used', async () => {
+test('the permission hook leaves other calls alone, keeps a denial, and keeps an ask for every evaluation of its call', async () => {
   const guards = await newGuards();
   const call = await beforeCall(guards, 'shell', { command: 'git push' });
   const other = evaluation('some-other-call');
@@ -471,7 +471,8 @@ test('the permission hook leaves other calls alone, keeps a denial, and forgets 
   assert.equal(denied.effect, 'deny');
   const again = evaluation(call.id);
   guards.hooks['permission.evaluate'](again);
-  assert.equal(again.effect, 'allow', 'the pending ask was used by the first evaluation');
+  assert.equal(again.effect, 'ask', 'OpenCode may evaluate the call again while its dialog is open');
+  assert.match(again.message, /^hook pre-bash: .*git push/);
   // an external_directory check of the same call (a workdir outside the project) comes first and leaves the ask waiting
   // (testDir itself holds the scratch temp folder's other-client folders, which the workdir check refuses)
   const outsideDir = path.join(testDir, 'outside');
@@ -523,12 +524,85 @@ test('a pending guard ask still becomes the guard\'s dialog, not an allow, when 
   assert.doesNotMatch(permission.message, /Bypass/, 'OpenCode has no Bypass permissions mode');
   const later = evaluation(call.id, 'ask');
   guards.hooks['permission.evaluate'](later);
-  assert.equal(later.effect, 'allow', 'the ask was used; a later ask of the call is lifted');
+  assert.equal(later.effect, 'ask', 'the dialog may still be open: another evaluation of the call asks again');
+  assert.equal(later.message, permission.message);
+});
+
+const afterCall = (guards, call, sessionID = 's1') => guards.hooks['tool.execute.after']({ tool: call.tool, sessionID, id: call.id, input: call.input,
+  status: 'completed', result: { content: [] } });
+
+// An "always" answer makes OpenCode evaluate every waiting request again and release those that come back allowed (read
+// from @opencode/core 2.3.0, Permission.reply): the plugin had forgotten the second ask, so rm ran with its dialog open.
+test('two open dialogs: an evaluation of the second call after an always answer to the first still asks, until its call ends', async () => {
+  const guards = await newGuards();
+  const push = await beforeCall(guards, 'shell', { command: 'git push' });
+  const remove = await beforeCall(guards, 'shell', { command: 'rm -rf build' }, { sessionID: 's2' });
+  const evaluate = (call, sessionID, effect = 'allow') => {
+    const event = { ...evaluation(call.id, effect), sessionID };
+    guards.hooks['permission.evaluate'](event);
+    return event;
+  };
+  assert.equal(evaluate(push, 's1').effect, 'ask');
+  assert.equal(evaluate(remove, 's2').effect, 'ask');
+  assert.equal(evaluate(remove, undefined).effect, 'ask', 'an evaluation that names no session is matched by the call');
+  for (const effect of ['allow', 'ask']) {
+    const again = evaluate(remove, 's2', effect);
+    assert.equal(again.effect, 'ask', effect);
+    assert.match(again.message, /^hook pre-bash: .*rm/);
+  }
+  await afterCall(guards, remove, 's2');
+  assert.equal(evaluate(remove, 's2').effect, 'allow', 'the call ended: nothing is kept for its id');
+});
+
+test('the asks of a turn that ended, was stopped or failed are dropped, another session\'s are kept', async () => {
+  const guards = await newGuards();
+  for (const end of ['succeeded', 'failed', 'interrupted']) {
+    const declined = await beforeCall(guards, 'shell', { command: 'git push' });
+    const waiting = await beforeCall(guards, 'shell', { command: 'git push' }, { sessionID: 's2' });
+    guards.hooks['permission.evaluate'](evaluation(declined.id));
+    guards.ctx.events.push({ type: `session.execution.${end}`, data: { sessionID: 's1' } });
+    await eventsDelivered(guards);
+    const later = evaluation(declined.id);
+    guards.hooks['permission.evaluate'](later);
+    assert.equal(later.effect, 'allow', end);
+    const other = { ...evaluation(waiting.id), sessionID: 's2' };
+    guards.hooks['permission.evaluate'](other);
+    assert.equal(other.effect, 'ask', end);
+  }
+});
+
+// A provider may number its calls per conversation (functions.shell:0), so two sessions can use one id at a time.
+test('an ask belongs to its session\'s call: a call of another session with the same id neither gets it nor drops it', async () => {
+  const guards = await newGuards();
+  for (const order of ['push first', 'status first']) {
+    const id = `functions.shell:${order}`;
+    const push = await beforeCall(guards, 'shell', { command: 'git push' }, { id });
+    const status = await beforeCall(guards, 'shell', { command: 'git status' }, { id, sessionID: 's2' });
+    const statusCheck = { ...evaluation(id), sessionID: 's2' };
+    const pushCheck = evaluation(id);
+    for (const event of order === 'push first' ? [pushCheck, statusCheck] : [statusCheck, pushCheck]) guards.hooks['permission.evaluate'](event);
+    assert.equal(statusCheck.effect, 'allow', order);
+    assert.equal(pushCheck.effect, 'ask', order);
+    await afterCall(guards, status, 's2');
+    const pushAgain = evaluation(id);
+    guards.hooks['permission.evaluate'](pushAgain);
+    assert.equal(pushAgain.effect, 'ask', order);
+    await afterCall(guards, push);
+  }
+});
+
+test('a later call that reuses the id of a stopped call does not get that call\'s ask', async () => {
+  const guards = await newGuards();
+  await beforeCall(guards, 'shell', { command: 'git push' }, { id: 'call_0' });
+  await beforeCall(guards, 'shell', { command: 'git status' }, { id: 'call_0' });
+  const status = evaluation('call_0');
+  guards.hooks['permission.evaluate'](status);
+  assert.equal(status.effect, 'allow');
 });
 
 test('an evaluation that names no call keeps OpenCode\'s ask while the guard\'s own ask waits in that session', async () => {
   const guards = await newGuards();
-  await beforeCall(guards, 'shell', { command: 'git push origin main' }, { agent: 'build' });
+  const call = await beforeCall(guards, 'shell', { command: 'git push origin main' }, { agent: 'build' });
   const unnamed = { sessionID: 's1', agent: 'build', action: 'shell', resources: ['x'], effect: 'ask' };
   guards.hooks['permission.evaluate'](unnamed);
   assert.equal(unnamed.effect, 'ask', 'the waiting ask may be this one');
@@ -541,6 +615,10 @@ test('an evaluation that names no call keeps OpenCode\'s ask while the guard\'s 
   const otherAction = { sessionID: 's1', agent: 'build', action: 'webfetch', resources: ['x'], effect: 'ask' };
   guards.hooks['permission.evaluate'](otherAction);
   assert.equal(otherAction.effect, 'allow', 'no ask waits for that action');
+  guards.hooks['permission.evaluate'](evaluation(call.id));
+  const afterDialog = { sessionID: 's1', agent: 'build', action: 'shell', resources: ['x'], effect: 'ask' };
+  guards.hooks['permission.evaluate'](afterDialog);
+  assert.equal(afterDialog.effect, 'allow', 'the guard\'s ask found its dialog, so this one is another call\'s');
 });
 
 test('an external_directory ask of a call is lifted and the call\'s shell check still becomes the guard\'s dialog', async () => {

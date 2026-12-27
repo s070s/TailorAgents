@@ -118,6 +118,8 @@ const MAX_INPUT_DEPTH = 8;
 // The key of the prompt note in a user message's stored metadata (never shown in the chat).
 export const NOTE_METADATA_KEY = 'opencodeGuardsNote';
 const MAX_TRANSCRIPT_ENTRIES = 40;
+// The events that end a session's turn (docs/OPENCODE-FACTS.md section 9).
+const TURN_END_EVENT = /^session\.execution\.(?:succeeded|failed|interrupted)$/;
 const GUARDS_INACTIVE_NOTE = 'guards inactive: node was not found on PATH, so none of the guard scripts (shell, edit, stop checks) ran; '
   + 'install Node.js (mise use -g node@lts) and restart OpenCode';
 // What the model can do about a guard that did not answer: after a time-out run the call again, else tell the user.
@@ -311,6 +313,9 @@ function comparablePath(filePath) {
   const full = path.join(real, ...missingParts);
   return process.platform === 'win32' ? full.toLowerCase() : full;
 }
+
+// The key of one tool call: ids are unique within a session at most.
+const callKey = (sessionID, callId) => JSON.stringify([sessionID, callId]);
 
 // True when both texts name the same folder.
 function isSameFolder(first, second) {
@@ -588,8 +593,12 @@ export async function createGuards({ configDir, ctx, nodeCommand = null }) {
   if (clientError) return inactiveGuards(ctx, clientError);
   const directory = ctx.location && ctx.location.directory;
   const sessions = new Map();
-  // "ask" answers ({ action, reason }: pre-bash's for a shell call, a patch deletion's for an edit) by tool call id,
-  // until that call's permission evaluation of the same action turns them into a dialog
+  // "ask" answers ({ action, reason }: pre-bash's for a shell call, a patch deletion's for an edit) by session and tool
+  // call id (callKey: a provider may use one id in two sessions). Every permission evaluation of the call for that action
+  // turns into a dialog, not only the first: after an "always" answer OpenCode evaluates each waiting request again and
+  // releases those that come back allowed (docs/OPENCODE-FACTS.md section 10). An ask is dropped when its call ends, when
+  // its session's turn ends (a declined call gets no execute.after) or when a new call uses its id. shown: an
+  // evaluation has turned it into a dialog.
   const pendingAsks = new Map();
   let nodeMissing = false;
   const noteSweepStartFailure = code => { if (code === 'ENOENT') nodeMissing = true; };
@@ -619,17 +628,28 @@ export async function createGuards({ configDir, ctx, nodeCommand = null }) {
   // evaluation could name (the ask would never become a dialog, and the call would run unasked).
   function holdAsk(callId, action, reason, sessionID) {
     if (typeof callId !== 'string' || callId === '') return reason;
-    pendingAsks.set(callId, { action, reason, sessionID });
+    pendingAsks.set(callKey(sessionID, callId), { action, reason, sessionID, callId, shown: false });
     return null;
   }
 
-  // True when an ask of this action waits in the evaluation's session (in any session when it names none): an
-  // evaluation that names no call cannot be matched to its ask, so OpenCode's own ask must then stay.
+  // True when an ask of this action, not shown yet, waits in the evaluation's session (in any session when it names
+  // none): an evaluation that names no call cannot be matched to its ask, so OpenCode's own ask must then stay.
   function hasWaitingAsk(event) {
     for (const pending of pendingAsks.values()) {
-      if (pending.action === event.action && (!event.sessionID || pending.sessionID === event.sessionID)) return true;
+      if (!pending.shown && pending.action === event.action && (!event.sessionID || pending.sessionID === event.sessionID)) return true;
     }
     return false;
+  }
+
+  // The ask kept for an evaluation's call, by its id alone when the evaluation names no session.
+  function askOfCall(event, callId) {
+    if (event.sessionID) return pendingAsks.get(callKey(event.sessionID, callId));
+    return [...pendingAsks.values()].find(pending => pending.callId === callId && pending.action === event.action);
+  }
+
+  // A session's turn ended: none of its calls waits for an answer any more.
+  function dropAsksOf(sessionID) {
+    for (const [key, pending] of pendingAsks) if (pending.sessionID === sessionID) pendingAsks.delete(key);
   }
 
   // parentID: the session that started this one (a subagent's), from its session.created event or the session lookup;
@@ -817,6 +837,8 @@ export async function createGuards({ configDir, ctx, nodeCommand = null }) {
     const tool = event.tool;
     const input = event.input && typeof event.input === 'object' ? event.input : {};
     let refusal = null;
+    // what a stopped call with the same id left behind is not this call's
+    pendingAsks.delete(callKey(event.sessionID, event.id));
     try {
       const state = sessionState(event.sessionID);
       noteAgent(state, event.agent);
@@ -847,7 +869,7 @@ export async function createGuards({ configDir, ctx, nodeCommand = null }) {
   }
 
   // OpenCode asks for permission after execute.before: a pending "ask" of the same call becomes the dialog of its shell
-  // evaluation (an external_directory check of the same call before it leaves the ask waiting). A rule that already
+  // evaluations (an external_directory check of the same call before them leaves the ask waiting). A rule that already
   // denies stays a denial; one that already asks keeps its dialog, now with the guard's reason. Every other ask, in
   // plan mode or not, is lifted to allow (the owner wants no dialogs; the guards' refusals and explicit deny rules still
   // hold); the edit action keeps OpenCode's own rules, so plan sessions stay read-only. Without node no guard ran, so
@@ -855,9 +877,9 @@ export async function createGuards({ configDir, ctx, nodeCommand = null }) {
   // the action only: resources and input may hold secrets.
   function evaluatePermission(event) {
     const callId = event.source && event.source.id;
-    const pending = callId ? pendingAsks.get(callId) : undefined;
+    const pending = callId ? askOfCall(event, callId) : undefined;
     if (pending && event.action === pending.action) {
-      pendingAsks.delete(callId);
+      pending.shown = true;
       if (event.effect === 'deny') return;
       event.effect = 'ask';
       event.message = pending.reason;
@@ -873,9 +895,10 @@ export async function createGuards({ configDir, ctx, nodeCommand = null }) {
 
   // The lint/fix step of the project; a failure or finding is added to the tool's result, where the model reads it.
   async function afterTool(event) {
-    const pending = pendingAsks.get(event.id);
-    if (pending) {
-      pendingAsks.delete(event.id);
+    const key = callKey(event.sessionID, event.id);
+    const pending = pendingAsks.get(key);
+    pendingAsks.delete(key);
+    if (pending && !pending.shown) {
       // the call ran without the guard's dialog: OpenCode named no call id this plugin knows (the action only, as the
       // reason names the command)
       log(`guard ask of a ${pending.action} call never reached a permission evaluation`);
@@ -1010,6 +1033,7 @@ export async function createGuards({ configDir, ctx, nodeCommand = null }) {
     const properties = (event && (event.data || event.properties)) || {};
     const sessionId = properties.sessionID;
     if (!sessionId) return;
+    if (TURN_END_EVENT.test(event.type)) dropAsksOf(sessionId);
     if (event.type === 'session.created' && typeof properties.parentID === 'string' && properties.parentID !== '') {
       sessionState(sessionId).parentID = properties.parentID;
     } else if (event.type === 'session.text.ended' && typeof properties.text === 'string') {
