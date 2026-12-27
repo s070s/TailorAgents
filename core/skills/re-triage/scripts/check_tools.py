@@ -10,7 +10,8 @@
 The point is to pick tools that actually exist on this machine before planning a
 workflow, and to show the one install command for anything missing that the
 current target needs. Stdlib only; runs anywhere Python 3.8+ does. It only looks
-up programs on PATH and runs `java -version`; it never touches a target.
+up programs on PATH and in a few Windows install folders (a tool found only there is
+listed with its path) and runs `java -version`; it never touches a target.
 
 Run under `uv run --no-project python -I`, the Python libraries column reports
 that throwaway environment, not packages installed with `pip install --user`.
@@ -31,6 +32,7 @@ import argparse
 import glob
 import importlib.util
 import json
+import ntpath
 import os
 import re
 import shutil
@@ -256,23 +258,27 @@ GHIDRA_FOUND = None   # set from main() so present() can use the --ghidra-dir re
 JDK_OK = True         # set from main(); False when java -version gives no version
 
 
-# Windows installers that add no PATH entry (winget installs PCSX2, DOSBox-X and QEMU into these folders).
+# Windows installers that add no PATH entry (winget installs 7-Zip, Wireshark, PCSX2, DOSBox-X and QEMU into these folders).
 # %VAR% parts are expanded; the DOSBox-X folders are the Inno Setup defaults for an all-users and a current-user install.
 WINDOWS_INSTALL_GLOBS = {
     "pcsx2": ("%ProgramFiles%/PCSX2/pcsx2-qt.exe", "%ProgramFiles%/PCSX2*/pcsx2-qt.exe"),
     "dosbox-x": ("%ProgramFiles%/DOSBox-X/dosbox-x.exe", "%LOCALAPPDATA%/Programs/DOSBox-X/dosbox-x.exe"),
-    "qemu-system-arm": ("%ProgramFiles%/qemu/qemu-system-*.exe",),
+    "qemu-system-arm": ("%ProgramFiles%/qemu/qemu-system-arm.exe",),
+    "7z": ("%ProgramFiles%/7-Zip/7z.exe",),
+    "wireshark": ("%ProgramFiles%/Wireshark/Wireshark.exe",),
+    "tshark": ("%ProgramFiles%/Wireshark/tshark.exe",),
 }
 
 
 def in_known_install_folder(name):
-    """True when a Windows installer's own folder holds the tool although PATH does not name it."""
+    """Path of the tool in a Windows installer's own folder, else None."""
     if os.name != "nt":
-        return False
+        return None
     for pattern in WINDOWS_INSTALL_GLOBS.get(name, ()):
-        if glob.glob(os.path.expandvars(pattern)):
-            return True
-    return False
+        found = sorted(glob.glob(ntpath.expandvars(pattern)))
+        if found:
+            return os.path.normpath(found[-1])
+    return None
 
 
 def present(name: str) -> bool:
@@ -283,13 +289,20 @@ def present(name: str) -> bool:
     # macOS ships /usr/bin/java and /usr/bin/javap stubs that only say "no Java runtime".
     if name in ("java", "javap") and sys.platform == "darwin" and not JDK_OK:
         return False
+    return any_name_on_path(name) or in_known_install_folder(name) is not None
+
+
+def any_name_on_path(name: str) -> bool:
     names = (name,) + (tuple(TOOLS[name][2]) if name in TOOLS and len(TOOLS[name]) > 2 else ())
     if name == "ghidra":
         names += ("ghidraRun",)
-    for n in names:
-        if on_path(n):
-            return True
-    return in_known_install_folder(name)
+    return any(on_path(n) for n in names)
+
+
+def paths_to_call(names) -> dict:
+    """name -> full path of the tools that only their install folder has: the bare name does not start them."""
+    found = {name: in_known_install_folder(name) for name in names if not any_name_on_path(name)}
+    return {name: path for name, path in found.items() if path}
 
 
 _PATH_INDEX = None
@@ -347,6 +360,7 @@ def main(argv=None) -> int:
 
     tools = relevant_tools(args.all)
     status = {name: present(name) for name in tools}
+    not_on_path = paths_to_call(tools)
 
     if args.have:
         for name in sorted(n for n, ok in status.items() if ok):
@@ -363,6 +377,7 @@ def main(argv=None) -> int:
             "have": sorted(n for n, ok in status.items() if ok),
             "missing": sorted(n for n, ok in status.items() if not ok),
             "by_task": {t: {n: status.get(n, False) for n in names if n in tools} for t, names in tasks.items()},
+            "not_on_path": not_on_path,
             "java_major": jver,
             "ghidra_dir": GHIDRA_FOUND,
             "python_libs": libs,
@@ -388,6 +403,10 @@ def main(argv=None) -> int:
               + ("  (Ghidra 12 needs 21+)" if jver and jver < 21 else ""))
         if GHIDRA_FOUND:
             print("  ghidra dir: " + GHIDRA_FOUND)
+        if not_on_path:
+            print("  not on PATH, call these by their path:")
+            for name, path in not_on_path.items():
+                print("    %s: %s" % (name, path))
         print("  {:<10} have: {}".format("py-libs", ", ".join(libs_have) or "-"))
         print("Install commands for one target type: check_tools.py --task <name>  (all: --verbose)")
         return 0
@@ -405,6 +424,8 @@ def main(argv=None) -> int:
             line = "  {}{:<16} {}".format(mark, n, purpose)
             if not status.get(n):
                 line += "\n        install: {}".format(hint)
+            elif n in not_on_path:
+                line += "\n        not on PATH, call: {}".format(not_on_path[n])
             print(line)
     if args.verbose:
         print("\n[jdk]  " + ("JDK %d" % jver if jver else "not found"))

@@ -1185,3 +1185,38 @@ test('triage.py keeps the strings after a private-key marker that starts no key,
     fs.rmSync(directory, { recursive: true, force: true });
   }
 });
+
+test('check_tools.py finds 7-Zip and Wireshark in their install folders and prints the path to call (R4-SKREA1-12)', { skip: SKIP_REASON }, () => {
+  const directory = makeTempDir();
+  try {
+    const installed = ['7-Zip/7z.exe', 'Wireshark/Wireshark.exe', 'Wireshark/tshark.exe', 'qemu/qemu-system-x86_64.exe'];
+    for (const name of installed) writeFile(directory, `programs/${name}`, 'x');
+    fs.mkdirSync(path.join(directory, 'empty'));
+    // Runs the script as on Windows, with ProgramFiles in the temp folder and an empty PATH.
+    const wrapper = writeFile(directory, 'as_windows.py', [
+      'import importlib.util, os, sys',
+      'spec = importlib.util.spec_from_file_location("check_tools", sys.argv[1])',
+      'module = importlib.util.module_from_spec(spec)',
+      'sys.dont_write_bytecode = True',
+      'spec.loader.exec_module(module)',
+      'os.environ.update(ProgramFiles=sys.argv[2], PATH=sys.argv[3])',
+      'os.name = "nt"',
+      'raise SystemExit(module.main(sys.argv[4:]))', ''].join('\n'));
+    const run = (...args) => {
+      const result = runPython(wrapper, [path.join(TRIAGE_SCRIPTS, 'check_tools.py'), path.join(directory, 'programs'), path.join(directory, 'empty'), ...args]);
+      assert.equal(result.code, 0, result.output);
+      return result.stdout.replaceAll('\\', '/');
+    };
+    const report = JSON.parse(run('--json'));
+    assert.deepEqual(Object.keys(report.not_on_path).sort(), ['7z', 'tshark', 'wireshark']);
+    assert.match(report.not_on_path['7z'], /programs\/+7-Zip\/+7z\.exe$/);
+    assert.match(report.not_on_path.tshark, /programs\/+Wireshark\/+tshark\.exe$/);
+    for (const tool of ['7z', 'wireshark', 'tshark']) assert.ok(report.have.includes(tool), `${tool} is present`);
+    assert.ok(report.missing.includes('qemu-system-arm'), 'the emulator of another processor is not the ARM one');
+    assert.match(run(), /not on PATH[^\n]*\n(?: {4}\S+: .*\n)* {4}7z: .*7-Zip\/+7z\.exe/, 'the short report names the path');
+    assert.match(run('--task', 'firmware'), /OK {2}7z .*\n +not on PATH, call: .*7-Zip\/+7z\.exe/, 'the task report names the path');
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+  assert.match(fs.readFileSync(path.join(SKILLS_DIR, 're-triage', 'SKILL.md'), 'utf8'), /not on PATH/);
+});
