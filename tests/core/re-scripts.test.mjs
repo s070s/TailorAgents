@@ -1706,6 +1706,7 @@ test('check_tools.py on Windows offers no Xcode, brew or apt step outside WSL, a
       assert.doesNotMatch(hint.replace(/^no Windows package; in WSL: .*/, ''), /Xcode|brew|apt install/, `${tool}: ${hint}`);
     }
     assert.match(hints.lldb, /LLVM\.LLVM/);
+    assert.doesNotMatch(runPython(script, ['--task', 'debug', '--all']).stdout, /lldb.*macOS\/Linux/, 'the purpose does not contradict the Windows hint');
     assert.match(hints.strings, /Sysinternals/);
     assert.equal(hints.curl, 'ships with Windows');
     const verbose = runPython(script, ['--verbose']).stdout;

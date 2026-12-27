@@ -97,7 +97,7 @@ TOOLS = {
     "lipo":      ("native/macho: split fat binaries", "Xcode command line tools"),
     # debuggers
     "gdb":       ("debug: Linux debugger (add GEF/pwndbg)", "apt install gdb ; then install GEF or pwndbg"),
-    "lldb":      ("debug: LLVM debugger (macOS/Linux)", "Xcode CLT / apt install lldb"),
+    "lldb":      ("debug: LLVM debugger", "Xcode CLT / apt install lldb"),
     "x64dbg":    ("debug: Windows user-mode debugger", "toolkit group reverse-engineering (winget x64dbg.x64dbg)"),
     "windbg":    ("debug: Windows kernel/crash dumps", "Windows SDK / Store"),
     # android
