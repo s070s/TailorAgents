@@ -879,4 +879,23 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.match(proof, /CJ_STALL=/);
     assert.doesNotMatch(proof, /repeat_run\.sh \d+ -P/);
   });
+
+  // R4-SKGATE-02: grep's exit code 2 (bad pattern) was read as "no match", so a typing mistake turned the check off.
+  test('verdict.sh and repeat_run.sh stop with exit 2 at a pattern that is not a valid regular expression, before the command runs', (t) => {
+    if (!bashPath) return t.skip('bash is not available');
+    const mark = path.join(makeFolder('bad-pattern'), 'ran').replaceAll('\\', '/');
+    const { VERDICT_SH, VERDICT_ERROR_RE, ...clean } = process.env;
+    const judged = (args, env = {}) => run(bashPath, [...args, '--', 'touch', mark], { env: { ...clean, TMPDIR: scratchDir, ...env } });
+    const cases = [
+      judged([VERDICT, '-e', 'debug>|(']), judged([VERDICT, '-p', 'debug>|(']), judged([VERDICT], { VERDICT_ERROR_RE: 'debug>|(' }),
+      judged([REPEAT_RUN, '3', '-p', 'debug>|(']), judged([REPEAT_RUN, '3'], { VERDICT_ERROR_RE: 'debug>|(' }),
+    ];
+    for (const [index, result] of cases.entries()) {
+      assert.equal(result.status, 2, `case ${index}: ${result.stdout}${result.stderr}`);
+      assert.ok(result.stderr.includes('/debug>|(/'), `case ${index} names the pattern: ${result.stderr}`);
+      assert.doesNotMatch(result.stdout, /PASS|run 2/, `case ${index}`);
+      assert.equal(fs.existsSync(mark), false, `case ${index} ran the command`);
+    }
+    assert.equal(judged([VERDICT, '-e', 'debug>|\\(']).status, 0, 'an escaped bracket is a valid pattern');
+  });
 });

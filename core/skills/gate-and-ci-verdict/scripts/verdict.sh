@@ -8,7 +8,8 @@
 #   unless another line reports a positive pass count (POSITIVE_PASS_RE): a run over several packages can print
 #   "0 passed" for an empty one and "12 passed" for the rest.
 #   -z allows a run with 0 tests (a command that is not a test runner).
-# Prints one line: VERDICT PASS|FAIL (<reason>) log=<path>   and exits 0 (PASS) / 1 (FAIL) / 2 (usage).
+# Prints one line: VERDICT PASS|FAIL (<reason>) log=<path>   and exits 0 (PASS) / 1 (FAIL) / 2 (usage, or a
+# pattern that is not a valid regular expression; the command did not run).
 # Without -l the log goes to ${TMPDIR:-/tmp}/{{agents:temp-name}}/logs (this client's temp folder).
 # Defaults: -t ${VERDICT_TIMEOUT:-300}, -e "${VERDICT_ERROR_RE}" (empty = no marker check).
 set -uo pipefail
@@ -32,6 +33,11 @@ while [ $# -gt 0 ]; do
   esac
 done
 [ $# -gt 0 ] || { echo "verdict.sh: no command" >&2; exit 2; }
+# grep exits 2 for a pattern it cannot read; after the run that would look like "no match" and switch the check off.
+for re in "$err" "$pass"; do
+  printf '' | grep -qE -- "$re"
+  [ $? -lt 2 ] || { echo "verdict.sh: not a valid regular expression: /$re/" >&2; exit 2; }
+done
 if [ -z "$log" ]; then
   log_dir="${TMPDIR:-/tmp}/{{agents:temp-name}}/logs"
   mkdir -p "$log_dir" || { echo "verdict.sh: cannot create $log_dir" >&2; exit 2; }

@@ -86,6 +86,7 @@ for i in $(seq 1 "$n"); do
   done
   stop_noise; wait 2>/dev/null
   rm -f "$log".copy*
+  [ $rc -eq 2 ] && exit 2 # verdict.sh refused its options and said why: no run would be judged
   [ $rc -eq 0 ] && pass=$((pass+1))
   echo "run $i/$n: $line"
   [ -n "$warnings" ] && { printf '%s' "$warnings"; short_runs=$((short_runs+1)); }
