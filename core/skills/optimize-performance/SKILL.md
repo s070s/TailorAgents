@@ -15,8 +15,11 @@ runs at below-normal priority, so baseline and later runs share the same conditi
    justfile, mise tasks) come before the printed commands.
 2. Goal: what to make faster and how it is measured (a request, a page, a frame, a job, startup). Take it from the
    request; ask only when the request names none. Read the guides' Performance and Errors sections for the stack.
-3. Correctness first: tests, analyze and security must pass before any speed work. A failure → skill debug-protocol,
-   fixed first; measurements of broken code are worthless.
+3. Correctness first: before any speed work the tests and the security commands must pass, and the project must build and
+   pass the analyzers, linters and type checks it has set up itself, with its own settings (.NET: `dotnet build -c
+   Release` without the plan's `-warnaserror -p:AnalysisMode=All`). A failure → skill debug-protocol, fixed first;
+   measurements of broken code are worthless. Findings of rules or tools that only the plan adds go into the report, not
+   fixed first (skill code-health fixes those).
 4. Baseline: release or production build with symbols (the plan's notes say how), representative input and data size,
    warm-up runs, at least 10 measured runs or the tool's own statistics (hyperfine, BenchmarkDotNet, criterion,
    pytest-benchmark, Lighthouse median of 3 or more). Record per metric the command, median, min and max (or the

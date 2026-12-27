@@ -401,6 +401,16 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.ok(!runs.some(run => run.startsWith('dotnet package list')), 'dotnet package list is not on SDK 8');
   });
 
+  // The plan's analyzers switch on rules the project never chose (AnalysisMode=All), so ordinary code fails them.
+  test('speed work waits for the tests and the analyzer settings of the project, not for every rule the plan switches on', () => {
+    const skill = fs.readFileSync(path.join(SKILL_DIR, 'SKILL.md'), 'utf8');
+    const step = /^3\. Correctness first:[\s\S]*?(?=^4\. )/m.exec(skill)[0].replace(/\s+/g, ' ');
+    assert.doesNotMatch(step, /tests, analyze and security must pass/);
+    assert.match(step, /pass the analyzers, linters and type checks it has set up itself, with its own settings/);
+    assert.match(step, /`dotnet build -c Release` without the plan's `-warnaserror -p:AnalysisMode=All`/);
+    assert.match(step, /go into the report, not fixed first/);
+  });
+
   test('the Lighthouse skill pins the version the inventory names', () => {
     const inventory = JSON.parse(fs.readFileSync(path.join(SKILLS_DIR, 'fresh-pc-setup', 'inventory.json'), 'utf8'));
     const inventoryVersion = /lighthouse@(\d+\.\d+\.\d+)/.exec(inventory.tools.find(item => item.id === 'lighthouse').reason)[1];
