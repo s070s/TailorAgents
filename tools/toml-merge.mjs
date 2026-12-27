@@ -5,8 +5,9 @@
 //   ...tables...
 //   # <<< tailor-agents          (end marker)
 // and everything outside the markers is the PC's own and stays byte for byte. Zero dependencies: a TOML 1.0 parser
-// (validation, data and statement positions) is part of this file. Usage (JSON result on stdout, exit 0 unless the
-// arguments are wrong (2) or export cannot read the file (1, with { error })):
+// (validation, data and statement positions) is part of this file. Usage (JSON result on stdout and exit 0; wrong
+// arguments exit 2; a file that cannot be read, or one export cannot use, exits 1 with one line: { error } on stdout
+// from export, plain text on stderr from the others; a missing config.toml or template counts as empty):
 //   node tools/toml-merge.mjs merge <live config.toml> <block template> [--omit <table key>]...
 //       -> { state: created|merged|unchanged|refused, text, notes[], kept[] }; the file is not written
 //   node tools/toml-merge.mjs export <live config.toml> <repo template> <spec.json>
@@ -40,7 +41,9 @@ const START_LINE = `${START_MARKER}: written by install.ps1 (TailorAgents), whic
 const ADDED_BLANK_NOTE = ' (and the blank line above)';
 const BOM = '﻿';
 const USAGE_EXIT_CODE = 2;
-const EXPORT_FAILED_EXIT_CODE = 1;
+const FAILED_EXIT_CODE = 1;
+// the template's path in the repo: the live file is called config.toml too, so a message about the template names it
+const REPO_TEMPLATE = 'clients/codex/files/config.toml';
 
 export class TomlError extends Error {
   constructor(message, line, column) {
@@ -489,6 +492,8 @@ export function parseDottedKey(text) {
 // --- managed block
 
 class Refusal extends Error {}
+// A file the command line names that cannot be read (locked, no access, a folder).
+class ReadError extends Error {}
 
 const keyId = key => JSON.stringify(key);
 const startsWithKey = (key, prefix) => prefix.length <= key.length && prefix.every((segment, index) => key[index] === segment);
@@ -586,9 +591,19 @@ function insertionPoint(statements, textLength) {
   return point;
 }
 
+// The repo template parsed (merge and remove get a copy install.ps1 filled in, with the same lines).
+function parseTemplate(template) {
+  try {
+    return parseToml(template);
+  } catch (error) {
+    if (!(error instanceof TomlError)) throw error;
+    throw new Refusal(`the repo's ${REPO_TEMPLATE} is not valid TOML (${error.message})`);
+  }
+}
+
 // The block template's tables, without the omitted ones (and their sub-tables); refuses keys outside a table.
 function templateSections(blockTemplate, omit) {
-  const parsed = parseToml(blockTemplate);
+  const parsed = parseTemplate(blockTemplate);
   const [preamble, ...tables] = sections(blockTemplate, parsed.statements);
   if (preamble.statements.some(statement => statement.kind === 'pair')) throw new Refusal('the block template has keys outside a table');
   if (tables.some(section => section.kind !== 'table')) throw new Refusal('the block template may hold only [tables]');
@@ -1119,7 +1134,7 @@ export function exportManagedBlock(rawLive, rawTemplate, spec) {
   if (!block) return { text: null, secretPaths: [], differingKeys: [], notes: ['config.toml has no managed block (install.ps1 has not run here)'] };
   const ownedIds = new Set(block.owned.map(keyId));
   const liveSections = sections(live, parsed.statements, block.bodyStart, block.bodyEnd).slice(1).filter(section => ownedIds.has(keyId(section.key)));
-  const templateParsed = parseToml(template);
+  const templateParsed = parseTemplate(template);
   const [templatePreamble, ...templateTables] = sections(template, templateParsed.statements);
   const secretPaths = [];
   const liveById = new Map(liveSections.map(section => [keyId(section.key), section]));
@@ -1131,35 +1146,71 @@ export function exportManagedBlock(rawLive, rawTemplate, spec) {
   for (const section of liveById.values()) pieces.push(portableSection(section, spec, secretPaths));
   const body = pieces.map(ensureNewline).join('');
   const text = ensureNewline(`${templatePreamble.text}${body}`.replace(/\n+$/, '\n'));
-  return { text, secretPaths, differingKeys: differingKeys(templateParsed.data, parseToml(text).data), notes: [] };
+  let exportedData;
+  try {
+    exportedData = parseToml(text).data;
+  } catch (error) {
+    throw new Refusal(`the exported text would not be valid TOML (${error.message})`);
+  }
+  return { text, secretPaths, differingKeys: differingKeys(templateParsed.data, exportedData), notes: [] };
 }
 
 // --- command line
 
+// The text of a file, '' when there is none.
 function readText(filePath) {
-  return fs.existsSync(filePath) ? fs.readFileSync(filePath, 'utf8') : '';
+  try {
+    return fs.readFileSync(filePath, 'utf8');
+  } catch (error) {
+    if (error.code === 'ENOENT') return '';
+    throw new ReadError(`${filePath} cannot be read: ${error.code ?? error.message}`);
+  }
+}
+
+function readSpec(filePath) {
+  const text = readText(filePath).replace(/^﻿/, '');
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new ReadError(`${filePath} cannot be read: not valid JSON`);
+  }
 }
 
 function main(args) {
+  try {
+    return runCommand(args);
+  } catch (error) {
+    if (!(error instanceof ReadError)) throw error;
+    // one line naming the file instead of a stack trace
+    console.error(error.message);
+    return FAILED_EXIT_CODE;
+  }
+}
+
+function runCommand(args) {
   const [command, ...rest] = args;
   if (command === 'merge' && rest.length >= 2) {
     const omit = [];
     for (let index = 2; index < rest.length; index += 2) {
       if (rest[index] !== '--omit' || rest[index + 1] === undefined) return usage();
-      omit.push(parseDottedKey(rest[index + 1]));
+      try {
+        omit.push(parseDottedKey(rest[index + 1]));
+      } catch (error) {
+        if (!(error instanceof TomlError)) throw error;
+        return usage(`--omit "${rest[index + 1]}" is not a table key (${error.message})`);
+      }
     }
     return print(mergeManagedBlock(readText(rest[0]), readText(rest[1]), { omit }));
   }
   if (command === 'remove') return removeCommand(rest);
   if (command === 'export' && rest.length === 3) {
-    const spec = JSON.parse(readText(rest[2]).replace(/^﻿/, ''));
     try {
-      return print(exportManagedBlock(readText(rest[0]), readText(rest[1]), spec));
+      return print(exportManagedBlock(readText(rest[0]), readText(rest[1]), readSpec(rest[2])));
     } catch (error) {
-      if (!(error instanceof TomlError) && !(error instanceof Refusal)) throw error;
+      if (!(error instanceof TomlError) && !(error instanceof Refusal) && !(error instanceof ReadError)) throw error;
       // one line naming the problem instead of a stack trace
-      print({ error: `config.toml: ${error.message}` });
-      return EXPORT_FAILED_EXIT_CODE;
+      print({ error: error instanceof ReadError ? error.message : `config.toml: ${error.message}` });
+      return FAILED_EXIT_CODE;
     }
   }
   if (command === 'check' && rest.length === 1) {
@@ -1190,7 +1241,8 @@ function removeCommand(args) {
   return print(removeManagedBlock(readText(files[0]), { blockTemplate: files[1] ? readText(files[1]) : '', removeChanged, keepRoots }));
 }
 
-function usage() {
+function usage(problem) {
+  if (problem) console.error(problem);
   console.error('usage: node tools/toml-merge.mjs merge <live> <block> [--omit <key>]... | remove <live> [<block>] [--remove-changed] [--keep <root>]... | export <live> <template> <spec.json> | check <file>');
   return USAGE_EXIT_CODE;
 }

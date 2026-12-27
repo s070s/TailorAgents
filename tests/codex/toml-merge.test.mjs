@@ -562,6 +562,58 @@ test('removeManagedBlock leaves a file without a block, an empty one and invalid
   assert.equal(refused.text, broken);
 });
 
+const NO_SECRETS = { paths: [], secrets: { namePattern: 'x^', valuePatterns: [] } };
+
+test('a mistake in the repo template is named as the template\'s, with the live file valid', () => {
+  const broken = `<<<<<<< HEAD\n${BLOCK}`;
+  const named = /the repo's clients\/codex\/files\/config\.toml is not valid TOML \(line 1, column 1: expected a key\)/;
+  const live = mergeManagedBlock('model = "x"\n', BLOCK).text;
+  for (const result of [mergeManagedBlock(live, broken), mergeManagedBlock('', broken), removeManagedBlock(live, { blockTemplate: broken })]) {
+    assert.equal(result.state, 'refused');
+    assert.match(result.notes.join('\n'), named);
+  }
+  assert.throws(() => exportManagedBlock(live, broken, NO_SECRETS), named);
+  // the live file's own mistake is not blamed on the template
+  const liveMistake = mergeManagedBlock('a = [1 2]\n', BLOCK).notes.join('\n');
+  assert.match(liveMistake, /^config\.toml was left alone: it is not valid TOML \(line 1, column/);
+  assert.doesNotMatch(liveMistake, /the repo's/);
+});
+
+test('the command line answers a bad --omit key with exit 2 and an unreadable file with exit 1, each named in a line, without a stack trace', () => {
+  const dir = fs.mkdtempSync(path.join(SCRATCH_BASE, 'toml-merge-'));
+  const run = (...args) => spawnSync(process.execPath, [TOOL, ...args], { encoding: 'utf8' });
+  try {
+    const live = path.join(dir, 'config.toml');
+    const block = path.join(dir, 'block.toml');
+    const spec = path.join(dir, 'spec.json');
+    const folder = path.join(dir, 'folder');
+    fs.writeFileSync(live, mergeManagedBlock('', BLOCK).text);
+    fs.writeFileSync(block, BLOCK);
+    fs.writeFileSync(spec, JSON.stringify(NO_SECRETS));
+    fs.mkdirSync(folder);
+    const badKey = run('merge', live, block, '--omit', 'mcp_servers.a b');
+    assert.equal(badKey.status, 2, badKey.stderr);
+    assert.match(badKey.stderr, /^--omit "mcp_servers\.a b" is not a table key \(line 1, column 15: not a single key\)\nusage: [^\n]+\n$/);
+    const unreadable = `${folder} cannot be read: EISDIR`;
+    for (const args of [['merge', folder, block], ['merge', live, folder], ['remove', folder], ['remove', live, folder], ['check', folder]]) {
+      const result = run(...args);
+      assert.deepEqual([result.status, result.stdout, result.stderr], [1, '', `${unreadable}\n`], args.join(' '));
+    }
+    fs.writeFileSync(path.join(dir, 'broken.json'), '{');
+    for (const [args, error] of [
+      [[folder, block, spec], unreadable], [[live, folder, spec], unreadable], [[live, block, folder], unreadable],
+      [[live, block, path.join(dir, 'broken.json')], `${path.join(dir, 'broken.json')} cannot be read: not valid JSON`],
+    ]) {
+      const result = run('export', ...args);
+      assert.equal(result.status, 1, result.stderr);
+      assert.equal(result.stderr, '');
+      assert.deepEqual(JSON.parse(result.stdout), { error });
+    }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('the command line prints merge and check results as JSON', () => {
   const dir = fs.mkdtempSync(path.join(SCRATCH_BASE, 'toml-merge-'));
   try {
@@ -592,7 +644,7 @@ test('the command line prints merge and check results as JSON', () => {
     assert.equal(spawnSync(process.execPath, [TOOL, 'remove', live, block, '--keep'], { encoding: 'utf8' }).status, 2, '--keep needs a root');
     // export of a file with a broken marker pair: one { error } line and exit 1, no stack trace
     const spec = path.join(dir, 'spec.json');
-    fs.writeFileSync(spec, JSON.stringify({ paths: [], secrets: { namePattern: 'x^', valuePatterns: [] } }));
+    fs.writeFileSync(spec, JSON.stringify(NO_SECRETS));
     fs.writeFileSync(live, `${START_MARKER}\n[agents.x]\n`);
     const exported = spawnSync(process.execPath, [TOOL, 'export', live, block, spec], { encoding: 'utf8' });
     assert.equal(exported.status, 1);
