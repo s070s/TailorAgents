@@ -211,6 +211,21 @@ describeEachClient(ALL_CLIENTS, target => {
     }
   });
 
+  // The installers leave out the optional servers a PC did not choose, so the skill must not promise one.
+  test('fresh-pc-setup names the MCP servers every PC gets and those only a PC that chose them has', () => {
+    const servers = readJson(path.join(SKILLS_DIR, 'fresh-pc-setup', 'inventory.json')).mcp ?? [];
+    const idsOf = tier => servers.filter(server => server.tier === tier).map(server => server.id).sort();
+    const skill = fs.readFileSync(path.join(SKILLS_DIR, 'fresh-pc-setup', 'SKILL.md'), 'utf8');
+    if (servers.length === 0) {
+      assert.match(skill, /plugins likewise: installed but disabled at user scope/);
+      return;
+    }
+    const [, essential, optional] = /install\.ps1 adds to [^\n]*?, (\S+) and those of ([^\n]+?) this PC chose/.exec(skill) ?? [];
+    assert.deepEqual([essential], idsOf('essential'));
+    assert.deepEqual(optional.split(/, | and /).sort(), idsOf('optional'));
+    assert.match(skill, /-Optional` replaces this PC's whole choice\), or write the whole (table|server entry)/);
+  });
+
   test('every hook and plugin script passes node --check', () => {
     const folders = ['hooks', 'plugins'].map(name => path.join(target.treeDir, name)).filter(folder => fs.existsSync(folder));
     const files = folders.flatMap(folder => [...filesUnder(folder, '.js'), ...filesUnder(folder, '.mjs')]);
