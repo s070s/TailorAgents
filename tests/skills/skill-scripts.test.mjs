@@ -497,17 +497,21 @@ describeEachClient(ALL_CLIENTS, target => {
     const root = makeFolder('missing-fonts');
     const face = (family, weight, source) => `@font-face{font-family:"${family}";font-weight:${weight};src:${source}}`;
     const drawn = 'local("Liberation Sans"),local("Arial")';
-    fs.writeFileSync(path.join(root, 'fonts.css'), [face('Drawn', 400, drawn), face('Broken', 400, 'url(/missing.woff2)'), face('Half', 700, drawn), face('Half', 400, 'url(/missing.woff2)')].join('\n'));
+    fs.writeFileSync(path.join(root, 'fonts.css'), [face('Drawn', 400, drawn), face('Broken', 400, 'url(/missing.woff2)'), face('Half', 700, drawn), face('Half', 400, 'url(/missing.woff2)'), face('LatinOnly', 400, `${drawn};unicode-range:U+0000-00FF`)].join('\n'));
     const picture = path.join(root, 'title.svg');
     fs.writeFileSync(picture, '<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="200"><text x="20" y="130" font-size="120" font-family="Liberation Sans, Arial">Hamburg</text></svg>');
     const server = await startServeStatic(root);
     try {
-      const match = (fonts, css) => auditScript('font-match.mjs', '--image', picture, '--lines', 'Hamburg', '--fonts', fonts, '--weights', '400,700', '--fonts-css', css);
+      const match = (fonts, css, lines = 'Hamburg') => auditScript('font-match.mjs', '--image', picture, '--lines', lines, '--fonts', fonts, '--weights', '400,700', '--fonts-css', css);
       const some = match('Drawn,Broken,Half,Mispelled', `${server.base}/fonts.css`);
       if (noBrowserHere(some)) return t.skip('no playwright-core or Chrome here');
       assert.equal(some.status, 0, some.stdout + some.stderr);
       assert.match(some.stdout, /^not loaded: Broken, Mispelled$/m, 'a family with one of its weights is not named');
       assert.match(some.stdout, /^scored 2\/4 families /m);
+      const greek = match('Drawn,LatinOnly,Mispelled', `${server.base}/fonts.css`, 'ΟΔΟΣ'); // no character of it is in the range, so the browser asks for no file
+      assert.equal(greek.status, 0, greek.stdout + greek.stderr);
+      assert.match(greek.stdout, /^skipped, missing glyphs for the text: LatinOnly 400$/m);
+      assert.match(greek.stdout, /^not loaded: Mispelled$/m);
       const none = match('Lato,Inter', `http://127.0.0.1:${await freePort()}/css2`);
       assert.equal(none.status, 1, none.stdout + none.stderr);
       assert.match(none.stdout, /^not loaded: Lato, Inter$/m);
