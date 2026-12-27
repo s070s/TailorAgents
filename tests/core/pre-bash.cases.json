@@ -2916,5 +2916,13 @@
   { "tool": "Bash", "command": "files=$(git ls-files core/policy); for f in $files; do cat \"$f\"; done", "expect": 0 },
   { "tool": "Bash", "command": "files=$(git ls-files core/policy); echo \"$files\" | xargs cat", "expect": 0 },
   { "tool": "PowerShell", "command": "'a.txt','.env' | % { $x = @{ Text = gc $_ } }", "expect": 2, "reason": "never read secrets from the shell" },
-  { "tool": "PowerShell", "command": "'a.txt','.env' | % { $x += [pscustomobject]@{ File = $_ } }", "expect": 0 }
+  { "tool": "PowerShell", "command": "'a.txt','.env' | % { $x += [pscustomobject]@{ File = $_ } }", "expect": 0 },
+  { "tool": "PowerShell", "command": "'.env','.env.local' | % { Test-Path $_ }; if (Test-Path .env.local) { $f = '.env.local' } else { $f = '.env' }; $p = Resolve-Path $f; gc $p", "expect": 2, "reason": "never read secrets from the shell" },
+  { "tool": "PowerShell", "command": "'.env' | % { Test-Path $_ }; if ($c) { $f = '.env' }; $h = @{ p = $f }; gc $h.p", "expect": 2, "reason": "never read secrets from the shell" },
+  { "tool": "Bash", "command": "printf '%s\\n' .env .env.local | while read -r x; do [ -f \"$x\" ] && echo \"$x\"; done; if [ -f .env.local ]; then f=.env.local; else f=.env; fi; p=$(realpath \"$f\"); cat \"$p\"", "expect": 2, "reason": "never read secrets from the shell" },
+  { "tool": "Bash", "command": "echo .env | while read x; do echo \"$x\"; done; if a; then f=.env; fi; export G=\"$(realpath \"$f\")\"; cat \"$G\"", "expect": 2, "reason": "never read secrets from the shell" },
+  { "tool": "Bash", "command": "echo .env | while read -r x; do export X=\"in $x\"; echo \"$X\"; done", "expect": 0 },
+  { "tool": "PowerShell", "command": "'a','.env' | % { @{ Name = Split-Path $_ -Leaf } }", "expect": 0 },
+  { "tool": "PowerShell", "command": "'a','.env' | % { [pscustomobject]@{ Name = Split-Path $_ -Leaf; There = Test-Path $_ } }", "expect": 0 },
+  { "tool": "PowerShell", "command": "'a','.env' | % { [pscustomobject]@{ Name = Split-Path $_ -Leaf; Text = gc $_ } }", "expect": 2, "reason": "never read secrets from the shell" }
 ]

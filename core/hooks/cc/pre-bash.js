@@ -6490,6 +6490,31 @@ function withoutRepeats(texts) {
   return [...unique];
 }
 
+// A list of candidate texts may hold names that came from a pipe, an input or a listing. Its `fed` maps each of them to
+// what the command line itself puts around it ("$PWD/$_": "$PWD/"), so a command that only passes such a name on is told
+// from one with a value the line set (checkCandidateReadings). The part is the text itself when nothing fed is in it.
+const ownPart = (texts, text) => texts.fed?.get(text) ?? text;
+const ownParts = texts => texts.map(text => [text, ownPart(texts, text)]);
+
+// Marks the fed texts of a list from [text, own part] pairs. A text the line also gives itself is not fed.
+function withOwnParts(texts, pairs) {
+  if (texts === TOO_MANY_CANDIDATES) return texts;
+  const own = new Set(pairs.filter(([text, part]) => text === part).map(([text]) => text));
+  const fed = new Map();
+  for (const [text, part] of pairs) {
+    const earlier = fed.get(text);
+    // (two different parts: none is sure)
+    if (earlier && part && earlier !== part) own.add(text);
+    if (!earlier) fed.set(text, part);
+  }
+  own.forEach(text => fed.delete(text));
+  return fed.size > 0 ? Object.assign(texts, { fed }) : texts;
+}
+
+// A list with each text changed, its fed texts still marked.
+const changedTexts = (texts, change) => (texts === TOO_MANY_CANDIDATES ? texts
+  : withOwnParts(texts.map(change), ownParts(texts).map(pair => pair.map(change))));
+
 const joinedParts = parts => parts.join('');
 
 // The texts `join` makes of one text from each list (null for none), in every combination. Above MAX_CANDIDATE_TEXTS
@@ -6499,12 +6524,16 @@ function combinedTexts(lists, join) {
   if (lists.includes(TOO_MANY_CANDIDATES)) return TOO_MANY_CANDIDATES;
   const ways = lists.reduce((count, texts) => count * texts.length, 1);
   const textsOf = rows => rows.map(join).filter(text => text !== null);
+  const partsOf = rows => (lists.some(texts => texts.fed)
+    ? rows.map(row => [join(row), join(row.map((text, at) => ownPart(lists[at], text))) ?? '']) : []);
   if (ways <= MAX_CANDIDATE_TEXTS) {
-    return uniqueCandidates(textsOf(lists.reduce((rows, texts) => rows.flatMap(row => texts.map(text => [...row, text])), [[]])));
+    const rows = lists.reduce((all, texts) => all.flatMap(row => texts.map(text => [...row, text])), [[]]);
+    return withOwnParts(uniqueCandidates(textsOf(rows)), partsOf(rows));
   }
   const several = lists.filter(texts => texts.length > 1);
   const rows = Array.from({ length: Math.max(...several.map(texts => texts.length)) }, (_, at) => lists.map(texts => texts[at % texts.length]));
-  return uniqueCandidates([...textsOf(rows), ...(several.length > 1 ? several.flat() : [])]);
+  const alone = several.length > 1 ? several : [];
+  return withOwnParts(uniqueCandidates([...textsOf(rows), ...alone.flat()]), [...partsOf(rows), ...alone.flatMap(ownParts)]);
 }
 
 // The candidates of a variable by now; null when the hook knows none. `asText`: in bash quotes, where the names a $( )
@@ -6527,7 +6556,7 @@ function candidateTexts(token, context, dialect) {
   // (parts with one text stay one list)
   const add = choices => {
     const last = lists[lists.length - 1];
-    if (last.length === 1 && choices.length === 1) lists[lists.length - 1] = [last[0] + choices[0]];
+    if (last.length === 1 && choices.length === 1 && !last.fed && !choices.fed) lists[lists.length - 1] = [last[0] + choices[0]];
     else lists.push(choices);
   };
   for (const ref of token.refs || []) {
@@ -6575,8 +6604,9 @@ function expansionTexts(expansion, context) {
     const isSet = Boolean(variableValue(name, context, 'posix').value);
     return isSet ? held : joinedLists([held || [], wordTexts(word, context)]);
   }
-  const texts = (held || []).map(value => foreign.operatorValue(value, operator, word)).filter(value => value !== null);
-  return texts.length === 0 ? null : uniqueCandidates(texts);
+  const valueOf = text => foreign.operatorValue(text, operator, word);
+  const texts = (held || []).map(valueOf).filter(value => value !== null);
+  return texts.length === 0 ? null : withOwnParts(uniqueCandidates(texts), ownParts(held).map(([text, part]) => [valueOf(text), valueOf(part) ?? '']));
 }
 
 // The candidate texts of the word inside a ${x:-word}.
@@ -6640,7 +6670,7 @@ function withCandidateInput(command, context) {
   if (texts === null || texts.length === 0) return command;
   const input = { type: 'word', quoted: false, refs: [{ quoted: false }], unresolved: true };
   if (replace === null) return { ...command, words: [...words, { ...input, value: XARGS_INPUT_WORD, candidates: texts }] };
-  const putIn = token => (texts === TOO_MANY_CANDIDATES ? texts : texts.map(text => token.value.split(replace).join(text.trim())));
+  const putIn = token => changedTexts(texts, text => token.value.split(replace).join(text.trim()));
   return { ...command, words: words.map((token, position) => (position <= start || !token.value.includes(replace) ? token
     : { ...token, candidates: putIn(token), candidatesOf: { ...token, refs: [] } })) };
 }
@@ -6655,7 +6685,11 @@ function valueTexts(token, context, dialect) {
 }
 
 // Every text of several lists; TOO_MANY_CANDIDATES when one of them is.
-const joinedLists = lists => (lists.includes(TOO_MANY_CANDIDATES) ? TOO_MANY_CANDIDATES : uniqueCandidates(lists.flat()));
+function joinedLists(lists) {
+  if (lists.includes(TOO_MANY_CANDIDATES)) return TOO_MANY_CANDIDATES;
+  const texts = uniqueCandidates(lists.flat());
+  return lists.some(list => list.fed) ? withOwnParts(texts, lists.flatMap(ownParts)) : texts;
+}
 
 // joinedLists for lists of which some are the names of a listing, worked out when they are needed (candidateNames).
 function joinedNames(lists) {
@@ -6805,7 +6839,7 @@ function recordPosixCandidates(command, context, add) {
     const glued = command.lastGroupJoins && token === words[words.length - 1] && !token.substituted && !token.candidates;
     const texts = valueTexts(token, context, 'posix');
     const names = glued ? lastNames || [] : substitutedNames(token, assigned.length, context);
-    add(name, names || (texts === TOO_MANY_CANDIDATES ? texts : texts.map(text => text.slice(assigned.length))), append !== '');
+    add(name, names || changedTexts(texts, text => text.slice(assigned.length)), append !== '');
   });
 }
 
@@ -6814,7 +6848,8 @@ function arrayItems(command, statement, openerLength, context) {
   const lists = [];
   const addWord = (token, skipped) => {
     const texts = candidateFields(token, context, 'posix');
-    lists.push(texts === TOO_MANY_CANDIDATES ? texts : texts.map(text => text.slice(skipped).replace(/^\[[^\]]*\]=/, '')).filter(Boolean));
+    const items = changedTexts(texts, text => text.slice(skipped).replace(/^\[[^\]]*\]=/, ''));
+    lists.push(items.includes('') ? withOwnParts(items.filter(Boolean), ownParts(items)) : items);
   };
   statement.forEach((token, index) => addWord(token, index === 0 ? openerLength : 0));
   for (let current = command; current.next && current.afterOperators.every(operator => operator === '\n'); current = current.next) {
@@ -6828,7 +6863,10 @@ function arrayItems(command, statement, openerLength, context) {
 function candidateFields(token, context, dialect) {
   const texts = valueTexts(token, context, dialect);
   if (texts === TOO_MANY_CANDIDATES) return texts;
-  return joinedLists(texts.map(text => fieldsOfText(text, token, dialect)));
+  return joinedLists(texts.map(text => {
+    const fields = fieldsOfText(text, token, dialect);
+    return texts.fed?.has(text) ? withOwnParts(fields, fields.map(field => [field, ownPart(texts, text)])) : fields;
+  }));
 }
 
 function fieldsOfText(text, token, dialect) {
@@ -6958,9 +6996,9 @@ function checkCandidateReadings(expanded, context, line, at) {
     return name === 'git' || mayBeRefused(text, name, context, directories) ? [number] : [];
   })));
   const textOf = (texts, number) => (number < texts.length ? texts[number] : texts[0]);
-  const isPassedOn = text => [...pipedSecretNames].some(piped => text.includes(piped)) || !mayBeRefused(text, name, context, directories);
+  const isPassedOn = (texts, text) => !mayBeRefused(ownPart(texts, text), name, context, directories);
   numbers.forEach(number => {
-    context.passesNames = passesNames && lists.every(texts => isPassedOn(textOf(texts, number)));
+    context.passesNames = passesNames && lists.every(texts => isPassedOn(texts, textOf(texts, number)));
     const fileText = (texts, file) => (texts ? textOf(texts, number) : file);
     const words = command.words.flatMap(token => (token.candidates
       ? fieldsOfText(textOf(token.candidates, number), token, context.dialect).map(value => ({ ...token, value, refs: [], unresolved: false,
@@ -7425,16 +7463,11 @@ function namesToCheck(lines, context) {
     return (checksAll && !line.listed) || namesSecretFile(line.name, context);
   });
   names.filter(line => line.listed).forEach(line => listedSecretNames.add(line.name));
-  names.flatMap(line => (line.listed ? [line.name] : line.name.split(/\s+/).filter(part => part && namesSecretFile(part, context))))
-    .forEach(name => pipedSecretNames.add(name));
   return [...new Set(names.map(line => line.name))].slice(0, MAX_CANDIDATE_TEXTS);
 }
 
 // The file names listings gave to a reader, for the refusal's text (secretReadBlocked).
 const listedSecretNames = new Set();
-// The secret names that reached a variable or a word from a pipe, a listing or an input, for the commands that only pass
-// them on (checkCandidateReadings).
-const pipedSecretNames = new Set();
 
 // The names an output holds as the candidates of a word or variable: at once for literals, else worked out when a command
 // that reads files takes them (heldCandidates).
@@ -7449,10 +7482,14 @@ const candidateOutput = (output, context) => laterWhenRun(output, () => {
 });
 
 function laterWhenRun(output, texts) {
-  if (!output.runs) return texts();
+  const fedTexts = () => {
+    const names = texts();
+    return withOwnParts(names, names.map(name => [name, '']));
+  };
+  if (!output.runs) return fedTexts();
   let known = null;
   return () => {
-    known = known || texts();
+    known = known || fedTexts();
     return known;
   };
 }
@@ -7619,10 +7656,11 @@ function hashtableEntry(words) {
   return [first, ...rest.map(token => (token.quoted ? token : { ...token, value: token.value.replace(/\}+$/, '') })).filter(token => token.quoted || token.value)];
 }
 
-// @{ Text = gc $_ }: the command of an entry reads the files its arguments name.
+// @{ Text = gc $_ }: the command of an entry reads the files its arguments name (@{ Name = Split-Path $_ } only shows them).
 function checkHashtableEntryReads(words, context) {
   const [command, ...args] = hashtableEntry(words) || [];
-  if (command) checkSecretArguments(commandName(command.value), args.map(token => token.value), args, { ...context, passesNames: false });
+  if (command) checkSecretArguments(commandName(command.value), args.map(token => token.value), args,
+    { ...context, passesNames: context.passesNames && context.namesUse !== 'reads' });
 }
 
 // True for a list of quoted texts ('a', '.env' | % { Test-Path $_ }) that is a statement of its own and whose items every
