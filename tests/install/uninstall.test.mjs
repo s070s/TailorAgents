@@ -72,6 +72,36 @@ test('uninstall of every set-up leaves only the PC\'s own settings, keys and tex
   assert.ok(!fs.existsSync(path.dirname(layout.selection)), 'the TailorAgents folder went');
 });
 
+test('a CLAUDE.md or AGENTS.md from before the install is not put back, and a step names the backup that holds it', { skip: noPwsh }, () => {
+  const layout = newLayout('own-rules');
+  const ownFiles = [[layout.claude, 'CLAUDE.md', 'claude'], [layout.opencode, 'AGENTS.md', 'opencode']];
+  for (const [folder, name] of [...ownFiles, [layout.codex, 'AGENTS.md']]) {
+    fs.mkdirSync(folder, { recursive: true });
+    fs.writeFileSync(path.join(folder, name), `My own ${name}.\n`);
+  }
+  install(layout, 'claude,opencode,codex');
+  // compared by their long form: a printed path has no 8.3 short name in it
+  const realFolder = filePath => fs.realpathSync.native(path.dirname(filePath));
+  // the file each step names, by client
+  const named = output => Object.fromEntries([...output.replace(/\r/g, '').matchAll(/^- (\w+): the text \S+ held before an install replaced it .* it is in (.+): copy it to /gm)].map(match => [match[1], match[2]]));
+
+  const setupOnly = named(uninstall(layout, ['-Clients', 'claude,opencode,codex', '-Parts', 'setup', '-DryRun']).output);
+  assert.deepEqual(Object.keys(setupOnly).sort(), ['claude', 'opencode'], 'Codex keeps the text in its AGENTS.md');
+  for (const [folder, name, client] of ownFiles) {
+    assert.equal(realFolder(setupOnly[client]), realFolder(path.join(folder, name)));
+    assert.equal(readText(setupOnly[client]), `My own ${name}.\n`);
+  }
+
+  const result = uninstall(layout, ['-Clients', 'claude,opencode,codex', '-Parts', 'setup,backups']);
+  assert.equal(result.status, 0, result.output);
+  const steps = named(result.output);
+  for (const [folder, name, client] of ownFiles) {
+    assert.ok(!fs.existsSync(path.join(folder, name)), `${name} of the repo went`);
+    assert.notEqual(realFolder(steps[client]), realFolder(path.join(folder, name)));
+    assert.equal(readText(steps[client]), `My own ${name}.\n`, 'the named copy holds the own text');
+  }
+});
+
 test('uninstall of one client\'s set-up leaves the other client as it was and still listed', { skip: noPwsh }, () => {
   const layout = newLayout('one');
   install(layout, 'claude,codex');

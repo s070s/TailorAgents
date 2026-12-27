@@ -124,7 +124,7 @@ Codex only: where winget gives Codex no `codex` command (no Developer Mode, so n
 
 | Part | Removes |
 |---|---|
-| `setup` | The files install.ps1 put down (only those its `repo-files.json` lists), the repo's part of the native config, `pc-profile.json` and the machine rules. Your own keys, hooks, servers and text stay. |
+| `setup` | The files install.ps1 put down (only those its `repo-files.json` lists), the repo's part of the native config, `pc-profile.json` and the machine rules. Your own keys, hooks, servers and text stay. A `CLAUDE.md` (Claude Code) or `AGENTS.md` (OpenCode) of yours that an install replaced is not put back: its text is in the `.bak-<timestamp>` file beside it (with the `backups` part: in the backup folder), and the run names that file. |
 | `backups` | The `*.bak-<timestamp>` files of earlier installs |
 | `temp` | The client's temp folder (logs, caches, browser profiles) |
 | `desktop` | The client's desktop app |

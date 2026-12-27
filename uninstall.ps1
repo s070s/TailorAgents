@@ -6,7 +6,8 @@ part by part, without breaking a client or anything else.
 .DESCRIPTION
 Parts, asked one by one in an interactive console (-Parts answers them; non-interactive runs need it):
   setup    the client's installed tree (only the files its repo-files.json lists, as installed), the repo's part of
-           its native config (the PC's own keys, hooks, servers and text stay), pc-profile.json and the machine rules
+           its native config (the PC's own keys, hooks, servers and text stay), pc-profile.json and the machine rules;
+           a CLAUDE.md (Claude Code) or AGENTS.md (OpenCode) an install replaced is not put back: a step names its backup
   backups  the *.bak-<timestamp> files earlier installs left in the client's folders
   temp     the client's temp folder (%TEMP%\<client>: logs, caches, browser profiles)
   desktop  the client's desktop app;  cli  its command-line program (the program only: sign-in, sessions, history and
@@ -480,6 +481,24 @@ function Uninstall-ClientSetup([string]$Client, $RemovedSetups) {
     if ($keptCount -eq 0) { $RemovedSetups.Add($Client) }
 }
 
+# The backups of the rules file the set-up just lost, oldest first. Claude Code's CLAUDE.md and OpenCode's AGENTS.md are
+# whole files of the repo, so the text one held before an install is only in these; Codex's AGENTS.md is a merged file
+# that keeps the PC's text, and Copilot's rules have a file name of the repo's own.
+function Find-RulesBackup {
+    $name = "$($ClientManifest['targets']['rules/global.md'])"
+    if (-not $name -or $name.Contains('/') -or $name -in @($ClientManifest['install']['mergedFiles'])) { return @() }
+    if ($RemovedFiles -notcontains (Get-FullPath (Join-Path $ConfigDir $name))) { return @() }
+    return @(Get-ChildItem -LiteralPath $ConfigDir -File -Force -Filter "$name.bak-*" | Where-Object { $_.Name -match $BackupNamePattern } | Sort-Object Name | ForEach-Object { $_.FullName })
+}
+
+# The step that names those backups: in the backup folder when the backups part took them (-BackupsWent), else in place.
+function Add-RulesBackupStep([string]$Client, [string[]]$Backups, [switch]$BackupsWent) {
+    if ($Backups.Count -eq 0) { return }
+    $name = $ClientManifest['targets']['rules/global.md']
+    $paths = @(foreach ($backup in $Backups) { if ($BackupsWent -and -not $BackupFailures.Contains($backup)) { Join-Path $BackupRoot $Client (Split-Path -Leaf $backup) } else { $backup } })
+    $ManualSteps.Add("$Client`: the text $name held before an install replaced it (your own rules) is not put back; it is in $($paths -join ', ')$(if ($paths.Count -gt 1) { ' (oldest first)' }): copy it to $(Join-Path $ConfigDir $name) to use it again")
+}
+
 # One client program: winget, npm or its own files; a program found only on PATH is a step for you.
 function Uninstall-ClientApp([string]$Client, $App) {
     Write-Output "--- $($App['name'])"
@@ -723,6 +742,8 @@ try {
                     Uninstall-ClientSetup $plan.client $removedSetups
                     if ($plan.client -notin $removedSetups) { [void]$plan.chosen.Remove('setup') }
                 }
+                # looked up before the backups part moves them
+                $rulesBackups = @(Find-RulesBackup)
                 if ('backups' -in $plan.chosen) {
                     Write-Output '--- backups'
                     foreach ($root in (Get-ClientRoot $ClientManifest $ConfigDir)) {
@@ -731,6 +752,7 @@ try {
                         Move-PathToBin @($backupFiles | Where-Object { -not $BackupFailures.Contains($_) }) $root.dir 'backups'
                     }
                 }
+                Add-RulesBackupStep $plan.client $rulesBackups -BackupsWent:('backups' -in $plan.chosen)
                 if ('temp' -in $plan.chosen) {
                     Write-Output '--- temp folder'
                     Move-PathToBin @(Get-ClientTempDir $ClientManifest) $env:TEMP 'temp folder'
