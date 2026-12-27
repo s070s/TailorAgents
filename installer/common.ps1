@@ -238,8 +238,10 @@ function Get-FullPath([string]$Path) {
 }
 
 # A folder given as a parameter, as a full path: a relative one from the folder of the prompt (after Set-Location .NET
-# still resolves from the folder the process started in).
+# still resolves from the folder the process started in). An empty one (an unset variable) is refused: it would mean the
+# folder of the prompt.
 function Resolve-ParameterPath([string]$Path) {
+    if ([string]::IsNullOrWhiteSpace($Path)) { throw 'an empty folder was given for -RepoDir, -ConfigDir or -TreeDir: name a folder or leave the parameter out' }
     return Get-FullPath $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Path)
 }
 

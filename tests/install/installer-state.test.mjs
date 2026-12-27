@@ -311,6 +311,12 @@ test('relative folders given to sync.ps1 and install.ps1 count from the folder o
   assert.ok(sync.output.includes(`sync ${path.join(prompt, 'live')} -> ${path.join(prompt, 'other-clone', 'clients', 'claude', 'files')} (dry run)`), sync.output);
   const install = run(`& ${quotePwsh(INSTALL)} -Clients claude -Set Essentials -SkipToolkit -SkipPlugins -SkipApp -DryRun -TreeDir ./tree`);
   assert.match(install.output, /^would create: rules\\from-the-prompt\.md\r?$/m);
+  for (const empty of ["''", "' '"]) {
+    const refused = run(`& ${quotePwsh(SYNC)} -Client claude -ConfigDir live -RepoDir ${empty}`);
+    assert.notEqual(refused.status, 0, refused.output);
+    assert.match(refused.output, /an empty folder was given/);
+  }
+  assert.deepEqual(fs.readdirSync(prompt).sort(), ['live', 'tree'], 'an empty -RepoDir writes nothing into the folder of the prompt');
 });
 
 // RR-INST-04: a hard-linked config is written in place, so the link to the other copy stays.
