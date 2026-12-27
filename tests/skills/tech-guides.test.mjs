@@ -240,4 +240,11 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.match(text, /null, empty or only partly filled and no query is sent/);
     assert.match(text, /\| Related data is null, empty or incomplete, no error \| High \|/);
   });
+
+  test('tech-guides: postgresql.md says COPY ignores GENERATED ALWAYS, and names the cap on the autovacuum threshold of version 18', () => {
+    const text = readGuide(path.join('databases', 'postgresql.md')).replace(/\s+/g, ' ');
+    assert.match(text, /`COPY` always takes the given values/);
+    assert.match(text, /\| Duplicate key from identity column after data load \|[^|]*\|[^|]*\|[^|]*`setval\(pg_get_serial_sequence\([^|]*not `COPY`/);
+    assert.match(text, /PostgreSQL 18 caps[^.]*`autovacuum_vacuum_max_threshold`/);
+  });
 });

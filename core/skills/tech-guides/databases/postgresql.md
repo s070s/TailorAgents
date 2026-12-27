@@ -24,8 +24,8 @@ Applies to: PostgreSQL 17 and 18 (rules marked 18 changed or were documented in 
 - Strings cannot contain the NUL character (code 0) in any text type. [Character types][character-types]
 - `GENERATED { ALWAYS | BY DEFAULT } AS IDENTITY` is the SQL-standard form; `serial` is shorthand for `integer NOT NULL DEFAULT nextval(...)`; it accepts explicit values and its sequence is only loosely tied to the column. [CREATE
   TABLE][create-table]
-- Neither identity nor serial is unique or gap-free (rollbacks, crashes, caching); add `PRIMARY KEY`/`UNIQUE`. `ALWAYS` rejects explicit values unless `OVERRIDING
-  SYSTEM VALUE`. [CREATE TABLE][create-table]
+- Neither identity nor serial is unique or gap-free (rollbacks, crashes, caching); add `PRIMARY KEY`/`UNIQUE`. In `INSERT`, `ALWAYS` rejects explicit values
+  unless `OVERRIDING SYSTEM VALUE`; `COPY` always takes the given values. [CREATE TABLE][create-table]
 - Identity is not inherited through `INHERITS`; `LIKE ... INCLUDING IDENTITY` creates a new sequence, not a shared one. [CREATE
   TABLE][create-table]
 - Job queues: `SELECT ... FOR UPDATE SKIP LOCKED` lets workers claim different rows; the result is an intentionally inconsistent view, so use it only for queue-like
@@ -41,7 +41,7 @@ Applies to: PostgreSQL 17 and 18 (rules marked 18 changed or were documented in 
 - Long-open transactions (including `idle in transaction`) stop vacuum removing recently dead rows and cause bloat; set `idle_in_transaction_session_timeout`.
   [Client config][client-config]
 - Autovacuum triggers on dead-row thresholds (`autovacuum_vacuum_threshold + scale_factor × reltuples`) and does not analyze partitioned tables; per-table storage
-  parameters override the globals. [Routine vacuuming][routine-vacuuming]
+  parameters override the globals. PostgreSQL 18 caps the threshold at `autovacuum_vacuum_max_threshold` (default 100 million, -1 = no cap). [Routine vacuuming][routine-vacuuming]
 - Index types: B-tree (default; `< <= = >= >`, `BETWEEN`, `IS NULL`, sorted output, `LIKE 'prefix%'` only with C collation or a `text_pattern_ops` index), Hash (`=` only), GiST/SP-GiST (geometry, nearest-neighbor),
   GIN (arrays, multi-valued), BRIN (large tables whose values correlate with physical order). [Index
   types](https://www.postgresql.org/docs/current/indexes-types.html)
@@ -85,7 +85,7 @@ Applies to: PostgreSQL 17 and 18 (rules marked 18 changed or were documented in 
 | Times shifted by hours | High | `timestamp` vs `timestamptz` mix-up or session `TimeZone` | Use `timestamptz`; set `TimeZone` explicitly. [Date/time][date-time-types] |
 | Bloated tables, slow scans | Medium | Dead rows not vacuumed (long transactions, disabled autovacuum) | Fix blockers, tune per-table autovacuum. [Vacuuming][routine-vacuuming] |
 | New connections refused (only superuser slots left) | High | `max_connections` minus reserved slots reached | Pool connections; lower per-app pool size. [Connections][connection-settings] |
-| Duplicate key from identity column after data load | Medium | Explicit values inserted without advancing the sequence | Advance the sequence past `max(id)`; use `ALWAYS`. [CREATE TABLE][create-table] |
+| Duplicate key from identity column after data load | Medium | Explicit values inserted without advancing the sequence | After every load with explicit ids run `setval(pg_get_serial_sequence('t', 'id'), max(id))` over the table; `ALWAYS` guards `INSERT` only, not `COPY`. [CREATE TABLE][create-table] |
 
 ## Bad practices
 | Instead of | Do | Why |
