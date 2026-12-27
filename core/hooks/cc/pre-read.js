@@ -19,6 +19,9 @@ const TEXT_FIELDS = { grep: new Set(['pattern']) };
 const GREP_GLOB_FIELDS = ['glob', 'include'];
 // the input fields that name the folder a tool reads in (Glob's and Grep's path, Codex list_dir's dir_path)
 const FOLDER_FIELDS = ['path', 'directory', 'cwd', 'dir_path'];
+// the field a search tool names several folders in, as one text or a list (Copilot's Grep and Glob: docs/CLIENT-FACTS.md);
+// any other tool's paths (an MCP tool's) lists files
+const FOLDER_LIST_FIELD = 'paths';
 // the file tools that search or list a folder (Grep, Glob, List: the adapters pass their clients' file tools under
 // these names): they read the working directory without a path. Any other tool (a web search, an MCP tool named
 // search or list) reads no file of the working directory.
@@ -81,10 +84,22 @@ function stop(rule, replacement) {
   lib.block(HOOK, rule, replacement);
 }
 
-// The working directories a relative input field is read from: the tool's folder field, then the session's folder.
-function readDirectories(toolInput, cwd) {
-  const folders = FOLDER_FIELDS.map(name => toolInput[name]).filter(value => typeof value === 'string' && value !== '');
-  return [...folders.map(folder => path.resolve(cwd, folder)), cwd]
+// The folders the input's single folder fields name.
+function folderFieldsOf(toolInput) {
+  return FOLDER_FIELDS.map(name => toolInput[name]).filter(value => typeof value === 'string' && value !== '');
+}
+
+// The folders a search tool reads, as its input names them: its first folder field and every entry of paths. An empty
+// text stands for the working directory, which is also the one folder when the input names none.
+function searchFolders(toolInput) {
+  const listed = [toolInput[FOLDER_LIST_FIELD]].flat(MAX_INPUT_DEPTH).filter(value => typeof value === 'string');
+  const folders = [...folderFieldsOf(toolInput).slice(0, 1), ...listed];
+  return folders.length > 0 ? [...new Set(folders)] : [''];
+}
+
+// The working directories a relative input field is read from: the folders the tool names, then the session's folder.
+function readDirectories(folders, cwd) {
+  return [...[...new Set(folders)].map(folder => path.resolve(cwd, folder)), cwd]
     .map(directory => foreign.directoryOf(directory, []))
     .filter(Boolean);
 }
@@ -197,24 +212,27 @@ function grepGlobs(glob) {
 
 const RG_MISSING = Symbol('rg is not installed');
 
-// The secret files (secrets.js) a Grep reads: rg lists the files the search covers as Grep runs it (hidden files
-// included, the ignore files honoured, its glob and type applied; a glob overrides the ignore files), and the secret
-// ones are picked out. A git-ignored .env is thus no reason to refuse; an unignored one, or *.toml reaching an ignored
-// mise.local.toml, is. Null when rg could not list them in time, RG_MISSING when rg does not start (lib.run reports
-// both as status -1).
-function secretFilesSearched(folder, toolInput) {
-  const search = narrowedSearch(folder, grepGlobOf(toolInput));
+// The secret files (secrets.js) a Grep of `folders` reads: rg lists the files the search covers as Grep runs it (hidden
+// files included, the ignore files honoured, its glob and type applied; a glob overrides the ignore files), and the
+// secret ones are picked out. A git-ignored .env is thus no reason to refuse; an unignored one, or *.toml reaching an
+// ignored mise.local.toml, is. Null when rg could not list them in time, RG_MISSING when rg does not start (lib.run
+// reports both as status -1).
+function secretFilesSearched(folders, toolInput) {
+  // how far a glob narrows depends on the glob alone, so one glob is left for every folder
+  const searches = folders.map(folder => narrowedSearch(folder, grepGlobOf(toolInput)));
+  const [search] = searches;
   const type = typeof toolInput.type === 'string' ? toolInput.type : '';
   const args = ['--files', '--hidden', ...grepGlobs(search.glob).flatMap(glob => ['--glob', glob])];
   if (type !== '') args.push('--type', type);
   // a folder relative to the hook's own folder has no stable meaning: its listing is not kept; neither is one narrowed by
-  // a glob or type, whose few listed files stamp too few folders to see a secret file added in another one
-  const cacheKey = path.isAbsolute(search.folder) && search.glob === '' && type === ''
+  // a glob or type, whose few listed files stamp too few folders to see a secret file added in another one, nor one of
+  // several folders
+  const cacheKey = searches.length === 1 && path.isAbsolute(search.folder) && search.glob === '' && type === ''
     ? JSON.stringify([foreign.comparable(path.resolve(search.folder)), search.glob, type]) : null;
   if (cacheKey && keptListingIsClean(cacheKey, search.folder)) return [];
   const timeout = Math.min(LISTING_MAX_MS, lib.remainingMs() - LISTING_RESERVE_MS);
   const startMs = Date.now();
-  const result = lib.run('rg', [...args, '--', search.folder], { timeout });
+  const result = lib.run('rg', [...args, '--', ...searches.map(({ folder }) => folder)], { timeout });
   if (result.errorCode === 'ENOENT') return RG_MISSING;
   if (result.status === -1) return null;
   const listed = result.stdout.split(/\r?\n/).filter(line => line !== '');
@@ -309,10 +327,11 @@ function keepCleanListing(cacheKey, folder, listed, startMs) {
   }
 }
 
-function refuseSecretsSearched(folder, toolInput) {
-  const found = secretFilesSearched(folder, toolInput);
-  if (found === RG_MISSING) stop(`rg is not installed, so the files ${folder} holds cannot be checked for secret files`, 'install the toolkit (skill fresh-pc-setup)');
-  if (found === null) stop(`the files ${folder} holds could not be listed in time for secret files (rg)`, 'search a smaller folder or name a glob');
+function refuseSecretsSearched(folders, toolInput) {
+  const found = secretFilesSearched(folders, toolInput);
+  const shown = shownText(folders.join(', '));
+  if (found === RG_MISSING) stop(`rg is not installed, so the files ${shown} holds cannot be checked for secret files`, 'install the toolkit (skill fresh-pc-setup)');
+  if (found === null) stop(`the files ${shown} holds could not be listed in time for secret files (rg)`, 'search a smaller folder or name a glob');
   if (found.length > 0) stop(`${shownText(found[0])} is a secret file this search would read`, `${lib.secrets.secretHint(found[0])}, or a glob that leaves it out`);
 }
 
@@ -330,11 +349,13 @@ lib.main(HOOK, input => {
   // Grep reads every file's contents (rg --hidden): the home folder is no exemption for it, unless its glob limits it
   // to a folder below (Desktop/**); a name listing (Glob, List) reads no contents there
   const search = { homeExempt: !isGrep, glob: isGrep ? grepGlobOf(toolInput) : '' };
-  const directories = readDirectories(toolInput, cwd);
   const searchTool = SEARCH_TOOL.test(toolName);
-  // a search with no folder field reads the working directory: refused when that folder holds another client's folder
-  const folderField = FOLDER_FIELDS.find(name => typeof toolInput[name] === 'string' && toolInput[name] !== '');
-  const cwdRoot = folderField || !searchTool ? null
+  const searched = searchTool ? searchFolders(toolInput) : [];
+  const directories = readDirectories(folderFieldsOf(toolInput), cwd);
+  // a search's pattern is read from the folders of paths too; those entries are not read from each other
+  const patternDirectories = readDirectories([...folderFieldsOf(toolInput), ...searched.filter(folder => folder !== '')], cwd);
+  // a search that names no folder reads the working directory: refused when that folder holds another client's folder
+  const cwdRoot = !searched.includes('') ? null
     : foreign.foreignRootBelow(narrowedSearch(foreign.directoryOf(cwd, []) || cwd, search.glob).folder, search.homeExempt);
   if (cwdRoot) stop(`${cwd} holds another agent client's folder (${cwdRoot}); give the search a path`, foreign.ownCopyHint());
   const mcpTool = MCP_TOOL.test(toolName);
@@ -359,9 +380,9 @@ lib.main(HOOK, input => {
     // a file: URL is checked as written and as a browser decodes it (%2Eclient is .client)
     for (const form of [value, decodedFileUrl(value)].filter(Boolean)) {
       if (checksName && lib.secrets.mayNameSecret(form, cwd)) stop(`${shownText(form)} is a secret file`, lib.secrets.secretHint(form, cwd));
-      const refusal = refusalOf(form, directories, search, checks);
+      const refusal = refusalOf(form, field === FOLDER_LIST_FIELD ? directories : patternDirectories, search, checks);
       if (refusal) stop(refusal, foreign.ownCopyHint());
     }
   }
-  if (isGrep) refuseSecretsSearched(folderField ? foreign.directoryOf(toolInput[folderField], directories) || toolInput[folderField] : cwd, toolInput);
+  if (isGrep) refuseSecretsSearched(searched.map(folder => (folder === '' ? cwd : foreign.directoryOf(folder, directories) || folder)), toolInput);
 }, { failClosed: true });

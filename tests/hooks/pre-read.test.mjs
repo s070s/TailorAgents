@@ -120,6 +120,16 @@ describeEachClient(ALL_CLIENTS, target => {
     ['Glob without a path in a folder that holds another client\'s temp folder', 'Glob', { pattern: '*.json' }, TEMP_ROOT, 2],
     ['Grep without a path in the project folder', 'Grep', { pattern: 'x' }, REPO_DIR, 0],
     ['List without a path in a folder that holds another client\'s temp folder', 'List', {}, TEMP_ROOT, 2],
+    // Copilot's Grep and Glob name their folders in paths, as a text or a list; the working directory is searched only
+    // when paths names none (an empty text is the working directory)
+    ['Grep whose paths text names the project, in a folder that holds another client\'s temp folder', 'Grep', { pattern: 'x', paths: REPO_DIR }, TEMP_ROOT, 0],
+    ['Grep whose paths list names the project, there', 'Grep', { pattern: 'x', paths: [REPO_DIR] }, TEMP_ROOT, 0],
+    ['Glob whose paths text names the project, there', 'Glob', { pattern: '*.md', paths: REPO_DIR }, TEMP_ROOT, 0],
+    ['Glob whose paths list names the project, there', 'Glob', { pattern: '*.md', paths: [REPO_DIR] }, TEMP_ROOT, 0],
+    ['Grep with an empty paths list, there', 'Grep', { pattern: 'x', paths: [] }, TEMP_ROOT, 2],
+    ['Glob with an empty paths text, there', 'Glob', { pattern: '*.md', paths: '' }, TEMP_ROOT, 2],
+    ['Grep whose paths list holds the project and an empty text, there', 'Grep', { pattern: 'x', paths: [REPO_DIR, ''] }, TEMP_ROOT, 2],
+    ['Glob whose paths list holds the project and another client\'s folder', 'Glob', { pattern: '*.md', paths: [REPO_DIR, FOREIGN_CONFIG] }, null, 2],
     // only the file tools search the working directory: a web search or an MCP tool named search or list does not
     ['web_search in a folder that holds another client\'s temp folder', 'web_search', { query: 'x' }, TEMP_ROOT, 0],
     ['an MCP search tool there', 'mcp__docs__search_docs', { query: 'x' }, TEMP_ROOT, 0],
@@ -286,6 +296,18 @@ describeEachClient(ALL_CLIENTS, target => {
     });
   }
 
+  // A folder without a secret file, one whose .env lies in b/, and a repo that ignores the whole folder its key lies in.
+  const CLEAN_FOLDER = path.join(TEMP_ROOT, 'clean-folder');
+  const SECRET_BELOW = path.join(TEMP_ROOT, 'secret-below');
+  const IGNORED_FOLDER = path.join(TEMP_ROOT, 'ignored-folder');
+  for (const file of [path.join(CLEAN_FOLDER, 'notes.md'), path.join(SECRET_BELOW, 'a', 'notes.md'), path.join(SECRET_BELOW, 'b', '.env'),
+    path.join(IGNORED_FOLDER, 'notes.md'), path.join(IGNORED_FOLDER, 'out', 'server.key')]) {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, 'SECRET=x\n');
+  }
+  fs.writeFileSync(path.join(IGNORED_FOLDER, '.gitignore'), 'out/\n');
+  spawnSync('git', ['init', '-q', IGNORED_FOLDER], { timeout: HOOK_TIMEOUT_MS });
+
   // A Grep reads the secret files rg lists where it searches (its glob overrides the ignore files, as rg's does): an
   // unignored .env is refused, a git-ignored one is not, and a broad glob is refused only where a secret matches it.
   const LISTING_REFUSAL = /^hook pre-read: .* is a secret file this search would read\. Use: leave secret files to me/;
@@ -310,6 +332,21 @@ describeEachClient(ALL_CLIENTS, target => {
     // Codex grep_files and OpenCode grep name their filter include
     ['Grep there whose include limits it to *.md', { pattern: 'SECRET', path: OPEN_SECRETS, include: '*.md' }, REPO_DIR, 0],
     ['Grep there whose include reaches .env', { pattern: 'SECRET', path: OPEN_SECRETS, include: '*.env' }, REPO_DIR, 2],
+    // Copilot's paths, as a text or a list: those folders are searched, not the working directory
+    ['Grep whose paths text names a folder with an unignored .env', { pattern: 'SECRET', paths: OPEN_SECRETS }, REPO_DIR, 2],
+    ['Grep whose paths list names that folder', { pattern: 'SECRET', paths: [OPEN_SECRETS] }, REPO_DIR, 2],
+    ['Grep whose paths list names that folder second', { pattern: 'SECRET', paths: [CLEAN_FOLDER, OPEN_SECRETS] }, REPO_DIR, 2],
+    ['Grep whose path is clean and whose paths names that folder', { pattern: 'SECRET', path: CLEAN_FOLDER, paths: [OPEN_SECRETS] }, REPO_DIR, 2],
+    ['Grep whose paths names an ignored folder that holds a key', { pattern: 'SECRET', paths: path.join(IGNORED_FOLDER, 'out') }, IGNORED_FOLDER, 2],
+    ['Grep whose paths text names a clean folder, in a folder with a .env', { pattern: 'SECRET', paths: CLEAN_FOLDER }, OPEN_SECRETS, 0],
+    ['Grep whose paths list names clean folders, in a folder with a .env', { pattern: 'SECRET', paths: [CLEAN_FOLDER, path.join(SECRET_BELOW, 'a')] }, OPEN_SECRETS, 0],
+    ['Grep whose paths names one plain file, in a folder with a .env', { pattern: 'SECRET', paths: [path.join(OPEN_SECRETS, 'notes.md')] }, OPEN_SECRETS, 0],
+    ['Grep with an empty paths list in a folder with a .env', { pattern: 'SECRET', paths: [] }, OPEN_SECRETS, 2],
+    ['Grep whose paths list holds an empty text in a folder with a .env', { pattern: 'SECRET', paths: [CLEAN_FOLDER, ''] }, OPEN_SECRETS, 2],
+    ['Grep of two paths with the glob *.md', { pattern: 'SECRET', paths: [CLEAN_FOLDER, OPEN_SECRETS], glob: '*.md' }, REPO_DIR, 0],
+    ['Grep of two paths whose glob reaches *.key files', { pattern: 'x', paths: [CLEAN_FOLDER, OPEN_SECRETS], glob: '*.key' }, REPO_DIR, 2],
+    ['Grep of two paths whose glob names the folder below that holds a .env', { pattern: 'x', paths: [CLEAN_FOLDER, SECRET_BELOW], glob: 'b/**' }, REPO_DIR, 2],
+    ['Grep of two paths whose glob names a clean folder below', { pattern: 'x', paths: [CLEAN_FOLDER, SECRET_BELOW], glob: 'a/**' }, REPO_DIR, 0],
   ];
   const RG_MISSING_SKIP = lookupOnPath('rg') ? false : 'rg is not installed (toolkit essential)';
 
@@ -324,6 +361,13 @@ describeEachClient(ALL_CLIENTS, target => {
     const result = runHook('Grep', search);
     assert.equal(result.status, 2, result.stderr);
     assert.match(result.stderr, LISTING_REFUSAL);
+  });
+
+  // the guards resolve a relative word against a folder in its drive form only
+  test('a Glob pattern is read from the folder paths names too', { skip: process.platform === 'win32' ? false : 'needs a drive path' }, () => {
+    const result = runHook('Glob', { pattern: `${FOREIGN_FROM_HOME}/*.json`, paths: [HOME] });
+    assert.equal(result.status, 2, result.stderr || '(no stderr)');
+    assert.match(result.stderr, REFUSAL);
   });
 
   for (const [name, toolInput, cwd, expect] of LISTING_CASES) {

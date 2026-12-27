@@ -386,6 +386,23 @@ test('pre-tool refuses view and grep of a secret file in any folder, and lets an
   assertAllowed(preTool('view', { path: path.join(PROJECT_DIR, '.env.example') }));
 });
 
+// Copilot's Grep and Glob name their folders in paths (docs/CLIENT-FACTS.md, tool names); the working directory was
+// checked instead, so a .env in another folder was read and a clean folder was refused for a .env in the project.
+test('pre-tool checks the folders a Grep\'s paths names for secret files, not the working directory', () => {
+  const secretRefusal = 'is a secret file this search would read';
+  const dirty = path.join(SCRATCH_DIR, 'dirty-project');
+  const clean = path.join(dirty, 'src');
+  fs.mkdirSync(clean, { recursive: true });
+  fs.writeFileSync(path.join(dirty, '.env'), 'TOKEN=x\n');
+  fs.writeFileSync(path.join(clean, 'a.txt'), 'x\n');
+  const search = paths => ({ pattern: 'TOKEN', paths, output_mode: 'content' });
+  for (const paths of [dirty, [dirty], [clean, dirty]]) assertDenied(preTool('Grep', search(paths)), secretRefusal);
+  for (const paths of [clean, [clean], 'src', ['src']]) assertAllowed(preTool('Grep', search(paths), dirty));
+  assertDenied(preTool('Grep', { pattern: 'TOKEN', output_mode: 'content' }, dirty), secretRefusal);
+  assertDenied(preTool('Grep', search([]), dirty), secretRefusal);
+  assertDenied(preTool('Grep', search(path.join(dirty, '.env'))), 'is a secret file');
+});
+
 test('pre-tool lets project reads, edits, plain commands and unguarded tools pass with no output', () => {
   assertAllowed(preTool('Read', { path: path.join(PROJECT_DIR, 'a.txt') }));
   assertAllowed(preTool('Edit', '*** Begin Patch\n*** Add File: notes.txt\n+hello\n*** End Patch\n'));
