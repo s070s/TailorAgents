@@ -21,8 +21,12 @@ A number that counts up when it scrolls into view is read once it stands still, 
 half way: only that number differs, and by another amount in each run. Rerun once to see that, compare the end number on both
 pages (or in both sources) yourself and name it in the report; the result stays "not identical".
 
-A moving carousel can give layout-only differences that change from run to run: rerun with `--no-layout` and say so
-in the report. `NOT LOADED` = status 0 or 4xx/5xx on one side; it is never a pass (SKILL.md step 4).
+A slider or changing word driven by a script timer of 2 s or more is read in the same state on both sides (SKILL.md step 4).
+One driven by a shorter timer or frame by frame (`requestAnimationFrame`) can still be caught at another point, so its differences
+change from run to run. Layout only: rerun with `--no-layout` and say so in the report. Text, styles or elements too:
+compare its slides on both pages yourself and name it in the report; the result stays "not identical".
+
+`NOT LOADED` = status 0 or 4xx/5xx on one side; it is never a pass (SKILL.md step 4).
 
 ## Asking for the go
 Write the question after the run, with the numbers from its output:

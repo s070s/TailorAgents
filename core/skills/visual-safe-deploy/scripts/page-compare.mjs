@@ -5,7 +5,8 @@
 // underlines), borders, background images, opacity, ::before/::after and fonts (family, weight, size/line-height, style,
 // alignment) of every meaningful element, and a layout signal (each visible element's left edge, top edge, width and
 // height, plus the page height), and the keyframes of endless animations. Each page is scrolled once first, so text that fades
-// in on scroll and lazy pictures are compared too. It is not a pixel compare (SKILL.md step 4 lists what it cannot see): look
+// in on scroll and lazy pictures are compared too. Script timers of 2 s and more wait for this script (holdLongTimers), so a slow
+// live site and a fast local build are read in the same state. It is not a pixel compare (SKILL.md step 4 lists what it cannot see): look
 // at the page itself for layout changes.
 // Live pages load with GET only, same-host requests only and no trackers (nothing is sent anywhere); successful live
 // grabs are cached per job (a failed one is never cached).
@@ -25,13 +26,17 @@ const SETTLE_MIN_MS = 300; // always wait this long after the fonts are ready: a
 const SETTLE_STEP_MS = 150; // the page is settled when its layout and text are the same at two checks this far apart
 const TEXT_SETTLE_MS = 3000; // most a page may take when scrolling changed its text: a number that counts up runs 1 to 3 s
 const TEXT_STILL_MS = 1200; // such a text must stand still this long: a slow count to a small number rests between two steps
-const SCHEMA = 7; // bump when collect() changes, so older live caches are fetched again (7: endless animations, line ends of SVG files)
+const SCHEMA = 8; // bump when what is read changes, so older live caches are fetched again (8: long script timers are held)
 const MIN_SCROLL_STEP = 400; // px; a step is one viewport less 100 px, as in web-quality-audit contrast-scan.mjs
 const SCROLL_WAIT_MS = 120;
 const MAX_SCROLL_STEPS = 100; // an endless feed must not keep the compare scrolling
-const IMAGE_WAIT_MS = 5000; // most a page may wait for the pictures that scrolling started to load
+const IMAGE_WAIT_MS = 5000; // most a page may wait for the pictures, scripts and styles that scrolling or a held timer started to load
 const IMAGE_STEP_MS = 50;
 const HASH_LENGTH = 16;
+const LONG_TIMER_MS = 2000; // a script timer this long is held: whether it ran before the reading would depend on the load time
+const LAST_TIMER_MS = 10000; // a longer one-time timer never runs: a visitor who reads the page has rarely seen its result
+const TIMERS_KEY = "page-compare held timers"; // names the function that runs a frame's held timers
+const FRAME_WAIT_MS = 2000; // most a frame may take to answer
 const options = readArguments(process.argv.slice(2));
 if (!options.live || !options.local || !options.out) { console.error("usage: --live <url> --local <url> --out <folder>"); process.exit(2); }
 const live = String(options.live).replace(/\/$/, "");
@@ -154,7 +159,7 @@ function collect({ ownHosts, stamp }) {
 
 // Scrolls the whole page once, then back to the top, so reveal-on-scroll text and lazy pictures are there to compare.
 // "instant": a page with smooth scrolling would still be on its way at the next step.
-// loading: the picture requests still under way. A lazy picture that scrolling down never starts is not waited for.
+// loading: the picture, script and style requests still under way. A lazy picture that scrolling down never starts is not waited for.
 async function revealByScrolling(page, loading) {
   const { height, step } = await page.evaluate((minimum) => ({ height: document.documentElement.scrollHeight, step: Math.max(minimum, window.innerHeight - 100) }), MIN_SCROLL_STEP);
   for (let count = 0, top = 0; top < height && count < MAX_SCROLL_STEPS; count++, top += step) {
@@ -164,6 +169,41 @@ async function revealByScrolling(page, loading) {
   await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
   const deadline = Date.now() + IMAGE_WAIT_MS;
   while (loading.size && Date.now() < deadline) await page.waitForTimeout(IMAGE_STEP_MS);
+}
+
+// Runs in every frame before the page's own scripts. A timer of LONG_TIMER_MS or more does not start: the page gets a number it
+// can clear, and a one-time timer waits for runHeldTimers(). A repeating one never runs, so a slider stays on its slide.
+function holdLongTimers({ long, last, key }) {
+  const { setTimeout: start, setInterval: repeat, clearTimeout: stop } = window;
+  const held = new Map(); // number the page got → its one-time timer
+  const started = new Map(); // number the page got → number of the timer that runs it now
+  const holding = (native, once) => function (handler, delay, ...rest) {
+    const wait = delay | 0; // as the browser reads it: "3000" is 3000, a number past 32 bits is not long
+    if (wait < long) return native.call(window, handler, delay, ...rest);
+    const id = start.call(window, () => {}, 2 ** 31 - 1); // a number of the browser's own, never given out twice
+    if (once && wait <= last) held.set(id, { handler, wait, rest });
+    return id;
+  };
+  const clear = (id) => { const number = Number(id); held.delete(number); stop.call(window, started.get(number) ?? number); };
+  Object.assign(window, { setTimeout: holding(start, true), setInterval: holding(repeat, false), clearTimeout: clear, clearInterval: clear });
+  // By length, not by the time they were set, which depends on the load time. The browser itself runs a string or passes the
+  // extra arguments, and a timer may still clear a later one.
+  window[Symbol.for(key)] = () => {
+    const due = [...held].sort(([, one], [, other]) => one.wait - other.wait);
+    held.clear();
+    for (const [id, { handler, rest }] of due) { stop.call(window, id); started.set(id, start.call(window, handler, 0, ...rest)); }
+    return due.length;
+  };
+}
+
+// Runs the held one-time timers once, in every frame: a preloader that hides the page for 3 s, a late step of a staggered
+// reveal or a box that comes later would else hide what differs. True when there were any. A timer that opens another page
+// must not take this one away: the answer 204 leaves the browser where it is.
+async function runHeldTimers(page) {
+  await page.route("**/*", (route) => { const request = route.request(); return request.isNavigationRequest() && request.frame() === page.mainFrame() ? route.fulfill({ status: 204 }) : route.fallback(); });
+  const run = (frame) => frame.evaluate((key) => window[Symbol.for(key)]?.() ?? 0, TIMERS_KEY).catch(() => 0);
+  const counts = await Promise.all(page.frames().map((frame) => Promise.race([run(frame), page.waitForTimeout(FRAME_WAIT_MS)])));
+  return counts.some((count) => count > 0);
 }
 
 // Before a screenshot: puts each endless animation, which collect() left at its start, at a point where its element shows, so
@@ -221,13 +261,14 @@ const emptyData = () => ({ rows: [], lines: [], attributes: [], title: "", rootV
 async function grab(browser, base, path, width, shotFile) {
   const context = await browser.newContext({ viewport: { width, height: 900 }, isMobile: width < 768, hasTouch: width < 768, reducedMotion: "reduce", colorScheme: scheme, serviceWorkers: "block" });
   await guardContext(context, base); // GET to the site's own host only: no form posts, no analytics, no third-party calls
+  await context.addInitScript(holdLongTimers, { long: LONG_TIMER_MS, last: LAST_TIMER_MS, key: TIMERS_KEY });
   const page = await context.newPage();
   page.on("dialog", (dialog) => dialog.dismiss());
   const separator = path.includes("?") ? "&" : "?";
   const stamp = base === live ? String(Date.now()) : "";
   const cacheBust = stamp ? `${separator}x=${stamp}` : "";
-  const loading = new Set(); // picture requests under way
-  page.on("request", (request) => { if (request.resourceType() === "image") loading.add(request); });
+  const loading = new Set(); // picture, script and style requests under way
+  page.on("request", (request) => { if (["image", "script", "stylesheet"].includes(request.resourceType())) loading.add(request); });
   for (const end of ["requestfinished", "requestfailed"]) page.on(end, (request) => loading.delete(request));
   const images = {}; const reading = []; // path → checksum of the picture's bytes (another picture may keep the old file name), or "failed"
   page.on("response", (response) => {
@@ -245,9 +286,15 @@ async function grab(browser, base, path, width, shotFile) {
   const answer = await visit(page, base + path + cacheBust);
   let data = emptyData();
   if (answer.status) {
-    const textBefore = await page.evaluate(() => document.body.innerText).catch(() => null);
-    await revealByScrolling(page, loading).catch(() => { /* the page went away or never answers: collect() below shows what is there */ });
-    await settle(page, textBefore);
+    const scrollAndSettle = async (textBefore) => {
+      await revealByScrolling(page, loading).catch(() => { /* the page went away or never answers: collect() below shows what is there */ });
+      await settle(page, textBefore);
+    };
+    const textNow = () => page.evaluate(() => document.body.innerText).catch(() => null);
+    await scrollAndSettle(await textNow());
+    // After the scroll, which may set such timers itself. What they show may again fade in on scroll.
+    const textBefore = await textNow();
+    if (await runHeldTimers(page)) await scrollAndSettle(textBefore);
     data = await page.evaluate(collect, { ownHosts, stamp }).catch(() => emptyData());
     await Promise.race([Promise.all(reading), page.waitForTimeout(IMAGE_WAIT_MS)]); // a camera picture never ends
     data.images = images;

@@ -455,6 +455,47 @@ describeEachClient(ALL_CLIENTS, target => {
     }
   });
 
+  // A slow live site is read later than the fast local build, so a timer that runs in between must not decide what is read.
+  test('page-compare: script timers of 2 s and more do not depend on how fast a page loads, and what one shows is still compared', async (t) => {
+    const page = (body) => `<!doctype html><meta charset="utf-8"><title>Timers</title><style>body{margin:0;background:#fff}#slides p{opacity:0}#slides .on{opacity:1}#main{display:none}</style><body>${body}<img alt="" width="40" height="40" src="/a.svg"><script src="/busy.js"></script>`;
+    // A fading slider, a changing word and a box after 2.5 s.
+    const slider = page(`<div id="slides"><p class="on">First slide</p><p>Second slide</p></div><h1 id="word">One</h1><p id="box" hidden>Newsletter</p>
+      <script>const slides = [...document.querySelectorAll("#slides p")]; let shown = 0;
+      setInterval(() => { slides[shown].className = ""; shown = 1 - shown; slides[shown].className = "on"; }, 2500);
+      setInterval("word.textContent = word.textContent === 'One' ? 'Two' : 'One'", "2600");
+      setTimeout(() => { box.hidden = false; }, 2500);</script>`);
+    // All that differs is shown by a timer: a preloader that hides the page for 3 s, a string, extra arguments, a frame and a
+    // late step of a staggered reveal. What was cleared, comes after minutes or leads away must not run.
+    const waiting = (side) => page(`<div id="main"><p>Main ${side}</p><p id="text"></p><p id="extra"></p><p id="framed"></p><div style="height:2000px"></div><p id="step"></p><p id="never"></p></div><iframe id="frame"></iframe>
+      <script>const never = () => { document.getElementById("never").textContent += "Never ${side}"; };
+      setTimeout(() => { main.style.display = "block"; }, 3000);
+      setTimeout("text.textContent = 'String ${side}'", "3000");
+      setTimeout((target, word) => { target.textContent = word + " ${side}"; }, 3000, extra, "Argument");
+      frame.srcdoc = "<script>setTimeout(() => { parent.framed.textContent = 'Frame ${side}'; }, 2500)</" + "script>";
+      new IntersectionObserver((entries, observer) => { if (entries[0].isIntersecting) { observer.disconnect(); setTimeout(() => { step.textContent = "Step ${side}"; }, 2200); } }).observe(frame);
+      clearTimeout(setTimeout(never, 2500)); clearInterval(setTimeout(never, 2500)); clearTimeout(setInterval(never, 2500));
+      const cancelled = setTimeout(never, 2900); setTimeout(() => clearTimeout(cancelled), 2400);
+      setTimeout(never, 300000); setTimeout(() => { location.href = "/slider"; }, 2300);</script>`);
+    const servers = [];
+    try {
+      for (const side of ['live', 'local']) {
+        const root = makeFolder(`timers-${side}`);
+        servers.push(await startServeStatic(root));
+        const busy = side === 'live' ? 'for (const end = performance.now() + 2700; performance.now() < end;);' : '';
+        for (const [file, text] of Object.entries({ 'busy.js': busy, 'slider.html': slider, 'waiting.html': waiting(side), 'a.svg': '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"/>' })) fs.writeFileSync(path.join(root, file), text);
+      }
+      const out = path.join(scratchDir, 'timers-out');
+      const result = run(process.execPath, [path.join(SAFE_DEPLOY_SCRIPTS, 'page-compare.mjs'), '--live', servers[0].base, '--local', servers[1].base, '--out', out, '--paths', '/slider,/waiting', '--widths', '800'], { env: { ...process.env, TEMP: scratchDir, TMP: scratchDir } });
+      if (/playwright-core not found|no Chrome\/Edge found/.test(result.stderr)) return t.skip('no playwright-core or Chrome here');
+      const [equal, different] = JSON.parse(fs.readFileSync(path.join(out, 'compare.json'), 'utf8'));
+      const shownBy = (side) => ['Main', 'String', 'Argument', 'Frame', 'Step'].map((word) => `${word} ${side}`);
+      assert.equal(equal.identical, true, JSON.stringify(equal, null, 1));
+      assert.deepEqual([different.textOnlyLive, different.textOnlyLocal], [shownBy('live'), shownBy('local')]);
+    } finally {
+      for (const server of servers) server.stop();
+    }
+  });
+
   // ---- text_health.py ---------------------------------------------------------------------------------------------
 
   const MOJIBAKE_TEXT = 'caf\u00c3\u00a9\n';
