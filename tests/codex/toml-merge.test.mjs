@@ -401,6 +401,31 @@ test('exportManagedBlock leaves out a webhook address, whose path is the secret,
   for (const line of plainLines) assert.ok(result.text.includes(line), line);
 });
 
+test('exportManagedBlock keeps only the comments the repo file has: a comment of the PC can hold a secret no pattern knows', () => {
+  const repo = [
+    '# repo preamble', '', '[agents.searcher] # the cheap one', 'description = "s # no comment"', '',
+    '# logs go to <TEMP>', '[mcp_servers.a]', 'command = "x" # pinned', 'args = [', '  "one", # first', '  # the rest', '  "two",', ']', '',
+  ].join('\n');
+  const spec = { paths: [['C:\\t\\codex', '<TEMP>']], secrets: REAL_SECRETS };
+  const live = mergeManagedBlock('', repo.replace('<TEMP>', 'C:/t/codex')).text;
+  assert.equal(exportManagedBlock(live, repo, spec).text, repo, 'the repo\'s own comments come back byte for byte');
+
+  const edited = live
+    .replace('# the cheap one', '# opaque-1')
+    .replace('command = "x" # pinned', '# env = { API_TOKEN = "opaque-2" }\n  # opaque-3\ncommand = "x" # opaque-4\ntool_timeout_sec = 60\t# opaque-5')
+    .replace('"one", # first', '"one", # opaque-6\n  # opaque-7')
+    .replace(END_MARKER, `\n# opaque-8\n[mcp_servers.own]\ncommand = "y" # opaque-9\n${END_MARKER}`)
+    .replace('["mcp_servers","a"]]', '["mcp_servers","a"],["mcp_servers","own"]]');
+  const result = exportManagedBlock(edited, repo, spec);
+  assert.doesNotMatch(result.text, /opaque/);
+  assert.deepEqual(result.secretPaths, [], 'a dropped comment is no left-out value');
+  assert.equal(result.text, [
+    '# repo preamble', '', '[agents.searcher]', 'description = "s # no comment"', '',
+    '# logs go to <TEMP>', '[mcp_servers.a]', 'command = "x"', 'tool_timeout_sec = 60', 'args = [', '  "one",', '  # the rest', '  "two",', ']', '',
+    '[mcp_servers.own]', 'command = "y"', '',
+  ].join('\n'));
+});
+
 test('exportManagedBlock names the keys in which the export differs from the repo file, never their values', () => {
   const repo = '[agents.searcher]\ndescription = "pulled"\nmodel = "m"\n\n[shell_environment_policy]\nset = { CI = "true", PAGER = "cat" }\n\n[sandbox_workspace_write]\nwritable_roots = ["a"]\n';
   const pc = '[agents.searcher]\ndescription = "old"\nextra = 1\n\n[shell_environment_policy]\nset = { CI = "secret-value", PAGER = "cat" }\n\n[sandbox_workspace_write]\nwritable_roots = ["a", "b"]\n';

@@ -2,9 +2,9 @@
 # Only the managed block of config.toml comes back (the tables install.ps1 owns, through tools/toml-merge.mjs export):
 # the PC's own keys outside it, auth.json (the sign-in), sessions, hooks.json (a repo template) and the trust entries
 # Codex writes are never read into the repo. Secret-looking keys and values are left out (their dotted paths go to
-# codex.meta.json), this PC's config dir, temp folder and home dir become <CFG>, <TEMP> and <HOME>. Uses sync.ps1's
-# state: $ConfigDir, $ConfigDirForms, $HomeForms, $Target, $ToolkitStaging, $SecretNamePattern, $SecretValuePatterns,
-# $LongWordPattern, ConvertTo-ExportRecord.
+# codex.meta.json), and so are comments the repo file lacks; this PC's config dir, temp folder and home dir become
+# <CFG>, <TEMP> and <HOME>. Uses sync.ps1's state: $ConfigDir, $ConfigDirForms, $HomeForms, $Target, $ToolkitStaging,
+# $SecretNamePattern, $SecretValuePatterns, $LongWordPattern, ConvertTo-ExportRecord.
 
 $LiveCodexConfigPath = Join-Path $ConfigDir 'config.toml'
 $CodexTempToken = '<TEMP>'

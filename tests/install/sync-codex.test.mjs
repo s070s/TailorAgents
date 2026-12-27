@@ -69,6 +69,17 @@ test('sync codex keeps the PC\'s own keys and secrets out, turns paths into toke
   assert.match(result.output, /config\.toml exported \(3 secret value\(s\) left out\)/);
 });
 
+test('sync codex leaves the PC\'s comments in the managed block out of the repo', { skip: noPwsh }, () => {
+  const scratch = newCase();
+  const configPath = path.join(scratch.codex, 'config.toml');
+  fs.writeFileSync(configPath, fs.readFileSync(configPath, 'utf8')
+    .replace('[mcp_servers.playwright]\n', '[mcp_servers.playwright]\n# env = { API_TOKEN = "opaque-one" }\n')
+    .replace('"--isolated"]\n', '"--isolated"] # opaque-two\n'));
+  const result = runSync(scratch);
+  assert.equal(result.status, 0, result.output);
+  assert.equal(fs.readFileSync(path.join(scratch.repoFiles, 'config.toml'), 'utf8'), fs.readFileSync(TEMPLATE_PATH, 'utf8').replace(/\r\n/g, '\n'));
+});
+
 test('sync codex without a managed block writes no config.toml and leaves the repo\'s codex.meta.json as it is', { skip: noPwsh }, () => {
   const scratch = newCase();
   fs.writeFileSync(path.join(scratch.codex, 'config.toml'), 'model = "x"\n');

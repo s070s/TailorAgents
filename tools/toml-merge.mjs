@@ -104,6 +104,8 @@ class Parser {
     this.pos = 0;
     this.root = newTable('explicit');
     this.statements = [];
+    // every comment, also behind a value and inside an array: { text, start, end }
+    this.comments = [];
   }
 
   fail(message, at = this.pos) {
@@ -138,11 +140,13 @@ class Parser {
   }
 
   skipComment() {
+    const start = this.pos;
     this.pos++;
     while (this.pos < this.text.length && this.newlineLength() === 0) {
       if (isControl(this.peek())) this.fail('control character in a comment');
       this.pos++;
     }
+    this.comments.push({ text: this.text.slice(start, this.pos).trimEnd(), start, end: this.pos });
   }
 
   // After a key/value pair or a header: spaces, an optional comment, then a newline or the end.
@@ -204,7 +208,7 @@ class Parser {
       this.endLine();
       this.statements.push({ kind: 'pair', key, table: currentKey, start, end: this.pos });
     }
-    return { data: this.root, statements: this.statements };
+    return { data: this.root, statements: this.statements, comments: this.comments };
   }
 
   parseKey() {
@@ -469,7 +473,7 @@ class Parser {
 }
 
 // The parsed data and the top-level statements ({ kind: comment|table|tableArray|pair, key, start, end }, offsets of
-// whole lines) of a TOML text; throws TomlError.
+// whole lines) of a TOML text, and its comments; throws TomlError.
 export function parseToml(text) {
   return new Parser(text).parse();
 }
@@ -1043,9 +1047,27 @@ function pairTextOf(section, id) {
   return ensureNewline(section.text.slice(pair.start - sectionStart, pair.end - sectionStart));
 }
 
-// A live section with secret pairs removed, a value that is this PC's own switch (an MCP server's `enabled`) as the
+const withPathTokens = (text, spec) => pathPatterns(spec).reduce((result, { pattern, token }) => result.replace(pattern, () => token), text);
+
+// A live section without the comments the repo file's section lacks, behind values and inside lists too: a comment can
+// hold a secret no pattern knows (a commented-out key). A line that held only such a comment goes whole.
+function withoutPcComments(section, spec, templateSection) {
+  const repoComments = new Set(templateSection ? parseToml(templateSection.text).comments.map(comment => comment.text) : []);
+  let text = section.text;
+  for (const comment of parseToml(text).comments.reverse()) {
+    if (repoComments.has(withPathTokens(comment.text, spec))) continue;
+    const lineStart = text.lastIndexOf('\n', comment.start - 1) + 1;
+    const before = text.slice(lineStart, comment.start).trimEnd();
+    const end = before === '' && text[comment.end] === '\n' ? comment.end + 1 : comment.end;
+    text = text.slice(0, lineStart + before.length) + text.slice(end);
+  }
+  return { ...section, text, statements: parseToml(text).statements };
+}
+
+// A live section with this PC's own comments and the secret pairs removed, a value that is this PC's own switch (an MCP server's `enabled`) as the
 // template has it, and this PC's paths turned back into tokens; secret paths are collected.
-function portableSection(section, spec, secretPaths, templateSection) {
+function portableSection(liveSection, spec, secretPaths, templateSection) {
+  const section = withoutPcComments(liveSection, spec, templateSection);
   let text = section.text;
   const pairs = pairsOf(section);
   const sectionStart = section.statements.length > 0 ? section.statements[0].start : 0;
@@ -1072,8 +1094,7 @@ function portableSection(section, spec, secretPaths, templateSection) {
     secretPaths.push([...section.key, ...pair.key].join('.'));
     text = text.slice(0, start) + text.slice(end);
   }
-  for (const { pattern, token } of pathPatterns(spec)) text = text.replace(pattern, () => token);
-  return text;
+  return withPathTokens(text, spec);
 }
 
 // The dotted names of the keys in which the repo file and the export differ (a list counts as one value), for the message
