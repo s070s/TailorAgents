@@ -1996,3 +1996,37 @@ test('triage.py shows the place that matched in a long secret-ish string, with t
     fs.rmSync(directory, { recursive: true, force: true });
   }
 });
+
+test('triage.py says how much of each list its report leaves out, and prints as many longest strings as --strings asks for (R4-SKREA2-12)', { skip: SKIP_REASON }, () => {
+  const directory = makeTempDir();
+  try {
+    const triage = path.join(TRIAGE_SCRIPTS, 'triage.py');
+    const block = (stdout, heading) => stdout.split(heading)[1].split(/\n[-=]{72}/)[0].trim().split(/\r?\n/).slice(1).map(line => line.trim());
+    const many = (count, line) => Array.from({ length: count }, (_, index) => line(String(index).padStart(2, '0'))).join('\0');
+    const target = writeFile(directory, 'urls.bin', `${many(40, id => `https://h${id}.example.io/v1`)}\0${many(17, id => `password_${id}`)}\0${many(12, id => `user${id}@example.org`)}`);
+    const all = runPython(triage, [target, '--strings', '40']).stdout;
+    const urls = block(all, 'INTERESTING STRINGS');
+    assert.equal(urls.filter(line => line.startsWith('https://')).length, 10);
+    assert.deepEqual(urls.filter(line => line.startsWith('...')), ['... 30 more (--json lists 15)', '... 2 more (use --json)', '... 7 more (--json lists 15)']);
+    assert.equal(block(all, 'LONGEST STRINGS').length, 40);
+    const normal = block(runPython(triage, [target]).stdout, 'LONGEST STRINGS');
+    assert.deepEqual([normal.length, normal[15]], [16, '... 10 more (use --json)']);
+    assert.equal(block(runPython(triage, [target, '--strings', '5']).stdout, 'LONGEST STRINGS').length, 5);
+    const { data } = runJson(triage, [target]);
+    assert.deepEqual([data.interesting.url.length, data.sample_strings.length], [15, 25]);
+    assert.deepEqual(data.interesting_total, { url: 40, email: 12, 'secret-ish': 17 });
+
+    const sections = makePe({ extra: Buffer.alloc(0x400) });
+    sections.writeUInt16LE(30, 0x86);
+    assert.equal(block(runPython(triage, [writeFile(directory, 'sections.exe', sections), '--no-strings']).stdout, 'SECTIONS').at(-1), '... 6 more (use --json)');
+    for (let index = 0; index < 17; index += 1) writeFile(directory, `tree/a${index}.exe`, makePe());
+    const tree = path.join(directory, 'tree');
+    assert.equal(block(runPython(triage, [tree]).stdout, 'NOTABLE FILES').at(-1), '... 2 more (use --json)');
+    for (let index = 0; index < 5; index += 1) writeFile(directory, `tree/b${index}.exe`, makePe());
+    assert.equal(block(runPython(triage, [tree]).stdout, 'NOTABLE FILES').at(-1), '... 7 more (--json lists 20)');
+    const cue = `FILE "a.bin" BINARY\n  TRACK 01 MODE1/2048\n${Array.from({ length: 11 }, (_, index) => `FILE "t${index}.wav" WAVE\n  TRACK ${index + 2} AUDIO\n`).join('')}`;
+    assert.ok(runJson(triage, [writeFile(directory, 'disc.cue', cue)]).data.notes.some(note => /names 12 track files, the first 8/.test(note)));
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});

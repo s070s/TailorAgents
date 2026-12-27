@@ -295,6 +295,7 @@ INTERESTING_PATTERNS = [
                 rb"LoadLibrary|GetProcAddress)"), "api-of-interest", None),
 ]
 
+KEPT_STRINGS = 25           # of the longest strings, when --strings gives no number
 MAX_STRINGS_SHOWN = 15
 
 
@@ -315,7 +316,8 @@ class TriageResult:
     entropy_note: str = ""
     container: dict = field(default_factory=dict)
     directory: dict = field(default_factory=dict)
-    interesting: dict = field(default_factory=dict)
+    interesting: dict = field(default_factory=dict)          # at most 15 per category
+    interesting_total: dict = field(default_factory=dict)
     sample_strings: list = field(default_factory=list)
     next_steps: list = field(default_factory=list)
     notes: list = field(default_factory=list)
@@ -451,7 +453,10 @@ def identify_cue(data: bytes, r: TriageResult) -> bool:
     if b"\x00" in head[:512] or not (CUE_FILE_LINE.search(head) and CUE_TRACK_LINE.search(head)):
         return False
     r.file_label, r.route_key = "CUE sheet (disc track list)", "disc-cue"
-    r.format_details["files"] = [m.group(0).strip().decode("latin-1", "replace")[:120] for m in CUE_FILE_LINE.finditer(head)][:8]
+    files = [m.group(0).strip().decode("latin-1", "replace")[:120] for m in CUE_FILE_LINE.finditer(data)]
+    r.format_details["files"] = files[:8]
+    if len(files) > 8:
+        r.notes.append("the CUE sheet names %d track files, the first 8 are listed" % len(files))
     return True
 
 
@@ -1110,11 +1115,11 @@ def secret_window(text: str, shown: str) -> str:
     return shown[:80] if place <= 77 else "..." + shown[place - 40:place + 40]   # 77: a mask of 3 characters still fits
 
 
-def secret_ish_lines(strings: list, show_secrets: bool) -> list:
-    """The strings that hold a secret-looking word or token, each cut to 80 characters around it, values masked. First
-    those with a value or a private key, then those with a secret name as a word of its own ("Enter password:"), then
-    longer names (ImportPrivateKey), which a binary can hold by the hundred."""
-    with_value, words, names = [], [], []
+def secret_ish_lines(strings: list, show_secrets: bool) -> tuple[list, int]:
+    """The first 15 and the number of the strings that hold a secret-looking word or token, each cut to 80 characters
+    around it, values masked. First those with a value or a private key, then those with a secret name as a word of its
+    own ("Enter password:"), then longer names (ImportPrivateKey), which a binary can hold by the hundred."""
+    with_value, words, names, seen = [], [], [], set()
     for s in strings:
         text = s.decode("latin-1")
         if not looks_secret_ish(text):
@@ -1125,11 +1130,10 @@ def secret_ish_lines(strings: list, show_secrets: bool) -> list:
             found = with_value
         else:
             found = words if SECRET_WORD_RE.search(text) else names
-        if shown not in found and len(found) < 15:
+        if shown not in seen and len(found) < 15:
             found.append(shown)
-        if len(with_value) >= 15:
-            break
-    return (with_value + words + names)[:15]
+        seen.add(shown)
+    return (with_value + words + names)[:15], len(seen)
 
 
 def surface_strings(data: bytes, r: TriageResult, min_len: int, top_n: int, show_secrets: bool = False) -> None:
@@ -1147,9 +1151,9 @@ def surface_strings(data: bytes, r: TriageResult, min_len: int, top_n: int, show
     interesting = {}
     for pat, name, pre in INTERESTING_PATTERNS:
         if name == "secret-ish":
-            interesting_found = secret_ish_lines(strings, show_secrets)
-            if interesting_found:
-                interesting[name] = interesting_found
+            found, total = secret_ish_lines(strings, show_secrets)
+            if found:
+                interesting[name], r.interesting_total[name] = found, total
             continue
         source = strings if show_secrets else safe_strings
         joined = b"\n".join(source if pre is None else (s for s in source if pre in s))
@@ -1158,13 +1162,11 @@ def surface_strings(data: bytes, r: TriageResult, min_len: int, top_n: int, show
             s = m.group(0)
             if name == "ipv4" and not valid_ipv4(s):
                 continue
-            if s not in seen:
-                seen.add(s)
+            if s not in seen and len(found) < 15:
                 found.append(s.decode("latin-1", "replace"))
-            if len(found) >= 15:
-                break
+            seen.add(s)
         if found:
-            interesting[name] = found
+            interesting[name], r.interesting_total[name] = found, len(seen)
     r.interesting = interesting
     sample_pool = strings
     if not show_secrets:
@@ -1291,6 +1293,7 @@ def triage_directory(root: str, r: TriageResult, max_files: int) -> None:
         "by_route": dict(counts.most_common()),
         "app_markers": [{"name": k, "evidence": v} for k, v in apps.items()],
         "notable_files": [{"size": s, "path": p, "type": l} for s, p, l in heapq.nlargest(20, notable)],
+        "notable_total": len(notable),
         "skipped_special": skipped_special,
         "skipped_symlink_out_of_tree": skipped_out_of_tree,
         "skipped_unreadable": len(unreadable),
@@ -1375,7 +1378,7 @@ def triage_file(path: str, r: TriageResult, args) -> None:
         find_crypto(data, r)
 
     if not args.no_strings:
-        surface_strings(data, r, args.min_len, args.strings, args.show_secrets)
+        surface_strings(data, r, args.min_len, KEPT_STRINGS if args.strings is None else args.strings, args.show_secrets)
 
     r.next_steps = [getattr(r, "_first_step", None) or ROUTES.get(r.route_key, ROUTES["unknown"])]
     if r.format_details.get("layout", "").startswith("raw 2352-byte sectors"):
@@ -1399,7 +1402,7 @@ def main(argv=None) -> int:
     use_utf8_output()
     ap = argparse.ArgumentParser(description="Triage a file or directory for reverse engineering.")
     ap.add_argument("path", help="file or directory to triage")
-    ap.add_argument("--strings", type=int, default=25, help="how many longest strings to keep (default 25)")
+    ap.add_argument("--strings", type=int, help="how many longest strings to keep and to print (default: --json keeps 25, the report prints 15)")
     ap.add_argument("--min-len", type=int, default=5, help="minimum string length (default 5)")
     ap.add_argument("--no-strings", action="store_true", help="skip string extraction")
     ap.add_argument("--max-read", type=int, default=64 * 1024 * 1024,
@@ -1430,11 +1433,17 @@ def main(argv=None) -> int:
     if args.json:
         print(json.dumps(asdict(r), indent=2))
     else:
-        print_report(r)
+        print_report(r, MAX_STRINGS_SHOWN if args.strings is None else args.strings)
     return 0
 
 
-def print_report(r: TriageResult) -> None:
+def print_more(indent: str, shown: int, kept: int, total: int) -> None:
+    """The last line of a cut list: how many entries are missing, and how many of them --json has."""
+    if total > shown:
+        print("%s... %d more (%s)" % (indent, total - shown, "use --json" if kept == total else "--json lists %d" % kept))
+
+
+def print_report(r: TriageResult, strings_shown: int) -> None:
     line = "=" * 72
     print(line)
     print("TRIAGE  " + r.path)
@@ -1453,6 +1462,7 @@ def print_report(r: TriageResult) -> None:
         for s in r.sections[:24]:
             ent = "  entropy %.2f" % s["entropy"] if "entropy" in s else ""
             print("  {:<10} raw {:>10,}{}".format(s["name"], s["raw_size"], ent))
+        print_more("  ", 24, len(r.sections), len(r.sections))
     if r.fingerprints:
         print("-" * 72)
         print("FINGERPRINTS")
@@ -1476,8 +1486,7 @@ def print_report(r: TriageResult) -> None:
                 print("  {:<13} {}".format(k + ":", d[k]))
         for p in pk[:20]:
             print("    " + p)
-        if len(pk) > 20:
-            print("    ... %d more (use --json)" % (len(pk) - 20))
+        print_more("    ", 20, len(pk), len(pk))
     if r.container:
         c = r.container
         print("-" * 72)
@@ -1505,6 +1514,7 @@ def print_report(r: TriageResult) -> None:
             print("NOTABLE FILES (largest code/containers):")
             for nf in d["notable_files"][:15]:
                 print("  {:>12,}  {}  [{}]".format(nf["size"], nf["path"], nf["type"]))
+            print_more("  ", 15, len(d["notable_files"]), d["notable_total"])
     if r.interesting:
         print("-" * 72)
         print("INTERESTING STRINGS")
@@ -1512,11 +1522,13 @@ def print_report(r: TriageResult) -> None:
             print("  [%s]" % cat)
             for it in items[:10]:
                 print("      " + it)
+            print_more("      ", 10, len(items), r.interesting_total[cat])
     if r.sample_strings:
         print("-" * 72)
         print("LONGEST STRINGS (sample)")
-        for s in r.sample_strings[:MAX_STRINGS_SHOWN]:
+        for s in r.sample_strings[:strings_shown]:
             print("  " + s)
+        print_more("  ", strings_shown, len(r.sample_strings), len(r.sample_strings))
     if r.notes:
         print("-" * 72)
         for n in r.notes:
