@@ -1728,6 +1728,13 @@ test('extract_endpoints.py lists hosts with a country ending or an android label
     assert.deepEqual(Object.keys(runJson(script, [directory]).data.findings.host).sort(), [...hosts].sort());
     const all = runJson(script, [directory, '--keep-noise']).data.findings.host;
     for (const name of [...hosts, ...identifiers, 'api.other.de']) assert.ok(all[name], name);
+    const config = path.join(directory, 'config');
+    writeFile(config, 'a.json', '{"host": "api.json.de", "note": "see api.note.de for it", "lang": "editor.language.de"}\n');
+    writeFile(config, 'strings.xml', '<string name="host">api.xml.de</string><string name="note">see api.note.de</string>\n');
+    writeFile(config, 'app.properties', 'host=api.properties.de\r\nnote=see api.note.de for it\napp.signed.in=Welcome\n');
+    writeFile(config, 'app.yaml', "host: api.yaml.de\nother: 'cdn.yaml.gg'\n# see api.note.de\n");
+    assert.deepEqual(Object.keys(runJson(script, [config]).data.findings.host).sort(),
+      ['api.json.de', 'api.properties.de', 'api.xml.de', 'api.yaml.de', 'cdn.yaml.gg']);
   } finally {
     fs.rmSync(directory, { recursive: true, force: true });
   }

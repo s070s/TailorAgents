@@ -175,6 +175,11 @@ def plausible_host(h: str) -> bool:
     return not all(l.isdigit() for l in labels[:-1])
 
 
+# In a config file the chunk is the whole line. What stands around a value there that is nothing but a host:
+# quotes or an XML element, or the sign after its key with the end of the line behind it.
+VALUE_EDGES = {('"', '"'), ("'", "'"), ("`", "`"), (">", "<"), ("=", ""), (":", "")}
+
+
 def host_in_context(chunk: str, start: int, end: int, h: str) -> bool:
     """Accept a bare hostname only when it reads like one, not like a dotted identifier."""
     before, after = chunk[max(0, start - 2):start], chunk[end:end + 1]
@@ -182,7 +187,8 @@ def host_in_context(chunk: str, start: int, end: int, h: str) -> bool:
     if url_context:
         return True
     tld = h.rsplit(".", 1)[-1].lower()
-    whole = chunk.strip().lower() == h
+    edges = chunk[max(0, start - 8):start].rstrip()[-1:], chunk[end:end + 8].strip()[:1]
+    whole = chunk.strip().lower() == h or edges in VALUE_EDGES
     first = h.split(".", 1)[0]
     if tld in STRONG_TLDS:
         return whole or len(first) > 2
