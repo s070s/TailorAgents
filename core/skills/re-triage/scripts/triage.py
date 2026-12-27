@@ -16,6 +16,7 @@ One pass that answers "what is this and where do I start?":
   - disc images (ISO 9660, raw BIN sectors, CUE sheets, PlayStation SYSTEM.CNF), console ROM headers
     (NES, SNES, Game Boy, GBA, N64, DS, Mega Drive, PS-X EXE) and DOS/16-bit executables (MZ, NE, LE/LX),
     each routed to the Ghidra processor and the skill that fits
+  - firmware parts and compressed streams inside an unknown file or a firmware image, with their offsets
   - framework / packer / installer fingerprints (Electron, Go, Rust, PyInstaller,
     Node SEA, .NET single-file, UPX, NSIS, Inno Setup, Flutter, React Native,
     Unity, Xamarin/MAUI, Qt, ...)
@@ -94,6 +95,9 @@ SIGNATURES = [
     (b"Rar!\x1a\x07", "RAR archive", "archive"),
     (b"!<arch>\n", "ar archive (.deb package or static library)", "archive"),
     (b"\xed\xab\xee\xdb", "RPM package", "archive"),
+    (b"070701", "cpio archive", "archive"),
+    (b"070702", "cpio archive", "archive"),
+    (b"070707", "cpio archive", "archive"),
     (b"\x00asm", "WebAssembly module (.wasm)", "wasm"),
     (HERMES_MAGIC, "Hermes bytecode (React Native)", "frameworks"),
     (b"GDPC", "Godot resource pack (.pck)", "frameworks"),
@@ -325,6 +329,7 @@ class TriageResult:
     fingerprints: list = field(default_factory=list)
     dependencies: dict = field(default_factory=dict)
     crypto: list = field(default_factory=list)
+    embedded: list = field(default_factory=list)
     hashes: dict = field(default_factory=dict)
     entropy: float = 0.0
     entropy_note: str = ""
@@ -387,11 +392,26 @@ def u32(data, off, e="<"):
     return struct.unpack_from(e + "I", data, off)[0]
 
 
+LZMA_DICTIONARIES = {size << n for n in range(16, 30) for size in (1, 3)}
+
+
+def lzma_header(data: bytes, i: int) -> bool:
+    """An .lzma stream with the usual settings: a dictionary size encoders write, a plausible or unknown (-1) unpacked size and
+    the zero byte every stream starts with. A size of whole 16 MiB is refused: tables of small numbers look like that."""
+    if data[i:i + 3] != b"\x5d\x00\x00" or len(data) < i + 14 or data[i + 13] != 0:
+        return False
+    dictionary, unpacked = struct.unpack_from("<IQ", data, i + 1)
+    return (dictionary in LZMA_DICTIONARIES
+            and (unpacked == 0xFFFFFFFFFFFFFFFF or 0 < unpacked < 1 << 38 and unpacked % (1 << 24) != 0))
+
+
 def detect_magic(head: bytes):
     if len(head) > 262 and head[257:262] == b"ustar":
         return "tar archive", "archive"
     if head[:4] == b"\x04\x00\x00\x00" and head[16:24] == b'{"files"':
         return "Electron archive (.asar)", "asar"
+    if lzma_header(head, 0):
+        return "LZMA compressed", "compressed"
     for sig, label, key in SIGNATURES:
         if head.startswith(sig):
             return label, key
@@ -972,6 +992,58 @@ def run_fingerprints(found: dict, r: TriageResult) -> None:
 
 
 # ---------------------------------------------------------------------------
+# firmware parts inside an image
+# ---------------------------------------------------------------------------
+def _squashfs(order: str):
+    return lambda d, i: u16(d, i + 28, order) in (1, 2, 3, 4) and u16(d, i + 30, order) <= 1        # version
+
+
+JFFS2_NODES = (0xE001, 0xE002, 0x2003, 0x2004, 0x2006)
+CPIO_HEADER = re.compile(rb"07070[12][0-9A-Fa-f]{104}|070707[0-7]{70}")
+# (magic, label, is a firmware part, check of the header behind it: a magic of a few bytes alone turns up in any big file)
+EMBEDDED_PARTS = [
+    (b"\x27\x05\x19\x56", "U-Boot legacy uImage", True,
+     lambda d, i: u32(d, i + 12, ">") > 0 and d[i + 28] <= 40 and d[i + 29] <= 40 and 0 < d[i + 30] <= 50 and d[i + 31] <= 10),
+    (b"\xd0\x0d\xfe\xed", "Flattened device tree / FIT image", True,
+     lambda d, i: u32(d, i + 4, ">") >= 40 and 0 < u32(d, i + 20, ">") <= 17),
+    (b"UBI#", "UBI erase block", True, lambda d, i: d[i + 4:i + 8] == b"\x01\x00\x00\x00"),
+    (b"hsqs", "SquashFS filesystem (little-endian)", True, _squashfs("<")),
+    (b"sqsh", "SquashFS filesystem (big-endian)", True, _squashfs(">")),
+    (b"\x85\x19", "JFFS2 node (little-endian)", True, lambda d, i: u16(d, i + 2) in JFFS2_NODES and 12 <= u32(d, i + 4) <= 1 << 17),
+    (b"\x19\x85", "JFFS2 node (big-endian)", True,
+     lambda d, i: u16(d, i + 2, ">") in JFFS2_NODES and 12 <= u32(d, i + 4, ">") <= 1 << 17),
+    (b"\x5d\x00\x00", "LZMA compressed", False, lzma_header),
+    (b"\x1f\x8b\x08", "gzip compressed", False,
+     lambda d, i: d[i + 3] < 0x20 and d[i + 8] in (0, 2, 4) and (d[i + 9] <= 13 or d[i + 9] == 255)),
+    (b"\xfd7zXZ\x00", "xz compressed", False, lambda d, i: True),
+    (b"PK\x03\x04", "ZIP entry", False, lambda d, i: u16(d, i + 4) <= 63),                                    # version needed
+    (b"07070", "cpio archive", False, lambda d, i: CPIO_HEADER.match(d, i) is not None),
+]
+MAX_OFFSETS = 5
+
+
+def find_embedded(data: bytes, r: TriageResult) -> None:
+    """Offsets of the firmware parts and compressed streams in an image, for example behind a vendor header."""
+    is_firmware = False
+    for magic, label, firmware_part, holds in EMBEDDED_PARTS:
+        offsets, count, i = [], 0, data.find(magic)
+        while i >= 0:
+            try:
+                if holds(data, i):
+                    count += 1
+                    offsets += ["0x%x" % i] if count <= MAX_OFFSETS else []
+            except (struct.error, IndexError):
+                pass                                        # the data ends inside the header
+            i = data.find(magic, i + 1)
+        if count:
+            r.embedded.append({"type": label, "count": count, "offsets": offsets})
+            is_firmware = is_firmware or firmware_part
+    r.embedded.sort(key=lambda part: int(part["offsets"][0], 16))
+    if is_firmware and r.route_key == "unknown":
+        r.file_label, r.route_key = "unknown header, firmware parts inside", "firmware"
+
+
+# ---------------------------------------------------------------------------
 # containers
 # ---------------------------------------------------------------------------
 OFFICE_FOLDERS = ("word/", "xl/", "ppt/", "visio/")
@@ -1388,6 +1460,8 @@ def triage_file(path: str, r: TriageResult, args) -> None:
                (rust_dependencies(data) if "Rust binary" in names else None)
         if deps:
             r.dependencies = deps
+    if r.route_key in ("unknown", "firmware"):
+        find_embedded(data, r)
     if native and r.entropy >= 7.2 and not any("entropy" in s for s in r.sections):
         r.notes.append("whole-file entropy %.2f with no section data — likely packed or encrypted; "
                        "look for a packer stub before decompiling" % r.entropy)
@@ -1485,6 +1559,12 @@ def print_report(r: TriageResult, strings_shown: int) -> None:
         print("FINGERPRINTS")
         for fp in r.fingerprints:
             print("  * %s — %s" % (fp["name"], fp["hint"]))
+    if r.embedded:
+        print("-" * 72)
+        print("PARTS INSIDE (offsets)")
+        for part in r.embedded:
+            more = ", ... %d more" % (part["count"] - len(part["offsets"])) if part["count"] > len(part["offsets"]) else ""
+            print("  * %-44s %s" % (part["type"], ", ".join(part["offsets"]) + more))
     if r.crypto:
         print("-" * 72)
         print("CRYPTO / ENCODING CONSTANTS")

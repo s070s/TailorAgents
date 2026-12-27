@@ -2071,3 +2071,40 @@ test('triage.py calls a folder a Godot game by the header of the pack, and print
     fs.rmSync(directory, { recursive: true, force: true });
   }
 });
+
+test('triage.py knows LZMA and cpio files and lists the firmware parts inside an image with their offsets (R4-SKREA2-15)', { skip: SKIP_REASON }, () => {
+  const directory = makeTempDir();
+  try {
+    const triage = path.join(TRIAGE_SCRIPTS, 'triage.py');
+    const run = (name, bytes) => runJson(triage, [writeFile(directory, name, bytes), '--no-strings']).data;
+    const lzma = Buffer.concat([Buffer.from([0x5d, 0, 0, 0x80, 0]), Buffer.alloc(8, 0xff), Buffer.from([0, 0x36, 0x99, 0x49, 0xf1])]);
+    const cpio = Buffer.from(`070701${'0'.repeat(104)}TRAILER!!!\0`);
+    assert.equal(run('a.lzma', lzma).route_key, 'compressed');
+    assert.equal(run('a.cpio', cpio).route_key, 'archive');
+    assert.equal(run('old.cpio', Buffer.from(`070707${'0'.repeat(70)}TRAILER!!!\0`)).route_key, 'archive');
+
+    const squashfs = blobWith(0x60, [[0, 'hsqs'], [28, uint16(4)]]);
+    const ubi = blobWith(0x40, [[0, 'UBI#'], [4, [1]]]);
+    const places = report => Object.fromEntries(report.embedded.map(part => [part.type, part.offsets]));
+    const vendor = run('vendor.bin', Buffer.concat([Buffer.alloc(512, 0x11), squashfs, lzma, cpio]));
+    assert.equal(vendor.route_key, 'firmware');
+    assert.deepEqual(places(vendor), { 'SquashFS filesystem (little-endian)': ['0x200'], 'LZMA compressed': ['0x260'], 'cpio archive': ['0x272'] });
+    assert.match(runPython(triage, [path.join(directory, 'vendor.bin'), '--no-strings']).stdout, /PARTS INSIDE[\s\S]*SquashFS filesystem \(little-endian\) +0x200\r?\n/);
+
+    const uimage = blobWith(0x40, [[0, [0x27, 0x05, 0x19, 0x56]], [12, [0, 0, 1, 0]], [28, [5, 5, 2, 3]]]);
+    const image = run('uimage.bin', Buffer.concat([uimage, lzma, Buffer.alloc(46), ...Array(8).fill(ubi)]));
+    assert.equal(image.route_key, 'firmware');
+    assert.deepEqual(places(image), { 'U-Boot legacy uImage': ['0x0'], 'LZMA compressed': ['0x40'], 'UBI erase block': ['0x80', '0xc0', '0x100', '0x140', '0x180'] });
+    assert.equal(image.embedded.find(part => part.type === 'UBI erase block').count, 8);
+    assert.match(runPython(triage, [path.join(directory, 'uimage.bin'), '--no-strings']).stdout, /UBI erase block .*0x180, \.\.\. 3 more/);
+
+    // the bare words in a text are no parts, and compressed data alone makes no firmware image
+    const words = run('words.txt', Buffer.from('the words hsqs and sqsh, UBI# too, 070701 and 070707 are magic numbers\n'));
+    assert.deepEqual([words.route_key, words.embedded], ['unknown', []]);
+    assert.equal(run('data.bin', Buffer.concat([Buffer.alloc(100, 0x11), lzma])).route_key, 'unknown');
+    const firmware = fs.readFileSync(path.join(SKILLS_DIR, 're-firmware', 'SKILL.md'), 'utf8');
+    assert.match(firmware, /prints each part it finds inside with its offset/);
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});
