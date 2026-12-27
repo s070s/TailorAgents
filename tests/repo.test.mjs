@@ -296,6 +296,11 @@ describeEachClient(ALL_CLIENTS, target => {
     else assert.match(text, new RegExp(`remove it at once \\(pwsh: ${recipe} and tell me`));
   });
 
+  test('the rules let a started process run until the session ends, but stop helpers and a subagent\'s processes before the report', () => {
+    // a server the owner is to look at must outlive the report that points to it
+    assert.match(rulesText(), /before the session ends \(helpers, load generators and a subagent's: before the report\) stop every process you started, children included/);
+  });
+
   test('the C# and justfile rules reach the client, as a rule file or inline in the rules file', () => {
     const texts = filesUnder(target.treeDir, '.md').map(filePath => fs.readFileSync(filePath, 'utf8'));
     assert.ok(texts.some(text => text.includes('`roslynator analyze <sln|csproj> -v m`')), 'no C# rule');
