@@ -203,4 +203,13 @@ describeEachClient(ALL_CLIENTS, target => {
     const rule = readGuide(path.join('cross-cutting', 'performance.md')).split('\n').find(line => line.startsWith("- Know the profiler's own cost"));
     for (const name of ['3.15', '3.17', 'profiling.tracing', 'profiling.sampling']) assert.ok(rule.includes(name), name);
   });
+
+  test('tech-guides: security.md asks for the check of the final path, and says from which .NET version XML classes are safe by default', () => {
+    const lines = readGuide(path.join('cross-cutting', 'security.md')).split('\n');
+    const traversal = lines.find(line => line.startsWith('- Path traversal:'));
+    assert.match(traversal, /resolve the final path \(links included\) and refuse it unless it lies inside the base folder/);
+    const xml = lines.find(line => line.includes('.NET XML classes'));
+    assert.match(xml, /4\.5\.2/);
+    assert.match(xml, /prohibit DTDs/);
+  });
 });
