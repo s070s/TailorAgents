@@ -97,11 +97,15 @@ const WAIT_LOOP_PATTERN = new RegExp(String.raw`(?:(?:^|[\s;{(&|'"])(?=(?:until|
 // never stopped.
 const GIT_SHELL_SCRIPT = /\s-c\s/i;
 // Processes this set-up's agents leave behind (2026-11-24: TaskStop ends only the outer shell, so timeout -> heavy.mjs ->
-// bash -> node --test chains and `node -e "for(;;){}"` load generators run on): a node CPU burner, a heavy.mjs run, and
-// any node process (a node --test run and its workers) whose command line names a test folder of this client's own
-// temp folder (<temp>/<tempName>/test-*). Stopped only when orphaned, with their children first.
+// bash -> node --test chains and `node -e "for(;;){}"` load generators run on): a node CPU burner, a run of a client's
+// heavy.mjs (<config dir>/scripts/heavy.mjs), and any node process (a node --test run and its workers) whose command
+// line names a test folder of this client's own temp folder (<temp>/<tempName>/test-*). Stopped only when orphaned,
+// with their children first. An endless loop alone is no burner: it may sleep between its rounds (a poller), so it
+// must keep a core busy, and one started with nohup is the caller's on purpose.
 const BURNER_PATTERN = /\s(?:-e|--eval|-p|--print)\s[\s\S]*?(?:for\s*\(\s*;\s*;\s*\)|while\s*\(\s*(?:true|1)\s*\))/i;
+// any heavy.mjs (the skill asks before it stops a session's job that holds one), and the copy in a client's scripts folder
 const HEAVY_RUN_PATTERN = /^(?:"[^"]*"|\S+)\s+(?:-\S+\s+)*(?:"[^"]*[\\/]heavy\.mjs"|\S*[\\/]heavy\.mjs)(?:\s|$)/i;
+const CLIENT_HEAVY_PATTERN = /^(?:"[^"]*"|\S+)\s+(?:-\S+\s+)*(?:"(?:[^"]*[\\/])?scripts[\\/]heavy\.mjs"|(?:\S*[\\/])?scripts[\\/]heavy\.mjs)(?:\s|$)/i;
 const TEST_FOLDER_PREFIX = 'test-';
 
 // pwsh and Windows PowerShell write in the console's code page (437 here) unless told otherwise: a non-ASCII user
@@ -397,10 +401,16 @@ function isGitFind(processInfo) {
   return isFind(processInfo) && executablePath(processInfo).includes(MSYS_PATH_PATTERN);
 }
 
-function isOwnToolProcess(processInfo, scope) {
+function isCpuBurner(processInfo, msysTable) {
+  if (!BURNER_PATTERN.test(String(processInfo.c || '')) || !isBusy(processInfo)) return false;
+  const msysEntry = msysEntryOf(processInfo, msysTable);
+  return !(msysEntry && msysEntry.ignoresHangup);
+}
+
+function isOwnToolProcess(processInfo, scope, msysTable) {
   if (String(processInfo.n || '').toLowerCase() !== 'node.exe') return false;
   const commandLine = String(processInfo.c || '');
-  if (BURNER_PATTERN.test(commandLine) || HEAVY_RUN_PATTERN.test(commandLine)) return true;
+  if (CLIENT_HEAVY_PATTERN.test(commandLine) || isCpuBurner(processInfo, msysTable)) return true;
   const comparableLine = lib.normalizeSlashes(commandLine).toLowerCase();
   return scope.ownTemps.some(ownTemp => comparableLine.includes(`${ownTemp}${TEST_FOLDER_PREFIX}`));
 }
@@ -493,7 +503,7 @@ function isReportable(processInfo) {
 function verdict(processInfo, processesById, msysTable, scope) {
   if (!isOrphan(processInfo, processesById, msysTable)) return null;
   const sure = msysTable && msysTable.unreadable ? 'unsure' : 'stop';
-  if (isOwnToolProcess(processInfo, scope)) return sure;
+  if (isOwnToolProcess(processInfo, scope, msysTable)) return sure;
   const busy = isBusy(processInfo);
   if (msysEntryOf(processInfo, msysTable)) {
     const leftover = leftByKilledShell(processInfo, processesById, msysTable);

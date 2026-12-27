@@ -4,8 +4,9 @@
 // The quick sweep of shell calls: quick-sweep.js claims the throttle in the caller's own process (pre-bash.js on Claude
 // Code, the adapters and the plugin on the others) and, at most every few minutes, starts a detached orphans-only run
 // (--orphans).
-// Orphaned node CPU burners, heavy.mjs runs and test runs of the client's own temp test folders are stopped with their
-// children (see isOwnToolProcess in procscan.js, which holds the process checks).
+// Orphaned node CPU burners (an endless loop that keeps a core busy, not started with nohup), runs of a client's
+// scripts/heavy.mjs and test runs of the client's own temp test folders are stopped with their children (see
+// isOwnToolProcess in procscan.js, which holds the process checks).
 // Any other orphan (parent gone) that keeps a CPU core busy: stopped when it is one of Git's Unix tools (usr\bin)
 // left behind by a killed shell, only reported otherwise (the user's own program, or a job started with & or nohup
 // on purpose); the next prompt shows each reported one once.

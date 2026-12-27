@@ -876,7 +876,7 @@ describeEachClient(ALL_CLIENTS, target => {
     const node = { p: 'C:/Program Files/nodejs/node.exe' };
     const ownTestFolder = `${clientTempFile('test-abc')}/x.test.mjs`;
     writeState([
-      processInfo(801, MISSING_PARENT, 'node.exe', MINUTE_MS, { ...node, c: 'node -e "for(;;){}"' }),
+      processInfo(801, MISSING_PARENT, 'node.exe', 5 * MINUTE_MS, { ...node, c: 'node -e "for(;;){}"', ...busyFor(5 * MINUTE_MS) }),
       processInfo(802, MISSING_PARENT, 'node.exe', MINUTE_MS, { ...node, c: '"C:/Program Files/nodejs/node.exe" C:/Users/x/.claude/scripts/heavy.mjs --gate -- npm test' }),
       processInfo(803, MISSING_PARENT, 'node.exe', MINUTE_MS, { ...node, c: `node --test ${ownTestFolder}` }),
       processInfo(804, 803, 'node.exe', MINUTE_MS, { ...node, c: `node ${ownTestFolder}` }),
@@ -889,6 +889,36 @@ describeEachClient(ALL_CLIENTS, target => {
     const result = runHook(SWEEP, ['--orphans']);
     assert.equal(result.status, 0, result.stderr);
     assert.deepEqual([...result.stdout.matchAll(/would stop (\d+)/g)].map(match => Number(match[1])), [805, 804, 801, 802, 803]);
+  });
+
+  test('sweep: an endless node loop that sleeps or was started with nohup, and another program named heavy.mjs, are not stopped', () => {
+    resetReports();
+    const age = 5 * MINUTE_MS;
+    const node = { p: 'C:/Program Files/nodejs/node.exe' };
+    const poller = { ...node, c: 'node -e "(async()=>{while(true){await backup();await new Promise(r=>setTimeout(r,60000))}})()"' };
+    writeState([
+      processInfo(811, MISSING_PARENT, 'node.exe', age, poller),
+      processInfo(812, MISSING_PARENT, 'node.exe', age, { ...node, c: 'node C:\\Users\\me\\projects\\load-lab\\heavy.mjs --serve' }),
+      processInfo(813, MISSING_PARENT, 'node.exe', age, { ...node, c: '"C:/Program Files/nodejs/node.exe" "C:/my projects/heavy.mjs"' }),
+      // in Git Bash's table: idle and started with nohup, busy and started with nohup, busy and left by a killed shell
+      processInfo(814, MISSING_PARENT, 'node.exe', age, poller),
+      processInfo(815, MISSING_PARENT, 'node.exe', age, { ...node, c: 'node -e "for(;;){}"', ...busyFor(age) }),
+      processInfo(816, MISSING_PARENT, 'node.exe', age, { ...node, c: 'node -e "for(;;){}"', ...busyFor(age) }),
+      // under a minute of CPU time
+      processInfo(817, MISSING_PARENT, 'node.exe', MINUTE_MS / 2, { ...node, c: 'node -e "for(;;){}"', ...busyFor(MINUTE_MS / 2) }),
+      // heavy.mjs in a client's scripts folder, quoted and relative
+      processInfo(818, MISSING_PARENT, 'node.exe', age, { ...node, c: 'node "C:\\Users\\Jane Doe\\.cfg\\scripts\\heavy.mjs" -- npm test' }),
+      processInfo(819, MISSING_PARENT, 'node.exe', age, { ...node, c: 'node scripts/heavy.mjs -- npm test' }),
+    ], [
+      [44, 814, MSYS_INIT, DEAD_LEADER, '0000000000000001'],
+      [45, 815, MSYS_INIT, DEAD_LEADER, '0000000000000001'],
+      [46, 816, DEAD_LEADER, DEAD_LEADER],
+    ]);
+    const result = runHook(SWEEP, ['--orphans']);
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(stoppedIds(result.stdout), [816, 818, 819]);
+    const queued = JSON.parse(fs.readFileSync(clientTempFile('busy-orphans.json'), 'utf8'));
+    assert.deepEqual(queued.map(entry => Number(entry.split(' ')[0])), [815]);
   });
 
   // real processes: a parent node starts a burner and a harmless sleeper and exits; the sweep stops only the burner
@@ -913,7 +943,9 @@ describeEachClient(ALL_CLIENTS, target => {
       const query = `Get-CimInstance Win32_Process -Filter "ProcessId=${burnerPid} or ProcessId=${sleeperPid}" | ForEach-Object { [pscustomobject]@{ i = $_.ProcessId; pp = $_.ParentProcessId; n = $_.Name; p = $_.ExecutablePath; c = $_.CommandLine; k = 0; t = ([DateTimeOffset]$_.CreationDate).ToUnixTimeMilliseconds() } } | ConvertTo-Json -Compress`;
       const listed = spawnSync('pwsh', ['-NoProfile', '-NonInteractive', '-Command', query], { encoding: 'utf8', timeout: RUN_TIMEOUT_MS });
       assert.equal(listed.status, 0, listed.stderr);
-      fs.writeFileSync(stateFile, JSON.stringify({ procs: [JSON.parse(listed.stdout)].flat(), cpu: 5, freeKB: 1 }));
+      // a burner counts once it has used a minute of CPU time: given here instead of waiting for it
+      const procs = [JSON.parse(listed.stdout)].flat().map(entry => (entry.i === burnerPid ? { ...entry, k: MINUTE_MS } : entry));
+      fs.writeFileSync(stateFile, JSON.stringify({ procs, cpu: 5, freeKB: 1 }));
       const result = spawnSync(process.execPath, [SWEEP, '--orphans'], { input: '{}', env: { ...testEnvironment(), AGENT_SWEEP_DRY: '0' }, encoding: 'utf8', timeout: RUN_TIMEOUT_MS });
       assert.equal(result.status, 0, result.stderr);
       for (let waited = 0; isAlive(burnerPid) && waited < STOP_WAIT_MS; waited += 100) await new Promise(resolve => setTimeout(resolve, 100));
