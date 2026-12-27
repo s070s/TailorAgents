@@ -437,7 +437,7 @@ describeEachClient(ALL_CLIENTS, target => {
       const compareWith = (pages, ...extra) => run(process.execPath, [path.join(SAFE_DEPLOY_SCRIPTS, 'page-compare.mjs'), '--live', servers[0].base, '--local', servers[1].base, '--out', out, '--paths', pages, '--widths', '800', ...extra], { env: { ...process.env, TEMP: scratchDir, TMP: scratchDir } });
       const result = compareWith('/clean,/changed,/lost,/own-address,/endless');
       if (/playwright-core not found|no Chrome\/Edge found/.test(result.stderr)) return t.skip('no playwright-core or Chrome here');
-      const report = JSON.parse(fs.readFileSync(path.join(out, 'compare.json'), 'utf8'));
+      const report = JSON.parse(fs.readFileSync(path.join(out, 'compare-light.json'), 'utf8'));
       assert.match(result.stdout, /^same\s+\/clean@800/m, JSON.stringify(report[0], null, 1) + result.stderr);
       assert.match(result.stdout, /^DIFF\s+\/changed@800/m);
       assert.equal(result.status, 1);
@@ -507,6 +507,20 @@ describeEachClient(ALL_CLIENTS, target => {
     });
   });
 
+  claudeRenderTest('page-compare: a dark run keeps the pictures and the details of the light run', async (t) => {
+    const themed = (dark) => ({ 'themed.html': plainPage(`<style>@media (prefers-color-scheme: dark){p{color:${dark}}}</style><p>Text</p><p style="font-size:${dark === 'red' ? 16 : 17}px">Size</p>`) });
+    await withTwoSites('schemes', { live: themed('red'), local: themed('blue') }, async ({ out, compareSites }) => {
+      const shots = path.join(scratchDir, 'schemes-shots');
+      const light = compareSites('--paths', '/themed', '--shots', shots);
+      if (noBrowserHere(light)) return t.skip('no playwright-core or Chrome here');
+      assert.equal(light.status, 1, light.stdout + light.stderr);
+      assert.equal(compareSites('--paths', '/themed', '--shots', shots, '--color-scheme', 'dark').status, 1);
+      assert.deepEqual(fs.readdirSync(shots).sort().map((file) => file.replace(/^_themed-[0-9a-f]+-/, '')), ['800-dark-after.png', '800-dark-before.png', '800-light-after.png', '800-light-before.png']);
+      const colourChanges = (scheme) => JSON.parse(fs.readFileSync(path.join(out, `compare-${scheme}.json`), 'utf8'))[0].styleDiffs.filter((line) => line.includes('[color]')).length;
+      assert.deepEqual([colourChanges('light'), colourChanges('dark')], [0, 2], 'each file holds its own mode: both texts change colour in dark only');
+    });
+  });
+
   // A slow live site is read later than the fast local build, so a timer that runs in between must not decide what is read.
   test('page-compare: script timers of 2 s and more do not depend on how fast a page loads, and what one shows is still compared', async (t) => {
     const page = (body) => `<!doctype html><meta charset="utf-8"><title>Timers</title><style>body{margin:0;background:#fff}#slides p{opacity:0}#slides .on{opacity:1}#main{display:none}</style><body>${body}<img alt="" width="40" height="40" src="/a.svg"><script src="/busy.js"></script>`;
@@ -548,7 +562,7 @@ describeEachClient(ALL_CLIENTS, target => {
       const out = path.join(scratchDir, 'timers-out');
       const result = run(process.execPath, [path.join(SAFE_DEPLOY_SCRIPTS, 'page-compare.mjs'), '--live', servers[0].base, '--local', servers[1].base, '--out', out, '--paths', '/slider,/waiting,/first', '--widths', '800'], { env: { ...process.env, TEMP: scratchDir, TMP: scratchDir } });
       if (/playwright-core not found|no Chrome\/Edge found/.test(result.stderr)) return t.skip('no playwright-core or Chrome here');
-      const [equal, different, firstState] = JSON.parse(fs.readFileSync(path.join(out, 'compare.json'), 'utf8'));
+      const [equal, different, firstState] = JSON.parse(fs.readFileSync(path.join(out, 'compare-light.json'), 'utf8'));
       const shownBy = (side) => ['Main', 'String', 'Argument', 'Frame', 'Step'].map((word) => `${word} ${side}`);
       assert.deepEqual([firstState.textOnlyLive, firstState.textOnlyLocal], [['Menu 12', 'Closed at 12'], ['Menu 21', 'Closed at 21']]);
       assert.equal(firstState.attrOnlyLive.length, 3, 'one line per keyframe, not a second set for an animation the first reading paused');

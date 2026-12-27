@@ -15,6 +15,8 @@
 //        [--shots <folder> [--shot-paths /a,/b]] [--no-layout] [--no-image-bytes] [--label name]
 // --shots saves a before (live) and after (local) picture of every page that differs, and of the --shot-paths pages also when
 // they are identical (layout work, the check of the live site after a deploy).
+// Pictures and the details file carry the color scheme in their names, so a dark run keeps those of the light run (the details
+// file only without --label).
 // Prints one line per page×width and "N/N identical". Exit 0 only when every page loaded on both sides and is
 // identical; exit 1 on any difference, a page that did not load (status 0 or 4xx/5xx), or an empty page list.
 import { createHash } from "node:crypto";
@@ -348,7 +350,7 @@ try {
     const after = await grab(browser, local, path, width);
     const result = compare(path, width, before, after, { layout, imageBytes });
     if (options.shots && result.loaded && (!result.identical || shotPaths.includes(path))) {
-      const shotBase = join(String(options.shots), `${safeName(path)}-${width}`);
+      const shotBase = join(String(options.shots), `${safeName(path)}-${width}-${scheme}`);
       await grab(browser, live, path, width, `${shotBase}-before.png`); // a fresh live grab, not the cached one
       await grab(browser, local, path, width, `${shotBase}-after.png`);
     }
@@ -361,7 +363,7 @@ try {
   }
   const identical = report.filter((result) => result.identical).length;
   const notLoaded = report.filter((result) => !result.loaded).length;
-  const detailFile = join(out, `${options.label ?? "compare"}.json`);
+  const detailFile = join(out, `${options.label ?? `compare-${scheme}`}.json`);
   writeFileSync(detailFile, JSON.stringify(report, null, 1));
   console.log(`${identical}/${report.length} identical${notLoaded ? `, ${notLoaded} NOT LOADED (not a pass)` : ""} (${paths.length} pages × ${widths.length} widths, ${scheme}${layout ? "" : ", layout not compared"}${imageBytes ? "" : ", picture bytes not compared"}); details: ${detailFile}`);
   process.exitCode = report.length > 0 && identical === report.length ? 0 : 1;

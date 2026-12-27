@@ -57,8 +57,8 @@ OK. If the profile's deploy-method script (e.g. the read-tree upgrade) is missin
    no deploy. `local=404`: the build folder is incomplete or changed during the run — rebuild, rerun. Every other
    difference is listed by page (how to read each kind: `reference.md` → "Reading differences") and is either the
    intended change or a regression to fix before going further.
-5. **Screenshots for the Owner.** For every page that changed, `--shots` saved `<page>-<width>-before.png` (a fresh
-   live grab) and `-after.png`. Make a side-by-side sheet when it helps (web-quality-audit `compare-sheet.mjs`) and
+5. **Screenshots for the Owner.** For every page that changed, `--shots` saved `<page>-<width>-<light|dark>-before.png` (a
+   fresh live grab) and `-after.png`; send the pairs of every mode that differs. Make a side-by-side sheet when it helps (web-quality-audit `compare-sheet.mjs`) and
    send them (owner-report skill). Never shoot admin, inbox or form-submission screens (personal data).
    **Sending files:** as the owner-report skill says (no sending tool: list each full absolute path; never write
    "attached" or "sent" for a file that was not sent).
