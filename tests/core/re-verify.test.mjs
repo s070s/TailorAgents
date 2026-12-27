@@ -530,3 +530,46 @@ test('re_workspace init: a changed target prints old and new hash and fixes the 
   const withLink = runScript(WORKSPACE_SCRIPT, ['init', folder, '--repo', repo], { env });
   assert.equal(withLink.code, 0, withLink.stderr);
 });
+
+// A repo and a temp folder of their own for one init test; init() runs the script there and returns its JSON report too.
+function makeWorkspaceFixture() {
+  const dir = makeTempDir();
+  const repo = path.join(dir, 'repo');
+  const tempHome = path.join(dir, 'tmp');
+  fs.mkdirSync(repo);
+  fs.mkdirSync(tempHome);
+  const workspace = path.join(repo, '.agents', 'project', 're');
+  const init = (target, ...extra) => {
+    const result = runScript(WORKSPACE_SCRIPT, ['init', target, '--repo', repo, '--json', ...extra], { env: { TEMP: tempHome, TMP: tempHome, TMPDIR: tempHome } });
+    return { ...result, report: result.code === 0 ? JSON.parse(result.stdout) : null };
+  };
+  const read = (name) => fs.readFileSync(path.join(workspace, name), 'utf8');
+  return { dir, repo, workspace, scratchRoot: path.join(tempHome, 'claude', 're'), init, read };
+}
+
+test('re_workspace init: a target that lies where its scratch folder would be gets another scratch folder (R4-SKREB-09)', { skip: SKIP_REASON }, () => {
+  for (const [name, inside] of [['app', 'main.bin'], ['app.exe', '']]) {
+    const { scratchRoot, init, read } = makeWorkspaceFixture();
+    const target = path.join(scratchRoot, name);
+    writeFile(scratchRoot, path.join(name, inside), 'x');
+    const first = init(target);
+    assert.equal(first.code, 0, first.stderr);
+    assert.equal(first.report.scratch, `${target}-work`);
+    assert.ok(read('STATE.md').includes(`\`<temp>/re/${name}-work/\``), 'STATE.md names the folder');
+    writeFile(first.report.scratch, 'decompiled.c', 'int main;');
+    const second = init(target);
+    assert.equal(second.report.changed_from, null, 'an export does not change the target');
+    assert.equal(second.report.scratch, first.report.scratch);
+  }
+  // unpacked as SKILL.md says: the target lies inside its scratch folder
+  const { repo, scratchRoot, init } = makeWorkspaceFixture();
+  writeFile(scratchRoot, 'pack/pack/main.bin', 'x');
+  assert.equal(init(path.join(scratchRoot, 'pack', 'pack')).report.scratch, path.join(scratchRoot, 'pack'));
+  assert.match(fs.readFileSync(path.join(SKILLS_DIR, 're-start', 'SKILL.md'), 'utf8'), /into `<temp>\/re\/<name>\/<name>\/`/);
+  // no scratch folder lies outside the folder that holds them all; a refusal leaves no workspace behind
+  fs.rmSync(path.join(repo, '.agents'), { recursive: true });
+  const root = init(scratchRoot);
+  assert.equal(root.code, EXIT_CANNOT, root.stdout);
+  assert.match(root.stderr, /holds the scratch root/);
+  assert.deepEqual(fs.readdirSync(repo), []);
+});

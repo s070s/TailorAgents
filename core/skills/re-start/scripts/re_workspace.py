@@ -7,7 +7,8 @@ What `init` does (safe to run again):
   - .agents/project/re/ in the repo (default: the current folder) gets STATE.md, FINDINGS.md, CONTRACT.md
     and PARITY.md from ../templates; a file that exists is never overwritten.
   - <temp>/re/<target-name>/ is created for copies, dumps and decompiled code, with an empty ghidra/ in it:
-    analyzeHeadless does not make its project folder and stops without it
+    analyzeHeadless does not make its project folder and stops without it. When the target itself is that path, the
+    scratch folder is <target-name>-work, so nothing written there changes the target
     (<temp> = %TEMP%\\<NAME> on Windows, $TMPDIR/<NAME> elsewhere; NAME = --temp-name, default claude: pass the
     client's temp folder name, the skill text does).
   - The SHA-256 of the target (a file; for a folder, a hash over its relative paths and file hashes) is
@@ -95,6 +96,25 @@ def default_patterns(target: str, repo: str) -> list[str]:
     return ["/" + escape_gitignore(relative) + ("/" if os.path.isdir(target) else "")]
 
 
+def holds(folder: str, path: str) -> bool:
+    """True when path is folder or lies in it."""
+    folder, path = (os.path.normcase(os.path.realpath(item)) for item in (folder, path))
+    try:
+        return os.path.commonpath([folder, path]) == folder
+    except ValueError:                                       # another drive
+        return False
+
+
+def scratch_folder(target: str, name: str, temp_name: str) -> str:
+    """<temp>/re/<name>, or <name>-work when a file or the target itself has that path. A target inside its scratch
+    folder is fine: the hash covers only the target."""
+    root = os.path.join(temp_root(temp_name), "re")
+    if holds(target, root):
+        raise ValueError(f"the target holds the scratch root {root}: name the folder of one target in it")
+    scratch = os.path.join(root, name)
+    return scratch + "-work" if holds(target, scratch) or os.path.isfile(scratch) else scratch
+
+
 def copy_templates(templates_dir: str, workspace_dir: str, substitutions: dict[str, str]) -> list[str]:
     created = []
     os.makedirs(workspace_dir, exist_ok=True)
@@ -178,11 +198,13 @@ def init(target: str, repo: str, extra_patterns: list[str], temp_name: str = DEF
         sha256 = sha256_of_file(target)
     patterns = list(dict.fromkeys(default_patterns(os.path.abspath(target), repo) + extra_patterns))
 
+    scratch_dir = scratch_folder(target, name, temp_name)
+    os.makedirs(os.path.join(scratch_dir, GHIDRA_PROJECT_FOLDER), exist_ok=True)
+
     templates_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "templates")
     workspace_dir = os.path.join(repo, WORKSPACE_RELATIVE)
-    created = copy_templates(templates_dir, workspace_dir, {"<target-name>": name, "<sha256>": sha256})
-    scratch_dir = os.path.join(temp_root(temp_name), "re", name)
-    os.makedirs(os.path.join(scratch_dir, GHIDRA_PROJECT_FOLDER), exist_ok=True)
+    created = copy_templates(templates_dir, workspace_dir, {
+        "<temp>/re/<target-name>/": f"<temp>/re/{os.path.basename(scratch_dir)}/", "<target-name>": name, "<sha256>": sha256})
     old_sha256 = update_targets(os.path.join(workspace_dir, "targets.json"), name, sha256, patterns)
     state_updated = bool(old_sha256) and refresh_state_hash(os.path.join(workspace_dir, "STATE.md"), old_sha256, sha256)
     ignored = append_gitignore(os.path.join(repo, ".gitignore"), patterns)
