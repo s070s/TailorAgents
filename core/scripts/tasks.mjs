@@ -274,6 +274,7 @@ function removeStaleLock(lockDir) {
 
 const LOCK_BUSY_CODES = new Set(["EEXIST", "EPERM", "EACCES", "EBUSY"]);
 
+// { lockDir } once this run holds the lock, or { busyMessage } when it was not free in time.
 function acquireProjectLock(root) {
   const lockDir = lockDirFor(root);
   const deadline = Date.now() + LOCK_WAIT_MS;
@@ -281,19 +282,21 @@ function acquireProjectLock(root) {
     try {
       fs.mkdirSync(lockDir);
       fs.writeFileSync(path.join(lockDir, LOCK_OWNER_FILE), JSON.stringify({ pid: process.pid, startedAt: new Date().toISOString() }));
-      return lockDir;
+      return { lockDir };
     } catch (error) {
       if (!LOCK_BUSY_CODES.has(error.code)) throw error;
       if (error.code === "EEXIST") removeStaleLock(lockDir);
-      if (Date.now() >= deadline) fail(`another tasks.mjs run holds the project lock (${lockDir}); run again in a moment`);
+      if (Date.now() >= deadline) return { busyMessage: `another tasks.mjs run holds the project lock (${lockDir}); run again in a moment` };
       sleepSync(LOCK_POLL_MS);
     }
   }
 }
 
-// Runs body with the project's lock held. `fail` ends the process, so the lock is also released on exit.
-function withProjectLock(root, body) {
-  const lockDir = acquireProjectLock(root);
+// Runs body with the project's lock held; when it stays taken, the result is that of whenBusy(message). `fail` ends the
+// process, so the lock is also released on exit.
+function withProjectLock(root, body, whenBusy = fail) {
+  const { lockDir, busyMessage } = acquireProjectLock(root);
+  if (!lockDir) return whenBusy(busyMessage);
   let released = false;
   const release = () => {
     if (released) return;
@@ -652,7 +655,7 @@ export function migrateTask(task) {
   return migrated;
 }
 
-// Every task file that reads as JSON, and one "<label>/<name>: <message>" line for each that does not.
+// Every task file that reads as a JSON object, and one "<label>/<name>: <message>" line for each that does not.
 function readTaskEntries(tasksDir, label = "tasks") {
   const entries = [];
   const errors = [];
@@ -660,7 +663,9 @@ function readTaskEntries(tasksDir, label = "tasks") {
   const names = fs.readdirSync(tasksDir).filter((name) => name.endsWith(".json") && name !== "index.json").sort(compareText);
   for (const name of names) {
     try {
-      entries.push({ file: name, data: migrateTask(JSON.parse(fs.readFileSync(path.join(tasksDir, name), "utf8").replace(/^﻿/, ""))) });
+      const data = migrateTask(JSON.parse(fs.readFileSync(path.join(tasksDir, name), "utf8").replace(/^﻿/, "")));
+      if (isPlainObject(data)) entries.push({ file: name, data });
+      else errors.push(`${label}/${name}: ${NO_TASK_OBJECT}`);
     } catch (error) {
       errors.push(`${label}/${name}: ${error.message}`);
     }
@@ -668,9 +673,26 @@ function readTaskEntries(tasksDir, label = "tasks") {
   return { entries, errors };
 }
 
+const NO_TASK_OBJECT = "not a JSON object";
+
+// What is missing in a task that the lists and the resume point are built from, or null; `check` reports the rest.
+function taskShapeProblem(task) {
+  if (!isPlainObject(task)) return NO_TASK_OBJECT;
+  if (task.task?.title === undefined) return "task.title is missing";
+  if (!isPlainObject(task.tracking)) return "tracking is missing";
+  if (typeof task.tracking.execution_order !== "number") return "tracking.execution_order must be a number";
+  if (!Array.isArray(task.tracking.depends_on)) return "tracking.depends_on must be a list";
+  if (!Array.isArray(task.acceptance_criteria)) return "acceptance_criteria must be a list";
+  return null;
+}
+
 // Every task file, or a stop naming all the broken ones at once: a list built without a file would be wrong.
 function loadTaskEntries(tasksDir, label = "tasks") {
   const { entries, errors } = readTaskEntries(tasksDir, label);
+  for (const { file, data } of entries) {
+    const problem = taskShapeProblem(data);
+    if (problem) errors.push(`${label}/${file}: ${problem}`);
+  }
   if (errors.length > 0) fail(`${errors.length} task file(s) cannot be read (fix them, then run again):\n${errors.join("\n")}`);
   return entries;
 }
@@ -1204,11 +1226,13 @@ function commandBuild(paths) {
 
 // ---------- set: move a task through its lifecycle ----------
 
-function applyCompletion(tracking, status, options, timestamp) {
+// A task that was done already keeps its date, also an unknown one (null), unless --date gives another.
+function applyCompletion(tracking, status, options, timestamp, wasDone) {
   if (status === "done") {
-    const completedAt = options.date ?? timestamp;
+    const storedDate = tracking.timestamps.completed_at ?? tracking.done_date ?? null;
+    const completedAt = options.date ?? (wasDone ? storedDate : timestamp);
     tracking.timestamps.completed_at = completedAt;
-    tracking.done_date = completedAt.slice(0, 10);
+    tracking.done_date = completedAt?.slice(0, 10) ?? null;
     tracking.git.completion_commit = options.commit ?? tracking.git.completion_commit ?? null;
     tracking.done_commit = tracking.git.completion_commit;
     tracking.human_intervention.required = false;
@@ -1237,12 +1261,18 @@ function applyOwnerBlock(tracking, options, taskId) {
   tracking.owner_required = true;
 }
 
+const TRACKING_PARTS = ["timestamps", "git", "human_intervention", "execution_history"];
+
 // Reads one task file; a 2.0, 2.1 or 2.2 file comes back as 2.3 and is written back as 2.3 by the command that changes it.
-// `isWriting` is set by the commands that write the task back: only they report the fixed texts the migration drops.
+// `isWriting` is set by the commands that write the task back: only they report the fixed texts the migration drops, and
+// only they need every part of tracking.
 function loadTaskFile(paths, taskId, isWriting = false) {
   const filePath = path.join(paths.tasks, `${taskId}.json`);
   if (!isSafeId(taskId) || !fs.existsSync(filePath)) fail(`no task file ${shortPath(paths.root, filePath)}`);
   const task = migrateTask(readJson(filePath));
+  const missingPart = isWriting ? TRACKING_PARTS.find((key) => !isPlainObject(task?.tracking?.[key])) : undefined;
+  const problem = taskShapeProblem(task) ?? (missingPart ? `tracking.${missingPart} is missing` : null);
+  if (problem) fail(`tasks/${taskId}.json: ${problem}`);
   if (task.schema_version !== TASK_SCHEMA) fail(`${taskId}: schema_version ${task.schema_version} is not ${TASK_SCHEMA}`);
   if (isWriting) reportDroppedTexts(task);
   return { filePath, task };
@@ -1353,6 +1383,7 @@ function commandSet(paths, taskId, status, options) {
     tracking.owner_required = false;
     for (const { field } of OWNER_DETAILS) tracking.human_intervention[field] = null;
   }
+  const wasDone = tracking.status === "done";
   tracking.status = status;
   tracking.timestamps.updated_at = timestamp;
   if (startsAttempt) tracking.execution_history.attempt_count += 1;
@@ -1362,7 +1393,7 @@ function commandSet(paths, taskId, status, options) {
   if (options.error) tracking.execution_history.last_error = options.error;
   if (options.note) tracking.execution_history.resume_note = options.note;
   if (status === "blocked_owner") applyOwnerBlock(tracking, options, taskId);
-  applyCompletion(tracking, status, options, timestamp);
+  applyCompletion(tracking, status, options, timestamp, wasDone);
   writeText(filePath, toJsonText(task));
   buildProject(paths, config);
   console.log(`${taskId} -> ${status}`);
@@ -1628,6 +1659,9 @@ function commandEdit(paths, taskId, options) {
   const template = loadTemplate();
   const { filePath, task } = loadTaskFile(paths, taskId, true);
   if (task.tracking.status === DROPPED_STATUS) fail(`${taskId} is dropped: it cannot be edited`);
+  const shapeProblems = [];
+  compareShape(template, task, `tasks/${taskId}.json`, shapeProblems);
+  failWithProblems(shapeProblems, "in the task; nothing was changed");
   const changed = applyEdits(task, options, config);
   if (changed.length === 0) fail(`edit needs at least one of ${CONTENT_OPTIONS.filter((name) => name !== "verify").map((name) => `--${name}`).join(", ")}`);
   task.tracking.timestamps.updated_at = nowIso();
@@ -1755,13 +1789,13 @@ function describeTask(task, statusById) {
     `objective: ${task.task.objective}`,
     `depends_on: ${dependencies.length > 0 ? dependencies.join(", ") : "none"}`,
     "files:",
-    ...asList(task.context.relevant_files).map((file) => `  - ${file.path} - ${file.purpose}`),
+    ...asList(task.context?.relevant_files).map((file) => `  - ${file.path} - ${file.purpose}`),
     "criteria:",
     ...asList(task.acceptance_criteria).map(
       (item) => `  - ${item.id} [${resultText(item.result)}] ${item.description} (${item.verification_method})`,
     ),
     "commands:",
-    ...asList(task.validation.commands).map((item) => `  - ${item.command}${item.required ? "" : " (optional)"} - ${item.purpose}`),
+    ...asList(task.validation?.commands).map((item) => `  - ${item.command}${item.required ? "" : " (optional)"} - ${item.purpose}`),
   ];
   if (task.tracking.parent_id) lines.splice(1, 0, `parent: ${task.tracking.parent_id}`);
   lines.push(...storedNoteLines(task));
@@ -1901,8 +1935,8 @@ function checkRequirementLinks(task, where, problems) {
   );
   const known = new Set(allIds);
   if (known.size !== allIds.length) problems.push(`${where}: requirement ids must be unique`);
-  for (const criterion of task.acceptance_criteria ?? []) {
-    const covered = criterion.requirement_ids ?? [];
+  for (const criterion of asList(task.acceptance_criteria).filter(isPlainObject)) {
+    const covered = asList(criterion.requirement_ids);
     if (covered.length === 0) problems.push(`${where}: ${criterion.id} covers no requirement`);
     covered.filter((id) => !known.has(id)).forEach((id) => problems.push(`${where}: ${criterion.id} names unknown requirement ${id}`));
   }
@@ -1911,7 +1945,7 @@ function checkRequirementLinks(task, where, problems) {
 // Every criterion of a done task has a result, and none of them failed.
 function checkResults(task, where, problems) {
   const isDone = task.tracking?.status === "done";
-  for (const criterion of asList(task.acceptance_criteria)) {
+  for (const criterion of asList(task.acceptance_criteria).filter(isPlainObject)) {
     const result = criterion.result ?? null;
     if (result === null) {
       if (isDone) problems.push(`${where}: ${criterion.id} has no result, but the task is done`);
@@ -1936,7 +1970,7 @@ function checkTracking(tracking, where, problems) {
   if (tracking.status === "done") {
     // Historic done tasks may have no known date or commit (null, never invented); when present they must agree.
     const completedAt = tracking.timestamps?.completed_at ?? null;
-    const expectedDate = completedAt ? completedAt.slice(0, 10) : null;
+    const expectedDate = completedAt ? String(completedAt).slice(0, 10) : null;
     if (tracking.done_date !== expectedDate) problems.push(`${where}: done_date must match timestamps.completed_at`);
     if (tracking.done_commit !== tracking.git?.completion_commit) problems.push(`${where}: done_commit must equal git.completion_commit`);
   } else if (tracking.timestamps?.completed_at || tracking.done_commit || tracking.done_date) {
@@ -1998,8 +2032,20 @@ function projectProblems(paths, config) {
   return { problems, taskCount: entries.length };
 }
 
+// A command that changes a task writes several files, one after the other. So problems found without the project lock are
+// looked for once more with it, and only what is still there counts.
+function settledProblems(paths) {
+  const found = projectProblems(paths, loadConfig(paths));
+  if (found.problems.length === 0) return found;
+  const whenBusy = () => {
+    console.error("note: the project lock was not free, so another run may still be writing: run check again when it has ended");
+    return found;
+  };
+  return withProjectLock(paths.root, () => projectProblems(paths, loadConfig(paths)), whenBusy);
+}
+
 function commandCheck(paths) {
-  const { problems, taskCount } = projectProblems(paths, loadConfig(paths));
+  const { problems, taskCount } = settledProblems(paths);
   if (problems.length > 0) {
     problems.forEach((problem) => console.error(problem));
     console.error(`${problems.length} problem(s)`);
@@ -2387,10 +2433,10 @@ function commandAdopt(paths, sourceFolder, options) {
   const seenIds = new Set();
   entries.forEach((entry) => {
     if (!isSafeId(entry.data.task_id)) fail(`${entry.file}: task_id is not a safe file name`);
-    if (seenIds.has(entry.data.task_id)) fail(`${entry.file}: duplicate task_id ${entry.data.task_id}`);
-    seenIds.add(entry.data.task_id);
-    if (!entry.data.tracking) fail(`${entry.file}: no tracking section`);
-    if (!Array.isArray(entry.data.tracking.depends_on)) fail(`${entry.file}: tracking.depends_on must be an array`);
+    // Windows file names ignore case, so ids that differ only in case are the same id.
+    const fileId = String(entry.data.task_id).toLowerCase();
+    if (seenIds.has(fileId)) fail(`${entry.file}: duplicate task_id ${entry.data.task_id}`);
+    seenIds.add(fileId);
   });
   const archiveItems = ADOPT_ARCHIVE_ITEMS.filter((name) => fs.existsSync(path.join(source, name)));
   // One archive folder per adopted project, so a second adopt never overwrites the first one's archive.
@@ -2402,6 +2448,7 @@ function commandAdopt(paths, sourceFolder, options) {
   const reorderedCount = orderByDependencies(entries.map((entry) => entry.data));
   const { config, created, changed, configExisted } = scaffold(paths, configFromHandoffs(project, paths.root, options), options);
   for (const entry of entries) {
+    reportDroppedTexts(entry.data);
     // Tasks are written as 2.3 (loadTaskEntries already migrated them) and belong to this project's id and root.
     entry.data.tracking.project_id = config.project_id;
     entry.data.context = { ...entry.data.context, repository_root: config.repository_root };

@@ -2811,3 +2811,160 @@ test("adopt orders open tasks behind their dependencies and says how many proble
     assert.match(run(root, "check", "--root", root).out, new RegExp(`^${count[1]} problem\\(s\\)$`, "m"));
   });
 });
+
+// ---------- audit 4: wrong shapes, adopt notices, half-written states, dates ----------
+
+test("a task file of the wrong shape stops every command with one line that names it, and set changes nothing", () => {
+  withTempDir((dir) => {
+    const root = makeProject(path.join(dir, "repo"));
+    importSample(dir, root, ["W-1", "W-2"].map((id) => ({ id, title: id, objective: "x" })));
+    const badFile = projectFile(root, "tasks", "W-2.json");
+    const good = readTask(root, "W-2");
+    const cases = [
+      ["not a JSON object", () => null],
+      ["not a JSON object", () => []],
+      ["tracking", (task) => { delete task.tracking; return task; }],
+      ["tracking.execution_order", (task) => { task.tracking.execution_order = "20"; return task; }],
+      ["tracking.depends_on", (task) => { delete task.tracking.depends_on; return task; }],
+      ["task.title", (task) => { delete task.task; return task; }],
+      ["acceptance_criteria", (task) => { task.acceptance_criteria = {}; return task; }],
+    ];
+    for (const [name, change] of cases) {
+      writeJsonFile(badFile, change(structuredClone(good)));
+      const before = snapshot(root);
+      for (const args of [["set", "W-1", "doing"], ["set", "W-2", "doing"], ["edit", "W-1", "--title", "New"], ["build"], ["next"], ["show", "W-2"], ["check"]]) {
+        const result = run(root, ...args, "--root", root);
+        assert.equal(result.code, 1, `${name}, ${args.join(" ")}: ${result.out}`);
+        assert.match(result.out, /tasks\/W-2\.json/, `${name}, ${args.join(" ")}`);
+        assert.doesNotMatch(result.out, /TypeError|\n +at /, `${name}, ${args.join(" ")}`);
+        if (args[0] !== "check") assert.ok(result.out.includes(name), `${name}, ${args.join(" ")}: ${result.out}`);
+      }
+      assert.deepEqual(snapshot(root), before, name);
+    }
+  });
+});
+
+test("a task that lacks a part only its own change needs is named, and check reports broken criteria instead of crashing", () => {
+  withTempDir((dir) => {
+    const root = makeProject(path.join(dir, "repo"));
+    importSample(dir, root, [{ id: "W-1", title: "One", objective: "x" }]);
+    const good = readTask(root, "W-1");
+    for (const section of ["timestamps", "git", "human_intervention", "execution_history"]) {
+      const task = structuredClone(good);
+      delete task.tracking[section];
+      writeJsonFile(projectFile(root, "tasks", "W-1.json"), task);
+      for (const args of [["set", "W-1", "blocked", "--error", "x"], ["drop", "W-1", "--reason", "x"], ["edit", "W-1", "--title", "New"]]) {
+        const result = run(root, ...args, "--root", root);
+        assert.equal(result.code, 1, result.out);
+        assert.ok(result.out.includes(`error: tasks/W-1.json: tracking.${section} is missing`), `${args[0]}: ${result.out}`);
+      }
+      assert.deepEqual(readTask(root, "W-1"), task);
+      assert.equal(run(root, "next", "--root", root).code, 0, "another command does not need that part");
+    }
+    writeJsonFile(projectFile(root, "tasks", "W-1.json"), { ...good, context: undefined, requirements: undefined });
+    assert.match(run(root, "edit", "--root", root, "W-1", "--files", "a=b").out, /tasks\/W-1\.json: keys differ from the template \(missing: .*context/);
+    assert.equal(run(root, "show", "--root", root, "W-1").code, 0);
+    for (const criteria of [[null], [{ ...good.acceptance_criteria[0], requirement_ids: "FR-L001" }], {}]) {
+      writeJsonFile(projectFile(root, "tasks", "W-1.json"), { ...good, acceptance_criteria: criteria });
+      const checked = run(root, "check", "--root", root);
+      assert.equal(checked.code, 1);
+      assert.match(checked.out, /tasks\/W-1\.json\.acceptance_criteria.*: expected an/);
+      assert.match(checked.out, /problem\(s\)/);
+    }
+  });
+});
+
+test("adopt names every rule text it drops because it differs from the template", () => {
+  withTempDir((dir) => {
+    const folder = makeHandoffsFolder(dir);
+    const taskPath = path.join(folder, "tasks", "DM-003.json");
+    const task = readJsonFile(taskPath);
+    task.implementation.rules = ["Never call the vendor API in tests"];
+    writeJsonFile(taskPath, task);
+    const root = makeGitRepo(path.join(dir, "repo"));
+    const adopted = run(root, "adopt", "--root", root, folder);
+    assert.equal(adopted.code, 0, adopted.out);
+    assert.deepEqual(adopted.out.match(/^.*differed.*$/gm), ["DM-003: implementation.rules differed from the template and was dropped"]);
+  });
+});
+
+test("adopt refuses two task ids that differ only in case", () => {
+  withTempDir((dir) => {
+    const folder = makeHandoffsFolder(dir);
+    const task = readJsonFile(path.join(folder, "tasks", "DM-003.json"));
+    writeJsonFile(path.join(folder, "tasks", "done", "dm-003.json"), { ...task, task_id: "dm-003" });
+    const root = makeGitRepo(path.join(dir, "repo"));
+    const result = run(root, "adopt", "--root", root, folder);
+    assert.equal(result.code, 1, result.out);
+    assert.match(result.out, /done\/dm-003\.json: duplicate task_id dm-003/);
+    assert.equal(fs.existsSync(projectFile(root)), false);
+  });
+});
+
+const HALF_WRITTEN_MS = 1500;
+
+test("check looks again under the project lock, so a change another run is still writing is no problem", async () => {
+  fs.mkdirSync(TEMP_BASE, { recursive: true });
+  const dir = fs.mkdtempSync(path.join(TEMP_BASE, "test-"));
+  const root = makeProject(path.join(dir, "repo"));
+  const lockDir = projectLockDir(root);
+  try {
+    importSample(dir, root, [{ id: "H-1", title: "One", objective: "x" }]);
+    const before = snapshot(projectFile(root));
+    const rowsPath = writeRows(dir, [{ id: "H-1-a", title: "Part", objective: "x" }]);
+    assert.equal(run(root, "split", "--root", root, "H-1", rowsPath).code, 0);
+    const after = snapshot(projectFile(root));
+    const taskFile = path.join("tasks", "H-1.json");
+    const restore = (files) => Object.entries(files).forEach(([name, text]) => fs.writeFileSync(projectFile(root, name), text, "latin1"));
+    // the state between the two writes of the split: the parent waits for a subtask that has no file yet
+    fs.rmSync(projectFile(root, "tasks", "H-1-a.json"));
+    restore({ ...before, [taskFile]: after[taskFile] });
+    fs.mkdirSync(lockDir);
+    fs.writeFileSync(path.join(lockDir, "owner.json"), JSON.stringify({ pid: process.pid, startedAt: new Date().toISOString() }));
+
+    const kept = runWithEnv(root, { TASKS_LOCK_WAIT_MS: "300" }, "check", "--root", root);
+    assert.equal(kept.code, 1);
+    assert.match(kept.out, /depends_on unknown task H-1-a/, "a lock that stays taken hides no problem");
+    assert.match(kept.out, /note: .*run check again/);
+
+    const checking = runAsync(root, "check", "--root", root);
+    await new Promise((resolve) => setTimeout(resolve, HALF_WRITTEN_MS));
+    restore(after);
+    fs.rmSync(lockDir, { recursive: true });
+    const checked = await checking;
+    assert.equal(checked.code, 0, checked.out);
+    assert.match(checked.out, /^ok: 2 task\(s\) checked/);
+    assert.equal(fs.existsSync(lockDir), false);
+  } finally {
+    fs.rmSync(lockDir, { recursive: true, force: true });
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a second done keeps the completion date unless --date is given; done after another status gets a new one", () => {
+  withTempDir((dir) => {
+    const root = makeProject(path.join(dir, "repo"));
+    importSample(dir, root, [
+      { id: "K-1", title: "One", objective: "x" },
+      { id: "K-2", title: "Old", objective: "x", status: "done" },
+    ]);
+    const dates = (id) => [readTask(root, id).tracking.timestamps.completed_at, readTask(root, id).tracking.done_date];
+    const done = (id, ...args) => {
+      const result = run(root, "set", "--root", root, id, "done", "--result", "AC-001=pass:ok", ...args);
+      assert.equal(result.code, 0, result.out);
+      assert.equal(run(root, "check", "--root", root).code, 0);
+    };
+    done("K-1", "--date", "2025-03-04");
+    done("K-1", "--commit", "abc1234");
+    assert.deepEqual(dates("K-1"), ["2025-03-04", "2025-03-04"]);
+    assert.equal(readTask(root, "K-1").tracking.done_commit, "abc1234");
+    done("K-1", "--date", "2025-03-05");
+    assert.deepEqual(dates("K-1"), ["2025-03-05", "2025-03-05"]);
+    done("K-2", "--commit", "abc1234");
+    assert.deepEqual(dates("K-2"), [null, null], "an unknown date is not invented");
+    assert.equal(run(root, "set", "--root", root, "K-1", "todo").code, 0);
+    done("K-1");
+    assert.notEqual(dates("K-1")[1], "2025-03-05");
+    assert.match(dates("K-1")[0], /^\d{4}-\d\d-\d\dT/);
+  });
+});
