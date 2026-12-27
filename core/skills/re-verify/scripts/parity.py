@@ -229,10 +229,12 @@ def program_environment(workdir: str, inherit_env: bool) -> dict:
 
 
 class WindowsJob:
-    """A Windows job object with the program in it: it holds every process the program starts, also after the program
-    itself has ended, when taskkill /T finds no tree any more. Without one (Windows refuses it) taskkill is all there is."""
+    """A Windows job object for the program: it holds every process the program starts from hold() on, also after the
+    program itself has ended, when taskkill /T finds no tree any more. Made before the program starts, so that hold() follows
+    the start at once: a child started before it is not in the job, and a program that has already ended cannot be put
+    in. For those, and where Windows refuses a job, taskkill is all there is."""
 
-    def __init__(self, process: subprocess.Popen) -> None:
+    def __init__(self) -> None:
         import ctypes
         from ctypes import wintypes
         self.kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
@@ -242,6 +244,8 @@ class WindowsJob:
         self.kernel32.TerminateJobObject.argtypes = (wintypes.HANDLE, wintypes.UINT)
         self.kernel32.CloseHandle.argtypes = (wintypes.HANDLE,)
         self.handle = self.kernel32.CreateJobObjectW(None, None)
+
+    def hold(self, process: subprocess.Popen) -> None:
         if self.handle:
             self.kernel32.AssignProcessToJobObject(self.handle, int(process._handle))
 
@@ -285,10 +289,12 @@ def run_with_timeout(command: list[str], workdir: str, env: dict, stdin_bytes: b
 
 def run_program_group(command: list[str], workdir: str, env: dict, stdin_bytes: bytes | None, timeout: float, errors) -> dict:
     group_options = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == "nt" else {"start_new_session": True}
-    process = subprocess.Popen(command, cwd=workdir, env=env, stdout=subprocess.PIPE, stderr=errors,
-                               stdin=subprocess.DEVNULL if stdin_bytes is None else subprocess.PIPE, **group_options)
-    job = WindowsJob(process) if os.name == "nt" else None
+    job = WindowsJob() if os.name == "nt" else None
     try:
+        process = subprocess.Popen(command, cwd=workdir, env=env, stdout=subprocess.PIPE, stderr=errors,
+                                   stdin=subprocess.DEVNULL if stdin_bytes is None else subprocess.PIPE, **group_options)
+        if job is not None:
+            job.hold(process)
         stdout, _ = process.communicate(input=stdin_bytes, timeout=timeout)
         return {"code": process.returncode, "stdout": stdout, "timed_out": False}
     except subprocess.TimeoutExpired:
