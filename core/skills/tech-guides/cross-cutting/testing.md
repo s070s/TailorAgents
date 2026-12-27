@@ -45,7 +45,7 @@ Applies to: tech-neutral; rules name the tech where specific (Python 3.12+ with 
 | Error or symptom | Severity | Cause | Fix |
 |---|---|---|---|
 | Test passes alone, fails in the full run (or reverse) | High | Shared mutable state, order dependence, leaked fixture | Per-test state, reset or isolate fixtures |
-| Fails only in CI | High | Time zone, locale, path, CPU load, parallelism differ | Pin `TZ=UTC` and locale, no fixed paths, fake time |
+| Fails only in CI | High | Time zone, locale, path, CPU load, parallelism differ | Pin the time zone (`TZ=UTC`, not for .NET on Windows, see Verify) and locale, no fixed paths, fake time |
 | Fails only around midnight, month end or twice a year | High | Reads the real clock; DST or UTC/local day boundary | Injected clock, cases for DST and boundaries |
 | Intermittent failure, retry makes it pass | High | Race, fixed sleep, unordered results, shared resource | Wait on a condition, remove the race, see [concurrency](concurrency.md) |
 | `RuntimeWarning: coroutine ... was never awaited` in a test | High | Missing `await`; test asserts nothing | Await it; treat warnings as errors |
@@ -70,7 +70,7 @@ Applies to: tech-neutral; rules name the tech where specific (Python 3.12+ with 
 | Skipping or deleting a failing test | Fix the cause or the expectation | Silences the regression check |
 | Hardcoded dates like `2025-01-01` as "now" | Fixed clock value set by the test | Tests rot as real time moves |
 | Asserting on the order of unordered data | Sort or compare as sets | Unspecified order changes |
-| Running on developer time zone | `TZ=UTC` plus an explicit second zone case | Same result everywhere |
+| Running on developer time zone | A pinned zone (see Verify) plus an explicit second zone case | Same result everywhere |
 
 ## Edge cases
 - Functional: test DST start (a skipped hour) and end (a repeated hour), leap day, year and month end, and midnight in both UTC and local days. [Python zoneinfo][python-zoneinfo]
@@ -87,7 +87,11 @@ Applies to: tech-neutral; rules name the tech where specific (Python 3.12+ with 
 
 ## Verify
 - Run the suite repeatedly, in random order and in parallel, to expose order dependence and races; a failure only then is a real defect in the test or code.
-- Run the suite with `TZ=UTC` and with a DST zone set in the environment; compare results.
+- Run the suite in UTC and in a zone with DST and compare results. `TZ` with an IANA name (`TZ=Europe/Berlin`) sets the zone on Linux and macOS; on Windows only Node takes it. [Node CLI][node-cli-tz]
+- On Windows .NET ignores `TZ`, and the C runtime (Python local time) reads only `tzn[+|-]hh[dzn]` with US DST rules: `TZ=UTC` works there, an IANA name gives a wrong offset without an error. [_tzset][tzset]
+- .NET on Windows: inject a `TimeProvider` whose `LocalTimeZone` is the test zone (`FakeTimeProvider.SetLocalTimeZone`); Python on Windows: pass a `ZoneInfo` explicitly. [.NET TimeProvider][net-timeprovider], [Python zoneinfo][python-zoneinfo]
+- An injected zone does not reach code that reads `DateTime.Now`, `TimeZoneInfo.Local` or naive local time; run that code in a Linux container or WSL, or with another OS time zone (ask first, it changes the whole PC).
+- Assert the zone inside the run (the local offset of a winter and a summer date); without that, two equal results prove nothing.
 - Python: pytest `-W error` (it reports finalizer warnings as `PytestUnraisableExceptionWarning`) turns never-awaited coroutines and deprecated calls into failures; `asyncio.run(..., debug=True)` for async code. [asyncio development][asyncio-development]
 - Mutation testing: Stryker (JavaScript/TypeScript, .NET) and the language's equivalent; investigate survivors. [Stryker][stryker]
 - Coverage tools report which lines ran, not whether assertions are meaningful; pair with mutation testing.
@@ -105,3 +109,5 @@ Applies to: tech-neutral; rules name the tech where specific (Python 3.12+ with 
 [cwe-532]: https://cwe.mitre.org/data/definitions/532.html
 [python-zoneinfo]: https://docs.python.org/3/library/zoneinfo.html
 [stryker]: https://stryker-mutator.io/docs/
+[node-cli-tz]: https://nodejs.org/docs/latest-v24.x/api/cli.html#tz
+[tzset]: https://learn.microsoft.com/en-us/cpp/c-runtime-library/reference/tzset

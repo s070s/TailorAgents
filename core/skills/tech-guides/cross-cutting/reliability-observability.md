@@ -97,7 +97,7 @@ Applies to: tech-neutral; rules name the tech where specific (Python 3.12+, .NET
 - Search code for empty catch blocks and bare `except` (linters: Ruff `E722`/`BLE001`, ESLint `no-empty`, Roslyn/CA analyzers for swallowed exceptions).
 - Python: run with `-W error::DeprecationWarning` to catch `utcnow()`; `asyncio.run(main(), debug=True)` for unretrieved task exceptions. [Python datetime][python-datetime]
 - Fault tests: inject timeouts, 5xx and slow responses and assert bounded retries, backoff and no duplicate side effects.
-- Time tests: run the suite with `TZ=UTC` and again in a DST-observing zone; add cases for DST start and end, leap day and year end. See [testing](testing.md).
+- Time tests: run the suite in UTC and again in a DST-observing zone (setting `TZ` is not enough for every runtime on Windows; how: Verify in [testing](testing.md)); add cases for DST start and end, leap day and year end.
 - Log review: grep a test run's logs for tokens, passwords and personal fixtures; fail the test if found. [OWASP Logging Cheat Sheet][owasp-logging-cheat-sheet]
 - Money tests: assert exact sums of many small amounts and rounding at boundaries. [Python decimal][python-decimal]
 

@@ -1,6 +1,6 @@
 // Checks the tech-guides of every client's scratch render (skills/tech-guides) for the audit findings S6-02 to S6-09: no link that leaves the
 // skills folder, git.md commands the guard allows, a rebase command that opens no editor, no imperative project-setting
-// bullets, no package-manager command without its condition, one Unity docs version.
+// bullets, no package-manager command without its condition, one Unity docs version. The last tests hold facts that were once wrong in a guide.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -112,5 +112,14 @@ describeEachClient(ALL_CLIENTS, target => {
   test('tech-guides: SKILL.md says cross-cutting guides are read for the touched topic only', () => {
     const text = fs.readFileSync(path.join(GUIDES_DIR, 'SKILL.md'), 'utf8');
     assert.match(text, /open a cross-cutting guide only for the topic the task touches/);
+  });
+
+  test('tech-guides: testing.md says where TZ sets the zone, names .NET and the C runtime on Windows, and asks for a zone check inside the run', () => {
+    const text = readGuide(path.join('cross-cutting', 'testing.md'));
+    const verify = text.slice(text.indexOf('\n## Verify'));
+    assert.match(verify, /On Windows .*\.NET ignores `TZ`/);
+    assert.match(verify, /SetLocalTimeZone/);
+    assert.match(verify, /Assert the zone inside the run/);
+    assert.doesNotMatch(readGuide(path.join('cross-cutting', 'reliability-observability.md')), /TZ=UTC/, 'the how-to lives in testing.md only');
   });
 });
