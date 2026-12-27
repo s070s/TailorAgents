@@ -15,7 +15,8 @@
 // ASK: any other orphan of a kind agents start (node, python, dotnet build servers, Godot, PowerShell, test browsers
 // of unknown owner, jobs started with nohup or &), and an old background job of an open session that is busy, listens
 // on a port, waits (a loop, a sleep below it), follows a file (tail -f), holds a session of this client (it may wait for
-// an answer) or a heavy.mjs job (it may wait in line for a slot).
+// an answer) or a heavy.mjs job (it may wait in line for a slot); and any of the STOP kinds with a program below it that
+// is no Git tool, shell, agent-kind program, test browser or console helper (an editor the user may have unsaved work in).
 // Never listed: Windows' own programs, the user's apps, terminals, the helpers of an open session (MCP servers), young
 // jobs, and this run's own parent chain.
 // Tests: AGENT_SWEEP_STATE_FILE and AGENT_SWEEP_MSYS_FILE give a fixed process list and Git Bash table (as for the
@@ -50,6 +51,10 @@ const AGENT_KIND_NAMES = new Set(['node.exe', 'python.exe', 'pythonw.exe', 'py.e
 const GODOT_NAME = /^godot.*\.exe$/;
 // a console host ends with the programs in its console
 const CONSOLE_HOST_NAME = 'conhost.exe';
+// with the Git tools, agent-kind programs and test browsers, all that may run below a line stopped unasked: shells,
+// console helpers, Git itself. Any other program there may be the user's own (an editor the job opened).
+const SHELL_AND_CONSOLE_NAMES = new Set(['bash.exe', 'sh.exe', 'cmd.exe', 'chcp.com', 'openconsole.exe']);
+const GIT_NAME = /^git(?:-remote-\w+|-lfs)?\.exe$/;
 const PLAYWRIGHT_MCP = '@playwright/mcp';
 // a monitor that follows a file is idle until the line it waits for comes: tail -f in any flag group (-fn 100, -200f),
 // tail --follow, and Get-Content or an alias of it with -Wait (PowerShell takes a shortened -W too)
@@ -119,6 +124,25 @@ function isAgentKind(processInfo) {
   return AGENT_KIND_NAMES.has(name) || GODOT_NAME.test(name);
 }
 
+// A test browser, or a helper process (renderer, GPU) below one.
+function isTestBrowserPart(processInfo, context) {
+  let current = processInfo;
+  for (let step = 0; step < MAX_TREE_STEPS && current && scan.isBrowser(current); step++) {
+    if (scan.isTestBrowser(current, context.scope)) return true;
+    current = context.byId.get(current.pp);
+  }
+  return false;
+}
+
+// The names of the programs below a line that may be the user's own, as a reason to ask; null when there are none.
+function userProgramsReason(below, context) {
+  const names = below
+    .filter(member => !scan.isLeftoverTool(member) && !isAgentKind(member) && !SHELL_AND_CONSOLE_NAMES.has(lowerName(member))
+      && !GIT_NAME.test(lowerName(member)) && !isTestBrowserPart(member, context))
+    .map(member => member.n);
+  return names.length > 0 ? `${[...new Set(names)].join(', ')} below it may be the user's own` : null;
+}
+
 function leftoverKind(processInfo, scope) {
   if (scan.isOwnToolProcess(processInfo, scope)) return 'test run, heavy.mjs job or load generator';
   if (scan.isWaitLoopShell(processInfo)) return 'wait loop';
@@ -155,9 +179,10 @@ function orphanAskReason(processInfo, sweepVerdict, { viaGitBash, leftBehind, kn
 
 // True when the candidate runs below a process of the tree: by its Windows parent (a child that started before its
 // parent holds a reused PID), or by its Git Bash parent or session leader (Windows lists a program started by a live Git
-// Bash with a parent that has exited). Never a console host, nor a Git Bash job started with nohup.
+// Bash with a parent that has exited). Never a console host, a key agent or terminal window (they outlive their launcher
+// on purpose), nor a Git Bash job started with nohup.
 function runsBelow(candidate, treeIds, context) {
-  if (lowerName(candidate) === CONSOLE_HOST_NAME) return false;
+  if (lowerName(candidate) === CONSOLE_HOST_NAME || scan.NEVER_STOPPED_NAMES.has(lowerName(candidate))) return false;
   const msysEntry = scan.msysEntryOf(candidate, context.msysTable);
   if (msysEntry && msysEntry.ignoresHangup) return false;
   const msysRelatives = msysEntry ? [msysEntry.parentPid, msysEntry.sessionPid].map(pid => context.msysTable.byPid.get(pid)) : [];
@@ -188,11 +213,18 @@ function makeItem(verdict, root, reason, context, claimedIds) {
   return { verdict, root, reason, members };
 }
 
+// A sure leftover with a program of the user's below it is asked about as a whole.
+function askAboutUserPrograms({ processInfo, finding }, context) {
+  const userPrograms = finding.verdict === 'STOP' ? userProgramsReason(processesBelow(processInfo, context), context) : null;
+  return userPrograms ? { verdict: 'ASK', reason: `${finding.reason}; ${userPrograms}` } : finding;
+}
+
 function orphanItems(context, claimedIds) {
   const judged = context.candidates
     .filter(processInfo => scan.isOrphan(processInfo, context.byId, context.msysTable))
     .map(processInfo => ({ processInfo, finding: judgeOrphan(processInfo, context) }))
-    .filter(entry => entry.finding);
+    .filter(entry => entry.finding)
+    .map(entry => ({ ...entry, finding: askAboutUserPrograms(entry, context) }));
   // the sure ones first, so a process below a sure leftover is never asked about
   return ['STOP', 'ASK'].flatMap(verdict => judged
     .filter(entry => entry.finding.verdict === verdict && !claimedIds.has(entry.processInfo.i))
@@ -258,7 +290,8 @@ function ageText(processInfo) {
 }
 
 // 'STOP' with its reason when the job is provably idle, else 'ASK' with what it still does.
-function judgeOpenSessionJob(root, members, activity, listeningPorts) {
+function judgeOpenSessionJob([root, ...below], activity, listeningPorts, context) {
+  const members = [root, ...below];
   const ports = [...new Set(members.flatMap(member => [...(listeningPorts.get(member.i) || [])]))].sort((left, right) => left - right);
   const stillDoes = [];
   if (!activity) stillDoes.push('CPU use unknown');
@@ -269,6 +302,8 @@ function judgeOpenSessionJob(root, members, activity, listeningPorts) {
   if (members.some(member => clientNames.has(lowerName(member)))) stillDoes.push('a session of this client below it (may wait for an answer)');
   // idle while it waits in line for a heavy slot, which is still useful
   if (members.some(member => scan.HEAVY_RUN_PATTERN.test(String(member.c || '')))) stillDoes.push('heavy.mjs job (waits for a slot or runs)');
+  const userPrograms = userProgramsReason(below, context);
+  if (userPrograms) stillDoes.push(userPrograms);
   const what = `background job of an open session, ${ageText(root)} old`;
   if (stillDoes.length > 0) return { verdict: 'ASK', reason: `${what}: ${stillDoes.join(', ')}` };
   return { verdict: 'STOP', reason: `idle ${what}: no CPU in ${SAMPLE_MS / 1000} s, no port` };
@@ -282,7 +317,7 @@ function openSessionItems(context, processes, minAgeMs, claimedIds) {
   const listeningPorts = readListeningPorts();
   return roots.map(root => {
     const members = [root, ...processesBelow(root, context)];
-    const { verdict, reason } = judgeOpenSessionJob(root, members, sampleActivity(members, firstIds, secondProcesses), listeningPorts);
+    const { verdict, reason } = judgeOpenSessionJob(members, sampleActivity(members, firstIds, secondProcesses), listeningPorts, context);
     return makeItem(verdict, root, reason, context, claimedIds);
   });
 }

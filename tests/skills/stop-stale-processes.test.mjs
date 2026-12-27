@@ -167,6 +167,46 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.deepEqual(wouldStop(result.stdout), [402, 401, 400]);
   });
 
+  test('a program of the user below a sure leftover makes it ASK, names the program and is not stopped; key agents stay out', () => {
+    const CODE = { p: 'C:\\Users\\me\\AppData\\Local\\Programs\\Microsoft VS Code\\Code.exe' };
+    const heavyRun = { p: NODE, c: `"${NODE}" C:\\Users\\me\\.cfg\\scripts\\heavy.mjs -- node tools/run.mjs` };
+    const chrome = extra => ({ p: 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe', c: `chrome.exe ${extra}` });
+    writeState([
+      // an editor opened by a run whose caller is gone
+      processInfo(410, MISSING_PARENT, 'node.exe', HOUR_MS, heavyRun),
+      processInfo(411, 410, 'cmd.exe', HOUR_MS - 1000, { p: 'C:\\Windows\\System32\\cmd.exe', c: 'cmd.exe /c code notes.md' }),
+      processInfo(412, 411, 'Code.exe', HOUR_MS - 2000, CODE),
+      // the user's own browser window below a run, and a test browser with a helper process of its own
+      processInfo(420, MISSING_PARENT, 'node.exe', HOUR_MS, heavyRun),
+      processInfo(421, 420, 'chrome.exe', HOUR_MS - 1000, chrome('https://a.test')),
+      processInfo(430, MISSING_PARENT, 'node.exe', HOUR_MS, heavyRun),
+      processInfo(431, 430, 'chrome.exe', HOUR_MS - 1000, chrome('--headless')),
+      processInfo(432, 431, 'chrome.exe', HOUR_MS - 2000, chrome('--type=renderer')),
+      processInfo(433, 430, 'git.exe', HOUR_MS - 1000, { p: 'C:\\Program Files\\Git\\cmd\\git.exe' }),
+      processInfo(434, 430, 'ssh-agent.exe', HOUR_MS - 1000, { p: `${GIT_TOOLS}\\ssh-agent.exe` }),
+    ]);
+    const result = runScript(['--stop']);
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(listedIds(result.stdout, 'ASK'), [410, 420], result.stdout);
+    const askLines = linesOf(result.stdout, 'ASK');
+    assert.match(askLines[0], /Code\.exe below it may be the user's own/);
+    assert.match(askLines[1], /chrome\.exe below it may be the user's own/);
+    assert.deepEqual(listedIds(result.stdout, 'STOP'), [430, 431, 432, 433]);
+    assert.deepEqual(wouldStop(result.stdout).sort(), [430, 431, 432, 433]);
+  });
+
+  testIf(hasOpenSessionForms)('open sessions: an old idle job with a program of the user below it is ASK', () => {
+    writeState([
+      clientProcess(),
+      shellJob(541, 3 * HOUR_MS),
+      processInfo(542, 541, 'notepad.exe', 3 * HOUR_MS - 1000, { p: 'C:\\Windows\\System32\\notepad.exe', c: 'notepad.exe notes.txt' }),
+    ]);
+    const result = runScript(['--stop']);
+    assert.deepEqual(listedIds(result.stdout, 'ASK'), [541], result.stdout);
+    assert.match(result.stdout, /notepad\.exe below it may be the user's own/);
+    assert.deepEqual(wouldStop(result.stdout), []);
+  });
+
   testIf(hasOpenSessionForms)('open sessions: an old idle shell-tool job is STOP; busy, listening, looping, new or young ones are not', () => {
     const procs = [
       clientProcess(),
