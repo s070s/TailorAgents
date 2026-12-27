@@ -39,8 +39,9 @@ const MAX_INPUT_DEPTH = 8;
 // An MCP tool's input mixes paths with prose, search queries, typed text and web addresses. A text with a space or a
 // line break, or a URL other than file:, is prose: it is searched for a client's folder spelled as a whole path (code
 // such as readFileSync('~/.client/auth.json')), never for a secret's name. A line with a space is a path all the same
-// when it starts like a rooted one (ROOTED_START), or when it holds a slash in a field named for a file (C:/Users/Jane
-// Doe/app/.env). A bare name (.env, server.key) counts as a file only in a field named for one.
+// when it starts like a rooted one (ROOTED_START) and no second one follows (C:/a.js reads C:/.env), or when it holds a
+// slash in a field named for a file (C:/Users/Jane Doe/app/.env). A bare name (.env, server.key) counts as a file only
+// in a field named for one.
 const MCP_TOOL = /^mcp__/;
 const URL_SCHEME = /^[a-z][\w+.-]*:\/\//i;
 const FILE_URL = /^file:/i;
@@ -49,8 +50,11 @@ const FILE_URL_IN_TEXT = /file:/i;
 const URL_ESCAPE = /%([0-9a-f]{2})/gi;
 const LEGACY_URL_DRIVE = /(file:\/*)([a-z])\|/gi;
 // C:/x, ~/x, $HOME/x, ${HOME}/x, $env:TEMP/x, %TEMP%/x, file:/x and, of the texts that start with a slash, one with a
-// second folder level: "/renew the server.pem" is a slash command and "// reads ./.env" a comment.
-const ROOTED_START = /^(?:(?:[a-z]:|~|\$\{?[\w:]+\}?|%[^%\s]+%|file:)[\\/]|[\\/]{1,2}[^\\/\s][^\\/]*[\\/])/i;
+// second folder level and no space before it: "/renew the certs/server.pem" is a slash command and "// reads ./.env" a
+// comment.
+const ROOTED = /(?:(?:[a-z]:|~|\$\{?[\w:]+\}?|%[^%\s]+%|file:)[\\/]|[\\/]{1,2}[^\\/\s]+[\\/])/i;
+const ROOTED_START = new RegExp(`^${ROOTED.source}`, 'i');
+const SECOND_ROOTED_START = new RegExp(`\\s${ROOTED.source}`, 'i');
 const BARE_NAME = /^[^/\\~$%]+$/;
 const PATH_FIELD = /path|file|dir|folder|cwd|root|uri|location|source|target|dest/i;
 // An input with these text fields names a path inside a remote repository (GitHub's get_file_contents {owner, repo,
@@ -133,7 +137,8 @@ const SHOWN_TEXT_TOOLS = new Set((lib.client.questionTools || []).map(tool => St
 function isProse(value, field) {
   if (URL_SCHEME.test(value) && !FILE_URL.test(value)) return true;
   if (!/\s/.test(value)) return false;
-  const isSpacedPath = ROOTED_START.test(value) || (PATH_FIELD.test(field) && /[\\/]/.test(value));
+  const isRootedPath = ROOTED_START.test(value) && !SECOND_ROOTED_START.test(value);
+  const isSpacedPath = isRootedPath || (PATH_FIELD.test(field) && /[\\/]/.test(value));
   return /[\r\n]/.test(value) || !isSpacedPath;
 }
 
