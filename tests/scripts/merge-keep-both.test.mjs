@@ -27,16 +27,36 @@ describeEachClient(ALL_CLIENTS, target => {
     fs.rmSync(testDir, { recursive: true, force: true, maxRetries: 3, retryDelay: 500 });
   });
 
-  // Writes `content` (a string, written as UTF-8 bytes as given) to a new file and returns its path.
+  // Writes `content` (a string, written as UTF-8 bytes as given, or a buffer) to a new file and returns its path.
   function writeFile(name, content) {
     const file = path.join(testDir, `${crypto.randomBytes(4).toString('hex')}-${name}`);
     fs.writeFileSync(file, content, 'utf8');
     return file;
   }
 
-  function run(files) {
-    return spawnSync(process.execPath, [SCRIPT, ...files], { encoding: 'utf8', timeout: RUN_TIMEOUT_MS });
+  function run(files, nodeArguments = []) {
+    return spawnSync(process.execPath, [...nodeArguments, SCRIPT, ...files], { encoding: 'utf8', timeout: RUN_TIMEOUT_MS });
   }
+
+  // Runs the script with a preload in which the <failingCall>th call of fs.<method> fails with <code>. A failing write
+  // leaves half a file behind, as a full disk does.
+  function runWithFailure(files, { method, failingCall, code }) {
+    const preload = path.join(testDir, `${crypto.randomBytes(4).toString('hex')}-preload.cjs`);
+    fs.writeFileSync(preload, `
+const fs = require('node:fs');
+const original = fs[${JSON.stringify(method)}];
+let calls = 0;
+fs[${JSON.stringify(method)}] = (...args) => {
+  calls++;
+  if (calls !== ${failingCall}) return original(...args);
+  if (${JSON.stringify(method)} === 'writeFileSync') original(args[0], String(args[1]).slice(0, 5));
+  throw Object.assign(new Error('simulated failure'), { code: ${JSON.stringify(code)} });
+};
+`);
+    return run(files, ['--require', preload]);
+  }
+
+  const tempFilesLeft = () => fs.readdirSync(testDir).filter(name => name.endsWith('.merge-keep-both.tmp'));
 
   // A conflict block as diff3 writes it, with the given line ending.
   function block({ ours, base = [], theirs }, eol = '\n') {
@@ -172,19 +192,65 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.equal(fs.readFileSync(file, 'utf8'), content);
   });
 
-  test('a failed write leaves every file unchanged, with a message and no stack trace', () => {
+  test('something already at the temp path of one file is kept and leaves every file unchanged', () => {
     const content = block({ ours: ['o'], theirs: ['t'] });
     const first = writeFile('first.txt', content);
     const second = writeFile('second.txt', content);
-    // a folder where the temp file of the second file belongs makes only that write fail
     fs.mkdirSync(second + '.merge-keep-both.tmp');
     const result = run([first, second]);
     assert.equal(result.status, REFUSED_EXIT_CODE);
-    assert.match(result.stderr, /no file was changed/);
+    assert.match(result.stderr, /\.merge-keep-both\.tmp already exists, no file was changed/);
     assert.doesNotMatch(result.stderr, /\n\s+at /);
     assert.equal(fs.readFileSync(first, 'utf8'), content);
     assert.equal(fs.readFileSync(second, 'utf8'), content);
-    assert.equal(fs.existsSync(first + '.merge-keep-both.tmp'), false, 'no temp file is left behind');
+    assert.deepEqual(tempFilesLeft(), [path.basename(second) + '.merge-keep-both.tmp'], 'only the one that was there');
+    fs.rmdirSync(second + '.merge-keep-both.tmp');
+  });
+
+  // R4-SWTESTS-04
+  test('a failed write leaves every file unchanged and no temp file, with a message and no stack trace', () => {
+    const content = block({ ours: ['o'], theirs: ['t'] });
+    const files = [writeFile('first.txt', content), writeFile('second.txt', content)];
+    const result = runWithFailure(files, { method: 'writeFileSync', failingCall: 2, code: 'ENOSPC' });
+    assert.equal(result.status, REFUSED_EXIT_CODE, result.stdout + result.stderr);
+    assert.equal(result.stderr.trim(), 'merge-keep-both: write failed (ENOSPC), no file was changed');
+    for (const file of files) assert.equal(fs.readFileSync(file, 'utf8'), content);
+    assert.deepEqual(tempFilesLeft(), []);
+  });
+
+  test('a file that cannot be replaced ends the run with the list of files already resolved, and no temp file stays', () => {
+    const content = block({ ours: ['o'], theirs: ['t'] });
+    for (const failingCall of [1, 2]) {
+      const files = ['first', 'second', 'third'].map(name => writeFile(`${name}.txt`, content));
+      const result = runWithFailure(files, { method: 'renameSync', failingCall, code: 'EPERM' });
+      assert.equal(result.status, REFUSED_EXIT_CODE, result.stdout + result.stderr);
+      const resolved = files.slice(0, failingCall - 1);
+      assert.equal(result.stderr.trim(), `merge-keep-both: could not replace a file (EPERM); already resolved: ${resolved.join(', ') || 'none'}`);
+      for (const file of files) assert.equal(fs.readFileSync(file, 'utf8'), resolved.includes(file) ? 'o\n\nt\n' : content);
+      assert.deepEqual(tempFilesLeft(), []);
+    }
+  });
+
+  test('a file that is not UTF-8 is refused and keeps its bytes', () => {
+    const bytes = Buffer.concat([Buffer.from('Gr\xfc\xdfe\n', 'latin1'), Buffer.from(block({ ours: ['o'], theirs: ['t'] }))]);
+    const file = writeFile('latin1.txt', bytes);
+    const result = run([file]);
+    assert.equal(result.status, REFUSED_EXIT_CODE, result.stdout);
+    assert.ok(result.stderr.includes(`${file}: the file is not valid UTF-8`), result.stderr);
+    assert.ok(fs.readFileSync(file).equals(bytes));
+  });
+
+  test('a block that starts inside another one, or ends before its =======, is refused with the line, file unchanged', () => {
+    for (const [content, line, reason] of [
+      ['head\n<<<<<<< HEAD\nours\n<<<<<<< HEAD\nmore\n||||||| base\n=======\ntheirs\n>>>>>>> feature\n', 4, 'a conflict block starts inside the block from line 2'],
+      ['head\n<<<<<<< HEAD\nours\n||||||| base\nold\n>>>>>>> feature\ntail\n', 2, 'the block ends before its ======= line'],
+    ]) {
+      const file = writeFile('broken.txt', content);
+      const result = run([file]);
+      assert.equal(result.status, REFUSED_EXIT_CODE, result.stdout);
+      assert.ok(result.stderr.includes(`${file}:${line}: ${reason}`), result.stderr);
+      assert.equal(fs.readFileSync(file, 'utf8'), content);
+    }
   });
 
   test('no file argument is a usage error', () => {
