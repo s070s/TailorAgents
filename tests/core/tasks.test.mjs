@@ -2240,6 +2240,172 @@ test("set checks --commit and --base against the project's repository", () => {
   });
 });
 
+// R4-SCTASKS-08
+test("set stores the commit that HEAD or a branch names, and a given hash as it is", () => {
+  withTempDir((dir) => {
+    const root = makeGitRepo(makeProject(path.join(dir, "repo")));
+    git(root, "add", "-A");
+    git(root, "commit", "-q", "-m", "first");
+    git(root, "branch", "start");
+    const first = git(root, "rev-parse", "--short", "HEAD");
+    importSample(dir, root, [{ id: "C-1", title: "Commit", objective: "Commit." }]);
+    git(root, "add", "-A");
+    git(root, "commit", "-q", "-m", "second");
+    const second = git(root, "rev-parse", "HEAD");
+    const done = run(root, "set", "--root", root, "C-1", "done", "--commit", "HEAD", "--base", "start", "--result", "AC-001=pass:ok");
+    assert.equal(done.code, 0, done.out);
+    const { tracking } = readTask(root, "C-1");
+    assert.equal(tracking.git.base_commit, first);
+    assert.equal(tracking.done_commit, git(root, "rev-parse", "--short", "HEAD"));
+    assert.equal(tracking.git.completion_commit, tracking.done_commit);
+    assert.equal(run(root, "set", "--root", root, "C-1", "done", "--commit", second).code, 0);
+    assert.equal(readTask(root, "C-1").tracking.done_commit, second);
+  });
+});
+
+// R4-SCTASKS-09
+test("import refuses an unknown key inside a row item, human and stack, names it with the allowed ones and writes nothing", () => {
+  withTempDir((dir) => {
+    const root = makeProject(path.join(dir, "repo"));
+    const before = snapshot(root);
+    const criterion = { description: "c", verification_method: "unit_test" };
+    for (const [fields, pattern] of [
+      [{ ac: [criterion, { ...criterion, requirements: ["FR-001"] }] }, /row 0: unknown key requirements in ac; its keys are description, verification_method, requirement_ids/],
+      [{ files: [{ path: "a", purpose: "b", why: "c" }] }, /unknown key why in files; its keys are path, purpose/],
+      [{ commands: [{ command: "a", purpose: "b", optional: true }] }, /unknown key optional in commands; its keys are command, purpose, required/],
+      [{ nfr: [{ category: "a", description: "b", method: "benchmark" }] }, /unknown key method in nfr; its keys are id, category, description, target, verification_method/],
+      [{ fr: ["text", { id: "FR-001", text: "b" }] }, /unknown key text in fr; its keys are id, description/],
+      [{ br: [{ id: "BR-001", text: "b" }] }, /unknown key text in br/],
+      [{ stack: [{ name: "node", ver: "24" }] }, /unknown key ver in stack; its keys are name, version/],
+      [{ status: "blocked_owner", human: { reason: "r", action: "a" } }, /unknown key action in human; its keys are reason, action_required, resume_condition/],
+      [{ human: "ask the owner" }, /row 0: human must be an object/],
+    ]) {
+      const result = run(root, "import", "--root", root, writeRows(dir, [{ id: "A-1", title: "One", objective: "One.", ...fields }]));
+      assert.equal(result.code, 1, result.out);
+      assert.match(result.out, pattern);
+      assert.deepEqual(snapshot(root), before);
+    }
+  });
+});
+
+test("a shape problem names the missing and the extra keys", () => {
+  withTempDir((dir) => {
+    const root = makeProject(path.join(dir, "repo"));
+    const noMethod = run(root, "import", "--root", root, writeRows(dir, [{ id: "A-1", title: "One", objective: "One.", ac: [{ description: "c" }] }]));
+    assert.match(noMethod.out, /acceptance_criteria\[0\]: keys differ from the template \(missing: verification_method\)/);
+    importSample(dir, root, [{ id: "A-1", title: "One", objective: "One." }]);
+    const task = readTask(root, "A-1");
+    task.task.summary = "x";
+    delete task.task.title;
+    writeJsonFile(projectFile(root, "tasks", "A-1.json"), task);
+    assert.match(run(root, "check", "--root", root).out, /A-1\.json\.task: keys differ from the template \(missing: title; not in the template: summary\)/);
+  });
+});
+
+// R4-SCTASKS-10
+test("show has the owner step only while it is open and the error only until the task is done", () => {
+  withTempDir((dir) => {
+    const root = makeProject(path.join(dir, "repo"));
+    importSample(dir, root, [{ id: "O-1", title: "Owner step", objective: "x" }]);
+    const set = (...args) => run(root, "set", "--root", root, "O-1", ...args);
+    const show = () => run(root, "show", "--root", root, "O-1").out;
+    assert.equal(set("blocked_owner", "--reason", "needs phone", "--action", "test", "--resume", "reported", "--error", "old error").code, 0);
+    assert.equal(set("blocked_owner").code, 0, "the details stay while the task waits for the owner");
+    assert.match(show(), /owner step: needs phone; action: test; resume when: reported/);
+    assert.equal(set("doing").code, 0);
+    assert.doesNotMatch(show(), /owner step/);
+    assert.match(show(), /last_error: old error/);
+    const again = set("blocked_owner");
+    assert.equal(again.code, 1);
+    assert.match(again.out, /blocked_owner needs --reason, --action, --resume/);
+    assert.equal(set("done", "--result", "AC-001=pass:ok").code, 0);
+    assert.doesNotMatch(show(), /owner step|last_error/);
+    assert.equal(run(root, "check", "--root", root).code, 0);
+  });
+});
+
+test("show leaves out the owner step that an older run stored in a task that no longer waits for it", () => {
+  withTempDir((dir) => {
+    const root = makeProject(path.join(dir, "repo"));
+    importSample(dir, root, [{ id: "O-1", title: "Owner step", objective: "x" }]);
+    const task = readTask(root, "O-1");
+    task.tracking.human_intervention = { required: false, reason: "needs phone", action_required: "test", resume_condition: "reported" };
+    writeJsonFile(projectFile(root, "tasks", "O-1.json"), task);
+    assert.doesNotMatch(run(root, "show", "--root", root, "O-1").out, /owner step/);
+  });
+});
+
+// R4-SCTASKS-11
+test("the same split run again completes one that stopped after the parent or after some subtasks", () => {
+  withTempDir((dir) => {
+    const rows = [
+      { id: "DM-003-a", title: "One", objective: "x" },
+      { id: "DM-003-b", title: "Two", objective: "x", depends_on: ["DM-003-a"] },
+      { id: "DM-003-c", title: "Three", objective: "x" },
+    ];
+    for (const written of [0, 1, 2]) {
+      const root = makeProject(path.join(dir, `repo-${written}`));
+      importSample(dir, root);
+      const split = () => run(root, "split", "--root", root, "DM-003", writeRows(dir, rows));
+      assert.equal(run(root, "edit", "--root", root, "DM-003", "--depends-on", "DM-001").code, 0);
+      assert.equal(split().code, 0);
+      for (const { id } of rows.slice(written)) fs.rmSync(projectFile(root, "tasks", `${id}.json`));
+      const kept = rows.slice(0, written).map(({ id }) => fs.readFileSync(projectFile(root, "tasks", `${id}.json`), "utf8"));
+      const again = split();
+      assert.equal(again.code, 0, again.out);
+      assert.match(again.out, new RegExp(`split DM-003 into 3 tasks${written > 0 ? ` \\(${written} written by an earlier run\\)` : ""}$`, "m"));
+      assert.deepEqual(rows.slice(0, written).map(({ id }) => fs.readFileSync(projectFile(root, "tasks", `${id}.json`), "utf8")), kept);
+      assert.deepEqual(readTask(root, "DM-003").tracking.depends_on, ["DM-001", "DM-003-a", "DM-003-b", "DM-003-c"]);
+      assert.deepEqual(readTask(root, "DM-003-b").tracking.depends_on, ["DM-001", "DM-003-a"]);
+      assert.deepEqual(readTask(root, "DM-003-c").tracking.depends_on, ["DM-001"]);
+      const orders = ["DM-003-a", "DM-003-b", "DM-003-c", "DM-003"].map((id) => readTask(root, id).tracking.execution_order);
+      assert.deepEqual(orders, [...orders].sort((left, right) => left - right));
+      assert.equal(run(root, "check", "--root", root).code, 0);
+      const complete = split();
+      assert.equal(complete.code, 1, "a complete split is refused as before");
+      assert.match(complete.out, /DM-003-a already exists/);
+    }
+  });
+});
+
+test("a split that is no rerun, or names another task's id, still refuses an existing id", () => {
+  withTempDir((dir) => {
+    const root = makeProject(path.join(dir, "repo"));
+    importSample(dir, root);
+    const row = (id) => ({ id, title: "T", objective: "x" });
+    const split = (...ids) => run(root, "split", "--root", root, "DM-003", writeRows(dir, ids.map(row)));
+    assert.equal(split("DM-003-a", "DM-003-b").code, 0);
+    assert.match(split("DM-003-a", "DM-003-c").out, /DM-003-a already exists/);
+    fs.rmSync(projectFile(root, "tasks", "DM-003-b.json"));
+    const before = snapshot(projectFile(root));
+    assert.match(split("DM-004", "DM-003-b").out, /DM-004 already exists/);
+    assert.deepEqual(snapshot(projectFile(root)), before);
+  });
+});
+
+// R4-SCTASKS-12
+test("next names an open task that waits for an unknown or circular dependency instead of saying all done", () => {
+  withTempDir((dir) => {
+    const root = makeProject(path.join(dir, "repo"));
+    importSample(dir, root, [{ id: "W-1", title: "One", objective: "x" }, { id: "W-2", title: "Two", objective: "x" }]);
+    assert.equal(run(root, "drop", "--root", root, "W-1", "--reason", "r").code, 0);
+    const label = "waiting on an unknown or circular dependency, run check";
+    for (const dependsOn of ["W-404", "W-2"]) {
+      const task = readTask(root, "W-2");
+      task.tracking.depends_on = [dependsOn];
+      writeJsonFile(projectFile(root, "tasks", "W-2.json"), task);
+      assert.equal(run(root, "build", "--root", root).code, 0);
+      const next = run(root, "next", "--root", root).out;
+      assert.ok(next.startsWith(`${label}: W-2 Two`), next);
+      const index = readJsonFile(projectFile(root, "tasks", "index.json"));
+      assert.deepEqual([index.resume_task_id, index.resume_label], ["W-2", label]);
+      const markdown = fs.readFileSync(projectFile(root, "TASKS.md"), "utf8");
+      assert.ok(markdown.includes(`**Resume (${label}):** W-2 Two`), markdown);
+      assert.doesNotMatch(markdown, /all tasks are done/);
+    }
+  });
+});
+
 // R4-SCTASKS-03
 test("an option the command does not use is refused by name and changes nothing", () => {
   withTempDir((dir) => {
