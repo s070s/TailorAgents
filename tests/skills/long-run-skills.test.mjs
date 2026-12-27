@@ -712,6 +712,13 @@ describeEachClient(ALL_CLIENTS, target => {
       assert.doesNotMatch(text, /alone once/i, name);
       assert.match(text, /neither the test nor (the )?code it covers/, name);
     }
+    // A test the branch added is missing on main, so a run there always fails; and a red run alone is no load flake, whatever later runs say.
+    for (const [name, text] of Object.entries(texts).filter(([name]) => name !== 'gate reference')) {
+      assert.match(text, /A test that main does not have is not run there\b[^;:]*: [^.]*\b10 (times|runs)\b[^.]*any red alone (=|->) regression/, name);
+      assert.match(text, /red on main[^=(]*\(the test itself ran and failed there\) (=|->) pre-existing/i, name);
+      assert.match(text, /red only [^.;,]*, a red rerun included (=|->) regression/i, name);
+      assert.match(text, /green (in|on) both and in all 3 reruns (=|->) load flake/i, name);
+    }
   });
 
   // R4-SKAUDIT-03: every finding needs a quote as evidence, so a found secret would land in the registry and the report.
