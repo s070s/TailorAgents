@@ -167,7 +167,7 @@ def compare_tree(dir_a: str, dir_b: str) -> tuple[bool, str]:
     (files_a, skipped_a, empty_a), (files_b, skipped_b, empty_b) = list_files(dir_a), list_files(dir_b)
     note = f" (skipped {skipped_a} and {skipped_b} pipes, devices or sockets)" if skipped_a or skipped_b else ""
     if empty_a != empty_b:
-        note += f" (not compared: empty folders, {len(empty_a - empty_b)} only in A and {len(empty_b - empty_a)} only in B)"
+        note += f" (empty folders are not compared: {len(empty_a - empty_b)} empty only in A, {len(empty_b - empty_a)} empty only in B)"
     missing = sorted(set(files_a) - set(files_b))
     extra = sorted(set(files_b) - set(files_a))
     different = []

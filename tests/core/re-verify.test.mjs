@@ -908,7 +908,7 @@ test('parity tree: a link to a folder counts by its target, a folder that cannot
   fs.mkdirSync(path.join(first, 'sub', 'empty'));
   const empty = tree();
   assert.equal(empty.code, EXIT_MATCH);
-  assert.match(empty.stdout, /^equal \(1 files\) \(not compared: empty folders, 1 only in A and 0 only in B\)\r?\n$/);
+  assert.match(empty.stdout, /^equal \(1 files\) \(empty folders are not compared: 1 empty only in A, 0 empty only in B\)\r?\n$/);
 
   writeFile(first, 'locked/file.txt', 'x');
   const locked = runWithLockedFolders(PARITY_SCRIPT, ['tree', first, second]);
