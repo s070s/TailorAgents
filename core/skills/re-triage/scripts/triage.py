@@ -1189,11 +1189,11 @@ def looks_secret_ish(text: str) -> bool:
             or _redact.SECRET_SHAPE_RE.search(text) is not None or _redact.holds_login_header(text))
 
 
-def secret_window(text: str, shown: str) -> str:
-    """80 characters of `shown` (the masked text, or the text itself) around the first hidden value, or behind the first name."""
+def secret_window(text: str, masked: str, show_secrets: bool) -> str:
+    """80 characters of the masked text (or of the text itself) around the first hidden value, or behind the first name."""
+    shown = text if show_secrets else masked
     if len(shown) <= 80:
         return shown
-    masked = redact(text, followers=True)
     if masked != text:
         place = len(os.path.commonprefix([text, masked]))
     else:
@@ -1205,22 +1205,28 @@ def secret_window(text: str, shown: str) -> str:
 def secret_ish_lines(strings: list, show_secrets: bool) -> tuple[list, int]:
     """The first 15 and the number of the strings that hold a secret-looking word or token, each cut to 80 characters
     around it, values masked. First those with a value or a private key, then those with a secret name as a word of its
-    own ("Enter password:"), then longer names (ImportPrivateKey), which a binary can hold by the hundred."""
-    with_value, words, names, seen = [], [], [], set()
+    own ("Enter password:"), then longer names (ImportPrivateKey), which a binary can hold by the hundred. Once 15 with a
+    value are found, the rest is only counted: masking every line of a large file takes minutes."""
+    with_value, words, names, seen, done, more = [], [], [], set(), set(), 0
     for s in strings:
+        if s in done:
+            continue
         text = s.decode("latin-1")
         if not looks_secret_ish(text):
             continue
-        masked = redact(text)
-        shown = secret_window(text, text if show_secrets else redact(text, followers=True))
-        if masked != text or _redact.PRIVATE_KEY_HEADER_RE.search(text):
+        done.add(s)
+        if len(with_value) == 15:
+            more += 1
+            continue
+        shown = secret_window(text, redact(text, followers=True), show_secrets)
+        if redact(text) != text or _redact.PRIVATE_KEY_HEADER_RE.search(text):
             found = with_value
         else:
             found = words if SECRET_WORD_RE.search(text) else names
         if shown not in seen and len(found) < 15:
             found.append(shown)
         seen.add(shown)
-    return (with_value + words + names)[:15], len(seen)
+    return (with_value + words + names)[:15], len(seen) + more
 
 
 def surface_strings(data: bytes, r: TriageResult, min_len: int, top_n: int, show_secrets: bool = False) -> None:

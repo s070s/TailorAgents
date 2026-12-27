@@ -2003,6 +2003,31 @@ test('triage.py shows the place that matched in a long secret-ish string, with t
 });
 
 test('triage.py says how much of each list its report leaves out, and prints as many longest strings as --strings asks for (R4-SKREA2-12)', { skip: SKIP_REASON }, () => {
+test('triage.py masks no further secret-ish string once its list is full, and still counts them (R4-SKREA2-11)', { skip: SKIP_REASON }, () => {
+  const program = `
+import importlib.util, json, sys
+sys.dont_write_bytecode = True
+spec = importlib.util.spec_from_file_location("triage", sys.argv[1])
+triage = importlib.util.module_from_spec(spec)
+sys.modules["triage"] = triage
+spec.loader.exec_module(triage)
+redact, calls = triage.redact, []
+triage.redact = lambda *args, **options: calls.append(1) or redact(*args, **options)
+results = []
+for count in (15, 200):
+    calls.clear()
+    lines = [b"user%d password=ValB%d" % (n, n) for n in range(count)]
+    found, total = triage.secret_ish_lines(lines + lines, False)
+    results.append([len(found), total, len(calls), any("ValB" in line for line in found)])
+print(json.dumps(results))
+`;
+  const result = spawnSync('uv', ['run', '--no-project', 'python', '-I', '-c', program, path.join(TRIAGE_SCRIPTS, 'triage.py')], { encoding: 'utf8', timeout: SCRIPT_TIMEOUT_MS });
+  assert.equal(result.status, 0, result.stderr);
+  const [full, long] = JSON.parse(result.stdout);
+  assert.deepEqual([full[0], full[1], full[3]], [15, 15, false]);
+  assert.deepEqual(long, [15, 200, full[2], false]);
+});
+
   const directory = makeTempDir();
   try {
     const triage = path.join(TRIAGE_SCRIPTS, 'triage.py');
