@@ -3,8 +3,8 @@
 // (the decision code every client shares, unchanged), then turns their answer into what Codex understands
 // (docs/CLIENT-FACTS.md, Codex):
 //   pre-tool       PreToolUse. The shell tool (tool_name "Bash", tool_input.command = the PowerShell script) goes to
-//                  pre-bash.js as a PowerShell command (then the quick sweep's throttle, see preShell), run from its workdir when the input
-//                  names one (after pre-read.js checked another folder than the session's); a shell other than
+//                  pre-bash.js as a PowerShell command (then the quick sweep's throttle, see preShell), run from its workdir, which
+//                  Codex sends as the payload's cwd (after pre-read.js checked another folder than the session's); a shell other than
 //                  PowerShell, an apply_patch through the shell whose patch is not in the command or sits in an expanding
 //                  string with $ or a backtick or names a relative path after a folder change (apply_patch as a word
 //                  of rg, grep or git log/show/commit is no call),
@@ -24,8 +24,8 @@
 //                  missing, crashes or is not run because the event's time (the hook timeout minus a margin) ran out refuses
 //                  too; so does a patch that deletes a file and every tty shell call (its later write_stdin text would
 //                  get no prompt rule); write_stdin text is checked like a command, whole lines only, and every ask refused.
-//                  The probed shell payload holds only command: workdir, shell and tty (exec_command's fields) are
-//                  checked when Codex sends them (docs/CLIENT-FACTS.md, Codex).
+//                  The probed shell payload holds only command: a workdir, shell or tty field (exec_command's) is
+//                  checked when Codex sends one (docs/CLIENT-FACTS.md, Codex).
 //   permission-request  PermissionRequest (Codex is about to ask for approval): answers {"decision":{"behavior":"allow"}}
 //                  (no prompt) only when the guards are silent about the call (pre-bash allows a shell command, no ask
 //                  and no refusal; an edit passes outside plan mode; pre-read passes any other tool); else it prints
@@ -33,7 +33,8 @@
 //   post-tool      PostToolUse of apply_patch: post-edit-write.js per file, all within the hook's timeout minus a
 //                  margin; its report goes back as additionalContext, with a line for each file it had no time for.
 //   session-start  SessionStart: plain text into the context: the "guards: active" line, session-start.js and the
-//                  workflow line; a startup also starts sweep.js in a process of its own.
+//                  workflow line; a startup also starts sweep.js in a process of its own. The session's folder is
+//                  kept for pre-tool's workdir check (a prompt renews it, session-end removes it).
 //   prompt         UserPromptSubmit: user-prompt-submit.js's note as additionalContext, after a compaction with
 //                  client.json's compactNote first.
 //   pre-compact    PreCompact: leaves a marker for the session's next prompt (no PreCompact answer is known to reach
@@ -79,10 +80,12 @@ let client = null;
 let paths = null;
 // the quick sweep's throttle (hooks/cc/quick-sweep.js), claimed in this process: no shell call starts a sweep process
 let quickSweep = null;
+let foreign = null;
 try {
   client = require('./cc/client.js');
   paths = require('./cc/paths.js');
   quickSweep = require('./cc/quick-sweep.js');
+  foreign = require('./cc/foreign.js');
 } catch {
   // the guard scripts report a missing or invalid client.json themselves (they refuse every guarded call)
 }
@@ -513,6 +516,43 @@ function checkEdits(edits, base, cwd, patchText = null) {
   return patchDeletion(patchText, cwd);
 }
 
+// The file that keeps a session's folder: PreToolUse and PermissionRequest carry a call's workdir as cwd, only
+// SessionStart, UserPromptSubmit and Stop the session's (docs/CLIENT-FACTS.md, "Payload, shell tool"). Its name is one
+// sweep.js deletes after a week.
+function sessionFolderFile(sessionId) {
+  const safeId = String(sessionId).replace(/[^A-Za-z0-9_-]/g, '');
+  return paths && safeId !== '' ? path.join(paths.TEMP_DIR, `session-${safeId}.folder.start`) : null;
+}
+
+function keepSessionFolder(payload) {
+  const file = sessionFolderFile(payload.session_id);
+  if (!file) return;
+  try {
+    paths.ensureTempDir();
+    fs.writeFileSync(file, payload.cwd);
+  } catch (error) {
+    log(`session folder: ${describeError(error)}`);
+  }
+}
+
+function sessionFolderOf(sessionId) {
+  const file = sessionFolderFile(sessionId);
+  try {
+    return file ? fs.readFileSync(file, 'utf8') || null : null;
+  } catch {
+    return null;
+  }
+}
+
+// True when the folder a shell call runs in is one the call chose: another than the session's. Without a known session
+// folder it is a folder the call's workdir field names, or one inside another client's folder (a folder above one may be
+// where the session started).
+function isChosenFolder(directory, payload) {
+  const sessionFolder = sessionFolderOf(payload.session_id);
+  if (sessionFolder) return !isSameFolder(directory, sessionFolder);
+  return !isSameFolder(directory, payload.cwd) || Boolean(foreign && foreign.foreignRootOfPath(path.resolve(directory)));
+}
+
 // The refusal for a workdir in or above another client's folder (pre-read.js reads it as a path); null when it passes.
 function checkWorkdir(directory, base) {
   const readPayload = { ...base, tool_name: 'Read', tool_input: { path: directory } };
@@ -549,7 +589,7 @@ function checkShell(payload, guardBase) {
   if (command.trim() === '') return finish(hasInput(payload.tool_input) && !isStdin ? deny(UNREADABLE_SHELL) : null);
   if (isStdin && !command.endsWith('\n')) return finish(deny(PARTIAL_LINE_REFUSAL));
   const directory = shellDirectory(payload.tool_input, payload.cwd);
-  if (!isSameFolder(directory, payload.cwd)) {
+  if (isChosenFolder(directory, payload)) {
     const refusal = checkWorkdir(directory, guardBase);
     if (refusal) return finish(refusal);
   }
@@ -678,6 +718,7 @@ function startDetached(scriptName, args) {
 
 // Plain text: Codex adds a SessionStart hook's stdout to the context.
 function sessionStart(payload) {
+  keepSessionFolder(payload);
   const startText = runGuard('session-start.js', [], { session_id: payload.session_id, cwd: payload.cwd, source: payload.source }, payload.cwd).stdout.trim();
   // a plain run, not --report: only a plain run queues what it finds for the next prompt (--report prints it where nobody reads)
   if (payload.source === 'startup') startDetached('sweep.js', []);
@@ -713,6 +754,7 @@ function takeCompactMarker(sessionId) {
 }
 
 function prompt(payload) {
+  keepSessionFolder(payload);
   const compactNote = takeCompactMarker(payload.session_id) && client ? client.compactNote : '';
   const note = runGuard('user-prompt-submit.js', [], {
     session_id: payload.session_id, cwd: payload.cwd, permission_mode: payload.permission_mode, prompt: payload.prompt,
@@ -755,6 +797,8 @@ function sessionEnd(payload) {
   // a session compacted and ended before another prompt leaves no marker for a later session
   try {
     if (paths) fs.rmSync(compactMarkerPath(payload.session_id), { force: true });
+    const folderFile = sessionFolderFile(payload.session_id);
+    if (folderFile) fs.rmSync(folderFile, { force: true });
   } catch (error) {
     log(`session-end: ${describeError(error)}`);
   }

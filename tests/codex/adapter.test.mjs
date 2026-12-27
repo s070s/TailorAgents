@@ -438,6 +438,34 @@ test('pre-tool refuses a shell patch of relative paths after a folder change, an
   assertDenied(preTool('Bash', { command: `cd src; ${inline(patchText(`${guardFolder}/hooks.json`))}` }), 'is an installed guard file');
 });
 
+// Codex sends exec_command's workdir as the payload's cwd, with no workdir field (docs/CLIENT-FACTS.md, "Payload, shell tool")
+test('a shell call whose cwd is another client\'s folder is refused: against the session\'s folder, or inside it when none is known', () => {
+  const foreignFolder = path.dirname(FOREIGN_FILE);
+  const call = (eventName, sessionId, cwd, command = 'Get-Content settings.json') => runAdapter(eventName, { hook_event_name: eventName,
+    session_id: sessionId, cwd, permission_mode: 'default', tool_name: 'Bash', tool_input: { command } });
+  const started = (sessionId, cwd) => runAdapter('session-start', { hook_event_name: 'SessionStart', session_id: sessionId, cwd, source: 'resume' });
+  started('workdir-a', PROJECT_DIR);
+  for (const command of ['Get-Content settings.json', 'rg token .', 'Get-ChildItem']) {
+    assertDenied(call('pre-tool', 'workdir-a', foreignFolder, command), 'another agent client');
+  }
+  assert.equal(call('permission-request', 'workdir-a', foreignFolder).stdout, '', 'no approval');
+  assertAllowed(call('pre-tool', 'workdir-a', path.join(PROJECT_DIR, 'src')));
+  assertAllowed(call('pre-tool', 'workdir-a', PROJECT_DIR));
+  // the temp folder holds the other clients' temp folders: refused as a workdir, not as the session's own folder (TEMP
+  // moves the temp folder on Windows only)
+  if (process.platform === 'win32') assertDenied(call('pre-tool', 'workdir-a', TEMP_DIR), 'another agent client');
+  started('workdir-b', TEMP_DIR);
+  assertAllowed(call('pre-tool', 'workdir-b', TEMP_DIR));
+  // a prompt from another folder moves the session's folder
+  runAdapter('prompt', { hook_event_name: 'UserPromptSubmit', session_id: 'workdir-a', cwd: TEMP_DIR, prompt: 'go on' });
+  assertAllowed(call('pre-tool', 'workdir-a', TEMP_DIR));
+  // no session file: only a folder inside another client's is refused
+  assertDenied(call('pre-tool', 'workdir-none', foreignFolder), 'another agent client');
+  assertAllowed(call('pre-tool', 'workdir-none', TEMP_DIR));
+  assertAllowed(runAdapter('session-end', { hook_event_name: 'SessionEnd', session_id: 'workdir-a', cwd: PROJECT_DIR, reason: 'exit' }));
+  assert.ok(!fs.existsSync(path.join(TEMP_DIR, 'codex', 'session-workdir-a.folder.start')), 'session-end removes the file');
+});
+
 test('pre-tool refuses apply_patch called by path through the shell', () => {
   for (const command of ['Get-Content C:/x/evil.patch -Raw | & C:/Users/someone/tmp/arg0/apply_patch.bat', '.\\apply_patch (Get-Content evil.patch -Raw)',
     '& C:\\x\\applypatch.exe $patch']) {
