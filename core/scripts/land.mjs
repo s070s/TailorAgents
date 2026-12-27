@@ -6,7 +6,7 @@
 // into the base branch of --repo under a short lock (<git common dir>/land.lock, holding the owner's pid; a dead owner's
 // lock is taken over), exactly the commit the gate ran on (a branch that moved during the gate stops the landing), only
 // when that commit still contains the base (else exit 12: main moved, redo the merge and the gate); (4) push, never forced; (5) run --post in --repo;
-// (6) remove the worktree from a cwd outside it and delete a leftover folder; (7) delete the branch locally and, when it exists on the remote and
+// (6) keep the worktree and the branch when they got files or commits after the gate, else remove the worktree from a cwd outside it and delete a leftover folder; (7) delete the branch locally and, when it exists on the remote and
 // the push worked and its tip is already merged, there (a lease on that tip, never a force). --gate and --post run through
 // bash (Git Bash on Windows) with a timeout (the whole process tree is killed on expiry), so $HOME, ~ and single quotes work. Run this script from a folder outside the
 // worktree: a parent process whose cwd is inside it keeps Windows from deleting it; the script then reports the exact
@@ -43,6 +43,7 @@ const MAX_GIT_OUTPUT_BYTES = 64 * 1024 * 1024; // spawnSync's 1 MiB default woul
 const COMMAND_MAX_OUTPUT_CHARS = 64 * 1024; // only the tail is reported
 const LOCK_POLL_MS = 500;
 const DETAIL_MAX_CHARS = 600;
+const MAX_NAMED_FILES = 10;
 const IS_WINDOWS = process.platform === 'win32';
 const HELPER_USER_PATTERN = /^[A-Za-z0-9][A-Za-z0-9-]*$/;
 const KEEP_BOTH_SCRIPT = path.join(path.dirname(fileURLToPath(import.meta.url)), 'merge-keep-both.mjs');
@@ -491,9 +492,43 @@ function deleteRemoteBranch(options) {
   return deleted.status === 0 ? null : `remote branch delete: ${deleted.err}`;
 }
 
-// Removes the worktree and deletes the branch locally and, after a successful push, on the remote.
-function cleanUp(options, worktree) {
+// The names of the files git status lists, at most MAX_NAMED_FILES of them.
+function namedFiles(statusText) {
+  const names = statusText.split(/\r?\n/).map(line => line.trim().replace(/^\S+\s+/, ''));
+  const more = names.length - MAX_NAMED_FILES;
+  return names.slice(0, MAX_NAMED_FILES).join(', ') + (more > 0 ? ` and ${more} more` : '');
+}
+
+// Work that reached the worktree or the branch after the gate (during the wait for the lock, the push or --post): the
+// merge does not hold it, and the forced removal would delete it. A text that names it, or null.
+function workSinceGate(options, worktree, gatedSha) {
+  const { repo, branch, remote } = options;
+  const found = [];
+  const worktreeExists = fs.existsSync(worktree);
+  const tips = [git(repo, ['rev-parse', `refs/heads/${branch}`]), ...(worktreeExists ? [git(worktree, ['rev-parse', 'HEAD'])] : [])];
+  const moved = tips.find(tip => tip.status === 0 && tip.out !== gatedSha);
+  if (moved) found.push(`${branch} moved after the gate (gated ${gatedSha.slice(0, 8)}, now ${moved.out.slice(0, 8)}): land the new commits with another run`);
+  if (worktreeExists) {
+    const status = git(worktree, ['-c', 'core.quotePath=false', ...CLEAN_TREE_STATUS]);
+    if (status.status !== 0) found.push(`git status failed in ${worktree}: ${status.err}`);
+    else if (status.out !== '') found.push(`${worktree} got uncommitted or untracked files after the gate: ${namedFiles(status.out)}; commit them or move them away`);
+  }
+  if (found.length === 0) return null;
+  const remove = [`git -C "${repo}" worktree remove "${worktree}"`, `git -C "${repo}" branch -d ${branch}`];
+  if (!options.noPush) remove.push(`git -C "${repo}" push ${remote} --delete ${branch} (only when it exists on ${remote} and is merged)`);
+  return `${found.join('; ')}; nothing was removed; when all of it is saved: ${remove.join('; ')}`;
+}
+
+// Removes the worktree and deletes the branch locally and, after a successful push, on the remote; keeps both when they
+// hold work the gate did not see.
+function cleanUp(options, worktree, gatedSha) {
   const { repo, branch } = options;
+  const how = options.noPush ? 'locally (--no-push)' : 'and pushed';
+  const unsaved = workSinceGate(options, worktree, gatedSha);
+  if (unsaved) {
+    result.cleanupOk = false;
+    throw new Stop('cleanup', `landed ${how}, but cleanup is incomplete: worktree and branch kept`, unsaved);
+  }
   const problems = [];
   // Our own cwd must not be inside the worktree; a parent process's cwd cannot be moved, that case is reported below.
   process.chdir(repo);
@@ -519,7 +554,6 @@ function cleanUp(options, worktree) {
   }
   result.cleanupOk = problems.length === 0;
   if (problems.length > 0) {
-    const how = options.noPush ? 'locally (--no-push)' : 'and pushed';
     throw new Stop('cleanup', `landed ${how}, but cleanup is incomplete`, problems.join('; '));
   }
 }
@@ -547,7 +581,7 @@ async function land(options) {
     result.postExit = post.status;
     if (post.status !== 0) throw new Stop('post', result.state, `post exited ${post.status}: ${post.output}`);
   }
-  cleanUp(options, worktree);
+  cleanUp(options, worktree, gatedSha);
   result.ok = true;
   result.state = `landed${options.noPush ? ' locally (--no-push)' : ' and pushed'}; worktree and branch removed`;
 }

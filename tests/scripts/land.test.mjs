@@ -467,6 +467,34 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.equal(fs.existsSync(path.join(fixture.worktree, 'left-by-gate.txt')), true);
   });
 
+  // R4-SCLAND-03: the last clean check ran before the lock wait, the push and --post, and the removal is forced
+  fullTest('files saved or commits made in the worktree after the gate: landed, worktree and branches are kept, the detail names them', () => {
+    const fixture = makeFixture();
+    git(fixture.main, 'push', '-q', 'origin', BRANCH);
+    const saved = path.join(fixture.worktree, 'saved late.txt');
+    const { status, json } = land(fixture, ['--gate', gatePass, '--post', `echo work > '${slash(saved)}'`]);
+    assert.equal(status, FAILED_EXIT_CODE, JSON.stringify(json));
+    assert.equal(json.failedStep, 'cleanup');
+    assert.equal(json.pushOk, true);
+    assert.equal(json.postExit, 0);
+    assert.equal(json.cleanupOk, false);
+    assert.match(json.state, /landed and pushed, but cleanup is incomplete: worktree and branch kept/);
+    assert.match(json.detail, /saved late\.txt/);
+    assert.doesNotMatch(json.detail, /--force/);
+    assert.equal(fs.readFileSync(saved, 'utf8').trim(), 'work');
+    assert.equal(branchExists(fixture.main, BRANCH), true);
+    assert.equal(remoteBranchExists(fixture.origin, BRANCH), true);
+
+    const committed = makeFixture();
+    const commit = land(committed, ['--gate', gatePass, '--no-push', '--post', `cd '${slash(committed.worktree)}' && echo more >> feature.txt && git commit -q -am late`]);
+    assert.equal(commit.status, FAILED_EXIT_CODE, JSON.stringify(commit.json));
+    assert.equal(commit.json.failedStep, 'cleanup');
+    assert.match(commit.json.state, /landed locally \(--no-push\), but cleanup is incomplete/);
+    assert.match(commit.json.detail, /feature moved after the gate \(gated [0-9a-f]{8}, now [0-9a-f]{8}\)/);
+    assert.equal(fs.existsSync(committed.worktree), true);
+    assert.equal(git(committed.main, 'log', '-1', '--format=%s', BRANCH), 'late');
+  });
+
   fullTest('cwd inside the worktree: the script leaves it before removing it, so the folder is gone', () => {
     const fixture = makeFixture();
     const { status, json } = land(fixture, ['--gate', gatePass], { cwd: fixture.worktree });
