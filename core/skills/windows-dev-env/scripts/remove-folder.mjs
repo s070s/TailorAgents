@@ -4,9 +4,10 @@
 // A --path that is itself a junction/symlink is unlinked only; its target is never touched.
 // Refuses a drive root, the home folder or any folder above it (the Users folder), the Windows, Program Files and
 // ProgramData folders, a folder holding the current directory, a main repo checkout (a folder with a .git
-// directory; worktrees have a .git file and stay removable) and a .git folder itself. Refuses a folder with a git
-// repository (a main checkout or a bare one) anywhere in it too, before it unlinks anything, and names them; only
-// --allow-repos lets those go, or a --path inside the temp folder, where sessions make throw-away clones.
+// directory; worktrees have a .git file and stay removable) and a .git folder itself, also when the path reaches it
+// through a link, a short (8.3) name or a subst drive. Refuses a folder with a git repository (a main checkout or a
+// bare one) anywhere in it too, before it unlinks anything, and names them; only --allow-repos lets those go, or a
+// --path inside the temp folder, where sessions make throw-away clones.
 // Usage: node remove-folder.mjs --path <folder> [--path <folder2>]... [--allow-repos]
 // Exit 0 = every path is gone; 1 = something was refused or is still there (see the "refused"/"locked" lines).
 import { spawnSync } from "node:child_process";
@@ -102,21 +103,26 @@ function likelyHolders(folder) {
   return (result.stdout || "").split("\n").map((line) => line.trim()).filter(Boolean);
 }
 
+const realPath = (path) => { try { return realpathSync.native(path); } catch { return path; } };
+
+// Is full this folder or one above it? Compared as text and by the real paths: a link further up, a short (8.3) name
+// or a subst drive spells the same folder differently.
+const isAtOrAbove = (full, folder) => isInside(resolve(folder), full) || isInside(realPath(resolve(folder)), realPath(full));
+
 // The Windows system folders (the folder itself or one above it; a folder inside, such as an old program's, may go).
 function systemFolderRefusal(full) {
   const protectedFolders = { "the Windows folder": process.env.SystemRoot, "the Program Files folder": process.env.ProgramFiles, "the Program Files (x86) folder": process.env["ProgramFiles(x86)"], "the ProgramData folder": process.env.ProgramData };
-  for (const [label, folder] of Object.entries(protectedFolders)) if (folder && isInside(resolve(folder), full)) return `${label} or a folder above it`;
+  for (const [label, folder] of Object.entries(protectedFolders)) if (folder && isAtOrAbove(full, folder)) return `${label} or a folder above it`;
   return null;
 }
 
 function refusal(full) {
-  const home = resolve(homedir());
   if (full === parse(full).root) return "a drive root";
-  if (isInside(home, full)) return "the home folder or a folder above it (the Users folder too)";
+  if (isAtOrAbove(full, homedir())) return "the home folder or a folder above it (the Users folder too)";
   const systemRefusal = systemFolderRefusal(full);
   if (systemRefusal) return systemRefusal;
-  if (isInside(resolve(process.cwd()), full)) return "it holds the current directory; cd out first";
-  if (isDotGit(full)) return "the .git folder of a repo";
+  if (isAtOrAbove(full, process.cwd())) return "it holds the current directory; cd out first";
+  if (isDotGit(full) || isDotGit(realPath(full))) return "the .git folder of a repo";
   try { if (lstatSync(join(full, ".git")).isDirectory()) return "a main repo checkout (.git directory)"; } catch { /* no .git */ }
   return null;
 }

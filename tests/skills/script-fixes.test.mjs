@@ -101,10 +101,10 @@ describeEachClient(ALL_CLIENTS, target => {
 
   // ---- remove-folder.mjs ----
 
-  function runRemoveFolder(folder, preload, { extra = [], temp } = {}) {
+  function runRemoveFolder(folder, preload, { extra = [], temp, home, cwd = testDir } = {}) {
     const preloadArguments = preload ? ['--import', pathToFileURL(preload).href] : [];
-    const env = temp ? { ...process.env, TEMP: temp, TMP: temp, TMPDIR: temp } : process.env;
-    const result = spawnSync(process.execPath, [...preloadArguments, REMOVE_FOLDER, '--path', folder, ...extra], { encoding: 'utf8', timeout: RUN_TIMEOUT_MS, cwd: testDir, env });
+    const env = { ...process.env, ...(temp && { TEMP: temp, TMP: temp, TMPDIR: temp }), ...(home && { HOME: home, USERPROFILE: home }) };
+    const result = spawnSync(process.execPath, [...preloadArguments, REMOVE_FOLDER, '--path', folder, ...extra], { encoding: 'utf8', timeout: RUN_TIMEOUT_MS, cwd, env });
     return { code: result.status, output: `${result.stdout}${result.stderr}` };
   }
 
@@ -260,6 +260,38 @@ syncBuiltinESMExports();
       assert.ok(!fs.existsSync(inside), 'a folder inside the system folder may go');
     });
   }
+
+  test('remove-folder.mjs refuses the home folder, a system folder and the current directory also when the path goes through a link', () => {
+    const real = makeFolder(path.join('rf-alias', 'real'));
+    const alias = path.join(testDir, 'rf-alias', 'alias');
+    makeLink(real, alias);
+    const folders = {};
+    for (const name of ['home', 'system', 'work', 'old']) {
+      folders[name] = makeFolder(path.join('rf-alias', 'real', 'users', name));
+      fs.writeFileSync(path.join(folders[name], 'keep.txt'), 'keep');
+    }
+    const through = name => path.join(alias, 'users', name);
+    const preload = systemFolderPreload('ProgramData', folders.system);
+    const cases = [
+      ['home', undefined, { home: folders.home }, /the home folder/],
+      ['', undefined, { home: folders.home }, /the home folder/], // the folder above it
+      ['system', preload, {}, /the ProgramData folder/],
+      ['work', undefined, { cwd: folders.work }, /current directory/],
+    ];
+    for (const [name, preloaded, options, reason] of cases) {
+      const refused = runRemoveFolder(through(name), preloaded, options);
+      assert.equal(refused.code, 1, `${name || 'users'}: ${refused.output}`);
+      assert.match(refused.output, reason);
+    }
+    for (const [name, folder] of Object.entries(folders)) assert.ok(fs.existsSync(path.join(folder, 'keep.txt')), `${name} lost its files`);
+    // The other way round: the variable holds the way through the link, the path is the real one.
+    const reverse = runRemoveFolder(folders.home, undefined, { home: through('home') });
+    assert.equal(reverse.code, 1, reverse.output);
+    // A folder next to the home folder may still go, through the link too.
+    const allowed = runRemoveFolder(through('old'), undefined, { home: folders.home });
+    assert.equal(allowed.code, 0, allowed.output);
+    assert.ok(!fs.existsSync(folders.old), 'the folder next to the home folder is still there');
+  });
 
   // ---- edit-keep-eol.mjs ----
 
