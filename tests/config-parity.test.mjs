@@ -82,6 +82,15 @@ test('the agent role descriptions in Codex config.toml equal the OpenCode and Co
   }
 });
 
+// Copilot gives a custom agent that runs as a subagent no repository instruction file unless its frontmatter asks for them
+// (docs/CLIENT-FACTS.md, Copilot "Agent file frontmatter")
+test('Copilot\'s implementer and reviewer get the project\'s AGENTS.md as subagents, the searcher does not', () => {
+  const includesInstructions = name => readFrontmatter(path.join(copilot.treeDir, 'agents', `${name}.agent.md`))['include-custom-instructions'];
+  assert.equal(includesInstructions('implementer'), 'true');
+  assert.equal(includesInstructions('reviewer'), 'true');
+  assert.equal(includesInstructions('searcher'), undefined);
+});
+
 test('Codex config.toml sets the same non-interactive shell environment as OpenCode env.json (OXPCFG-06)', () => {
   const policy = codexConfigOf(codex).shell_environment_policy;
   const shared = readJson(path.join(opencode.treeDir, 'env.json'));
