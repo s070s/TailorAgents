@@ -13,7 +13,9 @@
 //   node tasks.mjs edit <task_id> [--title T] [--objective O] [--order N] [--depends-on id,id | --no-depends-on]
 //                                         [--files path=purpose] [--criteria text] [--verify method] [--requirements ...]
 //                                         [--nfr ...] [--guidance text] [--out-of-scope text] [--command ...]
-//                                         changes content fields (a repeated option replaces that list); never the status
+//                                         changes content fields, never the status; a list option replaces the whole list,
+//                                         so repeat it for every entry that stays; without --verify new criteria keep
+//                                         the method all the old ones share
 //   node tasks.mjs drop <task_id> --reason text         status dropped: the task stays, covers nothing, blocks nothing
 //   node tasks.mjs split <task_id> <rows.json>          import subtasks just below the parent; the parent depends on all of them
 //   node tasks.mjs next                                 the resume task: id, title, objective, file
@@ -1498,33 +1500,43 @@ function editedCommands(task, content, config) {
   return mergeCommands(given, config.validation_commands);
 }
 
+// A list option replaces the whole list: both lengths are printed, so an entry left out by mistake shows.
+function replacedList(name, before, after) {
+  return `${name} ${asList(before).length} -> ${asList(after).length}`;
+}
+
 function applyContentEdits(task, content, config) {
   const changed = [];
   if (content.files) {
+    changed.push(replacedList("files", task.context.relevant_files, content.files));
     task.context.relevant_files = content.files;
-    changed.push("files");
   }
   if (asList(content.fr).length > 0 || asList(content.br).length > 0 || content.nfr) {
+    const allRequirements = () => [
+      ...task.requirements.functional, ...task.requirements.non_functional, ...task.requirements.business_rules,
+    ];
+    const before = allRequirements();
     applyRequirementEdits(task, content);
-    changed.push("requirements");
+    changed.push(replacedList("requirements", before, allRequirements()));
   }
   if (content.ac) {
     if (task.tracking.status === "done") fail(`${task.task_id} is done: its criteria cannot change`);
     const functionalIds = task.requirements.functional.map((item) => item.id);
+    changed.push(replacedList("criteria", task.acceptance_criteria, content.ac));
     task.acceptance_criteria = buildAcceptance({ ac: content.ac }, functionalIds, false);
-    changed.push("criteria");
   }
   if (content.guidance) {
+    changed.push(replacedList("guidance", task.implementation.guidance, content.guidance));
     task.implementation.guidance = content.guidance;
-    changed.push("guidance");
   }
   if (content.out_of_scope) {
+    changed.push(replacedList("out_of_scope", task.constraints.scope.out_of_scope, content.out_of_scope));
     task.constraints.scope.out_of_scope = content.out_of_scope;
-    changed.push("out_of_scope");
   }
   if (content.commands) {
+    const before = task.validation.commands;
     task.validation.commands = editedCommands(task, content, config);
-    changed.push("commands");
+    changed.push(replacedList("commands", before, task.validation.commands));
   }
   return changed;
 }
@@ -1549,6 +1561,12 @@ function replaceObjectiveCopies(task, objective) {
   return [...requirements, ...criteria].map((item) => item.id).concat(inScope.includes(old) ? ["in_scope"] : []);
 }
 
+// New criteria given without --verify keep the method all the old ones share; undefined (the default) when they differ.
+function sharedVerificationMethod(task) {
+  const methods = new Set(asList(task.acceptance_criteria).map((criterion) => criterion.verification_method));
+  return methods.size === 1 ? [...methods][0] || undefined : undefined;
+}
+
 // Applies the options to the task in memory; returns the names of the fields it changed.
 function applyEdits(task, options, config) {
   const changed = [];
@@ -1568,10 +1586,11 @@ function applyEdits(task, options, config) {
   }
   const dependsOn = dependsFromOptions(options);
   if (dependsOn !== undefined) {
+    changed.push(replacedList("depends_on", task.tracking.depends_on, dependsOn));
     task.tracking.depends_on = dependsOn;
-    changed.push("depends_on");
   }
-  changed.push(...applyContentEdits(task, contentFromOptions(options), config));
+  const keepsMethod = options.criteria !== undefined && options.verify === undefined;
+  changed.push(...applyContentEdits(task, contentFromOptions(keepsMethod ? { ...options, verify: sharedVerificationMethod(task) } : options), config));
   return changed;
 }
 

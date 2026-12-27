@@ -1366,6 +1366,31 @@ test("edit --objective also changes the requirement, criterion and scope that we
   });
 });
 
+test("edit says how many entries a replaced list had and has, and keeps the method its criteria share", () => {
+  withTempDir((dir) => {
+    const root = makeProject(path.join(dir, "repo"));
+    const criterion = (description, method) => ({ description, verification_method: method });
+    importSample(dir, root, [
+      {
+        id: "DM-001", title: "Shared", objective: "x", fr: ["One.", "Two."], br: ["Rule."],
+        files: [{ path: "a.mjs", purpose: "code" }, { path: "b.mjs", purpose: "code" }],
+        ac: [criterion("A.", "unit_test"), criterion("B.", "unit_test"), criterion("C.", "unit_test")],
+      },
+      { id: "DM-002", title: "Mixed", objective: "x", ac: [criterion("A.", "unit_test"), criterion("B.", "e2e_test")] },
+    ]);
+    const edit = (...args) => run(root, "edit", "--root", root, ...args);
+    const edited = edit("DM-001", "--title", "New", "--criteria", "A, better.", "--files", "a.mjs=code", "--requirements", "One only.");
+    assert.equal(edited.code, 0, edited.out);
+    assert.match(edited.out, /^DM-001 edited: title, files 2 -> 1, requirements 3 -> 2, criteria 3 -> 1$/m);
+    const methods = (id) => readTask(root, id).acceptance_criteria.map((item) => item.verification_method);
+    assert.deepEqual(methods("DM-001"), ["unit_test"], "no --verify: the method all old criteria share");
+    assert.match(edit("DM-001", "--criteria", "A.", "--criteria", "B.", "--verify", "benchmark").out, /criteria 1 -> 2/);
+    assert.deepEqual(methods("DM-001"), ["benchmark", "benchmark"]);
+    assert.equal(edit("DM-002", "--criteria", "A.").code, 0);
+    assert.deepEqual(methods("DM-002"), ["source_inspection"], "no shared method: the default");
+  });
+});
+
 test("edit refuses unknown ids, bad dependencies, empty edits and a done task's criteria, and changes nothing", () => {
   withTempDir((dir) => {
     const root = makeProject(path.join(dir, "repo"));
@@ -2306,7 +2331,7 @@ test("add and edit write guidance, out_of_scope, commands and NFR rows; edit rep
       "--command", "npm test -- --grep=a#b # unit tests", "--command", "npm run lint # style", "--nfr", "NFR-001|performance|<= 200 ms|benchmark=Fast, a = b | c.", "--nfr", "NFR-002|security||security_scan=No secrets.",
     );
     assert.equal(edited.code, 0, edited.out);
-    assert.match(edited.out, /G-1 edited: .*guidance, out_of_scope, commands/);
+    assert.match(edited.out, /G-1 edited: .*guidance \d+ -> \d+, out_of_scope \d+ -> \d+, commands \d+ -> \d+/);
     const task = readTask(root, "G-1");
     assert.deepEqual(task.implementation.guidance, ["Use IFoo", "parse(text): Foo"]);
     assert.deepEqual(task.constraints.scope.out_of_scope, ["the old importer"]);
