@@ -18,7 +18,8 @@ Applies to: tech-neutral; rules name the tech where they are specific (.NET 8+, 
 
 ## Performance
 - Profile to find the hot spot before optimizing; use call counts to find avoidable calls, internal time for hot loops, cumulative time for algorithm-level problems. [Python profilers][python-profilers]
-- Know the profiler's own cost: deterministic profilers distort functions called very many times; the C-based `cProfile` (from Python 3.15 an alias of `profiling.tracing`) has reasonable overhead, pure-Python `profile` significant overhead (deprecated in 3.15, will be removed in 3.17). From 3.15 `profiling.sampling` samples from outside with almost no overhead. [Python profilers][python-profilers], [profiling.sampling](https://docs.python.org/3/library/profiling.sampling.html)
+- Know the profiler's own cost: deterministic profilers distort functions called very many times; the C-based `cProfile` (from Python 3.15 an alias of `profiling.tracing`) has reasonable overhead, pure-Python `profile` significant overhead (deprecated in 3.15, will be removed in 3.17). [Python profilers][python-profilers]
+- `profiling.sampling` (Python 3.15 and later) samples a process from outside with almost no overhead, so it does not distort functions called very many times. [profiling.sampling](https://docs.python.org/3/library/profiling.sampling.html)
 - In a browser flame chart, wider bars took longer and stacked events were caused by the one above; start with long tasks on the main thread. [Chrome DevTools][chrome-devtools]
 - Profile browser pages under CPU throttling when target devices are slower than the development machine. [Chrome DevTools][chrome-devtools]
 - N+1, projection, pagination, indexes, split queries, tracking and streaming: [EF Core](../databases/ef-core.md) and [SQL](../databases/sql.md).

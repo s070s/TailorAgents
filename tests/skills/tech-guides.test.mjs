@@ -225,8 +225,10 @@ describeEachClient(ALL_CLIENTS, target => {
   });
 
   test('tech-guides: performance.md names the Python profilers of 3.15 and until when the old ones stay', () => {
-    const rule = readGuide(path.join('cross-cutting', 'performance.md')).split('\n').find(line => line.startsWith("- Know the profiler's own cost"));
-    for (const name of ['3.15', '3.17', 'profiling.tracing', 'profiling.sampling']) assert.ok(rule.includes(name), name);
+    const lines = readGuide(path.join('cross-cutting', 'performance.md')).split('\n');
+    const cost = lines.find(line => line.startsWith("- Know the profiler's own cost"));
+    for (const name of ['3.15', '3.17', 'profiling.tracing']) assert.ok(cost.includes(name), name);
+    assert.match(lines.find(line => line.startsWith('- `profiling.sampling`')), /3\.15/);
   });
 
   test('tech-guides: security.md asks for the check of the final path, and says from which .NET version XML classes are safe by default', () => {
