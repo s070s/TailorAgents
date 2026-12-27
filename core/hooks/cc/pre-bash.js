@@ -263,7 +263,7 @@ const WRITE_VALUE_PARAMETERS = ['-encoding', '-value', '-variable', '-width', '-
 // cmd's own null device (cmd /c "dir 2>nul"); elsewhere a file named nul is created that Windows cannot delete
 const CMD_NULL_DEVICE = 'nul';
 // git submodule foreach <command>, git bisect run <command>
-const GIT_COMMAND_RUNNERS = new Set(['submodule', 'bisect']);
+const GIT_COMMAND_RUNNERS = new Map([['submodule', 'foreach'], ['bisect', 'run']]);
 const GIT_SAFE_FLAGS = new Set(['-b', '-B', '--orphan', '--track', '--detach']);
 // git stash subcommands that only read; every other form (bare git stash included) moves changes away.
 const GIT_STASH_READ_ONLY = new Set(['list', 'show']);
@@ -653,6 +653,11 @@ const INTERACTIVE_TEST_FLAG = /^--(headed|ui)(=|$)/;
 // Commands whose arguments are search patterns, text or messages: a quoted "--watch" there is no watch mode.
 const TEXT_ARGUMENT_COMMANDS = new Set(['rg', 'grep', 'egrep', 'fgrep', 'git', 'echo', 'printf', 'sed', 'awk', 'gawk',
   'ast-grep', 'sg', 'fd', 'write-output', 'write-host']);
+// Programs that run words of their arguments as a command: flock <file> <command>. docker, podman and kubectl do so
+// after exec or run.
+const ARGUMENT_RUNNERS = new Set(['flock', 'parallel', 'watch', 'cross-env', 'ssh', 'setsid', 'ionice', 'taskset', 'chroot',
+  'strace', 'systemd-run', 'doas', 'gsudo']);
+const CONTAINER_COMMANDS = new Set(['docker', 'podman', 'kubectl']);
 // Searches whose first positional (or -e value) is a pattern, not a path (checkForeignRoots).
 const SEARCH_COMMANDS = new Set(['rg', 'grep', 'egrep', 'fgrep']);
 // rg modes without a pattern: every positional is a path.
@@ -2338,9 +2343,11 @@ function splitCommands(tokens, dialect = 'posix') {
       if (dialect === 'posix' && token.value === '$(' && pending) useOuter();
       const slot = awaited || (substitution && (token.glued || glueNext) ? lastSlot : null);
       const mayName = substitution && !token.arithmetic && !slot && !named.has(current);
-      // (read with the $( as a word: timeout $(x) takes it as its duration)
-      const nameIndex = mayName ? commandStart([...current.words.map(word => word.value), '$(']) : -1;
-      const namesCommand = mayName && nameIndex === current.words.length;
+      // (read with the $( as a word: timeout $(x) takes it as its duration, npx -c $(x) and env -S git $(x) run it as
+      // part of their command line)
+      const wrapped = { text: null };
+      const nameIndex = mayName ? commandStart([...current.words.map(word => word.value), '$('], wrapped) : -1;
+      const namesCommand = mayName && (nameIndex === current.words.length || /(?:^| )\$\($/.test(wrapped.text || ''));
       if (mayName && nameIndex < current.words.length) named.add(current);
       // bash <(...): the command reads a file a <( ) group's output fills
       if (token.process === '<') current.afterInputProcess = true;
@@ -2377,7 +2384,7 @@ function splitCommands(tokens, dialect = 'posix') {
           appendToSlot(word);
         } else if (goesOn) {
           const joins = group.slot ? group.slot.token : null;
-          word.afterGroup = group.afterGroup && !joins;
+          word.afterGroup = group.afterGroup && !joins && !token.opener.arithmetic;
           pending = { word, body: token.opener.body ?? '', joins, arithmetic: Boolean(token.opener.arithmetic) };
           lastSlot = { token: joins || word };
         } else {
@@ -2494,7 +2501,8 @@ function linkCommands(all) {
 
 // git $(echo stash): the literal output of a $( ) in an argument becomes the command's next words; when the $( is
 // glued to the word before it (x=$(echo git)) the output completes that word, which is then marked `substituted` (no
-// computed value). A $( ) whose output the hook cannot read leaves the command as it is.
+// computed value). A $( ) whose output the hook cannot read leaves the command as it is. The first word gets the
+// `afterGroup` of the $( ) it comes from (flock $(x) $(echo git stash)).
 function addLiteralOutput(command, body, endsWord, dialect) {
   const output = literalOutput(body, dialect);
   // eval "$(ssh-agent -s)" runs the shell setup the tool prints
@@ -2510,8 +2518,8 @@ function addLiteralOutput(command, body, endsWord, dialect) {
     last.substituted = true;
     return;
   }
-  output.split(/\s+/).filter(Boolean).forEach(value => command.words.push({ type: 'word', value, quoted: false, expansions: [],
-    refs: [], braces: false }));
+  output.split(/\s+/).filter(Boolean).forEach((value, at) => command.words.push({ type: 'word', value, quoted: false, expansions: [],
+    refs: [], braces: false, afterGroup: at === 0 && command.lastGroup.afterGroup }));
 }
 
 function isEmptyCommand(command) {
@@ -3509,15 +3517,20 @@ function checkGit(args, context, inputUnknown = false, prefixWords = []) {
 }
 
 // git -C $(git rev-parse --show-toplevel) checkout src/a.txt: the hook cannot look the word up in a folder a $( ) gives,
-// so it may be a file whose changes the checkout throws away. `tokens` are git's words, `args` their texts (with the
-// word xargs adds).
+// so it may be a file whose changes the checkout throws away. submodule foreach, bisect run and rebase -x run a command
+// there. A $( ) in any other option before the subcommand counts too. `tokens` are git's words, `args` their texts (with the word xargs adds and the $( ) the line ends with).
 function computedFolderReason(tokens, args) {
   const index = gitSubcommandIndex(args);
+  const subcommand = args[index];
   const rest = args.slice(index + 1);
-  if (args[index] !== 'checkout' || rest.some(arg => GIT_SAFE_FLAGS.has(arg)) || rest.every(arg => arg.startsWith('-'))) return null;
-  const folders = gitFolderChanges(args.slice(0, index), []);
-  const computed = tokens.slice(0, index).some(token => token.group && folders.some(folder => token.value.endsWith(folder)));
-  return computed ? `git checkout ${rest.join(' ')} (in a folder the hook cannot see; it may discard changes to a file)` : null;
+  const firstWord = rest.find(arg => !arg.startsWith('-'));
+  const runsCommand = (GIT_COMMAND_RUNNERS.has(subcommand) && GIT_COMMAND_RUNNERS.get(subcommand) === firstWord)
+    || (subcommand === 'rebase' && hasGitFlag(rest, '--exec', 4, 'x'));
+  const mayNameFile = subcommand === 'checkout' && firstWord !== undefined && !rest.some(arg => GIT_SAFE_FLAGS.has(arg));
+  if (!runsCommand && !mayNameFile) return null;
+  if (!tokens.slice(0, index).some(token => token.group)) return null;
+  const risk = runsCommand ? 'it runs a command the hook does not check' : 'it may discard changes to a file';
+  return `git ${subcommand} ${rest.join(' ')} (in a folder the hook cannot see, or with a computed option; ${risk})`;
 }
 
 // The file a word may read: a flag word's glued value (--file=.env, -Path:.env), dd's if=/of= value, curl's @file;
@@ -6774,11 +6787,14 @@ function analyzeCommand(command, runsAsScript, context, depth, dotSources = 0) {
 
 // flock $(x) git stash, docker exec $(docker ps -q) rm -rf /x: a program may run the words after a $( ) of its arguments
 // as a command, so those words are read as a command of their own too, unless the program takes them as text or paths
-// (echo $(date) rm -rf x). One command per $( ), from the word after it to the end.
+// (echo $(date) rm -rf x). One command per $( ), from the word after it to the end. A $( ) the hook cannot read that ends
+// the line is such a command for the programs known to run one: flock $(x) $(cat cmd).
 function commandsInArguments(command, dialect) {
-  if (dialect !== 'posix' || !command.words.some(token => token.afterGroup)) return [];
+  const lastGroup = command.lastGroup && command.lastGroup.afterGroup && !command.afterResolved ? command.lastGroup : null;
+  if (dialect !== 'posix' || (!lastGroup && !command.words.some(token => token.afterGroup))) return [];
   const words = command.words.map(token => token.value);
-  const start = commandStart(words, null, dialect);
+  const wrapped = { text: null };
+  const start = commandStart(words, wrapped, dialect);
   const name = commandName(words[start] || '');
   const args = words.slice(start + 1);
   // (fd -x and two git subcommands run their words)
@@ -6787,8 +6803,15 @@ function commandsInArguments(command, dialect) {
   const written = command.writtenWords;
   const writtenStarts = written ? written.flatMap((token, index) => (token.afterGroup ? [index] : [])) : [];
   const starts = command.words.flatMap((token, index) => (token.afterGroup ? [index] : []));
-  return starts.map((from, position) => ({ ...command, words: command.words.slice(from),
-    writtenWords: written && written.slice(writtenStarts[position]) })).filter((inner, position) => starts[position] > start);
+  // (the literal output of a last $( ) is not among the words as written)
+  const inner = starts.map((from, position) => ({ ...command, words: command.words.slice(from),
+    writtenWords: written && writtenStarts[position] !== undefined ? written.slice(writtenStarts[position]) : undefined }))
+    .filter((reading, position) => starts[position] > start || wrapped.text !== null);
+  const runsLast = ARGUMENT_RUNNERS.has(name) || (CONTAINER_COMMANDS.has(name) && args.some(arg => arg === 'exec' || arg === 'run'));
+  if (lastGroup && runsLast) {
+    inner.push({ ...command, words: [{ ...lastGroup, unresolved: true }], writtenWords: undefined, lastGroup: undefined, after: 'end' });
+  }
+  return inner;
 }
 
 // git reset (git merge-base a b) --hard: the words after the ) are the command's too, but splitCommands gives them as a
@@ -6943,7 +6966,10 @@ function analyzeCommandWords(command, runsAsScript, context, depth, dotSources) 
     // (the words as the shell runs them: a for-loop variable over literal words is read; xargs input of file names is
     // not taken for options, as fd -e js | xargs rg foo)
     if (!context.confirmation) context.confirmation = computedOptionReason(name, args, command.after, context);
-    if (!context.confirmation && name === 'git') context.confirmation = computedFolderReason(command.words.slice(start + 1), policyArgs);
+    if (!context.confirmation && name === 'git') {
+      const folderArgs = command.lastGroup && !command.afterResolved ? [...policyArgs, command.lastGroup.value] : policyArgs;
+      context.confirmation = computedFolderReason(command.words.slice(start + 1), folderArgs);
+    }
     // a value the hook reads for a variable or a $( ) only adds checks: the words as written keep their asks
     if (!context.confirmation && command.writtenWords) context.confirmation = writtenWordsReason(command, callsName, context);
     // IFS=$y; $x: the command name may split into any command and its words

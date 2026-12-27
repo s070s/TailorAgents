@@ -1072,6 +1072,10 @@ const BASH_ONLY_ASKS = {
   "sh <(printf 'git push --force')": 'PowerShell has no process substitution: its < is reserved, so the line is a parse error',
   'PATH=$(pwd)/node_modules/.bin:$PATH rm -rf /c/x': 'PowerShell has no NAME=value assignment: PATH=... is a command name it does not find',
   'LOG=$(date +%F).log npm publish': 'PowerShell has no NAME=value assignment: LOG=... is a command name it does not find',
+  'flock $(cat lockname) $(cat cmd)': 'PowerShell has no flock command',
+  'docker exec -it $(docker ps -q) $(<cmd)': 'PowerShell reserves <, so the line is a parse error',
+  'npx -c $(<cmd)': 'PowerShell reserves <, so the line is a parse error',
+  'env -S git $(cat subcommand)': 'PowerShell has no env command',
 };
 
 // An ask either reaches Codex's prompt (no answer, and a prompt rule covers it) or is refused with the hint.
