@@ -884,17 +884,33 @@ describeEachClient(ALL_CLIENTS, target => {
     const folder = makeFolder('short-copies').replaceAll('\\', '/');
     // The stand-in marks the measured run, so the same command can behave differently in the copy.
     fs.writeFileSync(`${folder}/verdict.sh`, `export MEASURED=1\nexec bash "${VERDICT.replaceAll('\\', '/')}" "$@"\n`);
-    const copies = (copyCommand) => repeatRun(['1', '-P', '1', '--', 'bash', '-c', `if [ -n "\${MEASURED:-}" ]; then sleep 3; else ${copyCommand}; fi`], { VERDICT_SH: `${folder}/verdict.sh` });
-    for (const exitCode of [7, 0]) {
-      const short = copies(`exit ${exitCode}`);
-      assert.equal(short.status, 0, short.stdout + short.stderr);
-      assert.match(short.stdout, new RegExp(`warning: run 1: copy 1 ended with exit ${exitCode} after \\d+ of \\d+ ms`));
-      assert.match(short.stdout, /PASS 1\/1 \(noise copies: 1.*1 run\(s\) with less load/);
+    const copies = (copyCommand) => repeatRun(['1', '-P', '1', '--', 'bash', '-c', `if [ -n "\${MEASURED:-}" ]; then sleep 4; else ${copyCommand}; fi`], { VERDICT_SH: `${folder}/verdict.sh` });
+    const warned = [
+      ['exit 0', /warning: run 1: copy 1 ended after \d+ of \d+ ms: less load than asked/],
+      // The copy is the test itself: its failure is a red under load, however long it ran.
+      ['exit 7', /warning: run 1: copy 1 of the test failed with exit 7 after \d+ of \d+ ms/],
+      ['sleep 3; exit 7', /warning: run 1: copy 1 of the test failed with exit 7 after \d+ of \d+ ms/],
+    ];
+    for (const [copyCommand, warning] of warned) {
+      const result = copies(copyCommand);
+      assert.equal(result.status, 0, result.stdout + result.stderr);
+      assert.match(result.stdout, warning, copyCommand);
+      assert.match(result.stdout, /PASS 1\/1 \(noise copies: 1.*1 run\(s\) with a warning/, copyCommand);
     }
-    const along = copies('sleep 4');
+    const along = copies('sleep 5');
     assert.equal(along.status, 0, along.stdout + along.stderr);
-    assert.doesNotMatch(along.stdout, /warning|less load/);
+    assert.doesNotMatch(along.stdout, /warning/);
     assert.deepEqual(fs.readdirSync(scratchDir).filter((name) => /\.copy\d+$/.test(name)), []);
+  });
+
+  // The measured time holds the start of bash and verdict.sh's greps, which can last longer than a quick test.
+  test('repeat_run.sh -P does not warn about the copy of a quick test when the judge around it is slow', (t) => {
+    if (!bashPath) return t.skip('bash is not available');
+    const folder = makeFolder('slow-judge').replaceAll('\\', '/');
+    fs.writeFileSync(`${folder}/verdict.sh`, `sleep 0.5\nexec bash "${VERDICT.replaceAll('\\', '/')}" "$@"\n`);
+    const quick = repeatRun(['1', '-P', '1', '--', 'true'], { VERDICT_SH: `${folder}/verdict.sh` });
+    assert.equal(quick.status, 0, quick.stdout + quick.stderr);
+    assert.doesNotMatch(quick.stdout, /warning/);
   });
 
   test('flake-triage says when -L and when -P fits, and the CyberJank proof does not run copies of one suite', () => {

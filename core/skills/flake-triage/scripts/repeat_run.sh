@@ -5,7 +5,8 @@
 # a line that must be in the log, for example the line of the passed test. With -P K, K extra copies of the same
 # command run concurrently as background load during every measured run (the "under load" proof):
 # only for a test whose runs share no state. With -L K, K busy loops load the CPU instead, which fits every test.
-# A copy that failed or ended in the first half of the measured run gets a warning line: that run had less load.
+# A copy that ended in the first half of the measured run, more than 2 s before its end, gets a warning line: that run
+# had less load. A copy that failed gets one of its own: it is the test itself, so this is a red under load.
 # Each copy and loop is stopped with all its child processes when its measured run ends (VERDICT_TIMEOUT, default 300 s,
 # plus a 10 s kill grace at most). Its own timeout is only a backstop for a hard-killed script, set past that end, so
 # the tree kill stops it and not its timeout: on Windows a timeout can miss a native grandchild such as node.
@@ -32,7 +33,7 @@ verdict=${VERDICT_SH:-$(dirname "${BASH_SOURCE[0]//\\//}")/../../gate-and-ci-ver
 t=${VERDICT_TIMEOUT:-300}; err=${VERDICT_ERROR_RE:-}
 case $t in ''|*[!0-9]*) echo "repeat_run.sh: VERDICT_TIMEOUT must be whole seconds" >&2; exit 2 ;; esac
 noise_backstop=$((t + 40))
-pass=0; short_runs=0
+pass=0; warned_runs=0
 
 # The direct children of a process. Git Bash has no pgrep; its ps lists PID and PPID first, after a status letter on
 # some lines (S for a stopped process), native programs (node) started from its shells included.
@@ -81,16 +82,21 @@ for i in $(seq 1 "$n"); do
   for copy in $(seq 1 "$noise"); do
     read -r copy_rc copy_end 2> /dev/null < "$log.copy$copy" || continue # still running
     lasted=$((copy_end - started))
-    [ "$copy_rc" -eq 0 ] && [ $((2 * lasted)) -ge "$took" ] && continue
-    warnings+="warning: run $i: copy $copy ended with exit $copy_rc after $((lasted / 1000)) of $((took / 1000)) ms: less load than asked"$'\n'
+    times="after $((lasted / 1000)) of $((took / 1000)) ms"
+    if [ "$copy_rc" -ne 0 ]; then
+      warnings+="warning: run $i: copy $copy of the test failed with exit $copy_rc $times"$'\n'
+    # $took also holds the start of bash and verdict.sh's greps, slow in Git Bash: 2 s of it count for nothing.
+    elif [ $((2 * lasted)) -lt "$took" ] && [ $((took - lasted)) -gt 2000000 ]; then
+      warnings+="warning: run $i: copy $copy ended $times: less load than asked"$'\n'
+    fi
   done
   stop_noise; wait 2>/dev/null
   rm -f "$log".copy*
   [ $rc -eq 2 ] && exit 2 # verdict.sh refused its options and said why: no run would be judged
   [ $rc -eq 0 ] && pass=$((pass+1))
   echo "run $i/$n: $line"
-  [ -n "$warnings" ] && { printf '%s' "$warnings"; short_runs=$((short_runs+1)); }
+  [ -n "$warnings" ] && { printf '%s' "$warnings"; warned_runs=$((warned_runs+1)); }
 done
-[ "$short_runs" -gt 0 ] && less="; $short_runs run(s) with less load than asked, see the warnings" || less=""
-echo "PASS $pass/$n (noise copies: $noise, CPU loops: $loops$less)"
+[ "$warned_runs" -gt 0 ] && warned="; $warned_runs run(s) with a warning about a copy" || warned=""
+echo "PASS $pass/$n (noise copies: $noise, CPU loops: $loops$warned)"
 [ "$pass" -eq "$n" ]
