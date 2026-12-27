@@ -392,6 +392,14 @@ export function configSecretCases(treeDir, scratchRoot) {
         add('Bash', command, refused);
       }
       add('Bash', `ls -l "${forward}" | head -n 1`, 0);
+      // its name only shown, beside a reader of other words
+      add('Bash', `latest=$(ls -t "${forward}".bak-* | head -n 1); cat README.md; echo "$latest"`, 0);
+      add('Bash', `latest=$(ls -t "${forward}".bak-* | head -n 1); cat README.md; cat "$latest"`, refused);
+      add('PowerShell', `Get-ChildItem '${file}.bak-*' | ForEach-Object { $_.Name }; Get-Content README.md`, 0);
+      add('PowerShell', `Get-ChildItem '${file}.bak-*' | ForEach-Object { Get-Content $_ }; Get-Content README.md`, refused);
+      const joined = `(Join-Path '${configDir}' '${name}')`;
+      add('PowerShell', `Test-Path ${joined}; Get-Content $other`, 0);
+      add('PowerShell', `Test-Path ${joined}; Get-Content ${joined}`, refused);
       if (posix) add('Bash', `echo "$(ls -l "${forward}" | head -n 1)"`, 0);
       for (const command of [`Get-Content (Resolve-Path '${file}')`, `Get-Item '${file}' | Get-Content`, `Get-ChildItem '${file}' | gc -Raw`,
         `Get-Content (Join-Path '${configDir}' '${name}')`]) add('PowerShell', command, refused);

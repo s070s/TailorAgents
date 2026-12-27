@@ -3815,6 +3815,9 @@ function checkSecretNamesHandedOn(command, name, args, words, start, context) {
   const powershell = dialect === 'powershell';
   const callsItem = powershell && command.after === ')' && !readsMember(command.next);
   const execs = name === 'fd' && args.some(arg => FD_STOP_FLAGS.has(arg) || /^--exec(-batch)?=/.test(arg));
+  // Test-Path (Join-Path . .env) only tests the file
+  const outerWords = powershell && isArgumentGroup(command) ? command.previous.words.map(token => token.value) : [];
+  if (commandName(outerWords[commandStart(outerWords, null, dialect)] || '') === 'test-path') return;
   const handedOn = context.outputHandedOn || pipe.reachesPathUser || SUBSTITUTION_OPENERS.has(command.before)
     || assignsOutput(words, start, dialect) || callsItem || (powershell && isArgumentGroup(command)) || execs;
   const writesNames = command.redirectTargets.some(target => !isNullTarget(target, dialect)
@@ -3829,13 +3832,18 @@ function checkSecretNamesHandedOn(command, name, args, words, start, context) {
   }
 }
 
-// True when a command of the line, or of the line around its $( ), reads files; one that only filters names (| head) does not.
+// True when a command of the line, or of the line around its $( ), reads files; one that only filters names (| head) does
+// not, nor one whose words are all literal (jq .model x.json), unless a pipe, a $( ) or a ( ) hands it a name.
 function lineHoldsReader({ text, outputHandedOn, dialect }) {
-  return splitCommands(lex(`${outputHandedOn || ''}\n${text}`, dialect).tokens, dialect).some(({ words: tokens, before }) => {
-    const words = tokens.map(token => token.value);
+  return splitCommands(lex(`${outputHandedOn || ''}\n${text}`, dialect).tokens, dialect).some(command => {
+    const { before, beforeOperators = [], afterOperators = [], heredocs } = command;
+    const words = command.words.map(token => token.value);
     const start = commandStart(words, null, dialect);
     const name = commandName(words[start] || '');
     if (PIPE_LINKS.has(before) && NAME_ONLY_FILTERS.has(name) && !runsByXargs(words, start)) return false;
+    const canGetName = beforeOperators.some(link => PIPE_LINKS.has(link)) || /[(<]/.test(afterOperators[0]) || runsByXargs(words, start);
+    const texts = [...words, ...command.inputs, ...command.hereStrings, ...heredocs.map(heredoc => heredoc.body)];
+    if (!canGetName && !texts.some(text => /[$`@%({]/.test(text))) return false;
     return CONFIG_TEXT_READERS.has(name) || name === 'rg' || CODE_INTERPRETERS.has(name);
   });
 }
