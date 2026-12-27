@@ -27,11 +27,27 @@ const FOREGROUND_ONLY_CLIENTS = ['opencode', 'codex'];
 // Clients whose guards refuse a removal command instead of asking (Copilot cannot show a hook's question; Codex refuses
 // every wrapped form such as `cmd /c rd`).
 const REMOVAL_REFUSED_CLIENTS = ['copilot', 'codex'];
+// The repo is public: a home folder written out (C:\Users\<name> with single, doubled or forward slashes, /c/Users/<name>,
+// or the C--Users-<name> project slug) may only carry one of these made-up account names, or no name (<user>, $env:...).
+const WRITTEN_HOME = /(?<![a-z0-9])[a-z](?::[\\/]+|--|(?<=\/[a-z])\/)users(?:[\\/]+|-)([a-z0-9_][^\\/\s"'`|),;:-]*)/gi;
+const NEUTRAL_ACCOUNTS = ['me', 'x', 'test', 'longse~1', 'runner~1'];
 
 test('every JSON file in the repo root parses', () => {
   for (const name of fs.readdirSync(REPO_DIR).filter(entry => entry.endsWith('.json'))) {
     assert.doesNotThrow(() => readJson(path.join(REPO_DIR, name)), `${name} does not parse`);
   }
+});
+
+test('no tracked file outside tests/ writes out the home folder of a real account', () => {
+  const accountsIn = text => [...text.matchAll(WRITTEN_HOME)].map(match => match[1].toLowerCase());
+  assert.deepEqual(accountsIn('C:\\Users\\jo C:\\\\Users\\\\jo c:/users/jo /c/Users/jo C--Users-jo-Desktop <C:/Users/<user>> /api/users/1'),
+    ['jo', 'jo', 'jo', 'jo', 'jo'], 'every way to write the folder is read');
+  const listing = spawnSync('git', ['-C', REPO_DIR, 'ls-files', '-z'], { encoding: 'utf8', timeout: CHECK_TIMEOUT_MS });
+  assert.equal(listing.status, 0, `git ls-files failed: ${listing.stderr}`);
+  const files = listing.stdout.split('\0').filter(name => name !== '' && !name.startsWith('tests/') && fs.existsSync(path.join(REPO_DIR, name)));
+  assert.ok(files.length > 0);
+  const found = files.filter(name => accountsIn(fs.readFileSync(path.join(REPO_DIR, name), 'utf8')).some(account => !NEUTRAL_ACCOUNTS.includes(account)));
+  assert.deepEqual(found, [], 'write C:\\Users\\me instead');
 });
 
 function relativeLinks(filePath) {

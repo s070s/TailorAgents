@@ -2,7 +2,7 @@
 
 ## Context
 The two repo files (`Final Set Up Prompt.md`, `CLAUDE.md.template`) produced the live config on this PC. Three problems showed up in use:
-1. **Locked folders**: ~1,400 leftover test-browser profiles (Playwright `playwright_chromiumdev_profile-*`, Lighthouse, custom `ctk-chrome-*`/`flm-profile-*`/`tmp-p6x-*` folders, `HeadlessChrome*`) spread over `%TEMP%`, `restoria-work`, repo folders and scratchpads; each a new folder per run; browsers killed or never closed; only a reboot frees them. A worktree folder stayed held by the session whose cwd was inside it.
+1. **Locked folders**: ~1,400 leftover test-browser profiles (Playwright `playwright_chromiumdev_profile-*`, Lighthouse, custom `ctk-chrome-*`/`flm-profile-*`/`tmp-p6x-*` folders, `HeadlessChrome*`) spread over `%TEMP%`, another project's work folder, repo folders and scratchpads; each a new folder per run; browsers killed or never closed; only a reboot frees them. A worktree folder stayed held by the session whose cwd was inside it.
 2. **PC overload** (session "PC performance diagnosis", 2026-10-31): 5 orphaned `find.exe` crawling `/` from dead Git Bash sessions (73 % CPU), 5 Playwright MCP copies (4 orphaned, from the user-scope `playwright` plugin that every session starts), RAM at 24/32 GB, rule allows 4 heavy jobs on a 6-thread CPU, nothing runs at lower priority.
 3. **Slow completion**: pwsh hooks still installed on this PC (~0.8 s per tool call; the prompt already switched to Node on 2026-10-26 but was never re-run), Lighthouse + live-check on every UI change, checks not scaled to the change.
 Also the repo still carries serena (skill, MCP add, `.serena/memories` in the stop hook) while the live config dropped it (rg + ast-grep, Claude's project memory folder).

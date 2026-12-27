@@ -39,7 +39,7 @@
     "objective": "No plan, todo or wip file exists for OptimizeClaudeForPc and nothing is queued. The owner names the next work; add it as new tasks in this project.",
     "source": {
       "type": "user_request",
-      "reference": "HANDOFF.md Next steps 1: ask George what he wants next"
+      "reference": "HANDOFF.md Next steps 1: ask the owner what he wants next"
     }
   },
   "context": {

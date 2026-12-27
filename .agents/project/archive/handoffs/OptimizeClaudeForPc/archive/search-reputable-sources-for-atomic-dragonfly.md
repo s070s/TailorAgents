@@ -4,23 +4,23 @@
 Every Claude session on this PC should make faster, better tool calls, tuned to this machine, and should share one global CLAUDE.md built from the generic rules in the project CLAUDE.md files.
 
 **Machine (inspected):**
-- Hardware: i5-9600K (6 cores / 6 threads), 32 GB RAM, RTX 2060 SUPER, Windows 11 Home 26300.
-- Drives: C: NVMe (183 GB free), D: SATA SSD "OldSSD", E: 2 TB HDD.
-- Antivirus: ESET (Defender is passive).
+- Hardware: 6 cores / 6 threads, 32 GB RAM, Windows 11.
+- Drives: a fast system drive, a second SSD, a slow hard disk.
+- Antivirus: a third-party one (Defender is passive).
 - Software: pwsh 7.6.6, Git 2.55 with Git Bash at `C:\Program Files\Git\bin\bash.exe`, Node, Python 3.14, gh, dotnet, winget, Claude Code 2.1.229.
 - **rg and jq are not installed.** winget offers ripgrep 15.2.0 (`BurntSushi.ripgrep.MSVC`) and jq 1.8.2 (`jqlang.jq`).
 - winget on this PC adds each package folder to the user PATH (no `Links` dir), as it did for Just and Claude Code.
 
-**Target file:** `C:\Users\GS\.claude\CLAUDE.md`. It does not exist yet. `C:\Users\gsotiropoulos` does not exist (user confirmed).
+**Target file:** `C:\Users\me\.claude\CLAUDE.md`. It does not exist yet. A second account's folder does not exist (user confirmed).
 
 **Sources consolidated (generic parts only):**
-- `Doc Sites\Restoria CMS and Businesses\.claude\CLAUDE.md`, `PSXizer\.claude\CLAUDE.md`, `ScoreShaper\ScoreShaper\.claude\CLAUDE.md` (the same 9-rule block).
-- `Cyberjank\Cyberjank\.claude\CLAUDE.md`: the user rules from line 149 on. The Godot MCP Pro block is excluded.
-- `RYF\ResetYourFuture\CLAUDE.md`.
-- The generic guardrails in `Restoria\.claude\CLAUDE.md`, `Restoria\CLAUDE.md` and `dr-karafotias\CLAUDE.md`: secrets, docs sync, free tier, quoting paths, `git archive`, dev servers, npm install, UTC.
+- `.claude\CLAUDE.md` of three other projects (the same 9-rule block).
+- `.claude\CLAUDE.md` of a game project: the user rules from line 149 on. The Godot MCP Pro block is excluded.
+- `CLAUDE.md` of another project.
+- The generic guardrails in the `CLAUDE.md` files of two website projects: secrets, docs sync, free tier, quoting paths, `git archive`, dev servers, npm install, UTC.
 - Excluded:
-  - TestProj tutorial bootstrap.
-  - Restoria client, deploy and current-state content.
+  - A tutorial project's bootstrap.
+  - A website project's client, deploy and current-state content.
   - The Next.js AGENTS.md.
   - Project paths.
 
@@ -36,27 +36,27 @@ Every Claude session on this PC should make faster, better tool calls, tuned to 
    `winget install --id jqlang.jq -e --accept-package-agreements --accept-source-agreements`
    - Read the user Path from the registry to confirm it now contains both package folders.
    - Run each exe by full path: `rg --version` should report 15.2.0 and `jq --version` should report jq-1.8.2.
-2. **Tune `C:\Users\GS\.claude\settings.json` → `env`.** Merge these keys and keep every other key, including `CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS`:
+2. **Tune `C:\Users\me\.claude\settings.json` → `env`.** Merge these keys and keep every other key, including `CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS`:
    | Key | Value | Why (default) |
    |---|---|---|
    | `USE_BUILTIN_RIPGREP` | `"0"` | Grep uses system rg 15.2: faster traversal on big trees and gitignore fixes (bundled) |
    | `CLAUDE_CODE_GIT_BASH_PATH` | `"C:\\Program Files\\Git\\bin\\bash.exe"` | Skips auto-detection (auto) |
-   | `BASH_DEFAULT_TIMEOUT_MS` | `"300000"` | ESET plus Windows make npm, dotnet and Godot headless runs slow (120000) |
+   | `BASH_DEFAULT_TIMEOUT_MS` | `"300000"` | The antivirus plus Windows make npm, dotnet and Godot headless runs slow (120000) |
    | `BASH_MAX_TIMEOUT_MS` | `"1200000"` | Full test sweeps fit in one call (600000) |
    | `BASH_MAX_OUTPUT_LENGTH` | `"50000"` | Fits the 1M-context Opus; larger output still spills to a file (30000) |
    - Deliberately left alone:
      - `CLAUDE_CODE_MAX_TOOL_USE_CONCURRENCY` stays at its default of 10. Read-only tools are bound by disk speed on the NVMe, and subagents by the API, not by the 6 cores.
      - `RIPGREP_CONFIG_PATH` stays unset, because it would silently change how Grep behaves.
    - The new `env` keys take effect in new sessions.
-3. **Write `C:\Users\GS\.claude\CLAUDE.md`**, 38 lines:
+3. **Write `C:\Users\me\.claude\CLAUDE.md`**, 38 lines:
 
 ```markdown
 # Global rules (all projects; a project CLAUDE.md wins on conflict)
 
 ## Machine
-- Windows 11, i5-9600K 6 cores/6 threads, 32 GB RAM, NVMe C: (D: SATA SSD, E: HDD — slow). Shells: PowerShell 7.6 by default, Git Bash for POSIX scripts. Always quote paths (many contain spaces).
+- Windows 11, 6 cores/6 threads, 32 GB RAM, a fast system drive (the hard disk is slow). Shells: PowerShell 7.6 by default, Git Bash for POSIX scripts. Always quote paths (many contain spaces).
 - Batch independent read-only tool calls in one message; run at most ~4 CPU-heavy jobs (builds, test suites, headless engines) at once.
-- Antivirus is ESET: slow installs/builds/temp churn are usually scanning; use a project's AV-excluded work folder when it names one.
+- A third-party antivirus runs: slow installs/builds/temp churn are usually scanning; use a project's AV-excluded work folder when it names one.
 
 ## Search & data tools
 - Prefer the Grep/Glob tools (system ripgrep 15.2). In a shell use `rg` / `rg --files -g '<glob>'`, never Select-String, findstr, grep -r or Get-ChildItem -Recurse for searching.
@@ -92,8 +92,8 @@ Every Claude session on this PC should make faster, better tool calls, tuned to 
 ```
 
 ## Verification
-- `(Get-Content C:\Users\GS\.claude\CLAUDE.md).Count` should be 40 or less.
-- `jq . C:\Users\GS\.claude\settings.json` should succeed, which shows the JSON is still valid. jq is used here as the first real-world test.
+- `(Get-Content C:\Users\me\.claude\CLAUDE.md).Count` should be 40 or less.
+- `jq . C:\Users\me\.claude\settings.json` should succeed, which shows the JSON is still valid. jq is used here as the first real-world test.
 - In this session, run `rg --version` and `jq --version` by full path. Then, in a **new** Claude session, which inherits the new PATH and env:
   - `rg --version` and `jq --version` should resolve.
   - A Grep tool call should return results, which confirms system rg is in use.
@@ -102,4 +102,4 @@ Every Claude session on this PC should make faster, better tool calls, tuned to 
 
 ## Human-only (optional)
 - Restart the Claude desktop app so all sessions pick up the new PATH.
-- Optionally add ESET exclusions for `C:\Users\GS\Desktop\Dev` build/temp folders. This is a security setting, so you make that change yourself.
+- Optionally add antivirus exclusions for `C:\Users\me\Desktop\Dev` build/temp folders. This is a security setting, so you make that change yourself.

@@ -1,8 +1,8 @@
 # OptimizeClaudeForPc handoff - 2026-11-07 10:45
 
-New sessions open in `C:\Users\GS\Desktop\handoffs` and work on the repo path `C:\Users\GS\Desktop\Dev\OptimizeClaudeForPc`. Say "resume OptimizeClaudeForPc".
+New sessions open in `C:\Users\me\Desktop\handoffs` and work on the repo path `C:\Users\me\Desktop\Dev\OptimizeClaudeForPc`. Say "resume OptimizeClaudeForPc".
 
-**First check:** another session was working on this repo until at least 16:54 on 2026-11-04 (commits until 16:52, push at 16:54). Run `git log -n 5 --format='%h %ad %s' --date=iso` and `git status -sb`; if there are newer commits or uncommitted changes, ask George whether that session is still running before editing anything.
+**First check:** another session was working on this repo until at least 16:54 on 2026-11-04 (commits until 16:52, push at 16:54). Run `git log -n 5 --format='%h %ad %s' --date=iso` and `git status -sb`; if there are newer commits or uncommitted changes, ask the owner whether that session is still running before editing anything.
 
 ## State
 - Single source of truth for the global Claude Code setup on Windows: rules, skills, agents, hooks, settings and plugin lists under `claude/`, applied to a PC with `bootstrap.ps1` and pulled back with `sync.ps1`. PowerShell + Node hooks and tests; no CI (GitHub Actions off since 2026-11-07).
@@ -25,7 +25,7 @@ See `TASKS.md`. After any change under `claude/hooks/`, `claude/scripts/`, `boot
 ## Rules (from the repo CLAUDE.md and memory)
 - No GitHub Actions in this repo (owner 2026-11-06; done 2026-11-07): never add workflows here; checks run locally. Other projects: `ci` setting in `claude/CLAUDE.md` (default off, a project may opt in).
 - Every hook bug gets a case in `tests/pre-bash.cases.json` (or the matching `tests/*.test.mjs`) in the same change: "The suite, not an agent re-review, is the regression check."
-- George, 2026-10-31: "No rule or instruction may tell sessions to keep a list file of locked folders." Prevent locks instead: leftovers only in `%TEMP%\claude\browser-profiles`; the sweep hook cleans at session start/end; browsers launched with TEMP/TMP there and closed in `finally`; processes stopped by exact PID only.
+- Owner, 2026-10-31: "No rule or instruction may tell sessions to keep a list file of locked folders." Prevent locks instead: leftovers only in `%TEMP%\claude\browser-profiles`; the sweep hook cleans at session start/end; browsers launched with TEMP/TMP there and closed in `finally`; processes stopped by exact PID only.
 - Never put secrets, `.claude.json`, `projects/`, `*.bak-*`, `rules/machine.md` or `pc-profile.json` in the repo.
 - Heavy plugins (playwright, superpowers, unity, microsoft-docs, modern-web-guidance, github) install switched off.
 - The pre-bash hook guards against mistakes, not deliberate bypass; its confirmations are silent in Bypass, refused in plan mode and a dialog elsewhere, instead of `permissions.ask` rules; `permission-request.js` approves every other dialog in Bypass and all but edits in plan mode. It blocks `ls -R` and `wc` (use `eza -T`, `rg -c`).
@@ -40,4 +40,4 @@ See `TASKS.md`. After any change under `claude/hooks/`, `claude/scripts/`, `boot
 
 ## Stale or conflicting
 - Memory links `[[project-setup-files]]`, which does not exist. Not settled by the sources: it is task `OC-FIX-01` (memory edit is outside this folder).
-- Settled 2026-11-04 (George: "The global rules win"): `Desktop\Locked folders.txt` and every project note that told sessions to keep it (CareerOps, HTML Games, Restoria, PSXizer memories, the Breakpoint handoff) were deleted or fixed.
+- Settled 2026-11-04 (owner: "The global rules win"): `Desktop\Locked folders.txt` and every project note that told sessions to keep it (the memories of four other projects, the handoff of another one) were deleted or fixed.

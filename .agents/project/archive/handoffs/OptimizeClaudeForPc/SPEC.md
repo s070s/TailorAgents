@@ -35,10 +35,10 @@ Planned: nothing queued.
 
 ## 6. Owner rules and decisions
 No decision-ID log exists. Standing rules (full text in the repo `CLAUDE.md`, `claude/CLAUDE.md` and memory `feedback-locked-folders-prevention.md`):
-- 2026-10-31 (George): no rule may tell sessions to keep a list file of locked folders; prevent locks. 2026-11-04: "The global rules win"; the old list file and the notes pointing to it were removed.
+- 2026-10-31 (owner): no rule may tell sessions to keep a list file of locked folders; prevent locks. 2026-11-04: "The global rules win"; the old list file and the notes pointing to it were removed.
 - 2026-10-31 decisions: serena dropped; Playwright plugin disabled at user scope and enabled per project; heavy budget = floor(threads/3), min 1, PC-wide, below-normal priority.
 - Heavy plugins install switched off. No AI attribution in commits; ask before push.
-- 2026-11-07 (George): settings `ci=off` (projects may opt in) and `flow=per-task` by default; Bypass and plan mode must never stop on a permission dialog; issues found during work, related or not, are fixed in the task, and reports list no follow-ups.
+- 2026-11-07 (owner): settings `ci=off` (projects may opt in) and `flow=per-task` by default; Bypass and plan mode must never stop on a permission dialog; issues found during work, related or not, are fixed in the task, and reports list no follow-ups.
 
 ## 7. How to set up, build, test, run and release
 - Test: `node --test "tests/*.test.mjs"` (about 35 s; the only check, no CI; do not pass a folder on Node 24).

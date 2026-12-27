@@ -64,7 +64,7 @@
     "background": "This repo is the single source of truth for the global Claude Code setup on Windows: rules, skills, agents, hooks, settings and plugin lists under claude/. bootstrap.ps1 applies them to a PC and sync.ps1 pulls the live ~/.claude config back. Hooks and tests are Node; installers are PowerShell. CI runs the suite in .github/workflows/test.yml. Remote: https://github.com/s070s/OptimizeClaudeForPC.git, branch main.",
     "relevant_files": [
       {
-        "path": "C:\\Users\\GS\\Desktop\\Dev\\OptimizeClaudeForPc\\.github\\workflows\\test.yml",
+        "path": ".github/workflows/test.yml",
         "purpose": "workflow to delete"
       }
     ],

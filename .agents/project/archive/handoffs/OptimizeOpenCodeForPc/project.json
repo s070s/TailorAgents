@@ -2,7 +2,7 @@
   "project_id": "OptimizeOpenCodeForPc",
   "prefix": "OO",
   "title": "OptimizeOpenCodeForPc (global OpenCode set-up, port of OptimizeClaudeForPc)",
-  "repository_root": "C:\\Users\\GS\\Desktop\\Dev\\OptimizeOpenCodeForPc",
+  "repository_root": "C:\\Users\\me\\Desktop\\Dev\\OptimizeOpenCodeForPc",
   "target_projects": ["opencode", "bootstrap.ps1", "sync.ps1", "tests"],
   "target_frameworks": ["Node.js 24 (guard plugin, hook scripts and tests, node:test)", "PowerShell 7.3+ (bootstrap.ps1, sync.ps1)", "OpenCode CLI 1.19.5 (pinned, npm opencode-ai@1.19.5)"],
   "sdk_version": null,

@@ -84,7 +84,7 @@ The OpenCode facts are kept in one place, `docs/OPENCODE-FACTS.md` (sections 0-1
 
 ## GitHub Copilot CLI
 
-Version: 1.0.112 (`C:\Users\GS\AppData\Local\GitHubCopilotCLI\copilot.exe`), the version of every probe and live run below: first probe 2026-11-16, live check 2026-11-17 (README "Verified"), `permissionRequest` probe 2026-11-24. Rows marked `docs` were read on their own dates. OS: Windows 11 native. Probed in a scratch `COPILOT_HOME`, non-interactive `-p --allow-all-tools`. Docs: https://docs.github.com/en/copilot/reference/hooks-configuration; also `copilot help config`, `copilot help environment`, `copilot skill --help`.
+Version: 1.0.112 (`%LOCALAPPDATA%\GitHubCopilotCLI\copilot.exe`), the version of every probe and live run below: first probe 2026-11-16, live check 2026-11-17 (README "Verified"), `permissionRequest` probe 2026-11-24. Rows marked `docs` were read on their own dates. OS: Windows 11 native. Probed in a scratch `COPILOT_HOME`, non-interactive `-p --allow-all-tools`. Docs: https://docs.github.com/en/copilot/reference/hooks-configuration; also `copilot help config`, `copilot help environment`, `copilot skill --help`.
 
 | Fact | Value | Source | Verified |
 |---|---|---|---|

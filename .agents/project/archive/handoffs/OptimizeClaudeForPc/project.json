@@ -2,7 +2,7 @@
   "project_id": "OptimizeClaudeForPc",
   "prefix": "OC",
   "title": "OptimizeClaudeForPc (global Claude Code set-up)",
-  "repository_root": "C:\\Users\\GS\\Desktop\\Dev\\OptimizeClaudeForPc",
+  "repository_root": "C:\\Users\\me\\Desktop\\Dev\\OptimizeClaudeForPc",
   "target_projects": ["claude", "bootstrap.ps1", "sync.ps1", "tests"],
   "target_frameworks": ["Node.js 24 (hooks and tests, node:test)", "PowerShell 7 (bootstrap.ps1, sync.ps1)"],
   "sdk_version": null,
