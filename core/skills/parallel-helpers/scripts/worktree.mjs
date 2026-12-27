@@ -184,7 +184,9 @@ function addWorktree(options) {
   const result = { added: path, branch: options.branch, reusedBranch: branchExists, nodeModules: mode };
   try { addNodeModules(mode, source, path, result); }
   catch (error) {
-    const remove = `remove --repo "${repo}" --name "${path}"${branchExists ? "" : ` --branch ${options.branch}`}`;
+    // remove --branch needs the same base; one that add found itself, remove finds too
+    const branchArguments = branchExists ? "" : ` --branch ${options.branch}${options.base ? ` --base ${options.base}` : ""}`;
+    const remove = `remove --repo "${repo}" --name "${path}"${branchArguments}`;
     console.log(JSON.stringify({ error: error.message, ...result, next: `the worktree was created without a usable node_modules; run ${remove}, then add again` }));
     process.exit(1);
   }

@@ -532,8 +532,9 @@ syncBuiltinESMExports();
 
   test('worktree add whose node_modules copy fails names the worktree it made, and the steps it gives make a second try work', () => {
     const repo = makeRepo('copy-fails-repo');
+    git(repo, 'branch', '-m', 'main', 'trunk'); // a base that the script cannot find itself
     writeIn(repo, 'node_modules/plain/index.js', "module.exports = 'plain';\n");
-    const add = ['add', '--repo', repo, '--name', 'copy-fails-wt', '--branch', 'feat/copy-fails', '--node-modules', 'copy'];
+    const add = ['add', '--repo', repo, '--name', 'copy-fails-wt', '--branch', 'feat/copy-fails', '--base', 'trunk', '--node-modules', 'copy'];
     const failed = runWithPreload('copy-fails', `import childProcess from 'node:child_process';
 import { syncBuiltinESMExports } from 'node:module';
 const { spawnSync } = childProcess;
@@ -543,8 +544,10 @@ childProcess.spawnSync = (command, ...rest) => (command === 'robocopy' ? { statu
     assert.match(failed.json.error, /(cp|robocopy) failed/);
     assert.ok(fs.existsSync(failed.json.added), failed.stdout);
     assert.deepEqual([failed.json.branch, failed.json.reusedBranch], ['feat/copy-fails', false]);
-    assert.match(failed.json.next, /worktree was created.*remove .*--branch feat\/copy-fails.*add again/);
-    assert.equal(runWorktree('remove', '--repo', repo, '--name', failed.json.added, '--branch', 'feat/copy-fails').json.branchDeleted, true);
+    const printed = /worktree was created.*; run (remove .*), then add again$/.exec(failed.json.next);
+    assert.ok(printed, failed.stdout);
+    const removed = runWorktree(...[...printed[1].matchAll(/"([^"]*)"|(\S+)/g)].map(([, quoted, plain]) => quoted ?? plain));
+    assert.equal(removed.json.branchDeleted, true, removed.stdout);
     const again = runWorktree(...add);
     assert.equal(again.code, 0, again.stdout);
   });
