@@ -5,6 +5,7 @@
   "tempName": "codex",
   "instructionFile": "AGENTS.md",
   "localInstructionFile": "AGENTS.local.md",
+  "showLocalInstructions": true,
   "questionTools": [
     { "name": "request_user_input" }
   ],

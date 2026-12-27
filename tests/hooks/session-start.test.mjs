@@ -256,6 +256,54 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.doesNotMatch(runSessionStart().stdout, /project memory/);
   });
 
+  // these clients do not read their localInstructionFile themselves (client.json showLocalInstructions)
+  const LOCAL_FILE = target.client.localInstructionFile;
+  const localSkip = ['copilot', 'codex'].includes(target.id) ? false : 'this client reads its local instruction file itself';
+
+  test('session-start prints the personal instruction file of the repo top, also from a subfolder', { skip: localSkip }, () => {
+    const result = runSessionStart({ [LOCAL_FILE]: '\ufeffUse port 4001.\r\n\r\n- no emojis\r\n' }, { subdirectory: 'sub' });
+    assert.equal(result.status, 0, result.stderr);
+    const lines = result.stdout.split('\n');
+    const header = lines.findIndex(line => line.startsWith('personal overrides for this project, '));
+    assert.ok(header > 0, result.stdout);
+    assert.ok(lines[header].endsWith(`${LOCAL_FILE}:`), lines[header]);
+    assert.deepEqual(lines.slice(header + 1, header + 4), ['Use port 4001.', '', '- no emojis']);
+    assert.match(result.stdout, /^\$ git status/m, 'the git sections follow');
+  });
+
+  test('session-start prints no line for a missing or blank personal instruction file', { skip: localSkip }, () => {
+    assert.doesNotMatch(runSessionStart().stdout, /personal overrides/);
+    assert.doesNotMatch(runSessionStart({ [LOCAL_FILE]: ' \n\n' }).stdout, /personal overrides/);
+  });
+
+  test('session-start cuts a long personal instruction file and names it, and says when it cannot read it', { skip: localSkip }, () => {
+    const long = runSessionStart({ [LOCAL_FILE]: `first rule\n${'word '.repeat(2000)}last rule\n` });
+    assert.match(long.stdout, /^first rule$/m);
+    assert.doesNotMatch(long.stdout, /last rule/);
+    assert.match(long.stdout, /^\.\.\. \(\+\d+ more characters: read the rest in that file\)$/m);
+    assert.ok(long.stdout.length < 6000, `${long.stdout.length} characters`);
+    const folder = runSessionStart({}, { prepare: projectDir => fs.mkdirSync(path.join(projectDir, LOCAL_FILE)) });
+    assert.equal(folder.status, 0, folder.stderr);
+    assert.match(folder.stdout, /^personal overrides for this project, .+: could not be read \(EISDIR\)$/m);
+  });
+
+  test("session-start in a linked worktree prints the main repository's personal instruction file; the worktree's own wins", { skip: localSkip }, () => {
+    const main = runSessionStart({}, { seedCommit: true });
+    const worktreeDir = `${main.projectDir}-linked`;
+    const added = spawnSync('git', ['-C', main.projectDir, 'worktree', 'add', '-q', worktreeDir], { encoding: 'utf8', timeout: RUN_TIMEOUT_MS });
+    assert.equal(added.status, 0, added.stderr);
+    fs.writeFileSync(path.join(main.projectDir, LOCAL_FILE), 'rule of the main folder\n');
+    const reuse = { projectDir: worktreeDir, sessionId: `start-${path.basename(worktreeDir)}` };
+    assert.match(runSessionStart({}, { reuse }).stdout, /^rule of the main folder$/m);
+    const own = runSessionStart({ [LOCAL_FILE]: 'rule of the worktree\n' }, { reuse });
+    assert.match(own.stdout, /^rule of the worktree$/m);
+    assert.doesNotMatch(own.stdout, /rule of the main folder/);
+  });
+
+  test('session-start leaves a local instruction file the client reads itself alone', { skip: localSkip ? false : 'session-start prints it for this client' }, () => {
+    assert.doesNotMatch(runSessionStart({ [LOCAL_FILE]: 'a personal rule\n' }).stdout, /personal overrides|a personal rule/);
+  });
+
   test('session-start says when every project task is done', () => {
     const result = runSessionStart({ [TASK_INDEX]: JSON.stringify({ resume_task_id: null, resume_label: 'all done', tasks: [] }) });
     assert.match(result.stdout, /^project tasks: all done$/m);

@@ -898,6 +898,8 @@ describeEachClient(ALL_CLIENTS, target => {
     ['switchSettingsFolder', client => { client.switchSettingsFolder = '.github/copilot/'; }],
     // searchPathsField is optional; when present, true or false
     ['searchPathsField', client => { client.searchPathsField = 'paths'; }],
+    // showLocalInstructions likewise
+    ['showLocalInstructions', client => { client.showLocalInstructions = 'yes'; }],
     // readOnlyModes is optional; when present, plain permission mode names
     ['readOnlyModes', client => { client.readOnlyModes = 'plan'; }],
     ['readOnlyModes[0]', client => { client.readOnlyModes = ['plan mode']; }],

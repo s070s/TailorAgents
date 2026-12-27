@@ -1,5 +1,5 @@
 'use strict';
-// SessionStart: time, workflow settings, project resume task, git state and task list into context; records the session start time. (A client without hook
+// SessionStart: time, workflow settings, project resume task, personal instruction file, git state and task list into context; records the session start time. (A client without hook
 // events runs it from its plugin on the first prompt of a primary agent and adds its output to the system prompt.)
 const fs = require('fs');
 const os = require('os');
@@ -15,6 +15,8 @@ const STATUS_MAX_LINES = 20;
 const LOG_MAX_LINES = 11;
 const TASK_LIST_MAX_LINES = 12;
 const RESUME_LINE_MAX_CHARS = 240;
+// The project's local instruction file is shown up to this length: a client may keep only a preview of a longer hook output.
+const LOCAL_INSTRUCTIONS_MAX_CHARS = 4000;
 // A commit subject or status line can run to paragraph length; the head of it shows the repo's message style.
 const GIT_LINE_MAX_CHARS = 120;
 // The commits Claude Code's own gitStatus block already lists (the 5 newest) when client.json nativeGitStatus is set.
@@ -131,13 +133,14 @@ function oneLine(text) {
   return text.replace(/[\r\n]/g, ' ');
 }
 
-// A linked worktree has no copy of an uncommitted, ignored or local .agents/project: when its own folder is missing,
-// the main worktree's folder (the parent of the common git dir) is used; the worktree's own folder wins when it exists.
-function projectFolderRoot(top, commonDir) {
-  if (fs.existsSync(path.join(top, '.agents', 'project'))) return top;
+// The repo top that holds relativePath. A linked worktree has no copy of an uncommitted, ignored or local file or folder
+// (.agents/project): when its own is missing, the main worktree's (the parent of the common git dir) is used; the
+// worktree's own wins when it exists.
+function topHolding(relativePath, top, commonDir) {
+  if (fs.existsSync(path.join(top, relativePath))) return top;
   if (!commonDir || path.basename(commonDir) !== '.git') return top;
   const mainTop = path.dirname(commonDir);
-  return fs.existsSync(path.join(mainTop, '.agents', 'project')) ? mainTop : top;
+  return fs.existsSync(path.join(mainTop, relativePath)) ? mainTop : top;
 }
 
 function resumeTaskLine(projectRoot) {
@@ -168,6 +171,26 @@ function projectMemoryLine(projectRoot) {
   } catch (error) {
     return null;
   }
+}
+
+// The project's local instruction file (the user's personal, git-ignored rules) under a header with its path, for a client
+// that does not read it itself (client.json showLocalInstructions); no lines when it is missing or blank.
+function localInstructionLines(top, commonDir, cwd) {
+  if (!lib.client.showLocalInstructions) return [];
+  const name = lib.client.localInstructionFile;
+  const file = path.join(top ? topHolding(name, top, commonDir) : cwd, name);
+  const header = `personal overrides for this project, ${file}:`;
+  let text = '';
+  try {
+    text = fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '').trim();
+  } catch (error) {
+    return error.code === 'ENOENT' ? [] : [`${header} could not be read (${error.code || error.message})`];
+  }
+  if (text === '') return [];
+  const lines = [header, ...text.slice(0, LOCAL_INSTRUCTIONS_MAX_CHARS).split(/\r?\n/)];
+  const left = text.length - LOCAL_INSTRUCTIONS_MAX_CHARS;
+  if (left > 0) lines.push(`... (+${left} more characters: read the rest in that file)`);
+  return lines;
 }
 
 // The section's lines, cut to maxLines with a marker saying how many were left out.
@@ -202,11 +225,12 @@ lib.main('session-start', input => {
   const workflow = workflowLine(cwd);
   if (workflow) lines.push(workflow);
   // the task index sits under the repo top (scripts/tasks.mjs), whatever folder the session was launched in
-  const projectRoot = top ? projectFolderRoot(top, commonDir) : cwd;
+  const projectRoot = top ? topHolding(path.join('.agents', 'project'), top, commonDir) : cwd;
   const resumeLine = resumeTaskLine(projectRoot);
   if (resumeLine) lines.push(resumeLine);
   const memoryLine = projectMemoryLine(projectRoot);
   if (memoryLine) lines.push(memoryLine);
+  lines.push(...localInstructionLines(top, commonDir, cwd));
 
   if (top) {
     // what is already uncommitted in this repo now, so the Stop hook only blocks for changes made later; one file per

@@ -39,6 +39,8 @@ const TOML_GUARD_SWITCH_ENTRY = /^[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)+$/;
 const SWITCH_SETTINGS_FOLDER = /^(?!\/)(?![A-Za-z]:)(?!.*(^|\/)\.\.?(\/|$))(?!.*\/$)[^\\]+$/;
 // searchPathsField (optional, true or false): this client's Grep and Glob search the folders their paths field names
 // instead of the working directory (Copilot); without it pre-read.js checks the working directory as well
+// showLocalInstructions (optional, true or false): this client does not read the project's localInstructionFile itself,
+// so session-start.js prints it
 // readOnlyModes (optional): permission modes (the hook input's permission_mode) in which pre-edit-write refuses every
 // edit outside the client's own config dir and temp folder (Claude Code's plan mode, whose dialogs are all approved)
 const READ_ONLY_MODE_ENTRY = /^[A-Za-z]+$/;
@@ -168,6 +170,7 @@ function invalidInnerFields(client) {
     });
   }
   if (client.searchPathsField !== undefined && typeof client.searchPathsField !== 'boolean') invalid.push('searchPathsField');
+  if (client.showLocalInstructions !== undefined && typeof client.showLocalInstructions !== 'boolean') invalid.push('showLocalInstructions');
   if (client.quickSweepInPreBash !== undefined && typeof client.quickSweepInPreBash !== 'boolean') invalid.push('quickSweepInPreBash');
   if (client.agentWaitLoopForms !== undefined && !Array.isArray(client.agentWaitLoopForms)) invalid.push('agentWaitLoopForms');
   if (Array.isArray(client.agentWaitLoopForms)) {
