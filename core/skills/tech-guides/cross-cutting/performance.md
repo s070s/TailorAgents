@@ -1,6 +1,6 @@
 # Performance
 
-Applies to: tech-neutral; rules name the tech where they are specific (.NET 8+, EF Core, Python 3.13, browsers, HTTP caching per RFC 9111). Related: [concurrency](concurrency.md), [reliability and observability](reliability-observability.md), [testing](testing.md), [SQL](../databases/sql.md), [Entity Framework Core](../databases/ef-core.md), [architecture and APIs](architecture-api.md)
+Applies to: tech-neutral; rules name the tech where they are specific (.NET 8+, EF Core, Python 3.13, profilers also 3.15, browsers, HTTP caching per RFC 9111). Related: [concurrency](concurrency.md), [reliability and observability](reliability-observability.md), [testing](testing.md), [SQL](../databases/sql.md), [Entity Framework Core](../databases/ef-core.md), [architecture and APIs](architecture-api.md)
 
 ## Correctness
 - Measure before changing and again after, with the same input, build and environment; an unmeasured "optimization" can be slower or change nothing. [hyperfine][hyperfine]
@@ -18,7 +18,7 @@ Applies to: tech-neutral; rules name the tech where they are specific (.NET 8+, 
 
 ## Performance
 - Profile to find the hot spot before optimizing; use call counts to find avoidable calls, internal time for hot loops, cumulative time for algorithm-level problems. [Python profilers][python-profilers]
-- Know the profiler's own cost: Python's pure-Python `profile` adds significant overhead, the C-based `cProfile` has reasonable overhead; deterministic profilers distort functions called very many times. [Python profilers][python-profilers]
+- Know the profiler's own cost: deterministic profilers distort functions called very many times; the C-based `cProfile` (from Python 3.15 an alias of `profiling.tracing`) has reasonable overhead, pure-Python `profile` significant overhead (deprecated in 3.15, will be removed in 3.17). From 3.15 `profiling.sampling` samples from outside with almost no overhead. [Python profilers][python-profilers], [profiling.sampling](https://docs.python.org/3/library/profiling.sampling.html)
 - In a browser flame chart, wider bars took longer and stacked events were caused by the one above; start with long tasks on the main thread. [Chrome DevTools][chrome-devtools]
 - Profile browser pages under CPU throttling when target devices are slower than the development machine. [Chrome DevTools][chrome-devtools]
 - N+1, projection, pagination, indexes, split queries, tracking and streaming: [EF Core](../databases/ef-core.md) and [SQL](../databases/sql.md).
@@ -73,7 +73,7 @@ Applies to: tech-neutral; rules name the tech where they are specific (.NET 8+, 
 
 ## Verify
 - Benchmarks: BenchmarkDotNet (.NET), `timeit` (Python), `hyperfine` (command line); keep the harness output with the change. [hyperfine][hyperfine]
-- Profilers: `python -m cProfile`, Chrome DevTools Performance panel, the runtime's own sampler; capture before and after.
+- Profilers: `python -m cProfile` (from 3.15 also `python -m profiling.sampling run <script>`), Chrome DevTools Performance panel, the runtime's own sampler; capture before and after.
 - Query checks: log executed SQL and read the plan for every changed query. [EF Core efficient querying][ef-core-efficient-querying]
 - Cache checks: a test that writes, reads and asserts the new value, plus one with differing `Vary` inputs. [RFC 9111][rfc-9111-section-2-4-1]
 - Async checks: Python `asyncio.run(main(), debug=True)` logs callbacks slower than 100 ms. [asyncio development](https://docs.python.org/3/library/asyncio-dev.html)

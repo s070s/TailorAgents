@@ -198,4 +198,9 @@ describeEachClient(ALL_CLIENTS, target => {
     for (const header of ['ETag', 'Date', 'Content-Location', 'Vary', 'Cache-Control', 'Expires']) assert.ok(notModified.includes(`\`${header}\``), header);
     assert.doesNotMatch(readGuide(path.join('cross-cutting', 'reliability-observability.md')), /-00:00/, 'the offsets are explained in architecture-api.md only');
   });
+
+  test('tech-guides: performance.md names the Python profilers of 3.15 and until when the old ones stay', () => {
+    const rule = readGuide(path.join('cross-cutting', 'performance.md')).split('\n').find(line => line.startsWith("- Know the profiler's own cost"));
+    for (const name of ['3.15', '3.17', 'profiling.tracing', 'profiling.sampling']) assert.ok(rule.includes(name), name);
+  });
 });
