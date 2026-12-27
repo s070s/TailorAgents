@@ -19,6 +19,7 @@ describeEachClient(ALL_CLIENTS, target => {
   const MISSING_PARENT = 999991;
   const DEAD_LEADER = 50;
   const MSYS_INIT = 1;
+  const WINDOWS_SERVICE = 999100;
   const STOP_WAIT_MS = 3000;
   const GIT_TOOLS = 'C:\\Program Files\\Git\\usr\\bin';
   const GIT_LAUNCHER = 'C:\\Program Files\\Git\\bin\\bash.exe';
@@ -68,12 +69,13 @@ describeEachClient(ALL_CLIENTS, target => {
   }
 
   // procs: Windows processes; msysRows: [gitBashPid, windowsPid, parentPid, sessionPid, ignoredSignalsHex?];
-  // secondProcs: the list 10 s later (default: the same); listening: [pid, port] pairs
+  // secondProcs: the list 10 s later (default: the same); listening: [pid, port] pairs, next to Windows' own port 135,
+  // which a real list always holds
   function writeState(procs, { msysRows = [], secondProcs = procs, listening = [] } = {}) {
     fs.writeFileSync(stateFile, JSON.stringify({ procs }));
     fs.writeFileSync(secondStateFile, JSON.stringify({ procs: secondProcs }));
     fs.writeFileSync(msysFile, msysRows.map(row => row.join(' ')).join('\n'));
-    fs.writeFileSync(netstatFile, listening.map(([pid, port]) => `  TCP    127.0.0.1:${port}    0.0.0.0:0    LISTENING    ${pid}`).join('\n'));
+    fs.writeFileSync(netstatFile, [[WINDOWS_SERVICE, 135], ...listening].map(([pid, port]) => `  TCP    127.0.0.1:${port}    0.0.0.0:0    LISTENING    ${pid}`).join('\n'));
   }
 
   function processInfo(id, parentId, name, ageMs, extra = {}) {
@@ -332,6 +334,19 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.deepEqual(wouldStop(result.stdout), [502, 501, 511, 510]);
   });
 
+  testIf(hasOpenSessionForms)('open sessions: without a list of the ports in use an idle job is ASK, since it may be a dev server', () => {
+    writeState([clientProcess(), shellJob(999571, 3 * HOUR_MS), processInfo(999572, 999571, 'node.exe', 3 * HOUR_MS - 1000, { p: NODE, c: 'node dev.js' })]);
+    assert.deepEqual(listedIds(runScript([]).stdout, 'STOP'), [999571, 999572], 'with a list that does not name it');
+    for (const unusable of ['', '\nActive Connections\n\n  Proto  Local Address  Foreign Address  State  PID\n', 'The requested operation requires elevation.\n']) {
+      fs.writeFileSync(netstatFile, unusable);
+      const result = runScript(['--stop', '999571,999572']);
+      assert.equal(result.status, 0, result.stderr);
+      assert.deepEqual(listedIds(result.stdout, 'ASK'), [999571], JSON.stringify(unusable));
+      assert.match(linesOf(result.stdout, 'ASK')[0], /ports unknown/);
+      assert.deepEqual(wouldStop(result.stdout), []);
+    }
+  });
+
   testIf(hasOpenSessionForms)('open sessions: a job that waits inside a script, follows a file or holds a nested session is ASK, though idle', () => {
     const age = 3 * HOUR_MS;
     const PWSH = 'C:\\Program Files\\PowerShell\\7\\pwsh.exe';
@@ -408,6 +423,12 @@ describeEachClient(ALL_CLIENTS, target => {
     const result = runScript([]);
     assert.equal(result.status, 0, result.stderr);
     assert.deepEqual([...listedIds(result.stdout, 'STOP'), ...listedIds(result.stdout, 'ASK')], []);
+    assert.match(result.stdout, /^open sessions not checked: /m);
+  });
+
+  testIf(hasOpenSessionForms)('open sessions: a client with shellToolForms does not say that they were not checked', () => {
+    writeState([clientProcess()]);
+    assert.doesNotMatch(runScript([]).stdout, /not checked/);
   });
 
   testIf(hasOpenSessionForms)('orphans: a shell-tool job whose session process is gone is STOP with its children', () => {

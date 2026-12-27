@@ -18,8 +18,9 @@
 // ASK: any other orphan of a kind agents start (node, python, dotnet build servers, Godot, PowerShell, test browsers
 // of unknown owner, jobs started with nohup or &), and an old background job of an open session that is busy, listens
 // on a port, waits (a loop, a sleep below it), follows a file (tail -f), holds a session of this client (it may wait for
-// an answer) or a heavy.mjs job (it may wait in line for a slot); and any of the STOP kinds with a program below it that
-// is no Git tool, shell, agent-kind program, test browser or console helper (an editor the user may have unsaved work in).
+// an answer) or a heavy.mjs job (it may wait in line for a slot), or whose CPU use or ports could not be read; and any
+// of the STOP kinds with a program below it that is no Git tool, shell, agent-kind program, test browser or console
+// helper (an editor the user may have unsaved work in).
 // Everything is ASK when Git Bash's process table could not be read: without it a program a live Git Bash started looks
 // parentless.
 // Never listed: Windows' own programs, the user's apps, terminals, the helpers of an open session (MCP servers), young
@@ -118,6 +119,9 @@ function buildContext(processes) {
 
 const clientForms = (lib.client.shellToolForms || []).map(text => new RegExp(text, 'i'));
 const clientNames = new Set((lib.client.clientProcessNames || []).map(name => name.toLowerCase()));
+
+// without both, a background job of an open session cannot be told from any other program
+const knowsOpenSessions = clientForms.length > 0 && clientNames.size > 0;
 
 const tableUnreadable = context => Boolean(context.msysTable && context.msysTable.unreadable);
 
@@ -248,7 +252,7 @@ function orphanItems(context, claimedIds) {
 
 // The shell-tool processes of live client processes that are old enough to be judged.
 function openSessionRoots(context, minAgeMs) {
-  if (clientForms.length === 0 || clientNames.size === 0) return [];
+  if (!knowsOpenSessions) return [];
   return context.candidates.filter(processInfo => {
     const parent = context.byId.get(processInfo.pp);
     const underLiveClient = Boolean(parent) && clientNames.has(lowerName(parent)) && !scan.windowsParentGone(processInfo, context.byId);
@@ -284,11 +288,17 @@ function sampleActivity(members, firstIds, secondProcesses) {
   return { cpuMs, startedProcess };
 }
 
-// PID -> the TCP ports it listens on.
+// The text of `netstat -ano`, '' when it could not run, ended with an error or ran out of time (its list may be cut short).
+function readNetstat() {
+  if (process.env.AGENT_SWEEP_NETSTAT_FILE) return fs.readFileSync(process.env.AGENT_SWEEP_NETSTAT_FILE, 'utf8');
+  if (process.platform !== 'win32') return '';
+  const result = spawnSync('netstat', ['-ano'], { encoding: 'utf8', timeout: scan.QUERY_TIMEOUT_MS });
+  return result.status === 0 ? result.stdout : '';
+}
+
+// PID -> the TCP ports it listens on; null when no list could be read (Windows itself always listens on some port).
 function readListeningPorts() {
-  let text = '';
-  if (process.env.AGENT_SWEEP_NETSTAT_FILE) text = fs.readFileSync(process.env.AGENT_SWEEP_NETSTAT_FILE, 'utf8');
-  else if (process.platform === 'win32') text = spawnSync('netstat', ['-ano'], { encoding: 'utf8', timeout: scan.QUERY_TIMEOUT_MS }).stdout || '';
+  const text = readNetstat();
   const ports = new Map();
   for (const line of text.split(/\r?\n/)) {
     const match = line.match(LISTENING_SOCKET);
@@ -297,7 +307,7 @@ function readListeningPorts() {
     if (!ports.has(pid)) ports.set(pid, new Set());
     ports.get(pid).add(Number(match[1]));
   }
-  return ports;
+  return ports.size > 0 ? ports : null;
 }
 
 function ageText(processInfo) {
@@ -307,10 +317,11 @@ function ageText(processInfo) {
 // 'STOP' with its reason when the job is provably idle, else 'ASK' with what it still does.
 function judgeOpenSessionJob([root, ...below], activity, listeningPorts, context) {
   const members = [root, ...below];
-  const ports = [...new Set(members.flatMap(member => [...(listeningPorts.get(member.i) || [])]))].sort((left, right) => left - right);
+  const ports = [...new Set(members.flatMap(member => [...(listeningPorts?.get(member.i) || [])]))].sort((left, right) => left - right);
   const stillDoes = [];
   if (!activity) stillDoes.push('CPU use unknown');
   else if (activity.cpuMs > IDLE_CPU_MS || activity.startedProcess) stillDoes.push(`still working (${activity.cpuMs} ms CPU in ${SAMPLE_MS / 1000} s)`);
+  if (!listeningPorts) stillDoes.push('ports unknown');
   if (ports.length > 0) stillDoes.push(`listens on port ${ports.join(', ')}`);
   if (members.some(member => scan.isWaitLoopShell(member) || FOLLOW_PATTERN.test(String(member.c || '')))) stillDoes.push('wait or monitor loop');
   if (members.some(member => lowerName(member) === SLEEP_NAME)) stillDoes.push('waits in a sleep');
@@ -458,6 +469,7 @@ function main() {
   const claimedIds = new Set();
   const items = [...orphanItems(context, claimedIds), ...openSessionItems(context, processes, options.minAgeMs, claimedIds)];
   if (tableUnreadable(context)) console.log(`note: ${TABLE_UNREADABLE}: no line is a sure leftover, run it again for a full answer`);
+  if (!knowsOpenSessions) console.log("open sessions not checked: this client's client.json does not record how its shell tool starts a command, so an old background job of an open session is not in this list");
   printItems(items);
   console.log(`sure: ${membersOf(items, 'STOP').length}  unsure: ${items.filter(item => item.verdict === 'ASK').length}`);
   if (options.stopSureIds.length === 0 && options.stopIds.length === 0) {
