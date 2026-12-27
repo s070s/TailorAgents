@@ -234,8 +234,10 @@ function matchNeighbourLineEndings(root, filePath) {
 
 
 // Findings (a lint step's leftovers, PSScriptAnalyzer's report) are sent once per session: the same finding of the same
-// file is not sent again after the next edit. The state is one file per session in the client's temp folder; a finding
-// is known by its text without line numbers, so an edit that only moves it does not bring it back.
+// file is not sent again after the next edit. The state is one file per session in the client's temp folder: per edited
+// file and finding text without line numbers (an edit that only moves a finding does not bring it back) how many the
+// last run found and the lines of those that were shown. More of them than last time are new ones, and the ones only
+// counted in "(+n more)" are sent once a shown one is gone.
 function seenFilePath(sessionId) {
   const startFile = lib.startFilePath(sessionId);
   return startFile ? startFile.replace(/\.start$/, '.post-edit.json') : null;
@@ -255,22 +257,46 @@ function findingKey(finding) {
   return `${finding.label}|${withoutPlace.trim()}`;
 }
 
-// The findings not sent before in this session for the file; the state then holds this edit's findings of the file.
+// What the last run left in the state for one file: finding key -> { count, shown }.
+function lastFindings(seen, filePath) {
+  const entries = seen[filePath] && typeof seen[filePath] === 'object' ? Object.entries(seen[filePath]) : [];
+  return new Map(entries.filter(([, last]) => last && Number.isInteger(last.count) && Array.isArray(last.shown)));
+}
+
+// The findings to send now, the first MAX_REPORT_LINES of which are shown; the state then holds this edit's findings of
+// the file.
 function takeNewFindings(sessionId, filePath, findings) {
   const seenFile = seenFilePath(sessionId);
   if (!seenFile) return findings;
   // most edits have no findings and no state: nothing to read or write
   if (findings.length === 0 && !fs.existsSync(seenFile)) return findings;
   const seen = readSeenFindings(seenFile);
-  const known = new Set(Array.isArray(seen[filePath]) ? seen[filePath] : []);
-  const fresh = findings.filter(finding => !known.has(findingKey(finding)));
+  const lastByKey = lastFindings(seen, filePath);
+  const byKey = Map.groupBy(findings, findingKey);
+  const isShownOneGone = [...lastByKey].some(([key, last]) => last.shown.length > 0 && (byKey.get(key) || []).length < last.count);
+  const fresh = new Set();
+  const state = new Map();
+  for (const [key, group] of byKey) {
+    const last = lastByKey.get(key) || { count: 0, shown: [] };
+    const onlyCounted = Math.min(last.count - last.shown.length, group.length);
+    const stillOnlyCounted = isShownOneGone ? 0 : onlyCounted;
+    const freshCount = Math.max(0, group.length - last.count) + onlyCounted - stillOnlyCounted;
+    // of findings with the same text the ones at a place shown before are the old ones, else the later ones are new
+    const isAtShownPlace = finding => last.shown.includes(finding.line);
+    const ordered = [...group.filter(isAtShownPlace), ...group.filter(finding => !isAtShownPlace(finding))];
+    const oldCount = group.length - freshCount;
+    for (const finding of ordered.slice(oldCount)) fresh.add(finding);
+    state.set(key, { count: group.length, shown: ordered.slice(0, oldCount - stillOnlyCounted).map(finding => finding.line) });
+  }
+  const freshInOrder = findings.filter(finding => fresh.has(finding));
+  for (const finding of freshInOrder.slice(0, MAX_REPORT_LINES)) state.get(findingKey(finding)).shown.push(finding.line);
   try {
     lib.ensureTempDir();
-    lib.writeFileAtomic(seenFile, JSON.stringify({ ...seen, [filePath]: findings.map(findingKey) }));
+    lib.writeFileAtomic(seenFile, JSON.stringify({ ...seen, [filePath]: Object.fromEntries(state) }));
   } catch {
     // the findings are sent again next time
   }
-  return fresh;
+  return freshInOrder;
 }
 
 // A run that ended at its timeout (or had no time left): the tool did not check the file.

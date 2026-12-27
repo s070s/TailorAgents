@@ -319,6 +319,47 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.doesNotMatch(third, /finding number/);
   });
 
+  // Edits src/a.js once per list of eslint findings (the same session); returns the note after each edit, split into its lines.
+  function notesAfterEdits(sessionId, findingLists) {
+    const project = projectWithFakeTools({ 'eslint.config.js': 'module.exports = [];\n', 'src/a.js': 'a\n' }, {});
+    const binFolder = path.join(project.repo, 'node_modules', '.bin');
+    fs.mkdirSync(binFolder, { recursive: true });
+    return findingLists.map(output => {
+      writeFakeTool(binFolder, 'eslint', { output, exitCode: output.length > 0 ? 1 : 0 });
+      const result = project.edit('src/a.js', sessionId);
+      assert.equal(result.status, 0, result.stderr);
+      const note = contextOf(result);
+      return note === '' ? [] : note.split('\n').slice(1);
+    });
+  }
+
+  test('post-edit-write sends a new finding whose text equals one already sent, and no old one again', () => {
+    const anyAt = line => `${line}:1 error Unexpected any no-explicit-any`;
+    const notes = notesAfterEdits('equal-findings', [
+      [anyAt(1)],
+      [anyAt(1), anyAt(5), anyAt(9)],
+      [anyAt(1), anyAt(5), anyAt(9)],
+      [anyAt(2), anyAt(6)],
+      [anyAt(2), anyAt(4), anyAt(6)],
+    ]);
+    assert.deepEqual(notes[0], [anyAt(1)]);
+    assert.deepEqual(notes[1], [anyAt(5), anyAt(9), '(1 earlier findings unchanged)']);
+    assert.deepEqual(notes[2], []);
+    assert.deepEqual(notes[3], [], 'fewer of them, moved: nothing new');
+    assert.deepEqual(notes[4], [anyAt(4), '(2 earlier findings unchanged)'], 'one fixed and one added later counts as new');
+  });
+
+  test('post-edit-write sends the findings it only counted as (+n more) once one of the shown ones is gone', () => {
+    const findings = Array.from({ length: 45 }, (unused, index) => `${index + 1}:1 error finding number ${index}`);
+    const notes = notesAfterEdits('counted-findings', [findings, findings, findings.slice(1), findings.slice(1), findings.slice(40), findings.slice(40)]);
+    assert.deepEqual(notes[0], [...findings.slice(0, 20), '(+25 more)']);
+    assert.deepEqual(notes[1], [], 'the same findings again: nothing');
+    assert.deepEqual(notes[2], [...findings.slice(20, 40), '(+5 more)', '(19 earlier findings unchanged)']);
+    assert.deepEqual(notes[3], []);
+    assert.deepEqual(notes[4], findings.slice(40));
+    assert.deepEqual(notes[5], []);
+  });
+
   test('post-edit-write sends the findings of a lint step that exits 1 as context; a formatter that fails, or a lint step that crashes, exits 2', () => {
     const lintFiles = { 'eslint.config.js': 'module.exports = [];\n', 'src/a.js': 'a\n' };
     const project = projectWithFakeTools(lintFiles, {});
