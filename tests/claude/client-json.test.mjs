@@ -49,6 +49,16 @@ test('the shell launch and stop texts still count', () => {
   assert.deepEqual(idsIn(FINISHED, 'Successfully stopped task: bash123'), ['bash123']);
 });
 
+// The texts Claude Code 2.1.358 holds side by side for a command that goes to the background after its start.
+test('every text for a foreground command moved to the background names its id as launched', () => {
+  for (const text of ['Command was moved to the background (ID: bm588w1ik) after running for 180s. Output is being written to: x.output.',
+    'Command did not complete within its 120s timeout and was moved to the background (ID: bm588w1ik). Output is being written to: x.output.',
+    'Command was manually backgrounded by user with ID: bm588w1ik. Output is being written to: x.output.']) {
+    assert.deepEqual(idsIn(LAUNCHED, text), ['bm588w1ik'], text);
+  }
+  assert.deepEqual(idsIn(LAUNCHED, 'Command did not complete within its 120s timeout.\nIt was moved to the background.'), []);
+});
+
 test('the three agent files are installed guard files, like settings.json', () => {
   for (const name of ['settings.json', 'agents/implementer.md', 'agents/reviewer.md', 'agents/searcher.md']) {
     assert.ok(CLIENT.guardFiles.includes(name), name);

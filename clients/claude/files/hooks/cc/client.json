@@ -18,7 +18,8 @@
   "backgroundTasks": {
     "launched": [
       "Command running in background with ID: ([A-Za-z0-9_-]+)",
-      "Command was moved to the background \\(ID: ([A-Za-z0-9_-]+)\\)",
+      "Command (?:did not complete within its [^\\n]{1,40} timeout and )?was moved to the background \\(ID: ([A-Za-z0-9_-]+)\\)",
+      "Command was manually backgrounded by user with ID: ([A-Za-z0-9_-]+)",
       "Async agent launched successfully[\\s\\S]{0,400}?agentId: ([A-Za-z0-9_-]+)",
       "Workflow launched in background\\. Task ID: ([A-Za-z0-9_-]+)",
       "Monitor started \\(task ([A-Za-z0-9_-]+)"
