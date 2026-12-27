@@ -871,6 +871,18 @@ describeEachClient(ALL_CLIENTS, target => {
       ['WT=../cache-there; cd "$WT" && true', /names \.\.\/cache-there, in another|only the shell knows/],
       ['cd "$NOT_SET_ANYWHERE" ; true', /only the shell knows which folder \$NOT_SET_ANYWHERE is/],
       ['cd "$(pwd)" && true', /only the shell knows which folder \$\(pwd\) is/],
+      ['cd -- ../cache-there && true', /works in \.\.\/cache-there, outside/],
+      ['out=$(cd ../cache-there && cat a.txt) && echo "$out"', /works in \.\.\/cache-there, outside/],
+      ['T="$(echo ")"; cat "$(echo ../cache-there/a.txt)")"; true', /names \.\.\/cache-there\/a\.txt, in another/],
+      ['T=`cat ../cache-there/a.txt`; true', /names \.\.\/cache-there\/a\.txt, in another/],
+      ["# the worktree's tests\ncd ../cache-there && true", /works in \.\.\/cache-there, outside/],
+      ["cat <<'EOF'\nit's text\nEOF\ncd ../cache-there && true", /cannot tell where a quote or \$\( of the command ends/],
+      ['eval "cd ../cache-there && true"', /works in \.\.\/cache-there, outside/],
+      ['echo make -C../cache-there test', /works in \.\.\/cache-there, outside/],
+      // Git Bash turns a single /c into a drive; a backslash is a path separator there and in PowerShell
+      ['true || cmd //c "cd /d ../cache-there && npm test"', /works in \.\.\/cache-there, outside/],
+      ['true || cmd //c "cd /d ..\\cache-there && npm test"', /works in \.\.\\cache-there, outside/],
+      ['true || pwsh -c "cd ..\\cache-there; npm test"', /works in \.\.\\cache-there, outside/],
     ]) {
       const result = run(command);
       assert.equal(result.status, 0, command + result.stdout + result.stderr);
@@ -904,6 +916,8 @@ describeEachClient(ALL_CLIENTS, target => {
       `git -C sub status; grep -C 3 one a.txt; ${counting}`,
       `bash '${verdict}' cat a.txt; ${counting}`,
       `echo 'cd ../cache-own-config' https://example.com/x; ${counting}`,
+      `out=$(cd sub && cat b.txt) && cat a.txt; ${counting}`,
+      `# it's cd ../cache-own-config\ncat a.txt; echo '#' "\`cat sub/b.txt\`"; ${counting}`,
     ];
     for (const [index, command] of commands.entries()) {
       for (let round = 0; round < 2; round++) {

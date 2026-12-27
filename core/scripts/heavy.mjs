@@ -68,8 +68,11 @@ const FOLDER_OPTIONS = new Set(['-C', '--prefix', '--cwd', '--dir', '--directory
 // words before a command that leave it the command of its line (NAME=value words too)
 const SHELL_KEYWORDS = new Set(['{', '!', 'if', 'then', 'elif', 'else', 'while', 'until', 'do', 'time']);
 const ASSIGNMENT_WORD = /^[A-Za-z_]\w*=/;
-// bash -c, bash -lc, pwsh -Command, cmd /c: the next word is a command line of its own
-const SHELL_COMMAND_OPTION = /^(?:-\w*c|-command|\/c)$/i;
+// bash -c, bash -lc, pwsh -Command, cmd /c (//c in Git Bash): the next word is a command line of its own
+const SHELL_COMMAND_OPTION = /^(?:-\w*c|-command|\/{1,2}c)$/i;
+// the ones whose command line keeps a backslash as a path separator, as pwsh -c does
+const WINDOWS_COMMAND_OPTION = /^(?:-command|\/{1,2}c)$/i;
+const POWERSHELL_PROGRAM = /(?:^|[\\/])(?:pwsh|powershell)(?:\.exe)?$/i;
 // this client's skills folder, for one client not in its config dir
 const SKILLS_DIR = '{{agents:skills-dir}}';
 // spawnSync stops a child whose output passes 1 MB: the file list of a big repo needs more
@@ -877,25 +880,38 @@ function gitOutput(args, options) {
   return gitRun(args, options).output;
 }
 
-// The words of a command line without their quotes, and the operators between them ({ operator: true }). $(...) stays
-// part of its word.
-function shellTokens(command, usePwsh) {
+// Reads a command line from `start`: { tokens, end, unclosed }. The tokens are the words without their quotes and the
+// operators between them ({ operator: true }); comments are left out. $(...) and `...` stay part of their word, which
+// also holds the tokens inside each of them (substitutions); such an inner line ends at `closing`. unclosed: the line
+// ended inside a quote or a substitution, so it was not read as the shell reads it (a here-document with an apostrophe).
+function shellTokens(command, usePwsh, start = 0, closing = '') {
   const escape = usePwsh ? '`' : '\\';
   const tokens = [];
   let word = null;
+  let substitutions = [];
   let quote = '';
+  let depth = 0;
+  let unclosed = false;
   const endWord = () => {
-    if (word !== null) tokens.push({ text: word });
+    if (word !== null) tokens.push({ text: word, substitutions });
     word = null;
+    substitutions = [];
   };
-  for (let at = 0; at < command.length; at++) {
+  for (let at = start; at < command.length; at++) {
     const character = command[at];
+    if (character === closing && (closing === '`' || (!quote && depth === 0))) {
+      endWord();
+      return { tokens, end: at, unclosed };
+    }
     // inside double quotes bash keeps a backslash before any other character
     const escapes = character === escape && quote !== "'" && (!quote || usePwsh || /[$`"\\\n]/.test(command[at + 1] ?? ''));
-    if (quote !== "'" && command.startsWith('$(', at)) {
-      const end = substitutionEnd(command, at + 1);
-      word = (word ?? '') + command.slice(at, end);
-      at = end - 1;
+    const isDollar = command.startsWith('$(', at);
+    if (quote !== "'" && (isDollar || (character === '`' && !usePwsh))) {
+      const inner = shellTokens(command, usePwsh, at + (isDollar ? 2 : 1), isDollar ? ')' : '`');
+      word = (word ?? '') + command.slice(at, inner.end + 1);
+      substitutions.push(inner.tokens);
+      unclosed ||= inner.unclosed;
+      at = inner.end;
     } else if (escapes) {
       at++;
       // an escaped line end only continues the line
@@ -907,7 +923,13 @@ function shellTokens(command, usePwsh) {
     } else if (character === '"' || character === "'") {
       quote = character;
       word ??= '';
+    } else if (character === '#' && word === null) {
+      // up to the line end, which still ends the command before the comment
+      const lineEnd = command.indexOf('\n', at);
+      at = (lineEnd === -1 ? command.length : lineEnd) - 1;
     } else if (/[\n;&|()<>]/.test(character)) {
+      if (character === '(') depth++;
+      if (character === ')') depth--;
       endWord();
       tokens.push({ text: character, operator: true });
     } else if (/\s/.test(character)) {
@@ -917,18 +939,7 @@ function shellTokens(command, usePwsh) {
     }
   }
   endWord();
-  return tokens;
-}
-
-// The index after the bracket that closes the one at `start`.
-function substitutionEnd(command, start) {
-  let depth = 0;
-  for (let at = start; at < command.length; at++) {
-    if (command[at] === '(') depth++;
-    if (command[at] === ')') depth--;
-    if (depth === 0) return at + 1;
-  }
-  return command.length;
+  return { tokens, end: command.length, unclosed: unclosed || quote !== '' || closing !== '' };
 }
 
 // The absolute path a word names in the folder, or null when only the shell knows it: a command substitution, or a
@@ -992,12 +1003,23 @@ function workFolder(word, folder, command, toplevel) {
 // the hash does not cover, or names a path in another checkout. The client's own scripts may be named. Read word by
 // word as a shell would, for the forms an agent writes; it is no full shell parser.
 function otherFolderReason(command, usePwsh, toplevel, startFolder) {
-  const tokens = shellTokens(command, usePwsh);
+  const { tokens, unclosed } = shellTokens(command, usePwsh);
+  if (unclosed) return 'heavy.mjs cannot tell where a quote or $( of the command ends';
+  return otherFolderInTokens(tokens, command, usePwsh, toplevel, startFolder);
+}
+
+// The same for the tokens of the command, or of a $(...) in it, whose cd leaves the folder of the command as it is.
+function otherFolderInTokens(tokens, command, usePwsh, toplevel, startFolder) {
   const outerFolders = [];
   const pushedFolders = [];
   let folder = startFolder;
   let atCommandStart = true;
-  for (const [index, { text, operator }] of tokens.entries()) {
+  let program = '';
+  for (const [index, { text, operator, substitutions = [] }] of tokens.entries()) {
+    for (const inner of substitutions) {
+      const reason = otherFolderInTokens(inner, command, usePwsh, toplevel, folder);
+      if (reason) return reason;
+    }
     if (operator) {
       // a ( ... ) subshell gives the folder back
       if (text === '(') outerFolders.push(folder);
@@ -1007,6 +1029,7 @@ function otherFolderReason(command, usePwsh, toplevel, startFolder) {
     }
     const commandName = atCommandStart ? text.toLowerCase() : '';
     atCommandStart = atCommandStart && (SHELL_KEYWORDS.has(text) || ASSIGNMENT_WORD.test(text));
+    if (commandName && !atCommandStart) program = commandName;
     const nextWord = tokens[index + 1]?.operator ? undefined : tokens[index + 1]?.text;
     if (CHANGE_FOLDER_COMMANDS.has(commandName)) {
       const changed = workFolder(folderOperand(tokens, index + 1), folder, command, toplevel);
@@ -1016,11 +1039,13 @@ function otherFolderReason(command, usePwsh, toplevel, startFolder) {
       continue;
     }
     if (RETURN_FOLDER_COMMANDS.has(commandName)) folder = pushedFolders.pop() ?? folder;
-    if (SHELL_COMMAND_OPTION.test(text) && /\s/.test(nextWord ?? '')) {
-      const reason = otherFolderReason(nextWord, usePwsh, toplevel, folder);
+    if ((SHELL_COMMAND_OPTION.test(text) || commandName === 'eval') && /\s/.test(nextWord ?? '')) {
+      const keepsBackslash = WINDOWS_COMMAND_OPTION.test(text) || POWERSHELL_PROGRAM.test(program);
+      const reason = otherFolderReason(nextWord, keepsBackslash, toplevel, folder);
       if (reason) return reason;
     }
-    const [, name, value] = text.match(/^((?:--?)?[\w-]+)=(.*)$/s) ?? [null, text, null];
+    // --prefix=<folder>, NAME=<path>, make -C<folder>
+    const [, name, value] = text.match(/^((?:--?)?[\w-]+)=(.*)$/s) ?? text.match(/^(-C)([.~/\\$].*)$/s) ?? [null, text, null];
     const folderWord = FOLDER_OPTIONS.has(name) ? value ?? nextWord : undefined;
     const worked = folderWord === undefined ? {} : workFolder(folderWord, folder, command, toplevel);
     if (worked.reason) return worked.reason;
@@ -1033,11 +1058,11 @@ function otherFolderReason(command, usePwsh, toplevel, startFolder) {
   return null;
 }
 
-// The folder a cd or its like changes to: its first word that is no option (-Path) and not cmd's /d; ~ without one.
+// The folder a cd or its like changes to: its first word that is no option (-Path, --) and not cmd's /d; ~ without one.
 function folderOperand(tokens, start) {
   const end = tokens.findIndex((token, index) => index >= start && token.operator);
   const words = tokens.slice(start, end === -1 ? undefined : end).map(token => token.text);
-  return words.find((word, index) => !/^-\w/.test(word) && !(word.toLowerCase() === '/d' && index < words.length - 1)) ?? '~';
+  return words.find((word, index) => !/^-(?:-$|\w)/.test(word) && !(word.toLowerCase() === '/d' && index < words.length - 1)) ?? '~';
 }
 
 // What a cached result is filed under, or why the cache is off for this run: the tree hash only describes the files
