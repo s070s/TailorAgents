@@ -303,6 +303,22 @@ test('after a run that installed a program the first closing step is a new termi
   assert.deepEqual(closingSteps(false), ['--- steps only you can do (claude)', '- sign in to claude', '--- steps only you can do (copilot)', '- sign in to copilot']);
 });
 
+test('the Codex step for a new terminal is left out when the run has the general one; a folder missing from the PATH stays a step', { skip: noPwsh }, () => {
+  const result = runInstallFunctions(newHome(scratchRoot, 'codex-path-step'), [
+    `. ${quotePwsh(path.join(REPO_DIR, 'clients', 'codex', 'install.ps1'))}`,
+    // any folder of this PC's user PATH stands in for winget's package folder (only read)
+    "$onPath = @([Environment]::GetEnvironmentVariable('Path', 'User') -split ';' | Where-Object { $_ })[0]",
+    "foreach ($ProgramChanged in $true, $false) { foreach ($folder in $onPath, 'C:\\not\\on\\path') { $ManualSteps.Clear(); Add-CodexPathStep $folder; \"changed=$ProgramChanged \" + ($ManualSteps -join '|') } }",
+  ]);
+  assert.equal(result.status, 0, result.output);
+  const steps = result.output.split(/\r?\n/).filter(line => line.startsWith('changed='));
+  assert.equal(steps.length, 4, result.output);
+  assert.equal(steps[0], 'changed=True ');
+  assert.match(steps[1], /^changed=True add C:\\not\\on\\path to your user PATH/);
+  assert.match(steps[2], /^changed=False open a new terminal for `codex`/);
+  assert.match(steps[3], /^changed=False add C:\\not\\on\\path to your user PATH/);
+});
+
 // A root spelled differently from the file paths (8.3 short names do the same) must not shift the relative paths.
 test('the tree copy puts files at their relative paths when the tree root is spelled with a .., forward slashes and a trailing separator', { skip: noPwsh }, () => {
   const layout = newHome(scratchRoot, 'tree-root-spelling');

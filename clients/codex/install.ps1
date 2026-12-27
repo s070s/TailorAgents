@@ -361,12 +361,13 @@ function Install-CodexApp {
 }
 
 # winget adds its package folder to the user PATH, which reaches only terminals opened afterwards; a folder missing
-# from the user PATH needs adding by hand.
+# from the user PATH needs adding by hand. A run that added programs has the new-terminal step already (install.ps1
+# prints it first for each client).
 function Add-CodexPathStep([string]$Folder) {
     $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
     $entries = if ($userPath) { $userPath -split ';' | ForEach-Object { $_.TrimEnd('\') } } else { @() }
     if ($entries -contains $Folder.TrimEnd('\')) {
-        $ManualSteps.Add('open a new terminal for `codex`: the PATH that reaches it applies to terminals opened after the install')
+        if (-not $ProgramChanged) { $ManualSteps.Add('open a new terminal for `codex`: the PATH that reaches it applies to terminals opened after the install') }
         return
     }
     $ManualSteps.Add("add $Folder to your user PATH, so ``codex`` is found")
