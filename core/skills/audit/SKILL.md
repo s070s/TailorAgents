@@ -15,7 +15,7 @@ Take each choice from the request; ask once, batched, only for what the request 
 - **Scope** [whole project]:
   - whole project;
   - named files, folders or globs;
-  - current changes: uncommitted (`git diff --name-only`), staged (`git diff --cached --name-only`), the branch against its base (`git diff --name-only $(git merge-base HEAD <base>)...HEAD`), or a commit range (`git diff --name-only <from>..<to>`).
+  - current changes: uncommitted (`git diff --name-only HEAD` plus, for new files, `git ls-files --others --exclude-standard`, both from the repo's root folder: the scope is both lists together), staged (`git diff --cached --name-only`), the branch against its base (`git diff --name-only $(git merge-base HEAD <base>)...HEAD`), or a commit range (`git diff --name-only <from>..<to>`).
   The audit reads the scope plus only what it needs to judge it (callers, tests, config).
 - **Areas** [auto]: domain or area ids from `references/areas.md` (`1`, `3.7`, `UX 7`, several at once), or `auto` (the stack and scope pick the domains, as areas.md says). Print the chosen area ids and names.
 - **Severities** [all, info last]: a set (`critical,high`) or a minimum (`>=medium`), as `references/severity.md` defines them.

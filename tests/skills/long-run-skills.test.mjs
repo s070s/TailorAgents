@@ -504,4 +504,20 @@ describeEachClient(ALL_CLIENTS, target => {
       assert.doesNotMatch(text, /TMPDIR:-\/tmp\}/, path.basename(script));
     }
   });
+
+  // R4-SKAUDIT-01: `git diff --name-only` alone lists neither staged nor new files.
+  test('the audit commands for uncommitted changes list modified, staged and new files', () => {
+    const scope = skillText('audit', 'SKILL.md').match(/current changes: uncommitted \((.+?)\), staged/)[1];
+    const commands = [...scope.matchAll(/`git ([^`]+)`/g)].map(match => match[1].split(' '));
+    const repo = path.dirname(writeFile('audit-scope/.gitignore', 'ignored.js\n'));
+    git(repo, 'init', '-q');
+    for (const name of ['modified.js', 'unchanged.js']) writeFile(`audit-scope/${name}`, 'old\n');
+    git(repo, 'add', '.');
+    git(repo, 'commit', '-q', '-m', 'base');
+    for (const name of ['modified.js', 'staged.js', 'ignored.js']) writeFile(`audit-scope/${name}`, 'new\n');
+    git(repo, 'add', 'staged.js');
+    writeFile('audit-scope/untracked.js', 'new\n');
+    const listed = commands.flatMap(args => git(repo, ...args).split('\n')).filter(Boolean);
+    assert.deepEqual(listed.sort(), ['modified.js', 'staged.js', 'untracked.js']);
+  });
 });
