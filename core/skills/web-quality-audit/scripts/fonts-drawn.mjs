@@ -21,6 +21,7 @@ function markSamples({ selectors, perSelector }) {
   const samples = [];
   for (const selector of selectors.split(",")) {
     const candidates = [...document.querySelectorAll(selector.trim())].filter((element) => {
+      if (element.hasAttribute("data-fonts-drawn")) return false; // sampled for an earlier selector: a second id would replace its first
       const rect = element.getBoundingClientRect();
       const minimumText = selector.trim() === "p" ? 60 : 1; // a real paragraph, not a one-word caption
       return rect.width > 0 && rect.height > 0 && element.textContent.trim().length >= minimumText;

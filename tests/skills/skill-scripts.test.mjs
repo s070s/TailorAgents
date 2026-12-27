@@ -517,6 +517,22 @@ describeEachClient(ALL_CLIENTS, target => {
     }
   });
 
+  claudeRenderTest('fonts-drawn prints an element once when two selectors match it, and goes on', async (t) => {
+    const root = makeFolder('overlapping-selectors');
+    fs.writeFileSync(path.join(root, 'one.html'), plainPage('<h1 class="title">Both</h1><p class="title">Second</p><p class="title">Third</p>'));
+    const server = await startServeStatic(root);
+    try {
+      const result = auditScript('fonts-drawn.mjs', '--url', `${server.base}/one`, '--url', `${server.base}/one.html`, '--selectors', 'h1,.title');
+      if (noBrowserHere(result)) return t.skip('no playwright-core or Chrome here');
+      assert.equal(result.status, 0, result.stdout + result.stderr);
+      const samples = [...result.stdout.matchAll(/^(\S+) +"(.*?)"  css=.*  drawn=.+$/gm)].map(([, selector, text]) => `${selector} ${text}`);
+      const page = ['h1 Both', '.title Second', '.title Third'];
+      assert.deepEqual(samples, [...page, ...page], result.stdout);
+    } finally {
+      server.stop();
+    }
+  });
+
   claudeRenderTest('contrast-scan measures text that fades in on scroll when the fade has ended, by CSS or by script', async (t) => {
     const root = makeFolder('fading-site');
     fs.writeFileSync(path.join(root, 'index.html'), plainPage(`<style>.late{opacity:0;color:#000}#css{transition:opacity .8s}#pulse{animation:pulse 2s infinite}@keyframes pulse{50%{transform:scale(1.1)}}</style>
