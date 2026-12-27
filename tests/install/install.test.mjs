@@ -282,6 +282,22 @@ function runCommon(layout, statements, extraEnv = {}) {
   return runPwsh(['-Command', script], scratchEnv(layout, extraEnv));
 }
 
+test('a user variable stored with %USERPROFILE% or %APPDATA% in it names a real config folder, not one of the scratch home', { skip: noPwsh }, () => {
+  const layout = newHome(scratchRoot, 'guard-stored');
+  const realProfile = path.join(scratchRoot, 'guard-stored-real');
+  const result = runCommon(layout, [
+    "$stored = @{ CLAUDE_CONFIG_DIR = '%UserProfile%\\cfg\\claude'; XDG_CONFIG_HOME = '%APPDATA%\\xdg'; CODEX_HOME = '%LOCALAPPDATA%\\codex'; COPILOT_HOME = '%AGENTS_TEST_OTHER%\\copilot' }",
+    'function Get-StoredVariable([string]$Name) { $stored[$Name] }',
+    `Get-RealConfigDir ${quotePwsh(realProfile)}`,
+  ], { AGENTS_TEST_OTHER: 'D:\\other', AGENTS_TEST_REAL_CONFIG_DIRS: '' });
+  assert.equal(result.status, 0, result.output);
+  const folders = result.output.split(/\r?\n/);
+  for (const folder of [`${realProfile}\\cfg\\claude`, `${realProfile}\\AppData\\Roaming\\xdg\\opencode`, `${realProfile}\\AppData\\Local\\codex`, 'D:\\other\\copilot']) {
+    assert.ok(folders.includes(folder), `${folder}\n${result.output}`);
+  }
+  assert.ok(!result.output.includes(layout.home), result.output);
+});
+
 // The statement that loads the toolkit's inventory.ps1 (Resolve-InventoryName), rendered as install.ps1 does it.
 function loadInventoryScript(layout) {
   return `. (Join-Path (Expand-ToolkitTree 'claude' ${quotePwsh(path.join(layout.temp, 'toolkit'))}) 'scripts\\inventory.ps1')`;

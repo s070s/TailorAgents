@@ -400,6 +400,24 @@ function Get-ClientFolder([string]$Client, $Manifest, [string]$MainConfigDir) {
     }
 }
 
+# A variable as the user and the machine environment store it, its %NAME% parts not filled in.
+function Get-StoredVariable([string]$Name) {
+    foreach ($key in @('HKCU:\Environment', 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Environment')) {
+        $value = (Get-Item -LiteralPath $key).GetValue($Name, '', [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+        if ($value) { "$value" }
+    }
+}
+
+# Fills in the %NAME% parts of a stored variable. Those a test run points at its scratch home get the real folder.
+function Expand-StoredVariable([string]$Value, [string]$RealProfile) {
+    $realFolders = @{
+        USERPROFILE = $RealProfile; HOME = $RealProfile
+        APPDATA = Join-Path $RealProfile 'AppData\Roaming'; LOCALAPPDATA = Join-Path $RealProfile 'AppData\Local'
+    }
+    foreach ($name in $realFolders.Keys) { $Value = $Value.Replace("%$name%", $realFolders[$name], [StringComparison]::OrdinalIgnoreCase) }
+    return [Environment]::ExpandEnvironmentVariables($Value)
+}
+
 # The real user's config folders: the default ones below the profile, and for each client the folder its variable names in
 # the user or machine environment or in the test runner's own ($RealConfigDirsVariable).
 function Get-RealConfigDir([string]$RealProfile) {
@@ -410,9 +428,9 @@ function Get-RealConfigDir([string]$RealProfile) {
         if (-not $manifest.Contains('install')) { continue }
         $spec = $manifest['install']['configDir']
         if (-not $spec.Contains('env')) { continue }
-        foreach ($scope in @('User', 'Machine')) {
-            $value = [Environment]::GetEnvironmentVariable($spec['env'], $scope)
-            if ($value) { $folders.Add($(if ($spec.Contains('envChild')) { Join-Path $value $spec['envChild'] } else { $value })) }
+        foreach ($stored in @(Get-StoredVariable $spec['env'])) {
+            $value = Expand-StoredVariable $stored $RealProfile
+            $folders.Add($(if ($spec.Contains('envChild')) { Join-Path $value $spec['envChild'] } else { $value }))
         }
     }
     foreach ($folder in @("$([Environment]::GetEnvironmentVariable($RealConfigDirsVariable))" -split ';' | Where-Object { $_ })) { $folders.Add($folder) }
