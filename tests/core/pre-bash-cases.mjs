@@ -229,6 +229,7 @@ export function credentialPathCases(treeDir, scratchRoot) {
     add('Bash', `cd "${toForwardSlashes(path.dirname(file))}" && cat ${path.basename(file)}`);
     add('PowerShell', `Get-Content '${file}'`);
     add('PowerShell', `Get-Content (Join-Path '${path.dirname(file)}' '${path.basename(file)}')`);
+    add('PowerShell', `Test-Path ($p = Join-Path '${path.dirname(file)}' '${path.basename(file)}'); Get-Content $p`);
     // a cd the hook cannot follow to one folder (no &&, a newline, a subshell, pushd, Set-Location) still names it
     const folder = toForwardSlashes(path.dirname(file));
     const base = path.basename(file);
@@ -402,6 +403,8 @@ export function configSecretCases(treeDir, scratchRoot) {
       const joined = `(Join-Path '${configDir}' '${name}')`;
       add('PowerShell', `Test-Path ${joined}; Get-Content $other`, 0);
       add('PowerShell', `Test-Path ${joined}; Get-Content ${joined}`, refused);
+      add('PowerShell', `Test-Path (Resolve-Path '${file}'); Get-Content $other`, 0);
+      add('PowerShell', `Test-Path ($p = Resolve-Path '${file}'); Get-Content $p`, refused);
       if (posix) add('Bash', `echo "$(ls -l "${forward}" | head -n 1)"`, 0);
       for (const command of [`Get-Content (Resolve-Path '${file}')`, `Get-Item '${file}' | Get-Content`, `Get-ChildItem '${file}' | gc -Raw`,
         `Get-Content (Join-Path '${configDir}' '${name}')`]) add('PowerShell', command, refused);

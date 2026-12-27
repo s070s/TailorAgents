@@ -3815,13 +3815,16 @@ function checkSecretNamesHandedOn(command, name, args, words, start, context) {
   const powershell = dialect === 'powershell';
   const callsItem = powershell && command.after === ')' && !readsMember(command.next);
   const execs = name === 'fd' && args.some(arg => FD_STOP_FLAGS.has(arg) || /^--exec(-batch)?=/.test(arg));
-  // Test-Path (Join-Path . .env) only tests the file
-  const outerWords = powershell && isArgumentGroup(command) ? command.previous.words.map(token => token.value) : [];
-  if (commandName(outerWords[commandStart(outerWords, null, dialect)] || '') === 'test-path') return;
-  const handedOn = context.outputHandedOn || pipe.reachesPathUser || SUBSTITUTION_OPENERS.has(command.before)
-    || assignsOutput(words, start, dialect) || callsItem || (powershell && isArgumentGroup(command)) || execs;
+  const assigned = assignsOutput(words, start, dialect);
   const writesNames = command.redirectTargets.some(target => !isNullTarget(target, dialect)
     && !isCmdNullDevice(target, dialect));
+  // Test-Path (Get-Item .env) only tests the file; Test-Path ($p = Get-Item .env), a pipe or a redirect in the
+  // ( ) keeps or passes on its name
+  const outerWords = powershell && isArgumentGroup(command) ? command.previous.words.map(token => token.value) : [];
+  const testsOnly = commandName(outerWords[commandStart(outerWords, null, dialect)] || '') === 'test-path';
+  if (testsOnly && !assigned && !PIPE_LINKS.has(command.after) && !writesNames) return;
+  const handedOn = context.outputHandedOn || pipe.reachesPathUser || SUBSTITUTION_OPENERS.has(command.before)
+    || assigned || callsItem || (powershell && isArgumentGroup(command)) || execs;
   if (namesSecret && (handedOn || writesNames)) {
     if (secretArg !== undefined) refuseSecretWord(secretArg, context);
     secretReadBlocked();
@@ -3834,6 +3837,7 @@ function checkSecretNamesHandedOn(command, name, args, words, start, context) {
 
 // True when a command of the line, or of the line around its $( ), reads files; one that only filters names (| head) does
 // not, nor one whose words are all literal (jq .model x.json), unless a pipe, a $( ) or a ( ) hands it a name.
+// A copy made under the printed name and read by its own (cp "$b" x.json; cat x.json) passes, as cp <file> x.json does.
 function lineHoldsReader({ text, outputHandedOn, dialect }) {
   return splitCommands(lex(`${outputHandedOn || ''}\n${text}`, dialect).tokens, dialect).some(command => {
     const { before, beforeOperators = [], afterOperators = [], heredocs } = command;
