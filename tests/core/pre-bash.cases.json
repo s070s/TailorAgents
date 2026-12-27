@@ -2933,5 +2933,11 @@
   { "tool": "Bash", "command": "printf '%s\\n' a .env | while read -r f; do p=$(realpath \"$f\"); echo \"$p\"; done", "expect": 0 },
   { "tool": "PowerShell", "command": "$f = 'a.ts','.env'; $x = $f | sort; gc $x", "expect": 2, "reason": "never read secrets from the shell" },
   { "tool": "PowerShell", "command": "if ($c) { $f = '.env' }; $x = $f | ? { $_ -like '*.ts' }; gc $x", "expect": 2, "reason": "never read secrets from the shell" },
-  { "tool": "PowerShell", "command": "$f = 'a.ts','.env'; foreach ($x in $f | sort) { gc $x }", "expect": 2, "reason": "never read secrets from the shell" }
+  { "tool": "PowerShell", "command": "$f = 'a.ts','.env'; foreach ($x in $f | sort) { gc $x }", "expect": 2, "reason": "never read secrets from the shell" },
+  { "tool": "PowerShell", "command": "'a','.env' | % { if (-not [IO.File]::Exists($_)) { \"missing $_\" } }", "expect": 0 },
+  { "tool": "PowerShell", "command": "'a','.env' | % { if (-not (Test-Path $_)) { return \"missing $_\" } }", "expect": 0 },
+  { "tool": "PowerShell", "command": "'a','.env' | % { if (-not (gc $_)) { $_ } }", "expect": 2, "reason": "never read secrets from the shell" },
+  { "tool": "PowerShell", "command": "'a','.env' | % { if (![IO.File]::ReadAllText($_)) { $_ } }", "expect": 2, "reason": "never read secrets from the shell" },
+  { "tool": "PowerShell", "command": "'a','.env' | % { return gc $_ }", "expect": 2, "reason": "never read secrets from the shell" },
+  { "tool": "PowerShell", "command": "'a','.env' | % { [string]$t = gc $_ }", "expect": 2, "reason": "never read secrets from the shell" }
 ]

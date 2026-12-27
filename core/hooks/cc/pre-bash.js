@@ -7086,6 +7086,10 @@ const GIT_STATUS_PREFIX = /^(?:[ MTADRCU?!]{2} |\s+(?:[a-z][a-z ]*:\s+)?)/;
 const DOTNET_FILE_LISTING = /^\[\s*(?:system\.)?io\.directory\s*\]::(?:get|enumerate)(?:files|filesystementries)[\s(]+(.*)$/i;
 // a static .NET call as the first word of a statement: [IO.File]::ReadAllText(...)
 const DOTNET_STATIC_CALL = /^\[[\w.\s]+\]\s*::/;
+// A PowerShell statement that is an expression, after a -not or !: a variable, a cast of one ([bool]$x), a unary operator
+// (-join $x), or a static call that opens no file by its name ([string]::Join(',', $x))
+const POWERSHELL_NOT = /^(?:-not|!+)$/i;
+const POWERSHELL_EXPRESSION = /^(?:[$,]|-[a-z]|\[[\w.]+\]\$|\[\s*(?:system\.)?io\.path\s*\]\s*::|\[[\w.\s]+\]\s*::\s*(?!\w*(?:read|open|load|file|start|run|copy|move|import)))/i;
 // fd flags that run a program, on each name or to print the details
 const FD_LISTING_ACTIONS = /^(?:-[a-zA-Z]*[xXl]|--exe|--list)/;
 // Filters whose output is a number or no name
@@ -7101,7 +7105,10 @@ const PIPED_PATH_COMMANDS = new Set(['get-content', 'gc', 'cat', 'type', 'import
 // Commands that only show, compare, cut or measure the names they get, beside SECRET_SAFE_COMMANDS
 const NAME_SHOWERS = new Set(['split-path', 'join-path', 'resolve-path', 'rvpa', 'convert-path', 'cvpa', 'compare-object',
   'compare', 'diff', 'convertto-json', 'measure-object', 'measure', 'get-unique', 'gu', 'throw', 'write-warning', 'write-error',
-  'write-verbose', 'case']);
+  'write-verbose', 'write-information', 'write-debug', 'write-progress', 'set-clipboard', 'scb', 'format-table', 'ft', 'format-list',
+  'fl', 'format-wide', 'fw', 'out-gridview', 'ogv', 'out-string', 'get-random']);
+// and in bash (${f:?none} after : only tests the name)
+const POSIX_NAME_SHOWERS = new Set(['case', ':', 'return']);
 // Commands that print the path they get: a reader around them or after their pipe reads that file (gc (Join-Path $PWD $_))
 const PATH_PRINTERS = new Set(['join-path', 'resolve-path', 'rvpa', 'convert-path', 'cvpa', 'get-item', 'gi', 'get-childitem',
   'gci', 'ls', 'realpath', 'readlink', 'cygpath']);
@@ -7688,9 +7695,18 @@ function namesUseOf(command, context) {
   if (dialect === 'powershell' && name === 'foreach' && start === words.length - 1) return 'none';
   // (switch -File x reads the file)
   if (dialect === 'powershell' && name === 'switch') return words.some(word => /^-f/i.test(word)) ? 'reads' : 'none';
-  if (dialect === 'powershell' && (/^\$/.test(words[start]) || isPowershellValue(command, start, dialect))) return start > 0 ? 'sets' : 'none';
+  if (dialect === 'powershell') {
+    // return $files, return gc $_, [string]$text = gc $_
+    const isTyped = /^\[[\w.]+\]\$\w+$/.test(words[start]) && POWERSHELL_ASSIGNMENT_OPS.has(words[start + 1]);
+    if (name === 'return' || isTyped) return namesUseOf({ ...command, words: command.words.slice(start + (isTyped ? 2 : 1)) }, context);
+    let first = start;
+    while (first < words.length && POWERSHELL_NOT.test(words[first])) first++;
+    // (-not alone: a ( ) follows, a command of its own)
+    const isExpression = first === words.length || POWERSHELL_EXPRESSION.test(words[first].replace(/^!+/, ''));
+    if (isExpression || isPowershellValue(command, first, dialect)) return start > 0 ? 'sets' : 'none';
+  }
   if (!assignsOutput(words, start, dialect) && PATH_PRINTERS.has(name) && printsForReader(command, context)) return 'reads';
-  if (!SECRET_SAFE_COMMANDS.has(name) && !(NAME_SHOWERS.has(name) && (dialect === 'powershell' || name === 'case'))) return 'reads';
+  if (!SECRET_SAFE_COMMANDS.has(name) && !(dialect === 'powershell' ? NAME_SHOWERS : POSIX_NAME_SHOWERS).has(name)) return 'reads';
   return start > 0 && dialect === 'powershell' ? 'sets' : 'none';
 }
 

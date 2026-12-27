@@ -461,6 +461,7 @@ describeEachClient(BASH_CLIENTS, target => {
       '$f = git ls-files; foreach ($x in $f) { gc $x }', '$f = git ls-files; foreach ($x in $f) { $text = gc $x }', '$f = git ls-files; echo $f | gc',
       'git ls-files | % { gc (Join-Path $PWD $_) }', 'git ls-files | % { Get-Item $_ | gc }', 'gci .\\* -Include *.key,.env* | gc', 'gci keys\\* -Filter s* | gc',
       'gci keys\\* -Exclude *.md | gc',
+      'git ls-files | % { if (-not [IO.File]::ReadAllText($_)) { $_ } }', 'git ls-files | % { if (-not (gc $_)) { $_ } }',
       "$f = git ls-files; $k = $f | ? { $_ -like '*.key' }; gc $k", '$f = git ls-files; foreach ($x in $f | sort) { gc $x }',
       'git ls-files | % { $p = Resolve-Path $_ | select -Exp Path; gc $p }', '$f = git ls-files | select -First 1; gc "$f"',
       '$f = git ls-files; foreach ($x in $f) { gc "$x" }']) {
@@ -473,6 +474,7 @@ describeEachClient(BASH_CLIENTS, target => {
       'x="$(git ls-files)"; gh pr create --title t --body "$x"', 'files=$(git ls-files); gh pr create --title t --body "Changed files: $files"',
       'x="$(git status --short)"; node report.js "$x"', "files=$(git ls-files); echo \"$files\" | grep '\\.ts$' | xargs cat",
       "ls src/* keys/* | grep -v '^keys/' | xargs cat",
+      'f=$(git ls-files); : "${f:?none}"',
       'f=$(git ls-files | head -20); gh pr create --title t --body "$f"', 'gh pr create --title t --body "$(git ls-files | tail -n +2)"',
       'f=$(git ls-files src | head -1); cat "$f"']) {
       checkResult(runHook(command, options), 0);
@@ -482,6 +484,10 @@ describeEachClient(BASH_CLIENTS, target => {
       'git ls-files | % { if (-not (Test-Path $_)) { Write-Warning "missing $_" } }', '$f = git diff --name-only; if ($f) { throw "dirty: $f" }',
       'Compare-Object (git ls-files) (rg --files)', 'git ls-files | % { switch -wildcard ($_) { "*.ts" { "ts $_" } } }', 'ConvertTo-Json @(git ls-files)', 'gci .\\* -Include *.md | gc', 'gci .\\* -Include *.json, *.md | gc',
       'gci .\\* -Include:*.md | % { gc $_.FullName }', 'gc (gci .\\* -Include *.md)', 'gci keys\\* -Filter *.md | gc', 'gci keys\\* -Exclude s* | gc',
+      "$s = git status --porcelain; if (-not $s) { 'clean' }", "if (-not (git status --porcelain)) { 'clean' }",
+      "$s = git ls-files; if (![string]::IsNullOrEmpty($s)) { 'some' }", 'git ls-files | ? { -not [IO.File]::Exists($_) }',
+      'function Get-Files { $s = git ls-files; return $s }; Get-Files', 'Set-Clipboard (git ls-files)', '$f = git ls-files; Write-Information $f',
+      "$f = git ls-files; [string]::Join(',', $f)",
       "$f = git ls-files; $ts = $f | ? { $_ -like '*.ts' }; $ts | % { gc $_ }", "$f = git ls-files; $f = $f | ? { $_ -like '*.ts' }; gc $f",
       "$f = git ls-files; foreach ($x in $f | ? { $_ -like '*.ts' }) { gc $x }", 'foreach ($x in (git ls-files | sort)) { "- $x" }',
       '$f = git ls-files; gh pr create --title t --body "Files: $f"', '$b = git ls-files | Out-String; gh pr create --title t --body $b',
