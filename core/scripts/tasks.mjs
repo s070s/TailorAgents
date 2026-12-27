@@ -886,13 +886,20 @@ function losesWork(stored, replacement, storedEntries) {
   const nextHistory = after.execution_history ?? {};
   const nextResults = new Map(asList(replacement.acceptance_criteria).map((item) => [item.id, JSON.stringify(item.result)]));
   const isLostResult = (item) => ["pass", "fail"].includes(item?.result?.status) && nextResults.get(item.id) !== JSON.stringify(item.result);
-  const isLostSubtask = ({ data }) => data.tracking?.parent_id === stored.task_id && !asList(after.depends_on).includes(data.task_id);
+  // set in the stored task, and another value or none in the replacement
+  const isLost = (value, next) => Boolean(value) && value !== next;
+  const isLostSubtask = ({ data }) =>
+    data.tracking?.parent_id === stored.task_id &&
+    asList(before.depends_on).includes(data.task_id) &&
+    !asList(after.depends_on).includes(data.task_id);
   return (
     (before.status !== "todo" && before.status !== after.status) ||
     (history.attempt_count ?? 0) > (nextHistory.attempt_count ?? 0) ||
-    ["last_error", "resume_note"].some((key) => history[key] && history[key] !== nextHistory[key]) ||
-    Boolean(before.git?.completion_commit && !after.git?.completion_commit) ||
-    Boolean(before.parent_id && before.parent_id !== after.parent_id) ||
+    ["last_error", "resume_note"].some((key) => isLost(history[key], nextHistory[key])) ||
+    OWNER_DETAILS.some(({ field }) => isLost(before.human_intervention?.[field], after.human_intervention?.[field])) ||
+    isLost(before.git?.completion_commit, after.git?.completion_commit) ||
+    isLost(before.done_date, after.done_date) ||
+    isLost(before.parent_id, after.parent_id) ||
     asList(stored.acceptance_criteria).some(isLostResult) ||
     storedEntries.some(isLostSubtask)
   );
@@ -910,7 +917,7 @@ function requireNoLostWork(storedEntries, newEntries) {
     const stored = storedByFile.get(`${data.task_id}.json`.toLowerCase());
     return stored && losesWork(stored.data, data, storedEntries) ? [stored.data.task_id] : [];
   });
-  if (ids.length > 0) fail(`${ids.join(", ")} hold(s) work that would be lost (status, results, attempts, notes or subtasks): use edit to change a task; nothing was written`);
+  if (ids.length > 0) fail(`${ids.join(", ")} hold(s) work that would be lost (status, results, attempts, notes, owner details, completion or subtasks): use edit to change a task; nothing was written`);
 }
 
 // Validates and converts every row, and checks every target, before writing anything: a bad row never leaves half an import.

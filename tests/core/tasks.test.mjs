@@ -2416,6 +2416,41 @@ test("import --force and adopt --force refuse a task that holds work, by its id,
   });
 });
 
+test("import --force compares the commit, date and owner details with the row's, and a subtask with the parent's dependencies", () => {
+  withTempDir((dir) => {
+    const root = makeProject(path.join(dir, "repo"));
+    const human = { reason: "a", action_required: "b", resume_condition: "c" };
+    const rows = [
+      { id: "W-1", title: "Done", objective: "x", status: "done", done_commit: "aaa", done_date: "2026-01-02" },
+      { id: "W-2", title: "Owner", objective: "x", status: "blocked_owner", human },
+      { id: "W-3", title: "Parent", objective: "x" },
+      { id: "W-4", title: "Child", objective: "x", parent_id: "W-3" },
+    ];
+    importSample(dir, root, rows);
+    const force = () => run(root, "import", "--root", root, writeRows(dir, rows), "--force");
+    const untouched = force();
+    assert.equal(untouched.code, 0, untouched.out);
+    for (const [id, status, ...options] of [
+      ["W-1", "done", "--commit", "bbb", "--date", "2026-01-02"],
+      ["W-1", "done", "--commit", "aaa", "--date", "2026-01-03"],
+      ["W-2", "blocked_owner", "--reason", "new"],
+      ["W-2", "blocked_owner", "--action", "new"],
+      ["W-2", "blocked_owner", "--resume", "new"],
+    ]) {
+      const label = [id, ...options].join(" ");
+      const fresh = fs.readFileSync(projectFile(root, "tasks", `${id}.json`), "utf8");
+      const changed = run(root, "set", "--root", root, id, status, ...options);
+      assert.equal(changed.code, 0, `${label}: ${changed.out}`);
+      const before = snapshot(projectFile(root));
+      const refused = force();
+      assert.equal(refused.code, 1, `${label}: ${refused.out}`);
+      assert.match(refused.out, new RegExp(`error: ${id} hold`), label);
+      assert.deepEqual(snapshot(projectFile(root)), before, label);
+      fs.writeFileSync(projectFile(root, "tasks", `${id}.json`), fresh);
+    }
+  });
+});
+
 test("adopt --force refuses to undo work done in the repo, and takes a source task whose history is the same", () => {
   withTempDir((dir) => {
     const folder = makeHandoffsFolder(dir);
