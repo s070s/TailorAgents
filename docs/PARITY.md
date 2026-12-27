@@ -305,7 +305,7 @@ The gap reasons are those of `file:plugins.json`: OpenCode loads only its own pl
 
 | Item | Claude Code | OpenCode | Codex | Copilot |
 |---|---|---|---|---|
-| `skill-file:worktree-item-pipeline/scripts/item-pipeline.js` | present | equivalent: skill text: one implementer, reviewer and integrator per item as subagents, from the skill's briefs (slot `worktree-item-pipeline-3`) | equivalent: the same skill text, with `spawn_agent` | equivalent: the same skill text |
+| `skill-file:worktree-item-pipeline/scripts/item-pipeline.js` | present | equivalent: skill text: one implementer, reviewer and integrator per item as subagents, from the skill's briefs (slot `worktree-item-pipeline-3`), in a worktree that the coordinator makes with `worktree.mjs add` | equivalent: the same skill text, with `spawn_agent` | equivalent: the same skill text |
 
 ## Files a client leaves out (manifest `exclude`)
 

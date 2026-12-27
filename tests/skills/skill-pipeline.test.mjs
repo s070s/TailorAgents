@@ -486,6 +486,14 @@ syncBuiltinESMExports();
     assert.match(recovery, /log --oneline main\.\.<br>/);
   });
 
+  // Most subagent tools start in the coordinator's folder: without this step every implementer edits the main checkout.
+  test('the Implement stage says how the item worktree is made where the subagent tool makes none', () => {
+    const skill = fs.readFileSync(path.join(PIPELINE_DIR, 'SKILL.md'), 'utf8');
+    const stage = skill.split('\n').find(line => line.startsWith('**Implement**'));
+    assert.match(stage, /\/parallel-helpers\/scripts\/worktree\.mjs" add --repo <MAIN> --name <wt> --branch <br>/);
+    assert.match(stage, /git rev-parse --git-dir/);
+  });
+
   // merge_item.sh with MAIN at a scratch repo; its lock folder goes to TMPDIR in the scratch folder.
   function runMergeItem(repo, branch, extraEnvironment = {}) {
     const forwardSlashes = text => text.replace(/\\/g, '/');
