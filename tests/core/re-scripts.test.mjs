@@ -1662,6 +1662,33 @@ test('the skills send APK, IPA and .app targets to triage.py for the engine, and
   for (const text of texts) assert.match(text, /APK, IPA or `\.app`[^|]*`triage\.py`/, text);
 });
 
+test('the skills say that no engine fingerprint is no proof of a plain app, and app_inspect.py names more engines in the extracted folder (R4-SKREA1-11)', { skip: SKIP_REASON }, () => {
+  const directory = makeTempDir();
+  try {
+    const triage = path.join(TRIAGE_SCRIPTS, 'triage.py');
+    const inspect = path.join(TRIAGE_SCRIPTS, 'app_inspect.py');
+    const apk = { 'AndroidManifest.xml': 'x', 'classes.dex': 'dex' };
+    const targets = {
+      cocos: [{ ...apk, 'lib/arm64-v8a/libcocos2djs.so': 'x' }, 'Cocos2d-x'],
+      defold: [{ ...apk, 'lib/arm64-v8a/libdmengine.so': 'x', 'assets/game.dmanifest': 'x' }, 'Defold'],
+      ipa: [{ 'Payload/Demo.app/Info.plist': 'x', 'Payload/Demo.app/game.dmanifest': 'x' }, 'Defold'],
+      bundle: [{ 'Demo.app/Contents/Info.plist': 'x', 'Demo.app/Contents/Resources/game.dmanifest': 'x' }, 'Defold'],
+      godot: [{ ...apk, 'lib/arm64-v8a/libgodot_android.so': 'x', 'assets/project.binary': 'x' }, undefined],
+      unreal: [{ ...apk, 'lib/arm64-v8a/libUnreal.so': 'x' }, undefined],
+    };
+    for (const [name, [files, engine]] of Object.entries(targets)) {
+      if (name !== 'bundle') assert.deepEqual(fingerprintNames(runJson(triage, [writeFile(directory, `${name}.zip`, makeZip(files))]).data), [], name);
+      for (const [file, content] of Object.entries(files)) writeFile(directory, `${name}/${file}`, content);
+      assert.equal(runJson(inspect, [path.join(directory, name)]).data.engine, engine, name);
+    }
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+  const row = (skill, start) => fs.readFileSync(path.join(SKILLS_DIR, skill, 'SKILL.md'), 'utf8').split('\n').find(line => line.startsWith(start));
+  for (const text of [row('re-start', '| game ('), row('re-triage', '| `app_inspect.py')]) assert.match(text, /no fingerprint there is no proof of a plain app/, text);
+  assert.match(row('re-triage', '| `app_inspect.py'), /fresh folder.*`libgodot_android\.so`.*`libUnreal\.so`/);
+});
+
 test('check_tools.py on Windows offers no Xcode, brew or apt step outside WSL, and libraries per run with uv (R4-SKREA1-13)', { skip: SKIP_REASON }, () => {
   const directory = makeTempDir();
   try {
