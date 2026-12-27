@@ -13,9 +13,10 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { SCRATCH_BASE, ALL_CLIENTS, describeEachClient } from '../support/rendered-clients.mjs';
+import { SCRATCH_BASE, ALL_CLIENTS, describeEachClient, fullRunTest } from '../support/rendered-clients.mjs';
 
 describeEachClient(ALL_CLIENTS, target => {
+  const claudeRenderTest = fullRunTest(target); // slow browser tests of scripts that are the same in every render
   const SKILLS_DIR = path.join(target.treeDir, 'skills');
   const SAFE_DEPLOY_SCRIPTS = path.join(SKILLS_DIR, 'visual-safe-deploy', 'scripts');
   const QUALITY_AUDIT_SCRIPTS = path.join(SKILLS_DIR, 'web-quality-audit', 'scripts');
@@ -465,6 +466,45 @@ describeEachClient(ALL_CLIENTS, target => {
     } finally {
       for (const server of servers) server.stop();
     }
+  });
+
+  // Two sites with one page that differs and one that is equal; compareSites(...options) runs page-compare on them.
+  async function withTwoSites(name, sites, action) {
+    const servers = [];
+    try {
+      for (const [side, files] of Object.entries(sites)) {
+        const root = makeFolder(`${name}-${side}`);
+        for (const [file, text] of Object.entries(files)) fs.writeFileSync(path.join(root, file), text);
+        servers.push(await startServeStatic(root));
+      }
+      const out = path.join(scratchDir, `${name}-out`);
+      const compareSites = (...extra) => run(process.execPath, [path.join(SAFE_DEPLOY_SCRIPTS, 'page-compare.mjs'), '--live', servers[0].base, '--local', servers[1].base, '--out', out, '--widths', '800', ...extra], { env: { ...process.env, TEMP: scratchDir, TMP: scratchDir } });
+      await action({ servers, out, compareSites });
+    } finally {
+      for (const server of servers) server.stop();
+    }
+  }
+  const noBrowserHere = (result) => /playwright-core not found|no Chrome\/Edge found/.test(result.stderr);
+  const plainPage = (body) => `<!doctype html><meta charset="utf-8"><title>Page</title><body style="margin:0;background:#fff">${body}`;
+
+  claudeRenderTest('page-compare --shot-paths takes fresh pictures of the named pages also when they are identical', async (t) => {
+    const same = { 'same.html': plainPage('<p>Same text</p>'), 'other.html': plainPage('<p>Other text</p>') };
+    await withTwoSites('shot-paths', { live: same, local: same }, async ({ compareSites }) => {
+      const shots = path.join(scratchDir, 'shot-paths-shots');
+      const result = compareSites('--paths', '/same,/other', '--shots', shots, '--shot-paths', '/same');
+      if (noBrowserHere(result)) return t.skip('no playwright-core or Chrome here');
+      assert.equal(result.status, 0, result.stdout + result.stderr);
+      assert.match(result.stdout, /^2\/2 identical/m);
+      const files = fs.readdirSync(shots).sort();
+      assert.equal(files.length, 2, files.join(', '));
+      for (const [index, side] of ['after', 'before'].entries()) assert.match(files[index], new RegExp(`^_same-.*-${side}\\.png$`));
+      // A page that is not compared, or no folder to save in, would leave the reader with old pictures or none.
+      for (const [extra, message] of [[['--shots', shots, '--shot-paths', '/same,/typo'], /--shot-paths: \/typo is not one of the compared pages/], [['--shot-paths', '/same'], /--shot-paths needs --shots/]]) {
+        const refused = compareSites('--paths', '/same,/other', ...extra);
+        assert.equal(refused.status, 2, refused.stdout + refused.stderr);
+        assert.match(refused.stderr, message);
+      }
+    });
   });
 
   // A slow live site is read later than the fast local build, so a timer that runs in between must not decide what is read.

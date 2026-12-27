@@ -39,7 +39,8 @@ OK. If the profile's deploy-method script (e.g. the read-tree upgrade) is missin
    images, borders, opacity, `::before`/`::after`, endless animations (their keyframes) and layout signal (element left and
    top edges, widths and heights, page height) match, in the same order, after the page was scrolled once; a visible or faded-out element with no partner on
    the other side, or one that is shown on one side only, counts as a difference. It is not
-   a pixel compare: for layout work (section variants, alignment, spacing) also look at the `--shots` pairs.
+   a pixel compare: for layout work (section variants, alignment, spacing) add `--shot-paths /a,/b` with the worked-on pages
+   and look at their `--shots` pairs (without it only pages that differ are shot).
    **Not compared**, so `identical` says nothing about them: what a click, hover, swipe or open menu shows (of hidden
    parts only attributes and targets count), anything from another host (its files are blocked), what is inside an iframe,
    video or canvas, the drawing inside an inline SVG, corner radius, shadow size, text shadow, filters, picture crop
@@ -83,8 +84,9 @@ OK. If the profile's deploy-method script (e.g. the read-tree upgrade) is missin
 8. **Wait for live:** `node "{{agents:skills-dir}}/visual-safe-deploy/scripts/wait-live.mjs" --url <live>/build-info.json --expect <sha> [--field commitSha]`
    ({{agents:visual-safe-deploy-1}}; adds `?x=<time>` to skip edge caches; a short SHA matches the full one; exit 1 on timeout).
 9. **Verify live:** rerun page-compare with `--refresh-live` against the same local build, in every mode compared
-   before → expect N/N identical (live now equals what you tested). Look at the `--shots` of the changed pages (taken
-   GET-only): they must show the approved "after". Do not click on the live site, never submit forms or press
+   before → expect N/N identical (live now equals what you tested). Add `--shots <plan folder>/shots-live --shot-paths
+   <changed pages>` (a new folder, so the pictures of step 5 stay) and look at them: `-before.png` is now the live site
+   and must show the approved "after". Do not click on the live site, never submit forms or press
    call/booking buttons.
 10. **Roll back if live is wrong.** If the live re-compare is not identical or the site is broken: tell the Owner at
     once with the differing pages and recommend reverting by `git revert -m 1 <merge sha>` (or the profile's

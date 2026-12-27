@@ -11,8 +11,10 @@
 // Live pages load with GET only, same-host requests only and no trackers (nothing is sent anywhere); successful live
 // grabs are cached per job (a failed one is never cached).
 // Usage: node page-compare.mjs --live <url> --local <url> --out <folder> [--sitemap <url|file>] [--prefixes /el,/en]
-//        [--paths /a,/b] [--widths 1280,390] [--color-scheme light|dark] [--refresh-live] [--shots <folder>]
-//        [--no-layout] [--no-image-bytes] [--label name]
+//        [--paths /a,/b] [--widths 1280,390] [--color-scheme light|dark] [--refresh-live]
+//        [--shots <folder> [--shot-paths /a,/b]] [--no-layout] [--no-image-bytes] [--label name]
+// --shots saves a before (live) and after (local) picture of every page that differs, and of the --shot-paths pages also when
+// they are identical (layout work, the check of the live site after a deploy).
 // Prints one line per page×width and "N/N identical". Exit 0 only when every page loaded on both sides and is
 // identical; exit 1 on any difference, a page that did not load (status 0 or 4xx/5xx), or an empty page list.
 import { createHash } from "node:crypto";
@@ -48,6 +50,10 @@ const imageBytes = !options["no-image-bytes"];
 const ownHosts = [new URL(live).host, new URL(local).host];
 const paths = await pagePaths(options, local);
 const widths = String(options.widths ?? "1280,390").split(",").map(Number);
+const shotPaths = options["shot-paths"] === undefined ? [] : [].concat(options["shot-paths"]).flatMap((list) => String(list).split(","));
+if (shotPaths.length && !options.shots) { console.error("--shot-paths needs --shots <folder>"); process.exit(2); }
+const unknownShotPaths = shotPaths.filter((path) => !paths.includes(path));
+if (unknownShotPaths.length) { console.error(`--shot-paths: ${unknownShotPaths.join(", ")} is not one of the compared pages (write it as the sitemap or --paths does)`); process.exit(2); }
 mkdirSync(join(out, "livecache"), { recursive: true });
 if (options.shots) mkdirSync(String(options.shots), { recursive: true });
 const loaded = (status) => status >= 200 && status < 400;
@@ -341,7 +347,7 @@ try {
     if (!before) { before = await grab(browser, live, path, width); if (loaded(before.status)) writeFileSync(cacheFile, JSON.stringify(before)); }
     const after = await grab(browser, local, path, width);
     const result = compare(path, width, before, after, { layout, imageBytes });
-    if (!result.identical && result.loaded && options.shots) {
+    if (options.shots && result.loaded && (!result.identical || shotPaths.includes(path))) {
       const shotBase = join(String(options.shots), `${safeName(path)}-${width}`);
       await grab(browser, live, path, width, `${shotBase}-before.png`); // a fresh live grab, not the cached one
       await grab(browser, local, path, width, `${shotBase}-after.png`);
