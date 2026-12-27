@@ -286,8 +286,8 @@ test('a user variable stored with %USERPROFILE% or %APPDATA% in it names a real 
   const layout = newHome(scratchRoot, 'guard-stored');
   const realProfile = path.join(scratchRoot, 'guard-stored-real');
   const result = runCommon(layout, [
-    "$stored = @{ CLAUDE_CONFIG_DIR = '%UserProfile%\\cfg\\claude'; XDG_CONFIG_HOME = '%APPDATA%\\xdg'; CODEX_HOME = '%LOCALAPPDATA%\\codex'; COPILOT_HOME = '%AGENTS_TEST_OTHER%\\copilot' }",
-    'function Get-StoredVariable([string]$Name) { $stored[$Name] }',
+    "$rawValues = @{ CLAUDE_CONFIG_DIR = '%UserProfile%\\cfg\\claude'; XDG_CONFIG_HOME = '%APPDATA%\\xdg'; CODEX_HOME = '%LOCALAPPDATA%\\codex'; COPILOT_HOME = '%AGENTS_TEST_OTHER%\\copilot' }",
+    'function Get-StoredVariable([string]$Name) { $rawValues[$Name] }',
     `Get-RealConfigDir ${quotePwsh(realProfile)}`,
   ], { AGENTS_TEST_OTHER: 'D:\\other', AGENTS_TEST_REAL_CONFIG_DIRS: '' });
   assert.equal(result.status, 0, result.output);
