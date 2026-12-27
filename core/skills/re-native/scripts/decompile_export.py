@@ -5,6 +5,7 @@
 # skill re-native. 2026-11-24: aligned with DecompileExport.java (imports as library!name capped at 600,
 # defined strings by hasStringValue, max_funcs counted after the filter, time budget, progress, flush,
 # orientation over the filtered functions); tests/core/re-scripts.test.mjs compares the two.
+# 2026-12-27: "-" as the name filter means no filter.
 #
 # Ghidra headless post-script: export decompiled C + a program map to a text file.
 #
@@ -26,7 +27,8 @@
 #
 # Args (from getScriptArgs()):
 #   out_file    required  where to write the export
-#   name_filter optional  only functions whose name contains this (case-insensitive)
+#   name_filter optional  only functions whose name contains this (case-insensitive); "-" = no filter
+#                         (not "": Ghidra's .bat launcher drops an empty argument and everything after it)
 #   max_funcs   optional  stop after this many functions (default 4000; keeps output sane)
 #   max_seconds optional  start no new function after this many seconds (default 1200); the footer says so
 #
@@ -39,6 +41,7 @@ import time
 from ghidra.app.decompiler import DecompInterface
 from ghidra.util.task import ConsoleTaskMonitor
 
+NO_FILTER = "-"
 DEFAULT_MAX_FUNCS = 4000
 DEFAULT_MAX_SECONDS = 1200
 PROGRESS_EVERY = 100
@@ -121,6 +124,8 @@ def main():
 
     out_path = args[0]
     name_filter = _getarg(args, 1, None)
+    if name_filter == NO_FILTER:
+        name_filter = None
     try:
         max_funcs = int(_getarg(args, 2, str(DEFAULT_MAX_FUNCS)))
     except ValueError:

@@ -1023,3 +1023,17 @@ test('re_workspace.py init makes the Ghidra project folder in the scratch folder
     fs.rmSync(directory, { recursive: true, force: true });
   }
 });
+
+// analyzeHeadless.bat stops reading its arguments at the first empty one, so "" must not be the way to say "no filter".
+test('the Ghidra export takes "-" as no name filter, and no text offers the empty argument (R4-SKREB-12)', () => {
+  const java = fs.readFileSync(path.join(NATIVE_SCRIPTS, 'DecompileExport.java'), 'utf8');
+  const python = fs.readFileSync(path.join(NATIVE_SCRIPTS, 'decompile_export.py'), 'utf8');
+  const reference = fs.readFileSync(path.join(SKILLS_DIR, 're-native', 'references', 'ghidra-headless.md'), 'utf8');
+  assert.match(java, /NO_FILTER = "-";/);
+  assert.match(java, /args\[1\]\.isEmpty\(\) \|\| args\[1\]\.equals\(NO_FILTER\)/);
+  assert.match(python, /^NO_FILTER = "-"$/m);
+  assert.match(python, /if name_filter == NO_FILTER:\n\s+name_filter = None/);
+  assert.match(reference, /`-` as the name filter means no filter/);
+  assert.doesNotMatch(reference, /`""`/);
+  assert.doesNotMatch(java, /pass "" to skip/);
+});

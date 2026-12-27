@@ -3,6 +3,7 @@
 // License, Version 2.0; the full text is in docs/THIRD-PARTY-NOTICES.md of TailorAgents.
 // Modified for TailorAgents, 2026-11-16: licence header added. 2026-11-24: optional time budget
 // (max_seconds), progress lines, periodic flush, and the orientation pass covers only the filtered functions.
+// 2026-12-27: "-" as the name filter means no filter.
 //
 // Ghidra headless post-script: export decompiled C plus a program map to a text file.
 //
@@ -22,7 +23,8 @@
 //       -deleteProject
 //
 // Args: out_file (required); name_filter (optional, case-insensitive substring;
-// pass "" to skip); max_funcs (optional, default 4000); max_seconds (optional,
+// "-" = no filter, not "": analyzeHeadless.bat drops an empty argument and
+// everything after it); max_funcs (optional, default 4000); max_seconds (optional,
 // default 1200: after that no new function is started and the footer says why).
 //
 // analyzeHeadless exits 0 even when a post-script fails, so check that out_file
@@ -59,6 +61,7 @@ import ghidra.program.model.symbol.SymbolTable;
 
 public class DecompileExport extends GhidraScript {
 
+    private static final String NO_FILTER = "-";
     private static final int DEFAULT_MAX_FUNCS = 4000;
     private static final int DEFAULT_MAX_SECONDS = 1200;
     private static final int PROGRESS_EVERY = 100;
@@ -164,7 +167,8 @@ public class DecompileExport extends GhidraScript {
             return;
         }
         String outPath = args[0];
-        String filter = (args.length > 1 && !args[1].isEmpty()) ? args[1].toLowerCase() : null;
+        boolean unfiltered = args.length < 2 || args[1].isEmpty() || args[1].equals(NO_FILTER);
+        String filter = unfiltered ? null : args[1].toLowerCase();
         int maxFuncs = DEFAULT_MAX_FUNCS;
         if (args.length > 2) {
             try {
