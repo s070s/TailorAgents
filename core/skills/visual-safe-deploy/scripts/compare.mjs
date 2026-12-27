@@ -55,7 +55,23 @@ function styleSets(rows) {
   return sets;
 }
 
-export function compare(path, width, before, after, { layout = true, imageBytes = true } = {}) {
+// A page with held timers has a second reading in `later` (page-compare.mjs): a difference in either one counts. What both
+// readings show is listed once.
+export function compare(path, width, before, after, options) {
+  const first = compareReading(path, width, before, after, options);
+  if (!before.later && !after.later) return first;
+  const second = compareReading(path, width, { ...before, ...before.later }, { ...after, ...after.later }, options);
+  if (first.identical || second.identical) return first.identical ? second : first;
+  const result = { ...first, styleSetDiff: { ...second.styleSetDiff, ...first.styleSetDiff } };
+  for (const [name, value] of Object.entries(second)) {
+    if (first[name] === "same") result[name] = value; // status, title, background
+    else if (/Diffs$|^(text|attr)Only|^unmatchedElements$/.test(name)) result[name] = [...new Set([...first[name], ...value])];
+  }
+  const countOf = (side) => result.unmatchedElements.filter((line) => line.startsWith(`only ${side}: `)).length;
+  return { ...result, unmatchedLiveVisible: countOf("live"), unmatchedLocalVisible: countOf("local") };
+}
+
+function compareReading(path, width, before, after, { layout = true, imageBytes = true } = {}) {
   const result = { path, width, status: before.status === after.status ? "same" : [before.status, after.status], title: before.title === after.title ? "same" : [before.title, after.title] };
   result.loaded = loaded(before.status) && loaded(after.status);
   const text = sequenceDiff(before.lines, after.lines);

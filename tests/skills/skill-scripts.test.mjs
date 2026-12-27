@@ -263,6 +263,18 @@ describeEachClient(ALL_CLIENTS, target => {
     }
   });
 
+  test('page-compare: the reading before and the one after the held timers both count, and equal entries are listed once', async () => {
+    const { compare } = await import(pathToFileURL(path.join(SAFE_DEPLOY_SCRIPTS, 'compare.mjs')).href);
+    const reading = (text) => snapshot({ lines: ['Head', text], rows: [row(`p|${text}|`, 'x0 y0 w100 h20')] });
+    const page = (first, later) => ({ ...reading(first), ...(later && { later: reading(later) }) });
+    assert.equal(compare('/', 800, page('a', 'b'), page('a', 'b')).identical, true);
+    assert.equal(compare('/', 800, page('a'), page('a', 'a')).identical, true, 'one side without a held timer');
+    const first = compare('/', 800, page('a', 'b'), page('x', 'b'));
+    assert.deepEqual([first.identical, first.textOnlyLive, first.textOnlyLocal], [false, ['a'], ['x']]);
+    const both = compare('/', 800, page('a', 'b'), page('x', 'x'));
+    assert.deepEqual([both.identical, both.textOnlyLive, both.textOnlyLocal, both.unmatchedLiveVisible, both.unmatchedLocalVisible], [false, ['a', 'b'], ['x'], 2, 1]);
+  });
+
   test('page-compare: a huge changed block is reported without building the full table', async () => {
     const { sequenceDiff } = await import(pathToFileURL(path.join(SAFE_DEPLOY_SCRIPTS, 'compare.mjs')).href);
     const before = Array.from({ length: 20000 }, (_, index) => `old ${index}`);
@@ -458,12 +470,19 @@ describeEachClient(ALL_CLIENTS, target => {
   // A slow live site is read later than the fast local build, so a timer that runs in between must not decide what is read.
   test('page-compare: script timers of 2 s and more do not depend on how fast a page loads, and what one shows is still compared', async (t) => {
     const page = (body) => `<!doctype html><meta charset="utf-8"><title>Timers</title><style>body{margin:0;background:#fff}#slides p{opacity:0}#slides .on{opacity:1}#main{display:none}</style><body>${body}<img alt="" width="40" height="40" src="/a.svg"><script src="/busy.js"></script>`;
-    // A fading slider, a changing word and a box after 2.5 s.
-    const slider = page(`<div id="slides"><p class="on">First slide</p><p>Second slide</p></div><h1 id="word">One</h1><p id="box" hidden>Newsletter</p>
+    // A fading slider, a changing word, a box after 2.5 s and a text fetched after 3 s, which a slow live site answers late.
+    const slider = page(`<div id="slides"><p class="on">First slide</p><p>Second slide</p></div><h1 id="word">One</h1><p id="box" hidden>Newsletter</p><p id="feed"></p>
       <script>const slides = [...document.querySelectorAll("#slides p")]; let shown = 0;
       setInterval(() => { slides[shown].className = ""; shown = 1 - shown; slides[shown].className = "on"; }, 2500);
       setInterval("word.textContent = word.textContent === 'One' ? 'Two' : 'One'", "2600");
-      setTimeout(() => { box.hidden = false; }, 2500);</script>`);
+      setTimeout(() => { box.hidden = false; }, 2500);
+      setTimeout(async () => { feed.textContent = await (await fetch(window.api)).text(); }, 3000);</script>`);
+    // What a visitor sees first differs and is gone after a timer: a slideshow that sets its own next timer, and a notice.
+    const first = (price, speed) => page(`<style>.slide{display:none}#pulse{animation:pulse ${speed}s infinite}@keyframes pulse{50%{opacity:.2}}</style>
+      <p class="slide">Menu ${price}</p><p class="slide">Terrace</p><p id="notice">Closed at ${price}</p><p id="pulse">Pulse</p>
+      <script>const slides = document.querySelectorAll(".slide"); let at = -1;
+      const showSlides = () => { at = (at + 1) % 2; slides.forEach((slide, index) => { slide.style.display = index === at ? "block" : "none"; }); setTimeout(showSlides, 4000); };
+      showSlides(); setTimeout(() => notice.remove(), 5000);</script>`);
     // All that differs is shown by a timer: a preloader that hides the page for 3 s, a string, extra arguments, a frame and a
     // late step of a staggered reveal. What was cleared, comes after minutes or leads away must not run.
     const waiting = (side) => page(`<div id="main"><p>Main ${side}</p><p id="text"></p><p id="extra"></p><p id="framed"></p><div style="height:2000px"></div><p id="step"></p><p id="never"></p></div><iframe id="frame"></iframe>
@@ -477,21 +496,26 @@ describeEachClient(ALL_CLIENTS, target => {
       const cancelled = setTimeout(never, 2900); setTimeout(() => clearTimeout(cancelled), 2400);
       setTimeout(never, 300000); setTimeout(() => { location.href = "/slider"; }, 2300);</script>`);
     const servers = [];
+    const slowPort = await freePort();
+    const slowAnswers = spawn(process.execPath, ['-e', `require('node:http').createServer((request, response) => setTimeout(() => { response.setHeader('access-control-allow-origin', '*'); response.end('Fetched'); }, Number(request.url.slice(1)))).listen(${slowPort}, '127.0.0.1')`], { stdio: 'ignore' });
     try {
       for (const side of ['live', 'local']) {
         const root = makeFolder(`timers-${side}`);
         servers.push(await startServeStatic(root));
-        const busy = side === 'live' ? 'for (const end = performance.now() + 2700; performance.now() < end;);' : '';
-        for (const [file, text] of Object.entries({ 'busy.js': busy, 'slider.html': slider, 'waiting.html': waiting(side), 'a.svg': '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"/>' })) fs.writeFileSync(path.join(root, file), text);
+        const busy = `window.api = "http://127.0.0.1:${slowPort}/${side === 'live' ? 1800 : 10}";${side === 'live' ? ' for (const end = performance.now() + 2700; performance.now() < end;);' : ''}`;
+        for (const [file, text] of Object.entries({ 'busy.js': busy, 'slider.html': slider, 'waiting.html': waiting(side), 'first.html': side === 'live' ? first('12', 2) : first('21', 3), 'a.svg': '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"/>' })) fs.writeFileSync(path.join(root, file), text);
       }
       const out = path.join(scratchDir, 'timers-out');
-      const result = run(process.execPath, [path.join(SAFE_DEPLOY_SCRIPTS, 'page-compare.mjs'), '--live', servers[0].base, '--local', servers[1].base, '--out', out, '--paths', '/slider,/waiting', '--widths', '800'], { env: { ...process.env, TEMP: scratchDir, TMP: scratchDir } });
+      const result = run(process.execPath, [path.join(SAFE_DEPLOY_SCRIPTS, 'page-compare.mjs'), '--live', servers[0].base, '--local', servers[1].base, '--out', out, '--paths', '/slider,/waiting,/first', '--widths', '800'], { env: { ...process.env, TEMP: scratchDir, TMP: scratchDir } });
       if (/playwright-core not found|no Chrome\/Edge found/.test(result.stderr)) return t.skip('no playwright-core or Chrome here');
-      const [equal, different] = JSON.parse(fs.readFileSync(path.join(out, 'compare.json'), 'utf8'));
+      const [equal, different, firstState] = JSON.parse(fs.readFileSync(path.join(out, 'compare.json'), 'utf8'));
       const shownBy = (side) => ['Main', 'String', 'Argument', 'Frame', 'Step'].map((word) => `${word} ${side}`);
+      assert.deepEqual([firstState.textOnlyLive, firstState.textOnlyLocal], [['Menu 12', 'Closed at 12'], ['Menu 21', 'Closed at 21']]);
+      assert.equal(firstState.attrOnlyLive.length, 3, 'one line per keyframe, not a second set for an animation the first reading paused');
       assert.equal(equal.identical, true, JSON.stringify(equal, null, 1));
       assert.deepEqual([different.textOnlyLive, different.textOnlyLocal], [shownBy('live'), shownBy('local')]);
     } finally {
+      slowAnswers.kill();
       for (const server of servers) server.stop();
     }
   });

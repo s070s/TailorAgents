@@ -24,7 +24,9 @@ pages (or in both sources) yourself and name it in the report; the result stays 
 Animation lines that differ only in duration or delay, and by other amounts in each run, come from a script that picks them at
 random: rerun once to see that and name it in the report; the result stays "not identical".
 
-A slider or changing word driven by a script timer of 2 s or more is read in the same state on both sides (SKILL.md step 4).
+A slider or changing word driven by a script timer of 2 s or more is read in the same states on both sides (SKILL.md step 4);
+the `--shots` show the page after its held timers ran, so a difference in its first slide or in a notice that goes away is only
+in the list.
 One driven by a shorter timer or frame by frame (`requestAnimationFrame`) can still be caught at another point, so its differences
 change from run to run. Layout only: rerun with `--no-layout` and say so in the report. Text, styles or elements too:
 compare its slides on both pages yourself and name it in the report; the result stays "not identical".

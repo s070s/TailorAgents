@@ -45,9 +45,11 @@ OK. If the profile's deploy-method script (e.g. the read-tree upgrade) is missin
    video or canvas, the drawing inside an inline SVG, corner radius, shadow size, text shadow, filters, picture crop
    (`object-fit`, `object-position`), masks (often icons), `clip-path`, which of two overlapping elements is on top,
    transforms that keep the box, letter spacing, list markers, what a one-time or scroll-tied animation shows on its way,
-   scripts with the motion they make, and most of what a script timer of 2 s or more does: one set with `setTimeout` for up to
-   10 s runs once before the reading (a preloader opens, a box appears; what it takes away is not read), one with
-   `setInterval` or for longer never runs, so a slider shows one slide. When the change touches one of these, look at
+   scripts with the motion they make, and what a script timer shows that never runs. The page is read before any timer of 2 s
+   or more runs; then each `setTimeout` of 2 to 10 s set so far runs once and the page is read again (a preloader opens, a box
+   appears). These never run: a `setInterval` of 2 s or more, a `setTimeout` of more than 10 s, and any timer of 2 s or more
+   set after those ran, also by one of them. So a slider shows one or two slides, and a preloader with two long steps
+   stays closed. When the change touches one of these, look at
    it yourself and say so. Exit 1 = a difference, `FAIL … NOT LOADED`, or no pages (sitemap missing or empty). **NOT LOADED is never a pass**, however
    "basically identical" the rest is: rerun the same command once (failed live grabs are not cached, so only they
    load again); still NOT LOADED → stop, find out why (live down? local server or build broken?) and tell the Owner —
