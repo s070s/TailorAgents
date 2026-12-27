@@ -871,6 +871,44 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.equal(ownFolder.status, 0, ownFolder.stdout + ownFolder.stderr);
   });
 
+  // UTF-8 bytes read as cp1252, where the bytes cp1252 leaves undefined become control characters, as Windows does it.
+  // latin1: every byte becomes the character with the same number.
+  const CP1252_HIGH = '\u20ac\u0081\u201a\u0192\u201e\u2026\u2020\u2021\u02c6\u2030\u0160\u2039\u0152\u008d\u017d\u008f'
+    + '\u0090\u2018\u2019\u201c\u201d\u2022\u2013\u2014\u02dc\u2122\u0161\u203a\u0153\u009d\u017e\u0178';
+  const asLatin1 = text => Buffer.from(text, 'utf8').toString('latin1');
+  const asCp1252 = text => asLatin1(text).replace(/[\u0080-\u009f]/g, char => CP1252_HIGH[char.charCodeAt(0) - 0x80]);
+
+  // Names every file with a problem.
+  function filesWithMojibake(name, texts) {
+    const folder = makeFolder(name);
+    texts.forEach((text, index) => fs.writeFileSync(path.join(folder, `${index}.txt`), `before ${text} after\n`));
+    const result = runPython([TEXT_HEALTH, folder]);
+    const bad = [...result.stdout.matchAll(/^BAD .*?(\d+)\.txt MOJIBAKE /gm)].map(match => texts[Number(match[1])]);
+    assert.equal(result.status, bad.length ? 1 : 0, result.stdout + result.stderr);
+    return { bad, output: result.stdout };
+  }
+
+  test('text_health finds UTF-8 text of any language that was read as cp1252 or Latin-1', (t) => {
+    if (!pythonPath) return t.skip('python is not available');
+    const words = ['\u039a\u03bb\u03b5\u03b9\u03c3\u03c4\u03ac', '\u0391\u03b8\u03ae\u03bd\u03b1', '\u038f\u03c1\u03b5\u03c2 \u03bb\u03b5\u03b9\u03c4\u03bf\u03c5\u03c1\u03b3\u03af\u03b1\u03c2',
+      'Gr\u00fc\u00dfe', 'M\u00e4dchen', 'SCH\u00d6N', 'tr\u00e8s', 'voil\u00e0', 'L\u00e0', 'ma\u00f1ana', '\u0420\u0443\u0441\u0441\u043a\u0438\u0439', 'za\u017c\u00f3\u0142\u0107', '\u65e5\u672c',
+      'a \u2014 b', 'it\u2019s', '\u20ac 5', '\u00a9 2026', 'a\u00a0b', '\ud83d\ude00', 'AVI\u00d5ES', '\u201cIRM\u00c3\u201d', '\ufeff'];
+    for (const [form, broken] of [['cp1252', words.map(asCp1252)], ['latin1', words.map(asLatin1)]]) {
+      const { bad, output } = filesWithMojibake(`mojibake-${form}`, broken);
+      assert.deepEqual(broken.filter(text => !bad.includes(text)), [], `${form}: ${output}`);
+    }
+    const long = filesWithMojibake('mojibake-long', [asCp1252('\u039a\u03bb\u03b5\u03b9\u03c3\u03c4\u03ac \u03c3\u03ae\u03bc\u03b5\u03c1\u03b1 '.repeat(200))]).output;
+    assert.ok(long.split('\n')[0].length < 400, `one file prints ${long.split('\n')[0].length} characters`);
+  });
+
+  test('text_health leaves correct accented text alone, a capital before a closing quote, an ellipsis or a dash too', (t) => {
+    if (!pythonPath) return t.skip('python is not available');
+    const words = ['\u039a\u03bb\u03b5\u03b9\u03c3\u03c4\u03ac \u00ab\u0391\u03b8\u03ae\u03bd\u03b1\u00bb \u2014 \u03a9\u03c1\u03ac\u03c1\u03b9\u03bf', 'Gr\u00fc\u00dfe aus M\u00fcnchen', 'S\u00e3o Paulo, N\u00c3O',
+      '\u201eMEN\u00dc\u201c', '\u201cMEN\u00dc\u201d', 'MEN\u00dc\u2013ANLAGE', '\u00abCAF\u00c9\u00bb', 'CAF\u00c9\u2026', 'CAF\u00c9\u2019S', '\u201cVOIL\u00c0\u201d', 'gro\u00df\u201c', 'caf\u00e9\u2026\u201d',
+      '\u201cIRM\u00c3\u201d', 'AMANH\u00c3\u2026', 'IRM\u00c3\u2014', 'a single \u00c3', '\u65e5\u672c\u8a9e', '\ud83d\ude00', '\u00a9 2026', '20 \u00b0C, 5 \u00b5m\u00b2'];
+    assert.deepEqual(filesWithMojibake('correct-accents', words).bad, []);
+  });
+
   test('text_health --staged looks only at the staged files under the given paths', (t) => {
     if (!pythonPath) return t.skip('python is not available');
     const repo = makeFolder('staged-paths');

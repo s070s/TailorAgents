@@ -5,18 +5,56 @@ usage: uv run --no-project python -I -X utf8 text_health.py <file or dir> [...] 
              when there are any), to catch mojibake that a partial-staging script put into the INDEX while the
              working tree looks fine.
   --verbose  also print a line for every file that is fine (default: only the files with a problem, then one total).
-Per file: CRLF count, LF-only count, BOM, UTF-8 validity, mojibake markers (UTF-8 read as cp1252, e.g. an em-dash
-that shows as three odd letters). A file with a NUL byte is binary and skipped. Skipped folders: .git, node_modules,
-dist, build, .next.
-Exit 0 = every file is fine; 1 = a file is invalid UTF-8, has mixed endings or contains mojibake markers;
+Per file: CRLF count, LF-only count, BOM, UTF-8 validity, mojibake (UTF-8 of any language read as cp1252 or Latin-1,
+e.g. an em-dash that shows as three odd letters; the first few pieces are printed). A file with a NUL byte is binary
+and skipped. Skipped folders: .git, node_modules, dist, build, .next.
+Exit 0 = every file is fine; 1 = a file is invalid UTF-8, has mixed endings or contains mojibake;
 2 = a path does not exist, no path was given (without --staged) or a file could not be read.
 """
 import os
+import re
 import subprocess
 import sys
 
-# UTF-8 text read as cp1252, written as escapes so that this file does not contain the markers itself.
-MOJIBAKE = ["\u00e2\u20ac", "\u00c3\u00a9", "\u00c3\u00b6", "\u00c2\u00a0", "\u00ce\u0091"]
+# Turns text back into the bytes it was read from: the characters cp1252 shows for 0x80 to 0x9F become the character
+# with the byte's number. Characters up to U+00FF stand for their own byte already, all others never match below.
+CP1252_BYTES = {ord(bytes([byte]).decode("cp1252")): byte for byte in range(0x80, 0xA0)
+                if byte not in (0x81, 0x8D, 0x8F, 0x90, 0x9D)}
+# One UTF-8 character of two, three or four bytes, seen as one character per byte.
+UTF8_CHARACTER = (r"(?:[\xc2-\xdf][\x80-\xbf]|\xe0[\xa0-\xbf][\x80-\xbf]|[\xe1-\xef][\x80-\xbf]{2}"
+                  r"|\xf0[\x90-\xbf][\x80-\xbf]{2}|[\xf1-\xf4][\x80-\xbf]{3})")
+MOJIBAKE_RUN = re.compile(UTF8_CHARACTER + "+")
+# Correct text holds single pairs that look the same: a capital letter with an accent before a closing quote, an
+# ellipsis or a dash. So a single one counts only when it starts as broken Latin letters, signs, dashes, quotes and
+# emoji do, and not when it is a capital A with tilde that ends a word in capitals and has such a mark after it.
+SINGLE_START = "\xc2\xc3\xe2\xf0"
+CAPITALS_BEFORE = re.compile(r"[A-Z\xc0-\xde]{2}\Z")
+WORD_END_MARK = re.compile(r"\xc3[\x85\x91-\x94\x96\x97\x9b\xbb](?![A-Za-z\xc0-\xff])")
+# Never correct text: a curly quote whose third character got lost (cp1252 has none for the byte), and a broken BOM.
+FIXED_MARKERS = ["\u00e2\u20ac", "\u00ef\u00bb\u00bf"]
+MAX_SHOWN = 3
+MAX_SHOWN_LENGTH = 20
+
+
+def find_mojibake(text):
+    """Return the first few different pieces of the text that are UTF-8 read as cp1252 or Latin-1."""
+    as_bytes = text.translate(CP1252_BYTES)
+    found = []
+    for match in MOJIBAKE_RUN.finditer(as_bytes):
+        start, end = match.span()
+        piece = text[start:end]
+        single = re.fullmatch(UTF8_CHARACTER, match.group()) is not None
+        # A control character is never in correct text: Latin-1 shows it, and cp1252 for the five bytes it has no letter for.
+        if single and not re.search(r"[\x80-\x9f]", piece):
+            if match.group()[0] not in SINGLE_START:
+                continue
+            if CAPITALS_BEFORE.search(as_bytes, max(0, start - 2), start) and WORD_END_MARK.match(as_bytes, start):
+                continue
+        if piece[:MAX_SHOWN_LENGTH] not in found:
+            found.append(piece[:MAX_SHOWN_LENGTH])
+        if len(found) == MAX_SHOWN:
+            return found
+    return found or [marker for marker in FIXED_MARKERS if marker in text]
 
 
 def check(name, raw, verbose=False):
@@ -30,10 +68,9 @@ def check(name, raw, verbose=False):
     lf_only = raw.count(b"\n") - crlf
     bom = raw.startswith(b"\xef\xbb\xbf")
     try:
-        text = raw.decode("utf-8")
-        moj = [m for m in MOJIBAKE if m in text]
+        moj = find_mojibake(raw.decode("utf-8"))
     except UnicodeDecodeError:
-        text, moj = None, []
+        moj = []
         bad.append("NOT-UTF8")
     if crlf and lf_only:
         bad.append("MIXED-EOL")
