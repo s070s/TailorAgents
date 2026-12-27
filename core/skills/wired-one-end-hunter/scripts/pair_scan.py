@@ -7,8 +7,8 @@ usage:
 
 Each REGEX's first non-empty capture group is the channel key. Several --produce/--consume/--declare may be given.
 Globs: "**/" means any number of folders (also none), "*" stays inside one folder; a glob with a "/" must match the whole
-relative path, a glob without one matches the file name anywhere. --tests: a value without glob characters is a folder
-name matched at any depth ("tests" and "tests/" both mean pkg/tests/x.ts too) or one exact file path.
+relative path, a glob without one matches the file name anywhere; "\\" counts as "/". --tests: a value without glob
+characters is a folder name matched at any depth ("tests" and "tests/" both mean pkg/tests/x.ts too) or one exact file path.
 --skip-dir adds a folder name to the skipped ones (SKIP_DIRS below); --include-dir scans one of them after all (addons: Godot plugins).
 Binary files (images, audio, archives, fonts) are never read.
 A hit inside a --tests path counts separately: a key whose only consumer (or producer) is a test is reported as
@@ -16,7 +16,8 @@ TEST-ONLY, because a test that joins the group or connects the signal itself pro
 Output is a HEURISTIC list: data-driven dispatch (keys built at runtime, reflection, config files) produces
 false positives, and every row must be confirmed by reading the code before anything is wired or deleted.
 Allowlist: one key per line (# comments) = known one-ended today; listed keys are reported as ALLOWED.
-Exit code: 0 always (it is a finder, not a gate); with --gate, exit 1 when any non-allowlisted row exists.
+Exit code: 0 (it is a finder, not a gate); with --gate, exit 1 when any non-allowlisted row exists; 2 with one line on
+stderr when --root is not a folder, no file matches --src (a scan of nothing), or the --allow file does not exist.
 """
 import argparse
 import bisect
@@ -107,6 +108,11 @@ def keys_of(match):
     return []
 
 
+def stop(message):
+    print(f"pair_scan.py: {message}", file=sys.stderr)
+    sys.exit(2)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--root", required=True)
@@ -125,11 +131,11 @@ def main():
 
     skip_dirs = (SKIP_DIRS | set(a.skip_dir)) - set(a.include_dir)
     p = PRESETS.get(a.preset, {})
-    src = a.src or p.get("src", ["**/*"])
+    src = [g.replace("\\", "/") for g in a.src] or p.get("src", ["**/*"])
     pats = {k: [re.compile(x, re.M) for x in (getattr(a, k) or p.get(k, []))] for k in ("declare", "produce", "consume")}
     if not pats["produce"] or not pats["consume"]:
         sys.exit("need --preset or both --produce and --consume")
-    tests = a.tests or ["tests", "test", "**/*.test.*", "**/*.spec.*", "**/__tests__/**"]
+    tests = [t.replace("\\", "/") for t in a.tests] or ["tests", "test", "**/*.test.*", "**/*.spec.*", "**/__tests__/**"]
 
     def is_test(rel):
         for t in tests:
@@ -142,12 +148,20 @@ def main():
                 return True
         return False
 
+    # A scan of nothing must never read as a clean one.
+    if not os.path.isdir(a.root):
+        stop(f"--root {a.root} is not a folder")
+    if a.allow is not None and not os.path.isfile(a.allow):
+        stop(f"--allow {a.allow} is not a file")
+
+    scanned = 0
     hits = {}  # key -> role -> {"real": [...], "test": [...]}
     for rel in walk(a.root, src, skip_dirs):
         try:
             text = open(os.path.join(a.root, rel), encoding="utf-8", errors="replace").read()
         except OSError:
             continue
+        scanned += 1
         side = "test" if is_test(rel) else "real"
         line_starts = [0] + [m.end() for m in re.finditer("\n", text)]  # one pass per file; bisect gives each match's line
         for role, rx_list in pats.items():
@@ -157,8 +171,11 @@ def main():
                     for key in keys_of(m):
                         hits.setdefault(key, {}).setdefault(role, {"real": [], "test": []})[side].append(f"{rel}:{line}")
 
+    if not scanned:
+        stop(f"no file under {a.root} matches {', '.join(src)} (skipped folders: {', '.join(sorted(skip_dirs))})")
+
     allow = set()
-    if a.allow and os.path.exists(a.allow):
+    if a.allow:
         allow = {l.split("#")[0].strip() for l in open(a.allow, encoding="utf-8") if l.split("#")[0].strip()}
 
     rows = []
@@ -189,7 +206,8 @@ def main():
         counts = {}
         for r in rows:
             counts[r["kind"]] = counts.get(r["kind"], 0) + 1
-        print("summary:", ", ".join(f"{k} {v}" for k, v in sorted(counts.items())) or "nothing one-ended found")
+        found = ", ".join(f"{k} {v}" for k, v in sorted(counts.items())) or "nothing one-ended found"
+        print(f"summary: {found} ({scanned} file{'' if scanned == 1 else 's'} scanned)")
     if a.gate and any(r["kind"] != "ALLOWED" for r in rows):
         sys.exit(1)
 

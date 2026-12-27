@@ -179,6 +179,38 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.doesNotMatch(result.out, /pixels/);
   });
 
+  test('pair_scan.py exits 2 with one line when it can scan nothing: missing root, a --src without a file, a missing allow file', { skip: noPython() }, () => {
+    const root = scanTree('scan-nothing', { 'src/x.ts': 'bus.emit("dead")\n' });
+    const allow = writeFile('scan-allow.txt', 'dead # known\n');
+    const NOTHING = [
+      [['--root', path.join(root, 'nowhere')], /--root .*nowhere is not a folder/],
+      [['--root', path.join(root, 'src', 'x.ts')], /--root .*x\.ts is not a folder/],
+      [['--root', root, '--src', 'source/**/*.ts'], /no file .* matches source\/\*\*\/\*\.ts/],
+      [['--root', root, '--skip-dir', 'src'], /no file .* matches /],
+      [['--root', root, '--allow', path.join(root, 'no-list.txt')], /--allow .*no-list\.txt is not a file/],
+    ];
+    for (const [args, message] of NOTHING) for (const mode of [[], ['--gate'], ['--json']]) {
+      const result = runPython(PAIR_SCAN, ['--preset', 'js-events', ...args, ...mode]);
+      assert.equal(result.code, 2, `${args.join(' ')} ${mode}: ${result.out}`);
+      assert.match(result.err, message);
+      assert.equal(result.err.trim().split('\n').length, 1, result.err);
+      assert.equal(result.out, '');
+    }
+    const allowed = runPython(PAIR_SCAN, ['--root', root, '--preset', 'js-events', '--allow', allow, '--gate']);
+    assert.equal(allowed.code, 0, allowed.err);
+    assert.match(allowed.out, /summary: ALLOWED 1 \(1 file scanned\)/);
+  });
+
+  test('pair_scan.py reads backslashes in --src and --tests globs as folders, and the summary names the number of files', { skip: noPython() }, () => {
+    const root = scanTree('scan-backslash', { 'src/a/x.ts': 'bus.emit("dead")\n', 'src/checks/t.ts': 'bus.on("dead")\n' });
+    const result = runPython(PAIR_SCAN, ['--root', root, '--preset', 'js-events', '--src', 'src\\**\\*.ts', '--tests', 'src\\checks\\*.ts', '--gate']);
+    assert.equal(result.code, 1, result.err);
+    assert.match(result.out, /TEST-ONLY-CONSUMER\s+dead\s+src\/a\/x\.ts:1/);
+    assert.match(result.out, /summary: TEST-ONLY-CONSUMER 1 \(2 files scanned\)/);
+    const clean = scanTree('scan-clean', { 'x.ts': 'bus.emit("k"); bus.on("k")\n' });
+    assert.match(runPython(PAIR_SCAN, ['--root', clean, '--preset', 'js-events']).out, /summary: nothing one-ended found \(1 file scanned\)/);
+  });
+
   // ---- stop_math.py ----
 
   test('stop_math.py reads 5pm and 5:30am, and needs --ci', { skip: noPython() }, () => {
