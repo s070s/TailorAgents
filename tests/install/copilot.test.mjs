@@ -236,6 +236,22 @@ test('install copilot reports a settings.json that is not plain JSON and leaves 
   assert.deepEqual(Object.keys(fileHashes(layout.copilot)).filter(name => name.startsWith('settings.json.bak-')), []);
 });
 
+test('install copilot over a settings.json and mcp-config.json that do not parse reports each once and still ends with its last steps', { skip: noPwsh }, () => {
+  const layout = newHome(scratchRoot, 'cut-off-config');
+  const text = '{ "a": 1';
+  const names = ['settings.json', 'mcp-config.json'];
+  fs.mkdirSync(layout.copilot, { recursive: true });
+  for (const name of names) fs.writeFileSync(copilotFile(layout, name), text);
+  const result = installCopilot(layout);
+  assert.equal(result.status, 1, result.output);
+  for (const name of names) {
+    assert.equal(result.output.match(new RegExp(`issue: ${name.replace('.', '\\.')} on this PC is not plain JSON`, 'g'))?.length, 1, result.output);
+    assert.equal(fs.readFileSync(copilotFile(layout, name), 'utf8'), text);
+  }
+  assert.doesNotMatch(result.output, /install stopped|set a model for the subagents/);
+  assert.match(result.output, /^- sign in: `copilot`/m);
+});
+
 function installWithMiseNode(layout, versionedFolder) {
   const pathValue = `${versionedFolder};${layout.bin};${process.env.PATH || process.env.Path || ''}`;
   return runInstall(layout, ['-Clients', 'copilot', '-Set', 'Essentials'], { extraEnv: { PATH: pathValue } });

@@ -113,11 +113,19 @@ function Merge-ClientConfig {
     Install-CopilotHook
 }
 
+# A live config file for the checks after the merge: its parsed document ($null when missing or empty), and readable =
+# $false for text that does not parse, which the merge reported and left alone: nothing can be checked in it.
+function Read-MergedConfig([string]$FileName) {
+    try { return [ordered]@{ readable = $true; document = Read-JsonFile (Join-Path $ConfigDir $FileName) } }
+    catch { return [ordered]@{ readable = $false; document = $null } }
+}
+
 # The models of the three subagents are per PC (the repo sets only their effort); without them every subagent runs on
 # the session's model, so the tiers the instructions promise do not exist.
 function Add-MissingModelStep {
-    $settings = Read-JsonFile (Join-Path $ConfigDir 'settings.json')
-    $missing = @('searcher', 'implementer', 'reviewer' | Where-Object { -not (Test-ConfigPathSet $settings "subagents.agents.$_.model") })
+    $settings = Read-MergedConfig 'settings.json'
+    if (-not $settings.readable) { return }
+    $missing = @('searcher', 'implementer', 'reviewer' | Where-Object { -not (Test-ConfigPathSet $settings.document "subagents.agents.$_.model") })
     if ($missing.Count -eq 0) { return }
     $ManualSteps.Add("set a model for the subagents $($missing -join ', ') (settings.json subagents.agents.<name>.model, or /subagents in copilot): a cheap one for searcher, a mid one for implementer, the strongest for reviewer; without it they run on the session's model")
 }
@@ -344,12 +352,12 @@ function Add-MissingSecretStep {
     foreach ($pair in @(@('secretSettingKeys', 'settings.json'), @('secretConfigKeys', 'mcp-config.json'))) {
         $metaKey, $fileName = $pair
         if (-not $meta.Contains($metaKey)) { continue }
-        $configPath = Join-Path $ConfigDir $fileName
         # A dry run wrote nothing: the file as the merge would leave it is not on disk, so the PC's present one is read.
-        $config = if (Test-Path -LiteralPath $configPath) { Read-JsonFile $configPath } else { $null }
+        $config = Read-MergedConfig $fileName
+        if (-not $config.readable) { continue }
         $repoConfig = Read-JsonFile (Join-Path $ClientTree $fileName)
         foreach ($dottedPath in @($meta[$metaKey] | Where-Object { $_ })) {
-            if (Test-ConfigPathSet $config $dottedPath (Get-SecretListFlag $meta $dottedPath) $repoConfig) { continue }
+            if (Test-ConfigPathSet $config.document $dottedPath (Get-SecretListFlag $meta $dottedPath) $repoConfig) { continue }
             $ManualSteps.Add("set `"$dottedPath`" in $fileName on this PC; sync.ps1 keeps secret values out of the repo")
         }
     }
