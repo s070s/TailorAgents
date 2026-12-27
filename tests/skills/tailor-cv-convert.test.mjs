@@ -2,8 +2,9 @@
 // the conversions run only against the claude render, and every render is checked for its own temp folder. Bad
 // arguments exit 2 with a message and write nothing; a small generated .docx becomes a PDF with the default engine and
 // with LibreOffice, and that PDF turns back into a .docx through Word; a small generated .html page becomes a .docx
-// with both engines, and that .docx a PDF. A conversion whose program is not on this PC (Word, LibreOffice) is skipped
-// with the script's own message as the reason.
+// with both engines, and that .docx a PDF; a TEMP path with a space neither hangs LibreOffice nor moves the folders
+// beside it. A conversion whose program is not on this PC (Word, LibreOffice) is skipped with the script's own
+// message as the reason.
 import { test, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -35,7 +36,11 @@ let docxPath;
 let htmlPath;
 
 function runConvert(...argumentList) {
-  return spawnSync('pwsh', ['-NoProfile', '-NonInteractive', '-File', CONVERT, ...argumentList], { encoding: 'utf8', timeout: RUN_TIMEOUT_MS });
+  return runConvertWithEnv({}, ...argumentList);
+}
+
+function runConvertWithEnv(extraEnv, ...argumentList) {
+  return spawnSync('pwsh', ['-NoProfile', '-NonInteractive', '-File', CONVERT, ...argumentList], { encoding: 'utf8', timeout: RUN_TIMEOUT_MS, env: { ...process.env, ...extraEnv } });
 }
 
 function skipWhenMissing(t, run) {
@@ -61,7 +66,8 @@ before(() => {
   const zip = spawnSync('pwsh', ['-NoProfile', '-NonInteractive', '-Command',
     '$ErrorActionPreference="Stop"; [IO.Compression.ZipFile]::CreateFromDirectory($env:FIXTURE_PARTS, $env:FIXTURE_DOCX)'],
   { encoding: 'utf8', timeout: RUN_TIMEOUT_MS, env: { ...process.env, FIXTURE_PARTS: partsDir, FIXTURE_DOCX: docxPath } });
-  assert.equal(zip.status, 0, zip.stderr);
+  // without pwsh the tests that run the script fail by themselves; the checks of its text still run
+  if (zip.error?.code !== 'ENOENT') assert.equal(zip.status, 0, zip.stderr);
   htmlPath = path.join(testDir, 'notes.html');
   fs.writeFileSync(htmlPath, NOTES_HTML);
 });
@@ -76,6 +82,12 @@ test('every render\'s convert.ps1 keeps its scratch files in its own client\'s t
     const tempFolders = [...script.matchAll(/Join-Path \$env:TEMP ['"]([^\\'"]+)\\tailor-cv\\/g)].map(match => match[1]);
     assert.deepEqual(tempFolders, [target.tempName, target.tempName], `${target.id}: temp folders ${tempFolders.join(', ')}`);
   }
+});
+
+test('the LibreOffice profile address is made by the Uri class, never by joining text (a space in it hangs LibreOffice)', () => {
+  const script = fs.readFileSync(CONVERT, 'utf8');
+  assert.doesNotMatch(script, /file:\/\//);
+  assert.match(script, /\$profileUrl = \[Uri\]::new\(\$LIBREOFFICE_PROFILE\)\.AbsoluteUri/);
 });
 
 test('a missing input file exits 2 with a message', () => {
@@ -155,6 +167,23 @@ test('.docx -> .pdf with LibreOffice', t => {
   assert.equal(run.status, 0, run.stderr);
   assert.match(run.stdout, /Converted with LibreOffice/);
   assertPdf(pdfPath);
+});
+
+test('.docx -> .pdf with LibreOffice under a TEMP path with a space, # and % moves nothing beside that folder', t => {
+  const usersDir = path.join(testDir, 'users');
+  const tempDir = path.join(usersDir, 'First Last', 'a#b 50%', 'temp');
+  fs.mkdirSync(tempDir, { recursive: true });
+  fs.mkdirSync(path.join(usersDir, 'Other'));
+  const sentinels = [path.join(usersDir, 'sentinel.txt'), path.join(usersDir, 'Other', 'sentinel.txt'), path.join(usersDir, 'First Last', 'sentinel.txt')];
+  for (const sentinel of sentinels) fs.writeFileSync(sentinel, 'kept');
+  const pdfPath = path.join(testDir, 'CV-temp-with-space.pdf');
+  const run = runConvertWithEnv({ TEMP: tempDir, TMP: tempDir }, '-In', docxPath, '-Out', pdfPath, '-Engine', 'libreoffice');
+  if (run.error?.code === 'ENOENT') return t.skip('pwsh is not installed');
+  if (skipWhenMissing(t, run)) return;
+  assert.equal(run.status, 0, run.stderr);
+  assertPdf(pdfPath);
+  for (const sentinel of sentinels) assert.equal(fs.readFileSync(sentinel, 'utf8'), 'kept');
+  assert.deepEqual(fs.readdirSync(usersDir).sort(), ['First Last', 'Other', 'sentinel.txt'], 'no SafeMode or profile folder beside the user folders');
 });
 
 // The .docx made from the page is checked by converting it on to a PDF with the same engine: that opens it.

@@ -112,11 +112,13 @@ function Find-LibreOffice {
 function Convert-WithLibreOffice([string] $Source, [string] $Target, [string] $Direction) {
     $soffice = Find-LibreOffice
     if (-not $soffice) { return $false }
+    # Its own profile keeps an open LibreOffice window from taking the job over. The address must be percent-encoded:
+    # LibreOffice cuts it at a space, takes the folder above as its profile, hangs and moves what is in there.
+    $profileUrl = [Uri]::new($LIBREOFFICE_PROFILE).AbsoluteUri
+    if ($profileUrl.Contains(' ')) { Exit-WithMessage "The LibreOffice profile folder has no usable address: $profileUrl" 1 }
     # LibreOffice names its output after the source, so it writes into a private folder first.
     $workFolder = Join-Path $env:TEMP "{{agents:temp-name}}\tailor-cv\convert-$PID"
     New-Item -ItemType Directory -Force -Path $workFolder, $LIBREOFFICE_PROFILE | Out-Null
-    # Its own profile keeps an open LibreOffice window from taking the job over.
-    $profileUrl = 'file:///' + ($LIBREOFFICE_PROFILE -replace '\\', '/')
     $formatArguments = @('--convert-to', 'pdf')
     $extension = '.pdf'
     if ($Direction -eq 'html-to-docx') {
