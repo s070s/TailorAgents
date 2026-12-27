@@ -1281,3 +1281,20 @@ function Test-GitHubLoginDone {
     $helpers = @(git config --get-all 'credential.helper') + @(git config --get-all 'credential.https://github.com.helper')
     return @($helpers | Where-Object { $_ }).Count -gt 0
 }
+
+# The closing step for a PC whose Git has no user.name or user.email (`gh auth login` and `gh auth setup-git` set
+# neither), else ''. Asked in the home folder, so an identity set only in the repo install.ps1 runs from does not
+# count. Tests never read the real Git config.
+function Get-GitIdentityStep {
+    if ($env:AGENTS_INSTALL_TEST -eq '1') { return '' }
+    $PSNativeCommandUseErrorActionPreference = $false
+    $hasGit = [bool](Get-Command git -ErrorAction SilentlyContinue)
+    $examples = [ordered]@{ 'user.name' = 'Your Name'; 'user.email' = 'you@example.com' }
+    $commands = @(foreach ($key in $examples.Keys) {
+            $value = if ($hasGit) { "$(git -C $HOME config --get $key)".Trim() } else { '' }
+            if (-not $value) { "``git config --global $key `"$($examples[$key])`"``" }
+        })
+    if ($commands.Count -eq 0) { return '' }
+    $privateAddress = if ($commands[-1].Contains('user.email')) { '; to keep your address private, use the noreply address GitHub shows under Settings > Emails' } else { '' }
+    return "tell Git who you are, else no commit works: $($commands -join ' and ')$privateAddress"
+}

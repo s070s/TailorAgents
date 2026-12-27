@@ -1,6 +1,6 @@
-// installer/apps.ps1 and the installer's per-PC helpers (drive text, Git Bash lookup, tree copy, GitHub login check)
-// with stand-in programs first on PATH. These run outside AGENTS_INSTALL_TEST so the real lookups run against the
-// fake winget, npm, mise, claude, gh and git of a scratch home; nothing real is installed or written.
+// installer/apps.ps1 and the installer's per-PC helpers (drive text, Git Bash lookup, tree copy, GitHub login and Git
+// identity checks) with stand-in programs first on PATH. These run outside AGENTS_INSTALL_TEST so the real lookups run
+// against the fake winget, npm, mise, claude, gh and git of a scratch home; nothing real is installed or written.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -176,6 +176,29 @@ test('the closing GitHub login step is asked for only when gh is signed out or g
     assert.equal(status, 0, `${label}: ${output}`);
     assert.match(output, new RegExp(`^done=${expected ? 'True' : 'False'}$`, 'm'), label);
   }
+});
+
+test('the closing Git identity step names what Git lacks, and is left out when name and e-mail are set or in a test install', { skip: noPwsh }, () => {
+  const identityStep = (label, setKeys, env = {}) => {
+    const { status, output } = runApps(`git-identity-${label}`, ['"step=" + (Get-GitIdentityStep)'], {
+      env,
+      // called as: git -C <home> config --get <key>
+      fakes: layout => writeFakeProgram(layout, 'git', [...setKeys.map(key => `if "%~5"=="${key}" (echo a value& exit /b 0)`), 'exit /b 1']),
+    });
+    assert.equal(status, 0, `${label}: ${output}`);
+    return output.match(/^step=(.*?)\r?$/m)[1];
+  };
+  const nameCommand = '`git config --global user.name "Your Name"`';
+  const emailCommand = '`git config --global user.email "you@example.com"`';
+  const nothingSet = identityStep('empty', []);
+  assert.ok(nothingSet.includes(`${nameCommand} and ${emailCommand}`), nothingSet);
+  assert.match(nothingSet, /noreply/);
+  const emailMissing = identityStep('no-email', ['user.name']);
+  assert.ok(emailMissing.includes(emailCommand) && !emailMissing.includes('user.name'), emailMissing);
+  const nameMissing = identityStep('no-name', ['user.email']);
+  assert.ok(nameMissing.includes(nameCommand) && !/user\.email|noreply/.test(nameMissing), nameMissing);
+  assert.equal(identityStep('set', ['user.name', 'user.email']), '');
+  assert.equal(identityStep('test-install', [], { AGENTS_INSTALL_TEST: '1' }), '');
 });
 
 test('Copy-TreeFile records the source hash once, counts, and compares lengths before hashing', { skip: noPwsh }, () => {

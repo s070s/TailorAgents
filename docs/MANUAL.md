@@ -23,6 +23,12 @@ Contents:
   winget install -e --id GitHub.cli
   ```
   Open a new PowerShell 7 window afterwards (the one that ran `winget` does not see the new commands yet).
+- **Tell Git who you are** (without a name and an e-mail address no commit works, yours or an agent's):
+  ```powershell
+  git config --global user.name "Your Name"
+  git config --global user.email "you@example.com"
+  ```
+  To keep your address private, use the noreply address GitHub shows under Settings > Emails.
 - **Get the repo** (it is private, so sign in first):
   ```powershell
   gh auth login
@@ -283,6 +289,7 @@ Copies the live native config (Claude `settings.json`, `plugins.json`; OpenCode 
 - **Sign in**: Claude Code (`claude`, then `/login`), Copilot CLI (`copilot`, then `/login`; needs a Copilot plan), Codex CLI (ChatGPT sign-in), and an OpenCode model provider (then choose the model).
 - **Codex**: start `codex`, run `/hooks` once and approve the installed hooks; until then no guard runs. Codex's Windows sandbox may ask for a one-time set-up (a Windows prompt) the first time it writes a file.
 - **GitHub**: `gh auth login`, then `gh auth setup-git`, so `git push` uses that login.
+- **Git name and e-mail**, if the installer lists them: `git config --global user.name "Your Name"` and `git config --global user.email "you@example.com"` (section 1).
 - **Restart** each client after its install.
 - **Secrets**: set any secret value the installer lists.
 - Optional: an antivirus exclusion for each client's temp folder (it holds the browser profiles) and the toolchain folders the installer names.
