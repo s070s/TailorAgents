@@ -2,7 +2,8 @@
 // waits for a free heavy slot and a calm PC, runs at below-normal priority, writes the full output to a log in
 // <temp>/{{agents:temp-name}}/logs and prints only a short summary. Usage:
 //   node {{agents:config-dir}}/scripts/heavy.mjs [--pwsh] [--cache] [--gate] -- <command>
-// --pwsh runs the command in PowerShell 7; otherwise it runs in Git Bash. Exit code: the command's own, 75 when no
+// --pwsh runs the command in PowerShell 7; otherwise it runs in Git Bash with pipefail, so a test run piped into tail
+// keeps its failure (leave the pipe out: the full log is kept). Exit code: the command's own, 75 when no
 // slot came free within the wait limit, 2 for a usage error (no --, an unknown option), 70 for an internal heavy.mjs
 // error (not the job's), 127 when the shell could not be started.
 // --cache (test suites and gates only, never benchmarks or flake reruns): when the cwd is inside a git checkout with
@@ -81,6 +82,8 @@ const USAGE_EXIT_CODE = 2;
 const INTERNAL_ERROR_EXIT_CODE = 70;
 // what shells return for a command they cannot find
 const START_FAILED_EXIT_CODE = 127;
+// what a shell returns for a program that wrote into a closed pipe (SIGPIPE)
+const CLOSED_PIPE_EXIT_CODE = 141;
 const KNOWN_OPTIONS = ['--pwsh', '--cache', '--gate'];
 const USAGE_TEXT = 'usage: node heavy.mjs [--pwsh] [--cache] [--gate] -- <command>';
 const CACHE_DIR = path.join(lib.TEMP_DIR, 'heavy-cache');
@@ -647,12 +650,13 @@ async function takeSlot(lockPath, limits, isGate) {
   return null;
 }
 
+// Bash with pipefail: a pipe otherwise gives the exit code of its last stage only, and `npm test | tail` always passes.
 // null when the shell is not found (checked before the wait for a slot): never a bare `bash`, which can resolve to
 // WSL's bash.exe in System32 (see lib.findGitBash)
 function shellFor(usePwsh, command) {
   if (usePwsh) return lib.resolveCommand('pwsh') ? { program: 'pwsh', args: ['-NoProfile', '-NonInteractive', '-Command', command] } : null;
   const bash = lib.findGitBash();
-  return bash ? { program: bash, args: ['-c', command] } : null;
+  return bash ? { program: bash, args: ['-o', 'pipefail', '-c', command] } : null;
 }
 
 // The program name of a command line, safe for a file name.
@@ -1059,7 +1063,8 @@ function cacheKeyFor(command, usePwsh) {
     ? 'git ignores this folder' : otherFolderReason(command, usePwsh, checkout, process.cwd());
   if (otherFolder) return { reason: `${otherFolder}; start heavy.mjs in the folder under test` };
   const relativeCwd = path.relative(path.resolve(toplevel), process.cwd()).split(path.sep).join('/');
-  const shell = usePwsh ? 'pwsh' : 'bash';
+  // pipefail in the key: a pass an older heavy.mjs stored without it may be a failure that a pipe hid
+  const shell = usePwsh ? 'pwsh' : 'bash -o pipefail';
   // the environment that commonly changes what a suite does: CI mode, NODE_ENV and the Node version
   const environment = [process.env.CI || '', process.env.NODE_ENV || '', process.version];
   const key = crypto.createHash('sha256').update([tree, relativeCwd, shell, command, ...environment].join('\n')).digest('hex').slice(0, CACHE_KEY_LENGTH);
@@ -1237,6 +1242,9 @@ async function main() {
     console.log(`heavy: exit ${result.code}${signalText} after ${seconds} s | log ${logPath}`);
     const printedTail = result.code === 0 ? result.tail.slice(-PASS_TAIL_LINES) : result.tail;
     if (printedTail.length > 0) console.log(printedTail.join('\n'));
+    if (result.code === CLOSED_PIPE_EXIT_CODE) {
+      console.log('heavy: exit 141: a stage of a pipe wrote after the next one had stopped reading (| head, | grep -q); run the command without that pipe, heavy.mjs keeps the full log and prints only the tail');
+    }
     return result.code;
   } finally {
     removeLock(lockPath);

@@ -965,6 +965,25 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.equal(runCount(countFile), 3, 'the run after both must really run');
   });
 
+  // R4-G2SCHEAVY-03: without pipefail a pipe hides the failure of the tests, and --cache stored it as a pass
+  fullTest('heavy --cache: tests that fail before a pipe keep their exit code and are not stored', () => {
+    writeProfile({ heavySlots: 1, freeRamFloorGb: 0 });
+    const extra = ownTemp('cache-pipe');
+    const { checkout, countFile } = makeCheckout('cache-pipe');
+    const piped = `(${countingCommand(countFile, 3)}) | tail -5`;
+    for (let round = 1; round <= 2; round++) {
+      const result = runHeavyIn(checkout, ['--cache', '--', piped], extra);
+      assert.equal(result.status, 3, result.stdout + result.stderr);
+      assert.match(result.stdout, /suite-tail-line/);
+      assert.doesNotMatch(result.stdout, /exit 141/);
+      assert.equal(runCount(countFile), round, 'a failure is never stored');
+    }
+    assert.equal(runHeavyIn(checkout, ['--', 'false || true'], extra).status, 0);
+    const closed = runHeavyIn(checkout, ['--', 'yes | head -1'], extra);
+    assert.equal(closed.status, 141, closed.stdout + closed.stderr);
+    assert.match(closed.stdout, /heavy: exit 141: a stage of a pipe .*without that pipe/);
+  });
+
   // A floor above this PC's whole RAM: the free RAM is always below it.
   const UNREACHABLE_FLOOR_GB = 1000000;
 
