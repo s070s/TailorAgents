@@ -1133,6 +1133,7 @@ DIR_APP_MARKERS = [
     ("Java app (bundled JRE/JARs)", lambda p: p.endswith(".jar") or "/lib/jvm" in p),
     ("Apple app bundle", lambda p: p.endswith("/contents/info.plist") or re.search(r"\.app/info\.plist$", p) is not None),
 ]
+SKIPPED_FOLDERS = (".git", "node_modules", "__pycache__")
 NOTABLE_ROUTES = {"native-pe", "native-elf", "macho", "macho-fat", "dotnet", "android", "zip", "wasm",
                   "java-class", "archive", "firmware", "compressed", "ole", "frameworks",
                   "disc-iso", "disc-psx", "disc-cue", "nes", "snes", "gb", "gba", "n64", "nds", "megadrive",
@@ -1163,9 +1164,17 @@ def triage_directory(root: str, r: TriageResult, max_files: int) -> None:
     counts, notable, apps, total, scanned = Counter(), [], {}, 0, 0
     truncated = False
     skipped_special = skipped_out_of_tree = 0
+    unreadable, by_name = [], []
     root_real = os.path.realpath(root)
-    for dirpath, dirnames, filenames in os.walk(root):
-        dirnames[:] = [d for d in dirnames if d not in (".git", "node_modules", "__pycache__")]
+
+    def note_unreadable(error: OSError) -> None:
+        if error.filename == root:
+            raise error                  # the target itself: main() reports it
+        unreadable.append((error.filename, error.strerror or str(error)))
+
+    for dirpath, dirnames, filenames in os.walk(root, onerror=note_unreadable):
+        by_name += [os.path.relpath(os.path.join(dirpath, d), root).replace("\\", "/") for d in dirnames if d in SKIPPED_FOLDERS]
+        dirnames[:] = [d for d in dirnames if d not in SKIPPED_FOLDERS]
         for fn in filenames:
             if scanned >= max_files:
                 truncated = True
@@ -1183,7 +1192,8 @@ def triage_directory(root: str, r: TriageResult, max_files: int) -> None:
                 size = os.path.getsize(path)
                 with open(path, "rb") as f:
                     head = f.read(DEEP_HEAD_BYTES if fn.lower().endswith(DEEP_HEAD_EXTENSIONS) else 4096)
-            except OSError:
+            except OSError as error:
+                unreadable.append((path, error.strerror or str(error)))
                 continue
             scanned += 1
             total += size
@@ -1223,7 +1233,15 @@ def triage_directory(root: str, r: TriageResult, max_files: int) -> None:
         "notable_files": [{"size": s, "path": p, "type": l} for s, p, l in heapq.nlargest(20, notable)],
         "skipped_special": skipped_special,
         "skipped_symlink_out_of_tree": skipped_out_of_tree,
+        "skipped_unreadable": len(unreadable),
+        "skipped_by_name": len(by_name),
     }
+    if unreadable:
+        r.notes.append("could not read %d file(s) or folder(s), so the scan is not complete, e.g. %s: %s" % ((len(unreadable),) + unreadable[0]))
+    if by_name:
+        by_name.sort(key=lambda p: not p.endswith("node_modules"))    # the ones that can hold native modules first
+        r.notes.append("left out by name: %s%s; triage such a folder on its own when its content matters"
+                       % (", ".join(by_name[:3]), " and %d more" % (len(by_name) - 3) if len(by_name) > 3 else ""))
     steps = []
     for name in apps:
         if name.startswith("Electron"):
@@ -1340,14 +1358,14 @@ def main(argv=None) -> int:
         return 2
 
     r = TriageResult(path=os.path.abspath(args.path))
-    if os.path.isdir(args.path):
-        triage_directory(args.path, r, args.max_files)
-    else:
-        try:
+    try:
+        if os.path.isdir(args.path):
+            triage_directory(args.path, r, args.max_files)
+        else:
             triage_file(args.path, r, args)
-        except OSError as error:   # locked by another process, or no read right
-            print("error: cannot read %s: %s" % (args.path, error.strerror or error), file=sys.stderr)
-            return 2
+    except OSError as error:   # locked by another process, or no read right
+        print("error: cannot read %s: %s" % (args.path, error.strerror or error), file=sys.stderr)
+        return 2
 
     if args.json:
         print(json.dumps(asdict(r), indent=2))
@@ -1416,9 +1434,9 @@ def print_report(r: TriageResult) -> None:
         d = r.directory
         print("-" * 72)
         print("BY TYPE     : " + ", ".join("%s=%d" % kv for kv in d["by_route"].items()))
-        if d.get("skipped_special") or d.get("skipped_symlink_out_of_tree"):
-            print("SKIPPED     : %d special (FIFO/socket/device), %d symlinks leaving the tree"
-                  % (d.get("skipped_special", 0), d.get("skipped_symlink_out_of_tree", 0)))
+        skipped = tuple(d["skipped_" + kind] for kind in ("unreadable", "special", "symlink_out_of_tree", "by_name"))
+        if any(skipped):
+            print("SKIPPED     : %d unreadable, %d special (FIFO/socket/device), %d symlinks leaving the tree, %d folder(s) by name" % skipped)
         if d["app_markers"]:
             print("APP MARKERS :")
             for m in d["app_markers"]:

@@ -1754,25 +1754,31 @@ test('extract_endpoints.py reads addresses written with escaped slashes (R4-SKRE
   }
 });
 
+// A wrapper that runs a script (first argument) with every open() and folder listing of a name that starts with "locked" refused:
+// read rights cannot be taken away the same way on every system.
+function writeLockedWrapper(directory) {
+  return writeFile(directory, 'run-locked.py', [
+    'import builtins, importlib.util, os, sys',
+    'sys.dont_write_bytecode = True',
+    'def refusing(function):',
+    '    def call(target, *arguments, **options):',
+    '        if os.path.basename(str(target)).startswith("locked"):',
+    '            raise PermissionError(13, "Permission denied", target)',
+    '        return function(target, *arguments, **options)',
+    '    return call',
+    'builtins.open, os.scandir = refusing(open), refusing(os.scandir)',
+    'spec = importlib.util.spec_from_file_location("wrapped", sys.argv[1])',
+    'module = importlib.util.module_from_spec(spec)',
+    'sys.modules["wrapped"] = module',
+    'spec.loader.exec_module(module)',
+    'sys.exit(module.main(sys.argv[2:]))', ''].join('\n'));
+}
+
 test('extract_endpoints.py names what it cannot read and exits 2 when that is the target itself (R4-SKREA1-08)', { skip: SKIP_REASON }, () => {
   const directory = makeTempDir();
   try {
     const script = path.join(TRIAGE_SCRIPTS, 'extract_endpoints.py');
-    // Read rights cannot be taken away the same way on every system, so opening "locked*" fails as it does for a file without read right.
-    const wrapper = writeFile(directory, 'run-locked.py', [
-      'import builtins, importlib.util, os, sys',
-      'sys.dont_write_bytecode = True',
-      'def refusing(function):',
-      '    def call(target, *arguments, **options):',
-      '        if os.path.basename(str(target)).startswith("locked"):',
-      '            raise PermissionError(13, "Permission denied", target)',
-      '        return function(target, *arguments, **options)',
-      '    return call',
-      'builtins.open, os.scandir = refusing(open), refusing(os.scandir)',
-      'spec = importlib.util.spec_from_file_location("extract_endpoints", sys.argv[1])',
-      'module = importlib.util.module_from_spec(spec)',
-      'spec.loader.exec_module(module)',
-      'sys.exit(module.main(sys.argv[2:]))', ''].join('\n'));
+    const wrapper = writeLockedWrapper(directory);
     writeFile(directory, 'tree/open.txt', 'https://open.example.io/v1\n');
     const locked = writeFile(directory, 'tree/locked.txt', 'https://locked.example.io/v1\n');
     writeFile(directory, 'tree/locked-folder/a.txt', 'x\n');
@@ -1809,6 +1815,33 @@ test('extract_endpoints.py counts lines as editors and rg do, only at a line fee
     assert.equal(silent.code, 0, silent.stdout);
     assert.equal(silent.data.binary_files_scanned_as_strings, 1);
     assert.equal(runJson(script, [writeFile(directory, 'empty.txt', '')]).code, 0);
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test('triage.py folder mode names what it cannot read and the folders it leaves out, and exits 2 for a folder it cannot list (R4-SKREA2-04)', { skip: SKIP_REASON }, () => {
+  const directory = makeTempDir();
+  try {
+    const script = path.join(TRIAGE_SCRIPTS, 'triage.py');
+    const wrapper = writeLockedWrapper(directory);
+    const tree = path.join(directory, 'tree');
+    for (const name of ['open.txt', 'locked.txt', 'locked-folder/a.txt', 'app/node_modules/native.node', '.git/HEAD']) writeFile(tree, name, 'x\n');
+    const report = JSON.parse(runPython(wrapper, [script, tree, '--json']).stdout).directory;
+    assert.deepEqual([report.files_scanned, report.skipped_unreadable, report.skipped_by_name], [1, 2, 2]);
+    const text = runPython(wrapper, [script, tree]);
+    assert.equal(text.code, 0);
+    assert.match(text.stdout, /SKIPPED {5}: 2 unreadable, 0 special .*, 2 folder\(s\) by name/);
+    assert.match(text.stdout, /note: could not read 2 file\(s\) or folder\(s\), so the scan is not complete, e\.g\. .*locked.*: Permission denied/);
+    assert.match(text.stdout, /note: left out by name: .*app\/node_modules/);
+    const failing = runPython(wrapper, [script, path.join(tree, 'locked-folder')]);
+    assert.equal(failing.code, 2, failing.output);
+    assert.match(failing.output, /^error: cannot read .*: Permission denied\r?\n$/);
+    // the left-out folder can be scanned on its own, and a complete scan names nothing
+    const complete = runPython(script, [path.join(tree, 'app', 'node_modules')]);
+    assert.equal(complete.code, 0);
+    assert.match(complete.stdout, /1 files scanned/);
+    assert.doesNotMatch(complete.stdout, /SKIPPED|could not read|left out/);
   } finally {
     fs.rmSync(directory, { recursive: true, force: true });
   }
