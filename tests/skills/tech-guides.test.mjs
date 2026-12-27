@@ -174,4 +174,11 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.match(rule, /without a file path of their own/);
     assert.match(rule, /Before 4\.5/);
   });
+
+  test('tech-guides: python.md offers no restricted unpickler for data from outside, only data-only formats', () => {
+    const text = readGuide(path.join('software', 'python.md'));
+    assert.doesNotMatch(text, /or a restricted unpickler|restricting[- ]globals|restrict `Unpickler\.find_class\(\)`|to the allow-list only if trusted/);
+    assert.match(text, /`pickle\.load` on files from users or network \| `json` or another data-only format/);
+    assert.match(text, /allow-list in `find_class\(\)` does not make untrusted data safe/);
+  });
 });

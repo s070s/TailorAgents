@@ -45,7 +45,7 @@ Applies to: Python 3.14 (3.14.7); rules marked 3.15 or 3.12 name the version the
 - Resolve executables with `shutil.which()` or a full path; relaunch Python with `sys.executable`. [Popen][popen]
 - Windows `.bat` / `.cmd` files run through `cmd` regardless of `shell`, so untrusted arguments are parsed by cmd rules. [subprocess][subprocess-security]
 - Never unpickle data from an untrusted or tamperable source: it executes arbitrary code. Use `json` for untrusted input. [pickle](https://docs.python.org/3/library/pickle.html)
-- If pickle must cross a trust boundary, restrict `Unpickler.find_class()` to an allow-list and sign payloads with `hmac`. [restricting globals][restricting-globals]
+- If you must store or send your own pickles, sign them with `hmac` and verify the signature before unpickling; an allow-list in `find_class()` does not make untrusted data safe. [pickle security][pickle-security]
 - `multiprocessing` `Connection.recv()` unpickles; use it only with trusted peers or authenticated connections. [multiprocessing][multiprocessing]
 - Path traversal: `Path.is_relative_to()` is purely lexical and ignores `..`; call `resolve()` on base and target first. [pathlib][pathlib]
 - Other input, secrets and dependency rules: [security](../cross-cutting/security.md).
@@ -63,7 +63,7 @@ Applies to: Python 3.14 (3.14.7); rules marked 3.15 or 3.12 name the version the
 | `UnicodeDecodeError: 'charmap' codec can't decode byte` | High | Locale encoding (cp1252) used on a UTF-8 file | `encoding="utf-8"` [open][open] |
 | `subprocess.TimeoutExpired`, or hang at `wait()` with PIPE | High | No timeout; pipe buffer full while using `wait()` | `run(timeout=)`; `communicate()` [subprocess][communicate] |
 | Failed command goes unnoticed | High | `run()` without `check=True` | `check=True`, handle `CalledProcessError` [run][run] |
-| `_pickle.UnpicklingError: global '...' is forbidden` | Medium | Restricted unpickler blocked a class | Add the needed class to the allow-list only if trusted [restricting globals][restricting-globals] |
+| `_pickle.UnpicklingError: global '...' is forbidden` | Medium | Restricted unpickler blocked a class | Data from outside: change the format to `json` or another data-only one, do not widen the allow-list [pickle security][pickle-security] |
 | `decimal.InvalidOperation` / unexpected digits | High | Float passed to `Decimal`, or context precision exceeded | Build from `str`; `quantize` [decimal](https://docs.python.org/3/library/decimal.html) |
 | Original error missing from traceback | Medium | `raise ... from None` or new exception without `from exc` | `from exc` [chaining][exception-chaining] |
 | `SyntaxWarning: 'return' in a 'finally' block` | Medium | Control flow leaves `finally` (3.14) | Move the exit out of `finally` [what's new](https://docs.python.org/3.14/whatsnew/3.14.html#pep-765-control-flow-in-finally-blocks) |
@@ -80,7 +80,7 @@ Applies to: Python 3.14 (3.14.7); rules marked 3.15 or 3.12 name the version the
 | `time.sleep()` / `requests.get()` in `async def` | `asyncio.sleep()`, `to_thread()`, async client | Blocks the event loop |
 | `x == None`, `x is 5` | `x is None`, `x == 5` | Identity vs equality |
 | `Decimal(0.1)` | `Decimal("0.1")` | Float binary error is copied |
-| `pickle.load` on files from users or network | `json`, or a restricted unpickler | Arbitrary code execution |
+| `pickle.load` on files from users or network | `json` or another data-only format | Arbitrary code execution |
 | Unpinned `pip install pkg` in deploys | Pinned versions with hashes | Non-repeatable, tamperable installs |
 | Moving or copying a `.venv` | Recreate it from the pinned requirements | Environments are not portable |
 
@@ -121,7 +121,7 @@ Applies to: Python 3.14 (3.14.7); rules marked 3.15 or 3.12 name the version the
 [multiprocessing]: https://docs.python.org/3/library/multiprocessing.html#exchanging-objects-between-processes
 [subprocess-security]: https://docs.python.org/3/library/subprocess.html#security-considerations
 [popen]: https://docs.python.org/3/library/subprocess.html#subprocess.Popen
-[restricting-globals]: https://docs.python.org/3/library/pickle.html#restricting-globals
+[pickle-security]: https://docs.python.org/3/library/pickle.html#security-considerations
 [run]: https://docs.python.org/3/library/subprocess.html#subprocess.run
 [start-methods]: https://docs.python.org/3/library/multiprocessing.html#contexts-and-start-methods
 [asyncio-debug-mode]: https://docs.python.org/3/library/asyncio-dev.html#debug-mode
