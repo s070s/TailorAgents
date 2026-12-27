@@ -414,6 +414,13 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.ok(!runs.some(run => run.startsWith('dotnet package list')), 'dotnet package list is not on SDK 8');
   });
 
+  test('the report of the secret scanner is deleted after the last count, by the skill and by the plan', () => {
+    const note = /"tool": "trufflehog".*?"note": "([^"]*)"/.exec(fs.readFileSync(path.join(SKILL_DIR, 'stacks.json'), 'utf8'))[1];
+    assert.match(note, /delete <temp>\/trufflehog\.jsonl after the last count/);
+    const skill = fs.readFileSync(path.join(SKILLS_DIR, 'security-audit', 'SKILL.md'), 'utf8').replace(/\s+/g, ' ');
+    assert.match(skill, /[Dd]elete `[^`]*\/perf\/trufflehog\.jsonl` [^.]*also when the audit stops early/);
+  });
+
   // The plan's analyzers switch on rules the project never chose (AnalysisMode=All), so ordinary code fails them.
   test('speed work waits for the tests and the analyzer settings of the project, not for every rule the plan switches on', () => {
     const skill = fs.readFileSync(path.join(SKILL_DIR, 'SKILL.md'), 'utf8');

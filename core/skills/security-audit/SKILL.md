@@ -17,7 +17,8 @@ Every build, test and tool run below is a heavy job: `node {{agents:config-dir}}
    (read it from the environment or a secret store) and add "rotate <kind> secret" under "Steps only I can do": a
    secret in git history stays exposed until rotated.
 6. Rerun the tests and every scanner until clean. A finding that stays (no fixed version exists, false positive) →
-   report it with the reason, never hide it.
+   report it with the reason, never hide it. After the last count delete `<temp>/perf/trufflehog.jsonl` by its exact
+   path, also when the audit stops early: it holds every found secret in clear.
 7. Report: before/after counts per tool, fixes by `path:line`, "Steps only I can do" (rotations), and the scanners that
    could not run.
 
