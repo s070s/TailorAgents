@@ -95,8 +95,8 @@ function resolveFrom(directory, filePath) {
 // an Edit with one old/new pair per hunk, so a silencer moved from one hunk to another still counts as added. An update
 // also carries `patched`, next to tool_input: the file its text comes from (another one than file_path for a move
 // target) and, for each edit, the hunk's old and new lines with their context, which say where the edit lands.
-function payloadFor(file, target, directory) {
-  const filePath = resolveFrom(directory, target);
+function payloadFor(file, target, directory, resolve) {
+  const filePath = resolve(directory, target);
   if (file.action === 'Add') {
     return { tool_name: 'Write', tool_input: { file_path: filePath, content: file.added.map(line => `${line}\n`).join('') } };
   }
@@ -105,7 +105,7 @@ function payloadFor(file, target, directory) {
   const payload = { tool_name: 'Edit', tool_input: { file_path: filePath, edits } };
   if (file.action !== 'Update') return payload;
   const patched = {
-    source: resolveFrom(directory, file.filePath),
+    source: resolve(directory, file.filePath),
     hunks: hunks.map(hunk => ({ before: hunk.before.join('\n'), after: hunk.after.join('\n') })),
   };
   return { ...payload, patched };
@@ -113,13 +113,14 @@ function payloadFor(file, target, directory) {
 
 // Claude-hook edit payloads ({ tool_name, tool_input: { file_path, content | edits } }, see payloadFor) for a patch
 // text: one per file, and one more for each move target. includeDeleted = false leaves deleted files out (nothing
-// is left to check after the edit).
-function editPayloads(patchText, directory, { includeDeleted = true } = {}) {
+// is left to check after the edit); resolve(directory, filePath) is for a client that opens more path forms than a
+// plain relative or absolute one.
+function editPayloads(patchText, directory, { includeDeleted = true, resolve = resolveFrom } = {}) {
   return parsePatch(patchText)
     .filter(file => includeDeleted || file.action !== 'Delete')
     .flatMap(file => [file.filePath, ...new Set([file.moveTo, ...file.moveTargets])]
       .filter(Boolean)
-      .map(target => payloadFor(file, target, directory)));
+      .map(target => payloadFor(file, target, directory, resolve)));
 }
 
 module.exports = { PATCH_START, editPayloads, hasPatch, parsePatch, patchTextOf };

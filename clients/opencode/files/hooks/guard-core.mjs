@@ -22,6 +22,7 @@
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
+import os from 'node:os';
 import path from 'node:path';
 
 const require = createRequire(import.meta.url);
@@ -86,8 +87,9 @@ const MAX_PARENT_DEPTH = 10;
 const EDIT_TOOLS = new Set(['edit', 'write', 'patch']);
 // The permission action of the edit tools (it covers edit, write and patch: docs/OPENCODE-FACTS.md section 3).
 const EDIT_PERMISSION = 'edit';
-// The read-only file tools, as the tool names pre-read.js knows; their input goes to it as it is (only read's `path`
-// is recorded in docs/OPENCODE-FACTS.md section 6, so pre-read checks every text field).
+// The read-only file tools, as the tool names pre-read.js knows; their input goes to it as it is but for the drive form
+// of `path` (readInput; only read's `path` is recorded in docs/OPENCODE-FACTS.md section 6, so pre-read checks every
+// text field).
 const READ_TOOLS = new Map([['read', 'Read'], ['glob', 'Glob'], ['grep', 'Grep'], ['list', 'List']]);
 // OpenCode's built-in tools that touch no file by path (docs/OPENCODE-FACTS.md section 9), so no guard runs for them.
 // Every other tool (an MCP server's <server>_<tool>, another plugin's) has its input checked by pre-read.js, so a
@@ -108,6 +110,9 @@ export const UNREADABLE_EDIT = 'hook guard: this edit names no file path the gua
 // that are wholly an absolute path, a ~/ path or a file: URL.
 const PATH_KEY = /path|file|dir|folder|cwd|uri|url|src|source|dest|target|root|location/i;
 const WHOLE_PATH = /^(?:[A-Za-z]:[\\/]|[\\/]|~[\\/]|file:)/i;
+// The spellings of a drive OpenCode maps to X:/ on Windows before it opens a path: /x/, /x:/, /cygdrive/x/ and /mnt/x/
+// (read from the published @opencode/util 2.3.0, FSUtil.windowsPath; not probed).
+const DRIVE_FORM = /^\/(?:([a-zA-Z]):(?:[\\/]|$)|(?:cygdrive\/|mnt\/)?([a-zA-Z])(?:\/|$))/;
 // nested input deeper than this is not a tool's input shape (pre-read.js keeps the same limit)
 const MAX_INPUT_DEPTH = 8;
 // The key of the prompt note in a user message's stored metadata (never shown in the chat).
@@ -263,10 +268,27 @@ export function contextOf(result) {
   return decision && typeof decision.additionalContext === 'string' ? decision.additionalContext : '';
 }
 
-// A path as the tool means it: relative paths are relative to the project folder, not to OpenCode's own process folder.
-function resolveFrom(directory, filePath) {
-  if (!directory || typeof filePath !== 'string' || filePath === '') return filePath;
-  return path.resolve(directory, filePath);
+// A path with its drive as X:/ (DRIVE_FORM), on Windows only: elsewhere /c/x is a folder of its own.
+function withDrive(filePath, platform = process.platform) {
+  if (platform !== 'win32') return filePath;
+  return filePath.replace(DRIVE_FORM, (match, colonDrive, drive) => `${(colonDrive || drive).toUpperCase()}:/`);
+}
+
+// A path as OpenCode's file tools and the shell's workdir open it (read from the published @opencode/core 2.3.0,
+// FileAccess.resolvePath): the drive forms mapped, ~ and ~/ (on Windows ~\ too) as the home folder, and a relative path
+// from the project folder, not from OpenCode's own process folder.
+export function resolveFrom(directory, filePath, platform = process.platform) {
+  if (typeof filePath !== 'string' || filePath === '') return filePath;
+  const { join, resolve } = platform === 'win32' ? path.win32 : path.posix;
+  const named = withDrive(filePath, platform);
+  const inHome = named === '~' || named.startsWith('~/') || (platform === 'win32' && named.startsWith('~\\'));
+  const expanded = inHome ? join(os.homedir(), named.slice(2)) : named;
+  return directory ? resolve(directory, expanded) : expanded;
+}
+
+// A read tool's input with its path's drive form mapped; pre-read.js expands ~ and relative paths itself.
+function readInput(input) {
+  return typeof input.path === 'string' ? { ...input, path: withDrive(input.path) } : input;
 }
 
 // A path in the form two names of one file share: its existing part with junctions and 8.3 short names resolved, in
@@ -327,7 +349,7 @@ export function editPayloads(tool, input, directory, options = {}) {
   if (tool === 'write') return [{ tool_name: 'Write', tool_input: { file_path: resolveFrom(directory, targetOf(input)), content: input.content } }];
   if (tool === 'patch') {
     const patchText = patch.patchTextOf(input);
-    return patchText === null ? [] : patch.editPayloads(patchText, directory, options);
+    return patchText === null ? [] : patch.editPayloads(patchText, directory, { ...options, resolve: resolveFrom });
   }
   return [];
 }
@@ -809,7 +831,7 @@ export async function createGuards({ configDir, ctx, nodeCommand = null }) {
       } else if (CODE_TOOLS.has(tool)) {
         refusal = CODE_TOOL_REFUSAL;
       } else if (isCheckedByPreRead(tool)) {
-        const toolInput = READ_TOOLS.has(tool) ? input : pathLikeInput(input);
+        const toolInput = READ_TOOLS.has(tool) ? readInput(input) : pathLikeInput(input);
         const payload = { tool_name: READ_TOOLS.get(tool) || tool, tool_input: toolInput, cwd: directory, session_id: event.sessionID };
         const result = await run('pre-read.js', [], payload);
         refusal = failureOf('pre-read.js', result) || refusalOf(result);

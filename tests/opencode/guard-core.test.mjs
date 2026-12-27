@@ -1323,3 +1323,91 @@ test('relative paths resolve against the project folder, and a patch move target
   await assert.rejects(beforeCall(guards, 'patch', { patchText }), /lockfiles are generated/);
   await assert.rejects(beforeCall(guards, 'edit', { path: 'package-lock.json', oldString: 'a', newString: 'b' }), /lockfiles are generated/);
 });
+
+// OpenCode expands ~ and, on Windows, maps /c/x, /c:/x, /cygdrive/c/x and /mnt/c/x to C:/x before it opens a path. The
+// plugin made <project>/~/.codex/config.toml of such a path, so an edit of the installed guards or of another client's
+// settings passed.
+test('edits: a path spelled ~/ is checked where OpenCode opens it, in every edit tool and patch header', async () => {
+  const guards = await newGuards();
+  const ownConfig = path.relative(os.homedir(), configDir).replace(/\\/g, '/');
+  const refused = [['~/.codex/config.toml', /belongs to another agent client/], ['~/.claude/settings.json', /belongs to another agent client/]];
+  // a scratch folder on another drive than the home folder has no ~/ spelling
+  if (!path.isAbsolute(ownConfig)) refused.push([`~/${ownConfig}/plugins/guards.js`, /is an installed guard file/], [`~/${ownConfig}/opencode.json`, /is an installed guard file/]);
+  const patchOf = (...lines) => ({ patchText: ['*** Begin Patch', ...lines, '*** End Patch'].join('\n') });
+  for (const [target, reason] of refused) {
+    await assert.rejects(beforeCall(guards, 'write', { path: target, content: 'x' }), reason, `write ${target}`);
+    await assert.rejects(beforeCall(guards, 'edit', { path: target, oldString: 'a', newString: 'b' }), reason, `edit ${target}`);
+    await assert.rejects(beforeCall(guards, 'patch', patchOf(`*** Add File: ${target}`, '+x')), reason, `add ${target}`);
+    await assert.rejects(beforeCall(guards, 'patch', patchOf(`*** Update File: ${target}`, '@@', '-a', '+b')), reason, `update ${target}`);
+    await assert.rejects(beforeCall(guards, 'patch', patchOf('*** Update File: a.ts', `*** Move to: ${target}`, '@@', '-a', '+b')), reason, `move to ${target}`);
+    await assert.rejects(beforeCall(guards, 'patch', patchOf(`*** Delete File: ${target}`)), reason, `delete ${target}`);
+  }
+  await beforeCall(guards, 'write', { path: '~/project/a.ts', content: 'x' });
+  await beforeCall(guards, 'edit', { path: '~/project/a.ts', oldString: 'a', newString: 'b' });
+  await beforeCall(guards, 'patch', patchOf('*** Update File: ~/project/a.ts', '@@', '-a', '+b'));
+  await beforeCall(guards, 'write', { path: 'src/~/a.ts', content: 'x' });
+  // the deletion dialog names the file OpenCode deletes
+  const call = await beforeCall(guards, 'patch', patchOf('*** Delete File: ~/project/old.ts'));
+  const editCheck = evaluation(call.id, 'allow', 'edit');
+  guards.hooks['permission.evaluate'](editCheck);
+  assert.equal(editCheck.message, `hook pre-edit-write: deleting ${path.join(os.homedir(), 'project', 'old.ts')} needs the user's confirmation`);
+});
+
+test('a plan child\'s ~/ path counts as scratch only where OpenCode opens it, and the lint step gets that path', async () => {
+  const ownTemp = path.relative(os.homedir(), path.join(tempDir, 'opencode')).replace(/\\/g, '/');
+  if (!path.isAbsolute(ownTemp)) {
+    const guards = await newGuards();
+    await startTurn(guards, 'tilde-plan', 'plan');
+    await createChildSession(guards, 'tilde-child', 'tilde-plan');
+    const child = { sessionID: 'tilde-child', agent: 'general' };
+    await beforeCall(guards, 'write', { path: `~/${ownTemp}/probe.mjs`, content: 'x' }, child);
+    await assert.rejects(beforeCall(guards, 'write', { path: '~/project/a.ts', content: 'x' }, child), /plan mode is read-only/);
+  }
+  const [update] = core.editPayloads('patch', { patchText: '*** Begin Patch\n*** Update File: ~/a.ts\n@@\n-a\n+b\n*** End Patch' }, projectDir, { includeDeleted: false });
+  assert.equal(update.tool_input.file_path, path.join(os.homedir(), 'a.ts'));
+  assert.equal(update.patched.source, path.join(os.homedir(), 'a.ts'));
+});
+
+test('resolveFrom resolves a path as OpenCode does, the drive forms on Windows only', () => {
+  const inHome = (...names) => path.win32.resolve('C:\\proj', path.win32.join(os.homedir(), ...names));
+  const windowsCases = [
+    ['/c/Users/me/.codex/config.toml', 'C:\\Users\\me\\.codex\\config.toml'],
+    ['/C:/Users/me/x', 'C:\\Users\\me\\x'],
+    ['/d:\\x', 'D:\\x'],
+    ['/cygdrive/c/Users/me/x', 'C:\\Users\\me\\x'],
+    ['/mnt/d/x', 'D:\\x'],
+    ['/c', 'C:\\'],
+    ['/code/x', 'C:\\code\\x'],
+    ['/mnt/data/x', 'C:\\mnt\\data\\x'],
+    ['src/c/x', 'C:\\proj\\src\\c\\x'],
+    ['D:/x', 'D:\\x'],
+    ['~', inHome()],
+    ['~/.codex/x', inHome('.codex', 'x')],
+    ['~\\.codex\\x', inHome('.codex', 'x')],
+    ['~other/x', 'C:\\proj\\~other\\x'],
+  ];
+  for (const [given, expected] of windowsCases) assert.equal(core.resolveFrom('C:\\proj', given, 'win32'), expected, given);
+  const linuxCases = [
+    ['/c/x', '/c/x'],
+    ['/mnt/c/x', '/mnt/c/x'],
+    ['~/x', path.posix.resolve('/proj', path.posix.join(os.homedir(), 'x'))],
+    ['~\\x', '/proj/~\\x'],
+  ];
+  for (const [given, expected] of linuxCases) assert.equal(core.resolveFrom('/proj', given, 'linux'), expected, given);
+  assert.equal(core.resolveFrom('/proj', ''), '');
+  assert.equal(core.resolveFrom('/proj', undefined), undefined);
+});
+
+test('Windows: the /c/, /cygdrive/c/ and /mnt/c/ forms of another client\'s folder are refused in edits, workdir and reads', { skip: process.platform === 'win32' ? false : 'OpenCode maps the drive forms on Windows only' }, async () => {
+  const guards = await newGuards();
+  const [drive, fromDrive] = os.homedir().replace(/\\/g, '/').split(':/');
+  for (const root of [`/${drive.toLowerCase()}`, `/${drive}:`, `/cygdrive/${drive.toLowerCase()}`, `/mnt/${drive.toLowerCase()}`]) {
+    const folder = `${root}/${fromDrive}/.codex`;
+    const foreign = /belongs to another agent client/;
+    await assert.rejects(beforeCall(guards, 'write', { path: `${folder}/config.toml`, content: 'x' }), foreign, `write ${folder}`);
+    await assert.rejects(beforeCall(guards, 'patch', { patchText: `*** Begin Patch\n*** Update File: ${folder}/config.toml\n@@\n-a\n+b\n*** End Patch` }), foreign, `patch ${folder}`);
+    await assert.rejects(beforeCall(guards, 'shell', { command: 'ls', workdir: folder }), foreign, `workdir ${folder}`);
+    await assert.rejects(beforeCall(guards, 'read', { path: `${folder}/config.toml` }), foreign, `read ${folder}`);
+    await beforeCall(guards, 'write', { path: `${root}/${fromDrive}/project/a.ts`, content: 'x' });
+  }
+});
