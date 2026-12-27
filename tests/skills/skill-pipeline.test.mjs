@@ -596,9 +596,9 @@ syncBuiltinESMExports();
   });
 
   // par_run.sh with TMPDIR in the scratch folder; the template writes its argument to a file so the key can be checked.
-  function runParRun(worktree, outFile, template, keys) {
+  function runParRun(worktree, outFile, template, keys, extraEnvironment = {}) {
     const toBash = text => text.replace(/\\/g, '/');
-    const environment = { ...process.env, TMPDIR: toBash(testDir) };
+    const environment = { ...process.env, TMPDIR: toBash(testDir), ...extraEnvironment };
     const result = spawnSync(bash, [toBash(PAR_RUN), toBash(worktree), '2', toBash(outFile), template, ...keys], { encoding: 'utf8', env: environment, timeout: RUN_TIMEOUT_MS });
     return { code: result.status, output: `${result.stdout}${result.stderr}` };
   }
@@ -623,5 +623,27 @@ syncBuiltinESMExports();
     assert.equal(result.code, 0, result.output);
     const logs = [...fs.readFileSync(outFile, 'utf8').matchAll(/log=(\S+\.log)/g)].map(match => match[1]);
     assert.equal(new Set(logs).size, 2, `log files collided: ${logs}`);
+  });
+
+  test('par_run.sh refuses the main checkout without MAIN set, and runs in a linked worktree and in a folder outside git', { skip: noBash() }, () => {
+    const repo = makeRepo('par-main');
+    const worktree = addWorktree(repo, 'par-main-wt', 'feat/par');
+    const plain = path.join(testDir, 'par-plain');
+    fs.mkdirSync(plain);
+    const outFile = path.join(testDir, 'par-main.txt');
+    const runIn = (folder, extraEnvironment) => {
+      fs.rmSync(path.join(folder, 'hit.txt'), { force: true });
+      const result = runParRun(folder, outFile, 'echo {} > hit.txt', ['key'], { MAIN: '', ...extraEnvironment });
+      return { ...result, ran: fs.existsSync(path.join(folder, 'hit.txt')) };
+    };
+    const refused = runIn(repo);
+    assert.deepEqual([refused.code, refused.ran], [2, false], refused.output);
+    assert.match(refused.output, /main checkout.*PAR_ALLOW_MAIN=1/i);
+    for (const [folder, extraEnvironment] of [[worktree], [plain], [repo, { PAR_ALLOW_MAIN: '1' }]]) {
+      const result = runIn(folder, extraEnvironment);
+      assert.deepEqual([result.code, result.ran], [0, true], `${folder}: ${result.output}`);
+    }
+    const named = runIn(plain, { MAIN: plain.replace(/\\/g, '/') });
+    assert.deepEqual([named.code, named.ran], [2, false], named.output);
   });
 });

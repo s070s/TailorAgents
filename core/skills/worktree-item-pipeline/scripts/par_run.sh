@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
-# usage: MAIN=<main checkout> par_run.sh <worktree> <P> <outfile> '<command template with {}>' key [key...]
+# usage: par_run.sh <worktree> <P> <outfile> '<command template with {}>' key [key...]
 # Runs the template once per key ({} becomes "$1", the key as one quoted argument; write {} unquoted in the template),
 # P at a time, inside <worktree>.
 #   example: par_run.sh "$WT" 3 /tmp/item7.txt 'npx tsx --test {}' src/lib/a.test.ts src/lib/b.test.ts
 # A per-key lock ($TMPDIR/par_run_locks/<key>) stops two worktrees running the SAME test at once when tests
 # share on-disk state (save files, ports, a dev DB); a lock older than RUN_TIMEOUT+70 s counts as stale: use one
 # RUN_TIMEOUT for every run that shares keys. Refuses the main checkout (stale caches there made
-# every debug-mode test hang for an hour) unless PAR_ALLOW_MAIN=1.
+# every debug-mode test hang for an hour) unless PAR_ALLOW_MAIN=1: git tells it from a linked worktree, so a separate
+# clone is refused too. A folder outside git runs, unless MAIN names it.
 # A key whose lock stays held for PAR_LOCK_WAIT seconds (default 1800) is not run: its line says rc=75 lock-timeout.
 # Logs and locks go under $TMPDIR, default the client's temp folder. A lock records its holder's pid and is taken
 # over at once when that pid is gone; a waiting run says who holds it every 30 s.
@@ -14,9 +15,16 @@
 # Green = rc=0 and err=0. Error markers: VERDICT_ERROR_RE (empty = none). Timeout per run: RUN_TIMEOUT (300).
 set -uo pipefail
 wt=${1:?worktree}; P=${2:?parallel}; out=${3:?outfile}; tmpl=${4:?command template}; shift 4
-if [ -n "${MAIN:-}" ] && [ -z "${PAR_ALLOW_MAIN:-}" ] && \
-   [ "$(cd "$wt" 2>/dev/null && pwd -P)" = "$(cd "$MAIN" && pwd -P)" ]; then
-  echo "par_run: refusing the MAIN checkout ($wt): pass your worktree (PAR_ALLOW_MAIN=1 overrides)" >&2; exit 2
+is_main_checkout() {
+  local dirs
+  # The git dir of a main checkout is the common one; a linked worktree has its own below it. Outside git: no answer.
+  if dirs=$(git -C "$wt" rev-parse --path-format=absolute --git-dir --git-common-dir 2>/dev/null); then
+    [ "${dirs%%$'\n'*}" = "${dirs#*$'\n'}" ] && return 0
+  fi
+  [ -n "${MAIN:-}" ] && [ "$(cd "$wt" 2>/dev/null && pwd -P)" = "$(cd "$MAIN" && pwd -P)" ]
+}
+if [ -z "${PAR_ALLOW_MAIN:-}" ] && is_main_checkout; then
+  echo "par_run: refusing the main checkout ($wt): pass a linked worktree (PAR_ALLOW_MAIN=1 overrides, for example for a separate clone)" >&2; exit 2
 fi
 tmp=${TMPDIR:-/tmp/{{agents:temp-name}}}
 . "$(dirname "${BASH_SOURCE[0]}")/lock.sh"
