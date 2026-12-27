@@ -7509,7 +7509,7 @@ function joinedPathTexts(command, args, context) {
 // True when a text put in place of a word's variables could make a check refuse the command: it names, whole or in one
 // of its parts (--file=x, HEAD:x, @x, open('x')), a secret file, an installed guard or a folder that holds the guards.
 function mayBeRefused(text, name, context, directories) {
-  if (/[*?[]/.test(text) || foreign.guardRootIn(text) || foreign.isSwitchSettingsFile(text)) return true;
+  if (/[*?[]/.test(text) || foreign.guardRootIn(text) || foreign.isSwitchFile(text)) return true;
   const options = { dotNamesHidden: context.dialect === 'posix' };
   const parts = [...new Set([text, ...text.split(/[:=,@<\s"'()]+/)])].filter(Boolean);
   if (parts.some(part => namesSecretFile(part, context) || foreign.guardRootOfWord(part, directories, options))) return true;

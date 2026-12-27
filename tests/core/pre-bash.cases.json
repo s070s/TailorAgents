@@ -1539,6 +1539,7 @@
   { "tool": "PowerShell", "command": "Move-Item $env:TEMP\\@@TEMP_NAME@@\\x.toml @@SETTINGS_FOLDER@@/config.toml -Force # @@TOML_SWITCH@@", "expect": 2, "reason": "a shell command writes" },
   { "tool": "PowerShell", "command": "git mv old.toml @@SETTINGS_FOLDER@@/config.toml # @@TOML_SWITCH@@", "expect": 2, "reason": "a shell command writes" },
   { "tool": "PowerShell", "command": "node -e \"require('fs').writeFileSync('@@SETTINGS_FOLDER@@/config.toml', '@@TOML_SWITCH@@ = false')\"", "expect": 2, "reason": "a shell command writes" },
+  { "tool": "PowerShell", "command": "if ($a) { $f = '@@SETTINGS_FOLDER@@/config.toml' }; Copy-Item x.toml $f # @@TOML_SWITCH@@", "expect": 2, "reason": "a shell command writes" },
   { "tool": "PowerShell", "command": "Get-Content @@SETTINGS_FOLDER@@\\config.toml # @@TOML_SWITCH@@", "expect": 0 },
   { "tool": "PowerShell", "command": "rg -n @@TOML_SWITCH@@ @@SETTINGS_FOLDER@@/config.toml", "expect": 0 },
   { "tool": "PowerShell", "command": "Copy-Item @@SETTINGS_FOLDER@@\\config.toml $env:TEMP\\@@TEMP_NAME@@\\config.toml # @@TOML_SWITCH@@", "expect": 0 },
