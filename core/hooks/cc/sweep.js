@@ -21,7 +21,7 @@ const os = require('os');
 const path = require('path');
 
 const HOOK = 'sweep';
-const lib = require('./boot').loadLib(HOOK, 'note');
+const lib = require('./boot').loadLib(HOOK, 'note', ['./procscan']);
 // the process list, the orphan checks and the stop by PID, shared with the stop-stale-processes skill
 const {
   PROFILE_ROOT_NAME, comparablePath, coreSharePercent, describe, isTestBrowser, isUnderAny, ownAncestors, processKey,

@@ -30,16 +30,21 @@ function fail(failureMode, note) {
   process.exit(exitCode);
 }
 
-function loadLib(hookName, failureMode) {
+// `ownModules`: the modules the hook itself requires besides lib.js (['./waitloop']), loaded here once so that a missing
+// one is reported like a missing lib.js.
+function loadLib(hookName, failureMode, ownModules = []) {
   try {
-    require('./client');
+    // with its extension: without client.js, './client' would find client.json and skip the check of its fields
+    require('./client.js');
   } catch (error) {
     fail(failureMode, `hook ${hookName}: client.json missing or invalid (${error.message}). Use: reinstall this client.\n`);
   }
   // A temp folder that cannot be made or a missing module would otherwise exit 1, which lets the call run.
   try {
     require('./paths').ensureTempDir();
-    return require('./lib');
+    const lib = require('./lib');
+    for (const ownModule of ownModules) require(ownModule);
+    return lib;
   } catch (error) {
     return fail(failureMode, `hook ${hookName}: hooks folder incomplete or unusable (${error.message}). Use: reinstall this client.\n`);
   }

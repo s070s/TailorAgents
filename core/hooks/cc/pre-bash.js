@@ -5,7 +5,7 @@ const os = require('os');
 const path = require('path');
 
 const HOOK = 'pre-bash';
-const lib = require('./boot').loadLib(HOOK, 'refuse');
+const lib = require('./boot').loadLib(HOOK, 'refuse', ['./waitloop']);
 const spellings = require('./spellings');
 const waitloop = require('./waitloop');
 const foreign = lib.foreign;

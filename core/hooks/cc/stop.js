@@ -6,7 +6,7 @@ const fs = require('fs');
 const path = require('path');
 
 const HOOK = 'stop';
-const lib = require('./boot').loadLib(HOOK, 'note');
+const lib = require('./boot').loadLib(HOOK, 'note', ['./git', './wip']);
 // lib.js does not re-export the per-repo snapshot path
 const git = require('./git');
 const wip = require('./wip');

@@ -4,7 +4,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const lib = require('./boot').loadLib('session-start', 'context');
+const lib = require('./boot').loadLib('session-start', 'context', ['./git', './wip']);
 // lib.js does not re-export the per-repo snapshot path
 const git = require('./git');
 const wip = require('./wip');

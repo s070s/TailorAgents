@@ -679,24 +679,49 @@ describeEachClient(ALL_CLIENTS, target => {
     });
   });
 
-  // A guard whose foreign-root module is missing refuses the call: lib.js loads it, inside boot.js's guarded load, so the
-  // hook never fails with exit 1 (which lets the call run).
   const GUARD_PAYLOADS = {
     'pre-bash.js': { tool_name: 'Bash', tool_input: { command: 'git push --force' } },
     'pre-edit-write.js': { tool_name: 'Write', tool_input: { file_path: 'notes.md', content: 'x' } },
     'pre-read.js': { tool_name: 'Read', tool_input: { file_path: 'notes.md' } },
   };
 
-  test('without foreign.js every guard refuses the call', () => {
+  // The module files a file of the hooks folder loads while it loads itself (its requires at the start of a line), and
+  // the ones those load.
+  function modulesLoadedBy(file, found = new Set()) {
+    const source = fs.readFileSync(path.join(HOOKS_DIR, file), 'utf8');
+    for (const [, name] of source.matchAll(/^(?:const .*|\} )= require\('\.\/([\w-]+)'\)/gm)) {
+      const module = `${name}.js`;
+      if (found.has(module)) continue;
+      found.add(module);
+      modulesLoadedBy(module, found);
+    }
+    return found;
+  }
+
+  // Exit 1 would let the call run: boot.js loads lib.js and the modules a hook needs besides it inside its guarded load.
+  // The modules of lib.js are tried with the guards only (every hook loads them the same way); boot.js holds the guarded
+  // load, so it cannot report its own absence.
+  test('without any one module it loads, a hook reports it like a missing client.json: a guard refuses the call, no hook exits 1', () => {
     withHooksCopy(folder => {
-      fs.rmSync(path.join(folder, 'foreign.js'));
-      for (const [hook, payload] of Object.entries(GUARD_PAYLOADS)) {
+      const libModules = ['lib.js', ...modulesLoadedBy('lib.js')];
+      const checked = [];
+      for (const [hook, expected] of Object.entries(CLIENT_FAILURE_REPORTS)) {
         if (!fs.existsSync(path.join(folder, hook))) continue;
-        const input = JSON.stringify({ ...payload, cwd: folder, permission_mode: 'default', session_id: 'test' });
-        const result = spawnSync(process.execPath, [path.join(folder, hook)], { input, encoding: 'utf8', timeout: RUN_TIMEOUT_MS, env: hookEnvironment(HOOK_TEMP) });
-        const details = `${hook}: exit ${result.status}, stdout ${result.stdout}, stderr ${result.stderr}`;
-        assert.equal(result.status, 2, details);
-        assert.match(result.stderr, /hooks folder incomplete or unusable \(Cannot find module '\.\/foreign'[\s\S]*\)/, details);
+        const ownModules = [...modulesLoadedBy(hook)].filter(module => module !== 'boot.js' && !libModules.includes(module));
+        for (const module of GUARD_PAYLOADS[hook] ? [...libModules, ...ownModules] : ownModules) {
+          fs.rmSync(path.join(folder, module));
+          const input = JSON.stringify({ ...GUARD_PAYLOADS[hook], cwd: folder, permission_mode: 'default', session_id: 'test' });
+          const result = spawnSync(process.execPath, [path.join(folder, hook)], { input, encoding: 'utf8', timeout: RUN_TIMEOUT_MS, env: hookEnvironment(HOOK_TEMP) });
+          fs.copyFileSync(path.join(HOOKS_DIR, module), path.join(folder, module));
+          const details = `${hook} without ${module}: exit ${result.status}, stdout ${result.stdout}, stderr ${result.stderr}`;
+          assert.equal(result.status, expected.status, details);
+          const note = /^hook [\w-]+: [^\n]*\(Cannot find module '\.\/([\w-]+)(?:\.js)?'[\s\S]*\)\. Use: reinstall this client\.\n$/.exec(result[expected.stream]);
+          assert.equal(note && `${note[1]}.js`, module, details);
+          checked.push(`${hook} ${module}`);
+        }
+      }
+      for (const pair of ['pre-bash.js foreign.js', 'pre-bash.js waitloop.js', 'session-start.js git.js', 'stop.js wip.js', 'sweep.js procscan.js']) {
+        if (fs.existsSync(path.join(folder, pair.split(' ')[0]))) assert.ok(checked.includes(pair), `${pair} was tried: ${checked.join(', ')}`);
       }
     });
   });
