@@ -864,13 +864,57 @@ function failWithProblems(problems, outcome) {
   fail(`${problems.length} problem(s) ${outcome}`);
 }
 
+// Whether `replacement` would erase what was recorded in the stored task since it was imported or adopted. An adopted task
+// brings its own history along, so everything is compared with the replacement; edited content does not count.
+function losesWork(stored, replacement, storedEntries) {
+  const before = stored.tracking ?? {};
+  const after = replacement.tracking;
+  const history = before.execution_history ?? {};
+  const nextHistory = after.execution_history ?? {};
+  const nextResults = new Map(asList(replacement.acceptance_criteria).map((item) => [item.id, JSON.stringify(item.result)]));
+  const isLostResult = (item) => ["pass", "fail"].includes(item?.result?.status) && nextResults.get(item.id) !== JSON.stringify(item.result);
+  const isLostSubtask = ({ data }) => data.tracking?.parent_id === stored.task_id && !asList(after.depends_on).includes(data.task_id);
+  return (
+    (before.status !== "todo" && before.status !== after.status) ||
+    (history.attempt_count ?? 0) > (nextHistory.attempt_count ?? 0) ||
+    ["last_error", "resume_note"].some((key) => history[key] && history[key] !== nextHistory[key]) ||
+    Boolean(before.git?.completion_commit && !after.git?.completion_commit) ||
+    Boolean(before.parent_id && before.parent_id !== after.parent_id) ||
+    asList(stored.acceptance_criteria).some(isLostResult) ||
+    storedEntries.some(isLostSubtask)
+  );
+}
+
+// The stored tasks by file name in lower case: Windows file names ignore case.
+function entriesByFile(storedEntries) {
+  return new Map(storedEntries.map((entry) => [entry.file.toLowerCase(), entry]));
+}
+
+// Stops, with or without --force, when a new entry would take the place of a stored task that holds work.
+function requireNoLostWork(storedEntries, newEntries) {
+  const storedByFile = entriesByFile(storedEntries);
+  const ids = newEntries.flatMap(({ data }) => {
+    const stored = storedByFile.get(`${data.task_id}.json`.toLowerCase());
+    return stored && losesWork(stored.data, data, storedEntries) ? [stored.data.task_id] : [];
+  });
+  if (ids.length > 0) fail(`${ids.join(", ")} hold(s) work that would be lost (status, results, attempts, notes or subtasks): use edit to change a task; nothing was written`);
+}
+
 // Validates and converts every row, and checks every target, before writing anything: a bad row never leaves half an import.
 function prepareRows(paths, config, template, rows, force, changedEntries = []) {
   validateRows(rows);
   const targets = rows.map((row) => path.join(paths.tasks, `${row.id}.json`));
-  const existing = rows.map((row) => findTaskFile(paths, row.id)).find(Boolean);
-  if (existing && !force) fail(`${shortPath(paths.root, path.join(paths.tasks, existing))} exists (use --force to overwrite)`);
-  const entries = buildImportEntries(rows, config, template, nextOrder(loadTaskEntries(paths.tasks)));
+  const storedEntries = loadTaskEntries(paths.tasks);
+  const storedByFile = entriesByFile(storedEntries);
+  const replaced = rows.map((row) => storedByFile.get(`${row.id}.json`.toLowerCase()));
+  // A replaced task keeps its place when the row names none.
+  rows.forEach((row, index) => (row.order ??= replaced[index]?.data.tracking?.execution_order));
+  const entries = buildImportEntries(rows, config, template, nextOrder(storedEntries));
+  requireNoLostWork(storedEntries, entries);
+  const existing = replaced.find(Boolean);
+  if (existing && !force) {
+    fail(`${shortPath(paths.root, path.join(paths.tasks, existing.file))} exists: use edit to change a task (--force replaces your own fresh import)`);
+  }
   failWithProblems(importProblems(paths, config, template, entries, changedEntries), "in the rows; nothing was imported");
   return { entries, targets };
 }
@@ -2176,6 +2220,7 @@ function commandAdopt(paths, sourceFolder, options) {
   // One archive folder per adopted project, so a second adopt never overwrites the first one's archive.
   const archiveFolder = path.join(paths.archive, path.basename(source));
   // Check every target before writing anything, so a conflict never leaves half an adopt.
+  requireNoLostWork(loadTaskEntries(paths.tasks), entries);
   const conflicts = adoptConflicts(paths, entries, archiveFolder, archiveItems);
   if (conflicts.length > 0 && !options.force) fail(`${shortPath(paths.root, conflicts[0])} exists (use --force to overwrite)`);
   const { config, created, changed, configExisted } = scaffold(paths, configFromHandoffs(project, paths.root, options), options);

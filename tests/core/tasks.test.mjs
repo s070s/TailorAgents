@@ -2306,3 +2306,80 @@ test("coverage reads IDs as requirements does: bold, in backticks, in an indente
     assert.match(none.out, /REQUIREMENTS\.md: no requirement rows found/);
   });
 });
+
+// R4-G1SCTASKS-01
+test("import --force and adopt --force refuse a task that holds work, by its id, and keep the order of one they replace", () => {
+  withTempDir((dir) => {
+    const root = makeProject(path.join(dir, "repo"));
+    const rows = [
+      { id: "W-1", title: "One", objective: "x" },
+      { id: "W-2", title: "Two", objective: "x", order: 15, resume_note: "from the row" },
+      { id: "W-3", title: "Three", objective: "x" },
+    ];
+    importSample(dir, root, rows);
+    const force = (list = rows) => run(root, "import", "--root", root, writeRows(dir, list), "--force");
+    const fresh = snapshot(projectFile(root, "tasks"));
+    const plain = run(root, "import", "--root", root, writeRows(dir, rows));
+    assert.match(plain.out, /tasks\/W-1\.json exists: use edit to change a task \(--force replaces your own fresh import\)/);
+    const replaced = force([{ ...rows[0], title: "One, new" }, { id: "W-2", title: "Two", objective: "x", resume_note: "from the row" }, rows[2]]);
+    assert.equal(replaced.code, 0, replaced.out);
+    assert.deepEqual(["W-1", "W-2", "W-3"].map((id) => readTask(root, id).tracking.execution_order), [10, 15, 30]);
+    assert.equal(readTask(root, "W-1").task.title, "One, new");
+
+    const kinds = [
+      ["done with a result", ["set", "W-1", "done", "--result", "AC-001=pass:proof"]],
+      ["started", ["set", "W-1", "doing"]],
+      ["started and set back", ["set", "W-1", "doing"], ["set", "W-1", "todo"]],
+      ["a failed result", ["set", "W-1", "todo", "--result", "AC-001=fail:no"]],
+      ["an error", ["set", "W-1", "todo", "--error", "broke"]],
+      ["a note", ["set", "W-1", "todo", "--note", "half way"]],
+      ["blocked", ["set", "W-1", "blocked"]],
+      ["dropped", ["drop", "W-1", "--reason", "no longer"]],
+      ["split", ["split", "W-1", path.join(dir, "parts.json")]],
+    ];
+    fs.writeFileSync(path.join(dir, "parts.json"), JSON.stringify([{ id: "W-1-a", title: "Part", objective: "x" }]));
+    for (const [label, ...commands] of kinds) {
+      fs.rmSync(projectFile(root, "tasks"), { recursive: true });
+      for (const [name, text] of Object.entries(fresh)) {
+        fs.mkdirSync(projectFile(root, "tasks"), { recursive: true });
+        fs.writeFileSync(projectFile(root, "tasks", name), text);
+      }
+      for (const [command, ...rest] of commands) assert.equal(run(root, command, "--root", root, ...rest).code, 0, label);
+      const before = snapshot(projectFile(root));
+      const refused = force();
+      assert.equal(refused.code, 1, `${label}: ${refused.out}`);
+      assert.match(refused.out, /W-1 hold.* use edit to change a task/, label);
+      assert.doesNotMatch(refused.out, /W-2|W-3/, label);
+      const withoutForce = run(root, "import", "--root", root, writeRows(dir, rows));
+      assert.equal(withoutForce.code, 1, label);
+      assert.match(withoutForce.out, /use edit to change a task/, label);
+      assert.doesNotMatch(withoutForce.out, /--force/, `${label}: the refusal must not offer --force`);
+      assert.deepEqual(snapshot(projectFile(root)), before, label);
+    }
+    // the subtask of a split keeps its parent
+    fs.writeFileSync(path.join(dir, "again.json"), JSON.stringify([{ id: "W-1-a", title: "Part", objective: "x" }]));
+    assert.match(run(root, "import", "--root", root, path.join(dir, "again.json"), "--force").out, /W-1-a hold/);
+  });
+});
+
+test("adopt --force refuses to undo work done in the repo, and takes a source task whose history is the same", () => {
+  withTempDir((dir) => {
+    const folder = makeHandoffsFolder(dir);
+    const sourceTask = path.join(folder, "tasks", "DM-003.json");
+    const task = readJsonFile(sourceTask);
+    Object.assign(task.tracking.execution_history, { attempt_count: 2, last_error: "old error", resume_note: "old note" });
+    writeJsonFile(sourceTask, task);
+    const root = makeGitRepo(path.join(dir, "repo"));
+    const adopt = (...extra) => run(root, "adopt", "--root", root, folder, ...extra);
+    assert.equal(adopt().code, 0);
+    const again = adopt("--force");
+    assert.equal(again.code, 0, again.out);
+    assert.equal(run(root, "set", "--root", root, "DM-003", "done", "--result", "AC-001=pass:ok").code, 0);
+    const before = snapshot(root);
+    const refused = adopt("--force");
+    assert.equal(refused.code, 1, refused.out);
+    assert.match(refused.out, /DM-003 hold/);
+    assert.doesNotMatch(adopt().out, /--force/);
+    assert.deepEqual(snapshot(root), before);
+  });
+});
