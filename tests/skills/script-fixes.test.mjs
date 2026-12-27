@@ -316,6 +316,70 @@ syncBuiltinESMExports();
     assert.equal(fs.readFileSync(file, 'utf8'), 'a\r\nb\nc\n');
   });
 
+  // Runs with the two texts in files, given as strings or as raw bytes.
+  function runEditFromFiles(name, original, find, replace, extra = []) {
+    const file = path.join(testDir, `${name}.txt`);
+    const findFile = path.join(testDir, `${name}.find`);
+    const replaceFile = path.join(testDir, `${name}.replace`);
+    fs.writeFileSync(file, original);
+    fs.writeFileSync(findFile, find);
+    fs.writeFileSync(replaceFile, replace);
+    const result = spawnSync(process.execPath, [EDIT_KEEP_EOL, '--file', file, '--find-file', findFile, '--replace-file', replaceFile, ...extra], { encoding: 'utf8', timeout: RUN_TIMEOUT_MS });
+    return { code: result.status, output: `${result.stdout}${result.stderr}`, text: fs.readFileSync(file, 'utf8') };
+  }
+
+  const EDIT_ORIGINAL = 'say hello now\r\nnext\r\n';
+
+  test('edit-keep-eol.mjs takes the closing newline and the BOM of --find-file and --replace-file not as part of a text inside a line', () => {
+    for (const [name, find, replace] of [['newline', 'hello\n', 'bye\n'], ['crlf', 'hello\r\n', 'bye\r\n'], ['find-only', 'hello\n', 'bye']]) {
+      const result = runEditFromFiles(`eol-files-${name}`, EDIT_ORIGINAL, find, replace);
+      assert.equal(result.code, 0, `${name}: ${result.output}`);
+      assert.equal(result.text, 'say bye now\r\nnext\r\n', name);
+      assert.match(result.output, /without their closing newline/, name);
+    }
+    const bom = runEditFromFiles('eol-files-bom', EDIT_ORIGINAL, '\uFEFFhello', '\uFEFFbye');
+    assert.equal(bom.code, 0, bom.output);
+    assert.equal(bom.text, 'say bye now\r\nnext\r\n');
+    assert.doesNotMatch(bom.output, /closing newline/);
+  });
+
+  test('edit-keep-eol.mjs still replaces and deletes whole lines given with their newline', () => {
+    const replaced = runEditFromFiles('eol-files-line', EDIT_ORIGINAL, 'say hello now\n', 'say bye now\n');
+    assert.equal(replaced.code, 0, replaced.output);
+    assert.equal(replaced.text, 'say bye now\r\nnext\r\n');
+    assert.doesNotMatch(replaced.output, /closing newline/);
+    const deleted = runEditFromFiles('eol-files-delete', EDIT_ORIGINAL, 'say hello now\n', '');
+    assert.equal(deleted.code, 0, deleted.output);
+    assert.equal(deleted.text, 'next\r\n');
+    const joined = runEditFromFiles('eol-files-join', EDIT_ORIGINAL, 'now\n', 'now, ');
+    assert.equal(joined.code, 0, joined.output);
+    assert.equal(joined.text, 'say hello now, next\r\n');
+    assert.match(joined.output, /follows on the same line/);
+  });
+
+  test('edit-keep-eol.mjs refuses a --replace-file that alone ends with a newline, unless --keep-final-newline is given', () => {
+    const refused = runEditFromFiles('eol-files-split', EDIT_ORIGINAL, 'hello', 'bye\n');
+    assert.equal(refused.code, 1, refused.output);
+    assert.match(refused.output, /--keep-final-newline/);
+    assert.equal(refused.text, EDIT_ORIGINAL);
+    const kept = runEditFromFiles('eol-files-kept', EDIT_ORIGINAL, 'hello', 'bye\n', ['--keep-final-newline']);
+    assert.equal(kept.code, 0, kept.output);
+    assert.equal(kept.text, 'say bye\r\n now\r\nnext\r\n');
+    const exact = runEditFromFiles('eol-files-exact', EDIT_ORIGINAL, 'hello\n', 'bye\n', ['--keep-final-newline']);
+    assert.equal(exact.code, 1, exact.output);
+    assert.match(exact.output, /find text not found/);
+  });
+
+  test('edit-keep-eol.mjs refuses a --find-file or --replace-file that is not UTF-8 and leaves the file unchanged', () => {
+    const greek = Buffer.from([0xe1, 0xe2, 0xe3]); // "abg" in Windows-1253
+    for (const [name, find, replace] of [['find', greek, 'x'], ['replace', 'hello', greek]]) {
+      const result = runEditFromFiles(`eol-files-1253-${name}`, EDIT_ORIGINAL, find, replace);
+      assert.equal(result.code, 1, result.output);
+      assert.match(result.output, new RegExp(`--${name}-file is not valid UTF-8`));
+      assert.equal(result.text, EDIT_ORIGINAL);
+    }
+  });
+
   // ---- safe_edit.py ----
 
   function runSafeEdit(file, editsFile, extra = []) {

@@ -9,6 +9,9 @@
 - `edit-keep-eol.mjs` refuses files with mixed CRLF/LF (it would rewrite them whole) and non-UTF-8 files (they would
   come back with U+FFFD); use the file-edit tool there. Fix:
   `node -e` is unreliable in Git Bash (backslashes); write a small .mjs with the file-write tool that re-joins with `\r\n`.
+- `--find-file`/`--replace-file`: a BOM is dropped, a file that is not UTF-8 is refused. Texts are matched as given first;
+  only when that finds nothing are they tried without their closing newline. A closing newline in the replace file only
+  is refused (it would break the line in two); `--keep-final-newline` takes both files exactly as they are.
 - A fresh `git clone` can differ from an existing checkout only in endings of a few files; use the real checkout or
   `git update-index --assume-unchanged <file>` for test baselines.
 
