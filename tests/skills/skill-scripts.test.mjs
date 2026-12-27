@@ -443,6 +443,34 @@ describeEachClient(ALL_CLIENTS, target => {
     }
   });
 
+  claudeRenderTest('contrast-scan measures placeholders, field values, input buttons and selects, and leaves out what shows no text', async (t) => {
+    const root = makeFolder('form-site');
+    const pale = (colour) => `style="color:${colour};background:#fff"`;
+    fs.writeFileSync(path.join(root, 'index.html'), plainPage(`<style>#hint::placeholder{color:#d1d1d1} #faded::placeholder{color:#000;opacity:.2} #area::placeholder{color:#d2d2d2} #floating::placeholder{color:transparent}</style><form>
+      <input id="hint" placeholder="Your name"><input id="faded" placeholder="Your town"><textarea id="area" placeholder="Your message"></textarea>
+      <input value="Filled in" ${pale('#d3d3d3')}><textarea ${pale('#d4d4d4')}>Typed text</textarea><input type="password" value="secret-value" ${pale('#d5d5d5')}>
+      <input type="submit" value="Send" ${pale('#d6d6d6')}><input type="reset" ${pale('#d7d7d7')}><input type="date" ${pale('#dadada')}><button ${pale('#d8d8d8')}>Call</button>
+      <select ${pale('#d9d9d9')}><option>First choice</option><option>Second choice</option></select>
+      <input id="floating" placeholder="Label above">
+      <input type="checkbox" ${pale('#e1e1e1')}><input type="color" value="#123456" ${pale('#e2e2e2')}><input type="hidden" value="x"><input value="" ${pale('#e3e3e3')}>
+      <input value="Not active" disabled ${pale('#e4e4e4')}><button disabled ${pale('#e5e5e5')}>Not active</button><fieldset disabled><input type="submit" value="Not active" ${pale('#e6e6e6')}></fieldset></form>`));
+    const server = await startServeStatic(root);
+    try {
+      const result = auditScript('contrast-scan.mjs', '--base', server.base, '--paths', '/index.html', '--widths', '800');
+      if (noBrowserHere(result)) return t.skip('no playwright-core or Chrome here');
+      assert.equal(result.status, 0, result.stdout + result.stderr);
+      const texts = Object.fromEntries([...result.stdout.matchAll(/^(#\w+) on #ffffff .*?  "(.*?)"  — 1 places/gm)].map(([, colour, text]) => [colour, text]));
+      assert.deepEqual(texts, {
+        '#d1d1d1': 'Your name', '#cccccc': 'Your town', '#d2d2d2': 'Your message', '#d3d3d3': 'Filled in', '#d4d4d4': 'Typed text', '#d5d5d5': '(password)',
+        '#d6d6d6': 'Send', '#d7d7d7': 'Reset', '#d8d8d8': 'Call', '#d9d9d9': 'First choice', '#dadada': '(empty date)',
+      });
+      assert.match(result.stdout, /text elements checked 11;.*hidden or zero-size text \(not judged\) 1;/, 'the clear placeholder of a floating label is hidden text; options are part of their select');
+      assert.doesNotMatch(result.stdout, /secret-value/);
+    } finally {
+      server.stop();
+    }
+  });
+
   // R4-SKWEB-01: each of these changes used to print "same"; the clean page holds what must not differ between two hosts.
   test('page-compare reports changed links, backgrounds, ::before, opacity, srcset, borders, heights, pictures and scroll-in text, and keeps an equal page equal', async (t) => {
     const picture = (color) => `<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"><rect width="40" height="40" fill="${color}"/></svg>`;

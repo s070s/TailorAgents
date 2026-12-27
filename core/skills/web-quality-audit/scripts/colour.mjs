@@ -32,8 +32,8 @@ export function colourTools() {
   // behind it, so: first the backgrounds of the stack blended over white with no opacity ("inside" each node), then
   // from the element up to the root every node with opacity below 1 mixes the text and the background with what
   // lies behind that node. A photo or gradient anywhere in the stack makes the background unknowable: background null
-  // (the caller counts it as "not judged").
-  const paintOf = (element) => {
+  // (the caller counts it as "not judged"). placeholder: the ::placeholder style, when that is the text the element shows.
+  const paintOf = (element, placeholder = null) => {
     const chain = [];
     for (let node = element; node; node = node.parentElement) chain.unshift(node);
     const white = { r: 255, g: 255, b: 255, a: 1 };
@@ -45,8 +45,9 @@ export function colourTools() {
       const behind = inside.length ? inside[inside.length - 1] : white;
       inside.push(colour && colour.a > 0 ? blend(colour, behind) : behind);
     }
-    const textColour = toRgb(getComputedStyle(element).color);
+    const textColour = toRgb((placeholder ?? getComputedStyle(element)).color);
     if (!textColour) return null;
+    if (placeholder) textColour.a *= Number(placeholder.opacity);
     const mix = (colour, behind, amount) => ({ r: colour.r * amount + behind.r * (1 - amount), g: colour.g * amount + behind.g * (1 - amount), b: colour.b * amount + behind.b * (1 - amount), a: 1 });
     let text = blend(textColour, inside[inside.length - 1]);
     let background = inside[inside.length - 1];

@@ -2,6 +2,8 @@
 // width. WCAG 2.x level AA: 4.5:1 for normal text, 3:1 for large text (≥24px, or ≥18.66px bold). Optional house
 // rule, off unless asked: 7:1 (--light-target) for Light text (weight ≤ --light-weight), because thin strokes read
 // fainter; it is reported separately, since it is the project's target, not WCAG. Problems are grouped by colour pair.
+// Of a form field its value or placeholder is measured, of a drop-down the chosen entry; controls that are switched off
+// are left out (WCAG exempts them).
 // Text on a photo or gradient is counted as "not judged", and so is hidden or zero-size text. Opacity below 1 (the
 // element's and its ancestors') fades the measured colours. Each page is scrolled once first, so text that fades in
 // when it comes into view is measured, after the fade (1.5 s at most). Any CSS colour works (oklch, color-mix: see colour.mjs).
@@ -55,27 +57,47 @@ async function fadesEnded({ limit, pause }) {
 }
 
 function scanPage({ lightWeight, lightTarget }) {
-  const { ratio: contrast, hex, paintOf, opacityOf } = window.__colour;
+  const { ratio: contrast, hex, toRgb, paintOf, opacityOf } = window.__colour;
+  const NO_TEXT_INPUTS = ["checkbox", "radio", "range", "color", "file", "hidden", "image"];
+  const DATE_INPUTS = ["date", "datetime-local", "month", "week", "time"]; // show "mm/dd/yyyy" while empty
+  const isDropDown = (select) => !select.multiple && select.size <= 1;
+  // The text an element paints itself, "" for none. The text of a form control is not a text node of it.
+  const ownText = (element) => {
+    if (element.matches(":placeholder-shown")) return element.placeholder;
+    if (element.tagName === "TEXTAREA") return element.value;
+    if (element.tagName === "INPUT") {
+      if (NO_TEXT_INPUTS.includes(element.type)) return "";
+      if (element.type === "password") return element.value && "(password)";
+      if (DATE_INPUTS.includes(element.type)) return element.value || `(empty ${element.type})`;
+      return element.value || { submit: "Submit", reset: "Reset" }[element.type] || ""; // Chrome's own button labels
+    }
+    if (element.tagName === "SELECT") return isDropDown(element) ? element.selectedOptions[0]?.textContent ?? "" : "";
+    if (element.tagName === "OPTION" && element.closest("select") && isDropDown(element.closest("select"))) return "";
+    return [...element.childNodes].some((node) => node.nodeType === 3 && node.textContent.trim()) ? element.textContent : "";
+  };
   const problems = []; let checked = 0; let notJudged = 0; let hidden = 0;
   for (const element of document.querySelectorAll("body *")) {
     if (["SCRIPT", "STYLE", "NOSCRIPT", "TEMPLATE"].includes(element.tagName)) continue; // code, never painted text
-    const hasOwnText = [...element.childNodes].some((node) => node.nodeType === 3 && node.textContent.trim());
-    if (!hasOwnText) continue;
+    if (element.closest(":is(button, input, select, textarea):disabled")) continue;
+    const text = ownText(element).trim();
+    if (!text) continue;
+    const placeholder = element.matches(":placeholder-shown") ? getComputedStyle(element, "::placeholder") : null;
     const rect = element.getBoundingClientRect(); const style = getComputedStyle(element);
     if (element.closest("[aria-hidden='true'], .sr-only, [hidden], iframe")) continue;
     if (!rect.width || !rect.height || style.visibility === "hidden" || Number(style.opacity) === 0) { hidden++; continue; }
     if (opacityOf(element) < 0.01) { hidden++; continue; } // inside a faded-out ancestor (inactive slide, closed menu)
-    const paint = paintOf(element); // text and background as painted: opacity of the element and its ancestors folded in
+    if (placeholder && toRgb(placeholder.color)?.a * Number(placeholder.opacity) < 0.01) { hidden++; continue; } // clear until the field has the focus (floating label)
+    const paint = paintOf(element, placeholder); // text and background as painted: opacity of the element and its ancestors folded in
     if (!paint || !paint.background) { notJudged++; continue; }
-    const { text: fg, background: bg } = paint;
+    const { text: fg, background: bg } = paint; const font = placeholder ?? style;
     const ratio = contrast(fg, bg);
-    const size = parseFloat(style.fontSize); const weight = Number(style.fontWeight);
+    const size = parseFloat(font.fontSize); const weight = Number(font.fontWeight);
     const large = size >= 24 || (size >= 18.66 && weight >= 700);
     const wcag = large ? 3 : 4.5;
     const house = lightWeight && weight <= lightWeight ? Math.max(lightTarget, wcag) : 0;
     checked++;
     const rule = ratio < wcag ? `WCAG AA ${wcag}:1${large ? " (large text)" : ""}` : house && ratio < house ? `house rule ${house}:1 for Light ≤${lightWeight} (passes WCAG AA ${wcag}:1)` : "";
-    if (rule) problems.push({ pair: `${hex(fg)} on ${hex(bg)}`, ratio: Number(ratio.toFixed(2)), need: ratio < wcag ? wcag : house, rule, wcagFail: ratio < wcag, weight, size, css: style.color, text: element.textContent.trim().slice(0, 40) });
+    if (rule) problems.push({ pair: `${hex(fg)} on ${hex(bg)}`, ratio: Number(ratio.toFixed(2)), need: ratio < wcag ? wcag : house, rule, wcagFail: ratio < wcag, weight, size, css: font.color, text: text.slice(0, 40) });
   }
   return { checked, notJudged, hidden, problems };
 }
