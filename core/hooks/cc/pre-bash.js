@@ -623,6 +623,8 @@ const MAX_LOOP_VALUES = 16;
 const MAX_CANDIDATE_TEXTS = 256;
 // The most texts of one word or variable after that; above it a command that takes the word is refused.
 const MAX_SAMPLED_TEXTS = 1024;
+// where a text of such a sample is cut into parts
+const CANDIDATE_PART_SEPARATORS = /[\s,:=@<>"'();&|]+/;
 // a word (or a variable) with more texts than that
 const TOO_MANY_CANDIDATES = Symbol('too many candidate texts');
 // The words a bash block starts and ends with, at the head of a statement (openCandidateBlocks)
@@ -6471,15 +6473,30 @@ function withOwnKnownValues(context, run) {
 
 const candidateKey = (name, dialect) => (dialect === 'powershell' ? `ps:${name.toLowerCase().replace(/^(?:script|global|local|private):/, '')}` : name);
 
-// A list of candidate texts, each once. Above MAX_CANDIDATE_TEXTS, the words they are made of and the longest text stand
-// for them when those are fewer: nine flags that may each be added (args="$args --x") make 512 texts of ten words.
+// A list of candidate texts, each once. Above MAX_CANDIDATE_TEXTS a sample stands for them (sampledTexts).
 function uniqueCandidates(texts) {
   const unique = withoutRepeats(texts);
   if (unique.length <= MAX_CANDIDATE_TEXTS) return unique;
-  const longest = unique.reduce((long, text) => (text.length > long.length ? text : long));
-  const words = withoutRepeats([...unique.flatMap(text => text.split(/[\s,]+/)).filter(Boolean), longest]);
-  const kept = words.length < unique.length ? words : unique;
+  const kept = sampledTexts(unique);
   return kept.length > MAX_SAMPLED_TEXTS ? TOO_MANY_CANDIDATES : kept;
+}
+
+// The texts that stand for a long list: the shortest and the longest one, and for each part of them (a word, a value
+// after = or :) the shortest text with that part. Nine flags that may each be added (args="$args --x") make 512 texts
+// of ten parts. Each is a text the variable may hold, so a message that mentions .env is still read as a message, and a
+// part that is a file name on its own keeps its text.
+function sampledTexts(unique) {
+  const byLength = [...unique].sort((one, other) => one.length - other.length);
+  const kept = new Set([byLength[0], byLength[byLength.length - 1]]);
+  const seen = new Set();
+  for (const text of byLength) {
+    for (const part of text.split(CANDIDATE_PART_SEPARATORS)) {
+      if (part && !seen.has(part)) kept.add(text);
+      seen.add(part);
+    }
+  }
+  // (in their order: words with the same variable are read with their texts of the same number)
+  return unique.filter(text => kept.has(text));
 }
 
 // Each text once. Plain numbers count as one text (a counter names no other file than its first value does), and so do
@@ -6525,8 +6542,8 @@ const changedTexts = (texts, change) => (texts === TOO_MANY_CANDIDATES ? texts
 const joinedParts = parts => parts.join('');
 
 // The texts `join` makes of one text from each list (null for none), in every combination. Above MAX_CANDIDATE_TEXTS
-// combinations, as many as put each text in place once, and the texts of the lists alone: for "$dir/$name" over two long
-// lists that still names each folder and each file. (A pair only the skipped combinations make is not seen.)
+// combinations, as many as put each text in place once: "$dir/$name" over two long lists still names each folder and
+// each file. (A pair only the skipped combinations make is not seen.)
 function combinedTexts(lists, join) {
   if (lists.includes(TOO_MANY_CANDIDATES)) return TOO_MANY_CANDIDATES;
   const ways = lists.reduce((count, texts) => count * texts.length, 1);
@@ -6537,10 +6554,8 @@ function combinedTexts(lists, join) {
     const rows = lists.reduce((all, texts) => all.flatMap(row => texts.map(text => [...row, text])), [[]]);
     return withOwnParts(uniqueCandidates(textsOf(rows)), partsOf(rows));
   }
-  const several = lists.filter(texts => texts.length > 1);
-  const rows = Array.from({ length: Math.max(...several.map(texts => texts.length)) }, (_, at) => lists.map(texts => texts[at % texts.length]));
-  const alone = several.length > 1 ? several : [];
-  return withOwnParts(uniqueCandidates([...textsOf(rows), ...alone.flat()]), [...partsOf(rows), ...alone.flatMap(ownParts)]);
+  const rows = Array.from({ length: Math.max(...lists.map(texts => texts.length)) }, (_, at) => lists.map(texts => texts[at % texts.length]));
+  return withOwnParts(uniqueCandidates(textsOf(rows)), partsOf(rows));
 }
 
 // The candidates of a variable by now; null when the hook knows none. `asText`: in quotes, where the names of a listing
