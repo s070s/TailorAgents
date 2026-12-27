@@ -31,7 +31,7 @@
 ## land.mjs
 A reviewed worktree branch lands in one call with
 `node "{{agents:config-dir-home}}/scripts/land.mjs" --repo <main checkout> --branch <name> --gate "<cmd>" [--post "<cmd>"] [--message <text>] [--push-helper gh:<user>] [--no-push] [--timeout <minutes>]`:
-it merges main in (append-only conflicts via merge-keep-both.mjs, anything else aborts), runs the gate in the
+it merges main in (append-only conflicts via merge-keep-both.mjs, anything else, also a file that is new on both sides, aborts), runs the gate in the
 worktree, merges exactly the commit the gate ran on `--no-ff` under a lock (exit 12 = main moved: rerun; a commit added to the branch during the gate stops it with "moved during the gate": land again), pushes without force, runs `--post`, removes
 the worktree and deletes the branch locally and on origin (only when origin's tip is already merged). `--gate` and
 `--post` run through bash (Git Bash on Windows), so `$HOME`, `~` and single quotes work there. `--timeout` (default 30 minutes) kills the gate's or post's whole process tree; `gateExit`/`postExit` is then 124. When the program that started land.mjs has ended (a stopped task or a closed shell), a running gate or post is killed the same way (129) and nothing more is merged or pushed; `state` says how far it got. Run it from a folder

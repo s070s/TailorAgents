@@ -2,7 +2,8 @@
 //   node {{agents:config-dir}}/scripts/land.mjs --repo <main checkout> --branch <name> --gate "<cmd>" [--post "<cmd>"]
 //     [--message <text>] [--push-helper gh:<user>] [--no-push] [--base main] [--remote origin] [--timeout <minutes>]
 // Steps, stopping at the first failure: (1) merge the base branch into the branch, in its worktree; a conflict goes to
-// merge-keep-both.mjs (--theirs-first: the base's lines first) and, when that refuses, the merge is aborted; (2) run --gate in the worktree; (3) merge --no-ff
+// merge-keep-both.mjs (--theirs-first: the base's lines first) and, when that refuses or a conflicted file is new on both
+// sides (two whole files, not two additions to one), the merge is aborted; (2) run --gate in the worktree; (3) merge --no-ff
 // into the base branch of --repo under a short lock (<git common dir>/land.lock, holding the owner's pid; a dead owner's
 // lock is taken over), exactly the commit the gate ran on (a branch that moved during the gate stops the landing), only
 // when that commit still contains the base (else exit 12: main moved, redo the merge and the gate); (4) push, never forced; (5) run --post in --repo;
@@ -194,6 +195,13 @@ function requireRemoteNotAhead(options) {
   }
 }
 
+// The conflicted files that the common ancestor lacks (no stage 1 entry in the index): each side made its own.
+function newOnBothSides(worktree, conflicted) {
+  const inAncestor = new Set(git(worktree, ['ls-files', '-u', '-z']).out.split('\0')
+    .filter(entry => /^\d+ [0-9a-f]+ 1\t/.test(entry)).map(entry => entry.slice(entry.indexOf('\t') + 1)));
+  return conflicted.filter(file => !inAncestor.has(file));
+}
+
 // Step 1: the branch gets the base branch merged in; append-only conflicts are resolved by keeping both sides.
 function mergeBaseIntoBranch(options, worktree) {
   const { baseBranch, branch } = options;
@@ -204,6 +212,11 @@ function mergeBaseIntoBranch(options, worktree) {
   if (conflicted.length === 0) {
     git(worktree, ['merge', '--abort']);
     throw new Stop('merge-main', abortedState, `merging ${baseBranch} into ${branch} failed: ${merge.err}`);
+  }
+  const bothNew = newOnBothSides(worktree, conflicted);
+  if (bothNew.length > 0) {
+    git(worktree, ['merge', '--abort']);
+    throw new Stop('merge-main', abortedState, `conflict in ${bothNew.join(', ')}: new in both ${branch} and ${baseBranch} with different content, so keeping both would glue two files into one; merge ${baseBranch} into ${branch} by hand in ${worktree}, then land again`);
   }
   const keepBoth = spawnSync(process.execPath, [KEEP_BOTH_SCRIPT, '--theirs-first', ...conflicted.map(file => path.join(worktree, file))], {
     encoding: 'utf8', timeout: GIT_TIMEOUT_MS,

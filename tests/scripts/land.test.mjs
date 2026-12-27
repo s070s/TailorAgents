@@ -865,6 +865,27 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.ok(noWorktree.json.detail.includes(`worktree add`), noWorktree.json.detail);
   });
 
+  // R4-G1SCLAND-02: two whole files with one name are not two additions to one file
+  fullTest('a file that is new on both sides with different content stops the landing: both sides stay as they were', () => {
+    const fixture = makeFixture();
+    commitFile(fixture.main, 'settings.json', '{\n  "from": "main"\n}\n', 'main adds the settings');
+    commitFile(fixture.worktree, 'settings.json', '{\n  "from": "branch"\n}\n', 'branch adds the settings');
+    // an append-only conflict beside it does not hide the new file
+    commitFile(fixture.main, 'readme.txt', 'one\nfrom main\n', 'main appends');
+    commitFile(fixture.worktree, 'readme.txt', 'one\nfrom branch\n', 'branch appends');
+    const mainBefore = git(fixture.main, 'rev-parse', 'HEAD');
+    const branchBefore = git(fixture.worktree, 'rev-parse', 'HEAD');
+    const { status, json } = land(fixture, ['--gate', gatePass, '--no-push']);
+    assert.equal(status, FAILED_EXIT_CODE, JSON.stringify(json));
+    assert.equal(json.failedStep, 'merge-main');
+    assert.equal(json.gateExit, null);
+    assert.match(json.detail, /conflict in settings\.json: new in both feature and main/);
+    assert.match(json.state, /merge aborted/);
+    assert.equal(git(fixture.main, 'rev-parse', 'HEAD'), mainBefore);
+    assert.equal(git(fixture.worktree, 'rev-parse', 'HEAD'), branchBefore);
+    assert.equal(git(fixture.worktree, 'status', '--porcelain'), '');
+  });
+
   // R234-10
   fullTest('a refused conflict names merge-keep-both as the refuser and lists its own refusals, not "all are not append-only"', () => {
     const fixture = makeFixture();
