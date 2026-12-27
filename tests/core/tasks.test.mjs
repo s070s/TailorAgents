@@ -2202,3 +2202,69 @@ test("show prints every limit of a task, and a plain task none of these lines", 
     assert.doesNotMatch(plain, /blocked_by|in_scope|additional|packages|allow_|requirements:/);
   });
 });
+
+// R4-SCTASKS-05
+test("add and edit write guidance, out_of_scope, commands and NFR rows; edit replaces the list it is given", () => {
+  withTempDir((dir) => {
+    const root = makeProject(path.join(dir, "repo"));
+    fs.writeFileSync(projectFile(root, "REQUIREMENTS.md"), "| ID | Category | Requirement | Target | Verification |\n|---|---|---|---|---|\n| NFR-001 | performance | Fast. | <= 200 ms | benchmark |\n");
+    importSample(dir, root, [{ id: "G-1", title: "Parent", objective: "Do it.", guidance: ["old"], commands: [{ command: "npm run lint", purpose: "lint", required: false }] }]);
+    assert.match(run(root, "coverage", "--root", root).out, /NFR-001: no task covers it/);
+    const edited = run(
+      root, "edit", "--root", root, "G-1", "--guidance", "Use IFoo", "--guidance", "parse(text): Foo", "--out-of-scope", "the old importer",
+      "--command", "npm test -- --grep=a#b # unit tests", "--command", "npm run lint # style", "--nfr", "NFR-001|performance|<= 200 ms|benchmark=Fast, a = b | c.", "--nfr", "NFR-002|security||security_scan=No secrets.",
+    );
+    assert.equal(edited.code, 0, edited.out);
+    assert.match(edited.out, /G-1 edited: .*guidance, out_of_scope, commands/);
+    const task = readTask(root, "G-1");
+    assert.deepEqual(task.implementation.guidance, ["Use IFoo", "parse(text): Foo"]);
+    assert.deepEqual(task.constraints.scope.out_of_scope, ["the old importer"]);
+    assert.deepEqual(task.validation.commands, [
+      { command: "npm test -- --grep=a#b", purpose: "unit tests", required: true },
+      { command: "npm run lint", purpose: "style", required: false },
+      { command: "npm test", purpose: "tests", required: true },
+    ], "the project's validation_commands stay, and an optional command stays optional");
+    assert.deepEqual(task.requirements.non_functional, [
+      { id: "NFR-001", category: "performance", description: "Fast, a = b | c.", target: "<= 200 ms", verification_method: "benchmark" },
+      { id: "NFR-002", category: "security", description: "No secrets.", target: null, verification_method: "security_scan" },
+    ]);
+    assert.deepEqual(task.requirements.functional.map((item) => item.id), ["FR-L001"], "--nfr leaves the other requirement lists alone");
+    assert.match(run(root, "show", "--root", root, "G-1").out, /guidance:\n {2}- Use IFoo\n {2}- parse\(text\): Foo/);
+    assert.match(run(root, "coverage", "--root", root).out, /names NFR-002, which REQUIREMENTS\.md does not list/);
+
+    // a criterion never keeps the ID of an NFR the edit took away
+    const taskPath = projectFile(root, "tasks", "G-1.json");
+    task.acceptance_criteria[0].requirement_ids = ["FR-L001", "NFR-002"];
+    writeJsonFile(taskPath, task);
+    const fewer = run(root, "edit", "--root", root, "G-1", "--nfr", "NFR-001|performance|<= 200 ms|benchmark=Fast.");
+    assert.equal(fewer.code, 0, fewer.out);
+    assert.deepEqual(readTask(root, "G-1").acceptance_criteria[0].requirement_ids, ["FR-L001"]);
+    assert.equal(run(root, "coverage", "--root", root).code, 0);
+
+    const added = run(
+      root, "add", "--root", root, "G-2", "--title", "Two", "--objective", "x", "--guidance", "g", "--out-of-scope", "o",
+      "--command", "npm run e2e # end to end", "--nfr", "NFR-001|performance|<= 200 ms|benchmark=Fast.",
+    );
+    assert.equal(added.code, 0, added.out);
+    const second = readTask(root, "G-2");
+    assert.deepEqual([second.implementation.guidance, second.constraints.scope.out_of_scope], [["g"], ["o"]]);
+    assert.deepEqual(second.validation.commands.map((item) => item.command), ["npm run e2e", "npm test"]);
+    assert.equal(second.requirements.non_functional[0].id, "NFR-001");
+    assert.equal(run(root, "check", "--root", root).code, 0);
+
+    const before = snapshot(projectFile(root));
+    for (const [args, pattern] of [
+      [["--guidance", " "], /--guidance must not be empty/],
+      [["--out-of-scope", ""], /--out-of-scope must not be empty/],
+      [["--command", "npm test -- --grep=x"], /--command "npm test -- --grep=x" is malformed: use "command # purpose"/],
+      [["--nfr", "NFR-001=fast"], /--nfr "NFR-001=fast" is malformed/],
+      [["--nfr", "FR-001|performance|1 s|benchmark=x"], /is malformed/],
+      [["--requirements", "NFR-001=x"], /only FR- and BR- IDs are given here \(use --nfr for NFR rows\)/],
+    ]) {
+      const result = run(root, "edit", "--root", root, "G-1", ...args);
+      assert.equal(result.code, 1, args.join(" "));
+      assert.match(result.out, pattern, args.join(" "));
+    }
+    assert.deepEqual(snapshot(projectFile(root)), before);
+  });
+});

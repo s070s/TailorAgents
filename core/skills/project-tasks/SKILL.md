@@ -23,7 +23,7 @@ One self-contained JSON file per task in `.agents/project/tasks/` (schema 2.3); 
 - Done: after its commit, `T set <id> done --commit <sha> --result AC-001=pass:"<evidence>"`, one `--result` per acceptance criterion (a failing one: `fail:"<evidence>"`; then the task is not done). Under `tests=tdd` the evidence carries each behaviour's failing and passing run (`RED …`, `GREEN …`, skill tdd).
 - Stuck: `T set <id> blocked --error "<what failed>" --note "<how to resume>"`; owner needed: `T set <id> blocked_owner --reason "<why only the owner>" --action "<what the owner does>" --resume "<when work resumes>"` (all three required unless the file has them).
 - Too big: skill task-decompose, then `T split <id> <rows.json>`.
-- Change a task: `T edit <id> [--title …] [--objective …] [--order N] [--depends-on a,b | --no-depends-on] [--files path=purpose] [--criteria text] [--requirements "FR-001=text"]`; never the status.
+- Change a task: `T edit <id> [--title …] [--objective …] [--order N] [--depends-on a,b | --no-depends-on] [--files path=purpose] [--criteria text] [--requirements "FR-001=text"] [--nfr "NFR-001|category|target|method=text"] [--guidance text] [--out-of-scope text] [--command "command # purpose"]`; the list options repeat, and an edit replaces the whole list, so give every entry that stays; never the status.
 - Drop: `T drop <id> --reason "<reason>"`; never delete a task once work started, never reuse its ID (`T coverage` counts a dropped task for nothing).
 - Status, git and timestamp fields change only through `set` and `drop`; do not edit the files by hand, `TASKS.md` and `index.json` are rebuilt after every command (`T build` after any other change).
 - `T check` before every commit that touches `.agents/project/`; it must print ok.

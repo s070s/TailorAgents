@@ -7,9 +7,12 @@
 //   node tasks.mjs build                                write TASKS.md and tasks/index.json; rewrites older task files as 2.3
 //   node tasks.mjs add <task_id> --title T --objective O [--order N] [--depends-on id,id] [--files path=purpose]
 //                                         [--criteria text] [--verify method] [--requirements "FR-001=text" | text]
-//                                         one new task from options (--files, --criteria, --requirements repeat)
+//                                         [--nfr "NFR-001|category|target|method=text"] [--guidance text]
+//                                         [--out-of-scope text] [--command "command # purpose"]
+//                                         one new task from options (--files, --criteria, --requirements and the last four repeat)
 //   node tasks.mjs edit <task_id> [--title T] [--objective O] [--order N] [--depends-on id,id | --no-depends-on]
 //                                         [--files path=purpose] [--criteria text] [--verify method] [--requirements ...]
+//                                         [--nfr ...] [--guidance text] [--out-of-scope text] [--command ...]
 //                                         changes content fields (a repeated option replaces that list); never the status
 //   node tasks.mjs drop <task_id> --reason text         status dropped: the task stays, covers nothing, blocks nothing
 //   node tasks.mjs split <task_id> <rows.json>          import subtasks just below the parent; the parent depends on all of them
@@ -86,11 +89,15 @@ const FREE_FORM_KEYS = new Set(["context.runtime_versions"]);
 const VALUE_OPTIONS = new Set([
   "root", "title", "prefix", "git", "base", "branch", "commit", "error", "note", "date", "reason", "action", "resume",
   "objective", "order", "depends-on", "verify", "files", "criteria", "requirements", "result",
+  "nfr", "guidance", "out-of-scope", "command",
 ]);
 // Options that may be given more than once; their values are collected into a list.
-const REPEATABLE_OPTIONS = new Set(["files", "criteria", "requirements", "result"]);
+const REPEATABLE_OPTIONS = new Set(["files", "criteria", "requirements", "result", "nfr", "guidance", "out-of-scope", "command"]);
 const FLAG_OPTIONS = new Set(["force", "retry", "no-depends-on", "full"]);
-const CONTENT_OPTIONS = ["title", "objective", "order", "depends-on", "no-depends-on", "files", "criteria", "verify", "requirements"];
+const CONTENT_OPTIONS = [
+  "title", "objective", "order", "depends-on", "no-depends-on", "files", "criteria", "verify", "requirements",
+  "nfr", "guidance", "out-of-scope", "command",
+];
 // The options each command reads, besides --root. Another one is refused: its value would be lost without a word.
 const COMMAND_OPTIONS = {
   init: ["title", "prefix", "git"],
@@ -1259,10 +1266,33 @@ function parseRequirementOptions(values) {
   for (const text of asList(values)) {
     const match = REQUIREMENT_OPTION.exec(text);
     if (match) (match[1].startsWith("BR") ? businessRules : functional).push({ id: match[1], description: match[2].trim() });
-    else if (OTHER_REQUIREMENT_OPTION.test(text)) fail(`--requirements "${text}": only FR- and BR- IDs are given here (use import for NFR rows)`);
+    else if (OTHER_REQUIREMENT_OPTION.test(text)) fail(`--requirements "${text}": only FR- and BR- IDs are given here (use --nfr for NFR rows)`);
     else functional.push(text);
   }
   return { fr: functional, br: businessRules };
+}
+
+// The target may hold "=" and the text both separators, so only the method ends at the first "=".
+const NFR_OPTION = /^(NFR-[A-Za-z0-9]+)\|([^|]+)\|([^|]*)\|([^|=]+)=(.+)$/s;
+
+// --nfr "NFR-001|performance|<= 200 ms|benchmark=text" -> an nfr row item; an empty target means there is none.
+function parseNfrOptions(values) {
+  return values.map((option) => {
+    const [id, category, target, method, text] = (NFR_OPTION.exec(option) ?? []).slice(1).map((part) => part.trim());
+    if (!id || !category || !method || !text) fail(`--nfr "${option}" is malformed: use "NFR-001|category|target|method=text" (the target may be empty)`);
+    return { id, category, description: text, target: target || null, verification_method: method };
+  });
+}
+
+// --command "command # purpose": not "=", which many commands hold themselves (a forgotten purpose would then cut the command).
+function parseCommandOptions(values) {
+  return values.map((text) => {
+    const separator = text.lastIndexOf(" # ");
+    const command = text.slice(0, Math.max(separator, 0)).trim();
+    const purpose = text.slice(separator + 3).trim();
+    if (command === "" || purpose === "") fail(`--command "${text}" is malformed: use "command # purpose"`);
+    return { command, purpose };
+  });
 }
 
 // The content options as the row fields they stand for; an option not given leaves its field out.
@@ -1275,6 +1305,10 @@ function contentFromOptions(options) {
     content.ac = options.criteria.map((description) => ({ description: requireText("--criteria", description), verification_method: method }));
   }
   if (options.requirements !== undefined) Object.assign(content, parseRequirementOptions(options.requirements));
+  if (options.nfr !== undefined) content.nfr = parseNfrOptions(options.nfr);
+  if (options.guidance !== undefined) content.guidance = options.guidance.map((text) => requireText("--guidance", text));
+  if (options["out-of-scope"] !== undefined) content.out_of_scope = options["out-of-scope"].map((text) => requireText("--out-of-scope", text));
+  if (options.command !== undefined) content.commands = parseCommandOptions(options.command);
   return content;
 }
 
@@ -1314,19 +1348,25 @@ function commandAdd(paths, taskId, options) {
   console.log(`added ${taskId}`);
 }
 
-// Replaces the requirement lists the options name; the non-functional ones are never touched here.
+function requirementIdSet(task) {
+  const { functional, non_functional: nonFunctional, business_rules: businessRules } = task.requirements;
+  return new Set([...functional, ...nonFunctional, ...businessRules].map((item) => item.id));
+}
+
+// Replaces the requirement lists the options name.
 function applyRequirementEdits(task, content) {
-  const given = { objective: task.task.objective, fr: content.fr, br: content.br };
+  const given = { objective: task.task.objective, fr: content.fr, br: content.br, nfr: content.nfr };
   const { requirements } = buildRequirements(given);
-  const idsBefore = new Set([...task.requirements.functional, ...task.requirements.business_rules].map((item) => item.id));
+  const idsBefore = requirementIdSet(task);
   if (asList(content.fr).length > 0) task.requirements.functional = requirements.functional;
   if (asList(content.br).length > 0) task.requirements.business_rules = requirements.business_rules;
+  if (content.nfr) task.requirements.non_functional = requirements.non_functional;
   dropRemovedRequirementIds(task, idsBefore);
 }
 
 // A criterion must not name a requirement the task no longer has; one left with none covers all functional requirements.
 function dropRemovedRequirementIds(task, idsBefore) {
-  const idsAfter = new Set([...task.requirements.functional, ...task.requirements.business_rules].map((item) => item.id));
+  const idsAfter = requirementIdSet(task);
   const removed = new Set([...idsBefore].filter((id) => !idsAfter.has(id)));
   const functionalIds = task.requirements.functional.map((item) => item.id);
   for (const criterion of asList(task.acceptance_criteria)) {
@@ -1335,13 +1375,21 @@ function dropRemovedRequirementIds(task, idsBefore) {
   }
 }
 
-function applyContentEdits(task, content) {
+// The commands given replace the task's; the project's validation_commands stay in every task, as import puts them there,
+// and a command that was optional stays optional.
+function editedCommands(task, content, config) {
+  const requiredBefore = new Map(asList(task.validation.commands).map((item) => [item.command, item.required]));
+  const given = content.commands.map((item) => ({ ...item, required: requiredBefore.get(item.command) }));
+  return mergeCommands(given, config.validation_commands);
+}
+
+function applyContentEdits(task, content, config) {
   const changed = [];
   if (content.files) {
     task.context.relevant_files = content.files;
     changed.push("files");
   }
-  if (asList(content.fr).length > 0 || asList(content.br).length > 0) {
+  if (asList(content.fr).length > 0 || asList(content.br).length > 0 || content.nfr) {
     applyRequirementEdits(task, content);
     changed.push("requirements");
   }
@@ -1350,6 +1398,18 @@ function applyContentEdits(task, content) {
     const functionalIds = task.requirements.functional.map((item) => item.id);
     task.acceptance_criteria = buildAcceptance({ ac: content.ac }, functionalIds, false);
     changed.push("criteria");
+  }
+  if (content.guidance) {
+    task.implementation.guidance = content.guidance;
+    changed.push("guidance");
+  }
+  if (content.out_of_scope) {
+    task.constraints.scope.out_of_scope = content.out_of_scope;
+    changed.push("out_of_scope");
+  }
+  if (content.commands) {
+    task.validation.commands = editedCommands(task, content, config);
+    changed.push("commands");
   }
   return changed;
 }
@@ -1375,7 +1435,7 @@ function replaceObjectiveCopies(task, objective) {
 }
 
 // Applies the options to the task in memory; returns the names of the fields it changed.
-function applyEdits(task, options) {
+function applyEdits(task, options, config) {
   const changed = [];
   if (options.title !== undefined) {
     task.task.title = requireText("--title", options.title);
@@ -1396,7 +1456,7 @@ function applyEdits(task, options) {
     task.tracking.depends_on = dependsOn;
     changed.push("depends_on");
   }
-  changed.push(...applyContentEdits(task, contentFromOptions(options)));
+  changed.push(...applyContentEdits(task, contentFromOptions(options), config));
   return changed;
 }
 
@@ -1405,8 +1465,8 @@ function commandEdit(paths, taskId, options) {
   const template = loadTemplate();
   const { filePath, task } = loadTaskFile(paths, taskId, true);
   if (task.tracking.status === DROPPED_STATUS) fail(`${taskId} is dropped: it cannot be edited`);
-  const changed = applyEdits(task, options);
-  if (changed.length === 0) fail("edit needs --title, --objective, --order, --depends-on, --no-depends-on, --files, --criteria or --requirements");
+  const changed = applyEdits(task, options, config);
+  if (changed.length === 0) fail(`edit needs at least one of ${CONTENT_OPTIONS.filter((name) => name !== "verify").map((name) => `--${name}`).join(", ")}`);
   task.tracking.timestamps.updated_at = nowIso();
   // Check the edited task as `check` would, before the file is touched.
   const entry = { file: `${taskId}.json`, data: JSON.parse(toJsonText(task)) };

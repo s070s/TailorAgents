@@ -22,7 +22,7 @@ Turns `SPEC.md` and `REQUIREMENTS.md` into the full set of task files in `.agent
 7. `T requirements`, `T import <rows.json>`, then `T check`. A gap found later: `T add` one task or `T edit` a row.
 
 ## Prove it is complete
-- `T coverage` must print ok: every live requirement ID is named by at least one task, and no task names an ID that `REQUIREMENTS.md` lacks. Each gap gets a task or a row in an existing task, then run it again.
+- `T coverage` must print ok: every live requirement ID is named by at least one task, and no task names an ID that `REQUIREMENTS.md` lacks. Each gap gets a task or its ID in an existing task (`T edit <id>` with `--requirements`, `--nfr` or `--criteria`; it replaces that list, so repeat the entries that stay), then run it again.
 - Walk the spec once more: every flow, interface state and error path is in some task's scope.
 - Every task has at least one acceptance criterion with a verification method, and the last task of each group runs that group's tests.
 - Every task meets the task rules below.
