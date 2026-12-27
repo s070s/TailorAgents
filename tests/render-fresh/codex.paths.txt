@@ -39,6 +39,7 @@ project/README.md
 project/task-template.jsonc
 rules/tailor-agents.rules
 scripts/browser-gate.mjs
+scripts/git-bash.mjs
 scripts/heavy.mjs
 scripts/land.mjs
 scripts/merge-keep-both.mjs

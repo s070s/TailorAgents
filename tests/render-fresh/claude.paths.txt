@@ -39,6 +39,7 @@ rules/justfile.md
 rules/powershell.md
 rules/tests.md
 scripts/browser-gate.mjs
+scripts/git-bash.mjs
 scripts/heavy.mjs
 scripts/land.mjs
 scripts/merge-keep-both.mjs

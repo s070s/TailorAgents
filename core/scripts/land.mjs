@@ -23,6 +23,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { bashCommand } from './git-bash.mjs';
 
 const FAILED_EXIT_CODE = 1;
 const USAGE_EXIT_CODE = 2;
@@ -280,7 +281,9 @@ function requireCaller(step, state) {
 // the landing stopped.
 function runShell(command, cwd, timeoutMinutes) {
   return new Promise(resolve => {
-    const child = spawn(findBash(), ['-o', 'pipefail', '-c', command], { cwd, detached: !IS_WINDOWS, stdio: ['ignore', 'pipe', 'pipe'] });
+    const bash = findBash();
+    const { args, spawnOptions } = bashCommand(bash, command);
+    const child = spawn(bash, args, { cwd, detached: !IS_WINDOWS, stdio: ['ignore', 'pipe', 'pipe'], ...spawnOptions });
     let collected = '';
     let killed = null; // { status, note } once this script ended the command
     let finished = false;

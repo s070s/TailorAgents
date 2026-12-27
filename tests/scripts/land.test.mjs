@@ -675,7 +675,7 @@ describeEachClient(ALL_CLIENTS, target => {
     const fixture = makeFixture();
     const { status, json } = land(fixture, [
       '--gate', `[ -n "$HOME" ] && [ -d ~ ] && [ 'a b' = "a b" ]`,
-      '--post', `echo 'post ran' > /dev/null`,
+      '--post', String.raw`[ $(printf %s 'a\\b' | wc -c) = 4 ]`,
     ]);
     assert.equal(status, 0, JSON.stringify(json));
     assert.equal(json.gateExit, 0);

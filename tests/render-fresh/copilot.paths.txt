@@ -40,6 +40,7 @@ mcp-config.json
 project/README.md
 project/task-template.jsonc
 scripts/browser-gate.mjs
+scripts/git-bash.mjs
 scripts/heavy.mjs
 scripts/land.mjs
 scripts/merge-keep-both.mjs

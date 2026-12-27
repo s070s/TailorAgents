@@ -52,6 +52,7 @@ A cell is `present` (the client's render holds the item), `equivalent: <what the
 | `file:project/README.md` | present | present | present | present |
 | `file:project/task-template.jsonc` | present | present | present | present |
 | `file:scripts/browser-gate.mjs` | present | present | present | present |
+| `file:scripts/git-bash.mjs` | present | present | present | present |
 | `file:scripts/heavy.mjs` | present | present | present | present |
 | `file:scripts/land.mjs` | present | present | present | present |
 | `file:scripts/merge-keep-both.mjs` | present | present | present | present |

@@ -7,9 +7,8 @@ import { spawn, spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { SCRATCH_BASE, ALL_CLIENTS, describeEachClient, fullRunTest } from '../support/rendered-clients.mjs';
-
-const noPwsh = spawnSync('pwsh', ['-NoProfile', '-Command', 'exit 0']).status === 0 ? false : 'pwsh is not installed';
 
 describeEachClient(ALL_CLIENTS, target => {
   const HEAVY = path.join(target.treeDir, 'scripts', 'heavy.mjs');
@@ -106,6 +105,31 @@ describeEachClient(ALL_CLIENTS, target => {
     const result = runHeavy(['--pwsh', '--', 'Write-Output ok-from-pwsh']);
     assert.equal(result.status, 0, result.stdout + result.stderr);
     assert.match(result.stdout, /ok-from-pwsh/);
+    // the exit code of a program that failed, and what PowerShell itself writes as UTF-8
+    const extra = ownTemp('pwsh-exit-codes');
+    const cases = [
+      { command: 'node -e "process.exit(75)"', code: 75 },
+      { command: 'node -e "process.exit(3)" # a comment', code: 3 },
+      { command: 'exit 5', code: 5 },
+      { command: 'Get-Item ./no-such-file', code: 1 },
+      { command: "Write-Output 'Prüfung → ok'", code: 0, text: 'Prüfung → ok' },
+      // these two words must stay the first of the script
+      { command: "param($Name = 'default-name') Write-Output $Name", code: 0, text: 'default-name' },
+      { command: 'using namespace System.Text; [StringBuilder]::new("built").ToString()', code: 0, text: 'built' },
+    ];
+    for (const { command, code, text = '' } of cases) {
+      const run = runHeavy(['--pwsh', '--', command], extra);
+      assert.equal(run.status, code, command + run.stdout + run.stderr);
+      const log = fs.readFileSync(run.stdout.match(/log (.+\.log)/)[1], 'utf8');
+      assert.ok(run.stdout.includes(text) && log.includes(text), command + run.stdout);
+    }
+    // words that a bare PowerShell command line would split, drop or refuse
+    const script = path.join(testDir, 'print-arguments.cjs');
+    fs.writeFileSync(script, 'console.log(JSON.stringify(process.argv.slice(2)));');
+    const words = ['-Dmaven.test.skip=true', '-coverprofile=c.out', '-bench=.', '-tags=a,b', '@args', '@args.rsp', '-p:Version=1.2', '--grep=a.b', '-Name'];
+    const printed = runHeavy(['--pwsh', '--', 'node', script, ...words], ownTemp('pwsh-words'));
+    assert.equal(printed.status, 0, printed.stdout + printed.stderr);
+    assert.ok(printed.stdout.includes(JSON.stringify(words)), printed.stdout);
   });
 
   // R1-02: PowerShell reads a quoted first word as a string, so the words after it need the call operator
@@ -117,30 +141,24 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.match(result.stdout, /where\.exe/i);
   });
 
-  fullTest('heavy: --pwsh keeps the exit code of a program that failed', { skip: noPwsh }, () => {
+  // Git Bash's runtime (MSYS2) undoes the quoting of its command line by its own rules: inside double quotes a backslash
+  // escapes a quote and a backslash, so a pair that Node leaves as it is would arrive as one.
+  fullTest('heavy: a command keeps its backslashes and quotes on the way to Git Bash', async () => {
     writeProfile({ heavySlots: 1, freeRamFloorGb: 0 });
-    const extra = ownTemp('pwsh-exit-codes');
-    const cases = [
-      { command: 'node -e "process.exit(75)"', code: 75 },
-      { command: 'node -e "process.exit(3)" # a comment', code: 3 },
-      { command: 'exit 5', code: 5 },
-      { command: 'Get-Item ./no-such-file', code: 1 },
-      { command: 'Write-Output ok', code: 0 },
-    ];
-    for (const { command, code } of cases) {
-      const result = runHeavy(['--pwsh', '--', command], extra);
-      assert.equal(result.status, code, command + result.stdout + result.stderr);
-    }
-  });
-
-  fullTest('heavy: --pwsh passes words on whole that PowerShell would split, drop or refuse', { skip: noPwsh }, () => {
-    writeProfile({ heavySlots: 1, freeRamFloorGb: 0 });
-    const script = path.join(testDir, 'print-arguments.cjs');
-    fs.writeFileSync(script, 'console.log(JSON.stringify(process.argv.slice(2)));');
-    const words = ['-Dmaven.test.skip=true', '-coverprofile=c.out', '-bench=.', '-tags=a,b', '@args', '@args.rsp', '-p:Version=1.2', '--grep=a.b', '-Name'];
-    const result = runHeavy(['--pwsh', '--', 'node', script, ...words], ownTemp('pwsh-words'));
+    const command = String.raw`printf '%s|' 'a\\b' '\\server\share' "say \"hi\"" 'one\'`;
+    const result = runHeavy(['--', command], ownTemp('backslashes'));
     assert.equal(result.status, 0, result.stdout + result.stderr);
-    assert.ok(result.stdout.includes(JSON.stringify(words)), result.stdout);
+    assert.ok(result.stdout.includes(String.raw`a\\b|\\server\share|say "hi"|one\|`), result.stdout);
+    const { bashCommand } = await import(pathToFileURL(path.join(target.treeDir, 'scripts', 'git-bash.mjs')).href);
+    const bash = 'C:\\Program Files\\Git\\bin\\bash.exe';
+    const { args, spawnOptions } = bashCommand(bash, command, 'win32');
+    assert.deepEqual(spawnOptions, { windowsVerbatimArguments: true, argv0: `"${bash}"` });
+    assert.deepEqual(args.slice(0, -1), ['-o', 'pipefail', '-c']);
+    const quoted = args.at(-1).match(/^"((?:[^"\\]|\\["\\])*)"$/);
+    assert.ok(quoted, 'one quoted argument');
+    assert.equal(quoted[1].replace(/\\(["\\])/g, '$1'), command);
+    // a bare bash can be WSL's launcher, which reads Node's quoting
+    assert.deepEqual(bashCommand('bash', command, 'win32'), { args: ['-o', 'pipefail', '-c', command], spawnOptions: {} });
   });
 
   // R1-03: a progress meter redraws one line with \r; its tail line must not hold every redraw
@@ -1297,11 +1315,42 @@ describeEachClient(ALL_CLIENTS, target => {
       // R1-07: the log of the stopped job still holds its output
       const logsDir = path.join(tempDir, target.tempName, 'logs');
       const logText = fs.readdirSync(logsDir).filter(name => name.includes(`-${heavyPid}-`)).map(name => fs.readFileSync(path.join(logsDir, name), 'utf8')).join('');
-      assert.match(logText, /marker-before-stop/);
+      assert.match(logText, /marker-before-stop\r?\nheavy: stopped \(its caller ended\), exit 129, the job did not finish\n$/);
       assert.deepEqual(fs.existsSync(lockDir()) ? fs.readdirSync(lockDir()).filter(name => name.endsWith('.lock')) : [], [], 'no lock left');
     } finally {
       for (const pid of [heavyPid, jobPid]) if (pid && isAlive(pid)) process.kill(pid);
     }
+  });
+
+  // Windows cannot send these signals to another process, so a preloaded module raises them inside heavy.mjs once the
+  // test has written the signal's name into a file.
+  fullTest('heavy: a run ended by a signal says so in its output and at the end of the log', async () => {
+    writeProfile({ heavySlots: 1, freeRamFloorGb: 0 });
+    const signalFile = path.join(testDir, 'raise-signal');
+    const preload = path.join(testDir, 'raise-signal.cjs');
+    fs.writeFileSync(preload, `const fs = require('fs'); setInterval(() => {
+      let name = ''; try { name = fs.readFileSync(${JSON.stringify(signalFile)}, 'utf8'); } catch {}
+      if (name) process.emit(name, name);
+    }, 100).unref();`);
+    const raising = { NODE_OPTIONS: `--require "${preload.split(path.sep).join('/')}"` };
+    const running = startHeavy(['--', 'echo ok 1; sleep 60'], { ...ownTemp('signal-running'), ...raising });
+    const logs = path.join(testDir, 'tmp-signal-running', target.tempName, 'logs');
+    const logText = () => (fs.existsSync(logs) ? fs.readdirSync(logs) : []).map(name => fs.readFileSync(path.join(logs, name), 'utf8')).join('');
+    assert.ok(await eventually(() => logText().includes('ok 1'), 15000), 'the job should run');
+    fs.writeFileSync(signalFile, 'SIGTERM');
+    const stopped = await running.done;
+    fs.rmSync(signalFile);
+    assert.equal(stopped.code, 143, stopped.output);
+    assert.equal(stopped.output, 'heavy: stopped (SIGTERM), exit 143, the job did not finish\n');
+    assert.equal(logText(), `ok 1\n${stopped.output}`);
+    const busy = writeProcessList('signal-waiting', otherClientJob(HOUR_MS, true));
+    const extra = ownTemp('signal-waiting');
+    const waiting = startHeavy(['--', 'echo never'], { ...extra, ...raising, HEAVY_PROCESS_LIST_FILE: busy, HEAVY_MAX_WAIT_MS: '20000' });
+    assert.ok(await eventually(() => fs.existsSync(path.join(extra.TEMP, target.tempName, 'heavy', `${waiting.pid}.lock`)), 15000), 'the job should wait');
+    fs.writeFileSync(signalFile, 'SIGINT');
+    const left = await waiting.done;
+    assert.equal(left.code, 130, left.output);
+    assert.match(left.output, /heavy: stopped \(SIGINT\), exit 130, the job was not started\n$/);
   });
 
   // R1-04 and R1-06: a waiting run says each cause once, and wakes when a lock of its own client goes away

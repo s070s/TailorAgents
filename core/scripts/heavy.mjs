@@ -23,6 +23,7 @@
 // free the RAM the user's own programs hold, so a lone job below the floor runs and says so.
 // When the process that started heavy.mjs has gone (TaskStop on Windows ends only the outer shell), heavy.mjs ends its
 // job's whole tree and exits; while waiting for a slot it just leaves the line. SIGINT, SIGTERM and SIGHUP do the same.
+// Each says so in one "heavy: stopped" line, in the output and at the end of the log.
 // The slot count is PC-wide: each agent client keeps its slot locks in its own temp folder, so heavy.mjs also counts
 // the heavy.mjs jobs of every other client in the process list (by script name; its own parent chain left out, so a
 // heavy job that runs heavy.mjs again never waits for itself). Every heavy.mjs ranks all jobs by process start time,
@@ -38,6 +39,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 import { fileURLToPath } from 'node:url';
+import { bashCommand } from './git-bash.mjs';
 
 const require = createRequire(import.meta.url);
 const HOOKS_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'hooks', 'cc');
@@ -669,13 +671,20 @@ async function takeSlot(lockPath, limits, isGate) {
 // pwsh -Command ends with 1 for any last command that failed: this line after it passes a program's own code on.
 const PWSH_EXIT_CODE_LINE = 'if (-not $?) { if ($LASTEXITCODE) { exit $LASTEXITCODE }; exit 1 }';
 
+// The script for pwsh -Command: PowerShell writes in the console's code page unless told otherwise, and the log and the
+// tail are UTF-8. A script that begins with using or param goes without that line: these have to stand first.
+function pwshScript(command) {
+  const startsAsScript = /^(?:using\s|param\s*\(|\[cmdletbinding)/i.test(command);
+  return [...(startsAsScript ? [] : [UTF8_OUTPUT]), command, PWSH_EXIT_CODE_LINE].join('\n');
+}
+
 // Bash with pipefail: a pipe otherwise gives the exit code of its last stage only, and `npm test | tail` always passes.
 // null when the shell is not found (checked before the wait for a slot): never a bare `bash`, which can resolve to
 // WSL's bash.exe in System32 (see lib.findGitBash)
 function shellFor(usePwsh, command) {
-  if (usePwsh) return lib.resolveCommand('pwsh') ? { program: 'pwsh', args: ['-NoProfile', '-NonInteractive', '-Command', `${command}\n${PWSH_EXIT_CODE_LINE}`] } : null;
+  if (usePwsh) return lib.resolveCommand('pwsh') ? { program: 'pwsh', args: ['-NoProfile', '-NonInteractive', '-Command', pwshScript(command)] } : null;
   const bash = lib.findGitBash();
-  return bash ? { program: bash, args: ['-o', 'pipefail', '-c', command] } : null;
+  return bash ? { program: bash, ...bashCommand(bash, command) } : null;
 }
 
 // The program name of a command line, safe for a file name.
@@ -787,7 +796,7 @@ function runJob(shell, logPath, onStart) {
     const errors = tailCollector(tail);
     let startFailed = false;
     const env = { ...process.env, [PARENT_PID_VARIABLE]: String(process.pid) };
-    const child = spawn(shell.program, shell.args, { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, env, detached: process.platform !== 'win32' });
+    const child = spawn(shell.program, shell.args, { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, env, detached: process.platform !== 'win32', ...shell.spawnOptions });
     onStart(child, log);
     // leave() can end the log while the stopped job's last output still arrives
     const writeLog = chunk => { if (!log.writableEnded) log.write(chunk); };
@@ -1292,19 +1301,28 @@ async function main() {
   let jobLog = null;
   // Ctrl+C, a termination signal or a hang-up while waiting or running: stop the job's whole tree by PID and free the
   // slot before exiting
-  const leave = exitCode => {
+  const leave = (exitCode, cause) => {
     stopJob(job);
     removeLock(lockPath);
+    // the log and a redirected output are still read after the caller has gone: a cut-off run must not look complete
+    const stopped = `heavy: stopped (${cause}), exit ${exitCode}, the job ${job ? 'did not finish' : 'was not started'}\n`;
+    if (jobLog && !jobLog.writableEnded) jobLog.write(stopped);
+    try {
+      // written at once, since the exit below waits for no stream
+      fs.writeSync(process.stdout.fd, stopped);
+    } catch {
+      // nobody reads the output any more: the exit code stays
+    }
     // the log's queued writes need the event loop: end the stream first, but never hang on it
     if (!jobLog) process.exit(exitCode);
     setTimeout(() => process.exit(exitCode), LOG_END_WAIT_MS).unref();
     jobLog.end(() => process.exit(exitCode));
   };
-  for (const [signal, exitCode] of [['SIGINT', 130], ['SIGTERM', 143], ['SIGHUP', 129]]) process.once(signal, () => leave(exitCode));
-  // TaskStop and a killed shell end only the process they started: when the caller is gone nobody reads the result, so
-  // a waiting run leaves the line and a running job is ended with its tree
+  for (const [signal, exitCode] of [['SIGINT', 130], ['SIGTERM', 143], ['SIGHUP', 129]]) process.once(signal, () => leave(exitCode, signal));
+  // TaskStop and a killed shell end only the process they started: when the caller is gone nobody waits for the result,
+  // so a waiting run leaves the line and a running job is ended with its tree
   setInterval(() => {
-    if (parentGone()) leave(PARENT_GONE_EXIT_CODE);
+    if (parentGone()) leave(PARENT_GONE_EXIT_CODE, 'its caller ended');
   }, PARENT_POLL_MS).unref();
   try {
     // before the wait: a PC without Git Bash would otherwise wait for a slot and then fail
