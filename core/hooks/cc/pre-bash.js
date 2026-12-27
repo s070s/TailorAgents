@@ -6946,7 +6946,7 @@ function checkCandidateReadings(expanded, context, line, at) {
   // a list, a text, a loop's head or a command that only shows a name: a name from a pipe or a listing among its words is
   // not read there (the command it reaches is checked with it)
   const passesNames = context.namesUse !== 'reads' || isPowershellValue(command, start, context.dialect)
-    || (context.dialect === 'powershell' && hashtableEntry(command.words) !== null);
+    || (context.dialect === 'powershell' && hashtableEntry(command.words.slice(start)) !== null);
   const lists = [...command.words.map(token => token.candidates), ...redirects, ...inputs].filter(Boolean);
   if (lists.includes(TOO_MANY_CANDIDATES)) {
     if (SHELL_TEXT_PRODUCERS.has(name) || ASSIGNMENT.test(written[0])) return;
@@ -6997,7 +6997,7 @@ function checkCandidateReading(command, writtenName, context) {
   // [IO.File]::ReadAllText($_)
   if (context.dialect === 'powershell') {
     checkPowershellSecretReads(dotnetCallText(words), context);
-    checkHashtableEntryReads(command.words, context);
+    checkHashtableEntryReads(command.words.slice(start), context);
   }
   // (a computed command name keeps its ask)
   if (name === null || words[start] !== writtenName) return;
@@ -7565,7 +7565,7 @@ function namesUseOf(command, context) {
   if (start >= words.length) return 'sets';
   // "- $_" + [IO.File]::ReadAllText($_)
   if (dialect === 'powershell' && dotnetCallText(words).search(DOTNET_FILE_READ) >= 0) return 'reads';
-  const entry = dialect === 'powershell' ? hashtableEntry(command.words) : null;
+  const entry = dialect === 'powershell' ? hashtableEntry(command.words.slice(start)) : null;
   if (entry) return entry.length > 0 ? namesUseOf({ ...command, words: entry }, context) : 'none';
   const name = commandName(words[start]);
   if (DECLARE_COMMANDS.has(name) || name === 'for' || name === 'select') return 'sets';

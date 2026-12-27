@@ -2914,5 +2914,7 @@
   { "tool": "PowerShell", "command": "git ls-files | % { Split-Path $_ -Leaf }", "expect": 0 },
   { "tool": "PowerShell", "command": "gci core\\* -Include *.md, *.json | gc", "expect": 0 },
   { "tool": "Bash", "command": "files=$(git ls-files core/policy); for f in $files; do cat \"$f\"; done", "expect": 0 },
-  { "tool": "Bash", "command": "files=$(git ls-files core/policy); echo \"$files\" | xargs cat", "expect": 0 }
+  { "tool": "Bash", "command": "files=$(git ls-files core/policy); echo \"$files\" | xargs cat", "expect": 0 },
+  { "tool": "PowerShell", "command": "'a.txt','.env' | % { $x = @{ Text = gc $_ } }", "expect": 2, "reason": "never read secrets from the shell" },
+  { "tool": "PowerShell", "command": "'a.txt','.env' | % { $x += [pscustomobject]@{ File = $_ } }", "expect": 0 }
 ]
