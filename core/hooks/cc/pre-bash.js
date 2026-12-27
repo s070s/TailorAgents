@@ -4451,7 +4451,7 @@ function boundArguments(args, argTokens, context) {
 
 // A command that reads the files its arguments name is refused when one is a secret file, or a glob that reaches one.
 function checkSecretArguments(name, args, argTokens, context) {
-  if (SECRET_SAFE_COMMANDS.has(name)) return;
+  if (context.holdsValue || SECRET_SAFE_COMMANDS.has(name)) return;
   const { bound, listItems } = boundArguments(args, argTokens, context);
   // PowerShell's -Exclude names what a copy, move or read leaves out (Copy-Item src d -Exclude .env,.git)
   const kept = bound && EXCLUDE_COMMANDS.has(name) ? withoutExcludeValues(bound) : bound;
@@ -6998,8 +6998,9 @@ function checkCandidateReading(command, writtenName, context) {
 }
 
 // --- File names one command gives to another (names-from-a-pipe) ---
-// rg --files keys | xargs cat, cat $(git ls-files): the names a command prints reach the one that reads the files through a
-// pipe, a $( ), a ( ) or a variable. `printedOutput` holds the names a listing shows, asked from the listing program itself.
+// rg --files keys | xargs cat, cat $(git ls-files), 'a','.env' | % { gc $_ }: the names a command prints reach the one that
+// reads the files through a pipe, a $( ), a ( ) or a variable. `printedOutput` holds what a command prints: the literals of
+// a text (echo, printf, a quoted PowerShell list), or the names a listing shows, asked from the listing program itself.
 // The reader gets them as candidate texts (xargs' words, read's variable, $_), so the checks that refuse by path decide:
 // a listing whose names are only shown, sorted, counted or tested passes.
 // A listing the hook cannot run (an unknown folder, no program, a flag that runs a command) gives nothing: no refusal.
@@ -7170,7 +7171,7 @@ function outputOfRange(line, start, end, context) {
 const takesBlock = command => (command.afterOperators || [])[0] === '{';
 
 // What one command prints, from its first word that is no assignment, keyword or wrapper on (or the words `from`, as after
-// foreach ($f in): the names a variable holds, a file listing, or the lines it reads and hands on. null for any other.
+// foreach ($f in): a literal list, echo's text, a file listing, or the lines it reads and hands on. null for any other.
 function outputOfCommand(line, at, context, from) {
   const command = line.commands[at];
   const { dialect } = context;
@@ -7181,13 +7182,19 @@ function outputOfCommand(line, at, context, from) {
   if (listsDotnetFiles) return printedOutput(true, context, listsDotnetFiles);
   // ('a,b'.Split(','), & 'git')
   const isExpression = powershell && !command.afterAmpersand && (command.afterRawOperators || [])[0] !== WORD_PAREN;
-  const isValue = token => !token.quoted && /^\$\w+(?:\[|$)/.test(token.value);
+  const isValue = token => token.quoted || Boolean(token.items) || /^,+$/.test(token.value) || /^\$\w+(?:\[|$)/.test(token.value);
   if (isExpression && tokens.every(isValue)) {
     return printedOutput(tokens.some(token => holdsListing(token, context)), context, () => listedValues(tokens, context).map(literalLine));
   }
   if (tokens[0].quoted && isExpression) return null;
   const name = commandName(tokens[0].value);
   const args = tokens.slice(1);
+  if (SHELL_TEXT_PRODUCERS.has(name) && !(powershell && args.length === 0) && !viaXargs(command, dialect)) {
+    return printedOutput(false, context, () => printedTexts(name, args, context).map(literalLine));
+  }
+  if (!powershell && printsOnlyHeredocs(command)) {
+    return printedOutput(false, context, () => command.heredocs.flatMap(heredoc => heredoc.body.split('\n')).map(literalLine));
+  }
   const mayList = !viaXargs(command, dialect) && (name === 'git' || SEARCH_COMMANDS.has(name) || NAME_PRINTERS.has(name));
   const argTexts = mayList ? args.map(token => valueTexts(token, context, dialect)) : [];
   if (mayList && !argTexts.includes(TOO_MANY_CANDIDATES) && argTexts.every(texts => texts.length > 0)) {
@@ -7206,14 +7213,22 @@ function holdsListing(token, context) {
   return name !== undefined && typeof context.candidates.get(candidateKey(name, 'powershell')) === 'function';
 }
 
-// The values of a PowerShell expression that is only variables.
+// The values of a PowerShell expression that is only quoted texts, variables and lists of them.
 function listedValues(tokens, context) {
-  const texts = joinedLists(tokens.map(token => valueTexts(token, context, 'powershell')));
+  const texts = joinedLists(tokens.filter(token => !/^,+$/.test(token.value))
+    .map(token => token.items || valueTexts(token, context, 'powershell')));
   return texts === TOO_MANY_CANDIDATES ? [] : texts.filter(Boolean);
 }
 
-// What a command reads: the left side of its pipe (past the script block of a Where-Object), or its own
-// <<< "$( )" or < <( ); null when the hook knows none of it.
+// The lines echo, printf or Write-Output prints (each item of a PowerShell list is one).
+function printedTexts(name, args, context) {
+  if (context.dialect === 'powershell') return listedValues(args.filter(token => token.quoted || !token.value.startsWith('-')), context);
+  const texts = candidateLines(name, args, context, context.dialect);
+  return texts === null || texts === TOO_MANY_CANDIDATES ? [] : texts.flatMap(text => text.split('\n')).filter(Boolean);
+}
+
+// What a command reads: the left side of its pipe (past the script block of a Where-Object), or its own here-string,
+// heredoc or < <( ); null when the hook knows none of it.
 function commandInput(line, at, context) {
   const { commands, producers } = line;
   const command = commands[at];
@@ -7228,13 +7243,21 @@ function commandInput(line, at, context) {
   return argument ? null : outputOfRange(line, start, end, context);
 }
 
-// The names a bash command reads from <<< "$( )" or < <( ).
+// The text after <<< or <<, or the output of < <( ), that a bash command reads.
 function redirectedInput(line, at, context) {
   const command = line.commands[at];
   if (command.hereStrings.length > 0) {
     const text = command.hereStrings.at(-1);
     const body = /^\$\(([\s\S]*)\)$/.exec(text);
-    return body && outputOfBody(body[1], context, 'posix');
+    const output = body && outputOfBody(body[1], context, 'posix');
+    if (output) return output;
+    return printedOutput(false, context, () => {
+      const texts = wordTexts(text, context);
+      return texts === TOO_MANY_CANDIDATES ? [] : texts.flatMap(value => value.split('\n')).filter(Boolean).map(literalLine);
+    });
+  }
+  if (command.heredocs.length > 0) {
+    return printedOutput(false, context, () => command.heredocs.at(-1).body.split('\n').filter(Boolean).map(literalLine));
   }
   if (!command.afterInputProcess || at + 1 >= line.commands.length) return null;
   return outputOfRange(line, at + 1, groupEndIndex(line.commands, at + 1), context);
@@ -8119,7 +8142,7 @@ function analyzeCommandWords(command, runsAsScript, context, depth, dotSources) 
     if (name === '.' && context.dialect === 'powershell' && start + 1 < words.length) {
       // fail closed: a long run of dots would recurse until the stack overflows
       if (dotSources >= MAX_NESTING) stop(`the command chains more than ${MAX_NESTING} dot-source operators`, 'run the inner command directly');
-      const dotSourced = { ...command, words: command.words.slice(start + 1), redirectTargets: [], redirectTokens: [], inputs: [], inputTokens: [],
+      const dotSourced = { ...command, afterAmpersand: true, words: command.words.slice(start + 1), redirectTargets: [], redirectTokens: [], inputs: [], inputTokens: [],
         heredocs: [], hereStrings: [] };
       analyzeCommand(dotSourced, runsAsScript, context, depth, dotSources + 1);
       return;
@@ -8128,8 +8151,11 @@ function analyzeCommandWords(command, runsAsScript, context, depth, dotSources) 
     // fd's names go to a command that reads them (| xargs cat, $(fd ...)): checkSearchRoots keeps home closed then
     context.fdNamesHandedOn = name === 'fd' && Boolean(context.outputHandedOn || SUBSTITUTION_OPENERS.has(command.before)
       || followNamesPipe(command, context).reachesPathUser);
+    // 'a', '.env' | ForEach-Object { ... }: a list reads nothing, the command it feeds does (withFedNames)
+    context.holdsValue = command.words[start].quoted && isPowershellValue(command, start, context.dialect);
     checkCommand(name, args, context, command.words.slice(start + 1), Boolean(command.xargsInputUnknown),
       words.slice(0, start));
+    context.holdsValue = false;
     checkSecretNamesHandedOn(command, name, args, words, start, context);
     checkInterpreterSecretReads(name, args, command, context);
     if (name === 'rg') checkSecretFilesSearched(command, args, context);
@@ -9142,13 +9168,13 @@ lib.main(HOOK, input => {
   // candidates: every literal text a variable may hold by now, for the checks that refuse by path (see candidateTexts);
   // candidateBlocks: the open blocks of the text being read; candidateDirectories: the folders a cd reaches with them
   // namesUse: what the command being read does with file names (namesUseOf); blockItem: the names $_ of the next script
-  // block may be (bindFedNames)
+  // block may be (bindFedNames); holdsValue: the PowerShell statement being checked is a list or text, no command
   // confirmations: the asks of the commands checked so far (collectConfirmation), confirmation the current one's
   const context = { raw: command, cwd: startDirectory, inputCwd: startDirectory, confirmation: null, confirmations: [],
     definesFunction: false, runsInBackground, monitored, sleepSeconds: 0,
     dialect: null, depth: 0, profileVariables: new Set(), knownValues: new Map(), uncertainRun: false,
     candidates: new LayeredValues(new Map()), candidateBlocks: [], candidateDirectories: [],
-    namesUse: null, blockItem: null,
+    namesUse: null, blockItem: null, holdsValue: false,
     ambiguousVariables: ambiguousVariables(command), envSetupShadowed: ENV_SETUP_TOOL_DEFINITION.test(command),
     unknownValues: new Set(POWERSHELL_VARIABLE_WRITE.test(command) ? ['powershell'] : []),
     pathDirectories: [foreign.directoryOf(path.resolve(startDirectory), [])].filter(Boolean) };
