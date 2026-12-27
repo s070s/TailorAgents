@@ -186,6 +186,10 @@ ROUTES = {
 SPLIT_APK_STEP = ("skill re-managed (Android) — no dex code here: the Java/Kotlin code is in the base APK of the same app; libraries under "
                   "lib/ go to skill re-native, resources and the manifest open with `apktool d`")
 
+# Step of the "dotnet" route for a single-file bundle, on which the plain ilspycmd command exits 1 (skill re-managed).
+DOTNET_BUNDLE_STEP = ("skill re-managed (.NET single-file bundle) — `ilspycmd -l c <exe>` lists the managed entries (exit 1 is normal), then "
+                      "`ilspycmd --bundle-entry <Name.dll> -p -o <out> <exe>` for each assembly of the app itself")
+
 # First step for a disc image with raw sectors, before the route's own text.
 RAW_SECTORS_STEP = ("Raw 2352-byte sectors: 7z cannot open this image — copy the 2048 data bytes of each sector into an .iso "
                     "first (command: skill re-game, references/consoles.md) and use that .iso below")
@@ -954,6 +958,7 @@ def run_fingerprints(found: dict, r: TriageResult) -> None:
         r.fingerprints.append({"name": ".NET single-file bundle",
                                "hint": "assemblies are embedded in the apphost — open it in ILSpy (supports bundles) and decompile"})
         r.route_key = "dotnet"
+        r._first_step = DOTNET_BUNDLE_STEP
 
 
 # ---------------------------------------------------------------------------

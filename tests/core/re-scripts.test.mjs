@@ -2030,3 +2030,25 @@ test('triage.py says how much of each list its report leaves out, and prints as 
     fs.rmSync(directory, { recursive: true, force: true });
   }
 });
+
+test('triage.py gives a .NET single-file bundle the ilspycmd steps of re-managed, not the command that fails on it (R4-SKREA2-13)', { skip: SKIP_REASON }, () => {
+  const directory = makeTempDir();
+  try {
+    const triage = path.join(TRIAGE_SCRIPTS, 'triage.py');
+    const managed = fs.readFileSync(path.join(SKILLS_DIR, 're-managed', 'SKILL.md'), 'utf8');
+    const source = fs.readFileSync(triage, 'utf8').match(/DOTNET_BUNDLE_SIG = bytes\(\[([^\]]+)\]/)[1];
+    const marker = Buffer.from(source.match(/0x[0-9a-f]{2}/g).map(Number));
+    assert.equal(marker.length, 32);
+    const bundle = runJson(triage, [writeFile(directory, 'app.exe', makePe({ extra: Buffer.concat([uint32(0x400), uint32(0), marker]) })), '--no-strings']).data;
+    assert.equal(bundle.route_key, 'dotnet');
+    for (const command of ['`ilspycmd -l c <exe>`', '`ilspycmd --bundle-entry <Name.dll> -p -o <out> <exe>`']) {
+      assert.ok(bundle.next_steps[0].includes(command), bundle.next_steps[0]);
+      assert.ok(managed.includes(command), command);
+    }
+    const assembly = runJson(triage, [writeFile(directory, 'lib.dll', makePe({ clr: true })), '--no-strings']).data;
+    assert.match(assembly.next_steps[0], /`ilspycmd <file> -o out\/`/);
+    assert.doesNotMatch(assembly.next_steps[0], /bundle-entry/);
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});
