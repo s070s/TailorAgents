@@ -213,7 +213,7 @@ test('parity run: a written file compares byte for byte, and a case key asks for
   for (const bad of ['nan', 'inf', '-1']) assert.equal(runScript(PARITY_SCRIPT, ['run', asked, `--tolerance=${bad}`]).code, EXIT_CANNOT, bad);
 });
 
-test('parity run: a per-case timeout fails the case, and matches only when both time out', { skip: SKIP_REASON || !PYTHON_CASES_AVAILABLE && 'no python on PATH for the cases' }, () => {
+test('parity run: a per-case timeout fails the case, and compares nothing when both time out', { skip: SKIP_REASON || !PYTHON_CASES_AVAILABLE && 'no python on PATH for the cases' }, () => {
   const sleeper = 'import time\ntime.sleep(30)';
   const quick = 'print("done")';
   const dir = makeTempDir();
@@ -224,7 +224,7 @@ test('parity run: a per-case timeout fails the case, and matches only when both 
   assert.match(result.stdout, /timeout in the rebuilt only/);
   const dir2 = makeTempDir();
   const both = makeRunFixture(dir2, { originalSource: sleeper, rebuiltSource: sleeper, cases });
-  assert.equal(runScript(PARITY_SCRIPT, ['run', both]).code, EXIT_MATCH);
+  assert.equal(runScript(PARITY_SCRIPT, ['run', both]).code, EXIT_CANNOT);
 });
 
 test('parity --parity writes and replaces one row of PARITY.md; funcs without rizin exits 2 with a message', { skip: SKIP_REASON }, () => {
@@ -356,14 +356,6 @@ test('parity run: a program that leaves a child holding the output pipe is cut o
   assert.equal(result.code, EXIT_DIFFERENT, result.stdout + result.stderr);
   assert.match(result.stdout, /timeout in the rebuilt only/);
   assert.ok(Date.now() - started < 30000, `took ${Date.now() - started} ms; the child's 40 s sleep must not hold the run`);
-});
-
-test('parity run: both sides timing out still match, and the case line says so', { skip: PYTHON_CASES_SKIP }, () => {
-  const sleeper = 'import time\ntime.sleep(30)';
-  const fixture = makeRunFixture(makeTempDir(), { originalSource: sleeper, rebuiltSource: sleeper, cases: [{ name: 'both-slow', timeout: 1 }] });
-  const result = runScript(PARITY_SCRIPT, ['run', fixture]);
-  assert.equal(result.code, EXIT_MATCH);
-  assert.match(result.stdout, /ok\s+both-slow \(both timed out\)/);
 });
 
 test('parity run: the programs get a short environment with TEMP set to their work folder; --inherit-env passes yours (S7-11)', { skip: PYTHON_CASES_SKIP }, () => {
@@ -633,4 +625,51 @@ test('the loop of re-verify keeps the reverser away from the new code under the 
     assert.match(step(number), /implementer/, `step ${number}`);
   }
   assert.match(step(3), /only `FINDINGS\.md` and `CONTRACT\.md`/);
+});
+
+test('parity run: a case where nothing was compared is no match and records no row (R4-SKREB-02)', { skip: PYTHON_CASES_SKIP }, () => {
+  const repo = path.join(makeTempDir(), 'repo');
+  fs.mkdirSync(path.join(repo, '.git'), { recursive: true });
+  const recorded = ['--parity', 'FR-1', '--repo', repo];
+  const parityFile = path.join(repo, '.agents', 'project', 're', 'PARITY.md');
+  const program = 'import sys, time\nif sys.argv[1] == "sleep":\n    time.sleep(30)\nsys.exit(int(sys.argv[2]))';
+  const run = (cases, extra = []) => runScript(PARITY_SCRIPT,
+    ['run', makeRunFixture(makeTempDir(), { originalSource: program, rebuiltSource: program, cases }), ...extra]);
+  const nothing = [
+    { name: 'both-slow', args: ['sleep', '0'], timeout: 1 },
+    { name: 'no-file', args: ['end', '0'], outputs: ['result.txt'] },
+  ];
+  for (const entry of nothing) {
+    const result = run([entry, { name: 'fine', args: ['end', '0'] }], recorded);
+    assert.equal(result.code, EXIT_CANNOT, result.stdout + result.stderr);
+    assert.match(result.stdout, new RegExp(`^NONE ${entry.name} `, 'm'));
+    assert.match(result.stdout, /1 of 2 cases match, 1 compared nothing/);
+    assert.match(result.stderr, /not recorded/);
+    assert.ok(!fs.existsSync(parityFile), 'no row');
+  }
+  // the case says that this is what the original does
+  const declared = run([{ ...nothing[0], expect_timeout: true }, { ...nothing[1], expect_missing_outputs: true }], recorded);
+  assert.equal(declared.code, EXIT_MATCH, declared.stdout + declared.stderr);
+  assert.match(declared.stdout, /ok\s+both-slow \(both timed out\)/);
+  assert.match(declared.stdout, /ok\s+no-file \(file result\.txt written by neither\)/);
+  assert.match(fs.readFileSync(parityFile, 'utf8'), /\| FR-1 \| run \| green \|/);
+  // an error case without its output file is a real match, and a difference elsewhere stays a difference
+  const error = run([{ name: 'error', args: ['end', '3'], outputs: ['result.txt'] }]);
+  assert.equal(error.code, EXIT_MATCH, error.stdout + error.stderr);
+  assert.match(error.stdout, /ok\s+error \(both exit 3\) \(file result\.txt written by neither\)/);
+});
+
+test('parity run: a program that ends with an error shows the end of its error text (R4-SKREB-02)', { skip: PYTHON_CASES_SKIP }, () => {
+  const originalSource = 'import os\nprint(os.environ["PARITY_MISSING_NAME"])';
+  const cases = [{ name: 'crash' }];
+  const both = runScript(PARITY_SCRIPT, ['run', makeRunFixture(makeTempDir(), { originalSource, rebuiltSource: 'raise SystemExit(1)', cases })]);
+  assert.equal(both.code, EXIT_MATCH, both.stdout + both.stderr);
+  assert.match(both.stdout, /ok\s+crash \(both exit 1\)\n.*original stderr: .*KeyError: 'PARITY_MISSING_NAME'/);
+  assert.doesNotMatch(both.stdout, /rebuilt stderr/);
+  const one = runScript(PARITY_SCRIPT, ['run', makeRunFixture(makeTempDir(), {
+    originalSource: 'import sys\nsys.stderr.write("a warning")', rebuiltSource: 'import sys\nsys.exit("no such option")', cases })]);
+  assert.equal(one.code, EXIT_DIFFERENT);
+  assert.match(one.stdout, /exit code 0 vs 1\n(?:.*\n)*.*rebuilt stderr: no such option/);
+  assert.doesNotMatch(one.stdout, /a warning/, 'only the text of a program that failed');
+  assert.match(fs.readFileSync(path.join(SKILLS_DIR, 're-verify', 'SKILL.md'), 'utf8'), /stderr is not compared/);
 });

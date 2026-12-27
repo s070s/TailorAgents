@@ -9,6 +9,10 @@ Subcommands:
                                         N (default 1e-6) covers numbers with a decimal point or exponent in
                                         stdout; 0 = equal bytes. Whole numbers and written files compare exactly
                                         unless the case sets tolerance_whole_numbers or tolerance_files.
+                                        stderr is not compared; its last lines are shown for a program that fails.
+                                        Nothing was compared (exit 2) when both programs time out, or both end with 0
+                                        and neither writes a declared output, unless the case sets expect_timeout or
+                                        expect_missing_outputs.
                                         Work folders: <temp>/<NAME>/re (NAME default claude: pass the client's
                                         temp folder name). The programs get a small environment (PATH, system
                                         folders, TEMP set to their work folder, plus the case's env), not yours:
@@ -49,6 +53,9 @@ DEFAULT_TIMEOUT_SECONDS = 30
 DEFAULT_TOLERANCE = 1e-6
 # Case keys that let the tolerance cover more than decimal numbers in stdout.
 WHOLE_NUMBERS_KEY, FILES_KEY = "tolerance_whole_numbers", "tolerance_files"
+# Case keys that say a timeout of both programs, or an output neither writes, is what the original does.
+EXPECT_TIMEOUT_KEY, EXPECT_MISSING_KEY = "expect_timeout", "expect_missing_outputs"
+STDERR_LINES, STDERR_LINE_CHARS, STDERR_TAIL_BYTES = 3, 300, 4096
 DEFAULT_TEMP_NAME = "claude"
 # What a program under test gets from the environment unless --inherit-env is given (TEMP, TMP and TMPDIR are the work folder).
 SAFE_ENV_NAMES = ("PATH", "PATHEXT", "SYSTEMROOT", "WINDIR", "COMSPEC", "SYSTEMDRIVE", "OS", "NUMBER_OF_PROCESSORS",
@@ -229,9 +236,25 @@ def kill_process_tree(process: subprocess.Popen) -> None:
     process.kill()
 
 
+def last_lines(handle) -> list[str]:
+    """The last lines of text in an open file."""
+    handle.seek(max(0, handle.seek(0, os.SEEK_END) - STDERR_TAIL_BYTES))
+    lines = [line.strip()[:STDERR_LINE_CHARS] for line in handle.read().decode("utf-8", errors="replace").splitlines()]
+    return [line for line in lines if line][-STDERR_LINES:]
+
+
 def run_with_timeout(command: list[str], workdir: str, env: dict, stdin_bytes: bytes | None, timeout: float) -> dict:
+    """Exit code, stdout, the last lines of stderr and whether the timeout ended the program. stderr goes to a file beside
+    the work folder: a pipe nobody reads would stop a program that writes much to it."""
+    with tempfile.TemporaryFile(dir=os.path.dirname(workdir)) as errors:
+        result = run_program_group(command, workdir, env, stdin_bytes, timeout, errors)
+        result["stderr"] = last_lines(errors)
+        return result
+
+
+def run_program_group(command: list[str], workdir: str, env: dict, stdin_bytes: bytes | None, timeout: float, errors) -> dict:
     group_options = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == "nt" else {"start_new_session": True}
-    process = subprocess.Popen(command, cwd=workdir, env=env, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+    process = subprocess.Popen(command, cwd=workdir, env=env, stdout=subprocess.PIPE, stderr=errors,
                                stdin=subprocess.DEVNULL if stdin_bytes is None else subprocess.PIPE, **group_options)
     try:
         stdout, _ = process.communicate(input=stdin_bytes, timeout=timeout)
@@ -269,9 +292,9 @@ def run_program(command: list[str], case: dict, timeout: float, inherit_env: boo
         shutil.rmtree(workdir, ignore_errors=True)
 
 
-def compare_case(case: dict, original: dict, rebuilt: dict, tolerance: float) -> tuple[list[str], list[str]]:
-    """(differences, outputs that are equal only within the tolerance)."""
-    problems, within = [], []
+def compare_case(case: dict, original: dict, rebuilt: dict, tolerance: float) -> tuple[list[str], list[str], str]:
+    """(differences, notes on how the case matched, the case key that allows it when nothing was compared, else "")."""
+    problems, within, notes, uncompared = [], [], [], ""
     whole_numbers = bool(case.get(WHOLE_NUMBERS_KEY))
 
     def compare_output(label: str, data_a: bytes, data_b: bytes, use_tolerance: bool) -> None:
@@ -291,20 +314,35 @@ def compare_case(case: dict, original: dict, rebuilt: dict, tolerance: float) ->
 
     if original["timed_out"] != rebuilt["timed_out"]:
         side = "original" if original["timed_out"] else "rebuilt"
-        return [f"timeout in the {side} only"], []
+        return [f"timeout in the {side} only"], [], ""
     if original["timed_out"]:
-        return [], []
+        return [], ["both timed out"], "" if case.get(EXPECT_TIMEOUT_KEY) else EXPECT_TIMEOUT_KEY
     if original["code"] != rebuilt["code"]:
         problems.append(f"exit code {original['code']} vs {rebuilt['code']}")
+    elif original["code"] != 0:
+        notes.append(f"both exit {original['code']}")
     compare_output("stdout", original["stdout"], rebuilt["stdout"], use_tolerance=True)
     for name in case.get("outputs") or []:
         data_a, data_b = original["files"].get(name), rebuilt["files"].get(name)
         if data_a is None or data_b is None:
             if data_a is not data_b:
                 problems.append(f"file {name} written by {'original' if data_b is None else 'rebuilt'} only")
+                continue
+            notes.append(f"file {name} written by neither")
+            # with an error exit code the missing file is part of the result
+            if original["code"] == 0 and not case.get(EXPECT_MISSING_KEY):
+                uncompared = EXPECT_MISSING_KEY
         else:
             compare_output(f"file {name}", data_a, data_b, use_tolerance=bool(case.get(FILES_KEY)))
-    return problems, within
+    if within:
+        notes.append(f"equal only within the tolerance: {', '.join(within)}")
+    return problems, notes, uncompared
+
+
+def error_text(original: dict, rebuilt: dict) -> list[str]:
+    """The last stderr lines of each program that did not end with 0."""
+    return [f"{side} stderr: " + " | ".join(result["stderr"])
+            for side, result in (("original", original), ("rebuilt", rebuilt)) if result["code"] != 0 and result["stderr"]]
 
 
 def first_text_difference(data_a: bytes, data_b: bytes) -> str:
@@ -314,8 +352,9 @@ def first_text_difference(data_a: bytes, data_b: bytes) -> str:
 
 
 def run_cases(cases_path: str, tolerance_override: float | None, inherit_env: bool = False,
-              temp_name: str = DEFAULT_TEMP_NAME) -> tuple[bool, str]:
-    """Runs every case, printing each case line as it finishes; returns the verdict and the summary line."""
+              temp_name: str = DEFAULT_TEMP_NAME) -> tuple[bool | None, str]:
+    """Runs every case, printing each case line as it finishes; returns the verdict (None: no difference, but a case
+    compared nothing) and the summary line."""
     with open(cases_path, encoding="utf-8") as handle:
         spec = json.load(handle)
     original, rebuilt = spec.get("original"), spec.get("rebuilt")
@@ -327,19 +366,22 @@ def run_cases(cases_path: str, tolerance_override: float | None, inherit_env: bo
     if tolerance_override is None and "tolerance" not in spec and any(case.get(key) for case in spec["cases"] for key in (WHOLE_NUMBERS_KEY, FILES_KEY)):
         raise ValueError(f"a case with {WHOLE_NUMBERS_KEY} or {FILES_KEY}: state a tolerance in the cases file or with --tolerance")
     default_timeout = float(spec.get("timeout", DEFAULT_TIMEOUT_SECONDS))
-    failed = 0
+    failed = empty = 0
     for index, case in enumerate(spec["cases"]):
         name = case.get("name", f"case-{index + 1}")
         timeout = float(case.get("timeout", default_timeout))
         result_a = run_program(list(original), case, timeout, inherit_env, temp_name)
         result_b = run_program(list(rebuilt), case, timeout, inherit_env, temp_name)
-        problems, within = compare_case(case, result_a, result_b, tolerance)
+        problems, notes, uncompared = compare_case(case, result_a, result_b, tolerance)
         failed += bool(problems)
-        note = " (both timed out)" if result_a["timed_out"] and result_b["timed_out"] else ""
-        if within and not problems:
-            note = f" (equal only within the tolerance: {', '.join(within)})"
-        print(f"{'FAIL' if problems else 'ok  '} {name}{note}" + "".join(f"\n       {problem}" for problem in problems), flush=True)
-    return failed == 0, f"{len(spec['cases']) - failed} of {len(spec['cases'])} cases match (tolerance {tolerance:g})"
+        empty += bool(uncompared and not problems)
+        verdict = "FAIL" if problems else "NONE" if uncompared else "ok  "
+        details = problems or ([f"nothing compared; {uncompared} in the case is only for an original that really does this"] if uncompared else [])
+        print(f"{verdict} {name}" + "".join(f" ({note})" for note in notes if not problems)
+              + "".join(f"\n       {line}" for line in details + error_text(result_a, result_b)), flush=True)
+    total = len(spec["cases"])
+    summary = f"{total - failed - empty} of {total} cases match{f', {empty} compared nothing' if empty else ''} (tolerance {tolerance:g})"
+    return False if failed else None if empty else True, summary
 
 
 # ---------- funcs ----------
@@ -497,6 +539,8 @@ def main() -> int:
 
     print(text)
     if matched is None:
+        if args.parity:
+            print(f"not recorded: nothing to say about {args.parity}, its row stays as it is", file=sys.stderr)
         return EXIT_CANNOT
     if args.parity:
         status = args.status or ("green" if matched else "red")
