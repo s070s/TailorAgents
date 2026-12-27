@@ -172,6 +172,23 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.match(result.stdout, /^program ledger: C:\/Users\/me\/plans\/app-move\.ledger\.md \(skill program-ledger\)$/m);
   });
 
+  test('session-start names a ledger path that is not in backticks whole, with its spaces, or not at all', () => {
+    const forms = {
+      'Ledger: C:/Users/Jane Doe/.claude/plans/app.ledger.md (newest first)': 'C:/Users/Jane Doe/.claude/plans/app.ledger.md',
+      'Ledger: C:\\Users\\Jane Doe\\plans\\app.ledger.md': 'C:\\Users\\Jane Doe\\plans\\app.ledger.md',
+      '**C:/Users/me/plans/app.ledger.md**': 'C:/Users/me/plans/app.ledger.md',
+      'Ledger ~/my plans/app.ledger.md': '~/my plans/app.ledger.md',
+      'Worktree C:/wt/app, ledger: /c/Users/Jane Doe/app.ledger.md': '/c/Users/Jane Doe/app.ledger.md',
+      'Main C:/repos/app, ledger: plans/app.ledger.md': 'plans/app.ledger.md',
+      'Ledger: /home/me/plans/app.ledger.md': '/home/me/plans/app.ledger.md',
+    };
+    for (const [text, ledger] of Object.entries(forms)) {
+      const result = runSessionStart({}, { prepare: projectDir => writeMemory(projectDir, 'wip.md', `# wip\n${text}\n`) });
+      const lines = result.stdout.split('\n').filter(line => line.startsWith('program ledger'));
+      assert.deepEqual(lines, [`program ledger: ${ledger} (skill program-ledger)`], text);
+    }
+  });
+
   test('session-start in a linked worktree names the cleanup note and the ledger of the main checkout\'s memory folder', () => {
     const main = runSessionStart({}, { seedCommit: true });
     const linked = fs.realpathSync.native(fs.mkdtempSync(path.join(HOOK_TEMP, 'linked-')));
