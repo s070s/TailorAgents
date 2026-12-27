@@ -10,7 +10,7 @@
 //                file; an Edit may carry a whole patch text, read by hooks/cc/patch.js, and a patch that deletes a file
 //                is refused as rm is; an edit that names no file, a shell call with input but no command and a call
 //                with no tool name are refused);
-//                reads, searches and every other tool (MCP tools included) but ask_user and report_intent go to
+//                reads, searches and every other tool (MCP tools included) but the text-only ones (PASS_TOOLS) go to
 //                pre-read.js. A refusal (exit 2 +
 //                stderr, or a deny decision) becomes stdout {"permissionDecision":"deny","permissionDecisionReason":...} with exit 0:
 //                Copilot does not forward the stderr of an exit 2 to the model. An "ask" becomes a deny with a hint,
@@ -147,9 +147,12 @@ const PROGRAM_EXTENSION = /\.(exe|cmd|bat)$/i;
 export const EDIT_TOOLS = new Set(['edit', 'create', 'write', 'multiedit', 'str_replace', 'str_replace_editor', 'apply_patch', 'notebookedit']);
 const READ_TOOLS = new Map([['read', 'Read'], ['view', 'Read'], ['glob', 'Glob'], ['grep', 'Grep'], ['search', 'Grep'],
   ['rg', 'Grep'], ['ls', 'List'], ['list', 'List']]);
-// Copilot's tools that take only question or intent text and touch no file; every other tool that is no shell or edit
-// tool (MCP tools, a tool Copilot adds later) goes to pre-read.js with its input.
-const PASS_TOOLS = new Set(['ask_user', 'report_intent', 'task', 'update_todo', 'store_memory']);
+// Copilot's tools that take only prose (a question, a plan, a task for a subagent, a search query) and touch no file,
+// each also under the Claude name PreToolUse sends for it (docs/CLIENT-FACTS.md, tool names; the todo tool is known by
+// its input instead, isTodoCall); every other tool that is no shell or edit tool (MCP tools, web_fetch with its file:
+// URLs, a tool Copilot adds later) goes to pre-read.js.
+const PASS_TOOLS = new Set(['ask_user', 'askuserquestion', 'task', 'agent', 'write_agent', 'update_todo', 'web_search',
+  'websearch', 'exit_plan_mode', 'task_complete', 'report_intent', 'store_memory']);
 export const UNREADABLE_EDIT = 'hook copilot-adapter: this edit names no file path the guard can read (no path, and no '
   + '"*** Add/Update/Delete File:" line in a patch), so it was not run. Use: name the file in path, or write the patch with '
   + 'one such header line per file';
@@ -247,6 +250,11 @@ const hasValue = value => value !== undefined && value !== null && value !== '';
 // True when a tool input carries anything (a non-empty text, or an object with a field).
 const hasInput = toolInput => (typeof toolInput === 'string' ? toolInput.trim() !== ''
   : Boolean(toolInput) && typeof toolInput === 'object' && Object.keys(toolInput).length > 0);
+
+// True for a call whose input is only a todo list as text, whatever name it is reported under.
+export function isTodoCall(toolInput) {
+  return Boolean(toolInput) && typeof toolInput === 'object' && Object.keys(toolInput).length === 1 && typeof toolInput.todos === 'string';
+}
 
 // True for a call that types keys into a running shell: a write_* shell tool, or any tool whose input names a shell id
 // and carries text for it.
@@ -592,7 +600,7 @@ function checkTool(payload, runSweep) {
     return deletion ? deny(deletion) : null;
   }
   if (kind === 'shell' || isKeystrokeCall(payload.tool_name, payload.tool_input)) return preShell(payload, base, runSweep);
-  if (kind === 'pass') return null;
+  if (kind === 'pass' || isTodoCall(payload.tool_input)) return null;
   return preRead(payload, base);
 }
 
@@ -653,9 +661,10 @@ function preTool(payload) {
 
 // Names of the tool that asks the user to approve a plan (not probed: whether Copilot routes it through permissionRequest
 // is unknown, CLIENT-FACTS), compared in lower case.
-const PLAN_EXIT_TOOLS = ['exit_plan_mode'];
-// Copilot's question tool, kept here too so a missing or broken client.json never makes it an approved tool
-const QUESTION_TOOLS = ['ask_user'];
+const PLAN_EXIT_TOOLS = ['exit_plan_mode', 'exitplanmode'];
+// Copilot's question tool under both its names, kept here too so a missing or broken client.json never makes it an
+// approved tool
+const QUESTION_TOOLS = ['ask_user', 'askuserquestion'];
 
 function userDecisionTools() {
   const questionNames = ((client && client.questionTools) || []).map(tool => String(tool.name).toLowerCase());

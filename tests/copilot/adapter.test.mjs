@@ -456,6 +456,28 @@ test('pre-tool lets Copilot\'s text-only tools pass: prose that looks like a sec
   assertAllowed(preTool('store_memory', { fact: 'keys live in server.key' }));
 });
 
+// PreToolUse sends Claude's name for a tool that has one (docs/CLIENT-FACTS.md, tool names), but the pass list held only
+// Copilot's own names
+test('pre-tool lets the text-only tools pass under the names PreToolUse sends, and keeps checking every other tool', () => {
+  const prose = `Save the key as server.key and leave ${FOREIGN_FILE} as it is`;
+  for (const [toolName, toolInput] of [
+    ['AskUserQuestion', { question: prose }],
+    ['Agent', { prompt: prose }],
+    ['Task', { prompt: prose }],
+    ['TodoWrite', { todos: prose }],
+    ['write_agent', { agent_id: 'a1', message: prose }],
+    ['WebSearch', { query: prose }],
+    ['web_search', { query: prose }],
+    ['exit_plan_mode', { summary: prose }],
+    ['task_complete', { summary: prose }],
+  ]) assertAllowed(preTool(toolName, toolInput));
+  assertDenied(preTool('WebFetch', { url: `file:///${FOREIGN_FILE.replace(/^\//, '')}` }), FOREIGN_REFUSAL);
+  assertDenied(preTool('web_fetch', { url: `file:///${FOREIGN_FILE.replace(/^\//, '')}` }), FOREIGN_REFUSAL);
+  assertDenied(preTool('Read', { path: FOREIGN_FILE }), FOREIGN_REFUSAL);
+  assertDenied(preTool('github-mcp-server-ask_user', { path: FOREIGN_FILE }), FOREIGN_REFUSAL);
+  assertDenied(preTool('some_todo_tool', { todos: 'x', path: FOREIGN_FILE }), FOREIGN_REFUSAL);
+});
+
 test('pre-tool checks keys sent to a running shell by any tool name: a shell id with text is a keystroke call', () => {
   assertDenied(preTool('send_shell_input', { shellId: '1', input: 'git push{enter}' }), adapter.ASK_HINT);
   assertDenied(preTool('send_shell_input', { shell_id: '1', text: 'git pu' }), 'not run yet');
@@ -651,7 +673,9 @@ test('permission-request approves a pass tool and a PascalCase Claude-shaped pay
 test('permission-request leaves the user\'s own decisions alone: the question tool and the plan approval get no allow', () => {
   assertAllowed(permissionRequest('ask_user', { question: 'Which file?' }));
   assertAllowed(permissionRequest('ASK_USER', { question: 'Which file?' }));
+  assertAllowed(permissionRequest('AskUserQuestion', { question: 'Which file?' }));
   assertAllowed(permissionRequest('exit_plan_mode', { summary: 'the plan' }));
+  assertAllowed(permissionRequest('ExitPlanMode', { summary: 'the plan' }));
   assertAllowed(permissionRequest('Exit_Plan_Mode', {}));
 });
 
