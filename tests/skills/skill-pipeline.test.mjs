@@ -79,8 +79,10 @@ describeEachClient(ALL_CLIENTS, target => {
     return repo;
   }
 
-  function runWorktree(...args) {
-    const result = spawnSync(process.execPath, [WORKTREE, ...args], { encoding: 'utf8', env: gitEnvironment, cwd: testDir, timeout: RUN_TIMEOUT_MS });
+  const runWorktree = (...args) => runWorktreeFrom(testDir, ...args);
+
+  function runWorktreeFrom(cwd, ...args) {
+    const result = spawnSync(process.execPath, [WORKTREE, ...args], { encoding: 'utf8', env: gitEnvironment, cwd, timeout: RUN_TIMEOUT_MS });
     const lines = result.stdout.trim().split('\n');
     let json = null;
     try { json = JSON.parse(lines[lines.length - 1]); } catch { /* list prints tab-separated lines */ }
@@ -257,6 +259,54 @@ describeEachClient(ALL_CLIENTS, target => {
     fs.writeFileSync(path.join(worktree, 'only-copy.txt'), 'exists nowhere else\n');
     assertRefused(runWorktree('remove', '--repo', repo, '--name', 'broken-wt'), worktree, /no worktree at this folder/);
     assert.ok(fs.existsSync(path.join(worktree, 'only-copy.txt')));
+  });
+
+  test('worktree remove refuses the worktree that --repo itself names', () => {
+    const repo = makeRepo('self-repo');
+    const worktree = addWorktree(repo, 'self-wt', 'feat/self');
+    assertRefused(runWorktree('remove', '--repo', worktree, '--name', worktree), worktree, /the --repo checkout itself/);
+  });
+
+  test('worktree remove refuses a worktree whose git status fails, also with --force', () => {
+    const repo = makeRepo('unreadable-repo');
+    const worktree = addWorktree(repo, 'unreadable-wt', 'feat/unreadable');
+    fs.writeFileSync(path.join(worktree, 'only-copy.txt'), 'exists nowhere else\n');
+    fs.writeFileSync(path.resolve(worktree, git(worktree, 'rev-parse', '--git-path', 'index')), 'not an index');
+    for (const force of [[], ['--force']]) {
+      const refused = runWorktree('remove', '--repo', repo, '--name', 'unreadable-wt', ...force);
+      assertRefused(refused, worktree, /git status failed/);
+      assert.match(refused.json.gitSaid, /index/);
+    }
+    assert.ok(fs.existsSync(path.join(worktree, 'only-copy.txt')));
+  });
+
+  test('worktree remove refuses while the current folder is the worktree or a folder in it, also with --force', () => {
+    const repo = makeRepo('inside-repo');
+    const worktree = addWorktree(repo, 'inside-wt', 'feat/inside');
+    const nested = path.join(worktree, 'node_modules', 'pkg'); // ignored, so the worktree stays clean
+    fs.mkdirSync(nested, { recursive: true });
+    for (const cwd of [worktree, nested]) {
+      for (const force of [[], ['--force']]) {
+        const refused = runWorktreeFrom(cwd, 'remove', '--repo', repo, '--name', worktree, ...force);
+        assert.equal(refused.code, REFUSED_EXIT_CODE, refused.stdout);
+        assert.match(refused.json.error, /cwd is inside the worktree/);
+        assert.ok(fs.existsSync(nested), 'the worktree lost its files');
+      }
+    }
+  });
+
+  // The main checkout stands on a branch that holds the commits, so git branch -d alone would let the branch go.
+  test('worktree remove keeps a branch that is not merged into the base', () => {
+    const repo = makeRepo('unmerged-repo');
+    const worktree = addWorktree(repo, 'unmerged-wt', 'feat/unmerged');
+    commitFile(worktree, 'feature.txt', 'feature\n');
+    git(repo, 'switch', '-q', '-c', 'integration', 'feat/unmerged');
+    const removed = runWorktree('remove', '--repo', repo, '--name', 'unmerged-wt', '--branch', 'feat/unmerged');
+    assert.equal(removed.code, 0, removed.stdout);
+    assert.ok(!fs.existsSync(worktree));
+    assert.equal(removed.json.branchDeleted, false, removed.stdout);
+    assert.equal(removed.json.branchKept, 'not merged into main');
+    git(repo, 'rev-parse', '--verify', 'refs/heads/feat/unmerged');
   });
 
   test('worktree remove unlinks node_modules junctions at any depth before deleting', t => {

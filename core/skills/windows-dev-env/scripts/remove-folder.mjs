@@ -116,7 +116,8 @@ function systemFolderRefusal(full) {
   return null;
 }
 
-function refusal(full) {
+// Exported for the tests: a drive root is never tried with a real run.
+export function refusal(full) {
   if (full === parse(full).root) return "a drive root";
   if (isAtOrAbove(full, homedir())) return "the home folder or a folder above it (the Users folder too)";
   const systemRefusal = systemFolderRefusal(full);
@@ -152,4 +153,4 @@ for (const folder of paths) {
   console.log(`locked    ${full}${holders.length ? ` — held by: ${holders.join(", ")}` : " — no process names it; retry after a restart"}`);
   failed++;
 }
-process.exit(failed ? 1 : 0);
+process.exitCode = failed ? 1 : 0; // no exit() here: a test that imports refusal() goes on after this line

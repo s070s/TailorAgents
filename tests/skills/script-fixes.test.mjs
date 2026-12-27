@@ -231,6 +231,36 @@ syncBuiltinESMExports();
     assert.equal(runRemoveFolder(temp, undefined, { temp }).code, 1, 'the whole temp folder with a clone in it went');
   });
 
+  // Asked of the exported refusal(), never of a run that could delete: the only --path given is a folder that is gone.
+  test('remove-folder.mjs refuses a drive root', () => {
+    const roots = [path.parse(testDir).root, ...(process.platform === 'win32' ? ['Q:\\'] : [])]; // Q: holds neither the home nor a system folder
+    const probe = `const { refusal } = await import(process.argv[1]);
+for (const root of ${JSON.stringify(roots)}) console.log('refusal ' + refusal(root));`;
+    const missing = path.join(testDir, 'rf-no-such-folder');
+    const result = spawnSync(process.execPath, ['--input-type=module', '-e', probe, pathToFileURL(REMOVE_FOLDER).href, '--path', missing], { encoding: 'utf8', timeout: RUN_TIMEOUT_MS, cwd: testDir });
+    assert.equal(result.status, 0, `${result.stdout}${result.stderr}`);
+    assert.deepEqual(result.stdout.trim().split(/\r?\n/), [`gone      ${missing}`, ...roots.map(() => 'refusal a drive root')]);
+  });
+
+  // The home folder and the current folder by their plain paths (through a link: below), and a folder above each.
+  test('remove-folder.mjs refuses the home folder and the current directory, and a folder above each', () => {
+    const home = makeFolder(path.join('rf-plain', 'users', 'me'));
+    const work = makeFolder(path.join('rf-plain', 'work', 'here'));
+    for (const folder of [home, work]) fs.writeFileSync(path.join(folder, 'keep.txt'), 'keep');
+    for (const [folder, options, reason] of [
+      [home, { home }, /\(the home folder or a folder above it/],
+      [path.dirname(home), { home }, /\(the home folder or a folder above it/],
+      [work, { cwd: work }, /\(it holds the current directory/],
+      [path.dirname(work), { cwd: work }, /\(it holds the current directory/],
+    ]) {
+      const refused = runRemoveFolder(folder, undefined, options);
+      assert.equal(refused.code, 1, `${folder}: ${refused.output}`);
+      assert.match(refused.output, /^refused /m);
+      assert.match(refused.output, reason);
+    }
+    for (const folder of [home, work]) assert.ok(fs.existsSync(path.join(folder, 'keep.txt')), `${folder} lost its files`);
+  });
+
   // The system folders come from the environment. Node itself cannot start with a wrong SystemRoot, so a preload sets
   // the variable inside the script's process, pointing it at a scratch folder (nothing real is at risk).
   function systemFolderPreload(variable, folder) {
