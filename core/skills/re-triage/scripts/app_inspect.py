@@ -524,7 +524,27 @@ def inspect_pe(path):
                 data.close()
 
 
+def _mz_format(data):
+    """PE, or an older format that starts with MZ too (same rules as triage.py): NE, LE, LX, or MZ for a plain DOS
+    program. A file that ends before its header counts as PE, whose reader reports the cut."""
+    if len(data) < 0x40:
+        return "PE"
+    new_header = struct.unpack_from("<I", data, 0x3C)[0]
+    if data[new_header:new_header + 4] == b"PE\x00\x00":
+        return "PE"
+    if struct.unpack_from("<H", data, 0x18)[0] < 0x40:     # relocation table before 0x40: 0x3C is no header offset
+        return "MZ"
+    if new_header + 2 > len(data):
+        return "PE"
+    kind = data[new_header:new_header + 2]
+    return kind.decode() if kind in (b"NE", b"LE", b"LX") else "MZ"
+
+
 def _pe_summary(data, path):
+    program = _mz_format(data)
+    if program != "PE":
+        return {"platform": "dos/16-bit", "file": os.path.basename(path), "format": program,
+                "next": "no Windows PE file: run triage.py on it, it names the system and the loader for Ghidra"}
     r = {"platform": "windows", "file": os.path.basename(path)}
     try:
         version_info = _find_version_info(data)
@@ -536,8 +556,9 @@ def _pe_summary(data, path):
         pe = struct.unpack_from("<I", data, 0x3C)[0]
         opt = pe + 24
         dd = opt + (112 if struct.unpack_from("<H", data, opt)[0] == 0x20B else 96)
-        sec_off, sec_size = struct.unpack_from("<II", data, dd + 4 * 8)   # security directory
-        clr = struct.unpack_from("<II", data, dd + 14 * 8)
+        directories = struct.unpack_from("<I", data, dd - 4)[0]           # NumberOfRvaAndSizes
+        sec_off, sec_size = struct.unpack_from("<II", data, dd + 4 * 8) if directories > 4 else (0, 0)   # security directory
+        clr = struct.unpack_from("<II", data, dd + 14 * 8) if directories > 14 else (0, 0)
         r["dotnet"] = bool(clr[0] and clr[1])
         r["signed"] = bool(sec_off and sec_size)
         if r["signed"]:

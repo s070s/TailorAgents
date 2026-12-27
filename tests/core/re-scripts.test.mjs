@@ -1610,3 +1610,32 @@ test('every file with the upstream copyright line is listed under Copied in the 
   assert.deepEqual(marked.sort(), listed.sort());
   for (const file of listed) assert.match(fs.readFileSync(path.join(REPO_DIR, file), 'utf8').slice(0, 900), /modified for\s+(?:\/\/ )?TailorAgents/i, file);
 });
+
+test('app_inspect.py calls no DOS, NE, LE or LX program a Windows PE and reads only the data directories a PE has (R4-SKREA1-10)', { skip: SKIP_REASON }, () => {
+  const directory = makeTempDir();
+  try {
+    const inspect = path.join(TRIAGE_SCRIPTS, 'app_inspect.py');
+    const filled = bytes => Buffer.from(bytes).fill(0x41, 0x100);   // data where a PE has its data directories
+    for (const [name, format] of [['dos.exe', 'MZ'], ['win16.exe', 'NE'], ['dos4g.exe', 'LE'], ['os2.exe', 'LX']]) {
+      const image = CONSOLE_IMAGES.find(entry => entry[0] === name)[2];
+      const { code, data } = runJson(inspect, [writeFile(directory, name, filled(Buffer.concat([image, Buffer.alloc(0x200)])))]);
+      assert.equal(code, 0, name);
+      assert.equal(data.platform, 'dos/16-bit', name);
+      assert.equal(data.format, format);
+      assert.match(data.next, /triage\.py/);
+      assert.ok(!('dotnet' in data) && !('signed' in data), `${name}: ${JSON.stringify(data)}`);
+    }
+    const cut = runJson(inspect, [writeFile(directory, 'cut.exe', makePe().subarray(0, 0x90))]);
+    assert.equal(cut.code, 1);
+    assert.equal(cut.data.error, 'PE headers truncated');
+    assert.equal(runJson(inspect, [writeFile(directory, 'managed.exe', makePe({ clr: true }))]).data.dotnet, true);
+    const few = makePe({ clr: true });
+    few.writeUInt32LE(4, 0x80 + 24 + 108);   // NumberOfRvaAndSizes: neither the certificate nor the CLR entry exists
+    few.writeUInt32LE(0x200, 0x80 + 24 + 112 + 4 * 8);
+    few.writeUInt32LE(0x80, 0x80 + 24 + 112 + 4 * 8 + 4);
+    const report = runJson(inspect, [writeFile(directory, 'few.exe', few)]).data;
+    assert.deepEqual([report.platform, report.dotnet, report.signed], ['windows', false, false]);
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});
