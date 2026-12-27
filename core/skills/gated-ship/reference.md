@@ -41,7 +41,8 @@ worktree, merges exactly the commit the gate ran on `--no-ff` under a lock (exit
 the worktree and deletes the branch locally and on origin (only when origin's tip is already merged). `--gate` and
 `--post` run through bash (Git Bash on Windows), so `$HOME`, `~` and single quotes work there, with `pipefail`: a failing suite before a pipe fails the gate. Pipe nothing to shorten the output (`detail` holds only its end): a passing gate that ends in `| head` or `| grep -q` can fail with 141. `--timeout` (default 30 minutes) kills the gate's or post's whole process tree; `gateExit`/`postExit` is then 124. When the program that started land.mjs has ended (a stopped task or a closed shell), a running gate or post is killed the same way (129) and nothing more is merged or pushed; `state` says how far it got. Run it from a folder
 outside the worktree: a parent shell whose cwd is inside it keeps Windows from deleting it, and the script then
-reports `failedStep: "cleanup"` with the exact command to run. After a failed push or post a rerun stops at "not
+reports `failedStep: "cleanup"` with the exact command to run. Files or commits that reach the worktree after the
+gate also give `failedStep: "cleanup"`: the worktree and the branch are kept. After a failed push or post a rerun stops at "not
 ahead": `state` lists the commands to finish by hand. It prints one JSON line (`ok`, `failedStep`, `state`,
 `detail`, `mergeSha`, `gateExit`, `pushOk`, `postExit`, `cleanupOk`); report from it.{{agents:gated-ship-push}} It does not
 replace this skill's gate for a project with a profile: pass that gate's chain as `--gate`. Write the gate as
