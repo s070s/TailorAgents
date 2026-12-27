@@ -2968,3 +2968,143 @@ test("a second done keeps the completion date unless --date is given; done after
     assert.match(dates("K-1")[0], /^\d{4}-\d\d-\d\dT/);
   });
 });
+
+test("--date refuses a day or time that does not exist", () => {
+  withTempDir((dir) => {
+    const root = makeProject(path.join(dir, "repo"));
+    importSample(dir, root, [{ id: "D-1", title: "One", objective: "x" }]);
+    const before = snapshot(root);
+    const setDone = (date) => run(root, "set", "--root", root, "D-1", "done", "--result", "AC-001=pass:ok", "--date", date);
+    for (const date of ["2026-31-12", "2026-02-30", "2027-02-29", "2026-99-99", "2026-02-30T10:00:00Z", "2026-03-01T25:00:00Z"]) {
+      const result = setDone(date);
+      assert.equal(result.code, 1, `${date}: ${result.out}`);
+      assert.match(result.out, /^error: --date must be an existing day/, date);
+    }
+    assert.deepEqual(snapshot(root), before);
+    for (const date of ["2028-02-29", "2026-12-31T23:59:59Z"]) {
+      const result = setDone(date);
+      assert.equal(result.code, 0, `${date}: ${result.out}`);
+      assert.equal(readTask(root, "D-1").tracking.timestamps.completed_at, date);
+    }
+  });
+});
+
+test("mode tracked: init and git-mode note, and check reports, that a rule of the user keeps the folder out of git", () => {
+  withTempDir((dir) => {
+    const root = makeGitRepo(path.join(dir, "repo"));
+    const rule = /git ignores \.agents\/project\/ by the rule \.gitignore:2:\.agents\//;
+    fs.writeFileSync(path.join(root, ".gitignore"), "node_modules/\n.agents/\n");
+    const initialised = run(root, "init", "--git", "tracked");
+    assert.equal(initialised.code, 0, initialised.out);
+    assert.match(initialised.out, /^note: .*$/m);
+    assert.match(initialised.out, rule);
+    const checked = run(root, "check");
+    assert.equal(checked.code, 1);
+    assert.match(checked.out, rule);
+    assert.match(checked.out, /1 problem\(s\)/);
+    assert.match(run(root, "git-mode", "tracked").out, rule);
+
+    // a later rule that takes the folder back in, or no rule at all
+    for (const text of ["*.json\n!.agents/project/**\n", "node_modules/\n"]) {
+      fs.writeFileSync(path.join(root, ".gitignore"), text);
+      assert.doesNotMatch(run(root, "init").out, /note:/);
+      const clean = run(root, "check");
+      assert.equal(clean.code, 0, clean.out);
+    }
+  });
+});
+
+test("requirements reports the rows of a table whose columns it does not know, and leaves tables that only name known IDs alone", () => {
+  withTempDir((dir) => {
+    const functional = "| ID | Requirement | Source | Verification |\n|---|---|---|---|\n| FR-001 | Shows it. | owner | unit_test |\n";
+    const broken = runRequirements(dir, `${functional}
+| ID | Category | Quality | Threshold | Verification |
+|---|---|---|---|---|
+| NFR-001 | performance | is fast | quick | whatever |
+
+| ID | Description | Verification |
+|---|---|---|
+| FR-001 | Again. | unit_test |
+
+| Edge case | Expected |
+|---|---|
+| EC-001 | Shows a hint |
+| FR-001 | named above |
+
+| BR-001 | a row without a header | owner | unit_test |
+`);
+    assert.equal(broken.code, 1);
+    assert.deepEqual(broken.out.match(/^REQUIREMENTS\.md:\d+: \S+/gm), [
+      "REQUIREMENTS.md:7: NFR-001", "REQUIREMENTS.md:11: FR-001", "REQUIREMENTS.md:15: EC-001", "REQUIREMENTS.md:18: BR-001",
+    ]);
+    assert.match(broken.out, /:7: NFR-001 .*needs the columns ID, Category, Requirement, Target, Verification$/m);
+    assert.match(broken.out, /4 problem\(s\)/);
+
+    const harmless = runRequirements(dir, `${functional}
+| Requirement | Tasks |
+|---|---|
+| FR-001 | T-1 |
+
+| ID | Question |
+|---|---|
+| Q-001 | Who decides? |
+`);
+    assert.equal(harmless.code, 0, harmless.out);
+    assert.match(harmless.out, /ok: 1 requirement row\(s\) checked/);
+  });
+});
+
+// Runs tasks.mjs with a preload in which the first `times` calls of fs.<method> on a matching path fail with EPERM.
+function runWithRefusal(dir, root, { method, pathPattern, times }, extraEnv, ...args) {
+  const preload = path.join(dir, `refuse-${method}.cjs`);
+  fs.writeFileSync(preload, `
+    const fs = require("node:fs");
+    const original = fs.${method};
+    let left = ${times};
+    fs.${method} = (target, ...rest) => {
+      if (left > 0 && ${pathPattern}.test(String(target))) {
+        left -= 1;
+        throw Object.assign(new Error("EPERM: operation not permitted"), { code: "EPERM" });
+      }
+      return original(target, ...rest);
+    };
+  `);
+  return runWithEnv(root, { NODE_OPTIONS: `--require "${preload.replaceAll("\\", "/")}"`, ...extraEnv }, ...args, "--root", root);
+}
+
+test("a refused write of the lock's owner file is tried again, and one that lasts leaves no lock and is named", () => {
+  withTempDir((dir) => {
+    const root = makeProject(path.join(dir, "repo"));
+    importSample(dir, root, [{ id: "L-1", title: "Lock", objective: "x" }]);
+    const refusal = { method: "writeFileSync", pathPattern: "/agents-tasks-lock-.*owner\\.json$/" };
+    const once = runWithRefusal(dir, root, { ...refusal, times: 1 }, { TASKS_LOCK_WAIT_MS: "2000" }, "set", "L-1", "doing");
+    assert.equal(once.code, 0, once.out);
+    assert.equal(readTask(root, "L-1").tracking.status, "doing");
+    assert.equal(fs.existsSync(projectLockDir(root)), false);
+
+    const lasting = runWithRefusal(dir, root, { ...refusal, times: "Infinity" }, { TASKS_LOCK_WAIT_MS: "300" }, "set", "L-1", "todo");
+    assert.equal(lasting.code, 1);
+    assert.match(lasting.out, /^error: the project lock .* could not be made \(EPERM\)/);
+    assert.equal(readTask(root, "L-1").tracking.status, "doing");
+    assert.equal(fs.existsSync(projectLockDir(root)), false, "the next run finds no lock without an owner");
+  });
+});
+
+test("a refused removal of the lock is one warning line: the change is saved and the exit code stays 0", () => {
+  withTempDir((dir) => {
+    const root = makeProject(path.join(dir, "repo"));
+    importSample(dir, root, [{ id: "L-1", title: "Lock", objective: "x" }]);
+    try {
+      const refusal = { method: "rmSync", pathPattern: "/agents-tasks-lock-[0-9a-f]+$/", times: "Infinity" };
+      const result = runWithRefusal(dir, root, refusal, {}, "set", "L-1", "doing");
+      assert.equal(result.code, 0, result.out);
+      assert.match(result.out, /^L-1 -> doing$/m);
+      assert.equal(result.out.match(/^warning: lock folder .* not removed \(EPERM\).*$/gm)?.length, 1, result.out);
+      assert.equal(readTask(root, "L-1").tracking.status, "doing");
+      const next = run(root, "set", "--root", root, "L-1", "blocked");
+      assert.equal(next.code, 0, `the lock of the ended run is taken over: ${next.out}`);
+    } finally {
+      fs.rmSync(projectLockDir(root), { recursive: true, force: true });
+    }
+  });
+});

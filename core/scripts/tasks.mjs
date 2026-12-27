@@ -274,19 +274,38 @@ function removeStaleLock(lockDir) {
 
 const LOCK_BUSY_CODES = new Set(["EEXIST", "EPERM", "EACCES", "EBUSY"]);
 
-// { lockDir } once this run holds the lock, or { busyMessage } when it was not free in time.
+// Windows can refuse this for a moment while a scanner or the indexer holds the folder; returns the last error, or null.
+function removeLockFolder(lockDir) {
+  try {
+    fs.rmSync(lockDir, { recursive: true, force: true, maxRetries: RENAME_ATTEMPTS, retryDelay: RENAME_WAIT_MS });
+    return null;
+  } catch (error) {
+    return error;
+  }
+}
+
+// { lockDir } once this run holds the lock, or { busyMessage } when it was not free in time. A refused write of the owner
+// file is tried again in the folder this run made, which goes away with it: without an owner it would block everyone.
 function acquireProjectLock(root) {
   const lockDir = lockDirFor(root);
   const deadline = Date.now() + LOCK_WAIT_MS;
+  let isMade = false;
   for (;;) {
     try {
-      fs.mkdirSync(lockDir);
+      if (!isMade) fs.mkdirSync(lockDir);
+      isMade = true;
       fs.writeFileSync(path.join(lockDir, LOCK_OWNER_FILE), JSON.stringify({ pid: process.pid, startedAt: new Date().toISOString() }));
       return { lockDir };
     } catch (error) {
-      if (!LOCK_BUSY_CODES.has(error.code)) throw error;
+      const isBusy = LOCK_BUSY_CODES.has(error.code);
+      const isLate = Date.now() >= deadline;
+      if (isMade && (!isBusy || isLate)) removeLockFolder(lockDir);
+      if (!isBusy) throw error;
       if (error.code === "EEXIST") removeStaleLock(lockDir);
-      if (Date.now() >= deadline) return { busyMessage: `another tasks.mjs run holds the project lock (${lockDir}); run again in a moment` };
+      if (isLate) {
+        const reason = error.code === "EEXIST" ? `another tasks.mjs run holds the project lock (${lockDir})` : `the project lock ${lockDir} could not be made (${error.code})`;
+        return { busyMessage: `${reason}; run again in a moment` };
+      }
       sleepSync(LOCK_POLL_MS);
     }
   }
@@ -301,7 +320,9 @@ function withProjectLock(root, body, whenBusy = fail) {
   const release = () => {
     if (released) return;
     released = true;
-    fs.rmSync(lockDir, { recursive: true, force: true });
+    const error = removeLockFolder(lockDir);
+    // The work is done and this process ends: the next run takes the lock of a dead owner over.
+    if (error) console.error(`warning: lock folder ${lockDir} not removed (${error.code ?? error.message}); the next run takes it over`);
   };
   process.on("exit", release);
   try {
@@ -768,6 +789,13 @@ function rowRuntimeVersions(row, config) {
   if (row.runtime_versions) return row.runtime_versions;
   if (row.sdk_version) return legacyRuntimeVersions(row.sdk_version);
   return config.runtime_versions ?? {};
+}
+
+// The pattern alone lets 2026-02-30 through: Date.parse refuses such a day or makes another one of it.
+function isExistingDate(text) {
+  if (!DATE_OR_TIMESTAMP.test(text)) return false;
+  const time = Date.parse(text);
+  return !Number.isNaN(time) && new Date(time).toISOString().startsWith(text.slice(0, 10));
 }
 
 function normaliseDate(value) {
@@ -1360,7 +1388,7 @@ function requireStatusOptions(status, options) {
 function commandSet(paths, taskId, status, options) {
   if (!STATUSES.includes(status)) fail(`status must be one of ${STATUSES.join(", ")}`);
   requireStatusOptions(status, options);
-  if (options.date !== undefined && !DATE_OR_TIMESTAMP.test(options.date)) fail("--date must be YYYY-MM-DD or YYYY-MM-DDTHH:MM:SSZ");
+  if (options.date !== undefined && !isExistingDate(options.date)) fail("--date must be an existing day, YYYY-MM-DD or YYYY-MM-DDTHH:MM:SSZ");
   options.commit = resolveCommit(paths.root, "--commit", options.commit);
   options.base = resolveCommit(paths.root, "--base", options.base);
   const config = loadConfig(paths);
@@ -2142,9 +2170,20 @@ function tableKind(columns) {
   return null;
 }
 
-// Every row of the requirement tables: its line number, table kind, ID and cells by column name.
+// The columns of each requirement table in skill project-requirements, by the kind of its IDs.
+const TABLE_COLUMNS = {
+  FR: "ID, Requirement, Source, Verification",
+  NFR: "ID, Category, Requirement, Target, Verification",
+  BR: "ID, Rule, Source, Verification",
+  EC: "ID, Case, Expected behaviour, Guards, Verification",
+};
+
+// Every row of the requirement tables (line number, table kind, ID and cells by column name), and the rows with a
+// requirement ID that stand in no known table. A table that does not start with ID may only name requirements (a trace
+// table), so its rows count as unknown only when no other table lists the ID.
 function requirementRowsOf(markdown) {
   const rows = [];
+  const unknownRows = [];
   let columns = null;
   markdown.split(/\r?\n/).forEach((rawLine, index) => {
     if (!rawLine.trim().startsWith("|")) columns = null;
@@ -2156,11 +2195,15 @@ function requirementRowsOf(markdown) {
       return;
     }
     const kind = columns ? tableKind(columns) : null;
-    if (!kind) return;
+    if (!kind) {
+      if (REQUIREMENT_ID.test(id)) unknownRows.push({ line: index + 1, id, startsWithId: columns !== null });
+      return;
+    }
     const byColumn = Object.fromEntries(columns.map((name, position) => [name, cells[position] ?? ""]));
     rows.push({ line: index + 1, kind, id, cells: byColumn });
   });
-  return rows;
+  const knownIds = new Set(rows.map((row) => row.id));
+  return { rows, unknownRows: unknownRows.filter((row) => row.startsWithId || !knownIds.has(row.id)) };
 }
 
 function verificationProblem(cell) {
@@ -2193,9 +2236,12 @@ function guardProblems(row, label, functionalIds) {
 function commandRequirements(paths) {
   const requirementsPath = path.join(paths.dir, REQUIREMENTS_FILE);
   if (!fs.existsSync(requirementsPath)) fail(`${REQUIREMENTS_FILE} not found in ${paths.dir} (skill project-requirements)`);
-  const rows = requirementRowsOf(fs.readFileSync(requirementsPath, "utf8"));
-  const problems = [];
-  if (rows.length === 0) problems.push(NO_REQUIREMENT_ROWS);
+  const { rows, unknownRows } = requirementRowsOf(fs.readFileSync(requirementsPath, "utf8"));
+  const problems = unknownRows.map(({ line, id }) => {
+    const kind = id.slice(0, id.indexOf("-"));
+    return `${REQUIREMENTS_FILE}:${line}: ${id} is not checked, because its table is not known: a table of ${kind} rows needs the columns ${TABLE_COLUMNS[kind]}`;
+  });
+  if (rows.length === 0 && unknownRows.length === 0) problems.push(NO_REQUIREMENT_ROWS);
   const functionalIds = new Set(rows.filter((row) => row.kind === "FR").map((row) => row.id));
   const firstLineOfId = new Map();
   for (const row of rows) {
@@ -2294,6 +2340,15 @@ function applyGitMode(root, mode, previousMode) {
   return changed;
 }
 
+// Mode tracked with a rule of the user (in a .gitignore or the global excludes file) that keeps the records out of git.
+function trackedModeProblems(root) {
+  const file = `${IGNORE_PATTERN}config.json`;
+  const isIgnored = runGit(root, ["check-ignore", "-q", "--no-index", "--", file]) !== null;
+  if (!isIgnored) return [];
+  const rule = runGit(root, ["check-ignore", "-v", "--no-index", "--", file])?.split("\t")[0];
+  return [`git mode tracked, but git ignores .agents/project/ by the rule ${rule}: change that rule, or run git-mode ignored or local`];
+}
+
 function gitModeProblems(root, mode) {
   const exclude = excludeFile(root);
   const inGitignore = hasMarkedBlock(gitignoreFile(root));
@@ -2308,13 +2363,15 @@ function gitModeProblems(root, mode) {
       ? "git mode local, but the project root is not the git top-level folder (run git-mode tracked or ignored)"
       : "git mode local, but git gave no answer for the project root (run git status there to see why)"];
   }
+  if (mode === "tracked") return trackedModeProblems(root);
   if (mode === "local" && (!inExclude || inGitignore)) return ["git mode local, but .git/info/exclude does not hold the tasks.mjs line alone (run git-mode local)"];
   return [];
 }
 
-// Ignoring does not untrack files git already tracks; say so instead of untracking them silently.
-function noteTrackedFiles(root, mode) {
-  if (mode === "tracked") return;
+// What the mode alone does not reach: ignoring does not untrack files git already tracks, and mode tracked does not undo
+// an ignore rule of the user. Both are said, never changed silently.
+function noteGitState(root, mode) {
+  if (mode === "tracked") return trackedModeProblems(root).forEach((problem) => console.log(`note: ${problem}`));
   const tracked = runGit(root, ["ls-files", "--", PROJECT_SUBDIR.split(path.sep).join("/")]);
   if (tracked) console.log("note: files under .agents/project/ are already tracked; `git rm -r --cached .agents/project` stops tracking them");
 }
@@ -2329,7 +2386,7 @@ function commandGitMode(paths, mode) {
     writeText(paths.config, toJsonText(config));
   }
   changed.forEach((file) => console.log(`updated ${shortPath(paths.root, file)}`));
-  noteTrackedFiles(paths.root, mode);
+  noteGitState(paths.root, mode);
   console.log(`git mode: ${mode}`);
 }
 
@@ -2370,7 +2427,7 @@ function commandInit(paths, options) {
   generatedFiles(paths, config).forEach((item) => writeIfMissing(item.file, item.text, created));
   reportChanges(paths.root, created, changed);
   if (created.length === 0 && changed.length === 0) console.log("already set up: nothing changed");
-  noteTrackedFiles(paths.root, config.git);
+  noteGitState(paths.root, config.git);
   console.log(`git mode: ${config.git}`);
 }
 
