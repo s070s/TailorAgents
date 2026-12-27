@@ -39,15 +39,22 @@ function loadLib(hookName, failureMode, ownModules = []) {
   } catch (error) {
     fail(failureMode, `hook ${hookName}: client.json missing or invalid (${error.message}). Use: reinstall this client.\n`);
   }
-  // A temp folder that cannot be made or a missing module would otherwise exit 1, which lets the call run.
+  // A missing module or a temp folder that cannot be made would otherwise exit 1, which lets the call run.
+  let lib;
+  let paths;
   try {
-    require('./paths').ensureTempDir();
-    const lib = require('./lib');
+    paths = require('./paths');
+    lib = require('./lib');
     for (const ownModule of ownModules) require(ownModule);
-    return lib;
   } catch (error) {
-    return fail(failureMode, `hook ${hookName}: hooks folder incomplete or unusable (${error.message}). Use: reinstall this client.\n`);
+    fail(failureMode, `hook ${hookName}: hooks folder incomplete or unusable (${error.message}). Use: reinstall this client.\n`);
   }
+  try {
+    paths.ensureTempDir();
+  } catch (error) {
+    fail(failureMode, `hook ${hookName}: the temp folder ${paths.TEMP_DIR} cannot be made (${error.message}). Use: ask the user to check the TEMP variable and the free disk space.\n`);
+  }
+  return lib;
 }
 
 module.exports = { loadLib };

@@ -679,6 +679,23 @@ describeEachClient(ALL_CLIENTS, target => {
     });
   });
 
+  test('with a temp folder that cannot be made every hook names it and the TEMP variable, and does not say to reinstall', () => {
+    const file = path.join(HOOK_TEMP, `no-folder-${crypto.randomBytes(6).toString('hex')}`);
+    fs.writeFileSync(file, '');
+    const temp = path.join(file, 'temp');
+    const environment = hookEnvironment(HOOK_TEMP, { TEMP: temp, TMP: temp, TMPDIR: temp });
+    for (const [hook, expected] of Object.entries(CLIENT_FAILURE_REPORTS)) {
+      if (!fs.existsSync(path.join(HOOKS_DIR, hook))) continue;
+      const input = JSON.stringify({ tool_name: 'Bash', tool_input: { command: 'echo x' }, cwd: HOOK_TEMP, session_id: 'test' });
+      const result = spawnSync(process.execPath, [path.join(HOOKS_DIR, hook)], { input, encoding: 'utf8', timeout: RUN_TIMEOUT_MS, env: environment });
+      const details = `${hook}: exit ${result.status}, stdout ${result.stdout}, stderr ${result.stderr}`;
+      assert.equal(result.status, expected.status, details);
+      const note = result[expected.stream];
+      assert.ok(note.startsWith(`hook ${hook.replace('.js', '')}: the temp folder ${path.join(temp, target.tempName)} cannot be made (`), details);
+      assert.match(note, /\)\. Use: ask the user to check the TEMP variable and the free disk space\.\n$/, details);
+    }
+  });
+
   const GUARD_PAYLOADS = {
     'pre-bash.js': { tool_name: 'Bash', tool_input: { command: 'git push --force' } },
     'pre-edit-write.js': { tool_name: 'Write', tool_input: { file_path: 'notes.md', content: 'x' } },
