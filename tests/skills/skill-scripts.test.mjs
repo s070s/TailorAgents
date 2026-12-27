@@ -898,4 +898,23 @@ describeEachClient(ALL_CLIENTS, target => {
     }
     assert.equal(judged([VERDICT, '-e', 'debug>|\\(']).status, 0, 'an escaped bracket is a valid pattern');
   });
+
+  // R4-SKGATE-V1: the messages of vstest for a filter without a match; dotnet test exits 0 with them.
+  test('verdict.sh fails a dotnet test run whose filter matches no test, unless another project ran tests', (t) => {
+    const messages = [
+      'No test matches the given testcase filter `FullyQualifiedName~Nmae` in C:\\src\\x.Tests.dll',
+      'No tests matched the filter because it contains one or more properties that are not valid (Nmae). Specify filter expression containing valid properties and try again.',
+    ];
+    for (const message of messages) {
+      const none = verdict(t, ['--', 'printf', '%s\\n', message]);
+      if (!none) return;
+      assert.equal(none.status, 1, `${message}: ${none.stdout}`);
+      assert.match(none.stdout, /VERDICT FAIL .*0 tests/);
+      for (const summary of ['     Passed: 20', 'Passed!  - Failed:     0, Passed:    20, Skipped:     0, Total:    20']) {
+        const mixed = verdict(t, ['--', 'printf', '%s\\n', `${message}\n${summary}`]);
+        assert.equal(mixed.status, 0, `${summary}: ${mixed.stdout}`);
+      }
+    }
+    assert.equal(verdict(t, ['--', 'echo', 'the rule matches the filter']).status, 0, 'a line that is not the message');
+  });
 });

@@ -4,7 +4,7 @@
 #   FAIL if exit != 0 (124/137 = hung, killed), if error_regex matches a line, or if
 #   required_pass_regex is given and does not match (e.g. '^([^[:space:]]+[[:space:]])?fail 0$' for node --test, or a
 #   test count), or if the log says no tests ran (ZERO_TESTS_RE: '# tests 0', 'ℹ tests 0', 'Ran 0 tests',
-#   'collected 0 items', 'no tests found', ...),
+#   'collected 0 items', 'no tests found', 'No test matches the given testcase filter', ...),
 #   unless another line reports a positive pass count (POSITIVE_PASS_RE): a run over several packages can print
 #   "0 passed" for an empty one and "12 passed" for the rest.
 #   -z allows a run with 0 tests (a command that is not a test runner).
@@ -19,7 +19,7 @@ t=${VERDICT_TIMEOUT:-300}; err=${VERDICT_ERROR_RE:-}; pass=""; log=""; allow_zer
 # node --test marks its totals with "#" (tap reporter) or "ℹ" (spec reporter, on Node 24 also the default when the output
 # goes to a file). The mark is matched as any one word: grep counts "ℹ" as a letter in a UTF-8 locale and as three bytes
 # in the C locale.
-ZERO_TESTS_RE='^([^[:space:]]+[[:space:]])?tests 0$|Tests:[[:space:]]+0 total|^Ran 0 tests|collected 0 items|no tests? (found|ran|are available|is available)|no test files found|(^|[^0-9.])0 (tests? )?(passing|passed)([^;]|$)'
+ZERO_TESTS_RE='^([^[:space:]]+[[:space:]])?tests 0$|Tests:[[:space:]]+0 total|^Ran 0 tests|collected 0 items|no tests? (found|ran|are available|is available|match(es|ed) the (given testcase )?filter)|no test files found|(^|[^0-9.])0 (tests? )?(passing|passed)([^;]|$)'
 POSITIVE_PASS_RE='^([^[:space:]]+[[:space:]])?pass [1-9]|(^|[^0-9.])[1-9][0-9]* (tests? )?(passing|passed)|Passed:[[:space:]]+[1-9]'
 while [ $# -gt 0 ]; do
   case $1 in
