@@ -977,7 +977,7 @@ function Install-ClientTree {
     foreach ($root in $roots) {
         # A merged file (written by the client's own merge step) is never retired, even if an older record lists it.
         $keptPaths = if ($root.prefix -eq '') { $mergedFiles } else { @() }
-        Move-RetiredRepoFile -TargetDir $root.dir -RepoHashes $hashesByRoot[$root.dir] -KeepPaths $keptPaths
+        Move-RetiredRepoFile -TargetDir $root.dir -RepoHashes $hashesByRoot[$root.dir] -KeepPaths $keptPaths -RootPrefix $root.prefix
     }
 }
 
@@ -1015,7 +1015,8 @@ function Copy-TreeFile([string]$SourcePath, [string]$TargetPath, [string]$Label,
 # only its own files. A file the repo has since removed goes too (as a backup copy), unless it was changed on this
 # PC; files that never came from the repo are never touched.
 # $RepoHashes: each repo file installed in the folder (relative path) with its SHA-256 (what Copy-TreeFile recorded).
-function Move-RetiredRepoFile([string]$TargetDir, [System.Collections.IDictionary]$RepoHashes, [string[]]$KeepPaths = @()) {
+# $RootPrefix: the root's manifest prefix (Codex: skills\), so a printed path reads like the lines of Copy-TreeFile.
+function Move-RetiredRepoFile([string]$TargetDir, [System.Collections.IDictionary]$RepoHashes, [string[]]$KeepPaths = @(), [string]$RootPrefix = '') {
     $manifestPath = Join-Path $TargetDir $OwnManifestName
     $previous = Read-OwnJsonFile $manifestPath
     $manifest = [ordered]@{}
@@ -1025,7 +1026,7 @@ function Move-RetiredRepoFile([string]$TargetDir, [System.Collections.IDictionar
             $targetPath = Join-Path $TargetDir $relativePath
             if (-not (Test-Path -LiteralPath $targetPath)) { continue }
             if ((Get-FileHash -LiteralPath $targetPath -Algorithm SHA256).Hash -ne $previous[$relativePath]) {
-                $ManualSteps.Add("$relativePath was removed from the repo but changed on this PC, so it stayed; delete it if unneeded")
+                $ManualSteps.Add("$targetPath was removed from the repo but changed on this PC, so it stayed; delete it if unneeded")
                 # still recorded, so the notice comes back each run and uninstall -RemoveChanged finds the file
                 $manifest[$relativePath] = $previous[$relativePath]
                 continue
@@ -1036,7 +1037,7 @@ function Move-RetiredRepoFile([string]$TargetDir, [System.Collections.IDictionar
             }
             # by key: a caller's counters may lack it
             $Counts['removed']++
-            Write-Change 'removed (backed up)' $relativePath
+            Write-Change 'removed (backed up)' "$RootPrefix$relativePath"
         }
     }
     # Rewritten only when the content changed.

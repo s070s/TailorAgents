@@ -92,7 +92,26 @@ test('steps collected before a client\'s install throws still print, and the fai
   assert.equal(result.status, 1, result.output);
   assert.match(result.output, /issue: claude: install stopped: /);
   const steps = result.output.slice(result.output.indexOf('--- steps only you can do (claude)'));
-  assert.match(steps, /- skills[\\/]retired-example[\\/]SKILL\.md was removed from the repo but changed on this PC, so it stayed/);
+  assert.ok(steps.includes(`- ${goneFile} was removed from the repo but changed on this PC, so it stayed`), steps);
+});
+
+test('a Codex skill the repo dropped is named where it lies: the full path below ~/.agents/skills in the step, skills\\ in the removed line', { skip: noPwsh }, () => {
+  const layout = newHome(scratchRoot, 'retired-codex-skill');
+  const installCodex = () => runInstall(layout, ['-Clients', 'codex', '-Set', 'Essentials']);
+  assert.equal(installCodex().status, 0);
+  const changed = path.join(layout.agentsSkills, 'retired-changed', 'SKILL.md');
+  const unchanged = path.join(layout.agentsSkills, 'retired-unchanged', 'SKILL.md');
+  for (const filePath of [changed, unchanged]) {
+    fs.mkdirSync(path.dirname(filePath), { recursive: true });
+    fs.writeFileSync(filePath, filePath === changed ? 'changed here\n' : 'what the repo once had\n');
+  }
+  const recordPath = path.join(layout.agentsSkills, 'repo-files.json');
+  const repoHash = sha256('what the repo once had\n');
+  writeJson(recordPath, { ...readJson(recordPath), 'retired-changed\\SKILL.md': repoHash, 'retired-unchanged\\SKILL.md': repoHash });
+  const result = installCodex();
+  assert.equal(result.status, 0, result.output);
+  assert.ok(result.output.includes(`- ${changed} was removed from the repo but changed on this PC, so it stayed`), result.output);
+  assert.match(result.output, /^removed \(backed up\): skills\\retired-unchanged\\SKILL\.md\r?$/m);
 });
 
 test('a retired repo file that changed on this PC keeps its record: the step comes back each run', { skip: noPwsh }, () => {
