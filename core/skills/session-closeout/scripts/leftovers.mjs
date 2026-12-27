@@ -138,17 +138,18 @@ for (const repo of options.repo) {
     const path = (block.match(/^worktree (.+)$/m) || [])[1];
     if (!path) continue;
     const branch = (block.match(/^branch refs\/heads\/(.+)$/m) || [])[1];
+    const commit = branch ?? (block.match(/^HEAD (\S+)$/m) || [])[1]; // a detached worktree (a gate, an e2e server) has only its commit
     worktreePaths.add(path.replace(/\\/g, "/").toLowerCase());
     const exists = existsSync(path);
     // A failed git status is "unknown", never 0 changes: it must not read as clean.
     const status = exists ? runGit(path, ["status", "--porcelain"]) : null;
     const changed = !exists ? "missing" : status.status !== 0 ? "unknown" : status.stdout.split("\n").filter(Boolean).length;
-    const ahead = branch ? git(repo, ["rev-list", "--count", `${base}..${branch}`]) : "-";
+    const ahead = commit ? git(repo, ["rev-list", "--count", `${base}..${commit}`]) : "-";
     const lastCommit = exists ? Number(git(path, ["log", "-1", "--format=%ct"])) * 1000 : 0;
     const activity = exists ? Math.max(lastCommit, newestFileTime(path)) : 0;
-    const mergedClean = branch && isMerged(repo, branch, base) && changed === 0;
+    const mergedClean = commit && isMerged(repo, commit, base) && changed === 0;
     const verdict = changed === "missing" ? "PRUNABLE (folder is missing: git worktree prune)" : !mergedClean ? "KEEP (unmerged or uncommitted work)"
-      : isMine(path) ? "SAFE-TO-REMOVE (yours, merged, clean)" : "MERGED-CLEAN (not matched by --mine: ask before removing)";
+      : isMine(path) ? `SAFE-TO-REMOVE (yours, merged, clean${branch ? "" : "; no branch to delete"})` : "MERGED-CLEAN (not matched by --mine: ask before removing)";
     console.log(`worktree  ${path}  branch=${branch ?? "(detached)"}  ahead=${ahead}  changed-files=${changed}  last-activity=${activity ? when(activity) : "-"}  ${verdict}`);
   }
   const branches = git(repo, ["for-each-ref", "--format=%(refname:short)", "refs/heads"]).split("\n").filter((name) => name && name !== base);

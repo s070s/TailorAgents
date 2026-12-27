@@ -224,6 +224,26 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.doesNotMatch(result.stdout, /KEEP/);
   });
 
+  // Gates and e2e servers run in detached worktrees; without a branch name the merge check must use the commit.
+  test('leftovers.mjs: a clean detached worktree on a merged commit is safe to remove, one with a commit of its own is kept', () => {
+    const repo = makeRepo('lo2-detached');
+    const addDetached = name => {
+      const worktree = path.join(testDir, name);
+      git(repo, 'worktree', 'add', '-q', '--detach', worktree, 'main');
+      return worktree;
+    };
+    addDetached('lo2-gate-clean');
+    addDetached('lo2-other-clean');
+    git(addDetached('lo2-gate-ahead'), 'commit', '-q', '--allow-empty', '-m', 'own work');
+    fs.writeFileSync(path.join(addDetached('lo2-gate-dirty'), 'draft.txt'), 'x');
+    const result = runLeftovers('--repo', repo, '--mine', 'lo2-gate-*');
+    const line = name => result.stdout.split('\n').find(text => text.startsWith('worktree') && text.includes(name));
+    assert.match(line('lo2-gate-clean'), /branch=\(detached\)  ahead=0 .*SAFE-TO-REMOVE \(yours, merged, clean; no branch to delete\)/);
+    assert.match(line('lo2-other-clean'), /MERGED-CLEAN \(not matched by --mine: ask before removing\)/);
+    assert.match(line('lo2-gate-ahead'), /ahead=1 .*KEEP \(unmerged or uncommitted work\)/);
+    assert.match(line('lo2-gate-dirty'), /ahead=0  changed-files=1 .*KEEP \(unmerged or uncommitted work\)/);
+  });
+
   test('leftovers.mjs finds the base branch itself: master repo, no --base, no "cannot compare main" line', () => {
     const repo = makeRepo('lo2-master', 'master');
     git(repo, 'branch', 'side');
