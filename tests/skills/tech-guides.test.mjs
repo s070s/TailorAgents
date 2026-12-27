@@ -224,7 +224,8 @@ describeEachClient(ALL_CLIENTS, target => {
   });
 
   test('tech-guides: no guide links to a documentation anchor or page that was renamed', () => {
-    const renamed = ['#tunedthresholdclassifiercv-tuning-on-training-data-via-internal-cv', '#automated-fixes', '#inmemory-as-a-database-fake', '#tracking,-no-tracking', '#a-b-testing', 'user_guide/copy_on_write.html'];
+    const renamed = ['#tunedthresholdclassifiercv-tuning-on-training-data-via-internal-cv', '#automated-fixes', '#inmemory-as-a-database-fake', '#tracking,-no-tracking', '#a-b-testing', 'user_guide/copy_on_write.html',
+      'customize-the-%60webapplicationfactory%60', 'httprequest-httpresponse-body', 'use-%60ioptionssnapshot%60', "#httpcontext-isn't-thread-safe", 'with-%60ivalidatableobject%60'];
     const found = guideFiles().flatMap(filePath => {
       const text = fs.readFileSync(filePath, 'utf8');
       return renamed.filter(target => text.includes(target)).map(target => `${path.relative(GUIDES_DIR, filePath)}: ${target}`);
@@ -254,5 +255,23 @@ describeEachClient(ALL_CLIENTS, target => {
     for (const version of ['3.51.3', '3.50.7', '3.44.6']) assert.ok(wal.includes(version), version);
     assert.match(text, /\| Critical \| WAL-reset bug/);
     assert.match(text, /\| `INSERT OR REPLACE` to "update" \| `INSERT \.\.\. ON CONFLICT\(key\) DO UPDATE SET \.\.\.`/);
+  });
+
+  test('tech-guides: aspnet-core.md says which methods the antiforgery middleware checks, and that a silent IExceptionHandler gives an empty 500', () => {
+    const text = readGuide(path.join('full-stack', 'aspnet-core.md'));
+    assert.match(text, /Antiforgery middleware validates only POST, PUT and PATCH/);
+    assert.match(text, /For DELETE[^\n]*`IAntiforgery\.ValidateRequestAsync`/);
+    assert.match(text, /lets a POST become a GET or DELETE/);
+    assert.match(text, /- An `IExceptionHandler` that returns `true`[^\n]*empty 500/);
+    assert.match(text, /\| Empty 500 and no log entry \|/);
+  });
+
+  test('tech-guides: aspnet-core.md names the error of a sync body read, and the trusted proxies that forwarded headers need', () => {
+    const lines = readGuide(path.join('full-stack', 'aspnet-core.md')).split('\n');
+    const row = lines.find(line => line.startsWith('| `Synchronous operations are disallowed'));
+    assert.match(row, /`ReadToEndAsync`/);
+    assert.doesNotMatch(lines.join('\n'), /`UseForwardedHeaders` must come first/);
+    const proxies = lines.find(line => line.includes('`KnownProxies`'));
+    assert.match(proxies, /only loopback is trusted by default/);
   });
 });

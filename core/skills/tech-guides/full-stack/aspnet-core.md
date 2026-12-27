@@ -3,12 +3,13 @@
 Applies to: ASP.NET Core 10 (.NET 10); version notes inline. Related: [C# and .NET](../software/csharp-dotnet.md), [Entity Framework Core](../databases/ef-core.md), [security](../cross-cutting/security.md), [architecture and APIs](../cross-cutting/architecture-api.md), [reliability and observability](../cross-cutting/reliability-observability.md), [concurrency](../cross-cutting/concurrency.md), [performance](../cross-cutting/performance.md), [testing](../cross-cutting/testing.md)
 
 ## Correctness
-- Middleware order is request order and reverse response order; order is critical for security. Start with exception handling, then HSTS, HTTPS redirection, static files. [Middleware][middleware]
+- Middleware order is request order and reverse response order; order is critical for security. Start with exception handling, then (behind a proxy) forwarded headers, HSTS, HTTPS redirection, static files. [Middleware][middleware]
 - `UseCors`, `UseAuthentication`, `UseAuthorization` must appear in this order; with endpoint routing, `UseRouting` comes before them. [Middleware][middleware]
 - Put `UseExceptionHandler` first so it catches exceptions from everything after it; use the developer exception page only in `Development`. [Handle errors](https://learn.microsoft.com/aspnet/core/fundamentals/error-handling?view=aspnetcore-10.0#developer-exception-page)
 - `UseExceptionHandler()` with no arguments throws at startup unless an error path, `AddProblemDetails()`, or a fallback handler is configured. [Handle errors][handle-errors]
-- An `IExceptionHandler` that returns `true` must write the full response including the status code; otherwise the client gets 404. [Handle errors][handle-errors]
-- Behind a reverse proxy, `UseForwardedHeaders` must come first so scheme, host and client IP are restored before other middleware reads them. [Kestrel security](https://learn.microsoft.com/aspnet/core/fundamentals/servers/kestrel/security-considerations?view=aspnetcore-10.0#security-middleware)
+- An `IExceptionHandler` that returns `true` must write the full response including the status code; otherwise the client gets an empty 500 and nothing is logged. The linked page says 404, but ASP.NET Core 10 sets 500 before the handlers run. [Handle errors][handle-errors], [middleware source](https://github.com/dotnet/aspnetcore/blob/release/10.0/src/Middleware/Diagnostics/src/ExceptionHandler/ExceptionHandlerMiddlewareImpl.cs)
+- Behind a reverse proxy, put `UseForwardedHeaders` right after the exception handler and before HSTS, HTTPS redirection and auth, which read the scheme, host and client IP it restores. [Proxy servers](https://learn.microsoft.com/aspnet/core/host-and-deploy/proxy-load-balancer?view=aspnetcore-10.0#forwarded-headers-middleware-order)
+- Set `ForwardedHeaders` and name the proxy in `KnownProxies` or `KnownIPNetworks`: only loopback is trusted by default, and headers from any other sender are ignored without an error. Without a proxy leave the middleware out, or clients can fake their address. [Kestrel security](https://learn.microsoft.com/aspnet/core/fundamentals/servers/kestrel/security-considerations?view=aspnetcore-10.0#behind-a-reverse-proxy)
 - `UseRateLimiter` goes after `UseRouting` when endpoint-specific limits (`[EnableRateLimiting]`, `RequireRateLimiting`) are used. [Middleware][middleware]
 - `UseOutputCache` goes after `UseCors`, `UseRouting`, `UseAuthentication` and `UseAuthorization`; before them it can serve cached content to the wrong user. [Output caching][output-caching]
 - `UseCors` must run before `UseResponseCaching`, or cached responses lack CORS headers. [Middleware][middleware]
@@ -30,7 +31,8 @@ Applies to: ASP.NET Core 10 (.NET 10); version notes inline. Related: [C# and .N
 - Minimal API bad-request binding failures throw only when `ThrowOnBadRequest` is true (default in `Development` only); in other environments they write 400 directly, bypassing handlers. [Handle API errors][handle-api-errors]
 - Persist Data Protection keys outside the process in containers, web farms and slots; unpersisted keys are lost on restart and every cookie/token/antiforgery value stops decrypting. [Key management](https://learn.microsoft.com/aspnet/core/security/data-protection/configuration/default-settings?view=aspnetcore-10.0#key-management)
 - Do not delete a Data Protection key from the key ring; all data protected by it becomes permanently unreadable. Revoke instead. [Key management](https://learn.microsoft.com/aspnet/core/security/data-protection/implementation/key-management?view=aspnetcore-10.0)
-- Antiforgery middleware validates every method except GET, HEAD, OPTIONS and TRACE (in minimal APIs only on endpoints that bind form data); validate other requests with `IAntiforgery.ValidateRequestAsync`. [Antiforgery][antiforgery]
+- Antiforgery middleware validates only POST, PUT and PATCH, on endpoints that bind form data or carry `[RequireAntiforgeryToken]`, and only records the result: form binding answers 400, a handler that reads no form must check `IAntiforgeryValidationFeature`. [Antiforgery][antiforgery]
+- For DELETE (also with a bound form) and other methods call `IAntiforgery.ValidateRequestAsync`. Only the MVC filter `AutoValidateAntiforgeryToken` covers every method except GET, HEAD, OPTIONS and TRACE. [Antiforgery][antiforgery-methods]
 - Endpoints with `IFormFile` parameters require antiforgery services and middleware or they fail (.NET 8+). [Breaking change](https://learn.microsoft.com/aspnet/core/breaking-changes/8/antiforgery-checks?view=aspnetcore-10.0#recommended-action)
 - Call `AddRateLimiter` (not `Configure<RateLimiterOptions>`) before `UseRateLimiter`; since .NET 8 the middleware throws without it. [Breaking change](https://learn.microsoft.com/aspnet/core/breaking-changes/8/addratelimiter-requirement?view=aspnetcore-10.0)
 - Rate limiting counts per app instance; in multi-instance deployments limits are not shared. [Rate limiting](https://learn.microsoft.com/aspnet/core/performance/rate-limit?view=aspnetcore-10.0#use-rate-limiting-middleware)
@@ -38,18 +40,19 @@ Applies to: ASP.NET Core 10 (.NET 10); version notes inline. Related: [C# and .N
 - Output caching stores only 200 GET/HEAD responses without cookies and not for authenticated requests by default. [Output caching](https://learn.microsoft.com/aspnet/core/performance/caching/output?view=aspnetcore-10.0#work-with-the-default-output-caching-policy)
 - `HttpContext` is not thread-safe and must not outlive the request; copy needed values before background work. [HttpContext](https://learn.microsoft.com/aspnet/core/fundamentals/http-context?view=aspnetcore-10.0#access-httpcontext-from-a-background-thread)
 - Integration tests: `WebApplicationFactory<Program>` hosts the app in-memory; replace registrations in `ConfigureWebHost`/`ConfigureServices`, which runs after `Program.cs`. [Integration tests](https://learn.microsoft.com/aspnet/core/test/integration-tests?view=aspnetcore-10.0#customize-webapplicationfactory)
-- In tests that supply configuration, pass `args` to `WebApplication.CreateBuilder(args)` or `ConfigureHostConfiguration` values are ignored. [Integration tests](https://learn.microsoft.com/aspnet/core/test/integration-tests?view=aspnetcore-10.0#customize-the-%60webapplicationfactory%60-with-test-configurations)
+- In tests that supply configuration, pass `args` to `WebApplication.CreateBuilder(args)` or `ConfigureHostConfiguration` values are ignored. [Integration tests](https://learn.microsoft.com/aspnet/core/test/integration-tests?view=aspnetcore-10.0#customize-the-webapplicationfactory-with-test-configurations)
 
 ## Performance
 - Async all the way: do not call `Task.Wait`/`.Result`, take locks on hot paths, or wrap sync work in `Task.Run` and await it; blocking causes thread-pool starvation. [Best practices][best-practices]
-- Read request bodies and forms asynchronously (`ReadFormAsync`, `ReadToEndAsync`); Kestrel does not support synchronous reads, so sync reads become sync-over-async. [Best practices](https://learn.microsoft.com/aspnet/core/fundamentals/best-practices?view=aspnetcore-10.0#avoid-synchronous-read-or-write-on-httprequest-httpresponse-body)
+- Read request bodies and forms asynchronously (`ReadToEndAsync`, `ReadFormAsync`): a sync read of `Request.Body` throws `InvalidOperationException` by default, and sync `Request.Form` works but is sync-over-async. [Best practices](https://learn.microsoft.com/aspnet/core/fundamentals/best-practices?view=aspnetcore-10.0#avoid-synchronous-read-or-write-on-httprequesthttpresponse-body)
+- Do not set `AllowSynchronousIO = true` to silence that error; it turns the error into thread-pool starvation. [Kestrel options](https://learn.microsoft.com/aspnet/core/fundamentals/servers/kestrel/options?view=aspnetcore-10.0#synchronous-io)
 - Page large collections; unbounded results cause high memory use, GC and slow responses. [Best practices][best-practices-2]
 - Return `IAsyncEnumerable<T>` or materialize with `ToListAsync` first; returning a lazy `IEnumerable<T>` makes the serializer enumerate synchronously. [Best practices][best-practices-2]
-- `IOptionsSnapshot<T>` is recomputed every request; use `IOptions<T>` or `IOptionsMonitor<T>` when reload per request is not needed. [Options pattern](https://learn.microsoft.com/aspnet/core/fundamentals/configuration/options?view=aspnetcore-10.0#use-%60ioptionssnapshot%60-to-read-updated-data)
+- `IOptionsSnapshot<T>` is recomputed every request; use `IOptions<T>` or `IOptionsMonitor<T>` when reload per request is not needed. [Options pattern](https://learn.microsoft.com/aspnet/core/fundamentals/configuration/options?view=aspnetcore-10.0#use-ioptionssnapshot-to-read-updated-data)
 - Prefer output caching for server-controlled caching; response caching obeys client `Cache-Control: no-cache` and rarely helps UI apps. [Caching overview](https://learn.microsoft.com/aspnet/core/performance/caching/overview?view=aspnetcore-10.0#output-caching)
 - Output caching locks per entry to prevent cache stampede; set `VaryByQuery`/`VaryByHeader` so keys cover everything the response depends on. [Output caching](https://learn.microsoft.com/aspnet/core/performance/caching/output?view=aspnetcore-10.0#specify-the-cache-key)
 - Use `[LoggerMessage]` source generation; avoid string interpolation in log calls (built even when the level is off). [Logging for libraries](https://learn.microsoft.com/dotnet/core/extensions/logging/library-guidance#prefer-source-generated-logging)
-- Avoid `IHttpContextAccessor`; it relies on `AsyncLocal` and adds cost to async calls. Pass needed data explicitly. [HttpContext](https://learn.microsoft.com/aspnet/core/fundamentals/use-http-context?view=aspnetcore-10.0#httpcontext-isn't-thread-safe)
+- Avoid `IHttpContextAccessor`; it relies on `AsyncLocal` and adds cost to async calls. Pass needed data explicitly. [HttpContext](https://learn.microsoft.com/aspnet/core/fundamentals/use-http-context?view=aspnetcore-10.0#httpcontext-isnt-thread-safe)
 
 ## Security
 - Put no secrets in source or `appsettings.json`; use user-secrets (development only, not encrypted), environment variables, or a vault such as Azure Key Vault in production. [Safe storage](https://learn.microsoft.com/aspnet/core/security/app-secrets?view=aspnetcore-10.0)
@@ -58,7 +61,7 @@ Applies to: ASP.NET Core 10 (.NET 10); version notes inline. Related: [C# and .N
 - Do not serve sensitive error information (stack traces) to clients; use the developer page only in `Development`. [Handle errors](https://learn.microsoft.com/aspnet/core/fundamentals/error-handling?view=aspnetcore-10.0#exception-handler-lambda)
 - Do not call `.DisableAntiforgery()` on browser-accessible cookie-authenticated or form endpoints; only on endpoints not callable cross-site (bearer tokens, internal). [Antiforgery][antiforgery]
 - When enabling antiforgery middleware manually, run it after authentication and authorization so form data is not read for unauthenticated users. [Antiforgery][antiforgery]
-- `HttpMethodOverrideMiddleware` before antiforgery lets a POST become a GET and skip validation; place it after antiforgery. [Antiforgery][antiforgery]
+- `HttpMethodOverrideMiddleware` before antiforgery lets a POST become a GET or DELETE and skip validation; place it after antiforgery. [Antiforgery][antiforgery-methods]
 - Explicit key location disables key encryption at rest; add an explicit mechanism (DPAPI, X.509, Key Vault) in production. [Key storage providers](https://learn.microsoft.com/aspnet/core/security/data-protection/implementation/key-storage-providers?view=aspnetcore-10.0)
 - Identity defaults: password of 6+ chars with upper, lower, digit, symbol; lockout of 5 minutes after 5 failures, counted only when sign-in passes `lockoutOnFailure: true` (the scaffolded login passes `false`); email confirmation off. Set options after `AddIdentity`/`AddDefaultIdentity`. [Configure Identity][configure-identity]
 - `RequireUniqueEmail` is false by default; set it when email identifies users, or two accounts can share an address. [Configure Identity][configure-identity]
@@ -76,9 +79,11 @@ Applies to: ASP.NET Core 10 (.NET 10); version notes inline. Related: [C# and .N
 | Users logged out and antiforgery/cookie errors after restart or deploy | High | Data Protection keys not persisted or not shared | Persist keys to shared storage, protect at rest |
 | `InvalidOperationException: An error occurred when configuring the exception handler middleware. Either the 'ExceptionHandlingPath' or the 'ExceptionHandler' property must be set` | Medium | `UseExceptionHandler()` without a fallback | Add path, `AddProblemDetails()` or lambda |
 | `Unable to find the required services. Please add all the required services by calling 'IServiceCollection.AddRateLimiter'` | Medium | `UseRateLimiter` without `AddRateLimiter` | Call `AddRateLimiter` |
-| 404 from an error handler | Medium | `IExceptionHandler` returned `true` without writing a response | Set status code and body |
+| Empty 500 and no log entry | Medium | `IExceptionHandler` returned `true` without writing a response | Set status code and body |
+| `The exception handler configured on ExceptionHandlerOptions produced a 404 status response` | Medium | The exception-handling path does not exist, or the error lambda ends in 404 | Map the path; `AllowStatusCode404Response = true` only if 404 is meant |
 | Invalid minimal API input reaches handler | High | `AddValidation()` missing or type not discovered | Register validation; test with invalid input |
 | Cross-origin call has no CORS headers | Medium | `UseCors` after caching/ before routing, or no policy | Fix order; define a default or named policy |
+| `Synchronous operations are disallowed. Call ReadAsync or set AllowSynchronousIO to true instead` | High | Sync read of `Request.Body` | `ReadToEndAsync`; leave `AllowSynchronousIO` off |
 | Thread-pool starvation, high latency under load | High | `.Result`, `.Wait()`, sync body reads | Async I/O end to end |
 | `NullReferenceException` on `HttpContext` in background code | High | `HttpContext` used after request ended | Copy data first |
 | Form POST rejected / 400 on antiforgery | Medium | Missing or invalid antiforgery token | Send token; register antiforgery services |
@@ -102,7 +107,7 @@ Applies to: ASP.NET Core 10 (.NET 10); version notes inline. Related: [C# and .N
 | Single `/health` that checks everything for liveness | Separate live and ready endpoints | Restarts due to a dependency outage |
 
 ## Edge cases
-- Functional: GET, HEAD, OPTIONS and TRACE are never validated by antiforgery; a state-changing endpoint with cookie auth must not use them. [Antiforgery][antiforgery]
+- Functional: GET, HEAD, OPTIONS and TRACE are never validated by antiforgery; a state-changing endpoint with cookie auth must not use them. The middleware skips DELETE too, so such an endpoint validates the token itself. [Antiforgery][antiforgery-methods]
 - Functional: `DisableCors` does not disable CORS enabled via `RequireCors` endpoint routing. [CORS][cors]
 - Functional: Deployment slots do not share a Data Protection key ring; swapping logs users out unless an external key store is used. [Key management](https://learn.microsoft.com/aspnet/core/security/data-protection/configuration/default-settings?view=aspnetcore-10.0)
 - Functional: Identity options must be set after `AddIdentity`/`AddDefaultIdentity`, and `ConfigureApplicationCookie` after them. [Configure Identity](https://learn.microsoft.com/aspnet/core/security/authentication/identity-configuration?view=aspnetcore-10.0)
@@ -131,10 +136,11 @@ Applies to: ASP.NET Core 10 (.NET 10); version notes inline. Related: [C# and .N
 [service-lifetimes]: https://learn.microsoft.com/dotnet/core/extensions/dependency-injection/service-lifetimes#scoped
 [web-host]: https://learn.microsoft.com/aspnet/core/fundamentals/host/web-host?view=aspnetcore-10.0#configure-scope-validation
 [di-guidelines]: https://learn.microsoft.com/dotnet/core/extensions/dependency-injection/guidelines#recommendations
-[options-pattern]: https://learn.microsoft.com/aspnet/core/fundamentals/configuration/options?view=aspnetcore-10.0#class-level-validation-with-%60ivalidatableobject%60
+[options-pattern]: https://learn.microsoft.com/aspnet/core/fundamentals/configuration/options?view=aspnetcore-10.0#run-options-validation-when-the-app-starts-with-validateonstart
 [validation]: https://learn.microsoft.com/aspnet/core/fundamentals/validation?view=aspnetcore-10.0#register-validation-services
 [handle-api-errors]: https://learn.microsoft.com/aspnet/core/fundamentals/error-handling-api?view=aspnetcore-10.0#problem-details
 [antiforgery]: https://learn.microsoft.com/aspnet/core/security/anti-request-forgery?view=aspnetcore-10.0#antiforgery-with-minimal-apis
+[antiforgery-methods]: https://learn.microsoft.com/aspnet/core/security/anti-request-forgery?view=aspnetcore-10.0#http-method-limitations-and-httpmethodoverridemiddleware-interaction
 [health-checks]: https://learn.microsoft.com/aspnet/core/host-and-deploy/health-checks?view=aspnetcore-10.0#separate-readiness-and-liveness-probes
 [best-practices]: https://learn.microsoft.com/aspnet/core/fundamentals/best-practices?view=aspnetcore-10.0#avoid-blocking-calls
 [best-practices-2]: https://learn.microsoft.com/aspnet/core/fundamentals/best-practices?view=aspnetcore-10.0#return-large-collections-across-multiple-smaller-pages
