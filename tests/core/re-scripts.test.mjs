@@ -1718,3 +1718,45 @@ test('extract_endpoints.py reads addresses written with escaped slashes (R4-SKRE
     fs.rmSync(directory, { recursive: true, force: true });
   }
 });
+
+test('extract_endpoints.py names what it cannot read and exits 2 when that is the target itself (R4-SKREA1-08)', { skip: SKIP_REASON }, () => {
+  const directory = makeTempDir();
+  try {
+    const script = path.join(TRIAGE_SCRIPTS, 'extract_endpoints.py');
+    // Read rights cannot be taken away the same way on every system, so opening "locked*" fails as it does for a file without read right.
+    const wrapper = writeFile(directory, 'run-locked.py', [
+      'import builtins, importlib.util, os, sys',
+      'sys.dont_write_bytecode = True',
+      'def refusing(function):',
+      '    def call(target, *arguments, **options):',
+      '        if os.path.basename(str(target)).startswith("locked"):',
+      '            raise PermissionError(13, "Permission denied", target)',
+      '        return function(target, *arguments, **options)',
+      '    return call',
+      'builtins.open, os.scandir = refusing(open), refusing(os.scandir)',
+      'spec = importlib.util.spec_from_file_location("extract_endpoints", sys.argv[1])',
+      'module = importlib.util.module_from_spec(spec)',
+      'spec.loader.exec_module(module)',
+      'sys.exit(module.main(sys.argv[2:]))', ''].join('\n'));
+    writeFile(directory, 'tree/open.txt', 'https://open.example.io/v1\n');
+    const locked = writeFile(directory, 'tree/locked.txt', 'https://locked.example.io/v1\n');
+    writeFile(directory, 'tree/locked-folder/a.txt', 'x\n');
+    const tree = path.join(directory, 'tree');
+    const report = JSON.parse(runPython(wrapper, [script, tree, '--json']).stdout);
+    assert.equal(report.skipped_unreadable, 2);
+    assert.equal(report.files_scanned, 1);
+    const text = runPython(wrapper, [script, tree]);
+    assert.equal(text.code, 0);
+    assert.match(text.stdout, /note: could not read 2 file\(s\) or folder\(s\), so the scan is not complete, e\.g\. .*locked.*: Permission denied/);
+    for (const target of [locked, path.join(tree, 'locked-folder')]) {
+      const failing = runPython(wrapper, [script, target]);
+      assert.equal(failing.code, 2, failing.output);
+      assert.match(failing.output, /^error: cannot read .*: Permission denied\r?\n$/);
+    }
+    const complete = runPython(script, [path.join(tree, 'open.txt')]);
+    assert.equal(complete.code, 0);
+    assert.doesNotMatch(complete.stdout, /could not read/);
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});

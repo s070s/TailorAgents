@@ -318,7 +318,11 @@ def iter_files(root: str, exts, max_bytes: int, skipped: dict):
         yield root
         return
     root_real = os.path.realpath(root)
-    for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
+
+    def note_unreadable(error: OSError) -> None:
+        skipped["unreadable"].append((error.filename or root, error.strerror or str(error)))
+
+    for dirpath, dirnames, filenames in os.walk(root, onerror=note_unreadable, followlinks=False):
         is_gradle_project = bool(GRADLE_PROJECT_FILES & set(filenames))
         kept = []
         for d in dirnames:
@@ -339,6 +343,8 @@ def iter_files(root: str, exts, max_bytes: int, skipped: dict):
                     if not _inside(path, root_real):
                         skipped["symlink_out_of_tree"].append(path)
                         continue
+                    if not os.path.exists(path):   # a link to nothing holds nothing to scan
+                        continue
                     st = os.stat(path)    # in-tree link: judge what it points at
                 if not stat.S_ISREG(st.st_mode):
                     skipped["special"].append(path)
@@ -346,7 +352,8 @@ def iter_files(root: str, exts, max_bytes: int, skipped: dict):
                 if st.st_size > max_bytes:
                     skipped["large"].append(path)
                     continue
-            except OSError:
+            except OSError as error:
+                skipped["unreadable"].append((path, error.strerror or str(error)))
                 continue
             yield path
 
@@ -389,14 +396,15 @@ def main(argv=None) -> int:
 
     base = args.path if os.path.isdir(args.path) else (os.path.dirname(args.path) or ".")
     res, n = Results(), 0
-    skipped_all = {"large": [], "special": [], "symlink_out_of_tree": [], "dirs": {}, "extensions": {}}
+    skipped_all = {"large": [], "special": [], "symlink_out_of_tree": [], "unreadable": [], "dirs": {}, "extensions": {}}
     skipped = skipped_all["large"]
     binary_files = 0
     for path in iter_files(args.path, exts, args.max_bytes, skipped_all):
         try:
             with open(path, "rb") as f:
                 data = f.read()
-        except OSError:
+        except OSError as error:   # locked by another process, no read right, or a path too long for the PC
+            skipped_all["unreadable"].append((path, error.strerror or str(error)))
             continue
         n += 1
         rel = os.path.relpath(path, base).replace("\\", "/")
@@ -410,6 +418,10 @@ def main(argv=None) -> int:
             text = data.decode("utf-8", errors="replace")
         scan_text(text, rel, os.path.splitext(path)[1].lower() in CODE_EXT, res, args.keep_noise)
 
+    unreadable = skipped_all["unreadable"]
+    if unreadable and unreadable[0][0] == args.path:   # the target itself
+        print("error: cannot read %s: %s" % unreadable[0], file=sys.stderr)
+        return 2
     findings = res.data
     hidden = {host: len(addresses) for host, addresses in sorted(res.hidden.items())}
     if not args.show_secrets:
@@ -417,6 +429,7 @@ def main(argv=None) -> int:
 
     if args.json:
         print(json.dumps({"files_scanned": n, "skipped_large": len(skipped),
+                          "skipped_unreadable": len(unreadable),
                           "skipped_special": len(skipped_all["special"]),
                           "skipped_symlink_out_of_tree": len(skipped_all["symlink_out_of_tree"]),
                           "skipped_dirs": skipped_all["dirs"], "skipped_extensions": skipped_all["extensions"],
@@ -453,6 +466,8 @@ def main(argv=None) -> int:
     if not any_hits:
         print("\nNo network/crypto markers found. If this was a binary, decompile or extract it "
               "first (skill re-native or re-managed), then re-run on the output directory.")
+    if unreadable:
+        print("\nnote: could not read %d file(s) or folder(s), so the scan is not complete, e.g. %s: %s" % ((len(unreadable),) + unreadable[0]))
     if skipped:
         print("\nnote: skipped %d file(s) over --max-bytes, e.g. %s" % (len(skipped), skipped[0]))
     if skipped_all["dirs"]:
