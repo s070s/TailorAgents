@@ -96,6 +96,7 @@ SIGNATURES = [
     (b"\xed\xab\xee\xdb", "RPM package", "archive"),
     (b"\x00asm", "WebAssembly module (.wasm)", "wasm"),
     (HERMES_MAGIC, "Hermes bytecode (React Native)", "frameworks"),
+    (b"GDPC", "Godot resource pack (.pck)", "frameworks"),
     (b"\x27\x05\x19\x56", "U-Boot legacy uImage (firmware)", "firmware"),
     (b"\xd0\x0d\xfe\xed", "Flattened device tree / FIT image (firmware)", "firmware"),
     (b"UBI#", "UBI firmware volume", "firmware"),
@@ -238,6 +239,12 @@ FINGERPRINTS = [
      [(b"GDPC", b"Godot Engine")]),
 ]
 
+# Hints for files of the "frameworks" route that are known by their first bytes alone.
+FRAMEWORK_FILE_HINTS = {
+    b"GDPC": ("Godot game", "the game pack (.pck) holds scripts/assets; GDRE Tools can recover GDScript"),
+    HERMES_MAGIC: ("React Native (Hermes bytecode)", "decompile Hermes bytecode with hermes-dec"),
+}
+
 # Markers common enough in ordinary programs that alone they only make a "possible" fingerprint.
 WEAK_SINGLE_MARKERS = {b"ELECTRON_RUN_AS_NODE", b"InstallShield", b"UnityPlayer"}
 
@@ -363,6 +370,8 @@ def u32(data, off, e="<"):
 def detect_magic(head: bytes):
     if len(head) > 262 and head[257:262] == b"ustar":
         return "tar archive", "archive"
+    if head[:4] == b"\x04\x00\x00\x00" and head[16:24] == b'{"files"':
+        return "Electron archive (.asar)", "asar"
     for sig, label, key in SIGNATURES:
         if head.startswith(sig):
             return label, key
@@ -583,7 +592,13 @@ def parse_psx_exe(data: bytes, r: TriageResult) -> None:
                              "text_size": size})
 
 
-CONTENT_PARSERS = {"nes": parse_nes, "n64": parse_n64, "psx-exe": parse_psx_exe}
+def parse_framework_file(data: bytes, r: TriageResult) -> None:
+    for magic, (name, hint) in FRAMEWORK_FILE_HINTS.items():
+        if data.startswith(magic):
+            r.fingerprints.append({"name": name, "hint": hint})
+
+
+CONTENT_PARSERS = {"nes": parse_nes, "n64": parse_n64, "psx-exe": parse_psx_exe, "frameworks": parse_framework_file}
 
 
 # ---------------------------------------------------------------------------
@@ -1222,8 +1237,6 @@ def triage_directory(root: str, r: TriageResult, max_files: int) -> None:
                 parse_pe(head, tmp)
                 if tmp.format_details.get("dotnet"):
                     label, route = ".NET assembly", "dotnet"
-            if fn.endswith(".asar"):
-                label, route = "Electron archive (.asar)", "asar"
             counts["text/other" if route == "unknown" else route] += 1
             rel = os.path.relpath(path, root).replace("\\", "/")
             relp = "/" + rel.lower()

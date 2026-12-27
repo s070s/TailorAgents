@@ -1890,3 +1890,33 @@ test('triage.py reports a ZIP with a damaged member or a broken member name inst
     fs.rmSync(directory, { recursive: true, force: true });
   }
 });
+
+function makeAsar() {
+  const json = Buffer.from('{"files":{"main.js":{"size":2,"offset":"0"}}}');
+  const padded = padTo4(json);
+  return Buffer.concat([uint32(4), uint32(padded.length + 8), uint32(padded.length + 4), uint32(json.length), padded, Buffer.from('1;')]);
+}
+
+const GODOT_PACK = Buffer.concat([Buffer.from('GDPC'), uint32(2), Buffer.alloc(80)]);
+
+test('triage.py knows an Electron archive and a Godot pack by their header, alone and in a folder (R4-SKREA2-07)', { skip: SKIP_REASON }, () => {
+  const directory = makeTempDir();
+  try {
+    const triage = path.join(TRIAGE_SCRIPTS, 'triage.py');
+    const tree = path.join(directory, 'tree');
+    for (const name of ['resources/app.asar', 'renamed.dat']) {
+      const report = runJson(triage, [writeFile(tree, name, makeAsar()), '--no-strings']).data;
+      assert.equal(report.route_key, 'asar', name);
+      assert.match(report.next_steps[0], /@electron\/asar/, name);
+    }
+    const pack = runJson(triage, [writeFile(tree, 'game.pck', GODOT_PACK), '--no-strings']).data;
+    assert.equal(pack.route_key, 'frameworks');
+    assert.match(pack.fingerprints[0].hint, /GDRE Tools/);
+    writeFile(tree, 'text.asar', 'only a name\n');
+    const { by_route: byRoute, notable_files: notable } = runJson(triage, [tree]).data.directory;
+    assert.deepEqual(byRoute, { asar: 2, frameworks: 1, 'text/other': 1 });
+    assert.equal(notable.filter(file => file.type === 'Electron archive (.asar)').length, 2);
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});
