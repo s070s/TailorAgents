@@ -35,9 +35,9 @@ land_holds() { # a running land.mjs holds its lock; only looked at, never taken 
   age=$(( $(date +%s) - $(stat -c %Y "$land_lock" 2>/dev/null || echo 0) ))
   [ "$age" -le "$limit" ] || return 1
   [ -n "$pid" ] || return 0
-  # kill -0 in Git Bash does not know a Windows pid: ps -W lists those; when it lists nothing, the age decides
+  # kill -0 in Git Bash does not know a Windows pid: ps -W lists those; when it fails or lists nothing, the age decides
   if [ -r "/proc/$$/winpid" ]; then
-    ps -W 2>/dev/null | awk -v pid="$pid" '{ for (i = 1; i <= 5; i++) if ($i == pid) found = 1 } END { exit !(found || NR < 2) }'
+    { ps -W 2>/dev/null || true; } | awk -v pid="$pid" '{ for (i = 1; i <= 5; i++) if ($i == pid) found = 1 } END { exit !(found || NR < 2) }'
   else
     kill -0 "$pid" 2>/dev/null
   fi
