@@ -331,6 +331,8 @@ export function configSecretCases(treeDir, scratchRoot) {
       read('Grep', { pattern: `[^A-Z]${plain.slice(1)}`, path: file, output_mode: 'content' }, 0);
       read('Grep', { pattern: plain, path: configDir, output_mode: 'content' }, 0);
       read('Grep', { pattern: 'api.key', path: configDir, output_mode: 'files_with_matches' }, 0);
+      // a search without an output mode lists names only in a client whose client.json says so
+      for (const searched of [file, configDir]) read('Grep', { pattern: 'api.key', path: searched }, client.grepListsNames ? 0 : refused);
       read('Glob', { pattern: '*', path: configDir }, 0);
       for (const command of [`cat "${forward}"`, `cat "${forward}.bak-20260101-000000"`, `cat "${forward.slice(0, -name.length)}"${name}.bak*`,
         // the guards follow a cd in drive form only

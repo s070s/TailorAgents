@@ -79,5 +79,6 @@
     { "path": "<config>/.claude.json", "use": "claude mcp list for the MCP servers" }
   ],
   "configsWithSecrets": ["<config>/settings.json"],
+  "grepListsNames": true,
   "readOnlyModes": ["plan"]
 }

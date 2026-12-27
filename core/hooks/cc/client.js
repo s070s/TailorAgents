@@ -45,6 +45,8 @@ const SWITCH_SETTINGS_FOLDER = /^(?!\/)(?![A-Za-z]:)(?!.*(^|\/)\.\.?(\/|$))(?!.*
 // readRangeField (optional): the field of this client's Read tool that names the lines to show, as [first, last] (Copilot's
 // view_range); without it pre-read.js reads offset and limit
 const READ_RANGE_FIELD_ENTRY = /^[A-Za-z_]+$/;
+// grepListsNames (optional, true or false): this client's Grep without an output_mode lists file names only (Claude Code);
+// without it pre-read.js takes such a search for one that prints lines
 // readOnlyModes (optional): permission modes (the hook input's permission_mode) in which pre-edit-write refuses every
 // edit outside the client's own config dir and temp folder (Claude Code's plan mode, whose dialogs are all approved)
 const READ_ONLY_MODE_ENTRY = /^[A-Za-z]+$/;
@@ -178,6 +180,7 @@ function invalidInnerFields(client) {
   if (client.searchPathsField !== undefined && typeof client.searchPathsField !== 'boolean') invalid.push('searchPathsField');
   if (client.showLocalInstructions !== undefined && typeof client.showLocalInstructions !== 'boolean') invalid.push('showLocalInstructions');
   if (client.readRangeField !== undefined && !(isText(client.readRangeField) && READ_RANGE_FIELD_ENTRY.test(client.readRangeField))) invalid.push('readRangeField');
+  if (client.grepListsNames !== undefined && typeof client.grepListsNames !== 'boolean') invalid.push('grepListsNames');
   if (client.quickSweepInPreBash !== undefined && typeof client.quickSweepInPreBash !== 'boolean') invalid.push('quickSweepInPreBash');
   if (client.agentWaitLoopForms !== undefined && !Array.isArray(client.agentWaitLoopForms)) invalid.push('agentWaitLoopForms');
   if (Array.isArray(client.agentWaitLoopForms)) {

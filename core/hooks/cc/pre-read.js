@@ -325,7 +325,7 @@ function readShows(toolName, toolInput) {
 
 // The same for a Grep: the lines its pattern matches and their context.
 function grepShows(toolInput) {
-  if (GREP_NAME_MODES.has(toolInput.output_mode)) return () => false;
+  if (toolInput.output_mode === undefined ? lib.client.grepListsNames : GREP_NAME_MODES.has(toolInput.output_mode)) return () => false;
   if (typeof toolInput.pattern !== 'string' || toolInput.multiline === true) return undefined;
   return lib.secrets.matchesShown([toolInput.pattern], { context: Math.max(0, ...GREP_CONTEXT_FIELDS.map(name => Number(toolInput[name]) || 0)) });
 }
