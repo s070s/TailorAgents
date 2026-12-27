@@ -1705,3 +1705,16 @@ test('extract_endpoints.py lists hosts with a country ending or an android label
     fs.rmSync(directory, { recursive: true, force: true });
   }
 });
+
+test('extract_endpoints.py reads addresses written with escaped slashes (R4-SKREA1-07)', { skip: SKIP_REASON }, () => {
+  const directory = makeTempDir();
+  try {
+    writeFile(directory, 'a.json', '{"a":"https:\\/\\/api.example.net\\/v1\\/users","b":"wss:\\/\\/push.example.tv\\/s"}\n'
+      + '{"nested":"{\\"c\\":\\"https:\\\\\\/\\\\\\/inner.example.net\\\\\\/v2\\"}"}\n');
+    const { data } = runJson(path.join(TRIAGE_SCRIPTS, 'extract_endpoints.py'), [directory]);
+    assert.deepEqual(data.findings.url, {
+      'https://api.example.net/v1/users': ['a.json:1'], 'wss://push.example.tv/s': ['a.json:1'], 'https://inner.example.net/v2': ['a.json:2'] });
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});

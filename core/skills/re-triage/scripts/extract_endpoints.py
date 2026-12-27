@@ -59,6 +59,7 @@ TLDS = (r"com|net|org|io|dev|app|co|ai|cloud|gov|edu|me|xyz|tech|info|biz|us|uk|
         r"cn|ru|jp|in|br|fr|it|nl|es|kr|tv|gg|so|sh|to|ly|internal|local|lan|corp")
 
 URL_RE = re.compile(r"""\b(?:https?|wss?)://[^\s"'`<>\\\]]{3,}""")
+ESCAPED_SLASH_RE = re.compile(r"\\{1,3}/")   # some JSON encoders write https:\/\/host; three backslashes: JSON inside JSON
 HOST_RE = re.compile(r"""(?<![\w.-])((?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:%s))(?![\w-]|\.[a-z])""" % TLDS, re.I)
 # A quote right after a backslash never opens a literal. Without that, every \" in an
 # unterminated run was a fresh start that rescanned to the end of the line (quadratic on
@@ -222,6 +223,7 @@ def scan_text(text: str, rel: str, is_code: bool, res: Results, keep_noise: bool
     """offsets: for a binary's printable runs (one per line), the file offset of each run, used instead of the line number."""
     pending_smali = None
     for lineno, line in enumerate(text.splitlines(), 1):
+        line = ESCAPED_SLASH_RE.sub("/", line)
         loc = "%s:%d" % (rel, lineno) if offsets is None else "%s@%#x" % (rel, offsets[lineno - 1])
         # smali Retrofit annotations span lines: the annotation type, then `value = "..."`
         m = SMALI_ANNOT_RE.search(line)
