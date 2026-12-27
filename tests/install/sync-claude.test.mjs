@@ -566,6 +566,18 @@ test('sync claude: lists the plugins in plugins.json by id, installed or kept fr
   assert.deepEqual(plugins.plugins.map(plugin => plugin.id), ['aaa@market', 'tool-a@market']);
 });
 
+test('sync claude: lists the marketplaces and plugins of this PC by name in plugins.json when nothing is kept from the repo', { skip: noPwsh }, () => {
+  const scratch = newCase();
+  const marketplaces = ['zoo', 'market'].map(name => ({ name, source: 'github', repo: `owner/${name}` }));
+  const plugins = ['tool-z@zoo', 'tool-a@market'].map(id => ({ id, scope: 'user', enabled: true }));
+  fs.writeFileSync(path.join(scratch.layout.bin, 'marketplaces.txt'), JSON.stringify(marketplaces, null, 2));
+  fs.writeFileSync(path.join(scratch.layout.bin, 'plugins.txt'), JSON.stringify(plugins, null, 2));
+  writeLiveSettings(scratch, {});
+  const result = runSync(scratch);
+  assert.equal(result.status, 0, result.output);
+  assert.deepEqual(readJson(path.join(scratch.repoFiles, 'plugins.json')), { marketplaces: marketplaces.toReversed(), plugins: plugins.toReversed() });
+});
+
 test('sync claude: without a live inventory the repo\'s own (rendered) inventory names the plugins to keep', { skip: noPwsh }, () => {
   const scratch = newCase();
   const kept = { id: 'superpowers@claude-plugins-official', scope: 'user', enabled: false };

@@ -56,7 +56,8 @@ function Merge-RepoMarketplace($Live, [string[]]$UsedNames) {
     $repoEntries = @(if ($previous -is [System.Collections.IDictionary]) { @($previous['marketplaces']) | Where-Object { $_ } })
     $merged = @($Live) + @($repoEntries | Where-Object { $_['name'] -notin $liveNames -and $_['name'] -in $UsedNames })
     $names = [string[]]@($merged | ForEach-Object { $_['name'] })
-    [Array]::Sort($names, $merged, [StringComparer]::Ordinal)
+    # without the cast on the items, pwsh sorts a converted copy when all of them have one type
+    [Array]::Sort($names, [object[]]$merged, [StringComparer]::Ordinal)
     return , $merged
 }
 
@@ -191,9 +192,10 @@ function Get-PortablePlugin([string[]]$EnabledPluginIds) {
         [ordered]@{ id = $plugin['id']; scope = $plugin['scope']; enabled = [bool]$plugin['enabled'] }
     }
     $portablePlugins = @($portablePlugins) + @(Get-UninstalledRepoPlugin @($portablePlugins | ForEach-Object { $_['id'] }))
-    # by id (ordinal), so installed plugins and the ones kept from the repo copy do not trade places between PCs
+    # by id (ordinal), so installed plugins and the ones kept from the repo copy do not trade places between PCs;
+    # [object[]] as in Merge-RepoMarketplace
     $pluginIds = [string[]]@($portablePlugins | ForEach-Object { $_['id'] })
-    [Array]::Sort($pluginIds, $portablePlugins, [StringComparer]::Ordinal)
+    [Array]::Sort($pluginIds, [object[]]$portablePlugins, [StringComparer]::Ordinal)
     $usedMarketplaces = Get-MarketplaceName @($pluginIds + $EnabledPluginIds)
     $exportedMarketplaces = Merge-RepoMarketplace @($portableMarketplaces) $usedMarketplaces
     $document = [ordered]@{ marketplaces = $exportedMarketplaces; plugins = @($portablePlugins) }
