@@ -15,6 +15,7 @@ const TOOL_TIMEOUT_MS = 50000;
 const PRETTIER_CONFIGS = [/^\.prettierrc/, /^prettier\.config\./];
 const ESLINT_FLAT_CONFIG = /^eslint\.config\./;
 const ESLINT_CONFIGS = [ESLINT_FLAT_CONFIG, /^\.eslintrc/];
+const PRETTIER_IGNORE = /^\.prettierignore$/;
 const BIOME_CONFIG = /^biome\.jsonc?$/;
 const RUFF_CONFIGS = [/^\.?ruff\.toml$/];
 
@@ -82,12 +83,31 @@ function configuredTools(folders) {
   return found;
 }
 
-// The folder to run a project tool in: the one that holds its node_modules, because prettier reads .prettierignore, and
-// eslint .eslintignore, only from there. A tool that looks for its config from the working directory upwards (eslint 9
-// with eslint.config.*, biome) misses one below that folder, so it runs in the folder of the config nearest to the file.
-function toolFolder(folders, tool, configName) {
-  const below = folders.slice(0, folders.indexOf(tool.folder));
-  return below.find(folder => entriesOf(folder).some(entry => configName.test(entry))) || tool.folder;
+// The folder nearest to the file that holds an entry of this name; undefined without one.
+function nearestWith(folders, name) {
+  return folders.find(folder => entriesOf(folder).some(entry => name.test(entry)));
+}
+
+// The folder to run a tool in that looks for its config from the working directory upwards (eslint 9 with
+// eslint.config.*, biome): the one that holds its node_modules, or below that the folder of the config nearest to the
+// file, which the tool would miss from above.
+function configFolder(folders, tool, configName) {
+  return nearestWith(folders.slice(0, folders.indexOf(tool.folder)), configName) || tool.folder;
+}
+
+// Prettier reads .prettierignore, and prettier 3 .gitignore, only from the working directory, so it runs in the folder
+// of the .prettierignore nearest to the file, else in a repo root with a .gitignore: an ignored file stays as it is.
+function prettierFolder(folders, tool) {
+  const repoRoot = folders.at(-1);
+  return nearestWith(folders, PRETTIER_IGNORE) || (fs.existsSync(path.join(repoRoot, '.gitignore')) ? repoRoot : tool.folder);
+}
+
+// The same for eslint with an .eslintrc: it reads .eslintignore, or package.json's eslintIgnore, only from the working
+// directory. An eslint.config.* holds its own ignores.
+function eslintFolder(folders, tool) {
+  if (nearestWith(folders, ESLINT_FLAT_CONFIG)) return configFolder(folders, tool, ESLINT_FLAT_CONFIG);
+  const hasIgnores = folder => fs.existsSync(path.join(folder, '.eslintignore')) || packageJsonKeys(path.join(folder, 'package.json')).includes('eslintIgnore');
+  return folders.find(hasIgnores) || tool.folder;
 }
 
 function readText(file) {
@@ -166,13 +186,13 @@ function plannedSteps(root, filePath) {
     ? configuredTools(folders) : new Set();
   if (PRETTIER_EXTENSIONS.has(extension)) {
     const prettier = localBin(folders, 'prettier');
-    if (prettier && configured.has('prettier')) steps.push({ executable: prettier.executable, args: ['--write', filePath], cwd: prettier.folder });
+    if (prettier && configured.has('prettier')) steps.push({ executable: prettier.executable, args: ['--write', filePath], cwd: prettierFolder(folders, prettier) });
   }
   if (ESLINT_EXTENSIONS.has(extension)) {
     const eslint = configured.has('eslint') ? localBin(folders, 'eslint') : null;
     const biome = configured.has('biome') ? localBin(folders, 'biome') : null;
-    if (eslint) steps.push({ executable: eslint.executable, args: ['--fix', filePath], cwd: toolFolder(folders, eslint, ESLINT_FLAT_CONFIG), kind: STEP_KIND.lint });
-    else if (biome) steps.push({ executable: biome.executable, args: ['check', '--write', filePath], cwd: toolFolder(folders, biome, BIOME_CONFIG), kind: STEP_KIND.lint });
+    if (eslint) steps.push({ executable: eslint.executable, args: ['--fix', filePath], cwd: eslintFolder(folders, eslint), kind: STEP_KIND.lint });
+    else if (biome) steps.push({ executable: biome.executable, args: ['check', '--write', filePath], cwd: configFolder(folders, biome, BIOME_CONFIG), kind: STEP_KIND.lint });
   }
   if (extension === '.py' && configured.has('ruff')) {
     const ruff = ruffPath(folders);
