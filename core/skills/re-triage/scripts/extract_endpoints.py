@@ -113,8 +113,18 @@ NOISE_HOSTS = {"schemas.android.com", "www.w3.org", "w3.org", "schemas.microsoft
                "ns.adobe.com", "www.gnu.org", "gnu.org", "opensource.org", "creativecommons.org",
                "developer.android.com", "developer.apple.com", "www.apple.com", "example.com",
                "www.example.com", "localhost", "schemas.xmlsoap.org", "www.mozilla.org",
-               "reactjs.org", "react.dev", "fb.me", "github.com", "raw.githubusercontent.com",
-               "npmjs.org", "www.npmjs.com", "registry.npmjs.org", "tc39.es", "goo.gl", "jquery.com"}
+               "reactjs.org", "react.dev", "github.com", "npmjs.org", "www.npmjs.com", "tc39.es",
+               "jquery.com"}
+# github.com is mostly licence and issue links, but an app takes its updates and downloads from these paths;
+# registry.npmjs.org is an address to list, except the package archives of a lock file.
+GITHUB_CONTENT_RE = re.compile(r"/(?:releases\b|(?:raw|archive|download)/)")
+
+
+def is_noise(host: str, url: str = "") -> bool:
+    """A well-known schema, documentation or library address, hidden (and counted) unless --keep-noise is given."""
+    if host == "registry.npmjs.org":
+        return "/-/" in url
+    return host in NOISE_HOSTS and not (host == "github.com" and GITHUB_CONTENT_RE.search(url))
 
 
 VALID_HOST = re.compile(r"(?:\*\.)?(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}|(?:\d{1,3}\.){3}\d{1,3}|localhost")
@@ -187,6 +197,10 @@ def redact_findings(findings: dict) -> dict:
 class Results:
     def __init__(self):
         self.data = {k: {} for k in ("endpoint", "url", "host", "api_path", "net_lib", "auth_header", "crypto", "secret_ish")}
+        self.hidden = {}   # well-known host -> the distinct addresses left out
+
+    def hide(self, host: str, address: str) -> None:
+        self.hidden.setdefault(host, set()).add(address)
 
     def add(self, cat: str, val: str, loc: str) -> None:
         locs = self.data[cat].setdefault(val, [])
@@ -222,10 +236,14 @@ def scan_text(text: str, rel: str, is_code: bool, res: Results, keep_noise: bool
             res.add("endpoint", "%s %s" % (m.group(1).upper(), m.group(2)), loc)
         for m in FETCH_RE.finditer(line):
             res.add("endpoint", "FETCH %s" % m.group(1), loc)
+        url_hosts = set()
         for m in URL_RE.finditer(line):
             url = clean_url(m.group(0))
             h = host_of(url)
-            if keep_noise or h not in NOISE_HOSTS:
+            url_hosts.add(h)
+            if not keep_noise and is_noise(h, url):
+                res.hide(h, url)
+            else:
                 res.add("url", url, loc)
                 if h:
                     res.add("host", h, loc)   # hosts taken from URLs are high-precision
@@ -240,9 +258,12 @@ def scan_text(text: str, rel: str, is_code: bool, res: Results, keep_noise: bool
             chunk = URL_USERINFO_RE.sub(lambda m: m.group(1) + REDACTED, chunk)
             for hm in HOST_RE.finditer(chunk):
                 h = hm.group(1).lower()
-                if (plausible_host(h) and host_in_context(chunk, hm.start(1), hm.end(1), h)
-                        and (keep_noise or h not in NOISE_HOSTS)):
+                if not (plausible_host(h) and host_in_context(chunk, hm.start(1), hm.end(1), h)):
+                    continue
+                if keep_noise or not is_noise(h):
                     res.add("host", h, loc)
+                elif h not in url_hosts:   # an address of its own, not the host of a URL judged above
+                    res.hide(h, h)
         for cat, pat in PATTERNS.items():
             for pm in pat.finditer(line):
                 res.add(cat, pm.group(1), loc)
@@ -373,6 +394,7 @@ def main(argv=None) -> int:
         scan_text(text, rel, os.path.splitext(path)[1].lower() in CODE_EXT, res, args.keep_noise)
 
     findings = res.data
+    hidden = {host: len(addresses) for host, addresses in sorted(res.hidden.items())}
     if not args.show_secrets:
         findings = redact_findings(findings)
 
@@ -382,7 +404,7 @@ def main(argv=None) -> int:
                           "skipped_symlink_out_of_tree": len(skipped_all["symlink_out_of_tree"]),
                           "skipped_dirs": skipped_all["dirs"], "skipped_extensions": skipped_all["extensions"],
                           "binary_files_scanned_as_strings": binary_files,
-                          "findings": findings}, indent=2))
+                          "hidden_well_known": hidden, "findings": findings}, indent=2))
         return 0
 
     titles = {
@@ -421,6 +443,8 @@ def main(argv=None) -> int:
     if skipped_all["extensions"]:
         print("note: skipped %d file(s) by extension: %s; --all-ext scans them"
               % (sum(skipped_all["extensions"].values()), tally_text({ext or "(none)": n for ext, n in skipped_all["extensions"].items()})))
+    if hidden:
+        print("note: %d well-known address(es) hidden: %s; --keep-noise shows them" % (sum(hidden.values()), tally_text(hidden)))
     if binary_files:
         print("note: %d binary file(s) scanned as printable strings only (ASCII and UTF-16); hits show file@0xOFFSET" % binary_files)
     if skipped_all["special"]:

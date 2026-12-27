@@ -1270,3 +1270,30 @@ test('extract_endpoints.py counts the files it leaves out by extension and names
   assert.match(fs.readFileSync(path.join(SKILLS_DIR, 're-triage', 'SKILL.md'), 'utf8'), /--all-ext/);
   assert.match(fs.readFileSync(path.join(SKILLS_DIR, 're-firmware', 'SKILL.md'), 'utf8'), /extract_endpoints\.py <root> --all-ext/);
 });
+
+test('extract_endpoints.py lists download and update addresses on GitHub and npm and counts the well-known ones it hides (R4-SKREA1-05)', { skip: SKIP_REASON }, () => {
+  const directory = makeTempDir();
+  try {
+    const script = path.join(TRIAGE_SCRIPTS, 'extract_endpoints.py');
+    const shown = [
+      'https://github.com/owner/app/releases/latest', 'https://github.com/owner/app/releases.atom', 'https://github.com/owner/app/raw/main/feed.json',
+      'https://github.com/owner/app/archive/main.zip', 'https://raw.githubusercontent.com/owner/app/main/update.json',
+      'https://registry.npmjs.org/app/latest', 'https://goo.gl/abc123', 'https://fb.me/abc123'];
+    const hidden = [
+      'https://github.com/owner/lib/issues/12', 'https://github.com/owner/lib/blob/main/LICENSE', 'https://registry.npmjs.org/lib/-/lib-1.0.0.tgz',
+      'http://schemas.android.com/apk/res/android'];
+    writeFile(directory, 'A.java', [...shown, ...hidden, hidden[0], 'www.w3.org'].map(url => `String u = "${url}";`).join('\n'));
+    const report = runJson(script, [directory]).data;
+    assert.deepEqual(Object.keys(report.findings.url).sort(), [...shown].sort());
+    for (const host of ['github.com', 'raw.githubusercontent.com', 'registry.npmjs.org', 'goo.gl', 'fb.me']) assert.ok(report.findings.host[host], `${host} is a host`);
+    assert.deepEqual(report.hidden_well_known, { 'github.com': 2, 'registry.npmjs.org': 1, 'schemas.android.com': 1, 'www.w3.org': 1 });
+    assert.match(runPython(script, [directory]).stdout,
+      /note: 5 well-known address\(es\) hidden: github\.com x2, registry\.npmjs\.org x1, schemas\.android\.com x1, www\.w3\.org x1; --keep-noise shows them/);
+    const all = runJson(script, [directory, '--keep-noise']).data;
+    for (const url of [...shown, ...hidden]) assert.ok(all.findings.url[url], url);
+    assert.deepEqual(all.hidden_well_known, {});
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+  assert.match(fs.readFileSync(path.join(SKILLS_DIR, 're-triage', 'SKILL.md'), 'utf8'), /--keep-noise/);
+});
