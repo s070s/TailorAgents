@@ -1027,6 +1027,28 @@ test('review-kind: a file that only got a new time is no change, and the index i
   assert.notDeepEqual(fs.readFileSync(indexFile), before, 'sanity: a plain git diff refreshes the index here');
 }));
 
+test('review-kind: a binary file that only got a new time is no change, a changed one of the same size is', withRepo(({ rootDir, write, commitAll, kindText }) => {
+  const image = path.join(rootDir, 'migrations', 'img.png');
+  const imageTime = Math.floor(Date.now() / 1000) - 10;
+  write('migrations/img.png', Buffer.from([0x89, 0x50, 0, 1]));
+  fs.utimesSync(image, imageTime, imageTime);
+  git(rootDir, 'config', 'core.trustctime', 'false');
+  commitAll('image');
+  const indexFile = path.join(rootDir, '.git', 'index');
+  const before = fs.readFileSync(indexFile);
+  const later = new Date(Date.now() + 5000);
+  fs.utimesSync(image, later, later);
+  assert.equal(kindText(), 'none: no changes\n');
+  assert.equal(kindText('--base', 'HEAD~1'), 'agent: risky path migrations/img.png (migration), binary (0 lines): migrations/img.png\n');
+  write('README.md', numberedLines(200));
+  assert.match(kindText(), /^self: docs only, 201 changed lines in 1 file/);
+  assert.deepEqual(fs.readFileSync(indexFile), before, 'review-kind rewrote the index');
+  // same size and time as committed, in the second the index was written: only the content tells them apart
+  write('migrations/img.png', Buffer.from([0x89, 0x50, 0, 2]));
+  for (const file of [image, indexFile]) fs.utimesSync(file, imageTime, imageTime);
+  assert.match(kindText(), /^agent: risky path migrations\/img\.png/);
+}));
+
 test('review-kind: a large docs-only change is self, with the reason docs only', withRepo(({ write, kindText }) => {
   write('README.md', numberedLines(200));
   write('docs/notes.md', numberedLines(5));

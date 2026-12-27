@@ -754,12 +754,8 @@ function resetCommand(parsed) {
   return existed ? `removed ${filePath}\n` : `nothing to reset (${filePath} does not exist)\n`;
 }
 
-// git diff must not rewrite the index of files that only got a new time: that takes index.lock, which would make another
-// session's commit fail. GIT_OPTIONAL_LOCKS does not cover git diff. --numstat leaves such files out either way.
-const NO_INDEX_REFRESH = ['-c', 'diff.autoRefreshIndex=false'];
-
-function runGit(workingDir, args, input = undefined) {
-  const result = spawnSync('git', [...NO_INDEX_REFRESH, ...args], { cwd: workingDir, encoding: 'utf8', timeout: GIT_TIMEOUT_MS, maxBuffer: GIT_MAX_BUFFER_BYTES, input });
+function runGit(workingDir, args, { input = undefined, env = process.env } = {}) {
+  const result = spawnSync('git', args, { cwd: workingDir, encoding: 'utf8', timeout: GIT_TIMEOUT_MS, maxBuffer: GIT_MAX_BUFFER_BYTES, input, env });
   if (result.error) throw new FailedError(gitErrorReason(result.error));
   if (result.status !== 0) throw new FailedError(`git ${args[0]} failed: ${result.stderr.trim().split('\n')[0]}`);
   return result.stdout;
@@ -848,27 +844,58 @@ function untrackedChange(top, name) {
 }
 
 function emptyTreeSha(top) {
-  return runGit(top, ['hash-object', '-t', 'tree', '--stdin'], '').trim();
+  return runGit(top, ['hash-object', '-t', 'tree', '--stdin'], { input: '' }).trim();
 }
 
 function hasHead(top) {
   return spawnSync('git', ['rev-parse', '--verify', '--quiet', 'HEAD'], { cwd: top, timeout: GIT_TIMEOUT_MS, stdio: 'ignore' }).status === 0;
 }
 
+// Runs readChanges with the environment for a git diff of the working tree. Such a diff rewrites the index when a file only
+// got a new time, and index.lock would make another session's commit fail, so it works on a copy (GIT_OPTIONAL_LOCKS does
+// not cover git diff, and without diff.autoRefreshIndex a binary file with a new time is listed as changed). The copy
+// keeps the index's time, rounded down: git compares the content of files that are not older than the index.
+function withIndexCopy(top, readChanges) {
+  const indexPath = path.resolve(top, runGit(top, ['rev-parse', '--git-path', 'index']).trimEnd());
+  let folder = null;
+  try {
+    folder = fs.mkdtempSync(path.join(os.tmpdir(), 'agents-index-'));
+    const copy = path.join(folder, 'index');
+    const stat = fs.statSync(indexPath, { throwIfNoEntry: false }); // none before the first git add
+    if (stat) {
+      fs.copyFileSync(indexPath, copy);
+      const seconds = Math.floor(stat.mtimeMs / 1000);
+      fs.utimesSync(copy, seconds, seconds);
+    }
+    return readChanges({ ...process.env, GIT_INDEX_FILE: copy });
+  } catch (error) {
+    if (error instanceof FailedError) throw error;
+    throw new FailedError(`cannot copy the git index (${error.code ?? String(error.message).split('\n')[0]})`);
+  } finally {
+    try {
+      if (folder) fs.rmSync(folder, { recursive: true, force: true, maxRetries: RESET_REMOVE_RETRIES, retryDelay: LOCK_RETRY_DELAY_MS });
+    } catch {
+      // a copy left in the temp folder harms nothing
+    }
+  }
+}
+
 // The tracked files' changes against HEAD, or against the empty tree in a repository with no commit yet. HEAD is tried
 // first and the no-commit case is looked up only when that fails, so the usual run spends no extra git call on it.
-function trackedChangesAgainstHead(top) {
+function trackedChangesAgainstHead(top, env) {
   const args = ['diff', '--numstat', '-z', '-M', 'HEAD', '--'];
-  const result = spawnSync('git', [...NO_INDEX_REFRESH, ...args], { cwd: top, encoding: 'utf8', timeout: GIT_TIMEOUT_MS, maxBuffer: GIT_MAX_BUFFER_BYTES });
+  const result = spawnSync('git', args, { cwd: top, encoding: 'utf8', timeout: GIT_TIMEOUT_MS, maxBuffer: GIT_MAX_BUFFER_BYTES, env });
   if (!result.error && result.status === 0) return parseNumstat(result.stdout);
-  if (hasHead(top)) return parseNumstat(runGit(top, args));
-  return parseNumstat(runGit(top, ['diff', '--numstat', '-z', '-M', emptyTreeSha(top), '--']));
+  if (hasHead(top)) return parseNumstat(runGit(top, args, { env }));
+  return parseNumstat(runGit(top, ['diff', '--numstat', '-z', '-M', emptyTreeSha(top), '--'], { env }));
 }
 
 // The working tree (staged, unstaged and untracked files that are not ignored) against a ref; without a ref, against
 // HEAD, or against the empty tree in a repository with no commit yet.
 function workingTreeChanges(top, ref) {
-  const tracked = ref ? parseNumstat(runGit(top, ['diff', '--numstat', '-z', '-M', ref, '--'])) : trackedChangesAgainstHead(top);
+  const tracked = withIndexCopy(top, (env) => (ref
+    ? parseNumstat(runGit(top, ['diff', '--numstat', '-z', '-M', ref, '--'], { env }))
+    : trackedChangesAgainstHead(top, env)));
   const untracked = runGit(top, ['ls-files', '--others', '--exclude-standard', '-z']).split('\0').filter(Boolean);
   return [...tracked, ...untracked.map((name) => untrackedChange(top, name))];
 }
