@@ -857,6 +857,22 @@ test("a project in a subfolder leaves the local mode of the top-level project al
   });
 });
 
+test("check does not call a local-mode project misplaced when git gives no answer", () => {
+  withTempDir((dir) => {
+    const root = makeGitRepo(path.join(dir, "main"));
+    assert.equal(run(root, "init", "--root", root, "--git", "local").code, 0);
+    fs.renameSync(path.join(root, ".git"), path.join(root, "git-away"));
+    const checked = run(root, "check", "--root", root);
+    assert.equal(checked.code, 1, checked.out);
+    assert.match(checked.out, /git mode local, but git gave no answer for the project root/);
+    // Neither mode is offered as the way out: tracked would make the private records visible once git answers again.
+    assert.doesNotMatch(checked.out, /top-level|git-mode (?:tracked|ignored)/);
+    fs.renameSync(path.join(root, "git-away"), path.join(root, ".git"));
+    assert.equal(run(root, "check", "--root", root).code, 0);
+    assert.ok(isIgnored(root));
+  });
+});
+
 test("git-mode tracked repairs a worktree whose config says tracked while the shared exclude hides it", () => {
   withTempDir((dir) => {
     const main = makeGitRepo(path.join(dir, "main"));

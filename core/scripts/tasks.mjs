@@ -2136,7 +2136,14 @@ function gitModeProblems(root, mode) {
   const inExclude = hasMarkedBlock(exclude);
   if (mode === "tracked" && (inGitignore || inExclude)) return ["git mode tracked, but a tasks.mjs ignore line is present (run git-mode tracked)"];
   if (mode === "ignored" && (!inGitignore || inExclude)) return ["git mode ignored, but .gitignore does not hold the tasks.mjs line alone (run git-mode ignored)"];
-  if (mode === "local" && !exclude) return ["git mode local, but the project root is not the git top-level folder (run git-mode tracked or ignored)"];
+  if (mode === "local" && !exclude) {
+    // Another mode is offered only when git places the root below its top level: git may also just give no answer (not
+    // installed, a folder of another owner), and switching to tracked then would let git see the private records later.
+    const isBelowTopLevel = Boolean(runGit(root, ["rev-parse", "--show-prefix"]));
+    return [isBelowTopLevel
+      ? "git mode local, but the project root is not the git top-level folder (run git-mode tracked or ignored)"
+      : "git mode local, but git gave no answer for the project root (run git status there to see why)"];
+  }
   if (mode === "local" && (!inExclude || inGitignore)) return ["git mode local, but .git/info/exclude does not hold the tasks.mjs line alone (run git-mode local)"];
   return [];
 }
