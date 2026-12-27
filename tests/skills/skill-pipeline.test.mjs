@@ -679,4 +679,16 @@ syncBuiltinESMExports();
     const lines = fs.readFileSync(outFile, 'utf8').trim().split('\n').map(line => line.replace(/ err=.*/, ''));
     assert.deepEqual(lines, ['a [1] rc=0', 'kill me rc=missing', 'a [1] rc=missing', 'after rc=missing', 'DONE 1/4 green']);
   });
+
+  // The script reads the outfile back: /dev/stdout would wait for its own output for ever.
+  test('par_run.sh exits 2 before any test runs when the outfile is no regular file', { skip: noBash() }, () => {
+    const worktree = path.join(testDir, 'par-outfile');
+    fs.mkdirSync(worktree);
+    for (const outFile of ['/dev/stdout', '/dev/null', worktree, path.join(worktree, 'none', 'out.txt')]) {
+      const result = runParRun(worktree, outFile, 'echo {} > hit.txt', ['key']);
+      assert.equal(result.code, 2, `${outFile}: ${result.output}`);
+      assert.match(result.output, /<outfile> must be a regular file/, outFile);
+      assert.ok(!fs.existsSync(path.join(worktree, 'hit.txt')), `${outFile}: a test ran`);
+    }
+  });
 });
