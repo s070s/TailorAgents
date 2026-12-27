@@ -116,6 +116,8 @@ After `git pull`, run the same install command again. It is safe over an existin
 
 Codex only: where winget gives Codex no `codex` command (no Developer Mode, so no symbolic link), the installer puts a `codex.exe` hard link beside the program. Run the install again after each `winget upgrade OpenAI.Codex` to renew it.
 
+Codex only: hooks that are new or changed do not run until you approve them, and Codex says nothing about it. When the installer prints `not trusted yet: the guard hooks ...` or `not confirmed: Codex trust of the guard hooks ...`, start `codex`, run `/hooks` and approve them again; until then commands and edits run without the changed guard. A later install that changes nothing does not print it again: if you are not sure that you approved them, look at `/hooks`, which lists the hooks that are new or changed.
+
 ## 4. Remove
 
 ### Parts
@@ -288,7 +290,7 @@ Copies the live native config (Claude `settings.json`, `plugins.json`; OpenCode 
 
 - **Open a new terminal window** after an install that added programs: the new commands (`claude`, `copilot`, `opencode`, `codex`, `gh`) are not found in the one that ran `install.ps1`.
 - **Sign in**: Claude Code (`claude`, then `/login`), Copilot CLI (`copilot`, then `/login`; needs a Copilot plan), Codex CLI (ChatGPT sign-in), and an OpenCode model provider (then choose the model).
-- **Codex**: start `codex`, run `/hooks` once and approve the installed hooks; until then no guard runs. Codex's Windows sandbox may ask for a one-time set-up (a Windows prompt) the first time it writes a file.
+- **Codex**: start `codex`, run `/hooks` and approve the installed hooks after the first install, and again after every install that prints `not trusted yet` or `not confirmed` for the guard hooks (section 3); until then the new or changed guards do not run. Codex's Windows sandbox may ask for a one-time set-up (a Windows prompt) the first time it writes a file.
 - **GitHub**: `gh auth login`, then `gh auth setup-git`, so `git push` uses that login.
 - **Git name and e-mail**, if the installer lists them: `git config --global user.name "Your Name"` and `git config --global user.email "you@example.com"` (section 1).
 - **Restart** each client after its install.
@@ -311,4 +313,4 @@ Copies the live native config (Claude `settings.json`, `plugins.json`; OpenCode 
 | `heavy.mjs` exits 75 | No free heavy-job slot in time: wait for the other build or test run to finish |
 | The agent says a guard refused a command | The guard hooks block risky commands; the message names the allowed alternative |
 | `sync.ps1` stops: repo file changed | Its `differs:` lines name the keys. Note this PC's own changes of them, run `install.ps1` (it puts the repo's values back), set yours again and sync; or `sync.ps1 -Force`, which drops the repo's changes |
-| Codex: no guard runs | Run `/hooks` in `codex` once and approve |
+| Codex: no guard runs, or the installer prints `not trusted yet` or `not confirmed` | Run `/hooks` in `codex` and approve the hooks listed as new or changed; needed again after every install that changes them |
