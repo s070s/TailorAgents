@@ -860,7 +860,8 @@ $script:PathCommandNames = $null
 # folder scan takes well under a second. $env:AGENTS_OPTIONAL_TOOL_PATH (a ';' list of folders) replaces PATH, so a test
 # decides exactly which tools are present.
 function Get-PathCommandName {
-    if ($script:PathCommandNames) { return $script:PathCommandNames }
+    # the comma keeps the set a set: unrolled, it would compare with letter case, and a single name would be a plain text
+    if ($script:PathCommandNames) { return , $script:PathCommandNames }
     $names = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
     $pathText = if ($env:AGENTS_OPTIONAL_TOOL_PATH) { $env:AGENTS_OPTIONAL_TOOL_PATH } else { $env:PATH }
     $extensions = @("$env:PATHEXT" -split ';' | Where-Object { $_ })
@@ -874,7 +875,7 @@ function Get-PathCommandName {
         catch { continue }
     }
     $script:PathCommandNames = $names
-    return $names
+    return , $names
 }
 
 # The ids the installer treats as chosen: the chosen names with groups expanded and what the tools need.

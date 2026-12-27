@@ -543,6 +543,27 @@ test('the machine rules list optional tools that are on PATH but not chosen, and
   assert.doesNotMatch(result.output, /is not installed: ask me/);
 });
 
+test('the machine rules find an optional tool whatever the letter case of its file name, and only by its whole name', { skip: noPwsh }, () => {
+  const presentIn = (name, files) => {
+    const layout = newHome(scratchRoot, name);
+    // a folder of its own: the fake-bin folder also holds the fake client programs
+    const folder = path.join(layout.home, 'tools-on-path');
+    fs.mkdirSync(folder);
+    for (const file of files) fs.writeFileSync(path.join(folder, file), '@echo off\r\n');
+    const inventory = { groups: [], tools: [{ id: 'just', tier: 'optional', kind: 'winget' }] };
+    const result = runCommon(layout, [
+      `$Inventory = ConvertFrom-Json ${quotePwsh(JSON.stringify(inventory))} -AsHashtable`,
+      // twice: the second call reads the names kept from the first
+      'foreach ($call in 1, 2) { "present$call=$(@(Get-PresentOptionalTool $Inventory @()) -join \',\')." }',
+    ], { AGENTS_OPTIONAL_TOOL_PATH: folder });
+    assert.equal(result.status, 0, result.output);
+    return result.output.split(/\r?\n/).filter(line => line.startsWith('present'));
+  };
+  assert.deepEqual(presentIn('path-capitals', ['JUST.cmd', 'other.cmd']), ['present1=just.', 'present2=just.']);
+  assert.deepEqual(presentIn('path-one-name', ['myjust.cmd']), ['present1=.', 'present2=.'], 'a longer name is another program');
+  assert.deepEqual(presentIn('path-no-name', []), ['present1=.', 'present2=.']);
+});
+
 // A tool of a chosen group (or one a chosen tool needs) is chosen, not "already on this PC but not chosen".
 test('the machine rules do not list the members of a chosen group or the tools they need as not chosen', { skip: noPwsh }, () => {
   const layout = newHome(scratchRoot, 'machine-group');
