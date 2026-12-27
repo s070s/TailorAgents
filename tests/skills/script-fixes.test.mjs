@@ -419,6 +419,22 @@ for (const root of ${JSON.stringify(roots)}) console.log('refusal ' + refusal(ro
     assert.match(joined.output, /follows on the same line/);
   });
 
+  test('edit-keep-eol.mjs says when a text given with a closing newline also stands where no newline follows', () => {
+    const original = 'x = oldName + 1;\r\ny = oldName\r\nz = oldName(2)\r\n';
+    for (const extra of [[], ['--all']]) {
+      const partly = runEditFromFiles('eol-files-partly', original, 'oldName\n', 'newName\n', extra);
+      assert.equal(partly.code, 0, partly.output);
+      assert.equal(partly.text, original.replace('oldName\r\n', 'newName\r\n'));
+      assert.match(partly.output, /also stands 2 time\(s\) where no newline follows, not changed/);
+    }
+    const whole = runEditFromFiles('eol-files-whole', 'a\nb\na\n', 'a\n', 'c\n', ['--all']);
+    assert.equal(whole.text, 'c\nb\nc\n');
+    assert.doesNotMatch(whole.output, /not changed/);
+    const exact = runEditFromFiles('eol-files-partly-exact', original, 'oldName\n', 'newName\n', ['--keep-final-newline']);
+    assert.equal(exact.code, 0, exact.output);
+    assert.doesNotMatch(exact.output, /not changed/);
+  });
+
   test('edit-keep-eol.mjs refuses a --replace-file that alone ends with a newline, unless --keep-final-newline is given', () => {
     const refused = runEditFromFiles('eol-files-split', EDIT_ORIGINAL, 'hello', 'bye\n');
     assert.equal(refused.code, 1, refused.output);

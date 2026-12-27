@@ -27,8 +27,9 @@ there a system Chrome. Write the profile and continue.
   `node "{{agents:skills-dir}}/windows-dev-env/scripts/edit-keep-eol.mjs" --file <f> --find "<text>" --replace "<text>" [--all]`.
   Non-ASCII text (Greek): write the texts to UTF-8 files with the file-write tool and pass `--find-file`/`--replace-file` —
   the console code page can mangle it on the command line, and a mangled find just reports "not found". A closing
-  newline in both files or in neither: for a text inside a line it is left off, and the output says so. The script
-  refuses mixed-ending and non-UTF-8 files. Verify with the full `git diff` (not `--stat`): only the intended lines.
+  newline in both files or in neither: when the text stands only inside lines it is left off, and the output says so,
+  or how many places inside lines it did not change. The script refuses mixed-ending and non-UTF-8 files. Verify with
+  the full `git diff` (not `--stat`): only the intended lines.
 - **Slow tests/builds:** antivirus scans `%TEMP%`, `<temp>` included. When the profile names an AV-excluded work
   folder, set `TEMP` and `TMP` to a run folder inside it for test/build/editor runs and delete it afterwards. Test
   browsers are the exception: their `TEMP`/`TMP` is always `<temp>/browser-profiles` (Git Bash

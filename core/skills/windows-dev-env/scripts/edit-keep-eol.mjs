@@ -6,7 +6,8 @@
 // put it in --find-file/--replace-file (UTF-8, written with the file-write tool) instead of the command line,
 // where the shell's code page can mangle it. A BOM in those two files is dropped. Tools often end a file with a newline
 // that is not meant: when the find text is not in the file as given, both texts are tried without their closing
-// newline, and a replace file that ends with a newline the find text does not end with is refused.
+// newline; when it is, the output counts the places without a newline after the text, which stay as they are. A replace
+// file that ends with a newline the find text does not end with is refused.
 // --keep-final-newline takes both files exactly as they are.
 import { readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
@@ -62,6 +63,10 @@ if (!options["keep-final-newline"]) {
   if (options["replace-file"] && occurrences && replace.endsWith("\n") && !find.endsWith("\n")) {
     console.error("the replace file ends with a newline, the find text does not, so the line would be broken in two: end both or neither with one, or add --keep-final-newline when the break is meant");
     process.exit(1);
+  }
+  if (options["find-file"] && occurrences && find.endsWith("\n") && replace.endsWith("\n")) {
+    const others = countOf(withoutFinalNewline(find)) - occurrences;
+    if (others > 0) note = `; the text also stands ${others} time(s) where no newline follows, not changed: end neither file with a newline to change those too`;
   }
   if (options["find-file"] && find.endsWith("\n") && replace && !replace.endsWith("\n")) note = "; the newline at the end of the find text is replaced too, so the next line now follows on the same line";
 }
