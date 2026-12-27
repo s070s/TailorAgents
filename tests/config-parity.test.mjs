@@ -83,7 +83,7 @@ test('the agent role descriptions in Codex config.toml equal the OpenCode and Co
 });
 
 // Copilot gives a custom agent that runs as a subagent no repository instruction file unless its frontmatter asks for them
-// (docs/CLIENT-FACTS.md, Copilot "Agent file frontmatter")
+// (docs/CLIENT-FACTS.md, Copilot "Project instructions in a subagent")
 test('Copilot\'s implementer and reviewer get the project\'s AGENTS.md as subagents, the searcher does not', () => {
   const includesInstructions = name => readFrontmatter(path.join(copilot.treeDir, 'agents', `${name}.agent.md`))['include-custom-instructions'];
   assert.equal(includesInstructions('implementer'), 'true');
