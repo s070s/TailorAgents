@@ -2819,5 +2819,19 @@
   { "tool": "Bash", "command": "for i in v{1..20}; do for j in x{1..20}; do curl -sI \"https://$i.$j.example.com\"; done; done", "expect": 0 },
   { "tool": "Bash", "command": "for i in v{1..20}; do for j in x{1..20} .env; do f=\"$i/$j\"; cat \"$f\"; done; done", "expect": 2, "reason": "never read secrets from the shell" },
   { "tool": "Bash", "command": "for i in v{1..20}; do for j in x{1..20}; do f=\"$i/$j/.env\"; cat \"$f\"; done; done", "expect": 2, "reason": "never read secrets from the shell" },
-  { "tool": "Bash", "command": "for i in v{1..20}; do for j in x{1..20} ~/@@CONFIG_REL@@/hooks; do f=\"$j/$i\"; cp a.js \"$f\"; done; done", "expect": 2, "reason": "is an installed guard" }
+  { "tool": "Bash", "command": "for i in v{1..20}; do for j in x{1..20} ~/@@CONFIG_REL@@/hooks; do f=\"$j/$i\"; cp a.js \"$f\"; done; done", "expect": 2, "reason": "is an installed guard" },
+  { "tool": "Bash", "command": "rg --files core | xargs cat", "expect": 0 },
+  { "tool": "Bash", "command": "cat $(rg --files core/policy)", "expect": 0 },
+  { "tool": "Bash", "command": "git ls-files | xargs cat", "expect": 0 },
+  { "tool": "Bash", "command": "git ls-files core | head -5", "expect": 0 },
+  { "tool": "Bash", "command": "for f in $(git ls-files core/policy); do cat \"$f\"; done", "expect": 0 },
+  { "tool": "Bash", "command": "git ls-files | while read -r f; do echo \"$f\"; done", "expect": 0 },
+  { "tool": "Bash", "command": "n=$(rg --files core | rg -c ''); echo \"$n\"", "expect": 0 },
+  { "tool": "Bash", "command": "ls -A | sort", "expect": 0 },
+  { "tool": "Bash", "command": "n=$(rg -c foo src/a.js)", "expect": 0 },
+  { "tool": "PowerShell", "command": "gc (git ls-files core/policy)", "expect": 0 },
+  { "tool": "PowerShell", "command": "git ls-files | % { \"- $_\" }", "expect": 0 },
+  { "tool": "PowerShell", "command": "[IO.Directory]::GetFiles('core') | % { gc $_ }", "expect": 0 },
+  { "tool": "PowerShell", "command": "gci core\\* | % { $_.Name }", "expect": 0 },
+  { "tool": "PowerShell", "command": "foreach ($d in gci -Directory) { $d.Name }", "expect": 0 }
 ]

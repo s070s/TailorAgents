@@ -383,6 +383,57 @@ describeEachClient(BASH_CLIENTS, target => {
     checkResult(runHook('cd ../keys && diff <(echo a) <(echo b) | rg BEGIN .', inSrc), 2, REFUSAL);
   });
 
+  // The names a listing prints are read by the command that takes them as files, as if they stood in its words
+  // (R4-G1PB3-02): the hook lists them and refuses the read when a secret file is among them
+  test('the names rg --files, git ls-files, fd or GetFiles list are refused when a reader gets a secret file from them', () => {
+    const root = path.join(makeScratchTemp('pre-bash-listed-names'), 'repo');
+    for (const [file, text] of Object.entries({ 'keys/server.key': 'fake\n', '.env': 'FAKE=1\n', 'src/app.ts': 'export {};\n', 'notes.md': 'n\n' })) {
+      fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+      fs.writeFileSync(path.join(root, file), text);
+    }
+    for (const args of [['init', '-q'], ['add', '-f', 'keys', 'src', 'notes.md']]) {
+      assert.equal(spawnSync('git', args, { cwd: root, encoding: 'utf8', timeout: 20000 }).status, 0);
+    }
+    const options = { cwd: root.replace(/\\/g, '/') };
+    const LISTED = 'server.key is a secret file this command would read';
+    const REFUSAL = 'never read secrets from the shell';
+    for (const command of ['rg --files keys | xargs cat', "rg --files -g '*.key' | xargs cat", 'cat $(rg --files keys)', 'cat "$(rg --files keys)"',
+      'rg --files -0 keys | xargs -0 cat', "rg --files keys | xargs -I{} sh -c 'cat {}'", 'cat $(ls keys/*)', 'git ls-files | xargs cat',
+      'git ls-files -z | xargs -0 cat', 'git -C keys ls-files | xargs cat', 'git ls-files | sort | grep -i key | xargs cat',
+      'git status --short | cut -c4- | xargs cat', 'git ls-files | while IFS= read -r f; do echo "$f"; cat "$f"; done',
+      'while read -r f; do cat "$f"; done < <(git ls-files)', 'for f in $(git ls-files); do cat "$f"; done', 'files=$(git ls-files); cat $files',
+      'files=($(git ls-files)); cat "${files[@]}"', 'mapfile -t files < <(git ls-files); cat "${files[@]}"', 'xargs cat < <(git ls-files)']) {
+      checkResult(runHook(command, options), 2, LISTED);
+    }
+    checkResult(runHook('rg --files --hidden --no-ignore | xargs head -n 3', options), 2, REFUSAL);
+    checkResult(runHook('git ls-files -o | xargs cat', options), 2, '.env is a secret file this command would read');
+    for (const command of ['gc (rg --files keys)', 'gc @(git ls-files)', 'rg --files keys | Get-Content', "[IO.Directory]::GetFiles('keys') | % { gc $_ }",
+      "foreach ($f in [IO.Directory]::EnumerateFiles('keys')) { gc $f }", "$x = [IO.Directory]::GetFiles('keys'); gc $x", 'gci keys\\* | gc',
+      'gci keys\\* | % { gc $_.FullName }', 'git ls-files | % { gc $_ }', 'git ls-files | % { [IO.File]::ReadAllText($_) }',
+      "git ls-files | ? { $_ -match 'key' } | ForEach-Object { Get-Content $_ }", '$x = git ls-files; $x | % { gc $_ }', 'foreach ($f in (git ls-files)) { gc $f }']) {
+      checkResult(runHook(command, { ...options, tool: 'PowerShell' }), 2, LISTED);
+    }
+    // no secret file among the names, or the names are only shown, counted, tested or searched
+    for (const command of ['rg --files src | xargs cat', 'rg --files | head', "rg --files -g '*.pem'", 'rg --files keys | sort', 'cat $(git ls-files src)',
+      "git ls-files '*.ts' | xargs cat", "git ls-files | rg '\\.ts$' | xargs cat", "git ls-files | grep -v '^keys/' | xargs cat",
+      'for f in $(git ls-files); do [ -f "$f" ] && echo "$f"; done', 'files=$(git ls-files); echo "$files"', 'git ls-files | while read -r f; do echo "$f"; done',
+      'for f in $(git ls-files src); do cat "x/$f" "$f"; done', 'f=$(git ls-files src); cat < "$f"', 'git ls-files | xargs ls -l', 'git add $(git ls-files -m)', 'rg --files nosuch | xargs cat']) {
+      checkResult(runHook(command, options), 0);
+    }
+    for (const command of ['git ls-files src | gc', "git ls-files | ? { $_ -like '*.ts' } | % { gc $_ }", 'git ls-files | % { "- $_" }',
+      "[IO.Directory]::GetFiles('src') | % { gc $_ }", "[IO.Directory]::GetFiles('keys').Count", 'gci keys\\* | % { $_.Name }', '(git ls-files).Count']) {
+      checkResult(runHook(command, { ...options, tool: 'PowerShell' }), 0);
+    }
+    // fd need not be on the PC: a stand-in prints what fd . keys prints
+    if (process.platform === 'win32') return;
+    const programs = makeScratchTemp('pre-bash-listed-names-fd');
+    fs.writeFileSync(path.join(programs, 'fd'), '#!/bin/sh\necho "$2/server.key"\n', { mode: 0o755 });
+    const withFd = { ...options, env: { PATH: `${programs}${path.delimiter}${process.env.PATH}` } };
+    checkResult(runHook('fd . keys | xargs cat', withFd), 2, LISTED);
+    checkResult(runHook('cat $(fd . keys)', withFd), 2, LISTED);
+    checkResult(runHook('fd . keys | sort', withFd), 0);
+  });
+
   // The refusals name rg, fd and tokei: on a PC without them the hint says how to install them and what to use meanwhile
   // (Z6-05, G4G5-10)
   test('a refusal that names a missing tool says how to install it and what to use meanwhile', () => {
