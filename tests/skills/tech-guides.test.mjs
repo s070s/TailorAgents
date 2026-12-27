@@ -232,7 +232,8 @@ describeEachClient(ALL_CLIENTS, target => {
   test('tech-guides: security.md asks for the check of the final path, and says from which .NET version XML classes are safe by default', () => {
     const lines = readGuide(path.join('cross-cutting', 'security.md')).split('\n');
     const traversal = lines.find(line => line.startsWith('- Path traversal:'));
-    assert.match(traversal, /resolve the final path \(links included\) and refuse it unless it lies inside the base folder/);
+    assert.match(traversal, /resolve the final path \(links included\) and refuse it unless it lies inside the base folder[^\n]*Path_Traversal_Prevention_Cheat_Sheet/);
+    assert.match(lines.find(line => line.startsWith('- Stored files:')), /generate storage names yourself/);
     const xml = lines.find(line => line.includes('.NET XML classes'));
     assert.match(xml, /4\.5\.2/);
     assert.match(xml, /prohibit DTDs/);
