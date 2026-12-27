@@ -79,7 +79,7 @@ The OpenCode facts are kept in one place, `docs/OPENCODE-FACTS.md` (sections 0-1
 - No Stop hook, SessionEnd, permission modes, project memory folder: use the follow-up message after `session.execution.succeeded`, plugin cleanup, the `plan` agent and `--auto` (OPENCODE-FACTS §8 (Not found)).
 - Plugins run inside `opencode-cli.exe`; a plugin that starts `node` needs `node` on PATH (OPENCODE-FACTS §5 (Plugins run inside)).
 - Only `read {path}` is recorded of the read tools; the input names of `glob`, `grep` and `list` are not: the guards plugin hands their input to `pre-read.js` as it is, which checks every text field (a `grep` `pattern` as text). Probe the names before relying on one field.
-- The desktop app and background service keep the old config until restarted; `opencode service stop` ends the service (OPENCODE-FACTS §0 (Background server); OPENCODE-FACTS §1 (Read at start)).
+- In 2.0.29 the desktop app and background service keep the old config until restarted; 2.3.0 reads a changed config again (read in its published source, not run); `opencode service stop` ends the service (OPENCODE-FACTS §0 (Background server); OPENCODE-FACTS §1 (Read at start)).
 
 ## GitHub Copilot CLI
 
