@@ -1,5 +1,5 @@
 // Checks git-history-ops' split-staged.mjs on throwaway repos in the scratch folder (never this repo): plan and commit by
-// hunk (text, non-ASCII name, binary), its refusals, and the plain-git recipes of SKILL.md (trial merge with
+// hunk (text, non-ASCII name, binary; in a folder with such a name; with the user's own diff settings), its refusals, and the plain-git recipes of SKILL.md (trial merge with
 // merge-tree, merging an unrelated repo under a subfolder) with the backup branch left in place.
 // It runs against the scratch render of every client (tests/support/rendered-clients.mjs).
 import { test, before, after } from 'node:test';
@@ -42,13 +42,17 @@ describeEachClient(ALL_CLIENTS, target => {
     return run(process.execPath, [SCRIPT, ...args], cwd);
   }
 
+  function initRepo(folder) {
+    git(folder, 'init', '-q', '-b', 'main');
+    git(folder, 'config', 'user.name', 'Test');
+    git(folder, 'config', 'user.email', 'test@example.com');
+    git(folder, 'config', 'core.autocrlf', 'false');
+  }
+
   function makeRepo(name) {
     const repo = path.join(testDir, `${name}-${crypto.randomBytes(3).toString('hex')}`);
     fs.mkdirSync(repo, { recursive: true });
-    git(repo, 'init', '-q', '-b', 'main');
-    git(repo, 'config', 'user.name', 'Test');
-    git(repo, 'config', 'user.email', 'test@example.com');
-    git(repo, 'config', 'core.autocrlf', 'false');
+    initRepo(repo);
     return repo;
   }
 
@@ -133,6 +137,61 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.equal(fs.readFileSync(path.join(repo, 'app.txt'), 'utf8'), appText);
     assert.equal(git(repo, 'diff', '--cached', '--binary'), stagedBefore, 'the whole change is staged again');
     assert.doesNotMatch(SKILL_TEXT, /reset --hard/);
+  });
+
+  test('in a folder with a non-ASCII name the plan is stored inside .git, and a merge in progress in a linked worktree is seen', () => {
+    const parent = path.join(testDir, `accent-${crypto.randomBytes(3).toString('hex')}`);
+    const repo = path.join(parent, 'josé');
+    fs.mkdirSync(repo, { recursive: true });
+    initRepo(repo);
+    write(repo, 'a.txt', 'a\n');
+    commitAll(repo, 'start');
+    git(repo, 'branch', 'feature');
+    const worktree = `${parent}-worktree`;
+    git(repo, 'worktree', 'add', '-q', worktree, 'feature');
+    write(repo, 'a.txt', 'a\nb\n');
+    git(repo, 'add', 'a.txt');
+    assert.equal(split(repo, 'plan').status, 0);
+    assert.deepEqual(fs.readdirSync(parent), ['josé'], 'no second folder beside the repo');
+    assert.ok(fs.existsSync(path.join(repo, '.git', 'git-history-ops', 'state.json')));
+    assert.equal(split(repo, 'commit', '--ids', '1', '--message', 'second line').status, 0);
+
+    write(worktree, 'side.txt', 'side\n');
+    commitAll(worktree, 'side');
+    git(worktree, 'merge', '-q', '--no-commit', '--no-ff', 'main');
+    const refused = split(worktree, 'plan');
+    assert.equal(refused.status, 1, refused.stdout);
+    assert.match(refused.stderr, /a MERGE_HEAD is in progress/);
+  });
+
+  test('the user\'s own diff settings change neither the listed names nor the patches', () => {
+    const settings = {
+      'diff.noprefix': 'true', 'diff.mnemonicPrefix': 'true', 'diff.context': '0', 'diff.submodule': 'log',
+      'diff.ignoreSubmodules': 'all', 'diff.upper.textconv': 'tr a-z A-Z <',
+    };
+    const repo = makeRepo('settings');
+    for (const [name, value] of Object.entries(settings)) git(repo, 'config', name, value);
+    write(repo, '.gitattributes', '*.doc diff=upper\n');
+    write(repo, 'app.txt', numberedLines());
+    fs.writeFileSync(path.join(repo, 'f.doc'), Buffer.from([0, 97, 98, 10]));
+    commitAll(repo, 'start');
+    const start = git(repo, 'rev-parse', 'HEAD');
+    write(repo, 'app.txt', numberedLines().replace('line 20\n', 'line twenty\n'));
+    fs.writeFileSync(path.join(repo, 'f.doc'), Buffer.from([0, 97, 99, 10]));
+    git(repo, 'add', '-A');
+    git(repo, 'update-index', '--add', '--cacheinfo', `160000,${start},module`);
+    const plannedTree = git(repo, 'write-tree');
+
+    const planned = split(repo, 'plan');
+    assert.equal(planned.status, 0, planned.stderr);
+    const names = planned.stdout.split('\n').filter(line => /^\d+\t/.test(line)).map(line => line.split('  ')[0]);
+    assert.deepEqual(names, ['1\tapp.txt', '2\tf.doc', '3\tmodule']);
+    const first = split(repo, 'commit', '--ids', '1', '--message', 'text');
+    assert.equal(first.status, 0, first.stderr);
+    assert.equal(git(repo, 'diff-tree', '-r', '--name-only', start, 'HEAD'), 'app.txt', 'only the chosen file is committed');
+    const rest = split(repo, 'commit', '--ids', '2-3', '--message', 'document and module');
+    assert.equal(rest.status, 0, rest.stderr);
+    assert.equal(git(repo, 'rev-parse', 'HEAD^{tree}'), plannedTree);
   });
 
   test('run from a subfolder, commit takes only the chosen file and leaves the other for later', () => {

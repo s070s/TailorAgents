@@ -92,29 +92,35 @@ function parseIds(text, count) {
   return [...ids];
 }
 
+// The path a git rev-parse call prints, as a path the file system knows (git prints UTF-8).
+function gitPath(cwd, ...args) {
+  return path.resolve(cwd, readableName(gitOrFail(cwd, ['rev-parse', ...args]).replace(/\r?\n$/, '')));
+}
+
 // git diff --cached covers the whole repo, git apply only the folder it runs in: every git call runs at the top.
 function workTreeTop(cwd) {
-  return path.resolve(readableName(gitOrFail(cwd, ['rev-parse', '--show-toplevel']).replace(/\r?\n$/, '')));
+  return gitPath(cwd, '--show-toplevel');
 }
 
 function stateFolder(cwd) {
-  const gitDir = gitOrFail(cwd, ['rev-parse', '--absolute-git-dir']).trim();
-  return path.join(gitDir, STATE_FOLDER);
+  return path.join(gitPath(cwd, '--absolute-git-dir'), STATE_FOLDER);
 }
 
 function refuseUnsafeRepoState(cwd) {
   const inside = git(cwd, ['rev-parse', '--is-inside-work-tree']);
   if (inside.status !== 0 || inside.out.trim() !== 'true') fail('not inside a git work tree');
   for (const marker of ['MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD', 'rebase-merge', 'rebase-apply']) {
-    const markerPath = gitOrFail(cwd, ['rev-parse', '--git-path', marker]).trim();
-    if (fs.existsSync(path.resolve(cwd, markerPath))) fail(`a ${marker} is in progress: finish or abort it first`);
+    if (fs.existsSync(gitPath(cwd, '--git-path', marker))) fail(`a ${marker} is in progress: finish or abort it first`);
   }
   if (git(cwd, ['rev-parse', '--verify', '-q', 'HEAD']).status !== 0) fail('the repo has no commit yet');
   if (git(cwd, ['symbolic-ref', '-q', 'HEAD']).status !== 0) fail('HEAD is detached: check out a branch first');
 }
 
+// Every option the user's git config or attributes could set otherwise is fixed here: git apply must be able to read
+// the patch, and no staged file may be missing from it.
 function stagedPatch(cwd) {
-  return gitOrFail(cwd, ['diff', '--cached', '--binary', '--no-color', '--no-ext-diff', '--no-renames']);
+  return gitOrFail(cwd, ['diff', '--cached', '--binary', '--no-color', '--no-ext-diff', '--no-textconv', '--no-renames',
+    '--no-relative', '--src-prefix=a/', '--dst-prefix=b/', '--unified=3', '--submodule=short', '--ignore-submodules=none']);
 }
 
 function makeBackupBranch(cwd) {
@@ -213,7 +219,7 @@ function plan(cwd) {
 
 // Stages the hunks and commits them. Whatever fails, the index file is put back, so the same call can be repeated.
 function stageAndCommit(cwd, folder, state, ids, message) {
-  const indexPath = path.resolve(cwd, readableName(gitOrFail(cwd, ['rev-parse', '--git-path', 'index']).replace(/\r?\n$/, '')));
+  const indexPath = gitPath(cwd, '--git-path', 'index');
   const indexBefore = fs.readFileSync(indexPath);
   try {
     if (state.phase === 'planned') {
