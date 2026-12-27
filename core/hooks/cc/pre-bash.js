@@ -7379,7 +7379,7 @@ function arrayItems(command, statement, openerLength, context) {
   const addWord = (token, skipped) => {
     const texts = candidateFields(token, context, 'posix');
     const items = changedTexts(texts, text => text.slice(skipped).replace(/^\[[^\]]*\]=/, ''));
-    lists.push(items.includes('') ? withOwnParts(items.filter(Boolean), ownParts(items)) : items);
+    lists.push(items !== TOO_MANY_CANDIDATES && items.includes('') ? withOwnParts(items.filter(Boolean), ownParts(items)) : items);
   };
   statement.forEach((token, index) => addWord(token, index === 0 ? openerLength : 0));
   for (let current = command; current.next && current.afterOperators.every(operator => operator === '\n'); current = current.next) {

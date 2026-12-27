@@ -891,6 +891,12 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.match(result.stderr, /too large to check/);
   });
 
+  test('an array item that may be one of more than 1024 words is read without an error', { skip: POWERSHELL && 'a bash array' }, () => {
+    const words = Array.from({ length: 1100 }, (_, index) => `w${index}`).join(' ');
+    const result = runHook(`for f in ${words}; do :; items=("$f"); done`);
+    assert.equal(result.status, 0, result.stderr);
+  });
+
   test('a large heredoc over the size cap is pointed to the edit tool', () => {
     const command = `cat > /tmp/${TEMP_NAME}/data.txt <<'EOF'\n${'line of data\n'.repeat(6000)}EOF`;
     assert.ok(command.length > 64 * 1024);
