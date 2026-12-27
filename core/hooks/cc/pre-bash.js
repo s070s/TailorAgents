@@ -7033,6 +7033,7 @@ function checkCandidateReadings(expanded, context, line, at) {
     if (SHELL_TEXT_PRODUCERS.has(name) || ASSIGNMENT.test(written[0])) return;
     stop(`a word stands for more than ${MAX_SAMPLED_TEXTS} texts to check`, 'use fewer literal values per call');
   }
+  const showsOnly = isMessage(command, start, context.dialect);
   const directories = [...context.pathDirectories, ...context.candidateDirectories];
   const numbers = new Set(lists.flatMap(texts => texts.flatMap((text, number) => {
     stopWhenOutOfTime();
@@ -7041,7 +7042,7 @@ function checkCandidateReadings(expanded, context, line, at) {
   const textOf = (texts, number) => (number < texts.length ? texts[number] : texts[0]);
   const isPassedOn = (texts, text) => !mayBeRefused(ownPart(texts, text), name, context, directories);
   numbers.forEach(number => {
-    context.passesNames = passesNames && lists.every(texts => isPassedOn(texts, textOf(texts, number)));
+    context.passesNames = showsOnly || (passesNames && lists.every(texts => isPassedOn(texts, textOf(texts, number))));
     const fileText = (texts, file) => (texts ? textOf(texts, number) : file);
     const words = command.words.flatMap(token => (token.candidates
       ? fieldsOfText(textOf(token.candidates, number), token, context.dialect).map(value => ({ ...token, value, refs: [], unresolved: false,
@@ -7050,6 +7051,17 @@ function checkCandidateReadings(expanded, context, line, at) {
       inputs: command.inputs.map((file, index) => fileText(inputs[index], file)), inputTokens: [] }, written[start], context);
   });
   context.passesNames = false;
+}
+
+// True for a PowerShell message that reads no file its text names: throw "Missing $p", Write-Warning ("Missing " + $p).
+function isMessage(command, start, dialect) {
+  if (dialect !== 'powershell') return false;
+  const nameOf = ({ words }, at) => commandName(words[at]?.value || '');
+  if (MESSAGE_COMMANDS.has(nameOf(command, start))) return true;
+  // (a pipe after the text, inside the ( ) or a second one around it, hands it on)
+  const isArgument = (command.beforeOperators || []).join('') === '(' && (command.afterOperators || [')'])[0] === ')';
+  const outer = isArgument && isPowershellValue(command, start, dialect) ? command.previous : null;
+  return Boolean(outer) && MESSAGE_COMMANDS.has(nameOf(outer, commandStart(outer.words.map(token => token.value), null, dialect)));
 }
 
 // The texts of the file word after > or < that has variables, else null.
@@ -7132,11 +7144,13 @@ const WHERE_COMMANDS = new Set(['where-object', 'where', '?']);
 const PIPED_PATH_COMMANDS = new Set(['get-content', 'gc', 'cat', 'type', 'import-csv', 'ipcsv', 'import-clixml',
   'get-filehash', 'copy-item', 'copy', 'cp', 'cpi', 'move-item', 'move', 'mv', 'mi', 'rename-item', 'ren',
   'rni', 'remove-item', 'rm', 'del', 'erase', 'ri', 'rd', 'rmdir', 'compress-archive', 'invoke-item', 'ii']);
+// Commands that only show the text they get as a message
+const MESSAGE_COMMANDS = new Set(['throw', 'write-warning', 'write-error', 'write-verbose', 'write-information', 'write-debug',
+  'write-progress']);
 // Commands that only show, compare, cut or measure the names they get, beside SECRET_SAFE_COMMANDS
-const NAME_SHOWERS = new Set(['split-path', 'join-path', 'resolve-path', 'rvpa', 'convert-path', 'cvpa', 'compare-object',
-  'compare', 'diff', 'convertto-json', 'measure-object', 'measure', 'get-unique', 'gu', 'throw', 'write-warning', 'write-error',
-  'write-verbose', 'write-information', 'write-debug', 'write-progress', 'set-clipboard', 'scb', 'format-table', 'ft', 'format-list',
-  'fl', 'format-wide', 'fw', 'out-gridview', 'ogv', 'out-string', 'get-random']);
+const NAME_SHOWERS = new Set([...MESSAGE_COMMANDS, 'split-path', 'join-path', 'resolve-path', 'rvpa', 'convert-path', 'cvpa',
+  'compare-object', 'compare', 'diff', 'convertto-json', 'measure-object', 'measure', 'get-unique', 'gu', 'set-clipboard', 'scb',
+  'format-table', 'ft', 'format-list', 'fl', 'format-wide', 'fw', 'out-gridview', 'ogv', 'out-string', 'get-random']);
 // and in bash (${f:?none} after : only tests the name)
 const POSIX_NAME_SHOWERS = new Set(['case', ':', 'return']);
 // Commands that print the path they get: a reader around them or after their pipe reads that file (gc (Join-Path $PWD $_))

@@ -2972,5 +2972,13 @@
   { "tool": "PowerShell", "command": "$fs=[array]\"$d\\a.txt\"; $fs+='.env'; gc $fs", "expect": 2, "reason": "never read secrets from the shell" },
   { "tool": "PowerShell", "command": "if ($a) { $f = [string]'.env' }; gc $f", "expect": 2, "reason": "never read secrets from the shell" },
   { "tool": "PowerShell", "command": "$s = [string]'see'; $s += \"`n- reads .env\"; gh pr create --title x --body $s", "expect": 0 },
-  { "tool": "PowerShell", "command": "$f = '[id].tsx'; $f += '.bak'; gc $f", "expect": 0 }
+  { "tool": "PowerShell", "command": "$f = '[id].tsx'; $f += '.bak'; gc $f", "expect": 0 },
+  { "tool": "PowerShell", "command": "$p = \"$root\\.env\"; if (-not (Test-Path $p)) { throw \"Missing $p\" }", "expect": 0 },
+  { "tool": "PowerShell", "command": "$p = \"$root\\server.key\"; if (-not (Test-Path $p)) { Write-Warning (\"Missing \" + $p) }", "expect": 0 },
+  { "tool": "PowerShell", "command": "$p = \"$root\\.env\"; Write-Error -Message \"Missing $p\" -ErrorAction Stop", "expect": 0 },
+  { "tool": "PowerShell", "command": "$p = \"$root\\.env\"; if (-not (Test-Path $p)) { throw \"Missing $p\" }; Get-Content $p", "expect": 2, "reason": "never read secrets from the shell" },
+  { "tool": "PowerShell", "command": "$p = \"$root\\.env\"; Write-Warning (Get-Content $p)", "expect": 2, "reason": "never read secrets from the shell" },
+  { "tool": "PowerShell", "command": "$p = \"$root\\.env\"; Write-Warning ((\"\" + $p) | gc)", "expect": 2, "reason": "never read secrets from the shell" },
+  { "tool": "PowerShell", "command": "$p = \"$root\\.env\"; gc (\"\" + $p)", "expect": 2, "reason": "never read secrets from the shell" },
+  { "tool": "PowerShell", "command": "throw \"no $root\\.env\"", "expect": 2, "reason": "never read secrets from the shell" }
 ]
