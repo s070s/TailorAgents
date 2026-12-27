@@ -901,6 +901,23 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.equal(git(fixture.worktree, 'status', '--porcelain'), '');
   });
 
+  fullTest('a file added to a folder that main renamed is not called new on both sides', () => {
+    const fixture = makeFixture();
+    fs.mkdirSync(path.join(fixture.main, 'old'));
+    commitFile(fixture.main, 'old/kept.txt', 'kept\n', 'main adds a folder');
+    git(fixture.worktree, 'merge', '-q', '--no-edit', 'main');
+    git(fixture.main, 'mv', 'old', 'new');
+    git(fixture.main, 'commit', '-q', '-m', 'main renames the folder');
+    commitFile(fixture.worktree, 'old/added.txt', 'added\n', 'branch adds a file to the old folder');
+    const branchBefore = git(fixture.worktree, 'rev-parse', 'HEAD');
+    const { json } = land(fixture, ['--gate', gatePass, '--no-push']);
+    assert.equal(json.failedStep, 'merge-main');
+    assert.match(json.detail, /conflict in new\/added\.txt; merge-keep-both refused/);
+    assert.match(json.state, /merge aborted/);
+    assert.equal(git(fixture.worktree, 'rev-parse', 'HEAD'), branchBefore);
+    assert.equal(git(fixture.worktree, 'status', '--porcelain'), '');
+  });
+
   // R234-10
   fullTest('a refused conflict names merge-keep-both as the refuser and lists its own refusals, not "all are not append-only"', () => {
     const fixture = makeFixture();

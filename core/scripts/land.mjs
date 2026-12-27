@@ -196,11 +196,14 @@ function requireRemoteNotAhead(options) {
   }
 }
 
-// The conflicted files that the common ancestor lacks (no stage 1 entry in the index): each side made its own.
+// The conflicted files that each side made its own: the index holds both versions (stages 2 and 3) and none of the common
+// ancestor (stage 1). A file with one version only, as after a renamed folder, is not one of them.
 function newOnBothSides(worktree, conflicted) {
-  const inAncestor = new Set(git(worktree, ['ls-files', '-u', '-z']).out.split('\0')
-    .filter(entry => /^\d+ [0-9a-f]+ 1\t/.test(entry)).map(entry => entry.slice(entry.indexOf('\t') + 1)));
-  return conflicted.filter(file => !inAncestor.has(file));
+  const entries = git(worktree, ['ls-files', '-u', '-z']).out.split('\0');
+  const filesAt = stage => new Set(entries.filter(entry => new RegExp(`^\\d+ [0-9a-f]+ ${stage}\t`).test(entry))
+    .map(entry => entry.slice(entry.indexOf('\t') + 1)));
+  const [ancestor, ours, theirs] = [1, 2, 3].map(filesAt);
+  return conflicted.filter(file => ours.has(file) && theirs.has(file) && !ancestor.has(file));
 }
 
 // Step 1: the branch gets the base branch merged in; append-only conflicts are resolved by keeping both sides.
