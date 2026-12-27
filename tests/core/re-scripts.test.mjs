@@ -1593,3 +1593,20 @@ test('triage.py hides the body of PGP private-key blocks and PuTTY keys and keep
     fs.rmSync(directory, { recursive: true, force: true });
   }
 });
+
+test('every file with the upstream copyright line is listed under Copied in the third-party notices, and the other way round (R4-SWDEPS-02)', () => {
+  const notices = fs.readFileSync(path.join(REPO_DIR, 'docs', 'THIRD-PARTY-NOTICES.md'), 'utf8');
+  const copied = notices.match(/\*\*Copied and modified:\*\*(.*?)\(each file states its changes\)/)[1];
+  const listed = [...copied.matchAll(/`([^`]+)`/g)].flatMap(([, name]) => {
+    const [, before, choices, after] = name.match(/^(.*)\{(.*)\}(.*)$/) || [null, name, '', ''];
+    return choices.split(',').map(choice => `${before}${choice}${after}`);
+  });
+  const marked = ['core/skills', 'tests/core'].flatMap(folder => fs.readdirSync(path.join(REPO_DIR, folder), { recursive: true, withFileTypes: true })
+    .filter(entry => entry.isFile())
+    .map(entry => path.join(entry.parentPath, entry.name))
+    .filter(file => /^\W*(?:.*\n)?\W*Copyright 2026 reverse-engineering skill contributors/.test(fs.readFileSync(file, 'utf8')))
+    .map(file => path.relative(REPO_DIR, file).replaceAll('\\', '/')));
+  assert.ok(listed.includes('core/skills/re-triage/scripts/_redact.py'), 'the redaction was moved out of a copied script');
+  assert.deepEqual(marked.sort(), listed.sort());
+  for (const file of listed) assert.match(fs.readFileSync(path.join(REPO_DIR, file), 'utf8').slice(0, 900), /modified for\s+(?:\/\/ )?TailorAgents/i, file);
+});

@@ -1,3 +1,8 @@
+# Copyright 2026 reverse-engineering skill contributors
+# (https://github.com/EncidXVII/claude-reverse-engineering-skill). Licensed under the Apache
+# License, Version 2.0; the full text is in docs/THIRD-PARTY-NOTICES.md of TailorAgents.
+# Modified for TailorAgents, 2026-11-24: token shapes moved here from extract_endpoints.py and
+# extended; the rest of the redaction was added.
 """Shared secret redaction for triage.py and extract_endpoints.py (one source, so the two never drift).
 
 Both scripts load this file by path (importlib, from their own folder) because `python -I` removes the
