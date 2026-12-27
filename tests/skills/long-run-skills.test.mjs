@@ -635,6 +635,31 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.equal(git(repo, ...command.replace('<base>', 'main').split(' ')), 'of-branch.js');
   });
 
+  // R4-SKAUDIT-17: the auto rule called a domain "owner data only" that has other evidence, and left four domains out unsaid.
+  test('the auto rule of areas.md names every domain and never picks only those with owner data alone', () => {
+    const areas = skillText('audit', 'references', 'areas.md');
+    const rule = areas.match(/^`auto` picks .*$/m)[0];
+    const never = rule.match(/never picks domain (\d+)/)[1];
+    const evidence = new Map();
+    for (const [, domain, cell] of areas.matchAll(/^\| (\d+)\.\d+ \| [^|]+ \| ([^|]+) \|/gm)) evidence.set(domain, [...(evidence.get(domain) || []), cell]);
+    assert.equal(evidence.size, 14);
+    for (const domain of evidence.keys()) assert.match(rule, new RegExp(`(?<![\\d.])${domain}(?![\\d.]\\d)`), `domain ${domain}`);
+    for (const [domain, cells] of evidence) assert.equal(cells.every(cell => cell === 'owner data'), domain === never, `domain ${domain}`);
+  });
+
+  // R4-SKAUDIT-18: skill measure has tokei and hyperfine only.
+  test('areas.md sends load runs to optimize-performance, whose plan script knows the load role', () => {
+    const areas = skillText('audit', 'references', 'areas.md');
+    for (const id of ['1.6', '8.8']) {
+      const row = areas.split('\n').find(line => line.startsWith(`| ${id} |`));
+      assert.match(row, /optimize-performance \(/, id);
+      assert.doesNotMatch(row, /\bmeasure\b/, id);
+    }
+    assert.match(areas, /`plan\.mjs <project folder> --roles load`/);
+    assert.doesNotMatch(areas, /measure \([^)]*(load|build)/);
+    assert.ok(JSON.parse(skillText('optimize-performance', 'stacks.json')).roles.includes('load'));
+  });
+
   // R4-SKAUDIT-03: every finding needs a quote as evidence, so a found secret would land in the registry and the report.
   test('the audit skill, both briefs and the severity rules keep the value of a secret out of the evidence', () => {
     const briefs = skillText('audit', 'references', 'briefs.md');

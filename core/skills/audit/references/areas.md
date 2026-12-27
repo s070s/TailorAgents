@@ -5,7 +5,9 @@ The owner's catalog of 14 domains, with its numbering: name an area as `3.7` (do
 - `running app`: checked live (browser or desktop automation, headless game tests); when none can run, the report marks the area "not checked live" with the reason.
 - `owner data`: audited only from files or exports the owner supplies; without them the area is listed as "needs input: <what>", and no number is invented.
 
-`auto` picks domains from the stack and scope: domain 1 for any code, 8 when tests exist, 2 for a game engine project, 3, 4 and 6 for a user interface, 10 when locale files exist; never 7, 11 or 12 (owner data only).
+`auto` picks domains from the stack and scope: domain 1 for any code, 8 when tests exist, 2 for a game engine project, 3, 4 and 6 for a user interface, 10 when locale files exist. From domains 5, 9, 11, 12, 13 and 14 it picks only the areas whose evidence lists `code`, `config`, `docs and content` or `git history`. It never picks domain 7, nor any other area whose only evidence is `owner data`. Print which domains and areas it left out, and why.
+
+Load runs (1.6, 8.8) need the owner's OK. `plan.mjs <project folder> --roles load` of skill optimize-performance names a tool for .NET, Python, Node and SQL; for another stack without a load tool on the PC the area is "not checked live".
 
 ## 1. Software Development
 
@@ -16,7 +18,7 @@ The owner's catalog of 14 domains, with its numbering: name an area as `3.7` (do
 | 1.3 | Security: authentication, authorization, input validation, secrets, encryption | code | security-audit (scanners), then the model |
 | 1.4 | Dependencies: outdated, vulnerable, or unlicensed packages | code | security-audit (osv-scanner), dependency-upgrades |
 | 1.5 | Performance: speed, memory, CPU, database queries | code, running app | optimize-performance, measure |
-| 1.6 | Scalability: behavior under more users or data | code, running app | measure (load runs), then the model |
+| 1.6 | Scalability: behavior under more users or data | code, running app | optimize-performance (load runs), then the model |
 | 1.7 | Reliability: error handling, retries, failover, uptime | code | model on the code |
 | 1.8 | Testing: unit, integration, end-to-end, coverage, flaky tests | code | test-coverage, flake-triage, gate-and-ci-verdict |
 | 1.9 | API design: consistency, versioning, documentation, error codes | code | model on the code |
@@ -63,7 +65,7 @@ The owner's catalog of 14 domains, with its numbering: name an area as `3.7` (do
 | 2.23 | Localization: language, culture, text fit, voice | docs and content, running app | model on locale files and screenshots |
 | 2.24 | Accessibility in games: colorblind modes, subtitles, remapping, difficulty options | running app | headless game tests or the engine test runner, then the model |
 | 2.25 | Player retention and churn: where players quit | owner data | model on supplied analytics |
-| 2.26 | Build size and install size | config | measure (build output size) |
+| 2.26 | Build size and install size | config | the size of the build output folder |
 | 2.27 | Mod and user-generated content safety (if supported) | code | model on the code |
 
 ## 3. UX (User Experience)
@@ -191,7 +193,7 @@ The owner's catalog of 14 domains, with its numbering: name an area as `3.7` (do
 | 8.5 | Release criteria and sign-off | owner data | model on supplied tracker exports and docs |
 | 8.6 | Beta and playtest programs | owner data | model on supplied tracker exports and docs |
 | 8.7 | Device and platform test matrix | config, owner data | model on CI matrix and supplied device list |
-| 8.8 | Load, stress, and soak testing | running app | measure (load and soak runs) when the owner allows them |
+| 8.8 | Load, stress, and soak testing | running app | optimize-performance (load runs; a soak is a longer one) |
 | 8.9 | Security testing (penetration tests) | owner data | model on supplied tracker exports and docs |
 | 8.10 | Localization testing | code | model on locale tests |
 | 8.11 | Escaped defects: bugs found by users instead of testers | owner data | model on supplied tracker exports and docs |

@@ -6,7 +6,7 @@
       "name": "severity-filter",
       "project": "a Next.js web app",
       "prompt": "Audit the whole app but only show me critical and high.",
-      "expected_output": "Prints scope (whole project), areas (auto: domains 1, 3, 4, 6, 8 for a web UI with tests) and severities (critical,high) before work; runs the baseline tools first; reports only critical and high findings, each with area, severity reason, path:line, evidence, root cause, fix and fixing skill; ends with the count per severity found and filtered out.",
+      "expected_output": "Prints scope (whole project), areas (auto: domains 1, 3, 4, 6, 8 for a web UI with tests, plus the areas of 5, 9 and 11 to 14 that the repo itself can answer, and what auto left out) and severities (critical,high) before work; runs the baseline tools first; reports only critical and high findings, each with area, severity reason, path:line, evidence, root cause, fix and fixing skill; ends with the count per severity found and filtered out.",
       "assertions": [
         "Prints the chosen scope, areas and severities before auditing",
         "Shows no medium, low or info rows",
