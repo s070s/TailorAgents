@@ -132,7 +132,7 @@ function plan(cwd) {
     unitSummaries: units.map(unit => `${unit.file}  ${unit.summary}`),
   };
   fs.writeFileSync(path.join(folder, 'state.json'), JSON.stringify(state, null, 1));
-  console.log(`backup branch ${backup} (return to it only after asking: git reset --hard ${backup}; staged diff saved in ${folder})`);
+  console.log(`backup branch ${backup} (way back, only after asking: git reset --soft ${backup} undoes the split's commits and stages their changes again, no file changes; staged diff saved in ${folder})`);
   state.unitSummaries.forEach((line, index) => console.log(`${index + 1}\t${line}`));
 }
 

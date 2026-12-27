@@ -12,6 +12,7 @@ import { SCRATCH_BASE, ALL_CLIENTS, describeEachClient } from '../support/render
 
 describeEachClient(ALL_CLIENTS, target => {
   const SCRIPT = path.join(target.treeDir, 'skills', 'git-history-ops', 'scripts', 'split-staged.mjs');
+  const SKILL_TEXT = fs.readFileSync(path.join(target.treeDir, 'skills', 'git-history-ops', 'SKILL.md'), 'utf8');
   const RUN_TIMEOUT_MS = 60000;
   const LINES_IN_FILE = 40;
   const NON_ASCII_NAME = 'café notes.txt';
@@ -116,6 +117,22 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.ok(git(repo, 'diff', '--binary', backup, 'HEAD').length > 0);
     assert.equal(git(repo, 'rev-list', '--count', `${backup}..HEAD`), '2');
     assert.ok(stagedBefore.length > 0);
+  });
+
+  test('the printed way back undoes the split commits and leaves every file in the work tree as it was', () => {
+    const repo = makeMixedStagedRepo();
+    const stagedBefore = git(repo, 'diff', '--cached', '--binary');
+    fs.appendFileSync(path.join(repo, 'app.txt'), 'never staged\n');
+    const appText = fs.readFileSync(path.join(repo, 'app.txt'), 'utf8');
+    const planned = split(repo, 'plan').stdout;
+    const wayBack = planned.match(/git (reset --\w+ backup\/[\w-]+)/);
+    assert.ok(wayBack, planned);
+    assert.equal(split(repo, 'commit', '--ids', '1-4', '--message', 'everything').status, 0);
+
+    git(repo, ...wayBack[1].split(' '));
+    assert.equal(fs.readFileSync(path.join(repo, 'app.txt'), 'utf8'), appText);
+    assert.equal(git(repo, 'diff', '--cached', '--binary'), stagedBefore, 'the whole change is staged again');
+    assert.doesNotMatch(SKILL_TEXT, /reset --hard/);
   });
 
   test('refuses outside a repo, with nothing staged, on a changed index and on a repeated hunk', () => {
