@@ -1395,3 +1395,32 @@ test('extract_endpoints.py finds a UTF-16 URL right behind a short ASCII string'
     fs.rmSync(directory, { recursive: true, force: true });
   }
 });
+
+test('triage.py hides a complete private key whose lines are short and stand in code or comments', { skip: SKIP_REASON }, () => {
+  const directory = makeTempDir();
+  try {
+    const triage = path.join(TRIAGE_SCRIPTS, 'triage.py');
+    const body = FAKE_PEM_BODY.join('').match(/.{1,32}/g);
+    const forms = {
+      'added to a variable': line => `key += "${line}";`,
+      'comment lines': line => `# ${line}`,
+      'block comment': line => ` * ${line}`,
+      'append calls': line => `sb.append("${line}\\n");`,
+      elements: line => `<v>${line}</v>`,
+    };
+    for (const [form, write] of Object.entries(forms)) {
+      const text = [write('-----BEGIN RSA PRIVATE KEY-----'), ...body.map(write), write('-----END RSA PRIVATE KEY-----'), 'https://after.example.io/v1/login', ''].join('\n');
+      const { data, stdout } = runJson(triage, [writeFile(directory, 'key.bin', text)]);
+      for (const line of body) assert.ok(!stdout.includes(line), `${form}: ${line} is printed`);
+      assert.ok(data.interesting.url.includes('https://after.example.io/v1/login'), form);
+    }
+    // both markers as constants of a TLS library, with names between them that look a little like base64: nothing is hidden
+    const names = ['SslCertificateLoadFromPem2048', 'https://api.example.io/v1/login', 'C:\\Program Files\\App\\app.ini', 'connection refused by the server'];
+    const library = ['-----BEGIN PRIVATE KEY-----', 'cannot read the key', ...names, '-----END PRIVATE KEY-----', ''].join('\0');
+    const report = runJson(triage, [writeFile(directory, 'library.bin', library)]).data;
+    assert.deepEqual(report.interesting.url, ['https://api.example.io/v1/login']);
+    assert.deepEqual(report.notes.filter(note => note.includes('private-key')), []);
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});

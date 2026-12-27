@@ -139,6 +139,7 @@ def redact(text: str, followers: bool = False) -> str:
 KEY_DECORATION_RE = re.compile(r"""\\[nr]|["'`,;()\\+]|(?<!\w)\s+|\s+(?!\w)""")   # a space between two words stays: a sentence is no key
 KEY_BASE64_RE = re.compile(r"[A-Za-z0-9/]*={0,2}")
 KEY_LONG_RUN_RE = re.compile(r"[A-Za-z0-9+/]{40}")
+KEY_SHORT_RUN_RE = re.compile(r"[A-Za-z0-9+/]{24,}")
 KEY_HEADER_RE = re.compile(r"\b(?:Proc-Type|DEK-Info):")
 MAX_KEY_LINES = 250   # more than the 200 lines of a 16384-bit RSA key
 
@@ -150,15 +151,24 @@ def is_key_material(line: str) -> bool:
             or KEY_BASE64_RE.fullmatch(KEY_DECORATION_RE.sub("", line)) is not None)
 
 
+def holds_short_key_line(line: str) -> bool:
+    """A base64 run of 24 characters or more with a digit and letters of both cases: a key wrapped by hand."""
+    return "://" not in line and any(re.search(r"\d", run) and re.search("[a-z]", run) and re.search("[A-Z]", run)
+                                     for run in KEY_SHORT_RUN_RE.findall(line))
+
+
 def private_key_end(lines: list[str], start: int) -> int:
     """Index of the first line after the private key whose BEGIN line stands before start. A body that starts at once and has
-    its END line goes as a whole, whatever stands between its lines. Otherwise (cut off, or a program that only holds the marker
+    its END line goes as a whole, whatever stands between its lines: one of its first lines holds a long base64 run, or two
+    hold a short one (one alone may be a name in a program). Otherwise (cut off, or a program that only holds the marker
     text, like GLib) the key ends at the first line that is no key material."""
     window = lines[start:start + MAX_KEY_LINES]
     marker = next((i for i, line in enumerate(window) if PEM_END_RE.search(line) or PEM_BEGIN_RE.search(line)), None)
-    if (marker is not None and PEM_END_RE.search(window[marker])
-            and any(KEY_LONG_RUN_RE.search(line) and is_key_material(line) for line in window[:min(marker, 5)])):
-        return start + marker + 1
+    if marker is not None and PEM_END_RE.search(window[marker]):
+        first_lines = window[:min(marker, 5)]
+        if (any(KEY_LONG_RUN_RE.search(line) and is_key_material(line) for line in first_lines)
+                or sum(holds_short_key_line(line) for line in first_lines) >= 2):
+            return start + marker + 1
     end = start
     while end < len(lines) and is_key_material(lines[end]):
         end += 1
