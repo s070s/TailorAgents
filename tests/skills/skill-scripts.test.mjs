@@ -830,4 +830,53 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.match(skill, /0 tests fails/);
     assert.match(skill, /`-p '<[^>]*name[^>]*>'`/);
   });
+
+  // R4-SKOPT-05: copies of the same test break a test with a fixed place on disk; the CPU loops do not touch it.
+  test('repeat_run.sh -L loads the CPU for the whole run without a second copy of the test, and stops it', (t) => {
+    if (!bashPath) return t.skip('bash is not available');
+    const folder = makeFolder('load').replaceAll('\\', '/');
+    // Prints how many repeat_run.sh shells for this folder run (its CPU loops are such shells).
+    fs.writeFileSync(`${folder}/count.sh`, [
+      'n=0',
+      `for f in /proc/[0-9]*/cmdline; do case $(tr '\\0' ' ' < "$f" 2> /dev/null) in *repeat_run.sh*${folder}/*) n=$((n + 1)) ;; esac; done`,
+      'echo "$n"',
+    ].join('\n'));
+    // Fails when a second copy runs at the same time.
+    fs.writeFileSync(`${folder}/one.sh`, `mkdir "${folder}/state" || exit 1\nsleep 1\nbash "${folder}/count.sh" >> "${folder}/$1"\nrmdir "${folder}/state"\n`);
+    const plain = repeatRun(['1', '--', 'bash', `${folder}/one.sh`, 'plain']);
+    assert.equal(plain.status, 0, plain.stdout + plain.stderr);
+    const loaded = repeatRun(['2', '-L', '2', '--', 'bash', `${folder}/one.sh`, 'loaded']);
+    assert.equal(loaded.status, 0, loaded.stdout + loaded.stderr);
+    assert.match(loaded.stdout, /PASS 2\/2 \(.*CPU loops: 2/);
+    const counts = (name) => fs.readFileSync(`${folder}/${name}`, 'utf8').trim().split('\n').map(Number);
+    const [without] = counts('plain');
+    assert.deepEqual(counts('loaded'), [without + 2, without + 2], 'both loops still ran when the measured command ended');
+    assert.equal(run(bashPath, [`${folder}/count.sh`]).stdout.trim(), '0', 'no loop is left');
+  });
+
+  test('repeat_run.sh -P warns about a copy that failed or ended early, and not about one that ran along', (t) => {
+    if (!bashPath) return t.skip('bash is not available');
+    const folder = makeFolder('short-copies').replaceAll('\\', '/');
+    // The stand-in marks the measured run, so the same command can behave differently in the copy.
+    fs.writeFileSync(`${folder}/verdict.sh`, `export MEASURED=1\nexec bash "${VERDICT.replaceAll('\\', '/')}" "$@"\n`);
+    const copies = (copyCommand) => repeatRun(['1', '-P', '1', '--', 'bash', '-c', `if [ -n "\${MEASURED:-}" ]; then sleep 3; else ${copyCommand}; fi`], { VERDICT_SH: `${folder}/verdict.sh` });
+    for (const exitCode of [7, 0]) {
+      const short = copies(`exit ${exitCode}`);
+      assert.equal(short.status, 0, short.stdout + short.stderr);
+      assert.match(short.stdout, new RegExp(`warning: run 1: copy 1 ended with exit ${exitCode} after \\d+ of \\d+ ms`));
+      assert.match(short.stdout, /PASS 1\/1 \(noise copies: 1.*1 run\(s\) with less load/);
+    }
+    const along = copies('sleep 4');
+    assert.equal(along.status, 0, along.stdout + along.stderr);
+    assert.doesNotMatch(along.stdout, /warning|less load/);
+    assert.deepEqual(fs.readdirSync(scratchDir).filter((name) => /\.copy\d+$/.test(name)), []);
+  });
+
+  test('flake-triage says when -L and when -P fits, and the CyberJank proof does not run copies of one suite', () => {
+    const read = (...parts) => fs.readFileSync(path.join(SKILLS_DIR, 'flake-triage', ...parts), 'utf8');
+    assert.match(read('SKILL.md'), /`-L <K>`[^]*`-P <K>`[^.]*own state/);
+    const proof = read('adapters', 'cyberjank.md').match(/^- Proof runs:.*$/m)[0];
+    assert.match(proof, /CJ_STALL=/);
+    assert.doesNotMatch(proof, /repeat_run\.sh \d+ -P/);
+  });
 });

@@ -1,18 +1,21 @@
 #!/usr/bin/env bash
-# usage: repeat_run.sh <N> [-P parallel_noise] [-z] [-p required_pass_regex] -- cmd [args...]
+# usage: repeat_run.sh <N> [-L cpu_loops] [-P parallel_noise] [-z] [-p required_pass_regex] -- cmd [args...]
 # Runs cmd N times sequentially (the "alone" proof), judging each run with gate-and-ci-verdict's verdict.sh
 # (VERDICT_SH names another one): exit code, VERDICT_ERROR_RE and "0 tests ran" fail it; -z allows 0 tests and -p names
 # a line that must be in the log, for example the name of the test. With -P K, K extra copies of the same
-# command run concurrently as background load during every measured run (the "under load" proof).
-# Each noise copy is stopped with all its child processes when its measured run ends (VERDICT_TIMEOUT, default 300 s,
+# command run concurrently as background load during every measured run (the "under load" proof):
+# only for a test whose runs share no state. With -L K, K busy loops load the CPU instead, which fits every test.
+# A copy that failed or ended in the first half of the measured run gets a warning line: that run had less load.
+# Each copy and loop is stopped with all its child processes when its measured run ends (VERDICT_TIMEOUT, default 300 s,
 # plus a 10 s kill grace at most). Its own timeout is only a backstop for a hard-killed script, set past that end, so
 # the tree kill stops it and not its timeout: on Windows a timeout can miss a native grandchild such as node.
 # Prints one line per run and a tally "PASS x/N"; exits 0 only when all N passed, 1 when not, 2 on a usage error.
 set -uo pipefail
-usage() { echo "usage: repeat_run.sh N [-P K] [-z] [-p re] -- cmd..." >&2; exit 2; }
-n=${1:-}; shift; noise=0; judge=()
+usage() { echo "usage: repeat_run.sh N [-L K] [-P K] [-z] [-p re] -- cmd..." >&2; exit 2; }
+n=${1:-}; shift; noise=0; loops=0; judge=()
 while [ $# -gt 0 ]; do
   case $1 in
+    -L) loops=${2:-}; shift 2 || usage ;;
     -P) noise=${2:-}; shift 2 || usage ;;
     -p) judge+=(-p "${2:-}"); shift 2 || usage ;;
     -z) judge+=(-z); shift ;;
@@ -23,12 +26,13 @@ done
 [ $# -gt 0 ] || usage
 case $n in ''|0*|*[!0-9]*) usage ;; esac
 case $noise in ''|*[!0-9]*) usage ;; esac
+case $loops in ''|*[!0-9]*) usage ;; esac
 verdict=${VERDICT_SH:-$(dirname "${BASH_SOURCE[0]//\\//}")/../../gate-and-ci-verdict/scripts/verdict.sh}
 [ -f "$verdict" ] || { echo "repeat_run.sh: $verdict not found" >&2; exit 2; }
 t=${VERDICT_TIMEOUT:-300}; err=${VERDICT_ERROR_RE:-}
 case $t in ''|*[!0-9]*) echo "repeat_run.sh: VERDICT_TIMEOUT must be whole seconds" >&2; exit 2 ;; esac
 noise_backstop=$((t + 40))
-pass=0
+pass=0; short_runs=0
 
 # The direct children of a process. Git Bash has no pgrep; its ps lists PID and PPID first, after a status letter on
 # some lines (S for a stopped process), native programs (node) started from its shells included.
@@ -60,13 +64,32 @@ trap 'stop_noise; exit 130' INT TERM
 
 for i in $(seq 1 "$n"); do
   pids=()
-  for _ in $(seq 1 "$noise"); do ( timeout --kill-after=10 "$noise_backstop" "$@" < /dev/null > /dev/null 2>&1 ) & pids+=($!); done
   scratch=${TMPDIR:-/tmp/{{agents:temp-name}}}; mkdir -p "$scratch"
   log=$(mktemp "$scratch/repeat.$i.XXXX.log")
+  # EPOCHREALTIME without its decimal mark is the time in microseconds.
+  started=${EPOCHREALTIME//[!0-9]/}
+  for copy in $(seq 1 "$noise"); do
+    ( timeout --kill-after=10 "$noise_backstop" "$@"; echo "$? ${EPOCHREALTIME//[!0-9]/}" > "$log.copy$copy" ) < /dev/null > /dev/null 2>&1 &
+    pids+=($!)
+  done
+  for _ in $(seq 1 "$loops"); do
+    ( end=$((SECONDS + noise_backstop)); while [ "$SECONDS" -lt "$end" ]; do :; done ) < /dev/null > /dev/null 2>&1 &
+    pids+=($!)
+  done
   line=$(bash "$verdict" -t "$t" ${err:+-e "$err"} "${judge[@]+"${judge[@]}"}" -l "$log" -- "$@"); rc=$?
+  took=$((${EPOCHREALTIME//[!0-9]/} - started)); warnings=""
+  for copy in $(seq 1 "$noise"); do
+    read -r copy_rc copy_end 2> /dev/null < "$log.copy$copy" || continue # still running
+    lasted=$((copy_end - started))
+    [ "$copy_rc" -eq 0 ] && [ $((2 * lasted)) -ge "$took" ] && continue
+    warnings+="warning: run $i: copy $copy ended with exit $copy_rc after $((lasted / 1000)) of $((took / 1000)) ms: less load than asked"$'\n'
+  done
   stop_noise; wait 2>/dev/null
+  rm -f "$log".copy*
   [ $rc -eq 0 ] && pass=$((pass+1))
   echo "run $i/$n: $line"
+  [ -n "$warnings" ] && { printf '%s' "$warnings"; short_runs=$((short_runs+1)); }
 done
-echo "PASS $pass/$n (noise copies: $noise)"
+[ "$short_runs" -gt 0 ] && less="; $short_runs run(s) with less load than asked, see the warnings" || less=""
+echo "PASS $pass/$n (noise copies: $noise, CPU loops: $loops$less)"
 [ "$pass" -eq "$n" ]
