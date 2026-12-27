@@ -831,6 +831,31 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.match(skill, /`-p '<[^>]*name[^>]*>'`/);
   });
 
+  // A skipped test is named in the log too, and a file name can hold the test's name: only the passed line counts.
+  test('the -p pattern that flake-triage gives for node --test takes only a passed test, in both reporters', (t) => {
+    if (!bashPath) return t.skip('bash is not available');
+    const skill = fs.readFileSync(path.join(SKILLS_DIR, 'flake-triage', 'SKILL.md'), 'utf8');
+    const [, pattern] = /`'(\^[^`]*<name>[^`]*)'`/.exec(skill) ?? [];
+    assert.ok(pattern, 'the skill gives a pattern with <name>');
+    assert.match(skill, /backslash before special characters/);
+    const folder = makeFolder('passed-line').replaceAll('\\', '/');
+    const file = `${folder}/draft.test.mjs`;
+    const write = (options) => fs.writeFileSync(file, "import { describe, test } from 'node:test';\n"
+      + `test('draft', ${options}, () => {});\ndescribe('store', () => { test('saves (draft) [v2]', ${options}, () => {}); });\n`);
+    const named = (reporter, name, filter = '.') => repeatRun(['1', '-p', pattern.replaceAll('<name>', name), '--',
+      process.execPath, '--test', `--test-reporter=${reporter}`, '--test-name-pattern', filter, file]);
+    for (const reporter of ['spec', 'tap']) {
+      for (const name of ['draft', 'saves \\(draft\\) \\[v2\\]']) {
+        write('{}');
+        const passed = named(reporter, name);
+        assert.equal(passed.status, 0, `${reporter} ${name}: ${passed.stdout}${passed.stderr}`);
+        assert.equal(named(reporter, name, 'dratf').status, 1, `${reporter} ${name}: the filter matches nothing`);
+        write("{ skip: 'no bash here' }");
+        assert.equal(named(reporter, name).status, 1, `${reporter} ${name}: skipped`);
+      }
+    }
+  });
+
   // R4-SKOPT-05: copies of the same test break a test with a fixed place on disk; the CPU loops do not touch it.
   test('repeat_run.sh -L loads the CPU for the whole run without a second copy of the test, and stops it', (t) => {
     if (!bashPath) return t.skip('bash is not available');

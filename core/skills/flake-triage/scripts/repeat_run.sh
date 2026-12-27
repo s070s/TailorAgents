@@ -2,7 +2,7 @@
 # usage: repeat_run.sh <N> [-L cpu_loops] [-P parallel_noise] [-z] [-p required_pass_regex] -- cmd [args...]
 # Runs cmd N times sequentially (the "alone" proof), judging each run with gate-and-ci-verdict's verdict.sh
 # (VERDICT_SH names another one): exit code, VERDICT_ERROR_RE and "0 tests ran" fail it; -z allows 0 tests and -p names
-# a line that must be in the log, for example the name of the test. With -P K, K extra copies of the same
+# a line that must be in the log, for example the line of the passed test. With -P K, K extra copies of the same
 # command run concurrently as background load during every measured run (the "under load" proof):
 # only for a test whose runs share no state. With -L K, K busy loops load the CPU instead, which fits every test.
 # A copy that failed or ended in the first half of the measured run gets a warning line: that run had less load.
