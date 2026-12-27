@@ -31,7 +31,8 @@ A part that must change such a repo is not merged or pushed here; finish the res
 
 ## 1. Plan the split
 1. **Check what already exists:** `node "{{agents:skills-dir}}/parallel-helpers/scripts/worktree.mjs" list --repo <repo>`
-   shows each worktree's branch, commits ahead of main, changed files and node_modules kind. Resume a worktree that
+   shows each worktree's branch, commits ahead of the base branch (origin's default branch, else `main`, else `master`;
+   `--base <branch>` names another, for `add` and `remove` too), changed files and node_modules kind. Resume a worktree that
    belongs to this job (tell its helper to continue); never touch a worktree with work you did not start — list it, ask.
 2. Write a short resumable plan `plans/<n>-<name>/PLAN.md` (or the profile's plan location) from `reference.md` →
    "Plan": goal; a table **helper | worktree path | branch | model + effort | files owned**, filled for every helper before

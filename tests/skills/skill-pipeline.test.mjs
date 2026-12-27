@@ -497,6 +497,82 @@ syncBuiltinESMExports();
     assert.ok(!fs.existsSync(worktree));
   });
 
+  test('worktree list, add and remove find the base branch themselves in a repo on master', () => {
+    const repo = makeRepo('master-repo');
+    git(repo, 'branch', '-m', 'main', 'master');
+    const added = runWorktree('add', '--repo', repo, '--name', 'master-wt', '--branch', 'feat/master');
+    assert.equal(added.code, 0, added.stdout);
+    const listed = runWorktree('list', '--repo', repo);
+    assert.match(listed.stdout, /\tmaster\tahead=0\tmerged=true\t/);
+    assert.match(listed.stdout, /\tfeat\/master\tahead=0\tmerged=true\t/);
+    const removed = runWorktree('remove', '--repo', repo, '--name', 'master-wt', '--branch', 'feat/master');
+    assert.equal(removed.json.branchDeleted, true, removed.stdout);
+  });
+
+  test('worktree list, add and remove exit 1 for a base that does not exist, before anything changes', () => {
+    const repo = makeRepo('no-base-repo');
+    const worktree = addWorktree(repo, 'no-base-wt', 'feat/no-base');
+    const calls = [['list'], ['add', '--name', 'no-base-new', '--branch', 'feat/new'], ['remove', '--name', 'no-base-wt', '--branch', 'feat/no-base']];
+    for (const [command, ...rest] of calls) {
+      const result = runWorktree(command, '--repo', repo, '--base', 'nosuch', ...rest);
+      assert.equal(result.code, 1, `${command}: ${result.stdout}`);
+      assert.match(result.json.error, /base branch nosuch does not exist .*--base/, command);
+    }
+    assert.ok(fs.existsSync(worktree));
+    assert.ok(!fs.existsSync(path.join(testDir, 'no-base-new')));
+  });
+
+  // Runs worktree.mjs with a preload module: code that replaces what the script takes from Node.
+  function runWithPreload(name, code, ...args) {
+    const preload = path.join(testDir, `${name}-preload.mjs`);
+    fs.writeFileSync(preload, `${code}\nsyncBuiltinESMExports();\n`);
+    const result = spawnSync(process.execPath, ['--import', pathToFileURL(preload).href, WORKTREE, ...args], { encoding: 'utf8', env: gitEnvironment, cwd: testDir, timeout: RUN_TIMEOUT_MS });
+    return { code: result.status, stdout: result.stdout, json: JSON.parse(result.stdout.trim().split('\n').pop()) };
+  }
+
+  test('worktree add whose node_modules copy fails names the worktree it made, and the steps it gives make a second try work', () => {
+    const repo = makeRepo('copy-fails-repo');
+    writeIn(repo, 'node_modules/plain/index.js', "module.exports = 'plain';\n");
+    const add = ['add', '--repo', repo, '--name', 'copy-fails-wt', '--branch', 'feat/copy-fails', '--node-modules', 'copy'];
+    const failed = runWithPreload('copy-fails', `import childProcess from 'node:child_process';
+import { syncBuiltinESMExports } from 'node:module';
+const { spawnSync } = childProcess;
+childProcess.execFileSync = () => { throw new Error('cp failed'); };
+childProcess.spawnSync = (command, ...rest) => (command === 'robocopy' ? { status: 8 } : spawnSync(command, ...rest));`, ...add);
+    assert.equal(failed.code, 1, failed.stdout);
+    assert.match(failed.json.error, /(cp|robocopy) failed/);
+    assert.ok(fs.existsSync(failed.json.added), failed.stdout);
+    assert.deepEqual([failed.json.branch, failed.json.reusedBranch], ['feat/copy-fails', false]);
+    assert.match(failed.json.next, /worktree was created.*remove .*--branch feat\/copy-fails.*add again/);
+    assert.equal(runWorktree('remove', '--repo', repo, '--name', failed.json.added, '--branch', 'feat/copy-fails').json.branchDeleted, true);
+    const again = runWorktree(...add);
+    assert.equal(again.code, 0, again.stdout);
+  });
+
+  // Node lists a cloud placeholder folder as a link on Windows; lstat knows better. The preload lists a real folder that way.
+  const LISTED_AS_LINK = `import fs from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
+const { readdirSync, lstatSync } = fs;
+fs.readdirSync = (folder, options) => readdirSync(folder, options).map(entry => (entry.name === 'placeholder'
+  ? { name: entry.name, isSymbolicLink: () => true, isDirectory: () => false } : entry));`;
+
+  test('worktree remove takes a folder that the listing calls a link, but lstat does not, as a folder', () => {
+    const repo = makeRepo('placeholder-repo');
+    fs.mkdirSync(path.join(repo, 'placeholder'));
+    commitFile(repo, 'placeholder/doc.txt', 'committed\n');
+    const worktree = addWorktree(repo, 'placeholder-wt', 'feat/placeholder');
+    const args = ['remove', '--repo', repo, '--name', 'placeholder-wt'];
+    const unreadable = runWithPreload('unreadable', `${LISTED_AS_LINK}
+fs.lstatSync = (file, ...rest) => { if (String(file).endsWith('placeholder')) throw Object.assign(new Error('EACCES: placeholder'), { code: 'EACCES' }); return lstatSync(file, ...rest); };`, ...args);
+    assert.equal(unreadable.code, 1, unreadable.stdout);
+    assert.match(unreadable.json.error, /EACCES/);
+    assert.ok(fs.existsSync(path.join(worktree, 'placeholder', 'doc.txt')));
+    const removed = runWithPreload('placeholder', LISTED_AS_LINK, ...args);
+    assert.equal(removed.code, 0, removed.stdout);
+    assert.equal(removed.json.linksUnlinked, 0);
+    assert.ok(!fs.existsSync(worktree));
+  });
+
   function filesUnder(directory) {
     const found = [];
     for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {

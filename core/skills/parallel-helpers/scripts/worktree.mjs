@@ -1,12 +1,14 @@
 // Helper worktrees: add (worktree + branch + node_modules), remove (junction-safe, branch only if merged), list.
 // Usage:
-//   node worktree.mjs add    --repo <repo> --name <folder|abs path> --branch <branch> [--base main] [--node-modules copy|junction|none]
+//   node worktree.mjs add    --repo <repo> --name <folder|abs path> --branch <branch> [--base <branch>] [--node-modules copy|junction|none]
 //                            [--node-modules-from <other repo whose node_modules to use>]
 //     node_modules links to the repo's own packages (workspaces) lead to the checkout it comes from: copy points them at
 //     the worktree; junction cannot, and warns. "notThisWorktree" names the ones that load other code.
-//   node worktree.mjs remove --repo <repo> --name <folder|abs path> [--branch <branch>] [--base main] [--force]
-//   node worktree.mjs list   --repo <repo> [--base main]
+//   node worktree.mjs remove --repo <repo> --name <folder|abs path> [--branch <branch>] [--base <branch>] [--force]
+//   node worktree.mjs list   --repo <repo> [--base <branch>]
 // A relative --name is created next to the repo folder. No packages needed.
+// Without --base the base is origin's default branch (origin/HEAD), else main, else master. One that does not exist ends the
+// run before anything changes.
 // Output: one JSON line (add/remove) or one tab-separated line per worktree (list). Exit 0 = done; 1 = refused or
 // failed (JSON has "error" or "reason"); 2 = bad arguments.
 // remove deletes only a linked worktree that `git worktree list` names for --repo: never the main working tree, an
@@ -60,6 +62,22 @@ function git(repo, args, allowFailure = false) {
   const result = spawnSync("git", ["-C", repo, ...args], { encoding: "utf8", env: gitEnvironment, maxBuffer: GIT_OUTPUT_MAX_BYTES });
   if (result.status !== 0 && !allowFailure) throw new Error(`git ${args.join(" ")} failed: ${(result.stderr || result.error?.message || "").trim()}`);
   return { ok: result.status === 0, output: (result.stdout || "").trim(), rawOutput: result.stdout || "", error: (result.stderr || "").trim() };
+}
+
+// The branch the repo merges into, found as session-closeout's leftovers.mjs does. origin/HEAD may name a branch that has no
+// local copy: then main or master counts.
+function detectBase(repo) {
+  const hasLocalBranch = name => git(repo, ["rev-parse", "--verify", "--quiet", `refs/heads/${name}`], true).ok;
+  const remoteHead = git(repo, ["symbolic-ref", "--short", "refs/remotes/origin/HEAD"], true).output;
+  if (remoteHead.startsWith("origin/") && hasLocalBranch(remoteHead.slice("origin/".length))) return remoteHead.slice("origin/".length);
+  return ["main", "master"].find(hasLocalBranch) ?? "main";
+}
+
+// A base git does not know must not read as "not merged".
+function readBase(options) {
+  const base = options.base ?? detectBase(options.repo);
+  if (git(options.repo, ["rev-parse", "--verify", "--quiet", `${base}^{commit}`], true).ok) return base;
+  throw new Error(`base branch ${base} does not exist in ${options.repo}; nothing changed. Pass --base <branch>`);
 }
 
 function worktreePath(repo, name) {
@@ -152,7 +170,6 @@ function pointLinksToWorktree(nodeModules, worktree, workspaceLinks) {
 function addWorktree(options) {
   needText(options, "repo", "name", "branch");
   const repo = options.repo;
-  const base = options.base ?? "main";
   const path = worktreePath(repo, options.name);
   if (existsSync(path)) throw new Error(`folder already exists: ${path}`);
   const mode = options["node-modules"] ?? "none";
@@ -160,34 +177,44 @@ function addWorktree(options) {
   // A site repo may have no node_modules of its own; --node-modules-from points at a repo with the same packages.
   // Absolute: a junction made from a relative path points relative to the new worktree, not to the cwd.
   const source = resolve(options["node-modules-from"] ?? repo, "node_modules");
-  const target = join(path, "node_modules");
   if (mode !== "none" && !existsSync(source)) throw new Error(`no node_modules in ${source}; pass --node-modules-from <repo with the same packages>`);
   const branchExists = git(repo, ["rev-parse", "--verify", "--quiet", `refs/heads/${options.branch}`], true).ok;
-  const args = branchExists ? ["worktree", "add", path, options.branch] : ["worktree", "add", path, "-b", options.branch, base];
+  const args = branchExists ? ["worktree", "add", path, options.branch] : ["worktree", "add", path, "-b", options.branch, readBase(options)];
   git(repo, args);
   const result = { added: path, branch: options.branch, reusedBranch: branchExists, nodeModules: mode };
-  if (mode !== "none") {
-    // The real folder: cp -a of a node_modules that is itself a link would copy only that link.
-    const realSource = realpathSync.native(source);
-    let foreignLinks = readWorkspaceLinks(realSource);
-    if (mode === "copy") {
-      copyNodeModules(realSource, target);
-      foreignLinks = pointLinksToWorktree(target, path, foreignLinks);
-    } else {
-      symlinkSync(source, target, "junction");
-    }
-    if (foreignLinks.length > 0) {
-      result.warning = "the packages in notThisWorktree do not load this worktree's code; "
-        + (mode === "copy" ? "this branch does not have their folders" : "if the work changes or tests one of them, use --node-modules copy");
-      result.notThisWorktree = foreignLinks.map(({ link }) => link.split(sep).join("/")).sort();
-    }
+  try { addNodeModules(mode, source, path, result); }
+  catch (error) {
+    const remove = `remove --repo "${repo}" --name "${path}"${branchExists ? "" : ` --branch ${options.branch}`}`;
+    console.log(JSON.stringify({ error: error.message, ...result, next: `the worktree was created without a usable node_modules; run ${remove}, then add again` }));
+    process.exit(1);
   }
   console.log(JSON.stringify(result));
 }
 
+// Copies or links source to the worktree's node_modules; adds a warning to result for packages that load other code.
+function addNodeModules(mode, source, path, result) {
+  if (mode === "none") return;
+  const target = join(path, "node_modules");
+  // The real folder: cp -a of a node_modules that is itself a link would copy only that link.
+  const realSource = realpathSync.native(source);
+  let foreignLinks = readWorkspaceLinks(realSource);
+  if (mode === "copy") {
+    copyNodeModules(realSource, target);
+    foreignLinks = pointLinksToWorktree(target, path, foreignLinks);
+  } else {
+    symlinkSync(source, target, "junction");
+  }
+  if (foreignLinks.length > 0) {
+    result.warning = "the packages in notThisWorktree do not load this worktree's code; "
+      + (mode === "copy" ? "this branch does not have their folders" : "if the work changes or tests one of them, use --node-modules copy");
+    result.notThisWorktree = foreignLinks.map(({ link }) => link.split(sep).join("/")).sort();
+  }
+}
+
 // Every junction and symbolic link inside the worktree (node_modules junctions at any depth) is unlinked before
 // removal, or a delete that follows it (robocopy /MIR) empties the real folder it points at. Links are unlinked,
-// never entered. A failed unlink throws, so no delete runs after it. Returns the paths of the links.
+// never entered. On Windows a cloud placeholder is listed as a link too, but lstat says it is a real folder or file. A
+// failed lstat or unlink throws, so no delete runs after it. Returns the paths of the links.
 function unlinkFolderLinks(folder) {
   const links = [];
   const pending = [folder];
@@ -195,8 +222,9 @@ function unlinkFolderLinks(folder) {
     const current = pending.pop();
     for (const entry of readdirSync(current, { withFileTypes: true })) {
       const fullPath = join(current, entry.name);
-      if (entry.isSymbolicLink()) { unlinkLink(fullPath); links.push(fullPath); continue; }
-      if (entry.isDirectory()) pending.push(fullPath);
+      const type = entry.isSymbolicLink() ? lstatSync(fullPath, { throwIfNoEntry: false }) : entry;
+      if (type?.isSymbolicLink()) { unlinkLink(fullPath); links.push(fullPath); continue; }
+      if (type?.isDirectory()) pending.push(fullPath);
     }
   }
   return links;
@@ -322,11 +350,11 @@ function checkStillClean(repo, path, links, gitSaid) {
 function removeWorktree(options) {
   needText(options, "repo", "name");
   const repo = options.repo;
-  const base = options.base ?? "main";
   const path = worktreePath(repo, options.name);
   if (isInside(resolve(process.cwd()), path)) throw new Error("cwd is inside the worktree; cd out first");
   const force = options.force === true;
   checkRemovable(repo, path, force);
+  const base = typeof options.branch === "string" ? readBase(options) : null; // only the branch is compared with it
   const links = existsSync(path) ? unlinkFolderLinks(path) : [];
   const removed = git(repo, ["worktree", "remove", ...(force ? ["--force"] : []), path], true);
   // Reached only for a listed, unlocked, clean (or --force) worktree whose links are all unlinked: what git could
@@ -363,9 +391,9 @@ function countChanges(path) {
 
 function listWorktrees(options) {
   needText(options, "repo");
-  const base = options.base ?? "main";
   const worktrees = readWorktreeList(options.repo);
   if (!worktrees) throw new Error(`git cannot list the worktrees of ${options.repo}`);
+  const base = readBase(options);
   for (const { path, branch, locked } of worktrees) {
     const detached = branch === "(detached)";
     const merged = detached ? "-" : git(options.repo, ["merge-base", "--is-ancestor", branch, base], true).ok;

@@ -86,7 +86,8 @@ keeping both sides, rerun the check chain, commit, and report the new head." The
 
 ## worktree.mjs output and exit codes
 - `add` / `remove` print one JSON line; `list` prints one tab-separated line per worktree.
-- Exit 0 = done. Exit 1 = refused or failed: `{"error": …}`, or for `remove` `{"removed": false, "reason": …}`
+- Exit 0 = done. Exit 1 = refused or failed: `{"error": …}` (with `added` and `next` when `add` made the worktree but not
+  its node_modules: follow `next` before the next try), or for `remove` `{"removed": false, "reason": …}`
   with no file deleted: not a linked worktree of `--repo` (a sibling repo or any other folder), the main working
   tree, the `--repo` checkout itself, locked (ask the user to check and `git worktree unlock`), another worktree of
   the repo inside it (`worktreesInside`: remove those first), no readable git status there (`gitSaid`), uncommitted
@@ -103,8 +104,9 @@ keeping both sides, rerun the check chain, commit, and report the new head." The
   because the worktree changed after the first check comes after that step: no file is deleted, but the links in
   `unlinked` are gone (`git restore <link>` brings back a tracked one; make a node_modules link again).
 - `list` adds `locked=true|false`; `changed-files=unknown` when git status fails there.
-- `remove` keeps the branch when it is not merged into `--base` (`branchKept`), does not exist, or `git branch -d`
-  refuses (`deleteError`, e.g. merged into `--base` but not into the repo's current HEAD).
+- Without `--base` the base is origin's default branch, else `main`, else `master`; a base that does not exist is an error.
+- `remove` keeps the branch when it is not merged into the base (`branchKept`), does not exist, or `git branch -d`
+  refuses (`deleteError`, e.g. merged into the base but not into the repo's current HEAD).
 
 ## Windows notes
 `scripts/worktree.mjs remove` already unlinks every junction inside the worktree first and empties long paths; for anything
