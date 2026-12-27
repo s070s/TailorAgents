@@ -6,8 +6,8 @@ import { spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { PWSH_ARGS, REPO_DIR, SCRIPT_TIMEOUT_MS, fileHashes, installedHashes, newHome, newScratchRoot, noPwsh, readJson, removeScratchRoot, runInstall, writeJson,
-  writeTree } from './helpers.mjs';
+import { PWSH_ARGS, REPO_DIR, SCRIPT_TIMEOUT_MS, fileHashes, installedHashes, newHome, newScratchRoot, noPwsh, readJson, removeScratchRoot, runInstall, runPwsh,
+  scratchEnv, writeJson, writeTree } from './helpers.mjs';
 
 const RETIRED_DENY_RULES = ['Bash(git reset *)', 'Bash(git restore:*)', 'PowerShell(git restore *)',
   'Bash(git stash)', 'Bash(git stash -*)', 'PowerShell(git stash pop *)',
@@ -294,6 +294,7 @@ test('install claude: the plugin step runs (dry run, fake claude)', { skip: noPw
   assert.match(result.output, /--- plugins/);
   assert.match(result.output, /dry-run: claude plugin install feature-dev@claude-plugins-official/);
   assert.match(result.output, /dry-run: claude plugin marketplace add anthropics\/claude-plugins-official/);
+  assert.match(result.output, /dry-run: claude plugin disable playwright@claude-plugins-official --scope user --json/, 'an essential plugin that stays off is disabled after its install');
   assert.doesNotMatch(result.output, /marketplace add \S*superpowers/, 'no chosen plugin comes from superpowers-dev');
   assert.doesNotMatch(result.output, /not recognized/);
   assert.ok(!fs.existsSync(layout.claude), 'a dry run writes nothing');
@@ -345,6 +346,41 @@ function runPluginStep(treeDir, inventoryIds, chosenIds) {
   assert.equal(result.status, 0, result.stderr);
   return JSON.parse(result.stdout);
 }
+
+// Invoke-PluginCommand run on its own as a real run (no test flag): `claude` is a function of the script, so no program
+// starts, in a scratch home all the same. A function does not set the exit code, so the stand-in does.
+test('install claude: a plugin command that fails is an issue, one that finds its goal already met is done', { skip: noPwsh }, () => {
+  const layout = newHome(scratchRoot, 'plugin-command');
+  const label = 'disable tool@market at user scope';
+  const longError = 'x'.repeat(300);
+  const answers = [[0, 'disabled'], [1, 'the plugin is already disabled'], [1, 'already_in_goal_state'], [1, 'network error'], [1, longError]];
+  const script = [
+    '$ErrorActionPreference = "Stop"',
+    `. '${path.join(REPO_DIR, 'installer', 'common.ps1')}'`,
+    `. '${path.join(REPO_DIR, 'clients', 'claude', 'install.ps1')}'`,
+    '$calls = [System.Collections.Generic.List[string]]::new()',
+    'function claude { $calls.Add(($args -join " ")); $global:LASTEXITCODE = $fakeExit; $fakeText }',
+    '$DryRun = $false',
+    '$runs = foreach ($answer in (\'' + JSON.stringify(answers) + '\' | ConvertFrom-Json)) {',
+    '  $fakeExit = [int]$answer[0]; $fakeText = [string]$answer[1]',
+    '  $Issues = [System.Collections.Generic.List[string]]::new()',
+    `  $lines = @(Invoke-PluginCommand @('plugin', 'disable', 'tool@market', '--scope', 'user', '--json') '${label}')`,
+    '  [ordered]@{ lines = $lines; issues = @($Issues) }',
+    '}',
+    '[ordered]@{ runs = @($runs); calls = @($calls) } | ConvertTo-Json -Depth 5 -Compress',
+  ].join('\n');
+  const result = runPwsh(['-Command', script], scratchEnv(layout, { AGENTS_INSTALL_TEST: '' }));
+  assert.equal(result.status, 0, result.output);
+  const { runs, calls } = JSON.parse(result.output);
+  assert.deepEqual(runs, [
+    { lines: [`done: ${label}`], issues: [] },
+    { lines: [`done: ${label} (already)`], issues: [] },
+    { lines: [`done: ${label} (already)`], issues: [] },
+    { lines: [], issues: [`${label} failed: network error`] },
+    { lines: [], issues: [`${label} failed: ${longError.slice(0, 200)}`] },
+  ]);
+  assert.deepEqual(calls, answers.map(() => 'plugin disable tool@market --scope user --json'));
+});
 
 // A marketplace whose address holds a token (named in settings.meta.json secretPluginKeys) is a manual step and its
 // plugins wait; the other marketplace is added.
