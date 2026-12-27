@@ -493,6 +493,30 @@ describeEachClient(ALL_CLIENTS, target => {
     }
   });
 
+  claudeRenderTest('font-match names the families that did not load, and fails when it scored none', async (t) => {
+    const root = makeFolder('missing-fonts');
+    const face = (family, weight, source) => `@font-face{font-family:"${family}";font-weight:${weight};src:${source}}`;
+    const drawn = 'local("Liberation Sans"),local("Arial")';
+    fs.writeFileSync(path.join(root, 'fonts.css'), [face('Drawn', 400, drawn), face('Broken', 400, 'url(/missing.woff2)'), face('Half', 700, drawn), face('Half', 400, 'url(/missing.woff2)')].join('\n'));
+    const picture = path.join(root, 'title.svg');
+    fs.writeFileSync(picture, '<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="200"><text x="20" y="130" font-size="120" font-family="Liberation Sans, Arial">Hamburg</text></svg>');
+    const server = await startServeStatic(root);
+    try {
+      const match = (fonts, css) => auditScript('font-match.mjs', '--image', picture, '--lines', 'Hamburg', '--fonts', fonts, '--weights', '400,700', '--fonts-css', css);
+      const some = match('Drawn,Broken,Half,Mispelled', `${server.base}/fonts.css`);
+      if (noBrowserHere(some)) return t.skip('no playwright-core or Chrome here');
+      assert.equal(some.status, 0, some.stdout + some.stderr);
+      assert.match(some.stdout, /^not loaded: Broken, Mispelled$/m, 'a family with one of its weights is not named');
+      assert.match(some.stdout, /^scored 2\/4 families /m);
+      const none = match('Lato,Inter', `http://127.0.0.1:${await freePort()}/css2`);
+      assert.equal(none.status, 1, none.stdout + none.stderr);
+      assert.match(none.stdout, /^not loaded: Lato, Inter$/m);
+      assert.match(none.stdout, /^scored 0\/2 families /m);
+    } finally {
+      server.stop();
+    }
+  });
+
   claudeRenderTest('contrast-scan measures text that fades in on scroll when the fade has ended, by CSS or by script', async (t) => {
     const root = makeFolder('fading-site');
     fs.writeFileSync(path.join(root, 'index.html'), plainPage(`<style>.late{opacity:0;color:#000}#css{transition:opacity .8s}#pulse{animation:pulse 2s infinite}@keyframes pulse{50%{transform:scale(1.1)}}</style>

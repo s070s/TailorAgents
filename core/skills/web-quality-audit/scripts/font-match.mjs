@@ -4,7 +4,8 @@
 // Usage: node font-match.mjs --image <png|jpg|webp|svg> --lines "First line|SECOND LINE" [--fonts "A,B,C"]
 //        [--weights 400,500,600,700] [--pick last|first] [--top 15] [--fonts-css <css2 endpoint, default Google Fonts>]
 // A family+weight is skipped when it does not exist or lacks a glyph of the text (e.g. Latin-only for Greek words):
-// a fallback font would otherwise be scored in its place. The score also rewards the right width (aspect ratio).
+// a fallback font would otherwise be scored in its place. A family of which no weight loaded (misspelled, offline) is
+// named as "not loaded". Exit 1 when no family was scored. The score also rewards the right width (aspect ratio).
 // The lines are the exact text of the image, top to bottom. The image may have a transparent or a plain background.
 import { readFileSync } from "node:fs";
 import { extname } from "node:path";
@@ -54,15 +55,16 @@ async function rankInPage({ fonts, weights, lines, imageUrl, pick }) {
   // A family covers the text when its width does not depend on the fallback font behind it.
   const measure = document.createElement("canvas").getContext("2d");
   const covers = (family, weight, text) => { const width = (fallback) => { measure.font = `${weight} 40px "${family}", ${fallback}`; return measure.measureText(text).width; }; return Math.abs(width("monospace") - width("serif")) < 0.5; };
-  const results = []; const uncovered = [];
+  const results = []; const uncovered = []; const loadedFamilies = new Set();
   // Every font file is fetched on demand: start the loads in batches (not one round trip after the other), then score.
   const combinations = fonts.flatMap((family) => weights.map((weight) => ({ family, weight })));
   for (let start = 0; start < combinations.length; start += FONT_LOAD_BATCH) {
-    await Promise.all(combinations.slice(start, start + FONT_LOAD_BATCH).map(({ family, weight }) => document.fonts.load(`${weight} 20px "${family}"`, lines.join(""))));
+    await Promise.all(combinations.slice(start, start + FONT_LOAD_BATCH).map(({ family, weight }) => document.fonts.load(`${weight} 20px "${family}"`, lines.join("")).catch(() => { /* a file that did not load: not scored below */ })));
   }
   for (const { family, weight } of combinations) {
     const loaded = [...document.fonts].some((face) => face.family.replace(/"/g, "") === family && String(face.weight) === String(weight) && face.status === "loaded");
     if (!loaded) continue; // this weight does not exist for the family
+    loadedFamilies.add(family);
     if (!covers(family, weight, lines.join(""))) { uncovered.push(`${family} ${weight}`); continue; }
     let total = 0;
     lines.forEach((text, index) => {
@@ -77,7 +79,7 @@ async function rankInPage({ fonts, weights, lines, imageUrl, pick }) {
     });
     results.push({ family, weight, score: total / lines.join("").length });
   }
-  return { results, uncovered };
+  return { results, uncovered, notLoaded: fonts.filter((family) => !loadedFamilies.has(family)) };
 }
 
 const browser = await launchBrowser();
@@ -93,9 +95,11 @@ try {
   const sorted = [...best.values()].sort((a, b) => b.score - a.score);
   for (const result of sorted.slice(0, Number(options.top ?? 15))) console.log(`${result.score.toFixed(3)}  ${result.family} ${result.weight}`);
   if (ranking.uncovered.length) console.log(`skipped, missing glyphs for the text: ${ranking.uncovered.join(", ")}`);
+  if (ranking.notLoaded.length) console.log(`not loaded: ${ranking.notLoaded.join(", ")}`);
   // Last, because heavy.mjs prints only the end of the output.
   const best3 = sorted.slice(0, 3).map((result) => `${result.family} ${result.weight} (${result.score.toFixed(3)})`).join(", ");
   console.log(`scored ${sorted.length}/${fonts.length} families (best weight each); 1.000 = same shapes; best: ${best3 || "none"}`);
+  process.exitCode = sorted.length ? 0 : 1;
 } finally {
   await browser.close();
 }

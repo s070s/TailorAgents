@@ -71,8 +71,8 @@ visit; never submit a site's forms yourself. Third-party sites ("compare with X"
 5. **Font match:** cut the reference lettering to an image (SVG logo from the site, or a screenshot crop) — for "the
    title", check whether the title is an h1 (fonts-drawn names it) or an image/logo (then match the image) — and give
    the exact text of each line top-to-bottom. Families missing a glyph of the text (e.g. Latin-only for Greek) are
-   skipped and listed. Scores near 1 are close; differences under ~0.02 are a tie — show the top 3 on a comparison
-   sheet. **Always recommend one**, listed first with the reason, even inside a tie (tie-break: full coverage of the
+   skipped and listed; `not loaded: …` names the families that were never compared (misspelled name, offline).
+   Scores near 1 are close; differences under ~0.02 are a tie — show the top 3 on a comparison sheet. **Always recommend one**, listed first with the reason, even inside a tie (tie-break: full coverage of the
    site's languages, e.g. Greek; the weights the site needs; licence; then the closest look on the sheet); the user
    may choose another. Why: "nearly tied, you choose" hands the decision back without the facts you just measured.
    Adopting a font (or any third-party asset): record its license with licensed-asset-sourcing.
