@@ -11,7 +11,9 @@
 # A key whose lock stays held for PAR_LOCK_WAIT seconds (default 1800) is not run: its line says rc=75 lock-timeout.
 # Logs and locks go under $TMPDIR, default the client's temp folder. A lock records its holder's pid and is taken
 # over at once when that pid is gone; a waiting run says who holds it every 30 s.
-# Output: one line per key "<key> rc=<exit> err=<error-marker lines> t=<s>" and a final "DONE".
+# Output: one line per key "<key> rc=<exit> err=<error-marker lines> t=<s>" and a final "DONE <green>/<keys> green", which is
+# printed too. rc=missing = no result: the run of that key was killed, or never started because another one was.
+# Exit: 0 every key green | 1 a key is red or has no result | 2 main checkout refused.
 # Green = rc=0 and err=0. Error markers: VERDICT_ERROR_RE (empty = none). Timeout per run: RUN_TIMEOUT (300).
 set -uo pipefail
 wt=${1:?worktree}; P=${2:?parallel}; out=${3:?outfile}; tmpl=${4:?command template}; shift 4
@@ -58,5 +60,13 @@ run_one() {
 export -f run_one acquire_lock release_lock lock_owner_epoch lock_is_stale steal_stale_lock
 export announce_every
 tr '\n' '\0' < "$jobs" | xargs -0 -P "$P" -I{KEY} bash -c 'run_one "$@"' _ {KEY} "$wt" "$out" "$logd" "$tmpl" "$tmp"
+# xargs hands out no further key once a run was killed, so count the lines per key (a key can be given twice).
+missing=$({ sed 's/^/R/' "$out"; sed 's/^/K/' "$jobs"; } | awk '
+  { key = substr($0, 2) }
+  /^R/ { if (sub(/ rc=[0-9]+ err=[0-9]* t=[0-9]+ log=.*/, "", key)) results[key]++; next }
+  results[key]-- <= 0 { print key " rc=missing err=0 t=0 log=none" }')
+[ -n "$missing" ] && printf '%s\n' "$missing" >> "$out"
+total=$(grep -c '' "$jobs"); green=$(grep -cE ' rc=0 err=0 t=[0-9]+ log=' "$out")
 rm -f "$jobs"
-echo DONE >> "$out"
+echo "DONE ${green:-0}/$total green" | tee -a "$out"
+[ "${green:-0}" -eq "$total" ]

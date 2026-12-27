@@ -57,7 +57,7 @@ SHELL: start every command with "cd <your worktree> &&". Run commands in the FOR
 GIT: small atomic commits, explicit 'git add <paths>', messages in the repo's style with no AI attribution (no Co-Authored-By or "Generated with" lines). ${A.NEVER}
 ${A.EXTRA_RULES}`
 
-const PARTEXT = `Run tests in parallel: ${A.PAR} (one line per test 'key rc= err= t=', final DONE; green = rc=0 and err=0). Use a results file name unique to your item. It runs through heavy.mjs: exit 75 = no heavy slot came free within 5 min, not a test result; run it again. Give the Bash call a timeout of 5 min plus the run time.`
+const PARTEXT = `Run tests in parallel: ${A.PAR} (one line per test 'key rc= err= t=', final DONE <green>/<keys>; green = rc=0 and err=0; exit 0 = all green, 1 = a test is red or has no result, rc=missing). Use a results file name unique to your item. It runs through heavy.mjs: exit 75 = no heavy slot came free within 5 min, not a test result; run it again. Give the Bash call a timeout of 5 min plus the run time.`
 
 const IMPL = {
   type: 'object',

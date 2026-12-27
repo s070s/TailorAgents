@@ -468,7 +468,7 @@ describeEachClient(ALL_CLIENTS, target => {
       const outFile = path.join(testDir, 'pr2-held.txt');
       const environment = { ...process.env, TMPDIR: forwardSlashes(testDir), PAR_LOCK_WAIT: '3', RUN_TIMEOUT: String(SHORT_RUN_TIMEOUT_SECONDS) };
       const result = spawnSync(bash, [forwardSlashes(PAR_RUN), forwardSlashes(worktree), '1', forwardSlashes(outFile), 'true {}', key], { encoding: 'utf8', env: environment, timeout: RUN_TIMEOUT_MS });
-      assert.equal(result.status, 0, `${result.stdout}${result.stderr}`);
+      assert.equal(result.status, 1, `${result.stdout}${result.stderr}`); // a key that did not run is not green
       assert.match(fs.readFileSync(outFile, 'utf8'), /held-key rc=75 .*lock-timeout/);
       assert.match(result.stderr, /held by pid/);
       assert.ok(fs.existsSync(lock), 'the live holder lost its lock');

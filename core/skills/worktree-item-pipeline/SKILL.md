@@ -53,7 +53,7 @@ Script paths: `{{agents:skills-dir}}/worktree-item-pipeline/scripts/<file>`. {{a
 |---|---|
 | `scripts/merge_item.sh` | locked, optimistic merge of one rebased branch into the main checkout (env `MAIN`, `LOCAL_FILES`, `MERGE_STYLE=ff|no-ff`; `LOCAL_FILES` is newline-separated, one path per line, names with spaces are fine, and a space-separated list is read as one path) |
 | `scripts/lock.sh` | sourced by both scripts: the lock folder records its holder's pid and start time; a lock is taken over when that pid is gone (or by age), a waiter says who holds it every 30 s, and gives up after `MERGE_LOCK_WAIT` / `PAR_LOCK_WAIT` seconds (`merge_item.sh` exit 14, `par_run.sh` line `rc=75`) |
-| `scripts/par_run.sh` | run N test commands in parallel in a worktree with per-test locks; refuses the main checkout, and a separate clone (exit 2; `PAR_ALLOW_MAIN=1` overrides); `{}` is replaced by the key as one quoted argument (write `{}` without quotes), and log and lock names carry a checksum of the key |
+| `scripts/par_run.sh` | run N test commands in parallel in a worktree with per-test locks; refuses the main checkout, and a separate clone (exit 2; `PAR_ALLOW_MAIN=1` overrides); `{}` is replaced by the key as one quoted argument (write `{}` without quotes), and log and lock names carry a checksum of the key; exit 0 only when every key is green, 1 when one is red or has no result (`rc=missing`) |
 | {{agents:worktree-item-pipeline-3}} |
 | `references/integrator-protocol.md` | the integrator's full steps and report schema |
 | `references/recovery.md` | broken/stale/locked worktrees, lost branches, uncommitted agent work, orphan processes, journals |

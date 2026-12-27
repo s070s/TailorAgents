@@ -596,10 +596,10 @@ syncBuiltinESMExports();
   });
 
   // par_run.sh with TMPDIR in the scratch folder; the template writes its argument to a file so the key can be checked.
-  function runParRun(worktree, outFile, template, keys, extraEnvironment = {}) {
+  function runParRun(worktree, outFile, template, keys, extraEnvironment = {}, parallel = '2') {
     const toBash = text => text.replace(/\\/g, '/');
     const environment = { ...process.env, TMPDIR: toBash(testDir), ...extraEnvironment };
-    const result = spawnSync(bash, [toBash(PAR_RUN), toBash(worktree), '2', toBash(outFile), template, ...keys], { encoding: 'utf8', env: environment, timeout: RUN_TIMEOUT_MS });
+    const result = spawnSync(bash, [toBash(PAR_RUN), toBash(worktree), parallel, toBash(outFile), template, ...keys], { encoding: 'utf8', env: environment, timeout: RUN_TIMEOUT_MS });
     return { code: result.status, output: `${result.stdout}${result.stderr}` };
   }
 
@@ -645,5 +645,34 @@ syncBuiltinESMExports();
     }
     const named = runIn(plain, { MAIN: plain.replace(/\\/g, '/') });
     assert.deepEqual([named.code, named.ran], [2, false], named.output);
+  });
+
+  test('par_run.sh exits 1 when a key is red, by its exit code or its error lines, and DONE counts the green ones', { skip: noBash() }, () => {
+    const worktree = path.join(testDir, 'par-red');
+    fs.mkdirSync(worktree);
+    const outFile = path.join(testDir, 'par-red.txt');
+    const red = runParRun(worktree, outFile, '[ {} != bad ]', ['good', 'bad']);
+    assert.equal(red.code, 1, red.output);
+    assert.match(red.output, /DONE 1\/2 green/);
+    assert.match(fs.readFileSync(outFile, 'utf8'), /^bad rc=1 err=0 [\s\S]*^DONE 1\/2 green\n$/m);
+    const marker = runParRun(worktree, outFile, 'echo {}', ['good', 'ERROR'], { VERDICT_ERROR_RE: 'ERROR' });
+    assert.equal(marker.code, 1, marker.output);
+    assert.match(fs.readFileSync(outFile, 'utf8'), /^ERROR rc=0 err=1 /m);
+    const green = runParRun(worktree, outFile, '[ {} != bad ]', ['good', 'fine']);
+    assert.equal(green.code, 0, green.output);
+    assert.match(fs.readFileSync(outFile, 'utf8'), /^DONE 2\/2 green\n$/m);
+  });
+
+  // xargs hands out no further key once one of its shells was killed.
+  test('par_run.sh writes rc=missing for every key without a result, a key given twice included, and exits 1', { skip: noBash() }, () => {
+    const worktree = path.join(testDir, 'par-killed');
+    fs.mkdirSync(worktree);
+    const outFile = path.join(testDir, 'par-killed.txt');
+    // The lock of a key records the pid of the shell that runs it.
+    const template = 'if [ {} = "kill me" ]; then kill -9 "$(cut -d" " -f1 "$TMPDIR"/par_run_locks/kill_me-*/owner)"; fi';
+    const result = runParRun(worktree, outFile, template, ['a [1]', 'kill me', 'a [1]', 'after'], {}, '1');
+    assert.equal(result.code, 1, result.output);
+    const lines = fs.readFileSync(outFile, 'utf8').trim().split('\n').map(line => line.replace(/ err=.*/, ''));
+    assert.deepEqual(lines, ['a [1] rc=0', 'kill me rc=missing', 'a [1] rc=missing', 'after rc=missing', 'DONE 1/4 green']);
   });
 });
