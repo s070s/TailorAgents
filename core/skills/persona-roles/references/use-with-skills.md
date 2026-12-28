@@ -17,8 +17,11 @@ Keep every line that fits the role, also when the request names no use; Review a
 | Work on a task | any | project-tasks | Work | a task from `.agents/project/tasks/`: always this skill, it leads to the next two. A role's own idea becomes a task only after the owner's yes |
 | Work: new behaviour or a fix | engineering, QA | tdd | Work | work without a task file |
 | Work: existing code | engineering | maintainable-code | Work | work without a task file |
+| Work: tests for a feature, project or specification | QA | test-suite | Work | plans the levels first; a live test that writes needs the owner's yes |
 | Suggest: needs and rules | any role that the next two rows do not name | project-requirements | Suggest | a proposal enters as an open question (`Q-###`). It becomes a requirement when the owner says yes; the source is then the owner, with the date |
 | Suggest: design of a feature | engineering, UX, data | project-spec | Suggest | open decisions go to the owner |
+| Suggest: how a new system is built | architecture, engineering, operations | system-design | Suggest | what is hard to undo or costs money goes to the owner |
+| Suggest: language, framework, database, host | architecture, engineering | tech-stack-architect | Suggest | licences and versions from their source; nothing is installed or ordered |
 | Suggest: documents | documentation, support | project-docs | Suggest | |
 | A claim about a law, standard or limit | any | source-verified-research | none: read it when a claim comes up | nothing found: "unverified" |
 | Rules on a client's live site | any | client-content-guard | none: its rules apply | public pages only, no form, no contact; text changes are proposals |
