@@ -34,11 +34,15 @@ function makeTempDir() {
   return fs.mkdtempSync(path.join(SCRATCH_BASE, 'test-re-'));
 }
 
+// Python prints \r\n on Windows; the tests compare lines.
+const withUnixLineEnds = text => (text || '').replaceAll('\r\n', '\n');
+
 function runPython(scriptPath, args) {
   const result = spawnSync('uv', ['run', '--no-project', 'python', '-I', scriptPath, ...args], {
     encoding: 'utf8', timeout: SCRIPT_TIMEOUT_MS, env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' },
   });
-  return { code: result.status, output: `${result.stdout || ''}${result.stderr || ''}`, stdout: result.stdout || '' };
+  const stdout = withUnixLineEnds(result.stdout);
+  return { code: result.status, output: `${stdout}${withUnixLineEnds(result.stderr)}`, stdout };
 }
 
 function runJson(scriptPath, args) {

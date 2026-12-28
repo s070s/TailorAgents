@@ -325,7 +325,9 @@ fs[${JSON.stringify(method)}] = (...args) => {
     const repo = path.join(testDir, crypto.randomBytes(4).toString('hex'));
     const file = path.join(repo, 'dir', name);
     fs.mkdirSync(path.dirname(file), { recursive: true });
-    const git = (...args) => spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'merge.conflictStyle=diff3', ...args],
+    const git = (...args) => spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'merge.conflictStyle=diff3',
+      // the PC's own setting would write the merged file with \r\n
+      '-c', 'core.autocrlf=false', ...args],
       { cwd: repo, encoding: 'utf8', timeout: RUN_TIMEOUT_MS });
     const commit = lines => {
       fs.writeFileSync(file, lines.map(line => `${line}\n`).join(''));

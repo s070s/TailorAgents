@@ -38,11 +38,14 @@ function makeTempDir() {
   return directory;
 }
 
+// Python prints \r\n on Windows; the tests compare lines.
+const withUnixLineEnds = text => (text || '').replaceAll('\r\n', '\n');
+
 function runScript(scriptPath, args, { cwd, env } = {}) {
   const result = spawnSync('uv', ['run', '--no-project', 'python', '-I', scriptPath, ...args], {
     encoding: 'utf8', timeout: SCRIPT_TIMEOUT_MS, cwd, env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1', ...env },
   });
-  return { code: result.status, stdout: result.stdout || '', stderr: result.stderr || '' };
+  return { code: result.status, stdout: withUnixLineEnds(result.stdout), stderr: withUnixLineEnds(result.stderr) };
 }
 
 function writeFile(directory, name, content) {
