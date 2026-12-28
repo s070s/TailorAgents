@@ -98,28 +98,33 @@
       "playwright": {
         "type": "local",
         "command": ["npx", "-y", "@playwright/mcp@0.0.84", "--headless", "--isolated"],
+        "codemode": false,
         "disabled": true
       },
       "microsoft-docs": {
         "type": "remote",
         "url": "https://learn.microsoft.com/api/mcp",
+        "codemode": false,
         "disabled": true
       },
       "ghidra-mcp": {
         "type": "local",
         "command": ["uvx", "--from", "git+https://github.com/LaurieWired/GhidraMCP@1e980252087b2479a21b9ca6d82d5829538651a7", "ghidra-mcp", "--ghidra-server", "http://127.0.0.1:8080/"],
+        "codemode": false,
         "disabled": true
       },
       "rea": {
         "type": "local",
         "command": ["npx", "-y", "rea-agents@6.10.1", "mcp"],
         "environment": { "NO_UPDATE_NOTIFIER": "1" },
+        "codemode": false,
         "disabled": true
       },
       "github": {
         "type": "remote",
         "url": "https://api.githubcopilot.com/mcp/",
         "headers": { "Authorization": "Bearer {env:GITHUB_MCP_TOKEN}" },
+        "codemode": false,
         "disabled": true
       }
     }

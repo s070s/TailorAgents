@@ -1449,7 +1449,7 @@ test('the shell tool: background: true is a background run for pre-bash', async 
 // execute (Code Mode) was left unguarded: its script read any file.
 test('execute (Code Mode) is refused: no guard reads its code', async () => {
   const guards = await newGuards();
-  await assert.rejects(beforeCall(guards, 'execute', { code: 'await fs.readFile("x")' }), /runs code that no guard can check/);
+  await assert.rejects(beforeCall(guards, 'execute', { code: 'await fs.readFile("x")' }), /runs code that no guard can check.*"codemode": false/);
 });
 
 // cmd.exe was read as Bash: set X=push&& git %X% ran git push unasked.

@@ -79,6 +79,8 @@ test('opencode.json: 2.x keys only, valid permission rules, no per-PC or secret 
     assert.ok(['local', 'remote'].includes(server.type), `mcp.servers.${name} needs a type`);
     assert.equal(server.disabled, true, `mcp.servers.${name} stays off until a project needs it`);
     assert.ok(!('enabled' in server), `mcp.servers.${name}: "enabled" is the OpenCode 1 name`);
+    // D-189: the server's tools are offered directly, not only through Code Mode, whose tool execute is refused
+    assert.equal(server.codemode, false, `mcp.servers.${name}.codemode`);
     if (server.type === 'local') assert.ok(Array.isArray(server.command), `mcp.servers.${name}.command is an array`);
     for (const value of Object.values(server.headers || {})) assert.match(value, /\{env:[A-Z0-9_]+\}/, `mcp.servers.${name} headers use an {env:} reference`);
   }

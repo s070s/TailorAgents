@@ -95,6 +95,7 @@ test('install opencode moves an OpenCode 1 config to 2.x and keeps the PC\'s own
   assert.deepEqual(config.mcp.servers['my-server'], { type: 'local', command: ['my-server'], disabled: false });
   assert.deepEqual(config.mcp.servers.playwright.command.slice(0, 2), ['npx', '-y']);
   assert.equal(config.mcp.servers.playwright.disabled, false);
+  assert.equal(config.mcp.servers.playwright.codemode, false, 'an entry from before the key gets it');
   assert.ok(!('github' in config.mcp.servers), 'github is optional and was not chosen');
   assert.deepEqual(config.instructions.length, 2);
   assert.ok(config.instructions.includes('my-rules.md'));

@@ -102,7 +102,8 @@ const UNGUARDED_TOOLS = new Set(['question', 'skill', 'subagent', 'webfetch', 'w
 // refusal stays until a probe does.
 const CODE_TOOLS = new Set(['execute']);
 export const CODE_TOOL_REFUSAL = 'hook guard: this tool runs code that no guard can check, so it was not run. Use: the shell '
-  + 'tool for commands and the edit, write or patch tools for edits';
+  + 'tool for commands and the edit, write or patch tools for edits. An MCP server this PC added itself offers its tools '
+  + 'directly with "codemode": false in its mcp.servers entry';
 export const UNREADABLE_EDIT = 'hook guard: this edit names no file path the guard can read (no path, or a patch without a '
   + '"*** Add/Update/Delete File:" line), so it was not run. Use: name the file in path, or write the patch with one such '
   + 'header line per file';

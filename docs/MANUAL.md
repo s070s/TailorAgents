@@ -269,6 +269,18 @@ The install merges the repo's keys (permissions, hooks, environment, model, effo
 - Change a value by hand or in Claude's own settings. A reinstall puts the repo's value back for the repo's keys, after backing up the file.
 - Keep a change for good on every PC: run `sync.ps1` (below), commit, and install.
 
+### OpenCode: switching an MCP server on or off
+
+Every MCP server the install adds to OpenCode starts switched off. To use one:
+
+1. Open `%USERPROFILE%\.config\opencode\opencode.json`.
+2. Find the server under `mcp` > `servers` (`playwright`, `microsoft-docs`, `ghidra-mcp`, `rea` or `github`; a server your PC did not choose at install is not there).
+3. Set `"disabled": false` to switch it on, or `"disabled": true` to switch it off. The next install keeps your choice.
+
+For one project only, copy the whole server entry into that project's `opencode.json` and set `disabled` there; the entry there replaces the global one. `github` also needs the environment variable `GITHUB_MCP_TOKEN`.
+
+A server you add yourself needs `"codemode": false` in its entry. Without it OpenCode offers its tools only through the tool `execute`, which the guards refuse.
+
 ### Your own rules
 
 - `~/.claude/CLAUDE.md` comes from `core/rules/global.md`; skills from `core/skills/`; subagents from `core/agents/`; hooks from `core/hooks/cc/`; Claude-only files from `clients/claude/files/`.
