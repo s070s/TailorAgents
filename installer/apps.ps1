@@ -251,6 +251,13 @@ function Get-InstalledWingetPackage($Tool, $Installed) {
     return $matching[0]
 }
 
+# The other installed ids of a runtime line: the majors beside the one the uninstall takes.
+function Get-OtherLineId($Tool, $Installed, [string]$Chosen) {
+    if (-not $Tool.Contains('versionLine')) { return @() }
+    $pattern = '^' + [regex]::Escape($Tool['versionLine']['package']).Replace('\{major}', '(\d+)') + '$'
+    return @($Installed | Where-Object { $_ -match $pattern -and $_ -ne $Chosen })
+}
+
 # The toolkit items of the inventory that are on this PC: tools (winget, mise, PowerShell module) and Claude plugins.
 function Get-ToolkitCandidate {
     $installed = Get-InstalledPackage -Toolkit
@@ -268,7 +275,9 @@ function Get-ToolkitCandidate {
         }
         if (-not $key -or -not $installed.Contains($key)) { continue }
         $package = if ($tool['kind'] -eq 'winget') { $key } else { $tool['package'] }
-        $candidates.Add([ordered]@{ name = $tool['id']; kind = $tool['kind']; package = $package; item = $tool })
+        $candidate = [ordered]@{ name = $tool['id']; kind = $tool['kind']; package = $package; item = $tool }
+        if ($tool['kind'] -eq 'winget') { $candidate['otherIds'] = @(Get-OtherLineId $tool $installed $package) }
+        $candidates.Add($candidate)
     }
     foreach ($plugin in @($(if ($Inventory.Contains('plugins')) { $Inventory['plugins'] }) | Where-Object { $_ })) {
         if ($installed.Contains("plugin:$($plugin['id'])")) { $candidates.Add([ordered]@{ name = Get-PluginName $plugin['id']; kind = 'plugin'; package = $plugin['id']; item = $plugin }) }

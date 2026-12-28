@@ -9,7 +9,8 @@ Parts, asked one by one in an interactive console (-Parts answers them; non-inte
            its native config (the PC's own keys, hooks, servers and text stay), pc-profile.json and the machine rules;
            a CLAUDE.md (Claude Code) or AGENTS.md (OpenCode) an install replaced is not put back: a step names its backup
   backups  the *.bak-<timestamp> files earlier installs left in the client's folders
-  temp     the client's temp folder (%TEMP%\<client>: logs, caches, browser profiles)
+  temp     the client's temp folder (%TEMP%\<client>: logs, caches, browser profiles). Your work there (*.reg,
+           net.txt, re\, folders with a .git entry) stays unless a console question or -RemoveTempWork says so
   desktop  the client's desktop app;  cli  its command-line program (the program only: sign-in, sessions, history and
            the client's own settings always stay)
   toolkit  toolkit tools and Claude Code plugins you pick (-Tools), once for the PC
@@ -47,6 +48,8 @@ param(
     [switch]$KeepMcpServers,
     # Files and config values changed on this PC since the install go too.
     [switch]$RemoveChanged,
+    # The temp part takes your work in the temp folder too (*.reg, net.txt, re\, folders with a .git entry).
+    [switch]$RemoveTempWork,
     [switch]$DryRun
 )
 Set-StrictMode -Version 3.0
@@ -98,7 +101,9 @@ $script:RemovalSucceeded = $false
 # The tools every part of this PC's set-up runs on, and why (Get-ToolNeed adds the cases that depend on what stays).
 $UninstallerTool = 'pwsh'
 # The runtime each mise backend installs and runs its tools with (an npm: tool needs node, ...).
-$BackendNeeds = [ordered]@{ 'npm:' = 'node'; 'pipx:' = 'uv'; 'dotnet:' = 'dotnet-sdk'; 'go:' = 'go-sdk'; 'cargo:' = 'rustup' }
+$BackendNeeds = [ordered]@{ 'npm:' = 'node'; 'pipx:' = 'uv'; 'dotnet:' = 'dotnet-sdk'; 'go:' = 'go-sdk'; 'cargo:' = 'rustup'; 'gem:' = 'ruby-runtime' }
+# The programs an MCP server may start with, and the toolkit item each of them comes with.
+$ServerPrograms = [ordered]@{ node = 'node'; npm = 'node'; npx = 'node'; uv = 'uv'; uvx = 'uv' }
 $ProfileMarkers = [ordered]@{ mise = @('mise activate pwsh', 'mise activate bash'); direnv = @('direnv hook pwsh', 'direnv hook bash') }
 # The trailing comment of setup.ps1's PATH repair line in the PowerShell profile (its $PathRepairMarker).
 $PathRepairMarker = 'adds the saved PATH entries this window lacks'
@@ -132,7 +137,11 @@ function Get-ClientInventory([string]$Client, [switch]$WithBackups) {
     if (Test-ClientSetup $ClientManifest ($Client -in $script:ClientsElsewhere)) { $present['setup'] = "its set-up in $(@($roots | ForEach-Object { $_.dir }) -join ', ')" }
     if ($backups.Count -gt 0) { $present['backups'] = "$($backups.Count) backup file(s) (*.bak-*) of earlier installs" }
     $tempDir = Get-ClientTempDir $ClientManifest
-    if (Test-Path -LiteralPath $tempDir) { $present['temp'] = "its temp folder $tempDir (logs, caches, browser profiles)" }
+    if (Test-Path -LiteralPath $tempDir) {
+        $work = @(if ($WithBackups) { Get-TempWorkPath $tempDir })
+        $workNote = if ($work.Count -gt 0) { "; your work there stays unless you say so: $(@($work | ForEach-Object { [IO.Path]::GetRelativePath($tempDir, $_) }) -join ', ')" } else { '' }
+        $present['temp'] = "its temp folder $tempDir (logs, caches, browser profiles$workNote)"
+    }
     foreach ($app in $apps) {
         $source = Get-AppSource $app
         if (-not $source) { continue }
@@ -194,6 +203,159 @@ function Write-NotOwnedTool($Candidates, $Owned) {
     if ($others.Count -gt 0) { Write-Output "toolkit: on this PC before the set-up, so not taken by all or -Keep (name one with -Tools to uninstall it): $($others -join ', ')" }
 }
 
+# --- the temp folder
+
+# What in a temp folder is the PC's work and not a log, cache or browser profile: registry and network undo files, the
+# re skills' work (re\) and folders with a .git entry. A folder that cannot be looked into counts as work.
+function Get-TempWorkPath([string]$TempDir) {
+    if (Test-Path -LiteralPath (Join-Path $TempDir '.git')) { return @($TempDir) }
+    $found = [System.Collections.Generic.List[string]]::new()
+    $folders = [System.Collections.Generic.Stack[string]]::new()
+    $folders.Push($TempDir)
+    while ($folders.Count -gt 0) {
+        $folder = $folders.Pop()
+        try { $items = @(Get-ChildItem -LiteralPath $folder -Force -ErrorAction Stop) }
+        catch { $found.Add($folder); continue }
+        foreach ($item in $items) {
+            if (-not $item.PSIsContainer) {
+                if ($item.Extension -eq '.reg' -or $item.Name -eq 'net.txt') { $found.Add($item.FullName) }
+                continue
+            }
+            # a link is not walked into: what it points at is elsewhere
+            if ($item.Attributes.HasFlag([IO.FileAttributes]::ReparsePoint)) { continue }
+            $isWork = ($folder -eq $TempDir -and $item.Name -eq 're') -or (Test-Path -LiteralPath (Join-Path $item.FullName '.git'))
+            if ($isWork) { $found.Add($item.FullName) } else { $folders.Push($item.FullName) }
+        }
+    }
+    return @($found)
+}
+
+# The largest paths under $Folder that hold none of $Work: what can go around it. A link beside kept work stays too.
+function Get-PathAround([string]$Folder, [string[]]$Work) {
+    if ($Folder -in $Work) { return }
+    if (@($Work | Where-Object { $_.StartsWith("$Folder\", [StringComparison]::OrdinalIgnoreCase) }).Count -eq 0) { return $Folder }
+    foreach ($item in @(Get-ChildItem -LiteralPath $Folder -Force)) {
+        if ($item.Attributes.HasFlag([IO.FileAttributes]::ReparsePoint)) { continue }
+        Get-PathAround $item.FullName $Work
+    }
+}
+
+# Whether the PC's work in a temp folder goes too: -RemoveTempWork, else a question in a console.
+function Test-TempWorkRemoval([string]$Client, [string[]]$Work) {
+    if ($RemoveTempWork) { return $true }
+    if ($DryRun -or -not (Test-InteractiveConsole)) {
+        $ManualSteps.Add("$Client`: your work in its temp folder stayed (listed above as kept); run uninstall.ps1 again with -Parts temp -RemoveTempWork to remove it too")
+        return $false
+    }
+    return Read-YesNo "$Client`: also remove your work in its temp folder: $($Work -join ', ')?"
+}
+
+# The temp part: everything goes but the PC's work, unless that goes too.
+function Remove-TempFolder([string]$Client) {
+    $tempDir = Get-ClientTempDir $ClientManifest
+    $work = @(Get-TempWorkPath $tempDir)
+    if ($work.Count -gt 0 -and (Test-TempWorkRemoval $Client $work)) { $work = @() }
+    foreach ($path in $work) { Write-Output "kept (your work in the temp folder): $path" }
+    Move-PathToBin @(Get-PathAround $tempDir $work) $env:TEMP 'temp folder'
+}
+
+# --- MCP servers
+
+# The servers of one client's native config, as name and words of the command line.
+function Get-ConfigServer([string]$Client) {
+    if ($Client -eq 'codex') {
+        $path = Join-Path $ConfigDir 'config.toml'
+        if (-not (Test-Path -LiteralPath $path)) { return }
+        $server = $null
+        $inBlock = $false
+        foreach ($line in @((Read-TextFile $path) -split '\r?\n')) {
+            if ($line -match '^# (>>>|<<<) tailor-agents') { $inBlock = $Matches[1] -eq '>>>'; $server = $null }
+            elseif ($line -match '^\s*\[') {
+                $server = $null
+                if ($line -match '^\s*\[mcp_servers\.["'']?([^\]."'']+)["'']?\]') { $server = [ordered]@{ name = $Matches[1]; words = @(); inBlock = $inBlock }; $server }
+            }
+            elseif ($server -and $line -match '^\s*(command|args)\s*=(.*)$') {
+                $key = $Matches[1]
+                $words = @([regex]::Matches($Matches[2], '"([^"]*)"|''([^'']*)''') | ForEach-Object { $_.Groups[1].Value + $_.Groups[2].Value })
+                $server.words = @(if ($key -eq 'command') { $words + $server.words } else { $server.words + $words })
+            }
+        }
+        return
+    }
+    $tables = @()
+    if ($Client -eq 'claude') {
+        $folder = if ($env:CLAUDE_CONFIG_DIR) { $ConfigDir } else { $HOME }
+        $document = Read-JsonFile (Join-Path $folder '.claude.json')
+        if ($document) {
+            $tables += $document['mcpServers']
+            if ($document['projects'] -is [System.Collections.IDictionary]) { $tables += @($document['projects'].Values | ForEach-Object { $_['mcpServers'] }) }
+        }
+    }
+    elseif ($Client -eq 'copilot') {
+        $document = Read-JsonFile (Join-Path $ConfigDir 'mcp-config.json')
+        if ($document) { $tables += $document['mcpServers'] }
+    }
+    else {
+        foreach ($file in @('opencode.json', 'opencode.jsonc')) {
+            $document = Read-JsonFile (Join-Path $ConfigDir $file)
+            if ($document -and $document['mcp'] -is [System.Collections.IDictionary]) { $tables += @($document['mcp'], $document['mcp']['servers']) }
+        }
+    }
+    foreach ($table in @($tables | Where-Object { $_ -is [System.Collections.IDictionary] })) {
+        foreach ($name in @($table.Keys)) {
+            $entry = $table[$name]
+            if ($entry -isnot [System.Collections.IDictionary] -or -not $entry.Contains('command')) { continue }
+            $words = @($entry['command'])
+            if ($entry.Contains('args')) { $words += @($entry['args']) }
+            [ordered]@{ name = $name; words = $words; inBlock = $false }
+        }
+    }
+}
+
+# The repo's servers of this client that go with its set-up: unchanged since the install (Clear-RepoEntry decides that
+# the same way for the removal itself). Codex: those of the managed block.
+function Get-GoingServerName([string]$Client, $Servers) {
+    if ($Client -eq 'codex') { return @($Servers | Where-Object { $_.inBlock } | ForEach-Object { $_.name }) }
+    $label = @{ copilot = 'mcp-config.json'; opencode = 'opencode.json' }[$Client]
+    if (-not $label) { return @() }
+    $repo = Get-RepoRecord $label
+    if (-not $repo) { $repo = Read-JsonFile (Join-Path $RepoDir "clients\$Client\files\$label") }
+    $live = Read-JsonFile (Join-Path $ConfigDir $label)
+    if (-not $live) { return @() }
+    if ($Client -eq 'copilot') { $repoServers = $repo['mcpServers']; $liveServers = $live['mcpServers'] }
+    else { $repoServers = $(if ($repo['mcp']) { $repo['mcp']['servers'] }); $liveServers = $(if ($live['mcp']) { $live['mcp']['servers'] }) }
+    if ($repoServers -isnot [System.Collections.IDictionary] -or $liveServers -isnot [System.Collections.IDictionary]) { return @() }
+    # a list of its own: this look must not add to what the run reports as changed
+    $ChangedItems = [System.Collections.Generic.List[string]]::new()
+    # assigned first: the list comes wrapped, and passing it straight on would hand the caller one item
+    $names = Clear-RepoEntry (Merge-Dictionary $liveServers ([ordered]@{})) $repoServers $label @('headers', 'env', 'environment', 'disabled')
+    return $names
+}
+
+# What the MCP servers that stay after this run start with: the toolkit item and the words for the refusal.
+function Get-KeptServerProgram($Plans) {
+    foreach ($plan in $Plans) {
+        Select-Client $plan.client
+        try {
+            $servers = @(Get-ConfigServer $plan.client)
+            $going = @(if ('setup' -in $plan.chosen -and -not $KeepMcpServers) { Get-GoingServerName $plan.client $servers })
+        }
+        catch {
+            foreach ($tool in @($ServerPrograms.Values | Select-Object -Unique)) { [ordered]@{ tool = $tool; text = "MCP servers of $($plan.client) (its config cannot be read)" } }
+            continue
+        }
+        foreach ($server in $servers) {
+            if ($server.name -in $going) { continue }
+            $words = @($server.words | Where-Object { $_ })
+            # cmd /c npx ... starts npx
+            if ($words.Count -gt 2 -and [IO.Path]::GetFileNameWithoutExtension("$($words[0])") -eq 'cmd') { $words = @($words[2..($words.Count - 1)]) }
+            if ($words.Count -eq 0) { continue }
+            $program = [IO.Path]::GetFileNameWithoutExtension("$($words[0])")
+            if ($ServerPrograms.Contains($program)) { [ordered]@{ tool = $ServerPrograms[$program]; text = "MCP server $($server.name) of $($plan.client)" } }
+        }
+    }
+}
+
 # The clients whose set-up stays after this run, and the client programs that stay.
 function Get-RemainingClient($Plans) {
     $setups = @($Plans | Where-Object { $_.active -and 'setup' -notin $_.chosen } | ForEach-Object { $_.client })
@@ -204,7 +366,7 @@ function Get-RemainingClient($Plans) {
         })
     # every client program's npm package, the ones this run removes too (a removed program needs no Node)
     $appNpmPackages = @(foreach ($plan in $Plans) { foreach ($app in $plan.apps) { if ($app.Contains('npm') -and $app['npm']) { $app['npm'] } } })
-    return [ordered]@{ setups = $setups; apps = $apps; appNpmPackages = $appNpmPackages }
+    return [ordered]@{ setups = $setups; apps = $apps; appNpmPackages = $appNpmPackages; servers = @(Get-KeptServerProgram $Plans) }
 }
 
 # The guard hooks send these commands to the tool (inventory ids), so a set-up that stays loses a command when it goes.
@@ -256,6 +418,7 @@ function Get-ToolNeed($Candidate, $Remaining, $StayingTools, $GoingTools) {
     }
     $dependents = @($StayingTools | Where-Object { $name -in @(Get-ToolDependency $_) } | ForEach-Object { $_['name'] })
     $dependents += @(Get-OwnToolDependent $name $Remaining $StayingTools $GoingTools)
+    $dependents += @($Remaining.servers | Where-Object { $_.tool -eq $name } | ForEach-Object { $_.text })
     if ($name -eq 'mise') {
         # every mise tool that stays, the PC's own ones too, runs through mise
         $goingMiseTools = @($GoingTools | Where-Object { $_['kind'] -eq 'mise' } | ForEach-Object { "mise:$(Get-MiseToolName $_['package'])" })
@@ -458,7 +621,8 @@ function Uninstall-ClientApp([string]$Client, $App) {
     $source = Get-AppSource $App
     $removedBefore = $RemovedFiles.Count
     $script:RemovalSucceeded = $false
-    if ($App['kind'] -eq 'cli') { Invoke-ClientStep $Client 'Clear-ClientAppLink' }
+    # only winget's program has the added link; elsewhere the link may be the command itself, which must stay findable
+    if ($App['kind'] -eq 'cli' -and $source -eq 'winget') { Invoke-ClientStep $Client 'Clear-ClientAppLink' }
     switch ($source) {
         'winget' { Invoke-RemovalCommand 'winget' @('uninstall', '-e', '--id', $App['package'], '--disable-interactivity', '--accept-source-agreements') "winget uninstall $($App['package'])" }
         'npm' { Invoke-RemovalCommand 'npm' @('uninstall', '-g', $App['npm']) "npm uninstall -g $($App['npm'])" }
@@ -506,6 +670,9 @@ function Uninstall-ToolkitItem($Candidate, $RemovedTools) {
     }
     if (-not $RemovalSucceeded) { return }
     $RemovedTools.Add($Candidate['name'])
+    if ($Candidate.Contains('otherIds')) {
+        foreach ($id in $Candidate['otherIds']) { $ManualSteps.Add("$($Candidate['name'])`: $id is installed too and stayed, as it may be yours; to remove it: winget uninstall -e --id $id") }
+    }
     Clear-ToolSetting $Candidate['name']
 }
 
@@ -602,7 +769,11 @@ function Save-SharedState([string[]]$RemovedSetups, [bool]$AnySetupLeft, [bool]$
         }
         catch { $Issues.Add("$ClientsFilePath cannot be read, so it was left as it is: $($_.Exception.Message)") }
     }
-    if ($RemoveBackups) { Move-PathToBin @(Find-BackupFile $SharedFolder) $SharedFolder 'backups' }
+    if ($RemoveBackups) {
+        $backupFiles = @(Find-BackupFile $SharedFolder)
+        Save-BackupCopy $backupFiles $SharedFolder 'shared'
+        Move-PathToBin @($backupFiles | Where-Object { -not $BackupFailures.Contains($_) }) $SharedFolder 'backups'
+    }
     if (-not $DryRun -and (Test-Path -LiteralPath $SharedFolder) -and @(Get-ChildItem -LiteralPath $SharedFolder -Force).Count -eq 0) {
         try { Remove-Item -LiteralPath $SharedFolder -Force }
         catch { Write-Output "kept: $SharedFolder (the empty folder is in use: $($_.Exception.Message))" }
@@ -781,7 +952,7 @@ try {
                 Add-RulesBackupStep $plan.client $rulesBackups -BackupsWent:('backups' -in $plan.chosen)
                 if ('temp' -in $plan.chosen) {
                     Write-Output '--- temp folder'
-                    Move-PathToBin @(Get-ClientTempDir $ClientManifest) $env:TEMP 'temp folder'
+                    Remove-TempFolder $plan.client
                 }
             }
             catch { $Issues.Add("$($plan.client)`: uninstall stopped: $($_.Exception.Message)") }

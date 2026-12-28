@@ -1006,6 +1006,92 @@ test('a runtime installed at another major than the pinned package (an LTS line 
   assert.match(missing.output, /openjdk21/);
 });
 
+test('a runtime line with two installed majors: one is uninstalled and the other is named with its command', { skip: noPwsh }, () => {
+  const layout = newLayout('runtime-two-majors');
+  install(layout, 'claude');
+  const result = uninstall(layout, ['-Clients', 'claude', '-Parts', 'toolkit', '-Tools', 'jdk', '-DryRun'],
+    { AGENTS_TEST_INSTALLED_PACKAGES: 'Git.Git,EclipseAdoptium.Temurin.25.JDK,EclipseAdoptium.Temurin.27.JDK' });
+  assert.equal(result.status, 0, result.output);
+  assert.match(result.output, /dry-run: winget uninstall -e --id EclipseAdoptium\.Temurin\.25\.JDK /);
+  assert.match(result.output, /EclipseAdoptium\.Temurin\.27\.JDK is installed too and stayed.*winget uninstall -e --id EclipseAdoptium\.Temurin\.27\.JDK/);
+  assert.doesNotMatch(result.output, /dry-run: winget uninstall -e --id EclipseAdoptium\.Temurin\.27/);
+});
+
+test('the command link beside a program goes only before a winget uninstall', () => {
+  const app = readText(UNINSTALL).split('function Uninstall-ClientApp')[1].split('\nfunction ')[0];
+  assert.match(app, /-and \$source -eq 'winget'\) \{ Invoke-ClientStep \$Client 'Clear-ClientAppLink' \}/);
+});
+
+test('the backups of the shared state are copied before they go', { skip: noPwsh }, () => {
+  const layout = newLayout('shared-backups');
+  install(layout, 'claude');
+  const name = 'selection.json.bak-20260101-120000-000-1234';
+  const backup = path.join(path.dirname(layout.selection), name);
+  fs.writeFileSync(backup, '{}\n');
+  // the shared state's backups go with a client's backups part, so the client needs one of its own
+  fs.writeFileSync(path.join(layout.claude, 'settings.json.bak-20260101-120000-000-1234'), '{}\n');
+  const result = uninstall(layout, ['-Clients', 'claude', '-Parts', 'backups']);
+  assert.equal(result.status, 0, result.output);
+  assert.ok(!fs.existsSync(backup), result.output);
+  const root = path.join(layout.home, 'TailorAgents-backup');
+  const [stamp] = fs.readdirSync(root);
+  assert.equal(readText(path.join(root, stamp, 'shared', name)), '{}\n');
+});
+
+test('the temp part keeps undo files, re work and work trees unless -RemoveTempWork is given', { skip: noPwsh }, () => {
+  const layout = newLayout('temp-work');
+  const temp = path.join(layout.temp, 'claude');
+  const kept = ['x.reg', 'net.txt', path.join('re', 'notes.md'), path.join('runs', 'tree', '.git'), path.join('runs', 'tree', 'work.txt')];
+  writeTree(temp, Object.fromEntries([...kept, 'old.log', path.join('runs', 'run.log')].map(file => [file, 'x'])));
+  const result = uninstall(layout, ['-Clients', 'claude', '-Parts', 'temp']);
+  assert.equal(result.status, 0, result.output);
+  assert.match(result.output, /^claude: its temp folder .*x\.reg/m, 'the plan names them');
+  assert.match(result.output, /^kept \(your work in the temp folder\): .*runs.tree\r?$/m);
+  assert.match(result.output, /-RemoveTempWork/);
+  for (const file of kept) assert.ok(fs.existsSync(path.join(temp, file)), file);
+  assert.ok(!fs.existsSync(path.join(temp, 'old.log')) && !fs.existsSync(path.join(temp, 'runs', 'run.log')), result.output);
+  const all = uninstall(layout, ['-Clients', 'claude', '-Parts', 'temp', '-RemoveTempWork']);
+  assert.equal(all.status, 0, all.output);
+  assert.ok(!fs.existsSync(temp), all.output);
+});
+
+test('Node and uv stay while an MCP server that stays starts with npx or uvx', { skip: noPwsh }, () => {
+  const layout = newLayout('server-runtimes');
+  install(layout, 'opencode,copilot,codex');
+  const packages = { AGENTS_TEST_INSTALLED_PACKAGES: 'jdx.mise,mise:node,astral-sh.uv' };
+  const args = ['-Clients', 'opencode,copilot,codex', '-Parts', 'setup,toolkit', '-Tools', 'node,uv', '-DryRun'];
+  const keeping = uninstall(layout, [...args, '-KeepMcpServers'], packages);
+  assert.equal(keeping.status, 0, keeping.output);
+  assert.match(keeping.output, /stays: node, needed by .*MCP server playwright of copilot/);
+  assert.match(keeping.output, /stays: node, needed by .*MCP server playwright of codex/);
+  const going = uninstall(layout, args, packages);
+  assert.doesNotMatch(going.output, /^stays: /m, 'the repo\'s own servers go with the set-up');
+  writeJson(path.join(layout.claude, '.claude.json'), { mcpServers: { mine: { command: 'npx', args: ['-y', 'x'] } } });
+  const own = uninstall(layout, args, packages);
+  assert.match(own.output, /stays: node, needed by .*MCP server mine of claude/);
+  assert.doesNotMatch(own.output, /stays: uv/);
+  fs.appendFileSync(path.join(layout.codex, 'config.toml'), '\n[mcp_servers.mine]\ncommand = "uvx"\nargs = ["x"]\n');
+  assert.match(uninstall(layout, args, packages).output, /stays: uv, needed by MCP server mine of codex/);
+});
+
+test('a plugin that starts a server says what it needs', () => {
+  assert.match(readText(path.join(REPO_DIR, 'clients', 'claude', 'phrases.json')), /playwright@claude-plugins-official\\", \\"needs\\": \\"node\\"/);
+});
+
+test('every mise backend that runs on a runtime is known to the uninstall, ruby\'s gem: too', { skip: noPwsh }, () => {
+  // read as text: the file holds phrase markers, so it is not JSON before it is rendered
+  const inventory = readText(path.join(REPO_DIR, 'core', 'skills', 'fresh-pc-setup', 'inventory.json'));
+  const prefixes = new Set([...inventory.matchAll(/"kind": "mise", "package": "([a-z]+:)/g)].map(match => match[1]));
+  assert.ok(prefixes.size > 3, 'the inventory lists mise backends');
+  // these two only download a release, so no runtime runs them
+  for (const prefix of ['github:', 'aqua:']) prefixes.delete(prefix);
+  const map = readText(UNINSTALL).match(/^\$BackendNeeds = .*$/m)[0];
+  for (const prefix of prefixes) assert.ok(map.includes(`'${prefix}'`), `${prefix} is missing`);
+  const result = uninstall(newLayout('gem-own'), ['-Clients', 'claude', '-Parts', 'toolkit', '-Tools', 'ruby-runtime', '-DryRun'],
+    { AGENTS_TEST_INSTALLED_PACKAGES: 'RubyInstallerTeam.RubyWithDevKit.4.0,mise:gem:jekyll' });
+  assert.match(result.output, /stays: ruby-runtime, needed by gem:jekyll/);
+});
+
 test('-KeepMcpServers: the repo\'s MCP servers stay in the OpenCode, Copilot and Codex configs while the rest of the set-up goes', { skip: noPwsh }, () => {
   const layout = newLayout('keep-mcp');
   install(layout, 'opencode,copilot,codex');
