@@ -92,19 +92,25 @@ function taskFromFile(file) {
   };
 }
 
-// The task files of a folder and of its done/ folder, each task once: { tasks, unreadable }.
-export function readTaskFolder(folder) {
+// The task files of a folder and of its done/ folder, each task once: { files: [{ file, filePath }], unreadable }.
+export function readTaskFiles(folder) {
   const byId = new Map();
   let unreadable = 0;
   for (const part of [folder, path.join(folder, 'done')]) {
     const names = fs.existsSync(part) ? fs.readdirSync(part).filter(name => name.endsWith('.json') && name !== GENERATED_FILE) : [];
     for (const name of names) {
-      const file = readJson(path.join(part, name));
-      if (file?.task_id && file.tracking) byId.set(file.task_id, taskFromFile(file));
+      const filePath = path.join(part, name);
+      const file = readJson(filePath);
+      if (file?.task_id && file.tracking) byId.set(file.task_id, { file, filePath });
       else unreadable += 1;
     }
   }
-  return { tasks: [...byId.values()], unreadable };
+  return { files: [...byId.values()], unreadable };
+}
+
+export function readTaskFolder(folder) {
+  const { files, unreadable } = readTaskFiles(folder);
+  return { tasks: files.map(({ file }) => taskFromFile(file)), unreadable };
 }
 
 // The project's own tasks folder, in the first of its checkouts that has one; null when none has.

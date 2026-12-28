@@ -67,6 +67,8 @@ skills/audit/references/severity.md
 skills/audit/scripts/batch_plan.py
 skills/automation-pacing/SKILL.md
 skills/clarify-form/SKILL.md
+skills/clarify-form/evals/evals.json
+skills/clarify-form/scripts/open-decisions.mjs
 skills/clarify-form/template.html
 skills/client-content-guard/SKILL.md
 skills/client-content-guard/evals/evals.json

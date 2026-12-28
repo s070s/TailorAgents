@@ -1,0 +1,165 @@
+// Checks the script of the clarify-form skill that gathers a project's open decisions (open-decisions.mjs) on an invented
+// project in the scratch folder: every marked decision once, with its source and what waits for it, none that is
+// answered, and after the answers what they unblocked. The logic is the same in every render, so it runs on one client.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { FULL_RUN_CLIENT, SCRATCH_BASE, describeEachClient, hookEnvironment } from '../support/rendered-clients.mjs';
+
+const RUN_TIMEOUT_MS = 60000;
+
+function writeText(filePath, text) {
+  fs.mkdirSync(path.dirname(filePath), { recursive: true });
+  fs.writeFileSync(filePath, text);
+}
+
+function task(id, status, extra = {}) {
+  const { reason = null, action = null, objective = `Objective of ${id}`, dependsOn = [] } = extra;
+  return {
+    task_id: id,
+    tracking: {
+      status, owner_required: status === 'blocked_owner', depends_on: dependsOn,
+      human_intervention: { required: status === 'blocked_owner', reason, action_required: action, resume_condition: reason && 'the owner answered' },
+    },
+    task: { title: `Title of ${id}`, objective },
+  };
+}
+
+const REQUIREMENTS = [
+  '# Requirements', '', '## Assumptions', '- A-001: prices hold no tax', '',
+  '## Open questions',
+  '- Q-001: How long are orders kept? It decides the size of the disk. The owner answers.',
+  '- Q-002: Which currencies? Answered 2026-12-01: euro only.',
+  '- ~~Q-003: Is there a guest order?~~',
+  '- Q-004: Who may delete an order?',
+  '  It changes the rights of the staff page.', '',
+  '## Later', '- nothing here is open', '',
+].join('\n');
+
+const DESIGN = [
+  '# Design', '',
+  'The mail service is OPEN: our own server or a provider?', '',
+  'The word `TBD` in code is no mark, and open questions in prose are none either.', '',
+  '```', 'TBD: not in a code block', '```', '',
+  '## Open decisions', '',
+  '| ID | Question | Answer |', '|---|---|---|',
+  '| Q-001 | How long are orders kept? | |',
+  '| Q-005 | Dark mode? | decided (2026-12-02): yes |',
+  '| Q-006 | Which logo? | |', '',
+].join('\n');
+
+const REGISTRY = [
+  '# Audit', '',
+  '| ID | Severity | Title | Route |', '|---|---|---|---|',
+  '| AUD-001 | high | Sum is wrong | now |',
+  '| AUD-002 | medium | Old backups are kept for ever | owner decision |', '',
+].join('\n');
+
+const LEDGER = [
+  '# Move - ledger', '',
+  '- 2026-12-10 10:00 local. P-3 blocked (owner): which host gets the files?',
+  '  RESUME: P-4.', '',
+].join('\n');
+
+describeEachClient([FULL_RUN_CLIENT], target => {
+  const SCRIPT = path.join(target.treeDir, 'skills', 'clarify-form', 'scripts', 'open-decisions.mjs');
+
+  function makeProject() {
+    const root = path.join(SCRATCH_BASE, `decisions-${crypto.randomBytes(5).toString('hex')}`, 'my shop');
+    const agents = path.join(root, '.agents', 'project');
+    const tasks = [
+      task('S-1', 'blocked_owner', { reason: 'Waits for Q-004', action: 'Say who may delete an order' }),
+      task('S-2', 'blocked_owner', { reason: 'Two payment providers fit', action: 'Pick the payment provider' }),
+      task('S-3', 'todo', { objective: 'Delete old orders (Q-001)' }),
+      task('S-4', 'todo', { dependsOn: ['S-2'] }),
+      task('S-5', 'done', { objective: 'Was about Q-001' }),
+    ];
+    for (const item of tasks) writeText(path.join(agents, 'tasks', `${item.task_id}.json`), JSON.stringify(item));
+    writeText(path.join(agents, 'REQUIREMENTS.md'), REQUIREMENTS);
+    writeText(path.join(agents, 'audit-2026-12-05.md'), REGISTRY);
+    writeText(path.join(agents, 'archive', 'OLD.md'), '## Open questions\n- Q-099: long gone?\n');
+    writeText(path.join(root, 'docs', 'DESIGN.md'), DESIGN);
+    writeText(path.join(root, 'plans', 'move.ledger.md'), LEDGER);
+    return { root, agents, ledger: path.join(root, 'plans', 'move.ledger.md') };
+  }
+
+  function run(project, args = []) {
+    const env = hookEnvironment(path.dirname(project.root));
+    return spawnSync(process.execPath, [SCRIPT, '--repo', project.root, ...args], { cwd: project.root, env, encoding: 'utf8', timeout: RUN_TIMEOUT_MS });
+  }
+
+  function gather(project, args = []) {
+    const result = run(project, ['--json', ...args]);
+    assert.equal(result.status, 0, result.stderr);
+    return JSON.parse(result.stdout).decisions;
+  }
+
+  test('collecting open decisions is a trigger of this skill alone, and its marks are the ones the script reads', () => {
+    const skillsDir = path.join(target.treeDir, 'skills');
+    const files = fs.readdirSync(skillsDir).map(name => path.join(skillsDir, name, 'SKILL.md')).filter(file => fs.existsSync(file));
+    const owners = files.filter(file => /^description: .*open decisions/m.test(fs.readFileSync(file, 'utf8')));
+    assert.deepEqual(owners.map(file => path.basename(path.dirname(file))), ['clarify-form']);
+    // the text the skill writes behind an answered entry is one the script takes as answered
+    const project = makeProject();
+    writeText(path.join(project.root, 'docs', 'DESIGN.md'), '## Open decisions\n- Q-006: Which logo? Answered 2026-12-10: the round one\n');
+    assert.ok(!gather(project).some(decision => decision.id === 'Q-006'));
+  });
+
+  test('every marked decision once, with its sources and what waits for it, none that is answered', () => {
+    const project = makeProject();
+    const decisions = gather(project, ['--file', project.ledger]);
+    const byId = Object.fromEntries(decisions.map(item => [item.id ?? item.text, item]));
+    assert.deepEqual(Object.keys(byId).sort(), [
+      'AUD-002', 'P-3', 'Q-001', 'Q-004', 'Q-006', 'S-2', 'The mail service is OPEN: our own server or a provider?',
+    ].sort());
+    assert.deepEqual(byId['Q-001'].sources, ['.agents/project/REQUIREMENTS.md:7', 'docs/DESIGN.md:15']);
+    assert.deepEqual(byId['Q-001'].waits, ['S-3']);
+    // the task that waits for Q-004 is not a second decision
+    assert.deepEqual(byId['Q-004'].waits, ['S-1']);
+    assert.match(byId['Q-004'].text, /Who may delete an order\? It changes the rights/);
+    assert.deepEqual([byId['S-2'].sources, byId['S-2'].waits], [['.agents/project/tasks/S-2.json'], ['S-2', 'S-4']]);
+    assert.match(byId['S-2'].text, /Two payment providers fit.*Pick the payment provider/);
+    assert.deepEqual(byId['P-3'].sources, ['plans/move.ledger.md:3']);
+  });
+
+  test('the list is short, and says so when nothing is open', () => {
+    const project = makeProject();
+    const { stdout } = run(project);
+    assert.match(stdout, /^6 open decisions/);
+    assert.match(stdout, /^\d\. Q-001: .*\n {3}source: \.agents\/project\/REQUIREMENTS\.md:7, docs\/DESIGN\.md:15; waits: S-3$/m);
+    fs.rmSync(path.join(project.root, 'docs'), { recursive: true });
+    fs.rmSync(project.agents, { recursive: true });
+    assert.match(run(project).stdout, /^no open decisions/);
+  });
+
+  test('after the answers it names the answered decisions and the tasks they unblock', () => {
+    const project = makeProject();
+    const earlier = path.join(path.dirname(project.root), 'decisions.json');
+    fs.writeFileSync(earlier, run(project, ['--json']).stdout);
+    const requirements = path.join(project.agents, 'REQUIREMENTS.md');
+    // answered in one of its two places is answered
+    fs.writeFileSync(requirements, REQUIREMENTS.replace('The owner answers.', 'The owner answers. Answered 2026-12-10: two years (from the invoice date).'));
+    const providers = task('S-2', 'todo');
+    fs.writeFileSync(path.join(project.agents, 'tasks', 'S-2.json'), JSON.stringify(providers));
+    const { stdout } = run(project, ['--since', earlier]);
+    assert.match(stdout, /^answered now: Q-001, S-2$/m);
+    assert.match(stdout, /^unblocked now: S-3, S-2, S-4 \(after S-2\)$/m);
+    assert.match(stdout, /^4 open decisions/m);
+  });
+
+  test('it changes nothing and refuses a wrong option in one line', () => {
+    const project = makeProject();
+    const listing = () => fs.readdirSync(project.root, { recursive: true }).sort();
+    const before = listing();
+    run(project);
+    assert.deepEqual(listing(), before);
+    for (const args of [['--nothing'], ['--file', 'missing.md'], ['--since', project.ledger]]) {
+      const result = run(project, args);
+      assert.equal(result.status, 2, args.join(' '));
+      assert.match(result.stderr, /^open-decisions: [^\n]+\n$/);
+    }
+  });
+});

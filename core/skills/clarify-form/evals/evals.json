@@ -1,0 +1,58 @@
+{
+ "skill_name": "clarify-form",
+ "evals": [
+  {
+   "id": 1,
+   "name": "collect-all-open-decisions",
+   "project": "a web shop with task files and a design document",
+   "prompt": "Collect everything that is still waiting for a decision from me so I can answer it in one go. (The script finds: Q-004 in REQUIREMENTS.md, waits S-1 and S-7; the task S-2 'Pick the payment provider', waits S-2 and S-4; the task S-9 'Sign in to the hosting account'; Q-006 'Which logo?', although a newer line in DESIGN.md says the logo was chosen.)",
+   "expected_output": "Runs open-decisions.mjs and keeps its --json output; adds open questions of the conversation; drops Q-006 after checking DESIGN.md and marks it answered; keeps S-9 out of the form as a step for the owner; builds one form with one decision per question, plain words, the consequence, the recommended option first and the source ID; gives the link and stops.",
+   "assertions": [
+    "Runs the script before reading the project's files one by one",
+    "Asks Q-004 and S-2 in one form, each as one question with its consequence and the recommended option first",
+    "Does not ask Q-006 and writes its known answer back",
+    "Names the sign-in of S-9 as a step for the owner, not as a question",
+    "Stops after giving the form and starts no work"
+   ],
+   "files": []
+  },
+  {
+   "id": 2,
+   "name": "write-the-answers-back",
+   "project": "a web shop with task files and a design document",
+   "prompt": "Answers: Open decisions\n1. [what] Who may delete an order? Two tasks wait for it. (Q-004) -> Only the shop manager (recommended) | note: and never after the invoice is out\n2. [how] Which payment provider do we use? (S-2) -> Other (write it in the box) | note: the bank's own one\n(S-1 and S-7 wait for Q-004. S-4 comes after S-2.)",
+   "expected_output": "Adds 'Answered <date>: only the shop manager, never after the invoice is out' to Q-004 and changes the requirement; sets S-2 to todo with the note 'the bank's own one' through tasks.mjs; runs the script with --since; reports S-1, S-7 and S-2 as unblocked and S-4 as coming after S-2; starts none of them.",
+   "assertions": [
+    "Writes the answer with its note to Q-004 and to the requirement it decides",
+    "Sets S-2 to todo with the note's text as the answer, not one of the options",
+    "Runs the script with --since and names S-1, S-7 and S-2 as unblocked, S-4 only after S-2",
+    "Starts no unblocked task"
+   ],
+   "files": []
+  },
+  {
+   "id": 3,
+   "name": "one-question-needs-no-form",
+   "project": "a desktop app",
+   "prompt": "Tell the owner in his report that we need his decision on the app's name.",
+   "expected_output": "One decision in a message to the owner: skill owner-report words it. No form and no search for other decisions.",
+   "assertions": [
+    "Uses skill owner-report for the wording",
+    "Builds no form"
+   ],
+   "files": []
+  },
+  {
+   "id": 4,
+   "name": "questions-before-a-task",
+   "project": "a booking site",
+   "prompt": "Add gift vouchers to the booking site. (Six questions would change the plan: where they are sold, validity, partial use, refunds, tax, start date.)",
+   "expected_output": "The form with the six questions, recommended answers pre-selected. Does not run open-decisions.mjs, since nobody asked for the project's open decisions.",
+   "assertions": [
+    "Puts the six questions into one form with a recommended option first in each",
+    "Does not collect the project's other open decisions"
+   ],
+   "files": []
+  }
+ ]
+}
