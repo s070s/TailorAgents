@@ -56,7 +56,7 @@ const START_SKILL = /^([A-Z][a-z ]+): Load (.+), then run skill ([a-z0-9]+(?:-[a
 const START_OWN_TESTS = /^(Live test): Load (.+), then run the project's own tests: \S.*\.$/;
 const START_NOT_LIVE = /^(Live test): not tested live: \S/;
 // these change code, tests or dependencies, so only a Work line starts them; skill audit reads their scanners' output
-const CHANGING_SKILLS = new Set(['security-audit', 'code-health', 'test-coverage', 'optimize-performance', 'maintainable-code', 'tdd', 'dependency-upgrades']);
+const CHANGING_SKILLS = new Set(['security-audit', 'code-health', 'test-coverage', 'performance-engineering', 'maintainable-code', 'tdd', 'dependency-upgrades']);
 
 const MAIL = /(?<![\w.+-])[\w.+-]{1,64}@((?:[\w-]{1,63}\.){1,8}[a-z]{2,24})\b/gi;
 const IMAGE_SCALE = /^\d+x\.(?:png|jpe?g|webp|gif|svg|avif)$/i; // logo@2x.png

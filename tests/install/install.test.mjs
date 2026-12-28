@@ -720,28 +720,32 @@ test('the machine rules do not list the members of a chosen group or the tools t
   assert.match(result.output, /groups shell-automation \(without hyperfine\); single items none\. .*already on this PC \(use them, no question\): hyperfine, jq\./);
 });
 
-// A home an earlier install left with the skill and the OpenCode command under their old names (before the rename to
-// maintainable-code): the files are planted as that install recorded them, then the next run must retire them.
-test('a reinstall retires the renamed maintainability skill and OpenCode command of every client and leaves only backups', { skip: noPwsh }, () => {
+// A home an earlier install left with skills and an OpenCode command under their old names (before the renames to
+// maintainable-code and performance-engineering): the files are planted as that install recorded them, then the next
+// run must retire them.
+test('a reinstall retires the renamed skills and OpenCode command of every client and leaves only backups', { skip: noPwsh }, () => {
   const layout = newHome(scratchRoot, 'renamed-skill');
   const install = () => runInstall(layout, ['-Clients', 'all', '-Set', 'Essentials']);
   const first = install();
   assert.equal(first.status, 0, first.output);
 
-  const oldName = ['refactor', 'modular'].join('-');
-  const newName = 'maintainable-code';
+  const maintainability = { oldName: ['refactor', 'modular'].join('-'), newName: 'maintainable-code' };
+  const performance = { oldName: ['optimize', 'performance'].join('-'), newName: 'performance-engineering' };
   const skillOf = name => path.join('skills', name, 'SKILL.md');
   const commandOf = name => path.join('commands', `${name}.md`);
-  const planted = [
+  const skillPlaces = [
     { root: layout.claude, fileOf: skillOf },
     { root: layout.opencode, fileOf: skillOf },
-    { root: layout.opencode, fileOf: commandOf },
     { root: layout.copilot, fileOf: skillOf },
     { root: layout.agentsSkills, fileOf: name => path.join(name, 'SKILL.md') },
   ];
+  const planted = [
+    ...[maintainability, performance].flatMap(names => skillPlaces.map(place => ({ ...place, ...names }))),
+    { root: layout.opencode, fileOf: commandOf, ...maintainability },
+  ];
   const oldText = 'the text an earlier install put here\n';
   const oldHash = crypto.createHash('sha256').update(oldText).digest('hex').toUpperCase();
-  for (const { root, fileOf } of planted) {
+  for (const { root, fileOf, oldName } of planted) {
     writeTree(root, { [fileOf(oldName)]: oldText });
     const recordPath = path.join(root, 'repo-files.json');
     writeJson(recordPath, { ...readJson(recordPath), [fileOf(oldName)]: oldHash });
@@ -749,7 +753,7 @@ test('a reinstall retires the renamed maintainability skill and OpenCode command
 
   const second = install();
   assert.equal(second.status, 0, second.output);
-  for (const { root, fileOf } of planted) {
+  for (const { root, fileOf, oldName, newName } of planted) {
     const oldPath = path.join(root, fileOf(oldName));
     assert.ok(fs.existsSync(path.join(root, fileOf(newName))), `${fileOf(newName)} is installed in ${root}`);
     assert.ok(!fs.existsSync(oldPath), `${oldPath} is gone`);

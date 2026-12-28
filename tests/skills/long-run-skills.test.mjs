@@ -729,16 +729,16 @@ describeEachClient(ALL_CLIENTS, target => {
   });
 
   // R4-SKAUDIT-18: skill measure has tokei and hyperfine only.
-  test('areas.md sends load runs to optimize-performance, whose plan script knows the load role', () => {
+  test('areas.md sends load runs to performance-engineering, whose plan script knows the load role', () => {
     const areas = skillText('audit', 'references', 'areas.md');
     for (const id of ['1.6', '8.8']) {
       const row = areas.split('\n').find(line => line.startsWith(`| ${id} |`));
-      assert.match(row, /optimize-performance \(/, id);
+      assert.match(row, /performance-engineering \(/, id);
       assert.doesNotMatch(row, /\bmeasure\b/, id);
     }
     assert.match(areas, /`plan\.mjs <project folder> --roles load`/);
     assert.doesNotMatch(areas, /measure \([^)]*(load|build)/);
-    assert.ok(JSON.parse(skillText('optimize-performance', 'stacks.json')).roles.includes('load'));
+    assert.ok(JSON.parse(skillText('performance-engineering', 'stacks.json')).roles.includes('load'));
   });
 
   // R4-SKAUDIT-15: the Markdown fix item says "Severity high", the script wants sev, files, waits and last.

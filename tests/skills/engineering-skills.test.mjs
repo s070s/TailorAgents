@@ -31,6 +31,13 @@ const SKILLS = [
     neighbours: ['system-design', 'tech-guides', 'dependency-upgrades', 'project-init', 'project-requirements', 'source-verified-research', 'maintainable-code'],
     handOver: 'dependency-upgrades',
   },
+  {
+    name: 'performance-engineering',
+    maxDescription: 97,
+    triggers: ['profile and speed up', 'slow app', 'hotspots', 'load tests'],
+    neighbours: ['measure', 'lighthouse', 'system-design', 'maintainable-code', 'debug-protocol', 'code-health', 'tech-guides'],
+    handOver: 'lighthouse',
+  },
 ];
 
 // The rows of every markdown table under `heading` (of the whole text without one), each as its trimmed cells.
@@ -59,7 +66,10 @@ describeEachClient(ALL_CLIENTS, target => {
 
     sharedTest(`${skill.name}: the body names its neighbours, and an eval hands over to ${skill.handOver}`, () => {
       const body = skillText(skill.name, 'SKILL.md') + fs.readdirSync(path.join(skillsDir, skill.name, 'references')).map(file => skillText(skill.name, 'references', file)).join('\n');
-      for (const neighbour of skill.neighbours) assert.match(body, new RegExp(`skill \`?${neighbour}\\b`));
+      for (const neighbour of skill.neighbours) {
+        assert.match(body, new RegExp(`skill \`?${neighbour}\\b`));
+        assert.ok(fs.existsSync(path.join(skillsDir, neighbour, 'SKILL.md')), `skill ${neighbour} is not installed`);
+      }
       const { skill_name: evalSkill, evals } = readJson(path.join(skillsDir, skill.name, 'evals', 'evals.json'));
       assert.equal(evalSkill, skill.name);
       assert.ok(evals.length >= MINIMUM_EVALS);
@@ -99,6 +109,17 @@ describeEachClient(ALL_CLIENTS, target => {
     const deliverables = ['1. Requirements', '2. Recommended stack', '3. Architecture', '4. Comparison', '5. Compatibility', '6. Cost and complexity', '7. Risks and trade-offs', '8. Rejected', '9. Roadmap', '10. Decision records'];
     for (const heading of deliverables) assert.ok(template.includes(`\n## ${heading}\n`), heading);
     for (const caller of ['project-init', 'project-spec', 'system-design', 'dependency-upgrades']) assert.match(skillText(caller, 'SKILL.md'), /skill tech-stack-architect/, caller);
+  });
+
+  sharedTest('performance-engineering: every topic of the request has a row, and the steps name the references and the compare script', () => {
+    const topics = skillText('performance-engineering', 'references', 'topics.md');
+    const names = tableRows(topics).map(cells => { assert.ok(cells.every(Boolean), cells[0]); return cells[0].toLowerCase(); }).join('\n');
+    const requested = ['cpu', 'memory', 'disk and file i/o', 'network', 'database', 'inefficient algorithm', 'became slower', 'garbage collection', 'allocations', 'concurrency', 'thread pool',
+      'collections', 'object pooling', 'dependency injection overhead', 'slow query', 'query plan and cost', 'n+1', 'indexes', 'entity framework core', 'connection pool', 'unnecessary layers',
+      'service boundaries', 'caching', 'background work', 'throughput', 'benchmark tools', 'load and stress', 'no premature optimisation', 'correctness before speed', 'rank by impact', 'trade-offs'];
+    for (const topic of requested) assert.ok(names.includes(topic), topic);
+    const body = skillText('performance-engineering', 'SKILL.md');
+    for (const pointer of ['references/topics.md', 'references/load-and-regression.md', 'scripts/compare.mjs', 'expected gain']) assert.ok(body.includes(pointer), pointer);
   });
 
   sharedTest('system-design: the templates hold both forms, the record and one example of each diagram kind', () => {

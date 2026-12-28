@@ -13,7 +13,7 @@ Keep every line that fits the role, also when the request names no use; Review a
 | Find and fix: security | security | security-audit | Work | scans, upgrades and patches; own local or staging build only. It tries no way in: tell the owner when a penetration test was asked for |
 | Find and fix: code | engineering, QA | code-health | Work | runs the analyzers and fixes what they find |
 | Find and fix: tests | QA | test-coverage | Work | adds tests |
-| Find and fix: speed | performance | optimize-performance | Work | changes code, one measured change at a time |
+| Find and fix: speed | performance | performance-engineering | Work | changes code, one measured change at a time |
 | Work on a task | any | project-tasks | Work | a task from `.agents/project/tasks/`: always this skill, it leads to the next two. A role's own idea becomes a task only after the owner's yes |
 | Work: new behaviour or a fix | engineering, QA | tdd | Work | work without a task file |
 | Work: existing code | engineering | maintainable-code | Work | work without a task file |
