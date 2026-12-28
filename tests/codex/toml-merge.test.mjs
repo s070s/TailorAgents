@@ -54,6 +54,12 @@ test('parseToml reads the TOML 1.0 value kinds, tables, arrays of tables and dot
   assert.deepEqual(data.arr, [{ k: 1 }, { k: 2, sub: { n: 3 } }]);
 });
 
+test('parseToml reads what TOML 1.1 adds: inline tables over several lines, \\e and \\xHH, times without seconds (R4-TLTOML-10)', () => {
+  const text = 'env = { # why\n  A = "1", # first\n\n  B = { C = 2 }, # last\n}\nempty = {\n}\nescapes = "\\e[0m\\x41"\nat = 07:32\nday = 1979-05-27 07:32Z\n';
+  assert.deepEqual(plain(parseToml(text).data), { env: { A: '1', B: { C: 2 } }, empty: {}, escapes: '\x1b[0mA', at: '07:32', day: '1979-05-27 07:32Z' });
+  for (const invalid of ['a = { , }', 'a = { b = 1,, }', 'a = { b\n= 1 }', 'a = "\\x4"', 'a = 25:00', 'a = 07:32:61']) assert.throws(() => parseToml(invalid), TomlError, invalid);
+});
+
 test('parseToml refuses invalid TOML with its line and column', () => {
   const invalid = [
     'a = 1\na = 2', '[t]\n[t]', 'a = { b = 1 }\n[a]', 'a.b = 1\n[a.b]', 'a = "open', 'a = 1 b = 2', 'a = [1 2]', 'a =', '= 1',
@@ -367,6 +373,88 @@ test('a secret in a repo inline table stays on the PC and the repo file keeps th
   assert.deepEqual(exported.secretPaths.sort(), ['mcp_servers.rea.args', 'mcp_servers.rea.env.REA_API_KEY']);
   const again = mergeManagedBlock(live, exported.text);
   assert.deepEqual(plain(parseToml(again.text).data).mcp_servers.rea.env, { NO_UPDATE_NOTIFIER: '1', REA_API_KEY: token });
+});
+
+test('a multi-line inline table of the PC stays byte for byte, outside the block and in a repo server (R4-TLTOML-10)', () => {
+  const env = 'env = {\n  A = "1", # why\n  B = "2",\n}\n';
+  const own = `model = "x"\n\n[mcp_servers.mine]\ncommand = "y"\n${env}`;
+  const merged = mergeManagedBlock(own, BLOCK);
+  assert.equal(merged.state, 'merged', merged.notes.join('\n'));
+  assert.ok(merged.text.endsWith(`[mcp_servers.mine]\ncommand = "y"\n${env}`));
+  assert.equal(removeManagedBlock(merged.text).text, own);
+  const inServer = merged.text.replace('enabled = false\n', `enabled = false\n${env}`);
+  const again = mergeManagedBlock(inServer, BLOCK);
+  assert.ok(again.text.includes(`enabled = false\n${env}`), again.text);
+  assert.equal(mergeManagedBlock(again.text, BLOCK).state, 'unchanged');
+});
+
+test('a value the repo updates is no change of the PC: no reset note, and remove with the newer template keeps nothing (R4-TLTOML-08)', () => {
+  const template = `${BLOCK}[shell_environment_policy]\nset = { CI = "true", PAGER = "cat" }\n`;
+  const updated = template.replace('Read-only search', 'Searches').replace('@0.0.84', '@0.0.85').replace('PAGER = "cat"', 'PAGER = "less"');
+  const installed = mergeManagedBlock('model = "x"\n', template).text;
+  const result = mergeManagedBlock(installed, updated);
+  assert.deepEqual([result.state, result.notes], ['merged', []]);
+  assert.equal(result.text, mergeManagedBlock('model = "x"\n', updated).text);
+  assert.deepEqual(removeManagedBlock(installed, { blockTemplate: updated }), { state: 'removed', text: 'model = "x"\n', notes: [], kept: [] });
+  // the PC's own change is still one
+  const edited = installed.replace('PAGER = "cat"', 'PAGER = "more"');
+  assert.deepEqual(mergeManagedBlock(edited, updated).notes, ['config.toml: shell_environment_policy.set.PAGER reset to the repo value']);
+  assert.deepEqual(removeManagedBlock(edited, { blockTemplate: updated }).kept, ['shell_environment_policy.set.PAGER']);
+  // an older block has a list of key ids without hashes: a difference counts as the PC's, as before
+  const older = installed.replace(/^# repo-keys: (.*)$/m, (line, json) => `# repo-keys: ${JSON.stringify(Object.fromEntries(Object.entries(JSON.parse(json)).map(([id, keys]) => [id, Object.keys(keys)])))}`);
+  assert.notEqual(older, installed);
+  assert.deepEqual(removeManagedBlock(older, { blockTemplate: updated }).kept, ['agents.searcher', 'mcp_servers.playwright', 'shell_environment_policy.set.PAGER']);
+  assert.equal(mergeManagedBlock(older, updated).notes.length, 3);
+});
+
+test('a repo server whose enabled line the PC took out stays on (R4-TLTOML-09)', () => {
+  const installed = mergeManagedBlock('model = "x"\n', BLOCK).text;
+  const result = mergeManagedBlock(installed.replace('enabled = false\n', ''), BLOCK);
+  assert.equal(plain(parseToml(result.text).data).mcp_servers.playwright.enabled, true);
+  assert.equal(mergeManagedBlock(result.text, BLOCK).state, 'unchanged');
+  // a repo that sets the switch for the first time decides it
+  const withoutSwitch = mergeManagedBlock('', BLOCK.replace('enabled = false\n', '')).text;
+  assert.equal(plain(parseToml(mergeManagedBlock(withoutSwitch, BLOCK).text).data).mcp_servers.playwright.enabled, false);
+});
+
+test('a repo inline table the PC wrote as dotted keys is merged like the inline table (R4-TLTOML-V1)', () => {
+  const template = '[shell_environment_policy]\nset = { CI = "true", PAGER = "cat" }\n';
+  const live = mergeManagedBlock('model = "x"\n', template).text.replace(/^set = .*$/m, 'set.CI = "no"\ninherit = "all"\nset.JAVA_HOME = "D:/j"');
+  const result = mergeManagedBlock(live, template);
+  assert.equal(result.state, 'merged', result.notes.join('\n'));
+  assert.deepEqual(plain(parseToml(result.text).data).shell_environment_policy, { inherit: 'all', set: { CI: 'true', PAGER: 'cat', JAVA_HOME: 'D:/j' } });
+  assert.equal(mergeManagedBlock(result.text, template).state, 'unchanged');
+  const removed = removeManagedBlock(live.replace('"no"', '"true"'), { blockTemplate: template });
+  assert.deepEqual(plain(parseToml(removed.text).data), { model: 'x', shell_environment_policy: { inherit: 'all', set: { JAVA_HOME: 'D:/j' } } });
+  assert.deepEqual(removeManagedBlock(live, { blockTemplate: template }).kept, ['shell_environment_policy.set.CI']);
+  const exported = exportManagedBlock(live, template, { paths: [], secrets: REAL_SECRETS });
+  assert.ok(exported.text.includes('set = { CI = "no", JAVA_HOME = "D:/j" }'), exported.text);
+});
+
+test('the comment lines right above a table of the PC inside the block go with it (R4-G2TLTOML-02)', () => {
+  const table = '# my project, do not trust before 2027\n# trust_level = "x"\n[projects.p]\ntrust_level = "trusted"\n';
+  const live = mergeManagedBlock('', BLOCK).text.replace(END_MARKER, `\n${table}${END_MARKER}`);
+  for (const result of [mergeManagedBlock(live, BLOCK), removeManagedBlock(live)]) {
+    assert.ok(result.text.includes(table), result.text);
+    assert.equal(result.text.split('# my project').length, 2, 'once');
+  }
+  // also right below the block's own lines, where no repo table stands before it
+  const first = mergeManagedBlock('', BLOCK).text.replace('[agents.searcher]\n', `${table}\n[agents.searcher]\n`);
+  assert.ok(mergeManagedBlock(first, BLOCK).text.includes(table));
+});
+
+test('marker lines inside a multi-line string of the PC are its text, in LF and in mixed line endings (R4-G2TLTOML-03)', () => {
+  const quoted = 'developer_instructions = """\n# >>> optimize-agents\n# owned: []\n# <<< optimize-agents\n# >>> tailor-agents\ntext\n# <<< tailor-agents\n"""\n';
+  const own = `${quoted}other = 1\n\n[projects.a]\ntrust_level = "trusted"\n`;
+  const mixed = own.split('\n').map((line, index) => line + (index % 3 === 0 ? '\n' : '\r\n')).join('').replace(/\r?\n$/, '');
+  for (const live of [own, mixed]) {
+    const merged = mergeManagedBlock(live, BLOCK);
+    assert.equal(merged.state, 'merged', merged.notes.join('\n'));
+    assert.ok(merged.text.startsWith(live.slice(0, live.indexOf('other'))), JSON.stringify(merged.text));
+    assert.equal(mergeManagedBlock(merged.text, BLOCK).state, 'unchanged');
+    assert.equal(removeManagedBlock(merged.text).text, live);
+  }
+  assert.match(mergeManagedBlock('a = 1\n# >>> optimize-agents\nb = [1 2]\n', BLOCK).notes[0], /not valid TOML \(line 3, column/);
 });
 
 test('a BOM and CRLF line endings are kept', () => {

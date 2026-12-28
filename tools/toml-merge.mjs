@@ -1,11 +1,12 @@
 // Codex config.toml: the keys this repo sets live in one managed block between two comment lines,
 //   # >>> tailor-agents ...      (start marker)
 //   # owned: [["agents","searcher"], ...]   (the tables the block holds, as key paths)
-//   # repo-keys: {"[\"agents\",\"searcher\"]": ["[\"description\"]", ...], ...}   (the key ids the repo wrote per table,
-//       for an inline table one id per key inside it: ["set","CI"])
+//   # repo-keys: {"[\"agents\",\"searcher\"]": {"[\"description\"]": "<hash>", ...}, ...}   (the key ids the repo wrote per
+//       table, for an inline table one id per key inside it: ["set","CI"]; the hash of each written value tells a value
+//       the PC changed from one an update of the repo changes; an older block has a list of key ids without hashes)
 //   ...tables...
 //   # <<< tailor-agents          (end marker)
-// and everything outside the markers is the PC's own and stays byte for byte. Zero dependencies: a TOML 1.0 parser
+// and everything outside the markers is the PC's own and stays byte for byte. Zero dependencies: a TOML 1.1 parser
 // (validation, data and statement positions) is part of this file. Usage (JSON result on stdout and exit 0; wrong
 // arguments exit 2; a file that cannot be read, or one export cannot use, exits 1 with one line: { error } on stdout
 // from export, plain text on stderr from the others; a missing config.toml or template counts as empty):
@@ -28,6 +29,7 @@
 // or MCP server goes with its sub-tables, because Codex rejects a config.toml with a server that has no command or url.
 // The result is parsed again and must hold exactly the PC's data plus the block's; any doubt refuses and leaves the file
 // alone. A BOM and CRLF line endings are kept.
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 import { isMainModule } from './main-module.mjs';
@@ -43,6 +45,7 @@ const START_LINE = `${START_MARKER}: written by install.ps1 (TailorAgents), whic
 // blank line out again and gives back the PC's text as it was.
 const ADDED_BLANK_NOTE = ' (and the blank line above)';
 const BOM = '﻿';
+const HASH_LENGTH = 12;
 const USAGE_EXIT_CODE = 2;
 const FAILED_EXIT_CODE = 1;
 // the template's path in the repo: the live file is called config.toml too, so a message about the template names it
@@ -76,13 +79,14 @@ const hasKey = (table, key) => Object.prototype.hasOwnProperty.call(table, key);
 const BARE_KEY_CHARACTER = /[A-Za-z0-9_-]/;
 const VALUE_TOKEN = /[0-9A-Za-z_:.+-]+/y;
 const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
-const DATE_TIME = /^(\d{4})-(\d{2})-(\d{2})(?:[Tt ](\d{2}):(\d{2}):(\d{2})(?:\.\d+)?(?:[Zz]|[+-](\d{2}):(\d{2}))?)?$/;
-const LOCAL_TIME = /^(\d{2}):(\d{2}):(\d{2})(?:\.\d+)?$/;
+const DATE_TIME = /^(\d{4})-(\d{2})-(\d{2})(?:[Tt ](\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?(?:[Zz]|[+-](\d{2}):(\d{2}))?)?$/;
+const LOCAL_TIME = /^(\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?$/;
 const DECIMAL_INTEGER = /^[+-]?(?:0|[1-9](?:_?\d)*)$/;
 const PREFIXED_INTEGERS = [[/^0x[0-9A-Fa-f](?:_?[0-9A-Fa-f])*$/, 16], [/^0o[0-7](?:_?[0-7])*$/, 8], [/^0b[01](?:_?[01])*$/, 2]];
 const FLOAT = /^[+-]?(?:0|[1-9](?:_?\d)*)(?:\.\d(?:_?\d)*)?(?:[eE][+-]?\d(?:_?\d)*)?$/;
 const SPECIAL_FLOAT = /^[+-]?(?:inf|nan)$/;
-const ESCAPES = { b: '\b', t: '\t', n: '\n', f: '\f', r: '\r', '"': '"', '\\': '\\' };
+const ESCAPES = { b: '\b', t: '\t', n: '\n', f: '\f', r: '\r', e: '\x1b', '"': '"', '\\': '\\' };
+const CODE_POINT_ESCAPES = { x: 2, u: 4, U: 8 };
 const MAX_CODE_POINT = 0x10ffff;
 const SURROGATES = [0xd800, 0xdfff];
 const MAX_QUOTE_RUN = 5;
@@ -165,7 +169,7 @@ class Parser {
     this.pos += length;
   }
 
-  // Spaces, newlines and comments (inside arrays).
+  // Spaces, newlines and comments (inside arrays and inline tables).
   skipBlank() {
     for (;;) {
       this.skipSpaces();
@@ -348,21 +352,21 @@ class Parser {
     const date = DATE_TIME.exec(token);
     if (date) {
       const [, year, month, day, hour, minute, second, offsetHour, offsetMinute] = date.map(Number);
-      const timeOk = date[4] === undefined || (hour < 24 && minute < 60 && second <= 60);
+      const timeOk = date[4] === undefined || (hour < 24 && minute < 60 && (date[6] === undefined || second <= 60));
       const offsetOk = date[7] === undefined || (offsetHour < 24 && offsetMinute < 60);
       const monthOk = month >= 1 && month <= 12;
       return monthOk && day >= 1 && day <= daysInMonth(year, month) && timeOk && offsetOk;
     }
     const time = LOCAL_TIME.exec(token);
-    return Boolean(time) && Number(time[1]) < 24 && Number(time[2]) < 60 && Number(time[3]) <= 60;
+    return Boolean(time) && Number(time[1]) < 24 && Number(time[2]) < 60 && Number(time[3] ?? 0) <= 60;
   }
 
   parseEscape() {
     const at = this.pos;
     const character = this.peek(1);
     if (character in ESCAPES) { this.pos += 2; return ESCAPES[character]; }
-    const length = character === 'u' ? 4 : character === 'U' ? 8 : 0;
-    if (length === 0) this.fail(`invalid escape \\${character}`, at);
+    const length = CODE_POINT_ESCAPES[character];
+    if (length === undefined) this.fail(`invalid escape \\${character}`, at);
     const digits = this.text.slice(this.pos + 2, this.pos + 2 + length);
     if (!/^[0-9A-Fa-f]+$/.test(digits) || digits.length !== length) this.fail('invalid unicode escape', at);
     const codePoint = parseInt(digits, 16);
@@ -462,18 +466,17 @@ class Parser {
   parseInlineTable() {
     this.pos++;
     const table = newTable('inline');
-    this.skipSpaces();
-    if (this.peek() === '}') { this.pos++; return table; }
     for (;;) {
+      this.skipBlank();
+      if (this.peek() === '}') { this.pos++; return table; }
       const at = this.pos;
       const key = this.parseKey();
       this.expect('=');
       this.skipSpaces();
       this.assign(table, key, this.parseValue(), 'inline-dotted', at);
-      this.skipSpaces();
-      if (this.peek() === ',') { this.pos++; this.skipSpaces(); continue; }
-      if (this.peek() === '}') { this.pos++; return table; }
-      this.fail('expected , or } in an inline table');
+      this.skipBlank();
+      if (this.peek() === ',') { this.pos++; continue; }
+      if (this.peek() !== '}') this.fail('expected , or } in an inline table');
     }
   }
 }
@@ -546,15 +549,21 @@ function findBlock(statements) {
   return { start: starts[0].start, end: endMissing ? bodyEnd : ends[0].end, bodyStart, bodyEnd, owned, repoKeys, addedBlank, endMissing };
 }
 
-// The repo-keys line as a map: table id -> set of key ids.
+// The repo-keys line as a map: table id -> (key id -> hash of the value the repo wrote, null from an older block's list).
 function readRepoKeys(line) {
   try {
     const repoKeys = JSON.parse(line.slice(REPO_KEYS_PREFIX.length));
-    if (!isTable(repoKeys) || !Object.values(repoKeys).every(names => Array.isArray(names) && names.every(name => typeof name === 'string'))) throw new Error('not a map of key lists');
-    return new Map(Object.entries(repoKeys).map(([tableId, names]) => [tableId, new Set(names)]));
+    if (!isTable(repoKeys)) throw new Error('not a map');
+    return new Map(Object.entries(repoKeys).map(([tableId, keys]) => [tableId, readTableKeys(keys)]));
   } catch {
     throw new Refusal(`the "${REPO_KEYS_PREFIX.trim()}" line after "${OWNED_PREFIX.trim()}" is unreadable`);
   }
+}
+
+function readTableKeys(keys) {
+  const entries = Array.isArray(keys) ? keys.map(id => [id, null]) : Object.entries(keys);
+  if (!entries.every(([id, hash]) => typeof id === 'string' && (hash === null || typeof hash === 'string'))) throw new Error('not a map of keys');
+  return new Map(entries);
 }
 
 // Where a block without its end marker ends (Codex removes the marker with the table below it, whose comment it is for
@@ -616,7 +625,7 @@ function blockText(blockSections, addedBlank = false) {
   const owned = blockSections.map(section => section.key);
   const body = ensureNewline(blockSections.map(section => section.text).join('')).replace(/\n+$/, '\n');
   // the keys the repo wrote per table, so a later install can tell a key the repo dropped from one the PC added
-  const repoKeys = Object.fromEntries(blockSections.map(section => [keyId(section.key), [...(section.repoKeys || repoKeysOf(section))]]));
+  const repoKeys = Object.fromEntries(blockSections.map(section => [keyId(section.key), Object.fromEntries(section.repoKeys || repoKeysOf(section))]));
   return `${START_LINE}${addedBlank ? ADDED_BLANK_NOTE : ''}\n${OWNED_PREFIX}${JSON.stringify(owned)}\n${REPO_KEYS_PREFIX}${JSON.stringify(repoKeys)}\n${body}${END_MARKER}\n`;
 }
 
@@ -661,9 +670,24 @@ function detectLayout(rawText) {
 }
 
 // A block written before the repo was renamed (2026-12-20) has the former marker lines: they count as the managed
-// block's, and a merge writes them with the current name (raw keeps them, so the file reads as changed).
+// block's, and a merge writes them with the current name (raw keeps them, so the file reads as changed). Only comment
+// lines count: the same words inside a multi-line string are the PC's text.
 function withCurrentMarkers(text) {
-  return text.replace(FORMER_MARKER_LINE, (match, arrows) => (arrows === '>>>' ? START_MARKER : END_MARKER));
+  if (text.search(FORMER_MARKER_LINE) === -1) return text;
+  let statements;
+  try {
+    statements = parseToml(text).statements;
+  } catch (error) {
+    if (!(error instanceof TomlError)) throw error;
+    // the caller parses it again and names the mistake
+    return text;
+  }
+  let result = text;
+  for (const comment of statements.filter(statement => statement.kind === 'comment').reverse()) {
+    const line = text.slice(comment.start, comment.end).replace(FORMER_MARKER_LINE, (match, arrows) => (arrows === '>>>' ? START_MARKER : END_MARKER));
+    result = result.slice(0, comment.start) + line + result.slice(comment.end);
+  }
+  return result;
 }
 
 const restoreLayout = (text, layout) => `${layout.hasBom ? BOM : ''}${layout.crlf ? text.replace(/\n/g, '\r\n') : text}`;
@@ -719,12 +743,14 @@ function restoreLineEndings(text, layout) {
   const originalEndings = new Set(original.filter(line => line.ending !== '').map(line => line.ending));
   if (originalEndings.size <= 1) return `${layout.hasBom ? BOM : ''}${result.map(line => (line.ending === '' ? line.text : line.text + majority)).join('')}`;
   const matches = matchLines(result.map(line => line.text), original.map(line => line.text));
-  let inBlock = false;
+  // the block by its place in the parsed text: marker words inside a multi-line string are the PC's text
+  const block = findBlock(parseToml(text).statements);
+  let position = 0;
   const restored = result.map((line, index) => {
-    if (line.text.startsWith(START_MARKER)) inBlock = true;
+    const inBlock = block !== null && position >= block.start && position < block.end;
+    position += line.text.length + line.ending.length;
     const originalLine = matches[index] === -1 ? null : original[matches[index]];
     const keepsOwn = !inBlock && originalLine !== null && originalLine.ending !== '';
-    if (line.text === END_MARKER) inBlock = false;
     if (line.ending === '') return line.text;
     return line.text + (keepsOwn ? originalLine.ending : majority);
   });
@@ -737,23 +763,34 @@ const isFilledTable = value => isTable(value) && Object.keys(value).length > 0;
 // The paths of the plain values and lists below a value: an inline table counts per key inside it.
 const leafPaths = (value, path) => (isFilledTable(value) ? Object.keys(value).flatMap(key => leafPaths(value[key], [...path, key])) : [path]);
 
-// The ids of the keys a repo section sets, per key inside an inline table too. Key ids, not dotted names: a quoted "a.b"
-// and a dotted a.b are different keys.
+// A short fingerprint of a value the repo wrote, however the file spells it.
+const valueHash = value => createHash('sha256').update(valueText(value)).digest('hex').slice(0, HASH_LENGTH);
+
+// The ids of the keys a repo section sets, per key inside an inline table too, each with its value's hash. Key ids, not
+// dotted names: a quoted "a.b" and a dotted a.b are different keys.
 function repoKeysOf(section) {
   const table = tableOf(section);
-  return new Set(pairsOf(section).flatMap(pair => leafPaths(valueAt(table, pair.key), pair.key)).map(keyId));
+  const paths = pairsOf(section).flatMap(pair => leafPaths(valueAt(table, pair.key), pair.key));
+  return new Map(paths.map(path => [keyId(path), valueHash(valueAt(table, path))]));
 }
 
 // The keys the repo wrote into a live block table: its repo-keys entry, with the keys inside an inline table where an
-// older block names only the whole table; without an entry the template's keys stand in for it, null without both.
+// older block names only the whole table; without an entry the template's keys stand in for it, null without both. A key
+// taken from the template has no hash: what the older block wrote there is not known.
 function writtenKeys(entry, template) {
   if (!template) return entry ?? null;
-  const templateKeys = repoKeysOf(template);
-  if (!entry) return templateKeys;
-  const inlineIds = new Set(pairsOf(template).map(pair => keyId(pair.key)).filter(id => !templateKeys.has(id) && entry.has(id)));
+  const templateIds = [...repoKeysOf(template).keys()];
+  if (!entry) return new Map(templateIds.map(id => [id, null]));
+  const inlineIds = new Set(pairsOf(template).map(pair => keyId(pair.key)).filter(id => !templateIds.includes(id) && entry.has(id)));
   if (inlineIds.size === 0) return entry;
-  const inner = [...templateKeys].filter(id => [...inlineIds].some(inlineId => startsWithKey(JSON.parse(id), JSON.parse(inlineId))));
-  return new Set([...entry].filter(id => !inlineIds.has(id)).concat(inner));
+  const inner = templateIds.filter(id => [...inlineIds].some(inlineId => startsWithKey(JSON.parse(id), JSON.parse(inlineId))));
+  return new Map([...entry].filter(([id]) => !inlineIds.has(id)).concat(inner.map(id => [id, null])));
+}
+
+// Whether a live value is no longer the one the repo wrote there; without a hash (older block) every difference counts.
+function isPcChange(written, path, liveValue) {
+  const hash = written?.get(keyId(path));
+  return !hash || hash !== valueHash(liveValue);
 }
 
 const isWrittenKey = (written, path) => path.some((segment, index) => written.has(keyId(path.slice(0, index + 1))));
@@ -805,6 +842,25 @@ function floatText(value) {
   return /[.e]/.test(text) ? text : `${text}.0`;
 }
 
+// The live section with its dotted keys below an inline table of the template (set.CI = "true" against set = { ... }) as
+// that inline table: TOML reads both the same way, but one table cannot hold both.
+function withInlineTables(live, template) {
+  let section = live;
+  const templateTable = tableOf(template);
+  for (const { key } of pairsOf(template).filter(pair => isTable(valueAt(templateTable, pair.key)))) {
+    const dottedPairs = pairsOf(section).filter(pair => pair.key.length > key.length && startsWithKey(pair.key, key));
+    if (dottedPairs.length === 0) continue;
+    const sectionStart = section.statements[0].start;
+    const inlineLine = pairLine(key, valueAt(tableOf(section), key));
+    let { text } = section;
+    for (const pair of [...dottedPairs].reverse()) {
+      text = text.slice(0, pair.start - sectionStart) + (pair === dottedPairs[0] ? inlineLine : '') + text.slice(pair.end - sectionStart);
+    }
+    section = { ...section, text, statements: parseToml(text).statements };
+  }
+  return section;
+}
+
 const keyText = key => key.map(segment => (/^[A-Za-z0-9_-]+$/.test(segment) ? segment : stringText(segment))).join('.');
 const pairLine = (key, value) => `${keyText(key)} = ${valueText(value)}\n`;
 // An MCP server's own `enabled` switch is the PC's (Codex's /mcp toggle writes it, and the repo ships it off).
@@ -831,14 +887,16 @@ function mergeInlineTables(repoTable, liveTable, path, context) {
 function mergedValue(repoValue, liveValue, path, context) {
   if (isDeepStrictEqual(repoValue, liveValue)) return repoValue;
   if (isTable(repoValue) && isTable(liveValue)) return mergeInlineTables(repoValue, liveValue, path, context);
-  context.note(path, 'reset to the repo value');
+  // a value the PC left as the repo wrote it just follows the repo's update
+  if (isPcChange(context.written, path, liveValue)) context.note(path, 'reset to the repo value');
   return repoValue;
 }
 
 // The template section with the PC's edits of the old block's section of the same table: keys the template does not set
 // stay, inside an inline table too, an MCP server's `enabled` stays, any other differing value goes back to the
 // template's and is noted by its name only (the old value can hold a secret, and an agent may read the install's output).
-function carryPcEdits(template, live, notes, writtenEntry) {
+function carryPcEdits(template, liveSection, notes, writtenEntry) {
+  const live = withInlineTables(liveSection, template);
   const templatePairs = pairsOf(template);
   const templateTable = tableOf(template);
   const liveTable = tableOf(live);
@@ -866,6 +924,9 @@ function carryPcEdits(template, live, notes, writtenEntry) {
     const mergedLine = isDeepStrictEqual(merged, liveValue) ? lineOf(live, livePair) : pairLine(match.key, merged);
     edits.push({ start: match.start - base, end: match.end - base, text: mergedLine });
   }
+  // a server's switch the repo wrote and the PC took out: the server is on for Codex, and stays on
+  const switchedOn = templatePairs.filter(pair => keepsPcValue(template.key, pair.key) && writtenEntry?.has(keyId(pair.key)) && valueAt(liveTable, pair.key) === undefined);
+  for (const pair of switchedOn) edits.push({ start: pair.start - base, end: pair.end - base, text: pairLine(pair.key, true) });
   let text = template.text;
   for (const edit of edits.sort((a, b) => b.start - a.start)) text = text.slice(0, edit.start) + edit.text + text.slice(edit.end);
   const body = ensureNewline(text).replace(/\n+$/, '\n');
@@ -891,14 +952,26 @@ function withoutEntryTables(partSections, leavingEntries, notes) {
 
 // The comment lines at the very end of a section, right above the next header.
 function trailingComments(section) {
-  let start = section.statements.at(-1)?.end;
+  const endsBlank = /(^|\n)[ \t]*\n$/.test(section.text);
+  if (endsBlank || section.statements.length === 0) return '';
+  const { end } = section.statements.at(-1);
+  let start = end;
   for (const statement of [...section.statements].reverse()) {
     if (statement.kind !== 'comment' || statement.end !== start) break;
     start = statement.start;
   }
-  const sectionStart = section.statements[0].start;
-  const isAtEnd = section.statements.at(-1).end - sectionStart === section.text.length;
-  return isAtEnd ? section.text.slice(start - sectionStart) : '';
+  return start === end ? '' : section.text.slice(start - end);
+}
+
+// The block's sections with the comment lines right above a table of the PC as a part of their own, which stays with that
+// table: sections() counts them to the repo table before it, which is written new.
+function withPcComments(blockSections, ownedIds) {
+  const isPcTable = section => section !== undefined && section.key !== null && !ownedIds.has(keyId(section.key));
+  return blockSections.flatMap((section, index) => {
+    const comments = !isPcTable(section) && isPcTable(blockSections[index + 1]) ? trailingComments(section) : '';
+    if (comments === '') return [section];
+    return [{ ...section, text: section.text.slice(0, -comments.length) }, { key: null, kind: null, text: comments, statements: [] }];
+  });
 }
 
 const joinSections = list => list.map(section => section.text).join('');
@@ -968,8 +1041,8 @@ function mergeText(liveText, blockTemplate, omit) {
   if (block) {
     refuseKeysAfterBlock(parsed.statements, block);
     if (block.endMissing) notes.push(`config.toml: the "${END_MARKER}" line was missing (Codex removes it with the table below it) and is written again`);
-    const [preamble, ...inner] = sections(liveText, parsed.statements, block.bodyStart, block.bodyEnd);
     const ownedIds = new Set(block.owned.map(keyId));
+    const [preamble, ...inner] = withPcComments(sections(liveText, parsed.statements, block.bodyStart, block.bodyEnd), ownedIds);
     // keys right after the owned line belong to the table above the block: they stay above it
     keptPreamble = preamble.statements.some(statement => statement.kind === 'pair') ? preamble.text : '';
     for (const section of inner.filter(section => ownedIds.has(keyId(section.key)))) oldBlockSections.set(keyId(section.key), section);
@@ -1085,23 +1158,27 @@ function pcKeySection(section, written, notes) {
   return lineOf(section, section.statements[0]) + ownPairs.map(pair => pair.text).join('');
 }
 
-// The keys of a live repo table, also inside an inline table, whose value differs from the repo's template section (an
-// MCP server's own `enabled` is the PC's switch, not a change).
-function changedRepoKeys(section, template) {
+// The keys of a live repo table, also inside an inline table, whose value is no longer the one the repo wrote; where that
+// is not known (older block), the one of the repo's template section (an MCP server's own `enabled` is the PC's switch,
+// not a change).
+function changedRepoKeys(section, template, written) {
   if (!template) return [];
   const templateTable = tableOf(template);
   const liveTable = tableOf(section);
   return pairsOf(section)
     .filter(pair => !keepsPcValue(section.key, pair.key))
     .flatMap(pair => leafPaths(valueAt(liveTable, pair.key), pair.key))
-    .filter(path => valueAt(templateTable, path) !== undefined && !isDeepStrictEqual(valueAt(templateTable, path), valueAt(liveTable, path)));
+    .filter(path => {
+      const isRepoKey = written.get(keyId(path)) || valueAt(templateTable, path) !== undefined;
+      return isRepoKey && !isDeepStrictEqual(valueAt(templateTable, path), valueAt(liveTable, path)) && isPcChange(written, path, valueAt(liveTable, path));
+    });
 }
 
 // What a repo table leaves: { rest: the PC's own keys ('' for none), keptSection }. A table holding a repo value the PC
 // changed (without removeChanged) stays whole as keptSection, which goes back into a smaller managed block with its repo
 // key names, so a later run with removeChanged still finds it. Names of what stayed for a change go into kept.
 function repoTableRest(section, template, written, { removeChanged, notes, kept }) {
-  const changed = removeChanged ? [] : changedRepoKeys(section, template);
+  const changed = removeChanged ? [] : changedRepoKeys(section, template, written);
   if (changed.length === 0) return { rest: pcKeySection(section, written, notes), keptSection: null };
   const name = section.key.join('.');
   if (ENTRY_TABLE_ROOTS.has(section.key[0])) kept.push(name);
@@ -1139,8 +1216,8 @@ function removeText(originalText, blockTemplate, removeChanged, keepRoots) {
     parsed = parseToml(liveText);
     block = findBlock(parsed.statements);
   }
-  const [preamble, ...inner] = sections(liveText, parsed.statements, block.bodyStart, block.bodyEnd);
   const ownedIds = new Set(block.owned.map(keyId));
+  const [preamble, ...inner] = withPcComments(sections(liveText, parsed.statements, block.bodyStart, block.bodyEnd), ownedIds);
   const keptPreamble = preamble.statements.some(statement => statement.kind === 'pair') ? preamble.text : '';
   const keptWhole = inner.filter(section => ownedIds.has(keyId(section.key)) && keepRoots.has(section.key[0]));
   for (const section of keptWhole) notes.push(`[${section.key.join('.')}] stayed as your own (kept on request)`);
@@ -1357,7 +1434,7 @@ function withoutPcComments(section, spec, templateSection) {
 // A live section with this PC's own comments and the secret pairs removed, a value that is this PC's own switch (an MCP server's `enabled`) as the
 // template has it, and this PC's paths turned back into tokens; secret paths are collected.
 function portableSection(liveSection, spec, secretPaths, templateSection) {
-  const section = withoutPcComments(liveSection, spec, templateSection);
+  const section = withoutPcComments(templateSection ? withInlineTables(liveSection, templateSection) : liveSection, spec, templateSection);
   let text = section.text;
   const pairs = pairsOf(section);
   const sectionStart = section.statements.length > 0 ? section.statements[0].start : 0;
