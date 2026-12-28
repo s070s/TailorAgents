@@ -100,6 +100,8 @@ $OldProfileLines = @(
     'eval "$(mise activate bash)"'
     'eval "$(direnv hook bash)"'
 )
+# The ending of this run's copies of the shell profiles it changes, in the form of the installer's own backups.
+$ProfileBackupEnding = ".bak-$(Get-Date -Format 'yyyyMMdd-HHmmss-fff')-$PID"
 $Failures = [System.Collections.Generic.List[string]]::new()
 $IsDryRun = $DryRun.IsPresent
 # Set when a step installed a program or changed PATH or a shell profile: install.ps1 then asks for a restart.
@@ -487,12 +489,26 @@ function Install-PowerShellModule {
     }
 }
 
+# Copies a profile before its first change in this run; no backup path: the run itself made the profile.
+function Save-ProfileBackup {
+    param([string]$ProfilePath, [string]$BackupPath)
+    if (-not $BackupPath -or (Test-Path -LiteralPath $BackupPath)) { return }
+    Copy-Item -LiteralPath $ProfilePath -Destination $BackupPath
+}
+
 # Adds each line to a shell profile once: an earlier version's line for the same hook is replaced in place, the PATH
 # repair line goes before the first hook line, any other line at the end.
 # $NewLine: LF for profiles a POSIX shell reads (bash runs a CR as part of the command).
+# The profile keeps its encoding, and the first change of a run copies it to <profile>.bak-<time>; one in an encoding
+# that cannot be told for sure is left alone and named.
 function Add-ProfileLine {
     param([string]$ProfilePath, [string[]]$Lines, [string]$NewLine)
     if (-not $NewLine) { throw 'Add-ProfileLine needs -NewLine' }
+    if (-not (Get-TextFileEncoding $ProfilePath)) {
+        Write-Output "note: $ProfilePath is not saved as UTF-8 (nor as Unicode with a byte order mark), so it was left alone; save it as UTF-8 and run setup.ps1 again to add the mise and direnv lines"
+        return
+    }
+    $backupPath = if (Test-Path -LiteralPath $ProfilePath) { "$ProfilePath$ProfileBackupEnding" } else { '' }
     foreach ($line in $Lines) {
         # read again per line: the line before may have just been added
         $existing = if (Test-Path -LiteralPath $ProfilePath) { [IO.File]::ReadAllText($ProfilePath) } else { '' }
@@ -500,16 +516,25 @@ function Add-ProfileLine {
         $marker = @($ProfileHookMarkers + $PathRepairMarker | Where-Object { $line.Contains($_) }) | Select-Object -First 1
         $oldLine = @($existing -split '\r?\n' | ForEach-Object { $_.Trim() } | Where-Object { $_ -in $OldProfileLines -and $marker -and $_.Contains($marker) }) | Select-Object -First 1
         if ($oldLine) {
-            Invoke-ChangeStep "update in ${ProfilePath}: $line" { Edit-FileLine -Path $ProfilePath -OldLine $oldLine -Line $line }
+            Invoke-ChangeStep "update in ${ProfilePath}: $line" {
+                Save-ProfileBackup $ProfilePath $backupPath
+                Edit-FileLine -Path $ProfilePath -OldLine $oldLine -Line $line
+            }
             continue
         }
         # the user's own form of the same hook counts as present
         if ($marker -and $existing.Contains($marker)) { continue }
         if ($marker -eq $PathRepairMarker) {
-            Invoke-ChangeStep "add to ${ProfilePath}: $line" { Add-FileLineBefore -Path $ProfilePath -Line $line -Markers $ProfileHookMarkers -NewLine $NewLine }
+            Invoke-ChangeStep "add to ${ProfilePath}: $line" {
+                Save-ProfileBackup $ProfilePath $backupPath
+                Add-FileLineBefore -Path $ProfilePath -Line $line -Markers $ProfileHookMarkers -NewLine $NewLine
+            }
             continue
         }
-        Invoke-ChangeStep "add to ${ProfilePath}: $line" { Add-FileLine -Path $ProfilePath -Line $line -NewLine $NewLine }
+        Invoke-ChangeStep "add to ${ProfilePath}: $line" {
+            Save-ProfileBackup $ProfilePath $backupPath
+            Add-FileLine -Path $ProfilePath -Line $line -NewLine $NewLine
+        }
     }
 }
 
