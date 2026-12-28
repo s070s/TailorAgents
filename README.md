@@ -80,7 +80,7 @@ Full step-by-step guide: [docs/MANUAL.md](docs/MANUAL.md) (install, every option
   - `project-spec`: a development specification (flows, data, interfaces, errors, edge cases, acceptance) on top of the requirements.
   - `project-task-list`: the complete task list from the spec; `tasks.mjs coverage` proves every requirement has a task.
 - Work skills:
-  - `orient`: orient in a project before planning (workflow step 1): `wip.md`, the git state and task list from the session start, only the files the task needs, a 5-line summary (OpenCode: also the `/orient` command).
+  - `orient`: orient in a project before planning (workflow step 1): `wip.md`, the git state and task list from the session start, only the files the task needs, a 5-line summary (OpenCode: also the `/orient` command). It also maps a repo or folder: where everything is, what each part does and where to start for common changes, in the chat or as one document that a second run updates.
   - `tdd`: test-first work (`tests=tdd` loads it, or ask for it): a failing test run before the code, small red-green-refactor steps, tests never bent to the code, both runs recorded as proof.
   - `maintainable-code`: refactor or clean up existing code (project conventions kept, behaviour unchanged, tests first) and design new code that stays easy to maintain.
   - `task-decompose`: split a task into small self-contained subtasks with exact briefs, repeated until a cheaper model can do each one.

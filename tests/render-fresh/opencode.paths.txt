@@ -113,6 +113,9 @@ skills/optimize-performance/SKILL.md
 skills/optimize-performance/scripts/plan.mjs
 skills/optimize-performance/stacks.json
 skills/orient/SKILL.md
+skills/orient/assets/map-template.md
+skills/orient/evals/evals.json
+skills/orient/scripts/map.mjs
 skills/owner-report/SKILL.md
 skills/owner-report/evals/evals.json
 skills/parallel-helpers/SKILL.md
