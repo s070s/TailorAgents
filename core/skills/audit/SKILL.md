@@ -54,7 +54,7 @@ Every finding has: ID, area (id and name), severity with a one-line reason (`ref
 
 - A few findings: fix tasks through skill project-tasks (`tasks.mjs add`), one root cause each, red test first.
 - Many: fix items (format in `references/briefs.md`), then `uv run --no-project python -I -X utf8 "{{agents:skills-dir}}/audit/scripts/batch_plan.py" items.json --size 3` (severity `C`, `H`, `M`, `L` for critical to low; info never becomes a fix item) builds batches with **disjoint files**, criticals first, waits honoured, items that touch everything last; run the batches with `parallel-helpers` or `worktree-item-pipeline`.
-- After a large fix round, also when no number was asked for: one more round (`references/rounds.md` section 2: fresh auditors, one lens on what the fixes touched); done when it finds no new critical, high or medium.
+- After the fixes: repeat the steps that showed each fixed fault and run the related tests. With rounds left, the next round looks at what the fixes touched (`references/rounds.md` section 2). No number was asked for → no further round starts; after a large fix round the report says that no fresh auditor has looked at the fixes.
 
 ## Gotchas
 
@@ -68,6 +68,6 @@ Every finding has: ID, area (id and name), severity with a one-line reason (`ref
 | Guessing complaint, analytics or legal facts from the code | "needs input: <what>" |
 | A UI or performance verdict from reading code alone | check it live, or say "not checked live" |
 | Batches sharing a file | `batch_plan.py`; serialize hot spots |
-| Declaring done after the fixes | another round by fresh auditors |
+| Declaring the fixes audited after the last round | they were checked and tested; say that no fresh auditor looked at them |
 | "Clean" read as "no faults" | say what the last full round searched and found, no more |
 | A persona's opinion counted as a finding | repeat the step; not seen again → no finding |
