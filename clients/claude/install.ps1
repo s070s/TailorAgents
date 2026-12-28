@@ -309,7 +309,7 @@ function Test-GuardFailureGoOn {
     return $settings -is [System.Collections.IDictionary] -and "$($settings['guard_failure'])" -ceq 'go-on'
 }
 
-function Remove-GuardRefusal($Settings) {
+function Clear-GuardRefusal($Settings) {
     foreach ($entry in @($Settings['hooks']['PreToolUse'])) {
         foreach ($handler in @($entry['hooks'])) { $handler.Remove('onFailure') }
     }
@@ -321,7 +321,7 @@ function Install-Setting {
     if (-not (Test-Path -LiteralPath $incomingPath)) { Write-Output 'absent in repo: settings.json'; return }
     $incoming = ConvertFrom-PortableNode (Read-JsonFile $incomingPath) -BashCommand
     Add-PcSetting $incoming
-    if (Test-GuardFailureGoOn) { Remove-GuardRefusal $incoming }
+    if (Test-GuardFailureGoOn) { Clear-GuardRefusal $incoming }
     $targetPath = Join-Path $ConfigDir 'settings.json'
     $live = Read-LiveJson $targetPath 'settings.json'
     if (-not $live) { return }

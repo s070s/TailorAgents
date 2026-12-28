@@ -258,7 +258,7 @@ function Resolve-RuntimePackage {
 
 # Gives a tool its own version the way its package manager takes one: mise in the package name, winget and PowerShell as
 # an argument. A runtime with a package per major gets that major's package; a bare major needs no version argument.
-function Set-ToolVersion {
+function Add-ToolVersion {
     param([System.Collections.IDictionary]$Tool, [string]$Version)
     if ($Tool['kind'] -eq 'mise') { $Tool['package'] = "$(Get-MiseToolName $Tool['package'])@$Version"; return }
     if ($Tool['kind'] -eq 'psmodule') { $Tool['requiredVersion'] = $Version; return }
@@ -278,7 +278,7 @@ function Resolve-SelectedRuntime {
         $own = "$($Versions[$tool['id']])"
         $toolLine = switch ($own) { 'lts' { 'Lts' } 'latest' { 'Latest' } default { $Line } }
         if ($own -and $own -notin @('lts', 'latest')) {
-            Set-ToolVersion $tool $own
+            Add-ToolVersion $tool $own
             if ($IsDryRun) { Write-Output "DRY RUN: $($tool['id']) at version $own" }
             continue
         }
