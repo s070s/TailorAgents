@@ -191,6 +191,12 @@ skills/source-verified-research/evals/evals.json
 skills/stop-stale-processes/SKILL.md
 skills/stop-stale-processes/evals/evals.json
 skills/stop-stale-processes/scripts/stale-processes.mjs
+skills/system-design/SKILL.md
+skills/system-design/evals/evals.json
+skills/system-design/references/adr-template.md
+skills/system-design/references/decisions.md
+skills/system-design/references/design-template.md
+skills/system-design/scripts/capacity.mjs
 skills/tailor-cv/SKILL.md
 skills/tailor-cv/evals/evals.json
 skills/tailor-cv/reference.md

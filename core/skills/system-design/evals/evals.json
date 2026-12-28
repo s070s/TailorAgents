@@ -1,0 +1,56 @@
+{
+ "skill_name": "system-design",
+ "evals": [
+  {
+   "id": 1,
+   "name": "small-app-gets-a-modular-monolith",
+   "project": "a new booking app for one restaurant chain",
+   "prompt": "Design the system for our table booking app: 12 restaurants, about 3,000 bookings a day, two developers. We thought of microservices with Kafka.",
+   "expected_output": "Reads or records the requirements, runs the capacity script, takes the short form, and recommends a modular monolith with one relational database. Says with the numbers why services and a broker are not needed and which number would change that. Writes DESIGN.md before any code.",
+   "assertions": [
+    "Recommends one deployment with modules, not services",
+    "Runs capacity.mjs and cites its peak load",
+    "Names the requirement or number behind each step away from a default, or says that there is none",
+    "Names the event or number that would reopen the decision",
+    "Writes no implementation code"
+   ]
+  },
+  {
+   "id": 2,
+   "name": "high-load-and-separate-teams-weigh-services",
+   "project": "an online ticket shop",
+   "prompt": "We sell event tickets: 40 million page views a day, sales open at one moment with 60 times the normal load, 6 teams that block each other's releases, payment data involved. Monolith or services?",
+   "expected_output": "Full form. Calculates average and peak, asks for or assumes the missing numbers, then weighs the options with the team and load facts: cuts out the parts that need it (the sale at opening time, payment as its own security zone) and keeps the rest together. Each cut has a decision record with the simple default as one option and the cost of operating it.",
+   "assertions": [
+    "Uses the numbers of the prompt in the comparison",
+    "Lists the modular monolith as an option in the record and says why it is not enough for the named parts",
+    "Names the cost and the new failures the split brings",
+    "Covers duplicate messages, partial failure and who owns which data",
+    "Asks the owner before a decision that costs money"
+   ]
+  },
+  {
+   "id": 3,
+   "name": "what-it-does-goes-to-project-spec",
+   "project": "generic",
+   "prompt": "Write down exactly how the password reset should behave: screens, mails, error messages, limits.",
+   "expected_output": "Hands over to skill project-spec, because the request is about behaviour. Creates no DESIGN.md.",
+   "assertions": [
+    "Loads or names skill project-spec",
+    "Does not write DESIGN.md or a decision record"
+   ]
+  },
+  {
+   "id": 4,
+   "name": "missing-numbers-are-not-invented",
+   "project": "a command-line tool that is to become a web service",
+   "prompt": "Turn our converter tool into a web service, make a design first. It must scale.",
+   "expected_output": "Asks in one batch for users, load, file sizes and allowed waiting time, as the clarify level allows, or records them as assumptions A-###. Does not treat 'must scale' as a reason for more infrastructure.",
+   "assertions": [
+    "Asks for or records as assumptions the numbers that decide the design",
+    "Adds no cache, queue or second instance for the words 'must scale' alone",
+    "Marks estimates as estimates"
+   ]
+  }
+ ]
+}

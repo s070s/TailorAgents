@@ -27,7 +27,7 @@ Document types per lifecycle phase and the product factor that makes each one ne
 | Data model and retention | data is stored | Mandatory |
 | API or interface reference | other programs or teams call it | Mandatory |
 | UI/UX guide (flows, states, style) | a screen or a game | Recommended |
-| Decision records (ADR) | choices others may question | Recommended |
+| Decision records (ADR; template: `references/adr-template.md` of skill system-design) | choices others may question | Recommended |
 | Threat model and security notes | users, network, or secrets | Recommended |
 | Game design document (mechanics, content, balance) | game | Mandatory |
 

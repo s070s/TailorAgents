@@ -30,7 +30,7 @@ Walk every flow and interface through the edge-case list of skill project-requir
 
 ## Rules
 - Concrete over vague: numbers with units, named states, exact messages where they matter. No "fast", "simple", "user-friendly" without a target.
-- One fact in one place: requirements in `REQUIREMENTS.md`, design choices in `ARCHITECTURE.md`, conventions in `CONVENTIONS.md`; the spec links to them.
+- One fact in one place: requirements in `REQUIREMENTS.md`, how the system is built in `DESIGN.md` (skill system-design), the existing architecture in `ARCHITECTURE.md`, conventions in `CONVENTIONS.md`; the spec links to them.
 - Done when every flow has its alternatives and errors, every interface its inputs and states, every requirement an acceptance check, and no open question blocks the first task.
 - User-facing and process documents (guides, runbooks, release notes) are not the spec: skill project-docs.
-- Next: skill project-task-list.
+- Next: a new system or a new architecture → skill system-design; else skill project-task-list.

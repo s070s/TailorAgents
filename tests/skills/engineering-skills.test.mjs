@@ -17,6 +17,13 @@ const SKILLS = [
     neighbours: ['system-design', 'tech-stack-architect', 'project-conventions', 'performance-engineering'],
     handOver: 'system-design',
   },
+  {
+    name: 'system-design',
+    maxDescription: 115,
+    triggers: ['design.md', 'adrs', 'monolith', 'services', 'capacity'],
+    neighbours: ['project-spec', 'project-requirements', 'project-conventions', 'maintainable-code', 'tech-stack-architect', 'performance-engineering', 'security-audit', 'tech-guides'],
+    handOver: 'project-spec',
+  },
 ];
 
 // The rows of every markdown table under `heading` (of the whole text without one), each as its trimmed cells.
@@ -64,5 +71,26 @@ describeEachClient(ALL_CLIENTS, target => {
       'Separation of concerns', 'Clean Architecture', 'Dependency injection', 'Lifetimes', 'Maintainability', 'Domain-driven design', 'CQRS', 'Design pattern',
       'Unnecessary complexity', 'Architecture violation', 'Maintainability risk'];
     for (const principle of principles) assert.ok(names.includes(principle), principle);
+  });
+
+  sharedTest('system-design: every decision of the request has a default, the facts against it and what follows', () => {
+    const rows = tableRows(skillText('system-design', 'references', 'decisions.md')).filter(cells => cells[0] !== 'Decision');
+    for (const cells of rows) assert.ok(cells.length === 4 && cells.every(Boolean), cells[0]);
+    const names = rows.map(cells => cells[0]).join('\n');
+    const decisions = ['Clean Architecture', 'Domain-driven design', 'SOLID and design patterns', 'Microservices or modular monolith', 'Database design', 'Database optimisation',
+      'Caching', 'queues', 'Event-driven architecture', 'Distributed systems', 'Scalability', 'Reliability and fault tolerance', 'Security architecture'];
+    for (const decision of decisions) assert.ok(names.includes(decision), decision);
+  });
+
+  sharedTest('system-design: the templates hold both forms, the record and one example of each diagram kind', () => {
+    const template = skillText('system-design', 'references', 'design-template.md');
+    for (const heading of ['## Short form', '## Full form', '## 3. Capacity', '## 4. Data', '## 5. Interfaces', '## 8. Reliability', '## 9. Security', '## 10. Performance']) {
+      assert.ok(template.includes(`\n${heading}\n`), heading);
+    }
+    const diagramKinds = [...template.matchAll(/```mermaid\n(\w+)[^`]*\n```/g)].map(match => match[1]);
+    assert.deepEqual(diagramKinds, ['flowchart', 'flowchart', 'erDiagram', 'sequenceDiagram']);
+    const record = skillText('system-design', 'references', 'adr-template.md');
+    for (const heading of ['## Situation', '## Decision', '## Options', '## Consequences', '## Look again when']) assert.ok(record.includes(`\n${heading}\n`), heading);
+    assert.match(skillText('project-docs', 'references', 'catalog.md'), /Decision records \(ADR; template: `references\/adr-template\.md` of skill system-design\)/);
   });
 });

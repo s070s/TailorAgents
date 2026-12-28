@@ -137,6 +137,7 @@ A cell is `present` (the client's render holds the item), `equivalent: <what the
 | `skill:skill-authoring` | present | present | present | present |
 | `skill:source-verified-research` | present | present | present | present |
 | `skill:stop-stale-processes` | present | present | present | present |
+| `skill:system-design` | present | present | present | present |
 | `skill:tailor-cv` | present | present | present | present |
 | `skill:task-decompose` | present | present | present | present |
 | `skill:tasks-runtimes` | present | present | present | present |
