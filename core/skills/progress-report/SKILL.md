@@ -26,7 +26,7 @@ This skill only reads. It starts, changes and commits nothing, also when the fig
    | `--session-start <time>` | the output says the start of this session is not known: take it from the time line of the prompt note (now minus elapsed) |
    | `--repo <folder>` | the project is not the current folder |
 
-   Check: the first line names the source you expected. If it says `progress unknown`, look for the tasks folder or ledger once, then run it again with that option.
+   Check: the first line names the source you expected. If it says `progress unknown`, look for the tasks folder or ledger once, then run it again with that option. If the start of this session is not known, run it again with `--session-start`: it then lists this session's commits, also when everything else stays unknown.
 
 2. **Check the tasks "maybe finished, not marked"**: read each one's criteria and the commit it names. Say which are really finished. A commit can also only prepare a task. Do not mark them; name them, and mark them only when the user asks (skill project-tasks).
 
