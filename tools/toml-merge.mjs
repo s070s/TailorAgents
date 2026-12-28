@@ -1337,12 +1337,34 @@ function hasSecretArgument(value, namePattern) {
   });
 }
 
-// A name=value pair inside a longer text (https://x/mcp?token=..., "--api-key=... --other") after ? & ; # , or a space.
-const EMBEDDED_ASSIGNMENT = /(?:^|[?&;#,\s])-*([A-Za-z0-9_.-]+)=([^&?#,\s"']+)/g;
+// A name with its value inside a longer text, as sync.ps1 $EmbeddedSecretPatterns has them: name=value
+// (https://x/mcp?token=..., "--api-key=... --other"), a flag and its value (--token abc), a PowerShell variable
+// ($env:TOKEN = 'abc'), a header or JSON key ("X-Api-Key: abc").
+const EMBEDDED_PATTERNS = [
+  /(?:^|[?&;#,\s"'])-*([A-Za-z0-9_.-]+)=("[^"]*"|'[^']*'|[^&?#,\s"']+)/g,
+  /(?:^|[\s"'(])-{1,2}([A-Za-z0-9_.-]+)\s+("[^"]*"|'[^']*'|[^\s"'-][^\s"']*)/g,
+  /\$env:([A-Za-z0-9_]+)\s*=\s*("[^"]*"|'[^']*'|[^\s"';]+)/gi,
+  /(?:^|["'])([A-Za-z0-9_-]+)["']?\s*:\s*("[^"]*"|'[^']*'|[^\s"',]+)/g,
+];
+// --header "Accept: x" names no secret itself: the header in its value is tested on its own.
+const HEADER_FLAG = /^headers?$/i;
+// $NAME, ${NAME}, $env:NAME, %NAME% or the output of a command: the value only names where the secret comes from.
+const SHELL_REFERENCE = /^(?:\$\{?(?:env:)?[A-Za-z_]\w*\}?|%[A-Za-z_]\w*%|\$\(.*|`.*)$/i;
 
-// True when a text of the value holds such a pair with a secret name and a value that is more than a reference.
+// The texts of a parsed value, at any depth.
+function stringsOf(value) {
+  if (typeof value === 'string') return [value];
+  if (Array.isArray(value)) return value.flatMap(stringsOf);
+  return isTable(value) ? Object.values(value).flatMap(stringsOf) : [];
+}
+
+// True when a text holds such a pair with a secret name and a value that is more than a reference.
 function hasEmbeddedSecret(texts, namePattern) {
-  return texts.some(text => [...text.matchAll(EMBEDDED_ASSIGNMENT)].some(pair => namePattern.test(pair[1]) && !SWITCH_FLAG.test(pair[1]) && isSecretArgumentValue(pair[2])));
+  const isSecret = ([, name, quotedValue]) => {
+    const value = quotedValue.replace(/^["']|["']$/g, '');
+    return namePattern.test(name) && !SWITCH_FLAG.test(name) && !HEADER_FLAG.test(name) && !SHELL_REFERENCE.test(value) && isSecretArgumentValue(value);
+  };
+  return texts.some(text => EMBEDDED_PATTERNS.some(pattern => [...text.matchAll(pattern)].some(isSecret)));
 }
 
 // A pair whose key, a key inside its inline-table value (env = { TOKEN = "..." }), an argument of a list in it or its
@@ -1361,9 +1383,10 @@ function isSecretPair(statementText, key, secrets, sectionKey, isInMap = false) 
   // the value as TOML, so names come from its tables' keys and never from the text of a string
   let parsedValue = parseToml(ensureNewline(statementText)).data;
   for (const segment of key) parsedValue = parsedValue[segment];
-  if ([...key, ...innerKeyNames(parsedValue)].some(name => namePattern.test(name))) return true;
+  // the map's own name (http_headers) says nothing about its entries: they are tested by theirs, as in a [x.http_headers] table
+  if ([...key, ...innerKeyNames(parsedValue)].some(name => namePattern.test(name) && !MAP_TABLE.test(name))) return true;
   if (hasSecretArgument(parsedValue, namePattern)) return true;
-  if (hasEmbeddedSecret(withoutReferences, namePattern)) return true;
+  if (hasEmbeddedSecret(stringsOf(parsedValue), namePattern)) return true;
   if (!secrets.longWordPattern) return false;
   // the table holding the value: the section, or the table a dotted key names inside it (env.OTHER = "...")
   const parentName = String([...sectionKey, ...key.slice(0, -1)].at(-1) || '');
@@ -1374,13 +1397,17 @@ function isSecretPair(statementText, key, secrets, sectionKey, isInMap = false) 
 
 const escapeRegExp = text => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-// One pattern per [pc path, token] of spec.paths: the path as a whole path in any letter case, written with /, with \
-// or with the \\ of a TOML basic string; every form becomes the token (Codex reads / paths on Windows).
+// The patterns per [pc path, token] of spec.paths: the path as a whole path in any letter case, written with /, with \
+// or with the \\ of a TOML basic string; every form becomes the token (Codex reads / paths on Windows). The Git Bash form
+// (/c/Users/me) becomes a token of its own (<HOME> -> <HOMEB>), because only bash reads it.
 function pathPatterns(spec) {
-  return (spec.paths || []).map(([pcPath, token]) => {
+  return (spec.paths || []).flatMap(([pcPath, token]) => {
     const forward = pcPath.replace(/\\/g, '/').replace(/\/+$/, '');
     const forms = [forward, forward.replace(/\//g, '\\'), forward.replace(/\//g, '\\\\')];
-    return { pattern: new RegExp(`(?:${forms.map(escapeRegExp).join('|')})${WHOLE_PATH_END}`, 'gi'), token };
+    const wholePath = texts => new RegExp(`(?:${texts.map(escapeRegExp).join('|')})${WHOLE_PATH_END}`, 'gi');
+    const patterns = [{ pattern: wholePath(forms), token }];
+    if (/^[A-Za-z]:\//.test(forward)) patterns.push({ pattern: wholePath([`/${forward[0]}${forward.slice(2)}`]), token: token.replace(/>$/, 'B>') });
+    return patterns;
   });
 }
 
@@ -1397,7 +1424,7 @@ function shareablePairText(pairText, pair, section, templateSection, secrets, se
   const value = valueAt(parseToml(pairText).data, pair.key);
   const pairPath = [...section.key, ...pair.key];
   const namePattern = toRegExp(secrets.namePattern);
-  const innerKeys = isTable(value) && !pair.key.some(name => namePattern.test(name)) ? Object.keys(value) : [];
+  const innerKeys = isTable(value) && !pair.key.some(name => namePattern.test(name) && !MAP_TABLE.test(name)) ? Object.keys(value) : [];
   const secretKeys = innerKeys.filter(key => isSecretPair(pairLine([key], value[key]), [key], secrets, pairPath, true));
   if (secretKeys.length === 0) {
     secretPaths.push(pairPath.join('.'));

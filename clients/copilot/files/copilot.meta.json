@@ -4,7 +4,11 @@
   "tokens": {
     "<CFG>": "config dir with forward slashes",
     "<CFGW>": "config dir with backslashes",
+    "<CFGWW>": "config dir with doubled backslashes",
+    "<CFGB>": "config dir as Git Bash writes it",
     "<HOME>": "home dir with forward slashes",
-    "<HOMEW>": "home dir with backslashes"
+    "<HOMEW>": "home dir with backslashes",
+    "<HOMEWW>": "home dir with doubled backslashes",
+    "<HOMEB>": "home dir as Git Bash writes it"
   }
 }

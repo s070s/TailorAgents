@@ -149,6 +149,79 @@ test('sync claude: leaves a token inside a URL or a command string out of settin
   assert.deepEqual(readJson(path.join(scratch.repoFiles, 'settings.meta.json')).secretSettingKeys, ['statusLine.command']);
 });
 
+// Values of no known shape: only their name, or the name before them in a text, says that they are secrets.
+test('sync claude: leaves a value out whose setting, flag, header or variable is named as a secret, and keeps commands and references (R4-ININSTALL-01)', { skip: noPwsh }, () => {
+  const scratch = newCase();
+  const opaque = 'zebra-crossing';
+  const leaking = [`tool --token ${opaque}`, `TOKEN="${opaque}" node x`, `run --apiKey='${opaque}'`, `$env:TOKEN='${opaque}'; x`, `curl -H "X-Api-Key: ${opaque}" y`];
+  const plainCommands = ['tool --token $TOKEN', 'tool --token $(pass show x)', 'curl -H "X-Api-Key: ${KEY}" y', 'curl --header "Accept: text/plain" y'];
+  const handler = command => ({ type: 'command', command });
+  const plainSettings = { apiKeyHelper: 'node helper.js', awsAuthRefresh: 'aws sso login', otelHeadersHelper: 'node headers.js' };
+  writeLiveSettings(scratch, {
+    ...plainSettings,
+    pluginConfigs: { 'x@y': { options: { apiKey: opaque, region: 'eu', authToken: '$MY_TOKEN' } } },
+    permissions: { allow: [`Bash(curl -H "X-Api-Key: ${opaque}" https://x)`, 'Bash(git status)'] },
+    hooks: {
+      Stop: [{ hooks: [...leaking, ...plainCommands].map(handler) }],
+      Notification: [{ hooks: [{ type: 'http', url: 'https://x', headers: { 'X-Api-Key': opaque } }, { type: 'http', url: 'https://y', headers: { 'X-Id': 'a1b2c3d4'.repeat(5) } }, { type: 'http', url: 'https://z', headers: { 'X-Api-Key': '$KEY' } }] }],
+    },
+  });
+  const result = runSync(scratch);
+  assert.equal(result.status, 0, result.output);
+  const settingsText = fs.readFileSync(path.join(scratch.repoFiles, 'settings.json'), 'utf8');
+  assert.ok(!settingsText.includes(opaque) && !settingsText.includes('a1b2c3d4'), settingsText);
+  const settings = JSON.parse(settingsText);
+  for (const [name, value] of Object.entries(plainSettings)) assert.equal(settings[name], value);
+  assert.deepEqual(settings.pluginConfigs['x@y'].options, { region: 'eu', authToken: '$MY_TOKEN' });
+  assert.deepEqual(settings.hooks.Stop[0].hooks.map(entry => entry.command), plainCommands);
+  assert.deepEqual(settings.hooks.Notification[0].hooks.map(entry => entry.url), ['https://z']);
+  assert.deepEqual(readJson(path.join(scratch.repoFiles, 'settings.meta.json')).secretSettingKeys, [
+    'hooks.Notification.0.hooks.0.headers.X-Api-Key', 'hooks.Notification.0.hooks.1.headers.X-Id',
+    ...leaking.map((command, index) => `hooks.Stop.0.hooks.${index}.command`), 'permissions.allow.0', 'pluginConfigs.x@y.options.apiKey',
+  ]);
+});
+
+test('sync claude: the Git Bash and doubled-backslash forms of the home and config dir become tokens, install restores them, and any other form is reported (R4-ININSTALL-02)', { skip: noPwsh }, () => {
+  const scratch = newCase();
+  const bashForm = folder => `/${folder[0].toLowerCase()}${folder.slice(2).replace(/\\/g, '/')}`;
+  const doubled = folder => folder.replace(/\//g, '\\').replace(/\\/g, '\\\\');
+  const { home } = scratch.layout;
+  const live = {
+    permissions: { allow: [`Read(/${bashForm(home)}/notes/**)`, `Read(${bashForm(scratch.configDir)}/x)`] },
+    statusLine: { type: 'command', command: `node "${doubled(home)}\\\\s.js" "${doubled(scratch.configDir)}" "${bashForm(home)}/t.js"` },
+  };
+  writeLiveSettings(scratch, live);
+  const result = runSync(scratch);
+  assert.equal(result.status, 0, result.output);
+  const settings = readJson(path.join(scratch.repoFiles, 'settings.json'));
+  assert.deepEqual(settings.permissions.allow, ['Read(/<HOMEB>/notes/**)', 'Read(<CFGB>/x)']);
+  assert.equal(settings.statusLine.command, 'node "<HOMEWW>\\\\s.js" "<CFGWW>" "<HOMEB>/t.js"');
+  assert.doesNotMatch(result.output, /still names this PC's user folder/);
+  assert.deepEqual(readJson(path.join(scratch.repoFiles, 'settings.meta.json')).tokens, readJson(path.join(REPO_DIR, 'clients', 'claude', 'files', 'settings.meta.json')).tokens);
+  fs.rmSync(path.join(scratch.configDir, 'settings.json'));
+  const install = runInstall(scratch.layout, ['-Clients', 'claude', '-Set', 'Essentials', '-TreeDir', scratch.repoFiles]);
+  assert.equal(install.status, 0, install.output);
+  const restored = readJson(path.join(scratch.configDir, 'settings.json'));
+  assert.deepEqual(restored.permissions.allow, live.permissions.allow);
+  assert.equal(restored.statusLine.command, live.statusLine.command);
+
+  writeLiveSettings(scratch, { env: { ODD: `file:///D|/${path.basename(home)}/x` } });
+  assert.match(runSync(scratch, ['-DryRun']).output, /settings\.json still names this PC's user folder/);
+});
+
+test('sync claude: a repo copy that differs from the last sync only in letter case stops the sync (R4-ININSTALL-08)', { skip: noPwsh }, () => {
+  const scratch = newCase();
+  writeLiveSettings(scratch, { permissions: { allow: ['Bash(Git status)'] } });
+  assert.equal(runSync(scratch).status, 0);
+  const repoPath = path.join(scratch.repoFiles, 'settings.json');
+  const pulled = fs.readFileSync(repoPath, 'utf8').replace('Bash(Git status)', 'Bash(git status)');
+  fs.writeFileSync(repoPath, pulled);
+  const result = runSync(scratch);
+  assert.notEqual(result.status, 0, result.output);
+  assert.match(result.output, /differs: settings\.json: permissions\.allow/);
+  assert.equal(fs.readFileSync(repoPath, 'utf8'), pulled);
+});
+
 test('sync claude: leaves a hook that posts to a webhook address out of settings.json, and an env value that holds one', { skip: noPwsh }, () => {
   const scratch = newCase();
   // built from parts: the path of such an address is its secret

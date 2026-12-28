@@ -19,6 +19,7 @@ $OverrideFileName = 'AGENTS.override.md'
 # The handler command that marks this repo's group in each hooks.json event.
 $AdapterName = 'codex-adapter.mjs'
 $TempToken = '<TEMP>'
+$TempBashToken = '<TEMPB>'
 $InstructionStartMarker = '<!-- >>> tailor-agents: written by install.ps1 (TailorAgents), which rewrites everything up to the end marker; keep your own text outside it -->'
 $InstructionEndMarker = '<!-- <<< tailor-agents -->'
 # The start of each marker line: a marker line with other wording still counts, so a hand-edited marker is not
@@ -451,9 +452,11 @@ function Save-CodexText([string]$Path, [string]$Text, [string]$State, [string]$L
 }
 
 # The config.toml template with sync.ps1's path tokens filled with this PC's / paths: <TEMP> (the client temp folder),
-# <CFG> (the config dir) and <HOME> (the home dir).
+# <CFG> (the config dir) and <HOME> (the home dir); <TEMPB>, <CFGB> and <HOMEB> are the same in Git Bash's /c/ form.
 function Expand-CodexPathToken([string]$Template) {
-    return $Template.Replace($TempToken, (Get-ForwardPath (Get-ClientTempDir $ClientManifest))).Replace($ForwardToken, (Get-ForwardPath $ConfigDir)).Replace($HomeForwardToken, (Get-ForwardPath $HOME))
+    $tempDir = Get-ClientTempDir $ClientManifest
+    $text = $Template.Replace($TempToken, (Get-ForwardPath $tempDir)).Replace($ForwardToken, (Get-ForwardPath $ConfigDir)).Replace($HomeForwardToken, (Get-ForwardPath $HOME))
+    return $text.Replace($TempBashToken, (Get-BashPath $tempDir)).Replace($BashToken, (Get-BashPath $ConfigDir)).Replace($HomeBashToken, (Get-BashPath $HOME))
 }
 
 # The inventory MCP servers this PC did not choose, as config.toml table keys the merge leaves out.

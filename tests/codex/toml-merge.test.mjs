@@ -590,6 +590,34 @@ test('exportManagedBlock leaves out a token after --url= or #access_token=, and 
   assert.ok(result.text.includes('?tokenizer=bpe') && result.text.includes('?keyword=x'));
 });
 
+test('exportManagedBlock tests each header of an inline http_headers table by itself, not by the name of the table (R4-INCODEX-02)', () => {
+  const liveBlock = `[mcp_servers.a]\nhttp_headers = { "X-Region" = "eu", "X-Api-Key" = "opaque", X_SVC = "${'a1b2c3d4'.repeat(5)}" }\nenv_http_headers = { Authorization = "AUTH_VARIABLE" }\n\n[mcp_servers.b]\nhttp_headers = { "X-Region" = "eu" }\n`;
+  const result = exportManagedBlock(mergeManagedBlock('', liveBlock).text, '[mcp_servers.a]\n\n[mcp_servers.b]\n', { paths: [], secrets: REAL_SECRETS });
+  assert.deepEqual(result.secretPaths.sort(), ['mcp_servers.a.http_headers.X-Api-Key', 'mcp_servers.a.http_headers.X_SVC']);
+  const servers = parseToml(result.text).data.mcp_servers;
+  assert.deepEqual([{ ...servers.a.http_headers }, { ...servers.b.http_headers }], [{ 'X-Region': 'eu' }, { 'X-Region': 'eu' }]);
+});
+
+// The forms a command text gives a secret in (R4-ININSTALL-01); sync.ps1 has the same patterns for the JSON clients.
+test('exportManagedBlock leaves out a secret after a flag, in quotes, in a header or in a PowerShell variable inside a text, and keeps references', () => {
+  const template = '[mcp_servers.a]\ncommand = "x"\n';
+  const opaque = 'zebra-crossing';
+  const leaking = [`tool --token ${opaque}`, `TOKEN="${opaque}" node x`, `run --apiKey='${opaque}'`, `$env:TOKEN = '${opaque}'; x`, `curl -H "X-Api-Key: ${opaque}" y`,
+    `curl -d '{"token":"${opaque}"}' y`, `ghu_${'a1'.repeat(10)}`, `hf_${'a1'.repeat(10)}`, `ctx7sk-${'a1'.repeat(10)}`];
+  const plainTexts = ['tool --token $TOKEN', 'tool --token $(pass show x)', 'curl -H "X-Api-Key: ${KEY}" y', 'curl --header "Accept: text/plain" y', 'tool --token {env:TOKEN} --next', 'x --no-auth serve'];
+  const servers = (prefix, texts) => texts.map((text, index) => `[mcp_servers.${prefix}${index}]\nargs = ["-c", ${JSON.stringify(text)}]\n\n`).join('');
+  const live = mergeManagedBlock('', `${servers('bad', leaking)}${servers('good', plainTexts)}`).text;
+  const result = exportManagedBlock(live, template, { paths: [], secrets: REAL_SECRETS });
+  assert.deepEqual(result.secretPaths.sort(), leaking.map((text, index) => `mcp_servers.bad${index}.args`).sort());
+  assert.ok(!result.text.includes(opaque));
+});
+
+test('exportManagedBlock turns the Git Bash form of a PC path into a token of its own (R4-ININSTALL-02)', () => {
+  const liveBlock = '[mcp_servers.a]\nargs = ["/c/Users/me/x", "//c/Users/me", "/c/Users/me-other", "C:/Users/me/y"]\n';
+  const result = exportManagedBlock(mergeManagedBlock('', liveBlock).text, '[mcp_servers.a]\nargs = []\n', { ...NO_SECRETS, paths: [['C:\\Users\\me', '<HOME>']] });
+  assert.equal(result.text, '[mcp_servers.a]\nargs = ["<HOMEB>/x", "/<HOMEB>", "/c/Users/me-other", "<HOME>/y"]\n');
+});
+
 // Webhook addresses, built from parts so no file holds a secret-shaped literal: the path itself is the secret.
 const webhooks = {
   slack: `https://hooks.slack.com/${'services'}/T0000/B0000/${'aB1'.repeat(8)}`,

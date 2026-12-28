@@ -73,6 +73,28 @@ test('sync copilot: leaves out the per-PC keys and secret values, keeps the rest
   assert.deepEqual(meta.secretConfigKeys, ['mcpServers.local.env.API_KEY', 'mcpServers.remote.headers.Authorization']);
 });
 
+test('sync copilot, then install: a server with dots in its name keeps its secret header without a step, and its emptied list item goes (R4-ININSTALL-13)', { skip: noPwsh }, () => {
+  const scratch = newCase();
+  const live = {
+    mcpServers: {
+      'io.example.docs': {
+        type: 'http', url: 'https://example.test/mcp', headers: { Authorization: `Bearer ${FAKE_TOKEN}` }, tools: ['*'],
+        checks: [{ name: 'api', command: `curl -H "Authorization: Bearer ${FAKE_TOKEN}" x` }, { name: 'disk', command: 'df' }],
+      },
+    },
+  };
+  writeJson(path.join(scratch.configDir, 'mcp-config.json'), live);
+  const result = runSync(scratch);
+  assert.equal(result.status, 0, result.output);
+  assert.deepEqual(readJson(path.join(scratch.repoFiles, 'copilot.meta.json')).secretConfigKeys,
+    ['mcpServers.io.example.docs.checks.0.command', 'mcpServers.io.example.docs.headers.Authorization']);
+  assert.deepEqual(readJson(path.join(scratch.repoFiles, 'mcp-config.json')).mcpServers['io.example.docs'].checks, [{ name: 'disk', command: 'df' }]);
+  const install = runInstall(scratch.layout, ['-Clients', 'copilot', '-Set', 'Essentials', '-TreeDir', scratch.repoFiles]);
+  assert.equal(install.status, 0, install.output);
+  assert.doesNotMatch(install.output, /set "mcpServers\.io\.example\.docs\.headers\.Authorization"/);
+  assert.equal(readJson(path.join(scratch.configDir, 'mcp-config.json')).mcpServers['io.example.docs'].headers.Authorization, live.mcpServers['io.example.docs'].headers.Authorization);
+});
+
 test('sync copilot: leaves out a secret flag with its value, name=value arguments and incomplete list items; keeps counts and author names', { skip: noPwsh }, () => {
   const scratch = newCase();
   const key = `ctx7sk-${'1a2b'.repeat(8)}`;

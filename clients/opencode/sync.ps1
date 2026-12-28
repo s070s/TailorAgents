@@ -240,7 +240,7 @@ function Get-ClientExport {
     $meta = [ordered]@{
         secretEnvKeys    = @(if ($environment) { $environment.secretNames } else { Get-PreviousMetaList $previous 'secretEnvKeys' })
         secretConfigKeys = @(if ($config) { $config.secretPaths } else { Get-PreviousMetaList $previous 'secretConfigKeys' })
-        tokens           = [ordered]@{ $ForwardToken = 'config dir with forward slashes'; $BackslashToken = 'config dir with backslashes'; $HomeForwardToken = 'home dir with forward slashes'; $HomeBackslashToken = 'home dir with backslashes' }
+        tokens           = Get-PortableTokenMeaning
     }
     # the flag map only when a secret list item has one (a meta without it stays as it was)
     $listFlags = if ($config) { $config.listFlags } else { Get-PreviousMetaMap $previous 'secretListFlags' }

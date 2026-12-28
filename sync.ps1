@@ -10,7 +10,9 @@ skills, hooks, scripts and rules are edited in the repo and installed with insta
 live files that differ).
 No secret reaches the repo: values whose name or value looks secret are left out (their names go to the client's
 .meta.json file), per-PC keys are left out, and this PC's config-dir path is replaced by the tokens <CFG> and <CFGW>,
-and its home dir by <HOME> and <HOMEW> (Codex: <CFG>, <TEMP> and <HOME>).
+and its home dir by <HOME> and <HOMEW> (Codex: <CFG>, <TEMP> and <HOME>). The Git Bash spelling (/c/Users/me) becomes
+<CFGB> and <HOMEB> (Codex: also <TEMPB>), the one with doubled backslashes <CFGWW> and <HOMEWW>. A text that still
+names this PC's user folder is reported.
 A repo file that changed since this PC last installed or synced it (a pull install.ps1 has not applied yet) stops the
 sync unless -Force, and the keys that differ are listed: installing first puts the repo's values back over this PC's
 changes of those keys, -Force drops the repo's changes. What this PC last installed or synced is recorded in
@@ -54,7 +56,25 @@ $FlagItemPattern = '^-{1,2}([A-Za-z0-9_.-]+)$'
 $NameValueItemPattern = '^-*([A-Za-z0-9_.-]+)='
 # A name=value pair inside a longer text: after ? & ; # , or a space (https://x/mcp?token=..., "--api-key=... --other");
 # the value stops at & ? # , a space or a quote.
-$EmbeddedAssignmentPattern = '(?:^|[?&;#,\s])-*([A-Za-z0-9_.-]+)=([^&?#,\s"'']+)'
+$EmbeddedAssignmentPattern = '(?:^|[?&;#,\s"''])-*([A-Za-z0-9_.-]+)=("[^"]*"|''[^'']*''|[^&?#,\s"'']+)'
+# The other ways a longer text holds a name and its value (tools/toml-merge.mjs EMBEDDED_PATTERNS has the same four): a
+# flag and its value (--token abc), a PowerShell variable ($env:TOKEN = 'abc'), a header or JSON key ("X-Api-Key: abc").
+$EmbeddedSecretPatterns = @(
+    $EmbeddedAssignmentPattern
+    '(?:^|[\s"''(])-{1,2}([A-Za-z0-9_.-]+)\s+("[^"]*"|''[^'']*''|[^\s"''-][^\s"'']*)'
+    '(?i)\$env:([A-Za-z0-9_]+)\s*=\s*("[^"]*"|''[^'']*''|[^\s"'';]+)'
+    '(?:^|["''])([A-Za-z0-9_-]+)["'']?\s*:\s*("[^"]*"|''[^'']*''|[^\s"'',]+)'
+)
+# --header "Accept: x" names no secret itself: the header in its value is tested on its own.
+$HeaderFlagPattern = '(?i)^headers?$'
+# A value that only names where the secret comes from: $NAME, ${NAME}, $env:NAME, %NAME%, or the output of a command.
+$ShellReferencePattern = '^(?:\$\{?(?:env:)?[A-Za-z_][A-Za-z0-9_]*\}?|%[A-Za-z_][A-Za-z0-9_]*%|\$\(.*|`.*)$'
+# Settings with a secret word in their name that hold a command, a public id or a choice: only their value is tested.
+$PlainSettingNamePattern = '(?i)^(apiKeyHelper|awsAuthRefresh|awsCredentialExport|gcpAuthRefresh|otelHeadersHelper|proxyAuthHelper|oauthClientId|authProviderType|sessionSync|session_\w+)$|(^|_)env_var$'
+# Paths of maps whose keys are rules or actions (OpenCode "permission": { "*.key": "deny" }, "keybinds"), no names of values.
+$RuleMapPattern = '^\.((agents?|mode)\.[^.]+\.)?(permissions?|keybinds)(\.|$)'
+# Paths of name -> value maps, where one long random word is a token (Get-SecretName tests those the clients know).
+$SecretMapPattern = '\.(env|environment|headers)$'
 # Matched case-sensitively; (?i) marks the patterns that ignore case.
 $SecretValuePatterns = @(
     # an Authorization value, alone or inside a header list
@@ -62,7 +82,7 @@ $SecretValuePatterns = @(
     # a URL with user:password@
     '(?i)[a-z][a-z0-9+.-]*://[^/\s:@]+:[^/\s@]+@'
     # a known token prefix (sk- also covers sk-ant-)
-    '(?<![A-Za-z0-9])(ghp_|gho_|ghs_|github_pat_|sk-|xox[abpsr]-|AKIA|AIza|glpat-|npm_)[A-Za-z0-9_-]{8,}'
+    '(?<![A-Za-z0-9])(gh[pousr]_|github_pat_|hf_|ctx7sk-|sk-|xox[abpsr]-|AKIA|AIza|glpat-|npm_)[A-Za-z0-9_-]{8,}'
     # a JWT
     'eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.'
     # a webhook or bot address, whose path is the secret: Slack, Discord, Microsoft 365, Telegram
@@ -91,12 +111,16 @@ function Get-PathPattern([string[]]$Forms, [string]$Separator) {
 }
 $ForwardConfigDirPattern = Get-PathPattern $ConfigDirForms '/'
 $BackslashConfigDirPattern = Get-PathPattern $ConfigDirForms '\'
+$DoubledConfigDirPattern = Get-PathPattern $ConfigDirForms '\\'
+$BashConfigDirPattern = Get-PathPattern @($ConfigDirForms | ForEach-Object { Get-BashPath $_ }) '/'
 # The home dir is tokenized here for the JSON clients (Codex passes $HomeForms to tools/toml-merge.mjs), after
 # the config dir (which usually lies inside it). A drive root as home is never replaced.
 $TokenizeHome = $Client -in @('claude', 'copilot', 'opencode')
 $HomeForms = @(@($HOME, [IO.Path]::GetFullPath($HOME)) | ForEach-Object { $_.TrimEnd('\', '/') } | Where-Object { $_.Length -gt 3 } | Select-Object -Unique)
 $ForwardHomePattern = if ($HomeForms) { Get-PathPattern $HomeForms '/' }
 $BackslashHomePattern = if ($HomeForms) { Get-PathPattern $HomeForms '\' }
+$DoubledHomePattern = if ($HomeForms) { Get-PathPattern $HomeForms '\\' }
+$BashHomePattern = if ($HomeForms) { Get-PathPattern @($HomeForms | ForEach-Object { Get-BashPath $_ }) '/' }
 
 function Write-ExportFile([string]$Path, [string]$Text) {
     if ($DryRun) { Write-Output "dry-run: write $Path"; return }
@@ -107,8 +131,10 @@ function Write-ExportFile([string]$Path, [string]$Text) {
 function ConvertTo-PortableNode($Node) {
     if ($Node -is [string]) {
         $text = [regex]::Replace([regex]::Replace($Node, $ForwardConfigDirPattern, $ForwardToken), $BackslashConfigDirPattern, $BackslashToken)
+        $text = [regex]::Replace([regex]::Replace($text, $DoubledConfigDirPattern, $DoubledToken), $BashConfigDirPattern, $BashToken)
         if (-not $TokenizeHome -or -not $HomeForms) { return $text }
-        return [regex]::Replace([regex]::Replace($text, $ForwardHomePattern, $HomeForwardToken), $BackslashHomePattern, $HomeBackslashToken)
+        $text = [regex]::Replace([regex]::Replace($text, $ForwardHomePattern, $HomeForwardToken), $BackslashHomePattern, $HomeBackslashToken)
+        return [regex]::Replace([regex]::Replace($text, $DoubledHomePattern, $HomeDoubledToken), $BashHomePattern, $HomeBashToken)
     }
     if ($Node -is [System.Collections.IDictionary]) {
         $copy = [ordered]@{}
@@ -123,20 +149,41 @@ function ConvertTo-PortableNode($Node) {
     return $Node
 }
 
-# True when a text holds a name=value pair with a secret name inside it (a URL's ?api_key=..., a header or argument
-# string "--token=...") and a value that is no reference.
+# What the .meta.json file beside a synced config says about the path tokens (Codex has its own set).
+function Get-PortableTokenMeaning {
+    return [ordered]@{
+        $ForwardToken = 'config dir with forward slashes'; $BackslashToken = 'config dir with backslashes'
+        $DoubledToken = 'config dir with doubled backslashes'; $BashToken = 'config dir as Git Bash writes it'
+        $HomeForwardToken = 'home dir with forward slashes'; $HomeBackslashToken = 'home dir with backslashes'
+        $HomeDoubledToken = 'home dir with doubled backslashes'; $HomeBashToken = 'home dir as Git Bash writes it'
+    }
+}
+
+# True for the value of a secret name that is more than a reference ({env:NAME}, $NAME).
+function Test-SecretLiteral([string]$Value) {
+    return $Value -notmatch $ShellReferencePattern -and (Test-SecretArgumentValue $Value)
+}
+
+# True when a text holds a secret name with its value inside it (a URL's ?api_key=..., "--token abc", a header
+# "X-Api-Key: abc") and that value is no reference.
 function Test-EmbeddedSecret([string]$Text) {
-    foreach ($pair in [regex]::Matches($Text, $EmbeddedAssignmentPattern)) {
+    foreach ($pair in $EmbeddedSecretPatterns | ForEach-Object { [regex]::Matches($Text, $_) }) {
         $name = $pair.Groups[1].Value
-        if ($name -match $SecretNamePattern -and $name -notmatch $SwitchFlagPattern -and (Test-SecretArgumentValue $pair.Groups[2].Value)) { return $true }
+        if ($name -notmatch $SecretNamePattern -or $name -match $SwitchFlagPattern -or $name -match $HeaderFlagPattern) { continue }
+        if (Test-SecretLiteral $pair.Groups[2].Value.Trim('"', "'")) { return $true }
     }
     return $false
+}
+
+# True when a setting's own name says its value is a secret (oauth.clientSecret, a plugin option apiKey).
+function Test-SecretSetting([string]$Name, [string]$Value) {
+    return $Name -match $SecretNamePattern -and $Name -notmatch $PlainSettingNamePattern -and (Test-SecretLiteral $Value.Trim())
 }
 
 function Test-SecretValue([string]$Value, [bool]$IncludeLongWord) {
     $trimmed = ([regex]::Replace($Value, $ReferencePattern, '')).Trim()
     if (@($SecretValuePatterns | Where-Object { $trimmed -cmatch $_ }).Count -gt 0) { return $true }
-    if (Test-EmbeddedSecret $trimmed) { return $true }
+    if (Test-EmbeddedSecret $Value) { return $true }
     return $IncludeLongWord -and $trimmed -cmatch $LongWordPattern
 }
 
@@ -152,12 +199,14 @@ function Get-SecretName([System.Collections.IDictionary]$Map) {
     return @($names | Sort-Object)
 }
 
-# Walks a parsed config and removes string values that carry a token, whatever their key; returns the dotted paths.
+# Walks a parsed config and removes string values that carry a token or whose key names a secret; returns the dotted paths.
 function Clear-TokenValue($Node, [string]$Path, [System.Collections.Generic.List[string]]$Removed) {
     if ($Node -is [System.Collections.IDictionary]) {
+        $namesValues = $Path -notmatch $RuleMapPattern
+        $isSecretMap = $Path -match $SecretMapPattern
         foreach ($key in @($Node.Keys)) {
             if ($Node[$key] -is [string]) {
-                if (Test-SecretValue $Node[$key] $false) { $Node.Remove($key); $Removed.Add("$Path.$key".TrimStart('.')) }
+                if ((Test-SecretValue $Node[$key] $isSecretMap) -or ($namesValues -and (Test-SecretSetting $key $Node[$key]))) { $Node.Remove($key); $Removed.Add("$Path.$key".TrimStart('.')) }
             }
             elseif ($Node[$key] -is [System.Collections.IList]) { $Node[$key] = Get-TokenFreeList -List $Node[$key] -Path "$Path.$key" -Removed $Removed }
             else { Clear-TokenValue -Node $Node[$key] -Path "$Path.$key" -Removed $Removed }
@@ -260,14 +309,17 @@ function Get-TokenFreeList($List, [string]$Path, [System.Collections.Generic.Lis
 function Get-PathListItem($Document, [string]$DottedPath) {
     $found = [System.Collections.Generic.List[object]]::new()
     $node = $Document
-    foreach ($part in @($DottedPath -split '\.' | Select-Object -SkipLast 1)) {
+    $parts = @($DottedPath -split '\.' | Select-Object -SkipLast 1)
+    while ($parts.Count -gt 0) {
+        $length = Get-KeyPartCount $node $parts
+        if ($length -eq 0) { break }
         if ($node -is [System.Collections.IList]) {
             $list = $node
-            $node = $list[[int]$part]
+            $node = $list[[int]$parts[0]]
             $found.Add([ordered]@{ list = $list; item = $node })
         }
-        elseif ($node -is [System.Collections.IDictionary]) { $node = $node[$part] }
-        else { break }
+        else { $node = $node[(@($parts | Select-Object -First $length) -join '.')] }
+        $parts = @($parts | Select-Object -Skip $length)
     }
     return , $found
 }
@@ -512,7 +564,7 @@ function Test-RepoAheadExport($Export, $SyncState) {
     $repoPath = Join-Path $Target $Export.name
     if (-not (Test-Path -LiteralPath $repoPath)) { return $false }
     $repoText = [IO.File]::ReadAllText($repoPath) -replace "`r`n", "`n"
-    if ($repoText -eq $Export.text) { return $false }
+    if ($repoText -ceq $Export.text) { return $false }
     $stateKey = Get-SyncStateKey $repoPath
     if ($SyncState.Contains($stateKey)) { return (Get-TextHash $repoText) -ne $SyncState[$stateKey] }
     $repoTime = (Get-Item -LiteralPath $repoPath).LastWriteTimeUtc
@@ -574,6 +626,11 @@ finally {
     if (Test-Path -LiteralPath $ToolkitStaging) { Remove-Item -LiteralPath $ToolkitStaging -Recurse -Force -ErrorAction SilentlyContinue }
     $stagingParent = Split-Path -Parent $ToolkitStaging
     if ((Test-Path -LiteralPath $stagingParent) -and -not (Get-ChildItem -LiteralPath $stagingParent -Force)) { Remove-Item -LiteralPath $stagingParent -Force -ErrorAction SilentlyContinue }
+}
+# a spelling of this PC's paths the tokens do not know would carry the user folder's name into the repo
+$userFolderPattern = '(?i)[\\/]' + [regex]::Escape((Split-Path -Leaf $HOME)) + $WholePathEnd
+foreach ($export in @($exports | Where-Object { "$($_.text)" -match $userFolderPattern })) {
+    Write-Warning "$($export.name) still names this PC's user folder in a path: look for it in the git diff and take it out before you commit"
 }
 $syncState = Read-SyncState
 $repoAhead = @($exports | Where-Object { Test-RepoAheadExport $_ $syncState })

@@ -105,6 +105,18 @@ test('sync opencode: leaves secrets out of mcp headers and environment, keeps {e
     'mcp.servers.local.environment.LONG', 'mcp.servers.local.environment.MY_SECRET']);
 });
 
+test('sync opencode: a permission pattern or a keybind with a secret word in its name stays, a setting named as a secret goes (R4-ININSTALL-01)', { skip: noPwsh }, () => {
+  const scratch = newCase();
+  const rules = { permission: { read: { '*.key': 'deny', '*token*': 'ask' } }, keybinds: { session_new: 'ctrl+n' } };
+  writeLive(scratch, 'opencode.json', { ...rules, server_options: { password: 'zebra-crossing', hostname: 'localhost' } });
+  const result = runSync(scratch);
+  assert.equal(result.status, 0, result.output);
+  const config = readJson(path.join(scratch.repoFiles, 'opencode.json'));
+  assert.deepEqual({ permission: config.permission, keybinds: config.keybinds }, rules);
+  assert.deepEqual(config.server_options, { hostname: 'localhost' });
+  assert.deepEqual(readJson(path.join(scratch.repoFiles, 'opencode.meta.json')).secretConfigKeys, ['server_options.password']);
+});
+
 // A rule without its resource would match every shell command on the PCs that install the repo copy.
 test('sync opencode: leaves a permission rule whose resource holds a token out whole, and a secret flag with its value', { skip: noPwsh }, () => {
   const scratch = newCase();

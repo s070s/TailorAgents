@@ -115,7 +115,7 @@ function Get-ClientExport {
     $meta = [ordered]@{
         secretSettingKeys = @(if ($settings) { $settings.secretPaths } else { Get-PreviousMetaList $previous 'secretSettingKeys' })
         secretConfigKeys  = @(if ($mcpConfig) { $mcpConfig.secretPaths } else { Get-PreviousMetaList $previous 'secretConfigKeys' })
-        tokens            = [ordered]@{ $ForwardToken = 'config dir with forward slashes'; $BackslashToken = 'config dir with backslashes'; $HomeForwardToken = 'home dir with forward slashes'; $HomeBackslashToken = 'home dir with backslashes' }
+        tokens            = Get-PortableTokenMeaning
     }
     # the flag map only when a secret list item has one (a meta without it stays as it was)
     $listFlags = if ($mcpConfig) { $mcpConfig.listFlags } else { Get-PreviousMetaMap $previous 'secretListFlags' }
