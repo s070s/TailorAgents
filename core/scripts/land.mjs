@@ -771,9 +771,12 @@ function cleanUp(options, worktree, gatedSha) {
   const problems = [];
   // Our own cwd must not be inside the worktree; a parent process's cwd cannot be moved, that case is reported below.
   process.chdir(repo);
-  const removeCommand = `git -C "${repo}" worktree remove --force "${worktree}" (run it from a folder outside the worktree; when git says it is not a working tree, delete the folder by hand), then git -C "${repo}" worktree prune`;
+  const removeCommand = `git -C "${repo}" -c core.longpaths=true worktree remove --force "${worktree}" (run it from a folder outside the worktree; when git says it is not a working tree, delete the folder by hand), then git -C "${repo}" worktree prune`;
   const ignored = ignoredFilesWorthNaming(worktree);
-  const remove = git(repo, ['worktree', 'remove', '--force', worktree]);
+  // Without core.longpaths git stops at a path over 260 characters, as a node_modules copy can hold, and leaves the folder
+  // unlisted. A junction (node_modules linked to the main checkout's) it leaves in place, and rmSync below removes only the
+  // link, never what it leads to.
+  const remove = git(repo, ['-c', 'core.longpaths=true', 'worktree', 'remove', '--force', worktree]);
   if (remove.status !== 0) problems.push(`worktree remove failed (${remove.err}); run: ${removeCommand}`);
   if (remove.status === 0 && fs.existsSync(worktree)) {
     try {

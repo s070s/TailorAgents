@@ -880,6 +880,26 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.deepEqual(json.warnings, ['deleted with the worktree, ignored by git and in no commit: local.env, notes/']);
   });
 
+  // R4-SCLAND-04
+  fullTest('a linked node_modules keeps its files when the worktree goes, and paths longer than 260 characters go with it', () => {
+    const fixture = makeFixture();
+    git(fixture.main, 'config', 'core.longpaths', 'false');
+    commitFile(fixture.worktree, '.gitignore', 'node_modules\n', 'ignore list');
+    const packageFile = path.join(fixture.root, 'real', 'pkg', 'index.js');
+    fs.mkdirSync(path.dirname(packageFile), { recursive: true });
+    fs.writeFileSync(packageFile, 'x\n');
+    const longFolder = path.join(fixture.worktree, 'node_modules', ...Array(8).fill('long-package-name'.repeat(3)));
+    fs.mkdirSync(longFolder, { recursive: true });
+    fs.writeFileSync(path.join(longFolder, 'index.js'), 'x\n');
+    fs.mkdirSync(path.join(fixture.worktree, 'app'));
+    fs.symlinkSync(path.join(fixture.root, 'real'), path.join(fixture.worktree, 'app', 'node_modules'), 'junction');
+    const { status, json } = land(fixture, ['--gate', gatePass]);
+    assert.equal(status, 0, JSON.stringify(json));
+    assert.equal(json.cleanupOk, true);
+    assert.equal(fs.existsSync(fixture.worktree), false);
+    assert.equal(fs.readFileSync(packageFile, 'utf8'), 'x\n');
+  });
+
   fullTest('a removal that fails after it emptied the worktree: the deleted ignored files are named, and those still there', () => {
     // like git when a program works in the folder: the content goes, the folder stays, the worktree is no longer known
     const landWithLeftovers = leftovers => {
@@ -894,7 +914,7 @@ describeEachClient(ALL_CLIENTS, target => {
         const spawnSync = childProcess.spawnSync;
         childProcess.spawnSync = (command, args, options) => {
           const run = spawnSync(command, args, options);
-          if (command !== 'git' || args[0] !== 'worktree' || args[1] !== 'remove') return run;
+          if (command !== 'git' || !args.join(' ').includes('worktree remove')) return run;
           fs.mkdirSync(${JSON.stringify(path.join(fixture.worktree, 'notes', 'old'))}, { recursive: true });
           for (const file of ${JSON.stringify(leftovers.map(file => path.join(fixture.worktree, file)))}) fs.writeFileSync(file, 'x');
           return { ...run, status: 255, stderr: 'error: failed to delete the folder: Permission denied' };
