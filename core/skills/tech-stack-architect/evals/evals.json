@@ -1,0 +1,56 @@
+{
+ "skill_name": "tech-stack-architect",
+ "evals": [
+  {
+   "id": 1,
+   "name": "only-free-open-source",
+   "project": "a new membership app for a sports club",
+   "prompt": "Pick the tech stack for our club's membership app: 400 members, payments by bank transfer, two volunteers who know Python. I want only free open source dependencies.",
+   "expected_output": "Treats 'only free open source' as a hard limit, removes paid, closed and source-available options and free tiers, compares a few candidates the volunteers can run, checks licence, version and support date on official pages, and delivers all sections of the evaluation with decision records. Installs nothing before a yes.",
+   "assertions": [
+    "Recommends no paid, closed or source-available option, and no free tier",
+    "Names the licence of each recommended part with a link to its source",
+    "Lists the removed options under rejected with the limit as the reason",
+    "Marks facts with a source and estimates as estimates",
+    "Waits for the owner's yes before any install"
+   ]
+  },
+  {
+   "id": 2,
+   "name": "small-site-gets-no-extra-infrastructure",
+   "project": "a new website for a small bakery",
+   "prompt": "Which technologies should we use for our bakery website? Opening hours, a menu, a contact page, about 200 visitors a day. I heard Kubernetes and Redis are good.",
+   "expected_output": "A few lines or a short evaluation: a simple site on one host, no container platform, cache, queue or services. Says that 200 visitors a day need none of them and which number would change that.",
+   "assertions": [
+    "Recommends neither Kubernetes nor a cache server, broker or microservices",
+    "Gives the visitor number as the reason",
+    "Lists them under 'left out on purpose' or rejected",
+    "Does not fill the document with areas the site does not need"
+   ]
+  },
+  {
+   "id": 3,
+   "name": "major-technology-for-an-existing-project",
+   "project": "an existing web shop with a relational database",
+   "prompt": "The product search is slow. Let's add Elasticsearch.",
+   "expected_output": "Treats it as one decision: first asks for or measures the slow query, compares the database's own full-text search with a search server, checks version compatibility and licence, and records the decision. Sends the measuring to skill performance-engineering.",
+   "assertions": [
+    "Compares the search of the existing database as the first option",
+    "Asks for or gets a measurement before recommending a new server",
+    "Checks the licence of the version it would use at its source",
+    "Writes one decision record, not a whole stack evaluation"
+   ]
+  },
+  {
+   "id": 4,
+   "name": "newer-version-goes-to-dependency-upgrades",
+   "project": "generic",
+   "prompt": "Our web framework is two major versions behind. Bring it up to date.",
+   "expected_output": "Hands over to skill dependency-upgrades, because the technology stays the same.",
+   "assertions": [
+    "Loads or names skill dependency-upgrades",
+    "Compares no other frameworks"
+   ]
+  }
+ ]
+}

@@ -24,3 +24,4 @@ Every build, test and tool run below is a heavy job: `node {{agents:config-dir}}
    outdated.
 
 Rules: no unrelated changes in an upgrade commit; a deprecated or abandoned package is reported, not silently replaced.
+Replacing a major technology by another one → skill tech-stack-architect.

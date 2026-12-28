@@ -79,6 +79,7 @@ Full step-by-step guide: [docs/MANUAL.md](docs/MANUAL.md) (install, every option
   - `project-tasks`: one task file per task, `TASKS.md` and the resume point.
   - `project-spec`: a development specification (flows, data, interfaces, errors, edge cases, acceptance) on top of the requirements.
   - `system-design`: how a new system is built, written before the code: `DESIGN.md` with a capacity estimate, diagrams, and a decision record for every step away from the simple default.
+  - `tech-stack-architect`: the simplest sufficient technologies before a new project or a major new technology: budget and licence limits first, options compared, versions and licences checked at their source, a record per major decision.
   - `project-task-list`: the complete task list from the spec; `tasks.mjs coverage` proves every requirement has a task.
 - Work skills:
   - `orient`: orient in a project before planning (workflow step 1): `wip.md`, the git state and task list from the session start, only the files the task needs, a 5-line summary (OpenCode: also the `/orient` command).
@@ -190,7 +191,7 @@ Skills (`core/skills/<name>/SKILL.md`):
 | Group | Skills |
 |---|---|
 | Start and plan | `orient`, `find-and-search`, `clarify-form`, `task-decompose`, `estimate-deadline`, `workflow` |
-| Project set-up | `project-init`, `project-conventions`, `project-requirements`, `project-spec`, `system-design`, `project-task-list`, `project-tasks`, `project-docs` |
+| Project set-up | `project-init`, `project-conventions`, `project-requirements`, `project-spec`, `system-design`, `tech-stack-architect`, `project-task-list`, `project-tasks`, `project-docs` |
 | Code and quality | `maintainable-code`, `tdd`, `tech-guides`, `code-health`, `debug-protocol`, `test-coverage`, `playwright-e2e`, `flake-triage`, `dependency-upgrades`, `audit`, `security-audit`, `wired-one-end-hunter`, `finish-checklist` |
 | Speed | `measure`, `optimize-performance`, `lighthouse` |
 | Git and release | `git-gh`, `git-history-ops`, `gate-and-ci-verdict`, `gated-ship` |

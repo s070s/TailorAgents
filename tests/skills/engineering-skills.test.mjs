@@ -24,6 +24,13 @@ const SKILLS = [
     neighbours: ['project-spec', 'project-requirements', 'project-conventions', 'maintainable-code', 'tech-stack-architect', 'performance-engineering', 'security-audit', 'tech-guides'],
     handOver: 'project-spec',
   },
+  {
+    name: 'tech-stack-architect',
+    maxDescription: 115,
+    triggers: ['choose the stack', 'new project', 'major technology'],
+    neighbours: ['system-design', 'tech-guides', 'dependency-upgrades', 'project-init', 'project-requirements', 'source-verified-research', 'maintainable-code'],
+    handOver: 'dependency-upgrades',
+  },
 ];
 
 // The rows of every markdown table under `heading` (of the whole text without one), each as its trimmed cells.
@@ -80,6 +87,18 @@ describeEachClient(ALL_CLIENTS, target => {
     const decisions = ['Clean Architecture', 'Domain-driven design', 'SOLID and design patterns', 'Microservices or modular monolith', 'Database design', 'Database optimisation',
       'Caching', 'queues', 'Event-driven architecture', 'Distributed systems', 'Scalability', 'Reliability and fault tolerance', 'Security architecture'];
     for (const decision of decisions) assert.ok(names.includes(decision), decision);
+  });
+
+  sharedTest('tech-stack-architect: every area and deliverable of the request has its place, and the set-up and planning skills call it', () => {
+    const rows = tableRows(skillText('tech-stack-architect', 'references', 'areas.md')).filter(cells => cells[0] !== 'Area');
+    for (const cells of rows) assert.ok(cells.length === 4 && cells.every(Boolean), cells[0]);
+    const names = rows.map(cells => cells[0]).join('\n');
+    const areas = ['language', 'Framework', 'Backend', 'Frontend', 'Database', 'Data access', 'Messaging and background', 'Caching', 'Sign-in and permissions', 'Hosting', 'CI/CD', 'Monitoring and logging', 'Test frameworks'];
+    for (const area of areas) assert.ok(names.includes(area), area);
+    const template = skillText('tech-stack-architect', 'references', 'evaluation-template.md');
+    const deliverables = ['1. Requirements', '2. Recommended stack', '3. Architecture', '4. Comparison', '5. Compatibility', '6. Cost and complexity', '7. Risks and trade-offs', '8. Rejected', '9. Roadmap', '10. Decision records'];
+    for (const heading of deliverables) assert.ok(template.includes(`\n## ${heading}\n`), heading);
+    for (const caller of ['project-init', 'project-spec', 'system-design', 'dependency-upgrades']) assert.match(skillText(caller, 'SKILL.md'), /skill tech-stack-architect/, caller);
   });
 
   sharedTest('system-design: the templates hold both forms, the record and one example of each diagram kind', () => {

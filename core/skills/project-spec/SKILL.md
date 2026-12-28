@@ -33,4 +33,4 @@ Walk every flow and interface through the edge-case list of skill project-requir
 - One fact in one place: requirements in `REQUIREMENTS.md`, how the system is built in `DESIGN.md` (skill system-design), the existing architecture in `ARCHITECTURE.md`, conventions in `CONVENTIONS.md`; the spec links to them.
 - Done when every flow has its alternatives and errors, every interface its inputs and states, every requirement an acceptance check, and no open question blocks the first task.
 - User-facing and process documents (guides, runbooks, release notes) are not the spec: skill project-docs.
-- Next: a new system or a new architecture → skill system-design; else skill project-task-list.
+- Next: a new system or a new architecture → skill system-design; a new project or a major new technology → skill tech-stack-architect; else, or after these, skill project-task-list.

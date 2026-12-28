@@ -227,6 +227,10 @@ skills/tech-guides/software/git.md
 skills/tech-guides/software/pyside6-qt.md
 skills/tech-guides/software/python.md
 skills/tech-guides/software/typescript-javascript.md
+skills/tech-stack-architect/SKILL.md
+skills/tech-stack-architect/evals/evals.json
+skills/tech-stack-architect/references/areas.md
+skills/tech-stack-architect/references/evaluation-template.md
 skills/terminator-desktop/SKILL.md
 skills/test-coverage/SKILL.md
 skills/usage-pacing-and-stable-stop/SKILL.md
