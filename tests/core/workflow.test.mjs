@@ -165,6 +165,16 @@ test('secret_use: allow by default, a project file only tightens it, and a file 
   assert.equal(run('set', 'secret_use=ask').status, 1);
 }));
 
+test('show: a repo git refuses to read is named as a problem, and a folder outside any repo is not', withSandbox(({ configDir, rootDir }) => {
+  const show = (env) => spawnSync(process.execPath, [SCRIPT_PATH, 'show', '--json', '--config-dir', configDir], { encoding: 'utf8', cwd: rootDir, env: { ...GIT_ENV, ...env } });
+  // no repo above the temp folder is looked for
+  assert.doesNotMatch(show({ GIT_CEILING_DIRECTORIES: path.dirname(rootDir) }).stderr, /project file not read/);
+  git(rootDir, 'init', '-q');
+  assert.doesNotMatch(show({}).stderr, /project file not read/);
+  // git's own switch for its tests: every folder counts as another user's ("dubious ownership")
+  assert.match(show({ GIT_TEST_ASSUME_DIFFERENT_OWNER: '1' }).stderr, /^workflow: project file not read: git failed \(exit 128\)$/m);
+}));
+
 test('the workflow skill names both costs of guard_failure and says that an agent never sets go-on by itself', () => {
   const skill = fs.readFileSync(path.join(path.dirname(SCRIPT_PATH), '..', 'skills', 'workflow', 'SKILL.md'), 'utf8');
   assert.match(skill, /\| guard_failure \| refuse \| [^|]*no command, edit or read/);

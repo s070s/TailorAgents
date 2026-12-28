@@ -328,6 +328,9 @@ function userFilePath(parsed) {
   return path.join(expanded, SETTINGS_FILE_NAME);
 }
 
+// git's own words (LC_ALL=C) for a folder that is in no work tree: no project, and no problem either.
+const OUTSIDE_WORK_TREE = /not a git repository|must be run in a work tree/;
+
 function gitErrorReason(error) {
   return { ENOENT: 'git not found', ETIMEDOUT: 'git timed out' }[error.code] ?? `git failed (${error.code})`;
 }
@@ -341,9 +344,11 @@ function findProjectRoot(parsed, gitTimeoutMs) {
     return { root: rootPath, problem: null };
   }
   // One call gives the top level, the common git dir and the index review-kind copies (git 2.31 and later).
-  const result = spawnSync('git', ['rev-parse', '--path-format=absolute', '--show-toplevel', '--git-common-dir', '--git-path', 'index'], { encoding: 'utf8', timeout: gitTimeoutMs });
+  const result = spawnSync('git', ['rev-parse', '--path-format=absolute', '--show-toplevel', '--git-common-dir', '--git-path', 'index'],
+    { encoding: 'utf8', timeout: gitTimeoutMs, env: { ...process.env, LC_ALL: 'C' } });
   if (result.error) return { root: null, problem: gitErrorReason(result.error) };
-  if (result.status !== 0) return { root: null, problem: null };
+  // any other failure (a repo of another user, a damaged one) may hide a project file
+  if (result.status !== 0) return { root: null, problem: OUTSIDE_WORK_TREE.test(result.stderr) ? null : `git failed (exit ${result.status})` };
   const [top, commonDir = null, indexPath = null] = result.stdout.trim().split('\n').map((line) => line.trim());
   return { root: path.resolve(top), commonDir: commonDir && path.resolve(commonDir), indexPath, problem: null };
 }
