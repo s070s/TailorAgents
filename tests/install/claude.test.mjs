@@ -34,11 +34,13 @@ test('install claude drops retired rules and env values and keeps the PC\'s own 
   writeJson(path.join(layout.claude, 'settings.json'), {
     permissions: { allow: [...RETIRED_ALLOW_RULES], deny: [...RETIRED_DENY_RULES, OWN_DENY_RULE], ask: [RETIRED_ASK_RULE] },
     env: { [RETIRED_ENV_KEY]: '600000' },
+    effortLevel: 'low',
   });
   const result = installClaude(layout);
   assert.equal(result.status, 0, result.output);
   const settings = readJson(path.join(layout.claude, 'settings.json'));
   const deny = settings.permissions.deny;
+  assert.equal(settings.effortLevel, 'low', 'a level of the PC\'s own stays');
   for (const rule of RETIRED_DENY_RULES) assert.ok(!deny.includes(rule), `${rule} should be gone`);
   for (const rule of RETIRED_ALLOW_RULES) assert.ok(!settings.permissions.allow.includes(rule), `${rule} should be gone`);
   assert.ok(deny.includes(CLEAN_DENY_RULE), `${CLEAN_DENY_RULE} should be present`);
@@ -120,25 +122,27 @@ test('install claude keeps the PC\'s own keys, env and hooks, drops its own reti
 
 // The repo wins each inner key it defines; the PC's other inner keys stay. A marketplace only a plugin nobody chose
 // needs is neither added nor kept from an earlier run; a deprecated key an earlier run wrote goes.
-test('install claude merges nested settings key by key, adds only the marketplaces chosen plugins need, drops includeCoAuthoredBy',
+test('install claude merges nested settings key by key, adds only the marketplaces chosen plugins need, drops the retired settings',
   { skip: noPwsh }, () => {
     const layout = newHome(scratchRoot, 'nested');
     const ownMarketplace = { source: { source: 'github', repo: 'me/my-plugins' } };
     writeJson(path.join(layout.claude, 'settings.json'), {
       extraKnownMarketplaces: { 'my-plugins': ownMarketplace, 'superpowers-dev': { source: { source: 'git', url: 'https://example.invalid/x.git' } } },
-      modelSettings: { 'my-model': { autoCompactWindow: 1 }, 'claude-opus-5-5': { myKey: 'kept', autoCompactWindow: 1 } },
+      modelSettings: { 'my-model': { autoCompactWindow: 1, effortLevel: 'high' }, 'claude-opus-5-5': { myKey: 'kept', autoCompactWindow: 1 } },
       attribution: { myKey: 'kept', commit: 'old' },
       includeCoAuthoredBy: false,
+      effortLevel: 'high',
     });
     const result = installClaude(layout);
     assert.equal(result.status, 0, result.output);
     const settings = readJson(path.join(layout.claude, 'settings.json'));
     assert.deepEqual(Object.keys(settings.extraKnownMarketplaces).sort(), ['claude-plugins-official', 'my-plugins']);
     assert.deepEqual(settings.extraKnownMarketplaces['my-plugins'], ownMarketplace);
-    assert.deepEqual(settings.modelSettings['my-model'], { autoCompactWindow: 1 });
+    assert.deepEqual(settings.modelSettings['my-model'], { autoCompactWindow: 1, effortLevel: 'high' });
     assert.deepEqual(settings.modelSettings['claude-opus-5-5'], { myKey: 'kept', autoCompactWindow: 400000 });
     assert.deepEqual(settings.attribution, { myKey: 'kept', commit: '', pr: '', sessionUrl: false });
     assert.ok(!Object.prototype.hasOwnProperty.call(settings, 'includeCoAuthoredBy'), 'the deprecated key should be gone');
+    assert.ok(!Object.hasOwn(settings, 'effortLevel'), 'the level an earlier install wrote should be gone');
   });
 
 // Merge-Setting of clients/claude/install.ps1 run on its own, with an inventory whose dropped plugin is the only one

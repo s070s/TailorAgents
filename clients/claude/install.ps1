@@ -27,9 +27,9 @@ $RetiredDenyRules += foreach ($form in $RetiredStashForms) { "Bash($form)"; "Pow
 # Former env values: a 10-minute default command timeout and 50,000 chars of command output per call cost time and
 # context; Claude Code's defaults (2 minutes, 30,000 chars) apply instead. Removed only while they hold these values.
 $RetiredEnvValues = @{ BASH_DEFAULT_TIMEOUT_MS = '600000'; BASH_MAX_OUTPUT_LENGTH = '50000' }
-# Former settings values: includeCoAuthoredBy is deprecated (attribution replaces it, docs/CLIENT-FACTS.md). Removed only
-# while they hold these values.
-$RetiredSettingValues = @{ includeCoAuthoredBy = $false }
+# Former settings values: includeCoAuthoredBy is deprecated (attribution replaces it) and newer models ignore the
+# top-level effortLevel (docs/CLIENT-FACTS.md). Removed only while they hold these values.
+$RetiredSettingValues = @{ includeCoAuthoredBy = $false; effortLevel = 'high' }
 
 # A plugin in plugins.json that the inventory lacks (sync can add one) is an optional item without a group.
 function Add-ClientInventoryItem {
@@ -237,7 +237,8 @@ function Merge-Setting($Existing, $Incoming) {
         $merged['extraKnownMarketplaces'] = Select-UsedMarketplace -Marketplaces $merged['extraKnownMarketplaces'] -Incoming $Incoming['extraKnownMarketplaces'] -ExistingSettings $merged
     }
     foreach ($name in @($RetiredSettingValues.Keys)) {
-        if ($merged.Contains($name) -and $merged[$name] -is [bool] -and $merged[$name] -eq $RetiredSettingValues[$name]) { $merged.Remove($name) }
+        $retired = $RetiredSettingValues[$name]
+        if ($merged.Contains($name) -and $merged[$name] -is $retired.GetType() -and $merged[$name] -eq $retired) { $merged.Remove($name) }
     }
     return $merged
 }

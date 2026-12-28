@@ -53,6 +53,12 @@ function ruleMatches(rule, tool, command) {
   return new RegExp(`^${pattern.split('*').map(escapeRegex).join('.*')}$`).test(command);
 }
 
+// A top-level effortLevel is ignored by the newer models, and one per model would overwrite the level a user saved with /effort.
+test('settings.json sets no effort level, so the level a user chose with /effort stays', () => {
+  assert.equal(Object.hasOwn(SETTINGS, 'effortLevel'), false);
+  for (const [model, settings] of Object.entries(SETTINGS.modelSettings)) assert.equal(Object.hasOwn(settings, 'effortLevel'), false, model);
+});
+
 test('settings.json has no permissions.ask (pre-bash.js asks instead)', () => {
   assert.equal(Object.prototype.hasOwnProperty.call(SETTINGS.permissions || {}, 'ask'), false);
 });

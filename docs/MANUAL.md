@@ -265,7 +265,7 @@ Five settings decide the tests. `tests` says how they are written: `tdd` (a fail
 
 ### Claude Code settings (`~/.claude/settings.json`)
 
-The install merges the repo's keys (permissions, hooks, environment, model, effort, output style, plugins) into this file. Your own keys stay through every reinstall. You can:
+The install merges the repo's keys (permissions, hooks, environment, model, output style, plugins) into this file. Your own keys stay through every reinstall. You can:
 - Change a value by hand or in Claude's own settings. A reinstall puts the repo's value back for the repo's keys, after backing up the file.
 - Keep a change for good on every PC: run `sync.ps1` (below), commit, and install.
 
