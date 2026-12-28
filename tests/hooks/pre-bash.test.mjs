@@ -1211,6 +1211,7 @@ describe('every refusal text of pre-bash.js has a case', () => {
     ['search root has too many {...} alternatives to check', 'the parse refuses a group over 64 alternatives first (case "a {...} group has more than")'],
     ['search root glob matches too many folders near other clients', 'needs more than 500 real folders (tests/core/search-roots.test.mjs has the junction cases)'],
     ['the files this rg search would read could not be listed in time for secret files', 'needs an rg listing that times out'],
+    ['unsetting core.hooksPath turns the hooks off', 'needs a repo whose key points at a hook folder (this file)'],
   ]);
   const LITERAL = /\b(?:stop|lib\.block)\(\s*(?:HOOK,\s*)?(['"`])((?:\\.|(?!\1).)*)\1/g;
   const MIN_CHUNK_LENGTH = 8;

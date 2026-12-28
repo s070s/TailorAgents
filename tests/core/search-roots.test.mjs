@@ -32,7 +32,7 @@ before(() => {
 });
 
 after(() => {
-  if (scratch) fs.rmSync(scratch, { recursive: true, force: true });
+  if (scratch) fs.rmSync(scratch, { recursive: true, force: true, maxRetries: 3, retryDelay: 500 });
 });
 
 function preBash(command) {
@@ -44,7 +44,7 @@ for (const command of ['rg foo a/x', 'rg foo */x', 'fd . */x', 'rg foo ./*/x/cod
   test(`search root through a junction to the temp root is refused: ${command}`, () => {
     const result = preBash(command);
     assert.equal(result.status, 2, result.stderr);
-    assert.match(result.stderr, /(belongs to|holds) another agent client/);
+    assert.match(result.stderr, /(belongs to|may hold) another agent client/);
   });
 }
 
