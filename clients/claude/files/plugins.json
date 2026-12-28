@@ -30,17 +30,17 @@
     {
       "id": "mcp-apps@claude-plugins-official",
       "scope": "user",
-      "enabled": true
+      "enabled": false
     },
     {
       "id": "mcp-server-dev@claude-plugins-official",
       "scope": "user",
-      "enabled": true
+      "enabled": false
     },
     {
       "id": "mcp-tunnels@claude-plugins-official",
       "scope": "user",
-      "enabled": true
+      "enabled": false
     },
     {
       "id": "microsoft-docs@claude-plugins-official",
@@ -65,7 +65,7 @@
     {
       "id": "plugin-dev@claude-plugins-official",
       "scope": "user",
-      "enabled": true
+      "enabled": false
     },
     {
       "id": "preset-cli-skills@claude-plugins-official",

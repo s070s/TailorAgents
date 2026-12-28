@@ -6,6 +6,7 @@ import { spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { renderClient } from '../../tools/render.mjs';
 import { PWSH_ARGS, REPO_DIR, SCRIPT_TIMEOUT_MS, fileHashes, installedHashes, newHome, newScratchRoot, noPwsh, readJson, removeScratchRoot, runInstall, runPwsh,
   scratchEnv, writeJson, writeTree } from './helpers.mjs';
 
@@ -328,7 +329,7 @@ test('install claude -SkipPlugins records the repo files as installed except plu
 });
 
 // Install-Plugin run on its own (dry run, a fake `claude` function that lists nothing): its output lines and manual steps.
-function runPluginStep(treeDir, inventoryIds, chosenIds) {
+function runPluginStep(treeDir, inventoryIds, chosenIds, { enabledIds = [], disabledByDefault = [] } = {}) {
   const script = [
     '$ErrorActionPreference = "Stop"',
     `. '${path.join(REPO_DIR, 'installer', 'common.ps1')}'`,
@@ -338,11 +339,11 @@ function runPluginStep(treeDir, inventoryIds, chosenIds) {
     '$DryRun = $true',
     `$ClientTree = '${treeDir}'`,
     `$ConfigDir = '${path.join(scratchRoot, 'plugin-step', '.claude')}'`,
-    `$Inventory = [ordered]@{ plugins = @(${inventoryIds.map(id => `[ordered]@{ id = '${id}' }`).join(', ')}) }`,
+    `$Inventory = [ordered]@{ plugins = @(${inventoryIds.map(id => `[ordered]@{ id = '${id}'${disabledByDefault.includes(id) ? '; enabled = $false' : ''} }`).join(', ')}) }`,
     `$Selection = [ordered]@{ pluginIds = @(${chosenIds.map(id => `'${id}'`).join(', ')}) }`,
     '$ManualSteps = [System.Collections.Generic.List[string]]::new()',
     '$Issues = [System.Collections.Generic.List[string]]::new()',
-    '$script:InstalledPluginList = @()',
+    `$script:InstalledPluginList = @(${enabledIds.map(id => `@{ id = '${id}'; scope = 'user'; enabled = $true }`).join(', ')})`,
     '$lines = @(Install-Plugin)',
     '[ordered]@{ lines = $lines; steps = @($ManualSteps); home = $HOME } | ConvertTo-Json -Depth 5 -Compress',
   ].join('\n');
@@ -350,6 +351,16 @@ function runPluginStep(treeDir, inventoryIds, chosenIds) {
   assert.equal(result.status, 0, result.stderr);
   return JSON.parse(result.stdout);
 }
+
+// The inventory of the render says which plugins stay off; a PC that has one on already gets it switched off.
+test('install claude switches off the plugin-building plugins that a PC has on', { skip: noPwsh }, () => {
+  const inventory = JSON.parse(renderClient('claude').get('skills/fresh-pc-setup/inventory.json').toString('utf8'));
+  const ids = ['plugin-dev', 'mcp-apps', 'mcp-server-dev', 'mcp-tunnels'].map(name => `${name}@claude-plugins-official`);
+  const off = inventory.plugins.filter(plugin => plugin.enabled === false).map(plugin => plugin.id);
+  const treeDir = writeTree(path.join(scratchRoot, 'plugins-off-tree'), { 'plugins.json': JSON.stringify({ marketplaces: [], plugins: [] }) });
+  const { lines } = runPluginStep(treeDir, ids, ids, { enabledIds: ids, disabledByDefault: off });
+  assert.deepEqual(lines.filter(line => line.startsWith('dry-run:')), ids.map(id => `dry-run: claude plugin disable ${id} --scope user --json`));
+});
 
 // Invoke-PluginCommand run on its own as a real run (no test flag): `claude` is a function of the script, so no program
 // starts, in a scratch home all the same. A function does not set the exit code, so the stand-in does.

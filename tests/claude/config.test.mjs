@@ -59,6 +59,28 @@ test('settings.json sets no effort level, so the level a user chose with /effort
   for (const [model, settings] of Object.entries(SETTINGS.modelSettings)) assert.equal(Object.hasOwn(settings, 'effortLevel'), false, model);
 });
 
+// A plug-in that is switched on adds its skills, commands and agents to every session of every project.
+const PLUGINS_ON_EVERYWHERE = {
+  'feature-dev@claude-plugins-official': 'essential: code explorer, architect and reviewer agents',
+  'skill-creator@claude-plugins-official': 'chosen by group: writing and testing own skills',
+  'preset-cli-skills@claude-plugins-official': 'chosen by group: preset CLI skills',
+  'frontend-design@claude-plugins-official': 'chosen by group: web UI design',
+  'superdesign@claude-plugins-official': 'chosen by group: UI mock-ups',
+  'playground@claude-plugins-official': 'chosen by group: HTML playgrounds',
+};
+
+test('every plugin of the inventory is off unless the short list gives a reason to have it on', () => {
+  const inventory = JSON.parse(fs.readFileSync(path.join(SKILLS_DIR, 'fresh-pc-setup', 'inventory.json'), 'utf8'));
+  const installed = JSON.parse(fs.readFileSync(path.join(TREE_DIR, 'plugins.json'), 'utf8')).plugins;
+  for (const plugin of inventory.plugins) {
+    const on = Object.hasOwn(PLUGINS_ON_EVERYWHERE, plugin.id);
+    assert.equal(plugin.enabled !== false, on, `${plugin.id} in inventory.json`);
+    if (Object.hasOwn(SETTINGS.enabledPlugins, plugin.id)) assert.equal(SETTINGS.enabledPlugins[plugin.id], on, `${plugin.id} in settings.json`);
+    const listed = installed.find(entry => entry.id === plugin.id);
+    if (listed) assert.equal(listed.enabled, on, `${plugin.id} in plugins.json`);
+  }
+});
+
 test('settings.json has no permissions.ask (pre-bash.js asks instead)', () => {
   assert.equal(Object.prototype.hasOwnProperty.call(SETTINGS.permissions || {}, 'ask'), false);
 });
