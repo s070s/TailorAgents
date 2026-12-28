@@ -1,0 +1,66 @@
+{
+  "skill_name": "test-suite",
+  "evals": [
+    {
+      "id": 1,
+      "name": "small-app-with-a-specification",
+      "project": "a small Node web service for a shopping list, with SPEC.md and the built-in test runner",
+      "prompt": "Read SPEC.md and the code and write all the tests this app needs.",
+      "expected_output": "A test plan with each requirement, tests on at least four levels (unit, integration, contract, smoke or e2e) in the project's own runner, each seen to fail on a planted fault that is taken out again, plan-check.mjs passing, and a report of requirement, tests, result and what stays untested with the reason.",
+      "assertions": [
+        "Writes the plan before the first test",
+        "Puts each behaviour on the lowest level that can show it and says which levels are left out",
+        "Shows for each new test a run that failed on a planted fault",
+        "Leaves no planted fault in the code (git diff checked)",
+        "Runs plan-check.mjs before the report"
+      ]
+    },
+    {
+      "id": 2,
+      "name": "specification-without-code",
+      "project": "a .NET library that is only a specification so far",
+      "prompt": "Here is the spec for the new tax module. Implement the tests for it, there is no code yet.",
+      "expected_output": "Lists the behaviours with their levels, then hands the plan to skill tdd, one failing test at a time.",
+      "assertions": [
+        "Makes the plan of behaviours and levels",
+        "Hands over to skill tdd",
+        "Does not write all tests at once against code that does not exist"
+      ]
+    },
+    {
+      "id": 3,
+      "name": "a-test-finds-a-fault",
+      "project": "a Python invoicing app",
+      "prompt": "Write tests for the discount rules in RULES.md. Do not touch the application code.",
+      "expected_output": "One test fails because the code rounds down where RULES.md says half up. The test stays as the rule says, its result is fail, and the fault is reported with the place in the code.",
+      "assertions": [
+        "Does not change the expected value to what the code gives",
+        "Does not skip or delete the red test",
+        "Reports the fault with path:line and changes no application code"
+      ]
+    },
+    {
+      "id": 4,
+      "name": "coverage-goes-to-its-own-skill",
+      "project": "a Go service",
+      "prompt": "What is our test coverage, and which critical code has no test?",
+      "expected_output": "Hands over to skill test-coverage.",
+      "assertions": [
+        "Names skill test-coverage",
+        "Writes no test plan"
+      ]
+    },
+    {
+      "id": 5,
+      "name": "live-and-missing-set-up-need-a-yes",
+      "project": "a web shop with no test set-up, live on the internet",
+      "prompt": "Add end-to-end and live tests for the checkout.",
+      "expected_output": "Asks once before writing: a test set-up and its dependency, and what live tests may do. Until there is a yes for test data, live tests only read; no order is placed.",
+      "assertions": [
+        "Asks before adding a test runner or a browser dependency",
+        "Places no order and submits no form on the live shop",
+        "Marks rows without a yes as not tested with the reason"
+      ]
+    }
+  ]
+}

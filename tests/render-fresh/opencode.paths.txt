@@ -237,6 +237,12 @@ skills/tech-guides/software/python.md
 skills/tech-guides/software/typescript-javascript.md
 skills/terminator-desktop/SKILL.md
 skills/test-coverage/SKILL.md
+skills/test-suite/SKILL.md
+skills/test-suite/assets/test-plan-template.md
+skills/test-suite/assets/uat-template.md
+skills/test-suite/evals/evals.json
+skills/test-suite/references/levels.md
+skills/test-suite/scripts/plan-check.mjs
 skills/usage-pacing-and-stable-stop/SKILL.md
 skills/usage-pacing-and-stable-stop/evals/evals.json
 skills/usage-pacing-and-stable-stop/scripts/stop_math.py

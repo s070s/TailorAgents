@@ -20,4 +20,6 @@ Every build, test and tool run below is a heavy job: `node {{agents:config-dir}}
 7. Rerun tests and coverage. Report: before/after coverage (total and per file touched), mutation score if run, tests
    added by `path:line`, and the tools that could not run.
 
+Not for planning tests from a specification or on several levels: skill test-suite.
+
 Rules: never lower a threshold, exclude files from coverage or skip tests to raise a number.

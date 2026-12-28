@@ -144,6 +144,7 @@ A cell is `present` (the client's render holds the item), `equivalent: <what the
 | `skill:tech-guides` | present | present | present | present |
 | `skill:terminator-desktop` | present | present | present | present |
 | `skill:test-coverage` | present | present | present | present |
+| `skill:test-suite` | present | present | present | present |
 | `skill:usage-pacing-and-stable-stop` | present | present | present | present |
 | `skill:visual-safe-deploy` | present | present | present | present |
 | `skill:web-quality-audit` | present | present | present | present |

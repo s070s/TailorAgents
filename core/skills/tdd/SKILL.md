@@ -48,4 +48,4 @@ Scoped runs while working, as the tests rule says. The full suite runs as the `w
 - Red from a typo or a bad import proves nothing: read the failure message.
 - Several tests written at once hide which one drove which code.
 - Refactoring while a test is red mixes two problems: get green first.
-- Not for measuring or raising coverage of existing code (skill test-coverage), nor for chasing a flaky test (skill flake-triage).
+- Not for the tests of a whole project or specification on several levels (skill test-suite), for measuring or raising coverage of existing code (skill test-coverage), or for chasing a flaky test (skill flake-triage).

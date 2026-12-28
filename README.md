@@ -82,6 +82,7 @@ Full step-by-step guide: [docs/MANUAL.md](docs/MANUAL.md) (install, every option
 - Work skills:
   - `orient`: orient in a project before planning (workflow step 1): `wip.md`, the git state and task list from the session start, only the files the task needs, a 5-line summary (OpenCode: also the `/orient` command). It also maps a repo or folder: where everything is, what each part does and where to start for common changes, in the chat or as one document that a second run updates.
   - `tdd`: test-first work (`tests=tdd` loads it, or ask for it): a failing test run before the code, small red-green-refactor steps, tests never bent to the code, both runs recorded as proof.
+  - `test-suite`: read a project, feature or specification and write the tests it needs on the fitting level (unit, integration, contract, smoke, end to end, headless, live, user acceptance), each shown to fail once, with a plan that lists what stays untested and why.
   - `maintainable-code`: refactor or clean up existing code (project conventions kept, behaviour unchanged, tests first) and design new code that stays easy to maintain.
   - `task-decompose`: split a task into small self-contained subtasks with exact briefs, repeated until a cheaper model can do each one.
   - `audit`: audit the whole project, named files or the current changes, for the areas you pick from a 14-domain catalog (or `auto`) and the severities you pick (critical, high, medium, low, info); one verified pass for small scopes, auditors with adversarial verifiers for large ones; once, a number of times or until a round finds nothing new, with user and reviewer personas on request; read-only until you approve fixes.
@@ -190,7 +191,7 @@ Skills (`core/skills/<name>/SKILL.md`):
 |---|---|
 | Start and plan | `orient`, `find-and-search`, `clarify-form`, `task-decompose`, `estimate-deadline`, `workflow` |
 | Project set-up | `project-init`, `project-conventions`, `project-requirements`, `project-spec`, `project-task-list`, `project-tasks`, `project-docs` |
-| Code and quality | `maintainable-code`, `tdd`, `tech-guides`, `code-health`, `debug-protocol`, `test-coverage`, `playwright-e2e`, `flake-triage`, `dependency-upgrades`, `audit`, `security-audit`, `wired-one-end-hunter`, `finish-checklist` |
+| Code and quality | `maintainable-code`, `tdd`, `tech-guides`, `code-health`, `debug-protocol`, `test-suite`, `test-coverage`, `playwright-e2e`, `flake-triage`, `dependency-upgrades`, `audit`, `security-audit`, `wired-one-end-hunter`, `finish-checklist` |
 | Speed | `measure`, `optimize-performance`, `lighthouse` |
 | Git and release | `git-gh`, `git-history-ops`, `gate-and-ci-verdict`, `gated-ship` |
 | Websites | `client-content-guard`, `visual-safe-deploy`, `web-quality-audit` |
