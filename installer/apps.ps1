@@ -208,3 +208,43 @@ function Invoke-WingetInstall([string]$PackageId, [string]$Name) {
     $Issues.Add("$Name install failed (exit $exitCode): $($text.Substring([Math]::Max(0, $text.Length - 200)))")
     return $false
 }
+
+# --- toolkit items on this PC (they need the inventory: $Inventory and inventory.ps1)
+
+# Where setup.ps1 unpacks a release-zip item.
+function Get-ReleaseZipFolder($Tool) { return Join-Path $env:LOCALAPPDATA "Programs\$($Tool['id'])\$($Tool['folder'])" }
+
+# A winget item's installed package id: the pinned one, or for a runtime with an LTS line (installed at the major its
+# vendor's feed named then) the newest installed id of that line; the pinned id when none is installed.
+function Get-InstalledWingetPackage($Tool, $Installed) {
+    if (-not $Tool.Contains('versionLine') -or $Installed.Contains($Tool['package'])) { return $Tool['package'] }
+    $pattern = '^' + [regex]::Escape($Tool['versionLine']['package']).Replace('\{major}', '(\d+)') + '$'
+    $matching = @($Installed | Where-Object { $_ -match $pattern } | Sort-Object { [int]([regex]::Match($_, $pattern).Groups[1].Value) } -Descending)
+    if ($matching.Count -eq 0) { return $Tool['package'] }
+    return $matching[0]
+}
+
+# The toolkit items of the inventory that are on this PC: tools (winget, mise, PowerShell module) and Claude plugins.
+function Get-ToolkitCandidate {
+    $installed = Get-InstalledPackage -Toolkit
+    $candidates = [System.Collections.Generic.List[object]]::new()
+    foreach ($tool in @($Inventory['tools'] | Where-Object { $_ -and (Test-InstallableItem $_) })) {
+        if ($tool['kind'] -eq 'release-zip') {
+            if (Test-Path -LiteralPath (Get-ReleaseZipFolder $tool)) { $candidates.Add([ordered]@{ name = $tool['id']; kind = 'release-zip'; package = $tool['id']; item = $tool }) }
+            continue
+        }
+        $key = switch ($tool['kind']) {
+            'winget' { Get-InstalledWingetPackage $tool $installed }
+            'mise' { "mise:$(Get-MiseToolName $tool['package'])" }
+            'psmodule' { "psmodule:$($tool['package'])" }
+            default { '' }
+        }
+        if (-not $key -or -not $installed.Contains($key)) { continue }
+        $package = if ($tool['kind'] -eq 'winget') { $key } else { $tool['package'] }
+        $candidates.Add([ordered]@{ name = $tool['id']; kind = $tool['kind']; package = $package; item = $tool })
+    }
+    foreach ($plugin in @($(if ($Inventory.Contains('plugins')) { $Inventory['plugins'] }) | Where-Object { $_ })) {
+        if ($installed.Contains("plugin:$($plugin['id'])")) { $candidates.Add([ordered]@{ name = Get-PluginName $plugin['id']; kind = 'plugin'; package = $plugin['id']; item = $plugin }) }
+    }
+    return , $candidates
+}

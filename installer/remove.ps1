@@ -435,6 +435,58 @@ function Clear-GeneratedFile([string]$RelativePath, [switch]$Backup) {
     Clear-EmptyFolder @($path) $ConfigDir
 }
 
+# --- git settings and the chosen names
+
+# What setup.ps1 writes into git's global config for delta (its $DeltaGitSettings).
+$DeltaGitSettings = [ordered]@{ 'core.pager' = 'delta'; 'interactive.diffFilter' = 'delta --color-only'; 'delta.navigate' = 'true' }
+# Where `gh auth setup-git` puts itself as git's credential helper.
+$GitHelperKeys = @('credential.https://github.com.helper', 'credential.https://gist.github.com.helper', 'credential.helper')
+$GhHelperPattern = 'auth git-credential'
+
+# Git must not go on calling a removed tool. delta's settings go while they still hold setup.ps1's values; of gh, the
+# credential helper entries that call it go.
+function Clear-GitToolSetting([string]$Name) {
+    if ($Name -notin @('delta', 'gh') -or -not (Get-Command git -ErrorAction SilentlyContinue)) { return }
+    $PSNativeCommandUseErrorActionPreference = $false
+    if ($Name -eq 'delta') {
+        foreach ($key in @($DeltaGitSettings.Keys)) {
+            $values = @(git config --global --get-all $key)
+            if ($values.Count -ne 1 -or $values[0] -cne $DeltaGitSettings[$key]) { continue }
+            Remove-GitSetting @('--unset', $key) "git config --global $key ($($values[0]))"
+        }
+        return
+    }
+    foreach ($key in $GitHelperKeys) {
+        $values = @(git config --global --get-all $key)
+        if (@($values | Where-Object { $_ -match $GhHelperPattern }).Count -eq 0) { continue }
+        # gh writes an empty entry before its own (it drops the helpers of wider settings): without another helper the
+        # whole key goes, or git would be left with none for that host
+        $otherHelpers = @($values | Where-Object { $_ -and $_ -notmatch $GhHelperPattern })
+        $arguments = if ($otherHelpers.Count -eq 0) { @('--unset-all', $key) } else { @('--unset-all', $key, $GhHelperPattern) }
+        Remove-GitSetting $arguments "git config --global $key (gh auth git-credential)"
+    }
+}
+
+function Remove-GitSetting([string[]]$Arguments, [string]$Label) {
+    if (-not $DryRun) {
+        git config --global @Arguments
+        if ($LASTEXITCODE -ne 0) { $Issues.Add("$Label could not be removed (git config exit code $LASTEXITCODE)"); return }
+    }
+    Write-Change 'removed' $Label
+}
+
+# The chosen names without the removed items: an item's own name goes, and a chosen group leaves a removed member out
+# (group:-item), so the next install does not bring it back.
+function Get-ChosenWithout($Inventory, [string[]]$ChosenNames, [string[]]$Removed) {
+    return @(foreach ($chosenName in @($ChosenNames | Where-Object { $_ })) {
+            $parts = @($chosenName -split ':-')
+            if ($parts[0] -in $Removed) { continue }
+            $memberNames = @(Get-GroupMember $Inventory $parts[0] | ForEach-Object { Get-PluginName $_['id'] })
+            $leftOut = @(@($parts | Select-Object -Skip 1) + @($Removed | Where-Object { $_ -in $memberNames }) | Select-Object -Unique)
+            (@($parts[0]) + $leftOut) -join ':-'
+        })
+}
+
 # --- health check
 
 # Runs `<command> --version` (at most a minute); $true when it ends with exit code 0, $null when not on PATH (tests:
@@ -656,7 +708,8 @@ function Assert-KeepName([string[]]$Names, $AppItems, $Candidates) {
 
 # One list of the client programs and toolkit items on this PC, each marked keep; the answer names the ones to
 # uninstall (numbers or names, comma-separated, or all; empty = keep everything).
-function Read-ItemPick($AppItems, $Candidates) {
+# $OwnedNames: the toolkit items "all" takes (what the set-up installed or chose); $null takes every one.
+function Read-ItemPick($AppItems, $Candidates, $OwnedNames = $null) {
     $entries = @(@($AppItems | ForEach-Object { [ordered]@{ name = $_.name; text = "$($_.label), $($_.kind)" } }) +
         @($Candidates | ForEach-Object { [ordered]@{ name = $_['name']; text = "$($_['kind'])$(if ($_['item'].Contains('why')) { ": $($_['item']['why'])" })" } }))
     if ($entries.Count -eq 0) { return @() }
@@ -666,7 +719,11 @@ function Read-ItemPick($AppItems, $Candidates) {
     for (;;) {
         $tokens = @((Read-Host -Prompt $prompt).Trim() -split '[,\s]+' | Where-Object { $_ })
         if ($tokens.Count -eq 0) { return @() }
-        if ('all' -in $tokens) { return $known }
+        if ('all' -in $tokens) {
+            $owned = @($known | Where-Object { $null -eq $OwnedNames -or $_ -in $OwnedNames -or $_ -in @($AppItems | ForEach-Object { $_.name }) })
+            $named = @($tokens | Where-Object { $_ -ne 'all' -and $_ -in $known })
+            return @($owned + $named | Select-Object -Unique)
+        }
         $names = @($tokens | ForEach-Object { if ($_ -match $MenuNumberPattern -and [int]$_ -ge 1 -and [int]$_ -le $entries.Count) { $known[[int]$_ - 1] } else { $_ } })
         if (@($names | Where-Object { $_ -notin $known }).Count -eq 0) { return @($names | Select-Object -Unique) }
         $prompt = "Numbers go from 1 to $($entries.Count), names as listed; numbers or names, comma-separated, or all (empty = keep everything)"

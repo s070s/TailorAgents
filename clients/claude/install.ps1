@@ -439,6 +439,7 @@ function Install-Plugin {
     # the inventory step already listed them (installer/apps.ps1); ask claude only when it did not
     $installedPlugins = if ($null -ne $script:InstalledPluginList) { $script:InstalledPluginList } else { Invoke-ClaudeJson @('plugin', 'list', '--json') }
     foreach ($plugin in @($installedPlugins)) { if ($plugin['scope'] -eq 'user') { $present[$plugin['id']] = [bool]$plugin['enabled'] } }
+    $newNames = [System.Collections.Generic.List[string]]::new()
     # what this PC really has, for Save-PluginRecord
     $installedIds = [System.Collections.Generic.List[string]]::new([string[]]@($present.Keys))
     # plugins.json is what the source PC had installed; the inventory decides what is wanted and which stay disabled. An
@@ -454,12 +455,15 @@ function Install-Plugin {
         if (-not $present.ContainsKey($id)) {
             $issueCountBefore = $Issues.Count
             Invoke-PluginCommand @('plugin', 'install', $id, '--scope', 'user', '--json') "install $id"
-            if ($Issues.Count -eq $issueCountBefore) { $installedIds.Add($id) }
+            if ($Issues.Count -eq $issueCountBefore) { $installedIds.Add($id); $newNames.Add((Get-PluginName $id)) }
             $present[$id] = $true
         }
         if (-not $keepEnabled -and $present[$id]) { Invoke-PluginCommand @('plugin', 'disable', $id, '--scope', 'user', '--json') "disable $id at user scope" }
     }
-    if (-not $DryRun) { Save-PluginRecord $installedIds }
+    if (-not $DryRun) {
+        Save-PluginRecord $installedIds
+        if ($newNames.Count -gt 0) { Add-InstalledRecord $newNames }
+    }
 }
 
 function Invoke-PluginCommand([string[]]$Arguments, [string]$Label) {

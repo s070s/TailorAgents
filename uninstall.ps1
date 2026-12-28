@@ -154,9 +154,6 @@ function Add-FormerSetupStep([string]$Client) {
 
 # --- toolkit
 
-# Where setup.ps1 unpacks a release-zip item.
-function Get-ReleaseZipFolder($Tool) { return Join-Path $env:LOCALAPPDATA "Programs\$($Tool['id'])\$($Tool['folder'])" }
-
 # A release-zip item: its folder goes to the Recycle Bin, and the user variable setup.ps1 set for it is cleared when
 # it still points at that folder (tests leave the real variable alone).
 function Uninstall-ReleaseZip($Tool) {
@@ -171,39 +168,21 @@ function Uninstall-ReleaseZip($Tool) {
     Write-Change 'removed' "the user variable $variableName"
 }
 
-# A winget item's installed package id: the pinned one, or for a runtime with an LTS line (installed at the major its
-# vendor's feed named then) the newest installed id of that line; the pinned id when none is installed.
-function Get-InstalledWingetPackage($Tool, $Installed) {
-    if (-not $Tool.Contains('versionLine') -or $Installed.Contains($Tool['package'])) { return $Tool['package'] }
-    $pattern = '^' + [regex]::Escape($Tool['versionLine']['package']).Replace('\{major}', '(\d+)') + '$'
-    $matching = @($Installed | Where-Object { $_ -match $pattern } | Sort-Object { [int]([regex]::Match($_, $pattern).Groups[1].Value) } -Descending)
-    if ($matching.Count -eq 0) { return $Tool['package'] }
-    return $matching[0]
+# The toolkit items that are the set-up's own: what selection.json records as installed by it ("installed"), else,
+# without that record, the essential and the chosen ones (recorded = $false: who installed them is not known).
+function Get-OwnedToolName {
+    $document = try { Read-JsonFile $SelectionPath } catch { $null }
+    if ($document -is [System.Collections.IDictionary] -and $document.Contains('installed')) { return [ordered]@{ recorded = $true; names = @($document['installed']) } }
+    $chosenNames = @(Select-KnownName $Inventory @(Get-SelectionName $document))
+    $essential = @(Get-InventoryItem $Inventory | Where-Object { $_['tier'] -eq 'essential' } | ForEach-Object { Get-PluginName $_['id'] })
+    return [ordered]@{ recorded = $false; names = @($essential + @(Resolve-InventoryName -Inventory $Inventory -Names $chosenNames)) }
 }
 
-# The toolkit items of the inventory that are on this PC: tools (winget, mise, PowerShell module) and Claude plugins.
-function Get-ToolkitCandidate {
-    $installed = Get-InstalledPackage -Toolkit
-    $candidates = [System.Collections.Generic.List[object]]::new()
-    foreach ($tool in @($Inventory['tools'] | Where-Object { $_ -and (Test-InstallableItem $_) })) {
-        if ($tool['kind'] -eq 'release-zip') {
-            if (Test-Path -LiteralPath (Get-ReleaseZipFolder $tool)) { $candidates.Add([ordered]@{ name = $tool['id']; kind = 'release-zip'; package = $tool['id']; item = $tool }) }
-            continue
-        }
-        $key = switch ($tool['kind']) {
-            'winget' { Get-InstalledWingetPackage $tool $installed }
-            'mise' { "mise:$(Get-MiseToolName $tool['package'])" }
-            'psmodule' { "psmodule:$($tool['package'])" }
-            default { '' }
-        }
-        if (-not $key -or -not $installed.Contains($key)) { continue }
-        $package = if ($tool['kind'] -eq 'winget') { $key } else { $tool['package'] }
-        $candidates.Add([ordered]@{ name = $tool['id']; kind = $tool['kind']; package = $package; item = $tool })
-    }
-    foreach ($plugin in @($(if ($Inventory.Contains('plugins')) { $Inventory['plugins'] }) | Where-Object { $_ })) {
-        if ($installed.Contains("plugin:$($plugin['id'])")) { $candidates.Add([ordered]@{ name = Get-PluginName $plugin['id']; kind = 'plugin'; package = $plugin['id']; item = $plugin }) }
-    }
-    return , $candidates
+# Names the toolkit items that "all" and -Keep leave because the set-up does not own them.
+function Write-NotOwnedTool($Candidates, $Owned) {
+    if (-not $Owned.recorded) { Write-Output 'toolkit: there is no record of what the set-up installed on this PC, so only the essential and the chosen items count as its own' }
+    $others = @($Candidates | ForEach-Object { $_['name'] } | Where-Object { $_ -notin $Owned.names })
+    if ($others.Count -gt 0) { Write-Output "toolkit: on this PC before the set-up, so not taken by all or -Keep (name one with -Tools to uninstall it): $($others -join ', ')" }
 }
 
 # The clients whose set-up stays after this run, and the client programs that stay.
@@ -405,6 +384,9 @@ function Uninstall-ClientSetup([string]$Client, $RemovedSetups) {
         if ($named.Count -gt 0) { Add-OwnNamedStep $Client $named.Count }
     }
     elseif ($removableCount -eq 0 -and $namedOnly.Count -gt 0) { Add-OwnNamedStep $Client $namedOnly.Count }
+    # a file that is still there (in use, too long, too big for the bin) keeps the records, so a later run takes it
+    $stillThere = @(if (-not $DryRun) { $repoFiles | Where-Object { Test-Path -LiteralPath $_ } })
+    $keptCount += $stillThere.Count
     $machineRule = $ClientManifest['install']['machineRule']
     if ($machineRule) { Clear-GeneratedFile $machineRule }
     Clear-GeneratedFile 'pc-profile.json'
@@ -460,13 +442,23 @@ function Uninstall-ClientApp([string]$Client, $App) {
     }
 }
 
+# By its name alone: `mise unuse -g node@lts` leaves a node written there as another version. Checked afterwards.
+function Uninstall-MiseTool([string]$Name) {
+    Invoke-RemovalCommand 'mise' @('unuse', '-g', $Name) "mise unuse -g $Name"
+    if ($DryRun -or -not $RemovalSucceeded) { return }
+    $script:InstalledPackageCache = $null
+    if (-not (Get-InstalledPackageSet @('mise')).Contains("mise:$Name")) { return }
+    $script:RemovalSucceeded = $false
+    $Issues.Add("$Name stayed: mise still lists it after mise unuse -g $Name (another mise config may name it: mise ls -g)")
+}
+
 # A picked toolkit item; it joins $RemovedTools when it went, and its PC settings go with it.
 function Uninstall-ToolkitItem($Candidate, $RemovedTools) {
     $package = $Candidate['package']
     $script:RemovalSucceeded = $false
     switch ($Candidate['kind']) {
         'plugin' { Invoke-RemovalCommand 'claude' @('plugin', 'uninstall', $package, '--scope', 'user') "claude plugin uninstall $package" }
-        'mise' { Invoke-RemovalCommand 'mise' @('unuse', '-g', $package) "mise unuse -g $package" }
+        'mise' { Uninstall-MiseTool (Get-MiseToolName $package) }
         'winget' { Invoke-RemovalCommand 'winget' @('uninstall', '-e', '--id', $package, '--disable-interactivity', '--accept-source-agreements') "winget uninstall $package" }
         'release-zip' { Uninstall-ReleaseZip $Candidate['item'] }
         'psmodule' {
@@ -515,6 +507,7 @@ function Test-PluginRemovalAllowed($Plans) {
 
 # setup.ps1's PC settings for a removed tool: its shell profile lines, and for mise its shims folder on the PATH.
 function Clear-ToolSetting([string]$Name) {
+    Clear-GitToolSetting $Name
     if (-not $ProfileMarkers.Contains($Name)) { return }
     Clear-ProfileLine $PROFILE $ProfileMarkers[$Name][0]
     Clear-PathRepairLine $PROFILE $PathRepairMarker @($ProfileMarkers.Values | ForEach-Object { $_[0] }) $ProfileMarkers[$Name][0]
@@ -528,11 +521,34 @@ function Save-SelectionWithout([string[]]$Names) {
     Invoke-WithStateLock {
         $document = Read-JsonFile $SelectionPath
         if ($document -isnot [System.Collections.IDictionary]) { return }
-        foreach ($key in @('chosen', 'optional')) {
+        if ($document.Contains('chosen')) { $document['chosen'] = @(Get-ChosenWithout $Inventory @($document['chosen']) $Names) }
+        foreach ($key in @('optional', 'installed')) {
             if ($document.Contains($key)) { $document[$key] = @(@($document[$key]) | Where-Object { $_ -notin $Names }) }
         }
         Save-RewrittenFile $SelectionPath (($document | ConvertTo-Json -Depth 5) + "`n")
     }
+}
+
+# A set-up that stays says which tools are chosen: its pc-profile.json and its machine rules lose the removed ones too.
+function Save-ClientSelectionWithout([string]$Client, [string[]]$Names) {
+    Select-Client $Client
+    $profilePath = Join-Path $ConfigDir 'pc-profile.json'
+    try {
+        $document = Read-JsonFile $profilePath
+        if ($document -isnot [System.Collections.IDictionary] -or $document['selection'] -isnot [System.Collections.IDictionary]) { return }
+        $selection = $document['selection']
+        $before = ConvertTo-CompactJson $selection
+        $selection['chosen'] = @(Get-ChosenWithout $Inventory @(Get-SelectionName $selection) $Names)
+        $selection['optional'] = @(@($selection['optional']) | Where-Object { $_ -and $_ -notin $Names })
+        if ((ConvertTo-CompactJson $selection) -ceq $before) { return }
+        Install-GeneratedFile -Path $profilePath -Text (($document | ConvertTo-Json -Depth 10) + "`n") -Label $profilePath
+        $machineRule = $ClientManifest['install']['machineRule']
+        if (-not $machineRule) { return }
+        $machineRulePath = Join-Path $ConfigDir $machineRule.Replace('/', '\')
+        if (-not (Test-Path -LiteralPath $machineRulePath)) { return }
+        Install-GeneratedFile -Path $machineRulePath -Text (Get-MachineRuleText -PcProfile $document -Inventory $Inventory -ChosenNames $selection['chosen']) -Label $machineRulePath
+    }
+    catch { $Issues.Add("$Client`: pc-profile.json and the machine rules could not be rewritten without the removed tools: $($_.Exception.Message)") }
 }
 
 # clients.json without the clients whose set-up went; with no set-up left, it, selection.json and sync-state.json go too.
@@ -634,10 +650,26 @@ try {
     if ($keepNames.Count -gt 0) { Assert-KeepName $keepNames $appItems $candidates }
     if ($toolkitWanted) {
         $picked = @()
-        if ($null -eq $requestedParts) { $picked = @(Add-PickedApp $chosenPlans @(Read-ItemPick $appItems $candidates)) }
-        elseif ($Tools) { $picked = @(Resolve-ToolName $candidates $Tools | Where-Object { $_ -notin $keepNames }) }
-        elseif ($keepNames.Count -gt 0) { $picked = @($candidates | ForEach-Object { $_['name'] } | Where-Object { $_ -notin $keepNames }) }
-        elseif ($AllPartsAsked) { Write-Output 'toolkit: left out (-Parts all without -Tools in a run that is not interactive: name the tools with -Tools, or the ones to keep with -Keep)' }
+        $owned = Get-OwnedToolName
+        $toolTokens = @($Tools | ForEach-Object { $_ -split '[,\s]+' } | Where-Object { $_ })
+        # with all parts, a kept program alone does not ask for the toolkit
+        $keptToolNames = @($candidates | ForEach-Object { $_['name'] } | Where-Object { $_ -in $keepNames })
+        if ($null -eq $requestedParts) { Write-NotOwnedTool $candidates $owned }
+        if ($null -eq $requestedParts) { $picked = @(Add-PickedApp $chosenPlans @(Read-ItemPick $appItems $candidates $owned.names)) }
+        elseif ($Tools) {
+            $picked = @(Resolve-ToolName $candidates $Tools)
+            if ('all' -in $toolTokens) {
+                Write-NotOwnedTool $candidates $owned
+                $namedTools = @(Resolve-ToolName $candidates @($toolTokens | Where-Object { $_ -ne 'all' }))
+                $picked = @($picked | Where-Object { $_ -in $owned.names -or $_ -in $namedTools })
+            }
+            $picked = @($picked | Where-Object { $_ -notin $keepNames })
+        }
+        elseif ($keepNames.Count -gt 0 -and (-not $AllPartsAsked -or $keptToolNames.Count -gt 0)) {
+            Write-NotOwnedTool $candidates $owned
+            $picked = @($candidates | ForEach-Object { $_['name'] } | Where-Object { $_ -in $owned.names -and $_ -notin $keepNames })
+        }
+        elseif ($AllPartsAsked) { Write-Output 'toolkit: left out (-Parts all without -Tools in a run that is not interactive: name the tools with -Tools, or the toolkit items to keep with -Keep)' }
         else { throw '-Parts toolkit needs -Tools <names>, -Tools all or -Keep <names> in a non-interactive run' }
         $toolPlan = Split-PickedTool $candidates $picked (Get-RemainingClient $plans)
     }
@@ -735,7 +767,12 @@ try {
         $anySetupLeft = @($plans | Where-Object { $_.present.Contains('setup') -and $_.client -notin $removedSetups }).Count -gt 0
         $backupsChosen = @($chosenPlans | Where-Object { 'backups' -in $_.chosen }).Count -gt 0
         if ($removedSetups.Count -gt 0 -or $backupsChosen) { Invoke-WithStateLock { Save-SharedState @($removedSetups) $anySetupLeft $backupsChosen } }
-        if ($anySetupLeft -and $removedTools.Count -gt 0) { Save-SelectionWithout @($removedTools) }
+        if ($anySetupLeft -and $removedTools.Count -gt 0) {
+            Save-SelectionWithout @($removedTools)
+            $stayingClients = @($plans | Where-Object { $_.present.Contains('setup') -and $_.client -notin $removedSetups } | ForEach-Object { $_.client })
+            foreach ($client in $stayingClients) { Save-ClientSelectionWithout $client @($removedTools) }
+            Write-NewIssue
+        }
         Test-PcHealth $plans
     }
 }

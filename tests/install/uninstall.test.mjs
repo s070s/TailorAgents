@@ -7,7 +7,7 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { parseToml } from '../../tools/toml-merge.mjs';
-import { REPO_DIR, fileHashes, installedHashes, newHome, newScratchRoot, noPwsh, quotePwsh, readJson, removeScratchRoot, runInstall, runPwsh, scratchEnv, writeJson, writeTree } from './helpers.mjs';
+import { PWSH_ARGS, REPO_DIR, fileHashes, installedHashes, newHome, newScratchRoot, noPwsh, quotePwsh, readJson, removeScratchRoot, runInstall, runPwsh, scratchEnv, writeJson, writeTree } from './helpers.mjs';
 
 const UNINSTALL = path.join(REPO_DIR, 'uninstall.ps1');
 const REMOVE_FUNCTIONS = path.join(REPO_DIR, 'installer', 'remove.ps1');
@@ -409,6 +409,133 @@ test('an empty set-up folder that is in use stays and is named; the client still
     const exited = new Promise(resolve => holder.once('exit', resolve));
     holder.kill();
     await exited;
+  }
+});
+
+test('a set-up file that cannot be removed keeps the records, and the next run takes the rest', { skip: noPwsh }, async () => {
+  const layout = newLayout('stuck-file');
+  install(layout, 'claude');
+  const stuck = path.join(layout.claude, 'scripts', 'heavy.mjs');
+  // pwsh opens without delete sharing, which Node cannot
+  const holder = spawn('pwsh', [...PWSH_ARGS, '-Command', `$file = [IO.File]::Open(${quotePwsh(stuck)}, 'Open', 'Read', 'Read'); 'held'; Start-Sleep -Seconds 600`], { stdio: ['ignore', 'pipe', 'ignore'] });
+  try {
+    await new Promise(resolve => holder.stdout.once('data', resolve));
+    const first = uninstall(layout, ['-Clients', 'claude', '-Parts', 'setup']);
+    assert.equal(first.status, 1, first.output);
+    assert.ok(fs.existsSync(stuck));
+    assert.ok(fs.existsSync(path.join(layout.claude, OWN_MANIFEST)), 'repo-files.json stays');
+    assert.ok('claude' in readJson(layout.clientsFile).clients, 'clients.json still lists the client');
+  } finally {
+    const exited = new Promise(resolve => holder.once('exit', resolve));
+    holder.kill();
+    await exited;
+  }
+  const second = uninstall(layout, ['-Clients', 'claude', '-Parts', 'setup']);
+  assert.equal(second.status, 0, second.output);
+  assert.ok(!fs.existsSync(stuck) && !fs.existsSync(path.join(layout.claude, OWN_MANIFEST)));
+});
+
+test('toolkit: a mise tool is unused by its name, without the version line', { skip: noPwsh }, () => {
+  const result = uninstall(newLayout('mise-name'), ['-Clients', 'claude', '-Parts', 'toolkit', '-Tools', 'node', '-DryRun'], { AGENTS_TEST_INSTALLED_PACKAGES: 'jdx.mise,mise:node' });
+  assert.equal(result.status, 0, result.output);
+  assert.match(result.output, /^dry-run: mise unuse -g node\r?$/m);
+});
+
+test('toolkit: -Parts all with a kept program leaves the toolkit out; a kept tool takes the others the set-up owns', { skip: noPwsh }, () => {
+  const layout = newLayout('keep-program');
+  writeJson(layout.selection, { chosen: ['hyperfine', 'fd'], optional: ['hyperfine', 'fd'] });
+  const packages = { AGENTS_TEST_INSTALLED_PACKAGES: 'Anthropic.Claude,sharkdp.hyperfine,sharkdp.fd' };
+  const program = uninstall(layout, ['-Clients', 'claude', '-Parts', 'all', '-Keep', 'claude-desktop', '-DryRun'], packages);
+  assert.equal(program.status, 0, program.output);
+  assert.match(program.output, /toolkit: left out/);
+  assert.doesNotMatch(program.output, /sharkdp\.hyperfine/);
+  const tool = uninstall(layout, ['-Clients', 'claude', '-Parts', 'all', '-Keep', 'fd', '-DryRun'], packages);
+  assert.equal(tool.status, 0, tool.output);
+  assert.match(tool.output, /dry-run: winget uninstall -e --id sharkdp\.hyperfine /);
+});
+
+test('toolkit: all takes only what the set-up installed or chose; a tool from before is named and goes only by name', { skip: noPwsh }, () => {
+  const layout = newLayout('owned');
+  writeJson(layout.selection, { chosen: [], optional: [] });
+  const packages = { AGENTS_TEST_INSTALLED_PACKAGES: 'Google.Chrome,BurntSushi.ripgrep.MSVC' };
+  const run = tools => uninstall(layout, ['-Clients', 'claude', '-Parts', 'toolkit', '-Tools', tools, '-DryRun'], packages);
+  const unrecorded = run('all');
+  assert.equal(unrecorded.status, 0, unrecorded.output);
+  assert.match(unrecorded.output, /no record of what the set-up installed/);
+  assert.match(unrecorded.output, /on this PC before the set-up.*: chrome/);
+  assert.match(unrecorded.output, /winget uninstall -e --id BurntSushi\.ripgrep\.MSVC /);
+  assert.doesNotMatch(unrecorded.output, /winget uninstall -e --id Google\.Chrome/);
+  assert.match(run('chrome').output, /winget uninstall -e --id Google\.Chrome /);
+  writeJson(layout.selection, { chosen: [], optional: [], installed: ['chrome'] });
+  const recorded = run('all');
+  assert.match(recorded.output, /winget uninstall -e --id Google\.Chrome /);
+  assert.doesNotMatch(recorded.output, /winget uninstall -e --id BurntSushi/);
+});
+
+test('the record of installed tools is added to, and an install keeps it', { skip: noPwsh }, () => {
+  const layout = newLayout('installed-record');
+  writeJson(layout.selection, { chosen: [], optional: [], installed: ['chrome'] });
+  install(layout, 'claude');
+  assert.deepEqual(readJson(layout.selection).installed, ['chrome']);
+  const result = runRemoveFunctions(layout, [
+    `$SelectionPath = ${quotePwsh(layout.selection)}`, `Add-InstalledRecord @('chrome', 'fd')`,
+  ]);
+  assert.equal(result.status, 0, result.output);
+  assert.deepEqual(readJson(layout.selection).installed, ['chrome', 'fd']);
+});
+
+test('toolkit: a removed tool leaves its groups, the clients\' rules and pc-profile.json', { skip: noPwsh }, () => {
+  const layout = newLayout('removed-from-rules');
+  install(layout, 'claude');
+  const inventoryText = readText(path.join(REPO_DIR, 'core', 'skills', 'fresh-pc-setup', 'inventory.json'));
+  const ghidraFolder = inventoryText.match(/"id": "ghidra"[^\r\n]*?"folder": "([^"]+)"/)[1];
+  fs.mkdirSync(path.join(layout.localAppData, 'Programs', 'ghidra', ghidraFolder), { recursive: true });
+  writeJson(layout.selection, { chosen: ['reverse-engineering'], optional: ['ghidra'] });
+  const profilePath = path.join(layout.claude, 'pc-profile.json');
+  writeJson(profilePath, { ...readJson(profilePath), selection: { chosen: ['reverse-engineering'], optional: ['ghidra'] } });
+  const result = uninstall(layout, ['-Clients', 'claude', '-Parts', 'toolkit', '-Tools', 'ghidra']);
+  assert.equal(result.status, 0, result.output);
+  assert.deepEqual(readJson(layout.selection).chosen, ['reverse-engineering:-ghidra']);
+  assert.deepEqual(readJson(profilePath).selection.chosen, ['reverse-engineering:-ghidra']);
+  assert.deepEqual(readJson(profilePath).selection.optional, []);
+  assert.match(readText(path.join(layout.claude, 'rules', 'machine.md')), /reverse-engineering \(without ghidra\)/);
+});
+
+test('a chosen group leaves out a removed member, keeping what it already leaves out', { skip: noPwsh }, () => {
+  const result = runRemoveFunctions(newLayout('group-without'), [
+    "function Get-PluginName([string]$Id) { $Id.Split('@')[0] }",
+    "function Get-GroupMember($Inventory, [string]$GroupId) { @($Inventory['tools'] | Where-Object { $GroupId -in $_['groups'] }) }",
+    "$inventory = @{ groups = @(@{ id = 'mine' }); tools = @(@{ id = 'bat'; groups = @('mine') }, @{ id = 'delta'; groups = @('mine') }) }",
+    "(Get-ChosenWithout $inventory @('mine', 'hyperfine') @('bat', 'hyperfine')) -join ','",
+    "(Get-ChosenWithout $inventory @('mine:-delta') @('bat')) -join ','",
+  ]);
+  assert.equal(result.status, 0, result.output);
+  assert.match(result.output, /^mine:-bat\r?$/m);
+  assert.match(result.output, /^mine:-delta:-bat\r?$/m);
+});
+
+test('toolkit: delta and gh take their git settings along; a value the owner changed stays', { skip: noPwsh }, () => {
+  const layout = newLayout('git-settings');
+  const gitConfig = path.join(layout.home, '.gitconfig');
+  const written = ['[core]', '\tpager = delta', '[interactive]', '\tdiffFilter = my-own-filter', '[delta]', '\tnavigate = true',
+    '[credential "https://github.com"]', '\thelper = ', '\thelper = !\'C:/gh/gh.exe\' auth git-credential', ''].join('\n');
+  fs.writeFileSync(gitConfig, written);
+  const result = uninstall(layout, ['-Clients', 'claude', '-Parts', 'toolkit', '-Tools', 'delta,gh', '-DryRun'],
+    { AGENTS_TEST_INSTALLED_PACKAGES: 'dandavison.delta,GitHub.cli', GIT_CONFIG_GLOBAL: gitConfig });
+  assert.equal(result.status, 0, result.output);
+  assert.match(result.output, /would remove: git config --global core\.pager/);
+  assert.match(result.output, /would remove: git config --global delta\.navigate/);
+  assert.doesNotMatch(result.output, /would remove: git config --global interactive/);
+  assert.match(result.output, /would remove: git config --global credential\.https:\/\/github\.com\.helper/);
+  assert.equal(readText(gitConfig), written, 'a dry run writes nothing');
+  const real = runRemoveFunctions(layout, [`$env:GIT_CONFIG_GLOBAL = ${quotePwsh(gitConfig)}`, "Clear-GitToolSetting 'delta'", "Clear-GitToolSetting 'gh'"]);
+  assert.equal(real.status, 0, real.output);
+  const after = readText(gitConfig);
+  assert.doesNotMatch(after, /pager|navigate|git-credential|helper/);
+  assert.match(after, /diffFilter = my-own-filter/);
+  const setup = readText(path.join(REPO_DIR, 'core', 'skills', 'fresh-pc-setup', 'scripts', 'setup.ps1'));
+  for (const [key, value] of [['core.pager', 'delta'], ['interactive.diffFilter', 'delta --color-only'], ['delta.navigate', 'true']]) {
+    assert.match(setup, new RegExp(`'${key.replace('.', '\\.')}'\\s+= '${value}'`), 'the values setup.ps1 writes');
   }
 });
 

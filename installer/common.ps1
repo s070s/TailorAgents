@@ -1491,6 +1491,17 @@ function Install-Toolkit([string]$SetupScript, [string[]]$ToolIds, [string]$Runt
     Add-RegistryPathToSession
 }
 
+# selection.json "installed": the toolkit items and plugins a run of install.ps1 put on this PC (absent before, present
+# after), which are what uninstall.ps1 takes with "all". Added to, never replaced.
+function Add-InstalledRecord([string[]]$Names) {
+    Invoke-WithStateLock {
+        $document = Read-OwnJsonFile $SelectionPath
+        if ($document -isnot [System.Collections.IDictionary]) { return }
+        $document['installed'] = @(@($document['installed']) + @($Names) | Where-Object { $_ } | Select-Object -Unique)
+        Write-Utf8LfFile $SelectionPath (($document | ConvertTo-Json -Depth 5) + "`n")
+    }
+}
+
 # True when gh is signed in and git has a credential helper (what `gh auth login` then `gh auth setup-git` leave), so
 # the closing "steps only you can do" does not ask for it again. Tests never ask the real gh.
 function Test-GitHubLoginDone {

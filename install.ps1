@@ -104,6 +104,9 @@ function Save-Selection($PreviousSelection, [string[]]$Clients) {
         $toolVersions = $Selection['toolVersions']
         if ($null -eq $toolVersions -and $current -is [System.Collections.IDictionary]) { $toolVersions = $current['toolVersions'] }
         if ($null -ne $toolVersions) { $document.toolVersions = $toolVersions }
+        # what earlier runs installed stays recorded
+        $onDisk = try { Read-JsonFile $SelectionPath } catch { $null }
+        if ($onDisk -is [System.Collections.IDictionary] -and $onDisk.Contains('installed')) { $document.installed = @($onDisk['installed']) }
         Install-GeneratedFile -Path $SelectionPath -Text (($document | ConvertTo-Json -Depth 5) + "`n") -Label $SelectionPath
     }
 }
@@ -274,7 +277,14 @@ try {
     Save-Selection -PreviousSelection $previousSelection -Clients $requestedClients
     Save-ClientFolder -Clients $requestedClients
 
-    if (-not $SkipToolkit) { Install-Toolkit -SetupScript (Join-Path $firstToolkit 'scripts\setup.ps1') -ToolIds $Selection.toolIds -RuntimeVersion $Selection.runtimeVersion -ToolVersions $toolVersionText }
+    if (-not $SkipToolkit) {
+        $presentBefore = @(if (-not $DryRun) { Get-ToolkitCandidate | ForEach-Object { $_['name'] } })
+        Install-Toolkit -SetupScript (Join-Path $firstToolkit 'scripts\setup.ps1') -ToolIds $Selection.toolIds -RuntimeVersion $Selection.runtimeVersion -ToolVersions $toolVersionText
+        if (-not $DryRun) {
+            $script:InstalledPackageCache = $null
+            Add-InstalledRecord @(Get-ToolkitCandidate | ForEach-Object { $_['name'] } | Where-Object { $_ -notin $presentBefore })
+        }
+    }
     Write-NewIssue
     # After the toolkit, so a Git installed just now is found.
     $script:PcProfile = Get-PcProfile

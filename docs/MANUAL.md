@@ -134,7 +134,7 @@ Codex only: hooks that are new or changed do not run until you approve them, and
 | `desktop` | The client's desktop app |
 | `cli` | The client's command-line program |
 | `app` | `desktop` and `cli` together |
-| `toolkit` | Tools and Claude Code plugins you pick, from a menu or with `-Tools <names>` or `-Tools all` |
+| `toolkit` | Tools and Claude Code plugins you pick, from a menu or with `-Tools <names>` or `-Tools all`. `all` and `-Keep` take only what the set-up installed or chose; a tool that was on the PC before goes only when you name it |
 | `all` | Every part above |
 
 Other options:
@@ -161,8 +161,8 @@ Safety built in:
 - A set-up installed while a client's config-dir variable named another folder stays there: install.ps1 and uninstall.ps1 name the folder and how to remove it, and remove nothing of it unasked.
 - A running client is left alone. Claude Code plugins follow the same rule from a plain terminal; run from inside a Claude Code session, they go anyway and a step says to restart it.
 - Programs are removed the way they were installed (winget, npm or Claude Code's own installer). Removing a program keeps its sign-in, sessions, history and own settings. A packaged desktop app may lose its own data with it (Windows decides), so you may need to sign in again after a reinstall. The Claude desktop app keeps its data.
-- A tool something still needs is refused, with the reason: Git and Node while a set-up stays, ripgrep (the guard hooks use it) while a set-up stays, uv for the skills' scripts, PowerShell 7, mise while a mise tool stays, a tool's runtime (Node for npm tools, uv for pipx tools), and the PC's own mise and npm tools that need Node or uv. Only PowerShell modules that PowerShellGet installed are offered (Windows' own old Pester is not). The shell profile lines and the PATH entry the toolkit added for a removed tool go with it (the PowerShell profile's PATH repair line with the last of mise and direnv); git config stays. An essential tool comes back with the next install unless you pass `-SkipToolkit`.
-- In a run that is not interactive, `-Parts all` leaves the toolkit out unless `-Tools` or `-Keep` names tools.
+- A tool something still needs is refused, with the reason: Git and Node while a set-up stays, ripgrep (the guard hooks use it) while a set-up stays, uv for the skills' scripts, PowerShell 7, mise while a mise tool stays, a tool's runtime (Node for npm tools, uv for pipx tools), and the PC's own mise and npm tools that need Node or uv. Only PowerShell modules that PowerShellGet installed are offered (Windows' own old Pester is not). The shell profile lines and the PATH entry the toolkit added for a removed tool go with it (the PowerShell profile's PATH repair line with the last of mise and direnv); of git's global config, delta's three settings go while they still hold the set-up's values, and the credential helper entries that call gh go with gh; other git config stays. A removed tool also leaves the chosen names, `pc-profile.json` and the machine rules of each set-up that stays. An essential tool comes back with the next install unless you pass `-SkipToolkit`.
+- In a run that is not interactive, `-Parts all` leaves the toolkit out unless `-Tools` is given or `-Keep` names a toolkit item.
 - A kept program still counts: a tool it needs (Node for an npm-installed CLI, Git for Claude Code) is refused like any other needed tool.
 - A config file it cannot clean (comments, a broken marker) keeps the set-up files it names, and the run says which file to fix.
 - At the end every client is checked: its config still reads, names no removed file, and its command still starts.
