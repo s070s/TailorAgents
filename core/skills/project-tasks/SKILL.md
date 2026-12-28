@@ -39,7 +39,7 @@ Every task (a task file, a row, a subtask) meets all seven:
 6. **Scope control**: no unrelated changes, refactoring or extra functionality; `out_of_scope` names what is left out where the line is not obvious.
 7. **Explicit completion criteria**: expected behaviour and acceptance criteria, each with how it is checked (`ac` with `verification_method`, or `done_when` and `verify`; a row without either gets only its objective as its criterion, which is not enough).
 
-Order by real dependencies only: a task never depends on a later-ordered one (`T check` reports that and cycles). Every owner-only step (sign-in, device test, approval, purchase) is its own `blocked_owner` task.
+Order by real dependencies only: a task never depends on a later-ordered one (`T check` reports that and cycles, and a changed `allow_creation`, `allow_modification` or `expected_result`, which no command sets or reads). Every owner-only step (sign-in, device test, approval, purchase) is its own `blocked_owner` task.
 
 ## Row fields
 The one list of what a row (`import`, `split`) may hold; `id`, `title` and `objective` are required. A key outside this list, also inside an item, is refused (nothing is written): it would be dropped silently.

@@ -2017,6 +2017,21 @@ function checkTracking(tracking, where, problems) {
   }
 }
 
+// Template values that no command sets and none reads; a task file keeps them as they are.
+const FIXED_VALUES = [
+  ["constraints.file_operations.allow_creation", true],
+  ["constraints.file_operations.allow_modification", true],
+  ["validation.expected_result", "all_required_checks_pass"],
+];
+
+function checkFixedValues(task, where, problems) {
+  for (const [field, fixed] of FIXED_VALUES) {
+    const value = field.split(".").reduce((node, key) => node?.[key], task);
+    // a missing value is compareShape's problem
+    if (value !== undefined && value !== fixed) problems.push(`${where}: ${field} must stay ${JSON.stringify(fixed)} (no command changes or reads it)`);
+  }
+}
+
 function checkTask(template, config, entry, problems) {
   const task = entry.data;
   const where = `tasks/${entry.file}`;
@@ -2033,6 +2048,7 @@ function checkTask(template, config, entry, problems) {
   checkStack(task, where, problems);
   checkRequirementLinks(task, where, problems);
   checkResults(task, where, problems);
+  checkFixedValues(task, where, problems);
 }
 
 function checkConfig(paths, config, problems) {

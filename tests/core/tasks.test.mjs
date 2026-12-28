@@ -3128,3 +3128,24 @@ test("a refused removal of the lock is one warning line: the change is saved, th
     }
   });
 });
+
+// No command sets or reads these three fields, so a change by hand would be a wish nobody sees: check reports it.
+test("check reports a changed allow_creation, allow_modification or expected_result", () => {
+  withTempDir((dir) => {
+    makeProject(dir);
+    const added = run(dir, "add", "DM-1", "--title", "One", "--objective", "Do one thing.", "--criteria", "It is done.", "--verify", "unit_test", "--root", dir);
+    assert.equal(added.code, 0, added.out);
+    const file = projectFile(dir, "tasks", "DM-1.json");
+    const task = readJsonFile(file);
+    task.constraints.file_operations.allow_creation = false;
+    task.constraints.file_operations.allow_modification = false;
+    task.validation.expected_result = "some_checks_pass";
+    writeJsonFile(file, task);
+    const checked = run(dir, "check", "--root", dir);
+    assert.equal(checked.code, 1, checked.out);
+    for (const field of ["constraints.file_operations.allow_creation", "constraints.file_operations.allow_modification", "validation.expected_result"]) {
+      assert.match(checked.out, new RegExp(`tasks/DM-1.json: ${field.replaceAll(".", "\\.")} must stay`));
+    }
+    assert.match(checked.out, /3 problem\(s\)/);
+  });
+});

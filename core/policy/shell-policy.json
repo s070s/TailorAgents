@@ -236,7 +236,6 @@
       "reason": "fd --exec (runs a command)",
       "native": [
         { "glob": "fd *-x*" },
-        { "glob": "fd *-X*" },
         { "glob": "fd *--exec*" }
       ]
     },
@@ -302,8 +301,7 @@
       "argPattern": "(^|/)pulls/[^/]+/merge/?(\\?|$)|(^|/)merges/?(\\?|$)|mergePullRequest|enablePullRequestAutoMerge",
       "reason": "gh api merge",
       "native": [
-        { "glob": "gh api *merge*" },
-        { "glob": "gh api *Merge*" }
+        { "glob": "gh api *merge*" }
       ]
     },
     {
@@ -358,23 +356,14 @@
       "reason": "robocopy /MIR, /PURGE or /MOVE (deletes files)",
       "native": [
         { "glob": "robocopy * /MIR*" },
-        { "glob": "robocopy * /mir*" },
         { "glob": "robocopy * /PURGE*" },
-        { "glob": "robocopy * /purge*" },
         { "glob": "robocopy * /MOV*" },
-        { "glob": "robocopy * /mov*" },
         { "glob": "robocopy * //MIR*" },
-        { "glob": "robocopy * //mir*" },
         { "glob": "robocopy * //PURGE*" },
-        { "glob": "robocopy * //purge*" },
         { "glob": "robocopy * //MOV*" },
-        { "glob": "robocopy * //mov*" },
         { "glob": "robocopy * -MIR*" },
-        { "glob": "robocopy * -mir*" },
         { "glob": "robocopy * -PURGE*" },
-        { "glob": "robocopy * -purge*" },
-        { "glob": "robocopy * -MOV*" },
-        { "glob": "robocopy * -mov*" }
+        { "glob": "robocopy * -MOV*" }
       ]
     },
     {

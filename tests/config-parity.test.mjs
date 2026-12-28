@@ -22,6 +22,16 @@ function isGuardRoot(target, relativePath) {
   return target.client.guardFiles.some(name => (name.endsWith('/') ? relativePath.startsWith(name) : relativePath === name));
 }
 
+// A time budget for a script and flag set that the adapter never starts describes a run that does not happen.
+test('every hook time budget of Copilot and Codex names a script and flags that its adapter starts', () => {
+  for (const target of [copilot, codex]) {
+    const source = fs.readFileSync(path.join(target.treeDir, 'hooks', `${target.id}-adapter.mjs`), 'utf8');
+    for (const key of Object.keys(target.client.hookBudgetsMs)) {
+      for (const word of key.split(' ')) assert.ok(source.includes(`'${word}'`), `${target.id}: ${key}`);
+    }
+  }
+});
+
 test('every rendered agent file and MCP config of each client is a guard root (OXPCFG-02)', () => {
   for (const target of [claude, opencode, copilot, codex]) {
     const agentsDir = path.join(target.treeDir, 'agents');

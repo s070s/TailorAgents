@@ -3,7 +3,7 @@
 // as documented. What each entry asks for is checked by the pre-bash ask cases against every render.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { expandArgv, nativePatterns, openCodeShellAsks, readShellPolicy } from '../tools/generators.mjs';
+import { expandArgv, nativeItems, nativePatterns, openCodeShellAsks, readShellPolicy } from '../tools/generators.mjs';
 
 const ENTRY_KEYS = new Set(['id', 'commands', 'words', 'options', 'noArgs', 'module', 'argPattern', 'argNotLast', 'unless', 'skipBefore', 'reason', 'native']);
 const OPTION_KEYS = new Set(['exact', 'withValue', 'prefixOf', 'shortLetters', 'shortValueLetters']);
@@ -71,6 +71,17 @@ test('shell-policy.json: every ask entry is well formed and its id unique', () =
   const duplicates = ids.filter((id, index) => ids.indexOf(id) !== index);
   if (duplicates.length > 0) problems.push(`duplicate ids: ${duplicates.join(', ')}`);
   assert.deepEqual(problems, []);
+});
+
+// OpenCode ignores letter case on Windows, so a second spelling of a pattern never matches anything new. These four
+// pairs differ in meaning (git -C and -c, git branch -D and -d, gh api -f and -F) and stay.
+const CASE_PAIRS = ['git -c * push*', 'git branch -d *', 'gh api -f *', 'gh api * -f *'];
+
+test('no two native patterns differ only in letter case, apart from the pairs that mean different things', () => {
+  const patterns = [...new Set(readShellPolicy().ask.flatMap(entry => nativeItems(entry).flatMap(nativePatterns)))];
+  const lowered = patterns.map(pattern => pattern.toLowerCase());
+  const repeated = lowered.filter((pattern, index) => lowered.indexOf(pattern) !== index);
+  assert.deepEqual(repeated.sort(), [...CASE_PAIRS].sort());
 });
 
 test('an argv prefix expands every choice, in order', () => {
