@@ -1092,6 +1092,23 @@ test('every mise backend that runs on a runtime is known to the uninstall, ruby\
   assert.match(result.output, /stays: ruby-runtime, needed by gem:jekyll/);
 });
 
+// The rule record comes over in one piece: its rules count one by one, also one the repo no longer defines.
+test('uninstall opencode takes a rule the last install wrote and the repo no longer defines, and keeps the PC\'s own rule', { skip: noPwsh }, () => {
+  const layout = newLayout('retired-rule');
+  install(layout, 'opencode');
+  const configPath = path.join(layout.opencode, 'opencode.json');
+  const recordPath = path.join(layout.opencode, 'opencode-repo-rules.json');
+  const retired = [{ action: 'shell', resource: 'retired-one *', effect: 'ask' }, { action: 'shell', resource: 'retired-two *', effect: 'ask' }];
+  const own = { action: 'shell', resource: 'my-tool *', effect: 'deny' };
+  const config = readJson(configPath);
+  writeJson(configPath, { ...config, permissions: [...config.permissions, ...retired, own] });
+  const record = readJson(recordPath);
+  writeJson(recordPath, { ...record, permissions: [...record.permissions, ...retired] });
+  const result = uninstall(layout, ['-Clients', 'opencode', '-Parts', 'setup']);
+  assert.equal(result.status, 0, result.output);
+  assert.deepEqual(readJson(configPath).permissions, [own]);
+});
+
 test('-KeepMcpServers: the repo\'s MCP servers stay in the OpenCode, Copilot and Codex configs while the rest of the set-up goes', { skip: noPwsh }, () => {
   const layout = newLayout('keep-mcp');
   install(layout, 'opencode,copilot,codex');

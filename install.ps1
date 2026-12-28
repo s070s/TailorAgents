@@ -280,11 +280,11 @@ try {
     Save-ClientFolder -Clients $requestedClients
 
     if (-not $SkipToolkit) {
-        $presentBefore = @(if (-not $DryRun) { Get-ToolkitCandidate | ForEach-Object { $_['name'] } })
+        $presentBefore = @(if (-not $DryRun) { Get-ToolkitName })
         Install-Toolkit -SetupScript (Join-Path $firstToolkit 'scripts\setup.ps1') -ToolIds $Selection.toolIds -RuntimeVersion $Selection.runtimeVersion -ToolVersions $toolVersionText
         if (-not $DryRun) {
             $script:InstalledPackageCache = $null
-            Add-InstalledRecord @(Get-ToolkitCandidate | ForEach-Object { $_['name'] } | Where-Object { $_ -notin $presentBefore })
+            Add-InstalledRecord @(Get-ToolkitName | Where-Object { $_ -notin $presentBefore })
         }
     }
     Write-NewIssue

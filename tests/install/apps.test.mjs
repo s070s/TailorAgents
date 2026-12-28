@@ -272,6 +272,18 @@ test('the toolkit step passes setup.ps1\'s "toolkit changed" line on as a progra
   assert.match(output, /^setup complete$/m, 'the toolkit output still reaches the log');
 });
 
+test('the names of the tools this PC has come one by one, also with none or one of them', { skip: noPwsh }, () => {
+  const result = runApps('toolkit-names', [
+    '$found = [System.Collections.Generic.List[object]]::new()',
+    'function Get-ToolkitCandidate { return , $found }',
+    '$counts = foreach ($id in "", "jq", "fd") { if ($id) { $found.Add([ordered]@{ name = $id }) }; @(Get-ToolkitName).Count }',
+    'Write-Output "counts: $($counts -join \' \')"',
+    'Write-Output "names: $(@(Get-ToolkitName) -join \' \')"',
+  ]);
+  assert.match(result.output, /^counts: 0 1 2\r?$/m, result.output);
+  assert.match(result.output, /^names: jq fd\r?$/m, result.output);
+});
+
 test('Write-Utf8LfFile replaces a file whole and leaves no temp file behind', { skip: noPwsh }, () => {
   const layout = newHome(scratchRoot, 'atomic-write');
   const target = path.join(layout.home, 'data', 'a.json');

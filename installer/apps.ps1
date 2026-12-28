@@ -297,3 +297,8 @@ function Get-ToolkitCandidate {
     }
     return , $candidates
 }
+
+# The names alone. Get-ToolkitCandidate hands its list over in one piece, so it goes into a pipe only in ( ).
+function Get-ToolkitName {
+    return @((Get-ToolkitCandidate) | ForEach-Object { $_['name'] })
+}
