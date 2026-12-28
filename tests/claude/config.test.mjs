@@ -205,6 +205,24 @@ test('the defined agents fix their model and effort, and the reviewer and search
 });
 
 // CLCFG-13: the legacy `:*` spelling of a prefix rule is not used any more; `x *` is the one spelling.
+// The rules tell a coding agent to load skills, and the implementer to stop its background commands.
+test('the implementer and the reviewer may load a skill, and the implementer may stop its background tasks', () => {
+  const toolsOf = name => readFrontmatter(path.join(TREE_DIR, 'agents', `${name}.md`)).tools.split(',').map(tool => tool.trim());
+  for (const name of ['implementer', 'reviewer']) assert.ok(toolsOf(name).includes('Skill'), name);
+  assert.ok(toolsOf('implementer').includes('TaskStop'));
+});
+
+test('only the searcher starts without the rules files, and its own text names the search area and the secret files', () => {
+  const fieldsOf = name => readFrontmatter(path.join(TREE_DIR, 'agents', `${name}.md`));
+  assert.equal(String(fieldsOf('searcher').omitClaudeMd), 'true');
+  for (const name of ['implementer', 'reviewer']) assert.equal(fieldsOf(name).omitClaudeMd, undefined, name);
+  const body = fs.readFileSync(path.join(TREE_DIR, 'agents', 'searcher.md'), 'utf8');
+  assert.match(body, /never a drive root/);
+  assert.match(body, /secret files/);
+  assert.match(body, /`\.env\*`/);
+  assert.match(fs.readFileSync(path.join(TREE_DIR, 'CLAUDE.md'), 'utf8'), /searcher starts without the global and project rules/i);
+});
+
 test('settings.json spells every prefix rule with ` *`, never with the legacy `:*`', () => {
   const rules = [...SETTINGS.permissions.allow, ...SETTINGS.permissions.deny];
   assert.deepEqual(rules.filter(rule => /:\*\)$/.test(rule)), []);

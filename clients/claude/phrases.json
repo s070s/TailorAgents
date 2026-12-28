@@ -20,14 +20,14 @@
   "agent-implementer-frontmatter": [
     "name: implementer",
     "description: \"Sonnet+medium: routine implementation, tests, refactors with a clear plan, doc updates.\"",
-    "tools: Read, Edit, Write, Grep, Glob, Bash",
+    "tools: Read, Edit, Write, Grep, Glob, Bash, Skill, TaskStop",
     "model: sonnet",
     "effort: medium"
   ],
   "agent-reviewer-frontmatter": [
     "name: reviewer",
     "description: \"Opus+high: plans/architecture, hard debugging, cross-cutting or security-sensitive changes, reviewing/verifying other agents' work.\"",
-    "tools: Read, Grep, Glob, Bash",
+    "tools: Read, Grep, Glob, Bash, Skill",
     "model: opus",
     "effort: high"
   ],
@@ -36,7 +36,8 @@
     "description: \"Haiku+low: read-only search, finding files, summarizing logs/tool output, exact old/new text for mechanical edits spelled out in the brief (it edits nothing).\"",
     "tools: Read, Grep, Glob",
     "model: haiku",
-    "effort: low"
+    "effort: low",
+    "omitClaudeMd: true"
   ],
   "automation-pacing-1": "Claude in Chrome, my own sign-ins) or the Claude Desktop built-in browser",
   "code-health-1": "${CLAUDE_SKILL_DIR}",
@@ -243,7 +244,7 @@
     "- Where a rule lives: never/always/ask → hook, permission or env in settings.json; a procedure with flags or versions → a skill; only for one file type → rules/; project facts (build/test/lint/run commands, test-scoping flags, architecture, conventions, AV-excluded folder) → the project {{agents:instruction-file}}, personal overrides → CLAUDE.local.md, measured durations, estimate ratio, gotchas and wip → Claude's project memory; judgment and taste → this file; no @imports (they load every turn)."
   ],
   "global-9": [
-    "- Delegate to a defined agent by `subagent_type` whenever one fits (`{{agents:config-dir}}/agents/`, model and effort fixed there): searcher = Haiku, effort low; implementer = Sonnet, effort medium; reviewer = Opus, effort high; never below reviewer for final review, verification, security work, or anything before push/merge/deploy.",
+    "- Delegate to a defined agent by `subagent_type` whenever one fits (`{{agents:config-dir}}/agents/`, model and effort fixed there): searcher = Haiku, effort low; implementer = Sonnet, effort medium; reviewer = Opus, effort high; never below reviewer for final review, verification, security work, or anything before push/merge/deploy. The searcher starts without the global and project rules: a project rule it needs goes into the brief.",
     "  - Otherwise (general-purpose or another type, or a Workflow agent or start_session call without a defined agent) the call sets `model` and `effort` (this rule is the explicit instruction the `effort` field requires): cheapest pair that reliably does it; cost Fable > Opus > Sonnet > Haiku.",
     "  - Fable, or effort xhigh/max: only after Opus+high failed, or I ask."
   ],
