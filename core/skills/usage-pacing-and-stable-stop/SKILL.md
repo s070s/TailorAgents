@@ -47,7 +47,7 @@ Use the user's own wording if the adapter records it, and execute every clause.
 **What the request allows.** The user asks for this stop ("stop for now", "save, merge and stop"): that is the go-ahead to merge finished work into the main branch, push it, and delete the branches and worktrees this work created. It never covers:
 - branches of other people or sessions: list them, and ask before merging or deleting one;
 - a push that deploys a live site (skill visual-safe-deploy), and a force push;
-- what the `workflow:` line or the user's words rule out: with `push=never` or "don't push" the merge stays local.
+- what the `workflow:` line or the user's words rule out: with `push=never` or "don't push" the merge stays local. For `push=ask` this request is the yes.
 A gate breach or a deadline is no request: then push only with the adapter's standing rule or the user's words this session, else report how many commits are ready.
 
 1. **Save first**, the session can end at any moment. Commit every started unit on its own branch, unfinished work too, and write the resume notes: done, in flight, next step, decisions, open questions, each unmerged branch with its commit id and why it is not merged, and the commands that run the checks. They go into the ledger (its form: `program-ledger`), or into the project's `wip.md` when there is none.
@@ -55,7 +55,7 @@ A gate breach or a deadline is no request: then push only with the adapter's sta
 3. **Land** each through `gated-ship`, one after the other: it checks the merged result again before the target moves and pushes it; never "merge now, test after" to beat the clock. A conflict goes by `references/conflicts.md` of `branch-merge`. Checks that fail after the merge, or a conflict you cannot resolve with confidence: that branch is not merged, and the notes say why. Before a push count the commits it publishes, `git rev-list --left-right --count origin/<main>...HEAD`, and say the number (a push once carried 11 commits, not the 3 expected).
 4. `ci=github-actions` only (with `ci=off` skip 4-5: the local gate is the check): watch CI on the pushed SHA to the end and judge it (see `gate-and-ci-verdict`); report elapsed and expected time while waiting. A docs-only push needs no polling: check once later.
 5. Red: fix at the root, push again, watch again.
-6. **Delete what landed and is no longer needed**, only what this work created: its branches, local and remote, as "Clean up" of `branch-merge` says; its worktrees, servers, stashes, temp files and logs with steps 2-3 of `session-closeout`. **List every deleted branch (with its commit id) and path** in the report.
+6. **Delete what landed and is no longer needed**, only what this work created: its branches, local and remote, as "Clean up" of `branch-merge` says (the stop request stands in for the plan); its worktrees, servers, stashes, temp files and logs with steps 2-3 of `session-closeout`. **List every deleted branch (with its commit id) and path** in the report. Older branches that read `merged` in the overview: list them too and ask once whether they go.
 7. Bring the notes of step 1 up to date: "STOPPED AT A CLEAN BOUNDARY", what landed, CI run id and verdict when `ci=github-actions`, flakes to sweep, the RESUME line. Project notes and memory: `session-closeout`, steps 4-7.
 8. Report: merged, pushed, deleted, CI verdict (`ci=github-actions`), and what is parked or not finished and why; what the user must decide is a question. What comes next stays in the ledger's RESUME line.
 

@@ -1,6 +1,6 @@
 # Stack evaluation
 
-Copy the block to `.agents/project/STACK-EVALUATION.md`, fill every section and delete the hints in angle brackets. One major technology for an existing project: only sections 1, 4, 5, 6, 7 and 10. Every statement about a product is marked fact (with link and date) or estimate (with its basis).
+Copy the block to `.agents/project/STACK-EVALUATION.md`, fill every section and delete the hints in angle brackets. One major technology for an existing project: sections 1, 4 to 8 and 10; section 9 holds the steps to bring it in, sections 2 and 3 only what changes. Every statement about a product is marked fact (with link and date) or estimate (with its basis).
 
 ```markdown
 # Stack evaluation: <project>

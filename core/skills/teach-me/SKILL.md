@@ -15,6 +15,7 @@ One short answer from which anyone can do the thing correctly: a craft, a tool, 
 | "is it true that", "compare", "find sources", "which version" | skill source-verified-research |
 | "add", "fix", "build", "write the code" | do the work; skill tech-guides for the tech's rules |
 | "why does this fail" | skill debug-protocol |
+| "explain this project", "what is where in it" | skill orient |
 
 ## Steps
 

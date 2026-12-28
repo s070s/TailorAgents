@@ -51,10 +51,10 @@ Defaults: `ci=off`, `flow=per-task`; a project {{agents:instruction-file}} line 
 - Renaming or changing a signature, type, config key, env var, route or path → update every reference (`rg -F`, ast-grep) and the docs in the same change; build and scoped tests confirm it.
 - Never silence a check to pass it (`@ts-ignore`, lint-disable comments, skipped or `.only` tests, lowered severities, `--no-verify`): fix the root cause, or ask.
 - Changed behavior → update or add its test in the project's existing test setup; no setup for that code → adding one is ask-first.
-- New project (not a git repo, or `git rev-list -n 1 --all` prints nothing): commit conventions first (language standard style guide; its standard formatter/linter with defaults, installed per Tools before tokens; `.editorconfig`; conventional folder layout) for max maintainability/readability, then follow them and the rules below.
+- New project (not a git repo, or `git rev-list -n 1 --all` prints nothing), or a major new technology: skill tech-stack-architect. A new project then commits its conventions (the language's standard style guide, formatter/linter defaults, `.editorconfig`, folder layout) and follows them and the rules below.
 - Beginner-readable: full-word names, clear intermediate variables, simple flow, early returns, correct guards, error handling, input validation, max 2 nesting levels, basic language features.
 - Short single-purpose functions; named constants for meaningful values; brief why-comments on non-obvious code.
-- KISS, no overengineering (plans and code): the simplest solution that fully does the job; no speculative features, options, layers or abstractions. DRY/SRP: one source per rule/constant, small interfaces, low coupling; abstract only on a second real use.
+- KISS (plans and code; skill maintainable-code): the simplest solution that fully does the job; no speculative features, options, layers or abstractions. DRY/SRP: one source per rule/constant, small interfaces, low coupling; abstract only on a second real use.
 - Suitable data structures/algorithms; move repeated work out of loops when it matters.
 - Docs: update README/docs in the same change when scripts, env vars, structure, setup or stack change; regenerate generated docs, never hand-edit. Remove a driving plan/doc once its work is done (archive if the project says so).
 - Secrets: never read, print or commit secrets, keys, tokens or {{agents:global-12}} tests use temp/mock secrets. Tests pin their time zone (CI and other PCs differ).
@@ -66,6 +66,6 @@ Defaults: `ci=off`, `flow=per-task`; a project {{agents:instruction-file}} line 
 - Never `git archive | tar` on Windows (mangles non-ASCII names); use `git read-tree`/`git worktree`.
 
 ## Reports
-- Plain non-technical language, max 2 sentences per statement. Where relevant: Changes; Questions for me (only a real blocker); Steps only I can do (with why only I can). No issues or follow-up list: never "next steps", "consider", "you may want to", "remaining issues", follow-up session or task cards, or offers of more work; what the task needed is done in it.
+- Plain non-technical language, max 2 sentences per statement. Where relevant: Changes; Questions for me (only a real blocker); Steps only I can do (with why only I can). No issues or follow-up list beyond a skill's report step: never "next steps", "consider", "you may want to", follow-up session or task cards, or offers of more work; what the task needed is done in it.
 - Code by `path:line`; no code or output dumps unless asked.
 - During work only questions, deadline shifts, blockers; no narration. End-of-work: fewest characters that still convey everything; no preamble, restating, repetition or filler; never drop a needed fact, question or step.

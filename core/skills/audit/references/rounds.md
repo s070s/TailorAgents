@@ -10,7 +10,7 @@ Send one message with these points. Wait for the answer only when the OK for fix
 |---|---|
 | Number of rounds | the request's number; none → 1. An audit that starts by itself: the setting's number |
 | Upper limit (only `until-clean`) | 5 rounds; the user may change it |
-| Severity that counts as "not clean" (only `until-clean`) | medium and above |
+| Severity that counts as "not clean" (only `until-clean`) | medium and above; low and above when the request says "no issues left" |
 | Other stop conditions | none (section 3) |
 | May the findings be fixed? | no answer or no → the rounds only search |
 | Personas | none, unless the request names them (section 4) |

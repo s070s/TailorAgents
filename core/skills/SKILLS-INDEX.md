@@ -4,7 +4,7 @@ User-level engineering skills, project-agnostic (the table below lists them; oth
 
 | Skill | Triggers on | Prevents | Adapter needs |
 |---|---|---|---|
-| program-ledger | multi-session programs; "resume", "stop at a clean boundary", hand-off | trusting stale snapshots; lost state across compactions/accounts; asking delegated forks; guessed ledger clocks; board undercounts | plans dir, ID scheme, spec locator, board count command, timezone |
+| program-ledger | multi-session programs; "resume", hand-off | trusting stale snapshots; lost state across compactions/accounts; asking delegated forks; guessed ledger clocks; board undercounts | plans dir, ID scheme, spec locator, board count command, timezone |
 | usage-pacing-and-stable-stop | before any agent batch; budgets/deadlines; "stop for now", "save, merge and stop" | using up a limit that is needed for other work; half-landed work at limits; self-scheduled resumes; unverified CI at stop | gates, stop rules, wrap-up wording, item/CI durations, CPU size |
 | worktree-item-pipeline | parallel items in worktrees, review, merge as approved; colliding branches; broken worktrees | stale-start worktrees; semantic conflicts after merge; tests in the main checkout; branches lost to chained deletion; agents ending with uncommitted files | main checkout, merge style, bootstrap/cache rebuild, test discovery, hot spots, local files |
 | audit | "find everything wrong", pre-release audits, "audit my changes", "only critical and high", "audit 3 times", "audit until clean", triaging many findings | acting on raw auditor output; dead verifiers counted as refutations; batches sharing files; no second audit | domains, lenses, baseline commands, registry location, later packages |

@@ -1,6 +1,6 @@
 ---
 name: audit
-description: Audit a project, files or changes by area and severity, in n rounds. Not for one bug (debug-protocol).
+description: Audit a project, files or changes by area and severity, in n rounds or until clean. Not for one bug (debug-protocol).
 ---
 
 # Audit

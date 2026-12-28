@@ -43,7 +43,7 @@ How the principles decide:
 |---|---|
 | KISS | The option with the fewest new parts to learn, run and update wins a tie |
 | YAGNI | A feature counts only when a requirement needs it |
-| SOLID, separation, low coupling | The business rules stay free of the product: say where the boundary runs. Details: skill maintainable-code |
+| SOLID, separation, high cohesion, low coupling | Each part has one job, and the business rules stay free of the product: say where the boundary runs. Details: skill maintainable-code |
 | DRY | No second tool for a job a chosen one does |
 | Cost | Count the hours to run it, not only the price |
 | Compatibility | The chosen versions are documented to work together |
@@ -57,7 +57,7 @@ How the principles decide:
 Use skill source-verified-research, with official pages opened in this session. For each recommended option:
 - the current supported version, its support end date and the date you looked;
 - which versions of the other chosen parts it supports: take the pair from the documentation of one of them;
-- deprecated or in maintenance only: look at the release notes and the repository's own notice;
+- maturity: first stable release, date of the last one, who maintains it; deprecated or in maintenance only: look at the release notes and the repository's own notice;
 - the licence, read in the project's own licence file or page, with its link. The licence of the version you pick counts: some projects changed theirs;
 - the price page, when anything costs money.
 

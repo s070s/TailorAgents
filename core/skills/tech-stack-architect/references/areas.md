@@ -11,7 +11,7 @@ One row per area. Take only the rows the project needs. "Start with" is where th
 | Database and storage | one relational database; a single-file one for one machine; plain files for media | How is the data read? What must change together? How much in the last year of the project? | a row of skill system-design, `references/decisions.md`, says so |
 | Data access | the framework's own mapper, plain SQL for the few heavy queries | Does it support the database version, migrations and parameters? | a measured query cannot be written well with it |
 | Messaging and background work | a scheduled job or a jobs table in the database | How long may it take? May it be lost? What if it runs twice? | the design's queue decision names the number |
-| Caching | none, then a cache inside the process | Which measured read is too slow? How old may the data be? | several instances must share it |
+| Caching | none, then a cache inside the process | Which measured read is too slow? How old may the data be? | a row of skill system-design, `references/decisions.md`, says so |
 | Sign-in and permissions | the framework's own accounts, or the organisation's existing provider | Who may do what? Is there a provider already? Second factor? | customers need their own provider, by a standard protocol |
 | Hosting and cloud | one managed host or server in the needed region | Who updates it at night? What does it cost at the peak? How does the data get out? | the allowed downtime or the peak load needs more than one machine |
 | CI/CD and delivery | checks on the developer's machine and one repeatable release script | How often is it released? What is the way back? | the workflow line says `ci=github-actions`, or several people release |

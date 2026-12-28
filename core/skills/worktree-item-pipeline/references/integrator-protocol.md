@@ -3,8 +3,7 @@
 Inputs: branch `<br>`, worktree `<wt>`, main checkout `<MAIN>`, implementer's tests-to-rerun list, adapter (cache rebuild, test discovery, modes), gate adapter (test command, verdict rule).
 
 1. `cd <wt> && git status --short` must be empty, else report `failed`.
-2. `git rebase main`. On conflicts:
-   - read both sides: `git diff --diff-filter=U`, `git log main -5 -- <file>` for the other side's intent;
+2. `git rebase main`. On conflicts follow `references/conflicts.md` of skill branch-merge; for an item also:
    - keep BOTH intents; if both implement the same behaviour (two sounds for one event, two registrations), keep one and remove the other with its tests and docs, and say so;
    - docs: keep both paragraphs, renumber duplicate section numbers, fix references; counts are re-derived once at the end;
    - test expectations (child order, row counts, class lists): merge so both additions are present;

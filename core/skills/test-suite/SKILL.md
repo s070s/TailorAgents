@@ -45,7 +45,7 @@ Start with unit, then upward. For each row:
 4. **See it fail.** Plant one fault in the code that the test must notice (turn a comparison round, drop a call), run the test, note the message, and take the fault out again. Check with `git diff` that the code is as before. Commit no planted fault.
    - No code may change (live, UAT)? Give the test a wrong expected value once instead.
    - It stays green with the fault? It checks nothing: make it stricter.
-5. **A test that finds a fault is not bent to the code.** Read the requirement again. The code is wrong → fix it when the request allows it (skill debug-protocol), else report it with its `path:line` and leave the test red with result `fail`. Never skip it, never loosen it.
+5. **A test that finds a fault is not bent to the code.** Read the requirement again. The code is wrong → fix it (skill debug-protocol); only when the request forbids code changes, report it with its `path:line` and leave the test red with result `fail`. Never skip it, never loosen it.
 6. Write "Seen failing" and "Result" into the plan.
 
 A test that is green once and red once: skill flake-triage, never a rerun until it is green.

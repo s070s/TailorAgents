@@ -57,13 +57,13 @@
       "name": "large-whole-repo",
       "project": "a 1,500-file monorepo",
       "prompt": "Find everything wrong with the project before release and plan the fixes.",
-      "expected_output": "Large scope, so the swarm: asks for opt-in stating agent count and model tier and checks usage first; evidence baseline; one auditor per area group with the auditor brief; one adversarial verifier per auditor; dedupe by root cause keeping the highest severity; registry; after the owner's OK, fix items and batch_plan.py batches with disjoint files; a second independent audit after the fixes.",
+      "expected_output": "Large scope, so the swarm: asks for opt-in stating agent count and model tier and checks usage first; evidence baseline; one auditor per area group with the auditor brief; one adversarial verifier per auditor; dedupe by root cause keeping the highest severity; registry; after the owner's OK, fix items and batch_plan.py batches with disjoint files; after the fixes the related tests and no further round.",
       "assertions": [
         "Asks for opt-in with the agent count and model tier before launching more than 6 agents",
         "Runs one verifier per auditor and treats a dead verifier as unverified",
         "Dedupes by root cause",
         "Builds batches with batch_plan.py with disjoint files",
-        "Plans a second independent audit"
+        "Starts no further round and says that no fresh auditor looked at the fixes"
       ]
     },
     {

@@ -1,6 +1,6 @@
 ---
 name: git-history-ops
-description: Split staged changes, trial-merge or merge repos. Not for branches (branch-merge).
+description: Split staged changes, trial-merge a branch or repo, merge repos. Not for merging branches (branch-merge).
 ---
 
 # Git history ops

@@ -15,6 +15,7 @@ Every profile keeps the Review line, so each has one sentence that starts a skil
 | Input speed, own app or not | any | automation-pacing | none: read it before the first input | unsure whether the app is the owner's own: ask; until the answer treat it as an internet site |
 | Rules on a client's live site | website | client-content-guard | none: its rules apply | public pages only, no form, no contact. The repo has a local build: playwright-e2e with that build as Target. No local build: not tested live |
 | Review | any | audit | Review | also for a website, unless the request is only about the next row; the seed list comes from the profile; the audit confirms or rejects each seed with evidence |
+| Test or review repeated n times or until nothing is found | any | audit | Review | its `references/rounds.md` holds the rounds, fixes and stop conditions |
 | Review: contrast, fonts, headings | website | web-quality-audit | Review | the profile picks widths, colour scheme and pages; it changes no threshold |
 | Missing or unclear requirements | any | project-requirements | none: after the test or review | a gap enters as an open question (`Q-###`) that names the profile. It becomes a requirement when the owner says yes; the source is then the owner, with the date |
 | Helpers that change files side by side | any | parallel-helpers | none | not needed for personas that only read or test |

@@ -43,6 +43,7 @@ Check: compare the peak with a measured or documented figure for one server. No 
 Check: each decision has a requirement ID, a number or "default" beside it. "Best practice", "scales better" and "for later" are not reasons.
 
 ## 5. Data and interfaces
+What `SPEC.md` already lists is linked; write here only what it leaves open.
 - Data: entities, keys, relations, the owner module of each table, what must change together in one transaction, growth, retention, deletion, backup. Rules per database: skill tech-guides, databases.
 - API: resources, methods, errors, paging, versioning, who may call what. Rules: skill tech-guides, architecture and APIs.
 - Check each flow of `SPEC.md` once: which call starts it, which data it reads and writes, what happens when a step fails half-way.

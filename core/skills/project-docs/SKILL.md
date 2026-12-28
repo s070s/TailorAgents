@@ -5,7 +5,7 @@ description: Plan a project's docs set from a description. Not for specs (projec
 
 # Project docs
 
-Builds the documentation system of a product or project from a description, rough or not: which documents it needs across its lifecycle, a template for each, how they link, and who keeps them current. Output goes into the target project's `docs/` folder, never into TailorAgents' own docs. Other homes, linked and never repeated: agent set-up files (`AGENTS.md`, `CLAUDE.md`, `STACK.md`) belong to skill project-init, the development spec to skill project-spec, numbered requirements to skill project-requirements.
+Builds the documentation system of a product or project from a description, rough or not: which documents it needs across its lifecycle, a template for each, how they link, and who keeps them current. Output goes into the target project's `docs/` folder, never into TailorAgents' own docs. Other homes, linked and never repeated: agent set-up files (`AGENTS.md`, `CLAUDE.md`, `STACK.md`) belong to skill project-init, the development spec to skill project-spec, numbered requirements to skill project-requirements, `DESIGN.md` and `docs/decisions/` to skill system-design, the test plan to skill test-suite, the repo map to skill orient.
 
 ## 1. Factors
 1. Read the description, the README, the existing `docs/` and the manifests. Derive the product factors: users and roles, platform, data kept (personal data?), regulation, distribution (store, installer, internal, open source), team size, lifespan. The document types each factor triggers are in `references/catalog.md`.
