@@ -13,10 +13,10 @@ const SCRIPT_PATH = path.join(path.dirname(fileURLToPath(import.meta.url)), '..'
 const DEFAULTS = {
   clarify: 'normal', plan: 'brief', requirements: 'light', tasks: 'list', deadline: 'off', implement: 'on', tests: 'after',
   test_each_task: 'on', test_end: 'off', test_scope: 'all', test_gate: 'off', review: 'sized', review_small: '80', review_at: 'auto',
-  review_push: 'agent', commit: 'auto', push: 'ask', docs: 'on', report: 'brief', ci: 'off', flow: 'per-task', guard_failure: 'refuse',
+  review_push: 'agent', commit: 'auto', push: 'ask', docs: 'on', report: 'brief', ci: 'off', flow: 'per-task', guard_failure: 'refuse', secret_use: 'allow',
 };
-// What a preset writes: every key but ci and flow (the project), deadline and guard_failure (set on their own).
-const CEREMONY_KEYS = Object.keys(DEFAULTS).filter((key) => !['ci', 'flow', 'deadline', 'guard_failure'].includes(key));
+// What a preset writes: every key but ci and flow (the project), deadline, guard_failure and secret_use (set on their own).
+const CEREMONY_KEYS = Object.keys(DEFAULTS).filter((key) => !['ci', 'flow', 'deadline', 'guard_failure', 'secret_use'].includes(key));
 const LEVEL_NAMES = ['strict', 'effective', 'balanced', 'efficient', 'prototype'];
 // The one table every preset is built from: a preset is its level in every area, plus implement=on.
 const AREA_LEVELS = {
@@ -148,6 +148,21 @@ test('guard_failure: refuse by default, a user setting only, and no preset or ar
   const shown = run('show', '--json');
   assert.match(shown.stderr, /guard_failure is read only from the user file/);
   assert.deepEqual(JSON.parse(shown.stdout).guard_failure, { value: 'go-on', source: 'user' });
+}));
+
+test('secret_use: allow by default, a project file only tightens it, and a file that cannot be read counts as refuse', withSandbox(({ run, userFile, projectFile }) => {
+  const secretUse = () => JSON.parse(run('show', '--json').stdout).secret_use;
+  assert.deepEqual(secretUse(), { value: 'allow', source: 'default' });
+  assert.equal(run('set', 'secret_use=refuse').status, 0);
+  assert.equal(run('preset', 'strict').status, 0);
+  assert.equal(readJson(userFile).secret_use, 'refuse');
+  fs.mkdirSync(path.dirname(projectFile), { recursive: true });
+  fs.writeFileSync(projectFile, '{ "secret_use": "allow" }\n');
+  assert.deepEqual(secretUse(), { value: 'refuse', source: 'user' });
+  assert.equal(run('set', 'secret_use=allow').status, 0);
+  assert.equal(run('set', 'secret_use=refuse', '--project').status, 0);
+  assert.deepEqual(secretUse(), { value: 'refuse', source: 'project' });
+  assert.equal(run('set', 'secret_use=ask').status, 1);
 }));
 
 test('the workflow skill names both costs of guard_failure and says that an agent never sets go-on by itself', () => {
@@ -358,7 +373,7 @@ test('precedence: default, then user, then project', withSandbox(({ run, project
 test('show prints every key with its source in plain text', withSandbox(({ run }) => {
   run('set', 'docs=off');
   const lines = run('show').stdout.trim().split('\n');
-  assert.equal(lines.length, 22);
+  assert.equal(lines.length, 23);
   assert.ok(lines.includes('deadline=off (default)'));
   assert.ok(lines.includes('docs=off (user)'));
   assert.ok(lines.includes('review=sized (default)'));
@@ -744,14 +759,14 @@ test('values lists every key with its allowed values and default, then every are
   const result = run('values');
   assert.equal(result.status, 0, result.stderr);
   const lines = result.stdout.trim().split('\n');
-  assert.equal(lines.length, 22 + 1 + AREA_NAMES.length * LEVEL_NAMES.length + 1);
+  assert.equal(lines.length, 23 + 1 + AREA_NAMES.length * LEVEL_NAMES.length + 1);
   // every key lists its values most detailed, safest and most time-consuming first
   const expectedOrder = {
     clarify: 'thorough|normal|blockers|off', plan: 'full|brief|off', requirements: 'full|light|off', tasks: 'files|list|off', deadline: 'ask|off',
     implement: 'on|off', tests: 'tdd|first|after|off', test_each_task: 'on|off', test_end: 'on|off', test_scope: 'all|related',
     test_gate: 'commit|push|off',
     review: 'strict|agent|sized|self|off', review_small: '40|80|150', review_at: 'task|auto|end|push', review_push: 'agent|off',
-    commit: 'ask|auto|off', push: 'never|ask|auto', docs: 'on|off', report: 'full|brief', ci: 'github-actions|off', flow: 'per-task|batch', guard_failure: 'refuse|go-on',
+    commit: 'ask|auto|off', push: 'never|ask|auto', docs: 'on|off', report: 'full|brief', ci: 'github-actions|off', flow: 'per-task|batch', guard_failure: 'refuse|go-on', secret_use: 'refuse|allow',
   };
   for (const [key, order] of Object.entries(expectedOrder)) assert.ok(lines.includes(`${key}: ${order} (default ${DEFAULTS[key]})`), `${key}: ${order}`);
   for (const areaName of AREA_NAMES) {
@@ -883,7 +898,7 @@ test('a "__proto__" entry in the file survives a set round trip', withSandbox(({
 }));
 
 test('every preset names every ceremony key and never ci, flow or deadline', () => {
-  const ceremonyKeys = Object.keys(DEFAULTS).filter((key) => !['ci', 'flow', 'deadline', 'guard_failure'].includes(key));
+  const ceremonyKeys = Object.keys(DEFAULTS).filter((key) => !['ci', 'flow', 'deadline', 'guard_failure', 'secret_use'].includes(key));
   assert.equal(ceremonyKeys.length, 18);
   for (const values of Object.values(PRESET_VALUES)) assert.deepEqual(Object.keys(values), ceremonyKeys);
 });
@@ -961,7 +976,7 @@ test('review_always: show prints one extra line and the array in --json only whe
   assert.equal(Object.hasOwn(JSON.parse(run('show', '--json').stdout), 'review_always'), false);
   assert.equal(run('set', 'review_always=a/*,b', '--project').status, 0);
   const lines = run('show').stdout.trim().split('\n');
-  assert.equal(lines.length, 23);
+  assert.equal(lines.length, 24);
   assert.equal(lines.at(-1), 'review_always = 2 globs (project)');
   assert.deepEqual(JSON.parse(run('show', '--json').stdout).review_always, { value: ['a/*', 'b'], source: 'project' });
 }));
@@ -1755,7 +1770,7 @@ test('a linked worktree of a repository without a project folder reads none', wi
 
 // ---- the workflow skill's level table and area table follow ALLOWED_VALUES and the area levels ----
 const SKILL_PATH = path.join(path.dirname(SCRIPT_PATH), '..', 'skills', 'workflow', 'SKILL.md');
-const COUNT_WORDS = { 16: 'Sixteen', 17: 'Seventeen', 18: 'Eighteen', 19: 'Nineteen', 20: 'Twenty', 21: 'Twenty-one', 22: 'Twenty-two' };
+const COUNT_WORDS = { 16: 'Sixteen', 17: 'Seventeen', 18: 'Eighteen', 19: 'Nineteen', 20: 'Twenty', 21: 'Twenty-one', 22: 'Twenty-two', 23: 'Twenty-three' };
 
 // The levels the skill's table lists per key: a key's first row names it, the rows below it have an empty key cell.
 function skillSection(skill, heading) {

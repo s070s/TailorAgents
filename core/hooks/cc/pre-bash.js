@@ -604,6 +604,23 @@ const READABLE_VARIABLES = new Set(['home', 'userprofile', 'temp', 'tmp', 'tmpdi
   'windir', 'os', 'random', 'seconds', 'lineno', 'ppid', 'bashpid', 'uid', 'euid', '$', '?', '!', '#', 'true', 'false',
   'null', 'pshome', 'psscriptroot', 'homedrive', 'homepath']);
 const DEFAULT_IFS = ' \t\n';
+// What secretUseIndexes reads (see "A secret file a program only uses").
+const ENV_FILE_RUNNERS = new Set(['node', 'bun', 'tsx']);
+const SCRIPT_ENV_FILE_FLAG = /^--env-file(?:-if-exists)?(?:=(.*))?$/s;
+const SCRIPT_CODE_FLAG = /^(-[A-Za-z]*[ceip]|--eval|--print|--interactive)(=|$)/;
+const SCRIPT_FILE = /\.(?:[cm]?[jt]sx?|py|rb|pl|php)$/i;
+const ENV_FILE_NAME = /(^|[\\/])[\w.-]*\.env(\.[\w-]+)*$/i;
+const DOCKER_GLOBAL_VALUE_FLAGS = ['-H', '--host', '-c', '--context', '-l', '--log-level', '--config'];
+const DOCKER_RUN_VALUE_FLAG = /^(--(env|volume|publish|name|network|net|workdir|user|entrypoint|label|label-file|memory|memory-swap|cpus|cpu-shares|platform|mount|hostname|restart|pull|add-host|device|dns|ip|shm-size|tmpfs|ulimit|cap-add|cap-drop|security-opt|gpus|log-driver|log-opt|expose|link|attach|pid|ipc|userns|cidfile|runtime|isolation|group-add|health-cmd|stop-signal|stop-timeout|network-alias|volumes-from)|-[A-Za-z]*[aehlmpuvw])$/;
+const COMPOSE_VALUE_FLAGS = new Set(['-f', '--file', '-p', '--project-name', '--profile', '--project-directory', '--ansi',
+  '--progress', '--parallel']);
+const COMPOSE_RUN_SUBCOMMANDS = new Set(['up', 'run', 'build']);
+const SSH_VALUE_FLAG = /^-[46AaCfGgKkMNnqsTtVvXxYy]*([BbcDEeFIiJLlmOoPpQRSWw])(.*)$/s;
+const ENVIRONMENT_SHOWERS = new Set(['env', 'printenv', 'set', 'export', 'declare', 'typeset', 'compgen', 'cat', 'echo',
+  'printf', 'xargs', 'awk', 'gawk', 'eval', 'ash', 'fish', 'busybox']);
+// workflow.mjs's warnings that leave secret_use unsure, and its time limit (a node start on a busy PC takes seconds)
+const UNREAD_SETTINGS = /^workflow: (ignoring (unreadable |secret_use |.*\(not a JSON object\))|project file not read)/m;
+const WORKFLOW_TIMEOUT_MS = 4000;
 // What checkGitHooksUnset reads: the config scopes, the words that point git at another repo or file, a cd to a folder
 // only the run knows, and the hooks git runs.
 const GIT_CONFIG_SCOPES = new Set(['--local', '--global', '--system', '--worktree']);
@@ -5049,9 +5066,175 @@ function boundArguments(args, argTokens, context) {
   return { bound, listItems: new Map((bound || []).filter(arg => arg.items).map(arg => [arg.value, arg.items])) };
 }
 
+// --- A secret file a program only uses (audit4 R4-SWINDIR-09, R4-PB3-18; workflow setting secret_use) ---
+// node, bun or tsx with a script, docker run with an image, docker compose up, run or build and uv run are given the
+// values of an .env file, and ssh logs in with a key file: none of them shows the file. Every other word that names a
+// secret file is read as before, and when in doubt the form is not one of these.
+
+// --env-file=.env before the script, with no code of node's own (-e, -p): [index of the word that names the file, file]
+function scriptEnvFileUses(name, args) {
+  const uses = [];
+  for (let index = 0; index < args.length; index++) {
+    const arg = args[index];
+    const envFile = SCRIPT_ENV_FILE_FLAG.exec(arg);
+    if (envFile && envFile[1] !== undefined) uses.push([index, envFile[1]]);
+    else if (envFile) uses.push([index + 1, args[++index]]);
+    else if (SCRIPT_CODE_FLAG.test(arg) || arg === '--run') return [];
+    else if (NODE_VALUE_FLAGS.has(arg)) index++;
+    else if (!arg.startsWith('-') && !(name === 'bun' && arg === 'run')) return SCRIPT_FILE.test(arg) ? uses : [];
+  }
+  return [];
+}
+
+// The --env-file uses among the flags from `start` on, and the index of the first word that is no flag.
+function envFileFlags(args, start, takesValue) {
+  const uses = [];
+  let index = start;
+  for (; index < args.length && args[index].startsWith('-'); index++) {
+    const arg = args[index];
+    if (arg === '--env-file') uses.push([index + 1, args[++index]]);
+    else if (arg.startsWith('--env-file=')) uses.push([index, arg.slice('--env-file='.length)]);
+    else if (takesValue(arg)) index++;
+  }
+  return { uses, next: index };
+}
+
+function dockerEnvFileUses(args) {
+  let index = skipFlags(args, 0, DOCKER_GLOBAL_VALUE_FLAGS);
+  if (args[index] === 'compose') {
+    const { uses, next } = envFileFlags(args, index + 1, flag => COMPOSE_VALUE_FLAGS.has(flag));
+    if (!COMPOSE_RUN_SUBCOMMANDS.has(args[next])) return [];
+    return args[next] === 'run' && showsEnvironment(args.slice(next + 1)) ? [] : uses;
+  }
+  if (args[index] === 'container') index++;
+  if (args[index] !== 'run') return [];
+  const { uses, next: image } = envFileFlags(args, index + 1, flag => DOCKER_RUN_VALUE_FLAG.test(flag));
+  // no image, a command that shows the environment, or code handed to the image's own program
+  const shows = image >= args.length || showsEnvironment(args.slice(index + 1)) || SCRIPT_CODE_FLAG.test(args[image + 1] || '');
+  return shows ? [] : uses;
+}
+
+// ssh -i <key> and -o IdentityFile=<key> before the command on the host; none without a host
+function sshKeyUses(args) {
+  const uses = [];
+  let hasHost = false;
+  for (let index = 0; index < args.length; index++) {
+    if (!args[index].startsWith('-')) {
+      if (hasHost) break;
+      hasHost = true;
+      continue;
+    }
+    const flag = SSH_VALUE_FLAG.exec(args[index]);
+    if (!flag) continue;
+    const [, letter, glued] = flag;
+    const at = glued ? index : ++index;
+    const value = glued || args[at] || '';
+    const identity = letter === 'o' ? /^identityfile(?:=| +)(.*)$/is.exec(value) : null;
+    if (letter === 'i') uses.push([at, value]);
+    if (identity) uses.push([at, identity[1]]);
+  }
+  return hasHost ? uses : [];
+}
+
+// True when a word after docker run's or uv run's flags may print the environment: env, printenv, a shell, a print
+// command, /proc/<pid>/environ, or an interpreter with code of its own or none to run.
+function showsEnvironment(words) {
+  const parts = words.flatMap(word => word.replace(/^--entrypoint=/, '').split(/\s+/));
+  return parts.some((part, index) => {
+    const name = policyCommandName(commandName(part));
+    if (ENVIRONMENT_SHOWERS.has(name) || SHELL_PROGRAMS.has(name) || /\/environ\b/.test(part)) return true;
+    return CODE_INTERPRETERS.has(name) && runsNoScript(parts.slice(index + 1));
+  });
+}
+
+// An interpreter's words hold no script or -m module before a code flag or their end: its code comes from the line or
+// from standard input.
+function runsNoScript(words) {
+  for (const word of words) {
+    if (word === '-' || SCRIPT_CODE_FLAG.test(word)) return true;
+    if (word === '-m' || SCRIPT_FILE.test(word)) return false;
+  }
+  return true;
+}
+
+// An .env file for a program, any other file for ssh's key; one file, no glob or list.
+function isSecretUseValue(name, value) {
+  if (!value || /[*?[\]{},]/.test(value)) return false;
+  return name === 'ssh' ? !/\.env(\.|$)/i.test(value) : ENV_FILE_NAME.test(value);
+}
+
+// True when the command line writes the file right after its flag. A file that comes from a variable, a ${x:-...} or a
+// list is not sure to be that one file.
+function isWrittenValue(value, context) {
+  const escaped = value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`(?:--env-file(?:-if-exists)?[=\\s]|-i|identityfile[=\\s])\\s*["']?${escaped}(?=$|[\\s"';&|)])`, 'i').test(context.raw);
+}
+
+// The words of args that name a secret file the command only uses; empty when the workflow setting refuses it.
+function secretUseIndexes(name, args, context) {
+  let found = [];
+  if (ENV_FILE_RUNNERS.has(name)) found = scriptEnvFileUses(name, args);
+  else if (name === 'docker') found = dockerEnvFileUses(args);
+  else if (name === 'ssh') found = sshKeyUses(args);
+  const secrets = found.filter(([, value]) => isSecretUseValue(name, value) && isWrittenValue(value, context)
+    && namesSecretFile(value, context));
+  if (secrets.length === 0 || !secretUseAllowed(context)) return new Set();
+  return new Set(secrets.map(([index]) => index));
+}
+
+// uv run --env-file .env <program>, uvx too: the flag stands before the command the hook reads, so it is checked here.
+function checkUvEnvFile(words, start, context) {
+  for (let index = 0; index < start; index++) {
+    const runner = commandName(words[index]);
+    let run = -1;
+    if (runner === 'uv') run = uvRunIndex(words, index);
+    if (runner === 'uvx') run = index;
+    if (run < 0) continue;
+    const program = skipFlags(words, run + 1, UV_RUN_VALUE_FLAGS);
+    const flags = envFileFlags(words.slice(0, program), run + 1, flag => UV_RUN_VALUE_FLAGS.includes(flag));
+    const files = flags.uses.map(([, value]) => value).filter(value => value && namesSecretFile(value, context));
+    if (files.length === 0) return;
+    const shows = program >= words.length || showsEnvironment(words.slice(program));
+    const isPlain = files.every(value => isSecretUseValue('uv', value) && isWrittenValue(value, context));
+    if (shows || !isPlain || !secretUseAllowed(context)) {
+      refuseSecretWord(files[0], context);
+    }
+    return;
+  }
+}
+
+// The /workflow setting secret_use in every folder the command may run in; refused when a folder is unknown, the
+// script fails or a settings file cannot be read.
+function secretUseAllowed(context) {
+  if (COMPUTED_FOLDER_CHANGE.test(context.raw)) return false;
+  const folders = commandFolders(context).filter(folder => fs.existsSync(folder));
+  return folders.length > 0 && folders.every(allowsSecretUse);
+}
+
+const secretUseByFolder = new Map();
+function allowsSecretUse(folder) {
+  if (!secretUseByFolder.has(folder)) secretUseByFolder.set(folder, readSecretUse(folder));
+  return secretUseByFolder.get(folder);
+}
+
+function readSecretUse(folder) {
+  const script = path.join(__dirname, '..', '..', 'scripts', 'workflow.mjs');
+  const args = [script, 'show', '--json', '--config-dir', lib.configDir()];
+  const result = lib.run(process.execPath, args, { cwd: folder, timeout: WORKFLOW_TIMEOUT_MS });
+  if (result.status !== 0 || UNREAD_SETTINGS.test(result.stderr)) return false;
+  try {
+    return JSON.parse(result.stdout).secret_use.value === 'allow';
+  } catch {
+    return false;
+  }
+}
+
 // A command that reads the files its arguments name is refused when one is a secret file, or a glob that reaches one.
-function checkSecretArguments(name, args, argTokens, context) {
+function checkSecretArguments(name, allArgs, allArgTokens, context) {
   if (context.passesNames || SECRET_SAFE_COMMANDS.has(name)) return;
+  const usedOnly = secretUseIndexes(name, allArgs, context);
+  const args = allArgs.filter((arg, index) => !usedOnly.has(index));
+  const argTokens = allArgTokens.filter((token, index) => !usedOnly.has(index));
   const { bound, listItems } = boundArguments(args, argTokens, context);
   // PowerShell's -Exclude names what a copy, move or read leaves out (Copy-Item src d -Exclude .env,.git)
   const kept = bound && EXCLUDE_COMMANDS.has(name) ? withoutExcludeValues(bound) : bound;
@@ -9137,6 +9320,7 @@ function analyzeCommandWords(command, runsAsScript, context, depth, dotSources) 
   checkSleepWords(command, words, start, context);
   // $(<f), done < f
   if (start >= words.length) checkConfigSecretReads(command, '', [], words, start, context);
+  checkUvEnvFile(words, start, context);
   if (start < words.length) {
     const name = commandName(words[start]);
     // alias g=git earlier in the text: g push runs git push

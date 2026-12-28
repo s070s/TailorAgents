@@ -202,6 +202,8 @@ describeEachClient(BASH_CLIENTS, target => {
 
   const withHarness = createHarnessPool(target);
   describe('cases', { concurrency: CASE_CONCURRENCY }, () => {
+    // emptyConfig: the case depends on a /workflow setting, so the user's own workflow.json must not decide it
+    const emptyConfig = { [target.configDirEnv]: makeScratchTemp('pre-bash-empty-config') };
     // Every foreignRoots entry of this client, generated from its client.json (tests/core/pre-bash-cases.mjs).
     for (const testCase of foreignRootCases(TREE_DIR)) {
       test(`foreign root: ${testCase.name} -> ${testCase.expect}`, () => withHarness(async harness => {
@@ -243,7 +245,8 @@ describeEachClient(BASH_CLIENTS, target => {
         // the placeholders of the harness's own TEMP, the folder its hook runs with
         const command = harness.resolveCommand(testCase.command);
         const cwd = testCase.cwd === undefined ? undefined : harness.resolveCommand(testCase.cwd);
-        harness.checkResult(await harness.runHookAsync(command, { ...testCase, cwd }), testCase.expect, testCase.reason);
+        const env = testCase.emptyConfig ? emptyConfig : testCase.env;
+        harness.checkResult(await harness.runHookAsync(command, { ...testCase, cwd, env }), testCase.expect, testCase.reason);
       }));
     }
   });
@@ -530,6 +533,42 @@ describeEachClient(BASH_CLIENTS, target => {
     checkResult(plainLoop, 2, 'tail -n 20');
     assert.doesNotMatch(plainLoop.stderr, /curl/);
     checkResult(runHook('while ! curl -fs localhost:3000; do sleep 1; done'), 2, 'curl --retry 30');
+  });
+
+  // The /workflow setting secret_use turns off what starts a program or a server login with a secret file it does not show
+  test('secret_use=refuse, or a workflow.json that cannot be read, refuses every use of a secret file', () => {
+    const scratch = makeScratchTemp('pre-bash-secret-use').replace(/\\/g, '/');
+    const configDir = `${scratch}/config`;
+    const repo = `${scratch}/repo`;
+    const userFile = `${configDir}/workflow.json`;
+    const projectFile = `${repo}/.agents/project/workflow.json`;
+    fs.mkdirSync(configDir, { recursive: true });
+    fs.mkdirSync(path.dirname(projectFile), { recursive: true });
+    assert.equal(spawnSync('git', ['init', '-q'], { cwd: repo, encoding: 'utf8', timeout: 20000 }).status, 0);
+    const uses = ['node --env-file=.env app.js', 'docker compose --env-file .env up', 'uv run --env-file .env python app.py',
+      'ssh -i ~/.ssh/id_ed25519 host uptime'];
+    const check = (user, project, expected) => {
+      for (const [file, text] of [[userFile, user], [projectFile, project]]) {
+        if (text === null) fs.rmSync(file, { force: true });
+        else fs.writeFileSync(file, text);
+      }
+      for (const command of uses) {
+        const result = runHook(command, { cwd: repo, env: { [target.configDirEnv]: configDir } });
+        checkResult(result, expected, expected === 2 ? 'never read secrets from the shell' : undefined);
+      }
+    };
+    const refuse = '{ "secret_use": "refuse" }';
+    const allow = '{ "secret_use": "allow" }';
+    check(null, null, 0);
+    check(allow, allow, 0);
+    check(refuse, null, 2);
+    check(null, refuse, 2);
+    check(refuse, allow, 2);
+    check(allow, refuse, 2);
+    check('{ broken', null, 2);
+    check(null, '[]', 2);
+    check('{ "secret_use": "never" }', null, 2);
+    check('{ "docs": "never" }', null, 0);
   });
 
   // Unsetting core.hooksPath turns hooks off only while the key points at a folder that holds one (R4-SWINDIR-14)
