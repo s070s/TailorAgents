@@ -3,7 +3,6 @@
 # Clear-TokenValue, Clear-IncompleteListItem, Read-LiveConfig, Read-RepoJson, Read-SyncInventory, Read-ChosenName,
 # Get-PreviousMetaList, Get-RepoOrderedNode, ConvertTo-ExportRecord, and Invoke-ClaudeJson from the rendered shared.ps1.
 
-$PluginIdsNotPortable = '@synced$|@inline$|@skills-dir$'
 # Keys the app regenerates per PC (autoMode holds a profile naming local repos); they never leave the PC.
 $NonPortableTopLevelKeys = @('autoMode')
 # env keys install.ps1 derives from each PC's hardware and Git install.

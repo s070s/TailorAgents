@@ -250,6 +250,22 @@ test('install claude asks only for the secret env values this PC has not set, an
   }
 });
 
+test('install claude does not offer a built-in plugin of plugins.json, and the PC\'s choice about it stays', { skip: noPwsh }, () => {
+  const layout = newHome(scratchRoot, 'builtin-plugin');
+  writeJson(path.join(layout.claude, 'settings.json'), { enabledPlugins: { 'built@builtin': false } });
+  const tree = writeTree(path.join(scratchRoot, 'builtin-tree'), {
+    'settings.json': '{ "env": { "CI": "true" } }\n',
+    'plugins.json': JSON.stringify({ marketplaces: [], plugins: [{ id: 'built@builtin', scope: 'user', enabled: true }] }),
+  });
+  const result = runInstall(layout, ['-Clients', 'claude', '-Set', 'All', '-DryRun', '-TreeDir', tree, '-SkipToolkit', '-SkipApp'], { keepSteps: true });
+  assert.equal(result.status, 0, result.output);
+  assert.match(result.output, /--- plugins/);
+  assert.doesNotMatch(result.output, /built@builtin|chosen: .*\bbuilt\b/);
+  const real = installClaude(layout, ['-TreeDir', tree]);
+  assert.equal(real.status, 0, real.output);
+  assert.equal(readJson(path.join(layout.claude, 'settings.json')).enabledPlugins['built@builtin'], false);
+});
+
 test('install claude writes the PC values into settings.json env and only the chosen plugins', { skip: noPwsh }, () => {
   const layout = newHome(scratchRoot, 'pc-values');
   const result = installClaude(layout);

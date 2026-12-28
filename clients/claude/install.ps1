@@ -5,7 +5,6 @@
 # The repo's own hook handlers are recognised by their installed path: "<config dir>/hooks/cc/ (settings.json writes
 # node "<CFG>/hooks/cc/<hook>.js"), so a hooks/cc/ folder of the PC's own elsewhere is not taken for the repo's.
 $OwnHookFolder = 'hooks/cc/'
-$PluginIdsNotPortable = '@synced$|@inline$|@skills-dir$'
 # Former "ask" rules: Claude Code shows them as dialogs even in Bypass permissions mode, so hooks/cc/pre-bash.js
 # asks for these commands instead, outside Bypass only. A PC that still has them gets them removed.
 $RetiredAskCommands = @('gh pr merge *', 'git branch --delete *', 'git branch -D *', 'git branch -d *', 'git push *',
@@ -44,7 +43,7 @@ function Add-ClientInventoryItem {
     $pluginsDocument = Read-JsonFile (Join-Path $ClientFiles 'plugins.json')
     if (-not $Inventory.Contains('plugins')) { $Inventory['plugins'] = @() }
     $knownPluginIds = @($Inventory['plugins'] | ForEach-Object { $_['id'] })
-    foreach ($plugin in @($(if ($pluginsDocument) { $pluginsDocument['plugins'] }) | Where-Object { $_ -and $_['id'] -notin $knownPluginIds })) {
+    foreach ($plugin in @($(if ($pluginsDocument) { $pluginsDocument['plugins'] }) | Where-Object { $_ -and $_['id'] -notin $knownPluginIds -and $_['id'] -notmatch $PluginIdsNotPortable })) {
         $Inventory['plugins'] += , [ordered]@{ id = $plugin['id']; tier = 'optional'; why = 'not in inventory.json yet' }
     }
 }
