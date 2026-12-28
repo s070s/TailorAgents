@@ -1476,7 +1476,8 @@ describeEachClient(ALL_CLIENTS, target => {
       assert.doesNotMatch(result.stdout, /PASS|run 2/, `case ${index}`);
       assert.equal(fs.existsSync(mark), false, `case ${index} ran the command`);
     }
-    assert.equal(judged([VERDICT, '-e', 'debug>|\\(']).status, 0, 'an escaped bracket is a valid pattern');
+    // through the environment: Git Bash takes the backslash out of an argument that a Windows program hands to it
+    assert.equal(judged([VERDICT], { VERDICT_ERROR_RE: 'debug>|\\(' }).status, 0, 'an escaped bracket is a valid pattern');
   });
 
   // R4-SKGATE-04: verdict.sh does not know how many tests to expect; the skill says so and shows the option that checks it.
@@ -1529,14 +1530,16 @@ describeEachClient(ALL_CLIENTS, target => {
     const folder = makeFolder('native-path');
     fs.mkdirSync(path.join(folder, 'bin'));
     fs.writeFileSync(path.join(folder, 'bin', 'cygpath'), '#!/usr/bin/env bash\n[ "$1" = -m ] && echo "Q:/native/${2##*/}"\n', { mode: 0o755 });
-    const env = { ...process.env, TMPDIR: folder, PATH: `${path.join(folder, 'bin')}${path.delimiter}${process.env.PATH}` };
+    // The stand-in goes first inside bash: Git Bash puts its own /usr/bin before the PATH it is given.
+    const env = { ...process.env, TMPDIR: folder, STAND_IN_BIN: path.join(folder, 'bin') };
+    const runWithStandIn = (args) => run(bashPath, ['-c', 'PATH="$(cd "$STAND_IN_BIN" && pwd):$PATH" exec bash "$@"', 'bash', ...args], { env });
     const log = `${folder.replaceAll('\\', '/')}/named.log`;
     for (const [command, verdictWord] of [['true', 'PASS'], ['false', 'FAIL']]) {
-      const { stdout } = run(bashPath, [VERDICT, '-l', log, '--', command], { env });
+      const { stdout } = runWithStandIn([VERDICT, '-l', log, '--', command]);
       assert.match(stdout, new RegExp(`^VERDICT ${verdictWord} \\(.*\\) log=Q:/native/named\\.log$`, 'm'));
     }
     assert.ok(fs.existsSync(log), 'the log itself is where -l says');
-    const repeated = run(bashPath, [REPEAT_RUN, '1', '--', 'true'], { env });
+    const repeated = runWithStandIn([REPEAT_RUN, '1', '--', 'true']);
     assert.match(repeated.stdout, /^run 1\/1: VERDICT PASS .* log=Q:\/native\/repeat\.1\./m, repeated.stderr);
   });
 
