@@ -1,6 +1,6 @@
 ---
 name: clarify-form
-description: "Use when the Clarify step has more than ~3 questions: one form, recommended answers pre-selected, a note box each."
+description: "Use when Clarify has more than ~3 questions: one form, recommended answers pre-selected, a note box each."
 ---
 
 # Clarify form

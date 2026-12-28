@@ -1,6 +1,6 @@
 ---
 name: playwright-e2e
-description: "Run and write Playwright E2E tests and live-check web apps through the Playwright MCP. Use when web runtime behavior changed."
+description: "Write and run Playwright E2E tests, live-check web apps (Playwright MCP). Use when web runtime behavior changed."
 ---
 
 Input pacing (own app vs internet site) → skill automation-pacing: read it before the first browser action. Browser profiles: TEMP and TMP = <temp>/browser-profiles for every run, every browser and context closed in finally, MCP browser_close when done; never kill a browser by name.

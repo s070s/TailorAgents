@@ -1,6 +1,6 @@
 ---
 name: gate-and-ci-verdict
-description: Use before saying tests, build or CI pass; before merge/push; when CI is red or suspiciously fast, or a run hangs. Not for flakes (flake-triage).
+description: Use before saying tests, build or CI pass, before merge/push, on red or suspiciously fast CI or a hanging run. Not for flakes (flake-triage).
 ---
 
 # Gate and CI verdict

@@ -1,6 +1,6 @@
 ---
 name: debug-protocol
-description: "Root-cause a bug or failing check: reproduce, one hypothesis at a time, fix. Use on any error, failing test or unexpected output."
+description: "Root-cause a bug or failing check: reproduce, one hypothesis at a time, fix. Use on any error, failing test, unexpected output."
 ---
 
 Before running tests {{agents:debug-protocol-1}} (scoping).

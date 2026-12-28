@@ -1,6 +1,6 @@
 ---
 name: optimize-performance
-description: "Profile and speed up an app: baseline, hotspots, one measured change at a time. Use to find why an app is slow."
+description: "Profile and speed up a slow app: baseline, hotspots, one measured change at a time."
 ---
 
 Every build, test, profile and benchmark run below is a heavy job: `node {{agents:config-dir}}/scripts/heavy.mjs -- <cmd>` (it

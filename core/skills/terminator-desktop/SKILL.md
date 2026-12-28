@@ -1,6 +1,6 @@
 ---
 name: terminator-desktop
-description: "Live-check a Windows desktop app through the terminator MCP (UI Automation). Use only for a desktop app this session built or when asked."
+description: "Live-check a Windows desktop app (terminator MCP, UI Automation) this session built, or when asked."
 ---
 
 Input pacing → skill automation-pacing: read it before the first UI action.

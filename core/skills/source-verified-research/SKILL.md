@@ -1,6 +1,6 @@
 ---
 name: source-verified-research
-description: Use for research, fact-check, verify, cite sources, versions. Not for coding (tech-guides).
+description: Research, fact-check, verify, cite sources, versions. Not for coding (tech-guides).
 ---
 
 # Source-verified research

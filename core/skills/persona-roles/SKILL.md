@@ -1,6 +1,6 @@
 ---
 name: persona-roles
-description: "Use to create personas or profiles of professional roles to review, work on or suggest for an app. Not for users (persona-users)."
+description: "Create personas or profiles of professional roles to review, work on or suggest for an app. Not for users (persona-users)."
 ---
 
 # Role personas

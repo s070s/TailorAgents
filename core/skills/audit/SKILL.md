@@ -1,6 +1,6 @@
 ---
 name: audit
-description: Use to audit a project, files or changes by area and severity. Not for one bug (debug-protocol).
+description: Audit a project, files or changes by area and severity. Not for one bug (debug-protocol).
 ---
 
 # Audit

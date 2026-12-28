@@ -1,6 +1,6 @@
 ---
 name: skill-authoring
-description: "Use when creating or reworking an agent skill: layout, trigger-first description, scripts, evals, budget."
+description: "Create or rework an agent skill: layout, trigger-first description, scripts, evals, budget."
 ---
 
 # Skill authoring

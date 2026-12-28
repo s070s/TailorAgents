@@ -1,6 +1,6 @@
 ---
 name: windows-dev-env
-description: Use when Node/npm/Next.js misbehaves on Windows - slow tests and builds (antivirus), worktree node_modules, undeletable folders, headless Chrome.
+description: "Use when Node/npm/Next.js misbehaves on Windows: slow tests or builds (antivirus), worktree node_modules, undeletable folders, headless Chrome."
 ---
 
 # Windows dev environment

@@ -1,6 +1,6 @@
 ---
 name: tailor-cv
-description: "Use to tailor a CV/resume to a job posting: requirement-to-evidence map, CV as .docx + .pdf, cover letter, interview prep."
+description: "Tailor a CV/resume to a job posting: requirement-to-evidence map, CV as .docx + .pdf, cover letter, interview prep."
 ---
 
 # Tailor a CV to one job posting

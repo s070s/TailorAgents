@@ -1,6 +1,6 @@
 ---
 name: stop-stale-processes
-description: "Use when asked to stop leftover processes of any session by exact PID and report them. Not for a session's own wrap-up (session-closeout)."
+description: "Stop leftover processes of any session by exact PID and report them, when asked. Not for a session's own wrap-up (session-closeout)."
 ---
 
 # Stop stale processes

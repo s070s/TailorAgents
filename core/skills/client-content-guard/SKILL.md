@@ -1,6 +1,6 @@
 ---
 name: client-content-guard
-description: Use to change what a paying client's live site says or shows (texts, photos, settings, fonts) or test its form. Not for deploys (visual-safe-deploy).
+description: Change what a client's live site says or shows (texts, photos, settings, fonts) or test its form. Not for deploys (visual-safe-deploy).
 ---
 
 # Client content guard

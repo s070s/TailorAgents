@@ -1,6 +1,6 @@
 ---
 name: prompt-builder
-description: Use to write, improve or shorten a prompt or brief for any LLM or agent.
+description: Write, improve or shorten a prompt or brief for any LLM or agent.
 ---
 
 # Prompt builder

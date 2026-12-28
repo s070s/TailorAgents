@@ -1,6 +1,6 @@
 ---
 name: gated-ship
-description: Use to land finished work on a remote branch (merge, push, ship it) or if CI failed on a known flake. Not for live site deploys (visual-safe-deploy).
+description: Land finished work on a remote branch (merge, push, ship it), or past a known CI flake. Not for live site deploys (visual-safe-deploy).
 ---
 
 # Gated ship

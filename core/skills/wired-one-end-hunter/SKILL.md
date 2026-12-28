@@ -1,6 +1,6 @@
 ---
 name: wired-one-end-hunter
-description: "Use when a feature is done and green but nothing happens in real use: unlistened signals, never-read config keys, unreachable classes. Not for lint."
+description: "Use when a finished feature does nothing in real use: unlistened signals, unread config keys, unreachable classes. Not for lint."
 ---
 
 # Wired-one-end hunter

@@ -1,6 +1,6 @@
 ---
 name: session-closeout
-description: Use when a session or milestone ends (wrap up, leave notes true), or when the session start names a pending cleanup. Not for program-ledger.
+description: Use when a session or milestone ends (wrap up, leave notes true) or session start names a pending cleanup. Not for program-ledger.
 ---
 
 # Session closeout

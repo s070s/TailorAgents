@@ -1,6 +1,6 @@
 ---
 name: estimate-deadline
-description: "Build, track and report a time estimate from measured step durations. Use when a deadline is requested or deadline=ask."
+description: "Build, track and report a time estimate from measured steps. Use when a deadline is requested or deadline=ask."
 ---
 
 With `deadline=ask` on the `workflow:` line, each new task starts by asking the user for its target completion time; then build and track the estimate below.

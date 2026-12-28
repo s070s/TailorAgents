@@ -1,6 +1,6 @@
 ---
 name: git-history-ops
-description: Use to split staged changes, collapse branches, trial-merge or merge repos.
+description: Split staged changes, collapse branches, trial-merge or merge repos.
 ---
 
 # Git history ops

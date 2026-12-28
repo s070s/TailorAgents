@@ -1,6 +1,6 @@
 ---
 name: project-docs
-description: Use to plan a project's docs set from a description. Not for specs (project-spec).
+description: Plan a project's docs set from a description. Not for specs (project-spec).
 ---
 
 # Project docs

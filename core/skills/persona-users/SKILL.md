@@ -1,6 +1,6 @@
 ---
 name: persona-users
-description: "Use to create personas or profiles of an app's end users, e.g. to test or review it. Not for professional roles (persona-roles)."
+description: "Create personas or profiles of an app's end users, e.g. to test or review it. Not for professional roles (persona-roles)."
 ---
 
 # User personas

@@ -1,6 +1,6 @@
 ---
 name: fresh-pc-setup
-description: "Install or repair the Windows toolkit: winget packages, mise runtimes, PSScriptAnalyzer, profiles, git config. Use when a Toolkit tool is missing."
+description: "Install or repair the Windows toolkit (winget, mise, PSScriptAnalyzer, profiles, git config), or when a Toolkit tool is missing."
 ---
 
 Run from a normal terminal (setup.ps1 refuses to run inside a packaged desktop app such as the Claude desktop app): `pwsh -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "{{agents:fresh-pc-setup-1}}/scripts/setup.ps1"`; `-DryRun` first (it lists winget and mise tools without a check of what is already installed); always the essentials; no `-Only` = plus the optional items this PC chose (`pc-profile.json`; none recorded → essentials only); `-Only <group or id,…>` = plus those groups or tools and the runtimes they need (groups, ids, tiers in `inventory.json`, e.g. `-Only chrome` for Lighthouse, `-Only dotnet` for C#, `-Only cargo-deny`; plugins and MCP servers come with `install.ps1`, never from here). Every step skips what is already there. `kind: reference` items are printed on one "by hand" line (ids; the reasons are in `inventory.json`, or run with `-Verbose`), never installed. Interactive sign-ins (`gh auth login`) → "Steps only I can do".
