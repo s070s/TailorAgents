@@ -86,32 +86,39 @@ function Get-SelectedId($Items, [string[]]$ChosenOptional) {
 }
 
 # Writes selection.json; names this run's inventory does not know (another client's plugins or groups) are kept, and
-# the clients of this run join "migrated" (their pc-profile.json selection is taken in and never read again).
+# the clients of this run join "migrated" (their pc-profile.json selection is taken in and never read again). The file is
+# read again first: another run may have written it while this one asked its questions.
 function Save-Selection($PreviousSelection, [string[]]$Clients) {
     $knownNames = Get-KnownInventoryName $Inventory
-    # a group with members left out (group:-item) counts as its group
-    $keptNames = @(if ($PreviousSelection) { @($PreviousSelection['chosen']) | Where-Object { ($_ -split ':-')[0] -notin $knownNames } })
-    $previousMigrated = @(if ($PreviousSelection) { $PreviousSelection['migrated'] })
-    $migrated = @($previousMigrated + $Clients | Where-Object { $_ } | Select-Object -Unique)
-    $document = [ordered]@{ chosen = @(@($Selection.chosen) + $keptNames | Select-Object -Unique); optional = @($Selection.optional); migrated = $migrated; runtimeVersion = $Selection.runtimeVersion }
     Write-Output '--- selection.json'
-    Install-GeneratedFile -Path $SelectionPath -Text (($document | ConvertTo-Json -Depth 5) + "`n") -Label $SelectionPath
+    Invoke-WithStateLock {
+        $current = if ($DryRun) { $null } else { Read-OwnJsonFile $SelectionPath }
+        $records = @(@($PreviousSelection, $current) | Where-Object { $_ -is [System.Collections.IDictionary] })
+        # a group with members left out (group:-item) counts as its group
+        $keptNames = @($records | ForEach-Object { Get-SelectionName $_ } | Where-Object { ($_ -split ':-')[0] -notin $knownNames })
+        $migrated = @(@($records | ForEach-Object { $_['migrated'] }) + $Clients | Where-Object { $_ } | Select-Object -Unique)
+        $document = [ordered]@{ chosen = @(@($Selection.chosen) + $keptNames | Select-Object -Unique); optional = @($Selection.optional); migrated = $migrated; runtimeVersion = $Selection.runtimeVersion }
+        Install-GeneratedFile -Path $SelectionPath -Text (($document | ConvertTo-Json -Depth 5) + "`n") -Label $SelectionPath
+    }
 }
 
 # Writes clients.json: each installed client's folders (config dir, install roots, temp folder, owned paths), so every
 # client's guards know the others wherever they live; clients of earlier runs are kept, a broken file is started anew.
 function Save-ClientFolder([string[]]$Clients) {
-    $known = [ordered]@{}
-    try {
-        $previous = Read-JsonFile $ClientsFilePath
-        if ($previous -and $previous['clients'] -is [System.Collections.IDictionary]) { $known = $previous['clients'] }
-    }
-    catch { Write-Output "note: $ClientsFilePath could not be read ($($_.Exception.Message)); it is written anew" }
-    foreach ($client in $Clients) { Select-Client $client; $known[$client] = Get-ClientFolder $client $ClientManifest $ConfigDir }
-    $sorted = [ordered]@{}
-    foreach ($name in @($known.Keys | Sort-Object)) { $sorted[$name] = $known[$name] }
     Write-Output '--- clients.json'
-    Install-GeneratedFile -Path $ClientsFilePath -Text (([ordered]@{ clients = $sorted } | ConvertTo-Json -Depth 5) + "`n") -Label $ClientsFilePath
+    Invoke-WithStateLock {
+        $known = [ordered]@{}
+        $clientsText = Read-TextFile $ClientsFilePath
+        try {
+            $previous = ConvertFrom-JsonText $clientsText
+            if ($previous -and $previous['clients'] -is [System.Collections.IDictionary]) { $known = $previous['clients'] }
+        }
+        catch { Write-Output "note: $ClientsFilePath could not be read ($($_.Exception.Message)); it is written anew" }
+        foreach ($client in $Clients) { Select-Client $client; $known[$client] = Get-ClientFolder $client $ClientManifest $ConfigDir }
+        $sorted = [ordered]@{}
+        foreach ($name in @($known.Keys | Sort-Object)) { $sorted[$name] = $known[$name] }
+        Install-GeneratedFile -Path $ClientsFilePath -Text (([ordered]@{ clients = $sorted } | ConvertTo-Json -Depth 5) + "`n") -Label $ClientsFilePath
+    }
 }
 
 # Records the repo's client files (the top level of clients/<client>/files, which holds the files sync.ps1 rebuilds) as

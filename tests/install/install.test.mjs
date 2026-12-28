@@ -586,6 +586,18 @@ test('install writes clients.json with each client\'s folders, keeps the clients
   assert.deepEqual(Object.keys(readJson(clientsFileOf(layout)).clients), ['claude']);
 });
 
+test('selection.json keeps the names and clients another run recorded while this one asked its questions', { skip: noPwsh }, () => {
+  const layout = newHome(scratchRoot, 'selection-reread');
+  writeJson(layout.selection, { chosen: ['name-of-the-other-run'], optional: [], migrated: ['codex'], runtimeVersion: 'Lts' });
+  const result = runInstallFunctions(layout, [
+    "$DryRun = $false; function Get-KnownInventoryName($Inventory) { return @('just') }; $Inventory = @{}",
+    `$SelectionPath = ${quotePwsh(layout.selection)}`, "$Selection = [ordered]@{ chosen = @('just'); optional = @('just'); runtimeVersion = 'Latest' }",
+    "Save-Selection -PreviousSelection ([ordered]@{ chosen = @('name-read-before'); migrated = @('claude') }) -Clients @('claude')",
+  ]);
+  assert.equal(result.status, 0, result.output);
+  assert.deepEqual(readJson(layout.selection), { chosen: ['just', 'name-read-before', 'name-of-the-other-run'], optional: ['just'], migrated: ['claude', 'codex'], runtimeVersion: 'Latest' });
+});
+
 test('a client installed at a custom path is refused by the other client\'s installed guards, and its text names that path', { skip: noPwsh }, () => {
   const layout = newHome(scratchRoot, 'clients-guard');
   const customCodex = path.join(scratchRoot, 'clients-guard-codex-home');

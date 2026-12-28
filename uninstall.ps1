@@ -512,12 +512,14 @@ function Clear-ToolSetting([string]$Name) {
 # selection.json without the removed items, so the next install does not bring back an optional one it chose (an
 # essential tool, or one of a chosen group, comes back unless that install runs with -SkipToolkit).
 function Save-SelectionWithout([string[]]$Names) {
-    $document = Read-JsonFile $SelectionPath
-    if ($document -isnot [System.Collections.IDictionary]) { return }
-    foreach ($key in @('chosen', 'optional')) {
-        if ($document.Contains($key)) { $document[$key] = @(@($document[$key]) | Where-Object { $_ -notin $Names }) }
+    Invoke-WithStateLock {
+        $document = Read-JsonFile $SelectionPath
+        if ($document -isnot [System.Collections.IDictionary]) { return }
+        foreach ($key in @('chosen', 'optional')) {
+            if ($document.Contains($key)) { $document[$key] = @(@($document[$key]) | Where-Object { $_ -notin $Names }) }
+        }
+        Save-RewrittenFile $SelectionPath (($document | ConvertTo-Json -Depth 5) + "`n")
     }
-    Save-RewrittenFile $SelectionPath (($document | ConvertTo-Json -Depth 5) + "`n")
 }
 
 # clients.json without the clients whose set-up went; with no set-up left, it, selection.json and sync-state.json go too.
@@ -714,7 +716,7 @@ try {
         Write-NewIssue
         $anySetupLeft = @($plans | Where-Object { $_.present.Contains('setup') -and $_.client -notin $removedSetups }).Count -gt 0
         $backupsChosen = @($chosenPlans | Where-Object { 'backups' -in $_.chosen }).Count -gt 0
-        if ($removedSetups.Count -gt 0 -or $backupsChosen) { Save-SharedState @($removedSetups) $anySetupLeft $backupsChosen }
+        if ($removedSetups.Count -gt 0 -or $backupsChosen) { Invoke-WithStateLock { Save-SharedState @($removedSetups) $anySetupLeft $backupsChosen } }
         if ($anySetupLeft -and $removedTools.Count -gt 0) { Save-SelectionWithout @($removedTools) }
         Test-PcHealth $plans
     }

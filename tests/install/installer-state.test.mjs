@@ -2,11 +2,11 @@
 // selection.json), the steps it prints and the commands it writes into Claude's settings.json.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { INSTALL, REPO_DIR, SCRIPT_TIMEOUT_MS, SYNC, newHome, newScratchRoot, noPwsh, quotePwsh, readJson, removeScratchRoot, runInstall, runPwsh, scratchEnv, writeJson, writeTree } from './helpers.mjs';
+import { INSTALL, PWSH_ARGS, REPO_DIR, SCRIPT_TIMEOUT_MS, SYNC, newHome, newScratchRoot, noPwsh, quotePwsh, readJson, removeScratchRoot, runInstall, runPwsh, scratchEnv, writeJson, writeTree } from './helpers.mjs';
 
 const RULE_FILE = 'rules/tests.md';
 const RETIRED_FILE = 'skills/retired-example/SKILL.md';
@@ -156,7 +156,7 @@ test('a broken repo-files.json is reported with its path, set aside, and the run
   fs.rmSync(path.join(layout.claude, 'pc-profile.json'));
   const result = installClaude(layout);
   assert.equal(result.status, 1, result.output);
-  assert.match(result.output, new RegExp(`issue: .*repo-files\\.json is not valid JSON .* set aside as .*repo-files\\.json\\.broken-`));
+  assert.match(result.output, new RegExp(`issue: .*repo-files\\.json is not valid JSON .* set aside as .*repo-files\\.json\\.broken-.* and written anew; files the repo dropped before this run are no longer known`));
   assert.ok(fs.readdirSync(layout.claude).some(name => name.startsWith('repo-files.json.broken-')));
   assert.ok(fs.existsSync(path.join(layout.claude, 'pc-profile.json')), 'the later steps ran');
   assert.ok(Object.keys(readJson(recordPath)).length > 50, 'a valid record was written anew');
@@ -317,6 +317,71 @@ test('relative folders given to sync.ps1 and install.ps1 count from the folder o
     assert.match(refused.output, /an empty folder was given/);
   }
   assert.deepEqual(fs.readdirSync(prompt).sort(), ['live', 'tree'], 'an empty -RepoDir writes nothing into the folder of the prompt');
+});
+
+// The files all clients share in the data folder (selection.json, clients.json, sync-state.json): PowerShell text that
+// loads the common functions, and a run of it beside others.
+const stateScript = statements => ["$ErrorActionPreference = 'Stop'", 'Set-StrictMode -Version 3.0', `. ${quotePwsh(path.join(REPO_DIR, 'installer', 'common.ps1'))}`, ...statements].join('\n');
+const stateFileOf = layout => path.join(path.dirname(layout.selection), 'sync-state.json');
+
+test('two runs that record at the same time lose none of each other\'s sync-state entries', { skip: noPwsh }, async () => {
+  const layout = newHome(scratchRoot, 'state-parallel');
+  const record = name => new Promise(resolve => {
+    const child = spawn('pwsh', [...PWSH_ARGS, '-Command', stateScript([`foreach ($number in 1..20) { Save-SyncState ([ordered]@{ "C:\\repo\\${name}-$number.json" = 'text' }) }`])], { env: scratchEnv(layout), stdio: 'ignore' });
+    child.on('close', resolve);
+  });
+  assert.deepEqual(await Promise.all(['one', 'two', 'three'].map(record)), [0, 0, 0]);
+  assert.equal(Object.keys(readJson(stateFileOf(layout))).length, 60);
+});
+
+test('a run that finds the shared files taken waits, then stops with a message and writes nothing; one whose holder was ended goes on', { skip: noPwsh }, async () => {
+  const layout = newHome(scratchRoot, 'state-held');
+  writeJson(stateFileOf(layout), { other: 'AA' });
+  const save = () => runPwsh(['-Command', stateScript(['$StateLockWaitSeconds = 1', "Save-SyncState ([ordered]@{ 'C:\\repo\\x.json' = 'text' })"])], scratchEnv(layout));
+  const holder = spawn('pwsh', [...PWSH_ARGS, '-Command', stateScript(["Invoke-WithStateLock { 'held'; Start-Sleep -Seconds 600 }"])], { env: scratchEnv(layout), stdio: ['ignore', 'pipe', 'inherit'] });
+  const ended = new Promise(resolve => holder.on('close', resolve));
+  try {
+    await new Promise((resolve, reject) => {
+      holder.stdout.on('data', chunk => { if (String(chunk).includes('held')) resolve(); });
+      ended.then(() => reject(new Error('the holder ended early')));
+    });
+    const refused = save();
+    assert.notEqual(refused.status, 0, refused.output);
+    assert.match(refused.output, /another install\.ps1, uninstall\.ps1 or sync\.ps1 run/);
+    assert.deepEqual(readJson(stateFileOf(layout)), { other: 'AA' });
+  } finally {
+    holder.kill();
+    await ended;
+  }
+  const saved = save();
+  assert.equal(saved.status, 0, saved.output);
+  assert.equal(Object.keys(readJson(stateFileOf(layout))).length, 2);
+});
+
+test('a sync-state.json another program holds open is not written over; a broken one is, with a warning', { skip: noPwsh }, () => {
+  const layout = newHome(scratchRoot, 'state-unreadable');
+  const statePath = stateFileOf(layout);
+  writeJson(statePath, { other: 'AA' });
+  const save = "Save-SyncState ([ordered]@{ 'C:\\repo\\x.json' = 'text' })";
+  const busy = runPwsh(['-Command', stateScript([
+    '$FileReadWaitMilliseconds = 10', `$held = [IO.File]::Open(${quotePwsh(statePath)}, 'Open', 'ReadWrite', 'None')`,
+    `try { ${save}; 'saved' } catch { "refused: $($_.Exception.Message)" }`,
+    '"read: $((Read-SyncState 3> $null).Count)"',
+    // the installer's own records are no broken JSON either: nothing is set aside
+    '$Issues = [System.Collections.Generic.List[string]]::new(); $DryRun = $false; $Timestamp = "test"',
+    `try { Read-OwnJsonFile ${quotePwsh(statePath)} } catch { "own record refused, issues=$($Issues.Count)" }`, '$held.Dispose()',
+  ])], scratchEnv(layout));
+  assert.equal(busy.status, 0, busy.output);
+  assert.match(busy.output, /^refused: .*sync-state\.json could not be read and was left as it is/m);
+  assert.match(busy.output, /^read: 0\r?$/m);
+  assert.match(busy.output, /^own record refused, issues=0\r?$/m);
+  assert.deepEqual(readJson(statePath), { other: 'AA' });
+
+  fs.writeFileSync(statePath, '{"a": "AB');
+  const broken = runPwsh(['-Command', stateScript([save])], scratchEnv(layout));
+  assert.equal(broken.status, 0, broken.output);
+  assert.match(broken.output, /WARNING: .*sync-state\.json holds no valid JSON record and is written anew/);
+  assert.equal(Object.keys(readJson(statePath)).length, 1);
 });
 
 // RR-INST-04: a hard-linked config is written in place, so the link to the other copy stays.

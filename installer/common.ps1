@@ -54,6 +54,10 @@ $FormerSelectionFolderName = 'OptimizeAgentsForPc'
 $ClientsFileName = 'clients.json'
 # Next to selection.json: the SHA-256 of each repo client file as this PC last installed or synced it (sync.ps1).
 $SyncStateFileName = 'sync-state.json'
+# How long a run waits while another one changes the shared files of that folder (Invoke-WithStateLock).
+$StateLockWaitSeconds = 60
+$FileReadTries = 5
+$FileReadWaitMilliseconds = 200
 
 if (-not ('TailorAgents.NativeMethod' -as [type])) {
     Add-Type -Namespace TailorAgents -Name NativeMethod -MemberDefinition @'
@@ -156,13 +160,29 @@ function Read-JsonFile([string]$Path) {
     return ConvertFrom-JsonText (Get-Content -LiteralPath $Path -Raw)
 }
 
+# The text of a file, '' when there is none. One that another program holds for a moment (antivirus, backup) is tried
+# again; the last error goes out with the path, so an unreadable file is never taken for an empty or a broken one.
+function Read-TextFile([string]$Path) {
+    for ($try = 1; ; $try++) {
+        if (-not (Test-Path -LiteralPath $Path)) { return '' }
+        try { return "$(Get-Content -LiteralPath $Path -Raw -ErrorAction Stop)" }
+        catch [IO.IOException] {
+            if ($try -ge $FileReadTries) { throw "$Path could not be read and was left as it is ($($_.Exception.Message))" }
+            Start-Sleep -Milliseconds $FileReadWaitMilliseconds
+        }
+    }
+}
+
 # Read-JsonFile for a file this installer wrote: one that does not parse (an interrupted write) is reported with its
-# path, set aside as <file>.broken-<timestamp> (not in a dry run) and read as absent, so the run goes on.
+# path, set aside as <file>.broken-<timestamp> (not in a dry run) and read as absent, so the run goes on. One that
+# cannot be read stops the step instead (Read-TextFile): its records are still good.
 function Read-OwnJsonFile([string]$Path) {
-    try { return Read-JsonFile $Path }
+    $text = Read-TextFile $Path
+    try { return ConvertFrom-JsonText $text }
     catch {
         $brokenPath = "$Path.broken-$Timestamp"
-        $Issues.Add("$Path is not valid JSON ($($_.Exception.Message)); it $(if ($DryRun) { 'would be' } else { 'was' }) set aside as $brokenPath and written anew")
+        $lostText = if ((Split-Path -Leaf $Path) -eq $OwnManifestName) { '; files the repo dropped before this run are no longer known, so a leftover one stays until you delete it' } else { '' }
+        $Issues.Add("$Path is not valid JSON ($($_.Exception.Message)); it $(if ($DryRun) { 'would be' } else { 'was' }) set aside as $brokenPath and written anew$lostText")
         if (-not $DryRun) { Move-Item -LiteralPath $Path -Destination $brokenPath -Force }
         return $null
     }
@@ -346,30 +366,66 @@ function Get-TextHash([string]$Text) {
     return [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes))
 }
 
-# The recorded hashes by key; empty when there is no record or it cannot be read (sync then falls back to file times).
-function Read-SyncState {
-    $document = try { Read-JsonFile (Get-SyncStatePath) } catch { $null }
-    if ($document -isnot [System.Collections.IDictionary]) { return [ordered]@{} }
-    return $document
+# Runs one read-change-write of the files all clients share in %LOCALAPPDATA%\TailorAgents (selection.json, clients.json,
+# sync-state.json) while no other install, uninstall or sync run is in one, so two runs do not lose each other's entries.
+# Held for that step only: a second client's install does not wait for the first one's downloads. The name comes from the
+# data folder, so the scratch homes of the tests do not wait for each other.
+function Invoke-WithStateLock([scriptblock]$StateChange) {
+    $stateFolder = Get-FullPath (Join-Path $env:LOCALAPPDATA $SelectionFolderName)
+    $stateMutex = [Threading.Mutex]::new($false, "Local\TailorAgents-state-$((Get-TextHash $stateFolder.ToLowerInvariant()).Substring(0, 16))")
+    $stateLockHeld = $false
+    try {
+        try { $stateLockHeld = $stateMutex.WaitOne([TimeSpan]::FromSeconds($StateLockWaitSeconds)) }
+        # its owner ended without giving it back: it is this run's now
+        catch [Threading.AbandonedMutexException] { $stateLockHeld = $true }
+        if (-not $stateLockHeld) { throw "another install.ps1, uninstall.ps1 or sync.ps1 run has been changing the files in $stateFolder for $StateLockWaitSeconds s; run this again once it has ended" }
+        & $StateChange
+    }
+    finally {
+        if ($stateLockHeld) { $stateMutex.ReleaseMutex() }
+        $stateMutex.Dispose()
+    }
+}
+
+# The recorded hashes by key; empty when there is no record. One that does not parse, or that cannot be read, is empty
+# with a warning (sync then falls back to file times); with -ForUpdate an unreadable one throws, because the write after
+# it would drop the records of every other file.
+function Read-SyncState([switch]$ForUpdate) {
+    $statePath = Get-SyncStatePath
+    try { $text = Read-TextFile $statePath }
+    catch {
+        if ($ForUpdate) { throw }
+        Write-Warning "$($_.Exception.Message); without its records file times decide which side changed"
+        return [ordered]@{}
+    }
+    if (-not $text.Trim()) { return [ordered]@{} }
+    $document = try { ConvertFrom-JsonText $text } catch { $null }
+    if ($document -is [System.Collections.IDictionary]) { return $document }
+    Write-Warning "$statePath holds no valid JSON record$(if ($ForUpdate) { ' and is written anew' }): for the files it named, file times decide which side changed until their client is installed or synced again"
+    return [ordered]@{}
 }
 
 # Records repo files as this PC now has them ($Texts: path -> text); other files' records stay.
 function Save-SyncState([System.Collections.IDictionary]$Texts) {
-    $state = Read-SyncState
-    foreach ($path in @($Texts.Keys)) { $state[(Get-SyncStateKey $path)] = Get-TextHash $Texts[$path] }
-    Write-Utf8LfFile (Get-SyncStatePath) (($state | ConvertTo-Json -Depth 3) + "`n")
+    $hashes = [ordered]@{}
+    foreach ($path in @($Texts.Keys)) { $hashes[(Get-SyncStateKey $path)] = Get-TextHash $Texts[$path] }
+    Invoke-WithStateLock {
+        $state = Read-SyncState -ForUpdate
+        foreach ($key in @($hashes.Keys)) { $state[$key] = $hashes[$key] }
+        Write-Utf8LfFile (Get-SyncStatePath) (($state | ConvertTo-Json -Depth 3) + "`n")
+    }
 }
 
 # Drops repo files' records; a missing record file is left missing.
 function Clear-SyncState([string[]]$Paths) {
-    if (-not (Test-Path -LiteralPath (Get-SyncStatePath))) { return }
-    $state = Read-SyncState
-    $removed = 0
-    foreach ($path in $Paths) {
-        $key = Get-SyncStateKey $path
-        if ($state.Contains($key)) { $state.Remove($key); $removed++ }
+    $keys = @($Paths | ForEach-Object { Get-SyncStateKey $_ })
+    Invoke-WithStateLock {
+        if (-not (Test-Path -LiteralPath (Get-SyncStatePath))) { return }
+        $state = Read-SyncState -ForUpdate
+        $recordedKeys = @($keys | Where-Object { $state.Contains($_) })
+        foreach ($key in $recordedKeys) { $state.Remove($key) }
+        if ($recordedKeys.Count -gt 0) { Write-Utf8LfFile (Get-SyncStatePath) (($state | ConvertTo-Json -Depth 3) + "`n") }
     }
-    if ($removed -gt 0) { Write-Utf8LfFile (Get-SyncStatePath) (($state | ConvertTo-Json -Depth 3) + "`n") }
 }
 
 # A client.json ownedPaths entry (~/<path>, <temp>/<path>, $NAME[/<path>]) as an absolute path; '' for an unset variable.
