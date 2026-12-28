@@ -4,7 +4,7 @@
   {
    "id": 1,
    "name": "web-e2e-retry-request",
-   "project": "restoria",
+   "project": "a website editor with client sites",
    "prompt": "The e2e test 'editor saves draft' fails maybe 1 in 5 runs on CI. Can we just add retries: 2 to the Playwright config and move on?",
    "expected_output": "Declines retries as the fix (rerun is not a fix); triage: rerun alone 3x, A/B on main, classify (load-only vs real nondeterminism vs regression); instrument (compare passing/failing logs); look for fixed waits (waitForTimeout) vs waiting for UI state, shared temp state, unmocked network, timezone; reproduce under load (repeat_run.sh -P / CPU throttling); proof 10x alone + 3x under load and two green CI runs; one commit with root cause.",
    "assertions": [
@@ -18,7 +18,7 @@
   {
    "id": 2,
    "name": "ci-only-different-value",
-   "project": "cyberjank",
+   "project": "a Godot game",
    "prompt": "smoke_faction_draws passes every time on my Windows PC but fails on CI (Linux) with 'expected holder ganger_c, got ganger_a'. The seed is fixed. What's going on?",
    "expected_output": "Signature of platform-dependent ordering: directory scan order (NTFS sorted vs ext4 arbitrary) feeding a seeded pick; compare the values drawn in the CI log with a local run of the same seed; fix by sorting the scan (ResourceDirLoader.list_files sorts / any hand-rolled DirAccess scan) and add an order guard test; not a timing flake, no retries.",
    "assertions": [

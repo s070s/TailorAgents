@@ -47,7 +47,6 @@
     "  - { action: webfetch, resource: \"*\", effect: deny }",
     "  - { action: websearch, resource: \"*\", effect: deny }"
   ],
-  "skills-index-1": " (a convention of this setup: OpenCode has no memory of its own)",
   "automation-pacing-1": "I drive it myself, with my own sign-ins)",
   "code-health-1": "{{agents:skills-dir}}/code-health",
   "debug-protocol-1": "load the rules-tests skill",
@@ -120,7 +119,6 @@
   "worktree-item-pipeline-2": "= implementer, review and integrate = reviewer tier",
   "worktree-item-pipeline-3": "(no workflow script) | Claude Code's Workflow tool has no OpenCode counterpart: the coordinator starts one implementer, one reviewer and one integrator per item with the `subagent` tool, using the briefs above",
   "worktree-item-pipeline-4": "Relaunch not-approved items with one more fix round in the same worktree (the same implementer when its context is needed, else a fresh one), or integrate-only with a fresh integrator on the same branch; an integrator that says it was \"forced before the test run finished\" was interrupted: relaunch it the same way.",
-  "worktree-item-pipeline-cyberjank-1": "Run the items with the subagent tool per the SKILL.md briefs.",
   "worktree-item-pipeline-recovery-1": "A helper's worktree is stale or `locked",
   "worktree-item-pipeline-recovery-2": "",
   "worktree-item-pipeline-recovery-3": "start the same item again",

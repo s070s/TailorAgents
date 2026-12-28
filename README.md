@@ -137,13 +137,14 @@ Full step-by-step guide: [docs/MANUAL.md](docs/MANUAL.md) (install, every option
 | `uninstall.ps1` | Removes what was installed, part by part. |
 | `sync.ps1` | Copies a client's live settings back into the repo. |
 | `AGENTS.md` | Rules for agents working in this repo; `CLAUDE.md` is one line that loads it. |
+| `LICENSE` | MIT licence of this repo's own code. Copied files of others keep theirs: [THIRD-PARTY-NOTICES.md](docs/THIRD-PARTY-NOTICES.md). |
 | `core/` | Shared source. |
 | `clients/` | Source for each client. |
 | `installer/` | Helper code for the install, uninstall and sync scripts. |
 | `tools/` | Build and check scripts. |
 | `tests/` | Test suite, the only check (there is no CI). |
 | `docs/` | Manual and reference facts. |
-| `.agents/project/` | This repo's own task records and design notes. |
+| `.agents/project/` | This repo's design notes. |
 
 ### `core/`: shared source
 
@@ -260,11 +261,7 @@ Some skills also have `scripts/`, `references/`, `evals/` (test prompts with the
 
 | Path | What it holds |
 |---|---|
-| `TASKS.md`, `tasks/` | Task list and one file per task. |
 | `DESIGN.md` | Design notes. |
-| `config.json` | Project settings. |
-| `memory/` | Index for project notes. |
-| `archive/handoffs/` | Records of the two older repos merged into this one. |
 
 ## Verified
 

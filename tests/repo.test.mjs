@@ -31,6 +31,14 @@ const REMOVAL_REFUSED_CLIENTS = ['copilot', 'codex'];
 // or the C--Users-<name> project slug) may only carry one of these made-up account names, or no name (<user>, $env:...).
 const WRITTEN_HOME = /(?<![a-z0-9])[a-z](?::[\\/]+|--|(?<=\/[a-z])\/)users(?:[\\/]+|-)([a-z0-9_][^\\/\s"'`|),;:-]*)/gi;
 const NEUTRAL_ACCOUNTS = ['me', 'x', 'test', 'longse~1', 'runner~1'];
+// Names of private projects, clients, people and places, one per line (# starts a comment); kept outside the tracked files.
+const PRIVATE_NAMES_FILE = 'info/private-names';
+
+function trackedFiles() {
+  const listing = spawnSync('git', ['-C', REPO_DIR, 'ls-files', '-z'], { encoding: 'utf8', timeout: CHECK_TIMEOUT_MS });
+  assert.equal(listing.status, 0, `git ls-files failed: ${listing.stderr}`);
+  return listing.stdout.split('\0').filter(name => name !== '' && fs.existsSync(path.join(REPO_DIR, name)));
+}
 
 test('every JSON file in the repo root parses', () => {
   for (const name of fs.readdirSync(REPO_DIR).filter(entry => entry.endsWith('.json'))) {
@@ -42,12 +50,35 @@ test('no tracked file outside tests/ writes out the home folder of a real accoun
   const accountsIn = text => [...text.matchAll(WRITTEN_HOME)].map(match => match[1].toLowerCase());
   assert.deepEqual(accountsIn('C:\\Users\\jo C:\\\\Users\\\\jo c:/users/jo /c/Users/jo C--Users-jo-Desktop <C:/Users/<user>> /api/users/1'),
     ['jo', 'jo', 'jo', 'jo', 'jo'], 'every way to write the folder is read');
-  const listing = spawnSync('git', ['-C', REPO_DIR, 'ls-files', '-z'], { encoding: 'utf8', timeout: CHECK_TIMEOUT_MS });
-  assert.equal(listing.status, 0, `git ls-files failed: ${listing.stderr}`);
-  const files = listing.stdout.split('\0').filter(name => name !== '' && !name.startsWith('tests/') && fs.existsSync(path.join(REPO_DIR, name)));
+  const files = trackedFiles().filter(name => !name.startsWith('tests/'));
   assert.ok(files.length > 0);
   const found = files.filter(name => accountsIn(fs.readFileSync(path.join(REPO_DIR, name), 'utf8')).some(account => !NEUTRAL_ACCOUNTS.includes(account)));
   assert.deepEqual(found, [], 'write C:\\Users\\me instead');
+});
+
+test('skills ship only invented example adapters, and no skill or client file names the GitHub owner or a CPU model', () => {
+  const files = trackedFiles();
+  const adapters = files.filter(name => /^core\/skills\/[^/]+\/adapters\//.test(name));
+  assert.deepEqual(adapters.filter(name => !/\/adapters\/example-[a-z-]+\.md$/.test(name)), [], 'project facts go into the project profile of that project');
+  const shipped = files.filter(name => /^(core|clients)\//.test(name));
+  const personal = /github\.com\/s070s|\bs070s\/|\bi[3579]-\d{4,5}[A-Z]*\b|\bRyzen \d/;
+  assert.deepEqual(shipped.filter(name => personal.test(fs.readFileSync(path.join(REPO_DIR, name), 'utf8'))), []);
+});
+
+test('no tracked file holds a name of the private-names list of this clone', t => {
+  const gitDir = spawnSync('git', ['-C', REPO_DIR, 'rev-parse', '--path-format=absolute', '--git-common-dir'], { encoding: 'utf8', timeout: CHECK_TIMEOUT_MS });
+  assert.equal(gitDir.status, 0, gitDir.stderr);
+  const listFile = path.join(gitDir.stdout.trim(), PRIVATE_NAMES_FILE);
+  if (!fs.existsSync(listFile)) return t.skip(`no ${PRIVATE_NAMES_FILE} in the git folder of this clone`);
+  const names = readLines(listFile).map(line => line.trim().toLowerCase()).filter(line => line !== '' && !line.startsWith('#'));
+  assert.ok(names.length > 0, 'the list holds a name');
+  const found = [];
+  for (const name of trackedFiles()) {
+    const text = `${name}\n${fs.readFileSync(path.join(REPO_DIR, name), 'utf8')}`.toLowerCase();
+    // the position in the list, not the name: test logs get shared
+    names.forEach((privateName, index) => { if (text.includes(privateName)) found.push(`${name}: name ${index + 1} of the list`); });
+  }
+  assert.deepEqual(found, []);
 });
 
 function relativeLinks(filePath) {

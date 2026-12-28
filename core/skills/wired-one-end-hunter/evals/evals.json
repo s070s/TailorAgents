@@ -4,7 +4,7 @@
   {
    "id": 1,
    "name": "green-but-nothing-happens",
-   "project": "cyberjank",
+   "project": "a Godot game",
    "prompt": "Armor set bonuses are implemented and smoke_armor_sets is green, but playtesters say wearing a full set does nothing. Find out why and fix it.",
    "expected_output": "Suspects one-ended wiring: checks whether the test calls the consumer directly; greps for a non-test caller of the set-bonus apply path and whether the equip producer feeds it; checks every exported field of the set resource has a behaviour-changing reader; writes a red test from the real producer (equip in a booted zone) to the real consumer (player stats); A/B proves teeth; may use pair_scan.py.",
    "assertions": [
@@ -18,8 +18,8 @@
   {
    "id": 2,
    "name": "web-cms-toggle",
-   "project": "restoria",
-   "prompt": "Add a 'showOpeningHours' toggle to the Restoria editor so clients can hide the opening-hours block, and make sure it actually works on the published site.",
+   "project": "a website editor with client sites",
+   "prompt": "Add a 'showOpeningHours' toggle to the site editor so clients can hide the opening-hours block, and make sure it actually works on the published site.",
    "expected_output": "Wires both ends: editor writes the field into content, the template reads it and changes the rendered output; test runs the real build on a fixture content.json with the field false/true and asserts on the emitted HTML in out/ (not on the component in isolation); checks docs/env tables; extends existing build audits rather than duplicating.",
    "assertions": [
     "Treats editor write and site read as two ends to verify",

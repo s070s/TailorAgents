@@ -48,8 +48,6 @@ scripts/workflow.mjs
 skills/SKILLS-INDEX.md
 skills/ast-grep/SKILL.md
 skills/audit/SKILL.md
-skills/audit/adapters/cyberjank.md
-skills/audit/adapters/restoria.md
 skills/audit/evals/evals.json
 skills/audit/references/areas.md
 skills/audit/references/briefs.md
@@ -68,8 +66,7 @@ skills/estimate-deadline/SKILL.md
 skills/find-and-search/SKILL.md
 skills/finish-checklist/SKILL.md
 skills/flake-triage/SKILL.md
-skills/flake-triage/adapters/cyberjank.md
-skills/flake-triage/adapters/restoria.md
+skills/flake-triage/adapters/example-web-app.md
 skills/flake-triage/evals/evals.json
 skills/flake-triage/scripts/repeat_run.sh
 skills/fresh-pc-setup/SKILL.md
@@ -78,8 +75,7 @@ skills/fresh-pc-setup/scripts/inventory.ps1
 skills/fresh-pc-setup/scripts/setup.ps1
 skills/fresh-pc-setup/scripts/shared.ps1
 skills/gate-and-ci-verdict/SKILL.md
-skills/gate-and-ci-verdict/adapters/cyberjank.md
-skills/gate-and-ci-verdict/adapters/restoria.md
+skills/gate-and-ci-verdict/adapters/example-web-app.md
 skills/gate-and-ci-verdict/evals/evals.json
 skills/gate-and-ci-verdict/reference.md
 skills/gate-and-ci-verdict/scripts/ci_watch.sh
@@ -95,8 +91,6 @@ skills/git-history-ops/evals/evals.json
 skills/git-history-ops/scripts/split-staged.mjs
 skills/jq-yq/SKILL.md
 skills/licensed-asset-sourcing/SKILL.md
-skills/licensed-asset-sourcing/adapters/cyberjank.md
-skills/licensed-asset-sourcing/adapters/restoria.md
 skills/licensed-asset-sourcing/evals/evals.json
 skills/licensed-asset-sourcing/references/recipes.md
 skills/licensed-asset-sourcing/scripts/gdrive_tree.py
@@ -126,11 +120,7 @@ skills/persona-users/evals/evals.json
 skills/persona-users/references/use-with-skills.md
 skills/persona-users/scripts/persona-check.mjs
 skills/playwright-e2e/SKILL.md
-skills/playwright-e2e/adapters/cyberjank.md
 skills/program-ledger/SKILL.md
-skills/program-ledger/adapters/cyberjank.md
-skills/program-ledger/adapters/mixcraft10mcp.md
-skills/program-ledger/adapters/restoria.md
 skills/program-ledger/assets/ledger-template.md
 skills/program-ledger/assets/plan-skeleton.md
 skills/program-ledger/evals/evals.json
@@ -231,8 +221,6 @@ skills/tech-guides/software/typescript-javascript.md
 skills/terminator-desktop/SKILL.md
 skills/test-coverage/SKILL.md
 skills/usage-pacing-and-stable-stop/SKILL.md
-skills/usage-pacing-and-stable-stop/adapters/cyberjank.md
-skills/usage-pacing-and-stable-stop/adapters/restoria.md
 skills/usage-pacing-and-stable-stop/evals/evals.json
 skills/usage-pacing-and-stable-stop/scripts/stop_math.py
 skills/visual-safe-deploy/SKILL.md
@@ -255,8 +243,6 @@ skills/web-quality-audit/scripts/fonts-drawn.mjs
 skills/web-quality-audit/scripts/heading-outline.mjs
 skills/web-quality-audit/scripts/preview-css.mjs
 skills/windows-agent-traps/SKILL.md
-skills/windows-agent-traps/adapters/cyberjank.md
-skills/windows-agent-traps/adapters/restoria.md
 skills/windows-agent-traps/evals/evals.json
 skills/windows-agent-traps/scripts/safe_edit.py
 skills/windows-agent-traps/scripts/text_health.py
@@ -269,14 +255,11 @@ skills/windows-pc-diagnose/SKILL.md
 skills/windows-pc-diagnose/evals/evals.json
 skills/windows-pc-diagnose/scripts/collect.ps1
 skills/wired-one-end-hunter/SKILL.md
-skills/wired-one-end-hunter/adapters/cyberjank.md
-skills/wired-one-end-hunter/adapters/restoria.md
 skills/wired-one-end-hunter/evals/evals.json
 skills/wired-one-end-hunter/scripts/pair_scan.py
 skills/workflow/SKILL.md
 skills/worktree-item-pipeline/SKILL.md
-skills/worktree-item-pipeline/adapters/cyberjank.md
-skills/worktree-item-pipeline/adapters/restoria.md
+skills/worktree-item-pipeline/adapters/example-web-app.md
 skills/worktree-item-pipeline/evals/evals.json
 skills/worktree-item-pipeline/references/integrator-protocol.md
 skills/worktree-item-pipeline/references/recovery.md

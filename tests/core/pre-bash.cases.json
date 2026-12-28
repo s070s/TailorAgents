@@ -112,7 +112,7 @@
   { "tool": "Bash", "command": "git checkout -b feature", "expect": 0 },
   { "tool": "Bash", "command": "git checkout main", "expect": 0 },
 
-  { "tool": "PowerShell", "command": "cd C:\\Users\\GS\\Desktop\\\nSet-Content -Path repo.txt -Value x", "expect": 2, "reason": "shell writes to repo.txt" },
+  { "tool": "PowerShell", "command": "cd C:\\Users\\me\\Desktop\\\nSet-Content -Path repo.txt -Value x", "expect": 2, "reason": "shell writes to repo.txt" },
   { "tool": "PowerShell", "command": "Get-Item C:\\x\\\nStop-Process -Name node", "expect": 2, "reason": "processes are never stopped by name" },
   { "tool": "PowerShell", "command": "Get-Item C:\\x\\\ngit checkout -- .", "expect": 2, "reason": "never discard changes you did not make" },
   { "tool": "PowerShell", "command": "Get-Item C:\\x\\\ntree", "expect": 2, "reason": "tree is blocked" },

@@ -10,7 +10,7 @@ question by number, and do their own steps without guessing which button is mean
 
 ## 0. Read the project profile first
 Read the "People" and "Reports" sections of {{agents:project-profile}} (walk up from the working directory) — who
-the reader is (e.g. "Owner" = us, "Doctor" = the client), the report format, where screenshots go — and, when a
+the reader is (e.g. "Owner" = us, "Client" = the customer whose site it is), the report format, where screenshots go — and, when a
 question touches the client's site, its client rules (colours, fonts, approvals). If missing, ask once: who reads
 the report; any required section names. Propose the profile text and write it at the workspace root only after the
 user's OK. Write in the language the reader last wrote in.
@@ -38,7 +38,7 @@ stray message cannot be taken back.
    `1. Should the site's grey text be darker? a) Yes, darker grey (recommended) — easier to read, same colour family.
    b) Keep it — looks lighter, harder to read on phones.`
    Recommend what is best for the site, even when it needs someone else's OK; then say whose OK and who asks
-   ("needs the Doctor's OK — you ask him; we never contact him"). Ask only the questions the task raised.
+   ("needs the client's OK — you ask them; we never contact them"). Ask only the questions the task raised.
    If they answer with something that reframes the question, answer that reframed question directly.
    Use the {{agents:owner-report-1}} when one quick answer unblocks you; numbered text for packs or when they are away.
 4. **Human steps:** exact click path with the names exactly as shown on screen, in order, with the value to enter:
@@ -61,7 +61,7 @@ stray message cannot be taken back.
    never says "attached", "sent" or "see the pictures below" for a file that was not sent. The caption says which is
    before, which is after, and what to look at.
 {{agents:owner-report-2}}
-   real names beyond "the Doctor", and any personal data{{agents:owner-report-4}}
+   real names beyond "the client", and any personal data{{agents:owner-report-4}}
 7. **Progress updates** during long jobs: one line per milestone — done / running / next, with a realistic time
    estimate when asked. For long programs, program-ledger supplies the facts; this skill only formats them.
 8. **Before sending**, delete your own notes ("[facts to confirm…]", TODOs, guesses): the Owner reads every word as

@@ -13,4 +13,4 @@ Example (the page is served by the project's preview server):
 node {{agents:config-dir}}/scripts/heavy.mjs -- node {{agents:config-dir}}/scripts/browser-gate.mjs \
   --url "<preview url>" --ready "<js expr>" --run "<js expr>" --timeout <seconds>
 ```
-The default 60 s timeout stops a long self-test: set `--timeout` above the measured run. Project examples: `adapters/<project>.md`.
+The default 60 s timeout stops a long self-test: set `--timeout` above the measured run. A project keeps its own url and expressions in its project profile.

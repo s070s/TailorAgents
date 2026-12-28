@@ -616,9 +616,9 @@ describeEachClient(ALL_CLIENTS, target => {
     const svg = (inner) => `<svg width="40" height="40">${inner}<rect width="40" height="40"/></svg>`;
     const pages = {
       alt: `<h1><img alt="Clinic" ${picture}></h1>`, label: `<h1 aria-label="Clinic"><img alt="" ${picture}></h1>`, 'label-inside': `<h1><a href="/" aria-label="Clinic">${svg('')}</a></h1>`,
-      'labelled-by': `<h1 aria-labelledby="part-a part-b">${svg('')}</h1><p id="part-a">Clinic</p><p id="part-b">Athens</p>`, 'svg-title': `<h1>${svg('<title>Clinic</title>')}</h1>`,
+      'labelled-by': `<h1 aria-labelledby="part-a part-b">${svg('')}</h1><p id="part-a">Clinic</p><p id="part-b">Springfield</p>`, 'svg-title': `<h1>${svg('<title>Clinic</title>')}</h1>`,
       'no-alt': `<h1><img alt="" ${picture}></h1>`, 'svg-style': `<h1>${svg('<style>rect{fill:red}</style>')}</h1>`,
-      skips: `<h1><img alt="Clinic" ${picture}>Athens</h1><h3><img alt="Opening hours" ${picture}></h3>`,
+      skips: `<h1><img alt="Clinic" ${picture}>Springfield</h1><h3><img alt="Opening hours" ${picture}></h3>`,
     };
     for (const [name, body] of Object.entries(pages)) fs.writeFileSync(path.join(root, `${name}.html`), plainPage(body).replace('<!doctype html>', '<!doctype html><html lang="en">'));
     const server = await startServeStatic(root);
@@ -627,9 +627,9 @@ describeEachClient(ALL_CLIENTS, target => {
       if (noBrowserHere(result)) return t.skip('no playwright-core or Chrome here');
       assert.equal(result.status, 0, result.stdout + result.stderr);
       assert.deepEqual(result.stdout.trim().split(/\r?\n/), [
-        '/alt  ok', '   h1 Clinic', '/label  ok', '   h1 Clinic', '/label-inside  ok', '   h1 Clinic', '/labelled-by  ok', '   h1 Clinic Athens', '/svg-title  ok', '   h1 Clinic',
+        '/alt  ok', '   h1 Clinic', '/label  ok', '   h1 Clinic', '/label-inside  ok', '   h1 Clinic', '/labelled-by  ok', '   h1 Clinic Springfield', '/svg-title  ok', '   h1 Clinic',
         '/no-alt  PROBLEMS: empty h1', '   h1 ', '/svg-style  PROBLEMS: empty h1', '   h1 ',
-        '/skips  PROBLEMS: skips h1 → h3 at "Opening hours"', '   h1 Clinic Athens', '       h3 Opening hours',
+        '/skips  PROBLEMS: skips h1 → h3 at "Opening hours"', '   h1 Clinic Springfield', '       h3 Opening hours',
         'pages 8; checked 8; with heading problems 3',
       ]);
     } finally {
@@ -1222,7 +1222,7 @@ describeEachClient(ALL_CLIENTS, target => {
     if (!bashPath) return t.skip('bash is not available');
     const folder = makeFolder('node-runs');
     fs.writeFileSync(path.join(folder, 'one.test.mjs'), "import { test } from 'node:test';\ntest('one', () => {});\n");
-    const adapter = fs.readFileSync(path.join(SKILLS_DIR, 'gate-and-ci-verdict', 'adapters', 'restoria.md'), 'utf8');
+    const adapter = fs.readFileSync(path.join(SKILLS_DIR, 'gate-and-ci-verdict', 'adapters', 'example-web-app.md'), 'utf8');
     const passLine = adapter.match(/`-p '([^']+)'`/)[1]; // the pattern the adapter tells an agent to use
     // NODE_TEST_CONTEXT of this test run would make the inner node --test report to it instead of to the log
     const { NODE_TEST_CONTEXT, ...env } = process.env;
@@ -1241,14 +1241,14 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.equal(verdict(t, ['--', 'echo', '\u2139 tests 10']).status, 0, '10 is not 0');
   });
 
-  test('the error pattern of the Restoria adapters counts a failing node --test in both reporters and in both locales', (t) => {
+  test('the error pattern of the example adapters counts a failing node --test in both reporters and in both locales', (t) => {
     if (!bashPath) return t.skip('bash is not available');
     const folder = makeFolder('failing-runs');
     fs.writeFileSync(path.join(folder, 'bad.test.mjs'), "import { test } from 'node:test';\ntest('bad', () => { throw new Error('no'); });\n");
     const { NODE_TEST_CONTEXT, ...env } = process.env;
     const forward = (file) => file.replaceAll('\\', '/');
     for (const skill of ['worktree-item-pipeline', 'flake-triage']) {
-      const pattern = fs.readFileSync(path.join(SKILLS_DIR, skill, 'adapters', 'restoria.md'), 'utf8').match(/VERDICT_ERROR_RE='([^']+)'/)[1];
+      const pattern = fs.readFileSync(path.join(SKILLS_DIR, skill, 'adapters', 'example-web-app.md'), 'utf8').match(/VERDICT_ERROR_RE='([^']+)'/)[1];
       for (const locale of ['C', 'C.UTF-8']) for (const reporter of ['spec', 'tap']) {
         const outFile = path.join(folder, 'out.txt');
         const result = run(bashPath, [forward(path.join(SKILLS_DIR, 'worktree-item-pipeline', 'scripts', 'par_run.sh')), forward(folder), '1', forward(outFile), `"${forward(process.execPath)}" --test --test-reporter=${reporter} {}`, 'bad.test.mjs'], { cwd: folder, env: { ...env, TMPDIR: forward(scratchDir), LC_ALL: locale, VERDICT_ERROR_RE: pattern } });
@@ -1449,11 +1449,11 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.doesNotMatch(quick.stdout, /warning/);
   });
 
-  test("flake-triage says when -L and when -P fits, and one adapter's proof does not run copies of one suite", () => {
+  test("flake-triage says when -L and when -P fits, and the example adapter's proof does not run copies of one suite", () => {
     const read = (...parts) => fs.readFileSync(path.join(SKILLS_DIR, 'flake-triage', ...parts), 'utf8');
     assert.match(read('SKILL.md'), /`-L <K>`[^]*`-P <K>`[^.]*own state/);
-    const proof = read('adapters', 'cyberjank.md').match(/^- Proof runs:.*$/m)[0];
-    assert.match(proof, /CJ_STALL=/);
+    const proof = read('adapters', 'example-web-app.md').match(/^- Proof runs:.*$/m)[0];
+    assert.match(proof, /APP_STALL=/);
     assert.doesNotMatch(proof, /repeat_run\.sh \d+ -P/);
   });
 

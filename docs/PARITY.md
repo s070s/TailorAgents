@@ -338,6 +338,5 @@ The gap reasons are those of `file:plugins.json`: OpenCode loads only its own pl
 | `parallel-helpers-4` | text: "SendMessage, or" (message a running helper) | gap: no tool to message a running subagent recorded | text: `send_input` | gap: no tool to message a running subagent recorded |
 | `rule-powershell-2` | text: "no hook noise," | wording only: the rule is the same | wording only | wording only |
 | `session-closeout-1` | text: `.claude/launch.json` (the desktop app's preview servers) | gap: no launch file | gap: no launch file | gap: no launch file |
-| `skills-index-1` | wording only: Claude Code's memory folder is its own, nothing to add | text: OpenCode has no memory of its own | text: separate from Codex's own memories | text: separate from Copilot's own memory |
 | `tech-guides-command-line-bash-1` | text: "Claude Code" before the hook name | wording only: each client names its own hook | wording only | wording only |
 | `worktree-item-pipeline-recovery-2` | text: read the Workflow run's `journal.jsonl` first | gap: no Workflow tool, so no journal; the recovery steps after it are the same | gap: same | gap: same |

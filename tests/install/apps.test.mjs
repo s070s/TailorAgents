@@ -228,12 +228,12 @@ test('Copy-TreeFile records the source hash once, counts, and compares lengths b
 test('a path put into a bash double-quoted hook command is escaped only where bash would read it as syntax', { skip: noPwsh }, () => {
   const { status, output } = runApps('bash-quote', [
     '"1=" + (ConvertTo-BashDoubleQuoted \'C:/Users/a$b/x\')', '"2=" + (ConvertTo-BashDoubleQuoted \'C:/a`b"c\')',
-    '"3=" + (ConvertTo-BashDoubleQuoted \'C:\\Users\\GS\\bin\')', '"4=" + (ConvertTo-BashDoubleQuoted \'C:\\a\\$b\')',
+    '"3=" + (ConvertTo-BashDoubleQuoted \'C:\\Users\\me\\bin\')', '"4=" + (ConvertTo-BashDoubleQuoted \'C:\\a\\$b\')',
   ]);
   assert.equal(status, 0, output);
   assert.match(output, /^1=C:\/Users\/a\\\$b\/x$/m);
   assert.match(output, /^2=C:\/a\\`b\\"c$/m);
-  assert.match(output, /^3=C:\\Users\\GS\\bin$/m, 'a backslash before an ordinary character stays');
+  assert.match(output, /^3=C:\\Users\\me\\bin$/m, 'a backslash before an ordinary character stays');
   assert.match(output, /^4=C:\\a\\\\\\\$b$/m, 'a backslash before a dollar sign is doubled, the dollar sign escaped');
 });
 

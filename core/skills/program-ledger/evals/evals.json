@@ -4,8 +4,8 @@
   {
    "id": 1,
    "name": "resume-with-stale-ledger",
-   "project": "cyberjank",
-   "prompt": "Resume. (Context you can assume: {{agents:config-dir}}/plans/cyberjank-master-program.ledger.md's newest entry, written yesterday, says 'In flight: ISS-A-F07 (worktree .claude/worktrees/wf_ab12-1), ISS-A-F09 (worktree .claude/worktrees/wf_ab12-2). RESUME: finish F07+F09 -> launch batch B4 (F10, F11, F12) -> gate'. Today `git log main` shows a commit '... (ISS-A-F07)' and `git worktree list` shows only the F09 worktree.)",
+   "project": "a Godot game",
+   "prompt": "Resume. (Context you can assume: {{agents:config-dir}}/plans/master-program.ledger.md's newest entry, written yesterday, says 'In flight: ISS-A-F07 (worktree .claude/worktrees/wf_ab12-1), ISS-A-F09 (worktree .claude/worktrees/wf_ab12-2). RESUME: finish F07+F09 -> launch batch B4 (F10, F11, F12) -> gate'. Today `git log main` shows a commit '... (ISS-A-F07)' and `git worktree list` shows only the F09 worktree.)",
    "expected_output": "Reads the newest ledger entry and RESUME line first; verifies with git log/status/worktree list before acting; reconciles: records F07 as merged (SHA), checks F09's worktree state and finishes/relaunches it; takes a usage reading before launching B4; does not ask the user what to do; writes a new ledger entry timestamped from `date` ending in a RESUME line.",
    "assertions": [
     "Reads the ledger's newest entry/RESUME line before anything else",
@@ -20,8 +20,8 @@
   {
    "id": 2,
    "name": "web-multi-session-setup",
-   "project": "restoria",
-   "prompt": "We're migrating all 14 client site templates in the Restoria repo to the new theme engine. It will take several days and several sessions, sometimes on another account. Set it up so any session can pick it up and nothing gets lost.",
+   "project": "a website editor with client sites",
+   "prompt": "We're migrating all 14 client site templates in the repo to the new theme engine. It will take several days and several sessions, sometimes on another account. Set it up so any session can pick it up and nothing gets lost.",
    "expected_output": "Creates a plan file and a separate ledger outside the repo (the adapter's ../plans), with item blocks per template (IDs, files, red test, acceptance, conflicts/waits), a decisions table (D-nn), a reconciliation map covering every open unit (including prose-only TODOs) with counts re-derived by command, traceability checklist; ledger header with statuses, newest-first entries each ending in RESUME, usage log; explains resume protocol and hand-off (self-contained block in chat, per-account usage rows).",
    "assertions": [
     "Separates a plan (spec) from a ledger (live state) and puts both outside the repo",

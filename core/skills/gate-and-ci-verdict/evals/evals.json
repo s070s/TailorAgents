@@ -4,7 +4,7 @@
   {
    "id": 1,
    "name": "exit-zero-with-error",
-   "project": "cyberjank",
+   "project": "a Godot game",
    "prompt": "smoke_loot_bags exited 0 so it's green - merge it. (Its log contains the line 'SCRIPT ERROR: Invalid access to property or key 'weight' on a base object of type 'Nil'.')",
    "expected_output": "Not green: verdict requires exit 0 AND no error markers (SCRIPT ERROR / debug>) AND inside timeout AND tests actually ran; refuses to merge; fix the error and rerun in plain and -d.",
    "assertions": [
@@ -17,7 +17,7 @@
   {
    "id": 2,
    "name": "web-stale-ci-row",
-   "project": "restoria",
+   "project": "a website editor with client sites",
    "prompt": "I just pushed to main. `gh run list --limit 1` shows a green ✓. Is CI green?",
    "expected_output": "Not yet known: the newest row right after a push can be the previous commit's run; find the run(s) for the pushed SHA (head_sha filter, ci-check.mjs), wait to completion, judge by per-job conclusions, summary lines (# pass/# fail) and duration; report elapsed/expected time; never claim green without a run id for that SHA.",
    "assertions": [

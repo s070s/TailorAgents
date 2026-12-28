@@ -17,7 +17,7 @@
   },
   {
    "id": 2,
-   "prompt": "Make the doctor's footer icons brand-coloured and put it live.",
+   "prompt": "Make the client's footer icons brand-coloured and put it live.",
    "expected_output": "Compare shows differences on footer only; before/after shots sent; stops for an explicit OK before deploying; after OK deploys, waits live, verifies, re-records baseline.",
    "files": [],
    "assertions": [

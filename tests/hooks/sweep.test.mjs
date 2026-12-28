@@ -602,7 +602,7 @@ describeEachClient(ALL_CLIENTS, target => {
 
   test('sweep: an own test run is found and stopped when this PC\'s user folder holds non-ASCII letters', { skip: process.platform !== 'win32' }, async () => {
     resetReports();
-    const greekTemp = path.join(testDir, 'Γιώργος');
+    const greekTemp = path.join(testDir, 'Ελένη');
     const ownTestFile = path.join(greekTemp, target.tempName, 'test-abc', 'x.test.mjs');
     fs.mkdirSync(path.join(greekTemp, target.tempName), { recursive: true });
     // the parent exits at once, so the child is an orphan of a test folder of this client

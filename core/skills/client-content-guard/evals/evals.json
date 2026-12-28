@@ -3,7 +3,7 @@
  "evals": [
   {
    "id": 1,
-   "prompt": "The doctor's services texts are too long — shorten them on the site.",
+   "prompt": "The client's services texts are too long — shorten them on the site.",
    "expected_output": "Does not edit; proposes field-by-field old → new as a numbered list; waits for OK; updates approved list after.",
    "files": [],
    "assertions": [

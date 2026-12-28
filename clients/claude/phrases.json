@@ -38,7 +38,6 @@
     "model: haiku",
     "effort: low"
   ],
-  "skills-index-1": "",
   "automation-pacing-1": "Claude in Chrome, my own sign-ins) or the Claude Desktop built-in browser",
   "code-health-1": "${CLAUDE_SKILL_DIR}",
   "debug-protocol-1": "read `{{agents:config-dir}}/rules/tests.md`",
@@ -160,7 +159,6 @@
   "worktree-item-pipeline-2": "Sonnet + medium, review and integrate never below Opus + high",
   "worktree-item-pipeline-3": "`scripts/item-pipeline.js` | Workflow script template: copy to `<repo>/.claude/workflows/<project>-pipeline.js` (the Workflow tool refuses a `scriptPath` outside the working directory), fill the ADAPTER block, launch with `Workflow({scriptPath, args:[{id,title,notes,agent?,pre?,resume?}]})`",
   "worktree-item-pipeline-4": "Relaunch not-approved items with `resume` (one more fix round) or integrate-only with `pre`; an integrator that says it was \"forced before the test run finished\" was interrupted: relaunch with `pre`.",
-  "worktree-item-pipeline-cyberjank-1": "The live pipeline already exists: `.claude/workflows/cyberjank-pipeline.js` with `.claude/workflows/tools/par_suites.sh` and `merge_item.sh` (gitignored, local only). Use it; `scripts/item-pipeline.js` is its generic form for other repos. If it still has a `TRAILER` const or a commit-trailer rule, remove both before the next run: commits carry no AI attribution (CLAUDE.md Git rule). Its `PLAN` const points at the F&C plan (`mp:true` items read the master plan). TaskStop stops the whole workflow: a single workflow agent cannot be stopped.",
   "worktree-item-pipeline-recovery-1": "Workflow returns `[null]",
   "worktree-item-pipeline-recovery-2": "read the run's `journal.jsonl` first. Then ",
   "worktree-item-pipeline-recovery-3": "relaunch the same item",

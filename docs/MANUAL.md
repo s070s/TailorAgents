@@ -29,7 +29,7 @@ Contents:
   git config --global user.email "you@example.com"
   ```
   To keep your address private, use the noreply address GitHub shows under Settings > Emails.
-- **Get the repo** (it is private, so sign in first):
+- **Get the repo** (`gh` needs a sign-in, also for a public repo):
   ```powershell
   gh auth login
   gh auth setup-git
