@@ -173,7 +173,7 @@ test('the time limit stops the PDF reflow helpers started since its Word only wh
     'function Start-Process { param($FilePath, $ArgumentList, $WindowStyle, [switch] $PassThru) $ArgumentList[-1] }',
     'function Start-Sleep { }',
     'function Get-Process { param($Name, $Id, $ErrorAction) $script:running | Where-Object { if ($Id) { $_.Id -eq $Id } else { $_.Name -eq $Name } } }',
-    'function Stop-Process { param([Parameter(ValueFromPipelineByPropertyName)] $Id, [switch] $Force) process { $script:stopped += $Id } }',
+    'function Stop-Process { param([Parameter(ValueFromPipelineByPropertyName)] $Id, [switch] $Force) process { $script:stopped += $Id; $script:running = @($script:running | Where-Object Id -ne $Id) } }',
     'function New-StandIn($Name, $Id, $Ticks) { [pscustomobject]@{ Name = $Name; Id = $Id; StartTime = [datetime]::new($Ticks) } }',
     "$word = New-StandIn 'WINWORD' 11 500",
     '$command = Register-WordTimeLimit $word 1',

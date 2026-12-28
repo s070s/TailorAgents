@@ -26,6 +26,7 @@ $PSNativeCommandUseErrorActionPreference = $true
 $WORD_FORMAT_DOCX = 16          # wdFormatDocumentDefault
 $WORD_EXPORT_PDF = 17           # wdExportFormatPDF
 $WORD_CLOSE_WITHOUT_SAVING = 0  # wdDoNotSaveChanges
+$CLEANUP_WAIT_MS = 15000        # what the time limit's own process gets to stop Word and its PDF helpers
 $LIBREOFFICE_PROFILE = Join-Path $env:TEMP '{{agents:temp-name}}\tailor-cv\libreoffice-profile'
 $LIBREOFFICE_CANDIDATES = @(
     'C:\Program Files\LibreOffice\program\soffice.com',
@@ -51,18 +52,49 @@ function Get-NewWordProcess([int[]] $IdsBefore) {
 # a child of Word, and it stays running after Word is stopped, so the helpers started since Word started go too, but
 # only when no other Word is running: nothing says which Word a helper works for, and one may be opening a PDF of the
 # user or of a second conversion. The helper left then stays until it is ended by hand or the user signs out.
+# A Word stopped early may have asked for its helper just before, so the look for helpers goes on for 3 seconds.
 function Register-WordTimeLimit([Diagnostics.Process] $WordProcess, [int] $Seconds) {
     $command = "Start-Sleep -Seconds $Seconds; " +
     "`$word = Get-Process -Id $($WordProcess.Id) -ErrorAction SilentlyContinue; " +
     "if (`$word -and `$word.StartTime.Ticks -eq $($WordProcess.StartTime.Ticks)) { " +
     "Stop-Process -Id $($WordProcess.Id) -Force; " +
-    "if (-not (Get-Process WINWORD -ErrorAction SilentlyContinue | Where-Object { `$_.Id -ne $($WordProcess.Id) })) { " +
-    "Get-Process PDFREFLOW -ErrorAction SilentlyContinue | Where-Object { `$_.StartTime.Ticks -ge $($WordProcess.StartTime.Ticks) } | Stop-Process -Force } }"
+    "foreach (`$try in 1..6) { Start-Sleep -Milliseconds 500; if (-not (Get-Process WINWORD -ErrorAction SilentlyContinue | Where-Object { `$_.Id -ne $($WordProcess.Id) })) { " +
+    "Get-Process PDFREFLOW -ErrorAction SilentlyContinue | Where-Object { `$_.StartTime.Ticks -ge $($WordProcess.StartTime.Ticks) } | Stop-Process -Force } } }"
     return Start-Process pwsh -ArgumentList '-NoProfile', '-NonInteractive', '-Command', $command -WindowStyle Hidden -PassThru
+}
+
+# Presses OK on the notice "Word will now convert your PDF to an editable Word document". Word's PDFREFLOW.EXE helper
+# shows it in a dialog of its own, which DisplayAlerts does not reach, and Documents.Open waits for the answer for ever.
+# It runs in a second thread, because Open holds this one; each dialog is answered once, and only one of a helper that
+# started since $Since (this script's Word). Returns the job; the caller stops it.
+function Start-PdfNoticeAnswer([datetime] $Since) {
+    return Start-ThreadJob -ArgumentList $Since -ScriptBlock {
+        param([datetime] $Since)
+        $dialogClass = '#32770'
+        $commandMessage = 0x0111  # WM_COMMAND
+        $okButton = [IntPtr]1     # IDOK
+        Add-Type -Namespace TailorCv -Name Dialog -MemberDefinition @'
+[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string className, string title);
+[DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr window, out uint processId);
+[DllImport("user32.dll")] public static extern bool PostMessage(IntPtr window, uint message, IntPtr wParam, IntPtr lParam);
+'@
+        $answered = [Collections.Generic.HashSet[IntPtr]]::new()
+        while ($true) {
+            $helperIds = @(Get-Process PDFREFLOW -ErrorAction SilentlyContinue | Where-Object { $_.StartTime -ge $Since } | ForEach-Object Id)
+            $dialog = [IntPtr]::Zero
+            while ($helperIds.Count -gt 0 -and ($dialog = [TailorCv.Dialog]::FindWindowEx([IntPtr]::Zero, $dialog, $dialogClass, [NullString]::Value)) -ne [IntPtr]::Zero) {
+                $ownerId = [uint32]0
+                [void][TailorCv.Dialog]::GetWindowThreadProcessId($dialog, [ref]$ownerId)
+                if ($ownerId -in $helperIds -and $answered.Add($dialog)) { [void][TailorCv.Dialog]::PostMessage($dialog, $commandMessage, $okButton, [IntPtr]::Zero) }
+            }
+            Start-Sleep -Milliseconds 300
+        }
+    }
 }
 
 function Convert-WithWord([string] $Source, [string] $Target, [string] $Direction, [int] $TimeLimitSeconds) {
     $word = $null
+    $startedAt = Get-Date
     $idsBefore = @(Get-Process WINWORD -ErrorAction SilentlyContinue | ForEach-Object Id)
     try {
         $word = New-Object -ComObject Word.Application
@@ -71,6 +103,7 @@ function Convert-WithWord([string] $Source, [string] $Target, [string] $Directio
         return $false
     }
     $wordProcess = Get-NewWordProcess $idsBefore
+    $noticeAnswer = if ($Direction -eq 'pdf-to-docx') { Start-PdfNoticeAnswer $startedAt } else { $null }
     $watchdog = if ($wordProcess) { Register-WordTimeLimit $wordProcess $TimeLimitSeconds } else { $null }
     try {
         $word.Visible = $false
@@ -96,6 +129,10 @@ function Convert-WithWord([string] $Source, [string] $Target, [string] $Directio
         throw
     }
     finally {
+        if ($noticeAnswer) { Remove-Job $noticeAnswer -Force }
+        # past the time limit the watchdog is still stopping the helpers: it ends by itself
+        $isTimeUp = $wordProcess -and $wordProcess.HasExited
+        if ($watchdog -and $isTimeUp) { [void]$watchdog.WaitForExit($CLEANUP_WAIT_MS) }
         if ($watchdog -and -not $watchdog.HasExited) { Stop-Process -Id $watchdog.Id -Force }
         if (-not ($wordProcess -and $wordProcess.HasExited)) { $word.Quit($WORD_CLOSE_WITHOUT_SAVING) }
         [void][Runtime.InteropServices.Marshal]::ReleaseComObject($word)
