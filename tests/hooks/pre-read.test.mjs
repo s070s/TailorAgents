@@ -152,6 +152,9 @@ describeEachClient(ALL_CLIENTS, target => {
     ...(CLIENT.questionTools || []).map(tool => [`the question tool ${tool.name} with text naming another client's folder`, tool.name,
       { recap: `installed into ${forward(FOREIGN_CONFIG)}/AGENTS.md`, question: `keep ${forward(FOREIGN_CONFIG)}/x?` }, null, 0]),
     // an administrative share of any host (this PC's LAN address too) is taken for the local drive
+    // the name of a settings file is looked up too, on the local drive: the host that does not answer is never asked
+    ['Read of a settings file elsewhere through the c$ share of another host name', 'Read', { file_path: `\\\\192.0.2.2\\${DRIVE}$\\no-such-folder\\settings.json` }, null, 0],
+    ['Read of an 8.3 name through the c$ share of another host name', 'Read', { file_path: `\\\\192.0.2.3\\${DRIVE}$\\no-such-folder\\SETTIN~1.JSO` }, null, 0],
     ['Read through the c$ share of another host name', 'Read', { file_path: `\\\\192.0.2.1\\${DRIVE}$\\${FOREIGN_FROM_DRIVE.replace(/\//g, '\\')}\\settings.json` }, null, 2],
     // the same disk folder through the loopback administrative share (\\localhost\c$, \\127.0.0.1\c$, \\?\UNC\...)
     ['Read through the \\\\localhost\\c$ share', 'Read', { file_path: `//localhost/${DRIVE}$/${FOREIGN_FROM_DRIVE}/settings.json` }, null, 2],

@@ -628,15 +628,19 @@ function withoutStream(text) {
   return text.slice(0, colon);
 }
 
+// A path without its \\?\ or \\.\ prefix. An administrative share is taken for its drive (localShare), so it is resolved
+// on the local disk: no network call to the share's host, which may hang past the hook's timeout.
+function localDrivePath(text) {
+  return text.replace(/^[\\/]{2}\?[\\/]unc[\\/]/i, '//').replace(/^[\\/]{2}[?.][\\/]/, '')
+    .replace(/^[\\/]{2}[^\\/\s]+[\\/]([a-z])\$(?=[\\/]|$)/i, '$1:');
+}
+
 // The foreignRoots entry an absolute path lies in, else null: pre-edit-write's and pre-read's file, with a \\?\ or
 // \\.\ prefix and an NTFS stream removed and its existing part resolved.
 function foreignRootOfPath(filePath, set = FOREIGN_SET) {
   const raw = String(filePath);
   if (DEVICE_PATH.test(raw) || PIPE_CLIMB.test(raw)) return DEVICE_ENTRY;
-  // an administrative share is taken for its drive (localShare), so it is resolved on the local disk: no network call
-  // to the share's host, which may hang past the hook's timeout
-  const plain = raw.replace(/^[\\/]{2}\?[\\/]unc[\\/]/i, '//').replace(/^[\\/]{2}[?.][\\/]/, '')
-    .replace(/^[\\/]{2}[^\\/\s]+[\\/]([a-z])\$(?=[\\/]|$)/i, '$1:');
+  const plain = localDrivePath(raw);
   const stream = withoutStream(plain);
   return foreignRootOfAbsolute(path.resolve(plain), true, DOT_NAMES_HIDDEN, set)
     || (stream ? foreignRootOfAbsolute(path.resolve(stream), true, DOT_NAMES_HIDDEN, set) : null);
@@ -1001,5 +1005,5 @@ const guardRootOfPath = filePath => foreignRootOfPath(filePath, GUARD_SET);
 
 module.exports = { ALTERNATE_OPERATORS, DEFAULT_OPERATORS, GLOB_CHARACTER, MAX_BRACE_ALTERNATIVES, TOO_MANY_ALTERNATIVES, absoluteFolder, braceAlternatives, canonical, comparable, directoryOf,
   expandWord, foreignRootBelow, foreignRootIn, foreignRootOfPath, foreignRootOfWord, guardRootIn, guardRootOfPath, guardRootOfWord, guardSwitchPattern, isOwnClientPath, isSwitchFile,
-  isSwitchSettingsFile, operatorValue, parameterExpansion, isTomlSwitchFile, projectSettingsFolder, tempFolders, isWithin, mayLeadToForeign, namesSwitchFile, namesSwitchSettingsFile, numberRangeGlob,
+  isSwitchSettingsFile, operatorValue, parameterExpansion, isTomlSwitchFile, projectSettingsFolder, tempFolders, isWithin, localDrivePath, mayLeadToForeign, namesSwitchFile, namesSwitchSettingsFile, numberRangeGlob,
   numberRangeSample, ownCopyHint };

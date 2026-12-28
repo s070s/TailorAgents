@@ -114,7 +114,7 @@ function longBaseNameOf(filePath, directory) {
   if (!SHORT_NAME_PART.test(text)) return null;
   const expanded = foreign.expandWord(text.replace(TRAILING_SEPARATORS_DOTS_SPACES, '')) || text;
   try {
-    return baseNameOf(fs.realpathSync.native(path.resolve(directory || '.', expanded)));
+    return baseNameOf(fs.realpathSync.native(path.resolve(directory || '.', foreign.localDrivePath(expanded))));
   } catch {
     return null;
   }
@@ -207,11 +207,11 @@ function withoutStream(text) {
 // leaves only the text reading.
 function openedAbsolutes(filePath, directory) {
   const trimmed = String(filePath).replace(TRAILING_SEPARATORS_DOTS_SPACES, '');
-  const plain = withoutStream(trimmed).replace(TRAILING_SEPARATORS_DOTS_SPACES, '');
+  const plain = foreign.localDrivePath(withoutStream(trimmed).replace(TRAILING_SEPARATORS_DOTS_SPACES, ''));
   const base = directory ? foreign.expandWord(String(directory)) || String(directory) : '.';
   const readings = [path.resolve(base, plain)];
   const expanded = foreign.expandWord(plain);
-  if (expanded) readings.push(path.resolve(base, expanded));
+  if (expanded) readings.push(path.resolve(base, foreign.localDrivePath(expanded)));
   return readings;
 }
 
