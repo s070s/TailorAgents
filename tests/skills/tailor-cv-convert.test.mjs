@@ -162,6 +162,40 @@ test('Word past -TimeoutSeconds exits 1 with a message and leaves no Word or PDF
   assert.deepEqual(processIds('PDFREFLOW').filter(id => !reflowIdsBefore.includes(id)), [], 'a PDF reflow helper started by the script is still running');
 });
 
+// R4-SKMISC2-02: a document the user opens while a conversion runs can land in the script's Word. The script's functions
+// run here with a New-Object that opens a second document in the Word it has just started, and keeps a hold on that Word
+// (a second COM reference): the test looks at and ends this one only, never a Word of the user.
+test('a Word that holds another document after the conversion stays open and visible; one without is ended', t => {
+  const run = spawnSync('pwsh', ['-NoProfile', '-NonInteractive', '-Command', [
+    "$ErrorActionPreference = 'Stop'", 'Set-StrictMode -Version 3.0',
+    '$tree = [Management.Automation.Language.Parser]::ParseFile($env:CONVERT_SCRIPT, [ref]$null, [ref]$null)',
+    'foreach ($statement in $tree.EndBlock.Statements) {',
+    "  if ($statement.Extent.Text -like '$WORD_*' -or $statement -is [Management.Automation.Language.FunctionDefinitionAst]) { . ([scriptblock]::Create($statement.Extent.Text)) }",
+    '}',
+    'function New-Object([string] $ComObject) {',
+    '  $word = Microsoft.PowerShell.Utility\\New-Object -ComObject $ComObject',
+    "  if ($word.Visible -or $word.Documents.Count -gt 0) { [Console]::Out.WriteLine('handed back an open Word'); exit 0 }",
+    '  $script:heldWord = [Runtime.InteropServices.Marshal]::GetUniqueObjectForIUnknown([Runtime.InteropServices.Marshal]::GetIUnknownForObject($word))',
+    '  $script:alerts = $word.DisplayAlerts',
+    // with text in it: Word drops an untouched blank document when it opens a file
+    '  if ($script:addDocument) { $word.Documents.Add().Content.Text = "typed by the user" }',
+    '  return $word',
+    '}',
+    'foreach ($addDocument in $true, $false) {',
+    '  $heldWord = $null',
+    "  $isConverted = Convert-WithWord -Source $env:FIXTURE_DOCX -Target $env:FIXTURE_PDF -Direction 'docx-to-pdf' -TimeLimitSeconds 200",
+    "  if (-not $isConverted) { 'Microsoft Word is not installed'; exit 0 }",
+    "  $state = try { \"documents $($heldWord.Documents.Count), visible $($heldWord.Visible), same alerts $($heldWord.DisplayAlerts -eq $alerts)\" } catch { 'ended' }",
+    '  "other document $($addDocument): $state"',
+    "  if ($state -ne 'ended') { $heldWord.Quit(0) }",
+    '}'].join('\n')], { encoding: 'utf8', timeout: RUN_TIMEOUT_MS, env: { ...process.env, CONVERT_SCRIPT: CONVERT, FIXTURE_DOCX: docxPath, FIXTURE_PDF: path.join(testDir, 'CV-kept-word.pdf') } });
+  if (run.error?.code === 'ENOENT') return t.skip('pwsh is not installed');
+  assert.equal(run.status, 0, run.stderr);
+  if (/not installed|handed back/.test(run.stdout)) return t.skip(run.stdout.trim());
+  assert.match(run.stdout, /^other document True: documents 1, visible True, same alerts True\s*$/m);
+  assert.match(run.stdout, /^other document False: ended\s*$/m);
+});
+
 // The time limit's own command, run with stand-ins for the process commands: Word 11 is the script's, helpers 21 and 22
 // started before and after it.
 test('the time limit stops the PDF reflow helpers started since its Word only when no other Word is running', t => {

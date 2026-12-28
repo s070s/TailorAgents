@@ -39,7 +39,9 @@ function Exit-WithMessage([string] $Message, [int] $Code) {
 }
 
 # The Word process that New-Object just started: the one WINWORD that was not running before. $null when there is not
-# exactly one (COM may hand back a Word that was already open), so a Word the user opened is never stopped.
+# exactly one (COM may hand back a Word that was already open), so a Word the user opened is never stopped. Windows can also
+# open a document of the user in the Word this script started: Close-Word keeps that one, but the time limit, which runs in
+# another process and cannot see Word's documents, still stops it.
 function Get-NewWordProcess([int[]] $IdsBefore) {
     $started = @(Get-Process WINWORD -ErrorAction SilentlyContinue | Where-Object { $_.Id -notin $IdsBefore })
     if ($started.Count -ne 1) { return $null }
@@ -92,6 +94,17 @@ function Start-PdfNoticeAnswer([datetime] $Since) {
     }
 }
 
+# Ends Word, unless it is the user's: it was on the screen before this script used it, or it holds documents besides the
+# script's own, which is closed by now. That one stays, visible and with its own setting for questions such as "save?".
+function Close-Word($Word, [bool] $WasVisible, [int] $AlertsBefore) {
+    if (-not $WasVisible -and $Word.Documents.Count -eq 0) {
+        $Word.Quit($WORD_CLOSE_WITHOUT_SAVING)
+        return
+    }
+    $Word.DisplayAlerts = $AlertsBefore
+    $Word.Visible = $true
+}
+
 function Convert-WithWord([string] $Source, [string] $Target, [string] $Direction, [int] $TimeLimitSeconds) {
     $word = $null
     $startedAt = Get-Date
@@ -105,8 +118,10 @@ function Convert-WithWord([string] $Source, [string] $Target, [string] $Directio
     $wordProcess = Get-NewWordProcess $idsBefore
     $noticeAnswer = if ($Direction -eq 'pdf-to-docx') { Start-PdfNoticeAnswer $startedAt } else { $null }
     $watchdog = if ($wordProcess) { Register-WordTimeLimit $wordProcess $TimeLimitSeconds } else { $null }
+    # a Word that COM starts is hidden from the beginning; one on the screen is the user's and stays there
+    $wasVisible = [bool]$word.Visible
+    $alertsBefore = [int]$word.DisplayAlerts
     try {
-        $word.Visible = $false
         $word.DisplayAlerts = 0
         # Open(FileName, ConfirmConversions, ReadOnly, AddToRecentFiles): read-only so the source is never changed.
         $document = $word.Documents.Open($Source, $false, $true, $false)
@@ -134,7 +149,7 @@ function Convert-WithWord([string] $Source, [string] $Target, [string] $Directio
         $isTimeUp = $wordProcess -and $wordProcess.HasExited
         if ($watchdog -and $isTimeUp) { [void]$watchdog.WaitForExit($CLEANUP_WAIT_MS) }
         if ($watchdog -and -not $watchdog.HasExited) { Stop-Process -Id $watchdog.Id -Force }
-        if (-not ($wordProcess -and $wordProcess.HasExited)) { $word.Quit($WORD_CLOSE_WITHOUT_SAVING) }
+        if (-not ($wordProcess -and $wordProcess.HasExited)) { Close-Word $word $wasVisible $alertsBefore }
         [void][Runtime.InteropServices.Marshal]::ReleaseComObject($word)
     }
     return $true
