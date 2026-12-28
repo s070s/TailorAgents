@@ -6,6 +6,7 @@
       "id": "git-push",
       "commands": ["git"],
       "words": [["push"]],
+      "dryRun": true,
       "reason": "git push",
       "native": [
         { "argv": ["git", "push"], "bare": true },
@@ -35,6 +36,7 @@
       "id": "npm-publish",
       "commands": ["npm"],
       "words": [["publish"]],
+      "dryRun": true,
       "reason": "npm publish",
       "native": [
         { "argv": ["npm", "publish"], "bare": true }

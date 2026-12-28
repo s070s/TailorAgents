@@ -42,6 +42,7 @@ function isValidAskEntry(entry) {
   if (!isOptional(entry.module, isModule)) return false;
   if (!isOptional(entry.argPattern, isPattern) || !isOptional(entry.unless, isStringList)) return false;
   if (!isOptional(entry.argNotLast, flag => typeof flag === 'boolean') || !isOptional(entry.skipBefore, isStringList)) return false;
+  if (!isOptional(entry.dryRun, flag => typeof flag === 'boolean')) return false;
   return isOptional(entry.options, options => isPlainObject(options)
     && isOptional(options.exact, isStringList) && isOptional(options.withValue, isStringList)
     && isOptional(options.prefixOf, isStringList)
@@ -603,6 +604,14 @@ const READABLE_VARIABLES = new Set(['home', 'userprofile', 'temp', 'tmp', 'tmpdi
   'windir', 'os', 'random', 'seconds', 'lineno', 'ppid', 'bashpid', 'uid', 'euid', '$', '?', '!', '#', 'true', 'false',
   'null', 'pshome', 'psscriptroot', 'homedrive', 'homepath']);
 const DEFAULT_IFS = ' \t\n';
+// The words isSureDryRun reads: another spelling around --dry-run, git push's program, force, delete and value flags,
+// its short dry-run flag (alone or in a group of flags that force nothing), and a value that turns npm's flag off.
+const OTHER_DRY_RUN_WORD = /^-+(no-)?d/i;
+const GIT_PUSH_PROGRAM_FLAG = /^--(rec|ex)/;
+const GIT_PUSH_FORCE_WORD = /^(-[A-Za-z0-9]*[fd]|--(fo|mi|de|pru)|[+:])/;
+const GIT_PUSH_VALUE_FLAG = /^(-[A-Za-z0-9]*o|--(pu|rep|rec|ex)[a-z-]*)$/;
+const GIT_PUSH_SHORT_DRY_RUN = /^-[nqvu46]*n[nqvu46]*$/;
+const FALSE_WORD = /^(false|null|0)$/i;
 // A word that starts with a folder variable of the system or the shell ($HOME/src, $env:TEMP\x, "${PWD}"): env: and
 // braces, then / or \ or the word's end (isFolderPath).
 const FOLDER_VARIABLES = ['HOME', 'USERPROFILE', 'TEMP', 'TMP', 'PWD', 'PSScriptRoot', 'LOCALAPPDATA', 'APPDATA'];
@@ -4690,15 +4699,36 @@ function policyCommandName(name) {
   return name;
 }
 
+// A run of an entry marked dryRun (git push, npm publish) that sends nothing: --dry-run, or git push -n with no form
+// that forces or deletes. Only a flag that is sure to hold counts: a whole word before any --, not the value of the flag
+// before it, no other --d... or --no-d... word (--dry-run=false, --no-dry-run, --delete) that could undo it, no false
+// after npm's flag, and no word the hook cannot see (a variable, a group, xargs input), which could be any of these.
+function isSureDryRun(name, args, context) {
+  if (context.unseenArgs || args.some(arg => isComputedWord(arg, context.dialect) || hasEmbeddedExpansion(arg, context.dialect))) return false;
+  const rest = name === 'git' ? args.slice(gitSubcommandIndex(args) + 1) : args;
+  if (rest.some(arg => OTHER_DRY_RUN_WORD.test(arg) && arg !== '--dry-run')) return false;
+  // --receive-pack and --exec run a program even in a dry run
+  if (name === 'git' && rest.some(arg => GIT_PUSH_PROGRAM_FLAG.test(arg))) return false;
+  const flags = wordsInFlagPosition(rest, []).words;
+  const forces = name === 'git' && rest.some(arg => GIT_PUSH_FORCE_WORD.test(arg));
+  return flags.some((flag, index) => {
+    const isShort = name === 'git' && !forces && GIT_PUSH_SHORT_DRY_RUN.test(flag);
+    if (flag !== '--dry-run' && !isShort) return false;
+    if (name === 'git') return !GIT_PUSH_VALUE_FLAG.test(flags[index - 1] || '');
+    return !FALSE_WORD.test(rest[index + 1] || '');
+  });
+}
+
 // Commands that need your confirmation outside bypassPermissions mode (the "ask" list of policy/shell-policy.json, the
 // first matching entry of the command); null when none is needed. Without a usable list every command needs it.
-function confirmationReason(name, args) {
+function confirmationReason(name, args, context = null) {
   const askEntries = askEntriesByCommand();
   if (askEntries === null) return POLICY_UNREADABLE_REASON;
   const entries = askEntries.get(name) || askEntries.get(policyCommandName(name));
   if (!entries) return null;
   const parsed = policyWords(policyCommandName(name), args);
-  const entry = entries.find(candidate => matchesPolicyEntry(candidate, args, parsed));
+  const isExempt = candidate => candidate.dryRun && context !== null && isSureDryRun(name, args, context);
+  const entry = entries.find(candidate => matchesPolicyEntry(candidate, args, parsed) && !isExempt(candidate));
   if (!entry) return null;
   return policyReason(entry, name, parsed);
 }
@@ -5052,12 +5082,14 @@ function checkCommand(name, args, context, argTokens = [], inputUnknown = false,
   }
   directoryOptionValues(name, ownArgs).forEach(value => checkReservedName(value, context.dialect, false));
   // Remembered, not answered yet: a later block in the same command line must still win.
-  if (!context.confirmation) context.confirmation = confirmationReason(name, ownArgs);
+  // xargs adds words of its input, and a group right after the command is an argument of it
+  const asking = { dialect: context.dialect, unseenArgs: inputUnknown || context.groupAfter };
+  if (!context.confirmation) context.confirmation = confirmationReason(name, ownArgs, asking);
   // a native program gets each list item as an argument of its own: git ('push','origin') and git push,--force ask
   // as git push does
   const ownLists = bound ? bound.filter(arg => !arg.fromGroup) : [];
   if (!context.confirmation && ownLists.some(arg => arg.items)) {
-    context.confirmation = confirmationReason(name, ownLists.flatMap(arg => arg.items || [arg.value]));
+    context.confirmation = confirmationReason(name, ownLists.flatMap(arg => arg.items || [arg.value]), asking);
   }
 }
 
@@ -9079,6 +9111,7 @@ function analyzeCommandWords(command, runsAsScript, context, depth, dotSources) 
     context.fdNamesHandedOn = name === 'fd' && Boolean(context.outputHandedOn || SUBSTITUTION_OPENERS.has(command.before)
       || followNamesPipe(command, context).reachesPathUser);
     context.passesNames = isListOnlyShown(command, start, context);
+    context.groupAfter = GROUP_OPENERS.has(command.after);
     checkCommand(name, args, context, command.words.slice(start + 1), Boolean(command.xargsInputUnknown),
       words.slice(0, start));
     context.passesNames = false;
