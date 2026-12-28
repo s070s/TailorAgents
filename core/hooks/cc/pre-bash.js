@@ -603,6 +603,11 @@ const READABLE_VARIABLES = new Set(['home', 'userprofile', 'temp', 'tmp', 'tmpdi
   'windir', 'os', 'random', 'seconds', 'lineno', 'ppid', 'bashpid', 'uid', 'euid', '$', '?', '!', '#', 'true', 'false',
   'null', 'pshome', 'psscriptroot', 'homedrive', 'homepath']);
 const DEFAULT_IFS = ' \t\n';
+// A word that starts with a folder variable of the system or the shell ($HOME/src, $env:TEMP\x, "${PWD}"): env: and
+// braces, then / or \ or the word's end (isFolderPath).
+const FOLDER_VARIABLES = ['HOME', 'USERPROFILE', 'TEMP', 'TMP', 'PWD', 'PSScriptRoot', 'LOCALAPPDATA', 'APPDATA'];
+const FOLDER_NAMES = `(env:)?(${FOLDER_VARIABLES.join('|')})`;
+const FOLDER_VARIABLE_PATH = new RegExp(`^\\$(?:\\{${FOLDER_NAMES}\\}|${FOLDER_NAMES})(?=$|[\\\\/])`, 'i');
 const DEFAULT_IFS_SPLIT = /[ \t\n]+/;
 // node flags that take the next word as their value (NODE_CODE_FLAGS run code instead of a script)
 const NODE_VALUE_FLAGS = new Set(['-r', '--require', '--import', '--loader', '--experimental-loader', '--env-file', '-C',
@@ -8576,8 +8581,8 @@ function computedOptionIsHarmless(name, args) {
 // git branch "$flag" foo, git rm $opt f, rg $opt cat pat: an ask entry that matches by an option (git branch -D,
 // rg --pre) may match a computed argument the shell turns into that option, so the command asks when every other
 // condition of the entry holds. A word that starts with literal text, comes after --, or is the value of a flag
-// (rg -e "$pattern"), or a for-loop variable over globs that start with literal text (for f in src/*.js), is no
-// option. A $( ) or ( ) right after the command (`after`) is a computed argument too.
+// (rg -e "$pattern"), a for-loop variable over globs that start with literal text (for f in src/*.js), or an rg or fd
+// path that starts with a folder variable the line does not set (rg foo $env:TEMP\x), is no option. A $( ) or ( ) right after the command (`after`) is a computed argument too.
 function computedOptionReason(name, args, after, context) {
   const dialect = context.dialect;
   const askEntries = askEntriesByCommand();
@@ -8588,7 +8593,9 @@ function computedOptionReason(name, args, after, context) {
   const valueFlags = OPTION_VALUE_FLAGS.get(name) || [];
   const flagPosition = wordsInFlagPosition(parsed.options, valueFlags);
   const optionWords = flagPosition.words;
-  const mayBeOption = word => isComputedWord(word, dialect) && !isLoopOverPaths(word, context);
+  const isSearch = name === 'rg' || name === 'fd';
+  const mayBeOption = word => isComputedWord(word, dialect) && !isLoopOverPaths(word, context)
+    && !(isSearch && isFolderPath(word, context));
   const computed = optionWords.find(mayBeOption);
   const groupAfter = GROUP_OPENERS.has(after) && !flagPosition.ended;
   if (computed === undefined && !groupAfter) return null;
@@ -8624,6 +8631,33 @@ function isLoopOverPaths(word, context) {
   if (!loopVariable) return false;
   const globs = variableValue(loopVariable[1].replace(/^\{|\}$/g, ''), context, 'posix').globs;
   return Boolean(globs) && globs.every(glob => /^[^-*?[]/.test(glob));
+}
+
+// $HOME/src, $env:TEMP\x, "$PWD": a path below a folder the system or the shell names, so no option. Bash names are
+// case-sensitive and have no env:. Not when the command line may set the variable itself.
+function isFolderPath(word, context) {
+  const match = FOLDER_VARIABLE_PATH.exec(word);
+  if (!match) return false;
+  const prefix = match[1] || match[3] || '';
+  const name = match[2] || match[4];
+  if (context.dialect === 'posix') return !prefix && FOLDER_VARIABLES.includes(name) && !maySetVariable(name, name, context);
+  return context.dialect === 'powershell' && !maySetVariable(name, `ps:${`${prefix}${name}`.toLowerCase()}`, context);
+}
+
+// True when the command line may set `name` in any way: a value or a doubt the hook holds for `key`, a script it runs in
+// this shell (source, Set-Variable), or a written form that sets it (NAME=, $env:NAME, x =, the env: drive, a loop,
+// -OutVariable, SetEnvironmentVariable), anywhere in the text.
+function maySetVariable(name, key, context) {
+  if (context.unknownValues.has(context.dialect) || context.knownValues.has(key) || context.ambiguousVariables.has(key)) return true;
+  const forms = [
+    `(?<![\\w$-])${name}\\+?=`,
+    `\\$\\{?(?:\\w+:)?${name}\\}?(?:\\s*,\\s*\\$\\{?[\\w:]+\\}?)*\\s*(?:[+*/%:-]|\\?\\?)?=(?!=)`,
+    `(?<!\\$\\{?)\\benv:[\\\\/]*${name}\\b`,
+    `\\b(?:for|foreach|select)\\s*\\(?\\s*\\$?${name}\\s+in\\b`,
+    `\\s-(?:ov|outvariable|pv|pipelinevariable|ev|errorvariable|wv|warningvariable|iv|informationvariable)(?::|\\s+)\\+?["']?${name}\\b`,
+    'SetEnvironmentVariable',
+  ];
+  return new RegExp(forms.join('|'), 'i').test(context.raw);
 }
 
 // True unless no path a glob matches can match the pattern. Read only for a pattern that names one file
