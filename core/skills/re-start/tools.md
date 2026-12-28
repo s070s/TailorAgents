@@ -1,6 +1,6 @@
 # Reverse-engineering tools
 
-All free. "toolkit" = the optional inventory group `reverse-engineering` of skill `fresh-pc-setup`; install the whole group with that skill's `setup.ps1 -Only reverse-engineering` (one tool: `-Only <id>`): it adds the tools and the runtimes they need (OpenJDK 21, .NET SDK, uv) and leaves the PC's stored choice alone. Only `install.ps1` also brings the two MCP entries below, but its `-Optional` replaces the stored choice, and what the list leaves out is no longer covered (optional plugins of a left-out group are switched off). So name every group and tool chosen before (`chosen` in `%LOCALAPPDATA%\TailorAgents\selection.json`): `install.ps1 -Clients <clients> -Set Pick -Optional <groups already chosen>,reverse-engineering`. "by hand" = not installable by the toolkit: download outside the repo. Ask before installing anything. Package ids verified 2026-11-24 (`winget show`, `mise ls-remote`).
+All free. "toolkit" = the optional inventory group `reverse-engineering` of skill `fresh-pc-setup`; install the whole group with that skill's `setup.ps1 -Only reverse-engineering` (one tool: `-Only <id>`): it adds the tools and the runtimes they need (OpenJDK 21, .NET SDK, uv) and leaves the PC's stored choice alone. Only `install.ps1` also brings the two MCP entries below, but its `-Optional` replaces the stored choice, and what the list leaves out is no longer covered (optional plugins of a left-out group are switched off). So name every group and tool chosen before (`chosen` in `%LOCALAPPDATA%\TailorAgents\selection.json`): `install.ps1 -Clients <clients> -Set Pick -Optional <groups already chosen>,reverse-engineering`. "by hand" = not installable by the toolkit: download outside the repo. Ask before installing anything. Package ids verified 2026-11-24 and, for jadx, WinDbg, radare2, Cutter, UPX, innoextract and UndertaleModTool, 2026-12-28 (`winget show`, `mise ls-remote`).
 
 | Tool | Use | Runs as | Install |
 |---|---|---|---|
@@ -10,9 +10,14 @@ All free. "toolkit" = the optional inventory group `reverse-engineering` of skil
 | Ghidra | decompiler (headless export) | CLI, GUI | toolkit: pinned release zip, SHA-256 checked, unpacked to `%LOCALAPPDATA%\Programs\ghidra\ghidra_<version>_PUBLIC`; sets `GHIDRA_INSTALL_DIR` (`check_tools.py` reads it; open a new shell after the install) |
 | Rizin (`rizin`, `rz-diff`) | quick disassembly, binary diff | CLI | toolkit: `Rizin.Rizin` |
 | x64dbg | Windows debugger | GUI | toolkit: `x64dbg.x64dbg` |
+| WinDbg | Windows kernel and crash dumps | GUI | toolkit: `Microsoft.WinDbg` |
+| radare2 (`radare2`, `radiff2`) | disassembly, binary diff | CLI | toolkit: `RadareOrg.Radare2` |
+| Cutter | Rizin GUI | GUI | toolkit: `Rizin.Cutter` |
+| UPX | unpack UPX-packed files (`upx -d` on a copy) | CLI | toolkit: `UPX.UPX` |
+| innoextract | unpack Inno Setup installers without running them | CLI | toolkit: `dscharrer.innoextract` |
 | ILSpy | .NET decompiler | GUI | toolkit: `icsharpcode.ILSpy` |
 | `ilspycmd` | .NET decompiler | CLI | toolkit: `dotnet:ilspycmd` (mise; needs the .NET SDK) |
-| jadx | Java and Android decompiler | CLI, GUI | toolkit: `Skylot.jadx` |
+| jadx | Java and Android decompiler | CLI, GUI | toolkit: `jadx` (mise; brings OpenJDK) |
 | apktool | Android resources and manifest | CLI | by hand: the release is a bare `apktool.jar` (apktool.org), run `java -jar apktool.jar` |
 | WABT (`wasm2wat`, `wasm-objdump`, `wasm-decompile`) | WebAssembly to text | CLI | toolkit: `github:WebAssembly/wabt` (mise) |
 | ImHex | hex editor, format patterns | GUI | toolkit: `WerWolv.ImHex` |
@@ -29,7 +34,7 @@ All free. "toolkit" = the optional inventory group `reverse-engineering` of skil
 | Cpp2IL | Unity IL2CPP, metadata 23 to 106 (Unity 6.3 and later need it) | CLI | by hand: the pre-release `Cpp2IL-2022.1.0-pre-release.21-Windows.exe` from github.com/SamboyCoding/Cpp2IL/releases (the mise package is too old) |
 | AssetRipper | Unity assets | GUI, web UI | toolkit: `AssetRipper.AssetRipper` |
 | GDRE Tools | Godot projects | CLI, GUI | toolkit: `GDRETools.gdsdecomp` |
-| UndertaleModTool | GameMaker `data.win` | GUI, CLI | by hand: release zip from github.com/UnderminersTeam/UndertaleModTool/releases |
+| UndertaleModTool | GameMaker `data.win` | GUI, CLI | GUI toolkit: `krzys-h.UndertaleModTool`; CLI by hand: release zip from github.com/UnderminersTeam/UndertaleModTool/releases |
 | unrpa, unrpyc | Ren'Py archives (`.rpa`) and compiled scripts (`.rpyc`) | CLI | by hand: `uv run --no-project --with unrpa python -I -m unrpa ...`, unrpyc from github.com/CensoredUsername/unrpyc |
 | blutter | Flutter `libapp.so` Dart snapshot | CLI | by hand: github.com/worawit/blutter (needs a C++ build toolchain) |
 

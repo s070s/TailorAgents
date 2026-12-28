@@ -86,8 +86,8 @@ TOOLS = {
     "analyzeHeadless": ("native: Ghidra headless (scripting/batch)", "ships in Ghidra support/ ; found via GHIDRA_INSTALL_DIR or --ghidra-dir"),
     "pyghidraRun": ("native: Ghidra with CPython 3 (PyGhidra)", "ships in Ghidra 12+ ; run once to install the Python module"),
     "rizin":     ("native: CLI disasm engine (scriptable)", "toolkit group reverse-engineering (winget Rizin.Rizin) / apt install rizin"),
-    "r2":        ("native: radare2 CLI", "github.com/radareorg/radare2 (sys/install.sh)"),
-    "cutter":    ("native: rizin GUI", "download from cutter.re"),
+    "r2":        ("native: radare2 CLI", "toolkit group reverse-engineering (winget RadareOrg.Radare2) / github.com/radareorg/radare2 (sys/install.sh)", ("radare2",)),
+    "cutter":    ("native: rizin GUI", "toolkit group reverse-engineering (winget Rizin.Cutter)"),
     "objdump":   ("native: disassemble (binutils)", "apt install binutils"),
     "readelf":   ("native: ELF headers/sections", "apt install binutils"),
     "nm":        ("native: symbol table", "apt install binutils"),
@@ -99,10 +99,10 @@ TOOLS = {
     "gdb":       ("debug: Linux debugger (add GEF/pwndbg)", "apt install gdb ; then install GEF or pwndbg"),
     "lldb":      ("debug: LLVM debugger", "Xcode CLT / apt install lldb"),
     "x64dbg":    ("debug: Windows user-mode debugger", "toolkit group reverse-engineering (winget x64dbg.x64dbg)"),
-    "windbg":    ("debug: Windows kernel/crash dumps", "Windows SDK / Store"),
+    "windbg":    ("debug: Windows kernel/crash dumps", "toolkit group reverse-engineering (winget Microsoft.WinDbg)", ("WinDbgX",)),
     # android
-    "jadx":      ("android/java: DEX/JAR -> Java (CLI)", "toolkit group reverse-engineering (winget Skylot.jadx) / github.com/skylot/jadx"),
-    "jadx-gui":  ("android/java: DEX/JAR -> Java (GUI)", "toolkit group reverse-engineering (winget Skylot.jadx)"),
+    "jadx":      ("android/java: DEX/JAR -> Java (CLI)", "toolkit group reverse-engineering (setup.ps1 -Only jadx: mise jadx, brings the JDK) / github.com/skylot/jadx"),
+    "jadx-gui":  ("android/java: DEX/JAR -> Java (GUI)", "toolkit group reverse-engineering (setup.ps1 -Only jadx: mise jadx, brings the JDK)"),
     "apktool":   ("android: decode resources + smali", "apktool.org (bare jar: java -jar apktool.jar; not in the toolkit as a launcher) / brew install apktool"),
     "baksmali":  ("android: DEX -> smali", "github.com/google/smali"),
     "bundletool": ("android: AAB -> installable APKs", "github.com/google/bundletool"),
@@ -137,7 +137,7 @@ TOOLS = {
     "mitmweb":   ("network: mitmproxy web UI", "toolkit group reverse-engineering (winget mitmproxy.mitmproxy)"),
     "wireshark": ("network: packet capture/analysis", "toolkit group reverse-engineering (winget WiresharkFoundation.Wireshark)"),
     "tshark":    ("network: Wireshark CLI", "ships with Wireshark (winget WiresharkFoundation.Wireshark) / apt install tshark"),
-    "grpcurl":   ("network: call/enumerate gRPC", "github.com/fullstorydev/grpcurl"),
+    "grpcurl":   ("network: call/enumerate gRPC", "toolkit item grpcurl (setup.ps1 -Only grpcurl, skill fresh-pc-setup) / github.com/fullstorydev/grpcurl"),
     "curl":      ("network: replay requests", "preinstalled nearly everywhere"),
     # firmware
     "binwalk":   ("firmware: carve/extract (v3 = Rust)", "no Windows build (toolkit lists it by hand): WSL cargo install binwalk / apt install binwalk3"),
@@ -145,7 +145,7 @@ TOOLS = {
     "unsquashfs": ("firmware: extract SquashFS", "apt install squashfs-tools"),
     "7z":        ("firmware/archives: many formats", "toolkit group reverse-engineering (winget 7zip.7zip) / apt install p7zip-full"),
     # game tools (by hand; unrpa, unrpyc and blutter run per use, not from PATH: see re-start/tools.md)
-    "UndertaleModTool": ("game: GameMaker data.win", "by hand: github.com/UnderminersTeam/UndertaleModTool/releases (put it on PATH)", ("UndertaleModCli",)),
+    "UndertaleModTool": ("game: GameMaker data.win", "GUI: toolkit group reverse-engineering (winget krzys-h.UndertaleModTool); command line by hand: github.com/UnderminersTeam/UndertaleModTool/releases (put it on PATH)", ("UndertaleModCli",)),
     # emulation / symbolic
     "qemu-user": ("emulation: run foreign-arch binaries", "apt install qemu-user-static",
                   tuple("qemu-%s%s" % (a, sfx) for a in ("aarch64", "arm", "mips", "mipsel")
@@ -155,8 +155,8 @@ TOOLS = {
     "dosbox-x":  ("emulation: DOS / early Windows with debugger", "toolkit group reverse-engineering (winget joncampbell123.DOSBox-X)"),
     "Cpp2IL":    ("unity: IL2CPP binary -> .NET assemblies", "download the Windows pre-release exe from github.com/SamboyCoding/Cpp2IL/releases (the mise package is too old), put it on PATH as cpp2il", ("cpp2il",)),
     # packers / installers / runtimes that triage.py recommends
-    "upx":       ("triage: unpack UPX-packed files (upx -d on a copy)", "github.com/upx/upx/releases (put upx.exe on PATH) / apt install upx-ucl"),
-    "innoextract": ("triage: unpack Inno Setup installers without running them", "constexpr.org/innoextract (put innoextract.exe on PATH) / apt install innoextract"),
+    "upx":       ("triage: unpack UPX-packed files (upx -d on a copy)", "toolkit group reverse-engineering (winget UPX.UPX) / apt install upx-ucl"),
+    "innoextract": ("triage: unpack Inno Setup installers without running them", "toolkit group reverse-engineering (winget dscharrer.innoextract) / apt install innoextract"),
     "pwsh":      ("scripts: PowerShell 7", "toolkit essential (winget Microsoft.PowerShell)"),
     "uv":        ("scripts: run the bundled Python scripts", "toolkit essential (winget astral-sh.uv)"),
     # diffing

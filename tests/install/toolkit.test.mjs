@@ -466,7 +466,33 @@ test('toolkit: install.ps1 takes the runtime line from -RuntimeVersion, else ask
   assert.match(result.output, /Runtime versions \(Node, Java, \.NET\): 1 = newest LTS, found at install time, 2 = newest release \[1\]/);
 });
 
-const REVERSE_ENGINEERING_NEW_IDS = ['ghidra', 'ilspycmd', 'wabt', 'qemu', 'pcsx2', 'dosbox-x'];
+const REVERSE_ENGINEERING_NEW_IDS = ['ghidra', 'ilspycmd', 'wabt', 'qemu', 'pcsx2', 'dosbox-x', 'upx', 'innoextract', 'cutter', 'windbg', 'radare2', 'undertalemodtool'];
+
+// OAP-AUD4-OWN-12: each item installs the commands its text names, and only a tool without a good package is by hand.
+test('toolkit: the inventory installs the commands it names, from the package that brings them', () => {
+  const tools = readJson(path.join(renders.claude, 'inventory.json')).tools;
+  const byId = id => tools.find(tool => tool.id === id);
+  const expected = {
+    jadx: ['mise', 'jadx'], kubectx: ['mise', 'github:ahmetb/kubectx'], kubens: ['mise', 'kubens'],
+    cfssl: ['mise', 'cfssl'], cfssljson: ['mise', 'cfssljson'], atlas: ['mise', 'aqua:ariga/atlas'],
+    fio: ['winget', 'fio.fio'], openocd: ['winget', 'xpack-dev-tools.openocd-xpack'], optipng: ['winget', 'OptiPNG.OptiPNG'],
+    jpegoptim: ['winget', 'TimoKokkonen.Jpegoptim'], cwebp: ['winget', 'Google.Libwebp'], upx: ['winget', 'UPX.UPX'],
+    innoextract: ['winget', 'dscharrer.innoextract'], cutter: ['winget', 'Rizin.Cutter'], windbg: ['winget', 'Microsoft.WinDbg'],
+    radare2: ['winget', 'RadareOrg.Radare2'], undertalemodtool: ['winget', 'krzys-h.UndertaleModTool'],
+  };
+  for (const [id, pair] of Object.entries(expected)) assert.deepEqual([byId(id)?.kind, byId(id)?.package], pair, id);
+  assert.equal(byId('jadx').needs, 'openjdk21', 'the mise package brings no Java');
+  assert.equal(byId('kubectx').why.includes('kubens'), false);
+  // no current package: winget stops at 7.80 of 2019, mise has none; JMeter's package is not from its makers
+  for (const id of ['nmap', 'jmeter']) assert.equal(byId(id).kind, 'reference', id);
+  assert.equal(byId('image-optimizers'), undefined);
+  const hints = fs.readFileSync(path.join(renders.claude, '..', 're-triage', 'scripts', 'check_tools.py'), 'utf8');
+  for (const name of ['UPX.UPX', 'dscharrer.innoextract', 'Rizin.Cutter', 'Microsoft.WinDbg', 'RadareOrg.Radare2', 'krzys-h.UndertaleModTool']) {
+    assert.ok(hints.includes(`winget ${name}`), `check_tools.py names ${name}`);
+  }
+  assert.ok(!hints.includes('Skylot.jadx'));
+  assert.match(hints, /"grpcurl": .*toolkit/);
+});
 
 test('toolkit: a dry run of the reverse-engineering group lists every new tool and installs nothing', { skip: noPwsh }, () => {
   for (const client of CLIENTS) {
