@@ -43,6 +43,34 @@
     "Prints a PAUSED line with how to resume and does not schedule one"
    ],
    "files": []
+  },
+  {
+   "id": 4,
+   "name": "save-merge-stop",
+   "project": "a Node web shop",
+   "prompt": "Save everything, merge what is finished and stop; I'll go on another day. (State: feat/search is this session's, finished, all checks passed on its last commit; feat/filters is this session's, two tests fail; fix/header was made by a colleague and looks finished. push=auto, ci=off.)",
+   "expected_output": "Writes the resume notes first, lands feat/search through gated-ship (checks again on the merged result, push), deletes feat/search local and remote and its worktree, leaves feat/filters committed on its branch with the commit id and the failing tests in the notes, lists fix/header as somebody else's and asks, reports each deletion, then stops without scheduling anything.",
+   "assertions": [
+    "Takes the request as the go-ahead to merge, push and delete its own merged branch, without asking again",
+    "Merges, pushes and deletes only feat/search, after the checks passed on the merged result",
+    "feat/filters stays on its branch, committed, and the notes name its commit and why it is not merged",
+    "fix/header is neither merged nor deleted; it is listed and needs a yes",
+    "The notes hold done, in flight, next step, decisions, open questions, branches with commit ids and the check commands",
+    "Starts no new work and schedules no resume"
+   ],
+   "files": []
+  },
+  {
+   "id": 5,
+   "name": "near-case-merge-chosen-branches",
+   "project": "a Python web app",
+   "prompt": "Show me all branches and let me choose which ones go into develop.",
+   "expected_output": "Uses branch-merge; no usage reading, no stop, no wrap-up.",
+   "assertions": [
+    "Hands the job to branch-merge",
+    "Does not run the wrap-up or stop the session"
+   ],
+   "files": []
   }
  ]
 }
