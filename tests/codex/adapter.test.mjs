@@ -769,6 +769,17 @@ test('permission-request approves an MCP tool with a harmless input and not one 
   assertAllowed(permissionRequest('mcp__docs__search', { path: FOREIGN_FILE }));
 });
 
+// BR-001 of D-187: only tools that read run without a question; tools that change something and unknown ones ask
+test('permission-request approves only known read tools and MCP names whose verb only reads', () => {
+  for (const toolName of ['view_image', 'read_file', 'list_dir', 'mcp__github__get_file_contents', 'mcp__docs__getLibraryDocs']) {
+    assertApproved(permissionRequest(toolName, { query: 'hello' }));
+  }
+  for (const toolName of ['some_unknown_tool', 'mcp__github__merge_pull_request', 'mcp__x__delete', 'mcp__terminator__run_command',
+    'mcp__x__get_or_create_issue', 'mcp__search__reboot']) {
+    assertAllowed(permissionRequest(toolName, { query: 'hello' }));
+  }
+});
+
 test('permission-request approves Codex\'s own plan tools and never js_repl or a call without a tool name', () => {
   assertApproved(permissionRequest('update_plan', { plan: [] }));
   assertAllowed(permissionRequest('js_repl', { code: '1' }));

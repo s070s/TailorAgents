@@ -64,16 +64,18 @@ const OWN_CONFIG_DIR_ENV = 'CODEX_HOME';
 // that module cannot load).
 const RULES_FILE_NAME = 'rules/tailor-agents.rules';
 
-// The patch parser, the bare-interpreter check and the ask coverage are loaded here, not imported, so a missing or broken
+// The patch parser, the bare-interpreter check, the read-only names and the ask coverage are loaded here, not imported, so a missing or broken
 // file makes every pre-tool call fail closed (answerText refuses it) instead of crashing before any answer, which Codex
 // would read as "run the tool".
 let patch = null;
 let interpreters = null;
 let asks = null;
+let readOnly = null;
 let loadError = null;
 try {
   patch = require('./cc/patch.js');
   interpreters = require('./cc/bare-interpreter.js');
+  readOnly = require('./cc/read-only-tool.js');
   asks = await import('./codex-asks.mjs');
 } catch (error) {
   loadError = error;
@@ -656,8 +658,16 @@ function preTool(payload) {
   return null;
 }
 
+// True for a tool of the read kind that only reads: Codex's own read tools, or a name that only reads. An MCP tool
+// (mcp__server__tool) needs the read verb in its tool part, since a server may be named "search".
+function onlyReads(toolName) {
+  const name = toolName.trim();
+  if (FILE_TOOLS.has(name.toLowerCase()) || name.toLowerCase() === 'view_image') return true;
+  return readOnly.isReadOnlyName(name.split('__').pop());
+}
+
 // PermissionRequest: Codex is about to show its approval prompt. The call is approved (no prompt) only when every guard
-// is silent about it; anything else prints nothing, so Codex's prompt stays (also for an ask-first command, whose prompt
+// is silent about it and it is a shell call, an edit, a known read or text-only tool or a name that only reads; anything else prints nothing, so Codex's prompt stays (also for an ask-first command, whose prompt
 // may be exactly the one a prompt rule asks for). A refusal needs no answer here: PreToolUse refuses it.
 // The modes in which Codex lets edits run; a mode that is unknown or missing (what /plan sends is not probed) approves none.
 const EDIT_APPROVAL_MODES = new Set(['default', 'acceptEdits', 'dontAsk', 'bypassPermissions']);
@@ -682,7 +692,7 @@ function isApproved(payload, base, kind) {
     if (!approvesEdits(payload)) return false;
     return checkEdits(editPayloads(payload.tool_input, payload.cwd), base, payload.cwd, patch.patchTextOf(payload.tool_input)) === null;
   }
-  if (kind === 'read') return preRead(payload, base) === null;
+  if (kind === 'read') return onlyReads(payload.tool_name) && preRead(payload, base) === null;
   // the user's own answer to a question always stays with the user
   return kind === 'pass' && !userDecisionTools().has(payload.tool_name.trim().toLowerCase());
 }

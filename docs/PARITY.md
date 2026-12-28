@@ -39,6 +39,7 @@ A cell is `present` (the client's render holds the item), `equivalent: <what the
 | `file:hooks/cc/procscan.js` | present | present | present | present |
 | `file:hooks/cc/quick-sweep.js` | present | present | present | present |
 | `file:hooks/cc/re-artifacts.js` | present | present | present | present |
+| `file:hooks/cc/read-only-tool.js` | present | present | present | present |
 | `file:hooks/cc/secrets.js` | present | present | present | present |
 | `file:hooks/cc/session-start.js` | present | present | present | present |
 | `file:hooks/cc/shell-policy.json` | present | present | present | present |

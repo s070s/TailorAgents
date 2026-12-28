@@ -622,8 +622,23 @@ test('permission-request prints nothing for an edit the guards accept, so plan m
 test('permission-request approves what the guards are silent about: a plain command, a harmless MCP tool', () => {
   assertApproved(permissionRequest('powershell', { command: 'git status' }));
   assertApproved(permissionRequest('github-mcp-server-get_file_contents', { path: path.join(PROJECT_DIR, 'a.txt') }));
-  assertApproved(permissionRequest('some_unknown_tool', { query: 'hello' }));
   assertApproved(permissionRequest('view', { path: path.join(PROJECT_DIR, 'a.txt') }));
+});
+
+// BR-001 of D-187: only tools that read run without a question; tools that change something and unknown ones ask
+test('permission-request approves only known read and text-only tools and MCP names whose verb only reads', () => {
+  for (const toolName of ['view', 'grep', 'web_fetch', 'skill', 'report_intent', 'github-mcp-server-search_code',
+    'github-mcp-server-pull_request_read', 'github-mcp-server-get_commit', 'docs-getLibraryDocs', 'read_powershell', 'list_powershell']) {
+    assertApproved(permissionRequest(toolName, { query: 'hello' }));
+  }
+  for (const toolName of ['some_unknown_tool', 'github-mcp-server-merge_pull_request', 'mcp__x__delete', 'github-mcp-server-push_files',
+    'terminator-run_command', 'x-get_or_create_issue', 'x-mark_all_notifications_read', 'x-getAndDeleteUser', 'x-thread_spreadsheet',
+    'stop_powershell']) {
+    assertAllowed(permissionRequest(toolName, { query: 'hello' }));
+  }
+  // an input that is only a todo list lets the todo tool through, not a changing tool
+  assertApproved(permissionRequest('TodoWrite', { todos: '- one' }));
+  assertAllowed(permissionRequest('x-delete_all', { todos: '- one' }));
 });
 
 test('permission-request prints nothing for an ask-first command, a refusal, or another client\'s folder', () => {

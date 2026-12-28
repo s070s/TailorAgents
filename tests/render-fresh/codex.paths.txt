@@ -23,6 +23,7 @@ hooks/cc/proc.js
 hooks/cc/procscan.js
 hooks/cc/quick-sweep.js
 hooks/cc/re-artifacts.js
+hooks/cc/read-only-tool.js
 hooks/cc/secrets.js
 hooks/cc/session-start.js
 hooks/cc/shell-policy.json

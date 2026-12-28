@@ -17,8 +17,9 @@
 //                since Copilot cannot show a hook's question (in -p and autopilot an ask is a deny anyway).
 //   permission-request  permissionRequest (payload {hookName, sessionId, cwd, toolName, toolInput}): runs the same checks
 //                as pre-tool (no second sweep; a shell call pre-tool let through a moment ago is not checked again) and
-//                prints {"behavior":"allow"} only when the guards are silent about the call, so Copilot shows no prompt
-//                for it; any refusal, ask, failure or unreadable payload prints nothing, and so does every edit (the
+//                prints {"behavior":"allow"} only when the guards are silent about a shell call, a known read or text-only
+//                tool, or a tool whose name only reads (hooks/cc/read-only-tool.js), so Copilot shows no prompt for it;
+//                any other tool, refusal, ask, failure or unreadable payload prints nothing, and so does every edit (the
 //                payload has no mode, and whether an allow lifts plan mode's block on edits is unverified).
 //   post-tool    PostToolUse of an edit (the hooks file's matcher names the edit tools only): post-edit-write.js; its
 //                report goes back as additionalContext, and a file it could not check as a note to check it yourself.
@@ -53,14 +54,16 @@ export const CONFIG_DIR = path.dirname(HOOKS_DIR);
 const GLOBAL_RULES_FILE = 'tailor-agents.instructions.md';
 const OWN_CONFIG_DIR_ENV = 'COPILOT_HOME';
 
-// The patch parser and the bare-interpreter check the clients share, loaded here, not imported, so a missing or broken
+// The patch parser, the bare-interpreter check and the read-only names the clients share, loaded here, not imported, so a missing or broken
 // file makes every pre-tool call a deny (handleEvent throws, main refuses) instead of a crash before any answer.
 let patch = null;
 let interpreters = null;
+let readOnly = null;
 let loadError = null;
 try {
   patch = require('./cc/patch.js');
   interpreters = require('./cc/bare-interpreter.js');
+  readOnly = require('./cc/read-only-tool.js');
 } catch (error) {
   loadError = error;
 }
@@ -127,6 +130,8 @@ const READ_TOOLS = new Map([['read', 'Read'], ['view', 'Read'], ['glob', 'Glob']
 // URLs, a tool Copilot adds later) goes to pre-read.js.
 const PASS_TOOLS = new Set(['ask_user', 'askuserquestion', 'task', 'agent', 'write_agent', 'update_todo', 'web_search',
   'websearch', 'exit_plan_mode', 'task_complete', 'report_intent', 'store_memory']);
+// Tools that only read although their name says no read verb: permissionRequest approves them like READ_TOOLS.
+const OTHER_READING_TOOLS = new Set(['web_fetch', 'webfetch', 'skill']);
 export const UNREADABLE_EDIT = 'hook copilot-adapter: this edit names no file path the guard can read (no path, and no '
   + '"*** Add/Update/Delete File:" line in a patch), so it was not run. Use: name the file in path, or write the patch with '
   + 'one such header line per file';
@@ -539,8 +544,19 @@ function userDecisionTools() {
   return new Set([...questionNames, ...QUESTION_TOOLS, ...PLAN_EXIT_TOOLS]);
 }
 
-// permissionRequest: Copilot is about to show its permission prompt. The call is approved (no prompt) only when every
-// guard is silent about it; anything else prints nothing, so the prompt stays (an ask-first command is refused by
+// True for a tool that only reads or takes only text; a tool that changes something, and an unknown one, keeps its prompt.
+// A shell call is judged by its command instead (checkTool).
+function onlyReads(payload) {
+  if (toolKind(payload.tool_name) === 'shell' || isKeystrokeCall(payload.tool_name, payload.tool_input)) return true;
+  const name = payload.tool_name.toLowerCase();
+  if (PASS_TOOLS.has(name) || READ_TOOLS.has(name) || OTHER_READING_TOOLS.has(name)) return true;
+  // the todo tool under the Claude name PreToolUse sends for it
+  if (name === 'todowrite' && isTodoCall(payload.tool_input)) return true;
+  return readOnly.isReadOnlyName(payload.tool_name);
+}
+
+// permissionRequest: Copilot is about to show its permission prompt. The call is approved (no prompt) only when it only
+// reads (or is a shell call) and every guard is silent about it; anything else prints nothing, so the prompt stays (an ask-first command is refused by
 // pre-tool with the ask hint anyway). A guard that fails or runs out of time is a refusal here too, never an approval.
 // Without a readable tool name and input nothing is checked, so nothing is approved.
 function permissionRequest(payload) {
@@ -550,7 +566,7 @@ function permissionRequest(payload) {
   if (userDecisionTools().has(payload.tool_name.toLowerCase())) return null;
   // permissionRequest carries no mode: whether an allow lifts plan mode's own block on edits is unverified
   // (CLIENT-FACTS), so an edit keeps its prompt
-  if (toolKind(payload.tool_name) === 'edit') return null;
+  if (toolKind(payload.tool_name) === 'edit' || !onlyReads(payload)) return null;
   // a shell call pre-tool let through a moment ago was judged by the same guards
   if (wasAllowedByPreTool(payload)) {
     log(`permission-request: approved ${payload.tool_name} (checked by pre-tool)`);
