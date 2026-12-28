@@ -388,6 +388,8 @@ function runPluginStep(treeDir, inventoryIds, chosenIds, { enabledIds = [], disa
     '$ErrorActionPreference = "Stop"',
     `. '${path.join(REPO_DIR, 'installer', 'common.ps1')}'`,
     `. '${path.join(REPO_DIR, 'clients', 'claude', 'install.ps1')}'`,
+    // the installer loads it from fresh-pc-setup's inventory.ps1, which needs a render
+    'function Get-PluginName([string]$Id) { $Id.Split("@")[0] }',
     'function claude {}',
     'function Invoke-ClaudeJson { @() }',
     '$DryRun = $true',
