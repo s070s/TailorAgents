@@ -1,7 +1,7 @@
 'use strict';
-// Finds a shell command that starts an interpreter or remote shell bare (python, node, pwsh, ssh host), one copy for the
-// adapters of the clients whose shell tool can type later input into a running program: no guard can check that input, so
-// they refuse the start. The command is PowerShell text.
+// Finds a shell command that starts an interpreter or remote shell bare (python, node, pwsh, ssh host), for the adapter
+// of a client whose shell tool can type later input into a running program (Codex): no guard can check that input, so it
+// refuses the start. The command is PowerShell text.
 
 // Interpreters that, started bare, read their own input: what is typed into the shell later goes to them, not to
 // PowerShell (A5-05). Only a bare start is refused; any other command is no REPL start.
@@ -254,4 +254,4 @@ function hasNoRemoteCommand(program, words) {
   return rest.filter(word => !word.startsWith('-')).length <= 1;
 }
 
-module.exports = { bareInterpreterOf, hereStringClosingIndex };
+module.exports = { bareInterpreterOf };

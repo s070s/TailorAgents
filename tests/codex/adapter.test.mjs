@@ -11,6 +11,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -43,6 +44,7 @@ const RULES_PATH = path.join(TREE_DIR, 'rules', 'tailor-agents.rules');
 const adapter = await import(pathToFileURL(ADAPTER).href);
 const asks = await import(pathToFileURL(path.join(TREE_DIR, 'hooks', 'codex-asks.mjs')).href);
 const PREFIXES = asks.installedPrefixes(TREE_DIR);
+const { bareInterpreterOf } = createRequire(import.meta.url)(path.join(TREE_DIR, 'hooks', 'cc', 'bare-interpreter.js'));
 const HOOK_TIMEOUT_MS = 30000;
 const SESSION_END_LIMIT_MS = 3000;
 const FOREIGN_FILE = path.join(os.homedir(), '.claude', 'settings.json').replace(/\\/g, '/');
@@ -584,6 +586,73 @@ test('pre-tool refuses an interpreter started bare without a tty field, and lets
 test('pre-tool lets a pipe over two lines, a quoted list entry and a script with its own -i run, and refuses their bare neighbours', () => {
   for (const command of NOT_BARE_FORMS) assertAllowed(preTool('Bash', { command }));
   for (const command of STILL_BARE_FORMS) assertDenied(preTool('Bash', { command }), 'started bare goes on reading input itself');
+});
+
+test('bareInterpreterOf lets a pipe over two lines, a quoted list entry and a script with its own -i run', () => {
+  for (const command of NOT_BARE_FORMS) assert.equal(bareInterpreterOf(command), null, JSON.stringify(command));
+  for (const command of STILL_BARE_FORMS) assert.ok(bareInterpreterOf(command), JSON.stringify(command));
+});
+
+test('bareInterpreterOf finds an interpreter started bare (only interactive flags), and nothing else', () => {
+  const bare = ['python', 'python3.exe', 'py -i', 'node', 'node -i', 'pwsh', 'pwsh -NoProfile', 'pwsh -NoProfile -NoLogo -NoExit',
+    'powershell.exe -noprofile', 'cmd', 'bash', 'sh -i', 'irb', 'deno', 'bun', 'psql -q', 'sqlite3', '  node  '];
+  bare.push('C:\\Windows\\System32\\cmd.exe', '& python', 'cmd /k', 'bash -l', 'bash --login', 'pwsh -nop', 'pwsh -nol',
+    'powershell -ExecutionPolicy Bypass', 'python -i x.py', 'python -', 'python3.12', 'pwsh -NoExit -Command x');
+  // a REPL or remote shell started with other flags, a host or after another command (ADAPT-04)
+  bare.push('py -3', 'py -3.12', 'python -u', 'python -B -E', 'node --interactive', 'cmd /q', 'ipython', 'wsl', 'wsl -d Ubuntu', 'wsl ~',
+    'ssh me@host', 'ssh -p 2222 -i key.pem me@host', 'Enter-PSSession', 'Enter-PSSession -ComputerName box');
+  bare.push('ssh -F config me@host', 'ssh -4 -A me@host');
+  // range review round 2: -B and -P take a value, so the host is the only word left
+  bare.push('ssh -B eth0 host', 'ssh -P tag host', 'ssh -oStrictHostKeyChecking=no host');
+  // a later -t asks for a terminal again; -l and -o take T as their value
+  bare.push('ssh -T -t host', 'ssh -Tt host', 'ssh -l T host', 'ssh -lT host', 'ssh -o T host');
+  // python's -I is no -i: without a script it still reads its input, whatever value -X or -W got; ruby -I takes a folder
+  bare.push('python -I', 'python -I -X utf8', 'python -Xutf8', 'python -W ignore', 'py -3 -I', 'python3.12 -I', 'ruby -I lib', 'ruby -Ilib',
+    'python -I -i x.py', 'bash -i', 'lua -i x.lua', 'PWSH -I', 'pwsh -NOEXIT -Command x', 'cmd /K');
+  for (const command of bare) assert.ok(bareInterpreterOf(command), command);
+  const chained = ['Set-Location tests; python', 'Set-Location tests\npython', 'Set-Location tests\r\npython\r\n', 'python;', 'git status && node',
+    'git status || python -u', 'Set-Location tests{enter}python'.replace('{enter}', '\n'), 'echo "a;b"; ssh host'];
+  for (const command of chained) assert.ok(bareInterpreterOf(command), JSON.stringify(command));
+  const notBare = ['python x.py', 'python -c "print(1)"', 'py -m pip list', 'node server.js', 'node -e "1"', 'pwsh -Command x',
+    'pwsh -File x.ps1', 'cmd /c dir', 'bash -lc "ls"', 'bash <<< "ls"', 'Get-Content x.py | python',
+    'sqlite3 x.db', 'psql -U me db', 'Write-Output python', 'git status', 'npm test', 'py -3 x.py', 'python -u x.py', 'ssh host ls',
+    'ssh -i key.pem host uptime', 'wsl ls', 'wsl -d Ubuntu -e ls', 'ipython x.py', 'git commit -m "fix; python"', 'echo "x\npython"',
+    "Write-Output @'\npython\n'@", 'git status; npm test', 'git status && git log',
+    // RR-AD-02: ssh flags are case-sensitive and -V, -G, -Q print and exit
+    'ssh -V', 'ssh -G github.com', 'ssh -Q cipher', 'ssh -f backup-host uptime',
+    // range review round 2: -f in any flag group backgrounds ssh
+    'ssh -fN host', 'ssh -Nf host', 'ssh -f host',
+    // owner's choice 2026-11-28: -T (no terminal, a login test) runs
+    'ssh -T git@github.com', 'ssh -Tv host', 'ssh -vT -p 22 host',
+    // RR-AD-03: an apostrophe inside a here-string opens no quote, and its lines are no commands
+    "$m = @'\nfix: don't break\nnode\n'@\ngit status",
+    // -I is python's isolated mode and ruby's load path, not -i
+    'python -I x.py', 'python -I -X utf8 "x.py" a', 'python -I -Xutf8 x.py', 'python -I -c "print(1)"', 'python -I -m json.tool x.json',
+    'py -3 -I x.py', 'python3 -W ignore x.py', 'ruby -I lib x.rb', 'ruby -Ilib x.rb'];
+  for (const command of notBare) assert.equal(bareInterpreterOf(command), null, JSON.stringify(command));
+});
+
+// every command line of the rendered skills that runs a script, in a fenced block or as inline code; one that starts it
+// through uv (uv run --no-project python -I x.py) counts by the interpreter uv starts
+function skillScriptCommands() {
+  const skillsDir = path.join(TREE_DIR, 'skills');
+  return fs.readdirSync(skillsDir, { recursive: true }).filter(name => name.endsWith('.md')).flatMap(name => {
+    const text = fs.readFileSync(path.join(skillsDir, name), 'utf8');
+    const fenced = [...text.matchAll(/^[ \t]*```[^\n]*\n([\s\S]*?)^[ \t]*```/gm)].flatMap(match => match[1].split('\n'));
+    const inline = [...text.matchAll(/(?<!`)`([^`\n]+)`(?!`)/g)].map(match => match[1]);
+    return [...fenced, ...inline].map(line => line.trim().replace(/^uv run (?:--no-project )?(?:--with \S+ )*(?=python)/, ''))
+      .filter(line => /^(?:python3?|py|node|ruby|bash|sh|pwsh|powershell)\s.*\S\.(?:py|mjs|js|rb|sh|ps1)\b/.test(line));
+  });
+}
+
+test('no command of the rendered skills that runs a script counts as an interpreter started bare', () => {
+  const commands = skillScriptCommands();
+  assert.ok(commands.some(command => command.startsWith('python -I ')), 'the skills hold a python -I command');
+  assert.deepEqual(commands.filter(command => bareInterpreterOf(command)), []);
+});
+
+test('a REPL started after a here-string that holds an apostrophe is still found (RR-AD-03)', () => {
+  assert.equal(bareInterpreterOf("@'\ndon't\n'@\npython"), 'python');
 });
 
 // write_stdin text under input (not chars) was never read: git push went into a running shell unchecked.

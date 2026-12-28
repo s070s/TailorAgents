@@ -3,10 +3,9 @@
 // for each hook event, and this file hands the payload to the guard scripts in hooks/cc/ (the decision code every
 // client shares, unchanged), then turns their answer into what Copilot understands (docs/CLIENT-FACTS.md, Copilot):
 //   pre-tool     PreToolUse (Claude-shaped payload: tool_name Bash/Read/Edit/Grep/Glob, tool_input). Shell commands go
-//                to pre-bash.js (then the quick sweep's throttle, see preShell); the keys write_powershell (or any tool whose input names a
-//                shell id) types are turned into text first, and keys that edit the line, a line left without Enter
-//                and a call that starts an interpreter bare (python, node, pwsh) are refused, since what is
-//                later typed into it cannot be checked as PowerShell. Edits go to pre-edit-write.js (one payload per
+//                to pre-bash.js (then the quick sweep's throttle, see preShell); a write_* shell call, or any tool whose
+//                input names a shell id and text for it, is refused: Copilot types into no running shell any more, so no
+//                such call is expected (docs/CLIENT-FACTS.md, Copilot). Edits go to pre-edit-write.js (one payload per
 //                file; an Edit may carry a whole patch text, read by hooks/cc/patch.js, and a patch that deletes a file
 //                is refused as rm is; an edit that names no file, a shell call with input but no command and a call
 //                with no tool name are refused);
@@ -54,15 +53,13 @@ export const CONFIG_DIR = path.dirname(HOOKS_DIR);
 const GLOBAL_RULES_FILE = 'tailor-agents.instructions.md';
 const OWN_CONFIG_DIR_ENV = 'COPILOT_HOME';
 
-// The patch parser, the bare-interpreter check and the read-only names the clients share, loaded here, not imported, so a missing or broken
+// The patch parser and the read-only names the clients share, loaded here, not imported, so a missing or broken
 // file makes every pre-tool call a deny (handleEvent throws, main refuses) instead of a crash before any answer.
 let patch = null;
-let interpreters = null;
 let readOnly = null;
 let loadError = null;
 try {
   patch = require('./cc/patch.js');
-  interpreters = require('./cc/bare-interpreter.js');
   readOnly = require('./cc/read-only-tool.js');
 } catch (error) {
   loadError = error;
@@ -100,26 +97,14 @@ export const ASK_HINT = 'Copilot cannot show this hook\'s question, so the comma
   + 'cmd.exe, where pwsh comes first), then go on';
 // Copilot's tool names (PascalCase events map some of them to Claude's names); compared in lower case.
 const SHELL_TOOL = /^(write_)?(bash|powershell|pwsh|shell)$/;
-// write_powershell types its input into a running shell: {enter} is the Enter key. Keys that complete, revert or edit
-// the line or recall history (Tab, Escape, arrows, function keys, modifier chords) would make the shell run other
-// text than the hook checks, so an input with one is refused. Any other {Word} stays as text (a script block).
-// ${name} is a PowerShell variable.
+// Copilot 1.0.62 and later has no tool that types into a running shell, but write_* stays in its tool names: a write_*
+// shell call, or any tool whose input names a shell id and carries text for it, is refused.
 const KEYSTROKE_TOOL = /^write_/;
-// A keystroke call is also known by its input shape, whatever the tool's name: a running shell's id and the text typed
-// into it (CLIENT-FACTS: write_powershell {shellId, input}; the other field names are kept for a renamed tool).
+// the input shape of a typing call, whatever the tool's name (the field names beside `input` cover a renamed tool)
 const SHELL_ID_FIELDS = ['shellId', 'shell_id', 'shellID'];
 const KEY_TEXT_FIELDS = ['command', 'input', 'text', 'keys', 'chars', 'data'];
-const ENTER_KEY = /\{enter\}/gi;
-const LINE_BREAK = /\r\n|\r|\n/;
-const LINE_EDIT_KEY = /(?<!\$)\{(tab|esc|escape|backspace|bs|delete|del|insert|ins|left|right|up|down|home|end|pgup|pgdn|pageup|pagedown|f\d{1,2}|shift\+[^}]*|ctrl\+[^}]*|alt\+[^}]*)\}/i;
-export const LINE_EDIT_REFUSAL = 'hook copilot-adapter: this input uses a key that edits the line or recalls history, so the '
-  + 'command the shell runs is not the text the guards can check. Use: type the whole command as plain text';
-// Text after the last Enter is not run yet: the next call's text would join it into a line no call showed whole.
-export const PARTIAL_LINE_REFUSAL = 'hook copilot-adapter: this input ends with text that is not run yet (no {enter} after '
-  + 'it), so the line the shell finally runs would join it with the next input, which the guards never see whole. '
-  + 'Use: end the input with {enter}, one whole command per line';
-export const UNREADABLE_KEYS_REFUSAL = 'hook copilot-adapter: this input to a running shell is not plain text, so the guards '
-  + 'cannot check it. Use: send the command as plain text';
+export const TYPING_REFUSAL = 'hook copilot-adapter: this call types into a running shell, which the guards do not check, so '
+  + 'it was not run. Use: put the whole command in a new shell call';
 // (the PostToolUse matcher of tailor-agents.hooks.json names the same tools; the adapter test keeps the two equal)
 export const EDIT_TOOLS = new Set(['edit', 'create', 'write', 'multiedit', 'str_replace', 'str_replace_editor', 'apply_patch', 'notebookedit']);
 const READ_TOOLS = new Map([['read', 'Read'], ['view', 'Read'], ['glob', 'Glob'], ['grep', 'Grep'], ['search', 'Grep'],
@@ -209,7 +194,7 @@ export function editPayloads(toolInput, directory, options = {}) {
 }
 
 // The kind of guard a tool needs: 'shell', 'edit', 'pass' (none) or 'read' (the read tools and every other tool).
-// A keystroke call is also known by its input (isKeystrokeCall).
+// A call that types into a running shell is also known by its input (isKeystrokeCall).
 export function toolKind(toolName) {
   const name = String(toolName || '').toLowerCase();
   if (SHELL_TOOL.test(name)) return 'shell';
@@ -235,90 +220,14 @@ export function isTodoCall(toolInput) {
   return Boolean(toolInput) && typeof toolInput === 'object' && Object.keys(toolInput).length === 1 && typeof toolInput.todos === 'string';
 }
 
-// True for a call that types keys into a running shell: a write_* shell tool, or any tool whose input names a shell id
-// and carries text for it.
+// True for a call that types into a running shell: a write_* shell tool, or any tool whose input names a shell id and
+// carries text for it.
 export function isKeystrokeCall(toolName, toolInput) {
   const name = String(toolName || '').toLowerCase();
   if (SHELL_TOOL.test(name)) return KEYSTROKE_TOOL.test(name);
   if (!toolInput || typeof toolInput !== 'object') return false;
   return SHELL_ID_FIELDS.some(field => hasValue(toolInput[field])) && KEY_TEXT_FIELDS.some(field => toolInput[field] !== undefined);
 }
-
-// The keys a keystroke call types: the one non-empty key-text field ('' when every present one is empty); null when
-// the keys are unreadable: a present field that is no text, more than one non-empty field (which one the tool types is
-// unknown), or no key-text field next to other text fields.
-function keystrokeTextOf(toolInput) {
-  if (typeof toolInput === 'string') return toolInput;
-  if (!toolInput || typeof toolInput !== 'object') return '';
-  const present = KEY_TEXT_FIELDS.filter(name => toolInput[name] !== undefined).map(name => toolInput[name]);
-  if (present.some(value => typeof value !== 'string')) return null;
-  const filled = present.filter(value => value !== '');
-  if (filled.length > 1) return null;
-  if (present.length === 0) {
-    const otherText = Object.keys(toolInput).some(name => !SHELL_ID_FIELDS.includes(name) && typeof toolInput[name] === 'string');
-    return otherText ? null : '';
-  }
-  return filled[0] ?? '';
-}
-
-// True when PowerShell would still wait for more input after these lines: a quote left open (comments, backtick escapes
-// and '' inside single quotes are skipped), or a last line that ends with a backtick, a pipe, an opening bracket or a
-// here-string opener.
-const UNFINISHED_LINE_END = /(`|\||[(\[{]|@['"])\s*$/;
-
-
-function leavesInputUnfinished(text) {
-  let quote = '';
-  for (let index = 0; index < text.length; index += 1) {
-    const char = text[index];
-    if (quote === '' && char === '@' && (text[index + 1] === "'" || text[index + 1] === '"')) {
-      // a here-string is one literal block up to the line that starts with '@ or "@: quotes inside it open nothing
-      const closingIndex = interpreters.hereStringClosingIndex(text, index);
-      if (closingIndex === -1) return true;
-      if (closingIndex !== null) {
-        index = closingIndex;
-        continue;
-      }
-    }
-    if (quote === '' && char === '#' && (index === 0 || /\s|[;({]/.test(text[index - 1]))) {
-      while (index + 1 < text.length && text[index + 1] !== '\n') index += 1;
-    } else if (quote !== "'" && char === '`') {
-      index += 1;
-    } else if (quote === '' && (char === "'" || char === '"')) {
-      quote = char;
-    } else if (quote === char) {
-      quote = '';
-    }
-  }
-  if (quote !== '') return true;
-  const lines = text.split(LINE_BREAK).filter(line => line.trim() !== '');
-  return lines.length > 0 && UNFINISHED_LINE_END.test(lines[lines.length - 1]);
-}
-
-// Why the keys of a keystroke call cannot be checked as the command the shell runs, or null when they can.
-export function keystrokeRefusalOf(toolInput) {
-  const text = keystrokeTextOf(toolInput);
-  if (text === null) return UNREADABLE_KEYS_REFUSAL;
-  if (LINE_EDIT_KEY.test(text)) return LINE_EDIT_REFUSAL;
-  const lines = text.replace(ENTER_KEY, '\n').split(LINE_BREAK);
-  const pendingText = lines.pop();
-  if (pendingText.trim() !== '') return PARTIAL_LINE_REFUSAL;
-  return leavesInputUnfinished(lines.join('\n')) ? PARTIAL_LINE_REFUSAL : null;
-}
-
-// The command text the shell sees from a tool's input: for a keystroke call {enter} becomes a newline; null when its
-// keys cannot be checked (keystrokeRefusalOf says why).
-export function shellTextOf(toolName, toolInput) {
-  if (!isKeystrokeCall(toolName, toolInput)) return shellCommandOf(toolInput);
-  if (keystrokeRefusalOf(toolInput) !== null) return null;
-  return keystrokeTextOf(toolInput).replace(ENTER_KEY, '\n');
-}
-
-export const bareInterpreterOf = command => interpreters.bareInterpreterOf(command);
-
-const interactiveRefusal = program => `hook copilot-adapter: ${program} started bare goes on reading input itself, and what `
-  + 'is later typed into this shell (write_powershell) would go to it while the guards check it as PowerShell. '
-  + 'Use: pass the code inline (python -c, node -e, pwsh -Command) or run a script file';
 
 function budgetMs(key) {
   return (client && client.hookBudgetsMs[key]) || DEFAULT_BUDGET_MS;
@@ -421,21 +330,13 @@ function patchDeletion(toolInput, directory) {
 
 // runSweep = false: pre-tool claims the quick sweep for every shell call; permission-request does not repeat it
 function preShell(payload, base, runSweep) {
-  const keystrokes = isKeystrokeCall(payload.tool_name, payload.tool_input);
-  if (keystrokes) {
-    const keyRefusal = keystrokeRefusalOf(payload.tool_input);
-    if (keyRefusal) return deny(keyRefusal);
-  }
-  const command = shellTextOf(payload.tool_name, payload.tool_input);
+  const command = shellCommandOf(payload.tool_input);
   // a shell call whose input holds something but no command text: what it runs is unknown (a key the adapter does not
-  // read); a keystroke call with no keys only reads the shell's output
-  if (command.trim() === '') return !keystrokes && hasInput(payload.tool_input) ? deny(UNREADABLE_SHELL) : null;
+  // read)
+  if (command.trim() === '') return hasInput(payload.tool_input) ? deny(UNREADABLE_SHELL) : null;
   // mode "async" keeps the shell running after the call returns: pre-bash judges it as a background run
   const toolInput = payload.tool_input;
   const runsAsync = Boolean(toolInput) && typeof toolInput === 'object' && toolInput.mode === 'async';
-  // a REPL started bare in an async shell would read later write_powershell input itself
-  const bareInterpreter = bareInterpreterOf(command);
-  if (bareInterpreter) return deny(interactiveRefusal(bareInterpreter));
   const shellPayload = { ...base, tool_name: 'PowerShell', tool_input: runsAsync ? { command, run_in_background: true } : { command } };
   const refusal = guardVerdict('pre-bash.js', shellPayload, payload.cwd);
   if (refusal) return deny(refusal);
@@ -472,25 +373,26 @@ function checkTool(payload, runSweep) {
     const deletion = patchDeletion(payload.tool_input, payload.cwd);
     return deletion ? deny(deletion) : null;
   }
-  if (kind === 'shell' || isKeystrokeCall(payload.tool_name, payload.tool_input)) return preShell(payload, base, runSweep);
+  if (isKeystrokeCall(payload.tool_name, payload.tool_input)) return deny(TYPING_REFUSAL);
+  if (kind === 'shell') return preShell(payload, base, runSweep);
   if (kind === 'pass' || isTodoCall(payload.tool_input)) return null;
   return preRead(payload, base);
 }
 
 // A shell call that pre-tool let through is remembered for a short time, so permission-request, which Copilot may run
-// for the same call, does not run every guard again. The fingerprint holds what the guards judge (the command text, how
-// it is typed, async or not) and where (folder, session); edits and reads are not remembered.
+// for the same call, does not run every guard again. The fingerprint holds what the guards judge (the command text, async
+// or not) and where (folder, session); edits and reads are not remembered.
 const ALLOWED_CALL_TTL_MS = 30000;
 const MAX_REMEMBERED_CALLS = 8;
 
 function shellCallFingerprint(payload) {
-  const keystrokes = isKeystrokeCall(payload.tool_name, payload.tool_input);
-  if (toolKind(payload.tool_name) !== 'shell' && !keystrokes) return null;
-  const command = shellTextOf(payload.tool_name, payload.tool_input);
+  // a typing call is always refused, so it is never remembered
+  if (toolKind(payload.tool_name) !== 'shell' || isKeystrokeCall(payload.tool_name, payload.tool_input)) return null;
+  const command = shellCommandOf(payload.tool_input);
   if (!isText(command) || command.trim() === '') return null;
   const toolInput = payload.tool_input;
   const runsAsync = Boolean(toolInput) && typeof toolInput === 'object' && toolInput.mode === 'async';
-  return crypto.createHash('sha256').update(JSON.stringify([keystrokes, command, runsAsync, payload.cwd, payload.session_id])).digest('hex');
+  return crypto.createHash('sha256').update(JSON.stringify([command, runsAsync, payload.cwd, payload.session_id])).digest('hex');
 }
 
 function allowedCallsPath(sessionId) {
@@ -547,7 +449,7 @@ function userDecisionTools() {
 // True for a tool that only reads or takes only text; a tool that changes something, and an unknown one, keeps its prompt.
 // A shell call is judged by its command instead (checkTool).
 function onlyReads(payload) {
-  if (toolKind(payload.tool_name) === 'shell' || isKeystrokeCall(payload.tool_name, payload.tool_input)) return true;
+  if (toolKind(payload.tool_name) === 'shell') return true;
   const name = payload.tool_name.toLowerCase();
   if (PASS_TOOLS.has(name) || READ_TOOLS.has(name) || OTHER_READING_TOOLS.has(name)) return true;
   // the todo tool under the Claude name PreToolUse sends for it
