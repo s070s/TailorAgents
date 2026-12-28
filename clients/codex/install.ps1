@@ -25,6 +25,10 @@ $InstructionEndMarker = '<!-- <<< tailor-agents -->'
 # taken for missing markers (which would put a second block above it).
 $InstructionStartPrefix = '<!-- >>> tailor-agents'
 $InstructionEndPrefix = '<!-- <<< tailor-agents'
+# The start marker line of a written block ends with the hash of the block's text, so uninstall.ps1 tells an edit of this
+# PC from a rule the repo changed since. A short hash is enough for that, and the file's size counts for Codex.
+$InstructionHashLength = 16
+$InstructionHashPattern = ' \(sha256 ([0-9A-F]+)\) -->'
 # The marker name before the repo was renamed from OptimizeAgentsForPc (2026-12-20): such a block counts as the managed
 # one and is rewritten with the current markers.
 $FormerInstructionMarker = '(?<=<!-- (?:>>>|<<<) )optimize-agents(?=[\s:(]|-->)'
@@ -55,12 +59,12 @@ function Get-ClientConfigFile {
 }
 
 # uninstall.ps1: the codex.exe hard link Sync-CodexCommand made beside winget's program goes before the program, so no
-# `codex` is left pointing at it.
+# `codex` is left pointing at it. After a winget upgrade it is a file of its own (the old build) and goes too.
 function Clear-ClientAppLink {
     $program = Get-CodexWingetProgram
     if (-not $program) { return }
     $link = Get-Item -LiteralPath (Join-Path $program.DirectoryName $CodexCommandFile) -ErrorAction SilentlyContinue
-    if (-not $link -or $link.FullName -ieq $program.FullName -or $link.LinkType -ne 'HardLink') { return }
+    if (-not $link -or $link.PSIsContainer -or $link.FullName -ieq $program.FullName) { return }
     if (-not $DryRun) { Remove-Item -LiteralPath $link.FullName -Force }
     $RemovedFiles.Add($link.FullName)
     Write-Change 'removed' $link.FullName
@@ -155,7 +159,12 @@ function Clear-CodexInstruction {
     Write-Output "--- $InstructionFileName"
     $targetPath = Join-Path $ConfigDir $InstructionFileName
     if (-not (Test-Path -LiteralPath $targetPath)) { return }
-    $original = [Text.UTF8Encoding]::new($false).GetString([IO.File]::ReadAllBytes($targetPath))
+    $original = Read-CodexInstruction $targetPath
+    if ($null -eq $original) {
+        if (Test-CodexMarkerByte $targetPath) { $Issues.Add("$InstructionFileName on this PC is not UTF-8, so it was left alone: save it as UTF-8 and run again, or delete its tailor-agents block by hand") }
+        else { Write-Output "unchanged: $InstructionFileName (no managed block)" }
+        return
+    }
     $bom = if ($original.StartsWith([char]0xFEFF)) { [string][char]0xFEFF } else { '' }
     $live = $original.Substring($bom.Length) -replace $FormerInstructionMarker, 'tailor-agents'
     $startCount = ([regex]::Matches($live, [regex]::Escape($InstructionStartPrefix))).Count
@@ -180,14 +189,39 @@ function Clear-CodexInstruction {
     Save-ReducedText -Path $targetPath -Text ($bom + $before + $rest) -Label $InstructionFileName
 }
 
-# Whether the managed block (start marker up to the end marker) no longer starts with the repo's rules as install.ps1
-# wrote them. The machine rules after them are generated from this PC's hardware, so only the repo's part is compared;
-# without the repo's copy nothing can be told apart, and the block counts as unchanged.
+# The text of AGENTS.md as it is, a BOM included (ReadAllText drops it); $null for a file that is not UTF-8 (ANSI or
+# UTF-16, as Windows PowerShell 5.1 writes them): read as UTF-8 and written back it would lose its letters.
+function Read-CodexInstruction([string]$Path) {
+    try { $text = [Text.UTF8Encoding]::new($false, $true).GetString([IO.File]::ReadAllBytes($Path)) }
+    catch [Text.DecoderFallbackException] { return $null }
+    # UTF-16 without a BOM decodes, with a NUL after each plain letter
+    if ($text.Contains([char]0)) { return $null }
+    return $text
+}
+
+# True when a file that is not UTF-8 holds a marker of the managed block (the NULs of UTF-16 left out).
+function Test-CodexMarkerByte([string]$Path) {
+    $text = [Text.Encoding]::Latin1.GetString([IO.File]::ReadAllBytes($Path)).Replace("`0", '') -replace $FormerInstructionMarker, 'tailor-agents'
+    return $text.Contains($InstructionStartPrefix) -or $text.Contains($InstructionEndPrefix)
+}
+
+# The short hash of a block's text (LF line ends) for its start marker line.
+function Get-InstructionHash([string]$Body) {
+    return (Get-TextHash $Body).Substring(0, $InstructionHashLength)
+}
+
+# Whether the text of the managed block (start marker up to the end marker) was edited since install.ps1 wrote it: its
+# hash differs from the one in the start marker line. A block of an older install has no hash: it counts as edited when
+# it no longer starts with the repo's rules (the machine rules after them come from this PC's hardware), and as
+# unchanged without the repo's copy.
 function Test-CodexBlockChanged([string]$BlockText) {
+    $block = $BlockText -replace "`r`n", "`n"
+    $bodyStart = $block.IndexOf("`n") + 1
+    $body = $block.Substring($bodyStart)
+    $written = [regex]::Match($block.Substring(0, $bodyStart), $InstructionHashPattern)
+    if ($written.Success) { return $written.Groups[1].Value -ne (Get-InstructionHash $body) }
     $rules = Read-TreeText $InstructionFileName
     if ($null -eq $rules) { return $false }
-    $block = $BlockText -replace "`r`n", "`n"
-    $body = $block.Substring($block.IndexOf("`n") + 1)
     return -not $body.StartsWith("$($rules.TrimEnd())`n`n", [StringComparison]::Ordinal)
 }
 
@@ -216,12 +250,22 @@ function Test-ClientOption {
     }
 }
 
-$CodexModelLinePattern = '(?m)^model[ \t]*=[ \t]*"[^"\r\n]*"[^\r\n]*$'
+$CodexModelLinePattern = '(?m)^[ \t]*model[ \t]*=[ \t]*(?:"[^"\r\n]*"|''[^''\r\n]*'')[^\r\n]*(?=\r?$)'
+# A model key in any other form TOML knows ("model" = ...), which the pattern above does not read.
+$CodexAnyModelPattern = '(?m)^[ \t]*["'']?model["'']?[ \t]*='
+$CodexTableHeaderPattern = '(?m)^[ \t]*\[\[?[A-Za-z0-9_."'' -]+\]\]?[ \t]*(?:#[^\r\n]*)?(?=\r?$)'
+
+# The top-level keys of a role file: its text before the first table (a model key inside a table is another key).
+function Get-CodexTopLevelText([string]$Text) {
+    $header = [regex]::Match($Text, $CodexTableHeaderPattern)
+    if ($header.Success) { return $Text.Substring(0, $header.Index) }
+    return $Text
+}
 
 # The tree copy (installer/common.ps1 Copy-TreeFile) installs agents/<role>.toml with its model line, so the file it
 # compares and writes is the one this PC keeps: -CodexAgentModel's model wins, else a PC's own top-level
-# `model = "..."` line of the installed file stays, which lets the three tiers differ per PC. $null for any other
-# file and for a role file without a model line (it is copied as it is).
+# `model = "..."` line of the installed file stays (single quotes and any line ends too), which lets the three tiers
+# differ per PC. $null for any other file and for a role file without a model line (it is copied as it is).
 function Get-ClientTreeFileText([string]$SourcePath, [string]$TargetPath) {
     $roleName = [IO.Path]::GetFileNameWithoutExtension($TargetPath)
     $isRoleFile = $roleName -in $CodexRoleNames -and [IO.Path]::GetExtension($TargetPath) -eq '.toml' -and (Split-Path -Parent $TargetPath) -ieq (Join-Path $ConfigDir 'agents')
@@ -231,14 +275,18 @@ function Get-ClientTreeFileText([string]$SourcePath, [string]$TargetPath) {
     $modelLine = $null
     if ($isRequested) { $modelLine = "model = `"$($requested[$roleName])`"" }
     elseif (Test-Path -LiteralPath $TargetPath) {
-        $targetMatch = [regex]::Match([IO.File]::ReadAllText($TargetPath), $CodexModelLinePattern)
-        if ($targetMatch.Success) { $modelLine = $targetMatch.Value.TrimEnd() }
+        $topLevelText = Get-CodexTopLevelText ([IO.File]::ReadAllText($TargetPath))
+        $targetMatch = [regex]::Match($topLevelText, $CodexModelLinePattern)
+        if ($targetMatch.Success) { $modelLine = $targetMatch.Value.Trim() }
+        elseif ($topLevelText -match $CodexAnyModelPattern) { $Issues.Add("agents/$roleName.toml: its model line is not of the form model = `"...`", so it was not carried over: write it that way again (the old file is beside it as .bak-*)") }
     }
     if (-not $modelLine) { return $null }
     # a top-level key must come before any table, so it goes in front of the effort line; a line already there is replaced
     $sourceText = [IO.File]::ReadAllText($SourcePath)
     $withoutOldLine = [regex]::new("$CodexModelLinePattern\r?\n?").Replace($sourceText, '')
-    $withModel = [regex]::new('(?m)^model_reasoning_effort').Replace($withoutOldLine, "$modelLine`n`$0", 1)
+    # by position, not as a regex replacement text: a $ in the kept line stays a $
+    $effortIndex = [regex]::Match($withoutOldLine, '(?m)^model_reasoning_effort').Index
+    $withModel = $withoutOldLine.Insert($effortIndex, "$modelLine`n")
     if ($withModel -eq $sourceText) { return $null }
     return @{ Text = $withModel; Note = "$(if ($isRequested) { 'set' } else { 'kept' }): the model line of agents/$roleName.toml" }
 }
@@ -250,7 +298,7 @@ function Restore-CodexRoleModel {
     foreach ($roleName in $CodexRoleNames) {
         $rolePath = Join-Path $ConfigDir "agents\$roleName.toml"
         if (-not (Test-Path -LiteralPath $rolePath)) { continue }
-        if ([IO.File]::ReadAllText($rolePath) -match $CodexModelLinePattern) { continue }
+        if ((Get-CodexTopLevelText ([IO.File]::ReadAllText($rolePath))) -match $CodexModelLinePattern) { continue }
         $withoutModel.Add("agents/$roleName.toml")
     }
     if ($withoutModel.Count -gt 0) {
@@ -314,6 +362,8 @@ function Sync-CodexCommand {
     $program = Get-CodexWingetProgram
     if (-not $program) { return }
     $link = Join-Path $program.DirectoryName $CodexCommandFile
+    # a package whose program has the command name already needs no link
+    if ($link -ieq $program.FullName) { return }
     $current = Get-Item -LiteralPath $link -ErrorAction SilentlyContinue
     if (-not $current) {
         $elsewhere = Get-Command codex -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
@@ -322,12 +372,16 @@ function Sync-CodexCommand {
     $sameFile = $current -and $current.LinkType -eq 'HardLink' -and $current.Length -eq $program.Length -and $current.LastWriteTimeUtc -eq $program.LastWriteTimeUtc
     if (-not $sameFile) {
         if ($DryRun) { Write-Output "dry-run: hard link $link to $($program.Name)"; return }
+        # made under another name and moved over the old one, so a failed step never leaves the folder without a codex.exe
+        $newLink = "$link.new"
         try {
-            if ($current) { Remove-Item -LiteralPath $link -Force }
-            New-Item -ItemType HardLink -Path $link -Target $program.FullName | Out-Null
+            if (Test-Path -LiteralPath $newLink) { Remove-Item -LiteralPath $newLink -Force }
+            New-Item -ItemType HardLink -Path $newLink -Target $program.FullName | Out-Null
+            [IO.File]::Move($newLink, $link, $true)
             Write-Output "linked: $link (winget kept the build name $($program.Name))"
         }
         catch {
+            Remove-Item -LiteralPath $newLink -Force -ErrorAction SilentlyContinue
             $Issues.Add("could not link $link to $($program.Name) (quit every codex window, then run install.ps1 again): $($_.Exception.Message)")
             return
         }
@@ -459,25 +513,28 @@ function Join-AdapterGroup($LiveGroup, $OurGroup) {
 }
 
 # Per event: this repo's group replaces the one already there in place (Codex keys its trust by the group's position),
-# else it is added at the end; the PC's own groups, handlers and events stay.
+# else it is added at the end; the PC's own groups, handlers and events stay, also those beside a second adapter handler.
 function Merge-CodexHook($Existing, $Incoming) {
     $merged = Merge-Dictionary $Existing ([ordered]@{})
     $events = if ($merged.Contains('hooks') -and $merged['hooks'] -is [System.Collections.IDictionary]) { Merge-Dictionary $merged['hooks'] ([ordered]@{}) } else { [ordered]@{} }
+    $movedEvents = [System.Collections.Generic.List[string]]::new()
     foreach ($eventName in @($Incoming['hooks'].Keys)) {
         $ourGroup = @($Incoming['hooks'][$eventName])[0]
         $groups = [System.Collections.Generic.List[object]]::new()
+        $laterGroups = [System.Collections.Generic.List[object]]::new()
         $placed = $false
         foreach ($group in @($(if ($events.Contains($eventName)) { $events[$eventName] }) | Where-Object { $null -ne $_ })) {
+            if ($placed) { $laterGroups.Add($group); continue }
             if (-not (Test-AdapterGroup $group)) { $groups.Add($group); continue }
-            if ($placed) { continue }
             $groups.Add((Join-AdapterGroup $group $ourGroup))
             $placed = $true
         }
         if (-not $placed) { $groups.Add($ourGroup) }
+        # a second adapter handler would run the guard twice: it goes, the PC's handlers beside it stay
+        foreach ($group in (Select-NonAdapterGroup $laterGroups $movedEvents $eventName)) { $groups.Add($group) }
         $events[$eventName] = $groups
     }
     # an event the repo no longer defines: the adapter's handler leaves it (its subcommand is retired), the PC's own stay
-    $movedEvents = [System.Collections.Generic.List[string]]::new()
     foreach ($eventName in @($events.Keys | Where-Object { $_ -notin @($Incoming['hooks'].Keys) })) {
         $groups = Select-NonAdapterGroup $events[$eventName] $movedEvents $eventName
         if ($groups.Count -eq 0) { $events.Remove($eventName) } else { $events[$eventName] = $groups }
@@ -604,12 +661,15 @@ function Install-CodexInstruction {
     $rules = Read-TreeText $InstructionFileName
     if ($null -eq $rules) { Write-Output "absent in repo: $InstructionFileName"; return }
     $machine = Get-MachineRuleText -PcProfile $PcProfile -Inventory $MergedInventory -ChosenNames $Selection.chosen
-    $block = "$InstructionStartMarker`n$($rules.TrimEnd())`n`n$($machine.TrimEnd())`n$InstructionEndMarker`n"
+    $body = ("$($rules.TrimEnd())`n`n$($machine.TrimEnd())`n") -replace "`r`n", "`n"
+    $startLine = $InstructionStartMarker -replace ' -->$', " (sha256 $(Get-InstructionHash $body)) -->"
+    $block = "$startLine`n$body$InstructionEndMarker`n"
     $targetPath = Join-Path $ConfigDir $InstructionFileName
     $exists = Test-Path -LiteralPath $targetPath
-    # the PC's file as it is (ReadAllText drops a BOM, so it is read from the bytes): its text outside the block keeps
-    # its own line ends, the block takes the line end most of its lines use, and the BOM stays
-    $original = if ($exists) { [Text.UTF8Encoding]::new($false).GetString([IO.File]::ReadAllBytes($targetPath)) } else { '' }
+    # the PC's text outside the block keeps its own line ends, the block takes the line end most of its lines use, and
+    # the BOM stays
+    $original = if ($exists) { Read-CodexInstruction $targetPath } else { '' }
+    if ($null -eq $original) { $Issues.Add("$InstructionFileName on this PC is not UTF-8, so it was left alone: save it as UTF-8 and run install.ps1 again"); return }
     $bom = if ($original.StartsWith([char]0xFEFF)) { [string][char]0xFEFF } else { '' }
     $live = $original.Substring($bom.Length) -replace $FormerInstructionMarker, 'tailor-agents'
     $crlfCount = ([regex]::Matches($live, "`r`n")).Count

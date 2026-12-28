@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { parseToml } from '../../tools/toml-merge.mjs';
-import { fileHashes, newHome, newScratchRoot, noPwsh, readJson, removeScratchRoot, runInstall, writeJson } from './helpers.mjs';
+import { REPO_DIR, fileHashes, newHome, newScratchRoot, noPwsh, quotePwsh, readJson, removeScratchRoot, runInstall, runPwsh, scratchEnv, writeJson } from './helpers.mjs';
 
 const INSTRUCTION_START = '<!-- >>> tailor-agents';
 const INSTRUCTION_END = '<!-- <<< tailor-agents -->';
@@ -27,6 +27,28 @@ function newCodexHome(name) {
 
 function installCodex(layout, extraArgs = []) {
   return runInstall(layout, ['-Clients', 'codex', '-Set', 'Essentials', ...extraArgs]);
+}
+
+// The functions of clients/codex/install.ps1 loaded without an install, with the state they read, then the statements.
+function runCodexFunctions(layout, statements, extraEnv = {}) {
+  const script = [
+    "$ErrorActionPreference = 'Stop'", `$RepoDir = ${quotePwsh(REPO_DIR)}`, `$ConfigDir = ${quotePwsh(layout.codex)}`, '$DryRun = $false',
+    '$Issues = [System.Collections.Generic.List[string]]::new()', '$ManualSteps = [System.Collections.Generic.List[string]]::new()',
+    '$RemovedFiles = [System.Collections.Generic.List[string]]::new()', '$ClientOptions = [ordered]@{ CodexAgentModel = @() }',
+    `. ${quotePwsh(path.join(REPO_DIR, 'installer', 'common.ps1'))}`, `. ${quotePwsh(path.join(REPO_DIR, 'clients', 'codex', 'install.ps1'))}`,
+    ...statements, '$Issues | ForEach-Object { "issue: $_" }', '$ManualSteps | ForEach-Object { "step: $_" }',
+  ].join('\n');
+  const result = runPwsh(['-Command', script], scratchEnv(layout, extraEnv));
+  assert.equal(result.status, 0, result.output);
+  return result.output;
+}
+
+// winget's package folder of the Codex CLI in a scratch home, with the given files (name -> text).
+function newCodexPackage(layout, files) {
+  const folder = path.join(layout.localAppData, 'Microsoft', 'WinGet', 'Packages', 'OpenAI.Codex_Microsoft.Winget.Source_8wekyb3d8bbwe');
+  fs.mkdirSync(folder, { recursive: true });
+  for (const [name, text] of Object.entries(files)) fs.writeFileSync(path.join(folder, name), text);
+  return folder;
 }
 
 const forward = text => text.replace(/\\/g, '/');
@@ -400,6 +422,102 @@ test('install codex links codex.exe to the build-named program of winget\'s pack
   assert.equal(described.status, 0, described.output);
   assert.match(described.output, /^linked: .*\\codex\.exe \(winget kept the build name codex-next\.exe\)\r?$/m);
   assertLinkedTo(named);
+});
+
+test('the codex link step leaves a program that is itself called codex.exe alone (R4-INCODEX-05)', { skip: noPwsh }, () => {
+  const layout = newCodexHome('link-own-name');
+  const folder = newCodexPackage(layout, { 'codex.exe': 'the program', 'codex-package.json': JSON.stringify({ entrypoint: 'codex.exe' }) });
+  const output = runCodexFunctions(layout, ['Sync-CodexCommand']);
+  assert.equal(readText(path.join(folder, 'codex.exe')), 'the program');
+  assert.doesNotMatch(output, /issue:|linked:|step:/);
+});
+
+test('the codex link step keeps the old codex.exe when the new link cannot be made (R4-INCODEX-05)', { skip: noPwsh }, () => {
+  const layout = newCodexHome('link-fails');
+  const folder = newCodexPackage(layout, { 'codex.exe': 'old build', 'codex-x86_64-pc-windows-msvc.exe': 'new build' });
+  const output = runCodexFunctions(layout, ['function New-Item { throw "no link here" }', 'Sync-CodexCommand']);
+  assert.match(output, /issue: could not link .*no link here/);
+  assert.equal(readText(path.join(folder, 'codex.exe')), 'old build');
+  assert.deepEqual(fs.readdirSync(folder).sort(), ['codex-x86_64-pc-windows-msvc.exe', 'codex.exe']);
+  assert.match(runCodexFunctions(layout, ['Sync-CodexCommand']), /linked: /);
+  assert.equal(readText(path.join(folder, 'codex.exe')), 'new build');
+  assert.deepEqual(fs.readdirSync(folder).sort(), ['codex-x86_64-pc-windows-msvc.exe', 'codex.exe']);
+});
+
+test('uninstall takes a codex.exe that is no link any more after a winget upgrade, never the program itself (R4-INCODEX-14)', { skip: noPwsh }, () => {
+  const layout = newCodexHome('link-old-build');
+  const folder = newCodexPackage(layout, { 'codex.exe': 'old build', 'codex-x86_64-pc-windows-msvc.exe': 'new build' });
+  runCodexFunctions(layout, ['Clear-ClientAppLink']);
+  assert.deepEqual(fs.readdirSync(folder), ['codex-x86_64-pc-windows-msvc.exe']);
+  const ownName = newCodexHome('link-program-only');
+  const ownFolder = newCodexPackage(ownName, { 'codex.exe': 'the program', 'codex-package.json': JSON.stringify({ entrypoint: 'codex.exe' }) });
+  runCodexFunctions(ownName, ['Clear-ClientAppLink']);
+  assert.ok(fs.existsSync(path.join(ownFolder, 'codex.exe')));
+});
+
+test('a role file keeps its model line with CRLF line ends, in single quotes and with a $ in it (R4-INCODEX-04)', { skip: noPwsh }, () => {
+  const layout = newCodexHome('role-model-forms');
+  const source = path.join(REPO_DIR, 'clients', 'codex', 'files', 'agent-roles', 'searcher.toml');
+  const rolePath = path.join(layout.codex, 'agents', 'searcher.toml');
+  fs.mkdirSync(path.dirname(rolePath), { recursive: true });
+  const carried = roleText => {
+    fs.writeFileSync(rolePath, roleText);
+    return runCodexFunctions(layout, [`"text: $(ConvertTo-Json (Get-ClientTreeFileText ${quotePwsh(source)} ${quotePwsh(rolePath)}).Text)"`]);
+  };
+  const textOf = output => JSON.parse(/^text: (.*)$/m.exec(output)[1]);
+  for (const line of ['model = "x"', "model = 'x'", "  model = 'x' # costs $1 or $&"]) {
+    for (const lineEnd of ['\n', '\r\n']) {
+      const text = textOf(carried(`${line}\n${readText(source).replace(/\r\n/g, '\n')}`.replace(/\n/g, lineEnd)));
+      assert.ok(text.includes(`${line.trim()}\n`), JSON.stringify(text));
+      assert.equal(parseToml(text.replace(/\r\n/g, '\n')).data.model, 'x');
+    }
+  }
+  assert.equal(textOf(carried('[other]\nmodel = "x"\n')), null, 'a model key inside a table is another key');
+  assert.match(carried('"model" = "x"\n'), /issue: agents\/searcher\.toml: its model line is not of the form/);
+});
+
+test('a second hook group with the adapter leaves the PC\'s handler in it, and the moved event is named (R4-INCODEX-13)', { skip: noPwsh }, () => {
+  const layout = newCodexHome('two-adapter-groups');
+  const adapter = { type: 'command', command: 'node codex-adapter.mjs pre-tool-use' };
+  const extra = { type: 'command', command: 'node my-extra.mjs' };
+  const own = { hooks: [{ type: 'command', command: 'node my-own.mjs' }] };
+  const merge = groups => {
+    const output = runCodexFunctions(layout, [
+      `$live = ${quotePwsh(JSON.stringify({ hooks: { PreToolUse: groups } }))} | ConvertFrom-Json -AsHashtable`,
+      `$repo = ${quotePwsh(JSON.stringify({ hooks: { PreToolUse: [{ hooks: [adapter] }] } }))} | ConvertFrom-Json -AsHashtable`,
+      '"merged: $(Merge-CodexHook $live $repo | ConvertTo-Json -Depth 20 -Compress)"',
+    ]);
+    return { output, groups: JSON.parse(/^merged: (.*)$/m.exec(output)[1]).hooks.PreToolUse };
+  };
+  const two = merge([{ hooks: [adapter] }, { matcher: 'Bash', hooks: [adapter, extra] }, own]);
+  assert.deepEqual(two.groups, [{ hooks: [adapter] }, { matcher: 'Bash', hooks: [extra] }, own]);
+  assert.match(two.output, /step: Codex: your own hooks of PreToolUse moved in hooks\.json .* approve them again/);
+  const copied = merge([{ hooks: [adapter] }, { hooks: [adapter] }, own]);
+  assert.deepEqual(copied.groups, [{ hooks: [adapter] }, own]);
+  assert.match(copied.output, /step: Codex: your own hooks of PreToolUse moved/);
+  const one = merge([own, { hooks: [adapter, extra] }, own]);
+  assert.deepEqual(one.groups, [own, { hooks: [adapter, extra] }, own]);
+  assert.doesNotMatch(one.output, /step:/);
+});
+
+test('install codex leaves an AGENTS.md that is not UTF-8 byte for byte and names it (R4-INCODEX-06)', { skip: noPwsh }, () => {
+  const layout = newCodexHome('not-utf8');
+  fs.mkdirSync(layout.codex, { recursive: true });
+  const instructionsPath = path.join(layout.codex, 'AGENTS.md');
+  const ansi = Buffer.from('Regeln f\u00fcr mich\r\n', 'latin1');
+  fs.writeFileSync(instructionsPath, ansi);
+  const result = installCodex(layout);
+  assert.match(result.output, /AGENTS\.md on this PC is not UTF-8, so it was left alone/);
+  assert.ok(fs.readFileSync(instructionsPath).equals(ansi));
+  const marker = `${INSTRUCTION_START} -->\nx\n${INSTRUCTION_END}\n`;
+  for (const [bytes, isRead, hasMarker] of [
+    [Buffer.from('\ufeffMine\n', 'utf16le'), false, false], [Buffer.from('Mine\n', 'utf16le'), false, false], [Buffer.from(`\ufeff${marker}`, 'utf16le'), false, true],
+    [Buffer.concat([ansi, Buffer.from(marker)]), false, true], [Buffer.from('\ufefff\u00fcr'), true, false], [Buffer.alloc(0), true, false],
+  ]) {
+    fs.writeFileSync(instructionsPath, bytes);
+    const output = runCodexFunctions(layout, [`"read: $($null -ne (Read-CodexInstruction ${quotePwsh(instructionsPath)})) marker: $(Test-CodexMarkerByte ${quotePwsh(instructionsPath)})"`]);
+    assert.match(output, new RegExp(`read: ${isRead} marker: ${hasMarker}`, 'i'), bytes.toString('hex'));
+  }
 });
 
 test('install codex replaces a block whose end marker line was edited and keeps the PC\'s text after it (I5-06)', { skip: noPwsh }, () => {
