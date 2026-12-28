@@ -3,7 +3,7 @@
 // AGENTS_TEST_RUNNING_PROCESSES stand in for winget, npm, mise and the running programs. The real home is never read.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { parseToml } from '../../tools/toml-merge.mjs';
@@ -639,6 +639,65 @@ test('a set-up elsewhere keeps clients.json; skills left without their config di
   assert.ok(!fs.existsSync(path.join(layout.agentsSkills, OWN_MANIFEST)), gone.output);
 });
 
+test('toolkit: mise and Node stay while mise cannot list its tools', { skip: noPwsh }, () => {
+  const result = uninstall(newLayout('mise-unreadable'), ['-Clients', 'claude', '-Parts', 'toolkit', '-Tools', 'mise,node', '-DryRun'],
+    { AGENTS_TEST_INSTALLED_PACKAGES: 'jdx.mise,mise:node', AGENTS_TEST_UNREADABLE_SOURCES: 'mise' });
+  assert.equal(result.status, 1, result.output);
+  assert.match(result.output, /issue: mise could not list its tools/);
+  assert.match(result.output, /stays: mise, needed by .*could not list/);
+  assert.match(result.output, /stays: node, needed by .*could not list/);
+  assert.doesNotMatch(result.output, /dry-run: /);
+});
+
+test('console: a kept name is not in the list, -Tools stands for its tools, and -Tools needs the toolkit part', { skip: noPwsh }, () => {
+  const result = runRemoveFunctions(newLayout('console-keep'), [
+    ...CONSOLE_STAND_IN,
+    '$plans = @(New-TestPlans)', enqueue(['all']),
+    "\"kept: $(@(Read-ItemPick @(Get-AppPickItem $plans) $candidates $null @('codex-cli', 'python')) -join ',')\"",
+    enqueue(['1']),
+    "\"given: $(@(Read-ItemPick @(Get-AppPickItem $plans) $candidates $null @() @('python')) -join ',')\"",
+    '$script:prompts',
+  ]);
+  assert.equal(result.status, 0, result.output);
+  assert.match(result.output, /^kept: claude-desktop,claude-cli,hyperfine\r?$/m);
+  assert.match(result.output, /^given: claude-desktop,python\r?$/m);
+  assert.doesNotMatch(result.output.split('given: ')[1], /4\. \[keep\] hyperfine/);
+  const refused = uninstall(newLayout('tools-without-toolkit'), ['-Clients', 'claude', '-Parts', 'temp', '-Tools', 'ripgrep']);
+  assert.notEqual(refused.status, 0);
+  assert.match(refused.output, /-Tools goes with the toolkit part/);
+});
+
+test('an error in the -RemoveChanged pass cannot reach the next client: the switch is reset in a finally and at the start', () => {
+  const setup = readText(UNINSTALL).split('function Uninstall-ClientSetup')[1].split('\nfunction ')[0];
+  assert.match(setup, /\$script:RemoveChangedValues = \$false[\s\S]*\$script:RemoveChangedValues = \$true/);
+  assert.match(setup, /finally \{[^}]*\$script:RemoveChangedValues = \$false/);
+});
+
+test('toolkit: a release-zip tool of an older version is found and goes with its parent folder; other folders stay', { skip: noPwsh }, () => {
+  const layout = newLayout('old-release-zip');
+  const parent = path.join(layout.localAppData, 'Programs', 'ghidra');
+  fs.mkdirSync(path.join(parent, 'ghidra_11.0_PUBLIC'), { recursive: true });
+  fs.writeFileSync(path.join(parent, 'ghidra_11.0_PUBLIC', 'ghidraRun.bat'), 'x');
+  const args = ['-Clients', 'claude', '-Parts', 'toolkit', '-Tools', 'ghidra'];
+  const result = uninstall(layout, args);
+  assert.equal(result.status, 0, result.output);
+  assert.ok(!fs.existsSync(parent), result.output);
+  fs.mkdirSync(path.join(parent, 'ghidra_11.0_PUBLIC'), { recursive: true });
+  fs.mkdirSync(path.join(parent, 'my-scripts'));
+  assert.equal(uninstall(layout, args).status, 0);
+  assert.deepEqual(fs.readdirSync(parent), ['my-scripts']);
+});
+
+test('the backups part removes the folders it empties', { skip: noPwsh }, () => {
+  const layout = newLayout('backup-folders');
+  install(layout, 'claude');
+  const skillFolder = path.join(layout.claude, 'skills', 'audit');
+  fs.writeFileSync(path.join(skillFolder, 'SKILL.md.bak-20260101-120000-000-1234'), 'old\n');
+  const result = uninstall(layout, ['-Clients', 'claude', '-Parts', 'setup,backups']);
+  assert.equal(result.status, 0, result.output);
+  assert.ok(!fs.existsSync(skillFolder), result.output);
+});
+
 test('uninstall -DryRun lists what would go and writes nothing; a winget program is a dry-run line', { skip: noPwsh }, () => {
   const layout = newLayout('dry');
   install(layout, 'claude,opencode');
@@ -1077,6 +1136,10 @@ test('a file only the PC\'s own config names stays, and -RemoveChanged says it c
   assert.equal(result.status, 0, result.output);
   assert.ok(fs.existsSync(namedFile));
   assert.match(result.output, /- claude: 1 file\(s\) stayed because your own config names them \(-RemoveChanged cannot take them\)/);
+  assert.match(result.output, /^kept \(a kept script of the set-up loads them\): \d+ file\(s\)/m);
+  const ran = spawnSync(process.execPath, [namedFile], { encoding: 'utf8', env: scratchEnv(layout) });
+  assert.doesNotMatch(ran.stderr, /Cannot find module|ERR_MODULE_NOT_FOUND/, ran.stderr);
+  assert.match(`${ran.stdout}${ran.stderr}`, /usage/i);
 });
 
 test('a file only the PC\'s own config names is a step on the first run too, without -RemoveChanged', { skip: noPwsh }, () => {

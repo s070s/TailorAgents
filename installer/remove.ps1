@@ -616,6 +616,16 @@ function Get-PathForm([string]$Path) {
     return @($forward, $Path.Replace('/', '\'), $Path.Replace('/', '\').Replace('\', '\\'))
 }
 
+# The set-up's hook and script files, when a kept file of it is a script: it loads them, and would fail without them.
+function Get-ScriptSupportFile($States, [string[]]$KeptFiles) {
+    if (@($KeptFiles | Where-Object { $_ -match '\.m?js$' }).Count -eq 0) { return @() }
+    return @(foreach ($state in $States) {
+            foreach ($path in @($state.files.same) + @($state.files.changed)) {
+                if ([IO.Path]::GetRelativePath($state.root.dir, $path) -match '^(hooks[\\/]cc|scripts)[\\/]') { $path }
+            }
+        })
+}
+
 # The files among $Candidates that a native config file of the client still names (a full path in any slash form, or a
 # path relative to the config dir that has a folder in it, as Codex's config_file = "agents/x.toml"): a value the PC
 # changed keeps an agent or a hook, and the files it names must stay with it.
@@ -832,23 +842,26 @@ function Assert-KeepName([string[]]$Names, $AppItems, $Candidates) {
 # One list of the client programs and toolkit items on this PC, each marked keep; the answer names the ones to
 # uninstall (numbers or names, comma-separated, or all; empty = keep everything).
 # $OwnedNames: the toolkit items "all" takes (what the set-up installed or chose); $null takes every one.
-function Read-ItemPick($AppItems, $Candidates, $OwnedNames = $null) {
+function Read-ItemPick($AppItems, $Candidates, $OwnedNames = $null, [string[]]$KeepNames = @(), [string[]]$GivenTools = @()) {
+    # the -Keep names are not offered, and with -Tools its names stand for the toolkit items
+    $AppItems = @($AppItems | Where-Object { $_.name -notin $KeepNames })
+    $listed = @(if ($GivenTools.Count -eq 0) { $Candidates | Where-Object { $_['name'] -notin $KeepNames } })
     $entries = @(@($AppItems | ForEach-Object { [ordered]@{ name = $_.name; text = "$($_.label), $($_.kind)" } }) +
-        @($Candidates | ForEach-Object { [ordered]@{ name = $_['name']; text = "$($_['kind'])$(if ($_['item'].Contains('why')) { ": $($_['item']['why'])" })" } }))
-    if ($entries.Count -eq 0) { return @() }
+        @($listed | ForEach-Object { [ordered]@{ name = $_['name']; text = "$($_['kind'])$(if ($_['item'].Contains('why')) { ": $($_['item']['why'])" })" } }))
+    if ($entries.Count -eq 0) { return $GivenTools }
     $lines = for ($index = 0; $index -lt $entries.Count; $index++) { '{0,3}. [keep] {1} ({2})' -f ($index + 1), $entries[$index].name, $entries[$index].text }
     $known = @($entries | ForEach-Object { $_.name })
     $prompt = "Client programs and toolkit items on this PC, all kept:`n$($lines -join "`n")`nNumbers or names to uninstall, comma-separated, or all (empty = keep everything)"
     for (;;) {
         $tokens = @((Read-Host -Prompt $prompt).Trim() -split '[,\s]+' | Where-Object { $_ })
-        if ($tokens.Count -eq 0) { return @() }
+        if ($tokens.Count -eq 0) { return $GivenTools }
         if ('all' -in $tokens) {
             $owned = @($known | Where-Object { $null -eq $OwnedNames -or $_ -in $OwnedNames -or $_ -in @($AppItems | ForEach-Object { $_.name }) })
             $named = @($tokens | Where-Object { $_ -ne 'all' -and $_ -in $known })
-            return @($owned + $named | Select-Object -Unique)
+            return @($owned + $named + $GivenTools | Select-Object -Unique)
         }
         $names = @($tokens | ForEach-Object { if ($_ -match $MenuNumberPattern -and [int]$_ -ge 1 -and [int]$_ -le $entries.Count) { $known[[int]$_ - 1] } else { $_ } })
-        if (@($names | Where-Object { $_ -notin $known }).Count -eq 0) { return @($names | Select-Object -Unique) }
+        if (@($names | Where-Object { $_ -notin $known }).Count -eq 0) { return @($names + $GivenTools | Select-Object -Unique) }
         $prompt = "Numbers go from 1 to $($entries.Count), names as listed; numbers or names, comma-separated, or all (empty = keep everything)"
     }
 }

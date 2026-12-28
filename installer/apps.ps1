@@ -6,6 +6,12 @@
 # (comma-separated: winget ids, npm:<package>, mise:<tool>, psmodule:<name>, plugin:<id>) and for running processes.
 $TestPackagesVariable = 'AGENTS_TEST_INSTALLED_PACKAGES'
 $TestProcessesVariable = 'AGENTS_TEST_RUNNING_PROCESSES'
+# Tests: the sources (mise, npm) that act as if they could not list what they installed.
+$TestUnreadableVariable = 'AGENTS_TEST_UNREADABLE_SOURCES'
+# The winget package of mise: with it installed, a mise or npm that lists nothing readable leaves its tools unknown.
+$MisePackageId = 'jdx.mise'
+# mise, npm: the sources that could not list their tools this time (filled as they are read).
+$UnknownPackageSources = [System.Collections.Generic.List[string]]::new()
 # winget exit codes that mean "nothing to do": already installed, no applicable update
 $WingetNothingToDoExitCodes = @(-1978335135, -1978335189)
 # True when this run installed a client program or the toolkit changed programs or PATH: the closing steps then start with
@@ -30,6 +36,7 @@ function Add-InstalledPackageSource([string]$SourceName) {
     $set = $script:InstalledPackageCache
     if ($env:AGENTS_INSTALL_TEST -eq '1') {
         foreach ($name in @("$([Environment]::GetEnvironmentVariable($TestPackagesVariable))" -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })) { [void]$set.Add($name) }
+        if ($SourceName -in @("$([Environment]::GetEnvironmentVariable($TestUnreadableVariable))" -split ',')) { $UnknownPackageSources.Add($SourceName) }
         return
     }
     $PSNativeCommandUseErrorActionPreference = $false
@@ -53,18 +60,20 @@ function Add-InstalledPackageSource([string]$SourceName) {
             }
         }
         'npm' {
-            if (-not (Get-Command npm -ErrorAction SilentlyContinue)) { return }
+            if (-not (Get-Command npm -ErrorAction SilentlyContinue)) { $UnknownPackageSources.Add('npm'); return }
             $npmText = (& npm ls -g --depth=0 --json 2>$null) -join "`n"
             try { $npm = ConvertFrom-JsonText $npmText } catch { $npm = $null }
             if ($npm -is [System.Collections.IDictionary] -and $npm['dependencies'] -is [System.Collections.IDictionary]) {
                 foreach ($name in @($npm['dependencies'].Keys)) { [void]$set.Add("npm:$name") }
             }
+            if ($npm -isnot [System.Collections.IDictionary]) { $UnknownPackageSources.Add('npm') }
         }
         'mise' {
-            if (-not (Get-Command mise -ErrorAction SilentlyContinue)) { return }
+            if (-not (Get-Command mise -ErrorAction SilentlyContinue)) { $UnknownPackageSources.Add('mise'); return }
             $miseText = (& mise ls -g --json 2>$null) -join "`n"
             try { $mise = ConvertFrom-JsonText $miseText } catch { $mise = $null }
             if ($mise -is [System.Collections.IDictionary]) { foreach ($name in @($mise.Keys)) { [void]$set.Add("mise:$name") } }
+            else { $UnknownPackageSources.Add('mise') }
         }
         'psmodule' {
             # PowerShellGet's records, not Get-Module: a module that ships with Windows (Pester 3.4) cannot be uninstalled
@@ -89,6 +98,7 @@ function Get-InstalledPackageSet([string[]]$Sources) {
     if ($null -eq $script:InstalledPackageCache) {
         $script:InstalledPackageCache = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
         $script:LoadedPackageSources = @{}
+        $UnknownPackageSources.Clear()
     }
     foreach ($source in $Sources) {
         if ($script:LoadedPackageSources.ContainsKey($source)) { continue }
@@ -105,6 +115,12 @@ function Get-InstalledPackage([switch]$Toolkit) {
     $sources = @('winget', 'npm', 'mise')
     if ($Toolkit) { $sources += @('psmodule', 'plugin') }
     return , (Get-InstalledPackageSet $sources)
+}
+
+# The sources whose tools are unknown though winget lists mise (without mise there is nothing to miss).
+function Get-UnknownToolSource {
+    if (-not (Get-InstalledPackageSet @('winget', 'npm', 'mise')).Contains($MisePackageId)) { return @() }
+    return @($UnknownPackageSources | Select-Object -Unique)
 }
 
 # True when winget lists the package (used when `winget export` failed).
@@ -214,6 +230,17 @@ function Invoke-WingetInstall([string]$PackageId, [string]$Name) {
 # Where setup.ps1 unpacks a release-zip item.
 function Get-ReleaseZipFolder($Tool) { return Join-Path $env:LOCALAPPDATA "Programs\$($Tool['id'])\$($Tool['folder'])" }
 
+# The folders of a release-zip item that are there, whatever version they are of: the inventory's folder name with any
+# version number in its place. Other folders beside them are the owner's.
+function Get-ReleaseZipFolderPresent($Tool) {
+    $current = Get-ReleaseZipFolder $Tool
+    $parent = Split-Path -Parent $current
+    if (-not (Test-Path -LiteralPath $parent)) { return @() }
+    $namePattern = [regex]::Escape($Tool['folder'])
+    if ($Tool.Contains('version')) { $namePattern = $namePattern.Replace([regex]::Escape($Tool['version']), '\d+(\.\d+)*') }
+    return @(Get-ChildItem -LiteralPath $parent -Directory -Force | Where-Object { $_.Name -match "^$namePattern`$" } | ForEach-Object { $_.FullName })
+}
+
 # A winget item's installed package id: the pinned one, or for a runtime with an LTS line (installed at the major its
 # vendor's feed named then) the newest installed id of that line; the pinned id when none is installed.
 function Get-InstalledWingetPackage($Tool, $Installed) {
@@ -230,7 +257,7 @@ function Get-ToolkitCandidate {
     $candidates = [System.Collections.Generic.List[object]]::new()
     foreach ($tool in @($Inventory['tools'] | Where-Object { $_ -and (Test-InstallableItem $_) })) {
         if ($tool['kind'] -eq 'release-zip') {
-            if (Test-Path -LiteralPath (Get-ReleaseZipFolder $tool)) { $candidates.Add([ordered]@{ name = $tool['id']; kind = 'release-zip'; package = $tool['id']; item = $tool }) }
+            if (@(Get-ReleaseZipFolderPresent $tool).Count -gt 0) { $candidates.Add([ordered]@{ name = $tool['id']; kind = 'release-zip'; package = $tool['id']; item = $tool }) }
             continue
         }
         $key = switch ($tool['kind']) {
