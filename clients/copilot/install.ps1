@@ -61,7 +61,8 @@ function Clear-CopilotMcpConfig {
     Write-Output '--- mcp-config.json'
     $incoming = Read-TreeJson 'mcp-config.json'
     if ($null -eq $incoming) { Write-Output 'absent in repo: mcp-config.json'; return }
-    $incoming = Merge-Dictionary $incoming ([ordered]@{})
+    $record = Get-RepoRecord 'mcp-config.json'
+    $incoming = Merge-Dictionary $(if ($record) { $record } else { $incoming }) ([ordered]@{})
     $repoServers = if ($incoming['mcpServers'] -is [System.Collections.IDictionary]) { $incoming['mcpServers'] } else { [ordered]@{} }
     $incoming.Remove('mcpServers')
     $withoutRepoServers = {
@@ -82,7 +83,8 @@ function Clear-CopilotSetting {
     Write-Output '--- settings.json'
     $incoming = Read-TreeJson 'settings.json'
     if ($null -eq $incoming) { Write-Output 'absent in repo: settings.json'; return }
-    $incoming = Merge-Dictionary $incoming ([ordered]@{})
+    $record = Get-RepoRecord 'settings.json'
+    $incoming = Merge-Dictionary $(if ($record) { $record } else { $incoming }) ([ordered]@{})
     $repoAgents = [ordered]@{}
     if ($incoming['subagents'] -is [System.Collections.IDictionary]) {
         $incoming['subagents'] = Merge-Dictionary $incoming['subagents'] ([ordered]@{})
@@ -224,6 +226,7 @@ function Install-CopilotMcpConfig {
     $result = Merge-CopilotMcpConfig $live.document $incoming
     foreach ($name in $result.newlyDisabled) { $NewlyDisabledServers.Add($name) }
     Save-MergedJson -Path $targetPath -Live $live -Merged $result.document -Label 'mcp-config.json'
+    Save-RepoRecord 'mcp-config.json' $incoming
 }
 
 # Per agent: the PC's keys stay (its model), the repo wins per key it defines (effortLevel).
@@ -268,6 +271,7 @@ function Install-CopilotSetting {
     if (-not $live) { return }
     $merged = Merge-CopilotSetting -Existing $live.document -Incoming $incoming -NewlyDisabledServers @($NewlyDisabledServers)
     Save-MergedJson -Path $targetPath -Live $live -Merged $merged -Label 'settings.json'
+    Save-RepoRecord 'settings.json' $incoming $UnionSettingKeys
     Add-DisabledHookIssue $merged
 }
 

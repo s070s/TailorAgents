@@ -88,6 +88,8 @@ function Clear-ClientConfig {
     $incoming = ConvertFrom-PortableNode (Read-JsonFile $incomingPath)
     foreach ($key in @('enabledPlugins', 'extraKnownMarketplaces', 'hooks')) { $incoming.Remove($key) }
     Add-PcSetting $incoming
+    $record = Get-RepoRecord 'settings.json'
+    if ($record) { $incoming = $record }
     $withoutOwnHooks = {
         param($Document)
         if ($Document['hooks'] -isnot [System.Collections.IDictionary]) { return $Document }
@@ -99,7 +101,40 @@ function Clear-ClientConfig {
         if ($hooks.Count -eq 0) { $Document.Remove('hooks') } else { $Document['hooks'] = $hooks }
         return $Document
     }
-    Clear-RepoJson -Path (Join-Path $ConfigDir 'settings.json') -Label 'settings.json' -Incoming $incoming -MapPaths @('env', 'permissions', 'modelSettings') -Prepare $withoutOwnHooks
+    $withoutRepoLeftover = {
+        param($Document)
+        $Document = & $withoutOwnHooks $Document
+        # without a record, what earlier versions wrote is known from the retired lists only
+        if (-not $record) { Remove-RetiredSetting $Document }
+        return $Document
+    }
+    Clear-RepoJson -Path (Join-Path $ConfigDir 'settings.json') -Label 'settings.json' -Incoming $incoming -MapPaths @('env', 'permissions', 'modelSettings') -Prepare $withoutRepoLeftover
+}
+
+# The former rules, env values and settings out of a parsed settings.json, each only while it holds what was written.
+function Remove-RetiredSetting($Settings) {
+    if ($Settings['env'] -is [System.Collections.IDictionary]) {
+        $Settings['env'] = Select-CurrentEnvValue (Merge-Dictionary $Settings['env'] ([ordered]@{}))
+        if ($Settings['env'].Count -eq 0) { $Settings.Remove('env') }
+    }
+    if ($Settings['permissions'] -is [System.Collections.IDictionary]) {
+        $permissions = Merge-Dictionary $Settings['permissions'] ([ordered]@{})
+        foreach ($pair in @(@('allow', $RetiredAllowRules), @('ask', $RetiredAskRules), @('deny', $RetiredDenyRules))) {
+            $listName, $retiredRules = $pair
+            if (-not $permissions.Contains($listName)) { continue }
+            $kept = @(@($permissions[$listName]) | Where-Object { $_ -notin $retiredRules })
+            if ($kept.Count -eq 0) { $permissions.Remove($listName) } else { $permissions[$listName] = $kept }
+        }
+        if ($permissions.Count -eq 0) { $Settings.Remove('permissions') } else { $Settings['permissions'] = $permissions }
+    }
+    Remove-RetiredSettingValue $Settings
+}
+
+function Remove-RetiredSettingValue($Settings) {
+    foreach ($name in @($RetiredSettingValues.Keys)) {
+        $retired = $RetiredSettingValues[$name]
+        if ($Settings.Contains($name) -and $Settings[$name] -is $retired.GetType() -and $Settings[$name] -eq $retired) { $Settings.Remove($name) }
+    }
 }
 
 function Complete-ClientInstall {
@@ -244,10 +279,7 @@ function Merge-Setting($Existing, $Incoming) {
     if ($Incoming.Contains('extraKnownMarketplaces')) {
         $merged['extraKnownMarketplaces'] = Select-UsedMarketplace -Marketplaces $merged['extraKnownMarketplaces'] -Incoming $Incoming['extraKnownMarketplaces'] -ExistingSettings $merged
     }
-    foreach ($name in @($RetiredSettingValues.Keys)) {
-        $retired = $RetiredSettingValues[$name]
-        if ($merged.Contains($name) -and $merged[$name] -is $retired.GetType() -and $merged[$name] -eq $retired) { $merged.Remove($name) }
-    }
+    Remove-RetiredSettingValue $merged
     return $merged
 }
 
@@ -328,6 +360,10 @@ function Install-Setting {
     Add-MissingSecretStep -Incoming $incoming -Live $live.document
     $merged = Merge-Setting $live.document $incoming
     Save-MergedJson -Path $targetPath -Live $live -Merged $merged -Label 'settings.json'
+    # hooks are known by their path, and the plugins are the toolkit part's: neither goes by the record
+    $written = Merge-Dictionary $incoming ([ordered]@{})
+    foreach ($key in @('enabledPlugins', 'extraKnownMarketplaces', 'hooks')) { $written.Remove($key) }
+    Save-RepoRecord 'settings.json' $written @('permissions.allow', 'permissions.ask', 'permissions.deny')
 }
 
 # True when a dotted path (statusLine.command, hooks.Stop.0.hooks.0.command) names a value in parsed settings.

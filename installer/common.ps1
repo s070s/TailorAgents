@@ -20,6 +20,9 @@
 #   client's), $Selection, $PcProfile and $ClientOptions.
 
 $OwnManifestName = 'repo-files.json'
+# What the merges of the native configs took from the repo, by file name, so uninstall.ps1 takes out what was written
+# then, not what the checkout holds by now. Kept in the config dir beside repo-files.json; the repo copy holds no secret.
+$RepoRecordName = 'repo-config.json'
 $RenderedMarkerName = '.rendered'
 $ToolkitFolder = 'skills\fresh-pc-setup'
 $ForwardToken = '<CFG>'
@@ -1226,6 +1229,34 @@ function Move-RetiredRepoFile([string]$TargetDir, [System.Collections.IDictionar
     $manifestText = (($manifest | ConvertTo-Json -Depth 5) -replace "`r`n", "`n") + "`n"
     $manifestUnchanged = (Test-Path -LiteralPath $manifestPath) -and ((Get-Content -LiteralPath $manifestPath -Raw) -ceq $manifestText)
     if (-not $DryRun -and -not $manifestUnchanged) { Write-Utf8LfFile $manifestPath $manifestText }
+}
+
+# --- the record of what the merges wrote
+
+# The record with $Incoming added: objects key by key, so a key the repo has dropped since stays known; the lists at
+# $UnionPaths (dotted keys) as a union; the repo's newest value everywhere else.
+function Add-RecordedValue($Recorded, $Incoming, [string]$Path, [string[]]$UnionPaths) {
+    if ($Incoming -is [System.Collections.IDictionary]) {
+        $result = Merge-Dictionary $Recorded ([ordered]@{})
+        foreach ($key in @($Incoming.Keys)) {
+            $childPath = if ($Path) { "$Path.$key" } else { "$key" }
+            $result[$key] = Add-RecordedValue $(if ($result.Contains($key)) { , $result[$key] }) $Incoming[$key] $childPath $UnionPaths
+        }
+        return $result
+    }
+    if ($Path -in $UnionPaths -and $Incoming -is [System.Collections.IList]) { return , (Merge-UniqueList $Recorded $Incoming) }
+    return , $Incoming
+}
+
+# Adds what a merge just wrote into $Label to the config dir's record (a dry run writes nothing).
+function Save-RepoRecord([string]$Label, $Incoming, [string[]]$UnionPaths = @()) {
+    if ($DryRun) { return }
+    $path = Join-Path $ConfigDir $RepoRecordName
+    $record = Read-OwnJsonFile $path
+    if ($record -isnot [System.Collections.IDictionary]) { $record = [ordered]@{} }
+    $record[$Label] = Add-RecordedValue $(if ($record.Contains($Label)) { $record[$Label] }) $Incoming '' $UnionPaths
+    $text = (($record | ConvertTo-Json -Depth 50) -replace "`r`n", "`n") + "`n"
+    if ((Read-TextFile $path) -replace "`r`n", "`n" -cne $text) { Write-Utf8LfFile $path $text }
 }
 
 # --- JSON merge helpers

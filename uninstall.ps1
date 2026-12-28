@@ -408,10 +408,12 @@ function Uninstall-ClientSetup([string]$Client, $RemovedSetups) {
     $machineRule = $ClientManifest['install']['machineRule']
     if ($machineRule) { Clear-GeneratedFile $machineRule }
     Clear-GeneratedFile 'pc-profile.json'
-    foreach ($state in $states) {
-        # with changed items kept, repo-files.json stays too: a later -RemoveChanged run finds them through it
-        if ($keptCount -eq 0) { Move-PathToBin @(Join-Path $state.root.dir $OwnManifestName) $state.root.dir 'set-up' }
-        Clear-EmptyFolder (@($state.files.same) + @($state.files.changed)) $state.root.dir
+    foreach ($state in $states) { Clear-EmptyFolder (@($state.files.same) + @($state.files.changed)) $state.root.dir }
+    # with changed items kept, the records stay too: a later -RemoveChanged run finds them through those. repo-files.json
+    # goes last, so a run that stops before it still sees the set-up.
+    if ($keptCount -eq 0) {
+        Move-PathToBin @(Join-Path $ConfigDir $RepoRecordName) $ConfigDir 'set-up'
+        foreach ($state in $states) { Move-PathToBin @(Join-Path $state.root.dir $OwnManifestName) $state.root.dir 'set-up' }
     }
     if ($keptCount -eq 0) { $RemovedSetups.Add($Client) }
 }
@@ -547,7 +549,10 @@ function Save-SharedState([string[]]$RemovedSetups, [bool]$AnySetupLeft, [bool]$
         }
     }
     if ($RemoveBackups) { Move-PathToBin @(Find-BackupFile $SharedFolder) $SharedFolder 'backups' }
-    if (-not $DryRun -and (Test-Path -LiteralPath $SharedFolder) -and @(Get-ChildItem -LiteralPath $SharedFolder -Force).Count -eq 0) { Remove-Item -LiteralPath $SharedFolder -Force }
+    if (-not $DryRun -and (Test-Path -LiteralPath $SharedFolder) -and @(Get-ChildItem -LiteralPath $SharedFolder -Force).Count -eq 0) {
+        try { Remove-Item -LiteralPath $SharedFolder -Force }
+        catch { Write-Output "kept: $SharedFolder (the empty folder is in use: $($_.Exception.Message))" }
+    }
 }
 
 # Every client after the run: its config reads and names no removed file; with its set-up left, Node (and for Claude

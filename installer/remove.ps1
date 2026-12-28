@@ -94,7 +94,8 @@ function Get-PathSize([string]$Path) {
     $options = [IO.EnumerationOptions]::new()
     $options.RecurseSubdirectories = $true
     $options.IgnoreInaccessible = $true
-    $options.AttributesToSkip = [IO.FileAttributes]0
+    # a folder link is not followed: the bin takes the link, not what it points at
+    $options.AttributesToSkip = [IO.FileAttributes]::ReparsePoint
     $total = [long]0
     foreach ($file in [IO.DirectoryInfo]::new($Path).EnumerateFiles('*', $options)) { $total += $file.Length }
     return $total
@@ -121,7 +122,7 @@ function Test-ExceedsRecycleBin([string]$Path) {
 # $RecycleRefusal says why a path stayed. In a console the shell's own question (delete for good?) is the last safety net.
 function Move-ToRecycleBin([string[]]$Paths) {
     $existing = @($Paths | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -Unique)
-    if ($existing.Count -eq 0 -or $DryRun) { return @() }
+    if ($existing.Count -eq 0) { return @() }
     foreach ($path in $existing) { if (-not [IO.Path]::IsPathFullyQualified($path)) { throw "not a full path: $path" } }
     # the test trash folder takes any length
     $limit = if ($env:AGENTS_INSTALL_TEST -eq '1') { [int]::MaxValue } else { $RecyclePathLimit }
@@ -129,10 +130,12 @@ function Move-ToRecycleBin([string[]]$Paths) {
     foreach ($path in $tooLong) { $script:RecycleRefusal[$path] = "$path is too long for the Recycle Bin (over $RecyclePathLimit characters): move or delete it by hand" }
     $fitting = @($existing | Where-Object { $_.Length -le $limit })
     $tooBig = @()
-    if (-not (Test-InteractiveConsole)) {
+    # a dry run makes both checks, so it names what would stay, and moves nothing
+    if ($DryRun -or -not (Test-InteractiveConsole)) {
         $tooBig = @($fitting | Where-Object { Test-ExceedsRecycleBin $_ })
         $fitting = @($fitting | Where-Object { $_ -notin $tooBig })
     }
+    if ($DryRun) { return @($tooBig + $tooLong) }
     if ($env:AGENTS_INSTALL_TEST -eq '1') { return @(@(Move-ToTestTrash $fitting) + $tooBig + $tooLong) }
     if ($fitting.Count -gt 0) {
         $operation = [Activator]::CreateInstance($RecycleBinType.GetNestedType('FileOperation'))
@@ -181,11 +184,12 @@ function Move-PathToBin([string[]]$Paths, [string]$Root, [string]$What) {
         $label = if ($Root -and (Test-PathInside $path $Root)) { [IO.Path]::GetRelativePath($Root, $path) } else { $path }
         if ($path -in $left) {
             $reason = if ($script:RecycleRefusal.ContainsKey($path)) { $script:RecycleRefusal[$path] } else { "$path could not go to the Recycle Bin (in use?); close the program using it and run uninstall.ps1 again" }
-            $Issues.Add("$What`: $reason")
+            if ($DryRun) { Write-Output "would stay: $reason" }
+            else { $Issues.Add("$What`: $reason") }
         }
         else { Write-Change 'removed' $label }
         # a path that is gone (a dry run counts as gone) took every file with it; one that stayed is checked file by file
-        $gone = $DryRun -or -not (Test-Path -LiteralPath $path)
+        $gone = ($DryRun -and $path -notin $left) -or -not (Test-Path -LiteralPath $path)
         $removedHere = @($filesOf[$path] | Where-Object { $gone -or -not (Test-Path -LiteralPath $_) })
         foreach ($file in $removedHere) { $RemovedFiles.Add($file) }
         if ($gone -and $folders.Contains($path)) { $RemovedFolders[(Get-FullPath $path)] = $removedHere }
@@ -201,7 +205,9 @@ function Clear-EmptyFolder([string[]]$FilePaths, [string]$Root) {
         while ($current -and (Test-PathInside $current $Root) -and -not ((Get-FullPath $current) -ieq (Get-FullPath $Root))) {
             if (-not (Test-Path -LiteralPath $current)) { $current = Split-Path -Parent $current; continue }
             if (@(Get-ChildItem -LiteralPath $current -Force).Count -gt 0) { break }
-            Remove-Item -LiteralPath $current -Force
+            # a program whose current folder it is (a terminal, an Explorer window) holds an empty folder too
+            try { Remove-Item -LiteralPath $current -Force }
+            catch { Write-Output "kept: $current (the empty folder is in use: $($_.Exception.Message))"; break }
             $current = Split-Path -Parent $current
         }
     }
@@ -320,8 +326,8 @@ function Select-NonRepoDictionary($Live, $Incoming, [string]$Path, [string[]]$Ma
 }
 
 # Named entries the repo defines whole (MCP servers, agents): an entry goes whole, the PC's own keys of it ($PcKeys:
-# tokens, its model, its disabled choice) with it, unless the PC changed one of the repo's keys (then it stays and is
-# reported, or goes with $RemoveChangedValues). Returns the names that went; $Live is changed in place.
+# tokens, its model, its disabled choice) with it, unless the PC changed one of the repo's keys or added another one
+# (then it stays and is reported, or goes with $RemoveChangedValues). Returns the names that went; $Live is changed in place.
 function Clear-RepoEntry($Live, $Incoming, [string]$Path, [string[]]$PcKeys = @()) {
     $removed = [System.Collections.Generic.List[string]]::new()
     if ($Live -isnot [System.Collections.IDictionary] -or $Incoming -isnot [System.Collections.IDictionary]) { return , $removed }
@@ -336,6 +342,8 @@ function Clear-RepoEntry($Live, $Incoming, [string]$Path, [string[]]$PcKeys = @(
                     if ($liveEntry.Contains($key)) { $liveValue = $liveEntry[$key] }
                     if ((ConvertTo-CompactJson $liveValue) -cne (ConvertTo-CompactJson $repoEntry[$key])) { $key }
                 }
+                # a key the PC added to the entry is a change of it too
+                foreach ($key in @($liveEntry.Keys | Where-Object { $_ -notin $PcKeys -and -not $repoEntry.Contains($_) })) { $key }
             }
             elseif ((ConvertTo-CompactJson $liveEntry) -cne (ConvertTo-CompactJson $repoEntry)) { '' })
         if ($changedKeys.Count -gt 0 -and -not $RemoveChangedValues) {
@@ -346,6 +354,15 @@ function Clear-RepoEntry($Live, $Incoming, [string]$Path, [string[]]$PcKeys = @(
         $removed.Add($name)
     }
     return , $removed
+}
+
+# What the installs on this PC wrote into a native config (Save-RepoRecord); $null without a record that can be read,
+# as after an install from before the record: the caller then goes by the checkout's render.
+function Get-RepoRecord([string]$Label) {
+    try { $record = Read-JsonFile (Join-Path $ConfigDir $RepoRecordName) }
+    catch { return $null }
+    if ($record -isnot [System.Collections.IDictionary] -or $record[$Label] -isnot [System.Collections.IDictionary]) { return $null }
+    return $record[$Label]
 }
 
 # A native JSON config as it is on this PC ($null when it is not plain JSON: reported, left alone).

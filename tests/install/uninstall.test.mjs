@@ -3,10 +3,11 @@
 // AGENTS_TEST_RUNNING_PROCESSES stand in for winget, npm, mise and the running programs. The real home is never read.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { parseToml } from '../../tools/toml-merge.mjs';
-import { REPO_DIR, fileHashes, installedHashes, newHome, newScratchRoot, noPwsh, quotePwsh, readJson, removeScratchRoot, runInstall, runPwsh, scratchEnv, writeJson } from './helpers.mjs';
+import { REPO_DIR, fileHashes, installedHashes, newHome, newScratchRoot, noPwsh, quotePwsh, readJson, removeScratchRoot, runInstall, runPwsh, scratchEnv, writeJson, writeTree } from './helpers.mjs';
 
 const UNINSTALL = path.join(REPO_DIR, 'uninstall.ps1');
 const REMOVE_FUNCTIONS = path.join(REPO_DIR, 'installer', 'remove.ps1');
@@ -318,6 +319,97 @@ test('no text of the uninstall promises the Recycle Bin for programs, tools and 
 test('the last line of the uninstall names who uninstalled what is not in the Recycle Bin', () => {
   const lastLine = /^Write-Output '(- restart each client [^']*)'/m.exec(readText(UNINSTALL))[1];
   assert.match(lastLine, /removed files and folders are in the Recycle Bin; programs, tools and plugins that winget, npm, mise, PowerShell or Claude Code uninstalled are not, and come back only with a new install/);
+});
+
+test('values and rules an earlier repo wrote go too: from the record of the install, without one from the retired lists', { skip: noPwsh }, () => {
+  const layout = newLayout('older-repo');
+  const olderTree = writeTree(path.join(scratchRoot, 'older-repo-tree'), {
+    'settings.json': '{ "model": "older-model", "permissions": { "deny": ["Bash(dropped-since *)"] } }\n',
+  });
+  const older = runInstall(layout, ['-Clients', 'claude', '-Set', 'Essentials', '-TreeDir', olderTree]);
+  assert.equal(older.status, 0, older.output);
+  install(layout, 'claude');
+  const result = uninstall(layout, ['-Clients', 'claude', '-Parts', 'setup']);
+  assert.equal(result.status, 0, result.output);
+  assert.doesNotMatch(result.output, /kept \(changed on this PC\)/);
+  const settingsPath = path.join(layout.claude, 'settings.json');
+  assert.ok(!fs.existsSync(settingsPath) || !/older-model|dropped-since|"model"/.test(readText(settingsPath)), 'nothing of the repo stays');
+  assert.ok(!fs.existsSync(path.join(layout.claude, 'repo-config.json')), 'the record went with the set-up');
+
+  const plain = newLayout('older-repo-no-record');
+  install(plain, 'claude');
+  fs.rmSync(path.join(plain.claude, 'repo-config.json'));
+  const plainPath = path.join(plain.claude, 'settings.json');
+  const settings = readJson(plainPath);
+  settings.permissions.deny.push('Bash(git stash *)', 'Bash(my-own *)');
+  settings.env.BASH_MAX_OUTPUT_LENGTH = '50000';
+  settings.env.BASH_DEFAULT_TIMEOUT_MS = '900000';
+  writeJson(plainPath, settings);
+  const retired = uninstall(plain, ['-Clients', 'claude', '-Parts', 'setup']);
+  assert.equal(retired.status, 0, retired.output);
+  // the plugins and their marketplaces belong to the toolkit part, so they stay
+  const left = readJson(plainPath);
+  assert.deepEqual(left.env, { BASH_DEFAULT_TIMEOUT_MS: '900000' });
+  assert.deepEqual(left.permissions, { deny: ['Bash(my-own *)'] });
+});
+
+test('a key the PC added to a repo MCP server keeps the server, and is listed', { skip: noPwsh }, () => {
+  const layout = newLayout('added-key');
+  install(layout, 'copilot');
+  const mcpPath = path.join(layout.copilot, 'mcp-config.json');
+  const mcp = readJson(mcpPath);
+  mcp.mcpServers.playwright.timeout = 90;
+  writeJson(mcpPath, mcp);
+  const result = uninstall(layout, ['-Clients', 'copilot', '-Parts', 'setup']);
+  assert.equal(result.status, 0, result.output);
+  assert.match(result.output, /kept \(changed on this PC\): mcp-config\.json: mcpServers\.playwright\.timeout/);
+  assert.equal(readJson(mcpPath).mcpServers.playwright.timeout, 90);
+});
+
+test('the size check does not follow a folder link: the linked files do not count, and they stay', { skip: noPwsh }, () => {
+  const layout = newLayout('linked');
+  const target = path.join(layout.home, 'linked-target');
+  fs.mkdirSync(target, { recursive: true });
+  fs.writeFileSync(path.join(target, 'big.bin'), Buffer.alloc(2 * 1024 * 1024));
+  const tempDir = path.join(layout.temp, 'claude');
+  fs.mkdirSync(tempDir, { recursive: true });
+  fs.symlinkSync(target, path.join(tempDir, 'link'), 'junction');
+  const result = uninstall(layout, ['-Clients', 'claude', '-Parts', 'temp'], { AGENTS_TEST_RECYCLE_CAPACITY_MB: '1' });
+  assert.equal(result.status, 0, result.output);
+  assert.ok(!fs.existsSync(tempDir), 'the folder went');
+  assert.ok(fs.existsSync(path.join(target, 'big.bin')), 'the link\'s target stays');
+});
+
+test('a dry run names what the Recycle Bin would refuse', { skip: noPwsh }, () => {
+  const layout = newLayout('dry-too-big');
+  const tempFile = path.join(layout.temp, 'claude', 'big.bin');
+  fs.mkdirSync(path.dirname(tempFile), { recursive: true });
+  fs.writeFileSync(tempFile, Buffer.alloc(2 * 1024 * 1024));
+  const result = uninstall(layout, ['-Clients', 'claude', '-Parts', 'temp', '-DryRun'], { AGENTS_TEST_RECYCLE_CAPACITY_MB: '1' });
+  assert.equal(result.status, 0, result.output);
+  assert.match(result.output, /^would stay: .* is larger than the Recycle Bin \(2 MB > 1 MB\)/m);
+  assert.doesNotMatch(result.output, /^would remove: claude\r?$/m);
+});
+
+test('an empty set-up folder that is in use stays and is named; the client still goes and the backups part runs', { skip: noPwsh }, async () => {
+  const layout = newLayout('held-folder');
+  install(layout, 'claude');
+  const held = path.join(layout.claude, 'skills', 'audit');
+  const backup = path.join(layout.claude, 'settings.json.bak-20260101-120000-000-1234');
+  fs.writeFileSync(backup, '{}\n');
+  const holder = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { cwd: held, stdio: 'ignore' });
+  try {
+    const result = uninstall(layout, ['-Clients', 'claude', '-Parts', 'setup,backups']);
+    assert.equal(result.status, 0, result.output);
+    assert.match(result.output, /^kept: .*skills\\audit \(the empty folder is in use/m);
+    assert.ok(fs.existsSync(held));
+    assert.ok(!fs.existsSync(backup), 'the backups part ran');
+    assert.ok(!fs.existsSync(layout.clientsFile), 'the only client left clients.json');
+  } finally {
+    const exited = new Promise(resolve => holder.once('exit', resolve));
+    holder.kill();
+    await exited;
+  }
 });
 
 test('uninstall -DryRun lists what would go and writes nothing; a winget program is a dry-run line', { skip: noPwsh }, () => {
