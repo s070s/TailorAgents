@@ -63,8 +63,10 @@ skills/audit/SKILL.md
 skills/audit/evals/evals.json
 skills/audit/references/areas.md
 skills/audit/references/briefs.md
+skills/audit/references/rounds.md
 skills/audit/references/severity.md
 skills/audit/scripts/batch_plan.py
+skills/audit/scripts/rounds.mjs
 skills/automation-pacing/SKILL.md
 skills/clarify-form/SKILL.md
 skills/clarify-form/evals/evals.json
@@ -115,6 +117,9 @@ skills/optimize-performance/SKILL.md
 skills/optimize-performance/scripts/plan.mjs
 skills/optimize-performance/stacks.json
 skills/orient/SKILL.md
+skills/orient/assets/map-template.md
+skills/orient/evals/evals.json
+skills/orient/scripts/map.mjs
 skills/owner-report/SKILL.md
 skills/owner-report/evals/evals.json
 skills/parallel-helpers/SKILL.md
@@ -241,6 +246,12 @@ skills/tech-guides/software/python.md
 skills/tech-guides/software/typescript-javascript.md
 skills/terminator-desktop/SKILL.md
 skills/test-coverage/SKILL.md
+skills/test-suite/SKILL.md
+skills/test-suite/assets/test-plan-template.md
+skills/test-suite/assets/uat-template.md
+skills/test-suite/evals/evals.json
+skills/test-suite/references/levels.md
+skills/test-suite/scripts/plan-check.mjs
 skills/usage-pacing-and-stable-stop/SKILL.md
 skills/usage-pacing-and-stable-stop/evals/evals.json
 skills/usage-pacing-and-stable-stop/scripts/stop_math.py

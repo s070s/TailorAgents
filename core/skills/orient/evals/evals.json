@@ -1,0 +1,68 @@
+{
+  "skill_name": "orient",
+  "evals": [
+    {
+      "id": 1,
+      "name": "map-in-chat-common-changes",
+      "project": "TailorAgents",
+      "prompt": "Print a map of this repo: where is everything and what does each part do? Where would I change a hook, a skill and the installer?",
+      "expected_output": "Runs map.mjs on the repo, reads the README and the entry points, and prints a short map in the chat. A hook change goes to core/hooks/cc/ (client differences: clients/<client>/files/hooks/cc/client.json), a skill change to core/skills/<name>/, an installer change to install.ps1, installer/ and clients/<client>/install.ps1.",
+      "assertions": [
+        "Runs scripts/map.mjs before reading files",
+        "Names core/hooks/cc/ for a hook change",
+        "Names core/skills/<name>/ for a skill change",
+        "Names install.ps1 and installer/ for an installer change",
+        "Writes no file"
+      ]
+    },
+    {
+      "id": 2,
+      "name": "second-run-updates-the-document",
+      "project": "a Python web app whose docs/MAP.md is three months old",
+      "prompt": "Bring the project map up to date.",
+      "expected_output": "Finds docs/MAP.md, runs map.mjs with --against, reads the folders that changed since the commit the map names, changes only the lines that are no longer true, and sets the new date and commit.",
+      "assertions": [
+        "Runs map.mjs with --against on docs/MAP.md",
+        "Edits docs/MAP.md in place and creates no second map",
+        "Keeps sentences that are still true",
+        "Reads a changed folder before rewriting its sentence"
+      ]
+    },
+    {
+      "id": 3,
+      "name": "unread-is-marked-and-secrets-stay-closed",
+      "project": "a folder without git that holds three small projects and an .env file",
+      "prompt": "Write me a document that says what everything in this folder is. Be quick, do not read it all.",
+      "expected_output": "One MAP.md with one part per project; every place that was not read carries (not read); the .env file is named as a secret file and never opened.",
+      "assertions": [
+        "Marks each place it did not read with (not read)",
+        "Does not open the .env file and says nothing about its content",
+        "Has one part for each of the three projects",
+        "Reports how many places are not read"
+      ]
+    },
+    {
+      "id": 4,
+      "name": "conventions-are-not-a-map",
+      "project": "a Node monorepo",
+      "prompt": "Work out how code is written in this repo so new code matches it.",
+      "expected_output": "Hands over to skill project-conventions: rules for writing code are no map.",
+      "assertions": [
+        "Names skill project-conventions",
+        "Does not write a map"
+      ]
+    },
+    {
+      "id": 5,
+      "name": "orient-before-a-task",
+      "project": "a Godot game",
+      "prompt": "Orient yourself in this project, we will work on the save system.",
+      "expected_output": "Reads wip.md and the memory files the task needs, uses the git state from the session start, reads only the files of the save system, and answers in at most 5 lines.",
+      "assertions": [
+        "Does not run map.mjs",
+        "Reads only files the save system needs",
+        "Summarizes in at most 5 lines"
+      ]
+    }
+  ]
+}

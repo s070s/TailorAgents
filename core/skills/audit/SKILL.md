@@ -1,11 +1,11 @@
 ---
 name: audit
-description: Audit a project, files or changes by area and severity. Not for one bug (debug-protocol).
+description: Audit a project, files or changes by area and severity, in n rounds. Not for one bug (debug-protocol).
 ---
 
 # Audit
 
-Find what is wrong in a project, in named files or in the current changes, for the areas and severities the owner picks, with evidence for every finding. Read-only: the audit writes nothing but its registry; fixing is a separate step the owner approves.
+Find what is wrong in a project, in named files or in the current changes, for the areas and severities the owner picks, with evidence for every finding. Read-only: the audit writes nothing but its registry (with several rounds also their state file); fixing is a separate step the owner approves.
 
 **Adapter:** list this skill's `adapters` folder and take the file whose name or first lines match the project, when one does (the project's domains, baseline commands, own audit tools, registry place, later owners for routing). A {{agents:project-profile}} found by walking up from the working directory is a second source for the same facts: read it before asking.
 
@@ -19,6 +19,10 @@ Take each choice from the request; ask once, batched, only for what the request 
   The audit reads the scope plus only what it needs to judge it (callers, tests, config).
 - **Areas** [auto]: domain or area ids from `references/areas.md` (`1`, `3.7`, `UX 7`, several at once), or `auto` (the stack and scope pick the domains, as areas.md says). Print the chosen area ids and names.
 - **Severities** [all, info last]: a set (`critical,high`) or a minimum (`>=medium`), as `references/severity.md` defines them.
+- **Rounds** [1]: "audit 3 times" → 3 rounds, "audit until clean" → `until-clean`; no number → one audit, whatever `audit_rounds` says (that setting only starts audits by itself).
+- **Personas** [none]: end users and reviewers that test the app, only when the request names them.
+
+More than one round, an added stop condition, personas, or an audit that `audit_rounds` started: read `references/rounds.md` now. It holds the start question, the round loop, the stop conditions and the report per round.
 
 ## 2. Evidence baseline
 
@@ -46,11 +50,11 @@ Every finding has: ID, area (id and name), severity with a one-line reason (`ref
 - **Report to the owner** (skill owner-report): findings sorted by severity, only the chosen severities, then a count per severity of what was found and filtered out (nothing is silently dropped); then the areas not checked live and the areas that need input, each with why.
 - **Routing**: a finding in code a later task will rewrite goes to that task with a "must also" line; everything else is "fix now". Always fix now: every critical, exploit, data loss.
 
-## 5. Fixing (only after the owner's OK)
+## 5. Fixing (only after the owner's OK; with several rounds asked once, before the first)
 
 - A few findings: fix tasks through skill project-tasks (`tasks.mjs add`), one root cause each, red test first.
 - Many: fix items (format in `references/briefs.md`), then `uv run --no-project python -I -X utf8 "{{agents:skills-dir}}/audit/scripts/batch_plan.py" items.json --size 3` (severity `C`, `H`, `M`, `L` for critical to low; info never becomes a fix item) builds batches with **disjoint files**, criticals first, waits honoured, items that touch everything last; run the batches with `parallel-helpers` or `worktree-item-pipeline`.
-- After a large fix round: a second audit by fresh auditors who have not seen the registry, plus a regression lens over what the fixes touched; done when it finds no new critical, high or medium.
+- After the fixes: repeat the steps that showed each fixed fault and run the related tests. With rounds left, the next round looks at what the fixes touched (`references/rounds.md` section 2). No number was asked for → no further round starts; after a large fix round the report says that no fresh auditor has looked at the fixes.
 
 ## Gotchas
 
@@ -64,4 +68,6 @@ Every finding has: ID, area (id and name), severity with a one-line reason (`ref
 | Guessing complaint, analytics or legal facts from the code | "needs input: <what>" |
 | A UI or performance verdict from reading code alone | check it live, or say "not checked live" |
 | Batches sharing a file | `batch_plan.py`; serialize hot spots |
-| Declaring done after the fixes | a second, independent audit |
+| Declaring the fixes audited after the last round | they were checked and tested; say that no fresh auditor looked at them |
+| "Clean" read as "no faults" | say what the last full round searched and found, no more |
+| A persona's opinion counted as a finding | repeat the step; not seen again → no finding |

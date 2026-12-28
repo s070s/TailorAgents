@@ -53,6 +53,9 @@ const USAGE_TEXT = 'usage: node workflow.mjs show [--json] | preset <name> [--pr
   + '| reset [--project] | line | values | review-kind [--base <ref> | --range <a>..<b>] [--json]   '
   + '(options: --config-dir <dir>, --root <dir>)';
 
+// Stands in a value list for any whole number from 1 up; it is no value itself.
+const NUMBER_FROM_ONE = '1+';
+const WHOLE_NUMBER_FROM_ONE = /^[1-9]\d*$/;
 // Each key's values most detailed, safest and most time-consuming first (the order `values`, the menus and the skill's
 // tables use). Where these differ the safest comes first: push=never does the least but can publish nothing.
 const ALLOWED_VALUES = {
@@ -71,6 +74,7 @@ const ALLOWED_VALUES = {
   review_small: ['40', '80', '150'],
   review_at: ['task', 'auto', 'end', 'push'],
   review_push: ['agent', 'off'],
+  audit_rounds: ['until-clean', NUMBER_FROM_ONE, 'off'],
   commit: ['ask', 'auto', 'off'],
   push: ['never', 'ask', 'auto'],
   docs: ['on', 'off'],
@@ -97,7 +101,7 @@ const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f]/;
 const DEFAULTS = {
   clarify: 'normal', plan: 'brief', requirements: 'light', tasks: 'list', deadline: 'off', implement: 'on', tests: 'after',
   test_each_task: 'on', test_end: 'off', test_scope: 'all', test_gate: 'off', review: 'sized', review_small: '80', review_at: 'auto',
-  review_push: 'agent', commit: 'auto', push: 'ask', docs: 'on', report: 'brief', ci: 'off', flow: 'per-task', guard_failure: 'refuse', secret_use: 'allow',
+  review_push: 'agent', audit_rounds: 'off', commit: 'auto', push: 'ask', docs: 'on', report: 'brief', ci: 'off', flow: 'per-task', guard_failure: 'refuse', secret_use: 'allow',
 };
 // The one table behind every ready-made choice. Each area has the same five levels: strict = the most thorough value of
 // every key, effective = most checks without stopping at each commit, balanced = the defaults, efficient = least usage
@@ -136,10 +140,11 @@ const AREA_LEVELS = {
   },
 };
 const AREA_NAMES = Object.keys(AREA_LEVELS);
-// A preset is its level in every area plus implement=on: all 18 ceremony keys in key order, never ci or flow (those
+// A preset is its level in every area plus implement=on and audit_rounds=off (only `set` turns audits that start by
+// themselves on): all 19 ceremony keys in key order, never ci or flow (those
 // describe the project, not the leniency) nor deadline, guard_failure and secret_use (the owner's own choices).
 function presetOfLevel(levelName) {
-  const merged = Object.assign({ implement: 'on' }, ...AREA_NAMES.map((areaName) => AREA_LEVELS[areaName][levelName]));
+  const merged = Object.assign({ implement: 'on', audit_rounds: 'off' }, ...AREA_NAMES.map((areaName) => AREA_LEVELS[areaName][levelName]));
   const ceremonyKeys = KEYS.filter((key) => !PROJECT_ONLY_KEYS.includes(key) && !SET_ONLY_KEYS.includes(key));
   return Object.fromEntries(ceremonyKeys.map((key) => [key, merged[key]]));
 }
@@ -290,10 +295,17 @@ function allowedListText() {
   return [...fixedValues, `${REVIEW_ALWAYS_KEY}: comma-separated globs, only with --project`].join('; ');
 }
 
+function isAllowedValue(key, value) {
+  const allowedValues = ALLOWED_VALUES[key];
+  if (value === NUMBER_FROM_ONE) return false;
+  if (allowedValues.includes(value)) return true;
+  return allowedValues.includes(NUMBER_FROM_ONE) && typeof value === 'string' && WHOLE_NUMBER_FROM_ONE.test(value);
+}
+
 // Returns an error text for a bad key/value pair, or null when it is allowed.
 function pairProblem(key, value) {
   if (!Object.hasOwn(ALLOWED_VALUES, key)) return `unknown key "${key}"`;
-  if (!ALLOWED_VALUES[key].includes(value)) return `invalid value "${value}" for ${key}`;
+  if (!isAllowedValue(key, value)) return `invalid value "${value}" for ${key}`;
   return null;
 }
 
@@ -656,7 +668,9 @@ function lineCommand(parsed) {
     return `${key}=${values[key]}${userMarker}`;
   };
   const overridden = KEYS.filter((key) => sources[key] === 'project');
-  let suffix = overridden.length > 0 ? ` (project overrides: ${overridden.join(', ')})` : '';
+  // The rules text has no room for this setting, so the line itself says when the audits run.
+  let suffix = values.audit_rounds === 'off' ? '' : ' (audit_rounds: when a task is finished, before its report, skill audit)';
+  if (overridden.length > 0) suffix += ` (project overrides: ${overridden.join(', ')})`;
   if (ignored.length > 0) suffix += ` (ignored: ${ignored.map(([label, keys]) => `${label}: ${keys.join(', ')}`).join('; ')})`;
   if (projectProblem) suffix += ` (project file not read: ${projectProblem})`;
   const pairs = shownKeys.length > 0 ? shownKeys.map(pairText).join(' ') : 'defaults';
@@ -672,7 +686,7 @@ function valuesCommand(parsed) {
   }));
   const variantText = Object.entries(VARIANT_CHANGES)
     .map(([name, changes]) => `${name}: balanced with ${Object.entries(changes).map(([key, value]) => `${key}=${value}`).join(' ')}`);
-  const presetLine = `presets: ${PRESET_NAMES.join('|')} (a level name: that level in every area, plus implement=on; ${variantText.join('; ')})`;
+  const presetLine = `presets: ${PRESET_NAMES.join('|')} (a level name: that level in every area, plus implement=on audit_rounds=off; ${variantText.join('; ')})`;
   const listLine = `${REVIEW_ALWAYS_KEY}: list of globs, project file only (set review_always=<glob>,<glob> --project; `
     + '* within a path segment, ** across segments, ? one character; an empty value removes it; no default)';
   return `${[...keyLines, listLine, ...areaLines, presetLine].join('\n')}\n`;

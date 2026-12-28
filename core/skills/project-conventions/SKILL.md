@@ -16,7 +16,7 @@ Writes `.agents/project/CONVENTIONS.md` and `ARCHITECTURE.md` from evidence, so 
 Sections: naming; formatting (tool and its config file); file and folder layout; imports and dependencies; error handling; logging; tests (framework, location, naming, how to run one file); commits. Every rule names its evidence: `path:line` or the config file.
 
 ## ARCHITECTURE.md
-Modules or layers and what each owns; entry points; data flow; external services and storage; the patterns in use, each with one example file; boundaries (what must not depend on what).
+Modules or layers and what each owns; entry points; data flow; external services and storage; the patterns in use, each with one example file; boundaries (what must not depend on what). Where every folder is and what it does belongs in the project's one map (skill orient): link to it, or hold it here when none exists; never both.
 
 ## Rules
 - Record only what the code shows or the owner states. Never add a rule because it is common elsewhere.
