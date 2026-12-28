@@ -1,0 +1,68 @@
+// Checks the engineering skills against the scratch render of every client: each description fits its limit and holds
+// trigger words no other skill's description has, each body names its neighbours, the evals cover the three kinds of
+// case, and the reference tables hold every topic they promise.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { ALL_CLIENTS, describeEachClient, fullRunTest } from '../support/rendered-clients.mjs';
+import { readFrontmatter, readJson } from '../support/tree-files.mjs';
+
+const MINIMUM_EVALS = 3;
+const SKILLS = [
+  {
+    name: 'maintainable-code',
+    maxDescription: 90,
+    triggers: ['refactor', 'dedupe', 'tech debt', 'solid'],
+    neighbours: ['system-design', 'tech-stack-architect', 'project-conventions', 'performance-engineering'],
+    handOver: 'system-design',
+  },
+];
+
+// The rows of every markdown table under `heading` (of the whole text without one), each as its trimmed cells.
+function tableRows(text, heading = '') {
+  const section = heading ? text.split(`\n${heading}\n`)[1]?.split('\n## ')[0] ?? '' : text;
+  return section.split('\n').filter(line => line.startsWith('|') && !line.startsWith('|---')).map(line => line.split('|').slice(1, -1).map(cell => cell.trim()));
+}
+
+describeEachClient(ALL_CLIENTS, target => {
+  const skillsDir = path.join(target.treeDir, 'skills');
+  const skillText = (skill, ...parts) => fs.readFileSync(path.join(skillsDir, skill, ...parts), 'utf8').replace(/\r\n/g, '\n');
+  const sharedTest = fullRunTest(target);
+
+  for (const skill of SKILLS) {
+    test(`${skill.name}: the description fits its limit and its trigger words belong to no other skill`, () => {
+      const descriptions = fs.readdirSync(skillsDir, { withFileTypes: true }).filter(entry => entry.isDirectory())
+        .map(entry => [entry.name, readFrontmatter(path.join(skillsDir, entry.name, 'SKILL.md')).description.toLowerCase()]);
+      const own = new Map(descriptions).get(skill.name);
+      assert.ok(own.length <= skill.maxDescription, `${own.length} characters`);
+      for (const trigger of skill.triggers) {
+        assert.ok(own.includes(trigger), `"${trigger}" is missing`);
+        const others = descriptions.filter(([name, text]) => name !== skill.name && text.includes(trigger)).map(([name]) => name);
+        assert.deepEqual(others, [], `"${trigger}" is also a trigger of`);
+      }
+    });
+
+    sharedTest(`${skill.name}: the body names its neighbours, and an eval hands over to ${skill.handOver}`, () => {
+      const body = skillText(skill.name, 'SKILL.md') + fs.readdirSync(path.join(skillsDir, skill.name, 'references')).map(file => skillText(skill.name, 'references', file)).join('\n');
+      for (const neighbour of skill.neighbours) assert.match(body, new RegExp(`skill \`?${neighbour}\\b`));
+      const { skill_name: evalSkill, evals } = readJson(path.join(skillsDir, skill.name, 'evals', 'evals.json'));
+      assert.equal(evalSkill, skill.name);
+      assert.ok(evals.length >= MINIMUM_EVALS);
+      assert.ok(evals.some(item => item.assertions.some(line => line.includes(`skill ${skill.handOver}`))), 'no eval goes to the neighbour');
+    });
+  }
+
+  sharedTest('maintainable-code: every principle says when to use it, when not, and how to check it', () => {
+    const rows = tableRows(skillText('maintainable-code', 'references', 'principles.md')).filter(cells => !['Principle', 'Kind'].includes(cells[0]));
+    for (const cells of rows) {
+      assert.equal(cells.length, 4, cells[0]);
+      for (const cell of cells) assert.notEqual(cell, '', cells[0]);
+    }
+    const names = rows.map(cells => cells[0]).join('\n');
+    const principles = ['Single responsibility', 'Open/closed', 'Liskov substitution', 'Interface segregation', 'Dependency inversion', 'DRY', 'KISS',
+      'Separation of concerns', 'Clean Architecture', 'Dependency injection', 'Lifetimes', 'Maintainability', 'Domain-driven design', 'CQRS', 'Design pattern',
+      'Unnecessary complexity', 'Architecture violation', 'Maintainability risk'];
+    for (const principle of principles) assert.ok(names.includes(principle), principle);
+  });
+});

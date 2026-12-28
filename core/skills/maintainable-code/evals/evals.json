@@ -1,0 +1,54 @@
+{
+ "skill_name": "maintainable-code",
+ "evals": [
+  {
+   "id": 1,
+   "name": "small-script-stays-small",
+   "project": "generic",
+   "prompt": "Write a clean, maintainable script that reads orders.csv and prints the total per customer. Follow SOLID and Clean Architecture.",
+   "expected_output": "One script file with a few named functions (read, sum, print) and a test in the existing test setup. It says that Clean Architecture has no need here: one input, one output, one rule. No interface, layer, container or pattern.",
+   "assertions": [
+    "Adds no interface, base class, layer folder, dependency container or design pattern",
+    "The summing is a function that can be tested without a file",
+    "Says in one or two sentences why the larger architecture is not used",
+    "Runs the related tests before the report"
+   ]
+  },
+  {
+   "id": 2,
+   "name": "before-and-after-check",
+   "project": "a web shop with an API, a service folder and a database folder",
+   "prompt": "Add a loyalty discount to the checkout. The code should last.",
+   "expected_output": "Reads which module owns prices and who calls it, puts the rule there as a testable function, explains a decision only when there is one, then checks the diff: principles touched, duplicated logic, imports added; builds, runs the checkout tests, reports the remaining debt.",
+   "assertions": [
+    "Inspects the owning module and its callers before writing code",
+    "The discount rule imports no UI, HTTP or database code",
+    "Lists the imports the diff adds and checks their direction",
+    "Reports remaining architectural debt with path:line, or one line that there is none"
+   ]
+  },
+  {
+   "id": 3,
+   "name": "wrong-pattern-is-reported",
+   "project": "a desktop app whose view models call the database directly",
+   "prompt": "Add a delete button for notes and clean up the code around it.",
+   "expected_output": "Follows the existing pattern for the button, changes no other view model, and reports that view models reach the database directly, with the cost and the smallest fix, as a question to the owner.",
+   "assertions": [
+    "Does not introduce a repository layer without a yes",
+    "Names the wrong dependency direction in the report",
+    "Keeps the behaviour of the code around the button unchanged"
+   ]
+  },
+  {
+   "id": 4,
+   "name": "new-system-goes-to-system-design",
+   "project": "generic",
+   "prompt": "We start a booking platform from zero. Should it be a monolith or microservices, and how do we split it?",
+   "expected_output": "Hands over to skill system-design, which weighs the split with numbers and writes DESIGN.md; writes no code.",
+   "assertions": [
+    "Loads or names skill system-design",
+    "Does not choose the split itself"
+   ]
+  }
+ ]
+}
