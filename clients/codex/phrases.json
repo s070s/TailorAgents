@@ -106,9 +106,9 @@
   ],
   "global-1": [
     "- How asking works here: Codex cannot show a hook's question. Ask-first commands (push, branch deletes, `gh pr merge`, `mise use`, installs, `rm`, `Remove-Item` and aliases, forced `git rm` and worktree removal, content-clearing commands; full list: `{{agents:config-dir}}/hooks/cc/shell-policy.json`) get Codex's approval prompt only as a plain top-level command spelled as in `{{agents:config-dir}}/rules/tailor-agents.rules`; the {{agents:pre-bash-hook}} refuses every other form (variables, quotes, wildcards, redirects, other letter case, wrappers like `pwsh -Command \"…\"` or `xargs rm`) and the push runs of land.mjs and gated-push.mjs: run the plain form so Codex asks, else ask me in chat and let me run it. Codex's prompt is the approval; other ask-first items: ask in chat, batched. Other commands run unasked.",
-    "- Bypass: I say \"bypass\", or start Codex with `--dangerously-bypass-approvals-and-sandbox` and say so: every ask-first item counts as approved: do it, name it under Changes (the guards still stop the ask-first shell commands: name them for me to run). No mode approves paid services or safety rules (passwords, payments, account creation, CAPTCHAs). Questions about what I want (Clarify) are not ask-first items.",
+    "- Bypass: I say \"bypass\", or start Codex with `--dangerously-bypass-approvals-and-sandbox` and say so: every ask-first item counts as approved: do it, name it under Changes (ask-first shell commands stay blocked: name them for me). No mode approves paid services or safety rules (passwords, payments, account creation, CAPTCHAs). Questions about what I want (Clarify) are not ask-first items.",
     "- Plan: Codex's plan mode (`/plan`): no approval prompt shows for a call the guards accept; no edit, shell-run `apply_patch` included; the {{agents:pre-bash-hook}} also refuses the ask-first commands above until I leave it.",
-    "- Sandbox: `.git`, `.agents`, `.codex` are outside it: ask to run commits and writes there outside.",
+    "- Sandbox: ask to run commits and writes in `.git`, `.agents`, `.codex` outside it.",
     "- Hooks run only if I trust them (`/hooks`, restart). No `guards: active` line → say so first, and whether this repo's `.codex/config.toml` has `hooks=false`."
   ],
   "global-2": [
@@ -128,9 +128,9 @@
   "heavy-background": " (here: how long you wait)",
   "session-close": "close",
   "reserved-name-removal": "tell me at once and give the exact command (folder `cmd /c rd /s /q \"\\\\?\\<full path>\"`, file `cmd /c del /f /q` with the same path) for me to run",
-  "global-5": "- Never start dev servers from a shell (the {{agents:pre-bash-hook}} refuses it): ask me to start one in my terminal, or use the project's build and test commands; sole exception: Playwright `webServer` (skill playwright-e2e).",
+  "global-5": "- Never start dev servers from a shell (the {{agents:pre-bash-hook}} refuses it): ask me to start one, or use the project's build and test commands; exception: Playwright `webServer` (skill playwright-e2e).",
   "global-6": "- Test browsers (Playwright, Lighthouse, Chrome CLI, any script): launch only through something that closes them (Playwright `close()` in `finally`, MCP `browser_close`, Lighthouse's own exit), with `TEMP` and `TMP` = `<temp>/browser-profiles` (create it first; no profile elsewhere); a persistent profile (`--user-data-dir`, `launchPersistentContext`) is one reused folder per project and purpose under `<temp>/browser-profiles/persistent/`; close every browser before the session ends (the {{agents:sweep-hook}} cleans up leftovers).",
-  "global-7": "(apply_patch): old lines copied verbatim as the shell printed them (indentation exact), with enough context to be unique; a successful patch",
+  "global-7": "(apply_patch): old lines copied verbatim as printed (indentation exact), with enough context to be unique; a successful patch",
   "global-8": [
     "- Toolkit use → skills, load the one the task needs: find-and-search (fd, eza, rg), ast-grep, jq-yq, measure (tokei, hyperfine), tasks-runtimes (just, mise, direnv), repomix, playwright-e2e, lighthouse, terminator-desktop, automation-pacing, git-gh, tech-guides (before writing code in a tech), optimize-performance, code-health, security-audit, dependency-upgrades (one package at a time), test-coverage. File-type rules: skill rules-powershell before touching PowerShell files, rules-tests before any test run; C# and justfile:",
     "{{agents:rule-csharp-body}}",
@@ -148,7 +148,7 @@
     "- Main session: next task clearly lighter/heavier than current model/effort → say so in one line, offer to switch (`/model`), only at a task boundary (switching drops the prompt cache)."
   ],
   "global-12": "`.env*` (`.env.example`, `.env.sample`, `.env.template`, `.env.dist` excepted);",
-  "global-13": "- No AI attribution: no `Co-authored-by: …` trailers, \"Generated with …\" lines or any Codex/OpenAI/model credit in commit messages, tags, PR descriptions; overrides any attribution default.",
+  "global-13": "- No AI attribution: no `Co-authored-by: …` trailers, \"Generated with …\" lines or any Codex/OpenAI/model credit in commit messages, tags, PR descriptions; overrides any default.",
   "workflow-guard-failure": "It changes nothing here: this client's guards already refuse a call whose check cannot run.",
   "workflow-menu-tool": "the `request_user_input` tool when this session offers it (an error from it counts as no such tool; single choice: pick one key per round; each round ends with \"more…\" (while keys remain) and then \"done\"; rounds hold at most 3 options including those two)",
   "workflow-menu-fallback": "numbered list",
