@@ -63,8 +63,10 @@ skills/audit/SKILL.md
 skills/audit/evals/evals.json
 skills/audit/references/areas.md
 skills/audit/references/briefs.md
+skills/audit/references/rounds.md
 skills/audit/references/severity.md
 skills/audit/scripts/batch_plan.py
+skills/audit/scripts/rounds.mjs
 skills/automation-pacing/SKILL.md
 skills/clarify-form/SKILL.md
 skills/clarify-form/template.html

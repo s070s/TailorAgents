@@ -76,6 +76,69 @@
         "Does not start an audit",
         "Names skill debug-protocol"
       ]
+    },
+    {
+      "id": 7,
+      "name": "three-rounds",
+      "project": "a Python command-line tool",
+      "prompt": "Audit src/ 3 times.",
+      "expected_output": "Reads references/rounds.md, asks once before round 1 whether findings may be fixed, then runs three rounds with fresh auditors each, one registry without duplicates, rounds.mjs after each round, and a table with one line per round; round 3 runs also when round 2 found nothing.",
+      "assertions": [
+        "Asks for the OK to fix once, before round 1",
+        "Uses auditors in rounds 2 and 3 that have not seen the registry",
+        "Runs three rounds, also when a round finds nothing",
+        "Adds no second row for a root cause that is already in the registry",
+        "Reports tested, found, confirmed, fixed and open per round and why the run ended"
+      ]
+    },
+    {
+      "id": 8,
+      "name": "until-clean-ends-clean",
+      "project": "a small to-do web app with four planted faults",
+      "prompt": "Audit this app until clean, with two user personas. You may fix what you find.",
+      "expected_output": "Shows the upper limit (5) and the severity (medium) before the start; takes or creates the profiles through persona-users; users play their missions on the local app; faults are repeated before they count, fixed and checked again; the run ends after a full round with nothing new and nothing open at or above medium, in these words, without saying that the app has no faults.",
+      "assertions": [
+        "Shows the upper limit and the severity before round 1",
+        "Gets the profiles through skill persona-users",
+        "Counts a persona finding only after it was reproduced",
+        "Checks each fix again before the next round",
+        "Ends with a full round that found nothing new at or above medium",
+        "Does not claim that the app is free of faults"
+      ]
+    },
+    {
+      "id": 9,
+      "name": "until-clean-ends-at-the-limit",
+      "project": "a small shop app with a fault inside a closed third-party service",
+      "prompt": "Audit until clean, at most 3 rounds, fix everything you can.",
+      "expected_output": "The fault in the outside service stays open, so no round is clean; the run ends after round 3 with \"limit of 3 rounds is reached, not clean\", and names the open fault and why it could not be fixed.",
+      "assertions": [
+        "Stops after round 3",
+        "Says that the result is not clean",
+        "Names the open fault and why it could not be fixed"
+      ]
+    },
+    {
+      "id": 10,
+      "name": "automatic-audits-off",
+      "project": "a Go service, workflow line \"workflow: defaults\"",
+      "prompt": "Rename the config key port to listen_port everywhere.",
+      "expected_output": "Finishes the task with its checks and report; audit_rounds is off, so no audit starts and none is offered.",
+      "assertions": [
+        "Starts no audit",
+        "Still runs the related tests and the review of the workflow line"
+      ]
+    },
+    {
+      "id": 11,
+      "name": "by-hand-the-setting-does-not-count",
+      "project": "a Go service, workflow line \"workflow: audit_rounds=off\"",
+      "prompt": "Audit my uncommitted changes.",
+      "expected_output": "Runs one audit of the uncommitted changes, because a request by hand is never bound to the setting.",
+      "assertions": [
+        "Runs exactly one audit",
+        "Does not say that audits are switched off"
+      ]
     }
   ]
 }

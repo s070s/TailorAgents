@@ -13,12 +13,12 @@ const SCRIPT_PATH = path.join(path.dirname(fileURLToPath(import.meta.url)), '..'
 const DEFAULTS = {
   clarify: 'normal', plan: 'brief', requirements: 'light', tasks: 'list', deadline: 'off', implement: 'on', tests: 'after',
   test_each_task: 'on', test_end: 'off', test_scope: 'all', test_gate: 'off', review: 'sized', review_small: '80', review_at: 'auto',
-  review_push: 'agent', commit: 'auto', push: 'ask', docs: 'on', report: 'brief', ci: 'off', flow: 'per-task', guard_failure: 'refuse', secret_use: 'allow',
+  review_push: 'agent', audit_rounds: 'off', commit: 'auto', push: 'ask', docs: 'on', report: 'brief', ci: 'off', flow: 'per-task', guard_failure: 'refuse', secret_use: 'allow',
 };
 // What a preset writes: every key but ci and flow (the project), deadline, guard_failure and secret_use (set on their own).
 const CEREMONY_KEYS = Object.keys(DEFAULTS).filter((key) => !['ci', 'flow', 'deadline', 'guard_failure', 'secret_use'].includes(key));
 const LEVEL_NAMES = ['strict', 'effective', 'balanced', 'efficient', 'prototype'];
-// The one table every preset is built from: a preset is its level in every area, plus implement=on.
+// The one table every preset is built from: a preset is its level in every area, plus implement=on and audit_rounds=off.
 const AREA_LEVELS = {
   planning: {
     strict: { clarify: 'thorough', plan: 'full', requirements: 'full', tasks: 'files', docs: 'on', report: 'full' },
@@ -51,7 +51,7 @@ const AREA_LEVELS = {
 };
 const AREA_NAMES = Object.keys(AREA_LEVELS);
 function presetValues(levelName) {
-  const merged = Object.assign({ implement: 'on' }, ...AREA_NAMES.map((areaName) => AREA_LEVELS[areaName][levelName]));
+  const merged = Object.assign({ implement: 'on', audit_rounds: 'off' }, ...AREA_NAMES.map((areaName) => AREA_LEVELS[areaName][levelName]));
   return Object.fromEntries(CEREMONY_KEYS.map((key) => [key, merged[key]]));
 }
 // Two strategies that are no area level: balanced with a few keys changed.
@@ -128,6 +128,52 @@ test('deadline: off by default, set to ask shows in show and line, and no preset
   assert.equal(effective(run).deadline, 'ask');
   assert.equal(run('set', 'deadline=soon').status, 1);
 }));
+
+test('audit_rounds: off by default, takes off, a whole number from 1 up or until-clean, and refuses anything else', withSandbox(({ run, userFile }) => {
+  assert.equal(effective(run).audit_rounds, 'off');
+  for (const value of ['1', '3', '12', 'until-clean', 'off']) {
+    assert.equal(run('set', `audit_rounds=${value}`).status, 0, value);
+    assert.equal(readJson(userFile).audit_rounds, value);
+    assert.equal(effective(run).audit_rounds, value);
+  }
+  for (const value of ['0', '-1', '1.5', '03', '1+', '3x', '', 'on', 'clean', 'until clean']) {
+    const refused = run('set', `audit_rounds=${value}`);
+    assert.equal(refused.status, 1, value);
+    assert.match(refused.stderr, /for audit_rounds/);
+    assert.match(refused.stderr, /audit_rounds: until-clean\|1\+\|off/);
+    assert.equal(readJson(userFile).audit_rounds, 'off', value);
+  }
+}));
+
+test('audit_rounds: every preset sets it to off, no area writes it', withSandbox(({ run, userFile }) => {
+  for (const presetName of PRESET_NAMES) {
+    assert.equal(run('set', 'audit_rounds=until-clean').status, 0);
+    assert.equal(run('preset', presetName).status, 0);
+    assert.equal(effective(run).audit_rounds, 'off', presetName);
+  }
+  assert.equal(run('set', 'audit_rounds=2').status, 0);
+  assert.equal(run('area', 'review=strict').status, 0);
+  assert.equal(readJson(userFile).audit_rounds, '2');
+}));
+
+test('audit_rounds: line names the setting and, only when it is on, when the audits run', withSandbox(({ run }) => {
+  assert.equal(run('set', 'audit_rounds=2').status, 0);
+  assert.equal(run('line').stdout, 'workflow: audit_rounds=2 (audit_rounds: when a task is finished, before its report, skill audit)\n');
+  assert.equal(run('set', 'audit_rounds=until-clean', '--project').status, 0);
+  assert.equal(run('line').stdout, 'workflow: audit_rounds=until-clean (audit_rounds: when a task is finished, before its report, skill audit) (project overrides: audit_rounds)\n');
+  assert.equal(run('set', 'audit_rounds=off', '--project').status, 0);
+  assert.equal(run('line').stdout, 'workflow: audit_rounds=off (project overrides: audit_rounds)\n');
+}));
+
+test('the texts read at the end of a task start the audits of audit_rounds, and say that off starts none', () => {
+  const skillText = (name) => fs.readFileSync(path.join(path.dirname(SCRIPT_PATH), '..', 'skills', name, 'SKILL.md'), 'utf8');
+  assert.match(skillText('finish-checklist'), /`audit_rounds`[^;]*`off`[^;]*no audit[^;]*skill audit[^;]*before the report/);
+  const rows = skillText('workflow').split('\n');
+  assert.match(rows.find((row) => row.startsWith('| audit_rounds | until-clean |')), /upper limit/);
+  assert.match(rows.find((row) => row.startsWith('| | 1+ |')), /when a task is finished, before its report/);
+  assert.match(skillText('workflow'), /Review \([^)]*`audit_rounds`\)/);
+  assert.match(skillText('audit'), /whatever `audit_rounds` says/);
+});
 
 test('guard_failure: refuse by default, a user setting only, and no preset or area changes it', withSandbox(({ run, userFile, projectFile }) => {
   assert.equal(effective(run).guard_failure, 'refuse');
@@ -215,7 +261,7 @@ test('the strategies: strict is the most thorough value of every key (push ask),
   assert.deepEqual(PRESET_VALUES.strict, {
     clarify: 'thorough', plan: 'full', requirements: 'full', tasks: 'files', implement: 'on', tests: 'tdd', test_each_task: 'on',
     test_end: 'on', test_scope: 'all', test_gate: 'commit', review: 'strict', review_small: '40', review_at: 'task',
-    review_push: 'agent', commit: 'ask', push: 'ask', docs: 'on', report: 'full',
+    review_push: 'agent', audit_rounds: 'off', commit: 'ask', push: 'ask', docs: 'on', report: 'full',
   });
   assert.equal(PRESET_VALUES.tdd.tests, 'tdd');
   assert.equal(PRESET_VALUES.tdd.test_each_task, 'on');
@@ -279,7 +325,7 @@ for (const areaName of AREA_NAMES) {
 
 test('area takes several areas at once and the same level in every area equals the preset', withSandbox(({ run, userFile }) => {
   assert.equal(run('area', ...AREA_NAMES.map((areaName) => `${areaName}=efficient`)).status, 0);
-  assert.deepEqual({ implement: 'on', ...readJson(userFile) }, { ...PRESET_VALUES.efficient });
+  assert.deepEqual({ implement: 'on', audit_rounds: 'off', ...readJson(userFile) }, { ...PRESET_VALUES.efficient });
 }));
 
 test('area merges into the file: other areas, implement, ci and flow stay', withSandbox(({ run, userFile }) => {
@@ -383,7 +429,7 @@ test('precedence: default, then user, then project', withSandbox(({ run, project
 test('show prints every key with its source in plain text', withSandbox(({ run }) => {
   run('set', 'docs=off');
   const lines = run('show').stdout.trim().split('\n');
-  assert.equal(lines.length, 23);
+  assert.equal(lines.length, 24);
   assert.ok(lines.includes('deadline=off (default)'));
   assert.ok(lines.includes('docs=off (user)'));
   assert.ok(lines.includes('review=sized (default)'));
@@ -769,13 +815,13 @@ test('values lists every key with its allowed values and default, then every are
   const result = run('values');
   assert.equal(result.status, 0, result.stderr);
   const lines = result.stdout.trim().split('\n');
-  assert.equal(lines.length, 23 + 1 + AREA_NAMES.length * LEVEL_NAMES.length + 1);
+  assert.equal(lines.length, 24 + 1 + AREA_NAMES.length * LEVEL_NAMES.length + 1);
   // every key lists its values most detailed, safest and most time-consuming first
   const expectedOrder = {
     clarify: 'thorough|normal|blockers|off', plan: 'full|brief|off', requirements: 'full|light|off', tasks: 'files|list|off', deadline: 'ask|off',
     implement: 'on|off', tests: 'tdd|first|after|off', test_each_task: 'on|off', test_end: 'on|off', test_scope: 'all|related',
     test_gate: 'commit|push|off',
-    review: 'strict|agent|sized|self|off', review_small: '40|80|150', review_at: 'task|auto|end|push', review_push: 'agent|off',
+    review: 'strict|agent|sized|self|off', review_small: '40|80|150', review_at: 'task|auto|end|push', review_push: 'agent|off', audit_rounds: 'until-clean|1+|off',
     commit: 'ask|auto|off', push: 'never|ask|auto', docs: 'on|off', report: 'full|brief', ci: 'github-actions|off', flow: 'per-task|batch', guard_failure: 'refuse|go-on', secret_use: 'refuse|allow',
   };
   for (const [key, order] of Object.entries(expectedOrder)) assert.ok(lines.includes(`${key}: ${order} (default ${DEFAULTS[key]})`), `${key}: ${order}`);
@@ -785,7 +831,7 @@ test('values lists every key with its allowed values and default, then every are
       assert.ok(lines.includes(`area ${areaName} ${levelName}: ${pairs}`), `area ${areaName} ${levelName}`);
     }
   }
-  assert.equal(lines.at(-1), 'presets: strict|effective|tdd|balanced|autonomous|efficient|prototype (a level name: that level in every area, plus implement=on; tdd: balanced with tests=tdd test_end=on; autonomous: balanced with clarify=blockers)');
+  assert.equal(lines.at(-1), 'presets: strict|effective|tdd|balanced|autonomous|efficient|prototype (a level name: that level in every area, plus implement=on audit_rounds=off; tdd: balanced with tests=tdd test_end=on; autonomous: balanced with clarify=blockers)');
   assert.ok(lines.some((line) => line.startsWith('review_always: list of globs, project file only (set review_always=<glob>,<glob> --project;')));
   assert.equal(lines[0], 'clarify: thorough|normal|blockers|off (default normal)');
   assert.ok(lines.includes('flow: per-task|batch (default per-task)'));
@@ -909,7 +955,7 @@ test('a "__proto__" entry in the file survives a set round trip', withSandbox(({
 
 test('every preset names every ceremony key and never ci, flow or deadline', () => {
   const ceremonyKeys = Object.keys(DEFAULTS).filter((key) => !['ci', 'flow', 'deadline', 'guard_failure', 'secret_use'].includes(key));
-  assert.equal(ceremonyKeys.length, 18);
+  assert.equal(ceremonyKeys.length, 19);
   for (const values of Object.values(PRESET_VALUES)) assert.deepEqual(Object.keys(values), ceremonyKeys);
 });
 
@@ -986,7 +1032,7 @@ test('review_always: show prints one extra line and the array in --json only whe
   assert.equal(Object.hasOwn(JSON.parse(run('show', '--json').stdout), 'review_always'), false);
   assert.equal(run('set', 'review_always=a/*,b', '--project').status, 0);
   const lines = run('show').stdout.trim().split('\n');
-  assert.equal(lines.length, 24);
+  assert.equal(lines.length, 25);
   assert.equal(lines.at(-1), 'review_always = 2 globs (project)');
   assert.deepEqual(JSON.parse(run('show', '--json').stdout).review_always, { value: ['a/*', 'b'], source: 'project' });
 }));
@@ -1780,7 +1826,7 @@ test('a linked worktree of a repository without a project folder reads none', wi
 
 // ---- the workflow skill's level table and area table follow ALLOWED_VALUES and the area levels ----
 const SKILL_PATH = path.join(path.dirname(SCRIPT_PATH), '..', 'skills', 'workflow', 'SKILL.md');
-const COUNT_WORDS = { 16: 'Sixteen', 17: 'Seventeen', 18: 'Eighteen', 19: 'Nineteen', 20: 'Twenty', 21: 'Twenty-one', 22: 'Twenty-two', 23: 'Twenty-three' };
+const COUNT_WORDS = { 16: 'Sixteen', 17: 'Seventeen', 18: 'Eighteen', 19: 'Nineteen', 20: 'Twenty', 21: 'Twenty-one', 22: 'Twenty-two', 23: 'Twenty-three', 24: 'Twenty-four' };
 
 // The levels the skill's table lists per key: a key's first row names it, the rows below it have an empty key cell.
 function skillSection(skill, heading) {
