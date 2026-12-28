@@ -16,13 +16,13 @@ Not here:
 ## 1. Requirements
 1. Read `REQUIREMENTS.md` and `SPEC.md` in `.agents/project/`. No requirements → skill project-requirements first, functional and non-functional.
 2. A design needs these numbers: users, requests or jobs per day, peak against average, data size and growth, allowed response time, allowed downtime, allowed data loss, number of teams, budget.
-3. A missing number that can change the design is a question, asked as the `clarify` key of the workflow line allows. Every other one becomes an assumption `A-###` with your default.
+3. A missing number that can change the design is a question, asked as the `clarify` key of the workflow line allows; until it is answered give at most a draft, marked as one. Every other one becomes an assumption `A-###` with your default.
 
 Check: each number names its requirement ID or its `A-###`.
 
 ## 2. Short or full form
 - **Short**: one team, one program to deploy, and one server with one database carries the peak of step 3. One page.
-- **Full**: anything else, or personal, payment or health data, or a downtime limit one server cannot keep.
+- **Full**: anything else, or payment, health or other sensitive data, or a downtime limit one server cannot keep. Names and contact data alone stay short: say who sees them and when they are deleted.
 
 Both forms are in `references/design-template.md`. A one-file script needs neither: say so and stop.
 

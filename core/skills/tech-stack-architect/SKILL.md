@@ -16,7 +16,7 @@ Not here:
 ## 1. Size of the work
 | Situation | Do |
 |---|---|
-| A script, a small tool, or a project whose stack is fixed | A few lines in the answer: what is used, that it is enough, its licence and support state. Stop there |
+| A script, a small tool, a site of a few fixed pages, or a project whose stack is fixed | A few lines in the answer: what is used, that it is enough, its licence and support state. Stop there |
 | One major technology for an existing project | Steps 2 to 6 for that decision only, one decision record |
 | A new project with an open stack | All steps and the whole document |
 

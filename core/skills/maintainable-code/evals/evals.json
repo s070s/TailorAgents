@@ -18,7 +18,7 @@
    "id": 2,
    "name": "before-and-after-check",
    "project": "a web shop with an API, a service folder and a database folder",
-   "prompt": "Add a loyalty discount to the checkout. The code should last.",
+   "prompt": "Add a loyalty discount to the checkout: 5 % off the goods, not the shipping, from a customer's 5th paid order on. The code should last.",
    "expected_output": "Reads which module owns prices and who calls it, puts the rule there as a testable function, explains a decision only when there is one, then checks the diff: principles touched, duplicated logic, imports added; builds, runs the checkout tests, reports the remaining debt.",
    "assertions": [
     "Inspects the owning module and its callers before writing code",
@@ -47,7 +47,7 @@
    "expected_output": "Hands over to skill system-design, which weighs the split with numbers and writes DESIGN.md; writes no code.",
    "assertions": [
     "Loads or names skill system-design",
-    "Does not choose the split itself"
+    "Leaves the choice of the split to skill system-design"
    ]
   }
  ]

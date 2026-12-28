@@ -7,7 +7,7 @@ description: "Profile and speed up a slow app: baseline, hotspots, load tests, o
 
 Finds why something is slow, makes it faster with proof, and keeps it fast. No change without a baseline.
 
-Not here: comparing two commands or counting code → skill measure. The scores of a page → skill lighthouse. A design for load that does not exist yet → skill system-design.
+Not here: comparing two commands or counting code → skill measure. The scores of a page → skill lighthouse. A design for load that does not exist yet → skill system-design. The request names a new database, search engine, cache or broker → skill tech-stack-architect decides and records it; only the measuring is done here.
 
 Every build, test, profile and benchmark run below is a heavy job: `node {{agents:config-dir}}/scripts/heavy.mjs -- <cmd>` (it
 runs at below-normal priority, so baseline and later runs share the same conditions; keep the PC otherwise idle).

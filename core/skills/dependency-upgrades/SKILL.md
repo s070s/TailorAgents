@@ -14,7 +14,7 @@ Every build, test and tool run below is a heavy job: `node {{agents:config-dir}}
    checked: use its package manager's own list if it has one, else say so in the report.
 3. Order: security fixes first, then patch and minor versions, then majors. One package, or one tightly coupled group
    (a framework and its plugins), per change.
-4. Major version: read its changelog and migration notes first; plan the code changes they require.
+4. Major version: one major at a time, unless the migration notes support a direct jump; read its changelog and migration notes first; plan the code changes they require.
 5. Upgrade with the package manager the lockfile names (`package-lock.json` → npm, `pnpm-lock.yaml` → pnpm,
    `yarn.lock` → yarn, `uv.lock` → uv, `Cargo.lock` → cargo, NuGet through `dotnet`). The manager regenerates the lockfile; never edit it by hand and never
    create a second one.
