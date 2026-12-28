@@ -141,6 +141,17 @@ function Get-ClientInventory([string]$Client, [switch]$WithBackups) {
     return [ordered]@{ client = $Client; present = $present; backups = $backups; apps = $apps; chosen = [System.Collections.Generic.List[string]]::new() }
 }
 
+# A step for each folder clients.json records for the client that this run does not work on but that still holds a
+# set-up. It is only named: removing it takes a run with the variable set.
+function Add-FormerSetupStep([string]$Client) {
+    try { $document = Read-JsonFile $ClientsFilePath }
+    catch { return }
+    if ($document -isnot [System.Collections.IDictionary] -or $document['clients'] -isnot [System.Collections.IDictionary]) { return }
+    Select-Client $Client
+    $entry = Get-ClientFolder $Client $ClientManifest $ConfigDir
+    foreach ($folder in @(Get-FormerSetupFolder $document['clients'][$Client] $entry)) { $ManualSteps.Add((Get-FormerSetupStep $Client $ClientManifest $folder $ConfigDir)) }
+}
+
 # --- toolkit
 
 # Where setup.ps1 unpacks a release-zip item.
@@ -594,6 +605,8 @@ try {
     # Every client is looked at: what stays decides which tools must stay, and the check covers them all.
     $plans = @(foreach ($client in @(Get-AvailableClient)) { Get-ClientInventory $client -WithBackups:($client -in $requestedClients) })
     $chosenPlans = @($plans | Where-Object { $_.client -in $requestedClients })
+    # read before anything goes: clients.json itself may go at the end of this run
+    foreach ($plan in $chosenPlans) { Add-FormerSetupStep $plan.client }
     # a console run without -Parts first offers to keep every program and tool
     $keepAll = Test-KeepAll $keepAll $requestedParts
     Select-ClientPart $chosenPlans $requestedParts

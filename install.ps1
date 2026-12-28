@@ -120,7 +120,15 @@ function Save-ClientFolder([string[]]$Clients) {
             if ($previous -and $previous['clients'] -is [System.Collections.IDictionary]) { $known = $previous['clients'] }
         }
         catch { Write-Output "note: $ClientsFilePath could not be read ($($_.Exception.Message)); it is written anew" }
-        foreach ($client in $Clients) { Select-Client $client; $known[$client] = Get-ClientFolder $client $ClientManifest $ConfigDir }
+        foreach ($client in $Clients) {
+            Select-Client $client
+            $entry = Get-ClientFolder $client $ClientManifest $ConfigDir
+            # an earlier config folder that still holds a set-up stays listed, so the other clients' guards still know it
+            $formerFolders = @(if ($known.Contains($client)) { Get-FormerSetupFolder $known[$client] $entry })
+            foreach ($folder in $formerFolders) { $FormerSetupSteps.Add((Get-FormerSetupStep $client $ClientManifest $folder $ConfigDir)) }
+            $entry['roots'] = @(@($entry['roots']) + $formerFolders)
+            $known[$client] = $entry
+        }
         $sorted = [ordered]@{}
         foreach ($name in @($known.Keys | Sort-Object)) { $sorted[$name] = $known[$name] }
         Install-GeneratedFile -Path $ClientsFilePath -Text (([ordered]@{ clients = $sorted } | ConvertTo-Json -Depth 5) + "`n") -Label $ClientsFilePath
@@ -196,6 +204,8 @@ function Install-Client([string]$Client) {
 }
 
 $tempDirs = @()
+# Steps about set-ups in earlier config folders (Save-ClientFolder fills it), printed with this PC's steps.
+$FormerSetupSteps = [System.Collections.Generic.List[string]]::new()
 # The console's output encoding changes from here, so the finally restores it on every way out, a refusal included.
 $PreviousOutputEncoding = [Console]::OutputEncoding
 try {
@@ -288,6 +298,7 @@ finally {
 }
 
 Write-Output '--- steps only you can do (this PC)'
+foreach ($step in $FormerSetupSteps) { Write-Output "- $step" }
 if (-not (Test-GitHubLoginDone)) { Write-Output '- `gh auth login` then `gh auth setup-git` (so git push uses that login)' }
 $gitIdentityStep = Get-GitIdentityStep
 if ($gitIdentityStep) { Write-Output "- $gitIdentityStep" }

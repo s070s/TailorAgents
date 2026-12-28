@@ -106,6 +106,21 @@ test('a CLAUDE.md or AGENTS.md from before the install is not put back, and a st
   }
 });
 
+test('a set-up left in an earlier config folder is named by install and by uninstall, and stays', { skip: noPwsh }, () => {
+  const layout = newLayout('former-folder');
+  install(layout, 'claude');
+  const second = { ...layout, claude: path.join(layout.home, '.claude-second') };
+  const moved = runInstall(second, ['-Clients', 'claude', '-Set', 'Essentials']);
+  assert.equal(moved.status, 0, moved.output);
+  assert.match(moved.output, /^- claude: a set-up is still in .*\\\.claude \(.*\); this run works on .*\.claude-second.*CLAUDE_CONFIG_DIR/m);
+  assert.ok(readJson(layout.clientsFile).clients.claude.roots.some(root => root.endsWith('\\.claude')), 'the guards of the other clients still know it');
+
+  const result = uninstall(second, ['-Clients', 'claude', '-Parts', 'setup']);
+  assert.equal(result.status, 0, result.output);
+  assert.match(result.output, /^- claude: a set-up is still in .*\\\.claude \(.*\); this run works on .*\.claude-second.*CLAUDE_CONFIG_DIR/m);
+  assert.ok(fs.existsSync(path.join(layout.claude, OWN_MANIFEST)), 'the other set-up is not removed unasked');
+});
+
 test('uninstall of one client\'s set-up leaves the other client as it was and still listed', { skip: noPwsh }, () => {
   const layout = newLayout('one');
   install(layout, 'claude,codex');

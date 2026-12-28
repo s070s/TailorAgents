@@ -493,6 +493,22 @@ function Get-ClientFolder([string]$Client, $Manifest, [string]$MainConfigDir) {
     }
 }
 
+# The folders a client's clients.json entry names that this run does not install into but that still hold a set-up (a
+# repo-files.json): its config-dir variable had another value when that one was installed.
+function Get-FormerSetupFolder($Record, $Entry) {
+    if ($Record -isnot [System.Collections.IDictionary]) { return @() }
+    $current = @(@($Entry['configDir']) + @($Entry['roots']) | ForEach-Object { Get-FullPath $_ })
+    $recorded = @(@($Record['configDir']) + @($Record['roots']) | Where-Object { $_ -is [string] -and [IO.Path]::IsPathFullyQualified($_) })
+    return @($recorded | ForEach-Object { Get-FullPath $_ } | Select-Object -Unique | Where-Object { $_ -notin $current -and (Test-Path -LiteralPath (Join-Path $_ $OwnManifestName)) })
+}
+
+# The step that names such a folder, the folder this run works on, and how to remove the other set-up.
+function Get-FormerSetupStep([string]$Client, $Manifest, [string]$FormerFolder, [string]$MainConfigDir) {
+    $spec = $Manifest['install']['configDir']
+    $variableValue = if ($spec.Contains('envChild')) { Split-Path -Parent $FormerFolder } else { $FormerFolder }
+    return "$Client`: a set-up is still in $FormerFolder (installed while $($spec['env']) named that folder); this run works on $MainConfigDir. It stays there; to remove it, run uninstall.ps1 -Clients $Client -Parts setup with $($spec['env']) set to $variableValue"
+}
+
 # A variable as the user and the machine environment store it, its %NAME% parts not filled in.
 function Get-StoredVariable([string]$Name) {
     foreach ($key in @('HKCU:\Environment', 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Environment')) {
@@ -1185,6 +1201,11 @@ function Move-RetiredRepoFile([string]$TargetDir, [System.Collections.IDictionar
     if ($previous) {
         foreach ($relativePath in @($previous.Keys | Where-Object { $_ -notin $RepoHashes.Keys -and $_ -notin $KeepPaths })) {
             $targetPath = Join-Path $TargetDir $relativePath
+            # a record that names a path outside its folder is not followed, and the entry goes from the record
+            if (-not (Test-PathInside $targetPath $TargetDir)) {
+                $ManualSteps.Add("$manifestPath names $relativePath, which is outside $TargetDir`: it was left alone and dropped from the record")
+                continue
+            }
             if (-not (Test-Path -LiteralPath $targetPath)) { continue }
             if ((Get-FileHash -LiteralPath $targetPath -Algorithm SHA256).Hash -ne $previous[$relativePath]) {
                 $ManualSteps.Add("$targetPath was removed from the repo but changed on this PC, so it stayed; delete it if unneeded")
