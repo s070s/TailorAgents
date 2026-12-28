@@ -204,6 +204,8 @@ skills/task-decompose/SKILL.md
 skills/tasks-runtimes/SKILL.md
 skills/tdd/SKILL.md
 skills/tdd/evals/evals.json
+skills/teach-me/SKILL.md
+skills/teach-me/evals/evals.json
 skills/tech-guides/SKILL.md
 skills/tech-guides/command-line/bash.md
 skills/tech-guides/command-line/powershell.md

@@ -90,6 +90,7 @@ Full step-by-step guide: [docs/MANUAL.md](docs/MANUAL.md) (install, every option
   - `persona-users`: write n profiles of an app's real end user groups (goals, device, limits, test missions), each trait with its source or marked assumed, ready for another skill to test or review the app with.
   - `persona-roles`: write n profiles of the professional roles an app needs (what each owns, its standards, questions and deliverables), ready for another skill to work, review or suggest with; a role never approves anything.
   - `source-verified-research`: answer research and fact-check questions from official and primary sources, one source per claim, with as-of dates, a confidence label and an honest "nothing found".
+  - `teach-me`: teach or show how to do something the correct way in one short answer: numbered steps, one worked example, the usual mistake and how to see that it worked, from named reputable sources and for any level.
   - `prompt-builder`: write, improve or shorten a prompt or agent brief for Claude, any other LLM or any coding agent, with dated notes per target.
   - `windows-pc-diagnose`: find why Windows crashes, freezes or starts slowly: a read-only evidence report first (`collect.ps1`), then each fix only after you agree, with its rollback ready; elevated and GUI steps are yours.
   - `git-history-ops`: split staged changes into commits, collapse branches and worktrees into one, trial-merge without touching the work tree, or merge another repository, with a backup branch first and nothing pushed or rewritten without asking.
@@ -199,7 +200,7 @@ Skills (`core/skills/<name>/SKILL.md`):
 | Reverse engineering | `re-start`, `re-triage`, `re-native`, `re-managed`, `re-game`, `re-firmware`, `re-dynamic`, `re-spec`, `re-verify` |
 | Windows and desktop | `fresh-pc-setup`, `windows-agent-traps`, `windows-dev-env`, `windows-pc-diagnose`, `stop-stale-processes`, `terminator-desktop`, `automation-pacing` |
 | Command-line tools | `ast-grep`, `jq-yq`, `repomix`, `tasks-runtimes` |
-| Writing and research | `owner-report`, `persona-roles`, `persona-users`, `prompt-builder`, `skill-authoring`, `source-verified-research`, `tailor-cv`, `licensed-asset-sourcing` |
+| Writing and research | `owner-report`, `persona-roles`, `persona-users`, `prompt-builder`, `skill-authoring`, `source-verified-research`, `tailor-cv`, `teach-me`, `licensed-asset-sourcing` |
 
 Some skills also have `scripts/`, `references/`, `evals/` (test prompts with the expected result) or `adapters/` (facts for one named project).
 

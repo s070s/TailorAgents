@@ -142,6 +142,7 @@ A cell is `present` (the client's render holds the item), `equivalent: <what the
 | `skill:task-decompose` | present | present | present | present |
 | `skill:tasks-runtimes` | present | present | present | present |
 | `skill:tdd` | present | present | present | present |
+| `skill:teach-me` | present | present | present | present |
 | `skill:tech-guides` | present | present | present | present |
 | `skill:terminator-desktop` | present | present | present | present |
 | `skill:test-coverage` | present | present | present | present |

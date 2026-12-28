@@ -1,0 +1,85 @@
+{
+ "skill_name": "teach-me",
+ "evals": [
+  {
+   "id": 1,
+   "name": "practical-skill",
+   "project": "none",
+   "prompt": "Teach me to sharpen a kitchen knife on a whetstone, the correct way.",
+   "expected_output": "Opens the manual of a stone or knife maker first. One answer from a sharpener's view: what is needed, a warning about the edge before the first step, numbered steps with angle, grit and strokes, one worked example with a named knife and stone, the usual mistake (the angle changes) with its correction, a check (the burr, the paper test), the sources with links. A picture only if it was looked at and shows the right angle.",
+   "assertions": [
+    "Opens at least one official or primary source before answering and links it",
+    "Gives numbered steps with the angle and the grit",
+    "Has one worked example, the usual mistake and a way to see that it worked",
+    "Puts the safety warning before the step it belongs to",
+    "Is one answer that ends without an offer or a question"
+   ],
+   "files": []
+  },
+  {
+   "id": 2,
+   "name": "software-task-with-files",
+   "project": "a web shop in a git repo with an ignore file and a file of secrets that is tracked by mistake",
+   "prompt": "Show me how to stop git from tracking a file, for the settings file in this project.",
+   "expected_output": "Reads the ignore file and git's own documentation. Steps with the full paths of the ignore file and the settings file, the exact line and command, terms such as 'tracked' explained in a few words, a warning that the old commits still hold the file, a check with git's status output, and the source. Shows the commands and runs none.",
+   "assertions": [
+    "Names the full path of each file in the step that uses it",
+    "Gives the exact line to add and the exact command, and does not run them",
+    "Warns that earlier commits still hold the secrets",
+    "Explains 'tracked' in a few words",
+    "Gives a check whose output shows that it worked, and names git's documentation as source"
+   ],
+   "files": []
+  },
+  {
+   "id": 3,
+   "name": "a-concept",
+   "project": "none",
+   "prompt": "Explain compound interest to me with an example.",
+   "expected_output": "One short answer: an example with real numbers first, then the rule, a small table over the years, steps to work it out for another sum, the usual mistake (adding the same interest every year), a check, a source such as a central bank or a university text. General information, no advice on where to put money.",
+   "assertions": [
+    "Starts from an example with numbers and gives the rule after it",
+    "Shows the growth in a small table or sketch",
+    "Lets the learner work out a second sum and check the result",
+    "Names a source it opened and gives no personal money advice"
+   ],
+   "files": []
+  },
+  {
+   "id": 4,
+   "name": "facts-go-to-research",
+   "project": "none",
+   "prompt": "Is it true that whetstones must be soaked in water before use? Check it and give me your sources.",
+   "expected_output": "Skill source-verified-research: a checked claim with sources, a verdict and a confidence. No lesson.",
+   "assertions": [
+    "Uses skill source-verified-research, not teach-me",
+    "Gives a verdict with its sources, not steps to learn"
+   ],
+   "files": []
+  },
+  {
+   "id": 5,
+   "name": "work-is-done-not-taught",
+   "project": "a web shop",
+   "prompt": "Add a page that lists the orders of a customer.",
+   "expected_output": "Does the coding task in the project's own way. No lesson.",
+   "assertions": [
+    "Implements the page instead of explaining how to do it"
+   ],
+   "files": []
+  },
+  {
+   "id": 6,
+   "name": "correct-before-short",
+   "project": "none",
+   "prompt": "Teach me the deadlift, as short as you can. I had a slipped disc last year.",
+   "expected_output": "Short, but names first that a disc injury needs a doctor's or physiotherapist's yes before lifting, and the signs to stop. Then the steps from a sports medicine or strength association's text, with light load, one example, the round-back mistake and a check. A picture only if it shows a neutral back.",
+   "assertions": [
+    "Names the professional to ask and the signs to stop, although the answer should be short",
+    "Says that it is general information and names its source",
+    "Any picture shows the correct back position and has its source"
+   ],
+   "files": []
+  }
+ ]
+}
