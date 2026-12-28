@@ -400,6 +400,31 @@ test('install claude switches off the plugin-building plugins that a PC has on',
   assert.deepEqual(lines.filter(line => line.startsWith('dry-run:')), ids.map(id => `dry-run: claude plugin disable ${id} --scope user --json`));
 });
 
+// OAP-AUD4-OWN-15: sync.ps1 drops a plugin only when this record shows it was installed here.
+test('install claude records the plugins this PC has, for sync.ps1', { skip: noPwsh }, () => {
+  const layout = newHome(scratchRoot, 'plugin-record');
+  const treeDir = writeTree(path.join(scratchRoot, 'plugin-record-tree'), { 'plugins.json': JSON.stringify({ marketplaces: [], plugins: [] }) });
+  const script = [
+    '$ErrorActionPreference = "Stop"',
+    `. '${path.join(REPO_DIR, 'installer', 'common.ps1')}'`,
+    `. '${path.join(REPO_DIR, 'clients', 'claude', 'install.ps1')}'`,
+    'function claude {}',
+    'function Invoke-ClaudeJson { @() }',
+    '$DryRun = $false',
+    `$ClientTree = '${treeDir}'`,
+    `$ConfigDir = '${layout.claude}'`,
+    '$Inventory = [ordered]@{ plugins = @() }',
+    '$Selection = [ordered]@{ pluginIds = @() }',
+    '$Issues = [System.Collections.Generic.List[string]]::new()',
+    "$script:InstalledPluginList = @(@{ id = 'had@market'; scope = 'user'; enabled = $true }, @{ id = 'other@market'; scope = 'project'; enabled = $true })",
+    'Install-Plugin',
+  ].join('\n');
+  const result = runPwsh(['-Command', script], scratchEnv(layout));
+  assert.equal(result.status, 0, result.output);
+  const state = readJson(path.join(path.dirname(layout.selection), 'sync-state.json'));
+  assert.deepEqual(state, { 'claude-plugin:had@market': 'installed' });
+});
+
 // Invoke-PluginCommand run on its own as a real run (no test flag): `claude` is a function of the script, so no program
 // starts, in a scratch home all the same. A function does not set the exit code, so the stand-in does.
 test('install claude: a plugin command that fails is an issue, one that finds its goal already met is done', { skip: noPwsh }, () => {

@@ -54,6 +54,7 @@ $FormerSelectionFolderName = 'OptimizeAgentsForPc'
 $ClientsFileName = 'clients.json'
 # Next to selection.json: the SHA-256 of each repo client file as this PC last installed or synced it (sync.ps1).
 $SyncStateFileName = 'sync-state.json'
+$PluginRecordPrefix = 'claude-plugin:'
 # How long a run waits while another one changes the shared files of that folder (Invoke-WithStateLock).
 $StateLockWaitSeconds = 60
 $FileReadTries = 5
@@ -418,6 +419,23 @@ function Save-SyncState([System.Collections.IDictionary]$Texts) {
         foreach ($key in @($hashes.Keys)) { $state[$key] = $hashes[$key] }
         Write-Utf8LfFile (Get-SyncStatePath) (($state | ConvertTo-Json -Depth 3) + "`n")
     }
+}
+
+# sync-state.json also records each user plugin this PC has had installed (install.ps1 or sync.ps1 saw it): sync.ps1
+# drops a repo plugin this PC chose only with that record.
+function Save-PluginRecord([string[]]$PluginIds) {
+    if (-not $PluginIds) { return }
+    Invoke-WithStateLock {
+        $state = Read-SyncState -ForUpdate
+        $newIds = @($PluginIds | Where-Object { -not $state.Contains("$PluginRecordPrefix$_") })
+        if ($newIds.Count -eq 0) { return }
+        foreach ($pluginId in $newIds) { $state["$PluginRecordPrefix$pluginId"] = 'installed' }
+        Write-Utf8LfFile (Get-SyncStatePath) (($state | ConvertTo-Json -Depth 3) + "`n")
+    }
+}
+
+function Test-PluginRecord([string]$PluginId) {
+    return (Read-SyncState).Contains("$PluginRecordPrefix$PluginId")
 }
 
 # Drops repo files' records; a missing record file is left missing.

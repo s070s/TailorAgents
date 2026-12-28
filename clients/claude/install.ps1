@@ -403,6 +403,8 @@ function Install-Plugin {
     # the inventory step already listed them (installer/apps.ps1); ask claude only when it did not
     $installedPlugins = if ($null -ne $script:InstalledPluginList) { $script:InstalledPluginList } else { Invoke-ClaudeJson @('plugin', 'list', '--json') }
     foreach ($plugin in @($installedPlugins)) { if ($plugin['scope'] -eq 'user') { $present[$plugin['id']] = [bool]$plugin['enabled'] } }
+    # what this PC really has, for Save-PluginRecord
+    $installedIds = [System.Collections.Generic.List[string]]::new([string[]]@($present.Keys))
     # plugins.json is what the source PC had installed; the inventory decides what is wanted and which stay disabled. An
     # entry of another scope than user (older copies hold them) says nothing about this install.
     $listed = @{}
@@ -413,9 +415,15 @@ function Install-Plugin {
         if ($id -match $PluginIdsNotPortable -or (Get-PluginMarketplace $id) -in $privateMarketplaces) { continue }
         $entry = if ($inventoryPlugins.ContainsKey($id)) { $inventoryPlugins[$id] } else { $listed[$id] }
         $keepEnabled = -not ($entry.Contains('enabled') -and -not $entry['enabled'])
-        if (-not $present.ContainsKey($id)) { Invoke-PluginCommand @('plugin', 'install', $id, '--scope', 'user', '--json') "install $id"; $present[$id] = $true }
+        if (-not $present.ContainsKey($id)) {
+            $issueCountBefore = $Issues.Count
+            Invoke-PluginCommand @('plugin', 'install', $id, '--scope', 'user', '--json') "install $id"
+            if ($Issues.Count -eq $issueCountBefore) { $installedIds.Add($id) }
+            $present[$id] = $true
+        }
         if (-not $keepEnabled -and $present[$id]) { Invoke-PluginCommand @('plugin', 'disable', $id, '--scope', 'user', '--json') "disable $id at user scope" }
     }
+    if (-not $DryRun) { Save-PluginRecord $installedIds }
 }
 
 function Invoke-PluginCommand([string[]]$Arguments, [string]$Label) {

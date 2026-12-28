@@ -19,12 +19,14 @@ function Get-InventoryPluginId {
 }
 
 # True when a repo plugin this PC does not have stays in the repo copy: an inventory plugin always (a lean PC did not
-# choose it), and any other plugin unless this PC's saved selection (selection.json) chose it, which means it was
-# uninstalled here (a plugin another PC added and this PC never chose is not this PC's to drop).
+# choose it), and any other plugin unless this PC's saved selection (selection.json) chose it and the record shows it was
+# installed here, which means it was uninstalled here (a plugin another PC added and this PC never chose is not this PC's
+# to drop, and one that was never installed here was not removed).
 function Test-KeptRepoPlugin([string]$PluginId, [string[]]$InventoryIds, [string[]]$ChosenNames) {
     if ($PluginId -in $InventoryIds) { return $true }
     # selection.json names a plugin by the part before @, as install.ps1's menu does
-    return $PluginId.Split('@')[0] -notin $ChosenNames
+    if ($PluginId.Split('@')[0] -notin $ChosenNames) { return $true }
+    return -not (Test-PluginRecord $PluginId)
 }
 
 # Repo plugins this PC did not install that stay in plugins.json (Test-KeptRepoPlugin), so a sync from a lean PC does
@@ -188,7 +190,7 @@ function Get-PortableSetting {
 # paths of the values it left out (a marketplace whose address holds a token goes whole, as a list item without its value
 # does), and those the repo's meta file records for a marketplace this PC lacks and an exported plugin comes from
 # (keptPaths); $null when claude is not on PATH. $EnabledPluginIds: the plugins the repo's settings.json
-# names after this sync; one this PC chose and could not install yet is there and not in plugins.json (Test-KeptRepoPlugin).
+# names after this sync; a marketplace one of them comes from stays.
 function Get-PortablePlugin([string[]]$EnabledPluginIds) {
     if (-not (Get-Command claude -ErrorAction SilentlyContinue)) { return $null }
     $marketplaces = @(Invoke-ClaudeJson -Arguments @('plugin', 'marketplace', 'list', '--json') -Required)
@@ -203,7 +205,9 @@ function Get-PortablePlugin([string[]]$EnabledPluginIds) {
         if ($plugin['scope'] -ne 'user' -or $plugin['id'] -match $PluginIdsNotPortable) { continue }
         [ordered]@{ id = $plugin['id']; scope = $plugin['scope']; enabled = [bool]$plugin['enabled'] }
     }
-    $portablePlugins = @($portablePlugins) + @(Get-UninstalledRepoPlugin @($portablePlugins | ForEach-Object { $_['id'] }))
+    $installedIds = [string[]]@($portablePlugins | ForEach-Object { $_['id'] })
+    if (-not $DryRun) { Save-PluginRecord $installedIds }
+    $portablePlugins = @($portablePlugins) + @(Get-UninstalledRepoPlugin $installedIds)
     # by id (ordinal), so installed plugins and the ones kept from the repo copy do not trade places between PCs;
     # [object[]] as in Merge-RepoMarketplace
     $pluginIds = [string[]]@($portablePlugins | ForEach-Object { $_['id'] })

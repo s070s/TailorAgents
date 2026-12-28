@@ -388,6 +388,11 @@ function writeLeanPcCase(scratch, repoSettings, repoPlugins) {
   }
 }
 
+// sync-state.json's record of the plugins this PC really had installed.
+function writePluginRecord(scratch, ids) {
+  writeJson(path.join(path.dirname(scratch.layout.selection), 'sync-state.json'), Object.fromEntries(ids.map(id => [`claude-plugin:${id}`, 'installed'])));
+}
+
 // This PC's saved install selection (selection.json names plugins by the part before @).
 function writeSelection(scratch, chosen) {
   writeJson(scratch.layout.selection, { chosen, optional: chosen, migrated: ['claude'] });
@@ -397,6 +402,7 @@ test('sync claude: keeps the repo\'s enabledPlugins entries for plugins this PC 
   const scratch = newCase();
   writeLeanPcCase(scratch, { enabledPlugins: { 'tool-b@market': true, 'tool-a@market': true, 'gone@elsewhere': true, 'kept@elsewhere': true } }, { plugins: [] });
   writeSelection(scratch, ['gone']);
+  writePluginRecord(scratch, ['gone@elsewhere']);
   writeLiveSettings(scratch, { enabledPlugins: { 'new@elsewhere': true, 'tool-a@market': false } });
   const result = runSync(scratch);
   assert.equal(result.status, 0, result.output);
@@ -406,16 +412,33 @@ test('sync claude: keeps the repo\'s enabledPlugins entries for plugins this PC 
 });
 
 // A plugin another PC added outside the inventory (install.ps1 offers it from plugins.json) stays in the repo copy on
-// a PC that never chose it; a PC that chose it and removed it takes it out.
+// a PC that never chose it; a PC that chose it, had it installed and removed it takes it out.
 test('sync claude: keeps a repo plugin outside the inventory that this PC never chose, drops one this PC chose and removed', { skip: noPwsh }, () => {
   const scratch = newCase();
   const plugin = id => ({ id, scope: 'user', enabled: true });
   writeLeanPcCase(scratch, {}, { plugins: [plugin('gone@elsewhere'), plugin('kept@elsewhere')] });
   writeSelection(scratch, ['gone']);
+  writePluginRecord(scratch, ['gone@elsewhere']);
   writeLiveSettings(scratch, {});
   const result = runSync(scratch);
   assert.equal(result.status, 0, result.output);
   assert.deepEqual(readJson(path.join(scratch.repoFiles, 'plugins.json')).plugins.map(entry => entry.id), ['kept@elsewhere', 'tool-a@market']);
+});
+
+// OAP-AUD4-OWN-15: chosen but never installed here (claude was missing, a marketplace still to add) was not removed here.
+test('sync claude: keeps a chosen repo plugin this PC never had installed, and records the ones it has', { skip: noPwsh }, () => {
+  const scratch = newCase();
+  const plugin = id => ({ id, scope: 'user', enabled: true });
+  writeLeanPcCase(scratch, { enabledPlugins: { 'gone@elsewhere': true } }, { plugins: [plugin('gone@elsewhere')] });
+  writeSelection(scratch, ['gone']);
+  writeLiveSettings(scratch, {});
+  const result = runSync(scratch);
+  assert.equal(result.status, 0, result.output);
+  assert.deepEqual(readJson(path.join(scratch.repoFiles, 'plugins.json')).plugins.map(entry => entry.id), ['gone@elsewhere', 'tool-a@market']);
+  assert.deepEqual(readJson(path.join(scratch.repoFiles, 'settings.json')).enabledPlugins, { 'gone@elsewhere': true });
+  const state = readJson(path.join(path.dirname(scratch.layout.selection), 'sync-state.json'));
+  assert.equal(state['claude-plugin:tool-a@market'], 'installed');
+  assert.ok(!('claude-plugin:gone@elsewhere' in state));
 });
 
 // A PC that never chose a plugin has neither the plugin nor its marketplace; other PCs need both to install it.
@@ -597,6 +620,7 @@ test('sync claude: without a live inventory the repo\'s own (rendered) inventory
   writeJson(path.join(scratch.repoFiles, 'plugins.json'), { plugins: [kept, { id: 'gone@elsewhere', scope: 'user', enabled: true }] });
   setModifiedTime(path.join(scratch.repoFiles, 'plugins.json'), 2 * HOUR_MS);
   writeSelection(scratch, ['gone']);
+  writePluginRecord(scratch, ['gone@elsewhere']);
   writeLiveSettings(scratch, {});
   const result = runSync(scratch);
   assert.equal(result.status, 0, result.output);
