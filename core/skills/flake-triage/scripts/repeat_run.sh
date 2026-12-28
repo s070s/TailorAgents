@@ -8,7 +8,7 @@
 # A copy that ended in the first half of the measured run, more than 2 s before its end, gets a warning line: that run
 # had less load. A copy that failed gets one of its own: it is the test itself, so this is a red under load.
 # Each copy and loop is stopped with all its child processes when its measured run ends (VERDICT_TIMEOUT, default 300 s,
-# plus a 10 s kill grace at most). Its own timeout is only a backstop for a hard-killed script, set past that end, so
+# plus a 30 s kill grace at most). Its own timeout is only a backstop for a hard-killed script, set past that end, so
 # the tree kill stops it and not its timeout: on Windows a timeout can miss a native grandchild such as node.
 # Prints one line per run and a tally "PASS x/N"; exits 0 only when all N passed, 1 when not, 2 on a usage error.
 set -uo pipefail

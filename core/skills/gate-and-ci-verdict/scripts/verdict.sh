@@ -49,7 +49,47 @@ else mkdir -p -- "$(dirname -- "$log")"
 fi
 : > "$log" || { echo "verdict.sh: cannot write the log '$log'" >&2; exit 2; }
 shown=$(cygpath -m "$log" 2> /dev/null) || shown=$log
-timeout --kill-after=10 "$t" "$@" < /dev/null > "$log" 2>&1
+
+# child_pids and kill_tree are copies of those in repeat_run.sh (skill flake-triage), since each skill is installed on its
+# own: change all three.
+# The direct children of a process. Git Bash has no pgrep; its ps lists PID and PPID first, after a status letter on
+# some lines (S for a stopped process), native programs (node) started from its shells included.
+child_pids() {
+  if command -v pgrep > /dev/null; then pgrep -P "$1"; return; fi
+  ps | awk -v parent="$1" 'NR > 1 { offset = ($1 ~ /^[0-9]+$/) ? 0 : 1; if ($(2 + offset) == parent) print $(1 + offset) }'
+}
+
+# Stops a process and everything it started, children first. On Windows (Git Bash/MSYS) a plain kill misses native
+# programs such as node or npx, so each process's Windows tree goes too (taskkill /T). That tree alone is not enough:
+# Windows does not see a native grandchild under timeout and bash -c as part of it, so the walk follows the shell's own
+# parent links. The process is frozen during the walk, so a shell cannot start its next command meanwhile.
+kill_tree() {
+  local pid=$1 child winpid
+  kill -STOP "$pid" 2> /dev/null
+  for child in $(child_pids "$pid" 2> /dev/null); do kill_tree "$child"; done
+  if [ -r "/proc/$pid/winpid" ]; then
+    winpid=$(cat "/proc/$pid/winpid")
+    MSYS_NO_PATHCONV=1 taskkill /T /F /PID "$winpid" > /dev/null 2>&1
+  fi
+  kill "$pid" 2> /dev/null
+  kill -CONT "$pid" 2> /dev/null
+}
+
+# Runs a command and passes its exit code on; told to stop (by timeout, at the limit) it ends everything the command
+# started. timeout alone signals only its own process group: what runs below a nested timeout goes on, and once the
+# programs above it are gone nothing leads to it any more. The command gets a process group of its own (set -m), so that
+# signal does not end them before the walk. One that ignores the stop is killed after 8 s. Not found on Windows: what runs
+# below a timeout in a Git Bash that a Windows program (node) of the command started; heavy.mjs ends that too.
+run_stoppable() {
+  set -m
+  (exec "$@") &
+  local job=$!
+  trap 'trap "" TERM INT HUP; kill_tree "$job"; for _ in {1..80}; do kill -0 "$job" 2> /dev/null || exit 124; sleep 0.1; done; kill -KILL -- "-$job"; exit 124' TERM INT HUP
+  wait "$job"
+}
+
+# The grace of 30 s is for the tree walk on a loaded PC.
+timeout --kill-after=30 "$t" bash -c "$(declare -f child_pids kill_tree run_stoppable); run_stoppable \"\$@\"" _ "$@" < /dev/null > "$log" 2>&1
 rc=$?
 # The cleaned copy is a file: a large log is not held in a shell variable and piped through grep up to four times.
 clean="$log.clean"

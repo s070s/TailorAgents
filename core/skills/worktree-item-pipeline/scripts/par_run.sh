@@ -4,7 +4,7 @@
 # P at a time, inside <worktree>.
 #   example: par_run.sh "$WT" 3 /tmp/item7.txt 'npx tsx --test {}' src/lib/a.test.ts src/lib/b.test.ts
 # A per-key lock ($TMPDIR/par_run_locks/<key>) stops two worktrees running the SAME test at once when tests
-# share on-disk state (save files, ports, a dev DB); a lock older than RUN_TIMEOUT+70 s counts as stale: use one
+# share on-disk state (save files, ports, a dev DB); a lock older than RUN_TIMEOUT+90 s counts as stale: use one
 # RUN_TIMEOUT for every run that shares keys. Refuses the main checkout (stale caches there made
 # every debug-mode test hang for an hour) unless PAR_ALLOW_MAIN=1: git tells it from a linked worktree, so a separate
 # clone is refused too. A folder outside git runs, unless MAIN names it.
@@ -34,6 +34,44 @@ printf '' | grep -qE -- "${VERDICT_ERROR_RE:-}"
 tmp=${TMPDIR:-/tmp/{{agents:temp-name}}}
 . "$(dirname "${BASH_SOURCE[0]}")/lock.sh"
 logd=$tmp/par_run_logs/$(basename "$wt"); mkdir -p "$logd" "$tmp/par_run_locks"
+# child_pids and kill_tree are copies of those in repeat_run.sh (skill flake-triage), since each skill is installed on its
+# own: change all three.
+# The direct children of a process. Git Bash has no pgrep; its ps lists PID and PPID first, after a status letter on
+# some lines (S for a stopped process), native programs (node) started from its shells included.
+child_pids() {
+  if command -v pgrep > /dev/null; then pgrep -P "$1"; return; fi
+  ps | awk -v parent="$1" 'NR > 1 { offset = ($1 ~ /^[0-9]+$/) ? 0 : 1; if ($(2 + offset) == parent) print $(1 + offset) }'
+}
+
+# Stops a process and everything it started, children first. On Windows (Git Bash/MSYS) a plain kill misses native
+# programs such as node or npx, so each process's Windows tree goes too (taskkill /T). That tree alone is not enough:
+# Windows does not see a native grandchild under timeout and bash -c as part of it, so the walk follows the shell's own
+# parent links. The process is frozen during the walk, so a shell cannot start its next command meanwhile.
+kill_tree() {
+  local pid=$1 child winpid
+  kill -STOP "$pid" 2> /dev/null
+  for child in $(child_pids "$pid" 2> /dev/null); do kill_tree "$child"; done
+  if [ -r "/proc/$pid/winpid" ]; then
+    winpid=$(cat "/proc/$pid/winpid")
+    MSYS_NO_PATHCONV=1 taskkill /T /F /PID "$winpid" > /dev/null 2>&1
+  fi
+  kill "$pid" 2> /dev/null
+  kill -CONT "$pid" 2> /dev/null
+}
+
+# Runs a command and passes its exit code on; told to stop (by timeout, at the limit) it ends everything the command
+# started. timeout alone signals only its own process group: what runs below a nested timeout goes on, and once the
+# programs above it are gone nothing leads to it any more. The command gets a process group of its own (set -m), so that
+# signal does not end them before the walk. One that ignores the stop is killed after 8 s. Not found on Windows: what runs
+# below a timeout in a Git Bash that a Windows program (node) of the command started; heavy.mjs ends that too.
+run_stoppable() {
+  set -m
+  (exec "$@") &
+  local job=$!
+  trap 'trap "" TERM INT HUP; kill_tree "$job"; for _ in {1..80}; do kill -0 "$job" 2> /dev/null || exit 124; sleep 0.1; done; kill -KILL -- "-$job"; exit 124' TERM INT HUP
+  wait "$job"
+}
+
 # The count at the end reads the outfile back: /dev/stdout would wait for its own output for ever.
 if [[ $out == /dev/std* || $out == /dev/fd/* ]] || ! : > "$out" || [ ! -f "$out" ]; then
   echo "par_run: <outfile> must be a regular file that can be written, it is read back for the count: $out" >&2; exit 2
@@ -45,7 +83,7 @@ run_one() {
   name=$(printf '%s' "$key" | tr -c 'A-Za-z0-9._-' '_')-$(printf '%s' "$key" | cksum | cut -d' ' -f1)
   lock=$tmp/par_run_locks/$name
   # Stale = older than one run can last (timeout + kill grace + margin), not a fixed 15 minutes.
-  if ! acquire_lock "$lock" $(( ${RUN_TIMEOUT:-300} + 10 + 60 )) "${PAR_LOCK_WAIT:-1800}" 3 "par_run $key"; then
+  if ! acquire_lock "$lock" $(( ${RUN_TIMEOUT:-300} + 30 + 60 )) "${PAR_LOCK_WAIT:-1800}" 3 "par_run $key"; then
     echo "$key rc=75 err=0 t=0 log=lock-timeout" >> "$out"
     return 0
   fi
@@ -54,7 +92,8 @@ run_one() {
   # The key travels as $1, never inside the code string: spaces and shell metacharacters in it stay plain text.
   cmd=${tmpl//\{\}/\"\$1\"}
   t0=$(date +%s)
-  (cd "$wt" && timeout --kill-after=10 "${RUN_TIMEOUT:-300}" bash -c "$cmd" _ "$key" < /dev/null > "$logd/$name.log" 2>&1)
+  # The lock is released only when everything the run started has ended; the grace of 30 s is for that on a loaded PC.
+  (cd "$wt" && timeout --kill-after=30 "${RUN_TIMEOUT:-300}" bash -c 'run_stoppable "$@"' _ bash -c "$cmd" _ "$key" < /dev/null > "$logd/$name.log" 2>&1)
   rc=$?
   trap - EXIT; release_lock "$lock"
   err=0
@@ -63,7 +102,7 @@ run_one() {
   fi
   echo "$key rc=$rc err=$err t=$(( $(date +%s) - t0 )) log=$logd/$name.log" >> "$out"
 }
-export -f run_one acquire_lock release_lock lock_owner_epoch lock_is_stale steal_stale_lock
+export -f run_one child_pids kill_tree run_stoppable acquire_lock release_lock lock_owner_epoch lock_is_stale steal_stale_lock
 export announce_every
 tr '\n' '\0' < "$jobs" | xargs -0 -P "$P" -I{KEY} bash -c 'run_one "$@"' _ {KEY} "$wt" "$out" "$logd" "$tmpl" "$tmp"
 # xargs hands out no further key once a run was killed, so count the lines per key (a key can be given twice).
