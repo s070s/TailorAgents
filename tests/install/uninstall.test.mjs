@@ -3,10 +3,11 @@
 // AGENTS_TEST_RUNNING_PROCESSES stand in for winget, npm, mise and the running programs. The real home is never read.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { parseToml } from '../../tools/toml-merge.mjs';
-import { REPO_DIR, fileHashes, installedHashes, newHome, newScratchRoot, noPwsh, quotePwsh, readJson, removeScratchRoot, runInstall, runPwsh, scratchEnv, writeJson } from './helpers.mjs';
+import { PWSH_ARGS, REPO_DIR, fileHashes, installedHashes, newHome, newScratchRoot, noPwsh, quotePwsh, readJson, removeScratchRoot, runInstall, runPwsh, scratchEnv, writeJson, writeTree } from './helpers.mjs';
 
 const UNINSTALL = path.join(REPO_DIR, 'uninstall.ps1');
 const REMOVE_FUNCTIONS = path.join(REPO_DIR, 'installer', 'remove.ps1');
@@ -104,6 +105,22 @@ test('a CLAUDE.md or AGENTS.md from before the install is not put back, and a st
     assert.notEqual(realFolder(steps[client]), realFolder(path.join(folder, name)));
     assert.equal(readText(steps[client]), `My own ${name}.\n`, 'the named copy holds the own text');
   }
+});
+
+test('a set-up left in an earlier config folder is named by install and by uninstall, and stays', { skip: noPwsh }, () => {
+  const layout = newLayout('former-folder');
+  install(layout, 'claude');
+  const second = { ...layout, claude: path.join(layout.home, '.claude-second') };
+  const moved = runInstall(second, ['-Clients', 'claude', '-Set', 'Essentials']);
+  assert.equal(moved.status, 0, moved.output);
+  assert.match(moved.output, /^- claude: a set-up is still in .*\\\.claude \(.*\); this run works on .*\.claude-second.*CLAUDE_CONFIG_DIR/m);
+  assert.ok(readJson(layout.clientsFile).clients.claude.roots.some(root => root.endsWith('\\.claude')), 'the guards of the other clients still know it');
+
+  const result = uninstall(second, ['-Clients', 'claude', '-Parts', 'setup']);
+  assert.equal(result.status, 0, result.output);
+  assert.match(result.output, /^- claude: a set-up is still in .*\\\.claude \(.*\); this run works on .*\.claude-second.*CLAUDE_CONFIG_DIR/m);
+  assert.ok(fs.existsSync(path.join(layout.claude, OWN_MANIFEST)), 'the other set-up is not removed unasked');
+  assert.ok('claude' in readJson(layout.clientsFile).clients, 'clients.json still knows where it is');
 });
 
 test('uninstall of one client\'s set-up leaves the other client as it was and still listed', { skip: noPwsh }, () => {
@@ -305,6 +322,382 @@ test('the last line of the uninstall names who uninstalled what is not in the Re
   assert.match(lastLine, /removed files and folders are in the Recycle Bin; programs, tools and plugins that winget, npm, mise, PowerShell or Claude Code uninstalled are not, and come back only with a new install/);
 });
 
+test('values and rules an earlier repo wrote go too: from the record of the install, without one from the retired lists', { skip: noPwsh }, () => {
+  const layout = newLayout('older-repo');
+  const olderTree = writeTree(path.join(scratchRoot, 'older-repo-tree'), {
+    'settings.json': '{ "model": "older-model", "permissions": { "deny": ["Bash(dropped-since *)"] } }\n',
+  });
+  const older = runInstall(layout, ['-Clients', 'claude', '-Set', 'Essentials', '-TreeDir', olderTree]);
+  assert.equal(older.status, 0, older.output);
+  install(layout, 'claude');
+  const result = uninstall(layout, ['-Clients', 'claude', '-Parts', 'setup']);
+  assert.equal(result.status, 0, result.output);
+  assert.doesNotMatch(result.output, /kept \(changed on this PC\)/);
+  const settingsPath = path.join(layout.claude, 'settings.json');
+  assert.ok(!fs.existsSync(settingsPath) || !/older-model|dropped-since|"model"/.test(readText(settingsPath)), 'nothing of the repo stays');
+  assert.ok(!fs.existsSync(path.join(layout.claude, 'repo-config.json')), 'the record went with the set-up');
+
+  const plain = newLayout('older-repo-no-record');
+  install(plain, 'claude');
+  fs.rmSync(path.join(plain.claude, 'repo-config.json'));
+  const plainPath = path.join(plain.claude, 'settings.json');
+  const settings = readJson(plainPath);
+  settings.permissions.deny.push('Bash(git stash *)', 'Bash(my-own *)');
+  settings.env.BASH_MAX_OUTPUT_LENGTH = '50000';
+  settings.env.BASH_DEFAULT_TIMEOUT_MS = '900000';
+  writeJson(plainPath, settings);
+  const retired = uninstall(plain, ['-Clients', 'claude', '-Parts', 'setup']);
+  assert.equal(retired.status, 0, retired.output);
+  // the plugins and their marketplaces belong to the toolkit part, so they stay
+  const left = readJson(plainPath);
+  assert.deepEqual(left.env, { BASH_DEFAULT_TIMEOUT_MS: '900000' });
+  assert.deepEqual(left.permissions, { deny: ['Bash(my-own *)'] });
+});
+
+test('a key the PC added to a repo MCP server keeps the server, and is listed', { skip: noPwsh }, () => {
+  const layout = newLayout('added-key');
+  install(layout, 'copilot');
+  const mcpPath = path.join(layout.copilot, 'mcp-config.json');
+  const mcp = readJson(mcpPath);
+  mcp.mcpServers.playwright.timeout = 90;
+  writeJson(mcpPath, mcp);
+  const result = uninstall(layout, ['-Clients', 'copilot', '-Parts', 'setup']);
+  assert.equal(result.status, 0, result.output);
+  assert.match(result.output, /kept \(changed on this PC\): mcp-config\.json: mcpServers\.playwright\.timeout/);
+  assert.equal(readJson(mcpPath).mcpServers.playwright.timeout, 90);
+});
+
+test('the size check does not follow a folder link: the linked files do not count, and they stay', { skip: noPwsh }, () => {
+  const layout = newLayout('linked');
+  const target = path.join(layout.home, 'linked-target');
+  fs.mkdirSync(target, { recursive: true });
+  fs.writeFileSync(path.join(target, 'big.bin'), Buffer.alloc(2 * 1024 * 1024));
+  const tempDir = path.join(layout.temp, 'claude');
+  fs.mkdirSync(tempDir, { recursive: true });
+  fs.symlinkSync(target, path.join(tempDir, 'link'), 'junction');
+  const result = uninstall(layout, ['-Clients', 'claude', '-Parts', 'temp'], { AGENTS_TEST_RECYCLE_CAPACITY_MB: '1' });
+  assert.equal(result.status, 0, result.output);
+  assert.ok(!fs.existsSync(tempDir), 'the folder went');
+  assert.ok(fs.existsSync(path.join(target, 'big.bin')), 'the link\'s target stays');
+});
+
+test('a dry run names what the Recycle Bin would refuse', { skip: noPwsh }, () => {
+  const layout = newLayout('dry-too-big');
+  const tempFile = path.join(layout.temp, 'claude', 'big.bin');
+  fs.mkdirSync(path.dirname(tempFile), { recursive: true });
+  fs.writeFileSync(tempFile, Buffer.alloc(2 * 1024 * 1024));
+  const result = uninstall(layout, ['-Clients', 'claude', '-Parts', 'temp', '-DryRun'], { AGENTS_TEST_RECYCLE_CAPACITY_MB: '1' });
+  assert.equal(result.status, 0, result.output);
+  assert.match(result.output, /^would stay: .* is larger than the Recycle Bin \(2 MB > 1 MB\)/m);
+  assert.doesNotMatch(result.output, /^would remove: claude\r?$/m);
+});
+
+test('an empty set-up folder that is in use stays and is named; the client still goes and the backups part runs', { skip: noPwsh }, async () => {
+  const layout = newLayout('held-folder');
+  install(layout, 'claude');
+  const held = path.join(layout.claude, 'skills', 'audit');
+  const backup = path.join(layout.claude, 'settings.json.bak-20260101-120000-000-1234');
+  fs.writeFileSync(backup, '{}\n');
+  const holder = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { cwd: held, stdio: 'ignore' });
+  try {
+    const result = uninstall(layout, ['-Clients', 'claude', '-Parts', 'setup,backups']);
+    assert.equal(result.status, 0, result.output);
+    assert.match(result.output, /^kept: .*skills\\audit \(the empty folder is in use/m);
+    assert.ok(fs.existsSync(held));
+    assert.ok(!fs.existsSync(backup), 'the backups part ran');
+    assert.ok(!fs.existsSync(layout.clientsFile), 'the only client left clients.json');
+  } finally {
+    const exited = new Promise(resolve => holder.once('exit', resolve));
+    holder.kill();
+    await exited;
+  }
+});
+
+test('a set-up file that cannot be removed keeps the records, and the next run takes the rest', { skip: noPwsh }, async () => {
+  const layout = newLayout('stuck-file');
+  install(layout, 'claude');
+  const stuck = path.join(layout.claude, 'scripts', 'heavy.mjs');
+  // pwsh opens without delete sharing, which Node cannot
+  const holder = spawn('pwsh', [...PWSH_ARGS, '-Command', `$file = [IO.File]::Open(${quotePwsh(stuck)}, 'Open', 'Read', 'Read'); 'held'; Start-Sleep -Seconds 600`], { stdio: ['ignore', 'pipe', 'ignore'] });
+  try {
+    await new Promise(resolve => holder.stdout.once('data', resolve));
+    const first = uninstall(layout, ['-Clients', 'claude', '-Parts', 'setup']);
+    assert.equal(first.status, 1, first.output);
+    assert.ok(fs.existsSync(stuck));
+    assert.ok(fs.existsSync(path.join(layout.claude, OWN_MANIFEST)), 'repo-files.json stays');
+    assert.ok('claude' in readJson(layout.clientsFile).clients, 'clients.json still lists the client');
+  } finally {
+    const exited = new Promise(resolve => holder.once('exit', resolve));
+    holder.kill();
+    await exited;
+  }
+  const second = uninstall(layout, ['-Clients', 'claude', '-Parts', 'setup']);
+  assert.equal(second.status, 0, second.output);
+  assert.ok(!fs.existsSync(stuck) && !fs.existsSync(path.join(layout.claude, OWN_MANIFEST)));
+});
+
+test('toolkit: a mise tool is unused by its name, without the version line', { skip: noPwsh }, () => {
+  const result = uninstall(newLayout('mise-name'), ['-Clients', 'claude', '-Parts', 'toolkit', '-Tools', 'node', '-DryRun'], { AGENTS_TEST_INSTALLED_PACKAGES: 'jdx.mise,mise:node' });
+  assert.equal(result.status, 0, result.output);
+  assert.match(result.output, /^dry-run: mise unuse -g node\r?$/m);
+});
+
+test('toolkit: -Parts all with a kept program leaves the toolkit out; a kept tool takes the others the set-up owns', { skip: noPwsh }, () => {
+  const layout = newLayout('keep-program');
+  writeJson(layout.selection, { chosen: ['hyperfine', 'fd'], optional: ['hyperfine', 'fd'] });
+  const packages = { AGENTS_TEST_INSTALLED_PACKAGES: 'Anthropic.Claude,sharkdp.hyperfine,sharkdp.fd' };
+  const program = uninstall(layout, ['-Clients', 'claude', '-Parts', 'all', '-Keep', 'claude-desktop', '-DryRun'], packages);
+  assert.equal(program.status, 0, program.output);
+  assert.match(program.output, /toolkit: left out/);
+  assert.doesNotMatch(program.output, /sharkdp\.hyperfine/);
+  const tool = uninstall(layout, ['-Clients', 'claude', '-Parts', 'all', '-Keep', 'fd', '-DryRun'], packages);
+  assert.equal(tool.status, 0, tool.output);
+  assert.match(tool.output, /dry-run: winget uninstall -e --id sharkdp\.hyperfine /);
+});
+
+test('toolkit: all takes only what the set-up installed or chose; a tool from before is named and goes only by name', { skip: noPwsh }, () => {
+  const layout = newLayout('owned');
+  writeJson(layout.selection, { chosen: [], optional: [] });
+  const packages = { AGENTS_TEST_INSTALLED_PACKAGES: 'Google.Chrome,BurntSushi.ripgrep.MSVC' };
+  const run = tools => uninstall(layout, ['-Clients', 'claude', '-Parts', 'toolkit', '-Tools', tools, '-DryRun'], packages);
+  const unrecorded = run('all');
+  assert.equal(unrecorded.status, 0, unrecorded.output);
+  assert.match(unrecorded.output, /no record of what the set-up installed/);
+  assert.match(unrecorded.output, /on this PC before the set-up.*: chrome/);
+  assert.match(unrecorded.output, /winget uninstall -e --id BurntSushi\.ripgrep\.MSVC /);
+  assert.doesNotMatch(unrecorded.output, /winget uninstall -e --id Google\.Chrome/);
+  assert.match(run('chrome').output, /winget uninstall -e --id Google\.Chrome /);
+  writeJson(layout.selection, { chosen: [], optional: [], installed: ['chrome'] });
+  const recorded = run('all');
+  assert.match(recorded.output, /winget uninstall -e --id Google\.Chrome /);
+  assert.doesNotMatch(recorded.output, /winget uninstall -e --id BurntSushi/);
+});
+
+test('the record of installed tools is added to, and an install keeps it', { skip: noPwsh }, () => {
+  const layout = newLayout('installed-record');
+  writeJson(layout.selection, { chosen: [], optional: [], installed: ['chrome'] });
+  install(layout, 'claude');
+  assert.deepEqual(readJson(layout.selection).installed, ['chrome']);
+  const result = runRemoveFunctions(layout, [
+    `$SelectionPath = ${quotePwsh(layout.selection)}`, `Add-InstalledRecord @('chrome', 'fd')`,
+  ]);
+  assert.equal(result.status, 0, result.output);
+  assert.deepEqual(readJson(layout.selection).installed, ['chrome', 'fd']);
+});
+
+test('toolkit: a removed tool leaves its groups, the clients\' rules and pc-profile.json', { skip: noPwsh }, () => {
+  const layout = newLayout('removed-from-rules');
+  install(layout, 'claude');
+  const inventoryText = readText(path.join(REPO_DIR, 'core', 'skills', 'fresh-pc-setup', 'inventory.json'));
+  const ghidraFolder = inventoryText.match(/"id": "ghidra"[^\r\n]*?"folder": "([^"]+)"/)[1];
+  fs.mkdirSync(path.join(layout.localAppData, 'Programs', 'ghidra', ghidraFolder), { recursive: true });
+  writeJson(layout.selection, { chosen: ['reverse-engineering'], optional: ['ghidra'] });
+  const profilePath = path.join(layout.claude, 'pc-profile.json');
+  writeJson(profilePath, { ...readJson(profilePath), selection: { chosen: ['reverse-engineering'], optional: ['ghidra'] } });
+  const result = uninstall(layout, ['-Clients', 'claude', '-Parts', 'toolkit', '-Tools', 'ghidra']);
+  assert.equal(result.status, 0, result.output);
+  assert.deepEqual(readJson(layout.selection).chosen, ['reverse-engineering:-ghidra']);
+  assert.deepEqual(readJson(profilePath).selection.chosen, ['reverse-engineering:-ghidra']);
+  assert.deepEqual(readJson(profilePath).selection.optional, []);
+  assert.match(readText(path.join(layout.claude, 'rules', 'machine.md')), /reverse-engineering \(without ghidra\)/);
+});
+
+test('a chosen group leaves out a removed member, keeping what it already leaves out', { skip: noPwsh }, () => {
+  const result = runRemoveFunctions(newLayout('group-without'), [
+    "function Get-PluginName([string]$Id) { $Id.Split('@')[0] }",
+    "function Get-GroupMember($Inventory, [string]$GroupId) { @($Inventory['tools'] | Where-Object { $GroupId -in $_['groups'] }) }",
+    "$inventory = @{ groups = @(@{ id = 'mine' }); tools = @(@{ id = 'bat'; groups = @('mine') }, @{ id = 'delta'; groups = @('mine') }) }",
+    "(Get-ChosenWithout $inventory @('mine', 'hyperfine') @('bat', 'hyperfine')) -join ','",
+    "(Get-ChosenWithout $inventory @('mine:-delta') @('bat')) -join ','",
+  ]);
+  assert.equal(result.status, 0, result.output);
+  assert.match(result.output, /^mine:-bat\r?$/m);
+  assert.match(result.output, /^mine:-delta:-bat\r?$/m);
+});
+
+test('toolkit: delta and gh take their git settings along; a value the owner changed stays', { skip: noPwsh }, () => {
+  const layout = newLayout('git-settings');
+  const gitConfig = path.join(layout.home, '.gitconfig');
+  const written = ['[core]', '\tpager = delta', '[interactive]', '\tdiffFilter = my-own-filter', '[delta]', '\tnavigate = true',
+    '[credential "https://github.com"]', '\thelper = ', '\thelper = !\'C:/gh/gh.exe\' auth git-credential', ''].join('\n');
+  fs.writeFileSync(gitConfig, written);
+  const result = uninstall(layout, ['-Clients', 'claude', '-Parts', 'toolkit', '-Tools', 'delta,gh', '-DryRun'],
+    { AGENTS_TEST_INSTALLED_PACKAGES: 'dandavison.delta,GitHub.cli', GIT_CONFIG_GLOBAL: gitConfig });
+  assert.equal(result.status, 0, result.output);
+  assert.match(result.output, /would remove: git config --global core\.pager/);
+  assert.match(result.output, /would remove: git config --global delta\.navigate/);
+  assert.doesNotMatch(result.output, /would remove: git config --global interactive/);
+  assert.match(result.output, /would remove: git config --global credential\.https:\/\/github\.com\.helper/);
+  assert.equal(readText(gitConfig), written, 'a dry run writes nothing');
+  const real = runRemoveFunctions(layout, [`$env:GIT_CONFIG_GLOBAL = ${quotePwsh(gitConfig)}`, "Clear-GitToolSetting 'delta'", "Clear-GitToolSetting 'gh'"]);
+  assert.equal(real.status, 0, real.output);
+  const after = readText(gitConfig);
+  assert.doesNotMatch(after, /pager|navigate|git-credential|helper/);
+  assert.match(after, /diffFilter = my-own-filter/);
+  const setup = readText(path.join(REPO_DIR, 'core', 'skills', 'fresh-pc-setup', 'scripts', 'setup.ps1'));
+  for (const [key, value] of [['core.pager', 'delta'], ['interactive.diffFilter', 'delta --color-only'], ['delta.navigate', 'true']]) {
+    assert.match(setup, new RegExp(`'${key.replace('.', '\\.')}'\\s+= '${value}'`), 'the values setup.ps1 writes');
+  }
+});
+
+test('own values and deny rules from before the first install stay, and a replaced value is named', { skip: noPwsh }, () => {
+  const layout = newLayout('before-values');
+  const settingsPath = path.join(layout.claude, 'settings.json');
+  // one rule the repo also has and one the install drops as a former repo rule
+  writeJson(settingsPath, { model: 'opus', permissions: { deny: ['Read(//**/.env)', 'Read(**/.env)'] } });
+  install(layout, 'claude');
+  const result = uninstall(layout, ['-Clients', 'claude', '-Parts', 'setup']);
+  assert.equal(result.status, 0, result.output);
+  assert.deepEqual(readJson(settingsPath).permissions.deny, ['Read(//**/.env)', 'Read(**/.env)']);
+  assert.match(result.output, /^- claude: settings\.json: the install replaced .*model \(was "opus"\)/m);
+});
+
+test('without a record of the values from before, a step names the oldest config backup', { skip: noPwsh }, () => {
+  const layout = newLayout('before-unknown');
+  writeJson(path.join(layout.claude, 'settings.json'), { theme: 'dark' });
+  install(layout, 'claude');
+  fs.rmSync(path.join(layout.claude, 'repo-config.json'));
+  const result = uninstall(layout, ['-Clients', 'claude', '-Parts', 'setup']);
+  assert.equal(result.status, 0, result.output);
+  assert.match(result.output, /^- claude: .*settings\.json as it was before .* is in .*settings\.json\.bak-/m);
+});
+
+test('an old config copy the bin cannot take goes to the backup folder, and the config counts as cleaned', { skip: noPwsh }, () => {
+  const layout = newLayout('old-copy');
+  writeJson(path.join(layout.claude, 'settings.json'), { theme: 'dark' });
+  install(layout, 'claude');
+  const result = uninstall(layout, ['-Clients', 'claude', '-Parts', 'setup'], { AGENTS_TEST_RECYCLE_CAPACITY_MB: '0' });
+  assert.equal(result.status, 1, result.output);
+  assert.doesNotMatch(result.output, /could not be cleaned/);
+  assert.deepEqual(fs.readdirSync(layout.claude).filter(name => name.includes('.before-uninstall-')), []);
+  const backupParent = path.join(layout.home, 'TailorAgents-backup');
+  const saved = fs.readdirSync(backupParent, { recursive: true }).filter(name => String(name).includes('.before-uninstall-'));
+  assert.equal(saved.length, 1, result.output);
+});
+
+test('a set-up of which only changed values are left does not hold back the tools it needed', { skip: noPwsh }, () => {
+  const layout = newLayout('leftover-setup');
+  install(layout, 'claude');
+  const settingsPath = path.join(layout.claude, 'settings.json');
+  writeJson(settingsPath, { ...readJson(settingsPath), model: 'my-own-model' });
+  const first = uninstall(layout, ['-Clients', 'claude', '-Parts', 'setup']);
+  assert.equal(first.status, 0, first.output);
+  const result = uninstall(layout, ['-Clients', 'claude', '-Parts', 'toolkit', '-Tools', 'ripgrep', '-DryRun'], { AGENTS_TEST_INSTALLED_PACKAGES: 'BurntSushi.ripgrep.MSVC' });
+  assert.equal(result.status, 0, result.output);
+  assert.match(result.output, /dry-run: winget uninstall -e --id BurntSushi\.ripgrep\.MSVC /);
+  assert.doesNotMatch(result.output, /stays: ripgrep/);
+});
+
+test('only the set-up\'s own unindented profile lines go; the owner\'s form of a hook stays and is named', { skip: noPwsh }, () => {
+  const layout = newLayout('profile-block');
+  const bashrc = path.join(layout.home, '.bashrc');
+  const block = ['if command -v mise; then', '  eval "$(mise activate bash)"', 'fi', 'export A=1; eval "$(mise activate bash)"', ''].join('\n');
+  fs.writeFileSync(bashrc, `${block}if command -v mise >/dev/null; then eval "$(mise activate bash)"; fi\n`);
+  const result = runRemoveFunctions(layout, [
+    '$ManualSteps = [System.Collections.Generic.List[string]]::new()',
+    `Clear-ProfileLine ${quotePwsh(bashrc)} 'mise activate bash'`, '$ManualSteps',
+  ]);
+  assert.equal(result.status, 0, result.output);
+  assert.equal(readText(bashrc), block);
+  assert.match(result.output, /\.bashrc.*eval "\$\(mise activate bash\)"/);
+});
+
+test('a broken record stops the set-up before its config, and a broken clients.json is an issue, not a stop', { skip: noPwsh }, () => {
+  const layout = newLayout('broken-records');
+  install(layout, 'claude,codex');
+  const recordPath = path.join(layout.claude, OWN_MANIFEST);
+  const recordText = readText(recordPath);
+  fs.writeFileSync(recordPath, '{');
+  const settingsBefore = readText(path.join(layout.claude, 'settings.json'));
+  const broken = uninstall(layout, ['-Clients', 'claude', '-Parts', 'setup']);
+  assert.equal(broken.status, 1, broken.output);
+  assert.match(broken.output, /issue: .*repo-files\.json cannot be read.*run install\.ps1/);
+  assert.equal(readText(path.join(layout.claude, 'settings.json')), settingsBefore);
+
+  fs.writeFileSync(recordPath, recordText);
+  fs.writeFileSync(layout.clientsFile, '{');
+  const result = uninstall(layout, ['-Clients', 'claude', '-Parts', 'setup']);
+  assert.equal(result.status, 1, result.output);
+  assert.match(result.output, /issue: .*clients\.json/);
+  assert.match(result.output, /--- steps only you can do/);
+  assert.equal(readText(layout.clientsFile), '{');
+});
+
+test('a set-up elsewhere keeps clients.json; skills left without their config dir are still removed', { skip: noPwsh }, () => {
+  const layout = newLayout('elsewhere');
+  install(layout, 'codex');
+  const unset = { ...layout, codex: path.join(layout.home, '.codex-unset') };
+  const elsewhere = uninstall(unset, ['-Clients', 'codex', '-Parts', 'setup']);
+  assert.equal(elsewhere.status, 0, elsewhere.output);
+  assert.match(elsewhere.output, /^- codex: a set-up is still in .*\.codex /m);
+  assert.ok('codex' in readJson(layout.clientsFile).clients, 'clients.json stays and keeps the client');
+  assert.ok(fs.existsSync(layout.selection), 'selection.json stays');
+
+  fs.rmSync(layout.codex, { recursive: true, force: true });
+  const gone = uninstall(layout, ['-Clients', 'codex', '-Parts', 'setup']);
+  assert.equal(gone.status, 0, gone.output);
+  assert.ok(!fs.existsSync(path.join(layout.agentsSkills, OWN_MANIFEST)), gone.output);
+});
+
+test('toolkit: mise and Node stay while mise cannot list its tools', { skip: noPwsh }, () => {
+  const result = uninstall(newLayout('mise-unreadable'), ['-Clients', 'claude', '-Parts', 'toolkit', '-Tools', 'mise,node', '-DryRun'],
+    { AGENTS_TEST_INSTALLED_PACKAGES: 'jdx.mise,mise:node', AGENTS_TEST_UNREADABLE_SOURCES: 'mise' });
+  assert.equal(result.status, 1, result.output);
+  assert.match(result.output, /issue: mise could not list its tools/);
+  assert.match(result.output, /stays: mise, needed by .*could not list/);
+  assert.match(result.output, /stays: node, needed by .*could not list/);
+  assert.doesNotMatch(result.output, /dry-run: /);
+});
+
+test('console: a kept name is not in the list, -Tools stands for its tools, and -Tools needs the toolkit part', { skip: noPwsh }, () => {
+  const result = runRemoveFunctions(newLayout('console-keep'), [
+    ...CONSOLE_STAND_IN,
+    '$plans = @(New-TestPlans)', enqueue(['all']),
+    "\"kept: $(@(Read-ItemPick @(Get-AppPickItem $plans) $candidates $null @('codex-cli', 'python')) -join ',')\"",
+    enqueue(['1']),
+    "\"given: $(@(Read-ItemPick @(Get-AppPickItem $plans) $candidates $null @() @('python')) -join ',')\"",
+    '$script:prompts',
+  ]);
+  assert.equal(result.status, 0, result.output);
+  assert.match(result.output, /^kept: claude-desktop,claude-cli,hyperfine\r?$/m);
+  assert.match(result.output, /^given: claude-desktop,python\r?$/m);
+  assert.doesNotMatch(result.output.split('given: ')[1], /4\. \[keep\] hyperfine/);
+  const refused = uninstall(newLayout('tools-without-toolkit'), ['-Clients', 'claude', '-Parts', 'temp', '-Tools', 'ripgrep']);
+  assert.notEqual(refused.status, 0);
+  assert.match(refused.output, /-Tools goes with the toolkit part/);
+});
+
+test('an error in the -RemoveChanged pass cannot reach the next client: the switch is reset in a finally and at the start', () => {
+  const setup = readText(UNINSTALL).split('function Uninstall-ClientSetup')[1].split('\nfunction ')[0];
+  assert.match(setup, /\$script:RemoveChangedValues = \$false[\s\S]*\$script:RemoveChangedValues = \$true/);
+  assert.match(setup, /finally \{[^}]*\$script:RemoveChangedValues = \$false/);
+});
+
+test('toolkit: a release-zip tool of an older version is found and goes with its parent folder; other folders stay', { skip: noPwsh }, () => {
+  const layout = newLayout('old-release-zip');
+  const parent = path.join(layout.localAppData, 'Programs', 'ghidra');
+  fs.mkdirSync(path.join(parent, 'ghidra_11.0_PUBLIC'), { recursive: true });
+  fs.writeFileSync(path.join(parent, 'ghidra_11.0_PUBLIC', 'ghidraRun.bat'), 'x');
+  const args = ['-Clients', 'claude', '-Parts', 'toolkit', '-Tools', 'ghidra'];
+  const result = uninstall(layout, args);
+  assert.equal(result.status, 0, result.output);
+  assert.ok(!fs.existsSync(parent), result.output);
+  fs.mkdirSync(path.join(parent, 'ghidra_11.0_PUBLIC'), { recursive: true });
+  fs.mkdirSync(path.join(parent, 'my-scripts'));
+  assert.equal(uninstall(layout, args).status, 0);
+  assert.deepEqual(fs.readdirSync(parent), ['my-scripts']);
+});
+
+test('the backups part removes the folders it empties', { skip: noPwsh }, () => {
+  const layout = newLayout('backup-folders');
+  install(layout, 'claude');
+  const skillFolder = path.join(layout.claude, 'skills', 'audit');
+  fs.writeFileSync(path.join(skillFolder, 'SKILL.md.bak-20260101-120000-000-1234'), 'old\n');
+  const result = uninstall(layout, ['-Clients', 'claude', '-Parts', 'setup,backups']);
+  assert.equal(result.status, 0, result.output);
+  assert.ok(!fs.existsSync(skillFolder), result.output);
+});
+
 test('uninstall -DryRun lists what would go and writes nothing; a winget program is a dry-run line', { skip: noPwsh }, () => {
   const layout = newLayout('dry');
   install(layout, 'claude,opencode');
@@ -401,7 +794,8 @@ test('toolkit: the PATH repair profile line goes with the last hook line, not be
   const profilePath = path.join(layout.home, 'profile.ps1');
   const repairLine = `$env:Path = 'x' # ${marker}`;
   const miseLine = 'if (Get-Command mise -ErrorAction SilentlyContinue) { mise activate pwsh | Out-String | Invoke-Expression }';
-  const direnvLine = 'if (Get-Command direnv -ErrorAction SilentlyContinue) { direnv hook pwsh | Out-String | Invoke-Expression }';
+  // setup.ps1's own line: any other form of the hook is the owner's and keeps the repair line
+  const direnvLine = setupText.match(/^    direnv = '((?:if \(\(Get-Command direnv)[^\r\n]*)'/m)[1];
   fs.writeFileSync(profilePath, `Set-Alias ll ls\n${repairLine}\n${miseLine}\n${direnvLine}\n`);
   const hookMarkers = "@('mise activate pwsh', 'direnv hook pwsh')";
   const clear = removedMarker => `Clear-PathRepairLine ${quotePwsh(profilePath)} ${quotePwsh(marker)} ${hookMarkers} '${removedMarker}'`;
@@ -612,6 +1006,92 @@ test('a runtime installed at another major than the pinned package (an LTS line 
   assert.match(missing.output, /openjdk21/);
 });
 
+test('a runtime line with two installed majors: one is uninstalled and the other is named with its command', { skip: noPwsh }, () => {
+  const layout = newLayout('runtime-two-majors');
+  install(layout, 'claude');
+  const result = uninstall(layout, ['-Clients', 'claude', '-Parts', 'toolkit', '-Tools', 'jdk', '-DryRun'],
+    { AGENTS_TEST_INSTALLED_PACKAGES: 'Git.Git,EclipseAdoptium.Temurin.25.JDK,EclipseAdoptium.Temurin.27.JDK' });
+  assert.equal(result.status, 0, result.output);
+  assert.match(result.output, /dry-run: winget uninstall -e --id EclipseAdoptium\.Temurin\.25\.JDK /);
+  assert.match(result.output, /EclipseAdoptium\.Temurin\.27\.JDK is installed too and stayed.*winget uninstall -e --id EclipseAdoptium\.Temurin\.27\.JDK/);
+  assert.doesNotMatch(result.output, /dry-run: winget uninstall -e --id EclipseAdoptium\.Temurin\.27/);
+});
+
+test('the command link beside a program goes only before a winget uninstall', () => {
+  const app = readText(UNINSTALL).split('function Uninstall-ClientApp')[1].split('\nfunction ')[0];
+  assert.match(app, /-and \$source -eq 'winget'\) \{ Invoke-ClientStep \$Client 'Clear-ClientAppLink' \}/);
+});
+
+test('the backups of the shared state are copied before they go', { skip: noPwsh }, () => {
+  const layout = newLayout('shared-backups');
+  install(layout, 'claude');
+  const name = 'selection.json.bak-20260101-120000-000-1234';
+  const backup = path.join(path.dirname(layout.selection), name);
+  fs.writeFileSync(backup, '{}\n');
+  // the shared state's backups go with a client's backups part, so the client needs one of its own
+  fs.writeFileSync(path.join(layout.claude, 'settings.json.bak-20260101-120000-000-1234'), '{}\n');
+  const result = uninstall(layout, ['-Clients', 'claude', '-Parts', 'backups']);
+  assert.equal(result.status, 0, result.output);
+  assert.ok(!fs.existsSync(backup), result.output);
+  const root = path.join(layout.home, 'TailorAgents-backup');
+  const [stamp] = fs.readdirSync(root);
+  assert.equal(readText(path.join(root, stamp, 'shared', name)), '{}\n');
+});
+
+test('the temp part keeps undo files, re work and work trees unless -RemoveTempWork is given', { skip: noPwsh }, () => {
+  const layout = newLayout('temp-work');
+  const temp = path.join(layout.temp, 'claude');
+  const kept = ['x.reg', 'net.txt', path.join('re', 'notes.md'), path.join('runs', 'tree', '.git'), path.join('runs', 'tree', 'work.txt')];
+  writeTree(temp, Object.fromEntries([...kept, 'old.log', path.join('runs', 'run.log')].map(file => [file, 'x'])));
+  const result = uninstall(layout, ['-Clients', 'claude', '-Parts', 'temp']);
+  assert.equal(result.status, 0, result.output);
+  assert.match(result.output, /^claude: its temp folder .*x\.reg/m, 'the plan names them');
+  assert.match(result.output, /^kept \(your work in the temp folder\): .*runs.tree\r?$/m);
+  assert.match(result.output, /-RemoveTempWork/);
+  for (const file of kept) assert.ok(fs.existsSync(path.join(temp, file)), file);
+  assert.ok(!fs.existsSync(path.join(temp, 'old.log')) && !fs.existsSync(path.join(temp, 'runs', 'run.log')), result.output);
+  const all = uninstall(layout, ['-Clients', 'claude', '-Parts', 'temp', '-RemoveTempWork']);
+  assert.equal(all.status, 0, all.output);
+  assert.ok(!fs.existsSync(temp), all.output);
+});
+
+test('Node and uv stay while an MCP server that stays starts with npx or uvx', { skip: noPwsh }, () => {
+  const layout = newLayout('server-runtimes');
+  install(layout, 'opencode,copilot,codex');
+  const packages = { AGENTS_TEST_INSTALLED_PACKAGES: 'jdx.mise,mise:node,astral-sh.uv' };
+  const args = ['-Clients', 'opencode,copilot,codex', '-Parts', 'setup,toolkit', '-Tools', 'node,uv', '-DryRun'];
+  const keeping = uninstall(layout, [...args, '-KeepMcpServers'], packages);
+  assert.equal(keeping.status, 0, keeping.output);
+  assert.match(keeping.output, /stays: node, needed by .*MCP server playwright of copilot/);
+  assert.match(keeping.output, /stays: node, needed by .*MCP server playwright of codex/);
+  const going = uninstall(layout, args, packages);
+  assert.doesNotMatch(going.output, /^stays: /m, 'the repo\'s own servers go with the set-up');
+  writeJson(path.join(layout.claude, '.claude.json'), { mcpServers: { mine: { command: 'npx', args: ['-y', 'x'] } } });
+  const own = uninstall(layout, args, packages);
+  assert.match(own.output, /stays: node, needed by .*MCP server mine of claude/);
+  assert.doesNotMatch(own.output, /stays: uv/);
+  fs.appendFileSync(path.join(layout.codex, 'config.toml'), '\n[mcp_servers.mine]\ncommand = "uvx"\nargs = ["x"]\n');
+  assert.match(uninstall(layout, args, packages).output, /stays: uv, needed by MCP server mine of codex/);
+});
+
+test('a plugin that starts a server says what it needs', () => {
+  assert.match(readText(path.join(REPO_DIR, 'clients', 'claude', 'phrases.json')), /playwright@claude-plugins-official\\", \\"needs\\": \\"node\\"/);
+});
+
+test('every mise backend that runs on a runtime is known to the uninstall, ruby\'s gem: too', { skip: noPwsh }, () => {
+  // read as text: the file holds phrase markers, so it is not JSON before it is rendered
+  const inventory = readText(path.join(REPO_DIR, 'core', 'skills', 'fresh-pc-setup', 'inventory.json'));
+  const prefixes = new Set([...inventory.matchAll(/"kind": "mise", "package": "([a-z]+:)/g)].map(match => match[1]));
+  assert.ok(prefixes.size > 3, 'the inventory lists mise backends');
+  // these two only download a release, so no runtime runs them
+  for (const prefix of ['github:', 'aqua:']) prefixes.delete(prefix);
+  const map = readText(UNINSTALL).match(/^\$BackendNeeds = .*$/m)[0];
+  for (const prefix of prefixes) assert.ok(map.includes(`'${prefix}'`), `${prefix} is missing`);
+  const result = uninstall(newLayout('gem-own'), ['-Clients', 'claude', '-Parts', 'toolkit', '-Tools', 'ruby-runtime', '-DryRun'],
+    { AGENTS_TEST_INSTALLED_PACKAGES: 'RubyInstallerTeam.RubyWithDevKit.4.0,mise:gem:jekyll' });
+  assert.match(result.output, /stays: ruby-runtime, needed by gem:jekyll/);
+});
+
 test('-KeepMcpServers: the repo\'s MCP servers stay in the OpenCode, Copilot and Codex configs while the rest of the set-up goes', { skip: noPwsh }, () => {
   const layout = newLayout('keep-mcp');
   install(layout, 'opencode,copilot,codex');
@@ -742,6 +1222,10 @@ test('a file only the PC\'s own config names stays, and -RemoveChanged says it c
   assert.equal(result.status, 0, result.output);
   assert.ok(fs.existsSync(namedFile));
   assert.match(result.output, /- claude: 1 file\(s\) stayed because your own config names them \(-RemoveChanged cannot take them\)/);
+  assert.match(result.output, /^kept \(a kept script of the set-up loads them\): \d+ file\(s\)/m);
+  const ran = spawnSync(process.execPath, [namedFile], { encoding: 'utf8', env: scratchEnv(layout) });
+  assert.doesNotMatch(ran.stderr, /Cannot find module|ERR_MODULE_NOT_FOUND/, ran.stderr);
+  assert.match(`${ran.stdout}${ran.stderr}`, /usage/i);
 });
 
 test('a file only the PC\'s own config names is a step on the first run too, without -RemoveChanged', { skip: noPwsh }, () => {

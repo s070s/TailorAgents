@@ -20,6 +20,14 @@
 #   client's), $Selection, $PcProfile and $ClientOptions.
 
 $OwnManifestName = 'repo-files.json'
+# What the merges of the native configs took from the repo, by file name, so uninstall.ps1 takes out what was written
+# then, not what the checkout holds by now. Kept in the config dir beside repo-files.json; the repo copy holds no secret.
+$RepoRecordName = 'repo-config.json'
+# True while install.ps1 installs a client into a config dir that holds no set-up yet: only then is what a native config
+# holds the PC's own, and recorded as that.
+$IsFirstInstall = $false
+# A replaced value under such a name is not written into the record.
+$SecretNamePattern = '(?i)token|secret|key|password|credential|auth'
 $RenderedMarkerName = '.rendered'
 $ToolkitFolder = 'skills\fresh-pc-setup'
 $ForwardToken = '<CFG>'
@@ -491,6 +499,22 @@ function Get-ClientFolder([string]$Client, $Manifest, [string]$MainConfigDir) {
         tempDir    = Get-ClientTempDir $Manifest
         ownedPaths = @($ownedEntries | ForEach-Object { Resolve-OwnedPath $_ } | Where-Object { $_ })
     }
+}
+
+# The folders a client's clients.json entry names that this run does not install into but that still hold a set-up (a
+# repo-files.json): its config-dir variable had another value when that one was installed.
+function Get-FormerSetupFolder($Record, $Entry) {
+    if ($Record -isnot [System.Collections.IDictionary]) { return @() }
+    $current = @(@($Entry['configDir']) + @($Entry['roots']) | ForEach-Object { Get-FullPath $_ })
+    $recorded = @(@($Record['configDir']) + @($Record['roots']) | Where-Object { $_ -is [string] -and [IO.Path]::IsPathFullyQualified($_) })
+    return @($recorded | ForEach-Object { Get-FullPath $_ } | Select-Object -Unique | Where-Object { $_ -notin $current -and (Test-Path -LiteralPath (Join-Path $_ $OwnManifestName)) })
+}
+
+# The step that names such a folder, the folder this run works on, and how to remove the other set-up.
+function Get-FormerSetupStep([string]$Client, $Manifest, [string]$FormerFolder, [string]$MainConfigDir) {
+    $spec = $Manifest['install']['configDir']
+    $variableValue = if ($spec.Contains('envChild')) { Split-Path -Parent $FormerFolder } else { $FormerFolder }
+    return "$Client`: a set-up is still in $FormerFolder (installed while $($spec['env']) named that folder); this run works on $MainConfigDir. It stays there; to remove it, run uninstall.ps1 -Clients $Client -Parts setup with $($spec['env']) set to $variableValue"
 }
 
 # A variable as the user and the machine environment store it, its %NAME% parts not filled in.
@@ -1185,6 +1209,11 @@ function Move-RetiredRepoFile([string]$TargetDir, [System.Collections.IDictionar
     if ($previous) {
         foreach ($relativePath in @($previous.Keys | Where-Object { $_ -notin $RepoHashes.Keys -and $_ -notin $KeepPaths })) {
             $targetPath = Join-Path $TargetDir $relativePath
+            # a record that names a path outside its folder is not followed, and the entry goes from the record
+            if (-not (Test-PathInside $targetPath $TargetDir)) {
+                $ManualSteps.Add("$manifestPath names $relativePath, which is outside $TargetDir`: it was left alone and dropped from the record")
+                continue
+            }
             if (-not (Test-Path -LiteralPath $targetPath)) { continue }
             if ((Get-FileHash -LiteralPath $targetPath -Algorithm SHA256).Hash -ne $previous[$relativePath]) {
                 $ManualSteps.Add("$targetPath was removed from the repo but changed on this PC, so it stayed; delete it if unneeded")
@@ -1205,6 +1234,72 @@ function Move-RetiredRepoFile([string]$TargetDir, [System.Collections.IDictionar
     $manifestText = (($manifest | ConvertTo-Json -Depth 5) -replace "`r`n", "`n") + "`n"
     $manifestUnchanged = (Test-Path -LiteralPath $manifestPath) -and ((Get-Content -LiteralPath $manifestPath -Raw) -ceq $manifestText)
     if (-not $DryRun -and -not $manifestUnchanged) { Write-Utf8LfFile $manifestPath $manifestText }
+}
+
+# --- the record of what the merges wrote
+
+# The record with $Incoming added: objects key by key, so a key the repo has dropped since stays known; the lists at
+# $UnionPaths (dotted keys) as a union; the repo's newest value everywhere else.
+function Add-RecordedValue($Recorded, $Incoming, [string]$Path, [string[]]$UnionPaths) {
+    if ($Incoming -is [System.Collections.IDictionary]) {
+        $result = Merge-Dictionary $Recorded ([ordered]@{})
+        foreach ($key in @($Incoming.Keys)) {
+            $childPath = if ($Path) { "$Path.$key" } else { "$key" }
+            $result[$key] = Add-RecordedValue $(if ($result.Contains($key)) { , $result[$key] }) $Incoming[$key] $childPath $UnionPaths
+        }
+        return $result
+    }
+    if ($Path -in $UnionPaths -and $Incoming -is [System.Collections.IList]) { return , (Merge-UniqueList $Recorded $Incoming) }
+    return , $Incoming
+}
+
+# What of the repo part ($Incoming) the PC had already ($Live, before the merge): returns the equal values and list items;
+# $Replaced collects the other values by dotted path ('' for one that is not one plain value or may be a secret). An
+# entry below one of $EntryPaths (an MCP server, an agent) counts as one value.
+function Get-OwnValue($Live, $Incoming, [string]$Path, [string[]]$EntryPaths, $Replaced, [bool]$IsEntry = $false) {
+    if (-not $IsEntry -and $Incoming -is [System.Collections.IDictionary] -and $Live -is [System.Collections.IDictionary]) {
+        $kept = [ordered]@{}
+        foreach ($key in @($Incoming.Keys | Where-Object { $Live.Contains($_) })) {
+            $childPath = if ($Path) { "$Path.$key" } else { "$key" }
+            $child = Get-OwnValue $Live[$key] $Incoming[$key] $childPath $EntryPaths $Replaced ($Path -in $EntryPaths)
+            if ($null -ne $child) { $kept[$key] = $child }
+        }
+        if ($kept.Count -gt 0) { return $kept }
+        return $null
+    }
+    if (-not $IsEntry -and $Incoming -is [System.Collections.IList] -and $Live -is [System.Collections.IList]) {
+        $repoItems = @($Incoming | ForEach-Object { ConvertTo-Json -InputObject $_ -Depth 50 -Compress })
+        $kept = @($Live | Where-Object { (ConvertTo-Json -InputObject $_ -Depth 50 -Compress) -cin $repoItems })
+        if ($kept.Count -gt 0) { return , $kept }
+        return $null
+    }
+    if ((ConvertTo-Json -InputObject $Live -Depth 50 -Compress) -ceq (ConvertTo-Json -InputObject $Incoming -Depth 50 -Compress)) { return , $Incoming }
+    $isPlain = $Live -isnot [System.Collections.IDictionary] -and $Live -isnot [System.Collections.IList]
+    $Replaced[$Path] = if ($isPlain -and $Path -notmatch $SecretNamePattern) { "$Live" } else { '' }
+    return $null
+}
+
+# Adds what a merge just wrote into $Label to the config dir's record (a dry run writes nothing). On a first install also
+# what the PC had of it before ($LiveJson, the config as it was), the list items the merge dropped ($Dropped, by dotted
+# path) and the other values it took away ($Removed).
+function Save-RepoRecord([string]$Label, $Incoming, [string[]]$UnionPaths = @(), [string]$LiveJson = '', [string[]]$EntryPaths = @(), $Dropped = $null, $Removed = $null) {
+    if ($DryRun) { return }
+    $path = Join-Path $ConfigDir $RepoRecordName
+    $record = Read-OwnJsonFile $path
+    if ($record -isnot [System.Collections.IDictionary]) { $record = [ordered]@{} }
+    $record[$Label] = Add-RecordedValue $(if ($record.Contains($Label)) { $record[$Label] }) $Incoming '' $UnionPaths
+    if ($IsFirstInstall) {
+        if (-not $record.Contains('before')) { $record['before'] = [ordered]@{} }
+        if (-not $record['before'].Contains($Label)) {
+            $replaced = [ordered]@{}
+            $live = ConvertFrom-JsonText $LiveJson
+            $kept = if ($live) { Get-OwnValue $live $Incoming '' $EntryPaths $replaced }
+            if ($Removed) { foreach ($name in @($Removed.Keys)) { $replaced[$name] = $Removed[$name] } }
+            $record['before'][$Label] = [ordered]@{ kept = $kept; dropped = $Dropped; replaced = $replaced }
+        }
+    }
+    $text = (($record | ConvertTo-Json -Depth 50) -replace "`r`n", "`n") + "`n"
+    if ((Read-TextFile $path) -replace "`r`n", "`n" -cne $text) { Write-Utf8LfFile $path $text }
 }
 
 # --- JSON merge helpers
@@ -1437,6 +1532,17 @@ function Install-Toolkit([string]$SetupScript, [string[]]$ToolIds, [string]$Runt
     if ($LASTEXITCODE -ne 0) { $Issues.Add("toolkit: setup.ps1 exited with $LASTEXITCODE (see its output above)") }
     # New installs changed the registry PATH; this process keeps its old PATH unless refreshed (keeping its own entries).
     Add-RegistryPathToSession
+}
+
+# selection.json "installed": the toolkit items and plugins a run of install.ps1 put on this PC (absent before, present
+# after), which are what uninstall.ps1 takes with "all". Added to, never replaced.
+function Add-InstalledRecord([string[]]$Names) {
+    Invoke-WithStateLock {
+        $document = Read-OwnJsonFile $SelectionPath
+        if ($document -isnot [System.Collections.IDictionary]) { return }
+        $document['installed'] = @(@($document['installed']) + @($Names) | Where-Object { $_ } | Select-Object -Unique)
+        Write-Utf8LfFile $SelectionPath (($document | ConvertTo-Json -Depth 5) + "`n")
+    }
 }
 
 # True when gh is signed in and git has a credential helper (what `gh auth login` then `gh auth setup-git` leave), so

@@ -86,7 +86,9 @@ function Clear-ClientConfig {
     $envPath = Join-Path $ClientTree 'env.json'
     if (Test-Path -LiteralPath $envPath) {
         Write-Output '--- env.json'
-        Clear-RepoJson -Path (Join-Path $ConfigDir 'env.json') -Label 'env.json' -Incoming (ConvertFrom-PortableNode (Read-JsonFile $envPath))
+        $record = Get-RepoRecord 'env.json'
+        $incoming = if ($record) { $record } else { ConvertFrom-PortableNode (Read-JsonFile $envPath) }
+        Clear-RepoJson -Path (Join-Path $ConfigDir 'env.json') -Label 'env.json' -Incoming $incoming
     }
     Clear-GeneratedFile $RuleRecordName
 }
@@ -99,8 +101,15 @@ function Clear-OpenCodeConfig {
     Write-Output '--- opencode.json'
     $incomingPath = Join-Path $ClientTree 'opencode.json'
     if (-not (Test-Path -LiteralPath $incomingPath)) { Write-Output 'absent in repo: opencode.json'; return }
-    $incoming = Merge-Dictionary (ConvertFrom-PortableNode (Read-JsonFile $incomingPath)) ([ordered]@{})
+    $record = Get-RepoRecord 'opencode.json'
+    $incoming = Merge-Dictionary $(if ($record) { $record } else { ConvertFrom-PortableNode (Read-JsonFile $incomingPath) }) ([ordered]@{})
     $repoRules = @(@($(if ($incoming.Contains('permissions')) { $incoming['permissions'] })) + @(Read-RuleRecord) | Where-Object { $null -ne $_ })
+    # a rule the PC had before the first install stays
+    $before = Get-BeforeRecord 'opencode.json'
+    if ($before -and $before['kept'] -is [System.Collections.IDictionary]) {
+        $ownRules = @(@($before['kept']['permissions']) | ForEach-Object { ConvertTo-CompactJson $_ })
+        $repoRules = @($repoRules | Where-Object { (ConvertTo-CompactJson $_) -cnotin $ownRules })
+    }
     $repoRuleKeys = @($repoRules | ForEach-Object { Get-RuleKey $_ })
     $repoServers = if ($incoming['mcp'] -is [System.Collections.IDictionary] -and $incoming['mcp']['servers'] -is [System.Collections.IDictionary]) { $incoming['mcp']['servers'] } else { [ordered]@{} }
     $repoAgents = if ($incoming['agents'] -is [System.Collections.IDictionary]) { $incoming['agents'] } else { [ordered]@{} }
@@ -152,6 +161,7 @@ function Install-EnvConfig {
     $live = Read-LiveJson $targetPath 'env.json'
     if (-not $live) { return }
     Save-MergedJson -Path $targetPath -Live $live -Merged (Merge-Dictionary $live.document $expanded) -Label 'env.json'
+    Save-RepoRecord 'env.json' $expanded -LiveJson $live.json
 }
 
 function Complete-ClientInstall {
@@ -504,6 +514,7 @@ function Install-OpenCodeConfig {
     }
     Save-MergedJson -Path $targetPath -Live $live -Merged $merged -Label 'opencode.json'
     Save-RuleRecord $incoming
+    Save-RepoRecord 'opencode.json' $incoming @('instructions') -LiveJson $live.json -EntryPaths 'mcp.servers', 'agents'
 }
 
 # A step for each secret env value sync.ps1 left out of the repo (names in opencode.meta.json) that this PC has not set

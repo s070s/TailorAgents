@@ -128,13 +128,13 @@ Codex only: hooks that are new or changed do not run until you approve them, and
 
 | Part | Removes |
 |---|---|
-| `setup` | The files install.ps1 put down (only those its `repo-files.json` lists), the repo's part of the native config, `pc-profile.json` and the machine rules. Your own keys, hooks, servers and text stay. A `CLAUDE.md` (Claude Code) or `AGENTS.md` (OpenCode) of yours that an install replaced is not put back: its text is in the `.bak-<timestamp>` file beside it (with the `backups` part: in the backup folder), and the run names that file. |
+| `setup` | The files install.ps1 put down (only those its `repo-files.json` lists), the repo's part of the native config, `pc-profile.json` and the machine rules. Your own keys, hooks, servers and text stay; which values are the repo's comes from `repo-config.json`, which each install writes into the config dir. A value or list item your config held before the first install stays, and a step names a value that install replaced; without that record (an older set-up) a step names the oldest config backup. A `CLAUDE.md` (Claude Code) or `AGENTS.md` (OpenCode) of yours that an install replaced is not put back: its text is in the `.bak-<timestamp>` file beside it (with the `backups` part: in the backup folder), and the run names that file. |
 | `backups` | The `*.bak-<timestamp>` files of earlier installs |
-| `temp` | The client's temp folder (logs, caches, browser profiles) |
+| `temp` | The client's temp folder (logs, caches, browser profiles). Your work there stays unless you confirm it or pass `-RemoveTempWork`: `*.reg` files, `net.txt`, the `re\` folder and folders with a `.git` entry |
 | `desktop` | The client's desktop app |
 | `cli` | The client's command-line program |
 | `app` | `desktop` and `cli` together |
-| `toolkit` | Tools and Claude Code plugins you pick, from a menu or with `-Tools <names>` or `-Tools all` |
+| `toolkit` | Tools and Claude Code plugins you pick, from a menu or with `-Tools <names>` or `-Tools all`. `all` and `-Keep` take only what the set-up installed or chose; a tool that was on the PC before goes only when you name it |
 | `all` | Every part above |
 
 Other options:
@@ -143,6 +143,7 @@ Other options:
 |---|---|
 | `-Clients <names>` | As for install |
 | `-RemoveChanged` | Also remove files and config values you changed since the install, after backing them up (normally they stay and are listed as `kept (changed on this PC): ...`; in a console a question offers to take them too) |
+| `-RemoveTempWork` | With the `temp` part: your work in the temp folder goes too |
 | `-Tools <names>\|all` | With the `toolkit` part: which tools and plugins |
 | `-KeepApps` | Keep every client program, toolkit tool and Claude Code plugin: only the `setup`, `backups` and `temp` parts are removed (`-Parts all -KeepApps` means those three). Not together with `-Tools` or `-Keep` |
 | `-Keep <names>` | Keep these programs and toolkit items while the rest of the chosen parts go. Programs are named `<client>-desktop` and `<client>-cli` (`claude-desktop`, `codex-cli`); toolkit items by their name as the list shows it. With the `toolkit` part and no `-Tools`, every toolkit item except these goes. A name that is not on this PC stops the run |
@@ -158,10 +159,14 @@ Safety built in:
 
   The run prints that folder's path at the end (`backed up N file(s) before the uninstall changed or removed them, to: <path>`; a dry run prints `would back up` and a `would be backed up: ...` line per file). A file that cannot be copied stays where it is, and the run names it. To restore a file, copy it back. Not backed up: `rules/machine.md` and `pc-profile.json`, which the installer generates from this PC's hardware, and your session history, which the uninstall never touches.
 - Files and folders go to the **Recycle Bin**, and so does the old version of each config file it rewrites. Programs, tools and plugins that winget, npm, mise, PowerShell or Claude Code uninstall do not: they come back only with a new install. An item the bin cannot take (larger than its size limit, on a drive without a bin or with it turned off, or a path over 259 characters) is kept in a run that is not interactive, and the issue says why (with both sizes when it is too big); in a console Windows asks before deleting a too-big item for good, and a No keeps it.
+- A set-up installed while a client's config-dir variable named another folder stays there: install.ps1 and uninstall.ps1 name the folder and how to remove it, and remove nothing of it unasked.
 - A running client is left alone. Claude Code plugins follow the same rule from a plain terminal; run from inside a Claude Code session, they go anyway and a step says to restart it.
 - Programs are removed the way they were installed (winget, npm or Claude Code's own installer). Removing a program keeps its sign-in, sessions, history and own settings. A packaged desktop app may lose its own data with it (Windows decides), so you may need to sign in again after a reinstall. The Claude desktop app keeps its data.
-- A tool something still needs is refused, with the reason: Git and Node while a set-up stays, ripgrep (the guard hooks use it) while a set-up stays, uv for the skills' scripts, PowerShell 7, mise while a mise tool stays, a tool's runtime (Node for npm tools, uv for pipx tools), and the PC's own mise and npm tools that need Node or uv. Only PowerShell modules that PowerShellGet installed are offered (Windows' own old Pester is not). The shell profile lines and the PATH entry the toolkit added for a removed tool go with it (the PowerShell profile's PATH repair line with the last of mise and direnv); git config stays. An essential tool comes back with the next install unless you pass `-SkipToolkit`.
-- In a run that is not interactive, `-Parts all` leaves the toolkit out unless `-Tools` or `-Keep` names tools.
+- A tool something still needs is refused, with the reason: Git and Node while a set-up stays, ripgrep (the guard hooks use it) while a set-up stays, uv for the skills' scripts, PowerShell 7, mise while a mise tool stays, a tool's runtime (Node for npm tools, uv for pipx tools), and the PC's own mise and npm tools that need Node or uv. Only PowerShell modules that PowerShellGet installed are offered (Windows' own old Pester is not). The shell profile lines (only the unindented lines the toolkit itself writes; another line with the hook stays and is named) and the PATH entry the toolkit added for a removed tool go with it (the PowerShell profile's PATH repair line with the last of mise and direnv); of git's global config, delta's three settings go while they still hold the set-up's values, and the credential helper entries that call gh go with gh; other git config stays. A removed tool also leaves the chosen names, `pc-profile.json` and the machine rules of each set-up that stays. An essential tool comes back with the next install unless you pass `-SkipToolkit`.
+- In a run that is not interactive, `-Parts all` leaves the toolkit out unless `-Tools` is given or `-Keep` names a toolkit item.
+- Node and uv stay while an MCP server that stays in a client config starts with `npx`, `npm`, `node`, `uvx` or `uv`.
+- A runtime line with more than one major installed (Java, .NET): one is uninstalled and the others are named with their `winget uninstall` command. Changing the line with `-RuntimeVersion` installs the new version beside the old one.
+- While mise or npm cannot list their tools, mise and Node stay. A hook or script that stays because your config names it keeps the set-up's hook and script files it loads.
 - A kept program still counts: a tool it needs (Node for an npm-installed CLI, Git for Claude Code) is refused like any other needed tool.
 - A config file it cannot clean (comments, a broken marker) keeps the set-up files it names, and the run says which file to fix.
 - At the end every client is checked: its config still reads, names no removed file, and its command still starts.
@@ -324,6 +329,7 @@ Copies the live native config (Claude `settings.json`, `plugins.json`; OpenCode 
 | "Run install.ps1 from a normal terminal, not from inside a packaged desktop app ..." or "Run uninstall.ps1 from a normal terminal, not from inside the Claude desktop app ..." | Open Windows Terminal or PowerShell 7 outside the agent's app and run it there |
 | `claude` (or `copilot`, `opencode`, `codex`, `gh`) "is not recognized" right after an install | Open a new terminal window: the one that ran the install keeps its old PATH |
 | "it is running (...), so nothing of it was removed" | Close every window and terminal of that client (Task Manager shows leftovers), then run again |
+| "node (PID n) cannot be checked" | Windows did not hand over that program's command line, so an npm-installed client may be running: run uninstall.ps1 from an elevated terminal, or close that program |
 | "its plugins stayed" | Same: Claude Code was running; close it and run again |
 | A config file "was left alone" (comments, not plain JSON/TOML) | Remove the comments or fix the file, then run again |
 | `kept (changed on this PC): ...` | That is your edit and it stayed; add `-RemoveChanged` to back it up and remove it too |

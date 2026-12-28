@@ -5,7 +5,8 @@
 # The repo's own hook handlers are recognised by their installed path: "<config dir>/hooks/cc/ (settings.json writes
 # node "<CFG>/hooks/cc/<hook>.js"), so a hooks/cc/ folder of the PC's own elsewhere is not taken for the repo's.
 $OwnHookFolder = 'hooks/cc/'
-$PluginIdsNotPortable = '@synced$|@inline$|@skills-dir$'
+# Plugin ids that belong to one PC or come with Claude Code: not listed, offered or installed (sync.ps1 and install.ps1).
+$PluginIdsNotPortable = '@synced$|@inline$|@skills-dir$|@builtin$'
 # Former "ask" rules: Claude Code shows them as dialogs even in Bypass permissions mode, so hooks/cc/pre-bash.js
 # asks for these commands instead, outside Bypass only. A PC that still has them gets them removed.
 $RetiredAskCommands = @('gh pr merge *', 'git branch --delete *', 'git branch -D *', 'git branch -d *', 'git push *',
@@ -44,7 +45,7 @@ function Add-ClientInventoryItem {
     $pluginsDocument = Read-JsonFile (Join-Path $ClientFiles 'plugins.json')
     if (-not $Inventory.Contains('plugins')) { $Inventory['plugins'] = @() }
     $knownPluginIds = @($Inventory['plugins'] | ForEach-Object { $_['id'] })
-    foreach ($plugin in @($(if ($pluginsDocument) { $pluginsDocument['plugins'] }) | Where-Object { $_ -and $_['id'] -notin $knownPluginIds })) {
+    foreach ($plugin in @($(if ($pluginsDocument) { $pluginsDocument['plugins'] }) | Where-Object { $_ -and $_['id'] -notin $knownPluginIds -and $_['id'] -notmatch $PluginIdsNotPortable })) {
         $Inventory['plugins'] += , [ordered]@{ id = $plugin['id']; tier = 'optional'; why = 'not in inventory.json yet' }
     }
 }
@@ -88,6 +89,8 @@ function Clear-ClientConfig {
     $incoming = ConvertFrom-PortableNode (Read-JsonFile $incomingPath)
     foreach ($key in @('enabledPlugins', 'extraKnownMarketplaces', 'hooks')) { $incoming.Remove($key) }
     Add-PcSetting $incoming
+    $record = Get-RepoRecord 'settings.json'
+    if ($record) { $incoming = $record }
     $withoutOwnHooks = {
         param($Document)
         if ($Document['hooks'] -isnot [System.Collections.IDictionary]) { return $Document }
@@ -99,7 +102,59 @@ function Clear-ClientConfig {
         if ($hooks.Count -eq 0) { $Document.Remove('hooks') } else { $Document['hooks'] = $hooks }
         return $Document
     }
-    Clear-RepoJson -Path (Join-Path $ConfigDir 'settings.json') -Label 'settings.json' -Incoming $incoming -MapPaths @('env', 'permissions', 'modelSettings') -Prepare $withoutOwnHooks
+    $withoutRepoLeftover = {
+        param($Document)
+        $Document = & $withoutOwnHooks $Document
+        # without a record, what earlier versions wrote is known from the retired lists only
+        if (-not $record) { Clear-RetiredSetting $Document }
+        return $Document
+    }
+    Clear-RepoJson -Path (Join-Path $ConfigDir 'settings.json') -Label 'settings.json' -Incoming $incoming -MapPaths @('env', 'permissions', 'modelSettings') -Prepare $withoutRepoLeftover
+}
+
+# What the retired lists take from a config that never held the set-up: its list items go into $Dropped (by dotted path),
+# its env values and settings into $Removed.
+function Get-RetiredOwnValue($Settings, $Written, $Dropped, $Removed) {
+    if ($Settings['permissions'] -is [System.Collections.IDictionary]) {
+        foreach ($pair in @(@('allow', $RetiredAllowRules), @('ask', $RetiredAskRules), @('deny', $RetiredDenyRules))) {
+            $listName, $retiredRules = $pair
+            $repoRules = if ($Written['permissions'] -is [System.Collections.IDictionary]) { @($Written['permissions'][$listName]) } else { @() }
+            $items = @(@($Settings['permissions'][$listName]) | Where-Object { $_ -in $retiredRules -and $_ -notin $repoRules })
+            if ($items.Count -gt 0) { $Dropped["permissions.$listName"] = $items }
+        }
+    }
+    foreach ($name in @($RetiredEnvValues.Keys)) {
+        if ($Settings['env'] -is [System.Collections.IDictionary] -and "$($Settings['env'][$name])" -eq $RetiredEnvValues[$name]) { $Removed["env.$name"] = $RetiredEnvValues[$name] }
+    }
+    foreach ($name in @($RetiredSettingValues.Keys)) {
+        if ($Settings.Contains($name) -and $Settings[$name] -eq $RetiredSettingValues[$name]) { $Removed[$name] = "$($RetiredSettingValues[$name])" }
+    }
+}
+
+# The former rules, env values and settings out of a parsed settings.json, each only while it holds what was written.
+function Clear-RetiredSetting($Settings) {
+    if ($Settings['env'] -is [System.Collections.IDictionary]) {
+        $Settings['env'] = Select-CurrentEnvValue (Merge-Dictionary $Settings['env'] ([ordered]@{}))
+        if ($Settings['env'].Count -eq 0) { $Settings.Remove('env') }
+    }
+    if ($Settings['permissions'] -is [System.Collections.IDictionary]) {
+        $permissions = Merge-Dictionary $Settings['permissions'] ([ordered]@{})
+        foreach ($pair in @(@('allow', $RetiredAllowRules), @('ask', $RetiredAskRules), @('deny', $RetiredDenyRules))) {
+            $listName, $retiredRules = $pair
+            if (-not $permissions.Contains($listName)) { continue }
+            $kept = @(@($permissions[$listName]) | Where-Object { $_ -notin $retiredRules })
+            if ($kept.Count -eq 0) { $permissions.Remove($listName) } else { $permissions[$listName] = $kept }
+        }
+        if ($permissions.Count -eq 0) { $Settings.Remove('permissions') } else { $Settings['permissions'] = $permissions }
+    }
+    Clear-RetiredSettingValue $Settings
+}
+
+function Clear-RetiredSettingValue($Settings) {
+    foreach ($name in @($RetiredSettingValues.Keys)) {
+        $retired = $RetiredSettingValues[$name]
+        if ($Settings.Contains($name) -and $Settings[$name] -is $retired.GetType() -and $Settings[$name] -eq $retired) { $Settings.Remove($name) }
+    }
 }
 
 function Complete-ClientInstall {
@@ -244,10 +299,7 @@ function Merge-Setting($Existing, $Incoming) {
     if ($Incoming.Contains('extraKnownMarketplaces')) {
         $merged['extraKnownMarketplaces'] = Select-UsedMarketplace -Marketplaces $merged['extraKnownMarketplaces'] -Incoming $Incoming['extraKnownMarketplaces'] -ExistingSettings $merged
     }
-    foreach ($name in @($RetiredSettingValues.Keys)) {
-        $retired = $RetiredSettingValues[$name]
-        if ($merged.Contains($name) -and $merged[$name] -is $retired.GetType() -and $merged[$name] -eq $retired) { $merged.Remove($name) }
-    }
+    Clear-RetiredSettingValue $merged
     return $merged
 }
 
@@ -328,6 +380,13 @@ function Install-Setting {
     Add-MissingSecretStep -Incoming $incoming -Live $live.document
     $merged = Merge-Setting $live.document $incoming
     Save-MergedJson -Path $targetPath -Live $live -Merged $merged -Label 'settings.json'
+    # hooks are known by their path, and the plugins are the toolkit part's: neither goes by the record
+    $written = Merge-Dictionary $incoming ([ordered]@{})
+    foreach ($key in @('enabledPlugins', 'extraKnownMarketplaces', 'hooks')) { $written.Remove($key) }
+    $dropped = [ordered]@{}
+    $removed = [ordered]@{}
+    if ($IsFirstInstall -and $live.json) { Get-RetiredOwnValue (ConvertFrom-JsonText $live.json) $written $dropped $removed }
+    Save-RepoRecord 'settings.json' $written @('permissions.allow', 'permissions.ask', 'permissions.deny') -LiveJson $live.json -Dropped $dropped -Removed $removed
 }
 
 # True when a dotted path (statusLine.command, hooks.Stop.0.hooks.0.command) names a value in parsed settings.
@@ -403,6 +462,7 @@ function Install-Plugin {
     # the inventory step already listed them (installer/apps.ps1); ask claude only when it did not
     $installedPlugins = if ($null -ne $script:InstalledPluginList) { $script:InstalledPluginList } else { Invoke-ClaudeJson @('plugin', 'list', '--json') }
     foreach ($plugin in @($installedPlugins)) { if ($plugin['scope'] -eq 'user') { $present[$plugin['id']] = [bool]$plugin['enabled'] } }
+    $newNames = [System.Collections.Generic.List[string]]::new()
     # what this PC really has, for Save-PluginRecord
     $installedIds = [System.Collections.Generic.List[string]]::new([string[]]@($present.Keys))
     # plugins.json is what the source PC had installed; the inventory decides what is wanted and which stay disabled. An
@@ -418,12 +478,15 @@ function Install-Plugin {
         if (-not $present.ContainsKey($id)) {
             $issueCountBefore = $Issues.Count
             Invoke-PluginCommand @('plugin', 'install', $id, '--scope', 'user', '--json') "install $id"
-            if ($Issues.Count -eq $issueCountBefore) { $installedIds.Add($id) }
+            if ($Issues.Count -eq $issueCountBefore) { $installedIds.Add($id); $newNames.Add((Get-PluginName $id)) }
             $present[$id] = $true
         }
         if (-not $keepEnabled -and $present[$id]) { Invoke-PluginCommand @('plugin', 'disable', $id, '--scope', 'user', '--json') "disable $id at user scope" }
     }
-    if (-not $DryRun) { Save-PluginRecord $installedIds }
+    if (-not $DryRun) {
+        Save-PluginRecord $installedIds
+        if ($newNames.Count -gt 0) { Add-InstalledRecord $newNames }
+    }
 }
 
 function Invoke-PluginCommand([string[]]$Arguments, [string]$Label) {

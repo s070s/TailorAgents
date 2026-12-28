@@ -6,6 +6,14 @@
 # (comma-separated: winget ids, npm:<package>, mise:<tool>, psmodule:<name>, plugin:<id>) and for running processes.
 $TestPackagesVariable = 'AGENTS_TEST_INSTALLED_PACKAGES'
 $TestProcessesVariable = 'AGENTS_TEST_RUNNING_PROCESSES'
+# Marks an entry of the running programs that says what could not be checked, not what runs.
+$UncheckedText = 'cannot be checked'
+# Tests: the sources (mise, npm) that act as if they could not list what they installed.
+$TestUnreadableVariable = 'AGENTS_TEST_UNREADABLE_SOURCES'
+# The winget package of mise: with it installed, a mise or npm that lists nothing readable leaves its tools unknown.
+$MisePackageId = 'jdx.mise'
+# mise, npm: the sources that could not list their tools this time (filled as they are read).
+$UnknownPackageSources = [System.Collections.Generic.List[string]]::new()
 # winget exit codes that mean "nothing to do": already installed, no applicable update
 $WingetNothingToDoExitCodes = @(-1978335135, -1978335189)
 # True when this run installed a client program or the toolkit changed programs or PATH: the closing steps then start with
@@ -30,6 +38,7 @@ function Add-InstalledPackageSource([string]$SourceName) {
     $set = $script:InstalledPackageCache
     if ($env:AGENTS_INSTALL_TEST -eq '1') {
         foreach ($name in @("$([Environment]::GetEnvironmentVariable($TestPackagesVariable))" -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })) { [void]$set.Add($name) }
+        if ($SourceName -in @("$([Environment]::GetEnvironmentVariable($TestUnreadableVariable))" -split ',')) { $UnknownPackageSources.Add($SourceName) }
         return
     }
     $PSNativeCommandUseErrorActionPreference = $false
@@ -53,18 +62,20 @@ function Add-InstalledPackageSource([string]$SourceName) {
             }
         }
         'npm' {
-            if (-not (Get-Command npm -ErrorAction SilentlyContinue)) { return }
+            if (-not (Get-Command npm -ErrorAction SilentlyContinue)) { $UnknownPackageSources.Add('npm'); return }
             $npmText = (& npm ls -g --depth=0 --json 2>$null) -join "`n"
             try { $npm = ConvertFrom-JsonText $npmText } catch { $npm = $null }
             if ($npm -is [System.Collections.IDictionary] -and $npm['dependencies'] -is [System.Collections.IDictionary]) {
                 foreach ($name in @($npm['dependencies'].Keys)) { [void]$set.Add("npm:$name") }
             }
+            if ($npm -isnot [System.Collections.IDictionary]) { $UnknownPackageSources.Add('npm') }
         }
         'mise' {
-            if (-not (Get-Command mise -ErrorAction SilentlyContinue)) { return }
+            if (-not (Get-Command mise -ErrorAction SilentlyContinue)) { $UnknownPackageSources.Add('mise'); return }
             $miseText = (& mise ls -g --json 2>$null) -join "`n"
             try { $mise = ConvertFrom-JsonText $miseText } catch { $mise = $null }
             if ($mise -is [System.Collections.IDictionary]) { foreach ($name in @($mise.Keys)) { [void]$set.Add("mise:$name") } }
+            else { $UnknownPackageSources.Add('mise') }
         }
         'psmodule' {
             # PowerShellGet's records, not Get-Module: a module that ships with Windows (Pester 3.4) cannot be uninstalled
@@ -89,6 +100,7 @@ function Get-InstalledPackageSet([string[]]$Sources) {
     if ($null -eq $script:InstalledPackageCache) {
         $script:InstalledPackageCache = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
         $script:LoadedPackageSources = @{}
+        $UnknownPackageSources.Clear()
     }
     foreach ($source in $Sources) {
         if ($script:LoadedPackageSources.ContainsKey($source)) { continue }
@@ -105,6 +117,12 @@ function Get-InstalledPackage([switch]$Toolkit) {
     $sources = @('winget', 'npm', 'mise')
     if ($Toolkit) { $sources += @('psmodule', 'plugin') }
     return , (Get-InstalledPackageSet $sources)
+}
+
+# The sources whose tools are unknown though winget lists mise (without mise there is nothing to miss).
+function Get-UnknownToolSource {
+    if (-not (Get-InstalledPackageSet @('winget', 'npm', 'mise')).Contains($MisePackageId)) { return @() }
+    return @($UnknownPackageSources | Select-Object -Unique)
 }
 
 # True when winget lists the package (used when `winget export` failed).
@@ -162,14 +180,25 @@ function Get-RunningNpmProgram([string[]]$Packages) {
         $running = @("$([Environment]::GetEnvironmentVariable($TestProcessesVariable))" -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
         return @($Packages | Where-Object { "npm:$_" -in $running } | ForEach-Object { "node ($_)" })
     }
-    $nodes = @(Get-CimInstance -ClassName Win32_Process -Filter "Name = 'node.exe'" -ErrorAction SilentlyContinue)
-    return @(foreach ($package in $Packages) {
+    try { $nodes = @(Get-CimInstance -ClassName Win32_Process -Filter "Name = 'node.exe'" -ErrorAction Stop) }
+    catch { return @("node $UncheckedText`: the process list could not be read ($($_.Exception.Message)); close every node program, then run uninstall.ps1 again") }
+    # Windows withholds the command line of an elevated or another account's process: it may or may not be a client
+    $withheld = @($nodes | Where-Object { -not $_.CommandLine } | ForEach-Object { "node (PID $($_.ProcessId)) $UncheckedText`: run uninstall.ps1 from an elevated terminal, or close it" })
+    return @($withheld) + @(foreach ($package in $Packages) {
             # the folder name ends at a "/": node_modules/@openai/codex-sdk is not node_modules/@openai/codex
             $folder = "node_modules/$package/".ToLowerInvariant()
             foreach ($node in $nodes) {
                 if ("$($node.CommandLine)".Replace('\', '/').ToLowerInvariant().Contains($folder)) { "node $package (PID $($node.ProcessId))" }
             }
         })
+}
+
+# Why nothing of a client goes now, from its running entries: what runs, and what could not be checked.
+function Get-BusyReason([string[]]$Entries) {
+    $unchecked = @($Entries | Where-Object { $_.Contains($UncheckedText) })
+    $running = @($Entries | Where-Object { -not $_.Contains($UncheckedText) })
+    if ($running.Count -eq 0) { return "whether it runs is not known ($($unchecked -join '; '))" }
+    return @("it is running ($($running -join ', '))") + $unchecked -join '; '
 }
 
 # Installs a client program with winget unless it is present (its command on PATH, or its winget package).
@@ -207,4 +236,64 @@ function Invoke-WingetInstall([string]$PackageId, [string]$Name) {
     $text = ($output -join ' ').Trim()
     $Issues.Add("$Name install failed (exit $exitCode): $($text.Substring([Math]::Max(0, $text.Length - 200)))")
     return $false
+}
+
+# --- toolkit items on this PC (they need the inventory: $Inventory and inventory.ps1)
+
+# Where setup.ps1 unpacks a release-zip item.
+function Get-ReleaseZipFolder($Tool) { return Join-Path $env:LOCALAPPDATA "Programs\$($Tool['id'])\$($Tool['folder'])" }
+
+# The folders of a release-zip item that are there, whatever version they are of: the inventory's folder name with any
+# version number in its place. Other folders beside them are the owner's.
+function Get-ReleaseZipFolderPresent($Tool) {
+    $current = Get-ReleaseZipFolder $Tool
+    $parent = Split-Path -Parent $current
+    if (-not (Test-Path -LiteralPath $parent)) { return @() }
+    $namePattern = [regex]::Escape($Tool['folder'])
+    if ($Tool.Contains('version')) { $namePattern = $namePattern.Replace([regex]::Escape($Tool['version']), '\d+(\.\d+)*') }
+    return @(Get-ChildItem -LiteralPath $parent -Directory -Force | Where-Object { $_.Name -match "^$namePattern`$" } | ForEach-Object { $_.FullName })
+}
+
+# A winget item's installed package id: the pinned one, or for a runtime with an LTS line (installed at the major its
+# vendor's feed named then) the newest installed id of that line; the pinned id when none is installed.
+function Get-InstalledWingetPackage($Tool, $Installed) {
+    if (-not $Tool.Contains('versionLine') -or $Installed.Contains($Tool['package'])) { return $Tool['package'] }
+    $pattern = '^' + [regex]::Escape($Tool['versionLine']['package']).Replace('\{major}', '(\d+)') + '$'
+    $matching = @($Installed | Where-Object { $_ -match $pattern } | Sort-Object { [int]([regex]::Match($_, $pattern).Groups[1].Value) } -Descending)
+    if ($matching.Count -eq 0) { return $Tool['package'] }
+    return $matching[0]
+}
+
+# The other installed ids of a runtime line: the majors beside the one the uninstall takes.
+function Get-OtherLineId($Tool, $Installed, [string]$Chosen) {
+    if (-not $Tool.Contains('versionLine')) { return @() }
+    $pattern = '^' + [regex]::Escape($Tool['versionLine']['package']).Replace('\{major}', '(\d+)') + '$'
+    return @($Installed | Where-Object { $_ -match $pattern -and $_ -ne $Chosen })
+}
+
+# The toolkit items of the inventory that are on this PC: tools (winget, mise, PowerShell module) and Claude plugins.
+function Get-ToolkitCandidate {
+    $installed = Get-InstalledPackage -Toolkit
+    $candidates = [System.Collections.Generic.List[object]]::new()
+    foreach ($tool in @($Inventory['tools'] | Where-Object { $_ -and (Test-InstallableItem $_) })) {
+        if ($tool['kind'] -eq 'release-zip') {
+            if (@(Get-ReleaseZipFolderPresent $tool).Count -gt 0) { $candidates.Add([ordered]@{ name = $tool['id']; kind = 'release-zip'; package = $tool['id']; item = $tool }) }
+            continue
+        }
+        $key = switch ($tool['kind']) {
+            'winget' { Get-InstalledWingetPackage $tool $installed }
+            'mise' { "mise:$(Get-MiseToolName $tool['package'])" }
+            'psmodule' { "psmodule:$($tool['package'])" }
+            default { '' }
+        }
+        if (-not $key -or -not $installed.Contains($key)) { continue }
+        $package = if ($tool['kind'] -eq 'winget') { $key } else { $tool['package'] }
+        $candidate = [ordered]@{ name = $tool['id']; kind = $tool['kind']; package = $package; item = $tool }
+        if ($tool['kind'] -eq 'winget') { $candidate['otherIds'] = @(Get-OtherLineId $tool $installed $package) }
+        $candidates.Add($candidate)
+    }
+    foreach ($plugin in @($(if ($Inventory.Contains('plugins')) { $Inventory['plugins'] }) | Where-Object { $_ })) {
+        if ($installed.Contains("plugin:$($plugin['id'])")) { $candidates.Add([ordered]@{ name = Get-PluginName $plugin['id']; kind = 'plugin'; package = $plugin['id']; item = $plugin }) }
+    }
+    return , $candidates
 }

@@ -133,6 +133,24 @@ test('an npm program counts as running only when its package folder ends at a sl
   assert.ok(!output.includes('PID 11'), output);
 });
 
+test('a process list that cannot be read, or a command line that is withheld, is named and not taken for closed', { skip: noPwsh }, () => {
+  const { status, output } = runApps('unchecked-npm', [
+    'function Get-CimInstance { throw "the service is stopped" }',
+    '"failed=$(@(Get-RunningNpmProgram @("@github/copilot")) -join "|")"',
+    'function Get-CimInstance { [pscustomobject]@{ CommandLine = $null; ProcessId = 33 } }',
+    '$withheld = @(Get-RunningNpmProgram @("@github/copilot", "@openai/codex"))', '"withheld=$($withheld -join "|")"',
+    '"reason=$(Get-BusyReason $withheld)"', '"mixed=$(Get-BusyReason @($withheld + "codex (PID 5)"))"',
+    'function Get-CimInstance { [pscustomobject]@{ CommandLine = "node C:\\other\\server.js"; ProcessId = 44 } }',
+    '"others=$(@(Get-RunningNpmProgram @("@github/copilot")).Count)"',
+  ]);
+  assert.equal(status, 0, output);
+  assert.match(output, /^failed=node cannot be checked: the process list could not be read \(the service is stopped\)/m);
+  assert.match(output, /^withheld=node \(PID 33\) cannot be checked: run uninstall\.ps1 from an elevated terminal, or close it\r?$/m);
+  assert.match(output, /^reason=whether it runs is not known \(node \(PID 33\) cannot be checked/m);
+  assert.match(output, /^mixed=it is running \(codex \(PID 5\)\); node \(PID 33\) cannot be checked/m);
+  assert.match(output, /^others=0\r?$/m);
+});
+
 test('the drive summary comes from CIM and reads like the Storage module\'s', { skip: noPwsh }, () => {
   const { status, output } = runApps('drives', [
     'if (-not (Get-Command Get-PhysicalDisk -ErrorAction SilentlyContinue)) { "no storage module"; return }',

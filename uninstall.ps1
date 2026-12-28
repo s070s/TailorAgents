@@ -9,7 +9,8 @@ Parts, asked one by one in an interactive console (-Parts answers them; non-inte
            its native config (the PC's own keys, hooks, servers and text stay), pc-profile.json and the machine rules;
            a CLAUDE.md (Claude Code) or AGENTS.md (OpenCode) an install replaced is not put back: a step names its backup
   backups  the *.bak-<timestamp> files earlier installs left in the client's folders
-  temp     the client's temp folder (%TEMP%\<client>: logs, caches, browser profiles)
+  temp     the client's temp folder (%TEMP%\<client>: logs, caches, browser profiles). Your work there (*.reg,
+           net.txt, re\, folders with a .git entry) stays unless a console question or -RemoveTempWork says so
   desktop  the client's desktop app;  cli  its command-line program (the program only: sign-in, sessions, history and
            the client's own settings always stay)
   toolkit  toolkit tools and Claude Code plugins you pick (-Tools), once for the PC
@@ -47,6 +48,8 @@ param(
     [switch]$KeepMcpServers,
     # Files and config values changed on this PC since the install go too.
     [switch]$RemoveChanged,
+    # The temp part takes your work in the temp folder too (*.reg, net.txt, re\, folders with a .git entry).
+    [switch]$RemoveTempWork,
     [switch]$DryRun
 )
 Set-StrictMode -Version 3.0
@@ -77,9 +80,13 @@ $ChangedItems = [System.Collections.Generic.List[string]]::new()
 $RemoveChangedValues = $false
 # -RemoveChanged: the changed files and values of every set-up go too, without a question
 $RemoveChangedRequested = [bool]$RemoveChanged
+# -RemoveTempWork: the PC's work in a temp folder goes too, without a question
+$RemoveTempWorkRequested = [bool]$RemoveTempWork
 $script:RemovedFiles = [System.Collections.Generic.List[string]]::new()
 $script:RemovedFolders = [ordered]@{}
 $script:TouchedConfigFiles = [System.Collections.Generic.List[string]]::new()
+# clients with a set-up in a folder this run does not work on: clients.json keeps them
+$script:ClientsElsewhere = [System.Collections.Generic.List[string]]::new()
 $SelectionPath = Join-Path $env:LOCALAPPDATA "$SelectionFolderName\selection.json"
 $ClientsFilePath = Get-ClientsFilePath
 $SharedFolder = Split-Path -Parent $ClientsFilePath
@@ -96,7 +103,9 @@ $script:RemovalSucceeded = $false
 # The tools every part of this PC's set-up runs on, and why (Get-ToolNeed adds the cases that depend on what stays).
 $UninstallerTool = 'pwsh'
 # The runtime each mise backend installs and runs its tools with (an npm: tool needs node, ...).
-$BackendNeeds = [ordered]@{ 'npm:' = 'node'; 'pipx:' = 'uv'; 'dotnet:' = 'dotnet-sdk'; 'go:' = 'go-sdk'; 'cargo:' = 'rustup' }
+$BackendNeeds = [ordered]@{ 'npm:' = 'node'; 'pipx:' = 'uv'; 'dotnet:' = 'dotnet-sdk'; 'go:' = 'go-sdk'; 'cargo:' = 'rustup'; 'gem:' = 'ruby-runtime' }
+# The programs an MCP server may start with, and the toolkit item each of them comes with.
+$ServerPrograms = [ordered]@{ node = 'node'; npm = 'node'; npx = 'node'; uv = 'uv'; uvx = 'uv' }
 $ProfileMarkers = [ordered]@{ mise = @('mise activate pwsh', 'mise activate bash'); direnv = @('direnv hook pwsh', 'direnv hook bash') }
 # The trailing comment of setup.ps1's PATH repair line in the PowerShell profile (its $PathRepairMarker).
 $PathRepairMarker = 'adds the saved PATH entries this window lacks'
@@ -127,10 +136,14 @@ function Get-ClientInventory([string]$Client, [switch]$WithBackups) {
     $backups = @(if ($WithBackups) { foreach ($root in $roots) { Find-BackupFile $root.dir } })
     $apps = @(Invoke-ClientStep $Client 'Get-ClientApp')
     $present = [ordered]@{}
-    if (Test-ClientSetup $ClientManifest) { $present['setup'] = "its set-up in $(@($roots | ForEach-Object { $_.dir }) -join ', ')" }
+    if (Test-ClientSetup $ClientManifest ($Client -in $script:ClientsElsewhere)) { $present['setup'] = "its set-up in $(@($roots | ForEach-Object { $_.dir }) -join ', ')" }
     if ($backups.Count -gt 0) { $present['backups'] = "$($backups.Count) backup file(s) (*.bak-*) of earlier installs" }
     $tempDir = Get-ClientTempDir $ClientManifest
-    if (Test-Path -LiteralPath $tempDir) { $present['temp'] = "its temp folder $tempDir (logs, caches, browser profiles)" }
+    if (Test-Path -LiteralPath $tempDir) {
+        $work = @(if ($WithBackups) { Get-TempWorkPath $tempDir })
+        $workNote = if ($work.Count -gt 0) { "; your work there stays unless you say so: $(@($work | ForEach-Object { [IO.Path]::GetRelativePath($tempDir, $_) }) -join ', ')" } else { '' }
+        $present['temp'] = "its temp folder $tempDir (logs, caches, browser profiles$workNote)"
+    }
     foreach ($app in $apps) {
         $source = Get-AppSource $app
         if (-not $source) { continue }
@@ -138,66 +151,217 @@ function Get-ClientInventory([string]$Client, [switch]$WithBackups) {
         $dataNote = if ($app['kind'] -eq 'desktop' -and -not ($app.Contains('dataStays') -and $app['dataStays'])) { '; Windows may remove its own data with it, so you may have to sign in again after a reinstall' } else { '' }
         $present[$app['kind']] = "$($app['name']) (installed by $source$dataNote)"
     }
-    return [ordered]@{ client = $Client; present = $present; backups = $backups; apps = $apps; chosen = [System.Collections.Generic.List[string]]::new() }
+    $active = $present.Contains('setup') -and (Test-ClientSetupActive $ClientManifest)
+    return [ordered]@{ client = $Client; active = $active; present = $present; backups = $backups; apps = $apps; chosen = [System.Collections.Generic.List[string]]::new() }
+}
+
+# A step for each folder clients.json records for the client that this run does not work on but that still holds a
+# set-up. It is only named: removing it takes a run with the variable set.
+function Add-FormerSetupStep([string]$Client) {
+    try { $document = Read-JsonFile $ClientsFilePath }
+    catch { return }
+    if ($document -isnot [System.Collections.IDictionary] -or $document['clients'] -isnot [System.Collections.IDictionary]) { return }
+    Select-Client $Client
+    $entry = Get-ClientFolder $Client $ClientManifest $ConfigDir
+    foreach ($folder in @(Get-FormerSetupFolder $document['clients'][$Client] $entry)) {
+        $ManualSteps.Add((Get-FormerSetupStep $Client $ClientManifest $folder $ConfigDir))
+        $script:ClientsElsewhere.Add($Client)
+    }
 }
 
 # --- toolkit
 
-# Where setup.ps1 unpacks a release-zip item.
-function Get-ReleaseZipFolder($Tool) { return Join-Path $env:LOCALAPPDATA "Programs\$($Tool['id'])\$($Tool['folder'])" }
-
-# A release-zip item: its folder goes to the Recycle Bin, and the user variable setup.ps1 set for it is cleared when
-# it still points at that folder (tests leave the real variable alone).
+# A release-zip item: its folders (of any version) go to the Recycle Bin, then the folder around them when that is
+# empty, and the user variable setup.ps1 set for it is cleared when it still points at one (tests leave the real variable
+# alone).
 function Uninstall-ReleaseZip($Tool) {
-    $folder = Get-ReleaseZipFolder $Tool
-    Move-PathToBin @($folder) $null "toolkit $($Tool['id'])"
-    $script:RemovalSucceeded = -not (Test-Path -LiteralPath $folder) -or $DryRun
+    $folders = @(Get-ReleaseZipFolderPresent $Tool)
+    Move-PathToBin $folders $null "toolkit $($Tool['id'])"
+    $script:RemovalSucceeded = $DryRun -or @($folders | Where-Object { Test-Path -LiteralPath $_ }).Count -eq 0
+    $parent = Split-Path -Parent (Get-ReleaseZipFolder $Tool)
+    Clear-EmptyFolder @($folders | ForEach-Object { Join-Path $_ 'removed' }) (Split-Path -Parent $parent)
     $variableName = $Tool['environmentVariable']
     if (-not $variableName) { return }
     if ($env:AGENTS_INSTALL_TEST -eq '1') { Write-Output "test: the user variable $variableName is left alone"; return }
-    if ([Environment]::GetEnvironmentVariable($variableName, 'User') -ne $folder) { return }
+    if ([Environment]::GetEnvironmentVariable($variableName, 'User') -notin $folders) { return }
     if (-not $DryRun) { [Environment]::SetEnvironmentVariable($variableName, $null, 'User') }
     Write-Change 'removed' "the user variable $variableName"
 }
 
-# A winget item's installed package id: the pinned one, or for a runtime with an LTS line (installed at the major its
-# vendor's feed named then) the newest installed id of that line; the pinned id when none is installed.
-function Get-InstalledWingetPackage($Tool, $Installed) {
-    if (-not $Tool.Contains('versionLine') -or $Installed.Contains($Tool['package'])) { return $Tool['package'] }
-    $pattern = '^' + [regex]::Escape($Tool['versionLine']['package']).Replace('\{major}', '(\d+)') + '$'
-    $matching = @($Installed | Where-Object { $_ -match $pattern } | Sort-Object { [int]([regex]::Match($_, $pattern).Groups[1].Value) } -Descending)
-    if ($matching.Count -eq 0) { return $Tool['package'] }
-    return $matching[0]
+# The toolkit items that are the set-up's own: what selection.json records as installed by it ("installed"), else,
+# without that record, the essential and the chosen ones (recorded = $false: who installed them is not known).
+function Get-OwnedToolName {
+    $document = try { Read-JsonFile $SelectionPath } catch { $null }
+    if ($document -is [System.Collections.IDictionary] -and $document.Contains('installed')) { return [ordered]@{ recorded = $true; names = @($document['installed']) } }
+    $chosenNames = @(Select-KnownName $Inventory @(Get-SelectionName $document))
+    $essential = @(Get-InventoryItem $Inventory | Where-Object { $_['tier'] -eq 'essential' } | ForEach-Object { Get-PluginName $_['id'] })
+    return [ordered]@{ recorded = $false; names = @($essential + @(Resolve-InventoryName -Inventory $Inventory -Names $chosenNames)) }
 }
 
-# The toolkit items of the inventory that are on this PC: tools (winget, mise, PowerShell module) and Claude plugins.
-function Get-ToolkitCandidate {
-    $installed = Get-InstalledPackage -Toolkit
-    $candidates = [System.Collections.Generic.List[object]]::new()
-    foreach ($tool in @($Inventory['tools'] | Where-Object { $_ -and (Test-InstallableItem $_) })) {
-        if ($tool['kind'] -eq 'release-zip') {
-            if (Test-Path -LiteralPath (Get-ReleaseZipFolder $tool)) { $candidates.Add([ordered]@{ name = $tool['id']; kind = 'release-zip'; package = $tool['id']; item = $tool }) }
+# Names the toolkit items that "all" and -Keep leave because the set-up does not own them.
+function Write-NotOwnedTool($Candidates, $Owned) {
+    if (-not $Owned.recorded) { Write-Output 'toolkit: there is no record of what the set-up installed on this PC, so only the essential and the chosen items count as its own' }
+    $others = @($Candidates | ForEach-Object { $_['name'] } | Where-Object { $_ -notin $Owned.names })
+    if ($others.Count -gt 0) { Write-Output "toolkit: on this PC before the set-up, so not taken by all or -Keep (name one with -Tools to uninstall it): $($others -join ', ')" }
+}
+
+# --- the temp folder
+
+# What in a temp folder is the PC's work and not a log, cache or browser profile: registry and network undo files, the
+# re skills' work (re\) and folders with a .git entry. A folder that cannot be looked into counts as work.
+function Get-TempWorkPath([string]$TempDir) {
+    if (Test-Path -LiteralPath (Join-Path $TempDir '.git')) { return @($TempDir) }
+    $found = [System.Collections.Generic.List[string]]::new()
+    $folders = [System.Collections.Generic.Stack[string]]::new()
+    $folders.Push($TempDir)
+    while ($folders.Count -gt 0) {
+        $folder = $folders.Pop()
+        try { $items = @(Get-ChildItem -LiteralPath $folder -Force -ErrorAction Stop) }
+        catch { $found.Add($folder); continue }
+        foreach ($item in $items) {
+            if (-not $item.PSIsContainer) {
+                if ($item.Extension -eq '.reg' -or $item.Name -eq 'net.txt') { $found.Add($item.FullName) }
+                continue
+            }
+            # a link is not walked into: what it points at is elsewhere
+            if ($item.Attributes.HasFlag([IO.FileAttributes]::ReparsePoint)) { continue }
+            $isWork = ($folder -eq $TempDir -and $item.Name -eq 're') -or (Test-Path -LiteralPath (Join-Path $item.FullName '.git'))
+            if ($isWork) { $found.Add($item.FullName) } else { $folders.Push($item.FullName) }
+        }
+    }
+    return @($found)
+}
+
+# The largest paths under $Folder that hold none of $Work: what can go around it. A link beside kept work stays too.
+function Get-PathAround([string]$Folder, [string[]]$Work) {
+    if ($Folder -in $Work) { return }
+    if (@($Work | Where-Object { $_.StartsWith("$Folder\", [StringComparison]::OrdinalIgnoreCase) }).Count -eq 0) { return $Folder }
+    foreach ($item in @(Get-ChildItem -LiteralPath $Folder -Force)) {
+        if ($item.Attributes.HasFlag([IO.FileAttributes]::ReparsePoint)) { continue }
+        Get-PathAround $item.FullName $Work
+    }
+}
+
+# Whether the PC's work in a temp folder goes too: -RemoveTempWork, else a question in a console.
+function Test-TempWorkRemoval([string]$Client, [string[]]$Work) {
+    if ($RemoveTempWorkRequested) { return $true }
+    if ($DryRun -or -not (Test-InteractiveConsole)) {
+        $ManualSteps.Add("$Client`: your work in its temp folder stayed (listed above as kept); run uninstall.ps1 again with -Parts temp -RemoveTempWork to remove it too")
+        return $false
+    }
+    return Read-YesNo "$Client`: also remove your work in its temp folder: $($Work -join ', ')?"
+}
+
+# The temp part: everything goes but the PC's work, unless that goes too.
+function Clear-TempFolder([string]$Client) {
+    $tempDir = Get-ClientTempDir $ClientManifest
+    $work = @(Get-TempWorkPath $tempDir)
+    if ($work.Count -gt 0 -and (Test-TempWorkRemoval $Client $work)) { $work = @() }
+    foreach ($path in $work) { Write-Output "kept (your work in the temp folder): $path" }
+    Move-PathToBin @(Get-PathAround $tempDir $work) $env:TEMP 'temp folder'
+}
+
+# --- MCP servers
+
+# The servers of one client's native config, as name and words of the command line.
+function Get-ConfigServer([string]$Client) {
+    if ($Client -eq 'codex') {
+        $path = Join-Path $ConfigDir 'config.toml'
+        if (-not (Test-Path -LiteralPath $path)) { return }
+        $server = $null
+        $inBlock = $false
+        foreach ($line in @((Read-TextFile $path) -split '\r?\n')) {
+            if ($line -match '^# (>>>|<<<) tailor-agents') { $inBlock = $Matches[1] -eq '>>>'; $server = $null }
+            elseif ($line -match '^\s*\[') {
+                $server = $null
+                if ($line -match '^\s*\[mcp_servers\.["'']?([^\]."'']+)["'']?\]') { $server = [ordered]@{ name = $Matches[1]; words = @(); inBlock = $inBlock }; $server }
+            }
+            elseif ($server -and $line -match '^\s*(command|args)\s*=(.*)$') {
+                $key = $Matches[1]
+                $words = @([regex]::Matches($Matches[2], '"([^"]*)"|''([^'']*)''') | ForEach-Object { $_.Groups[1].Value + $_.Groups[2].Value })
+                $server.words = @(if ($key -eq 'command') { $words + $server.words } else { $server.words + $words })
+            }
+        }
+        return
+    }
+    $tables = @()
+    if ($Client -eq 'claude') {
+        $folder = if ($env:CLAUDE_CONFIG_DIR) { $ConfigDir } else { $HOME }
+        $document = Read-JsonFile (Join-Path $folder '.claude.json')
+        if ($document) {
+            $tables += $document['mcpServers']
+            if ($document['projects'] -is [System.Collections.IDictionary]) { $tables += @($document['projects'].Values | ForEach-Object { $_['mcpServers'] }) }
+        }
+    }
+    elseif ($Client -eq 'copilot') {
+        $document = Read-JsonFile (Join-Path $ConfigDir 'mcp-config.json')
+        if ($document) { $tables += $document['mcpServers'] }
+    }
+    else {
+        foreach ($file in @('opencode.json', 'opencode.jsonc')) {
+            $document = Read-JsonFile (Join-Path $ConfigDir $file)
+            if ($document -and $document['mcp'] -is [System.Collections.IDictionary]) { $tables += @($document['mcp'], $document['mcp']['servers']) }
+        }
+    }
+    foreach ($table in @($tables | Where-Object { $_ -is [System.Collections.IDictionary] })) {
+        foreach ($name in @($table.Keys)) {
+            $entry = $table[$name]
+            if ($entry -isnot [System.Collections.IDictionary] -or -not $entry.Contains('command')) { continue }
+            $words = @($entry['command'])
+            if ($entry.Contains('args')) { $words += @($entry['args']) }
+            [ordered]@{ name = $name; words = $words; inBlock = $false }
+        }
+    }
+}
+
+# The repo's servers of this client that go with its set-up: unchanged since the install (Clear-RepoEntry decides that
+# the same way for the removal itself). Codex: those of the managed block.
+function Get-GoingServerName([string]$Client, $Servers) {
+    if ($Client -eq 'codex') { return @($Servers | Where-Object { $_.inBlock } | ForEach-Object { $_.name }) }
+    $label = @{ copilot = 'mcp-config.json'; opencode = 'opencode.json' }[$Client]
+    if (-not $label) { return @() }
+    $repo = Get-RepoRecord $label
+    if (-not $repo) { $repo = Read-JsonFile (Join-Path $RepoDir "clients\$Client\files\$label") }
+    $live = Read-JsonFile (Join-Path $ConfigDir $label)
+    if (-not $live) { return @() }
+    if ($Client -eq 'copilot') { $repoServers = $repo['mcpServers']; $liveServers = $live['mcpServers'] }
+    else { $repoServers = $(if ($repo['mcp']) { $repo['mcp']['servers'] }); $liveServers = $(if ($live['mcp']) { $live['mcp']['servers'] }) }
+    if ($repoServers -isnot [System.Collections.IDictionary] -or $liveServers -isnot [System.Collections.IDictionary]) { return @() }
+    $changedBefore = $ChangedItems.Count
+    # assigned first: the list comes wrapped, and passing it straight on would hand the caller one item
+    $names = Clear-RepoEntry (Merge-Dictionary $liveServers ([ordered]@{})) $repoServers $label @('headers', 'env', 'environment', 'disabled')
+    # this look must not add to what the run reports as changed
+    $ChangedItems.RemoveRange($changedBefore, $ChangedItems.Count - $changedBefore)
+    return $names
+}
+
+# What the MCP servers that stay after this run start with: the toolkit item and the words for the refusal.
+function Get-KeptServerProgram($Plans) {
+    foreach ($plan in $Plans) {
+        Select-Client $plan.client
+        try {
+            $servers = @(Get-ConfigServer $plan.client)
+            $going = @(if ('setup' -in $plan.chosen -and -not $KeepMcpServers) { Get-GoingServerName $plan.client $servers })
+        }
+        catch {
+            foreach ($tool in @($ServerPrograms.Values | Select-Object -Unique)) { [ordered]@{ tool = $tool; text = "MCP servers of $($plan.client) (its config cannot be read)" } }
             continue
         }
-        $key = switch ($tool['kind']) {
-            'winget' { Get-InstalledWingetPackage $tool $installed }
-            'mise' { "mise:$(Get-MiseToolName $tool['package'])" }
-            'psmodule' { "psmodule:$($tool['package'])" }
-            default { '' }
+        foreach ($server in $servers) {
+            if ($server.name -in $going) { continue }
+            $words = @($server.words | Where-Object { $_ })
+            # cmd /c npx ... starts npx
+            if ($words.Count -gt 2 -and [IO.Path]::GetFileNameWithoutExtension("$($words[0])") -eq 'cmd') { $words = @($words[2..($words.Count - 1)]) }
+            if ($words.Count -eq 0) { continue }
+            $program = [IO.Path]::GetFileNameWithoutExtension("$($words[0])")
+            if ($ServerPrograms.Contains($program)) { [ordered]@{ tool = $ServerPrograms[$program]; text = "MCP server $($server.name) of $($plan.client)" } }
         }
-        if (-not $key -or -not $installed.Contains($key)) { continue }
-        $package = if ($tool['kind'] -eq 'winget') { $key } else { $tool['package'] }
-        $candidates.Add([ordered]@{ name = $tool['id']; kind = $tool['kind']; package = $package; item = $tool })
     }
-    foreach ($plugin in @($(if ($Inventory.Contains('plugins')) { $Inventory['plugins'] }) | Where-Object { $_ })) {
-        if ($installed.Contains("plugin:$($plugin['id'])")) { $candidates.Add([ordered]@{ name = Get-PluginName $plugin['id']; kind = 'plugin'; package = $plugin['id']; item = $plugin }) }
-    }
-    return , $candidates
 }
 
 # The clients whose set-up stays after this run, and the client programs that stay.
 function Get-RemainingClient($Plans) {
-    $setups = @($Plans | Where-Object { $_.present.Contains('setup') -and 'setup' -notin $_.chosen } | ForEach-Object { $_.client })
+    $setups = @($Plans | Where-Object { $_.active -and 'setup' -notin $_.chosen } | ForEach-Object { $_.client })
     $apps = @(foreach ($plan in $Plans) {
             foreach ($app in $plan.apps) {
                 if ($plan.present.Contains($app['kind']) -and $app['kind'] -notin $plan.chosen) { [ordered]@{ client = $plan.client; app = $app; source = Get-AppSource $app } }
@@ -205,7 +369,7 @@ function Get-RemainingClient($Plans) {
         })
     # every client program's npm package, the ones this run removes too (a removed program needs no Node)
     $appNpmPackages = @(foreach ($plan in $Plans) { foreach ($app in $plan.apps) { if ($app.Contains('npm') -and $app['npm']) { $app['npm'] } } })
-    return [ordered]@{ setups = $setups; apps = $apps; appNpmPackages = $appNpmPackages }
+    return [ordered]@{ setups = $setups; apps = $apps; appNpmPackages = $appNpmPackages; servers = @(Get-KeptServerProgram $Plans) }
 }
 
 # The guard hooks send these commands to the tool (inventory ids), so a set-up that stays loses a command when it goes.
@@ -250,8 +414,14 @@ function Get-ToolNeed($Candidate, $Remaining, $StayingTools, $GoingTools) {
     if ($name -eq 'uv' -and $setupText) { return "$setupText (uv runs the skills' Python scripts)" }
     if ($GuardRedirects.Contains($name) -and $setupText) { return "$setupText (the guard hooks send $($GuardRedirects[$name]))" }
     if ($Candidate['kind'] -eq 'plugin' -and -not (Get-Command claude -ErrorAction SilentlyContinue)) { return 'claude is not on PATH, so the plugin cannot be uninstalled' }
+    if ($name -in @('mise', 'node')) {
+        # node's own dependents come from mise and npm, mise's from mise
+        $unknown = @(Get-UnknownToolSource | Where-Object { $name -eq 'node' -or $_ -eq 'mise' })
+        if ($unknown.Count -gt 0) { return "tools that $($unknown -join ' and ') could not list (open a new terminal, then run uninstall.ps1 again)" }
+    }
     $dependents = @($StayingTools | Where-Object { $name -in @(Get-ToolDependency $_) } | ForEach-Object { $_['name'] })
     $dependents += @(Get-OwnToolDependent $name $Remaining $StayingTools $GoingTools)
+    $dependents += @($Remaining.servers | Where-Object { $_.tool -eq $name } | ForEach-Object { $_.text })
     if ($name -eq 'mise') {
         # every mise tool that stays, the PC's own ones too, runs through mise
         $goingMiseTools = @($GoingTools | Where-Object { $_['kind'] -eq 'mise' } | ForEach-Object { "mise:$(Get-MiseToolName $_['package'])" })
@@ -345,10 +515,22 @@ function Uninstall-ClientSetup([string]$Client, $RemovedSetups) {
         $Issues.Add("$Client`: its set-up stayed: without the repo's rendered copy its config cannot be told apart from yours; once the cause above is fixed, run uninstall.ps1 -Clients $Client -Parts setup again")
         return
     }
+    # a broken record is found before the config is touched
+    foreach ($root in (Get-ClientRoot $ClientManifest $ConfigDir)) {
+        $recordPath = Join-Path $root.dir $OwnManifestName
+        if (-not (Test-Path -LiteralPath $recordPath)) { continue }
+        $record = try { Read-JsonFile $recordPath } catch { $null }
+        if ($record -is [System.Collections.IDictionary]) { continue }
+        $Issues.Add("$recordPath cannot be read, so nothing of the set-up was removed: run install.ps1 -Clients $Client again (it writes the record anew), then uninstall.ps1")
+        return
+    }
+    $script:RemoveChangedValues = $false
     $ChangedItems.Clear()
     $issuesBefore = $Issues.Count
+    $oldCopiesBefore = $script:OldCopyIssueCount
     Invoke-ClientStep $Client 'Clear-ClientConfig'
-    if ($Issues.Count -gt $issuesBefore) {
+    # an old copy the bin did not take says nothing about the config itself
+    if ($Issues.Count - $issuesBefore -gt $script:OldCopyIssueCount - $oldCopiesBefore) {
         # a config that still names the hooks and files must keep them, or the client breaks
         $Issues.Add("$Client`: its set-up files stayed, because its config could not be cleaned (see above); fix that file, then run uninstall.ps1 again")
         return
@@ -359,7 +541,8 @@ function Uninstall-ClientSetup([string]$Client, $RemovedSetups) {
     $repoFiles = @(foreach ($state in $states) { $state.files.same; $state.files.changed })
     # a file a kept config value names stays with it (a dry run rewrote no config, so it cannot tell)
     $named = @(if (-not $DryRun) { Get-StillNamedFile $ConfigDir $configFiles $repoFiles })
-    foreach ($state in $states) { Move-PathToBin @($state.files.same | Where-Object { $_ -notin $named }) $state.root.dir 'set-up' }
+    $loaded = @(Get-ScriptSupportFile $states $named)
+    foreach ($state in $states) { Move-PathToBin @($state.files.same | Where-Object { $_ -notin $named -and $_ -notin $loaded }) $state.root.dir 'set-up' }
     $changedFiles = @(foreach ($state in $states) { foreach ($path in $state.files.changed) { "$($state.root.prefix)$([IO.Path]::GetRelativePath($state.root.dir, $path))" } })
     # with -RemoveChanged they go after the backup below, so they are not called kept
     $changedState = if ($RemoveChangedRequested) { 'changed on this PC (backed up before it goes)' } else { 'kept (changed on this PC)' }
@@ -371,36 +554,47 @@ function Uninstall-ClientSetup([string]$Client, $RemovedSetups) {
     $removableCount = $changedFiles.Count + $ChangedItems.Count
     if (Test-ChangedRemoval $Client $removableCount) {
         $script:RemoveChangedValues = $true
-        # what was edited by hand goes into the backup folder first; what could not be copied stays
-        if ($ChangedItems.Count -gt 0) {
-            # each item starts with the config file that holds it ("settings.json: model"); only those files are copied
-            $configPaths = @($ChangedItems | ForEach-Object { ($_ -split ': ', 2)[0] } | Select-Object -Unique | ForEach-Object { Join-Path $ConfigDir $_ } | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf })
-            Save-BackupCopy $configPaths $ConfigDir $Client
-            if (@($configPaths | Where-Object { $BackupFailures.Contains($_) }).Count -eq 0) {
-                # a dry run wrote no config, so a second pass would only repeat the first one's lines
-                if ($DryRun) { foreach ($item in $ChangedItems) { Write-Output "would remove (changed on this PC): $item" } }
-                $ChangedItems.Clear()
-                if (-not $DryRun) { Invoke-ClientStep $Client 'Clear-ClientConfig' }
+        try {
+            # what was edited by hand goes into the backup folder first; what could not be copied stays
+            if ($ChangedItems.Count -gt 0) {
+                # each item starts with the config file that holds it ("settings.json: model"); only those files are copied
+                $configPaths = @($ChangedItems | ForEach-Object { ($_ -split ': ', 2)[0] } | Select-Object -Unique | ForEach-Object { Join-Path $ConfigDir $_ } | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf })
+                Save-BackupCopy $configPaths $ConfigDir $Client
+                if (@($configPaths | Where-Object { $BackupFailures.Contains($_) }).Count -eq 0) {
+                    # a dry run wrote no config, so a second pass would only repeat the first one's lines
+                    if ($DryRun) { foreach ($item in $ChangedItems) { Write-Output "would remove (changed on this PC): $item" } }
+                    $ChangedItems.Clear()
+                    if (-not $DryRun) { Invoke-ClientStep $Client 'Clear-ClientConfig' }
+                }
             }
+            foreach ($state in $states) { Save-BackupCopy @($state.files.changed) $state.root.dir (Join-Path $Client $state.root.prefix) }
+            $unsaved = @(foreach ($state in $states) { $state.files.changed | Where-Object { $BackupFailures.Contains($_) } })
+            $named = @(if (-not $DryRun) { Get-StillNamedFile $ConfigDir $configFiles $repoFiles })
+            $loaded = @(Get-ScriptSupportFile $states $named)
+            foreach ($state in $states) { Move-PathToBin @(@($state.files.same) + @($state.files.changed) | Where-Object { $_ -notin $named -and $_ -notin $unsaved -and $_ -notin $loaded }) $state.root.dir 'set-up' }
         }
-        foreach ($state in $states) { Save-BackupCopy @($state.files.changed) $state.root.dir (Join-Path $Client $state.root.prefix) }
-        $unsaved = @(foreach ($state in $states) { $state.files.changed | Where-Object { $BackupFailures.Contains($_) } })
-        $named = @(if (-not $DryRun) { Get-StillNamedFile $ConfigDir $configFiles $repoFiles })
-        foreach ($state in $states) { Move-PathToBin @(@($state.files.same) + @($state.files.changed) | Where-Object { $_ -notin $named -and $_ -notin $unsaved }) $state.root.dir 'set-up' }
-        $script:RemoveChangedValues = $false
+        # also after an error: the next client's changed values must not go without a backup
+        finally { $script:RemoveChangedValues = $false }
         foreach ($path in $named) { Write-Output "kept (a kept config value names it): $path" }
         $keptCount = $ChangedItems.Count + $named.Count + @($unsaved | Where-Object { $_ -notin $named }).Count
         # -RemoveChanged took the repo values the PC changed; what stays is named by the PC's own config
         if ($named.Count -gt 0) { Add-OwnNamedStep $Client $named.Count }
     }
     elseif ($removableCount -eq 0 -and $namedOnly.Count -gt 0) { Add-OwnNamedStep $Client $namedOnly.Count }
+    # a file that is still there (in use, too long, too big for the bin) keeps the records, so a later run takes it
+    $stillThere = @(if (-not $DryRun) { $repoFiles | Where-Object { Test-Path -LiteralPath $_ } })
+    $keptCount += $stillThere.Count
+    $loadedOnly = @($loaded | Where-Object { $_ -notin $named })
+    if ($loadedOnly.Count -gt 0) { Write-Output "kept (a kept script of the set-up loads them): $($loadedOnly.Count) file(s) under hooks\cc and scripts" }
     $machineRule = $ClientManifest['install']['machineRule']
     if ($machineRule) { Clear-GeneratedFile $machineRule }
     Clear-GeneratedFile 'pc-profile.json'
-    foreach ($state in $states) {
-        # with changed items kept, repo-files.json stays too: a later -RemoveChanged run finds them through it
-        if ($keptCount -eq 0) { Move-PathToBin @(Join-Path $state.root.dir $OwnManifestName) $state.root.dir 'set-up' }
-        Clear-EmptyFolder (@($state.files.same) + @($state.files.changed)) $state.root.dir
+    foreach ($state in $states) { Clear-EmptyFolder (@($state.files.same) + @($state.files.changed)) $state.root.dir }
+    # with changed items kept, the records stay too: a later -RemoveChanged run finds them through those. repo-files.json
+    # goes last, so a run that stops before it still sees the set-up.
+    if ($keptCount -eq 0) {
+        Move-PathToBin @(Join-Path $ConfigDir $RepoRecordName) $ConfigDir 'set-up'
+        foreach ($state in $states) { Move-PathToBin @(Join-Path $state.root.dir $OwnManifestName) $state.root.dir 'set-up' }
     }
     if ($keptCount -eq 0) { $RemovedSetups.Add($Client) }
 }
@@ -430,7 +624,8 @@ function Uninstall-ClientApp([string]$Client, $App) {
     $source = Get-AppSource $App
     $removedBefore = $RemovedFiles.Count
     $script:RemovalSucceeded = $false
-    if ($App['kind'] -eq 'cli') { Invoke-ClientStep $Client 'Clear-ClientAppLink' }
+    # only winget's program has the added link; elsewhere the link may be the command itself, which must stay findable
+    if ($App['kind'] -eq 'cli' -and $source -eq 'winget') { Invoke-ClientStep $Client 'Clear-ClientAppLink' }
     switch ($source) {
         'winget' { Invoke-RemovalCommand 'winget' @('uninstall', '-e', '--id', $App['package'], '--disable-interactivity', '--accept-source-agreements') "winget uninstall $($App['package'])" }
         'npm' { Invoke-RemovalCommand 'npm' @('uninstall', '-g', $App['npm']) "npm uninstall -g $($App['npm'])" }
@@ -447,13 +642,23 @@ function Uninstall-ClientApp([string]$Client, $App) {
     }
 }
 
+# By its name alone: `mise unuse -g node@lts` leaves a node written there as another version. Checked afterwards.
+function Uninstall-MiseTool([string]$Name) {
+    Invoke-RemovalCommand 'mise' @('unuse', '-g', $Name) "mise unuse -g $Name"
+    if ($DryRun -or -not $RemovalSucceeded) { return }
+    $script:InstalledPackageCache = $null
+    if (-not (Get-InstalledPackageSet @('mise')).Contains("mise:$Name")) { return }
+    $script:RemovalSucceeded = $false
+    $Issues.Add("$Name stayed: mise still lists it after mise unuse -g $Name (another mise config may name it: mise ls -g)")
+}
+
 # A picked toolkit item; it joins $RemovedTools when it went, and its PC settings go with it.
 function Uninstall-ToolkitItem($Candidate, $RemovedTools) {
     $package = $Candidate['package']
     $script:RemovalSucceeded = $false
     switch ($Candidate['kind']) {
         'plugin' { Invoke-RemovalCommand 'claude' @('plugin', 'uninstall', $package, '--scope', 'user') "claude plugin uninstall $package" }
-        'mise' { Invoke-RemovalCommand 'mise' @('unuse', '-g', $package) "mise unuse -g $package" }
+        'mise' { Uninstall-MiseTool (Get-MiseToolName $package) }
         'winget' { Invoke-RemovalCommand 'winget' @('uninstall', '-e', '--id', $package, '--disable-interactivity', '--accept-source-agreements') "winget uninstall $package" }
         'release-zip' { Uninstall-ReleaseZip $Candidate['item'] }
         'psmodule' {
@@ -468,6 +673,9 @@ function Uninstall-ToolkitItem($Candidate, $RemovedTools) {
     }
     if (-not $RemovalSucceeded) { return }
     $RemovedTools.Add($Candidate['name'])
+    if ($Candidate.Contains('otherIds')) {
+        foreach ($id in $Candidate['otherIds']) { $ManualSteps.Add("$($Candidate['name'])`: $id is installed too and stayed, as it may be yours; to remove it: winget uninstall -e --id $id") }
+    }
     Clear-ToolSetting $Candidate['name']
 }
 
@@ -502,6 +710,7 @@ function Test-PluginRemovalAllowed($Plans) {
 
 # setup.ps1's PC settings for a removed tool: its shell profile lines, and for mise its shims folder on the PATH.
 function Clear-ToolSetting([string]$Name) {
+    Clear-GitToolSetting $Name
     if (-not $ProfileMarkers.Contains($Name)) { return }
     Clear-ProfileLine $PROFILE $ProfileMarkers[$Name][0]
     Clear-PathRepairLine $PROFILE $PathRepairMarker @($ProfileMarkers.Values | ForEach-Object { $_[0] }) $ProfileMarkers[$Name][0]
@@ -513,30 +722,65 @@ function Clear-ToolSetting([string]$Name) {
 # essential tool, or one of a chosen group, comes back unless that install runs with -SkipToolkit).
 function Save-SelectionWithout([string[]]$Names) {
     Invoke-WithStateLock {
-        $document = Read-JsonFile $SelectionPath
+        $document = try { Read-JsonFile $SelectionPath }
+        catch { $Issues.Add("$SelectionPath cannot be read, so it was left as it is: $($_.Exception.Message)") }
         if ($document -isnot [System.Collections.IDictionary]) { return }
-        foreach ($key in @('chosen', 'optional')) {
+        if ($document.Contains('chosen')) { $document['chosen'] = @(Get-ChosenWithout $Inventory @($document['chosen']) $Names) }
+        foreach ($key in @('optional', 'installed')) {
             if ($document.Contains($key)) { $document[$key] = @(@($document[$key]) | Where-Object { $_ -notin $Names }) }
         }
         Save-RewrittenFile $SelectionPath (($document | ConvertTo-Json -Depth 5) + "`n")
     }
 }
 
+# A set-up that stays says which tools are chosen: its pc-profile.json and its machine rules lose the removed ones too.
+function Save-ClientSelectionWithout([string]$Client, [string[]]$Names) {
+    Select-Client $Client
+    $profilePath = Join-Path $ConfigDir 'pc-profile.json'
+    try {
+        $document = Read-JsonFile $profilePath
+        if ($document -isnot [System.Collections.IDictionary] -or $document['selection'] -isnot [System.Collections.IDictionary]) { return }
+        $selection = $document['selection']
+        $before = ConvertTo-CompactJson $selection
+        $selection['chosen'] = @(Get-ChosenWithout $Inventory @(Get-SelectionName $selection) $Names)
+        $selection['optional'] = @(@($selection['optional']) | Where-Object { $_ -and $_ -notin $Names })
+        if ((ConvertTo-CompactJson $selection) -ceq $before) { return }
+        Install-GeneratedFile -Path $profilePath -Text (($document | ConvertTo-Json -Depth 10) + "`n") -Label $profilePath
+        $machineRule = $ClientManifest['install']['machineRule']
+        if (-not $machineRule) { return }
+        $machineRulePath = Join-Path $ConfigDir $machineRule.Replace('/', '\')
+        if (-not (Test-Path -LiteralPath $machineRulePath)) { return }
+        Install-GeneratedFile -Path $machineRulePath -Text (Get-MachineRuleText -PcProfile $document -Inventory $Inventory -ChosenNames $selection['chosen']) -Label $machineRulePath
+    }
+    catch { $Issues.Add("$Client`: pc-profile.json and the machine rules could not be rewritten without the removed tools: $($_.Exception.Message)") }
+}
+
 # clients.json without the clients whose set-up went; with no set-up left, it, selection.json and sync-state.json go too.
 function Save-SharedState([string[]]$RemovedSetups, [bool]$AnySetupLeft, [bool]$RemoveBackups) {
     Write-Output '--- this PC'
-    if (-not $AnySetupLeft) {
+    $goneClients = @($RemovedSetups | Where-Object { $_ -notin $script:ClientsElsewhere })
+    if (-not $AnySetupLeft -and $script:ClientsElsewhere.Count -eq 0) {
         Move-PathToBin @($ClientsFilePath, $SelectionPath, (Get-SyncStatePath)) $SharedFolder 'shared'
     }
-    elseif ($RemovedSetups.Count -gt 0 -and (Test-Path -LiteralPath $ClientsFilePath)) {
-        $document = Read-JsonFile $ClientsFilePath
-        if ($document -is [System.Collections.IDictionary] -and $document['clients'] -is [System.Collections.IDictionary]) {
-            foreach ($client in $RemovedSetups) { $document['clients'].Remove($client) }
-            Save-RewrittenFile $ClientsFilePath (($document | ConvertTo-Json -Depth 5) + "`n")
+    elseif ($goneClients.Count -gt 0 -and (Test-Path -LiteralPath $ClientsFilePath)) {
+        try {
+            $document = Read-JsonFile $ClientsFilePath
+            if ($document -is [System.Collections.IDictionary] -and $document['clients'] -is [System.Collections.IDictionary]) {
+                foreach ($client in $goneClients) { $document['clients'].Remove($client) }
+                Save-RewrittenFile $ClientsFilePath (($document | ConvertTo-Json -Depth 5) + "`n")
+            }
         }
+        catch { $Issues.Add("$ClientsFilePath cannot be read, so it was left as it is: $($_.Exception.Message)") }
     }
-    if ($RemoveBackups) { Move-PathToBin @(Find-BackupFile $SharedFolder) $SharedFolder 'backups' }
-    if (-not $DryRun -and (Test-Path -LiteralPath $SharedFolder) -and @(Get-ChildItem -LiteralPath $SharedFolder -Force).Count -eq 0) { Remove-Item -LiteralPath $SharedFolder -Force }
+    if ($RemoveBackups) {
+        $backupFiles = @(Find-BackupFile $SharedFolder)
+        Save-BackupCopy $backupFiles $SharedFolder 'shared'
+        Move-PathToBin @($backupFiles | Where-Object { -not $BackupFailures.Contains($_) }) $SharedFolder 'backups'
+    }
+    if (-not $DryRun -and (Test-Path -LiteralPath $SharedFolder) -and @(Get-ChildItem -LiteralPath $SharedFolder -Force).Count -eq 0) {
+        try { Remove-Item -LiteralPath $SharedFolder -Force }
+        catch { Write-Output "kept: $SharedFolder (the empty folder is in use: $($_.Exception.Message))" }
+    }
 }
 
 # Every client after the run: its config reads and names no removed file; with its set-up left, Node (and for Claude
@@ -551,7 +795,7 @@ function Test-PcHealth($Plans) {
         Select-Client $plan.client
         $configFiles = @(Invoke-ClientStep $plan.client 'Get-ClientConfigFile')
         Test-ClientConfigHealth $plan.client $ClientManifest $configFiles $removedIndex
-        if (Test-ClientSetup $ClientManifest) {
+        if (Test-ClientSetupActive $ClientManifest) {
             if (-not (Get-Command node -ErrorAction SilentlyContinue)) { $Issues.Add("$($plan.client)`: its set-up stays but node is not on PATH, so its guard hooks cannot run") }
             if ($plan.client -eq 'claude' -and -not (Get-GitBashPath)) { $Issues.Add('claude: its set-up stays but Git Bash was not found') }
         }
@@ -591,6 +835,8 @@ $ClientsFilePath = Get-ClientsFilePath
 $SharedFolder = Split-Path -Parent $ClientsFilePath
 
 try {
+    # read before anything goes: clients.json itself may go at the end of this run
+    foreach ($client in @(Get-AvailableClient)) { Add-FormerSetupStep $client }
     # Every client is looked at: what stays decides which tools must stay, and the check covers them all.
     $plans = @(foreach ($client in @(Get-AvailableClient)) { Get-ClientInventory $client -WithBackups:($client -in $requestedClients) })
     $chosenPlans = @($plans | Where-Object { $_.client -in $requestedClients })
@@ -604,22 +850,48 @@ try {
     }
 
     $toolkitWanted = if ($keepAll) { $false } elseif ($null -ne $requestedParts) { 'toolkit' -in $requestedParts } else { $true }
+    if ($Tools -and -not $toolkitWanted) { throw '-Tools goes with the toolkit part: add toolkit to -Parts, or leave -Tools out' }
     $toolPlan = [ordered]@{ going = @(); refused = [ordered]@{} }
     $candidates = @()
     if ($toolkitWanted) {
         $toolkitDirs = @(foreach ($client in @(Get-AvailableClient)) { Expand-ToolkitTree $client (Join-Path $StagingDir "toolkit-$client") (Get-ConfigDirOverride (Read-ClientManifest $client)) })
         . (Join-Path $toolkitDirs[0] 'scripts\inventory.ps1')
+        # a window opened before mise or Node went onto the PATH cannot find them: take the saved PATH in first
+        if ($env:AGENTS_INSTALL_TEST -ne '1') {
+            . (Join-Path $toolkitDirs[0] 'scripts\shared.ps1')
+            Add-RegistryPathToSession
+            $script:InstalledPackageCache = $null
+        }
         $Inventory = Merge-Inventory @($toolkitDirs | ForEach-Object { Read-JsonFile (Join-Path $_ 'inventory.json') })
         foreach ($client in @(Get-AvailableClient)) { Select-Client $client; Invoke-ClientStep $client 'Add-ClientInventoryItem' }
         $candidates = Get-ToolkitCandidate
+        foreach ($source in @(Get-UnknownToolSource)) { $Issues.Add("$source could not list its tools, so what needs mise or Node is not known and they stay: open a new terminal, then run uninstall.ps1 again") }
     }
     if ($keepNames.Count -gt 0) { Assert-KeepName $keepNames $appItems $candidates }
     if ($toolkitWanted) {
         $picked = @()
-        if ($null -eq $requestedParts) { $picked = @(Add-PickedApp $chosenPlans @(Read-ItemPick $appItems $candidates)) }
-        elseif ($Tools) { $picked = @(Resolve-ToolName $candidates $Tools | Where-Object { $_ -notin $keepNames }) }
-        elseif ($keepNames.Count -gt 0) { $picked = @($candidates | ForEach-Object { $_['name'] } | Where-Object { $_ -notin $keepNames }) }
-        elseif ($AllPartsAsked) { Write-Output 'toolkit: left out (-Parts all without -Tools in a run that is not interactive: name the tools with -Tools, or the ones to keep with -Keep)' }
+        $owned = Get-OwnedToolName
+        $toolTokens = @($Tools | ForEach-Object { $_ -split '[,\s]+' } | Where-Object { $_ })
+        # with all parts, a kept program alone does not ask for the toolkit
+        $keptToolNames = @($candidates | ForEach-Object { $_['name'] } | Where-Object { $_ -in $keepNames })
+        $givenTools = @()
+        if ($Tools) {
+            $givenTools = @(Resolve-ToolName $candidates $Tools)
+            if ('all' -in $toolTokens) {
+                Write-NotOwnedTool $candidates $owned
+                $namedTools = @(Resolve-ToolName $candidates @($toolTokens | Where-Object { $_ -ne 'all' }))
+                $givenTools = @($givenTools | Where-Object { $_ -in $owned.names -or $_ -in $namedTools })
+            }
+            $givenTools = @($givenTools | Where-Object { $_ -notin $keepNames })
+        }
+        if ($null -eq $requestedParts -and -not $Tools) { Write-NotOwnedTool $candidates $owned }
+        if ($null -eq $requestedParts) { $picked = @(Add-PickedApp $chosenPlans @(Read-ItemPick $appItems $candidates $owned.names $keepNames $givenTools)) }
+        elseif ($Tools) { $picked = $givenTools }
+        elseif ($keepNames.Count -gt 0 -and (-not $AllPartsAsked -or $keptToolNames.Count -gt 0)) {
+            Write-NotOwnedTool $candidates $owned
+            $picked = @($candidates | ForEach-Object { $_['name'] } | Where-Object { $_ -in $owned.names -and $_ -notin $keepNames })
+        }
+        elseif ($AllPartsAsked) { Write-Output 'toolkit: left out (-Parts all without -Tools in a run that is not interactive: name the tools with -Tools, or the toolkit items to keep with -Keep)' }
         else { throw '-Parts toolkit needs -Tools <names>, -Tools all or -Keep <names> in a non-interactive run' }
         $toolPlan = Split-PickedTool $candidates $picked (Get-RemainingClient $plans)
     }
@@ -659,7 +931,7 @@ try {
             Write-Output "=== $($plan.client)$(if ($DryRun) { ' (dry run)' })"
             $running = @(Get-RunningApp $plan.apps)
             if ($running.Count -gt 0) {
-                $Issues.Add("$($plan.client)`: it is running ($($running -join ', ')), so nothing of it was removed: close every window and terminal of it, then run uninstall.ps1 again")
+                $Issues.Add("$($plan.client)`: $(Get-BusyReason $running), so nothing of it was removed: close every window and terminal of it, then run uninstall.ps1 again")
                 $plan.chosen.Clear()
                 Write-NewIssue
                 continue
@@ -677,12 +949,13 @@ try {
                         $backupFiles = @(Find-BackupFile $root.dir)
                         Save-BackupCopy $backupFiles $root.dir (Join-Path $plan.client $root.prefix)
                         Move-PathToBin @($backupFiles | Where-Object { -not $BackupFailures.Contains($_) }) $root.dir 'backups'
+                        Clear-EmptyFolder @($backupFiles | Where-Object { -not (Test-Path -LiteralPath $_) }) $root.dir
                     }
                 }
                 Add-RulesBackupStep $plan.client $rulesBackups -BackupsWent:('backups' -in $plan.chosen)
                 if ('temp' -in $plan.chosen) {
                     Write-Output '--- temp folder'
-                    Move-PathToBin @(Get-ClientTempDir $ClientManifest) $env:TEMP 'temp folder'
+                    Clear-TempFolder $plan.client
                 }
             }
             catch { $Issues.Add("$($plan.client)`: uninstall stopped: $($_.Exception.Message)") }
@@ -697,7 +970,7 @@ try {
         foreach ($plan in $chosenPlans) {
             foreach ($app in @($plan.apps | Where-Object { $_['kind'] -in $plan.chosen })) {
                 $running = @(Get-RunningApp @($app))
-                if ($running.Count -gt 0) { $Issues.Add("$($app['name'])`: it started during the uninstall ($($running -join ', ')), so it stayed: close it, then run uninstall.ps1 again"); continue }
+                if ($running.Count -gt 0) { $Issues.Add("$($app['name'])`: $(Get-BusyReason $running) since the uninstall started, so it stayed: close it, then run uninstall.ps1 again"); continue }
                 try { Uninstall-ClientApp $plan.client $app } catch { $Issues.Add("$($app['name'])`: uninstall stopped: $($_.Exception.Message)") }
             }
         }
@@ -717,7 +990,12 @@ try {
         $anySetupLeft = @($plans | Where-Object { $_.present.Contains('setup') -and $_.client -notin $removedSetups }).Count -gt 0
         $backupsChosen = @($chosenPlans | Where-Object { 'backups' -in $_.chosen }).Count -gt 0
         if ($removedSetups.Count -gt 0 -or $backupsChosen) { Invoke-WithStateLock { Save-SharedState @($removedSetups) $anySetupLeft $backupsChosen } }
-        if ($anySetupLeft -and $removedTools.Count -gt 0) { Save-SelectionWithout @($removedTools) }
+        if ($anySetupLeft -and $removedTools.Count -gt 0) {
+            Save-SelectionWithout @($removedTools)
+            $stayingClients = @($plans | Where-Object { $_.present.Contains('setup') -and $_.client -notin $removedSetups } | ForEach-Object { $_.client })
+            foreach ($client in $stayingClients) { Save-ClientSelectionWithout $client @($removedTools) }
+            Write-NewIssue
+        }
         Test-PcHealth $plans
     }
 }

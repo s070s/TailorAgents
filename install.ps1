@@ -104,6 +104,9 @@ function Save-Selection($PreviousSelection, [string[]]$Clients) {
         $toolVersions = $Selection['toolVersions']
         if ($null -eq $toolVersions -and $current -is [System.Collections.IDictionary]) { $toolVersions = $current['toolVersions'] }
         if ($null -ne $toolVersions) { $document.toolVersions = $toolVersions }
+        # what earlier runs installed stays recorded
+        $onDisk = try { Read-JsonFile $SelectionPath } catch { $null }
+        if ($onDisk -is [System.Collections.IDictionary] -and $onDisk.Contains('installed')) { $document.installed = @($onDisk['installed']) }
         Install-GeneratedFile -Path $SelectionPath -Text (($document | ConvertTo-Json -Depth 5) + "`n") -Label $SelectionPath
     }
 }
@@ -120,7 +123,15 @@ function Save-ClientFolder([string[]]$Clients) {
             if ($previous -and $previous['clients'] -is [System.Collections.IDictionary]) { $known = $previous['clients'] }
         }
         catch { Write-Output "note: $ClientsFilePath could not be read ($($_.Exception.Message)); it is written anew" }
-        foreach ($client in $Clients) { Select-Client $client; $known[$client] = Get-ClientFolder $client $ClientManifest $ConfigDir }
+        foreach ($client in $Clients) {
+            Select-Client $client
+            $entry = Get-ClientFolder $client $ClientManifest $ConfigDir
+            # an earlier config folder that still holds a set-up stays listed, so the other clients' guards still know it
+            $formerFolders = @(if ($known.Contains($client)) { Get-FormerSetupFolder $known[$client] $entry })
+            foreach ($folder in $formerFolders) { $FormerSetupSteps.Add((Get-FormerSetupStep $client $ClientManifest $folder $ConfigDir)) }
+            $entry['roots'] = @(@($entry['roots']) + $formerFolders)
+            $known[$client] = $entry
+        }
         $sorted = [ordered]@{}
         foreach ($name in @($known.Keys | Sort-Object)) { $sorted[$name] = $known[$name] }
         Install-GeneratedFile -Path $ClientsFilePath -Text (([ordered]@{ clients = $sorted } | ConvertTo-Json -Depth 5) + "`n") -Label $ClientsFilePath
@@ -172,6 +183,8 @@ function Install-Client([string]$Client) {
             # dot-sourced here (not only inside a step), so the client's Get-ClientTreeFileText is seen by the tree copy
             $clientScript = Join-Path $RepoDir "clients\$Client\install.ps1"
             if (Test-Path -LiteralPath $clientScript) { . $clientScript }
+            # without a repo-files.json yet, what the native configs hold is this PC's own (Save-RepoRecord)
+            $script:IsFirstInstall = -not (Test-Path -LiteralPath (Join-Path $ConfigDir $OwnManifestName))
             Install-ClientTree
             Invoke-ClientStep $Client 'Merge-ClientConfig'
             Install-PcFile
@@ -196,6 +209,8 @@ function Install-Client([string]$Client) {
 }
 
 $tempDirs = @()
+# Steps about set-ups in earlier config folders (Save-ClientFolder fills it), printed with this PC's steps.
+$FormerSetupSteps = [System.Collections.Generic.List[string]]::new()
 # The console's output encoding changes from here, so the finally restores it on every way out, a refusal included.
 $PreviousOutputEncoding = [Console]::OutputEncoding
 try {
@@ -264,7 +279,14 @@ try {
     Save-Selection -PreviousSelection $previousSelection -Clients $requestedClients
     Save-ClientFolder -Clients $requestedClients
 
-    if (-not $SkipToolkit) { Install-Toolkit -SetupScript (Join-Path $firstToolkit 'scripts\setup.ps1') -ToolIds $Selection.toolIds -RuntimeVersion $Selection.runtimeVersion -ToolVersions $toolVersionText }
+    if (-not $SkipToolkit) {
+        $presentBefore = @(if (-not $DryRun) { Get-ToolkitCandidate | ForEach-Object { $_['name'] } })
+        Install-Toolkit -SetupScript (Join-Path $firstToolkit 'scripts\setup.ps1') -ToolIds $Selection.toolIds -RuntimeVersion $Selection.runtimeVersion -ToolVersions $toolVersionText
+        if (-not $DryRun) {
+            $script:InstalledPackageCache = $null
+            Add-InstalledRecord @(Get-ToolkitCandidate | ForEach-Object { $_['name'] } | Where-Object { $_ -notin $presentBefore })
+        }
+    }
     Write-NewIssue
     # After the toolkit, so a Git installed just now is found.
     $script:PcProfile = Get-PcProfile
@@ -288,6 +310,7 @@ finally {
 }
 
 Write-Output '--- steps only you can do (this PC)'
+foreach ($step in $FormerSetupSteps) { Write-Output "- $step" }
 if (-not (Test-GitHubLoginDone)) { Write-Output '- `gh auth login` then `gh auth setup-git` (so git push uses that login)' }
 $gitIdentityStep = Get-GitIdentityStep
 if ($gitIdentityStep) { Write-Output "- $gitIdentityStep" }

@@ -65,7 +65,7 @@
     "  \"plugins\": [",
     "    { \"id\": \"superpowers@claude-plugins-official\", \"tier\": \"optional\", \"enabled\": false, \"groups\": [\"claude-workflow\"], \"why\": \"planning, TDD and review skills; off until a project enables it (its start-up text pushes a skill check before every reply)\" },",
     "    { \"id\": \"feature-dev@claude-plugins-official\", \"tier\": \"essential\", \"why\": \"code explorer, architect and reviewer agents\" },",
-    "    { \"id\": \"playwright@claude-plugins-official\", \"tier\": \"essential\", \"enabled\": false, \"why\": \"browser checks of web apps; disabled until a project enables it\" },",
+    "    { \"id\": \"playwright@claude-plugins-official\", \"needs\": \"node\", \"tier\": \"essential\", \"enabled\": false, \"why\": \"browser checks of web apps; disabled until a project enables it\" },",
     "    { \"id\": \"skill-creator@claude-plugins-official\", \"tier\": \"optional\", \"groups\": [\"claude-extending\"], \"why\": \"writing and testing your own skills\" },",
     "    { \"id\": \"plugin-dev@claude-plugins-official\", \"tier\": \"optional\", \"enabled\": false, \"groups\": [\"claude-extending\"], \"why\": \"building Claude Code plugins, hooks and agents\" },",
     "    { \"id\": \"mcp-apps@claude-plugins-official\", \"tier\": \"optional\", \"enabled\": false, \"groups\": [\"claude-extending\"], \"why\": \"building MCP apps\" },",

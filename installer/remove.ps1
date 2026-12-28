@@ -24,6 +24,8 @@ $RecyclePathLimit = 259
 $TestTrashVariable = 'AGENTS_UNINSTALL_TRASH_DIR'
 # Tests: the Recycle Bin size limit in MB that stands in for the registry's (not set: unknown, the shell decides).
 $TestRecycleCapacityVariable = 'AGENTS_TEST_RECYCLE_CAPACITY_MB'
+# Old copies of configs the bin did not take: an issue each, but the config was cleaned (Uninstall-ClientSetup).
+$script:OldCopyIssueCount = 0
 # Why a path did not go to the Recycle Bin, by path (Move-ToRecycleBin fills it, Move-PathToBin reads it).
 $script:RecycleRefusal = @{}
 # The backup names install.ps1 writes (<file>.bak-<yyyyMMdd-HHmmss-fff>-<pid>; older runs left out the last part).
@@ -94,7 +96,8 @@ function Get-PathSize([string]$Path) {
     $options = [IO.EnumerationOptions]::new()
     $options.RecurseSubdirectories = $true
     $options.IgnoreInaccessible = $true
-    $options.AttributesToSkip = [IO.FileAttributes]0
+    # a folder link is not followed: the bin takes the link, not what it points at
+    $options.AttributesToSkip = [IO.FileAttributes]::ReparsePoint
     $total = [long]0
     foreach ($file in [IO.DirectoryInfo]::new($Path).EnumerateFiles('*', $options)) { $total += $file.Length }
     return $total
@@ -121,7 +124,7 @@ function Test-ExceedsRecycleBin([string]$Path) {
 # $RecycleRefusal says why a path stayed. In a console the shell's own question (delete for good?) is the last safety net.
 function Move-ToRecycleBin([string[]]$Paths) {
     $existing = @($Paths | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -Unique)
-    if ($existing.Count -eq 0 -or $DryRun) { return @() }
+    if ($existing.Count -eq 0) { return @() }
     foreach ($path in $existing) { if (-not [IO.Path]::IsPathFullyQualified($path)) { throw "not a full path: $path" } }
     # the test trash folder takes any length
     $limit = if ($env:AGENTS_INSTALL_TEST -eq '1') { [int]::MaxValue } else { $RecyclePathLimit }
@@ -129,10 +132,12 @@ function Move-ToRecycleBin([string[]]$Paths) {
     foreach ($path in $tooLong) { $script:RecycleRefusal[$path] = "$path is too long for the Recycle Bin (over $RecyclePathLimit characters): move or delete it by hand" }
     $fitting = @($existing | Where-Object { $_.Length -le $limit })
     $tooBig = @()
-    if (-not (Test-InteractiveConsole)) {
+    # a dry run makes both checks, so it names what would stay, and moves nothing
+    if ($DryRun -or -not (Test-InteractiveConsole)) {
         $tooBig = @($fitting | Where-Object { Test-ExceedsRecycleBin $_ })
         $fitting = @($fitting | Where-Object { $_ -notin $tooBig })
     }
+    if ($DryRun) { return @($tooBig + $tooLong) }
     if ($env:AGENTS_INSTALL_TEST -eq '1') { return @(@(Move-ToTestTrash $fitting) + $tooBig + $tooLong) }
     if ($fitting.Count -gt 0) {
         $operation = [Activator]::CreateInstance($RecycleBinType.GetNestedType('FileOperation'))
@@ -181,11 +186,12 @@ function Move-PathToBin([string[]]$Paths, [string]$Root, [string]$What) {
         $label = if ($Root -and (Test-PathInside $path $Root)) { [IO.Path]::GetRelativePath($Root, $path) } else { $path }
         if ($path -in $left) {
             $reason = if ($script:RecycleRefusal.ContainsKey($path)) { $script:RecycleRefusal[$path] } else { "$path could not go to the Recycle Bin (in use?); close the program using it and run uninstall.ps1 again" }
-            $Issues.Add("$What`: $reason")
+            if ($DryRun) { Write-Output "would stay: $reason" }
+            else { $Issues.Add("$What`: $reason") }
         }
         else { Write-Change 'removed' $label }
         # a path that is gone (a dry run counts as gone) took every file with it; one that stayed is checked file by file
-        $gone = $DryRun -or -not (Test-Path -LiteralPath $path)
+        $gone = ($DryRun -and $path -notin $left) -or -not (Test-Path -LiteralPath $path)
         $removedHere = @($filesOf[$path] | Where-Object { $gone -or -not (Test-Path -LiteralPath $_) })
         foreach ($file in $removedHere) { $RemovedFiles.Add($file) }
         if ($gone -and $folders.Contains($path)) { $RemovedFolders[(Get-FullPath $path)] = $removedHere }
@@ -201,7 +207,9 @@ function Clear-EmptyFolder([string[]]$FilePaths, [string]$Root) {
         while ($current -and (Test-PathInside $current $Root) -and -not ((Get-FullPath $current) -ieq (Get-FullPath $Root))) {
             if (-not (Test-Path -LiteralPath $current)) { $current = Split-Path -Parent $current; continue }
             if (@(Get-ChildItem -LiteralPath $current -Force).Count -gt 0) { break }
-            Remove-Item -LiteralPath $current -Force
+            # a program whose current folder it is (a terminal, an Explorer window) holds an empty folder too
+            try { Remove-Item -LiteralPath $current -Force }
+            catch { Write-Output "kept: $current (the empty folder is in use: $($_.Exception.Message))"; break }
             $current = Split-Path -Parent $current
         }
     }
@@ -213,7 +221,16 @@ function Save-OldCopy([string]$Path) {
     $copy = "$Path.before-uninstall-$Timestamp"
     Copy-Item -LiteralPath $Path -Destination $copy -Force
     $left = @(Move-ToRecycleBin @($copy))
-    if ($left.Count -gt 0) { $Issues.Add("the old copy of $Path could not go to the Recycle Bin; it stays as $copy") }
+    if ($left.Count -eq 0) { return }
+    $script:OldCopyIssueCount++
+    # beside the config it would stay for good: it goes into this run's backup folder
+    $saved = Join-Path $BackupRoot "old-copies\$(Split-Path -Leaf (Split-Path -Parent $Path))\$(Split-Path -Leaf $copy)"
+    try {
+        [void](New-Item -ItemType Directory -Force -Path (Split-Path -Parent $saved))
+        Move-Item -LiteralPath $copy -Destination $saved -Force
+        $Issues.Add("the old copy of $Path could not go to the Recycle Bin; it is in $saved")
+    }
+    catch { $Issues.Add("the old copy of $Path could not go to the Recycle Bin; it stays as $copy") }
 }
 
 # Copies files into this run's backup folder ($BackupRoot\<Label>\<path below $Root>) before they go, so what was
@@ -257,9 +274,31 @@ function Get-InstalledRepoFile([string]$TargetDir) {
     return $result
 }
 
-# True when the client's set-up is on this PC: a repo-files.json in its config dir.
-function Test-ClientSetup($Manifest) {
-    return Test-Path -LiteralPath (Join-Path (Get-ClientConfigDir $Manifest) $OwnManifestName)
+# True when the client's set-up is on this PC: a repo-files.json in its config dir; or, once the config dir is gone, one
+# in another of its folders (Codex's skills), unless a set-up is recorded elsewhere ($IsElsewhere): that one may use them.
+function Test-ClientSetup($Manifest, [bool]$IsElsewhere = $false) {
+    $configDir = Get-ClientConfigDir $Manifest
+    if (Test-Path -LiteralPath (Join-Path $configDir $OwnManifestName)) { return $true }
+    if ($IsElsewhere -or (Test-Path -LiteralPath $configDir)) { return $false }
+    foreach ($root in (Get-ClientRoot $Manifest $configDir)) {
+        if (Test-Path -LiteralPath (Join-Path $root.dir $OwnManifestName)) { return $true }
+    }
+    return $false
+}
+
+# True while the set-up's guards or scripts are still there, so what they need must stay: a record kept for a changed
+# value or another file needs no tool. A record that cannot be read counts as active.
+function Test-ClientSetupActive($Manifest) {
+    foreach ($root in (Get-ClientRoot $Manifest (Get-ClientConfigDir $Manifest))) {
+        $recordPath = Join-Path $root.dir $OwnManifestName
+        if (-not (Test-Path -LiteralPath $recordPath)) { continue }
+        try { $record = Read-JsonFile $recordPath } catch { return $true }
+        if ($record -isnot [System.Collections.IDictionary]) { return $true }
+        foreach ($relativePath in @($record.Keys | Where-Object { $_ -match '^(hooks|scripts)[\\/]' })) {
+            if (Test-Path -LiteralPath (Join-Path $root.dir $relativePath) -PathType Leaf) { return $true }
+        }
+    }
+    return $false
 }
 
 # install.ps1's backups (*.bak-<timestamp>) below a folder.
@@ -320,8 +359,8 @@ function Select-NonRepoDictionary($Live, $Incoming, [string]$Path, [string[]]$Ma
 }
 
 # Named entries the repo defines whole (MCP servers, agents): an entry goes whole, the PC's own keys of it ($PcKeys:
-# tokens, its model, its disabled choice) with it, unless the PC changed one of the repo's keys (then it stays and is
-# reported, or goes with $RemoveChangedValues). Returns the names that went; $Live is changed in place.
+# tokens, its model, its disabled choice) with it, unless the PC changed one of the repo's keys or added another one
+# (then it stays and is reported, or goes with $RemoveChangedValues). Returns the names that went; $Live is changed in place.
 function Clear-RepoEntry($Live, $Incoming, [string]$Path, [string[]]$PcKeys = @()) {
     $removed = [System.Collections.Generic.List[string]]::new()
     if ($Live -isnot [System.Collections.IDictionary] -or $Incoming -isnot [System.Collections.IDictionary]) { return , $removed }
@@ -336,6 +375,8 @@ function Clear-RepoEntry($Live, $Incoming, [string]$Path, [string[]]$PcKeys = @(
                     if ($liveEntry.Contains($key)) { $liveValue = $liveEntry[$key] }
                     if ((ConvertTo-CompactJson $liveValue) -cne (ConvertTo-CompactJson $repoEntry[$key])) { $key }
                 }
+                # a key the PC added to the entry is a change of it too
+                foreach ($key in @($liveEntry.Keys | Where-Object { $_ -notin $PcKeys -and -not $repoEntry.Contains($_) })) { $key }
             }
             elseif ((ConvertTo-CompactJson $liveEntry) -cne (ConvertTo-CompactJson $repoEntry)) { '' })
         if ($changedKeys.Count -gt 0 -and -not $RemoveChangedValues) {
@@ -346,6 +387,73 @@ function Clear-RepoEntry($Live, $Incoming, [string]$Path, [string[]]$PcKeys = @(
         $removed.Add($name)
     }
     return , $removed
+}
+
+# What the installs on this PC wrote into a native config (Save-RepoRecord); $null without a record that can be read,
+# as after an install from before the record: the caller then goes by the checkout's render.
+# What the PC had of it before the first install is left out, so it stays.
+function Get-RepoRecord([string]$Label) {
+    try { $record = Read-JsonFile (Join-Path $ConfigDir $RepoRecordName) }
+    catch { return $null }
+    if ($record -isnot [System.Collections.IDictionary] -or $record[$Label] -isnot [System.Collections.IDictionary]) { return $null }
+    $before = Get-BeforeRecord $Label
+    if ($before) { Clear-OwnValue $record[$Label] $before['kept'] }
+    return $record[$Label]
+}
+
+# What the record says the PC had before the first install; $null when that was not recorded.
+function Get-BeforeRecord([string]$Label) {
+    try { $record = Read-JsonFile (Join-Path $ConfigDir $RepoRecordName) }
+    catch { return $null }
+    if ($record -isnot [System.Collections.IDictionary] -or $record['before'] -isnot [System.Collections.IDictionary]) { return $null }
+    if ($record['before'][$Label] -isnot [System.Collections.IDictionary]) { return $null }
+    return $record['before'][$Label]
+}
+
+# Takes the PC's own values ($Kept, as Get-OwnValue returned them) out of the repo part.
+function Clear-OwnValue($Repo, $Kept) {
+    if ($Repo -isnot [System.Collections.IDictionary] -or $Kept -isnot [System.Collections.IDictionary]) { return }
+    foreach ($key in @($Kept.Keys | Where-Object { $Repo.Contains($_) })) {
+        if ($Kept[$key] -is [System.Collections.IDictionary] -and $Repo[$key] -is [System.Collections.IDictionary]) {
+            Clear-OwnValue $Repo[$key] $Kept[$key]
+            if ($Repo[$key].Count -eq 0) { $Repo.Remove($key) }
+        }
+        elseif ($Kept[$key] -is [System.Collections.IList] -and $Repo[$key] -is [System.Collections.IList]) {
+            $ownItems = @($Kept[$key] | ForEach-Object { ConvertTo-CompactJson $_ })
+            $others = @($Repo[$key] | Where-Object { (ConvertTo-CompactJson $_) -cnotin $ownItems })
+            if ($others.Count -eq 0) { $Repo.Remove($key) } else { $Repo[$key] = $others }
+        }
+        elseif ((ConvertTo-CompactJson $Repo[$key]) -ceq (ConvertTo-CompactJson $Kept[$key])) { $Repo.Remove($key) }
+    }
+}
+
+# List items the first install dropped from the PC's config go back ($Dropped: dotted path -> items).
+function Add-DroppedValue($Document, $Dropped) {
+    if ($Dropped -isnot [System.Collections.IDictionary]) { return }
+    foreach ($path in @($Dropped.Keys)) {
+        $parts = @($path -split '\.')
+        $node = $Document
+        foreach ($part in @($parts | Select-Object -SkipLast 1)) {
+            if ($node[$part] -isnot [System.Collections.IDictionary]) { $node[$part] = [ordered]@{} }
+            $node = $node[$part]
+        }
+        $node[$parts[-1]] = Merge-UniqueList $node[$parts[-1]] $Dropped[$path]
+    }
+}
+
+# A step for what cannot come back: the values the first install replaced, or, without a record of them, where the
+# config as it was before is.
+function Add-BeforeStep([string]$Path, [string]$Label, $Before) {
+    if ($Before) {
+        if ($Before['replaced'] -isnot [System.Collections.IDictionary] -or $Before['replaced'].Count -eq 0) { return }
+        $names = @($Before['replaced'].Keys | ForEach-Object { if ($Before['replaced'][$_]) { "$_ (was `"$($Before['replaced'][$_])`")" } else { $_ } })
+        $ManualSteps.Add("$ClientId`: $Label`: the install replaced these values of yours, and they are not put back: $($names -join ', ')")
+        return
+    }
+    $pattern = '^' + [regex]::Escape((Split-Path -Leaf $Path)) + $BackupNamePattern.TrimStart('^')
+    $oldest = @(Get-ChildItem -LiteralPath (Split-Path -Parent $Path) -File -Force | Where-Object { $_.Name -match $pattern } | Sort-Object Name) | Select-Object -First 1
+    if (-not $oldest) { return }
+    $ManualSteps.Add("$ClientId`: what $Label held before the set-up is not recorded, so an own value equal to the repo's went too; $Label as it was before an install first changed it is in $($oldest.FullName) (with the backups part: in the backup folder)")
 }
 
 # A native JSON config as it is on this PC ($null when it is not plain JSON: reported, left alone).
@@ -403,6 +511,12 @@ function Clear-RepoJson([string]$Path, [string]$Label, $Incoming, [string[]]$Map
     $reduction = Select-NonRepoValue $document $repoCopy '' $MapPaths
     foreach ($changedPath in $reduction.changed) { $ChangedItems.Add("$Label`: $changedPath") }
     $result = if ($reduction.removed) { [ordered]@{} } else { $reduction.value }
+    # Codex's only JSON config is its hook file, of which the repo's part is the adapter's groups
+    if ($ClientId -ne 'codex') {
+        $before = Get-BeforeRecord $Label
+        if ($before) { Add-DroppedValue $result $before['dropped'] }
+        Add-BeforeStep $Path $Label $before
+    }
     Save-ReducedJson -Path $Path -Live $live -Document $result -Label $Label
 }
 
@@ -416,6 +530,58 @@ function Clear-GeneratedFile([string]$RelativePath, [switch]$Backup) {
     }
     Move-PathToBin @($path) $ConfigDir $RelativePath
     Clear-EmptyFolder @($path) $ConfigDir
+}
+
+# --- git settings and the chosen names
+
+# What setup.ps1 writes into git's global config for delta (its $DeltaGitSettings).
+$DeltaGitSettings = [ordered]@{ 'core.pager' = 'delta'; 'interactive.diffFilter' = 'delta --color-only'; 'delta.navigate' = 'true' }
+# Where `gh auth setup-git` puts itself as git's credential helper.
+$GitHelperKeys = @('credential.https://github.com.helper', 'credential.https://gist.github.com.helper', 'credential.helper')
+$GhHelperPattern = 'auth git-credential'
+
+# Git must not go on calling a removed tool. delta's settings go while they still hold setup.ps1's values; of gh, the
+# credential helper entries that call it go.
+function Clear-GitToolSetting([string]$Name) {
+    if ($Name -notin @('delta', 'gh') -or -not (Get-Command git -ErrorAction SilentlyContinue)) { return }
+    $PSNativeCommandUseErrorActionPreference = $false
+    if ($Name -eq 'delta') {
+        foreach ($key in @($DeltaGitSettings.Keys)) {
+            $values = @(git config --global --get-all $key)
+            if ($values.Count -ne 1 -or $values[0] -cne $DeltaGitSettings[$key]) { continue }
+            Invoke-GitSettingRemoval @('--unset', $key) "git config --global $key ($($values[0]))"
+        }
+        return
+    }
+    foreach ($key in $GitHelperKeys) {
+        $values = @(git config --global --get-all $key)
+        if (@($values | Where-Object { $_ -match $GhHelperPattern }).Count -eq 0) { continue }
+        # gh writes an empty entry before its own (it drops the helpers of wider settings): without another helper the
+        # whole key goes, or git would be left with none for that host
+        $otherHelpers = @($values | Where-Object { $_ -and $_ -notmatch $GhHelperPattern })
+        $arguments = if ($otherHelpers.Count -eq 0) { @('--unset-all', $key) } else { @('--unset-all', $key, $GhHelperPattern) }
+        Invoke-GitSettingRemoval $arguments "git config --global $key (gh auth git-credential)"
+    }
+}
+
+function Invoke-GitSettingRemoval([string[]]$Arguments, [string]$Label) {
+    if (-not $DryRun) {
+        git config --global @Arguments
+        if ($LASTEXITCODE -ne 0) { $Issues.Add("$Label could not be removed (git config exit code $LASTEXITCODE)"); return }
+    }
+    Write-Change 'removed' $Label
+}
+
+# The chosen names without the removed items: an item's own name goes, and a chosen group leaves a removed member out
+# (group:-item), so the next install does not bring it back.
+function Get-ChosenWithout($Inventory, [string[]]$ChosenNames, [string[]]$Removed) {
+    return @(foreach ($chosenName in @($ChosenNames | Where-Object { $_ })) {
+            $parts = @($chosenName -split ':-')
+            if ($parts[0] -in $Removed) { continue }
+            $memberNames = @(Get-GroupMember $Inventory $parts[0] | ForEach-Object { Get-PluginName $_['id'] })
+            $leftOut = @(@($parts | Select-Object -Skip 1) + @($Removed | Where-Object { $_ -in $memberNames }) | Select-Object -Unique)
+            (@($parts[0]) + $leftOut) -join ':-'
+        })
 }
 
 # --- health check
@@ -448,6 +614,16 @@ function Test-CommandStart([string]$Command) {
 function Get-PathForm([string]$Path) {
     $forward = $Path.Replace('\', '/')
     return @($forward, $Path.Replace('/', '\'), $Path.Replace('/', '\').Replace('\', '\\'))
+}
+
+# The set-up's hook and script files, when a kept file of it is a script: it loads them, and would fail without them.
+function Get-ScriptSupportFile($States, [string[]]$KeptFiles) {
+    if (@($KeptFiles | Where-Object { $_ -match '\.m?js$' }).Count -eq 0) { return @() }
+    return @(foreach ($state in $States) {
+            foreach ($path in @($state.files.same) + @($state.files.changed)) {
+                if ([IO.Path]::GetRelativePath($state.root.dir, $path) -match '^(hooks[\\/]cc|scripts)[\\/]') { $path }
+            }
+        })
 }
 
 # The files among $Candidates that a native config file of the client still names (a full path in any slash form, or a
@@ -539,18 +715,44 @@ function Clear-ProfileLine([string]$Path, [string]$Marker) {
     if ($env:AGENTS_INSTALL_TEST -eq '1' -and -not (Test-PathInside $Path $HOME)) { Write-Output "test: $Path left alone (outside the scratch home)"; return }
     $text = [IO.File]::ReadAllText($Path)
     $lines = @($text -split '(?<=\n)')
-    $kept = @($lines | Where-Object { -not $_.Contains($Marker) })
+    $setup = Get-SetupProfileLine
+    $kept = @($lines | Where-Object { -not ($_.Contains($Marker) -and (Test-SetupProfileLine $_ $setup)) })
+    foreach ($line in @($kept | Where-Object { $_.Contains($Marker) })) {
+        $ManualSteps.Add("$Path`: the line ``$($line.Trim())`` holds $Marker but is not a line the set-up writes, so it stayed; take it out by hand if it is no longer needed")
+    }
     if ($kept.Count -eq $lines.Count) { return }
     Save-OldCopy $Path
     if (-not $DryRun) { [IO.File]::WriteAllText($Path, ($kept -join ''), [Text.UTF8Encoding]::new($false)) }
     Write-Change 'reduced' "$Path (the $Marker line)"
 }
 
+# The profile lines setup.ps1 writes or wrote, read from its own assignments, and its PATH repair comment.
+function Get-SetupProfileLine {
+    $setupPath = Join-Path $RepoDir 'core\skills\fresh-pc-setup\scripts\setup.ps1'
+    $ast = [Management.Automation.Language.Parser]::ParseFile($setupPath, [ref]$null, [ref]$null)
+    $names = @('$PathRepairMarker', '$PwshProfileLines', '$PwshPathRepairLine', '$BashProfileLines', '$OldProfileLines')
+    foreach ($statement in $ast.EndBlock.Statements) {
+        if ($statement -is [Management.Automation.Language.AssignmentStatementAst] -and $statement.Left.Extent.Text -in $names) { . ([scriptblock]::Create($statement.Extent.Text)) }
+    }
+    return [ordered]@{
+        lines        = @($PwshProfileLines.Values) + @($BashProfileLines.Values) + @($PwshPathRepairLine) + @($OldProfileLines)
+        repairEnding = "# $PathRepairMarker"
+    }
+}
+
+# True for a line that is the set-up's own: unindented and as setup.ps1 writes or wrote it (the PATH repair line: by its
+# comment). Anything else is the owner's: taking a line out of the owner's if block would break the profile.
+function Test-SetupProfileLine([string]$Line, $Setup) {
+    $text = $Line.TrimEnd()
+    return $text -cin $Setup.lines -or ($text.StartsWith('$env:Path') -and $text.EndsWith($Setup.repairEnding))
+}
+
 # setup.ps1's PATH repair line serves the hook lines after it, so it goes with the last of them: when no line holding
 # one of $HookMarkers is left besides the ones of $RemovedMarker (being removed now; a dry run has not removed them).
 function Clear-PathRepairLine([string]$Path, [string]$Marker, [string[]]$HookMarkers, [string]$RemovedMarker) {
     if (-not $Path -or -not (Test-Path -LiteralPath $Path -PathType Leaf)) { return }
-    $keptLines = @([IO.File]::ReadAllText($Path) -split '\n' | Where-Object { -not $_.Contains($RemovedMarker) })
+    $setup = Get-SetupProfileLine
+    $keptLines = @([IO.File]::ReadAllText($Path) -split '\n' | Where-Object { -not ($_.Contains($RemovedMarker) -and (Test-SetupProfileLine $_ $setup)) })
     $hookLines = @($keptLines | Where-Object { $line = $_; @($HookMarkers | Where-Object { $line.Contains($_) }).Count -gt 0 })
     if ($hookLines.Count -gt 0) { return }
     Clear-ProfileLine $Path $Marker
@@ -639,19 +841,27 @@ function Assert-KeepName([string[]]$Names, $AppItems, $Candidates) {
 
 # One list of the client programs and toolkit items on this PC, each marked keep; the answer names the ones to
 # uninstall (numbers or names, comma-separated, or all; empty = keep everything).
-function Read-ItemPick($AppItems, $Candidates) {
+# $OwnedNames: the toolkit items "all" takes (what the set-up installed or chose); $null takes every one.
+function Read-ItemPick($AppItems, $Candidates, $OwnedNames = $null, [string[]]$KeepNames = @(), [string[]]$GivenTools = @()) {
+    # the -Keep names are not offered, and with -Tools its names stand for the toolkit items
+    $AppItems = @($AppItems | Where-Object { $_.name -notin $KeepNames })
+    $listed = @(if ($GivenTools.Count -eq 0) { $Candidates | Where-Object { $_['name'] -notin $KeepNames } })
     $entries = @(@($AppItems | ForEach-Object { [ordered]@{ name = $_.name; text = "$($_.label), $($_.kind)" } }) +
-        @($Candidates | ForEach-Object { [ordered]@{ name = $_['name']; text = "$($_['kind'])$(if ($_['item'].Contains('why')) { ": $($_['item']['why'])" })" } }))
-    if ($entries.Count -eq 0) { return @() }
+        @($listed | ForEach-Object { [ordered]@{ name = $_['name']; text = "$($_['kind'])$(if ($_['item'].Contains('why')) { ": $($_['item']['why'])" })" } }))
+    if ($entries.Count -eq 0) { return $GivenTools }
     $lines = for ($index = 0; $index -lt $entries.Count; $index++) { '{0,3}. [keep] {1} ({2})' -f ($index + 1), $entries[$index].name, $entries[$index].text }
     $known = @($entries | ForEach-Object { $_.name })
     $prompt = "Client programs and toolkit items on this PC, all kept:`n$($lines -join "`n")`nNumbers or names to uninstall, comma-separated, or all (empty = keep everything)"
     for (;;) {
         $tokens = @((Read-Host -Prompt $prompt).Trim() -split '[,\s]+' | Where-Object { $_ })
-        if ($tokens.Count -eq 0) { return @() }
-        if ('all' -in $tokens) { return $known }
+        if ($tokens.Count -eq 0) { return $GivenTools }
+        if ('all' -in $tokens) {
+            $owned = @($known | Where-Object { $null -eq $OwnedNames -or $_ -in $OwnedNames -or $_ -in @($AppItems | ForEach-Object { $_.name }) })
+            $named = @($tokens | Where-Object { $_ -ne 'all' -and $_ -in $known })
+            return @($owned + $named + $GivenTools | Select-Object -Unique)
+        }
         $names = @($tokens | ForEach-Object { if ($_ -match $MenuNumberPattern -and [int]$_ -ge 1 -and [int]$_ -le $entries.Count) { $known[[int]$_ - 1] } else { $_ } })
-        if (@($names | Where-Object { $_ -notin $known }).Count -eq 0) { return @($names | Select-Object -Unique) }
+        if (@($names | Where-Object { $_ -notin $known }).Count -eq 0) { return @($names + $GivenTools | Select-Object -Unique) }
         $prompt = "Numbers go from 1 to $($entries.Count), names as listed; numbers or names, comma-separated, or all (empty = keep everything)"
     }
 }

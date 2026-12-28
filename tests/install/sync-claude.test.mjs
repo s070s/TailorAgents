@@ -425,6 +425,16 @@ test('sync claude: keeps a repo plugin outside the inventory that this PC never 
   assert.deepEqual(readJson(path.join(scratch.repoFiles, 'plugins.json')).plugins.map(entry => entry.id), ['kept@elsewhere', 'tool-a@market']);
 });
 
+test('sync claude: leaves Claude Code\'s built-in plugins out of plugins.json', { skip: noPwsh }, () => {
+  const scratch = newCase();
+  const plugins = [...FAKE_PLUGINS, { id: 'built@builtin', scope: 'user', enabled: true }];
+  fs.writeFileSync(path.join(scratch.layout.bin, 'plugins.txt'), `${JSON.stringify(plugins, null, 2)}\n`);
+  writeLiveSettings(scratch, { enabledPlugins: { 'built@builtin': false } });
+  const result = runSync(scratch);
+  assert.equal(result.status, 0, result.output);
+  assert.deepEqual(readJson(path.join(scratch.repoFiles, 'plugins.json')).plugins.map(entry => entry.id), ['tool-a@market']);
+});
+
 // OAP-AUD4-OWN-15: chosen but never installed here (claude was missing, a marketplace still to add) was not removed here.
 test('sync claude: keeps a chosen repo plugin this PC never had installed, and records the ones it has', { skip: noPwsh }, () => {
   const scratch = newCase();

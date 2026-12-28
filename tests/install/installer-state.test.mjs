@@ -424,3 +424,18 @@ test('Write-Utf8LfFile writes through a hard link instead of replacing it (RR-IN
   assert.equal(fs.readFileSync(config, 'utf8'), 'new\nline');
   assert.deepEqual(fs.readdirSync(layout.home).filter(name => name.includes('.tmp-')), [], 'no temp file is left');
 });
+
+test('a repo-files.json entry that leads outside the config folder is left alone, named and dropped from the record', { skip: noPwsh }, () => {
+  const layout = newHome(scratchRoot, 'record-outside');
+  assert.equal(installClaude(layout).status, 0);
+  const outside = path.join(layout.home, 'outside.txt');
+  fs.writeFileSync(outside, 'mine\n');
+  const recordPath = path.join(layout.claude, 'repo-files.json');
+  writeJson(recordPath, { ...readJson(recordPath), '..\\outside.txt': sha256('mine\n') });
+  const result = installClaude(layout);
+  assert.equal(result.status, 0, result.output);
+  assert.match(result.output, /^- .*repo-files\.json names \.\.\\outside\.txt, which is outside /m);
+  assert.equal(fs.readFileSync(outside, 'utf8'), 'mine\n');
+  assert.deepEqual(backupsOf(layout.home, 'outside.txt'), []);
+  assert.ok(!('..\\outside.txt' in readJson(recordPath)), 'the entry left the record');
+});
