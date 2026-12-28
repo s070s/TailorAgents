@@ -881,6 +881,36 @@ test('a wip memory file blocks the finish, a question tool call does not', async
   }
 });
 
+// D-174: the stop check waits while a subagent of the session still works, and is not used up by that finish
+test('a finish while a child session works gets no follow-up and leaves the check for the later end', async () => {
+  const guards = await newGuards();
+  const pushExecution = async (end, sessionID) => {
+    guards.ctx.events.push({ type: `session.execution.${end}`, data: { sessionID } });
+    await eventsDelivered(guards);
+  };
+  await startTurn(guards, 'waiting-parent', 'build');
+  fs.writeFileSync(path.join(projectDir, 'child-open.txt'), 'work\n');
+  try {
+    await createChildSession(guards, 'working-child', 'waiting-parent');
+    await finishTurn(guards, 'waiting-parent', 'Started the implementer.');
+    assert.deepEqual(guards.ctx.synthetic, [], 'a created child counts as working');
+    await createChildSession(guards, 'grandchild', 'working-child');
+    await pushExecution('succeeded', 'working-child');
+    await finishTurn(guards, 'waiting-parent', 'Still waiting.');
+    assert.deepEqual(guards.ctx.synthetic, [], 'a child of a child too');
+    await pushExecution('failed', 'grandchild');
+    await pushExecution('started', 'working-child');
+    await finishTurn(guards, 'waiting-parent', 'A follow-up went to the child.');
+    assert.deepEqual(guards.ctx.synthetic, [], 'a child that started again');
+    await pushExecution('interrupted', 'working-child');
+    await finishTurn(guards, 'waiting-parent', 'Done.');
+    assert.equal(guards.ctx.synthetic.length, 1);
+    assert.match(guards.ctx.synthetic[0].text, /uncommitted changes/);
+  } finally {
+    fs.rmSync(path.join(projectDir, 'child-open.txt'), { force: true });
+  }
+});
+
 test('subagent sessions, unknown sessions and other events get no stop check', async () => {
   const guards = await newGuards();
   fs.writeFileSync(path.join(projectDir, 'child-work.txt'), 'work\n');

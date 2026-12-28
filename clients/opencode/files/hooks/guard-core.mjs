@@ -683,12 +683,13 @@ export async function createGuards({ configDir, ctx, nodeCommand = null }) {
   // was in when it handed over the work, null until known (see inheritMode). startText: the session-start text, null
   // until gathered; startFailed: one run of it failed; startSource: the source of the next run (compact after a
   // compaction). stopPromptSent: the stop guard sent its follow-up since the last user prompt; followUpText: that
-  // follow-up's text, until it comes back through the prompt hook.
+  // follow-up's text, until it comes back through the prompt hook. working: the session runs (a subagent's: from its
+  // creation or a started turn until the turn ends), so its parent's stop check waits.
   function sessionState(sessionId) {
     if (!sessions.has(sessionId)) {
       sessions.set(sessionId, {
         agent: null, parentID: null, lineage: null, lookedUp: false, inheritedMode: null, startText: null, startFailed: false,
-        startSource: null, transcript: [], stopPromptSent: false, followUpText: null,
+        startSource: null, transcript: [], stopPromptSent: false, followUpText: null, working: false,
       });
     }
     return sessions.get(sessionId);
@@ -1091,14 +1092,30 @@ export async function createGuards({ configDir, ctx, nodeCommand = null }) {
     }
   }
 
+  // True when a session below this one (a subagent, or a subagent of one) still works.
+  function hasWorkingDescendant(sessionId) {
+    for (const state of sessions.values()) {
+      if (!state.working) continue;
+      let parentId = state.parentID;
+      for (let depth = 0; parentId && depth < MAX_PARENT_DEPTH; depth++) {
+        if (parentId === sessionId) return true;
+        parentId = sessions.get(parentId)?.parentID;
+      }
+    }
+    return false;
+  }
+
   // A turn finished (OpenCode reports no success for a turn the user stopped): the Stop guard. A refusal becomes one
   // follow-up message in the same session (its agent stays, so a plan session stays in plan); every later finish until
   // the user's next prompt (the follow-up's answer, a turn a background subagent's result starts) runs with
-  // stop_hook_active, so the check runs once per prompt.
+  // stop_hook_active, so the check runs once per prompt. While a subagent of the session works (its own or one further
+  // down), its files may still be open: the check runs with stop_hook_active too, which leaves only the attribution
+  // check, and does not count as sent.
   async function turnFinished(sessionId) {
     const state = sessions.get(sessionId);
     if (!state || !isUserFacingSession(state)) return;
-    const stopHookActive = state.stopPromptSent;
+    const subagentWorks = hasWorkingDescendant(sessionId);
+    const stopHookActive = state.stopPromptSent || subagentWorks;
     let transcriptPath = null;
     try {
       fs.mkdirSync(TEMP_DIR, { recursive: true });
@@ -1112,7 +1129,7 @@ export async function createGuards({ configDir, ctx, nodeCommand = null }) {
       });
       const refusal = refusalOf(result);
       if (!refusal) return;
-      state.stopPromptSent = true;
+      if (!subagentWorks) state.stopPromptSent = true;
       state.followUpText = refusal;
       await ctx.session.synthetic({ sessionID: sessionId, text: refusal });
     } catch (error) {
@@ -1133,11 +1150,18 @@ export async function createGuards({ configDir, ctx, nodeCommand = null }) {
     const properties = (event && (event.data || event.properties)) || {};
     const sessionId = properties.sessionID;
     if (!sessionId) return;
-    if (TURN_END_EVENT.test(event.type)) dropCallsOf(sessionId);
+    if (TURN_END_EVENT.test(event.type)) {
+      dropCallsOf(sessionId);
+      // failed and interrupted turns end the work too: a failed subagent must not hold the check back for good
+      if (sessions.has(sessionId)) sessions.get(sessionId).working = false;
+    }
     if (event.type === 'session.created' && typeof properties.parentID === 'string' && properties.parentID !== '') {
       const state = sessionState(sessionId);
       state.parentID = properties.parentID;
+      state.working = true;
       inheritMode(state);
+    } else if (event.type === 'session.execution.started') {
+      sessionState(sessionId).working = true;
     } else if (event.type === 'session.agent.selected') {
       noteAgent(sessionState(sessionId), properties.agent);
     } else if (event.type === 'session.text.ended' && typeof properties.text === 'string') {
