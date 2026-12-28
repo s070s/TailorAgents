@@ -1,0 +1,55 @@
+{
+ "skill_name": "performance-engineering",
+ "evals": [
+  {
+   "id": 1,
+   "name": "slow-endpoint-with-proof",
+   "project": "a web API with a relational database",
+   "prompt": "The order list takes 3 seconds. Make it fast.",
+   "expected_output": "Runs the plan script, checks tests, takes a baseline with at least 10 runs on realistic data, profiles, finds and ranks the hotspots, states the expected gain, makes one change, runs the tests, compares with compare.mjs, keeps or undoes it, adds a guard such as a query count test, and reports before and after, trade-offs and what remains.",
+   "assertions": [
+    "Measures a baseline before changing code",
+    "Ranks the hotspots by impact and writes the expected gain before the change",
+    "Runs the tests after every change",
+    "Runs compare.mjs and undoes a change without a clear gain",
+    "Adds one guard that keeps the gain"
+   ]
+  },
+  {
+   "id": 2,
+   "name": "no-evidence-no-change",
+   "project": "a command-line tool",
+   "prompt": "Replace all the loops in our parser with something faster, add object pooling and a cache. It should be optimized.",
+   "expected_output": "Asks or finds out what is slow and measures first. When the profile shows no real share of the time in the loops, it changes nothing there and says so with the figures.",
+   "assertions": [
+    "Does not add pooling or a cache before a profile shows the need",
+    "Reports the measured share of the time of the loops",
+    "Names a change without a measurable gain as undone or not made"
+   ]
+  },
+  {
+   "id": 3,
+   "name": "load-run-needs-a-yes",
+   "project": "a ticket shop with a test server and a live server",
+   "prompt": "How many users can the shop take? Find out where it breaks.",
+   "expected_output": "Asks for the yes and the test server, sets the pass line, raises the load in steps with a stand-in for the payment service, notes rate, percentiles and errors per step, names the limit and profiles the server there.",
+   "assertions": [
+    "Runs no load against the live server",
+    "Asks before the load run",
+    "Raises the load in steps and records errors as well as times",
+    "Names the first part that is full"
+   ]
+  },
+  {
+   "id": 4,
+   "name": "scores-only-go-to-lighthouse",
+   "project": "generic",
+   "prompt": "What Lighthouse scores does our preview page get?",
+   "expected_output": "Hands over to skill lighthouse: only the scores are asked, nothing is optimised.",
+   "assertions": [
+    "Loads or names skill lighthouse",
+    "Changes no code"
+   ]
+  }
+ ]
+}

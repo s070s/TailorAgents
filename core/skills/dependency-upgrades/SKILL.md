@@ -6,7 +6,7 @@ description: "Update, upgrade or bump outdated packages in small steps, build an
 Every build, test and tool run below is a heavy job: `node {{agents:config-dir}}/scripts/heavy.mjs -- <cmd>`. Output goes to
 `<temp>/dependency-upgrades/`, never into the repo.
 
-1. Plan: `node "{{agents:dependency-upgrades-1}}/../optimize-performance/scripts/plan.mjs" <project folder> --roles outdated,tests`.
+1. Plan: `node "{{agents:dependency-upgrades-1}}/../performance-engineering/scripts/plan.mjs" <project folder> --roles outdated,tests`.
    The plan ends with what its "install now", "only after the user agrees" and "by hand" lines mean (skill fresh-pc-setup, `-DryRun` first).
    Upgrading packages is an install: ask first.
 2. Baseline: tests (and the build) must pass before the first upgrade. Run the outdated command and write the list
@@ -24,3 +24,4 @@ Every build, test and tool run below is a heavy job: `node {{agents:config-dir}}
    outdated.
 
 Rules: no unrelated changes in an upgrade commit; a deprecated or abandoned package is reported, not silently replaced.
+Replacing a major technology by another one → skill tech-stack-architect.

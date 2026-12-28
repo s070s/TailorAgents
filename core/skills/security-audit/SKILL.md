@@ -6,7 +6,7 @@ description: "Scan for vulnerable dependencies, leaked secrets, insecure code; f
 Every build, test and tool run below is a heavy job: `node {{agents:config-dir}}/scripts/heavy.mjs -- <cmd>`. Notes go to
 `<temp>/security-audit/`; the scanners write their reports where the plan prints them (`<temp>/perf`). Nothing goes into the repo.
 
-1. Plan: `node "{{agents:security-audit-1}}/../optimize-performance/scripts/plan.mjs" <project folder> --roles security,secrets,sast`.
+1. Plan: `node "{{agents:security-audit-1}}/../performance-engineering/scripts/plan.mjs" <project folder> --roles security,secrets,sast`.
    The plan ends with what its "install now", "only after the user agrees" and "by hand" lines mean (skill fresh-pc-setup, `-DryRun` first; scanners are optional tools).
 2. Read the tech guides the plan prints (Security sections) before changing code.
 3. Tests must pass first (skill code-health step 3). Run every scanner the plan prints and record the finding count per

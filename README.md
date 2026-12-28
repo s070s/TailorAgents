@@ -78,12 +78,15 @@ Full step-by-step guide: [docs/MANUAL.md](docs/MANUAL.md) (install, every option
   - `project-requirements`: numbered requirements with a verification method each.
   - `project-tasks`: one task file per task, `TASKS.md` and the resume point.
   - `project-spec`: a development specification (flows, data, interfaces, errors, edge cases, acceptance) on top of the requirements.
+  - `system-design`: how a new system is built, written before the code: `DESIGN.md` with a capacity estimate, diagrams, and a decision record for every step away from the simple default.
+  - `tech-stack-architect`: the simplest sufficient technologies before a new project or a major new technology: budget and licence limits first, options compared, versions and licences checked at their source, a record per major decision.
   - `project-task-list`: the complete task list from the spec; `tasks.mjs coverage` proves every requirement has a task.
 - Work skills:
   - `orient`: orient in a project before planning (workflow step 1): `wip.md`, the git state and task list from the session start, only the files the task needs, a 5-line summary (OpenCode: also the `/orient` command). It also maps a repo or folder: where everything is, what each part does and where to start for common changes, in the chat or as one document that a second run updates.
   - `tdd`: test-first work (`tests=tdd` loads it, or ask for it): a failing test run before the code, small red-green-refactor steps, tests never bent to the code, both runs recorded as proof.
   - `test-suite`: read a project, feature or specification and write the tests it needs on the fitting level (unit, integration, contract, smoke, end to end, headless, live, user acceptance), each shown to fail once, with a plan that lists what stays untested and why.
-  - `maintainable-code`: refactor or clean up existing code (project conventions kept, behaviour unchanged, tests first) and design new code that stays easy to maintain.
+  - `maintainable-code`: refactor or clean up existing code (project conventions kept, behaviour unchanged, tests first) and design new code that stays easy to maintain. It checks every change before and after against SOLID, DRY, KISS and the other principles, and adds an architecture or pattern only for a need it can name.
+  - `performance-engineering`: find why an app is slow and make it faster with proof: baseline, profile, hotspots ranked by impact, one measured change at a time, load and stress runs, and a guard that keeps each gain.
   - `progress-report`: how far the project is: tasks done of all, working time (total, today, this session) without idle gaps, what this session finished, and what remains with an approximate time and how sure it is; read-only, and a figure nobody measured is called unknown.
   - `task-decompose`: split a task into small self-contained subtasks with exact briefs, repeated until a cheaper model can do each one.
   - `audit`: audit the whole project, named files or the current changes, for the areas you pick from a 14-domain catalog (or `auto`) and the severities you pick (critical, high, medium, low, info); one verified pass for small scopes, auditors with adversarial verifiers for large ones; once, a number of times or until a round finds nothing new, with user and reviewer personas on request; read-only until you approve fixes.
@@ -193,9 +196,9 @@ Skills (`core/skills/<name>/SKILL.md`):
 | Group | Skills |
 |---|---|
 | Start and plan | `orient`, `find-and-search`, `clarify-form`, `task-decompose`, `estimate-deadline`, `workflow` |
-| Project set-up | `project-init`, `project-conventions`, `project-requirements`, `project-spec`, `project-task-list`, `project-tasks`, `project-docs` |
+| Project set-up | `project-init`, `project-conventions`, `project-requirements`, `project-spec`, `system-design`, `tech-stack-architect`, `project-task-list`, `project-tasks`, `project-docs` |
 | Code and quality | `maintainable-code`, `tdd`, `tech-guides`, `code-health`, `debug-protocol`, `test-suite`, `test-coverage`, `playwright-e2e`, `flake-triage`, `dependency-upgrades`, `audit`, `security-audit`, `wired-one-end-hunter`, `finish-checklist` |
-| Speed | `measure`, `optimize-performance`, `lighthouse` |
+| Speed | `measure`, `performance-engineering`, `lighthouse` |
 | Git and release | `git-gh`, `branch-merge`, `git-history-ops`, `gate-and-ci-verdict`, `gated-ship` |
 | Websites | `client-content-guard`, `visual-safe-deploy`, `web-quality-audit` |
 | Long or parallel work | `parallel-helpers`, `worktree-item-pipeline`, `program-ledger`, `progress-report`, `usage-pacing-and-stable-stop`, `session-closeout` |

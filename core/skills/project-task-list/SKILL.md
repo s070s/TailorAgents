@@ -10,7 +10,7 @@ Turns `SPEC.md` and `REQUIREMENTS.md` into the full set of task files in `.agent
 `T` below = `node "{{agents:config-dir-home}}/scripts/tasks.mjs"`.
 
 ## Inputs
-`SPEC.md`, `REQUIREMENTS.md`, `STACK.md`, `CONVENTIONS.md`, `ARCHITECTURE.md` and `config.json` in `.agents/project/`, and the existing `tasks/` (extend, never duplicate). Missing spec or requirements → skill project-spec first.
+`SPEC.md`, `REQUIREMENTS.md`, `DESIGN.md` (when there is one), `STACK.md`, `CONVENTIONS.md`, `ARCHITECTURE.md` and `config.json` in `.agents/project/`, and the existing `tasks/` (extend, never duplicate). Missing spec or requirements → skill project-spec first.
 
 ## Build the list
 1. **Inventory** - list every requirement ID (FR, NFR, BR, EC) and every spec item that needs work: each flow, entity, interface, error path, migration.

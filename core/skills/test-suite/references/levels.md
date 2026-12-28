@@ -20,7 +20,7 @@ Plan a row only when a requirement asks for it. The skill named does the work an
 
 | Kind | Skill |
 |---|---|
-| Load, stress, speed | skill optimize-performance |
+| Load, stress, speed | skill performance-engineering |
 | Accessibility, contrast, headings of a website | skill web-quality-audit |
 | Security: dependencies, secrets, insecure code | skill security-audit |
 | Looks the same before and after a deploy | skill visual-safe-deploy |

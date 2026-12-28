@@ -6,7 +6,7 @@ description: "Run a project's tests, analyzers, linters, type checks; fix all fi
 Every build, test and tool run below is a heavy job: `node {{agents:config-dir}}/scripts/heavy.mjs -- <cmd>`. Output goes to
 `<temp>/code-health/`, never into the repo.
 
-1. Plan: `node "{{agents:code-health-1}}/../optimize-performance/scripts/plan.mjs" <project folder> --roles tests,analyze`.
+1. Plan: `node "{{agents:code-health-1}}/../performance-engineering/scripts/plan.mjs" <project folder> --roles tests,analyze`.
    The plan ends with what its "install now", "only after the user agrees" and "by hand" lines mean (skill fresh-pc-setup, `-DryRun` first). The project's own scripts (package.json, justfile, mise tasks) come before the printed
    commands.
 2. Read the tech guides the plan prints before changing code.

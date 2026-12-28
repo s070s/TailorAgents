@@ -7,7 +7,7 @@ The owner's catalog of 14 domains, with its numbering: name an area as `3.7` (do
 
 `auto` picks domains from the stack and scope: domain 1 for any code, 8 when tests exist, 2 for a game engine project, 3, 4 and 6 for a user interface, 10 when locale files exist. From domains 5, 9, 11, 12, 13 and 14 it picks only the areas whose evidence lists `code`, `config`, `docs and content` or `git history`. It never picks domain 7, nor any other area whose only evidence is `owner data`. Print which domains and areas it left out, and why.
 
-Load runs (1.6, 8.8) need the owner's OK. `plan.mjs <project folder> --roles load` of skill optimize-performance names a tool for .NET, Python, Node and SQL; for another stack without a load tool on the PC the area is "not checked live".
+Load runs (1.6, 8.8) need the owner's OK. `plan.mjs <project folder> --roles load` of skill performance-engineering names a tool for .NET, Python, Node and SQL; for another stack without a load tool on the PC the area is "not checked live".
 
 ## 1. Software Development
 
@@ -17,8 +17,8 @@ Load runs (1.6, 8.8) need the owner's OK. `plan.mjs <project folder> --roles loa
 | 1.2 | Architecture: layers, modules, coupling, design patterns | code | model on the code |
 | 1.3 | Security: authentication, authorization, input validation, secrets, encryption | code | security-audit (scanners), then the model |
 | 1.4 | Dependencies: outdated, vulnerable, or unlicensed packages | code | security-audit (osv-scanner), dependency-upgrades |
-| 1.5 | Performance: speed, memory, CPU, database queries | code, running app | optimize-performance, measure |
-| 1.6 | Scalability: behavior under more users or data | code, running app | optimize-performance (load runs), then the model |
+| 1.5 | Performance: speed, memory, CPU, database queries | code, running app | performance-engineering, measure |
+| 1.6 | Scalability: behavior under more users or data | code, running app | performance-engineering (load runs), then the model |
 | 1.7 | Reliability: error handling, retries, failover, uptime | code | model on the code |
 | 1.8 | Testing: unit, integration, end-to-end, coverage, flaky tests | code | test-coverage, flake-triage, gate-and-ci-verdict |
 | 1.9 | API design: consistency, versioning, documentation, error codes | code | model on the code |
@@ -45,7 +45,7 @@ Load runs (1.6, 8.8) need the owner's OK. `plan.mjs <project folder> --roles loa
 | 2.3 | Level design: layout, pacing, flow, dead ends | running app | headless game tests or the engine test runner, then the model |
 | 2.4 | Controls: input response, mappings, gamepad, touch, keyboard | running app | headless game tests or the engine test runner, then the model |
 | 2.5 | Camera: angles, clipping, motion comfort | running app | headless game tests or the engine test runner, then the model |
-| 2.6 | Performance: frame rate, load times, memory, battery, heat | running app | optimize-performance, measure |
+| 2.6 | Performance: frame rate, load times, memory, battery, heat | running app | performance-engineering, measure |
 | 2.7 | Physics and collision: bugs, clipping, falling through the world | code, running app | headless game tests, then the model |
 | 2.8 | AI behavior: enemies, NPCs, pathfinding | code, running app | headless game tests, then the model |
 | 2.9 | Save and load system: data loss, corruption, cloud sync | code, running app | headless game tests (save, load, corrupt) |
@@ -193,7 +193,7 @@ Load runs (1.6, 8.8) need the owner's OK. `plan.mjs <project folder> --roles loa
 | 8.5 | Release criteria and sign-off | owner data | model on supplied tracker exports and docs |
 | 8.6 | Beta and playtest programs | owner data | model on supplied tracker exports and docs |
 | 8.7 | Device and platform test matrix | config, owner data | model on CI matrix and supplied device list |
-| 8.8 | Load, stress, and soak testing | running app | optimize-performance (load runs; a soak is a longer one) |
+| 8.8 | Load, stress, and soak testing | running app | performance-engineering (load runs; a soak is a longer one) |
 | 8.9 | Security testing (penetration tests) | owner data | model on supplied tracker exports and docs |
 | 8.10 | Localization testing | code | model on locale tests |
 | 8.11 | Escaped defects: bugs found by users instead of testers | owner data | model on supplied tracker exports and docs |
@@ -272,7 +272,7 @@ Load runs (1.6, 8.8) need the owner's OK. `plan.mjs <project folder> --roles loa
 
 | Area | Covers | Evidence | Checked by |
 |---|---|---|---|
-| 14.1 | Energy and resource use (device battery, server load) | running app | measure, optimize-performance |
+| 14.1 | Energy and resource use (device battery, server load) | running app | measure, performance-engineering |
 | 14.2 | Dark patterns: tricks that push users into actions | running app | model on the running app |
 | 14.3 | Addictive design and player wellbeing | running app | model on the running app |
 | 14.4 | Fairness and bias in algorithms | code, owner data | model on the code and supplied outcome data |

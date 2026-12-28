@@ -1,11 +1,19 @@
 ---
 name: maintainable-code
-description: "Refactor, dedupe, split, clean up code; cut tech debt; design lasting code."
+description: "Refactor, dedupe, split, clean up code; cut tech debt; design lasting code (SOLID, KISS)."
 ---
 
 # Maintainable code
 
-Pick the part: changing code that exists (cleanup, refactor, dedupe, split, technical debt) → "Existing code"; writing new code that has to last → "New code", after step 1 of "Existing code" when it goes into an existing repo. Restructuring keeps every observable behaviour, output, error and public interface the same unless the owner asked otherwise. The always-on Code rules apply throughout.
+Every implementation starts with "Before" and ends with "After". Between them pick the part: changing code that exists (cleanup, refactor, dedupe, split, technical debt) → "Existing code"; writing new code that has to last → "New code", after step 1 of "Existing code" when it goes into an existing repo. Restructuring keeps every observable behaviour, output, error and public interface the same unless the owner asked otherwise. The always-on Code rules apply throughout.
+
+Not for choosing the architecture of a new system (skill system-design) or its technologies (skill tech-stack-architect).
+
+## Before
+1. Inspect the architecture on the path you will change: which module owns what, what it depends on, who calls it.
+2. Pick the simplest design that meets the need and that the next developer can read, test and change. Clean Architecture, domain-driven design, CQRS and design patterns are options, never the starting point: each needs a need of this project you can name (a requirement, a second real use, a measured problem).
+3. In doubt whether a principle applies → read its row in `references/principles.md`: when to use it, when not, how to check it.
+4. Explain each significant decision (a new layer, module, dependency direction, pattern or public interface) in one or two sentences: what, why, which simpler option was not enough. No such decision → say nothing. A step that needs a yes (a new dependency, a new test setup, replacing a pattern of the project) is asked now.
 
 ## Existing code
 ### 0. Read before changing
@@ -41,16 +49,24 @@ One mechanical move per step: extract function, extract module, move, rename (ev
 - Report: findings fixed (`path:line` before → after), what was left and why (for example no second use yet), test result.
 
 ## New code
-Check the design before writing and the diff after it.
 1. Easy to maintain, extend and evolve: name the module that owns the feature and fit the existing architecture; a likely next change should touch one place. Public interfaces stay as small as the callers need, and their behaviour is tested.
 2. Little technical debt and complexity: the smallest design that meets the stated need; reuse what the repo, the standard library or an installed dependency already does before adding code or a dependency (ask-first).
 3. Simplicity, modularity, separation of concerns: input and output (UI, files, network, database) apart from the decisions, so the logic is testable without them; one responsibility per module; dependencies point one way.
-4. Scalability, performance, resources: note the stated load and data growth, then choose data structures and algorithms for it; no unbounded memory, query or retry; close what you open. A speed problem or target → skill optimize-performance.
+4. Scalability, performance, resources: note the stated load and data growth, then choose data structures and algorithms for it; no unbounded memory, query or retry; close what you open. A speed problem or target → skill performance-engineering.
 5. No short-term fix with a long-term cost: fix the root cause, not the symptom (no copied block, hard-coded special case or swallowed error). A workaround that cannot be avoided gets a comment with its reason and when to remove it, and a line in the report.
 
 Long term is not speculative: an abstraction still needs a second real use, and a scalability or performance step needs a stated or measured need.
 
+## After
+Check the diff, fix what fails, then run the checks again. How to do each check is in `references/principles.md`.
+1. SOLID, DRY and KISS: only the rows the diff touches.
+2. Unnecessary abstractions and duplicated logic: "Find the problems with tools" above, on the changed files.
+3. Dependency direction: list the imports the diff adds. None points from the decisions to UI, files, network or database, and none closes a cycle.
+4. Build and run the related tests, as the workflow line's `test_*` keys say.
+5. Report the architectural debt that remains: `path:line`, what it costs, the smallest fix. None found → one line that says so.
+
 ## Gotchas
+- Layers, interfaces or a pattern in a small script: the principle was applied without a need. One file with clear functions is finished.
 - A "cleanup" that changes an error message, log line or default is a behaviour change: ask first.
 - A new pattern beside the old one leaves two to maintain.
 - Code that looks dead may be reached by name (reflection, config, routes, scripts): search for the string too.

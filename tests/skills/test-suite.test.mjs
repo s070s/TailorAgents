@@ -89,7 +89,7 @@ test('every level has its section in levels.md, foreign levels name their skill,
   for (const name of ['unit', 'integration', 'contract', 'smoke', 'e2e', 'headless', 'live', 'uat']) assert.match(levels, new RegExp(`^\\| ${name} \\|`, 'm'), name);
   const text = levels + fs.readFileSync(path.join(SKILL_DIR, 'SKILL.md'), 'utf8');
   for (const [, name] of text.matchAll(/\bskill ([a-z]+(?:-[a-z0-9]+)+|tdd|audit)\b/g)) assert.ok(fs.existsSync(path.join(SKILLS_DIR, name, 'SKILL.md')), name);
-  for (const name of ['security-audit', 'web-quality-audit', 'optimize-performance', 'playwright-e2e', 'terminator-desktop', 'flake-triage', 'tdd', 'test-coverage']) {
+  for (const name of ['security-audit', 'web-quality-audit', 'performance-engineering', 'playwright-e2e', 'terminator-desktop', 'flake-triage', 'tdd', 'test-coverage']) {
     assert.ok(text.includes(`skill ${name}`), name);
   }
   assert.ok(readJson(path.join(SKILL_DIR, 'evals', 'evals.json')).evals.length >= 3);

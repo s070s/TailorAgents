@@ -1,4 +1,4 @@
-// Checks skills/optimize-performance: stacks.json names only inventory tools and existing guides, and
+// Checks skills/performance-engineering: stacks.json names only inventory tools and existing guides, and
 // scripts/plan.mjs detects stacks, finds ready tools (PATH, project-local bins, declared dependencies, PowerShell
 // modules) and sorts missing ones into install, ask and by-hand lists. Fixture projects, PATH, PSModulePath and
 // the client's config-dir variable live in a scratch folder, so the real PATH and config dir play no part.
@@ -14,7 +14,7 @@ import { SCRATCH_BASE, ALL_CLIENTS, describeEachClient } from '../support/render
 
 describeEachClient(ALL_CLIENTS, target => {
   const SKILLS_DIR = path.join(target.treeDir, 'skills');
-  const SKILL_DIR = path.join(SKILLS_DIR, 'optimize-performance');
+  const SKILL_DIR = path.join(SKILLS_DIR, 'performance-engineering');
   const PLAN = path.join(SKILL_DIR, 'scripts', 'plan.mjs');
   const RUN_TIMEOUT_MS = 30000;
   const FAKE_PROGRAM = 'fake program\n';
@@ -368,7 +368,7 @@ describeEachClient(ALL_CLIENTS, target => {
     const scratchTemp = path.join(testDir, 'perf-temp');
     fs.mkdirSync(scratchTemp, { recursive: true });
     const env = testEnvironment({ Path: binDir, PATHEXT: '.EXE;.CMD', [target.configDirEnv]: configDir, TEMP: scratchTemp, TMP: scratchTemp });
-    const splitPlan = path.join(splitSkills, 'optimize-performance', 'scripts', 'plan.mjs');
+    const splitPlan = path.join(splitSkills, 'performance-engineering', 'scripts', 'plan.mjs');
     const result = spawnSync(process.execPath, [splitPlan, project('split-project', { 'Api.csproj': '<Project />' })], { encoding: 'utf8', env, timeout: RUN_TIMEOUT_MS });
     assert.equal(result.status, 0, result.stderr);
     assert.match(result.stdout, /install now \(essential or chosen; -DryRun first\): [^\n]*-Only [^\n]*\boha\b/);

@@ -26,7 +26,7 @@ More than one round, an added stop condition, personas, or an audit that `audit_
 
 ## 2. Evidence baseline
 
-Before judging anything, run what is cheap and objective for the chosen areas: the tools in each area's "Checked by" column (test gate per `gate-and-ci-verdict`, `code-health` linters and type checks, `security-audit` scanners, `test-coverage`, `wired-one-end-hunter`, `flake-triage`, `optimize-performance` and `measure`, `web-quality-audit`, `lighthouse`, `licensed-asset-sourcing`). The model judges only what tools cannot. Known hypotheses (owner notes, tickets, old reports) go in as a **seed list**, each to be confirmed, narrowed or rejected with evidence.
+Before judging anything, run what is cheap and objective for the chosen areas: the tools in each area's "Checked by" column (test gate per `gate-and-ci-verdict`, `code-health` linters and type checks, `security-audit` scanners, `test-coverage`, `wired-one-end-hunter`, `flake-triage`, `performance-engineering` and `measure`, `web-quality-audit`, `lighthouse`, `licensed-asset-sourcing`). The model judges only what tools cannot. Known hypotheses (owner notes, tickets, old reports) go in as a **seed list**, each to be confirmed, narrowed or rejected with evidence.
 - Areas whose evidence is `running app`: check them live (`playwright-e2e` for a browser, `terminator-desktop` for a desktop app, the engine's headless tests for a game). With none available, the report marks each "not checked live: <why>".
 - Areas whose evidence is `owner data` (complaints, reviews, analytics, NPS, legal documents, business metrics, process): use only files or exports the owner supplied. Without them, list each as "needs input: <what>" and invent no number.
 

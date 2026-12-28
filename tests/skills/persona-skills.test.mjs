@@ -38,7 +38,7 @@ const KINDS = {
   },
   roles: {
     other: 'persona-users',
-    handsOverTo: ['audit', 'security-audit', 'code-health', 'test-coverage', 'optimize-performance', 'web-quality-audit', 'project-tasks', 'tdd', 'maintainable-code', 'project-requirements', 'project-spec', 'project-docs', 'source-verified-research', 'client-content-guard', 'parallel-helpers', 'owner-report'],
+    handsOverTo: ['audit', 'security-audit', 'code-health', 'test-coverage', 'performance-engineering', 'web-quality-audit', 'project-tasks', 'tdd', 'maintainable-code', 'project-requirements', 'project-spec', 'project-docs', 'source-verified-research', 'client-content-guard', 'parallel-helpers', 'owner-report'],
   },
 };
 
