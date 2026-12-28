@@ -2467,6 +2467,8 @@
   { "tool": "Bash", "command": "npx dotenv -e .env -- npm test", "expect": 2, "reason": "never read secrets from the shell" },
   { "tool": "PowerShell", "command": "npx dotenv -e .env -- npm test", "expect": 2, "reason": "never read secrets from the shell" },
   { "tool": "Bash", "command": "ssh -i .env host uptime", "expect": 2, "reason": "never read secrets from the shell" },
+  { "tool": "Bash", "command": "node --import \"data:text/javascript,console.log(process.env)\" --env-file=.env app.js", "expect": 2, "reason": "never read secrets from the shell" },
+  { "tool": "Bash", "command": "NODE_OPTIONS=--trace-env node --env-file=.env app.js", "expect": 2, "reason": "never read secrets from the shell" },
   { "tool": "PowerShell", "command": "ssh -i .env host uptime", "expect": 2, "reason": "never read secrets from the shell" },
   { "tool": "PowerShell", "command": "[IO.File]::WriteAllText( 'core/x.txt', 'x')", "expect": 2, "reason": "shell writes to core/x.txt" },
   { "tool": "PowerShell", "command": "[void][IO.File]::WriteAllText('core/x.txt','x')", "expect": 2, "reason": "shell writes to core/x.txt" },

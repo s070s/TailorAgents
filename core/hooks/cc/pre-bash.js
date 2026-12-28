@@ -608,6 +608,8 @@ const DEFAULT_IFS = ' \t\n';
 const ENV_FILE_RUNNERS = new Set(['node', 'bun', 'tsx']);
 const SCRIPT_ENV_FILE_FLAG = /^--env-file(?:-if-exists)?(?:=(.*))?$/s;
 const SCRIPT_CODE_FLAG = /^(-[A-Za-z]*[ceip]|--eval|--print|--interactive)(=|$)/;
+// code that runs beside the script file: the runner's options from a variable, or a data: module
+const CODE_BESIDE_SCRIPT = /\b(NODE_OPTIONS|BUN_OPTIONS)\b|data:[a-z]+\//i;
 const SCRIPT_FILE = /\.(?:[cm]?[jt]sx?|py|rb|pl|php)$/i;
 const ENV_FILE_NAME = /(^|[\\/])[\w.-]*\.env(\.[\w-]+)*$/i;
 const DOCKER_GLOBAL_VALUE_FLAGS = ['-H', '--host', '-c', '--context', '-l', '--log-level', '--config'];
@@ -5173,7 +5175,7 @@ function isWrittenValue(value, context) {
 // The words of args that name a secret file the command only uses; empty when the workflow setting refuses it.
 function secretUseIndexes(name, args, context) {
   let found = [];
-  if (ENV_FILE_RUNNERS.has(name)) found = scriptEnvFileUses(name, args);
+  if (ENV_FILE_RUNNERS.has(name) && !CODE_BESIDE_SCRIPT.test(context.raw)) found = scriptEnvFileUses(name, args);
   else if (name === 'docker') found = dockerEnvFileUses(args);
   else if (name === 'ssh') found = sshKeyUses(args);
   const secrets = found.filter(([, value]) => isSecretUseValue(name, value) && isWrittenValue(value, context)
