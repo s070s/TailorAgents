@@ -65,8 +65,26 @@ test('sync codex keeps the PC\'s own keys and secrets out, turns paths into toke
   assert.match(exported, /writable_roots = \["<TEMP>"\]/);
   assert.ok(!exported.includes(configDir));
   assert.deepEqual(readJson(path.join(scratch.repoFiles, 'codex.meta.json')).secretConfigKeys,
-    ['mcp_servers.playwright.bearer', 'mcp_servers.playwright.env', 'mcp_servers.playwright.http_headers']);
+    ['mcp_servers.playwright.bearer', 'mcp_servers.playwright.env.API_TOKEN', 'mcp_servers.playwright.http_headers.X_SVC']);
   assert.match(result.output, /config\.toml exported \(3 secret value\(s\) left out\)/);
+});
+
+test('sync codex, then install: a secret in the repo\'s shell variables stays on the PC, which gets no step for it, and the repo keeps the shared ones (R4-INCODEX-02)', { skip: noPwsh }, () => {
+  const scratch = newCase();
+  const configPath = path.join(scratch.codex, 'config.toml');
+  fs.writeFileSync(configPath, fs.readFileSync(configPath, 'utf8').replace('set = { CI = "true",', 'set = { MY_API_TOKEN = "opaque", CI = "true",'));
+  const result = runSync(scratch);
+  assert.equal(result.status, 0, result.output);
+  assert.equal(fs.readFileSync(path.join(scratch.repoFiles, 'config.toml'), 'utf8'), fs.readFileSync(TEMPLATE_PATH, 'utf8').replace(/\r\n/g, '\n'));
+  const tree = path.join(scratch.layout.home, 'tree');
+  const render = spawnSync(process.execPath, [path.join(REPO_DIR, 'tools', 'render.mjs'), 'codex', tree, '--config-dir', scratch.codex], { encoding: 'utf8', timeout: SCRIPT_TIMEOUT_MS });
+  assert.equal(render.status, 0, render.stderr);
+  for (const name of ['config.toml', 'codex.meta.json']) fs.copyFileSync(path.join(scratch.repoFiles, name), path.join(tree, name));
+  const install = runInstall(scratch.layout, ['-Clients', 'codex', '-Set', 'Essentials', '-TreeDir', tree]);
+  assert.equal(install.status, 0, install.output);
+  assert.match(fs.readFileSync(configPath, 'utf8'), /set = \{.*CI = "true".*\}/);
+  assert.match(fs.readFileSync(configPath, 'utf8'), /MY_API_TOKEN = "opaque"/);
+  assert.doesNotMatch(install.output, /set "shell_environment_policy\.set\.MY_API_TOKEN"/);
 });
 
 test('sync codex leaves the PC\'s comments in the managed block out of the repo', { skip: noPwsh }, () => {

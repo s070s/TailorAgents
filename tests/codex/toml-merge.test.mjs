@@ -166,11 +166,11 @@ test('no note and no parse error holds a value of the PC: a token in a reset val
   const template = `${BLOCK}[shell_environment_policy]\nset = { CI = "true" }\n`;
   const installed = mergeManagedBlock('model = "x"\n', template).text;
   const edited = installed
-    .replace('set = { CI = "true" }', `set = { CI = "true", GITHUB_TOKEN = "${token}" }`)
+    .replace('set = { CI = "true" }', `set = { CI = "${token}" }`)
     .replace('"@playwright/mcp@0.0.84"]', `"@playwright/mcp@0.0.84", "--token=${token}"]`);
   assert.deepEqual(mergeManagedBlock(edited, template).notes, [
     'config.toml: mcp_servers.playwright.args reset to the repo value',
-    'config.toml: shell_environment_policy.set reset to the repo value',
+    'config.toml: shell_environment_policy.set.CI reset to the repo value',
   ]);
   const refused = mergeManagedBlock(`model = "x"\napi_key = ${token}\n`, template);
   assert.equal(refused.state, 'refused');
@@ -248,6 +248,127 @@ test('a block table whose key is already a sub-table of the PC ([x.set] against 
   assert.equal(data.agents.searcher.description, 's');
 });
 
+const TOOL_TABLE = '[mcp_servers.playwright.tools.browser_click]\napproval_mode = "approve"\n';
+
+test('a repo server that leaves takes its sub-tables with it, inside and below the block, so Codex can read the file (R4-TLTOML-01)', () => {
+  const installed = mergeManagedBlock('model = "x"\n', BLOCK).text;
+  const inside = installed.replace(END_MARKER, `${TOOL_TABLE}${END_MARKER}`);
+  const below = `${installed}\n${TOOL_TABLE}\n# my project\n[projects.p]\ntrust_level = "trusted"\n`;
+  for (const live of [inside, below]) {
+    for (const result of [removeManagedBlock(live, { blockTemplate: BLOCK }), mergeManagedBlock(live, BLOCK, { omit: [['mcp_servers', 'playwright']] })]) {
+      assert.notEqual(result.state, 'refused', result.notes.join('\n'));
+      assert.equal(plain(parseToml(result.text).data).mcp_servers, undefined, result.text);
+      assert.ok(result.notes.includes('[mcp_servers.playwright.tools.browser_click] went with the repo\'s [mcp_servers.playwright]'), result.notes.join('\n'));
+    }
+  }
+  assert.ok(removeManagedBlock(below).text.includes('# my project\n[projects.p]\ntrust_level = "trusted"\n'), 'the comment of the next table stays');
+  // while the server stays, its sub-table stays too
+  assert.equal(plain(parseToml(mergeManagedBlock(inside, BLOCK).text).data).mcp_servers.playwright.tools.browser_click.approval_mode, 'approve');
+  assert.equal(plain(parseToml(removeManagedBlock(below, { keepRoots: ['mcp_servers'] }).text).data).mcp_servers.playwright.tools.browser_click.approval_mode, 'approve');
+});
+
+test('a repo server whose env is a table of the PC keeps its command and leaves only its own env out (R4-TLTOML-01)', () => {
+  const template = '[mcp_servers.rea]\ncommand = "npx"\nenv = { NOTIFY = "0" }\nenabled = false\n';
+  const result = mergeManagedBlock('model = "x"\n\n[mcp_servers.rea.env]\nMINE = "1"\n', template);
+  assert.deepEqual(plain(parseToml(result.text).data).mcp_servers.rea, { command: 'npx', enabled: false, env: { MINE: '1' } });
+  assert.deepEqual(result.kept, []);
+  assert.match(result.notes.join('\n'), /your own table \[mcp_servers\.rea\.env\] stays, so the repo's env is left out/);
+  assert.equal(mergeManagedBlock(result.text, template).state, 'unchanged');
+});
+
+test('a block whose end marker Codex removed with the table below it is repaired; the PC\'s comments and tables stay (R4-TLTOML-04)', () => {
+  const rest = '\n# my project\n[projects.p]\ntrust_level = "trusted"\n';
+  const own = `model = "x"\n\n[mcp_servers.mine]\ncommand = "y"\n${rest}`;
+  const merged = mergeManagedBlock(own, BLOCK).text;
+  const broken = merged.replace(`${END_MARKER}\n[mcp_servers.mine]\ncommand = "y"\n`, '');
+  assert.ok(!broken.includes(END_MARKER));
+  const repaired = mergeManagedBlock(broken, BLOCK);
+  assert.equal(repaired.state, 'merged', repaired.notes.join('\n'));
+  assert.ok(repaired.text.endsWith(`${END_MARKER}\n${rest}`), repaired.text);
+  assert.equal(repaired.text.split(START_MARKER).length, 2, 'one block');
+  assert.match(repaired.notes.join('\n'), /"# <<< tailor-agents" line was missing/);
+  assert.equal(mergeManagedBlock(repaired.text, BLOCK).state, 'unchanged');
+  for (const text of [broken, repaired.text]) {
+    const removed = removeManagedBlock(text, { blockTemplate: BLOCK });
+    assert.equal(removed.state, 'removed', removed.notes.join('\n'));
+    assert.deepEqual(plain(parseToml(removed.text).data), { model: 'x', projects: { p: { trust_level: 'trusted' } } });
+    assert.ok(removed.text.includes('# my project\n[projects.p]'));
+  }
+  // what cannot be repaired names the missing line
+  assert.match(mergeManagedBlock(merged.replace(/^# >>> .*\n/m, ''), BLOCK).notes[0], /the line "# >>> tailor-agents" is missing, add it right above the "# owned:" line/);
+});
+
+test('a repo table that leaves the block leaves the PC\'s own keys below it, or names those that go with a server (R4-TLTOML-05)', () => {
+  const template = `${BLOCK}[sandbox_workspace_write]\nwritable_roots = ["C:/t"]\n`;
+  const edited = mergeManagedBlock('model = "x"\n', template).text
+    .replace('\nwritable_roots', '\nnetwork_access = true\nwritable_roots')
+    .replace('enabled = false', 'enabled = false\nstartup_timeout_sec = 60\nenv = { MINE = "1" }');
+  const retired = mergeManagedBlock(edited, BLOCK);
+  assert.deepEqual(plain(parseToml(retired.text).data).sandbox_workspace_write, { network_access: true });
+  assert.ok(retired.text.indexOf('[sandbox_workspace_write]') > retired.text.indexOf(END_MARKER));
+  assert.match(retired.notes.join('\n'), /your own key\(s\) of \[sandbox_workspace_write\] stayed/);
+  assert.equal(mergeManagedBlock(retired.text, BLOCK).state, 'unchanged');
+  const omitted = mergeManagedBlock(edited, template, { omit: [['mcp_servers', 'playwright']] });
+  assert.equal(plain(parseToml(omitted.text).data).mcp_servers, undefined);
+  assert.ok(omitted.notes.includes('config.toml: your own key(s) startup_timeout_sec, env of [mcp_servers.playwright] went with the repo\'s table'), omitted.notes.join('\n'));
+
+  // the repo table leaves because a table of the PC is in the way: the PC's keys in it stay under their header
+  const policy = '[shell_environment_policy]\ninherit = "all"\n';
+  const conflicting = `${mergeManagedBlock('model = "x"\n', policy).text.replace('inherit = "all"', 'inherit = "all"\nexclude = ["A"]')}\n[shell_environment_policy.set]\nFOO = "1"\n`;
+  const kept = mergeManagedBlock(conflicting, `${policy}set = { CI = "true" }\n`);
+  assert.deepEqual(kept.kept, ['shell_environment_policy'], kept.notes.join('\n'));
+  assert.deepEqual(plain(parseToml(kept.text).data).shell_environment_policy, { exclude: ['A'], set: { FOO: '1' } });
+});
+
+test('the PC\'s own keys inside a repo inline table stay, the repo\'s keys there follow the repo (R4-TLTOML-06)', () => {
+  const policy = set => `[shell_environment_policy]\nset = ${set}\n`;
+  const installed = mergeManagedBlock('model = "x"\n', policy('{ CI = "true", OLD = "1" }')).text;
+  const edited = installed.replace('{ CI = "true", OLD = "1" }', '{ CI = "no", OLD = "1", JAVA_HOME = \'D:\\j\', "a.b" = 1.0 }');
+  const set = result => plain(parseToml(result.text).data).shell_environment_policy.set;
+  const result = mergeManagedBlock(edited, policy('{ CI = "true", NEW = "2" }'));
+  assert.deepEqual(set(result), { CI: 'true', NEW: '2', JAVA_HOME: 'D:\\j', 'a.b': 1 });
+  assert.ok(result.text.includes('"a.b" = 1.0'), 'a whole float stays a float');
+  assert.deepEqual(result.notes, [
+    'config.toml: shell_environment_policy.set.CI reset to the repo value',
+    'config.toml: shell_environment_policy.set.OLD removed (no longer in the repo)',
+  ]);
+  const again = mergeManagedBlock(result.text, policy('{ CI = "true", NEW = "2" }'));
+  assert.deepEqual([again.state, again.notes], ['unchanged', []]);
+  // the repo drops the whole key, or the set-up goes: the PC's part stays
+  assert.deepEqual(set(mergeManagedBlock(result.text, '[shell_environment_policy]\ninherit = "all"\n')), { JAVA_HOME: 'D:\\j', 'a.b': 1 });
+  assert.deepEqual(plain(parseToml(removeManagedBlock(result.text, { blockTemplate: policy('{ CI = "true", NEW = "2" }') }).text).data),
+    { model: 'x', shell_environment_policy: { set: { JAVA_HOME: 'D:\\j', 'a.b': 1 } } });
+  // an older block names only the whole key: a key the template lacks counts as the PC's
+  const older = edited.replace(/^# repo-keys: .*$/m, '# repo-keys: {"[\\"shell_environment_policy\\"]":["[\\"set\\"]"]}');
+  assert.deepEqual(set(mergeManagedBlock(older, policy('{ CI = "true" }'))), { CI: 'true', OLD: '1', JAVA_HOME: 'D:\\j', 'a.b': 1 });
+});
+
+test('a key right after the end marker is named with its table and both places it can go; remove keeps its meaning (R4-TLTOML-07)', () => {
+  const template = `${BLOCK}[sandbox_workspace_write]\nwritable_roots = ["C:/t"]\n`;
+  const installed = mergeManagedBlock('model = "x"\n', template).text;
+  const live = `${installed}network_access = true\n\n[projects.p]\ntrust_level = "trusted"\n`;
+  const refused = mergeManagedBlock(live, template);
+  assert.equal(refused.state, 'refused');
+  assert.equal(refused.text, live);
+  assert.match(refused.notes[0], /network_access right after the "# <<< tailor-agents" line belong to \[sandbox_workspace_write\] there: move them above the "# >>> tailor-agents" line .* or above the "# <<< tailor-agents" line/);
+  const removed = removeManagedBlock(live, { blockTemplate: template });
+  assert.deepEqual(plain(parseToml(removed.text).data), { model: 'x', projects: { p: { trust_level: 'trusted' } }, sandbox_workspace_write: { network_access: true } });
+  assert.match(removed.notes.join('\n'), /your own key\(s\) of \[sandbox_workspace_write\] stayed/);
+});
+
+test('a secret in a repo inline table stays on the PC and the repo file keeps the shared keys (R4-INCODEX-02)', () => {
+  const template = '[mcp_servers.rea]\ncommand = "npx"\nargs = ["mcp"]\nenv = { NO_UPDATE_NOTIFIER = "1" }\n';
+  const token = 'f0'.repeat(16);
+  const live = mergeManagedBlock('model = "x"\n', template).text
+    .replace('NO_UPDATE_NOTIFIER = "1"', `NO_UPDATE_NOTIFIER = "1", REA_API_KEY = "${token}"`)
+    .replace('args = ["mcp"]', `args = ["mcp", "--token=${token}"]`);
+  const exported = exportManagedBlock(live, template, { paths: [], secrets: REAL_SECRETS });
+  assert.equal(exported.text, template);
+  assert.deepEqual(exported.secretPaths.sort(), ['mcp_servers.rea.args', 'mcp_servers.rea.env.REA_API_KEY']);
+  const again = mergeManagedBlock(live, exported.text);
+  assert.deepEqual(plain(parseToml(again.text).data).mcp_servers.rea.env, { NO_UPDATE_NOTIFIER: '1', REA_API_KEY: token });
+});
+
 test('a BOM and CRLF line endings are kept', () => {
   const live = '\uFEFFmodel = "gpt-5"\r\n\r\n[profiles.fast]\r\nmodel = "y"\r\n';
   const result = mergeManagedBlock(live, BLOCK.replace(/\n/g, '\r\n'));
@@ -298,7 +419,7 @@ test('exportManagedBlock returns the template with the live block tables, secret
   const spec = { paths: [['C:\\Users\\me\\.codex', '<CFG>']], secrets: { namePattern: { source: 'key|token|secret|password', flags: 'i' }, valuePatterns: ['sk-[A-Za-z0-9]{20,}'] } };
   const result = exportManagedBlock(live, template, spec);
   assert.equal(result.text, '# repo template\n[agents.searcher]\ndescription = "new"\nconfig_file = "<CFG>/agents/searcher.toml"\n\n[mcp_servers.playwright]\ncommand = "npx"\n');
-  assert.deepEqual(result.secretPaths.sort(), ['mcp_servers.playwright.api_key', 'mcp_servers.playwright.env']);
+  assert.deepEqual(result.secretPaths.sort(), ['mcp_servers.playwright.api_key', 'mcp_servers.playwright.env.TOKEN']);
   assert.equal(exportManagedBlock('model = "x"\n', template, spec).text, null);
 });
 
@@ -319,7 +440,7 @@ test('exportManagedBlock leaves out a long random word in an inline table or an 
   const live = mergeManagedBlock('', liveBlock).text;
   const spec = { paths: [], secrets: { namePattern: 'x^', valuePatterns: [], longWordPattern: '^(?=[^0-9]*[0-9])(?=[^A-Za-z]*[A-Za-z])[A-Za-z0-9+/=_-]{32,}$' } };
   const result = exportManagedBlock(live, template, spec);
-  assert.deepEqual(result.secretPaths.sort(), ['mcp_servers.dotted.env.OTHER', 'mcp_servers.dotted.http_headers.X', 'mcp_servers.svc.env.OTHER', 'mcp_servers.svc.http_headers']);
+  assert.deepEqual(result.secretPaths.sort(), ['mcp_servers.dotted.env.OTHER', 'mcp_servers.dotted.http_headers.X', 'mcp_servers.svc.env.OTHER', 'mcp_servers.svc.http_headers.MY_SVC']);
   assert.ok(result.text.includes(`env_http_headers.X = "${token}"`), 'env_http_headers names variables, it holds no values');
   assert.ok(result.text.includes(`args = ["${token}"]`), 'an argument list is no name -> value map');
   assert.ok(result.text.includes('PLAIN = "C:/tools/bin"'));
@@ -338,7 +459,7 @@ test('exportManagedBlock with sync.ps1\'s patterns keeps keys that name variable
   }
   const pasted = mergeManagedBlock('', `[mcp_servers.svc]\nbearer_token_env_var = "${`gh${'p_'}${'a'.repeat(36)}`}"\nenv = { API_TOKEN = "x" }\n`).text;
   assert.deepEqual(exportManagedBlock(pasted, template, { paths: [], secrets: REAL_SECRETS }).secretPaths.sort(),
-    ['mcp_servers.svc.bearer_token_env_var', 'mcp_servers.svc.env'], 'a token pasted into a variable-name key is still caught by its value');
+    ['mcp_servers.svc.bearer_token_env_var', 'mcp_servers.svc.env.API_TOKEN'], 'a token pasted into a variable-name key is still caught by its value');
 });
 
 test('exportManagedBlock leaves out an argument list that passes a secret after a flag or as name=value', () => {
@@ -396,7 +517,7 @@ test('exportManagedBlock leaves out a webhook address, whose path is the secret,
   const plainLines = ['url = "https://hooks.slack.com/services/{env:SLACK_PATH}"', 'args = ["https://discord.com/api/v10/channels/1", "https://hooks.slack.com", "https://api.telegram.org/bots"]'];
   const liveBlock = `${leaking}[mcp_servers.named]\nenv = { SLACK_WEBHOOK_URL = "https://example.com/x" }\n\n[mcp_servers.plain]\n${plainLines.join('\n')}\n`;
   const result = exportManagedBlock(mergeManagedBlock('', liveBlock).text, template, { paths: [], secrets: REAL_SECRETS });
-  assert.deepEqual(result.secretPaths.sort(), [...Object.keys(webhooks).map(name => `mcp_servers.${name}.args`), 'mcp_servers.named.env'].sort());
+  assert.deepEqual(result.secretPaths.sort(), [...Object.keys(webhooks).map(name => `mcp_servers.${name}.args`), 'mcp_servers.named.env.SLACK_WEBHOOK_URL'].sort());
   for (const address of Object.values(webhooks)) assert.ok(!result.text.includes(address), 'a webhook address reached the repo');
   for (const line of plainLines) assert.ok(result.text.includes(line), line);
 });

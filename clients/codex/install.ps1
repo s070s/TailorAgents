@@ -651,7 +651,8 @@ function Add-MissingCodexSecretStep {
     $configText = if (Test-Path -LiteralPath $configPath) { [IO.File]::ReadAllText($configPath) } else { '' }
     foreach ($dottedPath in @($meta['secretConfigKeys'] | Where-Object { $_ })) {
         $name = @($dottedPath -split '\.')[-1]
-        if ($configText -match "(?m)^\s*$([regex]::Escape($name))\s*=") { continue }
+        # at the start of a line, or inside an inline table (env = { NAME = "..." })
+        if ($configText -match "(?m)^(\s*|[^#\r\n]*[{,.]\s*)`"?$([regex]::Escape($name))`"?\s*=") { continue }
         $ManualSteps.Add("set `"$dottedPath`" in config.toml on this PC (best as a user environment variable that bearer_token_env_var or env_http_headers names); sync.ps1 keeps secret values out of the repo")
     }
 }

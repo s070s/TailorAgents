@@ -150,9 +150,9 @@ test('install codex names a reset config.toml value and its backup, never the va
   const layout = newCodexHome('reset');
   assert.equal(installCodex(layout).status, 0);
   const configPath = path.join(layout.codex, 'config.toml');
-  fs.writeFileSync(configPath, readText(configPath).replace('set = { CI = "true",', 'set = { MY_TOKEN = "not-to-be-printed", CI = "true",'));
+  fs.writeFileSync(configPath, readText(configPath).replace('set = { CI = "true",', 'set = { CI = "not-to-be-printed",'));
   const dryRun = installCodex(layout, ['-DryRun']);
-  assert.match(dryRun.output, /note: config\.toml: shell_environment_policy\.set reset to the repo value/);
+  assert.match(dryRun.output, /note: config\.toml: shell_environment_policy\.set\.CI reset to the repo value/);
   assert.doesNotMatch(dryRun.output, /the values before the reset are in/);
   const result = installCodex(layout);
   assert.equal(result.status, 0, result.output);
