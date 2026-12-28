@@ -555,6 +555,19 @@ test('sync claude: writes settings.json in the repo\'s key order at every depth,
   assert.deepEqual(Object.entries(changed.env), [['CI', 'false'], ['PAGER', 'cat'], ['NEW', '1']]);
 });
 
+// A PC that chose guard_failure=go-on has no onFailure in its hooks; the repo copy keeps "block" for the others.
+test('sync claude: keeps onFailure block on the set-up\'s own PreToolUse hooks', { skip: noPwsh }, () => {
+  const scratch = newCase();
+  const own = { type: 'command', command: `node "${scratch.layout.claude.replace(/\\/g, '/')}/hooks/cc/pre-bash.js"`, timeout: 10 };
+  const foreign = { type: 'command', command: 'node "my-hook.js"' };
+  writeLiveSettings(scratch, { hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [own, foreign] }] } });
+  const result = runSync(scratch);
+  assert.equal(result.status, 0, result.output);
+  const [ownCopy, foreignCopy] = readJson(path.join(scratch.repoFiles, 'settings.json')).hooks.PreToolUse[0].hooks;
+  assert.equal(ownCopy.onFailure, 'block');
+  assert.equal(foreignCopy.onFailure, undefined, 'the PC\'s own hook stays as it is');
+});
+
 test('sync claude: lists the plugins in plugins.json by id, installed or kept from the repo copy', { skip: noPwsh }, () => {
   const scratch = newCase();
   const kept = { id: 'aaa@market', scope: 'user', enabled: true };

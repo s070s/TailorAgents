@@ -113,7 +113,8 @@
           {
             "type": "command",
             "command": "node \"<CFG>/hooks/cc/pre-bash.js\"",
-            "timeout": 10
+            "timeout": 10,
+            "onFailure": "block"
           }
         ]
       },
@@ -123,7 +124,8 @@
           {
             "type": "command",
             "command": "node \"<CFG>/hooks/cc/pre-edit-write.js\"",
-            "timeout": 10
+            "timeout": 10,
+            "onFailure": "block"
           }
         ]
       },
@@ -133,7 +135,8 @@
           {
             "type": "command",
             "command": "node \"<CFG>/hooks/cc/pre-read.js\"",
-            "timeout": 10
+            "timeout": 10,
+            "onFailure": "block"
           }
         ]
       },
@@ -143,7 +146,8 @@
           {
             "type": "command",
             "command": "node \"<CFG>/hooks/cc/pre-read.js\"",
-            "timeout": 10
+            "timeout": 10,
+            "onFailure": "block"
           }
         ]
       }

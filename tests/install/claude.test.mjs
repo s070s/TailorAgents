@@ -246,6 +246,25 @@ test('install claude writes the PC values into settings.json env and only the ch
   assert.ok(!essentialOnly.includes('superpowers@claude-plugins-official'), 'an optional plugin nobody chose stays out');
 });
 
+// The user's guard_failure choice (the workflow skill) is kept: the install writes it into the PreToolUse hooks.
+test('install claude writes onFailure by the guard_failure choice of workflow.json and keeps that choice', { skip: noPwsh }, () => {
+  const layout = newHome(scratchRoot, 'guard-failure');
+  const workflowPath = path.join(layout.claude, 'workflow.json');
+  const onFailureValues = () => {
+    const result = installClaude(layout);
+    assert.equal(result.status, 0, result.output);
+    const hooks = readJson(path.join(layout.claude, 'settings.json')).hooks.PreToolUse.flatMap(entry => entry.hooks);
+    assert.ok(hooks.length >= 4, 'the four guards are installed');
+    return [...new Set(hooks.map(hook => hook.onFailure ?? 'absent'))];
+  };
+  assert.deepEqual(onFailureValues(), ['block'], 'without a choice');
+  writeJson(workflowPath, { guard_failure: 'go-on' });
+  assert.deepEqual(onFailureValues(), ['absent'], 'go-on');
+  assert.deepEqual(readJson(workflowPath), { guard_failure: 'go-on' }, 'the choice stays');
+  writeJson(workflowPath, { guard_failure: 'refuse' });
+  assert.deepEqual(onFailureValues(), ['block'], 'refuse again');
+});
+
 function sortedEntries(directory) {
   return fs.existsSync(directory) ? fs.readdirSync(directory).sort() : [];
 }

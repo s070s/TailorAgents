@@ -301,12 +301,27 @@ function Add-PcSetting($Settings) {
     }
 }
 
+# The workflow setting guard_failure (the user file only): go-on takes onFailure out of the repo's PreToolUse hooks, so a
+# guard that cannot run lets the call through. Without the setting, or with a file that cannot be read, they refuse it.
+function Test-GuardFailureGoOn {
+    try { $settings = Read-JsonFile (Join-Path $ConfigDir 'workflow.json') }
+    catch { return $false }
+    return $settings -is [System.Collections.IDictionary] -and "$($settings['guard_failure'])" -ceq 'go-on'
+}
+
+function Remove-GuardRefusal($Settings) {
+    foreach ($entry in @($Settings['hooks']['PreToolUse'])) {
+        foreach ($handler in @($entry['hooks'])) { $handler.Remove('onFailure') }
+    }
+}
+
 function Install-Setting {
     Write-Output '--- settings.json'
     $incomingPath = Join-Path $ClientTree 'settings.json'
     if (-not (Test-Path -LiteralPath $incomingPath)) { Write-Output 'absent in repo: settings.json'; return }
     $incoming = ConvertFrom-PortableNode (Read-JsonFile $incomingPath) -BashCommand
     Add-PcSetting $incoming
+    if (Test-GuardFailureGoOn) { Remove-GuardRefusal $incoming }
     $targetPath = Join-Path $ConfigDir 'settings.json'
     $live = Read-LiveJson $targetPath 'settings.json'
     if (-not $live) { return }

@@ -86,6 +86,15 @@ test('every plugin of the inventory is off unless the short list gives a reason 
   }
 });
 
+// Without onFailure a guard that times out or cannot start lets the call through.
+test('every PreToolUse hook of settings.json refuses the call when it cannot run, and no other event has the key', () => {
+  for (const [eventName, groups] of Object.entries(SETTINGS.hooks)) {
+    for (const hook of groups.flatMap(group => group.hooks)) {
+      assert.equal(hook.onFailure, eventName === 'PreToolUse' ? 'block' : undefined, `${eventName}: ${hook.command}`);
+    }
+  }
+});
+
 test('settings.json has no permissions.ask (pre-bash.js asks instead)', () => {
   assert.equal(Object.prototype.hasOwnProperty.call(SETTINGS.permissions || {}, 'ask'), false);
 });

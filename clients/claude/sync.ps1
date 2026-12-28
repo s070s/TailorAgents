@@ -144,6 +144,17 @@ function Restore-RepoSecretSetting($Portable, $Repo, [string[]]$PreviousPaths, [
     }
 }
 
+# The repo's own PreToolUse hooks refuse a call they cannot check; a PC that chose guard_failure=go-on has them without
+# onFailure (install.ps1), which must not reach the other PCs.
+function Restore-GuardRefusal($Settings) {
+    if ($Settings['hooks'] -isnot [System.Collections.IDictionary]) { return }
+    $ownFolder = $ConfigDir.Replace('\', '/').TrimEnd('/') + '/hooks/cc/'
+    $entries = @($Settings['hooks']['PreToolUse']) | Where-Object { $_ -is [System.Collections.IDictionary] }
+    foreach ($handler in @($entries | ForEach-Object { $_['hooks'] })) {
+        if ("$($handler['command'])".Replace('\', '/').IndexOf($ownFolder, [System.StringComparison]::OrdinalIgnoreCase) -ge 0) { $handler['onFailure'] = 'block' }
+    }
+}
+
 # The settings.json text sync writes (secret-looking env values, other token values anywhere, per-PC keys left out,
 # paths as tokens), the env names and the dotted paths of the other values it left out, and those the repo's meta file
 # records and this PC does not hold (keptNames, keptPaths: other PCs still need the reminder); $null without a live
@@ -160,6 +171,7 @@ function Get-PortableSetting {
         foreach ($name in $secretNames + $PcDerivedEnvKeys) { $settings['env'].Remove($name) }
     }
     foreach ($key in $NonPortableTopLevelKeys) { $settings.Remove($key) }
+    Restore-GuardRefusal $settings
     $secretPaths = [System.Collections.Generic.List[string]]::new()
     Clear-TokenValue -Node $settings -Path '' -Removed $secretPaths
     Clear-IncompleteListItem $settings @($secretPaths)

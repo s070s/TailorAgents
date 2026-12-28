@@ -10,7 +10,8 @@
 // Common options: --config-dir <dir> (else env AGENTS_CONFIG_DIR) holds the user file workflow.json; --project selects the
 // project file <root>/.agents/project/workflow.json (root = git top-level of the cwd, or the main worktree's when a linked
 // worktree has no .agents/project of its own, or --root <dir>, which must exist).
-// Effective values = defaults <- user file <- project file. `line` prints one compact line for session-start hooks; it
+// Effective values = defaults <- user file <- project file (guard_failure: user file only; install.ps1 acts on it).
+// `line` prints one compact line for session-start hooks; it
 // lists only the keys a file sets (`workflow: defaults` when none; ci and flow marked "(user)" when the user file sets
 // them), so a project instruction-file `Settings:` line beats a default, and it names ignored settings and an unread project file. `values` prints every key
 // with its allowed values, every area level and the presets. A preset is one level (effective, balanced, efficient,
@@ -75,12 +76,15 @@ const ALLOWED_VALUES = {
   report: ['full', 'brief'],
   ci: ['github-actions', 'off'],
   flow: ['per-task', 'batch'],
+  guard_failure: ['refuse', 'go-on'],
 };
 const KEYS = Object.keys(ALLOWED_VALUES);
 
 const PROJECT_ONLY_KEYS = ['ci', 'flow'];
-// Changed only with `set`: no preset or area writes it.
-const SET_ONLY_KEYS = ['deadline'];
+// The user's own safety choice: a repository must not be able to loosen it.
+const USER_ONLY_KEYS = ['guard_failure'];
+// Changed only with `set`: no preset or area writes them.
+const SET_ONLY_KEYS = ['deadline', 'guard_failure'];
 // A list of globs instead of a fixed value set: read from the project file only, so it is not in ALLOWED_VALUES.
 const REVIEW_ALWAYS_KEY = 'review_always';
 const GLOB_LIST_MAX_ENTRIES = 50;
@@ -89,7 +93,7 @@ const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f]/;
 const DEFAULTS = {
   clarify: 'normal', plan: 'brief', requirements: 'light', tasks: 'list', deadline: 'off', implement: 'on', tests: 'after',
   test_each_task: 'on', test_end: 'off', test_scope: 'all', test_gate: 'off', review: 'sized', review_small: '80', review_at: 'auto',
-  review_push: 'agent', commit: 'auto', push: 'ask', docs: 'on', report: 'brief', ci: 'off', flow: 'per-task',
+  review_push: 'agent', commit: 'auto', push: 'ask', docs: 'on', report: 'brief', ci: 'off', flow: 'per-task', guard_failure: 'refuse',
 };
 // The one table behind every ready-made choice. Each area has the same five levels: strict = the most thorough value of
 // every key, effective = most checks without stopping at each commit, balanced = the defaults, efficient = least usage
@@ -129,7 +133,7 @@ const AREA_LEVELS = {
 };
 const AREA_NAMES = Object.keys(AREA_LEVELS);
 // A preset is its level in every area plus implement=on: all 18 ceremony keys in key order, never ci or flow (those
-// describe the project, not the leniency) nor deadline (the owner's own choice).
+// describe the project, not the leniency) nor deadline and guard_failure (the owner's own choices).
 function presetOfLevel(levelName) {
   const merged = Object.assign({ implement: 'on' }, ...AREA_NAMES.map((areaName) => AREA_LEVELS[areaName][levelName]));
   const ceremonyKeys = KEYS.filter((key) => !PROJECT_ONLY_KEYS.includes(key) && !SET_ONLY_KEYS.includes(key));
@@ -302,6 +306,7 @@ function globListProblem(value) {
 
 // Problem text for one settings-file entry; the list key is valid only in the project file (allowList).
 function entryProblem(key, value, allowList) {
+  if (allowList && USER_ONLY_KEYS.includes(key)) return `${key} is read only from the user file`;
   if (key !== REVIEW_ALWAYS_KEY) return pairProblem(key, value);
   if (!allowList) return `${REVIEW_ALWAYS_KEY} is read only from the project file`;
   return globListProblem(value);
@@ -712,6 +717,7 @@ function globListFromText(text) {
 }
 
 function setPairProblem(parsed, key, value, rawValue) {
+  if (parsed.project && USER_ONLY_KEYS.includes(key)) return `${key} is a user setting: leave out --project`;
   if (key !== REVIEW_ALWAYS_KEY) return pairProblem(key, value);
   if (!parsed.project) return `${REVIEW_ALWAYS_KEY} is a project setting: add --project`;
   const globs = globListFromText(rawValue);
@@ -738,7 +744,8 @@ function setCommand(parsed) {
   }
   if (problems.length > 0) throw new FailedError(`${problems.join('; ')}. Allowed: ${allowedListText()}`);
   const filePath = applyChanges(parsed, changes);
-  return `${Object.keys(changes).length} setting(s) written to ${filePath}\n`;
+  const installNote = Object.hasOwn(changes, 'guard_failure') ? 'guard_failure acts from the next install.ps1 run (workflow skill)\n' : '';
+  return `${Object.keys(changes).length} setting(s) written to ${filePath}\n${installNote}`;
 }
 
 function resetCommand(parsed) {
