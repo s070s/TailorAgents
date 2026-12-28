@@ -55,6 +55,9 @@ $ClientsFileName = 'clients.json'
 # Next to selection.json: the SHA-256 of each repo client file as this PC last installed or synced it (sync.ps1).
 $SyncStateFileName = 'sync-state.json'
 $PluginRecordPrefix = 'claude-plugin:'
+# The oldest Node the scripts and hooks work with: older ones leave locks and folders behind, without an error, below a
+# path with a non-ASCII letter, and read the pause between two tries of a removal wrong.
+$MinimumNodeVersion = [version]'24.21.0'
 # How long a run waits while another one changes the shared files of that folder (Invoke-WithStateLock).
 $StateLockWaitSeconds = 60
 $FileReadTries = 5
@@ -436,6 +439,18 @@ function Save-PluginRecord([string[]]$PluginIds) {
 
 function Test-PluginRecord([string]$PluginId) {
     return (Read-SyncState).Contains("$PluginRecordPrefix$PluginId")
+}
+
+# The step to update the node on PATH when it is older than $MinimumNodeVersion; '' when it is new enough, when there is
+# none or when it names no version (a run that needs node reports those where they fail). Node is never replaced here.
+function Get-OldNodeStep {
+    if (-not (Get-Command node -ErrorAction SilentlyContinue)) { return '' }
+    $PSNativeCommandUseErrorActionPreference = $false
+    $versionText = "$(& node --version 2>$null)"
+    if ($versionText -notmatch '^v(\d+\.\d+\.\d+)') { return '' }
+    $found = $Matches[1]
+    if ([version]$found -ge $MinimumNodeVersion) { return '' }
+    return "update Node.js $found to $MinimumNodeVersion or later with the tool that installed it (e.g. ``mise use -g node@lts`` or ``winget upgrade OpenJS.NodeJS.LTS``): with an older one, locks and temp folders can stay behind without an error"
 }
 
 # Drops repo files' records; a missing record file is left missing.

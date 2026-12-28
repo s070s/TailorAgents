@@ -23,7 +23,7 @@ The toolkit choice is stored once for the PC in `%LOCALAPPDATA%\TailorAgents\sel
 
 - Windows 11 x64 (the owner's desktop and laptop). Windows 10 22H2 with winget should work but is not tested.
 - 4 or more CPU threads and 8 GB RAM or more. On a PC with little free RAM, `tools/run-tests.mjs` runs fewer test files at once (down to one), so the suite takes longer but does not page.
-- PowerShell 7.4 or later, from winget or the Microsoft Store (the Store one works too), Git for Windows and Node 24 or later (the toolkit installs Node).
+- PowerShell 7.4 or later, from winget or the Microsoft Store (the Store one works too), Git for Windows and Node 24.21.0 or later (the toolkit installs Node; an older Node you already have stays, and the run tells you to update it).
 - Any drive: with or without 8.3 short names.
 
 Optional features (the set-up and the hooks work without them; their tests skip with a reason):
@@ -304,7 +304,7 @@ Automated checks run on every test run, against scratch homes and scratch render
 
 ## Running the tests
 
-Needs Node 24 or later, PowerShell 7.4 or later and Git for Windows; a few tests skip with a reason when Python, Playwright (or a Chromium that matches it) or PSScriptAnalyzer is missing. From the repo root:
+Needs Node 24.21.0 or later, PowerShell 7.4 or later and Git for Windows; a few tests skip with a reason when Python, Playwright (or a Chromium that matches it) or PSScriptAnalyzer is missing. From the repo root:
 
 ```powershell
 node tools/run-tests.mjs

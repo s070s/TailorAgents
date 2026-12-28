@@ -7,7 +7,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { REPO_DIR, SCRIPT_TIMEOUT_MS, fileHashes, installedHashes, newHome, newScratchRoot, noPwsh, quotePwsh, readJson, removeScratchRoot, runInstall, runPwsh, scratchEnv, writeJson, writeTree } from './helpers.mjs';
+import { REPO_DIR, SCRIPT_TIMEOUT_MS, SYNC, fileHashes, installedHashes, newHome, newScratchRoot, noPwsh, quotePwsh, readJson, removeScratchRoot, runInstall, runPwsh, scratchEnv, writeJson, writeTree } from './helpers.mjs';
 
 // A repo file each client installs (OpenCode gets the rules as skills).
 const MODIFIED_REPO_FILES = { claude: path.join('rules', 'tests.md'), opencode: path.join('skills', 'rules-tests', 'SKILL.md') };
@@ -507,6 +507,28 @@ test('a change of letter case alone replaces a generated file', { skip: noPwsh }
   const result = runInstall(layout, ['-Clients', 'claude', '-Set', 'Essentials']);
   assert.equal(result.status, 0, result.output);
   assert.equal(fs.readFileSync(profilePath, 'utf8'), original);
+});
+
+// OAP-AUD4-OWN-13: an older Node leaves locks and folders behind, so every run that starts it says which one it needs.
+test('install, uninstall and sync name the Node version needed when the node on PATH is older', { skip: noPwsh }, () => {
+  const layout = newHome(scratchRoot, 'old-node');
+  const tree = path.join(scratchRoot, 'old-node-tree');
+  const render = spawnSync(process.execPath, [path.join(REPO_DIR, 'tools', 'render.mjs'), 'claude', tree], { encoding: 'utf8', timeout: SCRIPT_TIMEOUT_MS });
+  assert.equal(render.status, 0, `${render.stdout}${render.stderr}`);
+  const updateStep = /^- update Node\.js 24\.12\.0 to 24\.21\.0 or later/m;
+  const fakeNode = version => fs.writeFileSync(path.join(layout.bin, 'node.cmd'), `@echo off\r\necho ${version}\r\n`);
+  fakeNode('v24.21.0');
+  const newEnough = runInstall(layout, ['-Clients', 'claude', '-Set', 'Essentials', '-TreeDir', tree]);
+  assert.equal(newEnough.status, 0, newEnough.output);
+  assert.doesNotMatch(newEnough.output, /update Node\.js/);
+  fakeNode('v24.12.0');
+  const installed = runInstall(layout, ['-Clients', 'claude', '-Set', 'Essentials', '-TreeDir', tree]);
+  assert.equal(installed.status, 0, installed.output);
+  assert.match(installed.output, updateStep);
+  const synced = runPwsh(['-File', SYNC, '-Client', 'claude', '-DryRun'], scratchEnv(layout));
+  assert.match(synced.output, updateStep);
+  const uninstalled = runPwsh(['-File', path.join(REPO_DIR, 'uninstall.ps1'), '-Clients', 'claude', '-Parts', 'setup', '-DryRun'], scratchEnv(layout));
+  assert.match(uninstalled.output, updateStep);
 });
 
 test('install refuses a second positional argument instead of binding it to -Set', { skip: noPwsh }, () => {

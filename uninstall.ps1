@@ -733,6 +733,8 @@ if ($script:BackedUpCount -gt 0) {
     Write-Output "$(if ($DryRun) { 'would back up' } else { 'backed up' }) $($script:BackedUpCount) file(s) before the uninstall changed or removed them, to: $BackupRoot"
 }
 Write-Output '--- steps only you can do'
+$oldNodeStep = Get-OldNodeStep
+if ($oldNodeStep) { $ManualSteps.Add($oldNodeStep) }
 # a step a second config pass added again is printed once
 foreach ($step in @($ManualSteps | Select-Object -Unique)) { Write-Output "- $step" }
 Write-Output '- restart each client whose set-up or tools changed, so it loads what is left; removed files and folders are in the Recycle Bin; programs, tools and plugins that winget, npm, mise, PowerShell or Claude Code uninstalled are not, and come back only with a new install'

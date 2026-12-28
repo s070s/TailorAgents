@@ -282,6 +282,8 @@ Write-Output '--- steps only you can do (this PC)'
 if (-not (Test-GitHubLoginDone)) { Write-Output '- `gh auth login` then `gh auth setup-git` (so git push uses that login)' }
 $gitIdentityStep = Get-GitIdentityStep
 if ($gitIdentityStep) { Write-Output "- $gitIdentityStep" }
+$oldNodeStep = Get-OldNodeStep
+if ($oldNodeStep) { Write-Output "- $oldNodeStep" }
 Write-Output "- optional antivirus exclusion for $(@($tempDirs | Select-Object -Unique) -join ', ') (they hold browser-profiles) and the toolchain folders"
 Write-NewIssue
 if ($Issues.Count -gt 0) { exit 1 }

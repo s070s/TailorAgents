@@ -599,3 +599,8 @@ if (Get-Command git -ErrorAction SilentlyContinue) {
     $PSNativeCommandUseErrorActionPreference = $false
     git -C $ExportRepoDir -c color.ui=never status --short -- "clients/$Client/files"
 }
+$oldNodeStep = Get-OldNodeStep
+if ($oldNodeStep) {
+    Write-Output '--- steps only you can do'
+    Write-Output "- $oldNodeStep"
+}
