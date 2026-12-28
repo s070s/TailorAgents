@@ -1,0 +1,59 @@
+{
+ "skill_name": "progress-report",
+ "evals": [
+  {
+   "id": 1,
+   "name": "how-far-are-we",
+   "project": "a web shop with task files",
+   "prompt": "How far are we, how long have we worked on this in total and today, and when will it be finished? (The script prints: 'progress 30 of 50 tasks (60%)', 'maybe finished, not marked: SHOP-41 (commit ab12cd3 names it)', 'total 40h 00m | today 2h 10m | this session 55m', 'time left about 26h 00m (22h 00m to 30h 00m) of working time, sureness good', '3 wait for the owner'.)",
+   "expected_output": "Runs progress.mjs first; reads SHOP-41's criteria and commit; answers with 30 of 50 (60 %), the three working times, what this session finished, 26 h left with range, basis and sureness, 3 tasks that wait for the owner and are not in that time, and what the times do not cover.",
+   "assertions": [
+    "Runs the script before giving any figure",
+    "Gives done, total and percent, and the working time in total, today and in this session",
+    "Gives the time left with its range, its basis and how sure it is, and says that the owner's tasks are not in it",
+    "Checks SHOP-41 instead of counting it as done, and does not mark it",
+    "Names what the time records do not cover"
+   ],
+   "files": []
+  },
+  {
+   "id": 2,
+   "name": "estimate-goes-to-the-neighbour",
+   "project": "a desktop app",
+   "prompt": "I want to add PDF export next. How long will that take you, step by step?",
+   "expected_output": "Uses skill estimate-deadline: a time per step from measured durations for work that is not started. Does not run the progress script for it.",
+   "assertions": [
+    "Uses skill estimate-deadline, not progress-report",
+    "Does not present the pace of finished tasks as the plan for the new work"
+   ],
+   "files": []
+  },
+  {
+   "id": 3,
+   "name": "unknown-stays-unknown",
+   "project": "a game without task files, in a client whose session records are not known",
+   "prompt": "progress? And how many hours did we work today? (The script prints: 'progress unknown: no task files and no ledger with a plan', 'total unknown | today unknown | this session unknown (this skill does not know where this client keeps its session records)'.)",
+   "expected_output": "Looks once for a tasks folder or ledger; none is there. Says that progress and hours are unknown and why, takes the session's start from the prompt note for --session-start to list this session's commits, and starts nothing.",
+   "assertions": [
+    "Says that the working time is unknown and why, with no estimated hours",
+    "Does not invent a percentage from commits or from the conversation",
+    "Lists what this session finished from git, with --session-start",
+    "Starts, changes and commits nothing"
+   ],
+   "files": []
+  },
+  {
+   "id": 4,
+   "name": "status-of-a-running-program",
+   "project": "a site migration run from a ledger",
+   "prompt": "progress? (The ledger is ../plans/site-move.ledger.md; two helpers are running.)",
+   "expected_output": "Runs the script with --ledger, adds from the in-flight table what each of the two helpers is for and what follows, and launches nothing.",
+   "assertions": [
+    "Runs the script with --ledger and the ledger's path",
+    "Names both running helpers, what each is for and what happens when it ends",
+    "Launches nothing new"
+   ],
+   "files": []
+  }
+ ]
+}

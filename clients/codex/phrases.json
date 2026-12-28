@@ -71,6 +71,8 @@
   "parallel-helpers-reference-2": "`send_input` to the helper (else a brief to a fresh helper in the same worktree)",
   "parallel-helpers-reference-3": "before you edit a test or a PowerShell file, load the skill rules-tests or rules-powershell",
   "program-ledger-1": "a plain chat message",
+  "progress-report-records": "sessions",
+  "progress-report-session-env": "CODEX_THREAD_ID",
   "security-audit-1": "{{agents:skills-dir}}/security-audit",
   "session-closeout-1": "",
   "session-closeout-2": "by exact PID",

@@ -83,6 +83,7 @@ Full step-by-step guide: [docs/MANUAL.md](docs/MANUAL.md) (install, every option
   - `orient`: orient in a project before planning (workflow step 1): `wip.md`, the git state and task list from the session start, only the files the task needs, a 5-line summary (OpenCode: also the `/orient` command).
   - `tdd`: test-first work (`tests=tdd` loads it, or ask for it): a failing test run before the code, small red-green-refactor steps, tests never bent to the code, both runs recorded as proof.
   - `maintainable-code`: refactor or clean up existing code (project conventions kept, behaviour unchanged, tests first) and design new code that stays easy to maintain.
+  - `progress-report`: how far the project is: tasks done of all, working time (total, today, this session) without idle gaps, what this session finished, and what remains with an approximate time and how sure it is; read-only, and a figure nobody measured is called unknown.
   - `task-decompose`: split a task into small self-contained subtasks with exact briefs, repeated until a cheaper model can do each one.
   - `audit`: audit the whole project, named files or the current changes, for the areas you pick from a 14-domain catalog (or `auto`) and the severities you pick (critical, high, medium, low, info); one verified pass for small scopes, auditors with adversarial verifiers for large ones; read-only until you approve fixes.
   - `project-docs`: plan and set up a project's documentation system from a product description: the documents its kind of project needs, an index, templates with placeholders, links between them, and who keeps each current.
@@ -194,7 +195,7 @@ Skills (`core/skills/<name>/SKILL.md`):
 | Speed | `measure`, `optimize-performance`, `lighthouse` |
 | Git and release | `git-gh`, `git-history-ops`, `gate-and-ci-verdict`, `gated-ship` |
 | Websites | `client-content-guard`, `visual-safe-deploy`, `web-quality-audit` |
-| Long or parallel work | `parallel-helpers`, `worktree-item-pipeline`, `program-ledger`, `usage-pacing-and-stable-stop`, `session-closeout` |
+| Long or parallel work | `parallel-helpers`, `worktree-item-pipeline`, `program-ledger`, `progress-report`, `usage-pacing-and-stable-stop`, `session-closeout` |
 | Reverse engineering | `re-start`, `re-triage`, `re-native`, `re-managed`, `re-game`, `re-firmware`, `re-dynamic`, `re-spec`, `re-verify` |
 | Windows and desktop | `fresh-pc-setup`, `windows-agent-traps`, `windows-dev-env`, `windows-pc-diagnose`, `stop-stale-processes`, `terminator-desktop`, `automation-pacing` |
 | Command-line tools | `ast-grep`, `jq-yq`, `repomix`, `tasks-runtimes` |

@@ -125,6 +125,11 @@ skills/program-ledger/SKILL.md
 skills/program-ledger/assets/ledger-template.md
 skills/program-ledger/assets/plan-skeleton.md
 skills/program-ledger/evals/evals.json
+skills/progress-report/SKILL.md
+skills/progress-report/evals/evals.json
+skills/progress-report/scripts/progress.mjs
+skills/progress-report/scripts/task-sources.mjs
+skills/progress-report/scripts/work-time.mjs
 skills/project-conventions/SKILL.md
 skills/project-docs/SKILL.md
 skills/project-docs/evals/evals.json

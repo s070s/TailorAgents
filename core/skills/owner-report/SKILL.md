@@ -62,8 +62,8 @@ stray message cannot be taken back.
    before, which is after, and what to look at.
 {{agents:owner-report-2}}
    real names beyond "the client", and any personal data{{agents:owner-report-4}}
-7. **Progress updates** during long jobs: one line per milestone — done / running / next, with a realistic time
-   estimate when asked. For long programs, program-ledger supplies the facts; this skill only formats them.
+7. **Progress updates** during long jobs: one line per milestone — done / running / next. When they ask how far it is or
+   how long it still takes, skill progress-report supplies the figures; this skill only words them.
 8. **Before sending**, delete your own notes ("[facts to confirm…]", TODOs, guesses): the Owner reads every word as
    final. Numbers (ratios, counts, sizes) come from a run in this session; otherwise leave them out. A message
    meant to be sent holds no placeholders (`<N>`, "XX", "[name]") and no number written before the run that

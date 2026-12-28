@@ -114,6 +114,7 @@ A cell is `present` (the client's render holds the item), `equivalent: <what the
 | `skill:persona-users` | present | present | present | present |
 | `skill:playwright-e2e` | present | present | present | present |
 | `skill:program-ledger` | present | present | present | present |
+| `skill:progress-report` | present | present | present | present |
 | `skill:project-conventions` | present | present | present | present |
 | `skill:project-docs` | present | present | present | present |
 | `skill:project-init` | present | present | present | present |

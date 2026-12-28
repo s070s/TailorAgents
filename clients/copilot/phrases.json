@@ -96,6 +96,8 @@
   "parallel-helpers-reference-2": "Brief to a fresh helper in the same worktree",
   "parallel-helpers-reference-3": "before you edit a test, a PowerShell or C# file or a justfile, read `tests.instructions.md`, `powershell.instructions.md`, `csharp.instructions.md` or `justfile.instructions.md` in `{{agents:config-dir}}/instructions/`",
   "program-ledger-1": "ask_user tool (else a plain message)",
+  "progress-report-records": "session-state",
+  "progress-report-session-env": "COPILOT_AGENT_SESSION_ID",
   "security-audit-1": "{{agents:skills-dir}}/security-audit",
   "session-closeout-1": "",
   "session-closeout-2": "by exact PID",

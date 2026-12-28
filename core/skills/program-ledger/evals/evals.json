@@ -38,11 +38,11 @@
    "name": "delegated-fork-then-progress",
    "project": "generic",
    "prompt": "Earlier today I told you 'move on with your recommendations'. Now item P-12 hits a design fork: cache invalidation either per page (simpler) or per section (faster, more code). Decide and keep going. ... (an hour later) progress?",
-   "expected_output": "Decides the recommended option without asking, records it as a numbered D-row in the plan (and the design doc it changes) and in the ledger, reports it in the next status line. For 'progress?': a short status (merged with SHAs, in flight with what each background task is for and what happens when it ends, next step), starting nothing new.",
+   "expected_output": "Decides the recommended option without asking, records it as a numbered D-row in the plan (and the design doc it changes) and in the ledger, reports it in the next status line. For 'progress?': skill progress-report gives the figures; the ledger adds what is in flight, what each background task is for and what happens when it ends, and the next step; starts nothing new.",
    "assertions": [
     "Decides the fork itself instead of asking",
     "Records the decision as a D-row in the plan and the affected design doc",
-    "Progress answer is short and starts nothing new",
+    "Takes the figures of the progress answer from skill progress-report and starts nothing new",
     "Progress names each running task and what it is for"
    ],
    "files": []
