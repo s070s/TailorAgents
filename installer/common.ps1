@@ -601,6 +601,11 @@ function Get-ClientTree([string]$Client, [string]$RunnerScript) {
         $Issues.Add("$Client`: render failed: $(($output | ForEach-Object { "$_" }) -join ' ')")
         return $null
     }
+    # render.mjs writes the marker last: without it the tree is missing or incomplete, whatever the exit code says
+    if (-not (Test-Path -LiteralPath (Join-Path $outputDir $RenderedMarkerName) -PathType Leaf)) {
+        $Issues.Add("$Client`: render wrote no complete tree to $outputDir; run node tools\render.mjs $Client <output folder> in the repo to see why, then run $RunnerScript again")
+        return $null
+    }
     return $outputDir
 }
 

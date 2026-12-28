@@ -384,6 +384,28 @@ test('a sync-state.json another program holds open is not written over; a broken
   assert.equal(Object.keys(readJson(statePath)).length, 1);
 });
 
+test('a render that ends well but left no complete tree is an issue, not a tree to install from', { skip: noPwsh }, () => {
+  const layout = newHome(scratchRoot, 'render-incomplete');
+  const repoDir = path.join(path.dirname(layout.selection), 'repo');
+  const render = script => {
+    fs.mkdirSync(path.join(repoDir, 'tools'), { recursive: true });
+    fs.writeFileSync(path.join(repoDir, 'tools', 'render.mjs'), script);
+    return runPwsh(['-Command', stateScript([
+      `$RepoDir = ${quotePwsh(repoDir)}; $StagingDir = ${quotePwsh(path.join(repoDir, 'staging'))}; $TreeDir = ''; $ClientManifest = $null`,
+      '$Issues = [System.Collections.Generic.List[string]]::new()', 'function Get-ConfigDirOverride { return $null }',
+      '"tree: $(Get-ClientTree \'claude\' \'install.ps1\')"', '$Issues',
+    ])], scratchEnv(layout));
+  };
+  const written = marker => `import fs from 'node:fs'; fs.mkdirSync(process.argv[3], { recursive: true }); fs.writeFileSync(process.argv[3] + '/${marker}', '');`;
+  for (const script of ['', written('CLAUDE.md')]) {
+    const incomplete = render(script);
+    assert.equal(incomplete.status, 0, incomplete.output);
+    assert.match(incomplete.output, /^tree: \r?$/m);
+    assert.match(incomplete.output, /^claude: render wrote no complete tree to .*tree-claude; run node tools\\render\.mjs claude <output folder> in the repo to see why, then run install\.ps1 again\r?$/m);
+  }
+  assert.match(render(written('.rendered')).output, /^tree: .*tree-claude\r?$/m);
+});
+
 // RR-INST-04: a hard-linked config is written in place, so the link to the other copy stays.
 test('Write-Utf8LfFile writes through a hard link instead of replacing it (RR-INST-04)', { skip: noPwsh }, () => {
   const layout = newHome(scratchRoot, 'hard-link');
