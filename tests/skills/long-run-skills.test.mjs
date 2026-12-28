@@ -644,6 +644,14 @@ describeEachClient(ALL_CLIENTS, target => {
     }
   });
 
+  // Every worktree of a session that just ended is recent, so recency must not stop the removal of an own, merged one.
+  test('session-closeout removes its own merged worktrees also when recent, and only lists what is unfinished or not its own', () => {
+    const text = skillText('session-closeout', 'SKILL.md').replace(/\s+/g, ' ');
+    assert.match(text, /SAFE-TO-REMOVE worktrees(?:, recent ones too)?:/);
+    assert.match(text, /anything not matched by `--mine` \(above all when recent\), and anything unmerged or uncommitted: list it, never touch it, ask/);
+    assert.doesNotMatch(text, /`--mine`, recent,/);
+  });
+
   // The session start names a pending cleanup or a ledger; a description that says "session start" loads the skill for nothing.
   test('no skill description asks to be loaded at every session start', () => {
     for (const skill of ['session-closeout', 'program-ledger', 'orient']) {
