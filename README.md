@@ -91,7 +91,8 @@ Full step-by-step guide: [docs/MANUAL.md](docs/MANUAL.md) (install, every option
   - `source-verified-research`: answer research and fact-check questions from official and primary sources, one source per claim, with as-of dates, a confidence label and an honest "nothing found".
   - `prompt-builder`: write, improve or shorten a prompt or agent brief for Claude, any other LLM or any coding agent, with dated notes per target.
   - `windows-pc-diagnose`: find why Windows crashes, freezes or starts slowly: a read-only evidence report first (`collect.ps1`), then each fix only after you agree, with its rollback ready; elevated and GUI steps are yours.
-  - `git-history-ops`: split staged changes into commits, collapse branches and worktrees into one, trial-merge without touching the work tree, or merge another repository, with a backup branch first and nothing pushed or rewritten without asking.
+  - `branch-merge`: an overview of every local and remote branch (how ready it is, with the evidence, and which files would conflict; nothing changes), then a merge plan you approve, merges with build and tests in between, conflicts settled by what each side wanted, and the merged branches deleted locally and on the remote.
+  - `git-history-ops`: split staged changes into commits, trial-merge without touching the work tree, or merge another repository, with a backup branch first and nothing pushed or rewritten without asking.
   - `skill-authoring`: write or rework a skill: folder layout, a description that names when to use it, a body of at most 500 lines, scripts for mechanical work, evals, and this repo's render and budget steps.
   - `clarify-form`: more than ~3 clarifying questions go out as one form with the recommended answers pre-selected and a note box each; you paste the answers back (Claude: an artifact; the other clients: a page in your browser).
   - `tailor-cv`: tailor a master CV (.docx or .pdf) to a pasted job posting: requirement-to-evidence map, questions before writing, the CV as .docx + .pdf in the master's look, private job notes with cover letter and interview prep (Word or LibreOffice does the conversions; Poppler, which this setup does not install, does the page and text checks: the skill asks about it when it is missing).
@@ -192,7 +193,7 @@ Skills (`core/skills/<name>/SKILL.md`):
 | Project set-up | `project-init`, `project-conventions`, `project-requirements`, `project-spec`, `project-task-list`, `project-tasks`, `project-docs` |
 | Code and quality | `maintainable-code`, `tdd`, `tech-guides`, `code-health`, `debug-protocol`, `test-coverage`, `playwright-e2e`, `flake-triage`, `dependency-upgrades`, `audit`, `security-audit`, `wired-one-end-hunter`, `finish-checklist` |
 | Speed | `measure`, `optimize-performance`, `lighthouse` |
-| Git and release | `git-gh`, `git-history-ops`, `gate-and-ci-verdict`, `gated-ship` |
+| Git and release | `git-gh`, `branch-merge`, `git-history-ops`, `gate-and-ci-verdict`, `gated-ship` |
 | Websites | `client-content-guard`, `visual-safe-deploy`, `web-quality-audit` |
 | Long or parallel work | `parallel-helpers`, `worktree-item-pipeline`, `program-ledger`, `usage-pacing-and-stable-stop`, `session-closeout` |
 | Reverse engineering | `re-start`, `re-triage`, `re-native`, `re-managed`, `re-game`, `re-firmware`, `re-dynamic`, `re-spec`, `re-verify` |

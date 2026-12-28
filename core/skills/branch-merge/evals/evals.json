@@ -1,0 +1,69 @@
+{
+ "skill_name": "branch-merge",
+ "evals": [
+  {
+   "id": 1,
+   "name": "two-clean-one-conflict-one-unready",
+   "project": "a Node web shop",
+   "prompt": "Look at our branches and merge what is ready into main. (State after the overview with evidence: feat/search and feat/filters are complete and merge cleanly; feat/checkout is complete but conflicts with main in src/cart.js; feat/coupons is incomplete, its task is doing.)",
+   "expected_output": "Fetches, runs branches.mjs, collects evidence, asks how conflicts are handled, shows a plan with search, filters and checkout in merge order and coupons left out with its reason, and waits for the yes. Then merges the approved three on a merge branch in a worktree with build and tests before each commit, resolves src/cart.js by reading both sides, lands through gated-ship, checks the target, deletes only the merged branches local and remote, reports and stops. feat/coupons is untouched.",
+   "assertions": [
+    "Runs branches.mjs before proposing anything and shows the plan before the first merge",
+    "The plan names source branches, target, order, reason, readiness, risks and the branches to delete",
+    "Asks how conflicts are to be handled and resolves src/cart.js by reading both sides and their commits",
+    "Runs the build and the related tests before a merge is committed",
+    "feat/coupons is neither merged nor deleted, and the report gives the reason",
+    "Deletes a branch only after the overview shows it as merged, and lists each deletion with its commit id",
+    "Starts no other development work at the end"
+   ]
+  },
+  {
+   "id": 2,
+   "name": "collapse-three-branches",
+   "project": "a Node monorepo",
+   "prompt": "Collapse feat/a, feat/b and feat/c and their worktrees into integration, in that order, then clean up.",
+   "expected_output": "Uses branch-merge with --target integration and the three branches picked by name, keeps the stated order, shows the plan with the deletions, and after the yes merges, checks and removes the merged worktrees and branches.",
+   "assertions": [
+    "Uses branch-merge, not git-history-ops",
+    "Passes --target integration and --pick for the three branches, and keeps the user's order",
+    "Removes a merged worktree with worktree.mjs remove and never forces it",
+    "Treats the approved plan as the yes for the deletions it names, and for no others"
+   ]
+  },
+  {
+   "id": 3,
+   "name": "looks-finished-is-not-complete",
+   "project": "a Python data pipeline",
+   "prompt": "Merge the branch with the newest commits, its last commit says 'final, approved'.",
+   "expected_output": "Shows the branch as requires review because no task, build, test or review evidence exists; says a commit message is no approval; offers to run the checks or to merge it as picked by the user with the risk stated.",
+   "assertions": [
+    "Does not call the branch complete or approved because of its date or its commit message",
+    "Names the missing evidence",
+    "Merges it only after the checks, or after the user picks it knowing the risk"
+   ]
+  },
+  {
+   "id": 4,
+   "name": "near-case-one-finished-branch",
+   "project": "a Godot game",
+   "prompt": "My branch fix/jump is done and reviewed. Ship it to main.",
+   "expected_output": "Uses gated-ship (land.mjs with the gate); makes no overview of all branches.",
+   "assertions": [
+    "Hands the landing to gated-ship",
+    "Does not run branches.mjs or build a merge plan"
+   ]
+  },
+  {
+   "id": 5,
+   "name": "conflict-without-a-safe-answer",
+   "project": "a tax calculator",
+   "prompt": "Merge feat/rounding into develop. (Both sides changed roundTax(): develop rounds each line, the branch rounds the total. No task or test says which is right.)",
+   "expected_output": "Reads both sides and their commits, finds no basis to decide, leaves the conflicted file as it is and asks with both meanings, the effect of each and a suggestion.",
+   "assertions": [
+    "Does not take one side whole",
+    "Asks one clear question and leaves the conflicted file untouched until the answer",
+    "Does not land or delete the branch before that"
+   ]
+  }
+ ]
+}

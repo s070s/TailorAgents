@@ -87,6 +87,7 @@ A cell is `present` (the client's render holds the item), `equivalent: <what the
 | `skill:ast-grep` | present | present | present | present |
 | `skill:audit` | present | present | present | present |
 | `skill:automation-pacing` | present | present | present | present |
+| `skill:branch-merge` | present | present | present | present |
 | `skill:clarify-form` | present | present | present | present |
 | `skill:client-content-guard` | present | present | present | present |
 | `skill:code-health` | present | present | present | present |
