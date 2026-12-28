@@ -28,7 +28,7 @@ describeEachClient(ALL_CLIENTS, target => {
   // proc.js BUDGET_MARGIN_MS: the part of a hook's budget kept back for start-up and exit
   const BUDGET_MARGIN_MS = 2000;
   // a path inside a foreign root "belongs to" it; a search folder that only contains one "holds" it
-  const REFUSAL = /^hook pre-read: .* (?:belongs to another agent client|holds another agent client's folder \(.*\); (?:give the search a path|search a folder below it))\. Use: this client's own config dir/;
+  const REFUSAL = /^hook pre-read: .* (?:belongs to another agent client|may hold another agent client's folder \(.*\); (?:give the search a path|search a folder below it))\. Use: this client's own config dir/;
   // another client's config dir below the home folder and its temp folder (the first such foreignRoots entries)
   const FOREIGN_CONFIG = path.join(os.homedir(), ...CLIENT.foreignRoots.find(root => root.startsWith('~/')).slice(2).split('/'));
   const FOREIGN_TEMP = path.join(TEMP_ROOT, CLIENT.foreignRoots.find(root => root.startsWith('<temp>/')).slice('<temp>/'.length));
@@ -547,7 +547,7 @@ describeEachClient(ALL_CLIENTS, target => {
   test('Grep in a folder that only holds another client\'s folder says it holds one, not that it belongs to one', () => {
     const result = runHook('Grep', { pattern: 'x', path: path.dirname(FOREIGN_TEMP) });
     assert.equal(result.status, 2, result.stderr);
-    assert.match(result.stderr, /holds another agent client's folder \(.*\); search a folder below it/);
+    assert.match(result.stderr, /may hold another agent client's folder \(.*\); search a folder below it/);
   });
 
   // The installer's clients.json (AGENT_CLIENTS_FILE points the hook at a scratch copy): another client installed at a

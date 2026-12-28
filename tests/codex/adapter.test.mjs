@@ -503,7 +503,7 @@ test('pre-tool checks no workdir that is the session folder in other letter case
   assert.ok(adapter.isSameFolder('C:\\Users\\x', 'c:/users/X/'));
   assert.ok(!adapter.isSameFolder('C:\\Users\\x', 'C:\\Users\\x\\sub'));
   assertAllowed(preTool('exec_command', { cmd: 'git status', workdir: TEMP_DIR.toLowerCase() }, { cwd: TEMP_DIR }));
-  assertDenied(preTool('exec_command', { cmd: 'git status', workdir: TEMP_DIR }, { cwd: PROJECT_DIR }), 'holds another agent client\'s folder');
+  assertDenied(preTool('exec_command', { cmd: 'git status', workdir: TEMP_DIR }, { cwd: PROJECT_DIR }), 'may hold another agent client\'s folder');
 });
 
 test('pre-tool runs a shell call from its workdir and refuses a workdir in another client\'s folder', () => {
@@ -539,11 +539,11 @@ test('pre-tool checks grep_files and list_dir as the file search and list tools 
   // the temp folder holds Claude's temp folder (<TEMP>/claude); the home folder is left out of that check
   const holdingDir = TEMP_DIR;
   const foreignDir = path.dirname(FOREIGN_FILE);
-  assertDenied(preTool('grep_files', { pattern: 'TOKEN' }, { cwd: holdingDir }), 'holds another agent client\'s folder');
-  assertDenied(preTool('grep_files', { pattern: 'TOKEN', path: holdingDir }), 'holds another agent client\'s folder');
+  assertDenied(preTool('grep_files', { pattern: 'TOKEN' }, { cwd: holdingDir }), 'may hold another agent client\'s folder');
+  assertDenied(preTool('grep_files', { pattern: 'TOKEN', path: holdingDir }), 'may hold another agent client\'s folder');
   assertDenied(preTool('grep_files', { pattern: 'TOKEN', path: foreignDir }), FOREIGN_REFUSAL);
   assertDenied(preTool('list_dir', { dir_path: foreignDir }), FOREIGN_REFUSAL);
-  assertDenied(preTool('list_dir', { dir_path: holdingDir }), 'holds another agent client\'s folder');
+  assertDenied(preTool('list_dir', { dir_path: holdingDir }), 'may hold another agent client\'s folder');
   // include is Grep's file filter: it reads a secret only when one is on disk where it searches
   assertAllowed(preTool('grep_files', { pattern: 'TOKEN', include: '*.pem' }));
   const keyFolder = path.join(SCRATCH_DIR, 'key-project');

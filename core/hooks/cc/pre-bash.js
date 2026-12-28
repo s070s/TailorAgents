@@ -604,6 +604,16 @@ const READABLE_VARIABLES = new Set(['home', 'userprofile', 'temp', 'tmp', 'tmpdi
   'windir', 'os', 'random', 'seconds', 'lineno', 'ppid', 'bashpid', 'uid', 'euid', '$', '?', '!', '#', 'true', 'false',
   'null', 'pshome', 'psscriptroot', 'homedrive', 'homepath']);
 const DEFAULT_IFS = ' \t\n';
+// What checkGitHooksUnset reads: the config scopes, the words that point git at another repo or file, a cd to a folder
+// only the run knows, and the hooks git runs.
+const GIT_CONFIG_SCOPES = new Set(['--local', '--global', '--system', '--worktree']);
+const GIT_OTHER_REPO_WORD = /^(--git-dir|--work-tree|--file|--blob|--config-env|-f|GIT_(DIR|WORK_TREE|CONFIG\w*)=)/;
+const COMPUTED_FOLDER_CHANGE = /(^|[\s;&|({])(cd|chdir|pushd|sl|set-location|push-location)\s[^;&|\n]*[$`(%]/i;
+const GIT_HOOK_NAMES = ['applypatch-msg', 'pre-applypatch', 'post-applypatch', 'pre-commit', 'pre-merge-commit',
+  'prepare-commit-msg', 'commit-msg', 'post-commit', 'pre-rebase', 'post-checkout', 'post-merge', 'pre-push', 'pre-receive',
+  'update', 'proc-receive', 'post-receive', 'post-update', 'reference-transaction', 'push-to-checkout', 'pre-auto-gc',
+  'post-rewrite', 'sendemail-validate', 'fsmonitor-watchman', 'post-index-change'];
+const GIT_HOOKS_TIMEOUT_MS = 2000;
 // The words isSureDryRun reads: another spelling around --dry-run, git push's program, force, delete and value flags,
 // its short dry-run flag (alone or in a group of flags that force nothing), and a value that turns npm's flag off.
 const OTHER_DRY_RUN_WORD = /^-+(no-)?d/i;
@@ -2996,7 +3006,8 @@ function checkSearchRoots(name, args, context) {
         if (foreign.foreignRootOfPath(folder)) refuseForeign(root);
         // the root only holds another client's folders: the search is too wide, it is no foreign path
         if (foreign.foreignRootBelow(folder, homeExempt)) {
-          stop(`search root ${root} holds another agent client's folders`, 'scope the search to the project folder');
+          stop(`search root ${root} may hold another agent client's folders`,
+            'name the file, or scope the search to the project folder or a folder below this one');
         }
       }
     }
@@ -3467,6 +3478,40 @@ function checkGitAliasUse(subcommand, rest, context) {
 
 // git config [--global] [set] core.hooksPath <dir> swaps out the hooks for good; git config alias.<x> '<value>'
 // may hide a blocked command behind a new name. Reading or unsetting a key stays allowed.
+// git config --unset core.hooksPath turns hooks off only while the key points at a folder that holds one; unsetting a
+// dead value repairs a repo. Refused too where the hook cannot tell which repo or file git changes.
+function checkGitHooksUnset(globalArgs, rest, context, prefixWords) {
+  const unsets = hasGitFlag(rest, '--unset', 4) || hasGitFlag(rest, '--unset-all', 9) || rest.find(arg => !arg.startsWith('-')) === 'unset';
+  if (!unsets || !rest.some(arg => GIT_HOOKS_PATH.test(arg))) return;
+  if (mayUnsetLiveHooksPath(globalArgs, rest, context, prefixWords)) stop('unsetting core.hooksPath turns the hooks off', 'fix the hook failure');
+}
+
+function mayUnsetLiveHooksPath(globalArgs, rest, context, prefixWords) {
+  const words = [...globalArgs, ...rest, ...prefixWords];
+  if (words.some(word => isComputedWord(word, context.dialect) || hasEmbeddedExpansion(word, context.dialect)
+    || GIT_OTHER_REPO_WORD.test(word))) return true;
+  if (COMPUTED_FOLDER_CHANGE.test(context.raw)) return true;
+  const scope = rest.find(arg => GIT_CONFIG_SCOPES.has(arg)) || '--local';
+  const folders = commandFolders(context, gitFolderChanges(globalArgs, prefixWords)).filter(folder => fs.existsSync(folder));
+  return folders.length === 0 || folders.some(folder => mayHoldLiveHooks(folder, scope));
+}
+
+// True when core.hooksPath, as `scope` holds it for this folder, names a folder with a hook file, or git cannot tell.
+function mayHoldLiveHooks(folder, scope) {
+  const git = (...args) => lib.run('git', ['-C', folder, ...args], { timeout: GIT_HOOKS_TIMEOUT_MS });
+  const value = git('config', scope, '--type=path', '--get', 'core.hooksPath');
+  // 1: the key is not set
+  if (value.status === 1) return false;
+  const topLevel = git('rev-parse', '--show-toplevel');
+  // outside a repo there is no local value to unset
+  if (value.status === 128 && scope === '--local') return topLevel.status !== 128;
+  if (value.status !== 0) return true;
+  const written = value.stdout.replace(/\r?\n$/, '');
+  if (topLevel.status !== 0 && !path.isAbsolute(toWindowsPath(written))) return true;
+  const hooksFolder = path.resolve(topLevel.status === 0 ? topLevel.stdout.trim() : folder, toWindowsPath(written));
+  return GIT_HOOK_NAMES.some(name => fs.existsSync(path.join(hooksFolder, name)));
+}
+
 function checkGitConfig(rest, context) {
   const firstWord = rest.find(arg => !arg.startsWith('-'));
   if (rest.some(arg => GIT_CONFIG_READ_FLAGS.has(arg)) || GIT_CONFIG_READ_SUBCOMMANDS.has(firstWord)) return;
@@ -3549,7 +3594,10 @@ function checkGit(args, context, inputUnknown = false, prefixWords = []) {
   checkGitNoVerify(subcommand, flagWords);
   checkGitSecretReads(subcommand, rest);
   checkGitReArtifacts(args.slice(0, index), subcommand, rest, flagWords, context, inputUnknown, prefixWords);
-  if (subcommand === 'config') checkGitConfig(rest, context);
+  if (subcommand === 'config') {
+    checkGitHooksUnset(args.slice(0, index), rest, context, prefixWords);
+    checkGitConfig(rest, context);
+  }
   if (subcommand !== undefined && !GIT_COMMANDS.has(subcommand) && !isComputedWord(subcommand)) {
     checkGitAliasUse(subcommand, rest, context);
   }
@@ -6435,7 +6483,7 @@ function checkFoldersHoldingRoots(scope, context, checksForeign = true) {
     if (!folder) return;
     const root = checksForeign ? foreign.foreignRootBelow(folder, !movesOrDeletes) : null;
     if (root) {
-      stop(`${arg} holds ${root}, which belongs to another agent client`, 'name only the files or folders of this task inside it');
+      stop(`${arg} may hold ${root}, which belongs to another agent client`, 'name only the files or folders of this task inside it');
     }
     const aboveConfigDir = configDir && foreign.isWithin(configDir, folder) && !foreign.isWithin(folder, configDir);
     if (movesOrDeletes && aboveConfigDir) refuseGuard(arg, `${name} moves or deletes the folder that holds the config dir`);

@@ -222,7 +222,7 @@ function refusalOf(value, directories, search, checks) {
   if (!checks.onDisk || !checks.folder || GLOB_CHARACTER.test(value)) return null;
   const folder = folderToCheck(value, directories, checks.searchTool);
   const below = folder ? foreign.foreignRootBelow(narrowedSearch(folder, search.glob).folder, search.homeExempt) : null;
-  return below ? `${shownText(value)} holds another agent client's folder (${below}); search a folder below it` : null;
+  return below ? `${shownText(value)} may hold another agent client's folder (${below}); name the file, or search a folder below it` : null;
 }
 
 // Grep's glob field split as the client passes it to rg: at spaces, and at commas outside a {...} group.
@@ -482,7 +482,7 @@ lib.main(HOOK, input => {
   // a search that names no folder reads the working directory: refused when that folder holds another client's folder
   const cwdRoot = !searched.includes('') ? null
     : foreign.foreignRootBelow(narrowedSearch(foreign.directoryOf(cwd, []) || cwd, search.glob).folder, search.homeExempt);
-  if (cwdRoot) stop(`${cwd} holds another agent client's folder (${cwdRoot}); give the search a path`, foreign.ownCopyHint());
+  if (cwdRoot) stop(`${cwd} may hold another agent client's folder (${cwdRoot}); name the file, or give the search a folder below it`, foreign.ownCopyHint());
   const mcpTool = MCP_TOOL.test(toolName);
   const repositoryInput = !searchTool && REPOSITORY_FIELDS.every(name => typeof toolInput[name] === 'string' && toolInput[name] !== '');
   const allTexts = Object.entries(toolInput).filter(([name]) => !textFields.has(name))

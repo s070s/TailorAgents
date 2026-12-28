@@ -683,7 +683,7 @@ async function assertIsolated(client, logFiles, payloadNamed) {
 
 // The texts a refusal of another client's folder carries (foreign.js through pre-bash, read-guard and the rest): the
 // folder itself, or a search folder that holds one.
-const FOREIGN_REFUSAL = /belongs to another agent client|holds another agent client's folder/;
+const FOREIGN_REFUSAL = /belongs to another agent client|may hold another agent client's folder/;
 
 // A refusal: exit 2 (Claude), or a deny decision on stdout (Claude's JSON form, Copilot, Codex).
 function isRefusal(run) {

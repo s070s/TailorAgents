@@ -532,6 +532,41 @@ describeEachClient(BASH_CLIENTS, target => {
     checkResult(runHook('while ! curl -fs localhost:3000; do sleep 1; done'), 2, 'curl --retry 30');
   });
 
+  // Unsetting core.hooksPath turns hooks off only while the key points at a folder that holds one (R4-SWINDIR-14)
+  test('unsetting core.hooksPath is refused while its folder holds a hook, and passes for a dead or unset value', () => {
+    const scratch = makeScratchTemp('pre-bash-hooks-path').replace(/\\/g, '/');
+    const repo = `${scratch}/repo`;
+    fs.mkdirSync(`${repo}/.githooks`, { recursive: true });
+    fs.mkdirSync(`${repo}/sub`, { recursive: true });
+    fs.mkdirSync(`${repo}/empty`, { recursive: true });
+    fs.writeFileSync(`${repo}/.githooks/pre-commit`, '#!/bin/sh\n');
+    const git = (...args) => assert.equal(spawnSync('git', args, { cwd: repo, encoding: 'utf8', timeout: 20000 }).status, 0);
+    git('init', '-q');
+    const options = { cwd: repo };
+    const unsets = ['git config --unset core.hooksPath', 'git config unset core.hooksPath', 'git config --unset-all core.hooksPath',
+      'git config --local --unset core.hookspath', `git -C "${repo}" config --unset core.hooksPath`];
+    for (const command of unsets) checkResult(runHook(command, options), 0);
+    for (const value of ['empty', 'gone', '/dev/null']) {
+      git('config', 'core.hooksPath', value);
+      for (const command of unsets) checkResult(runHook(command, options), 0);
+    }
+    git('config', 'core.hooksPath', '.githooks');
+    for (const command of unsets) {
+      checkResult(runHook(command, options), 2, 'core.hooksPath');
+      checkResult(runHook(command, { ...options, tool: 'PowerShell' }), 2, 'core.hooksPath');
+    }
+    // from a folder below, after a cd, and where the hook cannot tell which repo or file it is
+    checkResult(runHook('git config --unset core.hooksPath', { cwd: `${repo}/sub` }), 2, 'core.hooksPath');
+    checkResult(runHook(`cd "${repo}" && git config --unset core.hooksPath`, { cwd: scratch }), 2, 'core.hooksPath');
+    for (const command of ['cd "$repo" && git config --unset core.hooksPath', 'git -C "$repo" config --unset core.hooksPath',
+      `git --git-dir "${repo}/.git" config --unset core.hooksPath`, `git config -f "${repo}/.git/config" --unset core.hooksPath`]) {
+      checkResult(runHook(command, { cwd: scratch }), 2, 'core.hooksPath');
+    }
+    checkResult(runHook('git config --get core.hooksPath', options), 0);
+    checkResult(runHook('git config --unset user.name', options), 0);
+    checkResult(runHook('git config core.hooksPath /dev/null', options), 2, 'core.hooksPath');
+  });
+
   // Reverse-engineering targets (core/hooks/cc/re-artifacts.js): git add, stage, update-index --add, mv and commit -a
   // refuse a target of .agents/project/re/targets.json or a built-in file type, only in a repo that has .agents/project/re/.
   describe('reverse-engineering targets', () => {
