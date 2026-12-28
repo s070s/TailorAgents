@@ -444,6 +444,7 @@ test('console: a number, a name or all in the one list picks what is uninstalled
     { answers: ['5, python, 5'], tools: 'python', claude: '', codex: '' },
     { answers: ['9', '4'], tools: 'hyperfine', claude: '', codex: '' },
     { answers: ['0', '4'], tools: 'hyperfine', claude: '', codex: '' },
+    { answers: ['99999999999', '4'], tools: 'hyperfine', claude: '', codex: '' },
     { answers: ['2, codex-desktop', ''], tools: '', claude: '', codex: '' },
   ];
   const result = runRemoveFunctions(newLayout('console-pick'), [
@@ -464,6 +465,22 @@ test('console: a number, a name or all in the one list picks what is uninstalled
   assert.ok(lines.includes('nothing on the PC: 0 asked=0'), result.output);
   assert.match(result.output, /all kept:\r?\n {2}1\. \[keep\] claude-desktop \(Claude desktop app, desktop\)\r?\n {2}2\. \[keep\] claude-cli \(Claude Code CLI, cli\)\r?\n {2}3\. \[keep\] codex-cli \(Codex CLI, cli\)\r?\n {2}4\. \[keep\] hyperfine \(winget: benchmarks\)\r?\n {2}5\. \[keep\] python \(mise\)\r?\n/);
   assert.match(result.output, /^Numbers go from 1 to 5, names as listed/m);
+});
+
+test('-Tools takes numbers and names, and names a number too long for the list as unknown', { skip: noPwsh }, () => {
+  const layout = newLayout('tools-numbers');
+  const resolver = [
+    `$ast = [Management.Automation.Language.Parser]::ParseFile(${quotePwsh(UNINSTALL)}, [ref]$null, [ref]$null)`,
+    "$ast.EndBlock.Statements | Where-Object { $_ -is [Management.Automation.Language.FunctionDefinitionAst] -and $_.Name -eq 'Resolve-ToolName' } | ForEach-Object { . ([scriptblock]::Create($_.Extent.Text)) }",
+  ];
+  const result = runRemoveFunctions(layout, [
+    ...CONSOLE_STAND_IN, ...resolver,
+    '"picked: $(@(Resolve-ToolName $candidates @(\'2,hyperfine\')) -join \',\')"',
+    'try { Resolve-ToolName $candidates @(\'99999999999\') } catch { "refused: $($_.Exception.Message)" }',
+  ]);
+  assert.equal(result.status, 0, result.output);
+  assert.match(result.output, /^picked: python,hyperfine\r?$/m);
+  assert.match(result.output, /^refused: not a toolkit item on this PC: 99999999999; on this PC: hyperfine, python\r?$/m);
 });
 
 test('console: only a yes keeps every program, removes a part or goes ahead; -Parts, -KeepApps and a dry run ask nothing', { skip: noPwsh }, () => {

@@ -650,7 +650,7 @@ function Read-ItemPick($AppItems, $Candidates) {
         $tokens = @((Read-Host -Prompt $prompt).Trim() -split '[,\s]+' | Where-Object { $_ })
         if ($tokens.Count -eq 0) { return @() }
         if ('all' -in $tokens) { return $known }
-        $names = @($tokens | ForEach-Object { if ($_ -match '^\d+$' -and [int]$_ -ge 1 -and [int]$_ -le $entries.Count) { $known[[int]$_ - 1] } else { $_ } })
+        $names = @($tokens | ForEach-Object { if ($_ -match $MenuNumberPattern -and [int]$_ -ge 1 -and [int]$_ -le $entries.Count) { $known[[int]$_ - 1] } else { $_ } })
         if (@($names | Where-Object { $_ -notin $known }).Count -eq 0) { return @($names | Select-Object -Unique) }
         $prompt = "Numbers go from 1 to $($entries.Count), names as listed; numbers or names, comma-separated, or all (empty = keep everything)"
     }

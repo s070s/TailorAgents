@@ -295,7 +295,7 @@ function Resolve-ToolName($Candidates, [string[]]$Requested) {
     $known = @($Candidates | ForEach-Object { $_['name'] })
     if ('all' -in $tokens) { return $known }
     $names = @($tokens | ForEach-Object {
-            if ($_ -match '^\d+$' -and [int]$_ -ge 1 -and [int]$_ -le $Candidates.Count) { $known[[int]$_ - 1] } else { $_ }
+            if ($_ -match $MenuNumberPattern -and [int]$_ -ge 1 -and [int]$_ -le $Candidates.Count) { $known[[int]$_ - 1] } else { $_ }
         })
     $unknown = @($names | Where-Object { $_ -notin $known })
     if ($unknown.Count -gt 0) {
