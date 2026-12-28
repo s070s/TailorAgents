@@ -428,6 +428,10 @@ function Install-CodexConfig {
     $result = ($output -join "`n") | ConvertFrom-Json -AsHashtable
     foreach ($note in @($result['notes'])) { if ($note) { Write-Output "note: $note" } }
     foreach ($kept in @($result['kept'])) { if ($kept) { Write-Output "kept (this PC's own table): [$kept]" } }
+    # a [features] table of the PC keeps the repo's whole table out, so its key is a step for the user
+    if (@($result['kept']) -contains 'features' -and $result['text'] -notmatch '(?m)^\s*(features\.)?omit_skill_descriptions\s*=\s*false') {
+        $ManualSteps.Add('Codex: set `omit_skill_descriptions = false` under [features] in config.toml (your own [features] table keeps the repo''s one out), or the model is given no skill descriptions')
+    }
     switch ($result['state']) {
         'refused' { $Issues.Add((@($result['notes']) -join '; ')) }
         'unchanged' { Write-Output "unchanged: $ConfigTemplateName" }

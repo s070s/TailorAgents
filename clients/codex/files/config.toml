@@ -26,12 +26,14 @@ enabled = false
 [mcp_servers.ghidra-mcp]
 command = "uvx"
 args = ["--from", "git+https://github.com/LaurieWired/GhidraMCP@1e980252087b2479a21b9ca6d82d5829538651a7", "ghidra-mcp", "--ghidra-server", "http://127.0.0.1:8080/"]
+startup_timeout_sec = 120
 enabled = false
 
 [mcp_servers.rea]
 command = "npx"
 args = ["-y", "rea-agents@6.10.1", "mcp"]
 env = { NO_UPDATE_NOTIFIER = "1" }
+startup_timeout_sec = 120
 enabled = false
 
 [mcp_servers.github]
@@ -42,5 +44,8 @@ enabled = false
 [shell_environment_policy]
 set = { CI = "true", PAGER = "cat", GIT_PAGER = "cat", GH_PAGER = "cat", NO_COLOR = "1", FORCE_COLOR = "0", GIT_TERMINAL_PROMPT = "0", DIRENV_LOG_FORMAT = "" }
 
+[features]
+omit_skill_descriptions = false
+
 [sandbox_workspace_write]
-writable_roots = ["<TEMP>"]
+writable_roots = ["<TEMP>", "<CFG>/projects"]

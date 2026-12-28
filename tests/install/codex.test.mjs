@@ -60,7 +60,9 @@ test('install codex writes the managed config.toml block, the hook group and the
   assert.equal(config.agents.reviewer.config_file, 'agents/reviewer.toml');
   assert.deepEqual(Object.keys(config.mcp_servers), ['playwright'], 'only the essential inventory server; microsoft-docs is optional');
   assert.equal(config.mcp_servers.playwright.enabled, false);
-  assert.deepEqual(config.sandbox_workspace_write.writable_roots, [forward(path.join(layout.temp, 'codex'))]);
+  assert.deepEqual(config.sandbox_workspace_write.writable_roots,
+    [forward(path.join(layout.temp, 'codex')), `${forward(layout.codex)}/projects`]);
+  assert.equal(config.features.omit_skill_descriptions, false);
   const role = parseToml(readText(path.join(layout.codex, 'agents', 'reviewer.toml'))).data;
   assert.equal(role.model_reasoning_effort, 'high');
   assert.match(role.developer_instructions, /\S/);
@@ -87,6 +89,19 @@ const USER_CONFIG = [
 ].join('\r\n');
 const USER_HOOKS = { hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: 'node my-hook.mjs' }] }], Notification: [{ hooks: [{ type: 'command', command: 'echo hi' }] }] } };
 const USER_INSTRUCTIONS = '# My own rules\n\n- Keep this line.\n';
+
+test('install codex names the key to set where the PC\'s own [features] table keeps the repo\'s one out', { skip: noPwsh }, () => {
+  const layout = newCodexHome('own-features');
+  fs.mkdirSync(layout.codex, { recursive: true });
+  fs.writeFileSync(path.join(layout.codex, 'config.toml'), '[features]\nmulti_agent = true\n');
+  const first = installCodex(layout);
+  assert.equal(first.status, 0, first.output);
+  assert.match(first.output, /set `omit_skill_descriptions = false` under \[features\]/);
+
+  const configPath = path.join(layout.codex, 'config.toml');
+  fs.writeFileSync(configPath, readText(configPath).replace('multi_agent = true', 'multi_agent = true\nomit_skill_descriptions = false'));
+  assert.doesNotMatch(installCodex(layout).output, /under \[features\]/);
+});
 
 test('install codex over an existing set-up keeps the PC\'s keys, servers, profiles, hooks, AGENTS.md text and skills; a second run changes nothing', { skip: noPwsh }, () => {
   const layout = newCodexHome('existing');
