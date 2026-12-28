@@ -20,6 +20,7 @@ The `workflow:` line printed at session start is authoritative for the session. 
 | `{{agents:skill-invoke}}workflow values` | list every key with its allowed values, every area level and the strategies |
 | `{{agents:skill-invoke}}workflow reset` | delete the user file (back to defaults) |
 | add `--project` | write or reset the project file instead of the user file |
+| `{{agents:skill-invoke}}workflow versions [id=version ...]` | show or change the versions the toolkit installs on this PC (below) |
 
 Run it with: `node "{{agents:config-dir-home}}/scripts/workflow.mjs" <show|preset <name>|area a=level ...|set k=v ...|reset|line|values|review-kind> [--project] --config-dir "{{agents:config-dir-home}}"`. `show --json` gives the values with their sources. Keys, values, areas and levels given to `set` and `area` are case-insensitive; preset names and the files are lower-case. A bad key, value, area or level, or a key or area given twice exits 1 and writes nothing; so does a settings file that is not valid JSON or not an object (fix or reset it first). The config dir must be absolute or start with `~`. A change applies from the next session; the current line stays as printed.
 
@@ -47,8 +48,8 @@ Three steps of detail, coarse to fine: a strategy, one level per area, a single 
 A level strategy (`preset <name>`) writes its level in all four areas plus `implement=on`; `tdd` and `autonomous` write `balanced` with their changes (`values` lists them): every key except `ci`, `flow`, `deadline`, `guard_failure` and `secret_use`. `area` writes only the keys of the areas it names and leaves the rest as they are. Any key can then be changed on its own with `set`; `implement`, `deadline`, `ci`, `flow`, `guard_failure`, `secret_use` and `review_always` are changed only with `set`.
 
 ## Menu (no arguments)
-Only a bare `workflow` with no argument starts the menu; every typed form (a strategy, `area`, `set`, `reset`, `values`, each with or without `--project`) just runs. Run `show` and print its effective values first; `show --json` gives each key's value and source. Ask with {{agents:workflow-menu-tool}}; with no such tool, use a {{agents:workflow-menu-fallback}} answered by its number. The script stays the only writer of the files: never edit them by hand.
-1. Action: "change values" or "reset to defaults". Reset: ask the scope (as in step 2), show the keys that file sets, each going back to the value it gets without that file (the user file's or the default, from `show --json`), then run `reset` (with `--project` for this project) after a yes, run `show` and print the new effective values; after a no, change nothing. Change values: go on with step 2.
+Only a bare `workflow` with no argument starts the menu; every typed form (a strategy, `area`, `set`, `reset`, `values`, each with or without `--project`, and `versions`) just runs. Run `show` and print its effective values first; `show --json` gives each key's value and source. Ask with {{agents:workflow-menu-tool}}; with no such tool, use a {{agents:workflow-menu-fallback}} answered by its number. The script stays the only writer of the files: never edit them by hand.
+1. Action: "change values" or "reset to defaults". A third choice, "tool versions", goes to "Tool versions of this PC" instead: show them, ask what to change, run it. Reset: ask the scope (as in step 2), show the keys that file sets, each going back to the value it gets without that file (the user file's or the default, from `show --json`), then run `reset` (with `--project` for this project) after a yes, run `show` and print the new effective values; after a no, change nothing. Change values: go on with step 2.
 2. Scope: "this project only" (adds `--project`) or "default for all projects" (the user file).
 3. Detail: "one strategy for everything", "a level per area" or "single settings".
    - One strategy: the seven strategies, most thorough first, each with its purpose from the strategy table (split into rounds as the question tool needs).
@@ -132,6 +133,9 @@ Every list of a key's values (this table, `values`, the menus) puts them most de
 - A gate tied to an event that never happens (`test_gate=push` or `review_at=push` with `push=never`; `test_gate=commit` with `commit=off`) runs once at the end instead.
 - `test_end=on` runs on the final tree, after the last commit when commits are allowed.
 - An older `workflow.json` (with `full_suite`, `test_writing`, or `tests=scoped`, `full`, `end` or `related`) is converted to these keys by `show` and by any write; `line` reads it converted without writing. `tests=tdd` or `off` alone is read with its new meaning.
+
+## Tool versions of this PC
+Not a `workflow.json` key: the PC has one version choice for the toolkit, shared with `install.ps1`. Show it with `pwsh -NoProfile -NonInteractive -File "{{agents:skills-dir}}/fresh-pc-setup/scripts/setup.ps1" -ShowVersions`; change it with `-SetVersions lts` (newest LTS for all, a tool without an LTS line its newest stable release), `-SetVersions latest`, or `-SetVersions "node=24.21.0,jq=1.7.1"` (`jq=` takes a tool back to the default). It installs nothing: the next install uses it. A version the script refuses (Node below 24.21.0, for one): show its message; nothing was saved. It refuses to run inside a packaged desktop app such as the Claude desktop app: then give the user the command for a normal terminal.
 
 ## A guard that cannot run
 `guard_failure` says what happens when a guard hook times out or cannot start (Node broken or missing from the PATH). It is a user setting: `--project` is refused and a project file's value is ignored. Only the user chooses `go-on`: an agent never sets `guard_failure=go-on` by itself. {{agents:workflow-guard-failure}}

@@ -7,7 +7,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
-import { PWSH_ARGS, REPO_DIR, SCRIPT_TIMEOUT_MS, fileHashes, newHome, newScratchRoot, noPwsh, quotePwsh, readJson, removeScratchRoot, runPwsh, scratchEnv, wingetPackages, writeFakeProgram, writeFakeWinget } from './helpers.mjs';
+import { PWSH_ARGS, REPO_DIR, SCRIPT_TIMEOUT_MS, fileHashes, newHome, newScratchRoot, noPwsh, quotePwsh, readJson, removeScratchRoot, runInstall, runPwsh, scratchEnv, wingetPackages, writeFakeProgram, writeFakeWinget } from './helpers.mjs';
 
 const CLIENTS = ['claude', 'opencode', 'copilot', 'codex'];
 const TOOLKIT = path.join('skills', 'fresh-pc-setup');
@@ -444,26 +444,117 @@ test('toolkit: setup.ps1 -DryRun names the runtime line it would resolve, reads 
   assert.match(remembered.output, /^DRY RUN: node at node@latest\r?$/m);
 });
 
-test('toolkit: install.ps1 takes the runtime line from -RuntimeVersion, else asks in a console (Enter keeps the last choice), else the last choice, else LTS', { skip: noPwsh }, () => {
-  const layout = newHome(scratchRoot, 'runtime-choice');
-  const resolve = (choice, previous, interactive) => `"${choice || '-'}/${previous || '-'}/${interactive}: " + (Resolve-RuntimeVersion -Choice '${choice}' -PreviousSelection ${previous ? `@{ chosen = @(); runtimeVersion = '${previous}' }` : '$null'} -Interactive:$${interactive})`;
+// OAP-TOOL-VERSIONS: one question after the tools are picked, one saved choice, a version per tool.
+test('toolkit: install.ps1 asks once for newest LTS for all or a version per tool, else takes -RuntimeVersion or the saved choice', { skip: noPwsh }, () => {
+  const layout = newHome(scratchRoot, 'version-choice');
+  const resolve = (name, { choice = '', previous = '$null', interactive }) => [
+    `$choice = Resolve-VersionChoice $inventory @('jq', 'node', 'apktool', 'ghidra') '${choice}' ${previous} -Interactive:$${interactive}`,
+    `"${name}: $($choice.runtimeVersion) " + $(if ($null -eq $choice.toolVersions) { 'not chosen' } else { Get-ToolVersionText $choice.toolVersions })`,
+  ].join('\n');
+  const answer = (...texts) => texts.map(text => `$script:answers.Enqueue('${text}')`).join('\n');
   const result = runInventoryLines(layout, [
     '$script:answers = [System.Collections.Generic.Queue[string]]::new()', '$script:prompts = ""',
     'function Read-Host { param($Prompt) $script:prompts += "$Prompt`n"; $script:answers.Dequeue() }',
-    resolve('Latest', 'Lts', true), resolve('', 'Latest', false), resolve('', '', false),
-    "$script:answers.Enqueue('')", resolve('', 'Latest', true),
-    "$script:answers.Enqueue('x'); $script:answers.Enqueue('2')", resolve('', '', true),
-    "$script:answers.Enqueue('')", resolve('', '', true), '$script:prompts',
+    resolve('unattended', { interactive: false }),
+    resolve('parameter', { choice: 'Latest', interactive: true }),
+    resolve('saved', { previous: "@{ runtimeVersion = 'Lts'; toolVersions = [ordered]@{ jq = '1.7' } }", interactive: true }),
+    answer(''), resolve('empty', { previous: "@{ runtimeVersion = 'Latest'; toolVersions = $null }", interactive: true }),
+    answer('x', '2', '1.7.1', '24.20.0', '24.21.0'), resolve('per-tool', { interactive: true }),
+    answer('2', '', ''), resolve('left-empty', { interactive: true }),
+    '$script:prompts',
   ]);
   assert.equal(result.status, 0, result.output);
-  assert.match(result.output, /^Latest\/Lts\/true: Latest\r?$/m);
-  assert.match(result.output, /^-\/Latest\/false: Latest\r?$/m);
-  assert.match(result.output, /^-\/-\/false: Lts\r?$/m);
-  assert.match(result.output, /^-\/Latest\/true: Latest\r?$/m, 'Enter keeps the last choice');
-  assert.match(result.output, /^-\/-\/true: Latest\r?$/m, 'an unknown answer asks again');
-  assert.match(result.output, /^-\/-\/true: Lts\r?$/m, 'Enter with no last choice is LTS');
-  assert.match(result.output, /Runtime versions \(Node, Java, \.NET\): 1 = newest LTS, found at install time, 2 = newest release \[2\]/);
-  assert.match(result.output, /Runtime versions \(Node, Java, \.NET\): 1 = newest LTS, found at install time, 2 = newest release \[1\]/);
+  for (const line of ['unattended: Lts not chosen', 'parameter: Latest not chosen', 'saved: Lts jq=1.7', 'empty: Lts lts',
+    'per-tool: Lts jq=1.7.1,node=24.21.0', 'left-empty: Lts lts']) {
+    assert.match(result.output, new RegExp(`^${line.replaceAll('.', '\\.')}\\r?$`, 'm'));
+  }
+  assert.match(result.output, /1 = newest LTS for all \(a tool without an LTS line gets its newest stable release\), 2 = a version for each tool \[1\]/);
+  assert.match(result.output, /Version of jq \(Enter = newest stable release, it has no LTS line\)/);
+  assert.match(result.output, /Version of node \(Enter = newest LTS\)/);
+  assert.match(result.output, /node 24\.20\.0 is below 24\.21\.0/);
+  assert.doesNotMatch(result.output, /Version of (apktool|ghidra)/);
+});
+
+test('toolkit: a version is refused unless it is one the package manager takes, and node below 24.21.0 is refused', { skip: noPwsh }, () => {
+  const layout = newHome(scratchRoot, 'version-rules');
+  const cases = [['node', '24.20.0', false], ['node', '24.20', false], ['node', '22', false], ['node', '24', true], ['node', '24.21.0', true],
+    ['node', '26.1.0', true], ['node', 'lts', true], ['jq', '1.7.1', true], ['jq', 'latest', true], ['openocd', '0.12.0-7', true],
+    ['jq', 'lts', false], ['jq', '1.7;calc', false], ['jq', '--source', false], ['jq', '1 .7', false], ['jq', '1.7\n', false],
+    ['apktool', '1.0', false], ['ghidra', '12.0', false]];
+  const result = runInventoryLines(layout, cases.map(([id, version], index) =>
+    `"${index}: $([bool](Get-VersionProblem (Get-ToolById $inventory '${id}') "${version.replace('\n', '`n')}"))"`));
+  assert.equal(result.status, 0, result.output);
+  cases.forEach(([id, version, accepted], index) => assert.match(result.output, new RegExp(`^${index}: ${accepted ? 'False' : 'True'}\\r?$`, 'm'), `${id} ${version}`));
+  // the floor of a choice is the floor of a Node already on the PC (installer/common.ps1)
+  const node = readJson(path.join(renders.claude, 'inventory.json')).tools.find(tool => tool.id === 'node');
+  const common = fs.readFileSync(path.join(REPO_DIR, 'installer', 'common.ps1'), 'utf8');
+  assert.ok(common.includes(`$MinimumNodeVersion = [version]'${node.minimumVersion}'`));
+});
+
+test('toolkit: setup.ps1 saves one version choice for the PC, and the next dry run installs those versions', { skip: noPwsh }, () => {
+  const layout = newHome(scratchRoot, 'saved-versions');
+  fs.mkdirSync(path.dirname(layout.selection), { recursive: true });
+  fs.writeFileSync(layout.selection, JSON.stringify({ chosen: ['hyperfine'], optional: ['hyperfine'], migrated: ['claude'] }));
+  const setup = path.join(renders.claude, 'scripts', 'setup.ps1');
+  const run = args => runPwsh(['-File', setup, ...args], scratchEnv(layout));
+  const only = ['-DryRun', '-Only', 'hyperfine,dotnet-sdk,openjdk21,ghidra,apktool'];
+
+  const allNewest = run(['-SetVersions', 'lts']);
+  assert.equal(allNewest.status, 0, allNewest.output);
+  assert.deepEqual(readJson(layout.selection), { chosen: ['hyperfine'], optional: ['hyperfine'], migrated: ['claude'], runtimeVersion: 'Lts', toolVersions: {} });
+  const lts = run(only);
+  assert.equal(lts.status, 0, lts.output);
+  assert.match(lts.output, /^DRY RUN: node at node@lts\r?$/m);
+  assert.match(lts.output, /^DRY RUN: openjdk21 at the newest LTS/m);
+  const newest = /^DRY RUN: at the newest stable release \(no LTS line\): (.*?)\r?$/m.exec(lts.output)?.[1].split(', ') ?? [];
+  for (const id of ['git', 'jq', 'hyperfine', 'psscriptanalyzer']) assert.ok(newest.includes(id), `${id}: ${lts.output}`);
+  assert.ok(!newest.includes('node') && !newest.includes('apktool') && !newest.includes('ghidra'), lts.output);
+  assert.match(lts.output, /^DRY RUN: ghidra at its pinned 12\.1\.4\r?$/m);
+
+  const changed = run(['-SetVersions', 'node=24.21.0,hyperfine=1.18.0,openjdk21=21,dotnet-sdk=10.0.100,psscriptanalyzer=1.24.0']);
+  assert.equal(changed.status, 0, changed.output);
+  const own = run(only);
+  assert.equal(own.status, 0, own.output);
+  assert.match(own.output, /DRY RUN: mise use -g node@24\.21\.0\r?$/m);
+  assert.match(own.output, /DRY RUN: winget install [^\r\n]* --version 1\.18\.0 sharkdp\.hyperfine\r?$/m);
+  assert.match(own.output, /DRY RUN: winget install [^\r\n]* Microsoft\.OpenJDK\.21\r?$/m);
+  assert.doesNotMatch(own.output, /--version 21 /);
+  assert.match(own.output, /DRY RUN: winget install [^\r\n]* --version 10\.0\.100 Microsoft\.DotNet\.SDK\.10\r?$/m);
+  assert.match(own.output, /DRY RUN: Install-Module PSScriptAnalyzer -RequiredVersion 1\.24\.0/);
+  assert.match(own.output, /DRY RUN: winget install -e --no-upgrade [^\r\n]* jqlang\.jq\r?$/m);
+  assert.doesNotMatch(own.output, /--version [^\r\n]* jqlang\.jq/);
+
+  const saved = fs.readFileSync(layout.selection, 'utf8');
+  for (const bad of ['node=24.20.0', 'hyperfine=1;calc', 'apktool=1.0', 'no-such-tool=1']) {
+    const refused = run(['-SetVersions', bad]);
+    assert.notEqual(refused.status, 0, bad);
+  }
+  assert.equal(fs.readFileSync(layout.selection, 'utf8'), saved, 'a refused choice writes nothing');
+  assert.match(run(['-SetVersions', 'node=24.20.0']).output, /leaves locks and folders behind/);
+  // an id with no version takes the tool back to the default
+  assert.equal(run(['-SetVersions', 'hyperfine=']).status, 0);
+  const shown = run(['-ShowVersions']);
+  assert.match(shown.output, /^versions: newest LTS[^\r\n]*; own versions: node=24\.21\.0,/m);
+  assert.ok(!shown.output.includes('hyperfine='), shown.output);
+});
+
+test('toolkit: a chosen version of a winget package that is installed already is not forced, and said so', { skip: noPwsh }, () => {
+  const statements = [`Install-WingetTool @(@{ id = 'a'; kind = 'winget'; package = 'Pkg.a'; wingetVersion = '2.0' }, @{ id = 'b'; kind = 'winget'; package = 'Pkg.b'; wingetVersion = '3.0' })`];
+  const run = setupRun('winget-version', statements, { env: { FAKE_WINGET_PACKAGES: wingetPackages(['Pkg.a']) } });
+  assert.equal(run.status, 0, run.output);
+  assert.match(run.output, /note: a is installed already, so version 2\.0 was not installed/);
+  assert.deepEqual(run.calls.filter(call => call.startsWith('winget install')).map(call => call.trim().split(' ').slice(-3).join(' ')), ['--version 3.0 Pkg.b']);
+});
+
+// AC-003 through install.ps1: a dry run asks nothing and passes the saved choice on to the toolkit step.
+test('toolkit: an install dry run uses the saved version choice', { skip: noPwsh }, () => {
+  const layout = newHome(scratchRoot, 'install-saved-versions');
+  fs.mkdirSync(path.dirname(layout.selection), { recursive: true });
+  fs.writeFileSync(layout.selection, JSON.stringify({ chosen: ['hyperfine'], optional: ['hyperfine'], migrated: ['claude'], runtimeVersion: 'Lts', toolVersions: { hyperfine: '1.18.0' } }));
+  const result = runInstall(layout, ['-Clients', 'claude', '-DryRun'], { keepSteps: true });
+  assert.equal(result.status, 0, result.output);
+  assert.match(result.output, /^--- runtime versions: newest LTS, found at install time; own versions: hyperfine=1\.18\.0\r?$/m);
+  assert.match(result.output, /DRY RUN: winget install [^\r\n]* --version 1\.18\.0 sharkdp\.hyperfine/);
 });
 
 const REVERSE_ENGINEERING_NEW_IDS = ['ghidra', 'ilspycmd', 'wabt', 'qemu', 'pcsx2', 'dosbox-x', 'upx', 'innoextract', 'cutter', 'windbg', 'radare2', 'undertalemodtool'];

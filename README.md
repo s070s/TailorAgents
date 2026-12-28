@@ -17,7 +17,7 @@ When the variable sets the config dir, the installed rules, skills and agents na
 
 Every client gets the same skills, agents, rules, guard hooks and helper scripts in its own form; [docs/PARITY.md](docs/PARITY.md) lists each item per client as present, its equivalent, or a gap with the reason (`node tools/parity-inventory.mjs` checks it against the renders).
 
-The toolkit choice is stored once for the PC in `%LOCALAPPDATA%\TailorAgents\selection.json`; only the installer reads it. Next to it, `clients.json` records each installed client's config dir, install roots, temp folder and owned paths; only the installer writes it, and every client's guards read it, so they refuse another client's folders wherever its variable put them (a missing or broken file leaves the built-in defaults).
+The toolkit choice, with the versions chosen for it, is stored once for the PC in `%LOCALAPPDATA%\TailorAgents\selection.json`; the installer and the toolkit script (`setup.ps1`) read it. Next to it, `clients.json` records each installed client's config dir, install roots, temp folder and owned paths; only the installer writes it, and every client's guards read it, so they refuse another client's folders wherever its variable put them (a missing or broken file leaves the built-in defaults).
 
 ## Supported PCs
 

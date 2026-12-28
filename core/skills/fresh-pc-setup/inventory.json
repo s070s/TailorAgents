@@ -49,7 +49,7 @@
     { "id": "tokei", "tier": "essential", "kind": "winget", "package": "XAMPPRocky.Tokei", "groups": ["git-repo"], "why": "code size stats; the hooks send wc/cloc here" },
     { "id": "mise", "tier": "essential", "kind": "winget", "package": "jdx.mise", "groups": ["shell-automation"], "why": "pinned runtimes per project; installs node and the npm/pipx/cargo/go/github tools" },
     { "id": "uv", "tier": "essential", "kind": "winget", "package": "astral-sh.uv", "groups": ["python"], "why": "runs the skills' Python scripts and the pipx tools" },
-    { "id": "node", "tier": "essential", "kind": "mise", "package": "node@lts", "versionLine": { "package": "node@{line}" }, "groups": ["javascript"], "why": "runs every hook; npm is included" },
+    { "id": "node", "tier": "essential", "kind": "mise", "package": "node@lts", "versionLine": { "package": "node@{line}" }, "groups": ["javascript"], "minimumVersion": "24.21.0", "minimumReason": "an older Node leaves locks and folders behind without an error", "why": "runs every hook; npm is included" },
     { "id": "psscriptanalyzer", "tier": "essential", "kind": "psmodule", "package": "PSScriptAnalyzer", "groups": ["shell-automation"], "why": "PowerShell linter the PowerShell rule requires" },
 
     { "id": "dotnet-sdk", "tier": "optional", "kind": "winget", "package": "Microsoft.DotNet.SDK.10", "versionLine": { "feed": "dotnet", "package": "Microsoft.DotNet.SDK.{major}" }, "groups": ["dotnet"], "why": ".NET SDK: dotnet build/test/format, the CA analyzers" },

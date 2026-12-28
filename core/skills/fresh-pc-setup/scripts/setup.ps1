@@ -7,12 +7,24 @@
     groups or tools; without it, the optional tools this PC chose (pc-profile.json in the {{agents:fresh-pc-setup-setup-ps1-1}} config dir, written by
     install.ps1). A chosen tool brings the runtime it needs. Reference items are listed, never installed.
     Runtimes with an LTS line (Node, the JDKs, the .NET SDK) install at the newest LTS the vendor's feed names, or with
-    -RuntimeVersion Latest at the newest release; without it, the line this PC chose (pc-profile.json), else LTS.
+    -RuntimeVersion Latest at the newest release; without it, the line this PC chose (selection.json, else
+    pc-profile.json), else LTS. A tool without an LTS line installs its newest stable release.
+    The PC has one version choice (selection.json), which -SetVersions changes without installing anything and
+    -ShowVersions prints; -ToolVersions gives the own versions of one run instead (install.ps1).
 .EXAMPLE
     pwsh -NoProfile -NonInteractive -File .\setup.ps1 -DryRun -Only python,hyperfine
+.EXAMPLE
+    pwsh -NoProfile -NonInteractive -File .\setup.ps1 -SetVersions node=24.21.0,jq=1.7.1
 #>
 [CmdletBinding()]
-param([string[]]$Only, [switch]$DryRun, [ValidateSet('Lts', 'Latest')][string]$RuntimeVersion)
+param(
+    [string[]]$Only, [switch]$DryRun, [ValidateSet('Lts', 'Latest')][string]$RuntimeVersion,
+    # "id=version,id=version", or lts for no own versions
+    [string]$ToolVersions,
+    # as -ToolVersions (an empty version takes a tool back), or lts / latest for every tool
+    [string[]]$SetVersions,
+    [switch]$ShowVersions
+)
 
 # 3.0, not Latest: Latest can add checks in a newer PowerShell and break a working script; on 7.x both mean 3.0.
 Set-StrictMode -Version 3.0
@@ -28,6 +40,8 @@ if (Test-PackagedSetupProcess) {
 $InventoryPath = Join-Path (Split-Path -Parent $PSScriptRoot) 'inventory.json'
 {{agents:fresh-pc-setup-setup-ps1-2}}
 $PcProfilePath = Join-Path $ConfigDir 'pc-profile.json'
+# The one saved choice of the PC, shared by every client and install.ps1.
+$SelectionPath = Join-Path $env:LOCALAPPDATA 'TailorAgents\selection.json'
 # winget exit codes that mean "nothing to do": already installed, no applicable update
 $WingetNothingToDoCodes = @(-1978335135, -1978335189)
 # 0x8A150109 INSTALL_REBOOT_REQUIRED_TO_FINISH: installed; Windows finishes it at the next restart
@@ -146,10 +160,61 @@ function Get-SelectedTool {
     return @($Inventory['tools'] | Where-Object { $_['tier'] -eq 'essential' -or $_['id'] -in $chosen })
 }
 
-# The runtime line: -RuntimeVersion, else the one this PC chose (pc-profile.json, written by install.ps1), else LTS.
+function Read-SavedSelection {
+    if (-not (Test-Path -LiteralPath $SelectionPath)) { return [ordered]@{} }
+    $record = Get-Content -LiteralPath $SelectionPath -Raw | ConvertFrom-Json -AsHashtable -Depth 10
+    if ($record -is [System.Collections.IDictionary]) { return $record }
+    return [ordered]@{}
+}
+
+# The saved own versions of this inventory's tools; one the rules refuse (edited by hand) stops the run.
+function Get-SavedToolVersion {
+    param($Inventory)
+    $saved = (Read-SavedSelection)['toolVersions']
+    if ($saved -isnot [System.Collections.IDictionary]) { return [ordered]@{} }
+    $known = @($saved.Keys | Where-Object { Get-ToolById $Inventory $_ })
+    return ConvertFrom-ToolVersionText $Inventory (@($known | ForEach-Object { "$_=$($saved[$_])" }) -join ',')
+}
+
+function Get-VersionSummary {
+    $record = Read-SavedSelection
+    $line = if ($record['runtimeVersion'] -eq 'Latest') { 'newest release' } else { 'newest LTS (a tool without an LTS line: newest stable release)' }
+    $own = if ($record['toolVersions'] -is [System.Collections.IDictionary]) { $record['toolVersions'] } else { @{} }
+    if ($own.Count -eq 0) { return "versions: $line" }
+    return "versions: $line; own versions: $(Get-ToolVersionText $own)"
+}
+
+# Writes the choice into selection.json, keeping its other keys. A refused entry throws before anything is written.
+function Save-VersionChoice {
+    param($Inventory, [string]$Text)
+    $record = Read-SavedSelection
+    if ($Text -in @('lts', 'latest')) {
+        $record['runtimeVersion'] = if ($Text -eq 'latest') { 'Latest' } else { 'Lts' }
+        $record['toolVersions'] = [ordered]@{}
+    }
+    else {
+        $changes = ConvertFrom-ToolVersionText $Inventory $Text
+        $versions = [ordered]@{}
+        if ($record['toolVersions'] -is [System.Collections.IDictionary]) {
+            foreach ($id in $record['toolVersions'].Keys) { $versions[$id] = $record['toolVersions'][$id] }
+        }
+        foreach ($id in $changes.Keys) {
+            if ($changes[$id]) { $versions[$id] = $changes[$id] } else { $versions.Remove($id) }
+        }
+        $record['toolVersions'] = $versions
+    }
+    if ($IsDryRun) { Write-Output "DRY RUN: save the version choice in $SelectionPath"; return }
+    New-Item -ItemType Directory -Force (Split-Path -Parent $SelectionPath) | Out-Null
+    [IO.File]::WriteAllText($SelectionPath, (($record | ConvertTo-Json -Depth 5) -replace "`r`n", "`n") + "`n")
+    Get-VersionSummary
+}
+
+# The runtime line: -RuntimeVersion, else the one this PC chose (selection.json, else pc-profile.json), else LTS.
 function Get-RuntimeLine {
     param([string]$Requested)
     if ($Requested) { return $Requested }
+    $savedLine = (Read-SavedSelection)['runtimeVersion']
+    if ($savedLine) { return $(if ($savedLine -eq 'Latest') { 'Latest' } else { 'Lts' }) }
     if (-not (Test-Path -LiteralPath $PcProfilePath)) { return 'Lts' }
     $pcProfile = Get-Content -LiteralPath $PcProfilePath -Raw | ConvertFrom-Json -AsHashtable -Depth 10
     $selection = if ($pcProfile -is [System.Collections.IDictionary]) { $pcProfile['selection'] }
@@ -191,20 +256,51 @@ function Resolve-RuntimePackage {
     return $versionLine['package'].Replace('{major}', "$major")
 }
 
-# Sets each selected runtime's package to the chosen line; a dry run reads no feed and says what it would look up.
+# Gives a tool its own version the way its package manager takes one: mise in the package name, winget and PowerShell as
+# an argument. A runtime with a package per major gets that major's package; a bare major needs no version argument.
+function Set-ToolVersion {
+    param([System.Collections.IDictionary]$Tool, [string]$Version)
+    if ($Tool['kind'] -eq 'mise') { $Tool['package'] = "$(Get-MiseToolName $Tool['package'])@$Version"; return }
+    if ($Tool['kind'] -eq 'psmodule') { $Tool['requiredVersion'] = $Version; return }
+    if ($Tool.Contains('versionLine')) {
+        $major = ($Version -split '\.')[0]
+        $Tool['package'] = $Tool['versionLine']['package'].Replace('{major}', $major)
+        if ($Version -eq $major) { return }
+    }
+    $Tool['wingetVersion'] = $Version
+}
+
+# Sets each selected tool's package to its own version, else its runtime line to the chosen one; a dry run reads no feed
+# and says what it would look up.
 function Resolve-SelectedRuntime {
-    param([object[]]$Tools, [string]$Line)
-    foreach ($tool in @($Tools | Where-Object { $_.Contains('versionLine') })) {
+    param([object[]]$Tools, [string]$Line, [System.Collections.IDictionary]$Versions = @{})
+    foreach ($tool in $Tools) {
+        $own = "$($Versions[$tool['id']])"
+        $toolLine = switch ($own) { 'lts' { 'Lts' } 'latest' { 'Latest' } default { $Line } }
+        if ($own -and $own -notin @('lts', 'latest')) {
+            Set-ToolVersion $tool $own
+            if ($IsDryRun) { Write-Output "DRY RUN: $($tool['id']) at version $own" }
+            continue
+        }
+        if (-not $tool.Contains('versionLine')) { continue }
         $versionLine = $tool['versionLine']
         if ($IsDryRun -and $versionLine.Contains('feed')) {
             $ltsOnly = $versionLine.Contains('ltsOnly') -and $versionLine['ltsOnly']
-            $lineText = if ($Line -eq 'Latest' -and -not $ltsOnly) { 'newest release' } else { 'newest LTS' }
+            $lineText = if ($toolLine -eq 'Latest' -and -not $ltsOnly) { 'newest release' } else { 'newest LTS' }
             Write-Output "DRY RUN: $($tool['id']) at the $lineText the $($versionLine['feed']) feed names (pinned fallback: $($tool['package']))"
             continue
         }
-        $tool['package'] = Resolve-RuntimePackage $tool $Line
+        $tool['package'] = Resolve-RuntimePackage $tool $toolLine
         if ($IsDryRun) { Write-Output "DRY RUN: $($tool['id']) at $($tool['package'])" }
     }
+}
+
+# The dry run's lines for what has no LTS line, so that every tool to install is named with its version.
+function Write-StableVersionNote {
+    param([object[]]$Tools, [System.Collections.IDictionary]$Versions = @{})
+    $newest = @($Tools | Where-Object { $_['kind'] -in $VersionedKinds -and -not $_.Contains('versionLine') -and "$($Versions[$_['id']])" -in @('', 'latest') })
+    if ($newest.Count -gt 0) { Write-Output "DRY RUN: at the newest stable release (no LTS line): $(@($newest | ForEach-Object { $_['id'] }) -join ', ')" }
+    foreach ($tool in @($Tools | Where-Object { $_['kind'] -eq 'release-zip' })) { Write-Output "DRY RUN: $($tool['id']) at its pinned $($tool['version'])" }
 }
 
 # Tools another chosen tool needs install first (cargo-binstall before the cargo: tools).
@@ -260,10 +356,11 @@ function Get-InstalledMiseTool {
 
 # A failed install counts as a change too (it can leave some behind); "nothing to do" does not.
 function Install-WingetPackage {
-    param([string]$Id)
-    Invoke-Step "winget $($WingetInstallArguments -join ' ') $Id" {
+    param([string]$Id, [string]$Version)
+    $arguments = @($WingetInstallArguments) + @(if ($Version) { '--version', $Version }) + $Id
+    Invoke-Step "winget $($arguments -join ' ')" {
         $PSNativeCommandUseErrorActionPreference = $false
-        $output = winget @WingetInstallArguments $Id
+        $output = winget @arguments
         if ($LASTEXITCODE -in $WingetNothingToDoCodes) { return }
         $script:ToolkitChanged = $true
         if ($LASTEXITCODE -eq $WingetRebootCode) { Write-Output "note: restart Windows to finish installing $Id"; return }
@@ -375,7 +472,14 @@ function Install-ReleaseZip {
 }
 
 function Install-PowerShellModule {
-    param([string]$Name, [string]$MinimumVersion = '0.0')
+    param([string]$Name, [string]$MinimumVersion = '0.0', [string]$RequiredVersion)
+    if ($RequiredVersion) {
+        if (Get-Module -ListAvailable -Name $Name | Where-Object { "$($_.Version)" -eq $RequiredVersion }) { return }
+        Invoke-Step "Install-Module $Name -RequiredVersion $RequiredVersion -Scope CurrentUser -Force -SkipPublisherCheck" {
+            Install-Module $Name -RequiredVersion $RequiredVersion -Scope CurrentUser -Force -SkipPublisherCheck
+        }
+        return
+    }
     if (Get-Module -ListAvailable -Name $Name | Where-Object { $_.Version -ge [version]$MinimumVersion }) { return }
     Invoke-Step "Install-Module $Name -MinimumVersion $MinimumVersion -Scope CurrentUser -Force -SkipPublisherCheck" {
         # Windows ships Pester 3.4 signed by another publisher; a newer major version needs -SkipPublisherCheck.
@@ -469,8 +573,13 @@ function Install-WingetTool {
     if ($Tools.Count -eq 0) { return }
     $installedIds = Get-InstalledWingetId
     foreach ($tool in $Tools) {
-        if ($installedIds -and $installedIds.Contains($tool['package'])) { continue }
-        Install-WingetPackage $tool['package']
+        $version = if ($tool.Contains('wingetVersion')) { $tool['wingetVersion'] } else { '' }
+        if ($installedIds -and $installedIds.Contains($tool['package'])) {
+            # --no-upgrade: changing an installed program's version is the user's call
+            if ($version) { Write-Output "note: $($tool['id']) is installed already, so version $version was not installed; uninstall it first to change it" }
+            continue
+        }
+        Install-WingetPackage $tool['package'] $version
     }
 }
 
@@ -511,6 +620,13 @@ function Get-ProfileTool {
 }
 
 $inventory = Get-Content -LiteralPath $InventoryPath -Raw | ConvertFrom-Json -AsHashtable -Depth 10
+if ($PSBoundParameters.ContainsKey('SetVersions')) {
+    # pwsh -File passes "a,b" as one string, -Command as a list
+    Save-VersionChoice $inventory ($SetVersions -join ',')
+    return
+}
+if ($ShowVersions) { Get-VersionSummary; return }
+$versions = if ($PSBoundParameters.ContainsKey('ToolVersions')) { ConvertFrom-ToolVersionText $inventory $ToolVersions } else { Get-SavedToolVersion $inventory }
 $selected = @(Get-SelectedTool -Inventory $inventory -OnlyNames $Only)
 $selectedIds = @($selected | ForEach-Object { $_['id'] })
 $notInstallable = @($selected | Where-Object { -not (Test-InstallableItem $_) })
@@ -518,7 +634,9 @@ Write-Output "tools: $(@($selected | Where-Object { Test-InstallableItem $_ } | 
 Write-ReferenceItem $notInstallable
 Write-NotInstalledHere $inventory $Only
 if ($IsDryRun) { Write-Output 'a dry run does not check which winget and mise tools are already installed; the real run skips those' }
-Resolve-SelectedRuntime $selected (Get-RuntimeLine $RuntimeVersion)
+$installable = @($selected | Where-Object { Test-InstallableItem $_ })
+Resolve-SelectedRuntime $installable (Get-RuntimeLine $RuntimeVersion) $versions
+if ($IsDryRun) { Write-StableVersionNote $installable $versions }
 
 Install-WingetTool @($selected | Where-Object { $_['kind'] -eq 'winget' })
 # runtimes winget added (go, dotnet, ruby) must be visible to mise right away
@@ -534,7 +652,8 @@ foreach ($tool in @($selected | Where-Object { $_['kind'] -eq 'release-zip' })) 
 
 foreach ($tool in @($selected | Where-Object { $_['kind'] -eq 'psmodule' })) {
     $minimumVersion = if ($tool.Contains('minimumVersion')) { $tool['minimumVersion'] } else { '0.0' }
-    Install-PowerShellModule -Name $tool['package'] -MinimumVersion $minimumVersion
+    $requiredVersion = if ($tool.Contains('requiredVersion')) { $tool['requiredVersion'] } else { '' }
+    Install-PowerShellModule -Name $tool['package'] -MinimumVersion $minimumVersion -RequiredVersion $requiredVersion
 }
 
 $profileTools = @(Get-ProfileTool $selectedIds)

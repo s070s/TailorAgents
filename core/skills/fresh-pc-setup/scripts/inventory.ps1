@@ -15,6 +15,63 @@ function Get-MiseToolName([string]$Package) {
     return $Package
 }
 
+# The kinds of tool a version can be chosen for; a by-hand item, a pinned release zip and a part of another item have none.
+$VersionedKinds = @('winget', 'mise', 'psmodule')
+# A version as a package manager takes it (21.0.4, 0.12.0-7): it starts with a digit and holds nothing that could become
+# another argument.
+$VersionPattern = '\A[0-9]+(\.[0-9]+)*(-[0-9A-Za-z]+(\.[0-9A-Za-z]+)*)?\z'
+
+function Get-ToolById($Inventory, [string]$Id) {
+    return @($Inventory['tools'] | Where-Object { $_['id'] -eq $Id }) | Select-Object -First 1
+}
+
+# True when the parts a version names are below the floor's: 24.20 is below 24.21.0, 24 is not (its newest release).
+function Test-VersionBelow([string]$Version, [string]$Floor) {
+    $parts = @(($Version -split '-')[0] -split '\.')
+    $floorParts = @($Floor -split '\.')
+    for ($index = 0; $index -lt [Math]::Min($parts.Count, $floorParts.Count); $index++) {
+        if ([long]$parts[$index] -ne [long]$floorParts[$index]) { return [long]$parts[$index] -lt [long]$floorParts[$index] }
+    }
+    return $false
+}
+
+# Why a tool cannot be given this version; '' when it can. 'latest' is the newest release, 'lts' the newest LTS.
+function Get-VersionProblem($Tool, [string]$Version) {
+    $id = $Tool['id']
+    if ($Tool['kind'] -notin $VersionedKinds) { return "$id has no version to choose" }
+    if ($Version -eq 'latest') { return '' }
+    if ($Version -eq 'lts') {
+        if ($Tool.Contains('versionLine')) { return '' }
+        return "$id has no LTS line: give a version or latest"
+    }
+    if ($Version -notmatch $VersionPattern) { return "'$Version' is no version of $id`: digits and dots (21.0.4), latest, or lts for a tool with an LTS line" }
+    if ($Tool.Contains('minimumVersion') -and (Test-VersionBelow $Version $Tool['minimumVersion'])) {
+        $reason = if ($Tool.Contains('minimumReason')) { ": $($Tool['minimumReason'])" } else { '' }
+        return "$id $Version is below $($Tool['minimumVersion'])$reason"
+    }
+    return ''
+}
+
+# "id=version,id=version" (and 'lts' for none) as id -> version; an unknown id or a refused version throws. An id with an
+# empty version stays empty: it takes that tool back to the default.
+function ConvertFrom-ToolVersionText($Inventory, [string]$Text) {
+    $versions = [ordered]@{}
+    foreach ($entry in @($Text -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ -and $_ -ne 'lts' })) {
+        $id, $version = $entry -split '=', 2
+        $tool = Get-ToolById $Inventory $id
+        if (-not $tool -or $null -eq $version) { throw "'$entry' is not <tool id>=<version> with a tool of inventory.json" }
+        $problem = if ($version) { Get-VersionProblem $tool $version } else { '' }
+        if ($problem) { throw $problem }
+        $versions[$id] = $version
+    }
+    return $versions
+}
+
+function Get-ToolVersionText([System.Collections.IDictionary]$Versions) {
+    if (-not $Versions -or $Versions.Count -eq 0) { return 'lts' }
+    return @($Versions.Keys | ForEach-Object { "$_=$($Versions[$_])" }) -join ','
+}
+
 # The group and item names this inventory knows.
 function Get-KnownInventoryName($Inventory) {
     return @(Get-InventoryItem $Inventory | ForEach-Object { Get-PluginName $_['id'] }) + @($Inventory['groups'] | ForEach-Object { $_['id'] })

@@ -32,7 +32,8 @@ param(
     [string]$Set,
     [string[]]$Optional,
     # Node, Java and .NET: Lts = the newest LTS the vendor's feed names at install time, Latest = the newest release.
-    # Left out: a question in a console, else this PC's last choice, else Lts.
+    # Left out: this PC's saved version choice; without one, a question in a console (newest LTS for all, or a version for
+    # each tool), else Lts.
     [ValidateSet('Lts', 'Latest')]
     [string]$RuntimeVersion,
     [switch]$SkipToolkit,
@@ -99,6 +100,10 @@ function Save-Selection($PreviousSelection, [string[]]$Clients) {
         $keptNames = @($records | ForEach-Object { Get-SelectionName $_ } | Where-Object { ($_ -split ':-')[0] -notin $knownNames })
         $migrated = @(@($records | ForEach-Object { $_['migrated'] }) + $Clients | Where-Object { $_ } | Select-Object -Unique)
         $document = [ordered]@{ chosen = @(@($Selection.chosen) + $keptNames | Select-Object -Unique); optional = @($Selection.optional); migrated = $migrated; runtimeVersion = $Selection.runtimeVersion }
+        # absent until a version choice was made, so a later console run still asks; another run's choice is kept
+        $toolVersions = $Selection['toolVersions']
+        if ($null -eq $toolVersions -and $current -is [System.Collections.IDictionary]) { $toolVersions = $current['toolVersions'] }
+        if ($null -ne $toolVersions) { $document.toolVersions = $toolVersions }
         Install-GeneratedFile -Path $SelectionPath -Text (($document | ConvertTo-Json -Depth 5) + "`n") -Label $SelectionPath
     }
 }
@@ -246,16 +251,20 @@ try {
         toolIds   = Get-SelectedId $Inventory['tools'] $chosenOptional
         pluginIds = Get-SelectedId $(if ($Inventory.Contains('plugins')) { $Inventory['plugins'] }) $chosenOptional
         mcpIds    = Get-SelectedId $(if ($Inventory.Contains('mcp')) { $Inventory['mcp'] }) $chosenOptional
-        # the question only when the toolkit step runs
-        runtimeVersion = Resolve-RuntimeVersion -Choice $RuntimeVersion -PreviousSelection $previousSelection -Interactive ((Test-InteractiveConsole) -and -not $SkipToolkit)
     }
-    Write-Output "--- runtime versions: $(if ($Selection.runtimeVersion -eq 'Latest') { 'newest release' } else { 'newest LTS, found at install time' })"
+    # the question only when the toolkit step runs
+    $versionChoice = Resolve-VersionChoice -Inventory $Inventory -ToolIds $Selection.toolIds -RuntimeVersion $RuntimeVersion -PreviousSelection $previousSelection -Interactive ((Test-InteractiveConsole) -and -not $SkipToolkit)
+    $Selection.runtimeVersion = $versionChoice.runtimeVersion
+    $Selection.toolVersions = $versionChoice.toolVersions
+    $toolVersionText = Get-ToolVersionText $Selection.toolVersions
+    $lineText = if ($Selection.runtimeVersion -eq 'Latest') { 'newest release' } else { 'newest LTS, found at install time' }
+    Write-Output "--- runtime versions: $lineText$(if ($toolVersionText -ne 'lts') { "; own versions: $toolVersionText" })"
     $optionalToolCount = @($Inventory['tools'] | Where-Object { $_['tier'] -eq 'optional' -and $_['id'] -in $chosenOptional -and (Test-InstallableItem $_) }).Count
     Write-Output "--- selection: essentials + $optionalToolCount optional tools; chosen: $(Get-ListText $chosenNames)"
     Save-Selection -PreviousSelection $previousSelection -Clients $requestedClients
     Save-ClientFolder -Clients $requestedClients
 
-    if (-not $SkipToolkit) { Install-Toolkit -SetupScript (Join-Path $firstToolkit 'scripts\setup.ps1') -ToolIds $Selection.toolIds -RuntimeVersion $Selection.runtimeVersion }
+    if (-not $SkipToolkit) { Install-Toolkit -SetupScript (Join-Path $firstToolkit 'scripts\setup.ps1') -ToolIds $Selection.toolIds -RuntimeVersion $Selection.runtimeVersion -ToolVersions $toolVersionText }
     Write-NewIssue
     # After the toolkit, so a Git installed just now is found.
     $script:PcProfile = Get-PcProfile

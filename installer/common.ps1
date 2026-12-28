@@ -827,25 +827,40 @@ function Resolve-Selection($Inventory, $MenuEntries, $PreviousSelection, [string
     return $keptNames
 }
 
-# The runtime line (Lts or Latest): -RuntimeVersion, else a question in a console (Enter keeps the last choice), else
-# this PC's last choice, else LTS.
-function Resolve-RuntimeVersion([string]$Choice, $PreviousSelection, [bool]$Interactive) {
-    if ($Choice) { return $Choice }
-    $previous = if ($PreviousSelection -is [System.Collections.IDictionary] -and $PreviousSelection['runtimeVersion'] -eq 'Latest') { 'Latest' } else { 'Lts' }
-    if ($Interactive) { return Read-RuntimeVersion $previous }
-    return $previous
+# The version choice for the picked tools: the runtime line (Lts or Latest) and the own versions by tool id, $null while
+# nothing was chosen. -RuntimeVersion or a saved choice answers; else a console asks once; else newest LTS.
+function Resolve-VersionChoice($Inventory, [string[]]$ToolIds, [string]$RuntimeVersion, $PreviousSelection, [bool]$Interactive) {
+    $previous = if ($PreviousSelection -is [System.Collections.IDictionary]) { $PreviousSelection } else { @{} }
+    $saved = $previous['toolVersions']
+    if ($saved -isnot [System.Collections.IDictionary]) { $saved = $null }
+    if (-not $RuntimeVersion -and $null -eq $saved -and $Interactive) { return Read-VersionChoice $Inventory $ToolIds }
+    $line = if ($RuntimeVersion) { $RuntimeVersion } elseif ($previous['runtimeVersion'] -eq 'Latest') { 'Latest' } else { 'Lts' }
+    return [ordered]@{ runtimeVersion = $line; toolVersions = $saved }
 }
 
-function Read-RuntimeVersion([string]$Default) {
-    $defaultAnswer = if ($Default -eq 'Latest') { '2' } else { '1' }
-    $prompt = "Runtime versions (Node, Java, .NET): 1 = newest LTS, found at install time, 2 = newest release [$defaultAnswer]"
+# One question after the tools are picked; with "a version for each tool", one per tool that has a version to choose.
+function Read-VersionChoice($Inventory, [string[]]$ToolIds) {
+    $versions = [ordered]@{}
+    $choice = [ordered]@{ runtimeVersion = 'Lts'; toolVersions = $versions }
+    $prompt = 'Versions of the picked tools: 1 = newest LTS for all (a tool without an LTS line gets its newest stable release), 2 = a version for each tool [1]'
     for (;;) {
         $answer = (Read-Host -Prompt $prompt).Trim()
-        if ($answer -eq '') { $answer = $defaultAnswer }
-        if ($answer -eq '1') { return 'Lts' }
-        if ($answer -eq '2') { return 'Latest' }
-        $prompt = 'Answer 1 (newest LTS) or 2 (newest release)'
+        if ($answer -in @('', '1')) { return $choice }
+        if ($answer -eq '2') { break }
+        $prompt = 'Answer 1 (newest LTS for all) or 2 (a version for each tool)'
     }
+    foreach ($tool in @($Inventory['tools'] | Where-Object { $_['id'] -in $ToolIds -and $_['kind'] -in $VersionedKinds })) {
+        $newest = if ($tool.Contains('versionLine')) { 'newest LTS' } else { 'newest stable release, it has no LTS line' }
+        $question = "Version of $($tool['id']) (Enter = $newest)"
+        for (;;) {
+            $version = (Read-Host -Prompt $question).Trim()
+            if (-not $version) { break }
+            $problem = Get-VersionProblem $tool $version
+            if (-not $problem) { $versions[$tool['id']] = $version; break }
+            $question = "$problem. Version of $($tool['id']) (Enter = $newest)"
+        }
+    }
+    return $choice
 }
 
 # The names a recorded selection chose (older profiles kept only the expanded item names).
@@ -866,10 +881,12 @@ function Read-PreviousSelection([string]$SelectionPath, [System.Collections.IDic
     $names = [System.Collections.Generic.List[string]]::new()
     $migrated = [System.Collections.Generic.List[string]]::new()
     $runtimeVersion = $null
+    $toolVersions = $null
     if ($found) {
         foreach ($name in @(Get-SelectionName $document)) { if (-not $names.Contains("$name")) { $names.Add("$name") } }
         foreach ($client in @($(if ($document.Contains('migrated')) { $document['migrated'] }))) { $migrated.Add("$client") }
         if ($document.Contains('runtimeVersion')) { $runtimeVersion = "$($document['runtimeVersion'])" }
+        $toolVersions = $document['toolVersions']
     }
     foreach ($client in @($ProfilePaths.Keys)) {
         if ($migrated.Contains($client)) { continue }
@@ -879,7 +896,7 @@ function Read-PreviousSelection([string]$SelectionPath, [System.Collections.IDic
         foreach ($name in @(Get-SelectionName $pcProfile['selection'])) { if (-not $names.Contains("$name")) { $names.Add("$name") } }
     }
     if (-not $found) { return $null }
-    return [ordered]@{ chosen = @($names); migrated = @($migrated); runtimeVersion = $runtimeVersion }
+    return [ordered]@{ chosen = @($names); migrated = @($migrated); runtimeVersion = $runtimeVersion; toolVersions = $toolVersions }
 }
 
 # --- this PC
@@ -1405,11 +1422,11 @@ function Test-ClientChanged {
 # True when the toolkit step changed programs, PATH or a shell profile.
 $ToolkitChanged = $false
 
-function Install-Toolkit([string]$SetupScript, [string[]]$ToolIds, [string]$RuntimeVersion) {
+function Install-Toolkit([string]$SetupScript, [string[]]$ToolIds, [string]$RuntimeVersion, [string]$ToolVersions) {
     Write-Output '--- toolkit (setup.ps1)'
     Assert-NotTestInstall 'the toolkit step'
     if (-not (Test-Path -LiteralPath $SetupScript)) { $Issues.Add('toolkit: setup.ps1 not in the repo'); return }
-    $arguments = @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', $SetupScript, '-Only', ($ToolIds -join ','), '-RuntimeVersion', $RuntimeVersion)
+    $arguments = @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', $SetupScript, '-Only', ($ToolIds -join ','), '-RuntimeVersion', $RuntimeVersion, '-ToolVersions', $ToolVersions)
     if ($DryRun) { $arguments += '-DryRun' }
     $PSNativeCommandUseErrorActionPreference = $false
     # setup.ps1 ends with a "toolkit changed" line when it installed programs or changed PATH or a shell profile.

@@ -85,7 +85,7 @@ Each client touches only its own folders, so you can add another one later with 
 | `-Set Essentials` | Toolkit: the essential tools only |
 | `-Set All` | Toolkit: every essential and optional tool |
 | `[-Set Pick] -Optional <groups or names>` | Toolkit: the essentials plus the optional groups or tools you name, e.g. `-Optional python,hyperfine`. A group can leave members out with `:-<member>`, e.g. `-Optional terminal-for-you:-bat:-delta` (a left-out member still comes when another chosen group has it or a chosen tool needs it) |
-| `-RuntimeVersion Lts` / `Latest` | Toolkit: Node, Java (Temurin, Microsoft OpenJDK) and the .NET SDK at the newest LTS their vendor names at install time (default), or at the newest release (Microsoft OpenJDK has LTS builds only). Left out: a question in a console, else the PC's last choice, saved in `selection.json`. A vendor feed that does not answer within 15 s → the version pinned in `inventory.json`, and the run says so |
+| `-RuntimeVersion Lts` / `Latest` | Toolkit: Node, Java (Temurin, Microsoft OpenJDK) and the .NET SDK at the newest LTS their vendor names at install time (default), or at the newest release (Microsoft OpenJDK has LTS builds only). It answers the version question below. A vendor feed that does not answer within 15 s → the version pinned in `inventory.json`, and the run says so |
 | `-SkipToolkit` | Install no tools, only the client set-ups |
 | `-SkipPlugins` | Claude Code: skip its plugins |
 | `-SkipApp` | Check and install no desktop app and no CLI |
@@ -95,6 +95,8 @@ Each client touches only its own folders, so you can add another one later with 
 | `-CodexAgentModel searcher=<model-id>` | Codex: the model of `searcher`, `implementer` or `reviewer`, written as `model = "<id>"` into `agents/<role>.toml` (left out: a model line already there stays) |
 
 **Toolkit menu.** Without `-Set`, an interactive console shows a menu. Enter keeps the PC's last choice (or means the essentials only on a first install). With "essentials + groups you pick", each group you choose then lists its optional members, all chosen; name or number the ones to leave out (Enter keeps them all). Essentials are never listed: they always install. A run that is not interactive uses the PC's last choice, else the essentials only. The choice is saved in `%LOCALAPPDATA%\TailorAgents\selection.json`, left-out members included (`terminal-for-you:-bat`), so keeping the last choice restores exactly those items; a `selection.json` from before, with plain group names, still works.
+
+**Versions.** After the tools are picked, a console asks once: newest LTS for all, or a version for each tool (Enter means newest LTS; a tool without an LTS line gets its newest stable release). A version is digits and dots (`21.0.4`), `latest`, or `lts` for a tool with an LTS line; Node below 24.21.0 is refused, and by-hand items and pinned downloads have no version. The answer is saved in `selection.json` and used without a new question; a run that is not interactive uses it too, else newest LTS. Change it with `/workflow` (in Codex `$workflow`) or `setup.ps1 -SetVersions`. A winget program that is installed already keeps its version; uninstall it first to get another one.
 
 Example without any menu:
 ```powershell
