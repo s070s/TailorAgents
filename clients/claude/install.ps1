@@ -24,6 +24,14 @@ $RetiredAllowRules = @('Bash(fd:*)', 'Bash(gh pr checks:*)', 'Bash(gh pr view:*)
 $RetiredStashForms = @('git stash', 'git stash *', 'git stash -*', 'git stash:*', 'git stash apply *', 'git stash branch *',
     'git stash clear *', 'git stash drop *', 'git stash pop *', 'git stash push *', 'git stash save *')
 $RetiredDenyRules += foreach ($form in $RetiredStashForms) { "Bash($form)"; "PowerShell($form)" }
+# Former Read deny rules: without // they covered only the folder the session started in, and .env.* also refused the
+# example files (.env.example and its like).
+$RetiredReadNames = @(
+    '.env.*', '.env', '.env.local', '.env.*.local', '.env.development', '.env.production', '.env.test',
+    '.env.staging', '.env.dev', '.env.prod', '.env.qa', '.env.ci', '.env.stage', '.env.preview', '.envrc',
+    'mise.local.toml', '*.pem', '*.key', '*.pfx', '*.p12', '*.ppk', '.git-credentials', '.credentials.json',
+    'mcp-auth.json', 'id_rsa', 'id_dsa', 'id_ecdsa', 'id_ecdsa_sk', 'id_ed25519', 'id_ed25519_sk')
+$RetiredDenyRules += foreach ($name in $RetiredReadNames) { "Read(**/$name)" }
 # Former env values: a 10-minute default command timeout and 50,000 chars of command output per call cost time and
 # context; Claude Code's defaults (2 minutes, 30,000 chars) apply instead. Removed only while they hold these values.
 $RetiredEnvValues = @{ BASH_DEFAULT_TIMEOUT_MS = '600000'; BASH_MAX_OUTPUT_LENGTH = '50000' }

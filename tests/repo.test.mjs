@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import { createRequire } from 'node:module';
 import path from 'node:path';
 import { ALL_CLIENTS, REPO_DIR, describeEachClient } from './support/rendered-clients.mjs';
 import { filesUnder, readFrontmatter, readJson, skillFiles } from './support/tree-files.mjs';
@@ -340,6 +341,12 @@ describeEachClient(ALL_CLIENTS, target => {
   test('the rules let a started process run until the session ends, but stop helpers and a subagent\'s processes before the report', () => {
     // a server the owner is to look at must outlive the report that points to it
     assert.match(rulesText(), /before the session ends \(helpers, load generators and a subagent's: before the report\) stop every process you started, children included/);
+  });
+
+  test('the secrets rule names the example files that secrets.js lets through', () => {
+    const secrets = createRequire(import.meta.url)(path.join(target.treeDir, 'hooks', 'cc', 'secrets.js'));
+    const line = rulesText().split('\n').find(text => text.includes('Secrets: never read'));
+    for (const name of secrets.ENV_TEMPLATES) assert.ok(line.includes(`\`${name}\``), `${name} in: ${line}`);
   });
 
   test('the C# and justfile rules reach the client, as a rule file or inline in the rules file', () => {

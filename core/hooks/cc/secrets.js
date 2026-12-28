@@ -649,5 +649,5 @@ function codePlaces(code, start, end, names, openCalls = 0, seen = new Set()) {
   return [...uses].flatMap(use => codePlaces(code, use.index, use.index + kept[1].length, names, 0, seen));
 }
 
-module.exports = { SECRET_HINT, WHOLE_FILE, asOpaque, below, codePlaces, configFileOf, configSecretsShown, filterPlaces, globMatches,
+module.exports = { ENV_TEMPLATES, SECRET_HINT, WHOLE_FILE, asOpaque, below, codePlaces, configFileOf, configSecretsShown, filterPlaces, globMatches,
   isSecretPath, linesShown, matchesShown, mayNameSecret, memberPlaces, placesHold, secretHint };

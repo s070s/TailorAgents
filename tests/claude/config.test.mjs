@@ -18,6 +18,11 @@ const lib = createRequire(import.meta.url)(path.join(TREE_DIR, 'hooks', 'cc', 'l
 const SKILLS_DIR = path.join(TREE_DIR, 'skills');
 const ITEM_PIPELINE = path.join(SKILLS_DIR, 'worktree-item-pipeline', 'scripts', 'item-pipeline.js');
 const SECOND_MS = 1000;
+// the example files of the one list the guards use (secrets.js)
+const ENV_TEMPLATES = [...createRequire(import.meta.url)(path.join(TREE_DIR, 'hooks', 'cc', 'secrets.js')).ENV_TEMPLATES];
+const SESSION_FOLDER = 'C:/p';
+// the session's folder, a folder below it, another project and another drive
+const READ_FOLDERS = [SESSION_FOLDER, `${SESSION_FOLDER}/sub`, 'C:/other', 'D:/elsewhere/project'];
 
 // [script and mode flags, timeout in ms] of every hook command in settings.json
 function settingsHookTimeouts() {
@@ -105,14 +110,46 @@ test('settings.json deny rules leave the read-only git stash list and show to th
   }
 });
 
-test('settings.json deny rules refuse a Read of the usual .env files and leave the templates readable', () => {
-  const denyRules = SETTINGS.permissions.deny;
-  const denies = name => denyRules.some(rule => ruleMatches(rule.replace('**/', '*/'), 'Read', `C:/p/${name}`));
-  for (const name of ['.env', '.env.local', '.env.development.local', '.env.development', '.env.production', '.env.test',
-    '.env.staging', '.envrc']) {
-    assert.ok(denies(name), name);
+// A Read rule's pattern: `//` anchors it at the file system root, without it the rule covers the session's folder only
+// (code.claude.com/docs/en/permissions). `**/` also matches no folder, `*` stays inside a name.
+function readRuleCovers(rule, filePath) {
+  const match = /^Read\((.*)\)$/.exec(rule);
+  if (!match) return false;
+  const anchored = match[1].startsWith('//');
+  if (!anchored && !filePath.startsWith(`${SESSION_FOLDER}/`)) return false;
+  const pattern = anchored ? match[1].slice(2) : match[1];
+  const target = anchored ? filePath : filePath.slice(SESSION_FOLDER.length + 1);
+  const source = pattern.split('**/').map(part => part.split('*').map(escapeRegex).join('[^/]*')).join('(?:.*/)?');
+  return new RegExp(`^${source}$`).test(target);
+}
+
+function assertReadDenied(names) {
+  for (const filePath of names.flatMap(name => READ_FOLDERS.map(folder => `${folder}/${name}`))) {
+    assert.ok(SETTINGS.permissions.deny.some(rule => readRuleCovers(rule, filePath)), filePath);
   }
-  for (const name of ['.env.example', '.env.sample', '.env.template']) assert.ok(!denies(name), name);
+}
+
+function assertReadAllowed(names) {
+  for (const filePath of names.flatMap(name => READ_FOLDERS.map(folder => `${folder}/${name}`))) {
+    assert.deepEqual(SETTINGS.permissions.deny.filter(rule => readRuleCovers(rule, filePath)), [], filePath);
+  }
+}
+
+test('a Read rule without // covers no file outside the session folder', () => {
+  assert.ok(readRuleCovers('Read(**/.env)', `${SESSION_FOLDER}/sub/.env`));
+  assert.ok(!readRuleCovers('Read(**/.env)', 'C:/other/.env'));
+});
+
+test('settings.json deny rules refuse a Read of the usual .env files on the whole PC and leave the templates readable', () => {
+  assertReadDenied(['.env', '.env.local', '.env.development.local', '.env.development', '.env.production', '.env.test',
+    '.env.staging', '.envrc']);
+  assert.equal(ENV_TEMPLATES.length, 4);
+  assertReadAllowed(ENV_TEMPLATES);
+});
+
+test('settings.json names every Read deny rule from the file system root', () => {
+  const reads = SETTINGS.permissions.deny.filter(rule => rule.startsWith('Read('));
+  assert.deepEqual(reads.filter(rule => !rule.startsWith('Read(//**/')), []);
 });
 
 function preToolGroupRunning(script) {
@@ -243,20 +280,13 @@ test('settings.json deny rules refuse git clean -f forms and leave the dry run a
 
 // CLCFG-09: the Read deny backstop (hook down) names the other .env.<name> files secrets.js refuses, but no template.
 test('settings.json deny rules refuse a Read of the other .env.<name> files secrets.js refuses', () => {
-  const denies = name => SETTINGS.permissions.deny.some(rule => ruleMatches(rule.replace('**/', '*/'), 'Read', `C:/p/${name}`));
-  for (const name of ['.env.dev', '.env.prod', '.env.qa', '.env.ci', '.env.stage', '.env.preview']) {
-    assert.ok(denies(name), name);
-  }
-  for (const name of ['.env.example', '.env.sample', '.env.template']) assert.ok(!denies(name), name);
+  assertReadDenied(['.env.dev', '.env.prod', '.env.qa', '.env.ci', '.env.stage', '.env.preview']);
 });
 
 // SECRETS-06: the Read deny backstop names the key containers and credential stores secrets.js refuses by name.
 test('settings.json deny rules refuse a Read of key containers and credential stores, not of a project auth.json', () => {
-  const denies = name => SETTINGS.permissions.deny.some(rule => ruleMatches(rule.replace('**/', '*/'), 'Read', `C:/p/${name}`));
-  for (const name of ['server.pfx', 'client.p12', 'putty.ppk', '.git-credentials', '.credentials.json', 'mcp-auth.json']) {
-    assert.ok(denies(name), name);
-  }
-  for (const name of ['auth.json', 'credentials.json', 'pfx.md']) assert.ok(!denies(name), name);
+  assertReadDenied(['server.pfx', 'client.p12', 'putty.ppk', '.git-credentials', '.credentials.json', 'mcp-auth.json', 'id_ed25519']);
+  assertReadAllowed(['auth.json', 'credentials.json', 'pfx.md']);
 });
 
 // CLCFG-02..06: the Workflow template.
