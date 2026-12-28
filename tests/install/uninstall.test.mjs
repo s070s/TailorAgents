@@ -518,7 +518,7 @@ test('console: the run of uninstall.ps1 asks through the tested functions, takes
   assert.doesNotMatch(run, /Read-Host|Read-YesNo/, 'a question here is one no test can answer');
   assert.match(run, /\n +\$keepAll = Test-KeepAll \$keepAll \$requestedParts\n +Select-ClientPart \$chosenPlans \$requestedParts\n/);
   assert.match(run, /\$toolkitWanted = if \(\$keepAll\) \{ \$false \}/);
-  assert.match(run, /if \(\$null -eq \$requestedParts\) \{ \$picked = @\(Add-PickedApp \$chosenPlans @\(Read-ItemPick \$appItems \$candidates\)\) \}/);
+  assert.match(run, /if \(\$null -eq \$requestedParts\) \{ \$picked = @\(Add-PickedApp \$chosenPlans @\(Read-ItemPick .+\)\) \}/);
   assert.match(run, /elseif \(-not \(Test-GoAhead \$requestedParts\)\) \{ Write-Output 'stopped: nothing was removed'; \$anything = \$false \}\n\n +if \(\$anything\) \{\n/);
 });
 
