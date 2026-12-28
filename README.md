@@ -114,6 +114,158 @@ Full step-by-step guide: [docs/MANUAL.md](docs/MANUAL.md) (install, every option
 - Copilot is told to skip `~/.agents/skills` (Codex's folder). OpenCode has no switch and also reads `~/.claude/skills` and `~/.agents/skills`; its own copy of every skill wins there, and a skill deny rule hides the other clients' `SKILLS-INDEX.md` (OpenCode keeps its own beside `AGENTS.md`).
 - Shared on purpose: the toolkit choice file, a PC-wide count of running heavy jobs (read from the process list), the merge lock inside the target repo, and stopping Git's orphaned Unix tools. A client stops only its own browsers.
 
+## Repo map
+
+`core/` holds what every client shares and `clients/<client>/` what differs; `tools/render.mjs` combines both into one tree per client, and `install.ps1` copies that tree into the client's folders. Installed copies are built from this source: edit the source, not the copies.
+
+### Where to make a change
+
+| To change | Edit |
+|---|---|
+| A rule for all clients | `core/rules/` |
+| A skill | `core/skills/<name>/` |
+| A guard hook | `core/hooks/cc/` |
+| Which commands ask first | `core/policy/shell-policy.json` |
+| One client's settings | `clients/<client>/files/` |
+| One client's wording | `clients/<client>/phrases.json` |
+
+### Top level
+
+| Path | What it does |
+|---|---|
+| `install.ps1` | Installs one or more clients and the command-line tools. |
+| `uninstall.ps1` | Removes what was installed, part by part. |
+| `sync.ps1` | Copies a client's live settings back into the repo. |
+| `AGENTS.md` | Rules for agents working in this repo; `CLAUDE.md` is one line that loads it. |
+| `core/` | Shared source. |
+| `clients/` | Source for each client. |
+| `installer/` | Helper code for the install, uninstall and sync scripts. |
+| `tools/` | Build and check scripts. |
+| `tests/` | Test suite, the only check (there is no CI). |
+| `docs/` | Manual and reference facts. |
+| `.agents/project/` | This repo's own task records and design notes. |
+
+### `core/`: shared source
+
+| Path | What it does |
+|---|---|
+| `core/rules/` | `global.md` applies to all projects; the others cover C#, justfile, PowerShell and tests. |
+| `core/agents/` | Three helper agents: `implementer` (writes code), `reviewer` (checks work) and `searcher` (finds things, read-only). |
+| `core/hooks/cc/` | Guard scripts that run automatically around agent actions. |
+| `core/policy/shell-policy.json` | List of commands that need your approval first, such as `git push`. |
+| `core/scripts/` | Helper scripts that agents run. |
+| `core/project/` | Guide and task template for a project's `.agents/project/` folder. |
+| `core/skills/` | The skills, one folder each, and their index (`SKILLS-INDEX.md`). |
+
+Hooks (`core/hooks/cc/`):
+
+| File | When it runs and what it does |
+|---|---|
+| `session-start.js` | At session start: adds the time, git state and tasks. |
+| `user-prompt-submit.js` | On each prompt: adds the time and session length. |
+| `pre-bash.js` | Before a shell command: blocks slow, interactive or risky ones. |
+| `pre-edit-write.js` | Before an edit: protects secret, lock and generated files. |
+| `pre-read.js` | Before a read: blocks secret files and other clients' folders. |
+| `post-edit-write.js` | After an edit: runs the project's formatter or linter. |
+| `stop.js` | When the agent stops: blocks once if, for example, files are uncommitted. |
+| `sweep.js`, `quick-sweep.js` | Stop leftover processes. |
+| Other files | Shared code for the hooks above, such as `lib.js`, `secrets.js`, `foreign.js` and `git.js`. |
+
+Scripts (`core/scripts/`):
+
+| File | What it does |
+|---|---|
+| `heavy.mjs` | Runs one heavy job when the PC has room and saves the full log. |
+| `land.mjs` | Merges, tests and lands a reviewed branch. |
+| `merge-keep-both.mjs` | Fixes merge conflicts in append-only files by keeping both sides. |
+| `tasks.mjs` | Tracks project tasks. |
+| `workflow.mjs` | Reads and sets how much the agent asks, tests and reviews. |
+| `browser-gate.mjs` | Runs a page's self-test in a hidden browser. |
+| `git-bash.mjs` | Helps `heavy.mjs` and `land.mjs` start Bash commands. |
+
+Skills (`core/skills/<name>/SKILL.md`):
+
+| Group | Skills |
+|---|---|
+| Start and plan | `orient`, `find-and-search`, `clarify-form`, `task-decompose`, `estimate-deadline`, `workflow` |
+| Project set-up | `project-init`, `project-conventions`, `project-requirements`, `project-spec`, `project-task-list`, `project-tasks`, `project-docs` |
+| Code and quality | `maintainable-code`, `tdd`, `tech-guides`, `code-health`, `debug-protocol`, `test-coverage`, `playwright-e2e`, `flake-triage`, `dependency-upgrades`, `audit`, `security-audit`, `wired-one-end-hunter`, `finish-checklist` |
+| Speed | `measure`, `optimize-performance`, `lighthouse` |
+| Git and release | `git-gh`, `git-history-ops`, `gate-and-ci-verdict`, `gated-ship` |
+| Websites | `client-content-guard`, `visual-safe-deploy`, `web-quality-audit` |
+| Long or parallel work | `parallel-helpers`, `worktree-item-pipeline`, `program-ledger`, `usage-pacing-and-stable-stop`, `session-closeout` |
+| Reverse engineering | `re-start`, `re-triage`, `re-native`, `re-managed`, `re-game`, `re-firmware`, `re-dynamic`, `re-spec`, `re-verify` |
+| Windows and desktop | `fresh-pc-setup`, `windows-agent-traps`, `windows-dev-env`, `windows-pc-diagnose`, `stop-stale-processes`, `terminator-desktop`, `automation-pacing` |
+| Command-line tools | `ast-grep`, `jq-yq`, `repomix`, `tasks-runtimes` |
+| Writing and research | `owner-report`, `persona-roles`, `persona-users`, `prompt-builder`, `skill-authoring`, `source-verified-research`, `tailor-cv`, `licensed-asset-sourcing` |
+
+Some skills also have `scripts/`, `references/`, `evals/` (test prompts with the expected result) or `adapters/` (facts for one named project).
+
+### `clients/<client>/`: what differs
+
+| Path | What it does |
+|---|---|
+| `manifest.json` | Says what is included and where it goes. |
+| `phrases.json` | Text that fills the marked gaps in the shared files. |
+| `install.ps1`, `sync.ps1` | Install and sync steps for that client. |
+| `files/` | The client's own files, including `hooks/cc/client.json` (its hook settings). |
+
+| Client | Main files in `files/` |
+|---|---|
+| `claude` | `settings.json`, `plugins.json`, `hooks/cc/permission-request.js` |
+| `opencode` | `opencode.json`, `env.json`, `commands/`, `plugins/guards.js` and `hooks/guard-core.mjs` (run the hooks) |
+| `copilot` | `settings.json`, `mcp-config.json`, `hooks/copilot-adapter.mjs` (runs the hooks) |
+| `codex` | `config.toml`, `agent-roles/`, `rules/tailor-agents.rules` (approval rules), `hooks/codex-adapter.mjs` (runs the hooks) |
+
+### `installer/` and `tools/`
+
+| Path | What it does |
+|---|---|
+| `installer/common.ps1` | Shared install functions. |
+| `installer/apps.ps1` | Finds and installs client programs. |
+| `installer/remove.ps1` | Uninstall functions. |
+| `tools/render.mjs` | Builds one client's tree. |
+| `tools/generators.mjs` | Creates some text during the build, such as approval rules. |
+| `tools/run-tests.mjs` | Runs the tests to fit the free memory. |
+| `tools/parity-inventory.mjs` | Checks `docs/PARITY.md` against the four builds. |
+| `tools/replay-pre-bash.mjs` | Replays past commands to check changes to `pre-bash.js`. |
+| `tools/toml-merge.mjs` | Merges the Codex settings and leaves your own keys as they are. |
+| `tools/main-module.mjs` | Checks if a script was started directly. |
+
+### `docs/`
+
+| File | What it holds |
+|---|---|
+| [MANUAL.md](docs/MANUAL.md) | Install, update, remove, configure and fix problems. |
+| [PARITY.md](docs/PARITY.md) | What each client has, or why it does not. |
+| [CLIENT-FACTS.md](docs/CLIENT-FACTS.md) | Checked facts about Claude Code, Copilot and Codex. |
+| [OPENCODE-FACTS.md](docs/OPENCODE-FACTS.md) | Checked facts about OpenCode. |
+| [THIRD-PARTY-NOTICES.md](docs/THIRD-PARTY-NOTICES.md) | Licences of outside code and sources. |
+
+### `tests/`
+
+| Path | What it checks |
+|---|---|
+| `hooks/`, `scripts/`, `skills/` | Shared code, in the builds of the clients that have it. |
+| `core/` | `pre-bash` cases, tasks, workflow and reverse-engineering scripts. |
+| `claude/`, `opencode/`, `copilot/`, `codex/` | Parts that only one client has. |
+| `install/` | Install, uninstall and sync, in scratch homes. |
+| `isolation/` | That no client touches another client's folders. |
+| `tools/` | Scripts in `tools/`. |
+| `render-fresh/` | Expected file list for each client. |
+| `support/` | Shared test helpers. |
+| `*.test.mjs` in `tests/` | Whole-repo checks, such as build, parity and rule size. |
+
+### `.agents/project/`
+
+| Path | What it holds |
+|---|---|
+| `TASKS.md`, `tasks/` | Task list and one file per task. |
+| `DESIGN.md` | Design notes. |
+| `config.json` | Project settings. |
+| `memory/` | Index for project notes. |
+| `archive/handoffs/` | Records of the two older repos merged into this one. |
+
 ## Verified
 
 Automated checks run on every test run, against scratch homes and scratch renders. Live checks were made with the real clients on the owner's PC (Windows 11) after `install.ps1 -Clients all` on 2026-11-16 (Claude Code) and 2026-11-17 (the other three, each in a scratch git repo: a read of another client's folder, a session start, and a file left uncommitted).
