@@ -58,7 +58,7 @@ Check: every box is named in the text, every arrow says what flows, and the bloc
 - Performance: give each slow-prone flow a time budget and split it over its steps. Tuning waits for a measurement (skill performance-engineering).
 
 ## 8. Write and agree
-1. Write `DESIGN.md` and the records. Fill every section or write "not needed: <reason>".
+1. Write `DESIGN.md` and the records. Fill every section or write "not needed: <reason>". A `DESIGN.md` that exists is extended, and what the owner wrote stays.
 2. Read it once as an opponent: what fails first at ten times the load, which part could be left out today, which decision has no requirement?
 3. Show the owner the decisions that are hard to undo or cost money, with your recommendation, and wait for the yes. The `plan` and `clarify` keys of the workflow line say how. Paid services, new dependencies and installs are always asked.
 4. No implementation before `DESIGN.md` is written. Next: skill tech-stack-architect when the technologies are open, else skill project-task-list.
