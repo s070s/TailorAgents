@@ -1,6 +1,6 @@
 ---
 name: usage-pacing-and-stable-stop
-description: Use before agent batches or long test sweeps, with a budget or deadline, usage limit near or hit, or on stop for now. Not for estimates.
+description: Use before agent batches or long test sweeps, with a budget or deadline, usage limit near or hit, or to save, merge, stop for now. Not for estimates.
 ---
 
 # Usage pacing and stable stop
@@ -35,27 +35,35 @@ The wrap-up block covers: everything merged, push, CI to the end, fix red, clean
 1. Launch nothing new, and do not offer to squeeze in "just one small item". Check what is actually running (background tasks, workflows, `git worktree list`) before saying "nothing is running".
 2. Items with 0 commits that just started: stop them, remove their worktrees and branches.
 3. Nearly-done items: let them finish, review and merge.
-4. Approved but unmerged when time runs out: park on `wip/<id>` with the tip SHA and finishing instructions in the ledger's RESUME line.
+4. Not landed when time runs out: commit it on its own branch (`wip/<id>` when it has none), with the tip SHA and finishing instructions in the ledger's RESUME line.
 5. Then the wrap-up. On a gate breach with nothing left to land, print `PAUSED: <reason>. Resume with: resume` and stop.
 
 {{agents:usage-pacing-and-stable-stop-2}} are **unverified**, not "rejected" or "refuted" (2026-09-03: 23 of 28 agents errored).
 
-## Wrap-up (stable stop)
+## Wrap-up (save, merge, clean up, stop)
 
-Use the user's own wording if the adapter records it, and execute every clause. Default sequence:
+Use the user's own wording if the adapter records it, and execute every clause.
 
-1. Every unit finished or rolled back. A unit lands only through its normal gate: rebase, tests green, then merge; never "merge now, test after" to beat the clock. Main builds and the touched tests are green locally.
-2. Commit (atomic, project conventions). Commit is not push.
-3. Push only if pushing is authorized (adapter standing rule or the user's words this session); otherwise report how many commits are ready and stop there. Before pushing: `git fetch` then `git rev-list --left-right --count origin/main...HEAD` and say how many commits will publish (a push once carried 11 commits, not the 3 expected).
-4. `ci=github-actions` only (with `ci=off` skip 4-5: the local gate of step 1 is the check): watch CI on the pushed SHA to the end and judge it (see `gate-and-ci-verdict`); report elapsed and expected time while waiting. A docs-only push needs no polling: check once later.
+**What the request allows.** The user asks for this stop ("stop for now", "save, merge and stop"): that is the go-ahead to merge finished work into the main branch, push it, and delete the branches and worktrees this work created. It never covers:
+- branches of other people or sessions: list them, and ask before merging or deleting one;
+- a push that deploys a live site (skill visual-safe-deploy), and a force push;
+- what the `workflow:` line or the user's words rule out: with `push=never` or "don't push" the merge stays local.
+A gate breach or a deadline is no request: then push only with the adapter's standing rule or the user's words this session, else report how many commits are ready.
+
+1. **Save first**, the session can end at any moment. Commit every started unit on its own branch, unfinished work too, and write the resume notes: done, in flight, next step, decisions, open questions, each unmerged branch with its commit id and why it is not merged, and the commands that run the checks. They go into the ledger (its form: `program-ledger`), or into the project's `wip.md` when there is none.
+2. **Sort the branches**: `git fetch`, then the overview script of skill `branch-merge`. To land: finished branches of this work whose checks passed on the commit that is merged. Red, unfinished or not checked: stays on its branch, named in the notes.
+3. **Land** each through `gated-ship`, one after the other: it checks the merged result again before the target moves and pushes it; never "merge now, test after" to beat the clock. A conflict goes by `references/conflicts.md` of `branch-merge`. Checks that fail after the merge, or a conflict you cannot resolve with confidence: that branch is not merged, and the notes say why. Before a push count the commits it publishes, `git rev-list --left-right --count origin/<main>...HEAD`, and say the number (a push once carried 11 commits, not the 3 expected).
+4. `ci=github-actions` only (with `ci=off` skip 4-5: the local gate is the check): watch CI on the pushed SHA to the end and judge it (see `gate-and-ci-verdict`); report elapsed and expected time while waiting. A docs-only push needs no polling: check once later.
 5. Red: fix at the root, push again, watch again.
-6. Cleanup, limited to what this session created: its worktrees (`git worktree remove` + `prune`), its merged branches, its stashes, its temp logs and scratch files, background processes it started (by PID), its finished driver documents. Anything else is ask-first. **List every deleted path** in the report.
-7. Final ledger entry ("STOPPED AT A CLEAN BOUNDARY", CI run id and verdict when `ci=github-actions`, flakes to sweep, RESUME line).
-8. Report: merged, pushed, CI verdict (`ci=github-actions`), and what is parked or not finished; what the user must decide is a question. What comes next stays in the ledger's RESUME line.
+6. **Delete what landed and is no longer needed**, only what this work created: its branches, local and remote, as "Clean up" of `branch-merge` says; its worktrees, servers, stashes, temp files and logs with steps 2-3 of `session-closeout`. **List every deleted branch (with its commit id) and path** in the report.
+7. Bring the notes of step 1 up to date: "STOPPED AT A CLEAN BOUNDARY", what landed, CI run id and verdict when `ci=github-actions`, flakes to sweep, the RESUME line. Project notes and memory: `session-closeout`, steps 4-7.
+8. Report: merged, pushed, deleted, CI verdict (`ci=github-actions`), and what is parked or not finished and why; what the user must decide is a question. What comes next stays in the ledger's RESUME line.
 
-Clean-stop acceptance: CI green on the pushed SHA (`ci=github-actions`; with `ci=off` the local gate green on it); `main == origin/main`; none of this session's worktrees, branches, stashes or test processes left; working tree holds only known machine-local edits.
+Then stop: start nothing new and schedule nothing (rule above).
 
-Relation to `session-closeout`: this skill owns the budget gates, the hard-stop schedule and the merge/push/CI part of the wrap-up; run session-closeout (when installed) for project notes, memory and recording cleanups that could not be done.
+Clean-stop acceptance: CI green on the pushed SHA (`ci=github-actions`; with `ci=off` the local gate green on it); `main == origin/main` when pushing was allowed; nothing left of this session's merged worktrees and branches, stashes or test processes; every branch that stays is committed and named in the notes; working tree holds only known machine-local edits.
+
+One part each: this skill decides when to stop, what lands and in which order; `session-closeout` does the project notes, memory and leftovers; `program-ledger` holds the resume entry and the hand-off.
 
 ## While running
 
@@ -71,4 +79,5 @@ Relation to `session-closeout`: this skill owns the budget gates, the hard-stop 
 | Computing deadlines from a guessed clock | the session's time line, else the shell's clock (`Get-Date` / `date`); ledger times drifted 3.5-4 h once |
 | Self-scheduled resume after the stop | Forbidden unless asked this session |
 | "CI is green" without watching it | gate-and-ci-verdict |
-| Cleanup that deletes silently | List every deleted path |
+| Cleanup that deletes silently | List every deleted branch and path |
+| Merging a red or foreign branch to leave nothing behind | It stays, named in the notes |

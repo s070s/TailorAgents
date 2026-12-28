@@ -84,8 +84,7 @@ When two owner instructions conflict, the most recent one wins; record both quot
 | resume / resume development | continue from the newest RESUME line, no questions |
 | resume until all is finished | batch after batch; stop only for a genuine owner decision or a hard limit |
 | progress? | skill progress-report with this ledger (`--ledger`); from here: in flight with what each task is FOR, next; start nothing |
-| stop for now | finish in-flight items, wrap up, launch nothing new |
-| stop at a clean boundary [without truncated work] | every started item finishes and merges; nothing half-done |
+| stop for now / stop at a clean boundary | skill `usage-pacing-and-stable-stop`, "On a breach or a stop request" and its wrap-up; this ledger gets the resume entry |
 | do 1-4 / do B-37 | exactly those; an offer not named is declined |
 | acceptance criteria: ... | report against every line; list what cannot be done and why |
 | only print in chat | strictly read-only |

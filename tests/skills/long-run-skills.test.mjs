@@ -644,6 +644,17 @@ describeEachClient(ALL_CLIENTS, target => {
     }
   });
 
+  test('a stop is described once: usage-pacing lands and stops, session-closeout cleans and notes, program-ledger points there', () => {
+    const pacing = skillText('usage-pacing-and-stable-stop', 'SKILL.md');
+    const order = ['**Save first**', '**Sort the branches**', '**Land**', '**Delete what landed', 'Then stop: start nothing new'].map(text => pacing.indexOf(text));
+    assert.ok(order.every((at, index) => at > (order[index - 1] ?? 0)), order.join(', '));
+    assert.match(pacing, /branches of other people or sessions: list them, and ask/);
+    assert.match(pacing, /`push=never`/);
+    assert.match(pacing, /"Clean up" of `branch-merge`/);
+    assert.match(skillText('program-ledger', 'SKILL.md'), /^\| stop for now .*usage-pacing-and-stable-stop/m);
+    assert.doesNotMatch(/^description: (.*)$/m.exec(pacing)[1], /wrap up/);
+  });
+
   // Every worktree of a session that just ended is recent, so recency must not stop the removal of an own, merged one.
   test('session-closeout removes its own merged worktrees also when recent, and only lists what is unfinished or not its own', () => {
     const text = skillText('session-closeout', 'SKILL.md').replace(/\s+/g, ' ');

@@ -71,4 +71,4 @@ Script paths: `{{agents:skills-dir}}/worktree-item-pipeline/scripts/<file>`. {{a
 | Hand-merged generated file | regenerate |
 | Clean-up chained after the merge | separate step after verifying the merge |
 
-Reshaping history outside an item (collapsing branches and worktrees, trial merges, merging another repo): skill `git-history-ops`.
+Outside an item: choosing, merging or collapsing branches: skill `branch-merge`; trial merges and merging another repo: skill `git-history-ops`.

@@ -68,6 +68,10 @@ skills/audit/references/severity.md
 skills/audit/scripts/batch_plan.py
 skills/audit/scripts/rounds.mjs
 skills/automation-pacing/SKILL.md
+skills/branch-merge/SKILL.md
+skills/branch-merge/evals/evals.json
+skills/branch-merge/references/conflicts.md
+skills/branch-merge/scripts/branches.mjs
 skills/clarify-form/SKILL.md
 skills/clarify-form/evals/evals.json
 skills/clarify-form/scripts/open-decisions.mjs

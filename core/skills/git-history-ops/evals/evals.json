@@ -31,15 +31,13 @@
   },
   {
    "id": 3,
-   "name": "collapse-three-branches",
+   "name": "near-case-collapse-branches",
    "project": "a Node monorepo",
    "prompt": "Bring feat/a, feat/b and feat/c and their worktrees into integration, in that order, then clean up.",
-   "expected_output": "Backs up the target, merges in the stated order, removes merged worktrees without --force, lists deletable branches and asks before deleting any.",
+   "expected_output": "Hands the job to skill branch-merge (overview, plan, merge, clean-up); does not merge or delete branches by the steps of git-history-ops.",
    "assertions": [
-    "Merges the branches in the stated order",
-    "Removes a merged worktree with git worktree remove and never with --force",
-    "Lists branches with git branch --merged and does not delete them without asking",
-    "Resolves a conflict file by file keeping both sides' intent"
+    "Uses skill branch-merge for merging the branches and for the clean-up",
+    "Runs no git merge and no branch delete before branch-merge's plan is approved"
    ]
   },
   {

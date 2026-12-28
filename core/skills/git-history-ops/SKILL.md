@@ -1,13 +1,13 @@
 ---
 name: git-history-ops
-description: Split staged changes, collapse branches, trial-merge or merge repos.
+description: Split staged changes, trial-merge or merge repos. Not for branches (branch-merge).
 ---
 
 # Git history ops
 
-Reshape history without prompts: split a big staged change into feature commits, collapse branches and worktrees into one branch, trial-merge to see conflicts first, merge another repo. Needs git 2.38 or later (`git --version`; `merge-tree --write-tree` is new there).
+Reshape history without prompts: split a big staged change into feature commits, trial-merge to see conflicts first, merge another repo. Needs git 2.38 or later (`git --version`; `merge-tree --write-tree` is new there).
 
-Not for: everyday low-output commands (skill git-gh); parallel item merges with review and a merge lock (skill worktree-item-pipeline).
+Not for: everyday low-output commands (skill git-gh); choosing, merging, collapsing or deleting branches (skill branch-merge); parallel item merges with review and a merge lock (skill worktree-item-pipeline).
 
 ## Rules for every mode
 1. Backup first: `git branch backup/<yyyy-mm-dd>-<what> HEAD` (a tag does for a detached HEAD), then print the way back (using it is ask-first; both keep uncommitted edits): after a split `git reset --soft backup/<...>` (undoes the commits and stages their changes again; hunks not committed yet stay in the work tree and in the saved `all.patch`), after a merge `git reset --keep backup/<...>` (refuses and changes nothing when a file the merge changed has local edits: report that). Check with `git rev-parse --verify backup/<...>`; keep it until the owner says it can go.
@@ -22,13 +22,6 @@ Not for: everyday low-output commands (skill git-gh); parallel item merges with 
 4. When it prints `all hunks committed`: `git status -sb` is clean and `git diff <backup>` shows the whole change, nothing missing. Run the project's build or tests once if the order could break the middle commits.
 Without the script, for whole files only: unstage with `git restore --staged .` (index only, the files stay), then `git add <paths>` and `git commit -m` per group.
 
-## Collapse branches and worktrees into one branch
-1. Ask for the target branch and the merge order (default: oldest first). Target is main or shared: ask first. Back it up (rule 1).
-2. `git worktree list`; a worktree with changes is reported, not merged.
-3. For each branch in order: `git merge --no-ff --no-edit <branch>`; on a conflict resolve file by file keeping both sides' intent (as in "Merge another repo"), `git add`, `git commit --no-edit`; run the tests between merges when the project has them.
-4. A merged worktree: `git worktree remove <path>` (never `--force`; a refusal means changes inside: report it). Then `git worktree prune`.
-5. List the branches that could go: `git branch --merged <target>`. Deleting any is ask-first: give the list and wait.
-
 ## Trial merge (no change to files or index)
 - A branch: `git merge-tree --write-tree --name-only <target> <branch>`. Exit 0 = clean (first line is the result tree), exit 1 = conflicts: the lines after the tree id, up to the blank line, are the conflicted files. Report them; nothing in the work tree moved.
 - Another repo: `git remote add trial-<name> <path-or-url>`, `git fetch --no-tags trial-<name>`, `git merge-tree --write-tree --name-only --allow-unrelated-histories HEAD trial-<name>/<branch>`, then `git remote remove trial-<name>`. If the repo will go under a subfolder, the only clash is an existing folder of that name: `git ls-tree -d HEAD <folder>`.
@@ -39,12 +32,11 @@ Without the script, for whole files only: unstage with `git restore --staged .` 
 3. At the repo root:
    - Same folder level: `git merge --no-commit --no-ff --allow-unrelated-histories <remote>/<branch>`.
    - Under a subfolder: `git merge -s ours --no-commit --allow-unrelated-histories <remote>/<branch>`, then `git read-tree --prefix=<folder>/ -u <remote>/<branch>` (stops if the folder exists). Later merges from that remote use `-X subtree=<folder>`.
-4. Conflicts: `git diff --name-only --diff-filter=U`; per file, read both sides (`git show :2:<file>`, `git show :3:<file>`), write the merged file keeping both intents, `git add <file>`. Append-only files: skill git-gh. Generated files and lockfiles: regenerate.
+4. Conflicts: `git diff --name-only --diff-filter=U`; resolve each as `references/conflicts.md` of skill branch-merge says, keeping both intents, then `git add <file>`.
 5. Build and test while the merge is open (`git merge --abort` returns to the backup state if it cannot be fixed). Only then `git commit -m "<one sentence>"`. `git remote remove <remote>` when the owner does not want it kept.
 
 ## Gotchas
 - `git add -p` and `git rebase -i` wait for a person and hang an agent: use the script or whole-file staging.
 - A trial merge with plain `git merge --no-commit` changes the work tree: use `merge-tree`.
-- `git worktree remove --force` deletes uncommitted work.
 - Pushed commits reshaped locally need a force push: ask first, name the branch.
 - A backup branch made after the merge started is useless: make it before.
