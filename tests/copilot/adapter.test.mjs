@@ -479,7 +479,7 @@ test('permission-request approves only known read and text-only tools and MCP na
     assertApproved(permissionRequest(toolName, { query: 'hello' }));
   }
   for (const toolName of ['some_unknown_tool', 'github-mcp-server-merge_pull_request', 'mcp__x__delete', 'github-mcp-server-push_files',
-    'terminator-run_command', 'x-get_or_create_issue', 'x-mark_all_notifications_read', 'x-getAndDeleteUser', 'x-thread_spreadsheet',
+    'terminator-run_command', 'x-get_or_create_issue', 'x-view_and_click', 'x-mark_all_notifications_read', 'x-getAndDeleteUser', 'x-thread_spreadsheet',
     'stop_powershell']) {
     assertAllowed(permissionRequest(toolName, { query: 'hello' }));
   }
