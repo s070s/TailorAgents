@@ -9,6 +9,7 @@ import { parseToml } from '../../tools/toml-merge.mjs';
 import { REPO_DIR, fileHashes, installedHashes, newHome, newScratchRoot, noPwsh, quotePwsh, readJson, removeScratchRoot, runInstall, runPwsh, scratchEnv, writeJson } from './helpers.mjs';
 
 const UNINSTALL = path.join(REPO_DIR, 'uninstall.ps1');
+const REMOVE_FUNCTIONS = path.join(REPO_DIR, 'installer', 'remove.ps1');
 const OWN_MANIFEST = 'repo-files.json';
 const INSTRUCTION_START = '<!-- >>> tailor-agents';
 
@@ -288,12 +289,12 @@ test('a config the uninstall cannot read keeps the set-up files it names, and th
 
 // winget, npm, mise and Claude Code delete what they uninstall for good; only files and folders go to the Recycle Bin.
 test('no text of the uninstall promises the Recycle Bin for programs, tools and plugins', () => {
-  const script = readText(UNINSTALL);
+  const functions = readText(REMOVE_FUNCTIONS);
   const manual = readText(path.join(REPO_DIR, 'docs', 'MANUAL.md'));
-  for (const [name, text] of [['uninstall.ps1', script], ['docs/MANUAL.md', manual]]) {
+  for (const [name, text] of [['uninstall.ps1', readText(UNINSTALL)], ['installer/remove.ps1', functions], ['docs/MANUAL.md', manual]]) {
     assert.doesNotMatch(text, /(everything|anything) removed (goes to|is in) the \**Recycle Bin/i, name);
   }
-  const question = /Read-YesNo '(Go ahead[^']*)'/.exec(script)[1];
+  const question = /Read-YesNo '(Go ahead[^']*)'/.exec(functions)[1];
   assert.match(question, /Files and folders go to the Recycle Bin/);
   assert.match(question, /programs, tools and plugins .* only with a new install/);
 });
@@ -413,6 +414,95 @@ test('toolkit: the PATH repair profile line goes with the last hook line, not be
   const lastHook = runRemoveFunctions(layout, [clear('direnv hook pwsh')]);
   assert.equal(lastHook.status, 0, lastHook.output);
   assert.equal(readText(profilePath), `Set-Alias ll ls\n${direnvLine}\n`, 'the repair line goes before its last hook line does');
+});
+
+// The console way. A test has no console (Test-InteractiveConsole), so the questions are answered through a stand-in
+// Read-Host, and how the run of uninstall.ps1 uses the answers is read from its text.
+const CONSOLE_STAND_IN = [
+  '$script:answers = [System.Collections.Generic.Queue[string]]::new()', '$script:prompts = ""', '$script:asked = 0',
+  'function Read-Host { param($Prompt) $script:asked++; $script:prompts += "$Prompt`n"; $script:answers.Dequeue() }',
+  'function New-TestApp($Kind, $Name) { return [ordered]@{ kind = $Kind; name = $Name } }',
+  'function New-TestPlan($Client, $Present, $Apps) { return [ordered]@{ client = $Client; present = $Present; apps = @($Apps); chosen = [System.Collections.Generic.List[string]]::new() } }',
+  // Codex Desktop is an app of its client that is not on this PC
+  `function New-TestPlans {
+    New-TestPlan 'claude' ([ordered]@{ setup = 'its set-up'; temp = 'its temp folder'; desktop = 'x'; cli = 'x' }) @((New-TestApp 'desktop' 'Claude desktop app'), (New-TestApp 'cli' 'Claude Code CLI'))
+    New-TestPlan 'codex' ([ordered]@{ cli = 'x' }) @((New-TestApp 'desktop' 'Codex Desktop'), (New-TestApp 'cli' 'Codex CLI'))
+  }`,
+  "$candidates = @([ordered]@{ name = 'hyperfine'; kind = 'winget'; item = [ordered]@{ why = 'benchmarks' } }, [ordered]@{ name = 'python'; kind = 'mise'; item = [ordered]@{} })",
+];
+const enqueue = answers => answers.map(answer => `$script:answers.Enqueue('${answer}')`).join('; ');
+
+test('console: a number, a name or all in the one list picks what is uninstalled, Enter keeps everything, an unknown answer asks again', { skip: noPwsh }, () => {
+  // the list: 1 claude-desktop, 2 claude-cli, 3 codex-cli, 4 hyperfine, 5 python
+  const cases = [
+    { answers: ['2, hyperfine'], tools: 'hyperfine', claude: 'cli', codex: '' },
+    { answers: [''], tools: '', claude: '', codex: '' },
+    { answers: ['1'], tools: '', claude: 'desktop', codex: '' },
+    { answers: ['3 5'], tools: 'python', claude: '', codex: 'cli' },
+    { answers: ['codex-cli,4'], tools: 'hyperfine', claude: '', codex: 'cli' },
+    { answers: ['all'], tools: 'hyperfine,python', claude: 'desktop,cli', codex: 'cli' },
+    { answers: ['5, python, 5'], tools: 'python', claude: '', codex: '' },
+    { answers: ['9', '4'], tools: 'hyperfine', claude: '', codex: '' },
+    { answers: ['0', '4'], tools: 'hyperfine', claude: '', codex: '' },
+    { answers: ['2, codex-desktop', ''], tools: '', claude: '', codex: '' },
+  ];
+  const result = runRemoveFunctions(newLayout('console-pick'), [
+    ...CONSOLE_STAND_IN,
+    ...cases.flatMap(({ answers }, index) => [
+      '$plans = @(New-TestPlans); $script:asked = 0', enqueue(answers),
+      '$tools = @(Add-PickedApp $plans @(Read-ItemPick @(Get-AppPickItem $plans) $candidates))',
+      `"case ${index}: tools=$($tools -join ',') claude=$($plans[0].chosen -join ',') codex=$($plans[1].chosen -join ',') asked=$script:asked"`,
+    ]),
+    '$script:asked = 0; $none = @(Read-ItemPick @() @()); "nothing on the PC: $($none.Count) asked=$script:asked"',
+    '$script:prompts',
+  ]);
+  assert.equal(result.status, 0, result.output);
+  const lines = result.output.split(/\r?\n/);
+  cases.forEach(({ answers, tools, claude, codex }, index) => {
+    assert.ok(lines.includes(`case ${index}: tools=${tools} claude=${claude} codex=${codex} asked=${answers.length}`), `${JSON.stringify(answers)}: ${result.output}`);
+  });
+  assert.ok(lines.includes('nothing on the PC: 0 asked=0'), result.output);
+  assert.match(result.output, /all kept:\r?\n {2}1\. \[keep\] claude-desktop \(Claude desktop app, desktop\)\r?\n {2}2\. \[keep\] claude-cli \(Claude Code CLI, cli\)\r?\n {2}3\. \[keep\] codex-cli \(Codex CLI, cli\)\r?\n {2}4\. \[keep\] hyperfine \(winget: benchmarks\)\r?\n {2}5\. \[keep\] python \(mise\)\r?\n/);
+  assert.match(result.output, /^Numbers go from 1 to 5, names as listed/m);
+});
+
+test('console: only a yes keeps every program, removes a part or goes ahead; -Parts, -KeepApps and a dry run ask nothing', { skip: noPwsh }, () => {
+  const show = (label, answers, call) => `$script:asked = 0; ${enqueue(answers)}; "${label}: $(${call}) asked=$script:asked"`;
+  const parts = (label, answers, requested) => ['$plans = @(New-TestPlans); $script:asked = 0', enqueue(answers), `Select-ClientPart $plans ${requested}`, `"${label}: claude=$($plans[0].chosen -join ',') codex=$($plans[1].chosen -join ',') asked=$script:asked"`];
+  const result = runRemoveFunctions(newLayout('console-questions'), [
+    ...CONSOLE_STAND_IN,
+    show('go y', ['y'], 'Test-GoAhead $null'), show('go YES', [' YES '], 'Test-GoAhead $null'),
+    show('go n', ['n'], 'Test-GoAhead $null'), show('go no', ['No'], 'Test-GoAhead $null'), show('go Enter', [''], 'Test-GoAhead $null'),
+    show('go other', ['maybe', 'n'], 'Test-GoAhead $null'), show('go parts', [], "Test-GoAhead @('setup')"),
+    '$DryRun = $true', show('go dry run', [], 'Test-GoAhead $null'), '$DryRun = $false',
+    show('keep y', ['y'], 'Test-KeepAll $false $null'), show('keep Enter', [''], 'Test-KeepAll $false $null'),
+    show('keep switch', [], 'Test-KeepAll $true $null'), show('keep parts', [], "Test-KeepAll $false @('setup')"), show('keep no part', [], 'Test-KeepAll $false @()'),
+    ...parts('parts asked', ['n', 'y'], '$null'), ...parts('parts given', [], "@('setup', 'cli')"),
+    "Select-ClientPart @(New-TestPlan 'copilot' ([ordered]@{}) @()) $null",
+    "Assert-KeepName @('codex-cli', 'python') @(Get-AppPickItem $plans) $candidates",
+    "try { Assert-KeepName @('python', 'codex-desktop') @(Get-AppPickItem $plans) $candidates } catch { \"refused: $($_.Exception.Message)\" }",
+    '$script:prompts',
+  ]);
+  assert.equal(result.status, 0, result.output);
+  const lines = result.output.split(/\r?\n/);
+  for (const line of [
+    'go y: True asked=1', 'go YES: True asked=1', 'go n: False asked=1', 'go no: False asked=1', 'go Enter: False asked=1',
+    'go other: False asked=2', 'go parts: True asked=0', 'go dry run: True asked=0',
+    'keep y: True asked=1', 'keep Enter: False asked=1', 'keep switch: True asked=0', 'keep parts: False asked=0', 'keep no part: False asked=0',
+    // the programs are not asked about one by one: they are picked in the list
+    'parts asked: claude=temp codex= asked=2', 'parts given: claude=setup,cli codex=cli asked=0',
+    'copilot: nothing of it on this PC', 'claude: remove its set-up? [y/N]', 'claude: remove its temp folder? [y/N]',
+  ]) assert.ok(lines.includes(line), `${line} in ${result.output}`);
+  assert.match(result.output, /^refused: not a client program or toolkit item on this PC: codex-desktop; on this PC: claude-desktop, /m);
+});
+
+test('console: the run of uninstall.ps1 asks through the tested functions, takes the picked names only from the list, and a no at the last question stops it', () => {
+  const run = readText(UNINSTALL).split('\n# --- run\n')[1];
+  assert.doesNotMatch(run, /Read-Host|Read-YesNo/, 'a question here is one no test can answer');
+  assert.match(run, /\n +\$keepAll = Test-KeepAll \$keepAll \$requestedParts\n +Select-ClientPart \$chosenPlans \$requestedParts\n/);
+  assert.match(run, /\$toolkitWanted = if \(\$keepAll\) \{ \$false \}/);
+  assert.match(run, /if \(\$null -eq \$requestedParts\) \{ \$picked = @\(Add-PickedApp \$chosenPlans @\(Read-ItemPick \$appItems \$candidates\)\) \}/);
+  assert.match(run, /elseif \(-not \(Test-GoAhead \$requestedParts\)\) \{ Write-Output 'stopped: nothing was removed'; \$anything = \$false \}\n\n +if \(\$anything\) \{\n/);
 });
 
 test('backups and the temp folder go on their own; the set-up stays', { skip: noPwsh }, () => {

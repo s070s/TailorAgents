@@ -66,9 +66,6 @@ if (Test-PackagedProcess) {
 $KnownClients = @('claude', 'opencode', 'copilot', 'codex')
 $script:PlannedClients = @{}
 $script:TreeDir = ''
-$ClientParts = @('setup', 'backups', 'temp', 'desktop', 'cli')
-# The parts that are not programs or tools: all that -KeepApps removes, and the per-part questions of a console run.
-$SetupParts = @('setup', 'backups', 'temp')
 $AllParts = $ClientParts + @('toolkit')
 $Timestamp = "$(Get-Date -Format 'yyyyMMdd-HHmmss-fff')-$PID"
 $script:Counts = [ordered]@{ created = 0; replaced = 0; unchanged = 0 }
@@ -109,15 +106,6 @@ function Write-NewIssue {
     $script:PrintedIssueCount = $Issues.Count
 }
 
-# y or n (empty = n), asked again until it is one of them.
-function Read-YesNo([string]$Question) {
-    for (;;) {
-        $answer = (Read-Host -Prompt "$Question [y/N]").Trim().ToLowerInvariant()
-        if ($answer -in @('', 'n', 'no')) { return $false }
-        if ($answer -in @('y', 'yes')) { return $true }
-    }
-}
-
 # -Parts as part names (app = desktop and cli, all = every part); $null when not given.
 function Resolve-PartName([string[]]$Requested) {
     if (-not $Requested) { return $null }
@@ -151,71 +139,6 @@ function Get-ClientInventory([string]$Client, [switch]$WithBackups) {
         $present[$app['kind']] = "$($app['name']) (installed by $source$dataNote)"
     }
     return [ordered]@{ client = $Client; present = $present; backups = $backups; apps = $apps; chosen = [System.Collections.Generic.List[string]]::new() }
-}
-
-# The parts to remove per client: -Parts where given, else a question per present set-up part (the programs are
-# picked in one list with the toolkit items, Read-ItemPick).
-function Select-ClientPart($Plans, $RequestedParts) {
-    foreach ($plan in $Plans) {
-        if ($plan.present.Count -eq 0) { Write-Output "$($plan.client): nothing of it on this PC"; continue }
-        foreach ($part in $ClientParts) {
-            if (-not $plan.present.Contains($part)) { continue }
-            $wanted = if ($null -ne $RequestedParts) { $part -in $RequestedParts } elseif ($part -in $SetupParts) { Read-YesNo "$($plan.client): remove $($plan.present[$part])?" } else { $false }
-            if ($wanted) { $plan.chosen.Add($part) }
-        }
-    }
-}
-
-# --- programs and tools to keep
-
-# The name a client program is kept or picked by: <client>-desktop or <client>-cli.
-function Get-AppPickName([string]$Client, $App) { return "$Client-$($App['kind'])" }
-
-# The client programs of these plans that are on this PC, as pick items (name, label, client, kind).
-function Get-AppPickItem($Plans) {
-    return @(foreach ($plan in $Plans) {
-            foreach ($app in $plan.apps) {
-                if ($plan.present.Contains($app['kind'])) { [ordered]@{ name = Get-AppPickName $plan.client $app; label = $app['name']; client = $plan.client; kind = $app['kind'] } }
-            }
-        })
-}
-
-# -Keep checked against the programs and toolkit items on this PC; throws on a name that is neither.
-function Assert-KeepName([string[]]$Names, $AppItems, $Candidates) {
-    $known = @(@($AppItems | ForEach-Object { $_.name }) + @($Candidates | ForEach-Object { $_['name'] }))
-    $unknown = @($Names | Where-Object { $_ -notin $known })
-    if ($unknown.Count -gt 0) {
-        throw "not a client program or toolkit item on this PC: $($unknown -join ', '); on this PC: $(Get-ListText $known) (toolkit items only with -Parts toolkit)"
-    }
-}
-
-# One list of the client programs and toolkit items on this PC, each marked keep; the answer names the ones to
-# uninstall (numbers or names, comma-separated, or all; empty = keep everything).
-function Read-ItemPick($AppItems, $Candidates) {
-    $entries = @(@($AppItems | ForEach-Object { [ordered]@{ name = $_.name; text = "$($_.label), $($_.kind)" } }) +
-        @($Candidates | ForEach-Object { [ordered]@{ name = $_['name']; text = "$($_['kind'])$(if ($_['item'].Contains('why')) { ": $($_['item']['why'])" })" } }))
-    if ($entries.Count -eq 0) { return @() }
-    $lines = for ($index = 0; $index -lt $entries.Count; $index++) { '{0,3}. [keep] {1} ({2})' -f ($index + 1), $entries[$index].name, $entries[$index].text }
-    $known = @($entries | ForEach-Object { $_.name })
-    $prompt = "Client programs and toolkit items on this PC, all kept:`n$($lines -join "`n")`nNumbers or names to uninstall, comma-separated, or all (empty = keep everything)"
-    for (;;) {
-        $tokens = @((Read-Host -Prompt $prompt).Trim() -split '[,\s]+' | Where-Object { $_ })
-        if ($tokens.Count -eq 0) { return @() }
-        if ('all' -in $tokens) { return $known }
-        $names = @($tokens | ForEach-Object { if ($_ -match '^\d+$' -and [int]$_ -ge 1 -and [int]$_ -le $entries.Count) { $known[[int]$_ - 1] } else { $_ } })
-        if (@($names | Where-Object { $_ -notin $known }).Count -eq 0) { return @($names | Select-Object -Unique) }
-        $prompt = "Numbers go from 1 to $($entries.Count), names as listed; numbers or names, comma-separated, or all (empty = keep everything)"
-    }
-}
-
-# The picked programs join their plans' chosen parts; the other names are returned (the toolkit items picked).
-function Add-PickedApp($Plans, [string[]]$Names) {
-    foreach ($item in @(Get-AppPickItem $Plans | Where-Object { $_.name -in $Names })) {
-        $plan = @($Plans | Where-Object { $_.client -eq $item.client })[0]
-        if ($item.kind -notin $plan.chosen) { $plan.chosen.Add($item.kind) }
-    }
-    $appNames = @(Get-AppPickItem $Plans | ForEach-Object { $_.name })
-    return @($Names | Where-Object { $_ -notin $appNames })
 }
 
 # --- toolkit
@@ -670,7 +593,7 @@ try {
     $plans = @(foreach ($client in @(Get-AvailableClient)) { Get-ClientInventory $client -WithBackups:($client -in $requestedClients) })
     $chosenPlans = @($plans | Where-Object { $_.client -in $requestedClients })
     # a console run without -Parts first offers to keep every program and tool
-    if ($null -eq $requestedParts -and -not $keepAll) { $keepAll = Read-YesNo 'Keep every client program, toolkit tool and Claude Code plugin (remove only set-up, backups or temp folders)?' }
+    $keepAll = Test-KeepAll $keepAll $requestedParts
     Select-ClientPart $chosenPlans $requestedParts
     $appItems = @(Get-AppPickItem $chosenPlans)
     # the programs -Keep names stay out of the chosen parts
@@ -723,7 +646,7 @@ try {
     }
     $anything = @($chosenPlans | Where-Object { $_.chosen.Count -gt 0 }).Count -gt 0 -or $toolPlan.going.Count -gt 0
     if (-not $anything) { Write-Output 'nothing to remove' }
-    elseif (-not $DryRun -and $null -eq $requestedParts -and -not (Read-YesNo 'Go ahead? Files and folders go to the Recycle Bin; programs, tools and plugins are uninstalled and come back only with a new install')) { Write-Output 'stopped: nothing was removed'; $anything = $false }
+    elseif (-not (Test-GoAhead $requestedParts)) { Write-Output 'stopped: nothing was removed'; $anything = $false }
 
     if ($anything) {
         if (@($chosenPlans | Where-Object { 'setup' -in $_.chosen }).Count -gt 0) { $script:PcProfile = Get-PcProfile }
