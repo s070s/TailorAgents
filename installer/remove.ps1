@@ -397,7 +397,7 @@ function Get-RepoRecord([string]$Label) {
     catch { return $null }
     if ($record -isnot [System.Collections.IDictionary] -or $record[$Label] -isnot [System.Collections.IDictionary]) { return $null }
     $before = Get-BeforeRecord $Label
-    if ($before) { Remove-OwnValue $record[$Label] $before['kept'] }
+    if ($before) { Clear-OwnValue $record[$Label] $before['kept'] }
     return $record[$Label]
 }
 
@@ -411,11 +411,11 @@ function Get-BeforeRecord([string]$Label) {
 }
 
 # Takes the PC's own values ($Kept, as Get-OwnValue returned them) out of the repo part.
-function Remove-OwnValue($Repo, $Kept) {
+function Clear-OwnValue($Repo, $Kept) {
     if ($Repo -isnot [System.Collections.IDictionary] -or $Kept -isnot [System.Collections.IDictionary]) { return }
     foreach ($key in @($Kept.Keys | Where-Object { $Repo.Contains($_) })) {
         if ($Kept[$key] -is [System.Collections.IDictionary] -and $Repo[$key] -is [System.Collections.IDictionary]) {
-            Remove-OwnValue $Repo[$key] $Kept[$key]
+            Clear-OwnValue $Repo[$key] $Kept[$key]
             if ($Repo[$key].Count -eq 0) { $Repo.Remove($key) }
         }
         elseif ($Kept[$key] -is [System.Collections.IList] -and $Repo[$key] -is [System.Collections.IList]) {
@@ -549,7 +549,7 @@ function Clear-GitToolSetting([string]$Name) {
         foreach ($key in @($DeltaGitSettings.Keys)) {
             $values = @(git config --global --get-all $key)
             if ($values.Count -ne 1 -or $values[0] -cne $DeltaGitSettings[$key]) { continue }
-            Remove-GitSetting @('--unset', $key) "git config --global $key ($($values[0]))"
+            Invoke-GitSettingRemoval @('--unset', $key) "git config --global $key ($($values[0]))"
         }
         return
     }
@@ -560,11 +560,11 @@ function Clear-GitToolSetting([string]$Name) {
         # whole key goes, or git would be left with none for that host
         $otherHelpers = @($values | Where-Object { $_ -and $_ -notmatch $GhHelperPattern })
         $arguments = if ($otherHelpers.Count -eq 0) { @('--unset-all', $key) } else { @('--unset-all', $key, $GhHelperPattern) }
-        Remove-GitSetting $arguments "git config --global $key (gh auth git-credential)"
+        Invoke-GitSettingRemoval $arguments "git config --global $key (gh auth git-credential)"
     }
 }
 
-function Remove-GitSetting([string[]]$Arguments, [string]$Label) {
+function Invoke-GitSettingRemoval([string[]]$Arguments, [string]$Label) {
     if (-not $DryRun) {
         git config --global @Arguments
         if ($LASTEXITCODE -ne 0) { $Issues.Add("$Label could not be removed (git config exit code $LASTEXITCODE)"); return }

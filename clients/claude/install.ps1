@@ -5,6 +5,8 @@
 # The repo's own hook handlers are recognised by their installed path: "<config dir>/hooks/cc/ (settings.json writes
 # node "<CFG>/hooks/cc/<hook>.js"), so a hooks/cc/ folder of the PC's own elsewhere is not taken for the repo's.
 $OwnHookFolder = 'hooks/cc/'
+# Plugin ids that belong to one PC or come with Claude Code: not listed, offered or installed (sync.ps1 and install.ps1).
+$PluginIdsNotPortable = '@synced$|@inline$|@skills-dir$|@builtin$'
 # Former "ask" rules: Claude Code shows them as dialogs even in Bypass permissions mode, so hooks/cc/pre-bash.js
 # asks for these commands instead, outside Bypass only. A PC that still has them gets them removed.
 $RetiredAskCommands = @('gh pr merge *', 'git branch --delete *', 'git branch -D *', 'git branch -d *', 'git push *',
@@ -104,7 +106,7 @@ function Clear-ClientConfig {
         param($Document)
         $Document = & $withoutOwnHooks $Document
         # without a record, what earlier versions wrote is known from the retired lists only
-        if (-not $record) { Remove-RetiredSetting $Document }
+        if (-not $record) { Clear-RetiredSetting $Document }
         return $Document
     }
     Clear-RepoJson -Path (Join-Path $ConfigDir 'settings.json') -Label 'settings.json' -Incoming $incoming -MapPaths @('env', 'permissions', 'modelSettings') -Prepare $withoutRepoLeftover
@@ -130,7 +132,7 @@ function Get-RetiredOwnValue($Settings, $Written, $Dropped, $Removed) {
 }
 
 # The former rules, env values and settings out of a parsed settings.json, each only while it holds what was written.
-function Remove-RetiredSetting($Settings) {
+function Clear-RetiredSetting($Settings) {
     if ($Settings['env'] -is [System.Collections.IDictionary]) {
         $Settings['env'] = Select-CurrentEnvValue (Merge-Dictionary $Settings['env'] ([ordered]@{}))
         if ($Settings['env'].Count -eq 0) { $Settings.Remove('env') }
@@ -145,10 +147,10 @@ function Remove-RetiredSetting($Settings) {
         }
         if ($permissions.Count -eq 0) { $Settings.Remove('permissions') } else { $Settings['permissions'] = $permissions }
     }
-    Remove-RetiredSettingValue $Settings
+    Clear-RetiredSettingValue $Settings
 }
 
-function Remove-RetiredSettingValue($Settings) {
+function Clear-RetiredSettingValue($Settings) {
     foreach ($name in @($RetiredSettingValues.Keys)) {
         $retired = $RetiredSettingValues[$name]
         if ($Settings.Contains($name) -and $Settings[$name] -is $retired.GetType() -and $Settings[$name] -eq $retired) { $Settings.Remove($name) }
@@ -297,7 +299,7 @@ function Merge-Setting($Existing, $Incoming) {
     if ($Incoming.Contains('extraKnownMarketplaces')) {
         $merged['extraKnownMarketplaces'] = Select-UsedMarketplace -Marketplaces $merged['extraKnownMarketplaces'] -Incoming $Incoming['extraKnownMarketplaces'] -ExistingSettings $merged
     }
-    Remove-RetiredSettingValue $merged
+    Clear-RetiredSettingValue $merged
     return $merged
 }
 

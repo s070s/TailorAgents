@@ -26,8 +26,6 @@ $RepoRecordName = 'repo-config.json'
 # True while install.ps1 installs a client into a config dir that holds no set-up yet: only then is what a native config
 # holds the PC's own, and recorded as that.
 $IsFirstInstall = $false
-# Plugin ids that belong to one PC or come with Claude Code: they are not listed, offered or installed.
-$PluginIdsNotPortable = '@synced$|@inline$|@skills-dir$|@builtin$'
 # A replaced value under such a name is not written into the record.
 $SecretNamePattern = '(?i)token|secret|key|password|credential|auth'
 $RenderedMarkerName = '.rendered'

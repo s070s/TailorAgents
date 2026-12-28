@@ -6,6 +6,8 @@
 # (comma-separated: winget ids, npm:<package>, mise:<tool>, psmodule:<name>, plugin:<id>) and for running processes.
 $TestPackagesVariable = 'AGENTS_TEST_INSTALLED_PACKAGES'
 $TestProcessesVariable = 'AGENTS_TEST_RUNNING_PROCESSES'
+# Marks an entry of the running programs that says what could not be checked, not what runs.
+$UncheckedText = 'cannot be checked'
 # Tests: the sources (mise, npm) that act as if they could not list what they installed.
 $TestUnreadableVariable = 'AGENTS_TEST_UNREADABLE_SOURCES'
 # The winget package of mise: with it installed, a mise or npm that lists nothing readable leaves its tools unknown.
@@ -178,14 +180,25 @@ function Get-RunningNpmProgram([string[]]$Packages) {
         $running = @("$([Environment]::GetEnvironmentVariable($TestProcessesVariable))" -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
         return @($Packages | Where-Object { "npm:$_" -in $running } | ForEach-Object { "node ($_)" })
     }
-    $nodes = @(Get-CimInstance -ClassName Win32_Process -Filter "Name = 'node.exe'" -ErrorAction SilentlyContinue)
-    return @(foreach ($package in $Packages) {
+    try { $nodes = @(Get-CimInstance -ClassName Win32_Process -Filter "Name = 'node.exe'" -ErrorAction Stop) }
+    catch { return @("node $UncheckedText`: the process list could not be read ($($_.Exception.Message)); close every node program, then run uninstall.ps1 again") }
+    # Windows withholds the command line of an elevated or another account's process: it may or may not be a client
+    $withheld = @($nodes | Where-Object { -not $_.CommandLine } | ForEach-Object { "node (PID $($_.ProcessId)) $UncheckedText`: run uninstall.ps1 from an elevated terminal, or close it" })
+    return @($withheld) + @(foreach ($package in $Packages) {
             # the folder name ends at a "/": node_modules/@openai/codex-sdk is not node_modules/@openai/codex
             $folder = "node_modules/$package/".ToLowerInvariant()
             foreach ($node in $nodes) {
                 if ("$($node.CommandLine)".Replace('\', '/').ToLowerInvariant().Contains($folder)) { "node $package (PID $($node.ProcessId))" }
             }
         })
+}
+
+# Why nothing of a client goes now, from its running entries: what runs, and what could not be checked.
+function Get-BusyReason([string[]]$Entries) {
+    $unchecked = @($Entries | Where-Object { $_.Contains($UncheckedText) })
+    $running = @($Entries | Where-Object { -not $_.Contains($UncheckedText) })
+    if ($running.Count -eq 0) { return "whether it runs is not known ($($unchecked -join '; '))" }
+    return @("it is running ($($running -join ', '))") + $unchecked -join '; '
 }
 
 # Installs a client program with winget unless it is present (its command on PATH, or its winget package).

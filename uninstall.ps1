@@ -80,6 +80,8 @@ $ChangedItems = [System.Collections.Generic.List[string]]::new()
 $RemoveChangedValues = $false
 # -RemoveChanged: the changed files and values of every set-up go too, without a question
 $RemoveChangedRequested = [bool]$RemoveChanged
+# -RemoveTempWork: the PC's work in a temp folder goes too, without a question
+$RemoveTempWorkRequested = [bool]$RemoveTempWork
 $script:RemovedFiles = [System.Collections.Generic.List[string]]::new()
 $script:RemovedFolders = [ordered]@{}
 $script:TouchedConfigFiles = [System.Collections.Generic.List[string]]::new()
@@ -242,7 +244,7 @@ function Get-PathAround([string]$Folder, [string[]]$Work) {
 
 # Whether the PC's work in a temp folder goes too: -RemoveTempWork, else a question in a console.
 function Test-TempWorkRemoval([string]$Client, [string[]]$Work) {
-    if ($RemoveTempWork) { return $true }
+    if ($RemoveTempWorkRequested) { return $true }
     if ($DryRun -or -not (Test-InteractiveConsole)) {
         $ManualSteps.Add("$Client`: your work in its temp folder stayed (listed above as kept); run uninstall.ps1 again with -Parts temp -RemoveTempWork to remove it too")
         return $false
@@ -251,7 +253,7 @@ function Test-TempWorkRemoval([string]$Client, [string[]]$Work) {
 }
 
 # The temp part: everything goes but the PC's work, unless that goes too.
-function Remove-TempFolder([string]$Client) {
+function Clear-TempFolder([string]$Client) {
     $tempDir = Get-ClientTempDir $ClientManifest
     $work = @(Get-TempWorkPath $tempDir)
     if ($work.Count -gt 0 -and (Test-TempWorkRemoval $Client $work)) { $work = @() }
@@ -325,10 +327,11 @@ function Get-GoingServerName([string]$Client, $Servers) {
     if ($Client -eq 'copilot') { $repoServers = $repo['mcpServers']; $liveServers = $live['mcpServers'] }
     else { $repoServers = $(if ($repo['mcp']) { $repo['mcp']['servers'] }); $liveServers = $(if ($live['mcp']) { $live['mcp']['servers'] }) }
     if ($repoServers -isnot [System.Collections.IDictionary] -or $liveServers -isnot [System.Collections.IDictionary]) { return @() }
-    # a list of its own: this look must not add to what the run reports as changed
-    $ChangedItems = [System.Collections.Generic.List[string]]::new()
+    $changedBefore = $ChangedItems.Count
     # assigned first: the list comes wrapped, and passing it straight on would hand the caller one item
     $names = Clear-RepoEntry (Merge-Dictionary $liveServers ([ordered]@{})) $repoServers $label @('headers', 'env', 'environment', 'disabled')
+    # this look must not add to what the run reports as changed
+    $ChangedItems.RemoveRange($changedBefore, $ChangedItems.Count - $changedBefore)
     return $names
 }
 
@@ -928,7 +931,7 @@ try {
             Write-Output "=== $($plan.client)$(if ($DryRun) { ' (dry run)' })"
             $running = @(Get-RunningApp $plan.apps)
             if ($running.Count -gt 0) {
-                $Issues.Add("$($plan.client)`: it is running ($($running -join ', ')), so nothing of it was removed: close every window and terminal of it, then run uninstall.ps1 again")
+                $Issues.Add("$($plan.client)`: $(Get-BusyReason $running), so nothing of it was removed: close every window and terminal of it, then run uninstall.ps1 again")
                 $plan.chosen.Clear()
                 Write-NewIssue
                 continue
@@ -952,7 +955,7 @@ try {
                 Add-RulesBackupStep $plan.client $rulesBackups -BackupsWent:('backups' -in $plan.chosen)
                 if ('temp' -in $plan.chosen) {
                     Write-Output '--- temp folder'
-                    Remove-TempFolder $plan.client
+                    Clear-TempFolder $plan.client
                 }
             }
             catch { $Issues.Add("$($plan.client)`: uninstall stopped: $($_.Exception.Message)") }
@@ -967,7 +970,7 @@ try {
         foreach ($plan in $chosenPlans) {
             foreach ($app in @($plan.apps | Where-Object { $_['kind'] -in $plan.chosen })) {
                 $running = @(Get-RunningApp @($app))
-                if ($running.Count -gt 0) { $Issues.Add("$($app['name'])`: it started during the uninstall ($($running -join ', ')), so it stayed: close it, then run uninstall.ps1 again"); continue }
+                if ($running.Count -gt 0) { $Issues.Add("$($app['name'])`: $(Get-BusyReason $running) since the uninstall started, so it stayed: close it, then run uninstall.ps1 again"); continue }
                 try { Uninstall-ClientApp $plan.client $app } catch { $Issues.Add("$($app['name'])`: uninstall stopped: $($_.Exception.Message)") }
             }
         }

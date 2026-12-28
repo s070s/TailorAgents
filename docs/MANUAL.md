@@ -327,6 +327,7 @@ Copies the live native config (Claude `settings.json`, `plugins.json`; OpenCode 
 | "Run install.ps1 from a normal terminal, not from inside a packaged desktop app ..." or "Run uninstall.ps1 from a normal terminal, not from inside the Claude desktop app ..." | Open Windows Terminal or PowerShell 7 outside the agent's app and run it there |
 | `claude` (or `copilot`, `opencode`, `codex`, `gh`) "is not recognized" right after an install | Open a new terminal window: the one that ran the install keeps its old PATH |
 | "it is running (...), so nothing of it was removed" | Close every window and terminal of that client (Task Manager shows leftovers), then run again |
+| "node (PID n) cannot be checked" | Windows did not hand over that program's command line, so an npm-installed client may be running: run uninstall.ps1 from an elevated terminal, or close that program |
 | "its plugins stayed" | Same: Claude Code was running; close it and run again |
 | A config file "was left alone" (comments, not plain JSON/TOML) | Remove the comments or fix the file, then run again |
 | `kept (changed on this PC): ...` | That is your edit and it stayed; add `-RemoveChanged` to back it up and remove it too |
