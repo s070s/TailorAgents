@@ -387,7 +387,7 @@ function Read-TreeText([string]$Name) {
 
 # Writes a text as UTF-8 without adding a BOM (a BOM the text starts with is kept), after a backup.
 function Save-CodexText([string]$Path, [string]$Text, [string]$State, [string]$Label) {
-    Backup-File $Path
+    Backup-File $Path -KeepOldest
     if (-not $DryRun) {
         New-Item -ItemType Directory -Force (Split-Path -Parent $Path) | Out-Null
         [IO.File]::WriteAllText($Path, $Text, [Text.UTF8Encoding]::new($false))

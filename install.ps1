@@ -9,7 +9,8 @@ unless present), copy the tree into the client's own config dir, merge the
 client's native config, write the per-PC files (pc-profile.json, rules/machine.md) into that dir, print the steps only
 a person can do.
 Safe to re-run: identical files are skipped, a file that would change is backed up next to itself as
-<file>.bak-<timestamp> first (only the newest backup of a file is kept), files that exist only on the PC are never deleted,
+<file>.bak-<timestamp> first (only the newest backup of a file is kept; of a config file it merges into, the oldest and the
+newest; a backup that holds an edit of this PC to a file it writes whole stays), files that exist only on the PC are never deleted,
 and secrets are never written. A file
 an earlier run installed that the repo has since removed is moved to such a backup, unless it changed here
 (repo-files.json in each client's config dir records what was installed for that client only).

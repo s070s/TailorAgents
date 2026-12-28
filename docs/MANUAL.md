@@ -106,7 +106,7 @@ pwsh -NoProfile -NonInteractive -ExecutionPolicy Bypass -File .\install.ps1 -Cli
 After `git pull`, run the same install command again. It is safe over an existing set-up, including one made by hand:
 
 - Identical files are skipped.
-- A file that would change is first backed up next to itself as `<file>.bak-<timestamp>` (only the newest backup of a file is kept).
+- A file that would change is first backed up next to itself as `<file>.bak-<timestamp>`. Of a config file the installer merges into (the list below), at most two backups are kept: the oldest, with your settings from before the first install, and the newest. That kept old copy may hold a password or key for longer than the file itself does. Of a file the installer writes whole, a backup holding your own edit stays; of `pc-profile.json`, `rules/machine.md`, `selection.json` and `clients.json` only the newest is kept.
 - Files that exist only on the PC are never deleted. A file an earlier run installed and the repo has since removed is moved to such a backup, unless you changed it.
 - Native config is merged, not replaced: Claude `settings.json`; OpenCode `opencode.json` and `env.json`; Copilot `settings.json` and `mcp-config.json`; Codex `config.toml` and `AGENTS.md` (one marked block each) and its `hooks.json` group. Your own keys (also inside objects), hooks, servers and text stay, and so do the line ends of your own text.
 - OpenCode permission rules: where your PC and the repo both have a rule for the same thing, the stricter one stays. `opencode-repo-rules.json` beside `opencode.json` records the repo's rules, so the next run replaces those and keeps yours.

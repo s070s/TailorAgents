@@ -138,18 +138,22 @@ function Write-Utf8LfFile([string]$Path, [string]$Text) {
 
 # Backs a file up next to itself as <file>.bak-<timestamp>. Older backups of it that an earlier run made are removed so
 # repeated installs do not pile up copies: all of them, or with -OwnHash only those that hold a text this installer
-# wrote (a backup that differs holds this PC's own edit and stays).
-function Backup-File([string]$Path, [string[]]$OwnHash = @(), [switch]$KeepOwnEdit) {
+# wrote (a backup that differs holds this PC's own edit and stays). -KeepOldest keeps the oldest one too: for a merged
+# config it holds the PC's settings from before the first install.
+function Backup-File([string]$Path, [string[]]$OwnHash = @(), [switch]$KeepOwnEdit, [switch]$KeepOldest) {
     if (-not (Test-Path -LiteralPath $Path)) { return }
     if ($DryRun) { return }
     Copy-Item -LiteralPath $Path -Destination "$Path.bak-$Timestamp" -Force
-    Clear-OlderBackup $Path -OwnHash $OwnHash -KeepOwnEdit:$KeepOwnEdit
+    Clear-OlderBackup $Path -OwnHash $OwnHash -KeepOwnEdit:$KeepOwnEdit -KeepOldest:$KeepOldest
 }
 
-function Clear-OlderBackup([string]$Path, [string[]]$OwnHash = @(), [switch]$KeepOwnEdit) {
+function Clear-OlderBackup([string]$Path, [string[]]$OwnHash = @(), [switch]$KeepOwnEdit, [switch]$KeepOldest) {
     $newestName = "$(Split-Path -Leaf $Path).bak-$Timestamp"
     $backupPattern = '^' + [regex]::Escape((Split-Path -Leaf $Path)) + '\.bak-\d{8}-\d{6}-\d{3}-\d+$'
-    foreach ($backup in @(Get-ChildItem -LiteralPath (Split-Path -Parent $Path) -File -Force | Where-Object { $_.Name -match $backupPattern -and $_.Name -ne $newestName })) {
+    # by name, which the timestamp orders: the first is the oldest
+    $olderBackups = @(Get-ChildItem -LiteralPath (Split-Path -Parent $Path) -File -Force | Where-Object { $_.Name -match $backupPattern -and $_.Name -ne $newestName } | Sort-Object Name)
+    if ($KeepOldest) { $olderBackups = @($olderBackups | Select-Object -Skip 1) }
+    foreach ($backup in $olderBackups) {
         if ($KeepOwnEdit -and (Get-FileHash -LiteralPath $backup.FullName -Algorithm SHA256).Hash -notin $OwnHash) { continue }
         Remove-Item -LiteralPath $backup.FullName -Force -ErrorAction SilentlyContinue
     }
@@ -1022,13 +1026,18 @@ function Get-MachineRuleText($PcProfile, $Inventory, [string[]]$ChosenNames) {
     ) -join "`n"
 }
 
-# Writes a per-PC generated file (never synced back to the repo); unchanged text is left alone.
-function Install-GeneratedFile([string]$Path, [string]$Text, [string]$Label) {
+# Writes a per-PC generated file (never synced back to the repo); unchanged text is left alone. With -KeepOwnEdit the
+# backups that hold an edit of this PC stay, as in the tree copy; $PreviousHash is what the earlier run wrote there.
+function Install-GeneratedFile([string]$Path, [string]$Text, [string]$Label, [switch]$KeepOwnEdit, [string]$PreviousHash = '') {
     # ConvertTo-Json writes CRLF on Windows; the file is stored with LF.
     $Text = $Text -replace "`r`n", "`n"
     if ((Test-Path -LiteralPath $Path) -and ((Get-Content -LiteralPath $Path -Raw) -ceq $Text)) { $Counts.unchanged++; return }
     $state = if (Test-Path -LiteralPath $Path) { 'replaced' } else { 'created' }
-    Backup-File $Path
+    if (-not $KeepOwnEdit) { Backup-File $Path }
+    # a target that still holds the installer's own earlier text needs no backup: nothing of the PC is in it
+    elseif ($state -eq 'replaced' -and (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash -ne $PreviousHash) {
+        Backup-File $Path -OwnHash @($PreviousHash, (Get-TextHash $Text)) -KeepOwnEdit
+    }
     if (-not $DryRun) { Write-Utf8LfFile $Path $Text }
     $Counts[$state]++
     Write-Change $state $Label
@@ -1345,7 +1354,7 @@ function Read-LiveJson([string]$Path, [string]$Label) {
 function Save-MergedJson([string]$Path, $Live, $Merged, [string]$Label) {
     $mergedJson = $Merged | ConvertTo-Json -Depth 50
     if ($Live.text -and $Live.json -ceq $mergedJson) { Write-Output "unchanged: $Label"; return }
-    Backup-File $Path
+    Backup-File $Path -KeepOldest
     if (-not $DryRun) { Write-Utf8LfFile $Path ($mergedJson + "`n") }
     $state = if ($Live.text) { 'merged' } else { 'created' }
     $Counts[$state]++

@@ -332,7 +332,11 @@ function Install-CopilotHook {
     if ($null -eq $hooks) { Write-Output "absent in repo: $HookTemplateName"; return }
     Resolve-HookNodePath $hooks
     $text = ($hooks | ConvertTo-Json -Depth 50) + "`n"
-    Install-GeneratedFile -Path (Join-Path $ConfigDir $HookFileRelativePath) -Text $text -Label ($HookFileRelativePath.Replace('\', '/'))
+    $hookPath = Join-Path $ConfigDir $HookFileRelativePath
+    # what the earlier run wrote there (sync-state.json), so a backup holding this PC's edit is told from the installer's text
+    $previousHash = (Read-SyncState)[(Get-SyncStateKey $hookPath)]
+    Install-GeneratedFile -Path $hookPath -Text $text -Label ($HookFileRelativePath.Replace('\', '/')) -KeepOwnEdit -PreviousHash $previousHash
+    if (-not $DryRun) { Save-SyncState ([ordered]@{ $hookPath = $text }) }
     Move-FormerCopilotHook
 }
 

@@ -472,3 +472,21 @@ test('install copilot does not read a NAME passthrough word (flag API_KEY, no da
   assert.equal(result.status, 0, result.stderr);
   assert.deepEqual(JSON.parse(result.stdout), own.args, 'the PC keeps its passthrough');
 });
+
+// OAP-AUD4-OWN-08: the installer writes the hook file whole, so only a backup holding this PC's edit is worth keeping.
+test('install copilot keeps every backup of the hook file that holds an edit of this PC, and none of its own text', { skip: noPwsh }, () => {
+  const layout = newHome(scratchRoot, 'hook-backups');
+  const hookPath = copilotFile(layout, 'hooks/tailor-agents.json');
+  const backups = () => fs.readdirSync(path.dirname(hookPath)).filter(name => name.startsWith('tailor-agents.json.bak-')).sort()
+    .map(name => fs.readFileSync(path.join(path.dirname(hookPath), name), 'utf8'));
+  assert.equal(installCopilot(layout).status, 0);
+  const installed = fs.readFileSync(hookPath, 'utf8');
+  const edits = [`${installed}\n`, `${installed}\n\n`];
+  for (const edit of edits) {
+    fs.writeFileSync(hookPath, edit);
+    const result = installCopilot(layout);
+    assert.equal(result.status, 0, result.output);
+    assert.equal(fs.readFileSync(hookPath, 'utf8'), installed);
+  }
+  assert.deepEqual(backups(), edits);
+});

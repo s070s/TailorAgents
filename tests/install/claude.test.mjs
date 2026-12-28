@@ -78,6 +78,22 @@ test('install claude moves an unchanged file the repo no longer has to a .bak-* 
   assert.equal(backups.length, 1, result.output);
 });
 
+// OAP-AUD4-OWN-08: the oldest copy holds the PC's settings from before the first install, the newest the last state.
+test('install claude keeps the oldest and the newest backup of a merged settings.json', { skip: noPwsh }, () => {
+  const layout = newHome(scratchRoot, 'oldest-backup');
+  const settingsPath = path.join(layout.claude, 'settings.json');
+  writeJson(settingsPath, { model: 'own-model' });
+  const backupModels = () => fs.readdirSync(layout.claude).filter(name => name.startsWith('settings.json.bak-')).sort()
+    .map(name => readJson(path.join(layout.claude, name)).model);
+  assert.equal(installClaude(layout).status, 0);
+  for (const model of ['second-model', 'third-model']) {
+    writeJson(settingsPath, { ...readJson(settingsPath), model });
+    const result = installClaude(layout);
+    assert.equal(result.status, 0, result.output);
+    assert.deepEqual(backupModels(), ['own-model', model]);
+  }
+});
+
 function hookCommands(entries) {
   return (entries || []).flatMap(entry => entry.hooks.map(handler => handler.command));
 }
