@@ -2326,6 +2326,7 @@
   { "tool": "Bash", "command": "git send-pack --dry-run origin", "expect": "ask", "reason": "git send-pack" },
   { "tool": "Bash", "command": "pnpm publish --dry-run", "expect": "ask", "reason": "pnpm publish" },
   { "tool": "Bash", "command": "$g push --dry-run", "expect": "ask" },
+  { "tool": "PowerShell", "command": "& $g push --dry-run", "expect": "ask", "reason": "git push (run through & $g" },
   { "tool": "Bash", "command": "rg -n foo \"$HOME/repo/src\"", "expect": 0 },
   { "tool": "Bash", "command": "rg -n foo \"${PWD}/src\"", "expect": 0 },
   { "tool": "Bash", "command": "rg -n foo \"$LOCALAPPDATA/x/a.log\" \"$APPDATA/x\" \"$USERPROFILE/x\"", "expect": 0 },

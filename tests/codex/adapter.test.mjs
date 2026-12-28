@@ -1198,6 +1198,10 @@ const GLOB_ONLY_ASKS = new Set(readShellPolicy().ask
   .map(entry => entry.id));
 // Ask cases of pre-bash.cases.json written for Git Bash whose PowerShell meaning is another command.
 const BASH_ONLY_ASKS = {
+  'rg foo "$home/src"': 'PowerShell variable names ignore the case: $home is the home folder, so no option',
+  'rg foo "$env:TEMP/x"': 'in PowerShell $env:TEMP is the temp folder; Bash reads the variable env and then :TEMP',
+  'read HOME; rg foo $HOME/src': 'PowerShell has no read builtin that sets HOME',
+  '$g push --dry-run': 'PowerShell runs a variable only after &: without it the line is a syntax error',
   'g\\it push': 'in PowerShell g\\it is the relative path g\\it, not git',
   'g=git; $g push': 'PowerShell has no NAME=value assignment, so $g is empty there',
   '{git,push}': 'PowerShell has no brace expansion: {git,push} is a script block it does not run',

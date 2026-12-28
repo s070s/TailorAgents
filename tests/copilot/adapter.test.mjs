@@ -886,6 +886,10 @@ const POWERSHELL_ASKS = {
 };
 // Ask cases of pre-bash.cases.json written for Git Bash whose PowerShell meaning is another command.
 const BASH_ONLY_ASKS = {
+  '$g push --dry-run': 'PowerShell runs a variable only after &: without it the line is a syntax error',
+  'rg foo "$home/src"': 'PowerShell variable names ignore the case: $home is the home folder, so no option',
+  'rg foo "$env:TEMP/x"': 'in PowerShell $env:TEMP is the temp folder; Bash reads the variable env and then :TEMP',
+  'read HOME; rg foo $HOME/src': 'PowerShell has no read builtin that sets HOME',
   'g\\it push': 'in PowerShell g\\it is the relative path g\\it, not git',
   'g=git; $g push': 'in PowerShell g=git is a command and $g push without & runs nothing',
   '{git,push}': 'PowerShell has no brace expansion: {git,push} is a script block it does not run',
