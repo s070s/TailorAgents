@@ -453,7 +453,7 @@ function onlyReads(payload) {
   const name = payload.tool_name.toLowerCase();
   if (PASS_TOOLS.has(name) || READ_TOOLS.has(name) || OTHER_READING_TOOLS.has(name)) return true;
   // the todo tool under the Claude name PreToolUse sends for it
-  if (name === 'todowrite' && isTodoCall(payload.tool_input)) return true;
+  if (name.startsWith('todo') && isTodoCall(payload.tool_input)) return true;
   return readOnly.isReadOnlyName(payload.tool_name);
 }
 
