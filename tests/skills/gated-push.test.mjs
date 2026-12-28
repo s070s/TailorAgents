@@ -145,6 +145,13 @@ describeEachClient(ALL_CLIENTS, target => {
     }
   }
 
+  // On Windows below a timeout of Git Bash, where Windows has no link to the nested shell's programs (R4-SCHEAVY-04).
+  function sleeperStep(sleeper) {
+    if (process.platform !== 'win32') return `node "${sleeper}"`;
+    const bash = path.resolve(git(testDir, '--exec-path'), '..', '..', '..', 'bin', 'bash.exe');
+    return `"${bash}" -c "timeout 90 bash -c 'node ${sleeper.replaceAll('\\', '/')}; true'; true"`;
+  }
+
   test('--step-timeout stops a hanging step, kills its whole process tree and does not push', async () => {
     const fixture = makeFixture();
     const originBefore = git(fixture.origin, 'rev-parse', 'main');
@@ -159,7 +166,7 @@ describeEachClient(ALL_CLIENTS, target => {
     ].join('\n'));
     let grandchildPid = null;
     try {
-      const run = gatedPush(fixture, ['--chain', `node "${sleeper}"`, '--step-timeout', TINY_STEP_TIMEOUT_MINUTES]);
+      const run = gatedPush(fixture, ['--chain', sleeperStep(sleeper), '--step-timeout', TINY_STEP_TIMEOUT_MINUTES]);
       assert.ok(fs.existsSync(pidFile), `the step never recorded its grandchild pid before the timeout: ${run.stdout}${run.stderr}`);
       grandchildPid = Number(fs.readFileSync(pidFile, 'utf8'));
       assert.equal(run.status, STEP_FAILED_EXIT_CODE, run.stdout + run.stderr);

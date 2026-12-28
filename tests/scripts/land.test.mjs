@@ -411,7 +411,9 @@ describeEachClient(ALL_CLIENTS, target => {
     ].join('\n'));
     let grandchildPid = null;
     try {
-      const { status, json } = land(fixture, ['--gate', `node "${slash(sleeper)}"`, '--timeout', GATE_TIMEOUT_MINUTES]);
+      // Windows has no link from timeout to what a nested Git Bash runs below it (R4-SCHEAVY-04)
+      const gate = process.platform === 'win32' ? `timeout 90 bash -c 'node "${slash(sleeper)}"; true'` : `node "${slash(sleeper)}"`;
+      const { status, json } = land(fixture, ['--gate', gate, '--timeout', GATE_TIMEOUT_MINUTES]);
       assert.ok(fs.existsSync(pidFile), `the gate never recorded its grandchild pid before the timeout: ${JSON.stringify(json)}`);
       grandchildPid = Number(fs.readFileSync(pidFile, 'utf8'));
       assert.equal(status, FAILED_EXIT_CODE, JSON.stringify(json));

@@ -26,7 +26,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { bashCommand } from './git-bash.mjs';
+import { bashCommand, killProcessTree } from './git-bash.mjs';
 
 const FAILED_EXIT_CODE = 1;
 const USAGE_EXIT_CODE = 2;
@@ -332,20 +332,6 @@ function findBash() {
   return gitBash && fs.existsSync(gitBash) ? gitBash : 'bash';
 }
 
-// Kills a process and everything it started: Windows has no process groups, so taskkill walks the tree; elsewhere the
-// command was started as its own group leader (detached) and the group gets the signal.
-function killProcessTree(pid) {
-  if (IS_WINDOWS) {
-    spawnSync('taskkill', ['/T', '/F', '/PID', String(pid)], { stdio: 'ignore', timeout: GIT_TIMEOUT_MS });
-    return;
-  }
-  try {
-    process.kill(-pid, 'SIGKILL');
-  } catch {
-    // the group is already gone
-  }
-}
-
 // Whether the program that started this script has ended: stopping a task or a shell ends only the process it started,
 // and this script lives on. Windows keeps the ended parent's pid; elsewhere the orphan gets a new parent.
 function callerGone() {
@@ -391,7 +377,7 @@ function runShell(command, cwd, timeoutMinutes) {
       // an exited shell has its status already and its pid may belong to another program by now: kill nothing then
       if (shellExited || killed) return;
       killed = { status, note };
-      killProcessTree(child.pid);
+      killProcessTree(child.pid, bash);
       // a pipe held open by a process that survived the kill must not hang the landing
       setTimeout(() => finish(status, note), KILL_GRACE_MS).unref();
     };
