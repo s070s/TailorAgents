@@ -347,13 +347,21 @@ test('pre-tool lets apply_patch pass as a word of a search or commit command, an
     "rg -n 'apply_patch' notes.txt", 'git log --oneline -S apply_patch', 'git.exe show HEAD -- apply_patch.txt',
     '& rg apply_patch src', 'git status; rg -n apply_patch src',
     "git commit -m @'\nfix apply_patch parsing\n'@", "git commit -m 'fix apply_patch (parsing); done'",
-    "git commit -F - <<'EOF'\nfix apply_patch parsing\nEOF"]) {
+    "git commit -F - <<'EOF'\nfix apply_patch parsing\nEOF",
+    // R4-ADCODEX-08: file names, and text of commands that run none of their words
+    'git add apply_patch.mjs', 'git diff apply_patch.mjs', 'git grep apply_patch', 'git -C . commit -m "fix apply_patch"',
+    'git -C "." grep -n apply_patch', 'git add apply_patch', 'fd apply_patch', 'Get-Content apply_patch.md',
+    'node --test apply_patch.test.mjs', 'gh pr create --title "fix apply_patch"', 'gh issue comment 1 --body "apply_patch fails"']) {
     assertAllowed(preTool('Bash', { command }));
   }
   for (const command of ['rg -n apply_patch src; apply_patch $patch', 'rg x | apply_patch', 'git commit -m "$(apply_patch $p)"',
     'rg --pre apply_patch x', 'git -c alias.x="!f() { apply_patch $p; }; f" x', 'git config alias.x apply_patch',
     'rg -n x src\napply_patch $patch', 'pwsh -c "rg x; apply_patch $p"', 'cmd /c rg x ^& apply_patch',
-    "git commit -m @'\nx\n'@; apply_patch $p", 'git commit -m @"\n$(apply_patch $p)\n"@']) {
+    "git commit -m @'\nx\n'@; apply_patch $p", 'git commit -m @"\n$(apply_patch $p)\n"@',
+    'git grep -O"apply_patch" x', "git grep --open-files-in-pager='apply_patch' x", 'git grep -n -O "apply_patch" x',
+    'git grep $flag apply_patch', 'fd -x apply_patch', 'fd . -X apply_patch', 'fd --exec apply_patch', 'fd "-x" apply_patch',
+    'git add x | apply_patch', 'git -c core.pager=x grep apply_patch', 'gh alias set p "apply_patch"', 'apply_patch.bat $p',
+    'apply_patch.exe $p', '& apply_patch.ps1 $p', 'cmd /c apply_patch.cmd $p', 'apply_patch.ex"e" $p']) {
     assertDenied(preTool('Bash', { command }), 'not written out in the command');
   }
   // a search word beside an inline patch: the patch is still checked

@@ -379,8 +379,9 @@ const MOVED_PATCH_REFUSAL = 'hook codex-adapter: this command may change the fol
   + 'paths in the patch';
 
 // apply_patch run through the shell (Codex intercepts it as a command name, and an apply_patch program can run it too);
-// a quote, bracket or separator before it counts, so wrappers such as pwsh -c 'apply_patch ...' are seen as well
-const SHELL_PATCH = /(^|[\s;&|(){}"'`])apply_?patch\b/gi;
+// a quote, bracket or separator before it counts, so wrappers such as pwsh -c 'apply_patch ...' are seen as well. A name
+// with an extension that runs nothing (apply_patch.md, apply_patch.test.mjs) is a file, not a call.
+const SHELL_PATCH = /(^|[\s;&|(){}"'`])apply_?patch\b(?!\.(?!(?:exe|bat|cmd|ps1|com)\b)[\w.-]+(?=$|[\s;&|(){},]|["'](?=$|[\s;&|(){},])))/gi;
 // apply_patch called by path (C:/x/apply_patch.bat, .\apply_patch)
 const SHELL_PATCH_PATH = /[\\/]apply_?patch(\.(exe|bat|cmd|ps1))?(?=$|[\s;|)"'`])/gi;
 // the one accepted form: the patch text starts right after apply_patch (heredoc, here-string or quoted text); group 2
@@ -391,10 +392,18 @@ const countMatches = (pattern, text) => [...text.matchAll(pattern)].length;
 // the characters that start a new statement or command (a wrapper's script block or subexpression included)
 const STATEMENT_BREAK = /[;&|(){}\r\n]/;
 // commands that only search or record text and never run one of their words: apply_patch as their argument is a
-// word, not a call (rg -n apply_patch src, git commit -m "fix apply_patch"); pre-bash blocks Select-String
-const TEXT_ONLY_STATEMENT = /^(?:(?:rg|grep)(?:\.exe)?|git(?:\.exe)?\s+(?:log|show|commit))\s/i;
-// rg --pre runs a program on every file, so an rg statement with it is no text-only command
-const RUNS_PROGRAM_OPTION = /\s--pre\b/i;
+// word, not a call (rg -n apply_patch src, git -C x commit -m "fix apply_patch"); pre-bash blocks Select-String
+const TEXT_ONLY_STATEMENT = /^(?:(?:rg|grep|fd)(?:\.exe)?|git(?:\.exe)?(?:\s+-C\s+(?:"[^"$`]*"|'[^']*'|[^\s"'$`@-][^\s"'$`]*))?\s+(?:log|show|commit|add|diff|grep)|gh(?:\.exe)?\s+(?:pr|issue)\s+(?:create|edit|comment))\s/i;
+// options that run a program named in the command: rg --pre, git grep -O and --open-files-in-pager, fd -x, -X and
+// --exec. A statement with one is no text-only command, nor is a git grep or fd one with a variable or splat before the
+// word, which may be such an option.
+const RUNS_PROGRAM_OPTION = [
+  // git -c sets a config value (an alias, a pager); only -C, which names a folder, is text-only
+  /^[Gg][Ii][Tt](?:\.[Ee][Xx][Ee])?\s+-c\s/,
+  /^rg\b[\s\S]*\s--pre\b/i,
+  /^git\b[\s\S]*\sgrep(?=\s)[\s\S]*(?:[\s"'](?:-[A-Za-z]*O|--op)|[$`@])/,
+  /^fd\b[\s\S]*(?:[\s"'](?:-[A-Za-z]*[xX]|--exec)|[$`@])/,
+];
 // what PowerShell (or a shell's heredoc) replaces in an expanding string: variables, subexpressions, escapes
 const EXPANSION_MARK = /[$`]/;
 const PATCH_END_LINE = '*** End Patch';
@@ -460,7 +469,7 @@ function statementStart(command, endIndex) {
 // True when the word at this index is only an argument of a search or commit command, which starts its statement.
 function isTextArgument(command, index) {
   const statement = command.slice(statementStart(command, index), index).trimStart();
-  return TEXT_ONLY_STATEMENT.test(statement) && !RUNS_PROGRAM_OPTION.test(statement);
+  return TEXT_ONLY_STATEMENT.test(statement) && !RUNS_PROGRAM_OPTION.some(pattern => pattern.test(statement));
 }
 
 // True when an apply_patch word (a SHELL_PATCH match) is only such an argument: it follows a space or a quote.
