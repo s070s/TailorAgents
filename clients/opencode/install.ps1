@@ -103,7 +103,7 @@ function Clear-OpenCodeConfig {
     if (-not (Test-Path -LiteralPath $incomingPath)) { Write-Output 'absent in repo: opencode.json'; return }
     $record = Get-RepoRecord 'opencode.json'
     $incoming = Merge-Dictionary $(if ($record) { $record } else { ConvertFrom-PortableNode (Read-JsonFile $incomingPath) }) ([ordered]@{})
-    $repoRules = @(@($(if ($incoming.Contains('permissions')) { $incoming['permissions'] })) + @(Read-RuleRecord) | Where-Object { $null -ne $_ })
+    $repoRules = @(@($(if ($incoming.Contains('permissions')) { $incoming['permissions'] })) + @((Read-RuleRecord)) | Where-Object { $null -ne $_ })
     # a rule the PC had before the first install stays
     $before = Get-BeforeRecord 'opencode.json'
     if ($before -and $before['kept'] -is [System.Collections.IDictionary]) {
