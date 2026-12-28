@@ -192,11 +192,14 @@ const SECURITY_NAME_WORDS = [
 const DEPLOY_NAME_WORDS = new Set(['deploy', 'deploys', 'deployment', 'deployments', 'release', 'releases', 'deployer', 'releaser']);
 const DOCUMENT_EXTENSION = /\.(md|mdx|txt|rst)$/i;
 const deployScriptName = { test: (filePath) => DEPLOY_NAME_WORDS.has(fileNameWords(filePath)[0]) && !DOCUMENT_EXTENSION.test(filePath) };
+// A React hook (hooks/useUser.tsx) is interface code, not a guard; every other file in a hooks folder is.
+const REACT_HOOK_FILE = /(^|\/)hooks\/(.*\/)?use[A-Z][^/]*\.(ts|tsx|js|jsx|vue)$/;
+const guardHookPath = { test: (filePath) => /(^|\/)hooks\//i.test(filePath) && !REACT_HOOK_FILE.test(filePath) };
 const RISKY_PATHS = [
   {
     label: 'guard and hook code',
     patterns: [
-      /(^|\/)hooks\//i,
+      guardHookPath,
       /(^|\/)policy\//i,
       /(^|\/)(auth|security|secrets?|permissions?|guards?|\.husky|\.githooks)\//i,
       fileNameHasWord(SECURITY_NAME_WORDS),

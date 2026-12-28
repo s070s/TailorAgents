@@ -157,6 +157,28 @@ test('the workflow skill names both costs of guard_failure and says that an agen
   assert.match(skill, /an agent never sets `guard_failure=go-on` by itself/i);
 });
 
+// A React hook file (use<Upper>* in a hooks folder) is interface code; every other file there and names with "token" stay risky.
+test('review-kind: React hook files in a hooks folder are no guard code, everything else there and token names stay', withSandbox(({ rootDir, run }) => {
+  const git = (...args) => assert.equal(spawnSync('git', args, { cwd: rootDir, encoding: 'utf8' }).status, 0, args.join(' '));
+  git('init', '-q');
+  const verdictOf = (name) => {
+    const file = path.join(rootDir, name);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, 'x\n');
+    const result = run('review-kind', '--json');
+    assert.equal(result.status, 0, result.stderr);
+    fs.rmSync(file);
+    return JSON.parse(result.stdout).kind;
+  };
+  for (const name of ['src/hooks/useUser.tsx', 'src/hooks/useFetch.ts', 'app/hooks/forms/useField.js', 'src/hooks/useModal.jsx', 'src/hooks/useStore.vue']) {
+    assert.equal(verdictOf(name), 'self', name);
+  }
+  for (const name of ['hooks/run.js', '.claude/hooks/x.js', '.claude/hooks/useThing.js', 'src/token-store.ts', 'src/design-tokens.css',
+    'src/hooks/index.ts', 'src/hooks/user.ts', 'src/hooks/useState.py', 'src/hooks/useAuth.ts', 'src/hooks/useToken.ts']) {
+    assert.equal(verdictOf(name), 'agent', name);
+  }
+}));
+
 test('the workflow skill lists deadline among the Planning settings of the menu and says what requirements=full does before the plan', () => {
   const skill = fs.readFileSync(path.join(path.dirname(SCRIPT_PATH), '..', 'skills', 'workflow', 'SKILL.md'), 'utf8');
   assert.match(skill, /Planning \(`clarify`, `plan`, `requirements`, `tasks`, `deadline`, `docs`, `report`\)/);

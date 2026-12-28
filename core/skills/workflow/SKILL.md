@@ -94,7 +94,7 @@ Every list of a key's values (this table, `values`, the menus) puts them most de
 | | off | the default: no gate |
 | review | strict | same, plus a re-review after every fix round, at most 2, then the main session |
 | | agent | one `reviewer` pass per task, fix every finding; re-review only after a Critical/High fix, at most once (global Agents rules) |
-| | sized | the default: self-review of the diff for a small low-risk change, else one `reviewer` pass as under `agent`; risky = built-in guard, security, permission, installer, migration, CI or dependency paths, or the project's `review_always` globs |
+| | sized | the default: self-review of the diff for a small low-risk change, else one `reviewer` pass as under `agent`; risky = built-in guard, security, permission, installer, migration, CI or dependency paths (a React hook file `hooks/use<Upper>…` is no guard code), or the project's `review_always` globs |
 | | self | review your own diff |
 | | off | no review |
 | review_small | 40, 80, 150 | `sized` only: the most changed lines (added + deleted) a self-review may cover; default 80 |
