@@ -80,6 +80,8 @@ $RemoveChangedRequested = [bool]$RemoveChanged
 $script:RemovedFiles = [System.Collections.Generic.List[string]]::new()
 $script:RemovedFolders = [ordered]@{}
 $script:TouchedConfigFiles = [System.Collections.Generic.List[string]]::new()
+# clients with a set-up in a folder this run does not work on: clients.json keeps them
+$script:ClientsElsewhere = [System.Collections.Generic.List[string]]::new()
 $SelectionPath = Join-Path $env:LOCALAPPDATA "$SelectionFolderName\selection.json"
 $ClientsFilePath = Get-ClientsFilePath
 $SharedFolder = Split-Path -Parent $ClientsFilePath
@@ -127,7 +129,7 @@ function Get-ClientInventory([string]$Client, [switch]$WithBackups) {
     $backups = @(if ($WithBackups) { foreach ($root in $roots) { Find-BackupFile $root.dir } })
     $apps = @(Invoke-ClientStep $Client 'Get-ClientApp')
     $present = [ordered]@{}
-    if (Test-ClientSetup $ClientManifest) { $present['setup'] = "its set-up in $(@($roots | ForEach-Object { $_.dir }) -join ', ')" }
+    if (Test-ClientSetup $ClientManifest ($Client -in $script:ClientsElsewhere)) { $present['setup'] = "its set-up in $(@($roots | ForEach-Object { $_.dir }) -join ', ')" }
     if ($backups.Count -gt 0) { $present['backups'] = "$($backups.Count) backup file(s) (*.bak-*) of earlier installs" }
     $tempDir = Get-ClientTempDir $ClientManifest
     if (Test-Path -LiteralPath $tempDir) { $present['temp'] = "its temp folder $tempDir (logs, caches, browser profiles)" }
@@ -138,7 +140,8 @@ function Get-ClientInventory([string]$Client, [switch]$WithBackups) {
         $dataNote = if ($app['kind'] -eq 'desktop' -and -not ($app.Contains('dataStays') -and $app['dataStays'])) { '; Windows may remove its own data with it, so you may have to sign in again after a reinstall' } else { '' }
         $present[$app['kind']] = "$($app['name']) (installed by $source$dataNote)"
     }
-    return [ordered]@{ client = $Client; present = $present; backups = $backups; apps = $apps; chosen = [System.Collections.Generic.List[string]]::new() }
+    $active = $present.Contains('setup') -and (Test-ClientSetupActive $ClientManifest)
+    return [ordered]@{ client = $Client; active = $active; present = $present; backups = $backups; apps = $apps; chosen = [System.Collections.Generic.List[string]]::new() }
 }
 
 # A step for each folder clients.json records for the client that this run does not work on but that still holds a
@@ -149,7 +152,10 @@ function Add-FormerSetupStep([string]$Client) {
     if ($document -isnot [System.Collections.IDictionary] -or $document['clients'] -isnot [System.Collections.IDictionary]) { return }
     Select-Client $Client
     $entry = Get-ClientFolder $Client $ClientManifest $ConfigDir
-    foreach ($folder in @(Get-FormerSetupFolder $document['clients'][$Client] $entry)) { $ManualSteps.Add((Get-FormerSetupStep $Client $ClientManifest $folder $ConfigDir)) }
+    foreach ($folder in @(Get-FormerSetupFolder $document['clients'][$Client] $entry)) {
+        $ManualSteps.Add((Get-FormerSetupStep $Client $ClientManifest $folder $ConfigDir))
+        $script:ClientsElsewhere.Add($Client)
+    }
 }
 
 # --- toolkit
@@ -187,7 +193,7 @@ function Write-NotOwnedTool($Candidates, $Owned) {
 
 # The clients whose set-up stays after this run, and the client programs that stay.
 function Get-RemainingClient($Plans) {
-    $setups = @($Plans | Where-Object { $_.present.Contains('setup') -and 'setup' -notin $_.chosen } | ForEach-Object { $_.client })
+    $setups = @($Plans | Where-Object { $_.active -and 'setup' -notin $_.chosen } | ForEach-Object { $_.client })
     $apps = @(foreach ($plan in $Plans) {
             foreach ($app in $plan.apps) {
                 if ($plan.present.Contains($app['kind']) -and $app['kind'] -notin $plan.chosen) { [ordered]@{ client = $plan.client; app = $app; source = Get-AppSource $app } }
@@ -335,10 +341,21 @@ function Uninstall-ClientSetup([string]$Client, $RemovedSetups) {
         $Issues.Add("$Client`: its set-up stayed: without the repo's rendered copy its config cannot be told apart from yours; once the cause above is fixed, run uninstall.ps1 -Clients $Client -Parts setup again")
         return
     }
+    # a broken record is found before the config is touched
+    foreach ($root in (Get-ClientRoot $ClientManifest $ConfigDir)) {
+        $recordPath = Join-Path $root.dir $OwnManifestName
+        if (-not (Test-Path -LiteralPath $recordPath)) { continue }
+        $record = try { Read-JsonFile $recordPath } catch { $null }
+        if ($record -is [System.Collections.IDictionary]) { continue }
+        $Issues.Add("$recordPath cannot be read, so nothing of the set-up was removed: run install.ps1 -Clients $Client again (it writes the record anew), then uninstall.ps1")
+        return
+    }
     $ChangedItems.Clear()
     $issuesBefore = $Issues.Count
+    $oldCopiesBefore = $script:OldCopyIssueCount
     Invoke-ClientStep $Client 'Clear-ClientConfig'
-    if ($Issues.Count -gt $issuesBefore) {
+    # an old copy the bin did not take says nothing about the config itself
+    if ($Issues.Count - $issuesBefore -gt $script:OldCopyIssueCount - $oldCopiesBefore) {
         # a config that still names the hooks and files must keep them, or the client breaks
         $Issues.Add("$Client`: its set-up files stayed, because its config could not be cleaned (see above); fix that file, then run uninstall.ps1 again")
         return
@@ -519,7 +536,8 @@ function Clear-ToolSetting([string]$Name) {
 # essential tool, or one of a chosen group, comes back unless that install runs with -SkipToolkit).
 function Save-SelectionWithout([string[]]$Names) {
     Invoke-WithStateLock {
-        $document = Read-JsonFile $SelectionPath
+        $document = try { Read-JsonFile $SelectionPath }
+        catch { $Issues.Add("$SelectionPath cannot be read, so it was left as it is: $($_.Exception.Message)") }
         if ($document -isnot [System.Collections.IDictionary]) { return }
         if ($document.Contains('chosen')) { $document['chosen'] = @(Get-ChosenWithout $Inventory @($document['chosen']) $Names) }
         foreach ($key in @('optional', 'installed')) {
@@ -554,15 +572,19 @@ function Save-ClientSelectionWithout([string]$Client, [string[]]$Names) {
 # clients.json without the clients whose set-up went; with no set-up left, it, selection.json and sync-state.json go too.
 function Save-SharedState([string[]]$RemovedSetups, [bool]$AnySetupLeft, [bool]$RemoveBackups) {
     Write-Output '--- this PC'
-    if (-not $AnySetupLeft) {
+    $goneClients = @($RemovedSetups | Where-Object { $_ -notin $script:ClientsElsewhere })
+    if (-not $AnySetupLeft -and $script:ClientsElsewhere.Count -eq 0) {
         Move-PathToBin @($ClientsFilePath, $SelectionPath, (Get-SyncStatePath)) $SharedFolder 'shared'
     }
-    elseif ($RemovedSetups.Count -gt 0 -and (Test-Path -LiteralPath $ClientsFilePath)) {
-        $document = Read-JsonFile $ClientsFilePath
-        if ($document -is [System.Collections.IDictionary] -and $document['clients'] -is [System.Collections.IDictionary]) {
-            foreach ($client in $RemovedSetups) { $document['clients'].Remove($client) }
-            Save-RewrittenFile $ClientsFilePath (($document | ConvertTo-Json -Depth 5) + "`n")
+    elseif ($goneClients.Count -gt 0 -and (Test-Path -LiteralPath $ClientsFilePath)) {
+        try {
+            $document = Read-JsonFile $ClientsFilePath
+            if ($document -is [System.Collections.IDictionary] -and $document['clients'] -is [System.Collections.IDictionary]) {
+                foreach ($client in $goneClients) { $document['clients'].Remove($client) }
+                Save-RewrittenFile $ClientsFilePath (($document | ConvertTo-Json -Depth 5) + "`n")
+            }
         }
+        catch { $Issues.Add("$ClientsFilePath cannot be read, so it was left as it is: $($_.Exception.Message)") }
     }
     if ($RemoveBackups) { Move-PathToBin @(Find-BackupFile $SharedFolder) $SharedFolder 'backups' }
     if (-not $DryRun -and (Test-Path -LiteralPath $SharedFolder) -and @(Get-ChildItem -LiteralPath $SharedFolder -Force).Count -eq 0) {
@@ -583,7 +605,7 @@ function Test-PcHealth($Plans) {
         Select-Client $plan.client
         $configFiles = @(Invoke-ClientStep $plan.client 'Get-ClientConfigFile')
         Test-ClientConfigHealth $plan.client $ClientManifest $configFiles $removedIndex
-        if (Test-ClientSetup $ClientManifest) {
+        if (Test-ClientSetupActive $ClientManifest) {
             if (-not (Get-Command node -ErrorAction SilentlyContinue)) { $Issues.Add("$($plan.client)`: its set-up stays but node is not on PATH, so its guard hooks cannot run") }
             if ($plan.client -eq 'claude' -and -not (Get-GitBashPath)) { $Issues.Add('claude: its set-up stays but Git Bash was not found') }
         }
@@ -623,11 +645,11 @@ $ClientsFilePath = Get-ClientsFilePath
 $SharedFolder = Split-Path -Parent $ClientsFilePath
 
 try {
+    # read before anything goes: clients.json itself may go at the end of this run
+    foreach ($client in @(Get-AvailableClient)) { Add-FormerSetupStep $client }
     # Every client is looked at: what stays decides which tools must stay, and the check covers them all.
     $plans = @(foreach ($client in @(Get-AvailableClient)) { Get-ClientInventory $client -WithBackups:($client -in $requestedClients) })
     $chosenPlans = @($plans | Where-Object { $_.client -in $requestedClients })
-    # read before anything goes: clients.json itself may go at the end of this run
-    foreach ($plan in $chosenPlans) { Add-FormerSetupStep $plan.client }
     # a console run without -Parts first offers to keep every program and tool
     $keepAll = Test-KeepAll $keepAll $requestedParts
     Select-ClientPart $chosenPlans $requestedParts

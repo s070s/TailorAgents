@@ -111,6 +111,25 @@ function Clear-ClientConfig {
     Clear-RepoJson -Path (Join-Path $ConfigDir 'settings.json') -Label 'settings.json' -Incoming $incoming -MapPaths @('env', 'permissions', 'modelSettings') -Prepare $withoutRepoLeftover
 }
 
+# What the retired lists take from a config that never held the set-up: its list items go into $Dropped (by dotted path),
+# its env values and settings into $Removed.
+function Get-RetiredOwnValue($Settings, $Written, $Dropped, $Removed) {
+    if ($Settings['permissions'] -is [System.Collections.IDictionary]) {
+        foreach ($pair in @(@('allow', $RetiredAllowRules), @('ask', $RetiredAskRules), @('deny', $RetiredDenyRules))) {
+            $listName, $retiredRules = $pair
+            $repoRules = if ($Written['permissions'] -is [System.Collections.IDictionary]) { @($Written['permissions'][$listName]) } else { @() }
+            $items = @(@($Settings['permissions'][$listName]) | Where-Object { $_ -in $retiredRules -and $_ -notin $repoRules })
+            if ($items.Count -gt 0) { $Dropped["permissions.$listName"] = $items }
+        }
+    }
+    foreach ($name in @($RetiredEnvValues.Keys)) {
+        if ($Settings['env'] -is [System.Collections.IDictionary] -and "$($Settings['env'][$name])" -eq $RetiredEnvValues[$name]) { $Removed["env.$name"] = $RetiredEnvValues[$name] }
+    }
+    foreach ($name in @($RetiredSettingValues.Keys)) {
+        if ($Settings.Contains($name) -and $Settings[$name] -eq $RetiredSettingValues[$name]) { $Removed[$name] = "$($RetiredSettingValues[$name])" }
+    }
+}
+
 # The former rules, env values and settings out of a parsed settings.json, each only while it holds what was written.
 function Remove-RetiredSetting($Settings) {
     if ($Settings['env'] -is [System.Collections.IDictionary]) {
@@ -363,7 +382,10 @@ function Install-Setting {
     # hooks are known by their path, and the plugins are the toolkit part's: neither goes by the record
     $written = Merge-Dictionary $incoming ([ordered]@{})
     foreach ($key in @('enabledPlugins', 'extraKnownMarketplaces', 'hooks')) { $written.Remove($key) }
-    Save-RepoRecord 'settings.json' $written @('permissions.allow', 'permissions.ask', 'permissions.deny')
+    $dropped = [ordered]@{}
+    $removed = [ordered]@{}
+    if ($IsFirstInstall -and $live.json) { Get-RetiredOwnValue (ConvertFrom-JsonText $live.json) $written $dropped $removed }
+    Save-RepoRecord 'settings.json' $written @('permissions.allow', 'permissions.ask', 'permissions.deny') -LiveJson $live.json -Dropped $dropped -Removed $removed
 }
 
 # True when a dotted path (statusLine.command, hooks.Stop.0.hooks.0.command) names a value in parsed settings.

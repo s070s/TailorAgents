@@ -183,6 +183,8 @@ function Install-Client([string]$Client) {
             # dot-sourced here (not only inside a step), so the client's Get-ClientTreeFileText is seen by the tree copy
             $clientScript = Join-Path $RepoDir "clients\$Client\install.ps1"
             if (Test-Path -LiteralPath $clientScript) { . $clientScript }
+            # without a repo-files.json yet, what the native configs hold is this PC's own (Save-RepoRecord)
+            $script:IsFirstInstall = -not (Test-Path -LiteralPath (Join-Path $ConfigDir $OwnManifestName))
             Install-ClientTree
             Invoke-ClientStep $Client 'Merge-ClientConfig'
             Install-PcFile

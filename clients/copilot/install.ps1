@@ -226,7 +226,7 @@ function Install-CopilotMcpConfig {
     $result = Merge-CopilotMcpConfig $live.document $incoming
     foreach ($name in $result.newlyDisabled) { $NewlyDisabledServers.Add($name) }
     Save-MergedJson -Path $targetPath -Live $live -Merged $result.document -Label 'mcp-config.json'
-    Save-RepoRecord 'mcp-config.json' $incoming
+    Save-RepoRecord 'mcp-config.json' $incoming -LiveJson $live.json -EntryPaths 'mcpServers'
 }
 
 # Per agent: the PC's keys stay (its model), the repo wins per key it defines (effortLevel).
@@ -271,7 +271,7 @@ function Install-CopilotSetting {
     if (-not $live) { return }
     $merged = Merge-CopilotSetting -Existing $live.document -Incoming $incoming -NewlyDisabledServers @($NewlyDisabledServers)
     Save-MergedJson -Path $targetPath -Live $live -Merged $merged -Label 'settings.json'
-    Save-RepoRecord 'settings.json' $incoming $UnionSettingKeys
+    Save-RepoRecord 'settings.json' $incoming $UnionSettingKeys -LiveJson $live.json -EntryPaths 'subagents.agents'
     Add-DisabledHookIssue $merged
 }
 

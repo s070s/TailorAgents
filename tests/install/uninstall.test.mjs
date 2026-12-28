@@ -120,6 +120,7 @@ test('a set-up left in an earlier config folder is named by install and by unins
   assert.equal(result.status, 0, result.output);
   assert.match(result.output, /^- claude: a set-up is still in .*\\\.claude \(.*\); this run works on .*\.claude-second.*CLAUDE_CONFIG_DIR/m);
   assert.ok(fs.existsSync(path.join(layout.claude, OWN_MANIFEST)), 'the other set-up is not removed unasked');
+  assert.ok('claude' in readJson(layout.clientsFile).clients, 'clients.json still knows where it is');
 });
 
 test('uninstall of one client\'s set-up leaves the other client as it was and still listed', { skip: noPwsh }, () => {
@@ -539,6 +540,105 @@ test('toolkit: delta and gh take their git settings along; a value the owner cha
   }
 });
 
+test('own values and deny rules from before the first install stay, and a replaced value is named', { skip: noPwsh }, () => {
+  const layout = newLayout('before-values');
+  const settingsPath = path.join(layout.claude, 'settings.json');
+  // one rule the repo also has and one the install drops as a former repo rule
+  writeJson(settingsPath, { model: 'opus', permissions: { deny: ['Read(//**/.env)', 'Read(**/.env)'] } });
+  install(layout, 'claude');
+  const result = uninstall(layout, ['-Clients', 'claude', '-Parts', 'setup']);
+  assert.equal(result.status, 0, result.output);
+  assert.deepEqual(readJson(settingsPath).permissions.deny, ['Read(//**/.env)', 'Read(**/.env)']);
+  assert.match(result.output, /^- claude: settings\.json: the install replaced .*model \(was "opus"\)/m);
+});
+
+test('without a record of the values from before, a step names the oldest config backup', { skip: noPwsh }, () => {
+  const layout = newLayout('before-unknown');
+  writeJson(path.join(layout.claude, 'settings.json'), { theme: 'dark' });
+  install(layout, 'claude');
+  fs.rmSync(path.join(layout.claude, 'repo-config.json'));
+  const result = uninstall(layout, ['-Clients', 'claude', '-Parts', 'setup']);
+  assert.equal(result.status, 0, result.output);
+  assert.match(result.output, /^- claude: .*settings\.json as it was before .* is in .*settings\.json\.bak-/m);
+});
+
+test('an old config copy the bin cannot take goes to the backup folder, and the config counts as cleaned', { skip: noPwsh }, () => {
+  const layout = newLayout('old-copy');
+  writeJson(path.join(layout.claude, 'settings.json'), { theme: 'dark' });
+  install(layout, 'claude');
+  const result = uninstall(layout, ['-Clients', 'claude', '-Parts', 'setup'], { AGENTS_TEST_RECYCLE_CAPACITY_MB: '0' });
+  assert.equal(result.status, 1, result.output);
+  assert.doesNotMatch(result.output, /could not be cleaned/);
+  assert.deepEqual(fs.readdirSync(layout.claude).filter(name => name.includes('.before-uninstall-')), []);
+  const backupParent = path.join(layout.home, 'TailorAgents-backup');
+  const saved = fs.readdirSync(backupParent, { recursive: true }).filter(name => String(name).includes('.before-uninstall-'));
+  assert.equal(saved.length, 1, result.output);
+});
+
+test('a set-up of which only changed values are left does not hold back the tools it needed', { skip: noPwsh }, () => {
+  const layout = newLayout('leftover-setup');
+  install(layout, 'claude');
+  const settingsPath = path.join(layout.claude, 'settings.json');
+  writeJson(settingsPath, { ...readJson(settingsPath), model: 'my-own-model' });
+  const first = uninstall(layout, ['-Clients', 'claude', '-Parts', 'setup']);
+  assert.equal(first.status, 0, first.output);
+  const result = uninstall(layout, ['-Clients', 'claude', '-Parts', 'toolkit', '-Tools', 'ripgrep', '-DryRun'], { AGENTS_TEST_INSTALLED_PACKAGES: 'BurntSushi.ripgrep.MSVC' });
+  assert.equal(result.status, 0, result.output);
+  assert.match(result.output, /dry-run: winget uninstall -e --id BurntSushi\.ripgrep\.MSVC /);
+  assert.doesNotMatch(result.output, /stays: ripgrep/);
+});
+
+test('only the set-up\'s own unindented profile lines go; the owner\'s form of a hook stays and is named', { skip: noPwsh }, () => {
+  const layout = newLayout('profile-block');
+  const bashrc = path.join(layout.home, '.bashrc');
+  const block = ['if command -v mise; then', '  eval "$(mise activate bash)"', 'fi', 'export A=1; eval "$(mise activate bash)"', ''].join('\n');
+  fs.writeFileSync(bashrc, `${block}if command -v mise >/dev/null; then eval "$(mise activate bash)"; fi\n`);
+  const result = runRemoveFunctions(layout, [
+    '$ManualSteps = [System.Collections.Generic.List[string]]::new()',
+    `Clear-ProfileLine ${quotePwsh(bashrc)} 'mise activate bash'`, '$ManualSteps',
+  ]);
+  assert.equal(result.status, 0, result.output);
+  assert.equal(readText(bashrc), block);
+  assert.match(result.output, /\.bashrc.*eval "\$\(mise activate bash\)"/);
+});
+
+test('a broken record stops the set-up before its config, and a broken clients.json is an issue, not a stop', { skip: noPwsh }, () => {
+  const layout = newLayout('broken-records');
+  install(layout, 'claude,codex');
+  const recordPath = path.join(layout.claude, OWN_MANIFEST);
+  const recordText = readText(recordPath);
+  fs.writeFileSync(recordPath, '{');
+  const settingsBefore = readText(path.join(layout.claude, 'settings.json'));
+  const broken = uninstall(layout, ['-Clients', 'claude', '-Parts', 'setup']);
+  assert.equal(broken.status, 1, broken.output);
+  assert.match(broken.output, /issue: .*repo-files\.json cannot be read.*run install\.ps1/);
+  assert.equal(readText(path.join(layout.claude, 'settings.json')), settingsBefore);
+
+  fs.writeFileSync(recordPath, recordText);
+  fs.writeFileSync(layout.clientsFile, '{');
+  const result = uninstall(layout, ['-Clients', 'claude', '-Parts', 'setup']);
+  assert.equal(result.status, 1, result.output);
+  assert.match(result.output, /issue: .*clients\.json/);
+  assert.match(result.output, /--- steps only you can do/);
+  assert.equal(readText(layout.clientsFile), '{');
+});
+
+test('a set-up elsewhere keeps clients.json; skills left without their config dir are still removed', { skip: noPwsh }, () => {
+  const layout = newLayout('elsewhere');
+  install(layout, 'codex');
+  const unset = { ...layout, codex: path.join(layout.home, '.codex-unset') };
+  const elsewhere = uninstall(unset, ['-Clients', 'codex', '-Parts', 'setup']);
+  assert.equal(elsewhere.status, 0, elsewhere.output);
+  assert.match(elsewhere.output, /^- codex: a set-up is still in .*\.codex /m);
+  assert.ok('codex' in readJson(layout.clientsFile).clients, 'clients.json stays and keeps the client');
+  assert.ok(fs.existsSync(layout.selection), 'selection.json stays');
+
+  fs.rmSync(layout.codex, { recursive: true, force: true });
+  const gone = uninstall(layout, ['-Clients', 'codex', '-Parts', 'setup']);
+  assert.equal(gone.status, 0, gone.output);
+  assert.ok(!fs.existsSync(path.join(layout.agentsSkills, OWN_MANIFEST)), gone.output);
+});
+
 test('uninstall -DryRun lists what would go and writes nothing; a winget program is a dry-run line', { skip: noPwsh }, () => {
   const layout = newLayout('dry');
   install(layout, 'claude,opencode');
@@ -635,7 +735,8 @@ test('toolkit: the PATH repair profile line goes with the last hook line, not be
   const profilePath = path.join(layout.home, 'profile.ps1');
   const repairLine = `$env:Path = 'x' # ${marker}`;
   const miseLine = 'if (Get-Command mise -ErrorAction SilentlyContinue) { mise activate pwsh | Out-String | Invoke-Expression }';
-  const direnvLine = 'if (Get-Command direnv -ErrorAction SilentlyContinue) { direnv hook pwsh | Out-String | Invoke-Expression }';
+  // setup.ps1's own line: any other form of the hook is the owner's and keeps the repair line
+  const direnvLine = setupText.match(/^    direnv = '((?:if \(\(Get-Command direnv)[^\r\n]*)'/m)[1];
   fs.writeFileSync(profilePath, `Set-Alias ll ls\n${repairLine}\n${miseLine}\n${direnvLine}\n`);
   const hookMarkers = "@('mise activate pwsh', 'direnv hook pwsh')";
   const clear = removedMarker => `Clear-PathRepairLine ${quotePwsh(profilePath)} ${quotePwsh(marker)} ${hookMarkers} '${removedMarker}'`;

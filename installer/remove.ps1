@@ -24,6 +24,8 @@ $RecyclePathLimit = 259
 $TestTrashVariable = 'AGENTS_UNINSTALL_TRASH_DIR'
 # Tests: the Recycle Bin size limit in MB that stands in for the registry's (not set: unknown, the shell decides).
 $TestRecycleCapacityVariable = 'AGENTS_TEST_RECYCLE_CAPACITY_MB'
+# Old copies of configs the bin did not take: an issue each, but the config was cleaned (Uninstall-ClientSetup).
+$script:OldCopyIssueCount = 0
 # Why a path did not go to the Recycle Bin, by path (Move-ToRecycleBin fills it, Move-PathToBin reads it).
 $script:RecycleRefusal = @{}
 # The backup names install.ps1 writes (<file>.bak-<yyyyMMdd-HHmmss-fff>-<pid>; older runs left out the last part).
@@ -219,7 +221,16 @@ function Save-OldCopy([string]$Path) {
     $copy = "$Path.before-uninstall-$Timestamp"
     Copy-Item -LiteralPath $Path -Destination $copy -Force
     $left = @(Move-ToRecycleBin @($copy))
-    if ($left.Count -gt 0) { $Issues.Add("the old copy of $Path could not go to the Recycle Bin; it stays as $copy") }
+    if ($left.Count -eq 0) { return }
+    $script:OldCopyIssueCount++
+    # beside the config it would stay for good: it goes into this run's backup folder
+    $saved = Join-Path $BackupRoot "old-copies\$(Split-Path -Leaf (Split-Path -Parent $Path))\$(Split-Path -Leaf $copy)"
+    try {
+        [void](New-Item -ItemType Directory -Force -Path (Split-Path -Parent $saved))
+        Move-Item -LiteralPath $copy -Destination $saved -Force
+        $Issues.Add("the old copy of $Path could not go to the Recycle Bin; it is in $saved")
+    }
+    catch { $Issues.Add("the old copy of $Path could not go to the Recycle Bin; it stays as $copy") }
 }
 
 # Copies files into this run's backup folder ($BackupRoot\<Label>\<path below $Root>) before they go, so what was
@@ -263,9 +274,31 @@ function Get-InstalledRepoFile([string]$TargetDir) {
     return $result
 }
 
-# True when the client's set-up is on this PC: a repo-files.json in its config dir.
-function Test-ClientSetup($Manifest) {
-    return Test-Path -LiteralPath (Join-Path (Get-ClientConfigDir $Manifest) $OwnManifestName)
+# True when the client's set-up is on this PC: a repo-files.json in its config dir; or, once the config dir is gone, one
+# in another of its folders (Codex's skills), unless a set-up is recorded elsewhere ($IsElsewhere): that one may use them.
+function Test-ClientSetup($Manifest, [bool]$IsElsewhere = $false) {
+    $configDir = Get-ClientConfigDir $Manifest
+    if (Test-Path -LiteralPath (Join-Path $configDir $OwnManifestName)) { return $true }
+    if ($IsElsewhere -or (Test-Path -LiteralPath $configDir)) { return $false }
+    foreach ($root in (Get-ClientRoot $Manifest $configDir)) {
+        if (Test-Path -LiteralPath (Join-Path $root.dir $OwnManifestName)) { return $true }
+    }
+    return $false
+}
+
+# True while the set-up's guards or scripts are still there, so what they need must stay: a record kept for a changed
+# value or another file needs no tool. A record that cannot be read counts as active.
+function Test-ClientSetupActive($Manifest) {
+    foreach ($root in (Get-ClientRoot $Manifest (Get-ClientConfigDir $Manifest))) {
+        $recordPath = Join-Path $root.dir $OwnManifestName
+        if (-not (Test-Path -LiteralPath $recordPath)) { continue }
+        try { $record = Read-JsonFile $recordPath } catch { return $true }
+        if ($record -isnot [System.Collections.IDictionary]) { return $true }
+        foreach ($relativePath in @($record.Keys | Where-Object { $_ -match '^(hooks|scripts)[\\/]' })) {
+            if (Test-Path -LiteralPath (Join-Path $root.dir $relativePath) -PathType Leaf) { return $true }
+        }
+    }
+    return $false
 }
 
 # install.ps1's backups (*.bak-<timestamp>) below a folder.
@@ -358,11 +391,69 @@ function Clear-RepoEntry($Live, $Incoming, [string]$Path, [string[]]$PcKeys = @(
 
 # What the installs on this PC wrote into a native config (Save-RepoRecord); $null without a record that can be read,
 # as after an install from before the record: the caller then goes by the checkout's render.
+# What the PC had of it before the first install is left out, so it stays.
 function Get-RepoRecord([string]$Label) {
     try { $record = Read-JsonFile (Join-Path $ConfigDir $RepoRecordName) }
     catch { return $null }
     if ($record -isnot [System.Collections.IDictionary] -or $record[$Label] -isnot [System.Collections.IDictionary]) { return $null }
+    $before = Get-BeforeRecord $Label
+    if ($before) { Remove-OwnValue $record[$Label] $before['kept'] }
     return $record[$Label]
+}
+
+# What the record says the PC had before the first install; $null when that was not recorded.
+function Get-BeforeRecord([string]$Label) {
+    try { $record = Read-JsonFile (Join-Path $ConfigDir $RepoRecordName) }
+    catch { return $null }
+    if ($record -isnot [System.Collections.IDictionary] -or $record['before'] -isnot [System.Collections.IDictionary]) { return $null }
+    if ($record['before'][$Label] -isnot [System.Collections.IDictionary]) { return $null }
+    return $record['before'][$Label]
+}
+
+# Takes the PC's own values ($Kept, as Get-OwnValue returned them) out of the repo part.
+function Remove-OwnValue($Repo, $Kept) {
+    if ($Repo -isnot [System.Collections.IDictionary] -or $Kept -isnot [System.Collections.IDictionary]) { return }
+    foreach ($key in @($Kept.Keys | Where-Object { $Repo.Contains($_) })) {
+        if ($Kept[$key] -is [System.Collections.IDictionary] -and $Repo[$key] -is [System.Collections.IDictionary]) {
+            Remove-OwnValue $Repo[$key] $Kept[$key]
+            if ($Repo[$key].Count -eq 0) { $Repo.Remove($key) }
+        }
+        elseif ($Kept[$key] -is [System.Collections.IList] -and $Repo[$key] -is [System.Collections.IList]) {
+            $ownItems = @($Kept[$key] | ForEach-Object { ConvertTo-CompactJson $_ })
+            $others = @($Repo[$key] | Where-Object { (ConvertTo-CompactJson $_) -cnotin $ownItems })
+            if ($others.Count -eq 0) { $Repo.Remove($key) } else { $Repo[$key] = $others }
+        }
+        elseif ((ConvertTo-CompactJson $Repo[$key]) -ceq (ConvertTo-CompactJson $Kept[$key])) { $Repo.Remove($key) }
+    }
+}
+
+# List items the first install dropped from the PC's config go back ($Dropped: dotted path -> items).
+function Add-DroppedValue($Document, $Dropped) {
+    if ($Dropped -isnot [System.Collections.IDictionary]) { return }
+    foreach ($path in @($Dropped.Keys)) {
+        $parts = @($path -split '\.')
+        $node = $Document
+        foreach ($part in @($parts | Select-Object -SkipLast 1)) {
+            if ($node[$part] -isnot [System.Collections.IDictionary]) { $node[$part] = [ordered]@{} }
+            $node = $node[$part]
+        }
+        $node[$parts[-1]] = Merge-UniqueList $node[$parts[-1]] $Dropped[$path]
+    }
+}
+
+# A step for what cannot come back: the values the first install replaced, or, without a record of them, where the
+# config as it was before is.
+function Add-BeforeStep([string]$Path, [string]$Label, $Before) {
+    if ($Before) {
+        if ($Before['replaced'] -isnot [System.Collections.IDictionary] -or $Before['replaced'].Count -eq 0) { return }
+        $names = @($Before['replaced'].Keys | ForEach-Object { if ($Before['replaced'][$_]) { "$_ (was `"$($Before['replaced'][$_])`")" } else { $_ } })
+        $ManualSteps.Add("$ClientId`: $Label`: the install replaced these values of yours, and they are not put back: $($names -join ', ')")
+        return
+    }
+    $pattern = '^' + [regex]::Escape((Split-Path -Leaf $Path)) + $BackupNamePattern.TrimStart('^')
+    $oldest = @(Get-ChildItem -LiteralPath (Split-Path -Parent $Path) -File -Force | Where-Object { $_.Name -match $pattern } | Sort-Object Name) | Select-Object -First 1
+    if (-not $oldest) { return }
+    $ManualSteps.Add("$ClientId`: what $Label held before the set-up is not recorded, so an own value equal to the repo's went too; $Label as it was before an install first changed it is in $($oldest.FullName) (with the backups part: in the backup folder)")
 }
 
 # A native JSON config as it is on this PC ($null when it is not plain JSON: reported, left alone).
@@ -420,6 +511,12 @@ function Clear-RepoJson([string]$Path, [string]$Label, $Incoming, [string[]]$Map
     $reduction = Select-NonRepoValue $document $repoCopy '' $MapPaths
     foreach ($changedPath in $reduction.changed) { $ChangedItems.Add("$Label`: $changedPath") }
     $result = if ($reduction.removed) { [ordered]@{} } else { $reduction.value }
+    # Codex's only JSON config is its hook file, of which the repo's part is the adapter's groups
+    if ($ClientId -ne 'codex') {
+        $before = Get-BeforeRecord $Label
+        if ($before) { Add-DroppedValue $result $before['dropped'] }
+        Add-BeforeStep $Path $Label $before
+    }
     Save-ReducedJson -Path $Path -Live $live -Document $result -Label $Label
 }
 
@@ -608,18 +705,44 @@ function Clear-ProfileLine([string]$Path, [string]$Marker) {
     if ($env:AGENTS_INSTALL_TEST -eq '1' -and -not (Test-PathInside $Path $HOME)) { Write-Output "test: $Path left alone (outside the scratch home)"; return }
     $text = [IO.File]::ReadAllText($Path)
     $lines = @($text -split '(?<=\n)')
-    $kept = @($lines | Where-Object { -not $_.Contains($Marker) })
+    $setup = Get-SetupProfileLine
+    $kept = @($lines | Where-Object { -not ($_.Contains($Marker) -and (Test-SetupProfileLine $_ $setup)) })
+    foreach ($line in @($kept | Where-Object { $_.Contains($Marker) })) {
+        $ManualSteps.Add("$Path`: the line ``$($line.Trim())`` holds $Marker but is not a line the set-up writes, so it stayed; take it out by hand if it is no longer needed")
+    }
     if ($kept.Count -eq $lines.Count) { return }
     Save-OldCopy $Path
     if (-not $DryRun) { [IO.File]::WriteAllText($Path, ($kept -join ''), [Text.UTF8Encoding]::new($false)) }
     Write-Change 'reduced' "$Path (the $Marker line)"
 }
 
+# The profile lines setup.ps1 writes or wrote, read from its own assignments, and its PATH repair comment.
+function Get-SetupProfileLine {
+    $setupPath = Join-Path $RepoDir 'core\skills\fresh-pc-setup\scripts\setup.ps1'
+    $ast = [Management.Automation.Language.Parser]::ParseFile($setupPath, [ref]$null, [ref]$null)
+    $names = @('$PathRepairMarker', '$PwshProfileLines', '$PwshPathRepairLine', '$BashProfileLines', '$OldProfileLines')
+    foreach ($statement in $ast.EndBlock.Statements) {
+        if ($statement -is [Management.Automation.Language.AssignmentStatementAst] -and $statement.Left.Extent.Text -in $names) { . ([scriptblock]::Create($statement.Extent.Text)) }
+    }
+    return [ordered]@{
+        lines        = @($PwshProfileLines.Values) + @($BashProfileLines.Values) + @($PwshPathRepairLine) + @($OldProfileLines)
+        repairEnding = "# $PathRepairMarker"
+    }
+}
+
+# True for a line that is the set-up's own: unindented and as setup.ps1 writes or wrote it (the PATH repair line: by its
+# comment). Anything else is the owner's: taking a line out of the owner's if block would break the profile.
+function Test-SetupProfileLine([string]$Line, $Setup) {
+    $text = $Line.TrimEnd()
+    return $text -cin $Setup.lines -or ($text.StartsWith('$env:Path') -and $text.EndsWith($Setup.repairEnding))
+}
+
 # setup.ps1's PATH repair line serves the hook lines after it, so it goes with the last of them: when no line holding
 # one of $HookMarkers is left besides the ones of $RemovedMarker (being removed now; a dry run has not removed them).
 function Clear-PathRepairLine([string]$Path, [string]$Marker, [string[]]$HookMarkers, [string]$RemovedMarker) {
     if (-not $Path -or -not (Test-Path -LiteralPath $Path -PathType Leaf)) { return }
-    $keptLines = @([IO.File]::ReadAllText($Path) -split '\n' | Where-Object { -not $_.Contains($RemovedMarker) })
+    $setup = Get-SetupProfileLine
+    $keptLines = @([IO.File]::ReadAllText($Path) -split '\n' | Where-Object { -not ($_.Contains($RemovedMarker) -and (Test-SetupProfileLine $_ $setup)) })
     $hookLines = @($keptLines | Where-Object { $line = $_; @($HookMarkers | Where-Object { $line.Contains($_) }).Count -gt 0 })
     if ($hookLines.Count -gt 0) { return }
     Clear-ProfileLine $Path $Marker

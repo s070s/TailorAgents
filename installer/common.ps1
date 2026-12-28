@@ -23,6 +23,11 @@ $OwnManifestName = 'repo-files.json'
 # What the merges of the native configs took from the repo, by file name, so uninstall.ps1 takes out what was written
 # then, not what the checkout holds by now. Kept in the config dir beside repo-files.json; the repo copy holds no secret.
 $RepoRecordName = 'repo-config.json'
+# True while install.ps1 installs a client into a config dir that holds no set-up yet: only then is what a native config
+# holds the PC's own, and recorded as that.
+$IsFirstInstall = $false
+# A replaced value under such a name is not written into the record.
+$SecretNamePattern = '(?i)token|secret|key|password|credential|auth'
 $RenderedMarkerName = '.rendered'
 $ToolkitFolder = 'skills\fresh-pc-setup'
 $ForwardToken = '<CFG>'
@@ -1248,13 +1253,51 @@ function Add-RecordedValue($Recorded, $Incoming, [string]$Path, [string[]]$Union
     return , $Incoming
 }
 
-# Adds what a merge just wrote into $Label to the config dir's record (a dry run writes nothing).
-function Save-RepoRecord([string]$Label, $Incoming, [string[]]$UnionPaths = @()) {
+# What of the repo part ($Incoming) the PC had already ($Live, before the merge): returns the equal values and list items;
+# $Replaced collects the other values by dotted path ('' for one that is not one plain value or may be a secret). An
+# entry below one of $EntryPaths (an MCP server, an agent) counts as one value.
+function Get-OwnValue($Live, $Incoming, [string]$Path, [string[]]$EntryPaths, $Replaced, [bool]$IsEntry = $false) {
+    if (-not $IsEntry -and $Incoming -is [System.Collections.IDictionary] -and $Live -is [System.Collections.IDictionary]) {
+        $kept = [ordered]@{}
+        foreach ($key in @($Incoming.Keys | Where-Object { $Live.Contains($_) })) {
+            $childPath = if ($Path) { "$Path.$key" } else { "$key" }
+            $child = Get-OwnValue $Live[$key] $Incoming[$key] $childPath $EntryPaths $Replaced ($Path -in $EntryPaths)
+            if ($null -ne $child) { $kept[$key] = $child }
+        }
+        if ($kept.Count -gt 0) { return $kept }
+        return $null
+    }
+    if (-not $IsEntry -and $Incoming -is [System.Collections.IList] -and $Live -is [System.Collections.IList]) {
+        $repoItems = @($Incoming | ForEach-Object { ConvertTo-Json -InputObject $_ -Depth 50 -Compress })
+        $kept = @($Live | Where-Object { (ConvertTo-Json -InputObject $_ -Depth 50 -Compress) -cin $repoItems })
+        if ($kept.Count -gt 0) { return , $kept }
+        return $null
+    }
+    if ((ConvertTo-Json -InputObject $Live -Depth 50 -Compress) -ceq (ConvertTo-Json -InputObject $Incoming -Depth 50 -Compress)) { return , $Incoming }
+    $isPlain = $Live -isnot [System.Collections.IDictionary] -and $Live -isnot [System.Collections.IList]
+    $Replaced[$Path] = if ($isPlain -and $Path -notmatch $SecretNamePattern) { "$Live" } else { '' }
+    return $null
+}
+
+# Adds what a merge just wrote into $Label to the config dir's record (a dry run writes nothing). On a first install also
+# what the PC had of it before ($LiveJson, the config as it was), the list items the merge dropped ($Dropped, by dotted
+# path) and the other values it took away ($Removed).
+function Save-RepoRecord([string]$Label, $Incoming, [string[]]$UnionPaths = @(), [string]$LiveJson = '', [string[]]$EntryPaths = @(), $Dropped = $null, $Removed = $null) {
     if ($DryRun) { return }
     $path = Join-Path $ConfigDir $RepoRecordName
     $record = Read-OwnJsonFile $path
     if ($record -isnot [System.Collections.IDictionary]) { $record = [ordered]@{} }
     $record[$Label] = Add-RecordedValue $(if ($record.Contains($Label)) { $record[$Label] }) $Incoming '' $UnionPaths
+    if ($IsFirstInstall) {
+        if (-not $record.Contains('before')) { $record['before'] = [ordered]@{} }
+        if (-not $record['before'].Contains($Label)) {
+            $replaced = [ordered]@{}
+            $live = ConvertFrom-JsonText $LiveJson
+            $kept = if ($live) { Get-OwnValue $live $Incoming '' $EntryPaths $replaced }
+            if ($Removed) { foreach ($name in @($Removed.Keys)) { $replaced[$name] = $Removed[$name] } }
+            $record['before'][$Label] = [ordered]@{ kept = $kept; dropped = $Dropped; replaced = $replaced }
+        }
+    }
     $text = (($record | ConvertTo-Json -Depth 50) -replace "`r`n", "`n") + "`n"
     if ((Read-TextFile $path) -replace "`r`n", "`n" -cne $text) { Write-Utf8LfFile $path $text }
 }
