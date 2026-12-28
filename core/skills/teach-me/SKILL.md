@@ -1,6 +1,6 @@
 ---
 name: teach-me
-description: "Teach me or show me how to do X the correct way, step by step. Not for facts (source-verified-research) or coding."
+description: "Teach or explain to me how to do X or how X works, step by step. Not for facts (source-verified-research) or coding."
 ---
 
 # Teach me

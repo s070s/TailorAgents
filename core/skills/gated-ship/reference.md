@@ -35,7 +35,7 @@
 
 ## land.mjs
 A reviewed worktree branch lands in one call with
-`node "{{agents:config-dir-home}}/scripts/land.mjs" --repo <main checkout> --branch <name> --gate "<cmd>" [--post "<cmd>"] [--message <text>] [--push-helper gh:<user>] [--no-push] [--timeout <minutes>]`:
+`node "{{agents:config-dir-home}}/scripts/land.mjs" --repo <main checkout> --branch <name> --gate "<cmd>" [--post "<cmd>"] [--message <text>] [--push-helper gh:<user>] [--no-push] [--base main] [--remote origin] [--timeout <minutes>]`:
 it merges main in (append-only conflicts via merge-keep-both.mjs, anything else, also a file that is new on both sides, aborts), runs the gate in the
 worktree, merges exactly the commit the gate ran on `--no-ff` under a lock (exit 12 = main moved: rerun; a commit added to the branch during the gate stops it with "moved during the gate": land again), pushes without force, runs `--post`, removes
 the worktree and deletes the branch locally and on origin (only when origin's tip is already merged). `--gate` and

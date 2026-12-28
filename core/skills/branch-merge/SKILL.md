@@ -48,7 +48,9 @@ branch's worktree, anything the plan did not name. The `workflow:` line of the s
    names two that conflict with each other. An order the user gave wins, unless it puts a branch before one it is built on.
 
 ## 3. Plan
-Show it before anything is merged, then wait for the yes:
+Show it before anything is merged, then wait for the yes. Only when the request itself names the branch, the target and the
+merge, and the overview shows no conflict and no open point, is the plan one line that needs no further yes (a deletion
+the request does not name still does):
 
 `| # | Branch and commit | Why | Readiness | Risks | Delete after (local, remote) |`
 
@@ -69,7 +71,7 @@ The target gets only a checked result: merge on a branch of its own first.
 5. A resolution you wrote is new code: it gets the review the `workflow:` line asks for, and its findings are fixed.
 
 ## 5. Land and check
-1. Land `merge/<yyyy-mm-dd>` on the target with skill gated-ship (`land.mjs` with `--base <target>`; `--no-push` when the plan or
+1. Land `merge/<yyyy-mm-dd>` on the target with skill gated-ship (`land.mjs` with `--branch merge/<yyyy-mm-dd> --base <target> --gate "<build and tests>"`, the main checkout standing on the target; `--no-push` when the plan or
    `push=never` says so). It runs the gate once more, merges, pushes and removes that worktree. Never force a push.
    A push there deploys a live site: skill visual-safe-deploy does it.
 2. Fetch and run the overview again with the same `--target`. Every branch of the plan must read `merged`; look at the changed

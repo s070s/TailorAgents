@@ -12,7 +12,7 @@ The `workflow:` line stays in force. `tests=off`: the user's request for tests c
 ## 1. Read
 1. The specification: `.agents/project/REQUIREMENTS.md`, SPEC.md, the text the user gave. Without one: the code, its README and its public interface.
 2. The test set-up: runner, folders, names, helpers, and how one file is run. Look at two existing tests.
-3. **A specification but no code yet** → make the plan (step 2), then hand it to skill tdd, one behaviour at a time. Stop here.
+3. **A specification but no code yet** → make the plan (step 2). The user wants the feature too: hand the plan to skill tdd, one behaviour at a time, and stop here. The user wants only the tests: write them against the interface the specification names, and report them as red because the code is missing.
 
 Something the tests depend on is unclear → ask, as `clarify` allows. Never write a guess into a test.
 

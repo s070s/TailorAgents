@@ -10,6 +10,7 @@ Every build, test and tool run below is a heavy job: `node {{agents:config-dir}}
    The plan ends with what its "install now", "only after the user agrees" (project dependencies such as a coverage package too) and "by hand" lines mean (skill fresh-pc-setup, `-DryRun` first).
 2. Read the tech guides the plan prints before writing code. Tests must pass first.
 3. Baseline: run the coverage command; record total and per-file coverage in `<temp>/test-coverage/before.md`.
+   Only the numbers were asked for → report them with the most critical uncovered places and stop here.
 4. Pick the uncovered code that matters: business rules, branches, error paths, parsing, security checks, edge cases.
    Skip generated code, trivial getters and glue; a line count is not the goal.
 5. Add tests in the project's existing test setup, in its style and folders (no setup yet → ask before adding one).

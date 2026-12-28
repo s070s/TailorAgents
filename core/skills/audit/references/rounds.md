@@ -4,7 +4,7 @@ Read this when an audit runs more than once, runs by itself (`audit_rounds`), or
 
 ## 1. Agree before round 1
 
-Send one message, then wait for the answer. Ask only for what the request leaves open.
+Send one message with these points. Wait for the answer only when the OK for fixing or a cost question is open; everything else runs with the default you named.
 
 | Point | Default |
 |---|---|
@@ -68,6 +68,7 @@ The first condition that is met ends it. The script decides; do not decide by fe
 | A usage limit: read the usage before each round (skill usage-pacing-and-stable-stop) | `stop.usage_reached: true` once it is reached |
 
 - `until-clean` ended clean: write "the last full round found nothing new at or above <severity>". Never write that the app has no faults.
+- A fault that cannot be fixed stays in `open` with its reason. Nothing else is left to fix and the last round found nothing new → say so and offer to end before the limit.
 - Ended at the limit: say "not clean", and list what is open and why it could not be fixed.
 
 ## 4. Personas
