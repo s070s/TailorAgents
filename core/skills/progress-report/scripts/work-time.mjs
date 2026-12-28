@@ -16,6 +16,9 @@ const DURATIONS_FILE = path.join(os.tmpdir(), '{{agents:temp-name}}', 'durations
 // a record names its start folder in its first lines; the second size is for a record whose first line is long
 const HEAD_SIZES = [64 * 1024, 2 * 1024 * 1024];
 const NEW_LINE = 10;
+const STAMP_KEY = '"timestamp"';
+// lines longer than this are not read whole when their time stamp can be told from their first or last part
+const LONG_LINE = 4096;
 const HASH_LENGTH = 12;
 const UUID_AT_END = /[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
@@ -45,6 +48,17 @@ export function mergeSpans(spans) {
 export function lengthBetween(spans, from, to) {
   const clipped = spans.map(([start, end]) => [Math.max(start, from), Math.min(end, to)]).filter(([start, end]) => end > start);
   return mergeSpans(clipped).reduce((sum, [start, end]) => sum + end - start, 0);
+}
+
+// The moment at which the newest part of the spans begins: `share` of their time lies after it.
+export function startOfNewest(spans, share) {
+  const merged = mergeSpans(spans);
+  let left = share * merged.reduce((sum, [start, end]) => sum + end - start, 0);
+  for (const [start, end] of merged.toReversed()) {
+    if (end - start >= left) return end - left;
+    left -= end - start;
+  }
+  return merged[0]?.[0] ?? null;
 }
 
 // ---------- reading the records ----------
@@ -86,6 +100,19 @@ function startFolder(filePath) {
   return null;
 }
 
+// The time stamp of one line. Records reach gigabytes, nearly all of it in long lines, so a long line is not read whole
+// when its own stamp is its first field, or when what follows its last stamp closes just one object (inside a text the
+// key has backslashes, so it is never found there).
+function stampOf(bytes) {
+  if (bytes.length <= LONG_LINE) return Date.parse(parseLine(bytes.toString('utf8'))?.timestamp);
+  const first = parseLine(`${/^\{"timestamp":"[^"\\]*"/.exec(bytes.toString('latin1', 0, 64))?.[0]}}`);
+  if (first) return Date.parse(first.timestamp);
+  const key = bytes.lastIndexOf(STAMP_KEY);
+  if (key < 0) return NaN;
+  const last = bytes.length - key <= LONG_LINE ? parseLine(`{${bytes.toString('utf8', key)}`) : null;
+  return Date.parse((last ?? parseLine(bytes.toString('utf8')))?.timestamp);
+}
+
 // The time stamps of one record. The file is cut into lines as bytes: a record can be longer than one text may be.
 function stampsOf(filePath) {
   const bytes = fs.readFileSync(filePath);
@@ -94,7 +121,7 @@ function stampsOf(filePath) {
   while (start < bytes.length) {
     const lineEnd = bytes.indexOf(NEW_LINE, start);
     const end = lineEnd < 0 ? bytes.length : lineEnd;
-    const time = Date.parse(parseLine(bytes.toString('utf8', start, end))?.timestamp);
+    const time = stampOf(bytes.subarray(start, end));
     if (!Number.isNaN(time)) stamps.push(time);
     start = end + 1;
   }

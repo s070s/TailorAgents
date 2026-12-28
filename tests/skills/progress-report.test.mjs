@@ -258,6 +258,30 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.match(text, /no past estimate/);
   });
 
+  fullTest('many tasks marked done at one moment do not shrink the time left to nothing', () => {
+    const project = makeProject();
+    writeSession(project, 'claude', 'one', busy('2026-12-10T02:00:00Z', '2026-12-10T10:00:00Z'));
+    const steady = ['03', '04', '05', '06', '07'].map((hour, index) => task(`A-${index + 1}`, 'done', { completedAt: `2026-12-10T${hour}:00:00Z` }));
+    const marked = Array.from({ length: 11 }, (_, index) => task(`B-${index + 1}`, 'done', { completedAt: '2026-12-10T10:00:00Z' }));
+    writeTasks(projectTasks(project), [...steady, ...marked, task('C-1', 'todo')]);
+    const { remaining } = report(project);
+    // 8 hours for 16 tasks; the newest quarter of that time (2 hours) finished 11 of them
+    assert.deepEqual([remaining.low, remaining.high], [2 * HOUR / 11, HOUR / 2]);
+  });
+
+  fullTest('a long line gives its own time, not one inside its content', () => {
+    const project = makeProject();
+    const filler = 'x'.repeat(10000);
+    const line = (timestamp, content) => ({ type: 'user', cwd: project.repo, message: { content }, timestamp });
+    writeText(path.join(recordFolder(project), 'one.jsonl'), toLines([
+      line('2026-12-10T08:00:00Z', filler),
+      line('2026-12-10T08:10:00Z', [{ timestamp: '2026-12-10T03:00:00Z', filler }]),
+      line('2026-12-10T08:20:00Z', `${filler} {"timestamp":"2026-12-10T05:00:00Z"}`),
+      { type: 'snapshot', snapshot: { timestamp: '2026-12-10T01:00:00Z', filler } },
+    ]));
+    assert.equal(report(project).time.total, 20 * MINUTE);
+  });
+
   fullTest('without a finished task that has a time the time left is unknown', () => {
     const project = makeProject();
     writeTasks(projectTasks(project), [task('A-1', 'done'), task('A-2', 'todo')]);

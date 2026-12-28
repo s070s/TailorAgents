@@ -46,7 +46,7 @@ This skill only reads. It starts, changes and commits nothing, also when the fig
 - **Total** leaves out dropped tasks. Tasks that wait for the owner count as remaining, but not in the time left.
 - **Working time** is the time with activity in a session: a gap over 15 minutes is idle (`--idle <minutes>` changes the limit). Sessions and helpers that ran at the same moment count once. A long run measured by `heavy.mjs` counts as work.
 - **Wall-clock time** runs from the first to the last moment of a session, pauses included.
-- **Time left** = working time per finished task × tasks that can be worked on (× the ratio, when given). The range compares all finished tasks with the newest ten.
+- **Time left** = working time per finished task × tasks that can be worked on (× the ratio, when given). The range compares the pace of all that time with the pace of its newest quarter.
 - **Sureness**: low under 5 measured tasks, medium under 20 or when the pace changed by more than half, else good.
 - A session belongs to the project it was started in. Records are read for their times only.
 
@@ -62,4 +62,4 @@ This skill only reads. It starts, changes and commits nothing, also when the fig
 - Counting tasks from headers or memory: boards drift. The script counts the files each time.
 - Large tasks at the end: the time left assumes that the remaining tasks are like the finished ones. When you know they are bigger, say so beside the figure.
 - Tasks finished in parallel by another session show under "done in this session", because only their time is known.
-- Many tasks marked done at once (an import) make the pace look fast. The newest pace in the output shows it.
+- Many tasks marked done at once (an import) make the pace look fast. The two paces in the output then differ widely: say so.

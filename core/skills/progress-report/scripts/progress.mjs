@@ -18,14 +18,15 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { findTaskFolder, gitFolders, readCommits, readLedger, readTaskFolder } from './task-sources.mjs';
-import { lengthBetween, mergeSpans, readRuns, readSessions, spansOf } from './work-time.mjs';
+import { lengthBetween, mergeSpans, readRuns, readSessions, spansOf, startOfNewest } from './work-time.mjs';
 
 const SESSION_VARIABLE = '{{agents:progress-report-session-env}}';
 const MINUTE_MS = 60 * 1000;
 const IDLE_LIMIT_MINUTES = 15;
 const EXIT_USAGE = 2;
-// the newest finished tasks, whose pace is compared with that of all
-const RECENT_TASKS = 10;
+// the newest part of the working time, whose pace is compared with that of all: a part of the time, not a number of
+// tasks, because many tasks marked at one moment took no time between them
+const RECENT_SHARE = 0.25;
 const LOW_BELOW_TASKS = 5;
 const MEDIUM_BELOW_TASKS = 20;
 const MAX_STEADY_SPREAD = 1.5;
@@ -231,18 +232,19 @@ function surenessOf(count, low, high) {
   return 'good';
 }
 
-// The working time per finished task, for all of them and for the newest ones: { count, all, recent }. Only tasks
+// The working time per finished task, over all of it and over its newest part: { count, all, recent }. Only tasks
 // finished after the records begin can be measured.
 function paceOf(tasks, times) {
   if (times.since === null) return null;
   const doneTimes = tasks.filter(task => task.status === 'done' && task.doneAt >= times.since).map(task => task.doneAt).sort((left, right) => left - right);
   if (doneTimes.length === 0) return null;
   const last = doneTimes.at(-1);
-  const all = lengthBetween(times.spans, times.since, last) / doneTimes.length;
-  if (all === 0) return null;
-  const hasRecent = doneTimes.length > RECENT_TASKS;
-  const recent = hasRecent ? lengthBetween(times.spans, doneTimes.at(-RECENT_TASKS - 1), last) / RECENT_TASKS : all;
-  return { count: doneTimes.length, all, recent };
+  const worked = lengthBetween(times.spans, times.since, last);
+  if (worked === 0) return null;
+  const measured = times.spans.filter(([start]) => start < last).map(([start, end]) => [start, Math.min(end, last)]);
+  const recentStart = startOfNewest(measured, RECENT_SHARE);
+  const recentCount = doneTimes.filter(time => time > recentStart).length;
+  return { count: doneTimes.length, all: worked / doneTimes.length, recent: worked * RECENT_SHARE / recentCount };
 }
 
 function remainingOf(tasks, times, ratio) {
@@ -345,7 +347,7 @@ function estimateLine(remaining) {
   const ratio = remaining.ratio ? `past actual/estimate ratio ${remaining.ratio}` : 'no past estimate/actual ratio given';
   const middle = (remaining.low + remaining.high) / 2;
   return `  time left about ${durationText(middle)}${range} of working time, sureness ${remaining.sureness}: ${remaining.measuredTasks} finished tasks took `
-    + `${durationText(remaining.perTask)} each, the newest ${durationText(remaining.recentPerTask)}; ${ratio}`;
+    + `${durationText(remaining.perTask)} each, in the newest quarter of that time ${durationText(remaining.recentPerTask)}; ${ratio}`;
 }
 
 function remainingLines(remaining, runs) {
