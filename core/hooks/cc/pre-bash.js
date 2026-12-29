@@ -577,6 +577,8 @@ const PROCESS_LIST_CALL = /::getprocesses(?:byname)?\s*\(/i;
 const PROCESS_LOOKUP_TEXT = /(^|[\s;&|(`])(pgrep|pidof|ps|tasklist|get-process|gps)(?=[\s;&|)`]|$)|::getprocesses(?:byname)?\s*\(|win32_process\b/i;
 // The .Kill() method of a process object ((Get-Process node).Kill()) and .Terminate() of a WMI one.
 const KILL_METHOD = /\.(?:kill|terminate)\(/i;
+// (without its ( after a } or an item, where the lexer splits it off: (Get-Process).Where{ ... }.Kill())
+const KILL_MEMBER = /\.(?:kill|terminate)$/i;
 // Invoke-CimMethod -MethodName Terminate and Invoke-WmiMethod -Name Terminate end the processes they are given.
 const CIM_METHOD_COMMANDS = new Set(['invoke-cimmethod', 'icim', 'invoke-wmimethod', 'iwmi']);
 // wmic process where <filter> delete (or call terminate) ends what the filter picks; only processid=<n> is one PID.
@@ -11116,6 +11118,9 @@ function hashtableDepthAfter(tokens, depth, dialect) {
 
 // A PowerShell list method that runs a script block for each item, as ForEach-Object and Where-Object do.
 const ITEM_METHOD = /\.(?:foreach|where)\(?$/i;
+const WHERE_METHOD = /^\.where(?:[({]|$)/i;
+// A member or an item read from what a ) or } right before it closes: ( ... ).Id, ( ... )[0]
+const MEMBER_START = /^(?:\.[a-z_]|\[)/i;
 
 // A kill fed by a process lookup stops processes by name. Two shapes block:
 // a pipeline lookup reaching a stop (pgrep node | xargs kill, Get-Process node | Stop-Process, also inside the script
@@ -11137,6 +11142,8 @@ function checkStopsByLookup(commands, dialect) {
   };
   // a process listing filtered by a Where-Object-like command in the pipeline being read
   let filteredPipeline = false;
+  // the ( ) closed last holds the value of an assignment: $p = (Get-Process).Where({ ... })
+  let closedValueGroup = false;
   let byNameLookup = false;
   let unsafeKill = false;
   let previous = null;
@@ -11148,32 +11155,41 @@ function checkStopsByLookup(commands, dialect) {
     const start = commandStart(words, null, dialect);
     const name = commandName(words[start] || '');
     const args = words.slice(start + 1);
-    const callsKillMethod = allWords.some(word => KILL_METHOD.test(word));
     const operators = command.beforeOperators || [];
     const opensItemBlock = operators[0] === '{' && (FOREACH_COMMANDS.has(previousName) || PROCESS_FILTER_COMMANDS.has(previousName)
       || ITEM_METHOD.test(previous?.words.at(-1)?.value || ''));
-    // (Get-Process).Where({ ... }).ForEach({ ... }) hands the items on as | Where-Object | ForEach-Object does
-    const takesItems = allWords.length === 1 && allWords[0].startsWith('.') && ITEM_METHOD.test(allWords[0]);
-    const pipelineGoesOn = pipeFollowsLastClose(operators) || takesItems;
+    // (Get-Process).Where({ ... }, 'First').ForEach({ ... }) hands the items on as | Where-Object | ForEach-Object does:
+    // a member or an item of what the ) or } before it closes, and the arguments after a method's script block
+    const readsMember = dialect === 'powershell' && GROUP_CLOSE_OPERATORS.has(operators.at(-1)) && MEMBER_START.test(allWords[0] || '');
+    const callsKillMethod = allWords.some(word => KILL_METHOD.test(word)) || (readsMember && KILL_MEMBER.test(allWords[0]));
+    const endsMethodCall = dialect === 'powershell' && operators.at(-1) === '}' && (allWords[0] || '').startsWith(',');
+    const pipelineGoesOn = pipeFollowsLastClose(operators) || readsMember || endsMethodCall;
     const insideHashtable = hashtableDepth > 0;
     hashtableDepth = hashtableDepthAfter(command.words, hashtableDepth, dialect);
     operators.forEach((operator, operatorIndex) => {
       if (GROUP_OPEN_OPERATORS.has(operator)) {
         const isItemBlock = opensItemBlock && operatorIndex === 0;
-        openGroups.push({ operator, lookedUp: pipelineLooksUp, isItemBlock });
+        const isValue = operatorIndex === 0 && (previous?.words.at(-1)?.value || '').endsWith('=');
+        openGroups.push({ operator, lookedUp: pipelineLooksUp, isItemBlock, isValue });
         if (!isItemBlock) pipelineLooksUp = false;
         return;
       }
       // a close that does not match the group on top is one the tokenizer split out of a word (@(1).Count): ignored
       const top = openGroups.at(-1);
       if (!GROUP_CLOSE_OPERATORS.has(operator) || !top || (operator === '}') !== (top.operator === '{')) return;
+      closedValueGroup = top.isValue;
       closeGroup(openGroups.pop());
     });
     if (!pipelineGoesOn && !insideHashtable && !(opensItemBlock && operators.length === 1)) {
       pipelineLooksUp = false;
       filteredPipeline = false;
     }
-    if (takesItems && pipelineLooksUp && /^\.where/i.test(allWords[0])) filteredPipeline = true;
+    const insideListGroup = openGroups.some(group => group.operator !== '{');
+    if (readsMember && pipelineLooksUp && WHERE_METHOD.test(allWords[0])) {
+      filteredPipeline = true;
+      // the filtered listing is handed on: foreach ($p in (Get-Process).Where({ ... })), $p = (Get-Process).Where({ ... })
+      if (insideListGroup || closedValueGroup) byNameLookup = true;
+    }
     const stops = STOP_PROCESS_COMMANDS.has(name) || name === 'taskkill' || CIM_METHOD_COMMANDS.has(name) || callsKillMethod;
     if ((pipelineLooksUp || filteredPipeline) && stops) stopByNameBlocked();
     const filtersListing = continuesPipeline(command) && PROCESS_FILTER_COMMANDS.has(name)
@@ -11183,7 +11199,6 @@ function checkStopsByLookup(commands, dialect) {
     // $( ) or @( ) that is open (( ).Id, $ids = ( ... )); one filtered in a statement of its own only reaches a stop
     // that the same pipeline goes on to
     const filtersProcesses = dialect === 'powershell' && pipelineLooksUp && continuesPipeline(command) && PROCESS_FILTER_COMMANDS.has(name);
-    const insideListGroup = openGroups.some(group => group.operator !== '{');
     const filtersLookup = filtersProcesses && insideListGroup;
     if (filtersProcesses && !insideListGroup) filteredPipeline = true;
     const handsOn = command.before === '$(' || (dialect === 'powershell' && (command.before === '(' || command.before === '@('));
