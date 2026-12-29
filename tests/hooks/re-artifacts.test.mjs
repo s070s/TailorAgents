@@ -1,0 +1,119 @@
+// Checks hooks/cc/re-artifacts.js through pre-bash.js in real git repos with .agents/project/re/: what git add, mv and
+// commit may take. It runs against the scratch render of every client (tests/support/rendered-clients.mjs).
+import { test, before } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { ALL_CLIENTS, describeEachClient, hookEnvironment, makeScratchTemp } from '../support/rendered-clients.mjs';
+
+describeEachClient(ALL_CLIENTS, target => {
+  const HOOK = path.join(target.treeDir, 'hooks', 'cc', 'pre-bash.js');
+  const TEMP_ROOT = makeScratchTemp('re-artifacts-temp');
+  const HOOK_TIMEOUT_MS = 30000;
+  const TARGET_BYTES = 'the bytes of the target\n';
+  const TARGETS = {
+    targets: [{ name: 'game', patterns: ['dumps/'], size: TARGET_BYTES.length, sha256: crypto.createHash('sha256').update(TARGET_BYTES).digest('hex') }],
+  };
+
+  function git(repo, ...args) {
+    const result = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t.test', '-c', 'core.autocrlf=false', ...args], { cwd: repo, encoding: 'utf8' });
+    assert.equal(result.status, 0, result.stderr);
+  }
+
+  function write(repo, name, text = `${name}\n`) {
+    fs.mkdirSync(path.dirname(path.join(repo, name)), { recursive: true });
+    fs.writeFileSync(path.join(repo, name), text);
+  }
+
+  // A repo with .agents/project/re/ whose first commit holds `committed`.
+  function makeRepo(name, committed = ['src/a.ts', 'src/b.ts', 'b.txt']) {
+    const repo = path.join(TEMP_ROOT, name);
+    write(repo, '.agents/project/re/targets.json', JSON.stringify(TARGETS));
+    for (const file of committed) write(repo, file);
+    git(repo, 'init', '-q');
+    git(repo, 'add', '-A');
+    git(repo, 'commit', '-qm', 'start');
+    return repo;
+  }
+
+  // The hook's answer for one shell command run in the repo: exit status and stderr.
+  function guard(repo, command, changes = {}) {
+    const input = JSON.stringify({ tool_name: 'Bash', tool_input: { command }, cwd: repo });
+    return spawnSync(process.execPath, [HOOK], { input, cwd: repo, encoding: 'utf8', timeout: HOOK_TIMEOUT_MS, env: hookEnvironment(TEMP_ROOT, changes) });
+  }
+
+  function assertAllowed(repo, command, changes) {
+    const result = guard(repo, command, changes);
+    assert.equal(result.status, 0, `${command}: ${result.stderr}`);
+  }
+
+  function assertRefused(repo, command, reason, changes) {
+    const result = guard(repo, command, changes);
+    assert.equal(result.status, 2, `${command}: ${result.stderr}`);
+    assert.match(result.stderr, reason, command);
+  }
+
+  // /c/x, the way Git Bash writes C:\x
+  const bashPath = file => (process.platform === 'win32' ? file.replace(/\\/g, '/').replace(/^([A-Za-z]):/, (match, drive) => `/${drive.toLowerCase()}`) : file);
+
+  test('git add of a file named by its Git Bash path is checked like any other', () => {
+    const repo = makeRepo('bash-path');
+    write(repo, 'notes.md');
+    write(repo, 'game.iso');
+    assertAllowed(repo, `git add "${bashPath(path.join(repo, 'notes.md'))}"`);
+    assertRefused(repo, `git add "${bashPath(path.join(repo, 'game.iso'))}"`, /would stage game\.iso/);
+  });
+
+  test('a commit whose path word the shell still expands is checked against the whole index', () => {
+    const repo = makeRepo('computed-commit');
+    write(repo, 'notes.md');
+    git(repo, 'add', 'notes.md');
+    assertAllowed(repo, 'git commit -m "$msg"');
+    assertAllowed(repo, 'git commit -m x $files');
+    write(repo, 'game.iso');
+    git(repo, 'add', 'game.iso');
+    const home = { HOME: TEMP_ROOT, USERPROFILE: TEMP_ROOT };
+    for (const command of ['git commit -m x $f', 'git commit -m x "$f"', 'git commit -m x ~/computed-commit/game.iso']) {
+      assertRefused(repo, command, /would stage game\.iso/, home);
+    }
+  });
+
+  test('git mv and add of source files that are not there yet pass; an artefact as their destination does not', () => {
+    const repo = makeRepo('move-ahead');
+    const commands = destination => [
+      `git mv src/*.ts ${destination}`,
+      `mkdir -p made && git mv src/a.ts ${destination}`,
+      `git mv b.txt c.txt && git mv c.txt ${destination}`,
+    ];
+    for (const command of commands('lib2/')) assertAllowed(repo, command);
+    assertAllowed(repo, 'mkdir -p newd && cd newd && touch f.txt && git add f.txt');
+    for (const command of [...commands('a.iso'), ...commands('dumps/')]) assertRefused(repo, command, /would stage (a\.iso|dumps)/);
+    assertRefused(repo, 'mkdir -p newd && cd newd && touch f.iso && git add f.iso', /would stage newd\/f\.iso/);
+    write(repo, '.git/index.lock', '');
+    assertRefused(repo, 'git mv src/a.ts moved.ts', /could not be checked/);
+  });
+
+  test('git mv away from a matching name passes; the destination name and the moved bytes are still checked', () => {
+    const repo = makeRepo('move-away', ['old.bin', 'a.txt']);
+    write(repo, 'copy.dat', TARGET_BYTES);
+    git(repo, 'add', '-f', 'copy.dat');
+    assertAllowed(repo, 'git mv old.bin old.txt');
+    assertRefused(repo, 'git mv a.txt a.iso', /would stage a\.iso/);
+    assertRefused(repo, 'git mv copy.dat b.txt', /a copy of target "game"/);
+  });
+
+  test('a file that cannot be hashed in time is refused', () => {
+    const repo = makeRepo('slow-hash');
+    write(repo, 'same-size.dat', 'x'.repeat(TARGET_BYTES.length));
+    assertAllowed(repo, 'git add same-size.dat');
+    // every read of the file takes a long time, as for a file of many gigabytes
+    const preload = path.join(TEMP_ROOT, 'slow-read.cjs');
+    fs.writeFileSync(preload, `const fs = require('fs'); const realRead = fs.readSync; const realNow = Date.now; let later = 0;
+      Date.now = () => realNow() + later;
+      fs.readSync = (handle, buffer, ...rest) => { if (buffer.length === 1 << 20) later += 60000; return realRead(handle, buffer, ...rest); };`);
+    const changes = { NODE_OPTIONS: `--require "${preload.replace(/\\/g, '/')}"` };
+    assertRefused(repo, 'git add same-size.dat', /too large to compare .* in time/, changes);
+  });
+});

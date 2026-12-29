@@ -20,6 +20,14 @@ const STAGED_LISTING_TIMEOUT_MS = 2500;
 const FATAL_STATUS = 128;
 const SHA256_TEXT = /^[0-9a-f]{64}$/i;
 const HASH_CHUNK_BYTES = 1 << 20;
+// hashing all files of one call: past this the call is refused, well before the client's hook time ends (which would
+// let the command through)
+const HASH_TIME_LIMIT_MS = 4000;
+const TOO_SLOW_TO_HASH = 'too slow to hash';
+// a path word the shell expands before git sees it ($name, $(...), a backtick)
+const EXPANDED_WORD = /[$`]/;
+// git mv --dry-run fails like this when a source or the destination is not there yet, or a glob is not expanded
+const MOVE_NOT_THERE_YET = /bad source|destination directory does not exist|destination '.*' is not a directory/;
 const ARTIFACT_HINT = 'keep targets in <temp>/re/<target>/ and ignored, never in a commit';
 
 // .md (Mega Drive) is left out of the built-in list: every Markdown file would match. Name such ROMs in targets.json.
@@ -148,8 +156,8 @@ function matchedBy(relativePath, targets) {
   return null;
 }
 
-// The SHA-256 of a file, read in chunks; null when it cannot be read.
-function hashOfFile(file) {
+// The SHA-256 of a file, read in chunks; null when it cannot be read, TOO_SLOW_TO_HASH past the deadline.
+function hashOfFile(file, deadline) {
   let handle;
   try {
     handle = fs.openSync(file, 'r');
@@ -157,6 +165,7 @@ function hashOfFile(file) {
     const chunk = Buffer.alloc(HASH_CHUNK_BYTES);
     for (let count = fs.readSync(handle, chunk, 0, chunk.length, null); count > 0; count = fs.readSync(handle, chunk, 0, chunk.length, null)) {
       hash.update(chunk.subarray(0, count));
+      if (Date.now() > deadline) return TOO_SLOW_TO_HASH;
     }
     return hash.digest('hex');
   } catch {
@@ -167,8 +176,8 @@ function hashOfFile(file) {
 }
 
 // The target whose bytes the file holds (same size, then same SHA-256), or null. Only a file whose size equals a
-// target's size is hashed, so a listing of many files costs one stat each.
-function copyOfTarget(absolute, targets) {
+// target's size is hashed, so a listing of many files costs one stat each. TOO_SLOW_TO_HASH as for hashOfFile.
+function copyOfTarget(absolute, targets, deadline) {
   const sized = targets.filter(target => target.sha256 !== null && target.size !== null);
   if (sized.length === 0) return null;
   let stats;
@@ -179,7 +188,8 @@ function copyOfTarget(absolute, targets) {
   }
   const sameSize = stats.isFile() ? sized.filter(target => target.size === stats.size) : [];
   if (sameSize.length === 0) return null;
-  const hash = hashOfFile(absolute);
+  const hash = hashOfFile(absolute, deadline);
+  if (hash === TOO_SLOW_TO_HASH) return hash;
   return sameSize.find(target => target.sha256 === hash) || null;
 }
 
@@ -346,9 +356,9 @@ function namesNotThereYet(call, removed) {
     .filter(absolute => absolute !== null && !fs.existsSync(absolute) && !removed.some(gone => isInside(absolute, gone)));
 }
 
-// ~/repo/x as the path the shell gives git, when it lies in the repo (git stops at a path outside it).
-function withoutTilde(word, call) {
-  if (!/^~(?:[\\/]|$)/.test(word)) return word;
+// ~/repo/x and /c/repo/x as the path the shell gives git, when it lies in the repo (git stops at a path outside it).
+function asGitGetsIt(word, call) {
+  if (!/^(?:~(?:[\\/]|$)|\/[a-z](?:\/|$))/i.test(word)) return word;
   const absolute = path.resolve(call.toPath(word));
   return isInside(call.top, absolute) ? absolute : word;
 }
@@ -359,7 +369,9 @@ function withoutTilde(word, call) {
 // as it is written.
 function pathsOfAdd(call) {
   const interactive = call.rest.some(isInteractiveFlag);
-  const flags = (interactive ? ['-u', ...withoutInteractiveFlags(call.rest)] : call.rest).map(word => withoutTilde(word, call));
+  const flags = (interactive ? ['-u', ...withoutInteractiveFlags(call.rest)] : call.rest).map(word => asGitGetsIt(word, call));
+  // a folder that an earlier part of the command makes: git cannot run there yet, the words are checked as written
+  if (!isDirectory(call.folder)) return { fromGit: [], fromWords: namesNotThereYet(call, []) };
   const first = gitListing(call, ['add', '--dry-run', ...flags]);
   if (first === null) return null;
   const lines = first.hasUnmatched ? gitLines(call, ['add', '--dry-run', '--ignore-missing', ...flags]) : first.lines;
@@ -403,19 +415,26 @@ function takesFile(word, file, call) {
   return globToRegExp(word).test(relative) || globToRegExp(`${word}/**`).test(relative);
 }
 
-// git mv: the words (relative to the folder) and each possible destination of a "Renaming <a> to <b>" line, which
-// are tried against the repo top and the folder both.
+// git mv: the destination word (relative to the folder) and each possible destination of a "Renaming <a> to <b>" line,
+// which are tried against the repo top and the folder both. A source leaves its name behind, so only its bytes are
+// checked (movedContent).
 function pathsOfMove(call) {
-  const words = call.rest.filter(word => !word.startsWith('-'));
-  const lines = gitLines(call, ['mv', '--dry-run', ...call.rest]);
-  if (lines === null) return null;
+  const words = call.rest.filter(word => !word.startsWith('-')).map(word => asGitGetsIt(word, call));
+  const sources = words.slice(0, -1);
+  const destination = words.slice(-1);
+  const result = isDirectory(call.folder) ? runGit(call, ['mv', '--dry-run', ...call.rest.map(word => asGitGetsIt(word, call))], LISTING_TIMEOUT_MS) : null;
+  const isAhead = result === null || (result.status >= FATAL_STATUS && MOVE_NOT_THERE_YET.test(result.stderr));
+  if (!isAhead && (result.status === null || result.status < 0 || result.status >= FATAL_STATUS)) return null;
+  const lines = isAhead ? [] : result.stdout.split(/\r?\n/);
   const destinations = [];
   for (const line of lines) {
     const match = /^Renaming (.*)$/.exec(line);
     if (!match) continue;
     for (let at = match[1].indexOf(' to '); at >= 0; at = match[1].indexOf(' to ', at + 1)) destinations.push(match[1].slice(at + 4));
   }
-  return { fromGit: destinations, fromWords: [...words, ...destinations] };
+  // not there yet: inside a destination that is a folder, each source keeps its name
+  const intoFolder = isAhead ? destination.flatMap(folder => sources.map(source => path.posix.join(toPosix(folder), path.posix.basename(toPosix(source))))) : [];
+  return { fromGit: destinations, fromWords: [...destination, ...intoFolder, ...destinations], movedContent: sources };
 }
 
 // update-index --add (or --index-info, which adds without it): the names it would put in the index; null when it
@@ -504,6 +523,8 @@ function commitTakesIndex(call) {
   if (call.commitAll) return true;
   const words = call.flagWords || call.rest;
   const include = words.some(word => isFlag(word, '--include', 4) || /^-[^-mFCctSu]*i/.test(word));
+  // an expanded path word may name nothing, or anything that is staged
+  if (call.commitPathspecs.some(word => EXPANDED_WORD.test(word))) return true;
   const hasPaths = call.commitPathspecs.length > 0 || pathspecFile(call.rest).present;
   return include || !hasPaths;
 }
@@ -522,8 +543,14 @@ function pathsOfCommitTakes(call) {
   // commit: -a stages every changed tracked file; commit <paths> takes those paths as they are
   if (call.commitAll) return pathsOfCommit(call, []);
   if (pathspecFile(call.rest).present) return pathsOfCommitFromFile(call);
-  if (call.commitPathspecs.length > 0) return pathsOfCommit(call, call.commitPathspecs);
+  const pathspecs = literalPathspecs(call);
+  if (pathspecs.length > 0) return pathsOfCommit(call, pathspecs);
   return { fromGit: [], fromWords: [] };
+}
+
+// commit's path words that the hook can read, as git gets them.
+function literalPathspecs(call) {
+  return call.commitPathspecs.filter(word => !EXPANDED_WORD.test(word)).map(word => asGitGetsIt(word, call));
 }
 
 // The paths the git call would stage or name, or null when they could not be listed.
@@ -586,12 +613,20 @@ function check(call) {
   // git prints names from the repo top; the words of the command are relative to its folder
   const absolutes = [...listed.fromGit.map(name => path.resolve(top, name)), ...listed.fromWords.map(name => path.resolve(folder, name))];
   const copied = isAdd ? copiedFilesOfAdd({ ...call, toPath, gitEnv: places.env, top, workFolder: folder }) : [];
-  for (const { target: absolute, source } of [...absolutes.map(target => ({ target, source: target })), ...copied]) {
+  const moved = (listed.movedContent || []).map(name => path.resolve(folder, name));
+  const staged = [
+    ...absolutes.map(target => ({ target, source: target, isNamed: true })),
+    ...copied.map(copy => ({ ...copy, isNamed: true })),
+    ...moved.map(target => ({ target, source: target, isNamed: false })),
+  ];
+  const deadline = Date.now() + HASH_TIME_LIMIT_MS;
+  for (const { target: absolute, source, isNamed } of staged) {
     const relative = toPosix(path.relative(top, absolute));
     if (relative === '' || relative.startsWith('..') || path.isAbsolute(relative)) continue;
-    const reason = matchedBy(relative, targets);
+    const reason = isNamed ? matchedBy(relative, targets) : null;
     if (reason) return { rule: `${what} would stage ${relative}, ${reason} of .agents/project/re/`, hint: ARTIFACT_HINT };
-    const copy = copyOfTarget(source, targets);
+    const copy = copyOfTarget(source, targets, deadline);
+    if (copy === TOO_SLOW_TO_HASH) return { rule: `${what} would stage ${relative}, too large to compare with the target of its size in time`, hint: ARTIFACT_HINT };
     if (copy) return { rule: `${what} would stage ${relative}, a copy of target "${copy.name}" (same size and SHA-256) of .agents/project/re/`, hint: ARTIFACT_HINT };
   }
   return null;
@@ -629,7 +664,7 @@ function filesOfAdd(call) {
     || (letter !== null && new RegExp(`^-[A-Za-z]*${letter}`).test(word)));
   if (has(null, '--refresh', 5)) return [];
   const words = call.rest.filter((word, index) => (dashes >= 0 && index > dashes) || !word.startsWith('-'))
-    .map(word => withoutTilde(word, call));
+    .map(word => asGitGetsIt(word, call));
   const fromFile = pathspecFile(call.rest).present;
   const pathspecs = fromFile ? withPathspecsFromFile(call, words) : words;
   if (pathspecs === null) return null;
@@ -645,7 +680,7 @@ function filesOfAdd(call) {
 // What a commit takes: the changed tracked files of -a or of its paths, and the files the index adds (a renamed one is not
 // new).
 function filesOfCommit(call) {
-  const words = pathspecFile(call.rest).present ? withPathspecsFromFile(call, call.commitPathspecs) : call.commitPathspecs;
+  const words = pathspecFile(call.rest).present ? withPathspecsFromFile(call, call.commitPathspecs) : literalPathspecs(call);
   if (words === null) return null;
   const takesIndex = commitTakesIndex(call);
   if (!takesIndex && words.length === 0) return [];
