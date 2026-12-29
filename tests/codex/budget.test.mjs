@@ -1,7 +1,7 @@
-// Codex reads at most project_doc_max_bytes (32 KiB by default) of its instruction files, the global AGENTS.md
-// included: the managed block install.ps1 writes there (the rendered global rules plus this PC's machine rules) must
-// leave room for the PC's own text and a project's AGENTS.md. The rendered size is counted in bytes, as Codex counts;
-// tests/install/codex.test.mjs measures the real installed file.
+// Codex reads at most project_doc_max_bytes (32 KiB by default) of a project's instruction files; the global AGENTS.md
+// is not counted against it (docs/CLIENT-FACTS.md). The ceiling below still holds the managed block install.ps1 writes
+// there (the rendered global rules plus this PC's machine rules) to that size, so the always-loaded rules stay small.
+// The rendered size is counted in bytes; tests/install/codex.test.mjs measures the real installed file.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { renderClient } from '../../tools/render.mjs';
