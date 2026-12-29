@@ -27,7 +27,7 @@ One self-contained JSON file per task in `.agents/project/tasks/` (schema 2.3); 
 - Drop: `T drop <id> --reason "<reason>"`; never delete a task once work started, never reuse its ID (`T coverage` counts a dropped task for nothing).
 - Status, git and timestamp fields change only through `set` and `drop`; do not edit the files by hand, `TASKS.md` and `index.json` are rebuilt after every command (`T build` after any other change).
 - `T check` before every commit that touches `.agents/project/`; it must print ok.
-- A project still in a handoffs folder: `T adopt <handoffs project folder>` copies it in (source untouched), then `T check`.
+- A project still in a handoffs folder: `T adopt <handoffs project folder>` copies it in (source untouched; it names what it did not copy), then `T check`.
 
 ## Task rules
 Every task (a task file, a row, a subtask) meets all seven:
