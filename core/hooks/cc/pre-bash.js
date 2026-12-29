@@ -205,6 +205,8 @@ const COMPUTED_LIST_WORD = '$(...)';
 // splitCommands' name for the ) of a PowerShell method call ($s.Replace('a', 'b')): a ) link like any other, but no
 // group closes there (the raw operators keep it apart)
 const WORD_PAREN = ')word';
+// bash: files=( before the first value of an array, a word of its own when a blank follows the (.
+const ARRAY_VALUE_START = /^[A-Za-z_]\w*\+?=\($/;
 // The statements a PowerShell ( ) after its first word does not hand to that word as an argument: if ('x') { }
 const POWERSHELL_GROUP_KEYWORDS = new Set(['if', 'elseif', 'while', 'until', 'switch', 'foreach', 'for', 'function', 'filter',
   'param', 'catch', 'trap', 'workflow', 'configuration']);
@@ -9830,7 +9832,7 @@ function writtenWordsReason(command, callsName, context) {
   if (start >= written.length) return null;
   const args = written.slice(start + 1);
   if (callsName && isComputedWord(written[start], context.dialect)) {
-    const reason = computedCommandReason(written[start], args);
+    const reason = computedCommandReason(written[start], withOwnArguments(command.writtenWords[start], args));
     if (reason) return reason;
   }
   const name = commandName(written[start]);
@@ -9988,10 +9990,10 @@ function stopTooManyLoopValues(form) {
 }
 
 // "${a[@]}" reset --hard, "$@", $a $b: a command name the hook cannot read whose words are unknown as well (a word
-// list of unknown length, or no literal word after it) may be any command line, so it asks.
-function unknownCommandWordsReason(token, args) {
-  // (${PAGER:-less -R}: its words are read, see withExpansionWords)
-  if (!token.unresolved || givesExpansionWords(token)) return null;
+// list of unknown length, or no literal word after it) may be any command line, so it asks. `before` is the word before
+// the name: files=( $x ) runs nothing.
+function unknownCommandWordsReason(token, args, before) {
+  if (!token.unresolved || ARRAY_VALUE_START.test(before || '')) return null;
   if (!WORD_LIST_EXPANSION.test(token.value) && !args.every(isComputedWord)) return null;
   return `${token.value} (the command name is computed and its words are unknown; the command may need confirmation)`;
 }
@@ -10183,7 +10185,7 @@ function analyzeCommand(command, runsAsScript, context, depth, dotSources = 0) {
     analyzeCommandWords(reading, runsAsScript, context, depth, dotSources);
     Object.assign(context, { concatenation, guardNamesFed, guardItemsInBlock });
   };
-  const whole = powershell ? withWordsAfterGroups(written) : withExpansionWords(written);
+  const whole = powershell ? withWordsAfterGroups(written) : withExpansionWords(written, context);
   if (whole !== written) {
     // (its waits are in the command as written too)
     const { sleepSeconds } = context;
@@ -10311,18 +10313,29 @@ const EXPANSION_WORDS = /^\$\{[A-Za-z_]\w*:?[-=+]([\s\S]*)\}$/;
 
 const givesExpansionWords = token => Boolean(token.blanks) && EXPANSION_WORDS.test(token.value);
 
+// The words such a token may give, each with the variables and substitutions in it; none for any other token.
+function expansionWords(token) {
+  if (!givesExpansionWords(token)) return [];
+  const textStart = token.value.length - 1 - EXPANSION_WORDS.exec(token.value)[1].length;
+  const ends = [...token.blanks, token.value.length - 1].filter(offset => offset >= textStart);
+  return ends.map((end, at) => {
+    const start = at === 0 ? textStart : ends[at - 1] + 1;
+    const refs = (token.refs || []).filter(ref => ref.offset >= start && ref.offset < end)
+      .map(ref => ({ ...ref, offset: ref.offset - start }));
+    return { type: 'word', value: token.value.slice(start, end), quoted: token.quoted, expansions: [], refs, braces: false };
+  }).filter(word => word.value !== '');
+}
+
+// The arguments of a command whose name is computed, with those the name may bring itself: ${DC:-docker compose} up -d
+// has compose, up and -d.
+const withOwnArguments = (name, args) => [...expansionWords(name).slice(1).map(token => token.value), ...args];
+
 // The command with each word that is a ${x:-a b} or ${x:+a b} as the words it may give: npx vitest ${o:+a --watch} is
-// read as npx vitest a --watch too. The command itself when it has no such word.
-function withExpansionWords(command) {
+// read as npx vitest a --watch too, and ${x:-$a $b} as $a $b. The command itself when it has no such word.
+function withExpansionWords(command, context) {
   if (!command.words.some(givesExpansionWords)) return command;
-  const words = command.words.flatMap(token => {
-    if (!givesExpansionWords(token)) return [token];
-    const start = token.value.length - 1 - EXPANSION_WORDS.exec(token.value)[1].length;
-    const ends = [...token.blanks, token.value.length - 1].filter(offset => offset >= start);
-    return ends.map((end, at) => token.value.slice(at === 0 ? start : ends[at - 1] + 1, end)).filter(Boolean)
-      .map(value => ({ type: 'word', value, quoted: token.quoted, expansions: [], refs: [], braces: false }));
-  });
-  return { ...command, words };
+  const words = command.words.flatMap(token => (givesExpansionWords(token) ? expansionWords(token) : [token]));
+  return expandCommandWords({ ...command, words }, context, 'posix');
 }
 
 // The command with each computed list word (see the lexer's closeList) as a list of the literals it holds, or left out
@@ -10415,7 +10428,9 @@ function analyzeCommandWords(command, runsAsScript, context, depth, dotSources) 
     if (!context.confirmation && callsName && isComputedWord(words[start], context.dialect)) {
       // named as checkComputedCalls names it (& $g), so the line's list holds the ask once
       const target = context.dialect === 'powershell' ? `& ${words[start]}` : words[start];
-      context.confirmation = computedCommandReason(target, args) || unknownCommandWordsReason(command.words[start], args);
+      const allArgs = withOwnArguments(command.words[start], args);
+      context.confirmation = computedCommandReason(target, allArgs)
+        || unknownCommandWordsReason(command.words[start], allArgs, words[start - 1]);
     }
     // xargs runs the command with words it reads from its input: unknown input makes them computed words
     const policyArgs = command.xargsInputUnknown ? [...args, XARGS_INPUT_WORD] : args;
