@@ -25,7 +25,7 @@ const HOOK = 'sweep';
 const lib = require('./boot').loadLib(HOOK, 'note', ['./procscan']);
 // the process list, the orphan checks and the stop by PID, shared with the stop-stale-processes skill
 const {
-  PROFILE_ROOT_NAME, comparablePath, coreSharePercent, describe, isTestBrowser, isUnderAny, ownAncestors, processKey,
+  PROFILE_ROOT_NAME, comparablePath, coreSharePercent, describe, isBusy, isTestBrowser, isUnderAny, ownAncestors, processKey,
   readMsysTable, readSystemState, stopIfUnchanged, tempScope, verdict, withToolDescendants, withWaitLoopChildren,
 } = require('./procscan');
 // install.ps1 derives the heavy slots from this PC's CPU; without its profile, assume the safest value.
@@ -101,10 +101,11 @@ function firstReports(candidates, processes, scope) {
   const fresh = candidates.filter(candidate => !seenKeys.has(processKey(candidate)));
   const kept = seen.filter(key => liveKeys.has(key));
   const seenText = [...kept, ...fresh.map(processKey)].join('\n');
-  for (const candidate of fresh) lib.log(HOOK, `busy orphan left running ${describe(candidate)}`);
+  for (const candidate of fresh) lib.log(HOOK, `${isBusy(candidate) ? 'busy' : 'idle'} orphan left running ${describe(candidate)}`);
   const reports = fresh.map(candidate => {
     const owner = isTestBrowser(candidate, scope) ? ', test browser not of this agent client' : '';
-    return `${candidate.i} ${candidate.n} ${coreSharePercent(candidate)} % of a core${owner} (${candidate.p})`;
+    const load = isBusy(candidate) ? `${coreSharePercent(candidate)} % of a core` : 'idle';
+    return `${candidate.i} ${candidate.n} ${load}${owner} (${candidate.p})`;
   });
   return { reports, seenText };
 }
@@ -146,7 +147,7 @@ function stopStaleProcesses(processes, dryRun) {
   const candidates = processes.filter(processInfo => !protectedIds.has(processInfo.i));
   const verdicts = new Map(candidates.map(processInfo => [processInfo, verdict(processInfo, processesById, msysTable, scope)]));
   const targets = withToolDescendants(
-    withWaitLoopChildren(candidates.filter(processInfo => verdicts.get(processInfo) === 'stop'), candidates, msysTable), candidates, scope);
+    withWaitLoopChildren(candidates.filter(processInfo => verdicts.get(processInfo) === 'stop'), candidates, msysTable), candidates, scope, msysTable);
   const busyOthers = candidates.filter(processInfo => verdicts.get(processInfo) === 'report');
   const { reports, seenText } = firstReports(busyOthers, processes, scope);
   if (dryRun) {
@@ -160,7 +161,7 @@ function stopStaleProcesses(processes, dryRun) {
     return { stopped: 0, reports, seenText };
   }
   for (const target of targets) {
-    const outcome = stoppedIds.has(target.i) ? 'stopped' : 'not stopped (exited, PID reused, or access denied)';
+    const outcome = stoppedIds.has(target.i) ? 'stopped' : 'not stopped (exited, PID reused, access denied, or out of time)';
     lib.log(HOOK, `${outcome} ${describe(target)}`);
   }
   return { stopped: stoppedIds.size, reports, seenText };
