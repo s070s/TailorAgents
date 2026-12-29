@@ -248,7 +248,7 @@ function Get-ClientExport {
         secretEnvKeys     = @(if ($setting) { $setting.secretNames + $setting.keptNames | Sort-Object -Unique } else { Get-PreviousMetaList $previous 'secretEnvKeys' })
         secretSettingKeys = @(if ($setting) { $setting.secretPaths + $setting.keptPaths | Sort-Object -Unique } else { Get-PreviousMetaList $previous 'secretSettingKeys' })
         secretPluginKeys  = @(if ($plugin) { $plugin.secretPaths + $plugin.keptPaths | Sort-Object -Unique } else { Get-PreviousMetaList $previous 'secretPluginKeys' })
-        tokens            = [ordered]@{ $ForwardToken = 'config dir with forward slashes'; $BackslashToken = 'config dir with backslashes'; $HomeForwardToken = 'home dir with forward slashes'; $HomeBackslashToken = 'home dir with backslashes' }
+        tokens            = Get-PortableTokenMeaning
     }
     $kept = @(if ($setting) { $setting.keptNames; $setting.keptPaths }) + @(if ($plugin) { $plugin.keptPaths })
     $keptText = if ($kept.Count -gt 0) { "settings.meta.json still names $($kept.Count) secret value(s) this PC does not hold, for the PCs that need them: $($kept -join ', '); delete a name there once no PC needs it" } else { '' }

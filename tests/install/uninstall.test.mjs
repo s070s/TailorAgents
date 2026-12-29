@@ -251,6 +251,44 @@ test('Codex: text edited inside the AGENTS.md block stays and is listed; -Remove
   assert.ok(!fs.existsSync(skillPath), 'the changed skill went');
 });
 
+test('Codex: a block written from older rules goes, a line added at its end stays and is listed (R4-INCODEX-07)', { skip: noPwsh }, () => {
+  const layout = newLayout('codex-block-older');
+  // the rules of an older checkout, as the tree the install reads
+  const tree = path.join(scratchRoot, 'codex-older-tree');
+  const render = spawnSync(process.execPath, [path.join(REPO_DIR, 'tools', 'render.mjs'), 'codex', tree, '--config-dir', layout.codex], { encoding: 'utf8' });
+  assert.equal(render.status, 0, render.stderr);
+  fs.writeFileSync(path.join(tree, 'AGENTS.md'), '# Older rules\n');
+  const installed = runInstall(layout, ['-Clients', 'codex', '-Set', 'Essentials', '-TreeDir', tree]);
+  assert.equal(installed.status, 0, installed.output);
+  const instructionPath = path.join(layout.codex, 'AGENTS.md');
+  const written = readText(instructionPath);
+  assert.match(written, /# Older rules/);
+
+  fs.writeFileSync(instructionPath, written.replace('<!-- <<< tailor-agents', 'My line at the end.\n<!-- <<< tailor-agents'));
+  const edited = uninstall(layout, ['-Clients', 'codex', '-Parts', 'setup', '-DryRun']);
+  assert.match(edited.output, /AGENTS\.md: managed block/);
+  // the same text with CRLF line ends is no edit
+  fs.writeFileSync(instructionPath, written.replace(/\n/g, '\r\n'));
+  const same = uninstall(layout, ['-Clients', 'codex', '-Parts', 'setup', '-DryRun']);
+  assert.doesNotMatch(same.output, /AGENTS\.md: managed block/);
+  fs.writeFileSync(instructionPath, written);
+  const result = uninstall(layout, ['-Clients', 'codex', '-Parts', 'setup']);
+  assert.equal(result.status, 0, result.output);
+  assert.ok(!fs.existsSync(instructionPath), 'the block was all it held');
+});
+
+test('Codex: an AGENTS.md that is not UTF-8 and holds no block does not stop the uninstall (R4-INCODEX-06)', { skip: noPwsh }, () => {
+  const layout = newLayout('codex-not-utf8');
+  install(layout, 'codex');
+  const instructionPath = path.join(layout.codex, 'AGENTS.md');
+  const own = Buffer.from('Regeln f\u00fcr mich\r\n', 'latin1');
+  fs.writeFileSync(instructionPath, own);
+  const result = uninstall(layout, ['-Clients', 'codex', '-Parts', 'setup']);
+  assert.equal(result.status, 0, result.output);
+  assert.ok(fs.readFileSync(instructionPath).equals(own));
+  assert.ok(!fs.existsSync(path.join(layout.codex, OWN_MANIFEST)), 'the set-up went');
+});
+
 test('Codex: an unchanged AGENTS.md block goes without a backup or a kept line', { skip: noPwsh }, () => {
   const layout = newLayout('codex-block-same');
   install(layout, 'codex');

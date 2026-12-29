@@ -3,6 +3,9 @@
   "tokens": {
     "<CFG>": "config dir with forward slashes",
     "<TEMP>": "the client temp folder with forward slashes",
-    "<HOME>": "home dir with forward slashes"
+    "<HOME>": "home dir with forward slashes",
+    "<CFGB>": "config dir as Git Bash writes it",
+    "<TEMPB>": "the client temp folder as Git Bash writes it",
+    "<HOMEB>": "home dir as Git Bash writes it"
   }
 }

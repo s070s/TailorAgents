@@ -3,11 +3,12 @@
 # the PC's own keys outside it, auth.json (the sign-in), sessions, hooks.json (a repo template) and the trust entries
 # Codex writes are never read into the repo. Secret-looking keys and values are left out (their dotted paths go to
 # codex.meta.json), and so are comments the repo file lacks; this PC's config dir, temp folder and home dir become
-# <CFG>, <TEMP> and <HOME>. Uses sync.ps1's state: $ConfigDir, $ConfigDirForms, $HomeForms, $Target, $ToolkitStaging,
+# <CFG>, <TEMP> and <HOME>, in Git Bash's /c/ form <CFGB>, <TEMPB> and <HOMEB>. Uses sync.ps1's state: $ConfigDir, $ConfigDirForms, $HomeForms, $Target, $ToolkitStaging,
 # $SecretNamePattern, $SecretValuePatterns, $LongWordPattern, ConvertTo-ExportRecord.
 
 $LiveCodexConfigPath = Join-Path $ConfigDir 'config.toml'
 $CodexTempToken = '<TEMP>'
+$CodexTempBashToken = '<TEMPB>'
 $CaseInsensitivePrefix = '(?i)'
 
 # A .NET pattern as toml-merge.mjs takes it: a leading (?i) becomes the JavaScript flag i.
@@ -19,7 +20,7 @@ function ConvertTo-ScriptPattern([string]$Pattern) {
 # The [pc path, token] pairs export replaces, in this order: the config dir (each spelling sync.ps1 knows), this
 # client's temp folder, then the home dir that usually holds both (a drive root as home is never replaced).
 # toml-merge.mjs matches each as a whole path in any letter case and slash form (/, \ and a TOML string's \\) and writes
-# the token, which install.ps1 fills with the / form.
+# the token, which install.ps1 fills with the / form; the Git Bash form gets the token's B twin there.
 function Get-CodexPathToken {
     $pairs = [System.Collections.Generic.List[object]]::new()
     foreach ($form in $ConfigDirForms) { $pairs.Add(@($form, $ForwardToken)) }
@@ -66,7 +67,10 @@ function Get-ClientExport {
     ConvertTo-ExportRecord 'config.toml' $config.text @($LiveCodexConfigPath) $true "config.toml exported ($($config.secretPaths.Count) secret value(s) left out)" $config.differingKeys
     $meta = [ordered]@{
         secretConfigKeys = @($config.secretPaths)
-        tokens           = [ordered]@{ $ForwardToken = 'config dir with forward slashes'; $CodexTempToken = 'the client temp folder with forward slashes'; $HomeForwardToken = 'home dir with forward slashes' }
+        tokens           = [ordered]@{
+            $ForwardToken = 'config dir with forward slashes'; $CodexTempToken = 'the client temp folder with forward slashes'; $HomeForwardToken = 'home dir with forward slashes'
+            $BashToken = 'config dir as Git Bash writes it'; $CodexTempBashToken = 'the client temp folder as Git Bash writes it'; $HomeBashToken = 'home dir as Git Bash writes it'
+        }
     }
     ConvertTo-ExportRecord 'codex.meta.json' (($meta | ConvertTo-Json -Depth 10) + "`n") @() $false ''
 }

@@ -35,6 +35,11 @@ $BackslashToken = '<CFGW>'
 # This PC's home dir (sync.ps1 writes them for clients that opt in, where the config holds paths under the home dir).
 $HomeForwardToken = '<HOME>'
 $HomeBackslashToken = '<HOMEW>'
+# ... and the same two folders with doubled backslashes (C:\\Users\\me) and as Git Bash writes them (/c/Users/me).
+$DoubledToken = '<CFGWW>'
+$BashToken = '<CFGB>'
+$HomeDoubledToken = '<HOMEWW>'
+$HomeBashToken = '<HOMEB>'
 $PhraseMarkerStart = '{{agents:'
 $PhraseMarkerPattern = '\{\{agents:([a-z0-9]+(?:-[a-z0-9]+)*)\}\}'
 # render.mjs allows the same nesting depth for slot values that hold markers of their own.
@@ -1332,18 +1337,35 @@ function ConvertFrom-PortableNode($Node, [switch]$BashCommand) {
     return $Node
 }
 
+# A Windows path as Git Bash writes it: C:\Users\me -> /c/Users/me; a path without a drive only gets forward slashes.
+function Get-BashPath([string]$Path) {
+    $forward = $Path.Replace('\', '/')
+    if ($forward -notmatch '^[A-Za-z]:/') { return $forward }
+    return "/$($forward.Substring(0, 1).ToLowerInvariant())$($forward.Substring(2))"
+}
+
 function Expand-PortableToken([string]$Text, [switch]$BashQuoted) {
     $configForward = $ConfigDir.Replace('\', '/')
     $configBackward = $ConfigDir.Replace('/', '\')
     $homeForward = $HOME.Replace('\', '/')
     $homeBackward = $HOME.Replace('/', '\')
+    $configBash = Get-BashPath $ConfigDir
+    $homeBash = Get-BashPath $HOME
+    $configDoubled = $configBackward.Replace('\', '\\')
+    $homeDoubled = $homeBackward.Replace('\', '\\')
     if ($BashQuoted) {
+        $configBash = ConvertTo-BashDoubleQuoted $configBash
+        $homeBash = ConvertTo-BashDoubleQuoted $homeBash
+        # the doubled backslashes are what bash reads as single ones already
+        $configDoubled = $configDoubled -replace '(["$`])', '\$1'
+        $homeDoubled = $homeDoubled -replace '(["$`])', '\$1'
         $configForward = ConvertTo-BashDoubleQuoted $configForward
         $configBackward = ConvertTo-BashDoubleQuoted $configBackward
         $homeForward = ConvertTo-BashDoubleQuoted $homeForward
         $homeBackward = ConvertTo-BashDoubleQuoted $homeBackward
     }
-    return $Text.Replace($ForwardToken, $configForward).Replace($BackslashToken, $configBackward).Replace($HomeForwardToken, $homeForward).Replace($HomeBackslashToken, $homeBackward)
+    $expanded = $Text.Replace($ForwardToken, $configForward).Replace($BackslashToken, $configBackward).Replace($HomeForwardToken, $homeForward).Replace($HomeBackslashToken, $homeBackward)
+    return $expanded.Replace($DoubledToken, $configDoubled).Replace($BashToken, $configBash).Replace($HomeDoubledToken, $homeDoubled).Replace($HomeBashToken, $homeBash)
 }
 
 function Merge-Dictionary($Existing, $Incoming) {
@@ -1451,14 +1473,28 @@ function Test-ConfigPathSet($Config, [string]$DottedPath, [string]$Flag = '', $R
     return @(Find-SecretFlagPosition $node $Flag -AnyValue).Count -gt @(Find-SecretFlagPosition $repoList $Flag -AnyValue).Count
 }
 
+# How many of the path parts, from the first on, name one key of the node: a key can hold dots itself (an MCP server
+# io.example.docs), and the dotted path was split at each of them, so the longest run counts. 1 for a list index, 0 for none.
+function Get-KeyPartCount($Node, [string[]]$Parts) {
+    $index = 0
+    if ($Node -is [System.Collections.IList]) { return [int]([int]::TryParse($Parts[0], [ref]$index) -and $index -ge 0 -and $index -lt $Node.Count) }
+    if ($Node -isnot [System.Collections.IDictionary]) { return 0 }
+    for ($length = $Parts.Count; $length -gt 0; $length--) {
+        if ($Node.Contains((@($Parts | Select-Object -First $length) -join '.'))) { return $length }
+    }
+    return 0
+}
+
 # The node a list of path parts reaches in a parsed config: @{ found; node }.
 function Get-ConfigNode($Config, $Parts) {
     $node = $Config
-    foreach ($part in @($Parts)) {
-        $index = 0
-        if ($node -is [System.Collections.IDictionary] -and $node.Contains($part)) { $node = $node[$part] }
-        elseif ($node -is [System.Collections.IList] -and [int]::TryParse($part, [ref]$index) -and $index -lt $node.Count) { $node = $node[$index] }
-        else { return @{ found = $false; node = $null } }
+    $rest = @($Parts)
+    while ($rest.Count -gt 0) {
+        $length = Get-KeyPartCount $node $rest
+        if ($length -eq 0) { return @{ found = $false; node = $null } }
+        if ($node -is [System.Collections.IList]) { $node = $node[[int]$rest[0]] }
+        else { $node = $node[(@($rest | Select-Object -First $length) -join '.')] }
+        $rest = @($rest | Select-Object -Skip $length)
     }
     return @{ found = $true; node = $node }
 }
