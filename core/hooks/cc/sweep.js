@@ -126,7 +126,10 @@ function queueSignature() {
 
 // The next prompt shows them (user-prompt-submit.js); entries it has not shown yet are kept, duplicates dropped.
 // Read, merge and write again when the file changed in between (another sweep wrote, or the prompt took the queue).
-function queueReports(reports) {
+function queueReports(reports, processes) {
+  const running = processes.map(processInfo => `${processInfo.i} ${processInfo.n} `);
+  // a queued report starts with "<pid> <name> ": one whose process is gone would be shown as current
+  const isCurrent = entry => !/^\d+ /.test(entry) || running.some(start => entry.startsWith(start));
   for (let attempt = 1; attempt <= QUEUE_WRITE_ATTEMPTS; attempt++) {
     const signature = queueSignature();
     let queued = [];
@@ -136,7 +139,7 @@ function queueReports(reports) {
       // no queue yet
     }
     if (!Array.isArray(queued)) queued = [];
-    const merged = JSON.stringify([...new Set([...queued, ...reports])]);
+    const merged = JSON.stringify([...new Set([...queued.filter(entry => isCurrent(String(entry))), ...reports])]);
     if (attempt < QUEUE_WRITE_ATTEMPTS && queueSignature() !== signature) continue;
     lib.writeFileAtomic(lib.BUSY_ORPHANS_FILE, merged);
     return;
@@ -345,7 +348,7 @@ lib.main(HOOK, () => {
   }
   if (!report) {
     // the queue first: a run that fails or is killed in between then reports again instead of losing the report
-    if (swept.reports.length > 0) queueReports(swept.reports);
+    if (swept.reports.length > 0) queueReports(swept.reports, processes);
     saveSeenReports(swept);
     return;
   }

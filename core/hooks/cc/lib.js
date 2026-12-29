@@ -13,6 +13,16 @@ const timefmt = require('./timefmt');
 const foreign = require('./foreign');
 const secrets = require('./secrets');
 
+// writeFileAtomic for a session file a hook can do without: a full disk or a locked file is logged, and the hook goes on
+// to print what it has.
+function tryWriteFile(hookName, file, text) {
+  try {
+    fsutil.writeFileAtomic(file, text);
+  } catch (error) {
+    proc.log(hookName, `could not write ${file}: ${error.code || error.message}`);
+  }
+}
+
 module.exports = {
   BUSY_ORPHANS_FILE: paths.BUSY_ORPHANS_FILE,
   HOOK_TIME_BUDGETS_MS: proc.HOOK_TIME_BUDGETS_MS,
@@ -24,6 +34,7 @@ module.exports = {
   configDir: paths.configDir,
   describeRunFailure: proc.describeRunFailure,
   // git.js is loaded on first use: the guards (pre-bash, pre-read, pre-edit-write) never need it
+  tryWriteFile,
   get dirtySignatures() {
     return require('./git').dirtySignatures;
   },

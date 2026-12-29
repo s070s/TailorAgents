@@ -271,7 +271,7 @@ lib.main('session-start', input => {
   const sessionId = lib.field(input, 'session_id');
   const startFile = lib.startFilePath(sessionId);
   lib.touchSessionFiles(sessionId); // the start, attributed and per-repo snapshot files
-  if (startFile && !fs.existsSync(startFile)) lib.writeFileAtomic(startFile, String(Math.floor(now.getTime() / 1000)));
+  if (startFile && !fs.existsSync(startFile)) lib.tryWriteFile('session-start', startFile, String(Math.floor(now.getTime() / 1000)));
   // one call gives the top level and the common git dir (git 2.31 and later)
   const topLevel = lib.run('git', ['-C', cwd, 'rev-parse', '--path-format=absolute', '--show-toplevel', '--git-common-dir'],
     { env: { ...process.env, LC_ALL: 'C' } });
@@ -316,7 +316,7 @@ lib.main('session-start', input => {
     if (source !== 'compact' && snapshotFile && !fs.existsSync(snapshotFile)) {
       // no snapshot when git failed: a wrong one would count the user's own dirty files as the session's
       snapshot = git.statusSnapshot(cwd, top);
-      if (snapshot) lib.writeFileAtomic(snapshotFile, JSON.stringify(snapshot.signatures));
+      if (snapshot) lib.tryWriteFile('session-start', snapshotFile, JSON.stringify(snapshot.signatures));
     }
     lines.push(...gitSections(cwd, nativeGitStatusShown(top), snapshot && snapshot.branchLine));
     // the cheap file check first: the PATH walk of resolveCommand costs tens of ms

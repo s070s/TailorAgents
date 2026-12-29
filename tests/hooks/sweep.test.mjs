@@ -1254,6 +1254,18 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.match(report.stdout, /2 old in %TEMP% itself left alone/);
   });
 
+  test('sweep: a report that joins the queue drops the queued ones of processes that are gone', () => {
+    resetReports();
+    const age = 5 * MINUTE_MS;
+    const game = id => processInfo(id, MISSING_PARENT, 'game.exe', age, { p: 'C:\\Games\\game.exe', ...busyFor(age) });
+    fs.writeFileSync(clientTempFile('busy-orphans.json'), JSON.stringify(['200 gone.exe 90 % of a core', 'a note without a process id']));
+    writeState([game(300)]);
+    assert.equal(runHook(SWEEP, ['--orphans']).status, 0);
+    const queued = JSON.parse(fs.readFileSync(clientTempFile('busy-orphans.json'), 'utf8'));
+    assert.deepEqual(queued.map(entry => entry.split(' ')[0]), ['a', '300']);
+    resetReports();
+  });
+
   // dry run: the verdicts on a fixed list
   test('sweep: stops orphaned CPU burners, heavy.mjs runs and test runs in this client\'s test folders, children first; nothing else', () => {
     resetReports();

@@ -20,16 +20,35 @@ function takeBusyReports() {
   } catch {
     return [];
   }
+  // an unshown queue (too old or unreadable) must not leave its processes marked as reported: the next sweep reports
+  // them again
   try {
     const fresh = Date.now() - fs.statSync(taken).mtimeMs < BUSY_REPORT_MAX_AGE_MS;
     if (fresh) reports = JSON.parse(fs.readFileSync(taken, 'utf8'));
-    // an unshown queue must not leave its processes marked as reported: the next sweep reports them again
     else fs.rmSync(lib.SEEN_BUSY_FILE, { force: true });
   } catch {
-    // an unreadable queue is dropped
+    fs.rmSync(lib.SEEN_BUSY_FILE, { force: true });
   }
-  fs.rmSync(taken, { force: true });
+  try {
+    fs.rmSync(taken, { force: true });
+  } catch {
+    // the reports are read; the sweep removes the leftover file after 7 days
+  }
   return Array.isArray(reports) ? reports : [];
+}
+
+// The session's start in epoch seconds, or now. A start file that is missing or was read and holds no time is written;
+// one that cannot be read (a virus scanner's lock) may hold the real start and stays.
+function startSecondsOf(startFile, nowSeconds) {
+  const stored = lib.readStartSeconds(startFile);
+  if (stored !== null) return stored;
+  try {
+    fs.readFileSync(startFile);
+  } catch (error) {
+    if (error.code !== 'ENOENT') return nowSeconds;
+  }
+  lib.tryWriteFile('user-prompt-submit', startFile, String(nowSeconds));
+  return nowSeconds;
 }
 
 lib.main('user-prompt-submit', input => {
@@ -37,17 +56,9 @@ lib.main('user-prompt-submit', input => {
   const nowSeconds = Math.floor(now.getTime() / 1000);
   const sessionId = lib.field(input, 'session_id');
   const startFile = lib.startFilePath(sessionId);
-  let startSeconds = nowSeconds;
   // a session in use keeps its files from the sweep's cleanup of files untouched for 7 days
   lib.touchSessionFiles(sessionId);
-  if (startFile) {
-    if (fs.existsSync(startFile)) {
-      const stored = lib.readStartSeconds(startFile);
-      if (stored !== null) startSeconds = stored;
-    } else {
-      lib.writeFileAtomic(startFile, String(nowSeconds));
-    }
-  }
+  const startSeconds = startFile ? startSecondsOf(startFile, nowSeconds) : nowSeconds;
   const elapsedSeconds = Math.max(0, nowSeconds - startSeconds);
   lib.writeOut(`now ${lib.localIso(now)} | elapsed ${lib.formatDuration(elapsedSeconds)}\n`);
   // the global rules explain this line: ask-first items count as approved while it shows

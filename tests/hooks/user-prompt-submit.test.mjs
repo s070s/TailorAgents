@@ -52,6 +52,48 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.match(runPrompt('long'), /\| elapsed 100:01:(?:0[1-9]|[1-5]\d)$/m);
   });
 
+  // The prompt or session-start hook with a preload that changes what fs does.
+  function runWithPreload(hook, preload, sessionId) {
+    const file = path.join(HOOK_TEMP, 'preload.cjs');
+    fs.writeFileSync(file, `const fs = require('fs');\n${preload}\n`);
+    const input = JSON.stringify({ session_id: sessionId, permission_mode: 'default', source: 'startup', cwd: HOOK_TEMP });
+    const script = path.join(target.treeDir, 'hooks', 'cc', hook);
+    const result = spawnSync(process.execPath, ['--require', file, script], { input, encoding: 'utf8', env: hookEnvironment(HOOK_TEMP, { [target.configDirEnv]: target.treeDir }), timeout: RUN_TIMEOUT_MS });
+    assert.equal(result.status, 0, result.stderr);
+    return result.stdout;
+  }
+
+  test('a start file that holds no time is written anew; one that cannot be read is left', () => {
+    writeStart('damaged', '');
+    runPrompt('damaged');
+    const stored = Number(fs.readFileSync(startFile('damaged'), 'utf8'));
+    assert.ok(Math.abs(stored - nowSeconds()) < 30, `epoch seconds, got ${stored}`);
+    writeStart('damaged', String(stored - 100));
+    assert.ok(elapsedSeconds(runPrompt('damaged')) >= 100);
+    const locked = `const real = fs.readFileSync; fs.readFileSync = (path, ...rest) => { if (String(path).endsWith('.start')) throw Object.assign(new Error('busy'), { code: 'EBUSY' }); return real(path, ...rest); };`;
+    assert.match(runWithPreload('user-prompt-submit.js', locked, 'damaged'), LINE_PATTERN);
+    assert.equal(fs.readFileSync(startFile('damaged'), 'utf8'), String(stored - 100));
+  });
+
+  test('a start file that cannot be written loses neither the prompt line nor the session-start lines', () => {
+    const full = `const real = fs.writeFileSync; fs.writeFileSync = (path, ...rest) => { if (String(path).includes('.start')) throw Object.assign(new Error('full'), { code: 'ENOSPC' }); return real(path, ...rest); };`;
+    assert.match(runWithPreload('user-prompt-submit.js', full, 'full-disk'), LINE_PATTERN);
+    assert.match(runWithPreload('session-start.js', full, 'full-disk-start'), /^now \d{4}-/);
+    assert.match(fs.readFileSync(path.join(HOOK_TEMP, target.tempName, 'hooks.log'), 'utf8'), /session-start: could not write .*ENOSPC/);
+  });
+
+  test('a queue of busy-process reports that cannot be deleted or read loses no report', () => {
+    const queue = path.join(HOOK_TEMP, target.tempName, 'busy-orphans.json');
+    const seen = path.join(HOOK_TEMP, target.tempName, 'busy-orphans.seen');
+    fs.writeFileSync(queue, JSON.stringify(['77 game.exe 90 % of a core']));
+    const undeletable = `const real = fs.rmSync; fs.rmSync = (path, ...rest) => { if (String(path).includes('busy-orphans.json.')) throw Object.assign(new Error('locked'), { code: 'EBUSY' }); return real(path, ...rest); };`;
+    assert.match(runWithPreload('user-prompt-submit.js', undeletable, 'undeletable'), /77 game\.exe/);
+    fs.writeFileSync(queue, '[broken');
+    fs.writeFileSync(seen, '77:1');
+    runPrompt('broken-queue');
+    assert.ok(!fs.existsSync(seen), 'the processes are reported again');
+  });
+
   test('a corrupt start file counts from now instead of failing', () => {
     writeStart('corrupt', 'not a time');
     assert.ok(elapsedSeconds(runPrompt('corrupt')) < 30);
