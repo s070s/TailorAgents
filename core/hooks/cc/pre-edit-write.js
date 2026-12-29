@@ -17,8 +17,16 @@ const LOCKFILES = new Set(['package-lock.json', 'npm-shrinkwrap.json', 'pnpm-loc
 // coverage and obj are git-ignored where a project generates them (isGitIgnored below), and are real source folders elsewhere
 const GENERATED_SEGMENTS = new Set(['node_modules', '.next']);
 const GENERATED_NAME = /\.g\.cs$|\.Designer\.cs$|\.generated\.|\.min\.(js|css)$/i;
-// only on a comment line: a doc that mentions generated output in prose is no generated file
-const GENERATED_MARKER = /^\s*(\/\/|#|\/\*|\*|<!--|--|;|'|"""|''')[^\n]*(auto-generated|@generated|do not edit)/im;
+// only on a comment line: a doc that mentions generated output in prose is no generated file. The phrase must speak of
+// this file: "do not edit the/any/files ..." or "this <other thing>" and "auto-generated header/comment/marker" speak of others.
+const MARKER_PHRASE = String.raw`(auto-generated(?![ \t]+(header|comment|marker)s?\b)|@generated|do not edit`
+  + String.raw`(?![ \t]+(the|any|files|these)\b)(?![ \t]+this[ \t]+(?!(file|directly|manually)\b|by hand\W*$)\S))`;
+const GENERATED_MARKER = new RegExp(String.raw`^\s*(\/\/|#|\/\*|\*|<!--|--|;|'|"""|''')[^\n]*${MARKER_PHRASE}`, 'im');
+// in Markdown # and * are headings and list items: only an HTML comment is a comment there
+const MARKDOWN_MARKER = new RegExp(String.raw`^\s*<!--[^\n]*${MARKER_PHRASE}`, 'im');
+const MARKDOWN_EXTENSIONS = new Set(['.md', '.mdx', '.markdown']);
+// how much of the marker line a refusal quotes
+const MARKER_QUOTE_CHARS = 80;
 // the marker is looked for in the first lines, read in chunks of this size up to the maximum
 const MARKER_CHUNK_BYTES = 64 * 1024;
 const MARKER_READ_MAX_BYTES = 1024 * 1024;
@@ -53,8 +61,10 @@ const inComment = (marker, starts = String.raw`\/\/|\/\*|#`) => new RegExp(`${ma
 const SILENCING_PATTERNS = [
   inComment('@ts-ignore'),
   inComment('@ts-nocheck'),
-  inComment('eslint-disable'),
-  /\b(it|test|describe|suite|context)\.only\(/,
+  inComment('eslint-disable', String.raw`\/\/|\/\*|#|<!--`),
+  // with modifiers before and after (it.concurrent.only, it.only.each`table`)
+  /\b(it|test|describe|suite|context)(\.\w+)*\.only(\.\w+)*\s*[(`]/,
+  /\b(it|test|describe|suite|context)(\.\w+)*\.skip\.each\s*[(`]/,
   /\b(it|test|describe|suite|context)\.skip\(\s*(\)|['"`]|true\b|[\w$.]+\s*,\s*[\w$(])/,
   /\bx(it|describe|test)\(/,
   // a focused test by its short name, with a title: model.fit(x, y) and def fit(self) are none
@@ -67,6 +77,9 @@ const SILENCING_PATTERNS = [
   /#\s*noqa\b/,
   /#\s*type:\s*ignore\b/,
   /#\s*pylint:\s*disable\b/,
+  /#\s*(ruff|flake8):\s*noqa\b/,
+  /#\s*mypy:\s*ignore-errors\b/,
+  /#\s*pyright:\s*ignore\b/,
   /\bpytest\.mark\.skip(if)?\b/,
   /@unittest\.skip(If|Unless)?\b/,
   // skips a whole module; inside an if it is the usual conditional skip, which stays allowed
@@ -77,13 +90,20 @@ const SILENCING_PATTERNS = [
   /\[Ignore\b/,
   // Rust: attributes only (#[...] / #![...])
   /#\[ignore\b/,
-  /#!?\[allow\(/,
-  // Go: nolint comments and unconditional t.Skip
+  /#!?\[(allow|expect)\(/,
+  // Go: nolint comments
   /\/\/\s*nolint\b/,
-  /\bt\.Skip(Now|f)?\(/,
   // Java/Kotlin: annotations at a word start, so e-mail-like text and plain words do not trip
   /(?:^|\s)@(Disabled|Ignore|SuppressWarnings)\b/m,
 ];
+// silencers whose text is ordinary code in other languages (a lambda named t, a list of names in brackets) count only
+// in files of these types
+const LANGUAGE_PATTERNS = {
+  // Go's unconditional skips
+  '.go': [/\bt\.Skip(Now|f)?\(/],
+  // C#: the ignore attribute after another one in the same brackets
+  '.cs': [/\bIgnore\b(?<=\[[^\]\n]*,\s*Ignore)/],
+};
 const MARKER_LINES = 5;
 
 // The pattern's own flags stay (m lets ^ match at every line start), plus g to count every match.
@@ -92,8 +112,9 @@ function countMatches(pattern, text) {
   return (text.match(new RegExp(pattern.source, flags)) || []).length;
 }
 
-function addsSilencing(before, after) {
-  return SILENCING_PATTERNS.some(pattern => countMatches(pattern, after) > countMatches(pattern, before));
+function addsSilencing(before, after, extension) {
+  return [...SILENCING_PATTERNS, ...(LANGUAGE_PATTERNS[extension] || [])]
+    .some(pattern => countMatches(pattern, after) > countMatches(pattern, before));
 }
 
 function readCurrentContent(filePath) {
@@ -117,17 +138,23 @@ function findCell(cells, cellId) {
   return byIndex && !byIndex.id ? byIndex : null;
 }
 
-// The current source of a notebook cell; '' when the notebook, the cell or its source cannot be read.
-function readCellSource(notebookPath, cellId) {
+// A notebook cell as stored; null when the notebook or the cell cannot be read.
+function readCell(notebookPath, cellId) {
   try {
     const notebook = JSON.parse(readCurrentContent(notebookPath));
-    const cell = findCell(Array.isArray(notebook.cells) ? notebook.cells : [], cellId);
-    const source = cell ? cell.source : '';
-    return Array.isArray(source) ? source.join('') : String(source || '');
+    return findCell(Array.isArray(notebook.cells) ? notebook.cells : [], cellId);
   } catch {
-    return '';
+    return null;
   }
 }
+
+const cellSource = cell => {
+  const source = cell ? cell.source : '';
+  return Array.isArray(source) ? source.join('') : String(source || '');
+};
+
+// Markdown and raw cells are prose, not code: the type the call gives, else the stored cell's.
+const PROSE_CELL_TYPES = new Set(['markdown', 'raw']);
 
 // [old, new] text pairs of this tool call: only silencing code that is added counts, an Edit may keep existing one.
 // NotebookEdit replaces (or inserts) one cell: its new_source against that cell's current source.
@@ -139,8 +166,9 @@ function changedTexts(toolInput, filePath) {
     .map(edit => [asText(edit.old_string), asText(edit.new_string)]);
   if (typeof toolInput.content === 'string') pairs.push([readCurrentContent(filePath), toolInput.content]);
   if (typeof toolInput.new_source === 'string') {
-    const before = toolInput.edit_mode === 'insert' ? '' : readCellSource(filePath, toolInput.cell_id);
-    pairs.push([before, toolInput.new_source]);
+    const cell = toolInput.edit_mode === 'insert' ? null : readCell(filePath, toolInput.cell_id);
+    const cellType = toolInput.cell_type || (cell && cell.cell_type);
+    if (!PROSE_CELL_TYPES.has(cellType)) pairs.push([cellSource(cell), toolInput.new_source]);
   }
   // an edit that finishes a silencer whose start is already in the file (// @ts-fo -> ignore) shows only against the whole text
   if (typeof toolInput.content !== 'string' && typeof toolInput.new_source !== 'string' && isWholeFileCheckable(filePath)) {
@@ -439,17 +467,34 @@ function readHead(filePath) {
   }
 }
 
-function hasGeneratedMarker(filePath) {
-  return GENERATED_MARKER.test(readHead(filePath));
+// The line of the file's head that marks it as generated, or null.
+function generatedMarkerLine(filePath) {
+  const marker = MARKDOWN_EXTENSIONS.has(path.extname(filePath).toLowerCase()) ? MARKDOWN_MARKER : GENERATED_MARKER;
+  const match = marker.exec(readHead(filePath));
+  if (!match) return null;
+  return match.input.slice(match.index).trimStart().split(/\r?\n/)[0].slice(0, MARKER_QUOTE_CHARS);
 }
 
-// Why the file counts as not hand-written: 'generated' (folder, name or marker), 'ignored' (git-ignored only), else null.
-function generatedKind(filePath, name, notes) {
+const REGENERATE = 'regenerate instead';
+
+// Refuses a file that is not hand-written: by its folder, name or marker, or because git ignores it.
+function checkHandWritten(filePath, name, notes) {
   const segments = lib.normalizeSlashes(filePath).split('/');
-  if (segments.some(segment => GENERATED_SEGMENTS.has(segment.toLowerCase()))) return 'generated';
-  if (GENERATED_NAME.test(name)) return 'generated';
-  if (!isIgnoredButEditable(filePath, name) && isGitIgnored(filePath, notes)) return 'ignored';
-  return hasGeneratedMarker(filePath) ? 'generated' : null;
+  const isInGeneratedFolder = segments.some(segment => GENERATED_SEGMENTS.has(segment.toLowerCase()));
+  if (isInGeneratedFolder || GENERATED_NAME.test(name)) stop('generated file', REGENERATE);
+  if (!isIgnoredButEditable(filePath, name) && isGitIgnored(filePath, notes)) {
+    stop('git-ignored file', 'edit the source it is built from; for a hand-written ignored file, ask me');
+  }
+  const markerLine = generatedMarkerLine(filePath);
+  if (markerLine) stop('generated file', `${REGENERATE} (its marker line: "${markerLine}")`);
+}
+
+function isFile(filePath) {
+  try {
+    return fs.statSync(filePath).isFile();
+  } catch {
+    return false;
+  }
 }
 
 // How the file system opens the path as written: only ~ is expanded; . and .. and a relative path are resolved
@@ -504,8 +549,10 @@ function checkEdit(input, notes) {
   const literal = literalPath(givenPath, lib.field(input, 'cwd'));
   const readings = path.resolve(filePath).toLowerCase() === literal.toLowerCase() ? [filePath] : [filePath, literal];
   for (const reading of readings) checkPlacement(reading, givenPath, toolInput, lib.field(input, 'patched'));
+  // a name such as $USER.tsx is a file of that name where one exists, whatever the variable holds
+  const contentReadings = readings.length > 1 && isFile(literal) ? readings.filter(isFile) : [filePath];
   // an allowance (the plan file, scratch folders) needs every reading inside it; a path without .. lies in one place
-  const targets = (PARENT_SEGMENT.test(givenPath) ? readings : [filePath]).map(canonical);
+  const targets = (PARENT_SEGMENT.test(givenPath) ? readings : contentReadings).map(canonical);
   const configPrefixes = prefixesOf([lib.configDir()]);
   const tempPrefixes = ownTempPrefixes();
   const mode = lib.field(input, 'permission_mode');
@@ -516,17 +563,20 @@ function checkEdit(input, notes) {
   // the config dir is writable, this client's own logins in it are not
   if (targets.some(isOwnCredentialStore)) stop('secret file', lib.secrets.secretHint(filePath));
   if (isInside([...configPrefixes, ...tempPrefixes.map(prefix => `${prefix}new/`)])) return;
+  for (const reading of contentReadings) checkContent(reading, toolInput, notes);
+}
 
+// The checks of the file itself: its name, whether it is hand-written and what the edit adds to it.
+function checkContent(filePath, toolInput, notes) {
   const name = path.basename(lib.normalizeSlashes(filePath));
   if (LOCKFILES.has(name.toLowerCase())) stop('lockfiles are generated', 'regenerate with the package manager');
   // the whole path: an 8.3 short name (ENV~1) is resolved and a trailing \ or \. dropped
   if (lib.secrets.isSecretPath(filePath)) stop('secret file', lib.secrets.secretHint(filePath));
-  const kind = generatedKind(filePath, name, notes);
-  if (kind === 'generated') stop('generated file', 'regenerate instead');
-  if (kind === 'ignored') stop('git-ignored file', 'edit the source it is built from; for a hand-written ignored file, ask me');
+  checkHandWritten(filePath, name, notes);
 
-  if (!CODE_EXTENSIONS.has(path.extname(name).toLowerCase())) return;
-  if (changedTexts(toolInput, filePath).some(([before, after]) => addsSilencing(before, after))) {
+  const extension = path.extname(name).toLowerCase();
+  if (!CODE_EXTENSIONS.has(extension)) return;
+  if (changedTexts(toolInput, filePath).some(([before, after]) => addsSilencing(before, after, extension))) {
     stop('code silences a check or focuses/skips tests', 'fix the root cause or ask');
   }
 }
