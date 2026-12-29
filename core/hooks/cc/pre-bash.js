@@ -379,10 +379,13 @@ const COMPUTED_OPTION_EXEMPT_ENTRIES = new Set(['git-output']);
 // Entries that ask only when the program and the words they name are written out. Their options, words and patterns are
 // common (docker build -t "$image" ., psql "$url" -c "select 1", "$ADB" uninstall com.x): a computed program or argument
 // beside them says nothing about a push, a deploy or a delete.
-const SPELLED_ONLY_ENTRIES = new Set(['worktree-script-remove-force', 'vercel-production', 'docker-build-push', 'docker-buildx-push',
-  'docker-volume-remove', 'docker-system-prune', 'docker-compose-down-volumes', 'docker-compose-tool-down-volumes', 'system-uninstaller',
-  'vssadmin-delete', 'wsl-shutdown', 'net-stop', 'prisma-push-data-loss', 'django-flush', 'artisan-migrate-fresh', 'rails-db-drop',
-  'sql-drop', 'redis-flush', 'terraform-destroy', 'kubectl-delete', 'helm-uninstall', 'aws-s3-sync-delete', 'az-group-delete']);
+const SPELLED_ONLY_ENTRIES = new Set(['worktree-script-remove-force', 'vercel-production', 'deploy-cli-package', 'wrangler-deploy',
+  'wrangler-pages-deploy', 'wrangler-versions-deploy', 'docker-image-push', 'docker-build-push', 'docker-buildx-push',
+  'docker-volume-remove', 'docker-system-prune', 'docker-compose-down-volumes', 'docker-compose-tool-push',
+  'docker-compose-tool-down-volumes', 'system-uninstaller', 'vssadmin-delete', 'wsl-shutdown', 'net-stop', 'prisma-migrate-reset',
+  'prisma-push-data-loss', 'supabase-db-reset', 'django-flush', 'artisan-migrate-fresh', 'rails-db-drop', 'dotnet-ef-drop',
+  'sql-drop', 'redis-flush', 'terraform-destroy', 'kubectl-delete', 'helm-uninstall', 'aws-s3-remove', 'aws-s3-sync-delete',
+  'az-group-delete']);
 // An argPattern that names one file, (^|[\\/])land\.mjs$, as its source; group 1: the name with its dots escaped.
 const FILE_NAME_PATTERN = /^\(\^\|\[\\\\\/\]\)((?:[\w-]|\\\.)+)\$$/;
 // Flags of commands with an option ask entry (rg --pre, fd --exec, git rm -f) whose next word is their value, never
@@ -5401,7 +5404,8 @@ function hasDeleteStyleArguments(args) {
 function computedPolicyWordReason(name, args, after, dialect = 'posix') {
   const askEntries = askEntriesByCommand();
   const wordEntries = askEntries === null ? []
-    : (askEntries.get(name) || askEntries.get(policyCommandName(name)) || []).filter(entry => entry.words);
+    : (askEntries.get(name) || askEntries.get(policyCommandName(name)) || [])
+      .filter(entry => entry.words && !SPELLED_ONLY_ENTRIES.has(entry.id));
   if (wordEntries.length === 0) return null;
   const neededWords = Math.max(...wordEntries.map(entry => entry.words.length));
   const words = policyWords(name, args).words.slice(0, neededWords);

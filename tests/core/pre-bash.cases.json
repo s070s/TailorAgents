@@ -1062,7 +1062,7 @@
   { "tool": "Bash", "command": "/usr/bin/time -f %e git stash", "expect": 2, "reason": "never stash changes" },
   { "tool": "Bash", "command": "/usr/bin/xargs rm < x", "expect": "ask", "reason": "rm needs your confirmation" },
   { "tool": "Bash", "command": "/usr/bin/env node a.js", "expect": 0 },
-  { "tool": "Bash", "command": "wsl.exe --shutdown", "expect": 0 },
+  { "tool": "Bash", "command": "wsl.exe --shutdown", "expect": "ask" },
   { "tool": "Bash", "command": "git checkout-index -a -f", "expect": 2, "reason": "never discard changes you did not make" },
   { "tool": "Bash", "command": "git read-tree -u --reset HEAD", "expect": 2, "reason": "never discard changes you did not make" },
   { "tool": "Bash", "command": "git read-tree HEAD", "expect": 0 },
@@ -4540,5 +4540,10 @@
   { "tool": "Bash", "command": "redis-cli GET \"$key\"", "expect": 0 },
   { "tool": "Bash", "command": "az group list", "expect": 0 },
   { "tool": "Bash", "command": "rg \"terraform destroy\" docs", "expect": 0 },
-  { "tool": "Bash", "command": "echo \"DROP TABLE x\"", "expect": 0 }
+  { "tool": "Bash", "command": "echo \"DROP TABLE x\"", "expect": 0 },
+  { "tool": "Bash", "command": "docker compose $FILES ps", "expect": 0 },
+  { "tool": "Bash", "command": "wsl.exe --list --verbose", "expect": 0 },
+  { "tool": "Bash", "command": "aws \"$service\" ls", "expect": 0 },
+  { "tool": "Bash", "command": "kubectl \"$verb\" pods", "expect": 0 },
+  { "tool": "Bash", "command": "for n in a b; do kubectl get \"$n\"; done", "expect": 0 }
 ]
