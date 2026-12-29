@@ -50,6 +50,7 @@
 // hooks.json runs post-tool only for the edit tools (its matcher); pre-tool runs for every tool, so a tool this file
 // does not know is still checked.
 import { spawn } from 'node:child_process';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import { createRequire } from 'node:module';
@@ -125,6 +126,8 @@ export const ASK_HINT = 'Codex asks before an ask-first command only when it run
 // A plain command no prompt rule starts like (rsync --delete, robocopy /MIR, node land.mjs): its plain form is refused
 // again, so the hint sends the agent to the user at once.
 export const NO_RULE_HINT = `no Codex prompt rule (${RULES_FILE_NAME}) covers this command in any spelling, so it was not run. Use: ask the user in chat and let them run it`;
+const RULES_MISSING_HINT = `${RULES_FILE_NAME} is missing or unreadable, so Codex would ask about no command, and it `
+  + 'was not run. Use: tell the user (install.ps1 -Clients codex writes the file again)';
 const SHELL_TOOLS = new Set(['bash', 'shell', 'shell_command', 'local_shell', 'exec_command', 'unified_exec', 'container.exec', 'powershell',
   'pwsh', 'write_stdin']);
 // write_stdin types its chars into a running tty session: only plain text and line breaks can be checked as a command
@@ -138,10 +141,11 @@ export const EDIT_TOOLS = new Set(['apply_patch', 'edit', 'write']);
 const CODE_TOOLS = new Set(['js_repl']);
 // Codex's own tools that take plan or agent text and touch no file; every other tool (read_file, view_image, MCP
 // tools, a tool Codex adds later) goes to pre-read.js
-const PASS_TOOLS = new Set(['update_plan', 'spawn_agent', 'send_input', 'followup_task', 'send_message', 'interrupt_agent',
-  'list_agents', 'wait', 'wait_agent', 'close_agent', 'resume_agent', 'request_user_input', 'web_search', 'js_repl_reset']);
-// newer models name the agent tools with this in front, with or without a separator
-const AGENT_TOOL_PREFIX = /^collaboration(?:__|[._:/-])?/;
+const AGENT_TOOLS = new Set(['spawn_agent', 'send_input', 'send_message', 'followup_task', 'list_agents', 'interrupt_agent',
+  'wait_agent', 'close_agent', 'resume_agent']);
+const PASS_TOOLS = new Set([...AGENT_TOOLS, 'update_plan', 'wait', 'request_user_input', 'web_search', 'js_repl_reset']);
+// Codex names its agent tools with a namespace in front (collaboration, multi_agent_v1), with or without a separator
+const AGENT_TOOL_PREFIX = /^(?:collaboration|multi_agent_v1)(?:__|[._:/-])?/;
 // the shells whose scripts pre-bash reads: client.json's shellDialect is powershell
 const POWERSHELL_NAMES = new Set(['pwsh', 'powershell']);
 // a turn without its prompt: stop.js only needs the closing text of the last answer
@@ -160,6 +164,9 @@ function log(message) {
 function describeError(error) {
   return error && error.stack ? error.stack.split('\n').slice(0, 2).join(' | ') : String(error);
 }
+
+// session-start.js counts the lines marked "error:" and names them at the next start
+const logFailure = message => log(`error: ${message}`);
 
 const isText = value => typeof value === 'string' && value !== '';
 const firstText = (...values) => values.find(isText);
@@ -189,7 +196,7 @@ export function toolKind(toolName) {
   if (SHELL_TOOLS.has(name)) return 'shell';
   if (EDIT_TOOLS.has(name)) return 'edit';
   if (CODE_TOOLS.has(name)) return 'code';
-  if (PASS_TOOLS.has(name.replace(AGENT_TOOL_PREFIX, ''))) return 'pass';
+  if (PASS_TOOLS.has(name) || AGENT_TOOLS.has(name.replace(AGENT_TOOL_PREFIX, ''))) return 'pass';
   return 'read';
 }
 
@@ -252,6 +259,42 @@ export function shellTextOf(toolName, toolInput) {
   return UNCHECKABLE_INPUT.test(chars) ? null : chars.replace(/\r\n?/g, '\n');
 }
 
+// a line end after which PowerShell reads on: a backtick, a pipe, && or a comma, or an opening bracket
+const UNFINISHED_END = /(?:`|\||&&|,|[([{])\s*$/;
+const HERE_STRING_OPENER = /^@(['"])[ \t]*\n/;
+
+// True when PowerShell would still wait for more input after these lines, so the next call's text would be joined to
+// them unchecked: an open quote, here-string or block comment, or an end that continues the line.
+export function leavesInputUnfinished(text) {
+  let quote = '';
+  let code = '';
+  for (let index = 0; index < text.length; index += 1) {
+    const char = text[index];
+    const hereString = quote === '' && char === '@' ? HERE_STRING_OPENER.exec(text.slice(index)) : null;
+    if (hereString) {
+      // one literal block up to the line that starts with '@ or "@: quotes inside it open nothing
+      const closing = text.indexOf(`\n${hereString[1]}@`, index + 2);
+      if (closing === -1) return true;
+      index = closing + 2;
+      code += '""';
+    } else if (quote === '' && text.startsWith('<#', index)) {
+      const closing = text.indexOf('#>', index + 2);
+      if (closing === -1) return true;
+      index = closing + 1;
+    } else if (quote === '' && char === '#' && /^$|[\s;&|(){}]/.test(text.charAt(index - 1))) {
+      while (index + 1 < text.length && text[index + 1] !== '\n') index += 1;
+    } else if (quote !== "'" && char === '`') {
+      code += text.slice(index, index + 2);
+      index += 1;
+    } else {
+      if (quote === '' && (char === "'" || char === '"')) quote = char;
+      else if (quote === char) quote = '';
+      code += char;
+    }
+  }
+  return quote !== '' || UNFINISHED_END.test(code);
+}
+
 const isListCommand = toolInput => Boolean(toolInput) && typeof toolInput === 'object' && Array.isArray(toolInput.command ?? toolInput.cmd);
 
 // The deadline of the event's guards (Date.now() milliseconds); handleEvent sets it for pre-tool, permission-request and post-tool.
@@ -265,12 +308,39 @@ function childEnvironment() {
 // Runs one guard script within the event's deadline (hooks/cc/guard-runner.js).
 export function runGuard(scriptName, args, payload, cwd) {
   const configDirEnv = (client && client.configDirEnv) || OWN_CONFIG_DIR_ENV;
-  return runner.guardRunner({ configDir: CONFIG_DIR, configDirEnv, budgets: client && client.hookBudgetsMs, timeLeftMs, log })(scriptName, args, payload, cwd);
+  const run = runner.guardRunner({ configDir: CONFIG_DIR, configDirEnv, budgets: client && client.hookBudgetsMs, timeLeftMs, log: logFailure });
+  const result = run(scriptName, args, payload, cwd);
+  if (isFailed(result)) logFailure(`${scriptName}: did not answer (exit ${result.status}): ${failureDetail(result)}`);
+  return result;
+}
+
+// True for a guard that neither allowed (0) nor refused (2): missing, crashed, killed or out of time.
+const isFailed = result => result.status !== 0 && result.status !== EXIT_BLOCK;
+
+// The first line that says what happened (node prints the failing source line first, then the error).
+function failureDetail(result) {
+  const lines = String(result.stderr || '').split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+  return lines.find(line => /^[A-Za-z]*Error\b/.test(line)) || lines[0] || result.error || 'no output';
 }
 
 // A guard's answer as { kind: 'allow' | 'deny' | 'ask', reason }: exit 2 with its stderr or a deny decision refuses, and
 // so does a guard that did not answer (any status other than 0 and 2: missing, crashed, killed, out of time).
+// True when a guard exited 0 and printed something that is no JSON: its decision is unknown.
+function isUnreadable(result) {
+  if (result.status !== 0 || result.stdout.trim() === '') return false;
+  try {
+    JSON.parse(result.stdout);
+    return false;
+  } catch {
+    return true;
+  }
+}
+
 export function verdictOf(result, scriptName = 'guard') {
+  if (isUnreadable(result)) {
+    const name = scriptName.replace(/\.js$/, '');
+    return { kind: 'deny', reason: `hook ${name}: did not answer (its output cannot be read), so the call was not run. ${REINSTALL_HINT}` };
+  }
   const answer = runner.guardAnswer(result);
   if (answer.kind !== 'failed') return { kind: answer.kind, reason: answer.reason || '' };
   const why = answer.detail || `exit ${result.status}`;
@@ -282,6 +352,8 @@ const deny = reason => ({ hookSpecificOutput: { hookEventName: 'PreToolUse', per
 
 // An ask of pre-bash: nothing when Codex's own prompt rules cover the script (Codex then asks), else a refusal.
 export function askAnswer(command, reason, prefixes) {
+  // null: the rules file cannot be read, so the plain form would be refused again
+  if (prefixes === null) return deny(`hook pre-bash: ${reason}. ${RULES_MISSING_HINT}.`);
   if (asks.isCovered(command, prefixes)) return null;
   const spelling = asks.caseOnlyMatch(command, prefixes);
   const caseHint = spelling ? ` (Codex compares the exact letters: write \`${spelling}\`)` : '';
@@ -302,6 +374,9 @@ const TTY_SHELL_REFUSAL = 'hook codex-adapter: a tty call takes later input (wri
   + 'so it was not run. Use: run the command without tty, each command as its own call';
 const PARTIAL_LINE_REFUSAL = 'hook codex-adapter: this input does not end with a line break, so the line it starts could not be '
   + 'checked whole, and it was not sent. Use: send whole lines, each ending with a line break';
+const UNFINISHED_INPUT_REFUSAL = 'hook codex-adapter: PowerShell would read on after this input (an open quote or here-string, or a '
+  + 'line that ends with a backtick, pipe or bracket), so the next input would be joined to it unchecked, and it was not sent. '
+  + 'Use: send each command whole in one call';
 const UNCHECKABLE_INPUT_REFUSAL = 'hook codex-adapter: this input holds a control key (Ctrl-C, Tab, Escape ...), so the text the '
   + 'shell would run is unknown and it was not sent. Use: plain text and line breaks only';
 const UNREADABLE_SHELL = 'the Codex guard adapter found no command text in this shell call (tool_input.command or cmd), '
@@ -315,13 +390,14 @@ const CODE_TOOL_REFUSAL = 'hook codex-adapter: this tool runs code that no guard
 const OTHER_SHELL_REFUSAL = 'hook codex-adapter: this call names a shell other than PowerShell, and the guards read every '
   + 'command as PowerShell, so it was not run. Use: leave out the shell field (Codex then runs PowerShell)';
 const SHELL_PATCH_NOT_INLINE = 'hook codex-adapter: this command runs apply_patch with a patch that is not written out in the '
-  + 'command, so the files it changes cannot be checked, and it was not run. Use: the apply_patch tool, or the whole patch '
-  + 'text ("*** Begin Patch" ... "*** End Patch") inline after apply_patch; where apply_patch is only a search word, write '
+  + 'command, so the files it changes cannot be checked, and it was not run. Use: the apply_patch tool; the whole patch text '
+  + '("*** Begin Patch" ... "*** End Patch") inline after apply_patch is checked too, but a shell patch gets no lint or '
+  + 'format check; where apply_patch is only a search word, write '
   + 'it as apply.patch, and where it is only text in a message, pass the message from a file (git commit -F <file>)';
 const EXPANDING_PATCH_REFUSAL = 'hook codex-adapter: this apply_patch text is in an expanding string (@"..."@, "..." or a '
   + 'heredoc with an unquoted delimiter) and holds $ or a backtick, which the shell replaces before apply_patch reads it, '
-  + "so the files it changes cannot be checked, and it was not run. Use: @'...'@ (single-quoted here-string) or the "
-  + 'apply_patch tool';
+  + 'so the files it changes cannot be checked, and it was not run. Use: the apply_patch tool; a literal @\'...\'@ '
+  + '(single-quoted here-string) is checked too, but a shell patch gets no lint or format check';
 const MOVED_PATCH_REFUSAL = 'hook codex-adapter: this command may change the folder before apply_patch and the patch names a file '
   + 'by a relative path, so the files it changes cannot be checked, and it was not run. Use: the apply_patch tool, or absolute '
   + 'paths in the patch';
@@ -467,9 +543,10 @@ function patchDeletion(patchText, directory) {
   const commands = asks.scriptCommands(command);
   const isOneWord = commands !== null && commands.length === 1 && commands[0].length === 2;
   // one Remove-Item form names one file, so several deleted files go through the chat
-  const use = isOneWord && targets.length === 1 && asks.isCovered(command, asks.installedPrefixes(CONFIG_DIR))
-    ? `run \`${command}\` as a plain command so Codex asks the user`
-    : 'ask the user in chat to delete it (no plain Remove-Item form of this path reaches Codex\'s prompt)';
+  const prefixes = asks.installedPrefixes(CONFIG_DIR);
+  let use = 'ask the user in chat to delete it (no plain Remove-Item form of this path reaches Codex\'s prompt)';
+  if (prefixes === null) use = `ask the user in chat to delete it (${RULES_FILE_NAME} is missing: install.ps1 -Clients codex writes it again)`;
+  else if (isOneWord && targets.length === 1 && asks.isCovered(command, prefixes)) use = `run \`${command}\` as a plain command so Codex asks the user`;
   return deny(`hook pre-edit-write: deleting ${target} needs the user's confirmation, and Codex cannot ask about a patch, so `
     + `it was not run. Use: ${use}`);
 }
@@ -497,7 +574,7 @@ function keepSessionFolder(payload) {
     paths.ensureTempDir();
     fs.writeFileSync(file, payload.cwd);
   } catch (error) {
-    log(`session folder: ${describeError(error)}`);
+    logFailure(`session folder: ${describeError(error)}`);
   }
 }
 
@@ -545,16 +622,23 @@ function checkShellPatch(command, base, directory) {
 // Every check of a shell call up to pre-bash.js, shared by the PreToolUse and PermissionRequest hooks. Either
 // { early: true, answer } (a refusal, or null for an empty call: nothing more to check) or { early: false, verdict, ... }
 // with pre-bash's verdict.
-function checkShell(payload, guardBase) {
+function checkShell(payload, guardBase, { reuseAllowed = false } = {}) {
   const command = shellTextOf(payload.tool_name, payload.tool_input);
   const isStdin = String(payload.tool_name).toLowerCase() === STDIN_TOOL;
   const finish = answer => ({ early: true, answer });
   if (command === null) return finish(deny(isStdin && typeof stdinTextOf(payload.tool_input) !== 'string' ? UNREADABLE_STDIN : UNCHECKABLE_INPUT_REFUSAL));
   if (!isStdin && payload.tool_input && payload.tool_input.tty === true) return finish(deny(TTY_SHELL_REFUSAL));
   if (!isStdin && !runsPowerShell(payload.tool_input)) return finish(deny(OTHER_SHELL_REFUSAL));
-  if (command.trim() === '') return finish(hasInput(payload.tool_input) && !isStdin ? deny(UNREADABLE_SHELL) : null);
+  // no input at all: the field may have another name now, so what runs is unknown
+  const isMissing = payload.tool_input === undefined || payload.tool_input === null;
+  if (command.trim() === '') return finish(isMissing || (hasInput(payload.tool_input) && !isStdin) ? deny(UNREADABLE_SHELL) : null);
   if (isStdin && !command.endsWith('\n')) return finish(deny(PARTIAL_LINE_REFUSAL));
+  if (isStdin && leavesInputUnfinished(command)) return finish(deny(UNFINISHED_INPUT_REFUSAL));
   const directory = shellDirectory(payload.tool_input, payload.cwd);
+  const fingerprint = shellCallFingerprint(isStdin, command, directory, payload);
+  if (reuseAllowed && wasAllowedByPreTool(payload.session_id, fingerprint)) {
+    return { early: false, verdict: { kind: 'allow' }, runsPatch: false, remembered: true };
+  }
   if (isChosenFolder(directory, payload)) {
     const refusal = checkWorkdir(directory, guardBase);
     if (refusal) return finish(refusal);
@@ -568,7 +652,47 @@ function checkShell(payload, guardBase) {
   const verdict = verdictOf(runGuard('pre-bash.js', [], shellPayload, directory), 'pre-bash.js');
   // an edit written through the shell is still an edit (the permission hook keeps plan mode read-only)
   const runsPatch = shellPatchCalls(command) > 0 || patch.patchTextOf(command) !== null;
-  return { early: false, verdict, command, isStdin, shellPayload, directory, runsPatch };
+  return { early: false, verdict, command, isStdin, shellPayload, directory, runsPatch, fingerprint };
+}
+
+// A shell call pre-bash allowed is remembered for a short time, so PermissionRequest, which Codex runs for the same call,
+// does not run every guard again. The fingerprint holds what the guards judge (the text, typed or run) and where.
+const ALLOWED_CALL_TTL_MS = 30000;
+const MAX_REMEMBERED_CALLS = 8;
+
+function shellCallFingerprint(isStdin, command, directory, payload) {
+  const judged = [isStdin ? 'stdin' : 'shell', command, directory, payload.session_id, payload.permission_mode];
+  return crypto.createHash('sha256').update(JSON.stringify(judged)).digest('hex');
+}
+
+function allowedCallsPath(sessionId) {
+  const safeId = String(sessionId).replace(/[^A-Za-z0-9_-]/g, '') || 'unknown';
+  return path.join(paths.TEMP_DIR, `codex-allowed-${safeId}.json`);
+}
+
+// The calls remembered for the session that are still fresh: [{ hash, at }]; none when unreadable.
+function freshAllowedCalls(sessionId) {
+  try {
+    const calls = JSON.parse(fs.readFileSync(allowedCallsPath(sessionId), 'utf8'));
+    return Array.isArray(calls) ? calls.filter(call => call && Date.now() - call.at <= ALLOWED_CALL_TTL_MS) : [];
+  } catch {
+    return [];
+  }
+}
+
+function rememberAllowedCall(sessionId, hash) {
+  if (!paths) return;
+  try {
+    paths.ensureTempDir();
+    const calls = [...freshAllowedCalls(sessionId), { hash, at: Date.now() }].slice(-MAX_REMEMBERED_CALLS);
+    fs.writeFileSync(allowedCallsPath(sessionId), JSON.stringify(calls));
+  } catch (error) {
+    logFailure(`pre-tool: could not remember the call: ${describeError(error)}`);
+  }
+}
+
+function wasAllowedByPreTool(sessionId, hash) {
+  return Boolean(paths) && timeLeftMs() > 0 && freshAllowedCalls(sessionId).some(call => call.hash === hash);
 }
 
 function preShell(payload, guardBase) {
@@ -576,6 +700,8 @@ function preShell(payload, guardBase) {
   if (checked.early) return checked.answer;
   const { verdict, command, isStdin, shellPayload, directory } = checked;
   if (verdict.kind === 'deny') return deny(verdict.reason);
+  // only a call the guards are silent about: an ask left to Codex's prompt must still show that prompt
+  if (verdict.kind === 'allow' && !checked.runsPatch) rememberAllowedCall(payload.session_id, checked.fingerprint);
   if (verdict.kind === 'ask') {
     // Codex matches no prompt rule for an argv list or for write_stdin text, so no rule covers them
     const prefixes = isStdin || isListCommand(payload.tool_input) ? [] : asks.installedPrefixes(CONFIG_DIR);
@@ -602,6 +728,16 @@ function preRead(payload, base) {
   return verdict.kind === 'allow' ? null : deny(verdict.reason);
 }
 
+// True for Codex's own file tools called with no input at all: the field may have another name now.
+function hasLostInput(payload) {
+  const name = payload.tool_name.trim().toLowerCase();
+  if (!FILE_TOOLS.has(name) && name !== 'view_image') return false;
+  return payload.tool_input === undefined || payload.tool_input === null;
+}
+
+const UNREADABLE_INPUT = 'the Codex guard adapter found no input in this call (tool_input), so it was not run: tell the user, '
+  + 'the Codex tool input may have changed';
+
 function preTool(payload) {
   const kind = toolKind(payload.tool_name);
   const base = { cwd: payload.cwd, session_id: payload.session_id, permission_mode: payload.permission_mode };
@@ -609,7 +745,7 @@ function preTool(payload) {
   if (kind === 'shell') return preShell(payload, base);
   if (kind === 'edit') return checkEdits(editPayloads(payload.tool_input, payload.cwd), base, payload.cwd, patch.patchTextOf(payload.tool_input));
   if (kind === 'code') return deny(CODE_TOOL_REFUSAL);
-  if (kind === 'read') return preRead(payload, base);
+  if (kind === 'read') return hasLostInput(payload) ? deny(UNREADABLE_INPUT) : preRead(payload, base);
   return null;
 }
 
@@ -638,8 +774,9 @@ function userDecisionTools() {
 
 function isApproved(payload, base, kind) {
   if (kind === 'shell') {
-    const checked = checkShell(payload, base);
+    const checked = checkShell(payload, base, { reuseAllowed: true });
     if (checked.early || checked.verdict.kind !== 'allow') return false;
+    if (checked.remembered) log(`permission-request: ${payload.tool_name} was checked by pre-tool`);
     return !checked.runsPatch || approvesEdits(payload);
   }
   // plan mode (and any mode not known to allow edits) stays read-only: no edit is approved there
@@ -647,7 +784,7 @@ function isApproved(payload, base, kind) {
     if (!approvesEdits(payload)) return false;
     return checkEdits(editPayloads(payload.tool_input, payload.cwd), base, payload.cwd, patch.patchTextOf(payload.tool_input)) === null;
   }
-  if (kind === 'read') return onlyReads(payload.tool_name) && preRead(payload, base) === null;
+  if (kind === 'read') return onlyReads(payload.tool_name) && !hasLostInput(payload) && preRead(payload, base) === null;
   // the user's own answer to a question always stays with the user
   return kind === 'pass' && !userDecisionTools().has(payload.tool_name.trim().toLowerCase());
 }
@@ -663,8 +800,8 @@ function permissionRequest(payload) {
 
 // The note for a file post-edit-write.js did not check (no time left, or it did not answer); '' when it answered.
 function uncheckedNote(result, filePath) {
-  if (result.status !== -1) return '';
-  return `hook post-edit-write: ${filePath} was not checked after the edit (${result.error || 'the check did not answer'}): check it yourself`;
+  if (!isFailed(result)) return '';
+  return `hook post-edit-write: ${filePath} was not checked after the edit (${failureDetail(result)}): check it yourself`;
 }
 
 function postTool(payload) {
@@ -687,21 +824,23 @@ function startDetached(scriptName, args) {
       // not the project folder, which Windows could then not delete
       cwd: os.homedir(),
     });
-    child.on('error', error => log(`${scriptName} ${args.join(' ')}: ${error.message}`));
+    child.on('error', error => logFailure(`${scriptName} ${args.join(' ')}: ${error.message}`));
     child.unref();
   } catch (error) {
-    log(`${scriptName} ${args.join(' ')}: ${describeError(error)}`);
+    logFailure(`${scriptName} ${args.join(' ')}: ${describeError(error)}`);
   }
 }
 
 // Plain text: Codex adds a SessionStart hook's stdout to the context.
 function sessionStart(payload) {
   keepSessionFolder(payload);
-  const startText = runGuard('session-start.js', [], { session_id: payload.session_id, cwd: payload.cwd, source: payload.source }, payload.cwd).stdout.trim();
+  const started = runGuard('session-start.js', [], { session_id: payload.session_id, cwd: payload.cwd, source: payload.source }, payload.cwd);
+  const failure = isFailed(started) ? `session-start failed (${failureDetail(started)}): ${REINSTALL_HINT}` : '';
+  const startText = started.stdout.trim();
   // a plain run, not --report: only a plain run queues what it finds for the next prompt (--report prints it where nobody reads)
   if (payload.source === 'startup') startDetached('sweep.js', []);
   // session-start.js prints the workflow line among its lines
-  return [ACTIVE_LINE, startText].filter(Boolean).join('\n');
+  return [ACTIVE_LINE, failure, startText].filter(Boolean).join('\n');
 }
 
 // The file pre-compact leaves for the session's next prompt (the compact note goes out with it).
@@ -777,8 +916,9 @@ function sessionEnd(payload) {
     if (paths) fs.rmSync(compactMarkerPath(payload.session_id), { force: true });
     const folderFile = sessionFolderFile(payload.session_id);
     if (folderFile) fs.rmSync(folderFile, { force: true });
+    if (paths) fs.rmSync(allowedCallsPath(payload.session_id), { force: true });
   } catch (error) {
-    log(`session-end: ${describeError(error)}`);
+    logFailure(`session-end: ${describeError(error)}`);
   }
   startDetached('sweep.js', []);
   return null;
@@ -808,7 +948,7 @@ function answerText(eventName, stdinText, startedAt = Date.now()) {
     if (answer === null || answer === '') return '';
     return typeof answer === 'string' ? answer : JSON.stringify(answer);
   } catch (error) {
-    log(`${eventName}: ${describeError(error)}`);
+    logFailure(`${eventName}: ${describeError(error)}`);
     if (eventName !== 'pre-tool') return '';
     return JSON.stringify(deny(`the Codex guard adapter failed (${error.message}), so the call was not run; the details are in hooks.log in the client's temp folder: tell the user`));
   }
@@ -819,7 +959,7 @@ function main() {
   try {
     stdinText = fs.readFileSync(0, 'utf8');
   } catch (error) {
-    log(`stdin: ${describeError(error)}`);
+    logFailure(`stdin: ${describeError(error)}`);
   }
   const output = answerText(process.argv[2], stdinText, Date.now() - process.uptime() * 1000);
   if (output) fs.writeSync(1, output);
