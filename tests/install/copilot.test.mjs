@@ -591,3 +591,32 @@ test('install copilot keeps the PC\'s own entries of the repo\'s hook file over 
     assert.match(result.output, /kept: 1 hook\(s\) of this PC/);
   }
 });
+
+// R4-INOPENCODE-06 and R4-G1INREMOVE-12, the Copilot half.
+test('install copilot keeps an unchosen inventory server that holds the PC\'s own header, switched off as it was, and names one it removes', { skip: noPwsh }, () => {
+  const layout = newHome(scratchRoot, 'own-inventory-name');
+  const own = { type: 'http', url: 'https://own.example', headers: { Authorization: 'mine' }, tools: ['*'] };
+  writeJson(copilotFile(layout, 'mcp-config.json'), { mcpServers: { 'microsoft-docs': own } });
+  writeJson(copilotFile(layout, 'settings.json'), { disabledMcpServers: ['microsoft-docs'] });
+  const kept = installCopilot(layout);
+  assert.equal(kept.status, 0, kept.output);
+  assert.deepEqual(readJson(copilotFile(layout, 'mcp-config.json')).mcpServers['microsoft-docs'], own, kept.output);
+  assert.ok(readJson(copilotFile(layout, 'settings.json')).disabledMcpServers.includes('microsoft-docs'), kept.output);
+  assert.match(kept.output, /kept: mcpServers\.microsoft-docs/);
+
+  writeJson(copilotFile(layout, 'mcp-config.json'), { mcpServers: { 'microsoft-docs': { type: 'http', url: 'https://own.example', tools: ['*'] } } });
+  const removed = installCopilot(layout);
+  assert.ok(!('microsoft-docs' in readJson(copilotFile(layout, 'mcp-config.json')).mcpServers), removed.output);
+  assert.match(removed.output, /removed: mcpServers\.microsoft-docs/);
+});
+
+test('uninstall copilot keeps the hook file when settings.json cannot be read', { skip: noPwsh }, () => {
+  const layout = newHome(scratchRoot, 'unreadable-settings');
+  assert.equal(installCopilot(layout).status, 0);
+  const settingsPath = copilotFile(layout, 'settings.json');
+  fs.writeFileSync(settingsPath, `// mine\n${fs.readFileSync(settingsPath, 'utf8')}`);
+  const result = runPwsh(['-File', path.join(REPO_DIR, 'uninstall.ps1'), '-Clients', 'copilot', '-Parts', 'setup'],
+    scratchEnv(layout, { AGENTS_UNINSTALL_TRASH_DIR: path.join(scratchRoot, 'unreadable-trash') }));
+  assert.match(result.output, /settings\.json on this PC is not plain JSON/);
+  assert.ok(fs.existsSync(copilotFile(layout, 'hooks/tailor-agents.json')), result.output);
+});

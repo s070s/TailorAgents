@@ -21,6 +21,8 @@ $DisabledServersKey = 'disabledMcpServers'
 # Inventory servers this run adds to mcp-config.json that start disabled; the settings.json merge adds them to
 # disabledMcpServers (a later run leaves the PC's own enable or disable choice alone).
 $NewlyDisabledServers = [System.Collections.Generic.List[string]]::new()
+# Inventory servers this PC did not choose that stay because they hold something of its own.
+$KeptOwnServers = [System.Collections.Generic.List[string]]::new()
 
 # The MCP servers uninstall.ps1 took out of mcp-config.json (they leave disabledMcpServers too).
 $RemovedServers = [System.Collections.Generic.List[string]]::new()
@@ -56,8 +58,12 @@ function Get-ClientConfigFile {
 # uninstall.ps1: mcp-config.json and settings.json without the repo's part, and the repo's hook file.
 function Clear-ClientConfig {
     $RemovedServers.Clear()
+    $issuesBefore = $Issues.Count
+    $oldCopiesBefore = $script:OldCopyIssueCount
     Clear-CopilotMcpConfig
     Clear-CopilotSetting
+    # a config that could not be read still needs its guard hooks (an old copy the bin did not take says nothing about it)
+    if ($Issues.Count - $issuesBefore -gt $script:OldCopyIssueCount - $oldCopiesBefore) { return }
     Clear-GeneratedFile $HookFileRelativePath -Backup
     if (Test-Path -LiteralPath (Join-Path $ConfigDir $FormerHookFileRelativePath)) { Clear-GeneratedFile $FormerHookFileRelativePath -Backup }
 }
@@ -226,8 +232,22 @@ function Merge-CopilotServer([string]$Name, $Existing, $Incoming) {
     return $merged
 }
 
+# True when a server holds something the repo never writes: a key its entry lacks, or a header or env entry of the PC's
+# own. Without a repo entry to compare with, everything is the PC's.
+function Test-OwnServerContent($Server, $RepoServer) {
+    if ($Server -isnot [System.Collections.IDictionary] -or $RepoServer -isnot [System.Collections.IDictionary]) { return $true }
+    if (@($Server.Keys | Where-Object { -not $RepoServer.Contains($_) }).Count -gt 0) { return $true }
+    foreach ($mapName in @('headers', 'env')) {
+        if ($Server[$mapName] -isnot [System.Collections.IDictionary]) { continue }
+        foreach ($name in @($Server[$mapName].Keys)) {
+            if ($RepoServer[$mapName] -isnot [System.Collections.IDictionary] -or "$($RepoServer[$mapName][$name])" -cne "$($Server[$mapName][$name])") { return $true }
+        }
+    }
+    return $false
+}
+
 # The repo's server definitions replace this PC's per key (Merge-CopilotServer); its own servers stay. An inventory server left out of this PC's
-# choice goes, even if an earlier run added it. Returns the merged document and the inventory servers that are new on
+# choice goes, even if an earlier run added it, unless it holds something of the PC's own; either way a line says so. Returns the merged document and the inventory servers that are new on
 # this PC and start disabled (the inventory's "disabled").
 function Merge-CopilotMcpConfig($Existing, $Incoming, [bool]$CanDisable = $true) {
     $inventoryServers = Get-InventoryServer
@@ -248,7 +268,14 @@ function Merge-CopilotMcpConfig($Existing, $Incoming, [bool]$CanDisable = $true)
         $servers[$name] = Merge-CopilotServer $name $existingServer $incomingServers[$name]
     }
     foreach ($name in @($servers.Keys)) {
-        if ($inventoryServers.ContainsKey($name) -and $name -notin $Selection.mcpIds) { $servers.Remove($name) }
+        if (-not $inventoryServers.ContainsKey($name) -or $name -in $Selection.mcpIds) { continue }
+        if (Test-OwnServerContent $servers[$name] $(if ($incomingServers.Contains($name)) { $incomingServers[$name] })) {
+            $KeptOwnServers.Add($name)
+            Write-Information "kept: mcpServers.$name in mcp-config.json (not chosen, but it holds settings of this PC)" -InformationAction Continue
+            continue
+        }
+        $servers.Remove($name)
+        Write-Information "removed: mcpServers.$name from mcp-config.json (not chosen on this PC)" -InformationAction Continue
     }
     $merged = Merge-Dictionary $Existing ([ordered]@{})
     foreach ($key in @($Incoming.Keys | Where-Object { $_ -ne 'mcpServers' })) {
@@ -295,7 +322,8 @@ function Merge-CopilotSetting($Existing, $Incoming, [string[]]$NewlyDisabledServ
         if ($key -in $UnionSettingKeys) { $merged[$key] = Merge-UniqueList $existingValue $Incoming[$key] }
         else { $merged[$key] = Merge-CopilotValue $(if ($merged.Contains($key)) { , $merged[$key] }) $Incoming[$key] $key (Get-SecretKeyPath 'secretSettingKeys') }
     }
-    $inventoryServerIds = @((Get-InventoryServer).Keys)
+    # a kept server keeps its switch too
+    $inventoryServerIds = @((Get-InventoryServer).Keys | Where-Object { $_ -notin $KeptOwnServers })
     $existingDisabled = if ($merged.Contains($DisabledServersKey)) { $merged[$DisabledServersKey] } else { @() }
     $disabled = @(@($existingDisabled) | Where-Object { $_ -notin $inventoryServerIds -or $_ -in $Selection.mcpIds })
     $disabled = Merge-UniqueList $disabled $NewlyDisabledServers
