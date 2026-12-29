@@ -838,12 +838,14 @@ function Get-AppPickItem($Plans) {
 }
 
 # -Keep checked against the programs and toolkit items on this PC; throws on a name that is neither.
-function Assert-KeepName([string[]]$Names, $AppItems, $Candidates) {
+function Assert-KeepName([string[]]$Names, $AppItems, $Candidates, [switch]$ToolkitLookedAt) {
     $known = @(@($AppItems | ForEach-Object { $_.name }) + @($Candidates | ForEach-Object { $_['name'] }))
     $unknown = @($Names | Where-Object { $_ -notin $known })
-    if ($unknown.Count -gt 0) {
-        throw "not a client program or toolkit item on this PC: $($unknown -join ', '); on this PC: $(Get-ListText $known) (toolkit items only with -Parts toolkit)"
+    if ($unknown.Count -eq 0) { return }
+    if (-not $ToolkitLookedAt) {
+        throw "not a client program on this PC: $($unknown -join ', '); on this PC: $(Get-ListText $known) (toolkit items are looked at only with the toolkit part)"
     }
+    throw "not a client program or toolkit item on this PC: $($unknown -join ', '); on this PC: $(Get-ListText $known)"
 }
 
 # One list of the client programs and toolkit items on this PC, each marked keep; the answer names the ones to

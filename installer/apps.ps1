@@ -243,9 +243,7 @@ function Invoke-WingetInstall([string]$PackageId, [string]$Name) {
         if (Get-Command Add-RegistryPathToSession -ErrorAction SilentlyContinue) { Add-RegistryPathToSession }
         return $true
     }
-    # winget's reason comes last, after its license notice and progress lines: keep the end of the text
-    $text = ($output -join ' ').Trim()
-    $Issues.Add("$Name install failed (exit $exitCode): $($text.Substring([Math]::Max(0, $text.Length - 200)))")
+    $Issues.Add("$Name install failed (exit $exitCode): $(Get-TextTail ($output -join ' '))")
     return $false
 }
 

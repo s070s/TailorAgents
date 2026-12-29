@@ -1780,6 +1780,12 @@ function Merge-UniqueList($Existing, $Incoming) {
     return , $list
 }
 
+# The end of a tool's output: winget puts its reason last, after its license notice and progress lines.
+function Get-TextTail([string]$Text, [int]$Length = 200) {
+    $trimmed = $Text.Trim()
+    return $trimmed.Substring([Math]::Max(0, $trimmed.Length - $Length))
+}
+
 # True when a value is set in the given env map (a config's env block), in this process, or for the user or machine.
 function Test-EnvValueSet([string]$Name, $Environment = $null) {
     if ($Environment -is [System.Collections.IDictionary] -and $Environment.Contains($Name) -and "$($Environment[$Name])") { return $true }
