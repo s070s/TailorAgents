@@ -43,7 +43,10 @@ function Add-ClientInventoryItem {
     if (-not $Inventory.Contains('plugins')) { $Inventory['plugins'] = @() }
     $knownPluginIds = @($Inventory['plugins'] | ForEach-Object { $_['id'] })
     foreach ($plugin in @($(if ($pluginsDocument) { $pluginsDocument['plugins'] }) | Where-Object { $_ -and $_['id'] -notin $knownPluginIds -and $_['id'] -notmatch $PluginIdsNotPortable })) {
-        $Inventory['plugins'] += , [ordered]@{ id = $plugin['id']; tier = 'optional'; why = 'not in inventory.json yet'; fromPluginList = $true }
+        $item = [ordered]@{ id = $plugin['id']; tier = 'optional'; why = 'not in inventory.json yet'; fromPluginList = $true }
+        # the source PC's disabled state; an entry of another scope than user says nothing about this install
+        if ($plugin['scope'] -eq 'user' -and $plugin.Contains('enabled')) { $item['enabled'] = $plugin['enabled'] }
+        $Inventory['plugins'] += , $item
     }
 }
 
@@ -189,7 +192,7 @@ function Clear-RetiredSettingValue($Settings) {
 function Complete-ClientInstall {
     if (-not $ClientOptions.SkipPlugins) { Install-Plugin }
     if (Test-ClientChanged) { $ManualSteps.Add('quit Claude Desktop completely (tray icon -> Quit) and close every Claude Code terminal, then relaunch, so PATH, env and hooks reload') }
-    $ManualSteps.Add('sign in: `claude` then `/login`')
+    $ManualSteps.Add('sign in: `claude` then `/login` (skip this when you are signed in already)')
 }
 
 function Test-OwnHookHandler($Handler) {
@@ -438,14 +441,29 @@ function Clear-DroppedSetting($Live, $Incoming) {
     }
 }
 
-# True when a dotted path (statusLine.command, hooks.Stop.0.hooks.0.command) names a value in parsed settings.
-function Test-SettingPathSet($Settings, [string]$DottedPath) {
+# The items of a list as JSON; of a hook list, its handlers that are not the repo's own.
+function Get-ComparedListItem($List, [bool]$IsHookList) {
+    $items = @($List | Where-Object { $null -ne $_ })
+    if ($IsHookList) {
+        $items = @($items | ForEach-Object { $_['hooks'] } | Where-Object { $null -ne $_ -and -not (Test-OwnHookHandler $_) })
+    }
+    return @($items | ForEach-Object { ConvertTo-Json -InputObject $_ -Depth 50 -Compress })
+}
+
+# True when a dotted path (statusLine.command, hooks.Stop.0.hooks.0.command) names a value this PC has. A list index
+# is the source PC's and says nothing here: the value counts as set when the PC's list holds an item the repo's lacks.
+function Test-SettingPathSet($Settings, $Incoming, [string]$DottedPath) {
     $node = $Settings
-    foreach ($part in $DottedPath -split '\.') {
-        $index = 0
-        if ($node -is [System.Collections.IDictionary] -and $node.Contains($part)) { $node = $node[$part] }
-        elseif ($node -is [System.Collections.IList] -and [int]::TryParse($part, [ref]$index) -and $index -lt $node.Count) { $node = $node[$index] }
-        else { return $false }
+    $repoNode = $Incoming
+    $parts = @($DottedPath -split '\.')
+    foreach ($part in $parts) {
+        if ($node -is [System.Collections.IList]) {
+            $repoItems = Get-ComparedListItem $repoNode ($parts[0] -eq 'hooks')
+            return @(Get-ComparedListItem $node ($parts[0] -eq 'hooks') | Where-Object { $_ -cnotin $repoItems }).Count -gt 0
+        }
+        if ($node -isnot [System.Collections.IDictionary] -or -not $node.Contains($part)) { return $false }
+        $node = $node[$part]
+        $repoNode = if ($repoNode -is [System.Collections.IDictionary] -and $repoNode.Contains($part)) { $repoNode[$part] }
     }
     return $null -ne $node -and "$node" -ne ''
 }
@@ -463,7 +481,7 @@ function Add-MissingSecretStep($Incoming, $Live) {
         $ManualSteps.Add("set the env value `"$name`" as a user environment variable (or in settings.json env, where it is stored in plain text); sync.ps1 keeps secret values out of the repo")
     }
     foreach ($dottedPath in @($(if ($meta.Contains('secretSettingKeys')) { $meta['secretSettingKeys'] }) | Where-Object { $_ })) {
-        if (Test-SettingPathSet $Live $dottedPath) { continue }
+        if (Test-SettingPathSet $Live $Incoming $dottedPath) { continue }
         Clear-IncompleteSetting $Incoming $dottedPath
         $ManualSteps.Add("set `"$dottedPath`" in settings.json on this PC (best with the secret in a user environment variable it names); sync.ps1 keeps secret values out of the repo")
     }
@@ -494,7 +512,18 @@ function Install-Plugin {
     if (-not (Get-Command claude -ErrorAction SilentlyContinue)) { $UnappliedRepoFiles.Add('plugins.json'); $ManualSteps.Add('install Claude Code, sign in (`claude`, then `/login`), then run install.ps1 -Clients claude again for the plugins'); return }
     $pluginsDocument = ConvertFrom-PortableNode (Read-JsonFile (Join-Path $ClientTree 'plugins.json'))
     $wanted = if ($pluginsDocument) { $pluginsDocument } else { [ordered]@{ marketplaces = @(); plugins = @() } }
-    $presentMarketplaces = @(@(Invoke-ClaudeJson @('plugin', 'marketplace', 'list', '--json')) | ForEach-Object { $_['name'] })
+    # a claude that prints no JSON (old or broken) leaves nothing to compare the repo's plugins with
+    try {
+        $marketplaceList = @(Invoke-ClaudeJson @('plugin', 'marketplace', 'list', '--json') -Required)
+        # the inventory step already listed them (installer/apps.ps1); ask claude only when it did not
+        $installedPlugins = if ($null -ne $script:InstalledPluginList) { $script:InstalledPluginList } else { Invoke-ClaudeJson @('plugin', 'list', '--json') -Required }
+    }
+    catch {
+        $UnappliedRepoFiles.Add('plugins.json')
+        $Issues.Add("plugins not installed: $($_.Exception.Message); update Claude Code, then run install.ps1 -Clients claude again")
+        return
+    }
+    $presentMarketplaces = @($marketplaceList | ForEach-Object { $_['name'] })
     # only the marketplaces a chosen plugin comes from
     $chosenMarketplaces = Get-UsedMarketplace $null
     # a marketplace whose address holds a token is added by hand, and its plugins wait for that
@@ -508,21 +537,16 @@ function Install-Plugin {
         Invoke-PluginCommand @('plugin', 'marketplace', 'add', $location) "marketplace add $($marketplace['name'])"
     }
     $present = @{}
-    # the inventory step already listed them (installer/apps.ps1); ask claude only when it did not
-    $installedPlugins = if ($null -ne $script:InstalledPluginList) { $script:InstalledPluginList } else { Invoke-ClaudeJson @('plugin', 'list', '--json') }
     foreach ($plugin in @($installedPlugins)) { if ($plugin['scope'] -eq 'user') { $present[$plugin['id']] = [bool]$plugin['enabled'] } }
     $newNames = [System.Collections.Generic.List[string]]::new()
     # what this PC really has, for Save-PluginRecord
     $installedIds = [System.Collections.Generic.List[string]]::new([string[]]@($present.Keys))
-    # plugins.json is what the source PC had installed; the inventory decides what is wanted and which stay disabled. An
-    # entry of another scope than user (older copies hold them) says nothing about this install.
-    $listed = @{}
-    foreach ($plugin in @($wanted['plugins'])) { if ($plugin['scope'] -eq 'user') { $listed[$plugin['id']] = $plugin } }
+    # the inventory decides what is wanted and which stay disabled (Add-ClientInventoryItem adds those of plugins.json)
     $inventoryPlugins = @{}
     foreach ($plugin in @($Inventory['plugins'])) { $inventoryPlugins[$plugin['id']] = $plugin }
     foreach ($id in $Selection.pluginIds) {
         if ($id -match $PluginIdsNotPortable -or (Get-PluginMarketplace $id) -in $privateMarketplaces) { continue }
-        $entry = if ($inventoryPlugins.ContainsKey($id)) { $inventoryPlugins[$id] } else { $listed[$id] }
+        $entry = $inventoryPlugins[$id]
         $keepEnabled = -not ($entry.Contains('enabled') -and -not $entry['enabled'])
         if (-not $present.ContainsKey($id)) {
             $issueCountBefore = $Issues.Count

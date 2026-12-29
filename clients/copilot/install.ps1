@@ -151,7 +151,7 @@ function Complete-ClientInstall {
         $ManualSteps.Add('install Node.js (mise use -g node@lts): Copilot starts the guard hooks with node, and without it no guard runs')
     }
     if (Test-ClientChanged) { $ManualSteps.Add('quit every running copilot session and start it again, so the new hooks, instructions, skills and agents load') }
-    $ManualSteps.Add('sign in: `copilot`, then `/login` (the sign-in stays in Copilot''s own store, never in this repo)')
+    $ManualSteps.Add('sign in: `copilot`, then `/login` (the sign-in stays in Copilot''s own store, never in this repo) (skip this when you are signed in already)')
 }
 
 # The GitHub Copilot CLI from winget; a copy on PATH or in the winget folder counts as present.

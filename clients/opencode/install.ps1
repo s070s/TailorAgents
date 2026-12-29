@@ -201,7 +201,7 @@ function Complete-ClientInstall {
         $ManualSteps.Add('install Node.js (mise use -g node@lts): the guard plugin starts its scripts with node, and without it no guard runs')
     }
     if (Test-ClientChanged) { $ManualSteps.Add('quit OpenCode completely (the desktop app from its tray icon, and every terminal running opencode) and start it again, so the new config, plugin and skills load; OpenCode reads its config only at start') }
-    $ManualSteps.Add('sign in to a model provider in OpenCode Desktop (or `opencode auth login` with the 2.x CLI), then choose the model; the sign-in is stored in OpenCode''s own data folder, never in this repo')
+    $ManualSteps.Add('sign in to a model provider in OpenCode Desktop (or `opencode auth login` with the 2.x CLI), then choose the model; the sign-in is stored in OpenCode''s own data folder, never in this repo (skip this when you are signed in already)')
 }
 
 # -AgentModel searcher=provider/model,reviewer=provider/model (pwsh -File passes "a,b" as one string)

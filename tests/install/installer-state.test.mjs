@@ -46,7 +46,7 @@ test('a second run asks for no restart; a run that only merges settings.json cou
   const second = installClaude(layout);
   assert.match(second.output, /summary \(claude\): 0 created, 0 replaced \(backed up as [^)]*\), 0 merged, \d+ unchanged/);
   assert.doesNotMatch(second.output, RESTART_STEP, 'nothing changed, so nothing to restart');
-  assert.match(second.output, /sign in: `claude`/, 'the other steps stay');
+  assert.match(second.output, /sign in: `claude`.*skip this when you are signed in already/, 'the other steps stay');
 
   const settingsPath = path.join(layout.claude, 'settings.json');
   const settings = readJson(settingsPath);
