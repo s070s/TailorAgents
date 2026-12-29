@@ -375,6 +375,16 @@ test('sync opencode: keeps the repo\'s mcp entries for inventory servers this PC
     [['tool-b', true], ['tool-a', false], ['new-one', true]]);
 });
 
+test('sync opencode: mcp servers whose names differ only in letter case are both exported', { skip: noPwsh }, () => {
+  const scratch = newCase();
+  const server = name => ({ type: 'remote', url: `https://${name}.example`, disabled: true });
+  writeLeanPcCase(scratch, { mcp: { servers: { 'tool-a': server('a') } } });
+  writeLive(scratch, 'opencode.json', { mcp: { servers: { Web: server('one'), web: server('two') } } });
+  const result = runSync(scratch);
+  assert.equal(result.status, 0, result.output);
+  assert.deepEqual(Object.keys(readJson(path.join(scratch.repoFiles, 'opencode.json')).mcp.servers).sort(), ['Web', 'tool-a', 'web']);
+});
+
 // (git push * would be one of the generated shell asks, which go back into the template marker instead.)
 test('sync opencode: keeps a PC\'s own rule order in the permissions list', { skip: noPwsh }, () => {
   const scratch = newCase();

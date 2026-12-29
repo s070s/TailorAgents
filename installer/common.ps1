@@ -1578,7 +1578,8 @@ function ConvertFrom-V1McpServer($Server) {
 # OpenCode 2 keeps servers under mcp.servers; OpenCode 1 kept them directly under mcp. Both count: on a name in both
 # places mcp.servers wins, as in OpenCode, and an entry that only holds "enabled" is no server.
 function Get-McpServerMap($Mcp) {
-    $servers = [ordered]@{}
+    # OpenCode tells server names apart by letter case, which [ordered]@{} does not
+    $servers = [System.Management.Automation.OrderedHashtable]::new()
     if ($Mcp -isnot [System.Collections.IDictionary]) { return $servers }
     if ($Mcp['servers'] -is [System.Collections.IDictionary]) {
         foreach ($name in @($Mcp['servers'].Keys)) { $servers[$name] = $Mcp['servers'][$name] }
