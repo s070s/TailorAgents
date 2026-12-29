@@ -6615,10 +6615,25 @@ function interpreterCode(name, args) {
   return { index, text: (args[index] || '').replace(/^--(?:eval|print)=/, '') };
 }
 
-// The argument indexes a copy writes: cp's last positional or its -t value, Copy-Item's -Destination or second
-// positional; every index when cp makes links (-l, -s), which write through to the guard later.
+// The parameters of Copy-Item and Move-Item whose value is neither the source nor the destination, and cp's
+const COPY_VALUE_PARAMETERS = ['-exclude', '-include', '-filter', '-erroraction', '-warningaction', '-informationaction', '-progressaction',
+  '-errorvariable', '-warningvariable', '-informationvariable', '-outvariable', '-outbuffer', '-pipelinevariable', '-credential', '-fromsession', '-tosession'];
+const COPY_VALUE_ALIAS = /^-(?:ea|wa|infa|proga|ev|wv|iv|ov|ob|pv)$/i;
+const CP_VALUE_FLAG = /^(?:-[a-zA-Z]*S|--suffix)$/;
+// cmd's copy /y, move /-y, and //y in Git Bash
+const CMD_COPY_SWITCH = /^\/{1,2}-?[a-z]$/i;
+
+// The argument indexes a copy writes: cp's last positional or its -t value, Copy-Item's -Destination or second positional
+// (a list, a, b, is one), cmd's last path; every index when cp makes links (-l, -s), which write through to the guard later.
 function copyDestinationIndexes(name, args, dialect) {
+  if (dialect === 'cmd') {
+    const paths = [...args.keys()].filter(index => !CMD_COPY_SWITCH.test(args[index]));
+    return new Set(paths.length < 2 ? [] : [paths.at(-1)]);
+  }
   const powershell = POWERSHELL_COPY_COMMANDS.has(name) || (dialect === 'powershell' && name === 'cp');
+  const listGoesOn = index => index > 0 && (args[index - 1].endsWith(',') || args[index].startsWith(','));
+  const isValueFlag = arg => (powershell ? COPY_VALUE_ALIAS.test(arg) || COPY_VALUE_PARAMETERS.some(parameter => arg.length > 2 && parameter.startsWith(arg.toLowerCase()))
+    : CP_VALUE_FLAG.test(arg));
   const positionals = [];
   const destinations = new Set();
   for (let index = 0; index < args.length; index++) {
@@ -6626,13 +6641,16 @@ function copyDestinationIndexes(name, args, dialect) {
     if (powershell && psParameterPrefix(arg, '-destination')) {
       if (arg.includes(':')) destinations.add(index);
       else destinations.add(++index);
-    } else if (!powershell && (arg === '-t' || arg === '--target-directory')) {
+    } else if (isValueFlag(arg)) {
+      index++;
+      while (powershell && index + 1 < args.length && listGoesOn(index + 1)) index++;
+    } else if (!powershell && /^(?:-[a-zA-Z]*t|--target-directory)$/.test(arg)) {
       destinations.add(++index);
     } else if (!powershell && /^(?:--target-directory=|-[a-zA-Z]*t.)/.test(arg)) {
       destinations.add(index);
     } else if (!powershell && /^(?:-[a-zA-Z]*[ls]|--link|--symbolic-link)/.test(arg)) {
       return new Set(args.keys());
-    } else if (!arg.startsWith('-')) {
+    } else if (!arg.startsWith('-') && !(powershell && positionals.length > 0 && listGoesOn(index))) {
       positionals.push(index);
     }
   }
@@ -7696,7 +7714,7 @@ function folderDestinationIndexes(name, args, dialect) {
 function checkFoldersHoldingRoots(scope, context, checksForeign = true) {
   const { name, args, start, isChecked, directories } = scope;
   const movesOrDeletes = FOLDER_MOVE_COMMANDS.has(name);
-  if (!movesOrDeletes && !FOLDER_COPY_COMMANDS.has(name)) return;
+  if (!movesOrDeletes && !FOLDER_COPY_COMMANDS.has(name) && name !== 'unzip') return;
   const destinations = folderDestinationIndexes(name, args, context.dialect);
   const configDir = lib.configDir();
   args.forEach((arg, index) => {
@@ -7711,6 +7729,26 @@ function checkFoldersHoldingRoots(scope, context, checksForeign = true) {
     const aboveConfigDir = configDir && foreign.isWithin(configDir, folder) && !foreign.isWithin(folder, configDir);
     if (movesOrDeletes && aboveConfigDir) refuseGuard(arg, `${name} moves or deletes the folder that holds the config dir`);
   });
+  if (checksForeign) checkFoldersLanding(scope, destinations);
+}
+
+// cp -r dist/.x ~/, unzip t.zip '.x/*' -d ~: a folder put into home under the name of a client's folder there is merged into
+// it, guards and settings included. (rsync's dist/.x/ puts what it holds there, not the folder.)
+function checkFoldersLanding({ name, args, start, isChecked, directories }, destinations) {
+  const targets = name === 'unzip' ? directoryOptionValues(name, args) : [...destinations].map(index => args[index]?.replace(/^(?:-[a-zA-Z]*t|--target-directory=|-\w+:)(?=.)/, ''));
+  const configDir = lib.configDir();
+  for (const target of targets.filter(Boolean)) {
+    const folder = foreign.directoryOf(target, directories);
+    if (!folder) continue;
+    args.forEach((arg, index) => {
+      const isContent = name === 'rsync' && /[\\/]$/.test(arg);
+      if (arg.startsWith('-') || arg === target || destinations.has(index) || isContent || !isChecked(start + 1 + index)) return;
+      const parts = arg.replace(/,$/, '').split(/[\\/]/).filter(Boolean);
+      const landed = path.posix.join(folder, (name === 'unzip' ? parts[0] : parts.at(-1)) || '.');
+      if (configDir && landed !== folder && foreign.isWithin(configDir, landed)) refuseGuard(arg, `${name} puts it over the config dir ${landed}`);
+      if (landed !== folder && foreign.foreignRootOfWord(landed, [])) refuseForeign(arg);
+    });
+  }
 }
 
 // After cd, Set-Location or pushd, relative words are resolved against the new folder, the start folder and every

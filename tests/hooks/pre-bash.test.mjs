@@ -489,7 +489,7 @@ describeEachClient(BASH_CLIENTS, target => {
       'for f in $(git ls-files); do n=$(echo "$f" | tr -d x); cat "$n"; done']) {
       checkResult(runHook(command, options), 2, REFUSAL);
     }
-    for (const command of ['git ls-files | % { "--- $_ ---" + [IO.File]::ReadAllText($_) }', 'git ls-files | % { [pscustomobject]@{ File = $_; Text = gc $_ } }',
+    for (const command of ['foreach ($f in gci keys) { gc $f.FullName }', 'foreach ($f in (gci keys)) { gc $f }', 'git ls-files | % { "--- $_ ---" + [IO.File]::ReadAllText($_) }', 'git ls-files | % { [pscustomobject]@{ File = $_; Text = gc $_ } }',
       '$f = git ls-files; foreach ($x in $f) { gc $x }', '$f = git ls-files; foreach ($x in $f) { $text = gc $x }', '$f = git ls-files; echo $f | gc',
       'git ls-files | % { gc (Join-Path $PWD $_) }', 'git ls-files | % { Get-Item $_ | gc }', 'gci .\\* -Include *.key,.env* | gc', 'gci keys\\* -Filter s* | gc',
       'gci keys\\* -Exclude *.md | gc',
