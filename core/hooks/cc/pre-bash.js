@@ -125,7 +125,7 @@ const PIPE_OPERATORS = new Set(['|', '|&']);
 // cmd /cTEXT, //cTEXT (Git Bash) and /kTEXT: the command text glued to the flag (group 1)
 const CMD_GLUED_COMMAND_FLAG = /^\/\/?[ck](.+)$/i;
 // Words that may come before the command name of a statement: { cd, if cd, ! find, builtin cd, ...
-const STATEMENT_KEYWORDS = new Set(['{', '!', 'if', 'then', 'do', 'while', 'until', 'elif', 'else', 'builtin']);
+const STATEMENT_KEYWORDS = new Set(['{', '!', 'if', 'then', 'do', 'while', 'until', 'elif', 'elseif', 'else', 'builtin']);
 // CDPATH can send a relative cd anywhere.
 const CDPATH_MENTION = /\bCDPATH\b/;
 const CDPATH_ASSIGNMENT = /\bCDPATH=(?:"([^"$`]*)"|'([^']*)'|([^\s;&|()"'$`]*)(?![^\s;&|()]))/g;
@@ -8276,10 +8276,12 @@ function statementValue(command) {
   return rest[0]?.value.toLowerCase() === 'return' ? rest.slice(1) : rest;
 }
 
-// The type that stands alone before the ( ) after a PowerShell command, else ''.
+// The type that stands alone before the ( ) after a PowerShell command, else ''; ![string](x) is true or false.
 function loneCast(command) {
   const value = statementValue(command).at(-1)?.value || '';
-  return GROUP_OPENERS.has((command.afterOperators || [])[0]) && POWERSHELL_LONE_CAST.test(value) ? value : '';
+  const type = value.replace(/^!+/, '');
+  if (!GROUP_OPENERS.has((command.afterOperators || [])[0]) || !POWERSHELL_LONE_CAST.test(type)) return '';
+  return type === value ? type : '[bool]';
 }
 
 // True when the ( ) after a PowerShell command is the whole value of its statement ($f = (x), $f = [string[]](x)), no argument.

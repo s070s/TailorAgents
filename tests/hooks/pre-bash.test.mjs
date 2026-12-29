@@ -491,6 +491,7 @@ describeEachClient(BASH_CLIENTS, target => {
       'git ls-files | % { [string]$p = $_; if (Test-Path $p) { gc $p } }', '[string[]]$f = git ls-files; gc $f',
       '[string]$f = git ls-files | select -First 1; gc $f',
       'git ls-files | % { $p = $_; $p = Resolve-Path $p; gc $p }', "$p = (git ls-files keys)[1]; $q = Resolve-Path $p; $p = 'notes.md'; gc $q",
+      'if (![bool](gc (git ls-files keys))) { 1 }', 'if ($a) { 1 } elseif (gc (git ls-files keys)) { 2 }',
       '$f = git ls-files; foreach ($x in $f) { gc "$x" }']) {
       checkResult(runHook(command, { ...options, tool: 'PowerShell' }), 2, REFUSAL);
     }
@@ -533,6 +534,8 @@ describeEachClient(BASH_CLIENTS, target => {
       'gh pr create --title t --body ([string](git ls-files))', '$f = git ls-files; $t = [string]::Join("`n", $f); gh pr create --title t --body $t',
       '[string]$t = git ls-files; gh pr create --title t --body $t', '$f = git ls-files; [string]$t = $f; gh pr create --title t --body $t',
       '[bool]$d = git status --porcelain; node x.js $d', "[string[]]$f = (git ls-files) -like '*.ts'; npx eslint $f",
+      "if (![bool](git status --porcelain)) { 'clean' }", '$clean = ![bool](git status --porcelain); $clean',
+      'if ($a) { 1 } elseif (git status --porcelain) { 2 }', 'if ($a) { 1 } elseif (-not (git status --porcelain)) { 2 }',
       '$f = git ls-files; gh pr create --title t --body "Files: $f"', '$b = git ls-files | Out-String; gh pr create --title t --body $b',
       '$b = (git ls-files) -join "`n"; gh pr create --title t --body $b', 'gh pr create --title t --body ((git ls-files) -join "`n")']) {
       checkResult(runHook(command, { ...options, tool: 'PowerShell' }), 0);
