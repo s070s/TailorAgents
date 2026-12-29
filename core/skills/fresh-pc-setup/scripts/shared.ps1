@@ -43,6 +43,29 @@ public static extern int GetCurrentPackageFullName(ref uint length, System.Text.
     return $name.ToString() -notmatch '^Microsoft\.PowerShell(Preview)?_[^_]+_[^_]+_[^_]*_8wekyb3d8bbwe$'
 }
 
+# The encoding a text file is written back in: UTF-8 (also for a new file), or the Unicode encoding its byte order mark
+# names. $null for any other file (Latin-1, UTF-16 without a mark): written back as UTF-8 it would lose characters.
+function Get-TextFileEncoding {
+    param([string]$Path)
+    if (-not (Test-Path -LiteralPath $Path)) { return [Text.UTF8Encoding]::new($false) }
+    $bytes = [IO.File]::ReadAllBytes($Path)
+    $firstBytes = [Convert]::ToHexString($bytes, 0, [Math]::Min(4, $bytes.Length))
+    # UTF-32 comes before UTF-16, whose mark is the start of its own; the last one has no mark and fits every file.
+    # Each throws at bytes that are not valid in it.
+    $encodings = @(
+        [Text.UTF8Encoding]::new($true, $true)
+        [Text.UTF32Encoding]::new($false, $true, $true)
+        [Text.UnicodeEncoding]::new($false, $true, $true)
+        [Text.UnicodeEncoding]::new($true, $true, $true)
+        [Text.UTF8Encoding]::new($false, $true)
+    )
+    $encoding = $encodings | Where-Object { $firstBytes.StartsWith([Convert]::ToHexString($_.GetPreamble())) } | Select-Object -First 1
+    try { $text = $encoding.GetString($bytes) }
+    catch { return $null }
+    if ($text.Contains([char]0)) { return $null }
+    return $encoding
+}
+
 # Appends one line to a text file. A file whose last line has no line break gets one first, so the new line is not
 # glued onto it; $NewLine ends the line (LF for files POSIX shells read, such as ~/.bashrc).
 function Add-FileLine {
@@ -50,7 +73,7 @@ function Add-FileLine {
     $existing = if (Test-Path -LiteralPath $Path) { [IO.File]::ReadAllText($Path) } else { '' }
     $separator = if ($existing -and -not $existing.EndsWith("`n")) { $NewLine } else { '' }
     New-Item -ItemType Directory -Force (Split-Path -Parent $Path) | Out-Null
-    [IO.File]::AppendAllText($Path, "$separator$Line$NewLine", [Text.UTF8Encoding]::new($false))
+    [IO.File]::AppendAllText($Path, "$separator$Line$NewLine", (Get-TextFileEncoding $Path))
 }
 
 # Replaces the first line that is $OldLine (leading and trailing blanks aside) with $Line, keeping its indent and ending.
@@ -63,7 +86,7 @@ function Edit-FileLine {
         $indent = [regex]::Match($current, '^[ \t]*').Value
         $ending = $current.Substring($current.TrimEnd("`r", "`n").Length)
         $fileLines[$index] = "$indent$Line$ending"
-        [IO.File]::WriteAllText($Path, ($fileLines -join ''), [Text.UTF8Encoding]::new($false))
+        [IO.File]::WriteAllText($Path, ($fileLines -join ''), (Get-TextFileEncoding $Path))
         return
     }
 }
@@ -77,7 +100,7 @@ function Add-FileLineBefore {
         $current = $fileLines[$index]
         if (@($Markers | Where-Object { $current.Contains($_) }).Count -eq 0) { continue }
         $fileLines[$index] = "$Line$NewLine$current"
-        [IO.File]::WriteAllText($Path, ($fileLines -join ''), [Text.UTF8Encoding]::new($false))
+        [IO.File]::WriteAllText($Path, ($fileLines -join ''), (Get-TextFileEncoding $Path))
         return
     }
     Add-FileLine -Path $Path -Line $Line -NewLine $NewLine

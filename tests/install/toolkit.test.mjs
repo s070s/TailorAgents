@@ -173,6 +173,45 @@ test('toolkit: Add-ProfileLine adds a line once and keeps the line ending asked 
   assert.equal(fs.readFileSync(profilePath, 'utf8'), 'eval one\neval two\neval three\n');
 });
 
+// R4-SKFRESH-09
+test('toolkit: Add-ProfileLine keeps the encoding of a profile, backs it up once and leaves one in another encoding alone', { skip: noPwsh }, () => {
+  const layout = newHome(scratchRoot, 'profile-encoding');
+  const oldText = 'Set-Alias caf\u00e9 ls\r\nmise activate pwsh | Out-String | Invoke-Expression\r\n';
+  const withMark = encoding => Buffer.from(`\ufeff${oldText}`, encoding);
+  const kept = { utf8: Buffer.from(oldText), utf8mark: withMark('utf8'), utf16: withMark('utf16le'), utf16be: withMark('utf16le').swap16() };
+  const leftAlone = { latin1: Buffer.from(oldText, 'latin1'), utf16plain: Buffer.from(oldText, 'utf16le'), broken: Buffer.concat([withMark('utf16le'), Buffer.from('x')]) };
+  const pathOf = name => path.join(layout.home, `${name}.ps1`);
+  const profiles = { ...kept, ...leftAlone };
+  for (const [name, bytes] of Object.entries(profiles)) fs.writeFileSync(pathOf(name), bytes);
+  // the upgrade of an old line, a line before the hooks and one at the end: each way of writing
+  const lines = "@($PwshPathRepairLine, $PwshProfileLines['mise'], $PwshProfileLines['direnv'])";
+  const result = runPwsh(['-Command', setupHarness('claude', layout.home, [
+    ...[...Object.keys(profiles), 'new'].map(name => `Add-ProfileLine ${quotePwsh(pathOf(name))} ${lines} "\`r\`n"`),
+    '"failures=$($Failures.Count)"',
+  ])], scratchEnv(layout));
+  assert.equal(result.status, 0, result.output);
+  assert.match(result.output, /failures=0\b/);
+  const { repair, mise, direnv } = profileLines();
+  const newText = `Set-Alias caf\u00e9 ls\r\n${repair}\r\n${mise}\r\n${direnv}\r\n`;
+  const backupsOf = name => fs.readdirSync(layout.home).filter(file => file.startsWith(`${name}.ps1.bak-`));
+  const decoded = { utf8: 'utf8', utf8mark: 'utf8', utf16: 'utf16le', utf16be: 'utf16le' };
+  for (const [name, bytes] of Object.entries(kept)) {
+    const written = fs.readFileSync(pathOf(name));
+    const mark = name === 'utf8' ? '' : '\ufeff';
+    assert.equal((name === 'utf16be' ? written.swap16() : written).toString(decoded[name]), mark + newText, name);
+    const backups = backupsOf(name);
+    assert.equal(backups.length, 1, `${name}: ${backups}`);
+    assert.match(backups[0], /\.bak-\d{8}-\d{6}-\d{3}-\d+$/);
+    assert.deepEqual(fs.readFileSync(path.join(layout.home, backups[0])), bytes, `${name}: the backup is the old file`);
+  }
+  for (const [name, bytes] of Object.entries(leftAlone)) {
+    assert.deepEqual(fs.readFileSync(pathOf(name)), bytes, `${name} is unchanged`);
+    assert.deepEqual(backupsOf(name), []);
+    assert.ok(result.output.includes(`note: ${pathOf(name)} is not saved as UTF-8`), result.output);
+  }
+  assert.deepEqual(backupsOf('new'), [], 'a profile this run made needs no backup');
+});
+
 test('toolkit: Install-WingetPackage maps winget exit codes to ok, restart note or failure', { skip: noPwsh }, () => {
   const { status, output } = runSetupHarness('claude', 'winget-codes', [
     'function winget { $global:LASTEXITCODE = $script:StubExit }',

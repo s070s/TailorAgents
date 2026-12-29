@@ -39,7 +39,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 import { fileURLToPath } from 'node:url';
-import { bashCommand } from './git-bash.mjs';
+import { bashCommand, killProcessTree } from './git-bash.mjs';
 
 const require = createRequire(import.meta.url);
 const HOOKS_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'hooks', 'cc');
@@ -244,8 +244,9 @@ function processDetails(pids) {
 // A lock holds while its heavy.mjs still runs. Checking the image (node) and the start time, not only the PID, keeps
 // a PID Windows reused for another program, or for another node process, from holding a slot. An unknown start time
 // (a lock from an older heavy.mjs, or Windows does not say) keeps the lock: a needless wait beats two jobs in one
-// slot. A job whose heavy.mjs was killed hard ends with it (Node starts the job inside a Windows job object that closes
-// with heavy.mjs); only its stale lock stays, which the next run removes.
+// slot. A job whose heavy.mjs was killed hard loses its shell with it (Node starts that inside a Windows job object that
+// closes with heavy.mjs; a program below the shell can run on until a sweep finds it); its stale lock stays, which the
+// next run removes.
 function lockHolds(lock, details) {
   const owner = details.get(lock.ownerPid);
   if (owner === OWNER_UNKNOWN) return true;
@@ -727,20 +728,11 @@ function lowerOwnPriority() {
   }
 }
 
-// Ends the job and its children by its exact PID: Windows by taskkill /T, elsewhere by the job's process group (the
-// shell leads its own, see runJob).
+// Ends the job and everything it started, by exact PIDs (elsewhere than on Windows by the job's process group, which its
+// shell leads, see runJob). A --pwsh job can start Git Bash programs too.
 function stopJob(child) {
   if (!child || child.exitCode !== null || child.signalCode !== null) return;
-  if (process.platform === 'win32') {
-    // a taskkill that hangs must not hold the cleanup path for ever
-    spawnSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore', timeout: GIT_TIMEOUT_MS });
-    return;
-  }
-  try {
-    process.kill(-child.pid, 'SIGKILL');
-  } catch {
-    // the group has gone already
-  }
+  killProcessTree(child.pid, process.platform === 'win32' ? lib.findGitBash() : null);
 }
 
 // Whether the process that started this heavy.mjs has ended (signal 0 only looks; EPERM means it lives).

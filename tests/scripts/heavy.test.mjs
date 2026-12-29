@@ -1281,7 +1281,7 @@ describeEachClient(ALL_CLIENTS, target => {
   // reports its PID, and exits; heavy.mjs and the job have to go. detached: Node on Windows ends the programs it
   // started (not their children) when it ends itself, which would kill heavy.mjs before it could end its job; a Git Bash
   // caller (timeout, bash) does not, so the test starts heavy.mjs the way that caller does.
-  test('heavy: ends its job tree and exits when the process that started it is gone', async () => {
+  async function checkJobEndsWithCaller(makeCommand) {
     writeProfile({ heavySlots: 1, freeRamFloorGb: 0 });
     const jobScript = path.join(testDir, 'orphan-job.cjs');
     const jobPidFile = path.join(testDir, 'orphan-job.pid');
@@ -1289,7 +1289,7 @@ describeEachClient(ALL_CLIENTS, target => {
     fs.writeFileSync(jobScript, `console.log('marker-before-stop'); require('fs').writeFileSync(${JSON.stringify(jobPidFile)}, String(process.pid)); setInterval(() => {}, 1000);`);
     const parentScript = `
       const { spawn } = require('child_process');
-      const heavy = spawn(process.execPath, [${JSON.stringify(HEAVY)}, '--', 'node ' + ${JSON.stringify(jobScript.split(path.sep).join('/'))}], { stdio: 'ignore', windowsHide: true, detached: true });
+      const heavy = spawn(process.execPath, [${JSON.stringify(HEAVY)}, '--', ${JSON.stringify(makeCommand(`node ${jobScript.split(path.sep).join('/')}`))}], { stdio: 'ignore', windowsHide: true, detached: true });
       console.log(heavy.pid);
       const fs = require('fs');
       const timer = setInterval(() => { if (fs.existsSync(${JSON.stringify(jobPidFile)})) process.exit(0); }, 100);
@@ -1320,7 +1320,22 @@ describeEachClient(ALL_CLIENTS, target => {
     } finally {
       for (const pid of [heavyPid, jobPid]) if (pid && isAlive(pid)) process.kill(pid);
     }
-  });
+  }
+
+  test('heavy: ends its job tree and exits when the process that started it is gone', () => checkJobEndsWithCaller(command => command));
+
+  // R4-SCHEAVY-04: Windows lists the parent of a program below timeout or a nested bash as ended, so taskkill /T alone
+  // misses it; below a Windows program (npx, here node) a new Git Bash tree begins, which Git Bash's table shows without
+  // the way up to the job.
+  const windowsOnly = { skip: process.platform !== 'win32' && 'Git Bash only' };
+  const underTimeout = command => `timeout 60 bash -c "${command}; true"`;
+  fullTest('heavy: a stopped job ends with the programs below timeout and a nested Git Bash', windowsOnly, () => checkJobEndsWithCaller(underTimeout));
+
+  fullTest('heavy: a stopped job ends with a Git Bash tree that a Windows program of the job started', windowsOnly, () => checkJobEndsWithCaller(command => {
+    const launcher = path.join(testDir, 'bash-launcher.cjs');
+    fs.writeFileSync(launcher, `require('child_process').spawnSync('bash', ['-c', ${JSON.stringify(underTimeout(command))}], { stdio: 'inherit' });`);
+    return `node ${launcher.split(path.sep).join('/')}; true`;
+  }));
 
   // Windows cannot send these signals to another process, so a preloaded module raises them inside heavy.mjs once the
   // test has written the signal's name into a file.

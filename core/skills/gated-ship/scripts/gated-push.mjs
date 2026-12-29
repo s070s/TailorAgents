@@ -22,6 +22,7 @@
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
+import { resolve as resolvePath } from "node:path";
 
 // A credential prompt or dead network must not hang a background gate forever. GATED_PUSH_TIMEOUT_MS: tests only.
 const PUSH_TIMEOUT_MS = Number(process.env.GATED_PUSH_TIMEOUT_MS ?? 180_000);
@@ -29,6 +30,9 @@ const DEFAULT_STEP_TIMEOUT_MINUTES = 30;
 const FAILED_STEP_TAIL_LINES = 40;
 const RECENT_OUTPUT_CHARS = 20_000;
 const PIPE_DRAIN_MS = 2000; // after the step's shell exits, how long its output pipes may stay open
+const PROCESS_TABLE_TIMEOUT_MS = 10_000;
+const KILL_TIMEOUT_MS = 30_000;
+const WINDOWS_PROCESSES_SCRIPT = "Get-CimInstance Win32_Process -Property ProcessId,ParentProcessId,CreationDate | ForEach-Object { '{0} {1} {2}' -f $_.ProcessId, $_.ParentProcessId, $(if ($_.CreationDate) { ([DateTimeOffset]$_.CreationDate).ToUnixTimeMilliseconds() } else { 0 }) }";
 const CALLER_PID = process.ppid;
 const CALLER_POLL_MS = 1000;
 const KNOWN_FLAGS = new Set(["--repo", "--chain", "--step", "--e2e", "--runs", "--remote", "--branch", "--dry-run", "--log", "--step-timeout", "--from-log"]);
@@ -105,11 +109,70 @@ function log(options, line) {
   if (options.log) appendFileSync(options.log, line + "\n");
 }
 
-// Kills a process and everything it started: taskkill walks the tree on Windows; elsewhere the step runs as its own
-// process group (detached) and the group gets the signal.
+// Git's own bash (a bare "bash" can be the WSL launcher), or null.
+function findGitBash() {
+  const execPath = spawnSync("git", ["--exec-path"], { encoding: "utf8", windowsHide: true, timeout: PROCESS_TABLE_TIMEOUT_MS }).stdout?.trim();
+  const bash = execPath ? resolvePath(execPath, "..", "..", "..", "bin", "bash.exe") : "";
+  return existsSync(bash) ? bash : null;
+}
+
+// The numbers of each output line that matches; none when the program is missing or does not end in time.
+function numbersFromOutput(program, args, pattern) {
+  const output = spawnSync(program, args, { encoding: "utf8", windowsHide: true, timeout: PROCESS_TABLE_TIMEOUT_MS }).stdout || "";
+  return output.split(/\r?\n/).map((line) => pattern.exec(line)).filter(Boolean).map((match) => match.slice(1).map(Number));
+}
+
+// Every process with its parent and its start time (ms since 1970, 0 when Windows does not say).
+function windowsProcesses() {
+  for (const shell of ["pwsh", "powershell.exe"]) {
+    const rows = numbersFromOutput(shell, ["-NoProfile", "-NonInteractive", "-Command", WINDOWS_PROCESSES_SCRIPT], /^(\d+) (\d+) (\d+)$/);
+    if (rows.length > 0) return rows.map(([pid, parentPid, startedAt]) => ({ pid, parentPid, startedAt }));
+  }
+  return [];
+}
+
+// Git Bash's own process table, in Windows PIDs. The Windows parent of a program under timeout or a nested bash is a
+// copy of the shell that has ended already; only this table still names the program above it.
+function gitBashProcesses(bash) {
+  // the columns are PID, PPID, PGID and WINPID, after a letter for a stopped process
+  const rows = numbersFromOutput(bash, ["--noprofile", "--norc", "-c", "/usr/bin/ps"], /^\s*(?:[A-Z]\s+)?(\d+)\s+(\d+)\s+\d+\s+(\d+)\s/);
+  const windowsPids = new Map(rows.map(([pid, , windowsPid]) => [pid, windowsPid]));
+  return rows.map(([, parentPid, windowsPid]) => ({ pid: windowsPid, parentPid: windowsPids.get(parentPid) }));
+}
+
+// The PIDs of the process and everything it started, each parent before its children.
+function windowsTree(rootPid, bash) {
+  const processes = windowsProcesses();
+  const startTimes = new Map(processes.map((entry) => [entry.pid, entry.startedAt]));
+  // a parent that started after its child is another program that got a reused PID
+  const links = processes.filter((entry) => entry.startedAt >= (startTimes.get(entry.parentPid) ?? 0));
+  // read last, right before the kill: taskkill /T finds by itself what Windows links to these processes meanwhile
+  if (bash) links.push(...gitBashProcesses(bash));
+  const tree = new Set([rootPid]);
+  // the loop also visits what it adds to the set
+  for (const pid of tree) {
+    for (const link of links) if (link.parentPid === pid && link.pid !== process.pid) tree.add(link.pid);
+  }
+  return [...tree];
+}
+
+// Kills a process and everything it started. This and the four functions above are a copy of the client's
+// scripts/git-bash.mjs, since a skill is installed on its own: change both. Windows has no process groups, and taskkill /T
+// follows only Windows' own parent links, which break below Git Bash programs. So the tree is collected first, from both
+// process tables: a killed parent takes its links with it. Where a table cannot be read, taskkill /T still finds what it
+// can. Elsewhere the process leads a group of its own (detached) and the group gets the signal.
 function killProcessTree(pid) {
-  if (process.platform === "win32") { spawnSync("taskkill", ["/T", "/F", "/PID", String(pid)], { stdio: "ignore", timeout: 30_000 }); return; }
-  try { process.kill(-pid, "SIGKILL"); } catch { /* the group is already gone */ }
+  if (process.platform === "win32") {
+    const processIds = windowsTree(pid, findGitBash()).flatMap((treePid) => ["/PID", String(treePid)]);
+    // a taskkill that hangs must not hold the caller's cleanup for ever
+    spawnSync("taskkill", ["/T", "/F", ...processIds], { stdio: "ignore", windowsHide: true, timeout: KILL_TIMEOUT_MS });
+    return;
+  }
+  try {
+    process.kill(-pid, "SIGKILL");
+  } catch {
+    // the group is already gone
+  }
 }
 
 // Whether the program that started this script has ended: stopping a task or a shell ends only the process it started,

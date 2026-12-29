@@ -189,7 +189,7 @@ Scripts (`core/scripts/`):
 | `tasks.mjs` | Tracks project tasks. |
 | `workflow.mjs` | Reads and sets how much the agent asks, tests and reviews. |
 | `browser-gate.mjs` | Runs a page's self-test in a hidden browser. |
-| `git-bash.mjs` | Helps `heavy.mjs` and `land.mjs` start Bash commands. |
+| `git-bash.mjs` | Helps `heavy.mjs` and `land.mjs` start Bash commands and stop them with everything they started. |
 
 Skills (`core/skills/<name>/SKILL.md`):
 
