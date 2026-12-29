@@ -7683,6 +7683,9 @@ const UNKNOWN_KIND = ['list', 'text'];
 // [string[]]'a.txt', [array]"$d/a": a type in front of a quoted text, which the lexer leaves in the word
 const POWERSHELL_CAST = /^\[[a-z][\w.]*(?:\[[\w.,]*\])*\](?=\S)/i;
 const POWERSHELL_TEXT_CAST = /^\[(?:system\.)?string\]/i;
+const POWERSHELL_LIST_CAST = /\[\]\]$|^\[array\]$/i;
+// [string]$p = $_, [string[]]$f=git ls-files: the type before the target of an assignment or loop
+const POWERSHELL_TARGET_TYPE = /^(?:\[[a-z][\w.,[\]]*\])+(?=\$)/i;
 // a type alone, before a ( ): [bool](git status --porcelain), [string[]](git ls-files); not one that opens a file
 const POWERSHELL_LONE_CAST = /^\[(?!.*(?:reader|stream|fileinfo)\])[a-z][\w.]*(?:\[[\w.,[\]]*\])*\]$/i;
 // [string]::Join(',', $files)
@@ -7690,8 +7693,17 @@ const STRING_CALL = /^\[(?:system\.)?string\]\s*::/i;
 // a type that keeps no name of a list
 const POWERSHELL_NAMELESS_CAST = /^\[(?:system\.)?(?:bool|boolean|void|int\w*|long|double|decimal)\]$/i;
 
+// The words of a statement without the type before its target.
+function withoutTargetType(words) {
+  const type = targetType(words);
+  return type === '' ? words : [gluedValueToken(words[0], type.length), ...words.slice(1)];
+}
+
+const targetType = words => (POWERSHELL_TARGET_TYPE.exec(words[0]?.value || '') || [''])[0];
+
 function recordPowershellCandidates(command, context, replaces, line, at) {
-  const { words } = command;
+  const words = withoutTargetType(command.words);
+  const type = targetType(command.words);
   const set = (name, texts, kind, isSure = replaces) => {
     const key = candidateKey(name, 'powershell');
     setCandidates(key, texts, isSure, context);
@@ -7723,8 +7735,8 @@ function recordPowershellCandidates(command, context, replaces, line, at) {
   if (!assignment || /[.[]/.test(assignment.target)) return;
   const { operator } = assignment;
   if (operator !== '=' && operator !== '+=') return;
-  // ([string]::Join(',', $files) is one text, as "$files" is)
-  const isText = STRING_CALL.test(assignment.valueTokens[0]?.value);
+  // ([string]$t = $files and [string]::Join(',', $files) are one text, as "$files" is)
+  const isText = POWERSHELL_TEXT_CAST.test(type) || STRING_CALL.test(assignment.valueTokens[0]?.value);
   const valueTokens = isText ? assignment.valueTokens.map(token => inQuotes(token, context)) : assignment.valueTokens;
   const name = assignment.target.replace(/^\{|\}$/g, '');
   let texts = [];
@@ -7755,10 +7767,11 @@ function recordPowershellCandidates(command, context, replaces, line, at) {
   // (Join-Path $PWD (git ls-files)[0])
   const joinsGroup = valueTokens[0]?.value.toLowerCase() === 'join-path' && GROUP_OPENERS.has((command.afterOperators || [])[0]);
   if (!isKnown || goesOn || joinsGroup) {
-    const names = isGroupValue(command) ? groupNames(command, line, at, context) : pipelineNames(line, at, context, valueTokens);
+    const names = isGroupValue(command) ? groupNames(command, line, at, context, type) : pipelineNames(line, at, context, valueTokens, type);
     if (names && goesOn) isSure = runsWithItsBlock(command, true);
     texts = isKnown ? joinedNames([texts, names || []]) : names || [];
   }
+  if (type !== '') kind = isText ? TEXT_KIND : POWERSHELL_LIST_CAST.test(type) ? LIST_KIND : UNKNOWN_KIND;
   if (operator === '=') {
     set(name, texts, kind, isSure);
     return;
@@ -8236,7 +8249,7 @@ function withCast(output, type) {
 
 // The words of a PowerShell statement after its assignment, foreach ($x in or return.
 function statementValue(command) {
-  const { words } = command;
+  const words = withoutTargetType(command.words);
   const assignment = powershellAssignment(words);
   if (assignment) return assignment.valueTokens;
   if (foreachSourceWords(command, command.previous, 'powershell')) return words.slice(2);
@@ -8264,7 +8277,7 @@ function outputOfCommand(line, at, context, from) {
   const powershell = dialect === 'powershell';
   // (foreach ($x in $files | sort): the words after `in`)
   const head = foreachSourceWords(command, command.previous, dialect) ? 2 : commandStart(command.words.map(token => token.value), null, dialect);
-  const tokens = from || command.words.slice(head);
+  const tokens = from || (powershell && targetType(command.words) !== '' ? statementValue(command) : command.words.slice(head));
   if (tokens.length === 0) return null;
   const listsDotnetFiles = powershell ? dotnetFileListing(tokens, context) : null;
   if (listsDotnetFiles) return printedOutput(true, context, listsDotnetFiles);
@@ -8692,9 +8705,11 @@ function namesUseOf(command, context) {
   // (switch -File x reads the file)
   if (dialect === 'powershell' && name === 'switch') return words.some(word => /^-f/i.test(word)) ? 'reads' : 'none';
   if (dialect === 'powershell') {
-    // return $files, return gc $_, [string]$text = gc $_
-    const isTyped = /^\[[\w.]+\]\$\w+$/.test(words[start]) && POWERSHELL_ASSIGNMENT_OPS.has(words[start + 1]);
-    if (name === 'return' || isTyped) return namesUseOf({ ...command, words: command.words.slice(start + (isTyped ? 2 : 1)) }, context);
+    // return $files, return gc $_
+    if (name === 'return') return namesUseOf({ ...command, words: command.words.slice(start + 1) }, context);
+    // [string]$text = gc $_, [string]$p = $_
+    const typed = start === 0 && targetType(command.words) !== '' ? powershellAssignment(withoutTargetType(command.words)) : null;
+    if (typed) return namesUseOf({ ...command, words: typed.valueTokens }, context) === 'reads' ? 'reads' : 'sets';
     let first = start;
     while (first < words.length && POWERSHELL_NOT.test(words[first])) first++;
     // (-not alone: a ( ) follows, a command of its own)
@@ -8824,15 +8839,16 @@ function withFedNames(command, line, at, context) {
 
 // The names the ( ), $( ) or @( ) right after a PowerShell command gives it, or the pipe a ( ) that is a value goes on in
 // ($f = (git ls-files) | sort); null without one, for a count or another property that is no path ((git ls-files).Count,
-// (gi $_).Length), or when the hook knows none.
-function groupNames(command, line, at, context) {
+// (gi $_).Length), or when the hook knows none. `type`: that of the variable they go to.
+function groupNames(command, line, at, context, type = '') {
   const { commands } = line;
   if (!GROUP_OPENERS.has((command.afterOperators || [])[0]) || at + 1 >= commands.length) return null;
   const { output, end } = outputOfGroup(line, at + 1, commands.length, context, 0) || {};
   if (end + 1 < commands.length && isGroupValue(command) && pipeFollowsLastClose(commands[end].afterOperators || [])) {
-    return pipelineNames(line, end + 1, context, null);
+    return pipelineNames(line, end + 1, context, null, type);
   }
-  return output && candidateValue(output, context);
+  const typed = withCast(output, type);
+  return typed && candidateValue(typed, context);
 }
 
 // Candidates as they are now: those of a listing only for a command that reads files or sets a variable (null else,
@@ -8843,8 +8859,8 @@ function heldCandidates(texts, context) {
   return names === null || names.length === 0 ? null : names;
 }
 
-// The names the rest of a PowerShell pipeline gives a variable: $x = git ls-files | sort.
-function pipelineNames(line, at, context, tokens) {
+// The names the rest of a PowerShell pipeline gives a variable (of the type `type`): $x = git ls-files | sort.
+function pipelineNames(line, at, context, tokens, type = '') {
   const { commands } = line;
   let end = at;
   for (;;) {
@@ -8856,7 +8872,7 @@ function pipelineNames(line, at, context, tokens) {
   const takesGroup = end === at && tokens?.length > 0 && PATH_PRINTERS.has(commandName(tokens[0].value))
     && GROUP_OPENERS.has((commands[at].afterOperators || [])[0]) && at + 1 < commands.length;
   const group = takesGroup ? outputOfGroup(line, at + 1, commands.length, context, 0)?.output : null;
-  const output = group || outputOfCommand(line, end, context, end === at ? tokens : null);
+  const output = withCast(group || outputOfCommand(line, end, context, end === at ? tokens : null), type);
   return output && candidateValue(output, context);
 }
 
