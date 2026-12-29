@@ -318,6 +318,21 @@ describeEachClient(BASH_CLIENTS, target => {
     // -p names the project that runs, not the one in the current folder
     checkResult(runHook(`dotnet run -p ${root}/worker`, { cwd: `${root}/console` }), 2, REFUSAL);
     checkResult(runHook(`dotnet run -p ${root}/console`, { cwd: `${root}/worker` }), 0);
+    // the same folders as Git Bash, a cd of any form and the home folder spell them (W2-GUARD-17)
+    const spellings = [root.replace(/^([A-Za-z]):/, (match, drive) => `/${drive.toLowerCase()}`)];
+    const belowHome = path.relative(os.homedir(), scratch).replace(/\\/g, '/');
+    if (!belowHome.startsWith('..') && !path.isAbsolute(belowHome)) spellings.push(`~/${belowHome}`, `$HOME/${belowHome}`);
+    for (const folder of spellings) {
+      checkResult(runHook(`dotnet run --project ${folder}/console`), 0);
+      checkResult(runHook(`dotnet run --project ${folder}/web`), 2, REFUSAL);
+      checkResult(runHook(`cd ${folder}/console; dotnet run`), 0);
+      checkResult(runHook(`cd ${folder}/console && dotnet run`), 0);
+      checkResult(runHook(`cd ${folder}/web; dotnet run`), 2, REFUSAL);
+      checkResult(runHook(`Set-Location ${folder.replace(/^\/([a-z])/, '$1:')}/console; dotnet run`, { tool: 'PowerShell' }), 0);
+    }
+    checkResult(runHook('cd console; dotnet run', { cwd: root }), 0);
+    checkResult(runHook('cd web; dotnet run', { cwd: root }), 2, REFUSAL);
+    checkResult(runHook('cd missing; dotnet run', { cwd: root }), 2, REFUSAL);
   });
 
   // A search or a catch-all glob that reaches a secret file on disk reads it, as the Grep tool's search would: rg lists

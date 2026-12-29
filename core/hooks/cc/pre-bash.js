@@ -492,13 +492,55 @@ const UV_GLOBAL_VALUE_FLAGS = ['--directory', '--project', '--cache-dir', '--con
 // corepack <package manager> runs that package manager
 const COREPACK_TOOLS = new Set(['npm', 'npx', 'pnpm', 'yarn', 'pnpx', 'yarnpkg']);
 const DEV_SCRIPTS = new Set(['dev', 'start', 'serve', 'preview']);
-const ALWAYS_SERVERS = new Set(['webpack-dev-server', 'nodemon', 'live-server', 'http-server', 'uvicorn', 'serve']);
-// A package script that watches (watch, test:watch, build:watch) never ends
-const WATCH_SCRIPT = /(^|:)watch$/i;
-// Programs whose -w (or -w alone in a group) is watch mode
-const WATCH_SHORT_FLAG_COMMANDS = new Set(['webpack', 'rollup', 'esbuild', 'tsc']);
-// A first positional of watch (or dev) starts watch mode: vitest watch, cargo watch -x test
-const WATCH_SUBCOMMANDS = new Map([['vitest', new Set(['watch', 'dev'])], ['cargo', new Set(['watch'])]]);
+// A later part of a script's name that says it ends: dev:setup, start:clean, dev-deps
+const ENDING_SCRIPT_PARTS = new Set(['build', 'setup', 'install', 'migrate', 'seed', 'test', 'lint', 'deps', 'clean', 'stop']);
+const SCRIPT_NAME_SEPARATOR = /[:-]/;
+const ALWAYS_SERVERS = new Set(['webpack-dev-server', 'nodemon', 'live-server', 'http-server', 'uvicorn', 'gunicorn', 'serve',
+  'start-storybook']);
+// Programs that serve with one of these subcommands, and their flags whose value may stand before it
+const SERVER_SUBCOMMANDS = new Map([
+  ['next', { subcommands: ['dev', 'start'] }],
+  ['nuxt', { subcommands: ['dev', 'preview'] }],
+  ['astro', { subcommands: ['dev', 'preview'] }],
+  ['ng', { subcommands: ['serve'] }],
+  ['webpack', { subcommands: ['serve'] }],
+  ['storybook', { subcommands: ['dev'] }],
+  ['wrangler', { subcommands: ['dev'], valueFlags: ['-c', '--config', '-e', '--env', '--cwd'] }],
+  ['hugo', { subcommands: ['server', 'serve'] }],
+  ['mkdocs', { subcommands: ['serve'] }],
+  ['jekyll', { subcommands: ['serve', 'server'] }],
+  ['django-admin', { subcommands: ['runserver'] }],
+  ['manage.py', { subcommands: ['runserver'] }],
+  ['flask', { subcommands: ['run'], valueFlags: ['-A', '--app', '-e', '--env-file'] }],
+]);
+const VITE_VALUE_FLAGS = new Set(['-c', '--config', '--base', '-l', '--logLevel', '-m', '--mode', '--port', '--host', '--configLoader']);
+// python -m <module>: these run the program of the same name
+const PYTHON_COMMAND = /^(?:python|py)[\d.]*$/;
+const PYTHON_SERVER_MODULES = new Set(['flask', 'uvicorn', 'gunicorn', 'mkdocs']);
+// Other programs that run a project's scripts by name: the word before the name (`subcommands`), the flags whose value comes
+// before it, whether several names may be given, and the flags that only list or show. `startEnds`: a start recipe of just or
+// make often starts something in the background and ends.
+const TASK_RUNNERS = new Map([
+  ['just', { valueFlags: ['-f', '--justfile', '-d', '--working-directory', '--shell', '--dotenv-path', '--color'], startEnds: true,
+    listFlags: ['-n', '--dry-run', '-l', '-s', '--show', '--summary', '--evaluate'] }],
+  ['make', { valueFlags: ['-C', '--directory', '-f', '--file', '-I'], several: true, startEnds: true,
+    listFlags: ['-n', '--dry-run', '--just-print', '-q', '-t'] }],
+  ['mise', { valueFlags: MISE_VALUE_FLAGS, subcommands: ['run', 'r'], listFlags: ['-n', '--dry-run'] }],
+  ['deno', { valueFlags: ['--cwd', '-c', '--config', '-f', '--filter'], subcommands: ['task'] }],
+  ['task', { valueFlags: ['-d', '--dir', '-t', '--taskfile', '-o', '--output', '-C', '--concurrency'], several: true,
+    listFlags: ['-n', '--dry', '-l', '-a', '--list-all', '--summary', '--status'] }],
+  ['turbo', { valueFlags: ['--filter', '-F', '--cwd', '--concurrency', '--output-logs', '--log-order', '--env-mode', '--cache-dir'],
+    optionalSubcommand: 'run', several: true, listFlags: ['--dry-run', '--dry', '--graph'] }],
+  ['npm-run-all', { valueFlags: ['--max-parallel'], several: true }],
+  ['run-p', { valueFlags: ['--max-parallel'], several: true }],
+  ['run-s', { valueFlags: [], several: true }],
+]);
+const NX_TARGET_FLAGS = new Set(['-t', '--target', '--targets']);
+// Programs whose -w is watch mode; for rollup also in a group (-cw). tsc takes no groups.
+const WATCH_SHORT_FLAG_COMMANDS = new Set(['webpack', 'rollup', 'esbuild', 'tsc', 'tailwindcss']);
+const GROUPED_WATCH_FLAG = /^-[a-z]*w$/;
+// A first positional of watch (or dev) starts watch mode: vitest watch, cargo watch -x test, tsx watch a.ts
+const WATCH_SUBCOMMANDS = new Map([['vitest', new Set(['watch', 'dev'])], ['cargo', new Set(['watch'])], ['tsx', new Set(['watch'])]]);
 // What decides that a dotnet project runs to its end or serves, opens a window or keeps running
 // Every SDK a project file names (Project Sdk=, Import Sdk=, <Sdk Name=>); only the plain console SDK runs to its end
 const DOTNET_SDK_NAMES = /(?:\bSdk|<Sdk\s+Name)\s*=\s*["']([^"']*)["']/gi;
@@ -3790,12 +3832,54 @@ function packageScript(name, args) {
   return scriptWords[scriptIndex];
 }
 
+// True for a script that serves by its name: its first part is dev, start, serve or preview (dev:web, start:dev) and no later
+// part says that it ends. build:dev, db:start and dev:setup end by themselves.
+function isServerScript(script) {
+  const [first, ...rest] = script.toLowerCase().split(SCRIPT_NAME_SEPARATOR);
+  return DEV_SCRIPTS.has(first) && !rest.some(part => ENDING_SCRIPT_PARTS.has(part));
+}
+
+// watch, watch:css, test:watch
+function isWatchScript(script) {
+  const parts = script.toLowerCase().split(SCRIPT_NAME_SEPARATOR);
+  return parts[0] === 'watch' || parts.at(-1) === 'watch';
+}
+
+// The names of the project scripts a command runs: npm run dev, just dev, mise run dev, node --run dev, nx serve web; [] for a
+// program that runs none.
+function projectScripts(name, args) {
+  if (PACKAGE_RUNNERS.has(name)) return [packageScript(name, args) || ''];
+  if (name === 'node') {
+    const runAt = args.findIndex(arg => arg === '--run' || arg.startsWith('--run='));
+    return runAt < 0 ? [] : [args[runAt].slice('--run='.length) || args[runAt + 1] || ''];
+  }
+  if (name === 'nx') return nxTargets(args);
+  const runner = TASK_RUNNERS.get(name);
+  if (!runner || args.some(arg => (runner.listFlags || []).includes(arg))) return [];
+  const words = positionals(args, new Set(runner.valueFlags)).filter(word => !ASSIGNMENT.test(word));
+  if (runner.subcommands && !runner.subcommands.includes(words[0])) return [];
+  const names = runner.subcommands || words[0] === runner.optionalSubcommand ? words.slice(1) : words;
+  const scripts = runner.several ? names : names.slice(0, 1);
+  return runner.startEnds ? scripts.filter(script => !/^start/i.test(script)) : scripts;
+}
+
+// nx serve web, nx run web:serve:production, nx run-many -t serve
+function nxTargets(args) {
+  const [subcommand = '', project = ''] = args.filter(arg => !arg.startsWith('-'));
+  if (subcommand === 'run') return [project.split(':')[1] || ''];
+  if (subcommand !== 'run-many' && subcommand !== 'affected') return [subcommand];
+  const flagAt = args.findIndex(arg => NX_TARGET_FLAGS.has(arg.split('=')[0]));
+  if (flagAt < 0) return [];
+  return (args[flagAt].split('=')[1] || args[flagAt + 1] || '').split(',');
+}
+
 // Runs that watch for changes and never end: vitest watch, cargo watch, a *:watch script, webpack -w.
 function isWatchRun(name, args) {
   const words = args.filter(arg => !arg.startsWith('-'));
-  if (PACKAGE_RUNNERS.has(name)) return WATCH_SCRIPT.test(packageScript(name, args) || '');
+  if (projectScripts(name, args).some(isWatchScript)) return true;
   if (WATCH_SUBCOMMANDS.has(name)) return WATCH_SUBCOMMANDS.get(name).has(words[0]);
-  return WATCH_SHORT_FLAG_COMMANDS.has(name) && args.includes('-w');
+  return WATCH_SHORT_FLAG_COMMANDS.has(name)
+    && args.some(arg => arg === '-w' || (name === 'rollup' && GROUPED_WATCH_FLAG.test(arg)));
 }
 
 // The project a `dotnet run` runs: --project <value>, --project=<value>, -p <value> (a -p value with = is a property),
@@ -3807,7 +3891,9 @@ function dotnetRunProject(args, cwd) {
   const nextWord = flagIndex >= 0 ? beforeSeparator[flagIndex + 1] || '' : '';
   const named = flagged ? flagged.slice('--project='.length) : nextWord;
   const hasProject = Boolean(flagged) || (flagIndex >= 0 && (beforeSeparator[flagIndex] === '--project' || !nextWord.includes('=')));
-  return path.resolve(cwd || process.cwd(), hasProject ? named : '.');
+  // ~/app, $HOME/app and /c/app as Windows names them
+  const project = hasProject ? toWindowsPath(foreign.expandWord(named) ?? named) : '.';
+  return path.resolve(toWindowsPath(cwd || process.cwd()), project);
 }
 
 // True when a project file is a plain console project that runs to its end: only the Microsoft.NET.Sdk SDK, no window
@@ -3842,26 +3928,32 @@ function dotnetProjectIn(folder) {
 }
 
 function isDevServer(name, args, cwd) {
+  // python -m flask run is flask run
+  const moduleAt = PYTHON_COMMAND.test(name) ? args.indexOf('-m') : -1;
+  if (moduleAt >= 0 && PYTHON_SERVER_MODULES.has(args[moduleAt + 1])) return isDevServer(args[moduleAt + 1], args.slice(moduleAt + 2), cwd);
   // serve --help and serve --version print and end; words after -- belong to the program the script runs, and -h is
   // flask run's --host
   const ownArgs = args.includes('--') ? args.slice(0, args.indexOf('--')) : args;
   const informationFlags = name === 'flask' ? FLASK_INFORMATION_FLAGS : INFORMATION_FLAGS;
   if (ownArgs.some(arg => arg !== '--list' && informationFlags.has(arg))) return false;
   const words = args.filter(arg => !arg.startsWith('-'));
-  if (PACKAGE_RUNNERS.has(name)) return DEV_SCRIPTS.has(packageScript(name, args));
-  if (name === 'vite') return words.length === 0 || ['dev', 'serve', 'preview'].includes(words[0]);
-  if (['next', 'nuxt', 'astro'].includes(name)) return words[0] === 'dev';
-  if (name === 'ng' || name === 'webpack') return words[0] === 'serve';
+  if (projectScripts(name, args).some(isServerScript)) return true;
+  if (name === 'vite') {
+    const [subcommand = 'dev'] = positionals(args, VITE_VALUE_FLAGS);
+    return ['dev', 'serve', 'preview'].includes(subcommand);
+  }
+  if (name === 'esbuild') return args.some(arg => /^--serve(?:dir)?(?:=|$)/.test(arg));
+  if (SERVER_SUBCOMMANDS.has(name)) {
+    const { subcommands, valueFlags } = SERVER_SUBCOMMANDS.get(name);
+    return subcommands.includes(positionals(args, new Set(valueFlags))[0]);
+  }
   if (ALWAYS_SERVERS.has(name)) return true;
-  if (['python', 'python3', 'py'].includes(name)) {
+  if (PYTHON_COMMAND.test(name)) {
     const runsManage = /(^|[\\/])manage\.py$/.test(words[0] || '') && words[1] === 'runserver';
     return runsManage || (args[args.indexOf('-m') + 1] === 'http.server' && args.includes('-m'));
   }
   if (name === 'php') return args.includes('-S') || (words[0] === 'artisan' && words[1] === 'serve');
-  if (name === 'hugo') return words[0] === 'server';
-  if (name === 'django-admin') return words[0] === 'runserver';
   if (name === 'dotnet') return words[0] === 'run' && dotnetRunNeverEnds(args, cwd);
-  if (name === 'flask') return words[0] === 'run';
   return false;
 }
 
@@ -6356,7 +6448,9 @@ function checkCommand(name, args, context, argTokens = [], inputUnknown = false,
   if (stopsPortHolder(name, args)) stopByPortBlocked();
   if (['fd', 'rg', 'ast-grep', 'sg'].includes(name)) checkSearchRoots(name, args, context);
   if (isWatchRun(name, args)) advise('watch mode never ends', 'run once');
-  if (isDevServer(name, args, context.cwd || context.inputCwd)) stop(DEV_SERVER_HINT.rule, DEV_SERVER_HINT.use);
+  // (dotnet run reads its project: the folder the last cd went to)
+  const projectFolder = name === 'dotnet' ? secretDirectories(context).at(-1) : null;
+  if (isDevServer(name, args, projectFolder)) stop(DEV_SERVER_HINT.rule, DEV_SERVER_HINT.use);
   // PowerShell's aliases sc, ac and ni are Set-Content, Add-Content and New-Item
   const writer = context.dialect === 'powershell' ? POWERSHELL_WRITE_ALIASES.get(name) || name : name;
   if (WRITE_COMMANDS.has(writer) || (writer === 'new-item' && args.some(arg => psParameterPrefix(arg, '-value')))) {
