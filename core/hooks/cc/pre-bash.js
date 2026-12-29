@@ -5142,6 +5142,7 @@ function checkSecretNamesHandedOn(command, name, args, words, start, context) {
     if (secretArg !== undefined) refuseSecretWord(secretArg, context);
     secretReadBlocked();
   }
+  context.runsPlainly = words.slice(0, start).every(word => STATEMENT_WORD.test(word));
   if (!namesSecret && handedOn && listsSecretFile(name, args, context) && !lineOnlyShowsNames(context)) secretReadBlocked();
   if (handedOn && lib.client.configsWithSecrets && !PATH_PART_PRINTERS.has(name) && lineHoldsReader(context)) {
     named.forEach(arg => refuseConfigWord(arg, context));
@@ -5344,12 +5345,34 @@ function listsSecretFile(name, args, context) {
   });
 }
 
+// The words before a command that change nothing about where it runs (not env -C, sudo or wsl).
+const STATEMENT_WORD = /^(?:if|then|elif|else|while|until|do|!|\{|time)$/;
+// a function, an alias or the second round of a loop may run fd elsewhere than the words before it tell
+const FD_RUNS_LATER = /\b(?:alias|set-alias|new-alias|sal|nal|trap)\b|\bdo\b[^]*\bfd\b|(?:\b(?:for|foreach|foreach-object|while|do)\b|%)[^{;]*\{[^}]*\bfd\b/i;
+// Commands besides those that show names after which fd still lists the same files in the same folder.
+const FILE_KEEPERS = new Set(['fd', 'xargs', 'sed', 'diff', 'jq', 'yq', 'set', 'if', 'fi', 'done', 'then', 'else', 'esac', 'case']);
+
+// context.listingUnsure: a command before may have changed the folder or its files in a way the hook does not follow (cd -, popd,
+// source, z src, touch, git checkout), so what fd lists for the hook is not what it lists for the shell.
+function recordListingDoubt(command, context) {
+  const words = command.words.map(token => token.value);
+  const start = commandStart(words, null, context.dialect);
+  if (command.redirectTargets.some(target => namesSecretFile(target, context))) context.listingUnsure = true;
+  if (start >= words.length) return;
+  const name = commandName(words[start]);
+  const args = words.slice(start + 1);
+  const isPlainCd = CD_COMMANDS.has(name) && args.length > 0 && !args.some(arg => /^[-+]\d*$|OLDPWD/.test(arg)) && !mentionsCdPath(context.raw);
+  const isGitReader = name === 'git' && GIT_READ_SUBCOMMANDS.has(args[gitSubcommandIndex(args)]);
+  if (!isPlainCd && !isGitReader && ![NAME_LIST_SHOWERS, NAME_LINE_FILTERS, FILE_KEEPERS].some(names => names.has(name))) context.listingUnsure = true;
+}
+
 // True when fd with these arguments lists a secret file, or a folder that directly holds one (a command may read the folder);
 // also when the hook cannot tell: a computed word, a folder it does not know, fd args after the ; of -x, a listing cut short.
 function fdListsSecretFile(args, context) {
   const { own, run } = fdExecParts(args);
   const folders = secretDirectories(context);
   const isUnread = arg => FD_UNREAD_LISTING.test(arg) || /[$`]/.test(arg);
+  if (container || !context.runsPlainly || context.listingUnsure || context.definesFunction || FD_RUNS_LATER.test(context.raw)) return true;
   if (own.some(isUnread) || (run || []).some(word => /^\\?;$/.test(word)) || !folders.every(Boolean)) return true;
   if (searchRoots('fd', own).some(root => BAD_SEARCH_ROOT.test(root))) return true;
   const words = own.map(arg => programPath(arg, context));
@@ -9448,11 +9471,12 @@ const DIRECTORY_CHANGE_WORD = /(?<![\w.-])(?:cd|chdir|pushd|popd|set-location|sl
 // True for a statement of the line itself: in no branch, loop, group or pipe, and after no && or ||.
 const surelyRuns = (command, context) => context.candidateBlocks.length === 1 && !mayNotSetVariables(command, context);
 
-// The folder a relative cd leads to from `folder`, in its spelling; as a full path when .. would take away a ~ or $TEMP it starts with.
+// The folder a relative cd leads to from `folder`, in its spelling; null when .. would take away the ~ or $TEMP it starts with.
 function folderBelow(folder, relative) {
   const from = lib.normalizeSlashes(folder);
-  const isPlain = /^(?:\/|[a-z]:)/i.test(from) || !relative.split('/').includes('..');
-  return isPlain ? path.posix.normalize(`${from}/${relative}`) : foreign.directoryOf(relative, [foreign.directoryOf(folder, [])].filter(Boolean));
+  const [root] = from.split('/');
+  const joined = path.posix.normalize(`${from}/${relative}`);
+  return !/^[~$%]/.test(root) || joined === root || joined.startsWith(`${root}/`) ? joined : null;
 }
 
 // The folder a cd goes to: { full, written }, the full path and the spelling of the line; null when the hook cannot read it.
@@ -15036,6 +15060,7 @@ function analyzeText(text, context, depth, dialect, inputsRunAsScript = false) {
     recordCandidates(command, context, dialect, line, index);
     recordStatementAssignments(command, context);
     recordSettledFolder(command, unexpanded, context);
+    recordListingDoubt(command, context);
     recordDirectoryChange(command, context);
     recordCopiedFiles(command, context);
     recordWrittenScript(line, index, context, dialect);
@@ -15203,7 +15228,7 @@ lib.main(HOOK, input => {
   // inSubmodules: the command being checked is one of git submodule foreach (analyzeGitInnerCommands)
   // confirmations: the asks of the commands checked so far (collectConfirmation), confirmation the current one's
   const context = { raw: command, cwd: startDirectory, inputCwd: startDirectory, confirmation: null, confirmations: [],
-    settledFolder: startDirectory, stopsOnError: false, madeFolders: new Set(), removedPaths: [], afterMkdir: null,
+    settledFolder: startDirectory, stopsOnError: false, listingUnsure: false, runsPlainly: false, madeFolders: new Set(), removedPaths: [], afterMkdir: null,
     definesFunction: false, runsInBackground, monitored, sleepSeconds: 0,
     dialect: null, depth: 0, profileVariables: new Set(), gitHooksSwitches: new Set(), gitIndexFile: null, knownValues: new Map(), uncertainRun: false,
     inUnknownFolder: false, shellAliases: new Map(), candidates: new LayeredValues(new Map()), candidateBlocks: [], candidateDirectories: [],

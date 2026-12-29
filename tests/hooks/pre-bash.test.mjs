@@ -477,6 +477,12 @@ describeEachClient(BASH_CLIENTS, target => {
         checkResult(runHook(command, { cwd }), 0);
       }
     }
+    for (const command of ['fd -H | xargs cat', 'cd src && fd -H | xargs cat', 'git status; fd -H | xargs cat']) checkResult(runHook(command, { cwd: clean }), 0);
+    // the shell may be in another folder than the one the hook lists, or the files may have changed
+    for (const command of ['cd "$x"; fd -H | xargs cat', 'cd -; fd -H | xargs cat', 'cd "$OLDPWD"; fd -H | xargs cat', 'popd; fd -H | xargs cat', '. ./go.sh; fd -H | xargs cat', 'z src; fd -H | xargs cat',
+      'env -C /c/other fd -H | xargs cat', 'docker exec web sh -c "fd -H | xargs cat"', 'touch .env; fd -H | xargs cat', 'git checkout x; fd -H | xargs cat', 'while x; do fd -H | xargs cat; cd ..; done']) {
+      checkResult(runHook(command, { cwd: clean }), 2, REFUSAL);
+    }
     checkResult(runHook('fd -H . -x cat', { cwd: clean }), 'ask', 'fd --exec');
     checkResult(runHook('fd -H . src -x stat {}', { cwd: clean }), 'ask', 'fd --exec');
   });

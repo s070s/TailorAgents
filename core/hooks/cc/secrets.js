@@ -19,17 +19,14 @@ const { globMatches } = require('./spellings');
 
 // A file name that holds secrets; in .env* a glob character may follow .env (cat .env*).
 // An id_rsa name with a code or text extension (id_rsa.go, id_rsa_test.go) is a source file about keys, not a key.
-// process.env, import.meta.env and PowerShell's $settings.env are code, no prod.env.
-const SECRET_NAME = /^(\.env([.*?_-].*)?|(?!\$|(?:process|bun|(?:import\.)?meta)\.env$).+\.env|\.dev\.vars|\.envrc|mise\.local\.toml|.+\.pem|.+\.key|.+\.pfx|.+\.p12|.+\.ppk|\.git-credentials|\.netrc|_netrc|\.pypirc|\.pgpass|\.credentials\.json|mcp-auth\.json|id_(rsa|dsa|ecdsa|ed25519)(?!.*\.(pub|go|js|ts|py|rs|cs|md|txt)$).*)$/;
+// process.env, import.meta.env and PowerShell's $settings.env are code, no prod.env; f=.env (local f=.env) and @([string]'.env')
+// are words around a name.
+const SECRET_NAME = /^(\.env([.*?_-].*)?|(?!\$|(?:process|bun|(?:import\.)?meta)\.env$)[^=[\]'"]+\.env|\.dev\.vars|\.envrc|mise\.local\.toml|.+\.pem|.+\.key|.+\.pfx|.+\.p12|.+\.ppk|\.git-credentials|\.netrc|_netrc|\.pypirc|\.pgpass|\.credentials\.json|mcp-auth\.json|id_(rsa|dsa|ecdsa|ed25519)(?!.*\.(pub|go|js|ts|py|rs|cs|md|txt)$).*)$/;
 // .env templates hold no secrets and stay readable and editable, a stage's too (.env.local.example, a glob .env.*.example)
 const ENV_TEMPLATES = new Set(['.env.example', '.env.sample', '.env.template', '.env.dist']);
 // .env-example, .env-prod.example, example.env and prod.example.env
 const OTHER_ENV_TEMPLATE = /^(?:\.env[-_](?:.*\.)?|(?!\.env\.)(?:.+[._-])?(?=[a-z]+\.env$))(?:example|sample|template|dist)(?:\.env)?$/;
-// (a .bak of a template is one too)
-const isEnvTemplate = fileName => {
-  const name = fileName.replace(/\.bak$/, '');
-  return ENV_TEMPLATES.has(name.replace(/^\.env[.*].*(?=\.)/, '.env')) || OTHER_ENV_TEMPLATE.test(name);
-};
+const isEnvTemplate = fileName => ENV_TEMPLATES.has(fileName.replace(/^\.env[.*].*(?=\.)/, '.env')) || OTHER_ENV_TEMPLATE.test(fileName);
 // Sample secret and everyday names: a glob that matches a secret but no everyday file is read as a secret path.
 const SECRET_NAME_SAMPLES = ['.env', '.env.local', '.env.production', 'prod.env', '.envrc', 'mise.local.toml', 'cert.pem',
   'server.key', 'cert.pfx', 'cert.p12', 'putty.ppk', 'id_rsa', 'id_dsa', 'id_ecdsa', 'id_ed25519', '.git-credentials',
@@ -270,9 +267,10 @@ function credentialEntryOf(filePath, directory) {
   if (filePath === undefined || filePath === null) return null;
   const names = namesOf(filePath, directory);
   if (names.some(name => STORE_BACKUP.test(name))) return backedUpEntryOf(filePath, directory);
-  // the folder it is relative to may lie in a store, and a variable may hold the store's name
-  const written = `${directory || process.cwd()}/${filePath}`.toLowerCase();
-  const mayBeBelow = store => written.includes(store.name) || SHORT_NAME_PART.test(written) || /[$%]/.test(written);
+  // the folder it is relative to may lie in a store, and a variable may hold the store's name (its value costs no disk lookup)
+  const texts = [directory || process.cwd(), String(filePath)];
+  const written = [...texts, ...texts.filter(text => /[$%~]/.test(text)).map(text => foreign.expandWord(text) || '')].join('/').toLowerCase();
+  const mayBeBelow = store => written.includes(store.name) || SHORT_NAME_PART.test(written);
   const stores = credentialStoresOf().filter(store => (store.isFolder ? mayBeBelow(store) : names.includes(store.name)));
   if (stores.length === 0) return null;
   const forms = openedAbsolutes(filePath, directory).flatMap(comparableForms);
