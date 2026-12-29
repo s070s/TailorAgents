@@ -1501,7 +1501,8 @@ describeEachClient(ALL_CLIENTS, target => {
   });
 });
 
-// Every refusal text pre-bash.js gives as a string literal (stop('...'), lib.block(HOOK, '...')) is named by a case's
+// Every refusal text pre-bash.js gives as a string literal (stop('...'), lib.block(HOOK, '...'), refuseGuard(x, '...'), the
+// `rule` of a rule table, a ..._RULE constant) is named by a case's
 // reason, so dropping a rule leaves a case red. The literals below are covered by another test, or cannot be reached by a
 // case; each entry says where.
 describe('every refusal text of pre-bash.js has a case', () => {
@@ -1516,18 +1517,28 @@ describe('every refusal text of pre-bash.js has a case', () => {
     ['never commit secrets: git ', 'needs a repo with a secret file: "git add of a folder, of everything or of a pattern ..." (this file)'],
     ['the files this rg search would read could not be listed in time for secret files', 'needs an rg listing that times out'],
     [' is told to switch every hook off', "the client's own command that switches every hook off (this file)"],
+    ['the redirect writes it', "the rule for shell writes into the client's own files refuses it first; this one is left for a config dir below temp"],
     ['unsetting core.hooksPath turns the hooks off', 'needs a repo whose key points at a hook folder (this file)'],
   ]);
   const LITERAL = /\b(?:stop|advise|lib\.block)\(\s*(?:HOOK,\s*)?(['"`])((?:\\.|(?!\1).)*)\1/g;
+  // the texts of a rule table and of the constants that hold one
+  const RULE_LITERAL = /(?:\brule: |\b[A-Z_]+_RULE = )(['"`])((?:\\.|(?!\1).)*)\1/g;
+  // every text of a refuseGuard call, which takes the file and how the command writes it
+  const GUARD_CALL = /^(?!function).*\brefuseGuard\((.*)$/gm;
+  const TEXT = /(['"`])((?:\\.|(?!\1).)*)\1/g;
   const MIN_CHUNK_LENGTH = 8;
 
   // The literal's fixed text pieces (the parts between ${...}), lower case, long enough to name a rule.
   const chunksOf = literal => literal.replace(/\\(.)/g, '$1').split(/\$\{[^}]*\}/).map(piece => piece.toLowerCase().trim())
     .filter(piece => piece.length >= MIN_CHUNK_LENGTH);
-  const literals = [...SOURCE.matchAll(LITERAL)].map(match => match[2]);
+  const guardTexts = [...SOURCE.matchAll(GUARD_CALL)].flatMap(call => [...call[1].matchAll(TEXT)].map(match => match[2]))
+    .filter(text => chunksOf(text).length > 0);
+  const literals = [...SOURCE.matchAll(LITERAL), ...SOURCE.matchAll(RULE_LITERAL)].map(match => match[2]).concat(guardTexts);
 
   test('the scan finds the refusal texts', () => {
     assert.ok(literals.length > 50, `found ${literals.length}`);
+    assert.ok(guardTexts.length > 10, `found ${guardTexts.length} of refuseGuard`);
+    assert.ok(literals.some(literal => literal.startsWith('following a log')), 'the rule table is read');
   });
 
   test('no allowance names a text the source no longer has', () => {
