@@ -4269,7 +4269,10 @@ function checkSecretNamesHandedOn(command, name, args, words, start, context) {
   const outerWords = powershell && isArgumentGroup(command) ? command.previous.words.map(token => token.value) : [];
   const testsOnly = commandName(outerWords[commandStart(outerWords, null, dialect)] || '') === 'test-path';
   if (testsOnly && !assigned && !writesNames && !pipesInsideGroup(command) && !args.some(isOutputVariableFlag)) return;
-  const handedOn = context.outputHandedOn || pipe.reachesPathUser || SUBSTITUTION_OPENERS.has(command.before)
+  const loopItem = powershell ? foreachItemOf(command) : undefined;
+  const loops = loopItem !== undefined && handsOnItem(command, loopItem);
+  if (loopItem !== undefined && !loops && !assigned && !writesNames && !pipe.reachesPathUser) return;
+  const handedOn = loops || context.outputHandedOn || pipe.reachesPathUser || SUBSTITUTION_OPENERS.has(command.before)
     || assigned || callsItem || (powershell && isArgumentGroup(command)) || execs;
   if (namesSecret && (handedOn || writesNames)) {
     if (secretArg !== undefined) refuseSecretWord(secretArg, context);
@@ -4374,6 +4377,7 @@ function listsSecretFile(name, args, context) {
   // refused as a named secret)
   if (name === 'fd') return showsHidden && !args.some(arg => /^(?:-g|--glob|-e|--extension)(?:=|$)/.test(arg));
   if (!FOLDER_LISTERS.has(name)) return false;
+  if (powershell && args.some(arg => /^-ad$/i.test(arg) || (arg.length > 3 && psParameterPrefix(arg, '-directory')))) return false;
   const showsDotNames = showsHidden || powershell;
   const cwds = secretDirectories(context).filter(Boolean);
   if (cwds.length === 0) return false;
@@ -11043,7 +11047,7 @@ function withComputedShellNamed(command) {
 // call in an argument as a computed word. A bash command is checked again with the words a ${x:-a b} in it may give.
 function analyzeCommand(command, runsAsScript, context, depth, dotSources = 0) {
   const powershell = context.dialect === 'powershell';
-  const written = powershell ? withGluedAssignmentSplit(command) : command;
+  const written = powershell ? withGluedAssignmentSplit(withForeachSource(command)) : command;
   const waitedBefore = context.sleepSeconds || 0;
   analyzeCommandWords(written, runsAsScript, context, depth, dotSources);
   const grouped = powershell ? withGroupArguments(written) : written;
@@ -11308,6 +11312,32 @@ function withComputedMethodCalls(command) {
   const words = command.words.map(token => (token.methodCall
     ? { type: 'word', value: COMPUTED_LIST_WORD, quoted: false, expansions: [], refs: [], braces: false } : token));
   return { ...command, words };
+}
+
+// foreach ($x in git stash) { }: the command the loop runs for its items, with `foreachItem` ($x); the command itself when
+// a value stands there ('find', 1,2, $list, @( )) or it is no foreach.
+function withForeachSource(command) {
+  const source = foreachSourceWords(command, command.previous, 'powershell');
+  if (!source || source.length === 0) return command;
+  const [first, ...rest] = command.words.slice(-source.length);
+  if (first.quoted || !/^(?:[a-z_~]|\.{1,2}[\\/])/i.test(first.value) || first.value.endsWith(',')) return command;
+  return { ...command, words: [first, ...rest], writtenWords: undefined, foreachItem: command.words[0].value };
+}
+
+// The variable of the foreach statement whose list the command gives, bare or in ( ); undefined for any other command.
+function foreachItemOf(command) {
+  const [variable, keyword, ...rest] = command.before === '(' && command.previous ? command.previous.words : [];
+  return command.foreachItem || (keyword && keyword.value.toLowerCase() === 'in' && rest.length === 0 ? variable.value : undefined);
+}
+
+// True when a command after it takes the loop's item as an argument: gc $f.Name, not a lone $f.Name, a size or what is printed.
+function handsOnItem(command, item) {
+  const use = new RegExp(`${item.replace(/[$]/g, '\\$&')}(?!\\w)(\\.\\w+)?`, 'gi');
+  for (let { next } = command; next; { next } = next) {
+    const takes = !SHELL_TEXT_PRODUCERS.has(commandName(next.words[0]?.value || '')) && next.words.slice(1).some(({ value }) => [...value.matchAll(use)].some(([, member]) => !NO_PATH_MEMBER.test(member || '')));
+    if (takes) return true;
+  }
+  return false;
 }
 
 // $p=git stash, $p.x=git stash, $p =git stash: PowerShell runs the command glued to the assignment. The command with

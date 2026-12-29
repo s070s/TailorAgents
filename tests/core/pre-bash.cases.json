@@ -4313,5 +4313,21 @@
   { "tool": "PowerShell", "command": "cmd /c '\"\"C:\\VS 2022\\vcvars64.bat\" x64 && cl a.c\"'", "expect": 0 },
   { "tool": "PowerShell", "command": "cmd /c '\"C:\\Program Files\\Git\\cmd\\git.exe\" status'", "expect": 0 },
   { "tool": "PowerShell", "command": "cmd /c 'echo \"a\" && echo \"b\"'", "expect": 0 },
-  { "tool": "PowerShell", "command": "cmd /c '\"C:\\a b\\x.exe\" \"rm y\"'", "expect": 0 }
+  { "tool": "PowerShell", "command": "cmd /c '\"C:\\a b\\x.exe\" \"rm y\"'", "expect": 0 },
+  { "tool": "PowerShell", "command": "foreach ($x in git reset --hard) { $x }", "expect": 2, "reason": "never discard changes" },
+  { "tool": "PowerShell", "command": "foreach ($l in git stash) { $l }", "expect": 2, "reason": "never stash changes" },
+  { "tool": "PowerShell", "command": "foreach ($f in Get-ChildItem -Recurse -Filter *.ts) { $f.Name }", "expect": 2 },
+  { "tool": "PowerShell", "command": "foreach ($l in git push) { $l }", "expect": "ask" },
+  { "tool": "PowerShell", "command": "foreach ($l in Remove-Item x -PassThru) { $l }", "expect": "ask" },
+  { "tool": "PowerShell", "command": "foreach ($i in 1,2) { $i }", "expect": 0 },
+  { "tool": "PowerShell", "command": "foreach ($n in 'git push') { $n }", "expect": 0 },
+  { "tool": "PowerShell", "command": "foreach ($d in $list) { $d }", "expect": 0 },
+  { "tool": "PowerShell", "command": "foreach ($d in (gci -Directory)) { $d.Name }", "expect": 0 },
+  { "tool": "PowerShell", "command": "foreach ($l in git status) { $l }", "expect": 0 },
+  { "tool": "PowerShell", "command": "foreach ($i in 1..5) { $i }", "expect": 0 },
+  { "tool": "PowerShell", "command": "foreach ($n in @('find','tree')) { $n }", "expect": 0 },
+  { "tool": "PowerShell", "command": "foreach ($n in \"find\",\"tree\") { $n }", "expect": 0 },
+  { "tool": "PowerShell", "command": "foreach ($n in gci src) { gc $n.FullName }", "expect": 0 },
+  { "tool": "PowerShell", "command": "foreach($n in [IO.Path]::GetTempPath()){ $n }", "expect": 0 },
+  { "tool": "PowerShell", "command": "foreach ($f in gci) { Write-Host $f.Name; $f.Length }", "expect": 0 }
 ]
