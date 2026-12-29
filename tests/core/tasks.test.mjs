@@ -2217,26 +2217,120 @@ test("build rewrites a 2.2 task file as 2.3 and check passes; show --full prints
   });
 });
 
-test("check still catches a broken field, a stray fixed-text block and a wrong schema_version", () => {
+// One row per rule of `check`: one field of a valid project is changed, check exits 1 and names the rule.
+const doneWith = (change) => (task) => { task.tracking.status = "done"; change(task); };
+const TASK_RULES = [
+  ["an array field", (task) => { task.acceptance_criteria = {}; }, /acceptance_criteria: expected an array/],
+  ["an object field", (task) => { task.validation = "none"; }, /validation: expected an object/],
+  ["a missing key", (task) => { delete task.validation.commands; }, /keys differ from the template \(missing: commands\)/],
+  ["the file name", (task) => { task.task_id = "R-9"; }, /file name must be <task_id>\.json/],
+  ["an unsafe id", (task) => { task.task_id = "a b"; }, /task_id is not a safe file name/],
+  ["the source type", (task) => { task.task.source.type = "rumour"; }, /bad source type rumour/],
+  ["the schema version", (task) => { task.schema_version = "2.4"; }, /schema_version must be 2\.3/],
+  ["the project id", (task) => { task.tracking.project_id = "Other"; }, /tracking\.project_id must be Demo/],
+  ["a placeholder", (task, placeholder) => { task.task.title = placeholder; }, /task\.title: unfilled \{\{placeholder\}\}/],
+  ["the status", (task) => { task.tracking.status = "finished"; }, /bad status finished/],
+  ["the order", (task) => { task.tracking.execution_order = "1"; }, /execution_order must be a number/],
+  ["blocked_owner", (task) => { task.tracking.status = "blocked_owner"; task.tracking.owner_required = false; }, /blocked_owner needs owner_required true/],
+  ["an owner task", (task) => { task.tracking.owner_required = true; }, /owner task needs human_intervention/],
+  ["the done date", doneWith((task) => { task.tracking.done_date = "2020-01-01"; }), /done_date must match timestamps\.completed_at/],
+  ["the done commit", doneWith((task) => { task.tracking.done_commit = "abc1234"; }), /done_commit must equal git\.completion_commit/],
+  ["completion data of an open task", (task) => { task.tracking.done_date = "2020-01-01"; }, /only done tasks may have completion data/],
+  ["a stack item", (task) => { task.context.stack = [{ name: 5, version: null }]; }, /context\.stack items need a name/],
+  ["a runtime version", (task) => { task.context.runtime_versions = { node: 24 }; }, /context\.runtime_versions values must be strings/],
+  ["a requirement id twice", (task) => { task.requirements.functional.push(structuredClone(task.requirements.functional[0])); }, /requirement ids must be unique/],
+  ["a criterion without a requirement", (task) => { task.acceptance_criteria[0].requirement_ids = []; }, /covers no requirement/],
+  ["a criterion with an unknown requirement", (task) => { task.acceptance_criteria[0].requirement_ids = ["ZZ-1"]; }, /names unknown requirement ZZ-1/],
+  ["a done task without a result", doneWith(() => {}), /has no result, but the task is done/],
+  ["a result status", (task) => { task.acceptance_criteria[0].result = { status: "maybe" }; }, /result status must be one of/],
+  ["a failed result of a done task", doneWith((task) => { task.acceptance_criteria[0].result = { status: "fail" }; }), /failed, but the task is done/],
+  ["a fixed value", (task) => { task.validation.expected_result = "x"; }, /validation\.expected_result must stay/],
+  ["a dependency on itself", (task) => { task.tracking.depends_on = ["R-1"]; }, /depends_on itself/],
+  ["an unknown dependency", (task) => { task.tracking.depends_on = ["NOPE"]; }, /depends_on unknown task NOPE/],
+  ["a later dependency and a cycle", (task) => { task.tracking.depends_on = ["R-2"]; }, /depends_on R-2, which is ordered later[\s\S]*dependency cycle: /],
+  ["an unknown parent", (task) => { task.tracking.parent_id = "NOPE"; }, /parent_id unknown task NOPE/],
+];
+const CONFIG_RULES = [
+  ["a missing key", (config) => { delete config.validation_commands; }, /config\.json: missing key validation_commands/],
+  ["the schema", (config) => { config.schema = "x"; }, /config\.json: schema must be/],
+  ["the project id", (config) => { config.project_id = ""; }, /project_id must be a non-empty string/],
+  ["a stack item", (config) => { config.stack = [{ name: 5 }]; }, /config\.json: stack\[0\] needs a name/],
+  ["the runtime versions", (config) => { config.runtime_versions = []; }, /runtime_versions must be an object of version texts/],
+  ["a validation command", (config) => { config.validation_commands = [{ command: "" }]; }, /validation_commands\[0\] must be/],
+  ["the git mode", (config) => { config.git = "sometimes"; }, /git must be one of/],
+];
+
+test("check names every rule that one changed field breaks", () => {
+  withTempDir((dir) => {
+    const root = makeProject(path.join(dir, "repo"));
+    importSample(dir, root, [{ id: "R-1", title: "One", objective: "One." }, { id: "R-2", title: "Two", objective: "Two.", depends_on: ["R-1"] }]);
+    const placeholder = JSON.stringify(readTemplate()).match(/"(\{\{[^{}"]+\}\})"/)[1];
+    const expectProblem = (filePath, name, change, pattern) => {
+      const original = fs.readFileSync(filePath, "utf8");
+      const value = JSON.parse(original);
+      change(value, placeholder);
+      writeJsonFile(filePath, value);
+      const checked = run(root, "check", "--root", root);
+      assert.equal(checked.code, 1, `${name}: ${checked.out}`);
+      assert.match(checked.out, pattern, name);
+      fs.writeFileSync(filePath, original);
+    };
+    for (const row of TASK_RULES) expectProblem(projectFile(root, "tasks", "R-1.json"), ...row);
+    for (const row of CONFIG_RULES) expectProblem(projectFile(root, "config.json"), ...row);
+    const healthy = run(root, "check", "--root", root);
+    assert.equal(healthy.code, 0, healthy.out);
+  });
+});
+
+test("check names broken and doubled task files and stale or doubled resume texts", () => {
   withTempDir((dir) => {
     const root = makeProject(path.join(dir, "repo"));
     importSample(dir, root, [{ id: "R-1", title: "One", objective: "One." }]);
-    const taskPath = projectFile(root, "tasks", "R-1.json");
-    const original = readJsonFile(taskPath);
-    const cases = [
-      [(task) => { task.tracking.status = "finished"; }, /bad status finished/],
-      [(task) => { delete task.validation.commands; }, /keys differ from the template/],
-      [(task) => { task.output = { format: "json" }; }, /keys differ from the template/],
-      [(task) => { task.schema_version = "2.4"; }, /schema_version must be 2\.3/],
-    ];
-    for (const [mutate, pattern] of cases) {
-      const task = structuredClone(original);
-      mutate(task);
-      writeJsonFile(taskPath, task);
+    const checkFails = (pattern) => {
       const checked = run(root, "check", "--root", root);
       assert.equal(checked.code, 1, checked.out);
       assert.match(checked.out, pattern);
-    }
+    };
+    const broken = projectFile(root, "tasks", "BAD.json");
+    fs.writeFileSync(broken, "{");
+    checkFails(/tasks\/BAD\.json: /);
+    fs.writeFileSync(broken, "[]");
+    checkFails(/tasks\/BAD\.json: not a JSON object/);
+    fs.copyFileSync(projectFile(root, "tasks", "R-1.json"), broken);
+    checkFails(/duplicate task_id R-1/);
+    fs.rmSync(broken);
+    fs.appendFileSync(projectFile(root, "TASKS.md"), "edited by hand\n");
+    checkFails(/out of date \(run build\)/);
+    const task = readTask(root, "R-1");
+    task.task.title = "▶ RESUME HERE";
+    writeJsonFile(projectFile(root, "tasks", "R-1.json"), task);
+    checkFails(/needs exactly one resume marker/);
+  });
+});
+
+test("check names every git mode that does not match the ignore rules", () => {
+  withTempDir((dir) => {
+    const root = makeProject(makeGitRepo(path.join(dir, "repo")));
+    const setMode = (mode) => writeJsonFile(projectFile(root, "config.json"), { ...readJsonFile(projectFile(root, "config.json")), git: mode });
+    const checkFails = (mode, pattern, at = root) => {
+      setMode(mode);
+      const checked = run(at, "check", "--root", at);
+      assert.equal(checked.code, 1, checked.out);
+      assert.match(checked.out, pattern);
+    };
+    checkFails("ignored", /git mode ignored, but \.gitignore does not hold/);
+    checkFails("local", /git mode local, but \.git\/info\/exclude does not hold/);
+    assert.equal(run(root, "git-mode", "--root", root, "ignored").code, 0);
+    checkFails("tracked", /git mode tracked, but a tasks\.mjs ignore line is present/);
+    assert.equal(run(root, "git-mode", "--root", root, "tracked").code, 0);
+    fs.writeFileSync(path.join(root, ".gitignore"), ".agents/\n");
+    checkFails("tracked", /git mode tracked, but git ignores .* by the rule/);
+    const below = makeProject(path.join(root, "below"));
+    writeJsonFile(projectFile(below, "config.json"), { ...readJsonFile(projectFile(below, "config.json")), git: "local" });
+    assert.match(run(below, "check", "--root", below).out, /not the git top-level folder/);
+    const outside = makeProject(path.join(dir, "outside"));
+    writeJsonFile(projectFile(outside, "config.json"), { ...readJsonFile(projectFile(outside, "config.json")), git: "local" });
+    assert.match(run(outside, "check", "--root", outside).out, /git gave no answer for the project root/);
   });
 });
 
