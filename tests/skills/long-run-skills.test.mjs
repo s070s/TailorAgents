@@ -803,4 +803,127 @@ describeEachClient(ALL_CLIENTS, target => {
     for (const [name, text] of Object.entries(texts)) assert.match(text, /secret or personal data[^.]*path:line[^.]*never the value/, name);
     for (const name of ['SKILL.md', 'auditor brief']) assert.match(texts[name], /fix for a secret always includes rotating it/, name);
   });
+
+  // ---- audit 4: pair_scan.py, leftovers.mjs, the pipeline texts and lock.sh ----
+
+  function scanFixture(name, files, ...args) {
+    for (const [file, text] of Object.entries(files)) writeFile(`${name}/${file}`, text);
+    return runPython(PAIR_SCAN, ['--root', path.join(testDir, name), ...args]);
+  }
+  const rowsOf = result => Object.fromEntries(JSON.parse(result.out).map(row => [row.key, row.kind]));
+
+  test('pair_scan.py does not count a commented-out line, js and gd', { skip: noPython() }, () => {
+    const js = scanFixture('ps4-comment-js', { 'a.ts': 'bus.emit("saved");\n  // bus.on("saved", redraw);\nconst url = "http://x"; bus.on("kept", f); bus.emit("kept");\n' }, '--preset', 'js-events', '--json');
+    assert.deepEqual(rowsOf(js), { saved: 'PRODUCED-NOT-CONSUMED' }, js.out + js.err);
+    const gd = scanFixture('ps4-comment-gd', { 'a.gd': 'signal died\nfunc f():\n\tdied.emit()\n\t# died.connect(on_died)\n' }, '--preset', 'godot-signals', '--json');
+    assert.deepEqual(rowsOf(gd), { died: 'PRODUCED-NOT-CONSUMED' }, gd.out + gd.err);
+  });
+
+  test('pair_scan.py keeps a whole key: slashes and hyphens do not pair unrelated channels', { skip: noPython() }, () => {
+    const js = scanFixture('ps4-keys-js', { 'a.ts': 'bus.emit("user/created");\nbus.on("user/deleted", f);\nbus.emit(`row:${id}`);\nbus.emit("a,b"); bus.on("a,b", f);\n' }, '--preset', 'js-events', '--json');
+    assert.deepEqual(rowsOf(js), { 'user/created': 'PRODUCED-NOT-CONSUMED', 'user/deleted': 'CONSUMED-NOT-PRODUCED' }, js.out + js.err);
+    const gd = scanFixture('ps4-keys-gd', { 'a.tscn': '[node name="a" groups=["npc-enemy", "boss"]]\n', 'b.gd': 'get_tree().get_nodes_in_group(&"npc-enemy")\nis_in_group("boss")\n' }, '--preset', 'godot-groups', '--json');
+    assert.deepEqual(rowsOf(gd), {}, gd.out + gd.err);
+  });
+
+  test('pair_scan.py knows await, typed calls and .jsx, takes no disconnect for a listener and names undeclared signals', { skip: noPython() }, () => {
+    const gd = scanFixture('ps4-forms-gd', { 'a.gd': [
+      'signal waited', 'signal dropped', 'func f():', '\twaited.emit()', '\tawait waited', '\tdropped.emit()', '\tdisconnect("dropped", f)',
+      '\tbutton.pressed.connect(f)', '\tawait load_all()', '',
+    ].join('\n') }, '--preset', 'godot-signals', '--json');
+    assert.deepEqual(rowsOf(gd), { dropped: 'PRODUCED-NOT-CONSUMED', pressed: 'CONSUMED-NOT-DECLARED' }, gd.out + gd.err);
+    const js = scanFixture('ps4-forms-js', { 'a.jsx': 'bus.emit<Payload>("typed");\n', 'b.mts': 'bus.on<Payload>("typed", f);\nbus.emit("cjs");\n', 'c.cjs': 'bus.on("cjs", f);\n', 'd.cts': 'bus.on("lonely", f);\n' }, '--preset', 'js-events', '--json');
+    assert.deepEqual(rowsOf(js), { lonely: 'CONSUMED-NOT-PRODUCED' }, js.out + js.err);
+  });
+
+  test('pair_scan.py on Windows: test folders and skipped folders match in any letter case', { skip: noPython() || (process.platform !== 'win32' && 'letter case matters here') }, () => {
+    const result = scanFixture('ps4-case', { 'a.ts': 'bus.emit("x");\n', 'Tests/a.ts': 'bus.on("x", f);\n', 'Node_Modules/b.ts': 'bus.on("x", f);\n' }, '--preset', 'js-events', '--tests', 'tests', '--json');
+    assert.deepEqual(rowsOf(result), { x: 'TEST-ONLY-CONSUMER' }, result.out + result.err);
+  });
+
+  test('pair_scan.py: the regex example of the header runs as written, --help keeps its lines, a bad regex exits 2 with one line', { skip: noPython() }, () => {
+    const [, produce, consume] = /--produce '([^']+)' --consume '([^']+)'/.exec(fs.readFileSync(PAIR_SCAN, 'utf8'));
+    const files = { 'src/a.ts': 'emit("out");\nx.on("in", f);\n' };
+    const result = scanFixture('ps4-header', files, '--produce', produce, '--consume', consume, '--json');
+    assert.deepEqual(rowsOf(result), { out: 'PRODUCED-NOT-CONSUMED', in: 'CONSUMED-NOT-PRODUCED' }, result.out + result.err);
+    assert.match(runPython(PAIR_SCAN, ['--help']).out, /^usage:\r?\n {2}uv run/m);
+    const bad = scanFixture('ps4-header', files, '--produce', '(', '--consume', consume);
+    assert.equal(bad.code, 2, bad.err);
+    assert.equal(bad.err.trim().split('\n').length, 1, bad.err);
+  });
+
+  test('leftovers.mjs says how far the base is behind origin, and both numbers when it also is ahead', () => {
+    const repo = makeRepo('lo4-behind');
+    git(repo, 'switch', '-q', '-c', 'later');
+    git(repo, 'commit', '-q', '--allow-empty', '-m', 'on origin');
+    git(repo, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
+    git(repo, 'switch', '-q', 'main');
+    const behind = runLeftovers('--repo', repo);
+    assert.match(behind.stdout, /^behind +main is 1 commit\(s\) behind origin\/main/m, behind.stdout);
+    assert.doesNotMatch(behind.stdout, /main = origin\/main/);
+    git(repo, 'commit', '-q', '--allow-empty', '-m', 'local');
+    const both = runLeftovers('--repo', repo);
+    assert.match(both.stdout, /^unpushed +main is 1 commit\(s\) ahead/m, both.stdout);
+    assert.match(both.stdout, /^behind +main is 1 commit/m, both.stdout);
+  });
+
+  test('leftovers.mjs refuses an unknown option or a port range with one line, and names a pattern whose folder is missing', () => {
+    for (const args of [['--prots', '3000'], ['--ports', '3000-3010'], ['--ports', '70000']]) {
+      const result = runLeftovers(...args);
+      assert.equal(result.status, 2, `${args}: ${result.stdout}${result.stderr}`);
+      assert.equal(result.stderr.trim().split('\n').length, 1, result.stderr);
+      assert.equal(result.stdout, '');
+    }
+    const pattern = path.join(testDir, 'lo4-no-folder', '*.log');
+    const result = runLeftovers('--logs', pattern);
+    assert.equal(result.status, 0, result.stderr);
+    assert.ok(result.stdout.includes(`unknown   ${pattern}: folder does not exist`), result.stdout);
+  });
+
+  test('the pipeline texts: the reviewer repeats no passed test, the integrator fixes review problems first, new files are committed', () => {
+    const skill = skillText('worktree-item-pipeline', 'SKILL.md');
+    assert.doesNotMatch(skill, /re-runs the tests itself/);
+    assert.doesNotMatch(skillText('worktree-item-pipeline', 'evals', 'evals.json'), /re-runs tests|git -C <wt> diff -- <files>`/);
+    const protocol = skillText('worktree-item-pipeline', 'references', 'integrator-protocol.md');
+    assert.match(protocol, /Inputs:[^\n]*review's problem list/);
+    assert.ok(protocol.indexOf('\n0. ') > 0 && protocol.indexOf('\n0. ') < protocol.indexOf('git rebase main'), 'step 0 before the rebase');
+    assert.match(/\*\*Integrate\*\*[\s\S]*?\n1\. [^\n]*/.exec(skill)[0], /review's problem/);
+    const recovery = skillText('worktree-item-pipeline', 'references', 'recovery.md');
+    const row = recovery.split('\n').find(line => line.startsWith('| Agent says done, branch has no commits'));
+    assert.match(row, /git -C <wt> add <paths>/);
+    assert.match(row, /git -C <wt> add -N.*git -C <wt> diff HEAD/);
+  });
+
+  // .claude/project-profile.md is the fallback every client reads
+  test('the eval files of the long-run skills name no tool or file of one client outside it', () => {
+    if (isClaude) return;
+    for (const skill of ['usage-pacing-and-stable-stop', 'session-closeout', 'program-ledger']) {
+      for (const file of fs.readdirSync(path.join(SKILLS_DIR, skill), { recursive: true })) {
+        const full = path.join(SKILLS_DIR, skill, file);
+        if (!fs.statSync(full).isFile()) continue;
+        assert.doesNotMatch(fs.readFileSync(full, 'utf8'), /get_usage|list_sessions|isRunning|CLAUDE\.md|\.claude\/(?!project-profile)/, `${skill}/${file}`);
+      }
+    }
+  });
+
+  function runLockScript(name, script) {
+    const lockScript = forwardSlashes(path.join(SKILLS_DIR, 'worktree-item-pipeline', 'scripts', 'lock.sh'));
+    const lock = path.join(testDir, name);
+    const result = spawnSync(bash, ['-c', `. "${lockScript}"\nlock="${forwardSlashes(lock)}"\n${script}`], { encoding: 'utf8', timeout: SHORT_RUN_TIMEOUT_SECONDS * 2000 });
+    return { code: result.status, output: `${result.stdout}${result.stderr}`, lock };
+  }
+
+  test('lock.sh gives up at its limit when a stale lock cannot be moved away', { skip: noBash() }, () => {
+    const result = runLockScript('lk4-stuck', `mkdir "$lock"; echo "${DEAD_PID} $(date +%s)" > "$lock/owner"\nmv() { return 1; }\nacquire_lock "$lock" 600 2 1 test`);
+    assert.equal(result.code, 1, result.output);
+    assert.match(result.output, /gave up after/);
+  });
+
+  test('lock.sh releases only its own lock', { skip: noBash() }, () => {
+    const foreign = runLockScript('lk4-foreign', 'acquire_lock "$lock" 600 2 1 test; echo "1234567 1" > "$lock/owner"; release_lock "$lock"');
+    assert.equal(foreign.code, 0, foreign.output);
+    assert.ok(fs.existsSync(path.join(foreign.lock, 'owner')), 'the other holder lost its lock');
+    const own = runLockScript('lk4-own', 'acquire_lock "$lock" 600 2 1 test; release_lock "$lock"');
+    assert.ok(!fs.existsSync(own.lock), own.output);
+  });
 });

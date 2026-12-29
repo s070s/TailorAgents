@@ -1,13 +1,13 @@
-"""Find channels wired on one end: keys that are produced but never consumed outside tests, or consumed but never produced.
+r"""Find channels wired on one end: keys that are produced but never consumed outside tests, or consumed but never produced.
 
 usage:
   uv run --no-project python -I -X utf8 pair_scan.py --root <repo> --preset godot-signals [--src "**/*.gd" --src "**/*.tscn"] [--tests tests/]
-  uv run --no-project python -I -X utf8 pair_scan.py --root <repo> --produce 'emit\\(\\s*["\\x27]([\\w:.-]+)' --consume '\\.on\\(\\s*["\\x27]([\\w:.-]+)' --src "src/**/*.ts" --tests "**/*.test.ts"
+  uv run --no-project python -I -X utf8 pair_scan.py --root <repo> --produce 'emit\(\s*["\x27]([\w:.-]+)' --consume '\.on\(\s*["\x27]([\w:.-]+)' --src "src/**/*.ts" --tests "**/*.test.ts"
   [--declare REGEX] [--allow allowlist.txt] [--json] [--skip-dir NAME] [--include-dir NAME]
 
 Each REGEX's first non-empty capture group is the channel key. Several --produce/--consume/--declare may be given.
 Globs: "**/" means any number of folders (also none), "*" stays inside one folder; a glob with a "/" must match the whole
-relative path, a glob without one matches the file name anywhere; "\\" counts as "/". --tests: a value without glob
+relative path, a glob without one matches the file name anywhere; "\" counts as "/". --tests: a value without glob
 characters is a folder name matched at any depth ("tests" and "tests/" both mean pkg/tests/x.ts too) or one exact file path.
 --skip-dir adds a folder name to the skipped ones (SKIP_DIRS below); --include-dir scans one of them after all (addons: Godot plugins).
 Binary files (images, audio, archives, fonts) are never read.
@@ -15,6 +15,9 @@ A hit inside a --tests path counts separately: a key whose only consumer (or pro
 TEST-ONLY, because a test that joins the group or connects the signal itself proves nothing about real play.
 Output is a HEURISTIC list: data-driven dispatch (keys built at runtime, reflection, config files) produces
 false positives, and every row must be confirmed by reading the code before anything is wired or deleted.
+A match whose line starts with a comment marker (// or #, by file extension) is skipped. Commented-out code after live
+code on one line and inside block comments still counts, so a row can be missing (false negative).
+CONSUMED-NOT-DECLARED (with --declare): consumed, but no scanned file declares the name (an engine or library signal).
 Allowlist: one key per line (# comments) = known one-ended today; listed keys are reported as ALLOWED.
 Exit code: 0 (it is a finder, not a gate); with --gate, exit 1 when any non-allowlisted row exists; 2 with one line on
 stderr when --root is not a folder, no file matches --src (a scan of nothing), or the --allow file does not exist.
@@ -27,22 +30,28 @@ import os
 import re
 import sys
 
+# a whole quoted name: cutting it at "/" or "-" would pair unrelated channels
+KEY = r"[\"'`]([^\"'`\n]+)[\"'`]"
+TYPE_ARGUMENTS = r"\s*(?:<[^()\n]*>)?\(\s*"  # emit<Payload>(
+LINE_COMMENTS = {".gd": "#", ".py": "#", ".js": "//", ".jsx": "//", ".ts": "//", ".tsx": "//", ".mjs": "//", ".cjs": "//",
+                 ".mts": "//", ".cts": "//"}
 PRESETS = {
     "godot-signals": {
         "src": ["**/*.gd", "**/*.tscn"],
         "declare": [r"^\s*signal\s+(\w+)"],
         "produce": [r"\b(\w+)\.emit\(", r"emit_signal\(\s*[\"'&]+(\w+)"],
-        "consume": [r"\b(\w+)\.connect\(", r"connect\(\s*[\"'&]+(\w+)", r"\[connection signal=\"(\w+)\""],
+        "consume": [r"\b(\w+)\.connect\(", r"\bconnect\(\s*[\"'&]+(\w+)",
+                    r"\bawait\s+(?:\w+(?:\([^()\n]*\))?\.)*(\w+)(?![\w.(])", r"\[connection signal=\"(\w+)\""],
     },
     "godot-groups": {
         "src": ["**/*.gd", "**/*.tscn"],
-        "produce": [r"add_to_group\(\s*[\"'&]+(\w+)", r"groups=\[([^\]]+)\]"],
-        "consume": [r"(?:get_nodes_in_group|get_first_node_in_group|is_in_group|call_group|has_group)\(\s*[\"'&]+(\w+)"],
+        "produce": [r"add_to_group\(\s*&?" + KEY, r"groups=\[([^\]]+)\]"],
+        "consume": [r"(?:get_nodes_in_group|get_first_node_in_group|is_in_group|call_group|has_group)\(\s*&?" + KEY],
     },
     "js-events": {
-        "src": ["**/*.ts", "**/*.tsx", "**/*.js", "**/*.mjs"],
-        "produce": [r"\.emit\(\s*[\"'`]([\w:.-]+)", r"dispatchEvent\(\s*new\s+\w*Event\(\s*[\"'`]([\w:.-]+)"],
-        "consume": [r"\.(?:on|once|addListener)\(\s*[\"'`]([\w:.-]+)", r"addEventListener\(\s*[\"'`]([\w:.-]+)"],
+        "src": ["**/*." + extension for extension in ("ts", "tsx", "js", "jsx", "mjs", "cjs", "mts", "cts")],
+        "produce": [r"\.emit" + TYPE_ARGUMENTS + KEY, r"dispatchEvent\(\s*new\s+\w*Event" + TYPE_ARGUMENTS + KEY],
+        "consume": [r"\.(?:on|once|addListener)" + TYPE_ARGUMENTS + KEY, r"addEventListener" + TYPE_ARGUMENTS + KEY],
     },
 }
 SKIP_DIRS = {".git", "node_modules", ".godot", ".next", "out", "dist", "build", ".claude", "addons"}
@@ -88,10 +97,15 @@ def glob_match(rel, glob):
     return glob_regex(glob).match(target) is not None
 
 
+def fold_name(name):
+    """Folder names compare without regard to case on Windows, as its file system does."""
+    return name.lower() if os.name == "nt" else name
+
+
 def walk(root, globs, skip_dirs):
     matchers = [(("/" in g), glob_regex(g)) for g in globs]
     for d, dirs, files in os.walk(root):
-        dirs[:] = sorted(x for x in dirs if x not in skip_dirs)
+        dirs[:] = sorted(x for x in dirs if fold_name(x) not in skip_dirs)
         for f in sorted(files):
             if os.path.splitext(f)[1].lower() in BINARY_EXTENSIONS:
                 continue
@@ -104,7 +118,9 @@ def keys_of(match):
     for g in match.groups():
         if g:
             # groups=["a", "b"] in .tscn yields several keys
-            return [k for k in re.findall(r"[\w:.-]+", g)] if "," in g or '"' in g else [g]
+            if match.group(0).startswith("groups=["):
+                return re.findall(r'"([^"\n]+)"', g)
+            return [] if "${" in g else [g]  # a template string is a key built at runtime
     return []
 
 
@@ -114,7 +130,7 @@ def stop(message):
 
 
 def main():
-    ap = argparse.ArgumentParser()
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--root", required=True)
     ap.add_argument("--preset", choices=sorted(PRESETS))
     ap.add_argument("--src", action="append", default=[])
@@ -129,10 +145,17 @@ def main():
     ap.add_argument("--gate", action="store_true")
     a = ap.parse_args()
 
-    skip_dirs = (SKIP_DIRS | set(a.skip_dir)) - set(a.include_dir)
+    skip_dirs = {fold_name(x) for x in SKIP_DIRS | set(a.skip_dir)} - {fold_name(x) for x in a.include_dir}
     p = PRESETS.get(a.preset, {})
     src = [g.replace("\\", "/") for g in a.src] or p.get("src", ["**/*"])
-    pats = {k: [re.compile(x, re.M) for x in (getattr(a, k) or p.get(k, []))] for k in ("declare", "produce", "consume")}
+    pats = {}
+    for k in ("declare", "produce", "consume"):
+        pats[k] = []
+        for x in getattr(a, k) or p.get(k, []):
+            try:
+                pats[k].append(re.compile(x, re.M))
+            except re.error as error:
+                stop(f"bad --{k} regex {x!r}: {error}")
     if not pats["produce"] or not pats["consume"]:
         sys.exit("need --preset or both --produce and --consume")
     tests = [t.replace("\\", "/") for t in a.tests] or ["tests", "test", "**/*.test.*", "**/*.spec.*", "**/__tests__/**"]
@@ -143,8 +166,8 @@ def main():
                 if glob_match(rel, t):
                     return True
                 continue
-            folder = t.strip("/")
-            if rel == folder or ("/" + folder + "/") in ("/" + rel):
+            folder = fold_name(t.strip("/"))
+            if fold_name(rel) == folder or ("/" + folder + "/") in ("/" + fold_name(rel)):
                 return True
         return False
 
@@ -167,7 +190,12 @@ def main():
         for role, rx_list in pats.items():
             for rx in rx_list:
                 for m in rx.finditer(text):
-                    line = bisect.bisect_right(line_starts, m.start())
+                    # a pattern may begin with blank lines: the line of its first visible character counts
+                    start = m.start() + len(m.group()) - len(m.group().lstrip())
+                    line = bisect.bisect_right(line_starts, start)
+                    comment = LINE_COMMENTS.get(os.path.splitext(rel)[1].lower())
+                    if comment and text[line_starts[line - 1]:].lstrip(" \t").startswith(comment):
+                        continue
                     for key in keys_of(m):
                         hits.setdefault(key, {}).setdefault(role, {"real": [], "test": []})[side].append(f"{rel}:{line}")
 
@@ -189,6 +217,8 @@ def main():
             kind = "DECLARED-ONLY"
         elif pr and not cr:
             kind = "TEST-ONLY-CONSUMER" if ct else "PRODUCED-NOT-CONSUMED"
+        elif cr and not pr and pats["declare"] and not dr and not h.get("declare", {}).get("test"):
+            kind = "CONSUMED-NOT-DECLARED"
         elif cr and not pr:
             kind = "TEST-ONLY-PRODUCER" if pt else "CONSUMED-NOT-PRODUCED"
         elif not pr and not cr and (pt or ct):

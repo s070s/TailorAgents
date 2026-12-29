@@ -4,13 +4,13 @@
   {
    "id": 1,
    "prompt": "We're done for today — stop at a clean boundary and store context.",
-   "expected_output": "Verifies merged/pushed; leftovers.mjs; stops servers, removes merged worktrees/temp; updates CLAUDE.md current state, context file, plan record, memory with dates; DONE.log/schedule; pending memory for locked folders; report.",
+   "expected_output": "Verifies merged/pushed; leftovers.mjs; stops servers, removes merged worktrees/temp; updates the instruction file's current state, context file, plan record, memory with dates; DONE.log/schedule; pending memory for locked folders; report.",
    "files": [],
    "assertions": [
     "Verifies the session's work is committed, merged and pushed (or lists what is left and why)",
     "Runs leftovers.mjs to find worktrees, temp folders, logs and ports",
     "Stops its servers and removes only merged worktrees/temp it created",
-    "Updates CLAUDE.md current state, the project context file, the plan record and memory, with absolute dates",
+    "Updates the instruction file's current state, the project context file, the plan record and memory, with absolute dates",
     "Adds DONE.log and schedule entries for finished todos",
     "Records anything that could not be cleaned as a pending memory checked every session"
    ]
