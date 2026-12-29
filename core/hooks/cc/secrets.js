@@ -113,6 +113,9 @@ function hasFreeStem(name) {
   return !/[.{]/.test(stem) && !SPELLED_NAME_SAMPLES.some(sample => globMatches(name, sample));
 }
 
+// Another client's folder is never looked into, not even to check a path: the guards refuse such a path by its text.
+const isForeign = absolute => Boolean(foreign.foreignRootIn(absolute));
+
 // The files a glob matches in its folder; null when the folder is not known (a variable, a glob or no `directory` to
 // start from) or cannot be read.
 function filesMatched(filePath, directory) {
@@ -122,6 +125,7 @@ function filesMatched(filePath, directory) {
   const folder = foreign.localDrivePath(foreign.expandWord(written) || written);
   if (NETWORK_PATH.test(folder) || (!directory && !path.isAbsolute(folder))) return null;
   const absolute = path.resolve(directory || '.', folder);
+  if (isForeign(absolute)) return null;
   try {
     return fs.readdirSync(absolute).filter(entry => globMatches(baseNameOf(text), entry.toLowerCase())).map(entry => path.join(absolute, entry));
   } catch {
@@ -259,6 +263,7 @@ function lookedUp(answers, key, lookUp) {
 }
 
 function linkTargetOf(absolute) {
+  if (isForeign(absolute)) return null;
   if (!lookedUp(existingFolders, path.dirname(absolute), folder => fs.existsSync(folder))) return null;
   try {
     const stats = fs.lstatSync(absolute, { throwIfNoEntry: false });
