@@ -1752,7 +1752,7 @@ test('extract_endpoints.py lists hosts with a country ending or an android label
     writeFile(config, 'app.toml', '"mail.send.to" = "To"\nmirror = "api.toml.de"\nnames = { "auth.sign.in" = 1 }\n');
     writeFile(config, 'ci.yaml', "pick: [ ${{ a && 'api.ternary.de' || b }} ]\nrun: x ? \"api.choice.de\" : \"\"\n");
     assert.deepEqual(Object.keys(runJson(script, [config]).data.findings.host).sort(),
-      ['api.choice.de', 'api.json.de', 'api.lang.de', 'api.properties.de', 'api.strings.de', 'api.toml.de', 'api.xml.de', 'api.yaml.de', 'cdn.yaml.gg']);
+      ['api.choice.de', 'api.json.de', 'api.lang.de', 'api.properties.de', 'api.strings.de', 'api.ternary.de', 'api.toml.de', 'api.xml.de', 'api.yaml.de', 'cdn.yaml.gg']);
   } finally {
     fs.rmSync(directory, { recursive: true, force: true });
   }

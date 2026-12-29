@@ -15,6 +15,8 @@ describeEachClient(ALL_CLIENTS, target => {
   // every test runs against the full-run render; the others run only the tests of what differs between clients
   const fullTest = fullRunTest(target);
   const RUN_TIMEOUT_MS = 60000;
+  // Windows opens a console for every git call of a landing that has none itself: seconds each on a loaded PC
+  const NO_CONSOLE_TIMEOUT_MS = 300000;
   // The sleeper gate must start node twice and record its grandchild's pid before this limit; the script has no ready
   // signal, so the limit fits two cold node starts on a slow, loaded PC (the test always lasts the whole limit).
   const GATE_TIMEOUT_MINUTES = '0.3'; // 18 seconds
@@ -447,8 +449,8 @@ describeEachClient(ALL_CLIENTS, target => {
     return { child, output };
   }
 
-  async function waitFor(condition, what) {
-    const deadline = Date.now() + RUN_TIMEOUT_MS;
+  async function waitFor(condition, what, limitMs = RUN_TIMEOUT_MS) {
+    const deadline = Date.now() + limitMs;
     while (!condition()) {
       assert.ok(Date.now() < deadline, `waited too long for ${what()}`);
       await new Promise(resolve => setTimeout(resolve, 100));
@@ -489,7 +491,7 @@ describeEachClient(ALL_CLIENTS, target => {
     ].join('\n'));
     spawnSync(process.execPath, [launcher], { stdio: 'ignore', timeout: RUN_TIMEOUT_MS });
     const output = () => (fs.existsSync(outFile) ? fs.readFileSync(outFile, 'utf8') : '');
-    await waitFor(() => /^\{.*\}\r?\n/m.test(output()), () => `the JSON line, got: ${output()}`);
+    await waitFor(() => /^\{.*\}\r?\n/m.test(output()), () => `the JSON line, got: ${output()}`, NO_CONSOLE_TIMEOUT_MS);
     const json = JSON.parse(/^\{.*\}/m.exec(output())[0]);
     assert.equal(json.ok, true, output());
     if (process.platform === 'win32') assert.match(output(), /does not answer, so its end is not watched/);
