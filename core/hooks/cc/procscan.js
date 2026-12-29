@@ -797,8 +797,6 @@ function withToolDescendants(targets, candidates, scope, msysTable, processesByI
 module.exports = {
   CONTROL_CHARACTER_PATTERN,
   HEAVY_RUN_PATTERN,
-  MSYS_PATH_PATTERN,
-  NEVER_STOPPED_NAMES,
   PROFILE_ROOT_NAME,
   QUERY_TIMEOUT_MS,
   UTF8_OUTPUT,

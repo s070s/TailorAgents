@@ -165,6 +165,7 @@ async function runGuardScript(...args) {
   return result;
 }
 
+// `crashes`: the test makes the guard fail on purpose, so a failure must be logged instead.
 let callCounter = 0;
 async function beforeCall(guards, tool, input, options = {}) {
   callCounter += 1;
@@ -173,7 +174,8 @@ async function beforeCall(guards, tool, input, options = {}) {
   try {
     await guards.hooks['tool.execute.before'](event);
   } finally {
-    assertNoGuardCrashSince(logSizeBefore);
+    if (options.crashes) assert.throws(() => assertNoGuardCrashSince(logSizeBefore), /internal error/, 'the failure is logged');
+    else assertNoGuardCrashSince(logSizeBefore);
   }
   return event;
 }
@@ -684,9 +686,9 @@ test('a refusing guard that cannot run or crashes refuses the call', async () =>
   const brokenConfig = path.join(testDir, 'no-scripts');
   fs.mkdirSync(brokenConfig, { recursive: true });
   const guards = await newGuards({ configDir: brokenConfig });
-  await assert.rejects(beforeCall(guards, 'shell', { command: 'git status' }), /pre-bash: did not answer/);
-  await assert.rejects(beforeCall(guards, 'read', { path: 'x.txt' }), /pre-read: did not answer/);
-  await assert.rejects(beforeCall(guards, 'write', { path: 'x.txt', content: 'x' }), /pre-edit-write: did not answer/);
+  await assert.rejects(beforeCall(guards, 'shell', { command: 'git status' }, { crashes: true }), /pre-bash: did not answer/);
+  await assert.rejects(beforeCall(guards, 'read', { path: 'x.txt' }, { crashes: true }), /pre-read: did not answer/);
+  await assert.rejects(beforeCall(guards, 'write', { path: 'x.txt', content: 'x' }, { crashes: true }), /pre-edit-write: did not answer/);
 });
 
 test('a shell, edit or read guard run that throws refuses the call',async () => {
@@ -695,9 +697,9 @@ test('a shell, edit or read guard run that throws refuses the call',async () => 
   const shellInput = { get command() { return throwing(); } };
   const editInput = { get path() { return throwing(); }, content: 'x' };
   const readInput = { get path() { return throwing(); } };
-  await assert.rejects(beforeCall(guards, 'shell', shellInput), /hook guard: internal error \(boom\), so the call was not run\. Use: run the call again; if it repeats, tell the user/);
-  await assert.rejects(beforeCall(guards, 'write', editInput), /hook guard: internal error \(boom\), so the call was not run/);
-  await assert.rejects(beforeCall(guards, 'read', readInput), /hook guard: internal error \(boom\), so the call was not run/);
+  await assert.rejects(beforeCall(guards, 'shell', shellInput, { crashes: true }), /hook guard: internal error \(boom\), so the call was not run\. Use: run the call again; if it repeats, tell the user/);
+  await assert.rejects(beforeCall(guards, 'write', editInput, { crashes: true }), /hook guard: internal error \(boom\), so the call was not run/);
+  await assert.rejects(beforeCall(guards, 'read', readInput, { crashes: true }), /hook guard: internal error \(boom\), so the call was not run/);
 });
 
 test('failureOf refuses a timeout and a crash with the next step, and lets a missing node through', () => {
@@ -1664,7 +1666,8 @@ test('runGuardScript does not block the event loop and kills a child that outlas
   let ticks = 0;
   const timer = setInterval(() => { ticks += 1; }, 20);
   const started = Date.now();
-  const result = await runGuardScript(slowDir, 'slow.js', [], {}, { timeoutMs: 600 });
+  // not the helper: a killed script is logged as a failure
+  const result = await core.runGuardScript(slowDir, 'slow.js', [], {}, { timeoutMs: 600 });
   clearInterval(timer);
   assert.equal(result.status, -1);
   assert.equal(result.timedOut, true);

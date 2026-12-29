@@ -265,7 +265,7 @@ const HERE_STRING_OPENER = /^@(['"])[ \t]*\n/;
 
 // True when PowerShell would still wait for more input after these lines, so the next call's text would be joined to
 // them unchecked: an open quote, here-string or block comment, or an end that continues the line.
-export function leavesInputUnfinished(text) {
+function leavesInputUnfinished(text) {
   let quote = '';
   let code = '';
   for (let index = 0; index < text.length; index += 1) {
