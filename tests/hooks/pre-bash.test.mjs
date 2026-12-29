@@ -456,6 +456,26 @@ describeEachClient(BASH_CLIENTS, target => {
     checkResult(runHook('fd . keys | sort', withFd), 0);
   });
 
+  // A folder named like the config dir (.claude) copied into the home folder lands on the installed guards. OpenCode's
+  // config dir lies one folder deeper (~/.config/opencode): the copy makes ~/opencode there and touches no guard.
+  test('a copy of a folder with the config dir\'s name into the home folder is refused when it lands on the guards', () => {
+    const configName = placeholderValues(TREE_DIR, REPO_DIR)['@@CONFIG_REL@@'];
+    const verdict = configName.includes('/') ? [0] : [2, 'is an installed guard'];
+    for (const command of [`cp -r templates/${configName} ~/`,
+      `cp -a home/${configName} home/.gitconfig ~/`,
+      `mv dist/${configName} ~/`,
+      `rsync -a dist/${configName} ~/`,
+      `cd ~ && cp -r /c/Users/me/proj/templates/${configName} .`,
+      `cp -rt ~ dist/${configName}`]) {
+      checkResult(runHook(command), ...verdict);
+    }
+    for (const command of [`Copy-Item -Recurse -Force .\\dist\\${configName} $HOME`,
+      `Move-Item .\\dist\\${configName} $HOME`,
+      `Copy-Item -Recurse .\\dist\\${configName} -Destination ~`]) {
+      checkResult(runHook(command, { tool: 'PowerShell' }), ...verdict);
+    }
+  });
+
   // A listing kept in a variable, its names walked, cut or shown, and Get-ChildItem's own choice of files: only a command
   // that reads one of the listed secret files is refused
   test('a listing in a variable, a loop or Get-ChildItem -Include is refused only when a secret file among it is read', () => {
