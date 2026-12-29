@@ -4185,7 +4185,17 @@ function checkSecretNamesHandedOn(command, name, args, words, start, context) {
 // not, nor one whose words are all literal (jq .model x.json), unless a pipe, a $( ) or a ( ) hands it a name.
 // A copy made under the printed name and read by its own (cp "$b" x.json; cat x.json) passes, as cp <file> x.json does.
 function lineHoldsReader({ text, outputHandedOn, dialect }) {
-  return splitCommands(lex(`${outputHandedOn || ''}\n${text}`, dialect).tokens, dialect).some(command => {
+  const line = `${outputHandedOn || ''}\n${text}`;
+  const key = `${dialect} ${line}`;
+  if (!linesWithReader.has(key)) linesWithReader.set(key, holdsReader(line, dialect));
+  return linesWithReader.get(key);
+}
+
+// The answers of lineHoldsReader: every command of a line asks for the same line.
+const linesWithReader = new Map();
+
+function holdsReader(line, dialect) {
+  return splitCommands(lex(line, dialect).tokens, dialect).some(command => {
     const { before, beforeOperators = [], afterOperators = [], heredocs } = command;
     const words = command.words.map(token => token.value);
     const start = commandStart(words, null, dialect);
@@ -7242,7 +7252,14 @@ function checkInstalledGuards(scope, command, context) {
   const fedNames = (context.guardNamesFed && PIPE_LINKS.has(command.before)) || command.fedGuardNames;
   context.guardNamesFed = false;
   if (context.guardItemsInBlock) checkGuardItemsInBlock(command, name, args, words, start, context);
-  const guardOf = candidate => foreign.guardRootIn(candidate) || foreign.guardRootOfWord(candidate, directories, options);
+  // (a word is asked for more than once, and each answer looks at the disk)
+  const guards = new Map();
+  const guardOf = candidate => {
+    if (!guards.has(candidate)) {
+      guards.set(candidate, foreign.guardRootIn(candidate) || foreign.guardRootOfWord(candidate, directories, options));
+    }
+    return guards.get(candidate);
+  };
   for (const target of command.redirectTargets) {
     if (guardOf(target)) refuseGuard(target, 'the redirect writes it');
   }
