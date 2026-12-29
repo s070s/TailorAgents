@@ -141,6 +141,16 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.deepEqual(result.out.trim().split(/\r?\n/), ['B1: A(H), D(H)', 'B2: B(H)', 'B3: C(H)', '', 'Serialized hot-file chains:', '  src/a.ts: A > B > C']);
   });
 
+  test('batch_plan.py starts an item after the one it waits on, the last items after every ordinary batch, and stops at a cycle', { skip: noPython() }, () => {
+    const items = [{ id: 'L', sev: 'C', last: true }, { id: 'B', sev: 'C', waits: ['A'] }, { id: 'A', sev: 'L' }, { id: 'D', sev: 'H' }];
+    const result = runPython(BATCH_PLAN, [writeFile('order-items.json', JSON.stringify(items))]);
+    assert.equal(result.code, 0, result.err);
+    assert.deepEqual(result.out.trim().split(/\r?\n/), ['B1: D(H), A(L)', 'B2: B(C)', 'B3: L(C)']);
+    const cycle = runPython(BATCH_PLAN, [writeFile('cycle-items.json', JSON.stringify([{ id: 'X', sev: 'H', waits: ['Y'] }, { id: 'Y', sev: 'H', waits: ['X'] }]))]);
+    assert.equal(cycle.code, 1, cycle.out);
+    assert.match(cycle.err, /cycle in waits: X, Y/);
+  });
+
   // ---- pair_scan.py ----
 
   function scanTree(name, files) {
@@ -832,6 +842,11 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.deepEqual(rowsOf(js), { 'user/created': 'PRODUCED-NOT-CONSUMED', 'user/deleted': 'CONSUMED-NOT-PRODUCED' }, js.out + js.err);
     const gd = scanFixture('ps4-keys-gd', { 'a.tscn': '[node name="a" groups=["npc-enemy", "boss"]]\n', 'b.gd': 'get_tree().get_nodes_in_group(&"npc-enemy")\nis_in_group("boss")\n' }, '--preset', 'godot-groups', '--json');
     assert.deepEqual(rowsOf(gd), {}, gd.out + gd.err);
+  });
+
+  test('pair_scan.py godot-signals names a signal that is declared and neither emitted nor connected', { skip: noPython() }, () => {
+    const result = scanFixture('ps4-declared', { 'a.gd': 'signal unused\n' }, '--preset', 'godot-signals', '--json');
+    assert.deepEqual(rowsOf(result), { unused: 'DECLARED-ONLY' }, result.out + result.err);
   });
 
   test('pair_scan.py knows await, typed calls and .jsx, takes no disconnect for a listener and names undeclared signals', { skip: noPython() }, () => {

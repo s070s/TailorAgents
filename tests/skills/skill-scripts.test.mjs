@@ -1363,7 +1363,14 @@ describeEachClient(ALL_CLIENTS, target => {
       env: { ...process.env, TMPDIR: folder, VERDICT_TIMEOUT: String(NOISE_TIMEOUT_SECONDS) },
     });
     const recorded = fs.readdirSync(pidFolder).map(Number);
-    const survivors = recorded.filter((pid) => { try { process.kill(pid, 0); return true; } catch { return false; } });
+    // a killed process is still ending for a moment, so it is asked again; a real survivor sleeps far longer than this wait
+    const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+    const giveUpAt = Date.now() + 10000;
+    let survivors = recorded.filter(alive);
+    while (survivors.length && Date.now() < giveUpAt) {
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 200);
+      survivors = survivors.filter(alive);
+    }
     survivors.forEach((pid) => { try { process.kill(pid); } catch { /* already gone */ } }); // clean up what the test started
     // -P 1: the measured run and one noise copy; the noise copy is the one this test is about
     assert.equal(recorded.length, 2, `the measured run and the noise copy did not both record a pid within ${NOISE_TIMEOUT_SECONDS} s: ${result.stdout}${result.stderr}`);
