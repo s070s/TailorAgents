@@ -5,7 +5,7 @@
   "project-profile": "`.github/project-profile.md` (else `.claude/project-profile.md`)",
   "skills-dir": "$HOME/.copilot/skills",
   "config-dir-home": "$HOME/.copilot",
-  "config-dir": "~/.copilot",
+  "config-dir": "$HOME/.copilot",
   "config-dir-env": "COPILOT_HOME",
   "config-dir-defaults": "~/.copilot",
   "instruction-file": "AGENTS.md",
