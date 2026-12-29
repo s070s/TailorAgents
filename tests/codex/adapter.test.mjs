@@ -283,6 +283,13 @@ test('toolKind passes the agent tools under the multi_agent_v1 name too (R4-CFCO
   assertAllowed(preTool('collaborationfollowup_task', { message: 'Never read config/.env' }));
 });
 
+test('the folders the facts files record for OpenCode and the Claude app are another client\'s (R4-DOCFACTS-07)', () => {
+  const plan = path.join(os.homedir(), '.opencode', 'plan', 'x.md');
+  const appData = path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'), 'Claude-Data', 'x.json');
+  for (const file_path of [plan, appData]) assertDenied(preTool('read_file', { file_path }), FOREIGN_REFUSAL);
+  assertAllowed(preTool('read_file', { file_path: path.join(PROJECT_DIR, '.opencode', 'opencode.json') }));
+});
+
 test('a shell call or a file read without any input is refused (R4-G2ADCOPILOT-04)', () => {
   assertDenied(preTool('Bash', undefined), 'no command text');
   assertDenied(preTool('write_stdin', null), 'no command text');
