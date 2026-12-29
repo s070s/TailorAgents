@@ -6885,12 +6885,13 @@ function checkFolderWrites(scope, context) {
 // --- Paths in an interpreter's code that are relative to the folder it runs in ---
 // cd <config dir> && node -e "fs.writeFileSync('settings.json', x)": the text between two quotes counts when it looks like
 // a path (a slash or an extension). A bare name is as often a key (s['hooks']), so it counts only as an argument of a
-// call that takes files; the second one (cp(src, 'hooks')) only of a call that writes it.
+// call that takes files; the second one (cp(src, 'hooks')) only of a call that writes it (os.replace(a, b) moves a file,
+// text.replace(a, b) does not).
 const CODE_QUOTES = /['"`\n]/;
 const CODE_PATH_TEXT = /^(?![/~$%]|[a-z]:)[^\s(),;=<>|&:]+$/i;
 const CODE_PATH_MARK = /\/|\.\w+$/;
 const CODE_FILE_CALL = /\b(?:open|rm|rmdir|unlink|cp|copyFile|truncate|chmod|mkdir|writeFile|appendFile|remove|removedirs|rmtree|Path|join|resolve|readdir|listdir|rm_rf|rm_r|rename|symlink|link|move|copy2?|copyfile|copytree|cp_r|mv)(?:Sync)?\s*\(\s*r?(['"`])([\w.-]+)\1/g;
-const CODE_DESTINATION_CALL = /\b(?:cp|copyFile|rename|replace|symlink|link|move|copy2?|copyfile|copytree|cp_r|mv)(?:Sync)?\s*\((?:[^,()]|\([^()]*\))+,\s*(?:\w+\s*=\s*)?r?(['"`])([\w.-]+)\1/g;
+const CODE_DESTINATION_CALL = /\b(?:cp|copyFile|rename|os\.replace|symlink|link|move|copy2?|copyfile|copytree|cp_r|mv)(?:Sync)?\s*\((?:[^,()]|\([^()]*\))+,\s*(?:\w+\s*=\s*)?r?(['"`])([\w.-]+)\1/g;
 const CODE_JOIN_CALL = /\b(?:join|resolve)\s*\(\s*(['"`])[\w.-]+\1\s*,\s*(['"`])([\w.-]+)\2/g;
 // A text with one of these may be a glob, a regular expression or a template: 'hooks/*.js', '.*/', `hooks/${name}`
 const CODE_PATTERN = /[*?[\]{}+^$]/;
