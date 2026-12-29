@@ -227,6 +227,14 @@ function narrowedSearch(folder, glob) {
   return { folder: path.posix.join(folder, ...names.slice(0, literal)), glob: names.slice(literal).join('/') };
 }
 
+// True when only the glob of a text leads to a foreign root (~/.*/x.md), not the folders before it.
+function reachesByGlob(value, directories, checks) {
+  const globAt = value.search(GLOB_CHARACTER);
+  const folder = globAt < 0 ? value : value.slice(0, globAt).replace(/[^\\/]*$/, '');
+  return globAt >= 0 && !foreign.foreignRootIn(value)
+    && !foreign.foreignRootOfWord(folder, directories, { ...TOOL_GLOBS, literalBraces: checks.literalBraces });
+}
+
 // The refusal for a text that names a foreign root as a path or a code string, or a folder holding one (Grep in
 // ~/.config); null when it names none.
 // `search`: { homeExempt, glob } of foreign.foreignRootBelow and narrowedSearch above. Code strings in prose count
@@ -241,6 +249,7 @@ function refusalOf(value, directories, search, checks) {
     stop(`${shownText(value)} has a {...} group of more than ${foreign.MAX_BRACE_ALTERNATIVES} alternatives to check`, 'name the paths');
   }
   if (found === foreign.DEVICE_ENTRY) stop(`${shownText(value)} holds ${found}, a name no check can compare`, 'the plain path (C:\\x)');
+  if (found && reachesByGlob(value, directories, checks)) return `${shownText(value, found)} may hold another agent client's folder (${found})`;
   if (found) return `${shownText(value, found)} belongs to another agent client`;
   if (!checks.onDisk || !checks.folder || GLOB_CHARACTER.test(value)) return null;
   const folder = folderToCheck(value, directories, checks.searchTool);
@@ -375,7 +384,7 @@ function secretFilesSearched(folders, names, toolInput, cwd) {
   const [folder] = folders;
   // a Grep of one named file needs no listing and keeps none: its name is checked, and its lines if a settings file
   if (folders.every(isNamedFile)) {
-    const secretFiles = folders.filter(file => lib.secrets.isSecretPath(file));
+    const secretFiles = folders.filter(file => lib.secrets.leadsToSecret(file));
     if (secretFiles.length === 0) folders.filter(file => lib.secrets.configFileOf(file) !== null).forEach(file => refuseConfigSecret(file, undefined, grepShows(toolInput)));
     return secretFiles;
   }

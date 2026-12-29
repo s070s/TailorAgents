@@ -20,12 +20,15 @@ const { globMatches } = require('./spellings');
 // A file name that holds secrets; in .env* a glob character may follow .env (cat .env*).
 // An id_rsa name with a code or text extension (id_rsa.go, id_rsa_test.go) is a source file about keys, not a key.
 const SECRET_NAME = /^(\.env([.*?].*)?|\.envrc|mise\.local\.toml|.+\.pem|.+\.key|.+\.pfx|.+\.p12|.+\.ppk|\.git-credentials|\.netrc|_netrc|\.pypirc|\.pgpass|\.credentials\.json|mcp-auth\.json|id_(rsa|dsa|ecdsa|ed25519)(?!.*\.(pub|go|js|ts|py|rs|cs|md|txt)$).*)$/;
-// .env templates hold no secrets and stay readable and editable
+// .env templates hold no secrets and stay readable and editable, a stage's too (.env.local.example, a glob .env.*.example)
 const ENV_TEMPLATES = new Set(['.env.example', '.env.sample', '.env.template', '.env.dist']);
+const isEnvTemplate = name => ENV_TEMPLATES.has(name.replace(/^\.env[.*].*(?=\.)/, '.env'));
 // Sample secret and everyday names: a glob that matches a secret but no everyday file is read as a secret path.
 const SECRET_NAME_SAMPLES = ['.env', '.env.local', '.env.production', '.envrc', 'mise.local.toml', 'cert.pem',
   'server.key', 'cert.pfx', 'cert.p12', 'putty.ppk', 'id_rsa', 'id_dsa', 'id_ecdsa', 'id_ed25519', '.git-credentials',
   '.credentials.json', 'mcp-auth.json'];
+// Of these, the names a glob reaches only by spelling a part of them (.e*, id_*, *env): refused whatever the folder holds.
+const SPELLED_NAME_SAMPLES = ['.env', '.envrc', 'id_rsa', 'id_dsa', 'id_ecdsa', 'id_ed25519', '.git-credentials', '.credentials.json'];
 // The decoys only exempt catch-alls (*, *.*): a glob such as *.toml or .*rc can reach mise.local.toml or .envrc,
 // so it stays a secret read; name the files instead.
 const NON_SECRET_NAME_SAMPLES = ['readme.md', 'index.js', 'main.py', 'package.json', 'notes.txt', 'config.yaml',
@@ -34,6 +37,8 @@ const NON_SECRET_NAME_SAMPLES = ['readme.md', 'index.js', 'main.py', 'package.js
 const GLOB_CHARACTER = /[*?[{]/;
 // the separators, dots and spaces that end a path, which Windows drops (.env\. opens .env)
 const TRAILING_SEPARATORS_DOTS_SPACES = /[\\/. ]+$/;
+// \\server\share\x and //server/x: asking the disk about it waits for that server
+const NETWORK_PATH = /^[\\/]{2}/;
 // an 8.3 short name somewhere in a path (ENV~1, MISELO~1.TOM)
 const SHORT_NAME_PART = /~\d/;
 // The refusal's Use: text for a secret file
@@ -87,19 +92,42 @@ function widestGlob(name) {
 }
 
 // True when a glob name (.e*, id_*, *.pem, [.]env, *.{env,local}) could match a secret name but no everyday file, so
-// a catch-all such as * or .* is not taken for a secret. Each {a,b} alternative is checked; too many count as a
+// a catch-all such as * or *.* is not taken for a secret (.* is: it reaches .env and no everyday file). Each {a,b} alternative is checked; too many count as a
 // secret when any text in place of the groups would make one (a quoted list of JSON objects makes none).
 function globCouldMatchSecret(name) {
   if (!GLOB_CHARACTER.test(name)) return false;
   // a number range stands as a * for every name it makes (log{1..100}.txt as log*.txt, id_ed{1..30000} as id_ed*)
   const alternatives = name.includes('{') ? foreign.braceAlternatives(foreign.numberRangeGlob(name)) : [name];
   if (alternatives.truncated) return SECRET_NAME_SAMPLES.some(sample => globMatches(widestGlob(name), sample));
-  const matchesSecret = glob => SECRET_NAME.test(glob) && !ENV_TEMPLATES.has(glob);
+  const matchesSecret = glob => isSecretName(glob);
   return alternatives.some(glob => matchesSecret(glob) || (SECRET_NAME_SAMPLES.some(sample => globMatches(glob, sample))
     && !NON_SECRET_NAME_SAMPLES.some(sample => globMatches(glob, sample))));
 }
 
-const isSecretName = name => !ENV_TEMPLATES.has(name) && SECRET_NAME.test(name);
+const isSecretName = name => !isEnvTemplate(name) && SECRET_NAME.test(name);
+
+// True for a glob with a free stem and no extension of its own (server*, *auth*, cert.*): it matches a sample such as
+// server.key by chance, and src/server.ts just as well, so the files on disk decide.
+function hasFreeStem(name) {
+  const stem = name.replace(/\.\*$/, '');
+  return !/[.{]/.test(stem) && !SPELLED_NAME_SAMPLES.some(sample => globMatches(name, sample));
+}
+
+// The files a glob matches in its folder; null when the folder is not known (a variable, a glob or no `directory` to
+// start from) or cannot be read.
+function filesMatched(filePath, directory) {
+  const text = String(filePath);
+  const written = text.slice(0, Math.max(text.lastIndexOf('/'), text.lastIndexOf('\\')) + 1);
+  if (GLOB_CHARACTER.test(written) || /[$%`]/.test(written)) return null;
+  const folder = foreign.localDrivePath(foreign.expandWord(written) || written);
+  if (NETWORK_PATH.test(folder) || (!directory && !path.isAbsolute(folder))) return null;
+  const absolute = path.resolve(directory || '.', folder);
+  try {
+    return fs.readdirSync(absolute).filter(entry => globMatches(baseNameOf(text), entry.toLowerCase())).map(entry => path.join(absolute, entry));
+  } catch {
+    return null;
+  }
+}
 
 // One entry's path as an absolute path; null when its config dir or variable is not known here.
 function credentialAbsolute(entryPath) {
@@ -221,22 +249,63 @@ function backedUpEntryOf(filePath, directory) {
   return store ? store.entry : null;
 }
 
+// What the disk said about a folder or a link, asked once: a command line's words are read in every folder a cd may have reached.
+const existingFolders = new Map();
+const linkTargets = new Map();
+
+function lookedUp(answers, key, lookUp) {
+  if (!answers.has(key)) answers.set(key, lookUp(key));
+  return answers.get(key);
+}
+
+function linkTargetOf(absolute) {
+  if (!lookedUp(existingFolders, path.dirname(absolute), folder => fs.existsSync(folder))) return null;
+  try {
+    const stats = fs.lstatSync(absolute, { throwIfNoEntry: false });
+    return stats && stats.isSymbolicLink() ? fs.realpathSync.native(absolute) : null;
+  } catch {
+    return null;
+  }
+}
+
+// The file a path leads to when the path itself is a link (notes.txt -> .env), else null.
+function linkedFile(filePath, directory) {
+  const text = String(filePath);
+  if (text === '' || GLOB_CHARACTER.test(text) || /[\r\n]/.test(text)) return null;
+  const written = foreign.localDrivePath(foreign.expandWord(text) || text);
+  if (NETWORK_PATH.test(written)) return null;
+  return lookedUp(linkTargets, path.resolve(directory || '.', written), linkTargetOf);
+}
+
+// isSecretPath for one path a tool is given, also through a link. A listing of many files is checked by isSecretPath: it
+// costs no disk lookup per file.
+function leadsToSecret(filePath, directory) {
+  if (isSecretPath(filePath, directory)) return true;
+  const linked = linkedFile(filePath, directory);
+  return linked !== null && isSecretPath(linked);
+}
+
 // True when the path's file name is a secret one (a template is not), by its own or its long name, or the path is one
 // of the client's credential stores.
 function isSecretPath(filePath, directory) {
   return namesOf(filePath, directory).some(isSecretName) || credentialEntryOf(filePath, directory) !== null;
 }
 
-// True when the path's file name is a secret one, or a glob that could match one.
+// True when the path's file name is a secret one, or a glob that could match one: for a glob with a free stem, one of the
+// files it matches on disk, where they are known.
 function mayNameSecret(filePath, directory) {
+  if (leadsToSecret(filePath, directory)) return true;
   const name = baseNameOf(filePath);
-  return isSecretPath(filePath, directory) || (!ENV_TEMPLATES.has(name) && globCouldMatchSecret(name));
+  if (isEnvTemplate(name) || !globCouldMatchSecret(name)) return false;
+  const matched = hasFreeStem(name) ? filesMatched(filePath, directory) : null;
+  return matched === null || matched.some(file => isSecretPath(file));
 }
 
 // The Use: text of a refusal of a secret path: a credential store's own replacement first (its credentialPaths `use`,
-// such as the client's command that lists its MCP servers), then the general one.
+// such as the client's command that lists its MCP servers), then the general one. A glob may only mean files beside it.
 function secretHint(filePath, directory) {
   const entry = credentialEntryOf(filePath, directory);
+  if (GLOB_CHARACTER.test(baseNameOf(filePath))) return `write the names of the files out in place of the glob; ${SECRET_HINT}`;
   return entry && entry.use ? `${entry.use}; else ${SECRET_HINT}` : SECRET_HINT;
 }
 
@@ -642,4 +711,4 @@ function codePlaces(code, start, end, names, openCalls = 0, seen = new Set()) {
 }
 
 module.exports = { ENV_TEMPLATES, SECRET_HINT, WHOLE_FILE, asOpaque, below, codePlaces, configFileOf, configSecretsShown, filterPlaces, globMatches,
-  isSecretPath, linesShown, matchesShown, mayNameSecret, memberPlaces, namesCredential, placesHold, secretHint };
+  isSecretPath, leadsToSecret, linesShown, linkedFile, matchesShown, mayNameSecret, memberPlaces, namesCredential, placesHold, secretHint };

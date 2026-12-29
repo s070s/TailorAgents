@@ -400,6 +400,33 @@ describeEachClient(ALL_CLIENTS, target => {
     });
   }
 
+  // (junctions: Windows makes them without extra rights, and the hook asks the same of them as of a file link)
+  test('a link is judged by where it leads: to a secret name, or out of the folders plan mode leaves open', () => {
+    const folder = makeScratchTemp('pre-edit-write-links');
+    const link = (from, to) => {
+      fs.mkdirSync(to, { recursive: true });
+      fs.mkdirSync(path.dirname(from), { recursive: true });
+      fs.symlinkSync(to, from, 'junction');
+      return from;
+    };
+    const write = (filePath, mode) => {
+      const input = { tool_name: 'Write', permission_mode: mode, tool_input: { file_path: filePath, content: 'x\n' }, cwd: folder };
+      const result = spawnSync(process.execPath, [HOOK], { input: JSON.stringify(input), encoding: 'utf8', timeout: HOOK_TIMEOUT_MS,
+        env: hookEnvironment(HOOK_TEMP, { LOCALAPPDATA: HOOK_LOCAL_APP_DATA }) });
+      return { status: result.status, stderr: result.stderr || '' };
+    };
+    const secret = write(link(path.join(folder, 'notes.txt'), path.join(folder, 'server.key')), 'default');
+    assert.equal(secret.status, 2);
+    assert.match(secret.stderr, /secret file/);
+    assert.equal(write(link(path.join(folder, 'more.txt'), path.join(folder, 'server')), 'default').status, 0);
+    if (!READ_ONLY_MODE) return;
+    const ownTemp = path.join(HOOK_TEMP, CLIENT.tempName);
+    const leadsOut = write(link(path.join(ownTemp, 'out.md'), path.join(folder, 'project')), READ_ONLY_MODE);
+    assert.equal(leadsOut.status, 2);
+    assert.match(leadsOut.stderr, READ_ONLY_REFUSAL);
+    assert.equal(write(link(path.join(ownTemp, 'in.md'), path.join(ownTemp, 'real')), READ_ONLY_MODE).status, 0);
+  });
+
   test('both readings: a variable path without .. keeps its exemptions', () => {
     const planFile = `$${GUARD_ROOT_VARIABLE}/plans/a-plan.md`;
     const input = { tool_name: 'Write', permission_mode: MODE_UNDER_TEST, tool_input: { file_path: planFile, content: 'x\n' }, cwd: REPO_DIR };

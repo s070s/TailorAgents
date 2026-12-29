@@ -28,7 +28,7 @@ describeEachClient(ALL_CLIENTS, target => {
   // proc.js BUDGET_MARGIN_MS: the part of a hook's budget kept back for start-up and exit
   const BUDGET_MARGIN_MS = 2000;
   // a path inside a foreign root "belongs to" it; a search folder that only contains one "holds" it
-  const REFUSAL = /^hook pre-read: .* (?:holds a Windows device path .*Use: the plain path|(?:belongs to another agent client|may hold another agent client's folder \(.*\); (?:name the file, or give the search a folder below it|name the file, or search a folder below it))\. Use: this client's own config dir)/;
+  const REFUSAL = /^hook pre-read: .* (?:holds a Windows device path .*Use: the plain path|(?:belongs to another agent client|may hold another agent client's folder \(.*\); name the file, or (?:give the search|search) a folder below it|may hold another agent client's folder \(.*\))\. Use: this client's own config dir)/;
   // another client's config dir below the home folder and its temp folder (the first such foreignRoots entries)
   const FOREIGN_CONFIG = path.join(os.homedir(), ...CLIENT.foreignRoots.find(root => root.startsWith('~/')).slice(2).split('/'));
   const FOREIGN_TEMP = path.join(TEMP_ROOT, CLIENT.foreignRoots.find(root => root.startsWith('<temp>/')).slice('<temp>/'.length));
@@ -579,6 +579,32 @@ describeEachClient(ALL_CLIENTS, target => {
     const result = runHook('Grep', { pattern: 'x', path: path.dirname(FOREIGN_TEMP) });
     assert.equal(result.status, 2, result.stderr);
     assert.match(result.stderr, /may hold another agent client's folder \(.*\); name the file, or search a folder below it/);
+  });
+
+  test('a glob that only reaches another client\'s folder may hold it; one inside the folder belongs to it', () => {
+    const reaching = runHook('Glob', { pattern: `${FOREIGN_CONFIG_FIRST_GLOB}/settings.json`, path: os.homedir() });
+    assert.equal(reaching.status, 2, reaching.stderr);
+    assert.match(reaching.stderr, /\/settings\.json may hold another agent client's folder \(.*\)\. Use: /);
+    const inside = runHook('Glob', { pattern: `${forward(FOREIGN_CONFIG)}/*.json` });
+    assert.equal(inside.status, 2, inside.stderr);
+    assert.match(inside.stderr, /belongs to another agent client/);
+  });
+
+  // A junction to a folder with a secret file's name: Windows makes one without extra rights, and the hook asks the same
+  // of it as of a file link (notes.txt -> .env).
+  test('a link with an everyday name is refused when it leads to a secret name', () => {
+    const links = makeScratchTemp('pre-read-links');
+    for (const [name, targetName, expected] of [['notes.txt', 'server.key', 2], ['more.txt', 'server', 0]]) {
+      fs.mkdirSync(path.join(links, targetName));
+      fs.symlinkSync(path.join(links, targetName), path.join(links, name), 'junction');
+      const result = runHook('Read', { file_path: name }, links);
+      assert.equal(result.status, expected, `${name}: ${result.stderr}`);
+    }
+  });
+
+  test('a stage\'s .env template is readable, a stage\'s .env is not', () => {
+    assert.equal(runHook('Read', { file_path: '.env.local.example' }).status, 0);
+    for (const name of ['.env.local', '.env.example.local', '.env.local.example.bak']) assert.equal(runHook('Read', { file_path: name }).status, 2, name);
   });
 
   // The installer's clients.json (AGENT_CLIENTS_FILE points the hook at a scratch copy): another client installed at a

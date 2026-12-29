@@ -141,7 +141,6 @@ module.exports = {
   HOME_CALLS,
   HOME_PREFIXES,
   JOINER,
-  NAME_END,
   TEMP_CALLS,
   TEMP_PREFIXES,
   escapeRegExp,
