@@ -25,12 +25,16 @@ const HOOK = 'sweep';
 const lib = require('./boot').loadLib(HOOK, 'note', ['./procscan']);
 // the process list, the orphan checks and the stop by PID, shared with the stop-stale-processes skill
 const {
-  PROFILE_ROOT_NAME, comparablePath, coreSharePercent, describe, isTestBrowser, isUnderAny, ownAncestors, processKey,
+  PROFILE_ROOT_NAME, browserProfile, comparablePath, coreSharePercent, describe, isBrowser, isBusy, isTestBrowser, isUnderAny, ownAncestors, processKey,
   readMsysTable, readSystemState, stopIfUnchanged, tempScope, verdict, withToolDescendants, withWaitLoopChildren,
 } = require('./procscan');
 // install.ps1 derives the heavy slots from this PC's CPU; without its profile, assume the safest value.
 const FALLBACK_HEAVY_SLOTS = 1;
 const STALE_AFTER_MS = 60 * 60 * 1000;
+// a folder that is no browser or lighthouse profile (downloads, videos, traces) may be in use by a run no command line
+// shows: it stays a day after its last change
+const OTHER_FOLDER_STALE_AFTER_MS = 24 * 60 * 60 * 1000;
+const PROFILE_FOLDER_PATTERN = /dev_profile-|^lighthouse\./i;
 const QUEUE_WRITE_ATTEMPTS = 3;
 const PERSISTENT_FOLDER = 'persistent';
 const OLD_FILE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
@@ -56,7 +60,7 @@ const FINISH_RESERVE_MS = 1000;
 const BYTES_PER_GB = 1024 * 1024 * 1024;
 // two samples of the CPU counters this far apart give the load
 const CPU_SAMPLE_MS = 250;
-const TEMP_PROFILE_PATTERNS = [/^playwright_chromiumdev_profile-/i, /^lighthouse\./i, /^HeadlessChrome/i];
+const TEMP_PROFILE_PATTERNS = [/^playwright_chromiumdev_profile-/i, /^lighthouse\./i, /^HeadlessChrome/i, /^playwright_firefoxdev_profile-/i, /^playwright_webkitdev_profile-/i];
 
 // null when the PC profile gives the slots (rules/machine.md says them already); else the safe value with the way to fix it
 function heavySlotsFallbackText() {
@@ -101,10 +105,11 @@ function firstReports(candidates, processes, scope) {
   const fresh = candidates.filter(candidate => !seenKeys.has(processKey(candidate)));
   const kept = seen.filter(key => liveKeys.has(key));
   const seenText = [...kept, ...fresh.map(processKey)].join('\n');
-  for (const candidate of fresh) lib.log(HOOK, `busy orphan left running ${describe(candidate)}`);
+  for (const candidate of fresh) lib.log(HOOK, `${isBusy(candidate) ? 'busy' : 'idle'} orphan left running ${describe(candidate)}`);
   const reports = fresh.map(candidate => {
     const owner = isTestBrowser(candidate, scope) ? ', test browser not of this agent client' : '';
-    return `${candidate.i} ${candidate.n} ${coreSharePercent(candidate)} % of a core${owner} (${candidate.p})`;
+    const load = isBusy(candidate) ? `${coreSharePercent(candidate)} % of a core` : 'idle';
+    return `${candidate.i} ${candidate.n} ${load}${owner} (${candidate.p})`;
   });
   return { reports, seenText };
 }
@@ -121,7 +126,10 @@ function queueSignature() {
 
 // The next prompt shows them (user-prompt-submit.js); entries it has not shown yet are kept, duplicates dropped.
 // Read, merge and write again when the file changed in between (another sweep wrote, or the prompt took the queue).
-function queueReports(reports) {
+function queueReports(reports, processes) {
+  const running = processes.map(processInfo => `${processInfo.i} ${processInfo.n} `);
+  // a queued report starts with "<pid> <name> ": one whose process is gone would be shown as current
+  const isCurrent = entry => !/^\d+ /.test(entry) || running.some(start => entry.startsWith(start));
   for (let attempt = 1; attempt <= QUEUE_WRITE_ATTEMPTS; attempt++) {
     const signature = queueSignature();
     let queued = [];
@@ -131,7 +139,7 @@ function queueReports(reports) {
       // no queue yet
     }
     if (!Array.isArray(queued)) queued = [];
-    const merged = JSON.stringify([...new Set([...queued, ...reports])]);
+    const merged = JSON.stringify([...new Set([...queued.filter(entry => isCurrent(String(entry))), ...reports])]);
     if (attempt < QUEUE_WRITE_ATTEMPTS && queueSignature() !== signature) continue;
     lib.writeFileAtomic(lib.BUSY_ORPHANS_FILE, merged);
     return;
@@ -146,7 +154,8 @@ function stopStaleProcesses(processes, dryRun) {
   const candidates = processes.filter(processInfo => !protectedIds.has(processInfo.i));
   const verdicts = new Map(candidates.map(processInfo => [processInfo, verdict(processInfo, processesById, msysTable, scope)]));
   const targets = withToolDescendants(
-    withWaitLoopChildren(candidates.filter(processInfo => verdicts.get(processInfo) === 'stop'), candidates, msysTable), candidates, scope);
+    withWaitLoopChildren(candidates.filter(processInfo => verdicts.get(processInfo) === 'stop'), candidates, msysTable, processesById),
+    candidates, scope, msysTable, processesById);
   const busyOthers = candidates.filter(processInfo => verdicts.get(processInfo) === 'report');
   const { reports, seenText } = firstReports(busyOthers, processes, scope);
   if (dryRun) {
@@ -160,7 +169,7 @@ function stopStaleProcesses(processes, dryRun) {
     return { stopped: 0, reports, seenText };
   }
   for (const target of targets) {
-    const outcome = stoppedIds.has(target.i) ? 'stopped' : 'not stopped (exited, PID reused, or access denied)';
+    const outcome = stoppedIds.has(target.i) ? 'stopped' : 'not stopped (exited, PID reused, access denied, or out of time)';
     lib.log(HOOK, `${outcome} ${describe(target)}`);
   }
   return { stopped: stoppedIds.size, reports, seenText };
@@ -189,16 +198,37 @@ function tempRootProfileFolders() {
   return childFolders(os.tmpdir(), name => TEMP_PROFILE_PATTERNS.some(pattern => pattern.test(name)));
 }
 
-// Unused for an hour and named by no running process.
-function isStaleProfile(folder, commandLines) {
-  let modified;
+// The newest change time of the folder and its direct entries (writing into a file leaves the folder's time alone);
+// null when it cannot be read.
+function newestChangeMs(folder) {
   try {
-    modified = fs.statSync(folder).mtimeMs;
+    let newest = fs.statSync(folder).mtimeMs;
+    for (const name of fs.readdirSync(folder)) newest = Math.max(newest, fs.lstatSync(path.join(folder, name)).mtimeMs);
+    return newest;
   } catch {
-    return false;
+    return null;
   }
-  const inUse = commandLines.includes(lib.normalizeSlashes(folder).toLowerCase());
-  return Date.now() - modified >= STALE_AFTER_MS && !inUse;
+}
+
+// Whether a running process names the folder: by the path the sweep has, or below this client's browser-profiles in any
+// spelling of the temp folder (long, 8.3, linked).
+function isNamedByProcess(folder, running) {
+  if (running.commandLines.includes(lib.normalizeSlashes(folder).toLowerCase())) return true;
+  const name = path.basename(folder).toLowerCase();
+  return running.ownTemps.some(ownTemp => {
+    const spelled = `${ownTemp}${PROFILE_ROOT_NAME}/${name}`;
+    const isAt = after => after === '' || /[\s/"']/.test(after);
+    const isMentioned = running.commandLines.split(spelled).slice(1).some(rest => isAt(rest.slice(0, 1)));
+    return isMentioned || running.profiles.some(profile => profile.startsWith(`${spelled}/`));
+  });
+}
+
+// Unused for long enough and named by no running process.
+function isStaleProfile(folder, running) {
+  const changed = newestChangeMs(folder);
+  if (changed === null) return false;
+  const staleAfterMs = PROFILE_FOLDER_PATTERN.test(path.basename(folder)) ? STALE_AFTER_MS : OTHER_FOLDER_STALE_AFTER_MS;
+  return Date.now() - changed >= staleAfterMs && !isNamedByProcess(folder, running);
 }
 
 // Entries of folder whose name matches pattern and that were last changed more than 7 days ago.
@@ -239,12 +269,16 @@ function longestRetryWaitMs({ maxRetries, retryDelay }) {
 }
 
 function deleteStaleProfiles(processes, deadline, retry) {
-  const commandLines = processes.map(processInfo => lib.normalizeSlashes(processInfo.c || '').toLowerCase()).join('\n');
+  const running = {
+    commandLines: processes.map(processInfo => lib.normalizeSlashes(processInfo.c || '').toLowerCase()).join('\n'),
+    profiles: processes.filter(isBrowser).map(browserProfile).filter(Boolean),
+    ownTemps: tempScope().ownTemps,
+  };
   let deleted = 0;
   let locked = 0;
   for (const folder of ownProfileFolders()) {
     if (Date.now() > deadline) break;
-    if (!isStaleProfile(folder, commandLines)) continue;
+    if (!isStaleProfile(folder, running)) continue;
     try {
       fs.rmSync(folder, { recursive: true, force: true, ...retry });
     } catch (error) {
@@ -253,7 +287,7 @@ function deleteStaleProfiles(processes, deadline, retry) {
     if (fs.existsSync(folder)) locked++;
     else deleted++;
   }
-  const leftInTemp = tempRootProfileFolders().filter(folder => isStaleProfile(folder, commandLines)).length;
+  const leftInTemp = tempRootProfileFolders().filter(folder => isStaleProfile(folder, running)).length;
   return { deleted, locked, leftInTemp };
 }
 
@@ -314,7 +348,7 @@ lib.main(HOOK, () => {
   }
   if (!report) {
     // the queue first: a run that fails or is killed in between then reports again instead of losing the report
-    if (swept.reports.length > 0) queueReports(swept.reports);
+    if (swept.reports.length > 0) queueReports(swept.reports, processes);
     saveSeenReports(swept);
     return;
   }

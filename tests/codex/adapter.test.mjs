@@ -168,8 +168,10 @@ test('verdictOf reads exit 2, deny and ask, lets exit 0 pass and refuses a guard
   const ask = JSON.stringify({ hookSpecificOutput: { permissionDecision: 'ask', permissionDecisionReason: 'git push needs your confirmation (skipped in Bypass permissions mode)' } });
   assert.deepEqual(adapter.verdictOf({ status: 0, stdout: ask, stderr: '' }), { kind: 'ask', reason: 'git push needs your confirmation' });
   assert.equal(adapter.verdictOf({ status: 0, stdout: '', stderr: '' }).kind, 'allow');
-  assert.deepEqual(adapter.verdictOf({ status: -1, stdout: '', stderr: '', error: 'spawn failed' }, 'pre-bash.js'),
-    { kind: 'deny', reason: 'hook pre-bash: did not answer (spawn failed), so the call was not run. Use: run the call again; if it repeats, split the call' });
+  assert.deepEqual(adapter.verdictOf({ status: -1, stdout: '', stderr: '', error: 'spawnSync node ETIMEDOUT' }, 'pre-bash.js'),
+    { kind: 'deny', reason: 'hook pre-bash: did not answer (spawnSync node ETIMEDOUT), so the call was not run. Use: run the call again; if it repeats, split the call' });
+  // the same hint as Copilot's adapter gives: a node that cannot start is no time-out
+  assert.match(adapter.verdictOf({ status: -1, stdout: '', stderr: '', error: 'spawnSync node ENOENT' }, 'pre-bash.js').reason, /Use: tell the user/);
   assert.equal(adapter.verdictOf({ status: 1, stdout: '', stderr: 'boom\n' }).kind, 'deny');
 });
 
@@ -1076,7 +1078,7 @@ function renderStubSweepTree(name) {
   const tree = path.join(SCRATCH_DIR, name);
   renderTo('codex', tree);
   fs.writeFileSync(path.join(tree, 'hooks', 'cc', 'sweep.js'),
-    `setTimeout(() => require('fs').appendFileSync(process.env.STUB_SWEEP_LOG, process.argv.slice(2).join(' ') + '\\n'), ${STUB_SWEEP_DELAY_MS});\n`);
+    `setTimeout(() => { require('fs').writeFileSync(process.env.STUB_SWEEP_LOG + '.cwd', process.cwd()); require('fs').appendFileSync(process.env.STUB_SWEEP_LOG, process.argv.slice(2).join(' ') + '\\n'); }, ${STUB_SWEEP_DELAY_MS});\n`);
   return tree;
 }
 
@@ -1116,6 +1118,7 @@ test('pre-tool claims the quick sweep itself and starts sweep.js --orphans witho
   assert.ok(fs.existsSync(path.join(freshTemp, 'codex', 'sweep.last')), 'the adapter claimed the interval');
   assert.equal(run.loggedAtReturn, false, `the adapter waited for the sweep (${run.elapsedMs} ms)`);
   assert.deepEqual(waitForStubLine(run.logFile, '--orphans'), ['--orphans']);
+  assert.equal(fs.readFileSync(`${run.logFile}.cwd`, 'utf8'), os.homedir());
 });
 
 test('a startup starts a plain sweep, which queues what it finds for the next prompt (ADAPT-03, not --report)', () => {
@@ -1124,6 +1127,7 @@ test('a startup starts a plain sweep, which queues what it finds for the next pr
   assert.equal(run.result.status, 0, run.result.stderr);
   assert.equal(run.loggedAtReturn, false, 'the adapter waited for the sweep');
   assert.deepEqual(waitForStubLine(run.logFile, ''), ['']);
+  assert.equal(fs.readFileSync(`${run.logFile}.cwd`, 'utf8'), os.homedir());
 });
 
 test('session-end starts the sweep in its own process and answers nothing at once', () => {
@@ -1487,4 +1491,33 @@ test('pre-tool gives the guard script the kill moment of the adapter in AGENT_HO
   const deadline = Number(fs.readFileSync(recordFile, 'utf8'));
   assert.ok(deadline > before, 'the deadline lies in the future');
   assert.ok(deadline <= before + HOOK_TIMEOUT_MS * 4, 'and within the time of the event');
+});
+
+// ADCOPILOT-09: the guard runner is shared with the other adapter; without it pre-tool refuses, it does not pass
+test('pre-tool refuses every call when the shared guard runner is missing from the install', () => {
+  const brokenTree = path.join(SCRATCH_DIR, 'no-guard-runner-tree');
+  fs.cpSync(path.join(TREE_DIR), brokenTree, { recursive: true });
+  fs.rmSync(path.join(brokenTree, 'hooks', 'cc', 'guard-runner.js'));
+  const result = spawnSync(process.execPath, [path.join(brokenTree, 'hooks', 'codex-adapter.mjs'), 'pre-tool'], {
+    input: JSON.stringify({ tool_name: 'Bash', tool_input: { command: 'git status' }, cwd: PROJECT_DIR }), encoding: 'utf8', timeout: HOOK_TIMEOUT_MS, cwd: PROJECT_DIR,
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /"permissionDecision":"deny"/);
+});
+
+// HKFILES-08: one guard process for all files of a patch, not one per file
+test('pre-tool starts one edit guard for a patch over 20 files and gives it every file', () => {
+  const countingTree = path.join(SCRATCH_DIR, 'one-guard-tree');
+  fs.cpSync(path.join(TREE_DIR, 'hooks'), path.join(countingTree, 'hooks'), { recursive: true });
+  const guardsFolder = path.join(countingTree, 'hooks', 'cc');
+  fs.writeFileSync(path.join(guardsFolder, 'pre-edit-write.js'), 'process.stdin.resume(); let text = ""; process.stdin.on("data", part => { text += part; }); process.stdin.on("end", () => require("fs").appendFileSync(__dirname + "/runs.txt", text + "\\n"));\n');
+  const patchText = `*** Begin Patch\n${Array.from({ length: 20 }, (unused, index) => `*** Add File: f${index}.txt\n+x\n`).join('')}*** End Patch\n`;
+  const result = spawnSync(process.execPath, [path.join(countingTree, 'hooks', 'codex-adapter.mjs'), 'pre-tool'], {
+    input: JSON.stringify({ tool_name: 'apply_patch', tool_input: { command: patchText }, cwd: PROJECT_DIR }), encoding: 'utf8', timeout: HOOK_TIMEOUT_MS, cwd: PROJECT_DIR,
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stdout, '', result.stdout);
+  const runs = fs.readFileSync(path.join(guardsFolder, 'runs.txt'), 'utf8').trim().split('\n');
+  assert.equal(runs.length, 1);
+  assert.equal(JSON.parse(runs[0]).batch.length, 20);
 });

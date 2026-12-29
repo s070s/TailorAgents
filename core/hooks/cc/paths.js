@@ -11,7 +11,7 @@ const LOG_FILE = path.join(TEMP_DIR, 'hooks.log');
 // sweep.js queues busy orphans it may not stop here; user-prompt-submit.js shows them once
 const BUSY_ORPHANS_FILE = path.join(TEMP_DIR, 'busy-orphans.json');
 const SEEN_BUSY_FILE = path.join(TEMP_DIR, 'busy-orphans.seen');
-const BUSY_ORPHANS_NOTE = 'busy orphaned processes left running (not a known leftover, so not stopped; tell the user their PID and name)';
+const BUSY_ORPHANS_NOTE = 'orphaned processes left running (not a known leftover, so not stopped; tell the user their PID and name)';
 // "$NAME/rest" in a configDirDefault entry: the value of environment variable NAME, then the rest
 const ENV_PREFIX = /^\$([A-Za-z_][A-Za-z0-9_]*)(?=\/|$)/;
 const HOME_PREFIX = /^~(?=\/|$)/;

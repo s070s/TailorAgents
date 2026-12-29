@@ -3,16 +3,15 @@
   "configDirEnv": "CODEX_HOME",
   "configDirDefault": ["~/.codex"],
   "tempName": "codex",
-  "instructionFile": "AGENTS.md",
   "localInstructionFile": "AGENTS.local.md",
   "showLocalInstructions": true,
   "questionTools": [
     { "name": "request_user_input" }
   ],
   "attributionPatterns": [
-    "Co-Authored-By:.*(Claude|Anthropic|anthropic\\.com|Codex|OpenAI|openai\\.com)",
-    "Generated with \\[?(Claude Code|Codex|OpenAI Codex)",
-    "Claude-Session:",
+    "^\\W*Co-Authored-By:.*(Claude|Anthropic|anthropic\\.com|Codex|OpenAI|openai\\.com)",
+    "^\\W*Generated with \\[?(Claude Code|Codex|OpenAI Codex)",
+    "^\\W*Claude-Session:",
     "claude\\.ai\\/code\\/session",
     "chatgpt\\.com\\/codex"
   ],

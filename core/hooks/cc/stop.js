@@ -1,6 +1,6 @@
 'use strict';
 // Stop: blocks the stop once while a wip memory exists, files are uncommitted or a session commit carries AI attribution;
-// none of that while background tasks still run. SubagentStop: blocks once while the agent's background tasks run.
+// the wip and uncommitted checks wait while background tasks still run. SubagentStop: blocks once while the agent's background tasks run.
 // (A client without hook events runs it from its plugin when a turn finishes; a block becomes a follow-up prompt.)
 const fs = require('fs');
 const path = require('path');
@@ -44,14 +44,15 @@ const FIELD_SEPARATOR = '\x1f';
 // ASCII, Greek (U+037E) and fullwidth (U+FF1F) question marks, as code points so the file stays plain ASCII.
 const QUESTION_MARKS = [0x3f, 0x37e, 0xff1f].map(code => String.fromCharCode(code));
 // client.json attributionPatterns: regular expression texts, any of which marks a commit message as AI-attributed
-const ATTRIBUTION = new RegExp(lib.client.attributionPatterns.join('|'), 'i');
+const ATTRIBUTION = new RegExp(lib.client.attributionPatterns.join('|'), 'im');
 // client.json questionTools: { name, inputField? }; with inputField the call asks only when that input is set
 const QUESTION_TOOLS = lib.client.questionTools;
 // client.json backgroundTasks: patterns whose first group is the id of a background task (shell or agent) that was
-// launched or that finished, matched in the transcript's user entries (tool results and completion notices)
-const toPatterns = texts => texts.map(text => new RegExp(text, 'g'));
-const BACKGROUND_LAUNCHED = toPatterns(lib.client.backgroundTasks.launched);
-const BACKGROUND_FINISHED = toPatterns(lib.client.backgroundTasks.finished);
+// launched or that finished, matched in the transcript's user entries (tool results and completion notices). A launch
+// notice starts a line of a tool result: a file read or a search that quotes one puts a line number or its own text first.
+const toPatterns = (texts, start, flags) => texts.map(text => new RegExp(`${start}(?:${text})`, flags));
+const BACKGROUND_LAUNCHED = toPatterns(lib.client.backgroundTasks.launched, '^', 'gm');
+const BACKGROUND_FINISHED = toPatterns(lib.client.backgroundTasks.finished, '', 'g');
 
 // Shas of the user's commits made since the session started whose message carries AI attribution. Only commits this
 // worktree's HEAD has pointed at count: a parallel session's commit in another worktree is not this session's to fix.
@@ -192,6 +193,12 @@ function matchedIds(patterns, text, ids) {
   }
 }
 
+// The text of a user entry's tool results alone.
+function toolResultText(entry) {
+  const results = contentBlocks(entry).filter(block => block.type === 'tool_result');
+  return userEntryText({ message: { content: results } });
+}
+
 // The ids of the background tasks launched in the transcript tail that have no completion notice yet.
 function runningBackgroundTasks(entries) {
   if (BACKGROUND_LAUNCHED.length === 0) return [];
@@ -199,9 +206,8 @@ function runningBackgroundTasks(entries) {
   const finished = new Set();
   for (const entry of entries) {
     if (entry.type !== 'user') continue;
-    const text = userEntryText(entry);
-    matchedIds(BACKGROUND_LAUNCHED, text, launched);
-    matchedIds(BACKGROUND_FINISHED, text, finished);
+    matchedIds(BACKGROUND_LAUNCHED, toolResultText(entry), launched);
+    matchedIds(BACKGROUND_FINISHED, userEntryText(entry), finished);
   }
   return [...launched].filter(id => !finished.has(id));
 }
@@ -324,20 +330,25 @@ function hasChangesSinceSnapshot(cwd, root, sessionId, transcriptPath) {
   return changed;
 }
 
-// The effective workflow `commit` value (scripts/workflow.mjs show --json, project file read from cwd); null when the
-// script is missing or fails, so the hook then behaves as if commit=auto.
+// The effective workflow `commit` value (scripts/workflow.mjs show --json, project file read from cwd); null when there
+// is no script, so the hook then behaves as if commit=auto; 'ask' when the script cannot say, since it may be off.
 function workflowCommitValue(cwd) {
   const configDir = lib.configDir();
   const script = path.join(configDir, 'scripts', 'workflow.mjs');
   if (!fs.existsSync(script) || !fs.existsSync(cwd)) return null;
   const result = lib.run(process.execPath, [script, 'show', '--json', '--config-dir', configDir], { cwd, timeout: WORKFLOW_TIMEOUT_MS });
-  if (result.status !== 0) return null;
+  if (result.status !== 0) return unreadableSettings(lib.describeRunFailure(result));
   try {
     const value = JSON.parse(result.stdout).commit.value;
     return typeof value === 'string' ? value : null;
   } catch {
-    return null;
+    return unreadableSettings('no JSON answer');
   }
+}
+
+function unreadableSettings(reason) {
+  lib.log(HOOK, `workflow settings could not be read (${reason}), so the advice is to ask before committing`);
+  return 'ask';
 }
 
 // What to do about the wip memory (wip.findWipFile's result); the stop is refused once, so the way out is named too.
@@ -372,7 +383,10 @@ lib.main(HOOK, input => {
   }
   const cwdField = lib.field(input, 'cwd');
   const cwd = typeof cwdField === 'string' && cwdField !== '' ? cwdField : process.cwd();
-  const topLevel = lib.run('git', ['-C', cwd, 'rev-parse', '--show-toplevel']);
+  const topLevel = lib.run('git', ['-C', cwd, 'rev-parse', '--show-toplevel'], { env: { ...process.env, LC_ALL: 'C' } });
+  if (topLevel.status !== 0 && !lib.isNoRepository(topLevel)) {
+    lib.log(HOOK, `git failed in ${cwd}, so nothing of it is checked: ${topLevel.stderr.trim().split(/\r?\n/)[0] || lib.describeRunFailure(topLevel)}`);
+  }
   const root = topLevel.status === 0 ? topLevel.stdout.trim() : null;
 
   const sessionId = lib.field(input, 'session_id');

@@ -311,12 +311,18 @@ describeEachClient(ALL_CLIENTS, target => {
   // existing settings files: settings.json with the switch off (CRLF line ends), settings.local.json with it on
   const SWITCH_OFF_FILE = path.join(TEMP_ROOT, 'switch-existing', SWITCH_FOLDER, 'settings.json');
   const SWITCH_ON_FILE = path.join(path.dirname(SWITCH_OFF_FILE), 'settings.local.json');
+  // another key off ahead of the switch, and an empty settings file
+  const SWITCH_SECOND_FILE = path.join(TEMP_ROOT, 'switch-second', SWITCH_FOLDER, 'settings.json');
+  const SWITCH_EMPTY_FILE = path.join(TEMP_ROOT, 'switch-empty', SWITCH_FOLDER, 'settings.json');
   // the switch's name with its first letter as a JSON \u escape, which JSON.parse reads as the same key
   const ESCAPED_SWITCH = SWITCH === undefined ? '' : `\\u${SWITCH.charCodeAt(0).toString(16).padStart(4, '0')}${SWITCH.slice(1)}`;
   if (SWITCH !== undefined) {
     fs.mkdirSync(path.dirname(SWITCH_OFF_FILE), { recursive: true });
     fs.writeFileSync(SWITCH_OFF_FILE, `{\r\n  "${SWITCH}": false\r\n}\r\n`);
     fs.writeFileSync(SWITCH_ON_FILE, `{ "${SWITCH}": true, "a": 1 }\n`);
+    for (const file of [SWITCH_SECOND_FILE, SWITCH_EMPTY_FILE]) fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(SWITCH_SECOND_FILE, `{ "other": false, "${SWITCH}": false }\n`);
+    fs.writeFileSync(SWITCH_EMPTY_FILE, '');
   }
   const SWITCH_CASES = SWITCH === undefined ? [] : [
     ['a Write that turns the switch on in settings.local.json', { file_path: path.join(PROJECT_SETTINGS, 'settings.local.json'), content: `{ "${SWITCH}": true }\n` }, 2],
@@ -327,6 +333,9 @@ describeEachClient(ALL_CLIENTS, target => {
     ['an Edit from false to true', { file_path: SWITCH_OFF_FILE, old_string: `"${SWITCH}": false`, new_string: `"${SWITCH}": true` }, 2],
     ['an Edit of the value alone, false to true', { file_path: SWITCH_OFF_FILE, old_string: 'false', new_string: 'true' }, 2],
     ['a MultiEdit whose second edit turns the switch on', { file_path: SWITCH_OFF_FILE, edits: [{ old_string: '{', new_string: '{ "b": 1,' }, { old_string: 'false', new_string: 'true' }] }, 2],
+    ['an Edit with replace_all that turns false to true', { file_path: SWITCH_SECOND_FILE, old_string: 'false', new_string: 'true', replace_all: true }, 2],
+    ['an Edit with an empty old text that puts the switch into an empty file', { file_path: SWITCH_EMPTY_FILE, old_string: '', new_string: `{ "${SWITCH}": true }\n`, replace_all: true }, 2],
+    ['a Write that does not parse and names the switch through a \\u escape', { file_path: path.join(PROJECT_SETTINGS, 'settings.json'), content: `{"${ESCAPED_SWITCH}": true` }, 2],
     ['a Write with the switch off', { file_path: path.join(PROJECT_SETTINGS, 'settings.local.json'), content: `{ "${SWITCH}": false }\n` }, 0],
     ['an Edit that adds another key next to the switch off', { file_path: SWITCH_OFF_FILE, old_string: '{', new_string: '{\n  "b": 2,' }, 0],
     ['an Edit whose old text the file lacks', { file_path: SWITCH_OFF_FILE, old_string: `"${SWITCH}": maybe`, new_string: `"${SWITCH}": true` }, 0],
@@ -458,6 +467,130 @@ describeEachClient(ALL_CLIENTS, target => {
     }
     const own = runHook({ file_path: path.join(CONFIG_ROOT, 'agents', 'my-own-agent.md'), content: 'x\n' }, { [CLIENT.configDirEnv]: CONFIG_ROOT });
     assert.equal(own.status, 0, own.stderr);
+  });
+
+  // HKFILES-05: a comment start per URL on one long line made every pattern scan the rest of the line again
+  test('a 1 MB one-line array of URLs is checked fast, and a silencer at its end still refuses', () => {
+    const filePath = path.join(TEMP_ROOT, 'urls.ts');
+    const urls = `const urls = [${"'https://example.com/a', ".repeat(40000)}];`;
+    fs.writeFileSync(filePath, `${urls}\nconst a = 1;\n`);
+    const started = Date.now();
+    const clean = runHook({ file_path: filePath, old_string: 'const a = 1;', new_string: 'const a = 2;' });
+    assert.equal(clean.status, 0, clean.stderr);
+    assert.ok(Date.now() - started < 3000, `took ${Date.now() - started} ms`);
+    const silenced = runHook({ file_path: filePath, old_string: 'const a = 1;', new_string: `const a = 1; ${TS_IGNORE}` });
+    assert.equal(silenced.status, 2, silenced.stderr);
+  });
+
+  // HKFILES-12
+  for (const [extension, text, expect] of [
+    ['.mts', TS_IGNORE, 2], ['.cts', TS_IGNORE, 2], ['.ts', 'f' + "it('a', fn)", 2], ['.ts', 'f' + "describe('a', fn)", 2],
+    ['.go', 't.Sk' + 'ipNow()', 2], ['.go', 't.Sk' + 'ipf("%s", r)', 2], ['.py', 'pytest.sk' + "ip('r', allow_module_level=True)", 2],
+    ['.py', 'if windows:\n    pytest.sk' + "ip('r')", 0], ['.py', 'model.fit(x, y)\ndef fit(self, x):\n    pass', 0], ['.ts', 'fitAddon.fit(); benfit("a"); profit("b")', 0],
+  ]) {
+    test(`further form ${extension} ${JSON.stringify(text)} -> ${expect}`, () => {
+      const result = runHook({ file_path: path.join(TEMP_ROOT, `never${extension}`), content: text });
+      assert.equal(result.status, expect, result.stderr || '(no stderr)');
+    });
+  }
+
+  // HKFILES-13: the config folder is writable, the client's own credential stores in it are not
+  test('a Write of a credential store inside the own config folder is refused; settings and memory files stay writable', () => {
+    const own = [...credentialStores.values()].filter(({ file, env }) => file.startsWith(env[CLIENT.configDirEnv]));
+    assert.ok(own.length > 0);
+    for (const { file, env } of own) {
+      const refused = runHook({ file_path: file, content: '{}\n' }, env);
+      assert.equal(refused.status, 2, file);
+      assert.match(refused.stderr, /secret file/);
+      const written = other => runHook({ file_path: path.join(env[CLIENT.configDirEnv], other), content: '{}\n' }, env);
+      // settings.json is as before: a client may count it as a guard file, never as a login
+      assert.doesNotMatch(written('settings.json').stderr, /secret file/);
+      const memory = written(path.join('projects', 'p', 'memory', 'wip.md'));
+      assert.equal(memory.status, 0, memory.stderr);
+    }
+  });
+
+  // SWFAIL-04: a git that fails is no 'not ignored'
+  test('an edit git cannot judge passes with a note and a log line; outside a repo it stays silent', () => {
+    const repo = fs.mkdtempSync(path.join(TEMP_ROOT, 'owner-repo-'));
+    assert.equal(spawnSync('git', ['init', '-q', repo], { timeout: HOOK_TIMEOUT_MS }).status, 0);
+    fs.writeFileSync(path.join(repo, '.gitignore'), 'built.txt\n');
+    const otherOwner = { GIT_TEST_ASSUME_DIFFERENT_OWNER: '1', GIT_CONFIG_GLOBAL: path.join(repo, 'no-config'), GIT_CONFIG_NOSYSTEM: '1' };
+    const run = directory => spawnSync(process.execPath, [HOOK], {
+      input: JSON.stringify({ tool_name: 'Write', tool_input: { file_path: path.join(directory, 'built.txt'), content: 'x\n' }, cwd: directory }),
+      encoding: 'utf8', timeout: HOOK_TIMEOUT_MS, env: hookEnvironment(HOOK_TEMP, { LOCALAPPDATA: HOOK_LOCAL_APP_DATA, ...otherOwner }) });
+    const failed = run(repo);
+    assert.equal(failed.status, 0, failed.stderr);
+    assert.match(JSON.parse(failed.stdout).hookSpecificOutput.additionalContext, /git could not tell whether built\.txt is git-ignored/);
+    assert.match(fs.readFileSync(path.join(HOOK_TEMP, CLIENT.tempName, 'hooks.log'), 'utf8'), /pre-edit-write: error: git could not tell/);
+    const outside = run(fs.mkdtempSync(path.join(TEMP_ROOT, 'plain-')));
+    assert.equal(outside.status, 0, outside.stderr);
+    assert.equal(outside.stdout, '');
+  });
+
+  // HKFILES-08: the adapters send all files of a patch to one process
+  test('a batch of edits is checked in order by one process, and a lockfile as last one is refused', () => {
+    const edit = name => ({ tool_name: 'Write', tool_input: { file_path: path.join(TEMP_ROOT, name), content: 'x\n' } });
+    const run = batch => spawnSync(process.execPath, [HOOK], { input: JSON.stringify({ cwd: REPO_DIR, batch }), encoding: 'utf8',
+      timeout: HOOK_TIMEOUT_MS, env: hookEnvironment(HOOK_TEMP, { LOCALAPPDATA: HOOK_LOCAL_APP_DATA }) });
+    const names = Array.from({ length: 19 }, (unused, index) => `batch-${index}.txt`);
+    assert.equal(run(names.map(edit)).status, 0);
+    const refused = run([...names, 'package-lock.json'].map(edit));
+    assert.equal(refused.status, 2, refused.stderr);
+    assert.match(refused.stderr, /lockfiles are generated/);
+    assert.equal(run([]).status, 2, 'a batch that names nothing is not let through');
+    assert.equal(run('x').status, 2);
+  });
+
+  // G2HKFILES-08: a heading, list item or comment that speaks of other files is no marker
+  for (const [name, text, expect] of [["AGENTS.md", "# Tool\n\n# Do not edit files under dist/\n", 0], ["list.md", "* Do not edit the lock file\n", 0], ["conf.yml", "# Users: do not edit this by hand on the server\n", 0], ["strip.ts", "// removes the auto-generated header\n", 0], ["a.ts", "// @generated\n", 2], ["b.cs", "// <auto-generated />\n", 2], ["c.py", "# Code generated by x. DO NOT EDIT.\n", 2], ["d.md", "<!-- auto-generated -->\n", 2], ["e.py", "# THIS IS AN AUTOGENERATED FILE. DO NOT EDIT THIS FILE DIRECTLY.\n", 2], ["f.py", "# do not edit manually\n", 2], ["g.ts", "// This is an auto-generated file. Do not edit\n", 2], ["h.go", "// DO NOT EDIT!\n", 2]]) {
+    test(`marker in ${name} ${JSON.stringify(text)} -> ${expect}`, () => {
+      const filePath = path.join(TEMP_ROOT, `marker-${name}`);
+      fs.writeFileSync(filePath, text);
+      const result = runHook({ file_path: filePath, old_string: 'zzz', new_string: 'yyy' });
+      assert.equal(result.status, expect, result.stderr || '(no stderr)');
+    });
+  }
+
+  // G2HKFILES-10: added it is refused, kept it is allowed
+  for (const [extension, text] of [[".ts", "it.only.each([1])(\"a\", fn)"], [".ts", "it.skip.each([1])(\"a\", fn)"], [".ts", "describe.skip.each`t`(\"a\", fn)"], [".ts", "it.concurrent.only(\"a\", fn)"], [".py", "# ruff: noqa"], [".py", "# flake8: noqa"], [".py", "# mypy: ignore-errors"], [".py", "# pyright: ignore"], [".vue", "<!-- eslint-disable -->"], [".cs", "[Test, Ignore(\"x\")]"], [".rs", "#[expect(dead_code)]"]]) {
+    test(`silencer ${extension} ${JSON.stringify(text)} is refused when added, not when it stays`, () => {
+      const filePath = path.join(TEMP_ROOT, `forms-${text.length}${extension}`);
+      assert.equal(runHook({ file_path: filePath, content: text }).status, 2);
+      fs.writeFileSync(filePath, `${text}\n`);
+      const kept = runHook({ file_path: filePath, content: `${text}\n// more\n` });
+      assert.equal(kept.status, 0, kept.stderr);
+      fs.rmSync(filePath);
+    });
+  }
+  for (const [extension, text] of [[".ts", "it.each([1])(\"a\", fn)"], [".ts", "test.skip(isCI, 'reason')"], [".ts", "providers: [Injectable, Ignore]"], [".cs", "groups.Select(t => t.Skip(1))"]]) {
+    test(`no silencer ${extension} ${JSON.stringify(text)}`, () => {
+      const result = runHook({ file_path: path.join(TEMP_ROOT, `never-there${extension}`), content: text });
+      assert.equal(result.status, 0, result.stderr);
+    });
+  }
+
+  // G2HKFILES-09: a notebook's text cells are prose
+  test('a markdown or raw notebook cell may name a test marker; a code cell may not add one', () => {
+    const notebook = path.join(TEMP_ROOT, 'cells.ipynb');
+    fs.writeFileSync(notebook, JSON.stringify({ cells: [{ id: 'm', cell_type: 'markdown', source: ['x'] }, { id: 'c', cell_type: 'code', source: ['x'] }] }));
+    const text = "Mark slow tests with pytest.mark.skip.";
+    for (const [toolInput, expect] of [[{ cell_id: 'm' }, 0], [{ edit_mode: 'insert', cell_type: 'markdown' }, 0], [{ cell_id: 'c', cell_type: 'raw' }, 0],
+      [{ cell_id: 'c' }, 2], [{ cell_id: 'm', cell_type: 'code' }, 2]]) {
+      const result = runHook({ file_path: undefined, notebook_path: notebook, new_source: text, ...toolInput });
+      assert.equal(result.status, expect, `${JSON.stringify(toolInput)}: ${result.stderr}`);
+    }
+  });
+
+  // G2HKFILES-11: the file on disk with a $ name is the one checked
+  test('a file whose name holds a set variable is checked under its own name; a variable path stays expanded', () => {
+    const literal = path.join(TEMP_ROOT, '$AUDIT_NAME.ts');
+    fs.writeFileSync(literal, "// @generated\nconst a = 1;\n");
+    const refused = runHook({ file_path: literal, old_string: 'const a = 1', new_string: 'const a = 2' }, { AUDIT_NAME: 'somebody' });
+    assert.equal(refused.status, 2, refused.stderr);
+    assert.match(refused.stderr, /generated file/);
+    const scratch = runHook({ file_path: `%TEMP%/${CLIENT.tempName}/new/x.ts`, content: "// @ts-ignore" });
+    assert.equal(scratch.status, 0, scratch.stderr);
   });
 
   after(() => fs.rmSync(TEMP_ROOT, { recursive: true, force: true }));

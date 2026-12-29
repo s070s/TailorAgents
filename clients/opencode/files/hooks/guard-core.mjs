@@ -137,7 +137,7 @@ const CONFIRMATION_SUFFIX = / \(skipped in Bypass permissions mode\)$/;
 const SESSION_LOOKUP_TIMEOUT_MS = 2000;
 
 // Milliseconds a guard script may run: client.json hookBudgetsMs, the time budgets hooks/cc/lib.js keeps to.
-export const HOOK_TIMEOUTS_MS = client ? client.hookBudgetsMs : {};
+const HOOK_TIMEOUTS_MS = client ? client.hookBudgetsMs : {};
 
 function log(message) {
   if (!LOG_FILE) return;
@@ -220,6 +220,8 @@ export function startDetachedSweep(configDir, onSpawnError = () => {}, nodeComma
       detached: true,
       windowsHide: true,
       env: { ...process.env, [CONFIG_DIR_ENV]: configDir },
+      // not the project folder, which Windows could then not delete
+      cwd: os.homedir(),
     });
     child.on('error', error => {
       log(`sweep ${args.join(' ')}: ${error.message}`);
@@ -250,7 +252,7 @@ export function failureOf(scriptName, result) {
 }
 
 // The confirmation a script asks for ("ask" decision), or null.
-export function askOf(result) {
+function askOf(result) {
   const decision = permissionDecisionOf(result);
   if (decision && decision.permissionDecision === 'ask') return decision.permissionDecisionReason || 'needs your confirmation';
   return null;
@@ -366,7 +368,7 @@ const namesFile = payload => typeof payload.tool_input.file_path === 'string' &&
 
 // The ask for a patch that deletes a file (the shell's rm and Remove-Item need the user's confirmation, so this does
 // too), or null.
-export function patchDeletionAsk(input, directory) {
+function patchDeletionAsk(input, directory) {
   const patchText = patch.patchTextOf(input);
   const deleted = patchText === null ? [] : patch.parsePatch(patchText).filter(file => file.action === 'Delete');
   if (deleted.length === 0) return null;
@@ -911,11 +913,10 @@ export async function createGuards({ configDir, ctx, nodeCommand = null }) {
       return `hook guard: plan mode is read-only: a plan session gave this session its work, so ${event.tool} was not `
         + `run. ${PLAN_HINT} (scratch files may go to ${TEMP_DIR})`;
     }
-    for (const payload of edits) {
-      const result = await run('pre-edit-write.js', [], { ...payload, cwd: directory, session_id: event.sessionID });
-      const refusal = failureOf('pre-edit-write.js', result) || refusalOf(result);
-      if (refusal) return refusal;
-    }
+    const call = patch.editCall({ cwd: directory, session_id: event.sessionID }, edits);
+    const result = await run('pre-edit-write.js', [], call);
+    const refusal = failureOf('pre-edit-write.js', result) || refusalOf(result);
+    if (refusal) return refusal;
     const deletion = event.tool === 'patch' ? patchDeletionAsk(input, directory) : null;
     if (!deletion) return null;
     // plan mode shows no dialog, so a deletion there is refused instead of asked

@@ -663,6 +663,18 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.doesNotMatch(result.stderr, /could not be listed in time/);
   });
 
+  // A listing of a folder changed within the clock slack (100 ms) before the walk is not kept, and a fast hook start
+  // can fall inside it: every time is set back, the files of a folder before the folder itself.
+  function settle(folder) {
+    for (const entry of fs.readdirSync(folder, { withFileTypes: true })) {
+      const below = path.join(folder, entry.name);
+      if (entry.isDirectory()) settle(below);
+      else fs.utimesSync(below, settledTime, settledTime);
+    }
+    fs.utimesSync(folder, settledTime, settledTime);
+  }
+  const settledTime = new Date(Date.now() - 10000);
+
   // A clean listing is kept: a second Grep of the same folder runs without rg (shown here with rg off PATH) until a
   // file is added in a folder it covers or an ignore file that shaped it changes; then the tree is walked again.
   test('a clean Grep listing is reused until a file is added below the folder', { skip: RG_MISSING_SKIP }, () => {
@@ -670,8 +682,8 @@ describeEachClient(ALL_CLIENTS, target => {
     fs.mkdirSync(path.join(folder, 'sub'));
     fs.writeFileSync(path.join(folder, 'notes.md'), 'line\n');
     fs.writeFileSync(path.join(folder, 'sub', 'a.md'), 'line\n');
-    // twice: a folder changed just before a walk began is not kept (the walk may have missed the change)
-    for (let run = 0; run < 2; run++) assert.equal(runHook('Grep', { pattern: 'SECRET', path: folder }).status, 0);
+    settle(folder);
+    assert.equal(runHook('Grep', { pattern: 'SECRET', path: folder }).status, 0);
     assert.equal(grepWithoutRg(folder).status, 0, 'the kept listing is used');
     fs.writeFileSync(path.join(folder, 'sub', '.env'), 'SECRET=x\n');
     const voided = grepWithoutRg(folder);
@@ -699,7 +711,8 @@ describeEachClient(ALL_CLIENTS, target => {
     test(`a forged kept Grep listing with ${name} does not skip the secret listing`, { skip: RG_MISSING_SKIP }, () => {
       const folder = makeScratchTemp('pre-read-forged');
       fs.writeFileSync(path.join(folder, 'notes.md'), 'line\n');
-      for (let run = 0; run < 2; run++) assert.equal(runHook('Grep', { pattern: 'SECRET', path: folder }).status, 0);
+      settle(folder);
+    assert.equal(runHook('Grep', { pattern: 'SECRET', path: folder }).status, 0);
       const file = keptListingFileOf(folder);
       assert.ok(file, 'the clean listing is kept');
       fs.writeFileSync(path.join(folder, '.env'), 'SECRET=x\n');
@@ -714,7 +727,8 @@ describeEachClient(ALL_CLIENTS, target => {
   test('the kept Grep listings are one small file per search, and old ones are deleted', { skip: RG_MISSING_SKIP }, () => {
     const folder = makeScratchTemp('pre-read-kept-many');
     fs.writeFileSync(path.join(folder, 'notes.md'), 'line\n');
-    for (let run = 0; run < 2; run++) assert.equal(runHook('Grep', { pattern: 'SECRET', path: folder }).status, 0);
+    settle(folder);
+    assert.equal(runHook('Grep', { pattern: 'SECRET', path: folder }).status, 0);
     const file = keptListingFileOf(folder);
     assert.ok(file, 'the clean listing is kept');
     const stale = path.join(KEPT_LISTINGS_DIR, 'stale.json');
@@ -723,9 +737,43 @@ describeEachClient(ALL_CLIENTS, target => {
     fs.utimesSync(stale, old, old);
     const other = makeScratchTemp('pre-read-kept-many-b');
     fs.writeFileSync(path.join(other, 'notes.md'), 'line\n');
-    for (let run = 0; run < 2; run++) assert.equal(runHook('Grep', { pattern: 'SECRET', path: other }).status, 0);
+    settle(other);
+    assert.equal(runHook('Grep', { pattern: 'SECRET', path: other }).status, 0);
     assert.equal(fs.existsSync(stale), false, 'a listing older than the time limit is deleted');
     assert.equal(grepWithoutRg(folder).status, 0, 'the other search kept its own file');
+  });
+
+  // HKFILES-14: one named file needs no listing: nothing to walk, nothing to keep
+  test('a Grep of one file runs without rg and keeps no listing; a secret file by its path is refused', () => {
+    const folder = makeScratchTemp('pre-read-one-file');
+    fs.writeFileSync(path.join(folder, 'notes.md'), 'line\n');
+    fs.writeFileSync(path.join(folder, '.env'), 'SECRET=x\n');
+    const kept = () => (fs.existsSync(KEPT_LISTINGS_DIR) ? fs.readdirSync(KEPT_LISTINGS_DIR).sort() : []);
+    const before = kept();
+    const clean = grepWithoutRg(path.join(folder, 'notes.md'));
+    assert.equal(clean.status, 0, clean.stderr);
+    assert.deepEqual(kept(), before);
+    assert.equal(grepWithoutRg(path.join(folder, '.env')).status, 2);
+  });
+
+  // HKFILES-15: a tool that writes files is held off the installed guards, under any client's name for it
+  test('a writing MCP tool is refused on an installed guard file; a reading one and other paths pass', () => {
+    const configDir = makeScratchTemp('pre-read-guard-config');
+    const guard = path.join(configDir, 'hooks', 'cc', 'pre-bash.js');
+    const env = { [CLIENT.configDirEnv]: configDir };
+    for (const tool of ['mcp__filesystem__write_file', 'mcp__filesystem__edit_file', 'filesystem-move_file', 'files_delete_file', 'mcp__fs__create_directory']) {
+      for (const spelled of [guard, forward(guard)]) {
+        const result = runHook(tool, { path: spelled, content: 'x' }, REPO_DIR, env);
+        assert.equal(result.status, 2, `${tool} ${spelled}: ${result.stderr}`);
+        assert.match(result.stderr, /is an installed guard file/);
+      }
+    }
+    assert.equal(runHook('mcp__filesystem__write_file', { path: 'hooks/cc/pre-bash.js' }, configDir, env).status, 2, 'relative to the folder');
+    for (const [tool, input] of [['mcp__filesystem__read_text_file', { path: guard }], ['mcp__filesystem__write_file', { path: path.join(REPO_DIR, 'a.txt'), content: 'x' }],
+      ['mcp__filesystem__write_file', { path: path.join(configDir, 'projects', 'p', 'notes.md') }], ['mcp__notes__create_note', { text: `look at ${guard} later` }]]) {
+      const result = runHook(tool, input, REPO_DIR, env);
+      assert.equal(result.status, 0, `${tool}: ${result.stderr}`);
+    }
   });
 
   test('a kept Grep listing is void once an ignore file that hid a secret changes', { skip: RG_MISSING_SKIP }, () => {
@@ -734,7 +782,8 @@ describeEachClient(ALL_CLIENTS, target => {
     fs.writeFileSync(path.join(folder, 'notes.md'), 'line\n');
     fs.writeFileSync(path.join(folder, '.gitignore'), '.env\n');
     spawnSync('git', ['init', '-q', folder], { timeout: HOOK_TIMEOUT_MS });
-    for (let run = 0; run < 2; run++) assert.equal(runHook('Grep', { pattern: 'SECRET', path: folder }).status, 0);
+    settle(folder);
+    assert.equal(runHook('Grep', { pattern: 'SECRET', path: folder }).status, 0);
     assert.equal(grepWithoutRg(folder).status, 0, 'the kept listing is used');
     fs.writeFileSync(path.join(folder, '.gitignore'), 'other\n');
     assert.equal(grepWithoutRg(folder).status, 2, 'the kept listing is void');

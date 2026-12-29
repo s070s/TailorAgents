@@ -94,13 +94,21 @@ const MIN_STUB_ARGUMENTS_LENGTH = 8;
 // both start times come from the same Windows value; the margin only absorbs rounding
 const START_TIME_TOLERANCE_MS = 100;
 
+// Windows' System process: its start time is the boot time as the clock showed it then
+const SYSTEM_PID = 4;
+const CLOCK_SET_BACK_MARGIN_MS = 2 * 60 * 1000;
+// cmd.exe with /c as one of its first switches (/d /s /c): it runs one command and waits for it
+const COMMAND_CMD_PATTERN = /^(?:\/(?![ck])[a-z](?::\w+)?\s*)*\/c/i;
+
 const PROFILE_ROOT_NAME = 'browser-profiles';
 
 // lib.run cuts each query short when less of the hook's own timeout is left
 // (AGENT_SWEEP_QUERY_TIMEOUT_MS: tests shorten it)
 const QUERY_TIMEOUT_MS = Number(process.env.AGENT_SWEEP_QUERY_TIMEOUT_MS) || 20000;
 
-const BROWSER_NAMES = new Set(['chrome.exe', 'chrome-headless-shell.exe', 'msedge.exe']);
+const BROWSER_NAMES = new Set(['chrome.exe', 'chrome-headless-shell.exe', 'msedge.exe', 'firefox.exe']);
+// Playwright's WebKit; Python's Playwright command is also a playwright.exe
+const WEBKIT_PATH_PATTERN = /\\webkit-[^\\]*\\/;
 const GIT_SHELL_NAMES = new Set(['bash.exe', 'sh.exe']);
 const POWERSHELL_NAMES = new Set(['pwsh.exe', 'powershell.exe']);
 // Git's own shells only: WSL's System32\bash.exe and others are the user's.
@@ -135,6 +143,8 @@ const TEST_FOLDER_PREFIX = 'test-';
 const UTF8_OUTPUT = '[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)';
 const PROCESS_QUERY = [
   UTF8_OUTPUT,
+  // an error would otherwise be printed and passed over, and the empty or cut-off list end with exit 0
+  "$ErrorActionPreference = 'Stop'",
   '$procs = Get-CimInstance Win32_Process | ForEach-Object { [pscustomobject]@{ i = $_.ProcessId; pp = $_.ParentProcessId; n = $_.Name; p = $_.ExecutablePath; c = $_.CommandLine; k = [long](($_.KernelModeTime + $_.UserModeTime) / 10000); t = $(if ($_.CreationDate) { ([DateTimeOffset]$_.CreationDate).ToUnixTimeMilliseconds() } else { 0 }) } }',
   '[pscustomobject]@{ procs = @($procs) } | ConvertTo-Json -Compress -Depth 4',
 ].join('; ');
@@ -149,13 +159,42 @@ function parseSystemState(text, logName) {
   }
 }
 
+// A list without the process that asked for it is incomplete: what it lacks would look gone and unused.
+function completeState(state, logName) {
+  if (!state) return null;
+  if (Array.isArray(state.procs) && state.procs.some(processInfo => processInfo.i === process.pid)) return state;
+  lib.log(logName, 'process list unusable (it does not name this run), skipping the process part');
+  return null;
+}
+
+// How far the clock went back since the boot, 0 when it did not.
+function clockSetBackMs(processesById) {
+  const system = processesById.get(SYSTEM_PID);
+  if (!system || !system.t) return 0;
+  const setBackMs = system.t - (Date.now() - os.uptime() * 1000);
+  return setBackMs > CLOCK_SET_BACK_MARGIN_MS ? setBackMs : 0;
+}
+
+// A parent created after its child means the parent PID was reused. After the clock was set back, a child started since
+// has an earlier time than its live parent, by no more than the clock went back.
+function startedAfter(parent, child, processesById) {
+  return Boolean(parent.t && child.t && parent.t - child.t > clockSetBackMs(processesById));
+}
+
+function logClockSetBack(state, logName) {
+  if (!state || !Array.isArray(state.procs)) return state;
+  const setBackMs = clockSetBackMs(new Map(state.procs.map(processInfo => [processInfo.i, processInfo])));
+  if (setBackMs > 0) lib.log(logName, `the clock was set back about ${Math.round(setBackMs / 60000)} min since the boot: start times are read with that margin`);
+  return state;
+}
+
 function readSystemState(logName) {
   // tests pass a fixed process list instead of this PC's
-  if (process.env.AGENT_SWEEP_STATE_FILE) return parseSystemState(fs.readFileSync(process.env.AGENT_SWEEP_STATE_FILE, 'utf8'), logName);
+  if (process.env.AGENT_SWEEP_STATE_FILE) return logClockSetBack(parseSystemState(fs.readFileSync(process.env.AGENT_SWEEP_STATE_FILE, 'utf8'), logName), logName);
   const failures = [];
   for (const shell of ['pwsh', 'powershell.exe']) {
     const result = lib.run(shell, ['-NoProfile', '-NonInteractive', '-Command', PROCESS_QUERY], { timeout: QUERY_TIMEOUT_MS });
-    if (result.status === 0 && result.stdout.trim() !== '') return parseSystemState(result.stdout, logName);
+    if (result.status === 0 && result.stdout.trim() !== '') return logClockSetBack(completeState(parseSystemState(result.stdout, logName), logName), logName);
     failures.push(`${shell}: ${lib.describeRunFailure(result)}`);
   }
   // lib.run reports a timeout and a program that could not start alike (status -1): without this line the sweep would
@@ -263,8 +302,7 @@ function ownAncestors(processesById) {
 function windowsParentGone(processInfo, processesById) {
   const parent = processesById.get(processInfo.pp);
   if (!parent) return true;
-  // a parent created after its child means the parent PID was reused
-  return Boolean(parent.t && processInfo.t && parent.t > processInfo.t);
+  return startedAfter(parent, processInfo, processesById);
 }
 
 function msysEntryOf(processInfo, msysTable) {
@@ -367,6 +405,20 @@ function orphanState(processInfo, processesById, msysTable) {
   return orphanWhen(windowsParentGone(processInfo, processesById));
 }
 
+// True when the process runs below a cmd.exe /c whose own starter is gone: that cmd only waits for it (npx.cmd, npm.cmd).
+function isBelowOrphanedCmd(processInfo, processesById, msysTable) {
+  if (msysEntryOf(processInfo, msysTable)) return false;
+  let child = processInfo;
+  for (let step = 0; step < MAX_ANCESTOR_STEPS; step++) {
+    const parent = processesById.get(child.pp);
+    if (!parent || startedAfter(parent, child, processesById)) return false;
+    if (String(parent.n || '').toLowerCase() !== 'cmd.exe' || !COMMAND_CMD_PATTERN.test(commandArguments(parent))) return false;
+    if (orphanState(parent, processesById, msysTable) === 'orphan') return true;
+    child = parent;
+  }
+  return false;
+}
+
 // An unsure one counts too: the skill asks about it. verdict() never stops it.
 function isOrphan(processInfo, processesById, msysTable) {
   return orphanState(processInfo, processesById, msysTable) !== null;
@@ -395,8 +447,19 @@ function isFind(processInfo) {
   return String(processInfo.n || '').toLowerCase() === 'find.exe';
 }
 
+// node running the lighthouse package (its own path or the npm shim in .bin) or `npx lighthouse`; a folder or script
+// of the user's that only has the word in its name is no run
+const LIGHTHOUSE_PATTERN = /\/node_modules\/(?:\.bin\/+(?:\.\.\/)?)?lighthouse(?=[\/"\s]|$)|\/npx-cli\.js"?\s+(?:-\S+\s+)*"?lighthouse(?=[@"\s]|$)/;
+
 function isLighthouse(processInfo) {
-  return String(processInfo.n || '').toLowerCase() === 'node.exe' && String(processInfo.c || '').toLowerCase().includes('lighthouse');
+  if (String(processInfo.n || '').toLowerCase() !== 'node.exe') return false;
+  return LIGHTHOUSE_PATTERN.test(lib.normalizeSlashes(String(processInfo.c || '')).toLowerCase());
+}
+
+// the npm shim starts the server by a path with backslashes
+function isPlaywrightMcp(processInfo) {
+  if (String(processInfo.n || '').toLowerCase() !== 'node.exe') return false;
+  return lib.normalizeSlashes(String(processInfo.c || '')).toLowerCase().includes('@playwright/mcp');
 }
 
 // Lighthouse run the way the global rules ask (TEMP under this client's browser-profiles) names that folder in its own
@@ -412,20 +475,22 @@ function isOwnLighthouse(processInfo, processesById, scope) {
 }
 
 function isBrowser(processInfo) {
-  return BROWSER_NAMES.has(String(processInfo.n || '').toLowerCase());
+  const name = String(processInfo.n || '').toLowerCase();
+  return BROWSER_NAMES.has(name) || (name === 'playwright.exe' && WEBKIT_PATH_PATTERN.test(executablePath(processInfo)));
 }
 
-// The --user-data-dir of a browser's command line, comparable; null without one.
+// The --user-data-dir (Firefox: -profile) of a browser's command line, comparable; null without one. An unquoted path
+// ends before the next flag, which Firefox writes with one dash.
 function browserProfile(processInfo) {
-  const profile = /--user-data-dir[= ]"?([^"]+?)"?(\s--|$)/.exec(String(processInfo.c || '').toLowerCase());
-  return profile ? comparablePath(profile[1]) : null;
+  const profile = /(?:--user-data-dir[= ]|\s-profile )(?:"([^"]*)"|([^"]+?)"?(?=\s+--?[a-z]|$))/.exec(String(processInfo.c || '').toLowerCase());
+  return profile ? comparablePath(profile[1] || profile[2]) : null;
 }
 
 // A browser some tooling started for a test: headless, or with its profile anywhere in %TEMP%.
 function isTestBrowser(processInfo, scope) {
   if (!isBrowser(processInfo)) return false;
   const profile = browserProfile(processInfo);
-  return String(processInfo.c || '').toLowerCase().includes('--headless') || Boolean(profile && isUnderAny(profile, scope.temps));
+  return /(?:^|\s)--?headless/.test(String(processInfo.c || '').toLowerCase()) || Boolean(profile && isUnderAny(profile, scope.temps));
 }
 
 function isOwnBrowser(processInfo, scope) {
@@ -484,14 +549,11 @@ function isOwnToolProcess(processInfo, scope, msysTable) {
 // test browsers and lighthouse runs, and Playwright MCP servers (their command line names no owner, and their client
 // has exited).
 function isSweepTarget(processInfo, scope, processesById) {
-  const name = String(processInfo.n || '').toLowerCase();
-  const commandLine = String(processInfo.c || '').toLowerCase();
   if (isFind(processInfo)) return isGitFind(processInfo);
   if (isWaitLoopShell(processInfo)) return isAgentWaitLoop(processInfo);
   if (isBrowser(processInfo)) return isOwnBrowser(processInfo, scope);
   if (isLighthouse(processInfo)) return isOwnLighthouse(processInfo, processesById, scope);
-  if (name === 'node.exe') return commandLine.includes('@playwright/mcp');
-  return false;
+  return isPlaywrightMcp(processInfo);
 }
 
 // hooks.log stays on disk: the value after a password or token flag, a NAME=value secret, a key/token/Authorization
@@ -616,9 +678,13 @@ function isReportable(processInfo) {
 // purpose, or any other busy one, is reported. Other programs: the known leftovers are stopped, other busy ones,
 // lighthouse runs and test browsers that are not this client's reported.
 function verdict(processInfo, processesById, msysTable, scope) {
-  // unsure: it may be a running job of an open session
-  if (orphanState(processInfo, processesById, msysTable) !== 'orphan') return null;
   const sure = msysTable && msysTable.unreadable ? 'unsure' : 'stop';
+  // unsure: it may be a running job of an open session
+  if (orphanState(processInfo, processesById, msysTable) !== 'orphan') {
+    // below a waiting cmd only the kinds stopped as they are: a busy program of the user's is not reported for it
+    if (!isBelowOrphanedCmd(processInfo, processesById, msysTable)) return null;
+    return isOwnToolProcess(processInfo, scope, msysTable) || isSweepTarget(processInfo, scope, processesById) ? sure : null;
+  }
   if (isOwnToolProcess(processInfo, scope, msysTable)) return sure;
   const busy = isBusy(processInfo);
   if (msysEntryOf(processInfo, msysTable)) {
@@ -635,11 +701,9 @@ function verdict(processInfo, processesById, msysTable, scope) {
   return null;
 }
 
-// The process list is a few seconds old by now: a target that exited may have handed its PID to a new program, so
-// each is stopped only while its start time still matches. Returns the IDs stopped, or null when PowerShell failed.
-function stopIfUnchanged(targets) {
+function stopScript(targets) {
   const pairs = targets.map(target => `'${Number(target.i)}:${Number(target.t)}'`).join(',');
-  const script = [
+  return [
     UTF8_OUTPUT,
     `@(${pairs}) | ForEach-Object {`,
     '$id, $start = $_ -split ":"',
@@ -647,11 +711,23 @@ function stopIfUnchanged(targets) {
     `if ($p -and [Math]::Abs(([DateTimeOffset]$p.StartTime).ToUnixTimeMilliseconds() - [long]$start) -le ${START_TIME_TOLERANCE_MS}) {`,
     'try { Stop-Process -Id $p.Id -Force -ErrorAction Stop; "stopped $id" } catch { "failed $id" } } }',
   ].join('; ');
+}
+
+// The process list is a few seconds old by now: a target that exited may have handed its PID to a new program, so
+// each is stopped only while its start time still matches. What a failed or timed-out run had already stopped counts,
+// and only the rest goes to the second shell. Returns the IDs stopped, or null when no PowerShell started.
+function stopIfUnchanged(targets) {
+  const stoppedIds = new Set();
+  let started = false;
   for (const shell of ['pwsh', 'powershell.exe']) {
-    const result = lib.run(shell, ['-NoProfile', '-NonInteractive', '-Command', script], { timeout: QUERY_TIMEOUT_MS });
-    if (result.status === 0) return new Set([...result.stdout.matchAll(/stopped (\d+)/g)].map(match => Number(match[1])));
+    const left = targets.filter(target => !stoppedIds.has(Number(target.i)));
+    if (left.length === 0) break;
+    const result = lib.run(shell, ['-NoProfile', '-NonInteractive', '-Command', stopScript(left)], { timeout: QUERY_TIMEOUT_MS });
+    for (const match of result.stdout.matchAll(/stopped (\d+)/g)) stoppedIds.add(Number(match[1]));
+    if (result.status === 0) return stoppedIds;
+    started = started || result.status > 0 || result.errorCode === 'ETIMEDOUT';
   }
-  return null;
+  return started ? stoppedIds : null;
 }
 
 // PID plus start time, so a reused PID counts as a new process.
@@ -662,13 +738,13 @@ function processKey(processInfo) {
 // A stopped wait loop takes the shells and Git tools below it along (the Git Bash shell under Git's launcher, its
 // sleep), which still have a live parent in this list; one started with nohup stays, a Git Bash program stays when
 // Git Bash's table is unreadable (nohup cannot be told), and a child that started before its parent holds a reused PID.
-function withWaitLoopChildren(targets, candidates, msysTable) {
+function withWaitLoopChildren(targets, candidates, msysTable, processesById) {
   const result = new Set(targets);
   const parents = new Map(targets.filter(isAgentWaitLoop).map(target => [target.i, target]));
   for (let step = 0; parents.size > 0 && step < MAX_ANCESTOR_STEPS; step++) {
     const children = candidates.filter(candidate => {
       const parent = parents.get(candidate.pp);
-      if (!parent || result.has(candidate) || (parent.t && candidate.t && candidate.t < parent.t)) return false;
+      if (!parent || result.has(candidate) || startedAfter(parent, candidate, processesById)) return false;
       if ((!msysTable || msysTable.unreadable) && executablePath(candidate).includes(MSYS_PATH_PATTERN)) return false;
       const msysEntry = msysEntryOf(candidate, msysTable);
       if (msysEntry && msysEntry.ignoresHangup) return false;
@@ -683,18 +759,37 @@ function withWaitLoopChildren(targets, candidates, msysTable) {
   return [...result];
 }
 
-// What a stopped test run, heavy.mjs or burner started (its test workers, its job shells), children before parents; a
-// child that started before its parent holds a reused PID. Stopped by PID, one by one: a parent's death ends no child.
-function withToolDescendants(targets, candidates, scope) {
-  const known = new Set(targets);
+// a console host ends with the programs in its console
+const CONSOLE_HOST_NAME = 'conhost.exe';
+
+// True when the candidate runs below a process of the tree: by its Windows parent (a child that started before its
+// parent holds a reused PID), or by its Git Bash parent or session leader (Windows lists a program started by a live Git
+// Bash with a parent that has exited). Never a console host, a key agent or terminal window (they outlive their launcher
+// on purpose), nor a Git Bash job started with nohup (without the table, no Git Bash program: nohup cannot be told).
+function runsBelow(candidate, treeIds, processesById, msysTable) {
+  const name = String(candidate.n || '').toLowerCase();
+  if (name === CONSOLE_HOST_NAME || NEVER_STOPPED_NAMES.has(name)) return false;
+  if ((!msysTable || msysTable.unreadable) && executablePath(candidate).includes(MSYS_PATH_PATTERN)) return false;
+  const msysEntry = msysEntryOf(candidate, msysTable);
+  if (msysEntry && msysEntry.ignoresHangup) return false;
+  const msysRelatives = msysEntry ? [msysEntry.parentPid, msysEntry.sessionPid].map(pid => msysTable.byPid.get(pid)) : [];
+  if (msysRelatives.some(relative => relative && relative.windowsPid !== candidate.i && treeIds.has(relative.windowsPid))) return true;
+  const parent = processesById.get(candidate.pp);
+  return Boolean(parent) && treeIds.has(parent.i) && !startedAfter(parent, candidate, processesById);
+}
+
+// What a stopped test run, heavy.mjs, burner or Playwright MCP server started (its test workers, its job shells),
+// children before parents. Stopped by PID, one by one: a parent's death ends no child.
+function withToolDescendants(targets, candidates, scope, msysTable, processesById) {
+  const roots = targets.filter(target => isOwnToolProcess(target, scope) || isPlaywrightMcp(target));
+  const treeIds = new Set(roots.map(root => root.i));
   const descendants = [];
-  let parents = targets.filter(target => isOwnToolProcess(target, scope));
-  for (let step = 0; parents.length > 0 && step < MAX_ANCESTOR_STEPS; step++) {
-    const children = candidates.filter(candidate => !known.has(candidate)
-      && parents.some(parent => parent.i === candidate.pp && !(parent.t && candidate.t && candidate.t < parent.t)));
-    for (const child of children) known.add(child);
-    descendants.push(...children);
-    parents = children;
+  let grew = roots.length > 0;
+  for (let step = 0; grew && step < MAX_ANCESTOR_STEPS; step++) {
+    const found = candidates.filter(candidate => !treeIds.has(candidate.i) && runsBelow(candidate, treeIds, processesById, msysTable));
+    for (const candidate of found) treeIds.add(candidate.i);
+    descendants.push(...found.filter(candidate => !targets.includes(candidate)));
+    grew = found.length > 0;
   }
   return [...descendants.reverse(), ...targets];
 }
@@ -707,22 +802,18 @@ module.exports = {
   PROFILE_ROOT_NAME,
   QUERY_TIMEOUT_MS,
   UTF8_OUTPUT,
+  browserProfile,
   comparablePath,
   coreSharePercent,
   describe,
   executablePath,
-  gitProgramFolders,
-  isAgentWaitLoop,
   isBrowser,
   isBusy,
-  isGitFind,
   isLeftoverTool,
   isLighthouse,
   isOrphan,
-  isOwnBrowser,
   isOwnToolProcess,
   isReportable,
-  isSweepTarget,
   isTestBrowser,
   isUnderAny,
   isWaitLoopShell,

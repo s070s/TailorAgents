@@ -38,10 +38,11 @@
 // invalid hooks/cc/client.json makes the guard scripts themselves refuse, and that refusal is passed on. Each event
 // has one deadline (its timeoutSec in tailor-agents.hooks.json less DEADLINE_MARGIN_MS); each guard gets the time
 // left, so Copilot never kills the adapter before it answers.
-import { spawn, spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -55,10 +56,12 @@ const OWN_CONFIG_DIR_ENV = 'COPILOT_HOME';
 
 // The patch parser and the read-only names the clients share, loaded here, not imported, so a missing or broken
 // file makes every pre-tool call a deny (handleEvent throws, main refuses) instead of a crash before any answer.
+let runner = null;
 let patch = null;
 let readOnly = null;
 let loadError = null;
 try {
+  runner = require('./cc/guard-runner.js');
   patch = require('./cc/patch.js');
   readOnly = require('./cc/read-only-tool.js');
 } catch (error) {
@@ -78,8 +81,6 @@ try {
 }
 
 const EXIT_BLOCK = 2;
-const KILL_MARGIN_MS = 1000;
-const DEFAULT_BUDGET_MS = 10000;
 // timeoutSec of each event in tailor-agents.hooks.json (the adapter test keeps the two equal)
 export const EVENT_TIMEOUT_SEC = { 'session-start': 45, prompt: 15, 'pre-tool': 30, 'permission-request': 30, 'post-tool': 75,
   'pre-compact': 15, stop: 30, 'session-end': 75 };
@@ -91,7 +92,6 @@ const OUT_OF_TIME = 'the hook event\'s time ran out';
 const DEFAULT_MODE = 'default';
 const EVENTS_TAIL_BYTES = 2 * 1024 * 1024;
 const MAX_TRANSCRIPT_ENTRIES = 200;
-const CONFIRMATION_SUFFIX = / \(skipped in Bypass permissions mode\)$/;
 export const ASK_HINT = 'Copilot cannot show this hook\'s question, so the command was not run. Use: ask the user in chat; '
   + 'after a yes the user runs it at the Copilot prompt as ! <command> (it runs in PowerShell; a lone $ and Enter opens '
   + 'cmd.exe, where pwsh comes first), then go on';
@@ -216,7 +216,7 @@ const hasInput = toolInput => (typeof toolInput === 'string' ? toolInput.trim() 
   : Boolean(toolInput) && typeof toolInput === 'object' && Object.keys(toolInput).length > 0);
 
 // True for a call whose input is only a todo list as text, whatever name it is reported under.
-export function isTodoCall(toolInput) {
+function isTodoCall(toolInput) {
   return Boolean(toolInput) && typeof toolInput === 'object' && Object.keys(toolInput).length === 1 && typeof toolInput.todos === 'string';
 }
 
@@ -229,10 +229,6 @@ export function isKeystrokeCall(toolName, toolInput) {
   return SHELL_ID_FIELDS.some(field => hasValue(toolInput[field])) && KEY_TEXT_FIELDS.some(field => toolInput[field] !== undefined);
 }
 
-function budgetMs(key) {
-  return (client && client.hookBudgetsMs[key]) || DEFAULT_BUDGET_MS;
-}
-
 // The current event's deadline (Date.now() milliseconds); handleEvent sets it once per event.
 let eventDeadline = Infinity;
 
@@ -242,72 +238,27 @@ function childEnvironment() {
   return { ...process.env, [(client && client.configDirEnv) || OWN_CONFIG_DIR_ENV]: CONFIG_DIR };
 }
 
-// Runs one guard script and waits for it, at most its budget and never past the event's deadline:
-// { status, stdout, stderr, error }. A script that cannot start, outlasts its time or is not run because the event's
-// time ran out counts as status -1 with the reason in `error`.
+// Runs one guard script within the event's deadline (hooks/cc/guard-runner.js).
 export function runGuard(scriptName, args, payload, cwd) {
-  const key = [scriptName, ...args].join(' ');
-  const timeLeft = timeLeftMs();
-  if (timeLeft <= 0) {
-    log(`${key}: not run, ${OUT_OF_TIME}`);
-    return { status: -1, stdout: '', stderr: '', error: OUT_OF_TIME };
-  }
-  // the hook ends its own children before this moment (proc.js), so a kill at it leaves none running
-  const timeoutMs = Math.min(budgetMs(key) + KILL_MARGIN_MS, timeLeft);
-  const result = spawnSync(process.execPath, [path.join(GUARDS_DIR, scriptName), ...args], {
-    input: JSON.stringify(payload),
-    encoding: 'utf8',
-    cwd: cwd && fs.existsSync(cwd) ? cwd : undefined,
-    env: { ...childEnvironment(), AGENT_HOOK_DEADLINE_MS: String(Date.now() + timeoutMs) },
-    timeout: timeoutMs,
-    windowsHide: true,
-  });
-  if (result.error) log(`${key}: ${result.error.message}`);
-  return {
-    status: result.status === null ? -1 : result.status,
-    stdout: result.stdout || '',
-    stderr: result.stderr || '',
-    error: result.error ? result.error.message : '',
-  };
+  const configDirEnv = (client && client.configDirEnv) || OWN_CONFIG_DIR_ENV;
+  return runner.guardRunner({ configDir: CONFIG_DIR, configDirEnv, budgets: client && client.hookBudgetsMs, timeLeftMs, log })(scriptName, args, payload, cwd);
 }
 
 // The deny reason for a guard that did not answer (missing, crashed, killed, out of time): any status other than
 // 0 (allow, or a decision on stdout) and 2 (refusal); null for an answer.
 export function guardFailureOf(scriptName, result) {
-  if (result.status === 0 || result.status === EXIT_BLOCK) return null;
-  const firstStderrLine = result.stderr.split(/\r?\n/).map(line => line.trim()).find(Boolean);
-  const detail = firstStderrLine || result.error || 'no output';
-  // a guard that ran out of time is no broken install: the call can be tried again
-  const ranOutOfTime = result.error === OUT_OF_TIME || /ETIMEDOUT$/.test(result.error);
-  return `hook ${scriptName} failed (exit ${result.status}): ${detail}. ${ranOutOfTime ? RETRY_HINT : REINSTALL_HINT}.`;
-}
-
-function hookDecision(result) {
-  if (result.status !== 0 || result.stdout.trim() === '') return null;
-  try {
-    const output = JSON.parse(result.stdout).hookSpecificOutput;
-    return output && typeof output === 'object' ? output : null;
-  } catch {
-    return null;
-  }
+  const answer = runner.guardAnswer(result);
+  if (answer.kind !== 'failed') return null;
+  const hint = answer.ranOutOfTime ? RETRY_HINT : REINSTALL_HINT;
+  return `hook ${scriptName} failed (exit ${result.status}): ${answer.detail || 'no output'}. ${hint}.`;
 }
 
 // The refusal text of a guard's answer, or null: exit 2 with its stderr, a deny decision, or an ask (with the hint).
 export function refusalOf(result) {
-  if (result.status === EXIT_BLOCK) return result.stderr.trim() || 'refused by a guard script';
-  const decision = hookDecision(result);
-  if (!decision) return null;
-  if (decision.permissionDecision === 'deny') return decision.permissionDecisionReason || 'refused by a guard script';
-  if (decision.permissionDecision === 'ask') {
-    const reason = String(decision.permissionDecisionReason || 'this command needs the user\'s confirmation').replace(CONFIRMATION_SUFFIX, '');
-    return `hook pre-bash: ${reason}. ${ASK_HINT}.`;
-  }
+  const answer = runner.guardAnswer(result);
+  if (answer.kind === 'deny') return answer.reason;
+  if (answer.kind === 'ask') return `hook pre-bash: ${answer.reason}. ${ASK_HINT}.`;
   return null;
-}
-
-function contextOf(result) {
-  const decision = hookDecision(result);
-  return decision && isText(decision.additionalContext) ? decision.additionalContext : '';
 }
 
 const deny = reason => ({ permissionDecision: 'deny', permissionDecisionReason: reason });
@@ -366,10 +317,8 @@ function checkTool(payload, runSweep) {
   if (kind === 'edit') {
     const edits = editPayloads(payload.tool_input, payload.cwd);
     if (edits.length === 0) return deny(UNREADABLE_EDIT);
-    for (const edit of edits) {
-      const refusal = guardVerdict('pre-edit-write.js', { ...base, ...edit }, payload.cwd);
-      if (refusal) return deny(refusal);
-    }
+    const refusal = guardVerdict('pre-edit-write.js', patch.editCall(base, edits), payload.cwd);
+    if (refusal) return deny(refusal);
     const deletion = patchDeletion(payload.tool_input, payload.cwd);
     return deletion ? deny(deletion) : null;
   }
@@ -495,7 +444,7 @@ function postTool(payload) {
       continue;
     }
     const result = runGuard('post-edit-write.js', [], { cwd: payload.cwd, session_id: payload.session_id, ...edit }, payload.cwd);
-    const answered = result.status === EXIT_BLOCK ? result.stderr.trim() : contextOf(result);
+    const answered = result.status === EXIT_BLOCK ? result.stderr.trim() : runner.contextOf(result);
     const text = answered || (result.status === -1 ? uncheckedNote(filePath, result.error || 'the check did not answer') : '');
     if (text) notes.push(text);
   }
@@ -509,6 +458,8 @@ function startDetachedSweep(args) {
   try {
     const child = spawn(process.execPath, [path.join(GUARDS_DIR, 'sweep.js'), ...args], {
       stdio: 'ignore', detached: true, windowsHide: true, env: childEnvironment(),
+      // not the project folder, which Windows could then not delete
+      cwd: os.homedir(),
     });
     child.on('error', error => log(`sweep ${args.join(' ')}: ${error.message}`));
     child.unref();

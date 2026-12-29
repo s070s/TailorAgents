@@ -280,6 +280,29 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.match(result.stderr, /uncommitted changes/);
   });
 
+  test('a launch notice that a file read or a search quotes is not a background task -> 2', { skip: backgroundSkip }, () => {
+    const repo = dirtyRepo('bg-read');
+    const quoted = { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'r1',
+      content: '12\tCommand running in background with ID: fake2. Output is being written to: x.output.' }] } };
+    const typed = { type: 'user', message: { content: 'Command running in background with ID: fake3' } };
+    const transcript = writeEntries('bg-read', [userText, quoted, typed, waitText, assistantText('Done.')]);
+    const result = runStop({ cwd: repo, session_id: 'bg-read', transcript_path: transcript });
+    assert.equal(result.status, 2, result.stderr);
+  });
+
+  test('a commit subject that only names an attribution trailer passes; the trailer after an emoji or bullet does not', () => {
+    const repo = makeRepo('attribution-mention');
+    fs.writeFileSync(sessionFile('attribution-mention', 'start'), String(Math.floor(Date.now() / 1000) - 60));
+    const commit = message => git(repo, ['commit', '-q', '--allow-empty', '-m', message]);
+    commit('hooks: refuse Co-Authored-By: Claude and Claude-Session: lines\n\nThe text "Generated with [Claude Code]" is refused too.');
+    const run = () => runStop({ cwd: repo, session_id: 'attribution-mention', transcript_path: writeTranscript('attribution-mention', 'Done.') });
+    assert.equal(run().status, 0, run().stderr);
+    for (const line of ['* Co-Authored-By: Claude <bot@example.com>', '\u{1F916} Generated with [Claude Code](https://example.com)']) {
+      commit(`change\r\n\r\n${line}\r\n`);
+      assert.equal(run().status, 2, line);
+    }
+  });
+
   test('SubagentStop with a background task still running -> 2 once, and never the wip or uncommitted checks', { skip: backgroundSkip }, () => {
     const repo = dirtyRepo('sub-running');
     const agentTranscript = writeEntries('sub-running-agent', [userText, shellLaunch('bq9'), waitText]);

@@ -214,7 +214,7 @@ function stubScript({ delayMs = 0, stdout = '', exitCode = 0, copyTranscript = f
   return `const fs = require('fs');
 const path = require('path');
 const name = [path.basename(__filename), ...process.argv.slice(2)].join(' ');
-const record = (payload, at) => fs.appendFileSync(path.join(__dirname, 'calls.log'), JSON.stringify({ name, source: payload.source, at, time: Date.now() }) + '\\n');
+const record = (payload, at) => fs.appendFileSync(path.join(__dirname, 'calls.log'), JSON.stringify({ name, source: payload.source, at, time: Date.now(), cwd: process.cwd() }) + '\\n');
 let text = '';
 process.stdin.on('data', chunk => { text += chunk; });
 process.stdin.on('end', () => {
@@ -243,7 +243,7 @@ function stubRuns(folder, name) {
   const file = path.join(folder, 'hooks', 'cc', 'calls.log');
   if (!fs.existsSync(file)) return [];
   const entries = fs.readFileSync(file, 'utf8').trim().split('\n').map(line => JSON.parse(line)).filter(entry => entry.name === name);
-  const runs = entries.filter(entry => entry.at === 'start').map(entry => ({ name, source: entry.source, start: entry.time, end: null }));
+  const runs = entries.filter(entry => entry.at === 'start').map(entry => ({ name, source: entry.source, start: entry.time, end: null, cwd: entry.cwd }));
   entries.filter(entry => entry.at === 'end').forEach((entry, index) => { if (runs[index]) runs[index].end = entry.time; });
   return runs;
 }
@@ -1458,6 +1458,7 @@ test('the plugin starts a plain sweep at its start, and sweep.js --orphans for t
     const started = await startedRuns(folder, 'sweep.js --orphans', 1);
     assert.equal(started.length, 1, 'the orphans run started');
     assert.equal(started[0].end, null, 'the call waited for the orphans run');
+    assert.equal(started[0].cwd, os.homedir(), 'the run does not hold the project folder');
     await beforeCall(guards, 'shell', { command: 'git log' });
     assert.equal((await finishedRuns(folder, 'sweep.js', 1)).length, 1, 'one plain sweep at the start');
     assert.equal((await finishedRuns(folder, 'sweep.js --orphans', 1)).length, 1, 'one orphans run for two shell calls');
@@ -1761,4 +1762,18 @@ test('Windows: the /c/, /cygdrive/c/ and /mnt/c/ forms of another client\'s fold
     await assert.rejects(beforeCall(guards, 'read', { path: `${folder}/config.toml` }), foreign, `read ${folder}`);
     await beforeCall(guards, 'write', { path: `${root}/${fromDrive}/project/a.ts`, content: 'x' });
   }
+});
+
+// HKFILES-08: one guard process for all files of a patch, not one per file
+test('a patch over 20 files starts one edit guard and gives it every file', async () => {
+  const countingDir = path.join(testDir, 'one-guard');
+  fs.cpSync(path.join(configDir, 'hooks'), path.join(countingDir, 'hooks'), { recursive: true });
+  const guardsFolder = path.join(countingDir, 'hooks', 'cc');
+  fs.writeFileSync(path.join(guardsFolder, 'pre-edit-write.js'), 'process.stdin.resume(); let text = ""; process.stdin.on("data", part => { text += part; }); process.stdin.on("end", () => require("fs").appendFileSync(__dirname + "/runs.txt", text + "\\n"));\n');
+  const guards = await newGuards({ configDir: countingDir });
+  const patchText = `*** Begin Patch\n${Array.from({ length: 20 }, (unused, index) => `*** Add File: f${index}.txt\n+x\n`).join('')}*** End Patch\n`;
+  await beforeCall(guards, 'patch', { patchText });
+  const runs = fs.readFileSync(path.join(guardsFolder, 'runs.txt'), 'utf8').trim().split('\n');
+  assert.equal(runs.length, 1);
+  assert.equal(JSON.parse(runs[0]).batch.length, 20);
 });

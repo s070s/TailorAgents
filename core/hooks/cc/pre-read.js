@@ -103,6 +103,17 @@ function stop(rule, replacement) {
   lib.block(HOOK, rule, replacement);
 }
 
+// Tools that may write, by their names (MCP servers' and other clients'): their paths are held off the installed guards.
+// The client's own edit tools go to pre-edit-write.js instead.
+const WRITING_TOOL = /write|edit|move|create|delete/;
+const GUARD_HINT = 'ask me (install.ps1 rebuilds it from the set-up repo)';
+
+// True when a text (relative to the folders) leads into the installed guards.
+function leadsIntoGuards(value, directories) {
+  return Boolean(foreign.guardRootOfWord(value, directories, { ...TOOL_GLOBS, literalBraces: true })
+    || (path.isAbsolute(value) && !GLOB_CHARACTER.test(value) && foreign.guardRootOfPath(value)));
+}
+
 // The folders the input's single folder fields name.
 function folderFieldsOf(toolInput) {
   return FOLDER_FIELDS.map(name => toolInput[name]).filter(value => typeof value === 'string' && value !== '');
@@ -362,6 +373,12 @@ function secretFilesSearched(folders, names, toolInput, cwd) {
   // a glob or type, whose few listed files stamp too few folders to see a secret file added in another one, nor one of
   // several folders
   const [folder] = folders;
+  // a Grep of one named file needs no listing and keeps none: its name is checked, and its lines if a settings file
+  if (folders.every(isNamedFile)) {
+    const secretFiles = folders.filter(file => lib.secrets.isSecretPath(file));
+    if (secretFiles.length === 0) folders.filter(file => lib.secrets.configFileOf(file) !== null).forEach(file => refuseConfigSecret(file, undefined, grepShows(toolInput)));
+    return secretFiles;
+  }
   const cacheKey = folders.length === 1 && path.isAbsolute(folder) && glob === '' && type === ''
     ? JSON.stringify([foreign.comparable(path.resolve(folder)), glob, type]) : null;
   if (cacheKey && keptListingIsClean(cacheKey, folder)) return [];
@@ -377,6 +394,14 @@ function secretFilesSearched(folders, names, toolInput, cwd) {
     if (cacheKey && configFiles.length === 0) keepCleanListing(cacheKey, folder, listed, startMs);
   }
   return [];
+}
+
+function isNamedFile(filePath) {
+  try {
+    return path.isAbsolute(filePath) && fs.statSync(filePath).isFile();
+  } catch {
+    return false;
+  }
 }
 
 // A file's or folder's change time, or null when it does not exist.
@@ -500,6 +525,7 @@ lib.main(HOOK, input => {
     : foreign.foreignRootBelow(narrowedSearch(foreign.directoryOf(cwd, []) || cwd, search.glob).folder, search.homeExempt);
   if (cwdRoot) stop(`${cwd} may hold another agent client's folder (${cwdRoot}); name the file, or give the search a folder below it`, foreign.ownCopyHint());
   const mcpTool = MCP_TOOL.test(toolName);
+  const writingTool = WRITING_TOOL.test(toolName);
   const repositoryInput = !searchTool && REPOSITORY_FIELDS.every(name => typeof toolInput[name] === 'string' && toolInput[name] !== '');
   const allTexts = Object.entries(toolInput).filter(([name]) => !textFields.has(name))
     .flatMap(([name, fieldValue]) => textsOf(fieldValue, name, 0, []));
@@ -526,6 +552,9 @@ lib.main(HOOK, input => {
       if (checksName && !isGrep) refuseConfigSecret(form, cwd, readShows(toolName, toolInput));
       const refusal = refusalOf(form, field === FOLDER_LIST_FIELD ? directories : patternDirectories, search, checks);
       if (refusal) stop(refusal, foreign.ownCopyHint());
+      // only a text that stands for a path: a note or a body that names a guard file is none
+      const isPathText = !isProse(value, field) && (PATH_FIELD.test(field) || ROOTED_START.test(value));
+      if (writingTool && isPathText && leadsIntoGuards(form, directories)) stop(`${shownText(form)} is an installed guard file`, GUARD_HINT);
     }
   }
   if (isGrep) refuseSecretsSearched(searched, directories, toolInput, cwd);

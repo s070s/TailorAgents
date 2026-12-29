@@ -8,6 +8,7 @@
 // costs only the sweep, never the caller.
 const childProcess = require('child_process');
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 
 const QUICK_INTERVAL_MS = 5 * 60 * 1000;
@@ -21,11 +22,13 @@ function markerFile() {
   return path.join(paths.TEMP_DIR, MARKER_NAME);
 }
 
-function sweptRecently(marker) {
+// The marker's status while it is younger than the interval, else null.
+function recentStats(marker) {
   try {
-    return Date.now() - fs.statSync(marker).mtimeMs < QUICK_INTERVAL_MS;
+    const stats = fs.statSync(marker);
+    return Date.now() - stats.mtimeMs < QUICK_INTERVAL_MS ? stats : null;
   } catch {
-    return false;
+    return null;
   }
 }
 
@@ -43,15 +46,20 @@ function createMarker(marker) {
 function claimQuickRun() {
   const marker = markerFile();
   if (createMarker(marker)) return true;
-  if (sweptRecently(marker)) return false;
+  if (recentStats(marker)) return false;
   const claimed = `${marker}.${process.pid}`;
   try {
     fs.renameSync(marker, claimed);
   } catch {
     return false;
   }
+  const others = recentStats(claimed);
   fs.rmSync(claimed, { force: true });
-  return createMarker(marker);
+  if (!others) return createMarker(marker);
+  // another call claimed in between: its marker goes back with its time. Not by renaming, which would replace the
+  // marker a third call may have made meanwhile.
+  if (createMarker(marker)) fs.utimesSync(marker, others.atime, others.mtime);
+  return false;
 }
 
 // True when this call claimed the interval's run, so the caller starts `sweep.js --orphans` detached. Never throws: a
@@ -70,7 +78,11 @@ function quickRunDue() {
 function startOrphansRunIfDue() {
   try {
     if (!quickRunDue()) return;
-    const child = childProcess.spawn(process.execPath, [SWEEP_SCRIPT, ...ORPHANS_ARGS], { detached: true, stdio: 'ignore', windowsHide: true });
+    const child = childProcess.spawn(process.execPath, [SWEEP_SCRIPT, ...ORPHANS_ARGS], {
+      // not the project folder: Windows refuses to delete a folder that is a running program's working folder; and not
+      // the temp folder, where Windows might find a stray pwsh.exe first
+      cwd: os.homedir(), detached: true, stdio: 'ignore', windowsHide: true,
+    });
     child.on('error', () => {});
     child.unref();
   } catch {

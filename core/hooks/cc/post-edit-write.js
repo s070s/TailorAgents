@@ -247,9 +247,10 @@ function plannedSteps(root, filePath) {
   }
   if (POWERSHELL_EXTENSIONS.has(extension)) {
     const pwsh = lib.resolveCommand('pwsh');
-    const quotedPath = filePath.replace(/'/g, "''");
+    // PowerShell ends a quoted string at a typographic apostrophe too, and -Path reads [ ] * ? as a pattern
+    const quotedPath = filePath.replace(/['\u2018-\u201b]/g, '$&$&');
     // report only: -Fix renamed functions without their calls and added a BOM; findings are information (exit 0)
-    const script = `if (Get-Module -ListAvailable -Name PSScriptAnalyzer) { Invoke-ScriptAnalyzer -Path '${quotedPath}' | ForEach-Object { "$($_.Severity) line $($_.Line) $($_.RuleName): $($_.Message)" } }`;
+    const script = `if (Get-Module -ListAvailable -Name PSScriptAnalyzer) { Invoke-ScriptAnalyzer -Path ([WildcardPattern]::Escape('${quotedPath}')) | ForEach-Object { "$($_.Severity) line $($_.Line) $($_.RuleName): $($_.Message)" } }`;
     if (pwsh) steps.push({ executable: pwsh, args: ['-NoProfile', '-NonInteractive', '-Command', script], kind: STEP_KIND.report, label: 'PSScriptAnalyzer' });
   }
   if (extension === '.rs') {
@@ -337,6 +338,8 @@ function matchNeighbourLineEndings(root, filePath) {
   // an eol or text attribute (.gitattributes) already decides how git stores the file
   const attributes = lib.run('git', ['-C', folder, 'check-attr', 'eol', 'text', '--', path.basename(filePath)], { timeout: GIT_TIMEOUT_MS });
   if (attributes.status !== 0 || /: (?:eol|text): (?!unspecified)/.test(attributes.stdout)) return null;
+  // an edit made while git answered would be written over with the old bytes
+  if (!fs.readFileSync(filePath).equals(bytes)) return null;
   fs.writeFileSync(filePath, withCrlf(bytes));
   return `${path.relative(root, filePath)}: line endings set to CRLF like the tracked files of its folder`;
 }
@@ -436,8 +439,10 @@ lib.main(HOOK, input => {
     // a step with a stdin prints the file, or a part of it when it fails: not a message
     const output = `${stdin ? '' : result.stdout}${result.stderr}`.trim();
     const toolName = label || path.basename(executable);
-    if (result.status !== 0 && isTimeout(result)) {
-      notChecked.push(`${toolName} not checked (timeout)`);
+    // a tool that could not start did not check the file either: the edit is not faulty
+    if (result.status !== 0 && (isTimeout(result) || result.errorCode)) {
+      const why = isTimeout(result) ? 'timeout' : lib.describeRunFailure(result);
+      notChecked.push(`${toolName} not checked (${why})`);
       continue;
     }
     if (result.status !== 0 && NO_PARSER_MESSAGE.test(output)) {

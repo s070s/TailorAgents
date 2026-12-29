@@ -123,4 +123,10 @@ function editPayloads(patchText, directory, { includeDeleted = true, resolve = r
       .map(target => payloadFor(file, target, directory, resolve)));
 }
 
-module.exports = { PATCH_START, editPayloads, hasPatch, parsePatch, patchTextOf };
+// The one pre-edit-write.js payload of an edit call with these file payloads (at least one): a single file as it is,
+// several as a batch, so a patch over many files starts one guard process.
+function editCall(base, edits) {
+  return edits.length === 1 ? { ...base, ...edits[0] } : { ...base, batch: edits };
+}
+
+module.exports = { PATCH_START, editCall, editPayloads, hasPatch, parsePatch, patchTextOf };

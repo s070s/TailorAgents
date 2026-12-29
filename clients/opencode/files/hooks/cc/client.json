@@ -3,15 +3,14 @@
   "configDirEnv": "OPENCODE_GUARDS_CONFIG_DIR",
   "configDirDefault": ["$XDG_CONFIG_HOME/opencode", "~/.config/opencode"],
   "tempName": "opencode",
-  "instructionFile": "AGENTS.md",
   "localInstructionFile": "AGENTS.local.md",
   "questionTools": [
     { "name": "question" }
   ],
   "attributionPatterns": [
-    "Co-Authored-By:.*(Claude|Anthropic|anthropic\\.com|opencode)",
-    "Generated with \\[?(Claude Code|opencode)",
-    "Claude-Session:",
+    "^\\W*Co-Authored-By:.*(Claude|Anthropic|anthropic\\.com|opencode)",
+    "^\\W*Generated with \\[?(Claude Code|opencode)",
+    "^\\W*Claude-Session:",
     "claude\\.ai\\/code\\/session",
     "opencode\\.ai\\/s\\/"
   ],

@@ -17,8 +17,16 @@ const LOCKFILES = new Set(['package-lock.json', 'npm-shrinkwrap.json', 'pnpm-loc
 // coverage and obj are git-ignored where a project generates them (isGitIgnored below), and are real source folders elsewhere
 const GENERATED_SEGMENTS = new Set(['node_modules', '.next']);
 const GENERATED_NAME = /\.g\.cs$|\.Designer\.cs$|\.generated\.|\.min\.(js|css)$/i;
-// only on a comment line: a doc that mentions generated output in prose is no generated file
-const GENERATED_MARKER = /^\s*(\/\/|#|\/\*|\*|<!--|--|;|'|"""|''')[^\n]*(auto-generated|@generated|do not edit)/im;
+// only on a comment line: a doc that mentions generated output in prose is no generated file. The phrase must speak of
+// this file: "do not edit the/any/files ..." or "this <other thing>" and "auto-generated header/comment/marker" speak of others.
+const MARKER_PHRASE = String.raw`(auto-generated(?![ \t]+(header|comment|marker)s?\b)|@generated|do not edit`
+  + String.raw`(?![ \t]+(the|any|files|these)\b)(?![ \t]+this[ \t]+(?!(file|directly|manually)\b|by hand\W*$)\S))`;
+const GENERATED_MARKER = new RegExp(String.raw`^\s*(\/\/|#|\/\*|\*|<!--|--|;|'|"""|''')[^\n]*${MARKER_PHRASE}`, 'im');
+// in Markdown # and * are headings and list items: only an HTML comment is a comment there
+const MARKDOWN_MARKER = new RegExp(String.raw`^\s*<!--[^\n]*${MARKER_PHRASE}`, 'im');
+const MARKDOWN_EXTENSIONS = new Set(['.md', '.mdx', '.markdown']);
+// how much of the marker line a refusal quotes
+const MARKER_QUOTE_CHARS = 80;
 // the marker is looked for in the first lines, read in chunks of this size up to the maximum
 const MARKER_CHUNK_BYTES = 64 * 1024;
 const MARKER_READ_MAX_BYTES = 1024 * 1024;
@@ -43,40 +51,59 @@ function isIgnoredButEditable(filePath, name) {
 }
 
 const CODE_EXTENSIONS = new Set(['.js', '.jsx', '.ts', '.tsx', '.mjs', '.cjs', '.vue', '.svelte', '.py', '.cs', '.rs', '.go', '.java', '.kt',
-  '.ipynb']);
+  '.ipynb', '.mts', '.cts']);
+// A marker inside a comment. The marker comes first and the comment start is looked for behind it: a pattern that
+// starts at the comment would scan the rest of a long line again from every comment start in it (one line of URLs).
+const inComment = (marker, starts = String.raw`\/\/|\/\*|#`) => new RegExp(`${marker}(?<=(?:${starts})[^\\n]*?${marker})`);
 // Counted per pattern, so that swapping one silencer for another is still an addition.
 // .skip counts when unconditional: skip(), skip(true, ...), a title string first, or a title then a function
 // (anything but a string). Playwright's conditional skip(condition, 'reason') stays allowed.
 const SILENCING_PATTERNS = [
-  /(\/\/|\/\*|#)[^\n]*?@ts-(ignore)/,
-  /(\/\/|\/\*|#)[^\n]*?@ts-(nocheck)/,
-  /(\/\/|\/\*|#)[^\n]*?eslint-disable/,
-  /\b(it|test|describe|suite|context)\.only\(/,
+  inComment('@ts-ignore'),
+  inComment('@ts-nocheck'),
+  inComment('eslint-disable', String.raw`\/\/|\/\*|#|<!--`),
+  // with modifiers before and after (it.concurrent.only, it.only.each`table`)
+  /\b(it|test|describe|suite|context)(\.\w+)*\.only(\.\w+)*\s*[(`]/,
+  /\b(it|test|describe|suite|context)(\.\w+)*\.skip\.each\s*[(`]/,
   /\b(it|test|describe|suite|context)\.skip\(\s*(\)|['"`]|true\b|[\w$.]+\s*,\s*[\w$(])/,
   /\bx(it|describe|test)\(/,
+  // a focused test by its short name, with a title: model.fit(x, y) and def fit(self) are none
+  /(?<![\w$.])f(it|describe)\(\s*['"`]/,
   // JS/TS: more silencers and Playwright's fixme
-  /(\/\/|\/\*|#)[^\n]*?@ts-expect-error/,
-  /(\/\/|\/\*)[^\n]*?biome-ignore/,
+  inComment('@ts-expect-error'),
+  inComment('biome-ignore', String.raw`\/\/|\/\*`),
   /\b(it|test)\.fixme\(/,
   // Python: comment pragmas and test-skipping decorators
   /#\s*noqa\b/,
   /#\s*type:\s*ignore\b/,
   /#\s*pylint:\s*disable\b/,
+  /#\s*(ruff|flake8):\s*noqa\b/,
+  /#\s*mypy:\s*ignore-errors\b/,
+  /#\s*pyright:\s*ignore\b/,
   /\bpytest\.mark\.skip(if)?\b/,
   /@unittest\.skip(If|Unless)?\b/,
+  // skips a whole module; inside an if it is the usual conditional skip, which stays allowed
+  /\bpytest\.skip\([^)\n]*\ballow_module_level\s*=\s*True\b/,
   // C#: pragma at the line start, skipped xUnit tests, NUnit/MSTest [Ignore]
   /^[ \t]*#pragma\s+warning\s+disable\b/m,
   /\[(Fact|Theory)\s*\([^\])\n]*\bSkip\s*=/,
   /\[Ignore\b/,
   // Rust: attributes only (#[...] / #![...])
   /#\[ignore\b/,
-  /#!?\[allow\(/,
-  // Go: nolint comments and unconditional t.Skip
+  /#!?\[(allow|expect)\(/,
+  // Go: nolint comments
   /\/\/\s*nolint\b/,
-  /\bt\.Skip\(/,
   // Java/Kotlin: annotations at a word start, so e-mail-like text and plain words do not trip
   /(?:^|\s)@(Disabled|Ignore|SuppressWarnings)\b/m,
 ];
+// silencers whose text is ordinary code in other languages (a lambda named t, a list of names in brackets) count only
+// in files of these types
+const LANGUAGE_PATTERNS = {
+  // Go's unconditional skips
+  '.go': [/\bt\.Skip(Now|f)?\(/],
+  // C#: the ignore attribute after another one in the same brackets
+  '.cs': [/\bIgnore\b(?<=\[[^\]\n]*,\s*Ignore)/],
+};
 const MARKER_LINES = 5;
 
 // The pattern's own flags stay (m lets ^ match at every line start), plus g to count every match.
@@ -85,8 +112,9 @@ function countMatches(pattern, text) {
   return (text.match(new RegExp(pattern.source, flags)) || []).length;
 }
 
-function addsSilencing(before, after) {
-  return SILENCING_PATTERNS.some(pattern => countMatches(pattern, after) > countMatches(pattern, before));
+function addsSilencing(before, after, extension) {
+  return [...SILENCING_PATTERNS, ...(LANGUAGE_PATTERNS[extension] || [])]
+    .some(pattern => countMatches(pattern, after) > countMatches(pattern, before));
 }
 
 function readCurrentContent(filePath) {
@@ -110,17 +138,23 @@ function findCell(cells, cellId) {
   return byIndex && !byIndex.id ? byIndex : null;
 }
 
-// The current source of a notebook cell; '' when the notebook, the cell or its source cannot be read.
-function readCellSource(notebookPath, cellId) {
+// A notebook cell as stored; null when the notebook or the cell cannot be read.
+function readCell(notebookPath, cellId) {
   try {
     const notebook = JSON.parse(readCurrentContent(notebookPath));
-    const cell = findCell(Array.isArray(notebook.cells) ? notebook.cells : [], cellId);
-    const source = cell ? cell.source : '';
-    return Array.isArray(source) ? source.join('') : String(source || '');
+    return findCell(Array.isArray(notebook.cells) ? notebook.cells : [], cellId);
   } catch {
-    return '';
+    return null;
   }
 }
+
+const cellSource = cell => {
+  const source = cell ? cell.source : '';
+  return Array.isArray(source) ? source.join('') : String(source || '');
+};
+
+// Markdown and raw cells are prose, not code: the type the call gives, else the stored cell's.
+const PROSE_CELL_TYPES = new Set(['markdown', 'raw']);
 
 // [old, new] text pairs of this tool call: only silencing code that is added counts, an Edit may keep existing one.
 // NotebookEdit replaces (or inserts) one cell: its new_source against that cell's current source.
@@ -132,8 +166,9 @@ function changedTexts(toolInput, filePath) {
     .map(edit => [asText(edit.old_string), asText(edit.new_string)]);
   if (typeof toolInput.content === 'string') pairs.push([readCurrentContent(filePath), toolInput.content]);
   if (typeof toolInput.new_source === 'string') {
-    const before = toolInput.edit_mode === 'insert' ? '' : readCellSource(filePath, toolInput.cell_id);
-    pairs.push([before, toolInput.new_source]);
+    const cell = toolInput.edit_mode === 'insert' ? null : readCell(filePath, toolInput.cell_id);
+    const cellType = toolInput.cell_type || (cell && cell.cell_type);
+    if (!PROSE_CELL_TYPES.has(cellType)) pairs.push([cellSource(cell), toolInput.new_source]);
   }
   // an edit that finishes a silencer whose start is already in the file (// @ts-fo -> ignore) shows only against the whole text
   if (typeof toolInput.content !== 'string' && typeof toolInput.new_source !== 'string' && isWholeFileCheckable(filePath)) {
@@ -390,11 +425,20 @@ function clientPath(filePath, cwd) {
   return path.isAbsolute(expanded) || typeof cwd !== 'string' || cwd === '' ? expanded : path.resolve(cwd, expanded);
 }
 
-function isGitIgnored(filePath) {
+// A git that cannot answer (another owner's repo, a damaged index, a time-out) does not stop the edit: a note and a
+// hooks.log line say so. A PC without git has no ignored files.
+function isGitIgnored(filePath, notes) {
   const directory = nearestExistingDir(filePath);
   if (!directory) return false;
   const relative = lib.normalizeSlashes(path.relative(directory, filePath));
-  return lib.run('git', ['-C', directory, 'check-ignore', '-q', '--', relative]).status === 0;
+  const result = lib.run('git', ['-C', directory, 'check-ignore', '-q', '--', relative], { env: { ...process.env, LC_ALL: 'C' } });
+  if (result.status === 0) return true;
+  if (result.status === 1 || result.errorCode === 'ENOENT' || lib.isNoRepository(result)) return false;
+  const why = result.stderr.split(/\r?\n/)[0] || lib.describeRunFailure(result);
+  const note = `git could not tell whether ${path.basename(filePath)} is git-ignored (${why})`;
+  lib.log(HOOK, `error: ${note}`);
+  notes.push(note);
+  return false;
 }
 
 // The first MARKER_LINES lines of the file, read in chunks until they are complete (at most MARKER_READ_MAX_BYTES, so a
@@ -423,17 +467,34 @@ function readHead(filePath) {
   }
 }
 
-function hasGeneratedMarker(filePath) {
-  return GENERATED_MARKER.test(readHead(filePath));
+// The line of the file's head that marks it as generated, or null.
+function generatedMarkerLine(filePath) {
+  const marker = MARKDOWN_EXTENSIONS.has(path.extname(filePath).toLowerCase()) ? MARKDOWN_MARKER : GENERATED_MARKER;
+  const match = marker.exec(readHead(filePath));
+  if (!match) return null;
+  return match.input.slice(match.index).trimStart().split(/\r?\n/)[0].slice(0, MARKER_QUOTE_CHARS);
 }
 
-// Why the file counts as not hand-written: 'generated' (folder, name or marker), 'ignored' (git-ignored only), else null.
-function generatedKind(filePath, name) {
+const REGENERATE = 'regenerate instead';
+
+// Refuses a file that is not hand-written: by its folder, name or marker, or because git ignores it.
+function checkHandWritten(filePath, name, notes) {
   const segments = lib.normalizeSlashes(filePath).split('/');
-  if (segments.some(segment => GENERATED_SEGMENTS.has(segment.toLowerCase()))) return 'generated';
-  if (GENERATED_NAME.test(name)) return 'generated';
-  if (!isIgnoredButEditable(filePath, name) && isGitIgnored(filePath)) return 'ignored';
-  return hasGeneratedMarker(filePath) ? 'generated' : null;
+  const isInGeneratedFolder = segments.some(segment => GENERATED_SEGMENTS.has(segment.toLowerCase()));
+  if (isInGeneratedFolder || GENERATED_NAME.test(name)) stop('generated file', REGENERATE);
+  if (!isIgnoredButEditable(filePath, name) && isGitIgnored(filePath, notes)) {
+    stop('git-ignored file', 'edit the source it is built from; for a hand-written ignored file, ask me');
+  }
+  const markerLine = generatedMarkerLine(filePath);
+  if (markerLine) stop('generated file', `${REGENERATE} (its marker line: "${markerLine}")`);
+}
+
+function isFile(filePath) {
+  try {
+    return fs.statSync(filePath).isFile();
+  } catch {
+    return false;
+  }
 }
 
 // How the file system opens the path as written: only ~ is expanded; . and .. and a relative path are resolved
@@ -463,7 +524,19 @@ function checkPlacement(reading, givenPath, toolInput, patched) {
   }
 }
 
-lib.main(HOOK, input => {
+// True when the path is one of this client's own credential stores below its config dir (client.json credentialPaths
+// <config>/<path>; a folder ends in /). `target` is canonical(); Windows also opens a name with a trailing dot or ::$DATA.
+function isOwnCredentialStore(target) {
+  const opened = target.replace(/(::\$data|[. ]+)$/, '');
+  return (lib.client.credentialPaths || []).some(({ path: entry }) => {
+    if (!entry.startsWith('<config>/')) return false;
+    const store = canonical(path.join(lib.configDir(), entry.slice('<config>/'.length)));
+    return entry.endsWith('/') ? opened.startsWith(`${store}/`) : opened === store;
+  });
+}
+
+// The checks of one edit call; a refusal ends the process.
+function checkEdit(input, notes) {
   const toolInput = lib.field(input, 'tool_input');
   // NotebookEdit names its file notebook_path
   const givenPath = lib.field(toolInput, 'file_path') || lib.field(toolInput, 'notebook_path');
@@ -476,8 +549,10 @@ lib.main(HOOK, input => {
   const literal = literalPath(givenPath, lib.field(input, 'cwd'));
   const readings = path.resolve(filePath).toLowerCase() === literal.toLowerCase() ? [filePath] : [filePath, literal];
   for (const reading of readings) checkPlacement(reading, givenPath, toolInput, lib.field(input, 'patched'));
+  // a name such as $USER.tsx is a file of that name where one exists, whatever the variable holds
+  const contentReadings = readings.length > 1 && isFile(literal) ? readings.filter(isFile) : [filePath];
   // an allowance (the plan file, scratch folders) needs every reading inside it; a path without .. lies in one place
-  const targets = (PARENT_SEGMENT.test(givenPath) ? readings : [filePath]).map(canonical);
+  const targets = (PARENT_SEGMENT.test(givenPath) ? readings : contentReadings).map(canonical);
   const configPrefixes = prefixesOf([lib.configDir()]);
   const tempPrefixes = ownTempPrefixes();
   const mode = lib.field(input, 'permission_mode');
@@ -485,19 +560,49 @@ lib.main(HOOK, input => {
   if (isReadOnlyMode(mode) && !isInside([...configPrefixes, ...tempPrefixes])) {
     stop(`${mode} mode is read-only: ${givenPath} is changed after the plan is approved`, 'write only the plan file until then');
   }
+  // the config dir is writable, this client's own logins in it are not
+  if (targets.some(isOwnCredentialStore)) stop('secret file', lib.secrets.secretHint(filePath));
   if (isInside([...configPrefixes, ...tempPrefixes.map(prefix => `${prefix}new/`)])) return;
+  for (const reading of contentReadings) checkContent(reading, toolInput, notes);
+}
 
+// The checks of the file itself: its name, whether it is hand-written and what the edit adds to it.
+function checkContent(filePath, toolInput, notes) {
   const name = path.basename(lib.normalizeSlashes(filePath));
   if (LOCKFILES.has(name.toLowerCase())) stop('lockfiles are generated', 'regenerate with the package manager');
   // the whole path: an 8.3 short name (ENV~1) is resolved and a trailing \ or \. dropped
   if (lib.secrets.isSecretPath(filePath)) stop('secret file', lib.secrets.secretHint(filePath));
-  const kind = generatedKind(filePath, name);
-  if (kind === 'generated') stop('generated file', 'regenerate instead');
-  if (kind === 'ignored') stop('git-ignored file', 'edit the source it is built from; for a hand-written ignored file, ask me');
+  checkHandWritten(filePath, name, notes);
 
-  if (!CODE_EXTENSIONS.has(path.extname(name).toLowerCase())) return;
-  if (changedTexts(toolInput, filePath).some(([before, after]) => addsSilencing(before, after))) {
+  const extension = path.extname(name).toLowerCase();
+  if (!CODE_EXTENSIONS.has(extension)) return;
+  if (changedTexts(toolInput, filePath).some(([before, after]) => addsSilencing(before, after, extension))) {
     stop('code silences a check or focuses/skips tests', 'fix the root cause or ask');
+  }
+}
+
+// The Codex, Copilot and OpenCode adapters send all files of one patch to one process: { ...call, batch: [edit, ...] }.
+// A batch that cannot be read is refused, never passed over.
+function editCallsOf(input) {
+  if (!Object.hasOwn(input, 'batch')) return [input];
+  const edits = input.batch;
+  const isEdit = edit => Boolean(edit && typeof edit === 'object' && edit.tool_input);
+  if (!Array.isArray(edits) || edits.length === 0 || !edits.every(isEdit)) stop('the batch of edits cannot be read', 'repeat the edit');
+  return edits.map(edit => ({ ...input, ...edit }));
+}
+
+// what one file of a batch needs at most to be checked, git included
+const FILE_CHECK_MIN_MS = 1000;
+
+lib.main(HOOK, input => {
+  const notes = [];
+  for (const [index, call] of editCallsOf(input).entries()) {
+    // a later file of a batch with no time left would skip its git question and pass
+    if (index > 0 && lib.remainingMs() < FILE_CHECK_MIN_MS) stop('too many files to check in the hook\'s time', 'split the patch');
+    checkEdit(call, notes);
+  }
+  if (notes.length > 0) {
+    lib.writeOut(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: notes.join('\n') } }));
   }
 }, { failClosed: true });
 

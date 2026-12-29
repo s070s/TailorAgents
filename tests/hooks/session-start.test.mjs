@@ -270,6 +270,93 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.equal(snapshots().length, before + 1, 'a snapshot after a working status');
   });
 
+  // A stand-in program for PATH that prints the given lines and ends with the exit code.
+  function fakeProgram(folder, name, { stdout = [], stderr = '', exitCode = 0 }) {
+    fs.mkdirSync(folder, { recursive: true });
+    const script = path.join(folder, `${name}.cjs`);
+    fs.writeFileSync(script, `process.stdout.write(${JSON.stringify(stdout.map(line => `${line}\n`).join(''))}); process.stderr.write(${JSON.stringify(stderr)}); process.exitCode = ${exitCode};\n`);
+    const isWindows = process.platform === 'win32';
+    const launcher = isWindows ? `@"${process.execPath}" "${script}"\r\n` : `#!/bin/sh\nexec "${process.execPath}" "${script}"\n`;
+    fs.writeFileSync(path.join(folder, isWindows ? `${name}.cmd` : name), launcher, { mode: 0o755 });
+  }
+
+  const pathWith = folder => ({ PATH: `${folder}${path.delimiter}${process.env.PATH || process.env.Path}` });
+  const TASK_FILES = { justfile: 'x:\n', 'mise.toml': '' };
+
+  test('session-start says why a task list failed, and cuts each task line and the list', () => {
+    const failing = path.join(HOOK_TEMP, 'failing-tasks');
+    fakeProgram(failing, 'just', { stderr: 'error: justfile is broken\nsecond line\n', exitCode: 1 });
+    fakeProgram(failing, 'mise', {});
+    const failed = runSessionStart(TASK_FILES, { environment: pathWith(failing) });
+    assert.equal(failed.status, 0, failed.stderr);
+    assert.match(failed.stdout, /^\$ just --list \(failed: error: justfile is broken\)$/m);
+    assert.doesNotMatch(failed.stdout, /mise tasks|second line/);
+    const long = path.join(HOOK_TEMP, 'long-tasks');
+    fakeProgram(long, 'just', { stdout: Array.from({ length: 20 }, (unused, index) => `recipe-${index}`) });
+    fakeProgram(long, 'mise', { stdout: [`task # ${'comment '.repeat(40)}`] });
+    const result = runSessionStart(TASK_FILES, { environment: pathWith(long) });
+    const lines = result.stdout.trimEnd().split('\n');
+    const justAt = lines.indexOf('$ just --list');
+    const miseAt = lines.indexOf('$ mise tasks');
+    assert.equal(miseAt - justAt, 12, result.stdout);
+    assert.equal(lines[miseAt + 1].length, 120);
+  });
+
+  test('session-start names a git that fails; a folder that is no repository stays silent', () => {
+    const owner = runSessionStart({}, { environment: { GIT_TEST_ASSUME_DIFFERENT_OWNER: '1' } });
+    assert.equal(owner.status, 0, owner.stderr);
+    assert.match(owner.stdout, /^git failed \(fatal: detected dubious ownership/m);
+    const damaged = runSessionStart({ '.git/index': 'no index at all' }, { environment: GIT_BLOCK_OFF });
+    assert.match(damaged.stdout, /^\$ git status -sb \(failed: /m);
+    const plain = fs.mkdtempSync(path.join(HOOK_TEMP, 'plain-'));
+    const outside = runSessionStart({}, { reuse: { projectDir: plain, sessionId: 'plain-folder' }, environment: { GIT_CEILING_DIRECTORIES: HOOK_TEMP } });
+    assert.doesNotMatch(outside.stdout, /git failed|git status/);
+  });
+
+  test('session-start says that hooks failed since the previous start, and only then', () => {
+    const logFile = path.join(HOOK_TEMP, target.tempName, 'hooks.log');
+    const hookErrors = () => runSessionStart().stdout.split('\n').filter(line => line.startsWith('hook errors'));
+    hookErrors();
+    assert.deepEqual(hookErrors(), []);
+    fs.appendFileSync(logFile, `${new Date().toISOString()} pre-read: error: TypeError: nothing is a function\n`);
+    fs.appendFileSync(logFile, `${new Date().toISOString()} pre-read: a plain note\n`);
+    const [line, ...more] = hookErrors();
+    assert.match(line, /^hook errors since the last session start \(1\): pre-read: TypeError: .*; all in .*hooks\.log$/);
+    assert.deepEqual(more, []);
+    assert.deepEqual(hookErrors(), [], 'the errors before the last start are not named again');
+  });
+
+  test('session-start reads git status once when the native block shows the files, with the branch line of git status -sb', { skip: nativeSkip }, () => {
+    const preload = path.join(HOOK_TEMP, 'log-status.cjs');
+    const logFile = path.join(HOOK_TEMP, 'status-runs.log');
+    fs.rmSync(logFile, { force: true });
+    fs.writeFileSync(preload, [
+      `const proc = require(${JSON.stringify(path.join(target.treeDir, 'hooks', 'cc', 'proc.js'))});`,
+      'const realRun = proc.run;',
+      `proc.run = (command, args, options) => { if (args.includes('status')) require('fs').appendFileSync(${JSON.stringify(logFile)}, args.join(' ') + '\\n'); return realRun(command, args, options); };`,
+    ].join('\n'));
+    const tempFolder = path.join(HOOK_TEMP, target.tempName);
+    const snapshots = () => fs.readdirSync(tempFolder).filter(name => name.endsWith('.snapshot'));
+    const before = snapshots();
+    const result = runSessionStart({ 'dirty.txt': 'x' }, { seedCommit: false, environment: { NODE_OPTIONS: `--require "${preload.replace(/\\/g, '/')}"` } });
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(fs.readFileSync(logFile, 'utf8').trimEnd().split('\n').length, 1);
+    const real = spawnSync('git', ['-C', result.projectDir, 'status', '-sb'], { encoding: 'utf8', timeout: RUN_TIMEOUT_MS });
+    assert.ok(result.stdout.split('\n').includes(real.stdout.split('\n')[0]), result.stdout);
+    const [snapshot] = snapshots().filter(name => !before.includes(name));
+    const stored = Object.keys(JSON.parse(fs.readFileSync(path.join(tempFolder, snapshot), 'utf8')));
+    assert.ok(stored.includes('dirty.txt') && !stored.some(name => name.startsWith('## ') || name.includes('...')), stored.join());
+  });
+
+  test('session-start names workflow settings that cannot be read', () => {
+    const configDir = fs.mkdtempSync(path.join(HOOK_TEMP, 'config-'));
+    fs.mkdirSync(path.join(configDir, 'scripts'), { recursive: true });
+    fs.writeFileSync(path.join(configDir, 'scripts', 'workflow.mjs'), 'process.exit(1);\n');
+    const result = runSessionStart({}, { environment: { [target.configDirEnv]: configDir } });
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /^workflow: settings could not be read \(exit 1\): ask before committing$/m);
+  });
+
   test('session-start prints the workflow line', () => {
     const result = runSessionStart();
     assert.equal(result.status, 0, result.stderr);

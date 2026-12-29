@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { SCRATCH_BASE, ALL_CLIENTS, describeEachClient } from '../support/rendered-clients.mjs';
 
@@ -20,6 +21,8 @@ describeEachClient(ALL_CLIENTS, target => {
   const MSYS_INIT = 1;
   const DEAD_LEADER = 50;
   const STOP_WAIT_MS = 3000;
+  // as the npm shim on Windows starts the Playwright MCP server: backslashes all the way
+  const MCP_SHIM_LINE = '"node" "C:\\Users\\me\\AppData\\Local\\npm-cache\\_npx\\x\\node_modules\\.bin\\\\..\\@playwright\\mcp\\cli.js"';
 
   let testDir;
   let stateFile;
@@ -154,7 +157,7 @@ describeEachClient(ALL_CLIENTS, target => {
   test('sweep: deletes only this client\'s stale profile folders and counts the ones in %TEMP% itself', () => {
     resetReports();
     const twoHoursAgo = new Date(Date.now() - 120 * MINUTE_MS);
-    const ownStale = clientTempFile(path.join('browser-profiles', 'stale-1'));
+    const ownStale = clientTempFile(path.join('browser-profiles', 'lighthouse.stale-1'));
     const ownPersistent = clientTempFile(path.join('browser-profiles', 'persistent'));
     const tempRootStale = path.join(testDir, 'playwright_chromiumdev_profile-old');
     for (const folder of [ownStale, ownPersistent, tempRootStale]) {
@@ -168,6 +171,55 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.doesNotMatch(result.stdout, /still locked/, 'a zero count is not shown');
     assert.deepEqual([ownStale, ownPersistent, tempRootStale].map(folder => fs.existsSync(folder)), [false, true, true]);
     fs.rmSync(tempRootStale, { recursive: true, force: true });
+  });
+
+  test('sweep: keeps the profile of a running browser whose command line spells the temp folder differently', () => {
+    const realTemp = path.join(testDir, 'real-temp');
+    const linkedTemp = path.join(testDir, 'linked-temp');
+    const profile = path.join(realTemp, target.tempName, 'browser-profiles', 'playwright_chromiumdev_profile-live');
+    fs.mkdirSync(profile, { recursive: true });
+    fs.symlinkSync(realTemp, linkedTemp, 'junction');
+    const twoHoursAgo = new Date(Date.now() - 120 * MINUTE_MS);
+    fs.utimesSync(profile, twoHoursAgo, twoHoursAgo);
+    writeState([
+      processInfo(940, 1, 'claude.exe', 90 * MINUTE_MS),
+      processInfo(941, 940, 'chrome.exe', MINUTE_MS, { c: `chrome.exe --headless --user-data-dir="${profile}" about:blank` }),
+    ]);
+    const result = spawnSync(process.execPath, [SWEEP, '--report'], { input: '{}', env: { ...testEnvironment(), TEMP: linkedTemp, TMP: linkedTemp }, encoding: 'utf8', timeout: RUN_TIMEOUT_MS });
+    assert.equal(result.status, 0, result.stderr);
+    assert.ok(fs.existsSync(profile), result.stdout);
+  });
+
+  test('sweep: a folder that is no browser profile goes after a day without a change, a profile after an hour', () => {
+    const inProfiles = name => clientTempFile(path.join('browser-profiles', name));
+    const artifacts = inProfiles('playwright-artifacts-B');
+    const written = inProfiles('playwright_chromiumdev_profile-written');
+    const named = inProfiles('playwright_chromiumdev_profile-A');
+    // every entry, then the folder itself, last changed that long ago
+    const age = (folder, hours) => {
+      const time = new Date(Date.now() - hours * 60 * MINUTE_MS);
+      for (const name of fs.readdirSync(folder)) fs.utimesSync(path.join(folder, name), time, time);
+      fs.utimesSync(folder, time, time);
+    };
+    for (const folder of [artifacts, written, named]) {
+      fs.mkdirSync(folder, { recursive: true });
+      fs.writeFileSync(path.join(folder, 'video.webm'), 'x');
+      age(folder, 2);
+    }
+    // a file still written into leaves its folder's time alone
+    fs.utimesSync(path.join(written, 'video.webm'), new Date(), new Date());
+    writeState([
+      processInfo(950, 1, 'claude.exe', 90 * MINUTE_MS),
+      processInfo(951, 950, 'chrome.exe', MINUTE_MS, { c: `chrome.exe --headless --user-data-dir=${named}` }),
+    ]);
+    assert.equal(runHook(SWEEP, ['--report']).status, 0);
+    assert.deepEqual([artifacts, written, named].map(folder => fs.existsSync(folder)), [true, true, true]);
+    age(artifacts, 25);
+    age(named, 25);
+    writeState([]);
+    assert.equal(runHook(SWEEP, ['--report']).status, 0);
+    assert.deepEqual([artifacts, written, named].map(folder => fs.existsSync(folder)), [false, true, false]);
+    fs.rmSync(written, { recursive: true, force: true });
   });
 
   // A preload for the sweep in which every profile folder is locked and time is a clock of its own: reading the process
@@ -203,7 +255,7 @@ describeEachClient(ALL_CLIENTS, target => {
   test('sweep: locked profile folders never hold a run beyond its hook\'s time limit, and the session start only briefly', () => {
     resetReports();
     const twoHoursAgo = new Date(Date.now() - 120 * MINUTE_MS);
-    const folders = [1, 2, 3, 4].map(number => clientTempFile(path.join('browser-profiles', `locked-${number}`)));
+    const folders = [1, 2, 3, 4].map(number => clientTempFile(path.join('browser-profiles', `lighthouse.locked-${number}`)));
     for (const folder of folders) {
       fs.mkdirSync(folder, { recursive: true });
       fs.utimesSync(folder, twoHoursAgo, twoHoursAgo);
@@ -431,7 +483,7 @@ describeEachClient(ALL_CLIENTS, target => {
 
     const prompt = runHook(USER_PROMPT_SUBMIT, []);
     assert.equal(prompt.status, 0, prompt.stderr);
-    assert.match(prompt.stdout, /busy orphaned processes left running .*204 game\.exe \d+ % of a core/);
+    assert.match(prompt.stdout, /orphaned processes left running .*204 game\.exe \d+ % of a core/);
     assert.ok(!fs.existsSync(clientTempFile('busy-orphans.json')), 'the prompt hook shows the queue once');
   });
 
@@ -441,7 +493,7 @@ describeEachClient(ALL_CLIENTS, target => {
     writeState([processInfo(204, MISSING_PARENT, 'game.exe', age, { p: 'C:\\Games\\game.exe', ...busyFor(age) })]);
     const result = runHook(SWEEP, ['--report']);
     assert.equal(result.status, 0, result.stderr);
-    assert.match(result.stdout, /^load: .*\| busy orphaned processes left running .*204 game\.exe/);
+    assert.match(result.stdout, /^load: .*\| orphaned processes left running .*204 game\.exe/);
     assert.ok(!fs.existsSync(clientTempFile('busy-orphans.json')));
   });
 
@@ -543,7 +595,7 @@ describeEachClient(ALL_CLIENTS, target => {
     fs.utimesSync(clientTempFile('busy-orphans.json'), twoHoursAgo, twoHoursAgo);
     const prompt = runHook(USER_PROMPT_SUBMIT, []);
     assert.equal(prompt.status, 0, prompt.stderr);
-    assert.doesNotMatch(prompt.stdout, /busy orphaned/);
+    assert.doesNotMatch(prompt.stdout, /orphaned processes/);
     assert.ok(!fs.existsSync(clientTempFile('busy-orphans.json')));
     assert.ok(!fs.existsSync(clientTempFile('busy-orphans.seen')));
   });
@@ -557,7 +609,7 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.doesNotMatch(prompt.stdout, /903 busy\.exe/);
     assert.ok(prompt.stdout.length < 700, `${prompt.stdout.length} characters`);
     assert.deepEqual(fs.readdirSync(path.join(testDir, target.tempName)).filter(name => name.startsWith('busy-orphans')), []);
-    assert.equal(runHook(USER_PROMPT_SUBMIT, []).stdout.includes('busy orphaned'), false, 'shown once');
+    assert.equal(runHook(USER_PROMPT_SUBMIT, []).stdout.includes('orphaned processes'), false, 'shown once');
   });
 
   test('sweep: a busy orphan is marked as reported only after its report is queued', () => {
@@ -686,7 +738,7 @@ describeEachClient(ALL_CLIENTS, target => {
     const stoppedDone = new Promise(resolve => stopped.on('close', resolve));
     try {
       // listed as orphaned Playwright MCP helpers; the first with a start time that no longer matches, as after PID reuse
-      const mcpHelper = { c: 'node C:\\x\\npx\\node_modules\\@playwright/mcp\\cli.js' };
+      const mcpHelper = { c: MCP_SHIM_LINE };
       writeState([
         processInfo(kept.pid, MISSING_PARENT, 'node.exe', 0, { ...mcpHelper, t: startTime(kept.pid) - 5000 }),
         processInfo(stopped.pid, MISSING_PARENT, 'node.exe', 0, { ...mcpHelper, t: startTime(stopped.pid) }),
@@ -918,6 +970,42 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.ok(fs.existsSync(marker), 'the claim is recorded all the same');
   });
 
+  test('sweep: a call that renames away the marker another call has just made claims nothing', () => {
+    const quickSweep = path.join(target.treeDir, 'hooks', 'cc', 'quick-sweep.js');
+    const marker = clientTempFile('sweep.last');
+    fs.writeFileSync(marker, '');
+    const longAgo = new Date(Date.now() - 60 * MINUTE_MS);
+    fs.utimesSync(marker, longAgo, longAgo);
+    const preload = path.join(testDir, 'other-claim.cjs');
+    // between this call's age check and its rename, another call claims: it leaves a new marker
+    fs.writeFileSync(preload, `const fs = require('fs');
+      const real = fs.statSync;
+      let claimed = false;
+      fs.statSync = (file, ...rest) => {
+        const stats = real(file, ...rest);
+        if (!claimed && String(file).endsWith('sweep.last')) { claimed = true; fs.rmSync(file); fs.writeFileSync(file, ''); }
+        return stats;
+      };`);
+    const result = spawnSync(process.execPath, ['--require', preload, '-e', 'process.stdout.write(String(require(process.argv[1]).quickRunDue()))', quickSweep],
+      { env: { ...testEnvironment(), AGENT_SWEEP_NO_CHILD: '' }, encoding: 'utf8', timeout: RUN_TIMEOUT_MS });
+    assert.equal(result.stdout, 'false', result.stderr);
+    assert.ok(Date.now() - fs.statSync(marker).mtimeMs < MINUTE_MS, 'the marker keeps the other claim time');
+  });
+
+  test('sweep: the detached run does not hold the project folder as its working folder', () => {
+    const tree = path.join(testDir, 'stub-sweep-tree');
+    fs.cpSync(path.join(target.treeDir, 'hooks', 'cc'), tree, { recursive: true });
+    const logFile = path.join(testDir, 'stub-sweep-cwd.log');
+    fs.writeFileSync(path.join(tree, 'sweep.js'), 'require(\'fs\').writeFileSync(process.env.STUB_SWEEP_LOG, process.cwd());\n');
+    fs.rmSync(clientTempFile('sweep.last'), { force: true });
+    const result = spawnSync(process.execPath, ['-e', 'require(process.argv[1]).startOrphansRunIfDue()', path.join(tree, 'quick-sweep.js')],
+      { cwd: testDir, env: { ...testEnvironment(), AGENT_SWEEP_NO_CHILD: '', STUB_SWEEP_LOG: logFile }, encoding: 'utf8', timeout: RUN_TIMEOUT_MS });
+    assert.equal(result.status, 0, result.stderr);
+    const deadline = Date.now() + RUN_TIMEOUT_MS;
+    while (!(fs.existsSync(logFile) && fs.readFileSync(logFile, 'utf8')) && Date.now() < deadline) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
+    assert.equal(fs.readFileSync(logFile, 'utf8'), os.homedir());
+  });
+
   // audit3 K1-05: only the forms a client's client.json names are stopped. Codex's own tool shell form is not recorded
   // (docs/CLIENT-FACTS.md, Codex "Shell on Windows"), so `pwsh.exe -Command '<script>'` is reported there too.
   test('sweep: an orphaned PowerShell wait loop is stopped only in a form its client.json names', () => {
@@ -980,6 +1068,202 @@ describeEachClient(ALL_CLIENTS, target => {
     const result = runSweepWithShells(emptyFolder);
     assert.equal(result.status, 0, result.stderr);
     assert.match(fs.readFileSync(clientTempFile('hooks.log'), 'utf8'), /sweep: process query failed \(pwsh: error \w+; powershell\.exe: error \w+\), no process list/);
+  });
+
+  // Runs sweep.js with pwsh and powershell.exe answered by `fakeShells`, the body of function(command, script).
+  function runWithFakeShells(fakeShells, args, extra = {}) {
+    const preload = path.join(testDir, 'fake-shells.cjs');
+    fs.writeFileSync(preload, `const childProcess = require('child_process');
+      const real = childProcess.spawnSync;
+      const fake = function (command, script) { ${fakeShells} };
+      childProcess.spawnSync = (command, commandArgs, options) => (/^(pwsh|powershell\\.exe)$/.test(command)
+        ? fake(command, commandArgs.at(-1)) : real(command, commandArgs, options));`);
+    const environment = { ...testEnvironment(), ...extra };
+    if (!environment.AGENT_SWEEP_STATE_FILE) delete environment.AGENT_SWEEP_STATE_FILE;
+    return spawnSync(process.execPath, ['--require', preload, SWEEP, ...args], { input: '{}', env: environment, encoding: 'utf8', timeout: RUN_TIMEOUT_MS });
+  }
+
+  test('sweep: an orphaned Playwright MCP server started by the npm shim is stopped with what runs below it, not under a live parent', () => {
+    resetReports();
+    const node = { p: 'C:\\Program Files\\nodejs\\node.exe' };
+    writeState([
+      processInfo(830, 1, 'claude.exe', 90 * MINUTE_MS),
+      processInfo(831, MISSING_PARENT, 'node.exe', MINUTE_MS, { ...node, c: MCP_SHIM_LINE }),
+      processInfo(832, 830, 'node.exe', MINUTE_MS, { ...node, c: MCP_SHIM_LINE }),
+      processInfo(833, MISSING_PARENT, 'node.exe', MINUTE_MS, { ...node, c: 'node npx-cli.js @playwright/mcp@latest' }),
+      processInfo(834, 833, 'node.exe', MINUTE_MS / 2, { ...node, c: 'node server.js' }),
+    ]);
+    const result = runHook(SWEEP, ['--orphans']);
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(stoppedIds(result.stdout), [831, 833, 834]);
+  });
+
+  test('sweep: a stopped heavy.mjs run takes along programs below a Git Bash program whose Windows parent is gone, not a nohup job', () => {
+    resetReports();
+    const node = { p: 'C:/Program Files/nodejs/node.exe' };
+    const bash = { p: `${GIT_TOOLS}\\bash.exe`, c: 'bash -c job' };
+    const sh = { p: `${GIT_TOOLS}\\sh.exe`, c: 'sh run' };
+    writeState([
+      processInfo(840, MISSING_PARENT, 'node.exe', 5 * MINUTE_MS, { ...node, c: 'node C:/Users/me/.cfg/scripts/heavy.mjs -- env X=1 npx playwright test' }),
+      processInfo(841, 840, 'bash.exe', 4 * MINUTE_MS, bash),
+      processInfo(842, 841, 'bash.exe', 3 * MINUTE_MS, bash),
+      processInfo(843, MISSING_PARENT, 'sh.exe', 2 * MINUTE_MS, sh),
+      processInfo(844, 843, 'node.exe', MINUTE_MS, { ...node, c: 'node playwright test' }),
+      processInfo(845, MISSING_PARENT, 'sh.exe', MINUTE_MS, sh),
+    ], [
+      [61, 841, MSYS_INIT, 61],
+      [62, 842, 61, 61],
+      [63, 843, 62, 61],
+      [64, 845, 62, 61, '0000000000000001'],
+    ]);
+    const result = runHook(SWEEP, ['--orphans']);
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual([...result.stdout.matchAll(/would stop (\d+)/g)].map(match => Number(match[1])), [844, 843, 842, 841, 840]);
+  });
+
+  test('sweep: what a timed-out stop script had stopped counts, and only the rest goes to the second shell', () => {
+    resetReports();
+    const node = { p: 'C:\\Program Files\\nodejs\\node.exe', c: MCP_SHIM_LINE };
+    writeState([processInfo(851, MISSING_PARENT, 'node.exe', MINUTE_MS, node), processInfo(852, MISSING_PARENT, 'node.exe', MINUTE_MS, node)]);
+    const fakeShells = `if (command === 'pwsh') return { status: null, stdout: 'stopped 851\\n', stderr: '', error: { code: 'ETIMEDOUT' } };
+      return { status: 0, stdout: script.includes("'851:") ? '' : 'stopped 852\\n', stderr: '' };`;
+    const result = runWithFakeShells(fakeShells, ['--orphans'], { AGENT_SWEEP_STATE_FILE: stateFile, AGENT_SWEEP_DRY: '0' });
+    assert.equal(result.status, 0, result.stderr);
+    const log = fs.readFileSync(clientTempFile('hooks.log'), 'utf8');
+    assert.match(log, /sweep: stopped 851 node\.exe/);
+    assert.match(log, /sweep: stopped 852 node\.exe/);
+  });
+
+  test('sweep: a process list without the sweep itself is unusable: nothing is stopped and old profiles stay', () => {
+    const profile = clientTempFile(path.join('browser-profiles', 'pw-unusable'));
+    const twoHoursAgo = new Date(Date.now() - 25 * 60 * MINUTE_MS);
+    const orphan = JSON.stringify(processInfo(860, MISSING_PARENT, 'node.exe', MINUTE_MS, { c: MCP_SHIM_LINE }));
+    for (const procs of ['[]', `[${orphan}]`]) {
+      resetReports();
+      fs.mkdirSync(profile, { recursive: true });
+      fs.utimesSync(profile, twoHoursAgo, twoHoursAgo);
+      fs.rmSync(clientTempFile('hooks.log'), { force: true });
+      const fakeShells = `return { status: 0, stdout: JSON.stringify({ procs: ${procs} }), stderr: '' };`;
+      const result = runWithFakeShells(fakeShells, [], { AGENT_SWEEP_STATE_FILE: '' });
+      assert.equal(result.status, 0, result.stderr);
+      assert.equal(result.stdout, '', procs);
+      assert.ok(fs.existsSync(profile), procs);
+      assert.match(fs.readFileSync(clientTempFile('hooks.log'), 'utf8'), /sweep: process list unusable/);
+    }
+    // a failing query must end PowerShell, not print what it got so far
+    const source = fs.readFileSync(path.join(path.dirname(SWEEP), 'procscan.js'), 'utf8');
+    assert.match(source, /const PROCESS_QUERY = \[\s*UTF8_OUTPUT,\s*(?:\/\/.*\s*)*"\$ErrorActionPreference = 'Stop'",/);
+    fs.rmSync(profile, { recursive: true, force: true });
+  });
+
+  test('sweep: an idle program with lighthouse in its path is no lighthouse run, and an idle test browser is not called busy', () => {
+    resetReports();
+    const node = { p: 'C:\\Program Files\\nodejs\\node.exe' };
+    const ownProfiles = clientTempFile('browser-profiles').replace(/\\/g, '/');
+    const flags = `https://a.test --chrome-flags=--user-data-dir=${ownProfiles}/lh`;
+    writeState([
+      processInfo(870, MISSING_PARENT, 'node.exe', MINUTE_MS, { ...node, c: 'node C:\\dev\\lighthouse-ui\\server.js' }),
+      processInfo(871, MISSING_PARENT, 'chrome.exe', MINUTE_MS, { c: 'chrome.exe --headless' }),
+      processInfo(872, MISSING_PARENT, 'node.exe', MINUTE_MS, { ...node, c: `"node" "C:\\x\\node_modules\\.bin\\\\..\\lighthouse\\cli\\index.js" ${flags}` }),
+      processInfo(873, MISSING_PARENT, 'node.exe', MINUTE_MS, { ...node, c: `"node" "C:\\x\\npm\\bin\\npx-cli.js" lighthouse ${flags}` }),
+    ]);
+    const result = runHook(SWEEP, ['--report']);
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(stoppedIds(result.stdout), [872, 873]);
+    assert.match(result.stdout, /orphaned processes left running .*871 chrome\.exe idle, test browser/);
+    assert.doesNotMatch(result.stdout, /busy|870 node\.exe/);
+  });
+
+  test('sweep: after the clock was set back a parent that looks younger than its child still counts as live', () => {
+    resetReports();
+    const setBackMs = 120 * MINUTE_MS;
+    const bootTime = Date.now() - os.uptime() * 1000;
+    const node = { p: 'C:\\Program Files\\nodejs\\node.exe', c: MCP_SHIM_LINE };
+    writeState([
+      // the System process keeps the start time the clock showed at boot
+      { i: 4, pp: 0, n: 'System', p: '', c: '', t: Math.round(bootTime + setBackMs), k: 0 },
+      processInfo(910, 4, 'claude.exe', 5 * MINUTE_MS - setBackMs),
+      processInfo(911, 910, 'node.exe', MINUTE_MS, node),
+      // later than its child by more than the clock went back: a reused PID
+      processInfo(912, 4, 'claude.exe', -2 * setBackMs),
+      processInfo(913, 912, 'node.exe', MINUTE_MS, node),
+    ]);
+    const result = runHook(SWEEP, ['--orphans']);
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(stoppedIds(result.stdout), [913]);
+    assert.match(fs.readFileSync(clientTempFile('hooks.log'), 'utf8'), /sweep: the clock was set back about 120 min/);
+  });
+
+  test('sweep: what runs below a waiting cmd /c whose starter is gone is orphaned, for the kinds it stops only', () => {
+    resetReports();
+    const age = 5 * MINUTE_MS;
+    const cmdPath = 'C:\\Windows\\System32\\cmd.exe';
+    const cmd = switches => ({ p: cmdPath, c: `"${cmdPath}" ${switches} "npx @playwright/mcp@latest"` });
+    const node = { p: 'C:\\Program Files\\nodejs\\node.exe', c: 'node npx-cli.js @playwright/mcp@latest' };
+    const pwshPath = 'C:\\Program Files\\PowerShell\\7\\pwsh.exe';
+    const loop = { p: pwshPath, c: `"${pwshPath}" -NoProfile -NonInteractive -Command "while (-not (Test-Path done)) { Start-Sleep 5 }"` };
+    writeState([
+      processInfo(40, MISSING_PARENT, 'cmd.exe', age, cmd('/d /s /c')),
+      processInfo(41, 40, 'node.exe', age, node),
+      processInfo(42, 1, 'claude.exe', 90 * MINUTE_MS),
+      processInfo(43, 42, 'cmd.exe', age, cmd('/d /s /c')),
+      processInfo(44, 43, 'node.exe', age, node),
+      // an interactive cmd: what it runs is the user's
+      processInfo(45, MISSING_PARENT, 'cmd.exe', age, { p: cmdPath, c: 'cmd.exe /k cd work' }),
+      processInfo(46, 45, 'node.exe', age, node),
+      processInfo(47, MISSING_PARENT, 'cmd.exe', age, cmd('/q /d /s /c')),
+      processInfo(48, 47, 'pwsh.exe', age, loop),
+      processInfo(49, 42, 'cmd.exe', age, cmd('/q /d /s /c')),
+      processInfo(50, 49, 'pwsh.exe', age, loop),
+      // a busy program of the user's started from a .cmd file is not newly reported
+      processInfo(51, MISSING_PARENT, 'cmd.exe', age, cmd('/c')),
+      processInfo(52, 51, 'game.exe', age, busyFor(age)),
+    ]);
+    const result = runHook(SWEEP, ['--orphans']);
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(stoppedIds(result.stdout), [41, 48]);
+    assert.ok(!fs.existsSync(clientTempFile('busy-orphans.json')), 'nothing reported');
+  });
+
+  test('sweep: Playwright Firefox and WebKit are test browsers; a Firefox of the user and another playwright.exe are not', () => {
+    resetReports();
+    const ownProfiles = clientTempFile('browser-profiles');
+    const firefoxPath = 'C:\\ms-playwright\\firefox-1\\firefox\\firefox.exe';
+    const webkitPath = 'C:\\ms-playwright\\webkit-2\\Playwright.exe';
+    writeState([
+      processInfo(930, MISSING_PARENT, 'firefox.exe', MINUTE_MS, { p: firefoxPath, c: `firefox.exe -no-remote -headless -profile ${ownProfiles}\\pw-ff -juggler-pipe -silent` }),
+      processInfo(931, MISSING_PARENT, 'Playwright.exe', MINUTE_MS, { p: webkitPath, c: `Playwright.exe --inspector-pipe --headless --user-data-dir=${ownProfiles}\\pw-wk --no-startup-window` }),
+      processInfo(932, MISSING_PARENT, 'firefox.exe', MINUTE_MS, { c: 'firefox.exe -profile C:\\Users\\me\\profiles\\my-headless-notes' }),
+      processInfo(933, MISSING_PARENT, 'playwright.exe', MINUTE_MS, { p: 'C:\\Python\\Scripts\\playwright.exe', c: `playwright.exe codegen --headless --user-data-dir=${ownProfiles}\\py` }),
+    ]);
+    const result = runHook(SWEEP, ['--orphans']);
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(stoppedIds(result.stdout), [930, 931]);
+    assert.ok(!fs.existsSync(clientTempFile('busy-orphans.json')), 'nothing reported');
+
+    const sharedTemp = path.join(testDir, 'temp-with-webkit');
+    const twoHoursAgo = new Date(Date.now() - 120 * MINUTE_MS);
+    for (const name of ['playwright_firefoxdev_profile-a', 'playwright_webkitdev_profile-b']) {
+      fs.mkdirSync(path.join(sharedTemp, name), { recursive: true });
+      fs.utimesSync(path.join(sharedTemp, name), twoHoursAgo, twoHoursAgo);
+    }
+    fs.mkdirSync(path.join(sharedTemp, target.tempName), { recursive: true });
+    writeState([]);
+    const report = spawnSync(process.execPath, [SWEEP, '--report'], { input: '{}', env: { ...testEnvironment(), TEMP: sharedTemp, TMP: sharedTemp }, encoding: 'utf8', timeout: RUN_TIMEOUT_MS });
+    assert.equal(report.status, 0, report.stderr);
+    assert.match(report.stdout, /2 old in %TEMP% itself left alone/);
+  });
+
+  test('sweep: a report that joins the queue drops the queued ones of processes that are gone', () => {
+    resetReports();
+    const age = 5 * MINUTE_MS;
+    const game = id => processInfo(id, MISSING_PARENT, 'game.exe', age, { p: 'C:\\Games\\game.exe', ...busyFor(age) });
+    fs.writeFileSync(clientTempFile('busy-orphans.json'), JSON.stringify(['200 gone.exe 90 % of a core', 'a note without a process id']));
+    writeState([game(300)]);
+    assert.equal(runHook(SWEEP, ['--orphans']).status, 0);
+    const queued = JSON.parse(fs.readFileSync(clientTempFile('busy-orphans.json'), 'utf8'));
+    assert.deepEqual(queued.map(entry => entry.split(' ')[0]), ['a', '300']);
+    resetReports();
   });
 
   // dry run: the verdicts on a fixed list
