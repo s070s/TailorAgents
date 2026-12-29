@@ -18,7 +18,7 @@ A subtask that fails any of these is split again.
 
 ## Steps
 1. **Understand the whole task** first: read the task file, its requirements, the code it touches. Decide the design here, once: write the interfaces between the parts (function signatures, data shapes, file layout) into the parent task's `guidance` (a task file: `tasks.mjs edit <parent id> --guidance "<text>"`, one `--guidance` per entry in the same call, which replaces the list).
-2. **Split along seams**: interface first (types, signatures, stubs that build), then each implementation behind it, then wiring, then tests for each edge case, then docs. Shared code is its own subtask that the others depend on.
+2. **Split along seams**: interface first (types, signatures, stubs that build), then each implementation behind it, then wiring, then docs. Tests as the `tests` key says: `tdd` and `first` put each behaviour's and edge case's tests into the subtask that implements it, before the code; `after` may give the edge-case tests a subtask of their own. Shared code is its own subtask that the others depend on.
 3. **Write each brief** (for task files: rows for skill project-tasks; else a numbered list in the plan):
    - goal (one sentence) and why it exists (the requirement IDs);
    - files to read, files it may change, files it must not touch;
