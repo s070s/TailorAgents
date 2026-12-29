@@ -223,3 +223,19 @@ test('opencode.json shell rules allow the git clean dry runs and deny every othe
     assert.equal(nativeEffect(rules, 'shell', command), 'deny', command);
   }
 });
+
+// OpenCode and Codex take a server's start state from their own config, not from the inventory's "disabled"
+test('the inventory and the OpenCode and Codex configs agree on whether each MCP server starts disabled', () => {
+  const inventory = readJson(path.join(opencode.treeDir, 'skills', 'fresh-pc-setup', 'inventory.json'));
+  const opencodeServers = readJson(path.join(opencode.treeDir, 'opencode.json')).mcp.servers;
+  const codexServers = codexConfigOf(codex).mcp_servers;
+  for (const { id, disabled } of inventory.mcp) {
+    if (opencodeServers[id]) assert.equal(opencodeServers[id].disabled === true, disabled === true, `opencode ${id}`);
+    if (codexServers[id]) assert.equal(codexServers[id].enabled === false, disabled === true, `codex ${id}`);
+  }
+});
+
+// without the strict list Copilot adds its default tools to a delegated agent's list (docs/CLIENT-FACTS.md)
+test('Copilot\'s read-only searcher has a strict tool list', () => {
+  assert.equal(readFrontmatter(path.join(copilot.treeDir, 'agents', 'searcher.agent.md'))['strict-tools-list'], 'true');
+});

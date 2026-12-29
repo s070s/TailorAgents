@@ -395,3 +395,10 @@ test('item-pipeline.js keeps the evidence and deviations of a stale item', async
   assert.equal(result.evidence.deviations, 'already fixed');
   assert.equal(result.resume, undefined);
 });
+
+// the Read deny backstop for the private key and local settings files, and the start-up report of leftover processes
+test('settings.json deny rules refuse a Read of private keys and local settings files, and a start reports leftovers', () => {
+  assertReadDenied(['cert.pem', 'server.key', 'mise.local.toml', '.envrc', 'id_rsa', 'id_dsa', 'id_ecdsa', 'id_ecdsa_sk', 'id_ed25519', 'id_ed25519_sk']);
+  const startup = SETTINGS.hooks.SessionStart.find(entry => entry.matcher === 'startup');
+  assert.ok(startup && startup.hooks.some(hook => /sweep\.js" --report$/.test(hook.command)), 'sweep.js --report at startup');
+});
