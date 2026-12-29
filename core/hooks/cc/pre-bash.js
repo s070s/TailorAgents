@@ -817,6 +817,8 @@ const POWERSHELL_CONDITION_OPENER = /^\s*\(/;
 const POWERSHELL_BODY_OPENER = /^\s*\{/;
 const POWERSHELL_TAIL_CONDITION = /^\s*(?:while|until)\s*\(/i;
 const POWERSHELL_TAIL_SPAN = 64;
+// how far back the ${ a # stands in is looked for
+const EXPANSION_LOOK_BEHIND = 1024;
 const MAX_WAIT_LOOPS = 64;
 // for NAME in WORDS; do (bash), foreach ($x in LIST) { (PowerShell), 1..5 | ForEach-Object { (the range before the pipe)
 const POSIX_FOR_LIST = /^\s+\w+\s+in\s+([^;\n]*?)\s*(?:;|\n)\s*do\b/i;
@@ -903,10 +905,22 @@ function opensGroup(text, index, closer) {
   return closer !== '"' || text[index - 1] === '$';
 }
 
-// A # that opens a comment: at the start, or after white space, a separator or an opening bracket ($# and ${#x} are
-// no comments).
+// A # that opens a comment: at the start, or after white space, a separator or an opening bracket ($#, ${#x} and
+// ${line%% #*} are no comments).
 function startsComment(text, index) {
-  return text[index] === '#' && (index === 0 || /[\s;&|(]/.test(text[index - 1]));
+  return text[index] === '#' && (index === 0 || /[\s;&|(]/.test(text[index - 1])) && !insideExpansion(text, index);
+}
+
+// True when `index` stands in a ${ } that opens before it on its line; only the last characters are looked at.
+function insideExpansion(text, index) {
+  let depth = 0;
+  for (let at = index - 1; at > 0 && at > index - EXPANSION_LOOK_BEHIND && text[at] !== '\n'; at--) {
+    if (text[at] === '}') depth++;
+    if (text[at] !== '{') continue;
+    if (depth > 0) depth--;
+    else if (text[at - 1] === '$') return opensParameterExpansion(text, at - 1) && closesOnLine(text, index, '}');
+  }
+  return false;
 }
 
 // The index of the line break that ends the line holding `index`, or the text's length.
