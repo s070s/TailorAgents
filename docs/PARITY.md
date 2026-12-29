@@ -340,7 +340,6 @@ The gap reasons are those of `file:plugins.json`: OpenCode loads only its own pl
 |---|---|---|---|---|
 | `fresh-pc-setup-shared-ps1-1` | text: `Invoke-ClaudeJson`, which reads Claude's plugin list | gap: no Claude plugins (row `file:plugins.json`) | gap: same | gap: same |
 | `gated-ship-push` | wording only: pre-bash's ask shows Claude Code's question | wording only: the ask rules show OpenCode's dialog | text: the guard refuses the push step; the user runs it | text: same as Codex |
-| `gated-ship-worktree` | wording only: the ask shows Claude Code's question | wording only: the ask shows OpenCode's dialog | text: a forward-slash path so Codex's rule asks | text: the guard refuses `git worktree remove --force` |
 | `global-frontmatter` | wording only: `CLAUDE.md` needs no frontmatter | wording only: `AGENTS.md` needs none | wording only: `AGENTS.md` needs none | text: `applyTo: "**"` (CLIENT-FACTS Copilot "`applyTo` patterns") |
 | `heavy-background` | text: "or run it in the background" (Claude's background shell) | gap: the shell tool takes `background` (OPENCODE-FACTS §9); not used, the stop guard cannot track it | text: "here: how long you wait" (the shell call has no timeout: CLIENT-FACTS Codex "Long shell calls") | gap: the rules use the powershell tool's `mode: "async"`, not probed |
 | `heavy-shell` | wording only: Claude Code's Bash tool is Git Bash | wording only: OpenCode's `shell` is Git Bash (OPENCODE-FACTS §2) | text: (Git Bash; `--pwsh` for PowerShell) | text: same as Codex |

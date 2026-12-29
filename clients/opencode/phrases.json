@@ -81,7 +81,6 @@
   "gated-ship-1": "in one foreground call through `heavy.mjs` whose timeout covers the slot wait and the gate's measured duration, then read its log with `rg`",
   "gated-ship-2": "with its output in a `<temp>` log; no tight",
   "gated-ship-push": "",
-  "gated-ship-worktree": "",
   "performance-engineering-1": "Output and profiles go to `<temp>/perf/`, never into the repo. Servers are the exception: ask the owner to start them in their own terminal (the shell tool cannot keep one running), never a shell, and ask the owner to stop them when done.",
   "performance-engineering-2": "{{agents:skills-dir}}/performance-engineering",
   "posix-script": "Run it with `bash` in this shell (variables as `NAME=value bash <script>`).",

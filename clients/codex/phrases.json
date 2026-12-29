@@ -51,7 +51,6 @@
   "gated-ship-1": "in one call through `heavy.mjs`; the call returns after at most 30 s while the gate runs on: wait with `write_stdin` through the slot wait and the gate's measured duration until its exit code, then read its log with `rg`",
   "gated-ship-2": "with its output in a `<temp>` log; no tight",
   "gated-ship-push": " Without `--no-push` (land.mjs) or `--dry-run` (gated-push.mjs) the guard refuses this push step: ask in chat, and the user runs it (give them the exact command).",
-  "gated-ship-worktree": ": write the path with forward slashes and no quotes, so Codex's rule asks; a path with spaces needs quotes, which the guard refuses: then ask in chat, and the user runs it (give them the exact command)",
   "performance-engineering-1": "Output and profiles go to `<temp>/perf/`, never into the repo. Servers are the exception: ask the owner to start them in their own terminal (one the shell tool leaves running outlives the task), never a shell, and ask the owner to stop them when done.",
   "performance-engineering-2": "{{agents:skills-dir}}/performance-engineering",
   "posix-script": "This shell is PowerShell: it has no `bash` and does not take `NAME=value cmd`. Set variables with `$env:NAME='value';` and run `& \"$env:ProgramFiles\\Git\\bin\\bash.exe\" <script> <arguments>` (if that file is missing: the `bash.exe` in the `bin` folder three levels above the folder `git --exec-path` prints) (a test job goes through `heavy.mjs`, which runs its command in Git Bash).",

@@ -100,7 +100,8 @@ whether you may push after green checks; known flaky CI errors (or none). Write 
    (`gh run view <id> --log-failed`) and confirm the profile's flaky pattern is really in it, check the run's attempt
    number, then run ci-check.mjs as above — it retries at most once.
 7. **Stop the e2e server** by its PID (never kill by name), then remove its worktree
-   (`cd <repo>; git worktree remove --force <workspace>/<Repo>-wt-e2e`, then `git worktree prune`){{agents:gated-ship-worktree}}, and
+   with `node "{{agents:skills-dir}}/parallel-helpers/scripts/worktree.mjs" remove --repo <repo> --name <Repo>-wt-e2e`. It refuses
+   unsaved files: report its reason and never add `--force` on your own. Then
    delete the temp folders the run created (only those; others: list and ask).
 8. **Report:** "<branch> <sha> pushed — checks <a>/<b>, e2e <c>/<d>, CI <e>/<f> (<retried once: flake>)" or the first
    failure with its reason and what you did. Use the owner-report format when the reader is non-technical.

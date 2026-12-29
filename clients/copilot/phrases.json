@@ -77,7 +77,6 @@
   "gated-ship-1": "through `heavy.mjs` in the shell tool's async mode (`mode: \"async\"` on the powershell tool) and wait with read_powershell",
   "gated-ship-2": "with its output in a `<temp>` log; no tight",
   "gated-ship-push": " Without `--no-push` (land.mjs) or `--dry-run` (gated-push.mjs) the guard refuses this push step: ask in chat, and the user runs it (give them the exact command).",
-  "gated-ship-worktree": ": the guard refuses `git worktree remove --force`: ask in chat, and the user runs it (give them the exact command)",
   "performance-engineering-1": "Output and profiles go to `<temp>/perf/`, never into the repo. Servers are the exception: ask the owner to start them in their own terminal (the shell tool cannot keep one running), never a shell, and ask the owner to stop them when done.",
   "performance-engineering-2": "{{agents:skills-dir}}/performance-engineering",
   "posix-script": "This shell is PowerShell: it has no `bash` and does not take `NAME=value cmd`. Set variables with `$env:NAME='value';` and run `& \"$env:ProgramFiles\\Git\\bin\\bash.exe\" <script> <arguments>` (if that file is missing: the `bash.exe` in the `bin` folder three levels above the folder `git --exec-path` prints) (a test job goes through `heavy.mjs`, which runs its command in Git Bash).",

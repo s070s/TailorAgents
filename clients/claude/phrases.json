@@ -110,7 +110,6 @@
   "gated-ship-1": "in the background through `heavy.mjs` and wait for the notification; don't poll",
   "gated-ship-2": "in the background; no",
   "gated-ship-push": "",
-  "gated-ship-worktree": "",
   "performance-engineering-1": [
     "Output and profiles go to `<temp>/perf/`, never into the repo. Servers are the exception: start them through",
     "`.claude/launch.json` or the preview tools, never a shell, and stop them by PID when done."
