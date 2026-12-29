@@ -266,6 +266,7 @@ const CMD_NULL_DEVICE = 'nul';
 // git submodule foreach <command>, git bisect run <command>
 const GIT_COMMAND_RUNNERS = new Map([['submodule', 'foreach'], ['bisect', 'run']]);
 const GIT_SAFE_FLAGS = new Set(['-b', '-B', '--orphan', '--track', '--detach']);
+const GH_CHECKOUT_VALUE_FLAGS = new Set(['-b', '--branch', '-R', '--repo']);
 // A word of git checkout that can only be a path: a glob, or pathspec magic (:/, :(glob)x). No branch name may hold
 // these characters. What an expansion holds (${b##*/}, $b.Trim('* '), $(git branch --list 'x*')) is no part of the name.
 const GIT_PATHSPEC = /^:|[*?[]/;
@@ -3410,18 +3411,30 @@ function hasGitFlag(args, longFlag, minimumLength, shortLetter) {
   });
 }
 
+// gh pr checkout --force (gh co is its alias) resets the local branch to the pull request.
+function checkGhCheckout(args) {
+  const [group, action] = positionals(args, GH_CHECKOUT_VALUE_FLAGS);
+  if (group !== 'co' && (group !== 'pr' || action !== 'checkout')) return;
+  const flags = args.filter((arg, index) => !GH_CHECKOUT_VALUE_FLAGS.has(args[index - 1]));
+  if (flags.some(arg => /^--force(?:=(?!false$)|$)/.test(arg)) || shortGroupHas(flags, 'f', 'bR')) {
+    stop('never discard changes you did not make', 'gh pr checkout <number> without --force; else ask');
+  }
+}
+
 // What to do instead of a refused discarding form, per subcommand (all of these keep every change).
 function discardHint(subcommand) {
   if (subcommand === 'restore') return 'git diff to see the changes, git restore --staged to unstage; else ask';
   if (subcommand === 'reset') return 'git diff to see the changes, git reset --keep or git restore --staged to unstage; else ask';
   if (subcommand === 'clean') return 'git clean -n lists what would go; else ask';
   if (subcommand === 'switch') return 'git switch <branch> without --force; else ask';
+  if (subcommand === 'submodule') return 'git submodule deinit without --force, which stops at local changes; else ask';
   return 'ask';
 }
 
 // Unstaging (restore --staged without --worktree) and reset without --hard/--merge keep every file change;
 // the other forms throw changes away. reset --keep stays allowed: it aborts instead of overwriting a changed file.
-// clean deletes only with --force, or when clean.requireForce is off and it is no --dry-run;
+// clean deletes only with --force, or with --interactive (yes | git clean -i answers its menu) or clean.requireForce off
+// when it is no --dry-run; submodule deinit --force empties the folder of a submodule with its changes;
 // switch throws changes away with --force or --discard-changes
 // (--force needs its full spelling there: --forc could also be --force-create).
 function discardsChanges(subcommand, rest, cleanForceOff) {
@@ -3430,12 +3443,14 @@ function discardsChanges(subcommand, rest, cleanForceOff) {
   }
   if (subcommand === 'reset') return hasGitFlag(rest, '--hard', 3) || hasGitFlag(rest, '--merge', 4);
   if (subcommand === 'clean') {
-    return hasGitFlag(rest, '--force', 3, 'f') || (cleanForceOff && !hasGitFlag(rest, '--dry-run', 3, 'n'));
+    return hasGitFlag(rest, '--force', 3, 'f')
+      || ((cleanForceOff || hasGitFlag(rest, '--interactive', 3, 'i')) && !hasGitFlag(rest, '--dry-run', 3, 'n'));
   }
   if (subcommand === 'switch') return hasGitFlag(rest, '--force', 7, 'f') || hasGitFlag(rest, '--discard-changes', 4);
   // checkout-index -a/-f and read-tree -u --reset overwrite working-tree files
   if (subcommand === 'checkout-index') return hasGitFlag(rest, '--force', 3, 'f') || hasGitFlag(rest, '--all', 3, 'a');
   if (subcommand === 'read-tree') return rest.includes('-u') && hasGitFlag(rest, '--reset', 4);
+  if (subcommand === 'submodule') return rest.find(arg => !arg.startsWith('-')) === 'deinit' && hasGitFlag(rest, '--force', 3, 'f');
   return false;
 }
 
@@ -5336,6 +5351,7 @@ function checkCommand(name, args, context, argTokens = [], inputUnknown = false,
     refuseListedCheckout((words.some(word => FD_PLACEHOLDER.test(word)) ? words : [...words, '{}'])
       .map(value => ({ value, listed: FD_PLACEHOLDER.test(value) })), context);
   }
+  if (name === 'gh') checkGhCheckout(args);
   if (stopsProcessByName(name, args, context.dialect)) stopByNameBlocked();
   if (['fd', 'rg', 'ast-grep', 'sg'].includes(name)) checkSearchRoots(name, args, context);
   if (isWatchRun(name, args)) stop('watch mode never ends', 'run once');
