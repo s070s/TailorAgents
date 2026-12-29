@@ -256,7 +256,7 @@ $SecretListFlagByPath = @{}
 # The flag-name map (path -> flag, sorted by path) of the given secret paths; the entries of other paths are not kept.
 function Get-SecretListFlagMap([string[]]$SecretPaths) {
     $map = [ordered]@{}
-    foreach ($path in @($SecretPaths | Sort-Object -Unique)) {
+    foreach ($path in @($SecretPaths | Sort-Object -Unique -CaseSensitive)) {
         if ($SecretListFlagByPath.ContainsKey($path)) { $map[$path] = $SecretListFlagByPath[$path] }
     }
     return $map
@@ -317,7 +317,7 @@ function Add-KeptSecretPath($Export, $AllExports) {
             if ($flag) { $flags[$path] = $flag }
             $added = $true
         }
-        $meta[$metaKey] = [object[]]@($paths | Sort-Object -Unique)
+        $meta[$metaKey] = [object[]]@($paths | Sort-Object -Unique -CaseSensitive)
     }
     if (-not $added) { return }
     $ordered = [ordered]@{}

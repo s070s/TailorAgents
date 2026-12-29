@@ -126,7 +126,7 @@ function Get-PortableConfig {
     $repoDocument = if ($repoLayout) { $repoLayout.document } else { $null }
     Merge-RepoConfig -Portable $portable -Repo $repoDocument
     Restore-ShellAskSlot -Portable $portable -Repo $repoDocument
-    return [ordered]@{ text = Format-LayoutJson -Document $portable -Template $repoLayout; secretPaths = @($secretPaths | Sort-Object -Unique); listFlags = Get-SecretListFlagMap $secretPaths }
+    return [ordered]@{ text = Format-LayoutJson -Document $portable -Template $repoLayout; secretPaths = @($secretPaths | Sort-Object -Unique -CaseSensitive); listFlags = Get-SecretListFlagMap $secretPaths }
 }
 
 # The rules a slot stands for, as tools/generators.mjs builds them (node runs it; install.ps1 renders with node too).

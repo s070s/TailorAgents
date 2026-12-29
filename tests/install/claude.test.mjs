@@ -534,8 +534,9 @@ test('install claude takes what the repo dropped out of settings.json while it i
   const first = { permissions: { allow: ['Bash(a *)', 'Bash(b *)'], deny: ['Bash(c *)'] }, env: { BEFORE: 'mine', GONE: '1', CHANGED: '1' }, outputStyle: 'terse' };
   treeInstall(layout, 'dropped-first', { 'settings.json': JSON.stringify(first) });
   const live = readJson(settingsPath);
-  writeJson(settingsPath, { ...live, env: { ...live.env, CHANGED: 'by this PC' } });
-  const second = { 'settings.json': JSON.stringify({ permissions: { allow: ['Bash(a *)'] } }) };
+  writeJson(settingsPath, { ...live, env: { ...live.env, CHANGED: 'by this PC', MY_API_KEY: 'test-value' } });
+  // a secret beside the dropped values stays and does not keep them
+  const second = { 'settings.json': JSON.stringify({ permissions: { allow: ['Bash(a *)'] } }), 'settings.meta.json': JSON.stringify({ secretEnvKeys: ['MY_API_KEY'] }) };
   const result = treeInstall(layout, 'dropped-second', second);
   const merged = readJson(settingsPath);
   assert.deepEqual(merged.permissions.allow, ['Bash(a *)']);
@@ -544,6 +545,7 @@ test('install claude takes what the repo dropped out of settings.json while it i
   assert.ok(!('GONE' in merged.env) && !('outputStyle' in merged), JSON.stringify(merged));
   assert.equal(merged.env.BEFORE, 'mine', 'the PC had it before the first install');
   assert.equal(merged.env.CHANGED, 'by this PC');
+  assert.equal(merged.env.MY_API_KEY, 'test-value');
 
   writeJson(settingsPath, { ...merged, permissions: { ...merged.permissions, allow: ['Bash(a *)', 'Bash(b *)'] } });
   treeInstall(layout, 'dropped-second', second);

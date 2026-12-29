@@ -378,11 +378,14 @@ test('sync opencode: keeps the repo\'s mcp entries for inventory servers this PC
 test('sync opencode: mcp servers whose names differ only in letter case are both exported', { skip: noPwsh }, () => {
   const scratch = newCase();
   const server = name => ({ type: 'remote', url: `https://${name}.example`, disabled: true });
+  const secretServer = name => ({ ...server(name), headers: { 'X-Api-Key': `test-value-${name}` } });
   writeLeanPcCase(scratch, { mcp: { servers: { 'tool-a': server('a') } } });
-  writeLive(scratch, 'opencode.json', { mcp: { servers: { Web: server('one'), web: server('two') } } });
+  writeLive(scratch, 'opencode.json', { mcp: { servers: { Web: secretServer('one'), web: secretServer('two') } } });
   const result = runSync(scratch);
   assert.equal(result.status, 0, result.output);
   assert.deepEqual(Object.keys(readJson(path.join(scratch.repoFiles, 'opencode.json')).mcp.servers).sort(), ['Web', 'tool-a', 'web']);
+  const secretKeys = readJson(path.join(scratch.repoFiles, 'opencode.meta.json')).secretConfigKeys;
+  assert.deepEqual([...secretKeys].sort(), ['mcp.servers.Web.headers.X-Api-Key', 'mcp.servers.web.headers.X-Api-Key']);
 });
 
 // (git push * would be one of the generated shell asks, which go back into the template marker instead.)
