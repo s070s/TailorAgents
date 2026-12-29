@@ -101,8 +101,11 @@ function bracketDepth(text) {
   return deepest;
 }
 const SEPARATOR_OPS = new Set([';', '&&', '||', '|', '|&', '&', '\n', '$(', '(', '@(', ')', '{', '}']);
-// A PowerShell hashtable key and its = right before a glued {: @{e={...}}, or e={...} after a ; inside @{ }.
-const HASHTABLE_KEY_START = /^(?:@\{)?[A-Za-z_]\w*=$/;
+// What keeps a glued { in its PowerShell word (see the lexer's bracesStayInWord): the character before it, of @{ }
+// (stash@{0} too), ${name} and git's v1^{commit}; or names only in the braces (sticky, at the {), after a character of a path.
+const WORD_BRACE_BEFORE = /[@$^]/;
+const BRACED_NAMES = /\{[\w.,*-]*\}/y;
+const PATH_CHARACTER = /[\w.*\\/]/;
 // cmd //c is the Git Bash spelling of cmd /c (a single / would be turned into a path)
 const NESTED_COMMAND_FLAGS = new Set(['-c', '-command', '/c', '/k', '//c', '//k']);
 const SHELL_PROGRAMS = new Set(['cmd', 'pwsh', 'powershell', 'bash', 'sh', 'zsh', 'dash', 'ksh', 'wsl']);
@@ -1687,7 +1690,8 @@ function lex(text, dialect) {
   let dollarIndex = -1;
   const pendingHeredocs = [];
   // open (, $( , (( , $(( , $[ , ${ and { groups: inside arithmetic and ${ } `<<` and `>` are no operators.
-  // A command group or script block ('block') is like a subshell ('group'): redirections inside it are real.
+  // A command group or script block ('block') is like a subshell ('group'): redirections inside it are real. A
+  // PowerShell { that stays in its word ('word-brace') is counted for its } only.
   const groups = [];
   // the $( operator token that opened each group (null for the others), so its ) can record the text inside
   const groupOpeners = [];
@@ -1699,7 +1703,7 @@ function lex(text, dialect) {
     groups.pop();
     return groupOpeners.pop() || null;
   };
-  const inExpansion = () => groups.some(group => group !== 'group' && group !== 'block');
+  const inExpansion = () => groups.some(group => group !== 'group' && group !== 'block' && group !== 'word-brace');
   // PowerShell: where the unquoted commas of the word are (outside a ( [ { glued in it): it is a list, a,b or
   // '.env','x.txt' (see listItemsOf), and how deep the word's own brackets are
   let wordCommas = [];
@@ -1878,6 +1882,17 @@ function lex(text, dialect) {
     const assignment = powershellAssignment(words);
     const valueWords = assignment ? assignment.valueTokens : words;
     return valueWords.every(token => !token.quoted && POWERSHELL_CAST_WORD.test(token.value));
+  };
+  // PowerShell: whether a { glued to the word being read is part of it. Any other one ends the word and opens a block:
+  // try{ }, else{ }, function f{ }, $sb={ }, -Process{ }, %{ }, .{ }, a hashtable key's e={ }.
+  // An empty {} stays (xargs -I{}), and so do names in the path or glob of an argument (rg x -g *.{ts,tsx}).
+  const bracesStayInWord = index => {
+    if (WORD_BRACE_BEFORE.test(text[index - 1]) || text[index + 1] === '}') return true;
+    if (wordNesting > 0 && text[index - 1] !== '=') return true;
+    BRACED_NAMES.lastIndex = index;
+    return PATH_CHARACTER.test(text[index - 1]) && BRACED_NAMES.test(text) && !/^-\w*$/.test(word)
+      && !atExpressionStart() && !keywordStatement(levels[levels.length - 1])
+      && !(POWERSHELL_METHOD_WORD.test(word) && POWERSHELL_METHOD_SOURCE_START.test(text.slice(wordStart, index)));
   };
   // A substitution that only prints the home folder ($(cygpath -u ~), `echo ~`, PowerShell (Resolve-Path ~).Path)
   // becomes ~ in its word, so the path glued to it is read as a home path. `open` is the ( or backtick; the index of
@@ -2171,14 +2186,10 @@ function lex(text, dialect) {
       closeGroup();
       word += char;
       inWord = true;
-    } else if (char === '{' && !inExpansion() && (!inWord || (dialect === 'powershell' && !wordQuoted
-      && (word === '.' || HASHTABLE_KEY_START.test(word) || opensScriptBlock(word))))
+    } else if (char === '{' && !inExpansion() && (!inWord || (dialect === 'powershell' && !bracesStayInWord(index)))
       && (dialect === 'powershell' || next === undefined || /\s/.test(next))) {
       // a command group or script block: { git stash; } in bash, ForEach-Object { git stash } in PowerShell.
-      // A glued { (brace expansion {a,b}, a PowerShell @{ } hashtable) stays part of the word; PowerShell's .{ } is
-      // the dot-source operator before a script block, as . { } is, and a hashtable key's ={ opens one
-      // (Select-Object @{n='x';e={Remove-Item $_}} runs it for each item); so does a { glued to ForEach-Object, Where-Object,
-      // % or ? (Where-Object{ ... }, %{ ... }).
+      // A glued { stays part of the word in bash (brace expansion {a,b}); in PowerShell see bracesStayInWord.
       openGroup('block');
       pushOp('{');
     } else if (char === '}' && groups[groups.length - 1] === 'block') {
@@ -2251,6 +2262,8 @@ function lex(text, dialect) {
       if (char === '{' && posix) wordBraces = true;
       if (dialect === 'powershell') {
         if (char === ',' && wordNesting === 0) wordCommas.push(word.length);
+        if (char === '{') openGroup('word-brace');
+        else if (char === '}' && groups[groups.length - 1] === 'word-brace') closeGroup();
         if ('([{'.includes(char)) wordNesting++;
         else if (']}'.includes(char)) wordNesting = Math.max(0, wordNesting - 1);
       }
@@ -2265,12 +2278,6 @@ function lex(text, dialect) {
 
 // The substitutions the words of a token list hold.
 const bodiesOf = tokens => tokens.flatMap(token => token.bodies || []);
-
-// A PowerShell word that takes a script block glued to it: Where-Object{, ForEach-Object{, %{, ?{.
-function opensScriptBlock(word) {
-  const name = commandName(word);
-  return FOREACH_COMMANDS.has(name) || PROCESS_FILTER_COMMANDS.has(name);
-}
 
 // The parts of a word between the commas at `offsets` (a,b, -> a, b and an empty last part).
 function splitAtOffsets(word, offsets) {
