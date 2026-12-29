@@ -551,6 +551,11 @@ const PYTHON_COMMANDS = new Set(['python', 'python3', 'py']);
 const NODE_CODE_FLAGS = new Set(['-e', '-p', '-pe', '--eval', '--print']);
 // python options whose value is the next word
 const PYTHON_VALUE_OPTIONS = new Set(['-W', '-X']);
+// The option letters of the interpreters with grouped short options (shortOptionWords)
+const PYTHON_OPTIONS = { code: 'c', values: 'WX', module: 'm' };
+const SHORT_OPTIONS = new Map([...[...PYTHON_COMMANDS].map(name => [name, PYTHON_OPTIONS]),
+  ['perl', { code: 'eE', values: 'I', glued: 'FMVmx' }], ['ruby', { code: 'e', values: 'CEIr', glued: 'FTWx' }],
+  ['php', { code: 'BERr', values: 'cd' }]]);
 const GIT_BASH_TMP_PATH = /[^\w.:/\\$~-]\/tmp(?=\/|['"`)]|$)/;
 // In PowerShell code a statement or pipeline also ends a path: Get-ChildItem /tmp; ... or /tmp | ...
 const GIT_BASH_TMP_PATH_PWSH = /[^\w.:/\\$~-]\/tmp(?=[\/'"`)]|\s*[;|,]|\s*$)/;
@@ -673,7 +678,7 @@ const FOLDER_VARIABLE_PATH = new RegExp(`^\\$(?:\\{${FOLDER_NAMES}\\}|${FOLDER_N
 const DEFAULT_IFS_SPLIT = /[ \t\n]+/;
 // node flags that take the next word as their value (NODE_CODE_FLAGS run code instead of a script)
 const NODE_VALUE_FLAGS = new Set(['-r', '--require', '--import', '--loader', '--experimental-loader', '--env-file', '-C',
-  '--conditions', '--input-type', '--title']);
+  '--conditions', '--input-type', '--title', '--disable-warning', '--env-file-if-exists', '--unhandled-rejections']);
 // IFS=: a pattern that matches nothing
 const NO_SPLIT = /(?!)/;
 // the operators before a statement that still run it whatever came before (a group closing, ;, a new line), and the
@@ -5263,14 +5268,28 @@ function nodeCodeIndex(args) {
 }
 
 // python -c, also in a group such as -Ic; -1 when there is none. A script, - or -m ends the interpreter's options.
-function pythonCodeIndex(args) {
+const pythonCodeIndex = args => shortOptionWords(PYTHON_OPTIONS, args).code;
+
+// The code word (perl -we <code>, ruby -r json -e <code>, or the option itself when the code is glued to it: -c'...') and
+// the script word among an interpreter's arguments, each -1 when there is none. The letters of a short option group are
+// read one by one: `code` takes code as its value, `values` another value, `module` a module instead of a script, and the
+// rest of the word is the value of a letter of `glued`.
+function shortOptionWords({ code, values, module = '', glued = '' }, args) {
   for (let index = 0; index < args.length; index++) {
     const arg = args[index];
-    if (/^-[A-Za-z]*c$/.test(arg)) return index + 1;
-    if (/^-[A-Za-z]*m$/.test(arg) || !arg.startsWith('-') || arg === '-') return -1;
-    if (PYTHON_VALUE_OPTIONS.has(arg)) index++;
+    // python - <file>: the code comes from the input
+    if (arg === '-') return { code: -1, script: args.findIndex((word, at) => at > index && !word.startsWith('-')) };
+    if (!arg.startsWith('-')) return { code: -1, script: index };
+    for (let position = 1; position < arg.length && /[A-Za-z\d]/.test(arg[position]); position++) {
+      const letter = arg[position];
+      const isLast = position === arg.length - 1;
+      if (code.includes(letter)) return { code: isLast ? index + 1 : index, script: -1 };
+      if (module.includes(letter)) return { code: -1, script: -1 };
+      if (values.includes(letter) && isLast) index++;
+      if (values.includes(letter) || glued.includes(letter)) break;
+    }
   }
-  return -1;
+  return { code: -1, script: -1 };
 }
 
 // The code words a program runs from its own flag (node -e, python -c, pwsh -Command ...), without the $( ) that
@@ -6222,8 +6241,8 @@ const EXPRESSION_START = /^[-$([!'"\d@]/;
 const GIT_READ_SUBCOMMANDS = new Set(['diff', 'show', 'log', 'status', 'blame', 'ls-files', 'ls-tree', 'cat-file', 'grep',
   'rev-parse', 'shortlog', 'describe']);
 const POWERSHELL_COPY_COMMANDS = new Set(['copy-item', 'copy', 'cpi']);
-// The interpreter flags whose value is code (node -e, python -c, ruby -e, php -r, ...).
-const INTERPRETER_CODE_FLAGS = new Set([...NODE_CODE_FLAGS, '-c', '-E', '-r']);
+// The PowerShell flags whose value is code or an encoded command.
+const POWERSHELL_CODE_FLAGS = new Set(['-c', '-e', '-E']);
 // The PowerShell parameters whose value is the script file, and those that take another value.
 const POWERSHELL_FILE_FLAG = /^-f(?:ile)?$/i;
 const POWERSHELL_VALUE_FLAGS = /^-(?:executionpolicy|ep|ex|workingdirectory|wd|outputformat|of|inputformat|if|windowstyle|w|configurationname|settingsfile)$/i;
@@ -6255,30 +6274,27 @@ const DOTNET_READ_WORD = /^\[(?:system\.)?io\.(?:file|directory)\]::(?:read\w*|e
 // The index of the word an interpreter runs as its script (node x.js, pwsh -File x.ps1, python x.py); -1 for code
 // given as text (-e, -c) or none.
 function interpreterScriptIndex(name, args) {
-  if (name === 'node') {
+  if (SHORT_OPTIONS.has(name)) return shortOptionWords(SHORT_OPTIONS.get(name), args).script;
+  if (!POWERSHELL_SHELL_WORDS.has(name)) {
     const script = nodeScriptWord(args);
     return script === null ? -1 : args.indexOf(script);
   }
-  const powershell = name === 'pwsh' || name === 'powershell';
   for (let index = 0; index < args.length; index++) {
     const arg = args[index];
-    if (powershell && POWERSHELL_FILE_FLAG.test(arg)) return index + 1;
-    if (INTERPRETER_CODE_FLAGS.has(arg) || arg === '-m') return -1;
+    if (POWERSHELL_FILE_FLAG.test(arg)) return index + 1;
+    if (POWERSHELL_CODE_FLAGS.has(arg)) return -1;
     if (!arg.startsWith('-')) return index;
-    if (powershell && POWERSHELL_VALUE_FLAGS.test(arg)) index++;
+    if (POWERSHELL_VALUE_FLAGS.test(arg)) index++;
   }
   return -1;
 }
 
-// The index of the code text an interpreter runs (node -e <code>, --eval=<code>, python -c <code>); -1 when none.
-function interpreterCodeIndex(args) {
-  for (let index = 0; index < args.length; index++) {
-    const arg = args[index];
-    if (INTERPRETER_CODE_FLAGS.has(arg)) return index + 1;
-    if (/^--(?:eval|print)=/.test(arg)) return index;
-    if (!arg.startsWith('-')) return -1;
-  }
-  return -1;
+// The index of the code text an interpreter runs (node -e <code>, --eval=<code>, python -X utf8 -c <code>); -1 when none.
+function interpreterCodeIndex(name, args) {
+  if (SHORT_OPTIONS.has(name)) return shortOptionWords(SHORT_OPTIONS.get(name), args).code;
+  if (!POWERSHELL_SHELL_WORDS.has(name)) return nodeCodeIndex(args);
+  const first = args.findIndex(arg => POWERSHELL_CODE_FLAGS.has(arg) || !arg.startsWith('-'));
+  return first >= 0 && POWERSHELL_CODE_FLAGS.has(args[first]) ? first + 1 : -1;
 }
 
 // The argument indexes a copy writes: cp's last positional or its -t value, Copy-Item's -Destination or second
@@ -6367,7 +6383,7 @@ function guardUse(name, args, namedIndexes, dialect, tokens) {
   }
   if (CODE_INTERPRETERS.has(name)) {
     const script = interpreterScriptIndex(name, args);
-    const code = interpreterCodeIndex(args);
+    const code = interpreterCodeIndex(name, args);
     const configDirValues = name === 'node' ? ownWorkflowConfigDirIndexes(args, script, tokens) : new Set();
     const harmless = index => index === script || configDirValues.has(index)
       || (index === code && !WRITE_CODE.test(args[index]));
@@ -7168,7 +7184,7 @@ function checkInstalledGuards(scope, command, context) {
   if (start < words.length && DOTNET_READ_WORD.test(words[start])) return;
   const namedIndexes = [];
   let shown = null;
-  const code = CODE_INTERPRETERS.has(name) ? interpreterCodeIndex(args) : -1;
+  const code = CODE_INTERPRETERS.has(name) ? interpreterCodeIndex(name, args) : -1;
   const codeIndex = code >= 0 ? start + 1 + code : -1;
   // a word with spaces is a text (a --note, a message), not one path: only an interpreter's code is searched as text
   const namesGuard = (word, index) => (/\s/.test(word) && index !== codeIndex
@@ -7283,7 +7299,7 @@ function checkSwitchSettingsWrites(scope, command, context) {
   if (target) refuse(target);
   const { name, args, words, start, isChecked, codes } = scope;
   if (name === null) return;
-  const code = CODE_INTERPRETERS.has(name) ? args[interpreterCodeIndex(args)] : undefined;
+  const code = CODE_INTERPRETERS.has(name) ? args[interpreterCodeIndex(name, args)] : undefined;
   const writingCode = [...codes, ...(code === undefined ? [] : [code])]
     .find(text => namesSwitchFileInCode(text) && WRITE_CODE.test(text));
   if (writingCode) refuse(writingCode);
@@ -11303,7 +11319,7 @@ function pipedInterpreterCode(commands, command, producer, dialect) {
   const script = interpreterScriptIndex(name, args);
   const stdin = args.indexOf('-');
   const readsStdin = script < 0 || (stdin >= 0 && stdin <= script);
-  if (!readsStdin || args.includes('-m') || interpreterCodeIndex(args) >= 0) return [];
+  if (!readsStdin || args.includes('-m') || interpreterCodeIndex(name, args) >= 0) return [];
   const text = pipedText(commands, producer, dialect, (printer, printerDialect) => (printsOnlyHeredocs(printer)
     ? printer.heredocs.map(heredoc => heredoc.body).join('\n') : producerScriptText(printer, printerDialect)));
   return text === null ? [] : [text];
