@@ -525,7 +525,7 @@ describeEachClient(ALL_CLIENTS, target => {
     const writeWip = origin => fs.writeFileSync(path.join(memoryDir, 'wip.md'),
       `---\r\nname: wip\r\nmetadata:\r\n  type: project\r\n  originSessionId: ${origin}\r\n---\r\n\r\n- next: finish\r\n`);
     const stopIn = () => runStop({ cwd: other, session_id: 'wip-moved', transcript_path: file });
-    writeWip('10f02553-8bb1-4f3b-bb09-50d1c1c04145');
+    writeWip('00000000-0000-4000-8000-000000000000');
     const othersWip = stopIn();
     assert.equal(othersWip.status, 0, othersWip.stderr);
     writeWip('wip-moved');
