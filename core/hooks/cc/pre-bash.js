@@ -4125,6 +4125,14 @@ function withoutExcludeValues(bound) {
   return kept;
 }
 
+// The -e or -f of a short option that gives rg, grep, sed or awk its pattern or script (-e'x', -ne x, -fx): { letter, glued:
+// the value standing in the same word, '' for the next one }; null for any other word.
+function patternOption(arg, { valueFlags, patternFlags, fileFlags }) {
+  const letter = firstValueLetter(arg, new Set([...valueFlags, ...patternFlags]));
+  if (!letter || !(patternFlags.has(`-${letter}`) || fileFlags.has(`-${letter}`))) return null;
+  return { letter, glued: arg.slice(arg.indexOf(letter, 1) + 1) };
+}
+
 // The words a reading command may take as files: for rg, grep, sed and awk not the pattern or script (the first
 // positional unless -e/-f gives it, and every -e value), so rg id_rsa src only searches for the text.
 function secretReadCandidates(name, args) {
@@ -4133,17 +4141,21 @@ function secretReadCandidates(name, args) {
   const syntax = PATTERN_FIRST_COMMANDS.get(name);
   if (!syntax) return args;
   let patternGiven = args.some(arg => syntax.patternFlags.has(arg) || syntax.fileFlags.has(arg)
-    || /^--(regexp|file|expression)=/.test(arg));
+    || patternOption(arg, syntax) || /^--(regexp|file|expression)=/.test(arg));
   const candidates = [];
   // after -- every word is the pattern or a file, a dash word too (rg -- -x .env)
   let optionsEnded = false;
   for (let index = 0; index < args.length; index++) {
     const arg = args[index];
+    const option = optionsEnded ? null : patternOption(arg, syntax);
     if (!optionsEnded && arg === '--') {
       optionsEnded = true;
     } else if (optionsEnded) {
       if (patternGiven) candidates.push(arg);
       patternGiven = true;
+    } else if (option) {
+      const value = option.glued || args[++index];
+      if (syntax.fileFlags.has(`-${option.letter}`)) candidates.push(value);
     } else if (syntax.patternFlags.has(arg)) {
       index++;
     } else if (arg.startsWith('-') && arg.length > 1) {
@@ -5659,7 +5671,8 @@ function checkCommand(name, args, context, argTokens = [], inputUnknown = false,
   const walkingParameter = context.dialect === 'powershell' && POWERSHELL_LIST_COMMANDS.has(name) ? recursiveListingParameter(args) : '';
   if (walkingParameter) stop(`Get-ChildItem ${walkingParameter} is blocked`, withInstallHint('fd'));
   if (['grep', 'egrep', 'fgrep'].includes(name)
-    && (shortFlags.some(flag => /[rR]/.test(flag))
+    // (the r of a pattern glued to its -e is no flag: grep -ne'process.env')
+    && (['r', 'R'].some(letter => shortGroupHas(args, letter, SEARCH_VALUE_LETTERS.grep))
       || lowerArgs.some((arg, index) => arg === '--recursive' || arg === '--dereference-recursive'
         || arg === '--directories=recurse' || (arg === '-d' && lowerArgs[index + 1] === 'recurse')))) {
     stop('recursive grep is blocked', withInstallHint('rg'));
@@ -6116,7 +6129,7 @@ function sedScriptIndexes(args) {
     if (/^-[a-z]*e$/i.test(arg) || arg === '--expression') {
       explicitScript = true;
       scripts.add(++index);
-    } else if (/^(-e.|--expression=)/.test(arg)) {
+    } else if (/^(-[nErsuz]*e.|--expression=)/.test(arg)) {
       explicitScript = true;
       scripts.add(index);
     } else if (/^-[a-z]*f$/i.test(arg) || arg === '--file') {
@@ -10047,10 +10060,11 @@ function viaXargs(command, dialect) {
 
 // The files grep or rg searches: its words after the pattern, without the values of its flags (rg -m 1 x).
 function searchedFiles(name, args) {
-  const { valueFlags, patternFlags, fileFlags } = PATTERN_FIRST_COMMANDS.get(name);
+  const syntax = PATTERN_FIRST_COMMANDS.get(name);
+  const { valueFlags, patternFlags, fileFlags } = syntax;
   const words = positionals(args, new Set([...valueFlags, ...patternFlags]), new Set(), true);
   const givesPattern = args.some(arg => patternFlags.has(arg) || fileFlags.has(arg) || /^--(?:regexp|file)=/.test(arg)
-    || ['e', 'f'].includes(firstValueLetter(arg, valueFlags)));
+    || patternOption(arg, syntax));
   return givesPattern ? words : words.slice(1);
 }
 
