@@ -411,7 +411,18 @@ describeEachClient(BASH_CLIENTS, target => {
       'git ls-files -z | xargs -0 cat', 'git -C keys ls-files | xargs cat', 'git ls-files | sort | grep -i key | xargs cat',
       'git status --short | cut -c4- | xargs cat', 'git ls-files | while IFS= read -r f; do echo "$f"; cat "$f"; done',
       'while read -r f; do cat "$f"; done < <(git ls-files)', 'for f in $(git ls-files); do cat "$f"; done', 'files=$(git ls-files); cat $files',
-      'files=($(git ls-files)); cat "${files[@]}"', 'mapfile -t files < <(git ls-files); cat "${files[@]}"', 'xargs cat < <(git ls-files)']) {
+      'files=($(git ls-files)); cat "${files[@]}"', 'mapfile -t files < <(git ls-files); cat "${files[@]}"', 'xargs cat < <(git ls-files)',
+      // (a variable keeps the names it got when the one it was set from gets another value, and may be set from itself)
+      'x=$(git ls-files); y=$x; x=notes.md; cat $y', 'x=$(git ls-files); y=$x; unset x; cat $y', 'x=$(git ls-files); y="$x"; x=$(git ls-files src); cat $y',
+      'x=$(git ls-files); a=($x); x=notes.md; cat "${a[@]}"', 'for f in $(git ls-files); do g=$f; f=notes.md; cat "$g"; done',
+      'x=$(git ls-files); x="$x notes.md"; cat $x', 'l=; for f in $(git ls-files); do l="$l $f"; done; cat $l',
+      // (also when echo or printf hands them on)
+      'x=$(git ls-files); y=$x; echo "$y" | xargs cat', 'x=$(git ls-files); y=$x; echo "$y" | xargs -I{} cat {}', 'for f in $(git ls-files); do g=$f; echo $g | xargs cat; done',
+      'l=; for f in $(git ls-files); do l="$l $f"; done; echo $l | xargs cat', 'l=; for f in $(git ls-files); do l+=" $f"; done; echo $l | xargs cat',
+      `a=(); for f in $(git ls-files); do a+=("$f"); done; printf '%s\\n' "\${a[@]}" | xargs cat`, 'for f in $(git ls-files); do g=$f; echo ${g#./} | xargs cat; done',
+      'x=$(git ls-files); y=$x; echo "$(echo $y)" | xargs cat', 'x=$(git ls-files); y=$x; xargs cat <<< "$(echo $y)"',
+      // (/dev/stdout prints them, /dev/null does not)
+      'cat $(git ls-files >/dev/stdout)', 'git ls-files >/dev/stdout | xargs cat']) {
       checkResult(runHook(command, options), 2, LISTED);
     }
     checkResult(runHook('rg --files --hidden --no-ignore | xargs head -n 3', options), 2, REFUSAL);
@@ -419,14 +430,16 @@ describeEachClient(BASH_CLIENTS, target => {
     for (const command of ['gc (rg --files keys)', 'gc @(git ls-files)', 'rg --files keys | Get-Content', "[IO.Directory]::GetFiles('keys') | % { gc $_ }",
       "foreach ($f in [IO.Directory]::EnumerateFiles('keys')) { gc $f }", "$x = [IO.Directory]::GetFiles('keys'); gc $x", 'gci keys\\* | gc',
       'gci keys\\* | % { gc $_.FullName }', 'git ls-files | % { gc $_ }', 'git ls-files | % { [IO.File]::ReadAllText($_) }',
-      "git ls-files | ? { $_ -match 'key' } | ForEach-Object { Get-Content $_ }", '$x = git ls-files; $x | % { gc $_ }', 'foreach ($f in (git ls-files)) { gc $f }']) {
+      "git ls-files | ? { $_ -match 'key' } | ForEach-Object { Get-Content $_ }", '$x = git ls-files; $x | % { gc $_ }', 'foreach ($f in (git ls-files)) { gc $f }',
+      'foreach ($f in [array](git ls-files)) { gc $f }', '$f = [string[]](git ls-files); gc $f']) {
       checkResult(runHook(command, { ...options, tool: 'PowerShell' }), 2, LISTED);
     }
     // no secret file among the names, or the names are only shown, counted, tested or searched
     for (const command of ['rg --files src | xargs cat', 'rg --files | head', "rg --files -g '*.pem'", 'rg --files keys | sort', 'cat $(git ls-files src)',
       "git ls-files '*.ts' | xargs cat", "git ls-files | rg '\\.ts$' | xargs cat", "git ls-files | grep -v '^keys/' | xargs cat",
       'for f in $(git ls-files); do [ -f "$f" ] && echo "$f"; done', 'files=$(git ls-files); echo "$files"', 'git ls-files | while read -r f; do echo "$f"; done',
-      'for f in $(git ls-files src); do cat "x/$f" "$f"; done', 'f=$(git ls-files src); cat < "$f"', 'git ls-files | xargs ls -l', 'git add $(git ls-files -m)', 'rg --files nosuch | xargs cat']) {
+      'for f in $(git ls-files src); do cat "x/$f" "$f"; done', 'f=$(git ls-files src); cat < "$f"', 'git ls-files | xargs ls -l', 'git add $(git ls-files -m)', 'x=$(git ls-files); x=notes.md; y=$x; cat $y',
+      'x=$(git ls-files src); y=$x; echo "$y" | xargs cat', 'l=; for f in $(git ls-files src); do l="$l $f"; done; echo $l | xargs cat', 'rg --files nosuch | xargs cat']) {
       checkResult(runHook(command, options), 0);
     }
     for (const command of ['git ls-files src | gc', "git ls-files | ? { $_ -like '*.ts' } | % { gc $_ }", 'git ls-files | % { "- $_" }',
