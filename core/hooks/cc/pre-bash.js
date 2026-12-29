@@ -6376,13 +6376,17 @@ function guardUse(name, args, namedIndexes, dialect, tokens) {
 // value (the rest of the cluster or the next word), and its long ones written with a separate value.
 const TAR_VALUE_LETTERS = new Set(['f', 'C', 'T', 'X', 'b', 'H', 'K', 'N', 'g', 'L', 'V', 'F', 'I']);
 const TAR_LONG_VALUE_FLAGS = new Set(['--file', '--directory', '--files-from', '--exclude-from', '--exclude',
-  '--listed-incremental', '--transform', '--use-compress-program']);
+  '--listed-incremental', '--transform', '--xform', '--use-compress-program', '--strip-components', '--strip', '--owner', '--group',
+  '--uid', '--gid', '--uname', '--gname', '--owner-map', '--group-map', '--mode', '--mtime', '--newer', '--newer-mtime', '--after-date',
+  '--format', '--options', '--pax-option', '--blocking-factor', '--record-size', '--tape-length', '--label', '--level', '--sort', '--suffix',
+  '--starting-file', '--volno-file', '--index-file', '--quoting-style', '--warning', '--to-command', '--passphrase']);
 const TAR_MODES = { c: 'create', r: 'create', u: 'create', A: 'create', x: 'extract', t: 'list', d: 'list' };
 const TAR_LONG_MODES = { '--create': 'create', '--append': 'create', '--update': 'create', '--concatenate': 'create',
   '--catenate': 'create', '--extract': 'extract', '--get': 'extract', '--list': 'list', '--diff': 'list',
   '--compare': 'list' };
-// the tar flags whose value is only read: the lists of files to archive or leave out
-const TAR_READ_VALUE_FLAGS = new Set(['T', 'X', '--files-from', '--exclude-from', '--exclude']);
+// the tar flags whose value is only read: the lists of files to archive or leave out, and files that only give a date or names
+const TAR_READ_VALUE_FLAGS = new Set(['T', 'X', '--files-from', '--exclude-from', '--exclude', '--owner-map', '--group-map', '--mtime',
+  '--newer', '--newer-mtime', '--after-date']);
 
 function tarValueRole(flag) {
   if (flag === 'f' || flag === '--file') return 'archive';
@@ -6760,13 +6764,19 @@ function sedWritingScript(args) {
 // cd <config dir> && tar xzf b.tgz names no guard and still replaces it. Each reader gives the paths its program writes
 // that way, relative to that folder: '.' for files only the archive, the patch or the repo knows, a name when the command
 // shows it (curl -O takes it from the address), none when the command lists, tests or names its target or members: a
-// word it names is checked like any other word.
+// word it names is checked like any other word. A target glued to its flag (7z x -oX, unzip -dX) is no such word, so the
+// reader gives it.
 const ANY_FILE = ['.'];
 const hasFlag = (args, flags) => args.some(arg => flags.includes(arg.split('=')[0]));
 
+// The values glued to a flag, as the pattern's group.
+const gluedValues = (args, pattern) => args.map(arg => pattern.exec(arg)?.[1]).filter(Boolean);
+
 function tarExtracts(args) {
   const { mode, roles } = tarRoles(args);
-  if (mode !== 'extract' || hasFlag(args, ['--to-stdout', '--one-top-level'])) return [];
+  if (mode !== 'extract' || hasFlag(args, ['--to-stdout', '--to-command', '--one-top-level'])) return [];
+  const folders = gluedValues(args, /^-[^-fCTXbHKNgLVFI]*C(.+)$/);
+  if (folders.length > 0) return folders;
   const named = [...roles].some(([index, role]) => role === 'member' || role === 'directory'
     || (role === 'flag' && /^-?[A-Za-z]*O/.test(args[index])));
   return named ? [] : ANY_FILE;
@@ -6776,13 +6786,18 @@ function unzipExtracts(args) {
   // -x <members>: the words after it are left out
   const leftOut = args.indexOf('-x');
   const used = leftOut < 0 ? args : args.slice(0, leftOut);
-  const only = [...'dltvzpcZ'].some(letter => shortGroupHas(args, letter, letter === 'd' ? 'P' : 'dP'));
-  return only || positionals(used, new Set(['-P'])).length > 1 ? [] : ANY_FILE;
+  if ([...'ltvzpcZ'].some(letter => shortGroupHas(args, letter, 'dP'))) return [];
+  const folders = gluedValues(args, /^-[^-dP]*d(.+)$/);
+  if (folders.length > 0) return folders;
+  return shortGroupHas(args, 'd', 'P') || positionals(used, new Set(['-P'])).length > 1 ? [] : ANY_FILE;
 }
 
 function sevenZipExtracts(args) {
   const [action, ...names] = positionals(args, new Set());
-  return /^[xe]$/i.test(action || '') && names.length < 2 && !args.some(arg => /^-(?:o|so)/i.test(arg)) ? ANY_FILE : [];
+  if (!/^[xe]$/i.test(action || '') || args.some(arg => /^-so/i.test(arg))) return [];
+  const folders = gluedValues(args, /^-o(.+)$/i);
+  if (folders.length > 0) return folders;
+  return names.length < 2 ? ANY_FILE : [];
 }
 
 const PATCH_VALUE_FLAGS = new Set(['-p', '-i', '-r', '-B', '-D', '-F', '-V', '-Y', '-z', '-g', '--strip', '--input', '--fuzz']);
@@ -6814,10 +6829,10 @@ function gitWritesTree(args) {
   return makesBranch && positionals(rest, new Set()).length < 2 ? [] : ANY_FILE;
 }
 
-// The file names a download takes from its addresses (https://example.com/x.js?v=1 gives x.js). An address the hook cannot
-// read gives a name that is no guard, so only a guard folder refuses it.
+// The file names a download takes from its addresses (https://example.com/x.js?v=1 and "$BASE/x.js" give x.js). An address
+// with no name the hook can read ("$URL") gives one that is no guard, so only a guard folder refuses it.
 function addressNames(args) {
-  const addresses = args.filter(arg => /^(?:[a-z][a-z\d+.-]*:\/\/|[\w-]+(?:\.[\w-]+)+\/)/i.test(arg));
+  const addresses = args.filter(arg => /^(?:[a-z][a-z\d+.-]*:\/\/|[\w-]+(?:\.[\w-]+)+\/|\$.*\/)/is.test(arg));
   const names = addresses.map(address => address.replace(/^[a-z][a-z\d+.-]*:\/\//i, '').replace(/[?#].*$/s, '').split('/').slice(1).pop());
   return names.length === 0 ? ['download'] : names.map(name => name || 'index.html');
 }
@@ -6825,7 +6840,9 @@ function addressNames(args) {
 const CURL_VALUE_LETTERS = 'AbcCdDeEFhHKmoPQrtTuUwxXyYz';
 
 function curlDownloads(args) {
-  const namesFile = shortGroupHas(args, 'O', CURL_VALUE_LETTERS) || hasFlag(args, ['--remote-name', '--remote-name-all']);
+  // (-#LO, -4O: # and digits are flags too)
+  const flags = args.map(arg => (/^-[\w#:]+$/.test(arg) ? arg.replace(/[\d#:]/g, '') : arg));
+  const namesFile = shortGroupHas(flags, 'O', CURL_VALUE_LETTERS) || hasFlag(args, ['--remote-name', '--remote-name-all']);
   return namesFile && !hasFlag(args, ['--output-dir']) ? addressNames(args) : [];
 }
 
@@ -6860,7 +6877,7 @@ function checkFolderWrites(scope, context) {
   const changes = name === 'git' ? gitFolderChanges(args.slice(0, gitSubcommandIndex(args)), words.slice(0, start)) : [];
   for (const folder of runFolders(context, changes)) {
     const file = files.find(candidate => foreign.guardRootOfWord(candidate, [folder], options));
-    if (file) refuseGuard(file === '.' ? folder : `${folder}/${file}`, `${name} writes into the folder it runs in`);
+    if (file) refuseGuard(file === '.' ? folder : file, file === '.' ? `${name} writes into the folder it runs in` : `${name} writes it`);
   }
 }
 
@@ -8498,9 +8515,11 @@ function mayBeRefused(text, name, context, directories) {
 const namesConfigWithSecrets = (word, context) => Boolean(lib.client.configsWithSecrets)
   && secretDirectories(context).some(directory => lib.secrets.configFileOf(secretCandidateOf(word), directory) !== null);
 
+const READ_WITH_EVERY_TEXT = new Set(['git', 'curl', 'wget']);
+
 // Checks a command with the texts its variables may hold (context.candidates) put in. Only a text that could be refused
-// (mayBeRefused; every text for git, whose options can discard changes) costs a reading. In a reading every word takes
-// its text of the same number, so words with the same variable agree.
+// (mayBeRefused; every text for git, whose options can discard changes, and for a download, whose address names the file it
+// writes) costs a reading. In a reading every word takes its text of the same number, so words with the same variable agree.
 function checkCandidateReadings(expanded, context, line, at) {
   if (context.dialect === 'cmd') return;
   const command = withFedNames(withCandidateInput(withLastOutput(withStaticCall(expanded, context), context), context), line, at, context);
@@ -8523,7 +8542,7 @@ function checkCandidateReadings(expanded, context, line, at) {
   const directories = [...context.pathDirectories, ...context.candidateDirectories];
   const numbers = new Set(lists.flatMap(texts => texts.flatMap((text, number) => {
     stopWhenOutOfTime();
-    return name === 'git' || mayBeRefused(text, name, context, directories) ? [number] : [];
+    return READ_WITH_EVERY_TEXT.has(name) || mayBeRefused(text, name, context, directories) ? [number] : [];
   })));
   const textOf = (texts, number) => (number < texts.length ? texts[number] : texts[0]);
   const isPassedOn = (texts, text) => !mayBeRefused(ownPart(texts, text), name, context, directories);
