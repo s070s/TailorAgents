@@ -170,6 +170,14 @@ function Merge-ClientConfig {
     Install-EnvConfig
 }
 
+# Settings an earlier install wrote and the repo has since dropped (Clear-DroppedRepoValue). Permission rules have a
+# record of their own (Merge-PermissionRule), and the values sync.ps1 keeps out of the repo ($SecretMetaKey) stay.
+function Clear-DroppedOpenCodeValue($Live, [string]$Label, $Incoming, [string[]]$MapPaths, [string[]]$ListPaths, [string]$SecretMetaKey) {
+    $meta = Read-JsonFile (Join-Path $ClientTree 'opencode.meta.json')
+    $secretPaths = @(if ($meta) { $meta[$SecretMetaKey] })
+    Clear-DroppedRepoValue $Live $Label $Incoming @{ mapPaths = $MapPaths; listPaths = $ListPaths; warnPaths = @(); keptPaths = @('permissions') + $secretPaths }
+}
+
 # env.json is not copied with the tree (manifest mergedFiles): sync.ps1 may have put <CFG>, <HOME> tokens in its
 # values, so this is its only writer, with this PC's paths. It is merged: the PC's own keys and the secret values
 # sync.ps1 keeps out of the repo stay, the repo wins per key it sets; unchanged content is left alone (no backup).
@@ -180,6 +188,7 @@ function Install-EnvConfig {
     $targetPath = Join-Path $ConfigDir 'env.json'
     $live = Read-LiveJson $targetPath 'env.json'
     if (-not $live) { return }
+    Clear-DroppedOpenCodeValue $live.document 'env.json' $expanded @() @() 'secretEnvKeys'
     Save-MergedJson -Path $targetPath -Live $live -Merged (Merge-Dictionary $live.document $expanded) -Label 'env.json'
     Save-RepoRecord 'env.json' $expanded -LiveJson $live.json
 }
@@ -602,6 +611,7 @@ function Install-OpenCodeConfig {
     if (Test-Path -LiteralPath (Join-Path $ConfigDir 'opencode.jsonc')) {
         $ManualSteps.Add('opencode.jsonc exists next to opencode.json: OpenCode reads both formats, and its docs do not say which file wins on a key both set; this install writes only opencode.json, so move the keys of opencode.jsonc into it and delete opencode.jsonc')
     }
+    Clear-DroppedOpenCodeValue $live.document 'opencode.json' $incoming @('agents', 'experimental', 'mcp', 'mcp.servers') @('instructions') 'secretConfigKeys'
     $merged = Merge-OpenCodeConfig -Existing $live.document -Incoming $incoming -InstalledRules (Read-RuleRecord)
     Add-ShellSetting $merged
     Add-ModelSetting $merged

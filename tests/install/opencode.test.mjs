@@ -872,3 +872,29 @@ test('opencode merge: a 1.x start time-out, of a server and of "mcp", is kept as
   assert.deepEqual(merged.servers.far.timeout, all(60000));
   assert.deepEqual(merged.servers.set.timeout, object);
 });
+
+// A setting the repo dropped stayed on every PC and went back into the repo with that PC's next sync.
+test('install opencode takes out what an earlier install wrote and the repo has dropped, and keeps the PC\'s own and changed values', { skip: noPwsh }, () => {
+  const server = { type: 'local', command: ['x'], disabled: true };
+  const before = writeTree(path.join(scratchRoot, 'dropped-before'), {
+    'opencode.json': JSON.stringify({ dropped: 1, changed: 1, mine: 1, instructions: ['repo.md', 'gone.md'], mcp: { servers: { gone: server, kept: { ...server, timeout: { catalog: 1 } } } } }),
+    'env.json': JSON.stringify({ DROPPED: 'a', STAYS: 'b' }),
+  });
+  const after = writeTree(path.join(scratchRoot, 'dropped-after'), {
+    'opencode.json': JSON.stringify({ instructions: ['repo.md'], mcp: { servers: { kept: server } } }),
+    'env.json': JSON.stringify({ STAYS: 'b' }),
+  });
+  const layout = newHome(scratchRoot, 'dropped-values');
+  const configPath = path.join(layout.opencode, 'opencode.json');
+  writeJson(configPath, { mine: 1 });
+  const first = installOpenCode(layout, ['-TreeDir', before]);
+  assert.equal(first.status, 0, first.output);
+  writeJson(configPath, { ...readJson(configPath), changed: 2 });
+  const second = installOpenCode(layout, ['-TreeDir', after]);
+  assert.equal(second.status, 0, second.output);
+  const config = readJson(configPath);
+  assert.deepEqual([config.dropped, config.changed, config.mine], [undefined, 2, 1]);
+  assert.deepEqual(config.instructions, ['repo.md']);
+  assert.deepEqual(config.mcp.servers, { kept: server });
+  assert.deepEqual(readJson(path.join(layout.opencode, 'env.json')), { STAYS: 'b' });
+});
