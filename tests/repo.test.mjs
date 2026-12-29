@@ -355,3 +355,22 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.ok(texts.some(text => text.includes('set windows-shell := ["pwsh"')), 'no justfile rule');
   });
 });
+
+// A plain return ends a node test as passed: a test whose tool is missing says t.skip instead.
+test('no test body returns early, before its first assertion, without t.skip (R4-SWTESTS-08)', () => {
+  // the line itself, or a helper on the line before that was handed the test context
+  const skips = line => /skip|\(t[,)]/.test(line);
+  const silent = [];
+  for (const file of trackedFiles().filter(name => name.startsWith('tests/') && name.endsWith('.test.mjs'))) {
+    const lines = fs.readFileSync(path.join(REPO_DIR, file), 'utf8').split(/\r?\n/);
+    // indent of the body of the test being read; null outside one, and after its first assertion
+    let bodyIndent = null;
+    for (const [index, line] of lines.entries()) {
+      const opening = line.match(/^(\s*)(?:test|it)\(.*=> \{$/);
+      if (opening) bodyIndent = `${opening[1]}  `;
+      else if (/assert|checkResult/.test(line)) bodyIndent = null;
+      else if (bodyIndent !== null && line.startsWith(`${bodyIndent}if (`) && /\) return;/.test(line) && !skips(line) && !skips(lines[index - 1])) silent.push(`${file}:${index + 1}`);
+    }
+  }
+  assert.deepEqual(silent, []);
+});

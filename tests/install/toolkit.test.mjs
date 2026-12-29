@@ -816,9 +816,9 @@ test('toolkit: the by-hand items print on one line; -Verbose prints their reason
   assert.match(verbose, /VERBOSE: by hand: reference-item-7 - why why/);
 });
 
-test('toolkit: the delta pager is set only when delta is installed', { skip: noPwsh }, () => {
+test('toolkit: the delta pager is set only when delta is installed', { skip: noPwsh }, t => {
   const gitAvailable = spawnSync('git', ['--version'], { encoding: 'utf8' }).status === 0;
-  if (!gitAvailable) return;
+  if (!gitAvailable) return t.skip('git is not on this PC');
   for (const [present, expected] of [[false, ''], [true, 'delta']]) {
     const layout = newHome(scratchRoot, `delta-${present}`);
     const gitConfig = path.join(layout.home, 'gitconfig');

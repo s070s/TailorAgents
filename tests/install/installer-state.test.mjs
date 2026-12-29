@@ -238,10 +238,10 @@ test('with an inventory of its own per client, a server of another client\'s inv
   assert.ok(readJson(path.join(layout.copilot, 'settings.json')).disabledMcpServers.includes('github'));
 });
 
-test('Claude\'s hook commands run in Git Bash even when the config dir holds a dollar sign', { skip: noPwsh }, () => {
+test('Claude\'s hook commands run in Git Bash even when the config dir holds a dollar sign', { skip: noPwsh }, t => {
   const gitExecPath = (spawnSync('git', ['--exec-path'], { encoding: 'utf8' }).stdout || '').trim();
   const bash = gitExecPath ? path.resolve(gitExecPath, '..', '..', '..', 'bin', 'bash.exe') : '';
-  if (!bash || !fs.existsSync(bash)) return;
+  if (!bash || !fs.existsSync(bash)) return t.skip('Git Bash is not on this PC');
   const layout = newHome(scratchRoot, 'dollar$home');
   const result = installClaude(layout);
   assert.equal(result.status, 0, result.output);

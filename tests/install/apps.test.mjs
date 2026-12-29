@@ -151,24 +151,24 @@ test('a process list that cannot be read, or a command line that is withheld, is
   assert.match(output, /^others=0\r?$/m);
 });
 
-test('the drive summary comes from CIM and reads like the Storage module\'s', { skip: noPwsh }, () => {
+test('the drive summary comes from CIM and reads like the Storage module\'s', { skip: noPwsh }, t => {
   const { status, output } = runApps('drives', [
     'if (-not (Get-Command Get-PhysicalDisk -ErrorAction SilentlyContinue)) { "no storage module"; return }',
     '$old = (@(foreach ($disk in @(Get-PhysicalDisk)) { $kind = Get-DriveKind $disk; foreach ($partition in @(Get-Partition -DiskNumber $disk.DeviceId -ErrorAction SilentlyContinue | Where-Object DriveLetter)) { "$($partition.DriveLetter): $kind" } }) | Sort-Object) -join ", "',
     '$new = Get-DriveSummary', '"old=$old"', '"new=$new"',
   ]);
   assert.equal(status, 0, output);
-  if (output.includes('no storage module')) return;
+  if (output.includes('no storage module')) return t.skip('this PC has no storage module');
   const old = output.match(/^old=(.*)$/m)[1];
   assert.equal(output.match(/^new=(.*)$/m)[1], old);
   assert.match(old, /^[A-Z]: .+/);
 });
 
-test('Git Bash is found next to the git a shim leads to, without Program Files or a bash beside the shim', { skip: noPwsh }, () => {
+test('Git Bash is found next to the git a shim leads to, without Program Files or a bash beside the shim', { skip: noPwsh }, t => {
   const realGit = spawnSync('git', ['--exec-path'], { encoding: 'utf8' });
   const execPath = (realGit.stdout || '').trim();
   const realBash = execPath ? path.resolve(execPath, '..', '..', '..', 'bin', 'bash.exe') : '';
-  if (!realBash || !fs.existsSync(realBash)) return;
+  if (!realBash || !fs.existsSync(realBash)) return t.skip('Git Bash is not on this PC');
   const layout = newHome(scratchRoot, 'git-shim');
   const shimFolder = path.join(layout.home, 'scoop', 'shims');
   fs.mkdirSync(shimFolder, { recursive: true });

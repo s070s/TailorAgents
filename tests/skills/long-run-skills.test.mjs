@@ -352,10 +352,10 @@ describeEachClient(ALL_CLIENTS, target => {
   });
 
   // A canned netstat -ano text: a server on ::1 only (an IPv6 socket), a translated "LISTENING" word, and a connected socket that must not count.
-  test('leftovers.mjs names the owner of a port listening on ::1 only, whatever language the state word is in', async () => {
+  test('leftovers.mjs names the owner of a port listening on ::1 only, whatever language the state word is in', async t => {
     const server = net.createServer();
     const listening = await new Promise(resolve => { server.once('error', () => resolve(false)); server.listen(0, '::1', () => resolve(true)); });
-    if (!listening) return; // this PC has no IPv6 loopback
+    if (!listening) return t.skip('this PC has no IPv6 loopback');
     try {
       const port = server.address().port;
       const netstatFile = writeFile('netstat-canned.txt', [
