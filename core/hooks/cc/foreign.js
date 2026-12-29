@@ -740,20 +740,46 @@ function withPlainExpansions(text) {
   return result + text.slice(cursor);
 }
 
+// The working directory at the start of a word: $PWD, ${PWD}, PowerShell's $PWD.Path and $($PWD.Path).
+const CURRENT_FOLDER = /^(?:\$\(\$pwd(?:\.path)?\)|\$(?:\{pwd\}|pwd)(?:\.path)?)(?=[\\/]|$)/i;
+
 // A word as the absolute or relative path a shell would make of it (forward slashes), or null when it holds a
-// variable that is not set here.
+// variable that is not set here. $PWD gives a relative path: the environment's value is the folder the hook started in,
+// not the one a cd before the command went to.
 function expandWord(word) {
-  let unknown = false;
-  let text = withPlainExpansions(word).replace(VARIABLE_REFERENCE, (match, ...groups) => {
-    const value = variableValue(groups.slice(0, 5).find(Boolean));
-    if (value === undefined) {
-      unknown = true;
-      return match;
-    }
-    return value;
-  });
-  if (unknown) return null;
-  text = text.replace(/\\/g, '/');
+  const { text, unknownAt } = withVariableValues(word);
+  return unknownAt < 0 ? shellPath(text) : null;
+}
+
+// The same of a word with a variable that is not set here, up to the name that holds the first one (../.x/$f/y gives
+// ../.x/$f): the folders before it already tell whose the path is. null when no folder stands before it.
+function expandKnownFolders(word) {
+  const { text, unknownAt } = withVariableValues(word);
+  const folders = text.slice(0, unknownAt).replace(/\\/g, '/');
+  if (!folders.includes('/')) return null;
+  return shellPath(folders + text.slice(unknownAt).replace(/[\\/][\s\S]*$/, ''));
+}
+
+// The word with the values of its variables, and where the first one stands that is not set here (it stays as written); -1
+// when every one is known.
+function withVariableValues(word) {
+  const source = withPlainExpansions(word.replace(CURRENT_FOLDER, '.'));
+  let text = '';
+  let cursor = 0;
+  let unknownAt = -1;
+  for (const reference of source.matchAll(VARIABLE_REFERENCE)) {
+    const value = variableValue(reference.slice(1, 6).find(Boolean));
+    text += source.slice(cursor, reference.index);
+    if (value === undefined && unknownAt < 0) unknownAt = text.length;
+    text += value === undefined ? reference[0] : value;
+    cursor = reference.index + reference[0].length;
+  }
+  return { text: text + source.slice(cursor), unknownAt };
+}
+
+// ~, ~user, /tmp and /c/ in a path as the folders they stand for, with forward slashes.
+function shellPath(expanded) {
+  let text = expanded.replace(/\\/g, '/');
   const home = os.homedir().replace(/\\/g, '/');
   const user = path.basename(os.homedir()).toLowerCase();
   text = text.replace(/^~([^/]*)(?=\/|$)/, (match, name) => (name === '' || name.toLowerCase() === user ? home : match));
@@ -761,10 +787,14 @@ function expandWord(word) {
   return text.replace(/^\/([a-z])(?=\/|$)/i, '$1:');
 }
 
-// The value part of an option word (--file=x, if=x); null for a plain flag.
+// A path glued to a short option: -oC:/x, -C$HOME/x, -o.x
+const SHORT_OPTION_PATH = /^-[A-Za-z]((?=\.|[^\\/]*[\\/]).+)$/s;
+
+// The value part of an option word (--file=x, if=x, -oC:/x); null for a plain flag.
 function optionValue(word) {
   const equals = word.indexOf('=');
-  return equals > 0 ? word.slice(equals + 1) : null;
+  if (equals > 0) return word.slice(equals + 1);
+  return SHORT_OPTION_PATH.exec(word)?.[1] ?? null;
 }
 
 // True when a working directory itself lies in a root of the set (the session was started there).
@@ -807,7 +837,7 @@ function rootOfValue(value, directories, options, set) {
   // a working directory inside a root (resolveInside) makes any plain name a path inside it
   const shortcut = !set.resolveInside || !directories.some(directory => insideRoot(directory, set));
   if (shortcut && PLAIN_NAME.test(value) && !rootNames(set).has(value.toLowerCase().replace(/[. ]+$/, ''))) return null;
-  const expanded = expandWord(value);
+  const expanded = expandWord(value) ?? expandKnownFolders(value);
   if (expanded === null || expanded === '') return null;
   const lowered = withoutTrailingDotsOrSpaces(comparable(expanded));
   let candidates;

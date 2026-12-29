@@ -11768,6 +11768,7 @@ function analyzeCommand(command, runsAsScript, context, depth, dotSources = 0) {
     longest = Math.max(longest, context.sleepSeconds);
   }
   context.sleepSeconds = longest;
+  if (powershell) checkGroupWriteTargets(written, context);
 }
 
 // $SUDO git reset --hard, ${DRY_RUN:-} git push, env $(cat vars) git push: an unquoted variable or $( ) where a command name
@@ -12217,13 +12218,15 @@ function pathOfGroup(group, context) {
 
 // Set-Content (Join-Path src a.txt) x and 'x' > (Join-Path src a.txt) write the file their ( ) names; a group whose path
 // cannot be read is refused as an unknown variable is. A ( ) that is the -Value is no target.
-function checkGroupWriteTargets(command, start, context) {
-  if (context.dialect !== 'powershell' || !command.next || command.next.previous !== command) return;
+function checkGroupWriteTargets(command, context) {
+  if (!command.next || command.next.previous !== command) return;
   const checkGroup = group => {
-    const written = `(${group.words.map(token => token.value).join(' ')})`;
-    checkWriteTarget(pathOfGroup(group, context) ?? written, context.cwd, context.dialect);
+    const target = pathOfGroup(group, context) ?? `(${group.words.map(token => token.value).join(' ')} ...)`;
+    if (foreign.guardRootIn(target)) refuseGuard(target, 'the command before the ( ) writes it');
+    checkWriteTarget(target, context.cwd, context.dialect);
   };
   if (command.redirectsToGroup) checkGroup(command.next);
+  const start = commandStart(command.words.map(token => token.value), null, context.dialect);
   const name = commandName(command.words[start]?.value || '');
   const writer = POWERSHELL_WRITE_ALIASES.get(name) || name;
   if (!WRITE_COMMANDS.has(writer)) return;
@@ -12255,7 +12258,6 @@ function analyzeCommandWords(command, runsAsScript, context, depth, dotSources) 
   checkInstalledGuards(scope, command, context);
   checkSwitchSettingsWrites(scope, command, context);
   checkFoldersHoldingRoots(scope, context);
-  checkGroupWriteTargets(command, start, context);
   // < .env feeds the secret to any command; so does xargs -a .env
   [...inputFilesOf(command, context), ...filesReadByWrappers(words.slice(0, start))].forEach(file => refuseSecretWord(file, context));
   // [Diagnostics.Process]::Start('git', 'push') and [scriptblock]::Create('git push') run their text as commands
