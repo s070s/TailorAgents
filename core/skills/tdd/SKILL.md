@@ -1,11 +1,11 @@
 ---
 name: tdd
-description: "Use for TDD or test-first work."
+description: "Use for TDD (tests=tdd)."
 ---
 
 # Test-driven development
 
-Tests come before the functionality and define what it must do. The workflow level `tests=tdd` loads this skill; you can ask for it under any other level (the default stays `tests=after`).
+Tests come before the functionality and define what it must do. The workflow level `tests=tdd` loads this skill; you can ask for it under any other level (the default stays `tests=after`). `tests=first` is not this skill: there all tests of the change are written first, then the code, with no cycle per behaviour (tests rule).
 
 ## Before the first test
 1. Define the expected behaviour as a list of behaviours, taken from the task's requirements and acceptance criteria: the normal case, errors and edge cases included. A requirement that is missing or ambiguous is asked, not guessed (as the workflow `clarify` level allows).
