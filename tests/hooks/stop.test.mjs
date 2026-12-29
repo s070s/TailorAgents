@@ -280,6 +280,37 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.match(result.stderr, /uncommitted changes/);
   });
 
+  // R5-HOOK-02: a notice that arrives in the middle of a turn is stored as an attachment
+  const attachedNotice = (id, isBlocks) => {
+    const text = `<task-notification>\n<task-id>${id}</task-id>\n<status>completed</status>\n</task-notification>`;
+    return { type: 'attachment', attachment: { type: 'queued_command', prompt: isBlocks ? [{ type: 'text', text }] : text } };
+  };
+
+  test('a completion notice stored as an attachment ends its task: SubagentStop -> 0, Stop with uncommitted changes -> 2', { skip: backgroundSkip }, () => {
+    const repo = dirtyRepo('bg-attached');
+    for (const isBlocks of [false, true]) {
+      const name = `bg-attached-${isBlocks}`;
+      const transcript = writeEntries(name, [userText, shellLaunch('bq21'), attachedNotice('bq21', isBlocks), assistantText('Done.')]);
+      const subagent = runStop({ hook_event_name: 'SubagentStop', cwd: repo, session_id: name, agent_id: 'a21', agent_transcript_path: transcript });
+      assert.equal(subagent.status, 0, subagent.stderr);
+      const main = runStop({ cwd: repo, session_id: name, transcript_path: transcript });
+      assert.equal(main.status, 2, main.stderr);
+      assert.match(main.stderr, /uncommitted changes/);
+    }
+  });
+
+  test('an attachment ends no other task, starts none, and one of another type or without a text counts for nothing', { skip: backgroundSkip }, () => {
+    const repo = dirtyRepo('bg-attached-other');
+    const otherType = attachedNotice('bq22', false);
+    otherType.attachment.type = 'file';
+    const launchText = { type: 'attachment', attachment: { type: 'queued_command', prompt: 'Command running in background with ID: fake4' } };
+    const noText = [{ type: 'attachment' }, { type: 'attachment', attachment: { type: 'queued_command' } }, { type: 'attachment', attachment: { type: 'queued_command', prompt: [null] } }];
+    const transcript = writeEntries('bg-attached-other', [userText, shellLaunch('bq22'), attachedNotice('bq23', false), otherType, launchText, ...noText, waitText]);
+    const result = runStop({ hook_event_name: 'SubagentStop', cwd: repo, session_id: 'bg-attached-other', agent_id: 'a22', agent_transcript_path: transcript });
+    assert.equal(result.status, 2, result.stderr);
+    assert.match(result.stderr, /background tasks still running: bq22\. Use: /);
+  });
+
   test('a launch notice that a file read or a search quotes is not a background task -> 2', { skip: backgroundSkip }, () => {
     const repo = dirtyRepo('bg-read');
     const quoted = { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'r1',

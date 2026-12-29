@@ -99,7 +99,8 @@ For each finished helper, in the plan's merge order (none given: producers befor
    understand where both sides clearly add. More than that, or a branch that fell behind main: `git merge --abort`
    and ask the helper ({{agents:parallel-helpers-4}}a fresh helper in the same worktree) to run `git merge main` **in its own
    branch**, resolve keeping both sides and rerun its checks; then merge again `--no-ff`. Never rebase a helper's
-   branch or merge it into main with conflicts resolved blind.
+   branch or merge it into main with conflicts resolved blind. Only `.agents/project/TASKS.md` and `tasks/index.json`
+   left in conflict: `node "{{agents:config-dir-home}}/scripts/tasks.mjs" build` in that worktree, then add both.
 4. **Push only through gated-ship**, after the full check chain + e2e pass on the merged commit. "Merge and push when
    done" (or the profile's standing go for this repo and branch) is the go to push without asking again — it is not
    a waiver of the gate. With neither, ask once.

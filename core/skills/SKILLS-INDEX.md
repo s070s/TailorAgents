@@ -1,6 +1,6 @@
 # Engineering skills index
 
-User-level engineering skills, project-agnostic (the table below lists them; other skill folders here are not part of this index). Each has `SKILL.md` (generic), `evals/evals.json`, and scripts/references where useful; three have an invented example adapter, `adapters/example-web-app.md`. Project facts are discovered from the file in the skill's `adapters` folder whose name or first lines match the project, then the repo's {{agents:project-profile}}, then at run time. Keep the facts of a private project in its project profile, not in this folder. Test commands and the verdict rule live once, with the facts for `gate-and-ci-verdict`; other skills point there.
+User-level engineering skills, project-agnostic (the table below lists them; other skill folders here are not part of this index). Each has `SKILL.md` (generic), `evals/evals.json` (in the repo only, not installed), and scripts/references where useful; three have an invented example adapter, `adapters/example-web-app.md`. Project facts are discovered from the file in the skill's `adapters` folder whose name or first lines match the project, then the repo's {{agents:project-profile}}, then at run time. Keep the facts of a private project in its project profile, not in this folder. Test commands and the verdict rule live once, with the facts for `gate-and-ci-verdict`; other skills point there.
 
 | Skill | Triggers on | Prevents | Adapter needs |
 |---|---|---|---|

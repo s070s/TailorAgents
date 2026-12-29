@@ -884,6 +884,44 @@ fs.lstatSync = (file, ...rest) => { if (String(file).endsWith('placeholder')) th
     assert.equal(git(repo, 'log', '-1', '--format=%s'), 'Land the café item');
   });
 
+  // R5-HOOK-01: a plain git diff is display output, which the user's settings and attributes change
+  test('merge_item.sh keeps a local edit whatever the diff settings of the user say', { skip: noBash() }, () => {
+    const repo = makeRepo('merge-local-settings');
+    commitFile(repo, '.gitattributes', '*.txt diff=shout\n');
+    commitFile(repo, 'local.txt', 'one\n');
+    git(repo, 'switch', '-q', '-c', 'feat/settings');
+    commitFile(repo, 'local.txt', 'one\ntwo\n');
+    git(repo, 'switch', '-q', 'main');
+    for (const [name, value] of [['diff.external', 'echo'], ['diff.shout.textconv', 'echo shouted'], ['color.ui', 'always'], ['diff.noprefix', 'true']]) {
+      git(repo, 'config', name, value);
+    }
+    fs.writeFileSync(path.join(repo, 'local.txt'), 'local\none\n');
+    const result = runMergeItem(repo, 'feat/settings', { LOCAL_FILES: 'local.txt' });
+    assert.equal(result.code, 0, result.output);
+    assert.equal(fs.readFileSync(path.join(repo, 'local.txt'), 'utf8').replace(/\r\n/g, '\n'), 'local\none\ntwo\n');
+  });
+
+  test('merge_item.sh names a copy that holds the local edit when it cannot re-apply it, also after another run', { skip: noBash() }, () => {
+    const repo = makeRepo('merge-local-binary');
+    const contents = version => Buffer.from([0, 1, 2, 0, 255, version]);
+    commitFile(repo, 'settings.bin', contents(1));
+    const copies = [];
+    for (const [branch, version, local] of [['feat/binary-1', 2, 101], ['feat/binary-2', 3, 102]]) {
+      git(repo, 'switch', '-q', '-c', branch);
+      commitFile(repo, 'settings.bin', contents(version));
+      git(repo, 'switch', '-q', 'main');
+      fs.writeFileSync(path.join(repo, 'settings.bin'), contents(local));
+      const result = runMergeItem(repo, branch, { LOCAL_FILES: 'settings.bin' });
+      assert.equal(result.code, 13, result.output);
+      assert.deepEqual(fs.readFileSync(path.join(repo, 'settings.bin')), contents(version), 'the committed version');
+      const copy = /LOCAL_HUNK_REAPPLY_FAILED settings\.bin: .* your version of the file is (.+)$/m.exec(result.output);
+      assert.ok(copy, result.output);
+      // Git Bash prints its own spelling of the temp folder
+      copies.push([path.join(testDir, path.posix.basename(copy[1].trim())), local]);
+    }
+    for (const [copy, local] of copies) assert.deepEqual(fs.readFileSync(copy), contents(local), copy);
+  });
+
   test('par_run.sh with no keys exits 2 and runs nothing', { skip: noBash() }, () => {
     const worktree = path.join(testDir, 'par-no-keys');
     fs.mkdirSync(worktree, { recursive: true });

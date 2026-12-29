@@ -33,7 +33,7 @@ whether you may push after green checks; known flaky CI errors (or none). Write 
    for this job ("merge and push" is that go; it never skips the gate); else ask once ("All checks pass on <sha>.
    Push to <branch>?").
    **Push review** (the `workflow:` line's `review_push`, default `agent`; `review=off`: none; `review_push=off`: none unless `review_at=push`):
-   before `land.mjs` or any push, run `node {{agents:config-dir-home}}/scripts/workflow.mjs review-kind --range <upstream>..HEAD --config-dir "{{agents:config-dir-home}}"`
+   before `land.mjs` or any push, run `node "{{agents:config-dir-home}}/scripts/workflow.mjs" review-kind --range <upstream>..HEAD --config-dir "{{agents:config-dir-home}}"`
    (no upstream: `--range <remote default branch>..HEAD`, e.g. `origin/HEAD..HEAD`; `--range HEAD` only for a repo the remote does not have yet); it lists the commits that had only a self-review. One `reviewer` pass over that range
    (never a lighter review), every finding fixed and committed, then the gate; nothing listed: no review.
    With `review_at=push` this is the only review, whatever `review_push` says: it covers the whole range, and

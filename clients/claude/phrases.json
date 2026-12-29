@@ -263,13 +263,13 @@
     "4. No artifact tool: open the file in my default browser instead (`pwsh -NoProfile -Command \"Start-Process '<file>'\"`)."
   ],
   "tailor-cv-docx-read": [
-    "- `.docx`: load the `anthropic-skills:docx` skill and read text, section headings, styles and page count (make a",
+    "- `.docx`: load the `anthropic-skills:docx` skill (not listed: read the zip as step 7 says) and read text, section headings, styles and page count (make a",
     "  PDF of it with `convert.ps1` into the scratch folder to count pages and see the look)."
   ],
   "tailor-cv-docx-edit": [
     "- `.docx` master: copy it to the new name and edit it in place with the `anthropic-skills:docx` skill, so fonts,",
     "  styles, spacing and layout stay: change the text of runs, delete whole paragraphs to trim, copy an existing",
-    "  paragraph of the same kind to add one. Never restyle. When the docx skill's own tools fail to load (missing npm or",
+    "  paragraph of the same kind to add one. Never restyle. When the docx skill is not listed or its tools fail to load (missing npm or",
     "  Python packages), do not install anything: unzip the `.docx` with Python's built-in `zipfile`, edit the text in",
     "  `word/document.xml` (a word can be split over several `<w:t>` runs: join them in the first run, empty the others),",
     "  zip it back with the same file order; `convert.ps1` opening it in Word is the check that it is still valid."
@@ -280,7 +280,7 @@
     "  the same way as a `.docx` master."
   ],
   "tailor-cv-job-notes": [
-    "built with the docx skill, converted",
+    "built with the docx skill (without it: from a copy of the CV's `.docx`, step 7), converted",
     "with `convert.ps1`"
   ]
 }

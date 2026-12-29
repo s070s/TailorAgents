@@ -1305,6 +1305,11 @@ describeEachClient(ALL_CLIENTS, target => {
       // heavy.mjs in a client's scripts folder, quoted and relative
       processInfo(818, MISSING_PARENT, 'node.exe', age, { ...node, c: 'node "C:\\Users\\Test User\\.cfg\\scripts\\heavy.mjs" -- npm test' }),
       processInfo(819, MISSING_PARENT, 'node.exe', age, { ...node, c: 'node scripts/heavy.mjs -- npm test' }),
+      // R5-HOOK-06: a project's own scripts/heavy.mjs, and a relative one without the -- this set-up's needs
+      processInfo(820, MISSING_PARENT, 'node.exe', age, { ...node, c: 'node D:/work/app/scripts/heavy.mjs --port 3000' }),
+      processInfo(821, MISSING_PARENT, 'node.exe', age, { ...node, c: 'node "D:\\my work\\app\\scripts\\heavy.mjs" -- --port 3000' }),
+      processInfo(822, MISSING_PARENT, 'node.exe', age, { ...node, c: 'node scripts/heavy.mjs --port 3000' }),
+      processInfo(823, 820, 'node.exe', age - 1000, { ...node, c: 'node worker.js' }),
     ], [
       [44, 814, MSYS_INIT, DEAD_LEADER, '0000000000000001'],
       [45, 815, MSYS_INIT, DEAD_LEADER, '0000000000000001'],
@@ -1315,6 +1320,22 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.deepEqual(stoppedIds(result.stdout), [816, 818, 819]);
     const queued = JSON.parse(fs.readFileSync(clientTempFile('busy-orphans.json'), 'utf8'));
     assert.deepEqual(queued.map(entry => Number(entry.split(' ')[0])), [815]);
+  });
+
+  // R5-HOOK-06: config dirs whose own name does not show what they are
+  test('sweep: an orphaned heavy.mjs in this client\'s moved config dir, or in another installed client\'s, is stopped', () => {
+    resetReports();
+    const age = 5 * MINUTE_MS;
+    const node = { p: 'C:/Program Files/nodejs/node.exe' };
+    const [ownDir, otherDir, projectDir] = ['own-config', 'other-config', 'project'].map(name => `C:/moved/${name}`);
+    const clientsFile = path.join(testDir, 'clients.json');
+    fs.writeFileSync(clientsFile, JSON.stringify({ clients: { [ALL_CLIENTS.find(id => id !== target.id)]: { configDir: otherDir } } }));
+    writeState([ownDir, otherDir, projectDir].map((folder, index) => processInfo(830 + index, MISSING_PARENT, 'node.exe', age,
+      { ...node, c: `node ${folder}/scripts/heavy.mjs --cache -- npm test` })));
+    const environment = { ...testEnvironment(), [target.configDirEnv]: ownDir, AGENT_CLIENTS_FILE: clientsFile };
+    const result = spawnSync(process.execPath, [SWEEP, '--orphans'], { input: '{}', env: environment, encoding: 'utf8', timeout: RUN_TIMEOUT_MS });
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(stoppedIds(result.stdout), [830, 831]);
   });
 
   // A bash -c shell that replaced itself with its last command stays as a stub while the program's own Windows parent is

@@ -132,9 +132,10 @@ const GIT_SHELL_SCRIPT = /\s-c\s/i;
 // with their children first. An endless loop alone is no burner: it may sleep between its rounds (a poller), so it
 // must keep a core busy, and one started with nohup is the caller's on purpose.
 const BURNER_PATTERN = /\s(?:-e|--eval|-p|--print)\s[\s\S]*?(?:for\s*\(\s*;\s*;\s*\)|while\s*\(\s*(?:true|1)\s*\))/i;
-// any heavy.mjs (the skill asks before it stops a session's job that holds one), and the copy in a client's scripts folder
+// any heavy.mjs (the skill asks before it stops a session's job that holds one), and one started as <folder>/scripts/heavy.mjs: the
+// folder (quoted or not; empty or relative for a relative path) and whether the -- before heavy.mjs's command follows
 const HEAVY_RUN_PATTERN = /^(?:"[^"]*"|\S+)\s+(?:-\S+\s+)*(?:"[^"]*[\\/]heavy\.mjs"|\S*[\\/]heavy\.mjs)(?:\s|$)/i;
-const CLIENT_HEAVY_PATTERN = /^(?:"[^"]*"|\S+)\s+(?:-\S+\s+)*(?:"(?:[^"]*[\\/])?scripts[\\/]heavy\.mjs"|(?:\S*[\\/])?scripts[\\/]heavy\.mjs)(?:\s|$)/i;
+const SCRIPTS_HEAVY_PATTERN = /^(?:"[^"]*"|\S+)\s+(?:-\S+\s+)*(?:"((?:[^"]*[\\/])?)scripts[\\/]heavy\.mjs"|((?:\S*[\\/])?)scripts[\\/]heavy\.mjs)(?=\s|$)((?:\s+--[a-z]+)*\s+--(?=\s|$))?/i;
 const TEST_FOLDER_PREFIX = 'test-';
 
 // pwsh and Windows PowerShell write in the console's code page (437 here) unless told otherwise: a non-ASCII user
@@ -537,10 +538,28 @@ function isCpuBurner(processInfo, msysTable) {
   return !(msysEntry && msysEntry.ignoresHangup);
 }
 
+// Whether the folder is a client's config dir: this client's, another installed client's, or a dot-folder, as every
+// client's config dir is by default (here below another home folder).
+function isClientConfigDir(folder) {
+  const configDir = path.resolve(folder);
+  return path.basename(configDir).startsWith('.') || comparablePath(configDir) === comparablePath(path.resolve(lib.configDir()))
+    || lib.foreign.foreignRootOfPath(configDir) !== null;
+}
+
+// A run of a client's own heavy.mjs. A project can have a scripts/heavy.mjs too: an absolute path must lead to a config
+// dir, and a relative one, whose folder nobody knows, needs the -- without which this heavy.mjs runs nothing.
+function isClientHeavyRun(commandLine) {
+  const match = SCRIPTS_HEAVY_PATTERN.exec(commandLine);
+  if (!match) return false;
+  const [, quotedFolder, plainFolder, commandMark] = match;
+  const folder = quotedFolder ?? plainFolder;
+  return path.isAbsolute(folder) ? isClientConfigDir(folder) : commandMark !== undefined;
+}
+
 function isOwnToolProcess(processInfo, scope, msysTable) {
   if (String(processInfo.n || '').toLowerCase() !== 'node.exe') return false;
   const commandLine = String(processInfo.c || '');
-  if (CLIENT_HEAVY_PATTERN.test(commandLine) || isCpuBurner(processInfo, msysTable)) return true;
+  if (isClientHeavyRun(commandLine) || isCpuBurner(processInfo, msysTable)) return true;
   const comparableLine = lib.normalizeSlashes(commandLine).toLowerCase();
   return scope.ownTemps.some(ownTemp => comparableLine.includes(`${ownTemp}${TEST_FOLDER_PREFIX}`));
 }

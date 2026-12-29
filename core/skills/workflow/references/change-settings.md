@@ -74,7 +74,7 @@ Every list of a key's values (this table, `values`, the menus) puts them most de
 | ci | github-actions | keep the project's workflows working; after a push, watch CI once |
 | | off | never add, edit or wait for CI; every check runs locally |
 | flow | per-task | implement, the task's related tests (`test_each_task`), review, fix, commit for each task; the end run (`test_end`) after the last |
-| | batch | implement all tasks, each task's related tests, the end run, one review of the whole diff (tasks already committed: `--base` as under `review_at=end`), fix, commit |
+| | batch | implement all tasks, each task's related tests, one review of the whole diff (tasks already committed: `--base` as under `review_at=end`), fix, commit, then the end run (`test_end`) |
 | guard_failure | refuse | the default: a call that a guard cannot check is refused; with Node broken, no command, edit or read runs until it is repaired from a plain terminal |
 | | go-on | the call goes on without the check: a delete or push can run without a question |
 | secret_use | refuse | a command that names a secret file is refused, also when a program only uses the file |
