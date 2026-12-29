@@ -6942,8 +6942,8 @@ function checkFolderWrites(scope, context) {
 const CODE_QUOTES = /['"`\n]/;
 const CODE_PATH_TEXT = /^(?![/~$%]|[a-z]:)[^\s(),;=<>|&:]+$/i;
 const CODE_PATH_MARK = /\/|\.\w+$/;
-const CODE_FILE_CALL = /\b(?:open|rm|rmdir|unlink|cp|copyFile|truncate|chmod|mkdir|writeFile|appendFile|remove|removedirs|rmtree|Path|join|resolve|readdir|listdir|rm_rf|rm_r|rename|symlink|link|move|copy2?|copyfile|copytree|cp_r|mv|extractall)(?:Sync)?\s*\(\s*r?(['"`])([\w.-]+)\1/g;
-const CODE_DESTINATION_CALL = /\b(?:cp|copyFile|rename|os\.replace|symlink|link|move|copy2?|copyfile|copytree|cp_r|mv)(?:Sync)?\s*\((?:[^,()]|\([^()]*\))+,\s*(?:\w+\s*=\s*)?r?(['"`])([\w.-]+)\1/g;
+const CODE_FILE_CALL = /\b(?:open|rm|rmdir|unlink|cp|copyFile|truncate|chmod|mkdir|writeFile|appendFile|remove|removedirs|rmtree|Path|join|resolve|readdir|listdir|rm_rf|rm_r|rename|symlink|link|move|copy2?|copyfile|copytree|cp_r|mv|extractall)(?:Sync)?\s*\(\s*(?:\w+\s*=\s*)?r?(['"`])([\w.-]+)\1/g;
+const CODE_DESTINATION_CALL = /\b(?:cp|copyFile|rename|os\.replace|symlink|link|move|copy2?|copyfile|copytree|cp_r|mv|extract|unpack_archive)(?:Sync)?\s*\((?:[^,()]|\([^()]*\))+,\s*(?:\w+\s*=\s*)?r?(['"`])([\w.-]+)\1/g;
 const CODE_JOIN_CALL = /\b(?:join|resolve)\s*\(\s*(['"`])[\w.-]+\1\s*,\s*(['"`])([\w.-]+)\2/g;
 // A text with one of these may be a glob, a regular expression or a template: 'hooks/*.js', '.*/', `hooks/${name}`
 const CODE_PATTERN = /[*?[\]{}+^$]/;
