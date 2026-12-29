@@ -61,7 +61,6 @@ A cell is `present` (the client's render holds the item), `equivalent: <what the
 | `file:scripts/workflow.mjs` | present | present | present | present |
 | `guard:agentWaitLoopForms` | present | present | present | present |
 | `guard:attributionPatterns` | present | present | present | present |
-| `guard:backgroundTasks` | present | present | present | present |
 | `guard:compactNote` | present | present | present | present |
 | `guard:configDirDefault` | present | present | present | present |
 | `guard:configDirEnv` | present | present | present | present |
@@ -230,6 +229,7 @@ The other clients run a skill by name, so a command that loads a skill is that s
 
 | Item | Claude Code | OpenCode | Codex | Copilot |
 |---|---|---|---|---|
+| `guard:backgroundTasks` | present | gap: no launch or notice text of a background task in the transcript the stop check gets, so it keeps the plain checks | gap: same reason; no probe recorded such a pattern of Codex's transcript (the list in its `client.json` is empty) | gap: same reason as Codex, for Copilot's async shells |
 | `guard:clientProcessNames` | present | gap: OpenCode's shell processes are not recorded; CLIENT-FACTS records Claude Code's only (row "Shell tool's process (2.1.353)") | gap: the command line of Codex's tool shell is not captured (CLIENT-FACTS Codex "Shell on Windows") | gap: Copilot's shell processes are not recorded |
 | `guard:grepListsNames` | present | gap: not needed: no output mode of its `grep` is recorded (OPENCODE-FACTS §5), so every search counts as printing lines | gap: not needed: its `grep_files` has no output mode (CLIENT-FACTS Codex "File tools") | gap: the default of its Grep's `output_mode` is not recorded, so a search without one counts as printing lines |
 | `guard:guardSwitchCommands` | present | gap: no command or start option of OpenCode that switches its plugins off is recorded | present | present |

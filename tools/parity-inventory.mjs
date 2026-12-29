@@ -44,8 +44,12 @@ const jsonOf = (rendered, relativePath) => {
   const text = textOf(rendered, relativePath);
   return text === undefined ? null : JSON.parse(text);
 };
-const isFilled = value => value !== null && value !== undefined && value !== ''
-  && !(Array.isArray(value) && value.length === 0) && !(typeof value === 'object' && Object.keys(value).length === 0);
+// a list or object is filled when something in it is: { launched: [], finished: [] } holds no guard data
+function isFilled(value) {
+  if (value === null || value === undefined || value === '') return false;
+  if (typeof value !== 'object') return true;
+  return Object.values(value).some(isFilled);
+}
 
 // The item a rendered path stands for, or null when a config file's contents stand for its items instead.
 function pathItem(relativePath) {
