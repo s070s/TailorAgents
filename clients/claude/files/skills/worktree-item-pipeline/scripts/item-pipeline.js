@@ -12,7 +12,7 @@ export const meta = {
 // TEMPLATE from the worktree-item-pipeline skill. Copy to <repo>/.claude/workflows/<project>-pipeline.js
 // (the Workflow tool refuses a scriptPath outside the working directory) and fill ADAPTER from
 // worktree-item-pipeline/adapters/<project>.md and gate-and-ci-verdict/adapters/<project>.md.
-// Launch: Workflow({scriptPath, args:[{id, title, notes, agent?, pre?:{worktree_path,branch,tests}, resume?:{impl,review}}]})
+// Launch: Workflow({scriptPath, args:[{id, title, notes, agent?, pre?:{worktree_path,branch,tests}, resume?:{impl,review?}}]})
 const ADAPTER = {
   PROJECT: '<name, language, framework>',
   MAIN: '<absolute main checkout path, forward slashes>',
@@ -25,19 +25,23 @@ const ADAPTER = {
   MODES: 'plain only',                      // or: 'plain AND <strict/debug flag>'
   TESTS_NEW: 'git diff --name-only --diff-filter=A main...HEAD -- <test dirs>',
   TESTS_TOUCHED: 'tests under <test dirs> that mention a basename or module/class name from: git diff --name-only main...HEAD -- <src dirs>',
-  PAR: 'MAIN=<main> node {{agents:config-dir}}/scripts/heavy.mjs -- bash <SKILL_SCRIPTS>/par_run.sh <worktree> 3 /tmp/<item>_results.txt "<TEST_ONE with {}>" <tests...>',
-  MERGE_ENV: 'MAIN=<main> LOCAL_FILES="" MERGE_STYLE=ff',
+  MERGE_ENV: 'MAIN="<main>" LOCAL_FILES="" MERGE_STYLE=ff',
   NEVER: 'Never push, never merge any other way, never touch the main checkout, never stage machine-local files.',
   EXTRA_RULES: '<project traps the agents must know, short>',
 }
 const A = ADAPTER
+
+// built from MAIN and SKILL_SCRIPTS, so a filled ADAPTER leaves no path in it to forget; <...> parts are the agent's
+const PAR = `mkdir -p {{agents:temp-git-bash}} && MAIN="${A.MAIN}" node {{agents:config-dir}}/scripts/heavy.mjs -- bash "${A.SKILL_SCRIPTS}/par_run.sh" <worktree> 3 {{agents:temp-git-bash}}/<item>_results.txt "<TEST_ONE with {}>" <tests...>`
 
 // A copied template with a field left as its '<...>' placeholder would send every agent off with a nonsense path:
 // stop before the first agent starts.
 const WHOLLY_PLACEHOLDER = /^<[\s\S]*>$/
 const unfilled = ['PROJECT', 'MAIN', 'SKILL_SCRIPTS', 'BOOTSTRAP', 'CACHE_REBUILD', 'TEST_ONE']
   .filter(key => WHOLLY_PLACEHOLDER.test(String(A[key]).trim()))
-  .concat(['PAR', 'MERGE_ENV'].filter(key => String(A[key]).includes('<main>')))
+  .concat(['MERGE_ENV'].filter(key => String(A[key]).includes('<main>')))
+  .concat(['TESTS_NEW', 'TESTS_TOUCHED'].filter(key => /<(test|src) dirs>/.test(String(A[key]))))
+  .concat(['EXTRA_RULES'].filter(key => WHOLLY_PLACEHOLDER.test(String(A[key]).trim())))
   .concat(String(A.SPEC).includes('<plan path>') ? ['SPEC'] : [])
   .concat(String(A.VERDICT).includes('<error regex>') ? ['VERDICT'] : [])
 if (unfilled.length) throw new Error(`fill ADAPTER: ${unfilled.join(', ')}`)
@@ -57,7 +61,7 @@ SHELL: start every command with "cd <your worktree> &&". Run commands in the FOR
 GIT: small atomic commits, explicit 'git add <paths>', messages in the repo's style with no AI attribution (no Co-Authored-By or "Generated with" lines). ${A.NEVER}
 ${A.EXTRA_RULES}`
 
-const PARTEXT = `Run tests in parallel: ${A.PAR} (one line per test 'key rc= err= t=', final DONE <green>/<keys>; green = rc=0 and err=0; exit 0 = all green, 1 = a test is red or has no result, rc=missing). Use a results file name unique to your item. It runs through heavy.mjs: exit 75 = no heavy slot came free within 5 min, not a test result; run it again. Give the Bash call a timeout of 5 min plus the run time.`
+const PARTEXT = `Run tests in parallel: ${PAR} (one line per test 'key rc= err= t=', final DONE <green>/<keys>; green = rc=0 and err=0; exit 0 = all green, 1 = a test is red or has no result, rc=missing). Use a results file name unique to your item. It runs through heavy.mjs: exit 75 = no heavy slot came free within 5 min, not a test result; run it again. Give the Bash call a timeout of 5 min plus the run time.`
 
 const IMPL = {
   type: 'object',
@@ -119,25 +123,32 @@ function integratePrompt(it, impl, review) {
   const followUps = (review && review.problems) || []
   const minorText = followUps.length ? `\n0. First fix these review problems (minor ones and late ones from code the fix did not touch) in new commits, then rerun the tests they touch: ${JSON.stringify(followUps, null, 1)}` : ''
   return `${RULES}\n\n${PARTEXT}\n\nYOU ARE THE INTEGRATOR for ${it.id} (${it.title}): approved branch ${br} in ${wt}. Other integrators merge concurrently; main moves under you. In order:${minorText}
-1. cd ${wt}; 'git status --short' must be clean (else status failed). 'git rebase main'. Conflicts: read both sides ('git diff --diff-filter=U', 'git log main -5 -- <file>'), keep BOTH intents; same behaviour twice -> keep one; docs: keep both, renumber, counts fixed once at the end; generated/binary files: regenerate, do not hand-merge. A design collision you cannot judge: 'git rebase --abort', status needs_owner, question in summary.
+1. cd "${wt}"; 'git status --short' must be clean (else status failed). 'git rebase main'. Conflicts: read both sides ('git diff --diff-filter=U', 'git log main -5 -- <file>'), keep BOTH intents; same behaviour twice -> keep one; docs: keep both, renumber, counts fixed once at the end; generated/binary files: regenerate, do not hand-merge. A design collision you cannot judge: 'git rebase --abort', status needs_owner, question in summary.
 2. Rebuild caches before any test: ${A.CACHE_REBUILD}.
 3. ${reviewedTip ? `If 'git rev-parse HEAD' now equals the reviewed tip ${reviewedTip} (main had not moved and the rebase changed nothing), skip this step: the reviewed tree is the merged tree and the implementer and reviewer already ran its tests. Otherwise: ` : ''}NEW tests (${A.TESTS_NEW}) in every mode; TOUCHED tests (${A.TESTS_TOUCHED}) plus the implementer's list (${listed}). Run them with the parallel runner; judge every line.
-4. Red test: rerun it ALONE 3 times. All green, and the branch changes neither the test nor code it covers = load flake (record). A test that main does not have is not run there: run it 10 times in ${wt} when the 3 reruns were green; any red alone = regression, all green = load flake (record). Any other test: 'git worktree add --detach /tmp/base-${it.id} main', bootstrap it, run the test there and in ${wt} (once each when all 3 reruns were red, else 10 times each with repeat_run.sh of skill flake-triage), remove it (the command of step 6 without --branch). Red on main (the test itself ran and failed there) = pre-existing (record, do not fix). Red only in ${wt}, a red rerun included = regression: fix at the root in a new commit, rerun. Green in both and in all 3 reruns = load flake (record). Never weaken an assertion.
-5. Merge ONLY with: ${A.MERGE_ENV} bash ${A.SKILL_SCRIPTS}/merge_item.sh ${br} . Exit 0 = merged. Exit 12 MAIN_MOVED: rebase again, rebuild caches, rerun NEW tests plus tests touched by the new main commits, retry until merged. Exit 11 MISSING_REF/MERGE_BASE_FAILED: the branch or base does not exist; do not retry, status failed with the printed line. Exit 10/13: report the printed error.
+4. Red test: rerun it ALONE 3 times. All green, and the branch changes neither the test nor code it covers = load flake (record). A test that main does not have is not run there: run it 10 times in ${wt} when the 3 reruns were green; any red alone = regression, all green = load flake (record). Any other test: 'git worktree add --detach {{agents:temp-git-bash}}/base-${it.id} main', bootstrap it, run the test there and in ${wt} (once each when all 3 reruns were red, else 10 times each with repeat_run.sh of skill flake-triage), remove it (the command of step 6 without --branch). Red on main (the test itself ran and failed there) = pre-existing (record, do not fix). Red only in ${wt}, a red rerun included = regression: fix at the root in a new commit, rerun. Green in both and in all 3 reruns = load flake (record). Never weaken an assertion.
+5. Merge ONLY with: ${A.MERGE_ENV} bash "${A.SKILL_SCRIPTS}/merge_item.sh" ${br} . Give that call a 1200000 ms timeout: it may wait 900 s for the merge lock. Exit 0 = merged. Exit 12 MAIN_MOVED: rebase again, rebuild caches, rerun NEW tests plus tests touched by the new main commits, retry until merged. Exit 11 MISSING_REF/MERGE_BASE_FAILED: the branch or base does not exist; do not retry, status failed with the printed line. Exit 10: report the printed error. Exit 13: the merge IS on main, but a machine-local hunk did not re-apply: report the printed patch path and go on with step 6. Exit 14 LOCK_TIMEOUT: check the holder the line names, wait, retry; never delete a lock whose pid lives.
 6. Verify 'git -C ${A.MAIN} log --oneline -1' shows your tip, THEN (a separate command, never chained to the merge): 'cd "${A.MAIN}" && node {{agents:config-dir}}/skills/parallel-helpers/scripts/worktree.mjs remove --repo "${A.MAIN}" --name "${wt}" --branch "${br}"'. It unlinks junctions first, prunes, and deletes only a merged branch. Never add --force or remove it another way: report a refusal with its reason, and a branch that was kept.
 7. Return the structured report; summary = what the ledger needs.`
 }
 
 function compact(r, it, integ) {
   const impl = (r && r.impl) || {}
+  // an approved item without an integrator report: the agent died, so whether it merged is unknown
+  const integrationDied = !integ && !!r && r.status === 'approved'
+  const unintegratedStatus = integrationDied ? 'integrate_failed' : (r ? r.status : 'impl_failed')
+  // a rejected item, also one whose fix round did not finish, is relaunched with its review; a dead reviewer only needs a review
+  const rejected = !!r && !!r.review && r.status !== 'approved'
+  const resume = rejected || (r && r.status === 'review_failed') ? { impl: r.impl, review: r.review } : undefined
   return {
-    id: it.id, status: integ ? integ.status : (r ? r.status : 'impl_failed'), merged: integ ? integ.merged : false,
+    id: it.id, status: integ ? integ.status : unintegratedStatus, merged: integ ? integ.merged : false,
     tip: integ ? integ.main_tip : undefined, rounds: r ? r.rounds : undefined, branch: impl.branch, worktree: impl.worktree_path,
     commits: (impl.commits || []).map(c => c.sha),
     integration: integ ? { conflicts: integ.conflicts_resolved, flakes: integ.flakes, preexisting: integ.preexisting_failures, fixed: integ.regressions_fixed, note: (integ.summary || '').slice(0, 600) } : undefined,
     concerns: String(impl.open_concerns || '').slice(0, 500),
-    // what the coordinator needs to relaunch a not-approved item with args[].resume, or to judge a stale, wrong or blocked one
-    resume: r && r.status === 'not_approved' ? { impl: r.impl, review: r.review } : undefined,
+    // what the coordinator needs to relaunch with args[].resume or args[].pre, or to judge a stale, wrong or blocked item
+    resume,
+    pre: integrationDied ? { worktree_path: impl.worktree_path, branch: impl.branch, tests: impl.tests_to_rerun, review: r.review } : undefined,
     evidence: r && ['stale', 'wrong', 'blocked'].includes(r.status) ? { evidence: impl.evidence, deviations: impl.deviations, not_verified: impl.not_verified } : undefined,
   }
 }
@@ -147,21 +158,25 @@ const results = await pipeline(
   args,
   it => it.pre
     ? Promise.resolve({ worktree_path: it.pre.worktree_path, branch: it.pre.branch, status: 'done', commits: [], red_runs: [], green_runs: [], tests_to_rerun: it.pre.tests || [], deviations: '', open_concerns: '', preapproved: true })
+    : it.resume && !it.resume.review
+    ? Promise.resolve(it.resume.impl)
     : it.resume
     ? agent(fixPrompt(it, it.resume.impl, it.resume.review), { phase: 'Fix', label: `fix:${it.id}:resume`, schema: IMPL, ...MODELS.implement, ...withAgent(it) })
     : agent(implPrompt(it), { phase: 'Implement', label: `impl:${it.id}`, schema: IMPL, isolation: 'worktree', ...MODELS.implement, ...withAgent(it) }),
   async (impl, it) => {
     if (!impl) return { item: it, status: 'impl_failed' }
     if (impl.status !== 'done') return { item: it, status: impl.status, impl }
-    if (impl.preapproved) return { item: it, status: 'approved', impl, rounds: 0 }
+    if (impl.preapproved) return { item: it, status: 'approved', impl, review: it.pre.review, rounds: 0 }
     let cur = impl, rev = null, previous = null
     for (let round = 1; round <= MAX_REVIEW_ROUNDS; round++) {
       rev = await agent(reviewPrompt(it, cur, round, previous), { phase: 'Review', label: `review:${it.id}:r${round}`, schema: REVIEW, agentType: 'reviewer', ...MODELS.review })
-      if (!rev) break
+      if (!rev) return { item: it, status: 'review_failed', impl: cur, rounds: round }
       if (rev.approve) return { item: it, status: 'approved', impl: cur, review: rev, rounds: round }
       if (round === MAX_REVIEW_ROUNDS) break
       const fixed = await agent(fixPrompt(it, cur, rev), { phase: 'Fix', label: `fix:${it.id}:r${round}`, schema: IMPL, ...MODELS.implement, ...withAgent(it) })
       if (!fixed) break
+      // a fix that did not finish is neither reviewed again nor merged
+      if (fixed.status !== 'done') return { item: it, status: fixed.status, impl: fixed, review: rev, rounds: round }
       // the re-review reads only what this fix added on top of the reviewed head
       previous = { review: rev, reviewedShas: (cur.commits || []).map(commit => commit.sha) }
       cur = fixed

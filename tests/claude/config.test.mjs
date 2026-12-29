@@ -307,7 +307,7 @@ test('item-pipeline.js names the config dir by its slot, reviews as the reviewer
   const text = fs.readFileSync(ITEM_PIPELINE, 'utf8');
   const reviewCall = text.split('\n').find(line => /agent\(reviewPrompt/.test(line));
   assert.match(reviewCall, /agentType: 'reviewer'/);
-  assert.match(text, /PAR: '[^']*heavy\.mjs -- bash <SKILL_SCRIPTS>\/par_run\.sh/);
+  assert.match(text, /const PAR = `[^`]*heavy\.mjs -- bash "\$\{A\.SKILL_SCRIPTS\}\/par_run\.sh"/);
   assert.match(text, /exit 75 = no heavy slot/);
   assert.match(text, /oldest first, the last one is HEAD/);
   assert.match(text, /skip this step: the reviewed tree is the merged tree/);
@@ -330,7 +330,7 @@ function runTemplate({ args, agent, filledAdapter }) {
 test('item-pipeline.js stops with the unfilled ADAPTER fields before any agent starts', async () => {
   let agentCalls = 0;
   await assert.rejects(runTemplate({ args: [{ id: 'X' }], agent: async () => { agentCalls += 1; } }),
-    /fill ADAPTER: PROJECT, MAIN, SKILL_SCRIPTS, BOOTSTRAP, CACHE_REBUILD, TEST_ONE, PAR, MERGE_ENV, SPEC, VERDICT/);
+    /fill ADAPTER: PROJECT, MAIN, SKILL_SCRIPTS, BOOTSTRAP, CACHE_REBUILD, TEST_ONE, MERGE_ENV, TESTS_NEW, TESTS_TOUCHED, EXTRA_RULES, SPEC, VERDICT/);
   assert.equal(agentCalls, 0);
 });
 
@@ -343,6 +343,48 @@ test('item-pipeline.js hands the coordinator what a not-approved item needs to b
   assert.deepEqual(result.resume.review, review);
   assert.equal(result.resume.impl.branch, 'b');
   assert.equal(result.evidence, undefined);
+});
+
+const DONE_IMPL = { worktree_path: '/w t', branch: 'b', status: 'done', commits: [{ sha: 'abc', subject: 's' }], tests_to_rerun: ['one'], open_concerns: '' };
+const APPROVAL = { approve: true, problems: [{ severity: 'minor', where: 'x', description: 'a minor', required_fix: 'f' }], tests_rerun: [], summary: 'yes' };
+
+test('item-pipeline.js reports a dead reviewer as review_failed and resumes it at the review', async () => {
+  const agent = async (prompt, options) => (options.phase === 'Review' ? null : DONE_IMPL);
+  const [result] = await runTemplate({ args: [{ id: 'C', title: 't' }], agent, filledAdapter: true });
+  assert.equal(result.status, 'review_failed');
+  assert.equal(result.resume.review, undefined);
+  const phases = [];
+  const resumed = async (prompt, options) => { phases.push(options.phase); return options.phase === 'Review' ? APPROVAL : { merged: true, status: 'merged' }; };
+  await runTemplate({ args: [{ id: 'C', title: 't', resume: result.resume }], agent: resumed, filledAdapter: true });
+  assert.deepEqual(phases, ['Review', 'Integrate']);
+});
+
+test('item-pipeline.js stops an item whose fix round is blocked and keeps what resumes it', async () => {
+  const rejection = { ...APPROVAL, approve: false };
+  const phases = [];
+  const agent = async (prompt, options) => {
+    phases.push(options.phase);
+    if (options.phase === 'Review') return rejection;
+    return options.phase === 'Fix' ? { ...DONE_IMPL, status: 'blocked' } : DONE_IMPL;
+  };
+  const [result] = await runTemplate({ args: [{ id: 'D', title: 't' }], agent, filledAdapter: true });
+  assert.deepEqual(phases, ['Implement', 'Review', 'Fix']);
+  assert.equal(result.status, 'blocked');
+  assert.deepEqual(result.resume.review, rejection);
+});
+
+test('item-pipeline.js keeps the minor problems and tests of an item whose integrator died', async () => {
+  const agent = async (prompt, options) => ({ Implement: DONE_IMPL, Review: APPROVAL, Integrate: null })[options.phase];
+  const [result] = await runTemplate({ args: [{ id: 'E', title: 't' }], agent, filledAdapter: true });
+  assert.equal(result.status, 'integrate_failed');
+  assert.deepEqual(result.pre, { worktree_path: '/w t', branch: 'b', tests: ['one'], review: APPROVAL });
+  let integratorPrompt = '';
+  const relaunched = async prompt => { integratorPrompt = prompt; return { merged: true, status: 'merged' }; };
+  await runTemplate({ args: [{ id: 'E', title: 't', pre: result.pre }], agent: relaunched, filledAdapter: true });
+  assert.match(integratorPrompt, /a minor/);
+  assert.match(integratorPrompt, /1\. cd "\/w t";/);
+  assert.match(integratorPrompt, /bash "filled\/merge_item\.sh" b \. Give that call a 1200000 ms timeout/);
+  assert.match(integratorPrompt, /Exit 14 LOCK_TIMEOUT/);
 });
 
 test('item-pipeline.js keeps the evidence and deviations of a stale item', async () => {

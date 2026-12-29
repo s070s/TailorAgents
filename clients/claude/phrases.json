@@ -161,7 +161,7 @@
   "worktree-item-pipeline-1": "sets model and effort (the template's `MODELS`",
   "worktree-item-pipeline-2": "Sonnet + medium, review and integrate never below Opus + high",
   "worktree-item-pipeline-3": "`scripts/item-pipeline.js` | Workflow script template: copy to `<repo>/.claude/workflows/<project>-pipeline.js` (the Workflow tool refuses a `scriptPath` outside the working directory), fill the ADAPTER block, launch with `Workflow({scriptPath, args:[{id,title,notes,agent?,pre?,resume?}]})`",
-  "worktree-item-pipeline-4": "Relaunch not-approved items with `resume` (one more fix round) or integrate-only with `pre`; an integrator that says it was \"forced before the test run finished\" was interrupted: relaunch with `pre`.",
+  "worktree-item-pipeline-4": "Relaunch not-approved items with `resume` (one more fix round), a `review_failed` one with its `resume` (review only), or integrate-only with `pre`; for `integrate_failed` first check whether main already holds the branch, else relaunch with its `pre`; an integrator that says it was \"forced before the test run finished\" was interrupted: relaunch with `pre`.",
   "worktree-item-pipeline-recovery-1": "Workflow returns `[null]",
   "worktree-item-pipeline-recovery-2": "read the run's `journal.jsonl` first. Then ",
   "worktree-item-pipeline-recovery-3": "relaunch the same item",
