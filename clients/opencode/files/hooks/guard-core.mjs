@@ -96,12 +96,13 @@ const READ_TOOLS = new Map([['read', 'Read'], ['glob', 'Glob'], ['grep', 'Grep']
 // browser's file:///, say, cannot read another client's folders or a secret file.
 const UNGUARDED_TOOLS = new Set(['question', 'skill', 'subagent', 'webfetch', 'websearch',
   'todowrite', 'todoread', 'invalid']);
-// Of an MCP tool's input only what may name a file goes to pre-read.js: the fields whose key names a path, and texts
-// that are wholly an absolute path, a ~/ path or a file: URL.
+// Of an MCP tool's input only what may name a file goes to pre-read.js: the fields whose key names a path, texts that are
+// wholly an absolute path, a ~/ path or a file: URL, and the fields that hold code or a command, which may read one.
 const PATH_KEY = /path|file|dir|folder|cwd|uri|url|src|source|dest|target|root|location/i;
 const WHOLE_PATH = /^(?:[A-Za-z]:[\\/]|[\\/]|~[\\/]|file:)/i;
 // a file's content below a key such as `files` is no path
 const CONTENT_KEY = /^(?:content|contents|text|body|message|data)$/i;
+const CODE_KEY = /^(?:code|script|function|expression|command|cmd)$/i;
 const REPOSITORY_KEYS = ['owner', 'repo'];
 // nested input deeper than this is not a tool's input shape (pre-read.js keeps the same limit)
 const MAX_INPUT_DEPTH = 8;
@@ -469,13 +470,14 @@ function pathTexts(value, underPathKey, depth, found) {
   return found;
 }
 
-// The part of an MCP tool's input pre-read.js checks: its path-like fields and the texts that are wholly a path, so free
-// text (an issue body that mentions another client's folder) is no read. A top-level text keeps its field, so pre-read
-// still sees a `path` or `cwd` folder; owner and repo stay, by which it knows a path inside a remote repository.
+// The part of an MCP tool's input pre-read.js checks: its path-like fields, its code and commands, and the texts that are
+// wholly a path, so free text (an issue body that mentions another client's folder) is no read. A top-level text keeps
+// its field, so pre-read still sees a `path` or `cwd` folder and a `command`; owner and repo stay, by which it knows a
+// path inside a remote repository.
 export function pathLikeInput(input) {
   const kept = {};
   for (const [key, value] of Object.entries(input)) {
-    const texts = pathTexts(value, PATH_KEY.test(key), 0, []);
+    const texts = pathTexts(value, PATH_KEY.test(key) || CODE_KEY.test(key), 0, []);
     if (texts.length === 0) continue;
     kept[key] = typeof value === 'string' ? value : texts;
   }
@@ -993,11 +995,15 @@ export async function createGuards({ configDir, ctx, nodeCommand = null }) {
     return holdAsk(event.id, EDIT_PERMISSION, deletion, event.sessionID);
   }
 
-  // pre-read.js's refusal of one input, or null.
+  // pre-read.js's refusal of one input, or null. It asks only for the command of an MCP tool; the plugin has a dialog for
+  // the shell tool alone, so that ask is a refusal.
   async function readRefusal(event, toolName, toolInput) {
     const payload = { tool_name: toolName, tool_input: toolInput, cwd: directory, session_id: event.sessionID };
     const result = await run('pre-read.js', [], payload);
-    return failureOf('pre-read.js', result) || refusalOf(result);
+    const refusal = failureOf('pre-read.js', result) || refusalOf(result);
+    if (refusal) return refusal;
+    const ask = askOf(result);
+    return ask && `hook pre-bash: ${ask.replace(CONFIRMATION_SUFFIX, '')}. Use: the shell tool, which shows the question`;
   }
 
   // The image tool reads the files of `images` (web addresses are no file) and writes the one of `path`, which is

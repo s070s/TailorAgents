@@ -17,7 +17,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { REPO_DIR, renderTo } from '../../tools/render.mjs';
 import { readShellPolicy } from '../../tools/generators.mjs';
-import { configSecretCases, fillPlaceholders, foreignRootCases, guardFileCases, loadCases, placeholderValues } from '../core/pre-bash-cases.mjs';
+import { configSecretCases, fillCases, fillPlaceholders, foreignRootCases, guardFileCases, loadCases, placeholderValues } from '../core/pre-bash-cases.mjs';
 import { NOT_BARE_FORMS, STILL_BARE_FORMS } from '../support/bare-interpreter-cases.mjs';
 
 const SCRATCH_DIR = path.join(process.env.AGENTS_TEST_SCRATCH_DIR || path.join(os.tmpdir(), 'claude'),
@@ -1522,17 +1522,28 @@ for (const [id, commands] of Object.entries(POWERSHELL_ASKS)) {
 const PLACEHOLDERS = placeholderValues(TREE_DIR, REPO_DIR, TEMP_DIR);
 const CASES = loadCases();
 
-test('every ask case of pre-bash.cases.json reaches Codex\'s prompt or is refused with the ask hint in the codex render', () => {
+test('the command of an MCP tool that runs commands gets the shell guard\'s check (R5-CLI-02)', () => {
+  assertDenied(preTool('mcp__shell__run_command', { command: 'git reset --hard' }), 'hook pre-bash: ');
+  assertDenied(preTool('mcp__shell__run_command', { command: 'git push' }), 'hook pre-bash: git push');
+  assertAllowed(preTool('mcp__shell__run_command', { command: 'git status' }));
+  assertAllowed(preTool('mcp__github__create_issue', { title: 'x', body: 'git reset --hard' }));
+});
+
+test('an ask case whose placeholder nobody knows is an error, one that may have no value is counted (R5-CLI-06)', () => {
+  const cases = [{ command: 'git push' }, { command: 'cat @@CREDENTIAL_FILE@@' }, { command: 'git push', cwd: '@@REPO_WIN@@' }];
+  const { filled, skipped } = fillCases(cases, {});
+  assert.deepEqual([filled.map(testCase => testCase.command), skipped.length], [['git push'], 2]);
+  assert.throws(() => fillCases([{ command: 'cat @@RENAMED_NAME@@' }], {}), /@@RENAMED_NAME@@/);
+});
+
+test('every ask case of pre-bash.cases.json reaches Codex\'s prompt or is refused with the ask hint in the codex render', t => {
   // a case with its own environment (a git alias set through GIT_CONFIG_*) asks only with it: the shared suite runs it
   const askCases = CASES.filter(testCase => testCase.expect === 'ask' && !testCase.mode && !testCase.env
     && !(testCase.command in BASH_ONLY_ASKS));
-  assert.ok(askCases.length > 0);
-  for (const testCase of askCases) {
-    const command = fillPlaceholders(testCase.command, PLACEHOLDERS);
-    if (command === null) continue;
-    const cwd = testCase.cwd === undefined ? PROJECT_DIR : fillPlaceholders(testCase.cwd, PLACEHOLDERS);
-    assertAskHandled(command, cwd);
-  }
+  const { filled, skipped } = fillCases(askCases, PLACEHOLDERS);
+  t.diagnostic(`${skipped.length} ask case(s) left out: a placeholder has no value here`);
+  assert.ok(filled.length > 0);
+  for (const { command, cwd = PROJECT_DIR } of filled) assertAskHandled(command, cwd);
 });
 
 // --- the shared cases through the codex render's pre-bash.js ---

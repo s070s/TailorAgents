@@ -725,7 +725,9 @@ function preRead(payload, base) {
     // pre-read.js skips a plain string input, so it goes in as an object
     tool_input: typeof payload.tool_input === 'string' ? { input: payload.tool_input } : payload.tool_input };
   const verdict = verdictOf(runGuard('pre-read.js', [], readPayload, payload.cwd), 'pre-read.js');
-  return verdict.kind === 'allow' ? null : deny(verdict.reason);
+  if (verdict.kind === 'allow') return null;
+  // the command of an MCP tool: Codex's prompt rules cover its own shell tool only
+  return deny(verdict.kind === 'ask' ? `hook pre-bash: ${verdict.reason}. ${ASK_HINT}.` : verdict.reason);
 }
 
 // True for Codex's own file tools called with no input at all: the field may have another name now.

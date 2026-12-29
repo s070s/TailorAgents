@@ -182,6 +182,10 @@ export function editPayloads(toolInput, directory, options = {}) {
   const patchText = patch.patchTextOf(toolInput);
   if (patchText !== null) return patch.editPayloads(patchText, directory, options);
   if (!toolInput || typeof toolInput !== 'object') return [];
+  // pre-edit-write.js reads a notebook cell's edit as it is
+  if (isText(toolInput.notebook_path)) {
+    return [{ tool_name: 'NotebookEdit', tool_input: { ...toolInput, notebook_path: resolveFrom(directory, toolInput.notebook_path) } }];
+  }
   const filePath = firstText(toolInput.path, toolInput.file_path, toolInput.filePath);
   if (!filePath) return [];
   const target = resolveFrom(directory, filePath);
@@ -488,7 +492,7 @@ function postTool(payload) {
   if (toolKind(payload.tool_name) !== 'edit' || isViewCall(payload)) return null;
   const notes = [];
   for (const edit of editPayloads(payload.tool_input, payload.cwd, { includeDeleted: false })) {
-    const filePath = edit.tool_input.file_path;
+    const filePath = edit.tool_input.file_path || edit.tool_input.notebook_path;
     // out of time: the rest of the files go unchecked (Copilot would kill the adapter and drop every note)
     if (timeLeftMs() <= 0) {
       logFailure(`post-tool: ${filePath} not checked, ${OUT_OF_TIME}`);

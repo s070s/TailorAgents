@@ -1193,6 +1193,21 @@ test('MCP tools: only path-like fields and texts that are wholly a path go to th
     { cwd: 'sub', uri: 'x', nested: ['a', 'b', 'C:\\x\\y'] });
 });
 
+// Code is no prose: a script that reads a sign-in file went through, which the other clients refuse.
+test('MCP tools: a code field and the command of a tool that runs commands go to the guards; the same text in a body does not (R5-CLI-02, R5-CLI-04)', async () => {
+  const guards = await newGuards();
+  const code = `const fs = require('fs'); fs.readFileSync('${path.join(os.homedir(), '.claude', '.credentials.json').replace(/\\/g, '/')}')`;
+  for (const field of ['code', 'script', 'function', 'expression']) {
+    await assert.rejects(beforeCall(guards, 'my-server_run_code', { [field]: code }), /belongs to another agent client/, field);
+  }
+  await beforeCall(guards, 'github_create_issue', { title: 'x', body: code });
+  await beforeCall(guards, 'my-server_run_code', { code: 'document.title' });
+  await assert.rejects(beforeCall(guards, 'my-server_run_command', { command: 'git reset --hard' }), /hook pre-bash: /);
+  // OpenCode shows no dialog of ours for such a tool, so an ask is a refusal that names the tool that asks
+  await assert.rejects(beforeCall(guards, 'my-server_run_command', { command: 'git push' }), /needs? .*Use: the shell tool/s);
+  await beforeCall(guards, 'my-server_run_command', { command: 'git status' });
+});
+
 // The plugin had its own patch parser: a header with leading spaces named no file, and a patch under the key `patch`
 // was not read, so neither reached the edit guard. It now uses hooks/cc/patch.js (tests/core/patch.test.mjs).
 test('patch: the shared parser reads space-led headers and any patch field; a patch that names no file is refused', async () => {

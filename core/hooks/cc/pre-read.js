@@ -45,6 +45,11 @@ const MAX_INPUT_DEPTH = 8;
 // slash in a field named for a file (C:/Users/Test User/app/.env). A bare name (.env, server.key) counts as a file only
 // in a field named for one.
 const MCP_TOOL = /^mcp__/;
+// An MCP tool whose own name (after the server's) says that it runs commands, and the fields that hold one: the command
+// gets the shell tool's check. A tool that runs code (a `code` or `script` field) has its text searched as any other.
+const COMMAND_TOOL = /run|exec|shell|terminal|command|bash|pwsh/;
+const COMMAND_FIELDS = ['command', 'cmd'];
+const POWERSHELL_NAME = /powershell|pwsh/;
 const URL_SCHEME = /^[a-z][\w+.-]*:\/\//i;
 const FILE_URL = /^file:/i;
 // A file: URL anywhere in a text, and what a browser decodes in one: %xx escapes (%2Eclient) and a legacy C| drive.
@@ -101,6 +106,20 @@ const IGNORE_FILE_NAMES = new Set(['.gitignore', '.ignore', '.rgignore']);
 
 function stop(rule, replacement) {
   lib.block(HOOK, rule, replacement);
+}
+
+// The check of an MCP tool's command as the shell tool's: pre-bash.js runs on it and its refusal or ask is this hook's.
+function checkCommandOf(toolName, toolInput, input) {
+  const command = COMMAND_FIELDS.map(name => toolInput[name]).find(value => typeof value === 'string' && value.trim() !== '');
+  if (command === undefined || !COMMAND_TOOL.test(toolName.split('__').pop())) return;
+  const payload = { ...input, tool_name: POWERSHELL_NAME.test(toolName) ? 'PowerShell' : 'Bash', tool_input: { command } };
+  const result = lib.run(process.execPath, [path.join(__dirname, 'pre-bash.js')], { input: JSON.stringify(payload) });
+  if (result.status === 2) {
+    lib.writeErr(result.stderr);
+    process.exit(2);
+  }
+  if (result.status !== 0) stop('the command of this call could not be checked', 'the shell tool');
+  if (result.stdout !== '') lib.writeOut(result.stdout);
 }
 
 // Tools that may write, by their names (MCP servers' and other clients'): their paths are held off the installed guards.
@@ -567,4 +586,5 @@ lib.main(HOOK, input => {
     }
   }
   if (isGrep) refuseSecretsSearched(searched, directories, toolInput, cwd);
+  if (mcpTool) checkCommandOf(toolName, toolInput, input);
 }, { failClosed: true });
