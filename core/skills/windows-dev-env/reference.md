@@ -36,7 +36,7 @@ Remove a junction before deleting the worktree: `scripts/remove-folder.mjs --pat
 1. `node "{{agents:skills-dir}}/windows-dev-env/scripts/remove-folder.mjs" --path <folder>`. Exit 0 = gone; 1 = a
    `refused` (drive root, home or above, main repo checkout, `.git` folder, folder holding the cwd or git repos) or
    `locked` line. `it holds <n> git repositories: …` = nothing was deleted; check each one for unpushed work
-   (`git -C <repo> log --branches --not --remotes --oneline`, `git status`, `git stash list`) before `--allow-repos`.
+   (`git -C <repo> log HEAD --branches --not --remotes --oneline`, `git status`, `git stash list`) before `--allow-repos`.
    A `locked … (could not check or unlink: <links>; nothing deleted …)` line = a junction or symlink inside could not be removed and nothing was deleted: remove that link with `[System.IO.Directory]::Delete("<link>")` (never `$true`), then rerun.
 2. "path too long": robocopy `/MIR` of an empty folder over it (the script does this).
 3. "locked": the script names processes whose command line mentions the folder (often `chrome.exe --user-data-dir=<folder>`).
