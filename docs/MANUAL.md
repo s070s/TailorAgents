@@ -338,5 +338,6 @@ Copies the live native config (Claude `settings.json`, `plugins.json`; OpenCode 
 | A tool "stayed" with a reason | Something still needs it (the reason names what); remove that first or keep it |
 | `heavy.mjs` exits 75 | No free heavy-job slot in time: wait for the other build or test run to finish |
 | The agent says a guard refused a command | The guard hooks block risky commands; the message names the allowed alternative |
+| `git add` or `git commit` is refused with `never commit secrets` | Git would take a new `.env`, key or credential file. Add it to `.gitignore`, or leave it out as the message shows |
 | `sync.ps1` stops: repo file changed | Its `differs:` lines name the keys. Note this PC's own changes of them, run `install.ps1` (it puts the repo's values back), set yours again and sync; or `sync.ps1 -Force`, which drops the repo's changes |
 | Codex: no guard runs, or the installer prints `not trusted yet` or `not confirmed` | Run `/hooks` in `codex` and approve the hooks listed as new or changed; needed again after every install that changes them |
