@@ -352,6 +352,22 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.match(split(repo, 'commit', '--ids', '99', '--message', 'x').stderr, /no hunk 99/);
   });
 
+  // read-tree stops only on a path both sides have, so SKILL.md has the folder checked before it
+  test('a repo merged under a folder that exists is mixed into it, and the documented check names the folder', () => {
+    const repo = makeRepo('occupied');
+    write(repo, 'docs/mine.txt', 'mine\n');
+    commitAll(repo, 'start');
+    const other = makeRepo('incoming');
+    write(other, 'one.txt', 'one\n');
+    commitAll(other, 'other start');
+    git(repo, 'fetch', '-q', '--no-tags', other, 'main');
+    assert.match(git(repo, 'ls-tree', '-d', 'HEAD', 'docs'), /docs$/);
+    assert.equal(git(repo, 'ls-tree', '-d', 'HEAD', 'elsewhere'), '');
+    git(repo, 'read-tree', '--prefix=docs/', '-u', 'FETCH_HEAD');
+    assert.deepEqual(fs.readdirSync(path.join(repo, 'docs')).sort(), ['mine.txt', 'one.txt']);
+    assert.match(SKILL_TEXT, /`<folder>` must be new: `git ls-tree -d HEAD <folder>` prints nothing/);
+  });
+
   test('a trial merge lists the conflicting file and leaves the work tree and index alone; a repo merges under a subfolder', () => {
     const repo = makeRepo('merge');
     write(repo, 'shared.txt', 'base\n');
