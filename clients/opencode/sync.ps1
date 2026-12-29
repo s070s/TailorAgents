@@ -38,13 +38,21 @@ function Get-InventoryMcpId {
     return @($inventory['mcp'] | ForEach-Object { $_['id'] })
 }
 
+# Switching a server on or off is this PC's own choice, which install.ps1 keeps: the repo copy's stays.
+function Get-ServerWithRepoSwitch($Live, $Repo) {
+    if ($Live -isnot [System.Collections.IDictionary] -or $Repo -isnot [System.Collections.IDictionary]) { return $Live }
+    $server = Merge-Dictionary $Live ([ordered]@{})
+    if ($Repo.Contains('disabled')) { $server['disabled'] = $Repo['disabled'] } else { $server.Remove('disabled') }
+    return $server
+}
+
 # Inventory MCP servers this PC did not choose stay in the repo copy, so a sync from a lean PC does not drop them;
 # the repo's order is kept, servers the repo lacks come last.
 function Merge-RepoMcp($Live, $Repo) {
     $inventoryIds = Get-InventoryMcpId
     $merged = [System.Management.Automation.OrderedHashtable]::new()
     foreach ($name in @($Repo.Keys)) {
-        if ($Live.Contains($name)) { $merged[$name] = $Live[$name] }
+        if ($Live.Contains($name)) { $merged[$name] = Get-ServerWithRepoSwitch $Live[$name] $Repo[$name] }
         elseif ($name -in $inventoryIds) { $merged[$name] = $Repo[$name] }
     }
     foreach ($name in @($Live.Keys)) { if (-not $merged.Contains($name)) { $merged[$name] = $Live[$name] } }

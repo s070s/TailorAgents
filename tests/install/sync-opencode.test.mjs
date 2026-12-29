@@ -367,12 +367,13 @@ test('sync opencode: keeps the repo\'s mcp entries for inventory servers this PC
   const scratch = newCase();
   const server = name => ({ type: 'remote', url: `https://${name}.example`, disabled: true });
   writeLeanPcCase(scratch, { mcp: { servers: { 'tool-b': server('b'), 'tool-a': server('a'), 'gone-elsewhere': server('gone') } } });
+  // tool-a is switched on here: this PC's own choice, so the repo keeps its own (R4-G2ININSTALL-06)
   writeLive(scratch, 'opencode.json', { mcp: { servers: { 'new-one': server('new'), 'tool-a': { ...server('a'), disabled: false } } } });
   const result = runSync(scratch);
   assert.equal(result.status, 0, result.output);
   const config = readJson(path.join(scratch.repoFiles, 'opencode.json'));
   assert.deepEqual(Object.entries(config.mcp.servers).map(([name, entry]) => [name, entry.disabled]),
-    [['tool-b', true], ['tool-a', false], ['new-one', true]]);
+    [['tool-b', true], ['tool-a', true], ['new-one', true]]);
 });
 
 test('sync opencode: mcp servers whose names differ only in letter case are both exported', { skip: noPwsh }, () => {
