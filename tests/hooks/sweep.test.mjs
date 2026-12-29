@@ -157,7 +157,7 @@ describeEachClient(ALL_CLIENTS, target => {
   test('sweep: deletes only this client\'s stale profile folders and counts the ones in %TEMP% itself', () => {
     resetReports();
     const twoHoursAgo = new Date(Date.now() - 120 * MINUTE_MS);
-    const ownStale = clientTempFile(path.join('browser-profiles', 'stale-1'));
+    const ownStale = clientTempFile(path.join('browser-profiles', 'lighthouse.stale-1'));
     const ownPersistent = clientTempFile(path.join('browser-profiles', 'persistent'));
     const tempRootStale = path.join(testDir, 'playwright_chromiumdev_profile-old');
     for (const folder of [ownStale, ownPersistent, tempRootStale]) {
@@ -171,6 +171,55 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.doesNotMatch(result.stdout, /still locked/, 'a zero count is not shown');
     assert.deepEqual([ownStale, ownPersistent, tempRootStale].map(folder => fs.existsSync(folder)), [false, true, true]);
     fs.rmSync(tempRootStale, { recursive: true, force: true });
+  });
+
+  test('sweep: keeps the profile of a running browser whose command line spells the temp folder differently', () => {
+    const realTemp = path.join(testDir, 'real-temp');
+    const linkedTemp = path.join(testDir, 'linked-temp');
+    const profile = path.join(realTemp, target.tempName, 'browser-profiles', 'playwright_chromiumdev_profile-live');
+    fs.mkdirSync(profile, { recursive: true });
+    fs.symlinkSync(realTemp, linkedTemp, 'junction');
+    const twoHoursAgo = new Date(Date.now() - 120 * MINUTE_MS);
+    fs.utimesSync(profile, twoHoursAgo, twoHoursAgo);
+    writeState([
+      processInfo(940, 1, 'claude.exe', 90 * MINUTE_MS),
+      processInfo(941, 940, 'chrome.exe', MINUTE_MS, { c: `chrome.exe --headless --user-data-dir="${profile}" about:blank` }),
+    ]);
+    const result = spawnSync(process.execPath, [SWEEP, '--report'], { input: '{}', env: { ...testEnvironment(), TEMP: linkedTemp, TMP: linkedTemp }, encoding: 'utf8', timeout: RUN_TIMEOUT_MS });
+    assert.equal(result.status, 0, result.stderr);
+    assert.ok(fs.existsSync(profile), result.stdout);
+  });
+
+  test('sweep: a folder that is no browser profile goes after a day without a change, a profile after an hour', () => {
+    const inProfiles = name => clientTempFile(path.join('browser-profiles', name));
+    const artifacts = inProfiles('playwright-artifacts-B');
+    const written = inProfiles('playwright_chromiumdev_profile-written');
+    const named = inProfiles('playwright_chromiumdev_profile-A');
+    // every entry, then the folder itself, last changed that long ago
+    const age = (folder, hours) => {
+      const time = new Date(Date.now() - hours * 60 * MINUTE_MS);
+      for (const name of fs.readdirSync(folder)) fs.utimesSync(path.join(folder, name), time, time);
+      fs.utimesSync(folder, time, time);
+    };
+    for (const folder of [artifacts, written, named]) {
+      fs.mkdirSync(folder, { recursive: true });
+      fs.writeFileSync(path.join(folder, 'video.webm'), 'x');
+      age(folder, 2);
+    }
+    // a file still written into leaves its folder's time alone
+    fs.utimesSync(path.join(written, 'video.webm'), new Date(), new Date());
+    writeState([
+      processInfo(950, 1, 'claude.exe', 90 * MINUTE_MS),
+      processInfo(951, 950, 'chrome.exe', MINUTE_MS, { c: `chrome.exe --headless --user-data-dir=${named}` }),
+    ]);
+    assert.equal(runHook(SWEEP, ['--report']).status, 0);
+    assert.deepEqual([artifacts, written, named].map(folder => fs.existsSync(folder)), [true, true, true]);
+    age(artifacts, 25);
+    age(named, 25);
+    writeState([]);
+    assert.equal(runHook(SWEEP, ['--report']).status, 0);
+    assert.deepEqual([artifacts, written, named].map(folder => fs.existsSync(folder)), [false, true, false]);
+    fs.rmSync(written, { recursive: true, force: true });
   });
 
   // A preload for the sweep in which every profile folder is locked and time is a clock of its own: reading the process
@@ -206,7 +255,7 @@ describeEachClient(ALL_CLIENTS, target => {
   test('sweep: locked profile folders never hold a run beyond its hook\'s time limit, and the session start only briefly', () => {
     resetReports();
     const twoHoursAgo = new Date(Date.now() - 120 * MINUTE_MS);
-    const folders = [1, 2, 3, 4].map(number => clientTempFile(path.join('browser-profiles', `locked-${number}`)));
+    const folders = [1, 2, 3, 4].map(number => clientTempFile(path.join('browser-profiles', `lighthouse.locked-${number}`)));
     for (const folder of folders) {
       fs.mkdirSync(folder, { recursive: true });
       fs.utimesSync(folder, twoHoursAgo, twoHoursAgo);
@@ -1087,7 +1136,7 @@ describeEachClient(ALL_CLIENTS, target => {
 
   test('sweep: a process list without the sweep itself is unusable: nothing is stopped and old profiles stay', () => {
     const profile = clientTempFile(path.join('browser-profiles', 'pw-unusable'));
-    const twoHoursAgo = new Date(Date.now() - 120 * MINUTE_MS);
+    const twoHoursAgo = new Date(Date.now() - 25 * 60 * MINUTE_MS);
     const orphan = JSON.stringify(processInfo(860, MISSING_PARENT, 'node.exe', MINUTE_MS, { c: MCP_SHIM_LINE }));
     for (const procs of ['[]', `[${orphan}]`]) {
       resetReports();

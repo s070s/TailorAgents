@@ -802,6 +802,7 @@ module.exports = {
   PROFILE_ROOT_NAME,
   QUERY_TIMEOUT_MS,
   UTF8_OUTPUT,
+  browserProfile,
   comparablePath,
   coreSharePercent,
   describe,
