@@ -1204,6 +1204,15 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.match(result.stderr, /too large to check/);
   });
 
+  // DESIGN.md names these as caught; only a posix client reads a Bash payload as bash
+  test('a command or a foreign path held in a shell variable is asked or refused', { skip: POWERSHELL && 'bash variables' }, () => {
+    checkResult(runHook('c=rm; $c x'), 'ask', 'rm');
+    // another client's config dir, split over the variable and the command word
+    const foreign = placeholderValues(target.treeDir, REPO_DIR)['@@FOREIGN_CONFIG_REL@@'];
+    const split = `h=~/${foreign.slice(0, -2)}; cat \${h}${foreign.slice(-2)}/x`;
+    checkResult(runHook(split), 2, 'belongs to another agent client');
+  });
+
   test('an array item that may be one of more than 1024 words is read without an error', { skip: POWERSHELL && 'a bash array' }, () => {
     const words = Array.from({ length: 1100 }, (_, index) => `w${index}`).join(' ');
     const result = runHook(`for f in ${words}; do :; items=("$f"); done`);
