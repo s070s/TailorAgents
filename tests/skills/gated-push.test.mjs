@@ -530,6 +530,65 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.equal(git(fixture.origin, 'rev-parse', 'main'), originBefore);
   });
 
+  // A commit that another clone pushed to origin's main, unknown to the work checkout.
+  function advanceOrigin(fixture) {
+    const other = path.join(fixture.root, 'other');
+    git(fixture.root, 'clone', '-q', fixture.origin, other);
+    git(other, '-c', 'user.name=Test', '-c', 'user.email=test@example.com', 'commit', '-q', '--allow-empty', '-m', 'elsewhere');
+    git(other, 'push', '-q', 'origin', 'main');
+  }
+
+  test('a step that breaks git status stops the push', () => {
+    const fixture = makeFixture();
+    const originBefore = git(fixture.origin, 'rev-parse', 'main');
+    const run = gatedPush(fixture, ['--chain', `node -e "require('fs').writeFileSync('.git/index', 'broken')"`]);
+    assert.equal(run.status, STEP_FAILED_EXIT_CODE, run.stdout + run.stderr);
+    assert.equal(run.summary.pushed, false);
+    assert.match(run.summary.reason, /git status failed: /);
+    assert.equal(git(fixture.origin, 'rev-parse', 'main'), originBefore);
+  });
+
+  test('a --from-log push reports the steps and e2e runs its dry run passed', () => {
+    const fixture = makeFixture();
+    const checks = ['--chain', PASSING_STEP, '--e2e', PASSING_STEP, '--runs', '2'];
+    assert.equal(gatedPush(fixture, [...checks, '--dry-run', '--log', fixture.logFile]).status, 0);
+    const run = gatedPush(fixture, [...checks, '--from-log', fixture.logFile]);
+    assert.equal(run.status, 0, run.stdout + run.stderr);
+    assert.equal(run.summary.stepsPassed, 1);
+    assert.equal(run.summary.e2ePassed, 2);
+    assert.equal(run.summary.fromLog, fixture.logFile);
+  });
+
+  test('an origin that moved stops the gate before any step, naming the branch; a new branch passes', () => {
+    const fixture = makeFixture();
+    git(fixture.work, 'checkout', '-q', '-b', 'fresh');
+    const fresh = gatedPush(fixture, ['--chain', PASSING_STEP]);
+    assert.equal(fresh.status, 0, fresh.stdout + fresh.stderr);
+    git(fixture.work, 'checkout', '-q', 'main');
+    advanceOrigin(fixture);
+    const run = gatedPush(fixture, ['--chain', FAILING_STEP]);
+    assert.equal(run.status, STEP_FAILED_EXIT_CODE, run.stdout + run.stderr);
+    assert.equal(run.summary.stepsPassed, 0);
+    assert.match(run.summary.reason, /^origin\/main has commits that HEAD lacks/);
+    assert.doesNotMatch(run.stdout, /exit=3/);
+  });
+
+  for (const [hook, expected] of [['pre-receive', 'unknown'], ['post-receive', true]]) {
+    test(`a push that times out with a slow ${hook} hook is reported as ${expected}, never as not pushed`, async () => {
+      const fixture = makeFixture();
+      const hookFile = path.join(fixture.origin, 'hooks', hook);
+      fs.writeFileSync(hookFile, '#!/bin/sh\nsleep 6\n', { mode: 0o755 });
+      const run = spawnSync(process.execPath, [SCRIPT, '--repo', fixture.work, '--chain', PASSING_STEP], {
+        encoding: 'utf8', timeout: RUN_TIMEOUT_MS, env: { ...process.env, GATED_PUSH_TIMEOUT_MS: '3000' },
+      });
+      const summary = JSON.parse(run.stdout.split(/\r?\n/).filter(line => line.startsWith('SUMMARY ')).pop().slice('SUMMARY '.length));
+      assert.equal(summary.pushed, expected, run.stdout + run.stderr);
+      assert.match(summary.reason, /timed out/);
+      // the hook still runs: let it end before the folder is removed
+      await new Promise(resolve => setTimeout(resolve, 5000));
+    });
+  }
+
   // R234-03
   test('the landing gate example in SKILL.md is written with heavy.mjs --gate (30 minutes of waiting, first in line)', () => {
     const skill = fs.readFileSync(path.join(target.treeDir, 'skills', 'gated-ship', 'SKILL.md'), 'utf8');

@@ -82,7 +82,8 @@ whether you may push after green checks; known flaky CI errors (or none). Write 
    go for that result; after the fix only a fully passed rerun pushes. A step that rewrites tracked files (generated code) makes the gate stop with
    "tracked files changed" — commit the regenerated files and rerun. A local `--no-ff` merge stays unpushed meanwhile:
    fix forward (commit the fix on top, rerun). To abandon the merge instead, ask first, then
-   `git reset --keep origin/<branch>` — the feature branch keeps its commits.
+   `git reset --keep <merge sha>^1`, the commit before the merge (with fixes on top, `git log --merges -1` names the
+   merge sha) — the feature branch keeps its commits. A merge made in a detached temp worktree is on no branch: remove that worktree instead.
 6. **Watch CI once** after a real push, only with `ci=github-actions` (order: the project's `workflow.json`, then the `Settings:` line of its
    {{agents:instruction-file}}, then the user file; the `workflow:` line printed at session start shows the two files' values); with `ci=off` skip this step and report "CI: off by setting", never "CI unchecked":
    ```

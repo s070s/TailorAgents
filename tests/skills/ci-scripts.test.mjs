@@ -106,6 +106,23 @@ if (key === 'run list' && settings.lists) {
     return file;
   }
 
+  test('ci-check.mjs finds a workflow that appears only after the first run was watched', () => {
+    const lint = { databaseId: 1, workflowName: 'lint', status: 'completed', conclusion: 'success', createdAt: new Date().toISOString() };
+    const tests = { ...lint, databaseId: 2, workflowName: 'tests', conclusion: 'failure' };
+    const lists = [[lint], [lint], [lint, tests]];
+    const result = runCiCheck(writeFakeGh('late-workflow', { conclusion: 'success', lists }), [], { CI_CHECK_WAIT_MS: '10' });
+    assert.equal(result.status, 1, result.stdout);
+    assert.match(result.stdout, /FAIL {2}tests {2}run 2/);
+  });
+
+  // abandoning a failed gate's merge must not reset to the remote branch, which drops more than the merge
+  test('step 5 of gated-ship resets to the commit before the merge, found with the log command', () => {
+    const skill = fs.readFileSync(path.join(target.treeDir, 'skills', 'gated-ship', 'SKILL.md'), 'utf8').replace(/\s+/g, ' ');
+    assert.match(skill, /git reset --keep <merge sha>\^1/);
+    assert.match(skill, /git log --merges -1/);
+    assert.doesNotMatch(skill, /git reset --keep origin/);
+  });
+
   function runCiCheck(fakeGh, extraArguments = [], extraEnvironment = {}) {
     const started = Date.now();
     const result = spawnSync(process.execPath, [CI_CHECK, '--repo', 'o/r', '--sha', 'abc', ...extraArguments], {

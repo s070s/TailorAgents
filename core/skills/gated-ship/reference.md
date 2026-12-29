@@ -20,6 +20,8 @@
   `GIT_TERMINAL_PROMPT=0`: a credential prompt fails instead of hanging the background job); the program that started the
   gate ended (a stopped task or a closed shell: the running step is killed, nothing is pushed), so keep the shell that
   starts it open until it ends.
+- Before the checks (also with `--from-log`) the remote branch is fetched: commits there that HEAD lacks stop the gate. A
+  push that times out is `pushed: true` when `git ls-remote` shows the commit, else `"unknown"`: it may still finish.
 - `--from-log <file>`: pushes without running checks only when the file's last `SUMMARY` is a passed `--dry-run` of the
   commit HEAD is on now, of the same `--branch`, and of the same checks: repeat `--chain`/`--step`/`--e2e`/`--runs`/`--remote`
   exactly (the SUMMARY holds their `gateHash`), with at least one step. Anything else → refused.
@@ -43,7 +45,7 @@ the worktree and deletes the branch locally and on origin (only when origin's ti
 outside the worktree: a parent shell whose cwd is inside it keeps Windows from deleting it, and the script then
 reports `failedStep: "cleanup"` with the exact command to run. Files or commits that reach the worktree after the
 gate also give `failedStep: "cleanup"`: the worktree and the branch are kept. After a failed push or post a rerun stops at "not
-ahead": `state` lists the commands to finish by hand. A run that was killed after its merge printed nothing:
+ahead": `state` lists the commands to finish by hand. A push that timed out has `pushOk: "unknown"` unless the remote already shows the merge: look with `git ls-remote` before anything is undone. A run that was killed after its merge printed nothing:
 start it again, and `state` says whether the push is missing and what is left to do. It prints one JSON line (`ok`, `failedStep`, `state`,
 `detail`, `mergeSha`, `mergeShaFull` (for ci-check's `--sha`), `gateExit`, `pushOk`, `postExit`, `cleanupOk`); report from it. Also tell the user what these three
 hold when they are there: `autoResolved`, the files whose conflict land.mjs resolved by keeping both sides, which no reviewer saw (look
@@ -58,7 +60,7 @@ That wait counts against land's `--timeout` (default 30 minutes): pass `--timeou
 ## ci-check.mjs
 - `--repo` = GitHub `owner/name`. Needs a signed-in `gh`; never prints tokens.
 - Finds the runs of `--sha` (the full commit id: GitHub finds none for a short one; waits up to 6 × 10 s for them to appear, then until the list stops growing so a second
-  workflow is not missed), watches each once, prints `PASS|FAIL <workflow> run <id> <branch> (<event>)` and a JSON summary. Exit 0 only
+  workflow is not missed), watches each once, looks once more for runs that appeared meanwhile, prints `PASS|FAIL <workflow> run <id> <branch> (<event>)` and a JSON summary. Exit 0 only
   when at least one run succeeded and none failed. `SKIPPED` = skipped or neutral: not in `passed`/`total`, named in the summary's `skipped`; only such runs → CI unchecked, exit 1.
 - `--branch <name>` (the pushed branch) counts only that branch's runs and waits for them. Without it all runs of the commit
   count, and finished runs of an earlier push of the same commit to another branch pass before the new run exists.
