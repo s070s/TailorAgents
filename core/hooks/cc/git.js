@@ -17,7 +17,8 @@ function parsePorcelainZ(text) {
   const parsed = [];
   for (let index = 0; index < entries.length; index++) {
     const entry = entries[index];
-    if (entry.length < 4) continue;
+    // the branch line of --branch is no path
+    if (entry.length < 4 || entry.startsWith('## ')) continue;
     const state = entry.slice(0, 2);
     parsed.push({ state, filePath: entry.slice(3) });
     if (/[RC]/.test(state)) index++;
@@ -36,8 +37,14 @@ function isNoRepository(result) {
 // The paths are relative to the top level whatever the cwd, so snapshots taken in different subfolders compare.
 // null when git failed or timed out: an empty result would pass for "nothing dirty" as a snapshot or at stop.
 function dirtySignatures(cwd, topLevel) {
+  const snapshot = statusSnapshot(cwd, topLevel);
+  return snapshot && snapshot.signatures;
+}
+
+// { signatures: as dirtySignatures, branchLine: the "## ..." line of git status -sb } from one run, or null.
+function statusSnapshot(cwd, topLevel) {
   // GIT_OPTIONAL_LOCKS=0: a read-only status must not take index.lock away from the user's own git commands
-  const status = proc.run('git', ['-C', cwd, 'status', '--porcelain', '-z', '-uall'],
+  const status = proc.run('git', ['-C', cwd, 'status', '--porcelain', '-z', '--branch', '-uall'],
     { env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' }, timeout: GIT_STATUS_TIMEOUT_MS });
   if (status.status !== 0 || status.errorCode) return null;
   const signatures = {};
@@ -51,7 +58,8 @@ function dirtySignatures(cwd, topLevel) {
     }
     signatures[filePath] = `${state}|${fileState}`;
   }
-  return signatures;
+  const first = status.stdout.split('\0')[0];
+  return { signatures, branchLine: first.startsWith('## ') ? first : null };
 }
 
 // Hex characters of the top level's hash in a snapshot file name: enough to tell a session's repos apart.
@@ -72,4 +80,5 @@ module.exports = {
   dirtySignatures,
   isNoRepository,
   repoSnapshotFilePath,
+  statusSnapshot,
 };

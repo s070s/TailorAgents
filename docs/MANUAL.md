@@ -354,6 +354,7 @@ Guard hooks look at every command, edit and read before it runs:
 | A tool "stayed" with a reason | Something still needs it (the reason names what); remove that first or keep it |
 | `heavy.mjs` exits 75 | Not started in time; the line before it names the cause. Slots in use or too little free RAM: wait for the other build or test run to finish. CPU busy: wait for or close what loads the PC. Then run again |
 | A `failed` line or an issue about a program or tool at the end of an install | Read the message above it, remove its cause (no network, a running program, a full disk) and run `install.ps1` again with the same options: it is safe to repeat |
+| The session starts with `hook errors since the last session start` | A guard or helper hook failed and let the action through; `hooks.log` in the client's temp folder has the full lines |
 | The agent says a guard refused a command | The guard hooks block risky commands; the message names the allowed alternative |
 | `git add` or `git commit` is refused with `never commit secrets` | Git would take a new `.env`, key or credential file. Add it to `.gitignore`, or leave it out as the message shows |
 | `sync.ps1` stops: repo file changed | Its `differs:` lines name the keys. Note this PC's own changes of them, run `install.ps1` (it puts the repo's values back), set yours again and sync; or `sync.ps1 -Force`, which drops the repo's changes |

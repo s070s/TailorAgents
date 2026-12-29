@@ -31,6 +31,11 @@ const MISE_FILE_NAMES = ['mise.toml', '.mise.toml'];
 const BYTES_PER_GB = 1024 ** 3;
 // install.ps1 rounds the RAM it reads; allow for that rounding
 const RAM_TOLERANCE_GB = 1;
+// hooks.log can hold megabytes; the errors since the last start are at its end
+const LOG_TAIL_BYTES = 64 * 1024;
+// a hook that failed and let the call through: proc.js main() writes these
+const HOOK_ERROR_PATTERN = /^(\S+) ([\w-]+): error: (.*)$/;
+const LAST_START_FILE = 'session-start.last';
 
 function outputLines(result) {
   if (result.status !== 0) return [];
@@ -52,6 +57,49 @@ function hasFileUpToRoot(cwd, root, names) {
 
 function shortLine(line) {
   return line.length <= GIT_LINE_MAX_CHARS ? line : `${line.slice(0, GIT_LINE_MAX_CHARS - 3)}...`;
+}
+
+// git's own first error line, or why it did not run.
+function failureText(result) {
+  return result.stderr.trim().split(/\r?\n/)[0] || lib.describeRunFailure(result);
+}
+
+// One just or mise list under its command; a failed run says why, an empty list is left out.
+function taskSection(header, result) {
+  if (result.status !== 0) return [shortLine(`${header} (failed: ${failureText(result)})`)];
+  const lines = outputLines(result);
+  return lines.length === 0 ? [] : cappedSection([header, ...lines].map(shortLine), TASK_LIST_MAX_LINES);
+}
+
+function readTail(file, byteCount) {
+  const descriptor = fs.openSync(file, 'r');
+  try {
+    const size = fs.fstatSync(descriptor).size;
+    const buffer = Buffer.alloc(Math.min(size, byteCount));
+    fs.readSync(descriptor, buffer, 0, buffer.length, size - buffer.length);
+    return buffer.toString('utf8');
+  } finally {
+    fs.closeSync(descriptor);
+  }
+}
+
+// One line naming the hooks that failed since the previous session start: only hooks.log records them, and nothing else
+// says to look there. null without any, at the first start, or when either file cannot be read.
+function hookErrorLine(now) {
+  try {
+    const marker = path.join(lib.TEMP_DIR, LAST_START_FILE);
+    const previous = fs.existsSync(marker) ? Date.parse(fs.readFileSync(marker, 'utf8')) : NaN;
+    lib.writeFileAtomic(marker, now.toISOString());
+    if (Number.isNaN(previous) || !fs.existsSync(lib.LOG_FILE)) return null;
+    const errors = readTail(lib.LOG_FILE, LOG_TAIL_BYTES).split('\n')
+      .map(line => HOOK_ERROR_PATTERN.exec(line.trim()))
+      .filter(match => match && Date.parse(match[1]) > previous);
+    if (errors.length === 0) return null;
+    const [, , hook, message] = errors[errors.length - 1];
+    return `${shortLine(`hook errors since the last session start (${errors.length}): ${hook}: ${message}`)}; all in ${lib.LOG_FILE}`;
+  } catch {
+    return null;
+  }
 }
 
 // A truthy environment value: set, and not "0" or "false".
@@ -87,18 +135,27 @@ function nativeGitStatusShown(root) {
   return values.length === 0 || values[values.length - 1] !== false;
 }
 
+// The lines of `git status -sb` under their command. With the native block shown only the branch line is wanted, which
+// the snapshot's run has already read (branchLine); without it a second run leaves the untracked files out.
+function statusSection(cwd, nativeShown, branchLine) {
+  const header = nativeShown ? '$ git status -sb (branch line; the files are in the gitStatus block above)' : '$ git status -sb';
+  if (nativeShown && branchLine) return [header, branchLine];
+  const gitEnv = { ...process.env, GIT_OPTIONAL_LOCKS: '0', LC_ALL: 'C' };
+  const untracked = nativeShown ? ['-uno'] : [];
+  const result = lib.run('git', ['-C', cwd, '-c', 'color.ui=never', 'status', '-sb', ...untracked], { env: gitEnv });
+  if (result.status !== 0) return [`$ git status -sb (failed: ${failureText(result)})`];
+  const lines = outputLines(result);
+  return [header, ...(nativeShown ? lines.slice(0, 1) : lines)];
+}
+
 // The branch line of `git status -sb` and the later commits: what the native block lacks (its ahead/behind and older log).
-function gitSections(cwd, nativeShown) {
-  const gitEnv = { ...process.env, GIT_OPTIONAL_LOCKS: '0' };
-  const statusResult = lib.run('git', ['-C', cwd, '-c', 'color.ui=never', 'status', '-sb'], { env: gitEnv });
-  let statusLines = outputLines(statusResult);
+function gitSections(cwd, nativeShown, branchLine) {
+  const statusLines = statusSection(cwd, nativeShown, branchLine);
   const logArguments = nativeShown ? ['--skip', String(NATIVE_LOG_COMMITS), '-n', String(LOG_COMMITS - NATIVE_LOG_COMMITS)] : ['-n', String(LOG_COMMITS)];
-  const statusHeader = nativeShown ? '$ git status -sb (branch line; the files are in the gitStatus block above)' : '$ git status -sb';
   const logHeader = `$ git log --oneline ${logArguments.join(' ')}`;
-  if (nativeShown) statusLines = statusLines.slice(0, 1);
   const logLines = outputLines(lib.run('git', ['-C', cwd, 'log', '--oneline', ...logArguments]));
   return [
-    ...cappedSection([statusHeader, ...statusLines].map(shortLine), STATUS_MAX_LINES),
+    ...cappedSection(statusLines.map(shortLine), STATUS_MAX_LINES),
     ...cappedSection([logHeader, ...logLines].map(shortLine), LOG_MAX_LINES),
   ];
 }
@@ -215,7 +272,11 @@ lib.main('session-start', input => {
   lib.touchSessionFiles(sessionId); // the start, attributed and per-repo snapshot files
   if (startFile && !fs.existsSync(startFile)) lib.writeFileAtomic(startFile, String(Math.floor(now.getTime() / 1000)));
   // one call gives the top level and the common git dir (git 2.31 and later)
-  const topLevel = lib.run('git', ['-C', cwd, 'rev-parse', '--path-format=absolute', '--show-toplevel', '--git-common-dir']);
+  const topLevel = lib.run('git', ['-C', cwd, 'rev-parse', '--path-format=absolute', '--show-toplevel', '--git-common-dir'],
+    { env: { ...process.env, LC_ALL: 'C' } });
+  if (topLevel.status !== 0 && !lib.isNoRepository(topLevel)) {
+    lines.push(shortLine(`git failed (${failureText(topLevel)}): no git lines and no uncommitted check until it works`));
+  }
   const [top = null, commonDirText = null] = topLevel.status === 0 ? topLevel.stdout.trim().split('\n').map(line => line.trim()) : [];
   const commonDir = commonDirText ? path.resolve(commonDirText) : null;
   const transcriptPath = lib.field(input, 'transcript_path');
@@ -234,6 +295,8 @@ lib.main('session-start', input => {
   if (ledger) lines.push(`program ledger: ${ledger} (skill program-ledger)`);
   const notice = hardwareNotice();
   if (notice) lines.push(notice);
+  const hookErrors = source === 'compact' ? null : hookErrorLine(now);
+  if (hookErrors) lines.push(hookErrors);
   const workflow = workflowLine(cwd);
   if (workflow) lines.push(workflow);
   // the task index sits under the repo top (scripts/tasks.mjs), whatever folder the session was launched in
@@ -248,20 +311,21 @@ lib.main('session-start', input => {
     // what is already uncommitted in this repo now, so the Stop hook only blocks for changes made later; one file per
     // repo (a stop in another repo finds none and goes by the session start time instead)
     const snapshotFile = git.repoSnapshotFilePath(sessionId, top);
+    let snapshot = null;
     if (source !== 'compact' && snapshotFile && !fs.existsSync(snapshotFile)) {
       // no snapshot when git failed: a wrong one would count the user's own dirty files as the session's
-      const signatures = lib.dirtySignatures(cwd, top);
-      if (signatures) lib.writeFileAtomic(snapshotFile, JSON.stringify(signatures));
+      snapshot = git.statusSnapshot(cwd, top);
+      if (snapshot) lib.writeFileAtomic(snapshotFile, JSON.stringify(snapshot.signatures));
     }
-    lines.push(...gitSections(cwd, nativeGitStatusShown(top)));
+    lines.push(...gitSections(cwd, nativeGitStatusShown(top), snapshot && snapshot.branchLine));
     // the cheap file check first: the PATH walk of resolveCommand costs tens of ms
     if (hasFileUpToRoot(cwd, top, JUSTFILE_NAMES)) {
       const just = lib.resolveCommand('just');
-      if (just) lines.push(...cappedSection(['$ just --list', ...outputLines(lib.run(just, ['--list'], { cwd }))], TASK_LIST_MAX_LINES));
+      if (just) lines.push(...taskSection('$ just --list', lib.run(just, ['--list'], { cwd })));
     }
     if (hasFileUpToRoot(cwd, top, MISE_FILE_NAMES)) {
       const mise = lib.resolveCommand('mise');
-      if (mise) lines.push(...cappedSection(['$ mise tasks', ...outputLines(lib.run(mise, ['tasks'], { cwd }))], TASK_LIST_MAX_LINES));
+      if (mise) lines.push(...taskSection('$ mise tasks', lib.run(mise, ['tasks'], { cwd })));
     }
   }
 

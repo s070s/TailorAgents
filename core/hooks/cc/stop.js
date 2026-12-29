@@ -372,7 +372,10 @@ lib.main(HOOK, input => {
   }
   const cwdField = lib.field(input, 'cwd');
   const cwd = typeof cwdField === 'string' && cwdField !== '' ? cwdField : process.cwd();
-  const topLevel = lib.run('git', ['-C', cwd, 'rev-parse', '--show-toplevel']);
+  const topLevel = lib.run('git', ['-C', cwd, 'rev-parse', '--show-toplevel'], { env: { ...process.env, LC_ALL: 'C' } });
+  if (topLevel.status !== 0 && !lib.isNoRepository(topLevel)) {
+    lib.log(HOOK, `git failed in ${cwd}, so nothing of it is checked: ${topLevel.stderr.trim().split(/\r?\n/)[0] || lib.describeRunFailure(topLevel)}`);
+  }
   const root = topLevel.status === 0 ? topLevel.stdout.trim() : null;
 
   const sessionId = lib.field(input, 'session_id');

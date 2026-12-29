@@ -63,6 +63,22 @@ describeEachClient(ALL_CLIENTS, target => {
     return { status: result.status, stderr: (result.stderr || '').trim() };
   }
 
+  test('a git that fails is logged by the stop check, not taken for no repository', () => {
+    const repo = makeDirtyRepo('damaged-index', null);
+    fs.writeFileSync(path.join(repo, '.git', 'index'), 'no index at all');
+    const log = () => fs.readFileSync(path.join(tempDir, target.tempName, 'hooks.log'), 'utf8');
+    assert.equal(runStop(repo, 'wf-damaged').status, 0);
+    assert.match(log(), /stop: git status failed in /);
+    const otherOwner = makeDirtyRepo('other-owner', null);
+    process.env.GIT_TEST_ASSUME_DIFFERENT_OWNER = '1';
+    try {
+      assert.equal(runStop(otherOwner, 'wf-owner').status, 0);
+    } finally {
+      delete process.env.GIT_TEST_ASSUME_DIFFERENT_OWNER;
+    }
+    assert.match(log(), /stop: git failed in .*dubious ownership/);
+  });
+
   const userFile = () => path.join(configDir, 'workflow.json');
 
   test('no commit setting (auto) -> 2 with the commit advice', () => {
