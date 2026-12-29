@@ -606,3 +606,12 @@ test('install codex reads a trust key whose path holds the other quote mark (R4-
   const output = runCodexFunctions(layout, ['$ConfigTemplateName = "config.toml"', 'Get-CodexTrustKey']);
   assert.deepEqual(output.trim().split(/\r?\n/), ["c:/o'brien/hooks.json:stop:0:0", 'c:/a "b"/hooks.json:pre_tool_use:1:0']);
 });
+
+test('install codex: choosing the github server names its token variable as a step, unless it is set (R4-DIFF1-04)', { skip: noPwsh }, () => {
+  for (const [value, expected] of [['', true], ['stand-in', false]]) {
+    const layout = newCodexHome(`github-token-${expected}`);
+    const result = runInstall(layout, ['-Clients', 'codex', '-Optional', 'github'], { extraEnv: { GITHUB_MCP_TOKEN: value } });
+    assert.equal(result.status, 0, result.output);
+    assert.equal(/to use the github MCP server set the user environment variable/.test(result.output), expected, result.output);
+  }
+});

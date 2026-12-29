@@ -952,3 +952,12 @@ test('install opencode names how to set the models when none is chosen (R4-SWOWN
   assert.doesNotMatch(result.output, /see README/);
   assert.match(result.output, /-Clients opencode -Model <provider\/model> -AgentModel searcher=<provider\/model>,\.\.\. \(docs\/MANUAL\.md, section 2\)/);
 });
+
+test('install opencode: choosing the github server names its token variable as a step, unless it is set (R4-DIFF1-04)', { skip: noPwsh }, () => {
+  for (const [value, expected] of [['', true], ['stand-in', false]]) {
+    const layout = newHome(scratchRoot, `github-token-${expected}`);
+    const result = runInstall(layout, ['-Clients', 'opencode', '-Optional', 'github'], { extraEnv: { GITHUB_MCP_TOKEN: value } });
+    assert.equal(result.status, 0, result.output);
+    assert.equal(/to use the github MCP server set the user environment variable/.test(result.output), expected, result.output);
+  }
+});

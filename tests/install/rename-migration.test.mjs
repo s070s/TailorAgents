@@ -7,10 +7,11 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { newHome, newScratchRoot, noPwsh, removeScratchRoot, runInstall } from './helpers.mjs';
+import { REPO_DIR, SYNC, newHome, newScratchRoot, noPwsh, removeScratchRoot, runInstall, runPwsh, scratchEnv } from './helpers.mjs';
 
 const FORMER_FOLDER = 'OptimizeAgentsForPc';
 const CURRENT_FOLDER = 'TailorAgents';
+const UNINSTALL = path.join(REPO_DIR, 'uninstall.ps1');
 
 let scratchRoot;
 
@@ -94,4 +95,69 @@ test('Copilot\'s former hook file goes (backed up) when the current one is writt
   assert.ok(names.includes('tailor-agents.json'));
   assert.ok(!names.includes('optimize-agents.json'), 'Copilot would run the guards twice');
   assert.ok(names.some(name => name.startsWith('optimize-agents.json.bak-')), 'the former file is kept as a backup');
+});
+
+const uninstall = (layout, client, extraArgs = []) => runPwsh(['-File', UNINSTALL, '-Clients', client, '-Parts', 'setup', ...extraArgs],
+  scratchEnv(layout, { AGENTS_UNINSTALL_TRASH_DIR: path.join(layout.home, 'trash') }));
+
+// sync.ps1 into a scratch repo, so this repo is never written.
+function sync(layout, extraArgs = []) {
+  const repoDir = path.join(layout.home, 'repo');
+  fs.mkdirSync(path.join(repoDir, 'clients', 'claude', 'files'), { recursive: true });
+  return runPwsh(['-File', SYNC, '-Client', 'claude', '-RepoDir', repoDir, ...extraArgs], scratchEnv(layout));
+}
+
+// A set-up of Claude Code whose data folder still has its former name.
+function formerDataFolder(name) {
+  const layout = newHome(scratchRoot, name);
+  assert.equal(install(layout, 'claude').status, 0);
+  const current = path.join(layout.localAppData, CURRENT_FOLDER);
+  const former = path.join(layout.localAppData, FORMER_FOLDER);
+  fs.renameSync(current, former);
+  return { layout, current, former };
+}
+
+test('uninstall takes Copilot\'s former hook file with the set-up (R4-DIFF1-04)', { skip: noPwsh }, () => {
+  const layout = newHome(scratchRoot, 'uninstall-copilot-hook');
+  assert.equal(install(layout, 'copilot').status, 0);
+  const hooks = path.join(layout.copilot, 'hooks');
+  fs.renameSync(path.join(hooks, 'tailor-agents.json'), path.join(hooks, 'optimize-agents.json'));
+  const result = uninstall(layout, 'copilot');
+  assert.equal(result.status, 0, result.output);
+  assert.ok(!fs.existsSync(path.join(hooks, 'optimize-agents.json')), result.output);
+  assert.ok(!fs.existsSync(path.join(hooks, 'copilot-adapter.mjs')), result.output);
+  assert.doesNotMatch(result.output, /kept \(a kept config value names it\)/);
+});
+
+test('uninstall takes Codex blocks with the former marker names out and leaves the PC\'s own text (R4-DIFF5-06)', { skip: noPwsh }, () => {
+  const layout = newHome(scratchRoot, 'uninstall-codex-markers');
+  assert.equal(install(layout, 'codex').status, 0);
+  const configPath = path.join(layout.codex, 'config.toml');
+  const agentsPath = path.join(layout.codex, 'AGENTS.md');
+  fs.writeFileSync(configPath, `model = "mine"\n\n${withFormerNames(readText(configPath))}`);
+  // the marker lines only: the start line holds a hash of the block's text, which a former install took over its own
+  fs.writeFileSync(agentsPath, `${readText(agentsPath).replace(/(<!-- (?:>>>|<<<) )tailor-agents/g, '$1optimize-agents')}\n# My own notes\n`);
+  const result = uninstall(layout, 'codex');
+  assert.equal(result.status, 0, result.output);
+  for (const file of [configPath, agentsPath]) assert.doesNotMatch(readText(file), />>> (optimize|tailor)-agents/, file);
+  assert.match(readText(configPath), /^model = "mine"$/m);
+  assert.match(readText(agentsPath), /^# My own notes$/m);
+});
+
+test('uninstall and sync dry runs read the former data folder and move nothing (R4-DIFF5-06)', { skip: noPwsh }, () => {
+  const { layout, current, former } = formerDataFolder('dry-runs-former');
+  for (const result of [uninstall(layout, 'claude', ['-DryRun']), sync(layout, ['-DryRun'])]) {
+    assert.equal(result.status, 0, result.output);
+    assert.match(result.output, /would move: .*OptimizeAgentsForPc -> .*TailorAgents/);
+    assert.ok(fs.existsSync(former) && !fs.existsSync(current), 'a dry run moves nothing');
+  }
+});
+
+test('sync moves the former data folder to its current name (R4-DIFF5-06)', { skip: noPwsh }, () => {
+  const { layout, current, former } = formerDataFolder('sync-former');
+  const result = sync(layout);
+  assert.equal(result.status, 0, result.output);
+  assert.match(result.output, /moved: .*OptimizeAgentsForPc -> .*TailorAgents/);
+  assert.ok(!fs.existsSync(former));
+  assert.ok(fs.existsSync(path.join(current, 'selection.json')));
 });
