@@ -3239,5 +3239,8 @@
   { "tool": "PowerShell", "command": "'a','.env' | % { [string]$p = $_; Test-Path $p }", "expect": 0 },
   { "tool": "PowerShell", "command": "[string]$b = 'see .env'; $b += \"`n- x\"; gh pr create --title t --body $b", "expect": 0 },
   { "tool": "PowerShell", "command": "if ($a) { 1 } elseif (gc .env) { 2 }", "expect": 2, "reason": "never read secrets from the shell" },
-  { "tool": "PowerShell", "command": "'a','.env' | % { if ($a) { 1 } elseif (gc $_) { 2 } }", "expect": 2, "reason": "never read secrets from the shell" }
+  { "tool": "PowerShell", "command": "'a','.env' | % { if ($a) { 1 } elseif (gc $_) { 2 } }", "expect": 2, "reason": "never read secrets from the shell" },
+  { "tool": "PowerShell", "command": "(gc a.txt) + (gc .env)", "expect": 2, "reason": "never read secrets from the shell" },
+  { "tool": "PowerShell", "command": "$f = @(git ls-files src) + '.env'; gc $f", "expect": 2, "reason": "never read secrets from the shell" },
+  { "tool": "PowerShell", "command": "$x = ((git diff --name-only) + (git ls-files -o)).Count; $x", "expect": 0 }
 ]

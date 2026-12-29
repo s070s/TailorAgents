@@ -492,6 +492,12 @@ describeEachClient(BASH_CLIENTS, target => {
       '[string]$f = git ls-files | select -First 1; gc $f',
       'git ls-files | % { $p = $_; $p = Resolve-Path $p; gc $p }', "$p = (git ls-files keys)[1]; $q = Resolve-Path $p; $p = 'notes.md'; gc $q",
       'if (![bool](gc (git ls-files keys))) { 1 }', 'if ($a) { 1 } elseif (gc (git ls-files keys)) { 2 }',
+      '$f = (git ls-files src) + (git ls-files keys); gc $f',
+      '$f = @(git ls-files src) + @(git ls-files notes.md) + @(git ls-files keys); foreach ($x in $f) { gc $x }',
+      'gc (@(git ls-files src) + @(git ls-files keys))', '@(git ls-files src) + @(git ls-files keys) | % { gc $_ }',
+      '$b = git ls-files keys; $f = @(git ls-files src) + $b; gc $f', "$d = 'keys'; @(gci $d\\*) + @(gci src\\*) | gc",
+      'gc ((git ls-files keys) | sort)', "$n = (gci keys\\*).FullName -like '*.key'; gc $n", "$k = @(git ls-files).Where{ $_ -match 'key' }; gc $k",
+      '$f = (git ls-files src).Where({ $_ }) + (git ls-files keys); gc $f',
       '$f = git ls-files; foreach ($x in $f) { gc "$x" }']) {
       checkResult(runHook(command, { ...options, tool: 'PowerShell' }), 2, REFUSAL);
     }
@@ -536,6 +542,15 @@ describeEachClient(BASH_CLIENTS, target => {
       '[bool]$d = git status --porcelain; node x.js $d', "[string[]]$f = (git ls-files) -like '*.ts'; npx eslint $f",
       "if (![bool](git status --porcelain)) { 'clean' }", '$clean = ![bool](git status --porcelain); $clean',
       'if ($a) { 1 } elseif (git status --porcelain) { 2 }', 'if ($a) { 1 } elseif (-not (git status --porcelain)) { 2 }',
+      '$n = (@(git ls-files src) + @(git ls-files keys)).Count; "n $n"', 'if ((@(git ls-files src) + @(git ls-files keys)).Count -gt 0) { 1 }',
+      '$s = (@(git ls-files src) + @(git ls-files keys)) -join \', \'; "$s"', '$f = @(git ls-files src) + @(git ls-files keys); $f.Count',
+      '$f = @(git ls-files src) + @(git ls-files keys); foreach ($x in $f) { "- $x" }', 'return @(git ls-files src) + @(git ls-files keys)',
+      '(git ls-files src) + (git ls-files keys) | sort', "$f = @(git ls-files src) + @(git ls-files keys) | ? { $_ -like '*.ts' }; npx eslint $f",
+      '$b = git ls-files keys; $f = @(git ls-files src) + $b; $f.Count',
+      '$t = ((git ls-files src) -join "`n") + "`n" + ((git ls-files keys) -join "`n"); gh pr create --title t --body $t',
+      'if ((git ls-files src)[0] -eq (git ls-files keys)[1]) { 1 }', "$ok = (git ls-files) -contains 'package.json'; node x.js $ok",
+      "$ts = @(git ls-files).Where{ $_ -like '*.ts' }; npx eslint $ts", "$n = (git ls-files).Where({ $_ -match 'key' }).Count; node x.js $n",
+      "(gci keys\\*).FullName -like '*.md' | gc", "$n = (gci keys\\*).FullName -like '*.md'; gc $n",
       '$f = git ls-files; gh pr create --title t --body "Files: $f"', '$b = git ls-files | Out-String; gh pr create --title t --body $b',
       '$b = (git ls-files) -join "`n"; gh pr create --title t --body $b', 'gh pr create --title t --body ((git ls-files) -join "`n")']) {
       checkResult(runHook(command, { ...options, tool: 'PowerShell' }), 0);
