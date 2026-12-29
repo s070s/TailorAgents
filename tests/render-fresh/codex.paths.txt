@@ -12,6 +12,7 @@ hooks/cc/client.json
 hooks/cc/foreign.js
 hooks/cc/fsutil.js
 hooks/cc/git.js
+hooks/cc/guard-runner.js
 hooks/cc/lib.js
 hooks/cc/patch.js
 hooks/cc/paths.js

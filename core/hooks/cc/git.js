@@ -64,6 +64,5 @@ function repoSnapshotFilePath(sessionId, topLevel) {
 
 module.exports = {
   dirtySignatures,
-  parsePorcelainZ,
   repoSnapshotFilePath,
 };

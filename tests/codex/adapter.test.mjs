@@ -168,8 +168,10 @@ test('verdictOf reads exit 2, deny and ask, lets exit 0 pass and refuses a guard
   const ask = JSON.stringify({ hookSpecificOutput: { permissionDecision: 'ask', permissionDecisionReason: 'git push needs your confirmation (skipped in Bypass permissions mode)' } });
   assert.deepEqual(adapter.verdictOf({ status: 0, stdout: ask, stderr: '' }), { kind: 'ask', reason: 'git push needs your confirmation' });
   assert.equal(adapter.verdictOf({ status: 0, stdout: '', stderr: '' }).kind, 'allow');
-  assert.deepEqual(adapter.verdictOf({ status: -1, stdout: '', stderr: '', error: 'spawn failed' }, 'pre-bash.js'),
-    { kind: 'deny', reason: 'hook pre-bash: did not answer (spawn failed), so the call was not run. Use: run the call again; if it repeats, split the call' });
+  assert.deepEqual(adapter.verdictOf({ status: -1, stdout: '', stderr: '', error: 'spawnSync node ETIMEDOUT' }, 'pre-bash.js'),
+    { kind: 'deny', reason: 'hook pre-bash: did not answer (spawnSync node ETIMEDOUT), so the call was not run. Use: run the call again; if it repeats, split the call' });
+  // the same hint as Copilot's adapter gives: a node that cannot start is no time-out
+  assert.match(adapter.verdictOf({ status: -1, stdout: '', stderr: '', error: 'spawnSync node ENOENT' }, 'pre-bash.js').reason, /Use: tell the user/);
   assert.equal(adapter.verdictOf({ status: 1, stdout: '', stderr: 'boom\n' }).kind, 'deny');
 });
 
@@ -1487,4 +1489,16 @@ test('pre-tool gives the guard script the kill moment of the adapter in AGENT_HO
   const deadline = Number(fs.readFileSync(recordFile, 'utf8'));
   assert.ok(deadline > before, 'the deadline lies in the future');
   assert.ok(deadline <= before + HOOK_TIMEOUT_MS * 4, 'and within the time of the event');
+});
+
+// ADCOPILOT-09: the guard runner is shared with the other adapter; without it pre-tool refuses, it does not pass
+test('pre-tool refuses every call when the shared guard runner is missing from the install', () => {
+  const brokenTree = path.join(SCRATCH_DIR, 'no-guard-runner-tree');
+  fs.cpSync(path.join(TREE_DIR), brokenTree, { recursive: true });
+  fs.rmSync(path.join(brokenTree, 'hooks', 'cc', 'guard-runner.js'));
+  const result = spawnSync(process.execPath, [path.join(brokenTree, 'hooks', 'codex-adapter.mjs'), 'pre-tool'], {
+    input: JSON.stringify({ tool_name: 'Bash', tool_input: { command: 'git status' }, cwd: PROJECT_DIR }), encoding: 'utf8', timeout: HOOK_TIMEOUT_MS, cwd: PROJECT_DIR,
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /"permissionDecision":"deny"/);
 });

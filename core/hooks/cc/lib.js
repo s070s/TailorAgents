@@ -15,7 +15,6 @@ const secrets = require('./secrets');
 
 module.exports = {
   BUSY_ORPHANS_FILE: paths.BUSY_ORPHANS_FILE,
-  BUSY_ORPHANS_NOTE: paths.BUSY_ORPHANS_NOTE,
   HOOK_TIME_BUDGETS_MS: proc.HOOK_TIME_BUDGETS_MS,
   SEEN_BUSY_FILE: paths.SEEN_BUSY_FILE,
   TEMP_DIR: paths.TEMP_DIR,

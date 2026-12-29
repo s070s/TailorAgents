@@ -28,6 +28,7 @@ A cell is `present` (the client's render holds the item), `equivalent: <what the
 | `file:hooks/cc/foreign.js` | present | present | present | present |
 | `file:hooks/cc/fsutil.js` | present | present | present | present |
 | `file:hooks/cc/git.js` | present | present | present | present |
+| `file:hooks/cc/guard-runner.js` | present | present | present | present |
 | `file:hooks/cc/lib.js` | present | present | present | present |
 | `file:hooks/cc/patch.js` | present | present | present | present |
 | `file:hooks/cc/paths.js` | present | present | present | present |

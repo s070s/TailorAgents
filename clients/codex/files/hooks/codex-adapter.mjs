@@ -49,7 +49,7 @@
 // error themselves (exit 2), and verdictOf turns any other exit code into a deny. A missing or invalid hooks/cc/client.json makes the guard scripts themselves refuse.
 // hooks.json runs post-tool only for the edit tools (its matcher); pre-tool runs for every tool, so a tool this file
 // does not know is still checked.
-import { spawn, spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
@@ -67,12 +67,14 @@ const RULES_FILE_NAME = 'rules/tailor-agents.rules';
 // The patch parser, the bare-interpreter check, the read-only names and the ask coverage are loaded here, not imported, so a missing or broken
 // file makes every pre-tool call fail closed (answerText refuses it) instead of crashing before any answer, which Codex
 // would read as "run the tool".
+let runner = null;
 let patch = null;
 let interpreters = null;
 let asks = null;
 let readOnly = null;
 let loadError = null;
 try {
+  runner = require('./cc/guard-runner.js');
   patch = require('./cc/patch.js');
   interpreters = require('./cc/bare-interpreter.js');
   readOnly = require('./cc/read-only-tool.js');
@@ -96,7 +98,6 @@ try {
 }
 
 const EXIT_BLOCK = 2;
-const KILL_MARGIN_MS = 1000;
 // timeouts of the PreToolUse, PermissionRequest and PostToolUse hooks in codex-hooks.json (the adapter test keeps them equal); the
 // deadline of an event's guards is its timeout minus a margin for node's start and Codex's own overhead
 export const PRE_TOOL_TIMEOUT_SEC = 30;
@@ -108,13 +109,11 @@ const OUT_OF_TIME = "the hook event's time ran out";
 // what the model can do about a guard that did not answer: after a time-out run the call again, else tell the user
 const RETRY_HINT = 'Use: run the call again; if it repeats, split the call';
 const REINSTALL_HINT = 'Use: tell the user (a guard script is missing or broken: install.ps1 -Clients codex reinstalls it)';
-const DEFAULT_BUDGET_MS = 10000;
 const DEFAULT_MODE = 'default';
 // Codex sends Claude's permission mode names; anything else is read as the default mode. bypassPermissions is read
 // as the default too: Codex reports it for the danger-full-access sandbox, which says nothing about approvals, so an
 // ask-first command no prompt rule covers is refused in every mode (docs/CLIENT-FACTS.md, Codex).
 const PERMISSION_MODES = new Set(['default', 'acceptEdits', 'plan', 'dontAsk']);
-const CONFIRMATION_SUFFIX = / \(skipped in Bypass permissions mode\)$/;
 export const ACTIVE_LINE = 'guards: active (TailorAgents hooks for Codex)';
 export const ASK_HINT = 'Codex asks before an ask-first command only when it runs as a plain top-level command spelled as '
   + `in ${RULES_FILE_NAME} (words of letters, digits and _ . / - : = only, commands joined only by ;; no `
@@ -258,78 +257,24 @@ const isListCommand = toolInput => Boolean(toolInput) && typeof toolInput === 'o
 let eventDeadline = Infinity;
 const timeLeftMs = () => eventDeadline - Date.now();
 
-function budgetMs(key) {
-  return (client && client.hookBudgetsMs[key]) || DEFAULT_BUDGET_MS;
-}
-
 function childEnvironment() {
   return { ...process.env, [(client && client.configDirEnv) || OWN_CONFIG_DIR_ENV]: CONFIG_DIR };
 }
 
-const workingDirectory = cwd => (cwd && fs.existsSync(cwd) ? cwd : undefined);
-
-// Runs one guard script and waits for it, at most its budget and never past the event's deadline:
-// { status, stdout, stderr, error }. A script that cannot start, outlasts its time or is not run because the event's
-// time ran out counts as status -1 (pre-tool verdicts refuse it; the other events carry on without it).
+// Runs one guard script within the event's deadline (hooks/cc/guard-runner.js).
 export function runGuard(scriptName, args, payload, cwd) {
-  const key = [scriptName, ...args].join(' ');
-  const timeLeft = timeLeftMs();
-  if (timeLeft <= 0) {
-    log(`${key}: not run, ${OUT_OF_TIME}`);
-    return { status: -1, stdout: '', stderr: '', error: OUT_OF_TIME };
-  }
-  // the hook ends its own children before this moment (proc.js), so a kill at it leaves none running
-  const timeoutMs = Math.min(budgetMs(key) + KILL_MARGIN_MS, timeLeft);
-  const result = spawnSync(process.execPath, [path.join(GUARDS_DIR, scriptName), ...args], {
-    input: JSON.stringify(payload),
-    encoding: 'utf8',
-    cwd: workingDirectory(cwd),
-    env: { ...childEnvironment(), AGENT_HOOK_DEADLINE_MS: String(Date.now() + timeoutMs) },
-    timeout: timeoutMs,
-    windowsHide: true,
-  });
-  if (result.error) log(`${key}: ${result.error.message}`);
-  return {
-    status: result.status === null ? -1 : result.status,
-    stdout: result.stdout || '',
-    stderr: result.stderr || '',
-    error: result.error ? result.error.message : '',
-  };
-}
-
-function hookDecision(result) {
-  if (result.status !== 0 || result.stdout.trim() === '') return null;
-  try {
-    const output = JSON.parse(result.stdout).hookSpecificOutput;
-    return output && typeof output === 'object' ? output : null;
-  } catch {
-    return null;
-  }
+  const configDirEnv = (client && client.configDirEnv) || OWN_CONFIG_DIR_ENV;
+  return runner.guardRunner({ configDir: CONFIG_DIR, configDirEnv, budgets: client && client.hookBudgetsMs, timeLeftMs, log })(scriptName, args, payload, cwd);
 }
 
 // A guard's answer as { kind: 'allow' | 'deny' | 'ask', reason }: exit 2 with its stderr or a deny decision refuses, and
 // so does a guard that did not answer (any status other than 0 and 2: missing, crashed, killed, out of time).
 export function verdictOf(result, scriptName = 'guard') {
-  if (result.status !== 0 && result.status !== EXIT_BLOCK) {
-    const firstStderrLine = String(result.stderr || '').split(/\r?\n/).map(line => line.trim()).find(Boolean);
-    const why = firstStderrLine || result.error || `exit ${result.status}`;
-    // status -1: not started, killed or not run for lack of time; any other status: the script failed
-    const hint = result.status === -1 ? RETRY_HINT : REINSTALL_HINT;
-    return { kind: 'deny', reason: `hook ${scriptName.replace(/\.js$/, '')}: did not answer (${why}), so the call was not run. ${hint}` };
-  }
-  if (result.status === EXIT_BLOCK) return { kind: 'deny', reason: result.stderr.trim() || 'refused by a guard script' };
-  const decision = hookDecision(result);
-  if (decision && decision.permissionDecision === 'deny') return { kind: 'deny', reason: decision.permissionDecisionReason || 'refused by a guard script' };
-  if (decision && decision.permissionDecision === 'ask') {
-    const reason = String(decision.permissionDecisionReason || 'this command needs the user\'s confirmation').replace(CONFIRMATION_SUFFIX, '');
-    return { kind: 'ask', reason };
-  }
-  return { kind: 'allow', reason: '' };
-}
-
-function contextOf(result) {
-  const decision = hookDecision(result);
-  return decision && isText(decision.additionalContext) ? decision.additionalContext : '';
+  const answer = runner.guardAnswer(result);
+  if (answer.kind !== 'failed') return { kind: answer.kind, reason: answer.reason || '' };
+  const why = answer.detail || `exit ${result.status}`;
+  const hint = answer.ranOutOfTime ? RETRY_HINT : REINSTALL_HINT;
+  return { kind: 'deny', reason: `hook ${scriptName.replace(/\.js$/, '')}: did not answer (${why}), so the call was not run. ${hint}` };
 }
 
 const deny = reason => ({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: reason } });
@@ -728,7 +673,7 @@ function postTool(payload) {
   const notes = [];
   for (const edit of editPayloads(payload.tool_input, payload.cwd, { includeDeleted: false })) {
     const result = runGuard('post-edit-write.js', [], { cwd: payload.cwd, session_id: payload.session_id, ...edit }, payload.cwd);
-    const text = result.status === EXIT_BLOCK ? result.stderr.trim() : contextOf(result) || uncheckedNote(result, edit.tool_input.file_path);
+    const text = result.status === EXIT_BLOCK ? result.stderr.trim() : runner.contextOf(result) || uncheckedNote(result, edit.tool_input.file_path);
     if (text) notes.push(text);
   }
   if (notes.length === 0) return null;
