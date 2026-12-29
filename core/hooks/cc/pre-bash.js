@@ -6787,6 +6787,108 @@ function checkGuardItemsInBlock(command, name, args, words, start, context) {
   if (!expression && guardUse(name, args, [-1], context.dialect) === 'write') refuseGuard(shown, `${name} may write them`);
 }
 
+// --- A path a PowerShell ( ) builds from values of the line ---
+// foreach ($f in 'hooks', 'x') { Copy-Item $f (Join-Path $HOME ".x\$f") }: a ( ) is read as written by concatenatedTexts, so
+// the values its variables hold or may hold are put in here, for the installed guards only.
+
+// The paths Join-Path, + and [IO.Path]::Combine may build in this command.
+function builtPathTexts(command, name, start, context) {
+  const { words } = command;
+  const texts = [];
+  if (name === 'join-path') {
+    const joined = joinedPathTexts(command, words.slice(start + 1), context);
+    return joined === TOO_MANY_CANDIDATES ? texts : joined;
+  }
+  const isPlus = token => token !== undefined && token.value === '+' && !token.quoted;
+  // (what stands before the last ( is the call the path is given to)
+  const add = (lists, change) => {
+    const built = combinedTexts(lists, joinedParts);
+    if (built !== TOO_MANY_CANDIDATES) texts.push(...built.map(text => change(text.slice(text.lastIndexOf('(') + 1).replace(/[,\s]+$/, ''))));
+  };
+  for (let index = start; index < words.length; index++) {
+    if (isPlus(words[index + 1])) {
+      const parts = [words[index]];
+      while (isPlus(words[index + 1]) && words[index + 2]) parts.push(words[index += 2]);
+      add(parts.map(token => partTexts(token, context, 'powershell')), text => text);
+    } else if (/\]::(?:combine|join)\(/i.test(words[index].value)) {
+      const parts = words.slice(index).flatMap(token => [partTexts(token, context, 'powershell'), [',']]);
+      add(parts, text => text.split(',').map(part => part.trim()).filter(Boolean).join('/'));
+      break;
+    }
+  }
+  return texts;
+}
+
+// The calls and commands whose argument the path is, the nearest first, each as its words before and after that argument:
+// those glued to it ([IO.File]::Delete($d), then the command around each ( it stands in. _ stands for another ( ) there.
+function pathTakers(command, start) {
+  const own = command.words.slice(start).map(token => token.value).join(' ');
+  const calls = [...own.matchAll(/(?:\[[\w.]+\]::|\.)\w+(?=\()/g)].map(match => ({ before: [match[0]], after: [] })).reverse();
+  // (a quoted text at the head of an expression keeps its quote: 'x ' + ( ) runs no command)
+  const textOf = (token, index) => (token.quoted && index === 0 ? `'${token.value}'` : token.value.replace(/\($/, ''));
+  const takers = [];
+  let closed = 0;
+  let ended = false;
+  for (let current = command; current && !ended; current = current.previous) {
+    for (const operator of [...(current.beforeRawOperators || [])].reverse()) {
+      if (operator === ')') {
+        closed++;
+        if (closed === 1 && takers.length > 0) takers.at(-1).before.unshift('_');
+      } else if (GROUP_OPENERS.has(operator) && closed > 0) {
+        closed--;
+      } else if (operator === '(') {
+        takers.push({ before: [], after: [] });
+      } else if (operator !== WORD_PAREN && closed === 0) {
+        ended = true;
+        break;
+      }
+    }
+    if (!ended && takers.length > 0 && closed === 0 && current.previous) takers.at(-1).before.unshift(...current.previous.words.map(textOf));
+  }
+  let level = 0;
+  let depth = 0;
+  for (let current = command; current && level <= takers.length; current = current.next) {
+    if (current !== command && depth === 0 && level > 0) takers[level - 1].after.push(...current.words.map(token => token.value));
+    for (const operator of current.afterRawOperators || []) {
+      if (operator === ')') {
+        if (depth === 0) level++;
+        else depth--;
+      } else if (GROUP_OPENERS.has(operator)) {
+        if (depth === 0 && level > 0 && level <= takers.length) takers[level - 1].after.push('_');
+        depth++;
+      } else if (operator !== WORD_PAREN && depth === 0) {
+        return [...calls, ...takers];
+      }
+    }
+  }
+  return [...calls, ...takers];
+}
+
+const READING_VERB = /^(?:get|test|import|measure|compare|resolve|read)-/;
+
+// True when what takes a path a ( ) builds may write it. The nearest command decides, with the path as its next argument
+// (Copy-Item x ( ) writes it, Copy-Item ( ) x reads it); a keyword, an assignment, a cast, a call that only makes a text and
+// a command that only shows the name hand it on.
+function pathMayBeWritten(command, start) {
+  for (const { before: words, after } of pathTakers(command, start)) {
+    if (POWERSHELL_ASSIGNMENT_OPS.has(words[1])) words.splice(0, 2);
+    while (words.length > 0 && (STATEMENT_KEYWORDS.has(words[0].toLowerCase()) || POWERSHELL_GROUP_KEYWORDS.has(words[0].toLowerCase())
+      || POWERSHELL_CAST_WORD.test(words[0]))) words.shift();
+    if (words.length === 0) continue;
+    const [first, ...args] = words;
+    const name = commandName(first);
+    if (DOTNET_READ_CALL.test(first)) return false;
+    if (EXPRESSION_START.test(first) || first.startsWith('.')) {
+      if (WRITE_CODE.test(first) || /\.(?:copyto|moveto)$/i.test(first)) return true;
+      continue;
+    }
+    if (name === 'return' || NAME_SHOWERS.has(name)) continue;
+    const use = guardUse(name, [...args, '_', ...after], [args.length], 'powershell');
+    if (use !== 'names') return use === 'write' && !READING_VERB.test(name);
+  }
+  return false;
+}
+
 // The installed guards are never written, moved, deleted or linked by a shell command, in any mode: what pathScope
 // lists (redirect targets, checked words, the joined path, the concatenated texts and an interpreter's
 // code) are compared with them, and a command that names one passes only when it reads it (guardUse). Names printed
@@ -6828,6 +6930,8 @@ function checkInstalledGuards(scope, command, context) {
   const outerReads = GUARD_CONTENT_READERS.has(outerName) || DOTNET_READ_CALL.test(outerName);
   const namedText = concatenation.texts.find(text => guardOf(text));
   if (namedText && (!outerReads || WRITE_CODE.test(namedText))) refuseGuard(namedText, `${outerName} may write it`);
+  const builtPath = context.dialect === 'powershell' ? builtPathTexts(command, name, start, context).find(guardOf) : undefined;
+  if (builtPath && pathMayBeWritten(command, start)) refuseGuard(builtPath, 'the command that gets it from the ( ) may write it');
   if (fedNames) {
     // the names a command before it printed into the pipe: this command gets them as its input
     const use = name === null ? 'read' : guardUse(name, args, [-1], context.dialect);
