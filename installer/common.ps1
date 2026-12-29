@@ -1560,6 +1560,25 @@ function Test-OwnHookCommand([string]$Command) {
     return $false
 }
 
+# --- Codex's config.toml (clients/codex install.ps1 and sync.ps1)
+
+# Runs tools/toml-merge.mjs with its two streams apart, because Node's own warnings go to stderr and would break the
+# JSON on stdout. result: the parsed answer; failure: why there is none ($null when it worked).
+function Invoke-TomlMerge([string[]]$Arguments) {
+    $PSNativeCommandUseErrorActionPreference = $false
+    $lines = @(& node (Join-Path $RepoDir 'tools\toml-merge.mjs') @Arguments 2>&1)
+    $exitCode = $LASTEXITCODE
+    $output = @($lines | Where-Object { $_ -isnot [System.Management.Automation.ErrorRecord] }) -join "`n"
+    $errorText = @($lines | Where-Object { $_ -is [System.Management.Automation.ErrorRecord] } | ForEach-Object { "$_" }) -join ' '
+    $result = $null
+    try { $result = $output | ConvertFrom-Json -AsHashtable } catch { Write-Verbose "no JSON: $($_.Exception.Message)" }
+    if ($exitCode -eq 0 -and $result) { return [ordered]@{ result = $result; failure = $null } }
+    # a file it cannot read gives one { error } line; anything else is shown as it came
+    $failure = if ($result) { $result['error'] }
+    if (-not $failure) { $failure = "toml-merge.mjs $($Arguments[0]) failed: $("$errorText $output".Trim() -replace "`n", ' ')" }
+    return [ordered]@{ result = $null; failure = $failure }
+}
+
 # --- OpenCode's MCP servers (its install.ps1 and sync.ps1 read an OpenCode 1 config the same way)
 
 # A 1.x time-out is one number for the start, the tool catalog and each call; OpenCode 2 names the three.

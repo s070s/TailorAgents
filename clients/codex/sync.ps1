@@ -41,16 +41,9 @@ function Get-PortableCodexConfig {
     $spec = [ordered]@{ paths = Get-CodexPathToken; secrets = $secrets }
     $specPath = Join-Path $ToolkitStaging 'codex-export-spec.json'
     Write-Utf8LfFile $specPath ($spec | ConvertTo-Json -Depth 10)
-    $PSNativeCommandUseErrorActionPreference = $false
-    $output = & node (Join-Path $RepoDir 'tools\toml-merge.mjs') 'export' $LiveCodexConfigPath (Join-Path $Target 'config.toml') $specPath 2>&1
-    $outputText = ($output | ForEach-Object { "$_" }) -join "`n"
-    if ($LASTEXITCODE -ne 0) {
-        # a file it cannot read gives one { error } line; anything else is shown as it came
-        $failure = try { ($outputText | ConvertFrom-Json -AsHashtable)['error'] } catch { $null }
-        if (-not $failure) { $failure = "toml-merge.mjs export failed: $($outputText -replace "`n", ' ')" }
-        throw "sync.ps1 -Client codex: $failure"
-    }
-    $result = $outputText | ConvertFrom-Json -AsHashtable
+    $export = Invoke-TomlMerge @('export', $LiveCodexConfigPath, (Join-Path $Target 'config.toml'), $specPath)
+    if ($export.failure) { throw "sync.ps1 -Client codex: $($export.failure)" }
+    $result = $export.result
     return [ordered]@{ text = $result['text']; secretPaths = @(@($result['secretPaths']) | Where-Object { $_ } | Sort-Object -Unique); differingKeys = @(@($result['differingKeys']) | Where-Object { $_ }) }
 }
 
