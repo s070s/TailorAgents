@@ -91,6 +91,8 @@ function Get-ClientConfigFile {
 
 # uninstall.ps1: opencode.json and env.json without the repo's part, and the rule record.
 function Clear-ClientConfig {
+    $issuesBefore = $Issues.Count
+    $oldCopiesBefore = $script:OldCopyIssueCount
     Clear-OpenCodeConfig
     $envPath = Join-Path $ClientTree 'env.json'
     if (Test-Path -LiteralPath $envPath) {
@@ -99,6 +101,9 @@ function Clear-ClientConfig {
         $incoming = if ($record) { $record } else { ConvertFrom-PortableNode (Read-JsonFile $envPath) }
         Clear-RepoJson -Path (Join-Path $ConfigDir 'env.json') -Label 'env.json' -Incoming $incoming
     }
+    # a config that could not be read is cleaned by the next uninstall, which needs the rule record (an old copy the
+    # bin did not take says nothing about the config)
+    if ($Issues.Count - $issuesBefore -gt $script:OldCopyIssueCount - $oldCopiesBefore) { return }
     Clear-GeneratedFile $RuleRecordName
 }
 
@@ -286,6 +291,20 @@ function ConvertFrom-V1Permission($Permission) {
     return , $rules
 }
 
+# An OpenCode 1 "tools" object (tool name -> on or off) as OpenCode 2 rules. Several tools share one action (write and
+# patch are edit): one switched off decides it.
+function ConvertFrom-V1Tool($Tools) {
+    $effects = [ordered]@{}
+    if ($Tools -is [System.Collections.IDictionary]) {
+        foreach ($tool in @($Tools.Keys)) {
+            $action = if ($V1PermissionActions.ContainsKey($tool)) { $V1PermissionActions[$tool] } else { $tool }
+            if ($effects.Contains($action) -and $effects[$action] -eq 'deny') { continue }
+            $effects[$action] = if ($Tools[$tool]) { 'allow' } else { 'deny' }
+        }
+    }
+    return @($effects.Keys | ForEach-Object { ConvertTo-PermissionRule -Action $_ -Resource '*' -Effect $effects[$_] })
+}
+
 # How strict a rule's effect is (-1 for an unknown one, which never counts as stricter).
 function Get-EffectStrictness($Rule) {
     if ($Rule -isnot [System.Collections.IDictionary]) { return -1 }
@@ -372,6 +391,12 @@ function Save-RuleRecord($Incoming) {
     Install-GeneratedFile -Path (Join-Path $ConfigDir $RuleRecordName) -Text (($document | ConvertTo-Json -Depth 5) + "`n") -Label $RuleRecordName
 }
 
+# A 1.x time-out is one number for the start, the tool catalog and each call; OpenCode 2 names the three.
+function ConvertFrom-V1McpTimeout($Timeout) {
+    if ($Timeout -is [System.Collections.IDictionary]) { return $Timeout }
+    return [ordered]@{ startup = $Timeout; catalog = $Timeout; execution = $Timeout }
+}
+
 # The OAuth settings of a server under their OpenCode 2 names; "oauth": false stays.
 function ConvertFrom-V1McpOAuth($OAuth) {
     if ($OAuth -isnot [System.Collections.IDictionary]) { return $OAuth }
@@ -383,8 +408,7 @@ function ConvertFrom-V1McpOAuth($OAuth) {
     return $converted
 }
 
-# An OpenCode 1 mcp server entry as OpenCode 2 writes it: "enabled" becomes its inverse "disabled", a number "timeout"
-# applies to both the tool catalog and each call.
+# An OpenCode 1 mcp server entry as OpenCode 2 writes it: "enabled" becomes its inverse "disabled".
 function ConvertFrom-V1McpServer($Server) {
     if ($Server -isnot [System.Collections.IDictionary]) { return $Server }
     $entry = [ordered]@{}
@@ -392,9 +416,7 @@ function ConvertFrom-V1McpServer($Server) {
         switch ($key) {
             'enabled' { $entry['disabled'] = -not [bool]$Server[$key] }
             'oauth' { $entry['oauth'] = ConvertFrom-V1McpOAuth $Server[$key] }
-            'timeout' {
-                $entry['timeout'] = if ($Server[$key] -is [System.Collections.IDictionary]) { $Server[$key] } else { [ordered]@{ catalog = $Server[$key]; execution = $Server[$key] } }
-            }
+            'timeout' { $entry['timeout'] = ConvertFrom-V1McpTimeout $Server[$key] }
             default { $entry[$key] = $Server[$key] }
         }
     }
@@ -421,7 +443,7 @@ function Get-McpServerMap($Mcp) {
 # The "mcp" object in its OpenCode 2 form.
 function ConvertFrom-V1Mcp($Mcp) {
     $converted = [ordered]@{}
-    if ($Mcp.Contains('timeout')) { $converted['timeout'] = $Mcp['timeout'] }
+    if ($Mcp.Contains('timeout')) { $converted['timeout'] = ConvertFrom-V1McpTimeout $Mcp['timeout'] }
     $converted['servers'] = Get-McpServerMap $Mcp
     return $converted
 }
@@ -511,8 +533,8 @@ function Merge-AgentSetting($Existing, $Incoming) {
     return $merged
 }
 
-# The keys an OpenCode 1 set-up wrote, moved to their OpenCode 2 names: autoupdate -> update, permission -> permissions
-# (after the PC's 2.x rules), each agent's model and variant as Move-V1AgentModel says, flat MCP servers ->
+# The keys an OpenCode 1 set-up wrote, moved to their OpenCode 2 names: autoupdate -> update, tools and permission ->
+# permissions (before the PC's 2.x rules), each agent's model and variant as Move-V1AgentModel says, flat MCP servers ->
 # mcp.servers. Other OpenCode 1 keys stay: OpenCode 2 still reads them.
 function ConvertFrom-V1Config($Config) {
     if ($Config.Contains('autoupdate')) {
@@ -520,12 +542,15 @@ function ConvertFrom-V1Config($Config) {
         if (-not $Config.Contains('update') -and $V1UpdateValues.ContainsKey($value)) { $Config['update'] = $V1UpdateValues[$value] }
         $Config.Remove('autoupdate')
     }
-    if ($Config.Contains('permission')) {
+    if ($Config.Contains('permission') -or $Config.Contains('tools')) {
+        # the last match wins: "permission" counts over "tools", and the PC's 2.x rules over both
         $rules = [System.Collections.Generic.List[object]]::new()
-        foreach ($rule in @($(if ($Config.Contains('permissions')) { $Config['permissions'] }) | Where-Object { $null -ne $_ })) { $rules.Add($rule) }
+        foreach ($rule in (ConvertFrom-V1Tool $Config['tools'])) { $rules.Add($rule) }
         foreach ($rule in (ConvertFrom-V1Permission $Config['permission'])) { $rules.Add($rule) }
+        foreach ($rule in @($Config['permissions'] | Where-Object { $null -ne $_ })) { $rules.Add($rule) }
         $Config['permissions'] = $rules
         $Config.Remove('permission')
+        $Config.Remove('tools')
     }
     if ($Config.Contains('agent') -and $Config['agent'] -is [System.Collections.IDictionary]) { Move-V1AgentModel $Config }
     if ($Config.Contains('mcp') -and $Config['mcp'] -is [System.Collections.IDictionary]) { $Config['mcp'] = ConvertFrom-V1Mcp $Config['mcp'] }
@@ -598,9 +623,12 @@ function Merge-OpenCodeConfig($Existing, $Incoming, $InstalledRules) {
 }
 
 # The shell tool runs Git Bash, which the rules, skills and the pre-bash guard assume (OpenCode 2's own default on
-# Windows is Windows PowerShell 5.1). A shell this PC chose itself stays.
+# Windows is Windows PowerShell 5.1). A shell this PC chose itself stays, but not the path of a bash.exe that is gone
+# (Git moved since an install wrote it); a bare name such as pwsh is looked up on PATH.
 function Add-ShellSetting($Config) {
-    if ($Config.Contains('shell') -and "$($Config['shell'])") { return }
+    $shell = "$($Config['shell'])"
+    $isGoneBash = [IO.Path]::IsPathRooted($shell) -and (Split-Path -Leaf $shell) -eq 'bash.exe' -and -not (Test-Path -LiteralPath $shell)
+    if ($shell -and -not $isGoneBash) { return }
     if ($PcProfile.gitBash) { $Config['shell'] = $PcProfile.gitBash; return }
     $ManualSteps.Add('Git Bash was not found, so OpenCode''s shell tool stays on Windows PowerShell 5.1: install Git for Windows and run install.ps1 -Clients opencode again (the rules and the pre-bash guard expect Git Bash)')
 }

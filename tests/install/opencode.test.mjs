@@ -824,3 +824,51 @@ test('opencode merge: -AgentModel takes an agent name in any letter case and wri
   ]);
   assert.deepEqual(config, { agents: { reviewer: { model: 'p/c' } } });
 });
+
+test('opencode merge: a Git Bash shell that is gone is replaced, a present one and a bare program name stay', { skip: noPwsh }, () => {
+  const present = path.join(scratchRoot, 'present-git', 'bin', 'bash.exe');
+  writeTree(path.dirname(present), { 'bash.exe': '' });
+  const gone = path.join(scratchRoot, 'gone-git', 'bin', 'bash.exe');
+  const shells = runStepFunctions([
+    "$PcProfile = [ordered]@{ gitBash = 'C:\\New\\Git\\bin\\bash.exe' }",
+    `$shells = foreach ($shell in ${psValue([gone, present, 'pwsh', path.join(scratchRoot, 'gone', 'nu.exe')])}) { $config = [ordered]@{ shell = $shell }; Add-ShellSetting $config; $config['shell'] }`,
+    'ConvertTo-Json -InputObject @($shells) -Compress',
+  ]);
+  assert.deepEqual(shells, ['C:\\New\\Git\\bin\\bash.exe', present, 'pwsh', path.join(scratchRoot, 'gone', 'nu.exe')]);
+});
+
+test('opencode merge: an OpenCode 1 "tools" switch-off meets the repo\'s rules, and a 2.x rule of the PC counts over a 1.x one', { skip: noPwsh }, () => {
+  const existing = {
+    tools: { webfetch: false, 'my-tool': false, bash: false, write: false, patch: true, read: true, lsp: false },
+    permission: { lsp: 'allow', custom: 'allow' },
+    permissions: [ruleOf('custom', '*', 'deny')],
+  };
+  const merged = runStepFunctions([
+    '$Inventory = [ordered]@{}',
+    `$merged = Merge-OpenCodeConfig -Existing ${psValue(existing)} -Incoming ${psValue(repoConfig())} -InstalledRules $null`,
+    'ConvertTo-Json -InputObject $merged -Depth 6 -Compress',
+  ]);
+  assert.ok(!('tools' in merged));
+  assert.equal(effectOf(merged.permissions, 'webfetch', 'https://a.example'), 'deny');
+  assert.equal(effectOf(merged.permissions, 'my-tool', 'x'), 'deny');
+  assert.equal(effectOf(merged.permissions, 'shell', 'ls'), 'deny');
+  assert.equal(effectOf(merged.permissions, 'read', 'a.txt'), 'allow');
+  assert.equal(effectOf(merged.permissions, 'lsp', 'a.txt'), 'allow', 'permission counts over tools');
+  assert.equal(effectOf(merged.permissions, 'edit', 'a.txt'), 'deny', 'write switched off decides edit, although patch is on');
+  assert.equal(effectOf(merged.permissions, 'custom', 'x'), 'deny', 'the 2.x rule counts');
+  assert.equal(merged.permissions.filter(rule => rule.action === 'webfetch').length, 1, 'in the repo\'s place');
+});
+
+test('opencode merge: a 1.x start time-out, of a server and of "mcp", is kept as the three 2.x time-outs', { skip: noPwsh }, () => {
+  const object = { catalog: 1 };
+  const existing = { mcp: { timeout: 30000, far: { type: 'remote', url: 'https://a.example', timeout: 60000 }, set: { type: 'local', command: ['x'], timeout: object } } };
+  const merged = runStepFunctions([
+    '$Inventory = [ordered]@{}',
+    `$merged = Merge-OpenCodeConfig -Existing ${psValue(existing)} -Incoming ([ordered]@{ mcp = [ordered]@{ servers = [ordered]@{} } }) -InstalledRules $null`,
+    'ConvertTo-Json -InputObject $merged["mcp"] -Depth 5 -Compress',
+  ]);
+  const all = number => ({ startup: number, catalog: number, execution: number });
+  assert.deepEqual(merged.timeout, all(30000));
+  assert.deepEqual(merged.servers.far.timeout, all(60000));
+  assert.deepEqual(merged.servers.set.timeout, object);
+});

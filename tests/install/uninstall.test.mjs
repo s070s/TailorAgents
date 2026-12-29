@@ -1166,6 +1166,16 @@ test('uninstall opencode takes the model-only agent entries -AgentModel wrote, a
   assert.match(kept.output, /opencode\.json: agents\.searcher\.description/);
 });
 
+test('uninstall opencode keeps the rule record when opencode.json cannot be read', { skip: noPwsh }, () => {
+  const layout = newLayout('unreadable-config');
+  install(layout, 'opencode');
+  const configPath = path.join(layout.opencode, 'opencode.json');
+  fs.writeFileSync(configPath, `// mine\n${readText(configPath)}`);
+  const result = uninstall(layout, ['-Clients', 'opencode', '-Parts', 'setup']);
+  assert.match(result.output, /opencode\.json on this PC is not plain JSON/);
+  assert.ok(fs.existsSync(path.join(layout.opencode, 'opencode-repo-rules.json')), 'the next uninstall needs it');
+});
+
 test('-KeepMcpServers: the repo\'s MCP servers stay in the OpenCode, Copilot and Codex configs while the rest of the set-up goes', { skip: noPwsh }, () => {
   const layout = newLayout('keep-mcp');
   install(layout, 'opencode,copilot,codex');
