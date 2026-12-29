@@ -176,7 +176,8 @@ test('no skill uses Claude-only agent options, and the helper template names an 
     assert.doesNotMatch(text, claudeOnly, `${path.relative(TREE_DIR, filePath)} names a Claude Code only tool option`);
   }
   const reference = fs.readFileSync(path.join(SKILLS_DIR, 'parallel-helpers', 'reference.md'), 'utf8');
-  assert.match(reference, /Task call: the project's implementer agent/);
+  assert.match(reference, /Subagent call: the project's implementer agent/);
+  assert.match(reference, /`subagent` with its `sessionID`/);
 });
 
 // "always" saves the asked command patterns only (docs/OPENCODE-FACTS.md): it approves no other ask-first item

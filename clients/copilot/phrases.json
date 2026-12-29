@@ -28,20 +28,21 @@
     "description: \"Mid model (set per PC), medium effort: routine implementation, tests, refactors with a clear plan, doc updates.\"",
     "tools: [\"read\", \"search\", \"edit\", \"shell\"]",
     "include-custom-instructions: true",
-    "# model and effort are per PC: settings.json subagents.agents.implementer (model, effortLevel) or /subagents"
+    "# model per PC: settings.json subagents.agents.implementer.model or /subagents; effortLevel comes from the repo (install.ps1 sets it again)"
   ],
   "agent-reviewer-frontmatter": [
     "name: reviewer",
     "description: \"Strongest model (set per PC), high effort: plans/architecture, hard debugging, cross-cutting or security-sensitive changes, reviewing/verifying other agents' work.\"",
     "tools: [\"read\", \"search\", \"shell\"]",
     "include-custom-instructions: true",
-    "# model and effort are per PC: settings.json subagents.agents.reviewer (model, effortLevel) or /subagents"
+    "# model per PC: settings.json subagents.agents.reviewer.model or /subagents; effortLevel comes from the repo (install.ps1 sets it again)"
   ],
   "agent-searcher-frontmatter": [
     "name: searcher",
     "description: \"Cheapest model (set per PC), low effort: read-only search, finding files, summarizing logs/tool output, exact old/new text for mechanical edits spelled out in the brief (it edits nothing).\"",
     "tools: [\"read\", \"search\"]",
-    "# model and effort are per PC: settings.json subagents.agents.searcher (model, effortLevel) or /subagents"
+    "strict-tools-list: true",
+    "# model per PC: settings.json subagents.agents.searcher.model or /subagents; effortLevel comes from the repo (install.ps1 sets it again)"
   ],
   "automation-pacing-1": "I drive it myself, with my own sign-ins)",
   "code-health-1": "{{agents:skills-dir}}/code-health",
@@ -55,7 +56,7 @@
   "finish-checklist-2": ", `browser-gate.mjs` or a Playwright test",
   "fresh-pc-setup-1": "{{agents:skills-dir}}/fresh-pc-setup",
   "fresh-pc-setup-2": "install.ps1 adds to `mcp-config.json`, and lists in `settings.json` `disabledMcpServers`, playwright and those of microsoft-docs, ghidra-mcp and rea this PC chose (every enabled",
-  "fresh-pc-setup-3": "; a project that needs one turns it on with `copilot mcp enable <name>` (or a project `.mcp.json`) and off again after; not in `copilot mcp list` → choose it with install.ps1 (its menu; `-Optional` replaces this PC's whole choice), or write the whole server entry into the project's `.mcp.json`; GitHub needs no server of ours (Copilot has its own GitHub MCP server); terminator: `copilot mcp add terminator -- npx -y terminator-mcp-agent@0.24.28`",
+  "fresh-pc-setup-3": "; a project that needs one turns it on with `copilot mcp enable <name>` (PC-wide, from the next session; in the running one I type `/mcp enable <name>`) and off again after; not in `copilot mcp list` → choose it with install.ps1 (its menu; `-Optional` replaces this PC's whole choice), or write the whole server entry into the project's `.mcp.json` (under a name the settings do not disable); GitHub needs no server of ours (Copilot has its own GitHub MCP server); terminator: `copilot mcp add terminator -- npx -y terminator-mcp-agent@0.24.28`; ghidra-mcp and rea (reverse engineering): install.ps1 adds them with the group `reverse-engineering` chosen",
   "fresh-pc-setup-4": "it",
   "fresh-pc-setup-inventory-json-1": "    { \"id\": \"terminal-for-you\", \"title\": \"Terminal tools for you (not for the agent)\" }",
   "fresh-pc-setup-inventory-json-2": "POSIX-script",
@@ -77,7 +78,7 @@
   "gated-ship-2": "with its output in a `<temp>` log; no tight",
   "gated-ship-push": " Without `--no-push` (land.mjs) or `--dry-run` (gated-push.mjs) the guard refuses this push step: ask in chat, and the user runs it (give them the exact command).",
   "gated-ship-worktree": ": the guard refuses `git worktree remove --force`: ask in chat, and the user runs it (give them the exact command)",
-  "performance-engineering-1": "Output and profiles go to `<temp>/perf/`, never into the repo. Servers are the exception: ask the owner to start them in their own terminal (the shell tool cannot keep one running), never a shell, and stop them by PID when done.",
+  "performance-engineering-1": "Output and profiles go to `<temp>/perf/`, never into the repo. Servers are the exception: ask the owner to start them in their own terminal (the shell tool cannot keep one running), never a shell, and ask the owner to stop them when done.",
   "performance-engineering-2": "{{agents:skills-dir}}/performance-engineering",
   "posix-script": "This shell is PowerShell: it has no `bash` and does not take `NAME=value cmd`. Set variables with `$env:NAME='value';` and run `& \"$env:ProgramFiles\\Git\\bin\\bash.exe\" <script> <arguments>` (if that file is missing: the `bash.exe` in the `bin` folder three levels above the folder `git --exec-path` prints) (a test job goes through `heavy.mjs`, which runs its command in Git Bash).",
   "owner-report-1": "ask_user tool (else a plain message)",
@@ -103,7 +104,7 @@
   "session-closeout-2": "by exact PID",
   "tech-guides-command-line-bash-1": "",
   "test-coverage-1": "{{agents:skills-dir}}/test-coverage",
-  "usage-pacing-and-stable-stop-1": "/usage` (a command the user runs in the session: ask them to paste its limit lines, once per batch), or the AI-credit summary `copilot -p` prints (it knows no plan limits, so ask the user for them",
+  "usage-pacing-and-stable-stop-1": "/statusline` quota item (`footer.showQuota`, off by default; it shows the account-wide Copilot plan usage in the footer: ask the user to read it to you, once per batch; Copilot shows no 5-hour or weekly window",
   "usage-pacing-and-stable-stop-2": "Agents that errored when a usage limit hit",
   "usage-pacing-and-stable-stop-3": "(`heavy.mjs` waits when every heavy slot is taken; else ask the user)",
   "visual-safe-deploy-1": "output in a `<temp>` log",
@@ -120,7 +121,7 @@
   "worktree-item-pipeline-recovery-2": "",
   "worktree-item-pipeline-recovery-3": "start the same item again",
   "worktree-item-pipeline-recovery-4": "batch",
-  "worktree-item-pipeline-recovery-5": "| Integrator's tests ran in the main checkout | a `cd` applied to only part of a command | runner refuses the main checkout; every command starts `cd <wt>;` (PowerShell: `Set-Location <wt>;`) |",
+  "worktree-item-pipeline-recovery-5": "| Integrator's tests ran in the main checkout | a `cd` applied to only part of a command | runner refuses the main checkout; every command starts `cd <wt> &&` |",
   "rule-csharp-frontmatter": "applyTo: \"**/*.cs,**/*.csproj,**/*.sln,**/*.props,**/*.targets,**/global.json\"",
   "rule-justfile-frontmatter": "applyTo: \"**/justfile,**/Justfile,**/.justfile,**/*.just\"",
   "rule-powershell-frontmatter": "applyTo: \"**/*.ps1,**/*.psm1,**/*.psd1\"",
@@ -158,8 +159,8 @@
     "- Where a rule lives: never/always/ask → the guard hooks (`hooks/tailor-agents.json`) or `settings.json`; a procedure with flags or versions → a skill; only for one file type → an `instructions/*.instructions.md` file; project facts (build/test/lint/run commands, test-scoping flags, architecture, conventions, AV-excluded folder) → the project {{agents:instruction-file}}, personal overrides → `AGENTS.local.md` (git-ignored, shown at start), measured durations, estimate ratio, gotchas and wip → the project's Copilot memory folder; judgment and taste → this file; `copilot-instructions.md` in the config dir stays mine."
   ],
   "global-9": [
-    "- Copilot agents are files in `{{agents:config-dir}}/agents/`; the main agent hands a task to one as a subagent (or I pick it with `/agent`). The model and effort come from `settings.json` `subagents.agents.<name>` (`model`, `effortLevel`; `/subagents`), set per PC; unset = the session's own. Cheapest pair that reliably does the job; cost order of the three tiers: strongest > mid > cheapest.",
-    "  - Defined agents (model and effort per PC, tools fixed in the agent file): searcher = cheapest model, low; implementer = mid model, medium; reviewer = strongest model, high; never below reviewer for final review, verification, security work, or anything before push/merge/deploy.",
+    "- Copilot agents are files in `{{agents:config-dir}}/agents/`; the main agent hands a task to one as a subagent (or I pick it with `/agent`). The model and effort come from `settings.json` `subagents.agents.<name>` (`model`, `effortLevel`; `/subagents`): the model per PC (unset = the session's own), the effort from the repo's `settings.json` (install.ps1 sets it again). Cheapest pair that reliably does the job; cost order of the three tiers: strongest > mid > cheapest.",
+    "  - Defined agents (model per PC, effort from the repo, tools fixed in the agent file): searcher = cheapest model, low; implementer = mid model, medium; reviewer = strongest model, high; never below reviewer for final review, verification, security work, or anything before push/merge/deploy.",
     "  - The strongest model with the highest effort: only after the reviewer tier failed, or I ask."
   ],
   "global-10": "(effort",

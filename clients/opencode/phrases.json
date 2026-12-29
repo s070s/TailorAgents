@@ -59,7 +59,7 @@
   "finish-checklist-2": ", `browser-gate.mjs` or a Playwright test",
   "fresh-pc-setup-1": "{{agents:skills-dir}}/fresh-pc-setup",
   "fresh-pc-setup-2": "install.ps1 adds to `opencode.json` `mcp.servers`, with `\"disabled\": true`, playwright and those of microsoft-docs, github, ghidra-mcp and rea this PC chose (every enabled",
-  "fresh-pc-setup-3": "; a project that needs one: copy the whole server entry from the global `opencode.json` into its own and set `disabled` to false there (`\"mcp\": { \"servers\": { \"playwright\": { \"type\": \"local\", \"command\": [\"npx\", \"-y\", \"@playwright/mcp@0.0.84\", \"--headless\", \"--isolated\"], \"codemode\": false, \"disabled\": false } } }`); never `disabled` alone: OpenCode drops an entry without `type` and its `command` or `url`, and the server stays off without a message; not in the global file → choose it with install.ps1 (its menu; `-Optional` replaces this PC's whole choice), or write the whole server entry into the project's file; terminator: `opencode mcp add` (local command `npx -y terminator-mcp-agent@0.24.28`; then add `\"codemode\": false` to its entry, or its tools are offered only through the refused `execute`)",
+  "fresh-pc-setup-3": "; a project that needs one: copy the whole server entry from the global `opencode.json` into its own and set `disabled` to false there (`\"mcp\": { \"servers\": { \"playwright\": { \"type\": \"local\", \"command\": [\"npx\", \"-y\", \"@playwright/mcp@0.0.84\", \"--headless\", \"--isolated\"], \"codemode\": false, \"disabled\": false } } }`); never `disabled` alone: OpenCode drops an entry without `type` and its `command` or `url`, and the server stays off without a message; not in the global file → choose it with install.ps1 (its menu; `-Optional` replaces this PC's whole choice), or write the whole server entry into the project's file; terminator: `opencode mcp add` (local command `npx -y terminator-mcp-agent@0.24.28`; then add `\"codemode\": false` to its entry, or its tools are offered only through the refused `execute`); ghidra-mcp and rea (reverse engineering): install.ps1 adds them with the group `reverse-engineering` chosen",
   "fresh-pc-setup-4": "it",
   "fresh-pc-setup-inventory-json-1": "    { \"id\": \"terminal-for-you\", \"title\": \"Terminal tools for you (not for the agent)\" }",
   "fresh-pc-setup-inventory-json-2": "shell",
@@ -82,7 +82,7 @@
   "gated-ship-2": "with its output in a `<temp>` log; no tight",
   "gated-ship-push": "",
   "gated-ship-worktree": "",
-  "performance-engineering-1": "Output and profiles go to `<temp>/perf/`, never into the repo. Servers are the exception: ask the owner to start them in their own terminal (the shell tool cannot keep one running), never a shell, and stop them by PID when done.",
+  "performance-engineering-1": "Output and profiles go to `<temp>/perf/`, never into the repo. Servers are the exception: ask the owner to start them in their own terminal (the shell tool cannot keep one running), never a shell, and ask the owner to stop them when done.",
   "performance-engineering-2": "{{agents:skills-dir}}/performance-engineering",
   "posix-script": "Run it with `bash` in this shell (variables as `NAME=value bash <script>`).",
   "owner-report-1": "question tool (else a plain message)",
@@ -90,15 +90,15 @@
   "owner-report-3": "send them with a file-sending tool if this session has one. **None** → the message lists each file's absolute path (`C:\\…\\plans\\<n>-<name>\\<page>-before.png`) in the plan folder, and",
   "owner-report-4": ": a pack in the plan folder is read by whoever opens that folder.",
   "owner-report-5": "a Markdown pack in the plan folder",
-  "helper-message-tool": "via a new subagent in the same worktree",
-  "helper-follow-up": "asks the helper (a fresh helper in the same worktree)",
+  "helper-message-tool": "`subagent` with its `sessionID` and the same `agent`, from the session that started it",
+  "helper-follow-up": "asks the helper (`subagent` with its `sessionID` and the same `agent`; else a fresh helper in the same worktree)",
   "parallel-helpers-1": "`subagent` calls in one message run in parallel",
   "parallel-helpers-2": "The `subagent` tool has no worktree isolation of its own (an isolation option elsewhere would create",
   "parallel-helpers-3": "would edit the wrong tree): give each helper its worktree path in the brief",
-  "parallel-helpers-4": "",
+  "parallel-helpers-4": "`subagent` with its `sessionID` and the same `agent`, else ",
   "parallel-helpers-5": "Pick the agent tier per part ({{agents:instruction-file}} Agents rule): the reviewer tier for design, refactors and unclear work, the implementer tier for clearly specified fixes, sweeps and tests. A reviewer or verifier agent, and any agent that merges into main, never runs below the reviewer tier.",
-  "parallel-helpers-reference-1": "Task call: the project's implementer agent (or `general`); the model and variant come from the agent ({{agents:instruction-file}} Agents rule): the reviewer tier for design and refactors, the implementer tier for specified fixes, a reviewer or verifier agent never below the reviewer tier. The worktree above is the helper's isolation.",
-  "parallel-helpers-reference-2": "Brief to a fresh helper in the same worktree",
+  "parallel-helpers-reference-1": "Subagent call: the project's implementer agent (or `general`); the model and variant come from the agent ({{agents:instruction-file}} Agents rule): the reviewer tier for design and refactors, the implementer tier for specified fixes, a reviewer or verifier agent never below the reviewer tier. The worktree above is the helper's isolation.",
+  "parallel-helpers-reference-2": "`subagent` with its `sessionID` and the same `agent` (else a brief to a fresh helper in the same worktree)",
   "parallel-helpers-reference-3": "before you edit a test or a PowerShell file, load the skill rules-tests or rules-powershell",
   "program-ledger-1": "question tool (else a plain message)",
   "progress-report-records": "none",
@@ -120,7 +120,7 @@
   "worktree-item-pipeline-1": "names the agent ({{agents:instruction-file}} Agents rule",
   "worktree-item-pipeline-2": "= implementer, review and integrate = reviewer tier",
   "worktree-item-pipeline-3": "(no workflow script) | Claude Code's Workflow tool has no OpenCode counterpart: the coordinator starts one implementer, one reviewer and one integrator per item with the `subagent` tool, using the briefs above",
-  "worktree-item-pipeline-4": "Relaunch not-approved items with one more fix round in the same worktree (the same implementer when its context is needed, else a fresh one), or integrate-only with a fresh integrator on the same branch; an integrator that says it was \"forced before the test run finished\" was interrupted: relaunch it the same way.",
+  "worktree-item-pipeline-4": "Relaunch not-approved items with one more fix round in the same worktree (the same implementer through its `sessionID` when its context is needed, else a fresh one), or integrate-only with a fresh integrator on the same branch; an integrator that says it was \"forced before the test run finished\" was interrupted: relaunch it the same way.",
   "worktree-item-pipeline-recovery-1": "A helper's worktree is stale or `locked",
   "worktree-item-pipeline-recovery-2": "",
   "worktree-item-pipeline-recovery-3": "start the same item again",
@@ -139,7 +139,8 @@
   "global-1": [
     "- How asking works here: for the ask-first commands (push, branch deletes, `gh pr merge`, `mise use`, installs, `rm`, `Remove-Item`, in any form, wrapped ones such as `bash -c \"…\"` or `xargs rm` included) the {{agents:pre-bash-hook}} turns the call into OpenCode's own permission dialog, which is the question; the user's answer is the approval; for every other ask-first item ask in chat, batched (the `question` tool, else a plain message). Every other shell command runs without asking.",
     "- Bypass: OpenCode runs with auto-approval (`opencode run --auto` approves every permission that is not explicitly denied) or I say \"bypass\": every ask-first item counts as approved: do it, name it under Changes. No mode approves paid services or safety rules (passwords, payments, account creation, CAPTCHAs). Questions about what I want (Clarify) are not ask-first items.",
-    "- Plan: the `plan` agent (switch with Tab): no permission dialog shows there except an edit (the guard's own ask-first dialogs excepted); it edits no project file and deletes none; the {{agents:pre-bash-hook}} also refuses the ask-first commands above until I switch back to `build`."
+    "- Plan: the `plan` agent (switch with Tab): no permission dialog shows there; it edits no project file and deletes none, and the {{agents:pre-bash-hook}} refuses the ask-first commands above until I switch back to `build`.",
+    "- Main session without a first line `now <date> … UTC`: the guards are not running; say so before anything else."
   ],
   "global-2": [
     "1. Orient (code task inside a git repo only; once per project per session; other tasks skip) → {{agents:instruction-file}} is loaded already: read `wip.md` (OpenCode memory folder, see step 5) and the files the task needs; navigate code with `rg` and ast-grep (skill find-and-search). The session-start guard already put `git status -sb`, `git log --oneline -n 10`, the time, the project's resume task (`.agents/project/tasks`, skill project-tasks) and the project's task list (`just --list` / `mise tasks`) into the system prompt: do not repeat them to orient (`git status -sb` again only where Git requires it).",
@@ -168,7 +169,7 @@
     "- Where a rule lives: never/always/ask → the guard plugin (`plugins/guards.js`), a permission rule in `opencode.json` or `env.json`; a procedure with flags or versions → a skill; only for one file type → a `rules-*` skill; project facts (build/test/lint/run commands, test-scoping flags, architecture, conventions, AV-excluded folder) → the project {{agents:instruction-file}}, personal overrides → `AGENTS.local.md` (listed in the project's `instructions`), measured durations, estimate ratio, gotchas and wip → the project's OpenCode memory folder; judgment and taste → this file."
   ],
   "global-9": [
-    "- OpenCode agents are files in `{{agents:config-dir}}/agents/`; the main agent starts one with the `subagent` tool (or I `@mention` it). The `subagent` tool takes no model argument: the model comes from the agent, which `opencode.json` `agents.<name>.model` sets per PC as `provider/model#variant`; the variant is the reasoning effort (provider-specific, such as low, medium, high). Cheapest pair that reliably does the job; cost order of the three tiers: strongest > mid > cheapest.",
+    "- OpenCode agents are files in `{{agents:config-dir}}/agents/`; the main agent starts one with the `subagent` tool (or I `@mention` it). Set the `subagent` tool's `model` only when I ask: the model comes from the agent, which `opencode.json` `agents.<name>.model` sets per PC as `provider/model#variant`; the variant is the reasoning effort (provider-specific, such as low, medium, high). Cheapest pair that reliably does the job; cost order of the three tiers: strongest > mid > cheapest.",
     "  - Defined agents (model and variant set in `opencode.json`, tools and permissions fixed in the agent file): searcher = cheapest model, low; implementer = mid model, medium; reviewer = strongest model, high; never below reviewer for final review, verification, security work, or anything before push/merge/deploy.",
     "  - The strongest model with the highest variant: only after the reviewer tier failed, or I ask."
   ],
