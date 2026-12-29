@@ -1171,6 +1171,43 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.match(inBuild.stdout, /cache off for this run \(the command works in vendor\/lib\/build, which git ignores/);
   });
 
+  // R5-HOOK-03: the tree hash says nothing about a file outside the checkout or one that git ignores
+  fullTest('heavy --cache: a changed file that the command names, outside the checkout or ignored by git, runs the command again', () => {
+    writeProfile({ heavySlots: 1, freeRamFloorGb: 0 });
+    const extra = ownTemp('cache-named-file');
+    const { checkout } = makeCheckout('cache-named-file');
+    fs.appendFileSync(path.join(checkout, '.git', 'info', 'exclude'), 'built/\n');
+    fs.mkdirSync(path.join(checkout, 'built'));
+    const outside = path.join(testDir, 'cache-probes');
+    fs.mkdirSync(outside);
+    const slashed = filePath => filePath.split(path.sep).join('/');
+    const run = command => runHeavyIn(checkout, ['--cache', '--', command], extra);
+    for (const [script, command] of [
+      [path.join(outside, 'check.mjs'), `node '${slashed(path.join(outside, 'check.mjs'))}'`],
+      [path.join(outside, 'inner.mjs'), `cd sub && bash -c "node ../../cache-probes/inner.mjs"`],
+      [path.join(outside, 'input.mjs'), `node --input-type=module < '${slashed(path.join(outside, 'input.mjs'))}'`],
+      [path.join(outside, 'glob.check.mjs'), `node '${slashed(outside)}'/*.check.mjs`],
+      [path.join(checkout, 'built', 'check.mjs'), 'node built/check.mjs'],
+    ]) {
+      fs.writeFileSync(script, 'process.exit(0);\n');
+      assert.equal(run(command).status, 0, command);
+      assert.match(run(command).stdout, /cached: this command passed/, `unchanged: ${command}`);
+      fs.writeFileSync(script, 'process.exit(1);\n');
+      const changed = run(command);
+      assert.equal(changed.status, 1, command + changed.stdout + changed.stderr);
+      assert.doesNotMatch(changed.stdout, /cached/, command);
+    }
+    // an output file changes with every run and is no input of the next one
+    const redirected = `cat a.txt > '${slashed(path.join(outside, 'out.txt'))}' 2>&1`;
+    assert.equal(run(redirected).status, 0);
+    fs.writeFileSync(path.join(outside, 'out.txt'), 'read and emptied');
+    assert.match(run(redirected).stdout, /cached: this command passed/);
+    // a script changed while it ran: nobody knows which version passed
+    const own = path.join(outside, 'own.mjs');
+    fs.writeFileSync(own, `import fs from 'node:fs';\nfs.appendFileSync(${JSON.stringify(own)}, '// ran\\n');\n`);
+    assert.match(run(`node '${slashed(own)}'`).stdout, /pass not cached \(a file that the command names changed while it ran\)/);
+  });
+
   // R4-G2SCHEAVY-02: a known failure must not be followed by the reprint of an older pass
   fullTest('heavy --cache: a failed forced rerun removes the stored pass, also when it leaves a report in the checkout', () => {
     writeProfile({ heavySlots: 1, freeRamFloorGb: 0 });
@@ -1345,6 +1382,23 @@ describeEachClient(ALL_CLIENTS, target => {
   }
 
   test('heavy: ends its job tree and exits when the process that started it is gone', () => checkJobEndsWithCaller(command => command));
+
+  // R5-HOOK-07: a caller that does not answer even at the start cannot be told from one that ends later. The preloaded
+  // module makes the caller look gone from the start.
+  fullTest('heavy: a caller that does not answer at the start is not watched: the job runs to its end and the run says so', () => {
+    writeProfile({ heavySlots: 1, freeRamFloorGb: 0 });
+    const preload = path.join(testDir, 'caller-gone.cjs');
+    fs.writeFileSync(preload, `const kill = process.kill; process.kill = (pid, signal) => {
+      if (pid === process.ppid && signal === 0) throw Object.assign(new Error('gone'), { code: 'ESRCH' });
+      return kill.call(process, pid, signal);
+    };`);
+    const run = spawnSync(process.execPath, ['--require', preload, HEAVY, '--', 'sleep 2; echo ran-to-its-end'], {
+      env: testEnvironment({ ...ownTemp('caller-gone'), HEAVY_PARENT_POLL_MS: '200' }), encoding: 'utf8', timeout: RUN_TIMEOUT_MS });
+    assert.equal(run.status, 0, run.stdout + run.stderr);
+    assert.match(run.stdout, /ran-to-its-end/);
+    assert.match(run.stdout, /heavy: note: the program that started this run does not answer, so its end is not watched/);
+    assert.doesNotMatch(runHeavy(['--', 'echo watched'], ownTemp('caller-watched')).stdout, /its end is not watched/);
+  });
 
   // R4-SCHEAVY-04: Windows lists the parent of a program below timeout or a nested bash as ended, so taskkill /T alone
   // misses it; below a Windows program (npx, here node) a new Git Bash tree begins, which Git Bash's table shows without
