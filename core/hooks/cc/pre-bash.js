@@ -6754,6 +6754,114 @@ function sedWritingScript(args) {
     .find(script => script !== undefined && SED_WRITE_COMMAND.test(script) && foreign.guardRootIn(script)) || null;
 }
 
+// --- Programs that write into the folder they run in without naming a file ---
+// cd <config dir> && tar xzf b.tgz names no guard and still replaces it. Each reader gives the paths its program writes
+// that way, relative to that folder: '.' for files only the archive, the patch or the repo knows, a name when the command
+// shows it (curl -O takes it from the address), none when the command lists, tests or names its target or members: a
+// word it names is checked like any other word.
+const ANY_FILE = ['.'];
+const hasFlag = (args, flags) => args.some(arg => flags.includes(arg.split('=')[0]));
+
+function tarExtracts(args) {
+  const { mode, roles } = tarRoles(args);
+  if (mode !== 'extract' || hasFlag(args, ['--to-stdout', '--one-top-level'])) return [];
+  const named = [...roles].some(([index, role]) => role === 'member' || role === 'directory'
+    || (role === 'flag' && /^-?[A-Za-z]*O/.test(args[index])));
+  return named ? [] : ANY_FILE;
+}
+
+function unzipExtracts(args) {
+  // -x <members>: the words after it are left out
+  const leftOut = args.indexOf('-x');
+  const used = leftOut < 0 ? args : args.slice(0, leftOut);
+  const only = [...'dltvzpcZ'].some(letter => shortGroupHas(args, letter, letter === 'd' ? 'P' : 'dP'));
+  return only || positionals(used, new Set(['-P'])).length > 1 ? [] : ANY_FILE;
+}
+
+function sevenZipExtracts(args) {
+  const [action, ...names] = positionals(args, new Set());
+  return /^[xe]$/i.test(action || '') && names.length < 2 && !args.some(arg => /^-(?:o|so)/i.test(arg)) ? ANY_FILE : [];
+}
+
+const PATCH_VALUE_FLAGS = new Set(['-p', '-i', '-r', '-B', '-D', '-F', '-V', '-Y', '-z', '-g', '--strip', '--input', '--fuzz']);
+
+function patchWrites(args) {
+  if (hasFlag(args, ['--dry-run', '--directory', '--output']) || ['d', 'o'].some(letter => shortGroupHas(args, letter, 'pirBDFVYzg'))) return [];
+  return positionals(args, PATCH_VALUE_FLAGS, new Set(), true).length > 0 ? [] : ANY_FILE;
+}
+
+function cpioExtracts(args) {
+  const extracts = shortGroupHas(args, 'i', 'CEFHIMNOR') || hasFlag(args, ['--extract']);
+  return extracts && !shortGroupHas(args, 't', 'CEFHIMNOR') && !hasFlag(args, ['--list', '--to-stdout', '-D', '--directory']) ? ANY_FILE : [];
+}
+
+// git subcommands that put other versions of the tracked files into the work tree (restore, reset --hard and stash are
+// refused in every folder)
+const GIT_TREE_WRITERS = new Set(['apply', 'am', 'pull', 'merge', 'rebase', 'cherry-pick', 'revert', 'checkout', 'switch',
+  'clean', 'reset']);
+
+function gitWritesTree(args) {
+  const index = gitSubcommandIndex(args);
+  const rest = args.slice(index + 1);
+  if (!GIT_TREE_WRITERS.has(args[index]) || rest.includes('--dry-run')) return [];
+  if (args[index] === 'apply' && hasFlag(rest, ['--check', '--stat', '--numstat', '--summary', '--cached'])) return [];
+  if (args[index] === 'reset' && !hasFlag(rest, ['--keep', '--merge'])) return [];
+  if (args[index] === 'clean' && hasGitFlag(rest, '--dry-run', 3, 'n')) return [];
+  // git checkout -b x: a new branch on the files as they are
+  const makesBranch = ['checkout', 'switch'].includes(args[index]) && rest.some(arg => /^(?:-[bBcC]|--create|--force-create|--orphan)$/.test(arg));
+  return makesBranch && positionals(rest, new Set()).length < 2 ? [] : ANY_FILE;
+}
+
+// The file names a download takes from its addresses (https://example.com/x.js?v=1 gives x.js). An address the hook cannot
+// read gives a name that is no guard, so only a guard folder refuses it.
+function addressNames(args) {
+  const addresses = args.filter(arg => /^(?:[a-z][a-z\d+.-]*:\/\/|[\w-]+(?:\.[\w-]+)+\/)/i.test(arg));
+  const names = addresses.map(address => address.replace(/^[a-z][a-z\d+.-]*:\/\//i, '').replace(/[?#].*$/s, '').split('/').slice(1).pop());
+  return names.length === 0 ? ['download'] : names.map(name => name || 'index.html');
+}
+
+const CURL_VALUE_LETTERS = 'AbcCdDeEFhHKmoPQrtTuUwxXyYz';
+
+function curlDownloads(args) {
+  const namesFile = shortGroupHas(args, 'O', CURL_VALUE_LETTERS) || hasFlag(args, ['--remote-name', '--remote-name-all']);
+  return namesFile && !hasFlag(args, ['--output-dir']) ? addressNames(args) : [];
+}
+
+function wgetDownloads(args) {
+  const named = hasFlag(args, ['--output-document', '--directory-prefix', '--spider'])
+    || ['O', 'P'].some(letter => shortGroupHas(args, letter, 'oaeBtTwQUlADIiRX'));
+  return named ? [] : addressNames(args);
+}
+
+// gh release download and gh run download with no folder; -p names the files
+function ghDownloads(args) {
+  const [group, action] = positionals(args, new Set(['-R', '--repo']));
+  const named = hasFlag(args, ['--dir', '--pattern', '--output']) || ['D', 'p', 'O'].some(letter => shortGroupHas(args, letter, 'RnA'));
+  return ['release', 'run'].includes(group) && action === 'download' && !named ? ANY_FILE : [];
+}
+
+const FOLDER_WRITERS = new Map([['tar', tarExtracts], ['bsdtar', tarExtracts], ['unzip', unzipExtracts], ['7z', sevenZipExtracts],
+  ['7za', sevenZipExtracts], ['7zr', sevenZipExtracts], ['7zz', sevenZipExtracts], ['patch', patchWrites], ['cpio', cpioExtracts],
+  ['git', gitWritesTree], ['curl', curlDownloads], ['wget', wgetDownloads], ['gh', ghDownloads]]);
+
+// The folders a command runs in, as the path checks compare them: the followed cd's folder, else the start folder and
+// every folder the line changed to (secretDirectories). `changes`: the folder values of git's own options.
+function runFolders(context, changes = []) {
+  const folders = secretDirectories(context).filter(Boolean).map(folder => foreign.directoryOf(changes.reduce(enterFolder, folder), []));
+  return [...new Set(folders.filter(Boolean))];
+}
+
+function checkFolderWrites(scope, context) {
+  const { name, args, words, start, options } = scope;
+  const files = FOLDER_WRITERS.has(name) ? FOLDER_WRITERS.get(name)(args) : [];
+  if (files.length === 0) return;
+  const changes = name === 'git' ? gitFolderChanges(args.slice(0, gitSubcommandIndex(args)), words.slice(0, start)) : [];
+  for (const folder of runFolders(context, changes)) {
+    const file = files.find(candidate => foreign.guardRootOfWord(candidate, [folder], options));
+    if (file) refuseGuard(file === '.' ? folder : `${folder}/${file}`, `${name} writes into the folder it runs in`);
+  }
+}
+
 // The words after a ( ) that only read a property of what it printed: (Get-Item x).Length, then the end or ; (not a
 // method call such as .Delete(), and not into a pipe).
 const MEMBER_READ = /^(?:\.[A-Za-z_]\w*)+$/;
@@ -6902,6 +7010,7 @@ function checkInstalledGuards(scope, command, context) {
   for (const target of command.redirectTargets) {
     if (guardOf(target)) refuseGuard(target, 'the redirect writes it');
   }
+  checkFolderWrites(scope, context);
   // [IO.File]::ReadAllText("$HOME\x") is one word: a read when the call is one
   if (start < words.length && DOTNET_READ_WORD.test(words[start])) return;
   const namedIndexes = [];
