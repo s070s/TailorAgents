@@ -517,44 +517,10 @@ function foreignRootInText(text, set) {
 // PowerShell, cmd and the Glob and Grep tools match them like any other name.
 const DOT_NAMES_HIDDEN = { dotNamesHidden: true };
 
-// Where the [abc] or [!abc] class that starts at `index` ends, or -1 when it is not closed. As in POSIX a ] right after
-// the [ or [! is a member of the class (the [] of to_entries[]|[.key] is not an empty class).
-function globClassEnd(pattern, index) {
-  const first = pattern[index + 1] === '!' ? index + 2 : index + 1;
-  return pattern.indexOf(']', first + 1);
-}
-
-// A glob class body as the inside of a JavaScript class: a leading ! negates, every other character is a plain member
-// (an unescaped | or ] in it must not end or split the regular expression).
-function globClassSource(body) {
-  const negated = body.startsWith('!');
-  const members = (negated ? body.slice(1) : body).replace(/[\\\]\[^]/g, '\\$&');
-  return `[${negated ? '^' : ''}${members}]`;
-}
-
-// A glob segment (*, ?, [abc], [!abc]) against one folder name.
+// A glob segment (*, ?, [abc], [!abc], [^abc]) against one folder name.
 function globMatches(pattern, name, options) {
   if (options.dotNamesHidden && name.startsWith('.') && !pattern.startsWith('.')) return false;
-  let source = '';
-  for (let index = 0; index < pattern.length; index++) {
-    const character = pattern[index];
-    const classEnd = character === '[' ? globClassEnd(pattern, index) : -1;
-    if (character === '*') {
-      source += '.*';
-    } else if (character === '?') {
-      source += '.';
-    } else if (classEnd > 0) {
-      source += globClassSource(pattern.slice(index + 1, classEnd));
-      index = classEnd;
-    } else {
-      source += spellings.escapeRegExp(character);
-    }
-  }
-  try {
-    return new RegExp(`^(?:${source})$`).test(name);
-  } catch {
-    return false;
-  }
+  return spellings.globMatches(pattern, name);
 }
 
 // An 8.3 short name (CLAUDE~1) against the long name it may stand for (.claude): its first letters, dots dropped.

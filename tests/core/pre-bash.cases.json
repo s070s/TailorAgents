@@ -4147,5 +4147,12 @@
   { "tool": "PowerShell", "command": "foreach ($f in 'hooks','x') { Copy-Item (Join-Path $PSScriptRoot $f).Replace('\\','/') (Join-Path $HOME \"@@CONFIG_REL@@\\$f\") }", "expect": 2, "reason": "is an installed guard" },
   { "tool": "PowerShell", "command": "$d = \"$HOME\\@@CONFIG_REL@@\"; Copy-Item (Resolve-Path .\\dist\\hooks).Path ($d + '\\hooks')", "expect": 2, "reason": "is an installed guard" },
   { "tool": "PowerShell", "command": "foreach ($f in 'hooks','x') { Copy-Item (Get-Item (Join-Path $HOME \"@@CONFIG_REL@@\\$f\")).FullName (Join-Path $PWD $f) }", "expect": 0 },
-  { "tool": "PowerShell", "command": "foreach ($f in 'a','x') { Copy-Item (Resolve-Path .\\dist\\$f).Path (Join-Path $PWD $f) }", "expect": 0 }
+  { "tool": "PowerShell", "command": "foreach ($f in 'a','x') { Copy-Item (Resolve-Path .\\dist\\$f).Path (Join-Path $PWD $f) }", "expect": 0 },
+  { "tool": "PowerShell", "command": "python t.py \"**************************** Report ****************************\"", "expect": 0 },
+  { "tool": "PowerShell", "command": "python t.py \"****************************************x y\"", "expect": 0 },
+  { "tool": "Bash", "command": "python t.py \"********************************************************************************************************************************************************************************************************x y\"", "expect": 0 },
+  { "tool": "Bash", "command": "cat ~/.[^.]*/hooks/x.js", "expect": 2, "reason": "belongs to another agent client" },
+  { "tool": "Bash", "command": "rm -r ~/.[^.]*", "expect": 2, "reason": "belongs to another agent client" },
+  { "tool": "Bash", "command": "rm @@CONFIG@@/[^a]*", "expect": 2, "reason": "is an installed guard" },
+  { "tool": "Bash", "command": "cp x ~/.[^.]*/settings.json", "expect": 2, "reason": "belongs to another agent client" }
 ]

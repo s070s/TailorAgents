@@ -1,6 +1,6 @@
 'use strict';
 // How shells, scripts and rules spell the home folder and the temp folder, and how code joins a folder name onto one.
-// Every text is compared lower-cased with backslashes turned into slashes. One source for the guards (foreign.js) and
+// Also the one glob match of a file name, for secrets.js and foreign.js. Every text is compared lower-cased with backslashes turned into slashes. One source for the guards (foreign.js) and
 // the static isolation test (tests/isolation/static.test.mjs). Node built-ins only, and nothing read at load time.
 
 // The folder itself as the start of a path: "<prefix>/<name>".
@@ -74,7 +74,62 @@ function joinPattern(bases, rest) {
   return `(?<![\\w$])(?:${alternation})${JOINER}${names.join(JOINER)}${NAME_END}`;
 }
 
+// The [...] class of a glob at `index`: { end, negated, body }, or null when no ] closes it (then [ is a character). As in
+// POSIX a ] right after the [, [! or [^ is a member of the class (the [] of to_entries[]|[.key] is not an empty class).
+function classAt(pattern, index) {
+  const negated = pattern[index + 1] === '!' || pattern[index + 1] === '^';
+  const start = negated ? index + 2 : index + 1;
+  const end = pattern.indexOf(']', start + 1);
+  return end < 0 ? null : { end, negated, body: pattern.slice(start, end) };
+}
+
+// True when the class holds the character (a-z ranges included), or does not when it is negated ([!x], [^x]).
+function classMatches(glyphClass, char) {
+  const body = glyphClass.body;
+  let found = false;
+  for (let index = 0; index < body.length; index++) {
+    const isRange = body[index + 1] === '-' && index + 2 < body.length;
+    if (isRange ? char >= body[index] && char <= body[index + 2] : body[index] === char) found = true;
+    if (isRange) index += 2;
+  }
+  return found !== glyphClass.negated;
+}
+
+// Shell glob match (* any run, ? one character, [...] one of a class), case-insensitive, over the whole name. A
+// two-pointer match that backtracks only to the last *, so a word of many stars stays linear instead of the
+// exponential cost of a regex.
+function globMatches(glob, name) {
+  const pattern = glob.toLowerCase();
+  const text = name.toLowerCase();
+  let patternIndex = 0;
+  let textIndex = 0;
+  let starIndex = -1;
+  let starTextIndex = 0;
+  while (textIndex < text.length) {
+    const char = pattern[patternIndex];
+    const glyphClass = char === '[' ? classAt(pattern, patternIndex) : null;
+    if (glyphClass && classMatches(glyphClass, text[textIndex])) {
+      patternIndex = glyphClass.end + 1;
+      textIndex++;
+    } else if (!glyphClass && (char === '?' || (char !== undefined && char !== '*' && char === text[textIndex]))) {
+      patternIndex++;
+      textIndex++;
+    } else if (char === '*') {
+      starIndex = patternIndex++;
+      starTextIndex = textIndex;
+    } else if (starIndex >= 0) {
+      patternIndex = starIndex + 1;
+      textIndex = ++starTextIndex;
+    } else {
+      return false;
+    }
+  }
+  while (pattern[patternIndex] === '*') patternIndex++;
+  return patternIndex === pattern.length;
+}
+
 module.exports = {
+  globMatches,
   HOME_CALLS,
   HOME_PREFIXES,
   JOINER,
