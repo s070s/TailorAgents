@@ -110,8 +110,19 @@ test('the skill makes and checks a restore point in Windows PowerShell, because 
 test('a days value out of range is refused and writes no report', t => {
   if (pwshMissingReason) return t.skip(pwshMissingReason);
   const run = runCollect('-Days', '0', '-OutDir', outDir);
-  assert.notEqual(run.status, 0);
+  assert.equal(run.status, 1);
+  assert.match(fs.readFileSync(COLLECT, 'utf8'), /Exit codes: 0 report written, 1 bad arguments/);
   assert.deepEqual(fs.readdirSync(outDir), []);
+});
+
+test('an Application Error 1000 names its faulting module from the event data, and no other field (R4-SKWIN-23)', t => {
+  if (pwshMissingReason) return t.skip(pwshMissingReason);
+  const eventXml = '<Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event"><EventData><Data Name="AppName">app.exe</Data>'
+    + '<Data Name="ModuleName">one.dll</Data><Data Name="ModulePath">C:\\Users\\someone\\one.dll</Data></EventData></Event>';
+  const { data } = readEventSection(['event', 'event'], { ids: [1000, 1002], eventXml });
+  const [crash, hang] = [1000, 1002].map(id => data.find(event => event.id === id));
+  assert.equal(crash.module, 'one.dll');
+  assert.deepEqual(Object.keys(crash).filter(key => !(key in hang)), ['module']);
 });
 
 // What is wrong with one section of a report, or null.

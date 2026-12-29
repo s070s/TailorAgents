@@ -67,7 +67,6 @@ if (Test-PackagedProcess) {
 }
 
 $KnownClients = @('claude', 'opencode', 'copilot', 'codex')
-$script:PlannedClients = @{}
 $script:TreeDir = ''
 $AllParts = $ClientParts + @('toolkit')
 $Timestamp = "$(Get-Date -Format 'yyyyMMdd-HHmmss-fff')-$PID"
@@ -486,7 +485,8 @@ function Invoke-RemovalCommand([string]$Program, [string[]]$Arguments, [string]$
     $output = & $Program @Arguments 2>&1
     if ($LASTEXITCODE -eq 0) { Write-Output "done: $Label"; $script:RemovalSucceeded = $true; return }
     $text = ($output -join ' ')
-    $Issues.Add("$Label failed (exit $LASTEXITCODE): $($text.Substring(0, [Math]::Min(200, $text.Length)))")
+    $reason = if ($Program -eq 'winget') { Get-TextTail $text } else { $text.Substring(0, [Math]::Min(200, $text.Length)) }
+    $Issues.Add("$Label failed (exit $LASTEXITCODE): $reason")
 }
 
 # Whether the changed files and values of the set-up just reduced go too: -RemoveChanged, else a question in a
@@ -580,7 +580,11 @@ function Uninstall-ClientSetup([string]$Client, $RemovedSetups) {
         # -RemoveChanged took the repo values the PC changed; what stays is named by the PC's own config
         if ($named.Count -gt 0) { Add-OwnNamedStep $Client $named.Count }
     }
-    elseif ($removableCount -eq 0 -and $namedOnly.Count -gt 0) { Add-OwnNamedStep $Client $namedOnly.Count }
+    elseif ($removableCount -eq 0 -and $namedOnly.Count -gt 0) {
+        # with -RemoveChanged the lines above left them out, and no second pass names them
+        if ($RemoveChangedRequested) { foreach ($path in $namedOnly) { Write-Output "kept (a kept config value names it): $path" } }
+        Add-OwnNamedStep $Client $namedOnly.Count
+    }
     # a file that is still there (in use, too long, too big for the bin) keeps the records, so a later run takes it
     $stillThere = @(if (-not $DryRun) { $repoFiles | Where-Object { Test-Path -LiteralPath $_ } })
     $keptCount += $stillThere.Count
@@ -867,7 +871,9 @@ try {
         $candidates = Get-ToolkitCandidate
         foreach ($source in @(Get-UnknownToolSource)) { $Issues.Add("$source could not list its tools, so what needs mise or Node is not known and they stay: open a new terminal, then run uninstall.ps1 again") }
     }
-    if ($keepNames.Count -gt 0) { Assert-KeepName $keepNames $appItems $candidates }
+    # a name is checked against every client's programs, also outside the chosen clients and parts; after the console's
+    # "keep every program and tool" there is nothing left to check it against
+    if ($keepNames.Count -gt 0 -and -not $keepAll) { Assert-KeepName $keepNames @(Get-AppPickItem $plans) $candidates -ToolkitLookedAt:$toolkitWanted }
     if ($toolkitWanted) {
         $picked = @()
         $owned = Get-OwnedToolName
@@ -891,6 +897,7 @@ try {
             Write-NotOwnedTool $candidates $owned
             $picked = @($candidates | ForEach-Object { $_['name'] } | Where-Object { $_ -in $owned.names -and $_ -notin $keepNames })
         }
+        elseif ($keepNames.Count -eq 0 -and (Test-InteractiveConsole)) { $picked = @(Read-ItemPick @() $candidates $owned.names) }
         elseif ($AllPartsAsked) { Write-Output 'toolkit: left out (-Parts all without -Tools in a run that is not interactive: name the tools with -Tools, or the toolkit items to keep with -Keep)' }
         else { throw '-Parts toolkit needs -Tools <names>, -Tools all or -Keep <names> in a non-interactive run' }
         $toolPlan = Split-PickedTool $candidates $picked (Get-RemainingClient $plans)
@@ -1020,5 +1027,6 @@ $oldNodeStep = Get-OldNodeStep
 if ($oldNodeStep) { $ManualSteps.Add($oldNodeStep) }
 # a step a second config pass added again is printed once
 foreach ($step in @($ManualSteps | Select-Object -Unique)) { Write-Output "- $step" }
-Write-Output '- restart each client whose set-up or tools changed, so it loads what is left; removed files and folders are in the Recycle Bin; programs, tools and plugins that winget, npm, mise, PowerShell or Claude Code uninstalled are not, and come back only with a new install'
+# a dry run and a run that removed nothing have nothing to restart for and nothing in the Recycle Bin
+if ($anything -and -not $DryRun) { Write-Output '- restart each client whose set-up or tools changed, so it loads what is left; removed files and folders are in the Recycle Bin; programs, tools and plugins that winget, npm, mise, PowerShell or Claude Code uninstalled are not, and come back only with a new install' }
 if ($Issues.Count -gt 0) { exit 1 }

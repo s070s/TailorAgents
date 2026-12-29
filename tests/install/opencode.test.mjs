@@ -8,7 +8,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { openCodeShellAsks } from '../../tools/generators.mjs';
-import { INSTALL, PWSH_ARGS, REPO_DIR, SCRIPT_TIMEOUT_MS, installedHashes, newHome, newScratchRoot, noPwsh, readJson, removeScratchRoot, runInstall, runPwsh, scratchEnv, writeJson, writeTree } from './helpers.mjs';
+import { INSTALL, PWSH_ARGS, REPO_DIR, SCRIPT_TIMEOUT_MS, installedHashes, newHome, newScratchRoot, noPwsh, readJson, removeScratchRoot, runInstall, runPwsh, scratchEnv, writeFakeWinget, writeJson, writeTree } from './helpers.mjs';
 
 const RETIRED_REPO_FILE = 'skills/retired-example/SKILL.md';
 
@@ -241,14 +241,13 @@ test('install opencode -AgentModel refuses an agent no one defines, and takes Op
   assert.deepEqual([config.agents['my-helper'].model, config.agents.plan.model, config.agents.reviewer.model], ['p/a', 'p/b', 'p/c']);
 });
 
-test('install opencode names the opencode.jsonc beside a plain opencode.json without claiming how OpenCode merges them', { skip: noPwsh }, () => {
+test('install opencode says which of opencode.json and opencode.jsonc beside it wins (R4-INOPENCODE-13)', { skip: noPwsh }, () => {
   const layout = newHome(scratchRoot, 'jsonc-beside');
   writeJson(path.join(layout.opencode, 'opencode.json'), { model: 'p/m' });
   fs.writeFileSync(path.join(layout.opencode, 'opencode.jsonc'), '{}\n');
   const result = installOpenCode(layout);
   assert.equal(result.status, 0, result.output);
-  assert.match(result.output, /opencode\.jsonc exists next to opencode\.json: OpenCode reads both formats, and its docs do not say which file wins/);
-  assert.doesNotMatch(result.output, /OpenCode merges both files/);
+  assert.match(result.output, /opencode\.jsonc exists next to opencode\.json: OpenCode reads both, single values such as shell and model come from the \.jsonc, and its permission rules are added after this install's rules, so they win where both match/);
 });
 
 test('install opencode leaves an opencode.json with comments alone and reports it', { skip: noPwsh }, () => {
@@ -422,6 +421,8 @@ function pwshPath() {
 function openCodeStepOutput(files, { desktop = false, desktopFolder = '@opencode-aidesktop' } = {}) {
   const layout = newHome(scratchRoot, `cli-${crypto.randomBytes(3).toString('hex')}`);
   fs.rmSync(path.join(layout.bin, 'opencode.cmd'));
+  // without a winget the step is one to do by hand, not a dry-run command
+  writeFakeWinget(layout);
   for (const [name, lines] of Object.entries(files)) fs.writeFileSync(path.join(layout.bin, name), ['@echo off', ...lines, ''].join('\r\n'));
   const systemRoot = process.env.SystemRoot || 'C:\\Windows';
   if (desktop) {
@@ -922,4 +923,41 @@ test('opencode merge: servers whose names differ only in letter case both stay',
     'ConvertTo-Json -InputObject $merged["mcp"]["servers"] -Depth 5 -Compress',
   ]);
   assert.deepEqual(Object.keys(merged).sort(), ['Old', 'Web', 'old', 'web']);
+});
+
+test('install opencode takes a secret env value that env.json holds as set, also beside a broken opencode.json (R4-INOPENCODE-09, -10)', { skip: noPwsh }, () => {
+  const suffix = crypto.randomBytes(4).toString('hex').toUpperCase();
+  const inFile = `OCP_TEST_IN_FILE_${suffix}`;
+  const tree = newMinimalTree(`env-file-tree`, { secretEnvKeys: [inFile], secretConfigKeys: ['mcp.servers.other.environment.TOKEN'] });
+  const layout = newHome(scratchRoot, 'env-file');
+  writeJson(path.join(layout.opencode, 'env.json'), { [inFile]: 'value' });
+  fs.writeFileSync(path.join(layout.opencode, 'opencode.json'), '{ broken');
+  const result = installOpenCode(layout, ['-TreeDir', tree]);
+  assert.doesNotMatch(result.output, /install stopped/);
+  assert.doesNotMatch(result.output, new RegExp(inFile), result.output);
+  assert.match(result.output, /set "mcp\.servers\.other\.environment\.TOKEN" in opencode\.json/);
+});
+
+test('install opencode: an unreadable rule record is reported with what it means, not with advice that cannot work (R4-INOPENCODE-12)', { skip: noPwsh }, () => {
+  const layout = newHome(scratchRoot, 'broken-record');
+  fs.mkdirSync(layout.opencode, { recursive: true });
+  fs.writeFileSync(path.join(layout.opencode, 'opencode-repo-rules.json'), '{ broken');
+  const result = installOpenCode(layout);
+  assert.match(result.output, /opencode-repo-rules\.json is not valid JSON, so every rule of opencode\.json counted as this PC's own and the record is written anew/);
+  assert.doesNotMatch(result.output, /delete it and run install\.ps1 again/);
+});
+
+test('install opencode names how to set the models when none is chosen (R4-SWOWNER-07)', { skip: noPwsh }, () => {
+  const result = installOpenCode(newHome(scratchRoot, 'no-model'));
+  assert.doesNotMatch(result.output, /see README/);
+  assert.match(result.output, /-Clients opencode -Model <provider\/model> -AgentModel searcher=<provider\/model>,\.\.\. \(docs\/MANUAL\.md, section 2\)/);
+});
+
+test('install opencode: choosing the github server names its token variable as a step, unless it is set (R4-DIFF1-04)', { skip: noPwsh }, () => {
+  for (const [value, expected] of [['', true], ['stand-in', false]]) {
+    const layout = newHome(scratchRoot, `github-token-${expected}`);
+    const result = runInstall(layout, ['-Clients', 'opencode', '-Optional', 'github'], { extraEnv: { GITHUB_MCP_TOKEN: value } });
+    assert.equal(result.status, 0, result.output);
+    assert.equal(/to use the github MCP server set the user environment variable/.test(result.output), expected, result.output);
+  }
 });

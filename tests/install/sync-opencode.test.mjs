@@ -367,12 +367,13 @@ test('sync opencode: keeps the repo\'s mcp entries for inventory servers this PC
   const scratch = newCase();
   const server = name => ({ type: 'remote', url: `https://${name}.example`, disabled: true });
   writeLeanPcCase(scratch, { mcp: { servers: { 'tool-b': server('b'), 'tool-a': server('a'), 'gone-elsewhere': server('gone') } } });
+  // tool-a is switched on here: this PC's own choice, so the repo keeps its own (R4-G2ININSTALL-06)
   writeLive(scratch, 'opencode.json', { mcp: { servers: { 'new-one': server('new'), 'tool-a': { ...server('a'), disabled: false } } } });
   const result = runSync(scratch);
   assert.equal(result.status, 0, result.output);
   const config = readJson(path.join(scratch.repoFiles, 'opencode.json'));
   assert.deepEqual(Object.entries(config.mcp.servers).map(([name, entry]) => [name, entry.disabled]),
-    [['tool-b', true], ['tool-a', false], ['new-one', true]]);
+    [['tool-b', true], ['tool-a', true], ['new-one', true]]);
 });
 
 test('sync opencode: mcp servers whose names differ only in letter case are both exported', { skip: noPwsh }, () => {
@@ -642,4 +643,47 @@ test('sync opencode -DryRun against this repo lists its plan and changes nothing
   assert.equal(result.status, 0, result.output);
   assert.match(result.output, /\(dry run\)/);
   assert.equal(repoStatus(), statusBefore, 'a dry run must not change the repo');
+});
+
+test('sync opencode keeps the repo\'s {env:} reference where this PC holds a literal token (R4-G2ININSTALL-05)', { skip: noPwsh }, () => {
+  const scratch = newCase();
+  const token = ['ghp', '_', 'c'.repeat(36)].join('');
+  const server = authorization => ({ mcp: { servers: { docs: { type: 'remote', url: 'https://example.test/mcp', headers: { Authorization: authorization } } } } });
+  writeJson(path.join(scratch.repoFiles, 'opencode.json'), server('Bearer {env:DOCS_TOKEN}'));
+  writeLive(scratch, 'opencode.json', server(`Bearer ${token}`));
+  const result = runSync(scratch, ['-Force']);
+  assert.equal(result.status, 0, result.output);
+  const exported = fs.readFileSync(path.join(scratch.repoFiles, 'opencode.json'), 'utf8');
+  assert.equal(JSON.parse(exported).mcp.servers.docs.headers.Authorization, 'Bearer {env:DOCS_TOKEN}');
+  assert.match(result.output, /mcp\.servers\.docs\.headers\.Authorization keeps the repo's reference/);
+  for (const name of fs.readdirSync(scratch.repoFiles)) assert.ok(!fs.readFileSync(path.join(scratch.repoFiles, name), 'utf8').includes(token), name);
+  assert.ok(!result.output.includes(token), 'the token was printed');
+});
+
+test('sync opencode -DryRun right after a sync calls every file unchanged and exports nothing (R4-G2ININSTALL-09)', { skip: noPwsh }, () => {
+  const scratch = newCase();
+  writeLive(scratch, 'opencode.json', { autoupdate: false });
+  writeLive(scratch, 'env.json', { CI: 'true' });
+  const real = runSync(scratch);
+  assert.equal(real.status, 0, real.output);
+  const dryRun = runSync(scratch, ['-DryRun']);
+  assert.equal(dryRun.status, 0, dryRun.output);
+  assert.match(dryRun.output, /^unchanged: .*opencode\.json\r?$/m);
+  assert.match(dryRun.output, /^unchanged: .*env\.json\r?$/m);
+  assert.doesNotMatch(dryRun.output, /dry-run: write|exported/);
+});
+
+test('sync inside a packaged app writes nothing, and its dry run still lists the plan (R4-ININSTALL-03)', { skip: noPwsh }, () => {
+  const scratch = newCase();
+  writeLive(scratch, 'env.json', { CI: 'true' });
+  const env = scratchEnv(scratch.layout, { AGENTS_INSTALL_TEST_PACKAGED: '1' });
+  const run = extraArgs => runPwsh(['-File', SYNC, '-Client', 'opencode', '-RepoDir', scratch.repoDir, ...extraArgs], env);
+  const real = run([]);
+  assert.notEqual(real.status, 0, real.output);
+  assert.match(real.output, /from a normal terminal/);
+  assert.deepEqual(fs.readdirSync(scratch.repoFiles), []);
+  assert.ok(!fs.existsSync(path.join(path.dirname(scratch.layout.selection), 'sync-state.json')), 'no sync state');
+  const dryRun = run(['-DryRun']);
+  assert.equal(dryRun.status, 0, dryRun.output);
+  assert.match(dryRun.output, /dry-run: write .*env\.json/);
 });

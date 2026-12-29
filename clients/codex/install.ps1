@@ -94,7 +94,7 @@ function Clear-CodexConfig {
     $targetPath = Join-Path $ConfigDir $ConfigTemplateName
     if (-not (Test-Path -LiteralPath $targetPath)) { return }
     if (-not (Get-Command node -ErrorAction SilentlyContinue)) { $Issues.Add('config.toml: node is not on PATH, so its managed block stayed'); return }
-    $arguments = @((Join-Path $RepoDir 'tools\toml-merge.mjs'), 'remove', $targetPath)
+    $arguments = @('remove', $targetPath)
     # the rendered block as install.ps1 merged it, so a repo value this PC changed is told apart and kept
     $template = Read-TreeText $ConfigTemplateName
     if ($null -ne $template) {
@@ -105,10 +105,9 @@ function Clear-CodexConfig {
     if ($RemoveChangedValues) { $arguments += '--remove-changed' }
     # -KeepMcpServers: the repo's server tables stay as the PC's own
     if ($KeepMcpServers) { $arguments += @('--keep', 'mcp_servers') }
-    $PSNativeCommandUseErrorActionPreference = $false
-    $output = & node @arguments 2>&1
-    if ($LASTEXITCODE -ne 0) { $Issues.Add("config.toml: toml-merge.mjs failed: $(($output | ForEach-Object { "$_" }) -join ' ')"); return }
-    $result = ($output -join "`n") | ConvertFrom-Json -AsHashtable
+    $merge = Invoke-TomlMerge $arguments
+    if ($merge.failure) { $Issues.Add("config.toml: $($merge.failure)"); return }
+    $result = $merge.result
     foreach ($note in @($result['notes'])) { if ($note) { Write-Output "note: $note" } }
     foreach ($kept in @($result['kept'])) { if ($kept) { $ChangedItems.Add("$ConfigTemplateName`: $kept") } }
     switch ($result['state']) {
@@ -323,7 +322,7 @@ function Complete-ClientInstall {
     }
     $ManualSteps.Add('trust the guard hooks: start `codex`, run `/hooks` and approve the TailorAgents hooks (Codex skips hooks it has not been told to trust; a session whose context lacks the "guards: active" line runs unguarded); again whenever /hooks lists them as new or changed')
     if (Test-ClientChanged) { $ManualSteps.Add('quit every running codex session and start it again, so the new hooks, rules, AGENTS.md, skills and agents load') }
-    $ManualSteps.Add('sign in: `codex`, then sign in with ChatGPT (the sign-in stays in Codex''s own auth.json, never in this repo)')
+    $ManualSteps.Add('sign in: `codex`, then sign in with ChatGPT (the sign-in stays in Codex''s own auth.json, never in this repo) (skip this when you are signed in already)')
 }
 
 # The program a package folder's codex-package.json names as its entrypoint (docs/CLIENT-FACTS.md), else the one
@@ -403,13 +402,7 @@ function Install-CodexApp {
         if (-not $DryRun -and (Test-Path -LiteralPath (Join-Path $program.DirectoryName $CodexCommandFile))) { Add-CodexPathStep $program.DirectoryName }
         return
     }
-    if ($DryRun) { Write-Output "dry-run: winget install -e --id $CodexPackageId"; return }
-    if (-not (Get-Command winget -ErrorAction SilentlyContinue)) {
-        $ManualSteps.Add("install the Codex CLI (winget install -e --id $CodexPackageId once winget is available)")
-        return
-    }
-    Assert-NotTestInstall 'the Codex CLI step'
-    if (-not (Invoke-WingetInstall -PackageId $CodexPackageId -Name 'Codex CLI')) { return }
+    Install-MissingProgram -PackageId $CodexPackageId -Name 'Codex CLI'
     Sync-CodexCommand
     $installed = Get-CodexWingetProgram
     if ($installed -and -not (Get-Command codex -ErrorAction SilentlyContinue)) { Add-CodexPathStep $installed.DirectoryName }
@@ -474,12 +467,11 @@ function Install-CodexConfig {
     $blockPath = Join-Path $StagingDir 'codex-config-block.toml'
     Write-Utf8LfFile $blockPath (Expand-CodexPathToken $template)
     $targetPath = Join-Path $ConfigDir $ConfigTemplateName
-    $arguments = @((Join-Path $RepoDir 'tools\toml-merge.mjs'), 'merge', $targetPath, $blockPath)
+    $arguments = @('merge', $targetPath, $blockPath)
     foreach ($key in Get-OmittedServerKey) { $arguments += @('--omit', $key) }
-    $PSNativeCommandUseErrorActionPreference = $false
-    $output = & node @arguments 2>&1
-    if ($LASTEXITCODE -ne 0) { $UnappliedRepoFiles.Add('config.toml'); $Issues.Add("config.toml: toml-merge.mjs failed: $(($output | ForEach-Object { "$_" }) -join ' ')"); return }
-    $result = ($output -join "`n") | ConvertFrom-Json -AsHashtable
+    $merge = Invoke-TomlMerge $arguments
+    if ($merge.failure) { $UnappliedRepoFiles.Add('config.toml'); $Issues.Add("config.toml: $($merge.failure)"); return }
+    $result = $merge.result
     foreach ($note in @($result['notes'])) { if ($note) { Write-Output "note: $note" } }
     foreach ($kept in @($result['kept'])) { if ($kept) { Write-Output "kept (this PC's own table): [$kept]" } }
     # a [features] table of the PC keeps the repo's whole table out, so its key is a step for the user
@@ -597,14 +589,16 @@ function ConvertTo-CodexEventKey([string]$EventName) {
     return ($EventName -creplace '(?<=[a-z0-9])(?=[A-Z])', '_').ToLowerInvariant()
 }
 
-# The trust keys config.toml holds (hooks.state.'<abs hooks.json>:<event>:<group>:<handler>', quoted either way),
+# The trust keys config.toml holds (hooks.state.'<abs hooks.json>:<event>:<group>:<handler>', quoted either way; the
+# other quote mark may stand in the path, as in a user folder with an apostrophe),
 # spelled with forward slashes and in lower case for the comparison.
 function Get-CodexTrustKey {
     $configPath = Join-Path $ConfigDir $ConfigTemplateName
     if (-not (Test-Path -LiteralPath $configPath)) { return @() }
     $text = [IO.File]::ReadAllText($configPath)
-    $found = [regex]::Matches($text, '["'']([^"''\r\n]*hooks\.json:[a-z_]+:\d+:\d+)["'']')
-    return @($found | ForEach-Object { $_.Groups[1].Value.Replace('\\', '\').Replace('\', '/').ToLowerInvariant() })
+    $found = [regex]::Matches($text, '"([^"\r\n]*hooks\.json:[a-z_]+:\d+:\d+)"|''([^''\r\n]*hooks\.json:[a-z_]+:\d+:\d+)''')
+    # one of the two groups holds the key, the other is empty
+    return @($found | ForEach-Object { "$($_.Groups[1].Value)$($_.Groups[2].Value)".Replace('\\', '\').Replace('\', '/').ToLowerInvariant() })
 }
 
 # The trust key this setup's adapter handler of one event has in the merged hooks.json; $null when it holds none.
@@ -704,17 +698,24 @@ function Add-CodexMcpTokenStep {
     }
 }
 
+# Which of the dotted paths the TOML file sets no value at (installer/toml-unset.mjs reads it as TOML, so a name under
+# another table does not count); all of them when it cannot be asked.
+function Get-UnsetTomlPath([string]$ConfigPath, [string[]]$DottedPaths) {
+    if (-not (Get-Command node -ErrorAction SilentlyContinue)) { return $DottedPaths }
+    $PSNativeCommandUseErrorActionPreference = $false
+    $output = & node (Join-Path $RepoDir 'installer\toml-unset.mjs') $ConfigPath @DottedPaths
+    if ($LASTEXITCODE -ne 0) { return $DottedPaths }
+    return @(($output -join "`n") | ConvertFrom-Json)
+}
+
 # A step for each secret value sync.ps1 left out of config.toml (dotted paths in codex.meta.json secretConfigKeys)
 # whose key this PC's config.toml does not set yet. Only names are printed.
 function Add-MissingCodexSecretStep {
     $meta = Read-JsonFile (Join-Path $ClientTree 'codex.meta.json')
     if (-not $meta -or -not $meta.Contains('secretConfigKeys')) { return }
-    $configPath = Join-Path $ConfigDir $ConfigTemplateName
-    $configText = if (Test-Path -LiteralPath $configPath) { [IO.File]::ReadAllText($configPath) } else { '' }
-    foreach ($dottedPath in @($meta['secretConfigKeys'] | Where-Object { $_ })) {
-        $name = @($dottedPath -split '\.')[-1]
-        # at the start of a line, or inside an inline table (env = { NAME = "..." })
-        if ($configText -match "(?m)^(\s*|[^#\r\n]*[{,.]\s*)`"?$([regex]::Escape($name))`"?\s*=") { continue }
+    $secretPaths = @($meta['secretConfigKeys'] | Where-Object { $_ })
+    if ($secretPaths.Count -eq 0) { return }
+    foreach ($dottedPath in Get-UnsetTomlPath (Join-Path $ConfigDir $ConfigTemplateName) $secretPaths) {
         $ManualSteps.Add("set `"$dottedPath`" in config.toml on this PC (best as a user environment variable that bearer_token_env_var or env_http_headers names); sync.ps1 keeps secret values out of the repo")
     }
 }

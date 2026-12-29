@@ -600,3 +600,66 @@ test('sync writes the token for a config dir that a hook command holds escaped f
   assert.equal(result.status, 0, result.output);
   assert.match(result.output, /^node "<CFG>\/hooks\/x\.js"/m);
 });
+
+// Pieces of clients/claude/install.ps1 run on their own: the given statements after its functions are loaded.
+function runClaudeStatements(statements) {
+  const script = [
+    '$ErrorActionPreference = "Stop"',
+    `. '${path.join(REPO_DIR, 'installer', 'common.ps1')}'`,
+    `. '${path.join(REPO_DIR, 'clients', 'claude', 'install.ps1')}'`,
+    `$ConfigDir = '${path.join(scratchRoot, 'statements', '.claude')}'`,
+    ...statements,
+  ].join('\n');
+  const result = spawnSync('pwsh', [...PWSH_ARGS, '-Command', script], { encoding: 'utf8', timeout: SCRIPT_TIMEOUT_MS });
+  assert.equal(result.status, 0, result.stderr);
+  return result.stdout.trim().split(/\r?\n/);
+}
+
+test('install claude: a claude that prints no JSON is an issue, not a stop (R4-INCLAUDE-04)', { skip: noPwsh }, () => {
+  const treeDir = writeTree(path.join(scratchRoot, 'no-json-tree'), { 'plugins.json': JSON.stringify({ marketplaces: [], plugins: [] }) });
+  const lines = runClaudeStatements([
+    'function claude {}',
+    // the rendered Invoke-ClaudeJson: $null without -Required, a throw with it
+    'function Invoke-ClaudeJson { param($Arguments, [switch]$Required) if ($Required) { throw "claude printed no JSON" } return $null }',
+    `$ClientTree = '${treeDir}'`,
+    '$DryRun = $true',
+    '$Inventory = [ordered]@{ plugins = @() }',
+    '$Selection = [ordered]@{ pluginIds = @() }',
+    '$Issues = [System.Collections.Generic.List[string]]::new()',
+    '$UnappliedRepoFiles = [System.Collections.Generic.List[string]]::new()',
+    'Install-Plugin',
+    '"unapplied=$UnappliedRepoFiles"',
+    '$Issues',
+  ]);
+  assert.ok(lines.includes('unapplied=plugins.json'), lines.join('\n'));
+  assert.match(lines.at(-1), /^plugins not installed: claude printed no JSON/);
+});
+
+test('install claude: a plugin outside the inventory keeps the disabled state of plugins.json (R4-INCLAUDE-07)', { skip: noPwsh }, () => {
+  const plugin = (name, scope, enabled) => ({ id: `${name}@market`, scope, enabled });
+  const filesDir = writeTree(path.join(scratchRoot, 'disabled-plugin-files'), {
+    'plugins.json': JSON.stringify({ marketplaces: [], plugins: [plugin('off', 'user', false), plugin('on', 'user', true), plugin('project', 'project', false)] }),
+  });
+  const lines = runClaudeStatements([
+    `$ClientFiles = '${filesDir}'`,
+    '$Inventory = [ordered]@{}',
+    'Add-ClientInventoryItem',
+    '$Inventory.plugins | ForEach-Object { "$($_.id) enabled=$(if ($_.Contains(\'enabled\')) { $_.enabled } else { \'unset\' })" }',
+  ]);
+  assert.deepEqual(lines, ['off@market enabled=False', 'on@market enabled=True', 'project@market enabled=unset']);
+});
+
+test('install claude: a secret missing inside a list is not taken as set because the list is long enough (R4-INCLAUDE-10)', { skip: noPwsh }, () => {
+  const handler = command => `@{ type = 'command'; command = '${command}' }`;
+  const hooks = commands => `@{ hooks = @{ Stop = @(@{ hooks = @(${commands.map(handler).join(', ')}) }) } }`;
+  const allow = rules => `@{ permissions = @{ allow = @(${rules.map(rule => `'${rule}'`).join(', ')}) } }`;
+  const lines = runClaudeStatements([
+    `$repoRules = ${allow(['a', 'b'])}`,
+    `Test-SettingPathSet ${allow(['a', 'b'])} $repoRules 'permissions.allow.1'`,
+    `Test-SettingPathSet ${allow(['a', 'b', 'secret'])} $repoRules 'permissions.allow.1'`,
+    `$repoHooks = ${hooks(['node x.js'])}`,
+    `Test-SettingPathSet ${hooks(['node x.js'])} $repoHooks 'hooks.Stop.0.hooks.0.command'`,
+    `Test-SettingPathSet ${hooks(['node x.js', 'tool --token abc'])} $repoHooks 'hooks.Stop.0.hooks.0.command'`,
+  ]);
+  assert.deepEqual(lines, ['False', 'True', 'False', 'True']);
+});

@@ -647,7 +647,7 @@ function Invoke-ClientStep([string]$Client, [string]$Step) {
     if (Get-Command -Name $Step -CommandType Function -ErrorAction SilentlyContinue) { & $Step }
 }
 
-# --- client choice (install.ps1, uninstall.ps1: they set $KnownClients, $PlannedClients, $TreeDir, $StagingDir)
+# --- client choice (install.ps1, uninstall.ps1: they set $KnownClients, $TreeDir, $StagingDir)
 
 function Get-AvailableClient {
     return @($KnownClients | Where-Object { Read-ClientManifest $_ })
@@ -666,7 +666,7 @@ function Read-ClientChoice([string[]]$Available) {
     }
 }
 
-# The requested clients in a fixed order; an empty choice (a lone comma) is refused, a client without an installer yet is refused with its task.
+# The requested clients in a fixed order; an empty choice (a lone comma) is refused, a client without an installer yet is refused.
 function Resolve-ClientName([string[]]$Requested) {
     $available = Get-AvailableClient
     $names = @($Requested | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim().ToLowerInvariant() } | Where-Object { $_ })
@@ -676,7 +676,7 @@ function Resolve-ClientName([string[]]$Requested) {
     if ($unknown.Count -gt 0) { throw "unknown client(s): $($unknown -join ', '); known: $($KnownClients -join ', '), all" }
     $missing = @($names | Where-Object { $_ -notin $available })
     if ($missing.Count -gt 0) {
-        throw "no installer yet for: $(($missing | ForEach-Object { "$_ (planned in $($PlannedClients[$_]))" }) -join ', '); available: $($available -join ', ')"
+        throw "no installer yet for: $($missing -join ', '); available: $($available -join ', ')"
     }
     return @($KnownClients | Where-Object { $_ -in $names })
 }
@@ -879,7 +879,7 @@ function Get-AllOptionalName($Inventory) {
 }
 
 # Names chosen: -Optional, else -Set, else the menu (interactive), else this PC's last choice, else none.
-function Resolve-Selection($Inventory, $MenuEntries, $PreviousSelection, [string]$SetChoice, [string[]]$OptionalChoice) {
+function Resolve-Selection($Inventory, $MenuEntries, $PreviousSelection, [string]$SetChoice, [string[]]$OptionalChoice, [switch]$SkipToolkit) {
     if ($OptionalChoice) {
         if ($SetChoice -and $SetChoice -ne 'Pick') { throw "-Optional goes with -Set Pick or alone, not with -Set $SetChoice" }
         # pwsh -File passes "a,b" as one string
@@ -897,7 +897,12 @@ function Resolve-Selection($Inventory, $MenuEntries, $PreviousSelection, [string
     $previousNames = @(if ($PreviousSelection) { Get-SelectionName $PreviousSelection })
     # Names not in this run's inventory (dropped since, or another client's plugins) are ignored here; selection.json keeps them.
     $keptNames = @(Select-KnownName $Inventory $previousNames)
-    if ($interactive) { return @(Read-SetChoice -Inventory $Inventory -MenuEntries $MenuEntries -KeptNames $keptNames) }
+    # a run that installs no program asks only while nothing is recorded (-Set Pick opens the menu all the same)
+    $isKeptSilently = $SkipToolkit -and $PreviousSelection
+    if ($interactive -and -not $isKeptSilently) {
+        if ($SkipToolkit) { Write-Information 'no program is installed in this run (-SkipToolkit): the choice decides the plugins, MCP servers and machine rules' -InformationAction Continue }
+        return @(Read-SetChoice -Inventory $Inventory -MenuEntries $MenuEntries -KeptNames $keptNames)
+    }
     $ignoredNames = @($previousNames | Where-Object { @(Select-KnownName $Inventory @($_)).Count -eq 0 })
     if ($ignoredNames.Count -gt 0) { Write-Information "ignored (not in this run's inventory; kept in selection.json for other clients): $($ignoredNames -join ', ')" -InformationAction Continue }
     return $keptNames
@@ -1159,10 +1164,11 @@ function Install-GeneratedFile([string]$Path, [string]$Text, [string]$Label, [sw
     $Text = $Text -replace "`r`n", "`n"
     if ((Test-Path -LiteralPath $Path) -and ((Get-Content -LiteralPath $Path -Raw) -ceq $Text)) { $Counts.unchanged++; return }
     $state = if (Test-Path -LiteralPath $Path) { 'replaced' } else { 'created' }
-    if (-not $KeepOwnEdit) { Backup-File $Path }
     # a target that still holds the installer's own earlier text needs no backup: nothing of the PC is in it
-    elseif ($state -eq 'replaced' -and (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash -ne $PreviousHash) {
-        Backup-File $Path -OwnHash @($PreviousHash, (Get-TextHash $Text)) -KeepOwnEdit
+    $holdsOwnText = $state -eq 'replaced' -and $KeepOwnEdit -and (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash -eq $PreviousHash
+    if (-not $holdsOwnText) {
+        Backup-File $Path -OwnHash @($PreviousHash, (Get-TextHash $Text)) -KeepOwnEdit:$KeepOwnEdit
+        if ($state -eq 'replaced') { $Counts['backedUp']++ }
     }
     if (-not $DryRun) { Write-Utf8LfFile $Path $Text }
     $Counts[$state]++
@@ -1277,7 +1283,10 @@ function Copy-TreeFile([string]$SourcePath, [string]$TargetPath, [string]$Label,
     $state = if ($targetExists) { 'replaced' } else { 'created' }
     # A target that still holds the installer's own earlier text (in git history) needs no backup: nothing of the PC is in it.
     $holdsOwnText = $targetExists -and $PreviousHash -and (Get-FileHash -LiteralPath $TargetPath -Algorithm SHA256).Hash -eq $PreviousHash
-    if (-not $holdsOwnText) { Backup-File $TargetPath -OwnHash @($PreviousHash, $sourceHash) -KeepOwnEdit }
+    if (-not $holdsOwnText) {
+        Backup-File $TargetPath -OwnHash @($PreviousHash, $sourceHash) -KeepOwnEdit
+        if ($targetExists) { $Counts['backedUp']++ }
+    }
     if (-not $DryRun) {
         $bytes = if ($override) { [Text.UTF8Encoding]::new($false).GetBytes($override.Text) } else { [IO.File]::ReadAllBytes($SourcePath) }
         Write-RawFile $TargetPath $bytes
@@ -1560,6 +1569,25 @@ function Test-OwnHookCommand([string]$Command) {
     return $false
 }
 
+# --- Codex's config.toml (clients/codex install.ps1 and sync.ps1)
+
+# Runs tools/toml-merge.mjs with its two streams apart, because Node's own warnings go to stderr and would break the
+# JSON on stdout. result: the parsed answer; failure: why there is none ($null when it worked).
+function Invoke-TomlMerge([string[]]$Arguments) {
+    $PSNativeCommandUseErrorActionPreference = $false
+    $lines = @(& node (Join-Path $RepoDir 'tools\toml-merge.mjs') @Arguments 2>&1)
+    $exitCode = $LASTEXITCODE
+    $output = @($lines | Where-Object { $_ -isnot [System.Management.Automation.ErrorRecord] }) -join "`n"
+    $errorText = @($lines | Where-Object { $_ -is [System.Management.Automation.ErrorRecord] } | ForEach-Object { "$_" }) -join ' '
+    $result = $null
+    try { $result = $output | ConvertFrom-Json -AsHashtable } catch { Write-Verbose "no JSON: $($_.Exception.Message)" }
+    if ($exitCode -eq 0 -and $result) { return [ordered]@{ result = $result; failure = $null } }
+    # a file it cannot read gives one { error } line; anything else is shown as it came
+    $failure = if ($result) { $result['error'] }
+    if (-not $failure) { $failure = "toml-merge.mjs $($Arguments[0]) failed: $("$errorText $output".Trim() -replace "`n", ' ')" }
+    return [ordered]@{ result = $null; failure = $failure }
+}
+
 # --- OpenCode's MCP servers (its install.ps1 and sync.ps1 read an OpenCode 1 config the same way)
 
 # A 1.x time-out is one number for the start, the tool catalog and each call; OpenCode 2 names the three.
@@ -1750,6 +1778,12 @@ function Merge-UniqueList($Existing, $Incoming) {
     $list = [System.Collections.Generic.List[object]]::new()
     foreach ($item in @($Existing) + @($Incoming)) { if ($null -ne $item -and -not $list.Contains($item)) { $list.Add($item) } }
     return , $list
+}
+
+# The end of a tool's output: winget puts its reason last, after its license notice and progress lines.
+function Get-TextTail([string]$Text, [int]$Length = 200) {
+    $trimmed = $Text.Trim()
+    return $trimmed.Substring([Math]::Max(0, $trimmed.Length - $Length))
 }
 
 # True when a value is set in the given env map (a config's env block), in this process, or for the user or machine.

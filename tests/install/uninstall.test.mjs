@@ -340,6 +340,12 @@ test('a config the uninstall cannot read keeps the set-up files it names, and th
   assert.ok(fs.existsSync(path.join(layout.claude, 'hooks', 'cc', 'pre-bash.js')));
   assert.ok(fs.existsSync(path.join(layout.claude, OWN_MANIFEST)));
   assert.deepEqual(Object.keys(readJson(layout.clientsFile).clients), ['claude'], 'still listed');
+  // the way out the issue names works: without the comment the next run cleans up (R4-SWOWNER-10)
+  assert.ok(result.output.includes(`remove the comments or the trailing comma from ${settingsPath}, then run uninstall.ps1 again`), result.output);
+  fs.writeFileSync(settingsPath, readText(settingsPath).replace('// my note\n', ''));
+  const second = uninstall(layout, ['-Clients', 'claude', '-Parts', 'setup']);
+  assert.equal(second.status, 0, second.output);
+  assert.ok(!fs.existsSync(path.join(layout.claude, OWN_MANIFEST)), second.output);
 });
 
 // winget, npm, mise and Claude Code delete what they uninstall for good; only files and folders go to the Recycle Bin.
@@ -356,7 +362,7 @@ test('no text of the uninstall promises the Recycle Bin for programs, tools and 
 
 // a program put down by the client's own installer and a release-zip tool do go to the bin (Move-PathToBin)
 test('the last line of the uninstall names who uninstalled what is not in the Recycle Bin', () => {
-  const lastLine = /^Write-Output '(- restart each client [^']*)'/m.exec(readText(UNINSTALL))[1];
+  const lastLine = /Write-Output '(- restart each client [^']*)'/.exec(readText(UNINSTALL))[1];
   assert.match(lastLine, /removed files and folders are in the Recycle Bin; programs, tools and plugins that winget, npm, mise, PowerShell or Claude Code uninstalled are not, and come back only with a new install/);
 });
 
@@ -487,6 +493,7 @@ test('toolkit: -Parts all with a kept program leaves the toolkit out; a kept too
   const program = uninstall(layout, ['-Clients', 'claude', '-Parts', 'all', '-Keep', 'claude-desktop', '-DryRun'], packages);
   assert.equal(program.status, 0, program.output);
   assert.match(program.output, /toolkit: left out/);
+  assert.doesNotMatch(program.output, /in the Recycle Bin|restart each client/, 'a dry run removed nothing (R4-SWOWNER-05)');
   assert.doesNotMatch(program.output, /sharkdp\.hyperfine/);
   const tool = uninstall(layout, ['-Clients', 'claude', '-Parts', 'all', '-Keep', 'fd', '-DryRun'], packages);
   assert.equal(tool.status, 0, tool.output);
@@ -949,7 +956,7 @@ test('console: only a yes keeps every program, removes a part or goes ahead; -Pa
     ...parts('parts asked', ['n', 'y'], '$null'), ...parts('parts given', [], "@('setup', 'cli')"),
     "Select-ClientPart @(New-TestPlan 'copilot' ([ordered]@{}) @()) $null",
     "Assert-KeepName @('codex-cli', 'python') @(Get-AppPickItem $plans) $candidates",
-    "try { Assert-KeepName @('python', 'codex-desktop') @(Get-AppPickItem $plans) $candidates } catch { \"refused: $($_.Exception.Message)\" }",
+    "try { Assert-KeepName @('python', 'codex-desktop') @(Get-AppPickItem $plans) $candidates -ToolkitLookedAt } catch { \"refused: $($_.Exception.Message)\" }",
     '$script:prompts',
   ]);
   assert.equal(result.status, 0, result.output);
@@ -1326,6 +1333,7 @@ test('a file only the PC\'s own config names stays, and -RemoveChanged says it c
   assert.equal(result.status, 0, result.output);
   assert.ok(fs.existsSync(namedFile));
   assert.match(result.output, /- claude: 1 file\(s\) stayed because your own config names them \(-RemoveChanged cannot take them\)/);
+  assert.match(result.output, /^kept \(a kept config value names it\): .*heavy\.mjs/m, result.output);
   assert.match(result.output, /^kept \(a kept script of the set-up loads them\): \d+ file\(s\)/m);
   const ran = spawnSync(process.execPath, [namedFile], { encoding: 'utf8', env: scratchEnv(layout) });
   assert.doesNotMatch(ran.stderr, /Cannot find module|ERR_MODULE_NOT_FOUND/, ran.stderr);
@@ -1421,4 +1429,23 @@ test('a temp folder with 20,000 files is checked in seconds (the config check is
   assert.equal(result.status, 0, result.output);
   assert.ok(!fs.existsSync(path.join(layout.temp, 'claude')));
   assert.ok(seconds < 30, `took ${seconds} s`);
+});
+
+test('-Keep takes a program that is only outside the chosen parts or clients (R4-DIFF7-05)', { skip: noPwsh }, () => {
+  const layout = newLayout('keep-outside');
+  const result = uninstall(layout, ['-Clients', 'codex', '-Parts', 'app', '-Keep', 'claude-desktop', '-DryRun'],
+    { AGENTS_TEST_INSTALLED_PACKAGES: 'Anthropic.Claude,9NT1R1C2HH7J' });
+  assert.equal(result.status, 0, result.output);
+});
+
+test('console: -Parts toolkit without -Tools opens the toolkit menu; the refusal is for a run that is not interactive (R4-INREMOVE-10)', () => {
+  assert.match(readText(UNINSTALL), /elseif \(\$keepNames\.Count -eq 0 -and \(Test-InteractiveConsole\)\) \{ \$picked = @\(Read-ItemPick @\(\) \$candidates \$owned\.names\) \}\r?\n[^\n]*AllPartsAsked[^\n]*\r?\n\s*else \{ throw '-Parts toolkit needs/);
+});
+
+test('a failed winget command is reported with the end of its output (R4-INREMOVE-15)', { skip: noPwsh }, () => {
+  const layout = newLayout('text-tail');
+  const result = runRemoveFunctions(layout, ["$tail = Get-TextTail ('a' * 300 + 'b' * 199 + 'c ')", '"$($tail.Length) $($tail.EndsWith("bc")) $($tail[0])"', "Get-TextTail 'short '"]);
+  assert.equal(result.status, 0, result.output);
+  assert.match(result.output, /^200 True b\r?\nshort\r?$/m);
+  assert.match(readText(UNINSTALL), /\$reason = if \(\$Program -eq 'winget'\) \{ Get-TextTail \$text \}/);
 });

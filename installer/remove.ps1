@@ -464,7 +464,7 @@ function Read-ConfigJson([string]$Path, [string]$Label) {
     if (-not "$($live.text)".Trim()) { $live.text = ''; return $live }
     try { $live.document = ConvertFrom-JsonText $live.text -Strict }
     catch {
-        $Issues.Add("$Label on this PC is not plain JSON (comments or a trailing comma?), so it was left alone: take the repo's keys out by hand")
+        $Issues.Add("$Label on this PC is not plain JSON (comments or a trailing comma?), so it was left alone: remove the comments or the trailing comma from $Path, then run uninstall.ps1 again (or take the repo's keys out by hand)")
         return $null
     }
     if ($live.document -isnot [System.Collections.IDictionary]) {
@@ -838,12 +838,14 @@ function Get-AppPickItem($Plans) {
 }
 
 # -Keep checked against the programs and toolkit items on this PC; throws on a name that is neither.
-function Assert-KeepName([string[]]$Names, $AppItems, $Candidates) {
+function Assert-KeepName([string[]]$Names, $AppItems, $Candidates, [switch]$ToolkitLookedAt) {
     $known = @(@($AppItems | ForEach-Object { $_.name }) + @($Candidates | ForEach-Object { $_['name'] }))
     $unknown = @($Names | Where-Object { $_ -notin $known })
-    if ($unknown.Count -gt 0) {
-        throw "not a client program or toolkit item on this PC: $($unknown -join ', '); on this PC: $(Get-ListText $known) (toolkit items only with -Parts toolkit)"
+    if ($unknown.Count -eq 0) { return }
+    if (-not $ToolkitLookedAt) {
+        throw "not a client program on this PC: $($unknown -join ', '); on this PC: $(Get-ListText $known) (toolkit items are looked at only with the toolkit part)"
     }
+    throw "not a client program or toolkit item on this PC: $($unknown -join ', '); on this PC: $(Get-ListText $known)"
 }
 
 # One list of the client programs and toolkit items on this PC, each marked keep; the answer names the ones to

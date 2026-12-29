@@ -16,6 +16,8 @@ $MisePackageId = 'jdx.mise'
 $UnknownPackageSources = [System.Collections.Generic.List[string]]::new()
 # winget exit codes that mean "nothing to do": already installed, no applicable update
 $WingetNothingToDoExitCodes = @(-1978335135, -1978335189)
+# winget exit code of an install that a restart of Windows finishes
+$WingetRebootExitCode = -1978334967
 # True when this run installed a client program or the toolkit changed programs or PATH: the closing steps then start with
 # a new terminal window.
 $ProgramChanged = $false
@@ -205,13 +207,20 @@ function Get-BusyReason([string[]]$Entries) {
 function Install-AppPackage($App) {
     $present = Get-AppSource $App
     if ($present) { Write-Output "present: $($App['name'])$(if ($present -eq 'winget') { " ($($App['package']))" })"; return }
-    if ($DryRun) { Write-Output "dry-run: winget install -e --id $($App['package'])"; return }
+    Install-MissingProgram -PackageId $App['package'] -Name $App['name']
+}
+
+# The winget step for a program that was not found. Without winget it is a step to do by hand, also in a dry run, which
+# would otherwise name a command this PC cannot run. $Download: where else it comes from.
+function Install-MissingProgram([string]$PackageId, [string]$Name, [string]$Download = '') {
     if (-not (Get-Command winget -ErrorAction SilentlyContinue)) {
-        $ManualSteps.Add("install $($App['name']) (winget install -e --id $($App['package']) once winget is available)")
+        $otherWay = if ($Download) { "$Download, or " }
+        $ManualSteps.Add("install $Name (${otherWay}winget install -e --id $PackageId once winget is available)")
         return
     }
-    Assert-NotTestInstall "the $($App['name']) step"
-    Invoke-WingetInstall -PackageId $App['package'] -Name $App['name'] | Out-Null
+    if ($DryRun) { Write-Output "dry-run: winget install -e --id $PackageId"; return }
+    Assert-NotTestInstall "the $Name step"
+    Invoke-WingetInstall -PackageId $PackageId -Name $Name | Out-Null
 }
 
 # The one winget install of a client program (the desktop apps and every CLI use it): a package already there is left
@@ -223,18 +232,18 @@ function Invoke-WingetInstall([string]$PackageId, [string]$Name) {
     $PSNativeCommandUseErrorActionPreference = $false
     $output = & winget install -e --no-upgrade --id $PackageId --disable-interactivity --accept-package-agreements --accept-source-agreements 2>&1
     $exitCode = $LASTEXITCODE
-    if ($exitCode -eq 0 -or $exitCode -in $WingetNothingToDoExitCodes) {
+    $needsRestart = $exitCode -eq $WingetRebootExitCode
+    if ($exitCode -eq 0 -or $needsRestart -or $exitCode -in $WingetNothingToDoExitCodes) {
         Write-Information "done: winget install $PackageId" -InformationAction Continue
-        if ($exitCode -eq 0) { $script:ProgramChanged = $true; $script:ClientProgramChanged = $true }
+        if ($needsRestart) { $ManualSteps.Add("restart Windows to finish installing $Name") }
+        if ($exitCode -eq 0 -or $needsRestart) { $script:ProgramChanged = $true; $script:ClientProgramChanged = $true }
         # the next Get-AppSource of this run sees it without another `winget export`
         if ($null -ne $script:InstalledPackageCache) { [void]$script:InstalledPackageCache.Add($PackageId) }
         # its command is on the registry PATH now; the later steps of this run look for it here
         if (Get-Command Add-RegistryPathToSession -ErrorAction SilentlyContinue) { Add-RegistryPathToSession }
         return $true
     }
-    # winget's reason comes last, after its license notice and progress lines: keep the end of the text
-    $text = ($output -join ' ').Trim()
-    $Issues.Add("$Name install failed (exit $exitCode): $($text.Substring([Math]::Max(0, $text.Length - 200)))")
+    $Issues.Add("$Name install failed (exit $exitCode): $(Get-TextTail ($output -join ' '))")
     return $false
 }
 

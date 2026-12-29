@@ -46,6 +46,8 @@ $SelectionPath = Join-Path $env:LOCALAPPDATA 'TailorAgents\selection.json'
 $WingetNothingToDoCodes = @(-1978335135, -1978335189)
 # 0x8A150109 INSTALL_REBOOT_REQUIRED_TO_FINISH: installed; Windows finishes it at the next restart
 $WingetRebootCode = -1978334967
+# winget has no package of that id
+$WingetNoPackageCode = -1978335212
 # --no-upgrade: a package already installed (Git, PowerShell) is left alone; upgrading it asks for admin and replaces
 # files in use. Upgrades are the user's call (winget upgrade).
 $WingetInstallArguments = @('install', '-e', '--no-upgrade', '--disable-interactivity', '--accept-package-agreements', '--accept-source-agreements')
@@ -292,7 +294,10 @@ function Resolve-SelectedRuntime {
             Write-Output "DRY RUN: $($tool['id']) at the $lineText the $($versionLine['feed']) feed names (pinned fallback: $($tool['package']))"
             continue
         }
+        $pinnedPackage = $tool['package']
         $tool['package'] = Resolve-RuntimePackage $tool $toolLine
+        # winget may not have the major a feed names yet: the pinned package then stands in (Install-WingetPackage)
+        if ($versionLine.Contains('feed') -and $tool['package'] -ne $pinnedPackage) { $tool['pinnedPackage'] = $pinnedPackage }
         if ($IsDryRun) { Write-Output "DRY RUN: $($tool['id']) at $($tool['package'])" }
     }
 }
@@ -358,11 +363,15 @@ function Get-InstalledMiseTool {
 
 # A failed install counts as a change too (it can leave some behind); "nothing to do" does not.
 function Install-WingetPackage {
-    param([string]$Id, [string]$Version)
+    param([string]$Id, [string]$Version, [string]$PinnedId)
     $arguments = @($WingetInstallArguments) + @(if ($Version) { '--version', $Version }) + $Id
     Invoke-Step "winget $($arguments -join ' ')" {
         $PSNativeCommandUseErrorActionPreference = $false
         $output = winget @arguments
+        if ($LASTEXITCODE -eq $WingetNoPackageCode -and $PinnedId) {
+            Write-Output "note: winget has no package $Id (the vendor's feed names it), so the pinned $PinnedId is installed in its place"
+            $output = winget @WingetInstallArguments $PinnedId
+        }
         if ($LASTEXITCODE -in $WingetNothingToDoCodes) { return }
         $script:ToolkitChanged = $true
         if ($LASTEXITCODE -eq $WingetRebootCode) { Write-Output "note: restart Windows to finish installing $Id"; return }
@@ -604,15 +613,29 @@ function Install-WingetTool {
             if ($version) { Write-Output "note: $($tool['id']) is installed already, so version $version was not installed; uninstall it first to change it" }
             continue
         }
-        Install-WingetPackage $tool['package'] $version
+        $pinnedId = if ($tool.Contains('pinnedPackage')) { $tool['pinnedPackage'] } else { '' }
+        Install-WingetPackage $tool['package'] $version $pinnedId
     }
+}
+
+# A runtime line must not quietly replace the version the user wrote into mise's global config (node = "22"): without
+# -RuntimeVersion it stays. Returns whether it stays; either way one line says so.
+function Test-UserPinKept {
+    param([string]$ToolName, [string]$InstalledVersion, [string]$RequestedVersion, [bool]$ReplacePins)
+    if ($InstalledVersion -in @('', 'lts', 'latest') -or $RequestedVersion -notin @('lts', 'latest')) { return $false }
+    if ($ReplacePins) {
+        Write-Information "note: $ToolName $InstalledVersion, your version in mise's global config, is replaced by $ToolName@$RequestedVersion (-RuntimeVersion); mise use -g $ToolName@$InstalledVersion puts yours back" -InformationAction Continue
+        return $false
+    }
+    Write-Information "note: $ToolName stays at $InstalledVersion, your version in mise's global config (-RuntimeVersion replaces it)" -InformationAction Continue
+    return $true
 }
 
 # Installs the mise items that are not in mise's global config yet (at the pinned version when the item pins one), then
 # reshims when something was installed. It runs in the home folder: mise reads the config of the folder it runs in, and
 # every call fails in a project whose mise.toml it does not trust yet.
 function Install-MiseToolList {
-    param([object[]]$Tools)
+    param([object[]]$Tools, [switch]$ReplacePins)
     Push-Location -LiteralPath $HOME
     try {
         $installedTools = if ($IsDryRun) { @{} } else { Get-InstalledMiseTool }
@@ -621,6 +644,8 @@ function Install-MiseToolList {
             $toolName = Get-MiseToolName $tool['package']
             $requestedVersion = if ($tool['package'].Length -gt $toolName.Length) { $tool['package'].Substring($toolName.Length + 1) } else { '' }
             if ($installedTools.ContainsKey($toolName) -and (-not $requestedVersion -or $installedTools[$toolName] -eq $requestedVersion)) { continue }
+            $isLinePinned = $tool.Contains('versionLine') -and $installedTools.ContainsKey($toolName)
+            if ($isLinePinned -and (Test-UserPinKept $toolName $installedTools[$toolName] $requestedVersion $ReplacePins)) { continue }
             Install-MiseTool $tool['package']
             $installedAny = $true
         }
@@ -635,7 +660,10 @@ function Initialize-Git {
     Initialize-GitSetting $GitSettings
     # the pager only when delta is there: git prints "cannot run delta" for every diff otherwise
     if ('delta' -in $SelectedIds -and ($IsDryRun -or (Test-ToolPresent 'delta'))) { Initialize-GitSetting $DeltaGitSettings }
-    if ('gh' -in $SelectedIds) { Invoke-Step 'GitHub credential helper' { Initialize-GitHubCredential } }
+    if ('gh' -notin $SelectedIds) { return }
+    # its own step says ok or FAILED, or why it was skipped
+    if ($IsDryRun) { Write-Output 'DRY RUN: GitHub credential helper'; return }
+    Initialize-GitHubCredential
 }
 
 # a profile line for a tool that did not install would only print an error at every shell start
@@ -670,7 +698,7 @@ Add-RegistryPathToSession
 $miseTools = @(Get-NeededFirst @($selected | Where-Object { $_['kind'] -eq 'mise' }))
 if ($miseTools.Count -gt 0) {
     Add-MiseShimPath
-    Install-MiseToolList $miseTools
+    Install-MiseToolList $miseTools -ReplacePins:$PSBoundParameters.ContainsKey('RuntimeVersion')
 }
 
 foreach ($tool in @($selected | Where-Object { $_['kind'] -eq 'release-zip' })) { Install-ReleaseZip $tool }

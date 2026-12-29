@@ -134,6 +134,12 @@ function Write-ExportFile([string]$Path, [string]$Text) {
     Write-Utf8LfFile $Path $Text
 }
 
+# $true when a file already holds the export, line ends aside (a dry run says so instead of "write").
+function Test-SameExport([string]$Path, [string]$Text) {
+    if (-not (Test-Path -LiteralPath $Path)) { return $false }
+    return ([IO.File]::ReadAllText($Path) -replace "$([char]13)$([char]10)", "$([char]10)") -ceq ($Text -replace "$([char]13)$([char]10)", "$([char]10)")
+}
+
 # Replaces this PC's config-dir path (and, for the clients in $TokenizeHome, its home dir) by tokens in every string of a parsed JSON tree, object keys included.
 function ConvertTo-PortableNode($Node) {
     if ($Node -is [string]) {
@@ -195,13 +201,41 @@ function Test-SecretValue([string]$Value, [bool]$IncludeLongWord) {
     return $IncludeLongWord -and $trimmed -cmatch $LongWordPattern
 }
 
+# $true for a value that is only a {env:}/{file:} reference (optionally after Bearer or Basic).
+function Test-ReferenceValue([string]$Value) {
+    return $Value -match $ReferencePattern -and ([regex]::Replace($Value, $ReferencePattern, '')).Trim() -in @('', 'Bearer', 'Basic')
+}
+
+# A repo entry that is only a reference stays where this PC holds a literal value there: the secret walk left the
+# value out, and without this the repo entry would go with it. $Prefix: the dotted path of the server map in
+# $SecretPaths, from which the restored paths are taken.
+function Restore-RepoReference($Servers, $RepoServers, [string[]]$MapNames, [string]$Prefix, [System.Collections.Generic.List[string]]$SecretPaths) {
+    foreach ($serverName in @($RepoServers.Keys)) {
+        $repoServer = $RepoServers[$serverName]
+        if ($repoServer -isnot [System.Collections.IDictionary] -or $Servers[$serverName] -isnot [System.Collections.IDictionary]) { continue }
+        foreach ($mapName in $MapNames) {
+            if ($repoServer[$mapName] -isnot [System.Collections.IDictionary]) { continue }
+            foreach ($name in @($repoServer[$mapName].Keys)) {
+                $path = "$Prefix.$serverName.$mapName.$name"
+                $repoValue = "$($repoServer[$mapName][$name])"
+                $isReference = (Test-ReferenceValue $repoValue) -or ($repoValue -replace '^(Bearer|Basic)\s+', '') -match $ShellReferencePattern
+                if (-not $isReference -or $path -cnotin $SecretPaths) { continue }
+                if ($Servers[$serverName][$mapName] -isnot [System.Collections.IDictionary]) { $Servers[$serverName][$mapName] = [ordered]@{} }
+                $Servers[$serverName][$mapName][$name] = $repoValue
+                [void]$SecretPaths.Remove($path)
+                Write-Information "note: $path keeps the repo's reference; the next install puts it in place of this PC's value, so keep the value in the variable it names" -InformationAction Continue
+            }
+        }
+        $Servers[$serverName] = Get-RepoOrderedNode $Servers[$serverName] $repoServer
+    }
+}
+
 # Names of the entries of a name -> string map that the repo copy leaves out, sorted. A value that is only a
 # {env:}/{file:} reference (optionally after Bearer or Basic) stays.
 function Get-SecretName([System.Collections.IDictionary]$Map) {
     $names = foreach ($name in @($Map.Keys)) {
         $value = "$($Map[$name])"
-        $isReference = $value -match $ReferencePattern -and ([regex]::Replace($value, $ReferencePattern, '')).Trim() -in @('', 'Bearer', 'Basic')
-        if ($isReference) { continue }
+        if (Test-ReferenceValue $value) { continue }
         if ($name -match $SecretNamePattern -or (Test-SecretValue $value $true)) { $name }
     }
     return @($names | Sort-Object)
@@ -682,6 +716,10 @@ if ($env:AGENTS_INSTALL_TEST -eq '1' -and -not $DryRun -and (Test-PathInside $Ex
 }
 if (-not (Test-Path -LiteralPath $ConfigDir -PathType Container)) { throw "Config dir not found: $ConfigDir" }
 Write-Output "sync $ConfigDir -> $Target$(if ($DryRun) { ' (dry run)' })"
+# inside a packaged app the move below and sync-state.json would land in the app's private copy
+if (-not $DryRun -and (Test-PackagedProcess)) {
+    throw 'Run sync.ps1 from a normal terminal, not from inside a packaged desktop app such as the Claude desktop app (its MSIX container redirects %LOCALAPPDATA%).'
+}
 # The data folder of an install from before the rename moves to the current name first (a dry run reads it there).
 Move-FormerSelectionFolder -DryRun:$DryRun
 $ToolkitStaging = Join-Path $env:TEMP "$SelectionFolderName\sync-$Client-$PID"
@@ -716,9 +754,10 @@ $writtenTexts = [ordered]@{}
 foreach ($export in $exports) {
     if ($null -eq $export.text) { Write-Output $export.summary; continue }
     $exportPath = Join-Path $Target $export.name
-    Write-ExportFile $exportPath $export.text
     $writtenTexts[$exportPath] = $export.text
-    if ($export.summary) { Write-Output $export.summary }
+    if ($DryRun -and (Test-SameExport $exportPath $export.text)) { Write-Output "unchanged: $exportPath"; continue }
+    Write-ExportFile $exportPath $export.text
+    if ($export.summary) { Write-Output $(if ($DryRun) { $export.summary -replace ' exported', ' would be exported' } else { $export.summary }) }
 }
 if (-not $DryRun -and $writtenTexts.Count -gt 0) { Save-SyncState $writtenTexts }
 if (Get-Command git -ErrorAction SilentlyContinue) {

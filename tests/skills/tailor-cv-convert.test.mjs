@@ -7,9 +7,10 @@
 // message as the reason.
 import { test, before } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { SCRATCH_BASE, ALL_CLIENTS, FULL_RUN_CLIENT, renderClients } from '../support/rendered-clients.mjs';
 
 const TREE_DIR = renderClients([FULL_RUN_CLIENT])[0].treeDir;
@@ -17,7 +18,10 @@ const CONVERT = path.join(TREE_DIR, 'skills', 'tailor-cv', 'scripts', 'convert.p
 // Above convert.ps1's own Word limit (240 s by default), so the script reports a time-out instead of being killed.
 const RUN_TIMEOUT_MS = 300000;
 const BAD_ARGUMENTS = 2;
+const WORD_QUIT_TRIES = 30;
 const MISSING_PROGRAM = /needs Microsoft Word|not installed|Neither Microsoft Word nor LibreOffice is installed/;
+// a registered Word that fails is a failure of the script, not a missing program
+const WORD_FAILED = /Microsoft Word could not be started/;
 
 // The three parts Word and LibreOffice need to open a .docx.
 const DOCX_PARTS = {
@@ -44,7 +48,7 @@ function runConvertWithEnv(extraEnv, ...argumentList) {
 }
 
 function skipWhenMissing(t, run) {
-  if (run.status === 1 && MISSING_PROGRAM.test(run.stderr)) {
+  if (run.status === 1 && MISSING_PROGRAM.test(run.stderr) && !WORD_FAILED.test(run.stderr)) {
     t.skip(run.stderr.trim());
     return true;
   }
@@ -80,14 +84,14 @@ test('every render\'s convert.ps1 keeps its scratch files in its own client\'s t
   for (const target of renderClients(ALL_CLIENTS)) {
     const script = fs.readFileSync(path.join(target.treeDir, 'skills', 'tailor-cv', 'scripts', 'convert.ps1'), 'utf8');
     const tempFolders = [...script.matchAll(/Join-Path \$env:TEMP ['"]([^\\'"]+)\\tailor-cv\\/g)].map(match => match[1]);
-    assert.deepEqual(tempFolders, [target.tempName, target.tempName], `${target.id}: temp folders ${tempFolders.join(', ')}`);
+    assert.deepEqual(tempFolders, [target.tempName], `${target.id}: temp folders ${tempFolders.join(', ')}`);
   }
 });
 
 test('the LibreOffice profile address is made by the Uri class, never by joining text (a space in it hangs LibreOffice)', () => {
   const script = fs.readFileSync(CONVERT, 'utf8');
   assert.doesNotMatch(script, /file:\/\//);
-  assert.match(script, /\$profileUrl = \[Uri\]::new\(\$LIBREOFFICE_PROFILE\)\.AbsoluteUri/);
+  assert.match(script, /\$profileUrl = \[Uri\]::new\(\(Join-Path \$workFolder 'profile'\)\)\.AbsoluteUri/);
 });
 
 test('a missing input file exits 2 with a message', () => {
@@ -265,3 +269,107 @@ for (const engine of ['auto', 'libreoffice']) {
     assertPdf(notesPdf);
   });
 }
+
+function startConvert(...argumentList) {
+  return new Promise(resolve => {
+    const child = spawn('pwsh', ['-NoProfile', '-NonInteractive', '-File', CONVERT, ...argumentList], { timeout: RUN_TIMEOUT_MS });
+    let stderr = '';
+    child.stderr.on('data', chunk => { stderr += chunk; });
+    child.on('close', status => resolve({ status, stderr }));
+    child.on('error', error => resolve({ status: null, stderr: String(error) }));
+  });
+}
+
+test('two LibreOffice conversions at once both give a PDF (R4-SKMISC2-05)', async t => {
+  const targets = ['one', 'two'].map(name => path.join(testDir, `parallel-${name}.pdf`));
+  const runs = await Promise.all(targets.map(target => startConvert('-In', docxPath, '-Out', target, '-Engine', 'libreoffice')));
+  if (runs.some(run => skipWhenMissing(t, run))) return;
+  for (const run of runs) assert.equal(run.status, 0, run.stderr);
+  for (const target of targets) assertPdf(target);
+});
+
+// A small real program named soffice.com (a script cannot carry that name on Windows) that only sleeps.
+test('a LibreOffice past -TimeoutSeconds is stopped, with a message and exit 1 (R4-SKMISC2-06)', t => {
+  const compiler = path.join(process.env.WINDIR ?? '', 'Microsoft.NET', 'Framework64', 'v4.0.30319', 'csc.exe');
+  if (!fs.existsSync(compiler)) return t.skip('the .NET Framework compiler is not on this PC');
+  const folder = fs.mkdtempSync(path.join(testDir, 'sleeper-'));
+  const source = path.join(folder, 'sleeper.cs');
+  const pidFile = path.join(folder, 'pid.txt');
+  fs.writeFileSync(source, 'class Sleeper { static void Main() { System.IO.File.WriteAllText(System.Environment.GetEnvironmentVariable("SLEEPER_PID"), System.Diagnostics.Process.GetCurrentProcess().Id.ToString()); System.Threading.Thread.Sleep(120000); } }');
+  const built = spawnSync(compiler, ['/nologo', `/out:${path.join(folder, 'soffice.com')}`, source], { encoding: 'utf8', timeout: RUN_TIMEOUT_MS });
+  assert.equal(built.status, 0, built.stdout);
+  const pathName = Object.keys(process.env).find(name => name.toUpperCase() === 'PATH');
+  const environment = { [pathName]: `${folder}${path.delimiter}${process.env[pathName]}`, SLEEPER_PID: pidFile };
+  const run = runConvertWithEnv(environment, '-In', docxPath, '-Out', path.join(folder, 'CV.pdf'), '-Engine', 'libreoffice', '-TimeoutSeconds', '3');
+  assert.equal(run.status, 1, run.stderr);
+  assert.match(run.stderr, /LibreOffice did not finish within 3 s and was stopped/);
+  const processId = Number(fs.readFileSync(pidFile, 'utf8'));
+  assert.throws(() => process.kill(processId, 0), 'the stand-in is no longer running');
+});
+
+test('a Word that cannot be started is named with its reason, not as missing (R4-SKMISC2-07)', t => {
+  const run = spawnSync('pwsh', ['-NoProfile', '-NonInteractive', '-Command', [
+    "$ErrorActionPreference = 'Stop'", 'Set-StrictMode -Version 3.0',
+    '$tree = [Management.Automation.Language.Parser]::ParseFile($env:CONVERT_SCRIPT, [ref]$null, [ref]$null)',
+    'foreach ($statement in $tree.EndBlock.Statements) {',
+    "  if ($statement.Extent.Text -like '$WORD_*' -or $statement -is [Management.Automation.Language.FunctionDefinitionAst]) { . ([scriptblock]::Create($statement.Extent.Text)) }",
+    '}',
+    'function New-Object { throw "the server said no" }',
+    "Convert-WithWord -Source x -Target y -Direction 'docx-to-pdf' -TimeLimitSeconds 5"].join('\n')],
+  { encoding: 'utf8', timeout: RUN_TIMEOUT_MS, env: { ...process.env, CONVERT_SCRIPT: CONVERT } });
+  if (run.error?.code === 'ENOENT') return t.skip('pwsh is not installed');
+  assert.equal(run.status, 0, run.stderr);
+  assert.match(run.stdout, /^False\s*$/);
+  assert.match(run.stderr, /Microsoft Word (could not be started: the server said no|is not installed)/);
+});
+
+test('a PATH without pwsh still converts with Word and leaves no Word behind (R4-SKMISC2-08)', async t => {
+  const found = spawnSync('pwsh', ['-NoProfile', '-NonInteractive', '-Command', '(Get-Process -Id $PID).Path'], { encoding: 'utf8', timeout: RUN_TIMEOUT_MS });
+  if (found.error?.code === 'ENOENT') return t.skip('pwsh is not installed');
+  const wordIdsBefore = processIds('WINWORD');
+  const pathName = Object.keys(process.env).find(name => name.toUpperCase() === 'PATH');
+  const environment = { ...process.env, [pathName]: path.join(process.env.WINDIR ?? '', 'System32') };
+  const run = spawnSync(found.stdout.trim(), ['-NoProfile', '-NonInteractive', '-File', CONVERT, '-In', docxPath, '-Out', path.join(testDir, 'CV-no-pwsh.pdf'), '-Engine', 'word'],
+    { encoding: 'utf8', timeout: RUN_TIMEOUT_MS, env: environment });
+  if (skipWhenMissing(t, run)) return;
+  assert.equal(run.status, 0, run.stderr);
+  // Word ends a little after it was told to quit
+  const left = () => processIds('WINWORD').filter(id => !wordIdsBefore.includes(id));
+  for (let tries = 0; tries < WORD_QUIT_TRIES && left().length > 0; tries++) await delay(1000);
+  assert.deepEqual(left(), [], 'a Word started by the script is still running');
+});
+
+test('a parameter PowerShell itself rejects exits 1, as the script says (R4-SKMISC2-09)', () => {
+  assert.equal(runConvert('-In', docxPath).status, 1);
+  assert.equal(runConvert('-In', docxPath, '-Out', path.join(testDir, 'x.pdf'), '-TimeoutSeconds', '0').status, 1);
+  assert.match(fs.readFileSync(CONVERT, 'utf8'), /PowerShell itself rejected a\s+parameter/);
+});
+
+// R4-SKMISC2-08: a time limit that cannot be set up (a refused Start-Process) leaves no hidden Word open. The script's
+// functions run here with a Register-WordTimeLimit that throws; the test looks at and ends only the Word it holds.
+test('a Word whose time limit cannot be set up is ended (R4-SKMISC2-08)', t => {
+  const run = spawnSync('pwsh', ['-NoProfile', '-NonInteractive', '-Command', [
+    "$ErrorActionPreference = 'Stop'", 'Set-StrictMode -Version 3.0',
+    '$tree = [Management.Automation.Language.Parser]::ParseFile($env:CONVERT_SCRIPT, [ref]$null, [ref]$null)',
+    'foreach ($statement in $tree.EndBlock.Statements) {',
+    "  if ($statement.Extent.Text -like '$WORD_*' -or $statement -is [Management.Automation.Language.FunctionDefinitionAst]) { . ([scriptblock]::Create($statement.Extent.Text)) }",
+    '}',
+    'function New-Object([string] $ComObject) {',
+    '  $word = Microsoft.PowerShell.Utility\\New-Object -ComObject $ComObject',
+    "  if ($word.Visible -or $word.Documents.Count -gt 0) { [Console]::Out.WriteLine('handed back an open Word'); exit 0 }",
+    '  $script:heldWord = [Runtime.InteropServices.Marshal]::GetUniqueObjectForIUnknown([Runtime.InteropServices.Marshal]::GetIUnknownForObject($word))',
+    '  return $word',
+    '}',
+    "function Register-WordTimeLimit { throw 'refused' }",
+    '$heldWord = $null',
+    "try { if (-not (Convert-WithWord -Source $env:FIXTURE_DOCX -Target $env:FIXTURE_PDF -Direction 'docx-to-pdf' -TimeLimitSeconds 200)) { 'Microsoft Word is not installed'; exit 0 } }",
+    "catch { \"failed: $($_.Exception.Message)\" }",
+    "$state = try { \"documents $($heldWord.Documents.Count)\" } catch { 'ended' }",
+    '"Word: $state"',
+    "if ($state -ne 'ended') { $heldWord.Quit(0) }"].join('\n')], { encoding: 'utf8', timeout: RUN_TIMEOUT_MS, env: { ...process.env, CONVERT_SCRIPT: CONVERT, FIXTURE_DOCX: docxPath, FIXTURE_PDF: path.join(testDir, 'CV-no-limit.pdf') } });
+  if (run.error?.code === 'ENOENT') return t.skip('pwsh is not installed');
+  assert.equal(run.status, 0, run.stderr);
+  if (/not installed|handed back/.test(run.stdout)) return t.skip(run.stdout.trim());
+  assert.match(run.stdout, /^failed: refused\s*$/m, run.stdout);
+  assert.match(run.stdout, /^Word: ended\s*$/m, run.stdout);
+});

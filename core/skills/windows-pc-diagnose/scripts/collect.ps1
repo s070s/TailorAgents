@@ -9,8 +9,9 @@ reason) instead of failing the run; an event section of which only some queries 
 The full report goes to -OutDir; the console gets a short summary and the path.
 Event IDs: System log Kernel-Power 41 (restart without a clean shutdown, with its BugcheckCode and
 PowerButtonTimestamp), EventLog 6008 (unexpected shutdown), BugCheck 1001 (blue screen); Application log Application
-Error 1000 (crash), Application Hang 1002 (freeze).
-Exit codes: 0 report written, 2 bad arguments.
+Error 1000 (crash, with its faulting module from the event's named fields, so in any Windows language), Application Hang
+1002 (freeze).
+Exit codes: 0 report written, 1 bad arguments (PowerShell itself refuses them) or the report could not be written.
 .EXAMPLE
 pwsh -NoProfile -NonInteractive -File collect.ps1 -Days 14
 #>
@@ -81,6 +82,11 @@ function Get-CrashEvent([string] $LogName, [hashtable[]] $Wanted, [datetime] $Si
             message  = $message
         }
         if ($record.Id -eq 41) { $item += Get-EventField $record 'BugcheckCode', 'PowerButtonTimestamp' }
+        # only the module: the other fields of a crash hold folders of the user
+        if ($record.Id -eq 1000) {
+            $module = (Get-EventField $record 'ModuleName')['ModuleName']
+            if ($module) { $item['module'] = $module }
+        }
         $item
     }
 }

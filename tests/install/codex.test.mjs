@@ -314,11 +314,22 @@ test('install codex -CodexAgentModel refuses an unknown role and a model id that
   assert.ok(!fs.existsSync(path.join(layout.codex, 'agents')), 'nothing was written');
 });
 
-// -AgentModel is the OpenCode option (provider/model#variant): Codex ignores it, so one command can install both clients.
-test('install codex ignores -AgentModel (the OpenCode option) and writes no model line', { skip: noPwsh }, () => {
+// -AgentModel is the OpenCode option (provider/model#variant): Codex ignores it beside OpenCode, so one command can
+// install both clients; without OpenCode it would be lost without a word.
+test('install refuses an option whose client is not among -Clients, and Codex writes no line for -AgentModel (R4-G2ININSTALL-08)', { skip: noPwsh }, () => {
   const layout = newCodexHome('agent-model-opencode-value');
-  const result = installCodex(layout, ['-AgentModel', 'searcher=anthropic/x#high,build=p/m']);
-  assert.equal(result.status, 0, result.output);
+  for (const option of [['-AgentModel', 'searcher=x/y'], ['-Model', 'x/y']]) {
+    const refused = installCodex(layout, option);
+    assert.notEqual(refused.status, 0, refused.output);
+    assert.match(refused.output, /-CodexAgentModel/);
+    assert.ok(!fs.existsSync(layout.codex) || Object.keys(fileHashes(layout.codex)).length === 0, 'nothing was written');
+    assert.ok(!fs.existsSync(layout.selection), 'nor the selection');
+  }
+  const other = runInstall(layout, ['-Clients', 'claude', '-CodexAgentModel', 'searcher=gpt-small']);
+  assert.notEqual(other.status, 0, other.output);
+  assert.match(other.output, /-CodexAgentModel is a Codex option/);
+  const both = runInstall(layout, ['-Clients', 'codex,opencode', '-Set', 'Essentials', '-AgentModel', 'searcher=anthropic/x#high,build=p/m']);
+  assert.equal(both.status, 0, both.output);
   assert.equal(parseToml(readText(path.join(layout.codex, 'agents', 'searcher.toml'))).data.model, undefined);
 });
 
@@ -562,4 +573,45 @@ test('install codex twice with a PC\'s own role model line reports no replaced f
   assert.doesNotMatch(again.output, /replaced: agents\//);
   assert.doesNotMatch(again.output, /quit every running codex session/);
   assert.equal(parseToml(readText(path.join(layout.codex, 'agents', 'searcher.toml'))).data.model, 'gpt-small');
+});
+
+test('install codex merges config.toml while Node prints warnings of its own (R4-INCODEX-09)', { skip: noPwsh }, () => {
+  const layout = newCodexHome('node-warnings');
+  const result = runInstall(layout, ['-Clients', 'codex', '-Set', 'Essentials'], { extraEnv: { NODE_OPTIONS: '--inspect=0' } });
+  assert.equal(result.status, 0, result.output);
+  assert.doesNotMatch(result.output, /^issue:/m);
+  assert.ok(fs.existsSync(path.join(layout.codex, 'hooks.json')), result.output);
+  assert.match(readText(path.join(layout.codex, 'config.toml')), /# >>> tailor-agents/);
+});
+
+test('install codex asks for a secret by its path, not by its last name anywhere in config.toml (R4-INCODEX-10)', { skip: noPwsh }, () => {
+  const layout = newCodexHome('secret-path');
+  const treeDir = path.join(scratchRoot, 'secret-path-tree');
+  writeJson(path.join(treeDir, 'codex.meta.json'), { secretConfigKeys: ['mcp_servers.playwright.env', 'mcp_servers.my.server.env.KEY'] });
+  fs.mkdirSync(layout.codex, { recursive: true });
+  const ask = configText => {
+    fs.writeFileSync(path.join(layout.codex, 'config.toml'), configText);
+    const statements = [`$ClientTree = ${quotePwsh(treeDir)}`, '$ConfigTemplateName = "config.toml"', 'Add-MissingCodexSecretStep'];
+    return [...runCodexFunctions(layout, statements).matchAll(/^step: set "([^"]+)"/gm)].map(match => match[1]);
+  };
+  assert.deepEqual(ask('[mcp_servers.other]\nenv = { KEY = "x" }\n'), ['mcp_servers.playwright.env', 'mcp_servers.my.server.env.KEY']);
+  assert.deepEqual(ask('[mcp_servers.playwright]\r\nenv = { A = "1" }\r\n[mcp_servers."my.server".env]\r\nKEY = "x"\r\n'), []);
+});
+
+test('install codex reads a trust key whose path holds the other quote mark (R4-INCODEX-12)', { skip: noPwsh }, () => {
+  const layout = newCodexHome('trust-quote');
+  fs.mkdirSync(layout.codex, { recursive: true });
+  const keys = ['[hooks.state."C:/o\'brien/hooks.json:stop:0:0"]', '[hooks.state.\'C:\\a "b"\\hooks.json:pre_tool_use:1:0\']'];
+  fs.writeFileSync(path.join(layout.codex, 'config.toml'), keys.join('\n'));
+  const output = runCodexFunctions(layout, ['$ConfigTemplateName = "config.toml"', 'Get-CodexTrustKey']);
+  assert.deepEqual(output.trim().split(/\r?\n/), ["c:/o'brien/hooks.json:stop:0:0", 'c:/a "b"/hooks.json:pre_tool_use:1:0']);
+});
+
+test('install codex: choosing the github server names its token variable as a step, unless it is set (R4-DIFF1-04)', { skip: noPwsh }, () => {
+  for (const [value, expected] of [['', true], ['stand-in', false]]) {
+    const layout = newCodexHome(`github-token-${expected}`);
+    const result = runInstall(layout, ['-Clients', 'codex', '-Optional', 'github'], { extraEnv: { GITHUB_MCP_TOKEN: value } });
+    assert.equal(result.status, 0, result.output);
+    assert.equal(/to use the github MCP server set the user environment variable/.test(result.output), expected, result.output);
+  }
 });

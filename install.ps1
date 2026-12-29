@@ -9,7 +9,7 @@ unless present), copy the tree into the client's own config dir, merge the
 client's native config, write the per-PC files (pc-profile.json, rules/machine.md) into that dir, print the steps only
 a person can do.
 Safe to re-run: identical files are skipped, a file that would change is backed up next to itself as
-<file>.bak-<timestamp> first (only the newest backup of a file is kept; of a config file it merges into, the oldest and the
+<file>.bak-<timestamp> first (not one that still holds what an earlier run wrote there whole) (only the newest backup of a file is kept; of a config file it merges into, the oldest and the
 newest; a backup that holds an edit of this PC to a file it writes whole stays), files that exist only on the PC are never deleted,
 and secrets are never written. A file
 an earlier run installed that the repo has since removed is moved to such a backup, unless it changed here
@@ -68,10 +68,9 @@ if (Test-PackagedProcess) {
 if ($TreeDir) { $TreeDir = Resolve-ParameterPath $TreeDir }
 
 $script:KnownClients = @('claude', 'opencode', 'copilot', 'codex')
-$script:PlannedClients = @{}
 # Milliseconds and the process id: two runs in the same second must not share a backup name.
 $Timestamp = "$(Get-Date -Format 'yyyyMMdd-HHmmss-fff')-$PID"
-$Counts = [ordered]@{ created = 0; replaced = 0; merged = 0; unchanged = 0; removed = 0 }
+$Counts = [ordered]@{ created = 0; replaced = 0; backedUp = 0; merged = 0; unchanged = 0; removed = 0 }
 $Issues = [System.Collections.Generic.List[string]]::new()
 $PrintedIssueCount = 0
 $ManualSteps = [System.Collections.Generic.List[string]]::new()
@@ -203,7 +202,9 @@ function Install-Client([string]$Client) {
             Invoke-ClientStep $Client 'Complete-ClientInstall'
             # only a real run from this repo (a test tree is no repo copy)
             if (-not $DryRun -and -not $TreeDir) { Save-InstalledRepoState $Client }
-            Write-Output "--- summary ($Client): $($Counts.created) created, $($Counts.replaced) replaced (backed up as *.bak-$Timestamp), $($Counts.merged) merged, $($Counts.unchanged) unchanged, $($Counts['removed']) removed"
+            # not every replaced file is backed up (one that still held the installer's own text is not), a dry run none
+            $backupText = if (-not $DryRun) { " ($($Counts['backedUp']) backed up as *.bak-$Timestamp)" }
+            Write-Output "--- summary ($Client): $($Counts.created) created, $($Counts.replaced) replaced$backupText, $($Counts.merged) merged, $($Counts.unchanged) unchanged, $($Counts['removed']) removed"
         }
     }
     finally {
@@ -225,6 +226,9 @@ try {
     [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
     $requestedClients = @(Get-RequestedClient $Clients)
     if ($TreeDir -and $requestedClients.Count -ne 1) { throw '-TreeDir goes with exactly one client' }
+    # an option only one client reads must not pass without a word when that client is not installed
+    if (($Model -or $AgentModel) -and 'opencode' -notin $requestedClients) { throw '-Model and -AgentModel are OpenCode options: add opencode to -Clients (Codex takes -CodexAgentModel)' }
+    if ($CodexAgentModel -and 'codex' -notin $requestedClients) { throw '-CodexAgentModel is a Codex option: add codex to -Clients (OpenCode takes -Model and -AgentModel)' }
     $writeRoots = @($SelectionPath, $ClientsFilePath, (Get-SyncStatePath))
     foreach ($client in $requestedClients) {
         Select-Client $client
@@ -266,7 +270,7 @@ try {
     foreach ($client in $requestedClients) { Select-Client $client; $profilePaths[$client] = Join-Path $ConfigDir 'pc-profile.json' }
     $previousSelection = Read-PreviousSelection -SelectionPath $SelectionPath -ProfilePaths $profilePaths
     $menuEntries = Get-MenuEntry $Inventory
-    $chosenNames = @(Resolve-Selection -Inventory $Inventory -MenuEntries $menuEntries -PreviousSelection $previousSelection -SetChoice $Set -OptionalChoice $Optional)
+    $chosenNames = @(Resolve-Selection -Inventory $Inventory -MenuEntries $menuEntries -PreviousSelection $previousSelection -SetChoice $Set -OptionalChoice $Optional -SkipToolkit:$SkipToolkit)
     $chosenOptional = @(Resolve-InventoryName -Inventory $Inventory -Names $chosenNames)
     $Selection = [ordered]@{
         chosen    = $chosenNames
@@ -310,6 +314,8 @@ try {
     }
 }
 finally {
+    # what was collected before a run that stops is printed too
+    Write-NewIssue
     if (Test-Path -LiteralPath $StagingDir) { Remove-Item -LiteralPath $StagingDir -Recurse -Force -ErrorAction SilentlyContinue }
     # The parent goes too when no other run is using it.
     $stagingParent = Split-Path -Parent $StagingDir
@@ -324,6 +330,9 @@ $gitIdentityStep = Get-GitIdentityStep
 if ($gitIdentityStep) { Write-Output "- $gitIdentityStep" }
 $oldNodeStep = Get-OldNodeStep
 if ($oldNodeStep) { Write-Output "- $oldNodeStep" }
-Write-Output "- optional antivirus exclusion for $(@($tempDirs | Select-Object -Unique) -join ', ') (they hold browser-profiles) and the toolchain folders"
+# the folders the tools of the toolkit fill with many small files, as far as this PC has them
+$toolchainFolders = @((Join-Path $env:LOCALAPPDATA 'mise'), (Join-Path $HOME '.cargo'), (Join-Path $HOME '.rustup'), (Join-Path $HOME '.nuget\packages') | Where-Object { Test-Path -LiteralPath $_ })
+$exclusionFolders = @($tempDirs | Select-Object -Unique) + $toolchainFolders
+Write-Output "- optional antivirus exclusion for $($exclusionFolders -join ', ') (client temp folders with browser-profiles, and toolchain folders)"
 Write-NewIssue
 if ($Issues.Count -gt 0) { exit 1 }

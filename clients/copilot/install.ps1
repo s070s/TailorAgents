@@ -151,7 +151,7 @@ function Complete-ClientInstall {
         $ManualSteps.Add('install Node.js (mise use -g node@lts): Copilot starts the guard hooks with node, and without it no guard runs')
     }
     if (Test-ClientChanged) { $ManualSteps.Add('quit every running copilot session and start it again, so the new hooks, instructions, skills and agents load') }
-    $ManualSteps.Add('sign in: `copilot`, then `/login` (the sign-in stays in Copilot''s own store, never in this repo)')
+    $ManualSteps.Add('sign in: `copilot`, then `/login` (the sign-in stays in Copilot''s own store, never in this repo) (skip this when you are signed in already)')
 }
 
 # The GitHub Copilot CLI from winget; a copy on PATH or in the winget folder counts as present.
@@ -161,13 +161,7 @@ function Install-CopilotApp {
     $onPath = Get-Command copilot -ErrorAction SilentlyContinue
     if ($onPath) { Write-Output "present: copilot ($($onPath.Source))"; return }
     if (Test-Path -LiteralPath $wingetExe) { Write-Output "present: copilot ($wingetExe)"; return }
-    if ($DryRun) { Write-Output "dry-run: winget install -e --id $CopilotPackageId"; return }
-    if (-not (Get-Command winget -ErrorAction SilentlyContinue)) {
-        $ManualSteps.Add("install the GitHub Copilot CLI (winget install -e --id $CopilotPackageId once winget is available)")
-        return
-    }
-    Assert-NotTestInstall 'the Copilot CLI step'
-    Invoke-WingetInstall -PackageId $CopilotPackageId -Name 'GitHub Copilot CLI' | Out-Null
+    Install-MissingProgram -PackageId $CopilotPackageId -Name 'GitHub Copilot CLI'
 }
 
 # A rendered tree's JSON file with the config-dir tokens filled in; $null when the tree lacks it (the caller says so:

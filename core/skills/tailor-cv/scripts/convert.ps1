@@ -7,8 +7,9 @@ Converts a CV between Word and PDF: .docx -> .pdf (same look) or .pdf -> .docx (
 Microsoft Word (COM) is used first because a .docx drawn by Word gives the PDF that looks exactly like it.
 Without Word, .docx -> .pdf and .html -> .docx fall back to LibreOffice; .pdf -> .docx needs Word.
 Word gets -TimeoutSeconds (default 240): a PDF can take minutes to open on a loaded PC and Word never gives up by
-itself, so the Word instance this script started is stopped after that time.
-Exit codes: 0 converted, 1 no converter, the conversion failed or Word ran out of time, 2 bad arguments.
+itself, so the Word instance this script started is stopped after that time. LibreOffice gets the same time limit.
+Exit codes: 0 converted; 1 no converter, the conversion failed or ran out of time, or PowerShell itself rejected a
+parameter (one missing or out of range); 2 bad arguments (the input file, the pair of file types, the output folder).
 .EXAMPLE
 pwsh -NoProfile -NonInteractive -File convert.ps1 -In "C:\CV\CV.docx" -Out "C:\CV\CV.pdf"
 #>
@@ -26,8 +27,8 @@ $PSNativeCommandUseErrorActionPreference = $true
 $WORD_FORMAT_DOCX = 16          # wdFormatDocumentDefault
 $WORD_EXPORT_PDF = 17           # wdExportFormatPDF
 $WORD_CLOSE_WITHOUT_SAVING = 0  # wdDoNotSaveChanges
+$WORD_START_LOCK = 'Local\tailor-cv-word-start'
 $CLEANUP_WAIT_MS = 15000        # what the time limit's own process gets to stop Word and its PDF helpers
-$LIBREOFFICE_PROFILE = Join-Path $env:TEMP '{{agents:temp-name}}\tailor-cv\libreoffice-profile'
 $LIBREOFFICE_CANDIDATES = @(
     'C:\Program Files\LibreOffice\program\soffice.com',
     'C:\Program Files (x86)\LibreOffice\program\soffice.com'
@@ -62,7 +63,8 @@ function Register-WordTimeLimit([Diagnostics.Process] $WordProcess, [int] $Secon
     "Stop-Process -Id $($WordProcess.Id) -Force; " +
     "foreach (`$try in 1..6) { Start-Sleep -Milliseconds 500; if (-not (Get-Process WINWORD -ErrorAction SilentlyContinue | Where-Object { `$_.Id -ne $($WordProcess.Id) })) { " +
     "Get-Process PDFREFLOW -ErrorAction SilentlyContinue | Where-Object { `$_.StartTime.Ticks -ge $($WordProcess.StartTime.Ticks) } | Stop-Process -Force } } }"
-    return Start-Process pwsh -ArgumentList '-NoProfile', '-NonInteractive', '-Command', $command -WindowStyle Hidden -PassThru
+    # the running PowerShell's own path: pwsh need not be on PATH
+    return Start-Process ([Environment]::ProcessPath) -ArgumentList '-NoProfile', '-NonInteractive', '-Command', $command -WindowStyle Hidden -PassThru
 }
 
 # Presses OK on the notice "Word will now convert your PDF to an editable Word document". Word's PDFREFLOW.EXE helper
@@ -105,23 +107,50 @@ function Close-Word($Word, [bool] $WasVisible, [int] $AlertsBefore) {
     $Word.Visible = $true
 }
 
-function Convert-WithWord([string] $Source, [string] $Target, [string] $Direction, [int] $TimeLimitSeconds) {
-    $word = $null
-    $startedAt = Get-Date
-    $idsBefore = @(Get-Process WINWORD -ErrorAction SilentlyContinue | ForEach-Object Id)
+# Starts Word and names its process. One conversion at a time does this: two at once would each see two new WINWORD
+# processes and so give neither a time limit. Returns $null, after saying why on stderr, when Word cannot be started.
+function Start-Word([int] $TimeLimitSeconds) {
+    $lock = [Threading.Mutex]::new($false, $WORD_START_LOCK)
+    $isLocked = $false
     try {
+        # an abandoned lock (its holder was stopped) is this one's all the same
+        try { $isLocked = $lock.WaitOne($TimeLimitSeconds * 1000) }
+        catch [Threading.AbandonedMutexException] { $isLocked = $true }
+        $idsBefore = @(Get-Process WINWORD -ErrorAction SilentlyContinue | ForEach-Object Id)
         $word = New-Object -ComObject Word.Application
+        return @{ application = $word; process = Get-NewWordProcess $idsBefore }
     }
     catch {
-        return $false
+        $reason = if ([Type]::GetTypeFromProgID('Word.Application')) { "could not be started: $($_.Exception.Message)" } else { 'is not installed.' }
+        [Console]::Error.WriteLine("Microsoft Word $reason")
+        return $null
     }
-    $wordProcess = Get-NewWordProcess $idsBefore
-    $noticeAnswer = if ($Direction -eq 'pdf-to-docx') { Start-PdfNoticeAnswer $startedAt } else { $null }
-    $watchdog = if ($wordProcess) { Register-WordTimeLimit $wordProcess $TimeLimitSeconds } else { $null }
-    # a Word that COM starts is hidden from the beginning; one on the screen is the user's and stays there
-    $wasVisible = [bool]$word.Visible
-    $alertsBefore = [int]$word.DisplayAlerts
+    finally {
+        if ($isLocked) { $lock.ReleaseMutex() }
+        $lock.Dispose()
+    }
+}
+
+function Convert-WithWord([string] $Source, [string] $Target, [string] $Direction, [int] $TimeLimitSeconds) {
+    $startedAt = Get-Date
+    $started = Start-Word $TimeLimitSeconds
+    if (-not $started) { return $false }
+    $word = $started.application
+    $wordProcess = $started.process
+    $noticeAnswer = $null
+    $watchdog = $null
+    $limitClock = $null
+    $wasVisible = $false
+    $alertsBefore = 0
     try {
+        if ($Direction -eq 'pdf-to-docx') { $noticeAnswer = Start-PdfNoticeAnswer $startedAt }
+        if ($wordProcess) {
+            $limitClock = [Diagnostics.Stopwatch]::StartNew()
+            $watchdog = Register-WordTimeLimit $wordProcess $TimeLimitSeconds
+        }
+        # a Word that COM starts is hidden from the beginning; one on the screen is the user's and stays there
+        $wasVisible = [bool]$word.Visible
+        $alertsBefore = [int]$word.DisplayAlerts
         $word.DisplayAlerts = 0
         # Open(FileName, ConfirmConversions, ReadOnly, AddToRecentFiles): read-only so the source is never changed.
         $document = $word.Documents.Open($Source, $false, $true, $false)
@@ -139,7 +168,11 @@ function Convert-WithWord([string] $Source, [string] $Target, [string] $Directio
     }
     catch {
         if ($wordProcess -and $wordProcess.HasExited) {
-            Exit-WithMessage "Microsoft Word did not finish within $TimeLimitSeconds s and was stopped (-TimeoutSeconds sets the limit)." 1
+            # the time limit stops Word no earlier than after its seconds; an earlier exit is Word's own
+            if ($limitClock.Elapsed.TotalSeconds -ge $TimeLimitSeconds) {
+                Exit-WithMessage "Microsoft Word did not finish within $TimeLimitSeconds s and was stopped (-TimeoutSeconds sets the limit)." 1
+            }
+            Exit-WithMessage "Microsoft Word ended before the conversion was done: $($_.Exception.Message)" 1
         }
         throw
     }
@@ -164,16 +197,37 @@ function Find-LibreOffice {
     return $null
 }
 
-function Convert-WithLibreOffice([string] $Source, [string] $Target, [string] $Direction) {
+# LibreOffice has no time limit of its own: past it the whole process tree goes, soffice.bin included.
+function Invoke-LibreOffice([string] $Program, [string[]] $Arguments, [int] $TimeLimitSeconds) {
+    $startInfo = [Diagnostics.ProcessStartInfo]::new($Program)
+    foreach ($argument in $Arguments) { $startInfo.ArgumentList.Add($argument) }
+    $startInfo.RedirectStandardOutput = $true
+    $process = [Diagnostics.Process]::Start($startInfo)
+    try {
+        # its messages are read and dropped, so a full pipe cannot hold it
+        $null = $process.StandardOutput.ReadToEndAsync()
+        if (-not $process.WaitForExit($TimeLimitSeconds * 1000)) {
+            Exit-WithMessage "LibreOffice did not finish within $TimeLimitSeconds s and was stopped (-TimeoutSeconds sets the limit)." 1
+        }
+    }
+    finally {
+        if (-not $process.HasExited) {
+            $process.Kill($true)
+            [void]$process.WaitForExit($CLEANUP_WAIT_MS)
+        }
+    }
+}
+
+function Convert-WithLibreOffice([string] $Source, [string] $Target, [string] $Direction, [int] $TimeLimitSeconds) {
     $soffice = Find-LibreOffice
     if (-not $soffice) { return $false }
-    # Its own profile keeps an open LibreOffice window from taking the job over. The address must be percent-encoded:
-    # LibreOffice cuts it at a space, takes the folder above as its profile, hangs and moves what is in there.
-    $profileUrl = [Uri]::new($LIBREOFFICE_PROFILE).AbsoluteUri
-    if ($profileUrl.Contains(' ')) { Exit-WithMessage "The LibreOffice profile folder has no usable address: $profileUrl" 1 }
-    # LibreOffice names its output after the source, so it writes into a private folder first.
+    # LibreOffice names its output after the source, so it writes into a private folder first. Its profile is in there
+    # too: an own one keeps an open LibreOffice window from taking the job over, and two conversions at once cannot share
+    # one. The profile's address must be percent-encoded: LibreOffice cuts it at a space, takes the folder above as its
+    # profile, hangs and moves what is in there.
     $workFolder = Join-Path $env:TEMP "{{agents:temp-name}}\tailor-cv\convert-$PID"
-    New-Item -ItemType Directory -Force -Path $workFolder, $LIBREOFFICE_PROFILE | Out-Null
+    $profileUrl = [Uri]::new((Join-Path $workFolder 'profile')).AbsoluteUri
+    if ($profileUrl.Contains(' ')) { Exit-WithMessage "The LibreOffice profile folder has no usable address: $profileUrl" 1 }
     $formatArguments = @('--convert-to', 'pdf')
     $extension = '.pdf'
     if ($Direction -eq 'html-to-docx') {
@@ -181,13 +235,17 @@ function Convert-WithLibreOffice([string] $Source, [string] $Target, [string] $D
         $formatArguments = @('--infilter=HTML (StarWriter)', '--convert-to', 'docx:MS Word 2007 XML')
         $extension = '.docx'
     }
-    & $soffice "-env:UserInstallation=$profileUrl" --headless --norestore @formatArguments --outdir $workFolder $Source | Out-Null
-    $produced = Join-Path $workFolder ([IO.Path]::GetFileNameWithoutExtension($Source) + $extension)
-    if (-not (Test-Path -LiteralPath $produced)) {
-        Exit-WithMessage "LibreOffice did not produce a $extension file for $Source" 1
+    New-Item -ItemType Directory -Force -Path $workFolder | Out-Null
+    try {
+        $arguments = @("-env:UserInstallation=$profileUrl", '--headless', '--norestore') + $formatArguments + @('--outdir', $workFolder, $Source)
+        Invoke-LibreOffice $soffice $arguments $TimeLimitSeconds
+        $produced = Join-Path $workFolder ([IO.Path]::GetFileNameWithoutExtension($Source) + $extension)
+        if (-not (Test-Path -LiteralPath $produced)) {
+            Exit-WithMessage "LibreOffice did not produce a $extension file for $Source" 1
+        }
+        Move-Item -LiteralPath $produced -Destination $Target -Force
     }
-    Move-Item -LiteralPath $produced -Destination $Target -Force
-    Remove-Item -LiteralPath $workFolder -Recurse -Force
+    finally { Remove-Item -LiteralPath $workFolder -Recurse -Force -ErrorAction SilentlyContinue }
     return $true
 }
 
@@ -216,12 +274,13 @@ if ($Engine -in 'auto', 'word') {
         Write-Output "Converted with Microsoft Word: $target"
         exit 0
     }
-    if ($Engine -eq 'word') { Exit-WithMessage 'Microsoft Word is not installed.' 1 }
+    # Start-Word has said why
+    if ($Engine -eq 'word') { exit 1 }
 }
 if ($direction -eq 'pdf-to-docx') {
-    Exit-WithMessage 'Turning a PDF into an editable .docx needs Microsoft Word, which is not installed.' 1
+    Exit-WithMessage 'Turning a PDF into an editable .docx needs Microsoft Word.' 1
 }
-if (Convert-WithLibreOffice -Source $source -Target $target -Direction $direction) {
+if (Convert-WithLibreOffice -Source $source -Target $target -Direction $direction -TimeLimitSeconds $TimeoutSeconds) {
     Write-Output "Converted with LibreOffice: $target"
     exit 0
 }

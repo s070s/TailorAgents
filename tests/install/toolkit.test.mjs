@@ -816,9 +816,9 @@ test('toolkit: the by-hand items print on one line; -Verbose prints their reason
   assert.match(verbose, /VERBOSE: by hand: reference-item-7 - why why/);
 });
 
-test('toolkit: the delta pager is set only when delta is installed', { skip: noPwsh }, () => {
+test('toolkit: the delta pager is set only when delta is installed', { skip: noPwsh }, t => {
   const gitAvailable = spawnSync('git', ['--version'], { encoding: 'utf8' }).status === 0;
-  if (!gitAvailable) return;
+  if (!gitAvailable) return t.skip('git is not on this PC');
   for (const [present, expected] of [[false, ''], [true, 'delta']]) {
     const layout = newHome(scratchRoot, `delta-${present}`);
     const gitConfig = path.join(layout.home, 'gitconfig');
@@ -1039,4 +1039,78 @@ test('toolkit: install.ps1\'s menu keeps the PC\'s last choice on Enter, and say
   assert.equal(ignored.status, 0, ignored.output);
   assert.match(ignored.output, /ignored \(not in this run's inventory; kept in selection\.json for other clients\): gone-group/);
   assert.match(ignored.output, /^out: hyperfine$/m);
+});
+
+test('toolkit: a Node version the user wrote into mise\'s config stays without -RuntimeVersion and is named either way (R4-SKFRESH-08)', { skip: noPwsh }, () => {
+  const listing = '{"node":[{"installed":true,"requested_version":"22"}]}';
+  const fakeMise = layout => writeFakeProgram(layout, 'mise', ['echo mise %* >> "%FAKE_LOG%"', `if /i "%1"=="ls" echo ${listing}`]);
+  const used = calls => calls.filter(call => call.includes('use -g')).map(call => call.trim());
+  const line = "@{ package = 'node@lts'; versionLine = @{} }";
+  const kept = setupRun('mise-pin-kept', [`Install-MiseToolList @(${line})`], { fakes: fakeMise });
+  assert.equal(kept.status, 0, kept.output);
+  assert.deepEqual(used(kept.calls), []);
+  assert.equal((kept.output.match(/^note: node stays at 22/gm) || []).length, 1, kept.output);
+  const replaced = setupRun('mise-pin-replaced', [`Install-MiseToolList @(${line}) -ReplacePins`], { fakes: fakeMise });
+  assert.deepEqual(used(replaced.calls), ['mise use -g node@lts']);
+  assert.match(replaced.output, /^note: node 22, your version in mise's global config, is replaced by node@lts/m);
+  // a version the inventory pins (no runtime line) still moves
+  const pinned = setupRun('mise-pin-inventory', ["Install-MiseToolList @(@{ package = 'node@24' })"], { fakes: fakeMise });
+  assert.deepEqual(used(pinned.calls), ['mise use -g node@24']);
+});
+
+test('toolkit: the GitHub credential helper prints no ok line after its step failed or was skipped (R4-SKFRESH-10)', { skip: noPwsh }, () => {
+  const run = (name, setupGitExit) => runSetupHarness('claude', name, [
+    'function Test-ToolPresent([string]$Name) { $true }',
+    `function gh { $global:LASTEXITCODE = if ($args -contains 'setup-git') { ${setupGitExit} } else { 0 } }`,
+    'function git { $global:LASTEXITCODE = 0 }',
+    '$GitSettings = [ordered]@{}', "Initialize-Git @('git', 'gh')",
+  ]).output;
+  const failed = run('cred-fails', 1);
+  assert.match(failed, /^FAILED: gh auth setup-git/m);
+  assert.doesNotMatch(failed, /^ok: /m);
+  assert.match(run('cred-works', 0), /^ok: gh auth setup-git/m);
+});
+
+test('toolkit: a runtime major winget does not have installs the pinned package and says why (R4-DIFF3-02)', { skip: noPwsh }, () => {
+  const { status, output } = runSetupHarness('claude', 'runtime-absent', [
+    '$IsDryRun = $false',
+    'function Get-FeedMajor { 29 }',
+    'function Get-InstalledWingetId { $null }',
+    "function winget { $script:Calls += $args[-1]; $global:LASTEXITCODE = if ($args[-1] -eq 'Vendor.29') { -1978335212 } else { 0 } }",
+    '$script:Calls = @()',
+    "$tool = @{ id = 'jdk'; kind = 'winget'; package = 'Vendor.25'; versionLine = @{ package = 'Vendor.{major}'; feed = 'adoptium' } }",
+    "Resolve-SelectedRuntime @($tool) 'Lts'", 'Install-WingetTool @($tool)', '"calls=$($script:Calls -join \',\') failures=$($Failures.Count)"',
+  ]);
+  assert.equal(status, 0, output);
+  assert.match(output, /calls=Vendor\.29,Vendor\.25 failures=0/);
+  assert.match(output, /note: winget has no package Vendor\.29 .*the pinned Vendor\.25 is installed/);
+});
+
+test('toolkit: an interactive run with -SkipToolkit keeps the recorded choice without a question (R4-ININSTALL-10)', { skip: noPwsh }, () => {
+  const layout = newHome(scratchRoot, 'skip-toolkit-choice');
+  const { status, output } = runPwsh(['-Command', [
+    "$ErrorActionPreference = 'Stop'", 'Set-StrictMode -Version 3.0',
+    `. ${quotePwsh(path.join(REPO_DIR, 'installer', 'common.ps1'))}`,
+    'function Test-InteractiveConsole { $true }',
+    'function Select-KnownName($Inventory, $Names) { $Names }',
+    'function Read-SetChoice { "asked" }',
+    "$recorded = [ordered]@{ chosen = @('python') }",
+    "foreach ($previous in $recorded, $null) { (Resolve-Selection -PreviousSelection $previous -SkipToolkit 6>&1) -join '|' }",
+    '(Resolve-Selection -PreviousSelection $recorded) -join "|"',
+  ].join('\n')], scratchEnv(layout));
+  assert.equal(status, 0, output);
+  const lines = output.trim().split(/\r?\n/);
+  assert.equal(lines[0], 'python');
+  assert.match(lines[1], /no program is installed in this run.*\|asked$/);
+  assert.equal(lines[2], 'asked', 'with the toolkit step the menu opens as before');
+});
+
+test('toolkit: a known client without an installer is refused by its name alone (R4-SWWIRED-03)', { skip: noPwsh }, () => {
+  const { status, output } = runPwsh(['-Command', [
+    "$ErrorActionPreference = 'Stop'", 'Set-StrictMode -Version 3.0', `. ${quotePwsh(path.join(REPO_DIR, 'installer', 'common.ps1'))}`,
+    "$KnownClients = @('claude', 'later')", 'function Read-ClientManifest($Client) { $Client -eq "claude" }',
+    'try { Resolve-ClientName later } catch { $_.Exception.Message }',
+  ].join('\n')], scratchEnv(newHome(scratchRoot, 'no-installer-client')));
+  assert.equal(status, 0, output);
+  assert.equal(output.trim(), 'no installer yet for: later; available: claude');
 });
