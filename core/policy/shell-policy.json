@@ -852,6 +852,15 @@
       ]
     },
     {
+      "id": "service-change",
+      "commands": ["sc", "sc.exe"],
+      "words": [["config", "create", "delete", "failure", "sdset"]],
+      "reason": "{command} {word} (changes a Windows service)",
+      "native": [
+        { "argv": [["sc", "sc.exe"], ["config", "create", "delete", "failure", "sdset"]] }
+      ]
+    },
+    {
       "id": "remove-vm",
       "commands": ["remove-vm"],
       "reason": "Remove-VM",

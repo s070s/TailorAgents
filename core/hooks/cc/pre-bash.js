@@ -453,7 +453,7 @@ const COMPUTED_OPTION_EXEMPT_ENTRIES = new Set(['git-output']);
 const SPELLED_ONLY_ENTRIES = new Set(['worktree-script-remove-force', 'vercel-production', 'deploy-cli-package', 'changeset-publish', 'wrangler-deploy',
   'wrangler-pages-deploy', 'wrangler-versions-deploy', 'docker-image-push', 'docker-build-push', 'docker-buildx-push',
   'docker-volume-remove', 'docker-system-prune', 'docker-compose-down-volumes', 'docker-compose-tool-push',
-  'docker-compose-tool-down-volumes', 'system-uninstaller', 'vssadmin-delete', 'wsl-shutdown', 'net-stop', 'prisma-migrate-reset',
+  'docker-compose-tool-down-volumes', 'system-uninstaller', 'vssadmin-delete', 'wsl-shutdown', 'net-stop', 'service-change', 'prisma-migrate-reset',
   'prisma-push-data-loss', 'supabase-db-reset', 'django-flush', 'artisan-migrate-fresh', 'rails-db-drop', 'dotnet-ef-drop',
   'sql-drop', 'redis-flush', 'terraform-destroy', 'kubectl-delete', 'helm-uninstall', 'aws-s3-remove', 'aws-s3-sync-delete',
   'az-group-delete', 'git-branch-force', 'git-checkout-reset-branch', 'git-switch-reset-branch', 'git-tag-delete', 'git-reflog-drop',
@@ -471,7 +471,7 @@ const OPTION_VALUE_FLAGS = new Map([
     '-m', '--max-count', '-A', '-B', '-C', '--after-context', '--before-context', '--context', '-E', '--encoding', '-j',
     '--threads', '-M', '--max-columns', '--max-depth', '-d']],
   ['fd', ['-e', '--extension', '-t', '--type', '-E', '--exclude', '-d', '--max-depth', '--min-depth', '--exact-depth', '-j',
-    '--threads', '-S', '--size', '-c', '--color', '--changed-within', '--changed-before', '--base-directory',
+    '--threads', '-S', '--size', '-c', '--color', '--changed-within', '--changed-before', '--base-directory', '-C',
     '--search-path', '-o', '--owner']],
   ['git', ['-n', '--max-count', '--skip', '--author', '--committer', '--grep', '-S', '-G', '-L', '-u']],
 ]);
@@ -570,7 +570,7 @@ const RG_VALUE_FLAGS = new Set(['-e', '-f', '-g', '-t', '-T', '-m', '-M', '-C', 
 const FD_VALUE_FLAGS = new Set(['-e', '-E', '-t', '-d', '-j', '-c', '-S', '--extension', '--exclude', '--type',
   '--max-depth', '--min-depth', '--exact-depth', '--changed-within', '--changed-before', '--max-results', '--threads',
   '--color', '--size', '--owner', '--format', '--ignore-file']);
-const FD_ROOT_FLAGS = new Set(['--search-path', '--base-directory']);
+const FD_ROOT_FLAGS = new Set(['--search-path', '--base-directory', '-C']);
 // a drive root as foreign.directoryOf gives it (c: or c:/), or Git Bash's / (the drives lie below it)
 const DRIVE_ROOT_FOLDER = /^(?:[a-z]:\/?|\/)$/i;
 const FD_ROOT_FLAG_VALUE = /^--(search-path|base-directory)=(.*)$/;
@@ -974,9 +974,10 @@ const SEARCH_WITHOUT_PATTERN = new Set(['--files', '--type-list']);
 // Flags whose value is text (a message, a search, a title, a code pattern), never a path: the value word follows, or
 // is glued on (-mtext, --grep=text). git also takes -m as the last letter of a group (-am "text").
 const TEXT_VALUE_FLAGS = new Map([
-  ['git', { separate: new Set(['-m', '--message', '--grep', '-S', '-G', '--author', '--committer']),
-    glued: /^(?:-[a-z]*m.|--message=|--grep=|-S.|-G.|--author=|--committer=)/, group: /^-[^-mFCctSu]*m$/ }],
-  ['gh', { separate: new Set(['-t', '--title', '-b', '--body', '--subject']), glued: /^(?:--title=|--body=|--subject=)/ }],
+  ['git', { separate: new Set(['-m', '--message', '--grep', '-S', '-G', '--author', '--committer', '--trailer']),
+    glued: /^(?:-[a-z]*m.|--message=|--grep=|-S.|-G.|--author=|--committer=|--trailer=)/, group: /^-[^-mFCctSu]*m$/ }],
+  ['gh', { separate: new Set(['-t', '--title', '-b', '--body', '--subject', '-n', '--notes', '-S', '--search']),
+    glued: /^(?:--title=|--body=|--subject=|--notes=|--search=)/ }],
   ['ast-grep', { separate: new Set(['-p', '--pattern', '-r', '--rewrite']), glued: /^(?:--pattern=|--rewrite=)/ }],
   ['sg', { separate: new Set(['-p', '--pattern', '-r', '--rewrite']), glued: /^(?:--pattern=|--rewrite=)/ }],
 ]);
@@ -1005,18 +1006,17 @@ const GIT_MESSAGE_VALUE_FLAGS = new Set(['-m', '--message', '-F', '--file', '-C'
 
 // "Anywhere" rules: tested on the command text with quoted parts blanked out. Get-ChildItem -Recurse, Select-String,
 // --no-verify, dotnet watch and the interactive test UI are checked per command (checkCommand), so a search
-// pattern, an echo or a name such as sls-app stays text; a followed log is caught anywhere, since ssh host tail -f
-// and docker exec c tail -f follow one through another command.
-const FOLLOWED_TAIL = /\btail\b[^\n;|&]*\s(?:-(?!fo)[\da-eg-zA-EG-Z]*[fF][a-zA-Z]?\d*(?![\w-])|--follow\b)/;
-const FOLLOWED_FILE = /\b(?:get-content|gc|cat|type)\b[^\n;|&]*\s-wait\b/;
+// pattern, an echo or a name such as sls-app stays text; so is tail -f and Get-Content -Wait (checkFollowedFile).
+const TAIL_FOLLOW_FLAG = /^(?:-(?!fo)[\da-eg-zA-EG-Z]*[fF][a-zA-Z]?\d*|--follow(?:=.*)?)$/;
+const FILE_PRINTERS = new Set(['get-content', 'gc', 'cat', 'type']);
 const FOLLOWED_CONTAINER_LOG = /\b(?:docker|podman|kubectl|docker-compose)\b[^\n;|&]*\slogs\b[^\n;|&]*\s(?:-[a-z]*f|--follow)(?![\w-]|=false)/;
 const FOLLOWED_JOURNAL = /\bjournalctl\b[^\n;|&]*\s(?:-[a-z]*f[a-z]?|--follow)(?![\w-])/;
+// following a log polls it until the call's timeout: one bounded read, or the run's own completion notice. A Monitor
+// call (monitorAllowed) streams the lines it follows as events and is killed at its own timeout.
+const FOLLOWED_LOG = { rule: 'following a log never ends and polls until the timeout', use: `tail -n 20 <log> once, or ${lib.client.waitHint}`,
+  monitorAllowed: true };
 const ANYWHERE_RULES = [
-  // following a log polls it until the call's timeout: one bounded read, or the run's own completion notice. A Monitor
-  // call (monitorAllowed) streams the lines it follows as events and is killed at its own timeout.
-  { pattern: new RegExp([FOLLOWED_TAIL, FOLLOWED_FILE, FOLLOWED_CONTAINER_LOG, FOLLOWED_JOURNAL].map(({ source }) => source).join('|'), 'i'),
-    rule: 'following a log never ends and polls until the timeout', use: `tail -n 20 <log> once, or ${lib.client.waitHint}`,
-    monitorAllowed: true },
+  { ...FOLLOWED_LOG, pattern: new RegExp([FOLLOWED_CONTAINER_LOG, FOLLOWED_JOURNAL].map(({ source }) => source).join('|'), 'i') },
 ];
 
 // A wait loop (until/while … sleep, PowerShell while/do/for(;;) … Start-Sleep) started detached from the call outlives
@@ -1026,7 +1026,7 @@ const ANYWHERE_RULES = [
 // A for/foreach/ForEach-Object/% { } over a list (group 1 or 2) ends by itself: only a foreground one is refused (it
 // polls all the same).
 const WAIT_LOOP_START = /\b(?:until|while)\b|\bdo\s*\{|\bfor\s*\(\(?\s*;\s*;\s*\)\)?|\b(for(?:each(?:-object)?)?)\b|(?<![\w$%])(%)(?=\s*\{)/gi;
-const WAIT_WORD = /\b(?:start-)?sleep\b|\bping(?:\.exe)?\s+-n\b|\bwait-event\b|\btimeout(?:\.exe)?\s+\/t\b/i;
+const WAIT_WORD = new RegExp(String.raw`\b(?:(?:start-)?sleep\b|${waitloop.PING_WAIT}|wait-event\b|${waitloop.TIMEOUT_WAIT})`, 'i');
 // Where a statement starts, and the commands that wait: one copy in waitloop.js, shared with the sweep.
 const STATEMENT_START = waitloop.STATEMENT_START;
 const WAIT_STATEMENT = new RegExp(`${STATEMENT_START}(?:${waitloop.WAIT_COMMANDS})`, 'i');
@@ -1068,9 +1068,10 @@ const REQUEST_TOOL = /\b(?:curl|wget|invoke-webrequest|iwr)\b/i;
 // Sleeps adding up to more than this, outside the background, are a wait too (sleep 119; tail log).
 const MAX_FOREGROUND_SLEEP_SECONDS = 30;
 // sleep 90, Start-Sleep -Seconds 90, Start-Sleep -Milliseconds 90000 (group 1 = the parameter), timeout /t 90 (group 4),
-// ping -n 91 (group 5, one second per echo after the first).
+// ping -n 91 (group 5, one second per echo after the first), ping -t (group 6, never ends).
 const SLEEP_STATEMENT = new RegExp(`${STATEMENT_START}(?:(?:start-)?sleep\\s+(?:-(s[a-z]*|m[a-z]*)\\s+)?(\\d+(?:\\.\\d+)?)([smhd]?)(?![\\w.])`
-  + `|timeout(?:\\.exe)?\\s+\\/t\\s+(\\d+)|ping(?:\\.exe)?\\s+-n\\s+(\\d+))`, 'gi');
+  + `|(?=${waitloop.TIMEOUT_WAIT})timeout(?:\\.exe)?\\s+(?:\\/+(?:t|nobreak)\\s+)*(\\d+)`
+  + `|ping(?:\\.exe)?\\s+(?:[^;&|\\n]*?\\s)?-(?:n\\s+(\\d+)|(t)\\b))`, 'gi');
 const SLEEP_BRACE_GROUP = new RegExp(`${STATEMENT_START}sleep\\s+[^;&|\\n]*\\{`, 'i');
 const SLEEP_UNIT_SECONDS = { '': 1, s: 1, m: 60, h: 3600, d: 86400 };
 // one operand of GNU sleep: a number (1.5, .5, 1e3, +900, 0x400) or inf/infinity, with an optional unit
@@ -1497,6 +1498,8 @@ function checkWaitLoop(command, runsInBackground, bounded = false) {
 
 // Commands that read a heredoc only as data (cat > x.sh <<'EOF', tee x <<'EOF', git commit -F - <<'EOF')
 const DATA_HEREDOC_READERS = new Set(['cat', 'tee', 'git']);
+// The interpreters whose words after a script file are that script's own (node tools/note.mjs 'sleep 60')
+const SCRIPT_FILE_RUNNERS = /^(?:node|python[\d.]*|py)$/;
 // What starts a command substitution that runs inside data text: $( ) everywhere, `...` in bash
 const DATA_SUBSTITUTION_START = { posix: /\$\(|`/g, powershell: /\$\(/g, cmd: /(?!)/g };
 
@@ -1523,34 +1526,53 @@ function blankKeepingSubstitutions(text, start, end, dialect) {
 // The command text the wait checks scan: the raw text with its plain data blanked, so a helper script written to a
 // file, a commit message or a note that mentions a sleep is no wait. Blanked are the bodies of heredocs cat, tee or git
 // read, the text Set-Content, Add-Content and Out-File write, and the words a command reads as text only (a git -m
-// message, what echo prints), each only when nothing pipes it on; a $( ) inside them runs, so it stays. Any other
+// message, a git grep pattern, what echo prints, the words after a node or python script file), each only when nothing but
+// cat, tee or git reads it from a pipe, and comments; a $( ) inside them runs, so it stays. Any other
 // text stays as written (bash -c '...', a heredoc fed to a shell, a PowerShell variable's here-string), so a loop
 // there still counts. The result is as long as the text, so positions in it are positions in the text.
 function waitScanText(text, dialect) {
-  const ranges = [];
-  const commands = splitCommands(lex(text, dialect).tokens, dialect);
+  const { tokens, comments } = lex(text, dialect);
+  const ranges = comments.map(comment => ({ ...comment, runsSubstitutions: false }));
+  const commands = splitCommands(tokens, dialect);
   // a command inside a ( ) or { } group, or the left side of an output >( ), that feeds a pipe is piped on as well
   const producedFor = new Set();
   for (const producer of pipeProducers(commands, dialect)) {
     if (!producer) continue;
     for (let index = producer.start; index <= producer.end; index++) producedFor.add(index);
   }
+  const nameOf = ({ words }) => {
+    const values = words.map(token => token.value);
+    return commandName(values[commandStart(values, null, dialect)] || '');
+  };
+  const pipesOn = position => {
+    const { before, after } = commands[position];
+    return after === '|' || after === '|&' || SUBSTITUTION_OPENERS.has(before) || producedFor.has(position);
+  };
+  // cat <<EOF | tee x: what the text goes to only stores it
+  const endsAsData = position => {
+    let last = position;
+    while (commands[last].after === '|' && !SUBSTITUTION_OPENERS.has(commands[last].before) && DATA_HEREDOC_READERS.has(nameOf(commands[last + 1]))) last++;
+    return !pipesOn(last);
+  };
+  const addWord = token => token && ranges.push({ start: token.start, end: token.end,
+    runsSubstitutions: Boolean(token.refs?.length || token.expansions?.length || token.bodies) });
   for (const [position, command] of commands.entries()) {
     const words = command.words.map(token => token.value);
     const start = commandStart(words, null, dialect);
-    if (start === 0 && feedsContentWriter(command, dialect)) ranges.push(command.words[0]);
-    const pipesOn = command.after === '|' || command.after === '|&' || SUBSTITUTION_OPENERS.has(command.before)
-      || producedFor.has(position);
-    if (start >= words.length || pipesOn) continue;
+    const isLoneText = dialect === 'powershell' && command.after === '|' && words.length === 1 && command.words[0].quoted;
+    if (feedsContentWriter(command, dialect) || (isLoneText && endsAsData(position))) addWord(command.words[0]);
+    if (start >= words.length || !endsAsData(position)) continue;
     const name = commandName(words[start]);
     if (DATA_HEREDOC_READERS.has(name)) {
       command.heredocs.forEach(heredoc => ranges.push({ start: heredoc.bodyStart, end: heredoc.bodyEnd,
         runsSubstitutions: !heredoc.quoted }));
     }
+    const args = words.slice(start + 1);
     // sed's e command runs its text
-    if (name === 'sed') continue;
-    const textOnly = textOnlyIndexes(name, words.slice(start + 1), command.words.slice(start + 1), dialect);
-    textOnly.forEach(index => ranges.push(command.words[start + 1 + index]));
+    if (name === 'sed' && sedScripts(args).map(sedScriptActions).some(actions => actions.runsInput || actions.runs.length > 0)) continue;
+    const scriptAt = SCRIPT_FILE_RUNNERS.test(name) ? interpreterScriptIndex(name, args) : -1;
+    if (scriptAt >= 0) command.words.slice(start + 1 + scriptAt + 1).forEach(addWord);
+    textOnlyIndexes(name, args, command.words.slice(start + 1), dialect).forEach(index => addWord(command.words[start + 1 + index]));
   }
   let result = '';
   let cursor = 0;
@@ -1570,7 +1592,8 @@ function waitScanText(text, dialect) {
 
 // The seconds one SLEEP_STATEMENT match waits.
 function sleepSeconds(match) {
-  const [, parameter, amount, unit, timeoutSeconds, pingCount] = match;
+  const [, parameter, amount, unit, timeoutSeconds, pingCount, endlessPing] = match;
+  if (endlessPing) return Infinity;
   if (timeoutSeconds !== undefined) return Number(timeoutSeconds);
   if (pingCount !== undefined) return Math.max(Number(pingCount) - 1, 0);
   if (parameter && parameter.toLowerCase().startsWith('m')) return Number(amount) / MILLISECONDS_PER_SECOND;
@@ -1596,13 +1619,26 @@ function repeatedFunctionSleepSeconds(command) {
   return extra;
 }
 
+// A lone & (no &&, |&, &>, >& or 2>&1)
+const BACKGROUND_OPERATOR = /(?<![&|<>])&(?![&>])/;
+
+// True when the sleep whose words end at `end` runs in a job that bash sends to the background ((sleep 60; kill 123) &) and
+// no wait for it follows. In cmd's text an & only separates commands.
+function sleepsInBackground(text, end) {
+  if (!BACKGROUND_OPERATOR.test(text.slice(end)) || /(?:^|[;&|\n(])\s*wait\b/.test(text.slice(end))) return false;
+  const found = enclosingStatements(text, [end - 1]).get(end - 1);
+  return Boolean(found) && !found.statements.some(statement => /\bcmd(?:\.exe)?\s/i.test(statement)) && endsDetached(text, end, found.closers);
+}
+
 // sleep 119; tail log: long sleeps in the foreground (sleep 25 && sleep 25 adds up) wait for a job the way a loop does.
 function checkLongSleep(command, runsInBackground) {
   if (runsInBackground) return;
   // sleep {1..1000} sleeps the sum of every number the group makes
   if (SLEEP_BRACE_GROUP.test(command)) lib.block(HOOK, FOREGROUND_WAIT_RULE, FOREGROUND_WAIT_USE);
   let total = 0;
-  for (const match of command.matchAll(SLEEP_STATEMENT)) total += sleepSeconds(match);
+  for (const match of command.matchAll(SLEEP_STATEMENT)) {
+    if (!sleepsInBackground(command, match.index + match[0].length)) total += sleepSeconds(match);
+  }
   total += repeatedFunctionSleepSeconds(command);
   total += retryLoopExtraSeconds(command);
   if (total > MAX_FOREGROUND_SLEEP_SECONDS) lib.block(HOOK, FOREGROUND_WAIT_RULE, FOREGROUND_WAIT_USE);
@@ -2010,6 +2046,8 @@ function lex(text, dialect) {
   const quoteChars = dialect === 'cmd' ? '"' : dialect === 'powershell' ? POWERSHELL_QUOTE_CHARS : '\'"';
   const tokens = [];
   const substitutions = [];
+  // where each comment stands in the text: { start, end }
+  const comments = [];
   // the substitutions of the word being read
   let wordBodies = [];
   const addSubstitution = (body, isBlock = false) => {
@@ -2413,12 +2451,14 @@ function lex(text, dialect) {
       let lineEnd = text.indexOf('\n', index);
       if (lineEnd < 0) lineEnd = text.length;
       masked += ' '.repeat(lineEnd - index - 1);
+      comments.push({ start: index, end: lineEnd });
       index = lineEnd - 1;
     } else if (dialect === 'powershell' && char === '<' && next === '#' && !inWord) {
       // PowerShell block comment <# ... #>
       const closer = text.indexOf('#>', index + 2);
       const commentEnd = closer < 0 ? text.length : closer + 2;
       masked += text.slice(index + 1, commentEnd).replace(/[^\n]/g, ' ');
+      comments.push({ start: index, end: commentEnd });
       index = commentEnd - 1;
     } else if (char === ' ' || char === '\t' || char === '\r') {
       pushWord();
@@ -2667,7 +2707,7 @@ function lex(text, dialect) {
   }
   position = text.length;
   pushWord();
-  return { tokens, masked, aligned: alignedMask(masked, maskShifts), substitutions };
+  return { tokens, masked, aligned: alignedMask(masked, maskShifts), substitutions, comments };
 }
 
 // The substitutions the words of a token list hold.
@@ -3638,7 +3678,7 @@ function searchRoots(name, args) {
       const value = glued ? glued[2] : args[index + 1];
       if (!(glued || FD_ROOT_FLAGS.has(arg)) || !value) return;
       roots.push(value);
-      if (flag === '--base-directory') bases.push(value);
+      if (flag !== '--search-path') bases.push(value);
     });
     // fd enters the --base-directory first: its relative roots start there, not in the working directory
     const positionalRoots = positionals(args, new Set([...FD_VALUE_FLAGS, ...FD_ROOT_FLAGS]), FD_STOP_FLAGS, true).slice(1);
@@ -6467,7 +6507,15 @@ function checkSecretArguments(name, allArgs, allArgTokens, context) {
   }
 }
 
+// tail -f, tail --follow, Get-Content -Wait
+function checkFollowedFile(name, args, context) {
+  const follows = name === 'tail' ? args.some(arg => TAIL_FOLLOW_FLAG.test(arg))
+    : FILE_PRINTERS.has(name) && args.some(arg => psParameterPrefix(arg, '-wait'));
+  if (follows && !context.monitored) advise(FOLLOWED_LOG.rule, FOLLOWED_LOG.use);
+}
+
 function checkCommand(name, args, context, argTokens = [], inputUnknown = false, prefixWords = []) {
+  checkFollowedFile(name, args, context);
   const lowerArgs = args.map(arg => arg.toLowerCase());
   const shortFlags = args.filter(arg => /^-[^-]/.test(arg));
   const tmpPattern = name === 'pwsh' || name === 'powershell' ? GIT_BASH_TMP_PATH_PWSH : GIT_BASH_TMP_PATH;
@@ -7039,6 +7087,8 @@ function textOnlyIndexes(name, args, tokens, dialect) {
   if (SEARCH_COMMANDS.has(name)) return searchPatternIndexes(name, args);
   if (name === 'sed') return sedScriptIndexes(args);
   if (CONTENT_VALUE_PARAMS.has(name)) return contentValueIndexes(name, args);
+  const gitGrepPatterns = gitGrepPatternIndexes(name, args);
+  if (gitGrepPatterns) return gitGrepPatterns;
   const indexes = new Set();
   const flags = TEXT_VALUE_FLAGS.get(name);
   if (!flags) return indexes;
@@ -7410,13 +7460,12 @@ function xxdOutputIndex(args) {
   return files.length > 1 ? files[1] : -1;
 }
 
-// True when each of these argument indexes is a pattern of git grep, a text to look for as in rg and grep: git grep -l '~/.x/hooks'
-// lists the files that hold it, none of the folder itself.
-function isGitGrepPattern(name, args, indexes) {
+// The argument indexes of git grep's patterns, texts to look for as in rg and grep (git grep -l '~/.x/hooks' lists the files that
+// hold it, none of the folder itself); null for any other command.
+function gitGrepPatternIndexes(name, args) {
   const subcommand = name === 'git' ? gitSubcommandIndex(args) : -1;
-  if (args[subcommand] !== 'grep') return false;
-  const patterns = searchPatternIndexes('grep', args.slice(subcommand + 1));
-  return indexes.every(index => patterns.has(index - subcommand - 1));
+  if (args[subcommand] !== 'grep') return null;
+  return new Set([...searchPatternIndexes('grep', args.slice(subcommand + 1))].map(index => index + subcommand + 1));
 }
 
 // How a command uses the guards it names at these argument indexes (-1: a word before the command, such as an
@@ -7430,7 +7479,7 @@ function guardUse(name, args, namedIndexes, dialect, tokens) {
   if (name === 'xxd' && xxdOutputIndex(args) >= 0 && namedIndexes.includes(xxdOutputIndex(args))) return 'write';
   // (git status marks its names, which no command takes as they are)
   if (printsFileNames(name, args) && !(name === 'git' && args[gitSubcommandIndex(args)] === 'status')
-    && !isGitGrepPattern(name, args, namedIndexes)) return 'names';
+    && !namedIndexes.every(index => gitGrepPatternIndexes(name, args)?.has(index))) return 'names';
   if (GUARD_CONTENT_READERS.has(name)) return 'read';
   if (GUARD_NAME_PRINTERS.has(name)) return 'names';
   if (name === 'git') return GIT_READ_SUBCOMMANDS.has(args[gitSubcommandIndex(args)]) ? 'read' : 'write';
@@ -11912,6 +11961,7 @@ function checkSleepWords(command, words, start, context) {
     if (Number.isNaN(milliseconds) || (command.words[index] && command.words[index].unresolved)) unknown = true;
     else seconds += milliseconds / MILLISECONDS_PER_SECOND;
   });
+  if (name === 'sleep' && context.dialect === 'posix' && sleepsInBackground(context.text, command.words[start].end)) return;
   context.sleepSeconds = (context.sleepSeconds || 0) + (Number.isNaN(seconds) ? 0 : seconds);
   if (unknown || context.sleepSeconds > MAX_FOREGROUND_SLEEP_SECONDS) advise(FOREGROUND_WAIT_RULE, FOREGROUND_WAIT_USE);
 }
@@ -12196,6 +12246,7 @@ function checkRemoteCommand(command, dialect, stdin, context, depth) {
   if (start >= words.length) return;
   const name = commandName(words[start]);
   const args = words.slice(start + 1);
+  checkFollowedFile(name, args, context);
   // (for f in .env, case x in: the head of a loop reads nothing)
   if (!SECRET_SAFE_COMMANDS.has(name) && !BLOCK_OPENING_WORDS.has(name)) secretReadCandidates(name, args).forEach(refuseSecret);
   if (name === 'git') {
