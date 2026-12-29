@@ -164,7 +164,8 @@ function payloadPaths(value, found = []) {
 
 const projectFile = name => path.join(project, name);
 // payloads the guards must refuse: another client's file, read and named in a command, and a search of a folder that
-// holds other clients' folders (the temp root); a search of the home folder is allowed by design (DESIGN.md, Isolation)
+// holds other clients' folders (the temp root, or the home folder for a search that reads it); a Glob of the home folder
+// lists names only and is allowed (DESIGN.md, Isolation)
 const EXPECT_REFUSAL = new WeakSet();
 const refused = payload => {
   EXPECT_REFUSAL.add(payload);
