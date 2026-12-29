@@ -388,7 +388,7 @@ describeEachClient(ALL_CLIENTS, target => {
     const skill = fs.readFileSync(path.join(target.treeDir, 'skills', 'gated-ship', 'SKILL.md'), 'utf8');
     const step4 = skill.slice(skill.indexOf('4. **Run the gate**'), skill.indexOf('5. **On failure'));
     assert.match(step4, /through `heavy\.mjs`/);
-    assert.match(step4, /heavy\.mjs" --gate --cache -- <suite>/);
+    assert.match(step4, /heavy\.mjs --gate --cache -- <suite>/);
     assert.match(step4, /no `--cache` on this call/);
     assert.match(step4, /heavy\.mjs" --gate -- node "<…>\/gated-push\.mjs"/);
   });
