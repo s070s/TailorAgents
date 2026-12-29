@@ -1488,6 +1488,16 @@ function closesOnLine(text, start, closer) {
   return text.slice(start, lineEnd < 0 ? text.length : lineEnd).includes(closer);
 }
 
+// What is text of the word inside ${ }, where it would end the word, split the command or start a comment outside.
+const BRACE_TEXT = ' \t\r#;|&()';
+
+// True when the ${ at `index` opens a parameter expansion that ends on its line: ${x%% #*}, not bash 5.3's ${ command; }
+// and ${| command; }, whose text runs.
+function opensParameterExpansion(text, index) {
+  return text[index] === '$' && text[index + 1] === '{' && !/[\s|]/.test(text[index + 2] || ' ')
+    && closesOnLine(text, index + 2, '}');
+}
+
 // Index just after the bodies of the pending heredocs, which start at `start`; each ends at its delimiter line.
 // Inside $( ) a line `EOF)` also ends the body: the index then points at the `)`.
 // The text of each body is stored on its heredoc.
@@ -1545,7 +1555,7 @@ function closingBacktick(text, start) {
 
 // Index of the ) closing the ( at `start`, past quoted text and nested ( ); the text length when it is not closed.
 // In bash (escape character \) it also passes comments and heredoc bodies, whose quotes and parentheses are text:
-// "$(cat <<'EOF'\nit's done\nEOF\n)" ends at the ) after EOF.
+// "$(cat <<'EOF'\nit's done\nEOF\n)" ends at the ) after EOF. Inside ${ } a #, << or ) is text ($(echo ${x%% #*})).
 function closingParen(text, start, escapeChar) {
   const posix = escapeChar === '\\';
   let depth = 0;
@@ -1553,9 +1563,12 @@ function closingParen(text, start, escapeChar) {
   const pendingHeredocs = [];
   // the depth of an open (( )) (0: none): inside it << is a shift, no heredoc
   let arithmeticDepth = 0;
+  // the depth at which each open ${ stands: it is the innermost bracket while the depth is the same
+  const braceDepths = [];
   for (let index = start; index < text.length; index++) {
     const char = text[index];
-    const heredocStart = posix && !quote && arithmeticDepth === 0 && char === '<' && text[index + 1] === '<'
+    const inBrace = braceDepths.at(-1) === depth;
+    const heredocStart = posix && !quote && !inBrace && arithmeticDepth === 0 && char === '<' && text[index + 1] === '<'
       && text[index + 2] !== '<' ? parseHeredocStart(text, index) : null;
     if (char === escapeChar && quote !== "'") {
       index++;
@@ -1567,6 +1580,13 @@ function closingParen(text, start, escapeChar) {
     } else if (posix && char === '\n' && pendingHeredocs.length > 0) {
       // the bodies start on the next line; a line `EOF)` ends a body and leaves the ) to be read
       index = skipHeredocBodies(text, index + 1, pendingHeredocs, true) - 1;
+    } else if (posix && opensParameterExpansion(text, index)) {
+      braceDepths.push(depth);
+      index++;
+    } else if (inBrace && char === '}') {
+      braceDepths.pop();
+    } else if (inBrace && BRACE_TEXT.includes(char) && !(char === '(' && /[$<>]/.test(text[index - 1]))) {
+      continue;
     } else if (posix && char === '#' && /[\s;&|(]/.test(text[index - 1] || ' ')) {
       // a comment runs to the end of the line
       const lineEnd = text.indexOf('\n', index);
@@ -1654,6 +1674,8 @@ function lex(text, dialect) {
   let wordRefs = [];
   // an unquoted { in the word: bash may expand it as {a,b} or {a..c}
   let wordBraces = false;
+  // where in the word the unquoted blanks inside ${ } are: bash splits the text of ${x:-a b} there (withExpansionWords)
+  let wordBlanks = [];
   // PowerShell: the word calls a method in an argument ('stash'.Trim()), and the kind of the last glued ( read
   let wordMethodCall = false;
   let wordOpenCalls = 0;
@@ -1744,6 +1766,7 @@ function lex(text, dialect) {
       // how many ( glued in it wait for their ) after it (WORD_PAREN)
       if (wordOpenCalls > 0) token.openCalls = wordOpenCalls;
       if (quotedFrom !== null) token.quotedFrom = quotedFrom;
+      if (wordBlanks.length > 0) token.blanks = wordBlanks;
       if (wordBodies.length > 0) token.bodies = wordBodies;
       tokens.push(token);
       if (dialect === 'powershell') noteWord(token);
@@ -1754,6 +1777,7 @@ function lex(text, dialect) {
     wordExpansions = [];
     wordRefs = [];
     wordBraces = false;
+    wordBlanks = [];
     wordBodies = [];
     wordMethodCall = false;
     wordOpenCalls = 0;
@@ -1980,6 +2004,12 @@ function lex(text, dialect) {
       wordQuoted = true;
       masked += text.slice(index + 1, here.end).replace(/[^\n]/g, ' ');
       index = here.end - 1;
+    } else if (groups[groups.length - 1] === 'brace' && BRACE_TEXT.includes(char)) {
+      // ${line%% #*}, ${x:-a b}, PowerShell ${env:ProgramFiles(x86)}: text of the word up to the }
+      masked = `${masked.slice(0, -1)} `;
+      if (/\s/.test(char)) wordBlanks.push(word.length);
+      word += char;
+      inWord = true;
     } else if (char === '#' && !inWord && dialect !== 'cmd') {
       // a comment runs to the end of the line
       let lineEnd = text.indexOf('\n', index);
@@ -2129,8 +2159,8 @@ function lex(text, dialect) {
       closeGroup();
       word += char;
       inWord = true;
-    } else if (posix && char === '$' && next === '{' && closesOnLine(text, index + 2, '}')) {
-      // ${x/<</y}: a parameter expansion, no heredoc or redirection inside
+    } else if (dialect !== 'cmd' && opensParameterExpansion(text, index)) {
+      // ${x/<</y}: a parameter expansion, no heredoc or redirection inside; in PowerShell a variable, any text its name
       openGroup('brace');
       masked += next;
       wordRefs.push({ offset: word.length, kind: 'variable', quoted: false });
@@ -2165,8 +2195,9 @@ function lex(text, dialect) {
       const end = closesArithmetic ? index + 1 : index;
       if (opener) opener.body = text.slice(opener.start + 2, end);
       // gluedAfter: a word starts right after the ) and continues the word of the substitution ($(echo gi)t)
+      // or the text of the ${ } it stands in goes on (${x:-$(date) y})
       const after = text[end + 1];
-      const closing = { opener, gluedAfter: after !== undefined && !/[\s;&|()<>]/.test(after) };
+      const closing = { opener, gluedAfter: after !== undefined && (!/[\s;&|()<>]/.test(after) || groups[groups.length - 1] === 'brace') };
       pushOp(char, closesArithmetic ? {} : closing);
       if (closedLevel && closedLevel.listStart >= 0) closeList(closedLevel, next !== undefined && !LITERAL_GROUP_FOLLOWERS.test(next));
       if (closesArithmetic) {
@@ -9938,7 +9969,8 @@ function stopTooManyLoopValues(form) {
 // "${a[@]}" reset --hard, "$@", $a $b: a command name the hook cannot read whose words are unknown as well (a word
 // list of unknown length, or no literal word after it) may be any command line, so it asks.
 function unknownCommandWordsReason(token, args) {
-  if (!token.unresolved) return null;
+  // (${PAGER:-less -R}: its words are read, see withExpansionWords)
+  if (!token.unresolved || givesExpansionWords(token)) return null;
   if (!WORD_LIST_EXPANSION.test(token.value) && !args.every(isComputedWord)) return null;
   return `${token.value} (the command name is computed and its words are unknown; the command may need confirmation)`;
 }
@@ -10110,7 +10142,7 @@ function dotNetWriteTarget(command, start, context) {
 // A PowerShell command is checked as written (a command glued to an assignment split off: $p=git stash), then again
 // with the literals of the group after it as its arguments, then with each computed list word of a Start-Process
 // statement as the literals it holds (the first ask it finds, a computed word, keeps its reason), and with each method
-// call in an argument as a computed word.
+// call in an argument as a computed word. A bash command is checked again with the words a ${x:-a b} in it may give.
 function analyzeCommand(command, runsAsScript, context, depth, dotSources = 0) {
   const powershell = context.dialect === 'powershell';
   const written = powershell ? withGluedAssignmentSplit(command) : command;
@@ -10130,7 +10162,7 @@ function analyzeCommand(command, runsAsScript, context, depth, dotSources = 0) {
     analyzeCommandWords(reading, runsAsScript, context, depth, dotSources);
     Object.assign(context, { concatenation, guardNamesFed, guardItemsInBlock });
   };
-  const whole = powershell ? withWordsAfterGroups(written) : written;
+  const whole = powershell ? withWordsAfterGroups(written) : withExpansionWords(written);
   if (whole !== written) {
     // (its waits are in the command as written too)
     const { sleepSeconds } = context;
@@ -10251,6 +10283,25 @@ function withGluedAssignmentSplit(command) {
   const target = { ...command.words[0], value: `$${assignment.target}`, items: undefined };
   const operator = { type: 'word', value: assignment.operator, quoted: false, expansions: [], refs: [], braces: false };
   return { ...command, words: [target, operator, first, ...rest] };
+}
+
+// What ${x:-a b} gives in bash when x is unset, and ${x:+a b} when it is set (group 1): words of the command.
+const EXPANSION_WORDS = /^\$\{[A-Za-z_]\w*:?[-=+]([\s\S]*)\}$/;
+
+const givesExpansionWords = token => Boolean(token.blanks) && EXPANSION_WORDS.test(token.value);
+
+// The command with each word that is a ${x:-a b} or ${x:+a b} as the words it may give: npx vitest ${o:+a --watch} is
+// read as npx vitest a --watch too. The command itself when it has no such word.
+function withExpansionWords(command) {
+  if (!command.words.some(givesExpansionWords)) return command;
+  const words = command.words.flatMap(token => {
+    if (!givesExpansionWords(token)) return [token];
+    const start = token.value.length - 1 - EXPANSION_WORDS.exec(token.value)[1].length;
+    const ends = [...token.blanks, token.value.length - 1].filter(offset => offset >= start);
+    return ends.map((end, at) => token.value.slice(at === 0 ? start : ends[at - 1] + 1, end)).filter(Boolean)
+      .map(value => ({ type: 'word', value, quoted: token.quoted, expansions: [], refs: [], braces: false }));
+  });
+  return { ...command, words };
 }
 
 // The command with each computed list word (see the lexer's closeList) as a list of the literals it holds, or left out

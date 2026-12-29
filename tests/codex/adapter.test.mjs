@@ -1207,6 +1207,8 @@ const BASH_ONLY_ASKS = {
   '{git,push}': 'PowerShell has no brace expansion: {git,push} is a script block it does not run',
   'git push{,}': 'PowerShell has no brace expansion: push{,} is no push',
   '`echo git` push': 'in PowerShell the backtick escapes the e: echo git push prints text',
+  'X=${l%% *} git push': 'PowerShell has no NAME=value assignment: X=${l%% *} is the command there',
+  'X=${y:-$(date) b} git push': 'PowerShell has no NAME=value assignment: X=${y:-$(date) b} is the command there',
   '$IFS git push': 'PowerShell does not split $IFS, and a variable without & runs nothing',
   'x=push; bash -c "git $x"': 'PowerShell has no NAME=value assignment: $x is unknown, so bash -c runs computed text (refused)',
   "git `echo -e 'p\\x75sh'`": 'in PowerShell the backtick escapes the e: git gets the text echo -e p\\x75sh',
