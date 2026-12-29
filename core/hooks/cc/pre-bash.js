@@ -5898,7 +5898,7 @@ function runsInputAsScript(command, dialect) {
   return (name === 'source' || name === '.') && STDIN_SCRIPT_PATHS.has(words[start + 1]);
 }
 
-// For each command, whether it (or a later command of its pipeline) is a shell that executes what feeds it; a ( ) or
+// For each command, the dialect of the shell that executes what feeds it (itself or a later command of its pipeline), else false; a ( ) or
 // { } group before a | feeds it as a whole ((cat <<EOF ...) | bash). `producers` from pipeProducers.
 // Computed in one backward pass so the whole analysis stays linear in the command length.
 function computeFeedsShell(commands, dialect, producers) {
@@ -5907,11 +5907,12 @@ function computeFeedsShell(commands, dialect, producers) {
   const marked = new Set();
   for (let index = commands.length - 1; index >= 0; index--) {
     const command = commands[index];
-    feeds[index] = feeds[index] || hasShellWord(command) || runsInputAsScript(command, dialect);
+    const runs = hasShellWord(command) || runsInputAsScript(command, dialect);
+    if (runs) feeds[index] = readsStdinAsScript(command, dialect) || feeds[index] || 'posix';
     const producer = producers[index];
     if (!feeds[index] || !producer || marked.has(producer)) continue;
     marked.add(producer);
-    for (let at = producer.start; at <= producer.end; at++) feeds[at] = true;
+    for (let at = producer.start; at <= producer.end; at++) feeds[at] = feeds[index];
   }
   return feeds;
 }
@@ -6145,13 +6146,16 @@ function windowsPowershellCommandIndex(args) {
 const heredocText = heredoc => (heredoc.quoted ? heredoc.body : heredoc.body.replace(/\\([$`\\])/g, '$1'));
 
 // A heredoc body or here-string is data, unless a shell reads it or (heredoc with unquoted delimiter) it contains
-// command substitutions. Both exist only in POSIX shells, so their text is POSIX too.
+// command substitutions, which the POSIX shell runs that writes it. `runsAsScript`: the dialect of the shell that reads it.
 function analyzeHeredocBodies(command, runsAsScript, context, depth) {
+  const readAs = (text, dialect) => analyzeText(text, context, depth + 1, dialect);
   command.heredocs.forEach(heredoc => {
+    const text = heredocText(heredoc);
     const substitutes = !heredoc.quoted && /\$\(|`/.test(heredoc.body);
-    if (runsAsScript || substitutes) analyzeText(heredoc.body, context, depth + 1, 'posix');
+    if (runsAsScript) readAs(text, runsAsScript);
+    if (substitutes && (runsAsScript !== 'posix' || text !== heredoc.body)) readAs(heredoc.body, 'posix');
   });
-  if (runsAsScript) command.hereStrings.forEach(hereString => analyzeText(hereString, context, depth + 1, 'posix'));
+  if (runsAsScript) command.hereStrings.forEach(hereString => readAs(hereString, runsAsScript));
 }
 
 // The value names the profile folder, or a variable already set to it ($TEMP, ${TEMP}, $env:TEMP). cmd's %TEMP% is
@@ -12501,7 +12505,7 @@ function analyzeText(text, context, depth, dialect, inputsRunAsScript = false) {
       subshellGitFolders.push(context.gitFolders);
     }
     checkBodies(command.bodies);
-    const runsAsScript = inputsRunAsScript || insideScriptGroup || feedsShellAt[index];
+    const runsAsScript = inputsRunAsScript || insideScriptGroup ? 'posix' : feedsShellAt[index];
     // eval text of a statement that may not run sets nothing for sure either
     const outerUncertain = context.uncertainRun;
     context.uncertainRun = mayNotSetVariables(command, context);

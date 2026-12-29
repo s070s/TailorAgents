@@ -4272,5 +4272,21 @@
   { "tool": "Bash", "command": "cat > /tmp/@@TEMP_NAME@@/x.mjs <<'EOF'\nconsole.log(1)\nEOF\nnode /tmp/@@TEMP_NAME@@/x.mjs", "expect": 0 },
   { "tool": "Bash", "command": "cat > /tmp/@@TEMP_NAME@@/x.sh <<'EOF'\ncat > f.txt\nls\nEOF\nbash /tmp/@@TEMP_NAME@@/x.sh", "expect": 0 },
   { "tool": "Bash", "command": "cat > /tmp/@@TEMP_NAME@@/x.sh <<'EOF'\nL=$(ls | tail -1); rg -c PASS $L; \"$@\"\nEOF\nbash /tmp/@@TEMP_NAME@@/x.sh a", "expect": 0 },
-  { "tool": "Bash", "command": "echo 'git push' > /tmp/@@TEMP_NAME@@/x.sh; bash -n /tmp/@@TEMP_NAME@@/x.sh", "expect": 0 }
+  { "tool": "Bash", "command": "echo 'git push' > /tmp/@@TEMP_NAME@@/x.sh; bash -n /tmp/@@TEMP_NAME@@/x.sh", "expect": 0 },
+  { "tool": "Bash", "command": "pwsh -c - <<'EOF'\n$out = git push\nEOF", "expect": "ask" },
+  { "tool": "Bash", "command": "pwsh -c - <<'EOF'\n[IO.Directory]::Delete('C:/x',$true)\nEOF", "expect": "ask" },
+  { "tool": "Bash", "command": "pwsh -c - <<'EOF'\nStart-Process git -ArgumentList 'push'\nEOF", "expect": "ask" },
+  { "tool": "Bash", "command": "pwsh -c - <<< '$o = git push'", "expect": "ask" },
+  { "tool": "Bash", "command": "pwsh -c - <<'EOF'\n$p = \"C:\\x\\\"\ngit push\nEOF", "expect": "ask" },
+  { "tool": "Bash", "command": "pwsh -c - <<'EOF'\n$t = @'\nit's\n'@\nRemove-Item C:\\x -Recurse\nEOF", "expect": "ask" },
+  { "tool": "Bash", "command": "pwsh -NoProfile -Command - <<EOF\n\\$out = git push\nEOF", "expect": "ask" },
+  { "tool": "Bash", "command": "cmd <<'EOF'\nif exist x del x\nEOF", "expect": "ask" },
+  { "tool": "Bash", "command": "pwsh -c - <<'EOF'\nGet-Content .\\.env\nEOF", "expect": 2, "reason": "never read secrets from the shell" },
+  { "tool": "Bash", "command": "pwsh -c - <<'EOF'\n$out = git status\n$out\nEOF", "expect": 0 },
+  { "tool": "Bash", "command": "pwsh -c - <<'EOF'\nGet-Content .\\a.txt\nEOF", "expect": 0 },
+  { "tool": "Bash", "command": "cat <<'EOF'\n$out = git push\nEOF", "expect": 0 },
+  { "tool": "Bash", "command": "bash <<'EOF'\necho ok\nEOF", "expect": 0 },
+  { "tool": "Bash", "command": "pwsh -c - <<'EOF'\n$x = @'\nit's git push\n'@\nWrite-Output $x\nEOF", "expect": 0 },
+  { "tool": "Bash", "command": "pwsh -c - <<EOF\n\\$x = 1; Write-Output \"a\\$x\"\nEOF", "expect": 0 },
+  { "tool": "Bash", "command": "bash <<EOF\nx=\\$(git push)\nEOF", "expect": "ask" }
 ]
