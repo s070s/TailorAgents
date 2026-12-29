@@ -380,6 +380,27 @@ test('the shell tool\'s dialect comes from the shell of the config files, the pr
   assert.deepEqual(core.parseJsonc('{ "a": "q\\" ,}" }'), { a: 'q" ,}' });
 });
 
+// OpenCode searches from the project folder up to the drive root, also above a git root (config docs)
+test('a project config above the git root counts, a closer one wins, and the config and system dirs are not read twice', () => {
+  const outer = path.join(testDir, 'above-root');
+  const repo = path.join(outer, 'repo');
+  const plain = path.join(outer, 'plain', 'sub');
+  fs.mkdirSync(path.join(repo, '.git'), { recursive: true });
+  fs.mkdirSync(plain, { recursive: true });
+  fs.writeFileSync(path.join(outer, 'opencode.json'), JSON.stringify({ shell: WINDOWS_POWERSHELL }));
+  assert.equal(core.configuredShell(configDir, repo), WINDOWS_POWERSHELL, 'above the git root');
+  assert.equal(core.configuredShell(configDir, plain), WINDOWS_POWERSHELL, 'outside a repo');
+  fs.writeFileSync(path.join(repo, 'opencode.json'), JSON.stringify({ shell: GIT_BASH }));
+  assert.equal(core.configuredShell(configDir, repo), GIT_BASH, 'the closer file wins');
+  fs.mkdirSync(path.join(outer, '.opencode'));
+  fs.writeFileSync(path.join(outer, '.opencode', 'opencode.json'), JSON.stringify({ shell: 'cmd.exe' }));
+  assert.equal(core.configuredShell(configDir, repo), 'cmd.exe', 'every .opencode/ file comes after every direct file');
+  for (const ownDir of [configDir, path.join(systemConfigParent, 'opencode')]) {
+    const files = core.configFiles(configDir, path.join(ownDir, 'work'));
+    assert.equal(files.filter(file => file === path.join(ownDir, 'opencode.json')).length, 1, ownDir);
+  }
+});
+
 // OpenCode 2.3.0's order, listed by `opencode-cli debug config` (docs/OPENCODE-FACTS.md section 11, "Config order"): the
 // config dir's files (OPENCODE_CONFIG_DIR takes the dir's place), OPENCODE_CONFIG, the project's, its .opencode/ ones,
 // then the system config. The last file that sets a shell wins.
@@ -390,7 +411,14 @@ test('config files follow OpenCode\'s order:OPENCODE_CONFIG_DIR replaces the con
   const project = path.join(testDir, 'order-project');
   fs.mkdirSync(customDir, { recursive: true });
   fs.mkdirSync(project, { recursive: true });
-  const names = files => files.map(file => path.relative(testDir, file).replaceAll('\\', '/'));
+  // the folders above the project are read too; what this PC holds there is not the test's
+  const isAbove = file => {
+    const parent = path.dirname(file);
+    const folder = path.basename(parent) === '.opencode' ? path.dirname(parent) : parent;
+    const below = path.relative(folder, project);
+    return path.basename(file).startsWith('opencode.') && below !== '' && !below.startsWith('..') && !path.isAbsolute(below);
+  };
+  const names = files => files.filter(file => !isAbove(file)).map(file => path.relative(testDir, file).replaceAll('\\', '/'));
   try {
     assert.deepEqual(names(core.configFiles(configDir, project)), [
       'config/opencode.json', 'config/opencode.jsonc', 'order-project/opencode.json', 'order-project/opencode.jsonc',

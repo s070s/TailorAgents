@@ -97,9 +97,9 @@ const READ_TOOLS = new Map([['read', 'Read'], ['glob', 'Glob'], ['grep', 'Grep']
 const UNGUARDED_TOOLS = new Set(['question', 'skill', 'subagent', 'webfetch', 'websearch',
   'experimental_image_generate', 'todowrite', 'todoread', 'invalid']);
 // Tools that run code no guard reads: execute (Code Mode) runs a script whose own tool calls are not recorded to fire
-// execute.before (docs/OPENCODE-FACTS.md section 11, "Code Mode"), so it is refused. A reading of the 2.3 binary
-// (audit A4, 2026-11) points to nested calls firing execute.before, but no live Code Mode run has shown it, so the
-// refusal stays until a probe does.
+// execute.before (docs/OPENCODE-FACTS.md section 11, "Code Mode"), so it is refused. The 2.3.0 source runs
+// execute.before for nested calls too (read by audit 4), but no live Code Mode run has shown it, so the refusal stays
+// until a probe does.
 const CODE_TOOLS = new Set(['execute']);
 export const CODE_TOOL_REFUSAL = 'hook guard: this tool runs code that no guard can check, so it was not run. Use: the shell '
   + 'tool for commands and the edit, write or patch tools for edits. An MCP server this PC added itself offers its tools '
@@ -502,18 +502,11 @@ function stringEnd(source, start) {
   return source.length;
 }
 
-// The project's folders from its git root (the nearest folder above that holds .git) down to `directory`; only
-// `directory` itself outside a git repo.
+// The folders from the drive root down to `directory`: OpenCode searches them all for project config, past a git root.
 function projectFolders(directory) {
-  const folders = [];
-  let folder = path.resolve(directory);
-  while (true) {
-    folders.unshift(folder);
-    if (fs.existsSync(path.join(folder, '.git'))) return folders;
-    const parent = path.dirname(folder);
-    if (parent === folder) return [path.resolve(directory)];
-    folder = parent;
-  }
+  const folders = [path.resolve(directory)];
+  while (path.dirname(folders[0]) !== folders[0]) folders.unshift(path.dirname(folders[0]));
+  return folders;
 }
 
 // The system config folder (see SYSTEM_CONFIG_FOLDER_NAME).
@@ -524,15 +517,18 @@ function systemConfigFolder(platform = process.platform) {
 }
 
 // The config files OpenCode reads, in its order (docs/OPENCODE-FACTS.md section 11, "Config order"; the last one wins):
-// the config dir's (OPENCODE_CONFIG_DIR replaces it), OPENCODE_CONFIG, the project's from its root down to the project
-// folder, then their .opencode/ files, then the system config.
+// the config dir's (OPENCODE_CONFIG_DIR replaces it), OPENCODE_CONFIG, the project's from the drive root down to the
+// project folder, then their .opencode/ files, then the system config. The config dirs and the system dir keep their own
+// place in the order: the search upwards leaves them out.
 export function configFiles(configDir, directory) {
   const inFolder = folder => CONFIG_FILE_NAMES.map(name => path.join(folder, name));
   const files = [...inFolder(process.env[CUSTOM_CONFIG_DIR_ENV] || configDir)];
   if (process.env[CUSTOM_CONFIG_ENV]) files.push(process.env[CUSTOM_CONFIG_ENV]);
   if (directory) {
+    const ownDirs = [configDir, process.env[CUSTOM_CONFIG_DIR_ENV], systemConfigFolder()].filter(Boolean).map(folder => path.resolve(folder).toLowerCase());
     const folders = projectFolders(directory);
-    files.push(...folders.flatMap(inFolder), ...folders.flatMap(folder => inFolder(path.join(folder, PROJECT_CONFIG_FOLDER))));
+    const searched = [...folders, ...folders.map(folder => path.join(folder, PROJECT_CONFIG_FOLDER))];
+    files.push(...searched.filter(folder => !ownDirs.includes(folder.toLowerCase())).flatMap(inFolder));
   }
   files.push(...inFolder(systemConfigFolder()));
   return files;
