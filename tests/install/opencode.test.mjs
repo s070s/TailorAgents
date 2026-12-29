@@ -872,3 +872,54 @@ test('opencode merge: a 1.x start time-out, of a server and of "mcp", is kept as
   assert.deepEqual(merged.servers.far.timeout, all(60000));
   assert.deepEqual(merged.servers.set.timeout, object);
 });
+
+// A setting the repo dropped stayed on every PC and went back into the repo with that PC's next sync.
+test('install opencode takes out what an earlier install wrote and the repo has dropped, and keeps the PC\'s own and changed values', { skip: noPwsh }, () => {
+  const server = { type: 'local', command: ['x'], disabled: true };
+  const before = writeTree(path.join(scratchRoot, 'dropped-before'), {
+    'opencode.json': JSON.stringify({ dropped: 1, changed: 1, mine: 1, instructions: ['repo.md', 'gone.md'], mcp: { servers: { gone: server, kept: { ...server, timeout: { catalog: 1 } } } } }),
+    'env.json': JSON.stringify({ DROPPED: 'a', STAYS: 'b' }),
+  });
+  const after = writeTree(path.join(scratchRoot, 'dropped-after'), {
+    'opencode.json': JSON.stringify({ instructions: ['repo.md'], mcp: { servers: { kept: server } } }),
+    'env.json': JSON.stringify({ STAYS: 'b' }),
+  });
+  const layout = newHome(scratchRoot, 'dropped-values');
+  const configPath = path.join(layout.opencode, 'opencode.json');
+  writeJson(configPath, { mine: 1 });
+  const first = installOpenCode(layout, ['-TreeDir', before]);
+  assert.equal(first.status, 0, first.output);
+  writeJson(configPath, { ...readJson(configPath), changed: 2 });
+  const second = installOpenCode(layout, ['-TreeDir', after]);
+  assert.equal(second.status, 0, second.output);
+  const config = readJson(configPath);
+  assert.deepEqual([config.dropped, config.changed, config.mine], [undefined, 2, 1]);
+  assert.deepEqual(config.instructions, ['repo.md']);
+  assert.deepEqual(config.mcp.servers, { kept: server });
+  assert.deepEqual(readJson(path.join(layout.opencode, 'env.json')), { STAYS: 'b' });
+});
+
+test('opencode merge: a one-word command an earlier install left as a string is a list of one again', { skip: noPwsh }, () => {
+  const server = command => ({ type: 'local', command });
+  const merged = runStepFunctions([
+    '$ClientTree = "no-tree"',
+    '[ordered]@{',
+    `  repaired = (Merge-McpServer 'a' ${psValue(server('x'))} ${psValue(server('x'))})['command']`,
+    `  list = (Merge-McpServer 'a' ${psValue(server(['x']))} ${psValue(server(['x']))})['command']`,
+    `  empty = (Merge-McpServer 'a' ${psValue(server(null))} ${psValue(server(null))})['command']`,
+    '} | ConvertTo-Json -Depth 4 -Compress',
+  ]);
+  assert.deepEqual(merged, { repaired: ['x'], list: ['x'], empty: [] });
+});
+
+// OpenCode tells server names apart by letter case, and so does the merge of every other object.
+test('opencode merge: servers whose names differ only in letter case both stay', { skip: noPwsh }, () => {
+  const local = command => ({ type: 'local', command: [command] });
+  const existing = { mcp: { servers: { Web: local('a'), web: local('b') }, Old: local('c'), old: local('d') } };
+  const merged = runStepFunctions([
+    '$Inventory = [ordered]@{}',
+    `$merged = Merge-OpenCodeConfig -Existing ${psValue(existing)} -Incoming ([ordered]@{ mcp = [ordered]@{ servers = [ordered]@{} } }) -InstalledRules $null`,
+    'ConvertTo-Json -InputObject $merged["mcp"]["servers"] -Depth 5 -Compress',
+  ]);
+  assert.deepEqual(Object.keys(merged).sort(), ['Old', 'Web', 'old', 'web']);
+});

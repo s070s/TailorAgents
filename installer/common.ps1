@@ -1429,15 +1429,18 @@ function Clear-DroppedEntry($Live, $Written, $Incoming, $Own, [string]$Path, [Sy
     if ($Live -isnot [System.Collections.IDictionary]) { return }
     foreach ($key in @($Written.Keys | Where-Object { $Live.Contains($_) })) {
         $childPath = if ($Path) { "$Path.$key" } else { "$key" }
-        if (@($Rules['keptPaths'] | Where-Object { $_ -and ($_ -eq $childPath -or $_.StartsWith("$childPath.")) }).Count -gt 0) { continue }
+        if ($childPath -in $Rules['keptPaths']) { continue }
         $inRepo = $Incoming -is [System.Collections.IDictionary] -and $Incoming.Contains($key)
         $isOwn = $Own -is [System.Collections.IDictionary] -and $Own.Contains($key)
+        $isObject = $Live[$key] -is [System.Collections.IDictionary] -and $Written[$key] -is [System.Collections.IDictionary]
+        $goesByEntry = $isObject -and ($inRepo -or $childPath -in $Rules['mapPaths'])
+        # a value that holds a kept one stays whole, unless its entries are looked at one by one
+        if (-not $goesByEntry -and @($Rules['keptPaths'] | Where-Object { $_ -and $_.StartsWith("$childPath.") }).Count -gt 0) { continue }
         if ($childPath -in $Rules['listPaths']) {
             Clear-DroppedItem $Live $Written $key @(if ($inRepo) { $Incoming[$key] }) @(if ($isOwn) { $Own[$key] }) $childPath $Rules
             continue
         }
-        $isObject = $Live[$key] -is [System.Collections.IDictionary] -and $Written[$key] -is [System.Collections.IDictionary]
-        if ($isObject -and ($inRepo -or $childPath -in $Rules['mapPaths'])) {
+        if ($goesByEntry) {
             Clear-DroppedEntry $Live[$key] $Written[$key] $(if ($inRepo) { $Incoming[$key] }) $(if ($isOwn) { $Own[$key] }) $childPath $Rules
             if (-not $inRepo -and $Live[$key].Count -eq 0) { $Live.Remove($key) }
             continue
@@ -1578,7 +1581,8 @@ function ConvertFrom-V1McpServer($Server) {
 # OpenCode 2 keeps servers under mcp.servers; OpenCode 1 kept them directly under mcp. Both count: on a name in both
 # places mcp.servers wins, as in OpenCode, and an entry that only holds "enabled" is no server.
 function Get-McpServerMap($Mcp) {
-    $servers = [ordered]@{}
+    # OpenCode tells server names apart by letter case, which [ordered]@{} does not
+    $servers = [System.Management.Automation.OrderedHashtable]::new()
     if ($Mcp -isnot [System.Collections.IDictionary]) { return $servers }
     if ($Mcp['servers'] -is [System.Collections.IDictionary]) {
         foreach ($name in @($Mcp['servers'].Keys)) { $servers[$name] = $Mcp['servers'][$name] }

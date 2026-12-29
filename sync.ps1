@@ -144,7 +144,8 @@ function ConvertTo-PortableNode($Node) {
         return [regex]::Replace([regex]::Replace($text, $DoubledHomePattern, $HomeDoubledToken), $BashHomePattern, $HomeBashToken)
     }
     if ($Node -is [System.Collections.IDictionary]) {
-        $copy = [ordered]@{}
+        # keys that differ only in letter case stay apart, as in the parsed JSON ([ordered]@{} keeps one of them)
+        $copy = [System.Management.Automation.OrderedHashtable]::new()
         foreach ($key in @($Node.Keys)) { $copy[(ConvertTo-PortableNode $key)] = ConvertTo-PortableNode $Node[$key] }
         return $copy
     }
@@ -255,7 +256,7 @@ $SecretListFlagByPath = @{}
 # The flag-name map (path -> flag, sorted by path) of the given secret paths; the entries of other paths are not kept.
 function Get-SecretListFlagMap([string[]]$SecretPaths) {
     $map = [ordered]@{}
-    foreach ($path in @($SecretPaths | Sort-Object -Unique)) {
+    foreach ($path in @($SecretPaths | Sort-Object -Unique -CaseSensitive)) {
         if ($SecretListFlagByPath.ContainsKey($path)) { $map[$path] = $SecretListFlagByPath[$path] }
     }
     return $map
@@ -316,7 +317,7 @@ function Add-KeptSecretPath($Export, $AllExports) {
             if ($flag) { $flags[$path] = $flag }
             $added = $true
         }
-        $meta[$metaKey] = [object[]]@($paths | Sort-Object -Unique)
+        $meta[$metaKey] = [object[]]@($paths | Sort-Object -Unique -CaseSensitive)
     }
     if (-not $added) { return }
     $ordered = [ordered]@{}
@@ -462,7 +463,7 @@ function Get-RepoOrderedNode($Node, $RepoNode) {
     if ($Node -isnot [System.Collections.IDictionary] -or $RepoNode -isnot [System.Collections.IDictionary]) { return , $Node }
     $nodeKeys = @($Node.Keys)
     $repoKeys = @($RepoNode.Keys)
-    $ordered = [ordered]@{}
+    $ordered = [System.Management.Automation.OrderedHashtable]::new()
     foreach ($key in @($repoKeys | Where-Object { $_ -cin $nodeKeys }) + @($nodeKeys | Where-Object { $_ -cnotin $repoKeys })) {
         $ordered[$key] = Get-RepoOrderedNode $Node[$key] $RepoNode[$key]
     }

@@ -42,7 +42,7 @@ function Get-InventoryMcpId {
 # the repo's order is kept, servers the repo lacks come last.
 function Merge-RepoMcp($Live, $Repo) {
     $inventoryIds = Get-InventoryMcpId
-    $merged = [ordered]@{}
+    $merged = [System.Management.Automation.OrderedHashtable]::new()
     foreach ($name in @($Repo.Keys)) {
         if ($Live.Contains($name)) { $merged[$name] = $Live[$name] }
         elseif ($name -in $inventoryIds) { $merged[$name] = $Repo[$name] }
@@ -126,7 +126,7 @@ function Get-PortableConfig {
     $repoDocument = if ($repoLayout) { $repoLayout.document } else { $null }
     Merge-RepoConfig -Portable $portable -Repo $repoDocument
     Restore-ShellAskSlot -Portable $portable -Repo $repoDocument
-    return [ordered]@{ text = Format-LayoutJson -Document $portable -Template $repoLayout; secretPaths = @($secretPaths | Sort-Object -Unique); listFlags = Get-SecretListFlagMap $secretPaths }
+    return [ordered]@{ text = Format-LayoutJson -Document $portable -Template $repoLayout; secretPaths = @($secretPaths | Sort-Object -Unique -CaseSensitive); listFlags = Get-SecretListFlagMap $secretPaths }
 }
 
 # The rules a slot stands for, as tools/generators.mjs builds them (node runs it; install.ps1 renders with node too).

@@ -34,29 +34,39 @@ printf '' | grep -qE -- "${VERDICT_ERROR_RE:-}"
 tmp=${TMPDIR:-/tmp/{{agents:temp-name}}}
 . "$(dirname "${BASH_SOURCE[0]}")/lock.sh"
 logd=$tmp/par_run_logs/$(basename "$wt"); mkdir -p "$logd" "$tmp/par_run_locks"
-# child_pids and kill_tree are copies of those in repeat_run.sh (skill flake-triage), since each skill is installed on its
+# tree_pids and kill_tree are copies of those in repeat_run.sh (skill flake-triage), since each skill is installed on its
 # own: change all three.
-# The direct children of a process. Git Bash has no pgrep; its ps lists PID and PPID first, after a status letter on
-# some lines (S for a stopped process), native programs (node) started from its shells included.
-child_pids() {
-  if command -v pgrep > /dev/null; then pgrep -P "$1"; return; fi
-  ps | awk -v parent="$1" 'NR > 1 { offset = ($1 ~ /^[0-9]+$/) ? 0 : 1; if ($(2 + offset) == parent) print $(1 + offset) }'
+# The processes of a tree, one line each: PID and, in Git Bash, Windows PID. Git Bash's ps lists PID, PPID, PGID and WINPID
+# first, after a status letter on some lines (S for a stopped process), native programs (node) started from its shells
+# included.
+tree_pids() {
+  if [ -r "/proc/$$/winpid" ]; then ps; else ps -eo pid=,ppid=; fi | awk -v root="$1" '
+    { offset = ($1 ~ /^[0-9]+$/) ? 0 : 1; pid = $(1 + offset) }
+    pid ~ /^[0-9]+$/ { parent[pid] = $(2 + offset); windows_pid[pid] = $(4 + offset) }
+    END { for (pid in parent) {
+      above = pid
+      for (step = 0; step < 64 && above != root && (above in parent); step++) above = parent[above]
+      if (above == root) print pid, windows_pid[pid]
+    } }'
 }
 
-# Stops a process and everything it started, children first. On Windows (Git Bash/MSYS) a plain kill misses native
-# programs such as node or npx, so each process's Windows tree goes too (taskkill /T). That tree alone is not enough:
-# Windows does not see a native grandchild under timeout and bash -c as part of it, so the walk follows the shell's own
-# parent links. The process is frozen during the walk, so a shell cannot start its next command meanwhile.
+# Stops a process and everything it started. On Windows (Git Bash/MSYS) a plain kill misses native programs such as node
+# or npx, so each process's Windows tree goes too (taskkill /T). That tree alone is not enough: Windows does not see a
+# native grandchild under timeout and bash -c as part of it, so the list follows the shell's own parent links. All are
+# frozen first, so a shell cannot start its next command meanwhile, and listed again for what started just before that.
+# The number of programs this starts does not grow with the tree: each start is slow on a loaded Windows PC. A signal
+# handler ignores further signals before it calls this: one to the whole process group would end the listing.
 kill_tree() {
-  local pid=$1 child winpid
-  kill -STOP "$pid" 2> /dev/null
-  for child in $(child_pids "$pid" 2> /dev/null); do kill_tree "$child"; done
-  if [ -r "/proc/$pid/winpid" ]; then
-    winpid=$(cat "/proc/$pid/winpid")
-    MSYS_NO_PATHCONV=1 taskkill /T /F /PID "$winpid" > /dev/null 2>&1
-  fi
-  kill "$pid" 2> /dev/null
-  kill -CONT "$pid" 2> /dev/null
+  local pid windows_pid pids=() windows_arguments=()
+  kill -STOP $(tree_pids "$1" | cut -d' ' -f1) 2> /dev/null
+  while read -r pid windows_pid; do
+    pids+=("$pid")
+    [ -n "$windows_pid" ] && windows_arguments+=(/PID "$windows_pid")
+  done < <(tree_pids "$1")
+  [ "${#windows_arguments[@]}" -gt 0 ] && MSYS_NO_PATHCONV=1 taskkill /T /F "${windows_arguments[@]}" > /dev/null 2>&1
+  [ "${#pids[@]}" -gt 0 ] || return 0
+  kill "${pids[@]}" 2> /dev/null
+  kill -CONT "${pids[@]}" 2> /dev/null
 }
 
 # Runs a command and passes its exit code on; told to stop (by timeout, at the limit) it ends everything the command
@@ -102,7 +112,7 @@ run_one() {
   fi
   echo "$key rc=$rc err=$err t=$(( $(date +%s) - t0 )) log=$logd/$name.log" >> "$out"
 }
-export -f run_one child_pids kill_tree run_stoppable acquire_lock release_lock lock_owner_epoch lock_is_stale steal_stale_lock
+export -f run_one tree_pids kill_tree run_stoppable acquire_lock release_lock lock_owner_epoch lock_is_stale steal_stale_lock
 export announce_every
 tr '\n' '\0' < "$jobs" | xargs -0 -P "$P" -I{KEY} bash -c 'run_one "$@"' _ {KEY} "$wt" "$out" "$logd" "$tmpl" "$tmp"
 # xargs hands out no further key once a run was killed, so count the lines per key (a key can be given twice).

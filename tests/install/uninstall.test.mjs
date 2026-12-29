@@ -640,6 +640,24 @@ test('only the set-up\'s own unindented profile lines go; the owner\'s form of a
   assert.match(result.output, /\.bashrc.*eval "\$\(mise activate bash\)"/);
 });
 
+test('a profile saved as Unicode keeps its encoding when the set-up\'s line goes, and one in an unknown encoding is left alone and named', { skip: noPwsh }, () => {
+  const layout = newLayout('profile-encoding');
+  const setupLine = 'if command -v mise >/dev/null; then eval "$(mise activate bash)"; fi\n';
+  const unicodeProfile = path.join(layout.home, 'unicode-profile');
+  const latinProfile = path.join(layout.home, 'latin-profile');
+  fs.writeFileSync(unicodeProfile, `\uFEFF# é\n${setupLine}`, 'utf16le');
+  const latinBytes = Buffer.from(`# é\n${setupLine}`, 'latin1');
+  fs.writeFileSync(latinProfile, latinBytes);
+  const result = runRemoveFunctions(layout, [
+    '$ManualSteps = [System.Collections.Generic.List[string]]::new()',
+    ...[unicodeProfile, latinProfile].map(profile => `Clear-ProfileLine ${quotePwsh(profile)} 'mise activate bash'`), '$ManualSteps',
+  ]);
+  assert.equal(result.status, 0, result.output);
+  assert.equal(fs.readFileSync(unicodeProfile, 'utf16le'), '\uFEFF# é\n');
+  assert.deepEqual(fs.readFileSync(latinProfile), latinBytes);
+  assert.match(result.output, /latin-profile.*is not saved as UTF-8/);
+});
+
 test('a broken record stops the set-up before its config, and a broken clients.json is an issue, not a stop', { skip: noPwsh }, () => {
   const layout = newLayout('broken-records');
   install(layout, 'claude,codex');
@@ -813,13 +831,15 @@ test('toolkit: a removed tool\'s profile line goes (dry run), and a real removal
   assert.equal(readText(bashrc), 'export A=1\neval "$(direnv hook bash)"\n', 'a tool that stayed keeps its profile line');
 });
 
-// Runs statements after dot-sourcing installer/common.ps1 and installer/remove.ps1, as uninstall.ps1 does.
+// Runs statements after dot-sourcing installer/common.ps1, installer/remove.ps1 and the toolkit's shared.ps1, as
+// uninstall.ps1 does.
 function runRemoveFunctions(layout, statements) {
   const script = [
     "$ErrorActionPreference = 'Stop'", 'Set-StrictMode -Version 3.0',
     `$RepoDir = ${quotePwsh(REPO_DIR)}`, '$DryRun = $false', "$Timestamp = 'test'",
     '$Issues = [System.Collections.Generic.List[string]]::new()',
-    `. (Join-Path $RepoDir 'installer\\common.ps1')`, `. (Join-Path $RepoDir 'installer\\remove.ps1')`, ...statements,
+    `. (Join-Path $RepoDir 'installer\\common.ps1')`, `. (Join-Path $RepoDir 'installer\\remove.ps1')`,
+    `. (Join-Path $RepoDir 'core\\skills\\fresh-pc-setup\\scripts\\shared.ps1')`, ...statements,
   ].join('\n');
   return runPwsh(['-Command', script], scratchEnv(layout, { AGENTS_UNINSTALL_TRASH_DIR: layout.trash }));
 }

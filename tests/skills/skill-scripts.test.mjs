@@ -1270,7 +1270,8 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.deepEqual(fs.readdirSync(logsFolder).filter((name) => name.endsWith('.clean')), []);
   });
 
-  // R4-SWRACE-02: a nested timeout has a process group of its own, which the outer timeout's signal does not reach.
+  // R4-SWRACE-02: a nested timeout has a process group of its own, which the outer timeout's signal does not reach
+  // (the closing `true` keeps the shell between the two, which would otherwise become the nested timeout itself).
   test('verdict.sh and par_run.sh end every program of a run at its time limit', (t) => {
     if (!bashPath) return t.skip('bash is not available');
     const folder = makeFolder('time-limit').replaceAll('\\', '/');
@@ -1279,8 +1280,8 @@ describeEachClient(ALL_CLIENTS, target => {
     const commands = { direct: `node "${folder}/sleeper.cjs"`, nested: `timeout 50 bash -c 'node "${folder}/sleeper.cjs" "$0"; true'` };
     for (const [form, command] of Object.entries(commands)) {
       const runs = {
-        verdict: (pidFile) => run(bashPath, [VERDICT, '-t', '4', '--', 'bash', '-c', `${command} "${pidFile}"`], { env }),
-        par_run: (pidFile) => run(bashPath, [PAR_RUN, folder, '1', `${folder}/out.txt`, `${command} {}`, pidFile], { env }),
+        verdict: (pidFile) => run(bashPath, [VERDICT, '-t', '4', '--', 'bash', '-c', `${command} "${pidFile}"; true`], { env }),
+        par_run: (pidFile) => run(bashPath, [PAR_RUN, folder, '1', `${folder}/out.txt`, `${command} {}; true`, pidFile], { env }),
       };
       for (const [script, start] of Object.entries(runs)) {
         const pidFile = `${folder}/${script}-${form}.pid`;
