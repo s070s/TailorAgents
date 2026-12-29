@@ -77,8 +77,11 @@ const SHELL_COMMAND_OPTION = /^(?:-\w*c|-command|\/{1,2}c)$/i;
 // the ones whose command line keeps a backslash as a path separator, as pwsh -c does
 const WINDOWS_COMMAND_OPTION = /^(?:-command|\/{1,2}c)$/i;
 const POWERSHELL_PROGRAM = /(?:^|[\\/])(?:pwsh|powershell)(?:\.exe)?$/i;
-// this client's skills folder, for one client not in its config dir
-const SKILLS_DIR = '{{agents:skills-dir}}';
+// grep and rg read -c as "count the matches": the word after it is their pattern
+const MATCH_COUNTING_PROGRAM = /(?:^|[\\/])(?:[efr]?grep|rg)(?:\.exe)?$/;
+// this client's skills folder, for one client not in its config dir; in double quotes, since a config dir moved by the
+// client's variable can hold an apostrophe and no Windows path holds a double quote
+const SKILLS_DIR = "{{agents:skills-dir}}";
 // spawnSync stops a child whose output passes 1 MB: the file list of a big repo needs more
 const GIT_LIST_MAX_BYTES = 512 * 1024 * 1024;
 const NO_SLOT_EXIT_CODE = 75;
@@ -1124,7 +1127,8 @@ function otherFolderInTokens(tokens, command, usePwsh, toplevel, startFolder) {
       continue;
     }
     if (RETURN_FOLDER_COMMANDS.has(commandName)) folder = pushedFolders.pop() ?? folder;
-    if ((SHELL_COMMAND_OPTION.test(text) || commandName === 'eval') && /\s/.test(nextWord ?? '')) {
+    const takesCommandLine = commandName === 'eval' || (SHELL_COMMAND_OPTION.test(text) && !MATCH_COUNTING_PROGRAM.test(program));
+    if (takesCommandLine && /\s/.test(nextWord ?? '')) {
       const keepsBackslash = WINDOWS_COMMAND_OPTION.test(text) || POWERSHELL_PROGRAM.test(program);
       const reason = otherFolderReason(nextWord, keepsBackslash, toplevel, folder);
       if (reason) return reason;

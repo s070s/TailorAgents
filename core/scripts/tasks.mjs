@@ -550,7 +550,7 @@ function configShapeProblems(config) {
   }
   asList(config.validation_commands).forEach((item, index) => {
     if (!isFilledText(item?.command) || !isFilledText(item?.purpose)) {
-      problems.push(`config.json: validation_commands[${index}] must be {"command": "...", "purpose": "..."}, both non-empty texts`);
+      problems.push(`config.json: validation_commands[${index}] must be {"command": "...", "purpose": "..."}, both non-empty texts: fill them in in .agents/project/config.json`);
     }
   });
   return problems;
@@ -1038,7 +1038,7 @@ function requireNoLostWork(storedEntries, newEntries) {
     const stored = storedByFile.get(`${data.task_id}.json`.toLowerCase());
     return stored && losesWork(stored.data, data, storedEntries) ? [stored.data.task_id] : [];
   });
-  if (ids.length > 0) fail(`${ids.join(", ")} hold(s) work that would be lost (status, results, attempts, notes, owner details, completion or subtasks): use edit to change a task; nothing was written`);
+  if (ids.length > 0) fail(`${ids.join(", ")} hold(s) work that would be lost (status, results, attempts, notes, owner details, completion or subtasks): use edit to change a task, or leave its row out of the import; nothing was written`);
 }
 
 // Validates and converts every row, and checks every target, before writing anything: a bad row never leaves half an import.

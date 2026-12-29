@@ -467,6 +467,34 @@ describeEachClient(ALL_CLIENTS, target => {
     }
   }
 
+  // Git Bash and other shells can leave a script with a parent that has ended before the script runs: its silence then
+  // says nothing about who waits for the result.
+  fullTest('a caller that does not answer at the start is not watched: the landing runs to its end and says so', async () => {
+    const fixture = makeFixture();
+    const preload = path.join(fixture.root, 'wait-for-orphan.cjs');
+    fs.writeFileSync(preload, [
+      'const caller = process.ppid;',
+      'const cell = new Int32Array(new SharedArrayBuffer(4));',
+      'const isAlive = () => { try { process.kill(caller, 0); return true; } catch { return false; } };',
+      'while (isAlive()) Atomics.wait(cell, 0, 0, 100);',
+    ].join('\n'));
+    const outFile = path.join(fixture.root, 'land-out.txt');
+    const launcher = path.join(fixture.root, 'launcher.mjs');
+    const args = ['--require', preload, SCRIPT, '--repo', fixture.main, '--branch', BRANCH, '--gate', gatePass];
+    fs.writeFileSync(launcher, [
+      'import { spawn } from "node:child_process";',
+      'import fs from "node:fs";',
+      `const out = fs.openSync(${JSON.stringify(outFile)}, "w");`,
+      `spawn(process.execPath, ${JSON.stringify(args)}, { detached: true, stdio: ["ignore", out, out] }).unref();`,
+    ].join('\n'));
+    spawnSync(process.execPath, [launcher], { stdio: 'ignore', timeout: RUN_TIMEOUT_MS });
+    const output = () => (fs.existsSync(outFile) ? fs.readFileSync(outFile, 'utf8') : '');
+    await waitFor(() => /^\{.*\}\r?\n/m.test(output()), () => `the JSON line, got: ${output()}`);
+    const json = JSON.parse(/^\{.*\}/m.exec(output())[0]);
+    assert.equal(json.ok, true, output());
+    if (process.platform === 'win32') assert.match(output(), /does not answer, so its end is not watched/);
+  });
+
   // A script that ends the launcher and returns once it is gone, for a gate or a hook that must end the caller itself.
   function callerKiller(fixture) {
     const killer = path.join(fixture.root, 'end-caller.mjs');

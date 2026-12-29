@@ -16,6 +16,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isMainModule } from './main-module.mjs';
 
 const BYTES_PER_GB = 1024 ** 3;
 // The most RAM one test file needs. Measured on a 6-core desktop: the peak sum of working sets of the process tree
@@ -217,14 +218,5 @@ async function main(args) {
   return runFiles(nodeArgs, files, runTimeoutMs);
 }
 
-// Importing the file (for pickConcurrency, in tests) must not run the suite; a junction or symlink to the repo still runs it.
-function isMainModule() {
-  if (!process.argv[1]) return false;
-  try {
-    return fs.realpathSync(fileURLToPath(import.meta.url)).toLowerCase() === fs.realpathSync(process.argv[1]).toLowerCase();
-  } catch {
-    return false;
-  }
-}
-
-if (isMainModule()) process.exitCode = await main(process.argv.slice(2));
+// Importing the file (for pickConcurrency, in tests) must not run the suite.
+if (isMainModule(import.meta.url)) process.exitCode = await main(process.argv.slice(2));

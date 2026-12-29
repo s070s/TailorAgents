@@ -1378,6 +1378,16 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.match(missing.stderr, /none\.sh/);
   });
 
+  // bash 4 has no EPOCHREALTIME; BASH_ENV takes it away from the bash that runs the script
+  test('repeat_run.sh says that it needs bash 5 where the shell has no EPOCHREALTIME', (t) => {
+    if (!bashPath) return t.skip('bash is not available');
+    const older = path.join(makeFolder('old-bash'), 'older.sh').replaceAll('\\', '/');
+    fs.writeFileSync(older, 'unset EPOCHREALTIME\n');
+    const result = repeatRun(['1', '--', 'true'], { BASH_ENV: older });
+    assert.equal(result.status, 2, result.stdout + result.stderr);
+    assert.match(result.stderr, /needs bash 5/);
+  });
+
   // node --test counts the file as one passed test when the name pattern matches nothing: only -p sees that.
   test('repeat_run.sh -p with the test name fails a node --test run whose name pattern matches nothing', (t) => {
     if (!bashPath) return t.skip('bash is not available');

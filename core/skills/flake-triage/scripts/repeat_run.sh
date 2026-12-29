@@ -12,6 +12,7 @@
 # the tree kill stops it and not its timeout: on Windows a timeout can miss a native grandchild such as node. A loop
 # also ends itself once the script is gone: job control keeps it out of the process group a hard stop ends.
 # Prints one line per run and a tally "PASS x/N"; exits 0 only when all N passed, 1 when not, 2 on a usage error.
+# Needs bash 5 or newer (EPOCHREALTIME).
 set -uo pipefail
 usage() { echo "usage: repeat_run.sh N [-L K] [-P K] [-z] [-p re] -- cmd..." >&2; exit 2; }
 n=${1:-}; shift; noise=0; loops=0; judge=()
@@ -29,6 +30,7 @@ done
 case $n in ''|0*|*[!0-9]*) usage ;; esac
 case $noise in ''|*[!0-9]*) usage ;; esac
 case $loops in ''|*[!0-9]*) usage ;; esac
+[ -n "${EPOCHREALTIME:-}" ] || { echo "repeat_run.sh: needs bash 5 or newer (EPOCHREALTIME); this is bash ${BASH_VERSION:-unknown}" >&2; exit 2; }
 verdict=${VERDICT_SH:-$(dirname "${BASH_SOURCE[0]//\\//}")/../../gate-and-ci-verdict/scripts/verdict.sh}
 [ -f "$verdict" ] || { echo "repeat_run.sh: $verdict not found" >&2; exit 2; }
 t=${VERDICT_TIMEOUT:-300}; err=${VERDICT_ERROR_RE:-}

@@ -47,6 +47,10 @@ const OWNER_START_LOOKUP_TIMEOUT_MS = 15000;
 const TIMED_OUT_STATUS = 124;
 const CALLER_GONE_STATUS = 129; // as heavy.mjs ends when its caller is gone
 const CALLER_PID = process.ppid;
+// noted at the start: Git Bash and other shells can leave a script with a parent that has ended already, and a caller
+// that does not answer even now cannot be told from one that ends later
+const CALLER_ANSWERS_AT_START = isAnswering(CALLER_PID);
+const CALLER_UNWATCHED_NOTE = 'note: the program that started this run does not answer, so its end is not watched';
 const CALLER_POLL_MS = 1000;
 const CALLER_GONE_TEXT = 'the program that started this landing has ended (a stopped task or a closed shell)';
 const KILL_GRACE_MS = 5000;
@@ -336,11 +340,16 @@ function findBash() {
 // and this script lives on. Windows keeps the ended parent's pid; elsewhere the orphan gets a new parent.
 function callerGone() {
   if (process.ppid !== CALLER_PID) return true;
+  return CALLER_ANSWERS_AT_START && !isAnswering(CALLER_PID);
+}
+
+// Signal 0 only looks; EPERM means the process lives.
+function isAnswering(pid) {
   try {
-    process.kill(CALLER_PID, 0);
-    return false;
+    process.kill(pid, 0);
+    return true;
   } catch (error) {
-    return error.code === 'ESRCH';
+    return error.code !== 'ESRCH';
   }
 }
 
@@ -840,6 +849,7 @@ async function land(options) {
 
 async function main() {
   let exitCode = FAILED_EXIT_CODE;
+  if (!CALLER_ANSWERS_AT_START) console.error(CALLER_UNWATCHED_NOTE);
   try {
     await land(parseArgs(process.argv.slice(2)));
     exitCode = 0;

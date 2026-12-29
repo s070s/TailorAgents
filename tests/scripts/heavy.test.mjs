@@ -100,6 +100,16 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.equal(JSON.parse(durations.at(-1)).exitCode, 3);
   });
 
+  // a config dir moved by the client's variable is written into the script as a path
+  fullTest('heavy: a config folder with an apostrophe in its name still gives a script that node reads', () => {
+    const moved = fs.readFileSync(HEAVY, 'utf8').replace(/\$HOME\/[\w./-]+\/skills/g, "C:/Users/O'Brien/skills");
+    assert.ok(moved.includes("O'Brien"), 'the script names its skills folder');
+    const copy = path.join(testDir, 'moved-heavy.mjs');
+    fs.writeFileSync(copy, moved);
+    const checked = spawnSync(process.execPath, ['--check', copy], { encoding: 'utf8', timeout: RUN_TIMEOUT_MS });
+    assert.equal(checked.status, 0, checked.stderr);
+  });
+
   fullTest('heavy: runs PowerShell with --pwsh', () => {
     writeProfile({ heavySlots: 1, freeRamFloorGb: 0 });
     const result = runHeavy(['--pwsh', '--', 'Write-Output ok-from-pwsh']);
@@ -1133,6 +1143,8 @@ describeEachClient(ALL_CLIENTS, target => {
       `cd "$PWD/sub" && ${counting}`,
       `cd '${checkout.split(path.sep).join('/')}' && ${counting}`,
       `git -C sub status; grep -C 3 one a.txt; ${counting}`,
+      // grep's -c counts: its pattern is no command line, whose apostrophe would end nowhere
+      `grep -c "don't x" a.txt || true; ${counting}`,
       `bash '${verdict}' cat a.txt; ${counting}`,
       `echo 'cd ../cache-own-config' https://example.com/x; ${counting}`,
       `out=$(cd sub && cat b.txt) && cat a.txt; ${counting}`,
