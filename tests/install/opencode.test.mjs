@@ -7,6 +7,7 @@ import { spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { openCodeShellAsks } from '../../tools/generators.mjs';
 import { INSTALL, PWSH_ARGS, REPO_DIR, SCRIPT_TIMEOUT_MS, installedHashes, newHome, newScratchRoot, noPwsh, readJson, removeScratchRoot, runInstall, runPwsh, scratchEnv, writeJson, writeTree } from './helpers.mjs';
 
 const RETIRED_REPO_FILE = 'skills/retired-example/SKILL.md';
@@ -97,6 +98,7 @@ test('install opencode moves an OpenCode 1 config to 2.x and keeps the PC\'s own
   assert.equal(config.mcp.servers.playwright.disabled, false);
   assert.equal(config.mcp.servers.playwright.codemode, false, 'an entry from before the key gets it');
   assert.ok(!('github' in config.mcp.servers), 'github is optional and was not chosen');
+  assert.match(first.output, /removed: mcp\.servers\.github /);
   assert.deepEqual(config.instructions.length, 2);
   assert.ok(config.instructions.includes('my-rules.md'));
   const backups = fs.readdirSync(layout.opencode).filter(name => name.startsWith('opencode.json.bak-'));
@@ -613,4 +615,156 @@ test('install opencode does not read a NAME passthrough word (flag API_KEY, no d
   const result = spawnSync('pwsh', [...PWSH_ARGS, '-Command', script], { encoding: 'utf8', timeout: SCRIPT_TIMEOUT_MS });
   assert.equal(result.status, 0, result.stderr);
   assert.deepEqual(JSON.parse(result.stdout), own.command, 'the PC keeps its passthrough');
+});
+
+// The OpenCode step's functions run on their own: common.ps1 and clients/opencode/install.ps1 loaded, then the
+// statements, which end with one value written as JSON.
+function runStepFunctions(statements) {
+  const script = [
+    '$ErrorActionPreference = "Stop"',
+    `. '${path.join(REPO_DIR, 'installer', 'common.ps1')}'`,
+    `. '${path.join(REPO_DIR, 'clients', 'opencode', 'install.ps1')}'`,
+    ...statements,
+  ].join('\n');
+  const result = spawnSync('pwsh', [...PWSH_ARGS, '-Command', script], { encoding: 'utf8', timeout: SCRIPT_TIMEOUT_MS });
+  assert.equal(result.status, 0, result.stderr);
+  return JSON.parse(result.stdout);
+}
+
+// A value as a PowerShell expression, read the way the installer reads its JSON files.
+const psValue = value => `(ConvertFrom-JsonText '${JSON.stringify(value).replaceAll("'", "''")}')`;
+
+function repoConfig() {
+  const template = fs.readFileSync(path.join(REPO_DIR, 'clients', 'opencode', 'files', 'opencode.json'), 'utf8');
+  return JSON.parse(template.replace('{{agents:opencode-shell-asks}}', openCodeShellAsks()));
+}
+
+// The effect OpenCode gives a call: that of the last rule whose action and resource patterns match.
+function effectOf(rules, action, resource) {
+  const escape = part => part.replace(/[.+?^${}()|[\]\\]/g, '\\$&');
+  const matches = (pattern, value) => new RegExp(`^${pattern.split('*').map(escape).join('[\\s\\S]*')}$`).test(value);
+  return rules.filter(rule => matches(rule.action, action) && matches(rule.resource, resource)).at(-1)?.effect;
+}
+
+// A catch-all rule of an OpenCode 1 config came after the repo's rules and cancelled every deny and ask of them.
+test('opencode merge: an OpenCode 1 catch-all allow or ask stands before the repo\'s rules, a deny stays last', { skip: noPwsh }, () => {
+  const configs = [
+    { permission: 'allow' },
+    { permission: { '*': 'ask' } },
+    { permission: { '*': 'ask', webfetch: 'allow' } },
+    { permission: { '*': 'deny' } },
+  ];
+  const merged = runStepFunctions([
+    '$Inventory = [ordered]@{}',
+    `$repo = ${psValue(repoConfig())}`,
+    `$configs = ${psValue(configs)}`,
+    '$merged = foreach ($config in $configs) { ,@((Merge-OpenCodeConfig -Existing $config -Incoming $repo -InstalledRules $null)["permissions"]) }',
+    'ConvertTo-Json -InputObject @($merged) -Depth 5 -Compress',
+  ]);
+  const [allowAll, askAll, askAllButWeb, denyAll] = merged;
+  for (const [rules, catchAll] of [[allowAll, 'allow'], [askAll, 'ask']]) {
+    const keys = rules.map(rule => `${rule.action}|${rule.resource}|${rule.effect}`);
+    const own = keys.indexOf(`*|*|${catchAll}`);
+    assert.ok(own >= 0 && own < keys.indexOf('read|*.env|deny') && own < keys.indexOf('shell|git reset --hard*|deny'), keys.slice(0, 5).join(', '));
+    assert.equal(effectOf(rules, 'read', 'a.env'), 'deny');
+    assert.equal(effectOf(rules, 'shell', 'git reset --hard'), 'deny');
+    assert.equal(effectOf(rules, 'shell', 'git push origin'), 'ask');
+    assert.equal(effectOf(rules, 'shell', 'ls'), catchAll);
+    assert.equal(effectOf(rules, 'webfetch', 'https://a.example'), catchAll, 'a PC that asks for everything is asked for what the repo allows');
+    assert.equal(effectOf(rules, 'my_tool', 'x'), catchAll);
+  }
+  assert.equal(effectOf(askAllButWeb, 'webfetch', 'https://a.example'), 'allow', 'the PC\'s own exception after its catch-all stays');
+  assert.equal(effectOf(askAllButWeb, 'shell', 'ls'), 'ask');
+  assert.equal(effectOf(denyAll, 'shell', 'ls'), 'deny');
+  assert.equal(effectOf(denyAll, 'read', 'a.txt'), 'deny');
+});
+
+test('install opencode keeps a PC that asks for everything asking through later runs, and gives the repo\'s allows back once the catch-all goes', { skip: noPwsh }, () => {
+  const layout = newHome(scratchRoot, 'catch-all-ask');
+  const configPath = path.join(layout.opencode, 'opencode.json');
+  writeJson(configPath, { permission: { '*': 'ask' } });
+  assert.equal(installOpenCode(layout).status, 0);
+  const second = installOpenCode(layout);
+  assert.equal(second.status, 0, second.output);
+  assert.match(second.output, /unchanged: opencode\.json/);
+  const config = readJson(configPath);
+  assert.equal(effectOf(config.permissions, 'webfetch', 'https://a.example'), 'ask');
+  writeJson(configPath, { ...config, permissions: config.permissions.filter(rule => rule.action !== '*') });
+  const third = installOpenCode(layout);
+  assert.equal(third.status, 0, third.output);
+  assert.equal(effectOf(readJson(configPath).permissions, 'webfetch', 'https://a.example'), 'allow');
+});
+
+test('opencode merge: servers directly under mcp beside mcp.servers move into it, mcp.servers winning a name in both', { skip: noPwsh }, () => {
+  const local = command => ({ type: 'local', command: [command] });
+  const existing = { mcp: { servers: { a: local('a'), both: local('new') }, b: { ...local('b'), enabled: false }, both: local('old'), toggled: { enabled: true } } };
+  const merged = runStepFunctions([
+    '$Inventory = [ordered]@{}',
+    `$merged = Merge-OpenCodeConfig -Existing ${psValue(existing)} -Incoming ([ordered]@{ mcp = [ordered]@{ servers = [ordered]@{} } }) -InstalledRules $null`,
+    'ConvertTo-Json -InputObject $merged["mcp"] -Depth 5 -Compress',
+  ]);
+  assert.deepEqual(Object.keys(merged), ['servers']);
+  assert.deepEqual(Object.keys(merged.servers).sort(), ['a', 'b', 'both']);
+  assert.equal(merged.servers.b.disabled, true);
+  assert.deepEqual(merged.servers.both.command, ['new']);
+});
+
+test('opencode merge: a server the PC has without a disabled key stays on, a new one starts disabled', { skip: noPwsh }, () => {
+  const repo = { type: 'local', command: ['pkg'], disabled: true };
+  const merged = runStepFunctions([
+    '$ClientTree = "no-tree"',
+    `$repo = ${psValue(repo)}`,
+    '[ordered]@{',
+    `  on = (Merge-McpServer 'a' ${psValue({ type: 'local', command: ['old'] })} $repo)['disabled']`,
+    `  noChoice = (Merge-McpServer 'a' ${psValue({ environment: { A: 'b' } })} $repo)['disabled']`,
+    "  fresh = (Merge-McpServer 'a' $null $repo)['disabled']",
+    '} | ConvertTo-Json -Compress',
+  ]);
+  assert.deepEqual(merged, { on: false, noChoice: true, fresh: true });
+});
+
+test('opencode merge: an unchosen inventory server with something of the PC\'s own stays, one like the repo\'s goes, both named', { skip: noPwsh }, () => {
+  const repo = name => ({ type: 'remote', url: `https://${name}.example`, headers: { Authorization: 'Bearer {env:TOKEN}' }, disabled: true });
+  const existing = {
+    servers: {
+      ownHeader: { ...repo('ownHeader'), url: 'https://elsewhere.example', headers: { Authorization: 'Bearer mine' } },
+      ownKey: { ...repo('ownKey'), timeout: { catalog: 1 } },
+      same: repo('same'),
+      older: { ...repo('older'), url: 'https://older.example', disabled: false },
+    },
+  };
+  const names = Object.keys(existing.servers);
+  const merged = runStepFunctions([
+    `$Inventory = [ordered]@{ mcp = @(${psValue(names.map(id => ({ id })))}) }`,
+    '$Selection = [ordered]@{ mcpIds = @() }',
+    `$merged = Merge-McpConfig ${psValue(existing)} ${psValue({ servers: Object.fromEntries(names.map(name => [name, repo(name)])) })}`,
+    'ConvertTo-Json -InputObject ([ordered]@{ servers = @($merged["servers"].Keys); notes = @($McpNotes) }) -Compress',
+  ]);
+  assert.deepEqual(merged.servers, ['ownHeader', 'ownKey']);
+  for (const name of names) assert.ok(merged.notes.some(line => line.includes(`mcp.servers.${name} `)), `${name}: ${merged.notes.join(' / ')}`);
+});
+
+// The move split an agent into agent.<name> (prompt) and agents.<name> (model): OpenCode then drops the first.
+test('opencode merge: an OpenCode 1 agent with more than a model stays whole under agent, also with -AgentModel and over a split file', { skip: noPwsh }, () => {
+  const own = { prompt: 'Be careful.', permission: { bash: 'deny' } };
+  const configs = [
+    { agent: { reviewer: { ...own, model: 'p/big', variant: 'high' }, searcher: { model: 'p/small' }, build: { ...own } } },
+    { agent: { reviewer: { ...own } }, agents: { reviewer: { model: 'p/big#high' } } },
+    { agent: { reviewer: { prompt: 'old' } }, agents: { reviewer: { model: 'p/new', system: 'a real 2.x entry' } } },
+  ];
+  const results = runStepFunctions([
+    `$RepoDir = '${REPO_DIR}'`,
+    '$ClientFiles = "no-files"; $ConfigDir = "no-config"',
+    "$ClientOptions = [ordered]@{ Model = ''; AgentModel = @('build=p/b') }",
+    `$configs = ${psValue(configs)}`,
+    '$results = foreach ($config in $configs) { $moved = ConvertFrom-V1Config $config; Add-ModelSetting $moved; $moved }',
+    'ConvertTo-Json -InputObject @($results) -Depth 8 -Compress',
+  ]);
+  const [whole, split, real] = results;
+  assert.deepEqual(whole.agent, { reviewer: { ...own, model: 'p/big#high' }, build: { ...own, model: 'p/b' } });
+  assert.deepEqual(whole.agents, { searcher: { model: 'p/small' } });
+  assert.deepEqual(split.agent.reviewer, { ...own, model: 'p/big#high' });
+  assert.ok(!('reviewer' in split.agents), 'no name stands in both');
+  assert.deepEqual(real.agent, { reviewer: { prompt: 'old' } });
+  assert.deepEqual(real.agents.reviewer, { model: 'p/new', system: 'a real 2.x entry' });
 });

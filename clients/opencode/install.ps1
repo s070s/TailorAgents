@@ -23,6 +23,13 @@ $EffectStrictness = @{ allow = 0; ask = 1; deny = 2 }
 # The temp folder OpenCode shared with Claude Code before it got its own; durations.jsonl moves once from there.
 $SharedTempName = 'claude'
 $DurationsFileName = 'durations.jsonl'
+# The action and resource of a rule about every call.
+$CatchAllTarget = '*|*'
+# The repo allows the last permission merge turned into asks (the PC asks for everything): the rule record holds them,
+# so the next run tells them from the PC's own rules.
+$TurnedRules = [System.Collections.Generic.List[object]]::new()
+# One line per MCP server the merge removed, kept or replaced against what the PC might expect.
+$McpNotes = [System.Collections.Generic.List[string]]::new()
 
 function Test-ClientOption {
     $requestedAgentModel = Get-RequestedAgentModel
@@ -113,6 +120,14 @@ function Clear-OpenCodeConfig {
     $repoRuleKeys = @($repoRules | ForEach-Object { Get-RuleKey $_ })
     $repoServers = if ($incoming['mcp'] -is [System.Collections.IDictionary] -and $incoming['mcp']['servers'] -is [System.Collections.IDictionary]) { $incoming['mcp']['servers'] } else { [ordered]@{} }
     $repoAgents = if ($incoming['agents'] -is [System.Collections.IDictionary]) { $incoming['agents'] } else { [ordered]@{} }
+    # -AgentModel writes entries that only hold a model: such an entry of an agent the repo ships goes with its file
+    $repoAgents = Merge-Dictionary $repoAgents ([ordered]@{})
+    $agentFolder = Join-Path $ClientTree 'agents'
+    if (Test-Path -LiteralPath $agentFolder) {
+        foreach ($file in @(Get-ChildItem -LiteralPath $agentFolder -Filter '*.md' -File)) {
+            if (-not $repoAgents.Contains($file.BaseName)) { $repoAgents[$file.BaseName] = [ordered]@{} }
+        }
+    }
     $gitBash = Get-GitBashPath
     $incoming.Remove('permissions')
     $incoming.Remove('agents')
@@ -291,21 +306,46 @@ function Get-OwnRule($Existing, $Installed) {
     return $own
 }
 
+# The targets of the PC's rules that stand before the repo's: its list up to a catch-all allow or ask, which after the
+# repo's rules would cancel every deny and ask of them. A catch-all deny stays behind them and refuses everything.
+function Get-LeadingOwnTarget($Own) {
+    if (-not $Own.Contains($CatchAllTarget)) { return @() }
+    if ((Get-EffectStrictness $Own[$CatchAllTarget]) -notin @($EffectStrictness.allow, $EffectStrictness.ask)) { return @() }
+    $targets = @($Own.Keys)
+    return @($targets[0..[array]::IndexOf($targets, $CatchAllTarget)])
+}
+
 # OpenCode combines rules in order and the last match wins: the repo's rules come first (its "*" defaults first of all),
 # then the PC's own rules for actions and resources the repo has no rule for, so such a rule still beats the repo's.
 # For an action and resource both have a rule for, the stricter effect is kept in the repo's place (a PC that asks for
-# every shell command keeps asking, before the repo's denies). A rule the last install took from the repo is the
-# repo's, not the PC's: the repo's current rules replace it, and one the repo no longer defines goes.
+# every shell command keeps asking, before the repo's denies). A PC's catch-all allow or ask goes first of all
+# (Get-LeadingOwnTarget); with a catch-all ask the repo's allows become asks, except where a rule of the PC follows it.
+# A rule the last install took from the repo is the repo's, not the PC's: the repo's current rules replace it, and one
+# the repo no longer defines goes.
 function Merge-PermissionRule($Existing, $Incoming, $Installed) {
     $own = Get-OwnRule $Existing $Installed
-    $merged = [System.Collections.Generic.List[object]]::new()
-    $seen = [System.Collections.Generic.HashSet[string]]::new()
+    $leading = @(Get-LeadingOwnTarget $own)
+    $asksForAll = $leading.Count -gt 0 -and (Get-EffectStrictness $own[$CatchAllTarget]) -eq $EffectStrictness.ask
+    $repoRules = [ordered]@{}
     foreach ($rule in @($Incoming)) {
         $target = Get-RuleTarget $rule
-        if (-not $seen.Add($target)) { continue }
+        if (-not $repoRules.Contains($target)) { $repoRules[$target] = $rule }
+    }
+    $merged = [System.Collections.Generic.List[object]]::new()
+    $seen = [System.Collections.Generic.HashSet[string]]::new()
+    foreach ($target in @($repoRules.Keys)) { [void]$seen.Add($target) }
+    foreach ($target in $leading) { if ($seen.Add($target)) { $merged.Add($own[$target]) } }
+    $TurnedRules.Clear()
+    foreach ($target in @($repoRules.Keys)) {
+        $rule = $repoRules[$target]
         $pcRule = if ($own.Contains($target)) { $own[$target] } else { $null }
-        if ($null -ne $pcRule -and (Get-EffectStrictness $pcRule) -gt (Get-EffectStrictness $rule)) { $merged.Add($pcRule) }
-        else { $merged.Add($rule) }
+        if ($null -ne $pcRule -and (Get-EffectStrictness $pcRule) -gt (Get-EffectStrictness $rule)) { $merged.Add($pcRule); continue }
+        $isException = $null -ne $pcRule -and $target -notin $leading
+        if ($asksForAll -and -not $isException -and (Get-EffectStrictness $rule) -eq $EffectStrictness.allow) {
+            $rule = ConvertTo-PermissionRule -Action $rule['action'] -Resource $rule['resource'] -Effect 'ask'
+            $TurnedRules.Add($rule)
+        }
+        $merged.Add($rule)
     }
     foreach ($target in @($own.Keys)) { if ($seen.Add($target)) { $merged.Add($own[$target]) } }
     return , $merged
@@ -322,7 +362,7 @@ function Read-RuleRecord {
 
 # Records the repo's rules this install merged, for the next install.
 function Save-RuleRecord($Incoming) {
-    $rules = @(if ($Incoming -is [System.Collections.IDictionary] -and $Incoming.Contains('permissions')) { $Incoming['permissions'] })
+    $rules = @(@(if ($Incoming -is [System.Collections.IDictionary] -and $Incoming.Contains('permissions')) { $Incoming['permissions'] }) + @($TurnedRules))
     $document = [ordered]@{ permissions = $rules }
     Install-GeneratedFile -Path (Join-Path $ConfigDir $RuleRecordName) -Text (($document | ConvertTo-Json -Depth 5) + "`n") -Label $RuleRecordName
 }
@@ -344,13 +384,29 @@ function ConvertFrom-V1McpServer($Server) {
     return $entry
 }
 
-# OpenCode 2 keeps servers under mcp.servers; OpenCode 1 kept them directly under mcp.
+# OpenCode 2 keeps servers under mcp.servers; OpenCode 1 kept them directly under mcp. Both count: on a name in both
+# places mcp.servers wins, as in OpenCode, and an entry that only holds "enabled" is no server.
 function Get-McpServerMap($Mcp) {
-    if ($Mcp -isnot [System.Collections.IDictionary]) { return [ordered]@{} }
-    if ($Mcp.Contains('servers') -and $Mcp['servers'] -is [System.Collections.IDictionary]) { return $Mcp['servers'] }
     $servers = [ordered]@{}
-    foreach ($name in @($Mcp.Keys | Where-Object { $_ -notin @('servers', 'timeout') })) { $servers[$name] = ConvertFrom-V1McpServer $Mcp[$name] }
+    if ($Mcp -isnot [System.Collections.IDictionary]) { return $servers }
+    if ($Mcp['servers'] -is [System.Collections.IDictionary]) {
+        foreach ($name in @($Mcp['servers'].Keys)) { $servers[$name] = $Mcp['servers'][$name] }
+    }
+    foreach ($name in @($Mcp.Keys | Where-Object { $_ -notin @('servers', 'timeout') })) {
+        $entry = $Mcp[$name]
+        $isSwitchOnly = $entry -is [System.Collections.IDictionary] -and $entry.Count -eq 1 -and $entry.Contains('enabled')
+        if ($isSwitchOnly -or $servers.Contains($name)) { continue }
+        $servers[$name] = ConvertFrom-V1McpServer $entry
+    }
     return $servers
+}
+
+# The "mcp" object in its OpenCode 2 form.
+function ConvertFrom-V1Mcp($Mcp) {
+    $converted = [ordered]@{}
+    if ($Mcp.Contains('timeout')) { $converted['timeout'] = $Mcp['timeout'] }
+    $converted['servers'] = Get-McpServerMap $Mcp
+    return $converted
 }
 
 # One server: the repo wins per key it sets (type, command, url); the PC's other keys stay, and so do its environment
@@ -369,21 +425,43 @@ function Merge-McpServer([string]$Name, $Existing, $Incoming) {
         $merged[$mapName] = Merge-Dictionary $Existing[$mapName] $Incoming[$mapName]
     }
     if ($Existing.Contains('disabled')) { $merged['disabled'] = $Existing['disabled'] }
+    # a server the PC has (an entry with a type) without the key is on: written out, so later runs and sync carry that
+    elseif ($Existing.Contains('type')) { $merged['disabled'] = $false }
     return $merged
 }
 
+# $true when a server holds something the repo never writes: a key its entry lacks, or a header or environment entry of
+# the PC's own. Without a repo entry to compare with, everything is the PC's.
+function Test-OwnServerContent($Server, $RepoServer) {
+    if ($Server -isnot [System.Collections.IDictionary] -or $RepoServer -isnot [System.Collections.IDictionary]) { return $true }
+    if (@($Server.Keys | Where-Object { -not $RepoServer.Contains($_) }).Count -gt 0) { return $true }
+    foreach ($mapName in @('environment', 'headers')) {
+        if ($Server[$mapName] -isnot [System.Collections.IDictionary]) { continue }
+        foreach ($name in @($Server[$mapName].Keys)) {
+            if ($RepoServer[$mapName] -isnot [System.Collections.IDictionary] -or "$($RepoServer[$mapName][$name])" -cne "$($Server[$mapName][$name])") { return $true }
+        }
+    }
+    return $false
+}
+
 # The repo's server definitions are merged into this PC's (Merge-McpServer); its own servers stay. An inventory server
-# left out of this PC's choice goes, even if an earlier run added it.
+# left out of this PC's choice goes, even if an earlier run added it, unless it holds something of the PC's own.
 function Merge-McpConfig($Existing, $Incoming) {
     $existingServers = Get-McpServerMap $Existing
     $incomingServers = if ($Incoming -is [System.Collections.IDictionary] -and $Incoming.Contains('servers')) { $Incoming['servers'] } else { [ordered]@{} }
+    $inventoryServerIds = @($(if ($Inventory.Contains('mcp')) { $Inventory['mcp'] }) | ForEach-Object { $_['id'] })
+    $unchosenIds = @($inventoryServerIds | Where-Object { $_ -notin $Selection.mcpIds })
     $servers = Merge-Dictionary $existingServers ([ordered]@{})
-    foreach ($name in @($incomingServers.Keys)) {
+    foreach ($name in @($incomingServers.Keys | Where-Object { $_ -notin $unchosenIds })) {
         $servers[$name] = Merge-McpServer $name $(if ($servers.Contains($name)) { $servers[$name] }) $incomingServers[$name]
     }
-    $inventoryServerIds = @($(if ($Inventory.Contains('mcp')) { $Inventory['mcp'] }) | ForEach-Object { $_['id'] })
-    foreach ($name in @($servers.Keys)) {
-        if ($name -in $inventoryServerIds -and $name -notin $Selection.mcpIds) { $servers.Remove($name) }
+    foreach ($name in @($servers.Keys | Where-Object { $_ -in $unchosenIds })) {
+        if (Test-OwnServerContent $servers[$name] $(if ($incomingServers.Contains($name)) { $incomingServers[$name] })) {
+            $McpNotes.Add("kept: mcp.servers.$name in opencode.json (not chosen, but it holds settings of this PC)")
+            continue
+        }
+        $servers.Remove($name)
+        $McpNotes.Add("removed: mcp.servers.$name from opencode.json (not chosen on this PC)")
     }
     $merged = [ordered]@{}
     if ($Existing -is [System.Collections.IDictionary] -and $Existing.Contains('timeout') -and $Existing['timeout'] -is [System.Collections.IDictionary]) { $merged['timeout'] = $Existing['timeout'] }
@@ -403,8 +481,8 @@ function Merge-AgentSetting($Existing, $Incoming) {
 }
 
 # The keys an OpenCode 1 set-up wrote, moved to their OpenCode 2 names: autoupdate -> update, permission -> permissions
-# (after the PC's 2.x rules), each agent's model and variant -> agents.<name>.model as provider/model#variant, a flat
-# mcp map -> mcp.servers. Other OpenCode 1 keys stay: OpenCode 2 still reads them.
+# (after the PC's 2.x rules), each agent's model and variant as Move-V1AgentModel says, flat MCP servers ->
+# mcp.servers. Other OpenCode 1 keys stay: OpenCode 2 still reads them.
 function ConvertFrom-V1Config($Config) {
     if ($Config.Contains('autoupdate')) {
         $value = "$($Config['autoupdate'])".ToLowerInvariant()
@@ -418,29 +496,43 @@ function ConvertFrom-V1Config($Config) {
         $Config['permissions'] = $rules
         $Config.Remove('permission')
     }
-    if ($Config.Contains('agent') -and $Config['agent'] -is [System.Collections.IDictionary]) {
-        if (-not $Config.Contains('agents') -or $Config['agents'] -isnot [System.Collections.IDictionary]) { $Config['agents'] = [ordered]@{} }
-        $agents = Merge-Dictionary $Config['agent'] ([ordered]@{})
-        foreach ($name in @($agents.Keys)) {
-            $agent = $agents[$name]
-            if ($agent -isnot [System.Collections.IDictionary] -or -not $agent.Contains('model')) { continue }
+    if ($Config.Contains('agent') -and $Config['agent'] -is [System.Collections.IDictionary]) { Move-V1AgentModel $Config }
+    if ($Config.Contains('mcp') -and $Config['mcp'] -is [System.Collections.IDictionary]) { $Config['mcp'] = ConvertFrom-V1Mcp $Config['mcp'] }
+    return $Config
+}
+
+# Each agent's OpenCode 1 model and variant as provider/model#variant. OpenCode drops the prompt and permissions of an
+# agent that stands under both names, so only an entry with nothing else moves to "agents"; a fuller one stays whole
+# under "agent" and takes back the model an earlier install had moved.
+function Move-V1AgentModel($Config) {
+    if (-not $Config.Contains('agents') -or $Config['agents'] -isnot [System.Collections.IDictionary]) { $Config['agents'] = [ordered]@{} }
+    $agents = Merge-Dictionary $Config['agent'] ([ordered]@{})
+    foreach ($name in @($agents.Keys)) {
+        $agent = $agents[$name]
+        if ($agent -isnot [System.Collections.IDictionary]) { continue }
+        $moved = Merge-Dictionary $(if ($Config['agents'].Contains($name)) { $Config['agents'][$name] }) ([ordered]@{})
+        # an "agents" entry with more than a model is a real 2.x one: both stay as they are
+        if (@($moved.Keys | Where-Object { $_ -ne 'model' }).Count -gt 0) { continue }
+        $model = "$($moved['model'])"
+        if (-not $model -and $agent.Contains('model')) {
             $model = "$($agent['model'])"
             if ($agent.Contains('variant') -and "$($agent['variant'])" -and $model -notmatch '#') { $model = "$model#$($agent['variant'])" }
-            $target = if ($Config['agents'].Contains($name)) { Merge-Dictionary $Config['agents'][$name] ([ordered]@{}) } else { [ordered]@{} }
-            if (-not $target.Contains('model')) { $target['model'] = $model }
-            $Config['agents'][$name] = $target
-            $rest = Merge-Dictionary $agent ([ordered]@{})
-            $rest.Remove('model')
-            $rest.Remove('variant')
-            if ($rest.Count -eq 0) { $agents.Remove($name) } else { $agents[$name] = $rest }
         }
-        if ($agents.Count -eq 0) { $Config.Remove('agent') } else { $Config['agent'] = $agents }
-        if ($Config['agents'].Count -eq 0) { $Config.Remove('agents') }
+        if (-not $model) { continue }
+        $rest = Merge-Dictionary $agent ([ordered]@{})
+        $rest.Remove('model')
+        $rest.Remove('variant')
+        if ($rest.Count -eq 0) {
+            $Config['agents'][$name] = [ordered]@{ model = $model }
+            $agents.Remove($name)
+            continue
+        }
+        $rest['model'] = $model
+        $agents[$name] = $rest
+        $Config['agents'].Remove($name)
     }
-    if ($Config.Contains('mcp') -and $Config['mcp'] -is [System.Collections.IDictionary] -and -not $Config['mcp'].Contains('servers')) {
-        $Config['mcp'] = Merge-McpConfig $Config['mcp'] ([ordered]@{ servers = [ordered]@{} })
-    }
-    return $Config
+    if ($agents.Count -eq 0) { $Config.Remove('agent') } else { $Config['agent'] = $agents }
+    if ($Config['agents'].Count -eq 0) { $Config.Remove('agents') }
 }
 
 # Objects merge key by key, at every depth (the PC's own experimental flags stay); the repo wins every other value it
@@ -486,12 +578,16 @@ function Add-ShellSetting($Config) {
 function Add-ModelSetting($Config) {
     if ($ClientOptions.Model) { $Config['model'] = $ClientOptions.Model }
     $requestedAgentModel = Get-RequestedAgentModel
-    if ($requestedAgentModel.Count -eq 0) { return }
-    if (-not $Config.Contains('agents') -or $Config['agents'] -isnot [System.Collections.IDictionary]) { $Config['agents'] = [ordered]@{} }
     foreach ($agentName in @($requestedAgentModel.Keys)) {
-        $agent = if ($Config['agents'].Contains($agentName)) { Merge-Dictionary $Config['agents'][$agentName] ([ordered]@{}) } else { [ordered]@{} }
+        # an OpenCode 1 entry still under "agent" (it holds more than a model) takes the model itself
+        $isUnderAgent = $Config['agent'] -is [System.Collections.IDictionary] -and $Config['agent'].Contains($agentName)
+        $isUnderAgents = $Config['agents'] -is [System.Collections.IDictionary] -and $Config['agents'].Contains($agentName)
+        $mapKey = if ($isUnderAgent -and -not $isUnderAgents) { 'agent' } else { 'agents' }
+        if ($Config[$mapKey] -isnot [System.Collections.IDictionary]) { $Config[$mapKey] = [ordered]@{} }
+        $agent = Merge-Dictionary $(if ($Config[$mapKey].Contains($agentName)) { $Config[$mapKey][$agentName] }) ([ordered]@{})
         $agent['model'] = $requestedAgentModel[$agentName]
-        $Config['agents'][$agentName] = $agent
+        if ($mapKey -eq 'agent') { $agent.Remove('variant') }
+        $Config[$mapKey][$agentName] = $agent
     }
 }
 
@@ -509,6 +605,7 @@ function Install-OpenCodeConfig {
     $merged = Merge-OpenCodeConfig -Existing $live.document -Incoming $incoming -InstalledRules (Read-RuleRecord)
     Add-ShellSetting $merged
     Add-ModelSetting $merged
+    foreach ($note in $McpNotes) { Write-Output $note }
     if (-not $merged.Contains('model')) {
         $ManualSteps.Add('choose the model in OpenCode Desktop or set it in opencode.json ("model": "provider/model-id"); the repo leaves it to you because providers differ per PC; set agents.searcher.model, agents.implementer.model and agents.reviewer.model the same way, as "provider/model#variant" (see README)')
     }

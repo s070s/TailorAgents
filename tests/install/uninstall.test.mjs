@@ -1147,6 +1147,25 @@ test('uninstall opencode takes a rule the last install wrote and the repo no lon
   assert.deepEqual(readJson(configPath).permissions, [own]);
 });
 
+test('uninstall opencode takes the model-only agent entries -AgentModel wrote, and keeps one with more in it', { skip: noPwsh }, () => {
+  const layout = newLayout('agent-models');
+  const configPath = path.join(layout.opencode, 'opencode.json');
+  const installed = runInstall(layout, ['-Clients', 'opencode', '-Set', 'Essentials', '-AgentModel', 'searcher=x/y']);
+  assert.equal(installed.status, 0, installed.output);
+  const result = uninstall(layout, ['-Clients', 'opencode', '-Parts', 'setup']);
+  assert.equal(result.status, 0, result.output);
+  assert.ok(!fs.existsSync(configPath) || !('agents' in readJson(configPath)), 'no agents key is left');
+
+  const second = newLayout('agent-own-keys');
+  const ownPath = path.join(second.opencode, 'opencode.json');
+  install(second, 'opencode');
+  writeJson(ownPath, { ...readJson(ownPath), agents: { searcher: { model: 'x/y', description: 'mine' }, reviewer: { model: 'x/z' } } });
+  const kept = uninstall(second, ['-Clients', 'opencode', '-Parts', 'setup']);
+  assert.equal(kept.status, 0, kept.output);
+  assert.deepEqual(readJson(ownPath).agents, { searcher: { model: 'x/y', description: 'mine' } });
+  assert.match(kept.output, /opencode\.json: agents\.searcher\.description/);
+});
+
 test('-KeepMcpServers: the repo\'s MCP servers stay in the OpenCode, Copilot and Codex configs while the rest of the set-up goes', { skip: noPwsh }, () => {
   const layout = newLayout('keep-mcp');
   install(layout, 'opencode,copilot,codex');
