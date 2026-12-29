@@ -81,7 +81,7 @@
     {
       "id": "gh-release-create",
       "commands": ["gh"],
-      "words": [["release"], ["create"]],
+      "words": [["release"], ["create", "new"]],
       "reason": "gh release create",
       "native": [
         { "argv": ["gh", "release", "create"] }
@@ -120,7 +120,7 @@
       "commands": ["npm"],
       "words": [["install", "i", "in", "ins", "inst", "insta", "instal", "isnt", "isnta", "isntal", "isntall", "add", "ci",
         "clean-install", "ic", "install-clean", "isntall-clean", "install-test", "it", "install-ci-test", "cit",
-        "update", "up", "upgrade", "udpate"]],
+        "update", "up", "upgrade", "udpate", "dedupe", "ddp"]],
       "reason": "npm {word}",
       "native": [
         { "argv": ["npm", "install"], "bare": true },
@@ -134,7 +134,7 @@
     {
       "id": "pnpm-install",
       "commands": ["pnpm"],
-      "words": [["add", "install", "i", "update", "up", "upgrade"]],
+      "words": [["add", "install", "i", "update", "up", "upgrade", "install-test", "it"]],
       "reason": "pnpm {word}",
       "native": [
         { "argv": ["pnpm", "install"], "bare": true },
@@ -163,7 +163,7 @@
     {
       "id": "bun-install",
       "commands": ["bun"],
-      "words": [["add", "a", "install", "i", "update"]],
+      "words": [["add", "a", "install", "i", "update", "ci"]],
       "reason": "bun {word}",
       "native": [
         { "argv": ["bun", "install"], "bare": true },
@@ -297,13 +297,12 @@
       ]
     },
     {
-      "id": "git-update-ref-delete",
+      "id": "git-update-ref",
       "commands": ["git"],
       "words": [["update-ref"]],
-      "options": { "exact": ["-d"] },
-      "reason": "git update-ref -d",
+      "reason": "git update-ref (moves or deletes a branch or tag)",
       "native": [
-        { "argv": ["git", "update-ref", "-d"] }
+        { "argv": ["git", "update-ref"] }
       ]
     },
     {
@@ -449,7 +448,7 @@
     {
       "id": "system-installer",
       "commands": ["winget", "scoop", "choco"],
-      "words": [["install", "add", "upgrade", "update"]],
+      "words": [["install", "add", "upgrade", "update", "import"]],
       "reason": "{command} {word}",
       "native": [
         { "argv": [["winget", "scoop", "choco"], ["install", "add", "upgrade", "update"]] }
@@ -520,10 +519,10 @@
     },
     {
       "id": "powershell-module-install",
-      "commands": ["install-module", "install-psresource", "install-script", "install-package"],
+      "commands": ["install-module", "install-psresource", "install-script", "install-package", "update-module", "update-psresource"],
       "reason": "{command}",
       "native": [
-        { "argv": [["Install-Module", "Install-PSResource", "Install-Script", "Install-Package"]] }
+        { "argv": [["Install-Module", "Install-PSResource", "Install-Script", "Install-Package", "Update-Module", "Update-PSResource"]] }
       ]
     },
     {
@@ -1018,6 +1017,380 @@
       "reason": "az group delete",
       "native": [
         { "argv": ["az", "group", "delete"] }
+      ]
+    },
+    {
+      "id": "git-branch-force",
+      "commands": ["git"],
+      "words": [["branch"]],
+      "options": { "exact": ["--force"], "shortLetters": "f", "shortValueLetters": "u" },
+      "reason": "git branch --force (moves a branch)",
+      "native": [
+        { "argv": ["git", "branch", ["-f", "--force"]] }
+      ]
+    },
+    {
+      "id": "git-checkout-reset-branch",
+      "commands": ["git"],
+      "words": [["checkout"]],
+      "options": { "shortLetters": "B", "shortValueLetters": "b" },
+      "reason": "git checkout -B (moves a branch)",
+      "native": [
+        { "glob": "git checkout --no-guess -B *" }
+      ]
+    },
+    {
+      "id": "git-switch-reset-branch",
+      "commands": ["git"],
+      "words": [["switch"]],
+      "options": { "exact": ["--force-create"], "withValue": ["--force-create"], "shortLetters": "C", "shortValueLetters": "c" },
+      "reason": "git switch -C (moves a branch)",
+      "native": [
+        { "glob": "git switch --force-create*" }
+      ]
+    },
+    {
+      "id": "git-tag-delete",
+      "commands": ["git"],
+      "words": [["tag"]],
+      "options": { "exact": ["--delete", "--force"], "shortLetters": "df", "shortValueLetters": "mFun" },
+      "reason": "git tag --delete or --force (drops or moves a tag)",
+      "native": [
+        { "argv": ["git", "tag", ["-d", "--delete", "--force"]] }
+      ]
+    },
+    {
+      "id": "git-reflog-drop",
+      "commands": ["git"],
+      "words": [["reflog"], ["expire", "delete", "drop"]],
+      "unless": ["--dry-run", "-n"],
+      "reason": "git reflog expire, delete or drop (old commits can no longer be found)",
+      "native": [
+        { "glob": "git reflog expire*" },
+        { "glob": "git reflog delete*" },
+        { "glob": "git reflog drop*" }
+      ]
+    },
+    {
+      "id": "git-gc-prune-now",
+      "commands": ["git"],
+      "words": [["gc"]],
+      "argPattern": "^--prune=(now|all)$",
+      "reason": "git gc --prune=now (deletes commits no branch holds)",
+      "native": [
+        { "argv": ["git", "gc", ["--prune=now", "--prune=all"]], "bare": true }
+      ]
+    },
+    {
+      "id": "gh-release-change",
+      "commands": ["gh"],
+      "words": [["release"], ["edit", "upload", "delete-asset"]],
+      "reason": "gh release edit, upload or delete-asset (changes a release)",
+      "native": [
+        { "argv": ["gh", "release", ["edit", "upload", "delete-asset"]] }
+      ]
+    },
+    {
+      "id": "gh-issue-delete",
+      "commands": ["gh"],
+      "words": [["issue"], ["delete"]],
+      "reason": "gh issue delete",
+      "native": [
+        { "argv": ["gh", "issue", "delete"] }
+      ]
+    },
+    {
+      "id": "gh-repo-change",
+      "commands": ["gh"],
+      "words": [["repo"], ["create", "new", "edit", "rename", "archive"]],
+      "reason": "gh repo create, edit, rename or archive",
+      "native": [
+        { "argv": ["gh", "repo", ["create", "edit", "rename", "archive"]] }
+      ]
+    },
+    {
+      "id": "gh-secret-change",
+      "commands": ["gh"],
+      "words": [["secret"], ["set", "delete", "remove"]],
+      "reason": "gh secret set or delete",
+      "native": [
+        { "argv": ["gh", "secret", ["set", "delete"]] }
+      ]
+    },
+    {
+      "id": "gh-workflow-run",
+      "commands": ["gh"],
+      "words": [["workflow"], ["run"]],
+      "reason": "gh workflow run (starts a workflow)",
+      "native": [
+        { "argv": ["gh", "workflow", "run"] }
+      ]
+    },
+    {
+      "id": "gh-run-delete",
+      "commands": ["gh"],
+      "words": [["run"], ["delete"]],
+      "reason": "gh run delete",
+      "native": [
+        { "argv": ["gh", "run", "delete"] }
+      ]
+    },
+    {
+      "id": "python-twine-upload",
+      "commands": ["python", "python3", "py"],
+      "module": { "names": ["twine"], "then": "upload" },
+      "reason": "{command} -m twine upload",
+      "native": [
+        { "argv": [["python", "python3", "py"], "-m", "twine", "upload"] },
+        { "glob": "* -m twine upload*" }
+      ]
+    },
+    {
+      "id": "poetry-publish",
+      "commands": ["poetry"],
+      "words": [["publish"]],
+      "dryRun": true,
+      "reason": "poetry publish",
+      "native": [
+        { "argv": ["poetry", "publish"] }
+      ]
+    },
+    {
+      "id": "gem-push",
+      "commands": ["gem"],
+      "words": [["push"]],
+      "reason": "gem push",
+      "native": [
+        { "argv": ["gem", "push"] }
+      ]
+    },
+    {
+      "id": "choco-push",
+      "commands": ["choco"],
+      "words": [["push"]],
+      "reason": "choco push",
+      "native": [
+        { "argv": ["choco", "push"] }
+      ]
+    },
+    {
+      "id": "powershell-module-publish",
+      "commands": ["publish-module", "publish-psresource", "publish-script"],
+      "reason": "{command}",
+      "native": [
+        { "argv": [["Publish-Module", "Publish-PSResource", "Publish-Script"]] }
+      ]
+    },
+    {
+      "id": "npm-audit-fix",
+      "commands": ["npm"],
+      "words": [["audit"], ["fix"]],
+      "dryRun": true,
+      "reason": "npm audit fix (installs other versions)",
+      "native": [
+        { "argv": ["npm", "audit", "fix"] }
+      ]
+    },
+    {
+      "id": "pnpm-audit-fix",
+      "commands": ["pnpm"],
+      "words": [["audit"]],
+      "argPattern": "^--fix(=|$)",
+      "reason": "pnpm audit --fix (changes the versions to install)",
+      "native": [
+        { "glob": "pnpm audit --fix*" }
+      ]
+    },
+    {
+      "id": "yarn-global-add",
+      "commands": ["yarn"],
+      "words": [["global"], ["add", "upgrade"]],
+      "reason": "yarn global add",
+      "native": [
+        { "argv": ["yarn", "global", "add"] }
+      ]
+    },
+    {
+      "id": "python-project-install",
+      "commands": ["poetry", "pdm"],
+      "words": [["add", "install", "update", "sync"]],
+      "reason": "{command} {word}",
+      "native": [
+        { "argv": [["poetry", "pdm"], ["add", "install", "update", "sync"]], "bare": true }
+      ]
+    },
+    {
+      "id": "conda-install",
+      "commands": ["conda"],
+      "words": [["install", "create", "update", "upgrade"]],
+      "reason": "conda {word}",
+      "native": [
+        { "argv": ["conda", ["install", "create", "update", "upgrade"]] }
+      ]
+    },
+    {
+      "id": "uv-tool-upgrade",
+      "commands": ["uv"],
+      "words": [["tool"], ["upgrade"]],
+      "reason": "uv tool upgrade",
+      "native": [
+        { "argv": ["uv", "tool", "upgrade"] }
+      ]
+    },
+    {
+      "id": "mise-upgrade",
+      "commands": ["mise"],
+      "words": [["upgrade", "up"]],
+      "reason": "mise upgrade",
+      "native": [
+        { "argv": ["mise", ["upgrade", "up"]], "bare": true }
+      ]
+    },
+    {
+      "id": "dotnet-tool-update",
+      "commands": ["dotnet"],
+      "words": [["tool"], ["update"]],
+      "reason": "dotnet tool update",
+      "native": [
+        { "argv": ["dotnet", "tool", "update"] }
+      ]
+    },
+    {
+      "id": "dotnet-package-add",
+      "commands": ["dotnet"],
+      "words": [["package"], ["add"]],
+      "reason": "dotnet package add",
+      "native": [
+        { "argv": ["dotnet", "package", "add"] }
+      ]
+    },
+    {
+      "id": "wsl-unregister",
+      "commands": ["wsl"],
+      "options": { "exact": ["--unregister"] },
+      "reason": "wsl --unregister (deletes a Linux distribution with its files)",
+      "native": [
+        { "argv": ["wsl", "--unregister"] }
+      ]
+    },
+    {
+      "id": "delete-tool",
+      "commands": ["rimraf", "del-cli", "trash", "trash-cli", "npkill"],
+      "unless": ["--help", "-h", "--version"],
+      "reason": "{command} (deletes files)",
+      "native": [
+        { "argv": [["rimraf", "del-cli", "trash", "trash-cli", "npkill"]], "bare": true }
+      ]
+    },
+    {
+      "id": "shx-rm",
+      "commands": ["shx"],
+      "words": [["rm"]],
+      "reason": "shx rm",
+      "native": [
+        { "argv": ["shx", "rm"] }
+      ]
+    },
+    {
+      "id": "setx",
+      "commands": ["setx"],
+      "unless": ["/?", "//?", "-?"],
+      "reason": "setx (changes the environment variables for good)",
+      "native": [
+        { "argv": ["setx"] }
+      ]
+    },
+    {
+      "id": "registry-change",
+      "commands": ["reg"],
+      "words": [["add", "delete", "import"]],
+      "reason": "reg {word} (changes the registry)",
+      "native": [
+        { "argv": ["reg", ["add", "delete", "import"]] }
+      ]
+    },
+    {
+      "id": "registry-item-change",
+      "commands": ["set-itemproperty", "sp", "new-itemproperty", "remove-itemproperty", "rp", "clear-itemproperty", "new-item", "ni", "set-item", "si"],
+      "argPattern": "^(-\\w+:)?([\\w.]+\\\\)?(registry::|hk(lm|cu|cr|u|cc):)",
+      "reason": "{command} (changes the registry)",
+      "native": [
+        { "glob": "Set-ItemProperty *HKCU:*" },
+        { "glob": "Set-ItemProperty *HKLM:*" },
+        { "glob": "Set-ItemProperty *Registry::*" },
+        { "glob": "New-ItemProperty *HKCU:*" },
+        { "glob": "New-ItemProperty *HKLM:*" },
+        { "glob": "New-ItemProperty *Registry::*" },
+        { "glob": "Remove-ItemProperty *HKCU:*" },
+        { "glob": "Remove-ItemProperty *HKLM:*" },
+        { "glob": "Remove-ItemProperty *Registry::*" },
+        { "glob": "New-Item *HKCU:*" },
+        { "glob": "New-Item *HKLM:*" },
+        { "glob": "New-Item *Registry::*" }
+      ]
+    },
+    {
+      "id": "netsh-change",
+      "commands": ["netsh"],
+      "argPattern": "^(set|add|delete|reset)$",
+      "reason": "netsh (changes the network settings)",
+      "native": [
+        { "glob": "netsh * set*" },
+        { "glob": "netsh * add*" },
+        { "glob": "netsh * delete*" },
+        { "glob": "netsh * reset*" }
+      ]
+    },
+    {
+      "id": "execution-policy",
+      "commands": ["set-executionpolicy"],
+      "unless": ["Process", "process", "-Scope:Process"],
+      "reason": "Set-ExecutionPolicy (changes which scripts may run)",
+      "native": [
+        { "glob": "Set-ExecutionPolicy *CurrentUser*" },
+        { "glob": "Set-ExecutionPolicy *LocalMachine*" }
+      ]
+    },
+    {
+      "id": "schtasks-change",
+      "commands": ["schtasks"],
+      "argPattern": "^(//?|-)(create|delete|change)$",
+      "reason": "schtasks (changes a scheduled task)",
+      "native": [
+        { "glob": "schtasks /create*" },
+        { "glob": "schtasks /delete*" },
+        { "glob": "schtasks /change*" },
+        { "glob": "schtasks //create*" },
+        { "glob": "schtasks //delete*" },
+        { "glob": "schtasks //change*" }
+      ]
+    },
+    {
+      "id": "scheduled-task-change",
+      "commands": ["register-scheduledtask", "unregister-scheduledtask", "set-scheduledtask", "enable-scheduledtask", "disable-scheduledtask"],
+      "reason": "{command} (changes a scheduled task)",
+      "native": [
+        { "argv": [["Register-ScheduledTask", "Unregister-ScheduledTask", "Set-ScheduledTask", "Enable-ScheduledTask", "Disable-ScheduledTask"]] }
+      ]
+    },
+    {
+      "id": "npm-config-set",
+      "commands": ["npm"],
+      "words": [["config", "c"], ["set", "delete", "rm"]],
+      "unless": ["--location=project"],
+      "reason": "npm config set or delete (changes the user's npm settings)",
+      "native": [
+        { "argv": ["npm", "config", ["set", "delete"]] }
+      ]
+    },
+    {
+      "id": "npm-set",
+      "commands": ["npm"],
+      "words": [["set"]],
+      "unless": ["--location=project"],
+      "reason": "npm set (changes the user's npm settings)",
+      "native": [
+        { "argv": ["npm", "set"] }
       ]
     }
   ]
