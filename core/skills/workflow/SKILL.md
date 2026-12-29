@@ -54,6 +54,7 @@ For a bare `workflow` with no argument, or to say what one level means, read `re
 - `tests=off` writes no tests; the runs still happen as `test_each_task`, `test_end` and `test_gate` say (existing tests).
 - `test_each_task=off`: no scoped or single-test runs during the work, the per-task flow included.
 - `tests=tdd` with `test_each_task=off`: each new test still runs before and after its code, filtered to itself (skill tdd); no other run.
+- maintainable-code with `test_each_task=off`: one baseline and one closing run of the covering tests; no other run.
 - An agent never sees the `workflow:` line: the brief of a coding agent names the `tests` and `test_*` keys the line sets, and the implementer takes a key it does not name at its default.
 - `review=off` wins over `review_at` and `review_push`, not over `audit_rounds`.
 - `audit_rounds` is no OK to change files: skill audit asks for that once, before the first round. A helper agent never starts these audits.

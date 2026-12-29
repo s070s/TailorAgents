@@ -23,7 +23,7 @@ Not for choosing the architecture of a new system (skill system-design) or its t
 - Prefer consistency over a new pattern: reuse the existing helper, error handling and layering. Never swap an existing pattern for a preferred one; when the pattern itself is the problem, report it and ask.
 
 ### 1. Safety net first
-- Run the tests that cover the code (the changed modules and what depends on them) and record the result. Code with no tests around it → write characterization tests in the project's existing test setup first (they pin today's behaviour, bugs included); no test setup at all → adding one is ask-first.
+- Run the tests that cover the code (the changed modules and what depends on them) and record the result. With `tests=off` write no new tests: name the uncovered code in the report. Else code with no tests around it → write characterization tests in the project's existing test setup first (they pin today's behaviour, bugs included); no test setup at all → adding one is ask-first.
 - Start from a clean tree (commit first, as the workflow line's `commit` allows, or note the starting commit).
 
 ### 2. Find the problems with tools, not by eye
@@ -41,7 +41,7 @@ Not for choosing the architecture of a new system (skill system-design) or its t
 - Keep the project's existing structure, naming and idioms; follow its conventions for where new modules go.
 
 ### 4. Change in small steps
-One mechanical move per step: extract function, extract module, move, rename (every reference updated with `rg -F` or ast-grep, docs included), replace duplicate with call, inline, introduce parameter object, split file. After each step: build and the covering tests green, then commit as the workflow line's `commit` allows (one refactor kind per commit, message in the repo's style). A failing step is undone, not patched forward.
+One mechanical move per step: extract function, extract module, move, rename (every reference updated with `rg -F` or ast-grep, docs included), replace duplicate with call, inline, introduce parameter object, split file. After each step: build and the covering tests green (`test_each_task=off`: the build only; the covering tests run once before the first and once after the last step), then commit as the workflow line's `commit` allows (one refactor kind per commit, message in the repo's style). A failing step is undone, not patched forward.
 
 ### 5. Finish
 - Diff review: no behaviour change (same outputs, errors, logs, public signatures), no dead code left, no new dependency, no unrelated reformatting.
