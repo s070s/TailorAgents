@@ -921,6 +921,42 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.ok(fs.existsSync(marker), 'the claim is recorded all the same');
   });
 
+  test('sweep: a call that renames away the marker another call has just made claims nothing', () => {
+    const quickSweep = path.join(target.treeDir, 'hooks', 'cc', 'quick-sweep.js');
+    const marker = clientTempFile('sweep.last');
+    fs.writeFileSync(marker, '');
+    const longAgo = new Date(Date.now() - 60 * MINUTE_MS);
+    fs.utimesSync(marker, longAgo, longAgo);
+    const preload = path.join(testDir, 'other-claim.cjs');
+    // between this call's age check and its rename, another call claims: it leaves a new marker
+    fs.writeFileSync(preload, `const fs = require('fs');
+      const real = fs.statSync;
+      let claimed = false;
+      fs.statSync = (file, ...rest) => {
+        const stats = real(file, ...rest);
+        if (!claimed && String(file).endsWith('sweep.last')) { claimed = true; fs.rmSync(file); fs.writeFileSync(file, ''); }
+        return stats;
+      };`);
+    const result = spawnSync(process.execPath, ['--require', preload, '-e', 'process.stdout.write(String(require(process.argv[1]).quickRunDue()))', quickSweep],
+      { env: { ...testEnvironment(), AGENT_SWEEP_NO_CHILD: '' }, encoding: 'utf8', timeout: RUN_TIMEOUT_MS });
+    assert.equal(result.stdout, 'false', result.stderr);
+    assert.ok(Date.now() - fs.statSync(marker).mtimeMs < MINUTE_MS, 'the marker keeps the other claim time');
+  });
+
+  test('sweep: the detached run does not hold the project folder as its working folder', () => {
+    const tree = path.join(testDir, 'stub-sweep-tree');
+    fs.cpSync(path.join(target.treeDir, 'hooks', 'cc'), tree, { recursive: true });
+    const logFile = path.join(testDir, 'stub-sweep-cwd.log');
+    fs.writeFileSync(path.join(tree, 'sweep.js'), 'require(\'fs\').writeFileSync(process.env.STUB_SWEEP_LOG, process.cwd());\n');
+    fs.rmSync(clientTempFile('sweep.last'), { force: true });
+    const result = spawnSync(process.execPath, ['-e', 'require(process.argv[1]).startOrphansRunIfDue()', path.join(tree, 'quick-sweep.js')],
+      { cwd: testDir, env: { ...testEnvironment(), AGENT_SWEEP_NO_CHILD: '', STUB_SWEEP_LOG: logFile }, encoding: 'utf8', timeout: RUN_TIMEOUT_MS });
+    assert.equal(result.status, 0, result.stderr);
+    const deadline = Date.now() + RUN_TIMEOUT_MS;
+    while (!(fs.existsSync(logFile) && fs.readFileSync(logFile, 'utf8')) && Date.now() < deadline) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
+    assert.equal(fs.readFileSync(logFile, 'utf8'), os.homedir());
+  });
+
   // audit3 K1-05: only the forms a client's client.json names are stopped. Codex's own tool shell form is not recorded
   // (docs/CLIENT-FACTS.md, Codex "Shell on Windows"), so `pwsh.exe -Command '<script>'` is reported there too.
   test('sweep: an orphaned PowerShell wait loop is stopped only in a form its client.json names', () => {

@@ -1078,7 +1078,7 @@ function renderStubSweepTree(name) {
   const tree = path.join(SCRATCH_DIR, name);
   renderTo('codex', tree);
   fs.writeFileSync(path.join(tree, 'hooks', 'cc', 'sweep.js'),
-    `setTimeout(() => require('fs').appendFileSync(process.env.STUB_SWEEP_LOG, process.argv.slice(2).join(' ') + '\\n'), ${STUB_SWEEP_DELAY_MS});\n`);
+    `setTimeout(() => { require('fs').writeFileSync(process.env.STUB_SWEEP_LOG + '.cwd', process.cwd()); require('fs').appendFileSync(process.env.STUB_SWEEP_LOG, process.argv.slice(2).join(' ') + '\\n'); }, ${STUB_SWEEP_DELAY_MS});\n`);
   return tree;
 }
 
@@ -1118,6 +1118,7 @@ test('pre-tool claims the quick sweep itself and starts sweep.js --orphans witho
   assert.ok(fs.existsSync(path.join(freshTemp, 'codex', 'sweep.last')), 'the adapter claimed the interval');
   assert.equal(run.loggedAtReturn, false, `the adapter waited for the sweep (${run.elapsedMs} ms)`);
   assert.deepEqual(waitForStubLine(run.logFile, '--orphans'), ['--orphans']);
+  assert.equal(fs.readFileSync(`${run.logFile}.cwd`, 'utf8'), os.homedir());
 });
 
 test('a startup starts a plain sweep, which queues what it finds for the next prompt (ADAPT-03, not --report)', () => {
@@ -1126,6 +1127,7 @@ test('a startup starts a plain sweep, which queues what it finds for the next pr
   assert.equal(run.result.status, 0, run.result.stderr);
   assert.equal(run.loggedAtReturn, false, 'the adapter waited for the sweep');
   assert.deepEqual(waitForStubLine(run.logFile, ''), ['']);
+  assert.equal(fs.readFileSync(`${run.logFile}.cwd`, 'utf8'), os.homedir());
 });
 
 test('session-end starts the sweep in its own process and answers nothing at once', () => {

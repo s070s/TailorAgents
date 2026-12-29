@@ -214,7 +214,7 @@ function stubScript({ delayMs = 0, stdout = '', exitCode = 0, copyTranscript = f
   return `const fs = require('fs');
 const path = require('path');
 const name = [path.basename(__filename), ...process.argv.slice(2)].join(' ');
-const record = (payload, at) => fs.appendFileSync(path.join(__dirname, 'calls.log'), JSON.stringify({ name, source: payload.source, at, time: Date.now() }) + '\\n');
+const record = (payload, at) => fs.appendFileSync(path.join(__dirname, 'calls.log'), JSON.stringify({ name, source: payload.source, at, time: Date.now(), cwd: process.cwd() }) + '\\n');
 let text = '';
 process.stdin.on('data', chunk => { text += chunk; });
 process.stdin.on('end', () => {
@@ -243,7 +243,7 @@ function stubRuns(folder, name) {
   const file = path.join(folder, 'hooks', 'cc', 'calls.log');
   if (!fs.existsSync(file)) return [];
   const entries = fs.readFileSync(file, 'utf8').trim().split('\n').map(line => JSON.parse(line)).filter(entry => entry.name === name);
-  const runs = entries.filter(entry => entry.at === 'start').map(entry => ({ name, source: entry.source, start: entry.time, end: null }));
+  const runs = entries.filter(entry => entry.at === 'start').map(entry => ({ name, source: entry.source, start: entry.time, end: null, cwd: entry.cwd }));
   entries.filter(entry => entry.at === 'end').forEach((entry, index) => { if (runs[index]) runs[index].end = entry.time; });
   return runs;
 }
@@ -1458,6 +1458,7 @@ test('the plugin starts a plain sweep at its start, and sweep.js --orphans for t
     const started = await startedRuns(folder, 'sweep.js --orphans', 1);
     assert.equal(started.length, 1, 'the orphans run started');
     assert.equal(started[0].end, null, 'the call waited for the orphans run');
+    assert.equal(started[0].cwd, os.homedir(), 'the run does not hold the project folder');
     await beforeCall(guards, 'shell', { command: 'git log' });
     assert.equal((await finishedRuns(folder, 'sweep.js', 1)).length, 1, 'one plain sweep at the start');
     assert.equal((await finishedRuns(folder, 'sweep.js --orphans', 1)).length, 1, 'one orphans run for two shell calls');

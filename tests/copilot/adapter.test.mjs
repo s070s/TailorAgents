@@ -591,7 +591,7 @@ test('pre-tool claims the quick sweep itself and starts sweep.js --orphans witho
   const freshTemp = path.join(SCRATCH_DIR, 'stub-sweep-quick-temp');
   fs.mkdirSync(freshTemp, { recursive: true });
   fs.writeFileSync(path.join(stubTree, 'hooks', 'cc', 'sweep.js'),
-    "setTimeout(() => require('fs').appendFileSync(process.env.STUB_SWEEP_LOG, process.argv.slice(2).join(' ') + '\\n'), 3000);\n");
+    "setTimeout(() => { require('fs').writeFileSync(process.env.STUB_SWEEP_LOG + '.cwd', process.cwd()); require('fs').appendFileSync(process.env.STUB_SWEEP_LOG, process.argv.slice(2).join(' ') + '\\n'); }, 3000);\n");
   const result = spawnSync(process.execPath, [path.join(stubTree, 'hooks', 'copilot-adapter.mjs'), 'pre-tool'], {
     input: JSON.stringify({ toolName: 'powershell', toolArgs: { command: 'git status' }, cwd: PROJECT_DIR }), encoding: 'utf8',
     timeout: HOOK_TIMEOUT_MS, cwd: PROJECT_DIR,
@@ -604,6 +604,7 @@ test('pre-tool claims the quick sweep itself and starts sweep.js --orphans witho
   const deadline = Date.now() + 30000;
   while (!fs.existsSync(logFile) && Date.now() < deadline) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
   assert.equal(fs.readFileSync(logFile, 'utf8'), '--orphans\n');
+  assert.equal(fs.readFileSync(`${logFile}.cwd`, 'utf8'), os.homedir());
 });
 
 test('permission-request logs one line per approval with the tool name and never the arguments', () => {
@@ -669,7 +670,7 @@ test('session-end starts the sweep detached: the answer comes before the sweep h
   renderTo('copilot', stubTree);
   const logFile = path.join(SCRATCH_DIR, 'stub-sweep-end.log');
   fs.writeFileSync(path.join(stubTree, 'hooks', 'cc', 'sweep.js'),
-    "setTimeout(() => require('fs').appendFileSync(process.env.STUB_SWEEP_LOG, process.argv.slice(2).join(' ') + '\\n'), 3000);\n");
+    "setTimeout(() => { require('fs').writeFileSync(process.env.STUB_SWEEP_LOG + '.cwd', process.cwd()); require('fs').appendFileSync(process.env.STUB_SWEEP_LOG, process.argv.slice(2).join(' ') + '\\n'); }, 3000);\n");
   const result = spawnSync(process.execPath, [path.join(stubTree, 'hooks', 'copilot-adapter.mjs'), 'session-end'], {
     input: JSON.stringify({ sessionId: 'detached-end', cwd: PROJECT_DIR }), encoding: 'utf8', timeout: HOOK_TIMEOUT_MS, cwd: PROJECT_DIR,
     env: { ...process.env, STUB_SWEEP_LOG: logFile },
@@ -679,6 +680,7 @@ test('session-end starts the sweep detached: the answer comes before the sweep h
   const deadline = Date.now() + 30000;
   while (!fs.existsSync(logFile) && Date.now() < deadline) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
   assert.ok(fs.existsSync(logFile), 'the stub sweep never ran');
+  assert.equal(fs.readFileSync(logFile + '.cwd', 'utf8'), os.homedir());
 });
 
 test('pre-tool denies every guarded call when a guard script is missing from the install', () => {

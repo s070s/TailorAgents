@@ -51,6 +51,7 @@
 // does not know is still checked.
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -683,6 +684,8 @@ function startDetached(scriptName, args) {
   try {
     const child = spawn(process.execPath, [path.join(GUARDS_DIR, scriptName), ...args], {
       stdio: 'ignore', detached: true, windowsHide: true, env: childEnvironment(),
+      // not the project folder, which Windows could then not delete
+      cwd: os.homedir(),
     });
     child.on('error', error => log(`${scriptName} ${args.join(' ')}: ${error.message}`));
     child.unref();

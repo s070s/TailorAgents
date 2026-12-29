@@ -42,6 +42,7 @@ import { spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -457,6 +458,8 @@ function startDetachedSweep(args) {
   try {
     const child = spawn(process.execPath, [path.join(GUARDS_DIR, 'sweep.js'), ...args], {
       stdio: 'ignore', detached: true, windowsHide: true, env: childEnvironment(),
+      // not the project folder, which Windows could then not delete
+      cwd: os.homedir(),
     });
     child.on('error', error => log(`sweep ${args.join(' ')}: ${error.message}`));
     child.unref();

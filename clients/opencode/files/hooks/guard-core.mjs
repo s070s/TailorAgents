@@ -220,6 +220,8 @@ export function startDetachedSweep(configDir, onSpawnError = () => {}, nodeComma
       detached: true,
       windowsHide: true,
       env: { ...process.env, [CONFIG_DIR_ENV]: configDir },
+      // not the project folder, which Windows could then not delete
+      cwd: os.homedir(),
     });
     child.on('error', error => {
       log(`sweep ${args.join(' ')}: ${error.message}`);
