@@ -311,12 +311,18 @@ describeEachClient(ALL_CLIENTS, target => {
   // existing settings files: settings.json with the switch off (CRLF line ends), settings.local.json with it on
   const SWITCH_OFF_FILE = path.join(TEMP_ROOT, 'switch-existing', SWITCH_FOLDER, 'settings.json');
   const SWITCH_ON_FILE = path.join(path.dirname(SWITCH_OFF_FILE), 'settings.local.json');
+  // another key off ahead of the switch, and an empty settings file
+  const SWITCH_SECOND_FILE = path.join(TEMP_ROOT, 'switch-second', SWITCH_FOLDER, 'settings.json');
+  const SWITCH_EMPTY_FILE = path.join(TEMP_ROOT, 'switch-empty', SWITCH_FOLDER, 'settings.json');
   // the switch's name with its first letter as a JSON \u escape, which JSON.parse reads as the same key
   const ESCAPED_SWITCH = SWITCH === undefined ? '' : `\\u${SWITCH.charCodeAt(0).toString(16).padStart(4, '0')}${SWITCH.slice(1)}`;
   if (SWITCH !== undefined) {
     fs.mkdirSync(path.dirname(SWITCH_OFF_FILE), { recursive: true });
     fs.writeFileSync(SWITCH_OFF_FILE, `{\r\n  "${SWITCH}": false\r\n}\r\n`);
     fs.writeFileSync(SWITCH_ON_FILE, `{ "${SWITCH}": true, "a": 1 }\n`);
+    for (const file of [SWITCH_SECOND_FILE, SWITCH_EMPTY_FILE]) fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(SWITCH_SECOND_FILE, `{ "other": false, "${SWITCH}": false }\n`);
+    fs.writeFileSync(SWITCH_EMPTY_FILE, '');
   }
   const SWITCH_CASES = SWITCH === undefined ? [] : [
     ['a Write that turns the switch on in settings.local.json', { file_path: path.join(PROJECT_SETTINGS, 'settings.local.json'), content: `{ "${SWITCH}": true }\n` }, 2],
@@ -327,6 +333,9 @@ describeEachClient(ALL_CLIENTS, target => {
     ['an Edit from false to true', { file_path: SWITCH_OFF_FILE, old_string: `"${SWITCH}": false`, new_string: `"${SWITCH}": true` }, 2],
     ['an Edit of the value alone, false to true', { file_path: SWITCH_OFF_FILE, old_string: 'false', new_string: 'true' }, 2],
     ['a MultiEdit whose second edit turns the switch on', { file_path: SWITCH_OFF_FILE, edits: [{ old_string: '{', new_string: '{ "b": 1,' }, { old_string: 'false', new_string: 'true' }] }, 2],
+    ['an Edit with replace_all that turns false to true', { file_path: SWITCH_SECOND_FILE, old_string: 'false', new_string: 'true', replace_all: true }, 2],
+    ['an Edit with an empty old text that puts the switch into an empty file', { file_path: SWITCH_EMPTY_FILE, old_string: '', new_string: `{ "${SWITCH}": true }\n`, replace_all: true }, 2],
+    ['a Write that does not parse and names the switch through a \\u escape', { file_path: path.join(PROJECT_SETTINGS, 'settings.json'), content: `{"${ESCAPED_SWITCH}": true` }, 2],
     ['a Write with the switch off', { file_path: path.join(PROJECT_SETTINGS, 'settings.local.json'), content: `{ "${SWITCH}": false }\n` }, 0],
     ['an Edit that adds another key next to the switch off', { file_path: SWITCH_OFF_FILE, old_string: '{', new_string: '{\n  "b": 2,' }, 0],
     ['an Edit whose old text the file lacks', { file_path: SWITCH_OFF_FILE, old_string: `"${SWITCH}": maybe`, new_string: `"${SWITCH}": true` }, 0],
