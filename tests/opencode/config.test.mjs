@@ -16,16 +16,15 @@ const TREE_DIR = renderClients(['opencode'])[0].treeDir;
 const lib = createRequire(import.meta.url)(path.join(TREE_DIR, 'hooks', 'cc', 'lib.js'));
 const SKILLS_DIR = path.join(TREE_DIR, 'skills');
 
-test('every guard script the plugin starts has a time budget in lib.js equal to its timeout', async () => {
-  const { HOOK_TIMEOUTS_MS } = await import(pathToFileURL(path.join(TREE_DIR, 'hooks', 'guard-core.mjs')).href);
-  assert.ok(lib.HOOK_TIME_BUDGETS_MS, 'lib.js names the time budget of each script');
-  for (const [key, timeoutMs] of Object.entries(HOOK_TIMEOUTS_MS)) {
-    assert.equal(lib.HOOK_TIME_BUDGETS_MS[key], timeoutMs, key);
-  }
-  for (const key of Object.keys(lib.HOOK_TIME_BUDGETS_MS)) {
-    // sweep.js --orphans is started detached, so no timeout applies to it
-    if (key !== 'sweep.js --orphans') assert.ok(key in HOOK_TIMEOUTS_MS, `${key} has a timeout in guard-core.mjs`);
-  }
+// Both lib.js and guard-core.mjs read the budgets from client.json, so the scripts to hold them against are the ones the
+// plugin's source starts: its run('<script>', [...]) calls and the detached sweep.
+test('the time budgets name exactly the guard scripts the plugin starts', () => {
+  const source = fs.readFileSync(path.join(TREE_DIR, 'hooks', 'guard-core.mjs'), 'utf8');
+  const keyOf = (script, argumentList) => [script, ...[...argumentList.matchAll(/'([^']*)'/g)].map(match => match[1])].join(' ');
+  const calls = [...source.matchAll(/\brun\('([\w.-]+\.js)', \[([^\]]*)\]/g)].map(match => keyOf(match[1], match[2]));
+  const detached = [...source.matchAll(/\bstartDetachedSweep\(configDir, [^;]*?\[([^\]]*)\]\)/g)].map(match => keyOf('sweep.js', match[1]));
+  assert.ok(detached.includes('sweep.js --orphans'), 'the detached quick sweep is found');
+  assert.deepEqual([...new Set([...calls, ...detached])].sort(), Object.keys(lib.HOOK_TIME_BUDGETS_MS).sort());
 });
 
 const escapeRegex = text => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
