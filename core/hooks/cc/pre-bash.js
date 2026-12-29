@@ -1683,8 +1683,9 @@ function lex(text, dialect) {
   let wordRefs = [];
   // an unquoted { in the word: bash may expand it as {a,b} or {a..c}
   let wordBraces = false;
-  // where in the word the unquoted blanks inside ${ } are: bash splits the text of ${x:-a b} there (withExpansionWords)
-  let wordBlanks = [];
+  // where in the word each unquoted ${ and its } is, and the blanks between them: bash splits the text of ${x:-a b}
+  // there (expansionWords)
+  let wordMarks = [];
   // PowerShell: the word calls a method in an argument ('stash'.Trim()), and the kind of the last glued ( read
   let wordMethodCall = false;
   let wordOpenCalls = 0;
@@ -1773,10 +1774,10 @@ function lex(text, dialect) {
         braces: wordBraces, start: wordStart, end: position };
       if (wordCommas.length > 0) token.items = splitAtOffsets(word, wordCommas);
       if (wordMethodCall) token.methodCall = true;
+      if (wordMarks.length > 0) token.expansionMarks = wordMarks;
       // how many ( glued in it wait for their ) after it (WORD_PAREN)
       if (wordOpenCalls > 0) token.openCalls = wordOpenCalls;
       if (quotedFrom !== null) token.quotedFrom = quotedFrom;
-      if (wordBlanks.length > 0) token.blanks = wordBlanks;
       if (wordBodies.length > 0) token.bodies = wordBodies;
       tokens.push(token);
       if (dialect === 'powershell') noteWord(token);
@@ -1787,7 +1788,7 @@ function lex(text, dialect) {
     wordExpansions = [];
     wordRefs = [];
     wordBraces = false;
-    wordBlanks = [];
+    wordMarks = [];
     wordBodies = [];
     wordMethodCall = false;
     wordOpenCalls = 0;
@@ -2032,7 +2033,7 @@ function lex(text, dialect) {
     } else if (groups[groups.length - 1] === 'brace' && BRACE_TEXT.includes(char)) {
       // ${line%% #*}, ${x:-a b}, PowerShell ${env:ProgramFiles(x86)}: text of the word up to the }
       masked = `${masked.slice(0, -1)} `;
-      if (/\s/.test(char)) wordBlanks.push(word.length);
+      if (/\s/.test(char)) wordMarks.push({ offset: word.length, kind: 'blank' });
       word += char;
       inWord = true;
     } else if (char === '#' && !inWord && dialect !== 'cmd') {
@@ -2189,11 +2190,13 @@ function lex(text, dialect) {
       openGroup('brace');
       masked += next;
       wordRefs.push({ offset: word.length, kind: 'variable', quoted: false });
+      wordMarks.push({ offset: word.length, kind: 'open' });
       word += '${';
       inWord = true;
       index++;
     } else if (char === '}' && groups[groups.length - 1] === 'brace') {
       closeGroup();
+      wordMarks.push({ offset: word.length, kind: 'close' });
       word += char;
       inWord = true;
     } else if (char === '{' && !inExpansion() && (!inWord || (dialect === 'powershell' && !bracesStayInWord(index)))
@@ -2440,7 +2443,9 @@ function appendToWord(token, piece) {
   token.value += piece.value;
   token.quoted = token.quoted || piece.quoted;
   piece.expansions.forEach(expansion => token.expansions.push(expansion));
-  piece.refs.forEach(ref => token.refs.push({ ...ref, offset: ref.offset + offset }));
+  const shifted = marks => marks.map(mark => ({ ...mark, offset: mark.offset + offset }));
+  token.refs.push(...shifted(piece.refs));
+  if (piece.expansionMarks) token.expansionMarks = [...(token.expansionMarks || []), ...shifted(piece.expansionMarks)];
   token.braces = token.braces || piece.braces;
   token.group = token.group || piece.group;
   token.end = piece.end;
@@ -7906,9 +7911,20 @@ function recordPosixCandidates(command, context, add) {
   const first = statement[0].value;
   // the names of the $( ) the line ends with
   const lastNames = command.lastGroup && !command.afterResolved ? substitutedNames(command.lastGroup, 0, context) : null;
-  const arrayAt = DECLARE_COMMANDS.has(first) ? statement.findIndex(token => BASH_ARRAY.test(token.value)) : 0;
-  const array = arrayAt < 0 ? null : BASH_ARRAY.exec(statement[arrayAt].value);
-  if (array) {
+  const isAssignment = token => /^[A-Za-z_]\w*\+?=/.test(token.value);
+  const recordAssignments = tokens => tokens.filter(isAssignment).forEach(token => {
+    const [assigned, name, append] = /^([A-Za-z_]\w*)(\+?)=/.exec(token.value);
+    // f=$(x): the output of a $( ) that ends the line is no part of the word
+    const glued = command.lastGroupJoins && token === words[words.length - 1] && !token.substituted && !token.candidates;
+    const valuesOf = written => changedTexts(valueTexts(written, context, 'posix'), text => text.slice(assigned.length));
+    const names = glued ? lastNames || [] : substitutedNames(token, assigned.length, context);
+    add(name, names || textsWhenNeeded(token, context, valuesOf), append !== '');
+  });
+  // a=(x y), also after declare or another assignment: LC_ALL=${LANG%% *} a=(x y)
+  const arrayAt = statement.findIndex(token => BASH_ARRAY.test(token.value));
+  if (arrayAt >= 0 && (DECLARE_COMMANDS.has(first) || statement.slice(0, arrayAt).every(isAssignment))) {
+    recordAssignments(statement.slice(0, arrayAt));
+    const array = BASH_ARRAY.exec(statement[arrayAt].value);
     const lists = arrayItems(command, statement.slice(arrayAt), array[0].length, context);
     if (command.lastGroupJoins) lists.push(lastNames || []);
     // (a+=(x) adds an item, not text to the last one)
@@ -7926,16 +7942,7 @@ function recordPosixCandidates(command, context, add) {
     statement.slice(1).filter(token => /^[A-Za-z_]\w*$/.test(token.value)).forEach(token => add(token.value, []));
     return;
   }
-  const isAssignment = token => /^[A-Za-z_]\w*\+?=/.test(token.value);
-  if (!DECLARE_COMMANDS.has(first) && !statement.every(isAssignment)) return;
-  statement.filter(isAssignment).forEach(token => {
-    const [assigned, name, append] = /^([A-Za-z_]\w*)(\+?)=/.exec(token.value);
-    // f=$(x): the output of a $( ) that ends the line is no part of the word
-    const glued = command.lastGroupJoins && token === words[words.length - 1] && !token.substituted && !token.candidates;
-    const valuesOf = written => changedTexts(valueTexts(written, context, 'posix'), text => text.slice(assigned.length));
-    const names = glued ? lastNames || [] : substitutedNames(token, assigned.length, context);
-    add(name, names || textsWhenNeeded(token, context, valuesOf), append !== '');
-  });
+  if (DECLARE_COMMANDS.has(first) || statement.every(isAssignment)) recordAssignments(statement);
 }
 
 // The texts of the items of a bash array, one list per word: a=(x "$y"), a=([0]=x), over several lines too.
@@ -7953,6 +7960,9 @@ function arrayItems(command, statement, openerLength, context) {
   return lists;
 }
 
+// A field of such a text: a blank ends it, but not one inside a ${ } the hook could not read (${x%% *}).
+const CANDIDATE_FIELD = /(?:\$\{(?:[^{}]|\$\{[^{}]*\})*\}|[^ \t\n])+/g;
+
 // The words the shell makes of each text a word may stand for: an unquoted expansion splits at its spaces, and a brace
 // group makes a word of each alternative.
 function candidateFields(token, context, dialect) {
@@ -7967,7 +7977,7 @@ function candidateFields(token, context, dialect) {
 function fieldsOfText(text, token, dialect) {
   const written = token.candidatesOf || token;
   const splits = dialect === 'posix' && (written.refs || []).some(ref => !ref.quoted);
-  const fields = splits ? text.split(DEFAULT_IFS_SPLIT).filter(Boolean) : [text];
+  const fields = splits ? text.match(CANDIDATE_FIELD) || [] : [text];
   return dialect === 'posix' && written.braces ? fields.flatMap(field => braceExpansions(field) || [field]) : fields;
 }
 
@@ -8207,11 +8217,13 @@ function checkCandidateReadings(expanded, context, line, at) {
   })));
   const textOf = (texts, number) => (number < texts.length ? texts[number] : texts[0]);
   const isPassedOn = (texts, text) => !mayBeRefused(ownPart(texts, text), name, context, directories);
+  const assignments = leadingAssignments(command.words, context.dialect);
+  const fieldsOf = (token, text, index) => (index < assignments ? [text] : fieldsOfText(text, token, context.dialect));
   numbers.forEach(number => {
     context.passesNames = showsOnly || (passesNames && lists.every(texts => isPassedOn(texts, textOf(texts, number))));
     const fileText = (texts, file) => (texts ? textOf(texts, number) : file);
-    const words = command.words.flatMap(token => (token.candidates
-      ? fieldsOfText(textOf(token.candidates, number), token, context.dialect).map(value => ({ ...token, value, refs: [], unresolved: false,
+    const words = command.words.flatMap((token, index) => (token.candidates
+      ? fieldsOf(token, textOf(token.candidates, number), index).map(value => ({ ...token, value, refs: [], unresolved: false,
         variants: null, items: token.items ? value.split(',') : undefined })) : [token]));
     checkCandidateReading({ ...command, words, redirectTargets: command.redirectTargets.map((file, index) => fileText(redirects[index], file)),
       inputs: command.inputs.map((file, index) => fileText(inputs[index], file)), inputTokens: [] }, written[start], context);
@@ -9834,7 +9846,7 @@ function writtenWordsReason(command, callsName, context) {
   if (start >= written.length) return null;
   const args = written.slice(start + 1);
   if (callsName && isComputedWord(written[start], context.dialect)) {
-    const reason = computedCommandReason(written[start], withOwnArguments(command.writtenWords[start], args));
+    const reason = computedNameReason(written[start], command.writtenWords[start], args);
     if (reason) return reason;
   }
   const name = commandName(written[start]);
@@ -10198,7 +10210,8 @@ function analyzeCommand(command, runsAsScript, context, depth, dotSources = 0) {
   // the command as written counted the waits its shell text holds (docker exec $(x) bash -c "sleep 20"): the longest
   // reading counts, not the sum of the readings
   let longest = context.sleepSeconds || 0;
-  for (const reading of commandsInArguments(written, context.dialect)) {
+  const readings = [written, ...(whole === written ? [] : [whole])].flatMap(reading => commandsInArguments(reading, context.dialect));
+  for (const reading of readings) {
     context.sleepSeconds = waitedBefore;
     readAlso(reading);
     longest = Math.max(longest, context.sleepSeconds);
@@ -10310,34 +10323,106 @@ function withGluedAssignmentSplit(command) {
   return { ...command, words: [target, operator, first, ...rest] };
 }
 
-// What ${x:-a b} gives in bash when x is unset, and ${x:+a b} when it is set (group 1): words of the command.
-const EXPANSION_WORDS = /^\$\{[A-Za-z_]\w*:?[-=+]([\s\S]*)\}$/;
+// The start of a bash ${ } whose text gives words of the command, up to that text: ${x:-a b}, ${v[0]:+a b}, ${1-a b},
+// ${!x:=a b} and the replacement of ${x/y/a b}. The text of any other one (${x%% *}) is a pattern or a number.
+const EXPANSION_TEXT_START = /^\$\{!?(?:[A-Za-z_]\w*|\d+|[@*#?$!-])(?:\[[\s\S]*?\])?(?::?[-=+]|\/[/#%]?(?:\\.|[^\\/])*\/)/;
 
-const givesExpansionWords = token => Boolean(token.blanks) && EXPANSION_WORDS.test(token.value);
-
-// The words such a token may give, each with the variables and substitutions in it; none for any other token.
+// The words bash may make of a word with a ${x:-a b} in it: a and b, or foo, --x and y of foo${o:+ --x y}. Each keeps the
+// variables and substitutions in it. null for a word no ${ } text splits.
 function expansionWords(token) {
-  if (!givesExpansionWords(token)) return [];
-  const textStart = token.value.length - 1 - EXPANSION_WORDS.exec(token.value)[1].length;
-  const ends = [...token.blanks, token.value.length - 1].filter(offset => offset >= textStart);
-  return ends.map((end, at) => {
-    const start = at === 0 ? textStart : ends[at - 1] + 1;
-    const refs = (token.refs || []).filter(ref => ref.offset >= start && ref.offset < end)
-      .map(ref => ({ ...ref, offset: ref.offset - start }));
-    return { type: 'word', value: token.value.slice(start, end), quoted: token.quoted, expansions: [], refs, braces: false };
-  }).filter(word => word.value !== '');
+  const written = token.candidatesOf || token;
+  const marks = written.expansionMarks || [];
+  if (!marks.some(mark => mark.kind === 'blank')) return null;
+  const { value } = written;
+  const refs = written.refs || [];
+  const words = [];
+  let word = null;
+  let nextRef = 0;
+  let cursor = 0;
+  const newWord = () => {
+    word = { type: 'word', value: '', quoted: written.quoted, expansions: [], refs: [], braces: written.braces };
+    words.push(word);
+  };
+  const addText = end => {
+    for (; nextRef < refs.length && refs[nextRef].offset < end; nextRef++) {
+      const { offset } = refs[nextRef];
+      if (offset >= cursor) word.refs.push({ ...refs[nextRef], offset: word.value.length + offset - cursor });
+    }
+    word.value += value.slice(cursor, end);
+  };
+  newWord();
+  // the open ${ }: whether the text of each gives words
+  const open = [];
+  const closers = closingMarks(marks);
+  marks.forEach((mark, at) => {
+    const givesWords = open.every(Boolean) && mark.offset >= cursor;
+    if (mark.kind === 'open') {
+      const start = givesWords ? EXPANSION_TEXT_START.exec(value.slice(mark.offset, closers.get(at))) : null;
+      open.push(Boolean(start));
+      if (!start) return;
+      addText(mark.offset);
+      cursor = mark.offset + start[0].length;
+      return;
+    }
+    if (givesWords && open.length > 0) {
+      addText(mark.offset);
+      cursor = mark.offset + 1;
+      if (mark.kind === 'blank') newWord();
+    }
+    if (mark.kind === 'close') open.pop();
+  });
+  addText(value.length);
+  if (words.length === 1) return null;
+  const read = words.filter(({ value: text }) => text !== '');
+  // (${x:-$(y) git stash}: the word after a $( ) may start a command, see commandsInArguments)
+  const endsInSubstitution = ({ value: text, refs: own }) => own.some(ref => ref.kind === 'substitution' && ref.offset + ref.length === text.length);
+  read.forEach((part, at) => {
+    if (at === 0 ? token.afterGroup : endsInSubstitution(read[at - 1])) part.afterGroup = true;
+  });
+  return read;
 }
 
-// The arguments of a command whose name is computed, with those the name may bring itself: ${DC:-docker compose} up -d
-// has compose, up and -d.
-const withOwnArguments = (name, args) => [...expansionWords(name).slice(1).map(token => token.value), ...args];
+// The offset of the } of each ${ among a word's marks, by the place of the ${ in the list.
+function closingMarks(marks) {
+  const open = [];
+  const closers = new Map();
+  marks.forEach((mark, at) => {
+    if (mark.kind === 'open') open.push(at);
+    if (mark.kind === 'close' && open.length > 0) closers.set(open.pop(), mark.offset);
+  });
+  return closers;
+}
 
-// The command with each word that is a ${x:-a b} or ${x:+a b} as the words it may give: npx vitest ${o:+a --watch} is
+// How many words of a bash command are assignments before its name (X=${y:-a b} cmd): bash splits none of them.
+function leadingAssignments(tokens, dialect) {
+  if (dialect !== 'posix') return 0;
+  const first = tokens.findIndex(token => !ASSIGNMENT.test(token.value));
+  return first < 0 ? tokens.length : first;
+}
+
+// The ask of a command whose name is computed (computedCommandReason), with the words the name may bring itself:
+// ${DC:-docker compose} up -d has compose, up and -d. A name that is known (docker) is checked with its words by
+// withExpansionWords; for the guess at another program the variable may hold, the last of them is read with the } it is
+// written with, so the -r of ${CP:-cp -r} src and the upgrade of ${HELM:-helm upgrade} x are no words of rm or npm.
+function computedNameReason(target, token, args) {
+  const [name, ...own] = (expansionWords(token) || []).map(({ value }) => value);
+  if (own.length > 0 && !isComputedWord(name)) own.push(`${own.pop()}}`);
+  return computedCommandReason(target, [...own, ...args]);
+}
+
+// The command with each word that holds a ${x:-a b} or ${x:+a b} as the words it may give: npx vitest ${o:+a --watch} is
 // read as npx vitest a --watch too, and ${x:-$a $b} as $a $b. The command itself when it has no such word.
 function withExpansionWords(command, context) {
-  if (!command.words.some(givesExpansionWords)) return command;
-  const words = command.words.flatMap(token => (givesExpansionWords(token) ? expansionWords(token) : [token]));
-  return expandCommandWords({ ...command, words }, context, 'posix');
+  const assignments = leadingAssignments(command.words, 'posix');
+  let changed = false;
+  const words = command.words.flatMap((token, index) => {
+    const parts = index < assignments ? null : expansionWords(token);
+    if (!parts) return [token];
+    changed = true;
+    // (a word the hook made several of, all of the same written word, is read once)
+    return token.candidatesOf && command.words[index - 1]?.candidatesOf === token.candidatesOf ? [] : parts;
+  });
+  return changed ? expandCommandWords({ ...command, words }, context, 'posix') : command;
 }
 
 // The command with each computed list word (see the lexer's closeList) as a list of the literals it holds, or left out
@@ -10430,9 +10515,9 @@ function analyzeCommandWords(command, runsAsScript, context, depth, dotSources) 
     if (!context.confirmation && callsName && isComputedWord(words[start], context.dialect)) {
       // named as checkComputedCalls names it (& $g), so the line's list holds the ask once
       const target = context.dialect === 'powershell' ? `& ${words[start]}` : words[start];
-      const allArgs = withOwnArguments(command.words[start], args);
-      context.confirmation = computedCommandReason(target, allArgs)
-        || unknownCommandWordsReason(command.words[start], allArgs, words[start - 1]);
+      const ownArgs = (expansionWords(command.words[start]) || []).slice(1).map(token => token.value);
+      context.confirmation = computedNameReason(target, command.words[start], args)
+        || unknownCommandWordsReason(command.words[start], [...ownArgs, ...args], words[start - 1]);
     }
     // xargs runs the command with words it reads from its input: unknown input makes them computed words
     const policyArgs = command.xargsInputUnknown ? [...args, XARGS_INPUT_WORD] : args;
@@ -11337,6 +11422,8 @@ function analyzeText(text, context, depth, dialect, inputsRunAsScript = false) {
     context.namesUse = namesUse;
     checkCandidateReadings(command, context, line, index);
     checkListedCheckout(command, line, index, context);
+    const whole = dialect === 'posix' ? withExpansionWords(command, context) : command;
+    if (whole !== command) checkCandidateReadings(whole, context, line, index);
     recordKnownValues(command, context, dialect);
     recordCandidates(command, context, dialect, line, index);
     recordStatementAssignments(command, context);
