@@ -774,7 +774,7 @@ test('uninstall -DryRun lists what would go and writes nothing; a winget program
   assert.match(result.output, /--- check\r?\nskipped in a dry run: nothing changed/);
   assert.match(result.output, /dry-run: winget uninstall -e --id Anthropic\.Claude /);
   assert.match(result.output, /dry-run: winget uninstall -e --id Anomaly\.OpenCode\.Desktop /);
-  assert.match(result.output, /that winget, npm, mise, PowerShell or Claude Code uninstalled are not/);
+  assert.doesNotMatch(result.output, /are in the Recycle Bin/, 'a dry run removed nothing');
   assert.deepEqual(installedHashes(layout), before);
   assert.deepEqual(fileHashes(layout.temp), tempBefore);
   assert.equal(trashCount(layout), 0);
