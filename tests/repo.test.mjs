@@ -142,9 +142,10 @@ describeEachClient(ALL_CLIENTS, target => {
   test(`skill descriptions together stay within ${DESCRIPTION_BUDGET_CHARS} characters`, t => {
     const fieldsOfSkills = skillFiles(SKILLS_DIR).map(filePath => readFrontmatter(filePath) || {});
     const total = fieldsOfSkills.reduce((sum, fields) => sum + (fields.description || '').length, 0);
-    const listed = fieldsOfSkills.reduce((sum, fields) => sum + (fields.name || '').length + (fields.description || '').length, 0);
+    // Claude Code lists a skill as "- name: description" and its budget counts the names too (CLIENT-FACTS)
+    const listed = fieldsOfSkills.reduce((sum, fields) => sum + `- ${fields.name}: ${fields.description}\n`.length, 0);
     const warning = total > DESCRIPTION_BUDGET_CHARS * DESCRIPTION_WARN_SHARE ? ' WARNING: above 95 % of the budget' : '';
-    t.diagnostic(`${target.id}: descriptions ${total} of ${DESCRIPTION_BUDGET_CHARS} characters (${DESCRIPTION_BUDGET_CHARS - total} left), name + description ${listed}${warning}`);
+    t.diagnostic(`${target.id}: descriptions ${total} of ${DESCRIPTION_BUDGET_CHARS} characters (${DESCRIPTION_BUDGET_CHARS - total} left), as list lines ${listed}${target.id === 'claude' ? ' (Claude Code: 8000 for a 200K window)' : ''}${warning}`);
     assert.ok(total <= DESCRIPTION_BUDGET_CHARS, `descriptions total ${total} characters`);
   });
 
