@@ -344,3 +344,32 @@ test('a parameter PowerShell itself rejects exits 1, as the script says (R4-SKMI
   assert.equal(runConvert('-In', docxPath, '-Out', path.join(testDir, 'x.pdf'), '-TimeoutSeconds', '0').status, 1);
   assert.match(fs.readFileSync(CONVERT, 'utf8'), /PowerShell itself rejected a\s+parameter/);
 });
+
+// R4-SKMISC2-08: a time limit that cannot be set up (a refused Start-Process) leaves no hidden Word open. The script's
+// functions run here with a Register-WordTimeLimit that throws; the test looks at and ends only the Word it holds.
+test('a Word whose time limit cannot be set up is ended (R4-SKMISC2-08)', t => {
+  const run = spawnSync('pwsh', ['-NoProfile', '-NonInteractive', '-Command', [
+    "$ErrorActionPreference = 'Stop'", 'Set-StrictMode -Version 3.0',
+    '$tree = [Management.Automation.Language.Parser]::ParseFile($env:CONVERT_SCRIPT, [ref]$null, [ref]$null)',
+    'foreach ($statement in $tree.EndBlock.Statements) {',
+    "  if ($statement.Extent.Text -like '$WORD_*' -or $statement -is [Management.Automation.Language.FunctionDefinitionAst]) { . ([scriptblock]::Create($statement.Extent.Text)) }",
+    '}',
+    'function New-Object([string] $ComObject) {',
+    '  $word = Microsoft.PowerShell.Utility\\New-Object -ComObject $ComObject',
+    "  if ($word.Visible -or $word.Documents.Count -gt 0) { [Console]::Out.WriteLine('handed back an open Word'); exit 0 }",
+    '  $script:heldWord = [Runtime.InteropServices.Marshal]::GetUniqueObjectForIUnknown([Runtime.InteropServices.Marshal]::GetIUnknownForObject($word))',
+    '  return $word',
+    '}',
+    "function Register-WordTimeLimit { throw 'refused' }",
+    '$heldWord = $null',
+    "try { if (-not (Convert-WithWord -Source $env:FIXTURE_DOCX -Target $env:FIXTURE_PDF -Direction 'docx-to-pdf' -TimeLimitSeconds 200)) { 'Microsoft Word is not installed'; exit 0 } }",
+    "catch { \"failed: $($_.Exception.Message)\" }",
+    "$state = try { \"documents $($heldWord.Documents.Count)\" } catch { 'ended' }",
+    '"Word: $state"',
+    "if ($state -ne 'ended') { $heldWord.Quit(0) }"].join('\n')], { encoding: 'utf8', timeout: RUN_TIMEOUT_MS, env: { ...process.env, CONVERT_SCRIPT: CONVERT, FIXTURE_DOCX: docxPath, FIXTURE_PDF: path.join(testDir, 'CV-no-limit.pdf') } });
+  if (run.error?.code === 'ENOENT') return t.skip('pwsh is not installed');
+  assert.equal(run.status, 0, run.stderr);
+  if (/not installed|handed back/.test(run.stdout)) return t.skip(run.stdout.trim());
+  assert.match(run.stdout, /^failed: refused\s*$/m, run.stdout);
+  assert.match(run.stdout, /^Word: ended\s*$/m, run.stdout);
+});

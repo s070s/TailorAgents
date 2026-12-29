@@ -577,7 +577,7 @@ test('install codex twice with a PC\'s own role model line reports no replaced f
 
 test('install codex merges config.toml while Node prints warnings of its own (R4-INCODEX-09)', { skip: noPwsh }, () => {
   const layout = newCodexHome('node-warnings');
-  const result = runInstall(layout, ['-Clients', 'codex', '-Set', 'Essentials'], { env: { NODE_OPTIONS: '--inspect=0' } });
+  const result = runInstall(layout, ['-Clients', 'codex', '-Set', 'Essentials'], { extraEnv: { NODE_OPTIONS: '--inspect=0' } });
   assert.equal(result.status, 0, result.output);
   assert.doesNotMatch(result.output, /^issue:/m);
   assert.ok(fs.existsSync(path.join(layout.codex, 'hooks.json')), result.output);
