@@ -562,17 +562,22 @@ function check(call) {
 
 // The -z entries of a git run that only reads: no lock taken, no object written; null when it failed.
 function gitEntries(call, args) {
-  const result = runGit(call, args, STAGED_LISTING_TIMEOUT_MS);
+  const result = runGit(call, ['--no-optional-locks', ...args], STAGED_LISTING_TIMEOUT_MS);
   return result.status === 0 ? result.stdout.split('\0').filter(Boolean) : null;
 }
 
 // git's files under the pathspecs that a stage would take: the changed tracked ones, and with `untracked` (the flags of
-// git ls-files that list them) the new ones. Names are relative to the folder git runs in; a deleted file is left out.
+// git ls-files that list them) the new ones; a deleted file is left out. The changed ones come from git diff: ls-files -m
+// looks at one file after the other and takes over a second in a repo of many thousand files.
 function changedFiles(call, pathspecs, untracked = []) {
-  const entries = gitEntries(call, ['ls-files', '-z', '-t', '-m', ...untracked, '--', ...pathspecs]);
-  if (entries === null) return null;
-  const files = entries.map(entry => ({ path: path.resolve(call.workFolder, entry.slice(2)), isNew: entry.startsWith('? ') }));
-  return files.filter(file => file.isNew || fs.existsSync(file.path));
+  const changed = gitEntries(call, ['diff', '-z', '--name-only', '--no-relative', '--diff-filter=d', '--', ...pathspecs]);
+  const added = untracked.length === 0 ? [] : gitEntries(call, ['ls-files', '-z', ...untracked, '--', ...pathspecs]);
+  if (changed === null || added === null) return null;
+  // (git diff prints names from the repo top, ls-files from the folder git runs in)
+  return [
+    ...changed.map(name => ({ path: path.resolve(call.top, name), isNew: false })),
+    ...added.map(name => ({ path: path.resolve(call.workFolder, name), isNew: true })),
+  ];
 }
 
 const WHOLE_TREE = [':/'];
