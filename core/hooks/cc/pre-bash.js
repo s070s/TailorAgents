@@ -101,11 +101,11 @@ function bracketDepth(text) {
   return deepest;
 }
 const SEPARATOR_OPS = new Set([';', '&&', '||', '|', '|&', '&', '\n', '$(', '(', '@(', ')', '{', '}']);
-// What keeps a glued { in its PowerShell word (see the lexer's bracesStayInWord): the character before it, of @{ }
-// (stash@{0} too), ${name} and git's v1^{commit}; or names only in the braces (sticky, at the {), after a character of a path.
+// The character before a glued { whose braces are text of the PowerShell word, no script block: @{ } (stash@{0} too),
+// ${name} and git's v1^{commit}.
 const WORD_BRACE_BEFORE = /[@$^]/;
-const BRACED_NAMES = /\{[\w.,*-]*\}/y;
-const PATH_CHARACTER = /[\w.*\\/]/;
+// A key and its = right before a glued { in a PowerShell @{ }: @{e={...}}, or e={...} after a blank or a ; in it.
+const HASHTABLE_KEY_START = /(?:^|\{)\w+=$/;
 // cmd //c is the Git Bash spelling of cmd /c (a single / would be turned into a path)
 const NESTED_COMMAND_FLAGS = new Set(['-c', '-command', '/c', '/k', '//c', '//k']);
 const SHELL_PROGRAMS = new Set(['cmd', 'pwsh', 'powershell', 'bash', 'sh', 'zsh', 'dash', 'ksh', 'wsl']);
@@ -599,6 +599,8 @@ const PROCESS_ID = /^(\d+,?)+$|^[$%]/;
 const NUMERIC_PIDS = /^(\d+,?)+$/;
 // ForEach-Object (and its % and foreach aliases): `Get-Process node | % Kill` calls .Kill() on each process.
 const FOREACH_COMMANDS = new Set(['foreach-object', 'foreach', '%']);
+// The PowerShell commands that run a script block for each item of the pipe.
+const ITEM_BLOCK_COMMANDS = new Set([...FOREACH_COMMANDS, 'where-object', 'where', '?']);
 // A word only known at run time: a variable or a bash $( ) kept in its word, a PowerShell array @( ), splat @name or
 // hashtable @{ } (git @{a='stash'}.a runs git stash).
 const COMPUTED_WORD = /^(\$|@[\w({]|`)/;
@@ -1661,8 +1663,8 @@ function lex(text, dialect) {
   const substitutions = [];
   // the substitutions of the word being read
   let wordBodies = [];
-  const addSubstitution = body => {
-    const substitution = { body };
+  const addSubstitution = (body, isBlock = false) => {
+    const substitution = { body, isBlock };
     substitutions.push(substitution);
     wordBodies.push(substitution);
   };
@@ -1875,24 +1877,29 @@ function lex(text, dialect) {
     if (source.startsWith('[') && text[wordStart - 1] !== ')' && !atExpressionStart()) return 'group';
     return 'method';
   };
+  // the words of the PowerShell statement being read, without the target and operator of an assignment
+  const statementValueWords = () => {
+    const { words } = levels[levels.length - 1];
+    const assignment = powershellAssignment(words);
+    return assignment ? assignment.valueTokens : words;
+  };
   // PowerShell reads the statement's next word as an expression: nothing came before it in the statement but an
   // assignment and casts ($x = [IO.File]::ReadAllText(...), [void] [IO.File]::WriteAllText(...)).
-  const atExpressionStart = () => {
-    const words = levels[levels.length - 1].words;
-    const assignment = powershellAssignment(words);
-    const valueWords = assignment ? assignment.valueTokens : words;
-    return valueWords.every(token => !token.quoted && POWERSHELL_CAST_WORD.test(token.value));
-  };
-  // PowerShell: whether a { glued to the word being read is part of it. Any other one ends the word and opens a block:
-  // try{ }, else{ }, function f{ }, $sb={ }, -Process{ }, %{ }, .{ }, a hashtable key's e={ }, a method's .ForEach({ }).
-  // An empty {} stays (xargs -I{}), and so do names in the path or glob of an argument (rg x -g *.{ts,tsx}).
+  const atExpressionStart = () => statementValueWords().every(token => !token.quoted && POWERSHELL_CAST_WORD.test(token.value));
+  // PowerShell: whether a { glued to the word being read is part of it. One in an argument of a command stays, so the
+  // words after its } stay the command's (rg [0-9]{3} .env), and its text is checked as a block of its own
+  // (argumentBrace); so do an empty {} (xargs -I{}) and WORD_BRACE_BEFORE's, which hold no block. Any other one ends the
+  // word and opens a block: try{ }, else{ }, function f{ }, $sb={ }, %{ }, .{ }, $x.ForEach({ }), a hashtable key's
+  // e={ }, ForEach-Object -Process{ }.
+  const holdsNoBlock = index => WORD_BRACE_BEFORE.test(text[index - 1]) || text[index + 1] === '}';
   const bracesStayInWord = index => {
-    if (WORD_BRACE_BEFORE.test(text[index - 1]) || text[index + 1] === '}') return true;
-    BRACED_NAMES.lastIndex = index;
-    return PATH_CHARACTER.test(text[index - 1]) && BRACED_NAMES.test(text) && !/^-\w*$/.test(word)
-      && !atExpressionStart() && !keywordStatement(levels[levels.length - 1])
-      && !(POWERSHELL_METHOD_WORD.test(word) && POWERSHELL_METHOD_SOURCE_START.test(text.slice(wordStart, index)));
+    if (holdsNoBlock(index)) return true;
+    if (atExpressionStart() || keywordStatement(levels[levels.length - 1])) return false;
+    if (groups[groups.length - 1] === 'word-brace' && HASHTABLE_KEY_START.test(word)) return false;
+    return !(/^-\w+$/.test(word) && ITEM_BLOCK_COMMANDS.has(commandName(statementValueWords()[0].value)));
   };
+  // the outermost { } in an argument whose text is a block of its own: where the text starts, and the groups around it
+  let argumentBrace = null;
   // A substitution that only prints the home folder ($(cygpath -u ~), `echo ~`, PowerShell (Resolve-Path ~).Path)
   // becomes ~ in its word, so the path glued to it is read as a home path. `open` is the ( or backtick; the index of
   // the text after the substitution, or -1 when it is no such substitution. `start` ($ or the opener) is in `masked`
@@ -2261,8 +2268,16 @@ function lex(text, dialect) {
       if (char === '{' && posix) wordBraces = true;
       if (dialect === 'powershell') {
         if (char === ',' && wordNesting === 0) wordCommas.push(word.length);
-        if (char === '{') openGroup('word-brace');
-        else if (char === '}' && groups[groups.length - 1] === 'word-brace') closeGroup();
+        if (char === '{') {
+          if (!argumentBrace && !holdsNoBlock(index)) argumentBrace = { start: index + 1, depth: groups.length };
+          openGroup('word-brace');
+        } else if (char === '}' && groups[groups.length - 1] === 'word-brace') {
+          closeGroup();
+          if (argumentBrace && groups.length <= argumentBrace.depth) {
+            addSubstitution(text.slice(argumentBrace.start, index), true);
+            argumentBrace = null;
+          }
+        }
         if ('([{'.includes(char)) wordNesting++;
         else if (']}'.includes(char)) wordNesting = Math.max(0, wordNesting - 1);
       }
@@ -11241,7 +11256,7 @@ function analyzeText(text, context, depth, dialect, inputsRunAsScript = false) {
   // folder and the variables the line has set by then
   const uncheckedBodies = new Set(substitutions);
   const checkBodies = bodies => bodies.filter(substitution => uncheckedBodies.delete(substitution))
-    .forEach(substitution => analyzeSubstitution(substitution.body, context, depth, dialect));
+    .forEach(substitution => analyzeSubstitution(substitution, context, depth, dialect));
   // A relative redirect is judged against the directory of a `cd <dir> &&` before it. Any other way of reaching
   // the redirect (||, ;, |, &, newline, subshell, $( ), a failed cd or another directory command leaves it unknown.
   const startCwd = context.cwd;
@@ -11327,11 +11342,12 @@ function analyzeText(text, context, depth, dialect, inputsRunAsScript = false) {
 }
 
 // The text of a quoted "$( )" or `...`: it runs in a subshell, so what it sets ends there, and its output is handed on
-// to a command of the texts around it (checkSecretNamesHandedOn). What the command before it leaves for the one that
-// holds it (names fed into a pipe, a path being joined) stays, and its own ask joins the line's list.
-function analyzeSubstitution(body, context, depth, dialect) {
+// to a command of the texts around it (checkSecretNamesHandedOn); that of a script block in an argument (`isBlock`) is
+// not. What the command before it leaves for the one that holds it (names fed into a pipe, a path being joined) stays,
+// and its own ask joins the line's list.
+function analyzeSubstitution({ body, isBlock }, context, depth, dialect) {
   const { outputHandedOn, concatenation, guardNamesFed, guardItemsInBlock } = context;
-  const textsAround = `${outputHandedOn || ''}\n${context.text}`;
+  const textsAround = isBlock ? outputHandedOn : `${outputHandedOn || ''}\n${context.text}`;
   Object.assign(context, { outputHandedOn: textsAround, concatenation: null, guardNamesFed: false, guardItemsInBlock: false });
   try {
     withOwnKnownValues(context, () => analyzeText(body, context, depth + 1, dialect));
