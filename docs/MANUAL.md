@@ -334,7 +334,7 @@ Copies the live native config (Claude `settings.json`, `plugins.json`; OpenCode 
 ## What the guards do
 
 Guard hooks look at every command, edit and read before it runs:
-- **Asked first:** pushes, branch deletes, `gh pr merge`, installs, `mise use`, deletes such as `rm`, deploys, service restarts and database deletes. Claude Code and OpenCode show a permission dialog; Codex prompts for the commands it has a rule for and refuses the other forms; Copilot refuses them, and you run the command yourself.
+- **Asked first:** pushes, deleting or moving branches and tags, `gh pr merge` and other changes on GitHub, publishing, installs, `mise use`, deletes such as `rm`, deploys, service restarts, database deletes, and changes to Windows itself (registry, `setx`, `netsh`, scheduled tasks). Claude Code and OpenCode show a permission dialog; Codex prompts for the commands it has a rule for and refuses the other forms; Copilot refuses them, and you run the command yourself.
 - **Refused:** reading or printing secret files (`.env`, keys, and the token files of other programs in your home folder, such as `~/.npmrc`, `~/.netrc` or `~/.aws/credentials`), commands that throw away work such as `git reset --hard`, starting a dev server, and reaching into another client's folders. The message names the allowed way.
 - **Bypass mode** counts every asked-first item as approved, so no question shows; the refusals stay, and Copilot and Codex keep refusing the commands they cannot prompt for.
 

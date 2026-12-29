@@ -318,6 +318,21 @@ describeEachClient(BASH_CLIENTS, target => {
     // -p names the project that runs, not the one in the current folder
     checkResult(runHook(`dotnet run -p ${root}/worker`, { cwd: `${root}/console` }), 2, REFUSAL);
     checkResult(runHook(`dotnet run -p ${root}/console`, { cwd: `${root}/worker` }), 0);
+    // the same folders as Git Bash, a cd of any form and the home folder spell them (W2-GUARD-17)
+    const spellings = [root.replace(/^([A-Za-z]):/, (match, drive) => `/${drive.toLowerCase()}`)];
+    const belowHome = path.relative(os.homedir(), scratch).replace(/\\/g, '/');
+    if (!belowHome.startsWith('..') && !path.isAbsolute(belowHome)) spellings.push(`~/${belowHome}`, `$HOME/${belowHome}`);
+    for (const folder of spellings) {
+      checkResult(runHook(`dotnet run --project ${folder}/console`), 0);
+      checkResult(runHook(`dotnet run --project ${folder}/web`), 2, REFUSAL);
+      checkResult(runHook(`cd ${folder}/console; dotnet run`), 0);
+      checkResult(runHook(`cd ${folder}/console && dotnet run`), 0);
+      checkResult(runHook(`cd ${folder}/web; dotnet run`), 2, REFUSAL);
+      checkResult(runHook(`Set-Location ${folder.replace(/^\/([a-z])/, '$1:')}/console; dotnet run`, { tool: 'PowerShell' }), 0);
+    }
+    checkResult(runHook('cd console; dotnet run', { cwd: root }), 0);
+    checkResult(runHook('cd web; dotnet run', { cwd: root }), 2, REFUSAL);
+    checkResult(runHook('cd missing; dotnet run', { cwd: root }), 2, REFUSAL);
   });
 
   // A search or a catch-all glob that reaches a secret file on disk reads it, as the Grep tool's search would: rg lists
@@ -1276,6 +1291,9 @@ describeEachClient(ALL_CLIENTS, target => {
     // a Start-Process list with a computed part, 3,000 items 10 deep and 15,000 flat (final review GPS-6)
     ['PowerShell', `Start-Process git -ArgumentList ${'@('.repeat(10)}${Array(3000).fill("'a'").join(',')},(Get-Date)${')'.repeat(10)}`],
     ['PowerShell', `Get-Content @(${Array(15000).fill("'a'").join(',')},(gd))`],
+    // many line breaks beside a wait word: the statement starts are found in one pass (W2-GUARD-68)
+    ['Bash', `cat <<EOF\n${'a\n'.repeat(12000)}sleep 1\nEOF`],
+    ['Bash', `sleep 1${'\n'.repeat(60000)}`],
   ];
   const HANG_LIMIT_MS = 2000;
   // Milliseconds of one hook run, node start-up included.
@@ -1483,7 +1501,8 @@ describeEachClient(ALL_CLIENTS, target => {
   });
 });
 
-// Every refusal text pre-bash.js gives as a string literal (stop('...'), lib.block(HOOK, '...')) is named by a case's
+// Every refusal text pre-bash.js gives as a string literal (stop('...'), lib.block(HOOK, '...'), refuseGuard(x, '...'), the
+// `rule` of a rule table, a ..._RULE constant) is named by a case's
 // reason, so dropping a rule leaves a case red. The literals below are covered by another test, or cannot be reached by a
 // case; each entry says where.
 describe('every refusal text of pre-bash.js has a case', () => {
@@ -1498,18 +1517,28 @@ describe('every refusal text of pre-bash.js has a case', () => {
     ['never commit secrets: git ', 'needs a repo with a secret file: "git add of a folder, of everything or of a pattern ..." (this file)'],
     ['the files this rg search would read could not be listed in time for secret files', 'needs an rg listing that times out'],
     [' is told to switch every hook off', "the client's own command that switches every hook off (this file)"],
+    ['the redirect writes it', "the rule for shell writes into the client's own files refuses it first; this one is left for a config dir below temp"],
     ['unsetting core.hooksPath turns the hooks off', 'needs a repo whose key points at a hook folder (this file)'],
   ]);
   const LITERAL = /\b(?:stop|advise|lib\.block)\(\s*(?:HOOK,\s*)?(['"`])((?:\\.|(?!\1).)*)\1/g;
+  // the texts of a rule table and of the constants that hold one
+  const RULE_LITERAL = /(?:\brule: |\b[A-Z_]+_RULE = )(['"`])((?:\\.|(?!\1).)*)\1/g;
+  // every text of a refuseGuard call, which takes the file and how the command writes it
+  const GUARD_CALL = /^(?!function).*\brefuseGuard\((.*)$/gm;
+  const TEXT = /(['"`])((?:\\.|(?!\1).)*)\1/g;
   const MIN_CHUNK_LENGTH = 8;
 
   // The literal's fixed text pieces (the parts between ${...}), lower case, long enough to name a rule.
   const chunksOf = literal => literal.replace(/\\(.)/g, '$1').split(/\$\{[^}]*\}/).map(piece => piece.toLowerCase().trim())
     .filter(piece => piece.length >= MIN_CHUNK_LENGTH);
-  const literals = [...SOURCE.matchAll(LITERAL)].map(match => match[2]);
+  const guardTexts = [...SOURCE.matchAll(GUARD_CALL)].flatMap(call => [...call[1].matchAll(TEXT)].map(match => match[2]))
+    .filter(text => chunksOf(text).length > 0);
+  const literals = [...SOURCE.matchAll(LITERAL), ...SOURCE.matchAll(RULE_LITERAL)].map(match => match[2]).concat(guardTexts);
 
   test('the scan finds the refusal texts', () => {
     assert.ok(literals.length > 50, `found ${literals.length}`);
+    assert.ok(guardTexts.length > 10, `found ${guardTexts.length} of refuseGuard`);
+    assert.ok(literals.some(literal => literal.startsWith('following a log')), 'the rule table is read');
   });
 
   test('no allowance names a text the source no longer has', () => {

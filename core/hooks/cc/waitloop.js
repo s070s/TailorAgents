@@ -4,7 +4,8 @@
 
 // Where a statement starts: a wait word there is a wait (rg -c sleep "$f" in a loop only names the word).
 // Also a loop condition (while sleep 5), a negation, a backtick, and a path before the command (/usr/bin/sleep).
-const STATEMENT_START = String.raw`(?:^|[;&|\n({!` + '`' + String.raw`]|\b(?:do|then|else|while|until|time))\s*(?:(?:command|builtin|env|exec)\s+)?(?:[\w.~:/\\-]*[/\\])?`;
+// (the blanks after a start stop at a line break, which is a start itself: thousands of empty lines cost one pass)
+const STATEMENT_START = String.raw`(?:^|[;&|\n({!` + '`' + String.raw`]|\b(?:do|then|else|while|until|time))[^\S\n]*(?:(?:command|builtin|env|exec)\s+)?(?:[\w.~:/\\-]*[/\\])?`;
 // the commands that wait: sleep, Start-Sleep, ping -n, Wait-Event, timeout /t
 const WAIT_COMMANDS = String.raw`(?:start-)?sleep\b|ping(?:\.exe)?\s+-n\b|wait-event\b|timeout(?:\.exe)?\s+\/t\b`;
 // [Threading.Thread]::Sleep(600000)
