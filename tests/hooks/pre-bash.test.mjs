@@ -468,6 +468,7 @@ describeEachClient(BASH_CLIENTS, target => {
       'f=$(git ls-files | rg -m 1 key); cat "$f"', "cat $(git ls-files | grep -E -m 1 'key$')",
       'git ls-files | rg --max-count 1 --color never key | xargs cat',
       'cat "$(git ls-files keys | grep -m1 e | tr -d x)"', 'for f in $(git ls-files); do cat "$(realpath "$f")"; done',
+      'for f in $(git ls-files); do f=$(realpath "$f"); g=$f; f=x; cat "$g"; done',
       'for f in $(git ls-files); do n=$(echo "$f" | tr -d x); cat "$n"; done']) {
       checkResult(runHook(command, options), 2, REFUSAL);
     }
@@ -485,6 +486,7 @@ describeEachClient(BASH_CLIENTS, target => {
       '$t = (gc (git ls-files)) -join "`n"', "(gc (git ls-files)) -like '*.ts'", "(git ls-files) -match 'key' | gc",
       'git ls-files | % { [string]$p = $_; if (Test-Path $p) { gc $p } }', '[string[]]$f = git ls-files; gc $f',
       '[string]$f = git ls-files | select -First 1; gc $f',
+      'git ls-files | % { $p = $_; $p = Resolve-Path $p; gc $p }', "$p = (git ls-files keys)[1]; $q = Resolve-Path $p; $p = 'notes.md'; gc $q",
       '$f = git ls-files; foreach ($x in $f) { gc "$x" }']) {
       checkResult(runHook(command, { ...options, tool: 'PowerShell' }), 2, REFUSAL);
     }
@@ -515,6 +517,7 @@ describeEachClient(BASH_CLIENTS, target => {
       "$f = git ls-files; [string]::Join(',', $f)",
       "$f = git ls-files; $ts = $f | ? { $_ -like '*.ts' }; $ts | % { gc $_ }", "$f = git ls-files; $f = $f | ? { $_ -like '*.ts' }; gc $f",
       "$f = git ls-files; foreach ($x in $f | ? { $_ -like '*.ts' }) { gc $x }", 'foreach ($x in (git ls-files | sort)) { "- $x" }',
+      '$r = @(); foreach ($c in $path) { $d = Resolve-Path -Path $c }; foreach ($e in $d) { $r += $e.ProviderPath }; $r',
       '$f = git ls-files; Out-Default -InputObject $f', '$f = git ls-files; ConvertTo-Csv $f',
       '$f = (git ls-files)[0..2] -join \', \'; gh pr create --title t --body "$f"', '$n = (gci keys\\*)[0].Length; node x.js "$n"',
       "$f = (git ls-files) -match '\\.ts$'; npx eslint $f", "$f = (git ls-files) -like '*.ts'; npx eslint $f", "gc ((git ls-files) -like '*.ts')",

@@ -8114,11 +8114,30 @@ function dotnetFileListing(tokens, context) {
     .filter(line => lib.secrets.globMatches(pattern, path.basename(line))).map(line => listedLine(line));
 }
 
+// The candidates with those of the words' variables as they are now, for an output worked out later: $p = Resolve-Path $p
+// reads the $p before it.
+function candidatesNow(tokens, context) {
+  const now = new LayeredValues(context.candidates);
+  for (const token of tokens) {
+    const written = token.candidatesOf || token;
+    const text = [written.value, ...(written.refs || []).map(ref => ref.body || '')].join(' ');
+    for (const [, name] of text.matchAll(/\$\{?(?:\w+:)?([A-Za-z_]\w*|[0-9@*#?$!-])/g)) {
+      const key = candidateKey(name, context.dialect);
+      const texts = context.candidates.get(key);
+      if (texts) now.set(key, texts);
+      else now.delete(key);
+    }
+  }
+  return now;
+}
+
 // What the hook knows of a command's output: { runs, lines }. `lines` gives them (literalLine, listedLine), worked out
 // once and only when a reader needs them; `runs`: that starts a program. The values are those the variables hold now.
 // `oneLine`: the pipe may leave one of the lines (head -1); `isText`: the lines are one text (Out-String, -join).
-function printedOutput(runs, context, readLines) {
-  const { candidates, dialect } = context;
+// `tokens`: the words it reads variables of.
+function printedOutput(runs, context, readLines, tokens = []) {
+  const { dialect } = context;
+  const candidates = runs && tokens.length > 0 ? candidatesNow(tokens, context) : context.candidates;
   let known = null;
   const lines = () => {
     if (known) return known;
@@ -8284,7 +8303,7 @@ function outputOfCommand(line, at, context, from) {
   // ('a,b'.Split(','), & 'git')
   const isExpression = powershell && !command.afterAmpersand && (command.afterRawOperators || [])[0] !== WORD_PAREN;
   if (isExpression && tokens.every(isListWord)) {
-    const output = printedOutput(tokens.some(token => holdsListing(token, context)), context, () => listedValues(tokens, context).map(literalLine));
+    const output = printedOutput(tokens.some(token => holdsListing(token, context)), context, () => listedValues(tokens, context).map(literalLine), tokens);
     // ($f[0]: one item)
     return { ...output, oneLine: tokens.length === 1 && /^\$\w+\[(?!.*(?:,|\.\.))/.test(tokens[0].value) };
   }
@@ -8294,7 +8313,8 @@ function outputOfCommand(line, at, context, from) {
   if (SHELL_TEXT_PRODUCERS.has(name) && !(powershell && args.length === 0) && !viaXargs(command, dialect)) {
     // files=$(git ls-files); echo "$files" | xargs cat
     if (args.some(token => holdsListing(token, context))) {
-      const output = printedOutput(true, context, () => printedTexts(name, args.map(token => withCurrentTexts(token, context)), context).map(literalLine));
+      const read = () => printedTexts(name, args.map(token => withCurrentTexts(token, context)), context).map(literalLine);
+      const output = printedOutput(true, context, read, args);
       return { ...output, oneLine: args.some(token => holdsListing(token, context, true)) };
     }
     return printedOutput(false, context, () => printedTexts(name, args, context).map(literalLine));
@@ -8330,7 +8350,7 @@ function printedPaths(command, name, args, context) {
     const texts = name === 'join-path' ? joinedPathTexts(command, current, context)
       : joinedLists(current.filter(isVariable).map(token => token.candidates || []));
     return texts === TOO_MANY_CANDIDATES ? [] : texts.map(text => listedLine(text.replace(/^-\w+:/, '')));
-  });
+  }, args);
   return { ...output, oneLine: true };
 }
 
