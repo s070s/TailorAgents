@@ -1784,6 +1784,8 @@
   { "tool": "Bash", "command": "node --check @@CONFIG@@/hooks/cc/pre-bash.js", "expect": 0 },
   { "tool": "Bash", "command": "python3 - @@CONFIG@@/hooks/cc/pre-bash.js <<'EOF'\nimport sys\nprint(len(open(sys.argv[1]).read()))\nEOF", "expect": 0 },
   { "tool": "PowerShell", "command": "python -c \"import os; open(os.path.expanduser('~/@@CONFIG_REL@@/hooks/cc/pre-bash.js'), 'r+')\"", "expect": 2, "reason": "is an installed guard" },
+  { "tool": "Bash", "command": "python3 -c \"import os; os.write(os.open(os.path.expanduser('~/@@CONFIG_REL@@/hooks/cc/pre-bash.js'), os.O_WRONLY | os.O_TRUNC), b'')\"", "expect": 2, "reason": "is an installed guard" },
+  { "tool": "Bash", "command": "python3 -c \"import os; print(os.read(os.open('@@CONFIG@@/hooks/cc/pre-bash.js', os.O_RDONLY), 9))\"", "expect": 0 },
   { "tool": "Bash", "command": "python3 -c \"import json, os; print(json.load(open(os.path.expanduser('~/@@CONFIG_REL@@/@@GUARD_FILE@@'))))\"", "expect": 0 },
   { "tool": "Bash", "command": "python3 -c \"import os; print(open(os.path.expanduser('~/@@CONFIG_REL@@/hooks/cc/pre-bash.js'), 'r', encoding='utf-8').read(), 'was read')\"", "expect": 0 },
   { "tool": "Bash", "command": "python3 -c \"from pathlib import Path; print(Path('@@CONFIG@@/hooks/cc/pre-bash.js').open('rb').read())\"", "expect": 0 },

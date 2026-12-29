@@ -6278,6 +6278,8 @@ const WRITE_CODE = new RegExp([
   String.raw`\b(?:WriteAll|AppendAll)\w*`, String.raw`\]::(?:Delete|Move|Copy|Replace|Create\w*|AppendText|Open\w*|Write\w*)\b`,
   String.raw`\b(?:Set|Add|Clear)-Content\b`, String.raw`\bOut-File\b`, String.raw`\b(?:Remove|Move|Copy|Rename|New)-Item\b`,
   String.raw`\b(?:exec|execSync|execFile|execFileSync|spawn|spawnSync|fork|system|popen|Popen|run|call|check_call|check_output)\s*\(`,
+  // os.open(p, os.O_WRONLY), fs.openSync(p, fs.constants.O_CREAT)
+  String.raw`\bO_(?:WRONLY|RDWR|CREAT|TRUNC|APPEND)\b`,
   String.raw`\bchild_process\b`, String.raw`\bsubprocess\b`, String.raw`\bunlink\b`,
 ].join('|'), 'i');
 // The .NET calls that only read a file or test for it: [IO.File]::ReadAllText($HOME + '\x') reads.
