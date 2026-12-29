@@ -17,7 +17,7 @@ of its pages (or none). Propose the profile text and write it at the workspace r
 scripts find Chrome and playwright-core themselves when the env vars are unset.
 
 ## Scripts (Node, no packages; settings by arguments)
-Run every browser script below through `node {{agents:config-dir}}/scripts/heavy.mjs -- node "$S/<script>.mjs" …`; the scripts set their own `TEMP`/`TMP` for the browser.
+Run every browser script below through `node "{{agents:config-dir-home}}/scripts/heavy.mjs" -- node "$S/<script>.mjs" …`; the scripts set their own `TEMP`/`TMP` for the browser.
 heavy.mjs prints the log path and only the last 10 lines (20 when it fails). The scripts put their summary there, but the
 worst colour pairs and the best fonts are listed first: read the whole log whenever the output is longer.
 `S="{{agents:skills-dir}}/web-quality-audit/scripts"` (in PowerShell: `$S = "{{agents:skills-dir}}/web-quality-audit/scripts"`)

@@ -52,7 +52,7 @@ hold when they are there: `autoResolved`, the files whose conflict land.mjs reso
 at those places yourself; a later run does not name them again), `unpushedBefore`, older commits of main that origin lacked and that the push publishes too, and `warnings`, such as
 ignored files (a local settings file) that were deleted with the worktree, or are still there after a failed removal.{{agents:gated-ship-push}} It does not
 replace this skill's gate for a project with a profile: pass that gate's chain as `--gate`. Write the gate as
-`node {{agents:config-dir}}/scripts/heavy.mjs --gate --cache -- <suite>` (`--gate` goes ahead of waiting scoped runs and
+`node "{{agents:config-dir-home}}/scripts/heavy.mjs" --gate --cache -- <suite>` (`--gate` goes ahead of waiting scoped runs and
 waits up to 30 minutes for a slot, not 5): when main has not moved, the merge leaves the reviewed tree
 as it was and the gate reprints the pass the implementer or reviewer already got on it instead of running again.
 That wait counts against land's `--timeout` (default 30 minutes): pass `--timeout` above 30 plus the suite's minutes.

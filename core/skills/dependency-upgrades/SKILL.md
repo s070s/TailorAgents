@@ -3,7 +3,7 @@ name: dependency-upgrades
 description: "Update, upgrade or bump outdated packages in small steps, build and tests after each."
 ---
 
-Every build, test and tool run below is a heavy job: `node {{agents:config-dir}}/scripts/heavy.mjs -- <cmd>`. Output goes to
+Every build, test and tool run below is a heavy job: `node "{{agents:config-dir-home}}/scripts/heavy.mjs" -- <cmd>`. Output goes to
 `<temp>/dependency-upgrades/`, never into the repo.
 
 1. Plan: `node "{{agents:dependency-upgrades-1}}/../performance-engineering/scripts/plan.mjs" <project folder> --roles outdated,security,tests`.

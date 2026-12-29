@@ -5,7 +5,7 @@
   "project-profile": "`.codex/project-profile.md` (else `.claude/project-profile.md`)",
   "skills-dir": "$HOME/.agents/skills",
   "config-dir-home": "$HOME/.codex",
-  "config-dir": "$HOME/.codex",
+  "config-dir": "~/.codex",
   "config-dir-env": "CODEX_HOME",
   "config-dir-defaults": "~/.codex",
   "instruction-file": "AGENTS.md",

@@ -27,7 +27,7 @@ OK. If the profile's deploy-method script (e.g. the read-tree upgrade) is missin
    `node "{{agents:skills-dir}}/visual-safe-deploy/scripts/serve-static.mjs" --root <out> --port <free port> [--root-redirect /el]`
 3. **Compare** every sitemap page at the profile widths (default 1280 and 390):
    ```
-   node {{agents:config-dir}}/scripts/heavy.mjs -- node "{{agents:skills-dir}}/visual-safe-deploy/scripts/page-compare.mjs" --live <live url> --local http://127.0.0.1:<port> --out <scratch>/compare --shots <plan folder>/shots [--prefixes /el,/en] [--refresh-live] [--allow-hosts <cdn host>]
+   node "{{agents:config-dir-home}}/scripts/heavy.mjs" -- node "{{agents:skills-dir}}/visual-safe-deploy/scripts/page-compare.mjs" --live <live url> --local http://127.0.0.1:<port> --out <scratch>/compare --shots <plan folder>/shots [--prefixes /el,/en] [--refresh-live] [--allow-hosts <cdn host>]
    ```
    Pages come from the build's `sitemap.xml`; only the path of each `<loc>` is used, so locs naming the live host
    still compare the local build; a sitemap index is followed to its child sitemaps. Use `--refresh-live` on the first run of a job (the live cache may be from an older

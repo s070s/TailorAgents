@@ -26,7 +26,7 @@ Every list of a key's values (this table, `values`, the menus) puts them most de
 | requirements | full | every functional and non-functional requirement, business rule and edge case recorded in REQUIREMENTS.md through skill project-requirements before the plan, each with its verification method (acceptance criteria follow per task, skill project-tasks, or in the spec); the report maps each to evidence |
 | | light | restate the request as a short checklist |
 | | off | no requirement list |
-| tasks | files | task files through skill project-tasks (`node {{agents:config-dir}}/scripts/tasks.mjs`): each names the files it touches and its test and follows that skill's task rules |
+| tasks | files | task files through skill project-tasks (`node "{{agents:config-dir-home}}/scripts/tasks.mjs"`): each names the files it touches and its test and follows that skill's task rules |
 | | list | a task list for work with 3 or more steps; each item is one clearly defined job of at most ~300 changed lines with its own check and acceptance criteria, no unrelated work, no guessed requirements |
 | | off | no task breakdown |
 | deadline | ask | each new task starts by asking for its target completion time, then tracks it with skill estimate-deadline |
