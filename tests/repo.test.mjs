@@ -55,6 +55,13 @@ test('the task template names only verification methods tasks.mjs accepts', () =
   }
 });
 
+// a review of work nobody did through the implementer (a docs change, the main session's own diff) has no table
+test('the reviewer checks an evidence table when its brief holds one, and says when an implementer\'s is missing', () => {
+  const reviewer = fs.readFileSync(path.join(REPO_DIR, 'core', 'agents', 'reviewer.md'), 'utf8');
+  assert.match(reviewer, /when the brief holds an implementer's evidence table, check it first/);
+  assert.match(reviewer, /when an implementer did the work and the brief has no table, say so in one line/);
+});
+
 test('every tracked JSON file parses', () => {
   const names = trackedFiles().filter(name => name.endsWith('.json'));
   assert.ok(names.length > 0, 'the repo tracks JSON files');
