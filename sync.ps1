@@ -304,9 +304,13 @@ function Add-KeptSecretPath($Export, $AllExports) {
         $exported = @($AllExports | Where-Object { $_.name -eq $MetaSecretFiles[$Export.name][$metaKey] -and $null -ne $_.text })
         if ($exported.Count -eq 0) { continue }
         $document = (Read-LayoutJson -Text $exported[0].text -Label $exported[0].name).document
-        $paths = @($meta[$metaKey])
+        $exportedPaths = @($meta[$metaKey])
+        $paths = $exportedPaths
         foreach ($path in @(Get-PreviousMetaList $previous $metaKey | Where-Object { $_ -notin $paths })) {
             $flag = Get-SecretListFlag $previous $path
+            # this PC has the key of that flag at another position of the list: its own name of it counts
+            $listPath = $path -replace '\.\d+$', ''
+            if ($flag -and @($exportedPaths | Where-Object { $flags[$_] -eq $flag -and $_ -replace '\.\d+$', '' -eq $listPath }).Count -gt 0) { continue }
             if (-not (Test-KeptSecretPath $document $path $flag)) { continue }
             $paths += $path
             if ($flag) { $flags[$path] = $flag }
