@@ -8,7 +8,7 @@ Inputs: branch `<br>`, worktree `<wt>`, main checkout `<MAIN>`, implementer's te
    - keep BOTH intents; if both implement the same behaviour (two sounds for one event, two registrations), keep one and remove the other with its tests and docs, and say so;
    - docs: keep both paragraphs, renumber duplicate section numbers, fix references; counts are re-derived once at the end;
    - test expectations (child order, row counts, class lists): merge so both additions are present;
-   - generated or binary files (translation binaries, lockfiles, import caches): take either side, then regenerate with the project's tool and verify both sides' keys are present;
+   - generated or binary files (translation binaries, lockfiles, import caches): take either side, then regenerate with the project's tool and verify both sides' keys are present; `.agents/project/TASKS.md` and `tasks/index.json`: once they are the only files left in conflict, run `node "{{agents:config-dir-home}}/scripts/tasks.mjs" build` in `<wt>` and add both;
    - genuine design collision you cannot judge: `git rebase --abort`, return `needs_owner` with the question.
 3. Rebuild caches in `<wt>` (adapter command). Tolerated exit codes per adapter.
 4. Choose tests:
@@ -23,7 +23,7 @@ Inputs: branch `<br>`, worktree `<wt>`, main checkout `<MAIN>`, implementer's te
    - 11 `MISSING_REF <name>` / `MERGE_BASE_FAILED` -> the branch or base does not exist (typo, deleted, wrong `BASE`): do not rebase or retry; report `failed` with the printed line;
    - 10 -> read the printed git error; MERGE_RACE = the merge commit is on main but main had moved: do not retry, report needs_owner with the printed line;
    - 14 `LOCK_TIMEOUT` -> the merge lock stayed held (the line names its holder): check that holder, wait, retry; never delete the lock by hand while its pid lives;
-   - 13 -> merged, but a machine-local hunk did not re-apply (the file was reset to the committed version): continue with step 7 and report the printed patch path so the owner can restore it.
+   - 13 -> merged, but a machine-local hunk did not re-apply (the file was reset to the committed version): continue with step 7 and report the printed paths (the saved copy of the file and its patch) so the owner can restore it.
    Never merge another way; never push; never stage machine-local files.
 7. Verify `git -C <MAIN> log --oneline -1` is the reported tip, then, as a separate command: `cd <MAIN> && node "{{agents:skills-dir}}/parallel-helpers/scripts/worktree.mjs" remove --repo <MAIN> --name <wt> --branch <br>`. It unlinks junctions (`node_modules`) before anything is deleted, prunes, and deletes the branch only when it is merged. Exit 1 = nothing was removed, or not all of it: report the printed `reason`, `error` or `gitSaid` and the files it names, never add `--force` or delete another way; `"branchDeleted":false` = the branch was kept: report why. Not with git's own commands: it is not proven that they leave the target of a junction alone, and the branch delete is a question that you cannot answer.
 8. Report (keep it compact; details stay in the run journal):

@@ -5,14 +5,14 @@
 # Optimistic protocol: the caller rebases and tests OUTSIDE the lock; here we only check that <branch> already
 # contains BASE and move the pointer. If someone merged meanwhile -> exit 12 (rebase, retest, retry).
 # LOCAL_FILES: one path per line (newline-separated, so names with spaces work; a single path needs no newline): files with UNCOMMITTED machine-local edits in the main checkout (e.g. editor plugin hunks) that a
-# fast-forward touching them would refuse to overwrite: their diff is saved, the file restored, the merge done,
-# and the diff re-applied and unstaged.
+# fast-forward touching them would refuse to overwrite: a copy of the file and its diff are saved, the file restored,
+# the merge done, and the diff re-applied and unstaged.
 # Exit: 0 "MERGED <tip>" | 10 merge failed, not a git checkout, or MERGE_RACE (no-ff merge landed on a moved BASE: check it by hand) | 11 MISSING_REF (branch or base does not exist) or MERGE_BASE_FAILED |
-# 12 MAIN_MOVED | 13 merged, but a local hunk did not re-apply (file reset to the committed version, patch path
-# printed) | 14 LOCK_TIMEOUT (the merge lock stayed held for MERGE_LOCK_WAIT seconds; it names the holder) | 2 usage
+# 12 MAIN_MOVED | 13 merged, but a local hunk did not re-apply (file reset to the committed version, paths of
+# the saved copy and patch printed) | 14 LOCK_TIMEOUT (the merge lock stayed held for MERGE_LOCK_WAIT seconds; it names the holder) | 2 usage
 # The lock records its holder (pid, start time) and is taken over when that pid is gone or after 600 s; a waiter says
 # who holds it every 30 s. land.mjs merges into the same checkout under its own land.lock: each side takes its own lock, then
-# looks at the other's and gives its own back while that one is held. Scratch files (patches) go to $TMPDIR, default the client's temp folder.
+# looks at the other's and gives its own back while that one is held. Scratch files (copies, patches) go to $TMPDIR, default the client's temp folder.
 set -uo pipefail
 br=${1:?usage: merge_item.sh <branch>}
 M=${MAIN:?set MAIN to the main checkout path}
@@ -72,19 +72,25 @@ while IFS= read -r f; do
   [ -n "$f" ] || continue
   # asked per file: a list of names quotes non-ASCII ones, and a pipe into grep -q can fail on a long list
   if ! git --literal-pathspecs diff --quiet "$base" "$br" -- "$f" && ! git diff --quiet -- "$f"; then
-    p=$tmp/merge_item_${key}_$(printf '%s' "$f" | tr -c 'A-Za-z0-9._-' '_')_$(printf '%s' "$f" | cksum | cut -d' ' -f1).patch
-    git diff -- "$f" > "$p" && git checkout -- "$f" && saved+=("$f|$p")
+    # a name of its own per run: what an earlier run could not re-apply must stay
+    p=$tmp/merge_item_${key}_$(printf '%s' "$f" | tr -c 'A-Za-z0-9._-' '_')_$(printf '%s' "$f" | cksum | cut -d' ' -f1)_$(date +%s)_$$.patch
+    # the options keep the user's settings and attributes out of the patch (a plain diff is only for reading), and the
+    # file itself is copied too: a patch may not apply. A file deleted here has nothing to copy.
+    git diff --binary --full-index --no-color --no-ext-diff --no-textconv --src-prefix=a/ --dst-prefix=b/ -- "$f" > "$p" \
+      && { [ ! -e "$f" ] || cp -p -- "$f" "$p.copy"; } && git checkout -- "$f" && saved+=("$f|$p")
   fi
 done <<< "${LOCAL_FILES:-}"
 restore() {
   local rc=0 e f p
   for e in "${saved[@]}"; do
     f=${e%%|*}; p=${e#*|}
-    if git apply --3way "$p" 2>/dev/null; then git restore --staged -- "$f" 2>/dev/null
+    if git apply --3way --whitespace=nowarn "$p" 2>/dev/null; then
+      git restore --staged -- "$f" 2>/dev/null
+      rm -f -- "$p" "$p.copy"
     else
       # never leave conflict markers or an unmerged index in the main checkout: back to the committed file
       git reset -q -- "$f" 2>/dev/null; git checkout -- "$f"
-      echo "LOCAL_HUNK_REAPPLY_FAILED $f: file reset to the committed version; re-apply by hand from $p"; rc=13
+      echo "LOCAL_HUNK_REAPPLY_FAILED $f: file reset to the committed version; re-apply by hand from the patch $p; your version of the file is $p.copy"; rc=13
     fi
   done
   return $rc
