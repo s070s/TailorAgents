@@ -6389,6 +6389,15 @@ function xxdOutputIndex(args) {
   return files.length > 1 ? files[1] : -1;
 }
 
+// True when each of these argument indexes is a pattern of git grep, a text to look for as in rg and grep: git grep -l '~/.x/hooks'
+// lists the files that hold it, none of the folder itself.
+function isGitGrepPattern(name, args, indexes) {
+  const subcommand = name === 'git' ? gitSubcommandIndex(args) : -1;
+  if (args[subcommand] !== 'grep') return false;
+  const patterns = searchPatternIndexes('grep', args.slice(subcommand + 1));
+  return indexes.every(index => patterns.has(index - subcommand - 1));
+}
+
 // How a command uses the guards it names at these argument indexes (-1: a word before the command, such as an
 // assignment it runs with): 'read', 'names' (prints their names) or 'write'. `tokens`: the resolved words of args, when
 // the caller has them.
@@ -6399,7 +6408,8 @@ function guardUse(name, args, namedIndexes, dialect, tokens) {
   if (name === 'uniq' && args.filter(arg => !arg.startsWith('-')).length > 1) return 'write';
   if (name === 'xxd' && xxdOutputIndex(args) >= 0 && namedIndexes.includes(xxdOutputIndex(args))) return 'write';
   // (git status marks its names, which no command takes as they are)
-  if (printsFileNames(name, args) && !(name === 'git' && args[gitSubcommandIndex(args)] === 'status')) return 'names';
+  if (printsFileNames(name, args) && !(name === 'git' && args[gitSubcommandIndex(args)] === 'status')
+    && !isGitGrepPattern(name, args, namedIndexes)) return 'names';
   if (GUARD_CONTENT_READERS.has(name)) return 'read';
   if (GUARD_NAME_PRINTERS.has(name)) return 'names';
   if (name === 'git') return GIT_READ_SUBCOMMANDS.has(args[gitSubcommandIndex(args)]) ? 'read' : 'write';
