@@ -1576,6 +1576,14 @@ function closingBacktick(text, start) {
   return text.length;
 }
 
+// True when a bash case $x in ... esac starts at `index`, not the word case in an argument (echo case x in y).
+const CASE_HEAD = /case\s+[^;&|\n]*?\sin\s[\s\S]*?\besac\b/y;
+const COMMAND_POSITION = /(?:^|[(;&|\n{]|\b(?:do|then|else|time|!))\s*$/;
+function startsCase(text, index) {
+  CASE_HEAD.lastIndex = index;
+  return text.startsWith('case', index) && CASE_HEAD.test(text) && COMMAND_POSITION.test(text.slice(Math.max(0, index - 40), index));
+}
+
 // Index of the ) closing the ( at `start`, past quoted text and nested ( ); the text length when it is not closed.
 // In bash (escape character \) it also passes comments and heredoc bodies, whose quotes and parentheses are text:
 // "$(cat <<'EOF'\nit's done\nEOF\n)" ends at the ) after EOF. Inside ${ } a #, << or ) is text ($(echo ${x%% #*})).
@@ -1588,9 +1596,15 @@ function closingParen(text, start, escapeChar) {
   let arithmeticDepth = 0;
   // the depth at which each open ${ stands: it is the innermost bracket while the depth is the same
   const braceDepths = [];
+  // bash: the depth of each open case ... esac, whose labels a) close nothing
+  const caseDepths = [];
   for (let index = start; index < text.length; index++) {
     const char = text[index];
     const inBrace = braceDepths.at(-1) === depth;
+    if (posix && !quote && (char === 'c' || char === 'e') && /[\s;&|(]/.test(text[index - 1] || ' ')) {
+      if (startsCase(text, index)) caseDepths.push(depth);
+      else if (/^esac\b/.test(text.slice(index, index + 5))) caseDepths.pop();
+    }
     const heredocStart = posix && !quote && !inBrace && arithmeticDepth === 0 && char === '<' && text[index + 1] === '<'
       && text[index + 2] !== '<' ? parseHeredocStart(text, index) : null;
     if (char === escapeChar && quote !== "'") {
@@ -1619,7 +1633,7 @@ function closingParen(text, start, escapeChar) {
     } else if (char === '(') {
       depth++;
       if (posix && text[index + 1] === '(' && arithmeticDepth === 0) arithmeticDepth = depth;
-    } else if (char === ')') {
+    } else if (char === ')' && caseDepths.at(-1) !== depth) {
       if (depth === arithmeticDepth) arithmeticDepth = 0;
       depth--;
       if (depth === 0) return index;
@@ -1627,6 +1641,10 @@ function closingParen(text, start, escapeChar) {
   }
   return text.length;
 }
+
+// True for $(( )) at `index`, not for a $( ) that starts with a subshell: $((cat f) | sort).
+const isArithmetic = (text, index) => text[index + 2] === '('
+  && closingParen(text, index + 2, ESCAPE_CHARS.posix) === closingParen(text, index + 1, ESCAPE_CHARS.posix) - 1;
 
 // The command substitution starting at `index` (bash `...`, or $( ) inside double quotes): its end index and the
 // command text it runs. Inside backticks a backslash before $, ` or \ only escapes that character.
@@ -2044,6 +2062,10 @@ function lex(text, dialect) {
       wordQuoted = true;
       masked += text.slice(index + 1, here.end).replace(/[^\n]/g, ' ');
       index = here.end - 1;
+    } else if (posix && groups[groups.length - 1] === 'brace' && char === '$' && next === '(' && !isArithmetic(text, index)) {
+      // ${1:-$(fs=(a b); cat "${fs[@]}")}: a text of its own, as in quotes, so a ) of its fs=( ) or case label ends nothing here
+      masked = `${masked.slice(0, -1)} `;
+      index = takeSubstitution(index);
     } else if (groups[groups.length - 1] === 'brace' && BRACE_TEXT.includes(char)) {
       // ${line%% #*}, ${x:-a b}, PowerShell ${env:ProgramFiles(x86)}: text of the word up to the }
       masked = `${masked.slice(0, -1)} `;
@@ -10415,7 +10437,8 @@ function closingMarks(marks) {
 // How many words of a bash command are assignments before its name (X=${y:-a b} cmd): bash splits none of them.
 function leadingAssignments(tokens, dialect) {
   if (dialect !== 'posix') return 0;
-  const first = tokens.findIndex(token => !ASSIGNMENT.test(token.value));
+  // (then X=${y:-a b}: a keyword may stand before them)
+  const first = tokens.findIndex(token => !ASSIGNMENT.test(token.value) && !STATEMENT_KEYWORDS.has(token.value) && token.value !== 'time');
   return first < 0 ? tokens.length : first;
 }
 
@@ -11253,6 +11276,8 @@ function checkStopsByLookup(commands, dialect) {
   // the ( ) closed last holds the value of an assignment: $p = (Get-Process).Where({ ... })
   let closedValueGroup = false;
   let byNameLookup = false;
+  // the same of a (Get-Process).Where({ ... }) in the statement being read: not when only its .Count is taken
+  let whereLookup = false;
   let unsafeKill = false;
   let previous = null;
   let previousName = null;
@@ -11275,6 +11300,12 @@ function checkStopsByLookup(commands, dialect) {
     const insideHashtable = hashtableDepth > 0;
     hashtableDepth = hashtableDepthAfter(command.words, hashtableDepth, dialect);
     operators.forEach((operator, operatorIndex) => {
+      // Get-Process; (Get-Process -Id 1234).Kill(): the ( opens in a new statement
+      const startsStatement = [';', '\n', '&&', '||'].includes(operator) && (operatorIndex === 0 || GROUP_CLOSE_OPERATORS.has(operators[operatorIndex - 1]));
+      if (startsStatement && !insideHashtable) {
+        pipelineLooksUp = false;
+        filteredPipeline = false;
+      }
       if (GROUP_OPEN_OPERATORS.has(operator)) {
         const isItemBlock = opensItemBlock && operatorIndex === 0;
         const isValue = operatorIndex === 0 && (previous?.words.at(-1)?.value || '').endsWith('=');
@@ -11291,12 +11322,15 @@ function checkStopsByLookup(commands, dialect) {
     if (!pipelineGoesOn && !insideHashtable && !(opensItemBlock && operators.length === 1)) {
       pipelineLooksUp = false;
       filteredPipeline = false;
+      byNameLookup = byNameLookup || whereLookup;
+      whereLookup = false;
     }
+    if (readsMember && NO_PATH_MEMBER.test(allWords[0])) whereLookup = false;
     const insideListGroup = openGroups.some(group => group.operator !== '{');
     if (readsMember && pipelineLooksUp && WHERE_METHOD.test(allWords[0])) {
       filteredPipeline = true;
       // the filtered listing is handed on: foreach ($p in (Get-Process).Where({ ... })), $p = (Get-Process).Where({ ... })
-      if (insideListGroup || closedValueGroup) byNameLookup = true;
+      if (insideListGroup || closedValueGroup) whereLookup = true;
     }
     const stops = STOP_PROCESS_COMMANDS.has(name) || name === 'taskkill' || CIM_METHOD_COMMANDS.has(name) || callsKillMethod;
     if ((pipelineLooksUp || filteredPipeline) && stops) stopByNameBlocked();
@@ -11327,7 +11361,7 @@ function checkStopsByLookup(commands, dialect) {
     previous = command;
     previousName = name;
   });
-  if (byNameLookup && unsafeKill) stopByNameBlocked();
+  if ((byNameLookup || whereLookup) && unsafeKill) stopByNameBlocked();
 }
 
 // Directory after the command: a path for `cd <dir>`, null when it is unknown, undefined when nothing changes.
@@ -11445,8 +11479,10 @@ function analyzeText(text, context, depth, dialect, inputsRunAsScript = false) {
     context.namesUse = namesUse;
     checkCandidateReadings(command, context, line, index);
     checkListedCheckout(command, line, index, context);
-    const whole = dialect === 'posix' ? withExpansionWords(command, context) : command;
-    if (whole !== command) checkCandidateReadings(whole, context, line, index);
+    // (xargs ${CAT:-cat -n}: its input goes to the words the expansion gives)
+    const written = command.xargsSource ? { ...command, words: command.xargsSource.words } : command;
+    const whole = dialect === 'posix' ? withExpansionWords(written, context) : written;
+    if (whole !== written) checkCandidateReadings(withXargsInput(whole, commands, index, dialect), context, line, index);
     recordKnownValues(command, context, dialect);
     recordCandidates(command, context, dialect, line, index);
     recordStatementAssignments(command, context);
