@@ -462,6 +462,9 @@ describeEachClient(BASH_CLIENTS, target => {
       'for f in $(git ls-files); do case "$f" in src/*) echo s;; *) cat "$f";; esac; done', "ls keys/* | grep '^keys/' | xargs cat",
       'git status --short | while read -r s f; do cat "$f"; done', 'git ls-files -s | while read -r mode sha stage file; do cat "$file"; done',
       'f=$(git ls-files | grep -i key | head -1); cat "$f"', 'f="$(ls -t keys/* | tail -n 1)"; cat "$f"', 'cat "$(git ls-files keys | sed -n 1p)"',
+      'f=$(ls keys/* | sort -r | sed 1q); cat "$f"', 'cat "$(ls keys/* | sed \'2q;d\')"', 'f=$(ls keys/* | awk \'NR==2\'); cat "$f"',
+      'f=$(ls keys/* | awk \'{print; exit}\'); cat "$f"', 'f=$(ls keys/* | awk \'END{print}\'); cat "$f"',
+      'f=$(ls keys/* | awk \'{print} NR==1{exit}\'); cat "$f"',
       'cat "$(git ls-files keys | grep -m1 e | tr -d x)"', 'for f in $(git ls-files); do cat "$(realpath "$f")"; done',
       'for f in $(git ls-files); do n=$(echo "$f" | tr -d x); cat "$n"; done']) {
       checkResult(runHook(command, options), 2, REFUSAL);
@@ -484,6 +487,9 @@ describeEachClient(BASH_CLIENTS, target => {
       'x="$(git status --short)"; node report.js "$x"', "files=$(git ls-files); echo \"$files\" | grep '\\.ts$' | xargs cat",
       "ls src/* keys/* | grep -v '^keys/' | xargs cat",
       'f=$(git ls-files); : "${f:?none}"',
+      'gh pr create --title t --body "$(git ls-files | sed 20q)"', 'x=$(git ls-files | sed -n \'1p;3p\'); gh pr create --title t --body "$x"',
+      'x=$(git ls-files | awk \'END{print NR}\'); node x.js "$x"',
+      'x=$(git ls-files | awk \'NR==1{print "Files:"} {print "- "$0}\'); node x.js "$x"',
       'f=$(git ls-files | head -20); gh pr create --title t --body "$f"', 'gh pr create --title t --body "$(git ls-files | tail -n +2)"',
       'f=$(git ls-files src | head -1); cat "$f"']) {
       checkResult(runHook(command, options), 0);

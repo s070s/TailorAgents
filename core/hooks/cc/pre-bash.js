@@ -8187,12 +8187,25 @@ function printedPaths(command, name, args, context) {
   return { ...output, oneLine: true };
 }
 
+// The sed scripts that leave one line, with -n and without, and the awk programs: one rule for one line, one that ends
+// with its first line, or the last line printed at the end (END{print NR} is a count).
+const SED_LINE = '(?:\\d+|\\$(?:\\w+|\\{\\w+\\}|\\(.*\\))?)';
+const SED_PRINTS_ONE_LINE = new RegExp(`^${SED_LINE}\\s*(?:p(?:\\s*;\\s*(?:${SED_LINE})?\\s*q)?|\\{\\s*p\\s*(?:;\\s*q\\s*)?;?\\s*\\})$`);
+const SED_KEEPS_ONE_LINE = new RegExp(`^(?:1\\s*q|${SED_LINE}\\s*(?:!\\s*d|q\\s*;\\s*d))$`);
+const AWK_ONE_LINE = new RegExp(['NR\\s*==\\s*[^\\s{}|,;]+\\s*(?:&&[^{}|,]*)?(?:\\{[^{}]*\\})?', '[^{}]*\\{(?![^{}]*\\bif\\b)[^{}]*\\bexit\\s*;?\\s*\\}',
+  '\\{\\s*print\\s*;?\\s*\\}\\s*;?\\s*NR\\s*==\\s*1\\s*\\{\\s*exit\\s*;?\\s*\\}',
+  '(?:[^{}]*\\{\\s*(\\w+)\\s*=\\s*\\$\\d+\\s*;?\\s*\\})?\\s*END\\s*\\{\\s*print(?:\\s+(?:\\$\\d+|\\1))?\\s*;?\\s*\\}']
+  .map(rule => `^${rule}$`).join('|'));
+
 // True when a filter may leave one line of many: head -1, tail -n 1, sed -n 5p, grep -m1, awk 'NR==1', select -First 1.
 function leavesOneLine(name, args) {
   const text = args.join(' ');
   if (name === 'head' || name === 'tail') return /(?:^|\s)-(?:n\s*|-lines[= ])?1(?=\s|$)/.test(text);
-  if (name === 'sed') return /(?:^|[\s;])(?:\d+|\$)\s*(?:\{?\s*p|q|!d)/.test(text);
-  if (name === 'awk' || name === 'gawk') return /\bNR\s*==|\bexit\b|\bEND\b/.test(text);
+  if (name === 'sed') {
+    const printsOnly = shortGroupHas(args, 'n', 'efl') || args.includes('--quiet') || args.includes('--silent');
+    return (printsOnly ? SED_PRINTS_ONE_LINE : SED_KEEPS_ONE_LINE).test(args.filter(arg => !/^-./.test(arg)).join(';').trim());
+  }
+  if (name === 'awk' || name === 'gawk') return AWK_ONE_LINE.test((positionals(args, AWK_SYNTAX.valueFlags)[0] || '').trim());
   if (name === 'select-object' || name === 'select') return /(?:^|\s)-(?:[fl]\w*[: ]1|i\w*[: ]\d+)(?=\s|$)/i.test(text);
   return SEARCH_COMMANDS.has(name) && /(?:^|\s)(?:-[a-zA-Z]*m\s*|--max-count[= ])1(?=\s|$)/.test(text);
 }
