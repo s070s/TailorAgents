@@ -370,6 +370,39 @@ function pathsOfAdd(call) {
   return { fromGit: named('add'), fromWords: first.hasUnmatched ? namesNotThereYet(call, removed) : [] };
 }
 
+// The files an earlier part of the command copies to a place this git add takes (call.copiedFiles), as { source,
+// target }: the dry run cannot list them, they are not there yet. One that .gitignore keeps out is none, unless -f takes it.
+function copiedFilesOfAdd(call) {
+  const dashes = call.rest.indexOf('--');
+  const flags = call.rest.filter((word, index) => word.startsWith('-') && (dashes < 0 || index < dashes));
+  const takesTrackedOnly = flags.some(word => isFlag(word, '--update', 4) || /^-[A-Za-z]*u/.test(word));
+  if (takesTrackedOnly) return [];
+  const words = call.rest.filter((word, index) => (dashes >= 0 && index > dashes) || !word.startsWith('-'));
+  const isTaken = file => words.length === 0 || words.some(word => takesFile(word, file, call));
+  const isForced = flags.some(word => isFlag(word, '--force', 4) || /^-[A-Za-z]*f/.test(word));
+  const isIgnored = file => !isForced && runGit(call, ['check-ignore', '-q', '--', file], LISTING_TIMEOUT_MS).status === 0;
+  return (call.copiedFiles || []).flatMap(copiedTo).filter(({ source, target }) => isInside(call.top, target) && fs.existsSync(source)
+    && !isDirectory(source) && isTaken(target) && !isIgnored(target));
+}
+
+// The files a copy makes: inside a destination that is a folder; one that is not there yet may be a folder made earlier in
+// the line, so both.
+function copiedTo({ source, destination }) {
+  const inside = { source, target: path.join(destination, path.basename(source)) };
+  if (isDirectory(destination)) return [inside];
+  return fs.existsSync(destination) ? [{ source, target: destination }] : [{ source, target: destination }, inside];
+}
+
+// Whether a pathspec word names the file, a folder above it or a pattern that matches it.
+function takesFile(word, file, call) {
+  const named = pathOfPathspec(word, call.workFolder, call);
+  if (named === null) return false;
+  if (isInside(named, file)) return true;
+  if (!/[*?[]/.test(word)) return false;
+  const relative = toPosix(path.relative(call.workFolder, file));
+  return globToRegExp(word).test(relative) || globToRegExp(`${word}/**`).test(relative);
+}
+
 // git mv: the words (relative to the folder) and each possible destination of a "Renaming <a> to <b>" line, which
 // are tried against the repo top and the folder both.
 function pathsOfMove(call) {
@@ -522,8 +555,10 @@ function stages(call) {
 }
 
 // Returns { rule, hint } when the git call would stage a reverse-engineering target, else null. `call`:
-//   { globalArgs, prefixWords, subcommand, rest, flagWords, folder, run, toPath, inputUnknown, commitAll, commitPathspecs }
+//   { globalArgs, prefixWords, subcommand, rest, flagWords, folder, copiedFiles, run, toPath, inputUnknown, commitAll,
+//     commitPathspecs }
 // prefixWords = the words before git (GIT_DIR=x git add ...); flagWords = rest without the values of -m and the like.
+// copiedFiles = the copies earlier in the command line, { source, destination } (absolute paths);
 // folder = where the hook thinks the command runs (a Windows path); toPath = Git Bash path -> Windows path;
 // inputUnknown = the command's paths come from somewhere the hook cannot read (xargs, {}, a variable);
 // commitAll = commit -a/--all/-am; commitPathspecs = commit's path words.
@@ -543,18 +578,20 @@ function check(call) {
     return { rule: `git ${call.subcommand} is refused while ${error}`, hint: 'fix the file, then retry' };
   }
   const what = `git ${call.subcommand}`;
-  const fileFlags = call.subcommand === 'add' || call.subcommand === 'stage' || call.subcommand === 'commit' ? pathspecFile(call.rest) : null;
+  const isAdd = call.subcommand === 'add' || call.subcommand === 'stage';
+  const fileFlags = isAdd || call.subcommand === 'commit' ? pathspecFile(call.rest) : null;
   if (call.inputUnknown || (fileFlags && fileFlags.readsInput)) return listingFailure(what);
   const listed = pathsOf({ ...call, toPath, gitEnv: places.env, top, workFolder: folder });
   if (listed === null) return listingFailure(what);
   // git prints names from the repo top; the words of the command are relative to its folder
   const absolutes = [...listed.fromGit.map(name => path.resolve(top, name)), ...listed.fromWords.map(name => path.resolve(folder, name))];
-  for (const absolute of absolutes) {
+  const copied = isAdd ? copiedFilesOfAdd({ ...call, toPath, gitEnv: places.env, top, workFolder: folder }) : [];
+  for (const { target: absolute, source } of [...absolutes.map(target => ({ target, source: target })), ...copied]) {
     const relative = toPosix(path.relative(top, absolute));
     if (relative === '' || relative.startsWith('..') || path.isAbsolute(relative)) continue;
     const reason = matchedBy(relative, targets);
     if (reason) return { rule: `${what} would stage ${relative}, ${reason} of .agents/project/re/`, hint: ARTIFACT_HINT };
-    const copy = copyOfTarget(absolute, targets);
+    const copy = copyOfTarget(source, targets);
     if (copy) return { rule: `${what} would stage ${relative}, a copy of target "${copy.name}" (same size and SHA-256) of .agents/project/re/`, hint: ARTIFACT_HINT };
   }
   return null;

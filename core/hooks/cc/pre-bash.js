@@ -3808,6 +3808,7 @@ function checkGitReArtifacts(globalArgs, subcommand, rest, flagWords, context, i
     subcommand,
     rest,
     folder: toWindowsPath(context.cwd || context.inputCwd || process.cwd()),
+    copiedFiles: context.copiedFiles,
     run: lib.run,
     toPath: toWindowsPath,
     inputUnknown: inputUnknown || computedNames,
@@ -4239,7 +4240,7 @@ function checkSecretNamesHandedOn(command, name, args, words, start, context) {
   // ( ) keeps or passes on its name
   const outerWords = powershell && isArgumentGroup(command) ? command.previous.words.map(token => token.value) : [];
   const testsOnly = commandName(outerWords[commandStart(outerWords, null, dialect)] || '') === 'test-path';
-  if (testsOnly && !assigned && !PIPE_LINKS.has(command.after) && !writesNames) return;
+  if (testsOnly && !assigned && !writesNames && !pipesInsideGroup(command) && !args.some(isOutputVariableFlag)) return;
   const handedOn = context.outputHandedOn || pipe.reachesPathUser || SUBSTITUTION_OPENERS.has(command.before)
     || assigned || callsItem || (powershell && isArgumentGroup(command)) || execs;
   if (namesSecret && (handedOn || writesNames)) {
@@ -4250,6 +4251,22 @@ function checkSecretNamesHandedOn(command, name, args, words, start, context) {
   if (handedOn && lib.client.configsWithSecrets && !PATH_PART_PRINTERS.has(name) && lineHoldsReader(context)) {
     named.forEach(arg => refuseConfigWord(arg, context));
   }
+}
+
+// -OutVariable p, -ov p, -PipelineVariable:p, -pv p: the variable gets what the command prints.
+function isOutputVariableFlag(arg) {
+  return /^-(?:ov|pv)(?::|$)/i.test(arg) || (arg.length > 4 && (psParameterPrefix(arg, '-outvariable') || psParameterPrefix(arg, '-pipelinevariable')));
+}
+
+// True when the output of a command in ( ) goes into a pipe before the last of its ( ) closes: ((gi x) | tee -Variable p).
+function pipesInsideGroup(command) {
+  let open = (command.beforeRawOperators || []).filter(operator => GROUP_OPENERS.has(operator)).length;
+  for (const operator of command.afterRawOperators || []) {
+    if (open === 0) return false;
+    if (PIPE_LINKS.has(operator)) return true;
+    if (operator === ')') open--;
+  }
+  return PIPE_LINKS.has(command.after);
 }
 
 // True when a command of the line, or of the line around its $( ), reads files; one that only filters names (| head) does
@@ -7552,6 +7569,25 @@ function recordGitFolder(command, context) {
   const texts = Array.isArray(target.candidates) ? target.candidates : directoryTargetTexts(target, context.dialect);
   const folders = texts.filter(text => !/\$\(|`/.test(text)).map(text => foreign.directoryOf(text, context.gitFolders)).filter(Boolean);
   if (folders.length > 0) context.gitFolders = [...new Set(folders.map(toWindowsPath))];
+}
+
+// context.copiedFiles: the files a cp or mv puts somewhere, as { source, destination }, for a git add after it: git cannot list
+// a file that is not there yet. A copy of a whole folder or of names by a pattern is not followed.
+function recordCopiedFiles(command, context) {
+  const words = command.words.map(token => token.value);
+  const start = commandStart(words, null, context.dialect);
+  const name = start < words.length ? commandName(words[start]) : null;
+  if (name !== 'cp' && !POWERSHELL_COPY_COMMANDS.has(name) && !MOVE_COMMANDS.has(name)) return;
+  const args = words.slice(start + 1);
+  const destinations = copyDestinationIndexes(name === 'mv' ? 'cp' : name.replace(/^(?:move-item|mi|move)$/, 'copy-item'), args, context.dialect);
+  if (destinations.size !== 1) return;
+  const [destinationIndex] = destinations;
+  const destination = args[destinationIndex].replace(/^(?:--target-directory=|-[a-zA-Z]*t(?=.)|-[a-zA-Z]+:)/, '');
+  const sources = args.filter((arg, index) => index !== destinationIndex && !arg.startsWith('-'));
+  for (const folder of context.gitFolders) {
+    const absolute = text => path.resolve(folder, toWindowsPath(text));
+    context.copiedFiles.push(...sources.map(source => ({ source: absolute(source), destination: absolute(destination) })));
+  }
 }
 
 // The folders a cd goes to for the values its variables may hold (context.candidates), for the secret, guard and git
@@ -12228,6 +12264,7 @@ function analyzeText(text, context, depth, dialect, inputsRunAsScript = false) {
     recordCandidates(command, context, dialect, line, index);
     recordStatementAssignments(command, context);
     recordDirectoryChange(command, context);
+    recordCopiedFiles(command, context);
     for (let close = 0; dialect === 'posix' && close < command.closesAfter && subshellProfileVariables.length > 0; close++) {
       context.profileVariables = subshellProfileVariables.pop();
       context.gitFolders = subshellGitFolders.pop();
@@ -12354,7 +12391,7 @@ lib.main(HOOK, input => {
   // candidates: every literal text a variable may hold by now, for the checks that refuse by path (see candidateTexts);
   // candidateBlocks: the open blocks of the text being read; candidateDirectories: the folders a cd reaches with them
   // commandTexts: the texts of noteCommandTexts
-  // gitFolders: see recordGitFolder; unstagedPaths: tests for the files of recordUnstagedPaths
+  // gitFolders: see recordGitFolder; copiedFiles: see recordCopiedFiles; unstagedPaths: tests for the files of recordUnstagedPaths
   // namesUse: what the command being read does with file names (namesUseOf); blockItem: the names $_ of the next script
   // block may be (bindFedNames); passesNames: the command being checked only passes on the names among its words
   // inSubmodules: the command being checked is one of git submodule foreach (analyzeGitInnerCommands)
@@ -12364,7 +12401,7 @@ lib.main(HOOK, input => {
     dialect: null, depth: 0, profileVariables: new Set(), knownValues: new Map(), uncertainRun: false,
     candidates: new LayeredValues(new Map()), candidateBlocks: [], candidateDirectories: [],
     namesUse: null, blockItem: null, passesNames: false, inSubmodules: false, commandTexts: new Set(), unstagedPaths: [],
-    gitFolders: [toWindowsPath(startDirectory)],
+    gitFolders: [toWindowsPath(startDirectory)], copiedFiles: [],
     ambiguousVariables: ambiguousVariables(command), envSetupShadowed: ENV_SETUP_TOOL_DEFINITION.test(command),
     unknownValues: new Set(POWERSHELL_VARIABLE_WRITE.test(command) ? ['powershell'] : []),
     pathDirectories: [foreign.directoryOf(path.resolve(startDirectory), [])].filter(Boolean) };
