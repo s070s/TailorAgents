@@ -273,7 +273,7 @@ test('render.mjs --config-dir writes the folder into the rendered text, and a mi
   const rendered = spawnSync(process.execPath, [renderScript, 'claude', outputDir, '--config-dir', configDir], { encoding: 'utf8' });
   assert.equal(rendered.status, 0, rendered.stderr);
   const implementer = fs.readFileSync(path.join(outputDir, 'agents', 'implementer.md'), 'utf8');
-  assert.ok(implementer.includes(`node ${path.resolve(configDir).split(path.sep).join('/')}/scripts/heavy.mjs`), implementer);
+  assert.ok(implementer.includes(`node "${path.resolve(configDir).split(path.sep).join('/')}/scripts/heavy.mjs"`), implementer);
   assert.ok(!implementer.includes('~/.claude'), implementer);
   const usage = spawnSync(process.execPath, [renderScript, 'claude', scratchFolder(), '--config-dir'], { encoding: 'utf8' });
   assert.equal(usage.status, 2);
