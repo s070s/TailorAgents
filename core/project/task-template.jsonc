@@ -222,7 +222,7 @@
         "target": null,
 
         // How the requirement will be verified.
-        // Examples: benchmark, automated_test, code_inspection,
+        // Examples: unit_test, benchmark, source_inspection,
         // security_scan, integration_test.
         "verification_method": "{{verification_method}}"
       }
@@ -351,7 +351,7 @@
       "description": "{{expected_result}}",
 
       // How the result must be verified.
-      // Examples: unit_test, integration_test, build,
+      // Examples: unit_test, integration_test, e2e_test,
       // source_inspection, manual_verification.
       "verification_method": "{{verification_method}}",
 

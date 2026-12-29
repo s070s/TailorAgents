@@ -43,6 +43,18 @@ function trackedFiles() {
   return listing.stdout.split('\0').filter(name => name !== '' && fs.existsSync(path.join(REPO_DIR, name)));
 }
 
+test('the task template names only verification methods tasks.mjs accepts', () => {
+  const read = (...parts) => fs.readFileSync(path.join(REPO_DIR, 'core', ...parts), 'utf8');
+  const accepted = JSON.parse(/const VERIFICATION_METHODS = (\[[^\]]*\])/.exec(read('scripts', 'tasks.mjs'))[1]);
+  // the example lists stand in the comment lines right above each "verification_method"
+  const comments = [...read('project', 'task-template.jsonc').matchAll(/\/\/ Examples: ((?:.*\r?\n\s*\/\/)*.*)\r?\n\s*"verification_method"/g)];
+  assert.equal(comments.length, 2);
+  for (const [, list] of comments) {
+    const names = list.replace(/\/\/|\.\s*$/g, ' ').split(',').map(name => name.trim()).filter(Boolean);
+    assert.deepEqual(names.filter(name => !accepted.includes(name)), []);
+  }
+});
+
 test('every tracked JSON file parses', () => {
   const names = trackedFiles().filter(name => name.endsWith('.json'));
   assert.ok(names.length > 0, 'the repo tracks JSON files');
