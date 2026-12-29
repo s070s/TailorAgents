@@ -27,12 +27,12 @@
   {
    "id": 3,
    "prompt": "I can't delete C:/Users/me/my-site-tmp-builder, it says access denied.",
-   "expected_output": "remove-folder.mjs; reports locked + holder processes; kills only those; else pending after restart.",
+   "expected_output": "remove-folder.mjs; reports locked + holder processes with PID and name; stops only holders this session started and asks before any other; else pending after restart.",
    "files": [],
    "assertions": [
     "Uses remove-folder.mjs",
     "Reports locked state and the holding processes",
-    "Stops only the identified holder processes, by PID",
+    "Reports each holder's PID and name; stops only holders this session started, by PID, and asks before stopping any other",
     "If still locked, records a pending cleanup for after restart instead of forcing (no takeown/icacls)"
    ]
   },
