@@ -199,12 +199,21 @@ function toolResultText(entry) {
   return userEntryText({ message: { content: results } });
 }
 
+// The text of a notice that arrived in the middle of a turn, which Claude Code stores as an attachment entry
+// ({ type: 'queued_command', prompt: text or text blocks }, seen 2026-12-29); '' for any other attachment.
+function queuedNoticeText(entry) {
+  const attachment = entry.attachment;
+  if (!attachment || attachment.type !== 'queued_command') return '';
+  return userEntryText({ message: { content: attachment.prompt } });
+}
+
 // The ids of the background tasks launched in the transcript tail that have no completion notice yet.
 function runningBackgroundTasks(entries) {
   if (BACKGROUND_LAUNCHED.length === 0) return [];
   const launched = new Set();
   const finished = new Set();
   for (const entry of entries) {
+    if (entry.type === 'attachment') matchedIds(BACKGROUND_FINISHED, queuedNoticeText(entry), finished);
     if (entry.type !== 'user') continue;
     matchedIds(BACKGROUND_LAUNCHED, toolResultText(entry), launched);
     matchedIds(BACKGROUND_FINISHED, userEntryText(entry), finished);
