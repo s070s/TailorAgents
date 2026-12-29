@@ -160,7 +160,7 @@ Full step-by-step guide: [docs/MANUAL.md](docs/MANUAL.md) (install, every option
 | `core/rules/` | `global.md` applies to all projects; the others cover C#, justfile, PowerShell and tests. |
 | `core/agents/` | Three helper agents: `implementer` (writes code), `reviewer` (checks work) and `searcher` (finds things, read-only). |
 | `core/hooks/cc/` | Guard scripts that run automatically around agent actions. |
-| `core/policy/shell-policy.json` | List of commands that need your approval first, such as `git push`. The guard asks nothing for a test run that sends nothing (`git push --dry-run` or `-n`, `npm publish --dry-run`); the ask rules of OpenCode and Codex still ask for those. |
+| `core/policy/shell-policy.json` | List of commands that need your approval first, such as `git push`. The guard asks nothing for a test run that sends nothing (`git push --dry-run` or `-n`, `npm publish --dry-run`); Codex's ask rules still ask for those. OpenCode's ask rules count only while Node.js is missing; its dialog comes from the guard. |
 | `core/scripts/` | Helper scripts that agents run. |
 | `core/project/` | Guide and task template for a project's `.agents/project/` folder. |
 | `core/skills/` | The skills, one folder each, and their index (`SKILLS-INDEX.md`). |
