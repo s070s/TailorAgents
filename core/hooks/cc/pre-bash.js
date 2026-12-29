@@ -12343,6 +12343,40 @@ const WHERE_METHOD = /^\.where(?:[({]|$)/i;
 // A member or an item read from what a ) or } right before it closes: ( ... ).Id, ( ... )[0]
 const MEMBER_START = /^(?:\.[a-z_]|\[)/i;
 
+// What a filter of a process listing picks by name.
+const PROCESS_NAME_MEMBER = /(?:^|[.\s])(?:name|processname|path|commandline|mainwindowtitle|executablepath)\b/i;
+const picksByName = commands => commands.some(command => command.words.some(({ value }) => PROCESS_NAME_MEMBER.test(value)));
+const usesVariable = (value, name) => new RegExp(`\\$${name}(?!\\w)`, 'i').test(value);
+
+// The PowerShell variables that hold processes picked by name, followed over the commands of checkStopsByLookup:
+// $p = Get-Process | ? { $_.Name -eq 'node' }, foreach ($p in Get-Process) { if ($p.Name ...) }, and $_ in the block of a
+// Get-Process | ForEach-Object. Unlike $p = Get-Process node, only a stop that takes the variable itself counts: the list
+// is often only shown, beside a process the line started and stops.
+function processVariables(commands, dialect) {
+  const names = new Set();
+  let assigned = null;
+  const uses = word => [...names].some(name => usesVariable(word, name) && !NO_PATH_MEMBER.test(word.slice(name.length + 1)));
+  return {
+    uses,
+    // the statement's variable, and those that take a followed one's items: foreach ($x in $p), $ids = $p.Id
+    startStatement(command) {
+      const target = dialect === 'powershell' ? /^\$(\w+)$/.exec(command.words[0]?.value || '') : null;
+      assigned = target && ['=', 'in'].includes(command.words[1]?.value.toLowerCase()) ? target[1].toLowerCase() : null;
+      if (assigned && command.words.slice(2).some(({ value }) => uses(value))) names.add(assigned);
+    },
+    pickedByFilter(command) {
+      const block = blockAfter(command);
+      if (assigned && picksByName([command, ...(block ? block.commands : [])])) names.add(assigned);
+    },
+    // (`item`: the loop's variable, without its $)
+    loopsOver(item, body) {
+      const picks = body.some(({ words }) => words.some(({ value }) => usesVariable(value, item) && PROCESS_NAME_MEMBER.test(value)));
+      if (picks) names.add(item.toLowerCase());
+    },
+    leaveBlock: () => names.delete('_'),
+  };
+}
+
 // A kill fed by a process lookup stops processes by name. Two shapes block:
 // a pipeline lookup reaching a stop (pgrep node | xargs kill, Get-Process node | Stop-Process, also inside the script
 // block of a ForEach-Object or Where-Object it reaches), and a by-name lookup co-occurring with an unsafe kill
@@ -12372,6 +12406,7 @@ function checkStopsByLookup(commands, dialect) {
   let previous = null;
   let previousName = null;
   const literalPids = literalPidVariables(commands, dialect);
+  const picked = processVariables(commands, dialect);
   commands.forEach((command, index) => {
     const allWords = command.words.map(token => token.value);
     const words = foreachSourceWords(command, previous, dialect) || allWords;
@@ -12407,13 +12442,16 @@ function checkStopsByLookup(commands, dialect) {
       const top = openGroups.at(-1);
       if (!GROUP_CLOSE_OPERATORS.has(operator) || !top || (operator === '}') !== (top.operator === '{')) return;
       closedValueGroup = top.isValue;
+      if (top.isItemBlock) picked.leaveBlock();
       closeGroup(openGroups.pop());
     });
+    if (dialect === 'powershell' && opensItemBlock && pipelineLooksUp) picked.loopsOver('_', blockAfter(previous)?.commands || []);
     if (!pipelineGoesOn && !insideHashtable && !(opensItemBlock && operators.length === 1)) {
       pipelineLooksUp = false;
       filteredPipeline = false;
       byNameLookup = byNameLookup || whereLookup;
       whereLookup = false;
+      picked.startStatement(command);
     }
     if (readsMember && NO_PATH_MEMBER.test(allWords[0])) whereLookup = false;
     const insideListGroup = openGroups.some(group => group.operator !== '{');
@@ -12423,7 +12461,7 @@ function checkStopsByLookup(commands, dialect) {
       if (insideListGroup || closedValueGroup) whereLookup = true;
     }
     const stops = STOP_PROCESS_COMMANDS.has(name) || name === 'taskkill' || CIM_METHOD_COMMANDS.has(name) || callsKillMethod;
-    if ((pipelineLooksUp || filteredPipeline) && stops) stopByNameBlocked();
+    if ((pipelineLooksUp || filteredPipeline || allWords.some(picked.uses)) && stops) stopByNameBlocked();
     const filtersListing = continuesPipeline(command) && PROCESS_FILTER_COMMANDS.has(name)
       && isProcessListing(previousName, dialect);
     // PowerShell: Get-Process | Where-Object { ... } filters the listing by a property, which is how Stop-Process -Id
@@ -12432,10 +12470,16 @@ function checkStopsByLookup(commands, dialect) {
     // that the same pipeline goes on to
     const filtersProcesses = dialect === 'powershell' && pipelineLooksUp && continuesPipeline(command) && PROCESS_FILTER_COMMANDS.has(name);
     const filtersLookup = filtersProcesses && insideListGroup;
-    if (filtersProcesses && !insideListGroup) filteredPipeline = true;
+    if (filtersProcesses && !insideListGroup) {
+      filteredPipeline = true;
+      picked.pickedByFilter(command);
+    }
     const handsOn = command.before === '$(' || (dialect === 'powershell' && (command.before === '(' || command.before === '@('));
     const listingHandedOn = isProcessListing(name, dialect) && handsOn;
-    if (looksUpProcessesByName(name, args, dialect)) pipelineLooksUp = true;
+    if (looksUpProcessesByName(name, args, dialect)) {
+      pipelineLooksUp = true;
+      if (words !== allWords) picked.loopsOver(allWords[0].slice(1), commands.slice(index + 1));
+    } else if (picked.uses(allWords[0] || '')) pipelineLooksUp = true;
     if (isByNameLookup(name, args, dialect) || filtersListing || filtersLookup || listingHandedOn) byNameLookup = true;
     if (isUnsafeKill(command, commands, index, dialect, literalPids)) unsafeKill = true;
     for (const inner of commandsInArguments(command, dialect)) {
