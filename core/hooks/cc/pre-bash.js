@@ -7954,9 +7954,12 @@ function mayBeRefused(text, name, context, directories) {
   if (parts.some(part => namesSecretFile(part, context) || foreign.guardRootOfWord(part, directories, options)
     || namesConfigWithSecrets(part, context))) return true;
   if (!FOLDER_MOVE_COMMANDS.has(name)) return false;
-  const folder = foreign.directoryOf(text, directories);
   const configDir = lib.configDir();
-  return Boolean(folder && configDir) && foreign.isWithin(configDir, folder);
+  // (xargs gets several words as one text: echo -rf / $x | xargs rm)
+  return Boolean(configDir) && [text, ...text.split(/\s+/)].some(word => {
+    const folder = foreign.directoryOf(word, directories);
+    return Boolean(folder) && foreign.isWithin(configDir, folder);
+  });
 }
 
 // True for a client's own settings file, which a read may show a secret of (checkConfigSecretReads).
