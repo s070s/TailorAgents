@@ -498,6 +498,14 @@ describeEachClient(BASH_CLIENTS, target => {
       '$b = git ls-files keys; $f = @(git ls-files src) + $b; gc $f', "$d = 'keys'; @(gci $d\\*) + @(gci src\\*) | gc",
       'gc ((git ls-files keys) | sort)', "$n = (gci keys\\*).FullName -like '*.key'; gc $n", "$k = @(git ls-files).Where{ $_ -match 'key' }; gc $k",
       '$f = (git ls-files src).Where({ $_ }) + (git ls-files keys); gc $f',
+      "$f = (git ls-files keys).Where({ $_ -match 'k' }) | sort; gc $f", "$f = (gci keys\\*).Where({ $_.Name -match 'k' }) | sort Name; gc $f",
+      '$f = (git ls-files keys).Trim() | sort; $f | % { gc $_ }', '(git ls-files keys).Substring(0) | % { gc $_ }',
+      "foreach ($x in (git ls-files keys).Where({ $_ -match 'k' }) | sort) { gc $x }", '$f = (git ls-files src)[0], (git ls-files keys)[1]; gc $f',
+      '$f = @(git ls-files keys) +\n  @(git ls-files src) | sort -Unique; gc $f', '$f = @(git ls-files keys) +\r\n  @(git ls-files src) | sort -Unique; gc $f',
+      "$f = (git ls-files src) + (git ls-files keys).Where({ $_ -match 'k' }) | sort; gc $f",
+      "$f = @(git ls-files keys) + @(git ls-files src).Where({ $_ -like '*.ts' }) | sort; gc $f",
+      "$f = @(git ls-files src).Where{ $_ -like '*.ts' } + @(git ls-files keys); gc $f",
+      "$f = (git ls-files).Where({ $_ -match 'key' }, 'First'); gc \"$f\"", "$f = (git ls-files).Where({ $_ -like '*.ts' }, 'SkipUntil'); gc $f",
       '$f = git ls-files; foreach ($x in $f) { gc "$x" }']) {
       checkResult(runHook(command, { ...options, tool: 'PowerShell' }), 2, REFUSAL);
     }
@@ -550,6 +558,13 @@ describeEachClient(BASH_CLIENTS, target => {
       '$t = ((git ls-files src) -join "`n") + "`n" + ((git ls-files keys) -join "`n"); gh pr create --title t --body $t',
       'if ((git ls-files src)[0] -eq (git ls-files keys)[1]) { 1 }', "$ok = (git ls-files) -contains 'package.json'; node x.js $ok",
       "$ts = @(git ls-files).Where{ $_ -like '*.ts' }; npx eslint $ts", "$n = (git ls-files).Where({ $_ -match 'key' }).Count; node x.js $n",
+      "$f = (git ls-files keys).Where({ $_ -like '*.md' }) | sort; gc $f", "$f = (git ls-files keys).Where({ $_ -match 'k' }) | sort; $f.Count",
+      '$f = @(git ls-files keys) +\n  @(git ls-files src) | sort -Unique; $f.Count', "[IO.Directory]::GetFiles('src') | gc",
+      "$n = ((git ls-files src).Where({ $_ -like '*.ts' }) + (git ls-files keys)).Count; node x.js $n",
+      "$s = ((git ls-files).Where({ $_ -match 'key' })) -join ', '; gh pr comment 5 --body $s",
+      "$f = @(git ls-files src).Where{ $_ -like '*.ts' } + @(git ls-files keys); $f.Count",
+      "$f = (git ls-files).Where({ $_ -like '*.ts' }, 'First'); npx eslint $f", "$f = (git ls-files).Where({\n  $_ -like '*.ts'\n}); npx eslint $f",
+      "$f = (git ls-files).Where{ $_ -like '*.ts' }[0]; gc $f", '$f = (git ls-files src)[0], (git ls-files keys)[1]; $f.Count',
       "(gci keys\\*).FullName -like '*.md' | gc", "$n = (gci keys\\*).FullName -like '*.md'; gc $n",
       '$f = git ls-files; gh pr create --title t --body "Files: $f"', '$b = git ls-files | Out-String; gh pr create --title t --body $b',
       '$b = (git ls-files) -join "`n"; gh pr create --title t --body $b', 'gh pr create --title t --body ((git ls-files) -join "`n")']) {

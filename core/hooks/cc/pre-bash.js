@@ -1643,6 +1643,7 @@ function lex(text, dialect) {
   let wordBraces = false;
   // PowerShell: the word calls a method in an argument ('stash'.Trim()), and the kind of the last glued ( read
   let wordMethodCall = false;
+  let wordOpenCalls = 0;
   let parenKind = null;
   let quote = null;
   let ansiQuote = false;
@@ -1725,6 +1726,8 @@ function lex(text, dialect) {
         braces: wordBraces, start: wordStart, end: position };
       if (wordCommas.length > 0) token.items = splitAtOffsets(word, wordCommas);
       if (wordMethodCall) token.methodCall = true;
+      // how many ( glued in it wait for their ) after it (WORD_PAREN)
+      if (wordOpenCalls > 0) token.openCalls = wordOpenCalls;
       if (wordBodies.length > 0) token.bodies = wordBodies;
       tokens.push(token);
       if (dialect === 'powershell') noteWord(token);
@@ -1737,6 +1740,7 @@ function lex(text, dialect) {
     wordBraces = false;
     wordBodies = [];
     wordMethodCall = false;
+    wordOpenCalls = 0;
     wordCommas = [];
     wordNesting = 0;
   };
@@ -2161,6 +2165,7 @@ function lex(text, dialect) {
         addSubstitution(text.slice(index + 1, inlineGroupEnd));
       }
       levels[levels.length - 1].wordParens++;
+      wordOpenCalls++;
       wordNesting++;
       word += char;
     } else if (char === '(' && !posix && !inWord && (powershellHomeEnd = takeHomeSubstitution(index, index)) >= 0) {
@@ -8208,18 +8213,20 @@ function outputOfGroup(line, first, limit, context, opened) {
     const { at, isLast } = groupClose(commands, from, own);
     const output = withCast(outputOfRange(line, from, at, context, read + 1), read > 0 ? '' : typeBefore(commands, from));
     if (!isLast || at + 1 > limit || at + 1 >= commands.length) return { output: summedOutput([...parts, output], context), end: at };
-    // ((x).Where({ ... }).Count: the ) of the call ends a command)
-    let end = at + 1;
-    let tail = groupTail(commands[end].words);
-    let part = output && withMember(output, tail.member, context);
-    while (end < limit && end + 1 < commands.length && isCallEnd(commands[end]) && tail.added.length + tail.operators.length === 0) {
-      tail = groupTail(commands[++end].words);
-      part = part && withMember(part, tail.member, context);
-    }
+    let end = at;
+    let part = output;
+    let tail;
+    let goesOn;
+    do {
+      const next = tailWords(commands, end + 1, limit);
+      tail = groupTail(next.words);
+      part = part && withMember(part, tail.member, next.isOneStatement, context);
+      ({ end, goesOn } = next);
+    } while (goesOn && end < limit && end + 1 < commands.length && tail.added.length + tail.operators.length === 0);
     const added = tail.added.map(tokens => tokens.map(token => token.candidatesOf || token));
     const values = added.filter(tokens => tokens.length > 0 && tokens.every(isListWord));
     parts.push(part, ...values.map(tokens => outputOfCommand(line, end, context, tokens)));
-    if (end + 1 > limit || !addsGroup(commands, end)) {
+    if (end + 1 > limit || !addsGroup(commands, end, tail)) {
       const member = first === from && added.length === 0 ? tail.member : [];
       return { output: withOperators(summedOutput(parts, context), tail.operators, member, isValue, context), end };
     }
@@ -8236,11 +8243,11 @@ function summedOutput(parts, context) {
 }
 
 // Where the outermost of the last `openers` ( before the command `first` closes: { at, isLast (nothing stands after the ) but
-// the next command) }.
+// the next command) }. The ) of a method call closes none.
 function groupClose(commands, first, openers) {
   let depth = openers;
   for (let at = first; at < commands.length; at++) {
-    const operators = commands[at].afterOperators || [];
+    const operators = commands[at].afterRawOperators || [];
     for (let position = 0; position < operators.length; position++) {
       if (GROUP_OPEN_OPERATORS.has(operators[position])) depth++;
       if (GROUP_CLOSE_OPERATORS.has(operators[position])) depth--;
@@ -8250,18 +8257,57 @@ function groupClose(commands, first, openers) {
   return { at: commands.length - 1, isLast: false };
 }
 
-// .Where({ or .Where{ at the start of a word, and the } that ends the block, with a property read after it: .Where{ ... }.Count
+// .Where({ or .Where{ at the start of a word
 const MEMBER_BLOCK = /^\.\w+\(?\{/;
-const BLOCK_END = /\}(\.\w+)?$/;
+// What may stand after the } of .Where({ ... }) for it to give only what the block picks (Split gives the rest too)
+const WHERE_MODE = /^\s*(?:,\s*(?:default|(first|last)(?:\s*,\s*(\d+))?)\s*)?$/i;
+
+const openCalls = command => command.words.reduce((count, token) => count + (token.openCalls || 0), 0);
+const closedCalls = operators => (operators || []).filter(operator => operator === WORD_PAREN).length;
+
+// The words after the ) of a PowerShell ( ), from the command `at` on: { words, end (the last command they stand in: the
+// block of .Where({ ... }) may take several), isOneStatement (only line breaks stand between these), goesOn (the ) of a
+// method call ends them and more of the statement follows) }.
+function tailWords(commands, at, limit) {
+  const words = [];
+  let isOneStatement = true;
+  let open = 0;
+  for (let end = at; ; end++) {
+    words.push(...commands[end].words);
+    const operators = commands[end].afterRawOperators || [];
+    open += openCalls(commands[end]) - closedCalls(operators);
+    const isInBlock = open > 0 || (!words[0]?.openCalls && MEMBER_BLOCK.test(words[0]?.value) && !memberBlock(words));
+    if (!isInBlock || end >= limit || end + 1 >= commands.length) {
+      return { words, end, isOneStatement, goesOn: open === 0 && operators.at(-1) === WORD_PAREN };
+    }
+    isOneStatement = isOneStatement && operators.every(operator => operator === '\n');
+  }
+}
+
+// The block a member of a ( ) takes: { words, end (the index of the word with its }), rest (the text after the }) }; null
+// when no word ends it.
+function memberBlock(words) {
+  const inner = words.map((token, index) => (index === 0 ? { ...token, value: token.value.replace(MEMBER_BLOCK, '') } : token));
+  const end = inner.findIndex(({ value }) => value.split('}').length > value.split('{').length);
+  if (end < 0) return null;
+  const { value } = inner[end];
+  const close = value.lastIndexOf('}');
+  return { words: [...inner.slice(0, end), { ...inner[end], value: value.slice(0, close) }].filter(token => token.value !== ''), end,
+    rest: [value.slice(close + 1), ...words.slice(end + 1).map(token => token.value)].join(' ') };
+}
 
 // The words after the ) of a PowerShell ( ): its index or member ([0], .FullName, .Where({ ... })), the words of each value
 // + or a comma adds to it (none, or a type, before a ( ) that follows), and the operators after them.
-function groupTail(words) {
-  const first = words[0] && !words[0].quoted ? words[0].value : '';
-  let at = 0;
-  if (/^\[/.test(first)) at = words.findIndex(token => token.value.includes(']')) + 1;
-  else if (MEMBER_BLOCK.test(first)) at = words.findLastIndex(token => BLOCK_END.test(token.value)) + 1;
-  if (at === 0 && /^(?:\[|\.\w)/.test(first)) at = 1;
+function groupTail(written) {
+  // ((x)[0], (y): the comma stands in the word of the index)
+  const words = written.flatMap(token => (!token.quoted && /[^,],$/.test(token.value)
+    ? [{ ...token, value: token.value.slice(0, -1), items: undefined }, { ...token, value: ',', items: undefined }] : [token]));
+  // (.Replace('a','b'): the quotes stand in the word of the member)
+  const first = words[0] && (!words[0].quoted || words[0].followsGroup) ? words[0].value : '';
+  let at = /^(?:\[|\.\w)/.test(first) ? 1 : 0;
+  if (first.startsWith('[')) at = Math.max(at, words.findIndex(token => token.value.includes(']')) + 1);
+  else if (at > 0 && words[0].openCalls > 0) at = words.length;
+  else if (MEMBER_BLOCK.test(first)) at = (memberBlock(words)?.end ?? 0) + 1;
   const member = words.slice(0, at);
   const added = [];
   while (isAddition(words[at])) {
@@ -8273,33 +8319,29 @@ function groupTail(words) {
   return { member, added, operators: words.slice(at) };
 }
 
-// A command the ) of a method call ends, with nothing but more words of its statement after it.
-const isCallEnd = command => (command.afterRawOperators || []).join('') === WORD_PAREN;
+const isAddition = token => Boolean(token) && !token.quoted && /^\+$|,$/.test(token.value);
 
-const isAddition = token => Boolean(token) && !token.quoted && /^[+,]$/.test(token.value);
-
-// True when the words after a ) add the ( ) that follows them: (x) + (y), (x), [string[]](y).
-function addsGroup(commands, at) {
+// True when what stands after a ) (`tail`, up to the command `at`) adds the ( ) that follows it: (x) + (y), (x), [string[]](y).
+function addsGroup(commands, at, { added, operators }) {
   if (at + 1 >= commands.length || groupOwner(commands, at + 1) !== commands[at] || openersBefore(commands[at + 1]) === 0) return false;
-  const { added, operators } = groupTail(commands[at].words);
   const last = added.at(-1);
   return operators.length === 0 && Boolean(last) && (last.length === 0 || (last.length === 1 && loneCast(commands[at]) !== ''));
 }
 
-// The first of the PowerShell ( ) that are added to the one before the command `first`, by the command it holds.
-function sumStart(commands, first) {
-  if (first < 2 || openersBefore(commands[first]) === 0 || !addsGroup(commands, first - 1)) return first;
-  const before = commands.findLastIndex((_, index) => index < first - 1 && isTailOf(commands, index, first - 1));
-  return before < 0 ? first : sumStart(commands, before);
-}
-
-// True for the words after a PowerShell ( ) that add to its value or compare it: + (y), [0] -eq $x.
-function isGroupOperator(command) {
+// True for the words after a PowerShell ( ) that add to its value, compare it or pick from it: + (y), [0] -eq $x,
+// .Where{ $_ -like 'x' } + (y).
+function isGroupOperator(command, context) {
+  // (past the method calls between them)
   let from = command;
-  while (from.previous && isCallEnd(from.previous)) from = from.previous;
+  for (let open = closedCalls(from.beforeRawOperators); open > 0 && from.previous; open += closedCalls(from.beforeRawOperators)) {
+    from = from.previous;
+    open -= openCalls(from);
+  }
   if ((from.beforeRawOperators || []).at(-1) !== ')') return false;
   const { member, added, operators } = groupTail(command.words);
-  return !member.some(token => MEMBER_BLOCK.test(token.value)) && (added.length > 0 || GROUP_OPERATOR.test(operators[0]?.value));
+  if (!MEMBER_BLOCK.test(member[0]?.value)) return added.length > 0 || GROUP_OPERATOR.test(operators[0]?.value);
+  const block = memberBlock(member);
+  return Boolean(block) && namesUseOf({ ...command, words: block.words }, context) !== 'reads';
 }
 
 // The command that stands before the ( of the command `first`, in the same statement.
@@ -8320,19 +8362,21 @@ function typeBefore(commands, first) {
 }
 
 // The output of a ( ) with its index or member put on it: one item of an index, none for a count, the lines .Where({ })
-// picks. Any other leaves the names.
-function withMember(output, words, context) {
-  const text = words.map(token => token.value).join(' ');
+// picks. Any other leaves the names, also a block of more than one statement.
+function withMember(output, words, isOneStatement, context) {
+  const block = MEMBER_BLOCK.test(words[0]?.value) ? memberBlock(words) : null;
+  const isCall = words[0]?.openCalls > 0;
+  let picked = output;
+  if (block && isOneStatement && /^\.where/i.test(words[0].value)) {
+    const mode = isCall ? WHERE_MODE.exec(block.rest) : [];
+    if (mode) picked = filteredOutput(output, whereFilter(block.words), context);
+    if (mode?.[1] && Number(mode[2] ?? 1) === 1) picked = { ...picked, oneLine: true };
+  }
+  // (.Where{ ... }.Count, .Where{ ... }[0])
+  const text = block ? (isCall ? '' : block.rest) : words.map(token => token.value).join(' ');
   const [index] = /^\[[^\]]*\]/.exec(text) || [''];
-  const member = text.slice(index.length);
-  if (NO_PATH_MEMBER.test(member)) return null;
-  const item = index !== '' && !/,|\.\./.test(index) ? { ...output, oneLine: true } : output;
-  if (!MEMBER_BLOCK.test(member)) return item;
-  if (NO_PATH_MEMBER.test(BLOCK_END.exec(member)?.[1] || '')) return null;
-  // (.Where{$_ -like 'x'}: the block's braces are glued to its words)
-  const block = words.map(token => ({ ...token, value: token.value.replace(token === words[0] ? MEMBER_BLOCK : '', '')
-    .replace(token === words.at(-1) ? BLOCK_END : '', '') }));
-  return /^\.where/i.test(member) ? filteredOutput(item, whereFilter(block), context) : item;
+  if (NO_PATH_MEMBER.test(text.slice(index.length))) return null;
+  return index !== '' && !/,|\.\./.test(index) ? { ...picked, oneLine: true } : picked;
 }
 
 // The output of a ( ) with the operators after it put on it: the lines a comparison picks, one text for -join, no name for
@@ -8524,35 +8568,43 @@ function commandInput(line, at, context) {
   const command = commands[at];
   const producer = producers[at];
   if (!producer) return context.dialect === 'posix' ? redirectedInput(line, at, context) : null;
-  // [IO.Directory]::GetFiles('keys') | ...: the ) is the call's
-  if ((command.beforeRawOperators || [])[0] === WORD_PAREN && pipeFollowsLastClose(command.beforeOperators)) {
-    return outputOfCommand(line, at - 1, context);
-  }
   const { start, end, argument } = producer;
   if (start > 0 && command.beforeOperators.includes('}') && takesBlock(commands[start - 1])) return outputOfCommand(line, start - 1, context);
   if (context.dialect !== 'powershell') return argument ? null : outputOfRange(line, start, end, context);
-  // ($f = (git ls-files) | sort: the ( ) is no argument; (git ls-files) -match 'x' | sort: the -match is no command;
-  // gc ((git ls-files) | sort): the outer ( ) is the argument)
-  const mayBeTail = start === end && start > 0 && (commands[start - 1].afterOperators || []).at(-1) === ')';
-  const group = mayBeTail ? commands.findLastIndex((_, index) => index < start && isTailOf(commands, index, start)) : -1;
-  if (group < 0 && !argument) return outputOfRange(line, start, end, context);
-  const isInside = index => openersBefore(commands[index]) > 0 && groupClose(commands, index, openersBefore(commands[index])).at >= at;
-  const own = group < 0 ? start : group;
-  const first = isInside(own) ? own : sumStart(commands, own);
-  if (openersBefore(commands[first]) === 0) return null;
-  return isInside(first) || isValueGroup(commands, first) ? outputOfRange(line, first, end, context) : null;
+  if (command.afterOuter && !argument) return outputOfRange(line, start, end, context);
+  const { first, isGroup } = elementStart(commands, end + 1);
+  if (isGroup || first === end) return outputOfRange(line, first, end, context);
+  // ($f = (git ls-files) | sort: the ( ) is the value, no argument; 'a' + (git ls-files) | sort)
+  const [value] = statementValue(commands[first]);
+  const isSum = isAddition(commands[first].words.at(-1)) && (value.quoted || /^[$[]/.test(value.value));
+  return isSum || isGroupValue(commands[first]) ? outputOfRange(line, first + 1, end, context) : null;
 }
 
-// True when the command `at` is what stands after the ) of the PowerShell ( ) before the command `first`: [0], -match 'x',
-// the .Count of (x).Where({ ... }).Count.
-function isTailOf(commands, first, at) {
-  let from = at;
-  while (from > 0 && isCallEnd(commands[from - 1])) from--;
-  for (let openers = openersBefore(commands[first]); openers > 0; openers--) {
-    const close = groupClose(commands, first, openers);
-    if (close.at === from - 1 && close.isLast) return true;
+// Where the part of a PowerShell pipe that ends before the | of the command `at` starts: { first (its first command),
+// isGroup (it starts with a ( )) }. A ( ), a method call, what stands after them and a + over a line break belong to it.
+function elementStart(commands, at) {
+  let depth = 0;
+  for (let first = at; ; first--) {
+    const before = commands[first].beforeRawOperators || [];
+    const operators = first === at ? before.slice(0, before.findLastIndex(operator => PIPE_OPERATORS.has(operator))) : before;
+    let isGroup = false;
+    for (const operator of operators.toReversed()) {
+      if (operator === WORD_PAREN || GROUP_CLOSE_OPERATORS.has(operator)) {
+        depth++;
+      } else if (depth > 0) {
+        if (GROUP_OPEN_OPERATORS.has(operator)) {
+          depth--;
+          isGroup = true;
+        }
+      } else if (operator !== '\n' || (first < at && !isAddition(commands[first - 1]?.words.at(-1)))) {
+        return { first, isGroup };
+      }
+    }
+    if (first === 0) return { first, isGroup };
+    depth -= openCalls(commands[first - 1]);
+    // (a pipe in the block of .Where({ ... }))
+    if (depth < 0) return { first: first - 1, isGroup: false };
   }
-  return false;
 }
 
 // The text after <<< or <<, or the output of < <( ), that a bash command reads.
@@ -8845,7 +8897,7 @@ function namesUseOf(command, context) {
     // [string]$text = gc $_, [string]$p = $_
     const typed = start === 0 && targetType(command.words) !== '' ? powershellAssignment(withoutTargetType(command.words)) : null;
     if (typed) return namesUseOf({ ...command, words: typed.valueTokens }, context) === 'reads' ? 'reads' : 'sets';
-    if (isGroupOperator(command)) return 'none';
+    if (isGroupOperator(command, context)) return 'none';
     let first = start;
     while (first < words.length && POWERSHELL_NOT.test(words[first])) first++;
     // (-not alone: a ( ) follows, a command of its own)
