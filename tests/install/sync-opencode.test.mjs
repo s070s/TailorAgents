@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { openCodeShellAsks } from '../../tools/generators.mjs';
-import { REPO_DIR, SCRIPT_TIMEOUT_MS, SYNC, newHome, newScratchRoot, noPwsh, readJson, removeScratchRoot, runInstall, runPwsh, scratchEnv, writeJson } from './helpers.mjs';
+import { REPO_DIR, SCRIPT_TIMEOUT_MS, SYNC, newHome, newScratchRoot, noPwsh, readJson, removeScratchRoot, runInstall, runPwsh, scratchEnv, writeJson, writeTree } from './helpers.mjs';
 
 const HOUR_MS = 60 * 60 * 1000;
 
@@ -472,6 +472,32 @@ test('sync opencode puts the marker back where the generated asks stood, keeps a
   const ownRuleLine = '    { "action": "shell", "resource": "my-deploy *", "effect": "ask" }';
   assert.equal(exported, template.replace(SHELL_ASK_MARKER, `${SHELL_ASK_MARKER},\n${ownRuleLine}`));
   assert.deepEqual(JSON.parse(renderShellAsks(exported)).permissions, live.permissions);
+});
+
+// The repo then holds an ask and a deny for one target: the second install lost the deny, and a deny on the first
+// generated ask was exported before the marker, where the ask follows it.
+test('sync opencode: a deny set over a generated ask stays in force through two installs, on this PC and on another', { skip: noPwsh }, () => {
+  const scratch = newInstalledCase();
+  const livePath = path.join(scratch.configDir, 'opencode.json');
+  const live = readJson(livePath);
+  // one deny in the place of the first generated ask, one added at the end over the last ask
+  const replaced = live.permissions[firstGeneratedAsk(live.permissions)].resource;
+  const added = live.permissions.findLast(rule => rule.action === 'shell' && rule.effect === 'ask').resource;
+  live.permissions = live.permissions.map(rule => (rule.resource === replaced ? { ...rule, effect: 'deny' } : rule));
+  live.permissions.push({ action: 'shell', resource: added, effect: 'deny' });
+  writeJson(livePath, live);
+  const result = runSync(scratch);
+  assert.equal(result.status, 0, result.output);
+  const exported = fs.readFileSync(path.join(scratch.repoFiles, 'opencode.json'), 'utf8');
+  const tree = writeTree(path.join(scratch.layout.home, 'tree'), { 'opencode.json': renderShellAsks(exported) });
+  for (const layout of [scratch.layout, newCase().layout]) {
+    for (const run of ['first', 'second']) {
+      const install = runInstall(layout, ['-Clients', 'opencode', '-Set', 'Essentials', '-TreeDir', tree]);
+      assert.equal(install.status, 0, `${run}: ${install.output}`);
+    }
+    const rules = readJson(path.join(layout.opencode, 'opencode.json')).permissions;
+    for (const target of [replaced, added]) assert.equal(rules.filter(rule => rule.action === 'shell' && rule.resource === target).at(-1).effect, 'deny', target);
+  }
 });
 
 test('sync opencode keeps the marker in its repo place when this PC has none of the generated asks', { skip: noPwsh }, () => {

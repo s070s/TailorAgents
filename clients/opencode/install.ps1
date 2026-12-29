@@ -8,6 +8,8 @@ $ModelPattern = '^[^/\s#]+/[^\s#]+(#[^\s#]+)?$'
 $DesktopPackageId = 'Anomaly.OpenCode.Desktop'
 # OpenCode 1 tool permission keys and the OpenCode 2 actions that replaced them.
 $V1PermissionActions = @{ bash = 'shell'; task = 'subagent'; write = 'edit'; patch = 'edit'; multiedit = 'edit'; apply_patch = 'edit' }
+# OpenCode 1 keys of an MCP server's oauth settings and their OpenCode 2 names.
+$V1OAuthKeys = @{ clientId = 'client_id'; clientSecret = 'client_secret'; callbackPort = 'callback_port'; redirectUri = 'redirect_uri' }
 # OpenCode 1 autoupdate values and their OpenCode 2 update values.
 $V1UpdateValues = @{ 'true' = 'auto'; 'false' = 'disable'; 'notify' = 'notify' }
 # Rules an install from before the rule record wrote that the repo no longer defines: an "edit" allow-all comes after
@@ -193,9 +195,12 @@ function Complete-ClientInstall {
 # -AgentModel searcher=provider/model,reviewer=provider/model (pwsh -File passes "a,b" as one string)
 function Get-RequestedAgentModel {
     $requested = [ordered]@{}
+    $knownAgents = @(if (@($ClientOptions.AgentModel | Where-Object { $_ }).Count -gt 0) { Get-KnownAgentName })
     foreach ($pair in @($ClientOptions.AgentModel | ForEach-Object { "$_" -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })) {
         $name, $value = $pair -split '=', 2
-        $requested[$name.Trim()] = "$value".Trim()
+        # a name given in another letter case would add a second agent: the known spelling is written
+        $knownName = $knownAgents | Where-Object { $_ -eq $name.Trim() } | Select-Object -First 1
+        $requested[$(if ($knownName) { $knownName } else { $name.Trim() })] = "$value".Trim()
     }
     return $requested
 }
@@ -293,7 +298,7 @@ function Get-EffectStrictness($Rule) {
 # (OpenCode applies the last match). Without the rules the last install took from the repo ($Installed, the rule
 # record; $null when the PC has none), and without the retired rules while it has none.
 function Get-OwnRule($Existing, $Installed) {
-    $installedKeys = [System.Collections.Generic.HashSet[string]]::new()
+    $installedKeys = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
     foreach ($rule in @($Installed | Where-Object { $null -ne $_ })) { [void]$installedKeys.Add((Get-RuleKey $rule)) }
     $own = [ordered]@{}
     foreach ($rule in @($Existing | Where-Object { $null -ne $_ })) {
@@ -326,13 +331,13 @@ function Merge-PermissionRule($Existing, $Incoming, $Installed) {
     $own = Get-OwnRule $Existing $Installed
     $leading = @(Get-LeadingOwnTarget $own)
     $asksForAll = $leading.Count -gt 0 -and (Get-EffectStrictness $own[$CatchAllTarget]) -eq $EffectStrictness.ask
-    $repoRules = [ordered]@{}
-    foreach ($rule in @($Incoming)) {
-        $target = Get-RuleTarget $rule
-        if (-not $repoRules.Contains($target)) { $repoRules[$target] = $rule }
-    }
+    # one rule per target: the last repo rule's effect (a synced rule stands after the repo's own) in the first one's
+    # place. Targets the repo tells apart by letter case only (git branch -d, -D) both stay.
+    $repoRules = [System.Collections.Specialized.OrderedDictionary]::new([StringComparer]::Ordinal)
+    foreach ($rule in @($Incoming)) { $repoRules[(Get-RuleTarget $rule)] = $rule }
     $merged = [System.Collections.Generic.List[object]]::new()
-    $seen = [System.Collections.Generic.HashSet[string]]::new()
+    # a PC rule that differs from a repo rule only in letter case is the same target
+    $seen = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
     foreach ($target in @($repoRules.Keys)) { [void]$seen.Add($target) }
     foreach ($target in $leading) { if ($seen.Add($target)) { $merged.Add($own[$target]) } }
     $TurnedRules.Clear()
@@ -367,6 +372,17 @@ function Save-RuleRecord($Incoming) {
     Install-GeneratedFile -Path (Join-Path $ConfigDir $RuleRecordName) -Text (($document | ConvertTo-Json -Depth 5) + "`n") -Label $RuleRecordName
 }
 
+# The OAuth settings of a server under their OpenCode 2 names; "oauth": false stays.
+function ConvertFrom-V1McpOAuth($OAuth) {
+    if ($OAuth -isnot [System.Collections.IDictionary]) { return $OAuth }
+    $converted = [ordered]@{}
+    foreach ($key in @($OAuth.Keys)) {
+        $newKey = if ($V1OAuthKeys.ContainsKey($key)) { $V1OAuthKeys[$key] } else { $key }
+        $converted[$newKey] = $OAuth[$key]
+    }
+    return $converted
+}
+
 # An OpenCode 1 mcp server entry as OpenCode 2 writes it: "enabled" becomes its inverse "disabled", a number "timeout"
 # applies to both the tool catalog and each call.
 function ConvertFrom-V1McpServer($Server) {
@@ -375,6 +391,7 @@ function ConvertFrom-V1McpServer($Server) {
     foreach ($key in @($Server.Keys)) {
         switch ($key) {
             'enabled' { $entry['disabled'] = -not [bool]$Server[$key] }
+            'oauth' { $entry['oauth'] = ConvertFrom-V1McpOAuth $Server[$key] }
             'timeout' {
                 $entry['timeout'] = if ($Server[$key] -is [System.Collections.IDictionary]) { $Server[$key] } else { [ordered]@{ catalog = $Server[$key]; execution = $Server[$key] } }
             }
@@ -409,12 +426,26 @@ function ConvertFrom-V1Mcp($Mcp) {
     return $converted
 }
 
+# A server whose type the repo changed (local, remote) takes the repo's entry, since the keys of one type mean nothing
+# to the other; only the PC's disabled choice and timeout stay, and its headers on a remote one.
+function Switch-McpServerType([string]$Name, $Existing, $Incoming) {
+    $entry = Merge-Dictionary $Incoming ([ordered]@{})
+    $entry['disabled'] = if ($Existing.Contains('disabled')) { $Existing['disabled'] } else { $false }
+    if ($Existing.Contains('timeout')) { $entry['timeout'] = $Existing['timeout'] }
+    if ($entry['type'] -eq 'remote' -and $Existing['headers'] -is [System.Collections.IDictionary]) {
+        $entry['headers'] = Merge-Dictionary $Existing['headers'] $(if ($Incoming.Contains('headers')) { $Incoming['headers'] } else { [ordered]@{} })
+    }
+    $McpNotes.Add("replaced: mcp.servers.$Name in opencode.json is now a $($entry['type']) server as the repo has it; your entry is in opencode.json.bak-*")
+    return $entry
+}
+
 # One server: the repo wins per key it sets (type, command, url); the PC's other keys stay, and so do its environment
 # and headers entries and a command list holding such a token (they hold its tokens, which sync.ps1 keeps out of the
 # repo) and its disabled choice.
 function Merge-McpServer([string]$Name, $Existing, $Incoming) {
     $merged = Merge-Dictionary $Existing $Incoming
     if ($Existing -isnot [System.Collections.IDictionary]) { return $merged }
+    if ($Existing['type'] -and $Incoming['type'] -and $Existing['type'] -ne $Incoming['type']) { return Switch-McpServerType $Name $Existing $Incoming }
     # a command list that sync took a key out of stays the PC's own, key included
     if ($Existing['command'] -is [System.Collections.IList] -and $Incoming['command'] -is [System.Collections.IList]) {
         $secretList = Get-SecretListSpec (Join-Path $ClientTree 'opencode.meta.json') 'secretConfigKeys' "mcp.servers.$Name.command"

@@ -768,3 +768,59 @@ test('opencode merge: an OpenCode 1 agent with more than a model stays whole und
   assert.deepEqual(real.agent, { reviewer: { prompt: 'old' } });
   assert.deepEqual(real.agents.reviewer, { model: 'p/new', system: 'a real 2.x entry' });
 });
+
+function mergePermissionRules(existing, incoming) {
+  return runStepFunctions([
+    `$merged = Merge-PermissionRule -Existing ${psValue(existing)} -Incoming ${psValue(incoming)} -Installed $null`,
+    'ConvertTo-Json -InputObject @($merged) -Depth 5 -Compress',
+  ]);
+}
+
+// A synced rule stands after the repo's own rule for the same target; the merge took the first and lost it.
+test('opencode merge: of two repo rules for one target the last one\'s effect stands in the first one\'s place', { skip: noPwsh }, () => {
+  const incoming = [ruleOf('shell', '*', 'allow'), ruleOf('shell', 'git reset --hard*', 'deny'), ruleOf('shell', 'x', 'ask'), ruleOf('shell', 'x', 'deny'), ruleOf('shell', '*', 'ask')];
+  assert.deepEqual(mergePermissionRules([], incoming), [ruleOf('shell', '*', 'ask'), ruleOf('shell', 'git reset --hard*', 'deny'), ruleOf('shell', 'x', 'deny')]);
+});
+
+// Two repo asks differ only in the case of a flag (git branch -d, -D): both stay.
+test('opencode merge: a PC rule that differs from a repo rule only in letter case is not added after it', { skip: noPwsh }, () => {
+  const incoming = [ruleOf('shell', 'git push *', 'ask'), ruleOf('shell', 'git branch -d *', 'ask'), ruleOf('shell', 'git branch -D *', 'ask')];
+  assert.deepEqual(mergePermissionRules([ruleOf('shell', 'Git Push *', 'allow')], incoming), incoming);
+});
+
+test('opencode merge: a PC server of the other type takes the repo\'s entry with only its disabled, timeout and headers', { skip: noPwsh }, () => {
+  const local = { type: 'local', command: ['gh-mcp'], environment: { TOKEN: 'x' }, disabled: false, timeout: { catalog: 5 } };
+  const remote = { type: 'remote', url: 'https://repo.example', headers: { Authorization: 'Bearer {env:T}' }, disabled: true };
+  const merged = runStepFunctions([
+    '$ClientTree = "no-tree"',
+    `$toRemote = Merge-McpServer 'github' ${psValue(local)} ${psValue(remote)}`,
+    `$toLocal = Merge-McpServer 'other' ${psValue({ ...remote, disabled: false })} ${psValue({ type: 'local', command: ['run'], disabled: true })}`,
+    'ConvertTo-Json -InputObject ([ordered]@{ toRemote = $toRemote; toLocal = $toLocal; notes = @($McpNotes) }) -Depth 5 -Compress',
+  ]);
+  assert.deepEqual(merged.toRemote, { ...remote, disabled: false, timeout: { catalog: 5 } });
+  assert.deepEqual(merged.toLocal, { type: 'local', command: ['run'], disabled: false });
+  assert.match(merged.notes[0], /mcp\.servers\.github .*opencode\.json\.bak-/);
+});
+
+test('opencode merge: the 1.x oauth keys of a server get their 2.x names, and an entry with only "enabled" is dropped', { skip: noPwsh }, () => {
+  const oauth = { clientId: 'i', clientSecret: 's', scope: 'read', callbackPort: 1234, redirectUri: 'http://127.0.0.1/cb' };
+  const existing = { mcp: { far: { type: 'remote', url: 'https://a.example', oauth }, off: { type: 'remote', url: 'https://b.example', oauth: false }, toggled: { enabled: false } } };
+  const merged = runStepFunctions([
+    `$moved = ConvertFrom-V1Config ${psValue(existing)}`,
+    'ConvertTo-Json -InputObject $moved["mcp"]["servers"] -Depth 5 -Compress',
+  ]);
+  assert.deepEqual(Object.keys(merged), ['far', 'off']);
+  assert.deepEqual(merged.far.oauth, { client_id: 'i', client_secret: 's', scope: 'read', callback_port: 1234, redirect_uri: 'http://127.0.0.1/cb' });
+  assert.equal(merged.off.oauth, false);
+});
+
+test('opencode merge: -AgentModel takes an agent name in any letter case and writes the known one', { skip: noPwsh }, () => {
+  const config = runStepFunctions([
+    `$RepoDir = '${REPO_DIR}'`,
+    '$ClientFiles = "no-files"; $ConfigDir = "no-config"',
+    "$ClientOptions = [ordered]@{ Model = ''; AgentModel = @('Reviewer=p/c') }",
+    '$config = [ordered]@{}; Add-ModelSetting $config',
+    'ConvertTo-Json -InputObject $config -Depth 5 -Compress',
+  ]);
+  assert.deepEqual(config, { agents: { reviewer: { model: 'p/c' } } });
+});

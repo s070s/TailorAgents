@@ -186,6 +186,8 @@ function Restore-ShellAskSlot($Portable, $Repo) {
     $generated = Get-GeneratedRuleTextSet $repoAsks
     $kept = [System.Collections.Generic.List[object]]::new()
     $slotIndex = -1
+    $askTargets = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    foreach ($ask in $repoAsks) { [void]$askTargets.Add("$($ask['action'])|$($ask['resource'])") }
     $liveTexts = [System.Collections.Generic.HashSet[string]]::new()
     # This PC's own rules that stand between generated ones: after the next render they follow all of them.
     $movedRules = [System.Collections.Generic.List[string]]::new()
@@ -199,6 +201,9 @@ function Restore-ShellAskSlot($Portable, $Repo) {
             $betweenRules.Clear()
             continue
         }
+        # a deny in the place of a generated ask must follow it after the render, where the last match wins
+        $deniesAsk = $rule -is [System.Collections.IDictionary] -and $rule['effect'] -eq 'deny' -and $askTargets.Contains("$($rule['action'])|$($rule['resource'])")
+        if ($slotIndex -lt 0 -and $deniesAsk) { $slotIndex = $kept.Count }
         if ($slotIndex -ge 0) { $betweenRules.Add($ruleText) }
         $kept.Add($rule)
     }
