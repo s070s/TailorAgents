@@ -127,6 +127,7 @@ const GROUP_CLOSE_OPERATORS = new Set([')', '}']);
 const PIPE_OPERATORS = new Set(['|', '|&']);
 // cmd /cTEXT, //cTEXT (Git Bash) and /kTEXT: the command text glued to the flag (group 1)
 const CMD_GLUED_COMMAND_FLAG = /^\/\/?[ck](.+)$/i;
+const CMD_QUOTED_LINE = /^\s*"([\s\S]*)"([^"]*)$/;
 // Words that may come before the command name of a statement: { cd, if cd, ! find, builtin cd, ...
 const STATEMENT_KEYWORDS = new Set(['{', '!', 'if', 'then', 'do', 'while', 'until', 'elif', 'elseif', 'else', 'builtin']);
 // CDPATH can send a relative cd anywhere.
@@ -6004,6 +6005,8 @@ function analyzeNestedShell(command, words, context, depth) {
     if (nested.glued !== undefined) tokens[0] = { value: nested.glued };
     const texts = wordTextVariants(tokens);
     if (texts === null) stopTooManyLoopValues(form);
+    // cmd /s /c "<whole line>" (and cmd /c with more than one quoted part) drops the first and the last quote
+    if (nested.shell === 'cmd') texts.push(...texts.filter(text => CMD_QUOTED_LINE.test(text)).map(text => text.replace(CMD_QUOTED_LINE, '$1$2')));
     // the nested shell is a process of its own: what its text sets ends with it
     texts.forEach(text => withOwnKnownValues(context, () => analyzeText(text, context, depth + 1, shellDialect(nested.shell))));
     analyzeWrittenNestedShell(command, texts[0], context, depth);
@@ -11012,6 +11015,28 @@ function dotNetWriteTarget(command, start, context) {
   return (known || written)[2];
 }
 
+// & $bash -lc '...', & (Join-Path $git 'bash.exe') -c '...', & (Get-Process -Id $PID).Path -NoProfile -Command '...': the call
+// of a computed program with the shell named that the call shows. -lc and -NoProfile are a shell's alone; a bare -c may be
+// python's or psql's, so there the program's own words must name a shell. The command itself for any other.
+const SHELL_NAMED = /bash|(?:^|[^a-z])(?:z|da|k)?sh(?:\.exe)?(?![a-z])/i;
+const POWERSHELL_NAMED = /pwsh|powershell|\$pid\b|\$pshome\b/i;
+const LOGIN_COMMAND_FLAG = /^-(?=[a-z]*[li])[a-z]*c$/;
+function withComputedShellNamed(command) {
+  const [first, ...rest] = command.words;
+  const group = command.before === ')' ? command.previous : null;
+  const callsGroup = group && (group.beforeOperators || []).slice(-2).join('') === '&(';
+  if (!first || !(callsGroup || (command.afterAmpersand && VARIABLE_WORD.test(first.value)))) return command;
+  const program = callsGroup ? group.words.map(token => token.value).join(' ') : first.value;
+  const argTokens = callsGroup && !first.value.startsWith('.') ? command.words : rest;
+  const args = argTokens.map(token => token.value);
+  const isPowershell = args.some(arg => arg.length > 3 && psParameterPrefix(arg, '-noprofile')) || POWERSHELL_NAMED.test(program);
+  const runsText = SHELL_NAMED.test(program) ? args.some(arg => isNestedCommandFlag('bash', arg))
+    : args.some(arg => LOGIN_COMMAND_FLAG.test(arg)) && !SEARCH_COMMANDS.has(program.replace(/^\$/, '').toLowerCase());
+  if (!isPowershell && !runsText) return command;
+  const shell = { type: 'word', value: isPowershell ? 'pwsh' : 'bash', quoted: false, expansions: [], refs: [], braces: false };
+  return { ...command, words: [shell, ...argTokens], writtenWords: undefined };
+}
+
 // A PowerShell command is checked as written (a command glued to an assignment split off: $p=git stash), then again
 // with the literals of the group after it as its arguments, then with each computed list word of a Start-Process
 // statement as the literals it holds (the first ask it finds, a computed word, keeps its reason), and with each method
@@ -11025,6 +11050,8 @@ function analyzeCommand(command, runsAsScript, context, depth, dotSources = 0) {
   if (grouped !== written) analyzeCommandWords(grouped, runsAsScript, context, depth, dotSources);
   const literal = powershell ? withLiteralListItems(grouped) : grouped;
   if (literal !== grouped) analyzeCommandWords(literal, runsAsScript, context, depth, dotSources);
+  const shellCall = powershell ? withComputedShellNamed(written) : written;
+  if (shellCall !== written) analyzeCommandWords(shellCall, runsAsScript, context, depth, dotSources);
   const computedCalls = powershell ? withComputedMethodCalls(written) : written;
   if (computedCalls !== written) analyzeCommandWords(computedCalls, runsAsScript, context, depth, dotSources);
   // what a further reading leaves for the commands after this one (names fed into a pipe, a path being joined) stays as
