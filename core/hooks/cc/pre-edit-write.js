@@ -551,8 +551,10 @@ function checkEdit(input, notes) {
   for (const reading of readings) checkPlacement(reading, givenPath, toolInput, lib.field(input, 'patched'));
   // a name such as $USER.tsx is a file of that name where one exists, whatever the variable holds
   const contentReadings = readings.length > 1 && isFile(literal) ? readings.filter(isFile) : [filePath];
-  // an allowance (the plan file, scratch folders) needs every reading inside it; a path without .. lies in one place
-  const targets = (PARENT_SEGMENT.test(givenPath) ? readings : contentReadings).map(canonical);
+  // an allowance (the plan file, scratch folders) needs every reading inside it, and the file a link at the path leads to;
+  // a path without .. lies in one place
+  const targets = (PARENT_SEGMENT.test(givenPath) ? readings : contentReadings)
+    .flatMap(reading => [reading, lib.secrets.linkedFile(reading)]).filter(Boolean).map(canonical);
   const configPrefixes = prefixesOf([lib.configDir()]);
   const tempPrefixes = ownTempPrefixes();
   const mode = lib.field(input, 'permission_mode');
@@ -570,8 +572,8 @@ function checkEdit(input, notes) {
 function checkContent(filePath, toolInput, notes) {
   const name = path.basename(lib.normalizeSlashes(filePath));
   if (LOCKFILES.has(name.toLowerCase())) stop('lockfiles are generated', 'regenerate with the package manager');
-  // the whole path: an 8.3 short name (ENV~1) is resolved and a trailing \ or \. dropped
-  if (lib.secrets.isSecretPath(filePath)) stop('secret file', lib.secrets.secretHint(filePath));
+  // the whole path: an 8.3 short name (ENV~1) and a link are resolved and a trailing \ or \. dropped
+  if (lib.secrets.leadsToSecret(filePath)) stop('secret file', lib.secrets.secretHint(filePath));
   checkHandWritten(filePath, name, notes);
 
   const extension = path.extname(name).toLowerCase();
