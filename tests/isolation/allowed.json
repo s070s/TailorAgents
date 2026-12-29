@@ -66,5 +66,21 @@
     "exact": true,
     "kinds": ["probe"],
     "reason": "the guards resolve the folder that holds clients.json (existence and real path only) to refuse a move or delete of the whole folder, which would take the record away from every guard"
+  },
+  {
+    "client": "opencode",
+    "path": "hooks/guard-core.mjs",
+    "dynamicPath": "<projectParents>/opencode.json*",
+    "exact": true,
+    "kinds": ["read", "probe"],
+    "reason": "OpenCode reads opencode.json and opencode.jsonc in every folder from the drive root down to the project, so its guards look there too for the shell and the rules it sets; the names are OpenCode's own"
+  },
+  {
+    "client": "opencode",
+    "path": "hooks/guard-core.mjs",
+    "dynamicPath": "<projectParents>/.opencode/opencode.json*",
+    "exact": true,
+    "kinds": ["read", "probe"],
+    "reason": "OpenCode reads .opencode/opencode.json and .jsonc in every folder from the drive root down to the project, so its guards look there too for the shell and the rules it sets; the names are OpenCode's own"
   }
 ]
