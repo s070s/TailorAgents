@@ -6265,6 +6265,8 @@ const WRITE_CODE = new RegExp([
   String.raw`\b(?:f?open)\s*\([^()]*,\s*(?:mode\s*=\s*)?['"][^'"]*[wax+>]`, String.raw`\bopen\s*\([^)]*['"]\+?[>|]`,
   String.raw`\b(?:f?open)\s*\((?:${CODE_ARGUMENTS})*,\s*${CODE_WRITE_MODE_TEXT}`, String.raw`\.open\s*\(\s*${CODE_WRITE_MODE_TEXT}`,
   String.raw`\.(?:write_text|write_bytes|unlink|rename|replace|rmdir|touch|symlink_to|hardlink_to|extract|extractall)\s*\(`,
+  // the calls of perl and php, and of python's from shutil import rmtree
+  String.raw`(?<![\w.])(?:rename|rmdir|rmtree|symlink)(?:\s*\(|\s+['"$])`,
   String.raw`\bos\.(?:remove|unlink|rename|replace|rmdir|removedirs|symlink|link|truncate)\b`, String.raw`\bshutil\.`,
   String.raw`\bFile(?:Utils)?\.(?:write|delete|unlink|rename|symlink|link|truncate|open|rm|mv|cp)\w*`,
   String.raw`\b(?:WriteAll|AppendAll)\w*`, String.raw`\]::(?:Delete|Move|Copy|Replace|Create\w*|AppendText|Open\w*|Write\w*)\b`,
