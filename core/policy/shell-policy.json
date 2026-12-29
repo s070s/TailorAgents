@@ -1608,10 +1608,10 @@
     {
       "id": "corepack-change",
       "commands": ["corepack"],
-      "words": [["enable", "disable", "use", "prepare", "install", "up"]],
+      "words": [["use", "prepare", "install", "up"]],
       "reason": "corepack {word}",
       "native": [
-        { "argv": ["corepack", ["enable", "use", "prepare"]], "bare": true }
+        { "argv": ["corepack", ["use", "prepare"]], "bare": true }
       ]
     },
     {
