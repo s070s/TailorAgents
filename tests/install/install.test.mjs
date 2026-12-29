@@ -261,6 +261,15 @@ test('install prints an issue of the toolkit step once and exits 1', { skip: noP
   assert.equal(countMatches(result.output, /^issue: toolkit: setup\.ps1 exited with 1 /gm), 1, result.output);
 });
 
+test('an install with issues ends with what to do about them', { skip: noPwsh }, () => {
+  const layout = newHome(scratchRoot, 'next-step');
+  fs.mkdirSync(layout.codex, { recursive: true });
+  fs.writeFileSync(path.join(layout.codex, 'config.toml'), 'broken = [1 2]\n');
+  const result = runInstall(layout, ['-Clients', 'codex']);
+  assert.equal(result.status, 1, result.output);
+  assert.match(result.output, /\d+ issue\(s\) above: fix what they name and run the same command again; finished parts are skipped/);
+});
+
 test('with AGENTS_INSTALL_TEST=1 a real toolkit step is refused before any client is installed', { skip: noPwsh }, () => {
   const layout = newHome(scratchRoot, 'guard-toolkit');
   const result = runInstall(layout, ['-Clients', 'claude', '-Set', 'Essentials', '-SkipPlugins', '-SkipApp'], { keepSteps: true });

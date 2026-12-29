@@ -335,4 +335,7 @@ $toolchainFolders = @((Join-Path $env:LOCALAPPDATA 'mise'), (Join-Path $HOME '.c
 $exclusionFolders = @($tempDirs | Select-Object -Unique) + $toolchainFolders
 Write-Output "- optional antivirus exclusion for $($exclusionFolders -join ', ') (client temp folders with browser-profiles, and toolchain folders)"
 Write-NewIssue
-if ($Issues.Count -gt 0) { exit 1 }
+if ($Issues.Count -gt 0) {
+    Write-Output "$($Issues.Count) issue(s) above: fix what they name and run the same command again; finished parts are skipped"
+    exit 1
+}
