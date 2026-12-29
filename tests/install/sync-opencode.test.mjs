@@ -105,6 +105,35 @@ test('sync opencode: leaves secrets out of mcp headers and environment, keeps {e
     'mcp.servers.local.environment.LONG', 'mcp.servers.local.environment.MY_SECRET']);
 });
 
+// Only the place of an OpenCode 1 server map was changed: the entries stayed 1.x, and the recorded secret paths named
+// a place the exported file does not have.
+test('sync opencode writes flat OpenCode 1 servers in their 2.x form, beside mcp.servers too, and install keeps the PC\'s key', { skip: noPwsh }, () => {
+  const scratch = newCase();
+  const key = `value-${'k'.repeat(8)}`;
+  const repoPath = path.join(scratch.repoFiles, 'opencode.json');
+  writeJson(repoPath, { mcp: { servers: {} } });
+  setModifiedTime(repoPath, 2 * HOUR_MS);
+  writeLive(scratch, 'opencode.json', {
+    mcp: {
+      servers: { native: { type: 'local', command: ['n'] } },
+      flat: { type: 'local', command: ['run', '--api-key', key], enabled: false },
+    },
+  });
+  const result = runSync(scratch);
+  assert.equal(result.status, 0, result.output);
+  const exported = fs.readFileSync(repoPath, 'utf8');
+  assert.ok(!exported.includes(key), 'a secret reached the repo');
+  const { servers } = JSON.parse(exported).mcp;
+  assert.deepEqual(Object.keys(servers).sort(), ['flat', 'native']);
+  assert.deepEqual([servers.flat.disabled, 'enabled' in servers.flat], [true, false]);
+  const meta = readJson(path.join(scratch.repoFiles, 'opencode.meta.json'));
+  assert.ok(meta.secretConfigKeys.length > 0 && meta.secretConfigKeys.every(dotted => dotted.startsWith('mcp.servers.flat.')), meta.secretConfigKeys.join(', '));
+  const tree = writeTree(path.join(scratch.layout.home, 'tree'), { 'opencode.json': exported, 'opencode.meta.json': JSON.stringify(meta) });
+  const install = runInstall(scratch.layout, ['-Clients', 'opencode', '-Set', 'Essentials', '-TreeDir', tree]);
+  assert.equal(install.status, 0, install.output);
+  assert.deepEqual(readJson(path.join(scratch.configDir, 'opencode.json')).mcp.servers.flat.command, ['run', '--api-key', key]);
+});
+
 test('sync opencode: a permission pattern or a keybind with a secret word in its name stays, a setting named as a secret goes (R4-ININSTALL-01)', { skip: noPwsh }, () => {
   const scratch = newCase();
   const rules = { permission: { read: { '*.key': 'deny', '*token*': 'ask' } }, keybinds: { session_new: 'ctrl+n' } };

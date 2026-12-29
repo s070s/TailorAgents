@@ -8,8 +8,6 @@ $ModelPattern = '^[^/\s#]+/[^\s#]+(#[^\s#]+)?$'
 $DesktopPackageId = 'Anomaly.OpenCode.Desktop'
 # OpenCode 1 tool permission keys and the OpenCode 2 actions that replaced them.
 $V1PermissionActions = @{ bash = 'shell'; task = 'subagent'; write = 'edit'; patch = 'edit'; multiedit = 'edit'; apply_patch = 'edit' }
-# OpenCode 1 keys of an MCP server's oauth settings and their OpenCode 2 names.
-$V1OAuthKeys = @{ clientId = 'client_id'; clientSecret = 'client_secret'; callbackPort = 'callback_port'; redirectUri = 'redirect_uri' }
 # OpenCode 1 autoupdate values and their OpenCode 2 update values.
 $V1UpdateValues = @{ 'true' = 'auto'; 'false' = 'disable'; 'notify' = 'notify' }
 # Rules an install from before the rule record wrote that the repo no longer defines: an "edit" allow-all comes after
@@ -389,63 +387,6 @@ function Save-RuleRecord($Incoming) {
     $rules = @(@(if ($Incoming -is [System.Collections.IDictionary] -and $Incoming.Contains('permissions')) { $Incoming['permissions'] }) + @($TurnedRules))
     $document = [ordered]@{ permissions = $rules }
     Install-GeneratedFile -Path (Join-Path $ConfigDir $RuleRecordName) -Text (($document | ConvertTo-Json -Depth 5) + "`n") -Label $RuleRecordName
-}
-
-# A 1.x time-out is one number for the start, the tool catalog and each call; OpenCode 2 names the three.
-function ConvertFrom-V1McpTimeout($Timeout) {
-    if ($Timeout -is [System.Collections.IDictionary]) { return $Timeout }
-    return [ordered]@{ startup = $Timeout; catalog = $Timeout; execution = $Timeout }
-}
-
-# The OAuth settings of a server under their OpenCode 2 names; "oauth": false stays.
-function ConvertFrom-V1McpOAuth($OAuth) {
-    if ($OAuth -isnot [System.Collections.IDictionary]) { return $OAuth }
-    $converted = [ordered]@{}
-    foreach ($key in @($OAuth.Keys)) {
-        $newKey = if ($V1OAuthKeys.ContainsKey($key)) { $V1OAuthKeys[$key] } else { $key }
-        $converted[$newKey] = $OAuth[$key]
-    }
-    return $converted
-}
-
-# An OpenCode 1 mcp server entry as OpenCode 2 writes it: "enabled" becomes its inverse "disabled".
-function ConvertFrom-V1McpServer($Server) {
-    if ($Server -isnot [System.Collections.IDictionary]) { return $Server }
-    $entry = [ordered]@{}
-    foreach ($key in @($Server.Keys)) {
-        switch ($key) {
-            'enabled' { $entry['disabled'] = -not [bool]$Server[$key] }
-            'oauth' { $entry['oauth'] = ConvertFrom-V1McpOAuth $Server[$key] }
-            'timeout' { $entry['timeout'] = ConvertFrom-V1McpTimeout $Server[$key] }
-            default { $entry[$key] = $Server[$key] }
-        }
-    }
-    return $entry
-}
-
-# OpenCode 2 keeps servers under mcp.servers; OpenCode 1 kept them directly under mcp. Both count: on a name in both
-# places mcp.servers wins, as in OpenCode, and an entry that only holds "enabled" is no server.
-function Get-McpServerMap($Mcp) {
-    $servers = [ordered]@{}
-    if ($Mcp -isnot [System.Collections.IDictionary]) { return $servers }
-    if ($Mcp['servers'] -is [System.Collections.IDictionary]) {
-        foreach ($name in @($Mcp['servers'].Keys)) { $servers[$name] = $Mcp['servers'][$name] }
-    }
-    foreach ($name in @($Mcp.Keys | Where-Object { $_ -notin @('servers', 'timeout') })) {
-        $entry = $Mcp[$name]
-        $isSwitchOnly = $entry -is [System.Collections.IDictionary] -and $entry.Count -eq 1 -and $entry.Contains('enabled')
-        if ($isSwitchOnly -or $servers.Contains($name)) { continue }
-        $servers[$name] = ConvertFrom-V1McpServer $entry
-    }
-    return $servers
-}
-
-# The "mcp" object in its OpenCode 2 form.
-function ConvertFrom-V1Mcp($Mcp) {
-    $converted = [ordered]@{}
-    if ($Mcp.Contains('timeout')) { $converted['timeout'] = ConvertFrom-V1McpTimeout $Mcp['timeout'] }
-    $converted['servers'] = Get-McpServerMap $Mcp
-    return $converted
 }
 
 # A server whose type the repo changed (local, remote) takes the repo's entry, since the keys of one type mean nothing

@@ -1375,6 +1375,66 @@ function Merge-Dictionary($Existing, $Incoming) {
     return $merged
 }
 
+# --- OpenCode's MCP servers (its install.ps1 and sync.ps1 read an OpenCode 1 config the same way)
+
+# A 1.x time-out is one number for the start, the tool catalog and each call; OpenCode 2 names the three.
+function ConvertFrom-V1McpTimeout($Timeout) {
+    if ($Timeout -is [System.Collections.IDictionary]) { return $Timeout }
+    return [ordered]@{ startup = $Timeout; catalog = $Timeout; execution = $Timeout }
+}
+
+# The OAuth settings of a server under their OpenCode 2 names; "oauth": false stays.
+function ConvertFrom-V1McpOAuth($OAuth) {
+    if ($OAuth -isnot [System.Collections.IDictionary]) { return $OAuth }
+    $newKeys = @{ clientId = 'client_id'; clientSecret = 'client_secret'; callbackPort = 'callback_port'; redirectUri = 'redirect_uri' }
+    $converted = [ordered]@{}
+    foreach ($key in @($OAuth.Keys)) {
+        $newKey = if ($newKeys.ContainsKey($key)) { $newKeys[$key] } else { $key }
+        $converted[$newKey] = $OAuth[$key]
+    }
+    return $converted
+}
+
+# An OpenCode 1 mcp server entry as OpenCode 2 writes it: "enabled" becomes its inverse "disabled".
+function ConvertFrom-V1McpServer($Server) {
+    if ($Server -isnot [System.Collections.IDictionary]) { return $Server }
+    $entry = [ordered]@{}
+    foreach ($key in @($Server.Keys)) {
+        switch ($key) {
+            'enabled' { $entry['disabled'] = -not [bool]$Server[$key] }
+            'oauth' { $entry['oauth'] = ConvertFrom-V1McpOAuth $Server[$key] }
+            'timeout' { $entry['timeout'] = ConvertFrom-V1McpTimeout $Server[$key] }
+            default { $entry[$key] = $Server[$key] }
+        }
+    }
+    return $entry
+}
+
+# OpenCode 2 keeps servers under mcp.servers; OpenCode 1 kept them directly under mcp. Both count: on a name in both
+# places mcp.servers wins, as in OpenCode, and an entry that only holds "enabled" is no server.
+function Get-McpServerMap($Mcp) {
+    $servers = [ordered]@{}
+    if ($Mcp -isnot [System.Collections.IDictionary]) { return $servers }
+    if ($Mcp['servers'] -is [System.Collections.IDictionary]) {
+        foreach ($name in @($Mcp['servers'].Keys)) { $servers[$name] = $Mcp['servers'][$name] }
+    }
+    foreach ($name in @($Mcp.Keys | Where-Object { $_ -notin @('servers', 'timeout') })) {
+        $entry = $Mcp[$name]
+        $isSwitchOnly = $entry -is [System.Collections.IDictionary] -and $entry.Count -eq 1 -and $entry.Contains('enabled')
+        if ($isSwitchOnly -or $servers.Contains($name)) { continue }
+        $servers[$name] = ConvertFrom-V1McpServer $entry
+    }
+    return $servers
+}
+
+# The "mcp" object in its OpenCode 2 form.
+function ConvertFrom-V1Mcp($Mcp) {
+    $converted = [ordered]@{}
+    if ($Mcp.Contains('timeout')) { $converted['timeout'] = ConvertFrom-V1McpTimeout $Mcp['timeout'] }
+    $converted['servers'] = Get-McpServerMap $Mcp
+    return $converted
+}
+
 # What a meta file (copilot.meta.json, opencode.meta.json) records as secret under a list path (ListPath
 # mcpServers.ctx.args, meta paths mcpServers.ctx.args.2): flags = the flag names it records in the secretListFlags map
 # (--api-key, API_KEY), found in the PC's list by name; index = the positions of the paths without a flag name (an old

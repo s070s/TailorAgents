@@ -32,16 +32,6 @@ const text = JSON.stringify(policyPath ? generators.openCodeShellAsks(readPolicy
 process.stdout.write(text.replace(/[^ -~]/g, character => '\\u' + character.charCodeAt(0).toString(16).padStart(4, '0')));
 '@
 
-# The server map of an opencode.json: mcp.servers in OpenCode 2, the mcp map itself in OpenCode 1; $null without one.
-function Get-McpServerMap($Config) {
-    if ($Config -isnot [System.Collections.IDictionary] -or $Config['mcp'] -isnot [System.Collections.IDictionary]) { return $null }
-    if ($Config['mcp'].Contains('servers')) {
-        if ($Config['mcp']['servers'] -is [System.Collections.IDictionary]) { return $Config['mcp']['servers'] }
-        return $null
-    }
-    return $Config['mcp']
-}
-
 function Get-InventoryMcpId {
     $inventory = Read-SyncInventory
     if (-not $inventory -or -not $inventory.Contains('mcp')) { return @() }
@@ -63,15 +53,10 @@ function Merge-RepoMcp($Live, $Repo) {
 
 # The parts of the portable config whose lean-PC gaps would otherwise churn the repo copy.
 function Merge-RepoConfig($Portable, $Repo) {
-    if ($Repo -isnot [System.Collections.IDictionary]) { return }
-    $repoServers = Get-McpServerMap $Repo
-    if (-not $repoServers) { return }
-    $liveServers = Get-McpServerMap $Portable
-    if (-not $liveServers) { $liveServers = [ordered]@{} }
-    $merged = Merge-RepoMcp $liveServers $repoServers
+    if ($Repo -isnot [System.Collections.IDictionary] -or $Repo['mcp'] -isnot [System.Collections.IDictionary]) { return }
+    $merged = Merge-RepoMcp (Get-McpServerMap $Portable['mcp']) (Get-McpServerMap $Repo['mcp'])
     if ($merged.Count -eq 0) { return }
-    # A live OpenCode 1 map (servers directly under mcp) is written in the OpenCode 2 shape, like the repo copy.
-    if ($Portable['mcp'] -isnot [System.Collections.IDictionary] -or -not $Portable['mcp'].Contains('servers')) { $Portable['mcp'] = [ordered]@{} }
+    if ($Portable['mcp'] -isnot [System.Collections.IDictionary]) { $Portable['mcp'] = [ordered]@{} }
     $Portable['mcp']['servers'] = $merged
 }
 
@@ -104,6 +89,8 @@ function Get-PortableConfig {
     $config = Read-LiveConfig $LiveConfigPath
     if ($null -eq $config) { return $null }
     foreach ($key in $NonPortableTopLevelKeys) { $config.Remove($key) }
+    # OpenCode 1 servers in their 2.x form from here on, so the secret walk records the places the exported file has
+    if ($config['mcp'] -is [System.Collections.IDictionary]) { $config['mcp'] = ConvertFrom-V1Mcp $config['mcp'] }
     foreach ($mapKey in $AgentMapKeys) {
         if (-not $config.Contains($mapKey) -or $config[$mapKey] -isnot [System.Collections.IDictionary]) { continue }
         foreach ($agentName in @($config[$mapKey].Keys)) {
@@ -115,9 +102,8 @@ function Get-PortableConfig {
     }
     $secretPaths = [System.Collections.Generic.List[string]]::new()
     $SecretListFlagByPath.Clear()
-    $servers = Get-McpServerMap $config
-    if ($servers) {
-        $prefix = if ($config['mcp'].Contains('servers')) { 'mcp.servers' } else { 'mcp' }
+    if ($config['mcp'] -is [System.Collections.IDictionary]) {
+        $servers = $config['mcp']['servers']
         foreach ($serverName in @($servers.Keys)) {
             $server = $servers[$serverName]
             if ($server -isnot [System.Collections.IDictionary]) { continue }
@@ -125,7 +111,7 @@ function Get-PortableConfig {
                 if (-not $server.Contains($mapName) -or $server[$mapName] -isnot [System.Collections.IDictionary]) { continue }
                 foreach ($name in @(Get-SecretName $server[$mapName])) {
                     $server[$mapName].Remove($name)
-                    $secretPaths.Add("$prefix.$serverName.$mapName.$name")
+                    $secretPaths.Add("mcp.servers.$serverName.$mapName.$name")
                 }
                 if ($server[$mapName].Count -eq 0) { $server.Remove($mapName) }
             }
