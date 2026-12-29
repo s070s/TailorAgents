@@ -314,11 +314,22 @@ test('install codex -CodexAgentModel refuses an unknown role and a model id that
   assert.ok(!fs.existsSync(path.join(layout.codex, 'agents')), 'nothing was written');
 });
 
-// -AgentModel is the OpenCode option (provider/model#variant): Codex ignores it, so one command can install both clients.
-test('install codex ignores -AgentModel (the OpenCode option) and writes no model line', { skip: noPwsh }, () => {
+// -AgentModel is the OpenCode option (provider/model#variant): Codex ignores it beside OpenCode, so one command can
+// install both clients; without OpenCode it would be lost without a word.
+test('install refuses an option whose client is not among -Clients, and Codex writes no line for -AgentModel (R4-G2ININSTALL-08)', { skip: noPwsh }, () => {
   const layout = newCodexHome('agent-model-opencode-value');
-  const result = installCodex(layout, ['-AgentModel', 'searcher=anthropic/x#high,build=p/m']);
-  assert.equal(result.status, 0, result.output);
+  for (const option of [['-AgentModel', 'searcher=x/y'], ['-Model', 'x/y']]) {
+    const refused = installCodex(layout, option);
+    assert.notEqual(refused.status, 0, refused.output);
+    assert.match(refused.output, /-CodexAgentModel/);
+    assert.ok(!fs.existsSync(layout.codex) || Object.keys(fileHashes(layout.codex)).length === 0, 'nothing was written');
+    assert.ok(!fs.existsSync(layout.selection), 'nor the selection');
+  }
+  const other = runInstall(layout, ['-Clients', 'claude', '-CodexAgentModel', 'searcher=gpt-small']);
+  assert.notEqual(other.status, 0, other.output);
+  assert.match(other.output, /-CodexAgentModel is a Codex option/);
+  const both = runInstall(layout, ['-Clients', 'codex,opencode', '-Set', 'Essentials', '-AgentModel', 'searcher=anthropic/x#high,build=p/m']);
+  assert.equal(both.status, 0, both.output);
   assert.equal(parseToml(readText(path.join(layout.codex, 'agents', 'searcher.toml'))).data.model, undefined);
 });
 

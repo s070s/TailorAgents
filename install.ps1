@@ -226,6 +226,9 @@ try {
     [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
     $requestedClients = @(Get-RequestedClient $Clients)
     if ($TreeDir -and $requestedClients.Count -ne 1) { throw '-TreeDir goes with exactly one client' }
+    # an option only one client reads must not pass without a word when that client is not installed
+    if (($Model -or $AgentModel) -and 'opencode' -notin $requestedClients) { throw '-Model and -AgentModel are OpenCode options: add opencode to -Clients (Codex takes -CodexAgentModel)' }
+    if ($CodexAgentModel -and 'codex' -notin $requestedClients) { throw '-CodexAgentModel is a Codex option: add codex to -Clients (OpenCode takes -Model and -AgentModel)' }
     $writeRoots = @($SelectionPath, $ClientsFilePath, (Get-SyncStatePath))
     foreach ($client in $requestedClients) {
         Select-Client $client

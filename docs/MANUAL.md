@@ -92,7 +92,7 @@ Each client touches only its own folders, so you can add another one later with 
 | `-SkipPlugins` | Claude Code: skip its plugins |
 | `-SkipApp` | Check and install no desktop app and no CLI |
 | `-SkipCli` | Install the desktop apps only, no CLI |
-| `-Model <provider/model[#variant]>` | OpenCode: its model |
+| `-Model <provider/model[#variant]>` | OpenCode: its model (refused without OpenCode among the clients, as the two options below are without theirs) |
 | `-AgentModel searcher=<provider/model[#variant]>` | OpenCode: the model of one agent (only agents OpenCode, the repo or the PC defines) |
 | `-CodexAgentModel searcher=<model-id>` | Codex: the model of `searcher`, `implementer` or `reviewer`, written as `model = "<id>"` into `agents/<role>.toml` (left out: a model line already there stays) |
 
