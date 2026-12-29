@@ -55,7 +55,8 @@ stray message cannot be taken back.
    it ("the project whose address is <live URL>") or ask. Why: a secret added to the wrong project silently breaks
    the right one.
 5. **Screenshots:** for anything visible, send before/after pairs (same page, width and scroll) — at most 4 files, or
-   one side-by-side sheet (web-quality-audit `compare-sheet.mjs`). Shoot only public pages or the editor's content
+   one side-by-side sheet (web-quality-audit `compare-sheet.mjs`).
+   A preview of a proposed change is made without saving or deploying any change. Shoot only public pages or the editor's content
    screens: never inboxes, form submissions, bookings or subscriber lists (patients' personal data); crop or skip
    any page that shows such data. Save them in the profile's folder, {{agents:owner-report-3}}
    never says "attached", "sent" or "see the pictures below" for a file that was not sent. The caption says which is
