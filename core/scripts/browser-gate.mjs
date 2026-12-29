@@ -36,7 +36,8 @@ const NAME_MAX_CHARS = 100;
 const FAILURES_MAX = 10;
 const PAGE_ERRORS_MAX = 5;
 const EXIT_FALLBACK_MS = 5000;
-const CLOSE_TIMEOUT_MS = 10000;
+// BROWSER_GATE_CLOSE_TIMEOUT_MS: tests only.
+const CLOSE_TIMEOUT_MS = Number(process.env.BROWSER_GATE_CLOSE_TIMEOUT_MS) || 10000;
 const PROFILES_FOLDER_NAME = 'browser-profiles';
 const USAGE_TEXT = 'usage: node browser-gate.mjs --url <url> --ready "<js expr>" --run "<js expr>" '
   + '[--summary "<js fn>"] [--viewport 1280x720] [--timeout <seconds>]';
