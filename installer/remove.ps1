@@ -464,7 +464,7 @@ function Read-ConfigJson([string]$Path, [string]$Label) {
     if (-not "$($live.text)".Trim()) { $live.text = ''; return $live }
     try { $live.document = ConvertFrom-JsonText $live.text -Strict }
     catch {
-        $Issues.Add("$Label on this PC is not plain JSON (comments or a trailing comma?), so it was left alone: take the repo's keys out by hand")
+        $Issues.Add("$Label on this PC is not plain JSON (comments or a trailing comma?), so it was left alone: remove the comments or the trailing comma from $Path, then run uninstall.ps1 again (or take the repo's keys out by hand)")
         return $null
     }
     if ($live.document -isnot [System.Collections.IDictionary]) {

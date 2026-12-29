@@ -340,6 +340,12 @@ test('a config the uninstall cannot read keeps the set-up files it names, and th
   assert.ok(fs.existsSync(path.join(layout.claude, 'hooks', 'cc', 'pre-bash.js')));
   assert.ok(fs.existsSync(path.join(layout.claude, OWN_MANIFEST)));
   assert.deepEqual(Object.keys(readJson(layout.clientsFile).clients), ['claude'], 'still listed');
+  // the way out the issue names works: without the comment the next run cleans up (R4-SWOWNER-10)
+  assert.ok(result.output.includes(`remove the comments or the trailing comma from ${settingsPath}, then run uninstall.ps1 again`), result.output);
+  fs.writeFileSync(settingsPath, readText(settingsPath).replace('// my note\n', ''));
+  const second = uninstall(layout, ['-Clients', 'claude', '-Parts', 'setup']);
+  assert.equal(second.status, 0, second.output);
+  assert.ok(!fs.existsSync(path.join(layout.claude, OWN_MANIFEST)), second.output);
 });
 
 // winget, npm, mise and Claude Code delete what they uninstall for good; only files and folders go to the Recycle Bin.
