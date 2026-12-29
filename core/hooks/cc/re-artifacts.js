@@ -685,4 +685,4 @@ function stagedFiles(call, isWanted) {
   return { files: isCommit ? withoutMergedFiles(listing, files) : files, folder };
 }
 
-module.exports = { check, globToRegExp, matchedBy, stagedFiles };
+module.exports = { check, globToRegExp, stagedFiles };

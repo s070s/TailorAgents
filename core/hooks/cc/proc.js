@@ -159,9 +159,10 @@ function block(hookName, rule, replacement) {
 function quoteForCmd(argument) {
   if (argument === '') return '""'; // an empty argument would vanish from the command line and shift the ones after it
   if (!/[\s"&|<>^()%]/.test(argument)) return argument;
-  // backslashes before the closing quote are doubled, or the program reads the last one as an escaped quote
-  const withDoubledTrailingBackslashes = argument.replace(/(\\+)$/, '$1$1');
-  return `"${withDoubledTrailingBackslashes.replace(/"/g, '""').replace(/%/g, '"^%"')}"`;
+  // backslashes before a quote (the closing one, a doubled one or the one written around a %) are doubled, or the
+  // program reads the last one as an escaped quote
+  const withDoubledBackslashes = argument.replace(/(\\+)(?=["%]|$)/g, '$1$1');
+  return `"${withDoubledBackslashes.replace(/"/g, '""').replace(/%/g, '"^%"')}"`;
 }
 
 // A .cmd/.bat tool needs a shell, and ending a shell at a timeout ends only its cmd.exe: the program it started runs on,
@@ -496,7 +497,6 @@ module.exports = {
   formatBusyReports,
   log,
   main,
-  quoteForCmd,
   readInput,
   remainingMs,
   resolveCommand,

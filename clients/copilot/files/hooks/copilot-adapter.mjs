@@ -215,7 +215,7 @@ const hasInput = toolInput => (typeof toolInput === 'string' ? toolInput.trim() 
   : Boolean(toolInput) && typeof toolInput === 'object' && Object.keys(toolInput).length > 0);
 
 // True for a call whose input is only a todo list as text, whatever name it is reported under.
-export function isTodoCall(toolInput) {
+function isTodoCall(toolInput) {
   return Boolean(toolInput) && typeof toolInput === 'object' && Object.keys(toolInput).length === 1 && typeof toolInput.todos === 'string';
 }
 

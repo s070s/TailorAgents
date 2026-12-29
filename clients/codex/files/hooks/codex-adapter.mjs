@@ -589,7 +589,7 @@ function preShell(payload, guardBase) {
 // Codex's file tools under the names pre-read.js gives its search and listing rules (docs/CLIENT-FACTS.md, Codex):
 // grep_files { pattern, include, path } searches the working directory without a path, list_dir { dir_path } lists a
 // folder, read_file { file_path } reads one.
-export const FILE_TOOLS = new Map([['grep_files', 'Grep'], ['list_dir', 'List'], ['read_file', 'Read']]);
+const FILE_TOOLS = new Map([['grep_files', 'Grep'], ['list_dir', 'List'], ['read_file', 'Read']]);
 
 // Any other tool (view_image, read_file, an MCP tool ...): its input as it is to pre-read.js, which checks every text
 // in it as a path, so a path or file URL of another client's folder is refused.
@@ -798,7 +798,7 @@ export function handleEvent(eventName, rawPayload, startedAt = Date.now()) {
 
 // The stdout text for an event: a failing pre-tool refuses the call (a guard that cannot run must not let it through),
 // any other failing event prints nothing.
-export function answerText(eventName, stdinText, startedAt = Date.now()) {
+function answerText(eventName, stdinText, startedAt = Date.now()) {
   try {
     const text = String(stdinText || '').replace(/^﻿/, '');
     const answer = handleEvent(eventName, text.trim() === '' ? {} : JSON.parse(text), startedAt);

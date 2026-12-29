@@ -137,7 +137,7 @@ const CONFIRMATION_SUFFIX = / \(skipped in Bypass permissions mode\)$/;
 const SESSION_LOOKUP_TIMEOUT_MS = 2000;
 
 // Milliseconds a guard script may run: client.json hookBudgetsMs, the time budgets hooks/cc/lib.js keeps to.
-export const HOOK_TIMEOUTS_MS = client ? client.hookBudgetsMs : {};
+const HOOK_TIMEOUTS_MS = client ? client.hookBudgetsMs : {};
 
 function log(message) {
   if (!LOG_FILE) return;
@@ -250,7 +250,7 @@ export function failureOf(scriptName, result) {
 }
 
 // The confirmation a script asks for ("ask" decision), or null.
-export function askOf(result) {
+function askOf(result) {
   const decision = permissionDecisionOf(result);
   if (decision && decision.permissionDecision === 'ask') return decision.permissionDecisionReason || 'needs your confirmation';
   return null;
@@ -366,7 +366,7 @@ const namesFile = payload => typeof payload.tool_input.file_path === 'string' &&
 
 // The ask for a patch that deletes a file (the shell's rm and Remove-Item need the user's confirmation, so this does
 // too), or null.
-export function patchDeletionAsk(input, directory) {
+function patchDeletionAsk(input, directory) {
   const patchText = patch.patchTextOf(input);
   const deleted = patchText === null ? [] : patch.parsePatch(patchText).filter(file => file.action === 'Delete');
   if (deleted.length === 0) return null;

@@ -24,7 +24,8 @@ describeEachClient(ALL_CLIENTS, target => {
       const tool = path.join(folder, 'echo-args.cmd');
       fs.writeFileSync(tool, `@"${process.execPath}" -e "console.log(JSON.stringify(process.argv.slice(1)))" %*\r\n`);
       // PATH is always set, so an unescaped %PATH% would be replaced by its value
-      const args = ['plain', 'a%PATH%b', '100%', 'with space', '%%', 'x&y', 'tr ail\\', 'next arg', '', 'last'];
+      // a backslash before % or a quote stands alone for the program that reads the line
+      const args = ['plain', 'a%PATH%b', '100%', 'with space', '%%', 'x&y', 'tr ail\\', 'next arg', '', 'C:\\x\\%name%\\a.ts', 'a\\\\%b', 'say \\"hi\\"', 'last'];
       const result = lib.run(tool, args);
       assert.equal(result.status, 0, result.stderr);
       assert.deepEqual(JSON.parse(result.stdout), args);
@@ -986,4 +987,24 @@ test('every top-level key of the client.json files is named by a reader in core/
   const keys = new Set(files.filter(file => file.endsWith('/hooks/cc/client.json')).flatMap(file => Object.keys(JSON.parse(read(file)))));
   const unread = [...keys].filter(key => !new RegExp(`\\b${key}\\b`).test(readerText));
   assert.deepEqual(unread, []);
+});
+
+// SWWIRED-02: an export nothing else names is dead code (tests count as readers). The shell guard's own files are
+// left to its tests.
+test('every name a hook or adapter file exports is named by another file', () => {
+  const SHELL_GUARD_FILES = new Set(['pre-bash.js', 'foreign.js', 'secrets.js', 'spellings.js', 'waitloop.js', 'bare-interpreter.js']);
+  const listed = spawnSync('git', ['-C', REPO_DIR, 'ls-files', '*.js', '*.mjs'], { encoding: 'utf8' });
+  assert.equal(listed.status, 0, listed.stderr);
+  const texts = new Map(listed.stdout.split('\n').filter(Boolean).map(file => [file, fs.readFileSync(path.join(REPO_DIR, file), 'utf8')]));
+  const isChecked = file => /^(core\/hooks\/cc\/|clients\/[^/]+\/files\/hooks\/)/.test(file) && !SHELL_GUARD_FILES.has(path.basename(file));
+  const exportedBy = text => {
+    const block = /module\.exports\s*=\s*\{([\s\S]*?)\n?\};/.exec(text);
+    const listedNames = block ? [...block[1].replace(/\/\/.*$/gm, '').matchAll(/(?:^|,|\{)\s*(?:get\s+)?([A-Za-z_]\w*)/g)] : [];
+    const declared = [...text.matchAll(/^export\s+(?:async\s+)?(?:function|const|let|class)\s+([A-Za-z_]\w*)/gm)];
+    return [...new Set([...listedNames, ...declared].map(match => match[1]))];
+  };
+  const unused = [...texts].filter(([file]) => isChecked(file)).flatMap(([file, text]) => exportedBy(text)
+    .filter(name => ![...texts].some(([other, body]) => other !== file && new RegExp(`(?<![\\w$])${name}(?![\\w$])`).test(body)))
+    .map(name => `${file}: ${name}`));
+  assert.deepEqual(unused, []);
 });
