@@ -12,7 +12,8 @@ const THREAD_SLEEP_CALL_START = String.raw`\[\s*(?:system\.)?threading\.thread\s
 // ping -n 60 localhost, ping localhost -n 60, ping -t localhost; one echo to a host (ping $h -n 1) only asks whether it answers
 const PING_WAIT = String.raw`ping(?:\.exe)?\s+(?:-n\b|(?:[^;&|\n]*?\s)?-(?:t\b|n\s+(?!1\b)))`;
 // Windows' timeout /t 60, /nobreak /t 60 and a bare 60; timeout 60 <command> is the other program, which ends a command
-const TIMEOUT_WAIT = String.raw`timeout(?:\.exe)?\s+(?:\/{1,2}(?:t|nobreak)\b|\d+(?=\s*(?:$|[;&|\n)}<>"'` + '`' + String.raw`])))`;
+// (timeout 60 "$TOOL" too: a quote ends the text only right behind the number)
+const TIMEOUT_WAIT = String.raw`timeout(?:\.exe)?\s+(?:\/{1,2}(?:t|nobreak)\b|\d+(?:(?=\s*(?:$|[;&|\n)}<>]))|(?=["'` + '`' + String.raw`])))`;
 // the commands that wait: sleep, Start-Sleep, ping -n, Wait-Event, timeout /t, Thread.Sleep
 const WAIT_COMMANDS = String.raw`(?:start-)?sleep\b|${PING_WAIT}|wait-event\b|${TIMEOUT_WAIT}|${THREAD_SLEEP_CALL_START}`;
 

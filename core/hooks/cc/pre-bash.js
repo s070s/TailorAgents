@@ -715,11 +715,11 @@ const PATTERN_FIRST_COMMANDS = new Map([
 // A browser test run needs both of these pointed at <temp>/browser-profiles, by an assignment before it.
 const PROFILE_VARIABLES = ['TEMP', 'TMP'];
 const PROFILE_FOLDER = /browser-profiles/i;
-// NAME=value (bash, env, export, cmd's set) and PowerShell's $env:NAME=value as one word
 // NAME=value that makes a hook manager (husky, lefthook, pre-commit, simple-git-hooks) skip a repo's hooks, and the git
 // commands that run hooks
 const GIT_HOOKS_SWITCH = /^(?:(?:HUSKY|LEFTHOOK)=(?:0|false)|(?:SKIP|HUSKY_SKIP_HOOKS|SKIP_SIMPLE_GIT_HOOKS)=(?!0?$).*)$/is;
 const GIT_HOOK_RUNNERS = new Set(['commit', 'push', 'merge', 'pull', 'rebase', 'cherry-pick', 'revert', 'am']);
+// NAME=value (bash, env, export, cmd's set) and PowerShell's $env:NAME=value as one word
 const VARIABLE_ASSIGNMENT = /^(?:\$env:)?([A-Za-z_][A-Za-z0-9_]*)=([\s\S]*)$/i;
 const POWERSHELL_ENV_TARGET = /^\$env:([A-Za-z_][A-Za-z0-9_]*)$/i;
 // Commands whose NAME=value arguments set variables for the rest of the command line
@@ -6558,7 +6558,7 @@ function readSecretUse(folder) {
 function loopBodyIsChecked(argTokens, context) {
   const variable = argTokens[0]?.value;
   return /^\w+$/.test(variable || '') && context.dialect === 'posix' && forLoopValues([null, ...argTokens]) !== null
-    && context.raw.match(/\bfor\b/g).length === 1 && !/\bxargs\b/.test(context.raw) && !new RegExp(`\\$\\{[!#]?${variable}[^\\w}]`).test(context.raw);
+    && context.raw.split(/\bfor\b/).length === 2 && !/\bxargs\b/.test(context.raw) && !new RegExp(`\\$\\{[!#]?${variable}[^\\w}]`).test(context.raw);
 }
 
 // A command that reads the files its arguments name is refused when one is a secret file, or a glob that reaches one.
@@ -6808,7 +6808,7 @@ function containerOf(words, dialect) {
   const start = commandStart(words, null, dialect);
   const name = commandName(words[start] || '');
   if (name === 'ssh' || !REMOTE_RUNNERS.has(name)) return null;
-  return { mounted: words.some(word => /^(?:-v|--volume|--mount)/.test(word)) };
+  return { mounted: words.some(word => /^(?:-[a-zA-Z]*v|--volume|--mount)/.test(word)) };
 }
 
 // A refusal that names another tool of this PC (rg for grep)
@@ -7822,8 +7822,6 @@ function rsyncUse(args, namedIndexes) {
     || (!removesSources && positionals.includes(index) && index !== destination);
   return namedIndexes.every(reads) ? 'read' : 'write';
 }
-
-// sed's w and W commands and the s command's w flag write the file named after them (sed -n 'w x', s/a/b/w x).
 
 // sed commands whose argument is the rest of the line: r/R read a file, w/W write one, e runs a command, a/i/c add
 // text; those that take a label or a number up to the next ; and those that take none.

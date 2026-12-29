@@ -6391,5 +6391,10 @@
   { "tool": "PowerShell", "command": "Export-Csv (Join-Path $env:TEMP @@TEMP_NAME@@ x.csv) -NoTypeInformation -InputObject (Get-Date)", "expect": 0 },
   { "tool": "PowerShell", "command": "Export-Csv (Join-Path $env:TEMP @@TEMP_NAME@@ x.csv) -InputObject (Get-Date)", "expect": 0 },
   { "tool": "PowerShell", "command": "Export-Csv (Join-Path src x.csv) -InputObject (Get-Date)", "expect": 2, "reason": "shell writes to" },
-  { "tool": "PowerShell", "command": "Export-Csv -InputObject (Get-Date) x.csv", "expect": 2, "reason": "shell writes to" }
+  { "tool": "PowerShell", "command": "Export-Csv -InputObject (Get-Date) x.csv", "expect": 2, "reason": "shell writes to" },
+  { "tool": "Bash", "command": "timeout 900 \"$TOOL\" --headless --path . > /tmp/@@TEMP_NAME@@/x.log 2>&1", "expect": 0 },
+  { "tool": "Bash", "command": "timeout 60 'C:/tools/a b.exe' --version", "expect": 0 },
+  { "tool": "Bash", "command": "cmd /c \"timeout 120\"", "expect": 2, "reason": "a sleep-based wait loop or long sleep polls instead of waiting for the" },
+  { "tool": "Bash", "command": "cmd //c \"timeout 120 >nul\"", "expect": 2, "reason": "a sleep-based wait loop or long sleep polls instead of waiting for the" },
+  { "tool": "Bash", "command": "docker run -itv .:/a image sh -c \"echo x > src/a.ts\"", "expect": 2, "reason": "shell writes to" }
 ]
