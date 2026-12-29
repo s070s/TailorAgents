@@ -1884,11 +1884,10 @@ function lex(text, dialect) {
     return valueWords.every(token => !token.quoted && POWERSHELL_CAST_WORD.test(token.value));
   };
   // PowerShell: whether a { glued to the word being read is part of it. Any other one ends the word and opens a block:
-  // try{ }, else{ }, function f{ }, $sb={ }, -Process{ }, %{ }, .{ }, a hashtable key's e={ }.
+  // try{ }, else{ }, function f{ }, $sb={ }, -Process{ }, %{ }, .{ }, a hashtable key's e={ }, a method's .ForEach({ }).
   // An empty {} stays (xargs -I{}), and so do names in the path or glob of an argument (rg x -g *.{ts,tsx}).
   const bracesStayInWord = index => {
     if (WORD_BRACE_BEFORE.test(text[index - 1]) || text[index + 1] === '}') return true;
-    if (wordNesting > 0 && text[index - 1] !== '=') return true;
     BRACED_NAMES.lastIndex = index;
     return PATH_CHARACTER.test(text[index - 1]) && BRACED_NAMES.test(text) && !/^-\w*$/.test(word)
       && !atExpressionStart() && !keywordStatement(levels[levels.length - 1])
@@ -11085,6 +11084,9 @@ function hashtableDepthAfter(tokens, depth, dialect) {
   return open;
 }
 
+// A PowerShell list method that runs a script block for each item, as ForEach-Object and Where-Object do.
+const ITEM_METHOD = /\.(?:foreach|where)\(?$/i;
+
 // A kill fed by a process lookup stops processes by name. Two shapes block:
 // a pipeline lookup reaching a stop (pgrep node | xargs kill, Get-Process node | Stop-Process, also inside the script
 // block of a ForEach-Object or Where-Object it reaches), and a by-name lookup co-occurring with an unsafe kill
@@ -11118,8 +11120,11 @@ function checkStopsByLookup(commands, dialect) {
     const args = words.slice(start + 1);
     const callsKillMethod = allWords.some(word => KILL_METHOD.test(word));
     const operators = command.beforeOperators || [];
-    const opensItemBlock = operators[0] === '{' && (FOREACH_COMMANDS.has(previousName) || PROCESS_FILTER_COMMANDS.has(previousName));
-    const pipelineGoesOn = pipeFollowsLastClose(operators);
+    const opensItemBlock = operators[0] === '{' && (FOREACH_COMMANDS.has(previousName) || PROCESS_FILTER_COMMANDS.has(previousName)
+      || ITEM_METHOD.test(previous?.words.at(-1)?.value || ''));
+    // (Get-Process).Where({ ... }).ForEach({ ... }) hands the items on as | Where-Object | ForEach-Object does
+    const takesItems = allWords.length === 1 && allWords[0].startsWith('.') && ITEM_METHOD.test(allWords[0]);
+    const pipelineGoesOn = pipeFollowsLastClose(operators) || takesItems;
     const insideHashtable = hashtableDepth > 0;
     hashtableDepth = hashtableDepthAfter(command.words, hashtableDepth, dialect);
     operators.forEach((operator, operatorIndex) => {
@@ -11138,6 +11143,7 @@ function checkStopsByLookup(commands, dialect) {
       pipelineLooksUp = false;
       filteredPipeline = false;
     }
+    if (takesItems && pipelineLooksUp && /^\.where/i.test(allWords[0])) filteredPipeline = true;
     const stops = STOP_PROCESS_COMMANDS.has(name) || name === 'taskkill' || CIM_METHOD_COMMANDS.has(name) || callsKillMethod;
     if ((pipelineLooksUp || filteredPipeline) && stops) stopByNameBlocked();
     const filtersListing = continuesPipeline(command) && PROCESS_FILTER_COMMANDS.has(name)
