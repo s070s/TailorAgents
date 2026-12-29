@@ -327,6 +327,11 @@ function holdsSecret({ keys, value, previous }) {
 
 let configStores = null;
 
+// The name of an environment variable that says it holds a credential (GITHUB_TOKEN, OPENAI_API_KEY), not its id, file or limit.
+const CREDENTIAL_VARIABLE = /(?:API|ACCESS|PRIVATE|SECRET|ENCRYPTION|SIGNING|AUTH|MASTER)_?KEY|(?:^|_)(?:KEY|PAT)$|TOKEN(?!S|_LIMIT|I[SZ])|SECRET|PASSW(?:OR)?D|PASSPHRASE|CREDENTIAL|CONNECTION_?STRING/i;
+const CREDENTIAL_DETAIL = /_(?:ID|FILE|PATH|DIR|URL|URI|NAME|HELPER|TYPE)$/i;
+const namesCredential = name => CREDENTIAL_VARIABLE.test(name) && !CREDENTIAL_DETAIL.test(name) && !MEASURE_NAME.test(name);
+
 // The path of the settings file (configsWithSecrets), or of a .bak copy of one, that a path opens; null for any other.
 function configFileOf(filePath, directory) {
   if (!configStores) configStores = storesOf((client.configsWithSecrets || []).map(entry => ({ path: entry })));
@@ -597,4 +602,4 @@ function codePlaces(code, start, end, names, openCalls = 0, seen = new Set()) {
 }
 
 module.exports = { ENV_TEMPLATES, SECRET_HINT, WHOLE_FILE, asOpaque, below, codePlaces, configFileOf, configSecretsShown, filterPlaces, globMatches,
-  isSecretPath, linesShown, matchesShown, mayNameSecret, memberPlaces, placesHold, secretHint };
+  isSecretPath, linesShown, matchesShown, mayNameSecret, memberPlaces, namesCredential, placesHold, secretHint };

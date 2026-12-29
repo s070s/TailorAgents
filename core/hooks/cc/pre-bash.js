@@ -2905,7 +2905,8 @@ function cmdConditionEnd(words, index) {
 // The index after the flags from `start` on and the values they take; a value flag may end a group (xargs -0I {}, -rn 1).
 function skipFlags(words, start, valueFlags) {
   let index = start;
-  while (index < words.length && words[index].startsWith('-')) {
+  // (a lone - is an operand: uv run - reads stdin)
+  while (index < words.length && words[index].startsWith('-') && words[index] !== '-') {
     const flag = words[index];
     index++;
     if (valueFlags.includes(flag) || clusterTakesNextWord(flag, new Set(valueFlags))) index++;
@@ -4185,15 +4186,20 @@ function checkPowershellSecretReads(text, context) {
   }
 }
 
-// The code an interpreter runs (python -c, node -e, deno eval, a heredoc fed to it) reads a secret file through a read
+// (the - of uv run - is python's: it reads its code on stdin)
+const runsCode = name => CODE_INTERPRETERS.has(name) || name === '-';
+
+// The literal code a command is given on its input: a heredoc, a here-string, or the text a pipe or <( ) hands it.
+const codeOnInput = command => [...command.heredocs.map(heredoc => heredoc.body), ...command.hereStrings, ...(command.pipedCode || [])];
+
+// The code an interpreter runs (python -c, node -e, deno eval, a heredoc or pipe fed to it) reads a secret file through a read
 // call whose first argument is a quoted path: open('.env'), readFileSync(".env"), Deno.readTextFile('.env'),
 // File.read('.env'), file_get_contents('.env'), dotenv_values('.env'), and Path('.env').read_text(). Only read calls
 // count: os.path.exists('.env') or a text that names .env passes, and so does open('.env', 'w'), a write. The client's own
 // settings file is read by require('<file>') and import too.
 function checkInterpreterSecretReads(name, args, command, context) {
-  if (!CODE_INTERPRETERS.has(name)) return;
-  const codes = [...args, ...command.heredocs.map(heredoc => heredoc.body), ...command.hereStrings];
-  for (const code of codes.map(withQuotedPaths)) {
+  if (!runsCode(name)) return;
+  for (const code of [...args, ...codeOnInput(command)].map(withQuotedPaths)) {
     // the keys the code reads after the call; its ( is still open, that of .read_text is not read yet
     const showsAfter = (match, openCalls, end) => (secret, config) => lib.secrets.placesHold(
       lib.secrets.codePlaces(code, match.index, end, config.names, openCalls), secret);
@@ -4708,6 +4714,7 @@ function afterSelectObject(state, args, names) {
 // The state after one command of the pipeline.
 function afterCommand(state, name, args, command, names) {
   const followed = FOLLOWED_NAMES[name] || name;
+  if (state.form === 'credentials') return afterCredentials(state, followed, args, command, names);
   const isFile = state.form === 'file';
   const asText = isFile || state.form === 'text';
   if (TEXT_SINKS.has(followed)) return SHOWS_NOTHING;
@@ -4914,6 +4921,136 @@ function checkGuardSwitchCommands(name, args) {
   const words = [name, ...args].map(word => word.replace(/\s*\n\s*/g, ' ')).join('\n');
   if (!(lib.client.guardSwitchCommands || []).some(pattern => new RegExp(pattern, 'im').test(words))) return;
   stop(`${name} is told to switch every hook off`, 'ask me');
+}
+
+// --- Credentials a command prints without naming a file ---
+// env, printenv, set, export -p, Get-ChildItem env:, the registry's Environment key and code that prints the whole environment;
+// one variable or setting with a credential's name; gh auth token, git credential fill. What the pipe behind it lets through
+// counts (followPipeline): env | grep -i proxy and env | cut -d= -f1 print none, and what only goes to a program, a variable
+// or a $( ) is not printed.
+const CREDENTIAL_SAMPLES = ['API_KEY', 'ACCESS_TOKEN', 'CLIENT_SECRET', 'PASSWORD'];
+const VARIABLE_LISTERS = new Set(['export', 'declare', 'typeset']);
+const ENVIRONMENT_DRIVE = /^(?:[\w.\\]*environment::|env:)[\\/]?(.*)$/i;
+const ENVIRONMENT_DRIVE_READERS = new Set([...POWERSHELL_LIST_COMMANDS, 'get-item', 'gi', 'get-content', 'gc', 'cat', 'type']);
+const ENVIRONMENT_REGISTRY_KEY = /^(?:registry::)?(?:hkcu|hkey_current_user|hklm|hkey_local_machine):?[\\/](?:.*[\\/])?environment[\\/]?$/i;
+const REGISTRY_VALUE_READERS = new Set(['get-itemproperty', 'gp', 'get-itempropertyvalue', 'gpv', 'get-item', 'gi', 'reg']);
+const DOTNET_ENVIRONMENT_READ = /^\[(?:system\.)?environment\]::getenvironmentvariable(s?)\(([^(),]*)[^()]*\)?$/i;
+const SETTING_WITH_CREDENTIAL = /(?:^|:)_(?:auth|authtoken|password)$|^npmauthtoken$/i;
+// What code prints: the whole environment, or one variable of it (the names are its groups).
+const CODE_PRINT = String.raw`(?:console\.\w+|\bprint|\bpprint|\.write)\s*\(\s*(?:[^()]*,\s*)?(?:(?:JSON\.stringify|json\.dumps|dict|str)\s*\(\s*){0,2}`;
+const CODE_PRINTS_ENVIRONMENT = new RegExp(String.raw`${CODE_PRINT}(?:process\.env|os\.environ)(?:\.(?:copy|items)\(\))?\s*[,)]`);
+const CODE_VARIABLE = String.raw`(?:process\.env(?:\.(\w+)|\[\s*['"](\w+)['"]\s*\])|os\.(?:environ|environ\.get|getenv)\s*[[(]\s*['"](\w+)['"]\s*(?:,[^()]*)?[\])])`;
+const CODE_PRINTS_VARIABLE = new RegExp(String.raw`${CODE_PRINT}${CODE_VARIABLE}\s*[,)]`, 'g');
+const CODE_IS_ENVIRONMENT = /^\s*(?:JSON\.stringify\(\s*)?process\.env\s*(?:[,)]|;?\s*$)/;
+const CODE_IS_VARIABLE = new RegExp(String.raw`^\s*${CODE_VARIABLE}\s*;?\s*$`, 'g');
+
+const credentialVariables = () => [...new Set([...CREDENTIAL_SAMPLES, ...Object.keys(process.env).filter(lib.secrets.namesCredential)])];
+
+// The credential variables among the names, an empty list or a glob standing for every one it matches.
+function credentialsNamed(names) {
+  if (names.length === 0) return credentialVariables();
+  return names.flatMap(name => (/[*?[]/.test(name) || name === ''
+    ? credentialVariables().filter(variable => lib.secrets.globMatches(name || '*', variable))
+    : [name].filter(lib.secrets.namesCredential)));
+}
+
+// The credential variables whose value is a whole word part of what echo or a lone "$env:X" prints; not ${X:+set}, ${#X}
+// or a variable the line sets itself.
+function credentialsInTokens(tokens, context) {
+  const powershell = context.dialect === 'powershell';
+  return tokens.flatMap(token => (token.refs || []).filter(ref => ref.kind !== 'substitution').map(ref => {
+    const { name, complex } = variableAt(token.value, ref.offset, context.dialect, ref.quoted) || {};
+    const variable = complex || !name ? '' : powershell ? (/^env:(\w+)$/i.exec(name) || [])[1] || '' : name;
+    // ($?, $@ and $1 hold none)
+    if (!(powershell ? /^\w+$/ : /^[A-Z][A-Z\d_]*$/).test(variable) || !lib.secrets.namesCredential(variable)) return null;
+    const isSet = new RegExp(`\\b${variable}\\s*=|\\bread\\b.*\\b${variable}\\b`).test(context.raw);
+    return isSet ? null : variable;
+  }).filter(Boolean));
+}
+
+function credentialsInCode(name, args, command) {
+  const own = interpreterCode(name, args);
+  const isValue = /^(?:-p|-pe|--print)$/.test(args[own.index - 1] || '') || /^--print=/.test(args[own.index] || '');
+  const codes = [own.text, ...codeOnInput(command)];
+  if (codes.some(code => CODE_PRINTS_ENVIRONMENT.test(code)) || (isValue && CODE_IS_ENVIRONMENT.test(own.text))) return credentialVariables();
+  const printed = codes.flatMap(code => [...code.matchAll(CODE_PRINTS_VARIABLE)]).concat(isValue ? [...own.text.matchAll(CODE_IS_VARIABLE)] : []);
+  return printed.map(match => match[1] || match[2] || match[3]).filter(lib.secrets.namesCredential);
+}
+
+// The names of the credentials the command itself prints; [] for none.
+function credentialsPrinted(command, name, args, words, start, context) {
+  const { dialect } = context;
+  const operands = args.filter(arg => !/^[-+]./.test(arg));
+  if (start >= words.length) {
+    // (env -i starts an empty one)
+    const at = words.findLastIndex(word => commandName(word) === 'env');
+    return at >= 0 && !words.slice(at + 1).some(word => /^(?:-i|-|--ignore-environment|--help|--version)$/.test(word)) ? credentialVariables() : [];
+  }
+  if (dialect === 'powershell') {
+    const read = args.length === 0 ? DOTNET_ENVIRONMENT_READ.exec(words[start]) : null;
+    if (read) return credentialsNamed(read[1] ? [] : [read[2]]);
+    if (words.length === 1 && command.words[0].value.includes('$')) return credentialsInTokens(command.words, context);
+    const drive = ENVIRONMENT_DRIVE_READERS.has(name) && !args.some(arg => psParameterPrefix(arg, '-name')) ? operands.map(arg => ENVIRONMENT_DRIVE.exec(arg)).filter(Boolean) : [];
+    if (drive.length > 0) return credentialsNamed(drive.map(match => match[1]));
+  }
+  if (REGISTRY_VALUE_READERS.has(name) && args.some(arg => ENVIRONMENT_REGISTRY_KEY.test(arg))) {
+    return credentialsNamed(operands.filter(arg => !ENVIRONMENT_REGISTRY_KEY.test(arg) && !/^(?:query|\/.*)$/i.test(arg)));
+  }
+  if (SHELL_TEXT_PRODUCERS.has(name)) return credentialsInTokens((command.writtenWords || command.words).slice(1), context);
+  if (name === 'printenv') return credentialsNamed(operands);
+  if (name === 'set' && dialect !== 'powershell') {
+    if (args.length === 0) return credentialVariables();
+    return dialect === 'cmd' && args.length === 1 && !args[0].includes('=') ? credentialsNamed([`${args[0]}*`]) : [];
+  }
+  if (VARIABLE_LISTERS.has(name) && dialect === 'posix' && !args.some(arg => /^-\w*f/i.test(arg))) {
+    return operands.length === 0 || args.some(arg => /^-\w*p/.test(arg)) ? credentialsNamed(operands) : [];
+  }
+  if (name === 'gh' && args[0] === 'auth') {
+    return args[1] === 'token' || (args[1] === 'status' && args.some(arg => /^(?:--show-token|-t)$/.test(arg))) ? ['token'] : [];
+  }
+  if (name === 'git') {
+    const index = gitSubcommandIndex(args);
+    return /^credential(?:-\w+)?$/.test(args[index] || '') && /^(?:fill|get)$/.test(args.at(-1)) ? ['password'] : [];
+  }
+  if (PACKAGE_RUNNERS.has(name) && args.includes('get')) return args.filter(arg => SETTING_WITH_CREDENTIAL.test(arg));
+  return CODE_INTERPRETERS.has(name) ? credentialsInCode(name, args, command) : [];
+}
+
+// What a command behind a pipe prints of the credentials it is handed, one NAME=value line or object each.
+function afterCredentials(state, name, args, command, names) {
+  const left = lines => ({ ...state, credentials: lines.map(line => line.name) });
+  const lines = state.credentials.map(credential => ({ text: `${credential}=x`, name: credential }));
+  if (SEARCH_COMMANDS.has(name)) return searchForm(name, args).shown === 'nothing' ? SHOWS_NOTHING : left(searchFilter(name, args)(lines));
+  if (name === 'where-object') {
+    const block = blockAfter(command);
+    const [first, ...rest] = block ? block.commands.flatMap(inner => inner.words) : command.words.slice(1);
+    // (? Name -like x)
+    const filter = first ? whereFilter([block ? first : { value: `$_.${first.value}` }, ...rest]) : null;
+    return filter ? left(filter(lines)) : state;
+  }
+  if (name === 'select-object') return { ...afterSelectObject(state, args, names), form: 'credentials' };
+  const text = args.join(' ');
+  const printsNames = (name === 'cut' && /-d ?=/.test(text) && /-f ?1$|-f ?1 /.test(text))
+    || (AWK_COMMANDS.has(name) && /-F ?=/.test(text) && /\{ *print \$1 *;? *\}/.test(text)) || (name === 'sed' && /^(?:-E )?s(.)=\.\*\$?\1\1g?$/.test(text));
+  const showsText = CONFIG_TEXT_READERS.has(name) || LINE_ORDER_COMMANDS.has(name) || /^(?:tee|tee-object|f[tlw]|(?:format|out)-(?!null)\w+|convertto-\w+)$/.test(name);
+  return printsNames || !showsText ? SHOWS_NOTHING : state;
+}
+
+function checkCredentialOutput(command, name, args, words, start, context) {
+  const { dialect } = context;
+  const before = (command.previous?.words[0]?.value || '').toLowerCase();
+  const isCondition = GROUP_OPENERS.has(command.before) && POWERSHELL_CONDITION_KEYWORDS.has(before);
+  const isKept = context.outputHandedOn || SUBSTITUTION_OPENERS.has(command.before) || isCondition
+    || (dialect === 'powershell' && (isArgumentGroup(command) || assignsOutput(words, start, dialect)));
+  if (isKept) return;
+  const credentials = credentialsPrinted(command, name, args, words, start, context);
+  if (credentials.length === 0) return;
+  const state = { ...SHOWS_NOTHING, form: 'credentials', places: lib.secrets.WHOLE_FILE, credentials };
+  const names = new Set(['name', 'value', 'key', ...Object.keys(process.env).map(variable => variable.toLowerCase())]);
+  const shown = followPipeline(state, command, false, dialect, names);
+  const isShown = key => lib.secrets.placesHold(shown.places, { keys: [key] });
+  if (!(shown.credentials || []).some(credential => isShown(credential) || isShown('value'))) return;
+  stop('the command prints credentials into the chat', 'name what you need (printenv PATH, env | grep -i proxy), or only the names (env | cut -d= -f1, (Get-ChildItem env:).Name)');
 }
 
 // Refuses a command that is given the client's settings file, by name or as its input, when what it prints holds one of the
@@ -6296,8 +6433,7 @@ function pathScope(command, words, start, wrapped, context) {
   const candidates = [...command.redirectTargets, ...inputFilesOf(command, context), ...checkedWords, ...listedItems, ...(joinedPath ? [joinedPath] : [])];
   const options = { dotNamesHidden: context.dialect === 'posix' };
   const concatenation = concatenatedTexts(command, isChecked, context);
-  const codes = CODE_INTERPRETERS.has(name)
-    ? [...command.heredocs.map(heredoc => heredoc.body), ...command.hereStrings, ...(command.pipedCode || [])] : [];
+  const codes = runsCode(name) ? codeOnInput(command) : [];
   return { name, args, words, start, isChecked, directories, options, candidates, joinedPath, concatenation, codes };
 }
 
@@ -11299,6 +11435,7 @@ function analyzeCommandWords(command, runsAsScript, context, depth, dotSources) 
   // $(<f), done < f
   if (start >= words.length) checkConfigSecretReads(command, '', [], words, start, context);
   checkUvEnvFile(words, start, context);
+  if (start >= words.length && wrapped.text === null) checkCredentialOutput(command, '', [], words, start, context);
   if (start < words.length) {
     const name = commandName(words[start]);
     // alias g=git earlier in the text: g push runs git push
@@ -11330,6 +11467,7 @@ function analyzeCommandWords(command, runsAsScript, context, depth, dotSources) 
     if (name === 'rg') checkSecretFilesSearched(command, args, context);
     checkConfigSecretReads(command, name, args, words, start, context);
     checkCopilotMcpSecrets(name, args);
+    checkCredentialOutput(command, name, args, words, start, context);
     checkGuardSwitchCommands(name, args);
     // computed names and words hide what runs ($g push, git $c, git $('push')); an alias renames an ask command.
     // PowerShell runs a computed name only after & (checkComputedCalls reads the text for the other forms):
@@ -11697,20 +11835,29 @@ function pipedText(commands, producer, dialect, readOne = producerScriptText) {
   return texts.join('\n');
 }
 
-// The literal code a pipe gives an interpreter that names neither a script nor code: '...' | node -, a PowerShell
-// here-string | python -, cat <<'EOF' | python3. None for pwsh, whose text is checked as commands (checkTextPipedToShell).
-function pipedInterpreterCode(commands, command, producer, dialect) {
+// The literal code a pipe or <( ) gives an interpreter that names neither a script nor code: '...' | node -, a PowerShell
+// here-string | python - (also from a variable), cat <<'EOF' | python3, python3 <(echo ...). None for pwsh, whose text is
+// checked as commands (checkTextPipedToShell).
+function pipedInterpreterCode(commands, index, pipeProducer, context, dialect) {
+  const command = commands[index];
   const words = command.words.map(token => token.value);
   const start = commandStart(words, null, dialect);
   const name = commandName(words[start] || '');
   const args = words.slice(start + 1);
-  if (!producer || !CODE_INTERPRETERS.has(name) || POWERSHELL_SHELL_WORDS.has(name)) return [];
+  const readsProcess = command.afterInputProcess && command.after === '$(' && index + 1 < commands.length;
+  const producer = readsProcess ? { start: index + 1, end: groupEndIndex(commands, index + 1) } : pipeProducer;
+  if (!producer || !runsCode(name) || POWERSHELL_SHELL_WORDS.has(name)) return [];
   const script = interpreterScriptIndex(name, args);
   const stdin = args.indexOf('-');
   const readsStdin = script < 0 || (stdin >= 0 && stdin <= script);
   if (!readsStdin || args.includes('-m') || interpreterCode(name, args).index >= 0) return [];
-  const text = pipedText(commands, producer, dialect, (printer, printerDialect) => (printsOnlyHeredocs(printer)
-    ? printer.heredocs.map(heredoc => heredoc.body).join('\n') : producerScriptText(printer, printerDialect)));
+  const readOne = printer => {
+    if (printsOnlyHeredocs(printer)) return printer.heredocs.map(heredoc => heredoc.body).join('\n');
+    const variable = dialect === 'powershell' && printer.words.length === 1 ? variableAt(printer.words[0].value, 0, dialect, false) : null;
+    const isWhole = variable && variable.name && variable.length === printer.words[0].value.length;
+    return (isWhole && variableValue(variable.name, context, dialect).value) || producerScriptText(printer, dialect);
+  };
+  const text = pipedText(commands, producer, dialect, readOne);
   return text === null ? [] : [text];
 }
 
@@ -12258,7 +12405,7 @@ function analyzeText(text, context, depth, dialect, inputsRunAsScript = false) {
     // the words as the shell runs them, as far as the hook can read them; later checks of the line see them too
     const command = withXargsInput(expandCommandWords(unexpanded, context, dialect), commands, index, dialect);
     commands[index] = command;
-    command.pipedCode = pipedInterpreterCode(commands, command, producers[index], dialect);
+    command.pipedCode = pipedInterpreterCode(commands, index, producers[index], context, dialect);
     bindFedNames(command, line, index, context);
     command.inputs = command.inputs.map((written, slot) => resolvedRedirectTarget(command.inputTokens[slot], written, context));
     if (command.before !== '&&' && followedCd) {
