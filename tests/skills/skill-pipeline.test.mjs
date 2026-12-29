@@ -868,4 +868,26 @@ fs.lstatSync = (file, ...rest) => { if (String(file).endsWith('placeholder')) th
       assert.ok(!fs.existsSync(path.join(worktree, 'hit.txt')), `${outFile}: a test ran`);
     }
   });
+
+  test('merge_item.sh restores a LOCAL_FILES entry with a non-ASCII name, and writes MERGE_MESSAGE on a no-ff merge', { skip: noBash() }, () => {
+    const repo = makeRepo('merge-local-unicode');
+    commitFile(repo, 'café.txt', 'one\n');
+    git(repo, 'switch', '-q', '-c', 'feat/unicode');
+    commitFile(repo, 'café.txt', 'one\ntwo\n');
+    git(repo, 'switch', '-q', 'main');
+    fs.writeFileSync(path.join(repo, 'café.txt'), 'local\none\n');
+    const result = runMergeItem(repo, 'feat/unicode', { LOCAL_FILES: 'café.txt', MERGE_STYLE: 'no-ff', MERGE_MESSAGE: 'Land the café item' });
+    assert.equal(result.code, 0, result.output);
+    assert.equal(fs.readFileSync(path.join(repo, 'café.txt'), 'utf8').replace(/\r\n/g, '\n'), 'local\none\ntwo\n');
+    assert.equal(git(repo, 'log', '-1', '--format=%s'), 'Land the café item');
+  });
+
+  test('par_run.sh with no keys exits 2 and runs nothing', { skip: noBash() }, () => {
+    const worktree = path.join(testDir, 'par-no-keys');
+    fs.mkdirSync(worktree, { recursive: true });
+    const result = runParRun(worktree, path.join(testDir, 'par-no-keys.txt'), 'echo {} > ran.txt', []);
+    assert.equal(result.code, 2, result.output);
+    assert.match(result.output, /no keys given/);
+    assert.ok(!fs.existsSync(path.join(worktree, 'ran.txt')));
+  });
 });

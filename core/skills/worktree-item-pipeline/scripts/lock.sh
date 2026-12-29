@@ -37,7 +37,7 @@ steal_stale_lock() {
     mv "$lock" "$lock.stale.$$" 2>/dev/null && rm -rf "$lock.stale.$$"
   fi
   rmdir "$guard" 2>/dev/null
-  return 0
+  [ ! -d "$lock" ] # a lock that could not be moved away goes on to the wait limit and the pause
 }
 
 acquire_lock() {
@@ -66,6 +66,9 @@ acquire_lock() {
 }
 
 release_lock() {
+  local pid
+  pid=$(cut -d' ' -f1 "$1/owner" 2>/dev/null)
+  [ -z "$pid" ] || [ "$pid" = "$$" ] || return 0 # taken over: it is the other holder's now
   rm -f "$1/owner" 2>/dev/null
   rmdir "$1" 2>/dev/null
   return 0

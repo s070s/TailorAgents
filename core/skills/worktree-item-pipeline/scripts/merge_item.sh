@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# usage: MAIN=<main checkout> [BASE=main] [LOCAL_FILES="project.godot"] [MERGE_STYLE=ff|no-ff] [MERGE_LOCK_WAIT=900] merge_item.sh <branch>
+# usage: MAIN=<main checkout> [BASE=main] [LOCAL_FILES="project.godot"] [MERGE_STYLE=ff|no-ff] [MERGE_MESSAGE=<no-ff commit message>] [MERGE_LOCK_WAIT=900] merge_item.sh <branch>
 #   From PowerShell run it through Git Bash: $env:MAIN='<main checkout>'; & "$env:ProgramFiles\Git\bin\bash.exe" merge_item.sh <branch>
 # Moves the main checkout's BASE branch to <branch> under a short global lock (seconds: never run tests inside it).
 # Optimistic protocol: the caller rebases and tests OUTSIDE the lock; here we only check that <branch> already
@@ -70,7 +70,8 @@ saved=()
 # One file per line, so a name with spaces stays whole; blank lines are skipped.
 while IFS= read -r f; do
   [ -n "$f" ] || continue
-  if git diff --name-only "$base" "$br" | grep -qxF -- "$f" && ! git diff --quiet -- "$f"; then
+  # asked per file: a list of names quotes non-ASCII ones, and a pipe into grep -q can fail on a long list
+  if ! git --literal-pathspecs diff --quiet "$base" "$br" -- "$f" && ! git diff --quiet -- "$f"; then
     p=$tmp/merge_item_${key}_$(printf '%s' "$f" | tr -c 'A-Za-z0-9._-' '_')_$(printf '%s' "$f" | cksum | cut -d' ' -f1).patch
     git diff -- "$f" > "$p" && git checkout -- "$f" && saved+=("$f|$p")
   fi
@@ -90,7 +91,7 @@ restore() {
 }
 
 if [ "$style" = no-ff ]; then
-  out=$(git merge --no-ff --no-edit "$br" 2>&1)
+  out=$(git merge --no-ff --no-edit ${MERGE_MESSAGE:+-m "$MERGE_MESSAGE"} "$br" 2>&1)
 else
   out=$(git merge --ff-only "$br" 2>&1)
 fi

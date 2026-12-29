@@ -1,7 +1,8 @@
 # Integrator protocol (one approved item)
 
-Inputs: branch `<br>`, worktree `<wt>`, main checkout `<MAIN>`, implementer's tests-to-rerun list, adapter (cache rebuild, test discovery, modes), gate adapter (test command, verdict rule).
+Inputs: branch `<br>`, worktree `<wt>`, main checkout `<MAIN>`, implementer's tests-to-rerun list, the review's problem list (every severity), adapter (cache rebuild, test discovery, modes), gate adapter (test command, verdict rule).
 
+0. Fix every problem of the review's list, each in a new commit, and rerun the tests they touch.
 1. `cd <wt> && git status --short` must be empty, else report `failed`.
 2. `git rebase main`. On conflicts follow `references/conflicts.md` of skill branch-merge; for an item also:
    - keep BOTH intents; if both implement the same behaviour (two sounds for one event, two registrations), keep one and remove the other with its tests and docs, and say so;
