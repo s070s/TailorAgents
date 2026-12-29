@@ -1071,6 +1071,11 @@ const POWERSHELL_ASKS = {
 };
 // Ask cases of pre-bash.cases.json written for Git Bash whose PowerShell meaning is another command.
 const BASH_ONLY_ASKS = {
+  'git diff > /tmp/@@TEMP_NAME@@/a.patch; git apply -R /tmp/@@TEMP_NAME@@/a.patch': 'in PowerShell /tmp is C:\\tmp: the write is refused before the patch is read',
+  'git diff > /tmp/@@TEMP_NAME@@/a.patch && patch -R -p1 < /tmp/@@TEMP_NAME@@/a.patch': 'in PowerShell /tmp is C:\\tmp: the write is refused before the patch is read',
+  'git diff --output=/tmp/@@TEMP_NAME@@/a.patch && patch -p1 -R -i /tmp/@@TEMP_NAME@@/a.patch': 'in PowerShell /tmp is C:\\tmp: the write is refused before the patch is read',
+  'git diff -- src > /tmp/@@TEMP_NAME@@/a.patch; git apply -R /tmp/@@TEMP_NAME@@/a.patch && node --test': 'in PowerShell /tmp is C:\\tmp: the write is refused before the patch is read',
+  'git diff > /tmp/@@TEMP_NAME@@/a.patch; cat /tmp/@@TEMP_NAME@@/a.patch | git apply -R': 'in PowerShell /tmp is C:\\tmp: the write is refused before the patch is read',
   '$g push --dry-run': 'PowerShell runs a variable only after &: without it the line is a syntax error',
   'rg foo "$home/src"': 'PowerShell variable names ignore the case: $home is the home folder, so no option',
   'rg foo "$env:TEMP/x"': 'in PowerShell $env:TEMP is the temp folder; Bash reads the variable env and then :TEMP',
