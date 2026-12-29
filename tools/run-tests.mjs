@@ -127,9 +127,11 @@ export default async function* reportFiles(events) {
 }
 
 // The reporter options that add reportFiles to the ones the caller gave: node wants a destination for each reporter once
-// there are two, and uses its default one (spec to stdout) only when none is named.
+// there are two, and uses its default one (spec to stdout) only when none is named. The options of NODE_OPTIONS count too:
+// node puts them ahead of the command line's.
 function reporterFlags(flags) {
-  const count = option => flags.filter(flag => flag.startsWith(`${option}=`)).length;
+  const given = [...(process.env.NODE_OPTIONS ?? '').split(/\s+/), ...flags];
+  const count = option => given.filter(flag => flag.startsWith(`${option}=`)).length;
   const reporters = count('--test-reporter');
   const added = reporters === 0 ? ['--test-reporter=spec'] : [];
   if (reporters <= 1 && count('--test-reporter-destination') === 0) added.push('--test-reporter-destination=stdout');
