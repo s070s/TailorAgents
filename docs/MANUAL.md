@@ -87,7 +87,7 @@ Each client touches only its own folders, so you can add another one later with 
 | `-Set Essentials` | Toolkit: the essential tools only |
 | `-Set All` | Toolkit: every essential and optional tool |
 | `[-Set Pick] -Optional <groups or names>` | Toolkit: the essentials plus the optional groups or tools you name, e.g. `-Optional python,hyperfine`. A group can leave members out with `:-<member>`, e.g. `-Optional terminal-for-you:-bat:-delta` (a left-out member still comes when another chosen group has it or a chosen tool needs it) |
-| `-RuntimeVersion Lts` / `Latest` | Toolkit: Node, Java (Temurin, Microsoft OpenJDK) and the .NET SDK at the newest LTS their vendor names at install time (default), or at the newest release (Microsoft OpenJDK has LTS builds only). It answers the version question below. A vendor feed that does not answer within 15 s → the version pinned in `inventory.json`, and the run says so |
+| `-RuntimeVersion Lts` / `Latest` | Toolkit: Node, Java (Temurin, Microsoft OpenJDK) and the .NET SDK at the newest LTS their vendor names at install time (default), or at the newest release (Microsoft OpenJDK has LTS builds only). It answers the version question below. A vendor feed that does not answer within 15 s → the version pinned in `inventory.json`, and the run says so. A Node version you wrote into mise's global config yourself is replaced by the line, and a note names the command that puts yours back; `setup.ps1` run by hand without `-RuntimeVersion` leaves it |
 | `-SkipToolkit` | Install no tools, only the client set-ups |
 | `-SkipPlugins` | Claude Code: skip its plugins |
 | `-SkipApp` | Check and install no desktop app and no CLI |
