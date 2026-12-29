@@ -138,6 +138,8 @@ const STATEMENT_KEYWORDS = new Set(['{', '!', 'if', 'then', 'do', 'while', 'unti
 const GROUP_AFTER_KEYWORDS = new Set(['if', 'elif', 'while', 'until', 'then', 'do', 'else', 'time', 'coproc', '!']);
 // CDPATH can send a relative cd anywhere.
 const CDPATH_MENTION = /\bCDPATH\b/;
+const CDPATH_UNSET = /\bunset(?:[ \t]+-v)?(?:[ \t]+\w+)*?[ \t]+CDPATH\b/g;
+const mentionsCdPath = text => CDPATH_MENTION.test(text) && CDPATH_MENTION.test(text.replace(CDPATH_UNSET, ''));
 const CDPATH_ASSIGNMENT = /\bCDPATH=(?:"([^"$`]*)"|'([^']*)'|([^\s;&|()"'$`]*)(?![^\s;&|()]))/g;
 // A shell function (cd() {, function go) may run any cd: no cd of the command line is followed.
 const FUNCTION_DEFINITION = /(^|[\s;&|(){}])(function\s+[^\s(){};&|]+|[^\s(){};&|'"]+\s*\(\s*\)\s*[{(])/;
@@ -644,7 +646,7 @@ const MAX_STAGED_SECRETS_SHOWN = 3;
 // git log -p -- .env and git log -L1,2:.env show the file's changes; git log --oneline -- .env only its commits
 // (git diff-tree, diff-index and diff-files likewise print a patch only with a patch flag)
 const GIT_PATCH_LOG_SUBCOMMANDS = new Set(['log', 'reflog', 'whatchanged', 'diff-tree', 'diff-index', 'diff-files']);
-const GIT_PATCH_FLAG = /^(?:-p|-u|--patch(?:-with-(?:stat|raw))?|-U\d*|--unified(?:=.*)?|--word-diff(?:=.*)?|--color-words(?:=.*)?|--cc|-c|-L.*|--binary)$/;
+const GIT_PATCH_FLAG = /^(?:-p|-u|--patch(?:-with-(?:stat|raw))?|-U\d*|--unified(?:=.*)?|--word-diff(?:=.*)?|--color-words(?:=.*)?|--cc|--dd|-c|-L.*|--binary|--remerge-diff|--diff-merges(?:=(?!off$|none$).*)?)$/;
 // git show and git diff print a patch unless one of these leaves it out (git show --stat HEAD -- .env)
 const GIT_NO_PATCH_FLAG = /^(?:-s|--no-patch|--quiet|--stat(?:=.*)?|--numstat|--shortstat|--name-only|--name-status|--summary|--raw|--dirstat(?:=.*)?|--compact-summary)$/;
 // The short flags of a search that take a value (alone, or as the last letter of a group like -nm 1).
@@ -663,9 +665,10 @@ const GREP_SYNTAX = {
   fileFlags: new Set(['-f', '--file']),
 };
 const AWK_SYNTAX = {
-  valueFlags: new Set(['-f', '-v', '-F', '--file', '--assign', '--field-separator']),
+  // (gawk's -i inplace, -l readfile and -E x.awk)
+  valueFlags: new Set(['-f', '-v', '-F', '--file', '--assign', '--field-separator', '-i', '--include', '-l', '--load', '-E', '--exec']),
   patternFlags: new Set(),
-  fileFlags: new Set(['-f', '--file']),
+  fileFlags: new Set(['-f', '--file', '-E', '--exec']),
 };
 // rg's flags that choose which files it reads (checkSecretFilesSearched hands them to rg --files): alone, with a value,
 // and the letters of a short group (-u, -uu and -. show hidden and ignored files, -L follows links; -g, -t, -T, -d)
@@ -4093,6 +4096,14 @@ function pathExists(cwd, candidate) {
   }
 }
 
+// The argument indexes that name a subcommand or a package script, never a file: git commit, npm run build
+function subcommandIndexes(name, args) {
+  if (name === 'git') return [gitSubcommandIndex(args)];
+  if (!PACKAGE_RUNNERS.has(name)) return [];
+  const first = args.findIndex((arg, index) => !arg.startsWith('-') && !PACKAGE_VALUE_FLAGS.get(name).has(args[index - 1]));
+  return /^run(?:-script)?$/.test(args[first]) ? [first, first + 1] : [first];
+}
+
 // Index of the git subcommand, skipping global flags (the ones in GIT_GLOBAL_VALUE_FLAGS take a separate value).
 function gitSubcommandIndex(args) {
   let index = 0;
@@ -7060,6 +7071,7 @@ function searchPatternIndexes(name, args) {
 // paths and checked).
 // -e's/a/b/', -ne's/a/b/p' and --expression=s/a/b/: a script glued to its flag
 const SED_GLUED_SCRIPT = /^(?:-[nErsuz]*e(?=.)|--expression=)/s;
+const SED_SCRIPT_FILE = /^(?:-[nErsuz]*f|--file)/;
 function sedScriptIndexes(args) {
   const scripts = new Set();
   let explicitScript = false;
@@ -7085,26 +7097,46 @@ function sedScriptIndexes(args) {
   return scripts;
 }
 
-// The texts of those scripts, without the flag one may be glued to.
-const sedScripts = args => [...sedScriptIndexes(args)].filter(index => args[index] !== undefined).map(index => args[index].replace(SED_GLUED_SCRIPT, ''));
+// The texts of those scripts, without the flag one may be glued to. sed joins its -e parts with line breaks (-e '1i\' -e 'word'
+// inserts "word"), up to a script file between them.
+function sedScripts(args) {
+  const scripts = [];
+  let previous = args.length;
+  for (const index of sedScriptIndexes(args)) {
+    if (args[index] === undefined) continue;
+    const text = args[index].replace(SED_GLUED_SCRIPT, '');
+    const startsAnew = previous > index || args.slice(previous + 1, index).some(arg => SED_SCRIPT_FILE.test(arg));
+    if (startsAnew) scripts.push(text);
+    else scripts.push(`${scripts.pop()}\n${text}`);
+    previous = index;
+  }
+  return scripts;
+}
 
-// The argument indexes of the text Set-Content and Add-Content write (-Value, or their second positional) and Out-File
-// writes (-InputObject): text, never a path.
-function contentValueIndexes(name, args) {
+const CONTENT_PATH_PARAMS = ['-path', '-literalpath', '-pspath'];
+// The argument indexes of the text Set-Content and Add-Content write (-Value, or their second positional, the first with
+// -Path) and Out-File writes (-InputObject): text, never a path. With the words' tokens, all the words of a list ('a', 'b').
+function contentValueIndexes(name, args, tokens) {
   const valueParam = CONTENT_VALUE_PARAMS.get(name);
+  // (-v alone could be -Verbose)
+  const isValueParam = arg => arg.length >= 3 && psParameterPrefix(arg, valueParam);
+  const takesPositional = valueParam === '-value' && !args.some(isValueParam);
+  let positionalCount = args.some(arg => CONTENT_PATH_PARAMS.some(param => psParameterPrefix(arg, param))) ? 1 : 0;
   const indexes = new Set();
-  let positionalCount = 0;
-  for (let index = 0; index < args.length; index++) {
-    const arg = args[index];
-    if (!arg.startsWith('-') || arg.length === 1) {
-      positionalCount++;
-      if (positionalCount === 2 && valueParam === '-value') indexes.add(index);
-      continue;
-    }
-    // -Value:text holds its value; -Va text has it in the next word (-v alone could be -Verbose)
-    const glued = arg.includes(':');
-    if (arg.length >= 3 && psParameterPrefix(arg, valueParam)) indexes.add(glued ? index : index + 1);
-    if (!glued && !CONTENT_SWITCHES.some(switchName => psParameterPrefix(arg, switchName))) index++;
+  // what the parameter before a word takes: 'text' for -Value, 'other', or null
+  let taken = null;
+  let start = 0;
+  for (const count of tokens ? commaRuns(tokens).map(run => run.count) : args.map(() => 1)) {
+    const arg = args[start];
+    const isParameter = taken === null && arg.startsWith('-') && arg.length > 1;
+    if (taken === null && !isParameter) positionalCount++;
+    // -Value:text holds its value, -Value text has it in the next word
+    const glued = isParameter && arg.includes(':');
+    const isText = isParameter ? glued && isValueParam(arg) : taken === 'text' || (taken === null && positionalCount === 2 && takesPositional);
+    for (let index = start; isText && index < start + count; index++) indexes.add(index);
+    const takesNext = isParameter && !glued && !CONTENT_SWITCHES.some(switchName => psParameterPrefix(arg, switchName));
+    taken = takesNext ? (isValueParam(arg) ? 'text' : 'other') : null;
+    start += count;
   }
   return indexes;
 }
@@ -7128,7 +7160,7 @@ function textOnlyIndexes(name, args, tokens, dialect) {
   }
   if (SEARCH_COMMANDS.has(name)) return searchPatternIndexes(name, args);
   if (name === 'sed') return sedScriptIndexes(args);
-  if (CONTENT_VALUE_PARAMS.has(name)) return contentValueIndexes(name, args);
+  if (CONTENT_VALUE_PARAMS.has(name)) return contentValueIndexes(name, args, tokens);
   const gitGrepPatterns = gitGrepPatternIndexes(name, args);
   if (gitGrepPatterns) return gitGrepPatterns;
   const indexes = new Set();
@@ -7338,6 +7370,7 @@ const POWERSHELL_VALUE_FLAGS = /^-(?:executionpolicy|ep|ex|workingdirectory|wd|o
 // and the text of a mode that writes, whole ('w', 'rb+', 'wt'), so a path before or in its place is none.
 const CODE_ARGUMENT = String.raw`[^()'"]|'[^'\n]*'|"[^"\n]*"`;
 const CODE_ARGUMENTS = [1, 2, 3, 4].reduce(inner => String.raw`${CODE_ARGUMENT}|\((?:${inner})*\)`, CODE_ARGUMENT);
+const CODE_ONE_ARGUMENT = String.raw`(?:[^()'",]|'[^'\n]*'|"[^"\n]*"|\((?:${CODE_ARGUMENTS})*\))*`;
 const CODE_WRITE_MODE_TEXT = String.raw`(?:mode\s*=\s*)?['"][rbst]*[wax+][rwaxbst+]{0,3}['":]`;
 // Code that writes, moves, deletes or links a file, or runs another program: code naming a guard and holding one of
 // these is refused (node -e "fs.writeFileSync(...)", python -c "open(..., 'w')", [IO.File]::WriteAllText(...)).
@@ -7352,14 +7385,17 @@ const WRITE_CODE = new RegExp([
   String.raw`\bopen\s[^()'"\n]{0,80},\s*['"](?:\+<|\+?>|\|)`,
   String.raw`\b(?:f?open)\s*\((?![^()]*,\s*['"]<)[^()]*,\s*(?:mode\s*=\s*)?['"][^'"]*[wax+>]`, String.raw`\bopen\s*\([^)]*['"]\+?[>|]`,
   String.raw`\b(?:f?open)\s*\((?:${CODE_ARGUMENTS})*,\s*${CODE_WRITE_MODE_TEXT}`, String.raw`\.open\s*\(\s*${CODE_WRITE_MODE_TEXT}`,
-  String.raw`\.(?:write_text|write_bytes|unlink|rename|replace|rmdir|touch|symlink_to|hardlink_to|extract|extractall)\s*\(`,
+  String.raw`\.(?:write_text|write_bytes|unlink|rename|rmdir|touch|symlink_to|hardlink_to|extract|extractall)\s*\(`,
+  // Path.replace(target) moves a file, 'text'.replace(a, b) does not
+  String.raw`\.replace\s*\(${CODE_ONE_ARGUMENT}\)`,
   // the calls of perl and php, and of python's from shutil import rmtree
   String.raw`(?<![\w.])(?:rename|rmdir|rmtree|symlink)(?:\s*\(|\s+['"$])`,
   String.raw`\bos\.(?:remove|unlink|rename|replace|rmdir|removedirs|symlink|link|truncate)\b`, String.raw`\bshutil\.`,
   String.raw`\bFile(?:Utils)?\.(?:write|delete|unlink|rename|symlink|link|truncate|open|rm|mv|cp)\w*`,
   String.raw`\b(?:WriteAll|AppendAll)\w*`, String.raw`\]::(?:Delete|Move|Copy|Replace|Create\w*|AppendText|Open\w*|Write\w*)\b`,
   String.raw`\b(?:Set|Add|Clear)-Content\b`, String.raw`\bOut-File\b`, String.raw`\b(?:Remove|Move|Copy|Rename|New)-Item\b`,
-  String.raw`\b(?:exec|execSync|execFile|execFileSync|spawn|spawnSync|fork|system|popen|Popen|run|call|check_call|check_output)\s*\(`,
+  // (/x/.exec(text) only searches)
+  String.raw`\b(?:(?<!/[a-z]*\.)exec|execSync|execFile|execFileSync|spawn|spawnSync|fork|system|popen|Popen|run|call|check_call|check_output)\s*\(`,
   // os.open(p, os.O_WRONLY), fs.openSync(p, fs.constants.O_CREAT)
   String.raw`\bO_(?:WRONLY|RDWR|CREAT|TRUNC|APPEND)\b`,
   String.raw`\bchild_process\b`, String.raw`\bsubprocess\b`, String.raw`\bunlink\b`,
@@ -7686,7 +7722,6 @@ function rsyncUse(args, namedIndexes) {
 }
 
 // sed's w and W commands and the s command's w flag write the file named after them (sed -n 'w x', s/a/b/w x).
-const SED_WRITE_COMMAND = /(?:^|[\s;{}!/\d$=])[wW]\s*[^\s;}/]/;
 
 // sed commands whose argument is the rest of the line: r/R read a file, w/W write one, e runs a command, a/i/c add
 // text; those that take a label or a number up to the next ; and those that take none.
@@ -7972,11 +8007,8 @@ function checkAwkPrograms(args, context, depth) {
   }
 }
 
-// The sed script that writes an installed guard it names, else null.
-function sedWritingScript(args) {
-  return sedScripts(args)
-    .find(script => SED_WRITE_COMMAND.test(script) && foreign.guardRootIn(script)) || null;
-}
+// The installed guard a sed script writes, else undefined.
+const sedWrittenGuard = args => sedScripts(args).flatMap(script => sedScriptActions(script).writes).find(file => foreign.guardRootIn(file));
 
 // --- Programs that write into the folder they run in without naming a file ---
 // cd <config dir> && tar xzf b.tgz names no guard and still replaces it. Each reader gives the paths its program writes
@@ -8471,9 +8503,10 @@ function checkInstalledGuards(scope, command, context) {
     if (index === codeIndex) return guardOf(ownCode.text);
     return /\s/.test(word) ? foreign.guardRootOfWord(word, directories, optionsOf(word)) : guardOf(word);
   };
+  const subcommands = subcommandIndexes(name, args);
   words.forEach((word, index) => {
     // the program a command runs is executed, not written (but a .NET call word holds its arguments)
-    if (!isChecked(index) || (index === start && !word.includes('(')) || namesInVariable(words, index, start, context.dialect) || !namesGuard(word, index)) return;
+    if (!isChecked(index) || subcommands.includes(index - start - 1) || (index === start && !word.includes('(')) || namesInVariable(words, index, start, context.dialect) || !namesGuard(word, index)) return;
     namedIndexes.push(index > start ? index - start - 1 : -1);
     shown = shown || word;
   });
@@ -8494,8 +8527,8 @@ function checkInstalledGuards(scope, command, context) {
   if (namedCode && writesInCode(name, namedCode)) refuseGuard(namedCode, `${name} runs code that writes it`);
   const relativePath = relativePathInCode(scope, context, foreign.guardRootOfWord, true);
   if (relativePath) refuseGuard(relativePath, `${name} runs code that writes it, in the folder of a cd`);
-  const sedScript = name === 'sed' ? sedWritingScript(args) : null;
-  if (sedScript) refuseGuard(sedScript, 'its sed script writes it');
+  const sedTarget = name === 'sed' ? sedWrittenGuard(args) : undefined;
+  if (sedTarget) refuseGuard(sedTarget, 'its sed script writes it');
   // the chain's first command: Get-Content(Join-Path ... and $s = Get-Content(... give get-content
   const outerName = commandName(concatenation.chain.replace(EXPRESSION_HEAD, '').split(/[\s()]+/).find(Boolean) || '');
   const outerReads = GUARD_CONTENT_READERS.has(outerName) || DOTNET_READ_CALL.test(outerName);
@@ -8790,7 +8823,7 @@ function directoryTargetTexts(token, dialect) {
 // CDPATH=~ cd .codex: with CDPATH set in the line, bash's cd looks for a relative target (not ./x, ../x or /x) in each
 // CDPATH folder first. The folders it may land in; a CDPATH value the hook cannot read is refused.
 function cdPathTargets(target, latest, context) {
-  if (context.dialect !== 'posix' || !CDPATH_MENTION.test(context.raw) || /^(\.\.?(\/|$)|[\\/~$%]|[a-z]:)/i.test(target)) return [];
+  if (context.dialect !== 'posix' || !mentionsCdPath(context.raw) || /^(\.\.?(\/|$)|[\\/~$%]|[a-z]:)/i.test(target)) return [];
   const values = [...context.raw.matchAll(CDPATH_ASSIGNMENT)].map(match => match[1] ?? match[2] ?? match[3]);
   const entries = values.flatMap(value => value.split(/:(?![\\/])/));
   const texts = entries.map(entry => (entry === '' ? target : `${entry}/${target}`));
@@ -13861,7 +13894,7 @@ function directoryAfter(command, context) {
   const normalized = lib.normalizeSlashes(target);
   if (/^([a-z]:|\/|~|\$|%)/i.test(normalized)) return normalized;
   const cwd = context.cwd;
-  if (!cwd || CDPATH_MENTION.test(context.raw)) return null;
+  if (!cwd || mentionsCdPath(context.raw)) return null;
   return path.posix.normalize(`${lib.normalizeSlashes(cwd)}/${normalized}`);
 }
 
