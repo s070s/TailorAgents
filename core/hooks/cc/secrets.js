@@ -49,7 +49,8 @@ const VARIABLE_ENTRY = /^\$([A-Za-z_][A-Za-z0-9_]*)\/(.+)$/;
 function baseNameOf(filePath) {
   const trimmed = path.win32.normalize(String(filePath)).replace(TRAILING_SEPARATORS_DOTS_SPACES, '');
   // C:.env is .env in drive C's current folder: the drive goes before the stream part
-  return trimmed.split(/[\\/]/).pop().toLowerCase().replace(/^[a-z]:/, '').replace(/:.*$/, '')
+  // (a [[:alpha:]] of a glob is no stream)
+  return trimmed.split(/[\\/]/).pop().toLowerCase().replace(/^[a-z]:/, '').replace(/(?<!\[):(?!\]).*$/, '')
     .replace(/[. ]+$/, '');
 }
 

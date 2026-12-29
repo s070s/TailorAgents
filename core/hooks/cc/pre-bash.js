@@ -90,11 +90,14 @@ function askEntriesByCommand() {
   return askEntriesCache;
 }
 
+// The [ of a terminal colour (\033[31m, \e[0m, PowerShell's `e[0m), which no ] closes.
+const COLOR_CODE_START = /(?:\\0?33|\\x1b|\\u001b|\\e|`e|\x1b)\[/gi;
+
 // The deepest run of open ( { [ in the raw text (quotes ignored: only an extreme depth matters).
 function bracketDepth(text) {
   let depth = 0;
   let deepest = 0;
-  for (const char of text) {
+  for (const char of text.replace(COLOR_CODE_START, '')) {
     if (char === '(' || char === '{' || char === '[') deepest = Math.max(deepest, ++depth);
     else if ((char === ')' || char === '}' || char === ']') && depth > 0) depth--;
   }
@@ -216,6 +219,8 @@ const COMPUTED_LIST_WORD = '$(...)';
 const WORD_PAREN = ')word';
 // bash: files=( before the first value of an array, a word of its own when a blank follows the (.
 const ARRAY_VALUE_START = /^[A-Za-z_]\w*\+?=\($/;
+// ... and the word its ( is glued to
+const ARRAY_NAME = /^[A-Za-z_]\w*\+?=$/;
 // The statements a PowerShell ( ) after its first word does not hand to that word as an argument: if ('x') { }
 const POWERSHELL_GROUP_KEYWORDS = new Set(['if', 'elseif', 'while', 'until', 'switch', 'foreach', 'for', 'function', 'filter',
   'param', 'catch', 'trap', 'workflow', 'configuration']);
@@ -227,7 +232,7 @@ const MISE_EXEC_WORDS = new Set(['x', 'exec']);
 // wsl [flags] <command>: wsl runs the rest as a command; these flags take a value before it.
 const WSL_VALUE_FLAGS = ['-d', '--distribution', '-u', '--user', '--cd', '--shell-type'];
 // wsl --shutdown and wsl --unregister <name> run no command: wsl itself is the command then
-const WSL_OWN_ACTIONS = new Set(['--shutdown', '--unregister']);
+const WSL_OWN_ACTIONS = /^--(?:shutdown|unregister)$/i;
 // Start-Process git -ArgumentList 'stash' runs git stash; saps and start are its PowerShell aliases.
 const START_PROCESS_COMMANDS = new Set(['start-process', 'saps', 'start']);
 // cmd's start /switches that take the next word as their value (start /d C:\x git push)
@@ -251,10 +256,11 @@ const XARGS_VALUE_FLAGS =['-a', '-I', '-d', '-E', '-n', '-L', '-P', '-s', '--arg
 // long flag, and the value glued to it.
 const XARGS_FLAG = /^(?:-[^-IiadEenLlPs]*([IiadEenLlPs])|(--[a-z-]+)=?)([\s\S]*)$/;
 // Wrappers whose rule is "flags, then the command": the flags that take the next word as their value, and what else may
-// stand before the command (`operand`). commandStart looks them up by commandName, so wsl.exe and /usr/bin/time count.
+// stand before the command (`operand`); with a flag of `ownActions` they run none. commandStart looks them up by commandName, so wsl.exe and /usr/bin/time count.
 const FLAG_WRAPPERS = new Map([
   ['time', { valueFlags: ['-f', '--format', '-o', '--output'] }],
-  ['command', { valueFlags: [] }],
+  // command -v git only prints where git is
+  ['command', { valueFlags: [], ownActions: /^-p?[vV]/ }],
   ['nohup', { valueFlags: [] }],
   ['winpty', { valueFlags: [] }],
   // coproc git push runs git push; coproc NAME { ... } runs the group, which the lexer splits off
@@ -267,7 +273,7 @@ const FLAG_WRAPPERS = new Map([
   ['timeout', { valueFlags: ['-k', '-s', '--kill-after', '--signal'], operand: /^(?:\d|\$\()/ }],
   ['sudo', { valueFlags: SUDO_VALUE_FLAGS }],
   ['ssh-agent', { valueFlags: SSH_AGENT_VALUE_FLAGS }],
-  ['wsl', { valueFlags: WSL_VALUE_FLAGS }],
+  ['wsl', { valueFlags: WSL_VALUE_FLAGS, ownActions: WSL_OWN_ACTIONS }],
   ['xargs', { valueFlags: XARGS_VALUE_FLAGS }],
   ['setsid', { valueFlags: [] }],
   ['gsudo', { valueFlags: ['-u', '--user', '-i', '--integrity', '--loglevel'] }],
@@ -336,13 +342,14 @@ const TEMP_NAME = lib.client.tempName.toLowerCase();
 // /tmp and the $temp/$tmp variables are Git Bash's: in PowerShell /tmp is C:\tmp and $temp is unset.
 const POSIX_TEMP_PREFIXES = [`/tmp/${TEMP_NAME}/`, `$temp/${TEMP_NAME}/`, `\${temp}/${TEMP_NAME}/`, `$tmp/${TEMP_NAME}/`,
   `\${tmp}/${TEMP_NAME}/`];
-const TEMP_PREFIXES = [`$env:temp/${TEMP_NAME}`, `$env:tmp/${TEMP_NAME}`];
+const TEMP_PREFIXES = ['$env:temp', '$env:tmp', '${env:temp}', '${env:tmp}'].map(folder => `${folder}/${TEMP_NAME}/`);
 // The real temp folder as an absolute Windows path (C:/Users/x/AppData/Local/Temp/<temp name>/), lowercase.
 const TEMP_DIR_PREFIX = `${lib.normalizeSlashes(lib.TEMP_DIR).toLowerCase()}/`;
 const WRITE_COMMANDS = new Set(['tee', 'tee-object', 'set-content', 'out-file', 'add-content', 'export-csv', 'epcsv',
   'export-clixml', 'start-transcript']);
 const POWERSHELL_WRITE_ALIASES = new Map([['sc', 'set-content'], ['ac', 'add-content'], ['ni', 'new-item']]);
-const PATH_ARG_COMMANDS = new Set(['touch', 'mkdir', 'cp', 'mv', 'ln', 'new-item', 'out-file', 'set-content', 'add-content']);
+// (checkWriteTarget looks at the names the WRITE_COMMANDS write)
+const PATH_ARG_COMMANDS = new Set(['touch', 'mkdir', 'cp', 'mv', 'ln', 'new-item']);
 // A folder tar -C/--directory and unzip -d make or enter: a reserved device name there is as bad as in a file name.
 const DIRECTORY_OPTIONS = new Map([['tar', /^(?:-C|--directory)=?(.*)$/], ['unzip', /^-d(.*)$/]]);
 // [IO.File]::WriteAllText('path', ...): the call and its first argument are one word (dotNetWriteTarget joins the
@@ -352,7 +359,7 @@ const DOTNET_WRITE_WORD = /^(?:\[[\w.]+\])*\[(?:system\.)?io\.file\]::(?:write|a
 // other value, so that value is not taken for the file. Each may be shortened or given as -Name:value.
 const PATH_PARAMETERS = ['-filepath', '-path', '-literalpath', '-pspath', '-lp'];
 const WRITE_VALUE_PARAMETERS = ['-encoding', '-value', '-variable', '-width', '-inputobject', '-filter', '-include',
-  '-exclude', '-credential', '-stream', '-itemtype', '-name'];
+  '-exclude', '-credential', '-stream', '-itemtype', '-name', '-delimiter', '-depth', '-usequotes', '-quotefields'];
 // cmd's own null device (cmd /c "dir 2>nul"); elsewhere a file named nul is created that Windows cannot delete
 const CMD_NULL_DEVICE = 'nul';
 // git submodule foreach <command>, git bisect run <command> (git rebase --exec: rebaseExecTokens)
@@ -414,10 +421,12 @@ const GIT_COMMIT_VALUE_LETTERS = 'mFCctSu';
 const GIT_COMMIT_VALUE_GROUP = new RegExp(`^-[^-${GIT_COMMIT_VALUE_LETTERS}]*[mFCct]$`);
 const GIT_GLOBAL_VALUE_FLAGS = new Set(['-C', '-c', '--git-dir', '--work-tree', '--namespace', '--super-prefix', '--config-env', '--attr-source', '--shallow-file']);
 const PACKAGE_RUNNERS = new Set(['npm', 'pnpm', 'yarn', 'bun']);
+// npm's settings that take a value and often stand before its subcommand (npm --loglevel error run dev); npx takes them too
+const NPM_SETTING_FLAGS = ['--loglevel', '--registry', '--cache', '--userconfig', '--globalconfig', '--script-shell'];
 // Package manager flags that take the next word as their value (pnpm --filter web add react).
 const PACKAGE_VALUE_FLAGS = new Map([
-  ['npm', new Set(['--prefix', '-C', '-w', '--workspace'])],
-  ['pnpm', new Set(['--filter', '-F', '--filter-prod', '-C', '--dir'])],
+  ['npm', new Set(['--prefix', '-C', '-w', '--workspace', ...NPM_SETTING_FLAGS])],
+  ['pnpm', new Set(['--filter', '-F', '--filter-prod', '-C', '--dir', '--reporter', '--loglevel', '--registry', '--store-dir'])],
   // (the last five are yarn workspaces foreach's)
   ['yarn', new Set(['--cwd', '--include', '--exclude', '--from', '-j', '--jobs'])],
   ['bun', new Set(['--cwd', '--filter', '-F'])],
@@ -481,11 +490,11 @@ const PACKAGE_EXEC_SUBCOMMANDS = new Map([
 // Tools these managers run by their bare name (pnpm vercel deploy), as with exec: those whose commands ask or never end.
 const PACKAGE_BIN_RUNNERS = new Set(['pnpm', 'yarn', 'bun']);
 const PACKAGE_BIN_TOOLS = new Set(['vercel', 'netlify', 'firebase', 'wrangler', 'turbo']);
-const PACKAGE_EXEC_VALUE_FLAGS = ['-p', '--package', '-w', '--workspace'];
+const PACKAGE_EXEC_VALUE_FLAGS = ['-p', '--package', '-w', '--workspace', ...NPM_SETTING_FLAGS];
 const NPM_EXEC_CALL_FLAGS = new Set(['-c', '--call']);
 // uvx, uv tool run and uv run run the command after their flags; the flags that take a value.
 const UV_RUN_VALUE_FLAGS = ['--from', '--with', '--with-editable', '--with-requirements', '-p', '--python', '--project',
-  '--directory', '--package', '--extra', '--group', '--env-file', '--index', '--default-index', '-w'];
+  '--directory', '--package', '--extra', '--group', '--env-file', '--index', '--default-index', '-w', '--python-preference'];
 // uv's global flags that take a value (uv --directory x run git push)
 const UV_GLOBAL_VALUE_FLAGS = ['--directory', '--project', '--cache-dir', '--config-file', '--color', '-p', '--python',
   '--python-preference', '--allow-insecure-host', '--index', '--default-index'];
@@ -537,7 +546,7 @@ const TASK_RUNNERS = new Map([
 ]);
 const NX_TARGET_FLAGS = new Set(['-t', '--target', '--targets']);
 // Programs whose -w is watch mode; for rollup also in a group (-cw). tsc takes no groups.
-const WATCH_SHORT_FLAG_COMMANDS = new Set(['webpack', 'rollup', 'esbuild', 'tsc', 'tailwindcss']);
+const WATCH_SHORT_FLAG_COMMANDS = new Set(['webpack', 'rollup', 'esbuild', 'tsc', 'tailwindcss', 'mocha']);
 const GROUPED_WATCH_FLAG = /^-[a-z]*w$/;
 // A first positional of watch (or dev) starts watch mode: vitest watch, cargo watch -x test, tsx watch a.ts
 const WATCH_SUBCOMMANDS = new Map([['vitest', new Set(['watch', 'dev'])], ['cargo', new Set(['watch'])], ['tsx', new Set(['watch'])]]);
@@ -693,6 +702,10 @@ const PATTERN_FIRST_COMMANDS = new Map([
 const PROFILE_VARIABLES = ['TEMP', 'TMP'];
 const PROFILE_FOLDER = /browser-profiles/i;
 // NAME=value (bash, env, export, cmd's set) and PowerShell's $env:NAME=value as one word
+// NAME=value that makes a hook manager (husky, lefthook, pre-commit, simple-git-hooks) skip a repo's hooks, and the git
+// commands that run hooks
+const GIT_HOOKS_SWITCH = /^(?:(?:HUSKY|LEFTHOOK)=(?:0|false)|(?:SKIP|HUSKY_SKIP_HOOKS|SKIP_SIMPLE_GIT_HOOKS)=(?!0?$).*)$/is;
+const GIT_HOOK_RUNNERS = new Set(['commit', 'push', 'merge', 'pull', 'rebase', 'cherry-pick', 'revert', 'am']);
 const VARIABLE_ASSIGNMENT = /^(?:\$env:)?([A-Za-z_][A-Za-z0-9_]*)=([\s\S]*)$/i;
 const POWERSHELL_ENV_TARGET = /^\$env:([A-Za-z_][A-Za-z0-9_]*)$/i;
 // Commands whose NAME=value arguments set variables for the rest of the command line
@@ -2021,6 +2034,8 @@ function lex(text, dialect) {
   // PowerShell: the word calls a method in an argument ('stash'.Trim()), and the kind of the last glued ( read
   let wordMethodCall = false;
   let wordOpenCalls = 0;
+  // bash: the word is the first one of an array, files=(a
+  let wordStartsArray = false;
   // PowerShell: where the first quote of the word opens ([string]'a.txt': the type is outside it, see castOf)
   let quotedFrom = null;
   let parenKind = null;
@@ -2107,6 +2122,7 @@ function lex(text, dialect) {
       if (dialect === 'cmd') token.source = text.slice(wordStart, position);
       if (wordCommas.length > 0) token.items = splitAtOffsets(word, wordCommas);
       if (wordMethodCall) token.methodCall = true;
+      if (wordStartsArray) token.startsArray = true;
       if (wordMarks.length > 0) token.expansionMarks = wordMarks;
       // how many ( glued in it wait for their ) after it (WORD_PAREN)
       if (wordOpenCalls > 0) token.openCalls = wordOpenCalls;
@@ -2125,6 +2141,7 @@ function lex(text, dialect) {
     wordBodies = [];
     wordMethodCall = false;
     wordOpenCalls = 0;
+    wordStartsArray = false;
     quotedFrom = null;
     wordCommas = [];
     wordNesting = 0;
@@ -2628,6 +2645,7 @@ function lex(text, dialect) {
       }
       // a { outside quotes and outside ${ }: bash's brace expansion {a,b} (PowerShell and cmd have none)
       if (char === '{' && posix) wordBraces = true;
+      if (char === '(' && posix && ARRAY_NAME.test(word)) wordStartsArray = true;
       if (dialect === 'powershell') {
         if (char === ',' && wordNesting === 0) wordCommas.push(word.length);
         if (char === '{') {
@@ -2812,6 +2830,61 @@ const endsInCasePattern = body => /\bcase\s/.test(body) && /\sin\s/.test(body) &
 // One name for the operators that join two commands: the operator, or 'mixed' for several different ones.
 const linkOf = operators => (operators.length > 0 && operators.every(operator => operator === operators[0]) ? operators[0] : 'mixed');
 
+// The tokens of a bash text without what the lexer takes for operators where bash reads a pattern or a value: the labels of
+// a case ... esac (wc|bat), the | ( ) && and || inside [[ ]], and the line breaks between the values of an array. A word
+// after them is no command. What stands in a $( ) there is a command and stays.
+function withoutPatternOperators(tokens) {
+  if (!tokens.some(token => token.startsArray || token.value === 'case' || token.value === '[[')) return tokens;
+  const kept = [];
+  // 'label', 'test', 'array' or null (commands), the case ... esac open, and the ( open in a pattern; one frame per open ( or $(
+  let frame = { reads: null, openCases: 0, parens: 0 };
+  const outerFrames = [];
+  let previous = null;
+  const startsStatement = () => !previous || (previous.type === 'op' ? SEPARATOR_OPS.has(previous.value) : STATEMENT_KEYWORDS.has(previous.value));
+  const readWord = token => {
+    if (frame.reads === 'label' && token.value !== 'esac') {
+      if (/^[^()]*\([^()]*$/.test(token.value) && !token.quoted) frame.parens++;
+      return false;
+    }
+    if (frame.reads === 'label') Object.assign(frame, { reads: null, openCases: frame.openCases - 1 });
+    else if (frame.reads === 'test' && token.value === ']]') frame.reads = null;
+    else if (frame.reads === null && token.value === 'esac' && startsStatement() && frame.openCases > 0) frame.openCases--;
+    else if (frame.reads === null && token.value === 'case' && startsStatement()) frame.reads = 'case';
+    else if (frame.reads === 'case' && token.value === 'in') Object.assign(frame, { reads: 'label', openCases: frame.openCases + 1, parens: 0 });
+    else if (frame.reads === null && token.value === '[[' && startsStatement()) frame.reads = 'test';
+    else if (frame.reads === null && token.startsArray) frame.reads = 'array';
+    return true;
+  };
+  const readOperator = token => {
+    const { value } = token;
+    if (value === '$(' || (GROUP_OPENERS.has(value) && !['label', 'test'].includes(frame.reads))) {
+      outerFrames.push(frame);
+      frame = { reads: null, openCases: 0, parens: 0 };
+      return true;
+    }
+    if (frame.reads === 'test') return !['|', '||', '&&', '(', ')', '\n'].includes(value);
+    if (frame.reads === 'array') {
+      if (value === ')') frame.reads = null;
+      return value !== '\n';
+    }
+    if (frame.reads === 'label') {
+      if (value === '(' && previous && previous.value !== '(' && previous.value !== ')') return false;
+      if (value === ')' && frame.parens > 0) frame.parens--;
+      else if (value === ')') frame.reads = null;
+      return value === '\n' || (value === ')' && frame.reads === null);
+    }
+    if (value === ')' && frame.openCases === 0 && outerFrames.length > 0) frame = outerFrames.pop();
+    else if (value === ';' && previous?.value === ';' && frame.openCases > 0) Object.assign(frame, { reads: 'label', parens: 0 });
+    return true;
+  };
+  for (const token of tokens) {
+    const keeps = token.type === 'word' ? readWord(token) : token.type !== 'op' || readOperator(token);
+    if (keeps) kept.push(token);
+    previous = token;
+  }
+  return kept;
+}
+
 // Groups tokens into simple commands: words, redirection targets, heredocs and here-strings. `before` and `after`
 // name the separator joining a command to its neighbours: one operator, 'mixed' for several different ones, 'start'/'end'.
 // `bodies` are the quoted "$( )" and `...` among a command's words, which run right before it.
@@ -2824,7 +2897,8 @@ const linkOf = operators => (operators.length > 0 && operators.every(operator =>
 // `after`) tells the checks that a computed word comes there, and `lastGroup` is that word (`lastGroupJoins`: glued to
 // the word before it). The first word after a ) with
 // nothing glued to it has `afterGroup` (see commandsInArguments).
-function splitCommands(tokens, dialect = 'posix') {
+function splitCommands(lexed, dialect = 'posix') {
+  const tokens = dialect === 'posix' ? withoutPatternOperators(lexed) : lexed;
   const newCommand = () => ({ words: [], redirectTargets: [], redirectTokens: [], inputs: [], inputTokens: [], heredocs: [],
     hereStrings: [], bodies: [], before: 'start', after: 'end', opensBefore: 0, closesAfter: 0 });
   const isSubstitution = token => dialect === 'posix' && token.type === 'op' && token.value === '$(' && token.start !== undefined;
@@ -3325,7 +3399,7 @@ function commandStart(words, wrapped = null, dialect = 'posix') {
       index++;
     } else if (wrapper) {
       const after = skipFlags(words, index + 1, wrapper.valueFlags);
-      if (name === 'wsl' && words.slice(index + 1, after).some(flag => WSL_OWN_ACTIONS.has(flag.toLowerCase()))) return index;
+      if (wrapper.ownActions && words.slice(index + 1, after).some(flag => wrapper.ownActions.test(flag))) return index;
       index = after;
       if (wrapper.operand && wrapper.operand.test(words[index] || '')) index++;
       const text = wrapperText(words, index, wrapper);
@@ -3364,7 +3438,7 @@ function commandStart(words, wrapped = null, dialect = 'posix') {
         if (wrapped) Object.assign(wrapped, { text: callText, dialect: 'posix' });
         return words.length;
       }
-      index = skipFlags(words, index + 1, ['-p', '--package']);
+      index = skipFlags(words, index + 1, PACKAGE_EXEC_VALUE_FLAGS);
     } else if (packageExecIndex(words, index) >= 0) {
       const subcommand = packageExecIndex(words, index);
       const callText = commandName(word) === 'npm' ? npmCallText(words, subcommand + 1) : null;
@@ -3875,7 +3949,8 @@ function nxTargets(args) {
 
 // Runs that watch for changes and never end: vitest watch, cargo watch, a *:watch script, webpack -w.
 function isWatchRun(name, args) {
-  const words = args.filter(arg => !arg.startsWith('-'));
+  // (cargo +nightly watch: the toolchain comes first)
+  const words = args.filter(arg => !/^[-+]/.test(arg));
   if (projectScripts(name, args).some(isWatchScript)) return true;
   if (WATCH_SUBCOMMANDS.has(name)) return WATCH_SUBCOMMANDS.get(name).has(words[0]);
   return WATCH_SHORT_FLAG_COMMANDS.has(name)
@@ -3887,10 +3962,9 @@ function isWatchRun(name, args) {
 function dotnetRunProject(args, cwd) {
   const beforeSeparator = args.includes('--') ? args.slice(0, args.indexOf('--')) : args;
   const flagged = beforeSeparator.find(arg => arg.startsWith('--project='));
-  const flagIndex = beforeSeparator.findIndex(arg => arg === '--project' || arg === '-p');
-  const nextWord = flagIndex >= 0 ? beforeSeparator[flagIndex + 1] || '' : '';
-  const named = flagged ? flagged.slice('--project='.length) : nextWord;
-  const hasProject = Boolean(flagged) || (flagIndex >= 0 && (beforeSeparator[flagIndex] === '--project' || !nextWord.includes('=')));
+  const flagIndex = beforeSeparator.findIndex((arg, index) => arg === '--project' || (arg === '-p' && !beforeSeparator[index + 1]?.includes('=')));
+  const named = flagged ? flagged.slice('--project='.length) : beforeSeparator[flagIndex + 1] || '';
+  const hasProject = Boolean(flagged) || flagIndex >= 0;
   // ~/app, $HOME/app and /c/app as Windows names them
   const project = hasProject ? toWindowsPath(foreign.expandWord(named) ?? named) : '.';
   return path.resolve(toWindowsPath(cwd || process.cwd()), project);
@@ -4329,6 +4403,7 @@ function checkGit(args, context, inputUnknown = false, prefixWords = []) {
   const rest = args.slice(index + 1);
   const flagWords = withoutFlagValues(rest, GIT_MESSAGE_VALUE_FLAGS, subcommand === 'commit' ? GIT_COMMIT_VALUE_GROUP : undefined);
   checkGitNoVerify(subcommand, flagWords);
+  checkGitHooksSwitch(subcommand, prefixWords, context);
   checkGitSecretReads(subcommand, rest);
   checkGitReArtifacts(args.slice(0, index), subcommand, rest, flagWords, context, inputUnknown, prefixWords);
   recordUnstagedPaths(args.slice(0, index), subcommand, rest, context);
@@ -4349,6 +4424,12 @@ function skipsGitHooks(subcommand, flagWords) {
 
 function checkGitNoVerify(subcommand, flagWords) {
   if (skipsGitHooks(subcommand, flagWords)) stop('--no-verify skips the hooks', 'fix the hook failure');
+}
+
+// HUSKY=0 git commit, export SKIP=lint; git commit: the hook manager's own way to skip the hooks.
+function checkGitHooksSwitch(subcommand, prefixWords, context) {
+  const hookSwitch = prefixWords.find(word => GIT_HOOKS_SWITCH.test(word)) ?? [...context.gitHooksSwitches][0];
+  if (hookSwitch && GIT_HOOK_RUNNERS.has(subcommand)) stop(`${hookSwitch.split('=')[0]} skips the hooks`, 'fix the hook failure');
 }
 
 function checkGitSecretReads(subcommand, rest) {
@@ -6460,8 +6541,8 @@ function checkCommand(name, args, context, argTokens = [], inputUnknown = false,
       .forEach(target => checkWriteTarget(target, context.cwd, context.dialect));
   }
   if (PATH_ARG_COMMANDS.has(writer)) {
-    asItems(ownValues.filter(arg => !arg.startsWith('-')))
-      .forEach(arg => checkReservedName(arg, context.dialect, WRITE_COMMANDS.has(writer)));
+    const names = writer === 'new-item' ? writeCommandTargets(writer, ownValues, context.dialect) : ownValues.filter(arg => !arg.startsWith('-'));
+    asItems(names).forEach(name => checkReservedName(name, context.dialect, false));
   }
   directoryOptionValues(name, ownArgs).forEach(value => checkReservedName(value, context.dialect, false));
   // Remembered, not answered yet: a later block in the same command line must still win.
@@ -6778,6 +6859,15 @@ function recordAssignments(assignments, profileVariables, known = profileVariabl
   }
 }
 
+// Records which hook switches (GIT_HOOKS_SWITCH) the variables a statement sets for the programs after it turn on.
+function recordHooksSwitches(assignments, context) {
+  for (const word of assignments) {
+    const name = `${word.split('=')[0]}=`;
+    context.gitHooksSwitches = new Set([...context.gitHooksSwitches].filter(earlier => !earlier.startsWith(name)));
+    if (GIT_HOOKS_SWITCH.test(word)) context.gitHooksSwitches.add(word);
+  }
+}
+
 // A statement that sets variables for the commands after it: TEMP=x alone, export/declare TEMP=x, cmd's set TEMP=x,
 // PowerShell's $env:TEMP = x.
 function recordStatementAssignments(command, context) {
@@ -6788,13 +6878,16 @@ function recordStatementAssignments(command, context) {
     // $env:TEMP = Join-Path $env:TEMP '<temp>\browser-profiles': the expression's text names the folder
     const value = command.words.slice(2).map(token => writtenPathOf(token, context) ?? token.value).join(' ');
     recordAssignments([`${powershellTarget[1]}=${value}`], context.profileVariables);
+    recordHooksSwitches([`${powershellTarget[1]}=${value}`], context);
     return;
   }
   const name = commandName(words[0]);
+  if (/^\$env:/i.test(words[0])) recordHooksSwitches([words[0].slice('$env:'.length)], context);
   if (words.every(word => VARIABLE_ASSIGNMENT.test(word))) {
     recordAssignments(words, context.profileVariables);
   } else if (EXPORT_COMMANDS.has(name) || (context.dialect === 'cmd' && name === 'set')) {
     recordAssignments(words.slice(1), context.profileVariables, new Set(context.profileVariables));
+    recordHooksSwitches(words.slice(1), context);
   } else if (name === 'unset' && context.dialect === 'posix') {
     words.slice(1).forEach(word => context.profileVariables.delete(word.toUpperCase()));
   }
@@ -6816,7 +6909,9 @@ function withPrefixAssignments(prefixWords, context) {
   if (prefixWords.length === 0) return context;
   const profileVariables = new Set(context.profileVariables);
   recordAssignments(prefixWords, profileVariables);
-  return { ...context, profileVariables };
+  const inner = { ...context, profileVariables };
+  recordHooksSwitches(prefixWords, inner);
+  return inner;
 }
 
 function isCmdNullDevice(target, dialect) {
@@ -12407,13 +12502,17 @@ function checkGroupWriteTargets(command, context) {
   tokens.filter((token, index) => targets.has(groupWord(index))).forEach(token => checkGroup(token.groupCommand));
 }
 
+// a=(x y), LC_ALL=C a+=(x y)
+const setsArray = ({ words }) => Boolean(words.find(token => token.startsArray || !ASSIGNMENT.test(token.value))?.startsArray);
+
 function analyzeCommandWords(command, runsAsScript, context, depth, dotSources) {
   stopWhenOutOfTime();
   // the command line's context: TEMP=x before bash -c gives the nested text a copy (withPrefixAssignments)
   const lineContext = context;
   const words = command.words.map(token => token.value);
   const wrapped = { text: null, dialect: null };
-  const start = commandStart(words, wrapped, context.dialect);
+  // tools=(git wc) runs none of its words
+  const start = setsArray(command) ? words.length : commandStart(words, wrapped, context.dialect);
   // first, so a write into another client's folder names that folder rather than the write
   const scope = pathScope(command, words, start, wrapped, context);
   checkForeignRoots(scope, context);
@@ -13933,7 +14032,8 @@ lib.main(HOOK, input => {
   checkGuardSwitches(command);
   const cwd = lib.field(input, 'cwd');
   const startDirectory = typeof cwd === 'string' ? cwd : process.cwd();
-  // profileVariables: TEMP and TMP once a statement has set them to the browser-profiles folder
+  // profileVariables: TEMP and TMP once a statement has set them to the browser-profiles folder; gitHooksSwitches: the
+  // hook switches (GIT_HOOKS_SWITCH) set so far
   // pathDirectories: every folder the command line may be in (the start folder and each cd target), for
   // checkForeignRoots
   // candidates: every literal text a variable may hold by now, for the checks that refuse by path (see candidateTexts);
@@ -13946,7 +14046,7 @@ lib.main(HOOK, input => {
   // confirmations: the asks of the commands checked so far (collectConfirmation), confirmation the current one's
   const context = { raw: command, cwd: startDirectory, inputCwd: startDirectory, confirmation: null, confirmations: [],
     definesFunction: false, runsInBackground, monitored, sleepSeconds: 0,
-    dialect: null, depth: 0, profileVariables: new Set(), knownValues: new Map(), uncertainRun: false,
+    dialect: null, depth: 0, profileVariables: new Set(), gitHooksSwitches: new Set(), knownValues: new Map(), uncertainRun: false,
     candidates: new LayeredValues(new Map()), candidateBlocks: [], candidateDirectories: [],
     namesUse: null, blockItem: null, passesNames: false, inSubmodules: false, commandTexts: new Set(), unstagedPaths: [],
     gitFolders: [toWindowsPath(startDirectory)], copiedFiles: [], guardPrinters: new Map(), guardVariables: new Map(), writtenScripts: new Map(), scriptsRead: new Set(),
