@@ -883,7 +883,6 @@ describeEachClient(ALL_CLIENTS, target => {
   // R4-SCLAND-04
   fullTest('a linked node_modules keeps its files when the worktree goes, and paths longer than 260 characters go with it', () => {
     const fixture = makeFixture();
-    git(fixture.main, 'config', 'core.longpaths', 'false');
     commitFile(fixture.worktree, '.gitignore', 'node_modules\n', 'ignore list');
     const packageFile = path.join(fixture.root, 'real', 'pkg', 'index.js');
     fs.mkdirSync(path.dirname(packageFile), { recursive: true });
@@ -893,7 +892,9 @@ describeEachClient(ALL_CLIENTS, target => {
     fs.writeFileSync(path.join(longFolder, 'index.js'), 'x\n');
     fs.mkdirSync(path.join(fixture.worktree, 'app'));
     fs.symlinkSync(path.join(fixture.root, 'real'), path.join(fixture.worktree, 'app', 'node_modules'), 'junction');
-    const { status, json } = land(fixture, ['--gate', gatePass]);
+    // without the settings of this PC, which can hold core.longpaths=true
+    const env = { GIT_CONFIG_GLOBAL: path.join(fixture.root, 'no-git-settings'), GIT_CONFIG_NOSYSTEM: '1' };
+    const { status, json } = land(fixture, ['--gate', gatePass], { env });
     assert.equal(status, 0, JSON.stringify(json));
     assert.equal(json.cleanupOk, true);
     assert.equal(fs.existsSync(fixture.worktree), false);
