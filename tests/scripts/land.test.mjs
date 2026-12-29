@@ -15,8 +15,6 @@ describeEachClient(ALL_CLIENTS, target => {
   // every test runs against the full-run render; the others run only the tests of what differs between clients
   const fullTest = fullRunTest(target);
   const RUN_TIMEOUT_MS = 60000;
-  // Windows opens a console for every git call of a landing that has none itself: seconds each on a loaded PC
-  const NO_CONSOLE_TIMEOUT_MS = 300000;
   // The sleeper gate must start node twice and record its grandchild's pid before this limit; the script has no ready
   // signal, so the limit fits two cold node starts on a slow, loaded PC (the test always lasts the whole limit).
   const GATE_TIMEOUT_MINUTES = '0.3'; // 18 seconds
@@ -449,8 +447,8 @@ describeEachClient(ALL_CLIENTS, target => {
     return { child, output };
   }
 
-  async function waitFor(condition, what, limitMs = RUN_TIMEOUT_MS) {
-    const deadline = Date.now() + limitMs;
+  async function waitFor(condition, what) {
+    const deadline = Date.now() + RUN_TIMEOUT_MS;
     while (!condition()) {
       assert.ok(Date.now() < deadline, `waited too long for ${what()}`);
       await new Promise(resolve => setTimeout(resolve, 100));
@@ -471,6 +469,23 @@ describeEachClient(ALL_CLIENTS, target => {
 
   // Git Bash and other shells can leave a script with a parent that has ended before the script runs: its silence then
   // says nothing about who waits for the result.
+  // Starts node with a parent that ends at once. On Windows through cmd's start /b, which hands on a hidden console: a
+  // detached node has none, and Windows would open one for each of its git calls (seconds each on a loaded PC).
+  function startOrphan(args, outFile) {
+    const out = fs.openSync(outFile, 'w');
+    const stdio = ['ignore', out, out];
+    try {
+      if (process.platform === 'win32') {
+        spawnSync('cmd', ['/d', '/c', 'start', '/b', 'node', ...args], { stdio, windowsHide: true, timeout: RUN_TIMEOUT_MS });
+        return;
+      }
+      const launcher = `require('node:child_process').spawn(process.execPath, ${JSON.stringify(args)}, { detached: true, stdio: 'inherit' }).unref()`;
+      spawnSync(process.execPath, ['-e', launcher], { stdio, timeout: RUN_TIMEOUT_MS });
+    } finally {
+      fs.closeSync(out);
+    }
+  }
+
   fullTest('a caller that does not answer at the start is not watched: the landing runs to its end and says so', async () => {
     const fixture = makeFixture();
     const preload = path.join(fixture.root, 'wait-for-orphan.cjs');
@@ -479,19 +494,13 @@ describeEachClient(ALL_CLIENTS, target => {
       'const cell = new Int32Array(new SharedArrayBuffer(4));',
       'const isAlive = () => { try { process.kill(caller, 0); return true; } catch { return false; } };',
       'while (isAlive()) Atomics.wait(cell, 0, 0, 100);',
+      // the landing's arguments, here because their quotes would not survive cmd (startOrphan)
+      `process.argv.push(...${JSON.stringify(['--repo', fixture.main, '--branch', BRANCH, '--gate', gatePass])});`,
     ].join('\n'));
     const outFile = path.join(fixture.root, 'land-out.txt');
-    const launcher = path.join(fixture.root, 'launcher.mjs');
-    const args = ['--require', preload, SCRIPT, '--repo', fixture.main, '--branch', BRANCH, '--gate', gatePass];
-    fs.writeFileSync(launcher, [
-      'import { spawn } from "node:child_process";',
-      'import fs from "node:fs";',
-      `const out = fs.openSync(${JSON.stringify(outFile)}, "w");`,
-      `spawn(process.execPath, ${JSON.stringify(args)}, { detached: true, stdio: ["ignore", out, out] }).unref();`,
-    ].join('\n'));
-    spawnSync(process.execPath, [launcher], { stdio: 'ignore', timeout: RUN_TIMEOUT_MS });
+    startOrphan(['--require', preload, SCRIPT], outFile);
     const output = () => (fs.existsSync(outFile) ? fs.readFileSync(outFile, 'utf8') : '');
-    await waitFor(() => /^\{.*\}\r?\n/m.test(output()), () => `the JSON line, got: ${output()}`, NO_CONSOLE_TIMEOUT_MS);
+    await waitFor(() => /^\{.*\}\r?\n/m.test(output()), () => `the JSON line, got: ${output()}`);
     const json = JSON.parse(/^\{.*\}/m.exec(output())[0]);
     assert.equal(json.ok, true, output());
     if (process.platform === 'win32') assert.match(output(), /does not answer, so its end is not watched/);
