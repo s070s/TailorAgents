@@ -26,7 +26,7 @@ Turns a request into `.agents/project/SPEC.md`: what is built and how it behaves
 12. **Risks and open questions** - risk, impact, mitigation; `Q-###` with who answers.
 
 ## Edge-case pass
-Walk every flow and interface through the edge-case list of skill project-requirements. Each found case becomes an `EC-###` row there that names the requirement it guards.
+Walk every flow and interface through the edge-case list of skill project-requirements. Each found case becomes an `EC-###` row there that names the FR it guards (for a case of a BR or NFR: the FR that applies it, the BR or NFR may be named beside it).
 
 ## Rules
 - Concrete over vague: numbers with units, named states, exact messages where they matter. No "fast", "simple", "user-friendly" without a target.
