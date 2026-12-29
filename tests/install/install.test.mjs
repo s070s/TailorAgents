@@ -810,13 +810,12 @@ test('a tree file and a Codex text are replaced through a temp file, also read-o
   fs.linkSync(otherName, linked);
   fs.chmodSync(readOnly, 0o444);
   const copy = target => `Copy-TreeFile -SourcePath ${quotePwsh(source)} -TargetPath ${quotePwsh(target)} -Label t -Record @{} -RecordKey t`;
-  const openReader = file => `[IO.StreamReader]::new([IO.File]::Open(${quotePwsh(file)}, 'Open', 'Read', 'ReadWrite, Delete'))`;
+  // a file written into keeps its NTFS file index; one a temp file replaced gets that file's
+  const fileIndex = file => fs.statSync(file, { bigint: true }).ino;
+  const before = [replaced, readOnly, text].map(fileIndex);
   const result = runCommon(layout, [
     `. ${quotePwsh(path.join(REPO_DIR, 'clients', 'codex', 'install.ps1'))}`,
-    `$treeReader = ${openReader(replaced)}`, `$textReader = ${openReader(text)}`,
     copy(replaced), `Save-CodexText ${quotePwsh(text)} 'written' 'replaced' 'AGENTS.md'`,
-    '"tree reader=$($treeReader.ReadToEnd().Trim()) text reader=$($textReader.ReadToEnd().Trim())"',
-    '$treeReader.Dispose()', '$textReader.Dispose()',
     copy(readOnly), copy(linked),
     // an antivirus lets go after the first try
     `$script:holder = [IO.File]::Open(${quotePwsh(held)}, 'Open', 'Read', 'Read')`,
@@ -824,7 +823,7 @@ test('a tree file and a Codex text are replaced through a temp file, also read-o
     copy(held),
   ]);
   assert.equal(result.status, 0, result.output);
-  assert.match(result.output, /^tree reader=old text reader=old\r?$/m, 'the old file was not written into');
+  [replaced, readOnly, text].forEach((file, at) => assert.notEqual(fileIndex(file), before[at], `${file} was written into`));
   for (const file of [replaced, readOnly, linked, otherName, held]) assert.equal(fs.readFileSync(file, 'utf8'), 'new\r\ntext\n', file);
   assert.equal(fs.readFileSync(text, 'utf8'), 'written');
   assert.deepEqual(fs.readdirSync(layout.home).filter(name => name.includes('.tmp-')), [], 'no temp file is left');
@@ -844,6 +843,7 @@ test('a config merge and an uninstall keep apart two keys that differ only in le
   const result = runCommon(layout, [
     `. ${quotePwsh(path.join(REPO_DIR, 'clients', 'claude', 'install.ps1'))}`,
     `. ${quotePwsh(path.join(REPO_DIR, 'installer', 'remove.ps1'))}`,
+    `$ConfigDir = ${quotePwsh(layout.claude)}`,
     `$live = ConvertFrom-JsonText '${JSON.stringify(live)}'`,
     `$repo = ConvertFrom-PortableNode (ConvertFrom-JsonText '${JSON.stringify(repo)}')`,
     '$merged = Merge-Setting $live $repo',

@@ -514,7 +514,8 @@ const treeInstall = (layout, name, files, extraArgs = []) => {
 
 test('install claude leaves a plugin that only plugins.json names on, until a choice that named it leaves it out', { skip: noPwsh }, () => {
   const layout = newHome(scratchRoot, 'own-plugin');
-  const files = { 'plugins.json': JSON.stringify({ marketplaces: [], plugins: [{ id: 'foo@custom', scope: 'user', enabled: true }] }), 'settings.json': '{}' };
+  const files = { 'plugins.json': JSON.stringify({ marketplaces: [], plugins: [{ id: 'foo@custom', scope: 'user', enabled: true }] }),
+    'settings.json': JSON.stringify({ enabledPlugins: { 'foo@custom': true } }) };
   const settingsPath = path.join(layout.claude, 'settings.json');
   writeJson(settingsPath, { enabledPlugins: { 'foo@custom': true } });
   treeInstall(layout, 'own-plugin-tree', files);
@@ -559,7 +560,7 @@ test('uninstall with the toolkit part leaves of settings.json only the PC\'s own
   // the plugins are gone, as claude plugin uninstall leaves it
   const { enabledPlugins, ...withoutPlugins } = readJson(settingsPath);
   writeJson(settingsPath, withoutPlugins);
-  const result = runPwsh(['-File', path.join(REPO_DIR, 'uninstall.ps1'), '-Clients', 'claude', '-Parts', 'setup,toolkit', '-Tools', 'hyperfine'],
+  const result = runPwsh(['-File', path.join(REPO_DIR, 'uninstall.ps1'), '-Clients', 'claude', '-Parts', 'setup,toolkit'],
     scratchEnv(layout, { AGENTS_UNINSTALL_TRASH_DIR: path.join(scratchRoot, 'marketplaces-trash'), AGENTS_TEST_INSTALLED_PACKAGES: 'None.Such' }));
   assert.equal(result.status, 0, result.output);
   assert.deepEqual(readJson(settingsPath), { theme: 'dark' });
