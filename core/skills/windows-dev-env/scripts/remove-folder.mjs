@@ -11,7 +11,7 @@
 // Usage: node remove-folder.mjs --path <folder> [--path <folder2>]... [--allow-repos]
 // Exit 0 = every path is gone; 1 = something was refused or is still there (see the "refused"/"locked" lines).
 import { spawnSync } from "node:child_process";
-import { existsSync, lstatSync, mkdtempSync, readdirSync, realpathSync, rmdirSync, rmSync, unlinkSync } from "node:fs";
+import { lstatSync, mkdtempSync, readdirSync, realpathSync, rmdirSync, rmSync, unlinkSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, parse, relative, resolve } from "node:path";
 
@@ -80,9 +80,16 @@ function repoRefusal(full, repos) {
   return `${what}; nothing deleted. Commits that were never pushed would be lost: rerun with --allow-repos only when every one of them is a throw-away clone of yours, or the user said so`;
 }
 
+// Only ENOENT and ENOTDIR say that nothing is there; after any other error (no access, a pending delete) it may be.
+function lookUp(path) {
+  try { return { stats: lstatSync(path) }; } catch (error) {
+    return error.code === "ENOENT" || error.code === "ENOTDIR" ? { gone: true } : { error: error.code };
+  }
+}
+
 function tryRemove(folder) {
   try { rmSync(folder, { recursive: true, force: true, maxRetries: 3, retryDelay: 500 }); } catch { /* reported below */ }
-  return !existsSync(folder);
+  return lookUp(folder).gone === true;
 }
 
 function mirrorEmpty(folder) {
@@ -131,7 +138,9 @@ export function refusal(full) {
 let failed = 0;
 for (const folder of paths) {
   const full = resolve(folder);
-  let top; try { top = lstatSync(full); } catch { console.log(`gone      ${full}`); continue; }
+  const { stats: top, gone, error } = lookUp(full);
+  if (gone) { console.log(`gone      ${full}`); continue; }
+  if (error) { console.log(`locked    ${full} (could not look it up: ${error})`); failed++; continue; }
   if (top.isSymbolicLink()) {
     if (unlinkLink(full)) console.log(`unlinked  ${full} (link only; target untouched)`);
     else { console.log(`locked    ${full} (could not unlink the link)`); failed++; }

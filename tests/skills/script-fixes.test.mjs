@@ -149,6 +149,24 @@ syncBuiltinESMExports();
     }
   });
 
+  test('remove-folder.mjs says locked, not gone, for a folder it cannot look up', () => {
+    const folder = makeFolder('rf-denied');
+    const preload = path.join(testDir, 'fail-lstat.mjs');
+    fs.writeFileSync(preload, `import fs from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
+const realLstat = fs.lstatSync;
+fs.lstatSync = (path, options) => { if (String(path).endsWith('rf-denied')) throw Object.assign(new Error('EPERM injected'), { code: 'EPERM' }); return realLstat(path, options); };
+syncBuiltinESMExports();
+`);
+    const result = runRemoveFolder(folder, preload);
+    assert.equal(result.code, 1, result.output);
+    assert.match(result.output, /^locked +.*rf-denied \(could not look it up: EPERM\)/);
+    assert.ok(fs.existsSync(folder));
+    const missing = runRemoveFolder(path.join(testDir, 'rf-never-there'));
+    assert.equal(missing.code, 0, missing.output);
+    assert.match(missing.output, /^gone /);
+  });
+
   test('remove-folder.mjs unlinks a link in a nested folder and deletes the rest of a deep folder', () => {
     const target = makeFolder('rf-target-nested');
     fs.writeFileSync(path.join(target, 'keep.txt'), 'keep');
@@ -347,6 +365,35 @@ for (const root of ${JSON.stringify(roots)}) console.log('refusal ' + refusal(ro
     const all = runEditKeepEol(file, 'x', 'y', ['--all']);
     assert.equal(all.code, 0, all.output);
     assert.equal(fs.readFileSync(file, 'utf8'), 'y\ny\n');
+  });
+
+  test('edit-keep-eol.mjs says that a missing file cannot be read, not that it is not UTF-8', () => {
+    const result = runEditKeepEol(path.join(testDir, 'no-such-file.txt'), 'x', 'y');
+    assert.equal(result.code, 1, result.output);
+    assert.match(result.output, /^cannot read file: ENOENT/);
+    assert.doesNotMatch(result.output, /UTF-8/);
+  });
+
+  test('edit-keep-eol.mjs stops at an option it does not have and leaves the file unchanged', () => {
+    const file = path.join(testDir, 'eol-unknown-option.txt');
+    fs.writeFileSync(file, 'x\n');
+    for (const extra of [['--dry-run'], ['stray']]) {
+      const result = runEditKeepEol(file, 'x', 'y', extra);
+      assert.equal(result.code, 2, result.output);
+      assert.match(result.output, new RegExp(`unknown argument ${extra[0]}`));
+      assert.equal(fs.readFileSync(file, 'utf8'), 'x\n');
+    }
+  });
+
+  test('edit-keep-eol.mjs edits the file a symbolic link leads to and keeps the link', t => {
+    const target = path.join(testDir, 'eol-link-target.txt');
+    const link = path.join(testDir, 'eol-link.txt');
+    fs.writeFileSync(target, 'x\n');
+    try { fs.symlinkSync(target, link, 'file'); } catch (error) { t.skip(`no file links here (${error.code})`); return; }
+    const result = runEditKeepEol(link, 'x', 'y');
+    assert.equal(result.code, 0, result.output);
+    assert.ok(fs.lstatSync(link).isSymbolicLink(), 'the link became a plain file');
+    assert.equal(fs.readFileSync(target, 'utf8'), 'y\n');
   });
 
   test('edit-keep-eol.mjs edits a valid UTF-8 file that holds U+FFFD, and leaves no temp file', () => {
