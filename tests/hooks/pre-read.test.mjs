@@ -300,6 +300,20 @@ describeEachClient(ALL_CLIENTS, target => {
     // token files of other programs count by their place in the home folder, .netrc by its name
     ['Read of .docker/config.json in the home folder', 'Read', { file_path: path.join(os.homedir(), '.docker', 'config.json') }, 2],
     ['Read of a .netrc file', 'Read', { file_path: 'C:/app/.netrc' }, 2],
+    ['Read of .kube/config in the home folder', 'Read', { file_path: path.join(os.homedir(), '.kube', 'config') }, 2],
+    ['Grep of .kube/config in the home folder', 'Grep', { pattern: 'x', path: path.join(os.homedir(), '.kube', 'config') }, 2],
+    ['Read of .cargo/credentials.toml in the home folder', 'Read', { file_path: path.join(os.homedir(), '.cargo', 'credentials.toml') }, 2],
+    ['Grep of .nuget/NuGet/NuGet.Config in the home folder', 'Grep', { pattern: 'x', path: path.join(os.homedir(), '.nuget', 'NuGet', 'NuGet.Config') }, 2],
+    ["Read of a project's .kube/config", 'Read', { file_path: 'C:/app/.kube/config' }, 0],
+    ["Read of a project's NuGet.Config", 'Read', { file_path: 'C:/app/NuGet.Config' }, 0],
+    // names that end in .env, and .env with a - or _ (R5-G2-10)
+    ['Read of prod.env', 'Read', { file_path: 'C:/app/prod.env' }, 2],
+    ['Grep of prod.env', 'Grep', { pattern: 'x', path: 'C:/app/prod.env' }, 2],
+    ['Read of .env-prod', 'Read', { file_path: 'C:/app/.env-prod' }, 2],
+    ['Read of .dev.vars', 'Read', { file_path: 'C:/app/.dev.vars' }, 2],
+    ['Read of example.env', 'Read', { file_path: 'C:/app/example.env' }, 0],
+    ['Read of .env-example', 'Read', { file_path: 'C:/app/.env-example' }, 0],
+    ['Read of app.env.ts', 'Read', { file_path: 'C:/app/app.env.ts' }, 0],
     ["Read of a project's .npmrc", 'Read', { file_path: 'C:/app/.npmrc' }, 0],
   ];
   for (const [name, tool, toolInput, expect] of SECRET_CASES) {

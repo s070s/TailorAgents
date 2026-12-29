@@ -1,7 +1,7 @@
 'use strict';
 // The one list of secret file names, for every hook that guards a read or an edit (pre-bash, pre-read,
-// pre-edit-write, and through them every client's adapter): .env and .env.* (not the templates), .envrc,
-// mise.local.toml, *.pem, *.key, the key containers *.pfx, *.p12 and *.ppk, the SSH private keys id_rsa, id_dsa,
+// pre-edit-write, and through them every client's adapter): .env, .env.*, .env-*, .env_* and *.env (not the templates),
+// .dev.vars, .envrc, mise.local.toml, *.pem, *.key, the key containers *.pfx, *.p12 and *.ppk, the SSH private keys id_rsa, id_dsa,
 // id_ecdsa, id_ed25519 (their -sk and suffixed forms; the .pub halves are public) and the credential stores
 // .git-credentials, .credentials.json, mcp-auth.json, .netrc, .pypirc and .pgpass. Names are compared in lower case: Windows file names ignore
 // case. The client's own credential stores (client.json credentialPaths, such as <config>/auth.json) count by their
@@ -19,12 +19,19 @@ const { globMatches } = require('./spellings');
 
 // A file name that holds secrets; in .env* a glob character may follow .env (cat .env*).
 // An id_rsa name with a code or text extension (id_rsa.go, id_rsa_test.go) is a source file about keys, not a key.
-const SECRET_NAME = /^(\.env([.*?].*)?|\.envrc|mise\.local\.toml|.+\.pem|.+\.key|.+\.pfx|.+\.p12|.+\.ppk|\.git-credentials|\.netrc|_netrc|\.pypirc|\.pgpass|\.credentials\.json|mcp-auth\.json|id_(rsa|dsa|ecdsa|ed25519)(?!.*\.(pub|go|js|ts|py|rs|cs|md|txt)$).*)$/;
+// process.env, import.meta.env and PowerShell's $settings.env are code, no prod.env.
+const SECRET_NAME = /^(\.env([.*?_-].*)?|(?!\$|(?:process|bun|(?:import\.)?meta)\.env$).+\.env|\.dev\.vars|\.envrc|mise\.local\.toml|.+\.pem|.+\.key|.+\.pfx|.+\.p12|.+\.ppk|\.git-credentials|\.netrc|_netrc|\.pypirc|\.pgpass|\.credentials\.json|mcp-auth\.json|id_(rsa|dsa|ecdsa|ed25519)(?!.*\.(pub|go|js|ts|py|rs|cs|md|txt)$).*)$/;
 // .env templates hold no secrets and stay readable and editable, a stage's too (.env.local.example, a glob .env.*.example)
 const ENV_TEMPLATES = new Set(['.env.example', '.env.sample', '.env.template', '.env.dist']);
-const isEnvTemplate = name => ENV_TEMPLATES.has(name.replace(/^\.env[.*].*(?=\.)/, '.env'));
+// .env-example, .env-prod.example, example.env and prod.example.env
+const OTHER_ENV_TEMPLATE = /^(?:\.env[-_](?:.*\.)?|(?!\.env\.)(?:.+[._-])?(?=[a-z]+\.env$))(?:example|sample|template|dist)(?:\.env)?$/;
+// (a .bak of a template is one too)
+const isEnvTemplate = fileName => {
+  const name = fileName.replace(/\.bak$/, '');
+  return ENV_TEMPLATES.has(name.replace(/^\.env[.*].*(?=\.)/, '.env')) || OTHER_ENV_TEMPLATE.test(name);
+};
 // Sample secret and everyday names: a glob that matches a secret but no everyday file is read as a secret path.
-const SECRET_NAME_SAMPLES = ['.env', '.env.local', '.env.production', '.envrc', 'mise.local.toml', 'cert.pem',
+const SECRET_NAME_SAMPLES = ['.env', '.env.local', '.env.production', 'prod.env', '.envrc', 'mise.local.toml', 'cert.pem',
   'server.key', 'cert.pfx', 'cert.p12', 'putty.ppk', 'id_rsa', 'id_dsa', 'id_ecdsa', 'id_ed25519', '.git-credentials',
   '.credentials.json', 'mcp-auth.json'];
 // Of these, the names a glob reaches only by spelling a part of them (.e*, id_*, *env): refused whatever the folder holds.
@@ -189,7 +196,26 @@ const HOME_STORES = [
   { path: '$XDG_CONFIG_HOME/gh/hosts.yml', use: 'gh auth status for the account (it masks the token)' },
   { path: '$APPDATA/GitHub CLI/hosts.yml', use: 'gh auth status for the account (it masks the token)' },
   { path: '$APPDATA/postgresql/pgpass.conf' },
+  { path: '~/.kube/config', use: 'kubectl config view for the settings (it hides the keys)' },
+  { path: '~/.cargo/credentials.toml' },
+  { path: '~/.cargo/credentials' },
+  ...['~/.config/gcloud', '$APPDATA/gcloud'].flatMap(folder => ['application_default_credentials.json', 'credentials.db', 'access_tokens.db', 'legacy_credentials/']
+    .map(name => ({ path: `${folder}/${name}`, use: 'gcloud auth list for the accounts' }))),
+  { path: '~/.terraform.d/credentials.tfrc.json' },
+  { path: '$APPDATA/terraform.d/credentials.tfrc.json' },
+  { path: '~/.config/rclone/rclone.conf', use: 'rclone listremotes for the names' },
+  { path: '$APPDATA/rclone/rclone.conf', use: 'rclone listremotes for the names' },
+  { path: '~/.composer/auth.json' },
+  { path: '~/.config/composer/auth.json' },
+  { path: '$APPDATA/Composer/auth.json' },
+  ...['msal_token_cache.json', 'msal_token_cache.bin', 'accessTokens.json', 'service_principal_entries.json', 'service_principal_entries.bin']
+    .map(name => ({ path: `~/.azure/${name}`, use: 'az account show for the account' })),
+  { path: '~/.nuget/NuGet/NuGet.Config', use: 'dotnet nuget list source for the sources' },
+  { path: '$APPDATA/NuGet/NuGet.Config', use: 'dotnet nuget list source for the sources' },
 ];
+// The folders in the home folder that hold keys or such files: copied, packed or sent whole, their keys go along.
+const KEY_FOLDERS = ['~/.ssh/', '~/.aws/', '~/.gnupg/', '~/.gnupg/private-keys-v1.d/', '~/.kube/', '~/.docker/', '~/.azure/', '~/.config/gh/', '$XDG_CONFIG_HOME/gh/',
+  '$APPDATA/GitHub CLI/', '~/.config/gcloud/', '$APPDATA/gcloud/'];
 // <store>.backup beside the store, and <config>/backups/<store>.backup.<time>: a client keeps copies of its store there
 const STORE_BACKUP = /\.backup(?:\..*)?$/;
 
@@ -200,6 +226,19 @@ function credentialStoresOf() {
   if (!credentialStores) credentialStores = storesOf([...(client.credentialPaths || []), ...HOME_STORES]);
   return credentialStores;
 }
+
+let keyFolders = null;
+
+// True when `folder` (an absolute path) is one of the KEY_FOLDERS or holds one (the home folder, ~/.config).
+function holdsKeyFolder(folder) {
+  if (NETWORK_PATH.test(folder) || isForeign(folder)) return false;
+  if (!keyFolders) keyFolders = storesOf(KEY_FOLDERS.map(entry => ({ path: entry }))).flatMap(store => store.forms);
+  const forms = comparableForms(path.resolve(folder)).map(form => form.replace(/\/$/, ''));
+  return forms.some(form => keyFolders.some(keys => keys === form || keys.startsWith(`${form}/`)));
+}
+
+// True when a path names a template (.env.example), which holds no values.
+const isTemplatePath = filePath => isEnvTemplate(baseNameOf(filePath));
 
 // A path without an NTFS stream after its last name (auth.json::$DATA, auth.json:), which Windows opens as the file;
 // the colon of a drive (C:auth.json) stays.
@@ -716,4 +755,4 @@ function codePlaces(code, start, end, names, openCalls = 0, seen = new Set()) {
 }
 
 module.exports = { ENV_TEMPLATES, SECRET_HINT, WHOLE_FILE, asOpaque, below, codePlaces, configFileOf, configSecretsShown, filterPlaces, globMatches,
-  isSecretPath, leadsToSecret, linesShown, linkedFile, matchesShown, mayNameSecret, memberPlaces, namesCredential, placesHold, secretHint };
+  holdsKeyFolder, isSecretPath, isTemplatePath, leadsToSecret, linesShown, linkedFile, matchesShown, mayNameSecret, memberPlaces, namesCredential, placesHold, secretHint };

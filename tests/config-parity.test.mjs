@@ -183,7 +183,7 @@ test('opencode.json read rules refuse the same names as secrets.js, plain and in
   const names = ['.env', '.env.local', '.env.production', '.env.example', '.env.sample', '.env.template', '.env.dist',
     '.envrc', 'mise.local.toml', 'cert.pem', 'server.key', 'id_rsa', 'id_rsa.old', 'id_rsa2', 'id_ed25519.bak',
     'id_ecdsa_sk', 'id_dsa', 'id_rsa.pub', 'id_rsa.go', 'id_ed25519.pub', 'app.env.ts', 'config.env.d.ts',
-    'paid_rsa', 'readme.md', 'index.js', 'package.json', 'my.env.example', 'envrc', 'key.txt',
+    'paid_rsa', 'prod.env', 'readme.md', 'index.js', 'package.json', 'my.env.example', 'envrc', 'key.txt',
     // key containers and credential stores (SECRETS-06); a project's auth.json is no store
     'server.pfx', 'client.p12', 'putty.ppk', '.git-credentials', '.credentials.json', 'mcp-auth.json', 'auth.json',
     'pfx.md', 'credentials.json'];
@@ -196,8 +196,9 @@ test('opencode.json read rules refuse the same names as secrets.js, plain and in
     }
   }
   assert.deepEqual(problems, []);
-  // the one native extra kept on purpose (tests/opencode/modes.test.mjs): any *.env file such as docker.env
-  assert.equal(nativeEffect(rules, 'read', 'C:\\proj\\docker.env'), 'deny');
+  // the one native extra kept on purpose (tests/opencode/modes.test.mjs): any *.env file, a template such as example.env too
+  assert.equal(nativeEffect(rules, 'read', 'C:\\proj\\example.env'), 'deny');
+  assert.equal(secrets.isSecretPath('C:\\proj\\example.env', 'C:\\proj'), false);
   // a folder with `id_` inside its name must not open a secret file the guard refuses (the allows are name-anchored)
   assert.equal(nativeEffect(rules, 'read', 'C:\\Users\\david_k\\proj\\.env.md'), 'deny');
   assert.equal(secrets.isSecretPath('C:\\Users\\david_k\\proj\\.env.md', 'C:\\Users\\david_k\\proj'), true);
