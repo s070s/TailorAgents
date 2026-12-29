@@ -911,3 +911,15 @@ test('opencode merge: a one-word command an earlier install left as a string is 
   ]);
   assert.deepEqual(merged, { repaired: ['x'], list: ['x'], empty: [] });
 });
+
+// OpenCode tells server names apart by letter case, and so does the merge of every other object.
+test('opencode merge: servers whose names differ only in letter case both stay', { skip: noPwsh }, () => {
+  const local = command => ({ type: 'local', command: [command] });
+  const existing = { mcp: { servers: { Web: local('a'), web: local('b') }, Old: local('c'), old: local('d') } };
+  const merged = runStepFunctions([
+    '$Inventory = [ordered]@{}',
+    `$merged = Merge-OpenCodeConfig -Existing ${psValue(existing)} -Incoming ([ordered]@{ mcp = [ordered]@{ servers = [ordered]@{} } }) -InstalledRules $null`,
+    'ConvertTo-Json -InputObject $merged["mcp"]["servers"] -Depth 5 -Compress',
+  ]);
+  assert.deepEqual(Object.keys(merged).sort(), ['Old', 'Web', 'old', 'web']);
+});

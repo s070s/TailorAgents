@@ -42,7 +42,7 @@ function Get-InventoryMcpId {
 # the repo's order is kept, servers the repo lacks come last.
 function Merge-RepoMcp($Live, $Repo) {
     $inventoryIds = Get-InventoryMcpId
-    $merged = [ordered]@{}
+    $merged = [System.Management.Automation.OrderedHashtable]::new()
     foreach ($name in @($Repo.Keys)) {
         if ($Live.Contains($name)) { $merged[$name] = $Live[$name] }
         elseif ($name -in $inventoryIds) { $merged[$name] = $Repo[$name] }
