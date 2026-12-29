@@ -6227,13 +6227,19 @@ const INTERPRETER_CODE_FLAGS = new Set([...NODE_CODE_FLAGS, '-c', '-E', '-r']);
 // The PowerShell parameters whose value is the script file, and those that take another value.
 const POWERSHELL_FILE_FLAG = /^-f(?:ile)?$/i;
 const POWERSHELL_VALUE_FLAGS = /^-(?:executionpolicy|ep|ex|workingdirectory|wd|outputformat|of|inputformat|if|windowstyle|w|configurationname|settingsfile)$/i;
+// The arguments of a call in code, texts and up to four levels of calls among them (open(os.path.join(dir(x), 'a'), ...)),
+// and the text of a mode that writes, whole ('w', 'rb+', 'wt'), so a path before or in its place is none.
+const CODE_ARGUMENT = String.raw`[^()'"]|'[^'\n]*'|"[^"\n]*"`;
+const CODE_ARGUMENTS = [1, 2, 3, 4].reduce(inner => String.raw`${CODE_ARGUMENT}|\((?:${inner})*\)`, CODE_ARGUMENT);
+const CODE_WRITE_MODE_TEXT = String.raw`(?:mode\s*=\s*)?['"][rbst]*[wax+][rwaxbst+]{0,3}['":]`;
 // Code that writes, moves, deletes or links a file, or runs another program: code naming a guard and holding one of
 // these is refused (node -e "fs.writeFileSync(...)", python -c "open(..., 'w')", [IO.File]::WriteAllText(...)).
 const WRITE_CODE = new RegExp([
   String.raw`\b(?:write|append)File(?:Sync)?\b`, String.raw`\bcreateWriteStream\b`, String.raw`\bfile_put_contents\b`,
   String.raw`\b(?:rm|rmdir|unlink|rename|copyFile|cp|symlink|link|truncate|ftruncate|open|write|writev|chmod)Sync\b`,
   String.raw`\bfs(?:\.promises)?\.(?:rm|rmdir|unlink|rename|copyFile|cp|symlink|link|truncate|open|write|writev)\b`,
-  String.raw`\b(?:f?open)\s*\([^)]*,\s*(?:mode\s*=\s*)?['"][^'"]*[wax+>]`, String.raw`\bopen\s*\([^)]*['"]\+?[>|]`,
+  String.raw`\b(?:f?open)\s*\([^()]*,\s*(?:mode\s*=\s*)?['"][^'"]*[wax+>]`, String.raw`\bopen\s*\([^)]*['"]\+?[>|]`,
+  String.raw`\b(?:f?open)\s*\((?:${CODE_ARGUMENTS})*,\s*${CODE_WRITE_MODE_TEXT}`, String.raw`\.open\s*\(\s*${CODE_WRITE_MODE_TEXT}`,
   String.raw`\.(?:write_text|write_bytes|unlink|rename|replace|rmdir|touch|symlink_to|hardlink_to)\s*\(`,
   String.raw`\bos\.(?:remove|unlink|rename|replace|rmdir|removedirs|symlink|link|truncate)\b`, String.raw`\bshutil\.`,
   String.raw`\bFile(?:Utils)?\.(?:write|delete|unlink|rename|symlink|link|truncate|open|rm|mv|cp)\w*`,
@@ -7256,6 +7262,10 @@ function writesSwitchSettings(name, args, namedIndexes, context) {
   return guardUse(name, args, namedIndexes, context.dialect) === 'write';
 }
 
+// What joins the parts of a path in code: join('.x', 'a.json'), Path('.x') / 'a.json'
+const CODE_PATH_JOINT = /(['"`])\s*\)?\s*[,/]\s*[rbf]?(['"`])/g;
+const namesSwitchFileInCode = code => [code, code.replace(CODE_PATH_JOINT, '/')].some(foreign.namesSwitchFile);
+
 // client.json guardSwitches: a project's settings file wins over the user's, so a shell command that writes one
 // (yq -i, sed -i, cp onto it, a redirect, interpreter code) may turn a switch on in a form checkGuardSwitches cannot
 // see in its text (yq ".disableAllHooks = true"); the edit tool checks the switch. The same goes for the project's
@@ -7275,7 +7285,7 @@ function checkSwitchSettingsWrites(scope, command, context) {
   if (name === null) return;
   const code = CODE_INTERPRETERS.has(name) ? args[interpreterCodeIndex(args)] : undefined;
   const writingCode = [...codes, ...(code === undefined ? [] : [code])]
-    .find(text => foreign.namesSwitchFile(text) && WRITE_CODE.test(text));
+    .find(text => namesSwitchFileInCode(text) && WRITE_CODE.test(text));
   if (writingCode) refuse(writingCode);
   // $f -eq '.codex/config.toml', if ($changed -contains $f), foreach ($f in 'a', '.codex/config.toml')
   if (context.dialect === 'powershell' && !command.afterAmpersand && words[start].startsWith('$')
