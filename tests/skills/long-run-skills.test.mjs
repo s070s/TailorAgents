@@ -895,8 +895,7 @@ describeEachClient(ALL_CLIENTS, target => {
   });
 
   // .claude/project-profile.md is the fallback every client reads
-  test('the eval files of the long-run skills name no tool or file of one client outside it', () => {
-    if (isClaude) return;
+  test('the eval files of the long-run skills name no tool or file of one client outside it', { skip: isClaude && 'Claude Code\'s own names belong in its render' }, () => {
     for (const skill of ['usage-pacing-and-stable-stop', 'session-closeout', 'program-ledger']) {
       for (const file of fs.readdirSync(path.join(SKILLS_DIR, skill), { recursive: true })) {
         const full = path.join(SKILLS_DIR, skill, file);
