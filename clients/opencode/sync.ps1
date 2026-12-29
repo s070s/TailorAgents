@@ -133,6 +133,9 @@ function Get-PortableConfig {
     $repoLayout = Read-RepoLayout 'opencode.json'
     $repoDocument = if ($repoLayout) { $repoLayout.document } else { $null }
     Merge-RepoConfig -Portable $portable -Repo $repoDocument
+    if ($portable['mcp'] -is [System.Collections.IDictionary] -and $repoDocument -is [System.Collections.IDictionary]) {
+        Restore-RepoReference -Servers $portable['mcp']['servers'] -RepoServers (Get-McpServerMap $repoDocument['mcp']) -MapNames @('headers', 'environment') -Prefix 'mcp.servers' -SecretPaths $secretPaths
+    }
     Restore-ShellAskSlot -Portable $portable -Repo $repoDocument
     return [ordered]@{ text = Format-LayoutJson -Document $portable -Template $repoLayout; secretPaths = @($secretPaths | Sort-Object -Unique -CaseSensitive); listFlags = Get-SecretListFlagMap $secretPaths }
 }

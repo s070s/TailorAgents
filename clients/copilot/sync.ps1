@@ -98,7 +98,10 @@ function Get-PortableMcpConfig {
     $repoLayout = Read-RepoLayout 'mcp-config.json'
     $repoServers = if ($repoLayout -and $repoLayout.document['mcpServers'] -is [System.Collections.IDictionary]) { $repoLayout.document['mcpServers'] } else { $null }
     $liveServers = if ($portable['mcpServers'] -is [System.Collections.IDictionary]) { $portable['mcpServers'] } else { [ordered]@{} }
-    if ($repoServers) { $portable['mcpServers'] = Merge-RepoMcp $liveServers $repoServers }
+    if ($repoServers) {
+        $portable['mcpServers'] = Merge-RepoMcp $liveServers $repoServers
+        Restore-RepoReference -Servers $portable['mcpServers'] -RepoServers $repoServers -MapNames $ServerSecretMaps -Prefix 'mcpServers' -SecretPaths $secretPaths
+    }
     return [ordered]@{ text = Format-LayoutJson -Document $portable -Template $repoLayout; secretPaths = @($secretPaths | Sort-Object -Unique); listFlags = Get-SecretListFlagMap $secretPaths }
 }
 
