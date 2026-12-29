@@ -101,6 +101,9 @@ export function readManifest(client) {
 // Files a tool leaves in a working tree and git ignores (Python bytecode, logs, temp and backup files): never installed.
 const LEFTOVER_FILE = /(^|\/)__pycache__\/|\.(pyc|log|tmp)$|\.bak-[^/]*$/;
 
+// A skill's evals only test the skill in this repo: never installed.
+const SKILL_EVALS = /(^|\/)skills\/[^/]+\/evals\//;
+
 // What .gitignore keeps out by folder and secret names, for a copy without git (a plain download, git missing or
 // refusing the folder). With git's own answer it is not used, so a tracked file is never dropped by its name.
 const IGNORED_BY_NAME = new RegExp([
@@ -120,8 +123,8 @@ function ignoredByGit(rootDir, layer) {
   return listing.status === 0 ? new Set(listing.stdout.split('\0')) : null;
 }
 
-// Every file below a layer folder as forward-slash paths relative to it, sorted, leftovers and ignored files skipped. A
-// missing folder is an empty layer (git keeps no empty folders, so a layer without files yet has no folder).
+// Every file below a layer folder as forward-slash paths relative to it, sorted, leftovers, evals and ignored files skipped.
+// A missing folder is an empty layer (git keeps no empty folders, so a layer without files yet has no folder).
 function listFiles(rootDir, layer) {
   const directory = path.join(rootDir, layer);
   if (!fs.existsSync(directory)) return [];
@@ -131,7 +134,7 @@ function listFiles(rootDir, layer) {
   for (const entry of fs.readdirSync(directory, { recursive: true, withFileTypes: true })) {
     if (!entry.isFile()) continue;
     const relativePath = path.relative(directory, path.join(entry.parentPath, entry.name)).split(path.sep).join('/');
-    if (!LEFTOVER_FILE.test(relativePath) && !isIgnored(relativePath)) found.push(relativePath);
+    if (!LEFTOVER_FILE.test(relativePath) && !SKILL_EVALS.test(relativePath) && !isIgnored(relativePath)) found.push(relativePath);
   }
   return found.sort();
 }

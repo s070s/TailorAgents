@@ -216,7 +216,7 @@ describeEachClient(ALL_CLIENTS, target => {
       assert.ok(fields.description.length <= MAX_DESCRIPTION_CHARS, `${fields.description.length} characters`);
       assert.match(fields.description, new RegExp(`Not for .*\\(${other}\\)`));
       assert.ok(readText(skillFile(kind, 'SKILL.md')).split('\n').length <= MAX_SKILL_LINES);
-      assert.ok(readJson(skillFile(kind, 'evals', 'evals.json')).evals.length >= MINIMUM_EVALS);
+      assert.ok(readJson(path.join(path.join(import.meta.dirname, '..', '..', 'core', 'skills'), `persona-${kind}`, 'evals', 'evals.json')).evals.length >= MINIMUM_EVALS);
     });
 
     test(`persona-${kind}: calls the shared check script in this client's skills folder`, () => {

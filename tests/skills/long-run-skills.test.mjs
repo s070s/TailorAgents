@@ -576,7 +576,7 @@ describeEachClient(ALL_CLIENTS, target => {
   const usesPowerShell = target.id === 'codex' || target.id === 'copilot';
 
   test('the tier text of parallel-helpers names Claude models only in the claude render', () => {
-    const files = [['parallel-helpers', 'SKILL.md'], ['parallel-helpers', 'reference.md'], ['parallel-helpers', 'evals', 'evals.json']];
+    const files = [['parallel-helpers', 'SKILL.md'], ['parallel-helpers', 'reference.md']];
     for (const file of files) {
       const text = skillText(...file);
       if (isClaude) continue;
@@ -907,7 +907,7 @@ describeEachClient(ALL_CLIENTS, target => {
   test('the pipeline texts: the reviewer repeats no passed test, the integrator fixes review problems first, new files are committed', () => {
     const skill = skillText('worktree-item-pipeline', 'SKILL.md');
     assert.doesNotMatch(skill, /re-runs the tests itself/);
-    assert.doesNotMatch(skillText('worktree-item-pipeline', 'evals', 'evals.json'), /re-runs tests|git -C <wt> diff -- <files>`/);
+    assert.doesNotMatch(fs.readFileSync(path.join(path.join(import.meta.dirname, '..', '..', 'core', 'skills'), 'worktree-item-pipeline', 'evals', 'evals.json'), 'utf8'), /re-runs tests|git -C <wt> diff -- <files>`/);
     const protocol = skillText('worktree-item-pipeline', 'references', 'integrator-protocol.md');
     assert.match(protocol, /Inputs:[^\n]*review's problem list/);
     assert.ok(protocol.indexOf('\n0. ') > 0 && protocol.indexOf('\n0. ') < protocol.indexOf('git rebase main'), 'step 0 before the rebase');

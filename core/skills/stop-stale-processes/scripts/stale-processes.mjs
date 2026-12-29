@@ -55,8 +55,6 @@ const MAX_TREE_STEPS = 64;
 const AGENT_KIND_NAMES = new Set(['node.exe', 'python.exe', 'pythonw.exe', 'py.exe', 'uv.exe', 'dotnet.exe', 'msbuild.exe',
   'vbcscompiler.exe', 'pwsh.exe', 'powershell.exe']);
 const GODOT_NAME = /^godot.*\.exe$/;
-// a console host ends with the programs in its console
-const CONSOLE_HOST_NAME = 'conhost.exe';
 // with the Git tools, agent-kind programs and test browsers, all that may run below a line stopped unasked: shells,
 // console helpers, Git itself. Any other program there may be the user's own (an editor the job opened).
 const SHELL_AND_CONSOLE_NAMES = new Set(['bash.exe', 'sh.exe', 'cmd.exe', 'chcp.com', 'openconsole.exe']);
@@ -196,28 +194,13 @@ function orphanAskReason(processInfo, sweepVerdict, { viaGitBash, leftBehind, kn
   return isAgentKind(processInfo) ? 'parentless, no proof an agent session started it' : null;
 }
 
-// True when the candidate runs below a process of the tree: by its Windows parent (a child that started before its
-// parent holds a reused PID), or by its Git Bash parent or session leader (Windows lists a program started by a live Git
-// Bash with a parent that has exited). Never a console host, a key agent or terminal window (they outlive their launcher
-// on purpose), nor a Git Bash job started with nohup (without the table, no Git Bash program: nohup cannot be told).
-function runsBelow(candidate, treeIds, context) {
-  if (lowerName(candidate) === CONSOLE_HOST_NAME || scan.NEVER_STOPPED_NAMES.has(lowerName(candidate))) return false;
-  if (tableUnreadable(context) && scan.executablePath(candidate).includes(scan.MSYS_PATH_PATTERN)) return false;
-  const msysEntry = scan.msysEntryOf(candidate, context.msysTable);
-  if (msysEntry && msysEntry.ignoresHangup) return false;
-  const msysRelatives = msysEntry ? [msysEntry.parentPid, msysEntry.sessionPid].map(pid => context.msysTable.byPid.get(pid)) : [];
-  if (msysRelatives.some(relative => relative && relative.windowsPid !== candidate.i && treeIds.has(relative.windowsPid))) return true;
-  const parent = context.byId.get(candidate.pp);
-  return Boolean(parent) && treeIds.has(parent.i) && !(parent.t && candidate.t && candidate.t < parent.t);
-}
-
 // The processes below root, each after its parent.
 function processesBelow(root, context) {
   const treeIds = new Set([root.i]);
   const below = [];
   let grew = true;
   for (let step = 0; grew && step < MAX_TREE_STEPS; step++) {
-    const found = context.candidates.filter(candidate => !treeIds.has(candidate.i) && runsBelow(candidate, treeIds, context));
+    const found = context.candidates.filter(candidate => !treeIds.has(candidate.i) && scan.runsBelow(candidate, treeIds, context.byId, context.msysTable));
     for (const candidate of found) treeIds.add(candidate.i);
     below.push(...found);
     grew = found.length > 0;

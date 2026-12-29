@@ -70,7 +70,7 @@ describeEachClient(ALL_CLIENTS, target => {
         assert.match(body, new RegExp(`skill \`?${neighbour}\\b`));
         assert.ok(fs.existsSync(path.join(skillsDir, neighbour, 'SKILL.md')), `skill ${neighbour} is not installed`);
       }
-      const { skill_name: evalSkill, evals } = readJson(path.join(skillsDir, skill.name, 'evals', 'evals.json'));
+      const { skill_name: evalSkill, evals } = readJson(path.join(path.join(import.meta.dirname, '..', '..', 'core', 'skills'), skill.name, 'evals', 'evals.json'));
       assert.equal(evalSkill, skill.name);
       assert.ok(evals.length >= MINIMUM_EVALS);
       assert.ok(evals.some(item => item.assertions.some(line => line.includes(`skill ${skill.handOver}`))), 'no eval goes to the neighbour');

@@ -125,7 +125,6 @@
   "owner-report-3": "send with SendUserFile (`status: \"normal\"` when replying, `\"proactive\"` when they are away). **No file-sending tool in this session** → the message lists each file's absolute path (`C:\\…\\plans\\<n>-<name>\\<page>-before.png`) or puts the pictures on the artifact page, and",
   "owner-report-4": ": artifact pages are private but still leave the machine.",
   "owner-report-5": "an artifact page + local copy",
-  "helper-message-tool": "SendMessage",
   "helper-follow-up": "SendMessages the helper",
   "parallel-helpers-1": "Agent tool, `run_in_background` default",
   "parallel-helpers-2": "Do not pass the Agent tool's `isolation: \"worktree\"`: it creates",

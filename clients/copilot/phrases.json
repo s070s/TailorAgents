@@ -85,7 +85,6 @@
   "owner-report-3": "send them with a file-sending tool if this session has one. **None** → the message lists each file's absolute path (`C:\\…\\plans\\<n>-<name>\\<page>-before.png`) in the plan folder, and",
   "owner-report-4": ": a pack in the plan folder is read by whoever opens that folder.",
   "owner-report-5": "a Markdown pack in the plan folder",
-  "helper-message-tool": "via a new subagent in the same worktree",
   "helper-follow-up": "asks the helper (a fresh helper in the same worktree)",
   "parallel-helpers-1": "subagent calls in one message run in parallel, up to `subagents.maxConcurrency`",
   "parallel-helpers-2": "Copilot's subagents have no worktree isolation of their own (an isolation option elsewhere would create",

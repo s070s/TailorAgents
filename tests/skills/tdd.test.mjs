@@ -15,7 +15,7 @@ describeEachClient(ALL_CLIENTS, target => {
   const readText = relativePath => fs.readFileSync(path.join(target.treeDir, relativePath), 'utf8').replace(/\r\n/g, '\n');
   const lineStartingWith = (text, start) => text.split('\n').find(line => line.startsWith(start)) ?? '';
 
-  test('the tdd skill is installed with its name, the proof format and its evals', () => {
+  test('the tdd skill is installed with its name, the proof format, and has evals in the repo', () => {
     const skillFile = path.join(skillDir, 'SKILL.md');
     assert.ok(fs.existsSync(skillFile), 'skills/tdd/SKILL.md is missing');
     assert.equal(readFrontmatter(skillFile).name, 'tdd');
@@ -23,7 +23,7 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.match(body, /RED <test name>: /);
     assert.match(body, /GREEN <test name>: pass/);
     assert.match(body, /skill maintainable-code/);
-    assert.ok(readJson(path.join(skillDir, 'evals', 'evals.json')).evals.length >= MINIMUM_EVALS);
+    assert.ok(readJson(path.join(path.join(import.meta.dirname, '..', '..', 'core', 'skills'), 'tdd', 'evals', 'evals.json')).evals.length >= MINIMUM_EVALS);
   });
 
   test('the workflow skill, the tests rule and the Done step of project-tasks name skill tdd', () => {

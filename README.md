@@ -207,7 +207,7 @@ Skills (`core/skills/<name>/SKILL.md`):
 | Command-line tools | `ast-grep`, `jq-yq`, `repomix`, `tasks-runtimes` |
 | Writing and research | `owner-report`, `persona-roles`, `persona-users`, `prompt-builder`, `skill-authoring`, `source-verified-research`, `tailor-cv`, `teach-me`, `licensed-asset-sourcing` |
 
-Some skills also have `scripts/`, `references/`, `evals/` (test prompts with the expected result) or `adapters/` (facts for one named project).
+Some skills also have `scripts/`, `references/`, `evals/` (test prompts with the expected result, kept in this repo and not installed) or `adapters/` (facts for one named project).
 
 ### `clients/<client>/`: what differs
 

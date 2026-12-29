@@ -59,7 +59,6 @@
   "owner-report-3": "send them with a file-sending tool if this session has one. **None** → the message lists each file's absolute path (`C:\\…\\plans\\<n>-<name>\\<page>-before.png`) in the plan folder, and",
   "owner-report-4": ": a pack in the plan folder is read by whoever opens that folder.",
   "owner-report-5": "a Markdown pack in the plan folder",
-  "helper-message-tool": "`followup_task` (older models: `send_input`) to that helper",
   "helper-follow-up": "asks the helper (`followup_task`, on older models `send_input`, else a fresh helper in the same worktree)",
   "parallel-helpers-1": "`spawn_agent` calls in one message run in parallel, up to `agents.max_concurrent_threads_per_session`",
   "parallel-helpers-2": "Codex's subagents have no worktree isolation of their own (an isolation option elsewhere would create",

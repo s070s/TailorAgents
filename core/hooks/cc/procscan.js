@@ -824,6 +824,7 @@ module.exports = {
   readMsysTable,
   readSystemState,
   redactCommandLine,
+  runsBelow,
   stopIfUnchanged,
   tempScope,
   verdict,
