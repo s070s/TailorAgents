@@ -9,7 +9,8 @@
 // and everything outside the markers is the PC's own and stays byte for byte. Zero dependencies: a TOML 1.1 parser
 // (validation, data and statement positions) is part of this file. Usage (JSON result on stdout and exit 0; wrong
 // arguments exit 2; a file that cannot be read, or one export cannot use, exits 1 with one line: { error } on stdout
-// from export, plain text on stderr from the others; a missing config.toml or template counts as empty):
+// from export, plain text on stderr from the others; a missing config.toml counts as empty, a missing template is an error, and a live file that is not UTF-8 is
+// refused):
 //   node tools/toml-merge.mjs merge <live config.toml> <block template> [--omit <table key>]...
 //       -> { state: created|merged|unchanged|refused, text, notes[], kept[] }; the file is not written
 //   node tools/toml-merge.mjs export <live config.toml> <repo template> <spec.json>
@@ -199,13 +200,14 @@ class Parser {
         continue;
       }
       if (this.peek() === '[') {
+        const headerStart = this.pos;
         const isArray = this.peek(1) === '[';
         this.pos += isArray ? 2 : 1;
         this.skipSpaces();
         const key = this.parseKey();
         this.expect(isArray ? ']]' : ']');
         this.endLine();
-        current = isArray ? this.defineTableArrayItem(key) : this.defineTable(key);
+        current = isArray ? this.defineTableArrayItem(key, headerStart) : this.defineTable(key, headerStart);
         currentKey = key;
         this.statements.push({ kind: isArray ? 'tableArray' : 'table', key, start, end: this.pos });
         continue;
@@ -257,8 +259,8 @@ class Parser {
     return existing;
   }
 
-  defineTable(keys) {
-    const at = this.pos;
+  // at: where the header starts, so an error names its line and not the one after it
+  defineTable(keys, at) {
     let table = this.root;
     for (const key of keys.slice(0, -1)) table = this.descendForHeader(table, key, at);
     const last = keys[keys.length - 1];
@@ -275,8 +277,7 @@ class Parser {
     return this.fail(`table [${keys.join('.')}] is defined more than once`, at);
   }
 
-  defineTableArrayItem(keys) {
-    const at = this.pos;
+  defineTableArrayItem(keys, at) {
     let table = this.root;
     for (const key of keys.slice(0, -1)) table = this.descendForHeader(table, key, at);
     const last = keys[keys.length - 1];
@@ -500,6 +501,10 @@ export function parseDottedKey(text) {
 class Refusal extends Error {}
 // A file the command line names that cannot be read (locked, no access, a folder).
 class ReadError extends Error {}
+class EncodingError extends ReadError {}
+
+// what merge and remove answer for a config.toml they must not write back
+const notUtf8 = () => ({ state: 'refused', text: '', notes: ['config.toml was left alone: it is not UTF-8'], kept: [] });
 
 const keyId = key => JSON.stringify(key);
 const startsWithKey = (key, prefix) => prefix.length <= key.length && prefix.every((segment, index) => key[index] === segment);
@@ -1126,6 +1131,8 @@ export function mergeManagedBlock(rawLive, blockTemplate, { omit = [] } = {}) {
   const layout = detectLayout(rawLive || '');
   const template = blockTemplate.replace(/\r\n/g, '\n');
   try {
+    // tested before --omit, so a PC that omits every server still merges; an empty template would take the block out
+    if (templateSections(template, []).length === 0) throw new Refusal('the block template has no table');
     if (layout.text.trim() === '') {
       const sectionsToWrite = templateSections(template, omit);
       const text = sectionsToWrite.length > 0 ? blockText(sectionsToWrite) : '';
@@ -1502,6 +1509,20 @@ function differingKeys(repo, exported, path = []) {
   });
 }
 
+// `codex mcp add` and `remove` write every server again, a template's inline table (env = { ... }) as a table of its own
+// ([mcp_servers.x.env]) that the "owned" line does not name: such a table goes back into its section as the inline table.
+function withSubTables(live, template, liveData) {
+  const lastStatement = live.statements.at(-1);
+  const liveTable = valueAt(liveData, live.key);
+  const rewritten = pairsOf(template).filter(pair => isTable(valueAt(tableOf(template), pair.key))
+    && !hasKey(tableOf(live), pair.key[0]) && isTable(valueAt(liveTable, pair.key)));
+  if (rewritten.length === 0) return live;
+  const insertAt = lastStatement.end - live.statements[0].start;
+  const lines = rewritten.map(pair => pairLine(pair.key, valueAt(liveTable, pair.key))).join('');
+  const text = `${ensureNewline(live.text.slice(0, insertAt))}${lines}${live.text.slice(insertAt)}`;
+  return { ...live, text, statements: parseToml(text).statements };
+}
+
 // spec: { paths: [[pc path, token]], secrets: { namePattern, valuePatterns[], longWordPattern? } }; a pattern is a
 // regular expression text or { source, flags }.
 export function exportManagedBlock(rawLive, rawTemplate, spec) {
@@ -1519,7 +1540,7 @@ export function exportManagedBlock(rawLive, rawTemplate, spec) {
   const pieces = templateTables.map(section => {
     const liveSection = liveById.get(keyId(section.key));
     liveById.delete(keyId(section.key));
-    return liveSection ? portableSection(liveSection, spec, secretPaths, section) : section.text;
+    return liveSection ? portableSection(withSubTables(liveSection, section, parsed.data), spec, secretPaths, section) : section.text;
   });
   for (const section of liveById.values()) pieces.push(portableSection(section, spec, secretPaths));
   const body = pieces.map(ensureNewline).join('');
@@ -1537,12 +1558,25 @@ export function exportManagedBlock(rawLive, rawTemplate, spec) {
 
 // The text of a file, '' when there is none.
 function readText(filePath) {
+  let bytes;
   try {
-    return fs.readFileSync(filePath, 'utf8');
+    bytes = fs.readFileSync(filePath);
   } catch (error) {
     if (error.code === 'ENOENT') return '';
     throw new ReadError(`${filePath} cannot be read: ${error.code ?? error.message}`);
   }
+  try {
+    // strict: a file saved in an ANSI code page would come back with its non-ASCII letters replaced
+    return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
+  } catch {
+    throw new EncodingError(`${filePath} cannot be read: it is not UTF-8`);
+  }
+}
+
+// a template is written by the installer: a missing one is no empty one
+function readTemplate(filePath) {
+  if (!fs.existsSync(filePath)) throw new ReadError(`${filePath} cannot be read: ENOENT`);
+  return readText(filePath);
 }
 
 function readSpec(filePath) {
@@ -1578,12 +1612,12 @@ function runCommand(args) {
         return usage(`--omit "${rest[index + 1]}" is not a table key (${error.message})`);
       }
     }
-    return print(mergeManagedBlock(readText(rest[0]), readText(rest[1]), { omit }));
+    return printForLive(rest[0], live => mergeManagedBlock(live, readTemplate(rest[1]), { omit }));
   }
   if (command === 'remove') return removeCommand(rest);
   if (command === 'export' && rest.length === 3) {
     try {
-      return print(exportManagedBlock(readText(rest[0]), readText(rest[1]), readSpec(rest[2])));
+      return print(exportManagedBlock(readText(rest[0]), readTemplate(rest[1]), readSpec(rest[2])));
     } catch (error) {
       if (!(error instanceof TomlError) && !(error instanceof Refusal) && !(error instanceof ReadError)) throw error;
       // one line naming the problem instead of a stack trace
@@ -1596,11 +1630,24 @@ function runCommand(args) {
       parseToml(detectLayout(readText(rest[0])).text);
       return print({ valid: true });
     } catch (error) {
+      if (error instanceof EncodingError) return print({ valid: false, error: 'it is not UTF-8' });
       if (!(error instanceof TomlError)) throw error;
       return print({ valid: false, error: error.message });
     }
   }
   return usage();
+}
+
+// Prints what `answer` makes of the live file's text; a live file that is not UTF-8 is refused.
+function printForLive(livePath, answer) {
+  let live;
+  try {
+    live = readText(livePath);
+  } catch (error) {
+    if (!(error instanceof EncodingError)) throw error;
+    return print(notUtf8());
+  }
+  return print(answer(live));
 }
 
 // remove <live> [<block>], then the flags: --remove-changed and --keep <root> (any number, any order).
@@ -1616,7 +1663,7 @@ function removeCommand(args) {
     else if (flags[index] === '--keep' && flags[index + 1] !== undefined && !flags[index + 1].startsWith('--')) keepRoots.push(flags[++index]);
     else return usage();
   }
-  return print(removeManagedBlock(readText(files[0]), { blockTemplate: files[1] ? readText(files[1]) : '', removeChanged, keepRoots }));
+  return printForLive(files[0], live => removeManagedBlock(live, { blockTemplate: files[1] ? readTemplate(files[1]) : '', removeChanged, keepRoots }));
 }
 
 function usage(problem) {

@@ -851,6 +851,49 @@ test('the command line answers a bad --omit key with exit 2 and an unreadable fi
   }
 });
 
+test('a table defined twice is named at the line of its second header', () => {
+  for (const text of ['[a]\nx = 1\n[a]\ny = 2\n', 'a = []\n\n[[a]]\n']) {
+    assert.throws(() => parseToml(text), error => error instanceof TomlError && /^line 3, column 1:/.test(error.message), text);
+  }
+});
+
+test('the command line refuses a config.toml that is not UTF-8 and a template that is not there or has no table', () => {
+  const dir = fs.mkdtempSync(path.join(SCRATCH_BASE, 'toml-merge-'));
+  const run = (...args) => spawnSync(process.execPath, [TOOL, ...args], { encoding: 'utf8' });
+  try {
+    const live = path.join(dir, 'config.toml');
+    const block = path.join(dir, 'block.toml');
+    const spec = path.join(dir, 'spec.json');
+    const missing = path.join(dir, 'none.toml');
+    fs.writeFileSync(live, Buffer.from('name = "Jos\u00e9"\n', 'latin1'));
+    fs.writeFileSync(block, BLOCK);
+    fs.writeFileSync(spec, JSON.stringify(NO_SECRETS));
+    for (const args of [['merge', live, block], ['remove', live, block]]) {
+      const { state, text } = JSON.parse(run(...args).stdout);
+      assert.deepEqual([state, text], ['refused', ''], args[0]);
+    }
+    assert.deepEqual(JSON.parse(run('check', live).stdout), { valid: false, error: 'it is not UTF-8' });
+    assert.match(JSON.parse(run('export', live, block, spec).stdout).error, /it is not UTF-8$/);
+    fs.writeFileSync(live, mergeManagedBlock('', BLOCK).text);
+    for (const args of [['merge', live, missing], ['remove', live, missing], ['export', live, missing, spec]]) {
+      const result = run(...args);
+      assert.equal(result.status, 1, args[0]);
+      assert.ok(`${result.stdout}${result.stderr}`.includes('none.toml'), args[0]);
+    }
+    assert.equal(mergeManagedBlock(mergeManagedBlock('', BLOCK).text, '# nothing\n').state, 'refused');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('export reads an inline table that Codex rewrote as a table of its own (codex mcp add)', () => {
+  const template = '[mcp_servers.rea]\ncommand = "npx"\nenv = { NO_UPDATE_NOTIFIER = "1" }\nenabled = false\n';
+  const rewritten = mergeManagedBlock('', template).text.replace('env = { NO_UPDATE_NOTIFIER = "1" }\n', '')
+    .replace('enabled = false\n', 'enabled = false\n\n[mcp_servers.rea.env]\nNO_UPDATE_NOTIFIER = "1"\n');
+  const exported = exportManagedBlock(rewritten, template, NO_SECRETS);
+  assert.deepEqual(plain(parseToml(exported.text).data), plain(parseToml(template).data));
+});
+
 test('the command line prints merge and check results as JSON', () => {
   const dir = fs.mkdtempSync(path.join(SCRATCH_BASE, 'toml-merge-'));
   try {

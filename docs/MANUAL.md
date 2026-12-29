@@ -153,7 +153,7 @@ Other options:
 | `-Tools <names>\|all` | With the `toolkit` part: which tools and plugins |
 | `-KeepApps` | Keep every client program, toolkit tool and Claude Code plugin: only the `setup`, `backups` and `temp` parts are removed (`-Parts all -KeepApps` means those three). Not together with `-Tools` or `-Keep` |
 | `-Keep <names>` | Keep these programs and toolkit items while the rest of the chosen parts go. Programs are named `<client>-desktop` and `<client>-cli` (`claude-desktop`, `codex-cli`); toolkit items by their name as the list shows it. With the `toolkit` part and no `-Tools`, every toolkit item except these goes. A name that is not on this PC stops the run |
-| `-KeepMcpServers` | When a set-up goes, the repo's MCP server entries stay in the OpenCode, Copilot and Codex configs and become yours (Codex: the `[mcp_servers.*]` tables move out of the managed block) |
+| `-KeepMcpServers` | When a set-up goes, the repo's MCP server entries stay in the OpenCode, Copilot and Codex configs and become yours (Codex: the `[mcp_servers.*]` tables move out of the managed block). A later install takes the kept servers over again on OpenCode and Copilot (the next uninstall removes them unless the switch is passed again); on Codex they stay as they are, not updated and not removed: to give one back to the repo, delete its `[mcp_servers.<name>]` tables from `config.toml` and install again |
 | `-DryRun` | List what would go; remove nothing. With `-KeepApps`, `-Keep`, `-KeepMcpServers` or the console list it also prints a `keeps: ...` line per thing that stays |
 
 Safety built in:
