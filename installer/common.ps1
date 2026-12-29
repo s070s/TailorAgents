@@ -30,6 +30,8 @@ $IsFirstInstall = $false
 $UnappliedRepoFiles = [System.Collections.Generic.List[string]]::new()
 # What the last tree copy installed, for Move-RetiredTreeFile.
 $TreeCopy = $null
+# install.ps1's record of the PC's last choice; $null until it has read it.
+$previousSelection = $null
 # A replaced value under such a name is not written into the record.
 $SecretNamePattern = '(?i)token|secret|key|password|credential|auth'
 $RenderedMarkerName = '.rendered'
@@ -1251,7 +1253,7 @@ function Save-CopiedRecord([string]$TargetDir, [System.Collections.IDictionary]$
 
 # Rewritten only when the content changed.
 function Save-RecordFile([string]$Path, [System.Collections.IDictionary]$Manifest) {
-    $manifestText = (($Manifest | ConvertTo-Json -Depth 5) -replace "`r`n", "`n") + "`n"
+    $manifestText = (($Manifest | ConvertTo-Json -Depth 50) -replace "`r`n", "`n") + "`n"
     if ((Test-Path -LiteralPath $Path) -and ((Get-Content -LiteralPath $Path -Raw) -ceq $manifestText)) { return }
     Write-Utf8LfFile $Path $manifestText
 }
@@ -1392,6 +1394,76 @@ function Save-RepoRecord([string]$Label, $Incoming, [string[]]$UnionPaths = @(),
     }
     $text = (($record | ConvertTo-Json -Depth 50) -replace "`r`n", "`n") + "`n"
     if ((Read-TextFile $path) -replace "`r`n", "`n" -cne $text) { Write-Utf8LfFile $path $text }
+}
+
+# True when two parsed config values are the same, whatever the order of their keys.
+function Test-SameConfigValue($First, $Second) {
+    if ($First -is [System.Collections.IDictionary] -and $Second -is [System.Collections.IDictionary]) {
+        if ($First.Count -ne $Second.Count) { return $false }
+        foreach ($key in @($First.Keys)) {
+            if (-not $Second.Contains($key) -or -not (Test-SameConfigValue $First[$key] $Second[$key])) { return $false }
+        }
+        return $true
+    }
+    return (ConvertTo-Json -InputObject $First -Depth 50 -Compress) -ceq (ConvertTo-Json -InputObject $Second -Depth 50 -Compress)
+}
+
+# What an earlier install wrote into $Label and the repo no longer holds leaves the live config ($Live, changed in
+# place), so a removed setting does not stay here and go back into the repo with this PC's next sync. Only a value that
+# is still what was written goes, never one the PC had before the first install, and without a record nothing does.
+# Rules (dotted paths): mapPaths = objects whose entries go one by one even when the repo dropped the whole object;
+# listPaths = lists whose items go one by one; warnPaths = lists whose dropped items are only named; keptPaths = values
+# the repo leaves out on purpose (secrets).
+function Remove-DroppedRepoValue($Live, [string]$Label, $Incoming, [System.Collections.IDictionary]$Rules) {
+    $recordPath = Join-Path $ConfigDir $RepoRecordName
+    $record = Read-OwnJsonFile $recordPath
+    if ($record -isnot [System.Collections.IDictionary] -or $record[$Label] -isnot [System.Collections.IDictionary]) { return }
+    $own = $null
+    if ($record['before'] -is [System.Collections.IDictionary] -and $record['before'][$Label] -is [System.Collections.IDictionary]) { $own = $record['before'][$Label]['kept'] }
+    Remove-DroppedEntry $Live $record[$Label] $Incoming $own '' ($Rules + @{ label = $Label })
+    # a dropped value leaves the record too: set again on this PC, it is the PC's own
+    if (-not $DryRun) { Save-RecordFile $recordPath $record }
+}
+
+function Remove-DroppedEntry($Live, $Written, $Incoming, $Own, [string]$Path, [System.Collections.IDictionary]$Rules) {
+    if ($Live -isnot [System.Collections.IDictionary]) { return }
+    foreach ($key in @($Written.Keys | Where-Object { $Live.Contains($_) })) {
+        $childPath = if ($Path) { "$Path.$key" } else { "$key" }
+        if (@($Rules['keptPaths'] | Where-Object { $_ -and ($_ -eq $childPath -or $_.StartsWith("$childPath.")) }).Count -gt 0) { continue }
+        $inRepo = $Incoming -is [System.Collections.IDictionary] -and $Incoming.Contains($key)
+        $isOwn = $Own -is [System.Collections.IDictionary] -and $Own.Contains($key)
+        if ($childPath -in $Rules['listPaths']) {
+            Remove-DroppedItem $Live $Written $key @(if ($inRepo) { $Incoming[$key] }) @(if ($isOwn) { $Own[$key] }) $childPath $Rules
+            continue
+        }
+        $isObject = $Live[$key] -is [System.Collections.IDictionary] -and $Written[$key] -is [System.Collections.IDictionary]
+        if ($isObject -and ($inRepo -or $childPath -in $Rules['mapPaths'])) {
+            Remove-DroppedEntry $Live[$key] $Written[$key] $(if ($inRepo) { $Incoming[$key] }) $(if ($isOwn) { $Own[$key] }) $childPath $Rules
+            if (-not $inRepo -and $Live[$key].Count -eq 0) { $Live.Remove($key) }
+            continue
+        }
+        if ($inRepo -or $isOwn -or -not (Test-SameConfigValue $Live[$key] $Written[$key])) { continue }
+        $Live.Remove($key)
+        $Written.Remove($key)
+        Write-Output "removed (the repo dropped it): $($Rules['label']) $childPath"
+    }
+}
+
+# Remove-DroppedEntry for a list: the written items that neither the repo holds nor the PC had before.
+function Remove-DroppedItem($Live, $Written, [string]$Key, $RepoItems, $OwnItems, [string]$Path, [System.Collections.IDictionary]$Rules) {
+    if ($Live[$Key] -isnot [System.Collections.IList]) { return }
+    $staying = @(@($RepoItems) + @($OwnItems) | ForEach-Object { ConvertTo-Json -InputObject $_ -Depth 50 -Compress })
+    $liveItems = @($Live[$Key] | ForEach-Object { ConvertTo-Json -InputObject $_ -Depth 50 -Compress })
+    $dropped = @(@($Written[$Key]) | ForEach-Object { ConvertTo-Json -InputObject $_ -Depth 50 -Compress } | Where-Object { $_ -cnotin $staying -and $_ -cin $liveItems })
+    if ($dropped.Count -eq 0) { return }
+    # a deny or ask rule protects: taking it away is the person's choice (decision D-06)
+    if ($Path -in $Rules['warnPaths']) {
+        foreach ($item in $dropped) { Write-Output "note: $($Rules['label']) $Path still has $item, which the repo no longer holds: remove it by hand if it is not wanted" }
+        return
+    }
+    $Live[$Key] = [object[]]@($Live[$Key] | Where-Object { (ConvertTo-Json -InputObject $_ -Depth 50 -Compress) -cnotin $dropped })
+    $Written[$Key] = [object[]]@($Written[$Key] | Where-Object { (ConvertTo-Json -InputObject $_ -Depth 50 -Compress) -cnotin $dropped })
+    foreach ($item in $dropped) { Write-Output "removed (the repo dropped it): $($Rules['label']) $Path $item" }
 }
 
 # --- JSON merge helpers

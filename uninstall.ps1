@@ -967,6 +967,11 @@ try {
         if ($plugins.Count -gt 0 -and (Test-PluginRemovalAllowed $plans)) {
             foreach ($tool in $plugins) { Invoke-ToolkitRemoval $tool $removedTools }
         }
+        # while claude is still there; with -Parts setup alone the marketplaces stay, as the plugins do
+        if ($toolkitWanted -and 'claude' -in $removedSetups) {
+            Select-Client 'claude'
+            Invoke-ClientStep 'claude' 'Clear-RepoMarketplace'
+        }
         foreach ($plan in $chosenPlans) {
             foreach ($app in @($plan.apps | Where-Object { $_['kind'] -in $plan.chosen })) {
                 $running = @(Get-RunningApp @($app))

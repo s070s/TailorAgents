@@ -613,7 +613,8 @@ function Test-CommandStart([string]$Command) {
 # The forms a file path takes inside config text: forward and back slashes, and JSON-escaped back slashes.
 function Get-PathForm([string]$Path) {
     $forward = $Path.Replace('\', '/')
-    return @($forward, $Path.Replace('/', '\'), $Path.Replace('/', '\').Replace('\', '\\'))
+    # the last: as a hook command holds it, escaped for bash
+    return @($forward, $Path.Replace('/', '\'), $Path.Replace('/', '\').Replace('\', '\\'), (ConvertTo-BashDoubleQuoted $forward))
 }
 
 # The set-up's hook and script files, when a kept file of it is a script: it loads them, and would fail without them.

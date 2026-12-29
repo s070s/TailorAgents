@@ -105,8 +105,15 @@ $WholePathEnd = '(?=$|[\\/\s"''`;,|()<>\[\]{}*?:])'
 # Resolve-ParameterPath expands an 8.3 short name (C:\Users\RUNNER~1), while the config may hold the form the caller gave: both count.
 $ConfigDirForms = @(@($ConfigDir, $ConfigDirAsGiven) | Where-Object { [IO.Path]::IsPathRooted($_) } | Select-Object -Unique)
 
+# Each form also as a hook command holds it, escaped for bash (ConvertTo-BashDoubleQuoted on install).
 function Get-PathPattern([string[]]$Forms, [string]$Separator) {
-    $alternatives = @($Forms | ForEach-Object { [regex]::Escape($_.Replace('\', '/').Replace('/', $Separator)) })
+    $written = @($Forms | ForEach-Object {
+            $path = $_.Replace('\', '/').Replace('/', $Separator)
+            $path
+            # doubled backslashes are what bash reads as single ones already: only the rest is escaped there
+            if ($Separator -eq '\\') { $path -replace '(["$`])', '\$1' } else { ConvertTo-BashDoubleQuoted $path }
+        } | Select-Object -Unique)
+    $alternatives = @($written | ForEach-Object { [regex]::Escape($_) })
     return '(?i)(?:' + ($alternatives -join '|') + ')' + $WholePathEnd
 }
 $ForwardConfigDirPattern = Get-PathPattern $ConfigDirForms '/'

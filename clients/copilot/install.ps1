@@ -220,6 +220,13 @@ function Merge-CopilotMcpConfig($Existing, $Incoming) {
     return [ordered]@{ document = $merged; newlyDisabled = $newlyDisabled }
 }
 
+# The dotted paths copilot.meta.json lists under a key: values sync.ps1 left out of the repo.
+function Get-SecretKeyPath([string]$MetaKey) {
+    $meta = Read-JsonFile (Join-Path $ClientTree 'copilot.meta.json')
+    if (-not $meta) { return @() }
+    return @($meta[$MetaKey])
+}
+
 function Install-CopilotMcpConfig {
     Write-Output '--- mcp-config.json'
     $incoming = Read-TreeJson 'mcp-config.json'
@@ -227,6 +234,7 @@ function Install-CopilotMcpConfig {
     $targetPath = Join-Path $ConfigDir 'mcp-config.json'
     $live = Read-LiveJson $targetPath 'mcp-config.json'
     if (-not $live) { return }
+    Remove-DroppedRepoValue $live.document 'mcp-config.json' $incoming @{ mapPaths = @('mcpServers'); listPaths = @(); warnPaths = @(); keptPaths = Get-SecretKeyPath 'secretConfigKeys' }
     $result = Merge-CopilotMcpConfig $live.document $incoming
     foreach ($name in $result.newlyDisabled) { $NewlyDisabledServers.Add($name) }
     Save-MergedJson -Path $targetPath -Live $live -Merged $result.document -Label 'mcp-config.json'
@@ -273,6 +281,7 @@ function Install-CopilotSetting {
     $targetPath = Join-Path $ConfigDir 'settings.json'
     $live = Read-LiveJson $targetPath 'settings.json'
     if (-not $live) { return }
+    Remove-DroppedRepoValue $live.document 'settings.json' $incoming @{ mapPaths = @('subagents', 'subagents.agents'); listPaths = $UnionSettingKeys; warnPaths = @(); keptPaths = Get-SecretKeyPath 'secretSettingKeys' }
     $merged = Merge-CopilotSetting -Existing $live.document -Incoming $incoming -NewlyDisabledServers @($NewlyDisabledServers)
     Save-MergedJson -Path $targetPath -Live $live -Merged $merged -Label 'settings.json'
     Save-RepoRecord 'settings.json' $incoming $UnionSettingKeys -LiveJson $live.json -EntryPaths 'subagents.agents'

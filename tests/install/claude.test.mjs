@@ -503,3 +503,96 @@ test('install claude installs a chosen plugin that plugins.json also or only lis
   for (const id of ['both@market', 'only@market']) assert.ok(lines.includes(`dry-run: claude plugin install ${id} --scope user --json`), lines.join('\n'));
   assert.ok(lines.includes(`dry-run: claude plugin marketplace add ${home.replace(/\\/g, '/')}/dev/market.git`), lines.join('\n'));
 });
+
+// OAP-AUD4-WINFIX-10: the owner's own plugin, dropped settings, marketplaces and hooks below a path with a dollar sign.
+const treeInstall = (layout, name, files, extraArgs = []) => {
+  const treeDir = writeTree(path.join(scratchRoot, name), files);
+  const result = runInstall(layout, ['-Clients', 'claude', '-TreeDir', treeDir, ...extraArgs]);
+  assert.equal(result.status, 0, result.output);
+  return result;
+};
+
+test('install claude leaves a plugin that only plugins.json names on, until a choice that named it leaves it out', { skip: noPwsh }, () => {
+  const layout = newHome(scratchRoot, 'own-plugin');
+  const files = { 'plugins.json': JSON.stringify({ marketplaces: [], plugins: [{ id: 'foo@custom', scope: 'user', enabled: true }] }), 'settings.json': '{}' };
+  const settingsPath = path.join(layout.claude, 'settings.json');
+  writeJson(settingsPath, { enabledPlugins: { 'foo@custom': true } });
+  treeInstall(layout, 'own-plugin-tree', files);
+  assert.equal(readJson(settingsPath).enabledPlugins['foo@custom'], true);
+
+  treeInstall(layout, 'own-plugin-tree', files, ['-Optional', 'foo']);
+  const left = treeInstall(layout, 'own-plugin-tree', files, ['-Set', 'Essentials']);
+  assert.ok(!('foo@custom' in (readJson(settingsPath).enabledPlugins ?? {})), left.output);
+  assert.match(left.output, /^switched off: foo@custom /m);
+});
+
+test('install claude takes what the repo dropped out of settings.json while it is still what it wrote', { skip: noPwsh }, () => {
+  const layout = newHome(scratchRoot, 'dropped-setting');
+  const settingsPath = path.join(layout.claude, 'settings.json');
+  writeJson(settingsPath, { env: { BEFORE: 'mine' } });
+  const first = { permissions: { allow: ['Bash(a *)', 'Bash(b *)'], deny: ['Bash(c *)'] }, env: { BEFORE: 'mine', GONE: '1', CHANGED: '1' }, outputStyle: 'terse' };
+  treeInstall(layout, 'dropped-first', { 'settings.json': JSON.stringify(first) });
+  const live = readJson(settingsPath);
+  writeJson(settingsPath, { ...live, env: { ...live.env, CHANGED: 'by this PC' } });
+  const second = { 'settings.json': JSON.stringify({ permissions: { allow: ['Bash(a *)'] } }) };
+  const result = treeInstall(layout, 'dropped-second', second);
+  const merged = readJson(settingsPath);
+  assert.deepEqual(merged.permissions.allow, ['Bash(a *)']);
+  assert.deepEqual(merged.permissions.deny, ['Bash(c *)']);
+  assert.match(result.output, /note: settings\.json permissions\.deny still has "Bash\(c \*\)"/);
+  assert.ok(!('GONE' in merged.env) && !('outputStyle' in merged), JSON.stringify(merged));
+  assert.equal(merged.env.BEFORE, 'mine', 'the PC had it before the first install');
+  assert.equal(merged.env.CHANGED, 'by this PC');
+
+  writeJson(settingsPath, { ...merged, permissions: { ...merged.permissions, allow: ['Bash(a *)', 'Bash(b *)'] } });
+  treeInstall(layout, 'dropped-second', second);
+  assert.deepEqual(readJson(settingsPath).permissions.allow, ['Bash(a *)', 'Bash(b *)'], 'added again by this PC: it is the PC\'s own');
+});
+
+test('uninstall with the toolkit part leaves of settings.json only the PC\'s own, the marketplaces included', { skip: noPwsh }, () => {
+  const layout = newHome(scratchRoot, 'marketplaces-go');
+  const settingsPath = path.join(layout.claude, 'settings.json');
+  writeJson(settingsPath, { theme: 'dark' });
+  const install = runInstall(layout, ['-Clients', 'claude', '-Set', 'Essentials']);
+  assert.equal(install.status, 0, install.output);
+  assert.ok(readJson(settingsPath).extraKnownMarketplaces, 'the install wrote marketplaces');
+  // the plugins are gone, as claude plugin uninstall leaves it
+  const { enabledPlugins, ...withoutPlugins } = readJson(settingsPath);
+  writeJson(settingsPath, withoutPlugins);
+  const result = runPwsh(['-File', path.join(REPO_DIR, 'uninstall.ps1'), '-Clients', 'claude', '-Parts', 'setup,toolkit', '-Tools', 'hyperfine'],
+    scratchEnv(layout, { AGENTS_UNINSTALL_TRASH_DIR: path.join(scratchRoot, 'marketplaces-trash'), AGENTS_TEST_INSTALLED_PACKAGES: 'None.Such' }));
+  assert.equal(result.status, 0, result.output);
+  assert.deepEqual(readJson(settingsPath), { theme: 'dark' });
+});
+
+test('install and uninstall claude know their own hooks below a config dir with a dollar sign', { skip: noPwsh }, () => {
+  const layout = newHome(scratchRoot, 'own-dollar$home');
+  const settingsPath = path.join(layout.claude, 'settings.json');
+  const install = () => runInstall(layout, ['-Clients', 'claude', '-Set', 'Essentials']);
+  assert.equal(install().status, 0);
+  const preBashHandlers = () => readJson(settingsPath).hooks.PreToolUse.flatMap(entry => entry.hooks).filter(handler => handler.command.includes('pre-bash.js'));
+  const settings = readJson(settingsPath);
+  settings.hooks.PreToolUse.flatMap(entry => entry.hooks).find(handler => handler.command.includes('pre-bash.js')).timeout = 999;
+  writeJson(settingsPath, settings);
+  assert.equal(install().status, 0);
+  assert.equal(preBashHandlers().length, 1, JSON.stringify(preBashHandlers()));
+  const removed = runPwsh(['-File', path.join(REPO_DIR, 'uninstall.ps1'), '-Clients', 'claude', '-Parts', 'setup'],
+    scratchEnv(layout, { AGENTS_UNINSTALL_TRASH_DIR: path.join(scratchRoot, 'dollar-trash') }));
+  assert.equal(removed.status, 0, removed.output);
+  assert.ok(!('hooks' in (fs.existsSync(settingsPath) ? readJson(settingsPath) : {})), removed.output);
+});
+
+test('sync writes the token for a config dir that a hook command holds escaped for bash', { skip: noPwsh }, () => {
+  const layout = newHome(scratchRoot, 'sync-escaped');
+  const script = [
+    '$ErrorActionPreference = "Stop"', 'Set-StrictMode -Version 3.0',
+    `. '${path.join(REPO_DIR, 'installer', 'common.ps1')}'`,
+    `$ast = [Management.Automation.Language.Parser]::ParseFile('${path.join(REPO_DIR, 'sync.ps1')}', [ref]$null, [ref]$null)`,
+    "$ast.FindAll({ param($node) $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Get-PathPattern' }, $true) | ForEach-Object { . ([scriptblock]::Create($_.Extent.Text)) }",
+    "$WholePathEnd = '(?=$|[\\\\/\\s\"])'",
+    "[regex]::Replace('node \"C:/Users/a\\$b/.claude/hooks/x.js\"', (Get-PathPattern @('C:\\Users\\a$b\\.claude') '/'), '<CFG>')",
+  ].join('\n');
+  const result = runPwsh(['-Command', script], scratchEnv(layout));
+  assert.equal(result.status, 0, result.output);
+  assert.match(result.output, /^node "<CFG>\/hooks\/x\.js"/m);
+});
