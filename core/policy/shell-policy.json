@@ -774,7 +774,8 @@
       "commands": ["git"],
       "words": [["config"]],
       "options": { "exact": ["--global", "--system"] },
-      "unless": ["--get", "--get-all", "--get-regexp", "--list", "-l", "--show-origin", "--show-scope"],
+      "unless": ["--get", "--get-all", "--get-regexp", "--list", "-l", "--show-origin"],
+      "unlessFirst": ["get", "list"],
       "reason": "git config --global (changes the global config)",
       "native": [
         { "argv": ["git", "config", ["--global", "--system"]] },

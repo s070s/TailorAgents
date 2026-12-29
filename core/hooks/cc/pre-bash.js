@@ -41,6 +41,7 @@ function isValidAskEntry(entry) {
   const isModule = module => isPlainObject(module) && isStringList(module.names) && typeof module.then === 'string';
   if (!isOptional(entry.module, isModule)) return false;
   if (!isOptional(entry.argPattern, isPattern) || !isOptional(entry.unless, isStringList)) return false;
+  if (!isOptional(entry.unlessFirst, isStringList)) return false;
   if (!isOptional(entry.argNotLast, flag => typeof flag === 'boolean') || !isOptional(entry.skipBefore, isStringList)) return false;
   if (!isOptional(entry.dryRun, flag => typeof flag === 'boolean')) return false;
   return isOptional(entry.options, options => isPlainObject(options)
@@ -346,6 +347,7 @@ const TEMP_NAME = lib.client.tempName.toLowerCase();
 const POSIX_TEMP_PREFIXES = [`/tmp/${TEMP_NAME}/`, `$temp/${TEMP_NAME}/`, `\${temp}/${TEMP_NAME}/`, `$tmp/${TEMP_NAME}/`,
   `\${tmp}/${TEMP_NAME}/`];
 const TEMP_PREFIXES = ['$env:temp', '$env:tmp', '${env:temp}', '${env:tmp}'].map(folder => `${folder}/${TEMP_NAME}/`);
+const CMD_TEMP_PREFIXES = [`%temp%/${TEMP_NAME}/`, `%tmp%/${TEMP_NAME}/`];
 // The real temp folder as an absolute Windows path (C:/Users/x/AppData/Local/Temp/<temp name>/), lowercase.
 const TEMP_DIR_PREFIX = `${lib.normalizeSlashes(lib.TEMP_DIR).toLowerCase()}/`;
 const WRITE_COMMANDS = new Set(['tee', 'tee-object', 'set-content', 'out-file', 'add-content', 'export-csv', 'epcsv',
@@ -3795,7 +3797,7 @@ function isUnderTemp(target, cwd, dialect) {
   if (isNullTarget(lowered, dialect)) return true;
   // resolve `..` before the prefix test, so /tmp/<temp name>/../../x does not count as temp
   const normalized = path.posix.normalize(lowered);
-  const prefixes = dialect === 'powershell' ? TEMP_PREFIXES : [...POSIX_TEMP_PREFIXES, ...TEMP_PREFIXES];
+  const prefixes = { powershell: TEMP_PREFIXES, cmd: [...CMD_TEMP_PREFIXES, ...POSIX_TEMP_PREFIXES] }[dialect] || [...POSIX_TEMP_PREFIXES, ...TEMP_PREFIXES];
   if (prefixes.some(prefix => normalized.startsWith(prefix))) return true;
   // only the real temp folder counts (C:/..., /c/..., ~/...), never a temp/<temp name> folder elsewhere
   if (lib.normalizeSlashes(toWindowsPath(normalized)).toLowerCase().startsWith(TEMP_DIR_PREFIX)) return true;
@@ -4046,6 +4048,7 @@ function dotnetProjectIn(folder) {
   return projects.length === 1 ? path.join(folder, projects[0]) : null;
 }
 
+const STATIC_SERVER_SCRIPT = /(?:^|[\\/])serve-static\.mjs$/;
 function isDevServer(name, args, cwd) {
   // python -m flask run is flask run
   const moduleAt = PYTHON_COMMAND.test(name) ? args.indexOf('-m') : -1;
@@ -4067,6 +4070,8 @@ function isDevServer(name, args, cwd) {
     return subcommands.includes(positionals(args, new Set(valueFlags))[0]);
   }
   if (ALWAYS_SERVERS.has(name)) return true;
+  // the server of the skill visual-safe-deploy
+  if (name === 'node') return STATIC_SERVER_SCRIPT.test(args[interpreterScriptIndex(name, args)] || '') && args.some(arg => /^--root(?:=|$)/.test(arg));
   if (PYTHON_COMMAND.test(name)) {
     const runsManage = /(^|[\\/])manage\.py$/.test(words[0] || '') && words[1] === 'runserver';
     return runsManage || (args[args.indexOf('-m') + 1] === 'http.server' && args.includes('-m'));
@@ -4602,7 +4607,9 @@ function secretCandidateOf(word) {
   // dd reads if=<file> and writes of=<file>
   value = value.replace(/^(if|of)=/i, '');
   // curl -d @.env, -F f=@.env and -F 'f=<.env' (httpie x=@.env) send the file's contents
-  return value.replace(/^(?:[\w.-]*=)?[@<]/, '');
+  value = value.replace(/^(?:[\w.-]*=)?[@<]/, '');
+  // https://example.com/cert.pem is no file of this PC (s3:// and file:// may be a store of secrets)
+  return /^https?:\/\//i.test(value) ? null : value;
 }
 
 // A file name of secrets.js's list, or a glob that could match one (cat .e*, cat ~/.ssh/id_*, cat *.pem; a catch-all
@@ -5853,13 +5860,16 @@ function stopsProcessByName(name, args, dialect) {
 // (see packageWords); for any other command its arguments that do not start with '-', and all of its arguments.
 // rg flags whose next word is the text to search for
 const PATTERN_VALUE_FLAGS = new Set(['-e', '--regexp']);
+const SUBTREE_VALUE_FLAGS = new Set(['-P', '--prefix']);
 
 function policyWords(name, args) {
   if (name === 'git') {
     // the subcommand, then the words after it that are no flags (git worktree remove)
     const index = gitSubcommandIndex(args);
     const rest = args.slice(index + 1);
-    const words = [...args.slice(index, index + 1), ...rest.filter(arg => !arg.startsWith('-'))];
+    // git subtree -P dist push
+    const named = args[index] === 'subtree' ? positionals(rest, SUBTREE_VALUE_FLAGS) : rest.filter(arg => !arg.startsWith('-'));
+    const words = [...args.slice(index, index + 1), ...named];
     return { words, readings: [words], options: rest, flagArgs: rest };
   }
   // npm --registry x install y, gh --repo o/r pr merge: a --flag the hook does not know may take the next word as its
@@ -5969,7 +5979,8 @@ function matchesPolicyEntry(entry, args, parsed) {
   if (entry.noArgs && !hasNoPolicyWords(args, parsed)) return false;
   if (entry.module && !runsPolicyModule(entry.module, args)) return false;
   if (entry.unless && args.some(arg => entry.unless.includes(arg))) return false;
-  return true;
+  // git config get: a word that ends the ask only right after the subcommand (git config --global a.b get writes)
+  return !entry.unlessFirst?.includes(parsed.options[0]);
 }
 
 // The entry's reason with {command} and {word} filled in.
@@ -6167,7 +6178,7 @@ function dotNetRunText(command, context) {
   const words = command.words.map(token => token.value);
   for (let index = 0; index < words.length; index++) {
     const match = DOTNET_RUN_CALL.exec(words[index]) || DOTNET_SCRIPT_CALL.exec(words[index]);
-    if (!match) continue;
+    if (!match || quotedTextTokens(command, 'powershell').has(command.words[index])) continue;
     const runsScript = !/diagnostics\.process/i.test(words[index]);
     const argumentStart = words[index].length - match[1].length;
     const callToken = command.words[index];
@@ -7139,6 +7150,17 @@ function contentValueIndexes(name, args, tokens) {
     start += count;
   }
   return indexes;
+}
+
+// The words of a command that a program only searches for or stores as a message (rg "x.kill(", git commit -m "..."): what they
+// say is never run. Not what echo and printf print, which a later command may run.
+function quotedTextTokens(command, dialect) {
+  const words = command.words.map(token => token.value);
+  const start = commandStart(words, null, dialect);
+  const name = commandName(words[start] || '');
+  if (SHELL_TEXT_PRODUCERS.has(name)) return new Set();
+  const argTokens = command.words.slice(start + 1);
+  return new Set([...textOnlyIndexes(name, words.slice(start + 1), argTokens, dialect)].map(index => argTokens[index]));
 }
 
 // True when the command is a lone string or here-string piped into Set-Content, Add-Content or Out-File, which write
@@ -11894,6 +11916,7 @@ function nodeScriptWord(args) {
 }
 
 function stopComputedText(form) {
+  if (form === 'trap') advise('trap runs computed text the guard cannot read', "put the action in single quotes: trap 'kill \"$PID\"' EXIT");
   // eval and Invoke-Expression most often run a tool's printed shell set-up, which mise exec runs without
   const runsSetup = form === 'eval' || INVOKE_EXPRESSION_COMMANDS.has(form);
   advise(`${form} runs computed text the guard cannot read`,
@@ -12032,7 +12055,7 @@ function checkSleepWords(command, words, start, context) {
   }
   words.forEach((word, index) => {
     const call = THREAD_SLEEP_CALL.exec(word);
-    if (!call) return;
+    if (!call || quotedTextTokens(command, context.dialect).has(command.words[index])) return;
     const milliseconds = Number((call[1] || words[index + 1] || '').replace(/[()\s]/g, '') || Number.NaN);
     if (Number.isNaN(milliseconds) || (command.words[index] && command.words[index].unresolved)) unknown = true;
     else seconds += milliseconds / MILLISECONDS_PER_SECOND;
@@ -12801,11 +12824,12 @@ function analyzeCommandWords(command, runsAsScript, context, depth, dotSources) 
   if (start < words.length && REMOTE_RUNNERS.has(commandName(words[start]))) {
     checkRemoteCommands(command, words, start, remoteScriptTexts(command, context.dialect), context, depth);
   }
-  // an ask or function definition found through the copy (do bash -c 'git push', TEMP=x bash -c ...) holds for the
-  // whole command line
+  // an ask, a function definition or a wait found through the copy (do bash -c 'git push', TEMP=x bash -c ...) holds for
+  // the whole command line
   if (context !== lineContext) {
     lineContext.confirmation = lineContext.confirmation || context.confirmation;
     lineContext.definesFunction = lineContext.definesFunction || context.definesFunction;
+    lineContext.sleepSeconds = context.sleepSeconds;
   }
 }
 
@@ -13287,7 +13311,10 @@ function checkTextPipedToShell(commands, index, producer, context, depth) {
   if (!producer) return;
   const consumerDialect = readsStdinAsScript(commands[index], context.dialect);
   if (!consumerDialect) return;
-  const text = pipedText(commands, producer, context.dialect);
+  // (the quoted heredocs of a bare cat were checked as the script in the cat's own turn)
+  const readOne = (printer, dialect) => (printsOnlyHeredocs(printer) && printer.heredocs.every(heredoc => heredoc.quoted)
+    ? '' : producerScriptText(printer, dialect));
+  const text = pipedText(commands, producer, context.dialect, readOne);
   if (text !== null) analyzeText(text, context, depth + 1, consumerDialect);
   else advise('a shell runs text piped into it that the hook cannot see', 'run the command directly, not piped into a shell');
 }
@@ -13328,10 +13355,10 @@ function checkProcessScriptGroup(commands, group, context, depth) {
   analyzeText(texts.join('\n'), context, depth + 1, 'posix');
 }
 
-// cat <<'EOF' ... EOF: a bare cat that prints only its heredocs.
+// cat <<'EOF' ... EOF (or cat -): a bare cat that prints only its heredocs.
 function printsOnlyHeredocs(command) {
   const words = command.words.map(token => token.value);
-  return words.length === 1 && words[0] === 'cat' && command.heredocs.length > 0 && command.inputs.length === 0
+  return words[0] === 'cat' && (words.length === 1 || (words.length === 2 && words[1] === '-')) && command.heredocs.length > 0 && command.inputs.length === 0
     && command.hereStrings.length === 0;
 }
 
@@ -13662,6 +13689,13 @@ function calledMember(name, args) {
 // Get-Process node | % Kill, Get-CimInstance Win32_Process | % Terminate
 const callsKillMember = (name, args) => ['kill', 'terminate'].includes(calledMember(name, args));
 
+// The words that call .Kill() or .Terminate(), not the same text in a search or a message
+function killMethodWords(command, dialect) {
+  const calls = command.words.filter(token => KILL_METHOD.test(token.value));
+  const text = calls.length > 0 ? quotedTextTokens(command, dialect) : new Set();
+  return calls.filter(token => !text.has(token)).map(token => token.value);
+}
+
 // True when a command kills processes with PIDs that are not plainly safe (not only numeric literals or a file read):
 // a variable, a .Kill() method, a ForEach-Object Kill, a stop reading a lookup group, or a bare piped stop. The loop
 // variable of a foreach over literal PIDs counts as a literal (literalPids).
@@ -13670,7 +13704,7 @@ function isUnsafeKill(command, commands, index, dialect, { literalPids, startedP
   const start = commandStart(words, null, dialect);
   const name = commandName(words[start] || '');
   const args = words.slice(start + 1);
-  const killed = words.filter(word => KILL_METHOD.test(word));
+  const killed = killMethodWords(command, dialect);
   if (killed.length > 0) return !killed.every(word => startedPids.has(/^\$(\w+)\.kill\(/i.exec(word)?.[1].toLowerCase()));
   if (callsKillMember(name, args)) return true;
   if (CIM_METHOD_COMMANDS.has(name) && args.some(arg => arg.toLowerCase() === 'terminate')) return true;
@@ -13787,7 +13821,7 @@ function checkStopsByLookup(commands, dialect) {
     // (Get-Process).Where({ ... }, 'First').ForEach({ ... }) hands the items on as | Where-Object | ForEach-Object does:
     // a member or an item of what the ) or } before it closes, and the arguments after a method's script block
     const readsMember = dialect === 'powershell' && GROUP_CLOSE_OPERATORS.has(operators.at(-1)) && MEMBER_START.test(allWords[0] || '');
-    const callsKillMethod = allWords.some(word => KILL_METHOD.test(word)) || (readsMember && KILL_MEMBER.test(allWords[0]));
+    const callsKillMethod = killMethodWords(command, dialect).length > 0 || (readsMember && KILL_MEMBER.test(allWords[0]));
     const endsMethodCall = dialect === 'powershell' && operators.at(-1) === '}' && (allWords[0] || '').startsWith(',');
     const pipelineGoesOn = pipeFollowsLastClose(operators) || readsMember || endsMethodCall;
     const insideHashtable = hashtableDepth > 0;
@@ -13889,13 +13923,20 @@ function directoryAfter(command, context) {
   if (UNKNOWN_DIRECTORY_COMMANDS.has(name)) return null;
   if (name !== 'cd') return undefined;
   if (start > 0 || context.definesFunction) return null;
-  const target = words.slice(start + 1).find(arg => !arg.startsWith('-'));
+  // (cmd's cd /d changes the drive too)
+  const target = words.slice(start + 1).find(arg => !arg.startsWith('-') && !(context.dialect === 'cmd' && /^\/d$/i.test(arg)));
   if (!target) return null;
   const normalized = lib.normalizeSlashes(target);
   if (/^([a-z]:|\/|~|\$|%)/i.test(normalized)) return normalized;
   const cwd = context.cwd;
   if (!cwd || mentionsCdPath(context.raw)) return null;
   return path.posix.normalize(`${lib.normalizeSlashes(cwd)}/${normalized}`);
+}
+
+// The tokens of a text without those of quotedTextTokens.
+function withoutQuotedText(tokens, dialect) {
+  const text = new Set(splitCommands(tokens, dialect).flatMap(command => [...quotedTextTokens(command, dialect)]));
+  return tokens.filter(token => !text.has(token));
 }
 
 // `dialect`: posix, powershell or cmd. `inputsRunAsScript`: every heredoc and here-string in the text is executed
@@ -13928,8 +13969,8 @@ function analyzeText(text, context, depth, dialect, inputsRunAsScript = false) {
     if (check.pattern.test(masked)) advise(check.rule, check.use);
   }
   // tested on the word values with quotes removed, so core.hooks'P'ath and "ali"as.r are read as the real keys
-  const dequoted = tokens.map(token => token.value || '').join(' ');
-  if (GIT_CONFIG_ENVIRONMENT.test(dequoted)) {
+  const setsGitConfig = words => GIT_CONFIG_ENVIRONMENT.test(words.map(token => token.value || '').join(' '));
+  if (setsGitConfig(tokens) && setsGitConfig(withoutQuotedText(tokens, dialect))) {
     stop('GIT_CONFIG_* variables would set core.hooksPath, an alias or clean.requireForce', 'run the git command itself');
   }
   // only an assignment word (GIT_CONFIG_GLOBAL=x, PowerShell $env:GIT_CONFIG_GLOBAL), not the same text inside a
