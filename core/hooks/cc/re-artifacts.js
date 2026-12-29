@@ -23,6 +23,8 @@ const HASH_CHUNK_BYTES = 1 << 20;
 // hashing all files of one call: past this the call is refused, well before the client's hook time ends (which would
 // let the command through)
 const HASH_TIME_LIMIT_MS = 4000;
+// what the hook needs of its time after the hashing, to print the refusal
+const HASH_RESERVE_MS = 1000;
 const TOO_SLOW_TO_HASH = 'too slow to hash';
 // a path word the shell expands before git sees it ($name, $(...), a backtick)
 // libfoo.so.1.1: a shared library with its version
@@ -601,7 +603,8 @@ function stages(call) {
 // copiedFiles = the copies earlier in the command line, { source, destination } (absolute paths);
 // folder = where the hook thinks the command runs (a Windows path); toPath = Git Bash path -> Windows path;
 // inputUnknown = the command's paths come from somewhere the hook cannot read (xargs, {}, a variable);
-// commitAll = commit -a/--all/-am; commitPathspecs = commit's path words.
+// commitAll = commit -a/--all/-am; commitPathspecs = commit's path words;
+// remainingMs = the time the hook has left (optional; checks earlier in the command line may have used most of it).
 function check(call) {
   if (!GUARDED_SUBCOMMANDS.has(call.subcommand) || !stages(call)) return null;
   const toPath = call.toPath || (text => text);
@@ -632,7 +635,8 @@ function check(call) {
     ...copied.map(copy => ({ ...copy, isNamed: true })),
     ...moved.map(target => ({ target, source: target, isNamed: false })),
   ];
-  const deadline = Date.now() + HASH_TIME_LIMIT_MS;
+  const timeLeft = call.remainingMs ? call.remainingMs() - HASH_RESERVE_MS : HASH_TIME_LIMIT_MS;
+  const deadline = Date.now() + Math.min(HASH_TIME_LIMIT_MS, timeLeft);
   for (const { target: absolute, source, isNamed } of staged) {
     const relative = toPosix(path.relative(top, absolute));
     if (relative === '' || relative.startsWith('..') || path.isAbsolute(relative)) continue;

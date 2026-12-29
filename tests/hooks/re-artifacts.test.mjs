@@ -66,6 +66,18 @@ describeEachClient(ALL_CLIENTS, target => {
     assertRefused(repo, `git add "${bashPath(path.join(repo, 'game.iso'))}"`, /would stage game\.iso/);
   });
 
+  test('git add of "$PWD/x" and $HOME/x is checked as the file the shell names; another variable is not', () => {
+    const repo = makeRepo('own-folder');
+    write(repo, 'notes.md');
+    write(repo, 'game.iso');
+    const home = { HOME: TEMP_ROOT, USERPROFILE: TEMP_ROOT };
+    for (const start of ['$PWD', '${PWD}', '$HOME/own-folder']) {
+      assertAllowed(repo, `git add "${start}/notes.md"`, home);
+      assertRefused(repo, `git add "${start}/game.iso"`, /would stage game\.iso/, home);
+    }
+    for (const command of ['git add "$file"', 'cd "$somewhere" && git add "$PWD/notes.md"']) assertRefused(repo, command, /could not be checked/, home);
+  });
+
   test('a commit whose path word the shell still expands is checked against the whole index', () => {
     const repo = makeRepo('computed-commit');
     write(repo, 'notes.md');
@@ -117,6 +129,18 @@ describeEachClient(ALL_CLIENTS, target => {
     assertRefused(repo, 'git add same-size.dat', /too large to compare .* in time/, changes);
   });
 
+  test('hashing also ends when the checks before it used up most of the hook\'s time', () => {
+    const repo = makeRepo('late-hash');
+    write(repo, 'same-size.dat', 'x'.repeat(TARGET_BYTES.length));
+    // the first program the hook runs takes 5.5 s, the read of the file 1.5 s
+    const preload = path.join(TEMP_ROOT, 'late-read.cjs');
+    fs.writeFileSync(preload, `const fs = require('fs'); const child = require('child_process'); const realNow = Date.now; let later = 0;
+      const realRead = fs.readSync; const realSpawn = child.spawnSync; Date.now = () => realNow() + later;
+      child.spawnSync = (...args) => { later = Math.max(later, 5500); return realSpawn(...args); };
+      fs.readSync = (handle, buffer, ...rest) => { if (buffer.length === 1 << 20) later += 1500; return realRead(handle, buffer, ...rest); };`);
+    assertRefused(repo, 'git add same-size.dat', /too large to compare .* in time/, { NODE_OPTIONS: `--require "${preload.replace(/\\/g, '/')}"` });
+  });
+
   test('a staged copy and a tracked file staged with the bytes of a target are refused, a staged change of a source is not', () => {
     const repo = makeRepo('staged-set', ['src/a.ts', 'b.txt', 'old.bin']);
     git(repo, 'config', 'diff.renames', 'copies');
@@ -140,6 +164,12 @@ describeEachClient(ALL_CLIENTS, target => {
     for (const args of [['read-tree', 'HEAD'], ['add', 'game.iso']]) assert.equal(spawnSync('git', args, { cwd: repo, env: environment }).status, 0);
     assertAllowed(repo, 'git commit -m x');
     assertRefused(repo, 'GIT_INDEX_FILE=.git/tmp-index git commit -m x', /would stage game\.iso/);
+    assertRefused(repo, 'export GIT_INDEX_FILE=.git/tmp-index; git commit -m x', /would stage game\.iso/);
+    assertRefused(repo, 'export GIT_INDEX_FILE="$index"; git commit -m x', /could not be checked/);
+    const inPowershell = { tool_name: 'PowerShell', tool_input: { command: "$env:GIT_INDEX_FILE = '.git/tmp-index'; git commit -m x" }, cwd: repo };
+    const result = spawnSync(process.execPath, [HOOK], { input: JSON.stringify(inPowershell), cwd: repo, encoding: 'utf8', timeout: HOOK_TIMEOUT_MS, env: hookEnvironment(TEMP_ROOT) });
+    assert.equal(result.status, 2, result.stderr);
+    assert.match(result.stderr, /would stage game\.iso/);
   });
 
   test('a library name with a version counts as a library', () => {

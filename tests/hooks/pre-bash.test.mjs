@@ -280,6 +280,21 @@ describeEachClient(BASH_CLIENTS, target => {
     if (process.env.APPDATA) checkResult(runHook(`echo x > "${process.env.APPDATA.replace(/\\/g, '/')}/probe.txt"`), 2, 'shell writes to');
   });
 
+  // server*, *auth*, cert.*: the files of the folder decide, where the hook knows the folder and git shows no old version
+  test('a glob that only looks like a key file is refused when a secret file matches it, or nobody can tell', () => {
+    const project = makeScratchTemp('pre-bash-globs');
+    for (const file of ['src/server.ts', 'src/server.test.ts', 'src/auth.ts', 'src/local.ts', 'docs/certs.md', 'keys/server.key', 'keys/server.ts']) {
+      fs.mkdirSync(path.dirname(path.join(project, file)), { recursive: true });
+      fs.writeFileSync(path.join(project, file), 'x\n');
+    }
+    for (const command of ['cat src/server*', 'git add src/server*', 'rg listen src/server*', 'head -20 src/*auth*', 'cat docs/cert*', 'cat ./src/*local*', 'cd src && cat server.*']) {
+      checkResult(runHook(command, { cwd: project }), 0);
+    }
+    for (const command of ['cat keys/server*', 'git diff -- src/server*', 'cd "$folder" && cat server*', 'cat missing/server*', 'cat src/*.pem', 'cat src/id_*', 'cat src/.e*']) {
+      checkResult(runHook(command, { cwd: project }), 2, 'never read secrets');
+    }
+  });
+
   // dotnet run: a console project runs to its end; a web SDK, WinExe or launchSettings.json applicationUrl project, or
   // one that cannot be read, is a server or a window (G4G5-03)
   test('dotnet run is refused for a web, window or unreadable project and allowed for a console project', () => {

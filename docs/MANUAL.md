@@ -335,7 +335,7 @@ Copies the live native config (Claude `settings.json`, `plugins.json`; OpenCode 
 
 Guard hooks look at every command, edit and read before it runs:
 - **Asked first:** pushes, deleting or moving branches and tags, `gh pr merge` and other changes on GitHub, publishing, installs, `mise use`, deletes such as `rm`, deploys, restarts and changes of services, database deletes, and changes to Windows itself (registry, `setx`, `netsh`, scheduled tasks). Claude Code and OpenCode show a permission dialog; Codex prompts for the commands it has a rule for and refuses the other forms; Copilot refuses them, and you run the command yourself.
-- **Refused:** reading or printing secret files (`.env`, keys, and the token files of other programs in your home folder, such as `~/.npmrc`, `~/.netrc` or `~/.aws/credentials`), commands that throw away work such as `git reset --hard`, commits and pushes that skip the Git hooks (`--no-verify`, `HUSKY=0`), starting a dev server, and reaching into another client's folders. The message names the allowed way.
+- **Refused:** reading or printing secret files (`.env`, keys, and the token files of other programs in your home folder, such as `~/.npmrc`, `~/.netrc` or `~/.aws/credentials`; templates such as `.env.example` and `.env.local.example` stay readable), commands that throw away work such as `git reset --hard`, commits and pushes that skip the Git hooks (`--no-verify`, `HUSKY=0`), starting a dev server, and reaching into another client's folders. The message names the allowed way.
 - **Bypass mode** counts every asked-first item as approved, so no question shows; the refusals stay, and Copilot and Codex keep refusing the commands they cannot prompt for.
 
 ## 8. Troubleshooting

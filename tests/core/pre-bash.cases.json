@@ -6680,16 +6680,8 @@
   { "tool": "Bash", "command": "cat .env.local", "expect": 2, "reason": "never read secrets" },
   { "tool": "Bash", "command": "cat .*", "expect": 2, "reason": "never read secrets" },
   { "tool": "Bash", "command": "ls .*", "expect": 0 },
-  { "tool": "Bash", "command": "cat srv/server*", "expect": 0 },
-  { "tool": "Bash", "command": "git add srv/server*", "expect": 0 },
-  { "tool": "Bash", "command": "rg listen srv/server*", "expect": 0 },
-  { "tool": "Bash", "command": "head -20 srv/*auth*", "expect": 0 },
-  { "tool": "Bash", "command": "cat docs/cert*", "expect": 0 },
-  { "tool": "Bash", "command": "cat srv/*local*", "expect": 0 },
-  { "tool": "PowerShell", "command": "Get-Content srv/server.*", "expect": 0 },
   { "tool": "Bash", "command": "ls srv/server*", "expect": 0 },
   { "tool": "Bash", "command": "cat srv/server*.ts", "expect": 0 },
-  { "tool": "Bash", "command": "cat ./srv/*server*", "expect": 0 },
   { "tool": "Bash", "command": "git show HEAD -- srv/server*", "expect": 2, "reason": "never read secrets" },
   { "tool": "Bash", "command": "git log -p -- srv/server*", "expect": 2, "reason": "never read secrets" }
 ]

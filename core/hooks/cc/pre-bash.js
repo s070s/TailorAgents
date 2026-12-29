@@ -4471,13 +4471,23 @@ function withoutFlagValues(args, valueFlags, valueLetterGroup) {
   return result;
 }
 
+// "$PWD/x" and $HOME/x as the path the shell hands git; any other word, or $PWD after a cd the hook cannot read, as it is.
+const OWN_FOLDER_START = /^\$(?:PWD|HOME|\{(?:PWD|HOME)\})(?=[\\/]|$)/i;
+
+function withOwnFolder(word, context) {
+  if (!OWN_FOLDER_START.test(word) || (context.inUnknownFolder && /^\$\{?PWD/i.test(word))) return word;
+  return foreign.expandWord(word) ?? word;
+}
+
 // git add/stage/mv/update-index --add/commit -a of a reverse-engineering target in a repo with .agents/project/re/
 // (re-artifacts.js), and an add or a commit of a secret file in any repo. Loaded when a git call needs it: a missing
 // module ends in the hook's own fail-closed refusal.
 const GIT_RE_GUARDED = new Set(['add', 'stage', 'mv', 'update-index', 'commit']);
-function checkGitReArtifacts(globalArgs, subcommand, rest, flagWords, context, inputUnknown, prefixWords) {
+function checkGitReArtifacts(globalArgs, subcommand, writtenRest, writtenFlagWords, context, inputUnknown, prefixWords) {
   // (in a submodule of git submodule foreach, whose folder the hook does not know, git would list the wrong files)
   if (!GIT_RE_GUARDED.has(subcommand) || context.inSubmodules) return;
+  const [rest, flagWords] = [writtenRest, writtenFlagWords].map(words => words.map(word => withOwnFolder(word, context)));
+  const indexFile = context.gitIndexFile;
   const commitAll = subcommand === 'commit'
     && (hasGitFlag(flagWords, '--all', 5) || shortGroupHas(flagWords, 'a', GIT_COMMIT_VALUE_LETTERS));
   // names from xargs, fd -x {} or a variable cannot be listed; a commit message may hold a variable
@@ -4485,15 +4495,16 @@ function checkGitReArtifacts(globalArgs, subcommand, rest, flagWords, context, i
     && [...globalArgs, ...rest].some(word => word.includes('{}') || isComputedWord(word) || EMBEDDED_EXPANSION.test(word));
   const call = {
     globalArgs,
-    prefixWords,
+    prefixWords: indexFile ? [indexFile, ...prefixWords] : prefixWords,
     flagWords,
     subcommand,
     rest,
     folder: toWindowsPath(context.cwd || context.inputCwd || process.cwd()),
     copiedFiles: context.copiedFiles,
     run: lib.run,
+    remainingMs: lib.remainingMs,
     toPath: toWindowsPath,
-    inputUnknown: inputUnknown || computedNames,
+    inputUnknown: inputUnknown || computedNames || (indexFile !== null && /[$`]/.test(indexFile)),
     commitAll,
     commitPathspecs: subcommand === 'commit' ? flagWords.filter(word => !word.startsWith('-')) : [],
   };
@@ -7190,9 +7201,12 @@ function recordAssignments(assignments, profileVariables, known = profileVariabl
   }
 }
 
-// Records which hook switches (GIT_HOOKS_SWITCH) the variables a statement sets for the programs after it turn on.
-function recordHooksSwitches(assignments, context) {
+// Records which hook switches (GIT_HOOKS_SWITCH) the variables a statement sets for the programs after it turn on, and the
+// index file git reads (context.gitIndexFile: GIT_INDEX_FILE=<file>, null for git's own).
+function recordGitVariables(assignments, context) {
   for (const word of assignments) {
+    const indexFile = /^GIT_INDEX_FILE=(.*)$/i.exec(word);
+    if (indexFile) context.gitIndexFile = indexFile[1] === '' ? null : `GIT_INDEX_FILE=${indexFile[1]}`;
     const name = `${word.split('=')[0]}=`;
     context.gitHooksSwitches = new Set([...context.gitHooksSwitches].filter(earlier => !earlier.startsWith(name)));
     if (GIT_HOOKS_SWITCH.test(word)) context.gitHooksSwitches.add(word);
@@ -7226,17 +7240,17 @@ function recordStatementAssignments(command, context) {
     const value = valueTokens.map(token => writtenPathOf(token, context) ?? token.value).join(' ');
     const assignments = targets.map(target => `${target}=${value}`);
     recordAssignments(assignments, context.profileVariables);
-    recordHooksSwitches(assignments, context);
+    recordGitVariables(assignments, context);
     return;
   }
   const name = commandName(words[0]);
-  if (/^\$env:/i.test(words[0])) recordHooksSwitches([words[0].slice('$env:'.length)], context);
-  if (context.dialect === 'powershell' && ITEM_VALUE_COMMANDS.has(name)) recordHooksSwitches(environmentItems(words.slice(1)), context);
+  if (/^\$env:/i.test(words[0])) recordGitVariables([words[0].slice('$env:'.length)], context);
+  if (context.dialect === 'powershell' && ITEM_VALUE_COMMANDS.has(name)) recordGitVariables(environmentItems(words.slice(1)), context);
   if (words.every(word => VARIABLE_ASSIGNMENT.test(word))) {
     recordAssignments(words, context.profileVariables);
   } else if (EXPORT_COMMANDS.has(name) || (context.dialect === 'cmd' && name === 'set')) {
     recordAssignments(words.slice(1), context.profileVariables, new Set(context.profileVariables));
-    recordHooksSwitches(words.slice(1), context);
+    recordGitVariables(words.slice(1), context);
   } else if (name === 'unset' && context.dialect === 'posix') {
     words.slice(1).forEach(word => context.profileVariables.delete(word.toUpperCase()));
   }
@@ -7259,7 +7273,7 @@ function withPrefixAssignments(prefixWords, context) {
   const profileVariables = new Set(context.profileVariables);
   recordAssignments(prefixWords, profileVariables);
   const inner = { ...context, profileVariables };
-  recordHooksSwitches(prefixWords, inner);
+  recordGitVariables(prefixWords, inner);
   return inner;
 }
 
@@ -14585,7 +14599,7 @@ lib.main(HOOK, input => {
   const cwd = lib.field(input, 'cwd');
   const startDirectory = typeof cwd === 'string' ? cwd : process.cwd();
   // profileVariables: TEMP and TMP once a statement has set them to the browser-profiles folder; gitHooksSwitches: the
-  // hook switches (GIT_HOOKS_SWITCH) set so far
+  // hook switches (GIT_HOOKS_SWITCH) set so far; gitIndexFile: see recordGitVariables
   // pathDirectories: every folder the command line may be in (the start folder and each cd target), for
   // checkForeignRoots
   // candidates: every literal text a variable may hold by now, for the checks that refuse by path (see candidateTexts);
@@ -14598,7 +14612,7 @@ lib.main(HOOK, input => {
   // confirmations: the asks of the commands checked so far (collectConfirmation), confirmation the current one's
   const context = { raw: command, cwd: startDirectory, inputCwd: startDirectory, confirmation: null, confirmations: [],
     definesFunction: false, runsInBackground, monitored, sleepSeconds: 0,
-    dialect: null, depth: 0, profileVariables: new Set(), gitHooksSwitches: new Set(), knownValues: new Map(), uncertainRun: false,
+    dialect: null, depth: 0, profileVariables: new Set(), gitHooksSwitches: new Set(), gitIndexFile: null, knownValues: new Map(), uncertainRun: false,
     inUnknownFolder: false, shellAliases: new Map(), candidates: new LayeredValues(new Map()), candidateBlocks: [], candidateDirectories: [],
     namesUse: null, blockItem: null, passesNames: false, inSubmodules: false, commandTexts: new Set(), unstagedPaths: [],
     gitFolders: [toWindowsPath(startDirectory)], copiedFiles: [], guardPrinters: new Map(), guardVariables: new Map(), writtenScripts: new Map(), scriptsRead: new Set(),
