@@ -100,6 +100,13 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.equal(JSON.parse(durations.at(-1)).exitCode, 3);
   });
 
+  test('heavy: a curly apostrophe in a word stays inside its PowerShell quotes', () => {
+    writeProfile({ heavySlots: 1, freeRamFloorGb: 0 });
+    const result = runHeavy(['--pwsh', '--', 'Write-Output', 'it\u2019s done']);
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    assert.match(result.stdout, /it\u2019s done/);
+  });
+
   // a config dir moved by the client's variable is written into the script as a path
   fullTest('heavy: a config folder with an apostrophe in its name still gives a script that node reads', () => {
     const moved = fs.readFileSync(HEAVY, 'utf8').replace(/\$HOME\/[\w./-]+\/skills/g, "C:/Users/O'Brien/skills");

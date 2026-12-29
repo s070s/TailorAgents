@@ -155,6 +155,8 @@ const OWNER_UNKNOWN = 'unknown';
 const PROCESS_LIST_SCRIPT = [
   HELPER_MARKER,
   UTF8_OUTPUT,
+  // an error would otherwise be printed and passed over, and the cut-off list end with exit 0
+  "$ErrorActionPreference = 'Stop'",
   "$list = @(Get-CimInstance Win32_Process -Property ProcessId,ParentProcessId,Name,CommandLine,CreationDate,SessionId | ForEach-Object { [pscustomobject]@{ i = $_.ProcessId; s = $_.SessionId; pp = $_.ParentProcessId; n = $_.Name; c = $(if ($_.Name -match '^(node|pwsh|powershell)\\.exe$') { $_.CommandLine } else { '' }); t = $(if ($_.CreationDate) { ([DateTimeOffset]$_.CreationDate).ToUnixTimeMilliseconds() } else { 0 }) } })",
   'ConvertTo-Json -InputObject $list -Compress',
 ].join('; ');
@@ -164,7 +166,8 @@ const PROCESS_LIST_SCRIPT = [
 function quoteWord(word, usePwsh) {
   const staysWhole = /^[A-Za-z0-9_\/.:=@%+,-]+$/.test(word) && !(usePwsh && /^-(?!-)[^:]*[.,]|^@/.test(word));
   if (staysWhole) return word;
-  return usePwsh ? `'${word.replace(/'/g, "''")}'` : `'${word.replace(/'/g, "'\\''")}'`;
+  // PowerShell also ends a '...' string at a curly single quote
+  return usePwsh ? `'${word.replace(/['\u2018-\u201b]/g, '$&$&')}'` : `'${word.replace(/'/g, "'\\''")}'`;
 }
 
 // Options before --, the command after it: one word is a whole command line, used as is; several words are quoted
@@ -417,7 +420,9 @@ function readProcessList() {
     }
   }
   const result = runPowerShell(PROCESS_LIST_SCRIPT, { timeout: PROCESS_LIST_TIMEOUT_MS, maxBuffer: PROCESS_LIST_MAX_BYTES });
-  return result.status === 0 ? parse(result.stdout || '') : null;
+  const list = result.status === 0 ? parse(result.stdout || '') : null;
+  // a list without the process that asked for it is incomplete: what it lacks would look gone
+  return list && list.some(entry => entry.i === process.pid) ? list : null;
 }
 
 let hiddenSessionsWarned = false;

@@ -102,7 +102,7 @@ function mirrorEmpty(folder) {
 function likelyHolders(folder) {
   if (process.platform !== "win32") return [];
   // Match both slash styles, case-insensitively: Chrome is often started with --user-data-dir=C:/Users/... .
-  const back = folder.replace(/\//g, "\\").toLowerCase().replace(/'/g, "''");
+  const back = folder.replace(/\//g, "\\").toLowerCase().replace(/['\u2018-\u201b]/g, "$&$&");
   const forward = back.replace(/\\/g, "/");
   // Skip this PowerShell query itself and its Node parent: their command lines contain the folder path too.
   const command = `Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.ProcessId -ne ${process.pid} -and $_.CommandLine -and ($_.CommandLine.ToLower().Contains('${back}') -or $_.CommandLine.ToLower().Contains('${forward}')) } | ForEach-Object { "$($_.ProcessId) $($_.Name)" }`;

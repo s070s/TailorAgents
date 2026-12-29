@@ -77,7 +77,8 @@ function runAdapter(eventName, payload, { rawInput } = {}) {
   const result = spawnSync(process.execPath, [ADAPTER, eventName], {
     input: rawInput ?? JSON.stringify(payload), encoding: 'utf8', timeout: HOOK_TIMEOUT_MS, cwd: PROJECT_DIR,
   });
-  assertNoGuardCrashSince(logSizeBefore);
+  // unreadable input is meant to log a failure line
+  if (rawInput === undefined) assertNoGuardCrashSince(logSizeBefore);
   const stdout = result.stdout || '';
   let answer = null;
   try { answer = stdout.trim() === '' ? null : JSON.parse(stdout); } catch { answer = null; }
@@ -236,6 +237,106 @@ test('transcriptFor builds the closing answer stop.js reads, or a question-shape
   assert.match(adapter.transcriptFor('')[1].message.content[0].text, /\?$/);
 });
 
+// --- audit 4 ---
+// A tree of its own without one file or with a stand-in for one, so the other tests keep the rendered one.
+function changedTree(name, relativePath, content) {
+  const tree = path.join(SCRATCH_DIR, name);
+  fs.cpSync(TREE_DIR, tree, { recursive: true });
+  const target = path.join(tree, ...relativePath.split('/'));
+  if (content === null) fs.rmSync(target);
+  else fs.writeFileSync(target, content);
+  return tree;
+}
+
+function runTree(tree, eventName, payload) {
+  const result = spawnSync(process.execPath, [path.join(tree, 'hooks', 'codex-adapter.mjs'), eventName], {
+    input: JSON.stringify({ session_id: path.basename(tree), cwd: PROJECT_DIR, ...payload }), encoding: 'utf8', timeout: HOOK_TIMEOUT_MS, cwd: PROJECT_DIR,
+  });
+  return { status: result.status, stdout: result.stdout, stderr: result.stderr, answer: JSON.parse(result.stdout.startsWith('{') ? result.stdout : 'null') };
+}
+
+test('without the rules file a git push names the missing file and the installer, not the plain form (R4-ADCODEX-06)', () => {
+  const tree = changedTree('no-rules', 'rules/tailor-agents.rules', null);
+  const result = runTree(tree, 'pre-tool', { tool_name: 'Bash', tool_input: { command: 'git push' } });
+  assertDenied(result, 'rules/tailor-agents.rules is missing');
+  assert.ok(result.stdout.includes('install.ps1 -Clients codex') && !result.stdout.includes('plain'), result.stdout);
+  const deletion = runTree(tree, 'pre-tool', { tool_name: 'apply_patch', tool_input: { command: '*** Begin Patch\n*** Delete File: old.txt\n*** End Patch\n' } });
+  assertDenied(deletion, 'rules/tailor-agents.rules is missing');
+});
+
+test('write_stdin refuses a line PowerShell would still continue (R4-ADCODEX-09)', () => {
+  for (const chars of ['git `\n', 'git reset `\n', 'git commit -m "x\n', "Write-Output @'\nabc\n", 'git status |\n', '<# a\n', 'foreach ($x in 1) {\n']) {
+    assertDenied(preTool('write_stdin', { session_id: 1, chars }), 'would read on');
+  }
+  for (const chars of ['git status\n', "# don't\ngit status\n", "Write-Output @'\nit's\n'@\n"]) assertAllowed(preTool('write_stdin', { session_id: 1, chars }));
+});
+
+test('the refusals of a shell patch name the apply_patch tool first and say it gets no lint (R4-ADCODEX-10)', () => {
+  const unwritten = preTool('Bash', { command: 'Get-Content fix.patch -Raw | apply_patch' });
+  assertDenied(unwritten, 'Use: the apply_patch tool;');
+  assertDenied(unwritten, 'no lint or format check');
+});
+
+test('toolKind passes the agent tools under the multi_agent_v1 name too (R4-CFCODEX-V1)', () => {
+  for (const name of ['multi_agent_v1send_input', 'multi_agent_v1__close_agent', 'collaborationspawn_agent']) assert.equal(adapter.toolKind(name), 'pass', name);
+  for (const name of ['multi_agent_v1read_file', 'collaborationupdate_plan']) assert.equal(adapter.toolKind(name), 'read', name);
+  assertAllowed(preTool('collaborationfollowup_task', { message: 'Never read config/.env' }));
+});
+
+test('the folders the facts files record for OpenCode and the Claude app are another client\'s (R4-DOCFACTS-07)', () => {
+  const plan = path.join(os.homedir(), '.opencode', 'plan', 'x.md');
+  const appData = path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'), 'Claude-Data', 'x.json');
+  for (const file_path of [plan, appData]) assertDenied(preTool('read_file', { file_path }), FOREIGN_REFUSAL);
+  assertAllowed(preTool('read_file', { file_path: path.join(PROJECT_DIR, '.opencode', 'opencode.json') }));
+});
+
+test('a shell call or a file read without any input is refused (R4-G2ADCOPILOT-04)', () => {
+  assertDenied(preTool('Bash', undefined), 'no command text');
+  assertDenied(preTool('write_stdin', null), 'no command text');
+  assertDenied(preTool('view_image', undefined), 'no input');
+  assertAllowed(preTool('powershell', {}));
+  assertAllowed(preTool('mcp__server__list', undefined));
+});
+
+test('a guard that prints no JSON refuses the call (R4-SWFAIL-05)', () => {
+  const ask = JSON.stringify({ hookSpecificOutput: { permissionDecision: 'ask', permissionDecisionReason: 'x' } });
+  const tree = changedTree('noisy-guard', 'hooks/cc/pre-bash.js', `process.stdout.write('x' + ${JSON.stringify(ask)});`);
+  assertDenied(runTree(tree, 'pre-tool', { tool_name: 'Bash', tool_input: { command: 'git status' } }), 'did not answer');
+});
+
+test('a post-edit, session-start or stop script that crashes leaves a note or a log line (R4-ADCOPILOT-04)', () => {
+  const crash = "throw new Error('stub crash');";
+  const edited = runTree(changedTree('bad-post', 'hooks/cc/post-edit-write.js', crash), 'post-tool',
+    { tool_name: 'apply_patch', tool_input: { command: patchText('a.txt') } });
+  assert.match(edited.stdout, /was not checked after the edit/);
+  const started = runTree(changedTree('bad-start', 'hooks/cc/session-start.js', crash), 'session-start', { source: 'resume' });
+  assert.match(started.stdout, /session-start failed/);
+  const logged = hookLogSize();
+  runTree(changedTree('bad-stop', 'hooks/cc/stop.js', crash), 'stop', { last_assistant_message: 'Done.' });
+  assert.match(fs.readFileSync(HOOK_LOG_FILE, 'utf8').slice(logged), /codex-adapter: error: stop\.js: did not answer/);
+});
+
+test('permission-request reuses what pre-tool allowed a moment ago, and nothing else (R4-SWSPEED-02)', () => {
+  const session_id = 'reuse';
+  const call = (event, command, extra = {}) => runAdapter(event, { session_id, cwd: PROJECT_DIR, permission_mode: 'default', tool_name: 'Bash', tool_input: { command }, ...extra });
+  const reused = () => fs.readFileSync(HOOK_LOG_FILE, 'utf8').split('checked by pre-tool').length - 1;
+  const count = () => (hookLogSize() === 0 ? 0 : reused());
+  assertAllowed(call('pre-tool', 'git status'));
+  const before = count();
+  assert.ok(call('permission-request', 'git status').answer);
+  assert.equal(count(), before + 1);
+  for (const [command, extra] of [['git log', {}], ['git status', { permission_mode: 'plan' }], ['git status', { session_id: 'other' }]]) {
+    call('permission-request', command, extra);
+  }
+  // an ask a prompt rule covers is not remembered: its prompt stays
+  assertAllowed(call('pre-tool', 'git push'));
+  assert.equal(call('permission-request', 'git push').answer, null);
+  const file = path.join(TEMP_DIR, 'codex', 'codex-allowed-reuse.json');
+  fs.writeFileSync(file, JSON.stringify(JSON.parse(fs.readFileSync(file, 'utf8')).map(entry => ({ ...entry, at: entry.at - 31000 }))));
+  call('permission-request', 'git status');
+  assert.equal(count(), before + 1);
+});
+
 // --- events as Codex runs them ---
 
 test('the hooks template runs the adapter through pwsh-safe quoting for each event it handles', () => {
@@ -386,7 +487,7 @@ test('pre-tool refuses a shell patch in an expanding string that holds $ or a ba
   const guardFilePatch = patchText('$env:CODEX_HOME/hooks.json');
   for (const command of [`apply_patch @"\n${guardFilePatch}"@`, `apply_patch "\n${guardFilePatch}"`, `apply_patch <<EOF\n${guardFilePatch}EOF`,
     `apply_patch @"\n${patchText('$(Get-Location)/x.txt')}"@`, `apply_patch @"\n${patchText('a`$b.txt')}"@`, `apply_patch @"\n${patchText('README.md', ['@@', '-a', '+$x'])}"@`]) {
-    assertDenied(preTool('Bash', { command }), "Use: @'...'@ (single-quoted here-string)");
+    assertDenied(preTool('Bash', { command }), 'Use: the apply_patch tool');
   }
   const inline = patchText('README.md');
   assertAllowed(preTool('Bash', { command: `apply_patch @"\n${inline}"@` }));
@@ -968,7 +1069,7 @@ test('pre-tool passes a pre-bash block on as a deny with its replacement', () =>
 
 test('a pre-tool the adapter cannot read is refused; an unknown event or another unreadable event answers nothing', () => {
   assertDenied(runAdapter('pre-tool', null, { rawInput: '{not json' }), 'the Codex guard adapter failed');
-  assertAllowed(runAdapter('no-such-event', {}));
+  assertAllowed(runAdapter('no-such-event', null, { rawInput: '{}' }));
   assertAllowed(runAdapter('prompt', null, { rawInput: '{not json' }));
 });
 

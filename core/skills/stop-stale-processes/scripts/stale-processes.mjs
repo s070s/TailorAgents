@@ -160,7 +160,8 @@ function leftoverKind(processInfo, scope) {
   if (scan.isWaitLoopShell(processInfo)) return 'wait loop';
   if (scan.isBrowser(processInfo)) return 'test browser';
   if (scan.isLighthouse(processInfo)) return 'lighthouse run';
-  if (String(processInfo.c || '').toLowerCase().includes(PLAYWRIGHT_MCP)) return 'Playwright MCP server';
+  // Windows writes a path to the package with backslashes
+  if (lib.normalizeSlashes(String(processInfo.c || '')).toLowerCase().includes(PLAYWRIGHT_MCP)) return 'Playwright MCP server';
   return 'Git tool';
 }
 

@@ -5,7 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const REPO_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-export const SHELL_POLICY_PATH = path.join(REPO_DIR, 'core', 'policy', 'shell-policy.json');
+const SHELL_POLICY_PATH = path.join(REPO_DIR, 'core', 'policy', 'shell-policy.json');
 // the indent of a rule line inside opencode.json's "permissions" list
 const OPENCODE_RULE_INDENT = '    ';
 
@@ -98,7 +98,7 @@ const TOML_LITERAL_END = "'''";
 
 // The body of core/agents/<name>.md without its front matter, for a Codex role file's developer_instructions
 // ('''...''', a TOML literal string: the body may hold any text but three single quotes).
-export function codexAgentInstructions(name) {
+function codexAgentInstructions(name) {
   const text = fs.readFileSync(path.join(AGENTS_DIR, `${name}.md`), 'utf8');
   const body = text.replace(FRONT_MATTER, '').trim();
   if (body.includes(TOML_LITERAL_END)) throw new Error(`core/agents/${name}.md holds ${TOML_LITERAL_END}, which ends a TOML literal string`);
@@ -109,7 +109,7 @@ const RULES_DIR = path.join(REPO_DIR, 'core', 'rules');
 
 // The body of core/rules/<name>.md without its front matter, for a client that inlines a short file-type rule into its
 // rules file instead of installing it as a skill whose description would cost as much as the rule.
-export function ruleBody(name) {
+function ruleBody(name) {
   const text = fs.readFileSync(path.join(RULES_DIR, `${name}.md`), 'utf8');
   return text.replace(FRONT_MATTER, '').trim();
 }

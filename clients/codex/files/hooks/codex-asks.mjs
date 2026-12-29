@@ -67,12 +67,12 @@ export function promptPrefixes(rulesText) {
   return prefixes;
 }
 
-// The prompt prefixes of the installed rules file; [] when it is missing or unreadable (nothing counts as covered).
+// The prompt prefixes of the installed rules file; null when it is missing or unreadable (the adapter then says so).
 export function installedPrefixes(configDir) {
   try {
     return promptPrefixes(fs.readFileSync(path.join(configDir, RULES_FILE), 'utf8'));
   } catch {
-    return [];
+    return null;
   }
 }
 

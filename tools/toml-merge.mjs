@@ -39,7 +39,7 @@ export const START_MARKER = '# >>> tailor-agents';
 export const END_MARKER = '# <<< tailor-agents';
 // the marker name before the repo was renamed from OptimizeAgentsForPc (2026-12-20), at the start of a line
 const FORMER_MARKER_LINE = /^# (>>>|<<<) optimize-agents(?=$|[\s:(])/gm;
-export const OWNED_PREFIX = '# owned: ';
+const OWNED_PREFIX = '# owned: ';
 const REPO_KEYS_PREFIX = '# repo-keys: ';
 const START_LINE = `${START_MARKER}: written by install.ps1 (TailorAgents), which rewrites everything up to the end marker; put your own root keys above this line and your own tables below the end marker; a list in here goes back to the repo's, and a whole table of your own outside wins over the one in here`;
 // Ends the start line when merge put a blank line above the block (the PC's text had none there), so remove takes that
@@ -489,7 +489,7 @@ export function parseToml(text) {
 }
 
 // "a.\"b c\"" -> ["a", "b c"]
-export function parseDottedKey(text) {
+function parseDottedKey(text) {
   const parser = new Parser(text);
   const key = parser.parseKey();
   if (parser.pos !== text.length) parser.fail('not a single key');

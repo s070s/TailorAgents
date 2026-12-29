@@ -1021,6 +1021,7 @@ finally {
 Write-NewIssue
 if ($script:BackedUpCount -gt 0) {
     Write-Output "$(if ($DryRun) { 'would back up' } else { 'backed up' }) $($script:BackedUpCount) file(s) before the uninstall changed or removed them, to: $BackupRoot"
+    Write-Output 'those copies can hold tokens and keys: delete that folder once you no longer need it'
 }
 Write-Output '--- steps only you can do'
 $oldNodeStep = Get-OldNodeStep

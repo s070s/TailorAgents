@@ -74,7 +74,8 @@ function runAdapter(eventName, payload, { rawInput } = {}) {
   const result = spawnSync(process.execPath, [ADAPTER, eventName], {
     input: rawInput ?? JSON.stringify(payload), encoding: 'utf8', timeout: HOOK_TIMEOUT_MS, cwd: PROJECT_DIR,
   });
-  assertNoGuardCrashSince(logSizeBefore);
+  // unreadable input is meant to log a failure line
+  if (rawInput === undefined) assertNoGuardCrashSince(logSizeBefore);
   const stdout = result.stdout || '';
   return { status: result.status, stdout, stderr: result.stderr || '', answer: stdout.trim() === '' ? null : JSON.parse(stdout) };
 }
@@ -407,10 +408,11 @@ test('pre-tool reads the input of an unknown tool as pre-read reads an MCP tool\
 test('pre-tool refuses a patch that deletes a file as it refuses rm: a deny with the ask hint', () => {
   const patch = '*** Begin Patch\n*** Update File: a.txt\n@@\n-x\n+y\n*** Delete File: old.txt\n*** End Patch\n';
   const result = preTool('Edit', patch);
-  assertDenied(result, adapter.ASK_HINT);
+  assertDenied(result, 'Remove-Item -LiteralPath ');
+  assertDenied(result, 'no file of this patch was changed');
   assert.ok(result.answer.permissionDecisionReason.startsWith(`hook pre-edit-write: deleting ${path.join(PROJECT_DIR, 'old.txt')} needs`),
     result.answer.permissionDecisionReason);
-  assertDenied(preTool('apply_patch', { input: patch }), adapter.ASK_HINT);
+  assertDenied(preTool('apply_patch', { input: patch }), 'Remove-Item -LiteralPath ');
 });
 
 test('pre-tool passes a pre-bash block on as a deny with its replacement', () => {
@@ -437,7 +439,7 @@ test('the adapter answers through a config folder that is a junction or symlink'
 test('pre-tool fails closed: an unreadable payload is a deny; other events and an unknown event fail open', () => {
   assertDenied(runAdapter('pre-tool', null, { rawInput: '{not json' }), 'copilot-adapter failed: ');
   assertAllowed(runAdapter('prompt', null, { rawInput: '{not json' }));
-  assertAllowed(runAdapter('no-such-event', {}));
+  assertAllowed(runAdapter('no-such-event', null, { rawInput: '{}' }));
 });
 
 // A call without a tool name went to pre-read and passed when its input named no foreign path (ADAPT-06).
@@ -448,6 +450,69 @@ test('pre-tool refuses a call without a tool name, whatever its input', () => {
 
 // permissionRequest payload as probed 2026-11-24 (docs/CLIENT-FACTS.md): hookName, sessionId, timestamp, cwd, toolName,
 // toolInput (an object), permissionSuggestions.
+// --- audit 4 ---
+// A tree of its own without one file or with a stand-in for one, so the other tests keep the rendered one.
+function changedTree(name, relativePath, content) {
+  const tree = path.join(SCRATCH_DIR, name);
+  fs.cpSync(TREE_DIR, tree, { recursive: true });
+  const target = path.join(tree, ...relativePath.split('/'));
+  if (content === null) fs.rmSync(target);
+  else fs.writeFileSync(target, content);
+  return tree;
+}
+
+function runTree(tree, eventName, payload) {
+  const result = spawnSync(process.execPath, [path.join(tree, 'hooks', 'copilot-adapter.mjs'), eventName], {
+    input: JSON.stringify({ session_id: path.basename(tree), cwd: PROJECT_DIR, ...payload }), encoding: 'utf8', timeout: HOOK_TIMEOUT_MS, cwd: PROJECT_DIR,
+  });
+  return { status: result.status, stdout: result.stdout, answer: result.stdout ? JSON.parse(result.stdout) : null };
+}
+
+const SILENCED = '// eslint-' + 'disable-next-line\n';
+
+test('an edit sent as a list or with renamed fields is checked or refused; a view passes (R4-ADCOPILOT-05)', () => {
+  const file = path.join(PROJECT_DIR, 'a.js');
+  for (const [tool, input] of [['multiedit', { path: file, edits: [{ old_str: 'a', new_str: SILENCED }] }],
+    ['create', { path: file, file_text: SILENCED, old_str: null }], ['str_replace_editor', { command: 'insert', path: file, insert_text: SILENCED }]]) {
+    const refused = preTool(tool, input);
+    assert.ok(refused.answer && !refused.answer.permissionDecisionReason.includes('or no text'), `${tool}: ${refused.stdout}`);
+  }
+  assertDenied(preTool('edit', { path: file, oldText: 'a', newText: SILENCED }), 'or no text');
+  assertDenied(preTool('multiedit', { path: file, edits: [{ oldText: 'a' }] }), 'or no text');
+  assertAllowed(preTool('multiedit', { path: file, edits: [{ old_str: 'a', new_str: 'b' }] }));
+  assertAllowed(preTool('create', { path: file, file_text: '' }));
+  assertAllowed(preTool('str_replace_editor', { command: 'view', path: file }));
+  assertDenied(preTool('str_replace_editor', { command: 'view', path: FOREIGN_FILE }), FOREIGN_REFUSAL);
+});
+
+test('a shell call or a view without any input is refused (R4-G2ADCOPILOT-04)', () => {
+  assertDenied(preTool('Bash', undefined), 'no command text');
+  assertDenied(preTool('view', null), 'no input');
+  assertAllowed(preTool('powershell', {}));
+  assertAllowed(preTool('some-server-list', undefined));
+});
+
+test('a guard that prints no JSON refuses the call (R4-SWFAIL-05)', () => {
+  const ask = JSON.stringify({ hookSpecificOutput: { permissionDecision: 'ask', permissionDecisionReason: 'x' } });
+  const tree = changedTree('noisy-guard', 'hooks/cc/pre-bash.js', `process.stdout.write('x' + ${JSON.stringify(ask)});`);
+  const result = runTree(tree, 'pre-tool', { tool_name: 'Bash', tool_input: { command: 'git status' } });
+  assert.match(result.answer.permissionDecisionReason, /did not answer/);
+});
+
+test('a post-edit, session-start or stop script that is missing or crashes leaves a note or a log line (R4-ADCOPILOT-04)', () => {
+  const crash = "throw new Error('stub crash');";
+  const edit = { tool_name: 'Edit', tool_input: { path: 'a.txt', old_str: 'a', new_str: 'b' } };
+  for (const [name, content] of [['no-post', null], ['bad-post', crash]]) {
+    const edited = runTree(changedTree(name, 'hooks/cc/post-edit-write.js', content), 'post-tool', edit);
+    assert.match(edited.stdout, /was not checked after the edit/, name);
+  }
+  const started = runTree(changedTree('bad-start', 'hooks/cc/session-start.js', crash), 'session-start', { source: 'resume' });
+  assert.match(started.stdout, /session-start failed/);
+  const logged = hookLogSize();
+  runTree(changedTree('bad-stop', 'hooks/cc/stop.js', crash), 'stop', {});
+  assert.match(fs.readFileSync(HOOK_LOG_FILE, 'utf8').slice(logged), /copilot-adapter: error: stop\.js: did not answer/);
+});
+
 const permissionRequest = (toolName, toolInput, cwd = PROJECT_DIR) => runAdapter('permission-request', {
   hookName: 'permissionRequest', sessionId: 'test', timestamp: 1, cwd, toolName, toolInput, permissionSuggestions: [],
 });
