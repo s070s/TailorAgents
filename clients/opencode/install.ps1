@@ -246,15 +246,8 @@ function Install-OpenCodeApp {
     if (Test-Path -LiteralPath $desktopCli) {
         Write-Output "present: OpenCode Desktop (CLI $(Get-OpenCodeVersion $desktopCli))"
     }
-    elseif ($DryRun) {
-        Write-Output "dry-run: winget install -e --id $DesktopPackageId"
-    }
-    elseif (-not (Get-Command winget -ErrorAction SilentlyContinue)) {
-        $ManualSteps.Add("install OpenCode Desktop (https://opencode.ai/download, or winget install -e --id $DesktopPackageId once winget is available)")
-    }
     else {
-        Assert-NotTestInstall 'the OpenCode Desktop step'
-        Invoke-WingetInstall -PackageId $DesktopPackageId -Name 'OpenCode Desktop' | Out-Null
+        Install-MissingProgram -PackageId $DesktopPackageId -Name 'OpenCode Desktop' -Download 'https://opencode.ai/download'
     }
     # the 2.x CLI for terminals (`opencode`), unless one is on PATH already (an OpenCode 1 one is reported below)
     if (-not $ClientOptions.SkipCli) { Install-AppPackage @(Get-ClientApp | Where-Object { $_['kind'] -eq 'cli' })[0] }

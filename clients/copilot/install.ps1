@@ -161,13 +161,7 @@ function Install-CopilotApp {
     $onPath = Get-Command copilot -ErrorAction SilentlyContinue
     if ($onPath) { Write-Output "present: copilot ($($onPath.Source))"; return }
     if (Test-Path -LiteralPath $wingetExe) { Write-Output "present: copilot ($wingetExe)"; return }
-    if ($DryRun) { Write-Output "dry-run: winget install -e --id $CopilotPackageId"; return }
-    if (-not (Get-Command winget -ErrorAction SilentlyContinue)) {
-        $ManualSteps.Add("install the GitHub Copilot CLI (winget install -e --id $CopilotPackageId once winget is available)")
-        return
-    }
-    Assert-NotTestInstall 'the Copilot CLI step'
-    Invoke-WingetInstall -PackageId $CopilotPackageId -Name 'GitHub Copilot CLI' | Out-Null
+    Install-MissingProgram -PackageId $CopilotPackageId -Name 'GitHub Copilot CLI'
 }
 
 # A rendered tree's JSON file with the config-dir tokens filled in; $null when the tree lacks it (the caller says so:

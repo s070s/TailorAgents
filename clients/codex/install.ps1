@@ -402,13 +402,7 @@ function Install-CodexApp {
         if (-not $DryRun -and (Test-Path -LiteralPath (Join-Path $program.DirectoryName $CodexCommandFile))) { Add-CodexPathStep $program.DirectoryName }
         return
     }
-    if ($DryRun) { Write-Output "dry-run: winget install -e --id $CodexPackageId"; return }
-    if (-not (Get-Command winget -ErrorAction SilentlyContinue)) {
-        $ManualSteps.Add("install the Codex CLI (winget install -e --id $CodexPackageId once winget is available)")
-        return
-    }
-    Assert-NotTestInstall 'the Codex CLI step'
-    if (-not (Invoke-WingetInstall -PackageId $CodexPackageId -Name 'Codex CLI')) { return }
+    Install-MissingProgram -PackageId $CodexPackageId -Name 'Codex CLI'
     Sync-CodexCommand
     $installed = Get-CodexWingetProgram
     if ($installed -and -not (Get-Command codex -ErrorAction SilentlyContinue)) { Add-CodexPathStep $installed.DirectoryName }

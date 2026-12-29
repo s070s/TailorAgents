@@ -120,7 +120,7 @@ test('no client keeps its own winget install call: every program goes through In
     const text = fs.readFileSync(path.join(REPO_DIR, 'clients', client, 'install.ps1'), 'utf8');
     assert.ok(!/&\s*winget\s+install/.test(text), `${client}/install.ps1 calls winget install itself`);
   }
-  assert.equal(CLIENTS.filter(client => fs.readFileSync(path.join(REPO_DIR, 'clients', client, 'install.ps1'), 'utf8').includes('Invoke-WingetInstall')).length >= 3, true);
+  assert.equal(CLIENTS.filter(client => fs.readFileSync(path.join(REPO_DIR, 'clients', client, 'install.ps1'), 'utf8').includes('Install-MissingProgram')).length >= 3, true);
 });
 
 test('an npm program counts as running only when its package folder ends at a slash', { skip: noPwsh }, () => {
@@ -294,4 +294,25 @@ test('Write-Utf8LfFile replaces a file whole and leaves no temp file behind', { 
   assert.equal(status, 0, output);
   assert.match(output, /^files=a\.json$/m);
   assert.match(output, /^text=second\|$/m);
+});
+
+test('a winget install that a restart finishes is done, with a step to restart (R4-ININSTALL-06)', { skip: noPwsh }, () => {
+  const { status, output } = runApps('winget-restart', [
+    'function Add-RegistryPathToSession { $script:Refreshes++ }', '$Refreshes = 0',
+    '$worked = Invoke-WingetInstall -PackageId Pkg.A -Name "App A"',
+    '"worked=$worked issues=$($Issues.Count) changed=$ProgramChanged refreshes=$Refreshes"', '$ManualSteps',
+  ], { env: { FAKE_WINGET_INSTALL_EXIT: '-1978334967' } });
+  assert.equal(status, 0, output);
+  assert.match(output, /worked=True issues=0 changed=True refreshes=1/);
+  assert.equal(output.split(/\r?\n/).filter(line => line === 'restart Windows to finish installing App A').length, 1, output);
+});
+
+test('without winget a dry run names no winget command, only the step to do by hand (R4-ININSTALL-11)', { skip: noPwsh }, () => {
+  const { status, output } = runApps('dry-run-no-winget', [
+    'function Get-Command { param($Name, $CommandType, $ErrorAction) }', '$DryRun = $true',
+    `Install-AppPackage ${app('App A', 'Pkg.A')}`, '$ManualSteps',
+  ]);
+  assert.equal(status, 0, output);
+  assert.doesNotMatch(output, /dry-run: winget install/);
+  assert.match(output, /^install App A \(winget install -e --id Pkg\.A once winget is available\)/m);
 });

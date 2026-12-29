@@ -8,7 +8,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { openCodeShellAsks } from '../../tools/generators.mjs';
-import { INSTALL, PWSH_ARGS, REPO_DIR, SCRIPT_TIMEOUT_MS, installedHashes, newHome, newScratchRoot, noPwsh, readJson, removeScratchRoot, runInstall, runPwsh, scratchEnv, writeJson, writeTree } from './helpers.mjs';
+import { INSTALL, PWSH_ARGS, REPO_DIR, SCRIPT_TIMEOUT_MS, installedHashes, newHome, newScratchRoot, noPwsh, readJson, removeScratchRoot, runInstall, runPwsh, scratchEnv, writeFakeWinget, writeJson, writeTree } from './helpers.mjs';
 
 const RETIRED_REPO_FILE = 'skills/retired-example/SKILL.md';
 
@@ -421,6 +421,8 @@ function pwshPath() {
 function openCodeStepOutput(files, { desktop = false, desktopFolder = '@opencode-aidesktop' } = {}) {
   const layout = newHome(scratchRoot, `cli-${crypto.randomBytes(3).toString('hex')}`);
   fs.rmSync(path.join(layout.bin, 'opencode.cmd'));
+  // without a winget the step is one to do by hand, not a dry-run command
+  writeFakeWinget(layout);
   for (const [name, lines] of Object.entries(files)) fs.writeFileSync(path.join(layout.bin, name), ['@echo off', ...lines, ''].join('\r\n'));
   const systemRoot = process.env.SystemRoot || 'C:\\Windows';
   if (desktop) {
