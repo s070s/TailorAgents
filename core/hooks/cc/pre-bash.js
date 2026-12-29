@@ -281,6 +281,14 @@ const FLAG_WRAPPERS = new Map([
   ['wsl', { valueFlags: WSL_VALUE_FLAGS, ownActions: WSL_OWN_ACTIONS, operand: /^~$/, flagsAfterOperand: true }],
   ['xargs', { valueFlags: XARGS_VALUE_FLAGS }],
   ['setsid', { valueFlags: [] }],
+  // busybox rm -rf x runs its own rm
+  ['busybox', { valueFlags: [] }],
+  // watch joins its words to one shell text
+  ['watch', { valueFlags: ['-n', '--interval', '-q', '--equexit'], runsText: true }],
+  ['xvfb-run', { valueFlags: ['-n', '--server-num', '-e', '--error-file', '-f', '--auth-file', '-p', '--xauth-protocol', '-s',
+    '--server-args', '-w', '--wait'] }],
+  // script -qc '<text>' <file>; on macOS script <file> <command>
+  ['script', { valueFlags: ['-t', '-I', '-O', '-B', '-T', '-m', '-E', '-o'], operand: /./, commandFlag: /^(?:-[a-z]*c|--command)(?:=([\s\S]*))?$/ }],
   ['gsudo', { valueFlags: ['-u', '--user', '-i', '--integrity', '--loglevel'] }],
   // (the variables after them are skipped as any VAR=value is)
   ['cross-env', { valueFlags: [] }],
@@ -301,8 +309,10 @@ const WRAPPER_ENV_FILE_FLAGS = new Map([
   ['dotenv-cli', ['-e']],
   ['env-cmd', ['-f', '--file']],
 ]);
+const DOPPLER_VALUE_FLAGS = ['-p', '--project', '-c', '--config', '-t', '--token', '--scope', '--config-dir'];
 // Programs that run a command only after a word of their own (poetry run <command>): that word, the flags before and after it
-// that take a value, and whether a name comes first (npm explore <package> -- <command>).
+// that take a value, and whether a name comes first (npm explore <package> -- <command>). `commandFlag`, here and above: a flag
+// whose value is the whole command as one shell text.
 const SUBCOMMAND_WRAPPERS = new Map([
   ['poetry', { subcommand: 'run', globalValueFlags: ['-C', '--directory', '-P', '--project'], valueFlags: [] }],
   ['pipenv', { subcommand: 'run', globalValueFlags: ['--python'], valueFlags: [] }],
@@ -310,6 +320,14 @@ const SUBCOMMAND_WRAPPERS = new Map([
   ['fnm', { subcommand: 'exec', globalValueFlags: ['--fnm-dir', '--log-level', '--arch'], valueFlags: ['--using'] }],
   ['volta', { subcommand: 'run', globalValueFlags: [], valueFlags: ['--node', '--npm', '--pnpm', '--yarn', '--env'] }],
   ['npm', { subcommand: 'explore', globalValueFlags: ['--prefix', '-C'], valueFlags: [], takesName: true }],
+  ['bundle', { subcommand: 'exec', globalValueFlags: [], valueFlags: [] }],
+  ['direnv', { subcommand: 'exec', globalValueFlags: [], valueFlags: [], takesName: true }],
+  ['doppler', { subcommand: 'run', globalValueFlags: DOPPLER_VALUE_FLAGS, valueFlags: [...DOPPLER_VALUE_FLAGS, '--mount', '--mount-format',
+    '--mount-template', '--mount-max-reads', '--fallback', '--name-transformer'], commandFlag: /^--command(?:=([\s\S]*))?$/ }],
+  ['op', { subcommand: 'run', globalValueFlags: ['--account', '--config', '--session'], valueFlags: ['--env-file', '--account'] }],
+  ['pdm', { subcommand: 'run', globalValueFlags: ['-c', '--config'], valueFlags: ['-p', '--project'] }],
+  ['hatch', { subcommand: 'run', globalValueFlags: ['-e', '--env', '-p', '--project', '--data-dir', '--cache-dir', '--config'], valueFlags: [] }],
+  ['pipx', { subcommand: 'run', globalValueFlags: [], valueFlags: ['--spec', '--python', '--pip-args', '--index-url', '-i', '--with'] }],
 ]);
 // mise's global flags that take a value (mise -C app exec -- git push)
 const MISE_VALUE_FLAGS = ['-C', '--cd', '-E', '--env', '-j', '--jobs', '--log-level', '--output'];
@@ -480,7 +498,12 @@ const SPELLED_ONLY_ENTRIES = new Set(['worktree-script-remove-force', 'vercel-pr
   'gh-run-delete', 'python-twine-upload', 'poetry-publish', 'gem-push', 'choco-push', 'npm-audit-fix', 'pnpm-audit-fix',
   'yarn-global-add', 'python-project-install', 'conda-install', 'uv-tool-upgrade', 'mise-upgrade', 'dotnet-tool-update',
   'dotnet-package-add', 'wsl-unregister', 'shx-rm', 'registry-change', 'registry-item-change', 'netsh-change', 'schtasks-change',
-  'npm-config-set', 'npm-set']);
+  'npm-config-set', 'npm-set', 'git-apply-reverse', 'patch-reverse', 'git-history-rewrite', 'history-rewrite-tool', 'history-rewrite-script',
+  'git-lfs-migrate', 'git-worktree-reset-branch', 'git-fetch-reset-branch', 'git-fetch-force-branch', 'git-prune', 'tool-publish',
+  'registry-publish', 'npm-package-change', 'docker-remove-volumes', 'wrangler-delete', 'wrangler-resource-delete', 'wrangler-secret-change',
+  'wrangler-d1-sql', 'wrangler-d1-migrate', 'deploy-cli-remove', 'orm-db-drop', 'database-client-drop', 'terraform-apply', 'aws-delete',
+  'cloud-delete', 'rclone-delete', 'archive-delete-sources', 'zip-move', 'project-package-install', 'linux-package-install', 'pacman-change',
+  'corepack-change', 'editor-extension', 'gh-item-delete', 'linux-service-change']);
 // An argPattern that names one file, (^|[\\/])land\.mjs$, as its source; group 1: the name with its dots escaped.
 const FILE_NAME_PATTERN = /^\(\^\|\[\\\\\/\]\)((?:[\w-]|\\\.)+)\$$/;
 // Flags of commands with an option ask entry (rg --pre, fd --exec, git rm -f) whose next word is their value, never
@@ -506,9 +529,13 @@ const PACKAGE_EXEC_SUBCOMMANDS = new Map([
   ['yarn', new Set(['dlx', 'exec'])],
   ['bun', new Set(['x'])],
 ]);
-// Tools these managers run by their bare name (pnpm vercel deploy), as with exec: those whose commands ask, start a browser or never end.
+// These managers run a tool by its bare name (pnpm vercel deploy), as with exec: every command of the ask list counts, and
+// these, which start a browser, never end, stop a process or run another command.
 const PACKAGE_BIN_RUNNERS = new Set(['pnpm', 'yarn', 'bun']);
-const PACKAGE_BIN_TOOLS = new Set(['vercel', 'netlify', 'firebase', 'wrangler', 'turbo', 'playwright', 'cypress']);
+const PACKAGE_BIN_TOOLS = new Set(['turbo', 'playwright', 'cypress', 'cross-env', 'cross-env-shell', 'env-cmd', 'dotenv', 'dotenv-cli',
+  'concurrently', 'kill-port', 'kill-port-process', 'fkill', 'fkill-cli']);
+// ... but not the ask list's names that are a subcommand of a manager (pnpm rm, yarn npm publish) or a usual script (yarn bundle).
+const NO_PACKAGE_BINS = new Set(['rm', 'unlink', 'npm', 'patch', 'bundle']);
 const PACKAGE_EXEC_VALUE_FLAGS = ['-p', '--package', '-w', '--workspace', ...NPM_SETTING_FLAGS];
 const NPM_EXEC_CALL_FLAGS = new Set(['-c', '--call']);
 // uvx, uv tool run and uv run run the command after their flags; the flags that take a value.
@@ -3493,6 +3520,14 @@ function wrapperText(words, index, { textFlags = [], runsText }) {
   return words.slice(index, valuesAt < 0 ? undefined : valuesAt).join(' ');
 }
 
+// The shell text a wrapper's own command flag holds (script -qc '<text>', doppler run --command '<text>'); null without one.
+function commandFlagText(words, index, commandFlag) {
+  if (!commandFlag) return null;
+  const end = words.indexOf('--', index);
+  const at = words.findIndex((word, position) => position > index && (end < 0 || position < end) && commandFlag.test(word));
+  return at < 0 ? null : commandFlag.exec(words[at])[1] ?? words[at + 1] ?? '';
+}
+
 // forfiles [/p dir] ... /c "<command>": the command line cmd runs for each file; null without one.
 function forfilesText(words, index) {
   const flagIndex = words.findIndex((word, position) => position > index && /^\/\/?c$/i.test(word));
@@ -3552,6 +3587,10 @@ function commandStart(words, wrapped = null, dialect = 'posix') {
       index = cmdStartProgramIndex(words, index + 1);
     } else if (dialect === 'cmd' && word === 'call') {
       index++;
+    } else if (commandFlagText(words, index, (wrapper || SUBCOMMAND_WRAPPERS.get(name))?.commandFlag) !== null) {
+      const { commandFlag } = wrapper || SUBCOMMAND_WRAPPERS.get(name);
+      if (wrapped) Object.assign(wrapped, { text: commandFlagText(words, index, commandFlag), dialect: 'posix' });
+      return words.length;
     } else if (wrapper) {
       const after = skipFlags(words, index + 1, wrapper.valueFlags);
       if (wrapper.ownActions && words.slice(index + 1, after).some(flag => wrapper.ownActions.test(flag))) return index;
@@ -3640,6 +3679,8 @@ const VERSIONED_INTERPRETER = /^(python|node|perl|php|ruby)(?!3$)(?:w|\d[\d.]*w?
 // npx @changesets/cli runs the program changeset, whose name the package's does not end in
 const CHANGESETS_PACKAGE = /^@changesets\/cli(?:@|$)/i;
 
+const isPackageBin = word => PACKAGE_BIN_TOOLS.has(word) || (!NO_PACKAGE_BINS.has(word) && Boolean(askEntriesByCommand()?.has(word)));
+
 // npm --yes exec, pnpm -r exec, yarn workspace web exec, bun --cwd x x: the index of the package manager's exec
 // subcommand after its flags (a PACKAGE_VALUE_FLAGS flag takes the next word) and yarn's workspace <name>; -1 when the
 // subcommand is no exec one.
@@ -3657,8 +3698,8 @@ function packageExecIndex(words, index) {
   }
   const subcommand = (words[position] || '').toLowerCase();
   // pnpm vercel deploy: the tool stands where exec would; pnpm run playwright test: behind run
-  if (PACKAGE_BIN_RUNNERS.has(name) && PACKAGE_BIN_TOOLS.has(subcommand)) return position - 1;
-  if (PACKAGE_BIN_RUNNERS.has(name) && subcommand === 'run' && PACKAGE_BIN_TOOLS.has(words[position + 1])) return position;
+  if (PACKAGE_BIN_RUNNERS.has(name) && isPackageBin(subcommand)) return position - 1;
+  if (PACKAGE_BIN_RUNNERS.has(name) && subcommand === 'run' && isPackageBin(words[skipFlags(words, position + 1, [])])) return position;
   return subcommands.has(subcommand) ? position : -1;
 }
 
@@ -12135,6 +12176,69 @@ function refuseListedCheckout(tokens, context) {
   if (tokens.slice(index + 1).some(token => token.listed || namesListedFiles(token, context))) pathCheckoutBlocked();
 }
 
+// git diff | git apply -R, git diff > x.patch; patch -R < x.patch: a diff of the work tree put back throws its changes away as
+// git checkout -- <file> does. Any other reverse patch asks (shell-policy.json: git-apply-reverse, patch-reverse).
+function checkReversedDiff(command, line, at, context) {
+  const words = command.words.map(token => token.value);
+  const start = commandStart(words, null, context.dialect);
+  const args = words.slice(start + 1);
+  if (!appliesInReverse(commandName(words[start] || ''), args)) return;
+  const readsDiffFile = [...args, ...command.inputs].some(word => holdsWorkTreeDiff(word.replace(/^(?:-i|--input=)/, ''), context));
+  if (readsDiffFile || printsWorkTreeDiff(command.afterInputProcess ? line.commands[at + 1] : null, context) || readsWorkTreeDiff(line, at, context)) {
+    stop('never discard changes you did not make', 'git diff to see the changes; restoring files needs the owner\'s go');
+  }
+}
+
+// The value letters keep git apply -p1 and patch -i <file> from being read as a group with an R. git apply with one of the
+// harmless flags only looks, or takes the changes out of the index and leaves the files alone.
+const GIT_APPLY_VALUE_LETTERS = 'pC';
+const PATCH_VALUE_LETTERS = 'pidoDFgBrVxYz';
+const GIT_APPLY_HARMLESS_FLAG = /^--(?:check|stat|numstat|summary|cached)$/;
+
+function appliesInReverse(name, args) {
+  if (name === 'patch') return hasGitFlag(args, '--reverse', 5, 'R', PATCH_VALUE_LETTERS) && !args.includes('--dry-run');
+  if (name !== 'git') return false;
+  const index = gitSubcommandIndex(args);
+  const rest = args.slice(index + 1);
+  return args[index] === 'apply' && hasGitFlag(rest, '--reverse', 5, 'R', GIT_APPLY_VALUE_LETTERS) && !rest.some(arg => GIT_APPLY_HARMLESS_FLAG.test(arg));
+}
+
+const holdsWorkTreeDiff = (word, context) => context.diffFiles.size > 0 && context.diffFiles.has(scriptFileKey(word, context));
+
+// True when the pipe that feeds a command starts with a diff of the work tree (git diff | tee a.patch | git apply -R) or a file that holds one.
+function readsWorkTreeDiff({ commands, producers }, at, context) {
+  for (let producer = producers[at]; producer; producer = producers[producer.start]) {
+    const isDiff = printer => printsWorkTreeDiff(printer, context)
+      || [...printer.words.map(token => token.value), ...printer.inputs].some(word => holdsWorkTreeDiff(word, context));
+    if (commands.slice(producer.start, producer.end + 1).some(isDiff)) return true;
+  }
+  return false;
+}
+
+// git diff and git stash show print changes of the work tree; not git diff --cached or a diff of two commits.
+function printsWorkTreeDiff(command, context) {
+  const words = command ? command.words.map(token => token.value) : [];
+  const start = commandStart(words, null, context.dialect);
+  if (commandName(words[start] || '') !== 'git') return false;
+  const args = words.slice(start + 1);
+  const index = gitSubcommandIndex(args);
+  const rest = args.slice(index + 1);
+  if (args[index] === 'stash') return rest[0] === 'show';
+  if (args[index] !== 'diff' || rest.some(arg => /^--(?:cached|staged)$/.test(arg))) return false;
+  const folders = commandFolders(context, gitFolderChanges(args.slice(0, index), words.slice(0, start)));
+  const revisions = beforeDashes(rest).filter(arg => !arg.startsWith('-') && !folders.some(folder => pathExists(folder, toWindowsPath(arg))));
+  return revisions.length < 2 && !revisions.some(arg => /[^/\\.]\.\.|\.\.\.?[^/\\.]/.test(arg));
+}
+
+// The files this command writes a diff of the work tree to: git diff > x.patch, git diff --output=x.patch, git diff | tee x.patch
+function recordDiffFiles(command, line, at, context, files) {
+  const printsDiff = printsWorkTreeDiff(command, context);
+  if (!printsDiff && !(files.length > 0 && readsWorkTreeDiff(line, at, context))) return;
+  const words = command.words.map(token => token.value);
+  const outputs = words.map((word, position) => (words[position - 1] === '--output' ? word : /^--output=(.+)/.exec(word)?.[1])).filter(Boolean);
+  [...files, ...(printsDiff ? outputs : [])].forEach(file => context.diffFiles.add(scriptFileKey(file, context)));
+}
+
 // True for a word with an expansion that gives names of a listing: $(git ls-files), or a variable of holdsListedFiles.
 function namesListedFiles(token, context) {
   const { refs = [] } = token.candidatesOf || token;
@@ -13957,8 +14061,10 @@ function printedText(printer, context, dialect) {
 
 const scriptFileKey = (file, context) => path.resolve(context.gitFolders[0], foreign.expandWord(file) || file).toLowerCase();
 
-function recordWrittenScript(commands, index, producer, context, dialect) {
+function recordWrittenScript(line, index, context, dialect) {
+  const { commands } = line;
   const command = commands[index];
+  const producer = line.producers[index];
   const words = command.words.map(token => token.value);
   const start = commandStart(words, null, dialect);
   const written = commandName(words[start] || '');
@@ -13968,6 +14074,7 @@ function recordWrittenScript(commands, index, producer, context, dialect) {
   const target = command.redirectTokens.at(-1);
   const files = isWriter ? writeCommandTargets(name, args, dialect)
     : command.outputTarget === undefined ? [] : [resolvedRedirectTarget(target, command.outputTarget, context)];
+  recordDiffFiles(command, line, index, context, files);
   if (files.length === 0) return;
   let text = null;
   const [value] = isWriter && dialect === 'powershell' && name !== 'tee-object' ? contentValueIndexes(name, args) : [];
@@ -14002,9 +14109,17 @@ const JS_STARTERS = /(?:(?<![.\w$])|\b(?:child_process['"`]?\s*\)?|childProcess|
 const PYTHON_STARTERS = /\b(?:subprocess|sp)\s*\.\s*(?:run|call|check_call|check_output|Popen|getoutput|getstatusoutput)\s*\(|\bos\s*\.\s*(?:system|popen)\s*\(|\bcreate_subprocess_(?:exec|shell)\s*\(|(?<![.\w])(?:Popen|check_call|check_output|getoutput)\s*\(/g;
 const PYTHON_IMPORTED_STARTERS = /(?<![.\w])(?:run|call|system|popen)\s*\(/g;
 const PYTHON_IMPORTS = /\bfrom\s+(?:subprocess|os)\s+import\b/;
+// import subprocess as s, and the names a from subprocess import run as r, PIPE gives
+const PYTHON_MODULE_ALIAS = /\b(?:subprocess|os)\s+as\s+(\w+)/g;
+const PYTHON_IMPORT_LIST = /\bfrom\s+(?:subprocess|os)\s+import\s*(\([^)]*\)|[^\n;]*)/g;
+const PYTHON_NAME_ALIAS = /\b(?:run|call|check_call|check_output|Popen|getoutput|getstatusoutput|system|popen)\s+as\s+(\w+)/g;
+// run(args=['git', 'push']), run(shlex.split('git push'))
+const PYTHON_BEFORE_COMMAND = /\s*(?:args\s*=\s*)?(?:(?:shlex\s*\.\s*)?split\s*\(\s*)?/y;
 const SCRIPT_STARTERS = /(?:(?<![.\w$>:])|\b(?:Kernel|IO)\s*\.\s*)(?:system|exec|shell_exec|passthru|popen|proc_open|spawn)\b\s*\(?/g;
 const SCRIPT_COMMAND_TEXTS = /(?:\bqx|%x)\s*(?:\(([^)]*)\)|\{([^}]*)\}|\[([^\]]*)\]|([/|!])((?:(?!\4).)*)\4)|`([^`]*)`/g;
-const CODE_COMMENT_OR_TEXT = /'''[\s\S]*?'''|"""[\s\S]*?"""|`(?:\\[\s\S]|[^`\\])*`|'(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*"|\/\/[^\n]*|\/\*[\s\S]*?\*\//g;
+const PYTHON_COMMENT_OR_TEXT = /'''[\s\S]*?'''|"""[\s\S]*?"""|'(?:\\[\s\S]|[^'\\\n])*'|"(?:\\[\s\S]|[^"\\\n])*"|#[^\n]*/g;
+// (the last form is a regular expression, which stands where a value may start: s.replace(/'/g, 'x'), return /"/.test(s))
+const JS_COMMENT_OR_TEXT = /`(?:\\[\s\S]|[^`\\])*`|'(?:\\[\s\S]|[^'\\\n])*'|"(?:\\[\s\S]|[^"\\\n])*"|\/\/[^\n]*|\/\*[\s\S]*?\*\/|\/(?<=(?:^|[(,=:[!&|;{}?+>\n]|\breturn)\s*\/)(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\\n[])+\//g;
 // a text at this place of the code, with the letters that may stand before it (r'...', f"...")
 const CODE_TEXT_AT = /\s*([rRbBuUfF]{0,2})(?:'''([\s\S]*?)'''|"""([\s\S]*?)"""|`((?:\\[\s\S]|[^`\\])*)`|'((?:\\.|[^'\\\n])*)'|"((?:\\.|[^"\\\n])*)")\s*/y;
 // stands for a value the code works out
@@ -14015,7 +14130,12 @@ const SCRIPT_LANGUAGES = new Set(['perl', 'ruby', 'php']);
 function startersIn(name, code) {
   if (SCRIPT_LANGUAGES.has(name)) return [SCRIPT_STARTERS];
   if (!PYTHON_COMMANDS.has(name)) return [JS_STARTERS];
-  return PYTHON_IMPORTS.test(code) ? [PYTHON_STARTERS, PYTHON_IMPORTED_STARTERS] : [PYTHON_STARTERS];
+  const starters = PYTHON_IMPORTS.test(code) ? [PYTHON_STARTERS, PYTHON_IMPORTED_STARTERS] : [PYTHON_STARTERS];
+  const modules = [...code.matchAll(PYTHON_MODULE_ALIAS)].map(match => match[1]);
+  const names = [...code.matchAll(PYTHON_IMPORT_LIST)].flatMap(list => [...list[1].matchAll(PYTHON_NAME_ALIAS)].map(match => match[1]));
+  if (modules.length > 0) starters.push(new RegExp(`(?<![.\\w])(?:${modules.join('|')})\\s*\\.\\s*(?:run|call|check_call|check_output|Popen|getoutput|getstatusoutput|system|popen)\\s*\\(`, 'g'));
+  if (names.length > 0) starters.push(new RegExp(`(?<![.\\w])(?:${names.join('|')})\\s*\\(`, 'g'));
+  return starters;
 }
 
 function commandTextsInCode(name, code) {
@@ -14024,15 +14144,20 @@ function commandTextsInCode(name, code) {
   const own = isScript ? [...code.matchAll(SCRIPT_COMMAND_TEXTS)].map(match => match.slice(1).filter((part, at) => part && at !== 3).join('')) : [];
   if (calls.length === 0) return own;
   // a call in a text of the code (a test case, a message) or in a comment starts nothing; one in a ${ } of a text does
-  const texts = isScript ? [] : [...code.matchAll(CODE_COMMENT_OR_TEXT)];
-  const isInText = at => texts.some(({ index, 0: text }) => at > index && at < index + text.length
+  const pattern = PYTHON_COMMANDS.has(name) ? PYTHON_COMMENT_OR_TEXT : JS_COMMENT_OR_TEXT;
+  const texts = isScript ? [] : [...code.matchAll(pattern)];
+  // a quote left over: the hook paired the quotes wrongly (if (x) /it's/.test(y)), so every call counts
+  const isUnpaired = !isScript && /['"`]/.test(code.replace(pattern, ''));
+  const isInText = at => !isUnpaired && texts.some(({ index, 0: text }) => at > index && at < index + text.length
     && !(text.startsWith('`') && /\$\{[^}]*$/.test(text.slice(0, at - index))));
   return [...own, ...calls.filter(({ index }) => !isInText(index)).map(call => commandOfCall(code, call.index + call[0].length)).filter(Boolean)];
 }
 
 // The shell text of the command a call's arguments give, from the place after its ( on; null when its program is not written out.
 function commandOfCall(code, start) {
-  const first = codeArgument(code, start);
+  PYTHON_BEFORE_COMMAND.lastIndex = start;
+  PYTHON_BEFORE_COMMAND.test(code);
+  const first = codeArgument(code, PYTHON_BEFORE_COMMAND.lastIndex);
   if (first.list) return first.list.map(quotedCodeWord).join(' ');
   if (first.text === null) return null;
   // spawnSync('git', ['push']), new Deno.Command('git', { args: ['push'] }), system('git', 'push')
@@ -14900,6 +15025,7 @@ function analyzeText(text, context, depth, dialect, inputsRunAsScript = false) {
     context.namesUse = namesUse;
     checkCandidateReadings(command, context, line, index);
     checkListedCheckout(command, line, index, context);
+    checkReversedDiff(command, line, index, context);
     // (Copy-Item (Join-Path $PWD $f) "$HOME\x\$f": the words after a ( ) are not among the command's own;
     // xargs ${CAT:-cat -n}: its input goes to the words the expansion gives)
     const written = command.xargsSource ? { ...command, words: command.xargsSource.words } : command;
@@ -14912,7 +15038,7 @@ function analyzeText(text, context, depth, dialect, inputsRunAsScript = false) {
     recordSettledFolder(command, unexpanded, context);
     recordDirectoryChange(command, context);
     recordCopiedFiles(command, context);
-    recordWrittenScript(commands, index, producers[index], context, dialect);
+    recordWrittenScript(line, index, context, dialect);
     for (let close = 0; dialect === 'posix' && close < command.closesAfter && subshellProfileVariables.length > 0; close++) {
       context.profileVariables = subshellProfileVariables.pop();
       context.gitFolders = subshellGitFolders.pop();
@@ -15082,7 +15208,7 @@ lib.main(HOOK, input => {
     dialect: null, depth: 0, profileVariables: new Set(), gitHooksSwitches: new Set(), gitIndexFile: null, knownValues: new Map(), uncertainRun: false,
     inUnknownFolder: false, shellAliases: new Map(), candidates: new LayeredValues(new Map()), candidateBlocks: [], candidateDirectories: [],
     namesUse: null, blockItem: null, passesNames: false, inSubmodules: false, commandTexts: new Set(), unstagedPaths: [],
-    gitFolders: [toWindowsPath(startDirectory)], copiedFiles: [], guardPrinters: new Map(), guardVariables: new Map(), writtenScripts: new Map(), scriptsRead: new Set(),
+    gitFolders: [toWindowsPath(startDirectory)], copiedFiles: [], guardPrinters: new Map(), guardVariables: new Map(), writtenScripts: new Map(), diffFiles: new Set(), scriptsRead: new Set(),
     ambiguousVariables: ambiguousVariables(command), envSetupShadowed: ENV_SETUP_TOOL_DEFINITION.test(command),
     unknownValues: new Set(POWERSHELL_VARIABLE_WRITE.test(command) ? ['powershell'] : []),
     pathDirectories: [foreign.directoryOf(path.resolve(startDirectory), [])].filter(Boolean) };

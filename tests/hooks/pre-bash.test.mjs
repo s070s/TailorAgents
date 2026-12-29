@@ -15,6 +15,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { configSecretCases, credentialPathCases, fillPlaceholders, foreignRootCases, guardFileCases, loadCases, placeholderValues, toGitBashPath } from '../core/pre-bash-cases.mjs';
+import { expandArgv, readShellPolicy } from '../../tools/generators.mjs';
 import { REPO_DIR, ALL_CLIENTS, BASH_CLIENTS, describeEachClient, hookEnvironment, makeScratchTemp, SCRATCH_BASE } from '../support/rendered-clients.mjs';
 
 const DEFAULT_CWD = REPO_DIR.replace(/\\/g, '/');
@@ -128,7 +129,7 @@ function createHarness(target, tempRoot = TEMP_ROOT) {
     }
   }
 
-  return { HOOK, TEMP_NAME, resolveCommand, runHook, runHookAsync, checkResult };
+  return { HOOK, TEMP_NAME, resolveCommand, runHook, runHookAsync, checkResult, hookOutput, permissionDecision };
 }
 
 // The case tests run this many hooks at once, each harness with its own scratch TEMP (so its hooks.log check sees
@@ -1343,7 +1344,7 @@ describeEachClient(BASH_CLIENTS, target => {
 });
 
 describeEachClient(ALL_CLIENTS, target => {
-  const { HOOK, TEMP_NAME, runHook, checkResult } = createHarness(target);
+  const { HOOK, TEMP_NAME, runHook, checkResult, hookOutput, permissionDecision } = createHarness(target);
   // the command form per shell dialect: 'tool-name' (claude, opencode) reads a Bash tool call as POSIX shell
   const POWERSHELL = target.client.shellDialect === 'powershell';
   const FIND_COMMAND = POWERSHELL ? 'cd x; Get-ChildItem -Recurse' : 'cd x && find .';
@@ -1631,6 +1632,23 @@ describeEachClient(ALL_CLIENTS, target => {
       checkResult(runHook('echo x', { hook }), 'silent');
       checkResult(runHook('git push', { hook }), 'ask', 'git push');
     });
+  });
+
+  // One command of every ask entry with a plain form, run as pnpm X, yarn X, yarn run X and bun run X: a list of tools kept
+  // by hand fell behind the policy once (R5-G1-03). Left out: the managers' own subcommands, PowerShell's cmdlets
+  // and sc, which is Set-Content in PowerShell.
+  test('a package manager that runs a tool by its bare name asks what npx asks', () => {
+    const NO_BINS = new Set(['npm', 'pnpm', 'yarn', 'bun', 'rm', 'patch', 'bundle', 'sc']);
+    const plainForms = readShellPolicy().ask.flatMap(entry => entry.native.filter(item => item.argv).slice(0, 1))
+      .map(item => expandArgv(item.argv)[0]).filter(([name]) => name === name.toLowerCase() && !NO_BINS.has(name));
+    assert.ok(plainForms.length > 60, String(plainForms.length));
+    const reasonsOf = runner => {
+      const { stdout, stderr } = runHook(plainForms.map(words => `${runner} ${words.join(' ')} x`).join('; '));
+      assert.equal(permissionDecision(stdout), 'ask', stderr);
+      return hookOutput(stdout).permissionDecisionReason;
+    };
+    const expected = reasonsOf('npx');
+    for (const runner of ['pnpm', 'yarn', 'yarn run', 'bun run']) assert.equal(reasonsOf(runner), expected, runner);
   });
 
   // The refusal says where an exact PID comes from; TaskStop only where the client shows background tasks (G10G11-13)
