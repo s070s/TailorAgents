@@ -8358,10 +8358,15 @@ function printedPaths(command, name, args, context) {
 // with its first line, or the last line printed at the end (END{print NR} is a count).
 const SED_LINE = '(?:\\d+|\\$(?:\\w+|\\{\\w+\\}|\\(.*\\))?)';
 const SED_PRINTS_ONE_LINE = new RegExp(`^${SED_LINE}\\s*(?:p(?:\\s*;\\s*(?:${SED_LINE})?\\s*q)?|\\{\\s*p\\s*(?:;\\s*q\\s*)?;?\\s*\\})$`);
-const SED_KEEPS_ONE_LINE = new RegExp(`^(?:1\\s*q|${SED_LINE}\\s*(?:!\\s*d|q\\s*;\\s*d))$`);
-const AWK_ONE_LINE = new RegExp(['NR\\s*==\\s*[^\\s{}|,;]+\\s*(?:&&[^{}|,]*)?(?:\\{[^{}]*\\})?', '[^{}]*\\{(?![^{}]*\\bif\\b)[^{}]*\\bexit\\s*;?\\s*\\}',
+const SED_KEEPS_ONE_LINE = new RegExp(`^(?:(?:1\\s*d\\s*;\\s*2|1)\\s*q|${SED_LINE}\\s*(?:!\\s*d|q\\s*;\\s*d))$`);
+const SED_SUBSTITUTION = /(^|[;{])\s*(?:\d+|\$)?\s*s([^\w\s\\;{}])(?:\\.|(?!\2)[^\\])*\2(?:\\.|(?!\2)[^\\])*\2[gIi\d]*\s*(?=[;}]|$)/g;
+const AWK_SETUP = /^BEGIN\s*\{(?![^{}]*\bprint)[^{}]*\}\s*;?\s*/;
+const AWK_LINE = 'NR\\s*==\\s*(?:\\$\\{\\w+\\}|\\$\\((?:[^()]|\\([^()]*\\))*\\)|\\$(?![({])|[^\\s{}|,;$])+\\s*';
+const AWK_FIELD = '\\$(?:\\d+|NF)';
+const AWK_ONE_LINE = new RegExp([`${AWK_LINE}(?:&&[^{}|,]*)?(?:\\{[^{}]*\\})?`, '[^{}]*\\{(?![^{}]*\\bif\\b)[^{}]*\\bexit\\s*;?\\s*\\}',
+  `\\{\\s*if\\s*\\(\\s*${AWK_LINE}\\)\\s*(?:\\{[^{}]*\\bprint\\b[^{}]*\\}|print\\b[^{};]*);?\\s*\\}`,
   '\\{\\s*print\\s*;?\\s*\\}\\s*;?\\s*NR\\s*==\\s*1\\s*\\{\\s*exit\\s*;?\\s*\\}',
-  '(?:[^{}]*\\{\\s*(\\w+)\\s*=\\s*\\$\\d+\\s*;?\\s*\\})?\\s*END\\s*\\{\\s*print(?:\\s+(?:\\$\\d+|\\1))?\\s*;?\\s*\\}']
+  `(?:[^{}]*\\{\\s*(\\w+)(?:\\[NR\\])?\\s*=\\s*${AWK_FIELD}\\s*;?\\s*\\})?\\s*END\\s*\\{\\s*print(?:\\s+(?:${AWK_FIELD}|\\1(?:\\[NR\\])?))?\\s*;?\\s*\\}`]
   .map(rule => `^${rule}$`).join('|'));
 
 // True when a filter may leave one line of many: head -1, tail -n 1, sed -n 5p, grep -m1, awk 'NR==1', select -First 1.
@@ -8370,9 +8375,11 @@ function leavesOneLine(name, args) {
   if (name === 'head' || name === 'tail') return /(?:^|\s)-(?:n\s*|-lines[= ])?1(?=\s|$)/.test(text);
   if (name === 'sed') {
     const printsOnly = shortGroupHas(args, 'n', 'efl') || args.includes('--quiet') || args.includes('--silent');
-    return (printsOnly ? SED_PRINTS_ONE_LINE : SED_KEEPS_ONE_LINE).test(args.filter(arg => !/^-./.test(arg)).join(';').trim());
+    const script = args.filter(arg => !/^-./.test(arg)).join(';').replace(SED_SUBSTITUTION, '$1')
+      .replace(/([;{])[;\s]+/g, '$1').replace(/^;/, '').replace(/;$/, '').trim();
+    return (printsOnly ? SED_PRINTS_ONE_LINE : SED_KEEPS_ONE_LINE).test(script);
   }
-  if (name === 'awk' || name === 'gawk') return AWK_ONE_LINE.test((positionals(args, AWK_SYNTAX.valueFlags)[0] || '').trim());
+  if (name === 'awk' || name === 'gawk') return AWK_ONE_LINE.test((positionals(args, AWK_SYNTAX.valueFlags)[0] || '').trim().replace(AWK_SETUP, ''));
   if (name === 'select-object' || name === 'select') return /(?:^|\s)-(?:[fl]\w*[: ]1|i\w*[: ]\d+)(?=\s|$)/i.test(text);
   return SEARCH_COMMANDS.has(name) && /(?:^|\s)(?:-[a-zA-Z]*m\s*|--max-count[= ])1(?=\s|$)/.test(text);
 }

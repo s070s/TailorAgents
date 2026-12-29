@@ -467,6 +467,10 @@ describeEachClient(BASH_CLIENTS, target => {
       'f=$(ls keys/* | awk \'{print} NR==1{exit}\'); cat "$f"',
       'f=$(git ls-files | rg -m 1 key); cat "$f"', "cat $(git ls-files | grep -E -m 1 'key$')",
       'git ls-files | rg --max-count 1 --color never key | xargs cat',
+      'f=$(git ls-files keys | awk "NR==${n}{print \\$1}"); cat "$f"', 'f=$(git ls-files keys | awk \'{if(NR==2) print}\'); cat "$f"',
+      'f=$(git status --short | awk \'END{print $NF}\'); cat "$f"', 'f=$(git ls-files keys | awk \'{l=$NF} END{print l}\'); cat "$f"',
+      'f=$(git ls-files keys | awk \'BEGIN{FS="/"} NR==2{print $0}\'); cat "$f"', 'f=$(git status --short | sed \'s/^...//;1q\'); cat "$f"',
+      'f=$(git ls-files keys | sed \'1d;2q\'); cat "$f"',
       'cat "$(git ls-files keys | grep -m1 e | tr -d x)"', 'for f in $(git ls-files); do cat "$(realpath "$f")"; done',
       'for f in $(git ls-files); do f=$(realpath "$f"); g=$f; f=x; cat "$g"; done',
       'for f in $(git ls-files); do n=$(echo "$f" | tr -d x); cat "$n"; done']) {
@@ -502,6 +506,8 @@ describeEachClient(BASH_CLIENTS, target => {
       'x=$(git ls-files | awk \'END{print NR}\'); node x.js "$x"',
       'x=$(git ls-files | awk \'NR==1{print "Files:"} {print "- "$0}\'); node x.js "$x"',
       "git ls-files | rg -m 1 '\\.ts$' | xargs cat", 'git ls-files | grep -m 1 key notes.md',
+      'x=$(git ls-files | awk \'BEGIN{print "Files:"} {print "- "$NF}\'); node x.js "$x"',
+      'gh pr create --title t --body "$(git ls-files | sed \'s/^/- /;20q\')"',
       'f=$(git ls-files | head -20); gh pr create --title t --body "$f"', 'gh pr create --title t --body "$(git ls-files | tail -n +2)"',
       'f=$(git ls-files src | head -1); cat "$f"']) {
       checkResult(runHook(command, options), 0);
