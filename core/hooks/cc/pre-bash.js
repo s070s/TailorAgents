@@ -6156,7 +6156,7 @@ function pathScope(command, words, start, wrapped, context) {
 
 // Another client's folders (client.json foreignRoots) are neither read nor written: everything in the command's
 // pathScope is checked as text and as a path.
-function checkForeignRoots(scope) {
+function checkForeignRoots(scope, context) {
   const { directories, options, candidates, concatenation, codes } = scope;
   for (const candidate of candidates) {
     stopWhenOutOfTime();
@@ -6176,6 +6176,8 @@ function checkForeignRoots(scope) {
   for (const code of codes) {
     if (foreign.foreignRootIn(code)) refuseForeign(code);
   }
+  const relativePath = relativePathInCode(scope, { ...context, candidateDirectories: [] }, foreign.foreignRootOfWord);
+  if (relativePath) refuseForeign(relativePath);
 }
 
 // --- The installed guards (<config dir>/hooks/, client.json guardFiles, the config dir itself) ---
@@ -6862,6 +6864,29 @@ function checkFolderWrites(scope, context) {
   }
 }
 
+// --- Paths in an interpreter's code that are relative to the folder it runs in ---
+// cd <config dir> && node -e "fs.writeFileSync('settings.json', x)": the text between two quotes counts when it looks like
+// a path (a slash or an extension). A bare name is as often a key (s['hooks']), so it counts only as an argument of a
+// call that takes files.
+const CODE_QUOTES = /['"`\n]/;
+const CODE_RELATIVE_PATH = /^(?![/~$%]|[a-z]:)[^\s(),;=<>|&:]*(?:\/|\.\w+$)[^\s(),;=<>|&:]*$/i;
+const CODE_FILE_CALL = /\b(?:open|rm|rmdir|unlink|rename|cp|copyFile|symlink|link|truncate|chmod|mkdir|writeFile|appendFile|remove|removedirs|rmtree|move|copy2?|copyfile|copytree|Path|join|resolve|readdir|listdir|rm_rf|rm_r|mv)(?:Sync)?\s*\(\s*(['"`])([\w.-]+)\1(?:\s*,\s*(['"`])([\w.-]+)\3)?/g;
+
+function relativePathsInCode(code) {
+  const texts = code.split(CODE_QUOTES).map(text => text.replace(/^[+<>|\s]+/, '').replace(/\\+/g, '/'));
+  const names = [...code.matchAll(CODE_FILE_CALL)].flatMap(match => [match[2], match[4]]).filter(Boolean);
+  return new Set([...texts.filter(text => CODE_RELATIVE_PATH.test(text)), ...names]);
+}
+
+// The first of these relative paths that `rootOf` finds a root for in a folder the command runs in, else undefined.
+function relativePathInCode(scope, context, rootOf, codeCounts = () => true) {
+  if (!CODE_INTERPRETERS.has(scope.name)) return undefined;
+  const codes = [...scope.codes, ...scope.args.filter(arg => arg.includes('('))].filter(codeCounts);
+  const folders = codes.length === 0 ? [] : runFolders(context);
+  if (folders.length === 0) return undefined;
+  return codes.flatMap(code => [...relativePathsInCode(code)]).find(text => rootOf(text, folders, scope.options));
+}
+
 // The words after a ( ) that only read a property of what it printed: (Get-Item x).Length, then the end or ; (not a
 // method call such as .Delete(), and not into a pipe).
 const MEMBER_READ = /^(?:\.[A-Za-z_]\w*)+$/;
@@ -7032,6 +7057,8 @@ function checkInstalledGuards(scope, command, context) {
   }
   const namedCode = codes.find(code => guardOf(code));
   if (namedCode && WRITE_CODE.test(namedCode)) refuseGuard(namedCode, `${name} runs code that writes it`);
+  const relativePath = relativePathInCode(scope, context, foreign.guardRootOfWord, text => WRITE_CODE.test(text));
+  if (relativePath) refuseGuard(relativePath, `${name} runs code that writes it, in the folder of a cd`);
   const sedScript = name === 'sed' ? sedWritingScript(args) : null;
   if (sedScript) refuseGuard(sedScript, 'its sed script writes it');
   // the chain's first word: Get-Content(Join-Path ... gives get-content
@@ -10703,7 +10730,7 @@ function analyzeCommandWords(command, runsAsScript, context, depth, dotSources) 
   const start = commandStart(words, wrapped, context.dialect);
   // first, so a write into another client's folder names that folder rather than the write
   const scope = pathScope(command, words, start, wrapped, context);
-  checkForeignRoots(scope);
+  checkForeignRoots(scope, context);
   // the folders a cd may have reached count for the guards only
   scope.directories.push(...context.candidateDirectories);
   command.redirectTargets.forEach((target, index) => {
