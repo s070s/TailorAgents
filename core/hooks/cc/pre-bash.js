@@ -765,9 +765,9 @@ const PROTECTED_FOLDER_VARIABLES = ['APPDATA', 'LOCALAPPDATA', 'ProgramData', 'P
 // Stop-Process switches: they take no value, so the word after one is a target.
 const POWERSHELL_STOP_SWITCHES = ['-force', '-passthru', '-whatif', '-confirm', '-verbose', '-debug'];
 // a PID, a comma list of PIDs, a variable ($pid, $process.Id) or a bash job spec (%1)
-const PROCESS_ID = /^(\d+,?)+$|^[$%]/;
+const PROCESS_ID = /^\d+(?:,\d+)*,?$|^[$%]/;
 // Only numeric PIDs (a comma list included): a kill whose targets are all numbers is a literal, safe kill.
-const NUMERIC_PIDS = /^(\d+,?)+$/;
+const NUMERIC_PIDS = /^\d+(?:,\d+)*,?$/;
 // ForEach-Object (and its % and foreach aliases): `Get-Process node | % Kill` calls .Kill() on each process.
 const FOREACH_COMMANDS = new Set(['foreach-object', 'foreach', '%']);
 const MEMBER_NAME_PARAMETER = /^-mem[a-z]*(?::(.+))?$/i;
@@ -7021,6 +7021,9 @@ function concatenatedTexts(command, isChecked, context) {
   return { texts: current.plus ? [current.quoted, current.plain] : [], chain: current.plain, chained: Boolean(previous) };
 }
 
+// How the globs of the command line treat names that start with a dot: bash hides them until shopt -s dotglob.
+const globOptions = context => ({ dotNamesHidden: context.dialect === 'posix' && !/\bdotglob\b/.test(context.raw) });
+
 function foreignRootOfCandidate(candidate, directories, options) {
   return foreign.foreignRootIn(candidate) || foreign.foreignRootOfWord(candidate, directories, options);
 }
@@ -7054,7 +7057,7 @@ function pathScope(command, words, start, wrapped, context) {
   const listedItems = context.dialect === 'powershell'
     ? command.words.filter((token, index) => isChecked(index)).flatMap(token => listItemsOf(token) || []).filter(Boolean) : [];
   const candidates = [...command.redirectTargets, ...inputFilesOf(command, context), ...checkedWords, ...listedItems, ...(joinedPath ? [joinedPath] : [])];
-  const options = { dotNamesHidden: context.dialect === 'posix' };
+  const options = globOptions(context);
   const concatenation = concatenatedTexts(command, isChecked, context);
   const codes = runsCode(name) ? codeOnInput(command) : [];
   // the words whose {a,b} bash expands: the lexer marks them (braces)
@@ -7612,7 +7615,7 @@ function sedScriptActions(script) {
 // and R commands read a file, its w and W commands and the s///w flag write one: each file is checked like a file a
 // command reads or a redirect writes, and each command text like the commands of a nested shell.
 function checkSedScripts(args, context, depth) {
-  const options = { dotNamesHidden: context.dialect === 'posix' };
+  const options = globOptions(context);
   const isForeign = file => foreignRootOfCandidate(file, context.pathDirectories, options);
   for (const script of sedScripts(args)) {
     const actions = sedScriptActions(script);
@@ -7766,7 +7769,7 @@ function awkOutsideBrackets(masked, start, end) {
 // An awk program's commands are checked like the commands of a nested shell, and the files it writes like the
 // targets of a redirect (another client's folders and the installed guards included).
 function checkAwkPrograms(args, context, depth) {
-  const options = { dotNamesHidden: context.dialect === 'posix' };
+  const options = globOptions(context);
   for (const index of awkProgramIndexes(args)) {
     const actions = awkProgramActions(args[index]);
     if (actions.computed) stopComputedText(actions.computed);
@@ -9795,7 +9798,7 @@ function joinedPathTexts(command, args, context) {
 // of its parts (--file=x, HEAD:x, @x, open('x')), a secret file, an installed guard or a folder that holds the guards.
 function mayBeRefused(text, name, context, directories) {
   if (/[*?[]/.test(text) || foreign.guardRootIn(text) || foreign.isSwitchFile(text)) return true;
-  const options = { dotNamesHidden: context.dialect === 'posix' };
+  const options = globOptions(context);
   const parts = [...new Set([text, ...text.split(/[:=,@<\s"'()]+/)])].filter(Boolean);
   if (parts.some(part => namesSecretFile(part, context) || foreign.guardRootOfWord(part, directories, options)
     || namesConfigWithSecrets(part, context))) return true;
@@ -11656,8 +11659,7 @@ function globMayMatch(glob, pattern) {
   const fileName = FILE_NAME_PATTERN.exec(pattern.source);
   const lastName = glob.split(/[\\/]/).pop();
   if (!fileName || !/^[\w.*?-]*$/.test(lastName)) return true;
-  const lastNamePattern = lastName.replace(/[.-]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.');
-  return new RegExp(`^${lastNamePattern}$`, 'i').test(fileName[1].replace(/\\\./g, '.'));
+  return lib.secrets.globMatches(lastName, fileName[1].replace(/\\\./g, '.'));
 }
 
 // The script word node runs (its first word after the flags; - for standard input); null for node -e, -p or none.
@@ -13647,6 +13649,10 @@ function checkStopsByLookup(commands, dialect) {
   if ((byNameLookup || whereLookup) && unsafeKill) stopByNameBlocked();
 }
 
+// shopt -s extglob, bash -O extglob: .@(env|x) names .env as .{env,x} does (a pattern, so a name that is not there counts too)
+const EXTENDED_GLOBS = /\bextglob\b/;
+const EXTENDED_GROUP = /[@?*+]\(([\w.*?|-]*)\)/g;
+
 // Directory after the command: a path for `cd <dir>`, null when it is unknown, undefined when nothing changes.
 // Only a plain `cd <dir>` is followed: any word before it (if, {, !, builtin, VAR=x, a wrapper) makes it unknown,
 // and so does a shell function defined in the command line, or a relative target when it mentions CDPATH.
@@ -13671,6 +13677,7 @@ function directoryAfter(command, context) {
 function analyzeText(text, context, depth, dialect, inputsRunAsScript = false) {
   // fail closed: text nested deeper than this is never checked, so it may not run
   if (depth > MAX_NESTING) stop(`the command nests more than ${MAX_NESTING} levels deep to check`, 'run the inner command directly');
+  if (dialect === 'posix' && EXTENDED_GLOBS.test(context.raw)) text = text.replace(EXTENDED_GROUP, (group, names) => `{${names.replaceAll('|', ',')},}`);
   // –Recurse and –Command are real parameters, and git<no-break space>push is two words
   if (dialect === 'powershell') text = text.replace(POWERSHELL_DASH, '-').replace(POWERSHELL_UNICODE_SPACE, ' ');
   const startDialect = context.dialect;

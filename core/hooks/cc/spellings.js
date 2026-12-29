@@ -6,7 +6,8 @@
 // The folder itself as the start of a path: "<prefix>/<name>".
 const HOME_PREFIXES = ['~', '$home', '${home}', '$env:home', '${env:home}', '$userprofile', '${userprofile}',
   '$env:userprofile', '${env:userprofile}', '%userprofile%', '$homedrive$homepath', '${homedrive}${homepath}',
-  '$env:homedrive$env:homepath', '%homedrive%%homepath%'];
+  '$env:homedrive$env:homepath', '%homedrive%%homepath%', '$homepath', '${homepath}', '$env:homepath', '${env:homepath}',
+  '%homepath%'];
 const TEMP_PREFIXES = ['/tmp', '$temp', '${temp}', '$tmp', '${tmp}', '$tmpdir', '${tmpdir}', '$env:temp', '${env:temp}',
   '$env:tmp', '${env:tmp}', '%temp%', '%tmp%', '$localappdata/temp', '${localappdata}/temp', '$env:localappdata/temp',
   '${env:localappdata}/temp', '%localappdata%/temp'];
@@ -34,15 +35,16 @@ function folderPathSpellings(variable) {
 // Code whose value is the folder, the base of a path join: join(homedir(), '.x'), `${tmpdir()}/x`, homedir() + '/.x',
 // Path.home() / '.x', [IO.Path]::GetTempPath() + 'x', [Environment]::GetFolderPath('UserProfile') + '\.x',
 // os.environ['USERPROFILE'] + '/.x' (also as the shell hands it on, its inner quotes removed).
-const HOME_CALLS = ['homedir()', "expanduser('~')", 'expanduser("~")', 'path.home()', ...codeVariableSpellings('home'),
+const HOME_CALLS = ['homedir()', "expanduser('~')", 'expanduser("~")', "path('~').expanduser()", 'path("~").expanduser()',
+  'path(~).expanduser()', 'path.home()', ...codeVariableSpellings('home'),
   ...codeVariableSpellings('userprofile'), ...folderPathSpellings('userprofile')];
 const TEMP_CALLS = ['tmpdir()', 'gettempdir()', 'gettemppath()', ...codeVariableSpellings('temp'),
   ...codeVariableSpellings('tmp')];
 
 // Between a join's base (or one folder name) and the next folder name: an optional closing quote, } of a template or
 // ) of a call, then a slash (also after a +), a + and a quote (GetTempPath() ends in a separator), the next argument
-// of a join, or a whitespace-separated argument (Join-Path $HOME .x).
-const JOINER = String.raw`['"\x60]?[})]*(?:\s*(?:\+\s*)?['"\x60]?\/+\s*['"\x60]?|\s*\+\s*['"\x60]|\s*,\s*['"\x60]?|\s+['"\x60]?)`;
+// of a join (also './.x'), a joinpath or concat call, or a whitespace-separated argument (Join-Path $HOME .x).
+const JOINER = String.raw`['"\x60]?[})]*(?:\s*(?:\+\s*)?['"\x60]?\/+\s*['"\x60]?|\s*\+\s*['"\x60]|\s*,\s*['"\x60]?(?:\.\/+)?|\.(?:joinpath|concat)\(\s*['"\x60]?\/*|\s+['"\x60]?)`;
 // A folder name ends where no name character follows (.x is not .x-old, .xy or .x.json).
 const NAME_END = String.raw`(?![\w.-])`;
 
@@ -74,13 +76,19 @@ function joinPattern(bases, rest) {
   return `(?<![\\w$])(?:${alternation})${JOINER}${names.join(JOINER)}${NAME_END}`;
 }
 
+// The [:name:] members of a bash class as its ranges, for lower-case text.
+const NAMED_CLASSES = { alnum: 'a-z0-9', alpha: 'a-z', lower: 'a-z', upper: 'a-z', digit: '0-9', xdigit: '0-9a-f', word: 'a-z0-9_',
+  punct: '!-/:-@[-`{-~', graph: '!-~', print: ' -~', blank: ' ', space: ' ' };
+const GLOB_CLASS = /\[(?:([!^])|(?![!^]))((?:\[:[a-z]+:\]|[^])(?:\[:[a-z]+:\]|[^\]])*)\]/y;
+
 // The [...] class of a glob at `index`: { end, negated, body }, or null when no ] closes it (then [ is a character). As in
 // POSIX a ] right after the [, [! or [^ is a member of the class (the [] of to_entries[]|[.key] is not an empty class).
 function classAt(pattern, index) {
-  const negated = pattern[index + 1] === '!' || pattern[index + 1] === '^';
-  const start = negated ? index + 2 : index + 1;
-  const end = pattern.indexOf(']', start + 1);
-  return end < 0 ? null : { end, negated, body: pattern.slice(start, end) };
+  GLOB_CLASS.lastIndex = index;
+  const match = GLOB_CLASS.exec(pattern);
+  if (!match) return null;
+  const body = match[2].replace(/\[:([a-z]+):\]/g, (member, name) => NAMED_CLASSES[name] ?? member);
+  return { end: GLOB_CLASS.lastIndex - 1, negated: match[1] !== undefined, body };
 }
 
 // True when the class holds the character (a-z ranges included), or does not when it is negated ([!x], [^x]).

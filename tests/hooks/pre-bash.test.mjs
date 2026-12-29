@@ -1277,12 +1277,29 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.ok(result.stderr.includes(`${target.client.toolNames.edit} tool for large text`), result.stderr);
   });
 
+  test("the uninstaller's copies of another client's files are closed, this client's own and a project folder of that name stay readable", () => {
+    const home = path.join(makeScratchTemp('pre-bash-backup-home'), 'home');
+    for (const backup of ['TailorAgents-backup', 'OptimizeAgentsForPc-backup']) {
+      for (const name of ['other-client', target.client.id, 'shared']) fs.mkdirSync(path.join(home, backup, '20260101-1', name), { recursive: true });
+    }
+    const options = { env: { HOME: home, USERPROFILE: home } };
+    const refused = ['cat ~/TailorAgents-backup/20260101-1/other-client/a.json', 'cat ~/OptimizeAgentsForPc-backup/20260101-1/other-client/a.json',
+      'cat ~/TailorAgents-backup/*/other-client/a.json', 'rg token ~/TailorAgents-backup'];
+    for (const command of refused) checkResult(runHook(command, options), 2, 'another agent client');
+    const allowed = [`cat ~/TailorAgents-backup/20260101-1/${target.client.id}/a.json`, 'ls ~/TailorAgents-backup',
+      'cat ~/TailorAgents-backup/20260101-1/shared/a.json', 'cat TailorAgents-backup/20260101-1/other-client/a.json'];
+    for (const command of allowed) checkResult(runHook(command, options), 0);
+  });
+
   // Inputs that once hung the hook (a timed-out hook lets the command run): each must end quickly, blocked or not.
   const HANG_INPUTS = [
     ['PowerShell', "$a = @'\ntext\n'@\n$b = @'"],
     ['PowerShell', '"@ #"\n@"'],
     ['Bash', `cat ${'*'.repeat(30)}b`],
     ['Bash', Array.from({ length: 2000 }, () => `${'*'.repeat(30)}b`).join(' ').replace(/^/, 'cat ')],
+    // a loop over a glob of many stars, and a process id of many digits (R4-PB5-11, W3-GUARD-06)
+    ['Bash', `for f in ${'*a'.repeat(40)}land.mjs; do node $f; done`],
+    ['Bash', `kill ${'1'.repeat(60)}x`],
     // a glob compared with another client's folder names, more stars than a backtracking match ends on in time
     ['PowerShell', `python t.py "~/${'*'.repeat(200)}x"`],
     ['PowerShell', '{'.repeat(65000)],
