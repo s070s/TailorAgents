@@ -632,7 +632,8 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.doesNotMatch(pacing, /--ci 48m/);
     assert.match(pacing, /--ci <measured>/);
     assert.equal(/list_sessions/.test(pacing), isClaude);
-    if (usesPowerShell) assert.match(pacing, /ask them to paste/);
+    // Codex users paste their status lines; Copilot shows a footer item, which they read out
+    if (usesPowerShell) assert.match(pacing, /ask (them to paste|the user to read it)/);
   });
 
   test('the final reports of session-closeout and usage-pacing ask for no "next" part, which owner-report has not', () => {
