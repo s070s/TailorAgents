@@ -5,7 +5,7 @@
 # a line that must be in the log, for example the line of the passed test. With -P K, K extra copies of the same
 # command run concurrently as background load during every measured run (the "under load" proof):
 # only for a test whose runs share no state. With -L K, K busy loops load the CPU instead, which fits every test.
-# A copy that ended in the first half of the measured run, more than 2 s before its end, gets a warning line: that run
+# A copy that ended in the first half of the measured run, more than 3 s before its end, gets a warning line: that run
 # had less load. A copy that failed gets one of its own: it is the test itself, so this is a red under load.
 # Each copy and loop is stopped with all its child processes when its measured run ends (VERDICT_TIMEOUT, default 300 s,
 # plus a 30 s kill grace at most). Its own timeout is only a backstop for a hard-killed script, set past that end, so
@@ -35,27 +35,37 @@ case $t in ''|*[!0-9]*) echo "repeat_run.sh: VERDICT_TIMEOUT must be whole secon
 noise_backstop=$((t + 40))
 pass=0; warned_runs=0
 
-# The direct children of a process. Git Bash has no pgrep; its ps lists PID and PPID first, after a status letter on
-# some lines (S for a stopped process), native programs (node) started from its shells included.
-child_pids() {
-  if command -v pgrep > /dev/null; then pgrep -P "$1"; return; fi
-  ps | awk -v parent="$1" 'NR > 1 { offset = ($1 ~ /^[0-9]+$/) ? 0 : 1; if ($(2 + offset) == parent) print $(1 + offset) }'
+# The processes of a tree, one line each: PID and, in Git Bash, Windows PID. Git Bash's ps lists PID, PPID, PGID and WINPID
+# first, after a status letter on some lines (S for a stopped process), native programs (node) started from its shells
+# included.
+tree_pids() {
+  if [ -r "/proc/$$/winpid" ]; then ps; else ps -eo pid=,ppid=; fi | awk -v root="$1" '
+    { offset = ($1 ~ /^[0-9]+$/) ? 0 : 1; pid = $(1 + offset) }
+    pid ~ /^[0-9]+$/ { parent[pid] = $(2 + offset); windows_pid[pid] = $(4 + offset) }
+    END { for (pid in parent) {
+      above = pid
+      for (step = 0; step < 64 && above != root && (above in parent); step++) above = parent[above]
+      if (above == root) print pid, windows_pid[pid]
+    } }'
 }
 
-# Stops a process and everything it started, children first. On Windows (Git Bash/MSYS) a plain kill misses native
-# programs such as node or npx, so each process's Windows tree goes too (taskkill /T). That tree alone is not enough:
-# Windows does not see a native grandchild under timeout and bash -c as part of it, so the walk follows the shell's own
-# parent links. The process is frozen during the walk, so a shell cannot start its next command meanwhile.
+# Stops a process and everything it started. On Windows (Git Bash/MSYS) a plain kill misses native programs such as node
+# or npx, so each process's Windows tree goes too (taskkill /T). That tree alone is not enough: Windows does not see a
+# native grandchild under timeout and bash -c as part of it, so the list follows the shell's own parent links. All are
+# frozen first, so a shell cannot start its next command meanwhile, and listed again for what started just before that.
+# The number of programs this starts does not grow with the tree: each start is slow on a loaded Windows PC. A signal
+# handler ignores further signals before it calls this: one to the whole process group would end the listing.
 kill_tree() {
-  local pid=$1 child winpid
-  kill -STOP "$pid" 2> /dev/null
-  for child in $(child_pids "$pid" 2> /dev/null); do kill_tree "$child"; done
-  if [ -r "/proc/$pid/winpid" ]; then
-    winpid=$(cat "/proc/$pid/winpid")
-    MSYS_NO_PATHCONV=1 taskkill /T /F /PID "$winpid" > /dev/null 2>&1
-  fi
-  kill "$pid" 2> /dev/null
-  kill -CONT "$pid" 2> /dev/null
+  local pid windows_pid pids=() windows_arguments=()
+  kill -STOP $(tree_pids "$1" | cut -d' ' -f1) 2> /dev/null
+  while read -r pid windows_pid; do
+    pids+=("$pid")
+    [ -n "$windows_pid" ] && windows_arguments+=(/PID "$windows_pid")
+  done < <(tree_pids "$1")
+  [ "${#windows_arguments[@]}" -gt 0 ] && MSYS_NO_PATHCONV=1 taskkill /T /F "${windows_arguments[@]}" > /dev/null 2>&1
+  [ "${#pids[@]}" -gt 0 ] || return 0
+  kill "${pids[@]}" 2> /dev/null
+  kill -CONT "${pids[@]}" 2> /dev/null
 }
 
 pids=()
@@ -63,7 +73,7 @@ stop_noise() { for p in "${pids[@]+"${pids[@]}"}"; do kill_tree "$p"; done; }
 # Ctrl+C or a TERM signal stops the measured run and the noise at once. Bash holds a trap back while a foreground
 # command runs, so the measured run is a background job and the script waits for it.
 measured=""; log=""
-trap '[ -n "$measured" ] && kill_tree "$measured"; stop_noise; wait 2> /dev/null; [ -n "$log" ] && rm -f "$log".copy* "$log.verdict"; exit 130' INT TERM
+trap 'trap "" INT TERM; [ -n "$measured" ] && kill_tree "$measured"; stop_noise; wait 2> /dev/null; [ -n "$log" ] && rm -f "$log".copy* "$log.verdict"; exit 130' INT TERM
 
 for i in $(seq 1 "$n"); do
   pids=()
@@ -93,8 +103,8 @@ for i in $(seq 1 "$n"); do
     times="after $((lasted / 1000)) of $((took / 1000)) ms"
     if [ "$copy_rc" -ne 0 ]; then
       warnings+="warning: run $i: copy $copy of the test failed with exit $copy_rc $times"$'\n'
-    # $took also holds the start of bash and verdict.sh's greps, slow in Git Bash: 2 s of it count for nothing.
-    elif [ $((2 * lasted)) -lt "$took" ] && [ $((took - lasted)) -gt 2000000 ]; then
+    # $took also holds the start of bash and verdict.sh's greps, slow in Git Bash: 3 s of it count for nothing.
+    elif [ $((2 * lasted)) -lt "$took" ] && [ $((took - lasted)) -gt 3000000 ]; then
       warnings+="warning: run $i: copy $copy ended $times: less load than asked"$'\n'
     fi
   done
