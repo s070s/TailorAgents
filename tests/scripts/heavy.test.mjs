@@ -116,6 +116,9 @@ describeEachClient(ALL_CLIENTS, target => {
       // these two words must stay the first of the script
       { command: "param($Name = 'default-name') Write-Output $Name", code: 0, text: 'default-name' },
       { command: 'using namespace System.Text; [StringBuilder]::new("built").ToString()', code: 0, text: 'built' },
+      // comments before them change nothing
+      { command: "# greets\n<# at\nlength #>\nparam($Name = 'commented-name')\nWrite-Output $Name", code: 0, text: 'commented-name' },
+      { command: '<# build #> using namespace System.Text; [StringBuilder]::new("after-block").ToString()', code: 0, text: 'after-block' },
     ];
     for (const { command, code, text = '' } of cases) {
       const run = runHeavy(['--pwsh', '--', command], extra);

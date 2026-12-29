@@ -294,6 +294,45 @@ test("check catches broken tasks", () => {
   });
 });
 
+test("check prints its problems also when the temp folder cannot be written", () => {
+  withTempDir((dir) => {
+    const root = makeProject(path.join(dir, "repo"));
+    run(root, "import", "--root", root, writeRows(dir, SAMPLE_ROWS));
+    const filePath = projectFile(root, "tasks", "DM-004.json");
+    const task = readJsonFile(filePath);
+    task.tracking.depends_on = ["DM-999"];
+    writeJsonFile(filePath, task);
+    const gone = path.join(filePath, "no-temp");
+    const result = spawnSync(process.execPath, [TOOL, "check", "--root", root], {
+      cwd: root,
+      encoding: "utf8",
+      timeout: COMMAND_TIMEOUT_MS,
+      env: { ...process.env, TZ: "UTC", TEMP: gone, TMP: gone, TMPDIR: gone },
+    });
+    assert.equal(result.status, 1, result.stdout + result.stderr);
+    assert.match(result.stderr, /depends_on unknown task DM-999/);
+  });
+});
+
+test("show leaves out list entries that are no object and ends without a stack trace", () => {
+  withTempDir((dir) => {
+    const root = makeProject(path.join(dir, "repo"));
+    run(root, "import", "--root", root, writeRows(dir, SAMPLE_ROWS));
+    const filePath = projectFile(root, "tasks", "DM-001.json");
+    const task = readJsonFile(filePath);
+    task.context.relevant_files.push(null);
+    task.validation.commands.push(null);
+    task.requirements.functional.push(null);
+    task.requirements.non_functional.push(null);
+    task.requirements.business_rules.push(null);
+    writeJsonFile(filePath, task);
+    const shown = run(root, "show", "--root", root, "DM-001");
+    assert.equal(shown.code, 0, shown.out);
+    assert.match(shown.out, /commands:\n  - npm test - tests/);
+    assert.doesNotMatch(shown.out, /undefined/);
+  });
+});
+
 // R4-SCTASKS-01
 test("text with {{ }} that is not a template placeholder is content: add, set and check accept it", () => {
   withTempDir((dir) => {

@@ -890,22 +890,19 @@ function hasHead(top) {
 // Runs readChanges with the environment for a git diff of the working tree. Such a diff rewrites the index when a file only
 // got a new time, and index.lock would make another session's commit fail, so it works on a copy (GIT_OPTIONAL_LOCKS does
 // not cover git diff, and without diff.autoRefreshIndex a binary file with a new time is listed as changed). The copy
-// keeps the index's time, rounded down: git compares the content of files that are not older than the index.
+// keeps the index's time, rounded down: git compares the content of files that are not older than the index. When no copy
+// can be made (a temp folder that is read-only, full or gone), the diff reads the repository's own index.
 function withIndexCopy(indexPath, readChanges) {
   let folder = null;
+  let env = process.env;
   try {
-    folder = fs.mkdtempSync(path.join(os.tmpdir(), 'agents-index-'));
-    const copy = path.join(folder, 'index');
-    const stat = fs.statSync(indexPath, { throwIfNoEntry: false }); // none before the first git add
-    if (stat) {
-      fs.copyFileSync(indexPath, copy);
-      const seconds = Math.floor(stat.mtimeMs / 1000);
-      fs.utimesSync(copy, seconds, seconds);
+    try {
+      folder = fs.mkdtempSync(path.join(os.tmpdir(), 'agents-index-'));
+      env = indexCopyEnvironment(indexPath, path.join(folder, 'index'));
+    } catch {
+      // env stays the repository's own
     }
-    return readChanges({ ...process.env, GIT_INDEX_FILE: copy });
-  } catch (error) {
-    if (error instanceof FailedError) throw error;
-    throw new FailedError(`cannot copy the git index (${error.code ?? String(error.message).split('\n')[0]})`);
+    return readChanges(env);
   } finally {
     try {
       if (folder) fs.rmSync(folder, { recursive: true, force: true, maxRetries: RESET_REMOVE_RETRIES, retryDelay: LOCK_RETRY_DELAY_MS });
@@ -913,6 +910,16 @@ function withIndexCopy(indexPath, readChanges) {
       // a copy left in the temp folder harms nothing
     }
   }
+}
+
+function indexCopyEnvironment(indexPath, copy) {
+  const stat = fs.statSync(indexPath, { throwIfNoEntry: false }); // none before the first git add
+  if (stat) {
+    fs.copyFileSync(indexPath, copy);
+    const seconds = Math.floor(stat.mtimeMs / 1000);
+    fs.utimesSync(copy, seconds, seconds);
+  }
+  return { ...process.env, GIT_INDEX_FILE: copy };
 }
 
 // The tracked files' changes against HEAD, or against the empty tree in a repository with no commit yet. HEAD is tried

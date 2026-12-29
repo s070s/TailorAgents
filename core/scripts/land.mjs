@@ -675,8 +675,9 @@ function pushBase(options, worktree, merge) {
   const push = git(repo, [...helperArgs, 'push', '--porcelain', remote, `${merge.sha}:refs/heads/${baseBranch}`], PUSH_TIMEOUT_MS);
   result.pushOk = push.status === 0;
   if (!result.pushOk) {
-    // --porcelain puts the line about a refused branch on stdout, in a fixed form whatever the user's language
-    const refusal = push.out.split(/\r?\n/).find(line => line.startsWith('!'))?.replaceAll('\t', ' ') ?? '';
+    // --porcelain puts the line about a refused branch on stdout, in a fixed form whatever the user's language: a "!" and
+    // a tab (a pre-push hook writes to the same stdout, so the "!" alone could be a line of its own)
+    const refusal = push.out.split(/\r?\n/).find(line => line.startsWith('!\t'))?.replaceAll('\t', ' ') ?? '';
     const detail = [push.err, refusal].filter(Boolean).join('\n');
     if (/non-fast-forward|fetch first/.test(refusal)) {
       throw new Stop('push', `merged locally, not pushed: ${baseBranch} holds the merge ${result.mergeSha}, not gated against the new commits on ${remote}/${baseBranch}; worktree and branch kept; ${undoAndLandAgain(options, merge)}`, detail);

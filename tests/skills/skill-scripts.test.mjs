@@ -1441,6 +1441,27 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.equal(run(bashPath, [`${folder}/count.sh`]).stdout.trim(), '0', 'no loop is left');
   });
 
+  // job control gives each loop a process group of its own, which a hard stop of the script's group does not reach
+  test('repeat_run.sh -L: the CPU loops end once the script is killed', (t) => {
+    if (!bashPath) return t.skip('bash is not available');
+    const folder = makeFolder('killed-load').replaceAll('\\', '/');
+    const count = `n=0; for f in /proc/[0-9]*/cmdline; do case $(tr '\\0' ' ' < "$f" 2> /dev/null) in *repeat_run.sh*${folder}/*) n=$((n + 1)) ;; esac; done; echo "$n"`;
+    fs.writeFileSync(`${folder}/count.sh`, count);
+    fs.writeFileSync(`${folder}/slow.sh`, `touch "${folder}/started"\nexec sleep 6\n`);
+    fs.writeFileSync(`${folder}/drive.sh`, [
+      `bash "${REPEAT_RUN.replaceAll('\\', '/')}" 1 -L 1 -- bash "${folder}/slow.sh" > "${folder}/out.txt" 2>&1 &`,
+      'script=$!',
+      `for _ in $(seq 100); do [ -f "${folder}/started" ] && break; sleep 0.2; done`,
+      `echo "running=$(bash "${folder}/count.sh")"`,
+      'kill -9 "$script"; wait "$script" 2> /dev/null; sleep 2',
+      `echo "left=$(bash "${folder}/count.sh")"`,
+      'sleep 5', // the orphaned measured run ends by itself, so the folder can be removed
+    ].join('\n'));
+    const result = run(bashPath, [`${folder}/drive.sh`], { env: { ...process.env, TMPDIR: folder } });
+    assert.match(result.stdout, /running=[1-9]/, result.stdout + result.stderr);
+    assert.match(result.stdout, /left=0/, result.stdout + result.stderr);
+  });
+
   test('repeat_run.sh -P warns about a copy that failed or ended early, and not about one that ran along', (t) => {
     if (!bashPath) return t.skip('bash is not available');
     const folder = makeFolder('short-copies').replaceAll('\\', '/');

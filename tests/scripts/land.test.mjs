@@ -1170,6 +1170,18 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.equal(json.state.includes('run by hand'), false, json.state);
   });
 
+  // the hook's stdout is the push's stdout, ahead of the porcelain lines
+  fullTest('origin moved during the gate: a pre-push hook line that starts with ! is not taken for the refusal', () => {
+    const fixture = makeFixture();
+    const other = otherClone(fixture);
+    git(other, 'commit', '-q', '--allow-empty', '-m', 'pushed during the gate');
+    fs.writeFileSync(path.join(fixture.main, '.git', 'hooks', 'pre-push'), '#!/bin/sh\necho "! some note"\n', { mode: 0o755 });
+    const { json } = land(fixture, ['--gate', `git -C "${slash(other)}" push -q origin main`]);
+    assert.equal(json.failedStep, 'push', JSON.stringify(json));
+    assert.ok(json.state.includes('pull --ff-only origin main'), json.state);
+    assert.match(json.detail, /\[rejected\]/);
+  });
+
   // R4-G1SCLAND-12
   fullTest('git messages in another language: an empty origin gets main, and a push refused because origin moved names the undo', () => {
     // git with translated messages: what it says on stderr is another text, its exit code and porcelain output are the same

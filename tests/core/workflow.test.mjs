@@ -250,6 +250,18 @@ test('review-kind: React hook files in a hooks folder are no guard code, everyth
   }
 }));
 
+test('review-kind: a temp folder that cannot be written still gives the kind', withSandbox(({ rootDir, configDir }) => {
+  assert.equal(spawnSync('git', ['init', '-q'], { cwd: rootDir }).status, 0);
+  fs.writeFileSync(path.join(rootDir, 'note.txt'), 'x\n');
+  const gone = path.join(rootDir, 'note.txt', 'no-temp');
+  const result = spawnSync(process.execPath, [SCRIPT_PATH, 'review-kind', '--json', '--config-dir', configDir, '--root', rootDir], {
+    encoding: 'utf8',
+    env: { ...process.env, AGENTS_CONFIG_DIR: '', TEMP: gone, TMP: gone, TMPDIR: gone },
+  });
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.equal(JSON.parse(result.stdout).kind, 'self', result.stdout);
+}));
+
 test('the workflow skill lists deadline among the Planning settings of the menu and says what requirements=full does before the plan', () => {
   const skill = fs.readFileSync(path.join(path.dirname(SCRIPT_PATH), '..', 'skills', 'workflow', 'SKILL.md'), 'utf8');
   assert.match(skill, /Planning \(`clarify`, `plan`, `requirements`, `tasks`, `deadline`, `docs`, `report`\)/);

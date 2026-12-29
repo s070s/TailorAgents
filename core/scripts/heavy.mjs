@@ -673,9 +673,10 @@ async function takeSlot(lockPath, limits, isGate) {
 const PWSH_EXIT_CODE_LINE = 'if (-not $?) { if ($LASTEXITCODE) { exit $LASTEXITCODE }; exit 1 }';
 
 // The script for pwsh -Command: PowerShell writes in the console's code page unless told otherwise, and the log and the
-// tail are UTF-8. A script that begins with using or param goes without that line: these have to stand first.
+// tail are UTF-8. A script that begins with using or param (comments before them count for nothing) goes without that
+// line: these have to stand first.
 function pwshScript(command) {
-  const startsAsScript = /^(?:using\s|param\s*\(|\[cmdletbinding)/i.test(command);
+  const startsAsScript = /^(?:\s|<#[\s\S]*?#>|#[^\n]*\n)*(?:using\s|param\s*\(|\[cmdletbinding)/i.test(command);
   return [...(startsAsScript ? [] : [UTF8_OUTPUT]), command, PWSH_EXIT_CODE_LINE].join('\n');
 }
 
