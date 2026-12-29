@@ -251,6 +251,16 @@ test('install codex keeps each line end of the PC\'s own text in AGENTS.md and c
   assert.match(result.output, /unchanged: AGENTS\.md/);
 });
 
+// Codex's 32 KiB cap counts a project's instruction files, not the global one (docs/CLIENT-FACTS.md)
+test('install codex raises no issue for a global AGENTS.md above 32 KiB', { skip: noPwsh }, () => {
+  const layout = newCodexHome('large-instructions');
+  fs.mkdirSync(layout.codex, { recursive: true });
+  fs.writeFileSync(path.join(layout.codex, 'AGENTS.md'), `# Mine\n${'kept as it is\n'.repeat(3000)}`);
+  const result = installCodex(layout);
+  assert.equal(result.status, 0, result.output);
+  assert.doesNotMatch(result.output, /project_doc_max_bytes/);
+});
+
 test('install codex keeps the PC\'s inline agents table and leaves the repo\'s agent tables out', { skip: noPwsh }, () => {
   const layout = newCodexHome('inline-agents');
   fs.mkdirSync(layout.codex, { recursive: true });

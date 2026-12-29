@@ -27,14 +27,12 @@ $InstructionEndMarker = '<!-- <<< tailor-agents -->'
 $InstructionStartPrefix = '<!-- >>> tailor-agents'
 $InstructionEndPrefix = '<!-- <<< tailor-agents'
 # The start marker line of a written block ends with the hash of the block's text, so uninstall.ps1 tells an edit of this
-# PC from a rule the repo changed since. A short hash is enough for that, and the file's size counts for Codex.
+# PC from a rule the repo changed since. A short hash is enough for that.
 $InstructionHashLength = 16
 $InstructionHashPattern = ' \(sha256 ([0-9A-F]+)\) -->'
 # The marker name before the repo was renamed from OptimizeAgentsForPc (2026-12-20): such a block counts as the managed
 # one and is rewritten with the current markers.
 $FormerInstructionMarker = '(?<=<!-- (?:>>>|<<<) )optimize-agents(?=[\s:(]|-->)'
-# Codex's default project_doc_max_bytes: it reads no more of the instruction files than this.
-$InstructionByteLimit = 32768
 
 # The Codex app (the ChatGPT desktop app, which shares this config dir with the CLI, docs/CLIENT-FACTS.md) first, then
 # the CLI (-SkipApp: neither; -SkipCli: no CLI).
@@ -676,8 +674,6 @@ function Install-CodexInstruction {
         return
     }
     $merged = $bom + $merged
-    $byteCount = [Text.Encoding]::UTF8.GetByteCount($merged)
-    if ($byteCount -gt $InstructionByteLimit) { $Issues.Add("$InstructionFileName would be $byteCount bytes; Codex reads only the first $InstructionByteLimit (project_doc_max_bytes): shorten your own text in it") }
     if ($exists -and $merged -ceq $original) { Write-Output "unchanged: $InstructionFileName" }
     else { Save-CodexText -Path $targetPath -Text $merged -State $(if ($exists) { 'merged' } else { 'created' }) -Label $InstructionFileName }
 }
