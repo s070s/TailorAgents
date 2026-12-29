@@ -73,6 +73,10 @@
   ],
   "guardFiles": ["settings.json", "agents/implementer.md", "agents/reviewer.md", "agents/searcher.md"],
   "guardSwitches": ["disableAllHooks"],
+  "guardSwitchCommands": [
+    "^claude(?:-code)?\\n(?:.*\\n)*--settings(?:=|\\n).*\\bdisableAllHooks\\b\\W*:\\s*true\\b",
+    "^claude(?:-code)?\\nconfig\\n(?:.*\\n)*disableAllHooks\\n(?!(?:false|off|0|no)$)(?!--)"
+  ],
   "credentialPaths": [
     { "path": "<config>/.credentials.json" },
     { "path": "~/.claude.json", "use": "claude mcp list for the MCP servers" },

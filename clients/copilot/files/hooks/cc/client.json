@@ -61,6 +61,10 @@
   "configsWithSecrets": ["<config>/mcp-config.json"],
   "guardFiles": ["settings.json", "mcp-config.json", "agents/implementer.agent.md", "agents/reviewer.agent.md", "agents/searcher.agent.md"],
   "guardSwitches": ["disableAllHooks"],
+  "guardSwitchCommands": [
+    "^copilot\\n(?:.*\\n)*config\\n(?:.*\\n)*disableAllHooks(?:=|\\n)(?!(?:false|off|0|no)$)(?!--).",
+    "^copilot\\n(?:.*\\n)*config\\n(?:.*\\n)*disabledHooks(?:=|\\n)(?!\\[\\s*\\]$)(?!--)."
+  ],
   "switchSettingsFolders": [".github/copilot", ".claude"],
   "searchPathsField": true,
   "readRangeField": "view_range"

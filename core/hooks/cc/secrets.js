@@ -15,6 +15,7 @@ const path = require('path');
 const client = require('./client');
 const foreign = require('./foreign');
 const paths = require('./paths');
+const { globMatches } = require('./spellings');
 
 // A file name that holds secrets; in .env* a glob character may follow .env (cat .env*).
 // An id_rsa name with a code or text extension (id_rsa.go, id_rsa_test.go) is a source file about keys, not a key.
@@ -41,60 +42,6 @@ const SECRET_HINT = 'leave secret files to me ("Steps only I can do")';
 const CONFIG_ENTRY = /^<config>\/(.+)$/;
 const HOME_ENTRY = /^~\/(.+)$/;
 const VARIABLE_ENTRY = /^\$([A-Za-z_][A-Za-z0-9_]*)\/(.+)$/;
-
-// The [...] class of a glob at `index`: { end, negated, body }, or null when no ] closes it (then [ is a character).
-function classAt(pattern, index) {
-  const end = pattern.indexOf(']', index + 2);
-  if (end < 0) return null;
-  const body = pattern.slice(index + 1, end);
-  const negated = body.startsWith('!') || body.startsWith('^');
-  return { end, negated, body: negated ? body.slice(1) : body };
-}
-
-// True when the class holds the character (a-z ranges included), or does not when it is negated ([!x], [^x]).
-function classMatches(glyphClass, char) {
-  const body = glyphClass.body;
-  let found = false;
-  for (let index = 0; index < body.length; index++) {
-    const isRange = body[index + 1] === '-' && index + 2 < body.length;
-    if (isRange ? char >= body[index] && char <= body[index + 2] : body[index] === char) found = true;
-    if (isRange) index += 2;
-  }
-  return found !== glyphClass.negated;
-}
-
-// Shell glob match (* any run, ? one character, [...] one of a class), case-insensitive, over the whole name. A
-// two-pointer match that backtracks only to the last *, so a word of many stars stays linear instead of the
-// exponential cost of a regex.
-function globMatches(glob, name) {
-  const pattern = glob.toLowerCase();
-  const text = name.toLowerCase();
-  let patternIndex = 0;
-  let textIndex = 0;
-  let starIndex = -1;
-  let starTextIndex = 0;
-  while (textIndex < text.length) {
-    const char = pattern[patternIndex];
-    const glyphClass = char === '[' ? classAt(pattern, patternIndex) : null;
-    if (glyphClass && classMatches(glyphClass, text[textIndex])) {
-      patternIndex = glyphClass.end + 1;
-      textIndex++;
-    } else if (!glyphClass && (char === '?' || (char !== undefined && char !== '*' && char === text[textIndex]))) {
-      patternIndex++;
-      textIndex++;
-    } else if (char === '*') {
-      starIndex = patternIndex++;
-      starTextIndex = textIndex;
-    } else if (starIndex >= 0) {
-      patternIndex = starIndex + 1;
-      textIndex = ++starTextIndex;
-    } else {
-      return false;
-    }
-  }
-  while (pattern[patternIndex] === '*') patternIndex++;
-  return patternIndex === pattern.length;
-}
 
 // The last part of a path, in lower case, as Windows opens it: C:\Users\x\.ssh\ID_RSA gives id_rsa; . and ..
 // segments, trailing separators (.env\, .env\.), an NTFS stream (.env::$DATA, .env:) and trailing dots and spaces
@@ -380,6 +327,11 @@ function holdsSecret({ keys, value, previous }) {
 
 let configStores = null;
 
+// The name of an environment variable that says it holds a credential (GITHUB_TOKEN, OPENAI_API_KEY), not its id, file or limit.
+const CREDENTIAL_VARIABLE = /(?:API|ACCESS|PRIVATE|SECRET|ENCRYPTION|SIGNING|AUTH|MASTER)_?KEY|(?:^|_)(?:KEY|PAT)$|TOKEN(?!S|_LIMIT|I[SZ])|SECRET|PASSW(?:OR)?D|PASSPHRASE|CREDENTIAL|CONNECTION_?STRING/i;
+const CREDENTIAL_DETAIL = /_(?:ID|FILE|PATH|DIR|URL|URI|NAME|HELPER|TYPE)$/i;
+const namesCredential = name => CREDENTIAL_VARIABLE.test(name) && !CREDENTIAL_DETAIL.test(name) && !MEASURE_NAME.test(name);
+
 // The path of the settings file (configsWithSecrets), or of a .bak copy of one, that a path opens; null for any other.
 function configFileOf(filePath, directory) {
   if (!configStores) configStores = storesOf((client.configsWithSecrets || []).map(entry => ({ path: entry })));
@@ -650,4 +602,4 @@ function codePlaces(code, start, end, names, openCalls = 0, seen = new Set()) {
 }
 
 module.exports = { ENV_TEMPLATES, SECRET_HINT, WHOLE_FILE, asOpaque, below, codePlaces, configFileOf, configSecretsShown, filterPlaces, globMatches,
-  isSecretPath, linesShown, matchesShown, mayNameSecret, memberPlaces, placesHold, secretHint };
+  isSecretPath, linesShown, matchesShown, mayNameSecret, memberPlaces, namesCredential, placesHold, secretHint };
