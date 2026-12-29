@@ -1894,6 +1894,13 @@ function lex(text, dialect) {
       const quotedEscape = quote === '"' && (posix ? char === '\\' && next !== undefined && POSIX_QUOTED_ESCAPES.includes(next)
         : dialect === 'powershell' && char === '`' && next !== undefined);
       if (normalizedQuote(char, dialect) === quote) {
+        if (dialect === 'powershell' && normalizedQuote(next, dialect) === quote) {
+          // PowerShell: '' and "" inside a text of the same quotes are one quote of the text ('& ''C:\a b\git.exe'' stash')
+          word += next;
+          masked += ' ';
+          index++;
+          continue;
+        }
         quote = null;
         ansiQuote = false;
       } else if (ansiQuote && char === '\\' && next !== undefined) {
