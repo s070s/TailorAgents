@@ -28,7 +28,7 @@ describeEachClient(ALL_CLIENTS, target => {
   // proc.js BUDGET_MARGIN_MS: the part of a hook's budget kept back for start-up and exit
   const BUDGET_MARGIN_MS = 2000;
   // a path inside a foreign root "belongs to" it; a search folder that only contains one "holds" it
-  const REFUSAL = /^hook pre-read: .* (?:belongs to another agent client|may hold another agent client's folder \(.*\); (?:name the file, or give the search a folder below it|name the file, or search a folder below it))\. Use: this client's own config dir/;
+  const REFUSAL = /^hook pre-read: .* (?:holds a Windows device path .*Use: the plain path|(?:belongs to another agent client|may hold another agent client's folder \(.*\); (?:name the file, or give the search a folder below it|name the file, or search a folder below it))\. Use: this client's own config dir)/;
   // another client's config dir below the home folder and its temp folder (the first such foreignRoots entries)
   const FOREIGN_CONFIG = path.join(os.homedir(), ...CLIENT.foreignRoots.find(root => root.startsWith('~/')).slice(2).split('/'));
   const FOREIGN_TEMP = path.join(TEMP_ROOT, CLIENT.foreignRoots.find(root => root.startsWith('<temp>/')).slice('<temp>/'.length));
@@ -146,6 +146,12 @@ describeEachClient(ALL_CLIENTS, target => {
     ['an MCP code string that reads a file of another client\'s folder', 'mcp__x__run', { code: `fs.readFileSync('${forward(FOREIGN_CONFIG)}/auth.json', 'utf8')` }, null, 2],
     ['an MCP code string that joins the home folder with another client\'s folder', 'mcp__x__run',
       { code: `fs.readFileSync(path.join(require('os').homedir(), ${FOREIGN_FROM_HOME.split('/').map(name => `'${name}'`).join(', ')}, 'auth.json'))` }, null, 2],
+    // an escaped regular expression holds \\.\, a device path only when a device's name follows
+    ['an MCP file text with an escaped regular expression', 'mcp__github__create_file', { content: '{"pattern": "^\\\\w+\\\\.\\\\w+$"}' }, null, 0],
+    ['an MCP code string with an escaped regular expression', 'mcp__web__evaluate', { function: '() => new RegExp("\\\\s*\\\\.\\\\s*")' }, null, 0],
+    ['an MCP code string that reads a device path', 'mcp__x__run', { code: "fs.readFileSync('//?/GLOBALROOT/Device/HarddiskVolume1/x')" }, null, 2],
+    // no tool expands the braces of an MCP text
+    ['an MCP JSON text with eight small objects', 'mcp__db__insert', { rows: JSON.stringify(Array.from({ length: 8 }, (unused, id) => ({ id, ok: true }))) }, null, 0],
     ['an MCP docs text that names a folder like it plus a suffix', 'mcp__docs__fetch', { text: `see ${forward(FOREIGN_CONFIG)}-old/x for that` }, null, 0],
     ['an MCP web address that ends in the folder\'s name', 'mcp__web__fetch', { url: `https://example.com/${path.basename(FOREIGN_CONFIG)}` }, null, 0],
     // a question tool only shows its text to the user: a recap may name any folder
@@ -291,6 +297,10 @@ describeEachClient(ALL_CLIENTS, target => {
     ['an MCP web address ending in .pem', 'mcp__web__fetch', { url: 'https://example.com/certs/server.pem' }, 0],
     ['an MCP web address ending in /.env', 'mcp__plugin_playwright_playwright__browser_navigate', { url: 'https://example.com/.env' }, 0],
     ['Grep whose pattern names .env (a pattern is text)', 'Grep', { pattern: '.env', path: REPO_DIR }, 0],
+    // token files of other programs count by their place in the home folder, .netrc by its name
+    ['Read of .docker/config.json in the home folder', 'Read', { file_path: path.join(os.homedir(), '.docker', 'config.json') }, 2],
+    ['Read of a .netrc file', 'Read', { file_path: 'C:/app/.netrc' }, 2],
+    ["Read of a project's .npmrc", 'Read', { file_path: 'C:/app/.npmrc' }, 0],
   ];
   for (const [name, tool, toolInput, expect] of SECRET_CASES) {
     test(`${name} -> ${expect}`, { skip: shortNameSkip(toolInput) }, () => {
@@ -299,6 +309,12 @@ describeEachClient(ALL_CLIENTS, target => {
       if (expect === 2) assert.match(result.stderr, SECRET_REFUSAL);
     });
   }
+
+  test('Read of ~/.npmrc is refused and names the command that hides the tokens', () => {
+    const result = runHook('Read', { file_path: path.join(os.homedir(), '.npmrc') });
+    assert.equal(result.status, 2, result.stderr || '(no stderr)');
+    assert.match(result.stderr, /is a secret file\. Use: npm config list /);
+  });
 
   // This client's own credential stores (client.json credentialPaths) in a scratch home, config dir and variable
   // folder: a Read is refused by the whole path and names the entry's `use`; a Grep of the folder that holds one reads
@@ -551,9 +567,12 @@ describeEachClient(ALL_CLIENTS, target => {
 
   test('a path with more {...} alternatives than the hook checks is refused for that, not as another client\'s folder', () => {
     const alternatives = Array.from({ length: 65 }, (unused, index) => `d${index}`).join(',');
-    const result = runHook('Read', { file_path: `${forward(REPO_DIR)}/{${alternatives}}/x.txt` });
-    assert.equal(result.status, 2, result.stderr);
-    assert.match(result.stderr, /has a \{\.\.\.\} group of more than 64 alternatives to check/);
+    const read = runHook('Read', { file_path: `${forward(REPO_DIR)}/{${alternatives}}/x.txt` });
+    const glob = runHook('Glob', { pattern: `src/${'{a,b}'.repeat(7)}`, path: REPO_DIR });
+    for (const result of [read, glob]) {
+      assert.equal(result.status, 2, result.stderr);
+      assert.match(result.stderr, /has a \{\.\.\.\} group of more than 64 alternatives to check/);
+    }
   });
 
   test('Grep in a folder that only holds another client\'s folder says it holds one, not that it belongs to one', () => {

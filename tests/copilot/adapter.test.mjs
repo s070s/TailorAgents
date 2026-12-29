@@ -986,6 +986,16 @@ const BASH_ONLY_ASKS = {
   'docker exec -it $(docker ps -q) $(<cmd)': 'PowerShell reserves <, so the line is a parse error',
   'npx -c $(<cmd)': 'PowerShell reserves <, so the line is a parse error',
   'env -S git $(cat subcommand)': 'PowerShell has no env command',
+  'env $X git push': 'PowerShell has no env command',
+  'env $(cat vars.txt | xargs) git push': 'PowerShell has no env command: env and a $( ) that may be empty print the environment (refused)',
+  'rg `cat p` src': 'in PowerShell the backtick escapes the character after it: rg gets the words cat, p and src',
+  '$(ls /usr/bin/git) push': 'in PowerShell a $( ) at the start is an expression: the word after it is a parse error',
+  '${G##*/} push': 'in PowerShell ${...} is one variable name, and a variable without & runs nothing',
+  '${SUDO:-} rm x': 'in PowerShell ${...} is one variable name, and a variable without & runs nothing',
+  '$DRY_RUN git push': 'a variable without & runs nothing in PowerShell: the word after it is a parse error',
+  'SUDO=; $SUDO git push': 'a variable without & runs nothing in PowerShell: the word after it is a parse error',
+  '"$COMSPEC" //c "git push"': 'a text without & runs nothing in PowerShell: the word after it is a parse error',
+  "node - <<'EOF'\nconst { execFileSync } = require('child_process');\nexecFileSync('git', ['-C', dir, 'push', 'origin', branch]);\nEOF": 'PowerShell has no heredoc: its < is reserved, so the line is a parse error',
 };
 
 test('every shell-policy ask has PowerShell forms in this test', () => {

@@ -221,13 +221,15 @@ function narrowedSearch(folder, glob) {
 // `search`: { homeExempt, glob } of foreign.foreignRootBelow and narrowedSearch above. Code strings in prose count
 // (fs.readFileSync('C:/Users/x/.client/auth.json')): foreignRootIn finds a root's spelling only as a whole path.
 // `checks`: { onDisk: false for a text that can be no path on disk (MCP prose with a line break), which is then only
-// searched for a root's spelling; folder: whether it is checked as a folder holding a root; searchTool }.
+// searched for a root's spelling; folder: whether it is checked as a folder holding a root; literalBraces: no tool expands
+// its {a,b}; searchTool }.
 function refusalOf(value, directories, search, checks) {
-  const found = foreign.foreignRootIn(value) || foreign.foreignRootOfWord(value, directories, TOOL_GLOBS)
+  const found = foreign.foreignRootIn(value) || foreign.foreignRootOfWord(value, directories, { ...TOOL_GLOBS, literalBraces: checks.literalBraces })
     || (checks.onDisk && !GLOB_CHARACTER.test(value) && path.isAbsolute(value) ? foreign.foreignRootOfPath(value) : null);
   if (found === foreign.TOO_MANY_ALTERNATIVES) {
     stop(`${shownText(value)} has a {...} group of more than ${foreign.MAX_BRACE_ALTERNATIVES} alternatives to check`, 'name the paths');
   }
+  if (found === foreign.DEVICE_ENTRY) stop(`${shownText(value)} holds ${found}, a name no check can compare`, 'the plain path (C:\\x)');
   if (found) return `${shownText(value, found)} belongs to another agent client`;
   if (!checks.onDisk || !checks.folder || GLOB_CHARACTER.test(value)) return null;
   const folder = folderToCheck(value, directories, checks.searchTool);
@@ -514,6 +516,8 @@ lib.main(HOOK, input => {
     const checks = {
       onDisk: !(prose && /[\r\n]/.test(value)),
       folder: !repositoryInput || LOCAL_ROOTED.test(value),
+      // (Glob and Grep expand {a,b}; an MCP tool's JSON or program text is as it is written)
+      literalBraces: mcpTool,
       searchTool,
     };
     // a file: URL is checked as written and as a browser decodes it (%2Eclient is .client)

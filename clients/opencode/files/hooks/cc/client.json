@@ -38,7 +38,7 @@
   "waitHint": "{{agents:wait-hint}}",
   "compactNote": "Context was compacted: read wip.md in the OpenCode memory folder (<config>/projects/<project slug>/memory/) before continuing.",
   "foreignRoots": [
-    "~/.claude", "$CLAUDE_CONFIG_DIR", "~/.claude.json", "~/.copilot", "$COPILOT_HOME", "$LOCALAPPDATA/copilot",
+    "~/.claude", "$CLAUDE_CONFIG_DIR", "~/.claude.json", "~/.claude.json.backup", "~/.copilot", "$COPILOT_HOME", "$LOCALAPPDATA/copilot",
     "$COPILOT_CACHE_HOME", "~/.codex", "$CODEX_HOME", "~/.agents/skills", "<temp>/claude", "<temp>/copilot",
     "<temp>/codex", "$APPDATA/Claude", "$LOCALAPPDATA/claude-cli-nodejs", "~/.local/share/claude", "~/.local/state/claude",
     "$LOCALAPPDATA/Packages/Claude_pzs8sxrjxfjjc"

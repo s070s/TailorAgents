@@ -680,6 +680,15 @@
       ]
     },
     {
+      "id": "changeset-publish",
+      "commands": ["changeset"],
+      "words": [["publish"]],
+      "reason": "changeset publish",
+      "native": [
+        { "argv": ["changeset", "publish"], "bare": true }
+      ]
+    },
+    {
       "id": "wrangler-deploy",
       "commands": ["wrangler"],
       "words": [["deploy"]],

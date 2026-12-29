@@ -3,7 +3,7 @@
 // pre-edit-write, and through them every client's adapter): .env and .env.* (not the templates), .envrc,
 // mise.local.toml, *.pem, *.key, the key containers *.pfx, *.p12 and *.ppk, the SSH private keys id_rsa, id_dsa,
 // id_ecdsa, id_ed25519 (their -sk and suffixed forms; the .pub halves are public) and the credential stores
-// .git-credentials, .credentials.json and mcp-auth.json. Names are compared in lower case: Windows file names ignore
+// .git-credentials, .credentials.json, mcp-auth.json, .netrc, .pypirc and .pgpass. Names are compared in lower case: Windows file names ignore
 // case. The client's own credential stores (client.json credentialPaths, such as <config>/auth.json) count by their
 // whole path, so an auth.json in a project stays readable. The client's settings files that may hold a token (client.json
 // configsWithSecrets) stay readable too, but for the lines and keys that hold one (configSecretsShown).
@@ -19,7 +19,7 @@ const { globMatches } = require('./spellings');
 
 // A file name that holds secrets; in .env* a glob character may follow .env (cat .env*).
 // An id_rsa name with a code or text extension (id_rsa.go, id_rsa_test.go) is a source file about keys, not a key.
-const SECRET_NAME = /^(\.env([.*?].*)?|\.envrc|mise\.local\.toml|.+\.pem|.+\.key|.+\.pfx|.+\.p12|.+\.ppk|\.git-credentials|\.credentials\.json|mcp-auth\.json|id_(rsa|dsa|ecdsa|ed25519)(?!.*\.(pub|go|js|ts|py|rs|cs|md|txt)$).*)$/;
+const SECRET_NAME = /^(\.env([.*?].*)?|\.envrc|mise\.local\.toml|.+\.pem|.+\.key|.+\.pfx|.+\.p12|.+\.ppk|\.git-credentials|\.netrc|_netrc|\.pypirc|\.pgpass|\.credentials\.json|mcp-auth\.json|id_(rsa|dsa|ecdsa|ed25519)(?!.*\.(pub|go|js|ts|py|rs|cs|md|txt)$).*)$/;
 // .env templates hold no secrets and stay readable and editable
 const ENV_TEMPLATES = new Set(['.env.example', '.env.sample', '.env.template', '.env.dist']);
 // Sample secret and everyday names: a glob that matches a secret but no everyday file is read as a secret path.
@@ -79,14 +79,20 @@ function namesOf(filePath, directory) {
   return lastNames.names;
 }
 
+// A glob name with a * for each {a,b} or {1..9} group: it matches every name the groups make.
+function widestGlob(name) {
+  const widened = name.replace(/\{[^{}]*(?:,|\.\.)[^{}]*\}/g, '*');
+  return widened === name ? name : widestGlob(widened);
+}
+
 // True when a glob name (.e*, id_*, *.pem, [.]env, *.{env,local}) could match a secret name but no everyday file, so
 // a catch-all such as * or .* is not taken for a secret. Each {a,b} alternative is checked; too many count as a
-// secret.
+// secret when any text in place of the groups would make one (a quoted list of JSON objects makes none).
 function globCouldMatchSecret(name) {
   if (!GLOB_CHARACTER.test(name)) return false;
   // a number range stands as a * for every name it makes (log{1..100}.txt as log*.txt, id_ed{1..30000} as id_ed*)
   const alternatives = name.includes('{') ? foreign.braceAlternatives(foreign.numberRangeGlob(name)) : [name];
-  if (alternatives.truncated) return true;
+  if (alternatives.truncated) return SECRET_NAME_SAMPLES.some(sample => globMatches(widestGlob(name), sample));
   const matchesSecret = glob => SECRET_NAME.test(glob) && !ENV_TEMPLATES.has(glob);
   return alternatives.some(glob => matchesSecret(glob) || (SECRET_NAME_SAMPLES.some(sample => globMatches(glob, sample))
     && !NON_SECRET_NAME_SAMPLES.some(sample => globMatches(glob, sample))));
@@ -122,20 +128,43 @@ function credentialAbsolute(entryPath) {
 const comparableForms = absolute => [...new Set([absolute, foreign.canonical(absolute)]
   .map(form => foreign.comparable(form).replace(/\/$/, '')))];
 
-// The files, and folders (a path that ends in /), a client.json list of entries names: { entry, name, isFolder, forms }.
+// The files, and folders (a path that ends in /), a client.json list of entries names: { entry, name, isFolder, forms }. The
+// forms look at the disk, so they are worked out only for a store whose name matches.
 function storesOf(entries) {
   return entries.flatMap(entry => {
     const absolute = credentialAbsolute(entry.path);
     if (!absolute) return [];
-    return [{ entry, name: path.basename(absolute).toLowerCase(), isFolder: entry.path.endsWith('/'), forms: comparableForms(absolute) }];
+    let forms = null;
+    return [{
+      entry,
+      name: path.basename(absolute).toLowerCase(),
+      isFolder: entry.path.endsWith('/'),
+      get forms() {
+        forms = forms || comparableForms(absolute);
+        return forms;
+      },
+    }];
   });
 }
+
+// The token files other programs keep in the home folder, by their whole path: a project's .npmrc or config.json stays readable.
+const HOME_STORES = [
+  { path: '~/.npmrc', use: 'npm config list for the settings (it hides the tokens)' },
+  { path: '~/.aws/credentials', use: 'aws configure list for the profile (it masks the keys)' },
+  { path: '~/.docker/config.json' },
+  { path: '~/.config/gh/hosts.yml', use: 'gh auth status for the account (it masks the token)' },
+  { path: '$XDG_CONFIG_HOME/gh/hosts.yml', use: 'gh auth status for the account (it masks the token)' },
+  { path: '$APPDATA/GitHub CLI/hosts.yml', use: 'gh auth status for the account (it masks the token)' },
+  { path: '$APPDATA/postgresql/pgpass.conf' },
+];
+// <store>.backup beside the store, and <config>/backups/<store>.backup.<time>: a client keeps copies of its store there
+const STORE_BACKUP = /\.backup(?:\..*)?$/;
 
 let credentialStores = null;
 
 // The client's credential stores, worked out once.
 function credentialStoresOf() {
-  if (!credentialStores) credentialStores = storesOf(client.credentialPaths || []);
+  if (!credentialStores) credentialStores = storesOf([...(client.credentialPaths || []), ...HOME_STORES]);
   return credentialStores;
 }
 
@@ -167,9 +196,8 @@ function openedAbsolutes(filePath, directory) {
 // so a listing of many files costs no disk lookups.
 function credentialEntryOf(filePath, directory) {
   if (filePath === undefined || filePath === null) return null;
-  // a client without credential stores (Copilot) needs no names, so no second realpath of an 8.3 name
-  if (credentialStoresOf().length === 0) return null;
   const names = namesOf(filePath, directory);
+  if (names.some(name => STORE_BACKUP.test(name))) return backedUpEntryOf(filePath, directory);
   // the folder it is relative to may lie in a store, and a variable may hold the store's name
   const written = `${directory || process.cwd()}/${filePath}`.toLowerCase();
   const mayBeBelow = store => written.includes(store.name) || SHORT_NAME_PART.test(written) || /[$%]/.test(written);
@@ -178,6 +206,17 @@ function credentialEntryOf(filePath, directory) {
   const forms = openedAbsolutes(filePath, directory).flatMap(comparableForms);
   const store = stores.find(candidate => candidate.forms.some(form => (candidate.isFolder
     ? forms.some(opened => opened.startsWith(`${form}/`)) : forms.includes(form))));
+  return store ? store.entry : null;
+}
+
+// The entry of the store a file in its folder, or in the config dir's backups folder, is a backup of; else null.
+function backedUpEntryOf(filePath, directory) {
+  const [original] = String(filePath).replace(TRAILING_SEPARATORS_DOTS_SPACES, '').split(/\.backup(?=[^\\/]*$)/);
+  const entry = credentialEntryOf(original, directory);
+  if (entry) return entry;
+  const name = baseNameOf(original);
+  const isInBackups = openedAbsolutes(filePath, directory).some(opened => path.basename(path.dirname(opened)).toLowerCase() === 'backups');
+  const store = isInBackups ? credentialStoresOf().find(candidate => !candidate.isFolder && candidate.name === name) : undefined;
   return store ? store.entry : null;
 }
 

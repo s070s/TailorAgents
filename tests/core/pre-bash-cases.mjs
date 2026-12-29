@@ -104,6 +104,7 @@ export function placeholderValues(treeDir, repoDir, tempRoot = os.tmpdir()) {
     '@@REPO_GITBASH@@': toGitBashPath(repoDir),
     '@@REPO_WIN@@': /^[A-Za-z]:/.test(repoDir) ? toForwardSlashes(repoDir) : undefined,
     '@@CONFIG@@': configDirOf(client),
+    '@@CONFIG_ENV@@': client.configDirEnv,
     '@@GUARD_FILE@@': (client.guardFiles || [])[0],
     '@@GUARD_SWITCH@@': (client.guardSwitches || [])[0],
     '@@TOML_SWITCH@@': (client.tomlGuardSwitches || [])[0],
@@ -244,6 +245,11 @@ export function credentialPathCases(treeDir, scratchRoot) {
     add('Bash', `cd "${folder}" && node -e "require('fs').readFileSync('${base}','utf8')"`);
     add('Bash', `cd "${folder}" && sed -n 'r ${base}' /dev/null`);
     add('PowerShell', `Set-Location '${path.dirname(file)}'; [IO.File]::ReadAllText('${base}')`);
+    // the copies a program keeps of its store hold the same tokens (R4-HKROOTS-06)
+    if (entry === store) {
+      add('Bash', `cat "${forward}.backup"`);
+      add('Bash', `cat "${toForwardSlashes(configDir)}/backups/${base}.backup.1735000000"`);
+    }
     if (homeEntry) {
       add('Bash', `cat ~/${homeEntry[1]}`);
       // bash operators on the variable that names the folder

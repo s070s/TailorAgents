@@ -93,7 +93,12 @@ const TRAILING_DOTS = /([^/. ])\.+(?=\/|$)/g;
 // A Windows device path (\\.\C:\x, \\?\GLOBALROOT\Device\..., \\?\Volume{GUID}\..., \\?\BootPartition\...) names any
 // file under a name no check can compare. Allowed: \\?\ before a drive letter or UNC\ (resolved and checked like any
 // path) and \\.\pipe\ (a pipe, not a file) unless a '..' segment climbs out of it.
-const DEVICE_PATH = /(?<![\w.:\\/])[\\/]{2}(?:\.[\\/](?!pipe[\\/](?!(?:[^'"\r\n]*[\\/])?\.\.(?:[\\/]|$)))|\?[\\/](?![a-z]:(?:[\\/]|$)|unc[\\/]))/i;
+const DEVICE_START = String.raw`[\\/]{2}(?:\.[\\/](?!pipe[\\/](?!(?:[^'"\r\n]*[\\/])?\.\.(?:[\\/]|$)))|\?[\\/](?![a-z]:(?:[\\/]|$)|unc[\\/]))`;
+const DEVICE_PATH = new RegExp(String.raw`(?<![\w.:\\/])${DEVICE_START}`, 'i');
+// a word that is such a path as a whole
+const DEVICE_WORD = new RegExp(`^${DEVICE_START}`, 'i');
+// In a text a device or drive name must follow, and no regular expression go on there: new RegExp('\\d+\\.\\d+') holds \\.\ too.
+const DEVICE_PATH_IN_TEXT = new RegExp(String.raw`(?<![\w.:\\/+*?)\]}])${DEVICE_START}(?=[a-z]:|[\w{}-]{2,}(?:[\\/:\s'"]|$))`, 'i');
 const DEVICE_ENTRY = 'a Windows device path (\\\\.\\ or \\\\?\\ not followed by a drive)';
 // In one path or one word a quote or a line break is an ordinary character, and Windows drops '..' by text alone:
 // a \\.\pipe\ path with a '..' segment anywhere after it climbs out.
@@ -414,8 +419,17 @@ function rootSet(build, resolveInside) {
   return { build, resolveInside, roots: null, names: null, directoryRoots: new Map() };
 }
 
+// The folders below the config dir that hold guard files (agents/, rules/), as exact roots: only what takes the folder away or
+// replaces files in it is refused.
+function buildGuardFolders() {
+  const configDir = ownConfigDir();
+  const folders = unique((client.guardFiles || []).filter(name => /\/./.test(name)).map(name => path.posix.dirname(name)));
+  return configDir ? configDirEntries(configDir).flatMap(base => folders.map(folder => preparedRoot(resolveEntry(`${base}/${folder}`), true))) : [];
+}
+
 const FOREIGN_SET = rootSet(buildForeignRoots, false);
 const GUARD_SET = rootSet(buildGuardRoots, true);
+const GUARD_FOLDER_SET = rootSet(buildGuardFolders, true);
 
 function rootsOf(set) {
   if (!set.roots) set.roots = set.build();
@@ -499,7 +513,7 @@ function withoutHomeSubstitution(text) {
 }
 
 function foreignRootInText(text, set) {
-  if (DEVICE_PATH.test(text)) return DEVICE_ENTRY;
+  if (DEVICE_PATH_IN_TEXT.test(text)) return DEVICE_ENTRY;
   const searched = comparable(withoutHomeSubstitution(text));
   const variants = [searched];
   if (searched.includes('./') || searched.endsWith('.')) variants.push(searched.replace(TRAILING_DOTS, '$1'));
@@ -763,14 +777,16 @@ function insideRoot(directory, set) {
 
 // The foreignRoots entry one word of a command names as a path, else null. `directories` are the working directories
 // the command may run in (comparable absolute paths); a relative word is resolved against each. `options.dotNamesHidden`
-// (the default) is bash's glob rule; PowerShell, cmd and the file tools pass false. Each brace alternative counts.
+// (the default) is bash's glob rule; PowerShell, cmd and the file tools pass false. Each brace alternative counts;
+// `options.literalBraces`: no shell expands the word's braces, so their number does not matter.
 function foreignRootOfWord(word, directories, options = DOT_NAMES_HIDDEN, set = FOREIGN_SET) {
-  if (PIPE_CLIMB.test(word)) return DEVICE_ENTRY;
+  if (PIPE_CLIMB.test(word) || (set === FOREIGN_SET && DEVICE_WORD.test(word))) return DEVICE_ENTRY;
   if (word.length > MAX_PATH_WORD || word.includes('\n') || word.includes('://')) return null;
   const alternatives = braceAlternatives(word);
-  // the alternatives past the cap are not checked, so the word is refused as if it named a root
-  if (alternatives.truncated) return TOO_MANY_ALTERNATIVES;
-  for (const alternative of alternatives) {
+  // the alternatives past the cap are not checked, so the word is refused as if it named a root; one whose braces no
+  // shell expands (quoted JSON, a jq program) is checked as it is written
+  if (alternatives.truncated && !options.literalBraces) return TOO_MANY_ALTERNATIVES;
+  for (const alternative of alternatives.truncated ? [word] : alternatives) {
     const found = foreignRootOfOneWord(alternative, directories, options, set);
     if (found) return found;
   }
@@ -967,9 +983,10 @@ const namesSwitchFile = text => (hasJsonSwitches && namesSwitchSettingsFile(text
 // absolute path names, else null: the same spellings and path handling as the foreign-root checks.
 const guardRootIn = text => foreignRootIn(text, GUARD_SET);
 const guardRootOfWord = (word, directories, options = DOT_NAMES_HIDDEN) => foreignRootOfWord(word, directories, options, GUARD_SET);
+const guardFolderOfWord = (word, directories, options = DOT_NAMES_HIDDEN) => foreignRootOfWord(word, directories, options, GUARD_FOLDER_SET);
 const guardRootOfPath = filePath => foreignRootOfPath(filePath, GUARD_SET);
 
-module.exports = { ALTERNATE_OPERATORS, DEFAULT_OPERATORS, GLOB_CHARACTER, MAX_BRACE_ALTERNATIVES, TOO_MANY_ALTERNATIVES, absoluteFolder, braceAlternatives, canonical, comparable, directoryOf,
-  expandWord, foreignRootBelow, foreignRootIn, foreignRootOfPath, foreignRootOfWord, guardRootIn, guardRootOfPath, guardRootOfWord, guardSwitchPattern, isOwnClientPath, isSwitchFile,
+module.exports = { ALTERNATE_OPERATORS, DEFAULT_OPERATORS, DEVICE_ENTRY, GLOB_CHARACTER, MAX_BRACE_ALTERNATIVES, TOO_MANY_ALTERNATIVES, absoluteFolder, braceAlternatives, canonical, comparable, directoryOf,
+  expandWord, foreignRootBelow, foreignRootIn, foreignRootOfPath, foreignRootOfWord, guardFolderOfWord, guardRootIn, guardRootOfPath, guardRootOfWord, guardSwitchPattern, isOwnClientPath, isSwitchFile,
   isSwitchSettingsFile, operatorValue, parameterExpansion, isTomlSwitchFile, projectSettingsFolder, tempFolders, isWithin, localDrivePath, mayLeadToForeign, namesSwitchFile, namesSwitchSettingsFile, numberRangeGlob,
   numberRangeSample, ownCopyHint };

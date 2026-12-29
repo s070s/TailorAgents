@@ -68,7 +68,7 @@
     "$APPDATA/ai.opencode.desktop", "$OPENCODE_CONFIG_DIR", "$OPENCODE_CONFIG", "$ProgramData/opencode"
   ],
   "ownedPaths": [
-    "~/.claude.json", "$APPDATA/Claude", "$LOCALAPPDATA/claude-cli-nodejs", "~/.local/share/claude", "~/.local/state/claude",
+    "~/.claude.json", "~/.claude.json.backup", "$APPDATA/Claude", "$LOCALAPPDATA/claude-cli-nodejs", "~/.local/share/claude", "~/.local/state/claude",
     "$LOCALAPPDATA/Packages/Claude_pzs8sxrjxfjjc"
   ],
   "guardFiles": ["settings.json", "agents/implementer.md", "agents/reviewer.md", "agents/searcher.md"],

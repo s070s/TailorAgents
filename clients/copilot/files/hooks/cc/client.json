@@ -40,7 +40,7 @@
   "waitHint": "{{agents:wait-hint}}",
   "compactNote": "Context was compacted: read wip.md in the Copilot memory folder (<config>/projects/<project slug>/memory/) before continuing.",
   "foreignRoots": [
-    "~/.claude", "$CLAUDE_CONFIG_DIR", "~/.claude.json", "~/.config/opencode", "$XDG_CONFIG_HOME/opencode",
+    "~/.claude", "$CLAUDE_CONFIG_DIR", "~/.claude.json", "~/.claude.json.backup", "~/.config/opencode", "$XDG_CONFIG_HOME/opencode",
     "$OPENCODE_GUARDS_CONFIG_DIR", "~/.local/share/opencode", "$XDG_DATA_HOME/opencode", "~/.local/state/opencode",
     "$XDG_STATE_HOME/opencode", "~/.cache/opencode", "$XDG_CACHE_HOME/opencode", "~/.codex", "$CODEX_HOME",
     "~/.agents/skills", "<temp>/claude", "<temp>/opencode", "<temp>/codex",
