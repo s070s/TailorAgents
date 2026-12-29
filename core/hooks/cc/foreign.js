@@ -116,7 +116,8 @@ function comparable(text) {
 
 // . and .. in a comparable path resolved as Windows does it: above a drive's root they stay at that root (c:/../x is c:/x).
 function withoutParentSteps(text) {
-  return DRIVE_PATH.test(text) ? path.win32.normalize(text).replace(/\\/g, '/') : path.posix.normalize(text);
+  const mayPassRoot = text.includes('/..') && DRIVE_PATH.test(text);
+  return mayPassRoot ? path.win32.normalize(text).replace(/\\/g, '/') : path.posix.normalize(text);
 }
 
 // A path in comparable form without the dots and spaces that end a folder name.
