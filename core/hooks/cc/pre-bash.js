@@ -9180,22 +9180,40 @@ const MEMBER_BLOCK = /^(?:\[[^\]]*\])?(?:\.\w+)+\(?\{/;
 const WHERE_MODE = /^\s*(?:,\s*(?:default|(first|last)(?:\s*,\s*(\d+))?)\s*)?$/i;
 
 const openCalls = command => command.words.reduce((count, token) => count + (token.openCalls || 0), 0);
-// ({ and } in words: .Where{ $x = $_; $_ -like '*.ts' }. Those of ForEach-Object { } are operators)
+// .Where( or .Where before a { the lexer made an operator of its own
+const MEMBER_BEFORE_BLOCK = /^(?:\[[^\]]*\])?(?:\.\w+)+\(?$/;
+const opensMemberBlock = command => command.words.length === 1 && !command.words[0].quoted
+  && MEMBER_BEFORE_BLOCK.test(command.words[0].value) && command.afterRawOperators?.[0] === '{';
 const openBraces = command => command.words.reduce((count, { value }) => count + value.split('{').length - value.split('}').length, 0);
 const closedCalls = operators => (operators || []).filter(operator => operator === WORD_PAREN).length;
 
 // The words after the ) of a PowerShell ( ), from the command `at` on: { words, end (the last command they stand in: the
-// block of .Where({ ... }) may take several), isOneStatement (only line breaks stand between these), goesOn (the ) of a
-// method call ends them and more of the statement follows) }.
+// block of .Where({ ... }) may take several, its { and } are among the words), isOneStatement (only line breaks stand
+// between these), goesOn (the ) of a method call ends them and more of the statement follows) }.
 function tailWords(commands, at, limit) {
   const words = [];
   let isOneStatement = true;
   let open = 0;
+  const hasBlock = opensMemberBlock(commands[at]);
+  let braces = 0;
   for (let end = at; ; end++) {
     words.push(...commands[end].words);
-    const operators = commands[end].afterRawOperators || [];
+    const written = commands[end].afterRawOperators || [];
+    let operators = written;
+    if (hasBlock) {
+      operators = [];
+      for (const operator of written) {
+        if (operator === '}') braces--;
+        const isOwnBrace = braces === 0 && (operator === '}' || (operator === '{' && end === at));
+        if (operator === '{') braces++;
+        if (!isOwnBrace) operators.push(operator);
+        else if (operator === '{') words.splice(-1, 1, { ...words.at(-1), value: `${words.at(-1).value}{` });
+        else words.push({ type: 'word', value: '}', quoted: false, refs: [], expansions: [] });
+      }
+    }
     open += openCalls(commands[end]) - closedCalls(operators);
-    const isInBlock = open > 0 || (!words[0]?.openCalls && MEMBER_BLOCK.test(words[0]?.value) && !memberBlock(words));
+    // (.Where{ ... }[0]: what follows the } is a command of its own)
+    const isInBlock = open > 0 || braces > 0 || (hasBlock && written.at(-1) === '}') || (!words[0]?.openCalls && MEMBER_BLOCK.test(words[0]?.value) && !memberBlock(words));
     if (!isInBlock || end >= limit || end + 1 >= commands.length) {
       return { words, end, isOneStatement, goesOn: open === 0 && operators.at(-1) === WORD_PAREN };
     }
@@ -9258,11 +9276,24 @@ function isGroupOperator(command, context) {
     from = from.previous;
     open -= openCalls(from);
   }
+  from = beforeMemberBlock(from);
   if ((from.beforeRawOperators || []).at(-1) !== ')') return false;
   const { member, added, operators } = groupTail(command.words);
   if (!MEMBER_BLOCK.test(member[0]?.value)) return added.length > 0 || GROUP_OPERATOR.test(operators[0]?.value);
   const block = memberBlock(member);
   return Boolean(block) && namesUseOf({ ...command, words: block.words }, context) !== 'reads';
+}
+
+// The command .Where whose block { ... } ends right before `command` (.Where{ ... } + (y)); any other command itself.
+function beforeMemberBlock(command) {
+  if ((command.beforeRawOperators || []).at(-1) !== '}') return command;
+  let depth = 0;
+  for (let from = command; from.previous; from = from.previous) {
+    const operators = from.beforeRawOperators || [];
+    depth += operators.filter(operator => operator === '}').length - operators.filter(operator => operator === '{').length;
+    if (depth <= 0) return opensMemberBlock(from.previous) ? from.previous : command;
+  }
+  return command;
 }
 
 // The command that stands before the ( of the command `first`, in the same statement.
