@@ -3610,7 +3610,15 @@ function commandStart(words, wrapped = null, dialect = 'posix') {
   }
 }
 
+// The names of the words asked about so far: most checks of a command ask for the same word again.
+const commandNames = new Map();
+
 function commandName(word) {
+  if (!commandNames.has(word)) commandNames.set(word, readCommandName(word));
+  return commandNames.get(word);
+}
+
+function readCommandName(word) {
   if (CHANGESETS_PACKAGE.test(word)) return 'changeset';
   const parts = word.split(/[\\/]/);
   const base = parts.pop().toLowerCase();

@@ -249,18 +249,32 @@ function backedUpEntryOf(filePath, directory) {
   return store ? store.entry : null;
 }
 
+// What the disk said about a folder or a link, asked once: a command line's words are read in every folder a cd may have reached.
+const existingFolders = new Map();
+const linkTargets = new Map();
+
+function lookedUp(answers, key, lookUp) {
+  if (!answers.has(key)) answers.set(key, lookUp(key));
+  return answers.get(key);
+}
+
+function linkTargetOf(absolute) {
+  if (!lookedUp(existingFolders, path.dirname(absolute), folder => fs.existsSync(folder))) return null;
+  try {
+    const stats = fs.lstatSync(absolute, { throwIfNoEntry: false });
+    return stats && stats.isSymbolicLink() ? fs.realpathSync.native(absolute) : null;
+  } catch {
+    return null;
+  }
+}
+
 // The file a path leads to when the path itself is a link (notes.txt -> .env), else null.
 function linkedFile(filePath, directory) {
   const text = String(filePath);
   if (text === '' || GLOB_CHARACTER.test(text) || /[\r\n]/.test(text)) return null;
   const written = foreign.localDrivePath(foreign.expandWord(text) || text);
   if (NETWORK_PATH.test(written)) return null;
-  const absolute = path.resolve(directory || '.', written);
-  try {
-    return fs.lstatSync(absolute).isSymbolicLink() ? fs.realpathSync.native(absolute) : null;
-  } catch {
-    return null;
-  }
+  return lookedUp(linkTargets, path.resolve(directory || '.', written), linkTargetOf);
 }
 
 // isSecretPath for one path a tool is given, also through a link. A listing of many files is checked by isSecretPath: it
