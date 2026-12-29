@@ -13,7 +13,9 @@
 // hash describes the checkout around the cwd only: start heavy.mjs in the folder under test. The cache is off, with the
 // reason printed, in a folder git ignores and for a command that works in a folder outside the checkout or that git
 // ignores (cd, git -C, npm --prefix), or names a path in another checkout (a submodule belongs to this one, and a path
-// behind an ignored link, such as a linked node_modules, does not count). HEAVY_NO_CACHE=1 runs the command whatever is
+// behind an ignored link, such as a linked node_modules, does not count). The files the command names
+// (outside the checkout or ignored ones too) are hashed with the pass: after a change of one the command runs again. What
+// those files load, and a folder named outside the checkout, stay unseen. HEAVY_NO_CACHE=1 runs the command whatever is
 // stored. A failure of a --cache run removes the stored pass of the same tree, cwd and command.
 // --gate (landing gates, full suites, e2e): waits ahead of every job without it and up to MAX_GATE_WAIT_MS; a job
 // already running keeps its slot. Every waiting job prints its place in line.
@@ -23,7 +25,8 @@
 // free the RAM the user's own programs hold, so a lone job below the floor runs and says so.
 // When the process that started heavy.mjs has gone (TaskStop on Windows ends only the outer shell), heavy.mjs ends its
 // job's whole tree and exits; while waiting for a slot it just leaves the line. SIGINT, SIGTERM and SIGHUP do the same.
-// Each says so in one "heavy: stopped" line, in the output and at the end of the log.
+// Each says so in one "heavy: stopped" line, in the output and at the end of the log. A caller that does not answer even
+// at the start is not watched, which a note says.
 // The slot count is PC-wide: each agent client keeps its slot locks in its own temp folder, so heavy.mjs also counts
 // the heavy.mjs jobs of every other client in the process list (by script name; its own parent chain left out, so a
 // heavy job that runs heavy.mjs again never waits for itself). Every heavy.mjs ranks all jobs by process start time,
@@ -88,6 +91,8 @@ const NO_SLOT_EXIT_CODE = 75;
 // the caller (the process that started heavy.mjs) ended: checked this often, ends with the code a hang-up gives
 const PARENT_POLL_MS = numberFromEnvironment('HEAVY_PARENT_POLL_MS', 3000);
 const PARENT_GONE_EXIT_CODE = 129;
+// noted at the start, as in land.mjs: Git Bash and other shells can leave a script with a parent that has ended already
+const PARENT_GONE_AT_START = parentGone();
 const USAGE_EXIT_CODE = 2;
 const INTERNAL_ERROR_EXIT_CODE = 70;
 // what shells return for a command they cannot find
@@ -101,6 +106,8 @@ const HOUR_MS = 60 * 60 * 1000;
 // A day: long enough for the review and the landing of one task, short enough that a date-dependent test runs again.
 const CACHE_MAX_AGE_MS = numberFromEnvironment('HEAVY_CACHE_MAX_AGE_MS', 24 * HOUR_MS);
 const CACHE_KEY_LENGTH = 32;
+// a bigger file that a command names (a program, a disk image) counts by its size and time, not by its content
+const MAX_HASHED_FILE_BYTES = 16 * 1024 * 1024;
 const GIT_TIMEOUT_MS = 30000;
 // A lock's stored owner start time and the one Windows reports differ by the moment node needs to start up, which
 // an antivirus scan of node.exe can stretch to many seconds; a reused PID would also need a node started this close.
@@ -1070,6 +1077,24 @@ function namesOtherCheckout(filePath, toplevel) {
   });
 }
 
+// What the file holds, as a hash; null when the path is no readable file.
+function fileMark(filePath) {
+  try {
+    const stats = fs.statSync(filePath);
+    if (!stats.isFile()) return null;
+    if (stats.size > MAX_HASHED_FILE_BYTES) return `${stats.size} ${stats.mtimeMs}`;
+    return crypto.createHash('sha256').update(fs.readFileSync(filePath)).digest('hex');
+  } catch {
+    return null;
+  }
+}
+
+// One hash over the content of every file the paths name, a wildcard's matches included; '' when they name none.
+function namedFilesHash(paths) {
+  const marks = paths.flatMap(named => [named, ...wildcardMatches(named)]).map(fileMark).filter(Boolean);
+  return marks.length > 0 ? shortHash(marks.join('\n')) : '';
+}
+
 // Whether git ignores the folder, so the tree hash says nothing about its files; also when git cannot tell. A folder
 // with tracked files is not ignored. Asked in the folder itself, since git answers for a submodule only inside it.
 function isIgnoredFolder(folder) {
@@ -1090,15 +1115,15 @@ const UNCLOSED_REASON = 'heavy.mjs cannot tell where a quote or $( of the comman
 // Why the tree hash of the checkout does not describe what the command tests, or null: the command works in a folder
 // the hash does not cover, or names a path in another checkout. The client's own scripts and an ignored link
 // (node_modules) may be named. Read word by word as a shell would, for the forms an agent writes; it is no full shell
-// parser.
-function otherFolderReason(command, usePwsh, toplevel, startFolder) {
+// parser. Every path the command names, but for the target of a > or >>, is added to namedPaths.
+function otherFolderReason(command, usePwsh, toplevel, startFolder, namedPaths) {
   const { tokens, unclosed } = shellTokens(command, usePwsh);
   if (unclosed) return UNCLOSED_REASON;
-  return otherFolderInTokens(tokens, command, usePwsh, toplevel, startFolder);
+  return otherFolderInTokens(tokens, command, usePwsh, toplevel, startFolder, namedPaths);
 }
 
 // The same for the tokens of the command, or of a $(...) in it, whose cd leaves the folder of the command as it is.
-function otherFolderInTokens(tokens, command, usePwsh, toplevel, startFolder) {
+function otherFolderInTokens(tokens, command, usePwsh, toplevel, startFolder, namedPaths) {
   const outerFolders = [];
   const pushedFolders = [];
   let folder = startFolder;
@@ -1107,7 +1132,7 @@ function otherFolderInTokens(tokens, command, usePwsh, toplevel, startFolder) {
   let judgedUpTo = -1;
   for (const [index, { text, operator, substitutions = [] }] of tokens.entries()) {
     for (const inner of substitutions) {
-      const reason = otherFolderInTokens(inner, command, usePwsh, toplevel, folder);
+      const reason = otherFolderInTokens(inner, command, usePwsh, toplevel, folder, namedPaths);
       if (reason) return reason;
     }
     // the folder of a cd is judged from the folder before it, not once more from the one it leads to
@@ -1135,7 +1160,7 @@ function otherFolderInTokens(tokens, command, usePwsh, toplevel, startFolder) {
     const takesCommandLine = commandName === 'eval' || (SHELL_COMMAND_OPTION.test(text) && !MATCH_COUNTING_PROGRAM.test(program));
     if (takesCommandLine && /\s/.test(nextWord ?? '')) {
       const keepsBackslash = WINDOWS_COMMAND_OPTION.test(text) || POWERSHELL_PROGRAM.test(program);
-      const reason = otherFolderReason(nextWord, keepsBackslash, toplevel, folder);
+      const reason = otherFolderReason(nextWord, keepsBackslash, toplevel, folder, namedPaths);
       if (reason) return reason;
     }
     // --prefix=<folder>, NAME=<path>, make -C<folder>
@@ -1147,6 +1172,8 @@ function otherFolderInTokens(tokens, command, usePwsh, toplevel, startFolder) {
     if (named !== null && namesOtherCheckout(named, toplevel)) {
       return `the command names ${value ?? text}, in another git checkout`;
     }
+    const isOutput = tokens[index - 1]?.operator && tokens[index - 1].text === '>';
+    if (named !== null && !isOutput) namedPaths.push(named);
   }
   return null;
 }
@@ -1163,7 +1190,9 @@ function folderOperandIndex(tokens, start) {
 // What a cached result is filed under, or why the cache is off for this run: the tree hash only describes the files
 // when nothing is uncommitted or untracked (ignored files, such as build output, do not count). The status flags
 // override a repo's own settings that would hide untracked files or changed submodules. The hash describes only this
-// checkout, without the folders it ignores: a command that tests another one must not be filed under it.
+// checkout, without the folders it ignores: a command that tests another one must not be filed under it. namedFiles, the
+// hash of the files the command names, is kept beside the pass and not in the key: a failure then counts for the
+// command, whatever those files held.
 function cacheKeyFor(command, usePwsh) {
   const top = gitRun(['rev-parse', '--show-toplevel']);
   if (top.error) return { reason: `git could not run (${top.error.code || top.error.message})` };
@@ -1180,8 +1209,9 @@ function cacheKeyFor(command, usePwsh) {
   const tree = gitOutput(['rev-parse', 'HEAD^{tree}']);
   if (tree === null) return { reason: 'no commit yet' };
   const checkout = realExistingPath(path.resolve(toplevel));
+  const namedPaths = [];
   const otherFolder = isIgnoredFolder(process.cwd())
-    ? 'git ignores this folder' : otherFolderReason(command, usePwsh, checkout, process.cwd());
+    ? 'git ignores this folder' : otherFolderReason(command, usePwsh, checkout, process.cwd(), namedPaths);
   if (otherFolder === UNCLOSED_REASON) return { reason: otherFolder };
   if (otherFolder) return { reason: `${otherFolder}; start heavy.mjs in the folder under test` };
   const relativeCwd = path.relative(path.resolve(toplevel), process.cwd()).split(path.sep).join('/');
@@ -1190,7 +1220,7 @@ function cacheKeyFor(command, usePwsh) {
   // the environment that commonly changes what a suite does: CI mode, NODE_ENV and the Node version
   const environment = [process.env.CI || '', process.env.NODE_ENV || '', process.version];
   const key = crypto.createHash('sha256').update([tree, relativeCwd, shell, command, ...environment].join('\n')).digest('hex').slice(0, CACHE_KEY_LENGTH);
-  return { key, tree };
+  return { key, tree, namedFiles: namedFilesHash(namedPaths) };
 }
 
 function cachePathFor(key) {
@@ -1211,11 +1241,12 @@ function lastFailureAt(key) {
   }
 }
 
-// A stored pass younger than CACHE_MAX_AGE_MS and newer than the last failure, or null.
-function readCachedPass(key) {
+// A stored pass younger than CACHE_MAX_AGE_MS, newer than the last failure and of the same named files, or null.
+function readCachedPass({ key, namedFiles }) {
   try {
     const entry = JSON.parse(fs.readFileSync(cachePathFor(key), 'utf8'));
-    return Date.now() - entry.storedAt <= CACHE_MAX_AGE_MS && entry.storedAt > lastFailureAt(key) ? entry : null;
+    const isCurrent = Date.now() - entry.storedAt <= CACHE_MAX_AGE_MS && entry.storedAt > lastFailureAt(key);
+    return isCurrent && entry.namedFiles === namedFiles ? entry : null;
   } catch {
     return null;
   }
@@ -1252,7 +1283,8 @@ function pruneCache() {
   }
 }
 
-// Stores a pass only when the run left the tree as it found it: a job that changed tracked files tested other code. Not
+// Stores a pass only when the run left the tree and the files its command names as it found them: a job that changed
+// them tested other code. Not
 // when the same command failed on this tree since the run started (two runs side by side): the failure counts.
 async function storePass(cache, command, usePwsh, startedAt, seconds, logPath, tail) {
   const after = cacheKeyFor(command, usePwsh);
@@ -1268,8 +1300,12 @@ async function storePass(cache, command, usePwsh, startedAt, seconds, logPath, t
     console.log('heavy: pass not cached (the same command failed on this tree while it ran)');
     return;
   }
+  if (after.namedFiles !== cache.namedFiles) {
+    console.log('heavy: pass not cached (a file that the command names changed while it ran)');
+    return;
+  }
   // a temporary file of its own per process: two runs storing one key together never share it
-  lib.writeFileAtomic(cachePathFor(cache.key), JSON.stringify({ storedAt, tree: cache.tree, commandHash: shortHash(command), seconds, logPath, tail }));
+  lib.writeFileAtomic(cachePathFor(cache.key), JSON.stringify({ storedAt, tree: cache.tree, namedFiles: cache.namedFiles, commandHash: shortHash(command), seconds, logPath, tail }));
 }
 
 function printCachedPass(entry) {
@@ -1286,10 +1322,10 @@ async function main() {
   }
   for (const directory of [LOCK_DIR, LOG_DIR]) fs.mkdirSync(directory, { recursive: true });
   // HEAVY_NO_CACHE=1 skips only the reading: the forced run still replaces or removes the stored pass
-  const readPass = key => (process.env.HEAVY_NO_CACHE === '1' ? null : readCachedPass(key));
+  const readPass = wanted => (process.env.HEAVY_NO_CACHE === '1' ? null : readCachedPass(wanted));
   let cache = useCache ? cacheKeyFor(command, usePwsh) : null;
   if (cache?.key) {
-    const cached = readPass(cache.key);
+    const cached = readPass(cache);
     if (cached) {
       printCachedPass(cached);
       return 0;
@@ -1323,9 +1359,13 @@ async function main() {
   for (const [signal, exitCode] of [['SIGINT', 130], ['SIGTERM', 143], ['SIGHUP', 129]]) process.once(signal, () => leave(exitCode, signal));
   // TaskStop and a killed shell end only the process they started: when the caller is gone nobody waits for the result,
   // so a waiting run leaves the line and a running job is ended with its tree
-  setInterval(() => {
-    if (parentGone()) leave(PARENT_GONE_EXIT_CODE, 'its caller ended');
-  }, PARENT_POLL_MS).unref();
+  if (PARENT_GONE_AT_START) {
+    console.log('heavy: note: the program that started this run does not answer, so its end is not watched');
+  } else {
+    setInterval(() => {
+      if (parentGone()) leave(PARENT_GONE_EXIT_CODE, 'its caller ended');
+    }, PARENT_POLL_MS).unref();
+  }
   try {
     // before the wait: a PC without Git Bash would otherwise wait for a slot and then fail
     const shell = shellFor(usePwsh, command);
@@ -1344,7 +1384,7 @@ async function main() {
     // the same command may have passed on this tree while this run waited, and the tree may have changed meanwhile
     if (cache?.key) {
       cache = cacheKeyFor(command, usePwsh);
-      const passedWhileWaiting = cache.key ? readPass(cache.key) : null;
+      const passedWhileWaiting = cache.key ? readPass(cache) : null;
       if (passedWhileWaiting) {
         printCachedPass(passedWhileWaiting);
         return 0;
