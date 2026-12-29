@@ -495,8 +495,8 @@ test('sync opencode right after an install of this repo gives back opencode.json
   const scratch = newInstalledCase();
   const result = runSync(scratch);
   assert.equal(result.status, 0, result.output);
-  for (const name of ['opencode.json', 'env.json']) {
-    assert.equal(fs.readFileSync(path.join(scratch.repoFiles, name), 'utf8'), fs.readFileSync(path.join(TEMPLATE_DIR, name), 'utf8'), name);
+  for (const name of ['opencode.json', 'env.json', 'opencode.meta.json']) {
+    assert.equal(fs.readFileSync(path.join(scratch.repoFiles, name), 'utf8'), fs.readFileSync(path.join(TEMPLATE_DIR, name), 'utf8').replace(/\r\n/g, '\n'), name);
   }
   assert.match(fs.readFileSync(path.join(scratch.repoFiles, 'opencode.json'), 'utf8'), /^\{\{agents:opencode-shell-asks\}\}$/m);
 });

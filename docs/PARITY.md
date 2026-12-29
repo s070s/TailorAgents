@@ -207,9 +207,9 @@ The other clients run a skill by name, so a command that loads a skill is that s
 | Item | Claude Code | OpenCode | Codex | Copilot |
 |---|---|---|---|---|
 | `file:codex-hooks.json` | equivalent: `settings.json` `hooks` | equivalent: `plugins/guards.js` | present | equivalent: `tailor-agents.hooks.json` |
-| `file:codex.meta.json` | equivalent: `settings.meta.json` | gap: no such file in the repo yet, although `sync.ps1` exports `opencode.meta.json` (`opencode.json` holds a path token) | present | equivalent: `copilot.meta.json` |
+| `file:codex.meta.json` | equivalent: `settings.meta.json` | equivalent: `opencode.meta.json` | present | equivalent: `copilot.meta.json` |
 | `file:config.toml` | equivalent: `settings.json` | equivalent: `opencode.json`, `env.json` | present | equivalent: `settings.json`, `mcp-config.json` |
-| `file:copilot.meta.json` | equivalent: `settings.meta.json` | gap: no such file in the repo yet, although `sync.ps1` exports `opencode.meta.json` (`opencode.json` holds a path token) | equivalent: `codex.meta.json` | present |
+| `file:copilot.meta.json` | equivalent: `settings.meta.json` | equivalent: `opencode.meta.json` | equivalent: `codex.meta.json` | present |
 | `file:env.json` | equivalent: `settings.json` `env` | present | equivalent: `config.toml` `[shell_environment_policy]` | gap: no setting sets the shell tool's environment (CLIENT-FACTS Copilot "Shell tool environment") |
 | `file:hooks/cc/permission-request.js` | present | equivalent: `opencode.json` permissions and the guards plugin's `evaluate` hook (OPENCODE-FACTS §10) | equivalent: `hooks/codex-adapter.mjs permission-request` | equivalent: `hooks/copilot-adapter.mjs permission-request` |
 | `file:hooks/codex-adapter.mjs` | equivalent: `settings.json` runs the hooks of `hooks/cc/` directly (their native payload) | equivalent: `hooks/guard-core.mjs` | present | equivalent: `hooks/copilot-adapter.mjs` |
@@ -218,11 +218,12 @@ The other clients run a skill by name, so a command that loads a skill is that s
 | `file:hooks/guard-core.mjs` | equivalent: `settings.json` runs the hooks of `hooks/cc/` directly (their native payload) | present | equivalent: `hooks/codex-adapter.mjs` | equivalent: `hooks/copilot-adapter.mjs` |
 | `file:mcp-config.json` | equivalent: the `playwright`, `microsoft-docs` and `github` plugins, and `claude mcp add -s local` per project (skill fresh-pc-setup) | equivalent: `opencode.json` `mcp.servers` | equivalent: `config.toml` `[mcp_servers.*]` | present |
 | `file:opencode.json` | equivalent: `settings.json` | present | equivalent: `config.toml` | equivalent: `settings.json`, `mcp-config.json` |
+| `file:opencode.meta.json` | equivalent: `settings.meta.json` | present | equivalent: `codex.meta.json` | equivalent: `copilot.meta.json` |
 | `file:plugins.json` | present | gap: Claude Code plugins come from Claude's plugin marketplaces; OpenCode loads only its own plugin files (OPENCODE-FACTS §5, §8) | gap: Codex has plugins and marketplaces of its own, but its docs do not say Claude Code plugins work there (CLIENT-FACTS Codex "Plugins") | gap: Copilot has plugins and marketplaces of its own, but its docs do not say Claude Code plugins work there (CLIENT-FACTS Copilot "Plugins") |
 | `file:plugins/guards.js` | equivalent: `settings.json` `hooks` | present | equivalent: `codex-hooks.json` | equivalent: `tailor-agents.hooks.json` |
 | `file:rules/tailor-agents.rules` | equivalent: pre-bash's `ask` for the commands of `shell-policy.json` (all of them; Codex prompts only for those a prefix rule states without catching harmless commands, and its adapter refuses the others, such as `wrangler deploy`, `shutdown`, `kubectl delete` and `aws s3 rm`, with the hint to ask in chat) | equivalent: the `opencode.json` ask rules generated from `shell-policy.json` | present | equivalent: the adapter refuses those commands with the ask hint (CLIENT-FACTS Copilot "`ask`") |
 | `file:settings.json` | present | equivalent: `opencode.json`, `env.json` | equivalent: `config.toml`, `codex-hooks.json` | present |
-| `file:settings.meta.json` | present | gap: no such file in the repo yet, although `sync.ps1` exports `opencode.meta.json` (`opencode.json` holds a path token) | equivalent: `codex.meta.json` | equivalent: `copilot.meta.json` |
+| `file:settings.meta.json` | present | equivalent: `opencode.meta.json` | equivalent: `codex.meta.json` | equivalent: `copilot.meta.json` |
 | `file:tailor-agents.hooks.json` | equivalent: `settings.json` `hooks` | equivalent: `plugins/guards.js` | equivalent: `codex-hooks.json` | present |
 
 ### Guard data (`hooks/cc/client.json`)

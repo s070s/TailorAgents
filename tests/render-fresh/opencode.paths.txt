@@ -48,6 +48,7 @@ hooks/cc/waitloop.js
 hooks/cc/wip.js
 hooks/guard-core.mjs
 opencode.json
+opencode.meta.json
 plugins/guards.js
 project/README.md
 project/task-template.jsonc
