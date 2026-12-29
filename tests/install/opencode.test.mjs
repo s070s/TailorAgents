@@ -619,7 +619,8 @@ test('install opencode does not read a NAME passthrough word (flag API_KEY, no d
 });
 
 // The OpenCode step's functions run on their own: common.ps1 and clients/opencode/install.ps1 loaded, then the
-// statements, which end with one value written as JSON.
+// statements, which end with one value written as JSON. As a file: the repo's rules no longer fit
+// into a Windows command line (32,767 characters).
 function runStepFunctions(statements) {
   const script = [
     '$ErrorActionPreference = "Stop"',
@@ -627,8 +628,10 @@ function runStepFunctions(statements) {
     `. '${path.join(REPO_DIR, 'clients', 'opencode', 'install.ps1')}'`,
     ...statements,
   ].join('\n');
-  const result = spawnSync('pwsh', [...PWSH_ARGS, '-Command', script], { encoding: 'utf8', timeout: SCRIPT_TIMEOUT_MS });
-  assert.equal(result.status, 0, result.stderr);
+  const scriptFile = path.join(scratchRoot, `step-${crypto.randomBytes(6).toString('hex')}.ps1`);
+  fs.writeFileSync(scriptFile, script);
+  const result = spawnSync('pwsh', [...PWSH_ARGS, '-File', scriptFile], { encoding: 'utf8', timeout: SCRIPT_TIMEOUT_MS });
+  assert.equal(result.status, 0, result.stderr || String(result.error));
   return JSON.parse(result.stdout);
 }
 
