@@ -26,6 +26,12 @@ $RepoRecordName = 'repo-config.json'
 # True while install.ps1 installs a client into a config dir that holds no set-up yet: only then is what a native config
 # holds the PC's own, and recorded as that.
 $IsFirstInstall = $false
+# The repo files (names under clients/<client>/files) a step of this client's install did not apply.
+$UnappliedRepoFiles = [System.Collections.Generic.List[string]]::new()
+# What the last tree copy installed, for Move-RetiredTreeFile.
+$TreeCopy = $null
+# install.ps1's record of the PC's last choice; $null until it has read it.
+$previousSelection = $null
 # A replaced value under such a name is not written into the record.
 $SecretNamePattern = '(?i)token|secret|key|password|credential|auth'
 $RenderedMarkerName = '.rendered'
@@ -134,22 +140,43 @@ function Get-LongPath([string]$Path) {
 # symlinked config is written at the file the link names (the temp file next to that file), and a hard-linked one in
 # place, so the link to the person's own copy (dotfiles) stays.
 function Write-Utf8LfFile([string]$Path, [string]$Text) {
+    Write-RawFile $Path ([Text.UTF8Encoding]::new($false).GetBytes(($Text -replace "`r`n", "`n")))
+}
+
+# The same write for bytes taken as they are (a tree file, a text whose line ends stay).
+function Write-RawFile([string]$Path, [byte[]]$Bytes) {
     New-Item -ItemType Directory -Force (Split-Path -Parent $Path) | Out-Null
-    $bytes = [Text.UTF8Encoding]::new($false).GetBytes(($Text -replace "`r`n", "`n"))
     $existing = Get-Item -LiteralPath $Path -Force -ErrorAction SilentlyContinue
-    if ($existing -and $existing.LinkType -eq 'HardLink') {
-        [IO.File]::WriteAllBytes($Path, $bytes)
-        return
-    }
     $realPath = $Path
     if ($existing -and $existing.LinkType -eq 'SymbolicLink' -and $existing.ResolvedTarget) { $realPath = $existing.ResolvedTarget }
+    # a read-only target takes neither a write nor a move onto it
+    $target = Get-Item -LiteralPath $realPath -Force -ErrorAction SilentlyContinue
+    if ($target -and $target.IsReadOnly) { $target.IsReadOnly = $false }
+    if ($existing -and $existing.LinkType -eq 'HardLink') {
+        [IO.File]::WriteAllBytes($Path, $Bytes)
+        return
+    }
     $temporaryPath = "$realPath.tmp-$PID"
     try {
-        [IO.File]::WriteAllBytes($temporaryPath, $bytes)
-        [IO.File]::Move($temporaryPath, $realPath, $true)
+        [IO.File]::WriteAllBytes($temporaryPath, $Bytes)
+        Move-OverFile $temporaryPath $realPath
     }
     finally {
         Remove-Item -LiteralPath $temporaryPath -Force -ErrorAction SilentlyContinue
+    }
+}
+
+# A target another program holds for a moment (antivirus) is tried again; the last error goes out.
+function Move-OverFile([string]$SourcePath, [string]$TargetPath) {
+    for ($try = 1; ; $try++) {
+        try {
+            [IO.File]::Move($SourcePath, $TargetPath, $true)
+            return
+        }
+        catch [IO.IOException], [UnauthorizedAccessException] {
+            if ($try -ge $FileReadTries) { throw }
+            Start-Sleep -Milliseconds $FileReadWaitMilliseconds
+        }
     }
 }
 
@@ -160,7 +187,9 @@ function Write-Utf8LfFile([string]$Path, [string]$Text) {
 function Backup-File([string]$Path, [string[]]$OwnHash = @(), [switch]$KeepOwnEdit, [switch]$KeepOldest) {
     if (-not (Test-Path -LiteralPath $Path)) { return }
     if ($DryRun) { return }
-    Copy-Item -LiteralPath $Path -Destination "$Path.bak-$Timestamp" -Force
+    # one stamp per run: a second write of the file (two clients sharing its folder) keeps the first copy
+    $backupPath = "$Path.bak-$Timestamp"
+    if (-not (Test-Path -LiteralPath $backupPath)) { Copy-Item -LiteralPath $Path -Destination $backupPath -Force }
     Clear-OlderBackup $Path -OwnHash $OwnHash -KeepOwnEdit:$KeepOwnEdit -KeepOldest:$KeepOldest
 }
 
@@ -338,6 +367,36 @@ function Get-ClientRoot($Manifest, [string]$MainConfigDir) {
     return , $roots
 }
 
+# The folder a path really is: every link on the way (the folder itself or a parent) followed.
+function Get-RealFolderPath([string]$Path) {
+    $folder = [IO.DirectoryInfo]::new([IO.Path]::GetFullPath($Path))
+    if (-not $folder.Parent) { return $folder.FullName }
+    $candidate = Join-Path (Get-RealFolderPath $folder.Parent.FullName) $folder.Name
+    $item = Get-Item -LiteralPath $candidate -Force -ErrorAction SilentlyContinue
+    if ($item -and $item.LinkType -in @('Junction', 'SymbolicLink') -and $item.ResolvedTarget) { return Get-RealFolderPath $item.ResolvedTarget }
+    return (Get-LongPath $candidate).TrimEnd('\')
+}
+
+# Two clients that install into one folder (a junction, or two config-dir variables with one value) would overwrite each
+# other's files, so the run is refused. Each client's install folders count, and what a linked folder in them names;
+# only different clients are compared, so a config dir that is itself a link stays allowed.
+function Assert-SeparateClientFolder([string[]]$Clients) {
+    $ownerByFolder = @{}
+    foreach ($client in $Clients) {
+        Select-Client $client
+        foreach ($root in (Get-ClientRoot $ClientManifest $ConfigDir)) {
+            $linked = @(Get-ChildItem -LiteralPath $root.dir -Directory -Force -ErrorAction SilentlyContinue | Where-Object { $_.LinkType -in @('Junction', 'SymbolicLink') })
+            foreach ($folder in @($root.dir) + @($linked | ForEach-Object { $_.FullName })) {
+                $realFolder = Get-RealFolderPath $folder
+                if ($ownerByFolder.ContainsKey($realFolder) -and $ownerByFolder[$realFolder] -ne $client) {
+                    throw "$($ownerByFolder[$realFolder]) and $client would install into the same folder ($realFolder) and overwrite each other: give each its own folder (remove the link or change the variable), or install only one of them"
+                }
+                $ownerByFolder[$realFolder] = $client
+            }
+        }
+    }
+}
+
 # %TEMP%\<tempName>, as the rendered trees name it (GetTempPath() would prefer TMP).
 function Get-ClientTempDir($Manifest) {
     return Join-Path $env:TEMP $Manifest['install']['tempName']
@@ -464,18 +523,6 @@ function Get-OldNodeStep {
     $found = $Matches[1]
     if ([version]$found -ge $MinimumNodeVersion) { return '' }
     return "update Node.js $found to $MinimumNodeVersion or later with the tool that installed it (e.g. ``mise use -g node@lts`` or ``winget upgrade OpenJS.NodeJS.LTS``): with an older one, locks and temp folders can stay behind without an error"
-}
-
-# Drops repo files' records; a missing record file is left missing.
-function Clear-SyncState([string[]]$Paths) {
-    $keys = @($Paths | ForEach-Object { Get-SyncStateKey $_ })
-    Invoke-WithStateLock {
-        if (-not (Test-Path -LiteralPath (Get-SyncStatePath))) { return }
-        $state = Read-SyncState -ForUpdate
-        $recordedKeys = @($keys | Where-Object { $state.Contains($_) })
-        foreach ($key in $recordedKeys) { $state.Remove($key) }
-        if ($recordedKeys.Count -gt 0) { Write-Utf8LfFile (Get-SyncStatePath) (($state | ConvertTo-Json -Depth 3) + "`n") }
-    }
 }
 
 # A client.json ownedPaths entry (~/<path>, <temp>/<path>, $NAME[/<path>]) as an absolute path; '' for an unset variable.
@@ -1157,18 +1204,58 @@ function Install-ClientTree {
         $hashesByRoot[$root.dir] = [ordered]@{}
         $previousByRoot[$root.dir] = Read-OwnJsonFile (Join-Path $root.dir $OwnManifestName)
     }
-    foreach ($file in $files) {
-        $installedPath = [IO.Path]::GetRelativePath($treeRoot, $file.FullName)
-        # The first root whose prefix matches; the config dir (prefix '') comes last and takes the rest.
-        $root = @($roots | Where-Object { $installedPath.StartsWith($_.prefix, [StringComparison]::OrdinalIgnoreCase) })[0]
-        $relativePath = $installedPath.Substring($root.prefix.Length)
-        Copy-TreeFile -SourcePath $file.FullName -TargetPath (Join-Path $root.dir $relativePath) -Label $installedPath -Record $hashesByRoot[$root.dir] -RecordKey $relativePath -PreviousHash $(if ($previousByRoot[$root.dir] -and $previousByRoot[$root.dir].Contains($relativePath)) { $previousByRoot[$root.dir][$relativePath] } else { '' })
+    $script:TreeCopy = $null
+    $allCopied = $false
+    try {
+        foreach ($file in $files) {
+            $installedPath = [IO.Path]::GetRelativePath($treeRoot, $file.FullName)
+            # The first root whose prefix matches; the config dir (prefix '') comes last and takes the rest.
+            $root = @($roots | Where-Object { $installedPath.StartsWith($_.prefix, [StringComparison]::OrdinalIgnoreCase) })[0]
+            $relativePath = $installedPath.Substring($root.prefix.Length)
+            Copy-TreeFile -SourcePath $file.FullName -TargetPath (Join-Path $root.dir $relativePath) -Label $installedPath -Record $hashesByRoot[$root.dir] -RecordKey $relativePath -PreviousHash $(if ($previousByRoot[$root.dir] -and $previousByRoot[$root.dir].Contains($relativePath)) { $previousByRoot[$root.dir][$relativePath] } else { '' })
+        }
+        $allCopied = $true
     }
-    foreach ($root in $roots) {
+    finally {
+        # a copy that stopped the run still leaves a record of what is on disk, so uninstall and the next run know it
+        if (-not $allCopied -and -not $DryRun) {
+            foreach ($root in $roots) { Save-CopiedRecord $root.dir $hashesByRoot[$root.dir] $previousByRoot[$root.dir] }
+        }
+    }
+    # the files the repo dropped stay recorded until Move-RetiredTreeFile runs, after the config merge
+    if (-not $DryRun) {
+        foreach ($root in $roots) { Save-CopiedRecord $root.dir $hashesByRoot[$root.dir] $previousByRoot[$root.dir] }
+    }
+    $script:TreeCopy = [ordered]@{ roots = $roots; hashesByRoot = $hashesByRoot; mergedFiles = $mergedFiles }
+}
+
+# The second half of the tree step: what the repo dropped goes (Move-RetiredRepoFile). While the config merge left
+# something alone, a config of the PC may still name such a file, so only plugins go: OpenCode loads them by their
+# place, and a kept one would run beside its successor.
+function Move-RetiredTreeFile([bool]$ConfigApplied) {
+    if (-not $TreeCopy) { return }
+    foreach ($root in $TreeCopy.roots) {
         # A merged file (written by the client's own merge step) is never retired, even if an older record lists it.
-        $keptPaths = if ($root.prefix -eq '') { $mergedFiles } else { @() }
-        Move-RetiredRepoFile -TargetDir $root.dir -RepoHashes $hashesByRoot[$root.dir] -KeepPaths $keptPaths -RootPrefix $root.prefix
+        $keptPaths = if ($root.prefix -eq '') { $TreeCopy.mergedFiles } else { @() }
+        $onlyUnder = if ($ConfigApplied) { '' } else { 'plugins\' }
+        Move-RetiredRepoFile -TargetDir $root.dir -RepoHashes $TreeCopy.hashesByRoot[$root.dir] -KeepPaths $keptPaths -RootPrefix $root.prefix -OnlyUnder $onlyUnder
     }
+}
+
+# repo-files.json after a tree copy that did not finish: the earlier record, with the files copied this time on top.
+function Save-CopiedRecord([string]$TargetDir, [System.Collections.IDictionary]$CopiedHashes, $Previous) {
+    $manifest = [ordered]@{}
+    if ($Previous) { foreach ($relativePath in $Previous.Keys) { $manifest[$relativePath] = $Previous[$relativePath] } }
+    foreach ($relativePath in $CopiedHashes.Keys) { $manifest[$relativePath] = $CopiedHashes[$relativePath] }
+    if ($manifest.Count -eq 0) { return }
+    Save-RecordFile (Join-Path $TargetDir $OwnManifestName) $manifest
+}
+
+# Rewritten only when the content changed.
+function Save-RecordFile([string]$Path, [System.Collections.IDictionary]$Manifest) {
+    $manifestText = (($Manifest | ConvertTo-Json -Depth 50) -replace "`r`n", "`n") + "`n"
+    if ((Test-Path -LiteralPath $Path) -and ((Get-Content -LiteralPath $Path -Raw) -ceq $manifestText)) { return }
+    Write-Utf8LfFile $Path $manifestText
 }
 
 # Puts the SHA-256 of the file as installed into $Record[$RecordKey] (the source is hashed once). A client may define
@@ -1179,11 +1266,11 @@ function Install-ClientTree {
 function Copy-TreeFile([string]$SourcePath, [string]$TargetPath, [string]$Label, [System.Collections.IDictionary]$Record, [string]$RecordKey, [string]$PreviousHash = '') {
     $override = if (Get-Command Get-ClientTreeFileText -CommandType Function -ErrorAction SilentlyContinue) { Get-ClientTreeFileText $SourcePath $TargetPath } else { $null }
     $sourceHash = if ($override) { [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.UTF8Encoding]::new($false).GetBytes($override.Text))) } else { (Get-FileHash -LiteralPath $SourcePath -Algorithm SHA256).Hash }
-    $Record[$RecordKey] = $sourceHash
     $targetExists = Test-Path -LiteralPath $TargetPath
     # a different length means different content: the target is hashed only when the lengths match
     $sourceLength = if ($override) { [Text.UTF8Encoding]::new($false).GetByteCount($override.Text) } else { (Get-Item -LiteralPath $SourcePath).Length }
     if ($targetExists -and $sourceLength -eq (Get-Item -LiteralPath $TargetPath).Length -and (Get-FileHash -LiteralPath $TargetPath -Algorithm SHA256).Hash -eq $sourceHash) {
+        $Record[$RecordKey] = $sourceHash
         $Counts.unchanged++
         return
     }
@@ -1192,10 +1279,11 @@ function Copy-TreeFile([string]$SourcePath, [string]$TargetPath, [string]$Label,
     $holdsOwnText = $targetExists -and $PreviousHash -and (Get-FileHash -LiteralPath $TargetPath -Algorithm SHA256).Hash -eq $PreviousHash
     if (-not $holdsOwnText) { Backup-File $TargetPath -OwnHash @($PreviousHash, $sourceHash) -KeepOwnEdit }
     if (-not $DryRun) {
-        New-Item -ItemType Directory -Force (Split-Path -Parent $TargetPath) | Out-Null
-        if ($override) { [IO.File]::WriteAllText($TargetPath, $override.Text, [Text.UTF8Encoding]::new($false)) }
-        else { Copy-Item -LiteralPath $SourcePath -Destination $TargetPath -Force }
+        $bytes = if ($override) { [Text.UTF8Encoding]::new($false).GetBytes($override.Text) } else { [IO.File]::ReadAllBytes($SourcePath) }
+        Write-RawFile $TargetPath $bytes
     }
+    # recorded only now: a copy that failed must not count as installed
+    $Record[$RecordKey] = $sourceHash
     $Counts[$state]++
     Write-Change $state $Label
     if ($override -and $override.Note -and -not $DryRun) { Write-Output $override.Note }
@@ -1206,7 +1294,7 @@ function Copy-TreeFile([string]$SourcePath, [string]$TargetPath, [string]$Label,
 # PC; files that never came from the repo are never touched.
 # $RepoHashes: each repo file installed in the folder (relative path) with its SHA-256 (what Copy-TreeFile recorded).
 # $RootPrefix: the root's manifest prefix (Codex: skills\), so a printed path reads like the lines of Copy-TreeFile.
-function Move-RetiredRepoFile([string]$TargetDir, [System.Collections.IDictionary]$RepoHashes, [string[]]$KeepPaths = @(), [string]$RootPrefix = '') {
+function Move-RetiredRepoFile([string]$TargetDir, [System.Collections.IDictionary]$RepoHashes, [string[]]$KeepPaths = @(), [string]$RootPrefix = '', [string]$OnlyUnder = '') {
     $manifestPath = Join-Path $TargetDir $OwnManifestName
     $previous = Read-OwnJsonFile $manifestPath
     $manifest = [ordered]@{}
@@ -1220,6 +1308,10 @@ function Move-RetiredRepoFile([string]$TargetDir, [System.Collections.IDictionar
                 continue
             }
             if (-not (Test-Path -LiteralPath $targetPath)) { continue }
+            if ($OnlyUnder -and -not "$RootPrefix$relativePath".StartsWith($OnlyUnder, [StringComparison]::OrdinalIgnoreCase)) {
+                $manifest[$relativePath] = $previous[$relativePath]
+                continue
+            }
             if ((Get-FileHash -LiteralPath $targetPath -Algorithm SHA256).Hash -ne $previous[$relativePath]) {
                 $ManualSteps.Add("$targetPath was removed from the repo but changed on this PC, so it stayed; delete it if unneeded")
                 # still recorded, so the notice comes back each run and uninstall -RemoveChanged finds the file
@@ -1235,10 +1327,7 @@ function Move-RetiredRepoFile([string]$TargetDir, [System.Collections.IDictionar
             Write-Change 'removed (backed up)' "$RootPrefix$relativePath"
         }
     }
-    # Rewritten only when the content changed.
-    $manifestText = (($manifest | ConvertTo-Json -Depth 5) -replace "`r`n", "`n") + "`n"
-    $manifestUnchanged = (Test-Path -LiteralPath $manifestPath) -and ((Get-Content -LiteralPath $manifestPath -Raw) -ceq $manifestText)
-    if (-not $DryRun -and -not $manifestUnchanged) { Write-Utf8LfFile $manifestPath $manifestText }
+    if (-not $DryRun) { Save-RecordFile $manifestPath $manifest }
 }
 
 # --- the record of what the merges wrote
@@ -1263,7 +1352,7 @@ function Add-RecordedValue($Recorded, $Incoming, [string]$Path, [string[]]$Union
 # entry below one of $EntryPaths (an MCP server, an agent) counts as one value.
 function Get-OwnValue($Live, $Incoming, [string]$Path, [string[]]$EntryPaths, $Replaced, [bool]$IsEntry = $false) {
     if (-not $IsEntry -and $Incoming -is [System.Collections.IDictionary] -and $Live -is [System.Collections.IDictionary]) {
-        $kept = [ordered]@{}
+        $kept = [System.Management.Automation.OrderedHashtable]::new()
         foreach ($key in @($Incoming.Keys | Where-Object { $Live.Contains($_) })) {
             $childPath = if ($Path) { "$Path.$key" } else { "$key" }
             $child = Get-OwnValue $Live[$key] $Incoming[$key] $childPath $EntryPaths $Replaced ($Path -in $EntryPaths)
@@ -1307,6 +1396,76 @@ function Save-RepoRecord([string]$Label, $Incoming, [string[]]$UnionPaths = @(),
     if ((Read-TextFile $path) -replace "`r`n", "`n" -cne $text) { Write-Utf8LfFile $path $text }
 }
 
+# True when two parsed config values are the same, whatever the order of their keys.
+function Test-SameConfigValue($First, $Second) {
+    if ($First -is [System.Collections.IDictionary] -and $Second -is [System.Collections.IDictionary]) {
+        if ($First.Count -ne $Second.Count) { return $false }
+        foreach ($key in @($First.Keys)) {
+            if (-not $Second.Contains($key) -or -not (Test-SameConfigValue $First[$key] $Second[$key])) { return $false }
+        }
+        return $true
+    }
+    return (ConvertTo-Json -InputObject $First -Depth 50 -Compress) -ceq (ConvertTo-Json -InputObject $Second -Depth 50 -Compress)
+}
+
+# What an earlier install wrote into $Label and the repo no longer holds leaves the live config ($Live, changed in
+# place), so a removed setting does not stay here and go back into the repo with this PC's next sync. Only a value that
+# is still what was written goes, never one the PC had before the first install, and without a record nothing does.
+# Rules (dotted paths): mapPaths = objects whose entries go one by one even when the repo dropped the whole object;
+# listPaths = lists whose items go one by one; warnPaths = lists whose dropped items are only named; keptPaths = values
+# the repo leaves out on purpose (secrets).
+function Clear-DroppedRepoValue($Live, [string]$Label, $Incoming, [System.Collections.IDictionary]$Rules) {
+    $recordPath = Join-Path $ConfigDir $RepoRecordName
+    $record = Read-OwnJsonFile $recordPath
+    if ($record -isnot [System.Collections.IDictionary] -or $record[$Label] -isnot [System.Collections.IDictionary]) { return }
+    $own = $null
+    if ($record['before'] -is [System.Collections.IDictionary] -and $record['before'][$Label] -is [System.Collections.IDictionary]) { $own = $record['before'][$Label]['kept'] }
+    Clear-DroppedEntry $Live $record[$Label] $Incoming $own '' ($Rules + @{ label = $Label })
+    # a dropped value leaves the record too: set again on this PC, it is the PC's own
+    if (-not $DryRun) { Save-RecordFile $recordPath $record }
+}
+
+function Clear-DroppedEntry($Live, $Written, $Incoming, $Own, [string]$Path, [System.Collections.IDictionary]$Rules) {
+    if ($Live -isnot [System.Collections.IDictionary]) { return }
+    foreach ($key in @($Written.Keys | Where-Object { $Live.Contains($_) })) {
+        $childPath = if ($Path) { "$Path.$key" } else { "$key" }
+        if (@($Rules['keptPaths'] | Where-Object { $_ -and ($_ -eq $childPath -or $_.StartsWith("$childPath.")) }).Count -gt 0) { continue }
+        $inRepo = $Incoming -is [System.Collections.IDictionary] -and $Incoming.Contains($key)
+        $isOwn = $Own -is [System.Collections.IDictionary] -and $Own.Contains($key)
+        if ($childPath -in $Rules['listPaths']) {
+            Clear-DroppedItem $Live $Written $key @(if ($inRepo) { $Incoming[$key] }) @(if ($isOwn) { $Own[$key] }) $childPath $Rules
+            continue
+        }
+        $isObject = $Live[$key] -is [System.Collections.IDictionary] -and $Written[$key] -is [System.Collections.IDictionary]
+        if ($isObject -and ($inRepo -or $childPath -in $Rules['mapPaths'])) {
+            Clear-DroppedEntry $Live[$key] $Written[$key] $(if ($inRepo) { $Incoming[$key] }) $(if ($isOwn) { $Own[$key] }) $childPath $Rules
+            if (-not $inRepo -and $Live[$key].Count -eq 0) { $Live.Remove($key) }
+            continue
+        }
+        if ($inRepo -or $isOwn -or -not (Test-SameConfigValue $Live[$key] $Written[$key])) { continue }
+        $Live.Remove($key)
+        $Written.Remove($key)
+        Write-Output "removed (the repo dropped it): $($Rules['label']) $childPath"
+    }
+}
+
+# Clear-DroppedEntry for a list: the written items that neither the repo holds nor the PC had before.
+function Clear-DroppedItem($Live, $Written, [string]$Key, $RepoItems, $OwnItems, [string]$Path, [System.Collections.IDictionary]$Rules) {
+    if ($Live[$Key] -isnot [System.Collections.IList]) { return }
+    $staying = @(@($RepoItems) + @($OwnItems) | ForEach-Object { ConvertTo-Json -InputObject $_ -Depth 50 -Compress })
+    $liveItems = @($Live[$Key] | ForEach-Object { ConvertTo-Json -InputObject $_ -Depth 50 -Compress })
+    $dropped = @(@($Written[$Key]) | ForEach-Object { ConvertTo-Json -InputObject $_ -Depth 50 -Compress } | Where-Object { $_ -cnotin $staying -and $_ -cin $liveItems })
+    if ($dropped.Count -eq 0) { return }
+    # a deny or ask rule protects: taking it away is the person's choice (decision D-06)
+    if ($Path -in $Rules['warnPaths']) {
+        foreach ($item in $dropped) { Write-Output "note: $($Rules['label']) $Path still has $item, which the repo no longer holds: remove it by hand if it is not wanted" }
+        return
+    }
+    $Live[$Key] = [object[]]@($Live[$Key] | Where-Object { (ConvertTo-Json -InputObject $_ -Depth 50 -Compress) -cnotin $dropped })
+    $Written[$Key] = [object[]]@($Written[$Key] | Where-Object { (ConvertTo-Json -InputObject $_ -Depth 50 -Compress) -cnotin $dropped })
+    foreach ($item in $dropped) { Write-Output "removed (the repo dropped it): $($Rules['label']) $Path $item" }
+}
+
 # --- JSON merge helpers
 
 # The text as bash reads it inside a double-quoted string: a double quote, a dollar sign or a backtick would otherwise
@@ -1322,7 +1481,7 @@ function ConvertTo-BashDoubleQuoted([string]$Text) {
 function ConvertFrom-PortableNode($Node, [switch]$BashCommand) {
     if ($Node -is [string]) { return Expand-PortableToken $Node -BashQuoted:$BashCommand }
     if ($Node -is [System.Collections.IDictionary]) {
-        $copy = [ordered]@{}
+        $copy = [System.Management.Automation.OrderedHashtable]::new()
         foreach ($key in @($Node.Keys)) {
             $isCommand = $BashCommand -and $key -eq 'command' -and $Node[$key] -is [string]
             $copy[(ConvertFrom-PortableNode $key)] = if ($isCommand) { Expand-PortableToken $Node[$key] -BashQuoted } else { ConvertFrom-PortableNode $Node[$key] -BashCommand:$BashCommand }
@@ -1368,10 +1527,16 @@ function Expand-PortableToken([string]$Text, [switch]$BashQuoted) {
     return $expanded.Replace($DoubledToken, $configDoubled).Replace($BashToken, $configBash).Replace($HomeDoubledToken, $homeDoubled).Replace($HomeBashToken, $homeBash)
 }
 
+# The existing entries with the incoming ones on top. Keys that differ only in letter case stay apart, except that an
+# incoming key replaces an existing spelling of it that the incoming side lacks (env names ignore case on Windows).
 function Merge-Dictionary($Existing, $Incoming) {
-    $merged = [ordered]@{}
+    $merged = [System.Management.Automation.OrderedHashtable]::new()
     if ($Existing -is [System.Collections.IDictionary]) { foreach ($key in @($Existing.Keys)) { $merged[$key] = $Existing[$key] } }
-    foreach ($key in @($Incoming.Keys)) { $merged[$key] = $Incoming[$key] }
+    $incomingKeys = @($Incoming.Keys)
+    foreach ($key in $incomingKeys) {
+        foreach ($otherSpelling in @($merged.Keys | Where-Object { $_ -ieq $key -and $_ -cnotin $incomingKeys })) { $merged.Remove($otherSpelling) }
+        $merged[$key] = $Incoming[$key]
+    }
     return $merged
 }
 
@@ -1490,16 +1655,17 @@ function Find-SecretFlagPosition($List, [string]$Flag, [switch]$AnyValue) {
 # The list a merge writes: the PC's own when sync took secret items out of it (their positions: the spec's indexes and
 # the places of its flags) and, without them, it is the repo's list, so install keeps the PC's key; else the repo's list.
 function Resolve-SecretList($PcList, $RepoList, $Spec) {
-    if (($Spec.index.Count + $Spec.flags.Count) -eq 0 -or $PcList -isnot [System.Collections.IList]) { return $RepoList }
+    # the commas keep a list of one item or none a list
+    if (($Spec.index.Count + $Spec.flags.Count) -eq 0 -or $PcList -isnot [System.Collections.IList]) { return , $RepoList }
     $secretPositions = @($Spec.index) + @($Spec.flags | ForEach-Object { Find-SecretFlagPosition $PcList $_ })
     $rest = @(for ($position = 0; $position -lt $PcList.Count; $position++) { if ($position -notin $secretPositions) { $PcList[$position] } })
     $sameAsRepo = (ConvertTo-Json -InputObject $rest -Compress -Depth 50) -ceq (ConvertTo-Json -InputObject @($RepoList) -Compress -Depth 50)
-    if ($sameAsRepo) { return $PcList }
+    if ($sameAsRepo) { return , $PcList }
     # the PC may hold its key as a reference ({env:NAME}): leave out every occurrence of the flags on both sides
     $restWithoutFlags = Get-ListWithoutFlag $rest $Spec.flags
     $repoWithoutFlags = Get-ListWithoutFlag @($RepoList) $Spec.flags
-    if ((ConvertTo-Json -InputObject $restWithoutFlags -Compress -Depth 50) -ceq (ConvertTo-Json -InputObject $repoWithoutFlags -Compress -Depth 50)) { return $PcList }
-    return $RepoList
+    if ((ConvertTo-Json -InputObject $restWithoutFlags -Compress -Depth 50) -ceq (ConvertTo-Json -InputObject $repoWithoutFlags -Compress -Depth 50)) { return , $PcList }
+    return , $RepoList
 }
 
 # A list without the pairs and --flag=value items of the given flags, whatever their value.
@@ -1584,6 +1750,8 @@ function Read-LiveJson([string]$Path, [string]$Label) {
     if (-not "$($live.text)".Trim()) { $live.text = ''; return $live }
     try { $live.document = ConvertFrom-JsonText $live.text -Strict }
     catch {
+        # the live file has the repo file's name (Codex's hooks.json aside, which its own step adds)
+        $UnappliedRepoFiles.Add($Label)
         $Issues.Add("$Label on this PC is not plain JSON (comments or a trailing comma?), so it was left alone: remove the comments or the trailing comma from $Path (a rewrite would lose them) and run install.ps1 -Clients $ClientId again")
         return $null
     }

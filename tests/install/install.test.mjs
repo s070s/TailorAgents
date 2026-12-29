@@ -762,3 +762,140 @@ test('a reinstall retires the renamed skills and OpenCode command of every clien
     if (fileOf(oldName).endsWith('SKILL.md')) assert.deepEqual(fs.readdirSync(path.dirname(oldPath)), backups, 'the old skill folder holds the backup only');
   }
 });
+
+// OAP-AUD4-WINFIX-05: the shared writes, backups, merges and records of installer/common.ps1.
+test('a second backup of a file in one run keeps the first copy', { skip: noPwsh }, () => {
+  const layout = newHome(scratchRoot, 'backup-once');
+  const file = path.join(layout.home, 'SKILL.md');
+  fs.writeFileSync(file, 'the owner edit\n');
+  const result = runCommon(layout, [
+    `Backup-File ${quotePwsh(file)}`, `Set-Content -LiteralPath ${quotePwsh(file)} -Value 'the first client'`, `Backup-File ${quotePwsh(file)}`,
+  ]);
+  assert.equal(result.status, 0, result.output);
+  assert.equal(fs.readFileSync(`${file}.bak-test`, 'utf8'), 'the owner edit\n');
+});
+
+test('install refuses two clients whose folders are one place, and takes a config dir that is a link', { skip: noPwsh }, () => {
+  const layout = newHome(scratchRoot, 'one-place');
+  const edited = path.join(layout.agentsSkills, 'audit', 'SKILL.md');
+  writeTree(layout.agentsSkills, { 'audit/SKILL.md': 'edited by the owner\n' });
+  fs.mkdirSync(layout.claude, { recursive: true });
+  fs.symlinkSync(layout.agentsSkills, path.join(layout.claude, 'skills'), 'junction');
+  const junction = runInstall(layout, ['-Clients', 'claude,codex', '-Set', 'Essentials']);
+  assert.notEqual(junction.status, 0, junction.output);
+  assert.match(junction.output, /claude and codex would install into the same folder/);
+  assert.equal(fs.readFileSync(edited, 'utf8'), 'edited by the owner\n');
+  assert.ok(!fs.existsSync(layout.selection), 'nothing was written');
+
+  const sameVariable = runInstall(layout, ['-Clients', 'claude,copilot', '-Set', 'Essentials'], { extraEnv: { COPILOT_HOME: layout.claude } });
+  assert.notEqual(sameVariable.status, 0, sameVariable.output);
+  assert.match(sameVariable.output, /claude and copilot would install into the same folder/);
+
+  const linked = newHome(scratchRoot, 'linked-config-dir');
+  const dotfiles = path.join(linked.home, 'dotfiles');
+  fs.mkdirSync(dotfiles);
+  fs.symlinkSync(dotfiles, linked.claude, 'junction');
+  const allowed = runCommon(linked, ["$TreeDir = ''", "Assert-SeparateClientFolder @('claude', 'codex')", "'allowed'"]);
+  assert.equal(allowed.status, 0, allowed.output);
+  assert.match(allowed.output, /^allowed/m);
+});
+
+// Before: Copy-Item wrote into the target, so an interrupted copy left half a script behind.
+test('a tree file and a Codex text are replaced through a temp file, also read-only, hard-linked and held open', { skip: noPwsh }, () => {
+  const layout = newHome(scratchRoot, 'atomic-copy');
+  const inHome = name => path.join(layout.home, name);
+  const [source, replaced, readOnly, linked, otherName, text, held] = ['source.js', 'replaced.js', 'read-only.js', 'linked.js', 'dotfiles.js', 'AGENTS.md', 'held.js'].map(inHome);
+  fs.writeFileSync(source, 'new\r\ntext\n');
+  for (const file of [replaced, readOnly, otherName, text, held]) fs.writeFileSync(file, 'old\n');
+  fs.linkSync(otherName, linked);
+  fs.chmodSync(readOnly, 0o444);
+  const copy = target => `Copy-TreeFile -SourcePath ${quotePwsh(source)} -TargetPath ${quotePwsh(target)} -Label t -Record @{} -RecordKey t`;
+  // a file written into keeps its NTFS file index; one a temp file replaced gets that file's
+  const fileIndex = file => fs.statSync(file, { bigint: true }).ino;
+  const before = [replaced, readOnly, text].map(fileIndex);
+  const result = runCommon(layout, [
+    `. ${quotePwsh(path.join(REPO_DIR, 'clients', 'codex', 'install.ps1'))}`,
+    copy(replaced), `Save-CodexText ${quotePwsh(text)} 'written' 'replaced' 'AGENTS.md'`,
+    copy(readOnly), copy(linked),
+    // an antivirus lets go after the first try
+    `$script:holder = [IO.File]::Open(${quotePwsh(held)}, 'Open', 'Read', 'Read')`,
+    'function Start-Sleep { $script:holder.Dispose() }',
+    copy(held),
+  ]);
+  assert.equal(result.status, 0, result.output);
+  [replaced, readOnly, text].forEach((file, at) => assert.notEqual(fileIndex(file), before[at], `${file} was written into`));
+  for (const file of [replaced, readOnly, linked, otherName, held]) assert.equal(fs.readFileSync(file, 'utf8'), 'new\r\ntext\n', file);
+  assert.equal(fs.readFileSync(text, 'utf8'), 'written');
+  assert.deepEqual(fs.readdirSync(layout.home).filter(name => name.includes('.tmp-')), [], 'no temp file is left');
+});
+
+test('no installer script writes a live config in place', () => {
+  const scripts = ['install.ps1', 'sync.ps1', 'uninstall.ps1', 'installer/common.ps1', 'installer/remove.ps1', 'installer/apps.ps1',
+    ...['claude', 'codex', 'copilot', 'opencode'].map(client => `clients/${client}/install.ps1`)];
+  const inPlace = scripts.filter(script => /WriteAllText\(/.test(fs.readFileSync(path.join(REPO_DIR, script), 'utf8')));
+  assert.deepEqual(inPlace, []);
+});
+
+test('a config merge and an uninstall keep apart two keys that differ only in letter case', { skip: noPwsh }, () => {
+  const layout = newHome(scratchRoot, 'letter-case');
+  const live = { env: { http_proxy: 'a', HTTP_PROXY: 'b', Editor: 'mine' }, servers: { docs: 1, Docs: 2 } };
+  const repo = { env: { EDITOR: 'repo' } };
+  const result = runCommon(layout, [
+    `. ${quotePwsh(path.join(REPO_DIR, 'clients', 'claude', 'install.ps1'))}`,
+    `. ${quotePwsh(path.join(REPO_DIR, 'installer', 'remove.ps1'))}`,
+    `$ConfigDir = ${quotePwsh(layout.claude)}`,
+    `$live = ConvertFrom-JsonText '${JSON.stringify(live)}'`,
+    `$repo = ConvertFrom-PortableNode (ConvertFrom-JsonText '${JSON.stringify(repo)}')`,
+    '$merged = Merge-Setting $live $repo',
+    '$written = ConvertFrom-PortableNode (ConvertFrom-JsonText \'{"env":{"http_proxy":"a","HTTP_PROXY":"b"}}\')',
+    '$RemoveChangedValues = $false',
+    "$left = (Select-NonRepoValue $merged $written '' @('env')).value",
+    '[ordered]@{ merged = $merged; left = $left } | ConvertTo-Json -Depth 10 -Compress',
+  ]);
+  assert.equal(result.status, 0, result.output);
+  const { merged, left } = JSON.parse(result.output.split(/\r?\n/).find(line => line.startsWith('{')));
+  assert.deepEqual(merged.env, { http_proxy: 'a', HTTP_PROXY: 'b', EDITOR: 'repo' }, 'both of the PC stay, the repo spelling replaces the PC one');
+  assert.deepEqual(merged.servers, { docs: 1, Docs: 2 });
+  assert.deepEqual(left.env, { EDITOR: 'repo' }, 'the uninstall takes both recorded spellings');
+});
+
+test('an install that stops halfway records what it copied, so uninstall finds it and the next install ends clean', { skip: noPwsh }, () => {
+  const layout = newHome(scratchRoot, 'half-installed');
+  const files = { 'hooks/first.js': 'one\n', 'rules/second.md': 'two\n', 'skills/late/SKILL.md': 'three\n', 'settings.json': '{}\n' };
+  const treeDir = writeTree(path.join(scratchRoot, 'half-tree'), files);
+  const install = () => runInstall(layout, ['-Clients', 'claude', '-Set', 'Essentials', '-TreeDir', treeDir]);
+  const recorded = () => Object.keys(readJson(path.join(layout.claude, 'repo-files.json'))).sort();
+  const obstacle = path.join(layout.claude, 'skills', 'late');
+  writeTree(layout.claude, { 'skills/late': 'a file where a folder is needed\n' });
+
+  const stopped = install();
+  assert.match(stopped.output, /issue: claude: install stopped/);
+  assert.deepEqual(recorded(), ['hooks\\first.js', 'rules\\second.md']);
+  const removed = runPwsh(['-File', path.join(REPO_DIR, 'uninstall.ps1'), '-Clients', 'claude', '-Parts', 'setup'],
+    scratchEnv(layout, { AGENTS_UNINSTALL_TRASH_DIR: path.join(scratchRoot, 'half-trash') }));
+  assert.equal(removed.status, 0, removed.output);
+  assert.ok(!fs.existsSync(path.join(layout.claude, 'hooks', 'first.js')), removed.output);
+  assert.ok(!fs.existsSync(path.join(layout.claude, 'rules', 'second.md')), removed.output);
+
+  assert.notEqual(install().status, 0);
+  fs.rmSync(obstacle);
+  const second = install();
+  assert.equal(second.status, 0, second.output);
+  assert.deepEqual(recorded(), ['hooks\\first.js', 'rules\\second.md', 'skills\\late\\SKILL.md']);
+  const backups = fs.readdirSync(layout.claude, { recursive: true }).filter(name => name.includes('.bak-'));
+  assert.deepEqual(backups, []);
+});
+
+// OAP-AUD4-WINFIX-06: a member left out of a group is not forgotten by a client that does not know it.
+test('selection.json keeps the left-out members this run\'s clients do not know', { skip: noPwsh }, () => {
+  const layout = newHome(scratchRoot, 'left-out-unknown');
+  writeJson(layout.selection, { chosen: ['frontend:-frontend-design:-hyperfine'], optional: [], migrated: ['claude'], runtimeVersion: 'Lts' });
+  const result = runInstallFunctions(layout, [
+    "$DryRun = $false; function Get-KnownInventoryName($Inventory) { return @('frontend', 'hyperfine', 'just') }; $Inventory = @{}",
+    `$SelectionPath = ${quotePwsh(layout.selection)}`,
+    "$Selection = [ordered]@{ chosen = @('frontend', 'just'); optional = @('just'); runtimeVersion = 'Lts' }",
+    "Save-Selection -PreviousSelection ([ordered]@{ chosen = @('frontend:-frontend-design:-hyperfine'); migrated = @('claude') }) -Clients @('codex')",
+  ]);
+  assert.equal(result.status, 0, result.output);
+  assert.deepEqual(readJson(layout.selection).chosen, ['frontend:-frontend-design', 'just'], 'hyperfine is known and chosen again');
+});

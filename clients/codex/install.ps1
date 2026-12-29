@@ -84,7 +84,7 @@ function Clear-ClientConfig {
 function Save-ReducedText([string]$Path, [string]$Text, [string]$Label) {
     if ($Text.Trim() -eq '' -or $Text -eq [string][char]0xFEFF) { Move-PathToBin @($Path) $ConfigDir $Label; return }
     Save-OldCopy $Path
-    if (-not $DryRun) { [IO.File]::WriteAllText($Path, $Text, [Text.UTF8Encoding]::new($false)) }
+    if (-not $DryRun) { Write-RawFile $Path ([Text.UTF8Encoding]::new($false).GetBytes($Text)) }
     $TouchedConfigFiles.Add($Path)
     Write-Change 'reduced' $Label
 }
@@ -443,10 +443,7 @@ function Read-TreeText([string]$Name) {
 # Writes a text as UTF-8 without adding a BOM (a BOM the text starts with is kept), after a backup.
 function Save-CodexText([string]$Path, [string]$Text, [string]$State, [string]$Label) {
     Backup-File $Path -KeepOldest
-    if (-not $DryRun) {
-        New-Item -ItemType Directory -Force (Split-Path -Parent $Path) | Out-Null
-        [IO.File]::WriteAllText($Path, $Text, [Text.UTF8Encoding]::new($false))
-    }
+    if (-not $DryRun) { Write-RawFile $Path ([Text.UTF8Encoding]::new($false).GetBytes($Text)) }
     $Counts[$State]++
     Write-Change $State $Label
 }
@@ -473,7 +470,7 @@ function Install-CodexConfig {
     Write-Output '--- config.toml'
     $template = Read-TreeText $ConfigTemplateName
     if ($null -eq $template) { Write-Output "absent in repo: $ConfigTemplateName"; return }
-    if (-not (Get-Command node -ErrorAction SilentlyContinue)) { $Issues.Add('config.toml: node is not on PATH, so it was not merged'); return }
+    if (-not (Get-Command node -ErrorAction SilentlyContinue)) { $UnappliedRepoFiles.Add('config.toml'); $Issues.Add('config.toml: node is not on PATH, so it was not merged'); return }
     $blockPath = Join-Path $StagingDir 'codex-config-block.toml'
     Write-Utf8LfFile $blockPath (Expand-CodexPathToken $template)
     $targetPath = Join-Path $ConfigDir $ConfigTemplateName
@@ -481,7 +478,7 @@ function Install-CodexConfig {
     foreach ($key in Get-OmittedServerKey) { $arguments += @('--omit', $key) }
     $PSNativeCommandUseErrorActionPreference = $false
     $output = & node @arguments 2>&1
-    if ($LASTEXITCODE -ne 0) { $Issues.Add("config.toml: toml-merge.mjs failed: $(($output | ForEach-Object { "$_" }) -join ' ')"); return }
+    if ($LASTEXITCODE -ne 0) { $UnappliedRepoFiles.Add('config.toml'); $Issues.Add("config.toml: toml-merge.mjs failed: $(($output | ForEach-Object { "$_" }) -join ' ')"); return }
     $result = ($output -join "`n") | ConvertFrom-Json -AsHashtable
     foreach ($note in @($result['notes'])) { if ($note) { Write-Output "note: $note" } }
     foreach ($kept in @($result['kept'])) { if ($kept) { Write-Output "kept (this PC's own table): [$kept]" } }
@@ -490,7 +487,7 @@ function Install-CodexConfig {
         $ManualSteps.Add('Codex: set `omit_skill_descriptions = false` under [features] in config.toml (your own [features] table keeps the repo''s one out), or the model is given no skill descriptions')
     }
     switch ($result['state']) {
-        'refused' { $Issues.Add((@($result['notes']) -join '; ')) }
+        'refused' { $UnappliedRepoFiles.Add('config.toml'); $Issues.Add((@($result['notes']) -join '; ')) }
         'unchanged' { Write-Output "unchanged: $ConfigTemplateName" }
         default {
             Save-CodexText -Path $targetPath -Text $result['text'] -State $(if ($result['state'] -eq 'created') { 'created' } else { 'merged' }) -Label $ConfigTemplateName
@@ -581,9 +578,11 @@ function Install-CodexHook {
     $incoming = $template.Replace($ForwardToken, $quotedConfigDir) | ConvertFrom-Json -AsHashtable -Depth 50
     $targetPath = Join-Path $ConfigDir $HookFileName
     $live = Read-LiveJson $targetPath $HookFileName
-    if (-not $live) { return }
+    # the repo names this file codex-hooks.json
+    if (-not $live) { $UnappliedRepoFiles.Add('codex-hooks.json'); return }
     $document = $live.document
     if ($document -isnot [System.Collections.IDictionary] -or ($document.Contains('hooks') -and $document['hooks'] -isnot [System.Collections.IDictionary])) {
+        $UnappliedRepoFiles.Add('codex-hooks.json')
         $Issues.Add("$HookFileName on this PC is not a JSON object with a `"hooks`" object, so it was left alone: fix it or delete it")
         return
     }

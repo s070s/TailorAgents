@@ -49,6 +49,8 @@ Contents:
 | `copilot` | GitHub Copilot CLI | `~/.copilot` (or `COPILOT_HOME`) | `%TEMP%\copilot` |
 | `codex` | OpenAI Codex CLI | `~/.codex` (or `CODEX_HOME`) | `%TEMP%\codex` |
 
+Each client needs folders of its own: when two of the clients you install would write into one folder (a junction, or two of these variables naming one path), the install stops before it writes anything.
+
 ### Common installs
 
 One client:
@@ -109,11 +111,13 @@ After `git pull`, run the same install command again. It is safe over an existin
 
 - Identical files are skipped.
 - A file that would change is first backed up next to itself as `<file>.bak-<timestamp>`. Of a config file the installer merges into (the list below), at most two backups are kept: the oldest, with your settings from before the first install, and the newest. That kept old copy may hold a password or key for longer than the file itself does. Of a file the installer writes whole, a backup holding your own edit stays; of `pc-profile.json`, `rules/machine.md`, `selection.json` and `clients.json` only the newest is kept.
-- Files that exist only on the PC are never deleted. A file an earlier run installed and the repo has since removed is moved to such a backup, unless you changed it.
+- Files that exist only on the PC are never deleted. A file an earlier run installed and the repo has since removed is moved to such a backup, unless you changed it; this happens after the config is merged, and while a config file is left alone (comments, not plain JSON) the file stays (OpenCode plugins go anyway).
 - Native config is merged, not replaced: Claude `settings.json`; OpenCode `opencode.json` and `env.json`; Copilot `settings.json` and `mcp-config.json`; Codex `config.toml` and `AGENTS.md` (one marked block each) and its `hooks.json` group. Your own keys (also inside objects), hooks, servers and text stay, and so do the line ends of your own text. In Codex's `config.toml` a list of the repo's block goes back to the repo's list (a note names it): for a list of your own, take the whole table out of the block and write it below the block's end line, where yours wins. A key directly below that end line belongs to the block's last table, so the install stops there and names it; root keys go above the block. An `AGENTS.md` that is not UTF-8 is left as it is and named: save it as UTF-8 and run the install again.
 - OpenCode permission rules: where your PC and the repo both have a rule for the same thing, the stricter one stays. `opencode-repo-rules.json` beside `opencode.json` records the repo's rules, so the next run replaces those and keeps yours. A rule of yours about every call (`*` on `*`) that allows or asks goes before the repo's rules, so their denies stay; one that asks also turns the repo's allows into asks.
 - OpenCode MCP servers: one you have without a `disabled` key stays on. A server you did not choose at this install is removed, unless it holds something the repo never writes (a header or environment entry of yours, or another key); the install prints a line for each. An OpenCode 1 agent with more than a model stays under `agent`, its model included.
 - OpenCode 1 settings move to their 2.x names (`tools` switch-offs become deny rules, a time-out number becomes `startup`, `catalog` and `execution`). A `shell` path to a `bash.exe` that no longer exists is written anew.
+- Copilot MCP servers: a server you did not choose at this install is removed, unless it holds something the repo never writes (a header or `env` entry of yours, or another key); the install prints a line for each.
+- Own Copilot hooks belong in another `*.json` below `hooks/`; hooks you added to `hooks/tailor-agents.json` stay in it, after the repo's.
 - A config file with comments, or one that is not plain JSON or TOML, is left alone and reported.
 - Secrets are never written. A missing secret is listed as a step for you; the value is never printed. Put it in a user environment variable where you can: a value in `settings.json`, `opencode.json`, `env.json`, `config.toml` or `mcp-config.json` stands there, and in its `.bak-*` copy, in plain text. The guards refuse a read by the agent that would show it, and let it read the rest of the file.
 - An old Claude or OpenCode set-up's toolkit choice is taken over into `selection.json`.
@@ -282,7 +286,7 @@ Five settings decide the tests. `tests` says how they are written: `tdd` (a fail
 
 The install merges the repo's keys (permissions, hooks, environment, model, output style, plugins) into this file. Your own keys stay through every reinstall. You can:
 - Change a value by hand or in Claude's own settings. A reinstall puts the repo's value back for the repo's keys, after backing up the file.
-- Keep a change for good on every PC: run `sync.ps1` (below), commit, and install.
+- Keep a change for good on every PC: run `sync.ps1` (below), commit, and install. Something you remove this way goes on the other PCs at their next install too, while it is still what an earlier install wrote (Claude Code and Copilot settings; `deny` and `ask` rules are only named, for you to remove).
 
 ### OpenCode: switching an MCP server on or off
 

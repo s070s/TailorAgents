@@ -7,9 +7,11 @@
 $CopilotPackageId = 'GitHub.Copilot'
 # Where the winget package puts copilot.exe (it is not always on PATH).
 $CopilotExeRelativePath = 'GitHubCopilotCLI\copilot.exe'
-# The hook template of the rendered tree and where it goes: Copilot reads every *.json file in hooks/.
+# The hook template of the rendered tree and where it goes: Copilot reads every *.json file below hooks/.
 $HookTemplateName = 'tailor-agents.hooks.json'
 $HookFileRelativePath = 'hooks\tailor-agents.json'
+$AdapterNamePattern = 'copilot-adapter\.mjs'
+$RepoHookDataFiles = @('hooks\cc\client.json', 'hooks\cc\shell-policy.json')
 # The hook file's name before the repo was renamed from OptimizeAgentsForPc (2026-12-20). Copilot runs every
 # hooks/*.json, so it goes (backed up) wherever the current one is written or removed, or each guard would run twice.
 $FormerHookFileRelativePath = 'hooks\optimize-agents.json'
@@ -19,6 +21,8 @@ $DisabledServersKey = 'disabledMcpServers'
 # Inventory servers this run adds to mcp-config.json that start disabled; the settings.json merge adds them to
 # disabledMcpServers (a later run leaves the PC's own enable or disable choice alone).
 $NewlyDisabledServers = [System.Collections.Generic.List[string]]::new()
+# Inventory servers this PC did not choose that stay because they hold something of its own.
+$KeptOwnServers = [System.Collections.Generic.List[string]]::new()
 
 # The MCP servers uninstall.ps1 took out of mcp-config.json (they leave disabledMcpServers too).
 $RemovedServers = [System.Collections.Generic.List[string]]::new()
@@ -40,18 +44,26 @@ function Get-ClientApp {
     )
 }
 
-# The native config files, and every hook file Copilot reads (hooks/*.json).
+# The native config files, and every hook file Copilot reads (*.json below hooks/, subfolders included). The repo's own
+# data files there are no hook files of the PC's: named here, they would keep the scripts they list.
 function Get-ClientConfigFile {
     $hookFolder = Join-Path $ConfigDir 'hooks'
-    $hookFiles = if (Test-Path -LiteralPath $hookFolder) { @(Get-ChildItem -LiteralPath $hookFolder -Filter '*.json' -File | ForEach-Object { "hooks\$($_.Name)" }) } else { @() }
+    $hookFiles = if (Test-Path -LiteralPath $hookFolder) {
+        @(Get-ChildItem -LiteralPath $hookFolder -Filter '*.json' -File -Recurse | ForEach-Object { [IO.Path]::GetRelativePath($ConfigDir, $_.FullName) } | Where-Object { $_ -notin $RepoHookDataFiles })
+    }
+    else { @() }
     return @(@('settings.json', 'mcp-config.json') + $hookFiles)
 }
 
 # uninstall.ps1: mcp-config.json and settings.json without the repo's part, and the repo's hook file.
 function Clear-ClientConfig {
     $RemovedServers.Clear()
+    $issuesBefore = $Issues.Count
+    $oldCopiesBefore = $script:OldCopyIssueCount
     Clear-CopilotMcpConfig
     Clear-CopilotSetting
+    # a config that could not be read still needs its guard hooks (an old copy the bin did not take says nothing about it)
+    if ($Issues.Count - $issuesBefore -gt $script:OldCopyIssueCount - $oldCopiesBefore) { return }
     Clear-GeneratedFile $HookFileRelativePath -Backup
     if (Test-Path -LiteralPath (Join-Path $ConfigDir $FormerHookFileRelativePath)) { Clear-GeneratedFile $FormerHookFileRelativePath -Backup }
 }
@@ -173,27 +185,71 @@ function Get-InventoryServer {
     return $servers
 }
 
-# One server: the repo wins per key it sets (command, args, type); the PC's other keys stay, and so do its headers and
-# env entries (they hold its tokens, which sync.ps1 keeps out of the repo), and so does its args list holding such a token.
+# The repo's value over the PC's: objects key by key at every depth, so the PC's own keys stay (and the values sync.ps1
+# keeps out of the repo: tokens). A list is the repo's, unless the PC's is that list plus items sync left out of it
+# ($SecretPaths: the dotted paths copilot.meta.json records).
+function Merge-CopilotValue($Existing, $Incoming, [string]$Path, [string[]]$SecretPaths) {
+    if ($Incoming -is [System.Collections.IDictionary] -and $Existing -is [System.Collections.IDictionary]) {
+        $merged = Merge-Dictionary $Existing $Incoming
+        foreach ($key in @($Incoming.Keys | Where-Object { $Existing.Contains($_) })) {
+            $merged[$key] = Merge-CopilotValue $Existing[$key] $Incoming[$key] "$Path.$key".TrimStart('.') $SecretPaths
+        }
+        return $merged
+    }
+    if ($Incoming -is [System.Collections.IList] -and $Existing -is [System.Collections.IList] -and (Test-ListWithSecretItem $Existing $Incoming $Path $SecretPaths)) {
+        return , $Existing
+    }
+    return , $Incoming
+}
+
+# True when the PC's list without the items at the recorded secret positions is the repo's list.
+function Test-ListWithSecretItem($PcList, $RepoList, [string]$Path, [string[]]$SecretPaths) {
+    $pattern = '^' + [regex]::Escape($Path) + '\.(\d+)(\.|$)'
+    $secretPositions = @($SecretPaths | ForEach-Object { if ($_ -match $pattern) { [int]$Matches[1] } })
+    if ($secretPositions.Count -eq 0) { return $false }
+    $rest = @(for ($position = 0; $position -lt $PcList.Count; $position++) { if ($position -notin $secretPositions) { , $PcList[$position] } })
+    if ($rest.Count -ne $RepoList.Count) { return $false }
+    for ($position = 0; $position -lt $rest.Count; $position++) {
+        if (-not (Test-SameConfigValue $rest[$position] $RepoList[$position])) { return $false }
+    }
+    return $true
+}
+
+# One server: the repo wins per key it sets (command, args, type), as Merge-CopilotValue says; the args list sync took a
+# token out of stays the PC's own.
 function Merge-CopilotServer([string]$Name, $Existing, $Incoming) {
-    $merged = Merge-Dictionary $Existing $Incoming
+    # a copy: the repair below must not change the repo's part, which is recorded
+    $merged = Merge-Dictionary (Merge-CopilotValue $Existing $Incoming "mcpServers.$Name" (Get-SecretKeyPath 'secretConfigKeys')) ([ordered]@{})
     # an args list that sync took a key out of stays the PC's own, key included
     if ($Existing -is [System.Collections.IDictionary] -and $Existing.Contains('args') -and $Incoming.Contains('args')) {
         $secretList = Get-SecretListSpec (Join-Path $ClientTree 'copilot.meta.json') 'secretConfigKeys' "mcpServers.$Name.args"
         $merged['args'] = Resolve-SecretList $Existing['args'] $Incoming['args'] $secretList
     }
-    foreach ($mapName in @('headers', 'env')) {
-        $existingMap = if ($Existing -is [System.Collections.IDictionary] -and $Existing.Contains($mapName)) { $Existing[$mapName] } else { $null }
-        if ($existingMap -isnot [System.Collections.IDictionary] -or -not $Incoming.Contains($mapName)) { continue }
-        $merged[$mapName] = Merge-Dictionary $existingMap $Incoming[$mapName]
+    # an earlier install could leave a one-item list as a string and an empty one as null
+    if ($merged.Contains('args') -and $merged['args'] -isnot [System.Collections.IList]) {
+        $merged['args'] = [object[]]@($merged['args'] | Where-Object { $null -ne $_ })
     }
     return $merged
 }
 
+# True when a server holds something the repo never writes: a key its entry lacks, or a header or env entry of the PC's
+# own. Without a repo entry to compare with, everything is the PC's.
+function Test-OwnServerContent($Server, $RepoServer) {
+    if ($Server -isnot [System.Collections.IDictionary] -or $RepoServer -isnot [System.Collections.IDictionary]) { return $true }
+    if (@($Server.Keys | Where-Object { -not $RepoServer.Contains($_) }).Count -gt 0) { return $true }
+    foreach ($mapName in @('headers', 'env')) {
+        if ($Server[$mapName] -isnot [System.Collections.IDictionary]) { continue }
+        foreach ($name in @($Server[$mapName].Keys)) {
+            if ($RepoServer[$mapName] -isnot [System.Collections.IDictionary] -or "$($RepoServer[$mapName][$name])" -cne "$($Server[$mapName][$name])") { return $true }
+        }
+    }
+    return $false
+}
+
 # The repo's server definitions replace this PC's per key (Merge-CopilotServer); its own servers stay. An inventory server left out of this PC's
-# choice goes, even if an earlier run added it. Returns the merged document and the inventory servers that are new on
+# choice goes, even if an earlier run added it, unless it holds something of the PC's own; either way a line says so. Returns the merged document and the inventory servers that are new on
 # this PC and start disabled (the inventory's "disabled").
-function Merge-CopilotMcpConfig($Existing, $Incoming) {
+function Merge-CopilotMcpConfig($Existing, $Incoming, [bool]$CanDisable = $true) {
     $inventoryServers = Get-InventoryServer
     $existingServers = if ($Existing.Contains('mcpServers') -and $Existing['mcpServers'] -is [System.Collections.IDictionary]) { $Existing['mcpServers'] } else { [ordered]@{} }
     $incomingServers = if ($Incoming.Contains('mcpServers')) { $Incoming['mcpServers'] } else { [ordered]@{} }
@@ -203,17 +259,44 @@ function Merge-CopilotMcpConfig($Existing, $Incoming) {
         $chosen = -not $inventoryServers.ContainsKey($name) -or $name -in $Selection.mcpIds
         if (-not $chosen) { continue }
         $startsDisabled = $inventoryServers.ContainsKey($name) -and $inventoryServers[$name].Contains('disabled') -and $inventoryServers[$name]['disabled']
-        if (-not $servers.Contains($name) -and $startsDisabled) { $newlyDisabled.Add($name) }
+        if (-not $servers.Contains($name) -and $startsDisabled) {
+            # added enabled, it would count as this PC's choice and stay enabled
+            if (-not $CanDisable) { Write-Information "not added yet: the MCP server $name starts disabled, which settings.json must say (see the issue about it)" -InformationAction Continue; continue }
+            $newlyDisabled.Add($name)
+        }
         $existingServer = if ($servers.Contains($name)) { $servers[$name] } else { $null }
         $servers[$name] = Merge-CopilotServer $name $existingServer $incomingServers[$name]
     }
     foreach ($name in @($servers.Keys)) {
-        if ($inventoryServers.ContainsKey($name) -and $name -notin $Selection.mcpIds) { $servers.Remove($name) }
+        if (-not $inventoryServers.ContainsKey($name) -or $name -in $Selection.mcpIds) { continue }
+        if (Test-OwnServerContent $servers[$name] $(if ($incomingServers.Contains($name)) { $incomingServers[$name] })) {
+            $KeptOwnServers.Add($name)
+            Write-Information "kept: mcpServers.$name in mcp-config.json (not chosen, but it holds settings of this PC)" -InformationAction Continue
+            continue
+        }
+        $servers.Remove($name)
+        Write-Information "removed: mcpServers.$name from mcp-config.json (not chosen on this PC)" -InformationAction Continue
     }
     $merged = Merge-Dictionary $Existing ([ordered]@{})
-    foreach ($key in @($Incoming.Keys | Where-Object { $_ -ne 'mcpServers' })) { $merged[$key] = $Incoming[$key] }
+    foreach ($key in @($Incoming.Keys | Where-Object { $_ -ne 'mcpServers' })) {
+        $merged[$key] = Merge-CopilotValue $(if ($merged.Contains($key)) { , $merged[$key] }) $Incoming[$key] $key (Get-SecretKeyPath 'secretConfigKeys')
+    }
     $merged['mcpServers'] = $servers
     return [ordered]@{ document = $merged; newlyDisabled = $newlyDisabled }
+}
+
+# The dotted paths copilot.meta.json lists under a key: values sync.ps1 left out of the repo.
+function Get-SecretKeyPath([string]$MetaKey) {
+    $meta = Read-JsonFile (Join-Path $ClientTree 'copilot.meta.json')
+    if (-not $meta) { return @() }
+    return @($meta[$MetaKey])
+}
+
+# False when the settings.json merge will leave this PC's file alone (not plain JSON).
+function Test-SettingFileMergeable {
+    try { [void](ConvertFrom-JsonText (Read-TextFile (Join-Path $ConfigDir 'settings.json')) -Strict) }
+    catch { return $false }
+    return $true
 }
 
 function Install-CopilotMcpConfig {
@@ -223,37 +306,24 @@ function Install-CopilotMcpConfig {
     $targetPath = Join-Path $ConfigDir 'mcp-config.json'
     $live = Read-LiveJson $targetPath 'mcp-config.json'
     if (-not $live) { return }
-    $result = Merge-CopilotMcpConfig $live.document $incoming
+    Clear-DroppedRepoValue $live.document 'mcp-config.json' $incoming @{ mapPaths = @('mcpServers'); listPaths = @(); warnPaths = @(); keptPaths = Get-SecretKeyPath 'secretConfigKeys' }
+    $result = Merge-CopilotMcpConfig $live.document $incoming -CanDisable (Test-SettingFileMergeable)
     foreach ($name in $result.newlyDisabled) { $NewlyDisabledServers.Add($name) }
     Save-MergedJson -Path $targetPath -Live $live -Merged $result.document -Label 'mcp-config.json'
     Save-RepoRecord 'mcp-config.json' $incoming -LiveJson $live.json -EntryPaths 'mcpServers'
 }
 
-# Per agent: the PC's keys stay (its model), the repo wins per key it defines (effortLevel).
-function Merge-SubagentSetting($Existing, $Incoming) {
-    $merged = Merge-Dictionary $Existing $Incoming
-    if (-not $Incoming.Contains('agents')) { return $merged }
-    $existingAgents = if ($Existing -is [System.Collections.IDictionary] -and $Existing.Contains('agents')) { $Existing['agents'] } else { $null }
-    $agents = Merge-Dictionary $existingAgents ([ordered]@{})
-    foreach ($name in @($Incoming['agents'].Keys)) {
-        $existingAgent = if ($agents.Contains($name)) { $agents[$name] } else { $null }
-        $agents[$name] = Merge-Dictionary $existingAgent $Incoming['agents'][$name]
-    }
-    $merged['agents'] = $agents
-    return $merged
-}
-
-# Existing keys stay; the repo wins per key it defines; the lists in $UnionSettingKeys are unioned; subagents merge
-# per agent. An inventory server removed from mcp-config.json also leaves disabledMcpServers.
+# Existing keys stay, inside objects too; the repo wins per key it defines (Merge-CopilotValue); the lists in
+# $UnionSettingKeys are unioned. An inventory server removed from mcp-config.json also leaves disabledMcpServers.
 function Merge-CopilotSetting($Existing, $Incoming, [string[]]$NewlyDisabledServers) {
     $merged = Merge-Dictionary $Existing ([ordered]@{})
     foreach ($key in @($Incoming.Keys)) {
         $existingValue = if ($merged.Contains($key)) { $merged[$key] } else { $null }
         if ($key -in $UnionSettingKeys) { $merged[$key] = Merge-UniqueList $existingValue $Incoming[$key] }
-        elseif ($key -eq 'subagents') { $merged[$key] = Merge-SubagentSetting $existingValue $Incoming[$key] }
-        else { $merged[$key] = $Incoming[$key] }
+        else { $merged[$key] = Merge-CopilotValue $(if ($merged.Contains($key)) { , $merged[$key] }) $Incoming[$key] $key (Get-SecretKeyPath 'secretSettingKeys') }
     }
-    $inventoryServerIds = @((Get-InventoryServer).Keys)
+    # a kept server keeps its switch too
+    $inventoryServerIds = @((Get-InventoryServer).Keys | Where-Object { $_ -notin $KeptOwnServers })
     $existingDisabled = if ($merged.Contains($DisabledServersKey)) { $merged[$DisabledServersKey] } else { @() }
     $disabled = @(@($existingDisabled) | Where-Object { $_ -notin $inventoryServerIds -or $_ -in $Selection.mcpIds })
     $disabled = Merge-UniqueList $disabled $NewlyDisabledServers
@@ -269,6 +339,7 @@ function Install-CopilotSetting {
     $targetPath = Join-Path $ConfigDir 'settings.json'
     $live = Read-LiveJson $targetPath 'settings.json'
     if (-not $live) { return }
+    Clear-DroppedRepoValue $live.document 'settings.json' $incoming @{ mapPaths = @('subagents', 'subagents.agents'); listPaths = $UnionSettingKeys; warnPaths = @(); keptPaths = Get-SecretKeyPath 'secretSettingKeys' }
     $merged = Merge-CopilotSetting -Existing $live.document -Incoming $incoming -NewlyDisabledServers @($NewlyDisabledServers)
     Save-MergedJson -Path $targetPath -Live $live -Merged $merged -Label 'settings.json'
     Save-RepoRecord 'settings.json' $incoming $UnionSettingKeys -LiveJson $live.json -EntryPaths 'subagents.agents'
@@ -328,15 +399,34 @@ function Resolve-HookNodePath($Hooks) {
     }
 }
 
-# hooks/tailor-agents.json: the tree's hook template with this PC's config dir and node path. Only this file is the
-# repo's; every other hook file in hooks/ is the PC's own and stays.
+# The entries of the installed hook file that do not run the repo's adapter are the PC's own: they stay in the file,
+# after the repo's.
+function Add-OwnHookEntry($Hooks, [string]$HookPath) {
+    # a file that cannot be read as JSON holds an edit, and Install-GeneratedFile keeps its backup
+    try { $installed = Read-JsonFile $HookPath }
+    catch { return }
+    if ($installed -isnot [System.Collections.IDictionary] -or $installed['hooks'] -isnot [System.Collections.IDictionary]) { return }
+    $ownCount = 0
+    foreach ($eventName in @($installed['hooks'].Keys)) {
+        $ownEntries = @($installed['hooks'][$eventName] | Where-Object { $null -ne $_ -and (ConvertTo-Json -InputObject $_ -Depth 50 -Compress) -notmatch $AdapterNamePattern })
+        if ($ownEntries.Count -eq 0) { continue }
+        $repoEntries = @(if ($Hooks['hooks'].Contains($eventName)) { $Hooks['hooks'][$eventName] })
+        $Hooks['hooks'][$eventName] = [object[]]@($repoEntries + $ownEntries)
+        $ownCount += $ownEntries.Count
+    }
+    if ($ownCount -gt 0) { Write-Output "kept: $ownCount hook(s) of this PC in $($HookFileRelativePath.Replace('\', '/'))" }
+}
+
+# hooks/tailor-agents.json: the tree's hook template with this PC's config dir and node path, plus the PC's own entries
+# of that file. Every other hook file in hooks/ is the PC's own and stays.
 function Install-CopilotHook {
     Write-Output '--- hooks'
     $hooks = Read-TreeJson $HookTemplateName
     if ($null -eq $hooks) { Write-Output "absent in repo: $HookTemplateName"; return }
     Resolve-HookNodePath $hooks
-    $text = ($hooks | ConvertTo-Json -Depth 50) + "`n"
     $hookPath = Join-Path $ConfigDir $HookFileRelativePath
+    Add-OwnHookEntry $hooks $hookPath
+    $text = ($hooks | ConvertTo-Json -Depth 50) + "`n"
     # what the earlier run wrote there (sync-state.json), so a backup holding this PC's edit is told from the installer's text
     $previousHash = (Read-SyncState)[(Get-SyncStateKey $hookPath)]
     Install-GeneratedFile -Path $hookPath -Text $text -Label ($HookFileRelativePath.Replace('\', '/')) -KeepOwnEdit -PreviousHash $previousHash

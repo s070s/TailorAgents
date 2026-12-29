@@ -87,6 +87,15 @@ function Get-SelectedId($Items, [string[]]$ChosenOptional) {
     return @(@($Items) | Where-Object { $_ -and ($_['tier'] -eq 'essential' -or (Get-PluginName $_['id']) -in $ChosenOptional) } | ForEach-Object { $_['id'] })
 }
 
+# A chosen group keeps the left-out members of an earlier choice that this run's inventory does not know (another
+# client's plugins): they could be neither shown nor named in this run.
+function Add-UnknownLeftOut([string]$ChosenName, $Records, [string[]]$KnownNames) {
+    $parts = @($ChosenName -split ':-')
+    $earlierNames = @($Records | ForEach-Object { Get-SelectionName $_ } | Where-Object { ($_ -split ':-')[0] -eq $parts[0] })
+    $unknown = @($earlierNames | ForEach-Object { $_ -split ':-' | Select-Object -Skip 1 } | Where-Object { $_ -and $_ -notin $KnownNames -and $_ -notin $parts })
+    return (@($parts) + @($unknown | Select-Object -Unique)) -join ':-'
+}
+
 # Writes selection.json; names this run's inventory does not know (another client's plugins or groups) are kept, and
 # the clients of this run join "migrated" (their pc-profile.json selection is taken in and never read again). The file is
 # read again first: another run may have written it while this one asked its questions.
@@ -99,7 +108,8 @@ function Save-Selection($PreviousSelection, [string[]]$Clients) {
         # a group with members left out (group:-item) counts as its group
         $keptNames = @($records | ForEach-Object { Get-SelectionName $_ } | Where-Object { ($_ -split ':-')[0] -notin $knownNames })
         $migrated = @(@($records | ForEach-Object { $_['migrated'] }) + $Clients | Where-Object { $_ } | Select-Object -Unique)
-        $document = [ordered]@{ chosen = @(@($Selection.chosen) + $keptNames | Select-Object -Unique); optional = @($Selection.optional); migrated = $migrated; runtimeVersion = $Selection.runtimeVersion }
+        $chosen = @($Selection.chosen | ForEach-Object { Add-UnknownLeftOut $_ $records $knownNames })
+        $document = [ordered]@{ chosen = @($chosen + $keptNames | Select-Object -Unique); optional = @($Selection.optional); migrated = $migrated; runtimeVersion = $Selection.runtimeVersion }
         # absent until a version choice was made, so a later console run still asks; another run's choice is kept
         $toolVersions = $Selection['toolVersions']
         if ($null -eq $toolVersions -and $current -is [System.Collections.IDictionary]) { $toolVersions = $current['toolVersions'] }
@@ -140,20 +150,16 @@ function Save-ClientFolder([string[]]$Clients) {
 
 # Records the repo's client files (the top level of clients/<client>/files, which holds the files sync.ps1 rebuilds) as
 # this PC now has them installed, so a later sync.ps1 tells a pull from this PC's own changes (sync-state.json).
-# plugins.json is left out of a run that skipped the plugin step: this PC has not applied it.
+# plugins.json is left out of a run that skipped the plugin step: this PC has not applied it. So is a file a step left
+# alone ($UnappliedRepoFiles), with the meta files that describe it: the old record stays, so sync.ps1 still sees a pull.
 function Save-InstalledRepoState([string]$Client) {
     $texts = [ordered]@{}
     foreach ($file in @(Get-ChildItem -LiteralPath (Join-Path $RepoDir "clients\$Client\files") -File)) {
         if ($ClientOptions.SkipPlugins -and $file.Name -eq 'plugins.json') { continue }
+        if ($UnappliedRepoFiles.Count -gt 0 -and ($file.Name -in $UnappliedRepoFiles -or $file.Name -like '*.meta.json')) { continue }
         $texts[$file.FullName] = [IO.File]::ReadAllText($file.FullName)
     }
     Save-SyncState $texts
-}
-
-# An install with an issue did not apply everything: the client's old records go, so sync.ps1 falls back to file times
-# instead of refusing against a hash of an earlier install.
-function Clear-InstalledRepoState([string]$Client) {
-    Clear-SyncState @(Get-ChildItem -LiteralPath (Join-Path $RepoDir "clients\$Client\files") -File | ForEach-Object FullName)
 }
 
 # Prints each issue collected since the last call once, as an "issue:" line.
@@ -167,7 +173,7 @@ function Install-Client([string]$Client) {
     foreach ($key in @($Counts.Keys)) { $Counts[$key] = 0 }
     $script:ClientProgramChanged = $false
     $ManualSteps.Clear()
-    $issueCountBefore = $Issues.Count
+    $UnappliedRepoFiles.Clear()
     # The steps print even when a later step throws: an earlier one may have added a step the person still needs.
     try {
         # A dry toolkit step installs nothing, so on a PC without Node there is no tree to compare yet: no issue, the real
@@ -183,19 +189,20 @@ function Install-Client([string]$Client) {
             # dot-sourced here (not only inside a step), so the client's Get-ClientTreeFileText is seen by the tree copy
             $clientScript = Join-Path $RepoDir "clients\$Client\install.ps1"
             if (Test-Path -LiteralPath $clientScript) { . $clientScript }
-            # without a repo-files.json yet, what the native configs hold is this PC's own (Save-RepoRecord)
-            $script:IsFirstInstall = -not (Test-Path -LiteralPath (Join-Path $ConfigDir $OwnManifestName))
+            # without a finished install yet (repo-files.json, and pc-profile.json written after the merge), what the native
+            # configs hold is this PC's own (Save-RepoRecord)
+            $script:IsFirstInstall = @($OwnManifestName, 'pc-profile.json' | Where-Object { -not (Test-Path -LiteralPath (Join-Path $ConfigDir $_)) }).Count -gt 0
             Install-ClientTree
+            $issueCountBeforeMerge = $Issues.Count
             Invoke-ClientStep $Client 'Merge-ClientConfig'
+            # only now, and after a merge that left nothing alone, does no config name a file the repo dropped
+            Move-RetiredTreeFile -ConfigApplied ($Issues.Count -eq $issueCountBeforeMerge)
             Install-PcFile
             $profilesDir = Join-Path (Get-ClientTempDir $ClientManifest) 'browser-profiles'
             if (-not $DryRun) { New-Item -ItemType Directory -Force $profilesDir | Out-Null }
             Invoke-ClientStep $Client 'Complete-ClientInstall'
-            # only a real run from this repo that applied everything (a test tree is no repo copy)
-            if (-not $DryRun -and -not $TreeDir) {
-                if ($Issues.Count -eq $issueCountBefore) { Save-InstalledRepoState $Client }
-                else { Clear-InstalledRepoState $Client }
-            }
+            # only a real run from this repo (a test tree is no repo copy)
+            if (-not $DryRun -and -not $TreeDir) { Save-InstalledRepoState $Client }
             Write-Output "--- summary ($Client): $($Counts.created) created, $($Counts.replaced) replaced (backed up as *.bak-$Timestamp), $($Counts.merged) merged, $($Counts.unchanged) unchanged, $($Counts['removed']) removed"
         }
     }
@@ -225,6 +232,7 @@ try {
         $tempDirs += Get-ClientTempDir $ClientManifest
     }
     Assert-ScratchHome -WriteRoots $writeRoots -TempDirs $tempDirs
+    Assert-SeparateClientFolder $requestedClients
     # The data folder of an install from before the rename moves to the current name first (a dry run reads it there).
     Move-FormerSelectionFolder -DryRun:$DryRun
     $SelectionPath = Join-Path $env:LOCALAPPDATA "$SelectionFolderName\selection.json"

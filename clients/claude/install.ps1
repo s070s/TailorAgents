@@ -46,7 +46,7 @@ function Add-ClientInventoryItem {
     if (-not $Inventory.Contains('plugins')) { $Inventory['plugins'] = @() }
     $knownPluginIds = @($Inventory['plugins'] | ForEach-Object { $_['id'] })
     foreach ($plugin in @($(if ($pluginsDocument) { $pluginsDocument['plugins'] }) | Where-Object { $_ -and $_['id'] -notin $knownPluginIds -and $_['id'] -notmatch $PluginIdsNotPortable })) {
-        $Inventory['plugins'] += , [ordered]@{ id = $plugin['id']; tier = 'optional'; why = 'not in inventory.json yet' }
+        $Inventory['plugins'] += , [ordered]@{ id = $plugin['id']; tier = 'optional'; why = 'not in inventory.json yet'; fromPluginList = $true }
     }
 }
 
@@ -112,6 +112,38 @@ function Clear-ClientConfig {
     Clear-RepoJson -Path (Join-Path $ConfigDir 'settings.json') -Label 'settings.json' -Incoming $incoming -MapPaths @('env', 'permissions', 'modelSettings') -Prepare $withoutRepoLeftover
 }
 
+# uninstall.ps1, after the plugins went: a marketplace of the repo that no plugin left on this PC comes from goes, from
+# Claude Code's own list and from settings.json extraKnownMarketplaces.
+function Clear-RepoMarketplace {
+    $repoSettings = Read-JsonFile (Join-Path $ClientFiles 'settings.json')
+    $repoPlugins = Read-JsonFile (Join-Path $ClientFiles 'plugins.json')
+    $repoNames = @(
+        if ($repoSettings -and $repoSettings['extraKnownMarketplaces'] -is [System.Collections.IDictionary]) { $repoSettings['extraKnownMarketplaces'].Keys }
+        if ($repoPlugins) { @($repoPlugins['marketplaces']) | Where-Object { $_ } | ForEach-Object { $_['name'] } }
+    ) | Select-Object -Unique
+    $live = Read-ConfigJson (Join-Path $ConfigDir 'settings.json') 'settings.json'
+    if (-not $live) { return }
+    $settings = $live.document
+    $usedIds = @(if ($settings['enabledPlugins'] -is [System.Collections.IDictionary]) { $settings['enabledPlugins'].Keys })
+    $listedMarketplaces = @()
+    if (Get-Command claude -ErrorAction SilentlyContinue) {
+        $usedIds += @(Invoke-ClaudeJsonSafe @('plugin', 'list', '--json') | ForEach-Object { $_['id'] })
+        $listedMarketplaces = @(Invoke-ClaudeJsonSafe @('plugin', 'marketplace', 'list', '--json') | ForEach-Object { $_['name'] })
+    }
+    $usedNames = @($usedIds | Where-Object { $_ } | ForEach-Object { Get-PluginMarketplace "$_" })
+    $unused = @($repoNames | Where-Object { $_ -and $_ -notin $usedNames })
+    foreach ($name in @($unused | Where-Object { $_ -in $listedMarketplaces })) {
+        Invoke-RemovalCommand 'claude' @('plugin', 'marketplace', 'remove', $name) "claude plugin marketplace remove $name"
+    }
+    # read again: claude may have rewritten the file
+    $live = Read-ConfigJson (Join-Path $ConfigDir 'settings.json') 'settings.json'
+    if (-not $live -or $live.document['extraKnownMarketplaces'] -isnot [System.Collections.IDictionary]) { return }
+    $marketplaces = $live.document['extraKnownMarketplaces']
+    foreach ($name in @($unused | Where-Object { $marketplaces.Contains($_) })) { $marketplaces.Remove($name) }
+    if ($marketplaces.Count -eq 0) { $live.document.Remove('extraKnownMarketplaces') }
+    Save-ReducedJson -Path (Join-Path $ConfigDir 'settings.json') -Live $live -Document $live.document -Label 'settings.json'
+}
+
 # What the retired lists take from a config that never held the set-up: its list items go into $Dropped (by dotted path),
 # its env values and settings into $Removed.
 function Get-RetiredOwnValue($Settings, $Written, $Dropped, $Removed) {
@@ -165,8 +197,18 @@ function Complete-ClientInstall {
 
 function Test-OwnHookHandler($Handler) {
     if ($Handler -isnot [System.Collections.IDictionary] -or -not $Handler.Contains('command')) { return $false }
-    $ownPrefix = '"' + $ConfigDir.Replace('\', '/').TrimEnd('/') + '/' + $OwnHookFolder
-    return "$($Handler['command'])".Replace('\', '/').IndexOf($ownPrefix, [System.StringComparison]::OrdinalIgnoreCase) -ge 0
+    return Test-OwnHookCommand "$($Handler['command'])"
+}
+
+# True when a command names a script of the repo's hook folder, with the config dir written as it is or escaped for bash
+# (a dollar sign in it is written \$).
+function Test-OwnHookCommand([string]$Command) {
+    $ownFolder = $ConfigDir.Replace('\', '/').TrimEnd('/') + '/' + $OwnHookFolder
+    $commandText = $Command.Replace('\', '/')
+    foreach ($folder in @($ownFolder, (ConvertTo-BashDoubleQuoted $ownFolder))) {
+        if ($commandText.IndexOf('"' + $folder.Replace('\', '/'), [System.StringComparison]::OrdinalIgnoreCase) -ge 0) { return $true }
+    }
+    return $false
 }
 
 function Test-OwnHookEntry($Entry) {
@@ -205,11 +247,16 @@ function Select-CurrentEnvValue($Environment) {
     return $Environment
 }
 
-# The PC's own plugins stay; an inventory plugin left out of this PC's choice goes, even if an earlier run added it.
+# The PC's own plugins stay; an inventory plugin left out of this PC's choice goes, even if an earlier run added it. One
+# that only plugins.json names (the PC's own, synced) goes only when the last choice named it and this one does not.
 function Select-ChosenPlugin($EnabledPlugins) {
-    $inventoryPluginIds = @($Inventory['plugins'] | ForEach-Object { $_['id'] })
-    foreach ($pluginId in @($EnabledPlugins.Keys)) {
-        if ($pluginId -in $inventoryPluginIds -and $pluginId -notin $Selection.pluginIds) { $EnabledPlugins.Remove($pluginId) }
+    $previousNames = @(Get-SelectionName $previousSelection)
+    foreach ($plugin in @($Inventory['plugins'])) {
+        $pluginId = $plugin['id']
+        if (-not $EnabledPlugins.Contains($pluginId) -or $pluginId -in $Selection.pluginIds) { continue }
+        if ($plugin.Contains('fromPluginList') -and (Get-PluginName $pluginId) -notin $previousNames) { continue }
+        $EnabledPlugins.Remove($pluginId)
+        Write-Information "switched off: $pluginId in settings.json enabledPlugins (this PC's choice leaves it out)" -InformationAction Continue
     }
     return $EnabledPlugins
 }
@@ -378,6 +425,7 @@ function Install-Setting {
     $live = Read-LiveJson $targetPath 'settings.json'
     if (-not $live) { return }
     Add-MissingSecretStep -Incoming $incoming -Live $live.document
+    Clear-DroppedSetting $live.document $incoming
     $merged = Merge-Setting $live.document $incoming
     Save-MergedJson -Path $targetPath -Live $live -Merged $merged -Label 'settings.json'
     # hooks are known by their path, and the plugins are the toolkit part's: neither goes by the record
@@ -387,6 +435,21 @@ function Install-Setting {
     $removed = [ordered]@{}
     if ($IsFirstInstall -and $live.json) { Get-RetiredOwnValue (ConvertFrom-JsonText $live.json) $written $dropped $removed }
     Save-RepoRecord 'settings.json' $written @('permissions.allow', 'permissions.ask', 'permissions.deny') -LiveJson $live.json -Dropped $dropped -Removed $removed
+}
+
+# Settings and allow rules an earlier install wrote and the repo has since dropped (Clear-DroppedRepoValue).
+function Clear-DroppedSetting($Live, $Incoming) {
+    $meta = Read-JsonFile (Join-Path $ClientTree 'settings.meta.json')
+    $secretPaths = @(if ($meta) {
+            @($meta['secretSettingKeys'])
+            @($meta['secretEnvKeys'] | ForEach-Object { if ($_) { "env.$_" } })
+        })
+    Clear-DroppedRepoValue $Live 'settings.json' $Incoming @{
+        mapPaths  = @('env', 'permissions', 'modelSettings')
+        listPaths = @('permissions.allow', 'permissions.ask', 'permissions.deny')
+        warnPaths = @('permissions.ask', 'permissions.deny')
+        keptPaths = $secretPaths
+    }
 }
 
 # True when a dotted path (statusLine.command, hooks.Stop.0.hooks.0.command) names a value in parsed settings.
@@ -442,7 +505,7 @@ function Get-PrivateMarketplaceName {
 
 function Install-Plugin {
     Write-Output '--- plugins'
-    if (-not (Get-Command claude -ErrorAction SilentlyContinue)) { $ManualSteps.Add('install Claude Code, sign in (`claude`, then `/login`), then run install.ps1 -Clients claude again for the plugins'); return }
+    if (-not (Get-Command claude -ErrorAction SilentlyContinue)) { $UnappliedRepoFiles.Add('plugins.json'); $ManualSteps.Add('install Claude Code, sign in (`claude`, then `/login`), then run install.ps1 -Clients claude again for the plugins'); return }
     $pluginsDocument = ConvertFrom-PortableNode (Read-JsonFile (Join-Path $ClientTree 'plugins.json'))
     $wanted = if ($pluginsDocument) { $pluginsDocument } else { [ordered]@{ marketplaces = @(); plugins = @() } }
     $presentMarketplaces = @(@(Invoke-ClaudeJson @('plugin', 'marketplace', 'list', '--json')) | ForEach-Object { $_['name'] })
@@ -497,5 +560,6 @@ function Invoke-PluginCommand([string[]]$Arguments, [string]$Label) {
     if ($LASTEXITCODE -eq 0) { Write-Output "done: $Label"; return }
     $text = ($output -join ' ')
     if ($text -match 'already_in_goal_state|already installed|already enabled|already disabled') { Write-Output "done: $Label (already)"; return }
+    $UnappliedRepoFiles.Add('plugins.json')
     $Issues.Add("$Label failed: $($text.Substring(0, [Math]::Min(200, $text.Length)))")
 }

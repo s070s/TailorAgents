@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { PWSH_ARGS, REPO_DIR, SCRIPT_TIMEOUT_MS, fileHashes, installedHashes, newHome, newScratchRoot, noPwsh, readJson, removeScratchRoot, runInstall, writeJson, writeTree } from './helpers.mjs';
+import { PWSH_ARGS, REPO_DIR, SCRIPT_TIMEOUT_MS, fileHashes, installedHashes, newHome, newScratchRoot, noPwsh, readJson, removeScratchRoot, runInstall, runPwsh, scratchEnv, writeJson, writeTree } from './helpers.mjs';
 
 const ADAPTER_RELATIVE = 'hooks/copilot-adapter.mjs';
 // The PC's own Copilot files that the install must leave alone, byte for byte.
@@ -489,4 +489,134 @@ test('install copilot keeps every backup of the hook file that holds an edit of 
     assert.equal(fs.readFileSync(hookPath, 'utf8'), installed);
   }
   assert.deepEqual(backups(), edits);
+});
+
+// OAP-AUD4-WINFIX-05: a list a merge hands back stays a list, whatever its length.
+test('a server merge keeps a one-item and an empty list, and turns a string args back into a list', { skip: noPwsh }, () => {
+  const script = [
+    '$ErrorActionPreference = "Stop"', 'Set-StrictMode -Version 3.0',
+    `. '${path.join(REPO_DIR, 'installer', 'common.ps1')}'`,
+    `. '${path.join(REPO_DIR, 'clients', 'copilot', 'install.ps1')}'`,
+    `$ClientTree = '${scratchRoot}'`,
+    `$one = ConvertFrom-JsonText '{"type":"local","command":"node","args":["x"]}'`,
+    `$none = ConvertFrom-JsonText '{"type":"local","command":"node","args":[]}'`,
+    `$text = ConvertFrom-JsonText '{"type":"local","command":"node","args":"x"}'`,
+    `$emptied = ConvertFrom-JsonText '{"type":"local","command":"node","args":null}'`,
+    `$result = [ordered]@{ one = (Merge-CopilotServer 'a' $one $one); none = (Merge-CopilotServer 'b' $none $none); text = (Merge-CopilotServer 'c' $text $text); emptied = (Merge-CopilotServer 'd' $emptied $emptied) }`,
+    // Merge-McpServer is only read here: its command list goes through the same function
+    `. '${path.join(REPO_DIR, 'clients', 'opencode', 'install.ps1')}'`,
+    `$word = ConvertFrom-JsonText '{"type":"local","command":["node"]}'`,
+    `$result['word'] = Merge-McpServer 'e' $word $word`,
+    '$result | ConvertTo-Json -Depth 10 -Compress',
+  ].join('\n');
+  const result = spawnSync('pwsh', [...PWSH_ARGS, '-Command', script], { encoding: 'utf8', timeout: SCRIPT_TIMEOUT_MS });
+  assert.equal(result.status, 0, result.stderr);
+  const { one, none, text, emptied, word } = JSON.parse(result.stdout);
+  assert.deepEqual(one.args, ['x']);
+  assert.deepEqual(none.args, []);
+  assert.deepEqual(text.args, ['x']);
+  assert.deepEqual(emptied.args, []);
+  assert.deepEqual(word.command, ['node']);
+});
+
+// OAP-AUD4-WINFIX-13: the PC's keys inside objects and lists, disabled servers, hook files in subfolders, own hooks.
+test('a copilot merge keeps the PC\'s keys inside objects and a list item sync left out, and takes the repo\'s list otherwise', { skip: noPwsh }, () => {
+  const treeDir = writeTree(path.join(scratchRoot, 'deep-tree'), { 'copilot.meta.json': JSON.stringify({ secretSettingKeys: ['statusChecks.0.command'], secretConfigKeys: [] }) });
+  const live = { statusLine: { type: 'command', command: 'own token', extra: 1 }, statusChecks: [{ command: 'token' }, { command: 'df' }], other: ['mine'] };
+  const repo = { statusLine: { type: 'command' }, statusChecks: [{ command: 'df' }], other: ['theirs'] };
+  const server = { type: 'local', command: 'npx', auth: { header: 'token', mode: 'a' } };
+  const script = [
+    '$ErrorActionPreference = "Stop"', 'Set-StrictMode -Version 3.0',
+    `. '${path.join(REPO_DIR, 'installer', 'common.ps1')}'`,
+    `. '${path.join(REPO_DIR, 'clients', 'copilot', 'install.ps1')}'`,
+    `$ClientTree = '${treeDir}'`,
+    "$Inventory = @{}; $Selection = [ordered]@{ mcpIds = @() }",
+    `$live = ConvertFrom-JsonText '${JSON.stringify(live)}'`,
+    `$repo = ConvertFrom-JsonText '${JSON.stringify(repo)}'`,
+    `$server = ConvertFrom-JsonText '${JSON.stringify(server)}'`,
+    `$repoServer = ConvertFrom-JsonText '{"type":"local","command":"npx","auth":{"mode":"b"}}'`,
+    "[ordered]@{ settings = (Merge-CopilotSetting $live $repo @()); server = (Merge-CopilotServer 'ctx' $server $repoServer) } | ConvertTo-Json -Depth 10 -Compress",
+  ].join('\n');
+  const result = spawnSync('pwsh', [...PWSH_ARGS, '-Command', script], { encoding: 'utf8', timeout: SCRIPT_TIMEOUT_MS });
+  assert.equal(result.status, 0, result.stderr);
+  const merged = JSON.parse(result.stdout);
+  assert.deepEqual(merged.settings.statusLine, live.statusLine);
+  assert.deepEqual(merged.settings.statusChecks, live.statusChecks, 'the PC list holds the item sync left out');
+  assert.deepEqual(merged.settings.other, ['theirs'], 'the repo list wins where nothing was left out');
+  assert.deepEqual(merged.server.auth, { header: 'token', mode: 'b' });
+});
+
+test('install copilot adds a server that starts disabled only once settings.json can say so', { skip: noPwsh }, () => {
+  const layout = newHome(scratchRoot, 'disabled-later');
+  const settingsPath = copilotFile(layout, 'settings.json');
+  fs.mkdirSync(layout.copilot, { recursive: true });
+  fs.writeFileSync(settingsPath, '{\n  // mine\n  "model": "x",\n}\n');
+  assert.equal(installCopilot(layout).status, 1);
+  fs.writeFileSync(settingsPath, '{ "model": "x" }\n');
+  const result = installCopilot(layout);
+  assert.equal(result.status, 0, result.output);
+  assert.ok('playwright' in readJson(copilotFile(layout, 'mcp-config.json')).mcpServers, result.output);
+  assert.deepEqual(readJson(settingsPath).disabledMcpServers, ['playwright']);
+});
+
+test('uninstall copilot keeps a script that a hook file in a subfolder of hooks names, and says which', { skip: noPwsh }, () => {
+  const layout = newHome(scratchRoot, 'sub-hooks');
+  assert.equal(installCopilot(layout).status, 0);
+  const script = copilotFile(layout, 'hooks/cc/pre-bash.js');
+  writeJson(copilotFile(layout, 'hooks/mine/guard.json'), { version: 1, hooks: { preToolUse: [{ type: 'command', exec: 'node', args: [script.replaceAll('\\', '/')] }] } });
+  const result = runPwsh(['-File', path.join(REPO_DIR, 'uninstall.ps1'), '-Clients', 'copilot', '-Parts', 'setup'],
+    scratchEnv(layout, { AGENTS_UNINSTALL_TRASH_DIR: path.join(scratchRoot, 'sub-hooks-trash') }));
+  assert.ok(fs.existsSync(script), result.output);
+  assert.match(result.output, /kept \(a kept config value names it\): .*pre-bash\.js/);
+});
+
+test('install copilot keeps the PC\'s own entries of the repo\'s hook file over later changes of it', { skip: noPwsh }, () => {
+  const layout = newHome(scratchRoot, 'own-entry');
+  const hookPath = copilotFile(layout, 'hooks/tailor-agents.json');
+  assert.equal(installCopilot(layout).status, 0);
+  const installed = readJson(hookPath);
+  const [eventName] = Object.keys(installed.hooks);
+  const own = { type: 'command', bash: 'echo mine' };
+  const repoCount = installed.hooks[eventName].length;
+  for (const node of ['other-node', 'third-node']) {
+    const current = readJson(hookPath);
+    if (node === 'other-node') current.hooks[eventName].push(own);
+    current.hooks[eventName][0].exec = node;
+    writeJson(hookPath, current);
+    const result = installCopilot(layout);
+    assert.equal(result.status, 0, result.output);
+    const after = readJson(hookPath).hooks[eventName];
+    assert.deepEqual(after.at(-1), own, result.output);
+    assert.equal(after.length, repoCount + 1);
+    assert.match(result.output, /kept: 1 hook\(s\) of this PC/);
+  }
+});
+
+// R4-INOPENCODE-06 and R4-G1INREMOVE-12, the Copilot half.
+test('install copilot keeps an unchosen inventory server that holds the PC\'s own header, switched off as it was, and names one it removes', { skip: noPwsh }, () => {
+  const layout = newHome(scratchRoot, 'own-inventory-name');
+  const own = { type: 'http', url: 'https://own.example', headers: { Authorization: 'mine' }, tools: ['*'] };
+  writeJson(copilotFile(layout, 'mcp-config.json'), { mcpServers: { 'microsoft-docs': own } });
+  writeJson(copilotFile(layout, 'settings.json'), { disabledMcpServers: ['microsoft-docs'] });
+  const kept = installCopilot(layout);
+  assert.equal(kept.status, 0, kept.output);
+  assert.deepEqual(readJson(copilotFile(layout, 'mcp-config.json')).mcpServers['microsoft-docs'], own, kept.output);
+  assert.ok(readJson(copilotFile(layout, 'settings.json')).disabledMcpServers.includes('microsoft-docs'), kept.output);
+  assert.match(kept.output, /kept: mcpServers\.microsoft-docs/);
+
+  writeJson(copilotFile(layout, 'mcp-config.json'), { mcpServers: { 'microsoft-docs': { type: 'http', url: 'https://own.example', tools: ['*'] } } });
+  const removed = installCopilot(layout);
+  assert.ok(!('microsoft-docs' in readJson(copilotFile(layout, 'mcp-config.json')).mcpServers), removed.output);
+  assert.match(removed.output, /removed: mcpServers\.microsoft-docs/);
+});
+
+test('uninstall copilot keeps the hook file when settings.json cannot be read', { skip: noPwsh }, () => {
+  const layout = newHome(scratchRoot, 'unreadable-settings');
+  assert.equal(installCopilot(layout).status, 0);
+  const settingsPath = copilotFile(layout, 'settings.json');
+  fs.writeFileSync(settingsPath, `// mine\n${fs.readFileSync(settingsPath, 'utf8')}`);
+  const result = runPwsh(['-File', path.join(REPO_DIR, 'uninstall.ps1'), '-Clients', 'copilot', '-Parts', 'setup'],
+    scratchEnv(layout, { AGENTS_UNINSTALL_TRASH_DIR: path.join(scratchRoot, 'unreadable-trash') }));
+  assert.match(result.output, /settings\.json on this PC is not plain JSON/);
+  assert.ok(fs.existsSync(copilotFile(layout, 'hooks/tailor-agents.json')), result.output);
 });

@@ -151,10 +151,9 @@ function Restore-RepoSecretSetting($Portable, $Repo, [string[]]$PreviousPaths, [
 # onFailure (install.ps1), which must not reach the other PCs.
 function Restore-GuardRefusal($Settings) {
     if ($Settings['hooks'] -isnot [System.Collections.IDictionary]) { return }
-    $ownFolder = $ConfigDir.Replace('\', '/').TrimEnd('/') + '/hooks/cc/'
     $entries = @($Settings['hooks']['PreToolUse']) | Where-Object { $_ -is [System.Collections.IDictionary] }
     foreach ($handler in @($entries | ForEach-Object { $_['hooks'] })) {
-        if ("$($handler['command'])".Replace('\', '/').IndexOf($ownFolder, [System.StringComparison]::OrdinalIgnoreCase) -ge 0) { $handler['onFailure'] = 'block' }
+        if (Test-OwnHookCommand "$($handler['command'])") { $handler['onFailure'] = 'block' }
     }
 }
 
