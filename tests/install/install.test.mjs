@@ -885,3 +885,17 @@ test('an install that stops halfway records what it copied, so uninstall finds i
   const backups = fs.readdirSync(layout.claude, { recursive: true }).filter(name => name.includes('.bak-'));
   assert.deepEqual(backups, []);
 });
+
+// OAP-AUD4-WINFIX-06: a member left out of a group is not forgotten by a client that does not know it.
+test('selection.json keeps the left-out members this run\'s clients do not know', { skip: noPwsh }, () => {
+  const layout = newHome(scratchRoot, 'left-out-unknown');
+  writeJson(layout.selection, { chosen: ['frontend:-frontend-design:-hyperfine'], optional: [], migrated: ['claude'], runtimeVersion: 'Lts' });
+  const result = runInstallFunctions(layout, [
+    "$DryRun = $false; function Get-KnownInventoryName($Inventory) { return @('frontend', 'hyperfine', 'just') }; $Inventory = @{}",
+    `$SelectionPath = ${quotePwsh(layout.selection)}`,
+    "$Selection = [ordered]@{ chosen = @('frontend', 'just'); optional = @('just'); runtimeVersion = 'Lts' }",
+    "Save-Selection -PreviousSelection ([ordered]@{ chosen = @('frontend:-frontend-design:-hyperfine'); migrated = @('claude') }) -Clients @('codex')",
+  ]);
+  assert.equal(result.status, 0, result.output);
+  assert.deepEqual(readJson(layout.selection).chosen, ['frontend:-frontend-design', 'just'], 'hyperfine is known and chosen again');
+});

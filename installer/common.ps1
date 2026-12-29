@@ -26,6 +26,10 @@ $RepoRecordName = 'repo-config.json'
 # True while install.ps1 installs a client into a config dir that holds no set-up yet: only then is what a native config
 # holds the PC's own, and recorded as that.
 $IsFirstInstall = $false
+# The repo files (names under clients/<client>/files) a step of this client's install did not apply.
+$UnappliedRepoFiles = [System.Collections.Generic.List[string]]::new()
+# What the last tree copy installed, for Move-RetiredTreeFile.
+$TreeCopy = $null
 # A replaced value under such a name is not written into the record.
 $SecretNamePattern = '(?i)token|secret|key|password|credential|auth'
 $RenderedMarkerName = '.rendered'
@@ -517,18 +521,6 @@ function Get-OldNodeStep {
     $found = $Matches[1]
     if ([version]$found -ge $MinimumNodeVersion) { return '' }
     return "update Node.js $found to $MinimumNodeVersion or later with the tool that installed it (e.g. ``mise use -g node@lts`` or ``winget upgrade OpenJS.NodeJS.LTS``): with an older one, locks and temp folders can stay behind without an error"
-}
-
-# Drops repo files' records; a missing record file is left missing.
-function Clear-SyncState([string[]]$Paths) {
-    $keys = @($Paths | ForEach-Object { Get-SyncStateKey $_ })
-    Invoke-WithStateLock {
-        if (-not (Test-Path -LiteralPath (Get-SyncStatePath))) { return }
-        $state = Read-SyncState -ForUpdate
-        $recordedKeys = @($keys | Where-Object { $state.Contains($_) })
-        foreach ($key in $recordedKeys) { $state.Remove($key) }
-        if ($recordedKeys.Count -gt 0) { Write-Utf8LfFile (Get-SyncStatePath) (($state | ConvertTo-Json -Depth 3) + "`n") }
-    }
 }
 
 # A client.json ownedPaths entry (~/<path>, <temp>/<path>, $NAME[/<path>]) as an absolute path; '' for an unset variable.
@@ -1210,6 +1202,7 @@ function Install-ClientTree {
         $hashesByRoot[$root.dir] = [ordered]@{}
         $previousByRoot[$root.dir] = Read-OwnJsonFile (Join-Path $root.dir $OwnManifestName)
     }
+    $script:TreeCopy = $null
     $allCopied = $false
     try {
         foreach ($file in $files) {
@@ -1227,10 +1220,23 @@ function Install-ClientTree {
             foreach ($root in $roots) { Save-CopiedRecord $root.dir $hashesByRoot[$root.dir] $previousByRoot[$root.dir] }
         }
     }
-    foreach ($root in $roots) {
+    # the files the repo dropped stay recorded until Move-RetiredTreeFile runs, after the config merge
+    if (-not $DryRun) {
+        foreach ($root in $roots) { Save-CopiedRecord $root.dir $hashesByRoot[$root.dir] $previousByRoot[$root.dir] }
+    }
+    $script:TreeCopy = [ordered]@{ roots = $roots; hashesByRoot = $hashesByRoot; mergedFiles = $mergedFiles }
+}
+
+# The second half of the tree step: what the repo dropped goes (Move-RetiredRepoFile). While the config merge left
+# something alone, a config of the PC may still name such a file, so only plugins go: OpenCode loads them by their
+# place, and a kept one would run beside its successor.
+function Move-RetiredTreeFile([bool]$ConfigApplied) {
+    if (-not $TreeCopy) { return }
+    foreach ($root in $TreeCopy.roots) {
         # A merged file (written by the client's own merge step) is never retired, even if an older record lists it.
-        $keptPaths = if ($root.prefix -eq '') { $mergedFiles } else { @() }
-        Move-RetiredRepoFile -TargetDir $root.dir -RepoHashes $hashesByRoot[$root.dir] -KeepPaths $keptPaths -RootPrefix $root.prefix
+        $keptPaths = if ($root.prefix -eq '') { $TreeCopy.mergedFiles } else { @() }
+        $onlyUnder = if ($ConfigApplied) { '' } else { 'plugins\' }
+        Move-RetiredRepoFile -TargetDir $root.dir -RepoHashes $TreeCopy.hashesByRoot[$root.dir] -KeepPaths $keptPaths -RootPrefix $root.prefix -OnlyUnder $onlyUnder
     }
 }
 
@@ -1240,7 +1246,14 @@ function Save-CopiedRecord([string]$TargetDir, [System.Collections.IDictionary]$
     if ($Previous) { foreach ($relativePath in $Previous.Keys) { $manifest[$relativePath] = $Previous[$relativePath] } }
     foreach ($relativePath in $CopiedHashes.Keys) { $manifest[$relativePath] = $CopiedHashes[$relativePath] }
     if ($manifest.Count -eq 0) { return }
-    Write-Utf8LfFile (Join-Path $TargetDir $OwnManifestName) (($manifest | ConvertTo-Json -Depth 5) + "`n")
+    Save-RecordFile (Join-Path $TargetDir $OwnManifestName) $manifest
+}
+
+# Rewritten only when the content changed.
+function Save-RecordFile([string]$Path, [System.Collections.IDictionary]$Manifest) {
+    $manifestText = (($Manifest | ConvertTo-Json -Depth 5) -replace "`r`n", "`n") + "`n"
+    if ((Test-Path -LiteralPath $Path) -and ((Get-Content -LiteralPath $Path -Raw) -ceq $manifestText)) { return }
+    Write-Utf8LfFile $Path $manifestText
 }
 
 # Puts the SHA-256 of the file as installed into $Record[$RecordKey] (the source is hashed once). A client may define
@@ -1279,7 +1292,7 @@ function Copy-TreeFile([string]$SourcePath, [string]$TargetPath, [string]$Label,
 # PC; files that never came from the repo are never touched.
 # $RepoHashes: each repo file installed in the folder (relative path) with its SHA-256 (what Copy-TreeFile recorded).
 # $RootPrefix: the root's manifest prefix (Codex: skills\), so a printed path reads like the lines of Copy-TreeFile.
-function Move-RetiredRepoFile([string]$TargetDir, [System.Collections.IDictionary]$RepoHashes, [string[]]$KeepPaths = @(), [string]$RootPrefix = '') {
+function Move-RetiredRepoFile([string]$TargetDir, [System.Collections.IDictionary]$RepoHashes, [string[]]$KeepPaths = @(), [string]$RootPrefix = '', [string]$OnlyUnder = '') {
     $manifestPath = Join-Path $TargetDir $OwnManifestName
     $previous = Read-OwnJsonFile $manifestPath
     $manifest = [ordered]@{}
@@ -1293,6 +1306,10 @@ function Move-RetiredRepoFile([string]$TargetDir, [System.Collections.IDictionar
                 continue
             }
             if (-not (Test-Path -LiteralPath $targetPath)) { continue }
+            if ($OnlyUnder -and -not "$RootPrefix$relativePath".StartsWith($OnlyUnder, [StringComparison]::OrdinalIgnoreCase)) {
+                $manifest[$relativePath] = $previous[$relativePath]
+                continue
+            }
             if ((Get-FileHash -LiteralPath $targetPath -Algorithm SHA256).Hash -ne $previous[$relativePath]) {
                 $ManualSteps.Add("$targetPath was removed from the repo but changed on this PC, so it stayed; delete it if unneeded")
                 # still recorded, so the notice comes back each run and uninstall -RemoveChanged finds the file
@@ -1308,10 +1325,7 @@ function Move-RetiredRepoFile([string]$TargetDir, [System.Collections.IDictionar
             Write-Change 'removed (backed up)' "$RootPrefix$relativePath"
         }
     }
-    # Rewritten only when the content changed.
-    $manifestText = (($manifest | ConvertTo-Json -Depth 5) -replace "`r`n", "`n") + "`n"
-    $manifestUnchanged = (Test-Path -LiteralPath $manifestPath) -and ((Get-Content -LiteralPath $manifestPath -Raw) -ceq $manifestText)
-    if (-not $DryRun -and -not $manifestUnchanged) { Write-Utf8LfFile $manifestPath $manifestText }
+    if (-not $DryRun) { Save-RecordFile $manifestPath $manifest }
 }
 
 # --- the record of what the merges wrote
@@ -1604,6 +1618,8 @@ function Read-LiveJson([string]$Path, [string]$Label) {
     if (-not "$($live.text)".Trim()) { $live.text = ''; return $live }
     try { $live.document = ConvertFrom-JsonText $live.text -Strict }
     catch {
+        # the live file has the repo file's name (Codex's hooks.json aside, which its own step adds)
+        $UnappliedRepoFiles.Add($Label)
         $Issues.Add("$Label on this PC is not plain JSON (comments or a trailing comma?), so it was left alone: remove the comments or the trailing comma from $Path (a rewrite would lose them) and run install.ps1 -Clients $ClientId again")
         return $null
     }

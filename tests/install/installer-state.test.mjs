@@ -287,17 +287,61 @@ test('four repo changes over four installs with no PC edit leave at most one bac
   }
 });
 
-// RR-INST-03: an install that ends with an issue did not apply everything, so no record of the client stays.
-test('an install with an issue drops the client\'s sync-state records (RR-INST-03)', { skip: noPwsh }, () => {
-  const layout = newHome(scratchRoot, 'issue-drops-state');
-  assert.equal(installClaude(layout).status, 0);
+// RR-INST-03, OAP-AUD4-WINFIX-06: what a run did not apply keeps its old record, so sync.ps1 still refuses over a pull.
+test('an install with an issue keeps the old sync-state record of a config it left alone, and records the rest (RR-INST-03)', { skip: noPwsh }, () => {
+  const layout = newHome(scratchRoot, 'issue-keeps-state');
+  const install = () => runInstall(layout, ['-Clients', 'copilot', '-Set', 'Essentials']);
+  assert.equal(install().status, 0);
   const statePath = path.join(path.dirname(layout.selection), 'sync-state.json');
-  const settingsKey = path.join(REPO_DIR, 'clients', 'claude', 'files', 'settings.json').toLowerCase();
-  assert.ok(settingsKey in readJson(statePath), 'a clean install records settings.json');
-  fs.writeFileSync(path.join(layout.claude, 'settings.json'), '{\n  // my notes\n  "model": "opus"\n}\n');
-  const result = installClaude(layout);
+  const keyOf = name => path.join(REPO_DIR, 'clients', 'copilot', 'files', name).toLowerCase();
+  const names = ['settings.json', 'mcp-config.json', 'copilot.meta.json'];
+  const recorded = readJson(statePath);
+  writeJson(statePath, { ...recorded, ...Object.fromEntries(names.map(name => [keyOf(name), 'OLD'])) });
+  fs.writeFileSync(path.join(layout.copilot, 'settings.json'), '{\n  // my notes\n  "model": "opus"\n}\n');
+  const result = install();
   assert.match(result.output, /issue: settings\.json on this PC is not plain JSON/);
-  assert.ok(!(settingsKey in readJson(statePath)), 'the stale record is gone');
+  const after = readJson(statePath);
+  assert.equal(after[keyOf('settings.json')], 'OLD', 'left alone: the old record stays');
+  assert.equal(after[keyOf('copilot.meta.json')], 'OLD', 'the meta file goes with the config it describes');
+  assert.equal(after[keyOf('mcp-config.json')], recorded[keyOf('mcp-config.json')], 'merged: recorded');
+});
+
+test('a retired hook file stays while the config that names it was not rewritten, and goes once it is', { skip: noPwsh }, () => {
+  const layout = newHome(scratchRoot, 'retire-after-merge');
+  const hookCommand = name => JSON.stringify({ hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: `node "<CFG>/hooks/cc/${name}"` }] }] } });
+  const oldTree = writeTree(path.join(scratchRoot, 'retire-old'), { 'hooks/cc/old.js': 'old\n', 'settings.json': hookCommand('old.js') });
+  const newTree = writeTree(path.join(scratchRoot, 'retire-new'), { 'hooks/cc/new.js': 'new\n', 'settings.json': hookCommand('new.js') });
+  const install = treeDir => runInstall(layout, ['-Clients', 'claude', '-Set', 'Essentials', '-TreeDir', treeDir]);
+  const oldHook = path.join(layout.claude, 'hooks', 'cc', 'old.js');
+  const recorded = () => Object.keys(readJson(path.join(layout.claude, 'repo-files.json'))).sort();
+  assert.equal(install(oldTree).status, 0);
+  const settingsPath = path.join(layout.claude, 'settings.json');
+  const clean = fs.readFileSync(settingsPath, 'utf8');
+  fs.writeFileSync(settingsPath, `// my notes\n${clean}`);
+
+  const refused = install(newTree);
+  assert.match(refused.output, /issue: settings\.json on this PC is not plain JSON/);
+  assert.ok(fs.existsSync(oldHook), refused.output);
+  assert.deepEqual(recorded(), ['hooks\\cc\\new.js', 'hooks\\cc\\old.js']);
+
+  fs.writeFileSync(settingsPath, clean);
+  const merged = install(newTree);
+  assert.equal(merged.status, 0, merged.output);
+  assert.ok(!fs.existsSync(oldHook), merged.output);
+  assert.deepEqual(recorded(), ['hooks\\cc\\new.js']);
+});
+
+// A plugin OpenCode loads by its place alone would run beside its successor.
+test('a retired file of a plugins folder goes even when the config was not rewritten', { skip: noPwsh }, () => {
+  const layout = newHome(scratchRoot, 'retire-plugin');
+  const oldTree = writeTree(path.join(scratchRoot, 'plugin-old'), { 'plugins/old.js': 'old\n', 'opencode.json': '{"model":"a/b"}' });
+  const newTree = writeTree(path.join(scratchRoot, 'plugin-new'), { 'plugins/new.js': 'new\n', 'opencode.json': '{"model":"a/c"}' });
+  const install = treeDir => runInstall(layout, ['-Clients', 'opencode', '-Set', 'Essentials', '-TreeDir', treeDir]);
+  assert.equal(install(oldTree).status, 0);
+  fs.writeFileSync(path.join(layout.opencode, 'opencode.json'), '{\n  // my notes\n}\n');
+  const refused = install(newTree);
+  assert.match(refused.output, /not plain JSON/);
+  assert.ok(!fs.existsSync(path.join(layout.opencode, 'plugins', 'old.js')), refused.output);
 });
 
 test('relative folders given to sync.ps1 and install.ps1 count from the folder of the prompt, not from where pwsh started', { skip: noPwsh }, () => {

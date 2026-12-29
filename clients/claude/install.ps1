@@ -442,7 +442,7 @@ function Get-PrivateMarketplaceName {
 
 function Install-Plugin {
     Write-Output '--- plugins'
-    if (-not (Get-Command claude -ErrorAction SilentlyContinue)) { $ManualSteps.Add('install Claude Code, sign in (`claude`, then `/login`), then run install.ps1 -Clients claude again for the plugins'); return }
+    if (-not (Get-Command claude -ErrorAction SilentlyContinue)) { $UnappliedRepoFiles.Add('plugins.json'); $ManualSteps.Add('install Claude Code, sign in (`claude`, then `/login`), then run install.ps1 -Clients claude again for the plugins'); return }
     $pluginsDocument = ConvertFrom-PortableNode (Read-JsonFile (Join-Path $ClientTree 'plugins.json'))
     $wanted = if ($pluginsDocument) { $pluginsDocument } else { [ordered]@{ marketplaces = @(); plugins = @() } }
     $presentMarketplaces = @(@(Invoke-ClaudeJson @('plugin', 'marketplace', 'list', '--json')) | ForEach-Object { $_['name'] })
@@ -497,5 +497,6 @@ function Invoke-PluginCommand([string[]]$Arguments, [string]$Label) {
     if ($LASTEXITCODE -eq 0) { Write-Output "done: $Label"; return }
     $text = ($output -join ' ')
     if ($text -match 'already_in_goal_state|already installed|already enabled|already disabled') { Write-Output "done: $Label (already)"; return }
+    $UnappliedRepoFiles.Add('plugins.json')
     $Issues.Add("$Label failed: $($text.Substring(0, [Math]::Min(200, $text.Length)))")
 }
