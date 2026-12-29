@@ -292,6 +292,17 @@ fs[${JSON.stringify(method)}] = (...args) => {
   });
 
   // R234-09
+  test('a comment line that opens both entries of a code file stays in both; a Markdown heading is kept once', () => {
+    const sides = { ours: ['# helper', 'a = 1'], theirs: ['# helper', 'b = 2'] };
+    const code = writeFile('settings.py', block(sides));
+    const notes = writeFile('notes.md', block(sides));
+    const result = run([code, notes]);
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    const commentLines = file => fs.readFileSync(file, 'utf8').split('# helper').length - 1;
+    assert.equal(commentLines(code), 2, fs.readFileSync(code, 'utf8'));
+    assert.equal(commentLines(notes), 1, fs.readFileSync(notes, 'utf8'));
+  });
+
   test('--theirs-first puts what theirs added before what ours added after the base', () => {
     const file = writeFile('order.md', block({ base: ['x'], ours: ['x', 'A-02'], theirs: ['x', 'A-01'] }));
     const result = run(['--theirs-first', file]);

@@ -1379,6 +1379,16 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.match(missing.stderr, /none\.sh/);
   });
 
+  // bash 4 has no EPOCHREALTIME; BASH_ENV takes it away from the bash that runs the script
+  test('repeat_run.sh says that it needs bash 5 where the shell has no EPOCHREALTIME', (t) => {
+    if (!bashPath) return t.skip('bash is not available');
+    const older = path.join(makeFolder('old-bash'), 'older.sh').replaceAll('\\', '/');
+    fs.writeFileSync(older, 'unset EPOCHREALTIME\n');
+    const result = repeatRun(['1', '--', 'true'], { BASH_ENV: older });
+    assert.equal(result.status, 2, result.stdout + result.stderr);
+    assert.match(result.stderr, /needs bash 5/);
+  });
+
   // node --test counts the file as one passed test when the name pattern matches nothing: only -p sees that.
   test('repeat_run.sh -p with the test name fails a node --test run whose name pattern matches nothing', (t) => {
     if (!bashPath) return t.skip('bash is not available');
@@ -1440,6 +1450,27 @@ describeEachClient(ALL_CLIENTS, target => {
     const [without] = counts('plain');
     assert.deepEqual(counts('loaded'), [without + 2, without + 2], 'both loops still ran when the measured command ended');
     assert.equal(run(bashPath, [`${folder}/count.sh`]).stdout.trim(), '0', 'no loop is left');
+  });
+
+  // job control gives each loop a process group of its own, which a hard stop of the script's group does not reach
+  test('repeat_run.sh -L: the CPU loops end once the script is killed', (t) => {
+    if (!bashPath) return t.skip('bash is not available');
+    const folder = makeFolder('killed-load').replaceAll('\\', '/');
+    const count = `n=0; for f in /proc/[0-9]*/cmdline; do case $(tr '\\0' ' ' < "$f" 2> /dev/null) in *repeat_run.sh*${folder}/*) n=$((n + 1)) ;; esac; done; echo "$n"`;
+    fs.writeFileSync(`${folder}/count.sh`, count);
+    fs.writeFileSync(`${folder}/slow.sh`, `touch "${folder}/started"\nexec sleep 6\n`);
+    fs.writeFileSync(`${folder}/drive.sh`, [
+      `bash "${REPEAT_RUN.replaceAll('\\', '/')}" 1 -L 1 -- bash "${folder}/slow.sh" > "${folder}/out.txt" 2>&1 &`,
+      'script=$!',
+      `for _ in $(seq 100); do [ -f "${folder}/started" ] && break; sleep 0.2; done`,
+      `echo "running=$(bash "${folder}/count.sh")"`,
+      'kill -9 "$script"; wait "$script" 2> /dev/null; sleep 2',
+      `echo "left=$(bash "${folder}/count.sh")"`,
+      'sleep 5', // the orphaned measured run ends by itself, so the folder can be removed
+    ].join('\n'));
+    const result = run(bashPath, [`${folder}/drive.sh`], { env: { ...process.env, TMPDIR: folder } });
+    assert.match(result.stdout, /running=[1-9]/, result.stdout + result.stderr);
+    assert.match(result.stdout, /left=0/, result.stdout + result.stderr);
   });
 
   test('repeat_run.sh -P warns about a copy that failed or ended early, and not about one that ran along', (t) => {

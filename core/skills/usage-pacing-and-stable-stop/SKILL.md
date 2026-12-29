@@ -33,7 +33,7 @@ The wrap-up block covers: everything merged, push, CI to the end, fix red, clean
 ## On a breach or a stop request
 
 1. Launch nothing new, and do not offer to squeeze in "just one small item". Check what is actually running (background tasks, workflows, `git worktree list`) before saying "nothing is running".
-2. Items with 0 commits that just started: stop them, remove their worktrees and branches.
+2. Items with 0 commits that just started: stop them, remove their worktrees with `worktree.mjs remove` of skill `parallel-helpers` (a bare `git worktree remove` deletes git-ignored files without a word) and their branches.
 3. Nearly-done items: let them finish, review and merge.
 4. Not landed when time runs out: commit it on its own branch (`wip/<id>` when it has none), with the tip SHA and finishing instructions in the ledger's RESUME line.
 5. Then the wrap-up. On a gate breach with nothing left to land, print `PAUSED: <reason>. Resume with: resume` and stop.

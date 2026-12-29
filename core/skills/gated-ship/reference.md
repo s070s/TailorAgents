@@ -68,5 +68,5 @@ That wait counts against land's `--timeout` (default 30 minutes): pass `--timeou
 - `gh` missing, an error or non-JSON answer, or no run for the commit → `{"note": "CI unchecked: <reason>"}`, exit 1.
 - Prints each job's name, conclusion and seconds (also in the JSON `jobs`); `--summary-re <regex>` adds the last 5 log lines of each run that match it (`summary`). A failed run's `logTail` holds the LAST 25 error lines, timestamps stripped, each cut at 300 characters (no error line: the last lines of the log). `gh run watch` that returns while the run is still going is repeated until the run is completed or the deadline passes.
 - `--no-rerun` reports a known flake without rerunning it. A value may start with `--` unless it is exactly another flag of this script; an unknown option → exit 2.
-- `--timeout <minutes>` (default 30, decimals allowed) must exceed the longest job: a project whose CI job takes 47 minutes needs `--timeout 75`.
+- `--timeout <minutes>` (default 30, decimals allowed) must exceed the longest job: a project whose CI job takes 47 minutes needs `--timeout 75`. When it passes: `CI unchecked: timed out ...`, exit 3.
 - Tests: `GH_BIN=<node script that answers like gh>` and `CI_CHECK_WAIT_MS=10` exercise every path without GitHub.

@@ -36,7 +36,7 @@ node tasks.mjs init [--title T] [--prefix P] [--git tracked|ignored|local]
 node tasks.mjs git-mode <tracked|ignored|local>
 node tasks.mjs import <rows.json> [--force]
 node tasks.mjs add <task_id> --title T --objective O [--order N] [--depends-on id,id] [--files path=purpose] [--criteria text] [--verify method] [--requirements "FR-001=text"] [--nfr "NFR-001|category|target|method=text"] [--guidance text] [--out-of-scope text] [--command "command # purpose"]
-node tasks.mjs edit <task_id> [--title T] [--objective O] [--order N] [--depends-on id,id | --no-depends-on] [--files …] [--criteria …] [--requirements …] [--nfr …] [--guidance …] [--out-of-scope …] [--command …]
+node tasks.mjs edit <task_id> [--title T] [--objective O] [--order N] [--depends-on id,id | --no-depends-on] [--files …] [--criteria …] [--verify method] [--requirements …] [--nfr …] [--guidance …] [--out-of-scope …] [--command …]
 node tasks.mjs drop <task_id> --reason "why"
 node tasks.mjs split <task_id> <rows.json>
 node tasks.mjs next

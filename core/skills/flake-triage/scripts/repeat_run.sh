@@ -9,8 +9,10 @@
 # had less load. A copy that failed gets one of its own: it is the test itself, so this is a red under load.
 # Each copy and loop is stopped with all its child processes when its measured run ends (VERDICT_TIMEOUT, default 300 s,
 # plus a 30 s kill grace at most). Its own timeout is only a backstop for a hard-killed script, set past that end, so
-# the tree kill stops it and not its timeout: on Windows a timeout can miss a native grandchild such as node.
+# the tree kill stops it and not its timeout: on Windows a timeout can miss a native grandchild such as node. A loop
+# also ends itself once the script is gone: job control keeps it out of the process group a hard stop ends.
 # Prints one line per run and a tally "PASS x/N"; exits 0 only when all N passed, 1 when not, 2 on a usage error.
+# Needs bash 5 or newer (EPOCHREALTIME).
 set -uo pipefail
 usage() { echo "usage: repeat_run.sh N [-L K] [-P K] [-z] [-p re] -- cmd..." >&2; exit 2; }
 n=${1:-}; shift; noise=0; loops=0; judge=()
@@ -28,6 +30,7 @@ done
 case $n in ''|0*|*[!0-9]*) usage ;; esac
 case $noise in ''|*[!0-9]*) usage ;; esac
 case $loops in ''|*[!0-9]*) usage ;; esac
+[ -n "${EPOCHREALTIME:-}" ] || { echo "repeat_run.sh: needs bash 5 or newer (EPOCHREALTIME); this is bash ${BASH_VERSION:-unknown}" >&2; exit 2; }
 verdict=${VERDICT_SH:-$(dirname "${BASH_SOURCE[0]//\\//}")/../../gate-and-ci-verdict/scripts/verdict.sh}
 [ -f "$verdict" ] || { echo "repeat_run.sh: $verdict not found" >&2; exit 2; }
 t=${VERDICT_TIMEOUT:-300}; err=${VERDICT_ERROR_RE:-}
@@ -89,7 +92,7 @@ for i in $(seq 1 "$n"); do
     pids+=($!)
   done
   for _ in $(seq 1 "$loops"); do
-    ( end=$((SECONDS + noise_backstop)); while [ "$SECONDS" -lt "$end" ]; do :; done ) < /dev/null > /dev/null 2>&1 &
+    ( end=$((SECONDS + noise_backstop)); while [ "$SECONDS" -lt "$end" ] && kill -0 "$$" 2> /dev/null; do :; done ) < /dev/null > /dev/null 2>&1 &
     pids+=($!)
   done
   bash "$verdict" -t "$t" ${err:+-e "$err"} "${judge[@]+"${judge[@]}"}" -l "$log" -- "$@" > "$log.verdict" &

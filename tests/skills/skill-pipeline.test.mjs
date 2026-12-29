@@ -520,6 +520,11 @@ syncBuiltinESMExports();
     }
     assert.ok(fs.existsSync(worktree));
     assert.ok(!fs.existsSync(path.join(testDir, 'no-base-new')));
+    // a --repo that git cannot read is no missing base branch
+    const none = runWorktree('add', '--repo', path.join(testDir, 'no-such-repo'), '--name', 'no-repo-new', '--branch', 'feat/new');
+    assert.equal(none.code, 1, none.stdout);
+    assert.doesNotMatch(none.json.error, /base branch/);
+    assert.match(none.json.error, /git .*failed: /);
   });
 
   // Runs worktree.mjs with a preload module: code that replaces what the script takes from Node.

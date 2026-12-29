@@ -4,8 +4,8 @@
 // blank line between them when ours does not end with one, except between two table rows, list items or JSON lines
 // (a blank line would split the table or list, or add an empty line to a log). --theirs-first puts what theirs added
 // before what ours added after the base (land.mjs uses it: there theirs is main, whose lines landed earlier). That holds only when the base is empty or a prefix of both
-// sides (both sides only appended); the base is then kept once, and so are the blank lines and Markdown headings that both
-// additions start with alike. When a block has more than one ======= line after its base marker (a heading underline),
+// sides (both sides only appended); the base is then kept once, and so are the blank lines and, in a Markdown file, the
+// headings that both additions start with alike. When a block has more than one ======= line after its base marker (a heading underline),
 // git's stages of the file (its base and theirs versions) show which one ends the base. Any other block, two-way markers (no ||||||| section:
 // set merge.conflictStyle=diff3 and redo the merge), unfinished blocks, a marker line outside a block, a block
 // whose base has no clear end and a file with no block (e.g. a non-default conflict-marker-size) are refused: no file is written, and the refusal names every
@@ -23,7 +23,10 @@ const THEIRS_FIRST_FLAG = '--theirs-first';
 // A table row, a list item or a JSON line: a blank line between two of them would break the table or list.
 const STRUCTURED_LINE = /^\s*(\||[-*+] |\d+[.)] |[{[])/;
 // What both additions may start with alike and still mean once. Any other line can open an entry of its own ("{", "test(").
-const SHARED_START_LINE = /^\s*$|^#{1,6}( |$)/;
+// A "# " line is a heading only in Markdown: elsewhere it is a comment that belongs to its entry.
+const BLANK_LINE = /^\s*$/;
+const HEADING_LINE = /^#{1,6}( |$)/;
+const MARKDOWN_FILE = /\.(md|markdown|mdx)$/i;
 const BOM = '﻿';
 const START_MARKER = /^<{7}( |$)/;
 const BASE_MARKER = /^\|{7}( |$)/;
@@ -77,10 +80,11 @@ function joinParts(first, second, fileEol) {
   return [...first, { text: '', eol: last.eol || fileEol }, ...second];
 }
 
-// How many blank lines and headings both additions start with alike.
-function sharedStartLength(first, second) {
+// How many blank lines and (in a Markdown file) headings both additions start with alike.
+function sharedStartLength(first, second, file) {
+  const isShared = text => BLANK_LINE.test(text) || (MARKDOWN_FILE.test(file) && HEADING_LINE.test(text));
   let length = 0;
-  while (length < first.length && first[length].text === second[length]?.text && SHARED_START_LINE.test(first[length].text)) length++;
+  while (length < first.length && first[length].text === second[length]?.text && isShared(first[length].text)) length++;
   return length;
 }
 
@@ -125,7 +129,7 @@ function resolveBlock(block, file, fileEol, theirsFirst) {
   if (!startsWith(ours, base) || !startsWith(theirs, base)) {
     throw new Refusal('the base is not the start of both sides, so this is not an append-only conflict', block.line);
   }
-  const start = base.length + sharedStartLength(ours.slice(base.length), theirs.slice(base.length));
+  const start = base.length + sharedStartLength(ours.slice(base.length), theirs.slice(base.length), file);
   const added = [ours.slice(start), theirs.slice(start)];
   if (theirsFirst) added.reverse();
   return [...ours.slice(0, start), ...joinParts(...added, fileEol)];

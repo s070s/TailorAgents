@@ -102,7 +102,7 @@ keeping both sides, rerun the check chain, commit, and report the new head." The
   npm on a version conflict), use `--node-modules none` and run the package manager's install in the worktree.
 - `remove` reports `linksUnlinked` (junctions and links unlinked inside the worktree before the delete). A refusal
   because the worktree changed after the first check comes after that step: no file is deleted, but the links in
-  `unlinked` are gone (`git restore <link>` brings back a tracked one; make a node_modules link again).
+  `unlinked` are gone (the user can bring back a tracked one with `git restore <link>`, the guard stops an agent there; make a node_modules link again).
 - `list` adds `locked=true|false`; `changed-files=unknown` when git status fails there.
 - Without `--base` the base is origin's default branch, else `main`, else `master`; a base that does not exist is an error.
 - `remove` keeps the branch when it is not merged into the base (`branchKept`), does not exist, or `git branch -d`

@@ -359,6 +359,11 @@ function asList(value) {
   return Array.isArray(value) ? value : [value];
 }
 
+// The entries of a list in a task file that are objects: check names any other one, and show leaves it out.
+function objectsOf(value) {
+  return asList(value).filter(isPlainObject);
+}
+
 // Code-point order, so the generated files are the same bytes on every PC whatever its locale.
 function compareText(left, right) {
   if (left < right) return -1;
@@ -545,7 +550,7 @@ function configShapeProblems(config) {
   }
   asList(config.validation_commands).forEach((item, index) => {
     if (!isFilledText(item?.command) || !isFilledText(item?.purpose)) {
-      problems.push(`config.json: validation_commands[${index}] must be {"command": "...", "purpose": "..."}, both non-empty texts`);
+      problems.push(`config.json: validation_commands[${index}] must be {"command": "...", "purpose": "..."}, both non-empty texts: fill them in in .agents/project/config.json`);
     }
   });
   return problems;
@@ -1033,7 +1038,7 @@ function requireNoLostWork(storedEntries, newEntries) {
     const stored = storedByFile.get(`${data.task_id}.json`.toLowerCase());
     return stored && losesWork(stored.data, data, storedEntries) ? [stored.data.task_id] : [];
   });
-  if (ids.length > 0) fail(`${ids.join(", ")} hold(s) work that would be lost (status, results, attempts, notes, owner details, completion or subtasks): use edit to change a task; nothing was written`);
+  if (ids.length > 0) fail(`${ids.join(", ")} hold(s) work that would be lost (status, results, attempts, notes, owner details, completion or subtasks): use edit to change a task, or leave its row out of the import; nothing was written`);
 }
 
 // Validates and converts every row, and checks every target, before writing anything: a bad row never leaves half an import.
@@ -1828,13 +1833,13 @@ function describeTask(task, statusById) {
     `objective: ${task.task.objective}`,
     `depends_on: ${dependencies.length > 0 ? dependencies.join(", ") : "none"}`,
     "files:",
-    ...asList(task.context?.relevant_files).map((file) => `  - ${file.path} - ${file.purpose}`),
+    ...objectsOf(task.context?.relevant_files).map((file) => `  - ${file.path} - ${file.purpose}`),
     "criteria:",
     ...asList(task.acceptance_criteria).map(
       (item) => `  - ${item.id} [${resultText(item.result)}] ${item.description} (${item.verification_method})`,
     ),
     "commands:",
-    ...asList(task.validation?.commands).map((item) => `  - ${item.command}${item.required ? "" : " (optional)"} - ${item.purpose}`),
+    ...objectsOf(task.validation?.commands).map((item) => `  - ${item.command}${item.required ? "" : " (optional)"} - ${item.purpose}`),
   ];
   if (task.tracking.parent_id) lines.splice(1, 0, `parent: ${task.tracking.parent_id}`);
   lines.push(...storedNoteLines(task));
@@ -1848,13 +1853,13 @@ function listLines(name, items) {
 
 function requirementTexts(task) {
   const requirements = task.requirements ?? {};
-  const functional = asList(requirements.functional).filter((item) => item?.description !== task.task.objective);
+  const functional = objectsOf(requirements.functional).filter((item) => item?.description !== task.task.objective);
   const plainText = (item) => `${item.id} ${item.description}`;
-  const nonFunctional = asList(requirements.non_functional).map((item) => {
+  const nonFunctional = objectsOf(requirements.non_functional).map((item) => {
     const target = item.target ? `target ${item.target}` : null;
     return `${plainText(item)} (${[item.category, target, item.verification_method].filter(Boolean).join(", ")})`;
   });
-  return [...functional.map(plainText), ...nonFunctional, ...asList(requirements.business_rules).map(plainText)];
+  return [...functional.map(plainText), ...nonFunctional, ...objectsOf(requirements.business_rules).map(plainText)];
 }
 
 // Everything the constraints of a task forbid or allow beyond the template's defaults; in_scope only when it says more
@@ -2096,7 +2101,13 @@ function settledProblems(paths) {
     console.error("note: the project lock was not free, so another run may still be writing: run check again when it has ended");
     return found;
   };
-  return withProjectLock(paths.root, () => projectProblems(paths, loadConfig(paths)), whenBusy);
+  try {
+    return withProjectLock(paths.root, () => projectProblems(paths, loadConfig(paths)), whenBusy);
+  } catch (error) {
+    // a temp folder that is read-only, full or gone: the problems found are still worth telling
+    console.error(`note: no second look with the project lock (${error.code ?? error.message})`);
+    return found;
+  }
 }
 
 function commandCheck(paths) {

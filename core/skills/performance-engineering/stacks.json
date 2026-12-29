@@ -235,7 +235,7 @@
           { "tool": "cargo-deny", "bin": "cargo-deny", "run": "cargo deny check" }
         ],
         "outdated": [
-          { "tool": "cargo", "bin": "cargo", "run": "cargo update --dry-run --verbose", "note": "changes nothing; Updating lines are allowed by Cargo.toml, \"available\" names a newer version outside its range" }
+          { "tool": "cargo", "bin": "cargo", "run": "cargo update --dry-run --verbose", "note": "leaves an existing Cargo.lock as it is but writes one where there is none (delete it then when the repo does not track it); Updating lines are allowed by Cargo.toml, \"available\" names a newer version outside its range" }
         ],
         "cpu": [
           { "tool": "samply", "bin": "samply", "run": "samply record --save-only -o <temp>/profile.json.gz -- <target/release/app>", "note": "release build with debug = true under [profile.release] for symbols (since Rust 1.77 a profile without debuginfo strips it)" }

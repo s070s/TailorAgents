@@ -1747,8 +1747,12 @@ test('extract_endpoints.py lists hosts with a country ending or an android label
     writeFile(config, 'strings.xml', '<string name="host">api.xml.de</string><string name="note">see api.note.de</string>\n');
     writeFile(config, 'app.properties', 'host=api.properties.de\r\nnote=see api.note.de for it\napp.signed.in=Welcome\n');
     writeFile(config, 'app.yaml', "host: api.yaml.de\nother: 'cdn.yaml.gg'\n# see api.note.de\n");
+    // a key in quotes before "=" (Apple's .strings, TOML) is a key too; a value in quotes before a ":" is none
+    writeFile(config, 'Localizable.strings', '"app.signed.in" = "Welcome";\n"server" = "api.strings.de";\n');
+    writeFile(config, 'app.toml', '"mail.send.to" = "To"\nmirror = "api.toml.de"\nnames = { "auth.sign.in" = 1 }\n');
+    writeFile(config, 'ci.yaml', "pick: [ ${{ a && 'api.ternary.de' || b }} ]\nrun: x ? \"api.choice.de\" : \"\"\n");
     assert.deepEqual(Object.keys(runJson(script, [config]).data.findings.host).sort(),
-      ['api.json.de', 'api.lang.de', 'api.properties.de', 'api.xml.de', 'api.yaml.de', 'cdn.yaml.gg']);
+      ['api.choice.de', 'api.json.de', 'api.lang.de', 'api.properties.de', 'api.strings.de', 'api.toml.de', 'api.xml.de', 'api.yaml.de', 'cdn.yaml.gg']);
   } finally {
     fs.rmSync(directory, { recursive: true, force: true });
   }

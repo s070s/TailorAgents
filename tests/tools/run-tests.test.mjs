@@ -141,6 +141,15 @@ test('the results reach the caller through its own reporter too, with and withou
   assert.equal(fs.readFileSync(output, 'utf8').split('\nok 1 - shown\n').length, 2);
 });
 
+// a reporter of NODE_OPTIONS counts for node like one on the command line
+test('a reporter named in NODE_OPTIONS still runs, beside the runner\'s own', () => {
+  const passing = path.join(scratch, 'passing-options.test.mjs');
+  fs.writeFileSync(passing, "import { test } from 'node:test';\ntest('shown', () => {});\n");
+  const tap = runRunner([passing], { NODE_OPTIONS: '--test-reporter=tap' });
+  assert.equal(tap.status, 0, tap.stdout + tap.stderr);
+  assert.match(tap.stdout, /^TAP version 13\n[\s\S]*\nok 1 - shown\n/);
+});
+
 const TEST_FILE_EXTENSIONS = /\.(?:[cm]?js|ts)$/;
 const TEST_LOOKING_NAME = /\.(?:test|spec)\.[cm]?[jt]s$/;
 const REPO_ROOT = path.join(path.dirname(RUNNER), '..');

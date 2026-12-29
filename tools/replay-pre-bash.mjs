@@ -18,7 +18,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { isMainModule } from './main-module.mjs';
 import { REPO_DIR, renderTo } from './render.mjs';
 
 // A base ref's hook, as the Claude render installs it: core/hooks/cc/ with the Claude client.json and the ask list
@@ -223,13 +223,4 @@ async function main(argv) {
 }
 
 // Importing the file (for its pure functions, in tests) must not run the replay.
-function isMainModule() {
-  if (!process.argv[1]) return false;
-  try {
-    return fs.realpathSync(fileURLToPath(import.meta.url)).toLowerCase() === fs.realpathSync(process.argv[1]).toLowerCase();
-  } catch {
-    return false;
-  }
-}
-
-if (isMainModule()) await main(process.argv.slice(2));
+if (isMainModule(import.meta.url)) await main(process.argv.slice(2));

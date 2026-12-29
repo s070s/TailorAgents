@@ -34,6 +34,9 @@ const PROCESS_TABLE_TIMEOUT_MS = 10_000;
 const KILL_TIMEOUT_MS = 30_000;
 const WINDOWS_PROCESSES_SCRIPT = "Get-CimInstance Win32_Process -Property ProcessId,ParentProcessId,CreationDate | ForEach-Object { '{0} {1} {2}' -f $_.ProcessId, $_.ParentProcessId, $(if ($_.CreationDate) { ([DateTimeOffset]$_.CreationDate).ToUnixTimeMilliseconds() } else { 0 }) }";
 const CALLER_PID = process.ppid;
+// noted at the start: Git Bash and other shells can leave a script with a parent that has ended already, and a caller
+// that does not answer even now cannot be told from one that ends later
+const CALLER_ANSWERS_AT_START = isAnswering(CALLER_PID);
 const CALLER_POLL_MS = 1000;
 const KNOWN_FLAGS = new Set(["--repo", "--chain", "--step", "--e2e", "--runs", "--remote", "--branch", "--dry-run", "--log", "--step-timeout", "--from-log"]);
 
@@ -179,7 +182,12 @@ function killProcessTree(pid) {
 // and this script lives on. Windows keeps the ended parent's pid; elsewhere the orphan gets a new parent.
 function callerGone() {
   if (process.ppid !== CALLER_PID) return true;
-  try { process.kill(CALLER_PID, 0); return false; } catch (error) { return error.code === "ESRCH"; }
+  return CALLER_ANSWERS_AT_START && !isAnswering(CALLER_PID);
+}
+
+// Signal 0 only looks; EPERM means the process lives.
+function isAnswering(pid) {
+  try { process.kill(pid, 0); return true; } catch (error) { return error.code !== "ESRCH"; }
 }
 
 function stopWithoutCaller(options, summary) {
@@ -314,6 +322,7 @@ if (options["from-log"]) {
   if (problem) { summary.reason = `--from-log refused: ${problem}`; finish(options, summary, 1); }
   summary.fromLog = options["from-log"];
 } else {
+  if (!CALLER_ANSWERS_AT_START) log(options, "note: the program that started this run does not answer, so its end is not watched");
   log(options, `gated-push ${testedSha} → ${remote}/${branch} (${steps.length} steps, e2e ×${e2eRuns})`);
   for (const step of steps) {
     const outcome = await runCommand(options, step);

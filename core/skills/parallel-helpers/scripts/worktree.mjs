@@ -178,6 +178,8 @@ function addWorktree(options) {
   // Absolute: a junction made from a relative path points relative to the new worktree, not to the cwd.
   const source = resolve(options["node-modules-from"] ?? repo, "node_modules");
   if (mode !== "none" && !existsSync(source)) throw new Error(`no node_modules in ${source}; pass --node-modules-from <repo with the same packages>`);
+  // a --repo git cannot read ends here with git's reason: readBase would take it for a missing base branch
+  git(repo, ["rev-parse", "--git-dir"]);
   const branchExists = git(repo, ["rev-parse", "--verify", "--quiet", `refs/heads/${options.branch}`], true).ok;
   const args = branchExists ? ["worktree", "add", path, options.branch] : ["worktree", "add", path, "-b", options.branch, readBase(options)];
   git(repo, args);
@@ -336,7 +338,7 @@ function checkStillClean(repo, path, links, gitSaid) {
     linksUnlinked: links.length,
     ...(links.length > 0 && {
       unlinked: linkNames.slice(0, DIRTY_LINES_SHOWN),
-      restore: "these links are gone from the worktree: git restore <link> brings back a tracked one, a node_modules link has to be made again",
+      restore: "these links are gone from the worktree: the user can bring back a tracked one with git restore <link> (the guard stops an agent there), a node_modules link has to be made again",
     }),
     gitSaid,
   };

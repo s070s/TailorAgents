@@ -178,7 +178,16 @@ def plausible_host(h: str) -> bool:
 # In a config file the chunk is the whole line. What stands around a value there that is nothing but a host:
 # quotes or an XML element, or the sign after its key with the end of the line behind it.
 VALUE_EDGES = {('"', '"'), ("'", "'"), ("`", "`"), (">", "<"), ("=", ""), (":", "")}
-QUOTED_KEY_END_RE = re.compile(r"""\s{0,8}["'`]\s{0,8}:""")   # "app.signed.in": a name in quotes that is a key, no value
+# "app.signed.in": or "app.signed.in" =, a name in quotes that is a key, no value, when it opens its line or stands behind
+# { or , (the ':' of a ternary or the like comes after a value)
+QUOTED_KEY_END_RE = re.compile(r"""\s{0,8}["'`]\s{0,8}[:=]""")
+KEY_OPENERS = ("", "{", ",")
+
+
+def is_quoted_key(chunk: str, start: int, end: int) -> bool:
+    before_quote = chunk[max(0, start - 16):start].rstrip()[:-1].rstrip()
+    return before_quote[-1:] in KEY_OPENERS and bool(QUOTED_KEY_END_RE.match(chunk, end))
+
 
 
 def host_in_context(chunk: str, start: int, end: int, h: str) -> bool:
@@ -189,7 +198,7 @@ def host_in_context(chunk: str, start: int, end: int, h: str) -> bool:
         return True
     tld = h.rsplit(".", 1)[-1].lower()
     edges = chunk[max(0, start - 8):start].rstrip()[-1:], chunk[end:end + 8].strip()[:1]
-    whole = chunk.strip().lower() == h or (edges in VALUE_EDGES and not QUOTED_KEY_END_RE.match(chunk, end))
+    whole = chunk.strip().lower() == h or (edges in VALUE_EDGES and not is_quoted_key(chunk, start, end))
     first = h.split(".", 1)[0]
     if tld in STRONG_TLDS:
         return whole or len(first) > 2

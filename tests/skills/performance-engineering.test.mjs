@@ -697,6 +697,8 @@ describeEachClient(ALL_CLIENTS, target => {
       ['console', { 'App.csproj': '<Project Sdk="Microsoft.NET.Sdk" />' }, ['csharp-dotnet.md']],
       ['web', { 'App.csproj': webProject }, ['csharp-dotnet.md', 'aspnet-core.md', 'ef-core.md']],
       ['web-library', { 'App.csproj': library }, ['csharp-dotnet.md', 'aspnet-core.md']],
+      // projects deeper than the plan reads: nothing is known of the dependencies, so no guide is left out
+      ['deep', { 'App.sln': '', 'src/group/name/project/App.csproj': webProject }, ['csharp-dotnet.md', 'aspnet-core.md', 'ef-core.md']],
     ]) assert.deepEqual(guides(name, files), expected, name);
     assert.match(runPlan(project('guides-sql', { 'schema.sql': '' })), /^ {2}guides: .*sql-server\.md {2}\(read only those of the databases this project uses\)$/m);
   });

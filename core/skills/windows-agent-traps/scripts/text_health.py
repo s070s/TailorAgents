@@ -9,7 +9,7 @@ Per file: CRLF count, LF-only count, BOM, UTF-8 validity, mojibake (UTF-8 of any
 e.g. an em-dash that shows as three odd letters; the first few pieces are printed). A file with a NUL byte is binary
 and skipped. Skipped folders: .git, node_modules, dist, build, .next.
 Not always reported: broken letters from outside Western European languages that each stand alone between plain ones
-(Polish, Lithuanian, a lone Greek unit sign), since correct text can look the same.
+(Polish, Lithuanian, a lone Greek unit sign), and the French oe letter, since correct text can look the same.
 Exit 0 = no problem found; 1 = a file is invalid UTF-8, has mixed endings or contains mojibake;
 2 = a path does not exist, no path was given (without --staged) or a file could not be read.
 """

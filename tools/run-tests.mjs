@@ -16,6 +16,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isMainModule } from './main-module.mjs';
 
 const BYTES_PER_GB = 1024 ** 3;
 // The most RAM one test file needs. Measured on a 6-core desktop: the peak sum of working sets of the process tree
@@ -126,9 +127,11 @@ export default async function* reportFiles(events) {
 }
 
 // The reporter options that add reportFiles to the ones the caller gave: node wants a destination for each reporter once
-// there are two, and uses its default one (spec to stdout) only when none is named.
+// there are two, and uses its default one (spec to stdout) only when none is named. The options of NODE_OPTIONS count too:
+// node puts them ahead of the command line's.
 function reporterFlags(flags) {
-  const count = option => flags.filter(flag => flag.startsWith(`${option}=`)).length;
+  const given = [...(process.env.NODE_OPTIONS ?? '').split(/\s+/), ...flags];
+  const count = option => given.filter(flag => flag.startsWith(`${option}=`)).length;
   const reporters = count('--test-reporter');
   const added = reporters === 0 ? ['--test-reporter=spec'] : [];
   if (reporters <= 1 && count('--test-reporter-destination') === 0) added.push('--test-reporter-destination=stdout');
@@ -217,14 +220,5 @@ async function main(args) {
   return runFiles(nodeArgs, files, runTimeoutMs);
 }
 
-// Importing the file (for pickConcurrency, in tests) must not run the suite; a junction or symlink to the repo still runs it.
-function isMainModule() {
-  if (!process.argv[1]) return false;
-  try {
-    return fs.realpathSync(fileURLToPath(import.meta.url)).toLowerCase() === fs.realpathSync(process.argv[1]).toLowerCase();
-  } catch {
-    return false;
-  }
-}
-
-if (isMainModule()) process.exitCode = await main(process.argv.slice(2));
+// Importing the file (for pickConcurrency, in tests) must not run the suite.
+if (isMainModule(import.meta.url)) process.exitCode = await main(process.argv.slice(2));

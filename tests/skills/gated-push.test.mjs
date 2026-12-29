@@ -70,6 +70,33 @@ describeEachClient(ALL_CLIENTS, target => {
     return spawnSync('git', ['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`], { cwd: fixture.origin }).status === 0;
   }
 
+  // a parent that has ended before the script runs (a shell shim) says nothing about who waits for the result
+  test('a caller that does not answer at the start is not watched: the checks run to their end', async () => {
+    const fixture = makeFixture();
+    const inRoot = name => path.join(fixture.root, name);
+    fs.writeFileSync(inRoot('wait-for-orphan.cjs'), [
+      'const caller = process.ppid;',
+      'const cell = new Int32Array(new SharedArrayBuffer(4));',
+      'const isAlive = () => { try { process.kill(caller, 0); return true; } catch { return false; } };',
+      'while (isAlive()) Atomics.wait(cell, 0, 0, 100);',
+    ].join('\n'));
+    const args = ['--require', inRoot('wait-for-orphan.cjs'), SCRIPT, '--repo', fixture.work, '--log', inRoot('out.txt'), '--step', PASSING_STEP, '--dry-run'];
+    fs.writeFileSync(inRoot('launcher.mjs'), [
+      'import { spawn } from "node:child_process";',
+      `spawn(process.execPath, ${JSON.stringify(args)}, { detached: true, stdio: "ignore" }).unref();`,
+    ].join('\n'));
+    spawnSync(process.execPath, [inRoot('launcher.mjs')], { stdio: 'ignore', timeout: RUN_TIMEOUT_MS });
+    const log = () => (fs.existsSync(inRoot('out.txt')) ? fs.readFileSync(inRoot('out.txt'), 'utf8') : '');
+    const deadline = Date.now() + RUN_TIMEOUT_MS;
+    while (!/^SUMMARY .*\}\r?\n/m.test(log())) {
+      assert.ok(Date.now() < deadline, `waited too long for the SUMMARY: ${log()}`);
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    const summary = JSON.parse(/^SUMMARY (.*)$/m.exec(log())[1]);
+    assert.match(summary.reason, /^dry run/, log());
+    assert.equal(summary.stepsPassed, 1);
+  });
+
   test('--dry-run runs the checks and pushes nothing', () => {
     const fixture = makeFixture();
     const originBefore = git(fixture.origin, 'rev-parse', 'main');

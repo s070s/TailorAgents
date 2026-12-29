@@ -333,8 +333,16 @@ function declaredNames(name, text) {
 // leading .../ also in the folders above it (MSBuild reads its Directory.*.props files there). withNested counts the
 // nested packages too.
 function declaredDependencies(stack, projectDir, files, folder, withNested = false) {
-  const prefix = folder === '.' ? '' : `${folder}/`;
   const declared = new Set();
+  for (const file of manifestFiles(stack, files, folder, withNested)) {
+    for (const dependency of declaredNames(fileName(file), readText(path.join(projectDir, file)))) declared.add(dependency);
+  }
+  return declared;
+}
+
+// The manifests of the stack in <folder>, and those of the folders above it where the pattern allows them.
+function manifestFiles(stack, files, folder, withNested) {
+  const prefix = folder === '.' ? '' : `${folder}/`;
   const isManifest = file => (stack.manifests || []).some(pattern => {
     const fileFolder = path.posix.dirname(file);
     const isAbove = fileFolder === '.' || prefix.startsWith(`${fileFolder}/`);
@@ -344,10 +352,7 @@ function declaredDependencies(stack, projectDir, files, folder, withNested = fal
     if (pattern.startsWith('/') && !withNested) return !relative.includes('/') && nameMatches(pattern.slice(1), relative);
     return nameMatches(pattern.replace(/^(\.\.\.)?\//, ''), fileName(file));
   });
-  for (const file of files.filter(isManifest)) {
-    for (const dependency of declaredNames(fileName(file), readText(path.join(projectDir, file)))) declared.add(dependency);
-  }
-  return declared;
+  return files.filter(isManifest);
 }
 
 function executableNames(bin) {
@@ -634,11 +639,13 @@ function printProposal(label, option, missing, context, installs) {
 }
 
 // The guides to read: every plain name, and { guide, when } once a manifest of the stack, also one of a nested package,
-// declares a dependency that a "when" pattern names.
+// declares a dependency that a "when" pattern names. With no manifest among the files read (they end a few folders deep)
+// nothing is known of the dependencies, so every guide stays.
 function guidesFor(stack, shared, folder) {
   const declared = [...declaredDependencies(stack, shared.projectDir, shared.files, folder, true)];
+  const isUnread = manifestFiles(stack, shared.files, folder, true).length === 0;
   return stack.guides
-    .filter(entry => !entry.when || entry.when.some(pattern => declared.some(name => nameMatches(normalizeName(pattern), name))))
+    .filter(entry => isUnread || !entry.when || entry.when.some(pattern => declared.some(name => nameMatches(normalizeName(pattern), name))))
     .map(entry => path.join(GUIDES_DIR, entry.guide || entry));
 }
 

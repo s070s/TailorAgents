@@ -83,6 +83,8 @@ Checked on 2026-11-15 against **OpenCode 2.0.29**, the version OpenCode Desktop 
 
 Probe-observed ids and inputs: `shell {command, workdir?, timeout?}`, `write {path, content}`, `edit {path, oldString, newString, replaceAll?}`, `read {path}`, `glob`, `grep`, `question`, `patch {patchText}` (only for some models), `skill`, `subagent`, `execute` (Code Mode), `webfetch`, `websearch`. 1.x used `bash`, `filePath`, `multiedit`, `apply_patch`, `task`. Sources: probe; docs (tools).
 
+Path forms: `read`, `glob`, `grep`, `edit`, `write`, `patch` (its move target too) and the shell's `workdir` resolve a path the same way (`FileAccess.resolvePath`): on Windows `/x/`, `/x:/`, `/cygdrive/x/` and `/mnt/x/` at the start become `X:/`; then `~` and `~/` (on Windows `~\` too) become the home folder; a relative path is read from the project folder. `guard-core.mjs` `resolveFrom` does the same. Source: published npm packages `@opencode/core` 2.3.0 (`dist/file-access.js`) and `@opencode/util` 2.3.0 (`dist/fs-util.js`, `windowsPath`), read 2026-12-27; not probed.
+
 ## 7. Formatters
 
 OpenCode formats nothing unless the config enables its formatters (`formatter: true` or entries); the repo leaves `formatter` unset and formats and lints through its own step (`hooks/cc/post-edit-write.js`). Sources: docs (formatters).
