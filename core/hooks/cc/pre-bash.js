@@ -221,6 +221,9 @@ const WSL_VALUE_FLAGS = ['-d', '--distribution', '-u', '--user', '--cd', '--shel
 const START_PROCESS_COMMANDS = new Set(['start-process', 'saps', 'start']);
 // cmd's start /switches that take the next word as their value (start /d C:\x git push)
 const CMD_START_VALUE_SWITCHES = new Set(['d', 'node', 'affinity']);
+// cmd's if: the conditions with one word after them (if exist x del x), and the comparisons between two (if %n% GTR 1 del x)
+const CMD_CONDITION_WORDS = new Set(['exist', 'defined', 'errorlevel', 'cmdextversion']);
+const CMD_COMPARISON = /^(?:==|equ|neq|lss|leq|gtr|geq)$/i;
 // ssh-agent [flags] <command> runs the command; these flags take a value before it.
 const SSH_AGENT_VALUE_FLAGS = ['-a', '-E', '-t', '-P'];
 // Start-Process parameters that take a value, so the value is not mistaken for the file or an argument.
@@ -233,6 +236,29 @@ const ENV_VALUE_LETTERS = 'uCS';
 const ENV_LONG_VALUE_FLAGS = new Set(['--unset', '--chdir']);
 const XARGS_VALUE_FLAGS =['-a', '-I', '-d', '-E', '-n', '-L', '-P', '-s', '--arg-file', '--delimiter', '--max-args',
   '--max-lines', '--max-procs', '--max-chars', '--process-slot-var'];
+// An xargs flag word: the first letter of a group that takes a value (-0I{}, -rn1; -i, -e and -l only a glued one), or a
+// long flag, and the value glued to it.
+const XARGS_FLAG = /^(?:-[^-IiadEenLlPs]*([IiadEenLlPs])|(--[a-z-]+)=?)([\s\S]*)$/;
+// Wrappers whose rule is "flags, then the command": the flags that take the next word as their value, and what else may
+// stand before the command (`operand`). commandStart looks them up by commandName, so wsl.exe and /usr/bin/time count.
+const FLAG_WRAPPERS = new Map([
+  ['time', { valueFlags: ['-f', '--format', '-o', '--output'] }],
+  ['command', { valueFlags: [] }],
+  ['nohup', { valueFlags: [] }],
+  ['winpty', { valueFlags: [] }],
+  // coproc git push runs git push; coproc NAME { ... } runs the group, which the lexer splits off
+  ['coproc', { valueFlags: [] }],
+  // exec -a NAME cmd: NAME is the name the command runs under, not the command
+  ['exec', { valueFlags: ['-a'] }],
+  ['stdbuf', { valueFlags: ['-i', '-o', '-e'] }],
+  ['nice', { valueFlags: ['-n', '--adjustment'] }],
+  // the duration: 60, 5m, $((60*5)), $(x)
+  ['timeout', { valueFlags: ['-k', '-s', '--kill-after', '--signal'], operand: /^(?:\d|\$\()/ }],
+  ['sudo', { valueFlags: SUDO_VALUE_FLAGS }],
+  ['ssh-agent', { valueFlags: SSH_AGENT_VALUE_FLAGS }],
+  ['wsl', { valueFlags: WSL_VALUE_FLAGS }],
+  ['xargs', { valueFlags: XARGS_VALUE_FLAGS }],
+]);
 const RESERVED_NAME = /^(nul|con|prn|aux|com[1-9]|lpt[1-9])(\..*)?$/i;
 const BAD_SEARCH_ROOT = /^(\/|\/[a-z]\/?|[a-z]:[\\/]?|~[\\/]?|\$home[\\/]?|\$\{home\}[\\/]?|\$env:userprofile[\\/]?|\$userprofile[\\/]?|%userprofile%[\\/]?)$/i;
 // A search root with one of these is a glob the shell expands; checkSearchRoots checks what it matches.
@@ -762,6 +788,29 @@ const TEXT_ARGUMENT_COMMANDS = new Set(['rg', 'grep', 'egrep', 'fgrep', 'git', '
 const ARGUMENT_RUNNERS = new Set(['flock', 'parallel', 'watch', 'cross-env', 'ssh', 'setsid', 'ionice', 'taskset', 'chroot',
   'strace', 'systemd-run', 'doas', 'gsudo']);
 const CONTAINER_COMMANDS = new Set(['docker', 'podman', 'kubectl']);
+// Programs that hand a command to another host or a container, for checkRemoteCommands: after the host (ssh), or after
+// `verbs` and an image, container, service or pod. `valueFlags`: their short flags that take a value; `switches`: the
+// usual long flags that take none (any other long flag may take the next word or not: both readings count).
+// `endsFlags`: the command follows a -- (kubectl exec pod -c app -- ls).
+const shortFlags = letters => new Set([...letters].map(letter => `-${letter}`));
+const CONTAINER_RUNNER = {
+  verbs: new Set(['run', 'exec']),
+  valueFlags: shortFlags('acehlmpuvw'),
+  switches: new Set(['--rm', '--init', '--interactive', '--tty', '--detach', '--privileged', '--read-only', '--quiet',
+    '--build', '--no-deps', '--no-TTY', '--service-ports', '--quiet-pull', '--remove-orphans', '--publish-all']),
+};
+const REMOTE_RUNNERS = new Map([
+  ['ssh', { valueFlags: shortFlags('BbcDEeFIiJLlmOoPpQRSWw'), switches: new Set() }],
+  ['docker', CONTAINER_RUNNER],
+  ['docker-compose', CONTAINER_RUNNER],
+  ['podman', CONTAINER_RUNNER],
+  ['kubectl', { verbs: new Set(['run', 'exec']), valueFlags: shortFlags('cfns'), switches: new Set(['--stdin', '--tty', '--quiet', '--rm']),
+    endsFlags: true }],
+]);
+// The first program words between docker and its run or exec: docker compose exec, docker container run
+const RUNNER_GROUPS = new Set(['compose', 'container']);
+// find's flags that run the command after them
+const FIND_RUN_FLAG = /^-(?:exec|ok)(?:dir)?$/;
 // Searches whose first positional (or -e value) is a pattern, not a path (checkForeignRoots).
 const SEARCH_COMMANDS = new Set(['rg', 'grep', 'egrep', 'fgrep']);
 // rg modes without a pattern: every positional is a path.
@@ -1814,6 +1863,7 @@ function lex(text, dialect) {
     if (inWord) {
       const token = { type: 'word', value: word, quoted: wordQuoted, expansions: wordExpansions, refs: wordRefs,
         braces: wordBraces, start: wordStart, end: position };
+      if (dialect === 'cmd') token.source = text.slice(wordStart, position);
       if (wordCommas.length > 0) token.items = splitAtOffsets(word, wordCommas);
       if (wordMethodCall) token.methodCall = true;
       if (wordMarks.length > 0) token.expansionMarks = wordMarks;
@@ -2674,7 +2724,28 @@ function splitCommands(tokens, dialect = 'posix') {
     previousOp = token.type === 'op' ? token.value : null;
   }
   finishCommand();
-  return linkCommands(all);
+  const commands = linkCommands(all);
+  if (dialect === 'cmd') commands.forEach(plainCmdWords);
+  return commands;
+}
+
+// The words of a cmd command made plain for commandStart: the @ before a command (@del x, do @rd /s /q x, @call @git push)
+// only keeps cmd from printing the line and is no part of the name, and an if condition with a blank after its == only
+// (if %x%== 1 del y) becomes one word.
+function plainCmdWords(command) {
+  const { words } = command;
+  const compared = words.findIndex(({ source }) => /[^=]==$/.test(source));
+  if (compared > 0 && compared + 1 < words.length && words.slice(0, compared).some(({ value }) => /^@*if$/i.test(value))) {
+    const [left, right] = words.slice(compared, compared + 2);
+    words.splice(compared, 2, { ...left, value: left.value + right.value, source: left.source + right.source });
+  }
+  for (let from = 0; ;) {
+    from += commandStart(words.slice(from).map(token => token.value), null, 'cmd');
+    const token = words[from];
+    if (!token || !token.source.startsWith('@')) return;
+    const value = token.value.replace(/^@+/, '');
+    words.splice(from, 1, ...(value === '' ? [] : [{ ...token, value, source: value }]));
+  }
 }
 
 // The commands of splitCommands' list (commands, the operators between them, and { goesOn } where an outer command went
@@ -2819,12 +2890,25 @@ function cmdStartProgramIndex(words, index) {
   return cursor;
 }
 
+// The index of the command after cmd's if, whose condition starts at `index`: [/i] [not] exist x, defined x, errorlevel 1,
+// a==b (also with blanks around the ==) or a EQU b.
+function cmdConditionEnd(words, index) {
+  let cursor = index;
+  while (/^(?:\/\/?i|not)$/i.test(words[cursor] || '')) cursor++;
+  if (CMD_CONDITION_WORDS.has((words[cursor] || '').toLowerCase())) return cursor + 2;
+  const next = words[cursor + 1] || '';
+  if (CMD_COMPARISON.test(next)) return cursor + 3;
+  if ((words[cursor] || '').includes('==')) return cursor + 1;
+  return next.startsWith('==') ? cursor + 2 : cursor;
+}
+
+// The index after the flags from `start` on and the values they take; a value flag may end a group (xargs -0I {}, -rn 1).
 function skipFlags(words, start, valueFlags) {
   let index = start;
   while (index < words.length && words[index].startsWith('-')) {
     const flag = words[index];
     index++;
-    if (valueFlags.includes(flag)) index++;
+    if (valueFlags.includes(flag) || clusterTakesNextWord(flag, new Set(valueFlags))) index++;
   }
   return index;
 }
@@ -2888,13 +2972,17 @@ function commandStart(words, wrapped = null, dialect = 'posix') {
   for (;;) {
     while (index < words.length && ASSIGNMENT.test(words[index])) index++;
     const word = (words[index] || '').toLowerCase();
-    const heavyStart = commandName(word) === 'node' ? heavyCommandStart(words, index, wrapped) : -1;
+    const name = commandName(word);
+    const wrapper = FLAG_WRAPPERS.get(name);
+    const heavyStart = name === 'node' ? heavyCommandStart(words, index, wrapped) : -1;
     if (dialect === 'powershell' && POWERSHELL_ASSIGNMENT_TARGET.test(word)
       && POWERSHELL_ASSIGNMENT_OPS.has(words[index + 1])) {
       index += 2;
     } else if (dialect === 'powershell' && POWERSHELL_GLUED_ASSIGNMENT_WORD.test(word) && index + 1 < words.length) {
       // $f= git stash
       index++;
+    } else if (dialect === 'cmd' && word === 'if') {
+      index = cmdConditionEnd(words, index + 1);
     } else if (STATEMENT_KEYWORDS.has(word)) {
       index++;
     } else if (heavyStart >= 0) {
@@ -2910,31 +2998,14 @@ function commandStart(words, wrapped = null, dialect = 'posix') {
       index = cmdStartProgramIndex(words, index + 1);
     } else if (dialect === 'cmd' && word === 'call') {
       index++;
-    } else if (commandName(word) === 'ssh-agent') {
-      index = skipFlags(words, index + 1, SSH_AGENT_VALUE_FLAGS);
+    } else if (wrapper) {
+      index = skipFlags(words, index + 1, wrapper.valueFlags);
+      if (wrapper.operand && wrapper.operand.test(words[index] || '')) index++;
     } else if (word === 'mise' && MISE_EXEC_WORDS.has((words[index + 1] || '').toLowerCase())) {
       const separator = words.indexOf('--', index + 2);
       if (separator < 0) return index;
       index = separator + 1;
-    } else if (word === 'wsl') {
-      index = skipFlags(words, index + 1, WSL_VALUE_FLAGS);
-    } else if (['time', 'command', 'nohup', 'winpty', 'coproc'].includes(word)) {
-      // coproc git push runs git push; coproc NAME { ... } runs the group, which the lexer splits off
-      index = skipFlags(words, index + 1, []);
-    } else if (word === 'exec') {
-      // exec -a NAME cmd: NAME is the name the command runs under, not the command
-      index = skipFlags(words, index + 1, ['-a']);
-    } else if (word === 'stdbuf') {
-      index = skipFlags(words, index + 1, ['-i', '-o', '-e']);
-    } else if (word === 'sudo') {
-      index = skipFlags(words, index + 1, SUDO_VALUE_FLAGS);
-    } else if (word === 'timeout') {
-      index = skipFlags(words, index + 1, ['-k', '-s', '--kill-after', '--signal']);
-      // the duration: 60, 5m, $((60*5)), $(x)
-      if (/^(?:\d|\$\()/.test(words[index] || '')) index++;
-    } else if (word === 'nice') {
-      index = skipFlags(words, index + 1, ['-n', '--adjustment']);
-    } else if (word === 'env') {
+    } else if (name === 'env') {
       index++;
       while (index < words.length && (words[index].startsWith('-') || ASSIGNMENT.test(words[index]))) {
         const splitText = envSplitText(words, index);
@@ -2946,8 +3017,6 @@ function commandStart(words, wrapped = null, dialect = 'posix') {
         index++;
         if (envFlagTakesNextWord(flag)) index++;
       }
-    } else if (word === 'xargs') {
-      index = skipFlags(words, index + 1, XARGS_VALUE_FLAGS);
     } else if (['npx', 'bunx', 'pnpx'].includes(commandName(word))) {
       // npx -c 'git push': the value is a command line
       const callText = commandName(word) === 'npx' ? npmCallText(words, index + 1) : null;
@@ -3851,11 +3920,13 @@ function checkGit(args, context, inputUnknown = false, prefixWords = []) {
   checkGitDiscards(args, index, context, prefixWords);
 }
 
+function skipsGitHooks(subcommand, flagWords) {
+  return hasGitFlag(flagWords, '--no-verify', 9)
+    || (subcommand === 'commit' && shortGroupHas(flagWords, 'n', GIT_COMMIT_VALUE_LETTERS));
+}
+
 function checkGitNoVerify(subcommand, flagWords) {
-  if (hasGitFlag(flagWords, '--no-verify', 9)
-    || (subcommand === 'commit' && shortGroupHas(flagWords, 'n', GIT_COMMIT_VALUE_LETTERS))) {
-    stop('--no-verify skips the hooks', 'fix the hook failure');
-  }
+  if (skipsGitHooks(subcommand, flagWords)) stop('--no-verify skips the hooks', 'fix the hook failure');
 }
 
 function checkGitSecretReads(subcommand, rest) {
@@ -10801,6 +10872,143 @@ function commandsInArguments(command, dialect) {
   return inner;
 }
 
+// --- Commands on another host or in a container ---
+// ssh host "git reset --hard", docker exec web rm -rf /x, kubectl exec pod -- cat .env: the command a REMOTE_RUNNERS program
+// hands on is read for the ask list, deletes, secret files and the git forms refused here, which ask there (git fetch &&
+// git reset --hard origin/main is a usual deploy step, and the hints of the refusals are about this PC). The tool choices
+// (rg for grep), the write rules and the dev servers are about this PC too, so they do not count there.
+
+// `stdin`: the texts a shell there may read as its script (a heredoc or here-string of the ssh or docker command).
+function checkRemoteCommands(command, words, start, stdin, context, depth) {
+  const name = commandName(words[start] || '');
+  remoteCommandPlaces(name, words, start).forEach(place => {
+    if (name !== 'ssh') {
+      const inner = { ...command, words: command.words.slice(place), heredocs: [], hereStrings: [], before: 'start' };
+      checkRemoteCommand(inner, 'posix', stdin, context, depth);
+    } else if (place < words.length) {
+      // ssh joins its words with blanks, and the shell of the host reads that text
+      checkRemoteText(words.slice(place).map(hereStringBody).join(' '), 'posix', stdin, context, depth + 1);
+    } else {
+      stdin.forEach(text => checkRemoteText(text, 'posix', [], context, depth + 1));
+    }
+  });
+}
+
+// The indexes in `words` where the command a REMOTE_RUNNERS program hands on may start (its end: no command); none for
+// any other program or subcommand.
+function remoteCommandPlaces(name, words, start) {
+  const runner = REMOTE_RUNNERS.get(name);
+  const verb = !runner ? -1 : runner.verbs ? remoteVerbIndex(words, start, runner.verbs) : start;
+  if (verb < 0) return [];
+  const separator = runner.endsFlags ? words.indexOf('--', verb) : -1;
+  if (separator >= 0) return [separator + 1];
+  const operands = operandPlaces(words, verb + 1, runner).filter(place => place < words.length);
+  // ssh host -p 2222 ls: ssh reads flags after the host too
+  return operands.flatMap(place => (runner.verbs ? [place + 1] : operandPlaces(words, place + 1, runner)));
+}
+
+// docker -H x compose -f a.yml exec: the index of run or exec after flags, their values and compose; -1 without one.
+function remoteVerbIndex(words, start, verbs) {
+  for (let index = start + 1; index < words.length; index++) {
+    if (verbs.has(words[index])) return index;
+    if (!words[index].startsWith('-') && !words[index - 1].startsWith('-') && !RUNNER_GROUPS.has(words[index])) return -1;
+  }
+  return -1;
+}
+
+// The indexes of the first word after the flags from `start` on: more than one when a long flag may take the word after it.
+function operandPlaces(words, start, { valueFlags, switches }) {
+  const places = [];
+  let index = start;
+  while (index < words.length && words[index].startsWith('-')) {
+    const flag = words[index];
+    index++;
+    if (flag === '--') break;
+    if (valueFlags.has(flag) || clusterTakesNextWord(flag, valueFlags)) {
+      index++;
+    } else if (flag.startsWith('--') && !flag.includes('=') && !switches.has(flag) && !(words[index] || '-').startsWith('-')) {
+      places.push(index);
+      index++;
+    }
+  }
+  return [...places, index];
+}
+
+function checkRemoteText(text, dialect, stdin, context, depth) {
+  if (depth > MAX_NESTING) stop(`the command nests more than ${MAX_NESTING} levels deep to check`, 'run the inner command directly');
+  const { tokens, substitutions } = lex(text, dialect);
+  splitCommands(tokens, dialect).forEach(command => checkRemoteCommand(command, dialect, stdin, context, depth));
+  substitutions.forEach(({ body }) => checkRemoteText(body, dialect, [], context, depth + 1));
+}
+
+function checkRemoteCommand(command, dialect, stdin, context, depth) {
+  stopWhenOutOfTime();
+  const words = command.words.map(token => token.value);
+  const wrapped = { text: null, dialect: null };
+  const start = commandStart(words, wrapped, dialect);
+  const readInside = (text, textDialect) => checkRemoteText(text, textDialect, [], context, depth + 1);
+  const refuseSecret = word => {
+    if (isSecretFile(word)) secretReadBlocked(word);
+  };
+  const ask = reason => {
+    if (reason === null) return;
+    collectConfirmation(context);
+    context.confirmation = reason;
+  };
+  if (wrapped.text !== null) readInside(wrapped.text, wrapped.dialect);
+  [...command.inputs, ...xargsArgFiles(words.slice(0, start))].forEach(refuseSecret);
+  const input = [...remoteScriptTexts(command, dialect), ...(continuesPipeline(command) ? [] : stdin)];
+  const scriptDialect = readsStdinAsScript(command, dialect);
+  if (scriptDialect) input.forEach(text => readInside(text, scriptDialect));
+  if (start >= words.length) return;
+  const name = commandName(words[start]);
+  const args = words.slice(start + 1);
+  // (for f in .env, case x in: the head of a loop reads nothing)
+  if (!SECRET_SAFE_COMMANDS.has(name) && !BLOCK_OPENING_WORDS.has(name)) secretReadCandidates(name, args).forEach(refuseSecret);
+  if (name === 'git') {
+    const index = gitSubcommandIndex(args);
+    checkGitSecretReads(args[index], args.slice(index + 1));
+    ask(remoteGitReason(args, index));
+  }
+  ask(confirmationReason(name, args));
+  if (name === 'eval') readInside(args.join(' '), dialect);
+  if (name === 'find') {
+    if (args.includes('-delete')) ask('find -delete');
+    const runs = args.findIndex(arg => FIND_RUN_FLAG.test(arg));
+    if (runs >= 0) checkRemoteCommand({ ...command, words: command.words.slice(start + runs + 2) }, dialect, [], context, depth);
+  }
+  const nested = nestedShellCommand(words, dialect);
+  if (nested && !nested.encoded && nested.commandIndex < words.length) {
+    const text = [nested.glued ?? words[nested.commandIndex], ...words.slice(nested.commandIndex + 1)].join(' ');
+    checkRemoteText(text, shellDialect(nested.shell), input, context, depth + 1);
+  }
+  checkRemoteCommands(command, words, start, input, context, depth);
+}
+
+// The texts a command gets as its input as far as the hook sees them: its heredocs and here-strings, or what the echo or
+// cat <<EOF before its | prints.
+function remoteScriptTexts(command, dialect) {
+  const own = [...command.heredocs.map(heredoc => heredoc.body), ...command.hereStrings];
+  if (own.length > 0 || !continuesPipeline(command) || !command.previous) return own;
+  if (printsOnlyHeredocs(command.previous)) return command.previous.heredocs.map(heredoc => heredoc.body);
+  const text = invokeProducerText(command.previous, dialect);
+  return text === null ? [] : [text];
+}
+
+// The ask for a git command on another host or in a container that checkGit would refuse here: it discards or stashes
+// changes, puts files back (checkout ., checkout HEAD a.txt), or skips the hooks; else null.
+function remoteGitReason(args, index) {
+  const subcommand = args[index];
+  const rest = args.slice(index + 1);
+  const operands = rest.filter(arg => !arg.startsWith('-'));
+  const putsFilesBack = subcommand === 'checkout' && !rest.some(arg => GIT_SAFE_FLAGS.has(arg))
+    && (operands.length > 1 || /^[.:]/.test(operands[0] || ''));
+  const flagWords = withoutFlagValues(rest, GIT_MESSAGE_VALUE_FLAGS, subcommand === 'commit' ? GIT_COMMIT_VALUE_GROUP : undefined);
+  const refusedHere = refusedGitForm(args) !== null || putsFilesBack || skipsGitHooks(subcommand, flagWords)
+    || overridesHooksPath(args, index) || definesAlias(args, index);
+  return refusedHere ? `git ${args.join(' ')} (on another host or in a container)` : null;
+}
+
 // git reset (git merge-base a b) --hard: the words after the ) are the command's too, but splitCommands gives them as a
 // command of their own. The whole command, each ( ), $( ) or @( ) among its words as a computed word; the command
 // itself when neither a word nor a second group follows a group of its, when it is no call (an expression, if, a plain
@@ -11152,6 +11360,9 @@ function analyzeCommandWords(command, runsAsScript, context, depth, dotSources) 
     }
   }
   withOwnKnownValues(context, () => analyzeHeredocBodies(command, runsAsScript, context, depth));
+  if (start < words.length && REMOTE_RUNNERS.has(commandName(words[start]))) {
+    checkRemoteCommands(command, words, start, remoteScriptTexts(command, context.dialect), context, depth);
+  }
   // an ask or function definition found through the copy (do bash -c 'git push', TEMP=x bash -c ...) holds for the
   // whole command line
   if (context !== lineContext) {
@@ -11547,12 +11758,11 @@ function withXargsInput(command, commands, index, dialect) {
   const start = commandStart(words, null, dialect);
   const xargsIndex = words.slice(0, start).findIndex(word => commandName(word) === 'xargs');
   if (xargsIndex < 0 || start >= words.length) return command;
-  const flags = words.slice(xargsIndex + 1, start);
-  const readsFile = flags.some(flag => /^(?:-a|--arg-file)/.test(flag));
+  const readsFile = xargsArgFiles(words.slice(0, start)).length > 0;
   const leftIndex = command.afterOuter ? command.afterOuter.index : index - 1;
   const producer = leftIndex >= 0 && continuesPipeline(command) && !readsFile ? commands[leftIndex] : null;
   const text = producer ? producerScriptText(producer, dialect) : null;
-  const replace = xargsReplaceString(flags);
+  const replace = xargsReplaceString(words.slice(0, start));
   if (text === null) {
     // (withCandidateInput reads the producer again with the candidates of its variables)
     const xargsSource = readsFile ? null : { producer, words: command.words, start, replace };
@@ -11581,31 +11791,30 @@ function withUnknownXargsInput(command, start, replace) {
   return { ...command, words };
 }
 
-// The string xargs replaces with each input line: -I X, -IX, -i, -iX, --replace[=X]; null without one.
-function xargsReplaceString(flags) {
-  for (let index = 0; index < flags.length; index++) {
-    const flag = flags[index];
-    if (flag === '-I') return flags[index + 1] ?? null;
-    const glued = /^-[Ii](.+)$/.exec(flag) || /^--replace=(.+)$/.exec(flag);
-    if (glued) return glued[1];
-    if (flag === '-i' || flag === '--replace') return '{}';
+// xargs' own flags among the words before the command it runs, as { name, value }: -I {}, -I{} and -0I {} all give -I with
+// {}. A short flag that takes no value here has the value ''.
+function xargsFlags(prefixWords) {
+  const xargsIndex = prefixWords.findIndex(word => commandName(word) === 'xargs');
+  const flags = [];
+  for (let index = xargsIndex + 1; xargsIndex >= 0 && (prefixWords[index] || '').startsWith('-'); index++) {
+    const [word, letter, long, value] = XARGS_FLAG.exec(prefixWords[index]) || [prefixWords[index]];
+    const name = letter ? `-${letter}` : long || word;
+    flags.push({ name, value: value || (XARGS_VALUE_FLAGS.includes(name) ? prefixWords[++index] : '') || '' });
   }
-  return null;
+  return flags;
 }
 
-// The files xargs reads its words from (-a X, -aX, --arg-file X, --arg-file=X) among the words before the command
+// The string xargs replaces with each input line: -I X, -IX, -0I X, -i, -iX, --replace[=X]; null without one.
+function xargsReplaceString(prefixWords) {
+  const flag = xargsFlags(prefixWords).find(({ name }) => ['-I', '-i', '--replace'].includes(name));
+  if (!flag) return null;
+  return flag.value || (flag.name === '-I' ? null : '{}');
+}
+
+// The files xargs reads its words from (-a X, -aX, -0a X, --arg-file X, --arg-file=X) among the words before the command
 // it runs; [] without xargs.
 function xargsArgFiles(prefixWords) {
-  const xargsIndex = prefixWords.findIndex(word => commandName(word) === 'xargs');
-  if (xargsIndex < 0) return [];
-  const files = [];
-  for (let index = xargsIndex + 1; index < prefixWords.length; index++) {
-    const flag = prefixWords[index];
-    if (flag === '-a' || flag === '--arg-file') files.push(prefixWords[++index]);
-    const glued = /^-a(.+)$/.exec(flag) || /^--arg-file=(.+)$/.exec(flag);
-    if (glued) files.push(glued[1]);
-  }
-  return files;
+  return xargsFlags(prefixWords).filter(({ name }) => name === '-a' || name === '--arg-file').map(({ value }) => value);
 }
 
 // A here-string word (@'…'@ or @"…"@, kept whole by the lexer) as the text inside it, so Invoke-Expression's text is
