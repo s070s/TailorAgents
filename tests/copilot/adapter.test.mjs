@@ -938,6 +938,8 @@ const BASH_ONLY_ASKS = {
   'docker exec -it $(docker ps -q) $(<cmd)': 'PowerShell reserves <, so the line is a parse error',
   'npx -c $(<cmd)': 'PowerShell reserves <, so the line is a parse error',
   'env -S git $(cat subcommand)': 'PowerShell has no env command',
+  'cat x | xargs -0I {} git {}': 'in PowerShell each {} is a script block, and it refuses two of them as arguments of a program: nothing runs',
+  'ssh host <<EOF\ngit reset --hard\nEOF': 'PowerShell has no heredoc: git reset --hard is a line of its own there, which is refused',
 };
 
 test('every shell-policy ask has PowerShell forms in this test', () => {
