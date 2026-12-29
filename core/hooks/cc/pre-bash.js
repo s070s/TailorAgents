@@ -6954,9 +6954,10 @@ function builtPathTexts(command, name, start, context) {
 
 // The calls and commands whose argument the path is, the nearest first, each as its words before and after that argument:
 // those glued to it ([IO.File]::Delete($d), then the command around each ( it stands in. _ stands for another ( ) there.
+// `pipe`: the command a | after it gives its output to; `ownPipe`: the one that gets the path itself (Join-Path ... | x).
 function pathTakers(command, start) {
   const own = command.words.slice(start).map(token => token.value).join(' ');
-  const calls = [...own.matchAll(/(?:\[[\w.]+\]::|\.)\w+(?=\()/g)].map(match => ({ before: [match[0]], after: [] })).reverse();
+  const calls = [...own.matchAll(/(?:\[[\w.]+\]::|\.)\w+(?=\()/g)].map(match => ({ before: [match[0]], after: [], pipe: null })).reverse();
   // (a quoted text at the head of an expression keeps its quote: 'x ' + ( ) runs no command)
   const textOf = (token, index) => (token.quoted && index === 0 ? `'${token.value}'` : token.value.replace(/\($/, ''));
   const takers = [];
@@ -6970,7 +6971,7 @@ function pathTakers(command, start) {
       } else if (GROUP_OPENERS.has(operator) && closed > 0) {
         closed--;
       } else if (operator === '(') {
-        takers.push({ before: [], after: [] });
+        takers.push({ before: [], after: [], pipe: null });
       } else if (operator !== WORD_PAREN && closed === 0) {
         ended = true;
         break;
@@ -6980,44 +6981,67 @@ function pathTakers(command, start) {
   }
   let level = 0;
   let depth = 0;
+  let ownPipe = null;
+  // (what stands after a | is no argument)
+  let piped = false;
   for (let current = command; current && level <= takers.length; current = current.next) {
-    if (current !== command && depth === 0 && level > 0) takers[level - 1].after.push(...current.words.map(token => token.value));
+    if (current !== command && depth === 0 && level > 0 && !piped) takers[level - 1].after.push(...current.words.map(token => token.value));
     for (const operator of current.afterRawOperators || []) {
       if (operator === ')') {
-        if (depth === 0) level++;
-        else depth--;
+        if (depth === 0) {
+          level++;
+          piped = false;
+        } else {
+          depth--;
+        }
       } else if (GROUP_OPENERS.has(operator)) {
-        if (depth === 0 && level > 0 && level <= takers.length) takers[level - 1].after.push('_');
+        if (depth === 0 && level > 0 && level <= takers.length && !piped) takers[level - 1].after.push('_');
         depth++;
+      } else if (operator === '|' && depth === 0) {
+        if (level === 0 && !piped) ownPipe = current.next;
+        else if (!piped && level <= takers.length) takers[level - 1].pipe = current.next;
+        piped = true;
       } else if (operator !== WORD_PAREN && depth === 0) {
-        return [...calls, ...takers];
+        return { takers: [...calls, ...takers], ownPipe };
       }
     }
   }
-  return [...calls, ...takers];
+  return { takers: [...calls, ...takers], ownPipe };
 }
 
 const READING_VERB = /^(?:get|test|import|measure|compare|resolve|read)-/;
 
+// The properties of an item that give its path again: (Get-Item x).FullName
+const PATH_MEMBER = /^\.(?:fullname|pspath|path|providerpath)$/i;
+
 // True when what takes a path a ( ) builds may write it. The nearest command decides, with the path as its next argument
 // (Copy-Item x ( ) writes it, Copy-Item ( ) x reads it); a keyword, an assignment, a cast, a call that only makes a text and
-// a command that only shows the name hand it on.
+// a command that only shows the name hand it on. Get-Item and the like hand on the items it names: to a method
+// ((Get-Item ( )).Delete()), and to a pipe, whose next command is marked as fed with a guard (checkInstalledGuards).
 function pathMayBeWritten(command, start) {
-  for (const { before: words, after } of pathTakers(command, start)) {
+  const { takers, ownPipe } = pathTakers(command, start);
+  const feed = consumer => {
+    if (consumer) consumer.fedGuardNames = true;
+  };
+  feed(ownPipe);
+  for (const { before: words, after, pipe } of takers) {
+    if (after.length > 0 && ITEM_WRITE_METHOD.test(`${after[0]}(`)) return true;
+    if (/^\./.test(after[0] || '') && !PATH_MEMBER.test(after[0])) return false;
     if (POWERSHELL_ASSIGNMENT_OPS.has(words[1])) words.splice(0, 2);
     while (words.length > 0 && (STATEMENT_KEYWORDS.has(words[0].toLowerCase()) || POWERSHELL_GROUP_KEYWORDS.has(words[0].toLowerCase())
       || POWERSHELL_CAST_WORD.test(words[0]))) words.shift();
-    if (words.length === 0) continue;
-    const [first, ...args] = words;
-    const name = commandName(first);
-    if (DOTNET_READ_CALL.test(first)) return false;
-    if (EXPRESSION_START.test(first) || first.startsWith('.')) {
-      if (WRITE_CODE.test(first) || /\.(?:copyto|moveto)$/i.test(first)) return true;
-      continue;
+    if (words.length > 0) {
+      const [first, ...args] = words;
+      const name = commandName(first);
+      if (DOTNET_READ_CALL.test(first)) return false;
+      if (EXPRESSION_START.test(first) || first.startsWith('.')) {
+        if (WRITE_CODE.test(first) || /\.(?:copyto|moveto)$/i.test(first)) return true;
+      } else if (name !== 'return' && !NAME_SHOWERS.has(name)) {
+        const use = guardUse(name, [...args, '_', ...after], [args.length], 'powershell');
+        if (use !== 'names') return use === 'write' && !READING_VERB.test(name);
+      }
     }
-    if (name === 'return' || NAME_SHOWERS.has(name)) continue;
-    const use = guardUse(name, [...args, '_', ...after], [args.length], 'powershell');
-    if (use !== 'names') return use === 'write' && !READING_VERB.test(name);
+    feed(pipe);
   }
   return false;
 }
@@ -7028,7 +7052,7 @@ function pathMayBeWritten(command, start) {
 // into a pipe pass only to readers; into a $( ), a variable or an outer command of a ( ) expression only to a reader.
 function checkInstalledGuards(scope, command, context) {
   const { name, args, words, start, isChecked, directories, options, joinedPath, concatenation, codes } = scope;
-  const fedNames = context.guardNamesFed && PIPE_LINKS.has(command.before);
+  const fedNames = (context.guardNamesFed && PIPE_LINKS.has(command.before)) || command.fedGuardNames;
   context.guardNamesFed = false;
   if (context.guardItemsInBlock) checkGuardItemsInBlock(command, name, args, words, start, context);
   const guardOf = candidate => foreign.guardRootIn(candidate) || foreign.guardRootOfWord(candidate, directories, options);
@@ -8321,12 +8345,14 @@ function recordPowershellCandidates(command, context, replaces, line, at) {
     if (token.type === 'op' || token.value === ',') return [];
     return token.items || valueTexts(token, context, 'powershell');
   }));
-  // @("$d\x", 'y'): the group is the next command
+  // @("$d\x", 'y'), (Join-Path $d 'x'), ($d + '\x'): the group is the next command
   const groupItems = () => {
     // (@() is empty: what comes next is another statement)
     const [opener, closer] = command.afterOperators || [];
-    if (opener !== '@(' || closer === ')' || !command.next) return [];
+    if (!GROUP_OPENERS.has(opener) || closer === ')' || !(command.next?.words.length > 0)) return [];
     const { words: groupWords } = command.next;
+    if (opener === '(') return builtPathTexts(command.next, commandName(groupWords[0].value), 0, context);
+    if (opener !== '@(') return [];
     const items = listItems(groupWords.filter(token => token.quoted));
     if (!startsPowershellValue(groupWords[0])) noteCommandTexts(items, context);
     return items;
@@ -8380,6 +8406,9 @@ function recordPowershellCandidates(command, context, replaces, line, at) {
     // ('a,b'.Split(',') is a list)
     else if (valueTokens[0].quoted && (command.afterRawOperators || [])[0] !== WORD_PAREN
       && !GROUP_OPENERS.has(command.after)) kind = TEXT_KIND;
+  } else if (valueTokens[0].quoted || /^[$[]/.test(valueTokens[0].value)) {
+    // $p = $d + '\x', $p = [IO.Path]::Combine($d, 'x')
+    texts = builtPathTexts({ ...command, words: valueTokens }, null, 0, context);
   }
   // ($f = $f | ? { ... } takes the place of the names $f had, when the hook knows what the pipe leaves)
   let isSure = replaces;
