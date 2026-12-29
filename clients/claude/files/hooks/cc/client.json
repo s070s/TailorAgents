@@ -9,9 +9,9 @@
     { "name": "mcp__ccd_turn__wrap_up", "inputField": "ask" }
   ],
   "attributionPatterns": [
-    "Co-Authored-By:.*(Claude|Anthropic|anthropic\\.com)",
-    "Generated with \\[Claude Code\\]",
-    "Claude-Session:",
+    "^\\W*Co-Authored-By:.*(Claude|Anthropic|anthropic\\.com)",
+    "^\\W*Generated with \\[Claude Code\\]",
+    "^\\W*Claude-Session:",
     "claude\\.ai\\/code\\/session"
   ],
   "backgroundTasks": {

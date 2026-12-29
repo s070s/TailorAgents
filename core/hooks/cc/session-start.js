@@ -10,7 +10,7 @@ const git = require('./git');
 const wip = require('./wip');
 
 // Lines per section (its `$ command` header included), so a long git status or task list cannot push out the git log:
-// the context lines above the sections (eight at most) plus these stay within 65 lines.
+// the context lines above the sections (ten at most) plus these come to about 65 lines.
 const STATUS_MAX_LINES = 20;
 const LOG_MAX_LINES = 11;
 const TASK_LIST_MAX_LINES = 12;
@@ -174,13 +174,14 @@ function hardwareNotice() {
 }
 
 // The active workflow settings as one line (scripts/workflow.mjs line, which reads the project file from cwd); null when
-// the script is missing or fails, so a broken settings file never breaks the session start.
+// the script is missing. A script that fails is named: its settings may forbid a commit.
 function workflowLine(cwd) {
   const configDir = lib.configDir();
   const script = path.join(configDir, 'scripts', 'workflow.mjs');
   if (!fs.existsSync(script) || !fs.existsSync(cwd)) return null;
   const result = lib.run(process.execPath, [script, 'line', '--config-dir', configDir], { cwd, timeout: WORKFLOW_TIMEOUT_MS });
-  const line = result.status === 0 ? result.stdout.trim() : '';
+  if (result.status !== 0) return shortLine(`workflow: settings could not be read (${lib.describeRunFailure(result)}): ask before committing`);
+  const line = result.stdout.trim();
   return line === '' ? null : line;
 }
 

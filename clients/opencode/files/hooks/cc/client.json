@@ -8,9 +8,9 @@
     { "name": "question" }
   ],
   "attributionPatterns": [
-    "Co-Authored-By:.*(Claude|Anthropic|anthropic\\.com|opencode)",
-    "Generated with \\[?(Claude Code|opencode)",
-    "Claude-Session:",
+    "^\\W*Co-Authored-By:.*(Claude|Anthropic|anthropic\\.com|opencode)",
+    "^\\W*Generated with \\[?(Claude Code|opencode)",
+    "^\\W*Claude-Session:",
     "claude\\.ai\\/code\\/session",
     "opencode\\.ai\\/s\\/"
   ],

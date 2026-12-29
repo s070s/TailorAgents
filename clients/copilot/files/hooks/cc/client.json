@@ -11,9 +11,9 @@
     { "name": "ask_user" }
   ],
   "attributionPatterns": [
-    "Co-Authored-By:.*(Claude|Anthropic|anthropic\\.com|Copilot)",
-    "Generated with \\[?(Claude Code|GitHub Copilot)",
-    "Claude-Session:",
+    "^\\W*Co-Authored-By:.*(Claude|Anthropic|anthropic\\.com|Copilot)",
+    "^\\W*Generated with \\[?(Claude Code|GitHub Copilot)",
+    "^\\W*Claude-Session:",
     "claude\\.ai\\/code\\/session"
   ],
   "backgroundTasks": { "launched": [], "finished": [] },

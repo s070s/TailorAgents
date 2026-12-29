@@ -348,6 +348,15 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.ok(stored.includes('dirty.txt') && !stored.some(name => name.startsWith('## ') || name.includes('...')), stored.join());
   });
 
+  test('session-start names workflow settings that cannot be read', () => {
+    const configDir = fs.mkdtempSync(path.join(HOOK_TEMP, 'config-'));
+    fs.mkdirSync(path.join(configDir, 'scripts'), { recursive: true });
+    fs.writeFileSync(path.join(configDir, 'scripts', 'workflow.mjs'), 'process.exit(1);\n');
+    const result = runSessionStart({}, { environment: { [target.configDirEnv]: configDir } });
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /^workflow: settings could not be read \(exit 1\): ask before committing$/m);
+  });
+
   test('session-start prints the workflow line', () => {
     const result = runSessionStart();
     assert.equal(result.status, 0, result.stderr);

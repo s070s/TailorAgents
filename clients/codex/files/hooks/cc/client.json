@@ -9,9 +9,9 @@
     { "name": "request_user_input" }
   ],
   "attributionPatterns": [
-    "Co-Authored-By:.*(Claude|Anthropic|anthropic\\.com|Codex|OpenAI|openai\\.com)",
-    "Generated with \\[?(Claude Code|Codex|OpenAI Codex)",
-    "Claude-Session:",
+    "^\\W*Co-Authored-By:.*(Claude|Anthropic|anthropic\\.com|Codex|OpenAI|openai\\.com)",
+    "^\\W*Generated with \\[?(Claude Code|Codex|OpenAI Codex)",
+    "^\\W*Claude-Session:",
     "claude\\.ai\\/code\\/session",
     "chatgpt\\.com\\/codex"
   ],
