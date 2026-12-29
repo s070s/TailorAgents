@@ -17,13 +17,14 @@ Builds the documentation system of a product or project from a description, roug
 3. Class: **Mandatory** (the product cannot be built, shipped or run safely without it), **Recommended** (a clear gain for this product's factors), **Optional** (useful only if the owner wants it). Include a document type only when a factor of this product needs it; a type that exists but does not apply is left out, not marked Optional.
 
 ## 3. Templates
-1. One file per included document, `docs/<phase>/<name>.md`, already holding the template, not a description of one: purpose, audience, owner, status, last reviewed, the real section headings with a one-line instruction each, a "Related documents" list of relative links.
-2. Placeholders use one notation: `[NAME]` in capitals with underscores. Write each in the register `docs/placeholders.md` once: placeholder, meaning, source (owner, code, config, another document), the documents using it. A value that depends on another placeholder names it.
+1. One file per included document, `docs/<phase>/<name>.md` (the README stays at the repo root, an existing one is extended; a "link only" document gets no file, only its index row), already holding the template, not a description of one: purpose, audience, owner, status, last reviewed, the real section headings with a one-line instruction each, a "Related documents" list of relative links, a change log.
+2. Placeholders use one notation: `[NAME]` in capitals with underscores. Write each in the register `docs/placeholders.md` once: placeholder, meaning, type, source (owner, code, config, another document), the documents using it. A value that depends on another placeholder names it.
 3. A value you cannot derive is `TBD`, never invented; the register lists each `TBD` with who answers.
 
 ## 4. Links and traceability
 1. Documents link by relative path (`../design/architecture.md`), never absolute paths or URLs to a local checkout.
 2. `docs/traceability.md`: a matrix from each requirement ID (skill project-requirements) to its design document, test document and release document, with a gap marked `TBD`. No requirement file yet → rows hold the requirement title and the need is noted for skill project-requirements.
+3. `git` `ignored` or `local` in `.agents/project/config.json`: that folder is not in the repo, so nothing in `docs/` links into it; name the requirement IDs and titles only.
 
 ## 5. Governance
 `docs/governance.md`: per document its owner (a role), the triggers that force an update (a release, a new flow, a changed dependency, an incident), the review cadence, how a change is recorded (the document's change log), and how documents are retired or versioned with the product.

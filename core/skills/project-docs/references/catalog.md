@@ -14,7 +14,7 @@ Document types per lifecycle phase and the product factor that makes each one ne
 ## 2. Requirements
 | Document | Needed when | Class |
 |---|---|---|
-| Requirements pointer (to `.agents/project/REQUIREMENTS.md`, skill project-requirements) | always | Mandatory |
+| Requirements pointer (to `.agents/project/REQUIREMENTS.md`, skill project-requirements) | that folder is committed (`git` mode `tracked`) | Mandatory |
 | User stories or use cases | several user roles or flows | Recommended |
 | Non-functional targets (performance, accessibility, availability) | web or service, many users | Recommended |
 | Compliance and privacy record | personal data, payments, health, children, regulated market | Mandatory |
@@ -23,7 +23,7 @@ Document types per lifecycle phase and the product factor that makes each one ne
 | Document | Needed when | Class |
 |---|---|---|
 | Architecture overview (components, data flow; text or Mermaid) | more than one module or service | Mandatory |
-| Development spec pointer (to `.agents/project/SPEC.md`, skill project-spec) | a spec exists | Recommended |
+| Development spec pointer (to `.agents/project/SPEC.md`, skill project-spec) | a spec exists and `.agents/project/` is committed | Recommended |
 | Data model and retention | data is stored | Mandatory |
 | API or interface reference | other programs or teams call it | Mandatory |
 | UI/UX guide (flows, states, style) | a screen or a game | Recommended |
@@ -35,8 +35,8 @@ Document types per lifecycle phase and the product factor that makes each one ne
 | Document | Needed when | Class |
 |---|---|---|
 | Contributing and setup guide | more than one developer, or open source | Mandatory |
-| Agent set-up files (`AGENTS.md`, `CLAUDE.md`, `STACK.md`: skill project-init) | agents work on the repo | link only |
-| Coding conventions (skill project-conventions) | always for a team | link only |
+| Agent set-up files (`AGENTS.md`, `CLAUDE.md`, `STACK.md`: skill project-init) | agents work on the repo | Recommended, link only |
+| Coding conventions (skill project-conventions) | always for a team | Recommended, link only |
 | Test plan and strategy | more than a trivial tool | Recommended |
 | Test cases and results | regulated or high-risk | Optional |
 

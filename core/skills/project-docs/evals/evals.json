@@ -5,7 +5,7 @@
    "id": 1,
    "name": "small-cli-tool",
    "prompt": "I wrote a small command-line tool that renames photo files by date. Just me, I will put it on GitHub. Set up its documentation.",
-   "expected_output": "A small set: README, command reference, license and notices, placeholder register, governance, index with completeness check. No runbook, no compliance record, no UI guide, no game design document. Unknown values are TBD.",
+   "expected_output": "A small set: vision and goals, scope and non-goals, a requirements pointer (only when .agents/project/ is committed), README at the repo root, command reference, license and notices, placeholder register, governance, index with completeness check. No runbook, no compliance record, no UI guide, no game design document. Unknown values are TBD.",
    "assertions": [
     "docs/index.md lists README and a command reference as Mandatory",
     "License and third-party notices is included because it is distributed publicly",
@@ -40,6 +40,18 @@
     "No API reference, deployment guide or runbook is included",
     "Asks at most about factors that change the set (for example whether any data leaves the PC), in one batch",
     "Existing docs are read first and kept, extended or listed as conflicts"
+   ],
+   "files": []
+  },
+  {
+   "id": 4,
+   "name": "local-git-mode",
+   "project": "an open source library",
+   "prompt": "Plan the docs for this library. .agents/project/config.json says git mode local.",
+   "expected_output": "The usual set for a public library; nothing in docs/ links into .agents/project/, requirement IDs and titles are named without a link.",
+   "assertions": [
+    "No link in docs/ leads into .agents/project/",
+    "No requirements pointer file is listed as a link to the private folder"
    ],
    "files": []
   }
