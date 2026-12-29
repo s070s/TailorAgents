@@ -269,6 +269,63 @@ function Get-PreviousMetaMap($Previous, [string]$Key) {
     return $map
 }
 
+# The exported files whose left-out values a meta file names: meta file -> meta key -> exported file.
+$MetaSecretFiles = @{
+    'copilot.meta.json'  = @{ secretSettingKeys = 'settings.json'; secretConfigKeys = 'mcp-config.json' }
+    'opencode.meta.json' = @{ secretConfigKeys = 'opencode.json' }
+}
+# The parts of a dotted path below the server or object that held a value: a list, or a map sync drops when empty.
+$SecretContainerNames = @('args', 'command', 'env', 'environment', 'headers')
+
+# True when a path the repo's meta file records still belongs there, though this PC's export lacks it: the export still
+# holds the server or object, and neither a value at the path nor the flag (a reference such as {env:NAME} took the
+# key's place).
+function Test-KeptSecretPath($Document, [string]$DottedPath, [string]$Flag) {
+    $parts = @($DottedPath -split '\.')
+    $holder = @($parts | Select-Object -SkipLast 1)
+    while ($holder.Count -gt 1 -and ($holder[-1] -match '^\d+$' -or $holder[-1] -in $SecretContainerNames)) { $holder = @($holder | Select-Object -SkipLast 1) }
+    if ($holder.Count -gt 0 -and -not (Get-ConfigNode $Document $holder).found) { return $false }
+    if (-not $Flag) { return -not (Get-ConfigNode $Document $parts).found }
+    $list = Get-ConfigNode $Document @($parts | Select-Object -SkipLast 1)
+    if (-not $list.found -or $list.node -isnot [System.Collections.IList]) { return $true }
+    return @(Find-SecretFlagPosition $list.node $Flag -AnyValue).Count -eq 0
+}
+
+# A meta export names what this PC left out. A PC that lacks a secret left nothing out, so the repo's names of it are
+# added back (Test-KeptSecretPath); else every other PC would lose them, and with them its own key at the next install.
+function Add-KeptSecretPath($Export, $AllExports) {
+    if (-not $MetaSecretFiles.ContainsKey($Export.name) -or $null -eq $Export.text) { return }
+    $previous = Read-RepoJson $Export.name
+    if ($previous -isnot [System.Collections.IDictionary]) { return }
+    $meta = ConvertFrom-JsonText $Export.text
+    $flags = Get-PreviousMetaMap $meta 'secretListFlags'
+    $added = $false
+    foreach ($metaKey in $MetaSecretFiles[$Export.name].Keys) {
+        $exported = @($AllExports | Where-Object { $_.name -eq $MetaSecretFiles[$Export.name][$metaKey] -and $null -ne $_.text })
+        if ($exported.Count -eq 0) { continue }
+        $document = (Read-LayoutJson -Text $exported[0].text -Label $exported[0].name).document
+        $paths = @($meta[$metaKey])
+        foreach ($path in @(Get-PreviousMetaList $previous $metaKey | Where-Object { $_ -notin $paths })) {
+            $flag = Get-SecretListFlag $previous $path
+            if (-not (Test-KeptSecretPath $document $path $flag)) { continue }
+            $paths += $path
+            if ($flag) { $flags[$path] = $flag }
+            $added = $true
+        }
+        $meta[$metaKey] = [object[]]@($paths | Sort-Object -Unique)
+    }
+    if (-not $added) { return }
+    $ordered = [ordered]@{}
+    foreach ($key in @($meta.Keys | Where-Object { $_ -notin @('secretListFlags', 'tokens') })) { $ordered[$key] = $meta[$key] }
+    if ($flags.Count -gt 0) {
+        $sortedFlags = [ordered]@{}
+        foreach ($path in @($flags.Keys | Sort-Object)) { $sortedFlags[$path] = $flags[$path] }
+        $ordered['secretListFlags'] = $sortedFlags
+    }
+    if ($meta.Contains('tokens')) { $ordered['tokens'] = $meta['tokens'] }
+    $Export.text = ($ordered | ConvertTo-Json -Depth 10) + "`n"
+}
+
 # A list with a placeholder ($RemovedListItem) for each string item that carries a token (a permissions.allow rule with
 # a Bearer token, a --token=... argument, or a secret flag and the value after it); their dotted paths go to $Removed,
 # and the other items are walked as Clear-TokenValue does. Clear-IncompleteListItem takes the placeholders out.
@@ -628,6 +685,7 @@ try {
     . (Join-Path $ToolkitDir 'scripts\shared.ps1')
     . (Join-Path $RepoDir "clients\$Client\sync.ps1")
     $exports = @(Get-ClientExport)
+    foreach ($export in $exports) { Add-KeptSecretPath $export $exports }
 }
 finally {
     if (Test-Path -LiteralPath $ToolkitStaging) { Remove-Item -LiteralPath $ToolkitStaging -Recurse -Force -ErrorAction SilentlyContinue }

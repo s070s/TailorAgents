@@ -286,3 +286,31 @@ test('sync copilot: -DryRun lists what it would write and writes nothing', { ski
   assert.match(result.output, /dry-run: write .*settings\.json/);
   assert.deepEqual(fs.readdirSync(scratch.repoFiles), []);
 });
+
+// OAP-AUD4-WINFIX-14: the recorded name of a secret this PC lacks stays in the meta file.
+test('sync copilot on a PC without a key keeps its recorded name and flag, and an install where the key is keeps it', { skip: noPwsh }, () => {
+  const scratch = newCase();
+  const mcpPath = path.join(scratch.configDir, 'mcp-config.json');
+  const metaPath = path.join(scratch.repoFiles, 'copilot.meta.json');
+  const server = args => ({ mcpServers: { ctx: { type: 'local', command: 'npx', tools: ['*'], args }, gone: { type: 'local', command: 'x', tools: ['*'] } } });
+  const withKey = server(['-y', 'pkg', '--api-key', '${FAKE_TOKEN}', '--headless']);
+  writeJson(mcpPath, withKey);
+  assert.equal(runSync(scratch).status, 0);
+  const recorded = readJson(metaPath);
+  assert.deepEqual(recorded.secretConfigKeys, ['mcpServers.ctx.args.2', 'mcpServers.ctx.args.3']);
+
+  writeJson(mcpPath, server(['-y', 'pkg', '--headless']));
+  const result = runSync(scratch);
+  assert.equal(result.status, 0, result.output);
+  assert.deepEqual(readJson(metaPath), recorded, result.output);
+
+  writeJson(mcpPath, withKey);
+  const install = runInstall(scratch.layout, ['-Clients', 'copilot', '-Set', 'Essentials', '-TreeDir', scratch.repoFiles]);
+  assert.equal(install.status, 0, install.output);
+  assert.deepEqual(readJson(mcpPath).mcpServers.ctx.args, withKey.mcpServers.ctx.args);
+
+  // the key replaced by a reference: the name is no longer asked for
+  writeJson(mcpPath, server(['-y', 'pkg', '--api-key', '{env:CTX_KEY}', '--headless']));
+  assert.equal(runSync(scratch).status, 0);
+  assert.deepEqual(readJson(metaPath).secretConfigKeys, []);
+});
