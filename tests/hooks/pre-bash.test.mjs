@@ -1463,8 +1463,9 @@ describe('every refusal text of pre-bash.js has a case', () => {
     ['never commit secrets: git ', 'needs a repo with a secret file: "git add of a folder, of everything or of a pattern ..." (this file)'],
     ['the files this rg search would read could not be listed in time for secret files', 'needs an rg listing that times out'],
     ['unsetting core.hooksPath turns the hooks off', 'needs a repo whose key points at a hook folder (this file)'],
+    [' is told to switch every hook off', "the client's own command that switches every hook off (this file)"],
   ]);
-  const LITERAL = /\b(?:stop|lib\.block)\(\s*(?:HOOK,\s*)?(['"`])((?:\\.|(?!\1).)*)\1/g;
+  const LITERAL = /\b(?:stop|advise|lib\.block)\(\s*(?:HOOK,\s*)?(['"`])((?:\\.|(?!\1).)*)\1/g;
   const MIN_CHUNK_LENGTH = 8;
 
   // The literal's fixed text pieces (the parts between ${...}), lower case, long enough to name a rule.
