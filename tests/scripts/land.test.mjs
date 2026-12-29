@@ -282,6 +282,77 @@ describeEachClient(ALL_CLIENTS, target => {
     }
   });
 
+  // R5-HOOK-04: the generated task list is built again from the task files, not merged as text
+  const TASKS_SCRIPT = path.join(target.treeDir, 'scripts', 'tasks.mjs');
+  const TASK_FILES = '.agents/project';
+
+  function tasks(cwd, ...args) {
+    const run = spawnSync(process.execPath, [TASKS_SCRIPT, ...args], { cwd, encoding: 'utf8', timeout: RUN_TIMEOUT_MS });
+    assert.equal(run.status, 0, `tasks ${args.join(' ')}: ${run.stdout}${run.stderr}`);
+  }
+
+  function changeTasks(cwd, ...args) {
+    tasks(cwd, ...args);
+    git(cwd, 'add', TASK_FILES);
+    git(cwd, 'commit', '-q', '-m', `tasks ${args[0]} ${args[1]}`);
+  }
+
+  const addTask = (cwd, id) => changeTasks(cwd, 'add', id, '--title', `Title of ${id}`, '--objective', `Objective of ${id}`);
+
+  // makeFixture with a task list of two tasks that main and the branch both have
+  function makeTaskFixture() {
+    const fixture = makeFixture();
+    tasks(fixture.main, 'init', '--title', 'Test', '--prefix', 'T', '--git', 'tracked');
+    addTask(fixture.main, 'T-1');
+    addTask(fixture.main, 'T-2');
+    git(fixture.main, 'push', '-q', 'origin', 'main');
+    git(fixture.worktree, 'merge', '-q', '--no-edit', 'main');
+    return fixture;
+  }
+
+  const TASK_CHANGES = {
+    'both sides add a task': (cwd, side) => addTask(cwd, side === 'main' ? 'T-7' : 'T-8'),
+    'both sides change the status of neighbouring tasks': (cwd, side) => changeTasks(cwd, 'set', side === 'main' ? 'T-1' : 'T-2', 'doing'),
+  };
+  for (const [name, change] of Object.entries(TASK_CHANGES)) {
+    fullTest(`the generated task list in conflict is built again, also beside an append-only conflict: ${name}`, () => {
+      for (const withReadme of [false, true]) {
+        const fixture = makeTaskFixture();
+        for (const [cwd, side] of [[fixture.main, 'main'], [fixture.worktree, 'branch']]) {
+          change(cwd, side);
+          if (withReadme) commitFile(cwd, 'readme.txt', `one\nfrom ${side}\n`, `${side} appends`);
+        }
+        const { status, json } = land(fixture, ['--gate', `node "${slash(TASKS_SCRIPT)}" check`]);
+        assert.equal(status, 0, JSON.stringify(json));
+        assert.ok(json.autoResolved.includes(`${TASK_FILES}/tasks/index.json: built again`), JSON.stringify(json));
+        assert.equal(json.autoResolved.includes('readme.txt: 1 block resolved'), withReadme, JSON.stringify(json));
+        tasks(fixture.main, 'check');
+        assert.equal(git(fixture.main, 'status', '--porcelain'), '');
+      }
+    });
+  }
+
+  fullTest('a conflict in a task file itself, or a task list that cannot be built, still stops the landing with the merge aborted', () => {
+    const sameTask = makeTaskFixture();
+    addTask(sameTask.main, 'T-7');
+    changeTasks(sameTask.worktree, 'add', 'T-7', '--title', 'Another title', '--objective', 'Another objective');
+    const noConfig = makeTaskFixture();
+    git(noConfig.worktree, 'rm', '-q', `${TASK_FILES}/config.json`);
+    git(noConfig.worktree, 'commit', '-q', '-m', 'no config');
+    fs.writeFileSync(path.join(noConfig.worktree, TASK_FILES, 'TASKS.md'), 'by hand\n');
+    git(noConfig.worktree, 'commit', '-q', '-am', 'by hand');
+    addTask(noConfig.main, 'T-7');
+    for (const [fixture, detail] of [[sameTask, /conflict in .*T-7\.json: new in both/], [noConfig, /tasks\.mjs build could not write the task list again/]]) {
+      const branchBefore = git(fixture.worktree, 'rev-parse', 'HEAD');
+      const { status, json } = land(fixture, ['--gate', gatePass]);
+      assert.equal(status, FAILED_EXIT_CODE, JSON.stringify(json));
+      assert.match(json.detail, detail);
+      assert.match(json.state, /merge aborted/);
+      assert.equal(git(fixture.worktree, 'rev-parse', 'HEAD'), branchBefore);
+      assert.equal(git(fixture.worktree, 'status', '--porcelain'), '');
+    }
+  });
+
   // R4-SWFAIL-11
   fullTest('a merge that could not be aborted is not reported as aborted: the state names the worktree and the abort command', () => {
     const fixture = makeFixture();
