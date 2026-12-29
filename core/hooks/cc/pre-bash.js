@@ -5567,7 +5567,8 @@ function secretUseIndexes(name, args, context) {
 
 // uv run --env-file .env <program>, uvx too: the flag stands before the command the hook reads, so it is checked here.
 function checkUvEnvFile(words, start, context) {
-  for (let index = 0; index < start; index++) {
+  // (start may lie past the last word: PowerShell reads the {} of xargs -0I {} as a block)
+  for (let index = 0; index < Math.min(start, words.length); index++) {
     const runner = commandName(words[index]);
     let run = -1;
     if (runner === 'uv') run = uvRunIndex(words, index);
@@ -7580,8 +7581,9 @@ function recordCopiedFiles(command, context) {
   if (name !== 'cp' && !POWERSHELL_COPY_COMMANDS.has(name) && !MOVE_COMMANDS.has(name)) return;
   const args = words.slice(start + 1);
   const destinations = copyDestinationIndexes(name === 'mv' ? 'cp' : name.replace(/^(?:move-item|mi|move)$/, 'copy-item'), args, context.dialect);
-  if (destinations.size !== 1) return;
   const [destinationIndex] = destinations;
+  // (-Destination (Join-Path ...): the value is no word of this command)
+  if (destinations.size !== 1 || args[destinationIndex] === undefined) return;
   const destination = args[destinationIndex].replace(/^(?:--target-directory=|-[a-zA-Z]*t(?=.)|-[a-zA-Z]+:)/, '');
   const sources = args.filter((arg, index) => index !== destinationIndex && !arg.startsWith('-'));
   for (const folder of context.gitFolders) {
