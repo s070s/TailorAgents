@@ -1414,18 +1414,18 @@ function Test-SameConfigValue($First, $Second) {
 # Rules (dotted paths): mapPaths = objects whose entries go one by one even when the repo dropped the whole object;
 # listPaths = lists whose items go one by one; warnPaths = lists whose dropped items are only named; keptPaths = values
 # the repo leaves out on purpose (secrets).
-function Remove-DroppedRepoValue($Live, [string]$Label, $Incoming, [System.Collections.IDictionary]$Rules) {
+function Clear-DroppedRepoValue($Live, [string]$Label, $Incoming, [System.Collections.IDictionary]$Rules) {
     $recordPath = Join-Path $ConfigDir $RepoRecordName
     $record = Read-OwnJsonFile $recordPath
     if ($record -isnot [System.Collections.IDictionary] -or $record[$Label] -isnot [System.Collections.IDictionary]) { return }
     $own = $null
     if ($record['before'] -is [System.Collections.IDictionary] -and $record['before'][$Label] -is [System.Collections.IDictionary]) { $own = $record['before'][$Label]['kept'] }
-    Remove-DroppedEntry $Live $record[$Label] $Incoming $own '' ($Rules + @{ label = $Label })
+    Clear-DroppedEntry $Live $record[$Label] $Incoming $own '' ($Rules + @{ label = $Label })
     # a dropped value leaves the record too: set again on this PC, it is the PC's own
     if (-not $DryRun) { Save-RecordFile $recordPath $record }
 }
 
-function Remove-DroppedEntry($Live, $Written, $Incoming, $Own, [string]$Path, [System.Collections.IDictionary]$Rules) {
+function Clear-DroppedEntry($Live, $Written, $Incoming, $Own, [string]$Path, [System.Collections.IDictionary]$Rules) {
     if ($Live -isnot [System.Collections.IDictionary]) { return }
     foreach ($key in @($Written.Keys | Where-Object { $Live.Contains($_) })) {
         $childPath = if ($Path) { "$Path.$key" } else { "$key" }
@@ -1433,12 +1433,12 @@ function Remove-DroppedEntry($Live, $Written, $Incoming, $Own, [string]$Path, [S
         $inRepo = $Incoming -is [System.Collections.IDictionary] -and $Incoming.Contains($key)
         $isOwn = $Own -is [System.Collections.IDictionary] -and $Own.Contains($key)
         if ($childPath -in $Rules['listPaths']) {
-            Remove-DroppedItem $Live $Written $key @(if ($inRepo) { $Incoming[$key] }) @(if ($isOwn) { $Own[$key] }) $childPath $Rules
+            Clear-DroppedItem $Live $Written $key @(if ($inRepo) { $Incoming[$key] }) @(if ($isOwn) { $Own[$key] }) $childPath $Rules
             continue
         }
         $isObject = $Live[$key] -is [System.Collections.IDictionary] -and $Written[$key] -is [System.Collections.IDictionary]
         if ($isObject -and ($inRepo -or $childPath -in $Rules['mapPaths'])) {
-            Remove-DroppedEntry $Live[$key] $Written[$key] $(if ($inRepo) { $Incoming[$key] }) $(if ($isOwn) { $Own[$key] }) $childPath $Rules
+            Clear-DroppedEntry $Live[$key] $Written[$key] $(if ($inRepo) { $Incoming[$key] }) $(if ($isOwn) { $Own[$key] }) $childPath $Rules
             if (-not $inRepo -and $Live[$key].Count -eq 0) { $Live.Remove($key) }
             continue
         }
@@ -1449,8 +1449,8 @@ function Remove-DroppedEntry($Live, $Written, $Incoming, $Own, [string]$Path, [S
     }
 }
 
-# Remove-DroppedEntry for a list: the written items that neither the repo holds nor the PC had before.
-function Remove-DroppedItem($Live, $Written, [string]$Key, $RepoItems, $OwnItems, [string]$Path, [System.Collections.IDictionary]$Rules) {
+# Clear-DroppedEntry for a list: the written items that neither the repo holds nor the PC had before.
+function Clear-DroppedItem($Live, $Written, [string]$Key, $RepoItems, $OwnItems, [string]$Path, [System.Collections.IDictionary]$Rules) {
     if ($Live[$Key] -isnot [System.Collections.IList]) { return }
     $staying = @(@($RepoItems) + @($OwnItems) | ForEach-Object { ConvertTo-Json -InputObject $_ -Depth 50 -Compress })
     $liveItems = @($Live[$Key] | ForEach-Object { ConvertTo-Json -InputObject $_ -Depth 50 -Compress })

@@ -425,7 +425,7 @@ function Install-Setting {
     $live = Read-LiveJson $targetPath 'settings.json'
     if (-not $live) { return }
     Add-MissingSecretStep -Incoming $incoming -Live $live.document
-    Remove-DroppedSetting $live.document $incoming
+    Clear-DroppedSetting $live.document $incoming
     $merged = Merge-Setting $live.document $incoming
     Save-MergedJson -Path $targetPath -Live $live -Merged $merged -Label 'settings.json'
     # hooks are known by their path, and the plugins are the toolkit part's: neither goes by the record
@@ -437,14 +437,14 @@ function Install-Setting {
     Save-RepoRecord 'settings.json' $written @('permissions.allow', 'permissions.ask', 'permissions.deny') -LiveJson $live.json -Dropped $dropped -Removed $removed
 }
 
-# Settings and allow rules an earlier install wrote and the repo has since dropped (Remove-DroppedRepoValue).
-function Remove-DroppedSetting($Live, $Incoming) {
+# Settings and allow rules an earlier install wrote and the repo has since dropped (Clear-DroppedRepoValue).
+function Clear-DroppedSetting($Live, $Incoming) {
     $meta = Read-JsonFile (Join-Path $ClientTree 'settings.meta.json')
     $secretPaths = @(if ($meta) {
             @($meta['secretSettingKeys'])
             @($meta['secretEnvKeys'] | ForEach-Object { if ($_) { "env.$_" } })
         })
-    Remove-DroppedRepoValue $Live 'settings.json' $Incoming @{
+    Clear-DroppedRepoValue $Live 'settings.json' $Incoming @{
         mapPaths  = @('env', 'permissions', 'modelSettings')
         listPaths = @('permissions.allow', 'permissions.ask', 'permissions.deny')
         warnPaths = @('permissions.ask', 'permissions.deny')
