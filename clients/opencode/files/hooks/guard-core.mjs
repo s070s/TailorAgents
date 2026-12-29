@@ -95,7 +95,19 @@ const READ_TOOLS = new Map([['read', 'Read'], ['glob', 'Glob'], ['grep', 'Grep']
 // Every other tool (an MCP server's <server>_<tool>, another plugin's) has its input checked by pre-read.js, so a
 // browser's file:///, say, cannot read another client's folders or a secret file.
 const UNGUARDED_TOOLS = new Set(['question', 'skill', 'subagent', 'webfetch', 'websearch',
-  'experimental_image_generate', 'todowrite', 'todoread', 'invalid']);
+  'todowrite', 'todoread', 'invalid']);
+// Of an MCP tool's input only what may name a file goes to pre-read.js: the fields whose key names a path, and texts
+// that are wholly an absolute path, a ~/ path or a file: URL.
+const PATH_KEY = /path|file|dir|folder|cwd|uri|url|src|source|dest|target|root|location/i;
+const WHOLE_PATH = /^(?:[A-Za-z]:[\\/]|[\\/]|~[\\/]|file:)/i;
+// a file's content below a key such as `files` is no path
+const CONTENT_KEY = /^(?:content|contents|text|body|message|data)$/i;
+const REPOSITORY_KEYS = ['owner', 'repo'];
+// nested input deeper than this is not a tool's input shape (pre-read.js keeps the same limit)
+const MAX_INPUT_DEPTH = 8;
+// reads the files of `images` and writes the one of `path` (the published @opencode/core 2.3.0, image-generate)
+const IMAGE_TOOL = 'experimental_image_generate';
+const WEB_ADDRESS = /^https?:\/\//i;
 // Tools that run code no guard reads: execute (Code Mode) runs a script whose own tool calls are not recorded to fire
 // execute.before (docs/OPENCODE-FACTS.md section 11, "Code Mode"), so it is refused. The 2.3.0 source runs
 // execute.before for nested calls too (read by audit 4), but no live Code Mode run has shown it, so the refusal stays
@@ -107,15 +119,9 @@ export const CODE_TOOL_REFUSAL = 'hook guard: this tool runs code that no guard 
 export const UNREADABLE_EDIT = 'hook guard: this edit names no file path the guard can read (no path, or a patch without a '
   + '"*** Add/Update/Delete File:" line), so it was not run. Use: name the file in path, or write the patch with one such '
   + 'header line per file';
-// Of such a tool's input only what may name a file goes to pre-read.js: the fields whose key names a path, and texts
-// that are wholly an absolute path, a ~/ path or a file: URL.
-const PATH_KEY = /path|file|dir|folder|cwd|uri|url|src|source|dest|target|root|location/i;
-const WHOLE_PATH = /^(?:[A-Za-z]:[\\/]|[\\/]|~[\\/]|file:)/i;
 // The spellings of a drive OpenCode maps to X:/ on Windows before it opens a path: /x/, /x:/, /cygdrive/x/ and /mnt/x/
 // (read from the published @opencode/util 2.3.0, FSUtil.windowsPath; not probed).
 const DRIVE_FORM = /^\/(?:([a-zA-Z]):(?:[\\/]|$)|(?:cygdrive\/|mnt\/)?([a-zA-Z])(?:\/|$))/;
-// nested input deeper than this is not a tool's input shape (pre-read.js keeps the same limit)
-const MAX_INPUT_DEPTH = 8;
 // The key of the prompt note in a user message's stored metadata (never shown in the chat).
 export const NOTE_METADATA_KEY = 'opencodeGuardsNote';
 const MAX_TRANSCRIPT_ENTRIES = 40;
@@ -130,9 +136,15 @@ const RETRY_HINT = 'Use: run the call again; if it repeats, split the call';
 const REINSTALL_HINT = 'Use: tell the user (a guard script is missing or broken: install.ps1 -Clients opencode reinstalls it)';
 const INTERNAL_ERROR_HINT = 'Use: run the call again; if it repeats, tell the user';
 const PLAN_HINT = 'Use: describe the change in the plan; it runs after the plan is approved';
+const ASK_SKIPPED_NOTICE = 'guards: this command needed your confirmation, but OpenCode showed no question for it, so it ran '
+  + 'unasked. Tell the user. Ask-first commands are refused until OpenCode restarts.';
+const ASK_SKIPPED_REFUSAL = 'OpenCode showed no question for an earlier one, so it was not run. Use: tell the user, who can run it';
 // pre-bash's note on Claude Code's Bypass permissions mode, which OpenCode does not have (the Copilot and Codex adapters
 // drop it too)
 const CONFIRMATION_SUFFIX = / \(skipped in Bypass permissions mode\)$/;
+// The pauses before a lost event stream is opened again, doubling from the first to the last.
+const FIRST_RESUBSCRIBE_PAUSE_MS = 500;
+const LAST_RESUBSCRIBE_PAUSE_MS = 60000;
 // The longest wait for OpenCode's session lookup; a lookup that takes longer counts as failed (no parent).
 const SESSION_LOOKUP_TIMEOUT_MS = 2000;
 
@@ -149,9 +161,24 @@ function log(message) {
   }
 }
 
+// session-start.js counts the lines marked "error:" and names them at the next start
+const logFailure = message => log(`error: ${message}`);
+
+// a missing node has its own note, so its lines carry no error mark
+const logSpawnFailure = (key, error) => (error.code === 'ENOENT' ? log : logFailure)(`${key}: ${error.message}`);
+
 function describeError(error) {
   return error && error.stack ? error.stack.split('\n').slice(0, 2).join(' | ') : String(error);
 }
+
+// The first line of a script's stderr that says what happened (node prints the failing source line first).
+function failureDetail(stderr) {
+  const lines = String(stderr || '').split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+  return lines.find(line => /^[A-Za-z]*Error\b/.test(line)) || lines[0] || 'no output';
+}
+
+// True for a script that neither allowed (0) nor refused (2); a missing node has its own note.
+const isFailed = result => result.status !== 0 && result.status !== EXIT_BLOCK && result.spawnError !== 'ENOENT';
 
 // OpenCode runs plugins inside its own executable (opencode-cli.exe), so process.execPath is not node there.
 function nodeExecutable() {
@@ -186,7 +213,7 @@ export function runGuardScript(configDir, scriptName, args, payload, options = {
         env: { ...process.env, [CONFIG_DIR_ENV]: configDir, ...(options.extraEnv || {}) },
       });
     } catch (error) {
-      log(`${key}: ${error.message}`);
+      logSpawnFailure(key, error);
       finish({ status: -1, spawnError: error.code || 'ERROR' });
       return;
     }
@@ -195,12 +222,16 @@ export function runGuardScript(configDir, scriptName, args, payload, options = {
     child.stdout.on('data', chunk => { stdout += chunk; });
     child.stderr.on('data', chunk => { stderr += chunk; });
     child.on('error', error => {
-      log(`${key}: ${error.message}`);
+      logSpawnFailure(key, error);
       finish({ status: -1, spawnError: error.code || 'ERROR' });
     });
-    child.on('close', code => finish({ status: code === null ? -1 : code }));
+    child.on('close', code => {
+      const status = code === null ? -1 : code;
+      if (!settled && status !== 0 && status !== EXIT_BLOCK) logFailure(`${key}: exit ${status}: ${failureDetail(stderr)}`);
+      finish({ status });
+    });
     timer = setTimeout(() => {
-      log(`${key}: no answer in ${timeout} ms, killed`);
+      logFailure(`${key}: no answer in ${timeout} ms, killed`);
       child.kill();
       finish({ status: -1, timedOut: true });
     }, timeout);
@@ -224,12 +255,12 @@ export function startDetachedSweep(configDir, onSpawnError = () => {}, nodeComma
       cwd: os.homedir(),
     });
     child.on('error', error => {
-      log(`sweep ${args.join(' ')}: ${error.message}`);
+      logSpawnFailure(`sweep ${args.join(' ')}`, error);
       onSpawnError(error.code || 'ERROR');
     });
     child.unref();
   } catch (error) {
-    log(`sweep ${args.join(' ')}: ${error}`);
+    logFailure(`sweep ${args.join(' ')}: ${error}`);
   }
 }
 
@@ -241,9 +272,23 @@ export function refusalOf(result) {
   return null;
 }
 
+function isUnreadable(stdout) {
+  if (String(stdout || '').trim() === '') return false;
+  try {
+    JSON.parse(stdout);
+    return false;
+  } catch {
+    return true;
+  }
+}
+
 // The refusal for a refusing guard (shell, edit, read) that did not answer: it timed out, crashed or could not start.
 // Only a missing node (ENOENT) is let through, with the guards-inactive note of every model request.
 export function failureOf(scriptName, result) {
+  // a guard that printed something that is no JSON: its decision is unknown
+  if (result.status === 0 && isUnreadable(result.stdout)) {
+    return `hook ${scriptName.replace(/\.js$/, '')}: did not answer (its output cannot be read), so the call was not run. ${REINSTALL_HINT}`;
+  }
   if (result.status === 0 || result.status === EXIT_BLOCK || result.spawnError === 'ENOENT') return null;
   const why = result.timedOut ? 'timed out' : result.spawnError || `exit ${result.status}`;
   // a guard that ran out of time is no broken install: the call can be tried again
@@ -354,7 +399,10 @@ function targetOf(input) {
 export function editPayloads(tool, input, directory, options = {}) {
   if (!input || typeof input !== 'object') return [];
   if (tool === 'edit') {
-    return [{ tool_name: 'Edit', tool_input: { file_path: resolveFrom(directory, targetOf(input)), old_string: input.oldString, new_string: input.newString } }];
+    const toolInput = { file_path: resolveFrom(directory, targetOf(input)), old_string: input.oldString, new_string: input.newString };
+    // the guard works out the resulting text: every place changes with replaceAll
+    if (input.replaceAll === true) toolInput.replace_all = true;
+    return [{ tool_name: 'Edit', tool_input: toolInput }];
   }
   if (tool === 'write') return [{ tool_name: 'Write', tool_input: { file_path: resolveFrom(directory, targetOf(input)), content: input.content } }];
   if (tool === 'patch') {
@@ -414,15 +462,16 @@ function pathTexts(value, underPathKey, depth, found) {
     if (underPathKey || WHOLE_PATH.test(value.trim())) found.push(value);
   } else if (value && typeof value === 'object' && depth < MAX_INPUT_DEPTH) {
     for (const [key, item] of Object.entries(value)) {
-      pathTexts(item, underPathKey || (!Array.isArray(value) && PATH_KEY.test(key)), depth + 1, found);
+      const isPath = !CONTENT_KEY.test(key) && (underPathKey || (!Array.isArray(value) && PATH_KEY.test(key)));
+      pathTexts(item, isPath, depth + 1, found);
     }
   }
   return found;
 }
 
-// The part of a non-read tool's input pre-read.js checks: its path-like fields and the texts that are wholly a path,
-// so free text (an issue body that mentions another client's folder) is no read. A top-level text keeps its field, so
-// pre-read still sees a `path` or `cwd` folder.
+// The part of an MCP tool's input pre-read.js checks: its path-like fields and the texts that are wholly a path, so free
+// text (an issue body that mentions another client's folder) is no read. A top-level text keeps its field, so pre-read
+// still sees a `path` or `cwd` folder; owner and repo stay, by which it knows a path inside a remote repository.
 export function pathLikeInput(input) {
   const kept = {};
   for (const [key, value] of Object.entries(input)) {
@@ -430,16 +479,20 @@ export function pathLikeInput(input) {
     if (texts.length === 0) continue;
     kept[key] = typeof value === 'string' ? value : texts;
   }
+  for (const key of REPOSITORY_KEYS) if (typeof input[key] === 'string') kept[key] = input[key];
   return kept;
 }
 
 // Environment for every command the shell tool runs: <configDir>/env.json (the repo's env section), nothing else.
-export function readShellEnv(configDir) {
+export function readShellEnv(configDir, onBroken = () => {}) {
+  const file = path.join(configDir, 'env.json');
   try {
-    const parsed = JSON.parse(fs.readFileSync(path.join(configDir, 'env.json'), 'utf8').replace(/^﻿/, ''));
+    // comments and trailing commas are fine, as in opencode.json
+    const parsed = parseJsonc(fs.readFileSync(file, 'utf8'));
     const entries = Object.entries(parsed).filter(([, value]) => typeof value === 'string');
     return Object.fromEntries(entries);
-  } catch {
+  } catch (error) {
+    if (error.code !== 'ENOENT') onBroken(file, error);
     return {};
   }
 }
@@ -591,8 +644,12 @@ export function failingCommand(reason, shell) {
 // Without a valid hooks/cc/client.json no guard script can run: every tool call is refused with the reason, and every
 // model request of a session names it in the system prompt, so the gap is never silent.
 async function inactiveGuards(ctx, error) {
-  const note = `guards inactive: hooks/cc/client.json missing or invalid (${error.message}); reinstall this client and `
-    + 'restart OpenCode';
+  const [firstLine] = String(error.message).split('\n');
+  // the module that is missing, or the one whose line node names first (a syntax error); else client.json
+  const failed = /Cannot find module '([^']+)'/.exec(firstLine)?.[1] || /^(.*hooks[\\/]cc[\\/][\w.-]+\.js):\d+/.exec(String(error.stack))?.[1];
+  const name = failed ? path.basename(failed) : 'client.json';
+  const note = `guards inactive: hooks/cc/${name} missing or invalid (${firstLine}); reinstall with install.ps1 -Clients opencode `
+    + 'and restart OpenCode';
   await ctx.tool.hook('execute.before', async () => { throw new Error(note); });
   await ctx.session.hook('context', async event => { event.system.push({ type: 'text', text: note }); });
   const cleanup = async () => {};
@@ -614,6 +671,12 @@ export async function createGuards({ configDir, ctx, nodeCommand = null }) {
   // evaluation has turned it into a dialog.
   const pendingAsks = new Map();
   let nodeMissing = false;
+  // scripts whose last run failed, for one notice per model request
+  const failedScripts = new Set();
+  // an ask-first command ran although its question was never shown: every further one is refused
+  let askSkipped = false;
+  // env.json: null while it reads, else the change time of the broken file that was logged
+  let brokenEnvTime = null;
   const noteSweepStartFailure = code => { if (code === 'ENOENT') nodeMissing = true; };
   // The dialect of the configured shell, or of the shell OpenCode last started a checked command in. null when it is
   // unknown (a config file that cannot be read or parsed): every command is then checked as both, the stricter answer
@@ -630,7 +693,7 @@ export async function createGuards({ configDir, ctx, nodeCommand = null }) {
     } catch (error) {
       shellDialect = null;
       unsupportedShell = false;
-      log(`shell dialect unknown, every command is checked as PowerShell and as Bash: ${describeError(error)}`);
+      logFailure(`shell dialect unknown, every command is checked as PowerShell and as Bash: ${describeError(error)}`);
     }
   }
   readDialect();
@@ -651,6 +714,7 @@ export async function createGuards({ configDir, ctx, nodeCommand = null }) {
   // evaluation could name (the ask would never become a dialog, and the call would run unasked).
   function holdAsk(callId, action, reason, sessionID) {
     if (typeof callId !== 'string' || callId === '') return reason;
+    if (askSkipped) return `${reason}. ${ASK_SKIPPED_REFUSAL}`;
     pendingAsks.set(callKey(sessionID, callId), { action, reason, sessionID, callId, shown: false });
     return null;
   }
@@ -688,7 +752,8 @@ export async function createGuards({ configDir, ctx, nodeCommand = null }) {
     if (!sessions.has(sessionId)) {
       sessions.set(sessionId, {
         agent: null, parentID: null, lineage: null, lookedUp: false, inheritedMode: null, startText: null, startFailed: false,
-        startSource: null, transcript: [], stopPromptSent: false, followUpText: null, working: false,
+        startSource: null, transcript: [], stopPromptSent: false, followUpText: null, working: false, promptCount: 0,
+        stopCheck: null,
       });
     }
     return sessions.get(sessionId);
@@ -806,6 +871,9 @@ export async function createGuards({ configDir, ctx, nodeCommand = null }) {
   async function run(scriptName, args, payload) {
     const result = await runGuardScript(configDir, scriptName, args, payload, { cwd: directory, nodeCommand });
     if (result.spawnError === 'ENOENT') nodeMissing = true;
+    else if (!result.spawnError) nodeMissing = false;
+    if (isFailed(result)) failedScripts.add(scriptName);
+    else failedScripts.delete(scriptName);
     return result;
   }
 
@@ -817,8 +885,9 @@ export async function createGuards({ configDir, ctx, nodeCommand = null }) {
   async function shellRefusal(event, input, mode) {
     const dialects = shellDialects();
     if (dialects === null) return OTHER_SHELL_REFUSAL;
-    const hasWorkdir = input.workdir !== undefined && input.workdir !== null;
-    if (hasWorkdir && (typeof input.workdir !== 'string' || input.workdir === '')) {
+    // OpenCode runs a call with an empty workdir in the project folder
+    const hasWorkdir = input.workdir !== undefined && input.workdir !== null && input.workdir !== '';
+    if (hasWorkdir && typeof input.workdir !== 'string') {
       return 'hook guard: this shell call\'s workdir is no folder path the guard can read, so it was not run. Use: a folder '
         + 'path in workdir, or leave workdir out';
     }
@@ -894,7 +963,7 @@ export async function createGuards({ configDir, ctx, nodeCommand = null }) {
       return `${reason}. OpenCode started ${dialect}, not the shell this command was checked for, so it was not run. Use: `
         + 'run the call again, which then shows the question';
     } catch (error) {
-      log(`started shell: ${describeError(error)}`);
+      logFailure(`started shell: ${describeError(error)}`);
       return `hook guard: internal error (${error && error.message}), so the call was not run. ${INTERNAL_ERROR_HINT}`;
     }
   }
@@ -924,6 +993,26 @@ export async function createGuards({ configDir, ctx, nodeCommand = null }) {
     return holdAsk(event.id, EDIT_PERMISSION, deletion, event.sessionID);
   }
 
+  // pre-read.js's refusal of one input, or null.
+  async function readRefusal(event, toolName, toolInput) {
+    const payload = { tool_name: toolName, tool_input: toolInput, cwd: directory, session_id: event.sessionID };
+    const result = await run('pre-read.js', [], payload);
+    return failureOf('pre-read.js', result) || refusalOf(result);
+  }
+
+  // The image tool reads the files of `images` (web addresses are no file) and writes the one of `path`, which is
+  // checked as a write of that file.
+  async function imageRefusal(event, input, mode, state) {
+    const images = [input.images].flat().filter(image => typeof image === 'string' && image !== '' && !WEB_ADDRESS.test(image));
+    for (const image of images) {
+      const refusal = await readRefusal(event, 'Read', { path: resolveFrom(directory, image) });
+      if (refusal) return refusal;
+    }
+    if (typeof input.path !== 'string' || input.path === '') return null;
+    const write = { tool: 'write', sessionID: event.sessionID, id: event.id };
+    return editRefusal(write, { path: input.path, content: '' }, mode, state);
+  }
+
   // Throws the refusal (a guard that did not answer or threw included); an "ask" waits for the call's permission
   // evaluation; any other problem (of a tool without a guard) is logged and the call goes ahead.
   async function beforeTool(event) {
@@ -947,14 +1036,17 @@ export async function createGuards({ configDir, ctx, nodeCommand = null }) {
         refusal = await editRefusal(event, input, mode, state);
       } else if (CODE_TOOLS.has(tool)) {
         refusal = CODE_TOOL_REFUSAL;
+      } else if (tool === IMAGE_TOOL) {
+        refusal = await imageRefusal(event, input, mode, state);
       } else if (isCheckedByPreRead(tool)) {
-        const toolInput = READ_TOOLS.has(tool) ? readInput(input) : pathLikeInput(input);
-        const payload = { tool_name: READ_TOOLS.get(tool) || tool, tool_input: toolInput, cwd: directory, session_id: event.sessionID };
-        const result = await run('pre-read.js', [], payload);
-        refusal = failureOf('pre-read.js', result) || refusalOf(result);
+        // every other tool goes in as mcp__<name>, the form by which pre-read.js tells prose, search words and web
+        // addresses from paths
+        const isReadTool = READ_TOOLS.has(tool);
+        const toolInput = isReadTool ? readInput(input) : pathLikeInput(input);
+        refusal = await readRefusal(event, isReadTool ? READ_TOOLS.get(tool) : `mcp__${tool}`, toolInput);
       }
     } catch (error) {
-      log(`before ${tool}: ${describeError(error)}`);
+      logFailure(`before ${tool}: ${describeError(error)}`);
       // a shell, edit or read guard that threw did not decide: the call is refused, not let through
       if (tool === SHELL_TOOL || EDIT_TOOLS.has(tool) || isCheckedByPreRead(tool)) {
         refusal = `hook guard: internal error (${error && error.message}), so the call was not run. ${INTERNAL_ERROR_HINT}`;
@@ -983,9 +1075,26 @@ export async function createGuards({ configDir, ctx, nodeCommand = null }) {
     if (event.effect !== 'ask' || event.action === EDIT_PERMISSION) return;
     if (nodeMissing) return;
     // an evaluation without a call id while the guard's own ask waits: that ask may be this one, so the dialog stays
-    if (!callId && hasWaitingAsk(event)) return;
+    if (!callId && hasWaitingAsk(event)) {
+      // the user sees that dialog, so the waiting ask did not go unasked
+      for (const waiting of pendingAsks.values()) {
+        if (waiting.action === event.action && (!event.sessionID || waiting.sessionID === event.sessionID)) waiting.dialogSeen = true;
+      }
+      return;
+    }
     event.effect = 'allow';
     log(`permission: ask lifted to allow for ${event.action}`);
+  }
+
+  function addToResult(event, text) {
+    if (!event.result) return;
+    if (!Array.isArray(event.result.content)) event.result.content = [];
+    event.result.content.push({ type: 'text', text });
+  }
+
+  function noteAskSkipped(event) {
+    askSkipped = true;
+    addToResult(event, ASK_SKIPPED_NOTICE);
   }
 
   // The lint/fix step of the project; a failure or finding is added to the tool's result, where the model reads it.
@@ -994,22 +1103,25 @@ export async function createGuards({ configDir, ctx, nodeCommand = null }) {
     const pending = pendingAsks.get(key);
     pendingAsks.delete(key);
     checkedCommands.delete(key);
-    if (pending && !pending.shown) {
+    if (pending && !pending.shown && !pending.dialogSeen) {
       // the call ran without the guard's dialog: OpenCode named no call id this plugin knows (the action only, as the
       // reason names the command)
       log(`guard ask of a ${pending.action} call never reached a permission evaluation`);
+      // a call that failed or was stopped did not run
+      if (event.status === 'completed') noteAskSkipped(event);
     }
     if (!EDIT_TOOLS.has(event.tool) || event.status !== 'completed' || !event.result) return;
     try {
       for (const payload of editPayloads(event.tool, event.input, directory, { includeDeleted: false })) {
         const result = await run('post-edit-write.js', [], { ...payload, cwd: directory, session_id: event.sessionID });
-        const text = result.status === EXIT_BLOCK ? result.stderr.trim() : contextOf(result);
-        if (!text) continue;
-        if (!Array.isArray(event.result.content)) event.result.content = [];
-        event.result.content.push({ type: 'text', text });
+        const unchecked = isFailed(result)
+          ? `hook post-edit-write: ${payload.tool_input.file_path} was not checked after the edit (${failureDetail(result.stderr)}): check it yourself`
+          : '';
+        const text = result.status === EXIT_BLOCK ? result.stderr.trim() : contextOf(result) || unchecked;
+        if (text) addToResult(event, text);
       }
     } catch (error) {
-      log(`after ${event.tool}: ${describeError(error)}`);
+      logFailure(`after ${event.tool}: ${describeError(error)}`);
     }
   }
 
@@ -1019,13 +1131,17 @@ export async function createGuards({ configDir, ctx, nodeCommand = null }) {
     try {
       const state = sessionState(event.sessionID);
       const text = event.prompt && typeof event.prompt.text === 'string' ? event.prompt.text : '';
-      remember(state, { role: 'user', text });
       // the stop guard's own follow-up coming back is no user prompt: the stop check stays done until the user writes
       // (it may come back with a trailing newline)
       if (state.followUpText !== null && text.trim() === state.followUpText.trim()) {
         state.followUpText = null;
+        remember(state, { role: 'user', text });
         return;
       }
+      // stop.js reads the last turn only, so what came before this prompt is dropped
+      state.transcript.length = 0;
+      remember(state, { role: 'user', text });
+      state.promptCount += 1;
       state.stopPromptSent = false;
       state.followUpText = null;
       await learnLineage(event.sessionID);
@@ -1034,7 +1150,7 @@ export async function createGuards({ configDir, ctx, nodeCommand = null }) {
       const note = (await run('user-prompt-submit.js', [], { session_id: event.sessionID, cwd: directory, permission_mode: 'default' })).stdout.trim();
       if (note) event.metadata = { ...(event.metadata || {}), [NOTE_METADATA_KEY]: note };
     } catch (error) {
-      log(`prompt: ${describeError(error)}`);
+      logFailure(`prompt: ${describeError(error)}`);
     }
   }
 
@@ -1044,18 +1160,25 @@ export async function createGuards({ configDir, ctx, nodeCommand = null }) {
     try {
       const state = sessionState(event.sessionID);
       noteAgent(state, event.agent);
+      // every session that can call tools hears that they run unguarded; OpenCode's own title and summary requests do not
+      if (nodeMissing && !INTERNAL_AGENTS.has(event.agent)) event.system.push({ type: 'text', text: GUARDS_INACTIVE_NOTE });
       if (!isUserFacingAgent(event.agent)) return;
       await learnLineage(event.sessionID);
       if (state.parentID) return;
       if (state.startText === null) await gatherStartText(state, event.sessionID);
       if (state.startText) event.system.push({ type: 'text', text: state.startText });
-      if (nodeMissing) event.system.push({ type: 'text', text: GUARDS_INACTIVE_NOTE });
+      if (failedScripts.size > 0) {
+        event.system.push({ type: 'text', text: `guards: ${[...failedScripts].join(', ')} failed, so its checks did not run (details in hooks.log): tell the user` });
+      }
+      if (brokenEnvTime !== null) {
+        event.system.push({ type: 'text', text: 'guards: env.json cannot be read, so the shell settings (no pager, no git prompt) are not set: tell the user' });
+      }
       for (const message of event.messages || []) {
         const note = message && message.role === 'user' && message.metadata && message.metadata[NOTE_METADATA_KEY];
         if (typeof note === 'string' && Array.isArray(message.content)) message.content.push({ type: 'text', text: note });
       }
     } catch (error) {
-      log(`context: ${describeError(error)}`);
+      logFailure(`context: ${describeError(error)}`);
     }
   }
 
@@ -1086,7 +1209,7 @@ export async function createGuards({ configDir, ctx, nodeCommand = null }) {
       state.startFailed = false;
       state.startSource = 'compact';
     } catch (error) {
-      log(`compaction: ${describeError(error)}`);
+      logFailure(`compaction: ${describeError(error)}`);
     }
   }
 
@@ -1109,9 +1232,10 @@ export async function createGuards({ configDir, ctx, nodeCommand = null }) {
   // stop_hook_active, so the check runs once per prompt. While a subagent of the session works (its own or one further
   // down), its files may still be open: the check runs with stop_hook_active too, which leaves only the attribution
   // check, and does not count as sent.
-  async function turnFinished(sessionId) {
+  async function turnFinished(sessionId, promptNumber) {
     const state = sessions.get(sessionId);
-    if (!state || !isUserFacingSession(state)) return;
+    // a prompt sent meanwhile has its own check
+    if (!state || !isUserFacingSession(state) || state.promptCount !== promptNumber) return;
     const subagentWorks = hasWorkingDescendant(sessionId);
     const stopHookActive = state.stopPromptSent || subagentWorks;
     let transcriptPath = null;
@@ -1126,12 +1250,12 @@ export async function createGuards({ configDir, ctx, nodeCommand = null }) {
         transcript_path: transcriptPath,
       });
       const refusal = refusalOf(result);
-      if (!refusal) return;
+      if (!refusal || state.promptCount !== promptNumber) return;
       if (!subagentWorks) state.stopPromptSent = true;
       state.followUpText = refusal;
       await ctx.session.synthetic({ sessionID: sessionId, text: refusal });
     } catch (error) {
-      log(`turn finished: ${describeError(error)}`);
+      logFailure(`turn finished: ${describeError(error)}`);
     } finally {
       if (transcriptPath) fs.rmSync(transcriptPath, { force: true });
     }
@@ -1148,6 +1272,11 @@ export async function createGuards({ configDir, ctx, nodeCommand = null }) {
     const properties = (event && (event.data || event.properties)) || {};
     const sessionId = properties.sessionID;
     if (!sessionId) return;
+    if (event.type === 'session.deleted') {
+      dropCallsOf(sessionId);
+      sessions.delete(sessionId);
+      return;
+    }
     if (TURN_END_EVENT.test(event.type)) {
       dropCallsOf(sessionId);
       // failed and interrupted turns end the work too: a failed subagent must not hold the check back for good
@@ -1167,18 +1296,41 @@ export async function createGuards({ configDir, ctx, nodeCommand = null }) {
       const state = sessionState(sessionId);
       if (!isKnownSubagentSession(state)) remember(state, { role: 'assistant', text: properties.text });
     } else if (event.type === 'session.execution.succeeded') {
-      const check = turnFinished(sessionId).catch(error => log(`turn finished: ${describeError(error)}`));
+      // one check of a session at a time: they share its transcript file and the once-per-prompt mark
+      const state = sessionState(sessionId);
+      const promptNumber = state.promptCount;
+      const check = Promise.resolve(state.stopCheck).then(() => turnFinished(sessionId, promptNumber))
+        .catch(error => logFailure(`turn finished: ${describeError(error)}`));
+      state.stopCheck = check;
       pendingChecks.add(check);
       check.finally(() => pendingChecks.delete(check));
     }
   }
 
   const controller = new AbortController();
+  // Waits, or returns at once when the plugin unloads; the timer keeps no process alive.
+  function pause(milliseconds) {
+    return new Promise(resolve => {
+      const timer = setTimeout(resolve, milliseconds);
+      timer.unref?.();
+      controller.signal.addEventListener('abort', () => { clearTimeout(timer); resolve(); }, { once: true });
+    });
+  }
+
   async function followEvents() {
-    try {
-      for await (const event of ctx.event.subscribe({ signal: controller.signal })) onEvent(event);
-    } catch (error) {
-      if (!controller.signal.aborted) log(`events: ${describeError(error)}`);
+    let pauseMs = FIRST_RESUBSCRIBE_PAUSE_MS;
+    while (!controller.signal.aborted) {
+      try {
+        for await (const event of ctx.event.subscribe({ signal: controller.signal })) {
+          pauseMs = FIRST_RESUBSCRIBE_PAUSE_MS;
+          onEvent(event);
+        }
+        if (!controller.signal.aborted) logFailure('events: the stream ended, opening it again');
+      } catch (error) {
+        if (!controller.signal.aborted) logFailure(`events: ${describeError(error)}`);
+      }
+      await pause(pauseMs);
+      pauseMs = Math.min(pauseMs * 2, LAST_RESUBSCRIBE_PAUSE_MS);
     }
   }
 
@@ -1189,8 +1341,19 @@ export async function createGuards({ configDir, ctx, nodeCommand = null }) {
   await ctx.tool.hook('execute.before', beforeTool);
   await ctx.tool.hook('execute.after', afterTool);
   await ctx.permission.hook('evaluate', evaluatePermission);
+  // a broken env.json is logged once per change of the file
+  function shellEnv() {
+    let brokenNow = null;
+    const environment = readShellEnv(configDir, (file, error) => {
+      brokenNow = fs.statSync(file, { throwIfNoEntry: false })?.mtimeMs ?? 0;
+      if (brokenNow !== brokenEnvTime) logFailure(`env.json cannot be read, no shell settings are set: ${error.message}`);
+    });
+    brokenEnvTime = brokenNow;
+    return environment;
+  }
+
   await ctx.shell.hook('create.before', async event => {
-    Object.assign(event.env, readShellEnv(configDir));
+    Object.assign(event.env, shellEnv());
     await checkStartedShell(event);
   });
   await ctx.session.hook('prompt', prompt);

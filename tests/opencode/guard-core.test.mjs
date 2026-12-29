@@ -1182,6 +1182,11 @@ test('MCP tools: only path-like fields and texts that are wholly a path go to th
   await assert.rejects(beforeCall(guards, 'fs_copy', { source: '.env', target: 'out.txt' }), /secret file/);
   await assert.rejects(beforeCall(guards, 'fs_copy', { src: 'a.txt', dest: '.env' }), /secret file/);
   await assert.rejects(beforeCall(guards, 'fs_list', { folder: '~/.claude' }), /belongs to another agent client/);
+  // R4-ADOPENCODE-05: a remote path, a web address and a file's content are no local file
+  await beforeCall(guards, 'github_get_file_contents', { owner: 'o', repo: 'r', path: '/' });
+  await beforeCall(guards, 'playwright_browser_navigate', { url: 'https://example.com/docs/server.key' });
+  await beforeCall(guards, 'github_push_files', { owner: 'o', repo: 'r', files: [{ path: '.gitignore', content: '.env' }] });
+  await assert.rejects(beforeCall(guards, 'my-server_open', { path: 'config/my notes/.env' }), /secret file/);
   assert.deepEqual(core.pathLikeInput({ body: 'see ~/.claude', cwd: 'sub', uri: 'x', nested: { dir: ['a', 'b'], note: 'C:\\x\\y', text: 'not /a path' } }),
     { cwd: 'sub', uri: 'x', nested: ['a', 'b', 'C:\\x\\y'] });
 });
@@ -1563,10 +1568,12 @@ test('a guard ask that never reached a permission evaluation is logged when its 
   const appended = fs.readFileSync(HOOK_LOG_FILE).subarray(sizeBefore).toString('utf8');
   assert.match(appended, /opencode-guards: guard ask of a shell call never reached a permission evaluation/);
   assert.doesNotMatch(appended, /git push/, 'the log names no command');
-  const used = await beforeCall(guards, 'shell', { command: 'git push origin main' });
-  guards.hooks['permission.evaluate'](evaluation(used.id));
+  // the first guards refuse every further ask now (R4-SWFAIL-07), so a fresh start shows the normal course
+  const fresh = await newGuards();
+  const used = await beforeCall(fresh, 'shell', { command: 'git push origin main' });
+  fresh.hooks['permission.evaluate'](evaluation(used.id));
   const sizeAfterUse = hookLogSize();
-  await guards.hooks['tool.execute.after']({ tool: 'shell', sessionID: 's1', id: used.id, input: used.input, status: 'completed', result: { content: [] } });
+  await fresh.hooks['tool.execute.after']({ tool: 'shell', sessionID: 's1', id: used.id, input: used.input, status: 'completed', result: { content: [] } });
   assert.doesNotMatch(fs.readFileSync(HOOK_LOG_FILE).subarray(sizeAfterUse).toString('utf8'), /never reached/);
 });
 
@@ -1776,4 +1783,160 @@ test('a patch over 20 files starts one edit guard and gives it every file', asyn
   const runs = fs.readFileSync(path.join(guardsFolder, 'runs.txt'), 'utf8').trim().split('\n');
   assert.equal(runs.length, 1);
   assert.equal(JSON.parse(runs[0]).batch.length, 20);
+});
+
+// --- audit 4 ---
+const soon = () => new Promise(resolve => setTimeout(resolve, 900));
+
+test('the event stream is opened again after it fails (R4-ADOPENCODE-06)', async () => {
+  const ctx = fakeContext();
+  const events = ctx.events;
+  let subscriptions = 0;
+  ctx.event.subscribe = options => {
+    subscriptions += 1;
+    if (subscriptions === 1) throw new Error('stream lost');
+    return events.subscribe(options);
+  };
+  const cleanup = await core.createGuards({ configDir, ctx });
+  openGuards.push({ cleanup });
+  await soon();
+  assert.equal(subscriptions, 2);
+});
+
+test('the node-missing note goes once a script starts again, and reaches child sessions (R4-ADOPENCODE-07, R4-G2ADOPENCODE-04)', async () => {
+  const nodeFile = path.join(testDir, process.platform === 'win32' ? 'later-node.exe' : 'later-node');
+  const guards = await newGuards({ nodeCommand: nodeFile });
+  await beforeCall(guards, 'shell', { command: 'git status' });
+  await createChildSession(guards, 'child', 's1');
+  const requestOf = async sessionID => {
+    const event = { sessionID, agent: 'general', system: [], messages: [], tools: {}, options: {} };
+    await guards.hooks['session.context'](event);
+    return event.system.map(part => part.text).join('\n');
+  };
+  assert.match(await requestOf('child'), /guards inactive/);
+  fs.copyFileSync(process.execPath, nodeFile);
+  await beforeCall(guards, 'shell', { command: 'git status' });
+  assert.doesNotMatch(await requestOf('child'), /guards inactive/);
+});
+
+test('a missing module is named in the one-line inactive note (R4-ADOPENCODE-10)', async () => {
+  const folder = path.join(testDir, 'no-patch');
+  fs.cpSync(configDir, folder, { recursive: true });
+  fs.rmSync(path.join(folder, 'hooks', 'cc', 'patch.js'));
+  const broken = await import(pathToFileURL(path.join(folder, 'hooks', 'guard-core.mjs')).href);
+  const ctx = fakeContext();
+  await broken.createGuards({ configDir: folder, ctx });
+  await assert.rejects(ctx.hooks['tool.execute.before']({ tool: 'shell', input: {} }), error => {
+    assert.match(error.message, /hooks\/cc\/patch\.js missing or invalid/);
+    assert.doesNotMatch(error.message, /client\.json|\n/);
+    return true;
+  });
+});
+
+test('an empty workdir runs in the project folder (R4-ADOPENCODE-11)', async () => {
+  const guards = await newGuards();
+  await beforeCall(guards, 'shell', { command: 'git status', workdir: '' });
+  await assert.rejects(beforeCall(guards, 'shell', { command: 'git status', workdir: 7 }), /no folder path/);
+});
+
+test('the image tool is checked for what it reads and writes (R4-ADOPENCODE-09)', async () => {
+  const guards = await newGuards();
+  const foreign = path.join(os.homedir(), '.codex', 'a.png');
+  await assert.rejects(beforeCall(guards, 'experimental_image_generate', { path: foreign }), /belongs to another agent client/);
+  await assert.rejects(beforeCall(guards, 'experimental_image_generate', { path: 'a.png', images: [foreign] }), /belongs to another agent client/);
+  await beforeCall(guards, 'experimental_image_generate', { path: 'a.png', images: ['https://example.com/a.png', 'b.png'] });
+});
+
+test('an edit with replaceAll is judged with every place changed (R4-G2ADOPENCODE-03)', () => {
+  const [all] = core.editPayloads('edit', { path: 'a.js', oldString: 'a', newString: 'b', replaceAll: true }, projectDir);
+  const [first] = core.editPayloads('edit', { path: 'a.js', oldString: 'a', newString: 'b' }, projectDir);
+  assert.deepEqual([all.tool_input.replace_all, 'replace_all' in first.tool_input], [true, false]);
+});
+
+test('a prompt sent while the stop check runs drops the old follow-up; two quick turn ends give one (R4-ADOPENCODE-08, R4-SWRACE-12)', async () => {
+  // refuses as stop.js does: not again while stop_hook_active
+  const stop = stubScript({ delayMs: 300 }).replace('process.exitCode = 0;', 'process.exitCode = payload.stop_hook_active ? 0 : 2;');
+  const scripts = { 'stop.js': stop, 'sweep.js': '', 'user-prompt-submit.js': '', 'session-start.js': '' };
+  const folder = stubConfig('slow-stop', scripts);
+  const guards = await newGuards({ configDir: folder });
+  await startTurn(guards, 's1', 'build');
+  guards.ctx.events.push({ type: 'session.execution.succeeded', data: { sessionID: 's1' } });
+  await new Promise(resolve => setImmediate(resolve));
+  await guards.hooks['session.prompt']({ sessionID: 's1', prompt: { text: 'next' } });
+  await eventsDelivered(guards);
+  assert.equal(guards.ctx.synthetic.length, 0);
+  for (const turn of [1, 2]) guards.ctx.events.push({ type: 'session.execution.succeeded', data: { sessionID: 's1', turn } });
+  await eventsDelivered(guards);
+  assert.equal(guards.ctx.synthetic.length, 1);
+  const runs = stubRuns(folder, 'stop.js');
+  assert.ok(runs.at(-1).start >= runs.at(-2).end, 'the second check waits for the first');
+});
+
+test('the transcript starts at the last prompt and a deleted session is forgotten (R4-ADOPENCODE-13)', async () => {
+  const scripts = { 'stop.js': stubScript({ copyTranscript: true }), 'sweep.js': '', 'user-prompt-submit.js': '', 'session-start.js': '' };
+  const folder = stubConfig('keep-turn', scripts);
+  const guards = await newGuards({ configDir: folder });
+  await startTurn(guards, 's1', 'build', 'first prompt');
+  await finishTurn(guards, 's1', 'done');
+  await startTurn(guards, 's1', 'build', 'second prompt');
+  await finishTurn(guards, 's1', 'done again');
+  const transcript = fs.readFileSync(path.join(folder, 'hooks', 'cc', 'transcript.jsonl'), 'utf8');
+  assert.ok(transcript.includes('second prompt') && !transcript.includes('first prompt'), transcript);
+  guards.ctx.events.push({ type: 'session.deleted', data: { sessionID: 's1' } });
+  await finishTurn(guards, 's1');
+  assert.equal(stubRuns(folder, 'stop.js').length, 2);
+});
+
+test('a guard that prints no JSON refuses the call (R4-SWFAIL-05)', async () => {
+  const ask = JSON.stringify({ hookSpecificOutput: { permissionDecision: 'ask', permissionDecisionReason: 'x' } });
+  const guards = await newGuards({ configDir: stubConfig('noisy', { 'pre-bash.js': stubScript({ stdout: 'x' + ask }), 'sweep.js': '' }) });
+  await assert.rejects(guards.hooks['tool.execute.before']({ tool: 'shell', sessionID: 's1', id: 'c', input: { command: 'git status' } }), /did not answer/);
+});
+
+test('a crashed post-edit or session-start script is said and logged (R4-SWFAIL-06)', async () => {
+  const crash = stubScript({ exitCode: 1 });
+  const guards = await newGuards({ configDir: stubConfig('crashing', { 'post-edit-write.js': crash, 'session-start.js': crash, 'sweep.js': '' }) });
+  const logged = hookLogSize();
+  const event = { tool: 'edit', sessionID: 's1', id: 'c', status: 'completed', input: { path: 'a.txt', oldString: 'a', newString: 'b' }, result: { content: [] } };
+  await guards.hooks['tool.execute.after'](event);
+  assert.match(event.result.content[0].text, /was not checked after the edit/);
+  const request = { sessionID: 's1', agent: 'build', system: [], messages: [], tools: {}, options: {} };
+  await guards.hooks['session.context'](request);
+  assert.match(request.system.map(part => part.text).join(), /session-start\.js failed|session-start\.js, |, session-start\.js/);
+  assert.match(fs.readFileSync(HOOK_LOG_FILE, 'utf8').slice(logged), /error: post-edit-write\.js: exit 1/);
+});
+
+test('an ask-first command that ran without its question is said, and the next one refused (R4-SWFAIL-07)', async () => {
+  const guards = await newGuards();
+  const call = await beforeCall(guards, 'shell', { command: 'git push' });
+  const event = { tool: 'shell', sessionID: 's1', id: call.id, status: 'completed', input: call.input, result: { content: [] } };
+  await guards.hooks['tool.execute.after'](event);
+  assert.match(event.result.content[0].text, /ran unasked/);
+  await assert.rejects(beforeCall(guards, 'shell', { command: 'git push' }), /showed no question/);
+});
+
+test('a failed call, and one whose dialog OpenCode showed without a call id, leave later asks alone (R4-SWFAIL-07)', async () => {
+  const guards = await newGuards();
+  const failed = await beforeCall(guards, 'shell', { command: 'git push' });
+  await guards.hooks['tool.execute.after']({ tool: 'shell', sessionID: 's1', id: failed.id, status: 'error', input: failed.input });
+  const shown = await beforeCall(guards, 'shell', { command: 'git push' });
+  guards.hooks['permission.evaluate']({ sessionID: 's1', action: 'shell', effect: 'ask' });
+  await guards.hooks['tool.execute.after']({ tool: 'shell', sessionID: 's1', id: shown.id, status: 'completed', input: shown.input, result: { content: [] } });
+  await beforeCall(guards, 'shell', { command: 'git push' });
+});
+
+test('env.json reads comments and trailing commas; a broken one is logged and said (R4-SWFAIL-08)', async () => {
+  const folder = path.join(testDir, 'env-config');
+  fs.cpSync(configDir, folder, { recursive: true });
+  fs.writeFileSync(path.join(folder, 'env.json'), '{ // pager\n "PAGER": "cat", }\n');
+  assert.deepEqual(core.readShellEnv(folder), { PAGER: 'cat' });
+  fs.writeFileSync(path.join(folder, 'env.json'), '{ "PAGER": \n');
+  const guards = await newGuards({ configDir: folder });
+  const logged = hookLogSize();
+  await guards.hooks['shell.create.before']({ env: {}, command: 'x' });
+  await guards.hooks['shell.create.before']({ env: {}, command: 'x' });
+  assert.equal(fs.readFileSync(HOOK_LOG_FILE, 'utf8').slice(logged).split('env.json cannot be read').length, 2);
+  const request = { sessionID: 's1', agent: 'build', system: [], messages: [], tools: {}, options: {} };
+  await guards.hooks['session.context'](request);
+  assert.match(request.system.map(part => part.text).join(), /env\.json cannot be read/);
 });
