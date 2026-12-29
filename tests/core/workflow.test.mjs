@@ -436,7 +436,7 @@ test('precedence: default, then user, then project', withSandbox(({ run, project
   run('set', 'tests=first', 'review=self');
   run('set', 'tests=after', '--project');
   const parsed = JSON.parse(run('show', '--json').stdout);
-  assert.deepEqual(parsed.tests, { value: 'after', source: 'project' });
+  assert.deepEqual(parsed.tests, { value: 'after', source: 'project', userValue: 'first' });
   assert.deepEqual(parsed.review, { value: 'self', source: 'user' });
   assert.deepEqual(parsed.push, { value: 'ask', source: 'default' });
   assert.deepEqual(readJson(projectFile), { tests: 'after' });
