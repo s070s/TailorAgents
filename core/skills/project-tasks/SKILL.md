@@ -7,10 +7,10 @@ description: "Turn requirements into task files. Use to plan, start, finish, res
 
 One self-contained JSON file per task in `.agents/project/tasks/` (schema 2.3); `TASKS.md` and the resume point are generated. The script owns the files and the tracking; you own the cut and the wording.
 
-`T` below = `node "{{agents:config-dir-home}}/scripts/tasks.mjs"`. Run it anywhere inside the repo.
+`T` below = `node "{{agents:config-dir-home}}/scripts/tasks.mjs"`. Run it anywhere inside the repo. Git modes, what the requirements check reads, the lock and the migration of old files: `{{agents:config-dir}}/project/README.md`.
 
 ## Plan tasks
-1. Read `REQUIREMENTS.md`, `CONVENTIONS.md`, `ARCHITECTURE.md`, `STACK.md` and `config.json` in `.agents/project/`. No folder yet → skill project-init first.
+1. Read `REQUIREMENTS.md`, `CONVENTIONS.md`, `ARCHITECTURE.md`, `STACK.md` and `config.json` in `.agents/project/`. No `config.json` there yet → skill project-init first.
 2. Cut the work by the task rules below. A requirement that is missing or ambiguous is asked of the owner before the rows are written (as the workflow `clarify` level allows), never guessed.
 3. Write the rows as one JSON array in a scratch file outside the repo: `id` (`<prefix>-001`, prefix from `config.json`), `title` (imperative), `objective`, `order`, `depends_on`, requirements with the IDs from `REQUIREMENTS.md`, `ac` (every row: expected behaviour, each with its `verification_method`), `files`, `commands`, `guidance`, `out_of_scope` where the line is not obvious, `source_ref` (for example `REQUIREMENTS.md FR-003`). All row fields: Row fields below.
 4. Validation commands must exist in the repo (a package script, task or file that is there); `config.json` `validation_commands` are added to every task.

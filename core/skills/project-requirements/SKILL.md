@@ -8,6 +8,7 @@ description: "Record numbered requirements (FR, NFR, BR, edge cases). Use when s
 Turns a request into testable requirements in `.agents/project/REQUIREMENTS.md`, so tasks and reviews can point at IDs. With `requirements=full` on the `workflow:` line it runs for every task before the plan step, and records every functional and non-functional requirement, business rule and edge case.
 
 ## Gather
+- No `.agents/project/config.json` yet → skill project-init first (it asks whether that folder is committed).
 - Read the request, the existing docs (README, specs, issues) and the code paths it touches (current behaviour).
 - Clarifying questions follow the `clarify` key of the workflow line: `off` asks nothing, `blockers` only when blocked; otherwise one batch, only where the answer changes a requirement. Everything else becomes a stated assumption.
 
