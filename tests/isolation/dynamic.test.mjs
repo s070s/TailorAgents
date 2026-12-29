@@ -11,7 +11,8 @@
 // fixed empty process list, so no hook lists or stops this PC's processes; stale browser profiles seeded in the scratch
 // %TEMP% root and in every client's own temp folder check that each client deletes only its own.
 // tests/isolation/allowed.json entries with a "dynamicPath" are the only exceptions, each with its reason: the folder
-// ("~/x", "<temp>/x", "$NAME/x", or "<foreignRoots>" for every other client's folders), "exact" for the folder itself
+// ("~/x", "<temp>/x", "$NAME/x", "<foreignRoots>" for every other client's folders, or "<projectParents>/x" for x in every
+// folder above the test project up to the drive root), "exact" for the folder itself
 // only, "kinds" (read, write, mkdir, remove, probe, spawn) and "path", the installed file that needs it.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -32,6 +33,7 @@ const READ_ONLY_KINDS = new Set(['read', 'probe', 'spawn']);
 const PROBE_ONLY = new Set(['probe']);
 // the dynamicPath of an allowed.json entry that stands for every other client's folders
 const FOREIGN_ROOTS = '<foreignRoots>';
+const PROJECT_PARENTS = '<projectParents>/';
 // the variables install.ps1's tests point into the scratch home (helpers.mjs scratchEnv); every other variable a
 // client names is removed, so no inherited value leads a hook to the real folders
 const SCRATCH_VARIABLES = new Set(['HOME', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA', 'XDG_CONFIG_HOME', 'CLAUDE_CONFIG_DIR',
@@ -123,9 +125,24 @@ const TRACE_TESTS_DONE = new Set();
 // The exceptions of tests/isolation/allowed.json for one client: [{ entry, folder, exact, kinds, caller }]; an exception
 // holds only for a call made from the installed file it names (the tracer's caller).
 // A * in the last segment of an exact entry stands for any run of characters in that name only.
+// `name` in every folder above the test project, up to the drive root
+function inProjectParents(name) {
+  const found = [];
+  for (let folder = path.dirname(project); ; folder = path.dirname(folder)) {
+    found.push(path.join(folder, name));
+    if (path.dirname(folder) === folder) return found;
+  }
+}
+
+function allowanceFolders(entry, foreign) {
+  if (entry.dynamicPath === FOREIGN_ROOTS) return foreign.map(other => other.folder);
+  if (entry.dynamicPath.startsWith(PROJECT_PARENTS)) return inProjectParents(entry.dynamicPath.slice(PROJECT_PARENTS.length));
+  return resolveEntry(entry.dynamicPath, baseEnv);
+}
+
 function allowancesFor(client, foreign) {
   return ALLOWED.filter(entry => entry.client === '*' || entry.client === client).flatMap(entry => {
-    const folders = entry.dynamicPath === FOREIGN_ROOTS ? foreign.map(other => other.folder) : resolveEntry(entry.dynamicPath, baseEnv);
+    const folders = allowanceFolders(entry, foreign);
     const caller = path.basename(entry.path).toLowerCase();
     return folders.map(folder => ({ entry, folder, exact: entry.exact === true, kinds: new Set(entry.kinds), caller,
       namePattern: path.basename(folder).includes('*') ? namePattern(path.basename(folder)) : null }));
@@ -771,7 +788,7 @@ test('isolation (dynamic): every opencode plugin hook touches only opencode\'s o
 test('allowed.json: every dynamic exception names its folder form and the kinds it allows', () => {
   const KINDS = new Set(['read', 'write', 'mkdir', 'remove', 'probe', 'spawn']);
   for (const entry of ALLOWED) {
-    assert.match(entry.dynamicPath, /^(~|<temp>|<foreignRoots>|\$[A-Za-z_]\w*)(\/.+)?$/, JSON.stringify(entry));
+    assert.match(entry.dynamicPath, /^(~|<temp>|<foreignRoots>|<projectParents>(?=\/)|\$[A-Za-z_]\w*)(\/.+)?$/, JSON.stringify(entry));
     assert.ok(Array.isArray(entry.kinds) && entry.kinds.length > 0 && entry.kinds.every(kind => KINDS.has(kind)), JSON.stringify(entry));
   }
 });
