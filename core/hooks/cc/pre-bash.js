@@ -6377,6 +6377,8 @@ function guardUse(name, args, namedIndexes, dialect, tokens) {
   // uniq <input> <output> writes its second file, and so does xxd (xxd -r -p hex.txt <file>)
   if (name === 'uniq' && args.filter(arg => !arg.startsWith('-')).length > 1) return 'write';
   if (name === 'xxd' && xxdOutputIndex(args) >= 0 && namedIndexes.includes(xxdOutputIndex(args))) return 'write';
+  // (git status marks its names, which no command takes as they are)
+  if (printsFileNames(name, args) && !(name === 'git' && args[gitSubcommandIndex(args)] === 'status')) return 'names';
   if (GUARD_CONTENT_READERS.has(name)) return 'read';
   if (GUARD_NAME_PRINTERS.has(name)) return 'names';
   if (name === 'git') return GIT_READ_SUBCOMMANDS.has(args[gitSubcommandIndex(args)]) ? 'read' : 'write';
@@ -8809,12 +8811,14 @@ const PIPELINE_ITEM_VARIABLES = ['_', 'psitem'];
 const XARGS_INPUT_VARIABLE = 'XARGS_INPUT';
 
 // True when a command prints file names: a NAME_PRINTERS command, or a search or git command whose flags make it list
-// files (rg --files, rg -l, grep -l, git ls-files, git diff --name-only, git status). rg -c prints counts.
+// files (rg --files, rg -l, rg -0l, grep -l, grep -L, git ls-files, git diff --name-only, git status). rg -c prints counts.
 function printsFileNames(name, args) {
   if (NAME_PRINTERS.has(name)) return true;
   if (name === 'rg' && args.includes('--files')) return true;
   if (SEARCH_COMMANDS.has(name)) {
-    return args.some(arg => FILES_WITH_MATCHES_FLAG.test(arg)) || shortGroupHas(args, 'l', SEARCH_VALUE_LETTERS[name === 'rg' ? 'rg' : 'grep']);
+    const flags = args.map(arg => arg.replace(/^-0(?=[A-Za-z])/, '-'));
+    return args.some(arg => FILES_WITH_MATCHES_FLAG.test(arg)) || shortGroupHas(flags, 'l', SEARCH_VALUE_LETTERS[name === 'rg' ? 'rg' : 'grep'])
+      || (name !== 'rg' && shortGroupHas(flags, 'L', SEARCH_VALUE_LETTERS.grep));
   }
   if (name !== 'git') return false;
   const index = gitSubcommandIndex(args);
