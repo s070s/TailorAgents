@@ -1276,6 +1276,9 @@ describeEachClient(ALL_CLIENTS, target => {
     // a Start-Process list with a computed part, 3,000 items 10 deep and 15,000 flat (final review GPS-6)
     ['PowerShell', `Start-Process git -ArgumentList ${'@('.repeat(10)}${Array(3000).fill("'a'").join(',')},(Get-Date)${')'.repeat(10)}`],
     ['PowerShell', `Get-Content @(${Array(15000).fill("'a'").join(',')},(gd))`],
+    // many line breaks beside a wait word: the statement starts are found in one pass (W2-GUARD-68)
+    ['Bash', `cat <<EOF\n${'a\n'.repeat(12000)}sleep 1\nEOF`],
+    ['Bash', `sleep 1${'\n'.repeat(60000)}`],
   ];
   const HANG_LIMIT_MS = 2000;
   // Milliseconds of one hook run, node start-up included.

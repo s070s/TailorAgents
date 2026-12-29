@@ -952,10 +952,14 @@ const GIT_MESSAGE_VALUE_FLAGS = new Set(['-m', '--message', '-F', '--file', '-C'
 // --no-verify, dotnet watch and the interactive test UI are checked per command (checkCommand), so a search
 // pattern, an echo or a name such as sls-app stays text; a followed log is caught anywhere, since ssh host tail -f
 // and docker exec c tail -f follow one through another command.
+const FOLLOWED_TAIL = /\btail\b[^\n;|&]*\s(?:-(?!fo)[\da-eg-zA-EG-Z]*[fF][a-zA-Z]?\d*(?![\w-])|--follow\b)/;
+const FOLLOWED_FILE = /\b(?:get-content|gc|cat|type)\b[^\n;|&]*\s-wait\b/;
+const FOLLOWED_CONTAINER_LOG = /\b(?:docker|podman|kubectl|docker-compose)\b[^\n;|&]*\slogs\b[^\n;|&]*\s(?:-[a-z]*f|--follow)(?![\w-]|=false)/;
+const FOLLOWED_JOURNAL = /\bjournalctl\b[^\n;|&]*\s(?:-[a-z]*f[a-z]?|--follow)(?![\w-])/;
 const ANYWHERE_RULES = [
   // following a log polls it until the call's timeout: one bounded read, or the run's own completion notice. A Monitor
   // call (monitorAllowed) streams the lines it follows as events and is killed at its own timeout.
-  { pattern: /\btail\b[^\n;|&]*\s(?:-(?!fo)[a-eg-zA-EG-Z]*[fF][a-zA-Z]?(?![\w-])|--follow\b)|\b(?:get-content|gc|cat|type)\b[^\n;|&]*\s-wait\b/i,
+  { pattern: new RegExp([FOLLOWED_TAIL, FOLLOWED_FILE, FOLLOWED_CONTAINER_LOG, FOLLOWED_JOURNAL].map(({ source }) => source).join('|'), 'i'),
     rule: 'following a log never ends and polls until the timeout', use: `tail -n 20 <log> once, or ${lib.client.waitHint}`,
     monitorAllowed: true },
 ];
@@ -972,7 +976,8 @@ const WAIT_WORD = /\b(?:start-)?sleep\b|\bping(?:\.exe)?\s+-n\b|\bwait-event\b|\
 const STATEMENT_START = waitloop.STATEMENT_START;
 const WAIT_STATEMENT = new RegExp(`${STATEMENT_START}(?:${waitloop.WAIT_COMMANDS})`, 'i');
 // do and done as keywords start a statement (a path such as /tmp/x/done is no loop end)
-const POSIX_LOOP_KEYWORD = /(?:^|[;&|\n])\s*(do|done)\b/gi;
+// (here and below, the blanks after a start stop at a line break, a start itself: see waitloop.js)
+const POSIX_LOOP_KEYWORD = /(?:^|[;&|\n])[^\S\n]*(do|done)\b/gi;
 const POWERSHELL_CONDITION_OPENER = /^\s*\(/;
 const POWERSHELL_BODY_OPENER = /^\s*\{/;
 const POWERSHELL_TAIL_CONDITION = /^\s*(?:while|until)\s*\(/i;
@@ -996,7 +1001,7 @@ const FOREACH_NEXT_BLOCK = /^\s+-(?:process|begin|end)(?=\s*\{)/i;
 const CMD_FOR_HEADER = /^\s+(?:\/[a-z]\s+)?%%?\w+\s+in\s*\(/i;
 const CMD_FOR_BODY_END = /[\n"']/;
 // name() { ... } and function name { ... }: group 1 or 2 is the name, the match ends at the {
-const SLEEP_FUNCTION_DEFINITION = /(?:^|[;&|\n({])\s*(?:function\s+([\w-]+)\s*(?:\(\s*\))?|([\w-]+)\s*\(\s*\))\s*\{/gi;
+const SLEEP_FUNCTION_DEFINITION = /(?:^|[;&|\n({])[^\S\n]*(?:function\s+([\w-]+)\s*(?:\(\s*\))?|([\w-]+)\s*\(\s*\))\s*\{/gi;
 const MAX_FUNCTIONS = 16;
 const FOREGROUND_WAIT_RULE = 'a sleep-based wait loop or long sleep polls instead of waiting for the job';
 // this client's way to wait for a job (client.json waitHint, from its phrases.json wait-hint slot)
@@ -1025,15 +1030,19 @@ const DETACH_WORD = /\b(?:nohup|setsid|start-job|start-threadjob|start-process)\
 // sticky: tried at one position of the text, without copying it
 const REDIRECTION = /\d*(?:&>>?|[<>]+&?[\d-]*)/y;
 // What bounds a loop: a timeout command in a statement that encloses it, or in the loop's own text a deadline or a
-// counter compare.
+// counter compare (isBoundedByText).
 const TIMEOUT_PREFIX = /(?:^|[\s(])timeout(?:\.exe)?\s+(?:--?\w[\w-]*(?:=\S+|\s+[A-Z]+\b|\s+\d[\w.]*)?\s+)*\d+(?:\.\d+)?[smhd]?\s/i;
-const LOOP_BOUND = /get-date|stopwatch|\$deadline\b|\[datetime\]|\s-(?:lt|le|gt|ge)\s+["']?[$\w]|\(\((?:[^()]|\([^()]*\))*[<>]=?\s*[$\w]/i;
+const LOOP_DEADLINE = /get-date|stopwatch|\$deadline\b|\[datetime\]/i;
+const COUNTER_COMPARE = /\s-(?:lt|le|gt|ge)\s+["']?[$\w]/gi;
+const ARITHMETIC_COMPARE = /\(\(((?:[^()]|\([^()]*\))*)[<>]=?\s*[$\w]/gi;
+// how far back the left side of a compare is looked for
+const COMPARE_LOOK_BEHIND = 512;
 // A while/until/for keyword starts a statement (git log --grep=while is text); the look-behind, taken before the
 // keyword's leading blanks, is short.
 const STATEMENT_START_BEFORE = /(?:[;&|\n({!'"`]|\b(?:do|then|else|time))\s*$/;
 const STATEMENT_LOOK_BEHIND = 32;
 // Shell block keywords at a statement start: an opener adds a level, fi/done/esac close one.
-const BLOCK_KEYWORD = /(?:^|[;&|\n(]|\b(?:then|do|else|elif|time))\s*(if|for|while|until|case|select|fi|done|esac)\b/gi;
+const BLOCK_KEYWORD = /(?:^|[;&|\n(]|\b(?:then|do|else|elif|time))[^\S\n]*(if|for|while|until|case|select|fi|done|esac)\b/gi;
 // words that may stand before the keyword that opens a block ( do if x; ... )
 const BLOCK_PREFIX_WORDS = new Set(['do', 'then', 'else', 'elif', 'time', '!']);
 // Quotes are levels too: bash -c '…' and pwsh -Command "…" hold a nested script.
@@ -1379,6 +1388,31 @@ function retryLoopExtraSeconds(command) {
 }
 
 // `bounded`: the call ends at a time limit of its own (a Monitor call, killed at its timeout_ms).
+// True when the left side of a compare is what a command printed or how many items it gave ($(rg -c DONE x.log), (Get-Process
+// x).Count, $files.Length): that tells whether the awaited thing happened, not how long the loop has run. The date is a clock.
+function comparesOutput(leftSide) {
+  const side = leftSide.trimEnd().replace(/["']$/, '');
+  if (/\.(?:count|length)$/i.test(side)) return true;
+  if (side.endsWith('`')) return !/`\s*date\b[^`]*`$/.test(side);
+  if (!side.endsWith(')')) return false;
+  let depth = 0;
+  let open = side.length - 1;
+  for (; open >= 0; open--) {
+    if (side[open] === ')') depth++;
+    else if (side[open] === '(' && --depth === 0) break;
+  }
+  const body = side.slice(open + 1, -1).trim();
+  return open >= 0 && !/^date\b/.test(body) && (side[open - 1] === '$' || /^[a-z][\w-]*(?:\s|$)/i.test(body));
+}
+
+// True when a loop's text holds a deadline or compares a counter, so it ends by itself.
+function isBoundedByText(loopText) {
+  if (LOOP_DEADLINE.test(loopText)) return true;
+  const counts = [...loopText.matchAll(COUNTER_COMPARE)]
+    .some(compare => !comparesOutput(loopText.slice(Math.max(0, compare.index - COMPARE_LOOK_BEHIND), compare.index)));
+  return counts || [...loopText.matchAll(ARITHMETIC_COMPARE)].some(compare => !comparesOutput(compare[1]));
+}
+
 function checkWaitLoop(command, runsInBackground, bounded = false) {
   if (!WAIT_WORD.test(command)) return;
   const starts = waitLoopStarts(command);
@@ -1400,7 +1434,7 @@ function checkWaitLoop(command, runsInBackground, bounded = false) {
       if (isShortRetryLoop(command, start, loopText)) continue;
       lib.block(HOOK, FOREGROUND_WAIT_RULE, REQUEST_TOOL.test(loopText) ? LOOP_WAIT_USE + SERVER_WAIT_USE : LOOP_WAIT_USE);
     }
-    if (bounded || start.finite || LOOP_BOUND.test(loopText) || statements.some(statement => TIMEOUT_PREFIX.test(statement))) continue;
+    if (bounded || start.finite || isBoundedByText(loopText) || statements.some(statement => TIMEOUT_PREFIX.test(statement))) continue;
     lib.block(HOOK, 'a background wait loop with no time limit keeps running after this session when the text it waits for never comes',
       'wait for the completion notice, or bound the loop: timeout <seconds> before it, a counter (-lt 30) or a Get-Date deadline');
   }
