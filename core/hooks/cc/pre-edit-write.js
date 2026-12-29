@@ -43,20 +43,25 @@ function isIgnoredButEditable(filePath, name) {
 }
 
 const CODE_EXTENSIONS = new Set(['.js', '.jsx', '.ts', '.tsx', '.mjs', '.cjs', '.vue', '.svelte', '.py', '.cs', '.rs', '.go', '.java', '.kt',
-  '.ipynb']);
+  '.ipynb', '.mts', '.cts']);
+// A marker inside a comment. The marker comes first and the comment start is looked for behind it: a pattern that
+// starts at the comment would scan the rest of a long line again from every comment start in it (one line of URLs).
+const inComment = (marker, starts = String.raw`\/\/|\/\*|#`) => new RegExp(`${marker}(?<=(?:${starts})[^\\n]*?${marker})`);
 // Counted per pattern, so that swapping one silencer for another is still an addition.
 // .skip counts when unconditional: skip(), skip(true, ...), a title string first, or a title then a function
 // (anything but a string). Playwright's conditional skip(condition, 'reason') stays allowed.
 const SILENCING_PATTERNS = [
-  /(\/\/|\/\*|#)[^\n]*?@ts-(ignore)/,
-  /(\/\/|\/\*|#)[^\n]*?@ts-(nocheck)/,
-  /(\/\/|\/\*|#)[^\n]*?eslint-disable/,
+  inComment('@ts-ignore'),
+  inComment('@ts-nocheck'),
+  inComment('eslint-disable'),
   /\b(it|test|describe|suite|context)\.only\(/,
   /\b(it|test|describe|suite|context)\.skip\(\s*(\)|['"`]|true\b|[\w$.]+\s*,\s*[\w$(])/,
   /\bx(it|describe|test)\(/,
+  // a focused test by its short name, with a title: model.fit(x, y) and def fit(self) are none
+  /(?<![\w$.])f(it|describe)\(\s*['"`]/,
   // JS/TS: more silencers and Playwright's fixme
-  /(\/\/|\/\*|#)[^\n]*?@ts-expect-error/,
-  /(\/\/|\/\*)[^\n]*?biome-ignore/,
+  inComment('@ts-expect-error'),
+  inComment('biome-ignore', String.raw`\/\/|\/\*`),
   /\b(it|test)\.fixme\(/,
   // Python: comment pragmas and test-skipping decorators
   /#\s*noqa\b/,
@@ -64,6 +69,8 @@ const SILENCING_PATTERNS = [
   /#\s*pylint:\s*disable\b/,
   /\bpytest\.mark\.skip(if)?\b/,
   /@unittest\.skip(If|Unless)?\b/,
+  // skips a whole module; inside an if it is the usual conditional skip, which stays allowed
+  /\bpytest\.skip\([^)\n]*\ballow_module_level\s*=\s*True\b/,
   // C#: pragma at the line start, skipped xUnit tests, NUnit/MSTest [Ignore]
   /^[ \t]*#pragma\s+warning\s+disable\b/m,
   /\[(Fact|Theory)\s*\([^\])\n]*\bSkip\s*=/,
@@ -73,7 +80,7 @@ const SILENCING_PATTERNS = [
   /#!?\[allow\(/,
   // Go: nolint comments and unconditional t.Skip
   /\/\/\s*nolint\b/,
-  /\bt\.Skip\(/,
+  /\bt\.Skip(Now|f)?\(/,
   // Java/Kotlin: annotations at a word start, so e-mail-like text and plain words do not trip
   /(?:^|\s)@(Disabled|Ignore|SuppressWarnings)\b/m,
 ];
@@ -390,11 +397,20 @@ function clientPath(filePath, cwd) {
   return path.isAbsolute(expanded) || typeof cwd !== 'string' || cwd === '' ? expanded : path.resolve(cwd, expanded);
 }
 
-function isGitIgnored(filePath) {
+// A git that cannot answer (another owner's repo, a damaged index, a time-out) does not stop the edit: a note and a
+// hooks.log line say so. A PC without git has no ignored files.
+function isGitIgnored(filePath, notes) {
   const directory = nearestExistingDir(filePath);
   if (!directory) return false;
   const relative = lib.normalizeSlashes(path.relative(directory, filePath));
-  return lib.run('git', ['-C', directory, 'check-ignore', '-q', '--', relative]).status === 0;
+  const result = lib.run('git', ['-C', directory, 'check-ignore', '-q', '--', relative], { env: { ...process.env, LC_ALL: 'C' } });
+  if (result.status === 0) return true;
+  if (result.status === 1 || result.errorCode === 'ENOENT' || lib.isNoRepository(result)) return false;
+  const why = result.stderr.split(/\r?\n/)[0] || lib.describeRunFailure(result);
+  const note = `git could not tell whether ${path.basename(filePath)} is git-ignored (${why})`;
+  lib.log(HOOK, `error: ${note}`);
+  notes.push(note);
+  return false;
 }
 
 // The first MARKER_LINES lines of the file, read in chunks until they are complete (at most MARKER_READ_MAX_BYTES, so a
@@ -428,11 +444,11 @@ function hasGeneratedMarker(filePath) {
 }
 
 // Why the file counts as not hand-written: 'generated' (folder, name or marker), 'ignored' (git-ignored only), else null.
-function generatedKind(filePath, name) {
+function generatedKind(filePath, name, notes) {
   const segments = lib.normalizeSlashes(filePath).split('/');
   if (segments.some(segment => GENERATED_SEGMENTS.has(segment.toLowerCase()))) return 'generated';
   if (GENERATED_NAME.test(name)) return 'generated';
-  if (!isIgnoredButEditable(filePath, name) && isGitIgnored(filePath)) return 'ignored';
+  if (!isIgnoredButEditable(filePath, name) && isGitIgnored(filePath, notes)) return 'ignored';
   return hasGeneratedMarker(filePath) ? 'generated' : null;
 }
 
@@ -463,7 +479,19 @@ function checkPlacement(reading, givenPath, toolInput, patched) {
   }
 }
 
-lib.main(HOOK, input => {
+// True when the path is one of this client's own credential stores below its config dir (client.json credentialPaths
+// <config>/<path>; a folder ends in /). `target` is canonical(); Windows also opens a name with a trailing dot or ::$DATA.
+function isOwnCredentialStore(target) {
+  const opened = target.replace(/(::\$data|[. ]+)$/, '');
+  return (lib.client.credentialPaths || []).some(({ path: entry }) => {
+    if (!entry.startsWith('<config>/')) return false;
+    const store = canonical(path.join(lib.configDir(), entry.slice('<config>/'.length)));
+    return entry.endsWith('/') ? opened.startsWith(`${store}/`) : opened === store;
+  });
+}
+
+// The checks of one edit call; a refusal ends the process.
+function checkEdit(input, notes) {
   const toolInput = lib.field(input, 'tool_input');
   // NotebookEdit names its file notebook_path
   const givenPath = lib.field(toolInput, 'file_path') || lib.field(toolInput, 'notebook_path');
@@ -485,19 +513,46 @@ lib.main(HOOK, input => {
   if (isReadOnlyMode(mode) && !isInside([...configPrefixes, ...tempPrefixes])) {
     stop(`${mode} mode is read-only: ${givenPath} is changed after the plan is approved`, 'write only the plan file until then');
   }
+  // the config dir is writable, this client's own logins in it are not
+  if (targets.some(isOwnCredentialStore)) stop('secret file', lib.secrets.secretHint(filePath));
   if (isInside([...configPrefixes, ...tempPrefixes.map(prefix => `${prefix}new/`)])) return;
 
   const name = path.basename(lib.normalizeSlashes(filePath));
   if (LOCKFILES.has(name.toLowerCase())) stop('lockfiles are generated', 'regenerate with the package manager');
   // the whole path: an 8.3 short name (ENV~1) is resolved and a trailing \ or \. dropped
   if (lib.secrets.isSecretPath(filePath)) stop('secret file', lib.secrets.secretHint(filePath));
-  const kind = generatedKind(filePath, name);
+  const kind = generatedKind(filePath, name, notes);
   if (kind === 'generated') stop('generated file', 'regenerate instead');
   if (kind === 'ignored') stop('git-ignored file', 'edit the source it is built from; for a hand-written ignored file, ask me');
 
   if (!CODE_EXTENSIONS.has(path.extname(name).toLowerCase())) return;
   if (changedTexts(toolInput, filePath).some(([before, after]) => addsSilencing(before, after))) {
     stop('code silences a check or focuses/skips tests', 'fix the root cause or ask');
+  }
+}
+
+// The Codex, Copilot and OpenCode adapters send all files of one patch to one process: { ...call, batch: [edit, ...] }.
+// A batch that cannot be read is refused, never passed over.
+function editCallsOf(input) {
+  if (!Object.hasOwn(input, 'batch')) return [input];
+  const edits = input.batch;
+  const isEdit = edit => Boolean(edit && typeof edit === 'object' && edit.tool_input);
+  if (!Array.isArray(edits) || edits.length === 0 || !edits.every(isEdit)) stop('the batch of edits cannot be read', 'repeat the edit');
+  return edits.map(edit => ({ ...input, ...edit }));
+}
+
+// what one file of a batch needs at most to be checked, git included
+const FILE_CHECK_MIN_MS = 1000;
+
+lib.main(HOOK, input => {
+  const notes = [];
+  for (const [index, call] of editCallsOf(input).entries()) {
+    // a later file of a batch with no time left would skip its git question and pass
+    if (index > 0 && lib.remainingMs() < FILE_CHECK_MIN_MS) stop('too many files to check in the hook\'s time', 'split the patch');
+    checkEdit(call, notes);
+  }
+  if (notes.length > 0) {
+    lib.writeOut(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: notes.join('\n') } }));
   }
 }, { failClosed: true });
 

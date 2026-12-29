@@ -1762,3 +1762,17 @@ test('Windows: the /c/, /cygdrive/c/ and /mnt/c/ forms of another client\'s fold
     await beforeCall(guards, 'write', { path: `${root}/${fromDrive}/project/a.ts`, content: 'x' });
   }
 });
+
+// HKFILES-08: one guard process for all files of a patch, not one per file
+test('a patch over 20 files starts one edit guard and gives it every file', async () => {
+  const countingDir = path.join(testDir, 'one-guard');
+  fs.cpSync(path.join(configDir, 'hooks'), path.join(countingDir, 'hooks'), { recursive: true });
+  const guardsFolder = path.join(countingDir, 'hooks', 'cc');
+  fs.writeFileSync(path.join(guardsFolder, 'pre-edit-write.js'), 'process.stdin.resume(); let text = ""; process.stdin.on("data", part => { text += part; }); process.stdin.on("end", () => require("fs").appendFileSync(__dirname + "/runs.txt", text + "\\n"));\n');
+  const guards = await newGuards({ configDir: countingDir });
+  const patchText = `*** Begin Patch\n${Array.from({ length: 20 }, (unused, index) => `*** Add File: f${index}.txt\n+x\n`).join('')}*** End Patch\n`;
+  await beforeCall(guards, 'patch', { patchText });
+  const runs = fs.readFileSync(path.join(guardsFolder, 'runs.txt'), 'utf8').trim().split('\n');
+  assert.equal(runs.length, 1);
+  assert.equal(JSON.parse(runs[0]).batch.length, 20);
+});

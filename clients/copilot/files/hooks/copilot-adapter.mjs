@@ -316,10 +316,8 @@ function checkTool(payload, runSweep) {
   if (kind === 'edit') {
     const edits = editPayloads(payload.tool_input, payload.cwd);
     if (edits.length === 0) return deny(UNREADABLE_EDIT);
-    for (const edit of edits) {
-      const refusal = guardVerdict('pre-edit-write.js', { ...base, ...edit }, payload.cwd);
-      if (refusal) return deny(refusal);
-    }
+    const refusal = guardVerdict('pre-edit-write.js', patch.editCall(base, edits), payload.cwd);
+    if (refusal) return deny(refusal);
     const deletion = patchDeletion(payload.tool_input, payload.cwd);
     return deletion ? deny(deletion) : null;
   }

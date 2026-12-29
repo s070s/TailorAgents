@@ -460,6 +460,79 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.equal(own.status, 0, own.stderr);
   });
 
+  // HKFILES-05: a comment start per URL on one long line made every pattern scan the rest of the line again
+  test('a 1 MB one-line array of URLs is checked fast, and a silencer at its end still refuses', () => {
+    const filePath = path.join(TEMP_ROOT, 'urls.ts');
+    const urls = `const urls = [${"'https://example.com/a', ".repeat(40000)}];`;
+    fs.writeFileSync(filePath, `${urls}\nconst a = 1;\n`);
+    const started = Date.now();
+    const clean = runHook({ file_path: filePath, old_string: 'const a = 1;', new_string: 'const a = 2;' });
+    assert.equal(clean.status, 0, clean.stderr);
+    assert.ok(Date.now() - started < 3000, `took ${Date.now() - started} ms`);
+    const silenced = runHook({ file_path: filePath, old_string: 'const a = 1;', new_string: `const a = 1; ${TS_IGNORE}` });
+    assert.equal(silenced.status, 2, silenced.stderr);
+  });
+
+  // HKFILES-12
+  for (const [extension, text, expect] of [
+    ['.mts', TS_IGNORE, 2], ['.cts', TS_IGNORE, 2], ['.ts', 'f' + "it('a', fn)", 2], ['.ts', 'f' + "describe('a', fn)", 2],
+    ['.go', 't.Sk' + 'ipNow()', 2], ['.go', 't.Sk' + 'ipf("%s", r)', 2], ['.py', 'pytest.sk' + "ip('r', allow_module_level=True)", 2],
+    ['.py', 'if windows:\n    pytest.sk' + "ip('r')", 0], ['.py', 'model.fit(x, y)\ndef fit(self, x):\n    pass', 0], ['.ts', 'fitAddon.fit(); benfit("a"); profit("b")', 0],
+  ]) {
+    test(`further form ${extension} ${JSON.stringify(text)} -> ${expect}`, () => {
+      const result = runHook({ file_path: path.join(TEMP_ROOT, `never${extension}`), content: text });
+      assert.equal(result.status, expect, result.stderr || '(no stderr)');
+    });
+  }
+
+  // HKFILES-13: the config folder is writable, the client's own credential stores in it are not
+  test('a Write of a credential store inside the own config folder is refused; settings and memory files stay writable', () => {
+    const own = [...credentialStores.values()].filter(({ file, env }) => file.startsWith(env[CLIENT.configDirEnv]));
+    assert.ok(own.length > 0);
+    for (const { file, env } of own) {
+      const refused = runHook({ file_path: file, content: '{}\n' }, env);
+      assert.equal(refused.status, 2, file);
+      assert.match(refused.stderr, /secret file/);
+      const written = other => runHook({ file_path: path.join(env[CLIENT.configDirEnv], other), content: '{}\n' }, env);
+      // settings.json is as before: a client may count it as a guard file, never as a login
+      assert.doesNotMatch(written('settings.json').stderr, /secret file/);
+      const memory = written(path.join('projects', 'p', 'memory', 'wip.md'));
+      assert.equal(memory.status, 0, memory.stderr);
+    }
+  });
+
+  // SWFAIL-04: a git that fails is no 'not ignored'
+  test('an edit git cannot judge passes with a note and a log line; outside a repo it stays silent', () => {
+    const repo = fs.mkdtempSync(path.join(TEMP_ROOT, 'owner-repo-'));
+    assert.equal(spawnSync('git', ['init', '-q', repo], { timeout: HOOK_TIMEOUT_MS }).status, 0);
+    fs.writeFileSync(path.join(repo, '.gitignore'), 'built.txt\n');
+    const otherOwner = { GIT_TEST_ASSUME_DIFFERENT_OWNER: '1', GIT_CONFIG_GLOBAL: path.join(repo, 'no-config'), GIT_CONFIG_NOSYSTEM: '1' };
+    const run = directory => spawnSync(process.execPath, [HOOK], {
+      input: JSON.stringify({ tool_name: 'Write', tool_input: { file_path: path.join(directory, 'built.txt'), content: 'x\n' }, cwd: directory }),
+      encoding: 'utf8', timeout: HOOK_TIMEOUT_MS, env: hookEnvironment(HOOK_TEMP, { LOCALAPPDATA: HOOK_LOCAL_APP_DATA, ...otherOwner }) });
+    const failed = run(repo);
+    assert.equal(failed.status, 0, failed.stderr);
+    assert.match(JSON.parse(failed.stdout).hookSpecificOutput.additionalContext, /git could not tell whether built\.txt is git-ignored/);
+    assert.match(fs.readFileSync(path.join(HOOK_TEMP, CLIENT.tempName, 'hooks.log'), 'utf8'), /pre-edit-write: error: git could not tell/);
+    const outside = run(fs.mkdtempSync(path.join(TEMP_ROOT, 'plain-')));
+    assert.equal(outside.status, 0, outside.stderr);
+    assert.equal(outside.stdout, '');
+  });
+
+  // HKFILES-08: the adapters send all files of a patch to one process
+  test('a batch of edits is checked in order by one process, and a lockfile as last one is refused', () => {
+    const edit = name => ({ tool_name: 'Write', tool_input: { file_path: path.join(TEMP_ROOT, name), content: 'x\n' } });
+    const run = batch => spawnSync(process.execPath, [HOOK], { input: JSON.stringify({ cwd: REPO_DIR, batch }), encoding: 'utf8',
+      timeout: HOOK_TIMEOUT_MS, env: hookEnvironment(HOOK_TEMP, { LOCALAPPDATA: HOOK_LOCAL_APP_DATA }) });
+    const names = Array.from({ length: 19 }, (unused, index) => `batch-${index}.txt`);
+    assert.equal(run(names.map(edit)).status, 0);
+    const refused = run([...names, 'package-lock.json'].map(edit));
+    assert.equal(refused.status, 2, refused.stderr);
+    assert.match(refused.stderr, /lockfiles are generated/);
+    assert.equal(run([]).status, 2, 'a batch that names nothing is not let through');
+    assert.equal(run('x').status, 2);
+  });
+
   after(() => fs.rmSync(TEMP_ROOT, { recursive: true, force: true }));
 
   for (const [name, toolInput, expect] of EDITS) {

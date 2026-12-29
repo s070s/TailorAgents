@@ -475,10 +475,8 @@ function patchDeletion(patchText, directory) {
 
 function checkEdits(edits, base, cwd, patchText = null) {
   if (edits.length === 0) return deny(UNREADABLE_EDIT);
-  for (const edit of edits) {
-    const verdict = verdictOf(runGuard('pre-edit-write.js', [], { ...base, ...edit }, cwd), 'pre-edit-write.js');
-    if (verdict.kind !== 'allow') return deny(verdict.reason);
-  }
+  const verdict = verdictOf(runGuard('pre-edit-write.js', [], patch.editCall(base, edits), cwd), 'pre-edit-write.js');
+  if (verdict.kind !== 'allow') return deny(verdict.reason);
   // only after every edit is allowed, so a foreign file gets the foreign-folder reason, not a Remove-Item hint
   return patchDeletion(patchText, cwd);
 }

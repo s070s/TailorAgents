@@ -1502,3 +1502,20 @@ test('pre-tool refuses every call when the shared guard runner is missing from t
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /"permissionDecision":"deny"/);
 });
+
+// HKFILES-08: one guard process for all files of a patch, not one per file
+test('pre-tool starts one edit guard for a patch over 20 files and gives it every file', () => {
+  const countingTree = path.join(SCRATCH_DIR, 'one-guard-tree');
+  fs.cpSync(path.join(TREE_DIR, 'hooks'), path.join(countingTree, 'hooks'), { recursive: true });
+  const guardsFolder = path.join(countingTree, 'hooks', 'cc');
+  fs.writeFileSync(path.join(guardsFolder, 'pre-edit-write.js'), 'process.stdin.resume(); let text = ""; process.stdin.on("data", part => { text += part; }); process.stdin.on("end", () => require("fs").appendFileSync(__dirname + "/runs.txt", text + "\\n"));\n');
+  const patchText = `*** Begin Patch\n${Array.from({ length: 20 }, (unused, index) => `*** Add File: f${index}.txt\n+x\n`).join('')}*** End Patch\n`;
+  const result = spawnSync(process.execPath, [path.join(countingTree, 'hooks', 'codex-adapter.mjs'), 'pre-tool'], {
+    input: JSON.stringify({ tool_name: 'apply_patch', tool_input: { command: patchText }, cwd: PROJECT_DIR }), encoding: 'utf8', timeout: HOOK_TIMEOUT_MS, cwd: PROJECT_DIR,
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stdout, '', result.stdout);
+  const runs = fs.readFileSync(path.join(guardsFolder, 'runs.txt'), 'utf8').trim().split('\n');
+  assert.equal(runs.length, 1);
+  assert.equal(JSON.parse(runs[0]).batch.length, 20);
+});

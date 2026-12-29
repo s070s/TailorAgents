@@ -33,6 +33,9 @@ module.exports = {
   formatBusyReports: proc.formatBusyReports,
   formatDuration: timefmt.formatDuration,
   localIso: timefmt.localIso,
+  get isNoRepository() {
+    return require('./git').isNoRepository;
+  },
   log: proc.log,
   main: proc.main,
   normalizeSlashes: paths.normalizeSlashes,

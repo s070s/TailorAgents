@@ -911,11 +911,10 @@ export async function createGuards({ configDir, ctx, nodeCommand = null }) {
       return `hook guard: plan mode is read-only: a plan session gave this session its work, so ${event.tool} was not `
         + `run. ${PLAN_HINT} (scratch files may go to ${TEMP_DIR})`;
     }
-    for (const payload of edits) {
-      const result = await run('pre-edit-write.js', [], { ...payload, cwd: directory, session_id: event.sessionID });
-      const refusal = failureOf('pre-edit-write.js', result) || refusalOf(result);
-      if (refusal) return refusal;
-    }
+    const call = patch.editCall({ cwd: directory, session_id: event.sessionID }, edits);
+    const result = await run('pre-edit-write.js', [], call);
+    const refusal = failureOf('pre-edit-write.js', result) || refusalOf(result);
+    if (refusal) return refusal;
     const deletion = event.tool === 'patch' ? patchDeletionAsk(input, directory) : null;
     if (!deletion) return null;
     // plan mode shows no dialog, so a deletion there is refused instead of asked

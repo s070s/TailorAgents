@@ -25,6 +25,12 @@ function parsePorcelainZ(text) {
   return parsed;
 }
 
+// True when git failed only because there is no repository to ask: outside one, in a bare one or inside .git. Any
+// other failure is git's own (another owner's repo, a damaged index). The words are git's untranslated ones (LC_ALL=C).
+function isNoRepository(result) {
+  return result.status === 128 && /not a git repository|must be run in a work tree/.test(result.stderr);
+}
+
 // Dirty paths of the whole repo cwd is in (not only below cwd): status plus size and mtime, so a re-edited file
 // differs from its snapshot. -uall lists each untracked file, so an edit inside an untracked folder is seen too.
 // The paths are relative to the top level whatever the cwd, so snapshots taken in different subfolders compare.
@@ -64,5 +70,6 @@ function repoSnapshotFilePath(sessionId, topLevel) {
 
 module.exports = {
   dirtySignatures,
+  isNoRepository,
   repoSnapshotFilePath,
 };
