@@ -140,7 +140,7 @@ Codex only: hooks that are new or changed do not run until you approve them, and
 | `desktop` | The client's desktop app |
 | `cli` | The client's command-line program |
 | `app` | `desktop` and `cli` together |
-| `toolkit` | Tools and Claude Code plugins you pick, from a menu or with `-Tools <names>` or `-Tools all`. `all` and `-Keep` take only what the set-up installed or chose; a tool that was on the PC before goes only when you name it |
+| `toolkit` | Tools and Claude Code plugins you pick, from a menu or with `-Tools <names>` or `-Tools all`. `all` and `-Keep` take only what the set-up installed or chose; a tool that was on the PC before goes only when you name it. The names are tool names (`cpython`), not groups (`python`), and a name that is not on this PC stops the run |
 | `all` | Every part above |
 
 Other options:
@@ -201,7 +201,7 @@ pwsh -NoProfile -ExecutionPolicy Bypass -File .\uninstall.ps1 -Clients all -Part
 ```
 Remove some toolkit tools:
 ```powershell
-pwsh -NoProfile -NonInteractive -ExecutionPolicy Bypass -File .\uninstall.ps1 -Clients all -Parts toolkit -Tools hyperfine,python
+pwsh -NoProfile -NonInteractive -ExecutionPolicy Bypass -File .\uninstall.ps1 -Clients all -Parts toolkit -Tools hyperfine,ruff
 ```
 Remove the programs and toolkit tools except a few:
 ```powershell
@@ -248,7 +248,7 @@ Your sessions, history, sign-in and memory folders (`~/.claude/projects`) stay; 
 
 ### How much the agent asks, tests and reviews: `/workflow`
 
-Type `/workflow` in Claude Code (Codex: `$workflow`) for a menu, or use a command directly:
+Type `/workflow` in Claude Code, OpenCode or Copilot (Codex: `$workflow`) for a menu, or use a command directly:
 
 | Command | Does |
 |---|---|
@@ -266,7 +266,7 @@ Type `/workflow` in Claude Code (Codex: `$workflow`) for a menu, or use a comman
 | `/workflow reset` | Back to the defaults |
 | add `--project` | Only for the current repo (written to `.agents/project/workflow.json`) |
 
-The settings for all projects live in `~/.claude/workflow.json`; a project file overrides them. A change applies from the next session. The full key list is in the installed `skills/workflow/SKILL.md`.
+The settings for all projects live in `workflow.json` in each client's config dir (`~/.claude`, `~/.config/opencode`, `~/.copilot`, `~/.codex`), so they are set per client; a project file overrides them and all four read it. A change applies from the next session. The full key list is in the installed `skills/workflow/SKILL.md`.
 
 There are three steps of detail. A strategy sets everything. `area` sets one level for an area and leaves the others alone: Planning (questions, plan, requirements, tasks, docs, report), Tests (`tests`, `test_each_task`, `test_end`, `test_scope`, `test_gate`), Review (`review`, `review_small`, `review_at`, `review_push`) and Git (`commit`, `push`); a strategy is the same level in all four (`tdd` and `autonomous` are `balanced` with a few keys changed). `set` changes a single setting, after a strategy too. The menu offers the same three: "one strategy for everything", "a level per area" or "single settings". The table of what each level writes is in the installed `skills/workflow/SKILL.md`.
 
@@ -302,8 +302,9 @@ A server you add yourself needs `"codemode": false` in its entry. Without it Ope
 
 ### Your own rules
 
-- `~/.claude/CLAUDE.md` comes from `core/rules/global.md`; skills from `core/skills/`; subagents from `core/agents/`; hooks from `core/hooks/cc/`; Claude-only files from `clients/claude/files/`.
-- To change them for good, edit those source files in the repo, then install again. A hand edit in `~/.claude` is backed up and replaced by the next install.
+- `~/.claude/CLAUDE.md` comes from `core/rules/global.md`; skills from `core/skills/`; subagents from `core/agents/`; hooks from `core/hooks/cc/`; scripts from `core/scripts/`; the file-type rules from the other files of `core/rules/`; Claude-only files from `clients/claude/files/`. A `{{agents:<name>}}` marker in a source file stands for the text of that name in `clients/claude/phrases.json`; change it there.
+- The other clients are built from the same `core/` sources with their own `clients/<client>/` folder; their config dirs are `~/.config/opencode`, `~/.copilot` and `~/.codex`, and their rules file is named after `AGENTS.md`.
+- To change them for good, edit those source files in the repo, then install again. A hand edit in the config dir is backed up and replaced by the next install.
 - A personal note that must survive reinstalls belongs in a file the repo does not install, for example a project's `CLAUDE.local.md` (the other clients: `AGENTS.local.md`; Codex and Copilot show it at the session start, up to 4000 characters, OpenCode reads it when the project's `instructions` list it).
 - See the change first: `pwsh -NoProfile -ExecutionPolicy Bypass -File .\install.ps1 -Clients claude -DryRun` lists the live files that differ from the repo.
 
@@ -315,7 +316,7 @@ pwsh -NoProfile -File .\sync.ps1 -Client claude -DryRun
 ```powershell
 pwsh -NoProfile -File .\sync.ps1 -Client claude
 ```
-Copies the live native config (Claude `settings.json`, `plugins.json`; OpenCode `opencode.json`, `env.json`; Copilot `settings.json`, `mcp-config.json`; Codex the managed `config.toml` block, without comments the repo file lacks) back into `clients/<client>/files/`, so `git diff` shows what changed. Secrets (token-like values and webhook addresses anywhere in the file, settings whose name says so, such as `clientSecret`, and the value after a secret-named argument, header or variable such as `--api-key` inside a command; a `$NAME` or `{env:NAME}` reference stays, and an MCP header or environment entry the repo holds as a reference stays that reference even when this PC has the value itself there) and per-PC keys are left out; install keeps the PC's own values for them and lists the ones a PC lacks. Claude: a secret name another PC recorded in `settings.meta.json` stays there when this PC does not hold the value (sync lists those names); delete it there once no PC needs it. Skills, hooks, scripts and rules are never synced back: edit them in the repo. If the repo file changed since this PC last installed or synced it (you pulled but did not install yet), the sync stops and lists the keys that differ (names only). Each way on drops one side: `install.ps1` first takes the repo's changes, but puts the repo's values back over this PC's changes of those keys, so note yours and set them again before the next sync; `-Force` keeps this PC's values and drops the repo's changes. What this PC last installed or synced is recorded in `%LOCALAPPDATA%\TailorAgents\sync-state.json`. A Claude Code plugin of the repo copy that you chose is taken out by a sync only when that record shows it was installed on this PC and you removed it since; one that never got installed here stays.
+Copies the live native config (Claude `settings.json`, `plugins.json`; OpenCode `opencode.json`, `env.json`; Copilot `settings.json`, `mcp-config.json`; Codex the managed `config.toml` block, without comments the repo file lacks) back into `clients/<client>/files/`, so `git diff` shows what changed. The repo is public: everyone can read a pushed commit, so look at the diff first. Secrets (token-like values and webhook addresses anywhere in the file, settings whose name says so, such as `clientSecret`, and the value after a secret-named argument, header or variable such as `--api-key` inside a command; a `$NAME` or `{env:NAME}` reference stays, and an MCP header or environment entry the repo holds as a reference stays that reference even when this PC has the value itself there) and per-PC keys are left out; install keeps the PC's own values for them and lists the ones a PC lacks. Claude: a secret name another PC recorded in `settings.meta.json` stays there when this PC does not hold the value (sync lists those names); delete it there once no PC needs it. Skills, hooks, scripts and rules are never synced back: edit them in the repo. If the repo file changed since this PC last installed or synced it (you pulled but did not install yet), the sync stops and lists the keys that differ (names only). Each way on drops one side: `install.ps1` first takes the repo's changes, but puts the repo's values back over this PC's changes of those keys, so note yours and set them again before the next sync; `-Force` keeps this PC's values and drops the repo's changes. What this PC last installed or synced is recorded in `%LOCALAPPDATA%\TailorAgents\sync-state.json`. A Claude Code plugin of the repo copy that you chose is taken out by a sync only when that record shows it was installed on this PC and you removed it since; one that never got installed here stays.
 
 ## 7. Steps only you can do
 
@@ -327,6 +328,15 @@ Copies the live native config (Claude `settings.json`, `plugins.json`; OpenCode 
 - **Restart** each client after its install.
 - **Secrets**: set any secret value the installer lists.
 - Optional: an antivirus exclusion for each client's temp folder (it holds the browser profiles) and the toolchain folders the installer names (those of mise, cargo, rustup and NuGet that exist).
+
+- **A variable or PATH entry** a step asks for: press Start, type `environment variables`, open "Edit environment variables for your account", add the variable with New (or open `Path` and add the folder), then open a new terminal window and restart the client.
+
+## What the guards do
+
+Guard hooks look at every command, edit and read before it runs:
+- **Asked first:** pushes, branch deletes, `gh pr merge`, installs, `mise use`, deletes such as `rm`, deploys, service restarts and database deletes. Claude Code and OpenCode show a permission dialog; Codex prompts for the commands it has a rule for and refuses the other forms; Copilot refuses them, and you run the command yourself.
+- **Refused:** reading or printing secret files, commands that throw away work such as `git reset --hard`, starting a dev server, and reaching into another client's folders. The message names the allowed way.
+- **Bypass mode** counts every asked-first item as approved, so no question shows; the refusals stay, and Copilot and Codex keep refusing the commands they cannot prompt for.
 
 ## 8. Troubleshooting
 
@@ -342,7 +352,8 @@ Copies the live native config (Claude `settings.json`, `plugins.json`; OpenCode 
 | "... could not be backed up to ..., so it stayed" | The backup folder could not be written (disk full, a file in its place, a path too long); fix that, then run again |
 | An item is too big for the Recycle Bin | Raise that drive's Recycle Bin limit, or delete the item by hand |
 | A tool "stayed" with a reason | Something still needs it (the reason names what); remove that first or keep it |
-| `heavy.mjs` exits 75 | No free heavy-job slot in time: wait for the other build or test run to finish |
+| `heavy.mjs` exits 75 | Not started in time; the line before it names the cause. Slots in use or too little free RAM: wait for the other build or test run to finish. CPU busy: wait for or close what loads the PC. Then run again |
+| A `failed` line or an issue about a program or tool at the end of an install | Read the message above it, remove its cause (no network, a running program, a full disk) and run `install.ps1` again with the same options: it is safe to repeat |
 | The agent says a guard refused a command | The guard hooks block risky commands; the message names the allowed alternative |
 | `git add` or `git commit` is refused with `never commit secrets` | Git would take a new `.env`, key or credential file. Add it to `.gitignore`, or leave it out as the message shows |
 | `sync.ps1` stops: repo file changed | Its `differs:` lines name the keys. Note this PC's own changes of them, run `install.ps1` (it puts the repo's values back), set yours again and sync; or `sync.ps1 -Force`, which drops the repo's changes |
