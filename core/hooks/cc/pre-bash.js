@@ -11750,15 +11750,16 @@ function refuseListedCheckout(tokens, context) {
   if (tokens.slice(index + 1).some(token => token.listed || namesListedFiles(token, context))) pathCheckoutBlocked();
 }
 
-// git diff | git apply -R, git diff > x.patch; patch -R < x.patch: a diff of the work tree put back throws its changes away as
-// git checkout -- <file> does. Any other reverse patch asks (shell-policy.json: git-apply-reverse, patch-reverse).
+// git diff | git apply -R: a diff of the work tree put back throws its changes away as git checkout -- <file> does. Any other
+// reverse patch asks (shell-policy.json: git-apply-reverse, patch-reverse), also git diff > x.patch; git apply -R x.patch: the
+// file keeps the changes, unless git diff wrote no patch into it (git diff --stat > x.patch).
 function checkReversedDiff(command, line, at, context) {
   const words = command.words.map(token => token.value);
   const start = commandStart(words, null, context.dialect);
   const args = words.slice(start + 1);
   if (!appliesInReverse(commandName(words[start] || ''), args)) return;
-  const readsDiffFile = [...args, ...command.inputs].some(word => holdsWorkTreeDiff(word.replace(/^(?:-i|--input=)/, ''), context));
-  if (readsDiffFile || printsWorkTreeDiff(command.afterInputProcess ? line.commands[at + 1] : null, context) || readsWorkTreeDiff(line, at, context)) {
+  const readsLossyFile = [...args, ...command.inputs].some(word => holdsLossyDiff(word.replace(/^(?:-i|--input=)/, ''), context));
+  if (readsLossyFile || printsWorkTreeDiff(command.afterInputProcess ? line.commands[at + 1] : null, context) || readsWorkTreeDiff(line, at, context)) {
     stop('never discard changes you did not make', 'git diff to see the changes; restoring files needs the owner\'s go');
   }
 }
@@ -11777,13 +11778,14 @@ function appliesInReverse(name, args) {
   return args[index] === 'apply' && hasGitFlag(rest, '--reverse', 5, 'R', GIT_APPLY_VALUE_LETTERS) && !rest.some(arg => GIT_APPLY_HARMLESS_FLAG.test(arg));
 }
 
-const holdsWorkTreeDiff = (word, context) => context.diffFiles.size > 0 && context.diffFiles.has(scriptFileKey(word, context));
+const holdsLossyDiff = (word, context) => context.lossyDiffFiles.size > 0 && context.lossyDiffFiles.has(scriptFileKey(word, context));
 
-// True when the pipe that feeds a command starts with a diff of the work tree (git diff | tee a.patch | git apply -R) or a file that holds one.
-function readsWorkTreeDiff({ commands, producers }, at, context) {
+// True when the pipe that feeds a command starts with a diff of the work tree (git diff | tee a.patch | git apply -R) that
+// `printsDiff` takes, or with a file of lossyDiffFiles.
+function readsWorkTreeDiff({ commands, producers }, at, context, printsDiff = printsWorkTreeDiff) {
   for (let producer = producers[at]; producer; producer = producers[producer.start]) {
-    const isDiff = printer => printsWorkTreeDiff(printer, context)
-      || [...printer.words.map(token => token.value), ...printer.inputs].some(word => holdsWorkTreeDiff(word, context));
+    const isDiff = printer => printsDiff(printer, context)
+      || [...printer.words.map(token => token.value), ...printer.inputs].some(word => holdsLossyDiff(word, context));
     if (commands.slice(producer.start, producer.end + 1).some(isDiff)) return true;
   }
   return false;
@@ -11804,13 +11806,22 @@ function printsWorkTreeDiff(command, context) {
   return revisions.length < 2 && !revisions.some(arg => /[^/\\.]\.\.|\.\.\.?[^/\\.]/.test(arg));
 }
 
-// The files this command writes a diff of the work tree to: git diff > x.patch, git diff --output=x.patch, git diff | tee x.patch
-function recordDiffFiles(command, line, at, context, files) {
-  const printsDiff = printsWorkTreeDiff(command, context);
-  if (!printsDiff && !(files.length > 0 && readsWorkTreeDiff(line, at, context))) return;
+// Flags with which git diff prints no patch, or one git apply cannot read. git stash show prints a patch only with -p.
+const NO_PATCH_FLAG = /^(?:-s|--(?:no-patch|quiet|(?:compact-)?summary|check|raw|name-only|name-status|word-diff|color-words|(?:num|short|dir)?stat)(?:=.*)?|--color(?:=always)?)$/;
+
+function printsLossyDiff(command, context) {
+  if (!printsWorkTreeDiff(command, context)) return false;
+  const words = command.words.map(token => token.value);
+  return words.some(word => NO_PATCH_FLAG.test(word)) || (words.includes('stash') && !words.some(word => /^(?:-p|-u|--patch)$/.test(word)));
+}
+
+// The files this command writes a diff without its changes to: git diff --stat > x.patch, --output=x.patch, git diff --stat | tee x.patch
+function recordLossyDiffFiles(command, line, at, context, files) {
+  const printsDiff = printsLossyDiff(command, context);
+  if (!printsDiff && !(files.length > 0 && readsWorkTreeDiff(line, at, context, printsLossyDiff))) return;
   const words = command.words.map(token => token.value);
   const outputs = words.map((word, position) => (words[position - 1] === '--output' ? word : /^--output=(.+)/.exec(word)?.[1])).filter(Boolean);
-  [...files, ...(printsDiff ? outputs : [])].forEach(file => context.diffFiles.add(scriptFileKey(file, context)));
+  [...files, ...(printsDiff ? outputs : [])].forEach(file => context.lossyDiffFiles.add(scriptFileKey(file, context)));
 }
 
 // True for a word with an expansion that gives names of a listing: $(git ls-files), or a variable of holdsListedFiles.
@@ -13622,7 +13633,7 @@ function recordWrittenScript(line, index, context, dialect) {
   const target = command.redirectTokens.at(-1);
   const files = isWriter ? writeCommandTargets(name, args, dialect)
     : command.outputTarget === undefined ? [] : [resolvedRedirectTarget(target, command.outputTarget, context)];
-  recordDiffFiles(command, line, index, context, files);
+  recordLossyDiffFiles(command, line, index, context, files);
   if (files.length === 0) return;
   let text = null;
   const [value] = isWriter && dialect === 'powershell' && name !== 'tee-object' ? contentValueIndexes(name, args) : [];
@@ -14749,7 +14760,7 @@ lib.main(HOOK, input => {
     dialect: null, depth: 0, profileVariables: new Set(), gitHooksSwitches: new Set(), gitIndexFile: null, knownValues: new Map(), uncertainRun: false,
     inUnknownFolder: false, shellAliases: new Map(), candidates: new LayeredValues(new Map()), candidateBlocks: [], candidateDirectories: [],
     namesUse: null, blockItem: null, passesNames: false, inSubmodules: false, commandTexts: new Set(), unstagedPaths: [],
-    gitFolders: [toWindowsPath(startDirectory)], copiedFiles: [], guardPrinters: new Map(), guardVariables: new Map(), writtenScripts: new Map(), diffFiles: new Set(), scriptsRead: new Set(),
+    gitFolders: [toWindowsPath(startDirectory)], copiedFiles: [], guardPrinters: new Map(), guardVariables: new Map(), writtenScripts: new Map(), lossyDiffFiles: new Set(), scriptsRead: new Set(),
     ambiguousVariables: ambiguousVariables(command), envSetupShadowed: ENV_SETUP_TOOL_DEFINITION.test(command),
     unknownValues: new Set(POWERSHELL_VARIABLE_WRITE.test(command) ? ['powershell'] : []),
     pathDirectories: [foreign.directoryOf(path.resolve(startDirectory), [])].filter(Boolean) };
