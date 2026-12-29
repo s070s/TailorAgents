@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { SCRATCH_BASE, ALL_CLIENTS, describeEachClient } from '../support/rendered-clients.mjs';
 
@@ -1086,6 +1087,86 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.deepEqual(stoppedIds(result.stdout), [872, 873]);
     assert.match(result.stdout, /orphaned processes left running .*871 chrome\.exe idle, test browser/);
     assert.doesNotMatch(result.stdout, /busy|870 node\.exe/);
+  });
+
+  test('sweep: after the clock was set back a parent that looks younger than its child still counts as live', () => {
+    resetReports();
+    const setBackMs = 120 * MINUTE_MS;
+    const bootTime = Date.now() - os.uptime() * 1000;
+    const node = { p: 'C:\\Program Files\\nodejs\\node.exe', c: MCP_SHIM_LINE };
+    writeState([
+      // the System process keeps the start time the clock showed at boot
+      { i: 4, pp: 0, n: 'System', p: '', c: '', t: Math.round(bootTime + setBackMs), k: 0 },
+      processInfo(910, 4, 'claude.exe', 5 * MINUTE_MS - setBackMs),
+      processInfo(911, 910, 'node.exe', MINUTE_MS, node),
+      // later than its child by more than the clock went back: a reused PID
+      processInfo(912, 4, 'claude.exe', -2 * setBackMs),
+      processInfo(913, 912, 'node.exe', MINUTE_MS, node),
+    ]);
+    const result = runHook(SWEEP, ['--orphans']);
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(stoppedIds(result.stdout), [913]);
+    assert.match(fs.readFileSync(clientTempFile('hooks.log'), 'utf8'), /sweep: the clock was set back about 120 min/);
+  });
+
+  test('sweep: what runs below a waiting cmd /c whose starter is gone is orphaned, for the kinds it stops only', () => {
+    resetReports();
+    const age = 5 * MINUTE_MS;
+    const cmdPath = 'C:\\Windows\\System32\\cmd.exe';
+    const cmd = switches => ({ p: cmdPath, c: `"${cmdPath}" ${switches} "npx @playwright/mcp@latest"` });
+    const node = { p: 'C:\\Program Files\\nodejs\\node.exe', c: 'node npx-cli.js @playwright/mcp@latest' };
+    const pwshPath = 'C:\\Program Files\\PowerShell\\7\\pwsh.exe';
+    const loop = { p: pwshPath, c: `"${pwshPath}" -NoProfile -NonInteractive -Command "while (-not (Test-Path done)) { Start-Sleep 5 }"` };
+    writeState([
+      processInfo(40, MISSING_PARENT, 'cmd.exe', age, cmd('/d /s /c')),
+      processInfo(41, 40, 'node.exe', age, node),
+      processInfo(42, 1, 'claude.exe', 90 * MINUTE_MS),
+      processInfo(43, 42, 'cmd.exe', age, cmd('/d /s /c')),
+      processInfo(44, 43, 'node.exe', age, node),
+      // an interactive cmd: what it runs is the user's
+      processInfo(45, MISSING_PARENT, 'cmd.exe', age, { p: cmdPath, c: 'cmd.exe /k cd work' }),
+      processInfo(46, 45, 'node.exe', age, node),
+      processInfo(47, MISSING_PARENT, 'cmd.exe', age, cmd('/q /d /s /c')),
+      processInfo(48, 47, 'pwsh.exe', age, loop),
+      processInfo(49, 42, 'cmd.exe', age, cmd('/q /d /s /c')),
+      processInfo(50, 49, 'pwsh.exe', age, loop),
+      // a busy program of the user's started from a .cmd file is not newly reported
+      processInfo(51, MISSING_PARENT, 'cmd.exe', age, cmd('/c')),
+      processInfo(52, 51, 'game.exe', age, busyFor(age)),
+    ]);
+    const result = runHook(SWEEP, ['--orphans']);
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(stoppedIds(result.stdout), [41, 48]);
+    assert.ok(!fs.existsSync(clientTempFile('busy-orphans.json')), 'nothing reported');
+  });
+
+  test('sweep: Playwright Firefox and WebKit are test browsers; a Firefox of the user and another playwright.exe are not', () => {
+    resetReports();
+    const ownProfiles = clientTempFile('browser-profiles');
+    const firefoxPath = 'C:\\ms-playwright\\firefox-1\\firefox\\firefox.exe';
+    const webkitPath = 'C:\\ms-playwright\\webkit-2\\Playwright.exe';
+    writeState([
+      processInfo(930, MISSING_PARENT, 'firefox.exe', MINUTE_MS, { p: firefoxPath, c: `firefox.exe -no-remote -headless -profile ${ownProfiles}\\pw-ff -juggler-pipe -silent` }),
+      processInfo(931, MISSING_PARENT, 'Playwright.exe', MINUTE_MS, { p: webkitPath, c: `Playwright.exe --inspector-pipe --headless --user-data-dir=${ownProfiles}\\pw-wk --no-startup-window` }),
+      processInfo(932, MISSING_PARENT, 'firefox.exe', MINUTE_MS, { c: 'firefox.exe -profile C:\\Users\\me\\profiles\\my-headless-notes' }),
+      processInfo(933, MISSING_PARENT, 'playwright.exe', MINUTE_MS, { p: 'C:\\Python\\Scripts\\playwright.exe', c: `playwright.exe codegen --headless --user-data-dir=${ownProfiles}\\py` }),
+    ]);
+    const result = runHook(SWEEP, ['--orphans']);
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(stoppedIds(result.stdout), [930, 931]);
+    assert.ok(!fs.existsSync(clientTempFile('busy-orphans.json')), 'nothing reported');
+
+    const sharedTemp = path.join(testDir, 'temp-with-webkit');
+    const twoHoursAgo = new Date(Date.now() - 120 * MINUTE_MS);
+    for (const name of ['playwright_firefoxdev_profile-a', 'playwright_webkitdev_profile-b']) {
+      fs.mkdirSync(path.join(sharedTemp, name), { recursive: true });
+      fs.utimesSync(path.join(sharedTemp, name), twoHoursAgo, twoHoursAgo);
+    }
+    fs.mkdirSync(path.join(sharedTemp, target.tempName), { recursive: true });
+    writeState([]);
+    const report = spawnSync(process.execPath, [SWEEP, '--report'], { input: '{}', env: { ...testEnvironment(), TEMP: sharedTemp, TMP: sharedTemp }, encoding: 'utf8', timeout: RUN_TIMEOUT_MS });
+    assert.equal(report.status, 0, report.stderr);
+    assert.match(report.stdout, /2 old in %TEMP% itself left alone/);
   });
 
   // dry run: the verdicts on a fixed list

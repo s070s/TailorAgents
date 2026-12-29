@@ -56,7 +56,7 @@ const FINISH_RESERVE_MS = 1000;
 const BYTES_PER_GB = 1024 * 1024 * 1024;
 // two samples of the CPU counters this far apart give the load
 const CPU_SAMPLE_MS = 250;
-const TEMP_PROFILE_PATTERNS = [/^playwright_chromiumdev_profile-/i, /^lighthouse\./i, /^HeadlessChrome/i];
+const TEMP_PROFILE_PATTERNS = [/^playwright_chromiumdev_profile-/i, /^lighthouse\./i, /^HeadlessChrome/i, /^playwright_firefoxdev_profile-/i, /^playwright_webkitdev_profile-/i];
 
 // null when the PC profile gives the slots (rules/machine.md says them already); else the safe value with the way to fix it
 function heavySlotsFallbackText() {
@@ -147,7 +147,8 @@ function stopStaleProcesses(processes, dryRun) {
   const candidates = processes.filter(processInfo => !protectedIds.has(processInfo.i));
   const verdicts = new Map(candidates.map(processInfo => [processInfo, verdict(processInfo, processesById, msysTable, scope)]));
   const targets = withToolDescendants(
-    withWaitLoopChildren(candidates.filter(processInfo => verdicts.get(processInfo) === 'stop'), candidates, msysTable), candidates, scope, msysTable);
+    withWaitLoopChildren(candidates.filter(processInfo => verdicts.get(processInfo) === 'stop'), candidates, msysTable, processesById),
+    candidates, scope, msysTable, processesById);
   const busyOthers = candidates.filter(processInfo => verdicts.get(processInfo) === 'report');
   const { reports, seenText } = firstReports(busyOthers, processes, scope);
   if (dryRun) {
