@@ -7,7 +7,7 @@ description: Use for work over sessions, compactions or days (multi-batch progra
 
 Run long programs from two files outside the repo: a **plan** (the spec, stable) and a **ledger** (the only live state, newest entry first, every entry ending in a `RESUME:` line). Every fact in either file is a snapshot that goes stale: verify against git before acting on it.
 
-**Adapter:** read the file in this skill's `adapters` folder whose name or first lines match the project (`<project>` = the main checkout's folder name, lowercased; the first line of `git worktree list`; a new adapter is `<project>.md`). If none matches, discover the fields in "Adapter fields" below at run time and offer to write one. A {{agents:project-profile}} found by walking up from the working directory (the profile used by parallel-helpers / gated-ship; it may sit above the repo, at the workspace root), when present, is a second source for the same facts: read it before asking.
+**Adapter:** read the file in this skill's `adapters` folder whose name or first lines match the project (`<project>` = the main checkout's folder name, lowercased; the first line of `git worktree list`). If none matches, discover the fields in "Adapter fields" below at run time and offer to write them into the project's own {{agents:project-profile}}, never into this skill's folder. A {{agents:project-profile}} found by walking up from the working directory (the profile used by parallel-helpers / gated-ship; it may sit above the repo, at the workspace root), when present, is a second source for the same facts: read it before asking.
 
 ## Files
 
