@@ -7014,12 +7014,26 @@ function builtPathTexts(command, name, start, context) {
   return texts;
 }
 
+// Properties, methods and an index glued to a ( ): .FullName, .Replace('a', 'b'), [0].Delete(). A word after a space
+// (( ) .\backup) is the next argument.
+const GROUP_MEMBERS = /^(?:\[[^\]]*\]|\??\.[A-Za-z_]\w*)+/;
+
+// Adds the words that stand after the ( ) of a taker: a member of that ( ) to its `members`, the others to its arguments. The
+// arguments of a method, and the members of another ( ) after it, are no arguments of the command.
+function addWordsAfter(taker, words) {
+  const member = words[0]?.followsGroup ? GROUP_MEMBERS.exec(words[0].value) : null;
+  if (member && taker.after.length === 0) taker.members += member[0];
+  if (!member) taker.after.push(...words.map(token => token.value));
+  else if (!words[0].value.includes('(')) taker.after.push(...words.slice(1).map(token => token.value));
+}
+
 // The calls and commands whose argument the path is, the nearest first, each as its words before and after that argument:
 // those glued to it ([IO.File]::Delete($d), then the command around each ( it stands in. _ stands for another ( ) there.
-// `pipe`: the command a | after it gives its output to; `ownPipe`: the one that gets the path itself (Join-Path ... | x).
+// `members`: what is read or called on the ( ) itself (see addWordsAfter). `pipe`: the command a | after it gives its output to;
+// `ownPipe`: the one that gets the path itself (Join-Path ... | x).
 function pathTakers(command, start) {
   const own = command.words.slice(start).map(token => token.value).join(' ');
-  const calls = [...own.matchAll(/(?:\[[\w.]+\]::|\.)\w+(?=\()/g)].map(match => ({ before: [match[0]], after: [], pipe: null })).reverse();
+  const calls = [...own.matchAll(/(?:\[[\w.]+\]::|\.)\w+(?=\()/g)].map(match => ({ before: [match[0]], members: '', after: [], pipe: null })).reverse();
   // (a quoted text at the head of an expression keeps its quote: 'x ' + ( ) runs no command)
   const textOf = (token, index) => (token.quoted && index === 0 ? `'${token.value}'` : token.value.replace(/\($/, ''));
   const takers = [];
@@ -7033,7 +7047,7 @@ function pathTakers(command, start) {
       } else if (GROUP_OPENERS.has(operator) && closed > 0) {
         closed--;
       } else if (operator === '(') {
-        takers.push({ before: [], after: [], pipe: null });
+        takers.push({ before: [], members: '', after: [], pipe: null });
       } else if (operator !== WORD_PAREN && closed === 0) {
         ended = true;
         break;
@@ -7047,7 +7061,7 @@ function pathTakers(command, start) {
   // (what stands after a | is no argument)
   let piped = false;
   for (let current = command; current && level <= takers.length; current = current.next) {
-    if (current !== command && depth === 0 && level > 0 && !piped) takers[level - 1].after.push(...current.words.map(token => token.value));
+    if (current !== command && depth === 0 && level > 0 && !piped) addWordsAfter(takers[level - 1], current.words);
     for (const operator of current.afterRawOperators || []) {
       if (operator === ')') {
         if (depth === 0) {
@@ -7074,7 +7088,23 @@ function pathTakers(command, start) {
 const READING_VERB = /^(?:get|test|import|measure|compare|resolve|read)-/;
 
 // The properties of an item that give its path again: (Get-Item x).FullName
-const PATH_MEMBER = /^\.(?:fullname|pspath|path|providerpath)$/i;
+const PATH_MEMBER = /^(?:fullname|pspath|path|providerpath)$/i;
+// The methods of a text that give the path again: (Join-Path $a $b).Replace('\\', '/')
+const PATH_TEXT_METHOD = /^(?:tostring|trim(?:start|end)?|to(?:lower|upper)(?:invariant)?|replace)$/i;
+const ITEM_GETTER = /^(?:get-item|get-childitem|gi|gci|ls|dir)$/;
+
+// What the members of a ( ) make of the 'path' or the 'item' it gives: a 'path' or an 'item' again, a 'write' of it, or a
+// 'value' that names nothing (.Length). .Replace(a, b) moves a file onto an item, but only changes a text.
+function memberResult(members, given) {
+  let result = given;
+  for (const name of members.replace(/\[[^\]]*\]/g, '').match(/\w+/g) || []) {
+    const isText = result !== 'item' && PATH_TEXT_METHOD.test(name);
+    if (!isText && ITEM_WRITE_METHOD.test(`.${name}(`)) return 'write';
+    if (result === 'value' || isText) continue;
+    result = PATH_MEMBER.test(name) || /^tostring$/i.test(name) ? 'path' : 'value';
+  }
+  return result;
+}
 
 // True when what takes a path a ( ) builds may write it. The nearest command decides, with the path as its next argument
 // (Copy-Item x ( ) writes it, Copy-Item ( ) x reads it); a keyword, an assignment, a cast, a call that only makes a text and
@@ -7086,21 +7116,26 @@ function pathMayBeWritten(command, start) {
     if (consumer) consumer.fedGuardNames = true;
   };
   feed(ownPipe);
-  for (const { before: words, after, pipe } of takers) {
-    if (after.length > 0 && ITEM_WRITE_METHOD.test(`${after[0]}(`)) return true;
-    if (/^\./.test(after[0] || '') && !PATH_MEMBER.test(after[0])) return false;
+  let given = 'path';
+  for (const { before: words, members, after, pipe } of takers) {
+    given = memberResult(members, given);
+    if (given === 'write' || given === 'value') return given === 'write';
     if (POWERSHELL_ASSIGNMENT_OPS.has(words[1])) words.splice(0, 2);
     while (words.length > 0 && (STATEMENT_KEYWORDS.has(words[0].toLowerCase()) || POWERSHELL_GROUP_KEYWORDS.has(words[0].toLowerCase())
-      || POWERSHELL_CAST_WORD.test(words[0]))) words.shift();
+      || POWERSHELL_CAST_WORD.test(words[0]))) {
+      if (/(?:file|directory|system)info\]$/i.test(words.shift())) given = 'item';
+    }
     if (words.length > 0) {
       const [first, ...args] = words;
       const name = commandName(first);
       if (DOTNET_READ_CALL.test(first)) return false;
-      if (EXPRESSION_START.test(first) || first.startsWith('.')) {
+      // (.CopyTo( is a method, .\x.ps1 a program)
+      if (EXPRESSION_START.test(first) || /^\.(?!\.?[\\/])/.test(first)) {
         if (WRITE_CODE.test(first) || /\.(?:copyto|moveto)$/i.test(first)) return true;
       } else if (name !== 'return' && !NAME_SHOWERS.has(name)) {
         const use = guardUse(name, [...args, '_', ...after], [args.length], 'powershell');
         if (use !== 'names') return use === 'write' && !READING_VERB.test(name);
+        given = ITEM_GETTER.test(name) ? 'item' : 'path';
       }
     }
     feed(pipe);
