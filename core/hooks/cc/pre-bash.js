@@ -263,7 +263,7 @@ const WRITE_VALUE_PARAMETERS = ['-encoding', '-value', '-variable', '-width', '-
   '-exclude', '-credential', '-stream', '-itemtype', '-name'];
 // cmd's own null device (cmd /c "dir 2>nul"); elsewhere a file named nul is created that Windows cannot delete
 const CMD_NULL_DEVICE = 'nul';
-// git submodule foreach <command>, git bisect run <command>
+// git submodule foreach <command>, git bisect run <command> (git rebase --exec: rebaseExecTokens)
 const GIT_COMMAND_RUNNERS = new Map([['submodule', 'foreach'], ['bisect', 'run']]);
 const GIT_SAFE_FLAGS = new Set(['-b', '-B', '--orphan', '--track', '--detach']);
 const GH_CHECKOUT_VALUE_FLAGS = new Set(['-b', '--branch', '-R', '--repo']);
@@ -3427,14 +3427,15 @@ function discardHint(subcommand) {
   if (subcommand === 'reset') return 'git diff to see the changes, git reset --keep or git restore --staged to unstage; else ask';
   if (subcommand === 'clean') return 'git clean -n lists what would go; else ask';
   if (subcommand === 'switch') return 'git switch <branch> without --force; else ask';
-  if (subcommand === 'submodule') return 'git submodule deinit without --force, which stops at local changes; else ask';
+  if (subcommand === 'submodule') return 'git submodule update or deinit without --force, which stops at local changes; else ask';
   return 'ask';
 }
 
 // Unstaging (restore --staged without --worktree) and reset without --hard/--merge keep every file change;
 // the other forms throw changes away. reset --keep stays allowed: it aborts instead of overwriting a changed file.
 // clean deletes only with --force, or with --interactive (yes | git clean -i answers its menu) or clean.requireForce off
-// when it is no --dry-run; submodule deinit --force empties the folder of a submodule with its changes;
+// when it is no --dry-run; submodule deinit --force empties the folder of a submodule with its changes, and submodule
+// update --force checks its files out over them;
 // switch throws changes away with --force or --discard-changes
 // (--force needs its full spelling there: --forc could also be --force-create).
 function discardsChanges(subcommand, rest, cleanForceOff) {
@@ -3450,7 +3451,9 @@ function discardsChanges(subcommand, rest, cleanForceOff) {
   // checkout-index -a/-f and read-tree -u --reset overwrite working-tree files
   if (subcommand === 'checkout-index') return hasGitFlag(rest, '--force', 3, 'f') || hasGitFlag(rest, '--all', 3, 'a');
   if (subcommand === 'read-tree') return rest.includes('-u') && hasGitFlag(rest, '--reset', 4);
-  if (subcommand === 'submodule') return rest.find(arg => !arg.startsWith('-')) === 'deinit' && hasGitFlag(rest, '--force', 3, 'f');
+  if (subcommand === 'submodule') {
+    return ['deinit', 'update'].includes(rest.find(arg => !arg.startsWith('-'))) && hasGitFlag(rest, '--force', 3, 'f');
+  }
   return false;
 }
 
@@ -3728,13 +3731,45 @@ function computedFolderReason(tokens, args) {
     || (subcommand === 'rebase' && hasGitFlag(rest, '--exec', 4, 'x'));
   const mayNameFile = subcommand === 'checkout' && firstWord !== undefined && !rest.some(arg => GIT_SAFE_FLAGS.has(arg));
   if (!runsCommand && !mayNameFile) return null;
-  const risk = runsCommand ? 'it runs a command the hook does not check' : 'it may discard changes to a file';
+  const risk = runsCommand ? 'it runs a command there' : 'it may discard changes to a file';
   if (tokens.slice(0, index).some(token => token.group)) {
     return `git ${subcommand} ${rest.join(' ')} (in a folder the hook cannot see, or with a computed option; ${risk})`;
   }
   const revision = mayNameFile ? tokens.findIndex((token, at) => at > index && token.group) : -1;
   if (revision < 0 || !args.slice(revision + 1).some(arg => !arg.startsWith('-') && /[$`]/.test(arg))) return null;
   return `git checkout ${rest.join(' ')} (of files the hook cannot see; ${risk})`;
+}
+
+// The commands git runs itself, from git's own words: the words after submodule foreach or bisect run, and the value of
+// each rebase --exec: { words, isText: one word, a text git hands to a shell (no word: a $( ) or xargs gives it) }.
+// `goesOn`: a $( ) or the input of xargs adds words at the end.
+function gitInnerCommands(tokens, goesOn) {
+  const values = tokens.map(token => token.value);
+  const index = gitSubcommandIndex(values);
+  if (values[index] === 'rebase') return rebaseExecTokens(tokens.slice(index + 1)).map(words => ({ words, isText: true }));
+  const isWord = (value, at) => at > index && !value.startsWith('-');
+  const runsAt = values.findIndex(isWord);
+  if (runsAt < 0 || !GIT_COMMAND_RUNNERS.has(values[index]) || GIT_COMMAND_RUNNERS.get(values[index]) !== values[runsAt]) return [];
+  const start = values.findIndex((value, at) => at > runsAt && !value.startsWith('-'));
+  const words = start < 0 ? [] : tokens.slice(start);
+  return [{ words, isText: words.length + (goesOn ? 1 : 0) < 2 }];
+}
+
+// The value of each -x and --exec of git rebase: the next word (-x 'npm test', -ix 'npm test') or glued on (--exec='npm
+// test'). A letter before the x that takes a value itself (-Xtheirs, -s, -S, -C, -r) ends the group.
+function rebaseExecTokens(tokens) {
+  const found = [];
+  for (let index = 0; index < tokens.length; index++) {
+    const token = tokens[index];
+    const flag = /^(?:--ex(?:ec?)?(?:=|$)|-[^-sxXSCr]*x)/.exec(token.value);
+    if (!flag) continue;
+    const withoutFlag = value => value.slice(flag[0].length);
+    // (--exec=$(cmd) at the end of the line: the $( ) gives the value)
+    if (token.value === '--exec=') found.push([]);
+    else if (token.value === flag[0]) found.push(tokens.slice(++index, index + 1));
+    else found.push([{ ...token, value: withoutFlag(token.value), variants: token.variants && token.variants.map(withoutFlag) }]);
+  }
+  return found;
 }
 
 // The file a word may read: a flag word's glued value (--file=.env, -Path:.env), dd's if=/of= value, curl's @file;
@@ -5503,6 +5538,30 @@ function analyzeNestedShell(command, words, context, depth) {
     texts.forEach(text => withOwnKnownValues(context, () => analyzeText(text, context, depth + 1, shellDialect(nested.shell))));
     analyzeWrittenNestedShell(command, texts[0], context, depth);
   }
+}
+
+// git submodule foreach git stash, git rebase -x 'git push' main: what git runs itself gets the checks of a command of its
+// own, a shell text those of sh -c '<text>'. True when the words after git's were read as a command.
+function analyzeGitInnerCommands(command, start, context, depth) {
+  const goesOn = Boolean((command.lastGroup && !command.afterResolved) || command.xargsInputUnknown)
+    || (context.dialect === 'powershell' && GROUP_OPENERS.has(command.after));
+  const inner = gitInnerCommands(command.words.slice(start + 1), goesOn);
+  if (inner.length === 0) return false;
+  if (depth > MAX_NESTING) stop(`the command nests more than ${MAX_NESTING} levels deep to check`, 'run the inner command directly');
+  const written = writtenCommandWords(command, 'git', context.dialect);
+  const writtenInner = written ? gitInnerCommands(written.slice(1), goesOn) : [];
+  const shell = ['sh', '-c'].map(value => ({ type: 'word', value, quoted: false, expansions: [], refs: [], braces: false }));
+  const cause = blockCause;
+  inner.forEach(({ words, isText }, at) => {
+    const asCommand = tokens => (isText ? [...shell, ...tokens] : tokens);
+    const reading = { ...command, words: asCommand(words), writtenWords: writtenInner[at] && asCommand(writtenInner[at].words),
+      redirectTargets: [], redirectTokens: [], inputs: [], inputTokens: [], heredocs: [], hereStrings: [] };
+    blockCause = `${cause ? `${cause}: ` : ''}a command git runs itself`;
+    if (isText) analyzeNestedShell(reading, reading.words.map(token => token.value), context, depth);
+    else analyzeCommand(reading, false, context, depth + 1);
+    blockCause = cause;
+  });
+  return inner.some(({ isText }) => !isText);
 }
 
 // bash -c "git $x" read as written too (analyzeWrittenText).
@@ -8056,6 +8115,9 @@ function checkCandidateReading(command, writtenName, context) {
   if (name !== 'git') return;
   const index = gitSubcommandIndex(args);
   if (index >= args.length || argTokens[index].candidates) return;
+  gitInnerCommands(argTokens, false).filter(({ words: inner, isText }) => !isText && !inner[0].candidates).forEach(({ words: inner }) => {
+    checkCandidateReading({ ...command, words: inner, redirectTargets: [], inputs: [] }, inner[0].value, context);
+  });
   const rest = args.slice(index + 1);
   checkGitNoVerify(args[index], withoutFlagValues(rest, GIT_MESSAGE_VALUE_FLAGS, args[index] === 'commit' ? GIT_COMMIT_VALUE_GROUP : undefined));
   checkGitSecretReads(args[index], rest);
@@ -10211,7 +10273,8 @@ function analyzeCommandWords(command, runsAsScript, context, depth, dotSources) 
     if (isBrowserTestRun(name, words.slice(start + 1))) checkBrowserProfile(words.slice(0, start), context);
     // TEMP=x TMP=y before bash -c, eval or heavy.mjs -- "<text>" also hold for the commands in that text
     context = withPrefixAssignments(words.slice(0, start), context);
-    analyzeNestedShell(command, words, context, depth);
+    const readsRest = name === 'git' && analyzeGitInnerCommands(command, start, context, depth);
+    if (!readsRest) analyzeNestedShell(command, words, context, depth);
     // eval runs its arguments, and the output of any $( ) in them: heredocs there are scripts too. Text it gets from
     // a variable or a command ($x, "$(cmd)", $(cmd)) is unknown to the hook.
     if (name === 'eval') {
