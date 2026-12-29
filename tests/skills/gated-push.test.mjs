@@ -388,9 +388,9 @@ describeEachClient(ALL_CLIENTS, target => {
     const skill = fs.readFileSync(path.join(target.treeDir, 'skills', 'gated-ship', 'SKILL.md'), 'utf8');
     const step4 = skill.slice(skill.indexOf('4. **Run the gate**'), skill.indexOf('5. **On failure'));
     assert.match(step4, /through `heavy\.mjs`/);
-    assert.match(step4, /heavy\.mjs --gate --cache -- <suite>/);
+    assert.match(step4, /heavy\.mjs" --gate --cache -- <suite>/);
     assert.match(step4, /no `--cache` on this call/);
-    assert.match(step4, /heavy\.mjs --gate -- node "<…>\/gated-push\.mjs"/);
+    assert.match(step4, /heavy\.mjs" --gate -- node "<…>\/gated-push\.mjs"/);
   });
 
   test('the full-suite rule and the e2e skill run their jobs through heavy.mjs --gate, and the e2e skill names PLAYWRIGHT_CORE', () => {
@@ -399,7 +399,7 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.match(rules, /through `heavy\.mjs --cache --gate`/);
     const e2e = fs.readFileSync(path.join(target.treeDir, 'skills', 'playwright-e2e', 'SKILL.md'), 'utf8');
     // the TEMP/TMP override sits inside the job (env), so heavy.mjs keeps its own locks and logs in the real temp folder
-    assert.match(e2e, /heavy\.mjs --gate -- env TEMP="<temp>\/browser-profiles" TMP="<temp>\/browser-profiles" npx playwright test/);
+    assert.match(e2e, /heavy\.mjs" --gate -- env TEMP="<temp>\/browser-profiles" TMP="<temp>\/browser-profiles" npx playwright test/);
     assert.match(e2e, /`PLAYWRIGHT_CORE` \(or `PLAYWRIGHT_CORE_DIR`\)/);
   });
 
@@ -592,7 +592,7 @@ describeEachClient(ALL_CLIENTS, target => {
   // R234-03
   test('the landing gate example in SKILL.md is written with heavy.mjs --gate (30 minutes of waiting, first in line)', () => {
     const skill = fs.readFileSync(path.join(target.treeDir, 'skills', 'gated-ship', 'SKILL.md'), 'utf8');
-    assert.match(skill, /heavy\.mjs --gate --cache -- <suite>/);
-    assert.doesNotMatch(skill, /heavy\.mjs --cache -- <suite>/);
+    assert.match(skill, /heavy\.mjs" --gate --cache -- <suite>/);
+    assert.doesNotMatch(skill, /heavy\.mjs" --cache -- <suite>/);
   });
 });
