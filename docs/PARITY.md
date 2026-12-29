@@ -207,9 +207,9 @@ The other clients run a skill by name, so a command that loads a skill is that s
 | Item | Claude Code | OpenCode | Codex | Copilot |
 |---|---|---|---|---|
 | `file:codex-hooks.json` | equivalent: `settings.json` `hooks` | equivalent: `plugins/guards.js` | present | equivalent: `tailor-agents.hooks.json` |
-| `file:codex.meta.json` | equivalent: `settings.meta.json` | gap: `opencode.json` holds no secrets or path tokens that need one | present | equivalent: `copilot.meta.json` |
+| `file:codex.meta.json` | equivalent: `settings.meta.json` | gap: no such file in the repo yet, although `sync.ps1` exports `opencode.meta.json` (`opencode.json` holds a path token) | present | equivalent: `copilot.meta.json` |
 | `file:config.toml` | equivalent: `settings.json` | equivalent: `opencode.json`, `env.json` | present | equivalent: `settings.json`, `mcp-config.json` |
-| `file:copilot.meta.json` | equivalent: `settings.meta.json` | gap: `opencode.json` holds no secrets or path tokens that need one | equivalent: `codex.meta.json` | present |
+| `file:copilot.meta.json` | equivalent: `settings.meta.json` | gap: no such file in the repo yet, although `sync.ps1` exports `opencode.meta.json` (`opencode.json` holds a path token) | equivalent: `codex.meta.json` | present |
 | `file:env.json` | equivalent: `settings.json` `env` | present | equivalent: `config.toml` `[shell_environment_policy]` | gap: no setting sets the shell tool's environment (CLIENT-FACTS Copilot "Shell tool environment") |
 | `file:hooks/cc/permission-request.js` | present | equivalent: `opencode.json` permissions and the guards plugin's `evaluate` hook (OPENCODE-FACTS §10) | equivalent: `hooks/codex-adapter.mjs permission-request` | equivalent: `hooks/copilot-adapter.mjs permission-request` |
 | `file:hooks/codex-adapter.mjs` | equivalent: `settings.json` runs the hooks of `hooks/cc/` directly (their native payload) | equivalent: `hooks/guard-core.mjs` | present | equivalent: `hooks/copilot-adapter.mjs` |
@@ -222,7 +222,7 @@ The other clients run a skill by name, so a command that loads a skill is that s
 | `file:plugins/guards.js` | equivalent: `settings.json` `hooks` | present | equivalent: `codex-hooks.json` | equivalent: `tailor-agents.hooks.json` |
 | `file:rules/tailor-agents.rules` | equivalent: pre-bash's `ask` for the commands of `shell-policy.json` (all of them; Codex prompts only for those a prefix rule states without catching harmless commands, and its adapter refuses the others, such as `wrangler deploy`, `shutdown`, `kubectl delete` and `aws s3 rm`, with the hint to ask in chat) | equivalent: the `opencode.json` ask rules generated from `shell-policy.json` | present | equivalent: the adapter refuses those commands with the ask hint (CLIENT-FACTS Copilot "`ask`") |
 | `file:settings.json` | present | equivalent: `opencode.json`, `env.json` | equivalent: `config.toml`, `codex-hooks.json` | present |
-| `file:settings.meta.json` | present | gap: `opencode.json` holds no secrets or path tokens that need one | equivalent: `codex.meta.json` | equivalent: `copilot.meta.json` |
+| `file:settings.meta.json` | present | gap: no such file in the repo yet, although `sync.ps1` exports `opencode.meta.json` (`opencode.json` holds a path token) | equivalent: `codex.meta.json` | equivalent: `copilot.meta.json` |
 | `file:tailor-agents.hooks.json` | equivalent: `settings.json` `hooks` | equivalent: `plugins/guards.js` | equivalent: `codex-hooks.json` | present |
 
 ### Guard data (`hooks/cc/client.json`)
@@ -325,7 +325,7 @@ The gap reasons are those of `file:plugins.json`: OpenCode loads only its own pl
 
 | Path | Client | Instead |
 |---|---|---|
-| `agents/` | Codex | agent roles in `config.toml` and `agent-roles/*.toml` |
+| `agents/` | Codex | agent roles in `config.toml` and `agents/*.toml` |
 | `rules/csharp.md` | OpenCode | inlined into the rules file (generated slot `rule-csharp-body`) |
 | `rules/justfile.md` | OpenCode | inlined into the rules file (generated slot `rule-justfile-body`) |
 | `rules/csharp.md` | Codex | inlined into the `AGENTS.md` block (generated slot `rule-csharp-body`) |
@@ -341,7 +341,7 @@ The gap reasons are those of `file:plugins.json`: OpenCode loads only its own pl
 | `gated-ship-push` | wording only: pre-bash's ask shows Claude Code's question | wording only: the ask rules show OpenCode's dialog | text: the guard refuses the push step; the user runs it | text: same as Codex |
 | `gated-ship-worktree` | wording only: the ask shows Claude Code's question | wording only: the ask shows OpenCode's dialog | text: a forward-slash path so Codex's rule asks | text: the guard refuses `git worktree remove --force` |
 | `global-frontmatter` | wording only: `CLAUDE.md` needs no frontmatter | wording only: `AGENTS.md` needs none | wording only: `AGENTS.md` needs none | text: `applyTo: "**"` (CLIENT-FACTS Copilot "`applyTo` patterns") |
-| `heavy-background` | text: "or run it in the background" (Claude's background shell) | gap: no background shell recorded | text: "here: how long you wait" (the shell call has no timeout: CLIENT-FACTS Codex "Long shell calls") | gap: an async shell is not probed |
+| `heavy-background` | text: "or run it in the background" (Claude's background shell) | gap: the shell tool takes `background` (OPENCODE-FACTS §9); not used, the stop guard cannot track it | text: "here: how long you wait" (the shell call has no timeout: CLIENT-FACTS Codex "Long shell calls") | gap: the rules use the powershell tool's `mode: "async"`, not probed |
 | `heavy-shell` | wording only: Claude Code's Bash tool is Git Bash | wording only: OpenCode's `shell` is Git Bash (OPENCODE-FACTS §2) | text: (Git Bash; `--pwsh` for PowerShell) | text: same as Codex |
 | `parallel-helpers-4` | text: "SendMessage, or" (message a running helper) | text: `subagent` with the helper's `sessionID` (OPENCODE-FACTS §9) | text: `followup_task`, or `send_input` | gap: no tool to message a running subagent recorded |
 | `rule-powershell-2` | text: "no hook noise," | wording only: the rule is the same | wording only | wording only |
