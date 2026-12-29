@@ -6831,11 +6831,11 @@ function gitWritesTree(args) {
 }
 
 // The file names a download takes from its addresses (https://example.com/x.js?v=1 and "$BASE/x.js" give x.js). An address
-// with no name the hook can read ("$URL") gives one that is no guard, so only a guard folder refuses it.
+// with no name the hook can read ("$URL", "$BASE/$f.js") gives one that is no guard, so only a guard folder refuses it.
 function addressNames(args) {
   const addresses = args.filter(arg => /^(?:[a-z][a-z\d+.-]*:\/\/|[\w-]+(?:\.[\w-]+)+\/|\$.*\/)/is.test(arg));
   const names = addresses.map(address => address.replace(/^[a-z][a-z\d+.-]*:\/\//i, '').replace(/[?#].*$/s, '').split('/').slice(1).pop());
-  return names.length === 0 ? ['download'] : names.map(name => name || 'index.html');
+  return names.length === 0 ? ['download'] : names.map(name => (/\$|%\w+%/.test(name) ? 'download' : name || 'index.html'));
 }
 
 const CURL_VALUE_LETTERS = 'AbcCdDeEFhHKmoPQrtTuUwxXyYz';
