@@ -422,6 +422,111 @@ describeEachClient(BASH_CLIENTS, target => {
     checkResult(runHook('cd ../keys && diff <(echo a) <(echo b) | rg BEGIN .', inSrc), 2, REFUSAL);
   });
 
+  // $HOME, a variable set to it and $env:USERPROFILE name the same folder as ~ does (R5-G2-01)
+  test('a search or a glob below the home folder is refused in every spelling when it reaches a key', () => {
+    const home = makeScratchTemp('pre-bash-home-keys').replace(/\\/g, '/');
+    for (const file of ['.ssh/id_ed25519', '.ssh/config', 'notes/a.txt']) {
+      fs.mkdirSync(path.dirname(path.join(home, file)), { recursive: true });
+      fs.writeFileSync(path.join(home, file), 'fake\n');
+    }
+    const options = { cwd: `${home}/notes`, env: { HOME: home, USERPROFILE: home } };
+    for (const command of ['cat ~/.ssh/*', 'cat $HOME/.ssh/*', 'cat "$HOME"/.ssh/*', 'cat $USERPROFILE/.ssh/*', 'rg BEGIN ~/.ssh', 'rg BEGIN $HOME/.ssh', 'rg BEGIN "${HOME}/.ssh"',
+      'D=$HOME/.ssh; rg BEGIN "$D"', 'D=$HOME/.ssh; cat $D/*', 'for f in $HOME/.ssh/*; do cat "$f"; done']) {
+      checkResult(runHook(command, options), 2, 'never read secrets from the shell');
+    }
+    for (const command of ['Get-Content $HOME\\.ssh\\*', 'Copy-Item $env:USERPROFILE\\.ssh\\* x', 'rg BEGIN $env:USERPROFILE\\.ssh', 'gc "$HOME\\.ssh\\*"']) {
+      checkResult(runHook(command, { ...options, tool: 'PowerShell' }), 2, 'never read secrets from the shell');
+    }
+    for (const command of ['cat $HOME/notes/*', 'rg x $HOME/notes', 'cat $NOPE/x/*', 'ls $HOME/.ssh/*']) checkResult(runHook(command, options), 0);
+  });
+
+  // fd -H is run to see what it lists; fd -x is judged by the program it runs (R5-G2-02, R5-G2-06, R5-G2-07)
+  test('fd -H is refused only when a command may read a secret file it lists', () => {
+    const makeTree = (name, files) => {
+      const cwd = makeScratchTemp(name).replace(/\\/g, '/');
+      for (const file of files) {
+        fs.mkdirSync(path.dirname(path.join(cwd, file)), { recursive: true });
+        fs.writeFileSync(path.join(cwd, file), 'FAKE=1\n');
+      }
+      return cwd;
+    };
+    const files = ['src/a.ts', 'core/SKILL.md', '.gitignore'];
+    const clean = makeTree('pre-bash-fd-clean', files);
+    const dirty = makeTree('pre-bash-fd-dirty', [...files, '.env', 'sub/.env']);
+    const REFUSAL = 'never read secrets from the shell';
+    const readers = ['fd -H . -x cat', 'fd -H . -X cat', 'fd -H -t f . -X rg KEY', 'fd -Hx cat', 'fd -HI -t f . -X cat', 'fd -H . -x cat {}', 'fd -H . --exec=cat', 'fd -H . -xcat'];
+    for (const mode of ['default', 'bypassPermissions']) {
+      for (const command of readers) checkResult(runHook(command, { cwd: dirty, mode }), 2, REFUSAL);
+    }
+    for (const command of ['fd -H . | xargs cat', 'fd -H | xargs cat', 'cat $(fd -H .)', 'fd -Hx cp {} x', 'fd -H . -x sh -c "cat {}"', 'fd -H . -x stat {} \\; | xargs cat', 'fd -H "$x" | xargs cat',
+      'fd -H -t d sub . | xargs tar czf x.tgz', 'echo "$(fd -H . | xargs cat)"', 'n=$(fd -H .); echo "x $(cat $n)"', 'n=$(fd -H .); echo "x $(echo "y $(cat $n)")"', 'echo "x `cat $(fd -H .)`"']) {
+      checkResult(runHook(command, { cwd: dirty }), 2, REFUSAL);
+    }
+    for (const command of ['$f = fd -H .; Write-Output "x $((gi $f).OpenText().ReadToEnd())"', 'Write-Output "x $(fd -H . | gc)"', '$f = fd -H .; Write-Output "x $(gc $f)"']) {
+      checkResult(runHook(command, { cwd: dirty, tool: 'PowerShell' }), 2, REFUSAL);
+    }
+    for (const command of ['fd -H . -x stat', 'fd -H . -x ls -la {}', 'fd -H . -X du -sh', 'fd -H . -x echo']) checkResult(runHook(command, { cwd: dirty }), 'ask', 'fd --exec');
+    for (const command of [`echo "x $(fd -H . | rg -c '')"`, 'n=$(fd -H .); echo "total: $n (files)"', `[ "$(fd -H . core | rg -c '')" -gt 3 ]`, `printf '%s\\n' "$(fd -H .)"`]) checkResult(runHook(command, { cwd: dirty }), 0);
+    checkResult(runHook('Write-Output "x $(fd -H .)"', { cwd: dirty, tool: 'PowerShell' }), 0);
+    // without fd nothing can be listed, and the refusal stays
+    if (spawnSync('fd', ['--version'], { encoding: 'utf8', timeout: 20000 }).status !== 0) return;
+    for (const cwd of [clean, dirty]) {
+      for (const command of ['fd -H . core | xargs ls -la', 'fd -H SKILL.md core | xargs rg -n name', 'fd -H .gitignore . | xargs cat', 'fd -HI -t d node_modules . | xargs du -sh', 'fd -H . core | sed "s/a/b/" | sort',
+        'diff <(fd -H . core | sort) <(fd -H . src | sort)']) {
+        checkResult(runHook(command, { cwd }), 0);
+      }
+    }
+    checkResult(runHook('fd -H . -x cat', { cwd: clean }), 'ask', 'fd --exec');
+    checkResult(runHook('fd -H . src -x stat {}', { cwd: clean }), 'ask', 'fd --exec');
+  });
+
+  // cp .env.example .env makes a new file from a template and shows no value (R5-G2-11)
+  test('a template is copied to a .env that is not there yet, and never over one that is', () => {
+    const empty = makeScratchTemp('pre-bash-template').replace(/\\/g, '/');
+    const filled = makeScratchTemp('pre-bash-template-filled').replace(/\\/g, '/');
+    for (const folder of [empty, filled]) fs.writeFileSync(path.join(folder, '.env.example'), 'KEY=\n');
+    fs.writeFileSync(path.join(filled, '.env'), 'FAKE=1\n');
+    const bash = ['cp .env.example .env', 'cp ./.env.example ./.env', 'cp -n .env.example .env', 'test -f .env || cp .env.example .env', 'install -m 600 .env.example .env'];
+    const powershell = ['Copy-Item .env.example .env', 'Copy-Item -Path .env.example -Destination .env', 'if (-not (Test-Path .env)) { Copy-Item .env.example .env }'];
+    for (const [tool, commands] of Object.entries({ Bash: bash, PowerShell: powershell })) {
+      for (const command of commands) {
+        checkResult(runHook(command, { cwd: empty, tool }), 0);
+        checkResult(runHook(command, { cwd: filled, tool }), 2, 'never overwrite a secret file: ');
+      }
+    }
+    checkResult(runHook('cp .env.example .env.local', { cwd: filled }), 0);
+    checkResult(runHook('cp .env.example .env.example.bak', { cwd: filled }), 0);
+    for (const command of ['cp .env x', 'cp .env .env.local', 'cp .env .env.example', 'cp .env.local .env', 'cp x.txt .env', 'cp -l .env.example .env', 'cp .env.example "$x/.env"', 'cp .env.example .env.production .env',
+      'install -m 600 .env x']) {
+      checkResult(runHook(command, { cwd: empty }), 2, 'never read secrets from the shell');
+    }
+  });
+
+  // After cd <folder>; or a newline the files are written there when the cd cannot fail: the folder is on disk (R5-G2-08)
+  test('a write after cd <folder>; is judged in that folder when it exists, and refused where the cd may fail or not run', () => {
+    const folder = `${makeScratchTemp('pre-bash-settled').replace(/\\/g, '/')}/${TEMP_NAME}/work`;
+    fs.mkdirSync(`${folder}/sub`, { recursive: true });
+    const temp = path.posix.dirname(path.posix.dirname(folder));
+    const inTemp = { env: { TEMP: temp, TMP: temp } };
+    const T = `/tmp/${TEMP_NAME}/work`;
+    for (const command of [`cd ${T}; echo x > f`, `cd ${T}\necho x > f`, `cd ${T}; cat > f <<EOF\nx\nEOF`, `cd "${folder}"; node x.mjs > f`, `cd ${T} && node x; echo x > f`, `cd ${T}; cd sub; echo x > f`, `D=${T}; cd "$D"; echo x > f`,
+      `cd ${T}; for i in 1 2; do echo $i > f$i; done`, `cd ${T}; echo x | tee f`, `cd ${T}; bash -c 'echo x > f'`, `cd ${T}; echo x > ../f`]) {
+      checkResult(runHook(command, inTemp), 0);
+    }
+    for (const command of [`(cd ${T}); echo x > f`, `(true; cd ${T}; true); echo x > f`, `x && cd ${T}; echo x > f`, `if x; then true; cd ${T}; fi; echo x > f`, `case x in a) true; cd ${T};; esac; echo x > f`, `cd ${T} | cat; echo x > f`,
+      `cd ${T} & echo x > f`, `cd ${T}; cd nosuch; echo x > f`, `cd ${T}; cd -; echo x > f`, `cd ${T}; . ./x.sh; echo x > f`, `cd ${T}; eval "cd /c/repo"; echo x > f`, `cd ${T}; if x; then cd /c/repo; fi; echo x > f`,
+      `cd ${T}; while x; do echo x > f; cd ..; done`, `rm -r ${T}; cd ${T}; echo x > f`, `alias cd=true; cd ${T}; echo x > f`, `trap 'cd /c/repo' DEBUG; cd ${T}; echo x > f`, `bash -c 'cd ${T}; true'; echo x > f`, `cd ${T}; echo x > ../../../f`,
+      `cd ${T}; cd ../..; echo x > f`, `cd $TEMP/${TEMP_NAME}/work; cd ${'../'.repeat(20)}; echo x > f`, 'cd ~; cd ..; echo x > f', 'cd ~/x && cd ../../.. && echo x > f']) {
+      checkResult(runHook(command, inTemp), 2, 'shell writes to');
+    }
+    const windowsFolder = folder.replaceAll('/', '\\');
+    for (const command of [`Set-Location "${windowsFolder}"; "x" > f`, `cd "${windowsFolder}"; "x" | Set-Content f`, `$d = "${windowsFolder}"; Set-Location $d\n"x" > f`]) checkResult(runHook(command, { ...inTemp, tool: 'PowerShell' }), 0);
+    for (const command of [`if ($x) { Set-Location "${windowsFolder}" }; "x" > f`, `Set-Location "${windowsFolder}"; Pop-Location; "x" > f`, `Set-Location "${windowsFolder}"; & { Set-Location C:\\ }; "x" > f`,
+      `Set-Location "${windowsFolder}"; 1..2 | % { "x" > f; cd C:\\ }`]) {
+      checkResult(runHook(command, { ...inTemp, tool: 'PowerShell' }), 2, 'shell writes to');
+    }
+  });
+
   // The names of a folder with a .env in it may be shown, counted and kept; what may open the files is refused (R4-G1PB3-04).
   // A PowerShell * that stands for properties, services or a pattern names no file (R4-G1PB3-03)
   test('a listing of a folder with a secret file is refused only when a command may read the files', () => {
@@ -726,7 +831,8 @@ describeEachClient(BASH_CLIENTS, target => {
     fs.mkdirSync(path.dirname(projectFile), { recursive: true });
     assert.equal(spawnSync('git', ['init', '-q'], { cwd: repo, encoding: 'utf8', timeout: 20000 }).status, 0);
     const uses = ['node --env-file=.env app.js', 'docker compose --env-file .env up', 'uv run --env-file .env python app.py',
-      'ssh -i ~/.ssh/id_ed25519 host uptime'];
+      'ssh -i ~/.ssh/id_ed25519 host uptime', 'npx dotenv -e .env -- npm test', 'npx env-cmd -f .env npm test', 'npx dotenvx run -f .env -- npm test',
+      'python -m dotenv -f .env run -- python app.py'];
     const check = (user, project, expected) => {
       for (const [file, text] of [[userFile, user], [projectFile, project]]) {
         if (text === null) fs.rmSync(file, { force: true });
@@ -1553,6 +1659,7 @@ describe('every refusal text of pre-bash.js has a case', () => {
     ['the files this rg search would read could not be listed in time for secret files', 'needs an rg listing that times out'],
     [' is told to switch every hook off', "the client's own command that switches every hook off (this file)"],
     ['the redirect writes it', "the rule for shell writes into the client's own files refuses it first; this one is left for a config dir below temp"],
+    ['never overwrite a secret file: ', 'needs a folder with a .env in it: "a template is copied to a .env that is not there yet ..." (this file)'],
     ['unsetting core.hooksPath turns the hooks off', 'needs a repo whose key points at a hook folder (this file)'],
   ]);
   const LITERAL = /\b(?:stop|advise|lib\.block)\(\s*(?:HOOK,\s*)?(['"`])((?:\\.|(?!\1).)*)\1/g;
