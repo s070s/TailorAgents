@@ -959,6 +959,92 @@ describeEachClient(BASH_CLIENTS, target => {
       checkResult(runHook('git commit -q -m x -a', { cwd: repo }), 2, REFUSAL);
     });
 
+    // The commands name no secret file: git lists what they take (stagedFiles of re-artifacts.js), in any repo.
+    const TAKES = 'never commit secrets';
+
+    test('git add of a folder, of everything or of a pattern refuses a new secret file git would take', () => {
+      const repo = makeRepo('secret-add', { files: { ...SOURCES, '.env': 'A=1', 'config/server.key': 'k', 'notes.list': 'notes.md\n', 'env.list': '.env\n' },
+        tracked: ['src/app.ts'] });
+      for (const command of ['git add -A', 'git add .', 'git add --all', 'git stage -A', 'git add config', 'git add *', 'git add -A && git commit -m x', 'cd src && git add -A',
+        `git -C ${repo} add -A`, `git --git-dir=${repo}/.git --work-tree=${repo} add -A`, 'git add --pathspec-from-file=env.list', 'bash -c "git add -A"',
+        "git add -A -- . ':!.env'"]) checkResult(runHook(command, { cwd: repo }), 2, TAKES);
+      checkResult(runHook('git add -A', { cwd: repo, tool: 'PowerShell' }), 2, TAKES);
+      checkResult(runHook('git add -A', { cwd: repo }), 2, "git add -A -- . ':!.env' ':!config/server.key'");
+      for (const command of ['git add src', 'git add src/app.ts notes.md', "git add -A -- . ':!.env' ':!config'", 'git add -u', 'git add -n .', 'git add', 'cd src && git add .',
+        'git add --pathspec-from-file=notes.list', 'git add --pathspec-from-file=-', 'git commit -m x', "git submodule foreach 'git add -A'"]) checkResult(runHook(command, { cwd: repo }), 0);
+      assert.equal(fs.existsSync(path.join(repo, '.git', 'index.lock')), false);
+      const ignored = makeRepo('secret-ignored', { files: { ...SOURCES, '.env': 'A=1', '.env.example': 'A=' }, tracked: ['src/app.ts'], ignore: '.env\n' });
+      for (const command of ['git add -A', 'git add .', 'git add .env.example', 'git add -A && git commit -m x']) checkResult(runHook(command, { cwd: ignored }), 0);
+      checkResult(runHook('git add -f .', { cwd: ignored }), 2, TAKES);
+      const folder = makeScratchTemp('pre-bash-secret-no-repo');
+      checkResult(runHook('git add -A', { cwd: folder }), 0);
+      // the hint keeps the flags and paths of the command
+      checkResult(runHook('git add -f .', { cwd: ignored }), 2, "git add -f -- . ':!.env'");
+    });
+
+    test('git add of everything after a cd is checked in the folder the cd goes to, in the repo at hand when it is computed', () => {
+      const dirty = makeRepo('secret-cd', { files: { ...SOURCES, '.env': 'A=1' }, tracked: ['src/app.ts'] });
+      const clean = makeRepo('secret-cd-clean', { files: SOURCES, tracked: ['src/app.ts'] });
+      const refused = [['Bash', 'cd "$(git rev-parse --show-toplevel)" && git add -A'], ['Bash', 'cd "$ROOT" && git add -A'],
+        ['Bash', 'git -C "$(git rev-parse --show-toplevel)" add -A'], ['Bash', 'root=$(git rev-parse --show-toplevel); git -C "$root" add -A'],
+        ['PowerShell', '$root = git rev-parse --show-toplevel; git -C $root add -A'], ['Bash', `(cd ${clean} && git status); git add -A`],
+        ['Bash', `cd ${clean}; cd ${dirty}; git add -A`]];
+      for (const [tool, command] of refused) checkResult(runHook(command, { cwd: dirty, tool }), 2, TAKES);
+      const passing = [['Bash', `cd ${clean}; git add -A`], ['Bash', `cd ${clean}\ngit add -A\ngit commit -m x`], ['PowerShell', `cd ${clean}; git add -A`],
+        ['PowerShell', `Push-Location ${clean}; git add -A; Pop-Location`], ['Bash', `r=${clean}; cd $r; git add -A`]];
+      for (const [tool, command] of passing) checkResult(runHook(command, { cwd: dirty, tool }), 0);
+    });
+
+    test('a commit passes when the same line takes the secret file out of the index first', () => {
+      const repo = makeRepo('secret-unstaged', { files: { ...SOURCES, '.env': 'A=1' }, tracked: ['src/app.ts'] });
+      assert.equal(git(repo, 'add', '-f', '.env').status, 0);
+      for (const command of ['git rm --cached .env && git commit -m x', 'git restore --staged .env && git commit -m x', 'git reset HEAD .env && git commit -m x',
+        'git reset -q && git add notes.md && git commit -m x', 'git restore --staged . && git add notes.md && git commit -m x']) checkResult(runHook(command, { cwd: repo }), 0);
+      for (const command of ['git commit -p', 'git reset --soft HEAD~1 && git commit -m x', 'git restore --staged notes.md && git commit -m x', 'git rm --cached src/app.ts && git commit -m x',
+        'cd "$ROOT" && git commit -m x']) checkResult(runHook(command, { cwd: repo }), 2, TAKES);
+    });
+
+    test('a change of a tracked .env is refused, one of a tracked test certificate is not', () => {
+      const tracked = ['src/app.ts', 'tests/cert.pem', '.envrc'];
+      const files = { ...SOURCES, 'tests/cert.pem': 'c', '.envrc': 'e' };
+      const certificates = makeRepo('secret-certificates', { files, tracked });
+      const withEnv = makeRepo('secret-tracked', { files: { ...files, '.env.production': 'A=1', 'old/.env': 'A=1' }, tracked: [...tracked, '.env.production', 'old/.env'] });
+      for (const repo of [certificates, withEnv]) tracked.forEach(file => fs.writeFileSync(path.join(repo, file), 'changed'));
+      const takesAll = ['git commit -am x', 'git commit -a -m x', 'git add -A', 'git add -u', 'git add -p'];
+      for (const command of [...takesAll, 'git add tests', 'git commit -m x tests/cert.pem']) checkResult(runHook(command, { cwd: certificates }), 0);
+      // a deleted secret file takes nothing into the repo
+      fs.rmSync(path.join(withEnv, 'old/.env'));
+      for (const command of ['git commit -am x', 'git add -A', 'git commit -m x -- old/.env']) checkResult(runHook(command, { cwd: withEnv }), 0);
+      fs.writeFileSync(path.join(withEnv, '.env.production'), 'A=2');
+      for (const command of [...takesAll, 'git commit -m x -- .env.production']) checkResult(runHook(command, { cwd: withEnv }), 2, TAKES);
+      for (const command of ['git commit -m x', 'git commit -m x src/app.ts']) checkResult(runHook(command, { cwd: withEnv }), 0);
+    });
+
+    test('a commit refuses a secret file the index adds, but not one a merge brings or a renamed one', () => {
+      const repo = makeRepo('secret-staged', { files: { ...SOURCES, 'server.key': 'k' }, tracked: ['src/app.ts'] });
+      fs.writeFileSync(path.join(repo, 'src/app.ts'), 'changed');
+      checkResult(runHook('git commit -m x', { cwd: repo }), 0);
+      assert.equal(git(repo, 'add', '-f', 'server.key').status, 0);
+      for (const command of ['git commit -m x', 'git commit --amend --no-edit', 'git commit -i -m x src/app.ts']) checkResult(runHook(command, { cwd: repo }), 2, TAKES);
+      checkResult(runHook('git commit -m x', { cwd: repo }), 2, 'git rm --cached server.key');
+      for (const command of ['git commit -m x src/app.ts', 'git commit --dry-run', 'git rm --cached server.key']) checkResult(runHook(command, { cwd: repo }), 0);
+      // the owner committed it: a rename and an amend add nothing new
+      assert.equal(git(repo, 'commit', '-q', '-m', 'key').status, 0);
+      assert.equal(git(repo, 'mv', 'server.key', 'test.key').status, 0);
+      for (const command of ['git commit -m x', 'git commit --amend --no-edit']) checkResult(runHook(command, { cwd: repo }), 0);
+      const merging = makeRepo('secret-merge', { files: SOURCES, tracked: ['src/app.ts'] });
+      git(merging, 'checkout', '-q', '-b', 'topic');
+      fs.writeFileSync(path.join(merging, 'cert.pem'), 'c');
+      git(merging, 'add', '-f', 'cert.pem');
+      git(merging, 'commit', '-q', '-m', 'cert');
+      git(merging, 'checkout', '-q', '-');
+      assert.equal(git(merging, 'merge', '--no-commit', '--no-ff', 'topic').status, 0);
+      checkResult(runHook('git commit --no-edit', { cwd: merging }), 0);
+      fs.writeFileSync(path.join(merging, 'new.pem'), 'n');
+      git(merging, 'add', '-f', 'new.pem');
+      checkResult(runHook('git commit --no-edit', { cwd: merging }), 2, TAKES);
+    });
+
     test('a file with the size and SHA-256 of a target is refused under any name (F6-09)', () => {
       const bytes = 'firmware bytes';
       const sha256 = crypto.createHash('sha256').update(bytes).digest('hex');
@@ -1305,6 +1391,7 @@ describe('every refusal text of pre-bash.js has a case', () => {
     ['the command nests brackets more than', 'a bracket nest deeper than the cap (this file)'],
     ['search root has too many {...} alternatives to check', 'the parse refuses a group over 64 alternatives first (case "a {...} group has more than")'],
     ['search root glob matches too many folders near other clients', 'needs more than 500 real folders (tests/core/search-roots.test.mjs has the junction cases)'],
+    ['never commit secrets: git ', 'needs a repo with a secret file: "git add of a folder, of everything or of a pattern ..." (this file)'],
     ['the files this rg search would read could not be listed in time for secret files', 'needs an rg listing that times out'],
     ['unsetting core.hooksPath turns the hooks off', 'needs a repo whose key points at a hook folder (this file)'],
   ]);

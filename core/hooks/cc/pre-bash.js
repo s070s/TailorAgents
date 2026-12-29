@@ -466,6 +466,10 @@ const POWERSHELL_CONDITION_KEYWORDS = new Set(['if', 'elseif', 'while', 'until',
 // the changes to a file)
 const GIT_SECRET_READ_SUBCOMMANDS = new Set(['grep', 'blame', 'diff', 'cat-file', 'archive', 'mv', 'add', 'stage',
   'hash-object', 'update-index', 'format-patch']);
+// Secret names a repository may hold on purpose (test certificates, a direnv file): once git tracks such a file, its
+// changes may be committed. A tracked .env, credential store or private SSH key may not.
+const SHAREABLE_SECRET_NAME = /^(?!\.env\.|id_(?:rsa|dsa|ecdsa|ed25519)).*\.(?:pem|key|pfx|p12)$|^(?:\.envrc|mise\.local\.toml)$/i;
+const MAX_STAGED_SECRETS_SHOWN = 3;
 // git log -p -- .env and git log -L1,2:.env show the file's changes; git log --oneline -- .env only its commits
 // (git diff-tree, diff-index and diff-files likewise print a patch only with a patch flag)
 const GIT_PATCH_LOG_SUBCOMMANDS = new Set(['log', 'reflog', 'whatchanged', 'diff-tree', 'diff-index', 'diff-files']);
@@ -3603,16 +3607,18 @@ function withoutFlagValues(args, valueFlags, valueLetterGroup) {
 }
 
 // git add/stage/mv/update-index --add/commit -a of a reverse-engineering target in a repo with .agents/project/re/
-// (re-artifacts.js). Loaded when a git call needs it: a missing module ends in the hook's own fail-closed refusal.
+// (re-artifacts.js), and an add or a commit of a secret file in any repo. Loaded when a git call needs it: a missing
+// module ends in the hook's own fail-closed refusal.
 const GIT_RE_GUARDED = new Set(['add', 'stage', 'mv', 'update-index', 'commit']);
 function checkGitReArtifacts(globalArgs, subcommand, rest, flagWords, context, inputUnknown, prefixWords) {
-  if (!GIT_RE_GUARDED.has(subcommand)) return;
+  // (in a submodule of git submodule foreach, whose folder the hook does not know, git would list the wrong files)
+  if (!GIT_RE_GUARDED.has(subcommand) || context.inSubmodules) return;
   const commitAll = subcommand === 'commit'
     && (hasGitFlag(flagWords, '--all', 5) || shortGroupHas(flagWords, 'a', GIT_COMMIT_VALUE_LETTERS));
   // names from xargs, fd -x {} or a variable cannot be listed; a commit message may hold a variable
   const computedNames = subcommand !== 'commit'
     && [...globalArgs, ...rest].some(word => word.includes('{}') || isComputedWord(word) || EMBEDDED_EXPANSION.test(word));
-  const verdict = require('./re-artifacts').check({
+  const call = {
     globalArgs,
     prefixWords,
     flagWords,
@@ -3624,8 +3630,73 @@ function checkGitReArtifacts(globalArgs, subcommand, rest, flagWords, context, i
     inputUnknown: inputUnknown || computedNames,
     commitAll,
     commitPathspecs: subcommand === 'commit' ? flagWords.filter(word => !word.startsWith('-')) : [],
-  });
+  };
+  const verdict = require('./re-artifacts').check(call);
   if (verdict) stop(verdict.rule, verdict.hint);
+  if (['add', 'stage', 'commit'].includes(subcommand)) checkGitStagedSecrets(call, context);
+}
+
+// git add -A, git add <folder>, git commit -a and a commit of what is staged take files the command does not name: refused
+// when git lists a secret file among them (SHAREABLE_SECRET_NAME: only a new one). Silent when git cannot list them.
+function checkGitStagedSecrets(call, context) {
+  const globalArgs = withoutComputedFolders(call.globalArgs);
+  const isInteractive = call.subcommand === 'commit' && (hasGitFlag(call.flagWords, '--patch', 5)
+    || hasGitFlag(call.flagWords, '--interactive', 6) || shortGroupHas(call.flagWords, 'p', GIT_COMMIT_VALUE_LETTERS));
+  const { stagedFiles } = require('./re-artifacts');
+  for (const folder of context.gitFolders) {
+    const staged = stagedFiles({ ...call, folder, globalArgs, takesChanges: call.commitAll || isInteractive }, lib.secrets.isSecretPath);
+    const isTaken = file => (file.isNew || !SHAREABLE_SECRET_NAME.test(path.basename(file.path)))
+      && !(call.subcommand === 'commit' && context.unstagedPaths.some(isUnstaged => isUnstaged(file.path)));
+    const files = staged ? staged.files.filter(isTaken) : [];
+    if (files.length === 0) continue;
+    const names = files.map(file => path.relative(staged.folder, file.path).replace(/\\/g, '/'));
+    const shown = names.slice(0, MAX_STAGED_SECRETS_SHOWN);
+    const more = names.length > shown.length ? ` and ${names.length - shown.length} more` : '';
+    stop(`never commit secrets: git ${call.subcommand} would take ${shown.join(', ')}${more}`, stagedSecretHint(call, files[0].isNew, shown));
+  }
+}
+
+function stagedSecretHint(call, isNew, names) {
+  if (call.subcommand === 'commit') {
+    return isNew ? `git rm --cached ${names.map(shellQuoted).join(' ')} and a .gitignore line for it; a file the branch holds on purpose: ask`
+      : 'git commit <paths> without it; else ask';
+  }
+  // the command as it was, with the secret files left out
+  const dashes = call.rest.indexOf('--');
+  const flags = call.rest.filter((word, index) => word.startsWith('-') && (dashes < 0 || index < dashes));
+  const paths = call.rest.filter(word => !flags.includes(word) && word !== '--').map(shellQuoted);
+  const words = ['git', call.subcommand, ...flags, '--', ...(paths.length > 0 ? paths : ['.']), ...names.map(name => `':!${name}'`)];
+  return isNew ? `a .gitignore line for it, or ${words.join(' ')}` : `${words.join(' ')}; else ask`;
+}
+
+// The global flags of git without a -C the hook cannot read (git -C "$root" add -A): the folder is then most likely the
+// repo the line works in already.
+function withoutComputedFolders(globalArgs) {
+  const isComputed = index => globalArgs[index] === '-C' && EMBEDDED_EXPANSION.test(globalArgs[index + 1] || '');
+  return globalArgs.filter((arg, index) => !isComputed(index) && !(index > 0 && isComputed(index - 1)));
+}
+
+// git rm --cached .env, git restore --staged .env, git reset [HEAD] [.env]: a commit later in the line does not take these
+// files, although git still lists them now.
+function recordUnstagedPaths(globalArgs, subcommand, rest, context) {
+  const isUnstaging = (subcommand === 'rm' && hasGitFlag(rest, '--cached', 3))
+    || (subcommand === 'restore' && hasGitFlag(rest, '--staged', 4, 'S'))
+    || (subcommand === 'reset' && !hasGitFlag(rest, '--soft', 4) && !hasGitFlag(rest, '--patch', 3, 'p'));
+  if (!isUnstaging) return;
+  const words = rest.filter(word => !word.startsWith('-'));
+  const changes = gitFolderChanges(withoutComputedFolders(globalArgs), []);
+  for (const start of context.gitFolders) {
+    const folder = changes.reduce(enterFolder, start);
+    const namesFile = word => GIT_PATHSPEC.test(word) || pathExists(folder, toWindowsPath(word));
+    // (git reset HEAD .env, git reset abc123: a revision first)
+    const paths = subcommand === 'reset' && words.length > 0 && !rest.includes('--') && !namesFile(words[0]) ? words.slice(1) : words;
+    if (subcommand === 'reset' && paths.length === 0) context.unstagedPaths.push(() => true);
+    for (const word of paths) {
+      const matcher = GIT_PATHSPEC.test(word) ? require('./re-artifacts').globToRegExp(word) : null;
+      const target = path.resolve(folder, toWindowsPath(word));
+      context.unstagedPaths.push(file => (matcher ? matcher.test(lib.normalizeSlashes(path.relative(folder, file))) : foreign.isWithin(file, target)));
+    }
+  }
 }
 
 // The arguments as git's words ('git reset --hard') when checkGit would refuse them for discarding or stashing
@@ -3655,6 +3726,7 @@ function checkGit(args, context, inputUnknown = false, prefixWords = []) {
   checkGitNoVerify(subcommand, flagWords);
   checkGitSecretReads(subcommand, rest);
   checkGitReArtifacts(args.slice(0, index), subcommand, rest, flagWords, context, inputUnknown, prefixWords);
+  recordUnstagedPaths(args.slice(0, index), subcommand, rest, context);
   if (subcommand === 'config') {
     checkGitHooksUnset(args.slice(0, index), rest, context, prefixWords);
     checkGitConfig(rest, context);
@@ -3741,7 +3813,8 @@ function computedFolderReason(tokens, args) {
 }
 
 // The commands git runs itself, from git's own words: the words after submodule foreach or bisect run, and the value of
-// each rebase --exec: { words, isText: one word, a text git hands to a shell (no word: a $( ) or xargs gives it) }.
+// each rebase --exec: { words, isText: one word, a text git hands to a shell (no word: a $( ) or xargs gives it),
+// inSubmodules: it runs in the folders of the submodules }.
 // `goesOn`: a $( ) or the input of xargs adds words at the end.
 function gitInnerCommands(tokens, goesOn) {
   const values = tokens.map(token => token.value);
@@ -3752,7 +3825,7 @@ function gitInnerCommands(tokens, goesOn) {
   if (runsAt < 0 || !GIT_COMMAND_RUNNERS.has(values[index]) || GIT_COMMAND_RUNNERS.get(values[index]) !== values[runsAt]) return [];
   const start = values.findIndex((value, at) => at > runsAt && !value.startsWith('-'));
   const words = start < 0 ? [] : tokens.slice(start);
-  return [{ words, isText: words.length + (goesOn ? 1 : 0) < 2 }];
+  return [{ words, isText: words.length + (goesOn ? 1 : 0) < 2, inSubmodules: values[index] === 'submodule' }];
 }
 
 // The value of each -x and --exec of git rebase: the next word (-x 'npm test', -ix 'npm test') or glued on (--exec='npm
@@ -5552,6 +5625,8 @@ function analyzeGitInnerCommands(command, start, context, depth) {
   const writtenInner = written ? gitInnerCommands(written.slice(1), goesOn) : [];
   const shell = ['sh', '-c'].map(value => ({ type: 'word', value, quoted: false, expansions: [], refs: [], braces: false }));
   const cause = blockCause;
+  const { inSubmodules } = context;
+  context.inSubmodules = inSubmodules || inner.some(entry => entry.inSubmodules);
   inner.forEach(({ words, isText }, at) => {
     const asCommand = tokens => (isText ? [...shell, ...tokens] : tokens);
     const reading = { ...command, words: asCommand(words), writtenWords: writtenInner[at] && asCommand(writtenInner[at].words),
@@ -5561,6 +5636,7 @@ function analyzeGitInnerCommands(command, start, context, depth) {
     else analyzeCommand(reading, false, context, depth + 1);
     blockCause = cause;
   });
+  context.inSubmodules = inSubmodules;
   return inner.some(({ isText }) => !isText);
 }
 
@@ -6796,6 +6872,7 @@ function checkFoldersHoldingRoots(scope, context, checksForeign = true) {
 // go back); kept for the rest of the command line, nested shells included. The newest folder comes last: the next
 // relative cd starts from it.
 function recordDirectoryChange(command, context) {
+  recordGitFolder(command, context);
   const words = command.words.map(token => token.value);
   const start = commandStart(words, null, context.dialect);
   const name = start < words.length ? commandName(words[start]) : null;
@@ -6814,6 +6891,19 @@ function recordDirectoryChange(command, context) {
   const cdPathDirectories = name === 'cd' && target !== undefined ? cdPathTargets(target.value, latest, context) : [];
   const added = [...new Set([...directories, ...cdPathDirectories])];
   context.pathDirectories = [...context.pathDirectories.filter(folder => !added.includes(folder)), ...added];
+}
+
+// context.gitFolders: where a git command after this one works, for the listing of what it stages. Only the folder the
+// last cd goes to; one the hook cannot read (cd "$(git rev-parse --show-toplevel)", cd "$root", popd) leaves it as it was.
+function recordGitFolder(command, context) {
+  const words = command.words.map(token => token.value);
+  const start = commandStart(words, null, context.dialect);
+  if (start >= words.length || !DIRECTORY_COMMANDS.has(commandName(words[start]))) return;
+  const target = directoryChangeTarget(command.words.slice(start + 1).filter(token => token.value.toLowerCase() !== '/d'), context.dialect);
+  if (!target || target.value === '-') return;
+  const texts = Array.isArray(target.candidates) ? target.candidates : directoryTargetTexts(target, context.dialect);
+  const folders = texts.filter(text => !/\$\(|`/.test(text)).map(text => foreign.directoryOf(text, context.gitFolders)).filter(Boolean);
+  if (folders.length > 0) context.gitFolders = [...new Set(folders.map(toWindowsPath))];
 }
 
 // The folders a cd goes to for the values its variables may hold (context.candidates), for the secret, guard and git
@@ -11100,6 +11190,8 @@ function analyzeText(text, context, depth, dialect, inputsRunAsScript = false) {
   const scriptGroups = [];
   // a posix ( ) subshell's TEMP=x or export ends with it: the variables as they were before each open (
   const subshellProfileVariables = [];
+  const subshellGitFolders = [];
+  const startGitFolders = context.gitFolders;
   collectConfirmation(context);
   commands.forEach((unexpanded, index) => {
     stopWhenOutOfTime();
@@ -11117,6 +11209,7 @@ function analyzeText(text, context, depth, dialect, inputsRunAsScript = false) {
     }
     for (let open = 0; dialect === 'posix' && open < command.opensBefore; open++) {
       subshellProfileVariables.push(new Set(context.profileVariables));
+      subshellGitFolders.push(context.gitFolders);
     }
     checkBodies(command.bodies);
     const runsAsScript = inputsRunAsScript || insideScriptGroup || feedsShellAt[index];
@@ -11134,6 +11227,7 @@ function analyzeText(text, context, depth, dialect, inputsRunAsScript = false) {
     recordDirectoryChange(command, context);
     for (let close = 0; dialect === 'posix' && close < command.closesAfter && subshellProfileVariables.length > 0; close++) {
       context.profileVariables = subshellProfileVariables.pop();
+      context.gitFolders = subshellGitFolders.pop();
     }
     analyzeTextPipedToInvokeExpression(commands, index, producers, context, depth);
     checkTextPipedToShell(commands, index, producers[index], context, depth);
@@ -11154,6 +11248,7 @@ function analyzeText(text, context, depth, dialect, inputsRunAsScript = false) {
   // a cd inside the text moves the folder its own .NET reads name their file from
   if (dialect === 'powershell') checkPowershellSecretReads(text, { ...context, cwd: null });
   context.cwd = startCwd;
+  context.gitFolders = startGitFolders;
   context.dialect = startDialect;
   context.depth = startDepth;
   context.namesUse = startNamesUse;
@@ -11255,14 +11350,17 @@ lib.main(HOOK, input => {
   // candidates: every literal text a variable may hold by now, for the checks that refuse by path (see candidateTexts);
   // candidateBlocks: the open blocks of the text being read; candidateDirectories: the folders a cd reaches with them
   // commandTexts: the texts of noteCommandTexts
+  // gitFolders: see recordGitFolder; unstagedPaths: tests for the files of recordUnstagedPaths
   // namesUse: what the command being read does with file names (namesUseOf); blockItem: the names $_ of the next script
   // block may be (bindFedNames); passesNames: the command being checked only passes on the names among its words
+  // inSubmodules: the command being checked is one of git submodule foreach (analyzeGitInnerCommands)
   // confirmations: the asks of the commands checked so far (collectConfirmation), confirmation the current one's
   const context = { raw: command, cwd: startDirectory, inputCwd: startDirectory, confirmation: null, confirmations: [],
     definesFunction: false, runsInBackground, monitored, sleepSeconds: 0,
     dialect: null, depth: 0, profileVariables: new Set(), knownValues: new Map(), uncertainRun: false,
     candidates: new LayeredValues(new Map()), candidateBlocks: [], candidateDirectories: [],
-    namesUse: null, blockItem: null, passesNames: false, commandTexts: new Set(),
+    namesUse: null, blockItem: null, passesNames: false, inSubmodules: false, commandTexts: new Set(), unstagedPaths: [],
+    gitFolders: [toWindowsPath(startDirectory)],
     ambiguousVariables: ambiguousVariables(command), envSetupShadowed: ENV_SETUP_TOOL_DEFINITION.test(command),
     unknownValues: new Set(POWERSHELL_VARIABLE_WRITE.test(command) ? ['powershell'] : []),
     pathDirectories: [foreign.directoryOf(path.resolve(startDirectory), [])].filter(Boolean) };

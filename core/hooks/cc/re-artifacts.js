@@ -5,6 +5,7 @@
 // below (disc and ROM images, firmware images, app packages and binaries, Ghidra projects). A repo without that
 // folder is never touched: it costs one existence check per folder level up to the repo root. Kept apart from
 // secrets.js so targets.json stays readable. Node built-ins only; the caller passes the function that runs git.
+// stagedFiles lists what an add or a commit takes in any repo, for pre-bash's check of secret files.
 // Names are compared in lower case: Windows file names ignore case.
 
 const fs = require('fs');
@@ -14,6 +15,8 @@ const crypto = require('crypto');
 const RE_FOLDER = ['.agents', 'project', 're'];
 const TARGETS_FILE = 'targets.json';
 const LISTING_TIMEOUT_MS = 8000;
+// stagedFiles runs in every repo and may stay silent, so a slow listing must not hold the call
+const STAGED_LISTING_TIMEOUT_MS = 2500;
 const FATAL_STATUS = 128;
 const SHA256_TEXT = /^[0-9a-f]{64}$/i;
 const HASH_CHUNK_BYTES = 1 << 20;
@@ -78,12 +81,12 @@ function globToRegExp(glob) {
   return new RegExp(anchored ? `^${source}$` : `(^|/)${source}$`, 'i');
 }
 
-// The top of the repo that holds `folder` (the nearest folder up with a .git entry) when it has .agents/project/re/;
-// null otherwise. git prints its paths relative to this top.
-function findReRepoTop(folder) {
+// The top of the repo that holds `folder` (the nearest folder up with a .git entry); null outside a repo. git prints its
+// paths relative to this top.
+function findRepoTop(folder) {
   let current = path.resolve(folder);
   for (;;) {
-    if (fs.existsSync(path.join(current, '.git'))) return isDirectory(path.join(current, ...RE_FOLDER)) ? current : null;
+    if (fs.existsSync(path.join(current, '.git'))) return current;
     const parent = path.dirname(current);
     if (parent === current) return null;
     current = parent;
@@ -222,7 +225,8 @@ function reTopOf(places, folder) {
   const hasReFolder = candidate => isDirectory(path.join(candidate, ...RE_FOLDER));
   if (places.workTree) return hasReFolder(places.workTree) ? places.workTree : null;
   if (places.gitDir) return [folder, path.dirname(places.gitDir)].find(hasReFolder) || null;
-  return findReRepoTop(folder);
+  const top = findRepoTop(folder);
+  return top !== null && hasReFolder(top) ? top : null;
 }
 
 function listingFailure(what) {
@@ -262,12 +266,16 @@ function safeGlobalArgs(globalArgs, toPath) {
 // git's messages in English whatever the user's language: gitListing reads the text "did not match any file"
 const ENGLISH_GIT_ENV = { LC_ALL: 'C', LANGUAGE: 'C' };
 
+function runGit(call, args, timeout) {
+  const config = ['-c', 'core.quotePath=false', '-c', 'core.fsmonitor=false'];
+  return call.run('git', [...safeGlobalArgs(call.globalArgs, call.toPath), ...config, ...args],
+    { cwd: call.folder, timeout, env: { ...process.env, ...call.gitEnv, ...ENGLISH_GIT_ENV } });
+}
+
 // The text lines of a git run, and whether it named a pathspec that matches no file; null when git did not run (time
 // out, no git).
 function gitListing(call, args) {
-  const config = ['-c', 'core.quotePath=false', '-c', 'core.fsmonitor=false'];
-  const result = call.run('git', [...safeGlobalArgs(call.globalArgs, call.toPath), ...config, ...args],
-    { cwd: call.folder, timeout: LISTING_TIMEOUT_MS, env: { ...process.env, ...call.gitEnv, ...ENGLISH_GIT_ENV } });
+  const result = runGit(call, args, LISTING_TIMEOUT_MS);
   if (result.status === null || result.status < 0) return null;
   // a dry run that died (index.lock held, another fatal error) lists nothing, which is not "nothing staged"; an
   // unmatched pathspec is no failure here, the real command fails on it too (pathsOfAdd looks at the name itself)
@@ -432,15 +440,22 @@ function pathspecsFromFile(call) {
   return lines.filter(Boolean);
 }
 
-// commit --pathspec-from-file=<f>: the tracked changes under the pathspecs of the file and of the command line.
-function pathsOfCommitFromFile(call) {
+// The pathspecs of the --pathspec-from-file and of `words`, the path words of the command line (the flag's own value, when
+// it is a word of its own, is none); null when the file is unreadable.
+function withPathspecsFromFile(call, words) {
   const filePathspecs = pathspecsFromFile(call);
   if (filePathspecs === null) return null;
   const separateValue = call.rest.findIndex(word => isFlag(word, '--pathspec-from-file', 13) && !word.includes('='));
-  const pathspecs = call.commitPathspecs.filter(word => separateValue < 0 || word !== call.rest[separateValue + 1]);
+  return [...words.filter(word => separateValue < 0 || word !== call.rest[separateValue + 1]), ...filePathspecs];
+}
+
+// commit --pathspec-from-file=<f>: the tracked changes under the pathspecs of the file and of the command line.
+function pathsOfCommitFromFile(call) {
+  const pathspecs = withPathspecsFromFile(call, call.commitPathspecs);
+  if (pathspecs === null) return null;
   // no pathspec at all: git commit has nothing to take (and an empty diff pathspec would list every change)
-  if (pathspecs.length + filePathspecs.length === 0) return { fromGit: [], fromWords: [] };
-  return pathsOfCommit(call, [...pathspecs, ...filePathspecs]);
+  if (pathspecs.length === 0) return { fromGit: [], fromWords: [] };
+  return pathsOfCommit(call, pathspecs);
 }
 
 // What a commit takes from the index, whatever put it there (git apply --cached, restore --staged --source, read-tree):
@@ -545,4 +560,87 @@ function check(call) {
   return null;
 }
 
-module.exports = { check, globToRegExp, matchedBy };
+// The -z entries of a git run that only reads: no lock taken, no object written; null when it failed.
+function gitEntries(call, args) {
+  const result = runGit(call, args, STAGED_LISTING_TIMEOUT_MS);
+  return result.status === 0 ? result.stdout.split('\0').filter(Boolean) : null;
+}
+
+// git's files under the pathspecs that a stage would take: the changed tracked ones, and with `untracked` (the flags of
+// git ls-files that list them) the new ones. Names are relative to the folder git runs in; a deleted file is left out.
+function changedFiles(call, pathspecs, untracked = []) {
+  const entries = gitEntries(call, ['ls-files', '-z', '-t', '-m', ...untracked, '--', ...pathspecs]);
+  if (entries === null) return null;
+  const files = entries.map(entry => ({ path: path.resolve(call.workFolder, entry.slice(2)), isNew: entry.startsWith('? ') }));
+  return files.filter(file => file.isNew || fs.existsSync(file.path));
+}
+
+const WHOLE_TREE = [':/'];
+// a glob or pathspec magic
+const PATHSPEC_PATTERN = /^:|[*?[]/;
+
+// What git add takes. A word that is neither a folder nor a pattern names one file, which pre-bash checks by its name.
+function filesOfAdd(call) {
+  const dashes = call.rest.indexOf('--');
+  const flags = (dashes < 0 ? call.rest : call.rest.slice(0, dashes)).filter(word => word.startsWith('-'));
+  const has = (letter, longFlag, minimumLength) => flags.some(word => isFlag(word, longFlag, minimumLength)
+    || (letter !== null && new RegExp(`^-[A-Za-z]*${letter}`).test(word)));
+  if (has(null, '--refresh', 5)) return [];
+  const words = call.rest.filter((word, index) => (dashes >= 0 && index > dashes) || !word.startsWith('-'))
+    .map(word => withoutTilde(word, call));
+  const fromFile = pathspecFile(call.rest).present;
+  const pathspecs = fromFile ? withPathspecsFromFile(call, words) : words;
+  if (pathspecs === null) return null;
+  const trackedOnly = has('u', '--update', 4) || has(null, '--renormalize', 5) || flags.some(isInteractiveFlag);
+  const takesTree = trackedOnly || has('A', '--all', 3) || has(null, '--no-ignore-removal', 7);
+  if (pathspecs.length === 0 && !takesTree) return [];
+  const namesFile = word => !PATHSPEC_PATTERN.test(word) && !isDirectory(path.resolve(call.workFolder, call.toPath(word)));
+  if (pathspecs.length > 0 && !fromFile && pathspecs.every(namesFile)) return [];
+  const untracked = has('f', '--force', 4) ? ['-o'] : ['-o', '--exclude-standard'];
+  return changedFiles(call, pathspecs.length > 0 ? pathspecs : WHOLE_TREE, trackedOnly ? [] : untracked);
+}
+
+// What a commit takes: the changed tracked files of -a or of its paths, and the files the index adds (a renamed one is not
+// new).
+function filesOfCommit(call) {
+  const words = pathspecFile(call.rest).present ? withPathspecsFromFile(call, call.commitPathspecs) : call.commitPathspecs;
+  if (words === null) return null;
+  const takesIndex = commitTakesIndex(call);
+  if (!takesIndex && words.length === 0) return [];
+  // (takesChanges: -a, or --patch and --interactive, which offer every change)
+  const taken = call.commitAll || (call.takesChanges && words.length === 0) ? WHOLE_TREE : words;
+  const changed = taken.length === 0 ? [] : changedFiles(call, taken);
+  const added = gitEntries(call, ['diff', '--cached', '-z', '--name-only', '--no-relative', '-M', '--diff-filter=A', '--', ...(takesIndex ? [] : words)]);
+  if (changed === null || added === null) return null;
+  return [...changed, ...added.map(name => ({ path: path.resolve(call.top, name), isNew: true }))];
+}
+
+// The files of a commit that ends a merge, a cherry-pick or a step of a rebase, without the new ones the other side's commit holds already.
+function withoutMergedFiles(call, files) {
+  const nameOf = file => toPosix(path.relative(call.top, file.path));
+  const names = files.filter(file => file.isNew).map(nameOf);
+  if (names.length === 0) return files;
+  const merged = new Set(['MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REBASE_HEAD']
+    .flatMap(head => gitEntries(call, ['ls-tree', '-r', '-z', '--name-only', '--full-tree', head, '--', ...names]) || []));
+  return files.filter(file => !file.isNew || !merged.has(nameOf(file)));
+}
+
+// The files a git add, stage or commit would take that `isWanted` picks by their absolute path: { files: [{ path, isNew:
+// git does not track it yet, or no commit holds it }], folder: the one git runs in }. null when git cannot say (no repo, a
+// failed or slow listing, pathspecs from standard input). `call` as for check.
+function stagedFiles(call, isWanted) {
+  const folder = workingFolder(call.folder, call.globalArgs, call.toPath);
+  const places = explicitPlaces(call, call.toPath);
+  const top = places.workTree || (places.gitDir ? folder : findRepoTop(folder));
+  if (top === null || pathspecFile(call.rest).readsInput) return null;
+  if (!stages(call)) return { files: [], folder };
+  // git takes names from the top of a work tree that does not hold the folder it runs in (--work-tree)
+  const listing = { ...call, gitEnv: places.env, top, workFolder: isInside(top, folder) ? folder : top };
+  const isCommit = call.subcommand === 'commit';
+  const listed = isCommit ? filesOfCommit(listing) : filesOfAdd(listing);
+  if (listed === null) return null;
+  const files = listed.filter(file => isWanted(file.path));
+  return { files: isCommit ? withoutMergedFiles(listing, files) : files, folder };
+}
+
+module.exports = { check, globToRegExp, matchedBy, stagedFiles };
