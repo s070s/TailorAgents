@@ -42,7 +42,13 @@ function Get-PortableCodexConfig {
     $spec = [ordered]@{ paths = Get-CodexPathToken; secrets = $secrets }
     $specPath = Join-Path $ToolkitStaging 'codex-export-spec.json'
     Write-Utf8LfFile $specPath ($spec | ConvertTo-Json -Depth 10)
-    $export = Invoke-TomlMerge @('export', $LiveCodexConfigPath, (Join-Path $Target 'config.toml'), $specPath)
+    $repoConfigPath = Join-Path $Target 'config.toml'
+    # without a repo copy the sync writes the first one; the export itself refuses a path that is not there
+    if (-not (Test-Path -LiteralPath $repoConfigPath)) {
+        $repoConfigPath = Join-Path $ToolkitStaging 'codex-no-repo-config.toml'
+        Write-Utf8LfFile $repoConfigPath ''
+    }
+    $export = Invoke-TomlMerge @('export', $LiveCodexConfigPath, $repoConfigPath, $specPath)
     if ($export.failure) { throw "sync.ps1 -Client codex: $($export.failure)" }
     $result = $export.result
     return [ordered]@{ text = $result['text']; secretPaths = @(@($result['secretPaths']) | Where-Object { $_ } | Sort-Object -Unique); differingKeys = @(@($result['differingKeys']) | Where-Object { $_ }); notes = @(@($result['notes']) | Where-Object { $_ }) }
