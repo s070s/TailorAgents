@@ -311,6 +311,8 @@ describeEachClient(ALL_CLIENTS, target => {
 
   test('worktree remove unlinks node_modules junctions at any depth before deleting', t => {
     const repo = makeRepo('junction-repo');
+    // no slash: off Windows the junction is a symbolic link, which `node_modules/` (folders only) does not ignore
+    commitFile(repo, '.gitignore', 'node_modules\n');
     const worktree = addWorktree(repo, 'junction-wt', 'feat/junction');
     const shared = path.join(testDir, 'shared-modules');
     fs.mkdirSync(shared);
@@ -601,7 +603,7 @@ fs.lstatSync = (file, ...rest) => { if (String(file).endsWith('placeholder')) th
 
   // pre-bash blocks recursive grep; agents told to use it stall. rg -uu also searches gitignored folders.
   test('the pipeline and helper skills prescribe rg -uu, never recursive grep', () => {
-    const ownedSkills = ['parallel-helpers', 'worktree-item-pipeline', 'session-closeout'];
+    const ownedSkills = ['parallel-helpers', 'worktree-item-pipeline', 'session-closeout', 'windows-agent-traps'];
     for (const skill of ownedSkills) {
       for (const filePath of filesUnder(path.join(SKILLS_DIR, skill))) {
         const text = fs.readFileSync(filePath, 'utf8');

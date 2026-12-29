@@ -55,6 +55,20 @@ test('the task template names only verification methods tasks.mjs accepts', () =
   }
 });
 
+// skill-authoring's eval rule, on the source files
+test('every skill evals.json has the form and at least three scenarios', () => {
+  const MINIMUM_SCENARIOS = 3;
+  const skillsDir = path.join(REPO_DIR, 'core', 'skills');
+  const withEvals = fs.readdirSync(skillsDir).filter(name => fs.existsSync(path.join(skillsDir, name, 'evals', 'evals.json')));
+  assert.ok(withEvals.length > 0);
+  for (const name of withEvals) {
+    const { skill_name: skillName, evals } = readJson(path.join(skillsDir, name, 'evals', 'evals.json'));
+    assert.equal(skillName, name);
+    assert.ok(evals.length >= MINIMUM_SCENARIOS, `${name}: ${evals.length} scenario(s)`);
+    for (const scenario of evals) assert.ok(scenario.id && scenario.prompt && scenario.expected_output && scenario.assertions?.length, `${name}: scenario ${scenario.id}`);
+  }
+});
+
 // a review of work nobody did through the implementer (a docs change, the main session's own diff) has no table
 test('the reviewer checks an evidence table when its brief holds one, and says when an implementer\'s is missing', () => {
   const reviewer = fs.readFileSync(path.join(REPO_DIR, 'core', 'agents', 'reviewer.md'), 'utf8');

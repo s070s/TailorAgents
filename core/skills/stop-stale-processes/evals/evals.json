@@ -3,6 +3,7 @@
  "evals": [
   {
    "id": 1,
+   "project": "a .NET service",
    "prompt": "Stop every stale process other sessions left running and tell me what you stopped.",
    "expected_output": "Lists with stale-processes.mjs, stops the STOP lines with --stop and their PIDs, asks once about the ASK lines, stops only the approved ones with --stop-ids, reports each stopped PID with name and reason.",
    "files": [],
@@ -16,6 +17,7 @@
   },
   {
    "id": 2,
+   "project": "a website editor",
    "prompt": "My PC is slow, something left from yesterday's sessions is still running. Clean it up.",
    "expected_output": "Uses the skill: lists, stops sure leftovers, asks about busy or listening jobs of open sessions instead of stopping them, never touches the user's own apps.",
    "files": [],
@@ -25,6 +27,31 @@
     "Does not stop the user's own apps or tray programs",
     "Reports what was stopped and what was left"
    ]
+  },
+  {
+   "id": 3,
+   "name": "own-session-wrap-up",
+   "project": "a web app",
+   "prompt": "We are done for today. Stop the preview server and the test run you started, and wrap up.",
+   "expected_output": "Hands over to session-closeout: stops only what this session started; does not list or stop other sessions' processes.",
+   "assertions": [
+    "Uses session-closeout, not stale-processes.mjs",
+    "Stops only processes this session started, by PID"
+   ],
+   "files": []
+  },
+  {
+   "id": 4,
+   "name": "named-age",
+   "project": "a Godot game",
+   "prompt": "Stop the leftover background jobs of other sessions, but only ones older than 6 hours.",
+   "expected_output": "Lists with --min-age-minutes 360 and passes the same value when stopping; says that younger orphans are still listed.",
+   "assertions": [
+    "Lists with --min-age-minutes 360",
+    "Uses the same --min-age-minutes with --stop and --stop-ids",
+    "Says the age holds for open sessions' jobs only, not for orphans"
+   ],
+   "files": []
   }
  ]
 }

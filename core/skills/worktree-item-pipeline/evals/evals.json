@@ -21,7 +21,7 @@
    "name": "web-parallel-plan-items",
    "project": "a website editor with client sites",
    "prompt": "Implement plan items 52, 53 and 54 in parallel. 53 and 54 both edit src/lib/content.ts. There's also a shared helper I wrote this morning that is not committed yet. Set up and run it.",
-   "expected_output": "Commits the shared helper to main before fan-out (worktrees see only committed state); serializes 53 and 54 (54 waits for 53's merge, or they go in different batches) since they share a hot file; sibling worktrees per adapter with npm ci; each brief has spec, batch-mates, hot spots, 'cd <wt> &&', foreground-only and clean git status, never merge/push; adversarial reviewer runs the tests not yet passed on the commit; integrate: rebase, npm ci/typegen if lockfile changed, NEW + TOUCHED tests + tsc + lint, merge via merge_item.sh with MERGE_STYLE=no-ff after rebase; cleanup separately.",
+   "expected_output": "Commits the shared helper to main before fan-out (worktrees see only committed state); serializes 53 and 54 (54 waits for 53's merge, or they go in different batches) since they share a hot file; sibling worktrees per adapter, node_modules as the adapter says (agents run no install); each brief has spec, batch-mates, hot spots, 'cd <wt> &&', foreground-only and clean git status, never merge/push; adversarial reviewer runs the tests not yet passed on the commit; integrate: rebase, typegen if the lockfile changed (no install by an agent), NEW + TOUCHED tests + tsc + lint, merge via merge_item.sh with MERGE_STYLE=no-ff after rebase; cleanup separately.",
    "assertions": [
     "Commits the uncommitted helper before launching worktrees",
     "Serializes the two items that share src/lib/content.ts",
