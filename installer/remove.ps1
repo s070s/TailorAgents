@@ -722,8 +722,14 @@ function Clear-ProfileLine([string]$Path, [string]$Marker) {
         $ManualSteps.Add("$Path`: the line ``$($line.Trim())`` holds $Marker but is not a line the set-up writes, so it stayed; take it out by hand if it is no longer needed")
     }
     if ($kept.Count -eq $lines.Count) { return }
+    # shared.ps1, as setup.ps1 writes the profile: $null when the encoding cannot be told for sure
+    $encoding = Get-TextFileEncoding $Path
+    if (-not $encoding) {
+        $ManualSteps.Add("$Path is not saved as UTF-8 (nor as Unicode with a byte order mark), so it was left alone: take the $Marker line of the set-up out by hand")
+        return
+    }
     Save-OldCopy $Path
-    if (-not $DryRun) { Write-RawFile $Path ([Text.UTF8Encoding]::new($false).GetBytes(($kept -join ''))) }
+    if (-not $DryRun) { Write-RawFile $Path ([byte[]]@($encoding.GetPreamble()) + $encoding.GetBytes(($kept -join ''))) }
     Write-Change 'reduced' "$Path (the $Marker line)"
 }
 

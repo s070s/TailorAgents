@@ -856,9 +856,9 @@ try {
     if ($toolkitWanted) {
         $toolkitDirs = @(foreach ($client in @(Get-AvailableClient)) { Expand-ToolkitTree $client (Join-Path $StagingDir "toolkit-$client") (Get-ConfigDirOverride (Read-ClientManifest $client)) })
         . (Join-Path $toolkitDirs[0] 'scripts\inventory.ps1')
+        . (Join-Path $toolkitDirs[0] 'scripts\shared.ps1')
         # a window opened before mise or Node went onto the PATH cannot find them: take the saved PATH in first
         if ($env:AGENTS_INSTALL_TEST -ne '1') {
-            . (Join-Path $toolkitDirs[0] 'scripts\shared.ps1')
             Add-RegistryPathToSession
             $script:InstalledPackageCache = $null
         }
