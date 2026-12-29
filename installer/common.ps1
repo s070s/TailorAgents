@@ -1543,6 +1543,23 @@ function Merge-Dictionary($Existing, $Incoming) {
     return $merged
 }
 
+# --- Claude Code's hook commands (its install.ps1 and sync.ps1 tell the repo's own the same way)
+
+# The repo's own hook handlers are recognised by their installed path: "<config dir>/hooks/cc/ (settings.json writes
+# node "<CFG>/hooks/cc/<hook>.js"), so a hooks/cc/ folder of the PC's own elsewhere is not taken for the repo's.
+$OwnHookFolder = 'hooks/cc/'
+
+# True when a command names a script of the repo's hook folder, with the config dir written as it is or escaped for bash
+# (a dollar sign in it is written \$).
+function Test-OwnHookCommand([string]$Command) {
+    $ownFolder = $ConfigDir.Replace('\', '/').TrimEnd('/') + '/' + $OwnHookFolder
+    $commandText = $Command.Replace('\', '/')
+    foreach ($folder in @($ownFolder, (ConvertTo-BashDoubleQuoted $ownFolder))) {
+        if ($commandText.IndexOf('"' + $folder.Replace('\', '/'), [System.StringComparison]::OrdinalIgnoreCase) -ge 0) { return $true }
+    }
+    return $false
+}
+
 # --- OpenCode's MCP servers (its install.ps1 and sync.ps1 read an OpenCode 1 config the same way)
 
 # A 1.x time-out is one number for the start, the tool catalog and each call; OpenCode 2 names the three.

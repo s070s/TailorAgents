@@ -2,9 +2,6 @@
 # settings.json merge (hooks, permissions, env, plugins) and the plugin installs. Reads the shared state that
 # common.ps1 describes: $ConfigDir, $ClientTree, $ClientFiles, $Inventory, $Selection, $PcProfile, $ClientOptions.
 
-# The repo's own hook handlers are recognised by their installed path: "<config dir>/hooks/cc/ (settings.json writes
-# node "<CFG>/hooks/cc/<hook>.js"), so a hooks/cc/ folder of the PC's own elsewhere is not taken for the repo's.
-$OwnHookFolder = 'hooks/cc/'
 # Plugin ids that belong to one PC or come with Claude Code: not listed, offered or installed (sync.ps1 and install.ps1).
 $PluginIdsNotPortable = '@synced$|@inline$|@skills-dir$|@builtin$'
 # Former "ask" rules: Claude Code shows them as dialogs even in Bypass permissions mode, so hooks/cc/pre-bash.js
@@ -198,17 +195,6 @@ function Complete-ClientInstall {
 function Test-OwnHookHandler($Handler) {
     if ($Handler -isnot [System.Collections.IDictionary] -or -not $Handler.Contains('command')) { return $false }
     return Test-OwnHookCommand "$($Handler['command'])"
-}
-
-# True when a command names a script of the repo's hook folder, with the config dir written as it is or escaped for bash
-# (a dollar sign in it is written \$).
-function Test-OwnHookCommand([string]$Command) {
-    $ownFolder = $ConfigDir.Replace('\', '/').TrimEnd('/') + '/' + $OwnHookFolder
-    $commandText = $Command.Replace('\', '/')
-    foreach ($folder in @($ownFolder, (ConvertTo-BashDoubleQuoted $ownFolder))) {
-        if ($commandText.IndexOf('"' + $folder.Replace('\', '/'), [System.StringComparison]::OrdinalIgnoreCase) -ge 0) { return $true }
-    }
-    return $false
 }
 
 function Test-OwnHookEntry($Entry) {

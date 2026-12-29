@@ -181,8 +181,9 @@ test('install claude drops the marketplace of a plugin it drops in the same run'
     "$Selection = [ordered]@{ pluginIds = @('kept@main-market') }",
     `$live = '${JSON.stringify(live)}' | ConvertFrom-Json -AsHashtable`,
     `$incoming = '${JSON.stringify(incoming)}' | ConvertFrom-Json -AsHashtable`,
-    '$first = Merge-Setting $live $incoming',
-    '$second = Merge-Setting $first $incoming',
+    // stream 6: the line that names the switched-off plugin
+    '$first = Merge-Setting $live $incoming 6>$null',
+    '$second = Merge-Setting $first $incoming 6>$null',
     '[ordered]@{ first = $first; second = $second } | ConvertTo-Json -Depth 10 -Compress',
   ].join('\n');
   const result = spawnSync('pwsh', [...PWSH_ARGS, '-Command', script], { encoding: 'utf8', timeout: SCRIPT_TIMEOUT_MS });

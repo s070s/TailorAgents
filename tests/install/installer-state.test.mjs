@@ -85,9 +85,9 @@ test('steps collected before a client\'s install throws still print, and the fai
   fs.writeFileSync(goneFile, 'changed here\n');
   const recordPath = path.join(layout.claude, 'repo-files.json');
   writeJson(recordPath, { ...readJson(recordPath), [RETIRED_FILE.replaceAll('/', '\\')]: sha256('what the repo once had\n') });
-  // a settings.json that cannot be read makes the config merge throw after the tree copy added its step
-  fs.rmSync(path.join(layout.claude, 'settings.json'));
-  fs.mkdirSync(path.join(layout.claude, 'settings.json'));
+  // a pc-profile.json that cannot be written makes the PC files throw after the retired files added their step
+  fs.rmSync(path.join(layout.claude, 'pc-profile.json'));
+  fs.mkdirSync(path.join(layout.claude, 'pc-profile.json'));
   const result = installClaude(layout);
   assert.equal(result.status, 1, result.output);
   assert.match(result.output, /issue: claude: install stopped: /);
