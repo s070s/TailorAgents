@@ -115,7 +115,8 @@ function Clear-OpenCodeConfig {
     if (-not (Test-Path -LiteralPath $incomingPath)) { Write-Output 'absent in repo: opencode.json'; return }
     $record = Get-RepoRecord 'opencode.json'
     $incoming = Merge-Dictionary $(if ($record) { $record } else { ConvertFrom-PortableNode (Read-JsonFile $incomingPath) }) ([ordered]@{})
-    $repoRules = @(@($(if ($incoming.Contains('permissions')) { $incoming['permissions'] })) + @((Read-RuleRecord)) | Where-Object { $null -ne $_ })
+    $recordedRules = Read-RuleRecord -Consequence 'only the rules of the current repo version were taken out of opencode.json'
+    $repoRules = @(@($(if ($incoming.Contains('permissions')) { $incoming['permissions'] })) + @($recordedRules) | Where-Object { $null -ne $_ })
     # a rule the PC had before the first install stays
     $before = Get-BeforeRecord 'opencode.json'
     if ($before -and $before['kept'] -is [System.Collections.IDictionary]) {
@@ -383,10 +384,10 @@ function Merge-PermissionRule($Existing, $Incoming, $Installed) {
 }
 
 # The rule record (the rules the last install took from the repo), or $null when this PC has none or it is unreadable.
-function Read-RuleRecord {
+function Read-RuleRecord([string]$Consequence = 'every rule of opencode.json counted as this PC''s own and the record is written anew: take out by hand any rule an earlier install wrote that you no longer want') {
     $path = Join-Path $ConfigDir $RuleRecordName
     try { $record = Read-JsonFile $path }
-    catch { $Issues.Add("$RuleRecordName is not valid JSON, so every rule of opencode.json counted as this PC's own: delete it and run install.ps1 again"); return $null }
+    catch { $Issues.Add("$RuleRecordName is not valid JSON, so $Consequence"); return $null }
     if ($record -isnot [System.Collections.IDictionary] -or $record['permissions'] -isnot [System.Collections.IList]) { return $null }
     return , @($record['permissions'])
 }
@@ -613,7 +614,7 @@ function Install-OpenCodeConfig {
     $live = Read-LiveJson $targetPath 'opencode.json'
     if (-not $live) { return }
     if (Test-Path -LiteralPath (Join-Path $ConfigDir 'opencode.jsonc')) {
-        $ManualSteps.Add('opencode.jsonc exists next to opencode.json: OpenCode reads both formats, and its docs do not say which file wins on a key both set; this install writes only opencode.json, so move the keys of opencode.jsonc into it and delete opencode.jsonc')
+        $ManualSteps.Add('opencode.jsonc exists next to opencode.json: OpenCode reads both, single values such as shell and model come from the .jsonc, and its permission rules are added after this install''s rules, so they win where both match; this install writes only opencode.json, so move the keys of opencode.jsonc into it and delete opencode.jsonc')
     }
     Clear-DroppedOpenCodeValue $live.document 'opencode.json' $incoming @('agents', 'experimental', 'mcp', 'mcp.servers') @('instructions') 'secretConfigKeys'
     $merged = Merge-OpenCodeConfig -Existing $live.document -Incoming $incoming -InstalledRules (Read-RuleRecord)
@@ -621,7 +622,7 @@ function Install-OpenCodeConfig {
     Add-ModelSetting $merged
     foreach ($note in $McpNotes) { Write-Output $note }
     if (-not $merged.Contains('model')) {
-        $ManualSteps.Add('choose the model in OpenCode Desktop or set it in opencode.json ("model": "provider/model-id"); the repo leaves it to you because providers differ per PC; set agents.searcher.model, agents.implementer.model and agents.reviewer.model the same way, as "provider/model#variant" (see README)')
+        $ManualSteps.Add('choose the model in OpenCode Desktop or set it in opencode.json ("model": "provider/model-id"); the repo leaves it to you because providers differ per PC; set agents.searcher.model, agents.implementer.model and agents.reviewer.model the same way, as "provider/model#variant", or run install.ps1 -Clients opencode -Model <provider/model> -AgentModel searcher=<provider/model>,... (docs/MANUAL.md, section 2)')
     }
     Save-MergedJson -Path $targetPath -Live $live -Merged $merged -Label 'opencode.json'
     Save-RuleRecord $incoming
@@ -633,13 +634,18 @@ function Install-OpenCodeConfig {
 function Add-MissingSecretStep {
     $meta = Read-JsonFile (Join-Path $ClientTree 'opencode.meta.json')
     if (-not $meta) { return }
+    # env.json may hold the value already; a broken one counts as empty (the merge step has reported it)
+    try { $environment = Read-JsonFile (Join-Path $ConfigDir 'env.json') }
+    catch { $environment = $null }
     foreach ($name in @($meta['secretEnvKeys'] | Where-Object { $_ })) {
-        if (Test-EnvValueSet $name) { continue }
+        if (Test-EnvValueSet $name $environment) { continue }
         $ManualSteps.Add("set the user environment variable `"$name`"; sync.ps1 keeps secret values out of the repo")
     }
     $configPath = Join-Path $ConfigDir 'opencode.json'
     # A dry run wrote nothing: the config as the merge would leave it is not on disk, so the PC's present one is read.
-    $config = if (Test-Path -LiteralPath $configPath) { Read-JsonFile $configPath } else { $null }
+    # one that does not parse counts as absent: the merge step has reported it
+    try { $config = Read-JsonFile $configPath }
+    catch { $config = $null }
     $repoConfig = Read-JsonFile (Join-Path $ClientTree 'opencode.json')
     foreach ($dottedPath in @($meta['secretConfigKeys'] | Where-Object { $_ })) {
         if (Test-ConfigPathSet $config $dottedPath (Get-SecretListFlag $meta $dottedPath) $repoConfig) { continue }
