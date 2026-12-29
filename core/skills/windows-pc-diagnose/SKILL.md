@@ -16,7 +16,7 @@ Run `pwsh -NoProfile -NonInteractive -File "{{agents:skills-dir}}/windows-pc-dia
 Never print the whole report. Query it with `jq`; the three that fit most reports (the events are listed newest first):
 - System events per ID: `jq '.systemEvents.data | group_by(.id) | map({id: .[0].id, count: length, first: (map(.time) | min), last: (map(.time) | max)})' <report>`
 - What each 41 recorded (see Gotchas): `jq '.systemEvents.data | map(select(.id == 41) | {time, BugcheckCode, PowerButtonTimestamp})' <report>`
-- Crashes per faulting module: `jq '.applicationEvents.data | map(select(.id == 1000) | {time, module: ((.message | capture("Faulting module name: (?<m>[^,]+)").m) // "not named")}) | group_by(.module) | map({module: .[0].module, count: length, first: (map(.time) | min), last: (map(.time) | max)})' <report>`; `not named` = the message is in another language or was cut: print one of them (`.message`) and adapt the pattern.
+- Crashes per faulting module: `jq '.applicationEvents.data | map(select(.id == 1000) | {time, module: (.module // (.message | capture("Faulting module name: (?<m>[^,]+)").m) // "not named")}) | group_by(.module) | map({module: .[0].module, count: length, first: (map(.time) | min), last: (map(.time) | max)})' <report>`; `not named` = the event has no module field and its message is in another language or was cut: print one of them (`.message`) and adapt the pattern.
 
 Look for patterns: the same faulting module or driver, the same time of day, a crash right after a boot or update, a 41 with no 1001 (Gotchas: what it can mean), a disk whose health is not `Healthy`. Cite event IDs and timestamps as the evidence for each claim, and say what the report cannot show.
 Privacy: copy only what the diagnosis needs into the summary: no user names, serial numbers or keys. BitLocker recovery keys are never read or printed.
@@ -48,6 +48,6 @@ List these with exact clicks or commands, say why (elevation, reboot or GUI), an
 
 ## Gotchas
 - Kernel-Power 41 only says the PC restarted without a clean shutdown; the cause is in the events before it. A 1001, or a `BugcheckCode` in the 41 that is not 0 (the stop code, in decimal), means a blue screen. With neither, a `PowerButtonTimestamp` that is not 0 means that the power button was held, often to end a freeze, which a driver can cause as well as hardware. With both 0 it was a power loss, a hardware fault, or a freeze or crash that Windows could not record: ask the owner what they saw and did before you name one.
-- Event messages vary by Windows language: filter on IDs and providers, not on message text, except to pick out the faulting module.
+- Event messages vary by Windows language: filter on IDs, providers and the report's own fields (`.module`), not on message text.
 - A section that is `skipped` or has `notRead` is not healthy.
 - SSD: do not defragment; for TRIM check `fsutil behavior query DisableDeleteNotify` (0 = on, read-only).

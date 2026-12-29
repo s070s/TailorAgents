@@ -105,8 +105,8 @@ free number (` (2)`). Only files this run made are replaced. Name the kept files
   master's look before editing. Overlapping text, lost columns or moved blocks: {{agents:tailor-cv-pdf-rebuild}}
 - PDF from the finished `.docx` (Word draws it, so it looks exactly like the `.docx`):
   `pwsh -NoProfile -NonInteractive -File "{{agents:skills-dir}}/tailor-cv/scripts/convert.ps1" -In "<cv.docx>" -Out "<cv.pdf>"`
-  The same command with `.pdf` in and `.docx` out converts a PDF master. Exit 0 = done, 1 = no Word/LibreOffice or
-  the conversion failed (message on stderr), 2 = bad arguments. Word is stopped after `-TimeoutSeconds` (default 240);
+  The same command with `.pdf` in and `.docx` out converts a PDF master. Exit 0 = done, 1 = no Word/LibreOffice,
+  the conversion failed or PowerShell rejected a parameter (message on stderr), 2 = bad arguments. Word is stopped after `-TimeoutSeconds` (default 240);
   on a loaded PC a PDF can take minutes, so after a time-out run it once more with a higher limit.
 
 ## 8. Check the CV
