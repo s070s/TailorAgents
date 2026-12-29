@@ -830,7 +830,7 @@ const PLAIN_ITEM = /^(?:[\w.:/@%+=~-]+|'[^']*'|"[^"$`]*")$/;
 const RETRY_EXIT = /\bbreak\b/i;
 // ForEach-Object -Process { } and its other parameters before or between the script blocks
 const FOREACH_OBJECT_WORD = /^(?:foreach-object|%)$/i;
-const FOREACH_PARAMETER = /^\s+-(?:process|parallel|begin|end|throttlelimit|timeoutseconds|asjob)(?::?\s*\d+)?(?=\s)/i;
+const FOREACH_PARAMETER = /^\s+-(?:process|parallel|begin|end|throttlelimit|timeoutseconds|asjob)(?::?\s*\d+)?(?=[\s{])/i;
 const FOREACH_NEXT_BLOCK = /^\s+-(?:process|begin|end)(?=\s*\{)/i;
 // cmd: for /l %i in (1,1,100) do timeout /t 5
 const CMD_FOR_HEADER = /^\s+(?:\/[a-z]\s+)?%%?\w+\s+in\s*\(/i;
@@ -1283,7 +1283,7 @@ function waitScanText(text, dialect) {
   const commands = splitCommands(lex(text, dialect).tokens, dialect);
   // a command inside a ( ) or { } group, or the left side of an output >( ), that feeds a pipe is piped on as well
   const producedFor = new Set();
-  for (const producer of pipeProducers(commands)) {
+  for (const producer of pipeProducers(commands, dialect)) {
     if (!producer) continue;
     for (let index = producer.start; index <= producer.end; index++) producedFor.add(index);
   }
@@ -7192,8 +7192,8 @@ function printfValue(directive, value) {
 // default, or the for-loop values make too many combinations; variants lists every value the word takes when it
 // holds for-loop variables (one value per loop pass for every reference to the same variable).
 function resolveWord(token, context, dialect) {
-  const splat = dialect === 'powershell' && !token.quoted ? POWERSHELL_SPLAT.exec(token.value) : null;
-  if (splat) return splatValue(token, splat[1], context);
+  const splat = splatName(token, dialect);
+  if (splat) return splatValue(token, splat, context);
   const pieces = [];
   let cursor = 0;
   let changed = false;
@@ -7250,6 +7250,9 @@ function resolveWord(token, context, dialect) {
   if (variantFields.some(words => words.length !== 1)) return { value, fields, splitUnknown: splitter === null, changed, unresolved: true, variants: null };
   return { value, fields, splitUnknown: splitter === null, changed, unresolved, variants: variantFields.map(words => words[0]) };
 }
+
+// The variable of a PowerShell splat (@name); null for any other word.
+const splatName = (token, dialect) => (dialect === 'powershell' && !token.quoted && POWERSHELL_SPLAT.exec(token.value)?.[1]) || null;
 
 // PowerShell's splat @name of a variable the line set to a list or a text ($f = @('x', '.env'); Get-Content @f
 // reads both): its items as the command's arguments, as resolveWord gives them; the word as written (a computed word,
@@ -7334,8 +7337,8 @@ function expandCommandWords(command, context, dialect) {
   command.words.forEach((token, index) => {
     const keep = index === 0 && dialect === 'powershell' && (assigns || !command.afterAmpersand);
     // (a PowerShell splat @name has no ref of the lexer: resolveWord reads it)
-    const hasRefs = !keep && ((token.refs && token.refs.length > 0)
-      || (dialect === 'powershell' && !token.quoted && POWERSHELL_SPLAT.test(token.value)));
+    const isSplat = splatName(token, dialect) !== null;
+    const hasRefs = !keep && ((token.refs && token.refs.length > 0) || isSplat);
     const expandsBraces = dialect === 'posix' && token.braces;
     if (!hasRefs && !expandsBraces) {
       words.push(token);
@@ -7343,7 +7346,7 @@ function expandCommandWords(command, context, dialect) {
     }
     const resolved = hasRefs ? resolveWord(token, context, dialect)
       : { value: token.value, fields: [token.value], changed: false, unresolved: false, variants: null };
-    const candidates = resolved.unresolved || resolved.variants ? candidateTexts(token, context, dialect) : null;
+    const candidates = resolved.unresolved || resolved.variants || (isSplat && !resolved.changed) ? candidateTexts(token, context, dialect) : null;
     let values = resolved.fields;
     let sampled = false;
     if (expandsBraces) {
@@ -7368,7 +7371,7 @@ function expandCommandWords(command, context, dialect) {
     // the loop values make more combinations than are checked: the word is literal text, just too many texts
     const tooManyLoopValues = Boolean(resolved.tooManyLoopValues);
     if (!resolved.changed && values.length === 1 && values[0] === token.value) {
-      const marked = unresolved || variants;
+      const marked = unresolved || variants || candidates;
       const fromEnvironment = unresolved && hasRefs && dialect === 'posix' && readsOnlyEnvironment(token, context);
       words.push(marked ? { ...token, fromEnvironment, unresolved, variants, splitUnknown, tooManyLoopValues, candidates, candidatesOf: token } : token);
       if (marked) changed = true;
@@ -7648,6 +7651,8 @@ function candidatesOfVariable(name, context, dialect, asText = false) {
 // variable as written, a $( ) as $(...), because the literal end is what names the file ("$root/.env"). null for a word
 // with no known part.
 function candidateTexts(token, context, dialect) {
+  const splat = splatName(token, dialect);
+  if (splat) return candidatesOfVariable(splat, context, dialect);
   const lists = [['']];
   let cursor = 0;
   let hasKnownPart = false;
@@ -9290,7 +9295,7 @@ function readInput(line, at, context) {
 function outputOfBody(body, context, dialect) {
   const commands = splitCommands(lex(body, dialect).tokens, dialect);
   if (commands.length === 0) return null;
-  const output = outputOfRange({ commands, producers: pipeProducers(commands) }, 0, commands.length - 1, { ...context, dialect });
+  const output = outputOfRange({ commands, producers: pipeProducers(commands, dialect) }, 0, commands.length - 1, { ...context, dialect });
   return output && output.runs ? { ...output, isSilent: Boolean(output.isSilent) } : null;
 }
 
@@ -10525,13 +10530,16 @@ function analyzeCommandWords(command, runsAsScript, context, depth, dotSources) 
     // computed names and words hide what runs ($g push, git $c, git $('push')); an alias renames an ask command.
     // PowerShell runs a computed name only after & (checkComputedCalls reads the text for the other forms):
     // foreach ($r in $x) and if ($c -eq 'push') start with a variable and run nothing.
-    const callsName = context.dialect !== 'powershell' || command.before === '&';
+    const callsName = context.dialect !== 'powershell' || command.afterAmpersand;
     if (!context.confirmation && callsName && isComputedWord(words[start], context.dialect)) {
       // named as checkComputedCalls names it (& $g), so the line's list holds the ask once
       const target = context.dialect === 'powershell' ? `& ${words[start]}` : words[start];
       const ownArgs = (expansionWords(command.words[start]) || []).slice(1).map(token => token.value);
-      context.confirmation = computedNameReason(target, command.words[start], args)
-        || unknownCommandWordsReason(command.words[start], [...ownArgs, ...args], words[start - 1]);
+      context.confirmation = computedNameReason(target, command.words[start], args);
+      // (a PowerShell script run by its path in a longer line does not ask: cd x; & "$dir/build.ps1")
+      if (!context.confirmation && (context.dialect !== 'powershell' || command.before === '&')) {
+        context.confirmation = unknownCommandWordsReason(command.words[start], [...ownArgs, ...args], words[start - 1]);
+      }
     }
     // xargs runs the command with words it reads from its input: unknown input makes them computed words
     const policyArgs = command.xargsInputUnknown ? [...args, XARGS_INPUT_WORD] : args;
@@ -10770,7 +10778,7 @@ function invokeProducerText(command, dialect) {
 // command, or of every command of a ( ) or { } group before the |), with `argument` when the group is an argument of
 // a command before it (echo $(cat f) | bash), whose output the hook cannot put together. A command reads the pipe
 // when a | links it to that side, also inside a group the pipe feeds (cat x | (bash), cat x | { true; bash; }).
-function pipeProducers(commands) {
+function pipeProducers(commands, dialect) {
   const producers = new Array(commands.length).fill(null);
   commands.forEach((command, index) => {
     const operators = command.beforeOperators || [];
@@ -10780,7 +10788,7 @@ function pipeProducers(commands) {
     }
     const pipeAt = operators.findLastIndex(operator => PIPE_OPERATORS.has(operator));
     if (pipeAt < 0 || index === 0) return;
-    const producer = pipeLeftSide(commands, index, operators.slice(0, pipeAt));
+    const producer = pipeLeftSide(commands, index, operators.slice(0, pipeAt), dialect);
     const opens = operators.slice(pipeAt + 1).filter(operator => GROUP_OPEN_OPERATORS.has(operator)).length;
     pipeFedGroup(commands, index, opens).forEach(fed => {
       producers[fed] = producer;
@@ -10802,7 +10810,7 @@ function outputProcessProducer(commands, writerIndex) {
 
 // The commands before a | that feed it: the command right before (an outer command that went on after its $( ), not the
 // last one inside it), or the ( ) or { } group the operators before the | close (`closing`).
-function pipeLeftSide(commands, index, closing) {
+function pipeLeftSide(commands, index, closing, dialect = 'posix') {
   const { afterOuter } = commands[index];
   if (afterOuter && !closing.slice(afterOuter.operatorCount).some(operator => GROUP_CLOSE_OPERATORS.has(operator))) {
     return { start: afterOuter.index, end: afterOuter.index, argument: false };
@@ -10820,9 +10828,10 @@ function pipeLeftSide(commands, index, closing) {
       if (GROUP_OPEN_OPERATORS.has(operators[position])) depth--;
       if (depth > 0) continue;
       // a separator (;, &&, a line break, |) or nothing before the opening: the group stands alone; else it is an
-      // argument of the command before it
+      // argument of the command before it. In PowerShell one right after a { or ( is the first of that block or group
       const before = operators.slice(0, position);
       const standsAlone = (start === 0 && before.length === 0)
+        || (dialect === 'powershell' && GROUP_OPEN_OPERATORS.has(before.at(-1)))
         || before.some(operator => !GROUP_OPEN_OPERATORS.has(operator) && !GROUP_CLOSE_OPERATORS.has(operator));
       return { start, end: index - 1, argument: !standsAlone };
     }
@@ -11391,7 +11400,7 @@ function analyzeText(text, context, depth, dialect, inputsRunAsScript = false) {
   const startCwd = context.cwd;
   const commands = splitCommands(tokens, dialect);
   checkStopsByLookup(commands, dialect);
-  const producers = pipeProducers(commands);
+  const producers = pipeProducers(commands, dialect);
   const line = { commands, producers };
   const feedsShellAt = computeFeedsShell(commands, dialect, producers);
   let followedCd = false;
