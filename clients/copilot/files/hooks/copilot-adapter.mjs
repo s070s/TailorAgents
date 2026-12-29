@@ -117,9 +117,11 @@ const PASS_TOOLS = new Set(['ask_user', 'askuserquestion', 'task', 'agent', 'wri
   'websearch', 'exit_plan_mode', 'task_complete', 'report_intent', 'store_memory']);
 // Tools that only read although their name says no read verb: permissionRequest approves them like READ_TOOLS.
 const OTHER_READING_TOOLS = new Set(['web_fetch', 'webfetch', 'skill']);
-export const UNREADABLE_EDIT = 'hook copilot-adapter: this edit names no file path the guard can read (no path, and no '
-  + '"*** Add/Update/Delete File:" line in a patch), so it was not run. Use: name the file in path, or write the patch with '
-  + 'one such header line per file';
+export const UNREADABLE_EDIT = 'hook copilot-adapter: this edit names no file path the guard can read, or no text (no path, '
+  + 'and no "*** Add/Update/Delete File:" line in a patch; or no old_str, new_str or file_text), so it was not run. Use: '
+  + 'name the file in path with its text, or write the patch with one such header line per file';
+export const UNREADABLE_INPUT = 'hook copilot-adapter: this call has no input the guard can read (tool_input), so it was not '
+  + 'run. Use: tell the user, the Copilot hook input may have changed';
 export const UNREADABLE_SHELL = 'hook copilot-adapter: this shell call has no command text the guard can read (command), '
   + 'so it was not run. Use: put the whole command in command';
 // Without a tool name no guard can tell how to check the call, so pre-tool refuses it.
@@ -141,6 +143,9 @@ function log(message) {
 function describeError(error) {
   return error && error.stack ? error.stack.split('\n').slice(0, 2).join(' | ') : String(error);
 }
+
+// session-start.js counts the lines marked "error:" and names them at the next start
+const logFailure = message => log(`error: ${message}`);
 
 const isText = value => typeof value === 'string' && value !== '';
 const firstText = (...values) => values.find(isText);
@@ -179,18 +184,31 @@ export function editPayloads(toolInput, directory, options = {}) {
   if (!toolInput || typeof toolInput !== 'object') return [];
   const filePath = firstText(toolInput.path, toolInput.file_path, toolInput.filePath);
   if (!filePath) return [];
-  const content = firstText(toolInput.file_text, toolInput.content);
-  if (content !== undefined && toolInput.old_str === undefined && toolInput.old_string === undefined) {
-    return [{ tool_name: 'Write', tool_input: { file_path: resolveFrom(directory, filePath), content } }];
+  const target = resolveFrom(directory, filePath);
+  // a list of edits (multiedit): one Edit each; an entry that cannot be read makes the whole call unreadable
+  if (Array.isArray(toolInput.edits)) {
+    const edits = toolInput.edits.map(entry => editOf(target, entry || {}));
+    return edits.every(Boolean) ? edits : [];
   }
-  return [{
-    tool_name: 'Edit',
-    tool_input: {
-      file_path: resolveFrom(directory, filePath),
-      old_string: toolInput.old_str ?? toolInput.old_string ?? toolInput.oldString ?? '',
-      new_string: toolInput.new_str ?? toolInput.new_string ?? toolInput.newString ?? '',
-    },
-  }];
+  const content = [toolInput.file_text, toolInput.content].find(value => typeof value === 'string');
+  if (content !== undefined && (toolInput.old_str ?? toolInput.old_string) === undefined) {
+    return [{ tool_name: 'Write', tool_input: { file_path: target, content } }];
+  }
+  const edit = editOf(target, toolInput);
+  return edit ? [edit] : [];
+}
+
+// The Edit payload of one replacement or insertion; null when no field holds its text, which no guard could check then.
+function editOf(filePath, fields) {
+  const oldText = fields.old_str ?? fields.old_string ?? fields.oldString;
+  const newText = fields.new_str ?? fields.new_string ?? fields.newString ?? fields.insert_text;
+  if (typeof oldText !== 'string' && typeof newText !== 'string') return null;
+  return { tool_name: 'Edit', tool_input: { file_path: filePath, old_string: oldText ?? '', new_string: newText ?? '' } };
+}
+
+// str_replace_editor also views a file: that sends a path only and is a read.
+function isViewCall(payload) {
+  return payload.tool_name.toLowerCase() === 'str_replace_editor' && payload.tool_input?.command === 'view';
 }
 
 // The kind of guard a tool needs: 'shell', 'edit', 'pass' (none) or 'read' (the read tools and every other tool).
@@ -241,12 +259,37 @@ function childEnvironment() {
 // Runs one guard script within the event's deadline (hooks/cc/guard-runner.js).
 export function runGuard(scriptName, args, payload, cwd) {
   const configDirEnv = (client && client.configDirEnv) || OWN_CONFIG_DIR_ENV;
-  return runner.guardRunner({ configDir: CONFIG_DIR, configDirEnv, budgets: client && client.hookBudgetsMs, timeLeftMs, log })(scriptName, args, payload, cwd);
+  const run = runner.guardRunner({ configDir: CONFIG_DIR, configDirEnv, budgets: client && client.hookBudgetsMs, timeLeftMs, log: logFailure });
+  const result = run(scriptName, args, payload, cwd);
+  if (isFailed(result)) logFailure(`${scriptName}: did not answer (exit ${result.status}): ${failureDetail(result)}`);
+  return result;
+}
+
+// True for a guard that neither allowed (0) nor refused (2): missing, crashed, killed or out of time.
+const isFailed = result => result.status !== 0 && result.status !== EXIT_BLOCK;
+
+// The first line that says what happened (node prints the failing source line first, then the error).
+function failureDetail(result) {
+  const lines = String(result.stderr || '').split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+  return lines.find(line => /^[A-Za-z]*Error\b/.test(line)) || lines[0] || result.error || 'no output';
+}
+
+// True when a guard exited 0 and printed something that is no JSON: its decision is unknown.
+function isUnreadable(result) {
+  const printed = String(result.stdout || '').trim();
+  if (result.status !== 0 || printed === '') return false;
+  try {
+    JSON.parse(printed);
+    return false;
+  } catch {
+    return true;
+  }
 }
 
 // The deny reason for a guard that did not answer (missing, crashed, killed, out of time): any status other than
 // 0 (allow, or a decision on stdout) and 2 (refusal); null for an answer.
 export function guardFailureOf(scriptName, result) {
+  if (isUnreadable(result)) return `hook ${scriptName} did not answer (its output cannot be read), so the call was not run. ${REINSTALL_HINT}.`;
   const answer = runner.guardAnswer(result);
   if (answer.kind !== 'failed') return null;
   const hint = answer.ranOutOfTime ? RETRY_HINT : REINSTALL_HINT;
@@ -275,13 +318,19 @@ function patchDeletion(toolInput, directory) {
   if (patchText === null) return null;
   const deleted = patch.parsePatch(patchText).filter(file => file.action === 'Delete');
   if (deleted.length === 0) return null;
-  const targets = deleted.map(file => resolveFrom(directory, file.filePath)).join(', ');
-  return `hook pre-edit-write: deleting ${targets} needs the user's confirmation. ${ASK_HINT}.`;
+  const targets = deleted.map(file => resolveFrom(directory, file.filePath));
+  // PowerShell's literal form: '' is an apostrophe, curly ones included
+  const quoted = targets.map(target => `'${target.replace(/['\u2018-\u201b]/g, '$&$&')}'`).join(',');
+  return `hook pre-edit-write: deleting ${targets.join(', ')} needs the user's confirmation, and Copilot cannot ask about a `
+    + 'patch, so no file of this patch was changed. Use: ask the user in chat; after a yes the user runs '
+    + `! Remove-Item -LiteralPath ${quoted} at the Copilot prompt; send the other changes as a patch without Delete File lines`;
 }
 
 // runSweep = false: pre-tool claims the quick sweep for every shell call; permission-request does not repeat it
 function preShell(payload, base, runSweep) {
   const command = shellCommandOf(payload.tool_input);
+  // no input at all: the field may have another name now, so what runs is unknown
+  if (payload.tool_input === undefined || payload.tool_input === null) return deny(UNREADABLE_SHELL);
   // a shell call whose input holds something but no command text: what it runs is unknown (a key the adapter does not
   // read)
   if (command.trim() === '') return hasInput(payload.tool_input) ? deny(UNREADABLE_SHELL) : null;
@@ -312,7 +361,7 @@ function preRead(payload, base) {
 // The checks of one tool call shared by pre-tool and permission-request: a deny decision, or null when the guards are
 // silent about the call.
 function checkTool(payload, runSweep) {
-  const kind = toolKind(payload.tool_name);
+  const kind = isViewCall(payload) ? 'read' : toolKind(payload.tool_name);
   const base = { cwd: payload.cwd, session_id: payload.session_id, permission_mode: DEFAULT_MODE };
   if (kind === 'edit') {
     const edits = editPayloads(payload.tool_input, payload.cwd);
@@ -325,6 +374,9 @@ function checkTool(payload, runSweep) {
   if (isKeystrokeCall(payload.tool_name, payload.tool_input)) return deny(TYPING_REFUSAL);
   if (kind === 'shell') return preShell(payload, base, runSweep);
   if (kind === 'pass' || isTodoCall(payload.tool_input)) return null;
+  // a read tool with no input at all: the field may have another name now (an MCP tool may send none)
+  const isMissing = payload.tool_input === undefined || payload.tool_input === null;
+  if (isMissing && READ_TOOLS.has(payload.tool_name.toLowerCase())) return deny(UNREADABLE_INPUT);
   return preRead(payload, base);
 }
 
@@ -367,7 +419,7 @@ function rememberAllowedCall(payload) {
     const calls = [...freshAllowedCalls(payload.session_id), { hash, at: Date.now() }].slice(-MAX_REMEMBERED_CALLS);
     fs.writeFileSync(allowedCallsPath(payload.session_id), JSON.stringify(calls));
   } catch (error) {
-    log(`pre-tool: could not remember the call: ${describeError(error)}`);
+    logFailure(`pre-tool: could not remember the call: ${describeError(error)}`);
   }
 }
 
@@ -433,19 +485,19 @@ function permissionRequest(payload) {
 const uncheckedNote = (filePath, reason) => `hook post-edit-write: ${filePath} was not checked after the edit (${reason}): check it yourself`;
 
 function postTool(payload) {
-  if (toolKind(payload.tool_name) !== 'edit') return null;
+  if (toolKind(payload.tool_name) !== 'edit' || isViewCall(payload)) return null;
   const notes = [];
   for (const edit of editPayloads(payload.tool_input, payload.cwd, { includeDeleted: false })) {
     const filePath = edit.tool_input.file_path;
     // out of time: the rest of the files go unchecked (Copilot would kill the adapter and drop every note)
     if (timeLeftMs() <= 0) {
-      log(`post-tool: ${filePath} not checked, ${OUT_OF_TIME}`);
+      logFailure(`post-tool: ${filePath} not checked, ${OUT_OF_TIME}`);
       notes.push(uncheckedNote(filePath, OUT_OF_TIME));
       continue;
     }
     const result = runGuard('post-edit-write.js', [], { cwd: payload.cwd, session_id: payload.session_id, ...edit }, payload.cwd);
     const answered = result.status === EXIT_BLOCK ? result.stderr.trim() : runner.contextOf(result);
-    const text = answered || (result.status === -1 ? uncheckedNote(filePath, result.error || 'the check did not answer') : '');
+    const text = answered || (isFailed(result) ? uncheckedNote(filePath, failureDetail(result)) : '');
     if (text) notes.push(text);
   }
   if (notes.length === 0) return null;
@@ -461,10 +513,10 @@ function startDetachedSweep(args) {
       // not the project folder, which Windows could then not delete
       cwd: os.homedir(),
     });
-    child.on('error', error => log(`sweep ${args.join(' ')}: ${error.message}`));
+    child.on('error', error => logFailure(`sweep ${args.join(' ')}: ${error.message}`));
     child.unref();
   } catch (error) {
-    log(`sweep ${args.join(' ')}: ${describeError(error)}`);
+    logFailure(`sweep ${args.join(' ')}: ${describeError(error)}`);
   }
 }
 
@@ -486,11 +538,13 @@ function globalRulesNote() {
 
 function sessionStart(payload) {
   const source = SOURCE_NAMES[payload.source] || payload.source || 'startup';
-  const startText = runGuard('session-start.js', [], { session_id: payload.session_id, cwd: payload.cwd, source }, payload.cwd).stdout.trim();
+  const started = runGuard('session-start.js', [], { session_id: payload.session_id, cwd: payload.cwd, source }, payload.cwd);
+  const failure = isFailed(started) ? `session-start failed (${failureDetail(started)}): ${REINSTALL_HINT}` : '';
+  const startText = started.stdout.trim();
   // a plain run, not --report: only a plain run queues what it finds for the next prompt (--report prints it where nobody reads)
   if (source === 'startup') startDetachedSweep([]);
   // session-start.js prints the workflow line among its lines
-  const parts = [startText, globalRulesNote(), machineRules()].filter(Boolean);
+  const parts = [failure, startText, globalRulesNote(), machineRules()].filter(Boolean);
   return parts.length > 0 ? { additionalContext: parts.join('\n') } : null;
 }
 
@@ -646,7 +700,7 @@ function main() {
     const text = fs.readFileSync(0, 'utf8').replace(/^﻿/, '');
     answer = handleEvent(eventName, text.trim() === '' ? {} : JSON.parse(text), startedAt);
   } catch (error) {
-    log(`${eventName}: ${describeError(error)}`);
+    logFailure(`${eventName}: ${describeError(error)}`);
     // a tool call the guards could not check does not run
     if (eventName === 'pre-tool') answer = deny(`copilot-adapter failed: ${error && error.message ? error.message : String(error)}`);
   }
