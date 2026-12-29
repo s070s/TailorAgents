@@ -277,7 +277,8 @@ const FLAG_WRAPPERS = new Map([
   ['timeout', { valueFlags: ['-k', '-s', '--kill-after', '--signal'], operand: /^(?:\.?\d|\$)/ }],
   ['sudo', { valueFlags: SUDO_VALUE_FLAGS }],
   ['ssh-agent', { valueFlags: SSH_AGENT_VALUE_FLAGS }],
-  ['wsl', { valueFlags: WSL_VALUE_FLAGS, ownActions: WSL_OWN_ACTIONS }],
+  // (wsl ~ [-d Ubuntu] <command> starts in the home folder)
+  ['wsl', { valueFlags: WSL_VALUE_FLAGS, ownActions: WSL_OWN_ACTIONS, operand: /^~$/, flagsAfterOperand: true }],
   ['xargs', { valueFlags: XARGS_VALUE_FLAGS }],
   ['setsid', { valueFlags: [] }],
   ['gsudo', { valueFlags: ['-u', '--user', '-i', '--integrity', '--loglevel'] }],
@@ -344,10 +345,11 @@ const POWERSHELL_NULL_TARGETS = new Set(['$null', '&1', '&2']);
 // The client's temp folder name (client.json tempName), lower case as the prefixes are compared.
 const TEMP_NAME = lib.client.tempName.toLowerCase();
 // /tmp and the $temp/$tmp variables are Git Bash's: in PowerShell /tmp is C:\tmp and $temp is unset.
-const POSIX_TEMP_PREFIXES = [`/tmp/${TEMP_NAME}/`, `$temp/${TEMP_NAME}/`, `\${temp}/${TEMP_NAME}/`, `$tmp/${TEMP_NAME}/`,
+const POSIX_TEMP_PREFIXES = [`/tmp/${TEMP_NAME}/`, `\${tmpdir:-/tmp}/${TEMP_NAME}/`, `$localappdata/temp/${TEMP_NAME}/`,
+  `\${localappdata}/temp/${TEMP_NAME}/`, `$temp/${TEMP_NAME}/`, `\${temp}/${TEMP_NAME}/`, `$tmp/${TEMP_NAME}/`,
   `\${tmp}/${TEMP_NAME}/`];
-const TEMP_PREFIXES = ['$env:temp', '$env:tmp', '${env:temp}', '${env:tmp}'].map(folder => `${folder}/${TEMP_NAME}/`);
-const CMD_TEMP_PREFIXES = [`%temp%/${TEMP_NAME}/`, `%tmp%/${TEMP_NAME}/`];
+const TEMP_PREFIXES = ['$env:temp', '$env:tmp', '${env:temp}', '${env:tmp}', '$env:localappdata/temp', '${env:localappdata}/temp'].map(folder => `${folder}/${TEMP_NAME}/`);
+const CMD_TEMP_PREFIXES = [`%temp%/${TEMP_NAME}/`, `%tmp%/${TEMP_NAME}/`, `%localappdata%/temp/${TEMP_NAME}/`];
 // The real temp folder as an absolute Windows path (C:/Users/x/AppData/Local/Temp/<temp name>/), lowercase.
 const TEMP_DIR_PREFIX = `${lib.normalizeSlashes(lib.TEMP_DIR).toLowerCase()}/`;
 const WRITE_COMMANDS = new Set(['tee', 'tee-object', 'set-content', 'out-file', 'add-content', 'export-csv', 'epcsv',
@@ -359,7 +361,13 @@ const PATH_ARG_COMMANDS = new Set(['touch', 'mkdir', 'cp', 'mv', 'ln', 'new-item
 const DIRECTORY_OPTIONS = new Map([['tar', /^(?:-C|--directory)=?(.*)$/], ['unzip', /^-d(.*)$/]]);
 // [IO.File]::WriteAllText('path', ...): the call and its first argument are one word (dotNetWriteTarget joins the
 // words of a call written with a space after its parenthesis); casts such as [void] may come before it.
-const DOTNET_WRITE_WORD = /^(?:\[[\w.]+\])*\[(?:system\.)?io\.file\]::(?:write|append)all(?:text|lines|bytes)\((['"]?)([^'",)]*)\1/i;
+const DOTNET_WRITE_CALL = String.raw`io\.file\]::(?:(?:write|append)all(?:text|lines|bytes)(?:async)?|create|createtext|appendtext|openwrite)`;
+const DOTNET_WRITE_WORD = new RegExp(String.raw`^(?:\[[\w.]+\])*\[(?:system\.)?${DOTNET_WRITE_CALL}\((['"]?)([^'",)]*)\1`, 'i');
+// [IO.StreamWriter]::new(x), New-Object IO.StreamWriter x and, for an [xml] text, $x.Save(x): x may be an open stream too
+const DOTNET_STREAM_WRITER_WORD = /^\[(?:system\.)?io\.streamwriter\]::new\((['"]?)([^'",)]*)\1/i;
+const STREAM_WRITER_TYPE = /^(?:system\.)?io\.streamwriter$/i;
+const XML_SAVE_WORD = /^\$\w+\.save\((['"]?)([^'",)]*)\1/i;
+const XML_CAST = /\[(?:system\.)?xml(?:\.xmldocument)?\]/i;
 // Parameters of the PowerShell write commands that name the file (with their aliases), and the ones that take any
 // other value, so that value is not taken for the file. Each may be shortened or given as -Name:value.
 const PATH_PARAMETERS = ['-filepath', '-path', '-literalpath', '-pspath', '-lp'];
@@ -3448,6 +3456,7 @@ function commandStart(words, wrapped = null, dialect = 'posix') {
       if (wrapper.ownActions && words.slice(index + 1, after).some(flag => wrapper.ownActions.test(flag))) return index;
       index = after;
       if (wrapper.operand && wrapper.operand.test(words[index] || '')) index++;
+      if (wrapper.flagsAfterOperand) index = skipFlags(words, index, wrapper.valueFlags);
       const text = wrapperText(words, index, wrapper);
       if (text !== null) {
         if (wrapped) Object.assign(wrapped, { text, dialect: 'posix' });
@@ -3869,9 +3878,13 @@ function isProtectedFolder(directory) {
   return PROTECTED_FOLDER_VARIABLES.some(name => process.env[name] && foreign.isWithin(directory, foreign.canonical(process.env[name])));
 }
 
+// $out/a.txt: a folder in a variable whose value the line does not show
+const UNREAD_FOLDER = /^\$\{?(?!(?:home|pwd|env:\w+|localappdata|appdata|userprofile|temp|tmp)\b)\w/i;
+
 // Both readings must be safe: a backslash is a path separator for Windows tools and an escape for bash,
 // where /tmp/<temp name>/\.\./x means /tmp/<temp name>/../x.
 function checkWriteTarget(target, cwd, dialect = 'posix') {
+  if (container && !container.mounted) return;
   const bashTarget = target.replace(/\\(.)/g, '$1');
   checkReservedName(target, dialect);
   checkReservedName(bashTarget, dialect);
@@ -3887,6 +3900,7 @@ function checkWriteTarget(target, cwd, dialect = 'posix') {
       const prefixName = posixTemp.startsWith('/tmp/') ? '/tmp is C:\\tmp' : `${posixTemp.slice(0, posixTemp.indexOf('/'))} is not set`;
       advise(`${prefixName} in PowerShell`, `$env:TEMP\\${lib.client.tempName}\\...`);
     }
+    if (UNREAD_FOLDER.test(target)) advise(`shell writes to ${target}, a path the hook cannot read`, `write <temp>/<name> out in full, or the ${TOOL_NAMES.edit} tool`);
     advise(`shell writes to ${target} (a repo, this client's own files, or a home, app-data or program folder)`, `${TOOL_NAMES.edit} tool, or redirect into <temp> or a work folder outside every repo`);
   }
 }
@@ -5846,6 +5860,7 @@ function stopsProcessByName(name, args, dialect) {
   if (name === 'pkill' || name === 'killall') return true;
   if (name === 'taskkill') return taskkillByName(args);
   if (name === 'wmic') return wmicStopsByName(args);
+  if (terminatesByCim(name, args)) return args.some(arg => /^\s*(?:-query:)?\s*select\s/i.test(arg) && CIM_PROCESS_QUERY.test(arg));
   if (PORT_OR_NAME_STOP_COMMANDS.has(name)) return args.some(arg => !/^-|^:?\d+$/.test(arg));
   if (!STOP_PROCESS_COMMANDS.has(name)) return false;
   if (args.some(arg => SUBSTITUTION_TEXT.test(arg) && PROCESS_LOOKUP_TEXT.test(arg))) return true;
@@ -6017,6 +6032,9 @@ function isSureDryRun(name, args, context) {
   });
 }
 
+// npm install --help, gh pr merge -h: the flag as the only word after the subcommand prints the help and does nothing else
+const showsHelp = (entry, args) => Boolean(entry.words) && args.length === entry.words.length + 1 && /^(?:--help|-h)$/.test(args.at(-1));
+
 // Commands that need your confirmation outside bypassPermissions mode (the "ask" list of policy/shell-policy.json, the
 // first matching entry of the command); null when none is needed. Without a usable list every command needs it.
 function confirmationReason(name, args, context = null) {
@@ -6025,7 +6043,8 @@ function confirmationReason(name, args, context = null) {
   const entries = askEntries.get(name) || askEntries.get(policyCommandName(name));
   if (!entries) return null;
   const parsed = policyWords(policyCommandName(name), args);
-  const isExempt = candidate => candidate.dryRun && context !== null && isSureDryRun(name, args, context);
+  const isExempt = candidate => showsHelp(candidate, args)
+    || (candidate.dryRun && context !== null && isSureDryRun(name, args, context));
   const entry = entries.find(candidate => matchesPolicyEntry(candidate, args, parsed) && !isExempt(candidate));
   if (!entry) return null;
   return policyReason(entry, name, parsed);
@@ -6254,6 +6273,18 @@ function recursiveListingParameter(args) {
   }
   return '';
 }
+
+// $o = @{ Recurse = $true; Filter = '*.ts' }; Get-ChildItem @o: the splat's hashtable as -Recurse:$true -Filter:*.ts; any
+// other word as it is.
+function splatParameters(arg, context) {
+  const [, name] = POWERSHELL_SPLAT.exec(arg) || [];
+  const table = name && new RegExp(`\\$${name}\\s*=\\s*(?:\\[ordered\\])?@\\{([^{}]*)\\}`, 'i').exec(context.raw);
+  if (!table) return [arg];
+  return [...table[1].matchAll(/(\w+)\s*=\s*([^;\n]*)/g)].map(([, key, value]) => `-${key}:${value.trim()}`);
+}
+
+// [IO.Directory]::EnumerateFiles('.', '*.ts', 'AllDirectories') walks the tree as Get-ChildItem -Recurse does
+const DOTNET_DEEP_LISTING = /(?:\]::|\.)(?:enumerate|get)(?:files|directories|filesystementries|filesysteminfos)\s*\([^)]*\balldirectories\b/i;
 
 // Index of the code word after the interpreter's own options: node -e/-p/--eval=; -1 when there is none. The first
 // non-option word is the script: a later -p is the script's own flag.
@@ -6521,9 +6552,18 @@ function readSecretUse(folder) {
   }
 }
 
+// for f in a .env; do test -f "$f"; done: the hook puts each value into the commands of the loop and checks them there. Not in
+// a loop inside a loop (too many combinations are not followed), with a changed value ("${f%.x}") or with xargs, which gets the
+// value through a pipe.
+function loopBodyIsChecked(argTokens, context) {
+  const variable = argTokens[0]?.value;
+  return /^\w+$/.test(variable || '') && context.dialect === 'posix' && forLoopValues([null, ...argTokens]) !== null
+    && context.raw.match(/\bfor\b/g).length === 1 && !/\bxargs\b/.test(context.raw) && !new RegExp(`\\$\\{[!#]?${variable}[^\\w}]`).test(context.raw);
+}
+
 // A command that reads the files its arguments name is refused when one is a secret file, or a glob that reaches one.
 function checkSecretArguments(name, allArgs, allArgTokens, context) {
-  if (context.passesNames || SECRET_SAFE_COMMANDS.has(name)) return;
+  if (context.passesNames || SECRET_SAFE_COMMANDS.has(name) || (name === 'for' && loopBodyIsChecked(allArgTokens, context))) return;
   const usedOnly = secretUseIndexes(name, allArgs, context);
   const args = allArgs.filter((arg, index) => !usedOnly.has(index));
   const argTokens = allArgTokens.filter((token, index) => !usedOnly.has(index));
@@ -6565,24 +6605,25 @@ function checkCommand(name, args, context, argTokens = [], inputUnknown = false,
   const tmpPattern = name === 'pwsh' || name === 'powershell' ? GIT_BASH_TMP_PATH_PWSH : GIT_BASH_TMP_PATH;
   if (codeStringsOf(name, argTokens).some(code => tmpPattern.test(code))) stopGitBashTmp(context.dialect);
   // cmd's find is the text finder (find /c /v "" counts lines): rg does that, fd does not
-  if (name === 'find') advise('find is blocked', withInstallHint(context.dialect === 'cmd' ? 'rg' : 'fd'));
-  if (name === 'tree') advise('tree is blocked', withInstallHint('eza -T'));
+  if (name === 'find') adviseTool('find is blocked', withInstallHint(context.dialect === 'cmd' ? 'rg' : 'fd'));
+  if (name === 'tree') adviseTool('tree is blocked', withInstallHint('eza -T'));
   // PowerShell's ls is Get-ChildItem, whose -ReadOnly is no -R: its own check below
   if (name === 'ls' && ((context.dialect !== 'powershell' && shortFlags.some(flag => /^-[A-Za-z]*R[A-Za-z]*$/.test(flag)))
     || lowerArgs.some(arg => arg.length >= LS_RECURSIVE_MIN_LENGTH && '--recursive'.startsWith(arg)))) {
-    advise('ls -R is blocked', withInstallHint('eza -T'));
+    adviseTool('ls -R is blocked', withInstallHint('eza -T'));
   }
   // (cmd reads /b/s and /a-d/s as switches; in Git Bash /src/s is a path)
   const isRecursiveSwitch = arg => arg === '/s' || (context.dialect === 'cmd' && arg.startsWith('/') && arg.split('/').includes('s'));
-  if (name === 'dir' && lowerArgs.some(isRecursiveSwitch)) advise('dir /s is blocked', withInstallHint('fd'));
+  if (name === 'dir' && lowerArgs.some(isRecursiveSwitch)) adviseTool('dir /s is blocked', withInstallHint('fd'));
   // PowerShell dir/ls/gci/Get-ChildItem -Recurse (any prefix, any case, not :$false) or -Depth above 0 walks the
   // tree like Get-ChildItem
-  const walkingParameter = context.dialect === 'powershell' && POWERSHELL_LIST_COMMANDS.has(name) ? recursiveListingParameter(args) : '';
-  if (walkingParameter) advise(`Get-ChildItem ${walkingParameter} is blocked`, withInstallHint('fd'));
-  if (['grep', 'egrep', 'fgrep'].includes(name) && searchesFolders(args)) advise('recursive grep is blocked', withInstallHint('rg'));
-  if (name === 'wc') advise('wc is blocked', `rg -c '' <file> or <command> | rg -c '' (line count), ${withInstallHint('tokei')} (code stats)`);
-  if (name === 'cloc') advise('cloc is blocked', withInstallHint('tokei'));
-  if (name === 'findstr') advise('findstr is blocked', withInstallHint('rg'));
+  const walkingParameter = context.dialect === 'powershell' && POWERSHELL_LIST_COMMANDS.has(name)
+    ? recursiveListingParameter(args.flatMap(arg => splatParameters(arg, context))) : '';
+  if (walkingParameter) adviseTool(`Get-ChildItem ${walkingParameter} is blocked`, withInstallHint('fd'));
+  if (['grep', 'egrep', 'fgrep'].includes(name) && searchesFolders(args)) adviseTool('recursive grep is blocked', withInstallHint('rg'));
+  if (name === 'wc') adviseTool('wc is blocked', `rg -c '' <file> or <command> | rg -c '' (line count), ${withInstallHint('tokei')} (code stats)`);
+  if (name === 'cloc') adviseTool('cloc is blocked', withInstallHint('tokei'));
+  if (name === 'findstr') adviseTool('findstr is blocked', withInstallHint('rg'));
   if (name === 'fzf' && !args.some(arg => arg === '-f' || /^-f./.test(arg) || arg.startsWith('--filter'))) advise('fzf is human-only', "fzf -f '<query>' as a filter, or rg");
   if (name === 'bat' && !args.some(arg => arg === '--show-all' || /^-[A-Za-z]*A/.test(arg))) advise('bat is human-only', `the ${TOOL_NAMES.read} tool, or bat -A -pp for invisible characters`);
   if (name === 'delta') advise('delta is human-only', 'git diff --stat or git diff');
@@ -6613,7 +6654,7 @@ function checkCommand(name, args, context, argTokens = [], inputUnknown = false,
       .map(value => ({ value, listed: FD_PLACEHOLDER.test(value) })), context);
   }
   if (name === 'gh') checkGhCheckout(args);
-  if (stopsProcessByName(name, args, context.dialect)) stopByNameBlocked();
+  if (container === null && stopsProcessByName(name, args, context.dialect)) stopByNameBlocked();
   if (stopsPortHolder(name, args)) stopByPortBlocked();
   if (['fd', 'rg', 'ast-grep', 'sg'].includes(name)) checkSearchRoots(name, args, context);
   if (isWatchRun(name, args)) advise('watch mode never ends', 'run once');
@@ -6751,8 +6792,39 @@ function shellDialect(shell) {
 // bash -c '...', bash -lc '...', cmd /c ..., pwsh -Command ..., "$SHELL" -c ... : the rest after a shell word and
 // its flag is a command of its own, in that shell's syntax. A variable as the command word is taken for a POSIX shell.
 function analyzeNestedShell(command, words, context, depth) {
+  const outerContainer = container;
+  container = containerOf(words, context.dialect) || container;
+  try {
+    analyzeNestedShellText(command, words, context, depth);
+  } finally {
+    container = outerContainer;
+  }
+}
+
+// What docker, podman or kubectl exec and run hand a shell runs in a container, which has its own tools, files and processes:
+// { mounted } tells that the command gives it a folder of this PC. null for any other command.
+let container = null;
+function containerOf(words, dialect) {
+  const start = commandStart(words, null, dialect);
+  const name = commandName(words[start] || '');
+  if (name === 'ssh' || !REMOTE_RUNNERS.has(name)) return null;
+  return { mounted: words.some(word => /^(?:-v|--volume|--mount)/.test(word)) };
+}
+
+// A refusal that names another tool of this PC (rg for grep)
+function adviseTool(rule, replacement) {
+  if (container === null) advise(rule, replacement);
+}
+
+function analyzeNestedShellText(command, words, context, depth) {
   const nested = nestedShellCommand(words, context.dialect);
   if (!nested) return;
+  // cmd /c "bash -c 'git push'": cmd splits the text at its blanks, but bash gets the line whole and reads its ' '
+  const shellAt = context.dialect === 'cmd' ? words.findIndex(word => POSIX_SHELLS.has(commandName(word))) : -1;
+  const lineEnd = command.words.at(-1).end;
+  if (shellAt >= 0 && command.words[shellAt].start >= 0 && words.some(word => word.includes("'"))) {
+    withOwnKnownValues(context, () => analyzeText(context.text.slice(command.words[shellAt].start, lineEnd), context, depth + 1, 'posix'));
+  }
   const form = nested.bare ? nested.shell : `${nested.shell} ${words[nested.flagIndex]}`;
   if (nested.encoded) {
     analyzeEncodedWord(command, words, nested.commandIndex, form, context, depth);
@@ -6985,12 +7057,20 @@ function recordHooksSwitches(assignments, context) {
 function recordStatementAssignments(command, context) {
   const words = command.words.map(token => token.value);
   if (words.length === 0) return;
-  const powershellTarget = POWERSHELL_ENV_TARGET.exec(words[0]);
-  if (context.dialect === 'powershell' && powershellTarget && words[1] === '=' && words.length >= 3) {
+  // ($env:TEMP = $env:TMP = 'x' sets both)
+  const targets = [];
+  while (context.dialect === 'powershell' && words[targets.length * 2 + 1] === '=') {
+    const target = POWERSHELL_ENV_TARGET.exec(words[targets.length * 2]);
+    if (!target) break;
+    targets.push(target[1]);
+  }
+  const valueTokens = command.words.slice(targets.length * 2);
+  if (targets.length > 0 && valueTokens.length > 0) {
     // $env:TEMP = Join-Path $env:TEMP '<temp>\browser-profiles': the expression's text names the folder
-    const value = command.words.slice(2).map(token => writtenPathOf(token, context) ?? token.value).join(' ');
-    recordAssignments([`${powershellTarget[1]}=${value}`], context.profileVariables);
-    recordHooksSwitches([`${powershellTarget[1]}=${value}`], context);
+    const value = valueTokens.map(token => writtenPathOf(token, context) ?? token.value).join(' ');
+    const assignments = targets.map(target => `${target}=${value}`);
+    recordAssignments(assignments, context.profileVariables);
+    recordHooksSwitches(assignments, context);
     return;
   }
   const name = commandName(words[0]);
@@ -8911,6 +8991,20 @@ function variableValue(name, context, dialect) {
   return {};
 }
 
+// mktemp -d /tmp/x/run.XXXX makes and prints a path in the folder its template names; null without a template, or with a flag
+// (-t, -p, --tmpdir) that puts it elsewhere.
+function mktempTemplate(args) {
+  const [template, ...others] = args.filter(arg => !/^-[dqu]+$/.test(arg));
+  return template && others.length === 0 && !template.startsWith('-') ? template : null;
+}
+
+// $(cygpath -u "$TEMP") prints the temp folder, unless the line has set the variable itself; null for any other body.
+const CYGPATH_TEMP = /^\s*cygpath(?:\s+-[amuw]+)*\s+"?\$\{?(TEMP|TMP)\}?"?\s*$/;
+function tempFolderOutput(body, context) {
+  const [, name] = CYGPATH_TEMP.exec(body) || [];
+  return name && variableValue(name, context, 'posix').value === undefined ? `$${name}` : null;
+}
+
 // The literal output of a substitution body that only prints fixed text (echo git, printf push, Write-Output x),
 // trailing line breaks dropped as bash drops them; null for any other body. A printf with a format or several words
 // is read only when `fillsPrintfFormats` asks for it (a folder a cd goes to: more folders are only more checks).
@@ -8922,6 +9016,7 @@ function literalOutput(body, dialect, fillsPrintfFormats = false) {
   const name = commandName(words[0].value);
   const args = words.slice(1).map(token => token.value);
   // printf -- -D prints -D
+  if (name === 'mktemp' && dialect === 'posix') return mktempTemplate(args);
   const printfOperands = name === 'printf' && args[0] === '--' ? args.slice(1) : args;
   if (name === 'printf' && !fillsPrintfFormats && (printfOperands.length !== 1 || printfOperands[0].includes('%'))) return null;
   const text = producerText(name, args);
@@ -9014,7 +9109,7 @@ function resolveWord(token, context, dialect) {
     // only an unquoted expansion splits, also in a word quoted elsewhere ($x"")
     const splits = dialect === 'posix' && !ref.quoted;
     if (ref.kind === 'substitution') {
-      const output = literalOutput(ref.body, dialect);
+      const output = literalOutput(ref.body, dialect) ?? tempFolderOutput(ref.body, context);
       const written = token.value.slice(ref.offset, ref.offset + ref.length);
       pieces.push(output === null ? { text: written, splits: false } : { text: output, splits });
       changed = changed || output !== null;
@@ -12085,6 +12180,9 @@ function inputFilesOf(command, context) {
   return [...new Set([...command.inputs, ...files])];
 }
 
+// $stream alone may be an open stream: no path the hook can judge
+const pathOrStream = text => (/^(?:\$\w+)?$/.test(text) ? null : text);
+
 // The file [IO.File]::WriteAllText($path, ...) and its siblings write, with the variables the line set put in; the
 // written text when a value stays unknown. null for any other word.
 function dotNetWriteTarget(command, start, context) {
@@ -12098,11 +12196,19 @@ function dotNetWriteTarget(command, start, context) {
     token = { ...token, value: token.value + next.value, quoted: next.quoted, expansions: [...(token.expansions || []), ...(next.expansions || [])],
       refs: [...(token.refs || []), ...(next.refs || []).map(ref => ({ ...ref, offset: ref.offset + offset }))] };
   }
-  const written = DOTNET_WRITE_WORD.exec(token.value);
+  if (commandName(token.value) === 'new-object') {
+    const typeAt = command.words.findIndex((word, index) => index > first && STREAM_WRITER_TYPE.test(word.value));
+    const file = typeAt < 0 ? undefined : command.words.slice(typeAt + 1).find(word => !word.value.startsWith('-'));
+    return file ? pathOrStream(resolveWord(file, context, context.dialect).value) : null;
+  }
+  const mayTakeStream = [DOTNET_STREAM_WRITER_WORD, ...(XML_CAST.test(context.raw) ? [XML_SAVE_WORD] : [])].find(pattern => pattern.test(token.value));
+  const pattern = mayTakeStream || DOTNET_WRITE_WORD;
+  const written = pattern.exec(token.value);
   if (!written) return null;
   const resolved = resolveWord(token, context, context.dialect);
-  const known = resolved.unresolved ? null : DOTNET_WRITE_WORD.exec(resolved.value);
-  return (known || written)[2];
+  const known = pattern.exec(resolved.value);
+  if (mayTakeStream) return pathOrStream((known || written)[2]);
+  return ((!resolved.unresolved && known) || written)[2];
 }
 
 // & $bash -lc '...', & (Join-Path $git 'bash.exe') -c '...', & (Get-Process -Id $PID).Path -NoProfile -Command '...': the call
@@ -12677,6 +12783,9 @@ function analyzeCommandWords(command, runsAsScript, context, depth, dotSources) 
   checkFoldersHoldingRoots(scope, context);
   // < .env feeds the secret to any command; so does xargs -a .env
   [...inputFilesOf(command, context), ...filesReadByWrappers(words.slice(0, start))].forEach(file => refuseSecretWord(file, context));
+  if (context.dialect === 'powershell' && words[start]?.includes('(') && DOTNET_DEEP_LISTING.test(words.slice(start).join(' '))) {
+    adviseTool('a .NET listing with AllDirectories is blocked', withInstallHint('fd'));
+  }
   // [Diagnostics.Process]::Start('git', 'push') and [scriptblock]::Create('git push') run their text as commands
   const dotNetRun = context.dialect === 'powershell' ? dotNetRunText(command, context) : null;
   if (dotNetRun && dotNetRun.computed) stopComputedText(dotNetRun.form);
@@ -12914,6 +13023,9 @@ function commandNameOf(command, dialect) {
   return commandName(words[commandStart(words, null, dialect)] || '');
 }
 
+// bash -n and sh -n read a script and run none of it (not with +n, nor -i, which ignores the n)
+const onlyChecksSyntax = options => options.some(option => /^-[a-z]*n[a-z]*$/i.test(option)) && !options.some(option => /^(?:\+[a-z]*n|-[a-z]*i)/i.test(option));
+
 // The dialect of a shell that runs its script from stdin (so piped text is executed); null when it does not.
 // A posix shell reads stdin with -s, a /dev/stdin script, or no -c flag and no script file; source and . with a
 // /dev/stdin script; cmd without /c or /k; pwsh/powershell without command text or a script file; wsl alone.
@@ -12924,7 +13036,7 @@ function readsStdinAsScript(command, dialect) {
   const rest = words.slice(start + 1);
   if (POSIX_SHELLS.has(name)) {
     const script = posixShellScript(name, rest);
-    if (script.commandFlag) return null;
+    if (script.commandFlag || (script.operand < 0 && onlyChecksSyntax(rest))) return null;
     const readsStdin = script.readsStdin || script.operand < 0 || STDIN_SCRIPT_PATHS.has(rest[script.operand]);
     return readsStdin ? 'posix' : null;
   }
@@ -13689,6 +13801,11 @@ function calledMember(name, args) {
 // Get-Process node | % Kill, Get-CimInstance Win32_Process | % Terminate
 const callsKillMember = (name, args) => ['kill', 'terminate'].includes(calledMember(name, args));
 
+// Invoke-CimMethod -MethodName Terminate (GetOwner and the like only read)
+const terminatesByCim = (name, args) => CIM_METHOD_COMMANDS.has(name) && args.some(arg => /^(?:-\w+:)?terminate$/i.test(arg));
+// -Query "select * from Win32_Process where Name = 'node.exe'": processes picked by anything but their PID
+const CIM_PROCESS_QUERY = /\bwin32_process\b(?!\s+where\s+(?:processid|handle)\s*=\s*['"]?\d+['"]?\s*$)/i;
+
 // The words that call .Kill() or .Terminate(), not the same text in a search or a message
 function killMethodWords(command, dialect) {
   const calls = command.words.filter(token => KILL_METHOD.test(token.value));
@@ -13707,7 +13824,7 @@ function isUnsafeKill(command, commands, index, dialect, { literalPids, startedP
   const killed = killMethodWords(command, dialect);
   if (killed.length > 0) return !killed.every(word => startedPids.has(/^\$(\w+)\.kill\(/i.exec(word)?.[1].toLowerCase()));
   if (callsKillMember(name, args)) return true;
-  if (CIM_METHOD_COMMANDS.has(name) && args.some(arg => arg.toLowerCase() === 'terminate')) return true;
+  if (terminatesByCim(name, args)) return true;
   if (name !== 'taskkill' && !STOP_PROCESS_COMMANDS.has(name)) return false;
   const { fromFile, computed } = groupPids(command.words.slice(start + 1), command.lastGroup, lookedUpFiles);
   if (computed) return true;
@@ -13862,7 +13979,7 @@ function checkStopsByLookup(commands, dialect) {
       // the filtered listing is handed on: foreach ($p in (Get-Process).Where({ ... })), $p = (Get-Process).Where({ ... })
       if (insideListGroup || closedValueGroup) whereLookup = true;
     }
-    const stops = STOP_PROCESS_COMMANDS.has(name) || name === 'taskkill' || CIM_METHOD_COMMANDS.has(name) || callsKillMethod
+    const stops = STOP_PROCESS_COMMANDS.has(name) || name === 'taskkill' || terminatesByCim(name, args) || callsKillMethod
       || callsKillMember(name, args);
     if ((pipelineLooksUp || filteredPipeline || allWords.some(picked.uses)) && stops) stopByNameBlocked();
     const filtersListing = continuesPipeline(command) && PROCESS_FILTER_COMMANDS.has(name)
