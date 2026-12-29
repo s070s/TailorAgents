@@ -522,13 +522,13 @@ const PYTHON_SERVER_MODULES = new Set(['flask', 'uvicorn', 'gunicorn', 'mkdocs']
 // make often starts something in the background and ends.
 const TASK_RUNNERS = new Map([
   ['just', { valueFlags: ['-f', '--justfile', '-d', '--working-directory', '--shell', '--dotenv-path', '--color'], startEnds: true,
-    listFlags: ['-n', '--dry-run', '-l', '-s', '--show', '--summary', '--evaluate'] }],
+    listFlags: ['-n', '--dry-run', '-l', '--list', '-s', '--show', '--summary', '--evaluate'] }],
   ['make', { valueFlags: ['-C', '--directory', '-f', '--file', '-I'], several: true, startEnds: true,
     listFlags: ['-n', '--dry-run', '--just-print', '-q', '-t'] }],
   ['mise', { valueFlags: MISE_VALUE_FLAGS, subcommands: ['run', 'r'], listFlags: ['-n', '--dry-run'] }],
   ['deno', { valueFlags: ['--cwd', '-c', '--config', '-f', '--filter'], subcommands: ['task'] }],
   ['task', { valueFlags: ['-d', '--dir', '-t', '--taskfile', '-o', '--output', '-C', '--concurrency'], several: true,
-    listFlags: ['-n', '--dry', '-l', '-a', '--list-all', '--summary', '--status'] }],
+    listFlags: ['-n', '--dry', '-l', '--list', '-a', '--list-all', '--summary', '--status'] }],
   ['turbo', { valueFlags: ['--filter', '-F', '--cwd', '--concurrency', '--output-logs', '--log-order', '--env-mode', '--cache-dir'],
     optionalSubcommand: 'run', several: true, listFlags: ['--dry-run', '--dry', '--graph'] }],
   ['npm-run-all', { valueFlags: ['--max-parallel'], several: true }],
@@ -8228,6 +8228,31 @@ const lastPathName = file => file.replace(/[\\/]+$/, '').split(/[\\/]/).pop();
 // lists (redirect targets, checked words, the joined path, the concatenated texts and an interpreter's
 // code) are compared with them, and a command that names one passes only when it reads it (guardUse). Names printed
 // into a pipe pass only to readers; into a $( ), a variable or an outer command of a ( ) expression only to a reader.
+// The guard whose name a word of a command holds through a quoted "$( )" that prints it (rm "$(dirname ~/.x/hooks/cc)"), or
+// through a variable set from one (d="$(realpath ~/.x/hooks)"; rm -r "$d"); undefined for any other word.
+function guardPrintedInto(token, context) {
+  const printer = (token.bodies || []).find(body => context.guardPrinters.has(body));
+  if (printer) return context.guardPrinters.get(printer);
+  if (context.guardVariables.size === 0) return undefined;
+  const names = [...token.value.matchAll(/\$\{?(\w+)/g)].map(match => match[1].toLowerCase());
+  return context.guardVariables.get(names.find(name => context.guardVariables.has(name)));
+}
+
+// d="$(realpath ~/.x/hooks)" and $d = "$(Resolve-Path ~/.x/hooks)": a later command that takes the variable takes the guard;
+// a new value ends that.
+function recordGuardVariables(command, start, context) {
+  if (context.guardPrinters.size === 0) return;
+  command.words.slice(0, Math.max(start, 1)).forEach((token, index) => {
+    const target = /^(?:([A-Za-z_]\w*)=|\$(\w+)(?:=|$))/.exec(token.value);
+    if (!target) return;
+    const name = (target[1] || target[2]).toLowerCase();
+    const next = command.words.slice(index + 1, index + 3).find(({ value }) => value !== '=');
+    const printed = guardPrintedInto(token, context) || (target[2] && next ? guardPrintedInto(next, context) : undefined);
+    if (printed) context.guardVariables.set(name, printed);
+    else context.guardVariables.delete(name);
+  });
+}
+
 function checkInstalledGuards(scope, command, context) {
   const { name, args, words, start, isChecked, directories, optionsOf, joinedPath, concatenation, codes } = scope;
   const fedNames = (context.guardNamesFed && PIPE_LINKS.has(command.before)) || command.fedGuardNames;
@@ -8263,6 +8288,15 @@ function checkInstalledGuards(scope, command, context) {
     namedIndexes.push(index > start ? index - start - 1 : -1);
     shown = shown || word;
   });
+  if (context.guardPrinters.size > 0) {
+    command.words.slice(start + 1).forEach((token, index) => {
+      const printed = guardPrintedInto(token, context);
+      if (!printed || !isChecked(start + 1 + index)) return;
+      namedIndexes.push(index);
+      shown = shown || printed;
+    });
+    recordGuardVariables(command, start, context);
+  }
   if (joinedPath && guardOf(joinedPath)) {
     namedIndexes.push(0);
     shown = shown || joinedPath;
@@ -8285,6 +8319,7 @@ function checkInstalledGuards(scope, command, context) {
     const use = name === null ? 'read' : guardUse(name, args, [-1], context.dialect);
     if (use === 'write') refuseGuard(`${name} (fed the guard's names by the pipe)`, `${name} may write what it is given`);
     if (PIPE_LINKS.has(command.after)) context.guardNamesFed = true;
+    else context.printedGuard = context.printedGuard || "the guard's names";
     // Where-Object { ... }, Sort-Object { ... }: the script block gets each item as $_
     if (command.after === '{' && context.dialect === 'powershell') context.guardItemsInBlock = true;
   }
@@ -8308,6 +8343,9 @@ function checkInstalledGuards(scope, command, context) {
   } else if (SUBSTITUTION_OPENERS.has(command.before) || GROUP_LINKS.has(command.after) || command.after === 'mixed'
     || assignsOutput(words, start, context.dialect)) {
     refuseGuard(shown, `the names ${name} prints are handed on`);
+  } else {
+    // in a quoted "$( )" the command around it gets them (analyzeSubstitution)
+    context.printedGuard = context.printedGuard || shown;
   }
 }
 
@@ -13800,14 +13838,16 @@ function cmdForInputs(list, usesBackquotes) {
 // to a command of the texts around it (checkSecretNamesHandedOn); that of a script block in an argument (`isBlock`) is
 // not. What the command before it leaves for the one that holds it (names fed into a pipe, a path being joined) stays,
 // and its own ask joins the line's list.
-function analyzeSubstitution({ body, isBlock }, context, depth, dialect) {
-  const { outputHandedOn, concatenation, guardNamesFed, guardItemsInBlock } = context;
+function analyzeSubstitution(substitution, context, depth, dialect) {
+  const { body, isBlock } = substitution;
+  const { outputHandedOn, concatenation, guardNamesFed, guardItemsInBlock, printedGuard } = context;
   const textsAround = isBlock ? outputHandedOn : `${outputHandedOn || ''}\n${context.text}`;
-  Object.assign(context, { outputHandedOn: textsAround, concatenation: null, guardNamesFed: false, guardItemsInBlock: false });
+  Object.assign(context, { outputHandedOn: textsAround, concatenation: null, guardNamesFed: false, guardItemsInBlock: false, printedGuard: null });
   try {
     withOwnKnownValues(context, () => analyzeText(body, context, depth + 1, dialect));
+    if (context.printedGuard) context.guardPrinters.set(substitution, context.printedGuard);
   } finally {
-    Object.assign(context, { outputHandedOn, concatenation, guardNamesFed, guardItemsInBlock });
+    Object.assign(context, { outputHandedOn, concatenation, guardNamesFed, guardItemsInBlock, printedGuard });
   }
   collectConfirmation(context);
 }
@@ -13902,7 +13942,7 @@ lib.main(HOOK, input => {
     dialect: null, depth: 0, profileVariables: new Set(), knownValues: new Map(), uncertainRun: false,
     candidates: new LayeredValues(new Map()), candidateBlocks: [], candidateDirectories: [],
     namesUse: null, blockItem: null, passesNames: false, inSubmodules: false, commandTexts: new Set(), unstagedPaths: [],
-    gitFolders: [toWindowsPath(startDirectory)], copiedFiles: [], writtenScripts: new Map(), scriptsRead: new Set(),
+    gitFolders: [toWindowsPath(startDirectory)], copiedFiles: [], guardPrinters: new Map(), guardVariables: new Map(), writtenScripts: new Map(), scriptsRead: new Set(),
     ambiguousVariables: ambiguousVariables(command), envSetupShadowed: ENV_SETUP_TOOL_DEFINITION.test(command),
     unknownValues: new Set(POWERSHELL_VARIABLE_WRITE.test(command) ? ['powershell'] : []),
     pathDirectories: [foreign.directoryOf(path.resolve(startDirectory), [])].filter(Boolean) };
