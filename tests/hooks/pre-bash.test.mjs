@@ -1158,6 +1158,23 @@ describeEachClient(ALL_CLIENTS, target => {
   const FIND_COMMAND = POWERSHELL ? 'cd x; Get-ChildItem -Recurse' : 'cd x && find .';
   const FIND_REASON = POWERSHELL ? 'Get-ChildItem -Recurse is blocked' : 'find is blocked';
 
+  // client.json guardSwitchCommands: the client writes the switch itself, so no settings file is named
+  const SWITCH_COMMANDS = {
+    claude: { refused: [`claude --settings '{"disableAllHooks":true}' -p hi`, `npx @anthropic-ai/claude-code -p hi --settings='{ "disableAllHooks": true }'`, 'claude config set -g disableAllHooks true'],
+      allowed: [`claude --settings '{"disableAllHooks":false}' -p hi`, 'claude config get disableAllHooks', 'claude -p "what does disableAllHooks do"', 'claude mcp list'] },
+    copilot: { refused: ['copilot config disableAllHooks true', 'copilot config --repo disableallhooks on', 'copilot config disableAllHooks=1', `copilot config disabledHooks '["a1"]'`],
+      allowed: ['copilot config theme dark', 'copilot config disableAllHooks', 'copilot config disableAllHooks false', `copilot config disabledHooks '[]'`] },
+    codex: { refused: ['codex features disable hooks', 'codex -c features.hooks=false exec hi', 'codex exec --disable hooks hi', 'codex exec --disable=codex_hooks hi', `codex --config 'features={hooks=false}' exec hi`],
+      allowed: ['codex features list', 'codex -c model=x exec hi', 'codex features enable hooks', 'codex -c features.hooks=true exec hi', 'codex exec "explain features.hooks=false"'] },
+  };
+  test("the client's own command that switches every hook off is refused, a text that only names it passes", { skip: !SWITCH_COMMANDS[target.client.id] && 'no such command' }, () => {
+    const { refused, allowed } = SWITCH_COMMANDS[target.client.id];
+    const tool = POWERSHELL ? 'PowerShell' : 'Bash';
+    refused.forEach(command => checkResult(runHook(command, { tool }), 2, 'is told to switch every hook off'));
+    [...allowed, `echo "${refused[0].replace(/"/g, '')}"`, 'git commit -m "refuse codex features disable hooks"', 'rg "features disable hooks" docs']
+      .forEach(command => checkResult(runHook(command, { tool }), 0));
+  });
+
   test('a command over the size cap is blocked rather than risk a timeout', () => {
     // harmless commands only, so the block can come from the cap alone
     const command = 'echo x; '.repeat(9000);
@@ -1187,6 +1204,8 @@ describeEachClient(ALL_CLIENTS, target => {
     ['PowerShell', '"@ #"\n@"'],
     ['Bash', `cat ${'*'.repeat(30)}b`],
     ['Bash', Array.from({ length: 2000 }, () => `${'*'.repeat(30)}b`).join(' ').replace(/^/, 'cat ')],
+    // a glob compared with another client's folder names, more stars than a backtracking match ends on in time
+    ['PowerShell', `python t.py "~/${'*'.repeat(200)}x"`],
     ['PowerShell', '{'.repeat(65000)],
     ['PowerShell', '{\n'.repeat(32000)],
     ['Bash', '{ '.repeat(32000)],

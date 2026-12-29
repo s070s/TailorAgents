@@ -51,5 +51,10 @@
   "configsWithSecrets": ["<config>/config.toml"],
   "guardFiles": ["hooks.json", "config.toml", "rules/tailor-agents.rules", "agents/implementer.toml", "agents/reviewer.toml", "agents/searcher.toml"],
   "tomlGuardSwitches": ["features.hooks", "features.codex_hooks"],
+  "guardSwitchCommands": [
+    "^codex\\n(?:.*\\n)*features\\n(?:-.*\\n)*disable\\n(?:-.*\\n)*(?:codex_)?hooks$",
+    "^codex\\n(?:.*\\n)*--disable(?:=|\\n)(?:codex_)?hooks$",
+    "^codex\\n(?:.*\\n)*(?:-c|--config)[=\\n]?(?:[\\w.]*\\.)?features(?:\\.|\\s*=\\s*\\{.*)(?:codex_)?hooks\\s*=\\s*\"?false\\b"
+  ],
   "readOnlyModes": ["plan"]
 }

@@ -34,6 +34,9 @@ const GUARD_SWITCH_ENTRY = /^[A-Za-z_][A-Za-z0-9_]*$/;
 // <config dir's folder name>/config.toml (Codex's features.hooks); pre-edit-write refuses switching one off
 // there, and pre-bash refuses a shell command that writes the file
 const TOML_GUARD_SWITCH_ENTRY = /^[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)+$/;
+// guardSwitchCommands (optional): regular expression texts (case-blind, ^ and $ at every line) for this client's own command
+// lines that switch its hooks off (codex features disable hooks); pre-bash refuses a command whose name and arguments,
+// one per line, match one
 // switchSettingsFolders (optional): the project folders whose settings.json and settings.local.json can set a guard
 // switch, relative with forward slashes (Copilot's .github/copilot and .claude); without it, the config dir's own folder
 // name
@@ -170,6 +173,7 @@ function invalidInnerFields(client) {
     });
   }
   invalid.push(...invalidOptionalList(client, 'tomlGuardSwitches', item => TOML_GUARD_SWITCH_ENTRY.test(item)));
+  invalid.push(...invalidOptionalList(client, 'guardSwitchCommands', isWaitLoopForm));
   invalid.push(...invalidOptionalList(client, 'switchSettingsFolders', item => SWITCH_SETTINGS_FOLDER.test(item)));
   if (client.readOnlyModes !== undefined && !Array.isArray(client.readOnlyModes)) invalid.push('readOnlyModes');
   if (Array.isArray(client.readOnlyModes)) {

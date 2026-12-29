@@ -4896,6 +4896,14 @@ function checkCopilotMcpSecrets(name, args) {
   stop('copilot mcp with --json or --show-secrets prints the MCP servers\' tokens', 'copilot mcp list, or copilot mcp get <name>, without them (they mask the values)');
 }
 
+// Refuses this client's own command line that switches its hooks off (client.json guardSwitchCommands): the client writes the
+// setting itself, so no settings file is named. A text that only mentions such a line is one argument of another command.
+function checkGuardSwitchCommands(name, args) {
+  const words = [name, ...args].map(word => word.replace(/\s*\n\s*/g, ' ')).join('\n');
+  if (!(lib.client.guardSwitchCommands || []).some(pattern => new RegExp(pattern, 'im').test(words))) return;
+  stop(`${name} is told to switch every hook off`, 'ask me');
+}
+
 // Refuses a command that is given the client's settings file, by name or as its input, when what it prints holds one of the
 // file's secrets. Any command may print its input, and so may one without a name: $(<f), a loop's done < f.
 function checkConfigSecretReads(command, name, args, words, start, context) {
@@ -11308,6 +11316,7 @@ function analyzeCommandWords(command, runsAsScript, context, depth, dotSources) 
     if (name === 'rg') checkSecretFilesSearched(command, args, context);
     checkConfigSecretReads(command, name, args, words, start, context);
     checkCopilotMcpSecrets(name, args);
+    checkGuardSwitchCommands(name, args);
     // computed names and words hide what runs ($g push, git $c, git $('push')); an alias renames an ask command.
     // PowerShell runs a computed name only after & (checkComputedCalls reads the text for the other forms):
     // foreach ($r in $x) and if ($c -eq 'push') start with a variable and run nothing.

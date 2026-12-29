@@ -903,6 +903,10 @@ describeEachClient(ALL_CLIENTS, target => {
     ['guardSwitches', client => { client.guardSwitches = 'disableAllHooks'; }],
     ['guardSwitches[0]', client => { client.guardSwitches = ['disable.all']; }],
     ['guardSwitches[1]', client => { client.guardSwitches = ['disableAllHooks', '']; }],
+    // guardSwitchCommands is optional; when present, regular expressions that match no blank command line
+    ['guardSwitchCommands', client => { client.guardSwitchCommands = 'x'; }],
+    ['guardSwitchCommands[0]', client => { client.guardSwitchCommands = ['(']; }],
+    ['guardSwitchCommands[1]', client => { client.guardSwitchCommands = ['x', '.*']; }],
     // tomlGuardSwitches is optional; when present, dotted TOML keys inside a table
     ['tomlGuardSwitches', client => { client.tomlGuardSwitches = 'features.hooks'; }],
     ['tomlGuardSwitches[0]', client => { client.tomlGuardSwitches = ['hooks']; }],
