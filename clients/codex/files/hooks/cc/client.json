@@ -3,7 +3,6 @@
   "configDirEnv": "CODEX_HOME",
   "configDirDefault": ["~/.codex"],
   "tempName": "codex",
-  "instructionFile": "AGENTS.md",
   "localInstructionFile": "AGENTS.local.md",
   "showLocalInstructions": true,
   "questionTools": [

@@ -3,7 +3,6 @@
   "configDirEnv": "OPENCODE_GUARDS_CONFIG_DIR",
   "configDirDefault": ["$XDG_CONFIG_HOME/opencode", "~/.config/opencode"],
   "tempName": "opencode",
-  "instructionFile": "AGENTS.md",
   "localInstructionFile": "AGENTS.local.md",
   "questionTools": [
     { "name": "question" }

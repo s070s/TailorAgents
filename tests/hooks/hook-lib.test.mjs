@@ -8,7 +8,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
-import { SCRATCH_BASE, ALL_CLIENTS, describeEachClient, hookEnvironment, makeScratchTemp } from '../support/rendered-clients.mjs';
+import { REPO_DIR, SCRATCH_BASE, ALL_CLIENTS,describeEachClient, hookEnvironment, makeScratchTemp } from '../support/rendered-clients.mjs';
 
 describeEachClient(ALL_CLIENTS, target => {
   // The hooks started below run with this TEMP, so they never create or log into the real %TEMP%\<client>.
@@ -859,7 +859,7 @@ describeEachClient(ALL_CLIENTS, target => {
 
   // Each variant breaks one field of the client's own client.json; client.js must refuse it and name that field.
   const CLIENT_FIELD_BREAKS = [
-    ...['id', 'configDirEnv', 'configDirDefault', 'tempName', 'instructionFile', 'localInstructionFile', 'questionTools',
+    ...['id', 'configDirEnv', 'configDirDefault', 'tempName', 'localInstructionFile', 'questionTools',
       'attributionPatterns', 'gitBashEnv', 'hookBudgetsMs', 'shellDialect', 'toolNames', 'devServerHint', 'compactNote',
       'foreignRoots', 'ownedPaths', 'backgroundTasks', 'waitHint'].map(name => [name, client => { delete client[name]; }]),
     ['backgroundTasks.launched', client => { delete client.backgroundTasks.launched; }],
@@ -972,4 +972,18 @@ describeEachClient(ALL_CLIENTS, target => {
       }
     });
   });
+});
+
+// A field client.js asks for but nothing reads is a rule with no effect: every client.json key is named outside the
+// two files that define it.
+test('every top-level key of the client.json files is named by a reader in core/ or clients/', () => {
+  const listed = spawnSync('git', ['-C', REPO_DIR, 'ls-files', 'core', 'clients'], { encoding: 'utf8' });
+  assert.equal(listed.status, 0, listed.stderr);
+  const files = listed.stdout.split('\n').filter(Boolean);
+  const read = file => fs.readFileSync(path.join(REPO_DIR, file), 'utf8');
+  const isDefinition = file => file.endsWith('/client.json') || file === 'core/hooks/cc/client.js';
+  const readerText = files.filter(file => !isDefinition(file)).map(read).join('\n');
+  const keys = new Set(files.filter(file => file.endsWith('/hooks/cc/client.json')).flatMap(file => Object.keys(JSON.parse(read(file)))));
+  const unread = [...keys].filter(key => !new RegExp(`\\b${key}\\b`).test(readerText));
+  assert.deepEqual(unread, []);
 });

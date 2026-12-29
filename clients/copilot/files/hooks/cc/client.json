@@ -5,7 +5,6 @@
   "configDirEnv": "COPILOT_HOME",
   "configDirDefault": ["~/.copilot"],
   "tempName": "copilot",
-  "instructionFile": "AGENTS.md",
   "localInstructionFile": "AGENTS.local.md",
   "showLocalInstructions": true,
   "questionTools": [

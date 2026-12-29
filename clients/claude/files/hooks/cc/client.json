@@ -3,7 +3,6 @@
   "configDirEnv": "CLAUDE_CONFIG_DIR",
   "configDirDefault": ["~/.claude"],
   "tempName": "claude",
-  "instructionFile": "CLAUDE.md",
   "localInstructionFile": "CLAUDE.local.md",
   "questionTools": [
     { "name": "AskUserQuestion" },

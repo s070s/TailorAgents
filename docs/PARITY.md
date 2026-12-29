@@ -72,7 +72,6 @@ A cell is `present` (the client's render holds the item), `equivalent: <what the
 | `guard:guardFiles` | present | present | present | present |
 | `guard:hookBudgetsMs` | present | present | present | present |
 | `guard:id` | present | present | present | present |
-| `guard:instructionFile` | present | present | present | present |
 | `guard:localInstructionFile` | present | present | present | present |
 | `guard:ownedPaths` | present | present | present | present |
 | `guard:questionTools` | present | present | present | present |
