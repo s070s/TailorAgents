@@ -581,7 +581,7 @@ test('install with XDG_CONFIG_HOME at a path with spaces and an é: OpenCode\'s 
   const result = runInstall(layout, ['-Clients', 'opencode', '-Set', 'Essentials'], { extraEnv: { XDG_CONFIG_HOME: configHome } });
   assert.equal(result.status, 0, result.output);
   const configSlashed = path.resolve(configDir).split(path.sep).join('/');
-  assert.ok(fs.readFileSync(path.join(configDir, 'AGENTS.md'), 'utf8').includes(`node ${configSlashed}/scripts/heavy.mjs`), 'AGENTS.md names the config dir');
+  assert.ok(fs.readFileSync(path.join(configDir, 'AGENTS.md'), 'utf8').includes(`node "${configSlashed}/scripts/heavy.mjs"`), 'AGENTS.md names the config dir');
   const allows = readJson(path.join(configDir, 'opencode.json')).permissions
     .filter(rule => rule.action === 'external_directory').map(rule => rule.resource);
   assert.ok(allows.includes(`${configSlashed}/*`), JSON.stringify(allows));
@@ -634,7 +634,7 @@ test('a client installed at a custom path is refused by the other client\'s inst
   const customCodex = path.join(scratchRoot, 'clients-guard-codex-home');
   const install = runInstall(layout, ['-Clients', 'claude,codex', '-Set', 'Essentials'], { extraEnv: { CODEX_HOME: customCodex } });
   assert.equal(install.status, 0, install.output);
-  assert.ok(fs.readFileSync(path.join(customCodex, 'AGENTS.md'), 'utf8').includes(`node ${slashed(customCodex)}/scripts/heavy.mjs`), 'the codex rules name its config dir');
+  assert.ok(fs.readFileSync(path.join(customCodex, 'AGENTS.md'), 'utf8').includes(`node "${slashed(customCodex)}/scripts/heavy.mjs"`), 'the codex rules name its config dir');
   // a Claude Code session does not share CODEX_HOME: only clients.json tells its guards where Codex lives
   const env = scratchEnv(layout);
   delete env.CODEX_HOME;
