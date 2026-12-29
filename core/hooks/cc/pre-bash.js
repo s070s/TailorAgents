@@ -6224,7 +6224,8 @@ const GUARD_WRITE_FLAGS = new Map([
   ['sed', /^(?:-[a-zA-Z]*i|--in-place)/],
   ['yq', /^(?:-[a-zA-Z]*i|--inplace)/],
   ['sort', /^(?:-[a-zA-Z]*o|--output)/],
-  ['perl', /^-[a-zA-Z]*i/],
+  // -i, not the i in a value glued to its letter (-Mstrict, -Ilib, -e'print'), and the modules whose calls write files
+  ['perl', /^-(?:[^\W\d_eimxCDEFIMV]*i|[mM](?:File::(?:Copy|Path|Slurp)|Tie::File|Archive::))/],
   ['find', /^-(?:delete|exec|execdir|ok|okdir|fprint0?|fprintf|fls)$/],
   ['fd', /^(?:-[a-zA-Z]*[xX]|--exec|--exec-batch)/],
   ['rg', /^--pre(?:=|$)/],
@@ -6262,7 +6263,9 @@ const WRITE_CODE = new RegExp([
   String.raw`\b(?:write|append)File(?:Sync)?\b`, String.raw`\bcreateWriteStream\b`, String.raw`\bfile_put_contents\b`,
   String.raw`\b(?:rm|rmdir|unlink|rename|copyFile|cp|symlink|link|truncate|ftruncate|open|write|writev|chmod)Sync\b`,
   String.raw`\bfs(?:\.promises)?\.(?:rm|rmdir|unlink|rename|copyFile|cp|symlink|link|truncate|open|write|writev)\b`,
-  String.raw`\b(?:f?open)\s*\([^()]*,\s*(?:mode\s*=\s*)?['"][^'"]*[wax+>]`, String.raw`\bopen\s*\([^)]*['"]\+?[>|]`,
+  // perl's open($f, '<', <path>) reads, open my $f, '>', <path> writes
+  String.raw`\bopen\s+[^()'"\n]*,\s*['"](?:\+<|\+?>|\|)`,
+  String.raw`\b(?:f?open)\s*\((?![^()]*,\s*['"]<)[^()]*,\s*(?:mode\s*=\s*)?['"][^'"]*[wax+>]`, String.raw`\bopen\s*\([^)]*['"]\+?[>|]`,
   String.raw`\b(?:f?open)\s*\((?:${CODE_ARGUMENTS})*,\s*${CODE_WRITE_MODE_TEXT}`, String.raw`\.open\s*\(\s*${CODE_WRITE_MODE_TEXT}`,
   String.raw`\.(?:write_text|write_bytes|unlink|rename|replace|rmdir|touch|symlink_to|hardlink_to|extract|extractall)\s*\(`,
   // the calls of perl and php, and of python's from shutil import rmtree
