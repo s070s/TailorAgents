@@ -181,6 +181,9 @@ describeEachClient(ALL_CLIENTS, target => {
       'Worktree C:/wt/app, ledger: /c/Users/Jane Doe/app.ledger.md': '/c/Users/Jane Doe/app.ledger.md',
       'Main C:/repos/app, ledger: plans/app.ledger.md': 'plans/app.ledger.md',
       'Ledger: /home/me/plans/app.ledger.md': '/home/me/plans/app.ledger.md',
+      'Ledger: [app.ledger.md](C:/Users/Jane Doe/plans/app.ledger.md)': 'C:/Users/Jane Doe/plans/app.ledger.md',
+      'Worktree /c/wt/app ledger /c/Users/me/app.ledger.md': '/c/Users/me/app.ledger.md',
+      'Worktree ~/wt/app ledger ~/my plans/app.ledger.md': '~/my plans/app.ledger.md',
     };
     for (const [text, ledger] of Object.entries(forms)) {
       const result = runSessionStart({}, { prepare: projectDir => writeMemory(projectDir, 'wip.md', `# wip\n${text}\n`) });

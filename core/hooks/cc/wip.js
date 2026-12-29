@@ -10,8 +10,8 @@ const WIP_HEAD_BYTES = 2048;
 // the pending-cleanup note that skill session-closeout writes
 const CLEANUP_NOTE = /^project-.*cleanup\.md$/i;
 // a ledger of skill program-ledger: in quotes or backticks, else a path from a drive (C:/, /c/) or ~/ on, which may hold
-// spaces (a Windows user name can), else one without spaces
-const LEDGER_PATH = /[`"']([^`"'\r\n]+\.ledger\.md)[`"']|(?<![\w.~\\/-])((?:[A-Za-z]:|\/[A-Za-z]|~)[\\/][^`"'()<>|*:,;\r\n]*?\.ledger\.md)|([^\s`"'()<>|*]+\.ledger\.md)/;
+// spaces (a Windows user name can), else one without spaces; of a Markdown link its target, of two paths on a line the one
+const LEDGER_PATH = /\[[^\]\r\n]*\]\(<?([^()<>\r\n]+\.ledger\.md)|[`"']([^`"'\r\n]+\.ledger\.md)[`"']|(?<![\w.~\\/-])((?:[A-Za-z]:|\/[A-Za-z]|~)[\\/](?:(?!\s[\/~])[^`"'()<>|*:,;\r\n])*?\.ledger\.md)|([^\s`"'()<>|*]+\.ledger\.md)/;
 
 // The project memory folder name: the Windows path with every non-alphanumeric character as '-'
 // (<config dir>/projects/<slug>/memory/wip.md: the client's memory folder, which its rules name).
@@ -91,7 +91,7 @@ function findCleanupNotes(transcriptPath, directories) {
 function ledgerNamedIn(wipFile) {
   try {
     const match = LEDGER_PATH.exec(fs.readFileSync(wipFile, 'utf8'));
-    return match && (match[1] || match[2] || match[3]);
+    return match && match.slice(1).find(Boolean);
   } catch {
     return null;
   }
