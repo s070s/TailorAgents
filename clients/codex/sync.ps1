@@ -29,7 +29,8 @@ function Get-CodexPathToken {
     return , $pairs
 }
 
-# The config.toml text sync writes, the dotted paths it left out and the keys that differ from the repo copy; $null without a live file or managed block.
+# The config.toml text sync writes, the dotted paths it left out, the keys that differ from the repo copy and the export's
+# notes; the text is $null without a managed block, and the whole result $null without a live file.
 function Get-PortableCodexConfig {
     if (-not (Test-Path -LiteralPath $LiveCodexConfigPath)) { return $null }
     if (-not (Get-Command node -ErrorAction SilentlyContinue)) { throw 'sync.ps1 -Client codex needs node on PATH (config.toml is read by tools/toml-merge.mjs)' }
@@ -44,20 +45,20 @@ function Get-PortableCodexConfig {
     $export = Invoke-TomlMerge @('export', $LiveCodexConfigPath, (Join-Path $Target 'config.toml'), $specPath)
     if ($export.failure) { throw "sync.ps1 -Client codex: $($export.failure)" }
     $result = $export.result
-    return [ordered]@{ text = $result['text']; secretPaths = @(@($result['secretPaths']) | Where-Object { $_ } | Sort-Object -Unique); differingKeys = @(@($result['differingKeys']) | Where-Object { $_ }) }
+    return [ordered]@{ text = $result['text']; secretPaths = @(@($result['secretPaths']) | Where-Object { $_ } | Sort-Object -Unique); differingKeys = @(@($result['differingKeys']) | Where-Object { $_ }); notes = @(@($result['notes']) | Where-Object { $_ }) }
 }
 
 function Get-ClientExport {
-    # every output line of this function is an export record (sync.ps1 collects them), so the export's only note
-    # (no managed block) is the summary of the absent record instead of a printed line
+    # every output line of this function is an export record (sync.ps1 collects them), so the export's notes are part of
+    # the record's summary instead of printed lines
     $config = Get-PortableCodexConfig
-    if ($config -and $null -eq $config.text) { $config = $null }
+    $noteLines = if ($config) { -join @($config.notes | ForEach-Object { "`nnote: $_" }) } else { '' }
     # without an export the repo's codex.meta.json stays as it is: its secret names are still the repo copy's
-    if (-not $config) {
-        ConvertTo-ExportRecord 'config.toml' $null @() $false 'absent: config.toml or its tailor-agents block'
+    if (-not $config -or $null -eq $config.text) {
+        ConvertTo-ExportRecord 'config.toml' $null @() $false "absent: config.toml or its tailor-agents block$noteLines"
         return
     }
-    ConvertTo-ExportRecord 'config.toml' $config.text @($LiveCodexConfigPath) $true "config.toml exported ($($config.secretPaths.Count) secret value(s) left out)" $config.differingKeys
+    ConvertTo-ExportRecord 'config.toml' $config.text @($LiveCodexConfigPath) $true "config.toml exported ($($config.secretPaths.Count) secret value(s) left out)$noteLines" $config.differingKeys
     $meta = [ordered]@{
         secretConfigKeys = @($config.secretPaths)
         tokens           = [ordered]@{

@@ -107,6 +107,7 @@ test('sync codex without a managed block writes no config.toml and leaves the re
   const result = runSync(scratch);
   assert.equal(result.status, 0, result.output);
   assert.match(result.output, /absent: config\.toml or its tailor-agents block/);
+  assert.match(result.output, /note: config\.toml has no managed block/);
   assert.equal(fs.readFileSync(path.join(scratch.repoFiles, 'config.toml'), 'utf8'), fs.readFileSync(TEMPLATE_PATH, 'utf8').replace(/\r\n/g, '\n'));
   assert.equal(fs.readFileSync(metaPath, 'utf8'), metaText, 'the names of the secrets the repo copy leaves out stay');
 });
