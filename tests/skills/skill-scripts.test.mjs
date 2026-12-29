@@ -1113,6 +1113,38 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.equal(docsOnly.stdout.trim(), 'checked 1 text files, 0 with problems');
   });
 
+  // a run that checked nothing must not read as "the files are fine"
+  test('text_health exits 2 when it could check nothing: git fails, an unknown option, no file for --ext', (t) => {
+    if (!pythonPath) return t.skip('python is not available');
+    const folder = makeFolder('health-nothing');
+    fs.writeFileSync(path.join(folder, 'a.log'), 'a\r\nb\n');
+    const outsideRepo = runPython([TEXT_HEALTH, '--staged'], { cwd: folder, env: { ...process.env, GIT_CEILING_DIRECTORIES: path.dirname(folder) } });
+    assert.equal(outsideRepo.status, 2, outsideRepo.stdout + outsideRepo.stderr);
+    assert.match(outsideRepo.stderr, /git diff failed/);
+    const unknown = runPython([TEXT_HEALTH, '--stagedd', folder]);
+    assert.equal(unknown.status, 2, unknown.stdout + unknown.stderr);
+    assert.match(unknown.stderr, /unknown option --stagedd/);
+    const glob = runPython([TEXT_HEALTH, folder, '--ext', '*.md']);
+    assert.equal(glob.status, 2, glob.stdout + glob.stderr);
+    assert.match(glob.stderr, /no file matches/);
+  });
+
+  test('text_health --staged applies --ext, and says when nothing is staged', (t) => {
+    if (!pythonPath) return t.skip('python is not available');
+    const repo = makeFolder('staged-ext');
+    const git = (...args) => run('git', args, { cwd: repo });
+    assert.equal(git('init', '-q').status, 0);
+    const empty = runPython([TEXT_HEALTH, '--staged'], { cwd: repo });
+    assert.equal(empty.status, 0, empty.stdout + empty.stderr);
+    assert.match(empty.stdout, /nothing staged/);
+    fs.writeFileSync(path.join(repo, 'good.md'), 'fine\n');
+    fs.writeFileSync(path.join(repo, 'bad.log'), 'a\r\nb\n');
+    assert.equal(git('-c', 'core.autocrlf=false', 'add', '-A').status, 0);
+    const filtered = runPython([TEXT_HEALTH, '--staged', '--ext', '.md'], { cwd: repo });
+    assert.equal(filtered.status, 0, filtered.stdout + filtered.stderr);
+    assert.equal(filtered.stdout.trim(), 'checked 1 text files, 0 with problems');
+  });
+
   // ---- gdrive_tree.py ---------------------------------------------------------------------------------------------
 
   test('gdrive_tree turns remote titles into one safe path component', (t) => {
@@ -1172,6 +1204,21 @@ describeEachClient(ALL_CLIENTS, target => {
 
     const deep = runGdriveTree({ top: [['F1', 'drive/folders', 'one']], F1: [['F2', 'drive/folders', 'two']], F2: [['FILE1', 'file/d', 'x.txt']] }, ['--max-depth', '1']);
     assert.match(deep.stderr, /--max-depth 1 reached, skipped folder one\/two\//);
+  });
+
+  test('gdrive_tree gives three equal titles whose ids start alike three paths', (t) => {
+    if (!pythonPath) return t.skip('python is not available');
+    const result = runGdriveTree({ top: [['0B6JabcdefAAAA', 'file/d', 'tex.png'], ['0B6JabcdefBBBB', 'file/d', 'tex.png'], ['0B6JabcdefCCCC', 'file/d', 'tex.png']] });
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(result.stdout.trim().split(/\r?\n/).map((line) => line.split('\t')[0]), ['tex.png', 'tex~0B6Jab.png', 'tex~0B6JabcdefCCCC.png']);
+  });
+
+  // a CR after the id lands in the middle of the recipe's download address when the list is read line by line in Git Bash
+  test('gdrive_tree ends its lines with LF alone, also on Windows', (t) => {
+    if (!pythonPath) return t.skip('python is not available');
+    const result = runGdriveTree({ top: [['FILE1', 'file/d', 'x.bin']] });
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.stdout, 'x.bin\tFILE1\n');
   });
 
   // ---- verdict.sh and repeat_run.sh -------------------------------------------------------------------------------

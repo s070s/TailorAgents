@@ -2,7 +2,8 @@
 
 usage: uv run --no-project python -I -X utf8 gdrive_tree.py <FOLDER_ID> [--max-depth 6]
 prints:  <relative/path><TAB><file_id>      (folders are recursed, not printed; two files that would get the same
-         path, e.g. equal titles, get "~<first 6 characters of the id>" before the extension)
+         path, e.g. equal titles, get "~<first 6 characters of the id>" before the extension, the whole id when that is
+         taken too). Lines end with LF on every system.
 Download each file with (--create-dirs: the paths are nested):
   curl -sSLf --create-dirs -o "<path>" "https://drive.usercontent.google.com/download?id=<file_id>&export=download&confirm=t"
 then check no HTML interstitials slipped in:  rg -uu -il "<html" <dir>
@@ -51,6 +52,8 @@ def unique_path(path, entry_id, printed):
     if path.lower() in printed:
         stem, extension = os.path.splitext(path)
         path = f"{stem}~{entry_id[:6]}{extension}"
+        if path.lower() in printed:  # old-style ids of one owner start alike
+            path = f"{stem}~{entry_id}{extension}"
     printed.add(path.lower())
     return path
 
@@ -81,6 +84,8 @@ def main():
     ap.add_argument("folder_id")
     ap.add_argument("--max-depth", type=int, default=6)
     a = ap.parse_args()
+    # Windows would end each line with CR LF, and Git Bash "read" keeps the CR at the end of the id.
+    sys.stdout.reconfigure(newline="\n")
     try:
         count = walk(a.folder_id, "", 0, a.max_depth, set(), set())
     except Exception as e:  # network or layout change: say so plainly
