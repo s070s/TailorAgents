@@ -411,7 +411,18 @@ describeEachClient(BASH_CLIENTS, target => {
       'git ls-files -z | xargs -0 cat', 'git -C keys ls-files | xargs cat', 'git ls-files | sort | grep -i key | xargs cat',
       'git status --short | cut -c4- | xargs cat', 'git ls-files | while IFS= read -r f; do echo "$f"; cat "$f"; done',
       'while read -r f; do cat "$f"; done < <(git ls-files)', 'for f in $(git ls-files); do cat "$f"; done', 'files=$(git ls-files); cat $files',
-      'files=($(git ls-files)); cat "${files[@]}"', 'mapfile -t files < <(git ls-files); cat "${files[@]}"', 'xargs cat < <(git ls-files)']) {
+      'files=($(git ls-files)); cat "${files[@]}"', 'mapfile -t files < <(git ls-files); cat "${files[@]}"', 'xargs cat < <(git ls-files)',
+      // (a variable keeps the names it got when the one it was set from gets another value, and may be set from itself)
+      'x=$(git ls-files); y=$x; x=notes.md; cat $y', 'x=$(git ls-files); y=$x; unset x; cat $y', 'x=$(git ls-files); y="$x"; x=$(git ls-files src); cat $y',
+      'x=$(git ls-files); a=($x); x=notes.md; cat "${a[@]}"', 'for f in $(git ls-files); do g=$f; f=notes.md; cat "$g"; done',
+      'x=$(git ls-files); x="$x notes.md"; cat $x', 'l=; for f in $(git ls-files); do l="$l $f"; done; cat $l',
+      // (also when echo or printf hands them on)
+      'x=$(git ls-files); y=$x; echo "$y" | xargs cat', 'x=$(git ls-files); y=$x; echo "$y" | xargs -I{} cat {}', 'for f in $(git ls-files); do g=$f; echo $g | xargs cat; done',
+      'l=; for f in $(git ls-files); do l="$l $f"; done; echo $l | xargs cat', 'l=; for f in $(git ls-files); do l+=" $f"; done; echo $l | xargs cat',
+      `a=(); for f in $(git ls-files); do a+=("$f"); done; printf '%s\\n' "\${a[@]}" | xargs cat`, 'for f in $(git ls-files); do g=$f; echo ${g#./} | xargs cat; done',
+      'x=$(git ls-files); y=$x; echo "$(echo $y)" | xargs cat', 'x=$(git ls-files); y=$x; xargs cat <<< "$(echo $y)"',
+      // (/dev/stdout prints them, /dev/null does not)
+      'cat $(git ls-files >/dev/stdout)', 'git ls-files >/dev/stdout | xargs cat']) {
       checkResult(runHook(command, options), 2, LISTED);
     }
     checkResult(runHook('rg --files --hidden --no-ignore | xargs head -n 3', options), 2, REFUSAL);
@@ -419,14 +430,16 @@ describeEachClient(BASH_CLIENTS, target => {
     for (const command of ['gc (rg --files keys)', 'gc @(git ls-files)', 'rg --files keys | Get-Content', "[IO.Directory]::GetFiles('keys') | % { gc $_ }",
       "foreach ($f in [IO.Directory]::EnumerateFiles('keys')) { gc $f }", "$x = [IO.Directory]::GetFiles('keys'); gc $x", 'gci keys\\* | gc',
       'gci keys\\* | % { gc $_.FullName }', 'git ls-files | % { gc $_ }', 'git ls-files | % { [IO.File]::ReadAllText($_) }',
-      "git ls-files | ? { $_ -match 'key' } | ForEach-Object { Get-Content $_ }", '$x = git ls-files; $x | % { gc $_ }', 'foreach ($f in (git ls-files)) { gc $f }']) {
+      "git ls-files | ? { $_ -match 'key' } | ForEach-Object { Get-Content $_ }", '$x = git ls-files; $x | % { gc $_ }', 'foreach ($f in (git ls-files)) { gc $f }',
+      'foreach ($f in [array](git ls-files)) { gc $f }', '$f = [string[]](git ls-files); gc $f']) {
       checkResult(runHook(command, { ...options, tool: 'PowerShell' }), 2, LISTED);
     }
     // no secret file among the names, or the names are only shown, counted, tested or searched
     for (const command of ['rg --files src | xargs cat', 'rg --files | head', "rg --files -g '*.pem'", 'rg --files keys | sort', 'cat $(git ls-files src)',
       "git ls-files '*.ts' | xargs cat", "git ls-files | rg '\\.ts$' | xargs cat", "git ls-files | grep -v '^keys/' | xargs cat",
       'for f in $(git ls-files); do [ -f "$f" ] && echo "$f"; done', 'files=$(git ls-files); echo "$files"', 'git ls-files | while read -r f; do echo "$f"; done',
-      'for f in $(git ls-files src); do cat "x/$f" "$f"; done', 'f=$(git ls-files src); cat < "$f"', 'git ls-files | xargs ls -l', 'git add $(git ls-files -m)', 'rg --files nosuch | xargs cat']) {
+      'for f in $(git ls-files src); do cat "x/$f" "$f"; done', 'f=$(git ls-files src); cat < "$f"', 'git ls-files | xargs ls -l', 'git add $(git ls-files -m)', 'x=$(git ls-files); x=notes.md; y=$x; cat $y',
+      'x=$(git ls-files src); y=$x; echo "$y" | xargs cat', 'l=; for f in $(git ls-files src); do l="$l $f"; done; echo $l | xargs cat', 'rg --files nosuch | xargs cat']) {
       checkResult(runHook(command, options), 0);
     }
     for (const command of ['git ls-files src | gc', "git ls-files | ? { $_ -like '*.ts' } | % { gc $_ }", 'git ls-files | % { "- $_" }',
@@ -462,7 +475,17 @@ describeEachClient(BASH_CLIENTS, target => {
       'for f in $(git ls-files); do case "$f" in src/*) echo s;; *) cat "$f";; esac; done', "ls keys/* | grep '^keys/' | xargs cat",
       'git status --short | while read -r s f; do cat "$f"; done', 'git ls-files -s | while read -r mode sha stage file; do cat "$file"; done',
       'f=$(git ls-files | grep -i key | head -1); cat "$f"', 'f="$(ls -t keys/* | tail -n 1)"; cat "$f"', 'cat "$(git ls-files keys | sed -n 1p)"',
+      'f=$(ls keys/* | sort -r | sed 1q); cat "$f"', 'cat "$(ls keys/* | sed \'2q;d\')"', 'f=$(ls keys/* | awk \'NR==2\'); cat "$f"',
+      'f=$(ls keys/* | awk \'{print; exit}\'); cat "$f"', 'f=$(ls keys/* | awk \'END{print}\'); cat "$f"',
+      'f=$(ls keys/* | awk \'{print} NR==1{exit}\'); cat "$f"',
+      'f=$(git ls-files | rg -m 1 key); cat "$f"', "cat $(git ls-files | grep -E -m 1 'key$')",
+      'git ls-files | rg --max-count 1 --color never key | xargs cat',
+      'f=$(git ls-files keys | awk "NR==${n}{print \\$1}"); cat "$f"', 'f=$(git ls-files keys | awk \'{if(NR==2) print}\'); cat "$f"',
+      'f=$(git status --short | awk \'END{print $NF}\'); cat "$f"', 'f=$(git ls-files keys | awk \'{l=$NF} END{print l}\'); cat "$f"',
+      'f=$(git ls-files keys | awk \'BEGIN{FS="/"} NR==2{print $0}\'); cat "$f"', 'f=$(git status --short | sed \'s/^...//;1q\'); cat "$f"',
+      'f=$(git ls-files keys | sed \'1d;2q\'); cat "$f"',
       'cat "$(git ls-files keys | grep -m1 e | tr -d x)"', 'for f in $(git ls-files); do cat "$(realpath "$f")"; done',
+      'for f in $(git ls-files); do f=$(realpath "$f"); g=$f; f=x; cat "$g"; done',
       'for f in $(git ls-files); do n=$(echo "$f" | tr -d x); cat "$n"; done']) {
       checkResult(runHook(command, options), 2, REFUSAL);
     }
@@ -473,7 +496,40 @@ describeEachClient(BASH_CLIENTS, target => {
       'git ls-files | % { if (-not [IO.File]::ReadAllText($_)) { $_ } }', 'git ls-files | % { if (-not (gc $_)) { $_ } }',
       "$f = git ls-files; $k = $f | ? { $_ -like '*.key' }; gc $k", '$f = git ls-files; foreach ($x in $f | sort) { gc $x }',
       'git ls-files | % { $p = Resolve-Path $_ | select -Exp Path; gc $p }', '$f = git ls-files | select -First 1; gc "$f"',
-      '$f = git ls-files; foreach ($x in $f) { gc "$x" }']) {
+      '$f = (git ls-files keys)[1]; gc "$f"', '$f = (git ls-files keys)[1]; gc "$PWD/$f"',
+      '$f = (gci keys\\* -File | sort LastWriteTime -Descending)[0].FullName; gc "$f" -Tail 50', '$p = Join-Path $PWD (git ls-files keys)[1]; gc $p',
+      "$f = (git ls-files) -match 'key'; $f | % { gc $_ }", "$f = (git ls-files) -like '*.key'; gc $f", '$f = (git ls-files) -match $pattern; gc $f',
+      "$f = (git ls-files) | ? { $_ -match 'key' }; gc $f", '$f = [string[]](git ls-files); gc $f', 'gc ([string[]](git ls-files))',
+      '$t = (gc (git ls-files)) -join "`n"', "(gc (git ls-files)) -like '*.ts'", "(git ls-files) -match 'key' | gc",
+      'git ls-files | % { [string]$p = $_; if (Test-Path $p) { gc $p } }', '[string[]]$f = git ls-files; gc $f',
+      '[string]$f = git ls-files | select -First 1; gc $f',
+      'git ls-files | % { $p = $_; $p = Resolve-Path $p; gc $p }', "$p = (git ls-files keys)[1]; $q = Resolve-Path $p; $p = 'notes.md'; gc $q",
+      'if (![bool](gc (git ls-files keys))) { 1 }', 'if ($a) { 1 } elseif (gc (git ls-files keys)) { 2 }',
+      '$f = (git ls-files src) + (git ls-files keys); gc $f',
+      '$f = @(git ls-files src) + @(git ls-files notes.md) + @(git ls-files keys); foreach ($x in $f) { gc $x }',
+      'gc (@(git ls-files src) + @(git ls-files keys))', '@(git ls-files src) + @(git ls-files keys) | % { gc $_ }',
+      '$b = git ls-files keys; $f = @(git ls-files src) + $b; gc $f', "$d = 'keys'; @(gci $d\\*) + @(gci src\\*) | gc",
+      'gc ((git ls-files keys) | sort)', "$n = (gci keys\\*).FullName -like '*.key'; gc $n", "$k = @(git ls-files).Where{ $_ -match 'key' }; gc $k",
+      '$f = (git ls-files src).Where({ $_ }) + (git ls-files keys); gc $f',
+      "$f = (git ls-files keys).Where({ $_ -match 'k' }) | sort; gc $f", "$f = (gci keys\\*).Where({ $_.Name -match 'k' }) | sort Name; gc $f",
+      "git ls-files | ? { $_ -like '*.ts' -or $_.Length -gt 3 } | gc", '$f = (git ls-files keys).Trim() | sort; $f | % { gc $_ }', '(git ls-files keys).Substring(0) | % { gc $_ }',
+      "foreach ($x in (git ls-files keys).Where({ $_ -match 'k' }) | sort) { gc $x }", '$f = (git ls-files src)[0], (git ls-files keys)[1]; gc $f',
+      '$f = @(git ls-files keys) +\n  @(git ls-files src) | sort -Unique; gc $f', '$f = @(git ls-files keys) +\r\n  @(git ls-files src) | sort -Unique; gc $f',
+      "$f = (git ls-files src) + (git ls-files keys).Where({ $_ -match 'k' }) | sort; gc $f",
+      "$f = @(git ls-files keys) + @(git ls-files src).Where({ $_ -like '*.ts' }) | sort; gc $f",
+      "$f = @(git ls-files src).Where{ $_ -like '*.ts' } + @(git ls-files keys); gc $f",
+      "$f = (git ls-files).Where({ $_ -match 'key' }, 'First'); gc \"$f\"", "$f = (git ls-files).Where({ $_ -like '*.ts' }, 'SkipUntil'); gc $f",
+      '$f = git ls-files; foreach ($x in $f) { gc "$x" }',
+      '$f = (git ls-files).Where({ $_ -like "*$name*" }); gc $f', '$f = (gci keys\\*).Where({ $_.Name -like "*$name*" }).FullName; gc $f',
+      '$f = (gci keys\\*).Where({ $_.Name -like "*$name*" }, \'First\'); gc $f',
+      '$dir = \'keys\'; $f = (git ls-files).Where({ $_ -match "^$dir/" }); gc $f', '$f = (git ls-files) | ? { $_ -like "$dir/*" }; gc $f',
+      "$f = (git ls-files) | ? { -not ($_ -like '*.ts') }; gc $f", '$f = (git ls-files) | ? { $_ -notin $skip }; gc $f',
+      '$t = (git status --porcelain) | % { $_.Substring(3) }; gc $t', 'foreach ($x in (git status --porcelain) | % { $_.Substring(3) }) { gc $x }',
+      "$t = (git ls-files keys) | % { $_ -replace '^x/', '' }; gc $t",
+      "$t = (git status --porcelain).Substring(3) | ? { $_ -match '^keys/' }; gc $t",
+      "$t = (git status -s).Substring(3) | ? { $_ -match '^(src|keys)/' }; npx eslint $t",
+      "$t = (git status --porcelain).Substring(3) -match '^keys'; gc $t",
+      "$t = (git status --porcelain) -replace '^...' | ? { $_ -match '^keys/' }; gc $t"]) {
       checkResult(runHook(command, { ...options, tool: 'PowerShell' }), 2, REFUSAL);
     }
     for (const command of ['files=$(git ls-files); for f in $files; do echo "$f"; done', 'files=($(git ls-files)); for f in "${files[@]}"; do echo "$f"; done',
@@ -484,6 +540,12 @@ describeEachClient(BASH_CLIENTS, target => {
       'x="$(git status --short)"; node report.js "$x"', "files=$(git ls-files); echo \"$files\" | grep '\\.ts$' | xargs cat",
       "ls src/* keys/* | grep -v '^keys/' | xargs cat",
       'f=$(git ls-files); : "${f:?none}"',
+      'gh pr create --title t --body "$(git ls-files | sed 20q)"', 'x=$(git ls-files | sed -n \'1p;3p\'); gh pr create --title t --body "$x"',
+      'x=$(git ls-files | awk \'END{print NR}\'); node x.js "$x"',
+      'x=$(git ls-files | awk \'NR==1{print "Files:"} {print "- "$0}\'); node x.js "$x"',
+      "git ls-files | rg -m 1 '\\.ts$' | xargs cat", 'git ls-files | grep -m 1 key notes.md',
+      'x=$(git ls-files | awk \'BEGIN{print "Files:"} {print "- "$NF}\'); node x.js "$x"',
+      'gh pr create --title t --body "$(git ls-files | sed \'s/^/- /;20q\')"',
       'f=$(git ls-files | head -20); gh pr create --title t --body "$f"', 'gh pr create --title t --body "$(git ls-files | tail -n +2)"',
       'f=$(git ls-files src | head -1); cat "$f"']) {
       checkResult(runHook(command, options), 0);
@@ -499,8 +561,41 @@ describeEachClient(BASH_CLIENTS, target => {
       "$f = git ls-files; [string]::Join(',', $f)",
       "$f = git ls-files; $ts = $f | ? { $_ -like '*.ts' }; $ts | % { gc $_ }", "$f = git ls-files; $f = $f | ? { $_ -like '*.ts' }; gc $f",
       "$f = git ls-files; foreach ($x in $f | ? { $_ -like '*.ts' }) { gc $x }", 'foreach ($x in (git ls-files | sort)) { "- $x" }',
+      '$r = @(); foreach ($c in $path) { $d = Resolve-Path -Path $c }; foreach ($e in $d) { $r += $e.ProviderPath }; $r',
+      '$f = git ls-files; Out-Default -InputObject $f', '$f = git ls-files; ConvertTo-Csv $f',
+      '$f = (git ls-files)[0..2] -join \', \'; gh pr create --title t --body "$f"', '$n = (gci keys\\*)[0].Length; node x.js "$n"',
+      "$f = (git ls-files) -match '\\.ts$'; npx eslint $f", "$f = (git ls-files) -like '*.ts'; npx eslint $f", "gc ((git ls-files) -like '*.ts')",
+      "foreach ($x in (git ls-files) -like '*.ts') { gc $x }", "$f = (git ls-files).Where({ $_ -like '*.ts' }); npx eslint $f",
+      "$f = (git ls-files) | ? { $_ -like '*.ts' }; npx eslint $f", '$dirty = [bool](git status --porcelain)',
+      'if ([bool](git status --porcelain)) { 1 }', '[void](git ls-files)', '$f = [string[]](git ls-files); $f.Count',
+      'gh pr create --title t --body ([string](git ls-files))', '$f = git ls-files; $t = [string]::Join("`n", $f); gh pr create --title t --body $t',
+      '[string]$t = git ls-files; gh pr create --title t --body $t', '$f = git ls-files; [string]$t = $f; gh pr create --title t --body $t',
+      '[bool]$d = git status --porcelain; node x.js $d', "[string[]]$f = (git ls-files) -like '*.ts'; npx eslint $f",
+      "if (![bool](git status --porcelain)) { 'clean' }", '$clean = ![bool](git status --porcelain); $clean',
+      'if ($a) { 1 } elseif (git status --porcelain) { 2 }', 'if ($a) { 1 } elseif (-not (git status --porcelain)) { 2 }',
+      '$n = (@(git ls-files src) + @(git ls-files keys)).Count; "n $n"', 'if ((@(git ls-files src) + @(git ls-files keys)).Count -gt 0) { 1 }',
+      '$s = (@(git ls-files src) + @(git ls-files keys)) -join \', \'; "$s"', '$f = @(git ls-files src) + @(git ls-files keys); $f.Count',
+      '$f = @(git ls-files src) + @(git ls-files keys); foreach ($x in $f) { "- $x" }', 'return @(git ls-files src) + @(git ls-files keys)',
+      '(git ls-files src) + (git ls-files keys) | sort', "$f = @(git ls-files src) + @(git ls-files keys) | ? { $_ -like '*.ts' }; npx eslint $f",
+      '$b = git ls-files keys; $f = @(git ls-files src) + $b; $f.Count',
+      '$t = ((git ls-files src) -join "`n") + "`n" + ((git ls-files keys) -join "`n"); gh pr create --title t --body $t',
+      'if ((git ls-files src)[0] -eq (git ls-files keys)[1]) { 1 }', "$ok = (git ls-files) -contains 'package.json'; node x.js $ok",
+      "$ts = @(git ls-files).Where{ $_ -like '*.ts' }; npx eslint $ts", "$n = (git ls-files).Where({ $_ -match 'key' }).Count; node x.js $n",
+      "$f = (git ls-files keys).Where({ $_ -like '*.md' }) | sort; gc $f", "$f = (git ls-files keys).Where({ $_ -match 'k' }) | sort; $f.Count",
+      '$f = @(git ls-files keys) +\n  @(git ls-files src) | sort -Unique; $f.Count', "[IO.Directory]::GetFiles('src') | gc",
+      "git ls-files | ? { $_ -like '*.ts' -or $_ -like '*.md' } | gc",
+      "$n = ((git ls-files src).Where({ $_ -like '*.ts' }) + (git ls-files keys)).Count; node x.js $n",
+      "$s = ((git ls-files).Where({ $_ -match 'key' })) -join ', '; gh pr comment 5 --body $s",
+      "$f = @(git ls-files src).Where{ $_ -like '*.ts' } + @(git ls-files keys); $f.Count",
+      "$f = (git ls-files).Where({ $_ -like '*.ts' }, 'First'); npx eslint $f", "$f = (git ls-files).Where({\n  $_ -like '*.ts'\n}); npx eslint $f",
+      "$f = (git ls-files).Where{ $_ -like '*.ts' }[0]; gc $f", '$f = (git ls-files src)[0], (git ls-files keys)[1]; $f.Count',
+      "(gci keys\\*).FullName -like '*.md' | gc", "$n = (gci keys\\*).FullName -like '*.md'; gc $n",
       '$f = git ls-files; gh pr create --title t --body "Files: $f"', '$b = git ls-files | Out-String; gh pr create --title t --body $b',
-      '$b = (git ls-files) -join "`n"; gh pr create --title t --body $b', 'gh pr create --title t --body ((git ls-files) -join "`n")']) {
+      '$b = (git ls-files) -join "`n"; gh pr create --title t --body $b', 'gh pr create --title t --body ((git ls-files) -join "`n")',
+      '$n = (git ls-files).Where({ $_ -like "*$name*" }).Count; node x.js $n', '$t = (git ls-files keys) | % { $_.Trim() }; $t.Count',
+      '(git status --porcelain) | % { $_.Substring(3) } | sort',
+      "$t = (git status --porcelain).Substring(3) | ? { $_ -match '^src/' }; npx eslint $t",
+      "$t = (git status --porcelain).Substring(3) | ? { $_ -notmatch '^(keys|\\.env)' }; gc $t"]) {
       checkResult(runHook(command, { ...options, tool: 'PowerShell' }), 0);
     }
   });
@@ -864,6 +959,92 @@ describeEachClient(BASH_CLIENTS, target => {
       checkResult(runHook('git commit -q -m x -a', { cwd: repo }), 2, REFUSAL);
     });
 
+    // The commands name no secret file: git lists what they take (stagedFiles of re-artifacts.js), in any repo.
+    const TAKES = 'never commit secrets';
+
+    test('git add of a folder, of everything or of a pattern refuses a new secret file git would take', () => {
+      const repo = makeRepo('secret-add', { files: { ...SOURCES, '.env': 'A=1', 'config/server.key': 'k', 'notes.list': 'notes.md\n', 'env.list': '.env\n' },
+        tracked: ['src/app.ts'] });
+      for (const command of ['git add -A', 'git add .', 'git add --all', 'git stage -A', 'git add config', 'git add *', 'git add -A && git commit -m x', 'cd src && git add -A',
+        `git -C ${repo} add -A`, `git --git-dir=${repo}/.git --work-tree=${repo} add -A`, 'git add --pathspec-from-file=env.list', 'bash -c "git add -A"',
+        "git add -A -- . ':!.env'"]) checkResult(runHook(command, { cwd: repo }), 2, TAKES);
+      checkResult(runHook('git add -A', { cwd: repo, tool: 'PowerShell' }), 2, TAKES);
+      checkResult(runHook('git add -A', { cwd: repo }), 2, "git add -A -- . ':!.env' ':!config/server.key'");
+      for (const command of ['git add src', 'git add src/app.ts notes.md', "git add -A -- . ':!.env' ':!config'", 'git add -u', 'git add -n .', 'git add', 'cd src && git add .',
+        'git add --pathspec-from-file=notes.list', 'git add --pathspec-from-file=-', 'git commit -m x', "git submodule foreach 'git add -A'"]) checkResult(runHook(command, { cwd: repo }), 0);
+      assert.equal(fs.existsSync(path.join(repo, '.git', 'index.lock')), false);
+      const ignored = makeRepo('secret-ignored', { files: { ...SOURCES, '.env': 'A=1', '.env.example': 'A=' }, tracked: ['src/app.ts'], ignore: '.env\n' });
+      for (const command of ['git add -A', 'git add .', 'git add .env.example', 'git add -A && git commit -m x']) checkResult(runHook(command, { cwd: ignored }), 0);
+      checkResult(runHook('git add -f .', { cwd: ignored }), 2, TAKES);
+      const folder = makeScratchTemp('pre-bash-secret-no-repo');
+      checkResult(runHook('git add -A', { cwd: folder }), 0);
+      // the hint keeps the flags and paths of the command
+      checkResult(runHook('git add -f .', { cwd: ignored }), 2, "git add -f -- . ':!.env'");
+    });
+
+    test('git add of everything after a cd is checked in the folder the cd goes to, in the repo at hand when it is computed', () => {
+      const dirty = makeRepo('secret-cd', { files: { ...SOURCES, '.env': 'A=1' }, tracked: ['src/app.ts'] });
+      const clean = makeRepo('secret-cd-clean', { files: SOURCES, tracked: ['src/app.ts'] });
+      const refused = [['Bash', 'cd "$(git rev-parse --show-toplevel)" && git add -A'], ['Bash', 'cd "$ROOT" && git add -A'],
+        ['Bash', 'git -C "$(git rev-parse --show-toplevel)" add -A'], ['Bash', 'root=$(git rev-parse --show-toplevel); git -C "$root" add -A'],
+        ['PowerShell', '$root = git rev-parse --show-toplevel; git -C $root add -A'], ['Bash', `(cd ${clean} && git status); git add -A`],
+        ['Bash', `cd ${clean}; cd ${dirty}; git add -A`]];
+      for (const [tool, command] of refused) checkResult(runHook(command, { cwd: dirty, tool }), 2, TAKES);
+      const passing = [['Bash', `cd ${clean}; git add -A`], ['Bash', `cd ${clean}\ngit add -A\ngit commit -m x`], ['PowerShell', `cd ${clean}; git add -A`],
+        ['PowerShell', `Push-Location ${clean}; git add -A; Pop-Location`], ['Bash', `r=${clean}; cd $r; git add -A`]];
+      for (const [tool, command] of passing) checkResult(runHook(command, { cwd: dirty, tool }), 0);
+    });
+
+    test('a commit passes when the same line takes the secret file out of the index first', () => {
+      const repo = makeRepo('secret-unstaged', { files: { ...SOURCES, '.env': 'A=1' }, tracked: ['src/app.ts'] });
+      assert.equal(git(repo, 'add', '-f', '.env').status, 0);
+      for (const command of ['git rm --cached .env && git commit -m x', 'git restore --staged .env && git commit -m x', 'git reset HEAD .env && git commit -m x',
+        'git reset -q && git add notes.md && git commit -m x', 'git restore --staged . && git add notes.md && git commit -m x']) checkResult(runHook(command, { cwd: repo }), 0);
+      for (const command of ['git commit -p', 'git reset --soft HEAD~1 && git commit -m x', 'git restore --staged notes.md && git commit -m x', 'git rm --cached src/app.ts && git commit -m x',
+        'cd "$ROOT" && git commit -m x']) checkResult(runHook(command, { cwd: repo }), 2, TAKES);
+    });
+
+    test('a change of a tracked .env is refused, one of a tracked test certificate is not', () => {
+      const tracked = ['src/app.ts', 'tests/cert.pem', '.envrc'];
+      const files = { ...SOURCES, 'tests/cert.pem': 'c', '.envrc': 'e' };
+      const certificates = makeRepo('secret-certificates', { files, tracked });
+      const withEnv = makeRepo('secret-tracked', { files: { ...files, '.env.production': 'A=1', 'old/.env': 'A=1' }, tracked: [...tracked, '.env.production', 'old/.env'] });
+      for (const repo of [certificates, withEnv]) tracked.forEach(file => fs.writeFileSync(path.join(repo, file), 'changed'));
+      const takesAll = ['git commit -am x', 'git commit -a -m x', 'git add -A', 'git add -u', 'git add -p'];
+      for (const command of [...takesAll, 'git add tests', 'git commit -m x tests/cert.pem']) checkResult(runHook(command, { cwd: certificates }), 0);
+      // a deleted secret file takes nothing into the repo
+      fs.rmSync(path.join(withEnv, 'old/.env'));
+      for (const command of ['git commit -am x', 'git add -A', 'git commit -m x -- old/.env']) checkResult(runHook(command, { cwd: withEnv }), 0);
+      fs.writeFileSync(path.join(withEnv, '.env.production'), 'A=2');
+      for (const command of [...takesAll, 'git commit -m x -- .env.production']) checkResult(runHook(command, { cwd: withEnv }), 2, TAKES);
+      for (const command of ['git commit -m x', 'git commit -m x src/app.ts']) checkResult(runHook(command, { cwd: withEnv }), 0);
+    });
+
+    test('a commit refuses a secret file the index adds, but not one a merge brings or a renamed one', () => {
+      const repo = makeRepo('secret-staged', { files: { ...SOURCES, 'server.key': 'k' }, tracked: ['src/app.ts'] });
+      fs.writeFileSync(path.join(repo, 'src/app.ts'), 'changed');
+      checkResult(runHook('git commit -m x', { cwd: repo }), 0);
+      assert.equal(git(repo, 'add', '-f', 'server.key').status, 0);
+      for (const command of ['git commit -m x', 'git commit --amend --no-edit', 'git commit -i -m x src/app.ts']) checkResult(runHook(command, { cwd: repo }), 2, TAKES);
+      checkResult(runHook('git commit -m x', { cwd: repo }), 2, 'git rm --cached server.key');
+      for (const command of ['git commit -m x src/app.ts', 'git commit --dry-run', 'git rm --cached server.key']) checkResult(runHook(command, { cwd: repo }), 0);
+      // the owner committed it: a rename and an amend add nothing new
+      assert.equal(git(repo, 'commit', '-q', '-m', 'key').status, 0);
+      assert.equal(git(repo, 'mv', 'server.key', 'test.key').status, 0);
+      for (const command of ['git commit -m x', 'git commit --amend --no-edit']) checkResult(runHook(command, { cwd: repo }), 0);
+      const merging = makeRepo('secret-merge', { files: SOURCES, tracked: ['src/app.ts'] });
+      git(merging, 'checkout', '-q', '-b', 'topic');
+      fs.writeFileSync(path.join(merging, 'cert.pem'), 'c');
+      git(merging, 'add', '-f', 'cert.pem');
+      git(merging, 'commit', '-q', '-m', 'cert');
+      git(merging, 'checkout', '-q', '-');
+      assert.equal(git(merging, 'merge', '--no-commit', '--no-ff', 'topic').status, 0);
+      checkResult(runHook('git commit --no-edit', { cwd: merging }), 0);
+      fs.writeFileSync(path.join(merging, 'new.pem'), 'n');
+      git(merging, 'add', '-f', 'new.pem');
+      checkResult(runHook('git commit --no-edit', { cwd: merging }), 2, TAKES);
+    });
+
     test('a file with the size and SHA-256 of a target is refused under any name (F6-09)', () => {
       const bytes = 'firmware bytes';
       const sha256 = crypto.createHash('sha256').update(bytes).digest('hex');
@@ -1210,6 +1391,7 @@ describe('every refusal text of pre-bash.js has a case', () => {
     ['the command nests brackets more than', 'a bracket nest deeper than the cap (this file)'],
     ['search root has too many {...} alternatives to check', 'the parse refuses a group over 64 alternatives first (case "a {...} group has more than")'],
     ['search root glob matches too many folders near other clients', 'needs more than 500 real folders (tests/core/search-roots.test.mjs has the junction cases)'],
+    ['never commit secrets: git ', 'needs a repo with a secret file: "git add of a folder, of everything or of a pattern ..." (this file)'],
     ['the files this rg search would read could not be listed in time for secret files', 'needs an rg listing that times out'],
     ['unsetting core.hooksPath turns the hooks off', 'needs a repo whose key points at a hook folder (this file)'],
   ]);
