@@ -6254,12 +6254,15 @@ const CODE_WRITE_MODE_TEXT = String.raw`(?:mode\s*=\s*)?['"][rbst]*[wax+][rwaxbs
 // Code that writes, moves, deletes or links a file, or runs another program: code naming a guard and holding one of
 // these is refused (node -e "fs.writeFileSync(...)", python -c "open(..., 'w')", [IO.File]::WriteAllText(...)).
 const WRITE_CODE = new RegExp([
+  // the calls of fs under another name: const { rm } = require('fs/promises'), fsp.cp(...), f.rename(...)
+  String.raw`^(?=[^]*\bpromises\b)[^]*\b(?:rm|rmdir|unlink|rename|copyFile|cp|symlink|link|truncate)\s*\(`,
+  String.raw`^(?=[^]*['"\x60](?:node:)?fs['"\x60])[^]*\b(?:rm|rmdir|unlink|rename|copyFile|cp|symlink)\s*\(`,
   String.raw`\b(?:write|append)File(?:Sync)?\b`, String.raw`\bcreateWriteStream\b`, String.raw`\bfile_put_contents\b`,
   String.raw`\b(?:rm|rmdir|unlink|rename|copyFile|cp|symlink|link|truncate|ftruncate|open|write|writev|chmod)Sync\b`,
   String.raw`\bfs(?:\.promises)?\.(?:rm|rmdir|unlink|rename|copyFile|cp|symlink|link|truncate|open|write|writev)\b`,
   String.raw`\b(?:f?open)\s*\([^()]*,\s*(?:mode\s*=\s*)?['"][^'"]*[wax+>]`, String.raw`\bopen\s*\([^)]*['"]\+?[>|]`,
   String.raw`\b(?:f?open)\s*\((?:${CODE_ARGUMENTS})*,\s*${CODE_WRITE_MODE_TEXT}`, String.raw`\.open\s*\(\s*${CODE_WRITE_MODE_TEXT}`,
-  String.raw`\.(?:write_text|write_bytes|unlink|rename|replace|rmdir|touch|symlink_to|hardlink_to)\s*\(`,
+  String.raw`\.(?:write_text|write_bytes|unlink|rename|replace|rmdir|touch|symlink_to|hardlink_to|extract|extractall)\s*\(`,
   String.raw`\bos\.(?:remove|unlink|rename|replace|rmdir|removedirs|symlink|link|truncate)\b`, String.raw`\bshutil\.`,
   String.raw`\bFile(?:Utils)?\.(?:write|delete|unlink|rename|symlink|link|truncate|open|rm|mv|cp)\w*`,
   String.raw`\b(?:WriteAll|AppendAll)\w*`, String.raw`\]::(?:Delete|Move|Copy|Replace|Create\w*|AppendText|Open\w*|Write\w*)\b`,
@@ -6912,7 +6915,7 @@ function checkFolderWrites(scope, context) {
 const CODE_QUOTES = /['"`\n]/;
 const CODE_PATH_TEXT = /^(?![/~$%]|[a-z]:)[^\s(),;=<>|&:]+$/i;
 const CODE_PATH_MARK = /\/|\.\w+$/;
-const CODE_FILE_CALL = /\b(?:open|rm|rmdir|unlink|cp|copyFile|truncate|chmod|mkdir|writeFile|appendFile|remove|removedirs|rmtree|Path|join|resolve|readdir|listdir|rm_rf|rm_r|rename|symlink|link|move|copy2?|copyfile|copytree|cp_r|mv)(?:Sync)?\s*\(\s*r?(['"`])([\w.-]+)\1/g;
+const CODE_FILE_CALL = /\b(?:open|rm|rmdir|unlink|cp|copyFile|truncate|chmod|mkdir|writeFile|appendFile|remove|removedirs|rmtree|Path|join|resolve|readdir|listdir|rm_rf|rm_r|rename|symlink|link|move|copy2?|copyfile|copytree|cp_r|mv|extractall)(?:Sync)?\s*\(\s*r?(['"`])([\w.-]+)\1/g;
 const CODE_DESTINATION_CALL = /\b(?:cp|copyFile|rename|os\.replace|symlink|link|move|copy2?|copyfile|copytree|cp_r|mv)(?:Sync)?\s*\((?:[^,()]|\([^()]*\))+,\s*(?:\w+\s*=\s*)?r?(['"`])([\w.-]+)\1/g;
 const CODE_JOIN_CALL = /\b(?:join|resolve)\s*\(\s*(['"`])[\w.-]+\1\s*,\s*(['"`])([\w.-]+)\2/g;
 // A text with one of these may be a glob, a regular expression or a template: 'hooks/*.js', '.*/', `hooks/${name}`
