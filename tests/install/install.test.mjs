@@ -398,7 +398,7 @@ test('a menu asks again after a number too long for it, digits of another script
   const result = runInstallFunctions(layout, [
     loadInventoryScript(layout),
     `$Inventory = ConvertFrom-Json ${quotePwsh(JSON.stringify(inventory))} -AsHashtable`,
-    "$KnownClients = @('claude', 'opencode', 'copilot', 'codex')", '$PlannedClients = @{}',
+    "$KnownClients = @('claude', 'opencode', 'copilot', 'codex')",
     // each answer is used once; running out of answers ends the call
     'function Read-Host([string]$Prompt) { if ($Answers.Count -eq 0) { throw "no answer left" }; $Answers.Dequeue() }',
     'function Set-Answer([string[]]$Texts) { $script:Answers = [System.Collections.Generic.Queue[string]]::new($Texts) }',

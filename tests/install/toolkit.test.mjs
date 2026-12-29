@@ -1085,3 +1085,32 @@ test('toolkit: a runtime major winget does not have installs the pinned package 
   assert.match(output, /calls=Vendor\.29,Vendor\.25 failures=0/);
   assert.match(output, /note: winget has no package Vendor\.29 .*the pinned Vendor\.25 is installed/);
 });
+
+test('toolkit: an interactive run with -SkipToolkit keeps the recorded choice without a question (R4-ININSTALL-10)', { skip: noPwsh }, () => {
+  const layout = newHome(scratchRoot, 'skip-toolkit-choice');
+  const { status, output } = runPwsh(['-Command', [
+    "$ErrorActionPreference = 'Stop'", 'Set-StrictMode -Version 3.0',
+    `. ${quotePwsh(path.join(REPO_DIR, 'installer', 'common.ps1'))}`,
+    'function Test-InteractiveConsole { $true }',
+    'function Select-KnownName($Inventory, $Names) { $Names }',
+    'function Read-SetChoice { "asked" }',
+    "$recorded = [ordered]@{ chosen = @('python') }",
+    "foreach ($previous in $recorded, $null) { (Resolve-Selection -PreviousSelection $previous -SkipToolkit 6>&1) -join '|' }",
+    '(Resolve-Selection -PreviousSelection $recorded) -join "|"',
+  ].join('\n')], scratchEnv(layout));
+  assert.equal(status, 0, output);
+  const lines = output.trim().split(/\r?\n/);
+  assert.equal(lines[0], 'python');
+  assert.match(lines[1], /no program is installed in this run.*\|asked$/);
+  assert.equal(lines[2], 'asked', 'with the toolkit step the menu opens as before');
+});
+
+test('toolkit: a known client without an installer is refused by its name alone (R4-SWWIRED-03)', { skip: noPwsh }, () => {
+  const { status, output } = runPwsh(['-Command', [
+    "$ErrorActionPreference = 'Stop'", 'Set-StrictMode -Version 3.0', `. ${quotePwsh(path.join(REPO_DIR, 'installer', 'common.ps1'))}`,
+    "$KnownClients = @('claude', 'later')", 'function Read-ClientManifest($Client) { $Client -eq "claude" }',
+    'try { Resolve-ClientName later } catch { $_.Exception.Message }',
+  ].join('\n')], scratchEnv(newHome(scratchRoot, 'no-installer-client')));
+  assert.equal(status, 0, output);
+  assert.equal(output.trim(), 'no installer yet for: later; available: claude');
+});

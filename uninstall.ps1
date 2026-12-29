@@ -67,7 +67,6 @@ if (Test-PackagedProcess) {
 }
 
 $KnownClients = @('claude', 'opencode', 'copilot', 'codex')
-$script:PlannedClients = @{}
 $script:TreeDir = ''
 $AllParts = $ClientParts + @('toolkit')
 $Timestamp = "$(Get-Date -Format 'yyyyMMdd-HHmmss-fff')-$PID"

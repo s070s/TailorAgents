@@ -44,7 +44,7 @@ test('a second run asks for no restart; a run that only merges settings.json cou
   assert.equal(first.status, 0, first.output);
   assert.match(first.output, RESTART_STEP, 'a first run changed files');
   const second = installClaude(layout);
-  assert.match(second.output, /summary \(claude\): 0 created, 0 replaced \(backed up as [^)]*\), 0 merged, \d+ unchanged/);
+  assert.match(second.output, /summary \(claude\): 0 created, 0 replaced( \(0 backed up as [^)]*\))?, 0 merged, \d+ unchanged/);
   assert.doesNotMatch(second.output, RESTART_STEP, 'nothing changed, so nothing to restart');
   assert.match(second.output, /sign in: `claude`.*skip this when you are signed in already/, 'the other steps stay');
 
@@ -53,7 +53,7 @@ test('a second run asks for no restart; a run that only merges settings.json cou
   delete settings.permissions;
   writeJson(settingsPath, settings);
   const merged = installClaude(layout);
-  assert.match(merged.output, /summary \(claude\): 0 created, 0 replaced \(backed up as [^)]*\), 1 merged, /);
+  assert.match(merged.output, /summary \(claude\): 0 created, 0 replaced( \(0 backed up as [^)]*\))?, 1 merged, /);
   assert.match(merged.output, RESTART_STEP, 'a merge changed the config');
 });
 
@@ -68,8 +68,10 @@ test('a run that only removes a file the repo dropped counts it and asks for a r
   for (const extraArgs of [['-DryRun'], []]) {
     const result = installClaude(layout, extraArgs);
     assert.equal(result.status, 0, result.output);
-    assert.match(result.output, /summary \(claude\): 0 created, 0 replaced \(backed up as [^)]*\), 0 merged, \d+ unchanged, 1 removed/);
+    assert.match(result.output, /summary \(claude\): 0 created, 0 replaced( \(0 backed up as [^)]*\))?, 0 merged, \d+ unchanged, 1 removed/);
     assert.match(result.output, RESTART_STEP, 'running sessions still hold the removed text');
+    // a dry run makes no backup and names none (R4-SWOWNER-05)
+    assert.equal(/backed up as/.test(result.output), extraArgs.length === 0, result.output);
   }
   assert.ok(!fs.existsSync(goneFile), 'the file went to its backup');
   const after = installClaude(layout);
@@ -192,11 +194,15 @@ test('-RuntimeVersion is saved in selection.json and pc-profile.json, and a late
 
 test('the closing steps name every temp folder on one antivirus line', { skip: noPwsh }, () => {
   const layout = newHome(scratchRoot, 'one-antivirus-line');
+  // a toolchain folder this PC has is named, one it lacks is not
+  fs.mkdirSync(path.join(layout.home, '.cargo'), { recursive: true });
   const result = runInstall(layout, ['-Clients', 'all', '-Set', 'Essentials', '-DryRun']);
   assert.equal(result.status, 0, result.output);
   const lines = result.output.split(/\r?\n/).filter(line => line.includes('optional antivirus exclusion'));
   assert.equal(lines.length, 1, lines.join('\n'));
   for (const client of ['claude', 'opencode', 'copilot', 'codex']) assert.ok(lines[0].includes(path.join(layout.temp, client)), `${client}: ${lines[0]}`);
+  assert.ok(lines[0].includes(path.join(layout.home, '.cargo')), lines[0]);
+  assert.ok(!lines[0].includes('.rustup') && !lines[0].includes('and the toolchain folders'), lines[0]);
 });
 
 test('the console encoding is set inside the try whose finally restores it, so a refusal restores it too', () => {
@@ -283,6 +289,7 @@ test('four repo changes over four installs with no PC edit leave at most one bac
     fs.writeFileSync(ruleFile, olderText);
     const result = installClaude(layout);
     assert.equal(result.status, 0, result.output);
+    assert.match(result.output, /summary \(claude\): 0 created, 1 replaced \(0 backed up as /, `version ${version}`);
     assert.ok(backupsOf(path.dirname(ruleFile), 'tests.md').length <= 1, `version ${version}: ${backupsOf(path.dirname(ruleFile), 'tests.md').join(', ')}`);
   }
 });
@@ -482,4 +489,13 @@ test('a repo-files.json entry that leads outside the config folder is left alone
   assert.equal(fs.readFileSync(outside, 'utf8'), 'mine\n');
   assert.deepEqual(backupsOf(layout.home, 'outside.txt'), []);
   assert.ok(!('..\\outside.txt' in readJson(recordPath)), 'the entry left the record');
+});
+
+test('an issue collected before a run stops is still printed (R4-ININSTALL-09)', { skip: noPwsh }, () => {
+  const layout = newHome(scratchRoot, 'issue-before-stop');
+  fs.mkdirSync(path.dirname(layout.selection), { recursive: true });
+  fs.writeFileSync(layout.selection, '{ broken');
+  const result = installClaude(layout, ['-Optional', 'no-such-tool']);
+  assert.notEqual(result.status, 0, result.output);
+  assert.match(result.output, /set aside as/);
 });
