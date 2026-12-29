@@ -77,7 +77,7 @@
   "fresh-pc-setup-setup-ps1-2": "$ConfigDir = if ($env:XDG_CONFIG_HOME) { Join-Path $env:XDG_CONFIG_HOME 'opencode' } else { Join-Path $HOME '.config\\opencode' }",
   "fresh-pc-setup-setup-ps1-3": "# MCP servers are switched on per project (the whole server entry in its opencode.json, with disabled: false) when first needed, never here.",
   "fresh-pc-setup-shared-ps1-1": "",
-  "owner-started-server": "in a terminal the owner starts (the shell tool waits for a command to end, so it cannot keep a server running; the {{agents:pre-bash-hook}} refuses it",
+  "owner-started-server": "in a terminal the owner starts (the shell tool waits for a command to end, so it cannot keep a server running; the {{agents:pre-bash-hook}} refuses the usual server commands",
   "gated-ship-1": "in one foreground call through `heavy.mjs` whose timeout covers the slot wait and the gate's measured duration, then read its log with `rg`",
   "gated-ship-2": "with its output in a `<temp>` log; no tight",
   "gated-ship-push": "",

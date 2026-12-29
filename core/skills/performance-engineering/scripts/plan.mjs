@@ -745,7 +745,7 @@ function main() {
   return 0;
 }
 
-export { declaredNames, isProgram, nameMatches };
+export { declaredNames, isProgram };
 
 // Run only when started as a script, not when a test imports the helpers above.
 function startedDirectly() {

@@ -15,7 +15,7 @@ import { REPO_DIR, renderClient } from './render.mjs';
 import { parseToml } from './toml-merge.mjs';
 
 export const CLIENTS = ['claude', 'opencode', 'codex', 'copilot'];
-export const PARITY_FILE = path.join(REPO_DIR, 'docs', 'PARITY.md');
+const PARITY_FILE = path.join(REPO_DIR, 'docs', 'PARITY.md');
 const MATRIX_HEADING = '## Matrix';
 const ABSENT_CELL = /^(equivalent|gap): \S/;
 const PRESENT_CELL = 'present';
@@ -124,13 +124,13 @@ export function inventoryOf(rendered) {
   return items;
 }
 
-export function renderInventories() {
+function renderInventories() {
   return Object.fromEntries(CLIENTS.map(client => [client, inventoryOf(renderClient(client))]));
 }
 
 // The matrix rows of the PARITY.md text: Map of item to its four cells (Claude, OpenCode, Codex, Copilot), plus the
 // items listed twice.
-export function parseMatrix(text) {
+function parseMatrix(text) {
   const start = text.indexOf(`\n${MATRIX_HEADING}\n`);
   if (start < 0) return { rows: new Map(), duplicates: [], found: false };
   const end = text.indexOf('\n## ', start + 1);

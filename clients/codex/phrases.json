@@ -47,7 +47,7 @@
   "fresh-pc-setup-setup-ps1-2": "$ConfigDir = if ($env:CODEX_HOME) { $env:CODEX_HOME } else { Join-Path $HOME '.codex' }",
   "fresh-pc-setup-setup-ps1-3": "# MCP servers are switched on per project (enabled = true in the project's .codex/config.toml) when first needed, never here.",
   "fresh-pc-setup-shared-ps1-1": "",
-  "owner-started-server": "in a terminal the owner starts (a server the shell tool leaves running outlives the task; the {{agents:pre-bash-hook}} refuses it",
+  "owner-started-server": "in a terminal the owner starts (a server the shell tool leaves running outlives the task; the {{agents:pre-bash-hook}} refuses the usual server commands",
   "gated-ship-1": "in one call through `heavy.mjs`; the call returns after at most 30 s while the gate runs on: wait with `write_stdin` through the slot wait and the gate's measured duration until its exit code, then read its log with `rg`",
   "gated-ship-2": "with its output in a `<temp>` log; no tight",
   "gated-ship-push": " Without `--no-push` (land.mjs) or `--dry-run` (gated-push.mjs) the guard refuses this push step: ask in chat, and the user runs it (give them the exact command).",

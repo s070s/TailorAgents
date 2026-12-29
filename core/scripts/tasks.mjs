@@ -858,7 +858,7 @@ function normaliseDate(value) {
   return String(value);
 }
 
-export function rowToTask(row, config, template, timestamp) {
+function rowToTask(row, config, template, timestamp) {
   const task = clone(template);
   const isDone = row.status === "done";
   const ownerRequired = row.owner_required === true || row.status === "blocked_owner";
@@ -1188,7 +1188,7 @@ function openDependencies(task, entries) {
 
 // ---------- resume point ----------
 
-export function findResume(tasks) {
+function findResume(tasks) {
   const ordered = [...tasks].sort(byOrder);
   const statusById = new Map(ordered.map((task) => [task.task_id, task.tracking.status]));
   // A dropped dependency no longer blocks anything.
@@ -1229,7 +1229,7 @@ function taskLine(task) {
   return parts.join(" ");
 }
 
-export function renderTasksMarkdown(config, tasks) {
+function renderTasksMarkdown(config, tasks) {
   const ordered = [...tasks].sort(byOrder);
   const resume = findResume(ordered);
   const openCount = ordered.filter((task) => !isClosedStatus(task.tracking.status)).length;
@@ -1261,7 +1261,7 @@ export function renderTasksMarkdown(config, tasks) {
   return lines.join("\n") + "\n";
 }
 
-export function renderIndex(tasks) {
+function renderIndex(tasks) {
   const ordered = [...tasks].sort(byOrder);
   const resume = findResume(ordered);
   return {
