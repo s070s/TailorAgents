@@ -31,7 +31,8 @@ const VARIABLE_ENTRY = /^\$([A-Za-z_][A-Za-z0-9_]*)(?:\/(.+))?$/;
 // the installed hooks below the config dir (core/hooks as install.ps1 copies it)
 const INSTALLED_HOOKS_FOLDER = 'hooks';
 // A spelling counts only as a whole path start: not inside a longer name (x~/..., my$temp/...) ...
-const BEFORE_BOUNDARY = /[\w.$%~-]/;
+// ("${ROOT}/tmp/x" and "$(pwd)/tmp/x" are paths below ROOT and the folder, as "$ROOT/tmp/x" is)
+const BEFORE_BOUNDARY = /[\w.$%~})-]/;
 // ... and not as the start of a longer name (~/.client-old, ~/.client.json).
 const AFTER_BOUNDARY = /[\w.-]/;
 // Variable references in a word: ${env:NAME}, $env:NAME, ${NAME}, $NAME, %NAME%.
@@ -44,6 +45,7 @@ const SHORT_NAME = /^([^~.\s]{1,6})~\d+(?:\.[^.]{0,3})?$/;
 const SHORT_NAME_IN_PATH = /~\d/;
 const DRIVE_PATH = /^[a-z]:\//;
 const DRIVE_ROOT = /^[a-z]:$/;
+const LEADING_DRIVE = /^[a-z]:(?=\/)/;
 // the length of a drive's root with its slash (c:/)
 const DRIVE_ROOT_LENGTH = 3;
 const GIT_BASH_ROOT = '/';
@@ -77,7 +79,7 @@ function numberRangeGlob(text) {
 }
 
 // The administrative share of a drive (\\<host>\c$ and its \\?\UNC\ form) is taken for that drive itself, whatever the
-// host: loopback, this PC's name and every LAN address of this PC (\\192.168.1.249\c$) reach the local disk, and no
+// host: loopback, this PC's name and every LAN address of this PC (\\<address>\c$) reach the local disk, and no
 // list of them is complete. Worked out on the slashed text, before doubled slashes are joined.
 const ADMIN_SHARE = /(^|[^\w.$%~:/-])\/\/(?:\?\/unc\/)?[^/\s'"`]+\/([a-z])\$(?=\/|$)/g;
 
@@ -110,6 +112,12 @@ function comparable(text) {
   const slashed = String(text).toLowerCase().replace(/\\/g, '/');
   const withDrive = slashed.includes('$') ? slashed.replace(localShare(), '$1$2:') : slashed;
   return withDrive.replace(/\/{2,}/g, '/');
+}
+
+// . and .. in a comparable path resolved as Windows does it: above a drive's root they stay at that root (c:/../x is c:/x).
+function withoutParentSteps(text) {
+  const mayPassRoot = text.includes('/..') && DRIVE_PATH.test(text);
+  return mayPassRoot ? path.win32.normalize(text).replace(/\\/g, '/') : path.posix.normalize(text);
 }
 
 // A path in comparable form without the dots and spaces that end a folder name.
@@ -370,13 +378,28 @@ function installedForeignEntries() {
   }
 }
 
-// The resolved foreign roots: client.json foreignRoots and the other installed clients' folders. A folder that holds
+// The copies uninstall.ps1 keeps of the other clients' files: ~/<data folder name>-backup/<time>/<client>/, looked up on the
+// disk because no list holds the <time>. Its shared/ folder is no client's.
+function uninstallBackupEntries() {
+  const foldersIn = folder => {
+    try {
+      const entries = fs.readdirSync(path.join(os.homedir(), folder), { withFileTypes: true });
+      return entries.filter(entry => entry.isDirectory()).map(entry => `${folder}/${entry.name}`);
+    } catch {
+      return [];
+    }
+  };
+  return DATA_FOLDER_NAMES.flatMap(name => foldersIn(`${name}-backup`)).flatMap(foldersIn)
+    .filter(folder => ![client.id, 'shared'].includes(path.posix.basename(folder).toLowerCase())).map(folder => `~/${folder}`);
+}
+
+// The resolved foreign roots: client.json foreignRoots, the other installed clients' folders and their uninstall backups. A folder that holds
 // this client's own folders is left out (a variable pointing at this client's own config dir, a temp folder that is
 // set inside another client's), and a root with no folder left is left out with its spellings.
 function buildForeignRoots() {
   const own = ownFolders();
   const holdsOwn = absolute => own.some(folder => isWithin(folder, absolute));
-  return [...client.foreignRoots, ...installedForeignEntries()].map(resolveEntry)
+  return [...client.foreignRoots, ...installedForeignEntries(), ...uninstallBackupEntries()].map(resolveEntry)
     .filter(root => root.absolutes.length === 0 || !root.absolutes.every(holdsOwn))
     .map(root => ({ ...root, absolutes: root.absolutes.filter(absolute => !holdsOwn(absolute)) }))
     .map(root => preparedRoot(root));
@@ -512,9 +535,12 @@ function withoutHomeSubstitution(text) {
   return text.includes(')') ? text.replace(HOME_SUBSTITUTION, '~').replace(HOME_SUBSTITUTION_END, '~') : text;
 }
 
+// An empty default of a variable read in code: process.env.X || '', os.environ.get('X', '')
+const EMPTY_CODE_DEFAULT = /\s*(?:\|\||\?\?)\s*(?:''|"")|,\s*(?:''|"")(?=\))/g;
+
 function foreignRootInText(text, set) {
   if (DEVICE_PATH_IN_TEXT.test(text)) return DEVICE_ENTRY;
-  const searched = comparable(withoutHomeSubstitution(text));
+  const searched = comparable(withoutHomeSubstitution(text)).replace(EMPTY_CODE_DEFAULT, '');
   const variants = [searched];
   if (searched.includes('./') || searched.endsWith('.')) variants.push(searched.replace(TRAILING_DOTS, '$1'));
   const texts = searched.includes('/.') ? [...variants, withoutDotSegments(searched)] : variants;
@@ -588,10 +614,10 @@ function rootOfNormalized(normalized, options = DOT_NAMES_HIDDEN, set = FOREIGN_
 // The foreignRoots entry an absolute path lies in, else null. `resolve` also compares its existing part resolved
 // (8.3 short names, junctions, links) with the roots resolved the same way.
 function foreignRootOfAbsolute(absolute, resolve, options = DOT_NAMES_HIDDEN, set = FOREIGN_SET) {
-  const normalized = path.posix.normalize(withoutTrailingDotsOrSpaces(comparable(absolute)));
+  const normalized = withoutParentSteps(withoutTrailingDotsOrSpaces(comparable(absolute)));
   const found = rootOfNormalized(normalized, options, set);
   if (found || !resolve) return found;
-  const resolved = path.posix.normalize(withoutTrailingDotsOrSpaces(comparable(canonical(absolute))));
+  const resolved = withoutParentSteps(withoutTrailingDotsOrSpaces(comparable(canonical(absolute))));
   const candidate = resolved.replace(/\/$/, '').split('/');
   const root = rootsOf(set).find(entry => [...entry.segments, ...canonicalSegmentsOf(entry)]
     .some(segments => startsWithSegments(candidate, segments, options, entry.exact)));
@@ -777,24 +803,26 @@ function withVariableValues(word) {
   return { text: text + source.slice(cursor), unknownAt };
 }
 
-// ~, ~user, /tmp and /c/ in a path as the folders they stand for, with forward slashes.
+// ~, ~user, /tmp, /c/ and WSL's /mnt/c/ in a path as the folders they stand for, with forward slashes.
 function shellPath(expanded) {
   let text = expanded.replace(/\\/g, '/');
   const home = os.homedir().replace(/\\/g, '/');
   const user = path.basename(os.homedir()).toLowerCase();
   text = text.replace(/^~([^/]*)(?=\/|$)/, (match, name) => (name === '' || name.toLowerCase() === user ? home : match));
   if (/^\/tmp(?:\/|$)/i.test(text)) text = os.tmpdir().replace(/\\/g, '/') + text.slice('/tmp'.length);
-  return text.replace(/^\/([a-z])(?=\/|$)/i, '$1:');
+  return text.replace(/^(?:\/mnt|(?:\/proc)?\/cygdrive)?\/([a-z])(?=\/|$)/i, '$1:');
 }
 
+// A path glued to a PowerShell parameter: -LiteralPath:../x (-vC:/x is a letter and a drive)
+const PARAMETER_PATH = /^-[A-Za-z]{3,}:(.+)$/s;
 // A path glued to a short option: -oC:/x, -C$HOME/x, -o.x
 const SHORT_OPTION_PATH = /^-[A-Za-z]((?=\.|[^\\/]*[\\/]).+)$/s;
 
-// The value part of an option word (--file=x, if=x, -oC:/x); null for a plain flag.
+// The value part of an option word (--file=x, if=x, -Path:x, -oC:/x); null for a plain flag.
 function optionValue(word) {
   const equals = word.indexOf('=');
   if (equals > 0) return word.slice(equals + 1);
-  return SHORT_OPTION_PATH.exec(word)?.[1] ?? null;
+  return (PARAMETER_PATH.exec(word) || SHORT_OPTION_PATH.exec(word))?.[1] ?? null;
 }
 
 // True when a working directory itself lies in a root of the set (the session was started there).
@@ -826,7 +854,9 @@ function foreignRootOfWord(word, directories, options = DOT_NAMES_HIDDEN, set = 
 function foreignRootOfOneWord(rawWord, directories, options, set) {
   const word = withoutHomeSubstitution(rawWord);
   // --file=x and NAME=x name the path x
-  const value = word.startsWith('-') || ASSIGNMENT_WORD.test(word) ? optionValue(word) : word;
+  const written = word.startsWith('-') || ASSIGNMENT_WORD.test(word) ? optionValue(word) : word;
+  // curl -d @x and -F f=@x read the file x
+  const value = written && written.replace(/^@/, '');
   if (!value) return null;
   // x::$DATA is x (and its $DATA no variable)
   const stream = withoutStream(value);
@@ -842,15 +872,17 @@ function rootOfValue(value, directories, options, set) {
   const lowered = withoutTrailingDotsOrSpaces(comparable(expanded));
   let candidates;
   if (DRIVE_PATH.test(lowered)) candidates = [lowered];
-  else if (lowered.startsWith('/')) candidates = [];
-  else {
+  else if (lowered.startsWith('/')) {
+    // \Users\x without a drive lies on the drive of the working directory
+    candidates = unique(directories.map(directory => LEADING_DRIVE.exec(directory)?.[0]).filter(Boolean)).map(drive => drive + lowered);
+  } else {
     // a foreign root's folder as the working directory: relative words are not resolved against it, or every word
     // would be refused
     candidates = directories.filter(directory => set.resolveInside || !insideRoot(directory, set))
       .map(directory => inDirectory(directory, lowered));
   }
   for (const candidate of candidates) {
-    const normalized = path.posix.normalize(candidate);
+    const normalized = withoutParentSteps(candidate);
     const found = rootOfNormalized(normalized, options, set);
     if (found) return found;
     // an absolute drive path may run through a junction (C:\Documents and Settings is C:\Users): resolve its existing part
@@ -919,7 +951,7 @@ function directoryOf(word, directories) {
   if (DRIVE_ROOT.test(lowered)) return `${lowered}/`;
   if (DRIVE_PATH.test(lowered)) {
     // Windows' rules: .. above a drive's root stays at that root (c:/.. is c:/)
-    const normalized = path.win32.normalize(lowered).replace(/\\/g, '/');
+    const normalized = withoutParentSteps(lowered);
     return normalized.length > DRIVE_ROOT_LENGTH ? normalized.replace(/\/$/, '') : normalized;
   }
   if (lowered.startsWith('/') || directories.length === 0) return null;
@@ -930,7 +962,7 @@ function directoryOf(word, directories) {
 
 // A relative path in a working directory, comparable; below Git Bash's root (cd /) its c/ ... z/ names are the drives.
 function inDirectory(directory, relative) {
-  const joined = path.posix.normalize(`${directory === GIT_BASH_ROOT ? '' : directory}/${relative}`);
+  const joined = withoutParentSteps(`${directory === GIT_BASH_ROOT ? '' : directory}/${relative}`);
   return joined.replace(/^\/([a-z])(?=\/|$)/, '$1:');
 }
 

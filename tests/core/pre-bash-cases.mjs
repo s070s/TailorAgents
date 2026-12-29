@@ -88,6 +88,8 @@ export function placeholderValues(treeDir, repoDir, tempRoot = os.tmpdir()) {
   const foreignAppDataEntry = client.foreignRoots.find(candidate => candidate.startsWith('$APPDATA/'));
   const foreignAppData = foreignAppDataEntry ? foreignAppDataEntry.slice('$APPDATA/'.length) : undefined;
   const values = {
+    '@@OWN_ID@@': client.id,
+    '@@FOREIGN_ID@@': client.id === 'codex' ? 'claude' : 'codex',
     '@@TEMP_NAME@@': client.tempName,
     '@@CONFIG_REL@@': homeRelative(client.configDirDefault),
     '@@FOREIGN_TEMP_NAME@@': foreignTempName(client.foreignRoots),
