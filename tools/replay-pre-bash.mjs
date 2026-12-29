@@ -73,7 +73,8 @@ function extractBaseHook(ref, folder) {
   return path.join(folder, 'pre-bash.js');
 }
 
-// Unique shell commands from the transcripts, newest transcript first.
+// Unique shell commands from the transcripts, newest transcript first: at most `limit` of them, and how many were found.
+// Every .jsonl below a project's folder counts: a subagent's transcript is in <session>/subagents/, a workflow's deeper.
 function collectCommands(limit) {
   const configDir = process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude');
   const projectsDir = path.join(configDir, 'projects');
@@ -81,12 +82,13 @@ function collectCommands(limit) {
   for (const project of fs.existsSync(projectsDir) ? fs.readdirSync(projectsDir) : []) {
     const folder = path.join(projectsDir, project);
     if (!fs.statSync(folder).isDirectory()) continue;
-    for (const file of fs.readdirSync(folder).filter(name => name.endsWith('.jsonl'))) {
+    for (const file of fs.readdirSync(folder, { recursive: true }).filter(name => name.endsWith('.jsonl'))) {
       const fullPath = path.join(folder, file);
       collectFromTranscript(fullPath, fs.statSync(fullPath).mtimeMs, seen);
     }
   }
-  return [...seen.values()].sort((left, right) => right.time - left.time).slice(0, limit);
+  const newestFirst = [...seen.values()].sort((left, right) => right.time - left.time);
+  return { cases: newestFirst.slice(0, limit), found: newestFirst.length };
 }
 
 // Adds the shell commands of one transcript to `seen`: key -> { tool, command, cwd, time }, cwd null when the line has none.
@@ -205,9 +207,10 @@ async function main(argv) {
     }
     if (baseHook) {
       const currentHook = renderCurrentHook(path.join(tempFolder, 'current'));
-      const cases = collectCommands(options.limit);
+      const { cases, found } = collectCommands(options.limit);
       const { changes, baseErrors } = await compareAll(cases, baseHook, currentHook, options.mode);
       console.log(`replayed ${cases.length} unique commands (mode ${options.mode}): ${options.base} hook vs working tree`);
+      console.log(`found ${found} unique commands in the transcripts${cases.length < found ? `; the newest ${cases.length} were replayed (--limit)` : ''}`);
       for (const [label, lines] of Object.entries(changes)) console.log(`\n${label.toUpperCase()} (${lines.length})${lines.length ? `:\n${lines.join('\n')}` : ''}`);
       process.exitCode = exitCodeFor(changes, baseErrors, options.strict);
       if (baseErrors > 0) {

@@ -104,6 +104,23 @@ test('a run over a scratch transcript folder replays the commands in the chosen 
   assert.match(result.stdout.trimEnd().split('\n').pop(), /^0 new allows \(weakened rules; exit 3\), 0 new blocks, 0 changed rules$/);
 });
 
+// (W2-GUARD-77)
+test('the transcripts of subagents and workflows are read too, and a cut list says how many commands were found', () => {
+  const configDir = path.join(scratch, 'config-subagents');
+  const subagents = path.join(configDir, 'projects', 'p', 's', 'subagents');
+  fs.mkdirSync(path.join(subagents, 'workflows', 'w'), { recursive: true });
+  fs.writeFileSync(path.join(subagents, 'agent-a.jsonl'), `${transcriptLine('echo a', workFolder)}\n`);
+  fs.writeFileSync(path.join(subagents, 'workflows', 'w', 'agent-b.jsonl'), `${transcriptLine('echo b', workFolder)}\n`);
+  const run = limit => spawnSync(process.execPath, [TOOL, '--limit', limit], {
+    cwd: REPO_DIR, encoding: 'utf8', timeout: RUN_TIMEOUT_MS, env: { ...hookEnvironment(makeScratchTemp('replay-temp')), CLAUDE_CONFIG_DIR: configDir },
+  });
+  const all = run('10');
+  assert.match(all.stdout, /^replayed 2 unique commands \(mode default\)/, all.stderr);
+  assert.match(all.stdout, /^found 2 unique commands in the transcripts$/m);
+  const cut = run('1');
+  assert.match(cut.stdout, /^found 2 unique commands in the transcripts; the newest 1 were replayed \(--limit\)$/m);
+});
+
 test('runHook starts the hook in the recorded folder, sends that folder and the mode in the payload, else the repo', async () => {
   const stub = path.join(scratch, 'stub-hook.mjs');
   // one line: the stub reads the payload and reports its folder, its payload folder and its mode on stderr
