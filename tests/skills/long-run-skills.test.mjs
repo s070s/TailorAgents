@@ -635,6 +635,14 @@ describeEachClient(ALL_CLIENTS, target => {
     if (usesPowerShell) assert.match(pacing, /ask them to paste/);
   });
 
+  test('the finish, upgrade and clean-up skills agree with the rules they rest on', () => {
+    assert.match(skillText('finish-checklist', 'SKILL.md'), /text or docs only → formatter, and the tests that name or read the changed files;/);
+    assert.match(skillText('dependency-upgrades', 'SKILL.md'), /--roles outdated,security,tests/);
+    assert.match(skillText('maintainable-code', 'SKILL.md'), /`test_each_task=off`/);
+    assert.doesNotMatch(skillText('find-and-search', 'SKILL.md'), /bulk: `fd/);
+    for (const skill of ['visual-safe-deploy', 'playwright-e2e']) assert.doesNotMatch(skillText(skill, 'SKILL.md'), / \\$/m, `${skill}: PowerShell cannot continue a line with a backslash`);
+  });
+
   test('the final reports of session-closeout and usage-pacing ask for no "next" part, which owner-report has not', () => {
     assert.match(skillText('owner-report', 'SKILL.md'), /there is no issues or follow-up section/);
     for (const skill of ['session-closeout', 'usage-pacing-and-stable-stop']) {
