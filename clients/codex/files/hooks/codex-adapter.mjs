@@ -138,8 +138,10 @@ export const EDIT_TOOLS = new Set(['apply_patch', 'edit', 'write']);
 const CODE_TOOLS = new Set(['js_repl']);
 // Codex's own tools that take plan or agent text and touch no file; every other tool (read_file, view_image, MCP
 // tools, a tool Codex adds later) goes to pre-read.js
-const PASS_TOOLS = new Set(['update_plan', 'spawn_agent', 'send_input', 'wait', 'wait_agent', 'close_agent', 'resume_agent',
-  'request_user_input', 'web_search', 'js_repl_reset']);
+const PASS_TOOLS = new Set(['update_plan', 'spawn_agent', 'send_input', 'followup_task', 'send_message', 'interrupt_agent',
+  'list_agents', 'wait', 'wait_agent', 'close_agent', 'resume_agent', 'request_user_input', 'web_search', 'js_repl_reset']);
+// newer models name the agent tools with this in front, with or without a separator
+const AGENT_TOOL_PREFIX = /^collaboration(?:__|[._:/-])?/;
 // the shells whose scripts pre-bash reads: client.json's shellDialect is powershell
 const POWERSHELL_NAMES = new Set(['pwsh', 'powershell']);
 // a turn without its prompt: stop.js only needs the closing text of the last answer
@@ -187,7 +189,7 @@ export function toolKind(toolName) {
   if (SHELL_TOOLS.has(name)) return 'shell';
   if (EDIT_TOOLS.has(name)) return 'edit';
   if (CODE_TOOLS.has(name)) return 'code';
-  if (PASS_TOOLS.has(name)) return 'pass';
+  if (PASS_TOOLS.has(name.replace(AGENT_TOOL_PREFIX, ''))) return 'pass';
   return 'read';
 }
 

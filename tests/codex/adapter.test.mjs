@@ -105,6 +105,17 @@ const patchText = (filePath, body = ['@@', '-a', '+b']) => ['*** Begin Patch', `
 
 // --- pure helpers ---
 
+test('toolKind passes the tools that only talk to agents, with and without the collaboration prefix', () => {
+  for (const name of ['followup_task', 'send_message', 'interrupt_agent', 'list_agents', 'spawn_agent', 'wait_agent']) {
+    for (const spelled of [name, `collaboration${name}`, `collaboration.${name}`, `collaboration__${name}`]) assert.equal(adapter.toolKind(spelled), 'pass', spelled);
+  }
+  // an unknown or MCP name stays with pre-read, whatever it starts with
+  for (const name of ['collaborationread_file', 'collaboration', 'mcp__collaboration__send_message', 'xsend_message']) {
+    assert.equal(adapter.toolKind(name), 'read', name);
+  }
+  assert.equal(adapter.toolKind('collaborationexec_command'), 'read');
+});
+
 test('toolKind sorts Codex tool names into shell, edit, code, pass and read (every other tool), and none without a name', () => {
   const kinds = Object.fromEntries(['Bash', 'shell', 'shell_command', 'exec_command', 'local_shell', 'apply_patch', 'Edit', 'Write', 'view_image',
     'read_file', 'spawn_agent', 'mcp__x__y', 'update_plan', 'write_stdin', 'js_repl', 'some_new_tool', ''].map(name => [name, adapter.toolKind(name)]));
