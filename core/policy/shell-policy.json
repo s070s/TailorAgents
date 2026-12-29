@@ -286,6 +286,17 @@
       ]
     },
     {
+      "id": "worktree-script-remove-force",
+      "commands": ["node"],
+      "argPattern": "(^|[\\\\/])worktree\\.mjs$",
+      "options": { "exact": ["--force"] },
+      "skipBefore": ["--check", "-c"],
+      "reason": "worktree.mjs remove --force",
+      "native": [
+        { "glob": "node *worktree.mjs* --force*" }
+      ]
+    },
+    {
       "id": "git-update-ref-delete",
       "commands": ["git"],
       "words": [["update-ref"]],
@@ -445,6 +456,15 @@
       ]
     },
     {
+      "id": "system-uninstaller",
+      "commands": ["winget", "scoop", "choco"],
+      "words": [["uninstall", "remove"]],
+      "reason": "{command} {word}",
+      "native": [
+        { "argv": [["winget", "scoop", "choco"], ["uninstall", "remove"]] }
+      ]
+    },
+    {
       "id": "cargo-install",
       "commands": ["cargo"],
       "words": [["add", "install", "publish"]],
@@ -507,6 +527,14 @@
       ]
     },
     {
+      "id": "powershell-module-uninstall",
+      "commands": ["uninstall-module", "uninstall-psresource"],
+      "reason": "{command}",
+      "native": [
+        { "argv": [["Uninstall-Module", "Uninstall-PSResource"]] }
+      ]
+    },
+    {
       "id": "twine-upload",
       "commands": ["twine"],
       "words": [["upload"]],
@@ -522,6 +550,86 @@
       "reason": "docker push",
       "native": [
         { "argv": ["docker", "push"] }
+      ]
+    },
+    {
+      "id": "docker-image-push",
+      "commands": ["docker"],
+      "words": [["image", "compose"], ["push"]],
+      "reason": "docker {word} push",
+      "native": [
+        { "argv": ["docker", ["image", "compose"], "push"], "bare": true }
+      ]
+    },
+    {
+      "id": "docker-build-push",
+      "commands": ["docker"],
+      "words": [["build"]],
+      "options": { "exact": ["--push"] },
+      "reason": "docker build --push",
+      "native": [
+        { "argv": ["docker", "build", "--push"] },
+        { "glob": "docker build *--push*" }
+      ]
+    },
+    {
+      "id": "docker-buildx-push",
+      "commands": ["docker"],
+      "words": [["buildx"], ["build"]],
+      "options": { "exact": ["--push"] },
+      "reason": "docker buildx build --push",
+      "native": [
+        { "argv": ["docker", "buildx", "build", "--push"] },
+        { "glob": "docker buildx build *--push*" }
+      ]
+    },
+    {
+      "id": "docker-volume-remove",
+      "commands": ["docker"],
+      "words": [["volume"], ["rm", "remove"]],
+      "reason": "docker volume rm (deletes data)",
+      "native": [
+        { "argv": ["docker", "volume", ["rm", "remove"]] }
+      ]
+    },
+    {
+      "id": "docker-system-prune",
+      "commands": ["docker"],
+      "words": [["system"], ["prune"]],
+      "reason": "docker system prune (deletes data)",
+      "native": [
+        { "argv": ["docker", "system", "prune"], "bare": true }
+      ]
+    },
+    {
+      "id": "docker-compose-down-volumes",
+      "commands": ["docker"],
+      "words": [["compose"], ["down"]],
+      "options": { "exact": ["--volumes"], "shortLetters": "v", "shortValueLetters": "t" },
+      "reason": "docker compose down -v (deletes data)",
+      "native": [
+        { "argv": ["docker", "compose", "down", ["-v", "--volumes"]] },
+        { "glob": "docker compose *down *-v*" }
+      ]
+    },
+    {
+      "id": "docker-compose-tool-push",
+      "commands": ["docker-compose"],
+      "words": [["push"]],
+      "reason": "docker-compose push",
+      "native": [
+        { "argv": ["docker-compose", "push"], "bare": true }
+      ]
+    },
+    {
+      "id": "docker-compose-tool-down-volumes",
+      "commands": ["docker-compose"],
+      "words": [["down"]],
+      "options": { "exact": ["--volumes"], "shortLetters": "v", "shortValueLetters": "t" },
+      "reason": "docker-compose down -v (deletes data)",
+      "native": [
+        { "argv": ["docker-compose", "down", ["-v", "--volumes"]] },
+        { "glob": "docker-compose *down *-v*" }
       ]
     },
     {
@@ -549,6 +657,55 @@
       "reason": "vercel (deploys the project)",
       "native": [
         { "argv": ["vercel"], "bare": true, "withArgs": false }
+      ]
+    },
+    {
+      "id": "vercel-production",
+      "commands": ["vercel"],
+      "options": { "exact": ["--prod"] },
+      "unless": ["build", "ls", "list", "env", "pull", "inspect", "logs", "link", "dev", "--help"],
+      "reason": "vercel --prod (deploys to production)",
+      "native": [
+        { "glob": "vercel --prod *" },
+        { "glob": "vercel * --prod*" }
+      ]
+    },
+    {
+      "id": "deploy-cli-package",
+      "commands": ["firebase-tools", "netlify-cli"],
+      "words": [["deploy"]],
+      "reason": "{command} deploy",
+      "native": [
+        { "argv": [["firebase-tools", "netlify-cli"], "deploy"], "bare": true }
+      ]
+    },
+    {
+      "id": "wrangler-deploy",
+      "commands": ["wrangler"],
+      "words": [["deploy"]],
+      "unless": ["--dry-run", "--help"],
+      "reason": "wrangler deploy",
+      "native": [
+        { "glob": "wrangler deploy*" }
+      ]
+    },
+    {
+      "id": "wrangler-pages-deploy",
+      "commands": ["wrangler"],
+      "words": [["pages"], ["deploy"]],
+      "reason": "wrangler pages deploy",
+      "native": [
+        { "argv": ["wrangler", "pages", "deploy"], "bare": true }
+      ]
+    },
+    {
+      "id": "wrangler-versions-deploy",
+      "commands": ["wrangler"],
+      "words": [["versions"], ["deploy"]],
+      "unless": ["--dry-run", "--help"],
+      "reason": "wrangler versions deploy",
+      "native": [
+        { "glob": "wrangler versions deploy*" }
       ]
     },
     {
@@ -615,6 +772,243 @@
         { "argv": ["git", "config", ["--global", "--system"]] },
         { "glob": "git config *--global*" },
         { "glob": "git config *--system*" }
+      ]
+    },
+    {
+      "id": "disk-wipe",
+      "commands": ["clear-recyclebin", "format-volume", "clear-disk", "remove-partition"],
+      "reason": "{command} (deletes data for good)",
+      "native": [
+        { "argv": [["Clear-RecycleBin", "Format-Volume", "Clear-Disk", "Remove-Partition"]] }
+      ]
+    },
+    {
+      "id": "format-drive",
+      "commands": ["format"],
+      "argPattern": "^[A-Za-z]:",
+      "reason": "format (wipes a drive)",
+      "native": [
+        { "glob": "format *:*" }
+      ]
+    },
+    {
+      "id": "vssadmin-delete",
+      "commands": ["vssadmin"],
+      "words": [["delete"]],
+      "reason": "vssadmin delete (deletes restore points)",
+      "native": [
+        { "argv": ["vssadmin", "delete"] }
+      ]
+    },
+    {
+      "id": "pc-restart",
+      "commands": ["restart-computer", "stop-computer", "logoff"],
+      "reason": "{command}",
+      "native": [
+        { "argv": [["Restart-Computer", "Stop-Computer", "logoff"]], "bare": true }
+      ]
+    },
+    {
+      "id": "pc-shutdown",
+      "commands": ["shutdown"],
+      "unless": ["/a", "//a", "-a", "/?", "//?", "-?"],
+      "reason": "shutdown",
+      "native": [
+        { "glob": "shutdown *" }
+      ]
+    },
+    {
+      "id": "wsl-shutdown",
+      "commands": ["wsl"],
+      "options": { "exact": ["--shutdown"] },
+      "reason": "wsl --shutdown (stops every distribution)",
+      "native": [
+        { "argv": ["wsl", "--shutdown"], "bare": true }
+      ]
+    },
+    {
+      "id": "service-stop",
+      "commands": ["stop-service", "spsv"],
+      "reason": "{command}",
+      "native": [
+        { "argv": [["Stop-Service", "spsv"]] }
+      ]
+    },
+    {
+      "id": "net-stop",
+      "commands": ["net", "sc", "sc.exe"],
+      "words": [["stop"]],
+      "reason": "{command} stop (stops a service)",
+      "native": [
+        { "argv": [["net", "sc", "sc.exe"], "stop"] }
+      ]
+    },
+    {
+      "id": "remove-vm",
+      "commands": ["remove-vm"],
+      "reason": "Remove-VM",
+      "native": [
+        { "argv": ["Remove-VM"] }
+      ]
+    },
+    {
+      "id": "prisma-migrate-reset",
+      "commands": ["prisma"],
+      "words": [["migrate"], ["reset"]],
+      "reason": "prisma migrate reset (drops the database)",
+      "native": [
+        { "argv": ["prisma", "migrate", "reset"], "bare": true }
+      ]
+    },
+    {
+      "id": "prisma-push-data-loss",
+      "commands": ["prisma"],
+      "words": [["db"], ["push"]],
+      "options": { "exact": ["--accept-data-loss"] },
+      "reason": "prisma db push --accept-data-loss",
+      "native": [
+        { "argv": ["prisma", "db", "push", "--accept-data-loss"] },
+        { "glob": "prisma db push *--accept-data-loss*" }
+      ]
+    },
+    {
+      "id": "supabase-db-reset",
+      "commands": ["supabase"],
+      "words": [["db"], ["reset"]],
+      "reason": "supabase db reset",
+      "native": [
+        { "argv": ["supabase", "db", "reset"], "bare": true }
+      ]
+    },
+    {
+      "id": "django-flush",
+      "commands": ["python", "python3", "py"],
+      "argPattern": "(^|[\\\\/])manage\\.py$",
+      "options": { "exact": ["flush"] },
+      "reason": "manage.py flush (empties the database)",
+      "native": [
+        { "argv": [["python", "python3", "py"], "manage.py", "flush"], "bare": true }
+      ]
+    },
+    {
+      "id": "artisan-migrate-fresh",
+      "commands": ["php"],
+      "options": { "exact": ["migrate:fresh"] },
+      "reason": "artisan migrate:fresh (drops every table)",
+      "native": [
+        { "argv": ["php", "artisan", "migrate:fresh"], "bare": true }
+      ]
+    },
+    {
+      "id": "rails-db-drop",
+      "commands": ["rails"],
+      "options": { "exact": ["db:drop"] },
+      "reason": "rails db:drop",
+      "native": [
+        { "argv": ["rails", "db:drop"], "bare": true }
+      ]
+    },
+    {
+      "id": "dotnet-ef-drop",
+      "commands": ["dotnet"],
+      "words": [["ef"], ["database"], ["drop"]],
+      "unless": ["--dry-run", "--help", "-h"],
+      "reason": "dotnet ef database drop",
+      "native": [
+        { "glob": "dotnet ef database drop*" }
+      ]
+    },
+    {
+      "id": "sql-drop",
+      "commands": ["psql", "mysql", "sqlite3"],
+      "argPattern": "\\bdrop\\s+(database|schema|table)\\b",
+      "reason": "{command} DROP (deletes data)",
+      "native": [
+        { "glob": "psql *DROP *" },
+        { "glob": "mysql *DROP *" },
+        { "glob": "sqlite3 *DROP *" }
+      ]
+    },
+    {
+      "id": "dropdb",
+      "commands": ["dropdb"],
+      "reason": "dropdb",
+      "native": [
+        { "argv": ["dropdb"] }
+      ]
+    },
+    {
+      "id": "redis-flush",
+      "commands": ["redis-cli"],
+      "options": { "exact": ["FLUSHALL", "flushall"] },
+      "reason": "redis-cli FLUSHALL",
+      "native": [
+        { "argv": ["redis-cli", "FLUSHALL"], "bare": true },
+        { "glob": "redis-cli * FLUSHALL*" }
+      ]
+    },
+    {
+      "id": "terraform-destroy",
+      "commands": ["terraform"],
+      "words": [["destroy"]],
+      "reason": "terraform destroy",
+      "native": [
+        { "argv": ["terraform", "destroy"], "bare": true },
+        { "glob": "terraform -* destroy*" }
+      ]
+    },
+    {
+      "id": "kubectl-delete",
+      "commands": ["kubectl"],
+      "words": [["delete"]],
+      "unless": ["--dry-run=client", "--dry-run=server", "--help"],
+      "reason": "kubectl delete",
+      "native": [
+        { "glob": "kubectl delete *" },
+        { "glob": "kubectl -* delete *" }
+      ]
+    },
+    {
+      "id": "helm-uninstall",
+      "commands": ["helm"],
+      "words": [["uninstall", "delete"]],
+      "unless": ["--dry-run", "--help"],
+      "reason": "helm {word}",
+      "native": [
+        { "glob": "helm uninstall *" },
+        { "glob": "helm delete *" },
+        { "glob": "helm -* uninstall *" }
+      ]
+    },
+    {
+      "id": "aws-s3-remove",
+      "commands": ["aws"],
+      "words": [["s3"], ["rm"]],
+      "unless": ["--dryrun"],
+      "reason": "aws s3 rm",
+      "native": [
+        { "glob": "aws s3 rm *" },
+        { "glob": "aws -* s3 rm *" }
+      ]
+    },
+    {
+      "id": "aws-s3-sync-delete",
+      "commands": ["aws"],
+      "words": [["s3"], ["sync"]],
+      "options": { "exact": ["--delete"] },
+      "unless": ["--dryrun"],
+      "reason": "aws s3 sync --delete",
+      "native": [
+        { "glob": "aws *s3 sync *--delete*" }
+      ]
+    },
+    {
+      "id": "az-group-delete",
+      "commands": ["az"],
+      "words": [["group"], ["delete"]],
+      "reason": "az group delete",
+      "native": [
+        { "argv": ["az", "group", "delete"] }
       ]
     }
   ]

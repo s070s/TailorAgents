@@ -218,6 +218,8 @@ const HEAVY_SCRIPT = 'heavy.mjs';
 const MISE_EXEC_WORDS = new Set(['x', 'exec']);
 // wsl [flags] <command>: wsl runs the rest as a command; these flags take a value before it.
 const WSL_VALUE_FLAGS = ['-d', '--distribution', '-u', '--user', '--cd', '--shell-type'];
+// wsl --shutdown runs no command: wsl itself is the command then
+const WSL_SHUTDOWN_FLAG = '--shutdown';
 // Start-Process git -ArgumentList 'stash' runs git stash; saps and start are its PowerShell aliases.
 const START_PROCESS_COMMANDS = new Set(['start-process', 'saps', 'start']);
 // cmd's start /switches that take the next word as their value (start /d C:\x git push)
@@ -365,10 +367,22 @@ const COMMAND_VALUE_FLAGS = new Map([
   ['gh', ['-R', '-X', '-H', '-f', '-F']],
   ['mise', ['-C', '-E', '-j']],
   ['uv', ['-p']],
+  ['docker', ['-H', '-c', '-l', '-f', '-p']],
+  ['docker-compose', ['-f', '-p']],
+  ['wrangler', ['-c', '-e']],
+  ['kubectl', ['-n', '-s']],
+  ['helm', ['-n']],
 ]);
 // git show $x, git log $x (git-output: --output writes a file) give no computed-option ask: a commit or range in a
 // variable is the usual use, kept without an ask on purpose (tests/core/pre-bash.cases.json).
 const COMPUTED_OPTION_EXEMPT_ENTRIES = new Set(['git-output']);
+// Entries that ask only when the program and the words they name are written out. Their options, words and patterns are
+// common (docker build -t "$image" ., psql "$url" -c "select 1", "$ADB" uninstall com.x): a computed program or argument
+// beside them says nothing about a push, a deploy or a delete.
+const SPELLED_ONLY_ENTRIES = new Set(['worktree-script-remove-force', 'vercel-production', 'docker-build-push', 'docker-buildx-push',
+  'docker-volume-remove', 'docker-system-prune', 'docker-compose-down-volumes', 'docker-compose-tool-down-volumes', 'system-uninstaller',
+  'vssadmin-delete', 'wsl-shutdown', 'net-stop', 'prisma-push-data-loss', 'django-flush', 'artisan-migrate-fresh', 'rails-db-drop',
+  'sql-drop', 'redis-flush', 'terraform-destroy', 'kubectl-delete', 'helm-uninstall', 'aws-s3-sync-delete', 'az-group-delete']);
 // An argPattern that names one file, (^|[\\/])land\.mjs$, as its source; group 1: the name with its dots escaped.
 const FILE_NAME_PATTERN = /^\(\^\|\[\\\\\/\]\)((?:[\w-]|\\\.)+)\$$/;
 // Flags of commands with an option ask entry (rg --pre, fd --exec, git rm -f) whose next word is their value, never
@@ -3009,6 +3023,8 @@ function commandStart(words, wrapped = null, dialect = 'posix') {
       index = cmdStartProgramIndex(words, index + 1);
     } else if (dialect === 'cmd' && word === 'call') {
       index++;
+    } else if (name === 'wsl' && (words[index + 1] || '').toLowerCase() === WSL_SHUTDOWN_FLAG) {
+      return index;
     } else if (wrapper) {
       index = skipFlags(words, index + 1, wrapper.valueFlags);
       if (wrapper.operand && wrapper.operand.test(words[index] || '')) index++;
@@ -3059,6 +3075,8 @@ function commandStart(words, wrapped = null, dialect = 'posix') {
 function commandName(word) {
   const parts = word.split(/[\\/]/);
   const base = parts.pop().toLowerCase();
+  // sc is PowerShell's Set-Content, sc.exe the service control program
+  if (base === 'sc.exe') return base;
   // PowerShell finds npm.ps1 (and a .com) on the PATH by its bare name; a path to a script is that script
   const bareName = parts.length === 0 ? base.replace(/\.(ps1|com)$/, '') : base;
   return bareName.replace(/\.(exe|cmd|bat)$/, '').replace(/(.)@.*$/, '$1');
@@ -5361,7 +5379,7 @@ function computedCommandReason(target, args) {
   for (const [name, entries] of askEntries) {
     const parsed = policyWords(name, args);
     const entry = entries.find(candidate => (candidate.words || candidate.options || candidate.module)
-      && matchesPolicyEntry(candidate, args, parsed));
+      && !SPELLED_ONLY_ENTRIES.has(candidate.id) && matchesPolicyEntry(candidate, args, parsed));
     if (entry) {
       const reason = policyReason(entry, name, parsed);
       return `${reason} (run through ${target}, a command name the hook cannot see)`;
@@ -10742,7 +10760,8 @@ function computedArgReason(name, args, after, dialect = 'posix', context = null)
   const askEntries = askEntriesByCommand();
   // cp $x y (argNotLast) overwrites y with whatever $x is, /dev/null or not: an unknown source adds nothing to ask
   const entries = askEntries === null ? []
-    : (askEntries.get(name) || askEntries.get(policyCommandName(name)) || []).filter(entry => entry.argRegExp && !entry.argNotLast);
+    : (askEntries.get(name) || askEntries.get(policyCommandName(name)) || [])
+      .filter(entry => entry.argRegExp && !entry.argNotLast && !SPELLED_ONLY_ENTRIES.has(entry.id));
   if (entries.length === 0) return null;
   const allArgs = GROUP_OPENERS.has(after) ? [...args, '$(...)'] : args;
   // node runs its script word: the words after it are the script's own (node x.mjs $y runs x.mjs)
@@ -10775,7 +10794,8 @@ function computedOptionReason(name, args, after, context) {
   const dialect = context.dialect;
   const askEntries = askEntriesByCommand();
   const entries = askEntries === null ? []
-    : (askEntries.get(name) || []).filter(entry => entry.options && !COMPUTED_OPTION_EXEMPT_ENTRIES.has(entry.id));
+    : (askEntries.get(name) || []).filter(entry => entry.options && !COMPUTED_OPTION_EXEMPT_ENTRIES.has(entry.id)
+      && !SPELLED_ONLY_ENTRIES.has(entry.id));
   if (entries.length === 0 || computedOptionIsHarmless(name, args)) return null;
   const parsed = policyWords(name, args);
   const valueFlags = OPTION_VALUE_FLAGS.get(name) || [];
