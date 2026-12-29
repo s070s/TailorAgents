@@ -1890,7 +1890,7 @@ test("task IDs that differ only in case are the same ID", () => {
     assert.match(duplicate.out, /duplicate id dm-009/);
     const exists = run(root, "import", "--root", root, writeRows(dir, [{ id: "dm-003", title: "A", objective: "x" }]));
     assert.equal(exists.code, 1);
-    assert.match(exists.out, /DM-003\.json exists/);
+    assert.match(exists.out, /the task is DM-003/);
     assert.match(run(root, "add", "--root", root, "dm-003", "--title", "A", "--objective", "x").out, /already exists/);
     const rows = [{ id: "dm-003-a", title: "A", objective: "x" }, { id: "DM-003-A", title: "B", objective: "x" }];
     assert.match(run(root, "split", "--root", root, "DM-003", writeRows(dir, rows)).out, /duplicate id DM-003-A/);
