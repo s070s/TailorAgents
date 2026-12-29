@@ -5039,7 +5039,7 @@
   { "tool": "PowerShell", "command": "Remove-Item -Recurse $HOME\\@@CONFIG_REL@@\\agents", "expect": 2, "reason": "takes the guard files in it away" },
   { "tool": "Bash", "command": "cp x/reviewer.md ~/@@CONFIG_REL@@/agents/", "expect": 2, "reason": "is an installed guard" },
   { "tool": "Bash", "command": "cp x/*.md ~/@@CONFIG_REL@@/agents/", "expect": 2, "reason": "is an installed guard" },
-  { "tool": "PowerShell", "command": "Copy-Item x\\reviewer.md $HOME\\@@CONFIG_REL@@\\agents", "expect": 2, "reason": "is an installed guard" },
+  { "tool": "PowerShell", "command": "Copy-Item x\\@@GUARD_FILE@@ $HOME\\@@CONFIG_REL@@", "expect": 2, "reason": "is an installed guard" },
   { "tool": "PowerShell", "command": "Move-Item $HOME\\@@CONFIG_REL@@\\agents $env:TEMP\\@@TEMP_NAME@@\\a", "expect": 2, "reason": "is an installed guard" },
   { "tool": "Bash", "command": "rsync -a --delete core/agents/ ~/@@CONFIG_REL@@/agents/", "expect": 2, "reason": "is an installed guard" },
   { "tool": "Bash", "command": "cp a.md ~/@@CONFIG_REL@@/agents/", "expect": 0 },
