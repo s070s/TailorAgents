@@ -15,6 +15,8 @@ describeEachClient(ALL_CLIENTS, target => {
   // every test runs against the full-run render; the others run only the tests of what differs between clients
   const fullTest = fullRunTest(target);
   const RUN_TIMEOUT_MS = 60000;
+  // a detached landing has no console, so Windows opens one for each of its git calls: seconds each on a loaded PC
+  const DETACHED_RUN_TIMEOUT_MS = 180000;
   // The sleeper gate must start node twice and record its grandchild's pid before this limit; the script has no ready
   // signal, so the limit fits two cold node starts on a slow, loaded PC (the test always lasts the whole limit).
   const GATE_TIMEOUT_MINUTES = '0.3'; // 18 seconds
@@ -448,7 +450,7 @@ describeEachClient(ALL_CLIENTS, target => {
   }
 
   async function waitFor(condition, what) {
-    const deadline = Date.now() + RUN_TIMEOUT_MS;
+    const deadline = Date.now() + DETACHED_RUN_TIMEOUT_MS;
     while (!condition()) {
       assert.ok(Date.now() < deadline, `waited too long for ${what()}`);
       await new Promise(resolve => setTimeout(resolve, 100));
