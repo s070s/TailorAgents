@@ -1056,6 +1056,27 @@ describeEachClient(BASH_CLIENTS, target => {
       checkResult(runHook('git add vendor/short.dat2 notes.md', { cwd: repo }), 0);
     });
 
+    test('a git add that takes a file an earlier part of the command copies into the repo is refused as the commit after it is', () => {
+      const bytes = 'firmware bytes';
+      const sha256 = crypto.createHash('sha256').update(bytes).digest('hex');
+      const targets = JSON.stringify({ targets: [{ name: 'blob', sha256, size: bytes.length, patterns: [] }] });
+      const repo = makeRepo('copied', { files: { ...SOURCES, 'assets/a.txt': 'a' }, tracked: ['src/app.ts', 'assets/a.txt'], reFolder: true, targets, ignore: 're-work/\n' });
+      const outside = makeScratchTemp('pre-bash-re-copied-from').replace(/\\/g, '/');
+      for (const [name, text] of Object.entries({ 'game.iso': 'x', 'fw.dat2': bytes, 'readme.txt': 'r' })) fs.writeFileSync(path.join(outside, name), text);
+      for (const command of [`cp ${outside}/game.iso assets/ && git add assets`, `cp ${outside}/game.iso assets && git add -A`,
+        `cp ${outside}/game.iso . && git add .`, `cp ${outside}/fw.dat2 assets/x.txt; git add assets`, `mv ${outside}/game.iso assets/ && git add 'assets/*'`,
+        `cp -t assets ${outside}/game.iso; git add assets`]) {
+        checkResult(runHook(command, { cwd: repo }), 2, REFUSAL);
+      }
+      for (const command of [`Copy-Item ${outside}/game.iso assets; git add -A`, `Copy-Item -Path ${outside}/game.iso -Destination assets/g.iso; git add assets`]) {
+        checkResult(runHook(command, { cwd: repo, tool: 'PowerShell' }), 2, REFUSAL);
+      }
+      for (const command of [`cp ${outside}/readme.txt assets/ && git add assets`, `cp ${outside}/game.iso re-work/ && git add -A`,
+        `cp ${outside}/game.iso assets/ && git add src`, `cp ${outside}/game.iso assets/ && git add -u`, `cp assets/a.txt ${outside}/ && git add assets`]) {
+        checkResult(runHook(command, { cwd: repo }), 0);
+      }
+    });
+
     test('a git-<name> program on PATH runs before an alias of that name, so no alias lookup is needed (F6-10)', () => {
       const repo = makeRepo('external', { files: SOURCES });
       assert.equal(git(repo, 'config', 'alias.zzext', 'reset --hard').status, 0);

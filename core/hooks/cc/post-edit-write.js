@@ -15,6 +15,8 @@ const MAX_REPORT_LINES = 20;
 const TOOL_TIMEOUT_MS = 50000;
 const GIT_TIMEOUT_MS = 5000;
 const PRETTIER_CONFIGS = [/^\.prettierrc/, /^prettier\.config\./];
+// what prettier says of a file of a type it does not know
+const NO_PARSER_MESSAGE = /No parser could be inferred for file/;
 const ESLINT_FLAT_CONFIG = /^eslint\.config\./;
 const ESLINT_CONFIGS = [ESLINT_FLAT_CONFIG, /^\.eslintrc/];
 const BIOME_CONFIG = /^biome\.jsonc?$/;
@@ -436,6 +438,10 @@ lib.main(HOOK, input => {
     const toolName = label || path.basename(executable);
     if (result.status !== 0 && isTimeout(result)) {
       notChecked.push(`${toolName} not checked (timeout)`);
+      continue;
+    }
+    if (result.status !== 0 && NO_PARSER_MESSAGE.test(output)) {
+      lib.log(HOOK, `${toolName} does not handle ${path.basename(filePath)}`);
       continue;
     }
     // what a lint step leaves after its fixes is a finding, like PSScriptAnalyzer's; any other failure is one of the tool

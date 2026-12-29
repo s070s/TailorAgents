@@ -276,6 +276,9 @@ describeEachClient(ALL_CLIENTS, target => {
     ['an MCP block comment that names a .env file in a folder', 'mcp__x__run', { code: '/* reads config/.env' }, 0],
     ['an MCP text that starts with one path and ends in another', 'mcp__chat__send', { text: 'C:/app/a.js no longer reads C:/app/.env' }, 0],
     ['an MCP text that starts with one Git Bash path and ends in another', 'mcp__chat__send', { text: '/src/app/server.js reads ~/app/.env' }, 0],
+    ['an MCP text that starts with a web route and names a .env file in a folder', 'mcp__chat__send', { text: '/zz-api/login reads config/.env' }, 0],
+    ['an MCP text that starts with a web route on a line of its own', 'mcp__chat__send', { text: '/zz-api/login\nreads config/.env' }, 0],
+    ['an MCP path field that starts like a web route', 'mcp__fs__read_text', { file: '/zz-api/my app/.env' }, 2],
     ['an MCP path field with a second rooted start', 'mcp__fs__read_text', { file: 'C:/app/a C:/app/.env' }, 2],
     ['an MCP Git Bash path with a space in its second folder to a .env file', 'mcp__x__open', { name: '/mnt/x y/.env' }, 2],
     ['an MCP share path with a space to a .env file', 'mcp__x__open', { name: '\\\\srv\\share\\My Dir\\.env' }, 2],
@@ -378,10 +381,16 @@ describeEachClient(ALL_CLIENTS, target => {
     { cwd: IGNORED_WEB, encoding: 'utf8', timeout: HOOK_TIMEOUT_MS }).stdout || '';
   const DOT_READS_IGNORED = listedByDot.includes('.env') ? 2 : 0;
   // [name, tool_input, cwd, expected exit code]
+  // Whether rg, run in `cwd` as a client runs it, gives a file whose name ends in `ending`.
+  const rgLists = (target, glob, cwd, ending) => spawnSync('rg', ['--files', '--hidden', '--glob', glob, '--', target], { cwd, encoding: 'utf8', timeout: HOOK_TIMEOUT_MS })
+    .stdout.split(/\r?\n/).some(line => line.endsWith(ending));
   const LISTING_CASES = [
     ['Grep of a folder whose .env no ignore file hides', { pattern: 'SECRET', path: OPEN_SECRETS }, REPO_DIR, 2],
     ['Grep without a path in that folder', { pattern: 'SECRET' }, OPEN_SECRETS, 2],
     ['Grep there with the glob *', { pattern: 'SECRET', path: OPEN_SECRETS, glob: '*' }, REPO_DIR, 2],
+    // where rg takes the working directory off the path (not on Windows) it leaves ./x, which the glob matches
+    ['Grep of a repo whose .env is ignored, its path ending in /., with the glob ./**', { pattern: 'SECRET', path: `${IGNORED_SECRETS}/.`, glob: './**' }, IGNORED_SECRETS,
+      rgLists(`${IGNORED_SECRETS}/.`, './**', IGNORED_SECRETS, '.env') ? 2 : 0],
     ['Grep there with the glob **/*', { pattern: 'SECRET', path: OPEN_SECRETS, glob: '**/*' }, REPO_DIR, 2],
     ['Grep there with the glob !*.md', { pattern: 'SECRET', path: OPEN_SECRETS, glob: '!*.md' }, REPO_DIR, 2],
     ['Grep there whose glob reaches *.key files', { pattern: 'x', glob: '*.key' }, OPEN_SECRETS, 2],

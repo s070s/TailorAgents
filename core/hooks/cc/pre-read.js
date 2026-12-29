@@ -57,6 +57,9 @@ const LEGACY_URL_DRIVE = /(file:\/*)([a-z])\|/gi;
 const ROOTED = /(?:(?:[a-z]:|~|\$\{?[\w:]+\}?|%[^%\s]+%|file:)[\\/]|[\\/]{1,2}[^\\/\s]+[\\/])/i;
 const ROOTED_START = new RegExp(`^${ROOTED.source}`, 'i');
 const SECOND_ROOTED_START = new RegExp(`\\s${ROOTED.source}`, 'i');
+const ROUTE_START = /^\/([^\\/\s]{2,})\/\S*(?:\s+\S+){2}/;
+const USUAL_ROOT_FOLDERS = new Set(['applications', 'bin', 'cygdrive', 'data', 'etc', 'home', 'library', 'media', 'mnt', 'opt', 'private', 'proc',
+  'root', 'run', 'srv', 'tmp', 'users', 'usr', 'var', 'volumes', 'workspace', 'workspaces']);
 const BARE_NAME = /^[^/\\~$%]+$/;
 const PATH_FIELD = /path|file|dir|folder|cwd|root|uri|location|source|target|dest/i;
 // An input with these text fields names a path inside a remote repository (GitHub's get_file_contents {owner, repo,
@@ -139,11 +142,18 @@ function textsOf(value, field, depth, found) {
 // name any folder (a recap of an install).
 const SHOWN_TEXT_TOOLS = new Set((lib.client.questionTools || []).map(tool => String(tool.name).toLowerCase()));
 
+// True for a text that starts with a web route and goes on for two words or more (/api/login reads config/.env): its first
+// name is no drive letter, no usual root folder and no folder that is there.
+function startsWithRoute(value) {
+  const route = ROUTE_START.exec(value);
+  return route !== null && !USUAL_ROOT_FOLDERS.has(route[1].toLowerCase()) && !fs.existsSync(`/${route[1]}`);
+}
+
 // True for an MCP text that is prose or a web address, not a path (MCP_TOOL above).
 function isProse(value, field) {
   if (URL_SCHEME.test(value) && !FILE_URL.test(value)) return true;
   if (!/\s/.test(value)) return false;
-  const isRootedPath = ROOTED_START.test(value) && !SECOND_ROOTED_START.test(value);
+  const isRootedPath = ROOTED_START.test(value) && !SECOND_ROOTED_START.test(value) && (PATH_FIELD.test(field) || !startsWithRoute(value));
   const isSpacedPath = isRootedPath || (PATH_FIELD.test(field) && /[\\/]/.test(value));
   return /[\r\n]/.test(value) || !isSpacedPath;
 }
@@ -243,6 +253,10 @@ const UNANCHORED_GLOB = /^!?(?:\*\*\/)*[^\\/]*$/;
 // and takes the working directory off an absolute one (<cwd>/../web gives ../web/x).
 const CLIMBS_BACK = /[^\\/.](?:[\\/]+\.)*[\\/]+\.\.(?:[\\/]|$)/;
 
+// A rooted path with a part that changes nothing or climbs back (C:/x/./web, C:/x/., C:/x//web, C:/x/a/../web): rg names the
+// files below it by that spelling too.
+const NEEDLESS_SEGMENT = /[^\\/][\\/]+(?:[\\/]|\.{1,2}(?:[\\/]|$))/;
+
 function isFolder(folder) {
   try {
     return fs.statSync(folder).isDirectory();
@@ -274,7 +288,7 @@ function listingRuns(folders, names, glob, cwd) {
     const target = isCwd ? null : targetFromCwd(folder, fromCwd, glob, cwd);
     if (target) runs.push({ cwd, targets: [target], globs });
     const name = names[index];
-    if (name === '' || name === target || (path.isAbsolute(name) && !CLIMBS_BACK.test(name)) || !isFolder(path.resolve(cwd, name))) continue;
+    if (name === '' || name === target || (path.isAbsolute(name) && !NEEDLESS_SEGMENT.test(name)) || !isFolder(path.resolve(cwd, name))) continue;
     // a glob that starts with a literal folder overrides the ignore files, so the runs above list what this one would
     if (fromCwd.glob === glob || CLIMBS_BACK.test(name)) runs.push({ cwd, targets: [name], globs });
   }

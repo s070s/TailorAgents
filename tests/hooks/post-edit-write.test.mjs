@@ -606,6 +606,17 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.match(failed.stderr, /prettier\S* failed on .*a\.md \(exit 1\):\nsyntax problem/);
   });
 
+  test('post-edit-write takes a file prettier has no parser for as one it does not handle, not as a failure', () => {
+    const project = projectWithFakeTools({ '.prettierrc': '{}\n', 'a.md': 'a\n' }, {});
+    const binFolder = path.join(project.repo, 'node_modules', '.bin');
+    fs.mkdirSync(binFolder, { recursive: true });
+    writeFakeTool(binFolder, 'prettier', { output: ['[error] No parser could be inferred for file "a.md".'], exitCode: 2 });
+    const unhandled = project.edit('a.md');
+    assert.deepEqual([unhandled.status, unhandled.stderr], [0, '']);
+    writeFakeTool(binFolder, 'prettier', { output: ['[error] a.md: SyntaxError: Unexpected token (1:1)'], exitCode: 2 });
+    assert.equal(project.edit('a.md').status, 2);
+  });
+
   test('post-edit-write says that a tool did not check the file when it hangs or no time is left, and does not call that a failure', () => {
     const project = projectWithFakeTools({ '.prettierrc': '{}\n', 'a.md': 'a\n' }, {});
     const binFolder = path.join(project.repo, 'node_modules', '.bin');

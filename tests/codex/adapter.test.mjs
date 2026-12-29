@@ -17,7 +17,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { REPO_DIR, renderTo } from '../../tools/render.mjs';
 import { readShellPolicy } from '../../tools/generators.mjs';
-import { fillPlaceholders, foreignRootCases, guardFileCases, loadCases, placeholderValues } from '../core/pre-bash-cases.mjs';
+import { configSecretCases, fillPlaceholders, foreignRootCases, guardFileCases, loadCases, placeholderValues } from '../core/pre-bash-cases.mjs';
 import { NOT_BARE_FORMS, STILL_BARE_FORMS } from '../support/bare-interpreter-cases.mjs';
 
 const SCRATCH_DIR = path.join(process.env.AGENTS_TEST_SCRATCH_DIR || path.join(os.tmpdir(), 'claude'),
@@ -617,6 +617,9 @@ test('bareInterpreterOf finds an interpreter started bare (only interactive flag
   // python's -I is no -i: without a script it still reads its input, whatever value -X or -W got; ruby -I takes a folder
   bare.push('python -I', 'python -I -X utf8', 'python -Xutf8', 'python -W ignore', 'py -3 -I', 'python3.12 -I', 'ruby -I lib', 'ruby -Ilib',
     'python -I -i x.py', 'bash -i', 'lua -i x.lua', 'PWSH -I', 'pwsh -NOEXIT -Command x', 'cmd /K');
+  // grouped and shortened flags, and a prompt that stays open after its command
+  bare.push('bash -li', 'bash -ei', 'sh -il', 'bash -li x.sh', 'pwsh -NoE', 'pwsh -noe -c x', 'pwsh -NoEx -File x.ps1', 'cmd /k dir', 'cmd /q /k "npm test"', 'cmd /kdir',
+    'cmd.exe /d /K ver');
   for (const command of bare) assert.ok(bareInterpreterOf(command), command);
   const chained = ['Set-Location tests; python', 'Set-Location tests\npython', 'Set-Location tests\r\npython\r\n', 'python;', 'git status && node',
     'git status || python -u', 'Set-Location tests{enter}python'.replace('{enter}', '\n'), 'echo "a;b"; ssh host'];
@@ -636,7 +639,8 @@ test('bareInterpreterOf finds an interpreter started bare (only interactive flag
     "$m = @'\nfix: don't break\nnode\n'@\ngit status",
     // -I is python's isolated mode and ruby's load path, not -i
     'python -I x.py', 'python -I -X utf8 "x.py" a', 'python -I -Xutf8 x.py', 'python -I -c "print(1)"', 'python -I -m json.tool x.json',
-    'py -3 -I x.py', 'python3 -W ignore x.py', 'ruby -I lib x.rb', 'ruby -Ilib x.rb'];
+    'py -3 -I x.py', 'python3 -W ignore x.py', 'ruby -I lib x.rb', 'ruby -Ilib x.rb',
+    'bash -ic "ls"', 'bash -lic "ls"', 'bash -eu x.sh -i', 'cmd /c "echo /k"', 'cmd /d /c dir /k', 'cmd /s /c "dir"'];
   for (const command of notBare) assert.equal(bareInterpreterOf(command), null, JSON.stringify(command));
 });
 
@@ -1331,6 +1335,13 @@ function checkPreBash(result, expect, reason) {
 for (const testCase of guardFileCases(TREE_DIR).filter(candidate => candidate.tool === 'PowerShell')) {
   test(`codex pre-bash installed guard: ${testCase.name} -> ${testCase.expect}`, () => {
     checkPreBash(runPreBash(testCase.command, { tool: testCase.tool }), testCase.expect, testCase.reason);
+  });
+}
+
+// config.toml with and without a token in it
+for (const testCase of configSecretCases(TREE_DIR, path.join(SCRATCH_DIR, 'configs')).shell.filter(candidate => candidate.tool === 'PowerShell')) {
+  test(`codex pre-bash secret store: ${testCase.name.replaceAll(SCRATCH_DIR, '<scratch>')} -> ${testCase.expect}`, () => {
+    checkPreBash(runPreBash(testCase.command, { tool: testCase.tool, env: testCase.env }), testCase.expect, testCase.reason);
   });
 }
 
