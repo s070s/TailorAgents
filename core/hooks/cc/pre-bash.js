@@ -7927,7 +7927,8 @@ const MESSAGE_COMMANDS = new Set(['throw', 'write-warning', 'write-error', 'writ
 // Commands that only show, compare, cut or measure the names they get, beside SECRET_SAFE_COMMANDS
 const NAME_SHOWERS = new Set([...MESSAGE_COMMANDS, 'split-path', 'join-path', 'resolve-path', 'rvpa', 'convert-path', 'cvpa',
   'compare-object', 'compare', 'diff', 'convertto-json', 'measure-object', 'measure', 'get-unique', 'gu', 'set-clipboard', 'scb',
-  'format-table', 'ft', 'format-list', 'fl', 'format-wide', 'fw', 'out-gridview', 'ogv', 'out-string', 'get-random']);
+  'format-table', 'ft', 'format-list', 'fl', 'format-wide', 'fw', 'out-gridview', 'ogv', 'out-string', 'get-random',
+  'out-default', 'convertto-csv']);
 // and in bash (${f:?none} after : only tests the name)
 const POSIX_NAME_SHOWERS = new Set(['case', ':', 'return']);
 // Commands that print the path they get: a reader around them or after their pipe reads that file (gc (Join-Path $PWD $_))

@@ -508,6 +508,7 @@ describeEachClient(BASH_CLIENTS, target => {
       "$f = git ls-files; [string]::Join(',', $f)",
       "$f = git ls-files; $ts = $f | ? { $_ -like '*.ts' }; $ts | % { gc $_ }", "$f = git ls-files; $f = $f | ? { $_ -like '*.ts' }; gc $f",
       "$f = git ls-files; foreach ($x in $f | ? { $_ -like '*.ts' }) { gc $x }", 'foreach ($x in (git ls-files | sort)) { "- $x" }',
+      '$f = git ls-files; Out-Default -InputObject $f', '$f = git ls-files; ConvertTo-Csv $f',
       '$f = git ls-files; gh pr create --title t --body "Files: $f"', '$b = git ls-files | Out-String; gh pr create --title t --body $b',
       '$b = (git ls-files) -join "`n"; gh pr create --title t --body $b', 'gh pr create --title t --body ((git ls-files) -join "`n")']) {
       checkResult(runHook(command, { ...options, tool: 'PowerShell' }), 0);
