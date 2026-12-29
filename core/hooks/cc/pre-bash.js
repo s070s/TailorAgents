@@ -8420,7 +8420,7 @@ function lineFilter(line, at, name, args, context) {
   if (name === 'cut') return args.some(arg => /^-d.?\/|^\/$/.test(arg)) ? null : lines => lines;
   if (!SEARCH_COMMANDS.has(name)) return lines => lines;
   if (shortGroupHas(args, 'c', SEARCH_VALUE_LETTERS.grep) || args.includes('--count')) return null;
-  return secretReadCandidates(name, args).some(arg => !arg.startsWith('-')) ? null : searchFilter(name, args);
+  return searchedFiles(name, args).some(arg => arg !== '-') ? null : searchFilter(name, args);
 }
 
 // True when all a script block does is to print the path of its item: { $_ }, { "$PWD/$_" }, { $_.FullName },
@@ -8436,6 +8436,15 @@ function printsItemPath(commands) {
 function viaXargs(command, dialect) {
   const words = command.words.map(token => token.value);
   return words.slice(0, commandStart(words, null, dialect)).some(word => commandName(word) === 'xargs');
+}
+
+// The files grep or rg searches: its words after the pattern, without the values of its flags (rg -m 1 x).
+function searchedFiles(name, args) {
+  const { valueFlags, patternFlags, fileFlags } = PATTERN_FIRST_COMMANDS.get(name);
+  const words = positionals(args, new Set([...valueFlags, ...patternFlags]), new Set(), true);
+  const givesPattern = args.some(arg => patternFlags.has(arg) || fileFlags.has(arg) || /^--(?:regexp|file)=/.test(arg)
+    || ['e', 'f'].includes(firstValueLetter(arg, valueFlags)));
+  return givesPattern ? words : words.slice(1);
 }
 
 // The lines grep or rg prints: those that match its pattern; every line when the hook cannot read the pattern.
