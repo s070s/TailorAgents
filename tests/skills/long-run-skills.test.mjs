@@ -642,7 +642,8 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.doesNotMatch(pacing, /--ci 48m/);
     assert.match(pacing, /--ci <measured>/);
     assert.equal(/list_sessions/.test(pacing), isClaude);
-    if (usesPowerShell) assert.match(pacing, /ask them to paste/);
+    // Codex users paste their status lines; Copilot shows a footer item, which they read out
+    if (usesPowerShell) assert.match(pacing, /ask (them to paste|the user to read it)/);
   });
 
   test('the finish, upgrade and clean-up skills agree with the rules they rest on', () => {
