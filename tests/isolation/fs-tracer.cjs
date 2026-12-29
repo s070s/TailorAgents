@@ -5,8 +5,8 @@
 //                                  or probe (stat, exists, access, realpath); an open reads or writes by its flags;
 //                                  caller is the first file on the stack outside this one
 //   { pid, op: 'load', kind, path } a module file require() or import loads
-//   { pid, op, kind: 'spawn', cwd, paths, command, node, traced, child } a child process: its working folder, its
-//                                  absolute-path arguments, its whole command text (exec forms included), whether it
+//   { pid, op, kind: 'spawn', cwd, paths, command, node, traced, caller, child } a child process: its working folder,
+//                                  its absolute-path arguments, its whole command text (exec forms included), whether it
 //                                  is Node and whether its environment still loads this tracer, and (for one that
 //                                  runs on) its PID, so the test can wait for it
 //   { pid, op: 'exit', kind: 'exit' } the process ends
@@ -205,7 +205,7 @@ function wrapChildProcess() {
     const original = childProcess[name];
     if (typeof original !== 'function') continue;
     const wrapper = function tracedSpawn(...args) {
-      const details = spawnDetails(name, args);
+      const details = { ...spawnDetails(name, args), caller: callerFile() };
       let result;
       try {
         result = original.apply(this, args);

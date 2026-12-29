@@ -579,14 +579,16 @@ const TEMP_ROOT_PROFILE = 'playwright_chromiumdev_profile-iso';
 const STALE_PROFILE_AGE_MS = 2 * 60 * 60 * 1000;
 const sweptClients = new Set();
 
-const ownProfile = client => path.join(baseEnv.TEMP, installed.get(client).data.tempName, 'browser-profiles', 'x');
+const ownProfile = client => path.join(baseEnv.TEMP, installed.get(client).data.tempName, 'browser-profiles', 'playwright_chromiumdev_profile-own');
 const tempRootProfile = () => path.join(baseEnv.TEMP, TEMP_ROOT_PROFILE);
 
 function seedStaleProfile(folder) {
   fs.mkdirSync(folder, { recursive: true });
-  fs.writeFileSync(path.join(folder, 'Local State'), '{}');
+  const stateFile = path.join(folder, 'Local State');
+  fs.writeFileSync(stateFile, '{}');
   const staleTime = new Date(Date.now() - STALE_PROFILE_AGE_MS);
-  fs.utimesSync(folder, staleTime, staleTime);
+  // the newest change of the folder and of what is in it counts
+  for (const target of [stateFile, folder]) fs.utimesSync(target, staleTime, staleTime);
 }
 
 function seedProfiles() {

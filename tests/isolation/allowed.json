@@ -32,8 +32,64 @@
     "path": "hooks/cc/sweep.js",
     "dynamicPath": "<temp>/playwright_chromiumdev_profile-*",
     "exact": true,
+    "kinds": ["read", "probe"],
+    "reason": "the sweep reads the age of each Playwright profile folder in the %TEMP% root (the newest change of the folder and of the names in it) to count the stale ones; it never opens a file in them or deletes them, since no client owns them"
+  },
+  {
+    "client": "*",
+    "path": "hooks/cc/sweep.js",
+    "dynamicPath": "<temp>/playwright_chromiumdev_profile-iso/*",
+    "exact": true,
     "kinds": ["probe"],
-    "reason": "the sweep reads the age (stat) of each Playwright profile folder in the %TEMP% root to count the stale ones; it never reads, enters or deletes them, since no client owns them"
+    "reason": "the age (lstat) of the names in such a profile folder, here the one this test makes; the files are never opened"
+  },
+  {
+    "client": "claude",
+    "path": "hooks/cc/quick-sweep.js",
+    "dynamicPath": "~",
+    "exact": true,
+    "kinds": ["spawn"],
+    "reason": "the detached sweep starts in the home folder, so it does not hold the project folder, which could then not be moved or deleted"
+  },
+  {
+    "client": "codex",
+    "path": "hooks/codex-adapter.mjs",
+    "dynamicPath": "~",
+    "exact": true,
+    "kinds": ["spawn"],
+    "reason": "the detached sweep starts in the home folder, so it does not hold the project folder, which could then not be moved or deleted"
+  },
+  {
+    "client": "copilot",
+    "path": "hooks/copilot-adapter.mjs",
+    "dynamicPath": "~",
+    "exact": true,
+    "kinds": ["spawn"],
+    "reason": "the detached sweep starts in the home folder, so it does not hold the project folder, which could then not be moved or deleted"
+  },
+  {
+    "client": "opencode",
+    "path": "hooks/guard-core.mjs",
+    "dynamicPath": "~",
+    "exact": true,
+    "kinds": ["spawn"],
+    "reason": "the detached sweep starts in the home folder, so it does not hold the project folder, which could then not be moved or deleted"
+  },
+  {
+    "client": "*",
+    "path": "hooks/cc/foreign.js",
+    "dynamicPath": "~/TailorAgents-backup",
+    "exact": true,
+    "kinds": ["read"],
+    "reason": "uninstall.ps1 keeps copies of the other clients' files there; the guards list the folder names (never a file in them), so a command that reads such a copy is refused too"
+  },
+  {
+    "client": "*",
+    "path": "hooks/cc/foreign.js",
+    "dynamicPath": "~/OptimizeAgentsForPc-backup",
+    "exact": true,
+    "kinds": ["read"],
+    "reason": "the same folder under the installer's name before the rename (2026-12-20)"
   },
   {
     "client": "*",
