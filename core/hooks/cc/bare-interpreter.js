@@ -22,11 +22,17 @@ const KEEP_OPEN_FLAGS = new Set(['-i', '-noexit', '-interactive', '--interactive
 // programs with keep-open flags of their own
 const OWN_KEEP_OPEN_FLAGS = { sqlite3: new Set(['-interactive', '--interactive']) };
 const POWERSHELL_PROGRAMS = new Set(['pwsh', 'powershell']);
+// the flags above in PowerShell's short forms: [flag, its shortest form]
+const POWERSHELL_SHORT_FORMS = [['-noexit', '-noe'], ['-interactive', '-i']];
 // ruby -i edits its files in place
 const NO_KEEP_OPEN_PROGRAMS = new Set(['ruby']);
 // bash -i -c "ls" ends after the command
 const POSIX_SHELLS = new Set(['bash', 'sh']);
 const POSIX_CODE_FLAG = /^-[a-zA-Z]*c$/;
+// -i in a group of letters with no c: bash -li, bash -ei
+const POSIX_INTERACTIVE_GROUP = /^-(?!.*c)[a-zA-Z]*i[a-zA-Z]*$/;
+// the cmd switch that starts its command: /c and /r end after it, /k keeps the prompt open; others may stand before it (/q/k)
+const CMD_COMMAND_SWITCH = /^(?:\/[a-z](?::[a-z]+)?)*?\/([ckr])/i;
 // what follows -File or -Command goes to the script; every PowerShell flag but these switches takes a value
 const POWERSHELL_SCRIPT_FLAG = /^-(?:f|file|c|command|cwa|commandwithargs)$/i;
 const POWERSHELL_SWITCHES = new Set(['-noexit', '-interactive', '-i', '-noninteractive', '-noni', '-noprofile', '-nop', '-nologo', '-nol',
@@ -166,7 +172,28 @@ function bareStartOf(commandWords) {
   if (ALWAYS_INTERACTIVE.has(program)) return programWord;
   if (REMOTE_VALUE_FLAGS[program]) return hasNoRemoteCommand(program, words) ? programWord : null;
   const family = program === 'py' || PYTHON_VERSIONED.test(program) ? 'python' : program;
-  if (staysOpen(family, words)) return programWord;
+  if (family === 'cmd' && keepsCmdOpen(words)) return programWord;
+  return isStartedBare(family, words.map(word => fullFlag(family, word))) ? programWord : null;
+}
+
+// Whether a cmd with these words shows its prompt after its command (cmd /k dir).
+function keepsCmdOpen(words) {
+  const firstCommandWord = words.findIndex(word => !word.startsWith('/') || CMD_COMMAND_SWITCH.test(word));
+  const match = CMD_COMMAND_SWITCH.exec(words[firstCommandWord] || '');
+  return match !== null && match[1].toLowerCase() === 'k';
+}
+
+// A flag that keeps the interpreter open, written in full: -noe is PowerShell's -noexit, bash -li holds -i.
+function fullFlag(family, word) {
+  if (POSIX_SHELLS.has(family)) return POSIX_INTERACTIVE_GROUP.test(word) ? '-i' : word;
+  if (!POWERSHELL_PROGRAMS.has(family)) return word;
+  const flag = word.toLowerCase();
+  const form = POWERSHELL_SHORT_FORMS.find(([full, shortest]) => flag.startsWith(shortest) && full.startsWith(flag));
+  return form ? form[0] : word;
+}
+
+function isStartedBare(family, words) {
+  if (staysOpen(family, words)) return true;
   const flags = [];
   const valueFlags = VALUE_FLAGS[family];
   for (let index = 0; index < words.length; index += 1) {
@@ -175,7 +202,7 @@ function bareStartOf(commandWords) {
     else if (valueFlags && valueFlags.test(words[index])) index += words[index].length === 2 ? 1 : 0;
     else flags.push(words[index]);
   }
-  return flags.every(flag => isInteractiveFlag(flag) && !PRINT_AND_EXIT_FLAGS[family]?.has(flag)) ? programWord : null;
+  return flags.every(flag => isInteractiveFlag(flag) && !PRINT_AND_EXIT_FLAGS[family]?.has(flag));
 }
 
 // Whether a flag of the interpreter itself keeps it reading input after its script or code (python -i x.py).
