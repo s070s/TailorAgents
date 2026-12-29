@@ -478,6 +478,11 @@ describeEachClient(BASH_CLIENTS, target => {
       'git ls-files | % { if (-not [IO.File]::ReadAllText($_)) { $_ } }', 'git ls-files | % { if (-not (gc $_)) { $_ } }',
       "$f = git ls-files; $k = $f | ? { $_ -like '*.key' }; gc $k", '$f = git ls-files; foreach ($x in $f | sort) { gc $x }',
       'git ls-files | % { $p = Resolve-Path $_ | select -Exp Path; gc $p }', '$f = git ls-files | select -First 1; gc "$f"',
+      '$f = (git ls-files keys)[1]; gc "$f"', '$f = (git ls-files keys)[1]; gc "$PWD/$f"',
+      '$f = (gci keys\\* -File | sort LastWriteTime -Descending)[0].FullName; gc "$f" -Tail 50', '$p = Join-Path $PWD (git ls-files keys)[1]; gc $p',
+      "$f = (git ls-files) -match 'key'; $f | % { gc $_ }", "$f = (git ls-files) -like '*.key'; gc $f", '$f = (git ls-files) -match $pattern; gc $f',
+      "$f = (git ls-files) | ? { $_ -match 'key' }; gc $f", '$f = [string[]](git ls-files); gc $f', 'gc ([string[]](git ls-files))',
+      '$t = (gc (git ls-files)) -join "`n"', "(gc (git ls-files)) -like '*.ts'", "(git ls-files) -match 'key' | gc",
       '$f = git ls-files; foreach ($x in $f) { gc "$x" }']) {
       checkResult(runHook(command, { ...options, tool: 'PowerShell' }), 2, REFUSAL);
     }
@@ -509,6 +514,12 @@ describeEachClient(BASH_CLIENTS, target => {
       "$f = git ls-files; $ts = $f | ? { $_ -like '*.ts' }; $ts | % { gc $_ }", "$f = git ls-files; $f = $f | ? { $_ -like '*.ts' }; gc $f",
       "$f = git ls-files; foreach ($x in $f | ? { $_ -like '*.ts' }) { gc $x }", 'foreach ($x in (git ls-files | sort)) { "- $x" }',
       '$f = git ls-files; Out-Default -InputObject $f', '$f = git ls-files; ConvertTo-Csv $f',
+      '$f = (git ls-files)[0..2] -join \', \'; gh pr create --title t --body "$f"', '$n = (gci keys\\*)[0].Length; node x.js "$n"',
+      "$f = (git ls-files) -match '\\.ts$'; npx eslint $f", "$f = (git ls-files) -like '*.ts'; npx eslint $f", "gc ((git ls-files) -like '*.ts')",
+      "foreach ($x in (git ls-files) -like '*.ts') { gc $x }", "$f = (git ls-files).Where({ $_ -like '*.ts' }); npx eslint $f",
+      "$f = (git ls-files) | ? { $_ -like '*.ts' }; npx eslint $f", '$dirty = [bool](git status --porcelain)',
+      'if ([bool](git status --porcelain)) { 1 }', '[void](git ls-files)', '$f = [string[]](git ls-files); $f.Count',
+      'gh pr create --title t --body ([string](git ls-files))', '$f = git ls-files; $t = [string]::Join("`n", $f); gh pr create --title t --body $t',
       '$f = git ls-files; gh pr create --title t --body "Files: $f"', '$b = git ls-files | Out-String; gh pr create --title t --body $b',
       '$b = (git ls-files) -join "`n"; gh pr create --title t --body $b', 'gh pr create --title t --body ((git ls-files) -join "`n")']) {
       checkResult(runHook(command, { ...options, tool: 'PowerShell' }), 0);

@@ -3226,5 +3226,7 @@
   { "tool": "PowerShell", "command": "$p = \"$root\\.env\"; Write-Warning (Get-Content $p)", "expect": 2, "reason": "never read secrets from the shell" },
   { "tool": "PowerShell", "command": "$p = \"$root\\.env\"; Write-Warning ((\"\" + $p) | gc)", "expect": 2, "reason": "never read secrets from the shell" },
   { "tool": "PowerShell", "command": "$p = \"$root\\.env\"; gc (\"\" + $p)", "expect": 2, "reason": "never read secrets from the shell" },
-  { "tool": "PowerShell", "command": "throw \"no $root\\.env\"", "expect": 2, "reason": "never read secrets from the shell" }
+  { "tool": "PowerShell", "command": "throw \"no $root\\.env\"", "expect": 2, "reason": "never read secrets from the shell" },
+  { "tool": "PowerShell", "command": "'a','.env' | % { [xml](gc $_) }", "expect": 2, "reason": "never read secrets from the shell" },
+  { "tool": "PowerShell", "command": "$x = @('a','.env')[1]; gc $x", "expect": 2, "reason": "never read secrets from the shell" }
 ]
