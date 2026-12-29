@@ -560,7 +560,7 @@ test('uninstall with the toolkit part leaves of settings.json only the PC\'s own
   // the plugins are gone, as claude plugin uninstall leaves it
   const { enabledPlugins, ...withoutPlugins } = readJson(settingsPath);
   writeJson(settingsPath, withoutPlugins);
-  const result = runPwsh(['-File', path.join(REPO_DIR, 'uninstall.ps1'), '-Clients', 'claude', '-Parts', 'setup,toolkit'],
+  const result = runPwsh(['-File', path.join(REPO_DIR, 'uninstall.ps1'), '-Clients', 'claude', '-Parts', 'setup,toolkit', '-Tools', 'all'],
     scratchEnv(layout, { AGENTS_UNINSTALL_TRASH_DIR: path.join(scratchRoot, 'marketplaces-trash'), AGENTS_TEST_INSTALLED_PACKAGES: 'None.Such' }));
   assert.equal(result.status, 0, result.output);
   assert.deepEqual(readJson(settingsPath), { theme: 'dark' });
