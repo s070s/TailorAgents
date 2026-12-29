@@ -1885,7 +1885,7 @@ test('the workflow skill names the setting count, every key with its levels, and
     assert.deepEqual(levelsByKey[key], allowed[key], `the skill lists ${key} in the order values gives`);
   }
   assert.match(readChangeSettings(), /most detailed, safest and most time-consuming first/, 'the skill states the ordering rule');
-  // The area table: "| area | keys | effective | balanced | efficient | prototype |", values in the order of the keys.
+  // The area table: "| area | keys | strict | effective | balanced | efficient | prototype |", values in the order of the keys.
   const areaRows = skillSection(skill, 'Strategies and areas').split('\n').filter((line) => line.startsWith('| '))
     .map((row) => row.split('|').slice(1, -1).map((cell) => cell.trim()));
   assert.deepEqual(areaRows[0], ['Area', 'Keys', ...LEVEL_NAMES]);
