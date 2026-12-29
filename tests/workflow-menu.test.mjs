@@ -18,14 +18,14 @@ for (const client of ALL_CLIENTS) {
   test(`${client}: the workflow menu names the client's question tool`, () => {
     const clientJsonPath = path.join(REPO_DIR, 'clients', client, 'files', 'hooks', 'cc', 'client.json');
     const toolName = JSON.parse(fs.readFileSync(clientJsonPath, 'utf8')).questionTools[0].name;
-    const skillText = renderClient(client).get('skills/workflow/SKILL.md').toString('utf8');
+    const skillText = renderClient(client).get('skills/workflow/references/change-settings.md').toString('utf8');
     assert.ok(menuParagraph(skillText).includes(`\`${toolName}\``), `menu names \`${toolName}\``);
   });
 }
 
 for (const client of ALL_CLIENTS) {
   test(`${client}: the workflow menu asks "change values or reset to defaults" before the scope, and reset runs after a yes`, () => {
-    const menu = menuParagraph(renderClient(client).get('skills/workflow/SKILL.md').toString('utf8'));
+    const menu = menuParagraph(renderClient(client).get('skills/workflow/references/change-settings.md').toString('utf8'));
     const choiceAt = menu.indexOf('1. Action: "change values" or "reset to defaults"');
     const scopeAt = menu.indexOf('2. Scope: "this project only"');
     assert.ok(choiceAt >= 0, 'the first question is change values or reset to defaults');

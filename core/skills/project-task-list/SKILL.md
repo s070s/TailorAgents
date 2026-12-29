@@ -14,10 +14,10 @@ Turns `SPEC.md` and `REQUIREMENTS.md` into the full set of task files in `.agent
 
 ## Build the list
 1. **Inventory** - list every requirement ID (FR, NFR, BR, EC) and every spec item that needs work: each flow, entity, interface, error path, migration.
-2. **Groups, in this order** - foundation (project set-up, tooling, test set-up, CI only with `ci=github-actions` in the workflow line), data and migrations, core logic per flow, interfaces per surface, error handling, non-functional work (performance, security, accessibility, observability), docs, release and owner checks.
+2. **Groups, in this order** - foundation (project set-up, tooling, test set-up, CI only with `ci=github-actions`, from the `workflow:` line or the project's `Settings:` line), data and migrations, core logic per flow, interfaces per surface, error handling, non-functional work (performance, security, accessibility, observability), docs, release and owner checks.
 3. **Cut** - by the task rules below; too big for them → skill task-decompose. A gap or ambiguity in the spec or requirements is asked of the owner (as the workflow `clarify` level allows), never filled by a guess.
 4. **Order** - `depends_on` from real dependencies only; foundation first (`T check` reports a later-ordered dependency and cycles).
-5. **Fill every row** as skill project-tasks step 3 describes; the row fields are in skill project-tasks (Row fields). Requirement IDs go in `fr`, `br`, `nfr` as `{id, description}` (plain texts get task-local IDs that cover nothing); `commands` must exist in the repo.
+5. **Fill every row** as skill project-tasks step 3 describes; the row fields are in skill project-tasks (Row fields). Requirement IDs go in `fr` and `br` as `{id, description}`, in `nfr` as `{id, category, description, target, verification_method}` (plain `fr`/`br` texts get task-local IDs that cover nothing); `commands` must exist in the repo.
 6. **Owner steps** - each owner-only step (sign-in, device test, approval, purchase) is its own `blocked_owner` task with `human` filled in.
 7. `T requirements`, `T import <rows.json>`, then `T check`. A gap found later: `T add` one task or `T edit` a row.
 

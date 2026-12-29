@@ -56,7 +56,7 @@ replace the first line with each changed page and its before/after shots. A go a
 failed or changed run voids it (SKILL.md step 6).
 
 ## After a deploy (always, in this order)
-1. `wait-live.mjs` for the pushed SHA (cache-busting). Timeout → tell the Owner; do not push again.
+1. `wait-live.mjs` for the pushed SHA (cache-busting; no version file: SKILL.md step 8). Timeout → tell the Owner; do not push again.
 2. Re-compare live with `--refresh-live` against the tested build, every mode compared before; look at fresh shots of the
    changed pages (`--shots` with a new folder and `--shot-paths`, SKILL.md step 9).
 3. Different or broken → recommend `git revert -m 1 <merge sha>` (or the profile's rollback), push it only with the

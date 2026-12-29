@@ -13,11 +13,12 @@
 # over at once when that pid is gone; a waiting run says who holds it every 30 s.
 # Output: one line per key "<key> rc=<exit> err=<error-marker lines> t=<s>" and a final "DONE <green>/<keys> green", which is
 # printed too. rc=missing = no result: the run of that key was killed, or never started because another one was.
-# Exit: 0 every key green | 1 a key is red or has no result | 2 nothing ran: main checkout refused, VERDICT_ERROR_RE
+# Exit: 0 every key green | 1 a key is red or has no result | 2 nothing ran: no keys, main checkout refused, VERDICT_ERROR_RE
 # is no valid pattern, or <outfile> is no regular file that can be written (it is read back for the count).
 # Green = rc=0 and err=0. Error markers: VERDICT_ERROR_RE (empty = none). Timeout per run: RUN_TIMEOUT (300).
 set -uo pipefail
 wt=${1:?worktree}; P=${2:?parallel}; out=${3:?outfile}; tmpl=${4:?command template}; shift 4
+[ "$#" -gt 0 ] || { echo "par_run: no keys given" >&2; exit 2; }
 is_main_checkout() {
   local dirs
   # The git dir of a main checkout is the common one; a linked worktree has its own below it. Outside git: no answer.

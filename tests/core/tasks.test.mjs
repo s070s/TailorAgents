@@ -2217,26 +2217,120 @@ test("build rewrites a 2.2 task file as 2.3 and check passes; show --full prints
   });
 });
 
-test("check still catches a broken field, a stray fixed-text block and a wrong schema_version", () => {
+// One row per rule of `check`: one field of a valid project is changed, check exits 1 and names the rule.
+const doneWith = (change) => (task) => { task.tracking.status = "done"; change(task); };
+const TASK_RULES = [
+  ["an array field", (task) => { task.acceptance_criteria = {}; }, /acceptance_criteria: expected an array/],
+  ["an object field", (task) => { task.validation = "none"; }, /validation: expected an object/],
+  ["a missing key", (task) => { delete task.validation.commands; }, /keys differ from the template \(missing: commands\)/],
+  ["the file name", (task) => { task.task_id = "R-9"; }, /file name must be <task_id>\.json/],
+  ["an unsafe id", (task) => { task.task_id = "a b"; }, /task_id is not a safe file name/],
+  ["the source type", (task) => { task.task.source.type = "rumour"; }, /bad source type rumour/],
+  ["the schema version", (task) => { task.schema_version = "2.4"; }, /schema_version must be 2\.3/],
+  ["the project id", (task) => { task.tracking.project_id = "Other"; }, /tracking\.project_id must be Demo/],
+  ["a placeholder", (task, placeholder) => { task.task.title = placeholder; }, /task\.title: unfilled \{\{placeholder\}\}/],
+  ["the status", (task) => { task.tracking.status = "finished"; }, /bad status finished/],
+  ["the order", (task) => { task.tracking.execution_order = "1"; }, /execution_order must be a number/],
+  ["blocked_owner", (task) => { task.tracking.status = "blocked_owner"; task.tracking.owner_required = false; }, /blocked_owner needs owner_required true/],
+  ["an owner task", (task) => { task.tracking.owner_required = true; }, /owner task needs human_intervention/],
+  ["the done date", doneWith((task) => { task.tracking.done_date = "2020-01-01"; }), /done_date must match timestamps\.completed_at/],
+  ["the done commit", doneWith((task) => { task.tracking.done_commit = "abc1234"; }), /done_commit must equal git\.completion_commit/],
+  ["completion data of an open task", (task) => { task.tracking.done_date = "2020-01-01"; }, /only done tasks may have completion data/],
+  ["a stack item", (task) => { task.context.stack = [{ name: 5, version: null }]; }, /context\.stack items need a name/],
+  ["a runtime version", (task) => { task.context.runtime_versions = { node: 24 }; }, /context\.runtime_versions values must be strings/],
+  ["a requirement id twice", (task) => { task.requirements.functional.push(structuredClone(task.requirements.functional[0])); }, /requirement ids must be unique/],
+  ["a criterion without a requirement", (task) => { task.acceptance_criteria[0].requirement_ids = []; }, /covers no requirement/],
+  ["a criterion with an unknown requirement", (task) => { task.acceptance_criteria[0].requirement_ids = ["ZZ-1"]; }, /names unknown requirement ZZ-1/],
+  ["a done task without a result", doneWith(() => {}), /has no result, but the task is done/],
+  ["a result status", (task) => { task.acceptance_criteria[0].result = { status: "maybe" }; }, /result status must be one of/],
+  ["a failed result of a done task", doneWith((task) => { task.acceptance_criteria[0].result = { status: "fail" }; }), /failed, but the task is done/],
+  ["a fixed value", (task) => { task.validation.expected_result = "x"; }, /validation\.expected_result must stay/],
+  ["a dependency on itself", (task) => { task.tracking.depends_on = ["R-1"]; }, /depends_on itself/],
+  ["an unknown dependency", (task) => { task.tracking.depends_on = ["NOPE"]; }, /depends_on unknown task NOPE/],
+  ["a later dependency and a cycle", (task) => { task.tracking.depends_on = ["R-2"]; }, /depends_on R-2, which is ordered later[\s\S]*dependency cycle: /],
+  ["an unknown parent", (task) => { task.tracking.parent_id = "NOPE"; }, /parent_id unknown task NOPE/],
+];
+const CONFIG_RULES = [
+  ["a missing key", (config) => { delete config.validation_commands; }, /config\.json: missing key validation_commands/],
+  ["the schema", (config) => { config.schema = "x"; }, /config\.json: schema must be/],
+  ["the project id", (config) => { config.project_id = ""; }, /project_id must be a non-empty string/],
+  ["a stack item", (config) => { config.stack = [{ name: 5 }]; }, /config\.json: stack\[0\] needs a name/],
+  ["the runtime versions", (config) => { config.runtime_versions = []; }, /runtime_versions must be an object of version texts/],
+  ["a validation command", (config) => { config.validation_commands = [{ command: "" }]; }, /validation_commands\[0\] must be/],
+  ["the git mode", (config) => { config.git = "sometimes"; }, /git must be one of/],
+];
+
+test("check names every rule that one changed field breaks", () => {
+  withTempDir((dir) => {
+    const root = makeProject(path.join(dir, "repo"));
+    importSample(dir, root, [{ id: "R-1", title: "One", objective: "One." }, { id: "R-2", title: "Two", objective: "Two.", depends_on: ["R-1"] }]);
+    const placeholder = JSON.stringify(readTemplate()).match(/"(\{\{[^{}"]+\}\})"/)[1];
+    const expectProblem = (filePath, name, change, pattern) => {
+      const original = fs.readFileSync(filePath, "utf8");
+      const value = JSON.parse(original);
+      change(value, placeholder);
+      writeJsonFile(filePath, value);
+      const checked = run(root, "check", "--root", root);
+      assert.equal(checked.code, 1, `${name}: ${checked.out}`);
+      assert.match(checked.out, pattern, name);
+      fs.writeFileSync(filePath, original);
+    };
+    for (const row of TASK_RULES) expectProblem(projectFile(root, "tasks", "R-1.json"), ...row);
+    for (const row of CONFIG_RULES) expectProblem(projectFile(root, "config.json"), ...row);
+    const healthy = run(root, "check", "--root", root);
+    assert.equal(healthy.code, 0, healthy.out);
+  });
+});
+
+test("check names broken and doubled task files and stale or doubled resume texts", () => {
   withTempDir((dir) => {
     const root = makeProject(path.join(dir, "repo"));
     importSample(dir, root, [{ id: "R-1", title: "One", objective: "One." }]);
-    const taskPath = projectFile(root, "tasks", "R-1.json");
-    const original = readJsonFile(taskPath);
-    const cases = [
-      [(task) => { task.tracking.status = "finished"; }, /bad status finished/],
-      [(task) => { delete task.validation.commands; }, /keys differ from the template/],
-      [(task) => { task.output = { format: "json" }; }, /keys differ from the template/],
-      [(task) => { task.schema_version = "2.4"; }, /schema_version must be 2\.3/],
-    ];
-    for (const [mutate, pattern] of cases) {
-      const task = structuredClone(original);
-      mutate(task);
-      writeJsonFile(taskPath, task);
+    const checkFails = (pattern) => {
       const checked = run(root, "check", "--root", root);
       assert.equal(checked.code, 1, checked.out);
       assert.match(checked.out, pattern);
-    }
+    };
+    const broken = projectFile(root, "tasks", "BAD.json");
+    fs.writeFileSync(broken, "{");
+    checkFails(/tasks\/BAD\.json: /);
+    fs.writeFileSync(broken, "[]");
+    checkFails(/tasks\/BAD\.json: not a JSON object/);
+    fs.copyFileSync(projectFile(root, "tasks", "R-1.json"), broken);
+    checkFails(/duplicate task_id R-1/);
+    fs.rmSync(broken);
+    fs.appendFileSync(projectFile(root, "TASKS.md"), "edited by hand\n");
+    checkFails(/out of date \(run build\)/);
+    const task = readTask(root, "R-1");
+    task.task.title = "▶ RESUME HERE";
+    writeJsonFile(projectFile(root, "tasks", "R-1.json"), task);
+    checkFails(/needs exactly one resume marker/);
+  });
+});
+
+test("check names every git mode that does not match the ignore rules", () => {
+  withTempDir((dir) => {
+    const root = makeProject(makeGitRepo(path.join(dir, "repo")));
+    const setMode = (mode) => writeJsonFile(projectFile(root, "config.json"), { ...readJsonFile(projectFile(root, "config.json")), git: mode });
+    const checkFails = (mode, pattern, at = root) => {
+      setMode(mode);
+      const checked = run(at, "check", "--root", at);
+      assert.equal(checked.code, 1, checked.out);
+      assert.match(checked.out, pattern);
+    };
+    checkFails("ignored", /git mode ignored, but \.gitignore does not hold/);
+    checkFails("local", /git mode local, but \.git\/info\/exclude does not hold/);
+    assert.equal(run(root, "git-mode", "--root", root, "ignored").code, 0);
+    checkFails("tracked", /git mode tracked, but a tasks\.mjs ignore line is present/);
+    assert.equal(run(root, "git-mode", "--root", root, "tracked").code, 0);
+    fs.writeFileSync(path.join(root, ".gitignore"), ".agents/\n");
+    checkFails("tracked", /git mode tracked, but git ignores .* by the rule/);
+    const below = makeProject(path.join(root, "below"));
+    writeJsonFile(projectFile(below, "config.json"), { ...readJsonFile(projectFile(below, "config.json")), git: "local" });
+    assert.match(run(below, "check", "--root", below).out, /not the git top-level folder/);
+    const outside = makeProject(path.join(dir, "outside"));
+    writeJsonFile(projectFile(outside, "config.json"), { ...readJsonFile(projectFile(outside, "config.json")), git: "local" });
+    assert.match(run(outside, "check", "--root", outside).out, /git gave no answer for the project root/);
   });
 });
 
@@ -3186,5 +3280,190 @@ test("check reports a changed allow_creation, allow_modification or expected_res
       assert.match(checked.out, new RegExp(`tasks/DM-1.json: ${field.replaceAll(".", "\\.")} must stay`));
     }
     assert.match(checked.out, /3 problem\(s\)/);
+  });
+});
+
+// ---------- audit 4: locks, adopt, ids, ignore files, a refused repository ----------
+
+// A preload that hands the lock to another run at the first fs.<method> on a matching path, then goes on.
+function runWithTakeover(dir, root, method, pathPattern, ...args) {
+  const preload = path.join(dir, `takeover-${method}.cjs`);
+  const ownerFile = path.join(projectLockDir(root), "owner.json");
+  fs.writeFileSync(preload, `
+    const fs = require("node:fs");
+    const original = fs.${method};
+    const write = fs.writeFileSync;
+    let isTaken = false;
+    fs.${method} = (target, ...rest) => {
+      if (!isTaken && ${pathPattern}.test(String(target))) {
+        isTaken = true;
+        write(${JSON.stringify(ownerFile)}, JSON.stringify({ pid: ${process.pid}, startedAt: new Date().toISOString() }));
+      }
+      return original(target, ...rest);
+    };
+  `);
+  return runWithEnv(root, { NODE_OPTIONS: `--require "${preload.replaceAll("\\", "/")}"` }, ...args, "--root", root);
+}
+
+test("a run whose lock was taken over writes nothing and leaves the other run's lock", () => {
+  withTempDir((dir) => {
+    const root = makeProject(path.join(dir, "repo"));
+    importSample(dir, root, [{ id: "L-1", title: "Lock", objective: "x" }]);
+    const lockDir = projectLockDir(root);
+    try {
+      const before = snapshot(root);
+      const late = runWithTakeover(dir, root, "readFileSync", "/L-1\\.json$/", "set", "L-1", "doing");
+      assert.equal(late.code, 1, late.out);
+      assert.match(late.out, /the lock was taken over, nothing written; run again/);
+      assert.deepEqual(snapshot(root), before);
+      assert.ok(fs.existsSync(lockDir), "the other run's lock is still there");
+      fs.rmSync(lockDir, { recursive: true, force: true });
+
+      // Taken over after the last write: the release still leaves the other run's lock.
+      const released = runWithTakeover(dir, root, "renameSync", "/TASKS\\.md\\.\\d+\\.tmp$/", "build");
+      assert.ok(fs.existsSync(lockDir), released.out);
+    } finally {
+      fs.rmSync(lockDir, { recursive: true, force: true });
+    }
+  });
+});
+
+test("a temp folder that does not exist is named, not reported as another run's lock", () => {
+  withTempDir((dir) => {
+    const root = makeProject(path.join(dir, "repo"));
+    importSample(dir, root, [{ id: "L-1", title: "Lock", objective: "x" }]);
+    const missing = path.join(dir, "no-such-temp");
+    const result = runWithEnv(root, { TMPDIR: missing, TEMP: missing, TMP: missing }, "set", "--root", root, "L-1", "doing");
+    assert.equal(result.code, 1, result.out);
+    assert.match(result.out, /^error: the project lock .*no-such-temp.* could not be made \(ENOENT\)/);
+  });
+});
+
+test("adopt names what of the source it does not copy", () => {
+  withTempDir((dir) => {
+    const folder = makeHandoffsFolder(dir);
+    fs.mkdirSync(path.join(folder, "research"));
+    fs.writeFileSync(path.join(folder, "notes.txt"), "n\n");
+    const root = makeGitRepo(path.join(dir, "repo"));
+    const adopted = run(root, "adopt", "--root", root, folder);
+    assert.equal(adopted.code, 0, adopted.out);
+    assert.match(adopted.out, /^not copied: notes\.txt, research$/m);
+  });
+});
+
+test("an id that is a number or index is refused with its row, and nothing changes", () => {
+  withTempDir((dir) => {
+    const root = makeProject(path.join(dir, "repo"));
+    importSample(dir, root);
+    const before = snapshot(root);
+    for (const id of ["index", "Index", 12]) {
+      const rows = writeRows(dir, [{ id, title: "T", objective: "O" }]);
+      for (const force of [[], ["--force"]]) {
+        const result = run(root, "import", "--root", root, rows, ...force);
+        assert.equal(result.code, 1, result.out);
+        assert.match(result.out, /^error: row 0: id ".*" is not a safe file name\r?\n$/);
+      }
+    }
+    assert.deepEqual(snapshot(root), before);
+  });
+});
+
+test("init and git-mode keep the bytes of a .gitignore that is not UTF-8, and refuse a UTF-16 one", () => {
+  withTempDir((dir) => {
+    const root = makeGitRepo(path.join(dir, "page"));
+    const gitignore = path.join(root, ".gitignore");
+    const codePage = Buffer.from("caf\xe9/\r\n", "latin1");
+    fs.writeFileSync(gitignore, codePage);
+    assert.equal(run(root, "init", "--root", root, "--git", "ignored").code, 0);
+    assert.ok(isIgnored(root));
+    assert.equal(run(root, "git-mode", "--root", root, "tracked").code, 0);
+    assert.deepEqual(fs.readFileSync(gitignore), codePage);
+
+    const wide = Buffer.from("\ufeffdist/\r\n", "utf16le");
+    fs.writeFileSync(gitignore, wide);
+    const refused = run(root, "git-mode", "--root", root, "ignored");
+    assert.equal(refused.code, 1, refused.out);
+    assert.match(refused.out, /UTF-16/);
+    assert.deepEqual(fs.readFileSync(gitignore), wide);
+    assert.equal(readJsonFile(projectFile(root, "config.json")).git, "tracked");
+  });
+});
+
+test("a repository git refuses is named, not taken for none", () => {
+  withTempDir((dir) => {
+    const root = makeGitRepo(path.join(dir, "repo"));
+    assert.equal(run(root, "init", "--root", root, "--git", "local").code, 0);
+    const emptyConfig = path.join(dir, "gitconfig");
+    fs.writeFileSync(emptyConfig, "");
+    const refused = { GIT_TEST_ASSUME_DIFFERENT_OWNER: "1", GIT_CONFIG_GLOBAL: emptyConfig, GIT_CONFIG_NOSYSTEM: "1" };
+    const before = snapshot(root);
+    for (const args of [["next"], ["git-mode", "tracked", "--root", root]]) {
+      const result = runWithEnv(root, refused, ...args);
+      assert.equal(result.code, 1, result.out);
+      assert.match(result.out, /dubious ownership/);
+    }
+    assert.deepEqual(snapshot(root), before);
+  });
+});
+
+test("an id in another letter case is refused and names the task", () => {
+  withTempDir((dir) => {
+    const root = makeProject(path.join(dir, "repo"));
+    importSample(dir, root, [{ id: "DM-1", title: "One", objective: "x" }]);
+    const before = snapshot(root);
+    const rows = writeRows(dir, [{ id: "dm-1", title: "Other", objective: "y" }]);
+    for (const args of [["set", "dm-1", "doing"], ["edit", "dm-1", "--title", "New"], ["import", rows, "--force"]]) {
+      const result = run(root, ...args, "--root", root);
+      assert.equal(result.code, 1, result.out);
+      assert.match(result.out, /DM-1/);
+    }
+    assert.deepEqual(snapshot(root), before);
+  });
+});
+
+test("reopening a task names its finished dependants, and a done task takes no open dependency", () => {
+  withTempDir((dir) => {
+    const root = makeProject(path.join(dir, "repo"));
+    importSample(dir, root, [
+      { id: "A-1", title: "One", objective: "x", status: "done", done_date: "2026-11-01" },
+      { id: "A-2", title: "Two", objective: "x", status: "done", done_date: "2026-11-01", depends_on: ["A-1"] },
+      { id: "A-3", title: "Three", objective: "x" },
+    ]);
+    const reopened = run(root, "set", "--root", root, "A-1", "todo");
+    assert.equal(reopened.code, 0, reopened.out);
+    assert.match(reopened.out, /^note: done tasks depend on it: A-2$/m);
+
+    const before = snapshot(root);
+    const edited = run(root, "edit", "--root", root, "A-2", "--depends-on", "A-1,A-3");
+    assert.equal(edited.code, 1, edited.out);
+    assert.match(edited.out, /A-2 is done: it cannot depend on the open A-1, A-3/);
+    assert.deepEqual(snapshot(root), before);
+  });
+});
+
+test("drop keeps the note the task had", () => {
+  withTempDir((dir) => {
+    const root = makeProject(path.join(dir, "repo"));
+    importSample(dir, root, [{ id: "A-3", title: "Three", objective: "x" }]);
+    assert.equal(run(root, "set", "--root", root, "A-3", "blocked", "--note", "half done: see branch x").code, 0);
+    assert.equal(run(root, "drop", "--root", root, "A-3", "--reason", "not needed").code, 0);
+    assert.equal(readTask(root, "A-3").tracking.execution_history.resume_note, "dropped: not needed (note before: half done: see branch x)");
+  });
+});
+
+test("split names a parent that has the order of its dependency, and works after edit --order", () => {
+  withTempDir((dir) => {
+    const root = makeProject(path.join(dir, "repo"));
+    importSample(dir, root, [
+      { id: "E-1", title: "One", objective: "x", order: 10 },
+      { id: "E-2", title: "Two", objective: "x", order: 10, depends_on: ["E-1"] },
+    ]);
+    const rows = writeRows(dir, [{ id: "E-2-a", title: "Part", objective: "x" }]);
+    const refused = run(root, "split", "--root", root, "E-2", rows);
+    assert.equal(refused.code, 1, refused.out);
+    assert.match(refused.out, /E-2 has the same order as E-1: give it a higher one with edit --order first/);
+    assert.equal(run(root, "edit", "--root", root, "E-2", "--order", "20").code, 0);
+    const split = run(root, "split", "--root", root, "E-2", rows);
+    assert.equal(split.code, 0, split.out);
   });
 });

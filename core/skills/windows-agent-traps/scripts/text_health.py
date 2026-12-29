@@ -3,7 +3,7 @@
 usage: uv run --no-project python -I -X utf8 text_health.py <file or dir> [...] [--ext .md,.gd,.ts] [--staged] [--verbose]
   --staged   check the staged versions (git show :path) of staged files instead (only those under the given paths,
              when there are any), to catch mojibake that a partial-staging script put into the INDEX while the
-             working tree looks fine.
+             working tree looks fine. --ext filters these too.
   --verbose  also print a line for every file that is fine (default: only the files with a problem, then one total).
 Per file: CRLF count, LF-only count, BOM, UTF-8 validity, mojibake (UTF-8 of any language read as cp1252 or Latin-1,
 e.g. an em-dash that shows as three odd letters; the first few pieces are printed). A file with a NUL byte is binary
@@ -11,7 +11,8 @@ and skipped. Skipped folders: .git, node_modules, dist, build, .next.
 Not always reported: broken letters from outside Western European languages that each stand alone between plain ones
 (Polish, Lithuanian, a lone Greek unit sign), and the French oe letter, since correct text can look the same.
 Exit 0 = no problem found; 1 = a file is invalid UTF-8, has mixed endings or contains mojibake;
-2 = a path does not exist, no path was given (without --staged) or a file could not be read.
+2 = nothing could be checked (a path does not exist, no path without --staged, an unknown option, git failed, no file
+matches the paths or --ext) or a file could not be read. An empty index with --staged says "nothing staged", exit 0.
 """
 import os
 import re
@@ -87,6 +88,12 @@ def check(name, raw, verbose=False):
 SKIPPED_FOLDERS = {".git", "node_modules", "dist", "build", ".next"}  # whole path components only, so .github/ is still checked
 
 
+def fail(message):
+    """Print why nothing was checked; returns the exit code for it."""
+    print(f"text_health: {message}", file=sys.stderr)
+    return 2
+
+
 def parse_arguments(argv):
     """Return (paths, extensions or None, staged, verbose). --ext takes ".md,.gd" as the next word or after an equals sign."""
     paths, exts, staged, verbose = [], None, False, False
@@ -104,7 +111,9 @@ def parse_arguments(argv):
                 index += 1
                 value = argv[index] if index < len(argv) else ""
             exts = tuple(e for e in value.split(",") if e) or None
-        elif not arg.startswith("--"):
+        elif arg.startswith("--"):
+            sys.exit(fail(f"unknown option {arg}"))
+        else:
             paths.append(arg)
         index += 1
     return paths, exts, staged, verbose
@@ -116,8 +125,11 @@ def staged_files(paths):
     command = ["git", "diff", "--cached", "--name-only", "--diff-filter=ACM", "-z"]
     if paths:
         command += ["--", *paths]
-    out = subprocess.run(command, capture_output=True).stdout
-    return [os.fsdecode(name) for name in out.split(b"\0") if name]
+    listing = subprocess.run(command, capture_output=True)
+    if listing.returncode != 0:
+        reason = listing.stderr.decode("utf-8", "replace").strip().split("\n")[0]
+        sys.exit(fail(f"git diff failed: {reason}"))
+    return [os.fsdecode(name) for name in listing.stdout.split(b"\0") if name]
 
 
 def walk_files(root):
@@ -128,8 +140,8 @@ def walk_files(root):
     return found
 
 
-def check_staged(paths, verbose, counts):
-    for f in staged_files(paths):
+def check_staged(files, verbose, counts):
+    for f in files:
         shown = subprocess.run(["git", "show", f":{f}"], capture_output=True)
         # An empty stdout with exit 0 is a legitimately empty file (.gitkeep); only a git failure is an error.
         if shown.returncode != 0:
@@ -139,20 +151,24 @@ def check_staged(paths, verbose, counts):
         counts[check(f"(index) {f}", shown.stdout, verbose)] += 1
 
 
-def check_paths(paths, exts, verbose, counts):
+def named_files(paths):
+    """Every file the paths name, the ones below a folder included."""
+    found = []
     for p in paths:
-        files = [p] if os.path.isfile(p) else walk_files(p)
-        for f in sorted(files):
-            if exts and not f.endswith(exts):
-                continue
-            try:
-                with open(f, "rb") as handle:
-                    raw = handle.read()
-            except OSError as error:
-                print(f"cannot read {f}: {error.strerror or error}", file=sys.stderr)
-                counts["unreadable"] += 1
-                continue
-            counts[check(f, raw, verbose)] += 1
+        found.extend([p] if os.path.isfile(p) else sorted(walk_files(p)))
+    return found
+
+
+def check_paths(files, verbose, counts):
+    for f in files:
+        try:
+            with open(f, "rb") as handle:
+                raw = handle.read()
+        except OSError as error:
+            print(f"cannot read {f}: {error.strerror or error}", file=sys.stderr)
+            counts["unreadable"] += 1
+            continue
+        counts[check(f, raw, verbose)] += 1
 
 
 def main():
@@ -166,10 +182,18 @@ def main():
             print(f"path does not exist: {', '.join(missing)}", file=sys.stderr)
             return 2
     counts = {"ok": 0, "bad": 0, "binary": 0, "unreadable": 0}
+    files = staged_files(paths) if staged else named_files(paths)
+    if staged and not paths and not files:
+        print("nothing staged")
+        return 0
+    if exts:
+        files = [f for f in files if f.endswith(exts)]
+    if not files:
+        return fail("no file matches the paths and --ext, so nothing was checked")
     if staged:
-        check_staged(paths, verbose, counts)
+        check_staged(files, verbose, counts)
     else:
-        check_paths(paths, exts, verbose, counts)
+        check_paths(files, verbose, counts)
     total = counts["ok"] + counts["bad"]
     binary_note = f", {counts['binary']} binary skipped" if counts["binary"] else ""
     print(f"checked {total} text files, {counts['bad']} with problems{binary_note}")

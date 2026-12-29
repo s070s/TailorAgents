@@ -47,7 +47,7 @@ whether you may push after green checks; known flaky CI errors (or none). Write 
    a checkout whose dev server is running. Which route: a reviewed worktree branch with a gate command lands with `land.mjs` (options, result fields and
    failure states: `reference.md`, section land.mjs); a profile with an e2e command or a server uses `gated-push.mjs`
    (step 4). Both: pass the profile's chain as land's `--gate`. Write the gate as
-   `node {{agents:config-dir}}/scripts/heavy.mjs --gate --cache -- <suite>` and `--timeout` above 30 plus the suite's minutes.
+   `node "{{agents:config-dir-home}}/scripts/heavy.mjs" --gate --cache -- <suite>` and `--timeout` above 30 plus the suite's minutes.
 3. **Prepare the e2e environment** the profile describes (server on a free port, temp data folders, temp secrets file
    that does not exist). The e2e server never runs in `--repo`: the chain's build (e.g. `npm run build`) would break a
    server running in the same checkout or give false e2e failures. Start it from a second, detached checkout of the
@@ -60,7 +60,7 @@ whether you may push after green checks; known flaky CI errors (or none). Write 
    ```
    node "{{agents:skills-dir}}/gated-ship/scripts/gated-push.mjs" --repo <local path> --chain "<profile check chain>" --e2e "<profile e2e command>" --runs <N> --remote origin --branch <branch> --log <scratch>/gate.log
    ```
-   - Through `heavy.mjs`: start the whole call as `node {{agents:config-dir}}/scripts/heavy.mjs --gate -- node "<…>/gated-push.mjs" …`
+   - Through `heavy.mjs`: start the whole call as `node "{{agents:config-dir-home}}/scripts/heavy.mjs" --gate -- node "<…>/gated-push.mjs" …`
      (no `--cache` on this call: a cached reprint would skip the push; `--gate` queues the whole gate first in line for up to 30 minutes). The chain runs in cmd.exe, where `~` and `$HOME` do not
      expand: write each suite step as `node <absolute config folder, forward slashes>/scripts/heavy.mjs --gate --cache -- <suite>`;
      nested, it runs in the outer job's slot (the inner `--gate` only matters when a step runs outside the outer job), and the second run of an unchanged commit reprints the pass.
@@ -82,7 +82,8 @@ whether you may push after green checks; known flaky CI errors (or none). Write 
    go for that result; after the fix only a fully passed rerun pushes. A step that rewrites tracked files (generated code) makes the gate stop with
    "tracked files changed" — commit the regenerated files and rerun. A local `--no-ff` merge stays unpushed meanwhile:
    fix forward (commit the fix on top, rerun). To abandon the merge instead, ask first, then
-   `git reset --keep origin/<branch>` — the feature branch keeps its commits.
+   `git reset --keep <merge sha>^1`, the commit before the merge (with fixes on top, `git log --merges -1` names the
+   merge sha) — the feature branch keeps its commits. A merge made in a detached temp worktree is on no branch: remove that worktree instead.
 6. **Watch CI once** after a real push, only with `ci=github-actions` (order: the project's `workflow.json`, then the `Settings:` line of its
    {{agents:instruction-file}}, then the user file; the `workflow:` line printed at session start shows the two files' values); with `ci=off` skip this step and report "CI: off by setting", never "CI unchecked":
    ```

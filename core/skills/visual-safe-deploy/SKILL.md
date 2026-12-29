@@ -27,8 +27,7 @@ OK. If the profile's deploy-method script (e.g. the read-tree upgrade) is missin
    `node "{{agents:skills-dir}}/visual-safe-deploy/scripts/serve-static.mjs" --root <out> --port <free port> [--root-redirect /el]`
 3. **Compare** every sitemap page at the profile widths (default 1280 and 390):
    ```
-   node {{agents:config-dir}}/scripts/heavy.mjs -- node "{{agents:skills-dir}}/visual-safe-deploy/scripts/page-compare.mjs" --live <live url> --local http://127.0.0.1:<port> \
-     --out <scratch>/compare --shots <plan folder>/shots [--prefixes /el,/en] [--refresh-live] [--allow-hosts <cdn host>]
+   node "{{agents:config-dir-home}}/scripts/heavy.mjs" -- node "{{agents:skills-dir}}/visual-safe-deploy/scripts/page-compare.mjs" --live <live url> --local http://127.0.0.1:<port> --out <scratch>/compare --shots <plan folder>/shots [--prefixes /el,/en] [--refresh-live] [--allow-hosts <cdn host>]
    ```
    Pages come from the build's `sitemap.xml`; only the path of each `<loc>` is used, so locs naming the live host
    still compare the local build; a sitemap index is followed to its child sitemaps. Use `--refresh-live` on the first run of a job (the live cache may be from an older
@@ -88,6 +87,9 @@ OK. If the profile's deploy-method script (e.g. the read-tree upgrade) is missin
    before the run.
 8. **Wait for live:** `node "{{agents:skills-dir}}/visual-safe-deploy/scripts/wait-live.mjs" --url <live>/build-info.json --expect <sha> [--field commitSha]`
    ({{agents:visual-safe-deploy-1}}; adds `?x=<time>` to skip edge caches; a short SHA matches the full one; exit 1 on timeout).
+   No version file (the profile says "none"): no wait-live. Confirm the deploy before step 9 by the host's deploy record
+   naming the pushed SHA, or by a page this deploy changes showing the new content (fetched with `?x=<time>`). Neither
+   possible: report the deploy as unconfirmed; a difference in step 9 alone is then no reason to roll back.
 9. **Verify live:** rerun page-compare with `--refresh-live` against the same local build, in every mode compared
    before → expect N/N identical (live now equals what you tested). Add `--shots <plan folder>/shots-live --shot-paths
    <changed pages>` (a new folder, so the pictures of step 5 stay) and look at them: `-before.png` is now the live site

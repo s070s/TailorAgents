@@ -3,7 +3,7 @@ name: security-audit
 description: "Scan for vulnerable dependencies, leaked secrets, insecure code; fix the findings. Use for a security check or audit."
 ---
 
-Every build, test and tool run below is a heavy job: `node {{agents:config-dir}}/scripts/heavy.mjs -- <cmd>`. Notes go to
+Every build, test and tool run below is a heavy job: `node "{{agents:config-dir-home}}/scripts/heavy.mjs" -- <cmd>`. Notes go to
 `<temp>/security-audit/`; the scanners write their reports where the plan prints them (`<temp>/perf`). Nothing goes into the repo.
 
 1. Plan: `node "{{agents:security-audit-1}}/../performance-engineering/scripts/plan.mjs" <project folder> --roles security,secrets,sast`.

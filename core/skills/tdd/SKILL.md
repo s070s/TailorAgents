@@ -1,11 +1,11 @@
 ---
 name: tdd
-description: "Use for TDD or test-first work."
+description: "Use for TDD (tests=tdd)."
 ---
 
 # Test-driven development
 
-Tests come before the functionality and define what it must do. The workflow level `tests=tdd` loads this skill; you can ask for it under any other level (the default stays `tests=after`).
+Tests come before the functionality and define what it must do. The workflow level `tests=tdd` loads this skill; you can ask for it under any other level (the default stays `tests=after`). `tests=first` is not this skill: there all tests of the change are written first, then the code, with no cycle per behaviour (tests rule).
 
 ## Before the first test
 1. Define the expected behaviour as a list of behaviours, taken from the task's requirements and acceptance criteria: the normal case, errors and edge cases included. A requirement that is missing or ambiguous is asked, not guessed (as the workflow `clarify` level allows).
@@ -41,7 +41,7 @@ GREEN <test name>: pass (<command>)
 Generated files, pure configuration, visual look and the like: name each in the report as not driven by a test, with the check used instead (regenerate and compare, the tool's own validation, a screenshot).
 
 ## Runs
-Scoped runs while working, as the tests rule says. The full suite runs as the `workflow:` line says (`tdd` strategy: once, after the last task).
+Scoped runs while working, as the tests rule says. With `test_each_task=off` the Red and Green run of each new test still happens, filtered to itself, and no other run. The full suite runs as the `workflow:` line says (`tdd` strategy: once, after the last task).
 
 ## Gotchas
 - Code first, test second: the test then describes what the code does, not what it should do. Write the test first.

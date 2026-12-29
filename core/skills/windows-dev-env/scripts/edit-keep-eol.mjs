@@ -8,15 +8,20 @@
 // that is not meant: when the find text is not in the file as given, both texts are tried without their closing
 // newline; when it is, the output counts the places without a newline after the text, which stay as they are. A replace
 // file that ends with a newline the find text does not end with is refused.
-// --keep-final-newline takes both files exactly as they are.
-import { readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+// --keep-final-newline takes both files exactly as they are. An argument it does not have ends it with exit 2 before any
+// write (there is no dry run). A symbolic link stays a link: the file it leads to is edited.
+import { readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
+
+const FLAGS = ["all", "keep-final-newline"];
+const VALUE_OPTIONS = ["file", "find", "find-file", "replace", "replace-file"];
 
 function readArguments(argv) {
   const options = {};
   for (let index = 0; index < argv.length; index++) {
     const key = argv[index].replace(/^--/, "");
-    if (key === "all" || key === "keep-final-newline") { options[key] = true; continue; }
+    if (argv[index].startsWith("--") && FLAGS.includes(key)) { options[key] = true; continue; }
+    if (!argv[index].startsWith("--") || !VALUE_OPTIONS.includes(key)) { console.error(`unknown argument ${argv[index]}; nothing was changed`); process.exit(2); }
     options[key] = argv[++index];
   }
   return options;
@@ -75,7 +80,8 @@ if (occurrences > 1 && !options.all) { console.error(`find text occurs ${occurre
 const changed = options.all ? text.split(find).join(replace) : text.replace(find, () => replace);
 const restored = usesCrlf ? changed.replace(/\n/g, "\r\n") : changed;
 // Written to a temp file in the same folder, then renamed over the original: a crash or a full disk never leaves a truncated file.
-const temporary = join(dirname(options.file), `.${basename(options.file)}.edit-${process.pid}.tmp`);
+const target = realpathSync(options.file); // a rename over a link would put a plain file in its place
+const temporary = join(dirname(target), `.${basename(target)}.edit-${process.pid}.tmp`);
 // An antivirus scan or an editor can hold the file for a moment on Windows, so a refused rename is tried again.
 function renameWithRetry(from, to) {
   for (let attempt = 1; ; attempt++) {
@@ -86,8 +92,8 @@ function renameWithRetry(from, to) {
   }
 }
 try {
-  writeFileSync(temporary, (hasBom ? "\uFEFF" : "") + restored, { mode: statSync(options.file).mode });
-  renameWithRetry(temporary, options.file);
+  writeFileSync(temporary, (hasBom ? "\uFEFF" : "") + restored, { mode: statSync(target).mode });
+  renameWithRetry(temporary, target);
 } catch (error) {
   rmSync(temporary, { force: true });
   console.error(`could not write ${options.file}: ${error.message}; the file is unchanged`);

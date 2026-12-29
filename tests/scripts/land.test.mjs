@@ -1381,4 +1381,103 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.ok(json.detail.includes('merge-keep-both refused'), json.detail);
     assert.equal(json.detail.includes('is not append-only: merge-keep-both'), false, json.detail);
   });
+
+  // ---- audit 4: the abort paths, a base that moves during the merge, the lock and the push time limit ----
+
+  // A preload that runs `code` (with real, args, options) before each git call of land.mjs.
+  function gitPreload(fixture, code) {
+    const file = path.join(fixture.root, 'preload.mjs');
+    fs.writeFileSync(file, [
+      'import childProcess from "node:child_process";',
+      'import fs from "node:fs";',
+      'import { syncBuiltinESMExports } from "node:module";',
+      'const real = childProcess.spawnSync;',
+      'childProcess.spawnSync = (command, args, options) => {',
+      code,
+      '  return real(command, args, options);',
+      '};',
+      'syncBuiltinESMExports();',
+    ].join('\n'));
+    return ['--import', pathToFileURL(file).href];
+  }
+
+  const isBaseMerge = 'args?.includes("--no-ff") && args.includes("--no-stat")';
+
+  function writeHook(repo, name, body) {
+    fs.writeFileSync(path.join(repo, '.git', 'hooks', name), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+  }
+
+  function hasUnfinishedMerge(worktree) {
+    return spawnSync('git', ['rev-parse', '--verify', '--quiet', 'MERGE_HEAD'], { cwd: worktree }).status === 0;
+  }
+
+  for (const [hook, subject, content] of [
+    ['pre-merge-commit', 'a merge of main that git refuses without a conflict', 'from main\n'],
+    ['pre-commit', 'a resolved merge of main that cannot be committed', 'one\nfrom main\n'],
+  ]) {
+    fullTest(`${subject} is aborted and leaves no unfinished merge`, () => {
+      const fixture = makeFixture();
+      const isConflict = hook === 'pre-commit';
+      commitFile(fixture.main, isConflict ? 'readme.txt' : 'other.txt', content, 'main moves');
+      if (isConflict) commitFile(fixture.worktree, 'readme.txt', 'one\nfrom branch\n', 'branch appends');
+      writeHook(fixture.main, hook, 'exit 1');
+      const { status, json } = land(fixture, ['--gate', gatePass]);
+      assert.equal(status, FAILED_EXIT_CODE, JSON.stringify(json));
+      assert.equal(json.failedStep, 'merge-main');
+      assert.equal(hasUnfinishedMerge(fixture.worktree), false);
+    });
+  }
+
+  fullTest('a repo without the remote stops before anything is changed', () => {
+    const fixture = makeFixture();
+    git(fixture.main, 'remote', 'remove', 'origin');
+    const { status, json } = land(fixture, ['--gate', gatePass]);
+    assert.equal(status, FAILED_EXIT_CODE, JSON.stringify(json));
+    assert.equal(json.failedStep, 'checks');
+    assert.equal(json.state, 'nothing changed');
+  });
+
+  fullTest('a commit that reaches main during the merge stops the landing with the way to undo it', () => {
+    const fixture = makeFixture();
+    const nodeArgs = gitPreload(fixture, `if (${isBaseMerge}) real("git", ["commit", "-q", "--allow-empty", "-m", "meanwhile"], options);`);
+    const { status, json } = land(fixture, ['--gate', gatePass], { nodeArgs });
+    assert.equal(status, FAILED_EXIT_CODE, JSON.stringify(json));
+    assert.match(json.state, /moved while merging: it now holds the merge/);
+    assert.equal(json.pushOk, null);
+  });
+
+  fullTest('a git status that fails under the lock stops the landing', () => {
+    const fixture = makeFixture();
+    const mainBefore = git(fixture.main, 'rev-parse', 'HEAD');
+    // only from the lock on: its folder is found with --git-common-dir
+    const nodeArgs = gitPreload(fixture, 'if (args?.includes("--git-common-dir")) globalThis.isLocking = true;\n'
+      + 'if (globalThis.isLocking && args?.[0] === "status" && args.includes("--untracked-files=no")) return { status: 128, stdout: "", stderr: "fatal: broken index" };');
+    const { status, json } = land(fixture, ['--gate', gatePass], { nodeArgs });
+    assert.equal(status, FAILED_EXIT_CODE, JSON.stringify(json));
+    assert.equal(json.failedStep, 'merge');
+    assert.match(json.detail, /broken index/);
+    assert.equal(git(fixture.main, 'rev-parse', 'HEAD'), mainBefore);
+  });
+
+  fullTest('a lock that another landing has taken over is not removed', () => {
+    const fixture = makeFixture();
+    const ownerFile = path.join(fixture.main, '.git', 'land.lock', 'owner.json');
+    const owner = JSON.stringify({ pid: process.pid, startedAt: new Date().toISOString() });
+    const nodeArgs = gitPreload(fixture, `if (${isBaseMerge}) fs.writeFileSync(${JSON.stringify(ownerFile)}, ${JSON.stringify(owner)});`);
+    const { status, json } = land(fixture, ['--gate', gatePass, '--no-push'], { nodeArgs });
+    assert.equal(status, 0, JSON.stringify(json));
+    assert.equal(fs.readFileSync(ownerFile, 'utf8'), owner);
+  });
+
+  fullTest('a push that does not answer in time is unknown, not refused, and no undo is advised', async () => {
+    const fixture = makeFixture();
+    fs.writeFileSync(path.join(fixture.origin, 'hooks', 'pre-receive'), '#!/bin/sh\nsleep 6\n', { mode: 0o755 });
+    const { status, json } = land(fixture, ['--gate', gatePass], { env: { LAND_PUSH_TIMEOUT_MS: '3000' } });
+    assert.equal(status, FAILED_EXIT_CODE, JSON.stringify(json));
+    assert.equal(json.pushOk, 'unknown');
+    assert.match(json.state, /do not undo/);
+    assert.doesNotMatch(json.state, /reset --/);
+    // the hook still runs: let it end before the folder is removed
+    await new Promise(resolve => setTimeout(resolve, 5000));
+  });
 });

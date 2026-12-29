@@ -17,7 +17,7 @@
 // command is killed with its tree (exit 129), and nothing is merged, pushed or run after that; `state` says how far it got.
 // --push-helper gh:<user> pushes with `gh auth token -u <user>` as the password (the helper list is reset first).
 // JSON fields: ok, failedStep, state (what the repo looks like now), detail, mergeSha, mergeShaFull (the full id: ci-check.mjs
-// needs it), gateExit, pushOk (null = not attempted), postExit (null = not run), cleanupOk (null = not reached); only when
+// needs it), gateExit, pushOk (null = not attempted, "unknown" = no answer in time), postExit (null = not run), cleanupOk (null = not reached); only when
 // there is something to tell: autoResolved (the files whose conflict merge-keep-both.mjs resolved), unpushedBefore (older
 // commits of the base branch that the remote lacked: the push publishes them too), warnings (a leftover lock folder, files
 // ignored by git that were deleted with the worktree or are still in it after a failed removal). Exit: 0 landed, 1 refused or failed, 2 usage,
@@ -32,7 +32,8 @@ const FAILED_EXIT_CODE = 1;
 const USAGE_EXIT_CODE = 2;
 const MAIN_MOVED_EXIT_CODE = 12;
 const GIT_TIMEOUT_MS = 120000;
-const PUSH_TIMEOUT_MS = 300000;
+const PUSH_TIMEOUT_MS = Number(process.env.LAND_PUSH_TIMEOUT_MS) > 0 ? Number(process.env.LAND_PUSH_TIMEOUT_MS) : 300000; // the variable: tests only
+const LS_REMOTE_TIMEOUT_MS = 30000; // the question to the remote after a push that did not answer
 const DEFAULT_COMMAND_TIMEOUT_MINUTES = 30;
 // Overridable so tests need not wait a minute for a held lock.
 const LOCK_WAIT_MS = Number(process.env.LAND_LOCK_WAIT_MS) > 0 ? Number(process.env.LAND_LOCK_WAIT_MS) : 60000;
@@ -167,7 +168,8 @@ function git(cwd, args, timeout = GIT_TIMEOUT_MS) {
   const run = spawnSync('git', args, {
     cwd, encoding: 'utf8', timeout, maxBuffer: MAX_GIT_OUTPUT_BYTES, env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0' },
   });
-  return { status: run.status ?? -1, out: (run.stdout || '').trim(), err: tail(run.stderr || run.error?.message || run.stdout) };
+  const timedOut = run.error?.code === 'ETIMEDOUT';
+  return { status: run.status ?? -1, timedOut, out: (run.stdout || '').trim(), err: tail(run.stderr || run.error?.message || run.stdout) };
 }
 
 function gitOrStop(step, state, cwd, args) {
@@ -558,6 +560,9 @@ function acquireLock(repo) {
     }
     return () => {
       try {
+        // taken over after LOCK_OWNER_MAX_HOLD_MS: it is the other landing's now
+        const owner = readLockOwner(lockDir);
+        if (owner && owner.pid !== process.pid) return;
         fs.rmSync(lockDir, { recursive: true, force: true });
       } catch (error) {
         // the owner pid is dead after this run ends, so the next run takes the lock over
@@ -583,21 +588,21 @@ function mergeIntoBase(options, gatedSha) {
   const release = acquireLock(repo);
   try {
     // Someone may have switched the main checkout during the gate: merge only into the base branch.
-    const current = git(repo, ['rev-parse', '--abbrev-ref', 'HEAD']).out;
+    const current = gitOrStop('merge', null, repo, ['rev-parse', '--abbrev-ref', 'HEAD']);
     if (current !== baseBranch) {
       throw new Stop('merge', null, `the main checkout switched to ${current} while the gate ran, not ${baseBranch}: nothing merged`);
     }
-    const branchTip = git(repo, ['rev-parse', `refs/heads/${branch}`]).out;
+    const branchTip = gitOrStop('merge', null, repo, ['rev-parse', `refs/heads/${branch}`]);
     if (branchTip !== gatedSha) {
       throw new Stop('merge', null, `${branch} moved during the gate (gated ${gatedSha.slice(0, 8)}, now ${branchTip.slice(0, 8)}): nothing merged; run the gate on the new tip and land again`);
     }
-    const baseTip = git(repo, ['rev-parse', 'HEAD']).out;
+    const baseTip = gitOrStop('merge', null, repo, ['rev-parse', 'HEAD']);
     const contains = git(repo, ['merge-base', '--is-ancestor', baseTip, gatedSha]).status;
     if (contains === 1) {
       throw new Stop('merge', `main moved: ${baseBranch} has new commits, nothing merged; redo the merge into ${branch} and the gate`, `${baseBranch} moved after ${branch} was prepared`, MAIN_MOVED_EXIT_CODE);
     }
     if (contains !== 0) throw new Stop('merge', null, `git merge-base could not compare ${baseBranch} and ${branch}`);
-    if (git(repo, ['status', '--porcelain', '--untracked-files=no']).out !== '') {
+    if (gitOrStop('merge', null, repo, ['status', '--porcelain', '--untracked-files=no']) !== '') {
       throw new Stop('merge', null, `${baseBranch} got uncommitted changes while the gate ran`);
     }
     requireCaller('merge', null); // the last look before the base branch changes
@@ -683,6 +688,13 @@ function pushBase(options, worktree, merge) {
   requireCaller('push', `merged locally, not pushed: ${baseBranch} holds the merge ${result.mergeSha}; worktree and branch kept; ${undoText(options, merge)}, or finish by hand: ${remainingCommands(options, worktree, { push: true, post: true })}`);
   const push = git(repo, [...helperArgs, 'push', '--porcelain', remote, `${merge.sha}:refs/heads/${baseBranch}`], PUSH_TIMEOUT_MS);
   result.pushOk = push.status === 0;
+  if (push.timedOut) {
+    // the push may have arrived, or git or the server may still finish it: ask the remote, and never call it refused
+    const onRemote = git(repo, [...helperArgs, 'ls-remote', remote, `refs/heads/${baseBranch}`], LS_REMOTE_TIMEOUT_MS);
+    result.pushOk = onRemote.out.startsWith(merge.sha) || 'unknown';
+    if (result.pushOk === true) return;
+    throw new Stop('push', `merged locally, push unknown: ${baseBranch} holds the merge ${result.mergeSha} and ${remote} did not answer in time; look with git -C "${repo}" ls-remote ${remote} ${baseBranch} and do not undo the merge before that; worktree and branch kept; finish by hand: ${remainingCommands(options, worktree, { push: true, post: true })}`, push.err);
+  }
   if (!result.pushOk) {
     // --porcelain puts the line about a refused branch on stdout, in a fixed form whatever the user's language: a "!" and
     // a tab (a pre-push hook writes to the same stdout, so the "!" alone could be a line of its own)

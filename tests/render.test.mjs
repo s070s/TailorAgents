@@ -285,7 +285,7 @@ test('--config-dir with spaces and an é: OpenCode\'s rules, skills-dir and exte
   const slashed = path.resolve(configDir).split(path.sep).join('/');
   const rendered = renderClient('opencode', { configDir });
   const rules = rendered.get('AGENTS.md').toString('utf8');
-  assert.ok(rules.includes(`node ${slashed}/scripts/heavy.mjs`), 'AGENTS.md names the config dir');
+  assert.ok(rules.includes(`node "${slashed}/scripts/heavy.mjs"`), 'AGENTS.md names the config dir');
   assert.ok(!rules.includes('~/.config/opencode'), 'AGENTS.md names no default config dir');
   const config = JSON.parse(rendered.get('opencode.json').toString('utf8').replace(/^.*\{\{agents:.*$/m, ''));
   const allows = config.permissions.filter(rule => rule.action === 'external_directory').map(rule => rule.resource);

@@ -78,10 +78,14 @@ function allRunsSettled(runs) {
   return runs.every((run) => run.status === "completed") && Date.now() - newestStart > OLD_RUN_SECONDS * 1000;
 }
 
+function listRuns(options) {
+  const ofBranch = options.branch ? ["--branch", options.branch] : [];
+  return ghJson(["run", "list", "-R", options.repo, "--commit", options.sha, ...ofBranch, "--json", "databaseId,workflowName,status,conclusion,createdAt,headBranch,event", "--limit", "50"]);
+}
+
 // Waits for the runs to appear, then until the list stops growing: several workflows on one push appear one by one.
 function findRuns(options) {
-  const ofBranch = options.branch ? ["--branch", options.branch] : [];
-  const list = () => ghJson(["run", "list", "-R", options.repo, "--commit", options.sha, ...ofBranch, "--json", "databaseId,workflowName,status,conclusion,createdAt,headBranch,event", "--limit", "50"]);
+  const list = () => listRuns(options);
   let runs = [];
   for (let attempt = 1; attempt <= RUN_APPEAR_TRIES && !runs.length; attempt++) {
     runs = list();
@@ -94,6 +98,25 @@ function findRuns(options) {
     runs = again;
   }
   return runs;
+}
+
+// Watches each run, then looks once more for runs that appeared meanwhile (a workflow_run workflow starts when another
+// one ends), unless everything had settled long ago.
+function checkAllRuns(options, runs) {
+  const wereSettled = allRunsSettled(runs);
+  const results = runs.map((run) => checkRun(options, run));
+  if (wereSettled) return results;
+  const watched = new Set(runs.map((run) => run.databaseId));
+  for (let look = 1; look <= RUN_APPEAR_TRIES; look++) {
+    sleep(RUN_APPEAR_WAIT_MS);
+    const late = listRuns(options).filter((run) => !watched.has(run.databaseId));
+    if (!late.length) break;
+    for (const run of late) {
+      watched.add(run.databaseId);
+      results.push(checkRun(options, run));
+    }
+  }
+  return results;
 }
 
 function viewRun(options, runId, fields) {
@@ -193,7 +216,7 @@ catch (error) { console.error(`invalid --summary-re pattern: ${error.message}`);
 try {
   const runs = findRuns(options);
   if (!runs.length) { console.log(JSON.stringify({ sha: options.sha, runs: [], note: `CI unchecked: no CI run found for this commit${options.branch ? ` on branch ${options.branch}` : ""}${options.sha.length < FULL_SHA_LENGTH ? "; give the full commit id (git rev-parse <commit>)" : ""}` })); process.exit(1); }
-  const results = runs.map((run) => checkRun(options, run));
+  const results = checkAllRuns(options, runs);
   for (const result of results) {
     console.log(`${result.conclusion === "success" ? "PASS" : isSkipped(result.conclusion) ? "SKIPPED" : "FAIL"}  ${result.workflow}  run ${result.runId}${result.branch ? `  ${result.branch} (${result.event})` : ""}${result.retried ? "  (retried once: known flake)" : ""}`);
     for (const job of result.jobs) console.log(`  job ${job.name}: ${job.conclusion}${job.seconds === null ? "" : ` ${job.seconds}s`}`);

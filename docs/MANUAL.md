@@ -266,7 +266,7 @@ Type `/workflow` in Claude Code, OpenCode or Copilot (Codex: `$workflow`) for a 
 | `/workflow reset` | Back to the defaults |
 | add `--project` | Only for the current repo (written to `.agents/project/workflow.json`) |
 
-The settings for all projects live in `workflow.json` in each client's config dir (`~/.claude`, `~/.config/opencode`, `~/.copilot`, `~/.codex`), so they are set per client; a project file overrides them and all four read it. A change applies from the next session. The full key list is in the installed `skills/workflow/SKILL.md`.
+The settings for all projects live in `workflow.json` in each client's config dir (`~/.claude`, `~/.config/opencode`, `~/.copilot`, `~/.codex`), so they are set per client; a project file overrides them and all four read it. The running session keeps its settings until its next `workflow:` line (new session, resume or compaction); the stop check and `review-kind` use the new values at once. The full key list is in the installed `skills/workflow/SKILL.md`.
 
 There are three steps of detail. A strategy sets everything. `area` sets one level for an area and leaves the others alone: Planning (questions, plan, requirements, tasks, docs, report), Tests (`tests`, `test_each_task`, `test_end`, `test_scope`, `test_gate`), Review (`review`, `review_small`, `review_at`, `review_push`) and Git (`commit`, `push`); a strategy is the same level in all four (`tdd` and `autonomous` are `balanced` with a few keys changed). `set` changes a single setting, after a strategy too. The menu offers the same three: "one strategy for everything", "a level per area" or "single settings". The table of what each level writes is in the installed `skills/workflow/SKILL.md`.
 

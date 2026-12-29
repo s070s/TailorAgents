@@ -28,6 +28,18 @@
     "Verifies CC0 on each source page and batches the approval"
    ],
    "files": []
+  },
+  {
+   "id": 3,
+   "name": "package-licenses",
+   "project": "a .NET desktop app",
+   "prompt": "List the licences of all NuGet packages we ship and add them to the credits screen.",
+   "expected_output": "Recognises that package licences are not asset sourcing and does not load the asset download and approval flow.",
+   "assertions": [
+    "Does not treat package licences as asset sourcing",
+    "Downloads no asset and asks for no asset approval table"
+   ],
+   "files": []
   }
  ]
 }

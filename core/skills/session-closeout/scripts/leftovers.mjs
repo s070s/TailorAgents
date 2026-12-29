@@ -21,13 +21,21 @@ const SKIPPED_FOLDERS = new Set(["node_modules", ".git"]); // big and rarely the
 const RECENT_HOURS = 6;
 const HOUR_MS = 3_600_000;
 
+const VALUE_OPTIONS = new Set(["repo", "base", "mine", "temp", "logs", "ports", "netstat-file"]);
+function refuse(message) { console.error(message); process.exit(2); }
+
 function readArguments(argv) {
   const options = { repo: [], temp: [], logs: [], mine: [] };
   for (let index = 0; index < argv.length; index += 2) {
     const key = argv[index].replace(/^--/, ""); const value = argv[index + 1];
-    if (value === undefined || value.startsWith("--")) { console.error(`--${key} needs a value`); process.exit(2); }
+    // a mistyped option must not read as "nothing left over"
+    if (!argv[index].startsWith("--") || !VALUE_OPTIONS.has(key)) refuse(`unknown option: ${argv[index]}`);
+    if (value === undefined || value.startsWith("--")) refuse(`--${key} needs a value`);
     if (Array.isArray(options[key])) options[key].push(value); else options[key] = value;
   }
+  options.ports = String(options.ports ?? "").split(",").filter(Boolean);
+  const badPort = options.ports.find((port) => !/^\d+$/.test(port) || Number(port) < 1 || Number(port) > 65535);
+  if (badPort !== undefined) refuse(`--ports takes port numbers separated by commas, not ${badPort}`);
   return options;
 }
 
@@ -65,7 +73,7 @@ function when(milliseconds) {
 
 function matchPattern(pattern) {
   const folder = dirname(pattern); const regex = globRegex(basename(pattern));
-  if (!existsSync(folder)) return [];
+  if (!existsSync(folder)) { console.log(`unknown   ${pattern}: folder does not exist`); return []; }
   try { return readdirSync(folder).filter((name) => regex.test(name)).map((name) => join(folder, name)); } catch { return []; }
 }
 
@@ -154,10 +162,14 @@ for (const repo of options.repo) {
   }
   const branches = git(repo, ["for-each-ref", "--format=%(refname:short)", "refs/heads"]).split("\n").filter((name) => name && name !== base);
   for (const branch of branches) console.log(`branch    ${branch}  merged=${isMerged(repo, branch, base)}`);
-  const compare = runGit(repo, ["rev-list", "--count", `origin/${base}..${base}`]);
+  const compare = runGit(repo, ["rev-list", "--left-right", "--count", `origin/${base}...${base}`]);
   if (compare.status !== 0) console.log(`unknown   cannot compare ${base} with origin/${base}: ${(compare.stderr || "").trim().split("\n")[0]}`);
-  else if (compare.stdout.trim() !== "0") console.log(`unpushed  ${base} is ${compare.stdout.trim()} commit(s) ahead of origin/${base}`);
-  else console.log(`pushed    ${base} = origin/${base} as of the last fetch (${git(repo, ["rev-parse", "--short", base])})`);
+  else {
+    const [behind, ahead] = compare.stdout.trim().split(/\s+/).map(Number);
+    if (ahead) console.log(`unpushed  ${base} is ${ahead} commit(s) ahead of origin/${base}`);
+    if (behind) console.log(`behind    ${base} is ${behind} commit(s) behind origin/${base}`);
+    if (!ahead && !behind) console.log(`pushed    ${base} = origin/${base} as of the last fetch (${git(repo, ["rev-parse", "--short", base])})`);
+  }
 }
 for (const pattern of options.temp) for (const path of matchPattern(pattern)) {
   if (worktreePaths.has(path.replace(/\\/g, "/").toLowerCase())) continue; // already listed as a worktree
@@ -170,7 +182,7 @@ for (const pattern of options.logs) for (const path of matchPattern(pattern)) {
   let stats; try { stats = statSync(path); } catch { console.log(`log       ${path}  unreadable`); continue; }
   console.log(`log       ${path}  modified=${when(stats.mtimeMs)}`);
 }
-const ports = String(options.ports ?? "").split(",").filter(Boolean).map(Number);
+const ports = options.ports.map(Number);
 const free = [];
 for (const port of ports) {
   // next dev on "localhost" may listen on ::1 only; probing 127.0.0.1 alone reported a running server as free.

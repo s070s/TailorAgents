@@ -206,10 +206,15 @@ function renameWithRetry(fromPath, toPath) {
 
 // Writes to a temp file in the same folder, then renames it over the target, so a crash never leaves a half-written file.
 function writeText(filePath, text) {
+  writeThroughTemp(filePath, normalizeLineEndings(text), "utf8");
+}
+
+function writeThroughTemp(filePath, text, encoding) {
+  requireLockStillHeld();
   fs.mkdirSync(path.dirname(filePath), { recursive: true });
   const tempPath = `${filePath}.${process.pid}.tmp`;
   try {
-    fs.writeFileSync(tempPath, normalizeLineEndings(text), "utf8");
+    fs.writeFileSync(tempPath, text, encoding);
     renameWithRetry(tempPath, filePath);
   } finally {
     fs.rmSync(tempPath, { force: true });
@@ -293,6 +298,14 @@ function removeLockFolder(lockDir) {
   }
 }
 
+// The lock folder of this run while it holds one.
+let heldLockDir = null;
+
+// A run held longer than the stale age can lose its lock to another one: writing then would drop that run's change.
+function requireLockStillHeld() {
+  if (heldLockDir && readLockOwner(heldLockDir)?.pid !== process.pid) fail("the lock was taken over, nothing written; run again");
+}
+
 // { lockDir } once this run holds the lock, or { busyMessage } when it was not free in time. A refused write of the owner
 // file is tried again in the folder this run made, which goes away with it: without an owner it would block everyone.
 function acquireProjectLock(root) {
@@ -309,6 +322,9 @@ function acquireProjectLock(root) {
       const isBusy = LOCK_BUSY_CODES.has(error.code);
       const isLate = Date.now() >= deadline;
       if (isMade && (!isBusy || isLate)) removeLockFolder(lockDir);
+      if (!isMade && (error.code === "ENOENT" || error.code === "ENOTDIR")) {
+        return { busyMessage: `the project lock ${lockDir} could not be made (${error.code}): the temp folder does not exist` };
+      }
       if (!isBusy) throw error;
       if (error.code === "EEXIST") removeStaleLock(lockDir);
       if (isLate) {
@@ -325,10 +341,15 @@ function acquireProjectLock(root) {
 function withProjectLock(root, body, whenBusy = fail) {
   const { lockDir, busyMessage } = acquireProjectLock(root);
   if (!lockDir) return whenBusy(busyMessage);
+  heldLockDir = lockDir;
   let released = false;
   const release = () => {
     if (released) return;
     released = true;
+    heldLockDir = null;
+    // Another run took the lock over: it is that run's now.
+    const owner = readLockOwner(lockDir);
+    if (owner && owner.pid !== process.pid) return;
     const error = removeLockFolder(lockDir);
     if (!error) return;
     // The work is done and this process ends: the next run takes the lock of a dead owner over.
@@ -388,7 +409,9 @@ function localIds(prefix, count) {
 }
 
 function isSafeId(id) {
-  return SAFE_ID.test(id ?? "") && !RESERVED_NAMES.test(id ?? "");
+  // tasks/index.json is the generated list, so no task may take that name.
+  if (typeof id !== "string" || id.toLowerCase() === "index") return false;
+  return SAFE_ID.test(id) && !RESERVED_NAMES.test(id);
 }
 
 // Repo-relative path for files inside the project root; others (a worktree's shared .git/info/exclude) stay absolute.
@@ -403,6 +426,22 @@ function runGit(cwd, args) {
   const result = spawnSync("git", args, { cwd, encoding: "utf8", timeout: GIT_TIMEOUT_MS, windowsHide: true });
   if (result.status !== 0) return null;
   return result.stdout.trim();
+}
+
+// git's own words (LC_ALL=C) for a folder that is in no work tree.
+const OUTSIDE_WORK_TREE = /not a git repository|must be run in a work tree/;
+
+// For the calls that look for the repository: null only when there is none (or no git). A repository git refuses or a git
+// that does not answer ends the run, so it is not taken for a folder without one.
+function findInRepository(cwd, args) {
+  const env = { ...process.env, LC_ALL: "C" };
+  const result = spawnSync("git", args, { cwd, encoding: "utf8", timeout: GIT_TIMEOUT_MS, windowsHide: true, env });
+  if (result.status === 0) return result.stdout.trim();
+  if (result.error?.code === "ENOENT" || OUTSIDE_WORK_TREE.test(result.stderr ?? "")) return null;
+  // rev-parse --verify --quiet: the name is no commit, which the caller reports.
+  if (result.status === 1) return null;
+  const reason = result.error?.code ?? String(result.stderr).trim().split("\n")[0];
+  return fail(`git failed in ${cwd}: ${reason}`);
 }
 
 // The texts schema 2.3 keeps only in the template: task files carry none of them (nothing reads them from a task).
@@ -468,7 +507,7 @@ function resolveRoot(options) {
     return root;
   }
   // One call gives the top level and the common git dir (git 2.31 and later).
-  const paths = runGit(process.cwd(), ["rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir"]);
+  const paths = findInRepository(process.cwd(), ["rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir"]);
   if (!paths) fail("not inside a git repository: pass --root <dir>");
   const [topLevel, commonDir] = paths.split("\n").map((line) => path.resolve(line.trim()));
   if (fs.existsSync(path.join(topLevel, PROJECT_SUBDIR))) return topLevel;
@@ -1044,6 +1083,7 @@ function requireNoLostWork(storedEntries, newEntries) {
 // Validates and converts every row, and checks every target, before writing anything: a bad row never leaves half an import.
 function prepareRows(paths, config, template, rows, force, changedEntries = []) {
   validateRows(rows);
+  rows.forEach((row) => requireSameCase(paths, row.id));
   const targets = rows.map((row) => path.join(paths.tasks, `${row.id}.json`));
   const storedEntries = loadTaskEntries(paths.tasks);
   const storedByFile = entriesByFile(storedEntries);
@@ -1313,6 +1353,7 @@ const TRACKING_PARTS = ["timestamps", "git", "human_intervention", "execution_hi
 function loadTaskFile(paths, taskId, isWriting = false) {
   const filePath = path.join(paths.tasks, `${taskId}.json`);
   if (!isSafeId(taskId) || !fs.existsSync(filePath)) fail(`no task file ${shortPath(paths.root, filePath)}`);
+  requireSameCase(paths, taskId);
   const task = migrateTask(readJson(filePath));
   const missingPart = isWriting ? TRACKING_PARTS.find((key) => !isPlainObject(task?.tracking?.[key])) : undefined;
   const problem = taskShapeProblem(task) ?? (missingPart ? `tracking.${missingPart} is missing` : null);
@@ -1369,7 +1410,7 @@ const COMMIT_HASH = /^[0-9a-f]{4,}$/i;
 // commit now, because such a name moves on. It must name a commit of the project's repository; a project outside git has
 // nothing to check against.
 function resolveCommit(root, optionName, name) {
-  if (name === undefined || runGit(root, ["rev-parse", "--git-dir"]) === null) return name;
+  if (name === undefined || findInRepository(root, ["rev-parse", "--git-dir"]) === null) return name;
   const hash = name.startsWith("-") ? null : runGit(root, ["rev-parse", "--verify", "--quiet", `${name}^{commit}`]);
   if (!hash) fail(`${optionName} ${name} is not a commit of this repository`);
   if (COMMIT_HASH.test(name) && hash.startsWith(name.toLowerCase())) return name;
@@ -1441,6 +1482,16 @@ function commandSet(paths, taskId, status, options) {
   writeText(filePath, toJsonText(task));
   buildProject(paths, config);
   console.log(`${taskId} -> ${status}`);
+  if (wasDone && status !== "done") noteDoneDependants(paths, taskId);
+}
+
+// A note, not a check problem: a task finished with --force may depend on an open one.
+function noteDoneDependants(paths, taskId) {
+  const dependants = loadTaskEntries(paths.tasks)
+    .map((entry) => entry.data)
+    .filter((task) => task.tracking?.status === "done" && asList(task.tracking.depends_on).includes(taskId))
+    .map((task) => task.task_id);
+  if (dependants.length > 0) console.log(`note: done tasks depend on it: ${dependants.join(", ")}`);
 }
 
 // ---------- add, edit, drop, split ----------
@@ -1536,8 +1587,16 @@ function contentFromOptions(options) {
 // The task file of an id, found without regard to case (Windows file names ignore it); undefined when there is none.
 function findTaskFile(paths, id) {
   if (!fs.existsSync(paths.tasks)) return undefined;
-  const wanted = `${id}.json`.toLowerCase();
-  return fs.readdirSync(paths.tasks).find((name) => name.toLowerCase() === wanted);
+  const fileName = `${id}.json`;
+  const names = fs.readdirSync(paths.tasks);
+  // The exact name first: a folder that already holds both spellings (Linux) stays usable.
+  return names.find((name) => name === fileName) ?? names.find((name) => name.toLowerCase() === fileName.toLowerCase());
+}
+
+// Windows opens a file under any letter case, so a wrong one would be written into the task and fail check.
+function requireSameCase(paths, id) {
+  const fileName = findTaskFile(paths, id);
+  if (fileName && fileName !== `${id}.json`) fail(`no task ${id}: the task is ${fileName.slice(0, -".json".length)}`);
 }
 
 function requireNewIds(paths, ids) {
@@ -1712,9 +1771,15 @@ function commandEdit(paths, taskId, options) {
   // Check the edited task as `check` would, before the file is touched.
   const entry = { file: `${taskId}.json`, data: JSON.parse(toJsonText(task)) };
   failWithProblems(importProblems(paths, config, template, [], [entry]), "after the edit; nothing was changed");
+  if (task.tracking.status === "done" && options["depends-on"] !== undefined) requireNoOpenDependency(paths, task);
   writeText(filePath, toJsonText(task));
   buildProject(paths, config);
   console.log(`${taskId} edited: ${changed.join(", ")}`);
+}
+
+function requireNoOpenDependency(paths, task) {
+  const open = openDependencies(task, loadTaskEntries(paths.tasks));
+  if (open.length > 0) fail(`${task.task_id} is done: it cannot depend on the open ${open.join(", ")}`);
 }
 
 function commandDrop(paths, taskId, options) {
@@ -1726,7 +1791,9 @@ function commandDrop(paths, taskId, options) {
   if (tracking.status === "done") fail(`${taskId} is done: a done task cannot be dropped`);
   tracking.status = DROPPED_STATUS;
   // The "dropped:" note is what `coverage` reads in tasks dropped before this status existed.
-  tracking.execution_history.resume_note = `dropped: ${options.reason.trim()}`;
+  const oldNote = tracking.execution_history.resume_note;
+  const noteBefore = oldNote ? ` (note before: ${oldNote})` : "";
+  tracking.execution_history.resume_note = `dropped: ${options.reason.trim()}${noteBefore}`;
   tracking.human_intervention.required = false;
   tracking.timestamps.updated_at = nowIso();
   writeText(filePath, toJsonText(task));
@@ -1759,6 +1826,14 @@ function giveSubtaskFields(rows, parent, inherited, existingEntries) {
   });
 }
 
+// Subtasks get orders below the parent and inherit its prerequisites, so none of those may share the parent's order.
+function requireOwnOrder(parent, entries) {
+  const parentOrder = parent.tracking.execution_order;
+  const dependencies = asList(parent.tracking.depends_on);
+  const same = entries.find(({ data }) => dependencies.includes(data.task_id) && data.tracking?.execution_order === parentOrder);
+  if (same) fail(`${parent.task_id} has the same order as ${same.data.task_id}: give it a higher one with edit --order first`);
+}
+
 function requireOpenSubtaskRows(rows) {
   rows.forEach((row, index) => {
     if (row.status === "done") fail(`row ${index}: a subtask cannot start as done (done rows are only for importing history)`);
@@ -1788,6 +1863,7 @@ function commandSplit(paths, parentId, rowsPath) {
   requireNewIds(paths, newRows.map((row) => row.id));
   const rowIds = rows.map((row) => row.id);
   const inherited = asList(parent.tracking.depends_on).filter((id) => !rowIds.includes(id));
+  requireOwnOrder(parent, storedEntries);
   giveSubtaskFields(newRows, parent, inherited, storedEntries);
   // The parent becomes the integration step: it keeps its own prerequisites, also waits for every subtask, and goes
   // back to todo so that the resume point reaches the subtasks first.
@@ -2306,21 +2382,27 @@ function markedBlockIndex(lines) {
   return lines.findIndex((line, index) => isMarker(line) && lines[index + 1]?.trimEnd() === IGNORE_PATTERN);
 }
 
+// latin1 is one character per byte, so a file in a Windows code page is written back as it was; the marker is ASCII.
+function readIgnoreFile(filePath) {
+  return fs.existsSync(filePath) ? fs.readFileSync(filePath, "latin1") : "";
+}
+
 function hasMarkedBlock(filePath) {
-  if (!filePath || !fs.existsSync(filePath)) return false;
-  return markedBlockIndex(splitLines(fs.readFileSync(filePath, "utf8"))) !== -1;
+  if (!filePath) return false;
+  return markedBlockIndex(splitLines(readIgnoreFile(filePath))) !== -1;
 }
 
 // Appends the marker and the ignore line, in the file's own line ending; returns true when the file changed.
 function addMarkedBlock(filePath) {
   if (hasMarkedBlock(filePath)) return false;
-  const text = fs.existsSync(filePath) ? fs.readFileSync(filePath, "utf8") : "";
+  const text = readIgnoreFile(filePath);
+  const startsAsUtf16 = text.startsWith("\xff\xfe") || text.startsWith("\xfe\xff");
+  if (startsAsUtf16) fail(`${filePath} is UTF-16: save it as UTF-8, then run again`);
   const newline = text.includes("\r\n") ? "\r\n" : "\n";
   const needsSeparator = text !== "" && !text.endsWith("\n");
   const separator = needsSeparator ? newline : "";
   const marker = needsSeparator ? IGNORE_MARKER_JOINED : IGNORE_MARKER;
-  fs.mkdirSync(path.dirname(filePath), { recursive: true });
-  fs.writeFileSync(filePath, `${text}${separator}${marker}${newline}${IGNORE_PATTERN}${newline}`, "utf8");
+  writeThroughTemp(filePath, `${text}${separator}${marker}${newline}${IGNORE_PATTERN}${newline}`, "latin1");
   return true;
 }
 
@@ -2328,13 +2410,13 @@ function addMarkedBlock(filePath) {
 // A block that added a newline to an unterminated last line takes that newline back, so the file is restored byte for byte.
 function removeMarkedBlock(filePath) {
   if (!hasMarkedBlock(filePath)) return false;
-  const lines = splitLines(fs.readFileSync(filePath, "utf8"));
+  const lines = splitLines(readIgnoreFile(filePath));
   const index = markedBlockIndex(lines);
   const wasJoined = lines[index].trimEnd() === IGNORE_MARKER_JOINED;
   const wasAtEnd = index + 2 === lines.length;
   lines.splice(index, 2);
   if (wasJoined && wasAtEnd && index > 0) lines[index - 1] = lines[index - 1].replace(/\r?\n$/, "");
-  fs.writeFileSync(filePath, lines.join(""), "utf8");
+  writeThroughTemp(filePath, lines.join(""), "latin1");
   return true;
 }
 
@@ -2344,20 +2426,20 @@ function gitignoreFile(root) {
 
 // Asked of git, not by comparing paths: a link or a short Windows name in the root would look like another folder.
 function isGitTopLevel(root) {
-  return runGit(root, ["rev-parse", "--show-prefix"]) === "";
+  return findInRepository(root, ["rev-parse", "--show-prefix"]) === "";
 }
 
 // .git/info/exclude of the main repository: a linked worktree shares it through the common git dir.
 // Null for a root below the git top level: the line matches only there, so for this project it is another project's line.
 function excludeFile(root) {
   if (!isGitTopLevel(root)) return null;
-  const commonDir = runGit(root, ["rev-parse", "--path-format=absolute", "--git-common-dir"]);
+  const commonDir = findInRepository(root, ["rev-parse", "--path-format=absolute", "--git-common-dir"]);
   if (!commonDir) return null;
   return path.join(path.resolve(commonDir), "info", "exclude");
 }
 
 function requireLocalModeRoot(root) {
-  if (!runGit(root, ["rev-parse", "--show-toplevel"])) fail("git mode local needs a git repository");
+  if (!findInRepository(root, ["rev-parse", "--show-toplevel"])) fail("git mode local needs a git repository");
   if (!isGitTopLevel(root)) fail("git mode local needs the project root to be the git top-level folder");
 }
 
@@ -2556,6 +2638,10 @@ function commandAdopt(paths, sourceFolder, options) {
   reportChanges(paths.root, created, changed);
   if (configExisted) console.log(`kept the existing config.json; the handoffs project.json is in archive/handoffs/${path.basename(source)}/`);
   console.log(`adopted ${entries.length} tasks and ${archiveItems.length} archive item(s) from ${source}`);
+  // Folders such as research or scripts stay the owner's choice, as some are large.
+  const copied = new Set([...ADOPT_ARCHIVE_ITEMS, "tasks", "TASKS.md"]);
+  const left = fs.readdirSync(source).filter((name) => !copied.has(name)).sort();
+  if (left.length > 0) console.log(`not copied: ${left.join(", ")}`);
   if (reorderedCount > 0) console.log(`${reorderedCount} open task(s) got another execution_order, so that each comes after what it depends on`);
   const { problems } = projectProblems(paths, config);
   if (problems.length > 0) console.log(`${problems.length} problem(s) left: run check`);

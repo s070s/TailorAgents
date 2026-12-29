@@ -92,7 +92,9 @@ describeEachClient(ALL_CLIENTS, target => {
 
   // A stand-in playwright-core (with its headless shell folder) whose page evaluates in the gate's own process, so a test
   // of the gate's logic needs no browser: loadPage(emit) is what page.goto runs, emit(message) is an uncaught page error.
-  function fakePlaywright(coreDir, loadPage = () => {}) {
+  // hungCloseMarker: close() then never ends and the server holds a handle, as a real browser process does; kill() writes
+  // that file and lets the handle go.
+  function fakePlaywright(coreDir, loadPage = () => {}, hungCloseMarker = '') {
     fs.mkdirSync(path.join(coreDir, '.local-browsers', 'chromium_headless_shell-1'), { recursive: true });
     fs.writeFileSync(path.join(coreDir, 'package.json'), JSON.stringify({ name: 'playwright-core', version: '1.0.0', main: 'index.js' }));
     fs.writeFileSync(path.join(coreDir, 'browsers.json'), JSON.stringify({ browsers: [{ name: 'chromium-headless-shell', revision: '1' }] }));
@@ -104,7 +106,10 @@ describeEachClient(ALL_CLIENTS, target => {
         evaluate: async expression => (0, eval)(expression),
       };
       const context = { newPage: async () => page };
-      const server = { wsEndpoint: () => '', close: async () => {} };
+      const marker = ${JSON.stringify(hungCloseMarker)};
+      const alive = marker ? setInterval(() => {}, 1000) : null;
+      const kill = async () => { clearInterval(alive); require('node:fs').writeFileSync(marker, 'killed'); };
+      const server = { wsEndpoint: () => '', close: marker ? () => new Promise(() => {}) : async () => {}, kill };
       exports.chromium = { launchServer: async () => server, connect: async () => ({ newContext: async () => context }) };
     `);
     return { PLAYWRIGHT_CORE_DIR: coreDir, PLAYWRIGHT_CORE: '', PLAYWRIGHT_BROWSERS_PATH: path.join(coreDir, '.local-browsers') };
@@ -228,6 +233,15 @@ describeEachClient(ALL_CLIENTS, target => {
     }
   });
 
+  fullTest('a browser that does not close is killed after the close time limit, and the gate still reports', () => {
+    const marker = path.join(testDir, 'killed.txt');
+    const env = fakePlaywright(path.join(testDir, 'core-hung'), undefined, marker);
+    const args = ['--url', 'about:blank', '--ready', 'true', '--run', '[{ name: "one", pass: true }]'];
+    const { status, json } = gate(args, { ...env, BROWSER_GATE_CLOSE_TIMEOUT_MS: '500' });
+    assert.equal(status, 0, JSON.stringify(json));
+    assert.equal(fs.readFileSync(marker, 'utf8'), 'killed');
+  });
+
   // R4-SCHEAVY-10: heavy.mjs shows the last 20 lines of a failure and cuts each at 400 characters
   fullTest('many long failures and page errors: short lines before the JSON summary, whole when run under heavy.mjs', () => {
     const env = fakePlaywright(path.join(testDir, 'core-many'), emit => { for (let at = 1; at <= 8; at++) emit(`page error ${at}\n${'p'.repeat(300)}`); });
@@ -314,7 +328,7 @@ describeEachClient(ALL_CLIENTS, target => {
     const coreDir = path.join(projectDir, 'node_modules', 'playwright-core');
     fs.mkdirSync(coreDir, { recursive: true });
     fs.writeFileSync(path.join(coreDir, 'package.json'), JSON.stringify({ name: 'playwright-core', version: '1.0.0', main: 'index.js' }));
-    fs.writeFileSync(path.join(coreDir, 'index.js'), 'exports.chromium = { launch: async () => { throw new Error("fake launch"); } };\n');
+    fs.writeFileSync(path.join(coreDir, 'index.js'), 'exports.chromium = { launchServer: async () => { throw new Error("fake launch"); } };\n');
     fs.writeFileSync(path.join(coreDir, 'browsers.json'), JSON.stringify({ browsers: [{ name: 'chromium-headless-shell', revision: '1' }] }));
     const browsers = path.join(testDir, 'project-browsers');
     fs.mkdirSync(path.join(browsers, 'chromium_headless_shell-1'), { recursive: true });
@@ -333,6 +347,7 @@ describeEachClient(ALL_CLIENTS, target => {
     });
     const json = JSON.parse(run.stdout.trim().split(/\r?\n/).filter(Boolean).pop());
     assert.notEqual(json.stage, 'playwright', run.stdout + run.stderr);
+    assert.match(json.error, /fake launch/);
     assert.equal(fs.existsSync(marker), false, 'npm root -g ran although the current folder had a usable copy');
   });
 

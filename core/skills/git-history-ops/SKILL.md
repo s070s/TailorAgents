@@ -17,7 +17,7 @@ Not for: everyday low-output commands (skill git-gh); choosing, merging, collaps
 
 ## Split staged changes into commits
 1. Stage everything that belongs to the job (`git add <paths>`), then `node "{{agents:skills-dir}}/git-history-ops/scripts/split-staged.mjs" plan`. It refuses outside a repo, with nothing staged, in a merge or rebase, or on a detached HEAD; it makes `backup/<date>-split`, saves the staged diff, and prints one numbered line per hunk (file and hunk header; a binary file or mode change is one line).
-2. Group the numbers by feature or reason (read the hunks with `git diff --cached` before the plan, or `git diff` after it). A rename is a delete and an add: put both in one group.
+2. Group the numbers by feature or reason (read the hunks with `git diff --cached`, before or after the plan: it leaves them staged). A rename is a delete and an add: put both in one group.
 3. For each group, in a sensible order (foundations first): `node "{{agents:skills-dir}}/git-history-ops/scripts/split-staged.mjs" commit --ids 1,3-4 --message "<one sentence in the repo's style>"`. Take the style from `git log --oneline -n 10`. Check each time: it prints the new sha and what is left. A commit that fails (a hook says no) puts the staging back and prints the hook's output: fix the cause and repeat the same call. Slow hooks: give the call a time limit that covers them.
 4. When it prints `all hunks committed`: `git status -sb` is clean and `git diff <backup>` shows the whole change, nothing missing. Run the project's build or tests once if the order could break the middle commits.
 Without the script, for whole files only: unstage with `git restore --staged .` (index only, the files stay), then `git add <paths>` and `git commit -m` per group.
@@ -31,7 +31,7 @@ Without the script, for whole files only: unstage with `git restore --staged .` 
 2. Add the remote and fetch as in the trial (name it after the repo, not `trial-`).
 3. At the repo root:
    - Same folder level: `git merge --no-commit --no-ff --allow-unrelated-histories <remote>/<branch>`.
-   - Under a subfolder: `git merge -s ours --no-commit --allow-unrelated-histories <remote>/<branch>`, then `git read-tree --prefix=<folder>/ -u <remote>/<branch>` (stops if the folder exists). Later merges from that remote use `-X subtree=<folder>`.
+   - Under a subfolder: `git merge -s ours --no-commit --allow-unrelated-histories <remote>/<branch>`, then `git read-tree --prefix=<folder>/ -u <remote>/<branch>` (`<folder>` must be new: `git ls-tree -d HEAD <folder>` prints nothing. read-tree stops only on a path both sides have, else it mixes their files). Later merges from that remote use `-X subtree=<folder>`.
 4. Conflicts: `git diff --name-only --diff-filter=U`; resolve each as `references/conflicts.md` of skill branch-merge says, keeping both intents, then `git add <file>`.
 5. Build and test while the merge is open (`git merge --abort` returns to the backup state if it cannot be fixed). Only then `git commit -m "<one sentence>"`. `git remote remove <remote>` when the owner does not want it kept.
 

@@ -3,7 +3,7 @@ name: test-coverage
 description: "Measure coverage, test uncovered critical code, find weak tests by mutation testing. Use to improve coverage."
 ---
 
-Every build, test and tool run below is a heavy job: `node {{agents:config-dir}}/scripts/heavy.mjs -- <cmd>`. Output goes to
+Every build, test and tool run below is a heavy job: `node "{{agents:config-dir-home}}/scripts/heavy.mjs" -- <cmd>`. Output goes to
 `<temp>/test-coverage/`, never into the repo.
 
 1. Plan: `node "{{agents:test-coverage-1}}/../performance-engineering/scripts/plan.mjs" <project folder> --roles tests,coverage,mutation`.

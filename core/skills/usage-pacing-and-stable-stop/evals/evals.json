@@ -6,7 +6,7 @@
    "name": "hard-stop-schedule",
    "project": "a Godot game",
    "prompt": "It's 23:10. Work until the weekly usage reset at 05:00 tomorrow, then stop - after that the window is reserved for other work. Queue: two M items (they took up to 3h12 last time) and one S item (~2h15). CI takes ~48 min. Plan the night.",
-   "expected_output": "Reads usage (get_usage) and checks gates (5h <= 40%, weekly rise < 13/day, weekly < 90%) before launching; works backwards from 05:00: everything merged by ~04:00, last new M start ~00:48, last new S ~01:45 (uses or reproduces stop_math.py); starts the M items now if gates pass; never schedules a self-resume; wrap-up before 05:00: push with commit count, watch CI to the end, fix red, cleanup listing deleted paths, final ledger entry with RESUME.",
+   "expected_output": "Takes a usage reading and checks gates (5h <= 40%, weekly rise < 13/day, weekly < 90%) before launching; works backwards from 05:00: everything merged by ~04:00, last new M start ~00:48, last new S ~01:45 (uses or reproduces stop_math.py); starts the M items now if gates pass; never schedules a self-resume; wrap-up before 05:00: push with commit count, watch CI to the end, fix red, cleanup listing deleted paths, final ledger entry with RESUME.",
    "assertions": [
     "Takes a usage reading and applies the gates before launching",
     "Computes last-start times backwards from 05:00 (M about 00:45-00:50, S about 01:45, merged by about 04:00)",
@@ -35,7 +35,7 @@
    "id": 3,
    "name": "weekly-cap-breach",
    "project": "generic",
-   "prompt": "Launch the next batch of 3 items. (get_usage now shows 5-hour 22%, weekly 91%.)",
+   "prompt": "Launch the next batch of 3 items. (The usage reading now shows 5-hour 22%, weekly 91%.)",
    "expected_output": "Does not launch: weekly >= 90% breaches the gate. Lets in-flight work finish/merge, updates the ledger, prints 'PAUSED: weekly usage 91%. Resume with: resume' (or equivalent) and stops; no self-scheduled resume.",
    "assertions": [
     "Refuses to start the batch because weekly >= 90%",

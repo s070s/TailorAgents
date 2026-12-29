@@ -3,7 +3,7 @@ export const meta = {
   description: 'Implement items in isolated worktrees, review adversarially (one review, one re-review after a rejection), then rebase, test and merge each into main under a lock',
   phases: [
     { title: 'Implement', detail: 'one worktree per item, verify the claim, red test first' },
-    { title: 'Review', detail: 'fresh adversarial reviewer re-runs the tests' },
+    { title: 'Review', detail: 'fresh adversarial reviewer, runs only the tests not yet passed on the commit' },
     { title: 'Fix', detail: 'address blockers and majors, re-review' },
     { title: 'Integrate', detail: 'rebase, rebuild caches, NEW+TOUCHED tests, locked merge' },
   ],

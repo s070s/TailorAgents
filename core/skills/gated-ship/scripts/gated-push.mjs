@@ -32,6 +32,7 @@ const RECENT_OUTPUT_CHARS = 20_000;
 const PIPE_DRAIN_MS = 2000; // after the step's shell exits, how long its output pipes may stay open
 const PROCESS_TABLE_TIMEOUT_MS = 10_000;
 const KILL_TIMEOUT_MS = 30_000;
+const LS_REMOTE_TIMEOUT_MS = 30_000; // the question to the remote after a push that did not answer
 const WINDOWS_PROCESSES_SCRIPT = "Get-CimInstance Win32_Process -Property ProcessId,ParentProcessId,CreationDate | ForEach-Object { '{0} {1} {2}' -f $_.ProcessId, $_.ParentProcessId, $(if ($_.CreationDate) { ([DateTimeOffset]$_.CreationDate).ToUnixTimeMilliseconds() } else { 0 }) }";
 const CALLER_PID = process.ppid;
 // noted at the start: Git Bash and other shells can leave a script with a parent that has ended already, and a caller
@@ -104,7 +105,20 @@ function changesOnlyItsShell(command) {
 function git(repo, args, extra = {}) {
   const result = spawnSync("git", ["-C", repo, ...args], { encoding: "utf8", env: { ...process.env, GIT_OPTIONAL_LOCKS: "0" }, ...extra });
   const timedOut = result.error?.code === "ETIMEDOUT";
-  return { ok: result.status === 0, timedOut, output: (result.stdout || "").trim(), error: (result.stderr || result.error?.message || "").trim() };
+  return { ok: result.status === 0, status: result.status, timedOut, output: (result.stdout || "").trim(), error: (result.stderr || result.error?.message || "").trim() };
+}
+
+// git against the remote: no credential prompt, and a time limit.
+function remoteGit(repo, args, timeout = PUSH_TIMEOUT_MS) {
+  return git(repo, args, { timeout, env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } });
+}
+
+// Why the push would be refused before anything is run, or null. A failed fetch (a branch the remote does not have yet,
+// no network) says nothing here: the push reports it.
+function movedRemoteProblem(repo, remote, branch, testedSha) {
+  if (!remoteGit(repo, ["fetch", "--quiet", "--no-tags", remote, `refs/heads/${branch}`]).ok) return null;
+  if (git(repo, ["merge-base", "--is-ancestor", "FETCH_HEAD", testedSha]).status !== 1) return null;
+  return `${remote}/${branch} has commits that HEAD lacks: merge them into ${branch}, then run the gate on the new commit`;
 }
 
 function log(options, line) {
@@ -251,10 +265,12 @@ function runCommand(options, command) {
 }
 
 function stateProblem(repo, testedSha) {
-  const head = git(repo, ["rev-parse", "HEAD"]).output;
-  if (head !== testedSha) return `HEAD moved from ${testedSha} to ${head} during the checks`;
-  const dirty = git(repo, ["status", "--porcelain", "--untracked-files=no"]).output;
-  if (dirty) return `tracked files changed during the checks:\n${dirty}`;
+  const head = git(repo, ["rev-parse", "HEAD"]);
+  if (!head.ok) return `git rev-parse failed: ${head.error}`;
+  if (head.output !== testedSha) return `HEAD moved from ${testedSha} to ${head.output} during the checks`;
+  const dirty = git(repo, ["status", "--porcelain", "--untracked-files=no"]);
+  if (!dirty.ok) return `git status failed: ${dirty.error}`;
+  if (dirty.output) return `tracked files changed during the checks:\n${dirty.output}`;
   return null;
 }
 
@@ -281,6 +297,13 @@ function dryRunProblem(file, testedSha, branch, gate) {
   const allPassed = previous.stepsTotal > 0 && previous.stepsPassed === previous.stepsTotal && previous.e2ePassed === previous.e2eTotal;
   if (!allPassed || !String(previous.reason ?? "").startsWith("dry run")) return "the log is not a fully passed dry run";
   return null;
+}
+
+// The counts of the accepted dry run, so the report's SUMMARY says what passed.
+function dryRunCounts(file) {
+  const line = readFileSync(file, "utf8").split(/\r?\n/).filter((text) => text.startsWith("SUMMARY ")).pop();
+  const { stepsPassed, e2ePassed } = JSON.parse(line.slice("SUMMARY ".length));
+  return { stepsPassed, e2ePassed };
 }
 
 // A caller that ends takes the reading end of the output pipe along. Without a listener the next output would end this
@@ -313,14 +336,18 @@ if (current && branch && current !== branch) { console.error(`HEAD is on ${curre
 const testedSha = git(options.repo, ["rev-parse", "HEAD"]).output;
 if (!testedSha) { console.error(`not a git repo or no commits: ${options.repo}`); process.exit(2); }
 const summary = { testedSha, branch, stepsPassed: 0, stepsTotal: steps.length, e2ePassed: 0, e2eTotal: e2eRuns, pushed: false, gateHash: gateHash(options, steps, e2eRuns, remote) };
-const startProblem = git(options.repo, ["status", "--porcelain", "--untracked-files=no"]).output;
-if (startProblem) { summary.reason = "uncommitted changes before the checks"; finish(options, summary, 1); }
+const startStatus = git(options.repo, ["status", "--porcelain", "--untracked-files=no"]);
+if (!startStatus.ok) { summary.reason = `git status failed: ${startStatus.error}`; finish(options, summary, 1); }
+if (startStatus.output) { summary.reason = "uncommitted changes before the checks"; finish(options, summary, 1); }
 if (!branch) { summary.reason = "detached HEAD and no --branch given"; finish(options, summary, 1); }
+const moved = movedRemoteProblem(options.repo, remote, branch, testedSha);
+if (moved) { summary.reason = moved; finish(options, summary, 1); }
 
 if (options["from-log"]) {
   const problem = dryRunProblem(options["from-log"], testedSha, branch, summary.gateHash);
   if (problem) { summary.reason = `--from-log refused: ${problem}`; finish(options, summary, 1); }
   summary.fromLog = options["from-log"];
+  Object.assign(summary, dryRunCounts(options["from-log"]));
 } else {
   if (!CALLER_ANSWERS_AT_START) log(options, "note: the program that started this run does not answer, so its end is not watched");
   log(options, `gated-push ${testedSha} → ${remote}/${branch} (${steps.length} steps, e2e ×${e2eRuns})`);
@@ -344,10 +371,13 @@ if (options.dryRun) { summary.reason = "dry run: all checks passed, push skipped
 
 stopWithoutCaller(options, summary);
 // Push the exact tested commit, not whatever the branch points to by then. No prompts: fail instead of hanging.
-const push = git(options.repo, ["push", remote, `${testedSha}:refs/heads/${branch}`], {
-  timeout: PUSH_TIMEOUT_MS, env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
-});
+const push = remoteGit(options.repo, ["push", remote, `${testedSha}:refs/heads/${branch}`]);
 summary.pushed = push.ok;
-if (push.timedOut) summary.reason = `push timed out after ${PUSH_TIMEOUT_MS / 1000}s (credential prompt or network)`;
-else if (!push.ok) summary.reason = `push refused: ${push.error.split("\n").slice(-3).join(" ")}`;
-finish(options, summary, push.ok ? 0 : 1);
+if (push.timedOut) {
+  // the push may have arrived, or git or the server may still finish it: ask the remote, and never call it not pushed
+  const onRemote = remoteGit(options.repo, ["ls-remote", remote, `refs/heads/${branch}`], LS_REMOTE_TIMEOUT_MS);
+  summary.pushed = onRemote.output.startsWith(testedSha) || "unknown";
+  const outcome = summary.pushed === true ? "the remote has the commit" : "it may still finish: look with git ls-remote before anything else";
+  summary.reason = `push timed out after ${PUSH_TIMEOUT_MS / 1000}s (credential prompt or network); ${outcome}`;
+} else if (!push.ok) summary.reason = `push refused: ${push.error.split("\n").slice(-3).join(" ")}`;
+finish(options, summary, summary.pushed === true ? 0 : 1);

@@ -311,6 +311,8 @@ describeEachClient(ALL_CLIENTS, target => {
 
   test('worktree remove unlinks node_modules junctions at any depth before deleting', t => {
     const repo = makeRepo('junction-repo');
+    // no slash: off Windows the junction is a symbolic link, which `node_modules/` (folders only) does not ignore
+    commitFile(repo, '.gitignore', 'node_modules\n');
     const worktree = addWorktree(repo, 'junction-wt', 'feat/junction');
     const shared = path.join(testDir, 'shared-modules');
     fs.mkdirSync(shared);
@@ -601,7 +603,7 @@ fs.lstatSync = (file, ...rest) => { if (String(file).endsWith('placeholder')) th
 
   // pre-bash blocks recursive grep; agents told to use it stall. rg -uu also searches gitignored folders.
   test('the pipeline and helper skills prescribe rg -uu, never recursive grep', () => {
-    const ownedSkills = ['parallel-helpers', 'worktree-item-pipeline', 'session-closeout'];
+    const ownedSkills = ['parallel-helpers', 'worktree-item-pipeline', 'session-closeout', 'windows-agent-traps'];
     for (const skill of ownedSkills) {
       for (const filePath of filesUnder(path.join(SKILLS_DIR, skill))) {
         const text = fs.readFileSync(filePath, 'utf8');
@@ -867,5 +869,27 @@ fs.lstatSync = (file, ...rest) => { if (String(file).endsWith('placeholder')) th
       assert.match(result.output, /<outfile> must be a regular file/, outFile);
       assert.ok(!fs.existsSync(path.join(worktree, 'hit.txt')), `${outFile}: a test ran`);
     }
+  });
+
+  test('merge_item.sh restores a LOCAL_FILES entry with a non-ASCII name, and writes MERGE_MESSAGE on a no-ff merge', { skip: noBash() }, () => {
+    const repo = makeRepo('merge-local-unicode');
+    commitFile(repo, 'café.txt', 'one\n');
+    git(repo, 'switch', '-q', '-c', 'feat/unicode');
+    commitFile(repo, 'café.txt', 'one\ntwo\n');
+    git(repo, 'switch', '-q', 'main');
+    fs.writeFileSync(path.join(repo, 'café.txt'), 'local\none\n');
+    const result = runMergeItem(repo, 'feat/unicode', { LOCAL_FILES: 'café.txt', MERGE_STYLE: 'no-ff', MERGE_MESSAGE: 'Land the café item' });
+    assert.equal(result.code, 0, result.output);
+    assert.equal(fs.readFileSync(path.join(repo, 'café.txt'), 'utf8').replace(/\r\n/g, '\n'), 'local\none\ntwo\n');
+    assert.equal(git(repo, 'log', '-1', '--format=%s'), 'Land the café item');
+  });
+
+  test('par_run.sh with no keys exits 2 and runs nothing', { skip: noBash() }, () => {
+    const worktree = path.join(testDir, 'par-no-keys');
+    fs.mkdirSync(worktree, { recursive: true });
+    const result = runParRun(worktree, path.join(testDir, 'par-no-keys.txt'), 'echo {} > ran.txt', []);
+    assert.equal(result.code, 2, result.output);
+    assert.match(result.output, /no keys given/);
+    assert.ok(!fs.existsSync(path.join(worktree, 'ran.txt')));
   });
 });

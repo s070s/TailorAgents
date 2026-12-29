@@ -3,7 +3,7 @@ name: code-health
 description: "Run a project's tests, analyzers, linters, type checks; fix all findings. Use to lint, type-check, improve code health."
 ---
 
-Every build, test and tool run below is a heavy job: `node {{agents:config-dir}}/scripts/heavy.mjs -- <cmd>`. Output goes to
+Every build, test and tool run below is a heavy job: `node "{{agents:config-dir-home}}/scripts/heavy.mjs" -- <cmd>`. Output goes to
 `<temp>/code-health/`, never into the repo.
 
 1. Plan: `node "{{agents:code-health-1}}/../performance-engineering/scripts/plan.mjs" <project folder> --roles tests,analyze`.

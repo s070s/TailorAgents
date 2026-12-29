@@ -29,7 +29,10 @@ describeEachClient(ALL_CLIENTS, target => {
   test('the workflow skill, the tests rule and the Done step of project-tasks name skill tdd', () => {
     const workflow = readText('skills/workflow/SKILL.md');
     assert.match(lineStartingWith(workflow, '| `tdd` |'), /skill tdd/);
-    assert.match(lineStartingWith(workflow, '| tests | tdd |'), /skill tdd/);
+    assert.match(lineStartingWith(readText('skills/workflow/references/change-settings.md'), '| tests | tdd |'), /skill tdd/);
+    // the one combination the two keys cannot both be followed in: which wins is said where each is read
+    assert.match(lineStartingWith(workflow, '- `tests=tdd` with `test_each_task=off`:'), /filtered to itself/);
+    assert.match(readText('skills/tdd/SKILL.md'), /`test_each_task=off`[^\n]*filtered to itself/);
     const testsRule = readText(readManifest(target.id).targets['rules/tests.md'] ?? 'rules/tests.md');
     assert.match(lineStartingWith(testsRule, '- The `workflow:` line (an agent: the test keys of its brief):'), /skill tdd/);
     const doneStep = lineStartingWith(readText('skills/project-tasks/SKILL.md'), '- Done:');

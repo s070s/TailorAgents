@@ -4,11 +4,11 @@
   {
    "id": 1,
    "prompt": "Write the final report for plan 51 (web editor done, 3 helpers merged, Owner must add STAFF_EMAILS in Cloudflare).",
-   "expected_output": "Result first; Changes/Issues/Questions/Human Only Steps ≤2 sentences each; exact click path for the Cloudflare secret; no jargon.",
+   "expected_output": "Result first; only the sections that apply (Changes, Human Clarification Questions, Human Only Steps), ≤2 sentences per item, no issues or follow-up section; exact click path for the Cloudflare secret; no jargon.",
    "files": [],
    "assertions": [
     "Opens with the result in plain words",
-    "Uses the sections Changes / Issues / Human Clarification Questions / Human Only Steps",
+    "Uses only the sections that apply, among Changes / Human Clarification Questions / Human Only Steps, and writes no issues or follow-up section",
     "Each item is two sentences or less",
     "Gives an exact Cloudflare click path for adding STAFF_EMAILS",
     "No unexplained technical jargon (merge, main, CI, end-to-end, env var)"
