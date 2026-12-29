@@ -5271,25 +5271,27 @@ function nodeCodeIndex(args) {
 const pythonCodeIndex = args => shortOptionWords(PYTHON_OPTIONS, args).code;
 
 // The code word (perl -we <code>, ruby -r json -e <code>, or the option itself when the code is glued to it: -c'...') and
-// the script word among an interpreter's arguments, each -1 when there is none. The letters of a short option group are
-// read one by one: `code` takes code as its value, `values` another value, `module` a module instead of a script, and the
-// rest of the word is the value of a letter of `glued`.
+// the script word among an interpreter's arguments, each -1 when there is none, and the code's `text` without the option
+// letters ('' when there is none). The letters of a short option group are read one by one: `code` takes code as its value,
+// `values` another value, `module` a module instead of a script, and the rest of the word is the value of a letter of `glued`.
 function shortOptionWords({ code, values, module = '', glued = '' }, args) {
   for (let index = 0; index < args.length; index++) {
     const arg = args[index];
     // python - <file>: the code comes from the input
-    if (arg === '-') return { code: -1, script: args.findIndex((word, at) => at > index && !word.startsWith('-')) };
-    if (!arg.startsWith('-')) return { code: -1, script: index };
+    if (arg === '-') return { code: -1, script: args.findIndex((word, at) => at > index && !word.startsWith('-')), text: '' };
+    if (!arg.startsWith('-')) return { code: -1, script: index, text: '' };
     for (let position = 1; position < arg.length && /[A-Za-z\d]/.test(arg[position]); position++) {
       const letter = arg[position];
       const isLast = position === arg.length - 1;
-      if (code.includes(letter)) return { code: isLast ? index + 1 : index, script: -1 };
-      if (module.includes(letter)) return { code: -1, script: -1 };
+      if (code.includes(letter)) {
+        return { code: isLast ? index + 1 : index, script: -1, text: isLast ? args[index + 1] || '' : arg.slice(position + 1) };
+      }
+      if (module.includes(letter)) return { code: -1, script: -1, text: '' };
       if (values.includes(letter) && isLast) index++;
       if (values.includes(letter) || glued.includes(letter)) break;
     }
   }
-  return { code: -1, script: -1 };
+  return { code: -1, script: -1, text: '' };
 }
 
 // The code words a program runs from its own flag (node -e, python -c, pwsh -Command ...), without the $( ) that
@@ -6292,12 +6294,21 @@ function interpreterScriptIndex(name, args) {
   return -1;
 }
 
-// The index of the code text an interpreter runs (node -e <code>, --eval=<code>, python -X utf8 -c <code>); -1 when none.
-function interpreterCodeIndex(name, args) {
-  if (SHORT_OPTIONS.has(name)) return shortOptionWords(SHORT_OPTIONS.get(name), args).code;
-  if (!POWERSHELL_SHELL_WORDS.has(name)) return nodeCodeIndex(args);
-  const first = args.findIndex(arg => POWERSHELL_CODE_FLAGS.has(arg) || !arg.startsWith('-'));
-  return first >= 0 && POWERSHELL_CODE_FLAGS.has(args[first]) ? first + 1 : -1;
+// The code an interpreter runs from its own flag (node -e <code>, --eval=<code>, python -X utf8 -c <code>): the index of the
+// word that holds it, -1 when there is none, and its text without the flag it may be glued to (python -c'<code>').
+function interpreterCode(name, args) {
+  if (SHORT_OPTIONS.has(name)) {
+    const { code, text } = shortOptionWords(SHORT_OPTIONS.get(name), args);
+    return { index: code, text };
+  }
+  let index = -1;
+  if (POWERSHELL_SHELL_WORDS.has(name)) {
+    const first = args.findIndex(arg => POWERSHELL_CODE_FLAGS.has(arg) || !arg.startsWith('-'));
+    if (first >= 0 && POWERSHELL_CODE_FLAGS.has(args[first])) index = first + 1;
+  } else {
+    index = nodeCodeIndex(args);
+  }
+  return { index, text: (args[index] || '').replace(/^--(?:eval|print)=/, '') };
 }
 
 // The argument indexes a copy writes: cp's last positional or its -t value, Copy-Item's -Destination or second
@@ -6388,10 +6399,10 @@ function guardUse(name, args, namedIndexes, dialect, tokens) {
   }
   if (CODE_INTERPRETERS.has(name)) {
     const script = interpreterScriptIndex(name, args);
-    const code = interpreterCodeIndex(name, args);
+    const code = interpreterCode(name, args);
     const configDirValues = name === 'node' ? ownWorkflowConfigDirIndexes(args, script, tokens) : new Set();
     const harmless = index => index === script || configDirValues.has(index)
-      || (index === code && !WRITE_CODE.test(args[index]));
+      || (index === code.index && !WRITE_CODE.test(code.text));
     return namedIndexes.every(harmless) ? 'read' : 'write';
   }
   if (name === 'tar' || name === 'bsdtar') return tarUse(args, namedIndexes);
@@ -6969,7 +6980,9 @@ const writesFiles = code => WRITE_CODE.test(code.replace(CODE_TEXT_CALL, '.text(
 // `writesOnly`: only code and shell commands that may write.
 function relativePathInCode(scope, context, rootOf, writesOnly) {
   if (!CODE_INTERPRETERS.has(scope.name)) return undefined;
-  const codes = [...scope.codes, ...scope.args.filter(arg => arg.includes('('))].filter(code => !writesOnly || writesFiles(code));
+  const { index: codeIndex, text: codeText } = interpreterCode(scope.name, scope.args);
+  const codes = [...scope.codes, ...scope.args.map((arg, index) => (index === codeIndex ? codeText : arg)).filter(arg => arg.includes('('))]
+    .filter(code => !writesOnly || writesFiles(code));
   const folders = codes.length === 0 ? [] : runFolders(context);
   if (folders.length === 0) return undefined;
   // (no shell expands a {a,b} in a code, and the globs of Python and Node leave out names that start with a dot)
@@ -7189,11 +7202,13 @@ function checkInstalledGuards(scope, command, context) {
   if (start < words.length && DOTNET_READ_WORD.test(words[start])) return;
   const namedIndexes = [];
   let shown = null;
-  const code = CODE_INTERPRETERS.has(name) ? interpreterCodeIndex(name, args) : -1;
-  const codeIndex = code >= 0 ? start + 1 + code : -1;
+  const ownCode = CODE_INTERPRETERS.has(name) ? interpreterCode(name, args) : { index: -1 };
+  const codeIndex = ownCode.index >= 0 ? start + 1 + ownCode.index : -1;
   // a word with spaces is a text (a --note, a message), not one path: only an interpreter's code is searched as text
-  const namesGuard = (word, index) => (/\s/.test(word) && index !== codeIndex
-    ? foreign.guardRootOfWord(word, directories, options) : guardOf(word));
+  const namesGuard = (word, index) => {
+    if (index === codeIndex) return guardOf(ownCode.text);
+    return /\s/.test(word) ? foreign.guardRootOfWord(word, directories, options) : guardOf(word);
+  };
   words.forEach((word, index) => {
     // the program a command runs is executed, not written (but a .NET call word holds its arguments)
     if (!isChecked(index) || (index === start && !word.includes('(')) || !namesGuard(word, index)) return;
@@ -7304,8 +7319,7 @@ function checkSwitchSettingsWrites(scope, command, context) {
   if (target) refuse(target);
   const { name, args, words, start, isChecked, codes } = scope;
   if (name === null) return;
-  const code = CODE_INTERPRETERS.has(name) ? args[interpreterCodeIndex(name, args)] : undefined;
-  const writingCode = [...codes, ...(code === undefined ? [] : [code])]
+  const writingCode = [...codes, ...(CODE_INTERPRETERS.has(name) ? [interpreterCode(name, args).text] : [])]
     .find(text => namesSwitchFileInCode(text) && WRITE_CODE.test(text));
   if (writingCode) refuse(writingCode);
   // $f -eq '.codex/config.toml', if ($changed -contains $f), foreach ($f in 'a', '.codex/config.toml')
@@ -11326,7 +11340,7 @@ function pipedInterpreterCode(commands, command, producer, dialect) {
   const script = interpreterScriptIndex(name, args);
   const stdin = args.indexOf('-');
   const readsStdin = script < 0 || (stdin >= 0 && stdin <= script);
-  if (!readsStdin || args.includes('-m') || interpreterCodeIndex(name, args) >= 0) return [];
+  if (!readsStdin || args.includes('-m') || interpreterCode(name, args).index >= 0) return [];
   const text = pipedText(commands, producer, dialect, (printer, printerDialect) => (printsOnlyHeredocs(printer)
     ? printer.heredocs.map(heredoc => heredoc.body).join('\n') : producerScriptText(printer, printerDialect)));
   return text === null ? [] : [text];
