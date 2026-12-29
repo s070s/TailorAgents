@@ -631,4 +631,46 @@ describeEachClient(ALL_CLIENTS, target => {
     // the hook keeps 2 seconds of the deadline for itself
     assertNotChecked(project.edit('a.md', 'tool-hangs', { AGENT_HOOK_DEADLINE_MS: String(Date.now() + 3500) }));
   });
+
+  test('post-edit-write says why a tool could not start and does not call the edit faulty', () => {
+    const project = projectWithFakeTools({ 'a.go': 'package a\n' }, {});
+    // a file that is no program: the start itself fails, as it does without execute permission
+    const gofmt = path.join(project.toolsFolder, process.platform === 'win32' ? 'gofmt.exe' : 'gofmt');
+    fs.writeFileSync(gofmt, 'no program');
+    fs.chmodSync(gofmt, 0o755);
+    const result = project.edit('a.go', 'cannot-start');
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(contextOf(result), /^gofmt\S* not checked \(error \w+\) on .*a\.go$/);
+  });
+
+  test('post-edit-write keeps a line that was added while it asked git about the line ends', () => {
+    const repo = crlfRepo();
+    const created = path.join(repo, 'docs', 'raced.md');
+    fs.writeFileSync(created, 'x\ny\n');
+    // another writer adds a line at the hook's last git question, after it read the file
+    const preload = path.join(HOOK_TEMP, 'append-at-check-attr.cjs');
+    fs.writeFileSync(preload, [
+      "const childProcess = require('child_process');",
+      'const spawnSync = childProcess.spawnSync;',
+      'childProcess.spawnSync = (command, args, options) => {',
+      `  if (args.includes('check-attr')) require('fs').appendFileSync(${JSON.stringify(created)}, 'added meanwhile\\n');`,
+      '  return spawnSync(command, args, options);',
+      '};',
+    ].join('\n'));
+    const input = JSON.stringify({ tool_input: { file_path: created, ...WRITE }, session_id: 'post-edit-test' });
+    const environment = hookEnvironment(HOOK_TEMP, { NODE_OPTIONS: `--require "${preload.replaceAll('\\', '/')}"` });
+    const result = spawnSync(process.execPath, [HOOK], { input, encoding: 'utf8', timeout: RUN_TIMEOUT_MS, env: environment, cwd: repo });
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(fs.readFileSync(created, 'utf8'), 'x\ny\nadded meanwhile\n');
+  });
+
+  const hasAnalyzer = spawnSync('pwsh', ['-NoProfile', '-NonInteractive', '-Command', 'if (Get-Module -ListAvailable -Name PSScriptAnalyzer) { "yes" }'], { encoding: 'utf8', timeout: RUN_TIMEOUT_MS }).stdout?.trim() === 'yes';
+
+  test('post-edit-write checks a .ps1 file in a folder with a typographic apostrophe and brackets in its name', { skip: !hasAnalyzer && 'needs pwsh with PSScriptAnalyzer' }, () => {
+    const file = 'it\u2019s [1]/tool.ps1';
+    const project = projectWithFakeTools({ [file]: 'gci\n' }, {});
+    const result = project.edit(file, 'curly-quote');
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(contextOf(result), /PSAvoidUsingCmdletAliases/);
+  });
 });
