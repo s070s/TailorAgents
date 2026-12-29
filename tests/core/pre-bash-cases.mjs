@@ -36,6 +36,9 @@ import { fileURLToPath } from 'node:url';
 
 const CASES_FILE = path.join(path.dirname(fileURLToPath(import.meta.url)), 'pre-bash.cases.json');
 const PLACEHOLDER = /@@[A-Z_]+@@/g;
+// The placeholders a client or a PC may have no value for, as the list above says; any other one must have one.
+const OPTIONAL_PLACEHOLDERS = new Set(['@@GUARD_FILE@@', '@@GUARD_SWITCH@@', '@@SETTINGS_FOLDER_OTHER@@', '@@TOML_SWITCH@@', '@@CREDENTIAL_FILE@@',
+  '@@FOREIGN_APPDATA@@', '@@REPO_WIN@@', '@@TEMP_HOME@@']);
 
 const toForwardSlashes = text => text.replace(/\\/g, '/');
 // C:/x -> /c/x, the Git Bash spelling
@@ -512,6 +515,21 @@ export function guardFileCases(treeDir) {
     add('PowerShell', `Copy-Item '${guard}' "$env:TEMP\\${client.tempName}\\guard-backup"`, 0);
   }
   return cases;
+}
+
+// The cases with their command and cwd filled in, and the ones left out because a placeholder that may be missing has no
+// value; a placeholder without a value that may not be missing (a renamed one) throws.
+export function fillCases(cases, values) {
+  const filled = [];
+  const skipped = [];
+  for (const testCase of cases) {
+    const missing = [testCase.command, testCase.cwd || ''].flatMap(text => text.match(PLACEHOLDER) || []).filter(token => !(token in values));
+    const unknown = missing.filter(token => !OPTIONAL_PLACEHOLDERS.has(token));
+    if (unknown.length > 0) throw new Error(`no value for ${unknown.join(', ')} in the case ${testCase.command}`);
+    if (missing.length > 0) skipped.push(testCase);
+    else filled.push({ ...testCase, command: fillPlaceholders(testCase.command, values), cwd: testCase.cwd && fillPlaceholders(testCase.cwd, values) });
+  }
+  return { filled, skipped };
 }
 
 // The text with its placeholders filled in; null when one has no value.

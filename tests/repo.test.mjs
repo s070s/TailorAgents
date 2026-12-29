@@ -401,21 +401,40 @@ describeEachClient(ALL_CLIENTS, target => {
   });
 });
 
-// A plain return ends a node test as passed: a test whose tool is missing says t.skip instead.
-test('no test body returns early, before its first assertion, without t.skip (R4-SWTESTS-08)', () => {
+// The numbers of the lines where a test body (test, it or an alias such as fullTest) returns, on one line or as the only
+// statement of a block, before its first assertion and without t.skip.
+function silentReturns(text) {
   // the line itself, or a helper on the line before that was handed the test context
   const skips = line => /skip|\(t[,)]/.test(line);
-  const silent = [];
-  for (const file of trackedFiles().filter(name => name.startsWith('tests/') && name.endsWith('.test.mjs'))) {
-    const lines = fs.readFileSync(path.join(REPO_DIR, file), 'utf8').split(/\r?\n/);
-    // indent of the body of the test being read; null outside one, and after its first assertion
-    let bodyIndent = null;
-    for (const [index, line] of lines.entries()) {
-      const opening = line.match(/^(\s*)(?:test|it)\(.*=> \{$/);
-      if (opening) bodyIndent = `${opening[1]}  `;
-      else if (/assert|checkResult/.test(line)) bodyIndent = null;
-      else if (bodyIndent !== null && line.startsWith(`${bodyIndent}if (`) && /\) return;/.test(line) && !skips(line) && !skips(lines[index - 1])) silent.push(`${file}:${index + 1}`);
-    }
+  const lines = text.split(/\r?\n/);
+  const found = [];
+  // indent of the body of the test being read; null outside one, and after its first assertion
+  let bodyIndent = null;
+  for (const [index, line] of lines.entries()) {
+    const opening = line.match(/^(\s*)(?:it|\w*[tT]est)\(.*=> \{$/);
+    if (opening) { bodyIndent = `${opening[1]}  `; continue; }
+    if (/assert|checkResult/.test(line)) { bodyIndent = null; continue; }
+    if (bodyIndent === null || !line.startsWith(`${bodyIndent}if (`)) continue;
+    const returnsAlone = line.endsWith('{') && /^\s*return;/.test(lines[index + 1] ?? '');
+    if ((/\) return;/.test(line) || returnsAlone) && !skips(line) && !skips(lines[index - 1])) found.push(index + 1);
   }
+  return found;
+}
+
+// A plain return ends a node test as passed: a test whose tool is missing says t.skip instead.
+test('no test body returns early, before its first assertion, without t.skip (R4-SWTESTS-08)', () => {
+  const silent = trackedFiles().filter(name => name.startsWith('tests/') && name.endsWith('.test.mjs'))
+    .flatMap(file => silentReturns(fs.readFileSync(path.join(REPO_DIR, file), 'utf8')).map(line => `${file}:${line}`));
   assert.deepEqual(silent, []);
+});
+
+test('the early-return check reads test aliases and a block that only returns (R5-CLI-07)', () => {
+  const body = (opening, ...lines) => [opening, ...lines.map(line => `  ${line}`), '  assert.ok(true);', '});'].join('\n');
+  for (const opening of ['test(\'a\', () => {', 'it(\'a\', () => {', 'fullTest(\'a\', { timeout: 1 }, async () => {', 'browserTest(\'a\', () => {']) {
+    assert.deepEqual(silentReturns(body(opening, 'if (!tool) return;')), [2], opening);
+    assert.deepEqual(silentReturns(body(opening, 'if (!tool) {', '  return;', '}')), [2], opening);
+    assert.deepEqual(silentReturns(body(opening, 'if (!tool) return t.skip(\'no tool\');')), [], opening);
+    assert.deepEqual(silentReturns(body(opening, 'if (!tool) {', '  t.skip(\'no tool\');', '  return;', '}')), [], opening);
+    assert.deepEqual(silentReturns(body(opening, 'assert.ok(first);', 'if (!tool) return;')), [], opening);
+  }
 });

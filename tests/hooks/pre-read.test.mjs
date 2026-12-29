@@ -806,6 +806,30 @@ describeEachClient(ALL_CLIENTS, target => {
   });
 
   // HKFILES-15: a tool that writes files is held off the installed guards, under any client's name for it
+  // An MCP server's run_command took any command: only its paths were looked at.
+  test('the command of an MCP tool that runs commands gets the shell tool\'s check; the same words elsewhere are text (R5-CLI-02)', () => {
+    const answerOf = (tool, toolInput) => {
+      const result = spawnSync(process.execPath, [HOOK], { input: JSON.stringify({ tool_name: tool, tool_input: toolInput, cwd: REPO_DIR, permission_mode: 'default' }),
+        encoding: 'utf8', timeout: HOOK_TIMEOUT_MS, env: hookEnvironment(TEMP_ROOT) });
+      const decision = result.stdout.trim() === '' ? null : JSON.parse(result.stdout).hookSpecificOutput;
+      return { status: result.status, asks: decision?.permissionDecision === 'ask', stderr: result.stderr };
+    };
+    for (const [tool, toolInput] of [['mcp__shell__run_command', { command: 'git reset --hard' }], ['mcp__desktop__execute_command', { cmd: 'git reset --hard' }],
+      ['mcp__terminal__run_in_terminal', { command: 'cd sub && git reset --hard' }], ['mcp__win__PowerShell', { command: 'git reset --hard' }]]) {
+      const refused = answerOf(tool, toolInput);
+      assert.equal(refused.status, 2, `${tool}: ${refused.stderr}`);
+      assert.match(refused.stderr, /^hook pre-bash: /, tool);
+    }
+    const asked = answerOf('mcp__shell__run_command', { command: 'git push' });
+    assert.deepEqual([asked.status, asked.asks], [0, true], asked.stderr);
+    for (const [tool, toolInput] of [['mcp__shell__run_command', { command: 'git status' }], ['mcp__shell__run_command', { command: '' }],
+      ['mcp__shell__run_command', { command: ['git', 'status'] }], ['mcp__github__create_issue', { title: 'x', body: 'git reset --hard' }],
+      ['mcp__docs__search', { command: 'git reset --hard' }], ['mcp__shell__run_command', { description: 'git reset --hard', command: 'git status' }]]) {
+      const passed = answerOf(tool, toolInput);
+      assert.deepEqual([passed.status, passed.asks], [0, false], `${tool} ${JSON.stringify(toolInput)}: ${passed.stderr}`);
+    }
+  });
+
   test('a writing MCP tool is refused on an installed guard file; a reading one and other paths pass', () => {
     const configDir = makeScratchTemp('pre-read-guard-config');
     const guard = path.join(configDir, 'hooks', 'cc', 'pre-bash.js');

@@ -17,7 +17,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { REPO_DIR, renderTo } from '../../tools/render.mjs';
 import { readShellPolicy } from '../../tools/generators.mjs';
-import { configSecretCases, credentialPathCases, fillPlaceholders, foreignRootCases, guardFileCases, loadCases, placeholderValues } from '../core/pre-bash-cases.mjs';
+import { configSecretCases, credentialPathCases, fillCases, fillPlaceholders, foreignRootCases, guardFileCases, loadCases, placeholderValues } from '../core/pre-bash-cases.mjs';
 
 const SCRATCH_DIR = path.join(process.env.AGENTS_TEST_SCRATCH_DIR || path.join(os.tmpdir(), 'claude'),
   `test-copilot-${crypto.randomBytes(6).toString('hex')}`);
@@ -483,6 +483,22 @@ test('an edit sent as a list or with renamed fields is checked or refused; a vie
   assertAllowed(preTool('create', { path: file, file_text: '' }));
   assertAllowed(preTool('str_replace_editor', { command: 'view', path: file }));
   assertDenied(preTool('str_replace_editor', { command: 'view', path: FOREIGN_FILE }), FOREIGN_REFUSAL);
+});
+
+test('the command of an MCP tool that runs commands gets the shell guard\'s check (R5-CLI-02)', () => {
+  assertDenied(preTool('shell-server-run_command', { command: 'git reset --hard' }), 'hook pre-bash: ');
+  assertDenied(preTool('shell-server-run_command', { command: 'git push' }), 'hook pre-bash: git push');
+  assertAllowed(preTool('shell-server-run_command', { command: 'git status' }));
+  assertAllowed(preTool('github-mcp-server-issue_write', { title: 'x', body: 'git reset --hard' }));
+});
+
+test('a notebook edit is checked by its notebook_path (R5-CLI-03)', () => {
+  const edit = { notebook_path: 'src/x.ipynb', cell_id: 'a', new_source: 'print(1)' };
+  assert.deepEqual(adapter.editPayloads(edit, PROJECT_DIR), [{ tool_name: 'NotebookEdit', tool_input: { ...edit, notebook_path: path.join(PROJECT_DIR, 'src', 'x.ipynb') } }]);
+  assertAllowed(preTool('NotebookEdit', edit));
+  assertDenied(preTool('NotebookEdit', { ...edit, notebook_path: FOREIGN_FILE }), FOREIGN_REFUSAL);
+  assertDenied(preTool('NotebookEdit', { ...edit, new_source: `# eslint-${'disable'}\n// eslint-${'disable'}-next-line` }), 'hook pre-edit-write');
+  assertDenied(preTool('NotebookEdit', { new_source: 'print(1)' }), 'no file path');
 });
 
 test('a shell call or a view without any input is refused (R4-G2ADCOPILOT-04)', () => {
@@ -1182,17 +1198,16 @@ for (const [id, commands] of Object.entries(POWERSHELL_ASKS)) {
 const PLACEHOLDERS = placeholderValues(TREE_DIR, REPO_DIR, TEMP_DIR);
 const CASES = loadCases();
 
-test('every ask case of pre-bash.cases.json is refused with the ask hint in the copilot render', () => {
+test('every ask case of pre-bash.cases.json is refused with the ask hint in the copilot render', t => {
   // a case with its own environment (a git alias set through GIT_CONFIG_*) asks only with it: the shared suite runs it
   const askCases = CASES.filter(testCase => testCase.expect === 'ask' && !testCase.mode && !testCase.env
     && !(testCase.command in BASH_ONLY_ASKS));
-  assert.ok(askCases.length > 0);
-  for (const testCase of askCases) {
-    const command = fillPlaceholders(testCase.command, PLACEHOLDERS);
-    if (command === null) continue;
-    const cwd = testCase.cwd === undefined ? PROJECT_DIR : fillPlaceholders(testCase.cwd, PLACEHOLDERS);
+  const { filled, skipped } = fillCases(askCases, PLACEHOLDERS);
+  t.diagnostic(`${skipped.length} ask case(s) left out: a placeholder has no value here`);
+  assert.ok(filled.length > 0);
+  for (const { tool, command, cwd = PROJECT_DIR } of filled) {
     const result = preTool('Bash', { command }, cwd);
-    assert.ok(result.answer, `${testCase.tool} ${command}: allowed with no refusal`);
+    assert.ok(result.answer, `${tool} ${command}: allowed with no refusal`);
     assert.ok(result.answer.permissionDecisionReason.includes(adapter.ASK_HINT), `${command}: ${result.answer.permissionDecisionReason}`);
   }
 });
