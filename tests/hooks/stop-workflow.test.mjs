@@ -88,6 +88,15 @@ describeEachClient(ALL_CLIENTS, target => {
     }
   });
 
+  test('an old project workflow.json is followed and left byte for byte: the stop check dirties no tracked file', () => {
+    const repo = makeDirtyRepo('old-keys', { tests: 'scoped', commit: 'ask' });
+    const settingsFile = path.join(repo, '.agents', 'project', 'workflow.json');
+    const before = fs.readFileSync(settingsFile, 'utf8');
+    const result = runStop(repo, 'wf-old-keys');
+    assert.match(result.stderr, /ask me before committing the task's files/);
+    assert.equal(fs.readFileSync(settingsFile, 'utf8'), before);
+  });
+
   test('commit=ask -> 2 with the ask-before-committing advice', () => {
     const result = runStop(makeDirtyRepo('project-ask', { commit: 'ask' }), 'wf-project-ask');
     assert.equal(result.status, 2, result.stderr);

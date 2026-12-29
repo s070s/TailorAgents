@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { SCRATCH_BASE } from '../support/rendered-clients.mjs';
 
@@ -94,6 +94,9 @@ function withSandbox(testBody) {
 }
 
 const readJson = (filePath) => JSON.parse(fs.readFileSync(filePath, 'utf8'));
+// The menu and the level table of the workflow skill.
+const CHANGE_SETTINGS_PATH = path.join(path.dirname(SCRIPT_PATH), '..', 'skills', 'workflow', 'references', 'change-settings.md');
+const readChangeSettings = () => fs.readFileSync(CHANGE_SETTINGS_PATH, 'utf8');
 const effective = (run) => {
   const result = run('show', '--json');
   assert.equal(result.status, 0, result.stderr);
@@ -168,10 +171,10 @@ test('audit_rounds: line names the setting and, only when it is on, when the aud
 test('the texts read at the end of a task start the audits of audit_rounds, and say that off starts none', () => {
   const skillText = (name) => fs.readFileSync(path.join(path.dirname(SCRIPT_PATH), '..', 'skills', name, 'SKILL.md'), 'utf8');
   assert.match(skillText('finish-checklist'), /`audit_rounds`[^;]*`off`[^;]*no audit[^;]*skill audit[^;]*before the report/);
-  const rows = skillText('workflow').split('\n');
+  const rows = readChangeSettings().split('\n');
   assert.match(rows.find((row) => row.startsWith('| audit_rounds | until-clean |')), /upper limit/);
   assert.match(rows.find((row) => row.startsWith('| | 1+ |')), /when a task is finished, before its report/);
-  assert.match(skillText('workflow'), /Review \([^)]*`audit_rounds`\)/);
+  assert.match(readChangeSettings(), /Review \([^)]*`audit_rounds`\)/);
   assert.match(skillText('audit'), /whatever `audit_rounds` says/);
 });
 
@@ -207,7 +210,7 @@ test('secret_use: allow by default, a project file only tightens it, and a file 
   assert.deepEqual(secretUse(), { value: 'refuse', source: 'user' });
   assert.equal(run('set', 'secret_use=allow').status, 0);
   assert.equal(run('set', 'secret_use=refuse', '--project').status, 0);
-  assert.deepEqual(secretUse(), { value: 'refuse', source: 'project' });
+  assert.deepEqual(secretUse(), { value: 'refuse', source: 'project', userValue: 'allow' });
   assert.equal(run('set', 'secret_use=ask').status, 1);
 }));
 
@@ -223,8 +226,8 @@ test('show: a repo git refuses to read is named as a problem, and a folder outsi
 
 test('the workflow skill names both costs of guard_failure and says that an agent never sets go-on by itself', () => {
   const skill = fs.readFileSync(path.join(path.dirname(SCRIPT_PATH), '..', 'skills', 'workflow', 'SKILL.md'), 'utf8');
-  assert.match(skill, /\| guard_failure \| refuse \| [^|]*no command, edit or read/);
-  assert.match(skill, /\| \| go-on \| [^|]*delete or push can run without a question/);
+  assert.match(readChangeSettings(), /\| guard_failure \| refuse \| [^|]*no command, edit or read/);
+  assert.match(readChangeSettings(), /\| \| go-on \| [^|]*delete or push can run without a question/);
   assert.match(skill, /an agent never sets `guard_failure=go-on` by itself/i);
 });
 
@@ -263,10 +266,11 @@ test('review-kind: a temp folder that cannot be written still gives the kind', w
 }));
 
 test('the workflow skill lists deadline among the Planning settings of the menu and says what requirements=full does before the plan', () => {
-  const skill = fs.readFileSync(path.join(path.dirname(SCRIPT_PATH), '..', 'skills', 'workflow', 'SKILL.md'), 'utf8');
-  assert.match(skill, /Planning \(`clarify`, `plan`, `requirements`, `tasks`, `deadline`, `docs`, `report`\)/);
-  assert.match(skill, /\| requirements \| full \| every functional and non-functional requirement[^|]*before the plan/);
-  assert.match(skill, /\| deadline \| ask \| /);
+  const menu = readChangeSettings();
+  assert.match(menu, /Planning \(`clarify`, `plan`, `requirements`, `tasks`, `deadline`, `docs`, `report`\)/);
+  assert.match(menu, /\| requirements \| full \| every functional and non-functional requirement[^|]*before the plan/);
+  assert.match(menu, /\| requirements \| full \|[^|]*verification method \(acceptance criteria follow per task/);
+  assert.match(menu, /\| deadline \| ask \| /);
 });
 
 test('the strategies: strict is the most thorough value of every key (push ask), tdd and autonomous are balanced with their changes', () => {
@@ -593,8 +597,7 @@ for (const value of ['tdd', 'first', 'after', 'off']) {
     const result = run('set', `tests=${value}`);
     assert.equal(result.status, 0, result.stderr);
     assert.deepEqual(readJson(userFile), { tests: value });
-    // A lone tdd or off is also an old value, so show reads it with the run keys of the old meaning.
-    if (value === 'first' || value === 'after') assert.deepEqual(JSON.parse(run('show', '--json').stdout).tests, { value, source: 'user' });
+    assert.deepEqual(JSON.parse(run('show', '--json').stdout).tests, { value, source: 'user' });
   }));
 }
 
@@ -663,7 +666,7 @@ test('a project file still wins over the efficient preset in the user file', wit
   assert.equal(run('set', 'tests=after', '--project').status, 0);
   assert.equal(run('preset', 'efficient').status, 0);
   const parsed = JSON.parse(run('show', '--json').stdout);
-  assert.deepEqual(parsed.tests, { value: 'after', source: 'project' });
+  assert.deepEqual(parsed.tests, { value: 'after', source: 'project', userValue: 'first' });
   assert.deepEqual(parsed.review_at, { value: 'end', source: 'user' });
 }));
 
@@ -771,12 +774,12 @@ test('migration leaves unknown and invalid entries as they are', withSandbox(({ 
 test('show rewrites the user file and the project file without the old keys', withSandbox(({ run, userFile, projectFile }) => {
   writeSettings(userFile, { tests: 'full', docs: 'off' });
   writeSettings(projectFile, { full_suite: 'push', test_writing: 'off', review_always: ['a/*'] });
-  const result = run('show', '--json');
+  const result = run('show');
   assert.equal(result.status, 0, result.stderr);
   assert.equal(result.stderr.includes('ignoring'), false, result.stderr);
   assert.deepEqual(readJson(userFile), { test_each_task: 'on', test_end: 'on', test_scope: 'all', docs: 'off' });
   assert.deepEqual(readJson(projectFile), { tests: 'off', test_gate: 'push', review_always: ['a/*'] });
-  const parsed = JSON.parse(result.stdout);
+  const parsed = JSON.parse(run('show', '--json').stdout);
   assert.deepEqual(parsed.test_gate, { value: 'push', source: 'project' });
   assert.deepEqual(parsed.test_end, { value: 'on', source: 'user' });
   assert.deepEqual(fs.readdirSync(path.dirname(userFile)), ['workflow.json']);
@@ -1249,6 +1252,7 @@ const RISKY_CASES = [
   ['AGENTS.md', 'agent instructions'],
   ['.claude/rules/a.md', 'agent instructions'],
   ['.github/copilot-instructions.md', 'agent instructions'],
+  ['AGENTS.override.md', 'agent instructions'],
   ['core/skills/x/SKILL.md', 'agent instructions'],
   ['docs/security.md', 'guard and hook code'],
   ['src/Token.cs', 'guard and hook code'],
@@ -1482,7 +1486,7 @@ test('the texts that run a review after commits name the base of the whole range
   const finish = coreText('skills', 'finish-checklist', 'SKILL.md');
   assert.match(finish, /`review_at=end`[^;]*--base <commit before the first task>/);
   assert.ok(finish.includes(pushBase), 'finish-checklist: push base');
-  const levels = coreText('skills', 'workflow', 'SKILL.md').split('\n');
+  const levels = readChangeSettings().split('\n');
   assert.match(levels.find((line) => line.startsWith('| | end |')), /git rev-parse HEAD.*--base/);
   assert.ok(levels.find((line) => line.startsWith('| | push | once over everything')).includes(pushBase), 'workflow skill: push base');
   const ship = coreText('skills', 'gated-ship', 'SKILL.md');
@@ -1848,10 +1852,10 @@ function skillSection(skill, heading) {
   return skill.slice(start, end < 0 ? undefined : end);
 }
 
-function skillLevelsByKey(skill) {
+function skillLevelsByKey() {
   const levelsByKey = {};
   let currentKey = null;
-  for (const row of skillSection(skill, 'What each level means').split('\n').filter((line) => line.startsWith('| '))) {
+  for (const row of skillSection(readChangeSettings(), 'What each level means').split('\n').filter((line) => line.startsWith('| '))) {
     const [keyCell, levelCell] = row.split('|').slice(1, 3).map((cell) => cell.trim());
     if (keyCell !== '') currentKey = keyCell;
     if (currentKey === null) continue;
@@ -1871,13 +1875,16 @@ test('the workflow skill names the setting count, every key with its levels, and
   const keys = Object.keys(DEFAULTS);
   assert.deepEqual(Object.keys(allowed).filter((key) => key !== 'review_always'), keys);
   assert.ok(skill.includes(`${COUNT_WORDS[keys.length]} settings`), `the skill's count word for ${keys.length} settings`);
-  const levelsByKey = skillLevelsByKey(skill);
+  const levelsByKey = skillLevelsByKey();
+  assert.doesNotMatch(readChangeSettings(), /^\| \w+ \| \w+ \| same\b/m, 'the first level of a key says what it is');
+  // the rules send here to learn one level, so the text that loads stays short
+  assert.ok(skill.length < 12000, `SKILL.md is ${skill.length} characters`);
   for (const key of keys) {
     for (const level of allowed[key]) assert.ok(levelsByKey[key]?.includes(level), `skill table row for ${key}=${level}`);
     for (const level of levelsByKey[key]) assert.ok(allowed[key].includes(level), `skill table level ${key}=${level} is allowed`);
     assert.deepEqual(levelsByKey[key], allowed[key], `the skill lists ${key} in the order values gives`);
   }
-  assert.match(skill, /most detailed, safest and most time-consuming first/, 'the skill states the ordering rule');
+  assert.match(readChangeSettings(), /most detailed, safest and most time-consuming first/, 'the skill states the ordering rule');
   // The area table: "| area | keys | effective | balanced | efficient | prototype |", values in the order of the keys.
   const areaRows = skillSection(skill, 'Strategies and areas').split('\n').filter((line) => line.startsWith('| '))
     .map((row) => row.split('|').slice(1, -1).map((cell) => cell.trim()));
@@ -1891,5 +1898,180 @@ test('the workflow skill names the setting count, every key with its levels, and
   }
   for (const name of REMOVED_PRESET_NAMES) {
     assert.ok(!skill.includes(`\`${name}\``), `the skill no longer names preset ${name}`);
+  }
+}));
+
+// ---------- audit 4: the menu's values, the lock, unreadable files, globs and old project files ----------
+
+test('show --json holds the user value that the project file overrides', withSandbox(({ run }) => {
+  assert.equal(run('set', 'tests=tdd').status, 0);
+  assert.equal(run('set', 'tests=off', '--project').status, 0);
+  assert.deepEqual(JSON.parse(run('show', '--json').stdout).tests, { value: 'off', source: 'project', userValue: 'tdd' });
+}));
+
+test('set, preset, area and reset end with the note on when the new values apply', withSandbox(({ run }) => {
+  const note = /the running session keeps its settings until the next workflow: line \(new session, resume or compaction\); the stop check and review-kind use the new values at once\n$/;
+  for (const args of [['set', 'docs=off'], ['preset', 'balanced'], ['area', 'git=strict'], ['reset']]) {
+    const result = run(...args);
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, note, args.join(' '));
+  }
+}));
+
+test('a settings file that cannot be read is not called invalid JSON', withSandbox(({ run, userFile }) => {
+  fs.mkdirSync(userFile);
+  const line = run('line').stdout;
+  assert.match(line, /ignored: user file: whole file \(cannot be read\)/);
+  const set = run('set', 'docs=off');
+  assert.equal(set.status, 1);
+  assert.match(set.stderr, /cannot read .*workflow\.json \(EISDIR\)/);
+  assert.doesNotMatch(set.stderr, /not valid JSON/);
+}));
+
+test('show takes no lock when there is nothing to convert', withSandbox(({ run, userFile }) => {
+  writeSettings(userFile, { docs: 'off' });
+  fs.writeFileSync(`${userFile}.lock`, '1');
+  const result = run('show');
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stderr, '');
+}));
+
+test('show --json prints the converted values and rewrites nothing', withSandbox(({ run, userFile, projectFile }) => {
+  writeSettings(userFile, { tests: 'full' });
+  writeSettings(projectFile, { full_suite: 'push' });
+  const before = [fs.readFileSync(userFile, 'utf8'), fs.readFileSync(projectFile, 'utf8')];
+  const result = run('show', '--json');
+  assert.deepEqual(JSON.parse(result.stdout).test_gate, { value: 'push', source: 'project' });
+  assert.deepEqual([fs.readFileSync(userFile, 'utf8'), fs.readFileSync(projectFile, 'utf8')], before);
+}));
+
+// A preload script for one run of the tool, so a test can refuse or delay a file call.
+const runPreloaded = (sandboxDir, configDir, name, source, args) => {
+  const preload = path.join(sandboxDir, `${name}.cjs`);
+  fs.writeFileSync(preload, `const fs = require('node:fs');\n${source}`);
+  const env = { ...process.env, AGENTS_CONFIG_DIR: '', NODE_OPTIONS: `--require "${preload.replaceAll('\\', '/')}"` };
+  return { args: [SCRIPT_PATH, ...args, '--config-dir', configDir], options: { encoding: 'utf8', env } };
+};
+
+test('a busy lock file is tried again when it is made and when it is removed', withSandbox(({ configDir, sandboxDir, userFile }) => {
+  const source = `
+    for (const [method, code] of [['openSync', 'EPERM'], ['rmSync', 'EBUSY']]) {
+      const original = fs[method];
+      let isRefused = false;
+      fs[method] = (target, ...rest) => {
+        if (!isRefused && String(target).endsWith('.lock')) {
+          isRefused = true;
+          throw Object.assign(new Error(code), { code });
+        }
+        return original(target, ...rest);
+      };
+    }`;
+  const { args, options } = runPreloaded(sandboxDir, configDir, 'busy', source, ['set', 'docs=off']);
+  const result = spawnSync(process.execPath, args, options);
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(readJson(userFile), { docs: 'off' });
+  assert.equal(fs.existsSync(`${userFile}.lock`), false);
+}));
+
+test('a run whose lock was taken over writes nothing and leaves the other lock', withSandbox(({ configDir, sandboxDir, userFile }) => {
+  writeSettings(userFile, { docs: 'on' });
+  const source = `
+    const read = fs.readFileSync;
+    fs.readFileSync = (target, ...rest) => {
+      if (String(target).endsWith('workflow.json') && fs.existsSync(target + '.lock')) fs.writeFileSync(target + '.lock', '1');
+      return read(target, ...rest);
+    };`;
+  const { args, options } = runPreloaded(sandboxDir, configDir, 'taken', source, ['set', 'docs=off']);
+  const result = spawnSync(process.execPath, args, options);
+  assert.equal(result.status, 1, result.stdout);
+  assert.match(result.stderr, /the lock was taken over, nothing written; run again/);
+  assert.deepEqual(readJson(userFile), { docs: 'on' });
+  assert.equal(fs.existsSync(`${userFile}.lock`), true);
+}));
+
+test('two runs that find one stale lock keep both settings', async () => {
+  const sandboxDir = path.join(SCRATCH_BASE, `test dir-${crypto.randomBytes(6).toString('hex')}`);
+  fs.mkdirSync(sandboxDir, { recursive: true });
+  try {
+    const userFile = path.join(sandboxDir, 'workflow.json');
+    fs.writeFileSync(`${userFile}.lock`, '');
+    const oneMinuteAgo = new Date(Date.now() - 60000);
+    fs.utimesSync(`${userFile}.lock`, oneMinuteAgo, oneMinuteAgo);
+    // The first pauses between its look at the stale lock and the delete; the second holds the lock while it writes.
+    const delayed = (method, ending, milliseconds) => `
+      const original = fs.${method};
+      let isDelayed = false;
+      fs.${method} = (target, ...rest) => {
+        if (!isDelayed && String(target).endsWith('${ending}')) {
+          isDelayed = true;
+          Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ${milliseconds});
+        }
+        return original(target, ...rest);
+      };`;
+    const start = (name, source, pair) => new Promise((resolve) => {
+      const { args, options } = runPreloaded(sandboxDir, sandboxDir, name, source, ['set', pair]);
+      const child = spawn(process.execPath, args, { env: options.env, stdio: 'ignore' });
+      child.on('close', resolve);
+    });
+    const first = start('first', delayed('rmSync', 'workflow.json.lock', 700), 'docs=off');
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    const second = start('second', delayed('renameSync', '.tmp', 1000), 'plan=off');
+    assert.deepEqual(await Promise.all([first, second]), [0, 0]);
+    assert.deepEqual(readJson(userFile), { docs: 'off', plan: 'off' });
+  } finally {
+    fs.rmSync(sandboxDir, { recursive: true, force: true, maxRetries: 3, retryDelay: 500 });
+  }
+});
+
+test('review_always: a comma inside braces and a leading ! are refused; a leading / or ./ and a folder slash match', withRepo(({ run, write, commitAll, kindText, projectFile }) => {
+  for (const glob of ['src/{api,db}/**', '!src/**']) {
+    const refused = run('set', `review_always=${glob}`, '--project');
+    assert.equal(refused.status, 1, glob);
+    assert.match(refused.stderr, /invalid glob/);
+  }
+  write('src/api/a.js', 'a\n');
+  commitAll('one');
+  write('src/api/a.js', 'b\n');
+  for (const glob of ['/src/**', './src/**', 'src/', 'src/api/']) {
+    assert.equal(run('set', `review_always=${glob}`, '--project').status, 0, glob);
+    assert.match(kindText(), /^agent: .*project list/, glob);
+  }
+}));
+
+test('the header of workflow.mjs names every preset and level', () => {
+  const header = fs.readFileSync(SCRIPT_PATH, 'utf8').split('\nimport ')[0];
+  assert.ok(header.includes(`preset <${PRESET_NAMES.join('|')}>`));
+  assert.ok(header.includes(`<planning|tests|review|git>=<${LEVEL_NAMES.join('|')}>`));
+});
+
+test('an old project file keeps its choice to write tests', withSandbox(({ run, userFile, projectFile }) => {
+  const cases = [
+    [{ tests: 'off', test_writing: 'off' }, { tests: 'scoped', test_writing: 'on' }, 'after'],
+    [{ tests: 'off', test_writing: 'off' }, { tests: 'off', test_writing: 'on' }, 'after'],
+    [{ tests: 'tdd' }, { tests: 'scoped' }, 'after'],
+    [{ tests: 'off' }, { test_writing: 'on' }, 'after'],
+    [{ test_writing: 'off' }, { tests: 'scoped' }, 'off'],
+    [{ tests: 'tdd' }, { test_writing: 'on' }, 'tdd'],
+  ];
+  for (const [user, project, expected] of cases) {
+    writeSettings(userFile, user);
+    writeSettings(projectFile, project);
+    const label = JSON.stringify([user, project]);
+    const testsPair = () => run('line').stdout.match(/ tests=(\w+)/)?.[1];
+    assert.equal(testsPair(), expected, `${label} before show`);
+    assert.equal(run('show').status, 0, label);
+    assert.equal(testsPair(), expected, `${label} after show`);
+  }
+}));
+
+test('an old test key with an invalid value does not undo a later tests=off or tdd', withSandbox(({ run, userFile }) => {
+  for (const invalid of [{ full_suite: 'always' }, { test_writing: false }]) {
+    for (const value of ['off', 'tdd']) {
+      writeSettings(userFile, invalid);
+      assert.equal(run('set', `tests=${value}`).status, 0);
+      assert.match(run('line').stdout, new RegExp(`^workflow: tests=${value} `));
+      assert.equal(run('show').status, 0);
+      assert.deepEqual(readJson(userFile), { tests: value, ...invalid });
+    }
   }
 }));

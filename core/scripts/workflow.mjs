@@ -1,7 +1,7 @@
 // Reads and writes the workflow settings (how lenient the agent is: questions, plan, tests, review, commit, push). Usage:
 //   node {{agents:config-dir-home}}/scripts/workflow.mjs show [--json]
-//   node {{agents:config-dir-home}}/scripts/workflow.mjs preset <effective|balanced|efficient|prototype> [--project]
-//   node {{agents:config-dir-home}}/scripts/workflow.mjs area <planning|tests|review|git>=<effective|balanced|efficient|prototype> ... [--project]
+//   node {{agents:config-dir-home}}/scripts/workflow.mjs preset <strict|effective|tdd|balanced|autonomous|efficient|prototype> [--project]
+//   node {{agents:config-dir-home}}/scripts/workflow.mjs area <planning|tests|review|git>=<strict|effective|balanced|efficient|prototype> ... [--project]
 //   node {{agents:config-dir-home}}/scripts/workflow.mjs set key=value [key=value ...] [--project]
 //   node {{agents:config-dir-home}}/scripts/workflow.mjs reset [--project]
 //   node {{agents:config-dir-home}}/scripts/workflow.mjs line
@@ -15,10 +15,12 @@
 // `line` prints one compact line for session-start hooks; it
 // lists only the keys a file sets (`workflow: defaults` when none; ci and flow marked "(user)" when the user file sets
 // them), so a project instruction-file `Settings:` line beats a default, and it names ignored settings and an unread project file. `values` prints every key
-// with its allowed values, every area level and the presets. A preset is one level (effective, balanced, efficient,
-// prototype) in all four areas; `area` writes one level for single areas and leaves every other key as it is.
+// with its allowed values, every area level and the presets. A preset is one level (strict, effective, balanced, efficient,
+// prototype) in all four areas, and tdd and autonomous are balanced with changes; `area` writes one level for single areas
+// and leaves every other key as it is.
 // A file that still holds the old test keys (tests=scoped|full|end|related, full_suite, test_writing) is read as its new-key
-// equivalent (migrateOldTestKeys); `show` and every write rewrite such a file with the new keys, `line` only reads.
+// equivalent (migrateOldTestKeys); plain `show` and every write rewrite such a file with the new keys, `line` and
+// `show --json` (which the hooks run) only read.
 // review_always is a list of globs, read only from the project file (set it with `set review_always=<glob>,<glob> --project`;
 // an empty value removes it); it is not in `line`. `review-kind` is read-only: it prints which review (none, off, self, agent)
 // the effective settings ask for, for the working tree against HEAD (or --base <ref>), or for each commit of --range <a>..<b>.
@@ -46,6 +48,10 @@ const LINE_GIT_TIMEOUT_MS = 3000;
 // What `line` lists under "ignored" when a whole settings file is skipped.
 const WHOLE_FILE_INVALID_JSON = 'whole file (not valid JSON)';
 const WHOLE_FILE_NOT_OBJECT = 'whole file (not a JSON object)';
+const WHOLE_FILE_UNREADABLE = 'whole file (cannot be read)';
+const LOCK_BUSY_CODES = ['EEXIST', 'EPERM', 'EACCES', 'EBUSY'];
+const APPLIES_NOTE = 'the running session keeps its settings until the next workflow: line (new session, resume or compaction); '
+  + 'the stop check and review-kind use the new values at once\n';
 const SETTINGS_FILE_NAME = 'workflow.json';
 const PROJECT_SETTINGS_SUBPATH = path.join('.agents', 'project', SETTINGS_FILE_NAME);
 const USAGE_TEXT = 'usage: node workflow.mjs show [--json] | preset <name> [--project] | area <area>=<level> ... [--project] '
@@ -226,7 +232,7 @@ const RISKY_PATHS = [
     // What an agent reads as its rules: a wrong sentence here reaches every session, whatever the diff size.
     label: 'agent instructions',
     patterns: [
-      /(^|\/)(CLAUDE|AGENTS|GEMINI)(\.local)?\.md$/,
+      /(^|\/)(CLAUDE|AGENTS|GEMINI)(\.local|\.override)?\.md$/,
       /(^|\/)\.(claude|codex|copilot|opencode)\//i,
       /(^|\/)\.github\/(copilot-instructions\.md|instructions\/)/i,
       /(^|\/)skills\/[^/]+\/SKILL\.md$/i,
@@ -309,6 +315,15 @@ function pairProblem(key, value) {
   return null;
 }
 
+// What `set` refuses on top of globListProblem: forms that never match. Not for a stored list, where one of them must not
+// drop the whole list and so remove reviews.
+function neverMatchingGlobProblem(globs) {
+  const braceCount = (glob, brace) => glob.split(brace).length;
+  const bad = globs.find((glob) => glob.startsWith('!') || braceCount(glob, '{') !== braceCount(glob, '}'));
+  if (bad === undefined) return null;
+  return `invalid glob ${JSON.stringify(bad)} in ${REVIEW_ALWAYS_KEY} (no "!" exclusions, and no {a,b}: a comma separates the globs)`;
+}
+
 // Returns an error text for a bad review_always list (1 to 50 globs), or null when it is valid.
 function globListProblem(value) {
   if (!Array.isArray(value) || value.length < 1 || value.length > GLOB_LIST_MAX_ENTRIES) {
@@ -386,11 +401,23 @@ function projectFileLookup(parsed, required, gitTimeoutMs = GIT_TIMEOUT_MS) {
   return { filePath: folderRoot ? path.join(folderRoot, PROJECT_SETTINGS_SUBPATH) : null, problem, root, indexPath };
 }
 
-// True when the file was written for the old test keys: it has full_suite or test_writing, or a tests value only the old
-// keys had. tests=tdd or tests=off alone is read as the new meaning, so a value just set is never converted again.
+// True when the file was written for the old test keys: it has full_suite or test_writing with a value they had, or a tests
+// value only the old keys had. tests=tdd or tests=off alone is read as the new meaning, so a value just set is never
+// converted again.
 function isOldTestFile(settings) {
-  if (Object.hasOwn(settings, 'full_suite') || Object.hasOwn(settings, 'test_writing')) return true;
+  if (OLD_FULL_SUITE_VALUES.includes(settings.full_suite) || OLD_TEST_WRITING_VALUES.includes(settings.test_writing)) return true;
   return OLD_TESTS_VALUES.includes(settings.tests);
+}
+
+// The tests value an old project file meant, so that the user file's does not take over; null leaves it to the user file.
+function oldProjectTests(settings, userTests) {
+  const writesTests = settings.test_writing === 'on';
+  const ranTests = ['scoped', 'full'].includes(settings.tests);
+  if (writesTests && (ranTests || settings.tests === 'off')) return 'after';
+  // With one of the two keys the user file decided the other.
+  if (ranTests && settings.test_writing === undefined && userTests === 'tdd') return 'after';
+  if (writesTests && settings.tests === undefined && userTests === 'off') return 'after';
+  return null;
 }
 
 // The new keys the old full_suite value stands for; scope is the test_scope the file ends up with.
@@ -409,7 +436,8 @@ function isSameSettings(first, second) {
 
 // Maps the old test keys of ONE settings file to the new ones: { settings: new object, changed }. A file in the new style,
 // and any entry that is unknown or invalid, stays as it is; new keys the file already has win over derived ones.
-function migrateOldTestKeys(settings) {
+// `projectOf` is { userTests } for a project file and null for the user file.
+function migrateOldTestKeys(settings, projectOf = null) {
   if (!isOldTestFile(settings)) return { settings, changed: false };
   const result = { ...settings };
   let derived = {};
@@ -432,21 +460,32 @@ function migrateOldTestKeys(settings) {
     const isWinningNewKey = key !== 'tests' && Object.hasOwn(settings, key);
     if (!isWinningNewKey) result[key] = value;
   }
+  const projectTests = projectOf && oldProjectTests(settings, projectOf.userTests);
+  if (projectTests) result.tests = projectTests;
   return { settings: result, changed: !isSameSettings(settings, result) };
 }
 
 // Reads one settings file; keeps only valid pairs and warns on stderr about the rest (unless quiet), adding the keys it
 // ignored to ignoredKeys. Missing file = empty. allowList: the file may hold review_always (the project file).
-function readSettingsFile(filePath, { ignoredKeys = [], quiet = false, allowList = false } = {}) {
+function readSettingsFile(filePath, { ignoredKeys = [], quiet = false, allowList = false, projectOf = null } = {}) {
   const warn = (text) => { if (!quiet) process.stderr.write(text); };
   if (!filePath || !fs.existsSync(filePath)) return {};
+  const ignoreUnreadable = (error, label) => {
+    warn(`workflow: ignoring unreadable ${filePath} (${error.message})\n`);
+    ignoredKeys.push(label);
+    return {};
+  };
+  let text;
+  try {
+    text = readText(filePath);
+  } catch (error) {
+    return ignoreUnreadable(error, WHOLE_FILE_UNREADABLE);
+  }
   let data;
   try {
-    data = JSON.parse(fs.readFileSync(filePath, 'utf8').replace(/^\uFEFF/, ''));
+    data = JSON.parse(text);
   } catch (error) {
-    warn(`workflow: ignoring unreadable ${filePath} (${error.message})\n`);
-    ignoredKeys.push(WHOLE_FILE_INVALID_JSON);
-    return {};
+    return ignoreUnreadable(error, WHOLE_FILE_INVALID_JSON);
   }
   if (data === null || typeof data !== 'object' || Array.isArray(data)) {
     warn(`workflow: ignoring ${filePath} (not a JSON object)\n`);
@@ -454,7 +493,7 @@ function readSettingsFile(filePath, { ignoredKeys = [], quiet = false, allowList
     return {};
   }
   const valid = {};
-  for (const [key, value] of Object.entries(migrateOldTestKeys(data).settings)) {
+  for (const [key, value] of Object.entries(migrateOldTestKeys(data, projectOf).settings)) {
     const problem = entryProblem(key, value, allowList);
     if (problem) {
       warn(`workflow: ignoring ${key} in ${filePath} (${problem})\n`);
@@ -468,9 +507,15 @@ function readSettingsFile(filePath, { ignoredKeys = [], quiet = false, allowList
 // destroys it. Invalid or unknown entries are returned as they are and written back unchanged.
 function readSettingsFileStrict(filePath) {
   if (!fs.existsSync(filePath)) return {};
+  let text;
+  try {
+    text = readText(filePath);
+  } catch (error) {
+    throw new FailedError(`cannot read ${filePath} (${error.code ?? error.message})`);
+  }
   let data;
   try {
-    data = JSON.parse(fs.readFileSync(filePath, 'utf8').replace(/^\uFEFF/, ''));
+    data = JSON.parse(text);
   } catch (error) {
     throw new FailedError(`${filePath} is not valid JSON (${error.message}); fix or reset ${filePath}`);
   }
@@ -484,17 +529,24 @@ function sleepMilliseconds(milliseconds) {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, milliseconds);
 }
 
-// Antivirus or an editor can hold the target for a moment on Windows, so retry the rename a few times.
-function renameWithRetry(fromPath, toPath) {
+// Antivirus or an editor can hold a file for a moment on Windows, so a refused operation is tried a few times.
+function withBusyRetry(operation) {
   for (let attempt = 1; ; attempt += 1) {
     try {
-      fs.renameSync(fromPath, toPath);
-      return;
+      return operation();
     } catch (error) {
       if (attempt >= RENAME_ATTEMPTS || !RENAME_RETRY_CODES.includes(error.code)) throw error;
       sleepMilliseconds(RENAME_RETRY_DELAY_MS);
     }
   }
+}
+
+function readText(filePath) {
+  return withBusyRetry(() => fs.readFileSync(filePath, 'utf8')).replace(/^\uFEFF/, '');
+}
+
+function renameWithRetry(fromPath, toPath) {
+  withBusyRetry(() => fs.renameSync(fromPath, toPath));
 }
 
 // Plain assignment of a "__proto__" key would change the prototype and drop the entry; define it as an own property.
@@ -508,6 +560,7 @@ function writeSettingsFile(filePath, settings) {
   const ordered = {};
   for (const key of [...KEYS, REVIEW_ALWAYS_KEY]) if (Object.hasOwn(settings, key)) setOwnProperty(ordered, key, settings[key]);
   for (const [key, value] of Object.entries(settings)) if (!Object.hasOwn(ordered, key)) setOwnProperty(ordered, key, value);
+  requireLockStillHeld();
   const temporaryPath = `${filePath}.${process.pid}.tmp`;
   try {
     fs.writeFileSync(temporaryPath, `${JSON.stringify(ordered, null, 2)}\n`, 'utf8');
@@ -538,10 +591,11 @@ function effectiveSettings(parsed, gitTimeoutMs = GIT_TIMEOUT_MS) {
   const ignoredProject = [];
   const user = readSettingsFile(userFilePath(parsed), { ignoredKeys: ignoredUser });
   const projectLookup = projectFileLookup(parsed, false, gitTimeoutMs);
-  const project = readSettingsFile(projectLookup.filePath, { ignoredKeys: ignoredProject, allowList: true });
+  const projectOptions = { ignoredKeys: ignoredProject, allowList: true, projectOf: { userTests: user.tests } };
+  const project = readSettingsFile(projectLookup.filePath, projectOptions);
   const ignored = [['user file', ignoredUser], ['project file', ignoredProject]].filter(([, keys]) => keys.length > 0);
   const reviewAlways = project[REVIEW_ALWAYS_KEY] ?? null;
-  return { ...mergeLayers(user, project), reviewAlways, ignored, projectProblem: projectLookup.problem, projectRoot: projectLookup.root, indexPath: projectLookup.indexPath };
+  return { ...mergeLayers(user, project), user, reviewAlways, ignored, projectProblem: projectLookup.problem, projectRoot: projectLookup.root, indexPath: projectLookup.indexPath };
 }
 
 // The file a write goes to: the project file with --project, else the user file.
@@ -549,29 +603,75 @@ function targetFilePath(parsed) {
   return parsed.project ? projectFileLookup(parsed, true).filePath : userFilePath(parsed);
 }
 
-// Takes over a stale lock only while it is still the one that was seen: a waiter that lost the race finds a fresh lock
-// (another mtime) and leaves it alone.
-function removeLockIfUnchanged(lockPath, seenMtimeMs) {
-  const currentStat = fs.statSync(lockPath, { throwIfNoEntry: false });
-  if (currentStat && currentStat.mtimeMs === seenMtimeMs) fs.rmSync(lockPath, { force: true });
+function isStaleLock(filePath) {
+  const fileStat = fs.statSync(filePath, { throwIfNoEntry: false });
+  return Boolean(fileStat) && Date.now() - fileStat.mtimeMs > STALE_LOCK_MS;
 }
 
-// Exclusive lock file next to the settings file, so two concurrent writes cannot lose each other's change.
+// Takeovers are serialized by a folder (the guard), and the lock's age is checked again under it, so two waiting runs
+// never remove a lock that the other one has just taken over.
+function removeStaleLock(lockPath) {
+  const guard = `${lockPath}.takeover`;
+  try {
+    if (isStaleLock(guard)) fs.rmSync(guard, { recursive: true, force: true });
+    fs.mkdirSync(guard);
+  } catch {
+    return; // another run is taking over
+  }
+  try {
+    if (isStaleLock(lockPath)) fs.rmSync(lockPath, { force: true });
+  } catch {
+    // refused for a moment: the wait loop tries again
+  } finally {
+    fs.rmSync(guard, { recursive: true, force: true });
+  }
+}
+
+// Exclusive lock file next to the settings file, so two concurrent writes cannot lose each other's change. It holds the
+// owner's pid.
 function acquireLock(lockPath) {
   for (let attempt = 1; ; attempt += 1) {
     try {
-      fs.closeSync(fs.openSync(lockPath, 'wx'));
+      const descriptor = fs.openSync(lockPath, 'wx');
+      fs.writeSync(descriptor, String(process.pid));
+      fs.closeSync(descriptor);
       return;
     } catch (error) {
-      if (error.code !== 'EEXIST') throw error;
-      const lockStat = fs.statSync(lockPath, { throwIfNoEntry: false });
-      if (lockStat && Date.now() - lockStat.mtimeMs > STALE_LOCK_MS) {
-        removeLockIfUnchanged(lockPath, lockStat.mtimeMs);
-        continue;
-      }
-      if (attempt >= LOCK_ATTEMPTS) throw new FailedError(`settings file is locked (${lockPath}); remove it if no workflow command is running`);
-      sleepMilliseconds(LOCK_RETRY_DELAY_MS);
+      if (!LOCK_BUSY_CODES.includes(error.code)) throw error;
+      if (error.code === 'EEXIST' && isStaleLock(lockPath)) removeStaleLock(lockPath);
+      if (attempt < LOCK_ATTEMPTS) sleepMilliseconds(LOCK_RETRY_DELAY_MS);
+      // a refused lock that is no other run's (a read-only folder) keeps its own reason
+      else if (error.code !== 'EEXIST') throw error;
+      else throw new FailedError(`settings file is locked (${lockPath}); remove it if no workflow command is running`);
     }
+  }
+}
+
+function lockOwner(lockPath) {
+  try {
+    return readText(lockPath);
+  } catch {
+    return null;
+  }
+}
+
+// The lock file of this run while it holds one.
+let heldLockPath = null;
+
+// A run held longer than the stale age can lose its lock to another one: writing then would drop that run's change.
+function requireLockStillHeld() {
+  if (heldLockPath && lockOwner(heldLockPath) !== String(process.pid)) throw new FailedError('the lock was taken over, nothing written; run again');
+}
+
+// Removes the lock only while it is this run's own. A refusal that lasts is only said: the work is done, and the lock is
+// taken over once it is stale.
+function releaseLock(lockPath) {
+  heldLockPath = null;
+  if (lockOwner(lockPath) !== String(process.pid)) return;
+  try {
+    withBusyRetry(() => fs.rmSync(lockPath, { force: true }));
+  } catch (error) {
+    process.stderr.write(`workflow: lock ${lockPath} not removed (${error.code})\n`);
   }
 }
 
@@ -598,11 +698,18 @@ function linkTargetPath(filePath) {
 function withLock(realPath, operation) {
   const lockPath = `${realPath}.lock`;
   acquireLock(lockPath);
+  heldLockPath = lockPath;
   try {
     return operation();
   } finally {
-    fs.rmSync(lockPath, { force: true });
+    releaseLock(lockPath);
   }
+}
+
+// What the project file's conversion needs to know: the user file's tests value, when a config dir is given.
+function projectConversion(parsed) {
+  const hasConfigDir = Boolean(parsed.configDir ?? process.env.AGENTS_CONFIG_DIR);
+  return { userTests: hasConfigDir ? readSettingsFile(userFilePath(parsed), { quiet: true }).tests : undefined };
 }
 
 function applyChanges(parsed, changes) {
@@ -611,7 +718,8 @@ function applyChanges(parsed, changes) {
     const realPath = linkTargetPath(filePath);
     fs.mkdirSync(path.dirname(realPath), { recursive: true });
     return withLock(realPath, () => {
-      const newSettings = { ...migrateOldTestKeys(readSettingsFileStrict(realPath)).settings, ...changes };
+      const projectOf = parsed.project ? projectConversion(parsed) : null;
+      const newSettings = { ...migrateOldTestKeys(readSettingsFileStrict(realPath), projectOf).settings, ...changes };
       // An undefined change removes the key.
       for (const key of Object.keys(changes)) if (changes[key] === undefined) delete newSettings[key];
       writeSettingsFile(realPath, newSettings);
@@ -622,13 +730,15 @@ function applyChanges(parsed, changes) {
 
 // Rewrites a settings file that still holds the old test keys, under the lock of a normal write. A file that is missing,
 // unreadable or already new is left alone; a failed rewrite only warns, because the migrated values are still shown.
-function rewriteMigratedFile(filePath) {
+function rewriteMigratedFile(filePath, projectOf = null) {
   if (!filePath || !fs.existsSync(filePath)) return;
   try {
+    // Looked at first without the lock, so a file with nothing to convert is never locked.
+    if (!migrateOldTestKeys(readSettingsFileStrict(filePath), projectOf).changed) return;
     failureOnFileError(filePath, () => {
       const realPath = linkTargetPath(filePath);
       withLock(realPath, () => {
-        const { settings, changed } = migrateOldTestKeys(readSettingsFileStrict(realPath));
+        const { settings, changed } = migrateOldTestKeys(readSettingsFileStrict(realPath), projectOf);
         if (changed) writeSettingsFile(realPath, settings);
       });
     });
@@ -640,14 +750,21 @@ function rewriteMigratedFile(filePath) {
 
 function showCommand(parsed) {
   checkCommandShape(parsed, 1);
-  rewriteMigratedFile(userFilePath(parsed));
-  rewriteMigratedFile(projectFileLookup(parsed, false).filePath);
-  const { values, sources, reviewAlways, projectProblem } = effectiveSettings(parsed);
+  // The hooks run `show --json`, which changes no file: a stop check must not dirty a tracked project file.
+  if (!parsed.json) {
+    rewriteMigratedFile(userFilePath(parsed));
+    rewriteMigratedFile(projectFileLookup(parsed, false).filePath, projectConversion(parsed));
+  }
+  const { values, sources, user, reviewAlways, projectProblem } = effectiveSettings(parsed);
   // the shell guard reads secret_use from here: a project file that was not looked up counts as refuse there
   if (projectProblem) process.stderr.write(`workflow: project file not read: ${projectProblem}\n`);
   if (parsed.json) {
     const output = {};
-    for (const key of KEYS) output[key] = { value: values[key], source: sources[key] };
+    for (const key of KEYS) {
+      output[key] = { value: values[key], source: sources[key] };
+      // the user file's value that the project file hides
+      if (sources[key] === 'project' && Object.hasOwn(user, key)) output[key].userValue = user[key];
+    }
     if (reviewAlways) output[REVIEW_ALWAYS_KEY] = { value: reviewAlways, source: 'project' };
     return `${JSON.stringify(output, null, 2)}\n`;
   }
@@ -700,7 +817,7 @@ function presetCommand(parsed) {
     throw new FailedError(`unknown preset "${name}"; allowed: ${Object.keys(PRESETS).join(', ')}`);
   }
   const filePath = applyChanges(parsed, PRESETS[name]);
-  return `preset ${name} written to ${filePath}\n`;
+  return `preset ${name} written to ${filePath}\n${APPLIES_NOTE}`;
 }
 
 // Problem text for one "area=level" word, or null when it names a known area and level.
@@ -736,7 +853,7 @@ function areaCommand(parsed) {
     throw new FailedError(`${problems.join('; ')}. Areas: ${AREA_NAMES.join(', ')}; levels: ${LEVEL_NAMES.join(', ')}`);
   }
   const filePath = applyChanges(parsed, changes);
-  return `${seenAreas.length} area(s) written to ${filePath}\n`;
+  return `${seenAreas.length} area(s) written to ${filePath}\n${APPLIES_NOTE}`;
 }
 
 // The list from "glob,glob"; an empty text gives undefined, which removes the key.
@@ -750,7 +867,7 @@ function setPairProblem(parsed, key, value, rawValue) {
   if (key !== REVIEW_ALWAYS_KEY) return pairProblem(key, value);
   if (!parsed.project) return `${REVIEW_ALWAYS_KEY} is a project setting: add --project`;
   const globs = globListFromText(rawValue);
-  return globs === undefined ? null : globListProblem(globs);
+  return globs === undefined ? null : globListProblem(globs) ?? neverMatchingGlobProblem(globs);
 }
 
 function setCommand(parsed) {
@@ -774,7 +891,7 @@ function setCommand(parsed) {
   if (problems.length > 0) throw new FailedError(`${problems.join('; ')}. Allowed: ${allowedListText()}`);
   const filePath = applyChanges(parsed, changes);
   const installNote = Object.hasOwn(changes, 'guard_failure') ? 'guard_failure acts from the next install.ps1 run (workflow skill)\n' : '';
-  return `${Object.keys(changes).length} setting(s) written to ${filePath}\n${installNote}`;
+  return `${Object.keys(changes).length} setting(s) written to ${filePath}\n${installNote}${APPLIES_NOTE}`;
 }
 
 function resetCommand(parsed) {
@@ -787,7 +904,7 @@ function resetCommand(parsed) {
     if (!fs.existsSync(path.dirname(realPath))) return;
     withLock(realPath, () => fs.rmSync(realPath, { force: true, maxRetries: RESET_REMOVE_RETRIES, retryDelay: LOCK_RETRY_DELAY_MS }));
   });
-  return existed ? `removed ${filePath}\n` : `nothing to reset (${filePath} does not exist)\n`;
+  return existed ? `removed ${filePath}\n${APPLIES_NOTE}` : `nothing to reset (${filePath} does not exist)\n`;
 }
 
 function runGit(workingDir, args, { input = undefined, env = process.env } = {}) {
@@ -800,7 +917,9 @@ function runGit(workingDir, args, { input = undefined, env = process.env } = {})
 // * stays inside a path segment, ** crosses segments ("**/" also matches no folder), ? is one character; case-insensitive.
 function globToRegExp(rawGlob) {
   // Repeated "**/" and longer star runs mean the same as one, and would only make the regex slower.
-  const glob = rawGlob.replace(/(\*\*\/)+/g, '**/').replace(/\*{3,}/g, '**');
+  // git's paths have no leading "/" or "./", and a trailing "/" means everything in the folder.
+  const fromRoot = rawGlob.replace(/^(\.?\/)+/, '').replace(/\/$/, '/**');
+  const glob = fromRoot.replace(/(\*\*\/)+/g, '**/').replace(/\*{3,}/g, '**');
   let source = '';
   for (let index = 0; index < glob.length; index += 1) {
     if (glob.startsWith('**/', index)) {
@@ -983,7 +1102,7 @@ function kindAndReason(review, facts) {
 
 // Documentation: a markdown or reStructuredText file (not .txt: requirements.txt and data files are no prose; code under
 // docs/ is no prose either), but not what an agent reads as its rules (rules, skills, agents, commands, instructions and prompts
-// folders), which the risky list and a reviewer pass cover.
+// folders): .md files there are judged by size; only SKILL.md, the instruction files and the dot folders are always risky.
 const DOCS_PATH = /\.(md|mdx|rst)$/i;
 const AGENT_STEERING_FOLDER = /(^|\/)(\.agents\/project|rules|skills|agents|commands|instructions|prompts)\//i;
 function isDocsPath(filePath) {

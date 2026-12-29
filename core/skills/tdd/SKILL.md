@@ -41,7 +41,7 @@ GREEN <test name>: pass (<command>)
 Generated files, pure configuration, visual look and the like: name each in the report as not driven by a test, with the check used instead (regenerate and compare, the tool's own validation, a screenshot).
 
 ## Runs
-Scoped runs while working, as the tests rule says. The full suite runs as the `workflow:` line says (`tdd` strategy: once, after the last task).
+Scoped runs while working, as the tests rule says. With `test_each_task=off` the Red and Green run of each new test still happens, filtered to itself, and no other run. The full suite runs as the `workflow:` line says (`tdd` strategy: once, after the last task).
 
 ## Gotchas
 - Code first, test second: the test then describes what the code does, not what it should do. Write the test first.

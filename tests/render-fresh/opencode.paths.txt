@@ -311,6 +311,7 @@ skills/wired-one-end-hunter/SKILL.md
 skills/wired-one-end-hunter/evals/evals.json
 skills/wired-one-end-hunter/scripts/pair_scan.py
 skills/workflow/SKILL.md
+skills/workflow/references/change-settings.md
 skills/worktree-item-pipeline/SKILL.md
 skills/worktree-item-pipeline/adapters/example-web-app.md
 skills/worktree-item-pipeline/evals/evals.json
