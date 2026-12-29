@@ -49,6 +49,8 @@ Contents:
 | `copilot` | GitHub Copilot CLI | `~/.copilot` (or `COPILOT_HOME`) | `%TEMP%\copilot` |
 | `codex` | OpenAI Codex CLI | `~/.codex` (or `CODEX_HOME`) | `%TEMP%\codex` |
 
+Each client needs folders of its own: when two of the clients you install would write into one folder (a junction, or two of these variables naming one path), the install stops before it writes anything.
+
 ### Common installs
 
 One client:

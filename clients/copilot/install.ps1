@@ -182,6 +182,10 @@ function Merge-CopilotServer([string]$Name, $Existing, $Incoming) {
         $secretList = Get-SecretListSpec (Join-Path $ClientTree 'copilot.meta.json') 'secretConfigKeys' "mcpServers.$Name.args"
         $merged['args'] = Resolve-SecretList $Existing['args'] $Incoming['args'] $secretList
     }
+    # an earlier install could leave a one-item list as a string and an empty one as null
+    if ($merged.Contains('args') -and $merged['args'] -isnot [System.Collections.IList]) {
+        $merged['args'] = [object[]]@($merged['args'] | Where-Object { $null -ne $_ })
+    }
     foreach ($mapName in @('headers', 'env')) {
         $existingMap = if ($Existing -is [System.Collections.IDictionary] -and $Existing.Contains($mapName)) { $Existing[$mapName] } else { $null }
         if ($existingMap -isnot [System.Collections.IDictionary] -or -not $Incoming.Contains($mapName)) { continue }

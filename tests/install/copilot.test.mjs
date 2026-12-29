@@ -490,3 +490,31 @@ test('install copilot keeps every backup of the hook file that holds an edit of 
   }
   assert.deepEqual(backups(), edits);
 });
+
+// OAP-AUD4-WINFIX-05: a list a merge hands back stays a list, whatever its length.
+test('a server merge keeps a one-item and an empty list, and turns a string args back into a list', { skip: noPwsh }, () => {
+  const script = [
+    '$ErrorActionPreference = "Stop"', 'Set-StrictMode -Version 3.0',
+    `. '${path.join(REPO_DIR, 'installer', 'common.ps1')}'`,
+    `. '${path.join(REPO_DIR, 'clients', 'copilot', 'install.ps1')}'`,
+    `$ClientTree = '${scratchRoot}'`,
+    `$one = ConvertFrom-JsonText '{"type":"local","command":"node","args":["x"]}'`,
+    `$none = ConvertFrom-JsonText '{"type":"local","command":"node","args":[]}'`,
+    `$text = ConvertFrom-JsonText '{"type":"local","command":"node","args":"x"}'`,
+    `$emptied = ConvertFrom-JsonText '{"type":"local","command":"node","args":null}'`,
+    `$result = [ordered]@{ one = (Merge-CopilotServer 'a' $one $one); none = (Merge-CopilotServer 'b' $none $none); text = (Merge-CopilotServer 'c' $text $text); emptied = (Merge-CopilotServer 'd' $emptied $emptied) }`,
+    // Merge-McpServer is only read here: its command list goes through the same function
+    `. '${path.join(REPO_DIR, 'clients', 'opencode', 'install.ps1')}'`,
+    `$word = ConvertFrom-JsonText '{"type":"local","command":["node"]}'`,
+    `$result['word'] = Merge-McpServer 'e' $word $word`,
+    '$result | ConvertTo-Json -Depth 10 -Compress',
+  ].join('\n');
+  const result = spawnSync('pwsh', [...PWSH_ARGS, '-Command', script], { encoding: 'utf8', timeout: SCRIPT_TIMEOUT_MS });
+  assert.equal(result.status, 0, result.stderr);
+  const { one, none, text, emptied, word } = JSON.parse(result.stdout);
+  assert.deepEqual(one.args, ['x']);
+  assert.deepEqual(none.args, []);
+  assert.deepEqual(text.args, ['x']);
+  assert.deepEqual(emptied.args, []);
+  assert.deepEqual(word.command, ['node']);
+});

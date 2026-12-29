@@ -183,8 +183,9 @@ function Install-Client([string]$Client) {
             # dot-sourced here (not only inside a step), so the client's Get-ClientTreeFileText is seen by the tree copy
             $clientScript = Join-Path $RepoDir "clients\$Client\install.ps1"
             if (Test-Path -LiteralPath $clientScript) { . $clientScript }
-            # without a repo-files.json yet, what the native configs hold is this PC's own (Save-RepoRecord)
-            $script:IsFirstInstall = -not (Test-Path -LiteralPath (Join-Path $ConfigDir $OwnManifestName))
+            # without a finished install yet (repo-files.json, and pc-profile.json written after the merge), what the native
+            # configs hold is this PC's own (Save-RepoRecord)
+            $script:IsFirstInstall = @($OwnManifestName, 'pc-profile.json' | Where-Object { -not (Test-Path -LiteralPath (Join-Path $ConfigDir $_)) }).Count -gt 0
             Install-ClientTree
             Invoke-ClientStep $Client 'Merge-ClientConfig'
             Install-PcFile
@@ -225,6 +226,7 @@ try {
         $tempDirs += Get-ClientTempDir $ClientManifest
     }
     Assert-ScratchHome -WriteRoots $writeRoots -TempDirs $tempDirs
+    Assert-SeparateClientFolder $requestedClients
     # The data folder of an install from before the rename moves to the current name first (a dry run reads it there).
     Move-FormerSelectionFolder -DryRun:$DryRun
     $SelectionPath = Join-Path $env:LOCALAPPDATA "$SelectionFolderName\selection.json"

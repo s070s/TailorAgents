@@ -84,7 +84,7 @@ function Clear-ClientConfig {
 function Save-ReducedText([string]$Path, [string]$Text, [string]$Label) {
     if ($Text.Trim() -eq '' -or $Text -eq [string][char]0xFEFF) { Move-PathToBin @($Path) $ConfigDir $Label; return }
     Save-OldCopy $Path
-    if (-not $DryRun) { [IO.File]::WriteAllText($Path, $Text, [Text.UTF8Encoding]::new($false)) }
+    if (-not $DryRun) { Write-RawFile $Path ([Text.UTF8Encoding]::new($false).GetBytes($Text)) }
     $TouchedConfigFiles.Add($Path)
     Write-Change 'reduced' $Label
 }
@@ -443,10 +443,7 @@ function Read-TreeText([string]$Name) {
 # Writes a text as UTF-8 without adding a BOM (a BOM the text starts with is kept), after a backup.
 function Save-CodexText([string]$Path, [string]$Text, [string]$State, [string]$Label) {
     Backup-File $Path -KeepOldest
-    if (-not $DryRun) {
-        New-Item -ItemType Directory -Force (Split-Path -Parent $Path) | Out-Null
-        [IO.File]::WriteAllText($Path, $Text, [Text.UTF8Encoding]::new($false))
-    }
+    if (-not $DryRun) { Write-RawFile $Path ([Text.UTF8Encoding]::new($false).GetBytes($Text)) }
     $Counts[$State]++
     Write-Change $State $Label
 }
