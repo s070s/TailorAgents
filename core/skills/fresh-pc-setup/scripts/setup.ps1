@@ -365,12 +365,13 @@ function Get-InstalledMiseTool {
 function Install-WingetPackage {
     param([string]$Id, [string]$Version, [string]$PinnedId)
     $arguments = @($WingetInstallArguments) + @(if ($Version) { '--version', $Version }) + $Id
+    $pinnedArguments = if ($PinnedId) { @($WingetInstallArguments) + $PinnedId }
     Invoke-Step "winget $($arguments -join ' ')" {
         $PSNativeCommandUseErrorActionPreference = $false
         $output = winget @arguments
-        if ($LASTEXITCODE -eq $WingetNoPackageCode -and $PinnedId) {
+        if ($LASTEXITCODE -eq $WingetNoPackageCode -and $pinnedArguments) {
             Write-Output "note: winget has no package $Id (the vendor's feed names it), so the pinned $PinnedId is installed in its place"
-            $output = winget @WingetInstallArguments $PinnedId
+            $output = winget @pinnedArguments
         }
         if ($LASTEXITCODE -in $WingetNothingToDoCodes) { return }
         $script:ToolkitChanged = $true
