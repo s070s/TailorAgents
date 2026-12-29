@@ -679,6 +679,9 @@ const DEFAULT_IFS_SPLIT = /[ \t\n]+/;
 // node flags that take the next word as their value (NODE_CODE_FLAGS run code instead of a script)
 const NODE_VALUE_FLAGS = new Set(['-r', '--require', '--import', '--loader', '--experimental-loader', '--env-file', '-C',
   '--conditions', '--input-type', '--title', '--disable-warning', '--env-file-if-exists', '--unhandled-rejections']);
+// The flags of node and ruby that load the module their value names, and those with the value glued on
+const LOAD_FLAG = /^(?:-r|--require|--import)$/;
+const LOAD_FLAG_WITH_VALUE = /^--(?:require|import)=/;
 // IFS=: a pattern that matches nothing
 const NO_SPLIT = /(?!)/;
 // the operators before a statement that still run it whatever came before (a group closing, ;, a new line), and the
@@ -6406,7 +6409,11 @@ function guardUse(name, args, namedIndexes, dialect, tokens) {
     const script = interpreterScriptIndex(name, args);
     const code = interpreterCode(name, args);
     const configDirValues = name === 'node' ? ownWorkflowConfigDirIndexes(args, script, tokens) : new Set();
-    const harmless = index => index === script || configDirValues.has(index)
+    // node -r <file> only runs the file, as node <file> does; the words after the script or code are no options of node
+    const first = Math.max(script, code.index);
+    const isLoaded = index => (first < 0 || index < first) && !WRITE_CODE.test(args[index])
+      && (LOAD_FLAG.test(args[index - 1]) || LOAD_FLAG_WITH_VALUE.test(args[index]));
+    const harmless = index => index === script || configDirValues.has(index) || isLoaded(index)
       || (index === code.index && !WRITE_CODE.test(code.text));
     return namedIndexes.every(harmless) ? 'read' : 'write';
   }
