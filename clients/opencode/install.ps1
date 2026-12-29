@@ -427,6 +427,10 @@ function Merge-McpServer([string]$Name, $Existing, $Incoming) {
         if ($Existing[$mapName] -isnot [System.Collections.IDictionary] -or $Incoming[$mapName] -isnot [System.Collections.IDictionary]) { continue }
         $merged[$mapName] = Merge-Dictionary $Existing[$mapName] $Incoming[$mapName]
     }
+    # an earlier install could leave a one-item command list as a string and an empty one as null
+    if ($merged.Contains('command') -and $merged['command'] -isnot [System.Collections.IList]) {
+        $merged['command'] = [object[]]@($merged['command'] | Where-Object { $null -ne $_ })
+    }
     if ($Existing.Contains('disabled')) { $merged['disabled'] = $Existing['disabled'] }
     # a server the PC has (an entry with a type) without the key is on: written out, so later runs and sync carry that
     elseif ($Existing.Contains('type')) { $merged['disabled'] = $false }

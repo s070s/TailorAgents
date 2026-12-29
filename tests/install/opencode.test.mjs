@@ -898,3 +898,16 @@ test('install opencode takes out what an earlier install wrote and the repo has 
   assert.deepEqual(config.mcp.servers, { kept: server });
   assert.deepEqual(readJson(path.join(layout.opencode, 'env.json')), { STAYS: 'b' });
 });
+
+test('opencode merge: a one-word command an earlier install left as a string is a list of one again', { skip: noPwsh }, () => {
+  const server = command => ({ type: 'local', command });
+  const merged = runStepFunctions([
+    '$ClientTree = "no-tree"',
+    '[ordered]@{',
+    `  repaired = (Merge-McpServer 'a' ${psValue(server('x'))} ${psValue(server('x'))})['command']`,
+    `  list = (Merge-McpServer 'a' ${psValue(server(['x']))} ${psValue(server(['x']))})['command']`,
+    `  empty = (Merge-McpServer 'a' ${psValue(server(null))} ${psValue(server(null))})['command']`,
+    '} | ConvertTo-Json -Depth 4 -Compress',
+  ]);
+  assert.deepEqual(merged, { repaired: ['x'], list: ['x'], empty: [] });
+});
