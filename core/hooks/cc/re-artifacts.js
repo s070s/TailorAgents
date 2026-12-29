@@ -25,6 +25,8 @@ const HASH_CHUNK_BYTES = 1 << 20;
 const HASH_TIME_LIMIT_MS = 4000;
 const TOO_SLOW_TO_HASH = 'too slow to hash';
 // a path word the shell expands before git sees it ($name, $(...), a backtick)
+// libfoo.so.1.1: a shared library with its version
+const VERSIONED_LIBRARY_PATTERN = /\.so(\.\d+)+$/;
 const EXPANDED_WORD = /[$`]/;
 // git mv --dry-run fails like this when a source or the destination is not there yet, or a glob is not expanded
 const MOVE_NOT_THERE_YET = /bad source|destination directory does not exist|destination '.*' is not a directory/;
@@ -144,7 +146,7 @@ function matchedBy(relativePath, targets) {
   const segments = toPosix(relativePath).split('/').filter(Boolean);
   const lowerName = segments[segments.length - 1].toLowerCase();
   const extension = path.posix.extname(lowerName);
-  if (BUILT_IN_EXTENSIONS.has(extension) && lowerName !== extension) return 'a disc, firmware, app or Ghidra file type';
+  if ((BUILT_IN_EXTENSIONS.has(extension) && lowerName !== extension) || VERSIONED_LIBRARY_PATTERN.test(lowerName)) return 'a disc, firmware, app or Ghidra file type';
   if (segments.some(segment => segment.toLowerCase().endsWith(GHIDRA_FOLDER_EXTENSION) && segment.length > GHIDRA_FOLDER_EXTENSION.length)) {
     return 'a Ghidra project folder (.rep)';
   }
@@ -220,6 +222,9 @@ function explicitPlaces(call, toPath) {
   }
   const env = {};
   for (const word of call.prefixWords || []) {
+    // as written: git itself reads a relative index file from the top of the work tree
+    const index = /^GIT_INDEX_FILE=(.*)$/.exec(word);
+    if (index) env.GIT_INDEX_FILE = toPath(index[1]);
     const assignment = /^GIT_(DIR|WORK_TREE)=(.*)$/.exec(word);
     if (!assignment) continue;
     const key = assignment[1] === 'DIR' ? 'gitDir' : 'workTree';
@@ -417,7 +422,7 @@ function takesFile(word, file, call) {
 
 // git mv: the destination word (relative to the folder) and each possible destination of a "Renaming <a> to <b>" line,
 // which are tried against the repo top and the folder both. A source leaves its name behind, so only its bytes are
-// checked (movedContent).
+// checked (contentOnly).
 function pathsOfMove(call) {
   const words = call.rest.filter(word => !word.startsWith('-')).map(word => asGitGetsIt(word, call));
   const sources = words.slice(0, -1);
@@ -434,7 +439,7 @@ function pathsOfMove(call) {
   }
   // not there yet: inside a destination that is a folder, each source keeps its name
   const intoFolder = isAhead ? destination.flatMap(folder => sources.map(source => path.posix.join(toPosix(folder), path.posix.basename(toPosix(source))))) : [];
-  return { fromGit: destinations, fromWords: [...destination, ...intoFolder, ...destinations], movedContent: sources };
+  return { fromGit: destinations, fromWords: [...destination, ...intoFolder, ...destinations], contentOnly: sources };
 }
 
 // update-index --add (or --index-info, which adds without it): the names it would put in the index; null when it
@@ -452,8 +457,18 @@ function pathsOfCommit(call, pathspecs) {
   const lines = gitLines(call, ['diff', '--name-only', '--no-relative', '--diff-filter=d', '--', ...pathspecs]);
   if (lines === null) return null;
   if (pathspecs.length === 0) return { fromGit: lines, fromWords: [] };
-  const staged = gitLines(call, ['diff', '--cached', '--name-only', '--no-relative', '--diff-filter=AR', '--', ...pathspecs]);
-  return staged === null ? null : { fromGit: [...lines, ...staged], fromWords: [] };
+  const staged = stagedLists(call, pathspecs);
+  return staged === null ? null : { ...staged, fromGit: [...lines, ...staged.fromGit] };
+}
+
+// What the index holds against HEAD: the new names (a copy and a rename count as new ones) to match, and the changed
+// files, whose names are in the repo already, for their bytes alone.
+function stagedLists(call, pathspecs) {
+  const list = filter => gitLines(call, ['diff', '--cached', '--no-renames', '--name-only', '--no-relative', `--diff-filter=${filter}`, '--', ...pathspecs]);
+  const added = list('ACT');
+  const changed = list('M');
+  if (added === null || changed === null) return null;
+  return { fromGit: added, fromWords: [], contentOnly: changed.map(name => path.resolve(call.top, name)) };
 }
 
 // A C-quoted pathspec line ("a\tb", "caf\303\251") as the name it stands for.
@@ -510,13 +525,6 @@ function pathsOfCommitFromFile(call) {
   return pathsOfCommit(call, pathspecs);
 }
 
-// What a commit takes from the index, whatever put it there (git apply --cached, restore --staged --source, read-tree):
-// the files the index adds or renames against HEAD.
-function pathsOfStaged(call) {
-  const lines = gitLines(call, ['diff', '--cached', '--name-only', '--no-relative', '--diff-filter=AR']);
-  return lines === null ? null : { fromGit: lines, fromWords: [] };
-}
-
 // True when the commit takes the whole index: -a, -i/--include, or no paths and no pathspec file. A commit with paths
 // alone (git's --only) commits just those paths and leaves what else is staged out.
 function commitTakesIndex(call) {
@@ -534,9 +542,14 @@ function pathsOfCommitCall(call) {
   const takes = pathsOfCommitTakes(call);
   if (takes === null) return null;
   if (!commitTakesIndex(call)) return takes;
-  const staged = pathsOfStaged(call);
+  // the whole index, whatever put a file there (git apply --cached, restore --staged --source, read-tree)
+  const staged = stagedLists(call, []);
   if (staged === null) return null;
-  return { fromGit: [...staged.fromGit, ...takes.fromGit], fromWords: [...staged.fromWords, ...takes.fromWords] };
+  return {
+    fromGit: [...staged.fromGit, ...takes.fromGit],
+    fromWords: [...staged.fromWords, ...takes.fromWords],
+    contentOnly: [...staged.contentOnly, ...(takes.contentOnly || [])],
+  };
 }
 
 function pathsOfCommitTakes(call) {
@@ -613,7 +626,7 @@ function check(call) {
   // git prints names from the repo top; the words of the command are relative to its folder
   const absolutes = [...listed.fromGit.map(name => path.resolve(top, name)), ...listed.fromWords.map(name => path.resolve(folder, name))];
   const copied = isAdd ? copiedFilesOfAdd({ ...call, toPath, gitEnv: places.env, top, workFolder: folder }) : [];
-  const moved = (listed.movedContent || []).map(name => path.resolve(folder, name));
+  const moved = (listed.contentOnly || []).map(name => path.resolve(folder, name));
   const staged = [
     ...absolutes.map(target => ({ target, source: target, isNamed: true })),
     ...copied.map(copy => ({ ...copy, isNamed: true })),

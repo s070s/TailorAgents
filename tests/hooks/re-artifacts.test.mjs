@@ -116,4 +116,36 @@ describeEachClient(ALL_CLIENTS, target => {
     const changes = { NODE_OPTIONS: `--require "${preload.replace(/\\/g, '/')}"` };
     assertRefused(repo, 'git add same-size.dat', /too large to compare .* in time/, changes);
   });
+
+  test('a staged copy and a tracked file staged with the bytes of a target are refused, a staged change of a source is not', () => {
+    const repo = makeRepo('staged-set', ['src/a.ts', 'b.txt', 'old.bin']);
+    git(repo, 'config', 'diff.renames', 'copies');
+    write(repo, 'src/a.ts', 'changed\n');
+    write(repo, 'old.bin', 'changed\n');
+    git(repo, 'add', 'src/a.ts', 'old.bin');
+    assertAllowed(repo, 'git commit -m x');
+    write(repo, 'c.iso', 'changed\n');
+    git(repo, 'add', 'c.iso');
+    assertRefused(repo, 'git commit -m x', /would stage c\.iso/);
+    git(repo, 'rm', '-q', '-f', '--cached', 'c.iso');
+    write(repo, 'b.txt', TARGET_BYTES);
+    git(repo, 'add', 'b.txt');
+    for (const command of ['git commit -m x', 'git commit -m x b.txt']) assertRefused(repo, command, /a copy of target "game"/);
+  });
+
+  test('a commit of the index that GIT_INDEX_FILE names is checked against that index', () => {
+    const repo = makeRepo('other-index');
+    write(repo, 'game.iso');
+    const environment = { ...process.env, GIT_INDEX_FILE: '.git/tmp-index' };
+    for (const args of [['read-tree', 'HEAD'], ['add', 'game.iso']]) assert.equal(spawnSync('git', args, { cwd: repo, env: environment }).status, 0);
+    assertAllowed(repo, 'git commit -m x');
+    assertRefused(repo, 'GIT_INDEX_FILE=.git/tmp-index git commit -m x', /would stage game\.iso/);
+  });
+
+  test('a library name with a version counts as a library', () => {
+    const repo = makeRepo('versioned-library');
+    for (const name of ['libfoo.so.1', 'libssl.so.1.1', 'notes.so.md']) write(repo, name);
+    for (const name of ['libfoo.so.1', 'libssl.so.1.1']) assertRefused(repo, `git add ${name}`, /would stage lib/);
+    assertAllowed(repo, 'git add notes.so.md');
+  });
 });
