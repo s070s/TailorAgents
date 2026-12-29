@@ -1085,7 +1085,7 @@ const MAX_FOREGROUND_SLEEP_SECONDS = 30;
 // ping -n 91 (group 5, one second per echo after the first), ping -t (group 6, never ends).
 const SLEEP_STATEMENT = new RegExp(`${STATEMENT_START}(?:(?:start-)?sleep\\s+(?:-(s[a-z]*|m[a-z]*)\\s+)?(\\d+(?:\\.\\d+)?)([smhd]?)(?![\\w.])`
   + `|(?=${waitloop.TIMEOUT_WAIT})timeout(?:\\.exe)?\\s+(?:\\/+(?:t|nobreak)\\s+)*(\\d+)`
-  + `|ping(?:\\.exe)?\\s+(?:[^;&|\\n]*?\\s)?-(?:n\\s+(\\d+)|(t)\\b))`, 'gi');
+  + `|ping(?:\\.exe)?\\s+(?:[^;&|\\n]{0,200}?\\s)?-(?:n\\s+(\\d+)|(t)\\b))`, 'gi');
 const SLEEP_BRACE_GROUP = new RegExp(`${STATEMENT_START}sleep\\s+[^;&|\\n]*\\{`, 'i');
 const SLEEP_UNIT_SECONDS = { '': 1, s: 1, m: 60, h: 3600, d: 86400 };
 // one operand of GNU sleep: a number (1.5, .5, 1e3, +900, 0x400) or inf/infinity, with an optional unit
@@ -1635,10 +1635,13 @@ function repeatedFunctionSleepSeconds(command) {
 
 // A lone & (no &&, |&, &>, >& or 2>&1)
 const BACKGROUND_OPERATOR = /(?<![&|<>])&(?![&>])/;
+// In a text with more sleeps than this each counts as one in the foreground: every look for its & reads the whole text.
+const MAX_BACKGROUND_SLEEPS = 20;
 
 // True when the sleep whose words end at `end` runs in a job that bash sends to the background ((sleep 60; kill 123) &) and
 // no wait for it follows. In cmd's text an & only separates commands.
 function sleepsInBackground(text, end) {
+  if (text.split(/\bsleep\b/i, MAX_BACKGROUND_SLEEPS + 2).length > MAX_BACKGROUND_SLEEPS + 1) return false;
   if (!BACKGROUND_OPERATOR.test(text.slice(end)) || /(?:^|[;&|\n(])\s*wait\b/.test(text.slice(end))) return false;
   const found = enclosingStatements(text, [end - 1]).get(end - 1);
   return Boolean(found) && !found.statements.some(statement => /\bcmd(?:\.exe)?\s/i.test(statement)) && endsDetached(text, end, found.closers);

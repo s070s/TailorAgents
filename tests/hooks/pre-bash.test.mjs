@@ -1311,6 +1311,9 @@ describeEachClient(ALL_CLIENTS, target => {
     // many line breaks beside a wait word: the statement starts are found in one pass (W2-GUARD-68)
     ['Bash', `cat <<EOF\n${'a\n'.repeat(12000)}sleep 1\nEOF`],
     ['Bash', `sleep 1${'\n'.repeat(60000)}`],
+    // many sleeps beside an &, and many pings without a count (W3-GUARD-03, 22)
+    ['Bash', 'sleep 0 & '.repeat(6000)],
+    ['Bash', 'ping a '.repeat(8000)],
   ];
   const HANG_LIMIT_MS = 2000;
   // Milliseconds of one hook run, node start-up included.

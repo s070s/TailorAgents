@@ -10,7 +10,7 @@ const STATEMENT_START = String.raw`(?:^|[;&|\n({!` + '`' + String.raw`]|\b(?:do|
 // [Threading.Thread]::Sleep(600000)
 const THREAD_SLEEP_CALL_START = String.raw`\[\s*(?:system\.)?threading\.thread\s*\]::sleep\(`;
 // ping -n 60 localhost, ping localhost -n 60, ping -t localhost; one echo to a host (ping $h -n 1) only asks whether it answers
-const PING_WAIT = String.raw`ping(?:\.exe)?\s+(?:-n\b|(?:[^;&|\n]*?\s)?-(?:t\b|n\s+(?!1\b)))`;
+const PING_WAIT = String.raw`ping(?:\.exe)?\s+(?:-n\b|(?:[^;&|\n]{0,200}?\s)?-(?:t\b|n\s+(?!1\b)))`;
 // Windows' timeout /t 60, /nobreak /t 60 and a bare 60; timeout 60 <command> is the other program, which ends a command
 // (timeout 60 "$TOOL" too: a quote ends the text only right behind the number)
 const TIMEOUT_WAIT = String.raw`timeout(?:\.exe)?\s+(?:\/{1,2}(?:t|nobreak)\b|\d+(?:(?=\s*(?:$|[;&|\n)}<>]))|(?=["'` + '`' + String.raw`])))`;
