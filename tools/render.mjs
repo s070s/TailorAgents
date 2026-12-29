@@ -40,6 +40,7 @@ const MARKER = /\{\{agents:([a-z0-9]+(?:-[a-z0-9]+)*)\}\}/g;
 // A value may name other slots; deeper nesting than this is a mistake (or a cycle).
 const MAX_NESTING = 4;
 const GIT_TIMEOUT_MS = 30000;
+const MAX_LISTING_BYTES = 64 * 1024 * 1024;
 // Written into every output folder: only a folder with it may be replaced.
 export const RENDERED_MARKER = '.rendered';
 const SAFE_PATH = /^[A-Za-z0-9._-]+(\/[A-Za-z0-9._-]+)*$/;
@@ -100,15 +101,37 @@ export function readManifest(client) {
 // Files a tool leaves in a working tree and git ignores (Python bytecode, logs, temp and backup files): never installed.
 const LEFTOVER_FILE = /(^|\/)__pycache__\/|\.(pyc|log|tmp)$|\.bak-[^/]*$/;
 
-// Every file below a folder as forward-slash paths relative to it, sorted, leftovers skipped. A missing folder is an
-// empty layer (git keeps no empty folders, so a layer without files yet has no folder).
-function listFiles(directory) {
+// What .gitignore keeps out by folder and secret names, for a copy without git (a plain download, git missing or
+// refusing the folder). With git's own answer it is not used, so a tracked file is never dropped by its name.
+const IGNORED_BY_NAME = new RegExp([
+  '(^|/)(node_modules|\\.venv)/',
+  '(^|/)(\\.env(\\.(?!(example|sample|template|dist)$)[^/]*)?|\\.envrc|mise\\.local\\.toml)$',
+  '(^|/)(credentials\\.json|settings\\.local\\.json|CLAUDE\\.local\\.md|auth\\.json|mcp-auth\\.json)$',
+  '(^|/)id_(rsa|dsa|ecdsa|ed25519)(?![^/]*\\.pub$)[^/]*$',
+  '\\.(pem|key|ppk|pfx|p12)$',
+].join('|'));
+
+// The untracked files git ignores below a layer, relative to it, or null when git cannot say. Asked only of a folder
+// that is a repo itself: a download inside somebody else's repo must not follow that repo's ignore rules.
+function ignoredByGit(rootDir, layer) {
+  if (!fs.existsSync(path.join(rootDir, '.git'))) return null;
+  const listing = spawnSync('git', ['-C', path.join(rootDir, layer), 'ls-files', '-z', '--others', '--ignored', '--exclude-standard'],
+    { encoding: 'utf8', timeout: GIT_TIMEOUT_MS, maxBuffer: MAX_LISTING_BYTES });
+  return listing.status === 0 ? new Set(listing.stdout.split('\0')) : null;
+}
+
+// Every file below a layer folder as forward-slash paths relative to it, sorted, leftovers and ignored files skipped. A
+// missing folder is an empty layer (git keeps no empty folders, so a layer without files yet has no folder).
+function listFiles(rootDir, layer) {
+  const directory = path.join(rootDir, layer);
   if (!fs.existsSync(directory)) return [];
+  const ignored = ignoredByGit(rootDir, layer);
+  const isIgnored = relativePath => (ignored ? ignored.has(relativePath) : IGNORED_BY_NAME.test(relativePath));
   const found = [];
   for (const entry of fs.readdirSync(directory, { recursive: true, withFileTypes: true })) {
     if (!entry.isFile()) continue;
     const relativePath = path.relative(directory, path.join(entry.parentPath, entry.name)).split(path.sep).join('/');
-    if (!LEFTOVER_FILE.test(relativePath)) found.push(relativePath);
+    if (!LEFTOVER_FILE.test(relativePath) && !isIgnored(relativePath)) found.push(relativePath);
   }
   return found.sort();
 }
@@ -131,7 +154,7 @@ export function collectFiles(manifest, rootDir = REPO_DIR) {
   for (const layer of manifest.layers) {
     const layerDir = path.join(rootDir, layer);
     const claimed = new Map();
-    for (const relativePath of listFiles(layerDir)) {
+    for (const relativePath of listFiles(rootDir, layer)) {
       const excludeEntry = excludeEntryFor(relativePath, manifest.exclude);
       if (excludeEntry !== undefined) {
         unusedExcludes.delete(excludeEntry);

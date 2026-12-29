@@ -128,6 +128,24 @@ test('collect skips tool leftovers: __pycache__ folders, .pyc, .log, .tmp and .b
   assert.deepEqual([...sources.keys()].sort(), ['catalog.txt', 'keep.py']);
 });
 
+// without git (these folders are no repo) the secret and dependency names of .gitignore are left out
+test('collect skips secrets and dependency folders of a copy without git, not the env templates', () => {
+  const sources = collect({ core: { '.env': '1', '.env.local': '1', '.env.example': '2', 'id_rsa': '1', 'id_rsa.pub': '2', 'a/server.pem': '1', 'node_modules/x/i.js': '1', '.venv/y.py': '1', 'keep.md': '2' } });
+  assert.deepEqual([...sources.keys()].sort(), ['.env.example', 'id_rsa.pub', 'keep.md']);
+});
+
+test('collect skips the untracked files git ignores and keeps a tracked one', () => {
+  const rootDir = fs.mkdtempSync(path.join(scratchDir, 'repo-'));
+  const git = (...args) => assert.equal(spawnSync('git', ['-C', rootDir, ...args], { timeout: 30000 }).status, 0, args.join(' '));
+  git('init', '-q');
+  fs.mkdirSync(path.join(rootDir, 'core'));
+  fs.writeFileSync(path.join(rootDir, '.gitignore'), '*.secret\n');
+  for (const name of ['private.secret', 'tracked.secret', 'new.md']) fs.writeFileSync(path.join(rootDir, 'core', name), name);
+  git('add', '-f', 'core/tracked.secret');
+  const sources = collectFiles({ layers: ['core'], targets: {}, exclude: [] }, rootDir);
+  assert.deepEqual([...sources.keys()].sort(), ['new.md', 'tracked.secret']);
+});
+
 test('collect never installs a file under an exclude prefix', () => {
   const sources = collect({ core: { 'project/template.txt': '1', 'projects.txt': '2', 'keep.txt': '3' } }, { exclude: ['project/'] });
   assert.deepEqual([...sources.keys()].sort(), ['keep.txt', 'projects.txt']);
