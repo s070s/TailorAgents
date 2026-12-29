@@ -19,6 +19,8 @@ const DESCRIPTION_WARN_SHARE = 0.95;
 const CHECK_TIMEOUT_MS = 30000;
 // extension and content hash of a script -> the result of its node --check, shared by the renders of every client
 const CHECKED_SCRIPTS = new Map();
+// a Workflow template (top-level return and export): the Workflow tool runs it, node --check cannot read it
+const UNCHECKABLE_SCRIPT = 'skills/worktree-item-pipeline/scripts/item-pipeline.js';
 const GUIDE_HEADINGS = ['## Correctness', '## Performance', '## Security', '## Errors and causes', '## Bad practices', '## Edge cases', '## Verify'];
 const MAX_GUIDE_LINES = 250;
 const RULE_SECTIONS = ['## Correctness', '## Performance', '## Security', '## Edge cases'];
@@ -41,8 +43,13 @@ function trackedFiles() {
   return listing.stdout.split('\0').filter(name => name !== '' && fs.existsSync(path.join(REPO_DIR, name)));
 }
 
-test('every JSON file in the repo root parses', () => {
-  for (const name of fs.readdirSync(REPO_DIR).filter(entry => entry.endsWith('.json'))) {
+test('every tracked JSON file parses', () => {
+  const names = trackedFiles().filter(name => name.endsWith('.json'));
+  assert.ok(names.length > 0, 'the repo tracks JSON files');
+  for (const name of names) {
+    const text = fs.readFileSync(path.join(REPO_DIR, name), 'utf8');
+    // a source with slots is JSON only once rendered; the render test parses it then
+    if (text.includes('{{agents:')) continue;
     assert.doesNotThrow(() => readJson(path.join(REPO_DIR, name)), `${name} does not parse`);
   }
 });
@@ -258,9 +265,13 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.match(skill, /-Optional` replaces this PC's whole choice\), or write the whole (table|server entry)/);
   });
 
-  test('every hook and plugin script passes node --check', () => {
-    const folders = ['hooks', 'plugins'].map(name => path.join(target.treeDir, name)).filter(folder => fs.existsSync(folder));
-    const files = folders.flatMap(folder => [...filesUnder(folder, '.js'), ...filesUnder(folder, '.mjs')]);
+  test('every hook, plugin, skill and tool script passes node --check', () => {
+    const folders = ['hooks', 'plugins', 'skills', 'scripts'].map(name => path.join(target.treeDir, name)).filter(folder => fs.existsSync(folder));
+    const scripts = folders.flatMap(folder => [...filesUnder(folder, '.js'), ...filesUnder(folder, '.mjs')]);
+    const exception = path.join(target.treeDir, UNCHECKABLE_SCRIPT);
+    const files = scripts.filter(filePath => path.resolve(filePath) !== path.resolve(exception));
+    // only Claude's render holds the template
+    if (target.id === 'claude') assert.equal(scripts.length - files.length, 1, `${UNCHECKABLE_SCRIPT} is gone: drop the exception`);
     assert.ok(files.length > 0);
     for (const filePath of files) {
       // The shared hook files are byte-identical in every render, and no render has a package.json: one check per
