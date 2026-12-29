@@ -8837,6 +8837,12 @@ function whereFilter(tokens) {
   const operators = values.flatMap((value, index) => (COMPARISON.test(value) || /^-(?:not)?(?:in|contains)$/i.test(value) ? [index] : []));
   if (operators.length === 0) return lines => lines;
   if (values.some(value => /^(?:-not|!.*)$/i.test(value))) return null;
+  // (a side of -or that compares no name lets every line through)
+  const or = values.findIndex(value => value.toLowerCase() === '-or');
+  if (or >= 0) {
+    const sides = [tokens.slice(0, or), tokens.slice(or + 1)].map(whereFilter);
+    return sides.includes(null) ? null : lines => lines.filter(line => sides.some(side => side([line]).length > 0));
+  }
   const tests = [];
   for (const index of operators) {
     const operator = COMPARISON.exec(values[index]);
@@ -8852,9 +8858,7 @@ function whereFilter(tokens) {
     if (!test) return null;
     tests.push(line => test(valueOf(line)) !== Boolean(operator[1]));
   }
-  const any = values.some(value => value.toLowerCase() === '-or');
-  if (tests.length === 0) return lines => lines;
-  return lines => lines.filter(line => (any ? tests.some(test => test(line)) : tests.every(test => test(line))));
+  return lines => lines.filter(line => tests.every(test => test(line)));
 }
 
 // One comparison of PowerShell as a test of a text; null for a pattern the hook cannot read.

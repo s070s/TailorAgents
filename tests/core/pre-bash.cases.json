@@ -3246,5 +3246,7 @@
   { "tool": "PowerShell", "command": "('a.txt', '.env').Where({ $_ }) | gc", "expect": 2, "reason": "never read secrets from the shell" },
   { "tool": "PowerShell", "command": "$t = (gc .env).Trim() | sort", "expect": 2, "reason": "never read secrets from the shell" },
   { "tool": "PowerShell", "command": "$n = ((git diff --name-only).Where({ $_ -like '*.ts' }) + (git ls-files -o)).Count; $n", "expect": 0 },
-  { "tool": "PowerShell", "command": "$f = (git diff --name-only).Where({ $_ -like '*.ts' }, 'First') | sort; $f", "expect": 0 }
+  { "tool": "PowerShell", "command": "$f = (git diff --name-only).Where({ $_ -like '*.ts' }, 'First') | sort; $f", "expect": 0 },
+  { "tool": "PowerShell", "command": "'a.txt', '.env' | ? { $_ -like '*.ts' -or $_.Length -gt 3 } | gc", "expect": 2, "reason": "never read secrets from the shell" },
+  { "tool": "PowerShell", "command": "'a.txt', 'b.md' | ? { $_ -like '*.ts' -or $_ -like '*.md' } | gc", "expect": 0 }
 ]
