@@ -12,7 +12,7 @@ $UncheckedText = 'cannot be checked'
 $TestUnreadableVariable = 'AGENTS_TEST_UNREADABLE_SOURCES'
 # The winget package of mise: with it installed, a mise or npm that lists nothing readable leaves its tools unknown.
 $MisePackageId = 'jdx.mise'
-# mise, npm: the sources that could not list their tools this time (filled as they are read).
+# winget, npm, mise, psmodule: the sources that could not list their tools this time (filled as they are read).
 $UnknownPackageSources = [System.Collections.Generic.List[string]]::new()
 # winget exit codes that mean "nothing to do": already installed, no applicable update
 $WingetNothingToDoExitCodes = @(-1978335135, -1978335189)
@@ -46,7 +46,7 @@ function Add-InstalledPackageSource([string]$SourceName) {
     $PSNativeCommandUseErrorActionPreference = $false
     switch ($SourceName) {
         'winget' {
-            if (-not (Get-Command winget -ErrorAction SilentlyContinue)) { return }
+            if (-not (Get-Command winget -ErrorAction SilentlyContinue)) { $UnknownPackageSources.Add('winget'); return }
             $exportPath = Join-Path $StagingDir 'winget-export.json'
             New-Item -ItemType Directory -Force $StagingDir | Out-Null
             Remove-Item -LiteralPath $exportPath -Force -ErrorAction SilentlyContinue
@@ -56,6 +56,7 @@ function Add-InstalledPackageSource([string]$SourceName) {
             if (Test-Path -LiteralPath $exportPath) { try { $export = Read-JsonFile $exportPath } catch { $export = $null } }
             if (-not $export) {
                 $script:WingetExportFailed = $true
+                $UnknownPackageSources.Add('winget')
                 $exportText = ($exportOutput -join ' ')
                 $Issues.Add("winget could not list the installed packages (exit ${exportCode}: $($exportText.Substring(0, [Math]::Min(200, $exportText.Length)))); programs are looked for one by one, and an installed one may show as absent")
             }
@@ -82,7 +83,10 @@ function Add-InstalledPackageSource([string]$SourceName) {
         'psmodule' {
             # PowerShellGet's records, not Get-Module: a module that ships with Windows (Pester 3.4) cannot be uninstalled
             try { foreach ($module in @(Get-InstalledModule -ErrorAction Stop)) { [void]$set.Add("psmodule:$($module.Name)") } }
-            catch { Write-Verbose "no PowerShellGet module records: $($_.Exception.Message)" }
+            catch {
+                $UnknownPackageSources.Add('psmodule')
+                Write-Verbose "no PowerShellGet module records: $($_.Exception.Message)"
+            }
         }
         'plugin' {
             if (-not (Get-Command claude -ErrorAction SilentlyContinue)) { return }
@@ -121,10 +125,19 @@ function Get-InstalledPackage([switch]$Toolkit) {
     return , (Get-InstalledPackageSet $sources)
 }
 
-# The sources whose tools are unknown though winget lists mise (without mise there is nothing to miss).
+# mise and npm when their tools are unknown though winget lists mise (without mise there is nothing to miss).
 function Get-UnknownToolSource {
     if (-not (Get-InstalledPackageSet @('winget', 'npm', 'mise')).Contains($MisePackageId)) { return @() }
-    return @($UnknownPackageSources | Select-Object -Unique)
+    return @($UnknownPackageSources | Where-Object { $_ -in @('mise', 'npm') } | Select-Object -Unique)
+}
+
+# The kinds of toolkit item (winget, mise, psmodule) the last listing could not read, so an absent one may be there all
+# the same. A mise that is not found counts only when it may be on the PC: winget lists it, or lists nothing itself.
+function Get-UnlistedToolKind {
+    $kinds = @('winget', 'psmodule' | Where-Object { $_ -in $UnknownPackageSources })
+    $mayHaveMise = 'winget' -in $kinds -or (Get-InstalledPackageSet @('winget')).Contains($MisePackageId)
+    if ('mise' -in $UnknownPackageSources -and $mayHaveMise) { $kinds += 'mise' }
+    return $kinds
 }
 
 # True when winget lists the package (used when `winget export` failed).
@@ -135,13 +148,19 @@ function Test-WingetListed([string]$PackageId) {
     return $LASTEXITCODE -eq 0
 }
 
+# True when the last Invoke-ClaudeJsonSafe got no JSON, so its empty answer does not mean "none".
+$ClaudeJsonFailed = $false
+
 # `claude <args>` as parsed JSON; @() when it fails.
 function Invoke-ClaudeJsonSafe([string[]]$Arguments) {
     $PSNativeCommandUseErrorActionPreference = $false
+    $script:ClaudeJsonFailed = $true
     $text = (& claude @Arguments 2>$null) -join "`n"
-    if ($LASTEXITCODE -ne 0) { return @() }
+    if ($LASTEXITCODE -ne 0 -or -not $text.Trim()) { return @() }
+    try { $parsed = ConvertFrom-JsonText $text } catch { return @() }
+    $script:ClaudeJsonFailed = $false
     # ConvertFrom-JsonText hands a JSON list back as one list: @() makes it the plugin items themselves
-    try { $parsed = ConvertFrom-JsonText $text; return @($parsed) } catch { return @() }
+    return @($parsed)
 }
 
 # How a client program is installed here: winget, npm, native (its files), command (on PATH by another way) or ''.
@@ -310,4 +329,17 @@ function Get-ToolkitCandidate {
 # The names alone. Get-ToolkitCandidate hands its list over in one piece, so it goes into a pipe only in ( ).
 function Get-ToolkitName {
     return @((Get-ToolkitCandidate) | ForEach-Object { $_['name'] })
+}
+
+# After the toolkit step: records the tools that are here now and were not before it. A kind the listing before could not
+# read is left out and named, so uninstall.ps1 never takes a tool that may have been the PC's own; a plugin is no work of
+# this step (Install-Plugin records the plugins it adds).
+function Save-NewToolRecord([string[]]$NamesBefore, [string[]]$UnlistedKinds) {
+    $script:InstalledPackageCache = $null
+    $new = @((Get-ToolkitCandidate) | Where-Object { $_['name'] -notin $NamesBefore -and $_['kind'] -ne 'plugin' })
+    $unsure = @($new | Where-Object { $_['kind'] -in $UnlistedKinds } | ForEach-Object { $_['name'] } | Sort-Object)
+    if ($unsure.Count -gt 0) {
+        Write-Output "note: $($unsure -join ', ') $(if ($unsure.Count -eq 1) { 'was' } else { 'were' }) not recorded as installed by the set-up: what $($UnlistedKinds -join ', ') had installed before could not be listed; uninstall.ps1 takes them only by name (-Tools)"
+    }
+    Add-InstalledRecord @($new | ForEach-Object { $_['name'] } | Where-Object { $_ -notin $unsure })
 }

@@ -592,6 +592,31 @@ test('install copilot keeps the PC\'s own entries of the repo\'s hook file over 
   }
 });
 
+// The install keeps the PC's own entries of the file and calls them the PC's; the uninstall took the whole file.
+test('uninstall copilot leaves the PC\'s own entries of the repo\'s hook file, and an install takes them over from the former file (R5-INST-04)', { skip: noPwsh }, () => {
+  const layout = newHome(scratchRoot, 'own-entry-stays');
+  const hookPath = copilotFile(layout, 'hooks/tailor-agents.json');
+  const formerPath = copilotFile(layout, 'hooks/optimize-agents.json');
+  assert.equal(installCopilot(layout).status, 0);
+  const installed = readJson(hookPath);
+  const [eventName] = Object.keys(installed.hooks);
+  const own = { type: 'command', bash: 'echo mine' };
+  const former = { type: 'command', bash: 'echo from the former file' };
+  installed.hooks[eventName].push(own);
+  writeJson(hookPath, installed);
+  writeJson(formerPath, { version: 1, hooks: { [eventName]: [installed.hooks[eventName][0], former, own] } });
+  const upgrade = installCopilot(layout);
+  assert.equal(upgrade.status, 0, upgrade.output);
+  assert.ok(!fs.existsSync(formerPath));
+  assert.deepEqual(readJson(hookPath).hooks[eventName].slice(-2), [own, former], 'each of them once');
+  const result = runPwsh(['-File', path.join(REPO_DIR, 'uninstall.ps1'), '-Clients', 'copilot', '-Parts', 'setup', '-RemoveChanged'],
+    scratchEnv(layout, { AGENTS_UNINSTALL_TRASH_DIR: path.join(scratchRoot, 'own-entry-trash') }));
+  assert.equal(result.status, 0, result.output);
+  assert.deepEqual(readJson(hookPath), { version: 1, hooks: { [eventName]: [own, former] } });
+  assert.match(result.output, /kept: 2 hook\(s\) of this PC in hooks\/tailor-agents\.json/);
+  assert.ok(!fs.existsSync(copilotFile(layout, 'hooks/cc/pre-bash.js')), 'the guards went');
+});
+
 // R4-INOPENCODE-06 and R4-G1INREMOVE-12, the Copilot half.
 test('install copilot keeps an unchosen inventory server that holds the PC\'s own header, switched off as it was, and names one it removes', { skip: noPwsh }, () => {
   const layout = newHome(scratchRoot, 'own-inventory-name');

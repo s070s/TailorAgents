@@ -7,6 +7,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { REPO_DIR, newHome, newScratchRoot, noPwsh, quotePwsh, removeScratchRoot, runPwsh, scratchEnv, wingetPackages, writeFakeProgram, writeFakeWinget } from './helpers.mjs';
+import { renderClient } from '../../tools/render.mjs';
 
 const CLIENTS = ['claude', 'opencode', 'copilot', 'codex'];
 const NOTHING_TO_DO_EXIT = -1978335135;
@@ -282,6 +283,46 @@ test('the names of the tools this PC has come one by one, also with none or one 
   ]);
   assert.match(result.output, /^counts: 0 1 2\r?$/m, result.output);
   assert.match(result.output, /^names: jq fd\r?$/m, result.output);
+});
+
+// What a run of the toolkit step records as installed: listed before with `before` (packages, unreadable sources), after with `after`.
+function recordedTools(name, before, after) {
+  // the skill as rendered: the repo's copy holds the blocks each client fills in
+  const skill = path.join(scratchRoot, 'rendered-skill');
+  if (!fs.existsSync(skill)) {
+    const rendered = renderClient('claude');
+    fs.mkdirSync(path.join(skill, 'scripts'), { recursive: true });
+    for (const file of ['inventory.json', 'scripts/inventory.ps1', 'scripts/shared.ps1']) fs.writeFileSync(path.join(skill, file), rendered.get(`skills/fresh-pc-setup/${file}`));
+  }
+  const layout = newHome(scratchRoot, `${name}-record`);
+  const selection = path.join(layout.home, 'selection.json');
+  fs.writeFileSync(selection, '{ "chosen": [] }\n');
+  const result = runApps(name, [
+    ...['inventory.ps1', 'shared.ps1'].map(file => `. ${quotePwsh(path.join(skill, 'scripts', file))}`),
+    `$Inventory = Read-JsonFile ${quotePwsh(path.join(skill, 'inventory.json'))}`, `$SelectionPath = ${quotePwsh(selection)}`,
+    '$presentBefore = Get-ToolkitName', '$unlistedKinds = Get-UnlistedToolKind',
+    `$env:AGENTS_TEST_INSTALLED_PACKAGES = ${quotePwsh(after)}`, '$env:AGENTS_TEST_UNREADABLE_SOURCES = ""',
+    'Save-NewToolRecord $presentBefore $unlistedKinds',
+  ], { env: { AGENTS_INSTALL_TEST: '1', AGENTS_TEST_INSTALLED_PACKAGES: before.packages, AGENTS_TEST_UNREADABLE_SOURCES: before.unreadable || '' } });
+  assert.equal(result.status, 0, result.output);
+  return { output: result.output, installed: JSON.parse(fs.readFileSync(selection, 'utf8')).installed };
+}
+
+// A listing that failed before the toolkit step made every tool the PC had look new, so uninstall "all" took them.
+test('only a tool that was surely absent before the toolkit step is recorded as installed by it (R5-INST-02)', { skip: noPwsh }, () => {
+  const plain = recordedTools('record-new', { packages: 'Git.Git' }, 'Git.Git,jdx.mise,mise:node,psmodule:PSScriptAnalyzer');
+  assert.deepEqual(plain.installed.sort(), ['mise', 'node', 'psscriptanalyzer']);
+  const noWinget = recordedTools('record-winget-failed', { packages: '', unreadable: 'winget,mise' }, 'Git.Git,jdx.mise,mise:node,psmodule:PSScriptAnalyzer');
+  assert.deepEqual(noWinget.installed, ['psscriptanalyzer']);
+  assert.match(noWinget.output, /^note: git, mise, node (?:was|were) not recorded as installed by the set-up: what winget, mise had installed before could not be listed/m);
+  const noMise = recordedTools('record-mise-failed', { packages: 'jdx.mise', unreadable: 'mise' }, 'jdx.mise,mise:node,sharkdp.fd');
+  assert.deepEqual(noMise.installed, ['fd']);
+  const freshPc = recordedTools('record-no-mise', { packages: '', unreadable: 'mise,npm' }, 'jdx.mise,mise:node');
+  assert.deepEqual(freshPc.installed.sort(), ['mise', 'node'], 'without mise there was no mise tool to miss');
+});
+
+test('a toolkit step that installed nothing leaves no empty record, and a plugin is not its work (R5-INST-01)', { skip: noPwsh }, () => {
+  assert.equal(recordedTools('record-nothing', { packages: 'Git.Git' }, 'Git.Git').installed, undefined);
 });
 
 test('Write-Utf8LfFile replaces a file whole and leaves no temp file behind', { skip: noPwsh }, () => {

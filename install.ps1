@@ -292,12 +292,13 @@ try {
     Save-ClientFolder -Clients $requestedClients
 
     if (-not $SkipToolkit) {
+        # a window opened before winget or mise went onto the PATH cannot list what they installed: take the saved PATH in first
+        if (-not $DryRun) { Add-RegistryPathToSession }
+        $script:InstalledPackageCache = $null
         $presentBefore = @(if (-not $DryRun) { Get-ToolkitName })
+        $unlistedKinds = @(if (-not $DryRun) { Get-UnlistedToolKind })
         Install-Toolkit -SetupScript (Join-Path $firstToolkit 'scripts\setup.ps1') -ToolIds $Selection.toolIds -RuntimeVersion $Selection.runtimeVersion -ToolVersions $toolVersionText
-        if (-not $DryRun) {
-            $script:InstalledPackageCache = $null
-            Add-InstalledRecord @(Get-ToolkitName | Where-Object { $_ -notin $presentBefore })
-        }
+        if (-not $DryRun) { Save-NewToolRecord $presentBefore $unlistedKinds }
     }
     Write-NewIssue
     # After the toolkit, so a Git installed just now is found.

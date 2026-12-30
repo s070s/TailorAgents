@@ -554,6 +554,39 @@ test('install codex replaces a block whose end marker line was edited and keeps 
   assert.equal(instructions.split(INSTRUCTION_START).length, 2, 'one block');
 });
 
+// The hook group and the rules went although config.toml, and with it the set-up, stayed.
+test('uninstall codex keeps the hook group and the AGENTS.md block when config.toml could not be cleaned (R5-INST-03)', { skip: noPwsh }, () => {
+  const layout = newCodexHome('uncleaned-config');
+  assert.equal(installCodex(layout).status, 0);
+  const configPath = path.join(layout.codex, 'config.toml');
+  fs.writeFileSync(configPath, `model = "unterminated\n${readText(configPath)}`);
+  const before = ['hooks.json', 'AGENTS.md'].map(name => readText(path.join(layout.codex, name)));
+  const result = runPwsh(['-File', path.join(REPO_DIR, 'uninstall.ps1'), '-Clients', 'codex', '-Parts', 'setup'],
+    scratchEnv(layout, { AGENTS_UNINSTALL_TRASH_DIR: path.join(scratchRoot, 'uncleaned-trash') }));
+  assert.equal(result.status, 1, result.output);
+  assert.match(result.output, /its set-up files stayed, because its config could not be cleaned/);
+  assert.deepEqual(['hooks.json', 'AGENTS.md'].map(name => (fs.existsSync(path.join(layout.codex, name)) ? readText(path.join(layout.codex, name)) : null)), before, result.output);
+});
+
+// The block is replaced on every install; the PC's edit was in a backup nobody named and a later run removed.
+test('install codex names the backup of an AGENTS.md block edited by hand and keeps it over later installs (R5-INST-07)', { skip: noPwsh }, () => {
+  const layout = newCodexHome('edited-block');
+  assert.equal(installCodex(layout).status, 0);
+  const instructionsPath = path.join(layout.codex, 'AGENTS.md');
+  const written = readText(instructionsPath);
+  for (const words of ['first edit', 'second edit', 'third edit']) {
+    fs.writeFileSync(instructionsPath, written.replace(INSTRUCTION_END, `${words}\n${INSTRUCTION_END}`));
+    const result = installCodex(layout);
+    assert.equal(result.status, 0, result.output);
+    const named = result.output.match(/^note: AGENTS\.md: .*edited inside the tailor-agents block.* is in (AGENTS\.md\.bak-\S+)/m)?.[1];
+    assert.ok(named, result.output);
+    assert.ok(readText(path.join(layout.codex, named)).includes(words));
+  }
+  const backups = fs.readdirSync(layout.codex).filter(name => name.startsWith('AGENTS.md.bak-')).map(name => readText(path.join(layout.codex, name)));
+  for (const words of ['first edit', 'second edit', 'third edit']) assert.ok(backups.some(text => text.includes(words)), `${words} is still in a backup`);
+  assert.doesNotMatch(installCodex(layout).output, /edited inside the tailor-agents block/);
+});
+
 test('install codex takes the adapter handler out of an event the repo no longer defines and keeps the PC\'s own hooks (I5-07)', { skip: noPwsh }, () => {
   const layout = newCodexHome('retired-event');
   assert.equal(installCodex(layout).status, 0);
