@@ -488,7 +488,7 @@ test('toolkit: a mise tool is unused by its name, without the version line', { s
 
 test('toolkit: -Parts all with a kept program leaves the toolkit out; a kept tool takes the others the set-up owns', { skip: noPwsh }, () => {
   const layout = newLayout('keep-program');
-  writeJson(layout.selection, { chosen: ['hyperfine', 'fd'], optional: ['hyperfine', 'fd'] });
+  writeJson(layout.selection, { chosen: ['hyperfine', 'fd'], optional: ['hyperfine', 'fd'], installed: ['hyperfine', 'fd'] });
   const packages = { AGENTS_TEST_INSTALLED_PACKAGES: 'Anthropic.Claude,sharkdp.hyperfine,sharkdp.fd' };
   const program = uninstall(layout, ['-Clients', 'claude', '-Parts', 'all', '-Keep', 'claude-desktop', '-DryRun'], packages);
   assert.equal(program.status, 0, program.output);
@@ -500,17 +500,17 @@ test('toolkit: -Parts all with a kept program leaves the toolkit out; a kept too
   assert.match(tool.output, /dry-run: winget uninstall -e --id sharkdp\.hyperfine /);
 });
 
-test('toolkit: all takes only what the set-up installed or chose; a tool from before is named and goes only by name', { skip: noPwsh }, () => {
+// An essential or chosen tool may have been on the PC before the set-up: without a record of its install it stays.
+test('toolkit: all takes only what the set-up is recorded to have installed; any other tool is named and goes only by name (R5-INST-01)', { skip: noPwsh }, () => {
   const layout = newLayout('owned');
-  writeJson(layout.selection, { chosen: [], optional: [] });
-  const packages = { AGENTS_TEST_INSTALLED_PACKAGES: 'Google.Chrome,BurntSushi.ripgrep.MSVC' };
+  writeJson(layout.selection, { chosen: ['hyperfine'], optional: ['hyperfine'] });
+  const packages = { AGENTS_TEST_INSTALLED_PACKAGES: 'Google.Chrome,BurntSushi.ripgrep.MSVC,sharkdp.hyperfine' };
   const run = tools => uninstall(layout, ['-Clients', 'claude', '-Parts', 'toolkit', '-Tools', tools, '-DryRun'], packages);
   const unrecorded = run('all');
   assert.equal(unrecorded.status, 0, unrecorded.output);
-  assert.match(unrecorded.output, /no record of what the set-up installed/);
-  assert.match(unrecorded.output, /on this PC before the set-up.*: chrome/);
-  assert.match(unrecorded.output, /winget uninstall -e --id BurntSushi\.ripgrep\.MSVC /);
-  assert.doesNotMatch(unrecorded.output, /winget uninstall -e --id Google\.Chrome/);
+  const named = unrecorded.output.match(/^toolkit: not recorded as installed by the set-up.*: ([^:\r\n]+)\r?$/m);
+  assert.deepEqual(named?.[1].split(', ').sort(), ['chrome', 'hyperfine', 'ripgrep'], unrecorded.output);
+  assert.doesNotMatch(unrecorded.output, /winget uninstall/);
   assert.match(run('chrome').output, /winget uninstall -e --id Google\.Chrome /);
   writeJson(layout.selection, { chosen: [], optional: [], installed: ['chrome'] });
   const recorded = run('all');
@@ -528,6 +528,35 @@ test('the record of installed tools is added to, and an install keeps it', { ski
   ]);
   assert.equal(result.status, 0, result.output);
   assert.deepEqual(readJson(layout.selection).installed, ['chrome', 'fd']);
+});
+
+// The record went into the bin with the last set-up, so a later run no longer knew which tools the set-up installed.
+test('the record of installed tools outlives the last set-up until its tools are gone (R5-INST-01)', { skip: noPwsh }, () => {
+  const layout = newLayout('record-stays');
+  const inventoryText = readText(path.join(REPO_DIR, 'core', 'skills', 'fresh-pc-setup', 'inventory.json'));
+  const ghidraFolder = path.join(layout.localAppData, 'Programs', 'ghidra', inventoryText.match(/"id": "ghidra"[^\r\n]*?"folder": "([^"]+)"/)[1]);
+  fs.mkdirSync(ghidraFolder, { recursive: true });
+  install(layout, 'claude');
+  writeJson(layout.selection, { ...readJson(layout.selection), installed: ['ghidra'] });
+  const setupOnly = uninstall(layout, ['-Clients', 'all', '-Parts', 'setup,backups,temp']);
+  assert.equal(setupOnly.status, 0, setupOnly.output);
+  assert.match(setupOnly.output, /^kept: .*selection\.json .*which tools the set-up installed: ghidra/m);
+  assert.deepEqual(readJson(layout.selection), { installed: ['ghidra'] });
+  assert.ok(!fs.existsSync(layout.clientsFile), 'clients.json went');
+  const tools = uninstall(layout, ['-Clients', 'all', '-Parts', 'toolkit', '-Tools', 'all']);
+  assert.equal(tools.status, 0, tools.output);
+  assert.ok(!fs.existsSync(ghidraFolder), tools.output);
+  assert.ok(!fs.existsSync(path.dirname(layout.selection)), 'the empty record and its folder went');
+});
+
+test('a selection.json that holds only the record of installed tools is no earlier choice (R5-INST-01)', { skip: noPwsh }, () => {
+  const layout = newLayout('record-only');
+  const foundWith = document => {
+    writeJson(layout.selection, document);
+    return runRemoveFunctions(layout, [`$previous = Read-PreviousSelection ${quotePwsh(layout.selection)} ([ordered]@{})`, '"found=$($null -ne $previous)"']).output;
+  };
+  assert.match(foundWith({ installed: ['fd'] }), /^found=False\r?$/m);
+  assert.match(foundWith({ installed: ['fd'], toolVersions: {} }), /^found=True\r?$/m);
 });
 
 test('toolkit: a removed tool leaves its groups, the clients\' rules and pc-profile.json', { skip: noPwsh }, () => {
@@ -595,6 +624,49 @@ test('own values and deny rules from before the first install stay, and a replac
   assert.equal(result.status, 0, result.output);
   assert.deepEqual(readJson(settingsPath).permissions.deny, ['Read(//**/.env)', 'Read(**/.env)']);
   assert.match(result.output, /^- claude: settings\.json: the install replaced .*model \(was "opus"\)/m);
+});
+
+// The first install left the config alone (it had comments), so the second one is the first to change it; what the PC
+// had was recorded only in a first install, and an own value equal to the repo's went with the set-up.
+test('what a config held is recorded by the first install that can merge it, also when an earlier one could not (R5-INST-05)', { skip: noPwsh }, () => {
+  const layout = newLayout('before-late');
+  const settingsPath = path.join(layout.claude, 'settings.json');
+  const own = { model: 'opus', permissions: { deny: ['Read(//**/.env)', 'Read(**/.env)'] } };
+  fs.mkdirSync(layout.claude, { recursive: true });
+  fs.writeFileSync(settingsPath, `// mine\n${JSON.stringify(own)}\n`);
+  const refused = runInstall(layout, ['-Clients', 'claude', '-Set', 'Essentials']);
+  assert.equal(refused.status, 1, refused.output);
+  writeJson(settingsPath, own);
+  install(layout, 'claude');
+  install(layout, 'claude');
+  const result = uninstall(layout, ['-Clients', 'claude', '-Parts', 'setup']);
+  assert.equal(result.status, 0, result.output);
+  assert.deepEqual(readJson(settingsPath).permissions.deny, own.permissions.deny);
+  assert.match(result.output, /^- claude: settings\.json: the install replaced .*model \(was "opus"\)/m);
+});
+
+// The shell went while it named this PC's Git Bash, also one the PC had chosen itself, and a looser rule the repo's
+// stricter one replaced was gone without a word.
+test('uninstall opencode keeps the PC\'s own Git Bash shell and names the rules the install replaced (R5-INST-08)', { skip: noPwsh }, () => {
+  const plain = newLayout('opencode-plain');
+  install(plain, 'opencode');
+  const { shell, permissions } = readJson(path.join(plain.opencode, 'opencode.json'));
+  assert.ok(shell, 'this PC has Git Bash');
+  const asking = permissions.find(rule => rule.effect === 'ask');
+  const plainRun = uninstall(plain, ['-Clients', 'opencode', '-Parts', 'setup']);
+  assert.equal(plainRun.status, 0, plainRun.output);
+  assert.ok(!fs.existsSync(path.join(plain.opencode, 'opencode.json')), 'the shell the install set went with the rest');
+
+  const layout = newLayout('opencode-own-shell');
+  const configPath = path.join(layout.opencode, 'opencode.json');
+  writeJson(configPath, { shell, permissions: [{ ...asking, effect: 'allow' }, { action: 'my_tool', resource: '*', effect: 'deny' }] });
+  install(layout, 'opencode');
+  const result = uninstall(layout, ['-Clients', 'opencode', '-Parts', 'setup']);
+  assert.equal(result.status, 0, result.output);
+  assert.deepEqual(readJson(configPath), { shell, permissions: [{ action: 'my_tool', resource: '*', effect: 'deny' }] });
+  const step = result.output.split(/\r?\n/).find(line => line.startsWith('- opencode: opencode.json: the install replaced'));
+  assert.ok(step?.includes(`permissions ${asking.action} ${asking.resource} (was "allow")`), result.output);
+  assert.ok(!step.includes('my_tool'));
 });
 
 test('without a record of the values from before, a step names the oldest config backup', { skip: noPwsh }, () => {
@@ -1042,6 +1114,7 @@ test('-KeepApps: a dry run removes the set-up parts, keeps every program and too
 test('-Keep: only the programs and tools not kept are uninstalled, a needed tool is still refused, an unknown name is refused', { skip: noPwsh }, () => {
   const layout = newLayout('keep-items');
   install(layout, 'claude');
+  writeJson(layout.selection, { ...readJson(layout.selection), installed: ['git', 'mise', 'node', 'hyperfine', 'fd'] });
   const packages = { AGENTS_TEST_INSTALLED_PACKAGES: 'Anthropic.Claude,Anthropic.ClaudeCode,Git.Git,jdx.mise,mise:node,sharkdp.hyperfine,sharkdp.fd' };
   const result = uninstall(layout, ['-Clients', 'claude', '-Parts', 'app,toolkit', '-Keep', 'claude-desktop,hyperfine', '-DryRun'], packages);
   assert.equal(result.status, 0, result.output);
@@ -1439,7 +1512,7 @@ test('-Keep takes a program that is only outside the chosen parts or clients (R4
 });
 
 test('console: -Parts toolkit without -Tools opens the toolkit menu; the refusal is for a run that is not interactive (R4-INREMOVE-10)', () => {
-  assert.match(readText(UNINSTALL), /elseif \(\$keepNames\.Count -eq 0 -and \(Test-InteractiveConsole\)\) \{ \$picked = @\(Read-ItemPick @\(\) \$candidates \$owned\.names\) \}\r?\n[^\n]*AllPartsAsked[^\n]*\r?\n\s*else \{ throw '-Parts toolkit needs/);
+  assert.match(readText(UNINSTALL), /elseif \(\$keepNames\.Count -eq 0 -and \(Test-InteractiveConsole\)\) \{ \$picked = @\(Read-ItemPick @\(\) \$candidates \$ownedNames\) \}\r?\n[^\n]*AllPartsAsked[^\n]*\r?\n\s*else \{ throw '-Parts toolkit needs/);
 });
 
 test('a failed winget command is reported with the end of its output (R4-INREMOVE-15)', { skip: noPwsh }, () => {

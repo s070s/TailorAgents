@@ -91,6 +91,9 @@ function Clear-ClientConfig {
     Add-PcSetting $incoming
     $record = Get-RepoRecord 'settings.json'
     if ($record) { $incoming = $record }
+    # for Clear-RepoMarketplace, which runs after the record went with the set-up
+    $before = Get-BeforeRecord 'settings.json'
+    $script:OwnMarketplaceNames = @(if ($before -and $before['kept'] -is [System.Collections.IDictionary] -and $before['kept']['extraKnownMarketplaces'] -is [System.Collections.IDictionary]) { $before['kept']['extraKnownMarketplaces'].Keys })
     $withoutOwnHooks = {
         param($Document)
         if ($Document['hooks'] -isnot [System.Collections.IDictionary]) { return $Document }
@@ -113,7 +116,8 @@ function Clear-ClientConfig {
 }
 
 # uninstall.ps1, after the plugins went: a marketplace of the repo that no plugin left on this PC comes from goes, from
-# Claude Code's own list and from settings.json extraKnownMarketplaces.
+# Claude Code's own list and from settings.json extraKnownMarketplaces. One settings.json held before the first install
+# stays, and so does every one when claude cannot say which plugins are left.
 function Clear-RepoMarketplace {
     $repoSettings = Read-JsonFile (Join-Path $ClientFiles 'settings.json')
     $repoPlugins = Read-JsonFile (Join-Path $ClientFiles 'plugins.json')
@@ -128,10 +132,14 @@ function Clear-RepoMarketplace {
     $listedMarketplaces = @()
     if (Get-Command claude -ErrorAction SilentlyContinue) {
         $usedIds += @(Invoke-ClaudeJsonSafe @('plugin', 'list', '--json') | ForEach-Object { $_['id'] })
+        if ($ClaudeJsonFailed) {
+            $Issues.Add('claude: `claude plugin list` failed, so which plugins are left is not known and the marketplaces of the repo stayed: remove one no plugin comes from with `claude plugin marketplace remove <name>`')
+            return
+        }
         $listedMarketplaces = @(Invoke-ClaudeJsonSafe @('plugin', 'marketplace', 'list', '--json') | ForEach-Object { $_['name'] })
     }
     $usedNames = @($usedIds | Where-Object { $_ } | ForEach-Object { Get-PluginMarketplace "$_" })
-    $unused = @($repoNames | Where-Object { $_ -and $_ -notin $usedNames })
+    $unused = @($repoNames | Where-Object { $_ -and $_ -notin $usedNames -and $_ -notin $OwnMarketplaceNames })
     foreach ($name in @($unused | Where-Object { $_ -in $listedMarketplaces })) {
         Invoke-RemovalCommand 'claude' @('plugin', 'marketplace', 'remove', $name) "claude plugin marketplace remove $name"
     }
@@ -422,8 +430,16 @@ function Install-Setting {
     foreach ($key in @('enabledPlugins', 'extraKnownMarketplaces', 'hooks')) { $written.Remove($key) }
     $dropped = [ordered]@{}
     $removed = [ordered]@{}
-    if ($IsFirstInstall -and $live.json) { Get-RetiredOwnValue (ConvertFrom-JsonText $live.json) $written $dropped $removed }
-    Save-RepoRecord 'settings.json' $written @('permissions.allow', 'permissions.ask', 'permissions.deny') -LiveJson $live.json -Dropped $dropped -Removed $removed
+    $own = [ordered]@{}
+    if ($live.json -and (Test-FirstMerge 'settings.json')) {
+        $settingsBefore = ConvertFrom-JsonText $live.json
+        Get-RetiredOwnValue $settingsBefore $written $dropped $removed
+        # the names alone: an address may hold a token
+        $marketplaces = [ordered]@{}
+        if ($settingsBefore['extraKnownMarketplaces'] -is [System.Collections.IDictionary]) { foreach ($name in @($settingsBefore['extraKnownMarketplaces'].Keys)) { $marketplaces[$name] = $true } }
+        if ($marketplaces.Count -gt 0) { $own['extraKnownMarketplaces'] = $marketplaces }
+    }
+    Save-RepoRecord 'settings.json' $written @('permissions.allow', 'permissions.ask', 'permissions.deny') -LiveJson $live.json -Dropped $dropped -Removed $removed -Own $own
 }
 
 # Settings and allow rules an earlier install wrote and the repo has since dropped (Clear-DroppedRepoValue).

@@ -24,6 +24,9 @@ $RecyclePathLimit = 259
 $TestTrashVariable = 'AGENTS_UNINSTALL_TRASH_DIR'
 # Tests: the Recycle Bin size limit in MB that stands in for the registry's (not set: unknown, the shell decides).
 $TestRecycleCapacityVariable = 'AGENTS_TEST_RECYCLE_CAPACITY_MB'
+# The names of the plugin marketplaces settings.json held before the first install (Claude Code's Clear-ClientConfig reads
+# them, since the record goes with the set-up).
+$script:OwnMarketplaceNames = @()
 # Old copies of configs the bin did not take: an issue each, but the config was cleaned (Uninstall-ClientSetup).
 $script:OldCopyIssueCount = 0
 # Why a path did not go to the Recycle Bin, by path (Move-ToRecycleBin fills it, Move-PathToBin reads it).

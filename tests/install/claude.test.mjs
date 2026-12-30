@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { renderClient } from '../../tools/render.mjs';
 import { PWSH_ARGS, REPO_DIR, SCRIPT_TIMEOUT_MS, fileHashes, installedHashes, newHome, newScratchRoot, noPwsh, readJson, removeScratchRoot, runInstall, runPwsh,
-  scratchEnv, writeJson, writeTree } from './helpers.mjs';
+  scratchEnv, writeFakeProgram, writeJson, writeTree } from './helpers.mjs';
 
 const RETIRED_DENY_RULES = ['Bash(git reset *)', 'Bash(git restore:*)', 'PowerShell(git restore *)',
   'Bash(git stash)', 'Bash(git stash -*)', 'PowerShell(git stash pop *)',
@@ -567,6 +567,38 @@ test('uninstall with the toolkit part leaves of settings.json only the PC\'s own
     scratchEnv(layout, { AGENTS_UNINSTALL_TRASH_DIR: path.join(scratchRoot, 'marketplaces-trash'), AGENTS_TEST_INSTALLED_PACKAGES: 'None.Such' }));
   assert.equal(result.status, 0, result.output);
   assert.deepEqual(readJson(settingsPath), { theme: 'dark' });
+});
+
+// An uninstall of claude with this list of plugins (batch lines) and of marketplaces: the settings it leaves. Under
+// AGENTS_INSTALL_TEST a removal by claude itself throws, so a listed marketplace must be one the uninstall keeps.
+function uninstallWithMarketplaces(name, settings, pluginListLines, marketplaces) {
+  const layout = newHome(scratchRoot, name);
+  const settingsPath = path.join(layout.claude, 'settings.json');
+  if (settings) writeJson(settingsPath, settings);
+  const install = runInstall(layout, ['-Clients', 'claude', '-Set', 'Essentials']);
+  assert.equal(install.status, 0, install.output);
+  const { enabledPlugins, ...withoutPlugins } = readJson(settingsPath);
+  writeJson(settingsPath, withoutPlugins);
+  writeFakeProgram(layout, 'claude', ['if "%2"=="list" goto plugins', `if "%3"=="list" echo ${JSON.stringify(marketplaces)}`, 'exit /b 0', ':plugins', ...pluginListLines]);
+  const result = runPwsh(['-File', path.join(REPO_DIR, 'uninstall.ps1'), '-Clients', 'claude', '-Parts', 'setup,toolkit', '-Tools', 'all'],
+    scratchEnv(layout, { AGENTS_UNINSTALL_TRASH_DIR: path.join(scratchRoot, `${name}-trash`), AGENTS_TEST_INSTALLED_PACKAGES: 'None.Such' }));
+  return { result, settings: fs.existsSync(settingsPath) ? readJson(settingsPath) : {} };
+}
+
+test('uninstall claude keeps a marketplace the PC had before the install, and every one when claude cannot list its plugins (R5-INST-09)', { skip: noPwsh }, () => {
+  const noPlugins = ['echo []', 'exit /b 0'];
+  const plain = uninstallWithMarketplaces('market-plain', null, noPlugins, []);
+  assert.equal(plain.result.status, 0, plain.result.output);
+  assert.deepEqual(plain.settings, {});
+  const listed = [{ name: 'claude-plugins-official' }];
+  const own = { 'claude-plugins-official': { source: { source: 'github', repo: 'anthropics/claude-plugins-official' } } };
+  const kept = uninstallWithMarketplaces('market-own', { extraKnownMarketplaces: own }, noPlugins, listed);
+  assert.equal(kept.result.status, 0, kept.result.output);
+  assert.deepEqual(kept.settings, { extraKnownMarketplaces: own });
+  const failed = uninstallWithMarketplaces('market-unlisted', null, ['exit /b 1'], listed);
+  assert.equal(failed.result.status, 1, failed.result.output);
+  assert.match(failed.result.output, /issue: claude: `claude plugin list` failed, so .*marketplaces.* stayed/);
+  assert.ok('claude-plugins-official' in failed.settings.extraKnownMarketplaces, failed.result.output);
 });
 
 test('install and uninstall claude know their own hooks below a config dir with a dollar sign', { skip: noPwsh }, () => {

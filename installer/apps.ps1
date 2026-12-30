@@ -148,13 +148,19 @@ function Test-WingetListed([string]$PackageId) {
     return $LASTEXITCODE -eq 0
 }
 
+# True when the last Invoke-ClaudeJsonSafe got no JSON, so its empty answer does not mean "none".
+$ClaudeJsonFailed = $false
+
 # `claude <args>` as parsed JSON; @() when it fails.
 function Invoke-ClaudeJsonSafe([string[]]$Arguments) {
     $PSNativeCommandUseErrorActionPreference = $false
+    $script:ClaudeJsonFailed = $true
     $text = (& claude @Arguments 2>$null) -join "`n"
-    if ($LASTEXITCODE -ne 0) { return @() }
+    if ($LASTEXITCODE -ne 0 -or -not $text.Trim()) { return @() }
+    try { $parsed = ConvertFrom-JsonText $text } catch { return @() }
+    $script:ClaudeJsonFailed = $false
     # ConvertFrom-JsonText hands a JSON list back as one list: @() makes it the plugin items themselves
-    try { $parsed = ConvertFrom-JsonText $text; return @($parsed) } catch { return @() }
+    return @($parsed)
 }
 
 # How a client program is installed here: winget, npm, native (its files), command (on PATH by another way) or ''.

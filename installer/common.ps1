@@ -183,17 +183,18 @@ function Move-OverFile([string]$SourcePath, [string]$TargetPath) {
 # Backs a file up next to itself as <file>.bak-<timestamp>. Older backups of it that an earlier run made are removed so
 # repeated installs do not pile up copies: all of them, or with -OwnHash only those that hold a text this installer
 # wrote (a backup that differs holds this PC's own edit and stays). -KeepOldest keeps the oldest one too: for a merged
-# config it holds the PC's settings from before the first install.
-function Backup-File([string]$Path, [string[]]$OwnHash = @(), [switch]$KeepOwnEdit, [switch]$KeepOldest) {
+# config it holds the PC's settings from before the first install. $HoldsEdit (gets a backup's path) keeps the ones it
+# answers true for.
+function Backup-File([string]$Path, [string[]]$OwnHash = @(), [switch]$KeepOwnEdit, [switch]$KeepOldest, [scriptblock]$HoldsEdit = $null) {
     if (-not (Test-Path -LiteralPath $Path)) { return }
     if ($DryRun) { return }
     # one stamp per run: a second write of the file (two clients sharing its folder) keeps the first copy
     $backupPath = "$Path.bak-$Timestamp"
     if (-not (Test-Path -LiteralPath $backupPath)) { Copy-Item -LiteralPath $Path -Destination $backupPath -Force }
-    Clear-OlderBackup $Path -OwnHash $OwnHash -KeepOwnEdit:$KeepOwnEdit -KeepOldest:$KeepOldest
+    Clear-OlderBackup $Path -OwnHash $OwnHash -KeepOwnEdit:$KeepOwnEdit -KeepOldest:$KeepOldest -HoldsEdit $HoldsEdit
 }
 
-function Clear-OlderBackup([string]$Path, [string[]]$OwnHash = @(), [switch]$KeepOwnEdit, [switch]$KeepOldest) {
+function Clear-OlderBackup([string]$Path, [string[]]$OwnHash = @(), [switch]$KeepOwnEdit, [switch]$KeepOldest, [scriptblock]$HoldsEdit = $null) {
     $newestName = "$(Split-Path -Leaf $Path).bak-$Timestamp"
     $backupPattern = '^' + [regex]::Escape((Split-Path -Leaf $Path)) + '\.bak-\d{8}-\d{6}-\d{3}-\d+$'
     # by name, which the timestamp orders: the first is the oldest
@@ -201,6 +202,7 @@ function Clear-OlderBackup([string]$Path, [string[]]$OwnHash = @(), [switch]$Kee
     if ($KeepOldest) { $olderBackups = @($olderBackups | Select-Object -Skip 1) }
     foreach ($backup in $olderBackups) {
         if ($KeepOwnEdit -and (Get-FileHash -LiteralPath $backup.FullName -Algorithm SHA256).Hash -notin $OwnHash) { continue }
+        if ($HoldsEdit -and (& $HoldsEdit $backup.FullName)) { continue }
         Remove-Item -LiteralPath $backup.FullName -Force -ErrorAction SilentlyContinue
     }
 }
@@ -1383,24 +1385,54 @@ function Get-OwnValue($Live, $Incoming, [string]$Path, [string[]]$EntryPaths, $R
     return $null
 }
 
-# Adds what a merge just wrote into $Label to the config dir's record (a dry run writes nothing). On a first install also
-# what the PC had of it before ($LiveJson, the config as it was), the list items the merge dropped ($Dropped, by dotted
-# path) and the other values it took away ($Removed).
-function Save-RepoRecord([string]$Label, $Incoming, [string[]]$UnionPaths = @(), [string]$LiveJson = '', [string[]]$EntryPaths = @(), $Dropped = $null, $Removed = $null) {
-    if ($DryRun) { return }
+# The record's key for the configs a first install had to leave alone (Add-PendingBefore).
+$PendingBeforeKey = 'pendingBefore'
+# The record entries Clear-DroppedRepoValue took a value out of ("<config dir>|<label>"), for Save-RepoRecord.
+$ReducedRecords = @{}
+
+# A config the first install left alone (it could not be read) holds only the PC's own values until an install merges it:
+# the record names it, so that install records what it held.
+function Add-PendingBefore([string]$Label) {
+    if ($DryRun -or -not $IsFirstInstall) { return }
     $path = Join-Path $ConfigDir $RepoRecordName
     $record = Read-OwnJsonFile $path
     if ($record -isnot [System.Collections.IDictionary]) { $record = [ordered]@{} }
+    $record[$PendingBeforeKey] = @(@($record[$PendingBeforeKey]) + $Label | Where-Object { $_ } | Select-Object -Unique)
+    Save-RecordFile $path $record
+}
+
+# True when no install has merged this config yet, so all it holds is the PC's own.
+function Test-FirstMerge([string]$Label) {
+    if ($IsFirstInstall) { return $true }
+    $record = Read-OwnJsonFile (Join-Path $ConfigDir $RepoRecordName)
+    return $record -is [System.Collections.IDictionary] -and $Label -in @($record[$PendingBeforeKey])
+}
+
+# Adds what a merge just wrote into $Label to the config dir's record (a dry run writes nothing). On the config's first
+# merge also what the PC had of it before ($LiveJson, the config as it was), the list items the merge dropped ($Dropped,
+# by dotted path), the other values it took away ($Removed) and further values of the PC's own ($Own).
+function Save-RepoRecord([string]$Label, $Incoming, [string[]]$UnionPaths = @(), [string]$LiveJson = '', [string[]]$EntryPaths = @(), $Dropped = $null, $Removed = $null, $Own = $null) {
+    if ($DryRun) { return }
+    $isFirstMerge = Test-FirstMerge $Label
+    $path = Join-Path $ConfigDir $RepoRecordName
+    $record = Read-OwnJsonFile $path
+    if ($record -isnot [System.Collections.IDictionary]) { $record = [ordered]@{} }
+    # the config was written without the values the repo dropped, so they leave the record now
+    $reducedKey = "$ConfigDir|$Label"
+    if ($ReducedRecords.ContainsKey($reducedKey)) { $record[$Label] = $ReducedRecords[$reducedKey]; $ReducedRecords.Remove($reducedKey) }
     $record[$Label] = Add-RecordedValue $(if ($record.Contains($Label)) { $record[$Label] }) $Incoming '' $UnionPaths
-    if ($IsFirstInstall) {
+    if ($isFirstMerge) {
         if (-not $record.Contains('before')) { $record['before'] = [ordered]@{} }
         if (-not $record['before'].Contains($Label)) {
             $replaced = [ordered]@{}
             $live = ConvertFrom-JsonText $LiveJson
             $kept = if ($live) { Get-OwnValue $live $Incoming '' $EntryPaths $replaced }
+            if ($Own -and $Own.Count -gt 0) { $kept = Merge-Dictionary $kept $Own }
             if ($Removed) { foreach ($name in @($Removed.Keys)) { $replaced[$name] = $Removed[$name] } }
             $record['before'][$Label] = [ordered]@{ kept = $kept; dropped = $Dropped; replaced = $replaced }
         }
+        $stillPending = @(@($record[$PendingBeforeKey]) | Where-Object { $_ -and $_ -ne $Label })
+        if ($stillPending.Count -gt 0) { $record[$PendingBeforeKey] = $stillPending } else { $record.Remove($PendingBeforeKey) }
     }
     $text = (($record | ConvertTo-Json -Depth 50) -replace "`r`n", "`n") + "`n"
     if ((Read-TextFile $path) -replace "`r`n", "`n" -cne $text) { Write-Utf8LfFile $path $text }
@@ -1425,14 +1457,14 @@ function Test-SameConfigValue($First, $Second) {
 # listPaths = lists whose items go one by one; warnPaths = lists whose dropped items are only named; keptPaths = values
 # the repo leaves out on purpose (secrets).
 function Clear-DroppedRepoValue($Live, [string]$Label, $Incoming, [System.Collections.IDictionary]$Rules) {
-    $recordPath = Join-Path $ConfigDir $RepoRecordName
-    $record = Read-OwnJsonFile $recordPath
+    $record = Read-OwnJsonFile (Join-Path $ConfigDir $RepoRecordName)
     if ($record -isnot [System.Collections.IDictionary] -or $record[$Label] -isnot [System.Collections.IDictionary]) { return }
     $own = $null
     if ($record['before'] -is [System.Collections.IDictionary] -and $record['before'][$Label] -is [System.Collections.IDictionary]) { $own = $record['before'][$Label]['kept'] }
     Clear-DroppedEntry $Live $record[$Label] $Incoming $own '' ($Rules + @{ label = $Label })
-    # a dropped value leaves the record too: set again on this PC, it is the PC's own
-    if (-not $DryRun) { Save-RecordFile $recordPath $record }
+    # a dropped value leaves the record too (set again on this PC, it is the PC's own), but only once the config is
+    # written without it (Save-RepoRecord): after a write that failed the next run takes it out
+    $ReducedRecords["$ConfigDir|$Label"] = $record[$Label]
 }
 
 function Clear-DroppedEntry($Live, $Written, $Incoming, $Own, [string]$Path, [System.Collections.IDictionary]$Rules) {
@@ -1808,6 +1840,7 @@ function Read-LiveJson([string]$Path, [string]$Label) {
     catch {
         # the live file has the repo file's name (Codex's hooks.json aside, which its own step adds)
         $UnappliedRepoFiles.Add($Label)
+        Add-PendingBefore $Label
         $Issues.Add("$Label on this PC is not plain JSON (comments or a trailing comma?), so it was left alone: remove the comments or the trailing comma from $Path (a rewrite would lose them) and run install.ps1 -Clients $ClientId again")
         return $null
     }
