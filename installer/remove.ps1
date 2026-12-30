@@ -850,7 +850,7 @@ function Assert-KeepName([string[]]$Names, $AppItems, $Candidates, [switch]$Tool
 
 # One list of the client programs and toolkit items on this PC, each marked keep; the answer names the ones to
 # uninstall (numbers or names, comma-separated, or all; empty = keep everything).
-# $OwnedNames: the toolkit items "all" takes (what the set-up installed or chose); $null takes every one.
+# $OwnedNames: the toolkit items "all" takes (what the set-up is recorded to have installed); $null takes every one.
 function Read-ItemPick($AppItems, $Candidates, $OwnedNames = $null, [string[]]$KeepNames = @(), [string[]]$GivenTools = @()) {
     # the -Keep names are not offered, and with -Tools its names stand for the toolkit items
     $AppItems = @($AppItems | Where-Object { $_.name -notin $KeepNames })

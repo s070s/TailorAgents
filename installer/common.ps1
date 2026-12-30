@@ -958,7 +958,8 @@ function Get-SelectionName($Selection) {
 # maps each requested client to its pc-profile.json.
 function Read-PreviousSelection([string]$SelectionPath, [System.Collections.IDictionary]$ProfilePaths) {
     $document = Read-OwnJsonFile $SelectionPath
-    $found = $document -is [System.Collections.IDictionary]
+    # uninstall.ps1 leaves "installed" alone in the file when the last set-up goes: no choice
+    $found = $document -is [System.Collections.IDictionary] -and @($document.Keys | Where-Object { $_ -ne 'installed' }).Count -gt 0
     $names = [System.Collections.Generic.List[string]]::new()
     $migrated = [System.Collections.Generic.List[string]]::new()
     $runtimeVersion = $null
@@ -1854,8 +1855,9 @@ function Install-Toolkit([string]$SetupScript, [string[]]$ToolIds, [string]$Runt
 }
 
 # selection.json "installed": the toolkit items and plugins a run of install.ps1 put on this PC (absent before, present
-# after), which are what uninstall.ps1 takes with "all". Added to, never replaced.
+# after), which are what uninstall.ps1 takes with "all". Added to, never replaced; no names write no empty record.
 function Add-InstalledRecord([string[]]$Names) {
+    if (@($Names | Where-Object { $_ }).Count -eq 0) { return }
     Invoke-WithStateLock {
         $document = Read-OwnJsonFile $SelectionPath
         if ($document -isnot [System.Collections.IDictionary]) { return }

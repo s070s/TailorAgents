@@ -140,7 +140,7 @@ Codex only: hooks that are new or changed do not run until you approve them, and
 | `desktop` | The client's desktop app |
 | `cli` | The client's command-line program |
 | `app` | `desktop` and `cli` together |
-| `toolkit` | Tools and Claude Code plugins you pick, from a menu or with `-Tools <names>` or `-Tools all`. `all` and `-Keep` take only what the set-up installed or chose; a tool that was on the PC before goes only when you name it. The names are tool names (`cpython`), not groups (`python`), and a name that is not on this PC stops the run |
+| `toolkit` | Tools and Claude Code plugins you pick, from a menu or with `-Tools <names>` or `-Tools all`. `all` and `-Keep` take only what `selection.json` records as installed by the set-up; any other tool (on the PC before, or installed by an older set-up that kept no record) stays, is named in the run and goes only when you name it. That record stays in `selection.json` after the last set-up went, until its tools are gone. The names are tool names (`cpython`), not groups (`python`), and a name that is not on this PC stops the run |
 | `all` | Every part above |
 
 Other options:
@@ -152,7 +152,7 @@ Other options:
 | `-RemoveTempWork` | With the `temp` part: your work in the temp folder goes too |
 | `-Tools <names>\|all` | With the `toolkit` part: which tools and plugins |
 | `-KeepApps` | Keep every client program, toolkit tool and Claude Code plugin: only the `setup`, `backups` and `temp` parts are removed (`-Parts all -KeepApps` means those three). Not together with `-Tools` or `-Keep` |
-| `-Keep <names>` | Keep these programs and toolkit items while the rest of the chosen parts go. Programs are named `<client>-desktop` and `<client>-cli` (`claude-desktop`, `codex-cli`); toolkit items by their name as the list shows it. With the `toolkit` part and no `-Tools`, every toolkit item except these goes. A name that is not on this PC stops the run |
+| `-Keep <names>` | Keep these programs and toolkit items while the rest of the chosen parts go. Programs are named `<client>-desktop` and `<client>-cli` (`claude-desktop`, `codex-cli`); toolkit items by their name as the list shows it. With the `toolkit` part and no `-Tools`, every toolkit item the set-up is recorded to have installed goes, except these. A name that is not on this PC stops the run |
 | `-KeepMcpServers` | When a set-up goes, the repo's MCP server entries stay in the OpenCode, Copilot and Codex configs and become yours (Codex: the `[mcp_servers.*]` tables move out of the managed block). A later install takes the kept servers over again on OpenCode and Copilot (the next uninstall removes them unless the switch is passed again); on Codex they stay as they are, not updated and not removed: to give one back to the repo, delete its `[mcp_servers.<name>]` tables from `config.toml` and install again |
 | `-DryRun` | List what would go; remove nothing. With `-KeepApps`, `-Keep`, `-KeepMcpServers` or the console list it also prints a `keeps: ...` line per thing that stays |
 
