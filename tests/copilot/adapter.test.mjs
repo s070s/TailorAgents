@@ -1079,7 +1079,7 @@ const POWERSHELL_ASKS = {
   'project-package-install': ['bundle install', 'composer require x', 'deno add x', 'pipenv install x'],
   'linux-package-install': ['apt-get install -y x', 'wsl sudo apt-get install -y x'],
   'pacman-change': ['pacman -S x', 'pacman -Rns x'],
-  'corepack-change': ['corepack use pnpm@9', 'corepack prepare pnpm@9 --activate'],
+  'corepack-change': ['corepack prepare pnpm --activate', 'corepack use pnpm@9'],
   'editor-extension': ['code --install-extension x', 'code.cmd --install-extension x --force'],
   msiexec: ['msiexec /i x.msi', 'msiexec.exe /x x.msi'],
   'gh-item-delete': ['gh cache delete --all', 'gh repo deploy-key delete 1'],
