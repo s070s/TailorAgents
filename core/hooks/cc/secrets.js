@@ -185,6 +185,8 @@ function storesOf(entries) {
 }
 
 // The token files other programs keep in the home folder, by their whole path: a project's .npmrc or config.json stays readable.
+// `within`: the folder of a file with a very common name; only a path that opens something in a folder of that name is
+// compared with it, so an ordinary file named config costs no look at the home folder.
 const HOME_STORES = [
   { path: '~/.npmrc', use: 'npm config list for the settings (it hides the tokens)' },
   { path: '~/.aws/credentials', use: 'aws configure list for the profile (it masks the keys)' },
@@ -193,7 +195,7 @@ const HOME_STORES = [
   { path: '$XDG_CONFIG_HOME/gh/hosts.yml', use: 'gh auth status for the account (it masks the token)' },
   { path: '$APPDATA/GitHub CLI/hosts.yml', use: 'gh auth status for the account (it masks the token)' },
   { path: '$APPDATA/postgresql/pgpass.conf' },
-  { path: '~/.kube/config', use: 'kubectl config view for the settings (it hides the keys)' },
+  { path: '~/.kube/config', within: '.kube', use: 'kubectl config view for the settings (it hides the keys)' },
   { path: '~/.cargo/credentials.toml' },
   { path: '~/.cargo/credentials' },
   ...['~/.config/gcloud', '$APPDATA/gcloud'].flatMap(folder => ['application_default_credentials.json', 'credentials.db', 'access_tokens.db', 'legacy_credentials/']
@@ -274,7 +276,8 @@ function credentialEntryOf(filePath, directory) {
   const stores = credentialStoresOf().filter(store => (store.isFolder ? mayBeBelow(store) : names.includes(store.name)));
   if (stores.length === 0) return null;
   const forms = openedAbsolutes(filePath, directory).flatMap(comparableForms);
-  const store = stores.find(candidate => candidate.forms.some(form => (candidate.isFolder
+  const isInItsFolder = ({ entry }) => !entry.within || forms.some(opened => opened.includes(`/${entry.within}/`));
+  const store = stores.filter(isInItsFolder).find(candidate => candidate.forms.some(form => (candidate.isFolder
     ? forms.some(opened => opened.startsWith(`${form}/`)) : forms.includes(form))));
   return store ? store.entry : null;
 }
