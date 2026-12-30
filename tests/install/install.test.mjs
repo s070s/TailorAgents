@@ -838,11 +838,55 @@ test('a tree file and a Codex text are replaced through a temp file, also read-o
   assert.deepEqual(fs.readdirSync(layout.home).filter(name => name.includes('.tmp-')), [], 'no temp file is left');
 });
 
+// The record lost a dropped value before the config was written: a write that failed left the value there for good.
+test('a value the repo dropped leaves the record only with the config that was written without it (R5-INST-06)', { skip: noPwsh }, () => {
+  const layout = newHome(scratchRoot, 'dropped-record');
+  const recordPath = path.join(layout.home, 'repo-config.json');
+  const written = { 'a.json': { gone: 1, stays: 2 }, 'b.json': { other: 1 } };
+  fs.writeFileSync(recordPath, `${JSON.stringify(written)}\n`);
+  const record = () => JSON.parse(fs.readFileSync(recordPath, 'utf8'));
+  const clear = [`$ConfigDir = ${quotePwsh(layout.home)}`, "$incoming = ConvertFrom-JsonText '{\"stays\":2}'", "$live = ConvertFrom-JsonText '{\"gone\":1,\"stays\":2}'",
+    "Clear-DroppedRepoValue $live 'a.json' $incoming @{ mapPaths = @(); listPaths = @(); warnPaths = @(); keptPaths = @() }", '"live=$(@($live.Keys) -join ",")"'];
+  const stopped = runCommon(layout, clear);
+  assert.match(stopped.output, /^live=stays\r?$/m, stopped.output);
+  assert.deepEqual(record(), written, 'nothing was written, so the next run still knows the value');
+  const finished = runCommon(layout, [...clear, "Save-RepoRecord 'a.json' $incoming"]);
+  assert.equal(finished.status, 0, finished.output);
+  assert.deepEqual(record(), { 'a.json': { stays: 2 }, 'b.json': { other: 1 } });
+});
+
+// Every line of a script that writes or copies a file by a call that writes in place. Write-RawFile, Write-Utf8LfFile and
+// the backup helpers are the ways to write one.
+const inPlaceWrites = text => text.split(/\r?\n/).map(line => line.trim())
+  .filter(line => !line.startsWith('#') && /\bWriteAll(?:Text|Bytes|Lines)\b|\b(?:Set-Content|Add-Content|Out-File|Copy-Item)\b/i.test(line));
+
+// The places that may: Write-RawFile itself, a render in the staging folder, a copy beside a file or in the backup
+// folder, and OpenCode's durations.jsonl, which is copied once and only when it is not there.
+const ALLOWED_WRITES = {
+  'installer/common.ps1': [
+    '[IO.File]::WriteAllBytes($Path, $Bytes)',
+    '[IO.File]::WriteAllBytes($temporaryPath, $Bytes)',
+    'if (-not (Test-Path -LiteralPath $backupPath)) { Copy-Item -LiteralPath $Path -Destination $backupPath -Force }',
+    'if (-not $text.Contains($PhraseMarkerStart)) { [IO.File]::WriteAllBytes($targetPath, $bytes); continue }',
+    '[IO.File]::WriteAllBytes($targetPath, $utf8.GetBytes((Expand-PhraseSlot -Text $text -Phrases $phrases -Where $installedPath)))',
+  ],
+  'installer/remove.ps1': ['Copy-Item -LiteralPath $Path -Destination $copy -Force', 'Copy-Item -LiteralPath $path -Destination $target -Force'],
+  'clients/opencode/install.ps1': ['Copy-Item -LiteralPath $source -Destination $target'],
+};
+
 test('no installer script writes a live config in place', () => {
-  const scripts = ['install.ps1', 'sync.ps1', 'uninstall.ps1', 'installer/common.ps1', 'installer/remove.ps1', 'installer/apps.ps1',
-    ...['claude', 'codex', 'copilot', 'opencode'].map(client => `clients/${client}/install.ps1`)];
-  const inPlace = scripts.filter(script => /WriteAllText\(/.test(fs.readFileSync(path.join(REPO_DIR, script), 'utf8')));
-  assert.deepEqual(inPlace, []);
+  const folders = ['', 'installer', ...['claude', 'codex', 'copilot', 'opencode'].map(client => `clients/${client}`)];
+  const scripts = folders.flatMap(folder => fs.readdirSync(path.join(REPO_DIR, folder)).filter(name => name.endsWith('.ps1')).map(name => path.posix.join(folder, name)));
+  for (const name of ['install.ps1', 'uninstall.ps1', 'sync.ps1', 'installer/apps.ps1', 'clients/codex/sync.ps1']) assert.ok(scripts.includes(name), name);
+  const found = scripts.map(script => [script, inPlaceWrites(fs.readFileSync(path.join(REPO_DIR, script), 'utf8'))]).filter(([, lines]) => lines.length > 0);
+  assert.deepEqual(Object.fromEntries(found), ALLOWED_WRITES);
+});
+
+test('the in-place check sees every call that writes a file, and no comment (R5-INST-10)', () => {
+  const calls = ['Set-Content -LiteralPath $path -Value $text', '$text | Out-File $path', 'add-content $path $line', '[IO.File]::WriteAllLines($path, $lines)',
+    '[System.IO.File]::WriteAllText($path, $text)', 'Copy-Item $from $to'];
+  assert.deepEqual(inPlaceWrites(calls.map(call => `  ${call}`).join('\r\n')), calls);
+  assert.deepEqual(inPlaceWrites('# Set-Content would write in place\nWrite-Utf8LfFile $path $text\nGet-Content $path\n'), []);
 });
 
 test('a config merge and an uninstall keep apart two keys that differ only in letter case', { skip: noPwsh }, () => {

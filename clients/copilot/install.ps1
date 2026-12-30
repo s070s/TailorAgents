@@ -64,8 +64,26 @@ function Clear-ClientConfig {
     Clear-CopilotSetting
     # a config that could not be read still needs its guard hooks (an old copy the bin did not take says nothing about it)
     if ($Issues.Count - $issuesBefore -gt $script:OldCopyIssueCount - $oldCopiesBefore) { return }
-    Clear-GeneratedFile $HookFileRelativePath -Backup
-    if (Test-Path -LiteralPath (Join-Path $ConfigDir $FormerHookFileRelativePath)) { Clear-GeneratedFile $FormerHookFileRelativePath -Backup }
+    Clear-CopilotHook $HookFileRelativePath
+    if (Test-Path -LiteralPath (Join-Path $ConfigDir $FormerHookFileRelativePath)) { Clear-CopilotHook $FormerHookFileRelativePath }
+}
+
+# The repo's hook file goes; the PC's own entries stay in it (a copy of the whole file goes into the backup folder first).
+function Clear-CopilotHook([string]$RelativePath) {
+    $path = Join-Path $ConfigDir $RelativePath
+    $own = Get-OwnHookEntry $path
+    if ($own.Count -eq 0) { Clear-GeneratedFile $RelativePath -Backup; return }
+    $document = Read-JsonFile $path
+    $entryCount = @($document['hooks'].Values | ForEach-Object { $_ } | Where-Object { $null -ne $_ }).Count
+    $ownCount = @($own.Values | ForEach-Object { $_ }).Count
+    # a second pass finds only the PC's entries: its backup would replace that of the whole file
+    if ($ownCount -eq $entryCount) { return }
+    Save-BackupCopy @($path) $ConfigDir $ClientId
+    if ($BackupFailures.Contains($path)) { return }
+    $document['hooks'] = $own
+    Save-RewrittenFile $path (($document | ConvertTo-Json -Depth 50) + "`n")
+    $TouchedConfigFiles.Add($path)
+    Write-Output "kept: $ownCount hook(s) of this PC in $($RelativePath.Replace('\', '/'))"
 }
 
 # The repo's servers go whole (with the PC's tokens for them) unless the PC changed their repo keys.
@@ -393,20 +411,34 @@ function Resolve-HookNodePath($Hooks) {
     }
 }
 
-# The entries of the installed hook file that do not run the repo's adapter are the PC's own: they stay in the file,
-# after the repo's.
-function Add-OwnHookEntry($Hooks, [string]$HookPath) {
-    # a file that cannot be read as JSON holds an edit, and Install-GeneratedFile keeps its backup
+# The entries of an installed hook file, by event, that do not run the repo's adapter: they are the PC's own. A file that
+# cannot be read as JSON has none (its edit stays in the backup the callers make).
+function Get-OwnHookEntry([string]$HookPath) {
+    $own = [ordered]@{}
     try { $installed = Read-JsonFile $HookPath }
-    catch { return }
-    if ($installed -isnot [System.Collections.IDictionary] -or $installed['hooks'] -isnot [System.Collections.IDictionary]) { return }
-    $ownCount = 0
+    catch { return $own }
+    if ($installed -isnot [System.Collections.IDictionary] -or $installed['hooks'] -isnot [System.Collections.IDictionary]) { return $own }
     foreach ($eventName in @($installed['hooks'].Keys)) {
-        $ownEntries = @($installed['hooks'][$eventName] | Where-Object { $null -ne $_ -and (ConvertTo-Json -InputObject $_ -Depth 50 -Compress) -notmatch $AdapterNamePattern })
-        if ($ownEntries.Count -eq 0) { continue }
-        $repoEntries = @(if ($Hooks['hooks'].Contains($eventName)) { $Hooks['hooks'][$eventName] })
-        $Hooks['hooks'][$eventName] = [object[]]@($repoEntries + $ownEntries)
-        $ownCount += $ownEntries.Count
+        $entries = @($installed['hooks'][$eventName] | Where-Object { $null -ne $_ -and (ConvertTo-Json -InputObject $_ -Depth 50 -Compress) -notmatch $AdapterNamePattern })
+        if ($entries.Count -gt 0) { $own[$eventName] = [object[]]$entries }
+    }
+    return $own
+}
+
+# The PC's own entries of the installed hook files (the current one, and the one from before the rename, which goes) stay
+# in the file, after the repo's; one that both hold stays once.
+function Add-OwnHookEntry($Hooks, [string[]]$HookPaths) {
+    $ownCount = 0
+    foreach ($hookPath in $HookPaths) {
+        $own = Get-OwnHookEntry $hookPath
+        foreach ($eventName in @($own.Keys)) {
+            $present = @(if ($Hooks['hooks'].Contains($eventName)) { $Hooks['hooks'][$eventName] })
+            $presentTexts = @($present | ForEach-Object { ConvertTo-Json -InputObject $_ -Depth 50 -Compress })
+            $added = @($own[$eventName] | Where-Object { (ConvertTo-Json -InputObject $_ -Depth 50 -Compress) -cnotin $presentTexts })
+            if ($added.Count -eq 0) { continue }
+            $Hooks['hooks'][$eventName] = [object[]]@($present + $added)
+            $ownCount += $added.Count
+        }
     }
     if ($ownCount -gt 0) { Write-Output "kept: $ownCount hook(s) of this PC in $($HookFileRelativePath.Replace('\', '/'))" }
 }
@@ -419,7 +451,7 @@ function Install-CopilotHook {
     if ($null -eq $hooks) { Write-Output "absent in repo: $HookTemplateName"; return }
     Resolve-HookNodePath $hooks
     $hookPath = Join-Path $ConfigDir $HookFileRelativePath
-    Add-OwnHookEntry $hooks $hookPath
+    Add-OwnHookEntry $hooks @($hookPath, (Join-Path $ConfigDir $FormerHookFileRelativePath))
     $text = ($hooks | ConvertTo-Json -Depth 50) + "`n"
     # what the earlier run wrote there (sync-state.json), so a backup holding this PC's edit is told from the installer's text
     $previousHash = (Read-SyncState)[(Get-SyncStateKey $hookPath)]

@@ -108,7 +108,8 @@ function Clear-ClientConfig {
 # The repo's permission rules (the record of the last install and the repo's current ones) go; a PC rule with a
 # stricter effect for the same thing is the PC's and stays. The repo's MCP servers and agents go whole (with the PC's
 # tokens and model for them: the agent files go too), unless the PC changed their repo keys. The Git Bash shell the
-# install set goes while it still names this PC's Git Bash. The rest as Select-NonRepoValue says.
+# install set goes while it still names this PC's Git Bash, unless the config held it before the first install. The rest
+# as Select-NonRepoValue says.
 function Clear-OpenCodeConfig {
     Write-Output '--- opencode.json'
     $incomingPath = Join-Path $ClientTree 'opencode.json'
@@ -119,7 +120,9 @@ function Clear-OpenCodeConfig {
     $repoRules = @(@($(if ($incoming.Contains('permissions')) { $incoming['permissions'] })) + @($recordedRules) | Where-Object { $null -ne $_ })
     # a rule the PC had before the first install stays
     $before = Get-BeforeRecord 'opencode.json'
+    $isOwnShell = $false
     if ($before -and $before['kept'] -is [System.Collections.IDictionary]) {
+        $isOwnShell = $before['kept'].Contains('shell')
         $ownRules = @(@($before['kept']['permissions']) | ForEach-Object { ConvertTo-CompactJson $_ })
         $repoRules = @($repoRules | Where-Object { (ConvertTo-CompactJson $_) -cnotin $ownRules })
     }
@@ -160,7 +163,7 @@ function Clear-OpenCodeConfig {
             [void](Clear-RepoEntry $agents $repoAgents 'opencode.json: agents' @('model'))
             if ($agents.Count -eq 0) { $Document.Remove('agents') } else { $Document['agents'] = $agents }
         }
-        if ($gitBash -and $Document.Contains('shell') -and "$($Document['shell'])" -eq $gitBash) { $Document.Remove('shell') }
+        if ($gitBash -and -not $isOwnShell -and $Document.Contains('shell') -and "$($Document['shell'])" -eq $gitBash) { $Document.Remove('shell') }
         return $Document
     }
     Clear-RepoJson -Path (Join-Path $ConfigDir 'opencode.json') -Label 'opencode.json' -Incoming $incoming -Prepare $withoutRepoEntries
@@ -345,6 +348,8 @@ function Get-LeadingOwnTarget($Own) {
 # For an action and resource both have a rule for, the stricter effect is kept in the repo's place (a PC that asks for
 # every shell command keeps asking, before the repo's denies). A PC's catch-all allow or ask goes first of all
 # (Get-LeadingOwnTarget); with a catch-all ask the repo's allows become asks, except where a rule of the PC follows it.
+# Asks count only while node is missing: with node the guard plugin lifts every one but edit's (evaluatePermission in
+# hooks/guard-core.mjs, the owner's choice).
 # A rule the last install took from the repo is the repo's, not the PC's: the repo's current rules replace it, and one
 # the repo no longer defines goes.
 function Merge-PermissionRule($Existing, $Incoming, $Installed) {
@@ -374,6 +379,18 @@ function Merge-PermissionRule($Existing, $Incoming, $Installed) {
     }
     foreach ($target in @($own.Keys)) { if ($seen.Add($target)) { $merged.Add($own[$target]) } }
     return , $merged
+}
+
+# The PC's rules a merge gave way to the repo's stricter ones, as the names and effects an uninstall lists.
+function Get-ReplacedRule($Existing, $Merged) {
+    $mergedKeys = @($Merged | ForEach-Object { Get-RuleKey $_ })
+    $replaced = [ordered]@{}
+    $own = Get-OwnRule $Existing $null
+    foreach ($target in @($own.Keys)) {
+        $rule = $own[$target]
+        if ((Get-RuleKey $rule) -notin $mergedKeys -and $rule -is [System.Collections.IDictionary]) { $replaced["permissions $($rule['action']) $($rule['resource'])"] = "$($rule['effect'])" }
+    }
+    return $replaced
 }
 
 # The rule record (the rules the last install took from the repo), or $null when this PC has none or it is unreadable.
@@ -619,7 +636,14 @@ function Install-OpenCodeConfig {
     }
     Save-MergedJson -Path $targetPath -Live $live -Merged $merged -Label 'opencode.json'
     Save-RuleRecord $incoming
-    Save-RepoRecord 'opencode.json' $incoming @('instructions') -LiveJson $live.json -EntryPaths 'mcp.servers', 'agents'
+    $own = [ordered]@{}
+    $replacedRules = [ordered]@{}
+    if ($live.json -and (Test-FirstMerge 'opencode.json')) {
+        $configBefore = ConvertFrom-V1Config (ConvertFrom-JsonText $live.json)
+        if ($configBefore.Contains('shell') -and $configBefore['shell'] -eq $merged['shell']) { $own['shell'] = $configBefore['shell'] }
+        $replacedRules = Get-ReplacedRule $configBefore['permissions'] $merged['permissions']
+    }
+    Save-RepoRecord 'opencode.json' $incoming @('instructions') -LiveJson $live.json -EntryPaths 'mcp.servers', 'agents' -Removed $replacedRules -Own $own
 }
 
 # A step for each secret env value sync.ps1 left out of the repo (names in opencode.meta.json) that this PC has not set

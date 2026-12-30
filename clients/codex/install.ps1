@@ -72,7 +72,12 @@ function Clear-ClientAppLink {
 # uninstall.ps1: config.toml's managed block, the guard hook group of hooks.json and the managed block of AGENTS.md go;
 # the PC's own tables, hooks and text stay.
 function Clear-ClientConfig {
+    $issuesBefore = $Issues.Count
+    $oldCopiesBefore = $script:OldCopyIssueCount
     Clear-CodexConfig
+    # a config that could not be cleaned keeps its set-up, so its guard hooks and rules stay too (an old copy the bin did
+    # not take says nothing about it)
+    if ($Issues.Count - $issuesBefore -gt $script:OldCopyIssueCount - $oldCopiesBefore) { return }
     Clear-CodexHook
     Clear-CodexInstruction
 }
@@ -221,6 +226,17 @@ function Test-CodexBlockChanged([string]$BlockText) {
     $rules = Read-TreeText $InstructionFileName
     if ($null -eq $rules) { return $false }
     return -not $body.StartsWith("$($rules.TrimEnd())`n`n", [StringComparison]::Ordinal)
+}
+
+# True when an AGENTS.md holds a managed block with text edited by hand. Only a block with the hash of what was written
+# tells: without one, a repo that moved on since looks like an edit.
+function Test-CodexTextEdited([string]$Text) {
+    $live = $Text -replace $FormerInstructionMarker, 'tailor-agents'
+    $start = $live.IndexOf($InstructionStartPrefix, [StringComparison]::Ordinal)
+    $end = $live.IndexOf($InstructionEndPrefix, [StringComparison]::Ordinal)
+    if ($start -lt 0 -or $end -lt $start) { return $false }
+    $block = $live.Substring($start, $end - $start)
+    return ($block -split "`n", 2)[0] -match $InstructionHashPattern -and (Test-CodexBlockChanged $block)
 }
 
 # The roles -CodexAgentModel may name: the three role files of clients/codex/files/agent-roles.
@@ -432,8 +448,8 @@ function Read-TreeText([string]$Name) {
 }
 
 # Writes a text as UTF-8 without adding a BOM (a BOM the text starts with is kept), after a backup.
-function Save-CodexText([string]$Path, [string]$Text, [string]$State, [string]$Label) {
-    Backup-File $Path -KeepOldest
+function Save-CodexText([string]$Path, [string]$Text, [string]$State, [string]$Label, [scriptblock]$HoldsEdit = $null) {
+    Backup-File $Path -KeepOldest -HoldsEdit $HoldsEdit
     if (-not $DryRun) { Write-RawFile $Path ([Text.UTF8Encoding]::new($false).GetBytes($Text)) }
     $Counts[$State]++
     Write-Change $State $Label
@@ -674,8 +690,12 @@ function Install-CodexInstruction {
         return
     }
     $merged = $bom + $merged
-    if ($exists -and $merged -ceq $original) { Write-Output "unchanged: $InstructionFileName" }
-    else { Save-CodexText -Path $targetPath -Text $merged -State $(if ($exists) { 'merged' } else { 'created' }) -Label $InstructionFileName }
+    if ($exists -and $merged -ceq $original) { Write-Output "unchanged: $InstructionFileName"; return }
+    $holdsEdit = { param($BackupPath) Test-CodexTextEdited "$(Read-CodexInstruction $BackupPath)" }
+    Save-CodexText -Path $targetPath -Text $merged -State $(if ($exists) { 'merged' } else { 'created' }) -Label $InstructionFileName -HoldsEdit $holdsEdit
+    if (-not (Test-CodexTextEdited $original)) { return }
+    if ($DryRun) { Write-Output "note: $InstructionFileName`: the text edited inside the tailor-agents block would be replaced (a backup keeps it)" }
+    else { Write-Output "note: $InstructionFileName`: the text edited inside the tailor-agents block was replaced; your version is in $InstructionFileName.bak-$Timestamp (move your own text outside the block, where it stays)" }
 }
 
 # A manual step when AGENTS.override.md exists: Codex then reads it instead of AGENTS.md, whatever the merge did.

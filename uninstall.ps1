@@ -187,21 +187,18 @@ function Uninstall-ReleaseZip($Tool) {
     Write-Change 'removed' "the user variable $variableName"
 }
 
-# The toolkit items that are the set-up's own: what selection.json records as installed by it ("installed"), else,
-# without that record, the essential and the chosen ones (recorded = $false: who installed them is not known).
+# The toolkit items that are the set-up's own: only what selection.json records as installed by it ("installed"). An
+# essential or chosen tool without that record may have been on the PC before, so it does not count.
 function Get-OwnedToolName {
     $document = try { Read-JsonFile $SelectionPath } catch { $null }
-    if ($document -is [System.Collections.IDictionary] -and $document.Contains('installed')) { return [ordered]@{ recorded = $true; names = @($document['installed']) } }
-    $chosenNames = @(Select-KnownName $Inventory @(Get-SelectionName $document))
-    $essential = @(Get-InventoryItem $Inventory | Where-Object { $_['tier'] -eq 'essential' } | ForEach-Object { Get-PluginName $_['id'] })
-    return [ordered]@{ recorded = $false; names = @($essential + @(Resolve-InventoryName -Inventory $Inventory -Names $chosenNames)) }
+    if ($document -isnot [System.Collections.IDictionary] -or -not $document.Contains('installed')) { return @() }
+    return @($document['installed'])
 }
 
-# Names the toolkit items that "all" and -Keep leave because the set-up does not own them.
-function Write-NotOwnedTool($Candidates, $Owned) {
-    if (-not $Owned.recorded) { Write-Output 'toolkit: there is no record of what the set-up installed on this PC, so only the essential and the chosen items count as its own' }
-    $others = @($Candidates | ForEach-Object { $_['name'] } | Where-Object { $_ -notin $Owned.names })
-    if ($others.Count -gt 0) { Write-Output "toolkit: on this PC before the set-up, so not taken by all or -Keep (name one with -Tools to uninstall it): $($others -join ', ')" }
+# Names the toolkit items that "all" and -Keep leave because the set-up is not recorded to have installed them.
+function Write-NotOwnedTool($Candidates, [string[]]$OwnedNames) {
+    $others = @($Candidates | ForEach-Object { $_['name'] } | Where-Object { $_ -notin $OwnedNames })
+    if ($others.Count -gt 0) { Write-Output "toolkit: not recorded as installed by the set-up (here before it, or from a set-up that kept no record), so not taken by all or -Keep; name one with -Tools to uninstall it: $($others -join ', ')" }
 }
 
 # --- the temp folder
@@ -759,12 +756,24 @@ function Save-ClientSelectionWithout([string]$Client, [string[]]$Names) {
     catch { $Issues.Add("$Client`: pc-profile.json and the machine rules could not be rewritten without the removed tools: $($_.Exception.Message)") }
 }
 
-# clients.json without the clients whose set-up went; with no set-up left, it, selection.json and sync-state.json go too.
+# selection.json with no set-up left: only its record of the installed tools stays, while such tools do, so a later run
+# with -Tools all still knows them; without one it goes.
+function Clear-SharedSelection {
+    $document = try { Read-JsonFile $SelectionPath } catch { $null }
+    $names = @(if ($document -is [System.Collections.IDictionary] -and $document.Contains('installed')) { @($document['installed']) | Where-Object { $_ } })
+    if ($names.Count -eq 0) { Move-PathToBin @($SelectionPath) $SharedFolder 'shared'; return }
+    Save-RewrittenFile $SelectionPath (([ordered]@{ installed = $names } | ConvertTo-Json -Depth 5) + "`n")
+    Write-Output "kept: $SelectionPath (which tools the set-up installed: $($names -join ', '))"
+}
+
+# clients.json without the clients whose set-up went; with no set-up left, it and sync-state.json go too, and
+# selection.json as Clear-SharedSelection says.
 function Save-SharedState([string[]]$RemovedSetups, [bool]$AnySetupLeft, [bool]$RemoveBackups) {
     Write-Output '--- this PC'
     $goneClients = @($RemovedSetups | Where-Object { $_ -notin $script:ClientsElsewhere })
     if (-not $AnySetupLeft -and $script:ClientsElsewhere.Count -eq 0) {
-        Move-PathToBin @($ClientsFilePath, $SelectionPath, (Get-SyncStatePath)) $SharedFolder 'shared'
+        Move-PathToBin @($ClientsFilePath, (Get-SyncStatePath)) $SharedFolder 'shared'
+        Clear-SharedSelection
     }
     elseif ($goneClients.Count -gt 0 -and (Test-Path -LiteralPath $ClientsFilePath)) {
         try {
@@ -876,7 +885,7 @@ try {
     if ($keepNames.Count -gt 0 -and -not $keepAll) { Assert-KeepName $keepNames @(Get-AppPickItem $plans) $candidates -ToolkitLookedAt:$toolkitWanted }
     if ($toolkitWanted) {
         $picked = @()
-        $owned = Get-OwnedToolName
+        $ownedNames = @(Get-OwnedToolName)
         $toolTokens = @($Tools | ForEach-Object { $_ -split '[,\s]+' } | Where-Object { $_ })
         # with all parts, a kept program alone does not ask for the toolkit
         $keptToolNames = @($candidates | ForEach-Object { $_['name'] } | Where-Object { $_ -in $keepNames })
@@ -884,20 +893,20 @@ try {
         if ($Tools) {
             $givenTools = @(Resolve-ToolName $candidates $Tools)
             if ('all' -in $toolTokens) {
-                Write-NotOwnedTool $candidates $owned
+                Write-NotOwnedTool $candidates $ownedNames
                 $namedTools = @(Resolve-ToolName $candidates @($toolTokens | Where-Object { $_ -ne 'all' }))
-                $givenTools = @($givenTools | Where-Object { $_ -in $owned.names -or $_ -in $namedTools })
+                $givenTools = @($givenTools | Where-Object { $_ -in $ownedNames -or $_ -in $namedTools })
             }
             $givenTools = @($givenTools | Where-Object { $_ -notin $keepNames })
         }
-        if ($null -eq $requestedParts -and -not $Tools) { Write-NotOwnedTool $candidates $owned }
-        if ($null -eq $requestedParts) { $picked = @(Add-PickedApp $chosenPlans @(Read-ItemPick $appItems $candidates $owned.names $keepNames $givenTools)) }
+        if ($null -eq $requestedParts -and -not $Tools) { Write-NotOwnedTool $candidates $ownedNames }
+        if ($null -eq $requestedParts) { $picked = @(Add-PickedApp $chosenPlans @(Read-ItemPick $appItems $candidates $ownedNames $keepNames $givenTools)) }
         elseif ($Tools) { $picked = $givenTools }
         elseif ($keepNames.Count -gt 0 -and (-not $AllPartsAsked -or $keptToolNames.Count -gt 0)) {
-            Write-NotOwnedTool $candidates $owned
-            $picked = @($candidates | ForEach-Object { $_['name'] } | Where-Object { $_ -in $owned.names -and $_ -notin $keepNames })
+            Write-NotOwnedTool $candidates $ownedNames
+            $picked = @($candidates | ForEach-Object { $_['name'] } | Where-Object { $_ -in $ownedNames -and $_ -notin $keepNames })
         }
-        elseif ($keepNames.Count -eq 0 -and (Test-InteractiveConsole)) { $picked = @(Read-ItemPick @() $candidates $owned.names) }
+        elseif ($keepNames.Count -eq 0 -and (Test-InteractiveConsole)) { $picked = @(Read-ItemPick @() $candidates $ownedNames) }
         elseif ($AllPartsAsked) { Write-Output 'toolkit: left out (-Parts all without -Tools in a run that is not interactive: name the tools with -Tools, or the toolkit items to keep with -Keep)' }
         else { throw '-Parts toolkit needs -Tools <names>, -Tools all or -Keep <names> in a non-interactive run' }
         $toolPlan = Split-PickedTool $candidates $picked (Get-RemainingClient $plans)
@@ -1001,9 +1010,11 @@ try {
         Write-NewIssue
         $anySetupLeft = @($plans | Where-Object { $_.present.Contains('setup') -and $_.client -notin $removedSetups }).Count -gt 0
         $backupsChosen = @($chosenPlans | Where-Object { 'backups' -in $_.chosen }).Count -gt 0
-        if ($removedSetups.Count -gt 0 -or $backupsChosen) { Invoke-WithStateLock { Save-SharedState @($removedSetups) $anySetupLeft $backupsChosen } }
+        # before the shared state, whose record of installed tools goes with the last of them
+        if ($removedTools.Count -gt 0) { Save-SelectionWithout @($removedTools) }
+        $isLastToolRun = -not $anySetupLeft -and $removedTools.Count -gt 0
+        if ($removedSetups.Count -gt 0 -or $backupsChosen -or $isLastToolRun) { Invoke-WithStateLock { Save-SharedState @($removedSetups) $anySetupLeft $backupsChosen } }
         if ($anySetupLeft -and $removedTools.Count -gt 0) {
-            Save-SelectionWithout @($removedTools)
             $stayingClients = @($plans | Where-Object { $_.present.Contains('setup') -and $_.client -notin $removedSetups } | ForEach-Object { $_.client })
             foreach ($client in $stayingClients) { Save-ClientSelectionWithout $client @($removedTools) }
             Write-NewIssue

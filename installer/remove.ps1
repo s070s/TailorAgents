@@ -24,6 +24,9 @@ $RecyclePathLimit = 259
 $TestTrashVariable = 'AGENTS_UNINSTALL_TRASH_DIR'
 # Tests: the Recycle Bin size limit in MB that stands in for the registry's (not set: unknown, the shell decides).
 $TestRecycleCapacityVariable = 'AGENTS_TEST_RECYCLE_CAPACITY_MB'
+# The names of the plugin marketplaces settings.json held before the first install (Claude Code's Clear-ClientConfig reads
+# them, since the record goes with the set-up).
+$script:OwnMarketplaceNames = @()
 # Old copies of configs the bin did not take: an issue each, but the config was cleaned (Uninstall-ClientSetup).
 $script:OldCopyIssueCount = 0
 # Why a path did not go to the Recycle Bin, by path (Move-ToRecycleBin fills it, Move-PathToBin reads it).
@@ -850,7 +853,7 @@ function Assert-KeepName([string[]]$Names, $AppItems, $Candidates, [switch]$Tool
 
 # One list of the client programs and toolkit items on this PC, each marked keep; the answer names the ones to
 # uninstall (numbers or names, comma-separated, or all; empty = keep everything).
-# $OwnedNames: the toolkit items "all" takes (what the set-up installed or chose); $null takes every one.
+# $OwnedNames: the toolkit items "all" takes (what the set-up is recorded to have installed); $null takes every one.
 function Read-ItemPick($AppItems, $Candidates, $OwnedNames = $null, [string[]]$KeepNames = @(), [string[]]$GivenTools = @()) {
     # the -Keep names are not offered, and with -Tools its names stand for the toolkit items
     $AppItems = @($AppItems | Where-Object { $_.name -notin $KeepNames })
