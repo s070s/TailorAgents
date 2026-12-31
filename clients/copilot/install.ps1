@@ -10,6 +10,13 @@ $CopilotExeRelativePath = 'GitHubCopilotCLI\copilot.exe'
 # The hook template of the rendered tree and where it goes: Copilot reads every *.json file below hooks/.
 $HookTemplateName = 'tailor-agents.hooks.json'
 $HookFileRelativePath = 'hooks\tailor-agents.json'
+# The GitHub Copilot app runs only hooks of a repository or of a plugin, so the hooks also go into a local plugin: the
+# marketplace folder of the config dir (its two manifests come with the tree, its hooks.json is written here).
+$PluginFolderName = 'desktop-app'
+$MarketplaceName = 'tailor-agents'
+$HookPluginName = 'tailor-agents-hooks'
+$HookPluginId = "$HookPluginName@$MarketplaceName"
+$PluginHookRelativePath = "$PluginFolderName\plugins\$HookPluginName\hooks.json"
 $AdapterNamePattern = 'copilot-adapter\.mjs'
 $RepoHookDataFiles = @('hooks\cc\client.json', 'hooks\cc\shell-policy.json')
 # The hook file's name before the repo was renamed from OptimizeAgentsForPc (2026-12-20). Copilot runs every
@@ -39,7 +46,7 @@ function Install-ClientApp {
 
 function Get-ClientApp {
     return @(
-        [ordered]@{ kind = 'desktop'; name = 'GitHub Copilot app'; package = 'GitHub.CopilotApp'; command = ''; processes = @('GitHub Copilot', 'GitHubCopilot') }
+        [ordered]@{ kind = 'desktop'; name = 'GitHub Copilot app'; package = 'GitHub.CopilotApp'; command = ''; processes = @('github', 'GitHub Copilot', 'GitHubCopilot') }
         [ordered]@{ kind = 'cli'; name = 'GitHub Copilot CLI'; package = $CopilotPackageId; command = 'copilot'; npm = '@github/copilot'; processes = @('copilot') }
     )
 }
@@ -57,6 +64,7 @@ function Get-ClientConfigFile {
 
 # uninstall.ps1: mcp-config.json and settings.json without the repo's part, and the repo's hook file.
 function Clear-ClientConfig {
+    Add-SharedPluginRemovalStep 'copilot' 'remove them with `copilot plugin uninstall`'
     $RemovedServers.Clear()
     $issuesBefore = $Issues.Count
     $oldCopiesBefore = $script:OldCopyIssueCount
@@ -64,8 +72,25 @@ function Clear-ClientConfig {
     Clear-CopilotSetting
     # a config that could not be read still needs its guard hooks (an old copy the bin did not take says nothing about it)
     if ($Issues.Count - $issuesBefore -gt $script:OldCopyIssueCount - $oldCopiesBefore) { return }
+    Clear-CopilotHookPlugin
     Clear-CopilotHook $HookFileRelativePath
     if (Test-Path -LiteralPath (Join-Path $ConfigDir $FormerHookFileRelativePath)) { Clear-CopilotHook $FormerHookFileRelativePath }
+}
+
+# The plugin leaves Copilot before its hooks.json goes; a failed command keeps the file, which the plugin still runs.
+function Clear-CopilotHookPlugin {
+    if (-not (Test-Path -LiteralPath (Join-Path $ConfigDir $PluginHookRelativePath))) { return }
+    $program = Get-CopilotProgram
+    if (-not $program) {
+        $ManualSteps.Add("copilot: run ``copilot plugin uninstall $HookPluginName`` (the hooks plugin of the set-up)")
+    }
+    elseif ($HookPluginId -in (Read-CopilotPluginState).plugins) {
+        if ($env:AGENTS_INSTALL_TEST -eq '1' -and -not $DryRun) { Write-Output "test: $HookPluginId stays registered"; return }
+        $issueCountBefore = $Issues.Count
+        Invoke-SharedPluginCommand $program @('plugin', 'uninstall', $HookPluginName) "uninstall $HookPluginName"
+        if ($Issues.Count -gt $issueCountBefore) { return }
+    }
+    Clear-GeneratedFile $PluginHookRelativePath -Backup
 }
 
 # The repo's hook file goes; the PC's own entries stay in it (a copy of the whole file goes into the backup folder first).
@@ -162,7 +187,13 @@ function Add-MissingModelStep {
     $ManualSteps.Add("set a model for the subagents $($missing -join ', ') (settings.json subagents.agents.<name>.model, or /subagents in copilot): a cheap one for searcher, the strongest for reviewer, security-reviewer, legal-reviewer, planner and releaser, a mid one for the rest; without it they run on the session's model")
 }
 
+function Add-ClientInventoryItem {
+    Add-SharedPluginItem
+}
+
 function Complete-ClientInstall {
+    if (-not $ClientOptions.SkipPlugins) { Install-SharedPlugin 'copilot' 'install' }
+    Register-CopilotHookPlugin
     Add-MissingSecretStep
     Add-MissingModelStep
     if (-not (Get-Command node -ErrorAction SilentlyContinue)) {
@@ -180,6 +211,33 @@ function Install-CopilotApp {
     if ($onPath) { Write-Output "present: copilot ($($onPath.Source))"; return }
     if (Test-Path -LiteralPath $wingetExe) { Write-Output "present: copilot ($wingetExe)"; return }
     Install-MissingProgram -PackageId $CopilotPackageId -Name 'GitHub Copilot CLI'
+}
+
+# The command that runs the Copilot CLI: `copilot` on PATH, else the winget copy (not on PATH right after its install);
+# $null when there is neither.
+function Get-CopilotProgram {
+    if (Get-Command copilot -ErrorAction SilentlyContinue) { return 'copilot' }
+    $wingetExe = Join-Path $env:LOCALAPPDATA $CopilotExeRelativePath
+    if (Test-Path -LiteralPath $wingetExe) { return $wingetExe }
+    return $null
+}
+
+# Registers the hooks plugin once. -SkipPlugins does not skip it: it carries the guards, it is no optional plugin.
+function Register-CopilotHookPlugin {
+    Write-Output '--- hooks plugin (GitHub Copilot app)'
+    $state = Read-CopilotPluginState
+    if ($HookPluginId -in $state.plugins) { Write-Output "present: $HookPluginId"; return }
+    $marketplaceFolder = Join-Path $ConfigDir $PluginFolderName
+    $program = Get-CopilotProgram
+    if (-not $program) {
+        $ManualSteps.Add("install the GitHub Copilot CLI, then run ``copilot plugin marketplace add `"$marketplaceFolder`"`` and ``copilot plugin install $HookPluginId`` (without them the GitHub Copilot app runs no guard)")
+        return
+    }
+    if ($env:AGENTS_INSTALL_TEST -eq '1' -and -not $DryRun) { Write-Output "test: $HookPluginId is not registered"; return }
+    if ($MarketplaceName -notin $state.marketplaces) {
+        Invoke-SharedPluginCommand $program @('plugin', 'marketplace', 'add', $marketplaceFolder) "marketplace add $MarketplaceName"
+    }
+    Invoke-SharedPluginCommand $program @('plugin', 'install', $HookPluginId) "install $HookPluginId"
 }
 
 # A rendered tree's JSON file with the config-dir tokens filled in; $null when the tree lacks it (the caller says so:
@@ -450,6 +508,8 @@ function Install-CopilotHook {
     $hooks = Read-TreeJson $HookTemplateName
     if ($null -eq $hooks) { Write-Output "absent in repo: $HookTemplateName"; return }
     Resolve-HookNodePath $hooks
+    # the plugin gets the repo's hooks only, before the PC's own entries join: those already run from hooks/
+    Install-GeneratedFile -Path (Join-Path $ConfigDir $PluginHookRelativePath) -Text (($hooks | ConvertTo-Json -Depth 50) + "`n") -Label ($PluginHookRelativePath.Replace('\', '/'))
     $hookPath = Join-Path $ConfigDir $HookFileRelativePath
     Add-OwnHookEntry $hooks @($hookPath, (Join-Path $ConfigDir $FormerHookFileRelativePath))
     $text = ($hooks | ConvertTo-Json -Depth 50) + "`n"

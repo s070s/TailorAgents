@@ -92,7 +92,7 @@ test('install codex writes the managed config.toml block, the hook group and the
   const hooks = readJson(path.join(layout.codex, 'hooks.json'));
   assert.deepEqual(Object.keys(hooks.hooks).sort(), ['PermissionRequest', 'PostToolUse', 'PreCompact', 'PreToolUse', 'SessionEnd', 'SessionStart', 'Stop', 'UserPromptSubmit']);
   const command = hooks.hooks.PreToolUse[0].hooks[0].command;
-  assert.ok(command.startsWith(`node '${forward(layout.codex)}/hooks/codex-adapter.mjs' pre-tool; if (-not $?) {`), command);
+  assert.ok(command.startsWith(`$env:NODE_OPTIONS = $null; node '${forward(layout.codex)}/hooks/codex-adapter.mjs' pre-tool; if (-not $?) {`), command);
   assert.ok(hooks.hooks.SessionEnd[0].hooks[0].timeout <= 3, 'Codex waits at most 3 s at session end');
 
   const instructions = readText(path.join(layout.codex, 'AGENTS.md'));

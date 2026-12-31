@@ -2,8 +2,6 @@
 # settings.json merge (hooks, permissions, env, plugins) and the plugin installs. Reads the shared state that
 # common.ps1 describes: $ConfigDir, $ClientTree, $ClientFiles, $Inventory, $Selection, $PcProfile, $ClientOptions.
 
-# Plugin ids that belong to one PC or come with Claude Code: not listed, offered or installed (sync.ps1 and install.ps1).
-$PluginIdsNotPortable = '@synced$|@inline$|@skills-dir$|@builtin$'
 # Former "ask" rules: Claude Code shows them as dialogs even in Bypass permissions mode, so hooks/cc/pre-bash.js
 # asks for these commands instead, outside Bypass only. A PC that still has them gets them removed.
 $RetiredAskCommands = @('gh pr merge *', 'git branch --delete *', 'git branch -D *', 'git branch -d *', 'git push *',
@@ -37,17 +35,8 @@ $RetiredEnvValues = @{ BASH_DEFAULT_TIMEOUT_MS = '600000'; BASH_MAX_OUTPUT_LENGT
 # top-level effortLevel (docs/CLIENT-FACTS.md). Removed only while they hold these values.
 $RetiredSettingValues = @{ includeCoAuthoredBy = $false; effortLevel = 'high' }
 
-# A plugin in plugins.json that the inventory lacks (sync can add one) is an optional item without a group.
 function Add-ClientInventoryItem {
-    $pluginsDocument = Read-JsonFile (Join-Path $ClientFiles 'plugins.json')
-    if (-not $Inventory.Contains('plugins')) { $Inventory['plugins'] = @() }
-    $knownPluginIds = @($Inventory['plugins'] | ForEach-Object { $_['id'] })
-    foreach ($plugin in @($(if ($pluginsDocument) { $pluginsDocument['plugins'] }) | Where-Object { $_ -and $_['id'] -notin $knownPluginIds -and $_['id'] -notmatch $PluginIdsNotPortable })) {
-        $item = [ordered]@{ id = $plugin['id']; tier = 'optional'; why = 'not in inventory.json yet'; fromPluginList = $true }
-        # the source PC's disabled state; an entry of another scope than user says nothing about this install
-        if ($plugin['scope'] -eq 'user' -and $plugin.Contains('enabled')) { $item['enabled'] = $plugin['enabled'] }
-        $Inventory['plugins'] += , $item
-    }
+    Add-PluginListItem $Inventory $ClientFiles
 }
 
 function Merge-ClientConfig {

@@ -72,6 +72,7 @@ function Clear-ClientAppLink {
 # uninstall.ps1: config.toml's managed block, the guard hook group of hooks.json and the managed block of AGENTS.md go;
 # the PC's own tables, hooks and text stay.
 function Clear-ClientConfig {
+    Add-SharedPluginRemovalStep 'codex' 'remove them with codex''s own plugin commands'
     $issuesBefore = $Issues.Count
     $oldCopiesBefore = $script:OldCopyIssueCount
     Clear-CodexConfig
@@ -328,13 +329,18 @@ function Merge-ClientConfig {
     Add-CodexOverrideStep
 }
 
+function Add-ClientInventoryItem {
+    Add-SharedPluginItem
+}
+
 function Complete-ClientInstall {
+    if (-not $ClientOptions.SkipPlugins) { Install-SharedPlugin 'codex' 'add' }
     Add-MissingCodexSecretStep
     Add-CodexMcpTokenStep
     if (-not (Get-Command node -ErrorAction SilentlyContinue)) {
         $ManualSteps.Add('install Node.js (mise use -g node@lts): Codex starts the guard hooks with node, and without it no guard runs')
     }
-    $ManualSteps.Add('trust the guard hooks: start `codex`, run `/hooks` and approve the TailorAgents hooks (Codex skips hooks it has not been told to trust; a session whose context lacks the "guards: active" line runs unguarded); again whenever /hooks lists them as new or changed')
+    $ManualSteps.Add('trust the guard hooks: start `codex`, run `/hooks` and approve the TailorAgents hooks, or in the app: Settings > Hooks, or "Review hooks" at the message box (Codex skips hooks it has not been told to trust; a session whose context lacks the "guards: active" line runs unguarded); again whenever /hooks lists them as new or changed')
     if (Test-ClientChanged) { $ManualSteps.Add('quit every running codex session and start it again, so the new hooks, rules, AGENTS.md, skills and agents load') }
     $ManualSteps.Add('sign in: `codex`, then sign in with ChatGPT (the sign-in stays in Codex''s own auth.json, never in this repo) (skip this when you are signed in already)')
 }

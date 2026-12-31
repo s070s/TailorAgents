@@ -1,0 +1,7 @@
+{
+  "name": "tailor-agents",
+  "owner": { "name": "TailorAgents" },
+  "plugins": [
+    { "name": "tailor-agents-hooks", "source": "./plugins/tailor-agents-hooks" }
+  ]
+}

@@ -38,7 +38,7 @@ param(
     [string]$RuntimeVersion,
     [switch]$SkipToolkit,
     [switch]$DryRun,
-    # Claude Code: no `claude plugin` calls.
+    # Claude Code, Codex, Copilot: no plugin commands.
     [switch]$SkipPlugins,
     # No check or install of the client programs: the desktop apps (Claude, Codex app, GitHub Copilot app, OpenCode
     # Desktop) and the CLIs (-SkipOpenCode is the old bootstrap name).

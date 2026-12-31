@@ -221,12 +221,16 @@ function Get-RequestedAgentModel {
     return $requested
 }
 
-# Folder names of OpenCode Desktop's per-user install under %LOCALAPPDATA%\Programs: 2.3 and later use the first,
-# 2.0 used the second.
+# Folder names of OpenCode Desktop's per-user install under %LOCALAPPDATA%\Programs: 2.3 to 2.5 used the first, 2.0 the
+# second. From 2.6 on its CLI lies in %APPDATA%\rune-opencode\cli\<version>-<arch> (docs/CLIENT-FACTS.md).
 $DesktopFolderNames = @('@opencode-aidesktop', '@opencodedesktop')
 
-# The CLI OpenCode Desktop ships next to itself: the first install folder that holds it, else the current folder name.
+# The CLI OpenCode Desktop brings along: the newest one of 2.6 and later, else the first older install folder that holds
+# it, else a path that does not exist.
 function Get-DesktopCliPath {
+    $newest = Get-ChildItem -Path (Join-Path $env:APPDATA 'rune-opencode\cli\*\opencode-cli.exe') -ErrorAction SilentlyContinue |
+        Sort-Object LastWriteTime -Descending | Select-Object -First 1
+    if ($newest) { return $newest.FullName }
     foreach ($folderName in $DesktopFolderNames) {
         $candidate = Join-Path $env:LOCALAPPDATA "Programs\$folderName\resources\opencode-cli.exe"
         if (Test-Path -LiteralPath $candidate) { return $candidate }

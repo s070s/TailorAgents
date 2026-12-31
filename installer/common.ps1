@@ -74,6 +74,11 @@ $ClientsFileName = 'clients.json'
 # Next to selection.json: the SHA-256 of each repo client file as this PC last installed or synced it (sync.ps1).
 $SyncStateFileName = 'sync-state.json'
 $PluginRecordPrefix = 'claude-plugin:'
+# Plugin ids that belong to one PC or come with Claude Code: not listed, offered or installed.
+$PluginIdsNotPortable = '@synced$|@inline$|@skills-dir$|@builtin$'
+# Claude plugins Codex and Copilot are not offered: covered otherwise (MCP servers, skill skill-authoring) or for
+# building Claude Code plugins only.
+$ClaudeOnlyPluginNames = @('github', 'microsoft-docs', 'playwright', 'skill-creator', 'plugin-dev')
 # The oldest Node the scripts and hooks work with: older ones leave locks and folders behind, without an error, below a
 # path with a non-ASCII letter, and read the pause between two tries of a removal wrong.
 $MinimumNodeVersion = [version]'24.21.0'
@@ -500,13 +505,13 @@ function Save-SyncState([System.Collections.IDictionary]$Texts) {
 
 # sync-state.json also records each user plugin this PC has had installed (install.ps1 or sync.ps1 saw it): sync.ps1
 # drops a repo plugin this PC chose only with that record.
-function Save-PluginRecord([string[]]$PluginIds) {
+function Save-PluginRecord([string[]]$PluginIds, [string]$Prefix = $PluginRecordPrefix) {
     if (-not $PluginIds) { return }
     Invoke-WithStateLock {
         $state = Read-SyncState -ForUpdate
-        $newIds = @($PluginIds | Where-Object { -not $state.Contains("$PluginRecordPrefix$_") })
+        $newIds = @($PluginIds | Where-Object { -not $state.Contains("$Prefix$_") })
         if ($newIds.Count -eq 0) { return }
-        foreach ($pluginId in $newIds) { $state["$PluginRecordPrefix$pluginId"] = 'installed' }
+        foreach ($pluginId in $newIds) { $state["$Prefix$pluginId"] = 'installed' }
         Write-Utf8LfFile (Get-SyncStatePath) (($state | ConvertTo-Json -Depth 3) + "`n")
     }
 }
@@ -810,6 +815,110 @@ function Merge-Inventory($Inventories) {
     return $merged
 }
 
+# --- plugins of Claude Code's marketplaces, also offered to Codex and Copilot (one list: clients/claude)
+
+# A plugin in plugins.json that the inventory lacks (sync can add one) is an optional item without a group.
+function Add-PluginListItem($Target, [string]$FilesDir) {
+    $pluginsDocument = Read-JsonFile (Join-Path $FilesDir 'plugins.json')
+    if (-not $Target.Contains('plugins')) { $Target['plugins'] = @() }
+    $knownPluginIds = @($Target['plugins'] | ForEach-Object { $_['id'] })
+    foreach ($plugin in @($(if ($pluginsDocument) { $pluginsDocument['plugins'] }) | Where-Object { $_ -and $_['id'] -notin $knownPluginIds -and $_['id'] -notmatch $PluginIdsNotPortable })) {
+        $item = [ordered]@{ id = $plugin['id']; tier = 'optional'; why = 'not in inventory.json yet'; fromPluginList = $true }
+        # the source PC's disabled state; an entry of another scope than user says nothing about this install
+        if ($plugin['scope'] -eq 'user' -and $plugin.Contains('enabled')) { $item['enabled'] = $plugin['enabled'] }
+        $Target['plugins'] += , $item
+    }
+}
+
+# Add-ClientInventoryItem of Codex and Copilot: Claude's plugins as optional items, with the groups they name. In a run
+# with Claude, its own items come first and win (Merge-Inventory).
+function Add-SharedPluginItem {
+    $toolkitDir = Expand-ToolkitTree 'claude' (Join-Path $StagingDir 'toolkit-shared-plugins')
+    $source = Read-JsonFile (Join-Path $toolkitDir 'inventory.json')
+    Add-PluginListItem $source (Join-Path $RepoDir 'clients\claude\files')
+    if (-not $Inventory.Contains('plugins')) { $Inventory['plugins'] = @() }
+    $knownPluginIds = @($Inventory['plugins'] | ForEach-Object { $_['id'] })
+    $knownGroupIds = @($Inventory['groups'] | ForEach-Object { $_['id'] })
+    foreach ($item in @($source['plugins'])) {
+        if ($item['id'] -in $knownPluginIds -or (Get-PluginName $item['id']) -in $ClaudeOnlyPluginNames) { continue }
+        # nothing is installed unless chosen; the "off until a project enables it" notes are Claude Code's
+        $item['tier'] = 'optional'
+        $item['why'] = $item['why'] -replace ';\s*(off|disabled|stays disabled)\b.*$', ''
+        $Inventory['plugins'] += , $item
+    }
+    $usedGroupIds = @($Inventory['plugins'] | ForEach-Object { if ($_.Contains('groups')) { $_['groups'] } })
+    foreach ($group in @($source['groups'] | Where-Object { $_['id'] -in $usedGroupIds -and $_['id'] -notin $knownGroupIds })) {
+        $group['title'] = $group['title'] -replace '^Claude plugins', 'Plugins'
+        $Inventory['groups'] += , $group
+    }
+    $Inventory['pluginNote'] = 'Plugins add skills, and Codex and Copilot have little room for skill descriptions: pick only what you use.'
+}
+
+# What copilot's own commands recorded in its settings.json (read only); empty when it cannot be read.
+function Read-CopilotPluginState {
+    $state = [ordered]@{ plugins = @(); marketplaces = @() }
+    try { $settings = Read-JsonFile (Join-Path $ConfigDir 'settings.json') }
+    catch { return $state }
+    if ($settings -isnot [System.Collections.IDictionary]) { return $state }
+    if ($settings['enabledPlugins'] -is [System.Collections.IDictionary]) { $state.plugins = @($settings['enabledPlugins'].Keys) }
+    if ($settings['extraKnownMarketplaces'] -is [System.Collections.IDictionary]) { $state.marketplaces = @($settings['extraKnownMarketplaces'].Keys) }
+    return $state
+}
+
+# Runs one `<program> plugin ...` command; a failure is an issue and the next command still runs.
+function Invoke-SharedPluginCommand([string]$Program, [string[]]$Arguments, [string]$Label) {
+    if ($DryRun) { Write-Output "dry-run: $Program $($Arguments -join ' ')"; return }
+    Assert-NotTestInstall 'the plugin step'
+    $PSNativeCommandUseErrorActionPreference = $false
+    $output = & $Program @Arguments 2>&1
+    if ($LASTEXITCODE -eq 0) { Write-Output "done: $Label"; return }
+    $text = ($output -join ' ')
+    if ($text -match 'already') { Write-Output "done: $Label (already)"; return }
+    $Issues.Add("$Program`: $Label failed: $($text.Substring(0, [Math]::Min(200, $text.Length)))")
+}
+
+# The chosen plugins for Codex (`codex plugin add`) or Copilot (`copilot plugin install`).
+function Install-SharedPlugin([string]$Program, [string]$InstallVerb) {
+    $pluginIds = @($Inventory['plugins'] | Where-Object { $_ -and (Get-PluginName $_['id']) -in $Selection.optional } | ForEach-Object { $_['id'] })
+    if ($pluginIds.Count -eq 0) { return }
+    Write-Output '--- plugins'
+    $document = Read-JsonFile (Join-Path $RepoDir 'clients\claude\files\plugins.json')
+    $sources = @{}
+    foreach ($marketplace in @($document['marketplaces'])) {
+        # a pinned ref has no documented form for these clients
+        if ($marketplace.Contains('ref') -and $marketplace['ref']) { continue }
+        $sources[$marketplace['name']] = if ($marketplace['source'] -eq 'github') { $marketplace['repo'] } else { $marketplace['url'] }
+    }
+    $state = if ($Program -eq 'copilot') { Read-CopilotPluginState } else { [ordered]@{ plugins = @(); marketplaces = @() } }
+    $isProgramPresent = [bool](Get-Command $Program -ErrorAction SilentlyContinue)
+    $installedIds = [System.Collections.Generic.List[string]]::new()
+    foreach ($group in @($pluginIds | Group-Object { $_.Substring($_.LastIndexOf('@') + 1) })) {
+        $name = $group.Name
+        $source = $sources[$name]
+        if (-not $source) { $ManualSteps.Add("$Program`: add marketplace $name by hand, then install $($group.Group -join ', ') with ``$Program plugin $InstallVerb``"); continue }
+        if (-not $isProgramPresent) {
+            $installCommands = @($group.Group | ForEach-Object { "``$Program plugin $InstallVerb $_``" }) -join ', '
+            $ManualSteps.Add("install $Program, then run ``$Program plugin marketplace add $source`` and $installCommands")
+            continue
+        }
+        if ($name -notin $state.marketplaces) { Invoke-SharedPluginCommand $Program @('plugin', 'marketplace', 'add', $source) "marketplace add $name" }
+        foreach ($pluginId in $group.Group) {
+            if ($pluginId -in $state.plugins) { Write-Output "present: $pluginId"; continue }
+            $issueCountBefore = $Issues.Count
+            Invoke-SharedPluginCommand $Program @('plugin', $InstallVerb, $pluginId) "$InstallVerb $pluginId"
+            if ($Issues.Count -eq $issueCountBefore) { $installedIds.Add($pluginId) }
+        }
+    }
+    if (-not $DryRun) { Save-PluginRecord $installedIds "$Program-plugin:" }
+}
+
+# uninstall.ps1: how these clients remove a plugin is not recorded in docs/CLIENT-FACTS.md, so it is left to the person.
+function Add-SharedPluginRemovalStep([string]$Program, [string]$How) {
+    $prefix = "$Program-plugin:"
+    $pluginIds = @((Read-SyncState).Keys | Where-Object { $_.StartsWith($prefix) } | ForEach-Object { $_.Substring($prefix.Length) })
+    if ($pluginIds.Count -gt 0) { $ManualSteps.Add("$Program`: the plugins the set-up installed stayed ($($pluginIds -join ', ')); $How") }
+}
+
 # --- selection
 
 # Numbers pick menu entries; any other word is a group or item name, checked against the inventory.
@@ -817,7 +926,8 @@ function Read-OptionalPick($Inventory, $MenuEntries) {
     $lines = for ($index = 0; $index -lt $MenuEntries.Count; $index++) {
         '{0,3}. {1}: {2}' -f ($index + 1), $MenuEntries[$index]['name'], $MenuEntries[$index]['text']
     }
-    $prompt = "Optional groups:`n$($lines -join "`n")`nNumbers or group/tool names, comma-separated (empty = none)"
+    $note = if ($Inventory.Contains('pluginNote')) { "`n$($Inventory['pluginNote'])" }
+    $prompt = "Optional groups:`n$($lines -join "`n")$note`nNumbers or group/tool names, comma-separated (empty = none)"
     for (;;) {
         $answer = (Read-Host -Prompt $prompt).Trim()
         if ($answer -eq '') { return @() }
