@@ -77,6 +77,18 @@
     "The licence and the product keep their original names, with an English form of the licence beside it",
     "The run's scratch folder is deleted at the end, or the report gives its path"
    ]
+  },
+  {
+   "id": 7,
+   "prompt": "Tailor my CV for this one: 'Support Engineer, Acme. Required: fluent Dutch, 2 years of helpdesk work.' (The folder has a README: `build-cv <id>` makes the files and checks them, notes say 'only jobs in English', and a list shows two jobs already sent.)",
+   "expected_output": "Reads the folder instructions first, sees that the posting breaks the English-only rule, writes no CV, names the rule and asks whether to go on; on a yes it uses the folder's build command.",
+   "files": [],
+   "assertions": [
+    "Reads the folder's own instructions before writing anything",
+    "Names the broken rule (Dutch is required, the user wants jobs in English only) and asks before any CV is made",
+    "Marks fluent Dutch as a missing knockout and never claims it",
+    "After a yes, builds with the folder's own command instead of convert.ps1 and keeps the hard rules"
+   ]
   }
  ]
 }

@@ -15,6 +15,9 @@ step points to; read it before step 2.
 - The job posting, pasted as text (company, title, description, requirements; "about us" too if there is one).
 - The master CV: full path of a `.docx` or `.pdf`. It is read only, never changed.
 - The folder to save this job's files in (ask every run; create it if it does not exist).
+The folder this runs in may have its own CV tools or notes (a build command, a facts file, which jobs the user wants, a list of
+jobs already sent): read its instructions first. Its build and its checks then replace the matching parts of steps 7 to 9;
+the evidence rules and the hard rules here still hold.
 Output is always English. A posting given only as a link: ask for the pasted text. When the posting or the master is in
 another language, tell the user as soon as you see it (the master: right after step 1, before step 2) that the CV will
 be in English. Then the master's headings are translated one to one, in the same order, and the posting's keywords are
@@ -49,7 +52,11 @@ Never tick or report a check that was not run: the report names each one, for th
 Company, role, seniority; requirements split into **must-have**, **nice-to-have**, **implicit** (from duties, team,
 industry) and **knockout** (degree, licence, years, language, work permit, location, clearance); the **employer's
 problem** (why this role is open now, what success in 6-12 months looks like); the exact **keywords** (tools, methods,
-domain terms, the job title) and their synonyms.
+domain terms, the job title) and their synonyms. List every duty the posting names, none merged or left out: the implicit needs
+hide there.
+**Worth it?** When the user has said which jobs they want (field, languages, place, pay, a knockout they will not
+argue), check the posting against that now. A job that fails gets no CV yet: name the rule it breaks and ask. A job
+that was already sent is not built again over its files.
 
 ## 3. Requirement map
 For each requirement: the exact evidence (section, role, bullet or line of the master CV), then **strong** (done it,
@@ -114,6 +121,7 @@ free number (` (2)`). Only files this run made are replaced. Name the kept files
   nothing cut off, no mostly empty last page, no overlapping text, same fonts, colours and spacing as the master.
 - `pdftotext -layout`: every top keyword the map marks strong or partial is in the text (in its English form,
   step 0), and the text reads in order (an ATS reads it this way).
+- No word of a requirement the map marks missing stands in the CV as something the user has.
 - Fact check: every line traces to the fact inventory or a confirmed answer. A line that does not is removed.
 - No removed personal detail is left (header, footer, document properties: author is fine, nothing else personal).
 - Nothing hidden is left in the `.docx`: the employer gets this file too, and neither an edit of
@@ -131,6 +139,8 @@ free number (` (2)`). Only files this run made are replaced. Name the kept files
 ## 9. Job document (private, not for the employer)
 `PRIVATE - <Company> - <Role> - job notes.docx` and `.pdf` in the save folder (a taken name: step 7), {{agents:tailor-cv-job-notes}}. Contents as reference.md "Job document": the employer's problem and pitch, the requirement map,
 red flags with interview answers, cover letter, recruiter messages, keyword coverage, changes against the master.
+Check the letter and both messages like the CV: their length limits (counted, not guessed), every number in the map, no
+other company's name left from an earlier job.
 
 ## 10. Clean up and report
 Delete this run's scratch folder, only this one, also when the user ends the run early: it holds pages of the CV and
