@@ -25,6 +25,7 @@ You, the main session, are the manager: you talk to the owner, pick the roles, s
    Task and why | Files it may change | Inputs, results of earlier parts
    Done when: <criterion: check> ...
    Rules it cannot see: workflow test keys, project conventions
+   For a review: the diff or files, the criteria and the maker's evidence for each
    Return: result, evidence per criterion, not verified, REQUEST lines
    ```
    A card longer than a screen prints as an outline: name the part the task needs (`O show <role id> <words of its heading>`). A helper without a shell cannot run `O`: put the card's text into its brief.
@@ -43,6 +44,6 @@ New language, framework, industry, department or company: add a card or a file, 
 | Mistake | Instead |
 |---|---|
 | A helper per role "to be complete" | only roles that deliver a needed part |
-| Loading several cards into the main session | the helper loads its own card |
+| Loading several cards into the main session | the helper loads its own card; only one without a shell gets it from you |
 | Approving your own part | the approver in authority.md |
 | Passing a helper's text on unread | check evidence, then hand on only what the next part needs |

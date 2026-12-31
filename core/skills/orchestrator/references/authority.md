@@ -19,12 +19,13 @@
 - Nobody approves work they made or changed. A reviewer that wrote a fix is a maker: a fresh one approves.
 - A director, manager or chief card plans and judges within its helper's rights; its title gives it no more.
 - Only the maker's helper (or the main session for a small fix) changes a part; a reviewer returns findings.
+- Commits: the main session, after the approvals (workflow `commit`); in a release the `releaser` makes the release commit and the tag.
 
 ## Which approvals a part needs
 - Always: the evidence check by the main session, then the approver above as the workflow `review` level says (`off`: the main session checks the diff itself; never for a release).
 - Plus `security-reviewer`: login, permissions, secrets, payments, uploads, personal data, new outside input, a new dependency with network or install scripts.
 - Plus `legal-reviewer`: personal data, licences of code or media, advertising claims, contracts, terms, regulated fields (health, finance, children).
-- Plus the owner: what cannot be undone, costs money, goes public or is sent to someone, unless the owner's own words or the workflow `push` level already allow it.
+- Plus the owner: what cannot be undone, costs money, goes public or is sent to someone, unless the owner's own words or the workflow `push` level already allow it. The push guard still asks for the owner's click outside bypass permissions mode, whatever the level; a run with nobody there (`claude -p`) ends with the push open and says so.
 
 ## Stops by security and legal: `vetoes`
 A `VERDICT: stop` holds the release until its finding is fixed or lifted.
