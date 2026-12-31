@@ -4,12 +4,14 @@
 //   node model-fit.mjs next --from <model>/<effort> [--failed-pairs <n>]
 //   node model-fit.mjs record --kind <kind> [same signals as pick] --pair <model>/<effort> --outcome first|fixed|failed
 //   node model-fit.mjs stats
-// All take --config-dir <dir> (else env AGENTS_CONFIG_DIR). The record <config dir>/model-fit.json holds the signals, the
+// All take --config-dir <dir>, else env AGENTS_CONFIG_DIR, else the config dir this skill is installed for (the skill
+// passes none: the shell guard refuses a command that names it). The record <config dir>/model-fit.json holds the signals, the
 // pair, the outcome and the day of the last 200 tasks: no project name, path or text.
 // Exit: 0 ok, 1 the record cannot be read or written, 2 usage, 3 no stronger pair left.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const FAILED_EXIT_CODE = 1;
 const USAGE_EXIT_CODE = 2;
@@ -40,6 +42,7 @@ const SIGNALS = {
 };
 const OUTCOMES = ['first', 'fixed', 'failed'];
 
+const WORKFLOW_SCRIPT = path.join('scripts', 'workflow.mjs');
 const RECORD_FILE_NAME = 'model-fit.json';
 const RECORD_LIMIT = 200;
 const RECENT_TASKS = 5;
@@ -104,8 +107,17 @@ function readSignals(options) {
 
 const taskLabel = (task) => [task.kind, task.size, task.spec, task.check, task.risk].join(' ');
 
+// Mostly the config dir holds the skills folder; a client that keeps its skills elsewhere has it in its own variable or
+// default folder (the render fills both in).
+function installedConfigDir() {
+  const aboveSkills = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
+  const fromVariable = process.env['{{agents:config-dir-env}}'];
+  const defaultDir = '{{agents:config-dir-home}}'.replace('$HOME', os.homedir());
+  return [aboveSkills, fromVariable, defaultDir].find((folder) => folder && fs.existsSync(path.join(folder, WORKFLOW_SCRIPT)));
+}
+
 function recordPath(options) {
-  const configDir = options['config-dir'] ?? process.env.AGENTS_CONFIG_DIR;
+  const configDir = options['config-dir'] ?? process.env.AGENTS_CONFIG_DIR ?? installedConfigDir();
   if (!configDir) throw new UsageError('no config dir: pass --config-dir <dir> or set AGENTS_CONFIG_DIR');
   // A quoted "~/..." is not expanded by the shell.
   const expanded = /^~(?=$|[\\/])/.test(configDir) ? os.homedir() + configDir.slice(1) : configDir;

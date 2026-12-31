@@ -1,5 +1,15 @@
 {
   "includeCoAuthoredBy": false,
+  "env": {
+    "CI": "true",
+    "PAGER": "cat",
+    "GIT_PAGER": "cat",
+    "GH_PAGER": "cat",
+    "NO_COLOR": "1",
+    "FORCE_COLOR": "0",
+    "GIT_TERMINAL_PROMPT": "0",
+    "DIRENV_LOG_FORMAT": ""
+  },
   "ignoredSkillsLocations": ["~/.agents/skills"],
   "subagents": {
     "agents": {

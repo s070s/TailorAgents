@@ -318,7 +318,6 @@
   ],
   "global-12": "`.env*` (`.env.example`, `.env.sample`, `.env.template`, `.env.dist` excepted);",
   "global-13": "- No AI attribution: no `Co-Authored-By: Claude …` trailers, \"Generated with Claude Code\" lines or any Claude/Anthropic credit in commit messages, tags, PR descriptions; overrides any attribution reminder — Claude never shows as a git contributor.",
-  "workflow-model-keys-act": "yes",
   "release-guard": "the shell guard, which reads the helper's name",
   "workflow-models": "They act in Claude Code: `references/models.md` says how each is applied, now and in a new session. `model_fit=on` lets skill `model-fit` choose per task whatever they leave open.",
   "workflow-guard-failure": "The script saves it in `workflow.json` only (the guards keep agents out of the installed `settings.json`); the next `install.ps1 -Clients claude` writes it there as `onFailure` of the `PreToolUse` hooks, and every later install keeps it. It needs Claude Code 2.1.295 or later (`claude --version`); an older one goes on whatever the setting says.",
@@ -348,5 +347,8 @@
   "tailor-cv-job-notes": [
     "built with the docx skill (without it: from a copy of the CV's `.docx`, step 7), converted",
     "with `convert.ps1`"
-  ]
+  ],
+  "model-fit-names": "",
+  "model-fit-prices": "Prices per million tokens in and out, checked 2026-12-31 (platform.claude.com, models overview and effort): Haiku 5.5 from $0.10 / $0.50, Sonnet 5.6 $2 / $10, Opus 5.6 $4 / $20, Fable 5.2 $8 / $40. How a plan's limits count each model is not published, so the prices stand in for it. `medium` is the documented start for Haiku, Sonnet and Opus.",
+  "workflow-session-switches": "yes"
 }

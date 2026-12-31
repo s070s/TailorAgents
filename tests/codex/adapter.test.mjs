@@ -337,6 +337,30 @@ test('permission-request reuses what pre-tool allowed a moment ago, and nothing 
   assert.equal(count(), before + 1);
 });
 
+test('a push by a helper other than the releaser is refused, in bypass mode too', () => {
+  const push = helper => runAdapter('pre-tool', { hook_event_name: 'PreToolUse', session_id: 'helpers', cwd: PROJECT_DIR,
+    permission_mode: 'bypassPermissions', tool_name: 'Bash', tool_input: { command: 'git push origin main' }, ...helper });
+  assertAllowed(push({}));
+  assertDenied(push({ agent_id: 'a1', agent_type: 'implementer' }), 'only the releaser pushes');
+  assertAllowed(push({ agent_id: 'a2', agent_type: 'releaser' }));
+  // an older Codex names no role: the rule stays a written one there
+  assertAllowed(push({ agent_id: 'a3' }));
+});
+
+test('a program that NODE_OPTIONS preloads cannot garble a refusal', () => {
+  const template = JSON.parse(fs.readFileSync(path.join(TREE_DIR, 'codex-hooks.json'), 'utf8'));
+  const preload = path.join(SCRATCH_DIR, 'noisy-preload.cjs');
+  fs.writeFileSync(preload, "process.stdout.write('x');");
+  for (const [event, command] of [['PreToolUse', 'Remove-Item -Recurse C:/'], ['PermissionRequest', 'git status']]) {
+    const script = template.hooks[event][0].hooks[0].command.replaceAll('<CFG>', TREE_DIR.replace(/\\/g, '/'));
+    const result = spawnSync('pwsh', ['-NoProfile', '-NonInteractive', '-Command', script], {
+      input: JSON.stringify({ session_id: 'noisy', cwd: PROJECT_DIR, permission_mode: 'default', tool_name: 'Bash', tool_input: { command } }),
+      encoding: 'utf8', timeout: HOOK_TIMEOUT_MS, cwd: PROJECT_DIR, env: { ...process.env, NODE_OPTIONS: `--require "${preload.replace(/\\/g, '/')}"` },
+    });
+    assert.equal(JSON.parse(result.stdout).hookSpecificOutput.hookEventName, event);
+  }
+});
+
 // --- events as Codex runs them ---
 
 test('the hooks template runs the adapter through pwsh-safe quoting for each event it handles', () => {
@@ -344,11 +368,12 @@ test('the hooks template runs the adapter through pwsh-safe quoting for each eve
   const events = Object.entries(template.hooks).map(([event, groups]) => {
     assert.equal(groups.length, 1, event);
     const [handler] = groups[0].hooks;
-    const match = /^node '<CFG>\/hooks\/codex-adapter\.mjs' ([a-z-]+)(; if \(-not \$\?\) \{ '[^']+' \})?$/.exec(handler.command);
+    const match = /^(\$env:NODE_OPTIONS = \$null; )?node '<CFG>\/hooks\/codex-adapter\.mjs' ([a-z-]+)(; if \(-not \$\?\) \{ '[^']+' \})?$/.exec(handler.command);
     assert.ok(match, handler.command);
     assert.equal(handler.type, 'command');
-    assert.equal(Boolean(match[2]), match[1] === 'pre-tool', `only pre-tool prints a refusal when node fails (permission-request stays silent, so Codex's prompt stays): ${handler.command}`);
-    return [event, match[1]];
+    assert.equal(Boolean(match[1]), ['pre-tool', 'permission-request'].includes(match[2]), `the hooks that decide start without the user's preloads: ${handler.command}`);
+    assert.equal(Boolean(match[3]), match[2] === 'pre-tool', `only pre-tool prints a refusal when node fails (permission-request stays silent, so Codex's prompt stays): ${handler.command}`);
+    return [event, match[2]];
   });
   assert.deepEqual(Object.fromEntries(events), { SessionStart: 'session-start', UserPromptSubmit: 'prompt', PreToolUse: 'pre-tool',
     PermissionRequest: 'permission-request', PostToolUse: 'post-tool', PreCompact: 'pre-compact', Stop: 'stop', SessionEnd: 'session-end' });

@@ -316,6 +316,9 @@ test('the read tools: another client\'s folders are refused, the project and the
 test('the plan agent gets the plan-mode refusal for ask-first commands; other agents get OpenCode\'s dialog', async () => {
   const guards = await newGuards();
   await assert.rejects(beforeCall(guards, 'shell', { command: 'git push origin main' }, { agent: 'plan' }), /plan mode is read-only: .*git push/);
+  // a helper's push: only the releaser's goes on to the permission dialog
+  await assert.rejects(beforeCall(guards, 'shell', { command: 'git push origin main' }, { agent: 'implementer', sessionID: 'helper-session' }), /only the releaser pushes/);
+  await beforeCall(guards, 'shell', { command: 'git push origin main' }, { agent: 'releaser', sessionID: 'releaser-session' });
   const call = await beforeCall(guards, 'shell', { command: 'git push origin main' }, { agent: 'build' });
   const permission = evaluation(call.id);
   guards.hooks['permission.evaluate'](permission);

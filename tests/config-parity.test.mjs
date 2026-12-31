@@ -50,11 +50,13 @@ test('every rendered agent file and MCP config of each client is a guard root (O
 const COPILOT_STORES = ['config.json', 'providers.json', 'mcp-oauth-config/', 'mcp-secrets/'];
 const OPENCODE_DATA_STORES = ['auth.json', 'mcp-auth.json', 'opencode.db', 'opencode.db-wal', 'opencode.db-shm',
   'opencode-next.db', 'opencode-next.db-wal', 'opencode-next.db-shm'];
+const HELPERS = ['searcher', 'researcher', 'planner', 'implementer', 'writer', 'media-maker', 'tester', 'reviewer',
+  'security-reviewer', 'legal-reviewer', 'releaser', 'finance-analyst'];
 const GUARD_LISTS = {
   claude: {
     credentialPaths: ['<config>/.credentials.json', '~/.claude.json', '<config>/.claude.json'],
     configsWithSecrets: ['<config>/settings.json'],
-    guardFiles: ['settings.json', 'agents/implementer.md', 'agents/reviewer.md', 'agents/searcher.md'],
+    guardFiles: ['settings.json', ...HELPERS.map(name => `agents/${name}.md`)],
     guardSwitches: ['disableAllHooks'],
   },
   opencode: {
@@ -66,19 +68,19 @@ const GUARD_LISTS = {
     ],
     configsWithSecrets: ['<config>/opencode.json', '<config>/opencode.jsonc', '<config>/env.json'],
     guardFiles: ['opencode.json', 'opencode.jsonc', 'opencode-repo-rules.json', 'env.json', 'plugins/',
-      'agents/implementer.md', 'agents/reviewer.md', 'agents/searcher.md'],
+      ...HELPERS.map(name => `agents/${name}.md`)],
   },
   copilot: {
     credentialPaths: [...COPILOT_STORES.map(name => `<config>/${name}`), ...COPILOT_STORES.map(name => `~/.copilot/${name}`)],
     configsWithSecrets: ['<config>/mcp-config.json'],
-    guardFiles: ['settings.json', 'mcp-config.json', 'agents/implementer.agent.md', 'agents/reviewer.agent.md', 'agents/searcher.agent.md'],
+    guardFiles: ['settings.json', 'mcp-config.json', ...HELPERS.map(name => `agents/${name}.agent.md`), 'desktop-app/'],
     guardSwitches: ['disableAllHooks'],
     switchSettingsFolders: ['.github/copilot', '.claude'],
   },
   codex: {
     credentialPaths: ['<config>/auth.json', '~/.codex/auth.json'],
     configsWithSecrets: ['<config>/config.toml'],
-    guardFiles: ['hooks.json', 'config.toml', 'rules/tailor-agents.rules', 'agents/implementer.toml', 'agents/reviewer.toml', 'agents/searcher.toml'],
+    guardFiles: ['hooks.json', 'config.toml', 'rules/tailor-agents.rules', ...HELPERS.map(name => `agents/${name}.toml`)],
     tomlGuardSwitches: ['features.hooks', 'features.codex_hooks'],
   },
 };
@@ -137,7 +139,7 @@ test('the MCP servers of OpenCode, Copilot and Codex have the same launch comman
 
 test('the agent role descriptions in Codex config.toml equal the OpenCode and Copilot agent files (OXPCFG-08)', () => {
   const roles = codexConfigOf(codex).agents;
-  for (const name of ['implementer', 'reviewer', 'searcher']) {
+  for (const name of HELPERS) {
     const opencodeDescription = readFrontmatter(path.join(opencode.treeDir, 'agents', `${name}.md`)).description;
     const copilotDescription = readFrontmatter(path.join(copilot.treeDir, 'agents', `${name}.agent.md`)).description;
     assert.equal(roles[name].description, opencodeDescription, `codex ${name} vs opencode`);
@@ -236,7 +238,17 @@ test('the inventory and the OpenCode and Codex configs agree on whether each MCP
   }
 });
 
-// without the strict list Copilot adds its default tools to a delegated agent's list (docs/CLIENT-FACTS.md)
-test('Copilot\'s read-only searcher has a strict tool list', () => {
-  assert.equal(readFrontmatter(path.join(copilot.treeDir, 'agents', 'searcher.agent.md'))['strict-tools-list'], 'true');
+// Without the strict list Copilot adds its default tools to a delegated agent's list; with it, only the named ones stay, so
+// the shell's session tools and the skill tool are named (docs/CLIENT-FACTS.md, Copilot "Strict tool list").
+test('each Copilot helper has a strict tool list with what its Claude Code twin has', () => {
+  const SHELL_TOOLS = ['shell', 'list_powershell', 'read_powershell', 'stop_powershell', 'write_powershell'];
+  const TWIN_TOOLS = { Read: ['read'], Grep: ['search'], Edit: ['edit'], WebFetch: ['web'], Skill: ['skill'], Bash: SHELL_TOOLS };
+  for (const helper of HELPERS) {
+    const claudeTools = String(readFrontmatter(path.join(claude.treeDir, 'agents', `${helper}.md`)).tools).split(/,\s*/);
+    const copilotAgent = readFrontmatter(path.join(copilot.treeDir, 'agents', `${helper}.agent.md`));
+    const copilotTools = String(copilotAgent.tools).match(/[a-z_]+/g);
+    const expected = Object.keys(TWIN_TOOLS).filter(tool => claudeTools.includes(tool)).flatMap(tool => TWIN_TOOLS[tool]);
+    assert.equal(copilotAgent['strict-tools-list'], 'true', helper);
+    assert.deepEqual([...copilotTools].sort(), expected.sort(), helper);
+  }
 });

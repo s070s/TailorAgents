@@ -11,6 +11,8 @@ agents/security-reviewer.agent.md
 agents/tester.agent.md
 agents/writer.agent.md
 copilot.meta.json
+desktop-app/.claude-plugin/marketplace.json
+desktop-app/plugins/tailor-agents-hooks/plugin.json
 hooks/cc/bare-interpreter.js
 hooks/cc/boot.js
 hooks/cc/client.js
@@ -127,6 +129,8 @@ skills/maintainable-code/SKILL.md
 skills/maintainable-code/references/new-code.md
 skills/maintainable-code/references/principles.md
 skills/measure/SKILL.md
+skills/model-fit/SKILL.md
+skills/model-fit/scripts/model-fit.mjs
 skills/orchestrator/SKILL.md
 skills/orchestrator/org/
 skills/orchestrator/references/authority.md
@@ -320,6 +324,7 @@ skills/wired-one-end-hunter/scripts/pair_scan.py
 skills/workflow/SKILL.md
 skills/workflow/references/change-settings.md
 skills/workflow/references/enforced.md
+skills/workflow/references/models.md
 skills/workflow/references/tool-versions.md
 skills/worktree-item-pipeline/SKILL.md
 skills/worktree-item-pipeline/adapters/example-web-app.md

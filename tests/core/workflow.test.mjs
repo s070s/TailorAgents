@@ -268,19 +268,21 @@ test('model keys: a set that names model or effort says that this session is swi
 }));
 
 describeEachClient(ALL_CLIENTS, (target) => {
-  test('model keys act in Claude Code only: the others refuse to set them and leave them out of the line', () => {
+  test('model keys act in every client, each with its own way to switch the session', () => {
     const configDir = fs.mkdtempSync(path.join(SCRATCH_BASE, 'models-'));
     const run = (...args) => spawnSync(process.execPath, [path.join(target.treeDir, 'scripts', 'workflow.mjs'), ...args, '--config-dir', configDir, '--root', configDir], { encoding: 'utf8' });
-    const set = run('set', 'model=opus');
-    fs.writeFileSync(path.join(configDir, 'workflow.json'), '{ "model": "opus", "docs": "off" }\n');
-    if (target.id === 'claude') {
-      assert.equal(set.status, 0, set.stderr);
-      assert.match(run('line').stdout, /model=opus/);
-      return;
-    }
-    assert.equal(set.status, 1);
-    assert.match(set.stderr, /model acts only in Claude Code/);
-    assert.equal(run('line').stdout, 'workflow: docs=off\n');
+    const set = run('set', 'model=opus', 'implementer=sonnet/high', 'ultracode=on');
+    assert.equal(set.status, 0, set.stderr);
+    const switchesItself = target.id === 'claude';
+    assert.match(set.stdout, switchesItself ? /switch this session too/ : /tell the user how to switch this session/);
+    const line = run('line').stdout;
+    assert.match(line, /^workflow: model=opus ultracode=on implementer=sonnet\/high /);
+    assert.match(line, switchesItself ? /a new session switches itself to it / : /tell the user once how to switch this session to it,/);
+    assert.match(line, switchesItself ? /runs as a Workflow/ : /with several helpers at once, skill parallel-helpers/);
+    // what the line sends the agent to is there and says what the names mean and how a helper gets its pair
+    const models = fs.readFileSync(path.join(target.treeDir, 'skills', 'workflow', 'references', 'models.md'), 'utf8');
+    assert.match(models, /## Helpers: `searcher`, `implementer`, `reviewer`/);
+    if (!switchesItself) assert.match(models, /\| `haiku` \| the smallest/);
   });
 });
 

@@ -12,8 +12,8 @@
 // worktree has no .agents/project of its own, or --root <dir>, which must exist).
 // Effective values = defaults <- user file <- project file (guard_failure: user file only; install.ps1 acts on it;
 // secret_use: a project file only tightens it, and a settings file that cannot be read counts as refuse for the guard).
-// The model keys (model, effort, ultracode, model_fit and the three helpers) act only where the client can switch models per
-// session and per helper call (Claude Code); in the other clients `set` refuses them and `line` leaves them out.
+// The model keys (model, effort, ultracode, model_fit and the three helpers) hold Claude's model names; the other clients
+// read them as steps from the smallest to the strongest model (skill workflow, references/models.md).
 // `line` prints one compact line for session-start hooks; it
 // lists only the keys a file sets (`workflow: defaults` when none; ci and flow marked "(user)" when the user file sets
 // them), so a project instruction-file `Settings:` line beats a default, and it names ignored settings and an unread project file. `values` prints every key
@@ -123,8 +123,9 @@ const PROJECT_ONLY_KEYS = ['ci', 'flow'];
 // The user's own safety choice: a repository must not be able to loosen it.
 const USER_ONLY_KEYS = ['guard_failure'];
 const MODEL_KEYS = ['model', 'effort', 'ultracode', 'model_fit', ...HELPER_KEYS];
-// The render fills this with yes or no; the source file counts as yes.
-const CLIENT_SWITCHES_MODELS = '{{agents:workflow-model-keys-act}}' !== 'no';
+// Claude Code's agent can switch its own session; in the others it names the command. The render fills this with yes or
+// no; the source file counts as yes.
+const SESSION_SWITCHES_ITSELF = '{{agents:workflow-session-switches}}' !== 'no';
 // Changed only with `set`: no preset or area writes them.
 const SET_ONLY_KEYS = ['deadline', 'guard_failure', 'secret_use', ...MODEL_KEYS, 'companies', 'vetoes'];
 // The value that wins from either file: a repository may tighten the user's choice, never loosen it.
@@ -810,9 +811,10 @@ function modelNotes(values) {
   const sessionKeys = ['model', 'effort'].filter((key) => values[key] !== 'auto');
   if (sessionKeys.length > 0) {
     const target = sessionKeys.length > 1 ? 'them' : 'it';
-    notes.push(`${sessionKeys.join(', ')}: a new session switches itself to ${target} before its first task, skill workflow, references/models.md`);
+    const action = SESSION_SWITCHES_ITSELF ? `a new session switches itself to ${target} before its first task` : `tell the user once how to switch this session to ${target}`;
+    notes.push(`${sessionKeys.join(', ')}: ${action}, skill workflow, references/models.md`);
   }
-  if (values.ultracode === 'on') notes.push('ultracode: every substantive task runs as a Workflow');
+  if (values.ultracode === 'on') notes.push(`ultracode: every substantive task runs ${SESSION_SWITCHES_ITSELF ? 'as a Workflow' : 'with several helpers at once, skill parallel-helpers'}`);
   if (values.model_fit === 'on') notes.push('model_fit: before each task skill model-fit picks what the other model keys leave open');
   const helpers = HELPER_KEYS.filter((key) => values[key] !== 'auto');
   if (helpers.length > 0) notes.push(`${helpers.join(', ')}: every call of that helper passes this model and effort`);
@@ -825,16 +827,15 @@ function lineCommand(parsed) {
   // Only the keys a file sets appear; every other key is at its default, which the rules and the workflow skill state.
   // For ci and flow this also keeps a default from beating the project's own instruction-file Settings line, and a hook
   // can tell by their absence. From the user file they carry "(user)": the project's own Settings line may still override those.
-  const lineKeys = CLIENT_SWITCHES_MODELS ? KEYS : KEYS.filter((key) => !MODEL_KEYS.includes(key));
-  const shownKeys = lineKeys.filter((key) => sources[key] !== 'default');
+  const shownKeys = KEYS.filter((key) => sources[key] !== 'default');
   const pairText = (key) => {
     const userMarker = PROJECT_ONLY_KEYS.includes(key) && sources[key] === 'user' ? '(user)' : '';
     return `${key}=${values[key]}${userMarker}`;
   };
-  const overridden = lineKeys.filter((key) => sources[key] === 'project');
+  const overridden = KEYS.filter((key) => sources[key] === 'project');
   // The rules text has no room for this setting, so the line itself says when the audits run.
   let suffix = values.audit_rounds === 'off' ? '' : ' (audit_rounds: when a task is finished, before its report, skill audit)';
-  if (CLIENT_SWITCHES_MODELS) suffix += modelNotes(values);
+  suffix += modelNotes(values);
   if (overridden.length > 0) suffix += ` (project overrides: ${overridden.join(', ')})`;
   if (ignored.length > 0) suffix += ` (ignored: ${ignored.map(([label, keys]) => `${label}: ${keys.join(', ')}`).join('; ')})`;
   if (projectProblem) suffix += ` (project file not read: ${projectProblem})`;
@@ -912,7 +913,6 @@ function globListFromText(text) {
 
 function setPairProblem(parsed, key, value, rawValue) {
   if (parsed.project && USER_ONLY_KEYS.includes(key)) return `${key} is a user setting: leave out --project`;
-  if (MODEL_KEYS.includes(key) && !CLIENT_SWITCHES_MODELS) return `${key} acts only in Claude Code`;
   if (key !== REVIEW_ALWAYS_KEY) return pairProblem(key, value);
   if (!parsed.project) return `${REVIEW_ALWAYS_KEY} is a project setting: add --project`;
   const globs = globListFromText(rawValue);
@@ -941,7 +941,7 @@ function setCommand(parsed) {
   const filePath = applyChanges(parsed, changes);
   const installNote = Object.hasOwn(changes, 'guard_failure') ? 'guard_failure acts from the next install.ps1 run (workflow skill)\n' : '';
   const namesSessionModel = Object.hasOwn(changes, 'model') || Object.hasOwn(changes, 'effort');
-  const sessionNote = namesSessionModel ? 'model and effort: switch this session too (skill workflow, references/models.md)\n' : '';
+  const sessionNote = namesSessionModel ? `model and effort: ${SESSION_SWITCHES_ITSELF ? 'switch this session too' : 'tell the user how to switch this session'} (skill workflow, references/models.md)\n` : '';
   return `${Object.keys(changes).length} setting(s) written to ${filePath}\n${installNote}${sessionNote}${APPLIES_NOTE}`;
 }
 

@@ -316,6 +316,13 @@ test('pre-tool lets project reads, edits, plain commands and unguarded tools pas
   assertAllowed(preTool('report_intent', { intent: 'x' }));
 });
 
+test('a push by a helper other than the releaser is refused as that, with either spelling of its name', () => {
+  const push = helper => runAdapter('pre-tool', { sessionId: 'helpers', cwd: PROJECT_DIR, toolName: 'powershell', toolArgs: '{"command":"git push origin main"}', ...helper });
+  assertDenied(push({ agentId: 'a1', agentType: 'implementer' }), 'only the releaser pushes');
+  assertDenied(push({ agent_id: 'a1', agent_type: 'tester' }), 'only the releaser pushes');
+  assertDenied(push({ agentId: 'a2', agentType: 'releaser' }), adapter.ASK_HINT);
+});
+
 test('pre-tool turns a pre-bash ask into a deny with the hint, for Claude-shaped and camelCase payloads', () => {
   assertDenied(preTool('Bash', { command: 'git push origin main' }), adapter.ASK_HINT);
   assertDenied(runAdapter('pre-tool', { sessionId: 'test', cwd: PROJECT_DIR, toolName: 'powershell', toolArgs: '{"command":"Remove-Item x"}' }),
@@ -834,7 +841,8 @@ test('preCompact leaves the compact note for the session\'s next prompt only, wh
   assert.ok(!runAdapter('prompt', promptPayload('other-session')).answer.additionalContext.includes(compactNote), 'another session');
   const first = runAdapter('prompt', promptPayload('compact-test'));
   assert.ok(first.answer.additionalContext.startsWith(`${compactNote}\nnow `), first.answer.additionalContext);
-  const second = runAdapter('prompt', promptPayload('compact-test'));
+  // a later prompt has a later timestamp: the very same payload is taken for the other hook copy of the same call
+  const second = runAdapter('prompt', { ...promptPayload('compact-test'), timestamp: 2 });
   assert.ok(!second.answer.additionalContext.includes(compactNote), 'the note goes out once');
 });
 
@@ -1345,4 +1353,24 @@ test('pre-tool starts one edit guard for a patch over 20 files and gives it ever
   const runs = fs.readFileSync(path.join(guardsFolder, 'runs.txt'), 'utf8').trim().split('\n');
   assert.equal(runs.length, 1);
   assert.equal(JSON.parse(runs[0]).batch.length, 20);
+});
+
+// The CLI runs the user hook file and the desktop app's plugin, which hold the same hooks: every call comes twice.
+test('the second copy of an event ends silently, but pre-tool is checked and refused by both copies', () => {
+  const start = { hook_event_name: 'SessionStart', session_id: 'twice', cwd: PROJECT_DIR, source: 'resume' };
+  assert.ok(runAdapter('session-start', start).answer, 'the first copy answers');
+  assertAllowed(runAdapter('session-start', start));
+  assert.ok(runAdapter('session-start', { ...start, session_id: 'twice-other' }).answer, 'another call answers');
+  const refused = { toolName: 'view', toolArgs: { path: FOREIGN_FILE }, sessionId: 'twice', cwd: PROJECT_DIR };
+  for (const copy of [1, 2]) {
+    assert.equal(runAdapter('pre-tool', refused).answer?.permissionDecision, 'deny', `copy ${copy}`);
+  }
+});
+
+test('the second copy of a stop ends silently', () => {
+  const payload = { session_id: 'twice-stop', cwd: PROJECT_DIR, transcript_path: path.join(SCRATCH_DIR, 'absent.jsonl') };
+  const first = runTree(changedTree('twice-stop-tree', 'hooks/cc/stop.js', 'process.stderr.write("blocked"); process.exit(2);\n'), 'stop', payload);
+  assert.equal(first.answer?.decision, 'block', first.stdout);
+  const second = runTree(path.join(SCRATCH_DIR, 'twice-stop-tree'), 'stop', payload);
+  assert.deepEqual([second.status, second.stdout], [0, '']);
 });

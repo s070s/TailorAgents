@@ -91,8 +91,8 @@ Every list of a key's values (this table, `values`, the menus) puts them most de
 | | medium | what Opus, Sonnet and Haiku start from |
 | | low | for simple, quick work |
 | | auto | the default: whatever the app's effort menu or `model_fit` gives |
-| ultracode | on | every substantive task runs as a multi-agent Workflow: most thorough, most usage |
-| | off | the default: a Workflow only when the message or the app's own switch asks for it, or `model_fit` finds that a task needs one |
+| ultracode | on | every substantive task runs with several helpers at once (Claude Code: as a Workflow): most thorough, most usage |
+| | off | the default: only when the message or the app's own switch asks for it, or `model_fit` finds that a task needs one |
 | model_fit | on | before each task skill model-fit picks the smallest model and effort that should do it, checks the result and steps up when it falls short |
 | | off | the default: the fixed choices and the global Agents rules decide |
 | searcher | fable | the search helper runs on Fable, at the effort its own file sets |

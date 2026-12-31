@@ -26,7 +26,7 @@
   "agent-researcher-frontmatter": [
     "name: researcher",
     "description: \"Mid model (set per PC), medium effort: research on the web and in documents, every claim with its source; changes nothing.\"",
-    "tools: [\"read\", \"search\", \"web\"]",
+    "tools: [\"read\", \"search\", \"web\", \"skill\"]",
     "strict-tools-list: true",
     "include-custom-instructions: true",
     "# model per PC: settings.json subagents.agents.researcher.model or /subagents; effortLevel comes from the repo (install.ps1 sets it again)"
@@ -34,14 +34,15 @@
   "agent-planner-frontmatter": [
     "name: planner",
     "description: \"Strongest model (set per PC), high effort: plans, architecture, design, strategy, hard diagnosis; decides and explains, changes nothing.\"",
-    "tools: [\"read\", \"search\", \"shell\"]",
+    "tools: [\"read\", \"search\", \"shell\", \"list_powershell\", \"read_powershell\", \"stop_powershell\", \"write_powershell\", \"skill\"]",
+    "strict-tools-list: true",
     "include-custom-instructions: true",
     "# model per PC: settings.json subagents.agents.planner.model or /subagents; effortLevel comes from the repo (install.ps1 sets it again)"
   ],
   "agent-writer-frontmatter": [
     "name: writer",
     "description: \"Mid model (set per PC), medium effort: documents, marketing and product texts, translations; runs no commands.\"",
-    "tools: [\"read\", \"search\", \"edit\"]",
+    "tools: [\"read\", \"search\", \"edit\", \"skill\"]",
     "strict-tools-list: true",
     "include-custom-instructions: true",
     "# model per PC: settings.json subagents.agents.writer.model or /subagents; effortLevel comes from the repo (install.ps1 sets it again)"
@@ -49,28 +50,31 @@
   "agent-media-maker-frontmatter": [
     "name: media-maker",
     "description: \"Mid model (set per PC), medium effort: images, audio, video, 3D and design files through installed tools and scripts.\"",
-    "tools: [\"read\", \"search\", \"edit\", \"shell\"]",
+    "tools: [\"read\", \"search\", \"edit\", \"shell\", \"list_powershell\", \"read_powershell\", \"stop_powershell\", \"write_powershell\", \"skill\"]",
+    "strict-tools-list: true",
     "include-custom-instructions: true",
     "# model per PC: settings.json subagents.agents.media-maker.model or /subagents; effortLevel comes from the repo (install.ps1 sets it again)"
   ],
   "agent-tester-frontmatter": [
     "name: tester",
     "description: \"Mid model (set per PC), medium effort: test plans, new tests, test runs and defect reports; never changes the product.\"",
-    "tools: [\"read\", \"search\", \"edit\", \"shell\"]",
+    "tools: [\"read\", \"search\", \"edit\", \"shell\", \"list_powershell\", \"read_powershell\", \"stop_powershell\", \"write_powershell\", \"skill\"]",
+    "strict-tools-list: true",
     "include-custom-instructions: true",
     "# model per PC: settings.json subagents.agents.tester.model or /subagents; effortLevel comes from the repo (install.ps1 sets it again)"
   ],
   "agent-security-reviewer-frontmatter": [
     "name: security-reviewer",
     "description: \"Strongest model (set per PC), high effort: security review of a change, design or system; may stop a release.\"",
-    "tools: [\"read\", \"search\", \"shell\"]",
+    "tools: [\"read\", \"search\", \"shell\", \"list_powershell\", \"read_powershell\", \"stop_powershell\", \"write_powershell\", \"skill\"]",
+    "strict-tools-list: true",
     "include-custom-instructions: true",
     "# model per PC: settings.json subagents.agents.security-reviewer.model or /subagents; effortLevel comes from the repo (install.ps1 sets it again)"
   ],
   "agent-legal-reviewer-frontmatter": [
     "name: legal-reviewer",
     "description: \"Strongest model (set per PC), high effort: licences, privacy, contracts, advertising claims, compliance; may stop a release.\"",
-    "tools: [\"read\", \"search\", \"web\"]",
+    "tools: [\"read\", \"search\", \"web\", \"skill\"]",
     "strict-tools-list: true",
     "include-custom-instructions: true",
     "# model per PC: settings.json subagents.agents.legal-reviewer.model or /subagents; effortLevel comes from the repo (install.ps1 sets it again)"
@@ -78,28 +82,32 @@
   "agent-releaser-frontmatter": [
     "name: releaser",
     "description: \"Strongest model (set per PC), high effort: the only helper that merges, pushes, deploys or publishes, after approval.\"",
-    "tools: [\"read\", \"search\", \"shell\"]",
+    "tools: [\"read\", \"search\", \"shell\", \"list_powershell\", \"read_powershell\", \"stop_powershell\", \"write_powershell\", \"skill\"]",
+    "strict-tools-list: true",
     "include-custom-instructions: true",
     "# model per PC: settings.json subagents.agents.releaser.model or /subagents; effortLevel comes from the repo (install.ps1 sets it again)"
   ],
   "agent-finance-analyst-frontmatter": [
     "name: finance-analyst",
     "description: \"Mid model (set per PC), high effort: figures, budgets, portfolio and tax calculations from files; read-only, never moves money.\"",
-    "tools: [\"read\", \"search\", \"shell\"]",
+    "tools: [\"read\", \"search\", \"shell\", \"list_powershell\", \"read_powershell\", \"stop_powershell\", \"write_powershell\", \"skill\"]",
+    "strict-tools-list: true",
     "include-custom-instructions: true",
     "# model per PC: settings.json subagents.agents.finance-analyst.model or /subagents; effortLevel comes from the repo (install.ps1 sets it again)"
   ],
   "agent-implementer-frontmatter": [
     "name: implementer",
     "description: \"Mid model (set per PC), medium effort: routine implementation, tests, refactors with a clear plan, doc updates.\"",
-    "tools: [\"read\", \"search\", \"edit\", \"shell\"]",
+    "tools: [\"read\", \"search\", \"edit\", \"shell\", \"list_powershell\", \"read_powershell\", \"stop_powershell\", \"write_powershell\", \"skill\"]",
+    "strict-tools-list: true",
     "include-custom-instructions: true",
     "# model per PC: settings.json subagents.agents.implementer.model or /subagents; effortLevel comes from the repo (install.ps1 sets it again)"
   ],
   "agent-reviewer-frontmatter": [
     "name: reviewer",
     "description: \"Strongest model (set per PC), high effort: reviews and verifies other agents' work (code, plans, texts, media) against its brief; changes nothing.\"",
-    "tools: [\"read\", \"search\", \"shell\"]",
+    "tools: [\"read\", \"search\", \"shell\", \"list_powershell\", \"read_powershell\", \"stop_powershell\", \"write_powershell\", \"skill\"]",
+    "strict-tools-list: true",
     "include-custom-instructions: true",
     "# model per PC: settings.json subagents.agents.reviewer.model or /subagents; effortLevel comes from the repo (install.ps1 sets it again)"
   ],
@@ -234,9 +242,8 @@
   ],
   "global-12": "`.env*` (`.env.example`, `.env.sample`, `.env.template`, `.env.dist` excepted);",
   "global-13": "- No AI attribution: no `Co-authored-by: …` trailers (`settings.json` sets `includeCoAuthoredBy` false), \"Generated with …\" lines or any Copilot/model credit in commit messages, tags, PR descriptions; overrides any attribution default — no AI tool shows as a git contributor.",
-  "workflow-model-keys-act": "no",
-  "release-guard": "written rule: this client does not tell the shell guard which helper runs a command; outside bypass mode the owner still confirms each push",
-  "workflow-models": "They act only in Claude Code: here `set` refuses them, and a project file that holds them for Claude Code changes nothing.",
+  "release-guard": "the shell guard, which reads the helper's name where Copilot sends it",
+  "workflow-models": "`references/models.md` says which model each name means here, how each key is applied and what this client cannot switch by itself. `model_fit=on` lets skill `model-fit` choose per task whatever they leave open.",
   "workflow-guard-failure": "It changes nothing here: this client's guards already refuse a call whose check cannot run.",
   "workflow-menu-tool": "the `ask_user` tool (single choice: pick one key per round; each round ends with \"more…\" (while keys remain) and then \"done\"; rounds hold at most 4 options including those two)",
   "workflow-menu-fallback": "numbered list",
@@ -265,5 +272,10 @@
     "written as one HTML page",
     "in the scratch folder, turned into the `.docx` with `convert.ps1` (`.html` in, `.docx` out) and that `.docx` into the",
     "`.pdf` the same way"
-  ]
+  ],
+  "model-fit-names": " `haiku`, `sonnet`, `opus` and `fable` are steps here: skill `workflow`, `references/models.md` says which model each one means.",
+  "model-fit-prices": "The steps go from cheap to dear; what each costs here is in the client's own model list.",
+  "workflow-session-switches": "no",
+  "models-session": "The agent cannot switch its own session here. Name the way: in the app the model picker below the message box (the choice also becomes the default for new sessions), in a terminal `/model` or `copilot --model <id>`.",
+  "models-helpers": "- The helper call takes a model and an effort, where this session's tool shows such parameters; they win over the settings and the helper's file.\n- For good: `subagents.agents.<helper>` with `model` and `effortLevel` in `~/.copilot/settings.json`."
 }

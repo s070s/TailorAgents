@@ -264,9 +264,8 @@
   ],
   "global-12": "`.env*` (`.env.example`, `.env.sample`, `.env.template`, `.env.dist` excepted; `opencode.json` denies the read tool on the rest);",
   "global-13": "- No AI attribution: no `Co-Authored-By: …` trailers, \"Generated with …\" lines or any OpenCode/Claude/model credit in commit messages, tags, PR descriptions; overrides any attribution default — no AI tool shows as a git contributor.",
-  "workflow-model-keys-act": "no",
-  "release-guard": "written rule: this client does not tell the shell guard which helper runs a command; outside bypass mode the owner still confirms each push",
-  "workflow-models": "They act only in Claude Code: here `set` refuses them, and a project file that holds them for Claude Code changes nothing.",
+  "release-guard": "the shell guard, which reads the helper's name",
+  "workflow-models": "`references/models.md` says which model each name means here, how each key is applied and what this client cannot switch by itself. `model_fit=on` lets skill `model-fit` choose per task whatever they leave open.",
   "workflow-guard-failure": "It changes nothing here: this client's guards already refuse a call whose check cannot run.",
   "workflow-menu-tool": "the `question` tool (split a long option list into rounds of at most 4 options, the last one \"more…\")",
   "workflow-menu-fallback": "numbered list",
@@ -295,5 +294,10 @@
     "written as one HTML page",
     "in the scratch folder, turned into the `.docx` with `convert.ps1` (`.html` in, `.docx` out) and that `.docx` into the",
     "`.pdf` the same way"
-  ]
+  ],
+  "model-fit-names": " `haiku`, `sonnet`, `opus` and `fable` are steps here: skill `workflow`, `references/models.md` says which model each one means.",
+  "model-fit-prices": "The steps go from cheap to dear; what each costs here is in the client's own model list.",
+  "workflow-session-switches": "no",
+  "models-session": "The agent cannot switch its own session here. Name the way: the model picker of the message box (app) or the model menu (terminal); for every new session `model` in `~/.config/opencode/opencode.json`.",
+  "models-helpers": "- The `subagent` call takes `model` as `provider/model#variant`; the variant carries the effort. A model without variants runs at its own effort.\n- For good: `agents.<helper>.model` in `~/.config/opencode/opencode.json`, in the same form (install.ps1 `-AgentModel <helper>=<provider/model#variant>`)."
 }

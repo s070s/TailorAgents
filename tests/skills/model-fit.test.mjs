@@ -1,15 +1,15 @@
-// The model-fit skill (Claude Code only): model-fit.mjs picks the start pair from the task's signals and this PC's record,
+// The model-fit skill: model-fit.mjs picks the start pair from the task's signals and this PC's record,
 // steps up after a failure, and keeps a short record that names no project.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { SCRATCH_BASE, describeEachClient } from '../support/rendered-clients.mjs';
+import { ALL_CLIENTS, SCRATCH_BASE, describeEachClient } from '../support/rendered-clients.mjs';
 
 const OUTCOME_LIMIT = 200;
 
-describeEachClient(['claude'], (target) => {
+describeEachClient(ALL_CLIENTS, (target) => {
   const SKILL_DIR = path.join(target.treeDir, 'skills', 'model-fit');
   const SCRIPT = path.join(SKILL_DIR, 'scripts', 'model-fit.mjs');
 
@@ -27,6 +27,25 @@ describeEachClient(['claude'], (target) => {
     };
   }
   const SMALL = ['--kind', 'implement', '--size', 's', '--spec', 'clear', '--check', 'auto'];
+
+  test('without --config-dir the record lies in the config dir the skill is installed for', () => {
+    const home = fs.mkdtempSync(path.join(SCRATCH_BASE, 'fit-home-'));
+    const configDir = path.join(home, 'config');
+    // Codex keeps its skills outside the config dir
+    const skillsDir = path.join(target.id === 'codex' ? path.join(home, 'agents') : configDir, 'skills');
+    const script = path.join(skillsDir, 'model-fit', 'scripts', 'model-fit.mjs');
+    for (const [from, to] of [[SCRIPT, script], [path.join(target.treeDir, 'scripts', 'workflow.mjs'), path.join(configDir, 'scripts', 'workflow.mjs')]]) {
+      fs.mkdirSync(path.dirname(to), { recursive: true });
+      fs.copyFileSync(from, to);
+    }
+    const env = { ...process.env, CODEX_HOME: configDir };
+    delete env.AGENTS_CONFIG_DIR;
+    const result = spawnSync(process.execPath, [script, 'record', ...SMALL, '--pair', 'haiku/medium', '--outcome', 'first'], { encoding: 'utf8', env });
+    assert.equal(result.status, 0, result.stderr);
+    assert.ok(fs.existsSync(path.join(configDir, 'model-fit.json')));
+    // the shell guard refuses a command that names the config folder
+    assert.doesNotMatch(fs.readFileSync(path.join(SKILL_DIR, 'SKILL.md'), 'utf8'), /--config-dir/);
+  });
 
   test('pick: the start pair follows kind, size, spec, check and risk', withRecord(({ pick }) => {
     assert.equal(pick('--kind', 'search'), 'haiku/low');

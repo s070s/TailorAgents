@@ -22,6 +22,14 @@ A cell is `present` (the client's render holds the item), `equivalent: <what the
 | `agent:security-reviewer` | present | present | present | present |
 | `agent:tester` | present | present | present | present |
 | `agent:writer` | present | present | present | present |
+| `env:CI` | present | present | present | present |
+| `env:DIRENV_LOG_FORMAT` | present | present | present | present |
+| `env:FORCE_COLOR` | present | present | present | present |
+| `env:GH_PAGER` | present | present | present | present |
+| `env:GIT_PAGER` | present | present | present | present |
+| `env:GIT_TERMINAL_PROMPT` | present | present | present | present |
+| `env:NO_COLOR` | present | present | present | present |
+| `env:PAGER` | present | present | present | present |
 | `event:permission-request` | present | present | present | present |
 | `event:post-tool-use` | present | present | present | present |
 | `event:pre-tool-use` | present | present | present | present |
@@ -92,6 +100,8 @@ A cell is `present` (the client's render holds the item), `equivalent: <what the
 | `rule:global` | present | present | present | present |
 | `rule:powershell` | present | present | present | present |
 | `rule:tests` | present | present | present | present |
+| `skill-file:model-fit/scripts/model-fit.mjs` | present | present | present | present |
+| `skill-file:workflow/references/models.md` | present | present | present | present |
 | `skill:ast-grep` | present | present | present | present |
 | `skill:audit` | present | present | present | present |
 | `skill:automation-pacing` | present | present | present | present |
@@ -117,7 +127,7 @@ A cell is `present` (the client's render holds the item), `equivalent: <what the
 | `skill:lighthouse` | present | present | present | present |
 | `skill:maintainable-code` | present | present | present | present |
 | `skill:measure` | present | present | present | present |
-| `skill:model-fit` | present | gap: no model and effort switch per session and helper call in this set-up (the workflow model keys act only in Claude Code) | gap: no model and effort switch per session and helper call in this set-up (the workflow model keys act only in Claude Code) | gap: no model and effort switch per session and helper call in this set-up (the workflow model keys act only in Claude Code) |
+| `skill:model-fit` | present | present | present | present |
 | `skill:orchestrator` | present | present | present | present |
 | `skill:orient` | present | present | present | present |
 | `skill:owner-report` | present | present | present | present |
@@ -189,15 +199,7 @@ The other clients run a skill by name, so a command that loads a skill is that s
 | Item | Claude Code | OpenCode | Codex | Copilot |
 |---|---|---|---|---|
 | `env:BASH_MAX_TIMEOUT_MS` | present | equivalent: the `shell` tool's own `timeout` per call (OPENCODE-FACTS §9, built-in tools) | gap: Claude Code's own variable (CLIENT-FACTS Claude Code "Settings `env` variables"); no Codex setting for the longest shell timeout is recorded | gap: Claude Code's own variable; no Copilot setting for it is recorded |
-| `env:CI` | present | present | present | gap: no setting sets the shell tool's environment (CLIENT-FACTS Copilot "Shell tool environment") |
 | `env:CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS` | present | equivalent: subagents are built in (`subagent` tool, OPENCODE-FACTS §9); agent teams are Claude Code's own | equivalent: `spawn_agent`, on by default (CLIENT-FACTS Codex "Agents") | equivalent: custom agents as subagents (`subagents.agents`, CLIENT-FACTS Copilot "Settings keys used") |
-| `env:DIRENV_LOG_FORMAT` | present | present | present | gap: no setting sets the shell tool's environment (CLIENT-FACTS Copilot "Shell tool environment") |
-| `env:FORCE_COLOR` | present | present | present | gap: no setting sets the shell tool's environment (CLIENT-FACTS Copilot "Shell tool environment") |
-| `env:GH_PAGER` | present | present | present | gap: no setting sets the shell tool's environment (CLIENT-FACTS Copilot "Shell tool environment") |
-| `env:GIT_PAGER` | present | present | present | gap: no setting sets the shell tool's environment (CLIENT-FACTS Copilot "Shell tool environment") |
-| `env:GIT_TERMINAL_PROMPT` | present | present | present | gap: no setting sets the shell tool's environment (CLIENT-FACTS Copilot "Shell tool environment") |
-| `env:NO_COLOR` | present | present | present | gap: no setting sets the shell tool's environment (CLIENT-FACTS Copilot "Shell tool environment") |
-| `env:PAGER` | present | present | present | gap: no setting sets the shell tool's environment (CLIENT-FACTS Copilot "Shell tool environment") |
 | `env:USE_BUILTIN_RIPGREP` | present | gap: Claude Code's switch from its bundled `rg` to the PC's; OpenCode records no bundled `rg` (OPENCODE-FACTS §6) | gap: Codex ships its own `rg.exe` (CLIENT-FACTS Codex "winget install"); no setting to swap it is recorded | gap: no such setting is recorded (CLIENT-FACTS Copilot "Settings keys used") |
 
 ### Hook events
@@ -215,7 +217,9 @@ The other clients run a skill by name, so a command that loads a skill is that s
 | `file:codex.meta.json` | equivalent: `settings.meta.json` | equivalent: `opencode.meta.json` | present | equivalent: `copilot.meta.json` |
 | `file:config.toml` | equivalent: `settings.json` | equivalent: `opencode.json`, `env.json` | present | equivalent: `settings.json`, `mcp-config.json` |
 | `file:copilot.meta.json` | equivalent: `settings.meta.json` | equivalent: `opencode.meta.json` | equivalent: `codex.meta.json` | present |
-| `file:env.json` | equivalent: `settings.json` `env` | present | equivalent: `config.toml` `[shell_environment_policy]` | gap: no setting sets the shell tool's environment (CLIENT-FACTS Copilot "Shell tool environment") |
+| `file:desktop-app/.claude-plugin/marketplace.json` | equivalent: `settings.json` holds the hooks, which its desktop app runs too | equivalent: `hooks/guard-core.mjs` | equivalent: `hooks.json` | present |
+| `file:desktop-app/plugins/tailor-agents-hooks/plugin.json` | equivalent: `settings.json` holds the hooks, which its desktop app runs too | equivalent: `hooks/guard-core.mjs` | equivalent: `hooks.json` | present |
+| `file:env.json` | equivalent: `settings.json` `env` | present | equivalent: `config.toml` `[shell_environment_policy]` | equivalent: `settings.json` `env` |
 | `file:hooks/cc/permission-request.js` | present | equivalent: `opencode.json` permissions and the guards plugin's `evaluate` hook (OPENCODE-FACTS §10) | equivalent: `hooks/codex-adapter.mjs permission-request` | equivalent: `hooks/copilot-adapter.mjs permission-request` |
 | `file:hooks/codex-adapter.mjs` | equivalent: `settings.json` runs the hooks of `hooks/cc/` directly (their native payload) | equivalent: `hooks/guard-core.mjs` | present | equivalent: `hooks/copilot-adapter.mjs` |
 | `file:hooks/codex-asks.mjs` | equivalent: pre-bash's `ask` (CLIENT-FACTS Claude Code "`ask`") | equivalent: the plugin shows pre-bash's `ask` as OpenCode's dialog; without node the `opencode.json` ask rules generated from `shell-policy.json` ask (slot `opencode-shell-asks`) | present | equivalent: the adapter refuses an ask with the ask hint (CLIENT-FACTS Copilot "`ask`") |
@@ -224,7 +228,7 @@ The other clients run a skill by name, so a command that loads a skill is that s
 | `file:mcp-config.json` | equivalent: the `playwright`, `microsoft-docs` and `github` plugins, and `claude mcp add -s local` per project (skill fresh-pc-setup) | equivalent: `opencode.json` `mcp.servers` | equivalent: `config.toml` `[mcp_servers.*]` | present |
 | `file:opencode.json` | equivalent: `settings.json` | present | equivalent: `config.toml` | equivalent: `settings.json`, `mcp-config.json` |
 | `file:opencode.meta.json` | equivalent: `settings.meta.json` | present | equivalent: `codex.meta.json` | equivalent: `copilot.meta.json` |
-| `file:plugins.json` | present | gap: Claude Code plugins come from Claude's plugin marketplaces; OpenCode loads only its own plugin files (OPENCODE-FACTS §5, §8) | gap: Codex has plugins and marketplaces of its own, but its docs do not say Claude Code plugins work there (CLIENT-FACTS Codex "Plugins") | gap: Copilot has plugins and marketplaces of its own, but its docs do not say Claude Code plugins work there (CLIENT-FACTS Copilot "Plugins") |
+| `file:plugins.json` | present | gap: OpenCode reads skill folders (`skills` in `opencode.json`) but installs no Claude plugin repo (OPENCODE-FACTS §9) | equivalent: the chosen plugins of the same list, installed with `codex plugin`; plugin agents do not load (CLIENT-FACTS Codex "Plugins") | equivalent: the chosen plugins of the same list, installed with `copilot plugin` (CLIENT-FACTS Copilot "Plugins") |
 | `file:plugins/guards.js` | equivalent: `settings.json` `hooks` | present | equivalent: `codex-hooks.json` | equivalent: `tailor-agents.hooks.json` |
 | `file:rules/tailor-agents.rules` | equivalent: pre-bash's `ask` for the commands of `shell-policy.json` (all of them; Codex prompts only for those a prefix rule states without catching harmless commands, and its adapter refuses the others, such as `wrangler deploy`, `shutdown`, `kubectl delete` and `aws s3 rm`, with the hint to ask in chat) | equivalent: the plugin shows pre-bash's `ask` as OpenCode's dialog; without node the `opencode.json` ask rules generated from `shell-policy.json` ask | present | equivalent: the adapter refuses those commands with the ask hint (CLIENT-FACTS Copilot "`ask`") |
 | `file:settings.json` | present | equivalent: `opencode.json`, `env.json` | equivalent: `config.toml`, `codex-hooks.json` | present |
@@ -267,22 +271,22 @@ The gap reasons are those of `file:plugins.json`: OpenCode loads only its own pl
 
 | Item | Claude Code | OpenCode | Codex | Copilot |
 |---|---|---|---|---|
-| `plugin:feature-dev` | present | gap: see `file:plugins.json`; the agents `searcher` and `reviewer` cover part of it | gap: see `file:plugins.json`; the roles `searcher` and `reviewer` cover part of it | gap: see `file:plugins.json`; the agents `searcher` and `reviewer` cover part of it |
-| `plugin:frontend-design` | present | gap: see `file:plugins.json` | gap: see `file:plugins.json` | gap: see `file:plugins.json` |
+| `plugin:feature-dev` | present | gap: see `file:plugins.json`; the agents `searcher` and `reviewer` cover part of it | equivalent: installed when chosen (row `file:plugins.json`) | equivalent: installed when chosen (row `file:plugins.json`) |
+| `plugin:frontend-design` | present | gap: see `file:plugins.json` | equivalent: installed when chosen (row `file:plugins.json`) | equivalent: installed when chosen (row `file:plugins.json`) |
 | `plugin:github` | present | equivalent: MCP server `github` | equivalent: MCP server `github` | equivalent: the built-in GitHub MCP server |
-| `plugin:mcp-apps` | present | gap: see `file:plugins.json` | gap: see `file:plugins.json` | gap: see `file:plugins.json` |
-| `plugin:mcp-server-dev` | present | gap: see `file:plugins.json` | gap: see `file:plugins.json` | gap: see `file:plugins.json` |
-| `plugin:mcp-tunnels` | present | gap: see `file:plugins.json` | gap: see `file:plugins.json` | gap: see `file:plugins.json` |
+| `plugin:mcp-apps` | present | gap: see `file:plugins.json` | equivalent: installed when chosen (row `file:plugins.json`) | equivalent: installed when chosen (row `file:plugins.json`) |
+| `plugin:mcp-server-dev` | present | gap: see `file:plugins.json` | equivalent: installed when chosen (row `file:plugins.json`) | equivalent: installed when chosen (row `file:plugins.json`) |
+| `plugin:mcp-tunnels` | present | gap: see `file:plugins.json` | equivalent: installed when chosen (row `file:plugins.json`) | equivalent: installed when chosen (row `file:plugins.json`) |
 | `plugin:microsoft-docs` | present | equivalent: MCP server `microsoft-docs` | equivalent: MCP server `microsoft-docs` | equivalent: MCP server `microsoft-docs` |
-| `plugin:modern-web-guidance` | present | gap: see `file:plugins.json` | gap: see `file:plugins.json` | gap: see `file:plugins.json` |
-| `plugin:playground` | present | gap: see `file:plugins.json` | gap: see `file:plugins.json` | gap: see `file:plugins.json` |
+| `plugin:modern-web-guidance` | present | gap: see `file:plugins.json` | equivalent: installed when chosen (row `file:plugins.json`) | equivalent: installed when chosen (row `file:plugins.json`) |
+| `plugin:playground` | present | gap: see `file:plugins.json` | equivalent: installed when chosen (row `file:plugins.json`) | equivalent: installed when chosen (row `file:plugins.json`) |
 | `plugin:playwright` | present | equivalent: MCP server `playwright` | equivalent: MCP server `playwright` | equivalent: MCP server `playwright` |
 | `plugin:plugin-dev` | present | gap: see `file:plugins.json` (it builds Claude Code plugins) | gap: see `file:plugins.json` (it builds Claude Code plugins) | gap: see `file:plugins.json` (it builds Claude Code plugins) |
-| `plugin:preset-cli-skills` | present | gap: see `file:plugins.json` | gap: see `file:plugins.json` | gap: see `file:plugins.json` |
+| `plugin:preset-cli-skills` | present | gap: see `file:plugins.json` | equivalent: installed when chosen (row `file:plugins.json`) | equivalent: installed when chosen (row `file:plugins.json`) |
 | `plugin:skill-creator` | present | equivalent: skill `skill-authoring` | equivalent: skill `skill-authoring` | equivalent: skill `skill-authoring` |
-| `plugin:superdesign` | present | gap: see `file:plugins.json` | gap: see `file:plugins.json` | gap: see `file:plugins.json` |
-| `plugin:superpowers` | present | gap: see `file:plugins.json` | gap: see `file:plugins.json` | gap: see `file:plugins.json` |
-| `plugin:unity` | present | gap: see `file:plugins.json` | gap: see `file:plugins.json` | gap: see `file:plugins.json` |
+| `plugin:superdesign` | present | gap: see `file:plugins.json` | equivalent: installed when chosen (row `file:plugins.json`) | equivalent: installed when chosen (row `file:plugins.json`) |
+| `plugin:superpowers` | present | gap: see `file:plugins.json` | equivalent: installed when chosen (row `file:plugins.json`) | equivalent: installed when chosen (row `file:plugins.json`) |
+| `plugin:unity` | present | gap: see `file:plugins.json` | equivalent: installed when chosen (row `file:plugins.json`) | equivalent: installed when chosen (row `file:plugins.json`) |
 
 ### Rules
 
@@ -298,10 +302,10 @@ The gap reasons are those of `file:plugins.json`: OpenCode loads only its own pl
 | `setting:agentPushNotifEnabled` | present | gap: Claude Code's push to the phone; no such key is recorded (OPENCODE-FACTS §2, root keys) | gap: no such key is recorded (CLIENT-FACTS Codex) | gap: no such key is recorded (CLIENT-FACTS Copilot "Settings keys used") |
 | `setting:agents` | equivalent: `agents/*.md` | equivalent: `agents/*.md` | present | equivalent: `agents/*.agent.md` and `settings.json` `subagents` |
 | `setting:attribution` | present | equivalent: the guards refuse attribution text (`hooks/cc/client.json` `attributionPatterns`) | equivalent: the guards refuse attribution text (`attributionPatterns`) | equivalent: `includeCoAuthoredBy: false` |
-| `setting:enabledPlugins` | present | gap: see `file:plugins.json` | gap: see `file:plugins.json` | gap: see `file:plugins.json` |
-| `setting:env` | present | equivalent: `env.json` | equivalent: `[shell_environment_policy]` | gap: no setting sets the shell tool's environment (CLIENT-FACTS Copilot "Shell tool environment") |
+| `setting:enabledPlugins` | present | gap: see `file:plugins.json` | equivalent: `codex plugin add` records the plugin itself | equivalent: `copilot plugin install` writes it itself |
+| `setting:env` | present | equivalent: `env.json` | equivalent: `[shell_environment_policy]` | present |
 | `setting:experimental` | equivalent: the built-in `TodoWrite` tool needs no setting | present | gap: `update_plan` is off by default and the set-up does not turn it on (CLIENT-FACTS Codex "Plan tool"); the rules use it when a session offers it, else a numbered list in chat | gap: no todo setting is recorded; the adapter passes `update_todo`, a name not confirmed (CLIENT-FACTS Copilot gaps) |
-| `setting:extraKnownMarketplaces` | present | gap: see `file:plugins.json` | gap: see `file:plugins.json` | gap: see `file:plugins.json` |
+| `setting:extraKnownMarketplaces` | present | gap: see `file:plugins.json` | equivalent: `codex plugin marketplace add` records it itself | equivalent: `copilot plugin marketplace add` writes it itself |
 | `setting:features` | gap: not needed: Claude Code lists skill descriptions by default (row `file:SKILLS-INDEX.md`) | gap: not needed: no switch that hides skill descriptions is recorded (OPENCODE-FACTS) | present | gap: not needed: no switch that hides skill descriptions is recorded (CLIENT-FACTS Copilot "Skills opt-out") |
 | `setting:hooks` | present | equivalent: `plugins/guards.js` | equivalent: `codex-hooks.json` | equivalent: `tailor-agents.hooks.json` |
 | `setting:ignoredSkillsLocations` | gap: not needed: Claude Code reads only its own skills folder (CLIENT-FACTS Claude Code gaps) | equivalent: its own copy of every skill wins and a `skill` deny rule hides one (CLIENT-FACTS OpenCode gaps) | gap: a skills opt-out is not probed (CLIENT-FACTS Codex "Skills opt-out") | present |
@@ -309,13 +313,13 @@ The gap reasons are those of `file:plugins.json`: OpenCode loads only its own pl
 | `setting:instructions` | equivalent: `CLAUDE.md` and `rules/` | present | equivalent: the `AGENTS.md` block with `rules/machine.md` inline | equivalent: `instructions/*.instructions.md` |
 | `setting:mcp` | equivalent: plugins and `claude mcp add -s local` (row `file:mcp-config.json`) | present | equivalent: `[mcp_servers.*]` | equivalent: `mcp-config.json` |
 | `setting:mcp_servers` | equivalent: plugins and `claude mcp add -s local` (row `file:mcp-config.json`) | equivalent: `mcp.servers` | present | equivalent: `mcp-config.json` |
-| `setting:model` | present | gap: the model is the PC's own choice; install.ps1 keeps a PC's agent models (`clients/opencode/install.ps1`) | gap: the top-level `model` is the PC's own (install.ps1 keeps it) | gap: the model is the PC's own; the set-up writes none |
+| `setting:model` | present | gap: not needed: the model is the PC's own choice there; the workflow keys reach it through `skill-file:workflow/references/models.md` (`opencode.json` `model`, kept by install.ps1) | gap: not needed: the model is the PC's own choice there; the workflow keys reach it through `skill-file:workflow/references/models.md` (`config.toml` `model`, kept by install.ps1) | gap: not needed: the model is the PC's own choice there; the workflow keys reach it through `skill-file:workflow/references/models.md` (`/model`) |
 | `setting:modelSettings` | present | gap: a per-model compaction window is not recorded (OPENCODE-FACTS §2 lists `compaction`, not probed) | gap: a per-model compaction window is not recorded | gap: a per-model compaction window is not recorded |
 | `setting:outputStyle` | present | gap: no output-style setting is recorded (OPENCODE-FACTS §2, root keys) | gap: no output-style setting is recorded | gap: no output-style setting is recorded (CLIENT-FACTS Copilot "Settings keys used") |
 | `setting:permissions` | present | present | equivalent: `rules/tailor-agents.rules` and `codex-adapter.mjs permission-request` | equivalent: `copilot-adapter.mjs` denies and `permission-request` |
 | `setting:sandbox_workspace_write` | gap: Claude Code has no sandbox here (CLIENT-FACTS Claude Code "Sandbox default") | gap: no sandbox is recorded (OPENCODE-FACTS §8) | present | gap: no sandbox (CLIENT-FACTS Copilot "Sandbox default") |
 | `setting:share` | gap: no session-share setting is recorded for Claude Code | present | gap: no session-share setting is recorded | gap: no session-share setting is recorded |
-| `setting:shell_environment_policy` | equivalent: `settings.json` `env` | equivalent: `env.json` | present | gap: no setting sets the shell tool's environment (CLIENT-FACTS Copilot "Shell tool environment") |
+| `setting:shell_environment_policy` | equivalent: `settings.json` `env` | equivalent: `env.json` | present | equivalent: `settings.json` `env` |
 | `setting:skipWorkflowUsageWarning` | present | gap: no Workflow tool (OPENCODE-FACTS §8) | gap: no Workflow tool | gap: no Workflow tool |
 | `setting:subagents` | equivalent: agent frontmatter `model`, `effort` (CLIENT-FACTS Claude Code "Agents") | equivalent: agent frontmatter `model` (OPENCODE-FACTS §4) | equivalent: `agents/*.toml` role files | present |
 | `setting:tui` | present | gap: Claude Code's renderer choice; no such key is recorded (OPENCODE-FACTS §2) | gap: no such key is recorded | gap: no such key is recorded |
@@ -325,8 +329,6 @@ The gap reasons are those of `file:plugins.json`: OpenCode loads only its own pl
 
 | Item | Claude Code | OpenCode | Codex | Copilot |
 |---|---|---|---|---|
-| `skill-file:model-fit/scripts/model-fit.mjs` | present | gap: the model keys act only in Claude Code (row `skill:model-fit`) | gap: the model keys act only in Claude Code (row `skill:model-fit`) | gap: the model keys act only in Claude Code (row `skill:model-fit`) |
-| `skill-file:workflow/references/models.md` | present | gap: the model keys act only in Claude Code (row `skill:model-fit`) | gap: the model keys act only in Claude Code (row `skill:model-fit`) | gap: the model keys act only in Claude Code (row `skill:model-fit`) |
 | `skill-file:worktree-item-pipeline/scripts/item-pipeline.js` | present | equivalent: skill text: one implementer, reviewer and integrator per item as subagents, from the skill's briefs (slot `worktree-item-pipeline-3`), in a worktree that the coordinator makes with `worktree.mjs add` | equivalent: the same skill text, with `spawn_agent` | equivalent: the same skill text |
 
 ## Files a client leaves out (manifest `exclude`)
@@ -345,11 +347,12 @@ The gap reasons are those of `file:plugins.json`: OpenCode loads only its own pl
 
 | Slot | Claude Code | OpenCode | Codex | Copilot |
 |---|---|---|---|---|
-| `fresh-pc-setup-shared-ps1-1` | text: `Invoke-ClaudeJson`, which reads Claude's plugin list | gap: no Claude plugins (row `file:plugins.json`) | gap: same | gap: same |
+| `fresh-pc-setup-shared-ps1-1` | text: `Invoke-ClaudeJson`, which reads Claude's plugin list | gap: no Claude plugins (row `file:plugins.json`) | gap: Codex and Copilot install them through `installer/common.ps1` (row `file:plugins.json`) | gap: same |
 | `gated-ship-push` | wording only: pre-bash's ask shows Claude Code's question | wording only: the guard's ask shows OpenCode's dialog | text: the guard refuses the push step; the user runs it | text: same as Codex |
 | `global-frontmatter` | wording only: `CLAUDE.md` needs no frontmatter | wording only: `AGENTS.md` needs none | wording only: `AGENTS.md` needs none | text: `applyTo: "**"` (CLIENT-FACTS Copilot "`applyTo` patterns") |
 | `heavy-background` | text: "or run it in the background" (Claude's background shell) | gap: the shell tool takes `background` (OPENCODE-FACTS §9); not used, the stop guard cannot track it | text: "here: how long you wait" (the shell call has no timeout: CLIENT-FACTS Codex "Long shell calls") | gap: the rules use the powershell tool's `mode: "async"`, not probed |
 | `heavy-shell` | wording only: Claude Code's Bash tool is Git Bash | wording only: OpenCode's `shell` is Git Bash (OPENCODE-FACTS §2) | text: (Git Bash; `--pwsh` for PowerShell) | text: same as Codex |
+| `model-fit-names` | gap: not needed: the names are Claude's own models | text: the four names are steps, explained in `references/models.md` | text: same | text: same |
 | `parallel-helpers-4` | text: "SendMessage, or" (message a running helper) | text: `subagent` with the helper's `sessionID` (OPENCODE-FACTS §9) | text: `followup_task`, or `send_input` | gap: no tool to message a running subagent recorded |
 | `rule-powershell-2` | text: "no hook noise," | wording only: the rule is the same | wording only | wording only |
 | `session-closeout-1` | text: `.claude/launch.json` (the desktop app's preview servers) | gap: no launch file | gap: no launch file | gap: no launch file |

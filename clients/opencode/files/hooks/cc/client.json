@@ -45,7 +45,7 @@
   "guardFiles": ["opencode.json", "opencode.jsonc", "opencode-repo-rules.json", "env.json", "plugins/", "agents/implementer.md", "agents/reviewer.md", "agents/searcher.md", "agents/researcher.md", "agents/planner.md", "agents/writer.md", "agents/media-maker.md", "agents/tester.md", "agents/security-reviewer.md", "agents/legal-reviewer.md", "agents/releaser.md", "agents/finance-analyst.md"],
   "ownedPaths": [
     "~/.local/share/opencode", "$XDG_DATA_HOME/opencode", "~/.local/state/opencode", "$XDG_STATE_HOME/opencode",
-    "~/.cache/opencode", "$XDG_CACHE_HOME/opencode", "$APPDATA/ai.opencode.desktop", "$OPENCODE_CONFIG_DIR", "$OPENCODE_CONFIG", "$ProgramData/opencode", "~/.opencode"
+    "~/.cache/opencode", "$XDG_CACHE_HOME/opencode", "$APPDATA/ai.opencode.desktop", "$APPDATA/rune-opencode", "$OPENCODE_CONFIG_DIR", "$OPENCODE_CONFIG", "$ProgramData/opencode", "~/.opencode"
   ],
   "credentialPaths": [
     { "path": "~/.local/share/opencode/auth.json" }, { "path": "$XDG_DATA_HOME/opencode/auth.json" },

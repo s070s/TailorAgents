@@ -885,7 +885,7 @@ export async function createGuards({ configDir, ctx, nodeCommand = null }) {
   // is pre-bash's background run. The checks run at once; the workdir's refusal comes first. The quick sweep decides
   // nothing and is claimed here (one file create or stat): only the call that claims the interval's run starts
   // sweep.js --orphans, detached. An ask waits for the call's permission evaluation.
-  async function shellRefusal(event, input, mode) {
+  async function shellRefusal(event, input, mode, state) {
     const dialects = shellDialects();
     if (dialects === null) return OTHER_SHELL_REFUSAL;
     // OpenCode runs a call with an empty workdir in the project folder
@@ -896,7 +896,9 @@ export async function createGuards({ configDir, ctx, nodeCommand = null }) {
     }
     const workdir = hasWorkdir ? resolveFrom(directory, input.workdir) : directory;
     const toolInput = input.background === true ? { command: input.command, run_in_background: true } : { command: input.command };
-    const payload = { tool_input: toolInput, cwd: workdir, permission_mode: mode, session_id: event.sessionID };
+    // a helper's call names it, as in Claude Code: pre-bash.js keeps a push to the releaser
+    const helper = isKnownSubagentSession(state) ? { agent_id: event.sessionID, agent_type: state.agent } : {};
+    const payload = { tool_input: toolInput, cwd: workdir, permission_mode: mode, session_id: event.sessionID, ...helper };
     // the project folder itself needs no read check: a call without workdir runs there too
     const checksWorkdir = hasWorkdir && !isSameFolder(workdir, directory);
     const workdirCheck = checksWorkdir
@@ -1038,7 +1040,7 @@ export async function createGuards({ configDir, ctx, nodeCommand = null }) {
       if (!isKnownSubagentSession(state)) remember(state, toolEntry(tool, input));
       const mode = modeForSession(event.sessionID, event.agent);
       if (tool === SHELL_TOOL) {
-        refusal = await shellRefusal(event, input, mode);
+        refusal = await shellRefusal(event, input, mode, state);
       } else if (EDIT_TOOLS.has(tool)) {
         refusal = await editRefusal(event, input, mode, state);
       } else if (CODE_TOOLS.has(tool)) {

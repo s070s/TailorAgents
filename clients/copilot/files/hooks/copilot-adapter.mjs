@@ -31,6 +31,9 @@
 //   stop         Stop: stop.js on the session's events.jsonl turned into the transcript shape stop.js reads; a refusal
 //                becomes {"decision":"block","reason":...}, which makes Copilot continue the turn.
 //   session-end  sessionEnd: sweep.js in a process of its own that Copilot does not wait for.
+// The same hooks also run from the tailor-agents-hooks plugin (the only way they run in the GitHub Copilot app), so the
+// CLI starts every event twice: pre-tool and permission-request check both times, any other event's second copy ends
+// silently (isSecondCopy).
 // camelCase payloads (sessionId, toolName, toolArgs or toolInput) are read too. pre-tool fails closed: a guard script that is
 // missing, crashes (any exit code but 0 and 2) or runs out of time, and any failure of this adapter, become a deny; the
 // refusing guard scripts also refuse on an internal error themselves (exit 2). Every other event fails open
@@ -163,6 +166,9 @@ export function normalizePayload(raw) {
     cwd: firstText(input.cwd) || process.cwd(),
     tool_name: firstText(input.tool_name, input.toolName) || '',
     tool_input: toolInput,
+    // only in a call of a helper: pre-bash.js keeps a push to the releaser
+    agent_id: firstText(input.agent_id, input.agentId),
+    agent_type: firstText(input.agent_type, input.agentType),
     source: firstText(input.source) || '',
     prompt: firstText(input.prompt, input.initial_prompt) || '',
     transcript_path: firstText(input.transcript_path, input.transcriptPath) || '',
@@ -366,7 +372,8 @@ function preRead(payload, base) {
 // silent about the call.
 function checkTool(payload, runSweep) {
   const kind = isViewCall(payload) ? 'read' : toolKind(payload.tool_name);
-  const base = { cwd: payload.cwd, session_id: payload.session_id, permission_mode: DEFAULT_MODE };
+  const { cwd, session_id, agent_id, agent_type } = payload;
+  const base = { cwd, session_id, permission_mode: DEFAULT_MODE, agent_id, agent_type };
   if (kind === 'edit') {
     const edits = editPayloads(payload.tool_input, payload.cwd);
     if (edits.length === 0) return deny(UNREADABLE_EDIT);
@@ -397,7 +404,7 @@ function shellCallFingerprint(payload) {
   if (!isText(command) || command.trim() === '') return null;
   const toolInput = payload.tool_input;
   const runsAsync = Boolean(toolInput) && typeof toolInput === 'object' && toolInput.mode === 'async';
-  return crypto.createHash('sha256').update(JSON.stringify([command, runsAsync, payload.cwd, payload.session_id])).digest('hex');
+  return crypto.createHash('sha256').update(JSON.stringify([command, runsAsync, payload.cwd, payload.session_id, payload.agent_type])).digest('hex');
 }
 
 function allowedCallsPath(sessionId) {
@@ -683,6 +690,34 @@ function sessionEnd(payload) {
   return null;
 }
 
+// The events both hook copies run in full: a skipped guard would be a hole.
+const GUARD_EVENTS = new Set(['pre-tool', 'permission-request']);
+// how long the first copy's claim holds the second one off; the same payload later is a new event
+const COPY_CLAIM_TTL_MS = 10000;
+
+// True when the other copy of this hook claimed this very call moments ago. The claim is a file created exclusively in
+// the client's temp folder, under a name sweep.js deletes once it is old. Any failure runs the hook.
+function isSecondCopy(eventName, rawInput) {
+  if (!paths || GUARD_EVENTS.has(eventName)) return false;
+  try {
+    paths.ensureTempDir();
+    const hash = crypto.createHash('sha256').update(`${eventName}\n${rawInput}`).digest('hex');
+    const claimPath = path.join(paths.TEMP_DIR, `copilot-allowed-claim-${hash}.json`);
+    try {
+      fs.writeFileSync(claimPath, '', { flag: 'wx' });
+      return false;
+    } catch (error) {
+      if (error.code !== 'EEXIST') throw error;
+    }
+    if (Date.now() - fs.statSync(claimPath).mtimeMs < COPY_CLAIM_TTL_MS) return true;
+    fs.rmSync(claimPath, { force: true });
+    fs.writeFileSync(claimPath, '', { flag: 'wx' });
+    return false;
+  } catch {
+    return false;
+  }
+}
+
 const HANDLERS = { 'pre-tool': preTool, 'permission-request': permissionRequest, 'post-tool': postTool, 'session-start': sessionStart,
   prompt, 'pre-compact': preCompact, stop, 'session-end': sessionEnd };
 
@@ -702,6 +737,7 @@ function main() {
   let answer = null;
   try {
     const text = fs.readFileSync(0, 'utf8').replace(/^﻿/, '');
+    if (isSecondCopy(eventName, text)) return;
     answer = handleEvent(eventName, text.trim() === '' ? {} : JSON.parse(text), startedAt);
   } catch (error) {
     logFailure(`${eventName}: ${describeError(error)}`);

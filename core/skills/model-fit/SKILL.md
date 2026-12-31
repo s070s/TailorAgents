@@ -1,13 +1,13 @@
 ---
 name: model-fit
-description: "Pick the smallest model, effort and ultracode state for a task, check it, step up if it fails. Use when model_fit=on or asked."
+description: "Pick the smallest model and effort for a task, check it, step up if it fails. Use when model_fit=on or asked."
 ---
 
 # Model fit
 
 Do each task with the least usage that still gives a correct result: start with the smallest pair of model and effort that should manage it, check the result against the task's criteria, and step up only when it falls short. Before the work no pair can promise a correct result; what makes it reliable is the check after it, so a task without a check gets one first.
 
-Script: `node "{{agents:skills-dir}}/model-fit/scripts/model-fit.mjs" <pick|next|record|stats> --config-dir "{{agents:config-dir-home}}"`.
+Script: `node "{{agents:skills-dir}}/model-fit/scripts/model-fit.mjs" <pick|next|record|stats>`. It finds its record by itself: the shell guard refuses a command that names the config folder.{{agents:model-fit-names}}
 
 ## What wins over a pick
 1. What the user says in this conversation.
@@ -31,10 +31,10 @@ Script: `node "{{agents:skills-dir}}/model-fit/scripts/model-fit.mjs" <pick|next
 6. **Correct**: `record ... --pair <pair> --outcome first`. **Not correct**: next section but one.
 
 ## How a pair does the work
-- **A helper** (normal case): the Agent call names `model` and `effort`: `searcher` for search, `implementer` for changes, `reviewer` for reviews. The brief holds the criteria and their checks, since a small model does what the brief says and little more.
+- **A helper** (normal case): its call carries the pair (how: skill `workflow`, `references/models.md`): `searcher` for search, `implementer` for changes, `reviewer` for reviews. The brief holds the criteria and their checks, since a small model does what the brief says and little more.
 - **The main session itself** when the work is a handful of tool calls or under ~30 lines in files it has already read: a helper would spend more on reading them again. No pick needed then.
-- **Switch the main session** (`set_session_model`, `set_session_effort` with `session_id` "self"; details in skill `workflow`, `references/models.md`) only at the start of a session or between long tasks. A switch loses the prompt cache, so the whole conversation is read again at full price.
-- **ultracode=on**: run the task as a Workflow (skill `workflow-authoring`), each agent with the picked pair, after a usage reading (skill `usage-pacing-and-stable-stop`). It is for breadth (audits, migrations over many files), never the answer to one hard problem.
+- **Switch the main session** (same file) only at the start of a session or between long tasks. A switch loses the prompt cache, so the whole conversation is read again at full price.
+- **ultracode=on**: run the task with many helpers at once (same file), each with the picked pair, after a usage reading (skill `usage-pacing-and-stable-stop`). It is for breadth (audits, migrations over many files), never the answer to one hard problem.
 
 ## When the result is not correct
 1. **Find out why first.** A missing fact, a wrong path or an unclear brief: repair the brief and run the same pair again; that is not the model's failure and is not recorded.
@@ -46,7 +46,7 @@ Script: `node "{{agents:skills-dir}}/model-fit/scripts/model-fit.mjs" <pick|next
 `fable`, and `xhigh`, come only through `next` or the user's word.
 
 ## Why these pairs
-Prices per million tokens in and out, checked 2026-12-31 (platform.claude.com, models overview and effort): Haiku 5.5 from $0.10 / $0.50, Sonnet 5.6 $2 / $10, Opus 5.6 $4 / $20, Fable 5.2 $8 / $40. How a plan's limits count each model is not published, so the prices stand in for it. `medium` is the documented start for Haiku, Sonnet and Opus; at `low` they skip checks more often, so only search and spelled-out edits run there. `max` is left out: much more usage, often for no gain.
+{{agents:model-fit-prices}} At `low` a model skips checks more often, so only search and spelled-out edits run there. `max` is left out: much more usage, often for no gain.
 
 The record (`model-fit.json` in the config dir) moves the start: two failures in the last five tasks of the same signals start one pair higher, three clean first tries in a row try one pair lower. `stats` prints it. A new model generation: check the prices and the documented start levels, then delete the record.
 

@@ -102,11 +102,13 @@ function readOrganisation(orgDir) {
   return { orgDir, companies, roles, technologies };
 }
 
-// The config dir holds the skills folder; only Codex keeps its skills elsewhere (~/.agents/skills).
+// Mostly the config dir holds the skills folder; a client that keeps its skills elsewhere has it in its own variable or
+// default folder (the render fills both in).
 function installedConfigDir() {
   const aboveSkills = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
-  const codexDir = process.env.CODEX_HOME ?? path.join(os.homedir(), '.codex');
-  return [aboveSkills, codexDir].find((folder) => fs.existsSync(path.join(folder, WORKFLOW_SCRIPT)));
+  const fromVariable = process.env['{{agents:config-dir-env}}'];
+  const defaultDir = '{{agents:config-dir-home}}'.replace('$HOME', os.homedir());
+  return [aboveSkills, fromVariable, defaultDir].find((folder) => folder && fs.existsSync(path.join(folder, WORKFLOW_SCRIPT)));
 }
 
 // The workflow setting `companies`; without a config dir or an answer, the default.

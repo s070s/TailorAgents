@@ -181,6 +181,9 @@ export function normalizePayload(raw) {
     tool_input: input.tool_input,
     permission_mode: PERMISSION_MODES.has(input.permission_mode) ? input.permission_mode : DEFAULT_MODE,
     raw_permission_mode: typeof input.permission_mode === 'string' ? input.permission_mode : '',
+    // only in a call of a helper (Codex 0.134.0 and later): pre-bash.js keeps a push to the releaser
+    agent_id: firstText(input.agent_id),
+    agent_type: firstText(input.agent_type),
     source: firstText(input.source) || 'startup',
     prompt: firstText(input.prompt) || '',
     last_assistant_message: typeof input.last_assistant_message === 'string' ? input.last_assistant_message : '',
@@ -661,7 +664,7 @@ const ALLOWED_CALL_TTL_MS = 30000;
 const MAX_REMEMBERED_CALLS = 8;
 
 function shellCallFingerprint(isStdin, command, directory, payload) {
-  const judged = [isStdin ? 'stdin' : 'shell', command, directory, payload.session_id, payload.permission_mode];
+  const judged = [isStdin ? 'stdin' : 'shell', command, directory, payload.session_id, payload.permission_mode, payload.agent_type];
   return crypto.createHash('sha256').update(JSON.stringify(judged)).digest('hex');
 }
 
@@ -740,9 +743,15 @@ function hasLostInput(payload) {
 const UNREADABLE_INPUT = 'the Codex guard adapter found no input in this call (tool_input), so it was not run: tell the user, '
   + 'the Codex tool input may have changed';
 
+// What every guard gets of a call.
+function guardBaseOf(payload) {
+  const { cwd, session_id, permission_mode, agent_id, agent_type } = payload;
+  return { cwd, session_id, permission_mode, agent_id, agent_type };
+}
+
 function preTool(payload) {
   const kind = toolKind(payload.tool_name);
-  const base = { cwd: payload.cwd, session_id: payload.session_id, permission_mode: payload.permission_mode };
+  const base = guardBaseOf(payload);
   if (kind === null) return deny(NO_TOOL_NAME);
   if (kind === 'shell') return preShell(payload, base);
   if (kind === 'edit') return checkEdits(editPayloads(payload.tool_input, payload.cwd), base, payload.cwd, patch.patchTextOf(payload.tool_input));
@@ -793,7 +802,7 @@ function isApproved(payload, base, kind) {
 
 function permissionRequest(payload) {
   const kind = toolKind(payload.tool_name);
-  const base = { cwd: payload.cwd, session_id: payload.session_id, permission_mode: payload.permission_mode };
+  const base = guardBaseOf(payload);
   if (!isApproved(payload, base, kind)) return null;
   // the tool name and mode only, never the input
   log(`permission-request: approved ${payload.tool_name} (${payload.permission_mode})`);
