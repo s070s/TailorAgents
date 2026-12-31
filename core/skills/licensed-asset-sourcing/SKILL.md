@@ -5,7 +5,7 @@ description: Replace placeholder art, audio, fonts, icons, models or photos with
 
 # Licensed asset sourcing
 
-Wrong licenses are expensive to undo once assets ship, and download sites are hostile to automation. The method: **inventory -> candidates with license verified on the source's own page -> one batched approval -> download (or a link list for login-gated sources) into a staging folder outside the repo -> import plan -> manifest with a guard test -> replace placeholders only after the replacement is verified.**
+Wrong licenses are expensive to undo once assets ship, and download sites are hostile to automation. Follow the steps in order.
 
 **Adapter:** `adapters/<project>.md` holds the license policy, technical standards (formats, sizes, rig), staging folder, target folder and manifest location. Without one, ask the user for the license policy once (recommend CC0 / public domain only) and propose the rest. A {{agents:project-profile}} found by walking up from the working directory (the profile used by parallel-helpers / gated-ship; it may sit above the repo, at the workspace root), when present, is a second source for the same facts: read it before asking.
 
@@ -24,18 +24,7 @@ Wrong licenses are expensive to undo once assets ship, and download sites are ho
 1. **Inventory** every placeholder by category with counts and where it lives (`| Category | Count | Where (replace target) | Task |`). Include audio, fonts, icons and UI textures, not only meshes.
 2. **Candidates** (`| Pack | Page where license is stated | License text seen | Fit | Notes |`): prefer one family per category (one skeleton/rig family, one texture resolution, one icon set) so imports stay uniform.
 3. **Request** the batch (template in `references/recipes.md`); log the approval verbatim in the ledger.
-4. **Download** with the source's recipe (`references/recipes.md`: direct files, itch.io "name your own price", public Google Drive folders, Freesound via the user). Verify each file: size plausible, not an HTML interstitial (`rg -uu -il "<html" <dir>`), archive lists cleanly. Record failures and route them to the user's list.
+4. **Download**, after checking the formats are importable (`references/recipes.md`; else convert or pick another file), with the source's recipe (`references/recipes.md`: direct files, itch.io "name your own price", public Google Drive folders, Freesound via the user). Verify each file: size plausible, not an HTML interstitial (`rg -uu -il "<html" <dir>`), archive lists cleanly. Record failures and route them to the user's list.
 5. **Import plan**: per asset, target folder, import settings (adapter standards), what it replaces, which tests/scenes/pages to re-check.
 6. **Manifest** row per imported asset: original placeholder, replacement file, source URL, license + where stated + date checked, type, technical facts (resolution, polycount, rig, duration, sample rate, channels, loop points). Add a **guard test** that fails when an asset under the target folder has no manifest row (and, for CC0-only projects, when a row's license is not CC0).
 7. **Replace references** safely, run the gates, then remove placeholders. Report: replaced, kept as placeholder (with reason), excluded (with reason).
-
-## Common mistakes
-
-| Mistake | Fix |
-|---|---|
-| Trusting a blog's "CC0" | quote the source page, with date |
-| One approval per file, or none | one batched table, explicit yes |
-| Signing in "to save time" | link list; the user signs in |
-| Files that are HTML error pages | `rg -uu -il "<html" <dir>`, check sizes |
-| Format the engine can't import (FLAC/AIFF in Godot) | check importable formats before downloading; convert or pick another file |
-| Assets without provenance | manifest row + guard test |

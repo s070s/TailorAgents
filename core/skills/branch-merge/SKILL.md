@@ -32,6 +32,9 @@ branch's worktree, anything the plan did not name. The `workflow:` line of the s
 | potentially stale | the target already holds it, or nobody touched it for 90 days | in the target: only the clean-up; old: as "requires review" |
 | requires review | evidence is missing | after the evidence is there, or as "incomplete" |
 
+A branch that reads `squash-merged`: merging it would change nothing, but its commits are not in the target, so
+`git branch -d` refuses it. One whose lines were changed again in the target shows as open: read its diff before you call it lost work.
+
 ## 2. Evidence and choice
 1. Collect evidence for the branches in question: the task list, CI of that commit, the review record, the ledger. Missing build,
    test or review: run it in the branch's worktree, or leave the branch as "requires review". Never write "pass" without a run you
@@ -58,42 +61,9 @@ Above it: the target, how conflicts are handled, which build and tests run, and 
 branches left out, each with its reason. Risks name predicted conflicts, open points of the evidence, uncommitted files (they
 are not merged), and `brings <branch> too`: that other branch then needs its own yes.
 The yes covers exactly this table, the deletions in it included. A branch that got new commits after the yes goes back to step 2.
+Write names and commits in the plan, never numbers (they change between runs).
 Save the plan where the work is tracked (skill program-ledger, or the project's `wip.md`), so a new session can go on from it.
 
-## 4. Merge
-The target gets only a checked result: merge on a branch of its own first.
-1. `node "{{agents:skills-dir}}/parallel-helpers/scripts/worktree.mjs" add --repo <repo> --name <repo>-wt-merge --branch merge/<yyyy-mm-dd> --base <target>`.
-2. For each branch, in the plan's order: `git merge --no-ff --no-commit <branch>` in that worktree (`origin/<name>` when it is only remote).
-3. A conflict: read `references/conflicts.md` and follow the way the user chose. Not sure: ask, and leave the files as they are.
-4. Before the commit run the build and the related tests: those of the branch's files and of the code it touches.
-   - Green: `git commit --no-edit`. Note the commit, each conflict and how it was settled.
-   - Red: fix it when the merge caused it. The branch itself is broken: `git merge --abort`, leave it out, write down why, go on.
-5. A resolution you wrote is new code: it gets the review the `workflow:` line asks for, and its findings are fixed.
-
-## 5. Land and check
-1. Land `merge/<yyyy-mm-dd>` on the target with skill gated-ship (`land.mjs` with `--branch merge/<yyyy-mm-dd> --base <target> --gate "<build and tests>"`, the main checkout standing on the target; `--no-push` when the plan or
-   `push=never` says so). It runs the gate once more, merges, pushes and removes that worktree. Never force a push.
-   A push there deploys a live site: skill visual-safe-deploy does it.
-2. Fetch and run the overview again with the same `--target`. Every branch of the plan must read `merged`; look at the changed
-   files of the target against the plan, and `git status -sb` must be clean. Something is missing: stop, delete nothing, report.
-
-## 6. Clean up
-Only branches the plan names for deletion and that read `merged` in the overview of step 5, local and remote:
-1. With a worktree: `worktree.mjs remove --repo <repo> --name <folder> --branch <branch> --base <target>`. It refuses unsaved
-   files; report its reason and never add `--force` on your own.
-2. Local without one: `git branch -d <branch>`. `-D` only for a branch that reads `squash-merged` and that the plan names.
-3. Remote: `git push <remote> --delete <branch>`, only when `git merge-base --is-ancestor <remote>/<branch> <target>` succeeds
-   after a fresh fetch: someone may have pushed to it meanwhile.
-4. A branch that was not merged stays, local and remote.
-
-## 7. Report and stop
-- Report: examined, chosen, merged and skipped branches (why), conflicts and decisions, build, tests, review, deleted
-  branches with their last commit id (`git branch <name> <id>` brings one back), what is still open.
-- Update the saved plan: what landed, what is left with branch and commit, open questions, how to run the checks.
-- Then stop. No other development work, even when a skipped branch looks easy to finish.
-
-## Gotchas
-- Two branches that each merge cleanly can still break each other: test after every merge, not only at the end.
-- `squash-merged` means that merging the branch would change nothing. Its commits are still not in the target, so `git branch -d` refuses it.
-- A squash-merged branch whose lines were changed again in the target shows as open: read its diff before you call it lost work.
-- Branch numbers change between two runs: write names and commits in the plan, never numbers.
+## Steps 4-7: merge, land, clean up, report
+After the yes (a clean-up-only job needs it too: its plan is the list of branches to delete, local and remote) -> `references/merge-and-clean-up.md`: "4. Merge", "5. Land and check",
+"6. Clean up", "7. Report and stop". Never force a push. Delete only what the plan names and the overview reads as `merged` (or `squash-merged`, as "6. Clean up" says).

@@ -5,14 +5,14 @@ description: Use when a session or milestone ends (wrap up, leave notes true) or
 
 # Session closeout
 
-The next session (maybe another account, maybe weeks later) starts with only the notes. Stale notes cost more than
-none, so record the current truth with dates, and leave no hidden leftovers (running servers, locked folders,
-half-merged branches) — but never clean up what another session is still using.
+The next session (maybe another account, weeks later) starts with only the notes: record the current truth with
+dates, and leave no hidden leftovers (running servers, locked folders, half-merged branches), but never clean up what
+another session is still using.
 
-Relation to usage-pacing-and-stable-stop: that skill owns the budget gates, the hard-stop schedule and the
-merge/push/CI part of a wrap-up; this one does the notes, memory and cleanup. program-ledger keeps the multi-session
-plan and resume point — update its ledger in step 4 when the project has one. Processes other sessions left running
-are stop-stale-processes' job, and only when the user asks for it.
+usage-pacing-and-stable-stop owns the budget gates, the hard-stop schedule and the merge/push/CI part of a wrap-up;
+this skill does the notes, memory and cleanup. program-ledger keeps the multi-session plan and resume point: update its
+ledger in step 4 when the project has one. Processes other sessions left running are stop-stale-processes' job, and
+only when the user asks for it.
 
 Script paths are in the skills' folders: `node "{{agents:skills-dir}}/<skill>/scripts/<file>"` (the quoted `$HOME`
 form works in PowerShell and Git Bash; a quoted `~` is not expanded).
@@ -44,26 +44,22 @@ list to the current truth).
    commands). **After a context compaction** (or a resume) your memory of what you created is gone: put in `--mine`
    only names a written record proves (the plan's helper table, the rules file, command output still visible);
    everything else is "not mine → ask", however familiar the name looks. Glob matching is case-insensitive on Windows
-   and macOS (`My-Site-wt-*` = `my-site-wt-*`, as the file system treats them), case-sensitive on Linux.
+   and macOS (`My-Site-wt-*` = `my-site-wt-*`), case-sensitive on Linux.
    Only `--mine` items can come out `SAFE-TO-REMOVE (yours, merged, clean)`; merged, clean items of others say
    `MERGED-CLEAN (… ask …)`. Every date shows its age; `recent` (< 6 h) may be another session still running. A repo
-   that is not a git repo, or an `origin/<base>` that cannot be compared, prints `unknown` — never read that as clean; a worktree whose git status fails shows `changed-files=unknown` and stays KEEP.
-3. **Clean up only what this session created** — parallel sessions share these folders, and deleting a live
-   session's worktree loses its uncommitted work:
+   that is not a git repo, or an `origin/<base>` that cannot be compared, prints `unknown`: never read that as clean; a worktree whose git status fails shows `changed-files=unknown` and stays KEEP.
+3. **Clean up only what this session created** (deleting a live session's worktree loses its uncommitted work):
    - stop its servers ({{agents:session-closeout-2}});
    - SAFE-TO-REMOVE worktrees, recent ones too: `node "{{agents:skills-dir}}/parallel-helpers/scripts/worktree.mjs" remove --repo <repo> --name <folder> --branch <branch>`
      (leave out `--branch` for a detached one; it refuses uncommitted work, git-ignored files that exist nowhere else,
      a locked worktree, one with another worktree inside, the main checkout and any folder `git worktree list` does not
-     name for that repo, exit 1 with a `reason` — report the reason, never add `--force` or delete it another way);
+     name for that repo, exit 1 with a `reason`: report the reason, never add `--force` or delete it another way);
    - its temp folders and logs: `node "{{agents:skills-dir}}/windows-dev-env/scripts/remove-folder.mjs" --path <folder>`
      on Windows (exit 1 = something refused or locked → step 7);
-   - without those scripts: remove a `node_modules` junction first (only the link: windows-dev-env `reference.md`) and
-     read `git -C <wt> status --porcelain --ignored` (git deletes ignored files without a word); then
-     `git worktree remove <wt>` (no `--force`; a refusal means uncommitted work — report it), `git worktree prune`,
-     `git branch -d <b>`, each a separate command;
+   - without those scripts -> `references/without-scripts.md`;
    - anything not matched by `--mine` (above all when recent), and anything unmerged or uncommitted: list it, never touch it, ask.
 4. **Update the state notes** (absolute dates, commit SHAs, what is live, what is next). First compare every SHA the
-   notes mention with the truth (`git -C <repo> rev-parse --short main`, the live version file) — other sessions
+   notes mention with the truth (`git -C <repo> rev-parse --short main`, the live version file): other sessions
    may have moved them:
    - the project instructions' "Current state" lines (short; point to records, don't duplicate them);
    - the project context file (a new short section per milestone);
@@ -72,7 +68,7 @@ list to the current truth).
      id, worktree and next step present; format in program-ledger "In-flight table"), or `wip.md` deleted when done;
    - if the profile keeps a deploy baseline: confirm the last deploy was verified live and the baseline re-recorded;
      if not, it becomes a pending item.
-5. **Update memory** — one fact per file, with frontmatter (`name`, `description`, `metadata.type`), **Why:** and
+5. **Update memory**: one fact per file, with frontmatter (`name`, `description`, `metadata.type`), **Why:** and
    **How to apply:** lines for feedback/project facts, `[[links]]` to related memories; update an existing file
    rather than duplicating; delete facts that turned out wrong. Add or edit ONE index line per file in the index
    (`- [Title](file.md) — hook`). Convert "today/tomorrow" to dates.
@@ -86,15 +82,6 @@ list to the current truth).
    restart / in use by <job>), don't append duplicates.
 8. **Report** (owner-report format): what is done and live, and what was not finished, under Changes; a pending item only
    as a question or a human step. What comes next stays in the notes of steps 4 and 7.
-
-## Done checklist
-- [ ] Work merged/pushed (through gated-ship, with a go) or explicitly listed as unmerged
-- [ ] Servers stopped; this session's merged worktrees, branches, temp folders, logs removed; others' only listed
-      (after a compaction: "mine" only when a written record proves it, else asked)
-- [ ] Current-state lines, context file and plan record updated with dates and SHAs
-- [ ] Memory: one fact per file + index line; no duplicates; relative dates converted
-- [ ] DONE-log + schedule updated (if the project has them)
-- [ ] Leftovers recorded as a PENDING memory with its check command
 
 ## Hard rules
 - Never delete another session's worktrees, temp folders or servers, unmerged work, or anything with uncommitted

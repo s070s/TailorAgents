@@ -11,23 +11,22 @@ One self-contained JSON file per task in `.agents/project/tasks/` (schema 2.3); 
 
 ## Plan tasks
 1. Read `REQUIREMENTS.md`, `CONVENTIONS.md`, `ARCHITECTURE.md`, `STACK.md` and `config.json` in `.agents/project/`. No `config.json` there yet → skill project-init first.
-2. Cut the work by the task rules below. A requirement that is missing or ambiguous is asked of the owner before the rows are written (as the workflow `clarify` level allows), never guessed.
+2. Cut the work by the task rules below; a gap is asked (rules 4 and 5) before the rows are written.
 3. Write the rows as one JSON array in a scratch file outside the repo: `id` (`<prefix>-001`, prefix from `config.json`), `title` (imperative), `objective`, `order`, `depends_on`, requirements with the IDs from `REQUIREMENTS.md`, `ac` (every row: expected behaviour, each with its `verification_method`), `files`, `commands`, `guidance`, `out_of_scope` where the line is not obvious, `source_ref` (for example `REQUIREMENTS.md FR-003`). All row fields: Row fields below.
 4. Validation commands must exist in the repo (a package script, task or file that is there); `config.json` `validation_commands` are added to every task.
 5. `T requirements` (the file itself must be sound), then `T import <rows.json>` (it refuses to overwrite; `--force` only to replace your own fresh import), then `T check`. One more task later: `T add <id> --title … --objective … --criteria … --verify <method>`.
 
 ## Work a task
 - Resume: `T next` (the resume task), then `T show <id>` for its title, objective, dependencies, files, criteria, commands and limits; read `tasks/<id>.json` only when more is needed; `T show <id> --full` adds the fixed texts (rules, checks, retry limit, report format), which task files no longer hold.
-- Before starting: a requirement of the task that is missing or ambiguous is a specific question to the owner (as the workflow `clarify` level allows) or `blocked_owner`, never a guess; work stays inside the task's scope (task rules below).
+- Before starting and while working: task rules 4 to 6.
 - Start: `T set <id> doing --base <short sha of HEAD> --branch <branch>` (refused while a dependency is open, `--force` overrides; refused once the template's `retry_policy.max_attempts` attempts are used, `--retry` allows one more; a repeated `doing` is no new attempt).
 - Done: after its commit, `T set <id> done --commit <sha> --result AC-001=pass:"<evidence>"`, one `--result` per acceptance criterion (a failing one: `fail:"<evidence>"`; then the task is not done). Under `tests=tdd` the evidence carries each behaviour's failing and passing run (`RED …`, `GREEN …`, skill tdd).
 - Stuck: `T set <id> blocked --error "<what failed>" --note "<how to resume>"`; owner needed: `T set <id> blocked_owner --reason "<why only the owner>" --action "<what the owner does>" --resume "<when work resumes>"` (all three required unless the file has them).
 - Too big: skill task-decompose, then `T split <id> <rows.json>`.
-- Change a task: `T edit <id> [--title …] [--objective …] [--order N] [--depends-on a,b | --no-depends-on] [--files path=purpose] [--criteria text] [--verify <method>] [--requirements "FR-001=text"] [--nfr "NFR-001|category|target|method=text"] [--guidance text] [--out-of-scope text] [--command "command # purpose"]`; never the status. A list option replaces the whole list: repeat it for every entry that stays, `--requirements` for the FR or BR list it names (the command prints the old and new number, `criteria 3 -> 1`). New criteria clear the stored results; without `--verify` they keep the method all the old ones share, else `source_inspection`.
+- Change a task (`T edit`), or a project still in a handoffs folder (`T adopt`): read `references/change-task.md` first.
 - Drop: `T drop <id> --reason "<reason>"`; never delete a task once work started, never reuse its ID (`T coverage` counts a dropped task for nothing).
 - Status, git and timestamp fields change only through `set` and `drop`; do not edit the files by hand, `TASKS.md` and `index.json` are rebuilt after every command (`T build` after any other change).
 - `T check` before every commit that touches `.agents/project/`; it must print ok.
-- A project still in a handoffs folder: `T adopt <handoffs project folder>` copies it in (source untouched; it names what it did not copy), then `T check`.
 
 ## Task rules
 Every task (a task file, a row, a subtask) meets all seven:

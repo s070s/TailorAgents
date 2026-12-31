@@ -1,13 +1,19 @@
 # client-content-guard — reference
 
 ## Preview
-The script lives in the web-quality-audit skill:
+Check the live version (`/build-info.json` or similar) first: a remembered version may be older than live and the
+preview would start from the wrong page. The script lives in the web-quality-audit skill:
 ```
 node "{{agents:skills-dir}}/web-quality-audit/scripts/preview-css.mjs" --url <page> --find-variable --out <folder>
 node "{{agents:skills-dir}}/web-quality-audit/scripts/preview-css.mjs" --url <page> --css ":root { --<variable>: <colour> !important }" [--focus "main p"] [--width 390] [--color-scheme dark] --out <folder>
 ```
 - `--color-scheme dark` emulates the visitor's dark mode; its shots are `before-dark.png` / `after-dark.png`, so the
-  light and dark runs can share one `--out` folder.
+  light and dark runs can share one `--out` folder. When the site has a dark theme, run the same preview twice: as is
+  (light), then with `--color-scheme dark`.
+- Send the shots (owner-report skill) with the measured effect written as `<old> → <new>:1`, numbers copied from this
+  run's output only, never typed in before the run.
+- Sending files: as the owner-report skill says (no sending tool: list each full absolute path; never write
+  "attached" or "sent" for a file that was not sent).
 - The first call names the CSS variable that holds the sample's colour, so you change the right token.
 - It loads the page GET-only (no trackers), plays scroll animations once, scrolls a sample into view and shoots
   before/after at the same scroll.

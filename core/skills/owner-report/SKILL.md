@@ -41,19 +41,12 @@ stray message cannot be taken back.
    ("needs the client's OK — you ask them; we never contact them"). Ask only the questions the task raised.
    If they answer with something that reframes the question, answer that reframed question directly.
    Use the {{agents:owner-report-1}} when one quick answer unblocks you; numbered text for packs or when they are away.
-4. **Human steps:** exact click path with the names exactly as shown on screen, in order, with the value to enter:
-   `Cloudflare → Workers & Pages → <project name, checked> → Settings → Variables and Secrets → Add → Name: STAFF_EMAILS → Save`.
-   **One human step = one numbered item of at most 2 sentences:** sentence 1 is the click path, sentence 2 the value
-   format (e.g. "addresses separated by commas"; if you cannot see the screen, add "the name may differ slightly" in
-   that same sentence). Why you cannot do it (needs their login, payment, legal) goes once in the section's opening
-   line, not in an item; "reply done" (or what to send back) is its own last numbered item. Example:
-   `Human Only Steps — these need your Cloudflare login.`
-   `1. Cloudflare → … → Add → Name: STAFF_EMAILS → Save. Value: staff addresses separated by commas (button names may differ slightly).`
-   `2. Reply "done" here (never paste a password or key into chat).`
+4. **Human steps:** before writing one, read `references/human-steps.md` (click path, value format, one step per item, "reply done").
    **Never guess a name or ID** (a Cloudflare project or worker, an account, a secret's type): take it from the
    profile, the repo's config (e.g. `wrangler.jsonc` `name`) or this session's output; else say where they can see
    it ("the project whose address is <live URL>") or ask. Why: a secret added to the wrong project silently breaks
    the right one.
+   Never ask the reader to paste a password, key or token into chat; tell them where to enter it themselves.
 5. **Screenshots:** for anything visible, send before/after pairs (same page, width and scroll) — at most 4 files, or
    one side-by-side sheet (web-quality-audit `compare-sheet.mjs`).
    A preview of a proposed change is made without saving or deploying any change. Shoot only public pages or the editor's content
@@ -69,17 +62,9 @@ stray message cannot be taken back.
    final. Numbers (ratios, counts, sizes) come from a run in this session; otherwise leave them out. A message
    meant to be sent holds no placeholders (`<N>`, "XX", "[name]") and no number written before the run that
    measures it: write the message after the run, or send only what is known and say what is still running.
-
-## Done checklist
-- [ ] Result in the first line; "live" only if verified live
-- [ ] Only applicable sections; every item ≤ 2 sentences, plain words, no internal notes
-- [ ] Questions numbered, recommended option first, consequence per option, whose OK it needs
-- [ ] Each human step one numbered item of at most 2 sentences (click path, then value format); why in the section line; "reply done" its own item
-- [ ] Screenshots sent, or their absolute paths given (never "attached" without a send), with no personal data; long packs as {{agents:owner-report-5}}
-- [ ] No guessed names/IDs, no placeholders, no number that this session did not measure
+   Screenshots are sent or their absolute paths given; long packs go as {{agents:owner-report-5}}.
 
 ## Hard rules
 - Write to the Owner only; never contact the client.
-- Never ask the reader to paste a password, key or token into chat; tell them where to enter it themselves.
 - Never claim something is done, live or passing unless you verified it; say plainly what failed or was skipped.
 - Don't hide uncertainty in jargon; don't pad with recaps.

@@ -5,8 +5,8 @@ description: Change what a client's live site says or shows (texts, photos, sett
 
 # Client content guard
 
-The client owns their words, photos and brand. A well-meant "improvement" that nobody approved is a broken promise,
-and a stray test message to a real client is embarrassing and impossible to take back.
+The client owns their words, photos and brand. An "improvement" nobody approved is a broken promise, and a stray test
+message to a real client cannot be taken back.
 
 ## 0. Read the project profile first
 Read {{agents:project-profile}} (walk up from the working directory): the client's name and site, what counts as
@@ -39,16 +39,8 @@ workspace root (above the repos) only after the user's OK; until then use the an
   visual-safe-deploy compare first.
 
 ## Preview without saving
-To show a proposal (a colour, spacing, font, hidden element) without touching the repo or the live site, use the
-web-quality-audit skill's `preview-css.mjs` — GET-only (no trackers), before/after shots at the same scroll, and it
-prints colour, font and contrast. Commands, font loading and the visible-browser variant: `reference.md` → "Preview".
-Check the live version (`/build-info.json` or similar) first: a remembered version may be older than live and the
-preview would start from the wrong page. When the site has a dark theme, run the same preview twice: as is (light),
-then with `--color-scheme dark` (shots `before-dark.png` / `after-dark.png` in the same folder). Send the shots
-(owner-report skill) with the measured effect written as `<old> → <new>:1`, numbers copied from this run's output
-only, never typed in before the run.
-**Sending files:** as the owner-report skill says (no sending tool: list each full absolute path; never write
-"attached" or "sent" for a file that was not sent).
+To show a proposal (a colour, spacing, font, hidden element) without touching the repo or the live site ->
+`reference.md` → "Preview" (commands, live-version check, dark theme, sending the shots).
 
 ## Safe testing and personal data
 - Read public pages freely (site, directory profiles, map listings). Never press call, book, message, WhatsApp/Viber,
@@ -73,16 +65,9 @@ only, never typed in before the run.
 3. Approving the wording is not a deploy go. Send the before/after shots and ask "put it live now?", unless the
    Owner's approval already said so; then deploy by visual-safe-deploy.
 
-## Done checklist
-- [ ] Every content/look change traced to an approved item, or only proposed (say "proposed, nothing changed")
-- [ ] Brand colours untouched unless asked; render compare shows only approved differences
-- [ ] Previews done by injected CSS only (light, plus `--color-scheme dark` when the site has a dark theme); screenshots
-      sent with a file tool or listed by absolute path (never "attached" without a send); no personal data in any shot
-- [ ] No contact with the client, no live form/booking/sign-up touched; untestable delivery named as a Human Only step
-- [ ] Approved-items list read first (unreadable → proposals only, nothing changed, asked where it is); updated after every OK and No, with date
-      and languages; the report names the file and says which items were not changed and why
-
 ## Hard rules
 - No content change without a field-by-field OK. No brand-colour change unless asked.
-- Never contact the client; never submit, book, sign up or call — not even "just to test".
+- Never contact the client; never submit, book, sign up or call, not even "just to test".
 - Never read secrets or tokens (profile "Forbidden" list); never copy client personal data anywhere.
+- The report says "proposed, nothing changed" when you only proposed, names the approved-items file, and says which
+  items were not changed and why.

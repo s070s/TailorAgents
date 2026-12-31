@@ -5,14 +5,12 @@ description: "Use when Node/npm/Next.js misbehaves on Windows: slow tests or bui
 
 # Windows dev environment
 
-Relation to windows-agent-traps: that skill owns what any agent shell does wrong on Windows — scripted edits,
-encoding, CRLF, Git Bash paths, exit codes, process killing. This one is the Node/Next.js toolchain; overlapping
-recipes in both skills agree. In a Node-only repo, `edit-keep-eol.mjs` here is the no-Python equivalent of its
-scripted-edit recipe.
+Node/Next.js toolchain only; scripted edits, encoding, CRLF, Git Bash paths, exit codes and process killing are skill
+windows-agent-traps (overlapping recipes agree; in a Node-only repo `edit-keep-eol.mjs` is its no-Python scripted edit).
 
-Recipes that avoid the usual Windows traps. Read the matching section in `reference.md` when one applies; the two
-scripts cover the most common ones. Script paths: `node "{{agents:skills-dir}}/windows-dev-env/scripts/<file>"` (the
-quoted `$HOME` form works in PowerShell and Git Bash; `~` does not reach node from PowerShell).
+Open the matching section of `reference.md` when one applies. Script paths:
+`node "{{agents:skills-dir}}/windows-dev-env/scripts/<file>"` (the quoted `$HOME` form works in PowerShell and Git Bash;
+`~` does not reach node from PowerShell).
 
 ## 0. Read the project profile first
 Read {{agents:project-profile}} (walk up from the working directory): shell preference, line-ending rule, temp
@@ -25,43 +23,33 @@ there a system Chrome. Write the profile and continue.
   tools (first choice) or a node script; never `sed -i` in Git Bash (it drops the CRs). Find-and-replace in one file
   that keeps its endings and BOM:
   `node "{{agents:skills-dir}}/windows-dev-env/scripts/edit-keep-eol.mjs" --file <f> --find "<text>" --replace "<text>" [--all]`.
-  Non-ASCII text (Greek): write the texts to UTF-8 files with the file-write tool and pass `--find-file`/`--replace-file` —
-  the console code page can mangle it on the command line, and a mangled find just reports "not found". A closing
-  newline in both files or in neither: when the text stands only inside lines it is left off, and the output says so,
-  or how many places inside lines it did not change. The script refuses mixed-ending and non-UTF-8 files. Verify with
-  the full `git diff` (not `--stat`): only the intended lines.
+  Non-ASCII text: pass `--find-file`/`--replace-file` (UTF-8 files written with the file-write tool); on the command line
+  it can be mangled and only reports "not found". What the script refuses and how it treats a closing newline:
+  `reference.md`, Line endings.
 - **Slow tests/builds:** antivirus scans `%TEMP%`, `<temp>` included. When the profile names an AV-excluded work
   folder, set `TEMP` and `TMP` to a run folder inside it for test/build/editor runs and delete it afterwards. Test
   browsers are the exception: their `TEMP`/`TMP` is always `<temp>/browser-profiles` (Git Bash
   `{{agents:temp-git-bash}}/browser-profiles`), a persistent profile only under `<temp>/browser-profiles/persistent/<project>-<purpose>`;
   the {{agents:sweep-hook}} cleans leftovers.
-- **node_modules in a worktree:** in PowerShell (Git Bash rewrites `/E` and eats the backslashes)
-  `robocopy "<repo>\node_modules" "<wt>\node_modules" /E /MT:16 /NFL /NDL /NJH /NJS /NP` — exit code 1 means
-  success (0–7 are fine). A junction (`New-Item -ItemType Junction`) is fast but bundlers (Turbopack/Next build,
-  `next dev`) refuse it: junction = typecheck/lint/test only. Is it a junction?
-  `(Get-Item <path>).LinkType` → `Junction`. In a repo with workspaces both ways load the repo's own packages from the
-  main checkout: use parallel-helpers `worktree.mjs add --node-modules copy`, which links them to the worktree.
+- **node_modules in a worktree:** a junction is for typecheck/lint/test only (bundlers refuse it); build or dev server
+  needs a copy; a repo with workspaces needs parallel-helpers `worktree.mjs add --node-modules copy`. Commands:
+  `reference.md`, node_modules for worktrees.
 - **Remove a stubborn folder:** `node "{{agents:skills-dir}}/windows-dev-env/scripts/remove-folder.mjs" --path <folder>`
-  — a `--path` that is itself a junction is unlinked only (target untouched); junctions inside are unlinked before
-  the delete; long paths are emptied by mirroring; locks are reported with the likely holder. It refuses a drive
-  root, the home folder (and the Users folder), the Windows, Program Files and ProgramData folders, a main repo
-  checkout, a `.git` folder and a folder holding the cwd; exit 1 = something refused or still there. It also refuses
-  a folder with git repos anywhere in it and names them (not inside `%TEMP%`, where clones are throw-away): add
-  `--allow-repos` only when each one is a clone you made with nothing unpushed, or the user named them for deletion.
-  Never leave your shell's cwd inside a folder you remove.
+  (junction targets are not touched; dangerous folders are refused; exit 1 = something refused or still there). A folder
+  with git repos in it is refused, except inside `%TEMP%` (clones there count as throw-away and are deleted without a
+  warning: check them for unpushed work first): add `--allow-repos` only when each one is a clone you made with nothing unpushed, or
+  the user named them for deletion. Never leave your shell's cwd inside a folder you remove. What it refuses, locks:
+  `reference.md`, Deleting folders.
 - **Servers:** one dev server per checkout; never `build` in a checkout while its dev server or production server
   runs (the build replaces files under it). {{agents:windows-dev-env-1}}; worktree dev servers need cwd inside
   the worktree.
-- **Headless Chrome:** playwright-core loaded with `createRequire` from the npm cache (`npx playwright --version`
-  caches it) + `executablePath` of the system Chrome; no browser download. The in-app browser pane pauses animations
-  and scrolling while hidden — use headless Chrome for anything timing-related. It refuses `about:blank`, and closing
-  its last tab closes the pane: park an idle tab on `data:,` instead (2026-11-17).
+- **Headless Chrome** (no browser download), or any use of the in-app browser pane (it pauses while hidden, refuses
+  `about:blank` and closes with its last tab): `reference.md`, Headless Chrome.
 
 ## Done checklist
-- [ ] Edited files keep their line endings (full `git diff` shows only the intended lines)
+- [ ] Edited files keep their line endings (full `git diff`, not `--stat`, shows only the intended lines)
 - [ ] TEMP/TMP override folders deleted after use
 - [ ] No junction left that a later build will trip over; no folder left half-deleted
-- [ ] Servers stopped before building in the same checkout
 
 ## Hard rules
 - Never read secrets or tokens. No new packages (scripts use Node built-ins). Free tools only.

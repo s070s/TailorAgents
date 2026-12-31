@@ -12,6 +12,10 @@
 - `--find-file`/`--replace-file`: a BOM is dropped, a file that is not UTF-8 is refused. Texts are matched as given first;
   only when that finds nothing are they tried without their closing newline. A closing newline in the replace file only
   is refused (it would break the line in two); `--keep-final-newline` takes both files exactly as they are.
+- A closing newline in both files or in neither: when the text stands only inside lines it is left off, and the output
+  says so, or how many places inside lines it did not change.
+- Non-ASCII text (Greek): the console code page can mangle it on the command line, and a mangled find just reports
+  "not found"; use `--find-file`/`--replace-file`.
 - A fresh `git clone` can differ from an existing checkout only in endings of a few files; use the real checkout or
   `git update-index --assume-unchanged <file>` for test baselines.
 
@@ -28,6 +32,9 @@
 | typecheck, lint, unit tests | junction: `New-Item -ItemType Junction -Path <wt>\node_modules -Target <repo>\node_modules` | no (bundlers reject it) |
 | build, dev server, e2e | robocopy copy, in PowerShell: `robocopy "<repo>\node_modules" "<wt>\node_modules" /E /MT:16` (exit ≤ 7 = ok, 1 = copied) | yes |
 | any of these in a repo with workspaces | parallel-helpers `worktree.mjs add --node-modules copy`: both ways above load the repo's own packages from the main checkout, not from the branch. Packages with a node_modules of their own (pnpm): run the install in the worktree instead | yes |
+Run robocopy in PowerShell: Git Bash rewrites `/E` and eats the backslashes. Full form:
+`robocopy "<repo>\node_modules" "<wt>\node_modules" /E /MT:16 /NFL /NDL /NJH /NJS /NP` (exit codes 0–7 are fine, 1 means
+success). Turbopack/Next build and `next dev` refuse a junction.
 Remove a junction before deleting the worktree: `scripts/remove-folder.mjs --path <wt>\node_modules` (a junction
 `--path` is unlinked only) or `[System.IO.Directory]::Delete("<wt>\node_modules")` (link only — never add `$true`).
 `Remove-Item -Recurse` on a junction can delete the TARGET. Check first: `(Get-Item <path>).LinkType` → `Junction`.
@@ -38,6 +45,11 @@ Remove a junction before deleting the worktree: `scripts/remove-folder.mjs --pat
    `locked` line. `it holds <n> git repositories: …` = nothing was deleted; check each one for unpushed work
    (`git -C <repo> log HEAD --branches --not --remotes --oneline`, `git status`, `git stash list`) before `--allow-repos`.
    A `locked … (could not check or unlink: <links>; nothing deleted …)` line = a junction or symlink inside could not be removed and nothing was deleted: remove that link with `[System.IO.Directory]::Delete("<link>")` (never `$true`), then rerun.
+   A `--path` that is itself a junction is unlinked only (target untouched); junctions inside are unlinked before the
+   delete; long paths are emptied by mirroring; locks are reported with the likely holder. It refuses a drive root, the
+   home folder (and the Users folder), the Windows, Program Files and ProgramData folders, a main repo checkout, a `.git`
+   folder and a folder holding the cwd; exit 1 = something refused or still there. It also refuses a folder with git repos
+   anywhere in it and names them (not inside `%TEMP%`, where clones are throw-away).
 2. "path too long": robocopy `/MIR` of an empty folder over it (the script does this).
 3. "locked": the script names processes whose command line mentions the folder (often `chrome.exe --user-data-dir=<folder>`).
    The match ignores slash style and case. A holder this session started: `Stop-Process -Id <pid>`, retry. One it did
@@ -60,4 +72,7 @@ Remove a junction before deleting the worktree: `scripts/remove-folder.mjs --pat
   load with `createRequire(import.meta.url)(<that folder>)`; set `PLAYWRIGHT_CORE` to pin it.
 - `chromium.launch({ executablePath: process.env.CHROME_PATH })` — `CHROME_PATH` from the profile (default install:
   `C:/Program Files/Google/Chrome/Application/chrome.exe`).
+- playwright-core + the system Chrome need no browser download.
+- The in-app browser pane pauses animations and scrolling while hidden: use headless Chrome for anything timing-related.
+  It refuses `about:blank`, and closing its last tab closes the pane: park an idle tab on `data:,` instead (2026-11-17).
 - Antivirus HTTPS scanning can decompress responses: transfer sizes measured locally look bigger than real.

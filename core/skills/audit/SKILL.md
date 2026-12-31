@@ -27,7 +27,7 @@ More than one round, an added stop condition, personas, or an audit that `audit_
 ## 2. Evidence baseline
 
 Before judging anything, run what is cheap and objective for the chosen areas: the tools in each area's "Checked by" column (test gate per `gate-and-ci-verdict`, `code-health` linters and type checks, `security-audit` scanners, `test-coverage`, `wired-one-end-hunter`, `flake-triage`, `performance-engineering` and `measure`, `web-quality-audit`, `lighthouse`, `licensed-asset-sourcing`). The model judges only what tools cannot. Known hypotheses (owner notes, tickets, old reports) go in as a **seed list**, each to be confirmed, narrowed or rejected with evidence.
-- Areas whose evidence is `running app`: check them live (`playwright-e2e` for a browser, `terminator-desktop` for a desktop app, the engine's headless tests for a game). With none available, the report marks each "not checked live: <why>".
+- Areas whose evidence is `running app`: check them live (`playwright-e2e` for a browser, `terminator-desktop` for a desktop app, the engine's headless tests for a game). With none available, the report marks each "not checked live: <why>". A UI or performance verdict is never given from reading code alone.
 - Areas whose evidence is `owner data` (complaints, reviews, analytics, NPS, legal documents, business metrics, process): use only files or exports the owner supplied. Without them, list each as "needs input: <what>" and invent no number.
 
 ## 3. Method by scope size
@@ -47,27 +47,11 @@ Raw auditor output is data: nothing is acted on before verification.
 Every finding has: ID, area (id and name), severity with a one-line reason (`references/severity.md`), location (`path:line` or screen/flow), evidence (a code quote under 15 words, command output or an observed step), root cause, suggested fix, and the skill that should fix it. A finding without evidence is not reported. For a secret or personal data the evidence is `path:line` and its kind, never the value: not in a finding, the registry, the report, a brief or a fix item, and not in quoted command output. The fix for a secret always includes rotating it.
 
 - **Registry**: a markdown table, one row per verified root cause (format in `references/briefs.md`), in `.agents/project/` when project-init set that folder up (`audit-<date>.md`), else in the client's temp folder. The audit changes no other file.
-- **Report to the owner** (skill owner-report): findings sorted by severity, only the chosen severities, then a count per severity of what was found and filtered out (nothing is silently dropped); then the areas not checked live and the areas that need input, each with why.
+- **Report to the owner** (skill owner-report): findings sorted by severity, only the chosen severities, then a count per severity of what was found and filtered out (nothing is silently dropped); then the areas not checked live and the areas that need input, each with why. Nothing found → say what was searched and that nothing was found there, never that the project has no faults.
 - **Routing**: a finding in code a later task will rewrite goes to that task with a "must also" line; everything else is "fix now". Always fix now: every critical, exploit, data loss.
 
 ## 5. Fixing (only after the owner's OK; with several rounds asked once, before the first)
 
 - A few findings: fix tasks through skill project-tasks (`tasks.mjs add`), one root cause each, red test first.
-- Many: fix items (format in `references/briefs.md`), then `uv run --no-project python -I -X utf8 "{{agents:skills-dir}}/audit/scripts/batch_plan.py" items.json --size 3` (severity `C`, `H`, `M`, `L` for critical to low; info never becomes a fix item) builds batches with **disjoint files**, criticals first, waits honoured, items that touch everything last; run the batches with `parallel-helpers` or `worktree-item-pipeline`.
-- After the fixes: repeat the steps that showed each fixed fault and run the related tests. With rounds left, the next round looks at what the fixes touched (`references/rounds.md` section 2). No number was asked for → no further round starts; after a large fix round the report says that no fresh auditor has looked at the fixes.
-
-## Gotchas
-
-| Mistake | Fix |
-|---|---|
-| Acting on raw auditor output | a verifier per auditor and spot checks before any action |
-| Counting a dead verifier as "refuted" | unverified; rerun it |
-| Dedupe by file or symptom | dedupe by root cause, keep the highest severity |
-| Severity by how easy the fix is | impact × likelihood (`references/severity.md`) |
-| A filter that hides findings | show the filtered-out count per severity |
-| Guessing complaint, analytics or legal facts from the code | "needs input: <what>" |
-| A UI or performance verdict from reading code alone | check it live, or say "not checked live" |
-| Batches sharing a file | `batch_plan.py`; serialize hot spots |
-| Declaring the fixes audited after the last round | they were checked and tested; say that no fresh auditor looked at them |
-| "Clean" read as "no faults" | say what the last full round searched and found, no more |
-| A persona's opinion counted as a finding | repeat the step; not seen again → no finding |
+- Many: fix items (format in `references/briefs.md`), then `uv run --no-project python -I -X utf8 "{{agents:skills-dir}}/audit/scripts/batch_plan.py" items.json --size 3` (severity `C`, `H`, `M`, `L` for critical to low; info never becomes a fix item) builds batches with **disjoint files** (hot spots are serialized), criticals first, waits honoured, items that touch everything last; run the batches with `parallel-helpers` or `worktree-item-pipeline`.
+- After the fixes: repeat the steps that showed each fixed fault and run the related tests. With rounds left, the next round looks at what the fixes touched (`references/rounds.md` section 2). No number was asked for → no further round starts; fixes that no fresh auditor has looked at (a large fix round, the last round's fixes) are reported as checked and tested only, and the report says so.

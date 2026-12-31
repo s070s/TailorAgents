@@ -5,7 +5,7 @@ description: "Create or rework an agent skill: layout, trigger-first description
 
 # Skill authoring
 
-How to write a skill that loads at the right moment, stays short, and leaves mechanical work to scripts. The first part holds for a skill in any project; "In TailorAgents" adds this repo's own steps.
+How to write a skill that loads at the right moment, stays short, and leaves mechanical work to scripts. It holds for a skill in any project.
 
 ## Folder layout
 One folder per skill, named like the skill (lowercase, hyphens). Only what the skill needs:
@@ -43,13 +43,4 @@ Anything mechanical (finding files, parsing output, counting, renaming in bulk, 
 - To run one: a fresh subagent that may read only the skill folder gets the `prompt` and answers with what it would do, step by step; a second pass checks each assertion against that answer, pass or fail with the line that shows it. Fix the skill (not the assertion) when a correct reading of the skill would fail it.
 
 ## In TailorAgents
-- The skill lives in `core/skills/<name>/` and installs for every client. The body stays client-agnostic: no client-only tool names, paths or commands. Text that must differ per client goes in a named slot (`agents:<slot>` in double braces) filled from every `clients/<client>/phrases.json`; `tools/render.mjs` refuses an unknown slot and a slot no file uses. A file only one client needs goes in `clients/<client>/files/` and gets a row in `docs/PARITY.md`.
-- Add the skill's rendered paths to each `tests/render-fresh/<client>.paths.txt` (in sorted place), a `skill:<name>` row to `docs/PARITY.md`, and a line to the README's skill list.
-- Descriptions: `tests/repo.test.mjs` prints each client's total against the 8000-character budget; keep each client under 7850. Claude Code counts names too (list lines), so a short name helps. Shorten your own description first; shorten others only in a separate commit.
-- Run the scoped tests: `tests/repo.test.mjs`, `tests/render.test.mjs`, `tests/render-fresh.test.mjs`, `tests/parity.test.mjs` and `tests/isolation/static.test.mjs`, through the project's test command (AGENTS.md).
-
-## Gotchas
-- A description that summarises the body instead of naming the trigger loads late or never.
-- A skill that copies a rule keeps the old text after the rule changes: point to it.
-- A body that walks the model through file searches and parsing costs tokens on every use and gets it wrong sometimes: a script does it the same way each time.
-- Evals that only use the source project prove the skill works there, not that it is general.
+A skill of the TailorAgents repo -> read `references/tailoragents.md` before writing: slots, render lists, description budget, tests.

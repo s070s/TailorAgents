@@ -50,13 +50,9 @@ Start with unit, then upward. For each row:
 
 A test that is green once and red once: skill flake-triage, never a rerun until it is green.
 
-## 5. User acceptance tests
-For a person who does not know the code. Use `assets/uat-template.md`: start state, numbered steps, and what must be seen after each.
-- Steps that can be automated also become an e2e test; the script names it.
-- What only a person can judge (looks right, easy to understand) stays a manual step.
-- A manual script counts as `pass` only after somebody did it. Until then: `not tested: waits for <who>`.
+Acceptance tests (a row of level uat, a manual script) -> read `references/uat.md` first.
 
-## 6. Check and report
+## 5. Check and report
 1. Run all new tests together once, then what `test_end` says.
 2. `node "{{agents:skills-dir}}/test-suite/scripts/plan-check.mjs" "<plan>" --root "<project folder>" [--requirements "<REQUIREMENTS.md>"]`
    It names requirements without a row, tests that do not exist, tests never seen to fail, and red ones.
@@ -69,9 +65,5 @@ For a person who does not know the code. Use `assets/uat-template.md`: start sta
 - Only running tests, or saying whether they pass: the tests rule, skill gate-and-ci-verdict.
 
 ## Gotchas
-- Everything as e2e: slow, breaks often, and says "something is wrong" instead of what. Go down a level.
 - A mock of the very thing under test: the test passes with the code gone.
-- Expected values copied from the program's output: they protect today's faults.
 - Test data that hides the fault: 2 × 3 + 5 × 1 and 2 + 3 + 5 + 1 are both 11. The planted fault shows it.
-- A planted fault left in the code: `git diff` after each one.
-- "Live" tests that write: they create real orders, mails and accounts.
