@@ -1685,6 +1685,7 @@ describe('every refusal text of pre-bash.js has a case', () => {
     ['the redirect writes it', "the rule for shell writes into the client's own files refuses it first; this one is left for a config dir below temp"],
     ['never overwrite a secret file: ', 'needs a folder with a .env in it: "a template is copied to a .env that is not there yet ..." (this file)'],
     ['unsetting core.hooksPath turns the hooks off', 'needs a repo whose key points at a hook folder (this file)'],
+    ['pushes, publishes or deploys', 'needs a call made by a helper (tests/skills/orchestrator.test.mjs)'],
   ]);
   const LITERAL = /\b(?:stop|advise|lib\.block)\(\s*(?:HOOK,\s*)?(['"`])((?:\\.|(?!\1).)*)\1/g;
   // the texts of a rule table and of the constants that hold one
