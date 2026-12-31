@@ -59,7 +59,7 @@
     { "path": "~/.copilot/mcp-secrets/", "use": "copilot mcp list, or copilot mcp get <name>, without --json (they mask the values)" }
   ],
   "configsWithSecrets": ["<config>/mcp-config.json"],
-  "guardFiles": ["settings.json", "mcp-config.json", "agents/implementer.agent.md", "agents/reviewer.agent.md", "agents/searcher.agent.md"],
+  "guardFiles": ["settings.json", "mcp-config.json", "agents/implementer.agent.md", "agents/reviewer.agent.md", "agents/searcher.agent.md", "agents/researcher.agent.md", "agents/planner.agent.md", "agents/writer.agent.md", "agents/media-maker.agent.md", "agents/tester.agent.md", "agents/security-reviewer.agent.md", "agents/legal-reviewer.agent.md", "agents/releaser.agent.md", "agents/finance-analyst.agent.md"],
   "guardSwitches": ["disableAllHooks"],
   "guardSwitchCommands": [
     "^copilot\\n(?:.*\\n)*config\\n(?:.*\\n)*disableAllHooks(?:=|\\n)(?!(?:false|off|0|no)$)(?!--).",

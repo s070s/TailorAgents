@@ -5,7 +5,16 @@
     "agents": {
       "searcher": { "effortLevel": "low" },
       "implementer": { "effortLevel": "medium" },
-      "reviewer": { "effortLevel": "high" }
+      "reviewer": { "effortLevel": "high" },
+      "researcher": { "effortLevel": "medium" },
+      "planner": { "effortLevel": "high" },
+      "writer": { "effortLevel": "medium" },
+      "media-maker": { "effortLevel": "medium" },
+      "tester": { "effortLevel": "medium" },
+      "security-reviewer": { "effortLevel": "high" },
+      "legal-reviewer": { "effortLevel": "high" },
+      "releaser": { "effortLevel": "high" },
+      "finance-analyst": { "effortLevel": "high" }
     }
   }
 }

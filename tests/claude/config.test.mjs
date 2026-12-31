@@ -234,6 +234,15 @@ const AGENT_SETTINGS = {
   implementer: { model: 'sonnet', effort: 'medium', writes: true },
   reviewer: { model: 'opus', effort: 'high', writes: false },
   searcher: { model: 'haiku', effort: 'low', writes: false },
+  researcher: { model: 'sonnet', effort: 'medium', writes: false },
+  planner: { model: 'opus', effort: 'high', writes: false },
+  writer: { model: 'sonnet', effort: 'medium', writes: true },
+  'media-maker': { model: 'sonnet', effort: 'medium', writes: true },
+  tester: { model: 'sonnet', effort: 'medium', writes: true },
+  'security-reviewer': { model: 'opus', effort: 'high', writes: false },
+  'legal-reviewer': { model: 'opus', effort: 'high', writes: false },
+  releaser: { model: 'opus', effort: 'high', writes: false },
+  'finance-analyst': { model: 'sonnet', effort: 'high', writes: false },
 };
 const WRITE_TOOLS = ['Edit', 'Write', 'NotebookEdit', 'MultiEdit'];
 

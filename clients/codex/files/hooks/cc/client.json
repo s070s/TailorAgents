@@ -49,7 +49,7 @@
   "ownedPaths": ["~/.agents/skills"],
   "credentialPaths": [{ "path": "<config>/auth.json" }, { "path": "~/.codex/auth.json" }],
   "configsWithSecrets": ["<config>/config.toml"],
-  "guardFiles": ["hooks.json", "config.toml", "rules/tailor-agents.rules", "agents/implementer.toml", "agents/reviewer.toml", "agents/searcher.toml"],
+  "guardFiles": ["hooks.json", "config.toml", "rules/tailor-agents.rules", "agents/implementer.toml", "agents/reviewer.toml", "agents/searcher.toml", "agents/researcher.toml", "agents/planner.toml", "agents/writer.toml", "agents/media-maker.toml", "agents/tester.toml", "agents/security-reviewer.toml", "agents/legal-reviewer.toml", "agents/releaser.toml", "agents/finance-analyst.toml"],
   "tomlGuardSwitches": ["features.hooks", "features.codex_hooks"],
   "guardSwitchCommands": [
     "^codex\\n(?:.*\\n)*features\\n(?:-.*\\n)*disable\\n(?:-.*\\n)*(?:codex_)?hooks$",

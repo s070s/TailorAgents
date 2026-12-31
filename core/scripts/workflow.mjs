@@ -69,10 +69,13 @@ const EFFORT_LEVELS = ['max', 'xhigh', 'high', 'medium', 'low'];
 // Stand in a value list for any full model id, and for a helper's model with its effort.
 const FULL_MODEL_ID = 'claude-<id>';
 const MODEL_AND_EFFORT = '<model>/<effort>';
+// Stands for company folders of skill orchestrator, which names an unknown one when it reads the setting.
+const COMPANY_LIST = '<company>,...';
 // A value list entry that stands for a form of value, with the form; the entry itself is no value.
 const VALUE_FORMS = {
   [NUMBER_FROM_ONE]: WHOLE_NUMBER_FROM_ONE,
   [FULL_MODEL_ID]: /^claude-[a-z0-9][a-z0-9.-]{0,80}(\[1m\])?$/,
+  [COMPANY_LIST]: /^[a-z][a-z0-9-]*(,[a-z][a-z0-9-]*)*$/,
   [MODEL_AND_EFFORT]: new RegExp(`^(${MODEL_ALIASES.join('|')})/(${EFFORT_LEVELS.join('|')})$`),
 };
 const HELPER_KEYS = ['searcher', 'implementer', 'reviewer'];
@@ -111,6 +114,8 @@ const ALLOWED_VALUES = {
   searcher: HELPER_VALUES,
   implementer: HELPER_VALUES,
   reviewer: HELPER_VALUES,
+  companies: [COMPANY_LIST, 'all', 'off'],
+  vetoes: ['on', 'auto', 'off'],
 };
 const KEYS = Object.keys(ALLOWED_VALUES);
 
@@ -121,7 +126,7 @@ const MODEL_KEYS = ['model', 'effort', 'ultracode', 'model_fit', ...HELPER_KEYS]
 // The render fills this with yes or no; the source file counts as yes.
 const CLIENT_SWITCHES_MODELS = '{{agents:workflow-model-keys-act}}' !== 'no';
 // Changed only with `set`: no preset or area writes them.
-const SET_ONLY_KEYS = ['deadline', 'guard_failure', 'secret_use', ...MODEL_KEYS];
+const SET_ONLY_KEYS = ['deadline', 'guard_failure', 'secret_use', ...MODEL_KEYS, 'companies', 'vetoes'];
 // The value that wins from either file: a repository may tighten the user's choice, never loosen it.
 const STRICTER_VALUES = { secret_use: 'refuse' };
 // A list of globs instead of a fixed value set: read from the project file only, so it is not in ALLOWED_VALUES.
@@ -134,6 +139,7 @@ const DEFAULTS = {
   test_each_task: 'on', test_end: 'off', test_scope: 'all', test_gate: 'off', review: 'sized', review_small: '80', review_at: 'auto',
   review_push: 'agent', audit_rounds: 'off', commit: 'auto', push: 'ask', docs: 'on', report: 'brief', ci: 'off', flow: 'per-task', guard_failure: 'refuse', secret_use: 'allow',
   model: 'auto', effort: 'auto', ultracode: 'off', model_fit: 'off', searcher: 'auto', implementer: 'auto', reviewer: 'auto',
+  companies: 'software', vetoes: 'auto',
 };
 // The one table behind every ready-made choice. Each area has the same five levels: strict = the most thorough value of
 // every key, effective = most checks without stopping at each commit, balanced = the defaults, efficient = least usage
@@ -174,7 +180,7 @@ const AREA_LEVELS = {
 const AREA_NAMES = Object.keys(AREA_LEVELS);
 // A preset is its level in every area plus implement=on and audit_rounds=off (only `set` turns audits that start by
 // themselves on): all 19 ceremony keys in key order, never ci or flow (those
-// describe the project, not the leniency) nor deadline, guard_failure, secret_use and the model keys (the owner's own choices).
+// describe the project, not the leniency) nor deadline, guard_failure, secret_use, companies, vetoes and the model keys (the owner's own choices).
 function presetOfLevel(levelName) {
   const merged = Object.assign({ implement: 'on', audit_rounds: 'off' }, ...AREA_NAMES.map((areaName) => AREA_LEVELS[areaName][levelName]));
   const ceremonyKeys = KEYS.filter((key) => !PROJECT_ONLY_KEYS.includes(key) && !SET_ONLY_KEYS.includes(key));

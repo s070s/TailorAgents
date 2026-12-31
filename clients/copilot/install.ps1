@@ -152,14 +152,14 @@ function Read-MergedConfig([string]$FileName) {
     catch { return [ordered]@{ readable = $false; document = $null } }
 }
 
-# The models of the three subagents are per PC (the repo sets only their effort); without them every subagent runs on
+# The models of the subagents are per PC (the repo sets only their effort); without them every subagent runs on
 # the session's model, so the tiers the instructions promise do not exist.
 function Add-MissingModelStep {
     $settings = Read-MergedConfig 'settings.json'
     if (-not $settings.readable) { return }
-    $missing = @('searcher', 'implementer', 'reviewer' | Where-Object { -not (Test-ConfigPathSet $settings.document "subagents.agents.$_.model") })
+    $missing = @('searcher', 'implementer', 'reviewer', 'researcher', 'planner', 'writer', 'media-maker', 'tester', 'security-reviewer', 'legal-reviewer', 'releaser', 'finance-analyst' | Where-Object { -not (Test-ConfigPathSet $settings.document "subagents.agents.$_.model") })
     if ($missing.Count -eq 0) { return }
-    $ManualSteps.Add("set a model for the subagents $($missing -join ', ') (settings.json subagents.agents.<name>.model, or /subagents in copilot): a cheap one for searcher, a mid one for implementer, the strongest for reviewer; without it they run on the session's model")
+    $ManualSteps.Add("set a model for the subagents $($missing -join ', ') (settings.json subagents.agents.<name>.model, or /subagents in copilot): a cheap one for searcher, the strongest for reviewer, security-reviewer, legal-reviewer, planner and releaser, a mid one for the rest; without it they run on the session's model")
 }
 
 function Complete-ClientInstall {

@@ -632,7 +632,7 @@ function Install-OpenCodeConfig {
     Add-ModelSetting $merged
     foreach ($note in $McpNotes) { Write-Output $note }
     if (-not $merged.Contains('model')) {
-        $ManualSteps.Add('choose the model in OpenCode Desktop or set it in opencode.json ("model": "provider/model-id"); the repo leaves it to you because providers differ per PC; set agents.searcher.model, agents.implementer.model and agents.reviewer.model the same way, as "provider/model#variant", or run install.ps1 -Clients opencode -Model <provider/model> -AgentModel searcher=<provider/model>,... (docs/MANUAL.md, section 2)')
+        $ManualSteps.Add('choose the model in OpenCode Desktop or set it in opencode.json ("model": "provider/model-id"); the repo leaves it to you because providers differ per PC; set agents.<name>.model of each subagent (searcher, implementer, reviewer and the others in agents/) the same way, as "provider/model#variant", or run install.ps1 -Clients opencode -Model <provider/model> -AgentModel searcher=<provider/model>,... (docs/MANUAL.md, section 2)')
     }
     Save-MergedJson -Path $targetPath -Live $live -Merged $merged -Label 'opencode.json'
     Save-RuleRecord $incoming

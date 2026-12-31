@@ -17,6 +17,92 @@
   "sweep-hook": "sweep guard",
   "agent-implementer-wait": "Run a long job in one foreground `heavy.mjs` call whose timeout covers it, never in a polling loop; stop every process you started before reporting.",
   "global-frontmatter": "",
+  "agent-researcher-frontmatter": [
+    "description: \"Mid model (set per PC), medium effort: research on the web and in documents, every claim with its source; changes nothing.\"",
+    "mode: subagent",
+    "# model and reasoning variant are per PC: set agents.researcher.model to \"provider/model#variant\" in opencode.json",
+    "permissions:",
+    "  - { action: edit, resource: \"*\", effect: deny }",
+    "  - { action: shell, resource: \"*\", effect: deny }",
+    "  - { action: subagent, resource: \"*\", effect: deny }"
+  ],
+  "agent-planner-frontmatter": [
+    "description: \"Strongest model (set per PC), high effort: plans, architecture, design, strategy, hard diagnosis; decides and explains, changes nothing.\"",
+    "mode: subagent",
+    "# model and reasoning variant are per PC: set agents.planner.model to \"provider/model#variant\" in opencode.json",
+    "permissions:",
+    "  - { action: edit, resource: \"*\", effect: deny }",
+    "  - { action: subagent, resource: \"*\", effect: deny }",
+    "  - { action: webfetch, resource: \"*\", effect: deny }",
+    "  - { action: websearch, resource: \"*\", effect: deny }"
+  ],
+  "agent-writer-frontmatter": [
+    "description: \"Mid model (set per PC), medium effort: documents, marketing and product texts, translations; runs no commands.\"",
+    "mode: subagent",
+    "# model and reasoning variant are per PC: set agents.writer.model to \"provider/model#variant\" in opencode.json",
+    "permissions:",
+    "  - { action: shell, resource: \"*\", effect: deny }",
+    "  - { action: subagent, resource: \"*\", effect: deny }",
+    "  - { action: webfetch, resource: \"*\", effect: deny }",
+    "  - { action: websearch, resource: \"*\", effect: deny }"
+  ],
+  "agent-media-maker-frontmatter": [
+    "description: \"Mid model (set per PC), medium effort: images, audio, video, 3D and design files through installed tools and scripts.\"",
+    "mode: subagent",
+    "# model and reasoning variant are per PC: set agents.media-maker.model to \"provider/model#variant\" in opencode.json",
+    "permissions:",
+    "  - { action: subagent, resource: \"*\", effect: deny }",
+    "  - { action: webfetch, resource: \"*\", effect: deny }",
+    "  - { action: websearch, resource: \"*\", effect: deny }"
+  ],
+  "agent-tester-frontmatter": [
+    "description: \"Mid model (set per PC), medium effort: test plans, new tests, test runs and defect reports; never changes the product.\"",
+    "mode: subagent",
+    "# model and reasoning variant are per PC: set agents.tester.model to \"provider/model#variant\" in opencode.json",
+    "permissions:",
+    "  - { action: subagent, resource: \"*\", effect: deny }",
+    "  - { action: webfetch, resource: \"*\", effect: deny }",
+    "  - { action: websearch, resource: \"*\", effect: deny }"
+  ],
+  "agent-security-reviewer-frontmatter": [
+    "description: \"Strongest model (set per PC), high effort: security review of a change, design or system; may stop a release.\"",
+    "mode: subagent",
+    "# model and reasoning variant are per PC: set agents.security-reviewer.model to \"provider/model#variant\" in opencode.json",
+    "permissions:",
+    "  - { action: edit, resource: \"*\", effect: deny }",
+    "  - { action: subagent, resource: \"*\", effect: deny }",
+    "  - { action: webfetch, resource: \"*\", effect: deny }",
+    "  - { action: websearch, resource: \"*\", effect: deny }"
+  ],
+  "agent-legal-reviewer-frontmatter": [
+    "description: \"Strongest model (set per PC), high effort: licences, privacy, contracts, advertising claims, compliance; may stop a release.\"",
+    "mode: subagent",
+    "# model and reasoning variant are per PC: set agents.legal-reviewer.model to \"provider/model#variant\" in opencode.json",
+    "permissions:",
+    "  - { action: edit, resource: \"*\", effect: deny }",
+    "  - { action: shell, resource: \"*\", effect: deny }",
+    "  - { action: subagent, resource: \"*\", effect: deny }"
+  ],
+  "agent-releaser-frontmatter": [
+    "description: \"Strongest model (set per PC), high effort: the only helper that merges, pushes, deploys or publishes, after approval.\"",
+    "mode: subagent",
+    "# model and reasoning variant are per PC: set agents.releaser.model to \"provider/model#variant\" in opencode.json",
+    "permissions:",
+    "  - { action: edit, resource: \"*\", effect: deny }",
+    "  - { action: subagent, resource: \"*\", effect: deny }",
+    "  - { action: webfetch, resource: \"*\", effect: deny }",
+    "  - { action: websearch, resource: \"*\", effect: deny }"
+  ],
+  "agent-finance-analyst-frontmatter": [
+    "description: \"Mid model (set per PC), high effort: figures, budgets, portfolio and tax calculations from files; read-only, never moves money.\"",
+    "mode: subagent",
+    "# model and reasoning variant are per PC: set agents.finance-analyst.model to \"provider/model#variant\" in opencode.json",
+    "permissions:",
+    "  - { action: edit, resource: \"*\", effect: deny }",
+    "  - { action: subagent, resource: \"*\", effect: deny }",
+    "  - { action: webfetch, resource: \"*\", effect: deny }",
+    "  - { action: websearch, resource: \"*\", effect: deny }"
+  ],
   "agent-implementer-frontmatter": [
     "description: \"Mid model (set per PC), medium effort: routine implementation, tests, refactors with a clear plan, doc updates.\"",
     "mode: subagent",
@@ -27,7 +113,7 @@
     "  - { action: websearch, resource: \"*\", effect: deny }"
   ],
   "agent-reviewer-frontmatter": [
-    "description: \"Strongest model (set per PC), high effort: plans/architecture, hard debugging, cross-cutting or security-sensitive changes, reviewing/verifying other agents' work.\"",
+    "description: \"Strongest model (set per PC), high effort: reviews and verifies other agents' work (code, plans, texts, media) against its brief; changes nothing.\"",
     "mode: subagent",
     "# model and reasoning variant are per PC: set agents.reviewer.model to \"provider/model#variant\" in opencode.json",
     "permissions:",
@@ -168,7 +254,7 @@
   ],
   "global-9": [
     "- OpenCode agents are files in `{{agents:config-dir}}/agents/`; the main agent starts one with the `subagent` tool (or I `@mention` it). Set the `subagent` tool's `model` only when I ask: the model comes from the agent, which `opencode.json` `agents.<name>.model` sets per PC as `provider/model#variant`; the variant is the reasoning effort (provider-specific, such as low, medium, high). Cheapest pair that reliably does the job; cost order of the three tiers: strongest > mid > cheapest.",
-    "  - Defined agents (model and variant set in `opencode.json`, tools and permissions fixed in the agent file): searcher = cheapest model, low; implementer = mid model, medium; reviewer = strongest model, high; never below reviewer for final review, verification, security work, or anything before push/merge/deploy.",
+    "  - Defined agents (model and variant set in `opencode.json`, tools and permissions fixed in the agent file): searcher = cheapest model, low; implementer = mid model, medium; reviewer = strongest model, high; the other nine: skill orchestrator; never below reviewer for final review, verification, security work, or anything before push/merge/deploy.",
     "  - The strongest model with the highest variant: only after the reviewer tier failed, or I ask."
   ],
   "global-10": "(variant",
@@ -179,6 +265,7 @@
   "global-12": "`.env*` (`.env.example`, `.env.sample`, `.env.template`, `.env.dist` excepted; `opencode.json` denies the read tool on the rest);",
   "global-13": "- No AI attribution: no `Co-Authored-By: …` trailers, \"Generated with …\" lines or any OpenCode/Claude/model credit in commit messages, tags, PR descriptions; overrides any attribution default — no AI tool shows as a git contributor.",
   "workflow-model-keys-act": "no",
+  "release-guard": "written rule: this client does not tell the shell guard which helper runs a command; outside bypass mode the owner still confirms each push",
   "workflow-models": "They act only in Claude Code: here `set` refuses them, and a project file that holds them for Claude Code changes nothing.",
   "workflow-guard-failure": "It changes nothing here: this client's guards already refuse a call whose check cannot run.",
   "workflow-menu-tool": "the `question` tool (split a long option list into rounds of at most 4 options, the last one \"more…\")",

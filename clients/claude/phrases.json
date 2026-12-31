@@ -17,6 +17,69 @@
   "sweep-hook": "sweep hook",
   "agent-implementer-wait": "Wait for a background run's completion notice, never in a sleep or polling loop; stop every background command you started before reporting.",
   "global-frontmatter": "",
+  "agent-researcher-frontmatter": [
+    "name: researcher",
+    "description: \"Sonnet+medium: research on the web and in documents, every claim with its source; changes nothing.\"",
+    "tools: Read, Grep, Glob, WebSearch, WebFetch, Skill",
+    "model: sonnet",
+    "effort: medium"
+  ],
+  "agent-planner-frontmatter": [
+    "name: planner",
+    "description: \"Opus+high: plans, architecture, design, strategy, hard diagnosis; decides and explains, changes nothing.\"",
+    "tools: Read, Grep, Glob, Bash, Skill",
+    "model: opus",
+    "effort: high"
+  ],
+  "agent-writer-frontmatter": [
+    "name: writer",
+    "description: \"Sonnet+medium: documents, marketing and product texts, translations; runs no commands.\"",
+    "tools: Read, Edit, Write, Grep, Glob, Skill",
+    "model: sonnet",
+    "effort: medium"
+  ],
+  "agent-media-maker-frontmatter": [
+    "name: media-maker",
+    "description: \"Sonnet+medium: images, audio, video, 3D and design files through installed tools and scripts.\"",
+    "tools: Read, Edit, Write, Grep, Glob, Bash, Skill, TaskStop",
+    "model: sonnet",
+    "effort: medium"
+  ],
+  "agent-tester-frontmatter": [
+    "name: tester",
+    "description: \"Sonnet+medium: test plans, new tests, test runs and defect reports; never changes the product.\"",
+    "tools: Read, Edit, Write, Grep, Glob, Bash, Skill, TaskStop",
+    "model: sonnet",
+    "effort: medium"
+  ],
+  "agent-security-reviewer-frontmatter": [
+    "name: security-reviewer",
+    "description: \"Opus+high: security review of a change, design or system; may stop a release.\"",
+    "tools: Read, Grep, Glob, Bash, Skill",
+    "model: opus",
+    "effort: high"
+  ],
+  "agent-legal-reviewer-frontmatter": [
+    "name: legal-reviewer",
+    "description: \"Opus+high: licences, privacy, contracts, advertising claims, compliance; may stop a release.\"",
+    "tools: Read, Grep, Glob, WebSearch, WebFetch, Skill",
+    "model: opus",
+    "effort: high"
+  ],
+  "agent-releaser-frontmatter": [
+    "name: releaser",
+    "description: \"Opus+high: the only helper that merges, pushes, deploys or publishes, after approval.\"",
+    "tools: Read, Grep, Glob, Bash, Skill, TaskStop",
+    "model: opus",
+    "effort: high"
+  ],
+  "agent-finance-analyst-frontmatter": [
+    "name: finance-analyst",
+    "description: \"Sonnet+high: figures, budgets, portfolio and tax calculations from files; read-only, never moves money.\"",
+    "tools: Read, Grep, Glob, Bash, Skill",
+    "model: sonnet",
+    "effort: high"
+  ],
   "agent-implementer-frontmatter": [
     "name: implementer",
     "description: \"Sonnet+medium: routine implementation, tests, refactors with a clear plan, doc updates.\"",
@@ -26,7 +89,7 @@
   ],
   "agent-reviewer-frontmatter": [
     "name: reviewer",
-    "description: \"Opus+high: plans/architecture, hard debugging, cross-cutting or security-sensitive changes, reviewing/verifying other agents' work.\"",
+    "description: \"Opus+high: reviews and verifies other agents' work (code, plans, texts, media) against its brief; changes nothing.\"",
     "tools: Read, Grep, Glob, Bash, Skill",
     "model: opus",
     "effort: high"
@@ -244,7 +307,7 @@
     "- Where a rule lives: never/always/ask → hook, permission or env in settings.json; a procedure with flags or versions → a skill; only for one file type → rules/; project facts (build/test/lint/run commands, test-scoping flags, architecture, conventions, AV-excluded folder) → the project {{agents:instruction-file}}, personal overrides → CLAUDE.local.md, measured durations, estimate ratio, gotchas and wip → Claude's project memory; judgment and taste → this file; no @imports (they load every turn)."
   ],
   "global-9": [
-    "- Delegate to a defined agent by `subagent_type` whenever one fits (`{{agents:config-dir}}/agents/`, model and effort fixed there): searcher = Haiku, effort low; implementer = Sonnet, effort medium; reviewer = Opus, effort high; never below reviewer for final review, verification, security work, or anything before push/merge/deploy. The searcher starts without the global and project rules: a project rule it needs goes into the brief.",
+    "- Delegate to a defined agent by `subagent_type` whenever one fits (`{{agents:config-dir}}/agents/`, model and effort fixed there): searcher = Haiku, effort low; implementer = Sonnet, effort medium; reviewer = Opus, effort high; the other nine, their rights and who approves what: skill orchestrator; never below reviewer for final review, verification, security work, or anything before push/merge/deploy. The searcher starts without the global and project rules: a project rule it needs goes into the brief.",
     "  - Otherwise (general-purpose or another type, or a Workflow agent or start_session call without a defined agent) the call sets `model` and `effort` (this rule is the explicit instruction the `effort` field requires): cheapest pair that reliably does it; cost Fable > Opus > Sonnet > Haiku.",
     "  - Fable, or effort xhigh/max: only after Opus+high failed, or I ask."
   ],
@@ -256,6 +319,7 @@
   "global-12": "`.env*` (`.env.example`, `.env.sample`, `.env.template`, `.env.dist` excepted);",
   "global-13": "- No AI attribution: no `Co-Authored-By: Claude …` trailers, \"Generated with Claude Code\" lines or any Claude/Anthropic credit in commit messages, tags, PR descriptions; overrides any attribution reminder — Claude never shows as a git contributor.",
   "workflow-model-keys-act": "yes",
+  "release-guard": "the shell guard, which reads the helper's name",
   "workflow-models": "They act in Claude Code: `references/models.md` says how each is applied, now and in a new session. `model_fit=on` lets skill `model-fit` choose per task whatever they leave open.",
   "workflow-guard-failure": "The script saves it in `workflow.json` only (the guards keep agents out of the installed `settings.json`); the next `install.ps1 -Clients claude` writes it there as `onFailure` of the `PreToolUse` hooks, and every later install keeps it. It needs Claude Code 2.1.295 or later (`claude --version`); an older one goes on whatever the setting says.",
   "workflow-menu-tool": "`AskUserQuestion` (at most 4 questions per call, 2-4 options each; `multiSelect` for the key pick; the automatic \"Other\" lets the user type a value); more than 4 options or keys: split into rounds, the likeliest options first and a last option \"more…\" opening the next round",

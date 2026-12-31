@@ -109,7 +109,7 @@ test('every skill folder name is a valid OpenCode skill id and equals the name i
 test('agents: a description, mode subagent, no model (per PC), 2.x permission rules, read-only roles deny edits', () => {
   const agentsDir = path.join(TREE_DIR, 'agents');
   const names = fs.readdirSync(agentsDir).map(name => name.replace(/\.md$/, '')).sort();
-  assert.deepEqual(names, ['implementer', 'reviewer', 'searcher']);
+  assert.deepEqual(names, ['finance-analyst', 'implementer', 'legal-reviewer', 'media-maker', 'planner', 'releaser', 'researcher', 'reviewer', 'searcher', 'security-reviewer', 'tester', 'writer']);
   for (const name of names) {
     const text = fs.readFileSync(path.join(agentsDir, `${name}.md`), 'utf8').replace(/\r\n/g, '\n');
     const frontmatter = /^---\n([\s\S]*?)\n---\n/.exec(text);

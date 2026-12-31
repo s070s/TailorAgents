@@ -14,11 +14,11 @@ const DEFAULTS = {
   clarify: 'normal', plan: 'brief', requirements: 'light', tasks: 'list', deadline: 'off', implement: 'on', tests: 'after',
   test_each_task: 'on', test_end: 'off', test_scope: 'all', test_gate: 'off', review: 'sized', review_small: '80', review_at: 'auto',
   review_push: 'agent', audit_rounds: 'off', commit: 'auto', push: 'ask', docs: 'on', report: 'brief', ci: 'off', flow: 'per-task', guard_failure: 'refuse', secret_use: 'allow',
-  model: 'auto', effort: 'auto', ultracode: 'off', model_fit: 'off', searcher: 'auto', implementer: 'auto', reviewer: 'auto',
+  model: 'auto', effort: 'auto', ultracode: 'off', model_fit: 'off', searcher: 'auto', implementer: 'auto', reviewer: 'auto', companies: 'software', vetoes: 'auto',
 };
 const MODEL_KEYS = ['model', 'effort', 'ultracode', 'model_fit', 'searcher', 'implementer', 'reviewer'];
 // What a preset writes: every key but ci and flow (the project), deadline, guard_failure, secret_use and the model keys (set on their own).
-const CEREMONY_KEYS = Object.keys(DEFAULTS).filter((key) => !['ci', 'flow', 'deadline', 'guard_failure', 'secret_use', ...MODEL_KEYS].includes(key));
+const CEREMONY_KEYS = Object.keys(DEFAULTS).filter((key) => !['ci', 'flow', 'deadline', 'guard_failure', 'secret_use', 'companies', 'vetoes', ...MODEL_KEYS].includes(key));
 const LEVEL_NAMES = ['strict', 'effective', 'balanced', 'efficient', 'prototype'];
 // The one table every preset is built from: a preset is its level in every area, plus implement=on and audit_rounds=off.
 const AREA_LEVELS = {
@@ -513,7 +513,7 @@ test('precedence: default, then user, then project', withSandbox(({ run, project
 test('show prints every key with its source in plain text', withSandbox(({ run }) => {
   run('set', 'docs=off');
   const lines = run('show').stdout.trim().split('\n');
-  assert.equal(lines.length, 31);
+  assert.equal(lines.length, 33);
   assert.ok(lines.includes('deadline=off (default)'));
   assert.ok(lines.includes('docs=off (user)'));
   assert.ok(lines.includes('review=sized (default)'));
@@ -1039,7 +1039,7 @@ test('a "__proto__" entry in the file survives a set round trip', withSandbox(({
 }));
 
 test('every preset names every ceremony key and never ci, flow or deadline', () => {
-  const ceremonyKeys = Object.keys(DEFAULTS).filter((key) => !['ci', 'flow', 'deadline', 'guard_failure', 'secret_use', ...MODEL_KEYS].includes(key));
+  const ceremonyKeys = Object.keys(DEFAULTS).filter((key) => !['ci', 'flow', 'deadline', 'guard_failure', 'secret_use', 'companies', 'vetoes', ...MODEL_KEYS].includes(key));
   assert.equal(ceremonyKeys.length, 19);
   for (const values of Object.values(PRESET_VALUES)) assert.deepEqual(Object.keys(values), ceremonyKeys);
 });
@@ -1117,7 +1117,7 @@ test('review_always: show prints one extra line and the array in --json only whe
   assert.equal(Object.hasOwn(JSON.parse(run('show', '--json').stdout), 'review_always'), false);
   assert.equal(run('set', 'review_always=a/*,b', '--project').status, 0);
   const lines = run('show').stdout.trim().split('\n');
-  assert.equal(lines.length, 32);
+  assert.equal(lines.length, 34);
   assert.equal(lines.at(-1), 'review_always = 2 globs (project)');
   assert.deepEqual(JSON.parse(run('show', '--json').stdout).review_always, { value: ['a/*', 'b'], source: 'project' });
 }));
@@ -1912,7 +1912,7 @@ test('a linked worktree of a repository without a project folder reads none', wi
 
 // ---- the workflow skill's level table and area table follow ALLOWED_VALUES and the area levels ----
 const SKILL_PATH = path.join(path.dirname(SCRIPT_PATH), '..', 'skills', 'workflow', 'SKILL.md');
-const COUNT_WORDS = { 16: 'Sixteen', 17: 'Seventeen', 18: 'Eighteen', 19: 'Nineteen', 20: 'Twenty', 21: 'Twenty-one', 22: 'Twenty-two', 23: 'Twenty-three', 24: 'Twenty-four', 31: 'Thirty-one' };
+const COUNT_WORDS = { 16: 'Sixteen', 17: 'Seventeen', 18: 'Eighteen', 19: 'Nineteen', 20: 'Twenty', 21: 'Twenty-one', 22: 'Twenty-two', 23: 'Twenty-three', 24: 'Twenty-four', 33: 'Thirty-three' };
 
 // The levels the skill's table lists per key: a key's first row names it, the rows below it have an empty key cell.
 function skillSection(skill, heading) {

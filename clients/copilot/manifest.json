@@ -14,7 +14,16 @@
     "rules/tests.md": "instructions/tests.instructions.md",
     "agents/implementer.md": "agents/implementer.agent.md",
     "agents/reviewer.md": "agents/reviewer.agent.md",
-    "agents/searcher.md": "agents/searcher.agent.md"
+    "agents/searcher.md": "agents/searcher.agent.md",
+    "agents/researcher.md": "agents/researcher.agent.md",
+    "agents/planner.md": "agents/planner.agent.md",
+    "agents/writer.md": "agents/writer.agent.md",
+    "agents/media-maker.md": "agents/media-maker.agent.md",
+    "agents/tester.md": "agents/tester.agent.md",
+    "agents/security-reviewer.md": "agents/security-reviewer.agent.md",
+    "agents/legal-reviewer.md": "agents/legal-reviewer.agent.md",
+    "agents/releaser.md": "agents/releaser.agent.md",
+    "agents/finance-analyst.md": "agents/finance-analyst.agent.md"
   },
   "install": {
     "configDir": { "env": "COPILOT_HOME", "default": "~/.copilot" },

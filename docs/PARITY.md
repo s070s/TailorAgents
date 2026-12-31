@@ -10,9 +10,18 @@ A cell is `present` (the client's render holds the item), `equivalent: <what the
 
 | Item | Claude Code | OpenCode | Codex | Copilot |
 |---|---|---|---|---|
+| `agent:finance-analyst` | present | present | present | present |
 | `agent:implementer` | present | present | present | present |
+| `agent:legal-reviewer` | present | present | present | present |
+| `agent:media-maker` | present | present | present | present |
+| `agent:planner` | present | present | present | present |
+| `agent:releaser` | present | present | present | present |
+| `agent:researcher` | present | present | present | present |
 | `agent:reviewer` | present | present | present | present |
 | `agent:searcher` | present | present | present | present |
+| `agent:security-reviewer` | present | present | present | present |
+| `agent:tester` | present | present | present | present |
+| `agent:writer` | present | present | present | present |
 | `event:permission-request` | present | present | present | present |
 | `event:post-tool-use` | present | present | present | present |
 | `event:pre-tool-use` | present | present | present | present |

@@ -78,7 +78,7 @@ test('install codex writes the managed config.toml block, the hook group and the
   const layout = newCodexHome('content');
   assert.equal(installCodex(layout).status, 0);
   const config = parseToml(readText(path.join(layout.codex, 'config.toml'))).data;
-  assert.deepEqual(Object.keys(config.agents).sort(), ['implementer', 'reviewer', 'searcher']);
+  assert.deepEqual(Object.keys(config.agents).sort(), ['finance-analyst', 'implementer', 'legal-reviewer', 'media-maker', 'planner', 'releaser', 'researcher', 'reviewer', 'searcher', 'security-reviewer', 'tester', 'writer']);
   assert.equal(config.agents.reviewer.config_file, 'agents/reviewer.toml');
   assert.deepEqual(Object.keys(config.mcp_servers), ['playwright'], 'only the essential inventory server; microsoft-docs is optional');
   assert.equal(config.mcp_servers.playwright.enabled, false);

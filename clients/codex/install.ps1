@@ -239,8 +239,8 @@ function Test-CodexTextEdited([string]$Text) {
     return ($block -split "`n", 2)[0] -match $InstructionHashPattern -and (Test-CodexBlockChanged $block)
 }
 
-# The roles -CodexAgentModel may name: the three role files of clients/codex/files/agent-roles.
-$CodexRoleNames = @('searcher', 'implementer', 'reviewer')
+# The roles -CodexAgentModel may name: the role files of clients/codex/files/agent-roles.
+$CodexRoleNames = @('searcher', 'implementer', 'reviewer', 'researcher', 'planner', 'writer', 'media-maker', 'tester', 'security-reviewer', 'legal-reviewer', 'releaser', 'finance-analyst')
 # A model id as Codex takes it (letters, digits and . _ : / - only, so it cannot break out of the TOML string).
 $CodexModelPattern = '^[A-Za-z0-9][A-Za-z0-9._:/-]*$'
 

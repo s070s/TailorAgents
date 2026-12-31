@@ -772,6 +772,10 @@ const POWERSHELL_ENV_TARGET = /^\$env:([A-Za-z_][A-Za-z0-9_]*)$/i;
 const EXPORT_COMMANDS = new Set(['export', 'declare', 'typeset']);
 // Settings "ask" rules prompt even in bypassPermissions mode, so these confirmations live here instead.
 const MODE_WITHOUT_CONFIRMATIONS = 'bypassPermissions';
+// Of the helpers only this one pushes, publishes and deploys (skill orchestrator, references/authority.md). The words are
+// those the reasons of the ask entries name these actions with.
+const RELEASE_HELPER = 'releaser';
+const RELEASE_ACTION = /(?<!\bdb )\b(push|publish|deploy|upload|gh release)/i;
 // Plan mode is read-only, so a confirmation there is a refusal (until the plan is approved).
 const READ_ONLY_MODE = 'plan';
 const PYTHON_COMMANDS = new Set(['python', 'python3', 'py']);
@@ -15175,6 +15179,14 @@ function inputDialect(toolName) {
   return toolName === 'PowerShell' ? 'powershell' : 'posix';
 }
 
+// A helper's call names it (agent_id and agent_type, only in a call of a helper); the main session's push stays its own.
+function checkReleaseHelper(input, confirmations) {
+  const helper = lib.field(input, 'agent_type');
+  if (!lib.field(input, 'agent_id') || typeof helper !== 'string' || helper === RELEASE_HELPER) return;
+  const release = confirmations.find(confirmation => RELEASE_ACTION.test(confirmation));
+  if (release) stop(`${release} by the helper ${helper}: only the ${RELEASE_HELPER} pushes, publishes or deploys`, 'end with a REQUEST line for the releaser');
+}
+
 // Bypass: no output; plan mode: refused until the plan is approved; any other mode: a confirmation dialog.
 function confirmationDecision(confirmation, mode) {
   if (mode === MODE_WITHOUT_CONFIRMATIONS) return null;
@@ -15252,6 +15264,7 @@ lib.main(HOOK, input => {
   analyzeText(command, context, 0, dialect);
   collectConfirmation(context);
   if (context.confirmations.length === 0) return;
+  checkReleaseHelper(input, context.confirmations);
   const decision = confirmationDecision(context.confirmations.join('; '), lib.field(input, 'permission_mode'));
   if (decision) lib.writeOut(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', ...decision } }));
 }, { failClosed: true });

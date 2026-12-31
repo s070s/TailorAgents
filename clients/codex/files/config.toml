@@ -11,8 +11,44 @@ description = "Mid model (set per PC), medium effort: routine implementation, te
 config_file = "agents/implementer.toml"
 
 [agents.reviewer]
-description = "Strongest model (set per PC), high effort: plans/architecture, hard debugging, cross-cutting or security-sensitive changes, reviewing/verifying other agents' work."
+description = "Strongest model (set per PC), high effort: reviews and verifies other agents' work (code, plans, texts, media) against its brief; changes nothing."
 config_file = "agents/reviewer.toml"
+
+[agents.researcher]
+description = "Mid model (set per PC), medium effort: research on the web and in documents, every claim with its source; changes nothing."
+config_file = "agents/researcher.toml"
+
+[agents.planner]
+description = "Strongest model (set per PC), high effort: plans, architecture, design, strategy, hard diagnosis; decides and explains, changes nothing."
+config_file = "agents/planner.toml"
+
+[agents.writer]
+description = "Mid model (set per PC), medium effort: documents, marketing and product texts, translations; runs no commands."
+config_file = "agents/writer.toml"
+
+[agents.media-maker]
+description = "Mid model (set per PC), medium effort: images, audio, video, 3D and design files through installed tools and scripts."
+config_file = "agents/media-maker.toml"
+
+[agents.tester]
+description = "Mid model (set per PC), medium effort: test plans, new tests, test runs and defect reports; never changes the product."
+config_file = "agents/tester.toml"
+
+[agents.security-reviewer]
+description = "Strongest model (set per PC), high effort: security review of a change, design or system; may stop a release."
+config_file = "agents/security-reviewer.toml"
+
+[agents.legal-reviewer]
+description = "Strongest model (set per PC), high effort: licences, privacy, contracts, advertising claims, compliance; may stop a release."
+config_file = "agents/legal-reviewer.toml"
+
+[agents.releaser]
+description = "Strongest model (set per PC), high effort: the only helper that merges, pushes, deploys or publishes, after approval."
+config_file = "agents/releaser.toml"
+
+[agents.finance-analyst]
+description = "Mid model (set per PC), high effort: figures, budgets, portfolio and tax calculations from files; read-only, never moves money."
+config_file = "agents/finance-analyst.toml"
 
 [mcp_servers.playwright]
 command = "npx"

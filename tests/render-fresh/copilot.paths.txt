@@ -1,6 +1,15 @@
+agents/finance-analyst.agent.md
 agents/implementer.agent.md
+agents/legal-reviewer.agent.md
+agents/media-maker.agent.md
+agents/planner.agent.md
+agents/releaser.agent.md
+agents/researcher.agent.md
 agents/reviewer.agent.md
 agents/searcher.agent.md
+agents/security-reviewer.agent.md
+agents/tester.agent.md
+agents/writer.agent.md
 copilot.meta.json
 hooks/cc/bare-interpreter.js
 hooks/cc/boot.js
@@ -111,6 +120,11 @@ skills/lighthouse/SKILL.md
 skills/maintainable-code/SKILL.md
 skills/maintainable-code/references/principles.md
 skills/measure/SKILL.md
+skills/orchestrator/SKILL.md
+skills/orchestrator/org/
+skills/orchestrator/references/authority.md
+skills/orchestrator/references/role-format.md
+skills/orchestrator/scripts/org.mjs
 skills/orient/SKILL.md
 skills/orient/assets/map-template.md
 skills/orient/scripts/map.mjs

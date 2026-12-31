@@ -65,8 +65,10 @@ for (const first of FIRST_RENDERS) {
     const listFile = path.join(PATH_LISTS_DIR, `${client}.paths.txt`);
     const expected = fs.readFileSync(listFile, 'utf8').split(/\r?\n/).filter(line => line !== '').sort();
     const actual = [...filesUnder(first.treeDir).keys()].sort();
-    const added = actual.filter(filePath => !expected.includes(filePath));
-    const missing = expected.filter(filePath => !actual.includes(filePath));
+    // a line that ends in / stands for every file below that folder (the role cards: a new card needs no new line)
+    const isListed = filePath => expected.some(line => line === filePath || (line.endsWith('/') && filePath.startsWith(line)));
+    const added = actual.filter(filePath => !isListed(filePath));
+    const missing = expected.filter(line => !actual.some(filePath => filePath === line || (line.endsWith('/') && filePath.startsWith(line))));
     assert.deepEqual({ added, missing }, { added: [], missing: [] },
       `added to the render: ${added.join(', ') || '(none)'}; missing from the render: ${missing.join(', ') || '(none)'}; `
       + `update tests/render-fresh/${client}.paths.txt on purpose if this change is intended`);

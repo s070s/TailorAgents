@@ -79,7 +79,8 @@ const SHELL_TOOL = 'shell';
 // OpenCode's own subagents and this repo's: they get no session-start text, prompt note or stop check. A session whose
 // parent the plugin saw (session.created) is a subagent's whatever its agent; this list covers the sessions created
 // before the plugin started.
-const SUBAGENT_NAMES = new Set(['searcher', 'implementer', 'reviewer', 'general', 'explore']);
+const SUBAGENT_NAMES = new Set(['searcher', 'implementer', 'reviewer', 'researcher', 'planner', 'writer', 'media-maker', 'tester', 'security-reviewer', 'legal-reviewer', 'releaser', 'finance-analyst',
+  'general', 'explore']);
 // Hidden agents OpenCode runs for its own bookkeeping (session titles, summaries, compaction).
 const INTERNAL_AGENTS = new Set(['title', 'summary', 'compaction']);
 // How far up a chain of parent sessions the plan mode is looked for (a subagent's subagent, ...).
