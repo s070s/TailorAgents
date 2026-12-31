@@ -1,0 +1,370 @@
+{
+ "unit": "TLTOML",
+ "read_full": [
+  "tools/toml-merge.mjs",
+  "tests/codex/toml-merge.test.mjs",
+  "clients/codex/sync.ps1",
+  "clients/codex/files/config.toml"
+ ],
+ "read_part": [
+  {
+   "path": "clients/codex/install.ps1",
+   "why": "config.toml install and uninstall callers"
+  },
+  {
+   "path": "sync.ps1",
+   "why": "secret patterns, path tokens, writing of exports"
+  },
+  {
+   "path": "installer/remove.ps1",
+   "why": "health check that calls toml-merge check"
+  },
+  {
+   "path": "docs/CLIENT-FACTS.md",
+   "why": "Codex config rows"
+  },
+  {
+   "path": "docs/MANUAL.md",
+   "why": "promises about merged config, uninstall and sync"
+  },
+  {
+   "path": ".agents/project/DESIGN.md",
+   "why": "Codex merge design"
+  },
+  {
+   "path": "tests/install/uninstall.test.mjs",
+   "why": "Codex uninstall cases"
+  }
+ ],
+ "not_read": [],
+ "seeds": [],
+ "findings": [
+  {
+   "id": "R4-TLTOML-01",
+   "fix_skill": "tdd",
+   "clients": [
+    "codex"
+   ],
+   "windows_only": false,
+   "verified_live": true,
+   "area": "1.1",
+   "area_name": "Correctness",
+   "severity": "High",
+   "reason": "After an uninstall, a deselected server or a re-install, Codex cannot load its config at all.",
+   "title": "A sub-table of a repo MCP server stays behind without the server, and Codex then rejects the whole config.toml",
+   "location": [
+    "tools/toml-merge.mjs:812",
+    "tools/toml-merge.mjs:873",
+    "tools/toml-merge.mjs:893",
+    "tools/toml-merge.mjs:733",
+    "tools/toml-merge.mjs:590",
+    "tools/toml-merge.mjs:759"
+   ],
+   "symbol": "removeText / mergeText / templateSections, ENTRY_TABLE_ROOTS",
+   "evidence": "Run TLTOML-3, uninstall: result data {\"mcp_servers\":{\"playwright\":{\"tools\":{\"browser_click\":{\"approval_mode\":\"approve\"}}}}} with note \"...is not the repo's: it stayed\". Run TLTOML-1, merge with --omit mcp_servers.playwright: same leftover, notes [] kept []. Run TLTOML-3, [mcp_servers.rea.env] as its own table: kept [\"mcp_servers.rea\"], data {\"env\":{...}} without command. Codex main source, config/src/mcp_types.rs:590: Err(\"invalid transport\") for a server without command or url; config_toml.rs:310 reads mcp_servers as one HashMap of that type, with no fallback, so the whole file fails.",
+   "scenario": "1. The owner turns on the repo's playwright server and picks \"always allow\" for a tool. Codex writes [mcp_servers.playwright.tools.<tool>] approval_mode (mcp_tool_call.rs, persist_custom_mcp_tool_approval_with), which lands inside or below the block. 2. The owner uninstalls the set-up (Codex itself stays), or installs again without playwright. 3. The repo's [mcp_servers.playwright] goes, the tools table stays as a \"foreign\" table. 4. Codex reads a server without command or url and stops with \"invalid transport\". The uninstall health check only tests for valid TOML and says ok. Third way: `codex mcp add rea --env ...` writes env as [mcp_servers.rea.env]; the next install treats it as the PC's own table, drops the repo's [mcp_servers.rea] and leaves only env.",
+   "root_cause": "Ownership is decided per exact header. The rule at line 810 (a PC key in a server or agent entry cannot work without the repo's keys, so it goes too) is applied to keys only, not to sub-tables; the kept test at 758-760 drops the repo table without checking that the PC's part is a full server.",
+   "fix": "When a repo table under ENTRY_TABLE_ROOTS leaves (remove, omit, retired) take its sub-tables with it, inside and outside the block, with a note per table, unless the PC defines the entry itself. In mergeText, when only a sub-table such as env conflicts with an inline key of a repo entry, keep the repo table without that key (or merge the values) instead of dropping the table. verify() should also refuse a result with an mcp_servers entry that has neither command nor url and had one before.",
+   "fix_files": [
+    "tools/toml-merge.mjs",
+    "tests/codex/toml-merge.test.mjs"
+   ],
+   "test_idea": "Merge, add [mcp_servers.playwright.tools.x] inside and below the block, then remove, and merge with omit: no mcp_servers.playwright may be left; [mcp_servers.rea.env] as its own table: the result still has command."
+  },
+  {
+   "id": "R4-TLTOML-02",
+   "fix_skill": "tdd",
+   "clients": [
+    "codex"
+   ],
+   "windows_only": false,
+   "verified_live": true,
+   "area": "1.18",
+   "area_name": "Secrets and private data",
+   "severity": "Medium",
+   "reason": "A token in a comment of the managed block is written into the public repo's working tree and is not reported.",
+   "title": "sync exports comments of the managed block without any secret check",
+   "location": [
+    "tools/toml-merge.mjs:1048",
+    "tools/toml-merge.mjs:1070",
+    "tools/toml-merge.mjs:1007"
+   ],
+   "symbol": "portableSection / isSecretPair",
+   "evidence": "Run TLTOML-1, export with a ghp_ value pattern: secretPaths [] and the text holds `# http_headers = { Authorization = \"Bearer ghp_bbbb...\" }` and `bearer_token_env_var = \"GITHUB_MCP_TOKEN\" # ghp_bbbb...`. Line 1007: `const texts = quotedTexts(value).length > 0 ? quotedTexts(value) : [value]`.",
+   "scenario": "1. The owner or an agent tries a header or token in [mcp_servers.github] inside the block, then comments the line out, or leaves the token in a trailing comment. 2. sync.ps1 -Client codex runs. 3. portableSection starts from the full section text and only tests key/value pairs, and for a pair only its quoted texts. 4. clients/codex/files/config.toml gets the token; the summary says 0 secret values left out, although MANUAL.md:279 promises token-like values anywhere in the file are left out.",
+   "root_cause": "The export copies section text and filters statements of kind pair only; comment statements and trailing comments are never matched against the patterns.",
+   "fix": "In portableSection leave out every comment line, and cut trailing comments from exported pairs, or at least test each comment against valuePatterns, embedded name=value pairs and a commented-out key/value pair, and record it in secretPaths.",
+   "fix_files": [
+    "tools/toml-merge.mjs",
+    "tests/codex/toml-merge.test.mjs"
+   ],
+   "test_idea": "Export a block with a commented-out header line and a trailing comment, each with a token (REAL_SECRETS): the text must not contain it."
+  },
+  {
+   "id": "R4-TLTOML-03",
+   "fix_skill": "tdd",
+   "clients": [
+    "codex"
+   ],
+   "windows_only": false,
+   "verified_live": true,
+   "area": "1.18",
+   "area_name": "Secrets and private data",
+   "severity": "Medium",
+   "reason": "A token the owner put in a block value is printed in the install output, which an agent usually reads.",
+   "title": "The \"reset to the repo value (was ...)\" note and the parse error print the live value, secrets included",
+   "location": [
+    "tools/toml-merge.mjs:704",
+    "tools/toml-merge.mjs:705",
+    "tools/toml-merge.mjs:333",
+    "clients/codex/install.ps1:428"
+   ],
+   "symbol": "carryPcEdits / parseScalar",
+   "evidence": "Run TLTOML-1: \"shell_environment_policy.set reset to the repo value (was { CI = \\\"true\\\", GITHUB_TOKEN = \\\"ghp_aaaa...\\\", ...\". Also \"not a TOML value: ghp_aaaaaaaaaaaaa\" for an unquoted value. install.ps1 prints each note: `Write-Output \"note: $note\"`.",
+   "scenario": "1. The owner adds GITHUB_TOKEN to the block's set = { ... }, or a key to a server's args. 2. install.ps1 runs again; the value differs from the template. 3. The old value is printed whole. MANUAL.md:108 says of secrets \"the value is never printed\".",
+   "root_cause": "The note is built from the raw live line with no redaction, and the parser puts the raw token in its error text.",
+   "fix": "Do not print the old value: name the key and the backup file that holds it. In parseScalar leave the token out of the message (line and column are enough).",
+   "fix_files": [
+    "tools/toml-merge.mjs",
+    "tests/codex/toml-merge.test.mjs"
+   ],
+   "test_idea": "Merge a block whose set and args hold a token: no note contains it; same for an unquoted token in the parse error."
+  },
+  {
+   "id": "R4-TLTOML-04",
+   "fix_skill": "tdd",
+   "clients": [
+    "codex"
+   ],
+   "windows_only": false,
+   "verified_live": true,
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Medium",
+   "reason": "After a normal Codex command, install and uninstall both refuse config.toml until it is repaired by hand.",
+   "title": "Codex deletes the end marker when the table right after the block is removed, and nothing repairs it",
+   "location": [
+    "tools/toml-merge.mjs:571",
+    "tools/toml-merge.mjs:512",
+    "tools/toml-merge.mjs:513"
+   ],
+   "symbol": "insertionPoint / findBlock",
+   "evidence": "Run with toml_edit 0.24.0 (the version in Codex's Cargo.lock on main) on a merged file: removing mcp_servers.mine leaves only the `# >>> tailor-agents` line, the end marker is gone. Run TLTOML-3 \"NO END\": merge and remove both refused, \"lines are not one pair in that order\".",
+   "scenario": "1. The PC's first table is [mcp_servers.mine]; the installer puts the block right above it. 2. `codex mcp remove mine` runs. toml_edit keeps comment lines above a header as part of that table, so the end marker goes with it. 3. Every later install refuses config.toml (no new servers, no updates) and uninstall leaves the whole block. The message does not say which line is missing or how to repair it.",
+   "root_cause": "The end marker is a comment directly above a table of the PC, so its life depends on that table; findBlock has no recovery although the owned line names every table of the block.",
+   "fix": "When the start marker and a readable owned line exist but the end marker is missing, take the block as ending after the last owned table in one run and write the marker again with a note. Otherwise name the missing line and the exact text to add.",
+   "fix_files": [
+    "tools/toml-merge.mjs",
+    "tests/codex/toml-merge.test.mjs"
+   ],
+   "test_idea": "Merge a file whose first table is [mcp_servers.mine], delete that table and the end marker: merge gives a block with both markers and unchanged PC data; remove works."
+  },
+  {
+   "id": "R4-TLTOML-05",
+   "fix_skill": "tdd",
+   "clients": [
+    "codex"
+   ],
+   "windows_only": false,
+   "verified_live": true,
+   "area": "1.8",
+   "area_name": "Data integrity",
+   "severity": "Medium",
+   "reason": "Keys the owner added to a repo table vanish on a re-install with no note at all.",
+   "title": "A repo table that leaves the block (server deselected or table retired) takes the PC's own keys with it silently",
+   "location": [
+    "tools/toml-merge.mjs:732",
+    "tools/toml-merge.mjs:764",
+    "tools/toml-merge.mjs:766"
+   ],
+   "symbol": "mergeText, oldBlockSections",
+   "evidence": "Run TLTOML-3 \"RETIRED\": sandbox_workspace_write with the PC's network_access = true, template without that table: notes [], key gone. Run TLTOML-1 \"omit after use\": env and startup_timeout_sec of playwright gone, notes [] kept []. removeText names the same loss: \"your own key(s) startup_timeout_sec, env of [mcp_servers.playwright] went\".",
+   "scenario": "1. The PC has its own keys in a block table. 2. The owner installs with fewer servers, or the repo drops a table. 3. oldBlockSections is only read for tables still in finalSections, so the old table and the PC's keys go; the output says only \"merged\". The header comment promises that tables and keys of the PC are kept or refused; verify() compares with userData, which already lacks them, so it cannot notice.",
+   "root_cause": "mergeText has no step for owned tables that are not written again; the handling exists only in pcKeySection for uninstall.",
+   "fix": "For each old block table that is not in finalSections, run the same logic as pcKeySection: PC keys of a table that is no agent or server stay as the PC's own table below the block; for an agent or server, note which keys went.",
+   "fix_files": [
+    "tools/toml-merge.mjs",
+    "tests/codex/toml-merge.test.mjs"
+   ],
+   "test_idea": "Merge with a template that lacks sandbox_workspace_write: network_access stays below the block; with --omit of a server that has own keys: a note names them."
+  },
+  {
+   "id": "R4-TLTOML-06",
+   "fix_skill": "tdd",
+   "clients": [
+    "codex"
+   ],
+   "windows_only": false,
+   "verified_live": true,
+   "area": "1.8",
+   "area_name": "Data integrity",
+   "severity": "Medium",
+   "reason": "The owner's own environment variables and writable folders in the block are taken out at each install.",
+   "title": "Own entries inside a repo inline table or list are removed, against the manual's promise",
+   "location": [
+    "tools/toml-merge.mjs:699",
+    "tools/toml-merge.mjs:705",
+    "tools/toml-merge.mjs:37",
+    "docs/MANUAL.md:105",
+    "tests/codex/toml-merge.test.mjs:152"
+   ],
+   "symbol": "carryPcEdits",
+   "evidence": "Run TLTOML-3 \"OWN VALUES\": JAVA_HOME added to `set = { ... }` is gone after the merge (false). MANUAL.md:105: \"Your own keys (also inside objects), hooks, servers and text stay\". The test at line 152 fixes the reset of writable_roots.",
+   "scenario": "1. The owner adds JAVA_HOME to [shell_environment_policy] set, or D:/cache to writable_roots. The block's start line says to keep own keys outside it, but TOML allows no second [shell_environment_policy] or set. 2. The next install compares the whole value, finds a difference and writes the repo value. 3. The variable or folder is gone; only a console note says so.",
+   "root_cause": "Values are compared and replaced per top-level pair; keys inside an inline table are not told apart, and the only way to own one entry is to own the whole table.",
+   "fix": "For an inline-table value, keep the keys the template does not set (record the repo's inner keys in the repo-keys line so a dropped one still goes). For lists, either keep the PC's extra items or say in MANUAL.md and in the start line that lists are reset and that a whole own table outside the block wins.",
+   "fix_files": [
+    "tools/toml-merge.mjs",
+    "tests/codex/toml-merge.test.mjs",
+    "docs/MANUAL.md"
+   ],
+   "test_idea": "Add a key to set = { ... } and change CI: after the merge the own key stays and CI is the repo's."
+  },
+  {
+   "id": "R4-TLTOML-07",
+   "fix_skill": "tdd",
+   "clients": [
+    "codex"
+   ],
+   "windows_only": false,
+   "verified_live": true,
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Medium",
+   "reason": "A key put below the block, as the start line suggests, never takes effect and blocks every later install.",
+   "title": "A key added right after the end marker makes every merge refuse with a message that does not name it",
+   "location": [
+    "tools/toml-merge.mjs:737",
+    "tools/toml-merge.mjs:744",
+    "tools/toml-merge.mjs:785",
+    "tools/toml-merge.mjs:37"
+   ],
+   "symbol": "mergeText / verify",
+   "evidence": "Run TLTOML-1 \"root key appended after end\": refused, \"the merged text would not hold the same keys as before plus the block\". Start line: \"keep your own keys outside it\". Remove on the same file moves the key to the root table without a note.",
+   "scenario": "1. The installer creates config.toml, or the file has only root keys, so the block is last. 2. The owner or an agent adds approval_policy = \"never\" at the end of the file. TOML makes it a key of [sandbox_workspace_write], so Codex does not use it as meant. 3. The next install parses the file without the block, where the key is a root key, and verify refuses. The message names neither the key nor the cause. 4. Uninstall makes the key a root key without a word.",
+   "root_cause": "Pairs between the end marker and the next header belong to the block's last table, but mergeText treats them as part of the text before the block; the start line does not say that root keys go above the block.",
+   "fix": "Detect pairs after the end marker and before the next header. Move them above the block as root keys with a note, or refuse with a message that names the key and says to move it above the start marker. Say in the start line that keys go above it and tables below.",
+   "fix_files": [
+    "tools/toml-merge.mjs",
+    "tests/codex/toml-merge.test.mjs"
+   ],
+   "test_idea": "Merged file plus a root key after the end marker: the result keeps it as a root key above the block with a note, or the refusal names the key."
+  },
+  {
+   "id": "R4-TLTOML-08",
+   "fix_skill": "tdd",
+   "clients": [
+    "codex"
+   ],
+   "windows_only": false,
+   "verified_live": true,
+   "area": "1.17",
+   "area_name": "User messages",
+   "severity": "Low",
+   "reason": "After a repo update the owner is told that values were changed on the PC, and an uninstall leaves unchanged repo tables.",
+   "title": "The block does not record the values it wrote, so a repo update looks like an edit by the PC",
+   "location": [
+    "tools/toml-merge.mjs:699",
+    "tools/toml-merge.mjs:705",
+    "tools/toml-merge.mjs:838",
+    "tools/toml-merge.mjs:847"
+   ],
+   "symbol": "carryPcEdits / changedRepoKeys",
+   "evidence": "Run TLTOML-1 \"repo text update\": untouched block, new template text: \"agents.searcher.description reset to the repo value (was ...)\". \"uninstall from newer repo\": kept [\"agents.searcher\",\"mcp_servers.playwright\"], a block with both tables stays.",
+   "scenario": "1. The repo changes a description or a server version. 2. install.ps1 after git pull prints one \"reset\" note per changed value, although the PC changed nothing, so a real reset is lost among them. 3. If the owner uninstalls after git pull without installing first, the old values count as changed on this PC and those tables (and the agent files they name) stay.",
+   "root_cause": "The repo-keys line holds key names only; both checks compare the live value with the current template instead of with what was written.",
+   "fix": "Store a short hash of each written value in the repo-keys line. Count a value as the PC's change only when it differs from that hash; without a hash (older block) behave as now.",
+   "fix_files": [
+    "tools/toml-merge.mjs",
+    "tests/codex/toml-merge.test.mjs"
+   ],
+   "test_idea": "Merge template A, then template B on the untouched text: no reset note; remove with template B: kept is empty."
+  },
+  {
+   "id": "R4-TLTOML-09",
+   "fix_skill": "tdd",
+   "clients": [
+    "codex"
+   ],
+   "windows_only": false,
+   "verified_live": true,
+   "area": "1.1",
+   "area_name": "Correctness",
+   "severity": "Low",
+   "reason": "A server the owner uses is switched off by a re-install without a note.",
+   "title": "A missing `enabled` line of a repo server (server on) comes back as `enabled = false`",
+   "location": [
+    "tools/toml-merge.mjs:688",
+    "tools/toml-merge.mjs:700"
+   ],
+   "symbol": "carryPcEdits, keepsPcValue",
+   "evidence": "Run TLTOML-1 \"enabled line removed\": merged, notes [], enabled is false. The export side knows the case, line 1052: \"a switch this PC took out (Codex then turns the server on)\". Codex writes the key only when off (document_helpers.rs:114 `if !config.enabled`).",
+   "scenario": "1. The owner turns a repo server on by deleting its enabled line, or runs `codex mcp add playwright ...`, which writes the entry without that line. 2. install.ps1 runs. 3. The loop only visits keys the live table has, so the template's enabled = false returns and the server is off, with no note.",
+   "root_cause": "carryPcEdits handles a changed enabled value but not a removed one.",
+   "fix": "When the live table lacks a key for which keepsPcValue is true and the template has it, write enabled = true (or leave the line out).",
+   "fix_files": [
+    "tools/toml-merge.mjs",
+    "tests/codex/toml-merge.test.mjs"
+   ],
+   "test_idea": "Take the enabled line out of a merged block and merge again: enabled is not false."
+  },
+  {
+   "id": "R4-TLTOML-10",
+   "fix_skill": "tdd",
+   "clients": [
+    "codex"
+   ],
+   "windows_only": false,
+   "verified_live": true,
+   "area": "1.20",
+   "area_name": "Compatibility",
+   "severity": "Low",
+   "reason": "A config.toml that Codex reads is refused, so the repo's tables never get in or out.",
+   "title": "The parser is TOML 1.0 only, while current Codex reads TOML 1.1",
+   "location": [
+    "tools/toml-merge.mjs:451",
+    "tools/toml-merge.mjs:458",
+    "tools/toml-merge.mjs:73",
+    "tools/toml-merge.mjs:79"
+   ],
+   "symbol": "parseInlineTable, DATE_TIME, ESCAPES",
+   "evidence": "Run TLTOML-3 \"MULTILINE\": env = { over several lines gives refused, \"it is not valid TOML (line 4, column 8: expected a key)\". The same text parses with the Rust crate toml 0.9.11+spec-1.1.0, the version in Codex's Cargo.lock on main.",
+   "scenario": "1. The PC's config.toml has env = { ... } over several lines or with a trailing comma, which Codex accepts. 2. install.ps1 reports \"it is not valid TOML\" and merges nothing; uninstall leaves the block; sync stops. The owner looks for a fault in a file that works in Codex.",
+   "root_cause": "The parser follows TOML 1.0; Codex moved to the 1.1 version of its libraries.",
+   "fix": "Accept newlines, comments and a trailing comma in inline tables, the \\e and \\xHH escapes and times without seconds. Update the TOML 1.0 wording in the header and DESIGN.md.",
+   "fix_files": [
+    "tools/toml-merge.mjs",
+    "tests/codex/toml-merge.test.mjs",
+    ".agents/project/DESIGN.md"
+   ],
+   "test_idea": "parseToml accepts a multi-line inline table with a comment and a trailing comma; merge keeps it byte for byte."
+  },
+  {
+   "id": "R4-TLTOML-11",
+   "fix_skill": "tdd",
+   "clients": [
+    "codex"
+   ],
+   "windows_only": false,
+   "verified_live": true,
+   "area": "1.8",
+   "area_name": "Data integrity",
+   "severity": "Low",
+   "reason": "Characters of the PC's own text are destroyed in a file that is not UTF-8.",
+   "title": "A config.toml saved in an ANSI code page is merged with its non-ASCII letters replaced",
+   "location": [
+    "tools/toml-merge.mjs:1107"
+   ],
+   "symbol": "readText",
+   "evidence": "Run TLTOML-1: a file with the byte E9 in [projects.'C:\\Users\\<Jos<E9>>'] gives \"state\":\"merged\" and the text \"Jos\\ufffd']\". The header promises that everything outside the markers \"stays byte for byte\".",
+   "scenario": "1. The file was written by Windows PowerShell 5.1 Set-Content (ANSI by default) with a non-ASCII path. 2. readFileSync(..., \"utf8\") replaces each such byte with U+FFFD without an error. 3. install.ps1 writes that text back as UTF-8; the path is wrong for good, except in the backup.",
+   "root_cause": "The file is decoded without a check for invalid bytes.",
+   "fix": "Decode with new TextDecoder(\"utf-8\", { fatal: true, ignoreBOM: true }) and return refused with \"it is not UTF-8\" on an error (also in check, export and remove).",
+   "fix_files": [
+    "tools/toml-merge.mjs",
+    "tests/codex/toml-merge.test.mjs"
+   ],
+   "test_idea": "Command line merge of a file with a lone E9 byte: state refused, text not used."
+  }
+ ]
+}

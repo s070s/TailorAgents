@@ -1,0 +1,54 @@
+{
+ "packet": "w1-gb-B3",
+ "clone": "/home/user/a4/wt/chains/w1-gb",
+ "base": "6dbf0e18af34e57561d535e1992ae7e477f993e1",
+ "two_reviewers": true,
+ "plan": "/home/user/a4/work/guard-plan.json (mechanisms: nested-shell-text)",
+ "plan_note": "Program in a variable and the cmd quoting. $env:ComSpec /c stays a gap (D-19).",
+ "files": [
+  "core/hooks/cc/pre-bash.js",
+  "tests/core/pre-bash.cases.json"
+ ],
+ "tied_files": [
+  "tests/core/pre-bash.cases.json",
+  "tests/hooks/pre-bash.test.mjs",
+  "tests/codex/adapter.test.mjs",
+  "tests/copilot/adapter.test.mjs",
+  "tests/opencode/guard-core.test.mjs",
+  "docs/PARITY.md",
+  "clients/claude/phrases.json",
+  "clients/opencode/phrases.json",
+  "clients/copilot/phrases.json",
+  "clients/codex/phrases.json"
+ ],
+ "tasks": [
+  {
+   "task": "OAP-AUD4-W1-GUARD-22",
+   "severity": "High",
+   "findings": [
+    "R4-SWCMD-03"
+   ]
+  },
+  {
+   "task": "OAP-AUD4-W2-GUARD-53",
+   "severity": "Medium",
+   "findings": [
+    "R4-G1PB3-07"
+   ]
+  },
+  {
+   "task": "OAP-AUD4-W1-GUARD-24",
+   "severity": "High",
+   "findings": [
+    "R4-SWCMD-06"
+   ]
+  },
+  {
+   "task": "OAP-AUD4-W2-GUARD-52",
+   "severity": "Medium",
+   "findings": [
+    "R4-G1PB3-06"
+   ]
+  }
+ ]
+}

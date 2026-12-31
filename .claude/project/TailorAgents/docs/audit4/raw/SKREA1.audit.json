@@ -1,0 +1,459 @@
+{
+ "unit": "SKREA1",
+ "read_full": [
+  "core/skills/re-triage/SKILL.md",
+  "core/skills/re-triage/scripts/_redact.py",
+  "core/skills/re-triage/scripts/app_inspect.py",
+  "core/skills/re-triage/scripts/check_tools.py",
+  "core/skills/re-triage/scripts/extract_endpoints.py"
+ ],
+ "read_part": [
+  {
+   "path": "tests/core/re-scripts.test.mjs",
+   "why": "read lines 1-128, 215-375, 425-520, 600-920: all tests of the unit's files; the rest covers triage.py and Ghidra scripts"
+  },
+  {
+   "path": "core/skills/re-triage/scripts/triage.py",
+   "why": "routes, secret masking and callers of _redact.py only"
+  },
+  {
+   "path": "core/skills/re-start/SKILL.md",
+   "why": "routing (read whole)"
+  },
+  {
+   "path": "core/skills/re-start/tools.md",
+   "why": "install texts (read whole)"
+  }
+ ],
+ "not_read": [],
+ "seeds": [],
+ "findings": [
+  {
+   "id": "R4-SKREA1-01",
+   "area": "1.3",
+   "area_name": "Security",
+   "severity": "Medium",
+   "reason": "Secrets of an analysed target reach the model and the saved output although masking is on by default",
+   "title": "Masking misses camelCase and other common secret names (clientSecret, dbPassword, refresh_token, passphrase) and Basic auth",
+   "location": [
+    "core/skills/re-triage/scripts/_redact.py:19",
+    "core/skills/re-triage/scripts/triage.py:1014",
+    "core/skills/re-triage/scripts/triage.py:264"
+   ],
+   "symbol": "KEYWORD_VALUE_RE / redact",
+   "evidence": "Run SKREA1-t1: triage.py without --show-secrets on a small file printed under LONGEST STRINGS: `\"clientSecret\":\"S3cretValueAbc1\"`, `dbPassword=hunter2hunter2`, `refresh_token=abcdef123456`, `Authorization: Basic dXNl...`; under [secret-ish]: `password=\"***,ss;word99\"`. _redact.py:19 `(?<![A-Za-z0-9])(?:password|passwd|pwd|secret|api[_-]?key`. (log /home/user/a4/logs/SKREA1-t1.log)",
+   "scenario": "1. The agent runs triage.py on a config, bundle or binary with a line such as \"clientSecret\":\"...\" or dbPassword=... 2. The lookbehind rejects the keyword because a letter precedes it, and refresh_token, private_key and passphrase are in no list. 3. The line is not treated as secret, so it is printed whole as one of the longest strings. A quoted value with a comma, semicolon or space is masked only up to that character.",
+   "root_cause": "The keyword must start a word and the list is much shorter than SECRET_PARAM_WORDS in the same file; the value class stops at space , ; & < even inside quotes; only Bearer has an auth-header rule.",
+   "fix": "In _redact.py: allow a camelCase or underscore prefix before the keyword (for example (?:\\b|[a-z0-9_-])(?:password|secret|...) with bounded prefix), add refresh_token, client_secret, private_key, passphrase, credential, connection-string keys; for a quoted value mask up to the closing quote; add `Authorization: Basic`. Export the same keyword test for triage.py (INTERESTING secret-ish pattern and KEYWORD_FOLLOWER_RE) so the three lists cannot differ.",
+   "fix_files": [
+    "core/skills/re-triage/scripts/_redact.py",
+    "core/skills/re-triage/scripts/triage.py",
+    "tests/core/re-scripts.test.mjs"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Extend the test 'masks JSON, XML and space-separated secret values': clientSecret, dbPassword, refresh_token, passphrase, Basic header, and a quoted password with , ; and a space; none may appear in stdout.",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-SKREA1-02",
+   "area": "1.3",
+   "area_name": "Security",
+   "severity": "Low",
+   "reason": "Live tokens of common services are printed in full; private keys in an extracted tree are not reported",
+   "title": "Token shapes leave out webhook URLs, Telegram bot, GitLab, npm and Stripe test tokens; extract_endpoints.py never reports a private key",
+   "location": [
+    "core/skills/re-triage/scripts/_redact.py:27",
+    "core/skills/re-triage/scripts/extract_endpoints.py:82"
+   ],
+   "symbol": "SECRET_SHAPES / PATTERNS['secret_ish']",
+   "evidence": "Run SKREA1-t1: redact() returned unchanged `https://hooks.slack.com/services/T000/B000/XXXX...`, `https://discord.com/api/webhooks/123456789/abcDEFghiJKL`, `https://api.telegram.org/bot123456:ABC-.../sendMessage`, `glpat-...`, `npm_...`, `sk_test_...`; key.txt with a `BEGIN RSA PRIVATE KEY` line gave only `[Crypto markers] RSA key.txt:1`, no secret-shaped hit.",
+   "scenario": "1. extract_endpoints.py scans decompiled code with a Slack or Discord webhook. 2. The URL is listed in full; the last path part is the credential. 3. In a firmware root a private key file yields no secret-shaped entry, so the agent does not note it, although re-firmware says the script lists secret-shaped strings.",
+   "root_cause": "The shape list holds eight token kinds; secrets in URL paths are not considered, and SECRET_SHAPE_RE has no PEM header branch.",
+   "fix": "Add shapes for hooks.slack.com/services/..., discord(app).com/api/webhooks/<id>/<token>, bot<digits>:<token>, glpat-, npm_, sk_test_/rk_live_; in extract_endpoints.py add the PEM BEGIN header as a secret_ish hit (header only).",
+   "fix_files": [
+    "core/skills/re-triage/scripts/_redact.py",
+    "core/skills/re-triage/scripts/extract_endpoints.py",
+    "tests/core/re-scripts.test.mjs"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "One table of fake tokens (built from parts) run through both scripts: no value printed, each has a mask label; a PEM file gives one secret_ish hit.",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-SKREA1-03",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Medium",
+   "reason": "URLs of Windows and .NET binaries and UTF-16 text are missed and the report says none were found",
+   "title": "extract_endpoints.py reads no UTF-16: Windows string literals and UTF-16 config files give 'No network/crypto markers found'",
+   "location": [
+    "core/skills/re-triage/scripts/extract_endpoints.py:331",
+    "core/skills/re-triage/scripts/extract_endpoints.py:96",
+    "core/skills/re-triage/scripts/extract_endpoints.py:378"
+   ],
+   "symbol": "main / PRINTABLE_RUN_RE",
+   "evidence": "Run SKREA1-t1: net.dll holding https://userstring.example.net/api/login as UTF-16LE -> `No network/crypto markers found`, exit 0, while triage.py on the same file printed that URL. A u16.ini with BOM and a URL gave no hit either. Code: extract_endpoints.py:96 `PRINTABLE_RUN_RE = re.compile(rb\"[\\x20-\\x7e]{6,}\")`.",
+   "scenario": "1. The agent runs the script on a Windows .exe or .dll, or on a folder with UTF-16 .ini/.xml/.json files. 2. The NUL bytes mark the file as binary and only single-byte runs of 6 are kept, so every UTF-16 string is broken into single letters. 3. The report counts the file as scanned and says no markers. .NET user strings and most Win32 W-API literals are UTF-16.",
+   "root_cause": "Only ASCII runs are extracted; the BOM is not checked. triage.py's extract_strings does handle UTF-16.",
+   "fix": "Decode files that start with a UTF-16 or UTF-32 BOM as text; for binaries also collect UTF-16LE runs ((?:[\\x20-\\x7e]\\x00){6,}) with their offsets. Until then, say in SKILL.md and the note that UTF-16 strings are not read.",
+   "fix_files": [
+    "core/skills/re-triage/scripts/extract_endpoints.py",
+    "core/skills/re-triage/SKILL.md",
+    "tests/core/re-scripts.test.mjs"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "A binary with a UTF-16LE URL gives the URL with file@0xOFFSET; a UTF-16 .ini with BOM gives file:line.",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-SKREA1-04",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Medium",
+   "reason": "Endpoints in firmware libraries, CGI scripts and .config files are missed and nothing says files were left out",
+   "title": "extract_endpoints.py drops files by extension without counting or naming them",
+   "location": [
+    "core/skills/re-triage/scripts/extract_endpoints.py:267",
+    "core/skills/re-triage/scripts/extract_endpoints.py:88",
+    "core/skills/re-triage/scripts/extract_endpoints.py:344",
+    "core/skills/re-firmware/SKILL.md:24"
+   ],
+   "symbol": "iter_files / DEFAULT_EXT",
+   "evidence": "extract_endpoints.py:267 `if exts is not None and ext not in exts: continue` with no tally. Run SKREA1-t1: a folder with libcloud.so, login.cgi, App.config and server.pem, each with content: default run says `4 files scanned` with no note about them; with --all-ext their URLs https://so.example.net/v1, https://cgi.example.net/v1, https://config.example.net/svc appear.",
+   "scenario": "1. re-firmware tells the agent that `extract_endpoints.py <root>` lists URLs, hostnames and secret-shaped strings. 2. Shared libraries (.so, .so.1), .cgi, .asp, .config, .pem, .strings are not in DEFAULT_EXT. 3. All other skips (large, special, links, folders) are reported, this one is not, and --all-ext is named neither in the report nor in SKILL.md, so the agent takes the list as complete.",
+   "root_cause": "The extension filter runs before any tally.",
+   "fix": "Count files left out per extension and print one note (`skipped N files by extension: .so x12, .cgi x3; --all-ext scans them`), also in --json; add .config, .cgi, .asp, .aspx, .jsp, .strings, .pem, .key, .toml, .resx to the default set; name --all-ext in the SKILL.md row and use it in re-firmware step 3.",
+   "fix_files": [
+    "core/skills/re-triage/scripts/extract_endpoints.py",
+    "core/skills/re-triage/SKILL.md",
+    "core/skills/re-firmware/SKILL.md",
+    "tests/core/re-scripts.test.mjs"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "A folder with lib.so and login.cgi: the JSON has skipped_extensions with both and the text output names --all-ext.",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-SKREA1-05",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Medium",
+   "reason": "Real update and download addresses are left out of the network surface with no hint",
+   "title": "extract_endpoints.py silently hides every URL on github.com, raw.githubusercontent.com, goo.gl and other 'noise' hosts",
+   "location": [
+    "core/skills/re-triage/scripts/extract_endpoints.py:102",
+    "core/skills/re-triage/scripts/extract_endpoints.py:219",
+    "core/skills/re-triage/scripts/extract_endpoints.py:304"
+   ],
+   "symbol": "NOISE_HOSTS / scan_text",
+   "evidence": "Run SKREA1-t1: A.java with `https://github.com/owner/app/releases/latest` and `https://raw.githubusercontent.com/owner/app/main/update.json` -> neither URL nor host in the report; both appear with --keep-noise. extract_endpoints.py:219 `if keep_noise or h not in NOISE_HOSTS:`.",
+   "scenario": "1. A desktop app checks updates on GitHub releases or loads a JSON from raw.githubusercontent.com (common). 2. The agent runs the script as SKILL.md shows. 3. The report neither lists the address nor says that anything was filtered; --keep-noise is only in --help. 4. The requirements miss the update channel.",
+   "root_cause": "Hosts that serve real content share one list with XML namespace hosts, and the filter keeps no count.",
+   "fix": "Take github.com, raw.githubusercontent.com, goo.gl, fb.me and registry.npmjs.org out of the list (keep schema and namespace hosts); count what is filtered and print `N well-known URLs hidden, --keep-noise shows them`, also in --json.",
+   "fix_files": [
+    "core/skills/re-triage/scripts/extract_endpoints.py",
+    "core/skills/re-triage/SKILL.md",
+    "tests/core/re-scripts.test.mjs"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "A Java file with a GitHub release URL lists it; one with only http://schemas.android.com/apk/res/android gives a hidden count of 1.",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-SKREA1-06",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Low",
+   "reason": "Some server names in code are missed without a word",
+   "title": "Bare hostnames with a country or newer ending, and hosts such as android.googleapis.com, are dropped even as a whole string literal",
+   "location": [
+    "core/skills/re-triage/scripts/extract_endpoints.py:159",
+    "core/skills/re-triage/scripts/extract_endpoints.py:147",
+    "core/skills/re-triage/scripts/extract_endpoints.py:100"
+   ],
+   "symbol": "host_in_context / plausible_host",
+   "evidence": "Run SKREA1-t1: String literals \"api.myservice.de\", \"cdn.game.gg\" and \"android.googleapis.com\" are not listed, also not with --keep-noise; \"api.myservice.com\" is. extract_endpoints.py:159 `return tld in STRONG_TLDS and (whole or len(first) > 2)`; :147 `labels[0] not in REVERSE_DNS_FIRST`.",
+   "scenario": "1. Decompiled code keeps the host and path apart (HOST = \"api.myservice.de\"). 2. The ending is not in STRONG_TLDS, or the first label is 'android', so the literal is dropped. 3. No flag shows it and nothing is reported.",
+   "root_cause": "The test against dotted identifiers rejects instead of marking as uncertain; the reverse-DNS test looks only at the first label, not at whether the last label is a real ending.",
+   "fix": "Accept a whole-literal host with three or more labels and a known ending; treat the reverse-DNS first label as noise only when the last label is not a strong ending; let --keep-noise switch both filters off.",
+   "fix_files": [
+    "core/skills/re-triage/scripts/extract_endpoints.py",
+    "tests/core/re-scripts.test.mjs"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Literals api.myservice.de and android.googleapis.com are listed; com.example.app and editor.language.de are not.",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-SKREA1-07",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Low",
+   "reason": "URLs with JSON-escaped slashes are not listed as URLs, so path and scheme are lost",
+   "title": "extract_endpoints.py misses URLs written with escaped slashes (https:\\/\\/host\\/path)",
+   "location": [
+    "core/skills/re-triage/scripts/extract_endpoints.py:59"
+   ],
+   "symbol": "URL_RE",
+   "evidence": "Run SKREA1-t2: a.json with \"https:\\/\\/api.example.net\\/v1\\/users\" and \"wss:\\/\\/push.example.tv\\/s\" -> only `[Hostnames] api.example.net`; no URL entry, and push.example.tv is missing completely.",
+   "scenario": "1. A JSON file or an inline JSON string in a bundle was written by an encoder that escapes slashes (PHP and others). 2. URL_RE needs `://` and stops at a backslash. 3. The path and the second host are lost.",
+   "root_cause": "The line is scanned as raw text; `\\/` is never unescaped.",
+   "fix": "Replace `\\/` with `/` in the line before scanning (line numbers do not change; for binaries offsets are per run).",
+   "fix_files": [
+    "core/skills/re-triage/scripts/extract_endpoints.py",
+    "tests/core/re-scripts.test.mjs"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "A JSON file with escaped slashes lists the full https and wss URLs.",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-SKREA1-08",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Low",
+   "reason": "A file that cannot be read looks like a file without endpoints",
+   "title": "extract_endpoints.py ignores files and folders it cannot open and still ends with 'No markers found', exit 0",
+   "location": [
+    "core/skills/re-triage/scripts/extract_endpoints.py:327",
+    "core/skills/re-triage/scripts/extract_endpoints.py:283",
+    "core/skills/re-triage/scripts/extract_endpoints.py:256"
+   ],
+   "symbol": "main / iter_files",
+   "evidence": "Run SKREA1-t1: a single file with no read permission -> `(0 files scanned)`, `No network/crypto markers found`, exit 0; the JSON has no field for it. extract_endpoints.py:327 `except OSError: continue`.",
+   "scenario": "1. A file is locked, denied, or its path is too long for the PC (deep jadx output on Windows). 2. open or lstat fails, os.walk drops an unreadable folder. 3. Neither output mentions it, so an incomplete scan reads as a clean one.",
+   "root_cause": "Three places swallow OSError without a tally; os.walk has no onerror.",
+   "fix": "Collect them in skipped['unreadable'] (also from os.walk onerror), print a note with the first path and the error, add the count to --json, and exit 2 when the one named file cannot be read (as triage.py does).",
+   "fix_files": [
+    "core/skills/re-triage/scripts/extract_endpoints.py",
+    "tests/core/re-scripts.test.mjs"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Run on a path whose open fails (chmod 000 on Linux as a normal user): exit 2 with an error line; in a folder: unreadable count 1.",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-SKREA1-09",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Low",
+   "reason": "The file:line of a hit points to the wrong line",
+   "title": "extract_endpoints.py counts form feeds and Unicode line separators as line ends, so later line numbers are too high",
+   "location": [
+    "core/skills/re-triage/scripts/extract_endpoints.py:191"
+   ],
+   "symbol": "scan_text",
+   "evidence": "Run SKREA1-t1: lines.js has its URLs on lines 1 and 3 (a form feed in line 1, U+2028 in line 2); reported as lines.js:2 and lines.js:5. Code: `for lineno, line in enumerate(text.splitlines(), 1):`; the header promises `Each hit carries file:line so you can jump straight to it`.",
+   "scenario": "1. A source or bundle holds \\f, \\v, \\x1c-\\x1e, U+0085, U+2028 or U+2029. 2. str.splitlines ends a line at each. 3. rg, editors and the file reader count only \\n, so the evidence written to FINDINGS.md names the wrong line.",
+   "root_cause": "str.splitlines instead of splitting on \\n.",
+   "fix": "Split with re.split(r'\\r\\n|\\n|\\r', text) (or text.split('\\n') after normalising \\r\\n).",
+   "fix_files": [
+    "core/skills/re-triage/scripts/extract_endpoints.py",
+    "tests/core/re-scripts.test.mjs"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "A file with \\f and U+2028 before a URL reports the line number that rg gives.",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-SKREA1-10",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Low",
+   "reason": "False facts (.NET, signed) for a DOS or 16-bit Windows program, with exit 0",
+   "title": "app_inspect.py treats every MZ file as a PE: a 16-bit NE program is reported as platform windows, dotnet True, signed True",
+   "location": [
+    "core/skills/re-triage/scripts/app_inspect.py:536",
+    "core/skills/re-triage/scripts/app_inspect.py:798"
+   ],
+   "symbol": "_pe_summary",
+   "evidence": "Run SKREA1-t2: a synthetic NE file (MZ, NE header at 0x80, non-zero data after it) -> `platform: windows / dotnet: True / signed: True`, exit 0; a plain DOS MZ -> `platform: windows / dotnet: False / signed: False`, exit 0. triage.py on the same file says `NE (16-bit Windows/OS/2 executable)`. app_inspect.py:536 reads 0x3C and goes on without testing for `PE\\0\\0`.",
+   "scenario": "1. re-start sends DOS and NE/LE programs through triage; SKILL.md step 3 then runs app_inspect.py on apps and folders. 2. The bytes where a PE has its data directories are other data. 3. The report states .NET and a signature as facts, to be written down with label `read`.",
+   "root_cause": "The PE signature at e_lfanew is never checked.",
+   "fix": "Check data[pe:pe+4] == b'PE\\0\\0'; otherwise return platform 'dos/16-bit' (NE, LE, LX or plain MZ) with a pointer to triage.py and without dotnet and signed. Also ignore data directories beyond NumberOfRvaAndSizes.",
+   "fix_files": [
+    "core/skills/re-triage/scripts/app_inspect.py",
+    "tests/core/re-scripts.test.mjs"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "The NE, LE and MZ fixtures of the triage test run through app_inspect.py: no dotnet or signed key.",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-SKREA1-11",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Low",
+   "reason": "The first step the routing table names gives no engine for an Android game or Flutter app",
+   "title": "app_inspect.py names no engine for an APK, IPA or macOS bundle, although the skills send Flutter apps and games to it",
+   "location": [
+    "core/skills/re-triage/scripts/app_inspect.py:241",
+    "core/skills/re-triage/scripts/app_inspect.py:770",
+    "core/skills/re-triage/SKILL.md:15",
+    "core/skills/re-start/SKILL.md:34",
+    "core/skills/re-start/SKILL.md:35"
+   ],
+   "symbol": "inspect_apk / inspect_app_dir",
+   "evidence": "Run SKREA1-t2: flutter.apk (libflutter.so, libapp.so) and unity.apk (libil2cpp.so, global-metadata.dat) -> package, SDK and `native_abis: arm64-v8a`, no engine; the unpacked unity.apk folder -> `engine: Unity`; umac.app with Data/Managed/Assembly-CSharp.dll -> only bundle_id. SKILL.md:15 promises for these inputs `manifests, permissions, engine and version`.",
+   "scenario": "1. The target is a Flutter or Unity APK. 2. re-start says first step `app_inspect.py`, then blutter, or engine detection with it. 3. The report has no engine line; an agent that skips the triage.py fingerprint takes the app for plain Java and starts with jadx.",
+   "root_cause": "The engine checks run only on folders without an Info.plist, never on the names in a zip or inside a bundle.",
+   "fix": "Run the name-based part of the engine detection on the zip's member names and on the bundle's Resources folder and add engine/backend/next to the report; or say in SKILL.md and re-start that for APK, IPA and .app the engine comes from the triage.py fingerprint.",
+   "fix_files": [
+    "core/skills/re-triage/scripts/app_inspect.py",
+    "core/skills/re-triage/SKILL.md",
+    "core/skills/re-start/SKILL.md",
+    "tests/core/re-scripts.test.mjs"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "APK fixtures with libflutter.so and with libil2cpp.so report engine Flutter and Unity.",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-SKREA1-12",
+   "area": "1.20",
+   "area_name": "Compatibility",
+   "severity": "Medium",
+   "reason": "Tools the toolkit has installed are reported as missing, and the agent asks to install them again",
+   "title": "check_tools.py does not look in the install folders of 7-Zip and Wireshark, which add no PATH entry on Windows",
+   "location": [
+    "core/skills/re-triage/scripts/check_tools.py:261",
+    "core/skills/re-triage/scripts/check_tools.py:144",
+    "core/skills/re-triage/scripts/check_tools.py:136",
+    "core/skills/re-triage/scripts/check_tools.py:137",
+    "core/skills/re-triage/SKILL.md:22"
+   ],
+   "symbol": "WINDOWS_INSTALL_GLOBS",
+   "evidence": "check_tools.py:259 `Windows installers that add no PATH entry` lists only pcsx2, dosbox-x and qemu-system-arm; 7z, wireshark and tshark are found by PATH alone, with hint `winget 7zip.7zip`. The repo itself needs the full path: windows-agent-traps/adapters/game-a.md:3 `7-Zip C:\\Program Files\\7-Zip\\7z.exe`. setup.ps1 adds no PATH entry for either. By reading; needs a look on a Windows PC.",
+   "scenario": "1. The owner installs the reverse-engineering group; 7-Zip goes to C:\\Program Files\\7-Zip and Wireshark to C:\\Program Files\\Wireshark, neither on PATH. 2. check_tools.py says 7z, wireshark, tshark missing. 3. The agent asks to install them again (step 2), or falls back to Expand-Archive, which cannot open the installers, ISO and SquashFS files the skills give to `7z x`.",
+   "root_cause": "The table of known install folders was filled for three tools only, and even a hit there does not print the path to call.",
+   "fix": "Add 7z (%ProgramFiles%/7-Zip/7z.exe), wireshark and tshark (%ProgramFiles%/Wireshark/...), and check windbg (WinDbgX alias, Windows Kits folder), x64dbg and mitmproxy on the PC; print the found path next to the tool (also in --json), and tell SKILL.md step 2 to call it by that path when it is not on PATH.",
+   "fix_files": [
+    "core/skills/re-triage/scripts/check_tools.py",
+    "core/skills/re-triage/SKILL.md",
+    "tests/core/re-scripts.test.mjs"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "On Windows with ProgramFiles pointed at a temp folder holding 7-Zip/7z.exe and an empty PATH, 7z is reported present with its path.",
+   "windows_only": true,
+   "verified_live": false
+  },
+  {
+   "id": "R4-SKREA1-13",
+   "area": "1.20",
+   "area_name": "Compatibility",
+   "severity": "Low",
+   "reason": "Some install hints name a step that cannot work on Windows or never clears the 'missing' mark",
+   "title": "check_tools.py on Windows: lldb says 'Xcode CLT', strings says 'apt install', curl says 'no Windows package', and pip hints do not affect the check",
+   "location": [
+    "core/skills/re-triage/scripts/check_tools.py:98",
+    "core/skills/re-triage/scripts/check_tools.py:81",
+    "core/skills/re-triage/scripts/check_tools.py:139",
+    "core/skills/re-triage/scripts/check_tools.py:203",
+    "core/skills/re-triage/scripts/check_tools.py:418",
+    "tests/core/re-scripts.test.mjs:913"
+   ],
+   "symbol": "install_hint / PY_LIBS",
+   "evidence": "Run SKREA1-t2 (install_hint with os.name nt): `lldb => Xcode CLT`, `strings => binutils (apt install binutils)`, `curl => no Windows package; in WSL: preinstalled nearly everywhere`. check_tools.py:418 prints `install: pip install <name>` for each library, while its header says the column shows the throwaway uv environment, and re-start/tools.md:38 says to use `uv run --with`.",
+   "scenario": "1. The agent runs --task debug on Windows and gets `install: Xcode CLT`. 2. With --verbose it is told to pip install capstone; after that the check still says missing because each run uses a new isolated environment.",
+   "root_cause": "install_hint cuts a trailing `/ apt install` even when the rest is the macOS part, and looks only at how a hint starts; the test only rejects lines that start with `install: apt install`.",
+   "fix": "Give Windows hints as data (lldb: LLVM.LLVM, strings: Sysinternals Strings, curl: ships with Windows) instead of cutting text; for libraries print `uv run --no-project --with <name> python -I ...`. Add `game` to the task list in the file header (line 25) in the same change.",
+   "fix_files": [
+    "core/skills/re-triage/scripts/check_tools.py",
+    "tests/core/re-scripts.test.mjs"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "With os.name patched to nt, no hint of relevant_tools(False) contains Xcode, brew or a bare `apt install` outside the WSL wording.",
+   "windows_only": false,
+   "verified_live": true
+  }
+ ]
+}

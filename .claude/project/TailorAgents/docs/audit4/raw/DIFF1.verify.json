@@ -1,0 +1,54 @@
+{
+ "unit": "DIFF1",
+ "verdicts": [
+  {
+   "id": "R4-DIFF1-01",
+   "verdict": "confirmed",
+   "severity": "Medium",
+   "why": "Own trial (logs/DIFF1-v1.log, claude render, fixed process list with a live launcher and stub, helper process gone): the plain find is left alone; the same find with a quoted glob, a busy grep with quotes and a nested heavy.mjs with ~ are 'would stop' in sweep.js --orphans, and those plus an idle grep and a script with a quoted argument are STOP in the skill. With the helper alive nothing is listed, so it needs the state commit 4ed5ad0 records as seen live; how often that state occurs was not measured. Not in findings.json (R4-SKWIN-07 is the unreadable-table case).",
+   "how": "run",
+   "route": "fix-here-win",
+   "route_why": "shared hook code; tests use fixed process lists, the live process chain needs a check on Windows",
+   "better_fix": "Leave out the 2 s start limit: bash also replaces itself for the last command of an && list (seen here on Linux with bash -c \"true && sleep 5\"), so `npm run build && ./t.sh 'a b'` has a stub that is minutes older, and today's code accepts it. Keep only 'stub not started later than the program'. For a script the program is bash.exe, so compare the base name of its first non-option argument (run.sh), not of the program. Drop the 8-character minimum for this name check. When a live stub exists but no name matches (program in a variable), do not stop: null or report in the sweep, ASK in the skill. Keep the existing no-stub case as STOP.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-DIFF1-02",
+   "verdict": "wrong",
+   "severity": "Low",
+   "why": "already filed as R4-CFCODEX-01: its location holds clients/codex/phrases.json:32 and :33, its scenario quotes \"GitHub needs no server of ours\" although config.toml and the inventory hold one, and its fix rewrites the line with github named. The facts themselves are right.",
+   "how": "read",
+   "route": "",
+   "route_why": "",
+   "better_fix": "For the fixer of R4-CFCODEX-01: also replace the sentence \"GitHub needs no server of ours\" in fresh-pc-setup-3 (gh covers GitHub; the optional github server stays off and needs GITHUB_MCP_TOKEN).",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-DIFF1-03",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "AGENTS.md:14 and config.json:30 name only README.md as the owner's guide; README.md:38 sends the reader to docs/MANUAL.md, and commit e856198 changed one other line of AGENTS.md (the uninstall pointer to the manual) but not this one. No test, tool or installer file names MANUAL.md. R4-PROJECT-05 touches the same config line but is about DESIGN.md.",
+   "how": "read",
+   "route": "fix-here",
+   "route_why": "doc text and a small test",
+   "better_fix": "As proposed; the parameter test passes today (every parameter of the three scripts except TreeDir, ConfigDir and RepoDir is in the manual). Edit config.json:30 together with R4-PROJECT-05.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-DIFF1-04",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Searched tests/: optimize-agents.json occurs only in rename-migration.test.mjs, which never runs uninstall.ps1, and GITHUB_MCP_TOKEN only in sync-opencode.test.mjs, so both branches are untested. One scenario step is wrong: with the uninstall line broken, the former hook file still names hooks/copilot-adapter.mjs, so Get-StillNamedFile (uninstall.ps1:436) keeps the adapter and prints a 'kept' line; the set-up is left half removed, not with a missing adapter.",
+   "how": "read",
+   "route": "fix-here-win",
+   "route_why": "test files only; they need PowerShell and skip on Linux",
+   "better_fix": "As proposed; in the uninstall case also assert that hooks/copilot-adapter.mjs is gone and that no 'kept (a kept config value names it)' line is printed.",
+   "duplicate_of": "",
+   "settles": ""
+  }
+ ],
+ "new_findings": []
+}

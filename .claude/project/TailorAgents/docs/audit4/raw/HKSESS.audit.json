@@ -1,0 +1,527 @@
+{
+ "unit": "HKSESS",
+ "read_full": [
+  "core/hooks/cc/post-edit-write.js",
+  "core/hooks/cc/session-start.js",
+  "core/hooks/cc/stop.js",
+  "tests/hooks/post-edit-write.test.mjs",
+  "tests/hooks/session-start.test.mjs",
+  "tests/hooks/stop-workflow.test.mjs",
+  "tests/hooks/stop.test.mjs",
+  "core/hooks/cc/boot.js",
+  "core/hooks/cc/lib.js",
+  "core/hooks/cc/git.js",
+  "core/hooks/cc/wip.js",
+  "core/hooks/cc/paths.js",
+  "core/hooks/cc/fsutil.js",
+  "core/hooks/cc/timefmt.js",
+  "core/hooks/cc/proc.js",
+  "clients/claude/files/hooks/cc/client.json",
+  "clients/opencode/files/hooks/cc/client.json",
+  "clients/copilot/files/hooks/cc/client.json",
+  "clients/codex/files/hooks/cc/client.json"
+ ],
+ "read_part": [
+  {
+   "path": "clients/opencode/files/hooks/guard-core.mjs",
+   "why": "transcript, afterTool, context, compaction and turnFinished: callers of the three hooks"
+  },
+  {
+   "path": "core/scripts/workflow.mjs",
+   "why": "entry point and git calls, for seed Z2-06"
+  },
+  {
+   "path": "clients/claude/files/settings.json",
+   "why": "hook registrations"
+  },
+  {
+   "path": "docs/CLIENT-FACTS.md",
+   "why": "hook payloads and background notices"
+  },
+  {
+   "path": ".agents/project/DESIGN.md",
+   "why": "hook sections"
+  }
+ ],
+ "not_read": [
+  {
+   "path": "clients/copilot/files/hooks/copilot-adapter.mjs",
+   "why": "only the call lines of the three hooks were searched; the adapters belong to other units"
+  },
+  {
+   "path": "clients/codex/files/hooks/codex-adapter.mjs",
+   "why": "only the call lines of the three hooks were searched; the adapters belong to other units"
+  }
+ ],
+ "seeds": [
+  {
+   "seed": "audit 3 Z2-06",
+   "result": "holds",
+   "why": "Both hooks still spawn node workflow.mjs (session-start.js:123, stop.js:333) and workflow.mjs ends with an unguarded main(); filed as a finding"
+  },
+  {
+   "seed": "audit 3 F1F2-09",
+   "result": "fixed",
+   "why": "resolveCommand tries only .com, .exe, .bat and .cmd on Windows (proc.js:347, 370-371) and ruff is looked up only when the project configures it (post-edit-write.js:107); the remaining lookup for .rs, .go and .ps1 edits was not timed on Windows"
+  },
+  {
+   "seed": "audit 3 L123-06",
+   "result": "fixed",
+   "why": "compaction() in guard-core.mjs pushes client.compactNote itself and starts no session-start.js; the next request gathers the text once with source compact"
+  }
+ ],
+ "findings": [
+  {
+   "id": "R4-HKSESS-01",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Medium",
+   "reason": "In a repo whose JS or Python project sits in a subfolder nothing is formatted or linted, with no message; with ESLint 9 every edit reports a failure",
+   "title": "The formatter config is searched from the file upwards, but the tool itself only in the repo root, and it always runs from the root",
+   "location": [
+    "core/hooks/cc/post-edit-write.js:21",
+    "core/hooks/cc/post-edit-write.js:83",
+    "core/hooks/cc/post-edit-write.js:48",
+    "core/hooks/cc/post-edit-write.js:269"
+   ],
+   "symbol": "localBin, ruffPath, main (cwd: root)",
+   "evidence": "Hook run (logs/hksess-trial1.log, case A): repo with web/.prettierrc and web/node_modules/.bin/prettier, edit of web/src/a.ts => exit 0, no output, file still 'const   a = {b:1}'; the same with the bin in the root node_modules formats it (A2). Code: \"path.join(root, 'node_modules', '.bin', name)\". Separate run of eslint 9.39.5 from the repo root with packages/a/eslint.config.mjs: \"ESLint couldn't find an eslint.config.(js|mjs|cjs) file\", exit 2; from packages/a it lints (exit 1 with the finding). eslint 10 was not compared.",
+   "scenario": "1. A repo holds backend/ and web/; web/ has its own package.json, node_modules and .prettierrc. 2. The agent edits web/src/a.ts. 3. configuredTools finds the config, localBin(root) finds no tool, the step is dropped silently. 4. With a hoisted eslint 9 and the config in the package, the tool runs in the root, exits 2, and the hook reports \"eslint failed\" after every edit.",
+   "root_cause": "configuredTools walks up from the file to the root, localBin, ruffPath and the cwd of the run use the root only",
+   "fix": "Look for node_modules/.bin/<tool> and .venv/Scripts/ruff.exe in each folder from the file up to the repo root (nearest wins), and run the tool with cwd = the folder that holds the config found (configuredTools can return it).",
+   "fix_files": [
+    "core/hooks/cc/post-edit-write.js",
+    "tests/hooks/post-edit-write.test.mjs"
+   ],
+   "fix_skill": "tdd",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "toolsRunAfterEdit with the stubs and .prettierrc under web/ => prettier ran; a stub that writes its cwd => the folder of eslint.config.js",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-HKSESS-02",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Medium",
+   "reason": "Lint findings the agent has caused or has never been shown are dropped for the rest of the session",
+   "title": "post-edit-write marks findings as sent that it never showed, and takes a new finding with the same text for an old one",
+   "location": [
+    "core/hooks/cc/post-edit-write.js:240",
+    "core/hooks/cc/post-edit-write.js:237",
+    "core/hooks/cc/post-edit-write.js:295",
+    "core/hooks/cc/post-edit-write.js:225"
+   ],
+   "symbol": "takeNewFindings, findingKey",
+   "evidence": "Hook runs. Case E: 25 findings => 20 shown and '(+5 more)'; next edit, where only those 5 unseen ones are left => no output, exit 0. Case J (logs/hksess-trial2.log): first edit has one '1:1 error Unexpected any ... no-explicit-any'; the next edit adds two more of the same text at 5:1 and 9:1 => no output. Code: \"[filePath]: findings.map(findingKey)\" stores all findings, not the shown ones, and \"!known.has(findingKey(finding))\" is a set without counts.",
+   "scenario": "1. A file has one old \"Unexpected any\" finding, sent after the first edit. 2. The agent adds two more. 3. The hook finds three, all with the known key, and says nothing. Likewise the findings after the 20th are never named again, also when the first 20 are fixed.",
+   "root_cause": "The state holds text keys of all findings of the last run, without a count and without whether they were shown",
+   "fix": "Store a count per key and treat the surplus over the stored count as new; put only the shown findings (the first 20) into the state, so the rest come with the next edit.",
+   "fix_files": [
+    "core/hooks/cc/post-edit-write.js",
+    "tests/hooks/post-edit-write.test.mjs"
+   ],
+   "fix_skill": "tdd",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Two edits: 1 then 3 equal findings => the second reports 2; 25 then the last 5 => the second reports 5. The existing test at tests/hooks/post-edit-write.test.mjs:243-246 expects silence after \"(+5 more)\" and has to change with it (owner route for the changed expectation).",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-HKSESS-03",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Medium",
+   "reason": "Code the agent has just written is deleted without a word when it adds an import before its first use",
+   "title": "ruff check --fix removes a just-added import that is not used yet, and the hook does not tell the model",
+   "location": [
+    "core/hooks/cc/post-edit-write.js:109",
+    "core/hooks/cc/post-edit-write.js:285"
+   ],
+   "symbol": "plannedSteps (.py step), main (output branch)",
+   "evidence": "ruff 0.16.9 with the hook's arguments on a file that holds only 'import os' (ruff.toml with line-length only): prints 'Found 1 error (1 fixed, 0 remaining).', exit 0, and the file is empty afterwards. For exit 0 the hook only logs: \"} else if (output) {\" lib.log(...). Biome 2.6.12 leaves the same case alone: 'Unused imports might be the result of an incomplete refactoring'.",
+   "scenario": "1. In a Python project with ruff configured the agent edits the import block and adds \"import json\". 2. The hook runs ruff check --fix, F401 is a default rule with a safe fix, the import is gone. 3. The agent adds the code that uses json in a second edit. 4. The import is missing; ruff then reports F821 or, at worst, the code fails at run time. No text names the removal.",
+   "root_cause": "Safe fixes for finished code are applied after each single edit, in the middle of a change",
+   "fix": "Add '--unfixable', 'F401' to the ruff check call (the unused import then stays and is reported as a finding), and pass the tool's 'n fixed' line to the model as a note.",
+   "fix_files": [
+    "core/hooks/cc/post-edit-write.js",
+    "tests/hooks/post-edit-write.test.mjs"
+   ],
+   "fix_skill": "tdd",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Fake ruff logs its arguments: the check call holds --unfixable F401; an exit-0 run whose output says \"1 fixed\" gives a context note",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-HKSESS-04",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Medium",
+   "reason": "Every edit of a Rust file with async code is reported as a formatter failure and the file is never formatted; other files are reformatted unasked",
+   "title": "rustfmt is run on the bare file without the edition, so async code fails, and it also rewrites the modules the file declares",
+   "location": [
+    "core/hooks/cc/post-edit-write.js:120"
+   ],
+   "symbol": "plannedSteps (.rs step)",
+   "evidence": "rustfmt 1.11.0 as the hook calls it, in a crate with edition = \"2021\": \"error[E0670]: `async fn` is not permitted in Rust 2015\", exit 1; 'cargo fmt -- src/lib.rs' there exits 0. The hook given that stub result exits 2: 'hook post-edit-write: rustfmt failed on .../src/lib.rs (exit 1)'. Second run: rustfmt src/main.rs with 'mod other;' also rewrote src/other.rs ('pub fn  g( ){ }' => 'pub fn g() {}'). Code: \"steps.push([rustfmt, [filePath]])\".",
+   "scenario": "1. The agent edits src/lib.rs with an async fn in a 2021 crate. 2. rustfmt alone does not read Cargo.toml and parses as 2015. 3. The hook exits 2 after each edit with an error the agent cannot fix in the code. 4. An edit of main.rs reformats every module file below it, which puts files into the diff nobody touched.",
+   "root_cause": "rustfmt takes the edition only from its own option or rustfmt.toml; the hook passes neither, and a file argument includes its mod tree",
+   "fix": "Read edition from the nearest Cargo.toml ([package] edition, or [workspace.package] when inherited; none => 2021 only if no Cargo.toml) and pass '--edition <e>'; feed the file on stdin (rustfmt --edition <e> --emit stdout) and write the result back, so no other module is touched. lib.run would need an input option.",
+   "fix_files": [
+    "core/hooks/cc/post-edit-write.js",
+    "tests/hooks/post-edit-write.test.mjs"
+   ],
+   "fix_skill": "tdd",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Fake rustfmt logs its arguments: a crate with edition 2021 => --edition 2021; an edit of main.rs leaves other.rs byte-identical",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-HKSESS-05",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Low",
+   "reason": "Repeated, partly meaningless findings after later edits, and the 20 lines hold two or three real findings",
+   "title": "Findings are taken line by line, so ruff code frames and eslint totals come back as new findings",
+   "location": [
+    "core/hooks/cc/post-edit-write.js:284",
+    "core/hooks/cc/post-edit-write.js:225",
+    "core/hooks/cc/post-edit-write.js:109",
+    "core/hooks/cc/post-edit-write.js:104"
+   ],
+   "symbol": "main (findings per output line), findingKey",
+   "evidence": "Hook run, case C (stub printing ruff 0.16.9's real default layout): after lines were added above, the same finding gives '8 | def f():\\n9 |     return undefined_a\\n(5 earlier findings unchanged)' for one finding. Case D (eslint's default layout): one of two findings fixed => a message holding only '✖ 1 problem (1 error, 0 warnings)\\n(2 earlier findings unchanged)'. The comment promises \"an edit that only moves it does not bring it back\" (line 209).",
+   "scenario": "1. ruff or eslint leaves an old finding in a file. 2. Each edit that moves lines, or fixes one finding, sends a new context note with source lines or a total only. 3. The note names no rule, and its counts count lines, not findings.",
+   "root_cause": "The tools' human layout with frames, file headers and totals is split into lines, each of which counts as a finding",
+   "fix": "Ask for one line per finding: ruff check --output-format concise; drop eslint's file header and the '✖ n problems' and 'Found n errors' totals; for biome use a line reporter such as --reporter=github.",
+   "fix_files": [
+    "core/hooks/cc/post-edit-write.js",
+    "tests/hooks/post-edit-write.test.mjs"
+   ],
+   "fix_skill": "tdd",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Fake ruff logs --output-format concise; the eslint default layout with one finding fixed => no output",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-HKSESS-06",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Low",
+   "reason": "A false failure or finding after an edit that needs no action",
+   "title": "A file the tool does not handle is reported as a failure (prettier) or a finding (biome)",
+   "location": [
+    "core/hooks/cc/post-edit-write.js:99",
+    "core/hooks/cc/post-edit-write.js:105",
+    "core/hooks/cc/post-edit-write.js:10"
+   ],
+   "symbol": "plannedSteps (prettier and biome steps)",
+   "evidence": "Own runs with the hook's arguments: prettier --write a.svelte without the svelte plugin: '[error] No parser could be inferred for file', exit 2 (the hook turns every non-zero formatter exit into exit 2). biome 2.6.12 check --write on a file excluded by files.includes: 'No files were processed in the specified paths.', exit 1, which line 277 takes for lint findings.",
+   "scenario": "1. A Svelte project has prettier for its other files but no svelte plugin. 2. Each edit of a .svelte file ends with \"prettier failed\". 3. In a biome project an edit of an excluded folder gives five or more lines of \"findings\".",
+   "root_cause": "The calls lack the options that make the tools skip such files",
+   "fix": "Add '--ignore-unknown' to prettier and '--no-errors-on-unmatched' to biome check.",
+   "fix_files": [
+    "core/hooks/cc/post-edit-write.js",
+    "tests/hooks/post-edit-write.test.mjs"
+   ],
+   "fix_skill": "tdd",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Stubs log their arguments: both options are present",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-HKSESS-07",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Low",
+   "reason": "Files with these common extensions stay unformatted and unchecked, with no message",
+   "title": "The formatter step leaves out .mjs, .cjs, .mts, .cts and .jsonc files",
+   "location": [
+    "core/hooks/cc/post-edit-write.js:10",
+    "core/hooks/cc/post-edit-write.js:11"
+   ],
+   "symbol": "PRETTIER_EXTENSIONS, ESLINT_EXTENSIONS",
+   "evidence": "Hook run, case B: in a project with .prettierrc and prettier in the root, 'const   a = {b:1}' in a.mjs, a.cjs, a.mts and a.jsonc stays as it is (exit 0, no output); the same text in a.ts becomes 'const a = { b: 1 };'. Code: \"new Set(['.js', '.jsx', '.ts', '.tsx', '.vue', '.svelte'])\".",
+   "scenario": "1. The agent edits build.mjs in a project whose CI runs prettier --check and eslint. 2. The hook skips it. 3. CI fails on formatting the hook is there to prevent.",
+   "root_cause": "The extension lists were never extended to the module variants",
+   "fix": "Add '.mjs', '.cjs', '.mts', '.cts' to both sets and '.jsonc' to the prettier set.",
+   "fix_files": [
+    "core/hooks/cc/post-edit-write.js",
+    "tests/hooks/post-edit-write.test.mjs"
+   ],
+   "fix_skill": "tdd",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "toolsRunAfterEdit variant with src/deep/file.mjs => eslint and prettier ran",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-HKSESS-08",
+   "area": "1.5",
+   "area_name": "Performance",
+   "severity": "Low",
+   "reason": "Creating a file in the top folder of a big repo costs over half a second more, longer on Windows",
+   "title": "The line-ending check lists and reads every tracked file below the folder although it uses only the files directly in it",
+   "location": [
+    "core/hooks/cc/post-edit-write.js:190",
+    "core/hooks/cc/post-edit-write.js:195"
+   ],
+   "symbol": "matchNeighbourLineEndings",
+   "evidence": "Trial, case I: repo of 40,000 tracked files, new README2.md in the top folder: 'git ls-files --eol -- .' 708 ms, \"git ls-files --eol -- ':(glob)*'\" 8 ms; the whole hook takes 594 ms for a Write and 75 ms for an Edit. Code: \"'ls-files', '--eol', '--', '.'\" and then \"!entry.name.includes('/')\" drops the subfolders. The call has no time limit of its own either (default 30 s).",
+   "scenario": "1. The agent writes a new LF file in the root of a large repo. 2. git reads the index blob and the working copy of every file below for --eol. 3. All but the top folder's lines are thrown away.",
+   "root_cause": "The pathspec '.' is recursive",
+   "fix": "Use the pathspec ':(glob)*' and a short timeout (5 s); a failed listing already means no change.",
+   "fix_files": [
+    "core/hooks/cc/post-edit-write.js",
+    "tests/hooks/post-edit-write.test.mjs"
+   ],
+   "fix_skill": "tdd",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Existing CRLF test stays green; add a case with CRLF files only in a subfolder => the new file keeps LF (both before and after)",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-HKSESS-09",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Low",
+   "reason": "The stop checks are silently off after the agent read a file that quotes a launch notice, and a subagent is held back for tasks that do not exist",
+   "title": "Text of a file read or a search that quotes a background launch notice counts as a running background task",
+   "location": [
+    "core/hooks/cc/stop.js:203",
+    "core/hooks/cc/stop.js:175",
+    "core/hooks/cc/stop.js:386"
+   ],
+   "symbol": "runningBackgroundTasks, userEntryText",
+   "evidence": "Hook run, case F: dirty repo, transcript with a tool result that holds lines 295-330 of tests/hooks/stop.test.mjs => exit 0; the same transcript with another tool result => exit 2 'uncommitted changes'. SubagentStop with it: 'background tasks still running: fake1, bm588w1ik'. The test at tests/hooks/stop.test.mjs:325 covers only a quote by the assistant.",
+   "scenario": "1. In this repo (or in any project that keeps agent transcripts) the agent reads a test or a log with \"Command running in background with ID: x\". 2. No finish notice for x ever comes. 3. While that entry is in the last 256 KB, stops with a wip memory or uncommitted files pass unchecked. 4. A subagent that read it gets one refusal it cannot act on.",
+   "root_cause": "The launch patterns are searched anywhere in the text of any tool result",
+   "fix": "Match launch patterns only at the start of a tool result's text (the client's own notices begin with them; a Read result begins with a line number), and finish patterns as now.",
+   "fix_files": [
+    "core/hooks/cc/stop.js",
+    "tests/hooks/stop.test.mjs"
+   ],
+   "fix_skill": "tdd",
+   "clients": [
+    "claude"
+   ],
+   "test_idea": "A tool result with \"12\\tCommand running in background with ID: fake2\" plus a dirty repo => 2; the real launch notice still => 0",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-HKSESS-10",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Low",
+   "reason": "A clean commit is reported as carrying AI attribution, with the advice to amend it",
+   "title": "The attribution check matches the trailer text anywhere in a commit message, so a message that only mentions it blocks the stop",
+   "location": [
+    "core/hooks/cc/stop.js:47",
+    "core/hooks/cc/stop.js:69",
+    "clients/claude/files/hooks/cc/client.json:15",
+    "clients/opencode/files/hooks/cc/client.json:14",
+    "clients/copilot/files/hooks/cc/client.json:16",
+    "clients/codex/files/hooks/cc/client.json:14"
+   ],
+   "symbol": "ATTRIBUTION, client.json attributionPatterns",
+   "evidence": "Hook run, case G: a commit whose whole message is 'docs: say why the Claude-Session: trailer is refused' => exit 2 'a session commit carries AI attribution. Use: c2b0e9fa: unpushed → git commit --amend (or rebase) without the trailer'. Code: \"new RegExp(lib.client.attributionPatterns.join('|'), 'i')\" (no line anchor, no m flag).",
+   "scenario": "1. The agent commits a change about attribution rules and names the trailer in the subject. 2. The stop is refused and tells it to rewrite a correct commit. 3. It happens once per commit; the amended message has a new sha, so it happens again if the wording stays.",
+   "root_cause": "The patterns have no line start and are tested against the whole message",
+   "fix": "Test the message with the 'm' flag and anchor the trailer patterns at the line start in the four client.json files (^\\s*Co-Authored-By:, ^\\W*Generated with, ^\\s*Claude-Session:); leave the session-link patterns as they are.",
+   "fix_files": [
+    "core/hooks/cc/stop.js",
+    "tests/hooks/stop.test.mjs",
+    "clients/claude/files/hooks/cc/client.json",
+    "clients/opencode/files/hooks/cc/client.json",
+    "clients/copilot/files/hooks/cc/client.json",
+    "clients/codex/files/hooks/cc/client.json"
+   ],
+   "fix_skill": "tdd",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "A subject that names the trailer => 0; the trailer on a line of its own, also with an emoji before \"Generated with\" => 2",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-HKSESS-11",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Low",
+   "reason": "An empty task list looks like \"no tasks\", and one long recipe comment fills the start text",
+   "title": "The just and mise lists hide a failed run and are not cut per line; no test covers them",
+   "location": [
+    "core/hooks/cc/session-start.js:224",
+    "core/hooks/cc/session-start.js:228",
+    "core/hooks/cc/session-start.js:33"
+   ],
+   "symbol": "main (just and mise sections), outputLines",
+   "evidence": "Hook run, case H: mise exits 1 with 'Config files are not trusted' => the start text ends with the bare line '$ mise tasks'. Case L: a recipe with a long comment gives a line of 2011 characters, while git lines are cut at 120 by shortLine. Code: \"if (result.status !== 0) return [];\". No file in tests/ holds 'just --list' or 'mise.toml'.",
+   "scenario": "1. A fresh clone has a mise.toml nobody has trusted yet, or a justfile with a syntax error. 2. The agent sees the command with nothing below it and concludes that there are no tasks. 3. The reason is in no log.",
+   "root_cause": "outputLines turns a failure into an empty list, and only the git sections use shortLine",
+   "fix": "When the run fails print '$ mise tasks (failed: <first stderr line>)' through shortLine, leave the section out when it is empty, and map shortLine over both lists.",
+   "fix_files": [
+    "core/hooks/cc/session-start.js",
+    "tests/hooks/session-start.test.mjs"
+   ],
+   "fix_skill": "tdd",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Fake just and mise first on PATH: a failing one => the reason in the text; 20 recipes => 12 lines; a long comment => 120 characters",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-HKSESS-12",
+   "area": "1.15",
+   "area_name": "Documentation",
+   "severity": "Low",
+   "reason": "A maintainer reads the wrong contract for the stop check and the size of the start text",
+   "title": "Two header comments do not match the code: attribution is checked while background tasks run, and the start text can pass 60 lines",
+   "location": [
+    "core/hooks/cc/stop.js:2",
+    "core/hooks/cc/stop.js:409",
+    "core/hooks/cc/session-start.js:13",
+    "core/hooks/cc/session-start.js:198"
+   ],
+   "symbol": "file header of stop.js; line-budget comment of session-start.js",
+   "evidence": "stop.js:2-3 says 'none of that while background tasks still run', but waitingForAnswer guards only the wip and uncommitted checks and line 409 calls checkAttribution for every stop. session-start.js:12-13 says 'the four context lines above the sections plus these stay within 60 lines'; the code can print six (now, compact note, hardware, workflow, resume, memory: lines 184, 198, 201, 203, 207, 209), and 6 + 20 + 11 + 12 + 12 = 61.",
+   "scenario": "Someone who changes the background-task logic or adds a line to the start text relies on the comment and breaks the real behaviour or the budget.",
+   "root_cause": "The memory and hardware lines and the attribution order came after the comments",
+   "fix": "stop.js: 'the wip and uncommitted checks wait while background tasks still run'. session-start.js: 'six context lines' and about 61 lines, or TASK_LIST_MAX_LINES 11.",
+   "fix_files": [
+    "core/hooks/cc/stop.js",
+    "core/hooks/cc/session-start.js"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "none needed (comment only)",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-HKSESS-13",
+   "area": "1.5",
+   "area_name": "Performance",
+   "severity": "Low",
+   "reason": "A second node start with its own git call at each session start and at each stop with changes",
+   "title": "session-start.js and stop.js still start a new node process to read the workflow settings (audit 3 Z2-06)",
+   "location": [
+    "core/hooks/cc/session-start.js:123",
+    "core/hooks/cc/stop.js:333",
+    "core/scripts/workflow.mjs:332",
+    "core/scripts/workflow.mjs:1035"
+   ],
+   "symbol": "workflowLine, workflowCommitValue; workflow.mjs main()",
+   "evidence": "\"lib.run(process.execPath, [script, 'line', '--config-dir', configDir]\" and the same with 'show'; workflow.mjs runs 'git rev-parse --path-format=absolute --show-toplevel --git-common-dir' again, which session-start.js:192 has just run, and ends with an unguarded \"main();\", so it cannot be loaded in the hook. stop.js:15-16 records that a node start 'took over 3 s' on a busy PC and that a missed read then gives a wrong block.",
+   "scenario": "1. A stop with uncommitted files on a busy PC. 2. The child node does not answer in 8 s. 3. The commit setting is unknown, the hook acts as commit=auto and tells the agent to commit although the owner set ask or off.",
+   "root_cause": "workflow.mjs runs main() on load and exports nothing",
+   "fix": "Guard main() with an entry-point check, export the line and show functions with cwd, config dir and an optional known top folder, and require() the module in both hooks inside try/catch, with the child process as the fallback.",
+   "fix_files": [
+    "core/hooks/cc/session-start.js",
+    "core/hooks/cc/stop.js",
+    "core/scripts/workflow.mjs"
+   ],
+   "fix_skill": "tdd",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "The existing session-start and stop-workflow tests stay green; a preload that refuses spawnSync of node shows that no child node is started",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-HKSESS-14",
+   "area": "1.8",
+   "area_name": "Testing",
+   "severity": "Low",
+   "reason": "A formatter that hangs or a hook out of time could be reported wrongly without a red test",
+   "title": "No test covers the '<tool> not checked (timeout)' path of post-edit-write",
+   "location": [
+    "core/hooks/cc/post-edit-write.js:272",
+    "core/hooks/cc/post-edit-write.js:248",
+    "tests/hooks/post-edit-write.test.mjs:256"
+   ],
+   "symbol": "isTimeout, notChecked",
+   "evidence": "A search of tests/ for 'not checked (timeout)' has no hit; the tests of post-edit-write cover exit 0, 1 and 2 only. The path decides between a note and exit 2: \"if (result.status !== 0 && isTimeout(result))\". AGENT_HOOK_DEADLINE_MS already gives a cheap way to reach it (no time left => status -1 without an error code).",
+   "scenario": "Someone changes the result shape of lib.run (status or errorCode) and a timed-out formatter becomes \"failed on <file> (exit -1)\" with exit 2, or silence; the suite stays green.",
+   "root_cause": "The path was added with audit 3 F1F2-11 without a test of its own",
+   "fix": "Add a test that runs the hook with AGENT_HOOK_DEADLINE_MS set to now and a configured prettier stub, and expects exit 0 with \"prettier not checked (timeout) on <file>\" and no marker file.",
+   "fix_files": [
+    "tests/hooks/post-edit-write.test.mjs"
+   ],
+   "fix_skill": "tdd",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "As in the fix",
+   "windows_only": false,
+   "verified_live": false
+  }
+ ]
+}

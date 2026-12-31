@@ -1,0 +1,393 @@
+{
+ "unit": "TLRENDER",
+ "read_full": [
+  "tools/parity-inventory.mjs",
+  "tools/render.mjs",
+  "tools/replay-pre-bash.mjs",
+  "tools/run-tests.mjs",
+  "tests/parity.test.mjs",
+  "tests/render-fresh.test.mjs",
+  "tests/render.test.mjs",
+  "tests/repo.test.mjs",
+  "tests/rule-size.test.mjs",
+  "tests/tools/replay-pre-bash.test.mjs",
+  "tests/tools/run-tests.test.mjs",
+  "tools/generators.mjs",
+  "tests/support/rendered-clients.mjs"
+ ],
+ "read_part": [
+  {
+   "path": "tests/render-fresh/claude.paths.txt",
+   "why": "compared with each other by diff; render-fresh.test.mjs compares each with its render"
+  },
+  {
+   "path": "tests/render-fresh/codex.paths.txt",
+   "why": "compared with each other by diff; render-fresh.test.mjs compares each with its render"
+  },
+  {
+   "path": "tests/render-fresh/copilot.paths.txt",
+   "why": "compared with each other by diff; render-fresh.test.mjs compares each with its render"
+  },
+  {
+   "path": "tests/render-fresh/opencode.paths.txt",
+   "why": "compared with each other by diff; render-fresh.test.mjs compares each with its render"
+  },
+  {
+   "path": "installer/common.ps1",
+   "why": "only the render call, the toolkit render and the tree copy"
+  },
+  {
+   "path": "core/hooks/cc/pre-bash.js",
+   "why": "only the output and wait rules the replay depends on"
+  },
+  {
+   "path": "docs/PARITY.md",
+   "why": "head and searched rows"
+  }
+ ],
+ "not_read": [],
+ "seeds": [],
+ "findings": [
+  {
+   "id": "R4-TLRENDER-01",
+   "fix_skill": "none",
+   "windows_only": false,
+   "area": "1.16",
+   "area_name": "Tests",
+   "severity": "Medium",
+   "reason": "The required --mode plan replay cannot see a plan-mode refusal appear or disappear, so a weakened guard passes as unchanged",
+   "title": "The replay reads a plan-mode refusal as \"allow\"",
+   "location": [
+    "tools/replay-pre-bash.mjs:129",
+    "tools/replay-pre-bash.mjs:138",
+    "core/hooks/cc/pre-bash.js:7601",
+    "tests/tools/replay-pre-bash.test.mjs:94"
+   ],
+   "symbol": "runHook, verdict",
+   "evidence": "verdict() is \"allow\" for exit 0 unless stdout has \"ask\". Run: git push in plan mode prints permissionDecision \"deny\" with exit 0; verdict = \"allow\". With the plan refusal removed from the working tree: \"0 new allows ... 0 new blocks\", exit 0 with --strict --mode plan.",
+   "scenario": "1) A change to pre-bash.js drops (or adds) the plan-mode refusal of ask-first commands. 2) The agent runs the replay with --strict --mode plan as AGENTS.md asks. 3) Both hooks count as \"allow\", nothing is listed, exit 0. A command that moves from an exit-2 block to a plan refusal would be listed as a new allow, which is wrong too.",
+   "root_cause": "verdict() knows only exit 2 and \"ask\"; the JSON deny that confirmationDecision() writes in plan mode is not handled.",
+   "fix": "In runHook parse stdout as JSON and keep permissionDecision and permissionDecisionReason; in verdict treat \"deny\" as block (reason = the JSON reason) and \"ask\" as ask.",
+   "fix_files": [
+    "tools/replay-pre-bash.mjs",
+    "tests/tools/replay-pre-bash.test.mjs"
+   ],
+   "clients": [
+    "claude"
+   ],
+   "test_idea": "runHook against the rendered claude hook with git push in mode plan gives verdict block; a stub hook that prints a deny JSON with exit 0 against one that prints nothing gives \"new allows\".",
+   "verified_live": true
+  },
+  {
+   "id": "R4-TLRENDER-02",
+   "fix_skill": "none",
+   "windows_only": false,
+   "area": "1.16",
+   "area_name": "Tests",
+   "severity": "Medium",
+   "reason": "Commands run by subagents are never replayed, so false blocks and weakened rules in that share of real work stay unseen",
+   "title": "The replay skips every subagent transcript",
+   "location": [
+    "tools/replay-pre-bash.mjs:84",
+    "tools/replay-pre-bash.mjs:81",
+    "docs/CLIENT-FACTS.md:48"
+   ],
+   "symbol": "collectCommands",
+   "evidence": "Code reads only \"fs.readdirSync(folder).filter(name => name.endsWith('.jsonl'))\". CLIENT-FACTS: \"<transcript without .jsonl>/subagents/agent-<agentId>.jsonl\". Trial: a command in p/sess/subagents/agent-a.jsonl was not replayed. This container has 1 top-level transcript and 61 deeper ones.",
+   "scenario": "1) Work is delegated to implementer, reviewer and searcher agents, whose shell calls are stored under <session>/subagents/ (workflow agents one or two folders deeper). 2) The replay reads only projects/<project>/*.jsonl. 3) It reports \"replayed n unique commands\" and no change, although the changed rule hits commands subagents ran.",
+   "root_cause": "The folder scan is one level deep; the header says it covers \"this PC's Claude Code transcripts\".",
+   "fix": "List *.jsonl recursively below each project folder (readdirSync with recursive and withFileTypes), skip files that vanish meanwhile, and print how many transcripts were read.",
+   "fix_files": [
+    "tools/replay-pre-bash.mjs",
+    "tests/tools/replay-pre-bash.test.mjs"
+   ],
+   "clients": [
+    "claude"
+   ],
+   "test_idea": "A scratch config dir with one command only in p/s/subagents/agent-a.jsonl and one in p/s/subagents/workflows/w/agent-b.jsonl: \"replayed 2 unique commands\".",
+   "verified_live": true
+  },
+  {
+   "id": "R4-TLRENDER-03",
+   "fix_skill": "none",
+   "windows_only": false,
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Medium",
+   "reason": "From a linked checkout the renderer does nothing and reports success; install stops with a wrong cause and uninstall can remove hook files the config still names",
+   "title": "render.mjs and parity-inventory.mjs do nothing and exit 0 when started through a junction or symbolic link",
+   "location": [
+    "tools/render.mjs:341",
+    "tools/parity-inventory.mjs:200",
+    "installer/common.ps1:500",
+    "clients/claude/install.ps1:79"
+   ],
+   "symbol": "main guard at the end of each file",
+   "evidence": "\"path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)\". Trial through a link to the repo: render exit 0, no output, output folder missing; parity-inventory exit 0, no text. run-tests.mjs:132 already handles it: \"a junction or symlink to the repo still runs it\".",
+   "scenario": "1) The repo is reached through a junction (for example C:\\dev linked to another drive). 2) install.ps1 runs node <link>\\tools\\render.mjs; Node resolves import.meta.url to the real path, the test is false, main() never runs, exit 0. 3) Get-ClientTree sees exit code 0 and returns a folder that does not exist: install stops later with a \"path not found\" error. By reading: uninstall for Claude prints \"absent in repo: settings.json\", returns without an issue and goes on to the files, so settings.json keeps hooks whose files are gone. parity-inventory gives a false green.",
+   "root_cause": "The start check compares the typed path with the resolved one; the fix made in run-tests.mjs and replay-pre-bash.mjs was not carried over.",
+   "fix": "Put the isMainModule() of run-tests.mjs (realpath on both sides, case-insensitive) into one shared helper and use it in render.mjs and parity-inventory.mjs. Also let Get-ClientTree add an issue and return $null when the output folder is missing or has no .rendered marker.",
+   "fix_files": [
+    "tools/render.mjs",
+    "tools/parity-inventory.mjs",
+    "installer/common.ps1",
+    "tests/render.test.mjs",
+    "tests/parity.test.mjs"
+   ],
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Create a junction (symlink on Linux) to the repo in the scratch folder, run both scripts through it: render writes files, parity prints \"parity matrix complete\".",
+   "verified_live": true
+  },
+  {
+   "id": "R4-TLRENDER-04",
+   "fix_skill": "none",
+   "windows_only": false,
+   "area": "1.16",
+   "area_name": "Tests",
+   "severity": "Low",
+   "reason": "Verdicts for background and Monitor calls are not those of real use, so a changed wait rule is judged wrongly or not at all",
+   "title": "The replay drops run_in_background and leaves out Monitor calls",
+   "location": [
+    "tools/replay-pre-bash.mjs:39",
+    "tools/replay-pre-bash.mjs:106",
+    "tools/replay-pre-bash.mjs:133",
+    "clients/claude/files/settings.json:111"
+   ],
+   "symbol": "SHELL_TOOLS, collectFromTranscript, runHook",
+   "evidence": "Payload is \"tool_input: { command: current.command }\". Hook run: sleep 400 with run_in_background true exits 0, without it exits 2. settings.json matcher is \"Bash|PowerShell|Monitor\", SHELL_TOOLS has only Bash and PowerShell.",
+   "scenario": "1) Transcripts hold background waits, which the hook allows. 2) The replay sends them as foreground calls: both hooks block them. 3) A change that newly blocks background waits (a false block of real work) shows no difference; Monitor commands are never replayed.",
+   "root_cause": "collectFromTranscript keeps only the command text and two tool names.",
+   "fix": "Add Monitor to SHELL_TOOLS, keep run_in_background with the case (and in the key), and send it in tool_input.",
+   "fix_files": [
+    "tools/replay-pre-bash.mjs",
+    "tests/tools/replay-pre-bash.test.mjs"
+   ],
+   "clients": [
+    "claude"
+   ],
+   "test_idea": "Transcript with sleep 400 in background: the stub hook receives run_in_background true; a Monitor line is collected.",
+   "verified_live": true
+  },
+  {
+   "id": "R4-TLRENDER-05",
+   "fix_skill": "none",
+   "windows_only": false,
+   "area": "1.16",
+   "area_name": "Tests",
+   "severity": "Low",
+   "reason": "Every replay lists false \"changed rules\", which hide the real ones",
+   "title": "The base hook keeps an unfilled slot, so every blocked wait is listed as a changed rule",
+   "location": [
+    "tools/replay-pre-bash.mjs:28",
+    "tools/replay-pre-bash.mjs:71",
+    "clients/claude/files/hooks/cc/client.json:58"
+   ],
+   "symbol": "BASE_EXTRA_FILES, extractBaseHook",
+   "evidence": "Trial on an unchanged tree: \"CHANGED RULES (3)\", was: \"Use: {{agents:wait-hint}}.\" now: \"Use: run it with run_in_background: true ...\".",
+   "scenario": "1) The replay runs with no change at all. 2) The base hook gets client.json straight from git, with \"waitHint\": \"{{agents:wait-hint}}\"; the working-tree hook gets the rendered one. 3) Each recorded sleep, wait loop or followed log that both block is listed as a changed rule.",
+   "root_cause": "The base files are copied unrendered, although client.json holds a slot.",
+   "fix": "Fill the base client.json with the phrases of the same ref (phraseMap and renderFiles on the extracted file), or compare only the rule part of the reason before \". Use: \".",
+   "fix_files": [
+    "tools/replay-pre-bash.mjs",
+    "tests/tools/replay-pre-bash.test.mjs"
+   ],
+   "clients": [
+    "claude"
+   ],
+   "test_idea": "Replay a scratch transcript with sleep 300 against HEAD on an unchanged tree: \"0 changed rules\".",
+   "verified_live": true
+  },
+  {
+   "id": "R4-TLRENDER-06",
+   "fix_skill": "none",
+   "windows_only": false,
+   "area": "1.8",
+   "area_name": "Error handling",
+   "severity": "Low",
+   "reason": "A failed replay looks like a finding about the guard",
+   "title": "A replay that crashes exits 1, the code that means \"new blocks found\"",
+   "location": [
+    "tools/replay-pre-bash.mjs:207",
+    "tools/replay-pre-bash.mjs:221",
+    "tools/replay-pre-bash.mjs:94",
+    "tools/replay-pre-bash.mjs:12"
+   ],
+   "symbol": "main",
+   "evidence": "Trial with an unknown slot in core/rules/global.md: stack trace \"RenderError: CLAUDE.md: unknown slot nope\", exit 1. Header: \"1 = new blocks, new timeouts ... or new errors\".",
+   "scenario": "1) The working tree does not render, a transcript cannot be read, or the final rmSync hits a file still in use on Windows (it has no maxRetries, unlike the other clean-ups). 2) The error leaves main() uncaught. 3) The exit code says the guard has new blocks, or a clean replay ends with 1.",
+   "root_cause": "Only extractBaseHook is inside a catch; the rest relies on the default exit code of an uncaught error.",
+   "fix": "Catch errors in main, print one line and set exit code 2; add maxRetries and retryDelay to the clean-up and do not let its failure change the exit code; update the header.",
+   "fix_files": [
+    "tools/replay-pre-bash.mjs",
+    "tests/tools/replay-pre-bash.test.mjs"
+   ],
+   "clients": [
+    "claude"
+   ],
+   "test_idea": "Run a copy of the repo with an unknown slot in a source file: exit 2 and a one-line message.",
+   "verified_live": true
+  },
+  {
+   "id": "R4-TLRENDER-07",
+   "fix_skill": "none",
+   "windows_only": false,
+   "area": "1.16",
+   "area_name": "Tests",
+   "severity": "Low",
+   "reason": "A replay that checked nothing passes, also with --strict",
+   "title": "A replay without any command exits 0",
+   "location": [
+    "tools/replay-pre-bash.mjs:208",
+    "tools/replay-pre-bash.mjs:81"
+   ],
+   "symbol": "main, collectCommands",
+   "evidence": "Trial with CLAUDE_CONFIG_DIR on a folder without projects: \"replayed 0 unique commands\", exit 0 with --strict.",
+   "scenario": "1) CLAUDE_CONFIG_DIR points elsewhere, or the PC has no Claude Code transcripts (the change is made from another client). 2) The missing projects folder counts as an empty list. 3) The agent sees exit 0 and commits the hook change as replayed. run-tests.mjs treats the same case as an error (\"a false green\").",
+   "root_cause": "A missing projects folder and an empty case list are not told apart from a clean result.",
+   "fix": "When no command was collected, print the folder that was searched and exit 2; name it in the header.",
+   "fix_files": [
+    "tools/replay-pre-bash.mjs",
+    "tests/tools/replay-pre-bash.test.mjs",
+    "AGENTS.md",
+    "README.md"
+   ],
+   "clients": [
+    "claude"
+   ],
+   "test_idea": "Run with an empty scratch config dir: exit 2, message names the projects folder.",
+   "verified_live": true
+  },
+  {
+   "id": "R4-TLRENDER-08",
+   "fix_skill": "none",
+   "windows_only": false,
+   "area": "1.18",
+   "area_name": "Secrets and private data",
+   "severity": "Low",
+   "reason": "Git-ignored local files, secrets included, are copied into the installed client folder although git status is clean",
+   "title": "The renderer installs git-ignored files such as .env, id_rsa, node_modules and .venv",
+   "location": [
+    "tools/render.mjs:100",
+    "tools/render.mjs:99",
+    ".gitignore:1"
+   ],
+   "symbol": "LEFTOVER_FILE, listFiles",
+   "evidence": "Comment: \"Files a tool leaves in a working tree and git ignores\". Trial: .env, settings.local.json, audit/id_rsa, audit/.venv/a and audit/node_modules/p/i.js were all rendered (\"277 files\" instead of 272), git status empty.",
+   "scenario": "1) A git-ignored file lies below core/ or clients/<client>/files/ (a local .env, a node_modules or .venv made while trying a skill script). 2) git status shows nothing. 3) install.ps1 renders and installs it into the client config dir. Only tests/render-fresh.test.mjs would notice, and the installer does not run it.",
+   "root_cause": "LEFTOVER_FILE repeats only five patterns of .gitignore.",
+   "fix": "In collectFiles for the repo itself, leave out (or stop on) files that git ignores: one git ls-files --others --ignored --exclude-standard over the layers when git and .git are there; else extend LEFTOVER_FILE with the folder and secret names of .gitignore.",
+   "fix_files": [
+    "tools/render.mjs",
+    "tests/render.test.mjs"
+   ],
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "collectFiles over a scratch layer with .env, node_modules/a.js and .venv/x returns none of them.",
+   "verified_live": true
+  },
+  {
+   "id": "R4-TLRENDER-09",
+   "fix_skill": "none",
+   "windows_only": false,
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Low",
+   "reason": "One test file with an open handle hangs the whole run in spite of the time-out",
+   "title": "A test file that never exits hangs the run; AGENTS_TEST_TIMEOUT_MS covers only single tests",
+   "location": [
+    "tools/run-tests.mjs:125",
+    "tools/run-tests.mjs:127",
+    "tools/run-tests.mjs:8"
+   ],
+   "symbol": "main",
+   "evidence": "Trial: a file with one passing test and setInterval, AGENTS_TEST_TIMEOUT_MS=3000: still running at 20 s, ended only by the outer timeout (exit 124).",
+   "scenario": "1) A test passes but leaves a child process pipe, server or timer open. 2) The file process never ends; --test-timeout does not apply after the tests. 3) node --test waits for ever, spawnSync has no limit, and the full run (which holds a heavy slot) hangs without naming the file.",
+   "root_cause": "--test-timeout limits tests, not files, and the runner sets neither a file limit nor --test-force-exit.",
+   "fix": "Pass --test-force-exit after checking that the clean-ups still run (process \"exit\" handler in rendered-clients.mjs), or state the limit in the header and AGENTS.md and give the run an outer limit that names the files still running.",
+   "fix_files": [
+    "tools/run-tests.mjs",
+    "tests/tools/run-tests.test.mjs"
+   ],
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Runner on a file with setInterval at top level and a 2 s time-out ends within 30 s.",
+   "verified_live": true
+  },
+  {
+   "id": "R4-TLRENDER-10",
+   "fix_skill": "none",
+   "windows_only": false,
+   "area": "1.16",
+   "area_name": "Tests",
+   "severity": "Low",
+   "reason": "The test checks no file, so it cannot fail",
+   "title": "The test \"every JSON file in the repo root parses\" loops over nothing",
+   "location": [
+    "tests/repo.test.mjs:31"
+   ],
+   "symbol": "every JSON file in the repo root parses",
+   "evidence": "\"fs.readdirSync(REPO_DIR).filter(entry => entry.endsWith('.json'))\"; ls *.json in the root: \"No such file or directory\". The test passes.",
+   "scenario": "1) The JSON files that once lay in the root moved to clients/ and .agents/project/. 2) The loop runs zero times and the test stays green whatever breaks.",
+   "root_cause": "The test was kept after the files moved and has no check that it found any.",
+   "fix": "Point the check at tracked JSON files outside the renders (.agents/project/config.json and tasks/*.json; manifests, phrases and allowed.json are already parsed by other tests) and assert that the list is not empty.",
+   "fix_files": [
+    "tests/repo.test.mjs"
+   ],
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Break .agents/project/config.json in a scratch copy: the test fails and names the file.",
+   "verified_live": true
+  },
+  {
+   "id": "R4-TLRENDER-11",
+   "fix_skill": "none",
+   "windows_only": false,
+   "area": "1.16",
+   "area_name": "Tests",
+   "severity": "Low",
+   "reason": "A syntax error in five installed skill scripts reaches the PC with a green suite",
+   "title": "The syntax check covers only hooks and plugins; five skill scripts are loaded by no test",
+   "location": [
+    "tests/repo.test.mjs:187",
+    "core/skills/web-quality-audit/scripts/compare-sheet.mjs:1",
+    "core/skills/web-quality-audit/scripts/font-match.mjs:1",
+    "core/skills/web-quality-audit/scripts/fonts-drawn.mjs:1",
+    "core/skills/web-quality-audit/scripts/heading-outline.mjs:1",
+    "core/skills/web-quality-audit/scripts/preview-css.mjs:1"
+   ],
+   "symbol": "every hook and plugin script passes node --check",
+   "evidence": "\"['hooks', 'plugins'].map(...)\". Trial: \"{{{ broken\" added to heading-outline.mjs and font-match.mjs; repo.test, skill-scripts.test and render-fresh.test gave no new failure. No file under tests/ names the five scripts.",
+   "scenario": "1) An edit breaks one of the scripts. 2) The full suite stays green and install.ps1 copies it. 3) The agent that follows web-quality-audit gets a SyntaxError on the PC.",
+   "root_cause": "The check was written for hooks and never widened to scripts/ and skills/**/scripts.",
+   "fix": "Run node --check over every .js, .mjs and .cjs file of a render, except worktree-item-pipeline/scripts/item-pipeline.js, which is a workflow script and fails the check by design.",
+   "fix_files": [
+    "tests/repo.test.mjs"
+   ],
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "The widened test fails on a scratch render with a broken skill script.",
+   "verified_live": true
+  }
+ ]
+}

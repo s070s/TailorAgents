@@ -1,0 +1,327 @@
+{
+ "unit": "SKWEB",
+ "verdicts": [
+  {
+   "id": "R4-SKWEB-01",
+   "verdict": "confirmed",
+   "severity": "High",
+   "why": "Own run SKWEB-v1, one change per page: tel: href, external link host, body background image, ::before colour, opacity 1 to .3, a border 1px to 6px and a colour revealed on scroll all print \"same\"; the control prints DIFF. SKILL.md:38 only says it is no pixel compare, and step 6 lets N/N identical ship on a conditional go, so High stands. No decision accepts it (D-162 is about settle time only).",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "script fix, testable here with the local browser",
+   "better_fix": "As proposed, plus: (1) also border width, and image content: another picture under the same file name printed \"same\" too, so hash the image bytes of same-host images or name it as not compared; (2) for links keep the host when it is not the --live or --local host (https://a.example/x to https://b.example/x is a real change; a path-only value misses it) and keep tel:/mailto: whole; (3) read href and action with getAttribute and strip the x=<time> cache-buster, because the live URL carries it and form.action would differ on every page; (4) scroll before the --shots picture as well.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-SKWEB-02",
+   "verdict": "confirmed",
+   "severity": "Medium",
+   "why": "page-compare.mjs:133 shoots only when a page is not identical. In SKWEB-v1 the compare after the simulated deploy printed 1/1 identical and both PNG files kept their old times, while SKILL.md:74 and reference.md:29 tell the agent to look at them.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "script fix, testable here with the local browser",
+   "better_fix": "",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-SKWEB-03",
+   "verdict": "confirmed",
+   "severity": "Medium",
+   "why": "SKWEB-v1: after a light and a dark run with the same --out and --shots there is one pair (new times) and one compare.json; the cache file name has the scheme (line 124), shotBase (134) and detailFile (147) do not. --label could keep the JSON apart, but no text says so, and nothing keeps the shots apart.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "script fix, testable here with the local browser",
+   "better_fix": "",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-SKWEB-04",
+   "verdict": "confirmed",
+   "severity": "Medium",
+   "why": "SKWEB-v1: #ddd text from a stylesheet on a second host, and a base that redirects to a second host, give 0 failures with exit 0; the same CSS from the own host gives 1.36:1. The host limit itself is documented (script headers and visual-safe-deploy SKILL.md:10), but no output names what was blocked.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "script fix, testable here with the local browser",
+   "better_fix": "Print the blocked hosts and add --allow-hosts to the three scripts, but do not exit 1 for every blocked stylesheet: sites that link the Google Fonts stylesheet would then never pass the compare or a scan. Leave out font-only stylesheets (fonts.googleapis.com and hosts the user lists), and exit 1 only for another blocked stylesheet that --allow-hosts does not mention. Keep trackers blocked in every case.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-SKWEB-05",
+   "verdict": "confirmed",
+   "severity": "Medium",
+   "why": "Read: heavy.mjs:79 keeps 10 lines on a pass; font-match and contrast-scan print the best or worst lines and the summary first. The auditor log SKWEB-p2 shows F4 to F13 only. Correction: heavy does print the log path, and rules/global.md:21 says it prints the last lines, so there is a hint, but neither skill says to read the log.",
+   "how": "read",
+   "route": "fix-here",
+   "route_why": "script output and skill text",
+   "better_fix": "Do both: print the summary (font-match: the top 3) as the last line, and say in both skills to read the log heavy.mjs names when the output has more lines. The script change alone still cuts the first contrast pairs, which are the WCAG failures with the most places.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-SKWEB-06",
+   "verdict": "confirmed",
+   "severity": "Medium",
+   "why": "SKWEB-v1: two 1800 px pages give a 1160x436 sheet. With fullPage: true next to clip the sheet is 1160x801, so the fix works.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "script fix, testable here with the local browser",
+   "better_fix": "",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-SKWEB-07",
+   "verdict": "confirmed",
+   "severity": "Medium",
+   "why": "SKWEB-v1: black text with an .8s opacity transition started by an IntersectionObserver is reported as #dcdcdc on #ffffff, 1.37:1. Waiting for the finite animations of document.getAnimations() (cap 1.5 s) before the measurement gave 0 failures.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "script fix, testable here with the local browser",
+   "better_fix": "The proposed wait works for CSS transitions and Web Animations. Reveals driven by a script that sets inline styles do not appear in getAnimations(): also wait until the opacity of the text elements is the same at two checks, inside the same 1.5 s cap.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-SKWEB-08",
+   "verdict": "confirmed",
+   "severity": "Medium",
+   "why": "SKWEB-v1: an h1 with <img alt=\"Clinic\"> and an h1 with aria-label=\"Clinic\" both print \"PROBLEMS: empty h1\"; heading-outline.mjs:19 reads textContent only.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "script fix, testable here with the local browser",
+   "better_fix": "As proposed, and resolve aria-labelledby too; use the same text in the \"skips\" message.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-SKWEB-09",
+   "verdict": "confirmed",
+   "severity": "Medium",
+   "why": "Read: the names are at the cited lines (also in visual-safe-deploy evals.json:46 and :51). The rubric states that the repo is public; no decision accepts it. Same rating as R4-SCLAND-06.",
+   "how": "read",
+   "route": "fix-here",
+   "route_why": "neutral wording in tracked text; the git history is for the owner (class 8)",
+   "better_fix": "Neutral names in both files, lines 46 and 51 included. Fix it together with R4-SCLAND-06, which holds the other files with the name (gated-ship evals and three adapters under usage-pacing-and-stable-stop and gate-and-ci-verdict). The static test must not hold the real names; let it check that evals use only example domains.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-SKWEB-10",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "SKWEB-v1: a form with fields named childNodes and getAttribute and different text on both sides prints \"same\" and exit 0; page-compare.mjs:107 replaces the error with empty data while the status stays 200. Rare, so Low.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "script fix, testable here with the local browser",
+   "better_fix": "",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-SKWEB-11",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "SKWEB-v1: --prefixes /el gives 2/3 identical, --prefixes /el/ gives 1/1 identical and exit 0 for the same sites. The texts show the form without the slash and the page count is printed, so Low.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "script fix, testable here with the local browser",
+   "better_fix": "",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-SKWEB-12",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "SKWEB-v1: --selectors \"h1,.title\" ends in the protocol error with exit 1. Skipping elements that already carry data-fonts-drawn in the filter gave one line and exit 0. The default selectors do not overlap and the skill does not show --selectors, so Low.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "script fix, testable here with the local browser",
+   "better_fix": "",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-SKWEB-13",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "SKWEB-v1 on a page with default-src 'self': the @import note, after colour still #000000, exit 0. With bypassCSP: true the after line is #ff0000. The printed after line shows the unchanged colour, so Low.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "script fix, testable here with the local browser",
+   "better_fix": "",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-SKWEB-14",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "SKWEB-v1 with a closed port: \"scored 0/2 families\", exit 0, no family named; line 65 skips without a record.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "script fix, testable here with the local browser",
+   "better_fix": "Name a family as not loaded only when none of its weights loaded; a missing single weight is normal (header line 6).",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-SKWEB-15",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "SKWEB-v1: \"1234567\" and a quoted \"abcdef1\" time out with \"no field commitsha\", unquoted abcdef1 matches. Only plain-text version files with a short SHA are hit, so Low.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "script fix, testable here with the local browser",
+   "better_fix": "",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-SKWEB-16",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "SKWEB-v1: GET / returned the sibling out.html; with the .html try skipped for the root path it returned index.html. Needs a sibling <root>.html and no --root-redirect, so Low.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "script fix, testable here with the local browser",
+   "better_fix": "",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-SKWEB-17",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "SKWEB-v1: page-compare with --color-schema dark --width 390 compared light at 1280 only and exited 0; readArguments() takes every key.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "script fix, testable here with the local browser",
+   "better_fix": "",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-SKWEB-18",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Read and searched: only-live and only-local occur in reference.md:5 alone; the script prints counts and writes the lines to the JSON; safeName adds a hash to the shot names; --refresh-live skips the cache for every page (line 126), so \"only they load again\" is wrong with it.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "text fix",
+   "better_fix": "",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-SKWEB-19",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Read: step 0 allows \"a version file, or none\", steps 8, 10 and the checklist and reference.md:28 know only wait-live, which can only time out on a 404. Needs a site without a version file, so Low.",
+   "how": "read",
+   "route": "fix-here",
+   "route_why": "text fix; no safety line is weakened",
+   "better_fix": "As proposed; the poll must run in every mode and width compared once the first page matches, and a timeout still means: tell the Owner, no second push.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-SKWEB-20",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Read isDevServer() (pre-bash.js:3088): a node call of serve-static.mjs is not among its names, so it is allowed; the auditor run SKWEB-p4 on the three renders shows exit 0, while npx serve is refused. The phrase says the guard refuses it.",
+   "how": "read",
+   "route": "fix-here",
+   "route_why": "adds a block to the guard, removes none; cases run on Linux",
+   "better_fix": "As proposed, matched on the script name serve-static.mjs with either slash and quoted paths, and only when --root is given, so that node --check or reading the file stays allowed. The same phrase in gated-ship covers project server commands (node server.js) the guard cannot know: change it there to \"do not start it in the shell tool\" instead of claiming a refusal.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-SKWEB-21",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Read tests/skills/skill-scripts.test.mjs: contrast-scan is the only script run in a browser; the other launchers are only matched by text (line 188), wait-live only for bad numbers. page-compare is accepted in D-162 and rightly left out.",
+   "how": "read",
+   "route": "fix-here",
+   "route_why": "new tests; they skip without a browser",
+   "better_fix": "",
+   "duplicate_of": "",
+   "settles": ""
+  }
+ ],
+ "new_findings": [
+  {
+   "id": "R4-SKWEB-V1",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Medium",
+   "reason": "Pale placeholder and button text is one of the most common contrast failures on contact forms; the scan reports 0 for it and does not say it was left out.",
+   "title": "contrast-scan skips placeholders and the text of input fields and input buttons without a word",
+   "location": [
+    "core/skills/web-quality-audit/scripts/contrast-scan.mjs:42",
+    "core/skills/web-quality-audit/scripts/contrast-scan.mjs:1",
+    "core/skills/web-quality-audit/SKILL.md:24",
+    "core/skills/web-quality-audit/SKILL.md:57"
+   ],
+   "symbol": "scanPage()",
+   "evidence": "Run SKWEB-v1: a form with a #ddd placeholder, a white <input type=submit> with #ddd text and a #ddd textarea reports only the textarea (\"typed\"); \"text elements checked 2\", hidden 0, not judged 0. The same #ddd text in a <button> is reported (1.36:1).",
+   "scenario": "1) A client site has a contact form with pale placeholders or an <input type=submit>. 2) hasOwnText looks for text nodes; an input has none, so the element is skipped before any counter. 3) The header promises \"every visible text element\" and the skill \"contrast of all text\". 4) The report tells the client that the page has no contrast failure.",
+   "root_cause": "Text that comes from an attribute (value, placeholder) has no text node, and the skip is not counted.",
+   "fix": "For visible input elements measure the value text (button types and filled text fields) with the element colour, and for input and textarea with a placeholder and no value measure getComputedStyle(element, \"::placeholder\") colour and opacity over the same background. Until then count them as not judged and say so in SKILL step 2.",
+   "fix_files": [
+    "core/skills/web-quality-audit/scripts/contrast-scan.mjs",
+    "core/skills/web-quality-audit/scripts/colour.mjs",
+    "core/skills/web-quality-audit/SKILL.md"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Add a pale placeholder and a pale input button to the contrast-scan test page: both pairs are listed.",
+   "windows_only": false,
+   "verified_live": true,
+   "route": "fix-here",
+   "route_why": "script fix; run SKWEB-v2 shows that Chrome returns the ::placeholder colour"
+  },
+  {
+   "id": "R4-SKWEB-V2",
+   "area": "1.15",
+   "area_name": "Documentation",
+   "severity": "Low",
+   "reason": "The Owner is told a page count that is twice the real one; no wrong deploy follows.",
+   "title": "The go question puts the count of page and width checks where it says \"pages\"",
+   "location": [
+    "core/skills/visual-safe-deploy/reference.md:16",
+    "core/skills/visual-safe-deploy/scripts/page-compare.mjs:149"
+   ],
+   "symbol": "Asking for the go; summary line",
+   "evidence": "reference.md:16 \"identical to the live site on <N>/<N> pages at <widths>\", with \"the numbers from its output\"; the script prints report.length, one entry per page and width. Auditor run SKWEB-p2: \"2/2 identical (1 pages x 2 widths, light)\".",
+   "scenario": "1) A site with 34 pages is compared at the two default widths. 2) The script prints \"68/68 identical (34 pages x 2 widths)\". 3) The template takes N/N from the output and asks about \"68/68 pages\".",
+   "root_cause": "The template was written for one entry per page.",
+   "fix": "Change the first line of the template to \"<P> pages at <widths> in <modes>: <N>/<N> checks identical\", or print a page count of its own in the summary. The fixed \"If yes\" line stays as it is.",
+   "fix_files": [
+    "core/skills/visual-safe-deploy/reference.md"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "none needed beyond reading",
+   "windows_only": false,
+   "verified_live": true,
+   "route": "fix-here",
+   "route_why": "text fix"
+  }
+ ]
+}

@@ -1,0 +1,62 @@
+{
+ "packet": "w2-hooks-p3",
+ "clone": "/home/user/a4/wt/chains/w2-hooks",
+ "base": "2dd85bacc76e1b2770aa8e6f4facf1cb01d2d658",
+ "two_reviewers": true,
+ "files": [
+  "clients/codex/files/hooks/cc/client.json",
+  "clients/codex/phrases.json",
+  "clients/copilot/files/hooks/cc/client.json",
+  "clients/copilot/phrases.json",
+  "clients/opencode/phrases.json",
+  "core/hooks/cc/pre-edit-write.js",
+  "core/hooks/cc/session-start.js",
+  "core/hooks/cc/stop.js",
+  "core/hooks/cc/sweep.js",
+  "core/hooks/cc/wip.js",
+  "tests/hooks/stop.test.mjs",
+  "tests/hooks/sweep.test.mjs"
+ ],
+ "tied_files": [
+  "tests/core/pre-bash.cases.json",
+  "tests/render-fresh/claude.paths.txt",
+  "tests/render-fresh/opencode.paths.txt",
+  "tests/render-fresh/copilot.paths.txt",
+  "tests/render-fresh/codex.paths.txt",
+  "docs/PARITY.md",
+  "clients/claude/phrases.json",
+  "clients/opencode/phrases.json",
+  "clients/copilot/phrases.json",
+  "clients/codex/phrases.json"
+ ],
+ "tasks": [
+  {
+   "task": "OAP-AUD4-W2-HOOKS-13",
+   "severity": "Medium",
+   "findings": [
+    "R4-CFCODEX-04"
+   ]
+  },
+  {
+   "task": "OAP-AUD4-W2-HOOKS-14",
+   "severity": "Medium",
+   "findings": [
+    "R4-HKPROC-04"
+   ]
+  },
+  {
+   "task": "OAP-AUD4-W2-HOOKS-15",
+   "severity": "Medium",
+   "findings": [
+    "R4-HKBASE-04"
+   ]
+  },
+  {
+   "task": "OAP-AUD4-W2-HOOKS-16",
+   "severity": "Medium",
+   "findings": [
+    "R4-SWTESTS-01"
+   ]
+  }
+ ]
+}

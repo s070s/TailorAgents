@@ -1,0 +1,23 @@
+{
+ "packet": "w2-skre-p1",
+ "round": "r1a",
+ "verdict": "changes",
+ "issues": [
+  {
+   "task": "OAP-AUD4-W2-SKRE-08",
+   "severity": "must",
+   "place": "core/skills/re-triage/scripts/_redact.py:33",
+   "problem": "Masking is weaker than before for ordinary code. When a secret word with \":\" or \"=\" stands at the end of a string (\"Password:\", \"/login?password=\"), the closing quote is taken for an opening one. The quoted branch then eats the text up to the next quote, the next secret name included, and the real value behind that quote is printed in full. The base commit masks these values.",
+   "proof": "triage.py without --show-secrets, one-line files (logs/w2-skre-p1-r1a-t1.log). {label:\"Password:\",password:\"hunter2\"}: base prints password:\"***\", head prints {label:\"Password:\"***\"hunter2\"}. <input placeholder=\"Enter Password:\" api-key=\"hunter2\">: base api-key=\"***\", head \"Enter Password:\"***\"hunter2\". log(\"api_key:\", secret=\"hunter2\"): base secret=\"***\", head \"api_key:\"***\"hunter2\". redact() alone, which extract_endpoints.py also uses, does the same; also for password=\"C:\\dir\\\" api_key=\"hunter2\" (value that ends in a backslash).",
+   "change": "Never mask less than the old rule: in redact() first run the unquoted rule for every secret name (value up to the next separator, as before), then the quoted rule over the result. Tried on a copy: the lines above no longer show the value, and password=\"a,b;c d\", password=\"a b\" and the escaped clientSecret form are still masked whole. Do the same for KEYWORD_FOLLOWER_RE. Add the three lines above to SECRET_FORMS."
+  },
+  {
+   "task": "OAP-AUD4-W2-SKRE-08",
+   "severity": "should",
+   "place": "core/skills/re-triage/scripts/_redact.py:41",
+   "problem": "The name test accepts a secret word anywhere in a longer name, but the value rules allow only 20 characters after the word. A name with a longer ending counts as secret-ish and its line is now put on the secret-ish list with the value in full; the follower pass, meant to catch the rest, has the same limit plus (?!\\w).",
+   "proof": "ClientSecretForProductionEnvironment=hunter2: holds_secret_name() is true, redact() and KEYWORD_FOLLOWER_RE leave the line unchanged, so the secret-ish list shows hunter2. Before, such a short line showed only when it was among the longest strings.",
+   "change": "Allow a longer bounded ending (for example 60 characters) in KEYWORD_VALUE_RE, ELEMENT_VALUE_RE and KEYWORD_FOLLOWER_RE, and add one such name to SECRET_FORMS; check that the speed test still passes."
+  }
+ ]
+}

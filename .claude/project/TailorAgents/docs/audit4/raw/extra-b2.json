@@ -1,0 +1,12 @@
+{
+ "R4-G2PB4-V1": {
+  "verdict": "confirmed",
+  "severity": "Low",
+  "why": "Ran the rendered claude hook with a preload that makes path win32 (log extra-b2-1). Refused with 'czf/tzf/cf is an installed guard': tar czf <temp>/h.tgz with -C ~/.claude/hooks, with --directory=$HOME/.claude/hooks and after cd into the hooks folder, tar tzf the same ways, tar cf - -C <hooks> . and the PowerShell form; the same commands with -czf pass. Cause as filed: tarRoles gives the dashless letters the role 'flag', tarUse does not count that role as a read. Not a duplicate: R4-PB4-15 (sub-command words after cd) has the same symptom, but its fix (old folders, git and package manager words) does not touch tar or -C; R4-G2PB4-14 is a missed folder. No accepted decision covers it. Low: the dash form or naming the folder as a member works.",
+  "route": "fix-here-win",
+  "route_why": "narrow false-block fix in a guard. Changed: tar czf|cf|tzf with an archive outside the guards and -C or --directory= <hooks>, or after cd <hooks>. Stay blocked: tar xzf/xf into <hooks> (-C or after cd), f without a mode, czf <hooks>/x.tgz, cd <hooks> && tar czf x.tgz ., --remove-files, a g snapshot file in <hooks>",
+  "better_fix": "The suggested fix works: in tarUse add `if (role === 'flag') return index === 0 && !args[0].startsWith('-');`. Trial in a copy: the forms above pass, the listed neighbours stay blocked, and pre-bash.test.mjs has no new failure against the Linux baseline (log extra-b2-full). Do not fix it by leaving the letters out of the named words: cd <hooks> && tar xzf /tmp/claude/b.tgz is blocked today only through the word xzf (the -xzf form passes, R4-G2PB4-01), so add that line as a case with expect 2. One form becomes allowed as its dash twin is today: cd <hooks> && tar czf \"$OUT\" . with an unknown variable. Do it in the same change as R4-G2PB4-14. Left over, in both spellings: tar -czf h.tgz -C <hooks> . is refused because the archive name is resolved in the -C folder, while tar writes it in the working folder (checked with real tar).",
+  "duplicate_of": "",
+  "settles": ""
+ }
+}

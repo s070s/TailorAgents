@@ -1,0 +1,343 @@
+{
+ "unit": "G2HKROOTS",
+ "read_full": [
+  "core/hooks/cc/foreign.js",
+  "core/hooks/cc/secrets.js",
+  "core/hooks/cc/spellings.js",
+  "core/hooks/cc/paths.js",
+  "core/hooks/cc/pre-read.js",
+  "tests/core/search-roots.test.mjs"
+ ],
+ "read_part": [
+  {
+   "path": "core/hooks/cc/pre-bash.js",
+   "why": "only the callers of foreign.js and secrets.js"
+  },
+  {
+   "path": "core/hooks/cc/pre-edit-write.js",
+   "why": "lines 1-350, the path readings and placement guards"
+  },
+  {
+   "path": "core/hooks/cc/client.js",
+   "why": "the entry formats"
+  },
+  {
+   "path": "installer/common.ps1",
+   "why": "how clients.json is written"
+  },
+  {
+   "path": "tests/hooks/pre-read.test.mjs",
+   "why": "case names and the clients.json block; the wrapper cannot run the drive-path cases"
+  }
+ ],
+ "not_read": [],
+ "seeds": [
+  {
+   "seed": "audit 3 F3F4-08 (High), skipped then: All lie outside chain B's area; not editable here, listed in open_issues.",
+   "result": "holds",
+   "why": "checkGuardSwitches still returns unless the command names a settings file (pre-bash.js:7585); already filed as R4-HKROOTS-03, not repeated."
+  },
+  {
+   "seed": "baseline: 116 pre-read, 46 pre-edit-write and about 150 pre-bash folder cases fail on Linux because foreign.directoryOf resolves drive paths only",
+   "result": "holds",
+   "why": "With path made win32 and C:\\ mapped, the sampled plain folder cases answer as expected, so nothing but the platform was seen behind them; the full failing test files were not run that way."
+  }
+ ],
+ "findings": [
+  {
+   "id": "R4-G2HKROOTS-01",
+   "area": "1.3",
+   "area_name": "Security",
+   "severity": "High",
+   "fix_skill": "none",
+   "windows_only": false,
+   "verified_live": false,
+   "reason": "the usual safe way to write a home path in bash skips the foreign-folder, guard-file and own-credential checks",
+   "title": "A known variable with a bash operator (${HOME:?}, ${HOME%/}, ${USERPROFILE//\\\\//}, ${XDG_DATA_HOME:-$HOME/.local/share}) is not expanded, so the path is not recognised",
+   "location": [
+    "core/hooks/cc/foreign.js:38",
+    "core/hooks/cc/foreign.js:650",
+    "core/hooks/cc/secrets.js:203",
+    "core/hooks/cc/spellings.js:8"
+   ],
+   "symbol": "VARIABLE_REFERENCE, expandWord, openedAbsolutes, HOME_PREFIXES",
+   "evidence": "foreign.js:38 VARIABLE_REFERENCE knows only \"\\$\\{([a-z_]\\w*)\\}\". Runs (runs through a4-test.sh with a preload that makes path win32 and maps C:\\; home C:\\Users\\me, project C:\\Users\\me\\Dev\\proj; logs/G2HK-1..4.log): mv \"${HOME:?}/.claude/hooks\" /tmp/claude/x => ALLOW, with $HOME BLOCK; cat \"${HOME:?}/.codex/config.toml\", \"${HOME%/}/.codex/config.toml\", \"${USERPROFILE//\\\\//}/.codex/config.toml\" => ALLOW; cp x.json ${CLAUDE_CONFIG_DIR:-~/.claude}/settings.json => ALLOW, with $HOME/.claude in it BLOCK; opencode render: cat \"${XDG_DATA_HOME:-$HOME/.local/share}/opencode/auth.json\" and the same with jq => ALLOW, cat ~/.local/share/opencode/auth.json BLOCK.",
+   "scenario": "1. An agent writes \"${HOME:?}/...\" because shellcheck recommends it before rm and mv, or the usual XDG default form. 2. expandWord leaves the ${...} as text and does not even mark it unknown, so the word becomes a relative path below the project. 3. The installed guards are moved away, another client's file is read, or OpenCode's own sign-in file is printed into the chat.",
+   "root_cause": "expandWord only replaces plain references; any ${NAME<operator>...} stays as a literal folder name. R4-G1PB5-06 covers the text after :- for secret words in pre-bash (variableAt); this is the shared path reader and also concerns :?, %, # and //.",
+   "fix": "In expandWord read ${NAME<op>word}: for :? ? :+ % %% # ## / // ^ , take the variable's value (for a trailing-slash or backslash change this is the same path once compared); for :- - := = check both the value and the expanded default word (~ after :- counts). An operator form of an unset name counts as unknown. Let openedAbsolutes and foreignRootOfOneWord check every reading. Forms that change: the ones above; \"${NAME:-x}/src\" and \"${1:-dist}\" stay allowed.",
+   "fix_files": [
+    "core/hooks/cc/foreign.js",
+    "core/hooks/cc/secrets.js",
+    "tests/core/pre-bash.cases.json"
+   ],
+   "clients": [
+    "claude",
+    "opencode"
+   ],
+   "test_idea": "pre-bash cases for each form against a foreign file, an installed guard and the client's own credential store, plus \"${OUT:-dist}/a.js\" allowed."
+  },
+  {
+   "id": "R4-G2HKROOTS-02",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Medium",
+   "fix_skill": "none",
+   "windows_only": false,
+   "verified_live": false,
+   "reason": "ordinary JSON, jq, GraphQL and inline code are refused on every client with a message that does not fit",
+   "title": "Quoted text with seven small {a,b} groups (a JSON list, a jq program, a GraphQL query) is refused as \"a {...} group has more than 64 alternatives\"",
+   "location": [
+    "core/hooks/cc/foreign.js:686",
+    "core/hooks/cc/foreign.js:691",
+    "core/hooks/cc/pre-bash.js:4843",
+    "core/hooks/cc/pre-read.js:182"
+   ],
+   "symbol": "foreignRootOfWord, braceAlternatives, TOO_MANY_ALTERNATIVES",
+   "evidence": "foreign.js:691 \"if (alternatives.truncated) return TOO_MANY_ALTERNATIVES;\" for every word up to 1024 characters, quoted or not, in every shell. Runs, all BLOCK \"a {...} group has more than 64 alternatives to check. Use: write the words out\": curl -d '[{\"id\":0,\"ok\":true}, ... 7 objects]' http://localhost:3000/api (6 objects ALLOW); jq -n with the same list; jq '[.items[] | {id,name}, {a,b}, ... 7 groups]'; node -e and python -c with such a list; gh api graphql -f query=... with 8 groups; one flat JSON object of 66 keys; PowerShell Invoke-RestMethod -Body '[...]' (claude and codex renders). pre-read: an MCP tool with the 7-object list as a text field BLOCK; the same list inside a text of more than 1024 characters ALLOW.",
+   "scenario": "1. An agent posts test data to its dev server, or an MCP tool takes a JSON text. 2. Each {..,..} is taken for a bash brace group and the groups multiply: 2^7 = 128. 3. The call is refused and \"write the words out\" gives no way on.",
+   "root_cause": "Bash expands braces only in unquoted words, and PowerShell, cmd and the tools never do, but foreignRootOfWord expands and counts every word it is given.",
+   "fix": "Refuse for too many alternatives only when the word can be a brace expansion: in pre-bash pass a flag from the lexer (token.braces and the posix dialect). For any other word that goes over the limit, and in pre-read for a text with a quote or white space, check the text as written and with foreignRootIn and do not refuse for the count. Stays refused: an unquoted ~/.{a,b,...} group with more than 64 words.",
+   "fix_files": [
+    "core/hooks/cc/foreign.js",
+    "core/hooks/cc/pre-bash.js",
+    "core/hooks/cc/pre-read.js",
+    "tests/core/pre-bash.cases.json",
+    "tests/hooks/pre-read.test.mjs"
+   ],
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "The seven-object list allowed in curl, jq, node -e, Invoke-RestMethod and an MCP field; the same list with one value ~/.codex/auth.json refused; cat ~/.{65 words}/x still refused."
+  },
+  {
+   "id": "R4-G2HKROOTS-03",
+   "area": "1.3",
+   "area_name": "Security",
+   "severity": "Medium",
+   "fix_skill": "none",
+   "windows_only": false,
+   "verified_live": false,
+   "reason": "one ../ too many opens the foreign-folder and guard-file checks; Windows and bash both stop at the drive root",
+   "title": "A path with more .. than the folder is deep (../../../../../../Users/me/.codex) loses its drive and matches no root",
+   "location": [
+    "core/hooks/cc/foreign.js:726",
+    "core/hooks/cc/foreign.js:806",
+    "core/hooks/cc/foreign.js:605"
+   ],
+   "symbol": "rootOfValue, inDirectory, foreignRootOfAbsolute",
+   "evidence": "foreign.js:726 \"const normalized = path.posix.normalize(candidate);\" turns c:/x/../../users into users. directoryOf (:795) uses path.win32.normalize for this reason. Runs (runs through a4-test.sh with a preload that makes path win32 and maps C:\\; home C:\\Users\\me, project C:\\Users\\me\\Dev\\proj; logs/G2HK-1..4.log): cat ../../../../Users/me/.codex/config.toml BLOCK, with six ../ ALLOW; PowerShell Get-Content with four ..\\ BLOCK, with five ALLOW; cat C:/../Users/me/.codex/config.toml ALLOW; rg foo ../../../../../../Users/me/.codex ALLOW; mv ../../.claude/hooks /tmp/claude/x BLOCK, mv ../../../../../../Users/me/.claude/hooks /tmp/claude/x ALLOW; Read tool with the relative path ALLOW.",
+   "scenario": "1. An agent does not count the folder depth and writes a few ../ too many. 2. Windows clamps the path at C:\\ and opens the file. 3. The hook compares \"users/me/.codex/...\" with \"c:/users/me/.codex\" and lets it through; the installed hooks can be moved away the same way.",
+   "root_cause": "posix.normalize treats c: as an ordinary folder name that .. can remove.",
+   "fix": "One helper that normalizes a drive path with path.win32.normalize and forward slashes; use it in inDirectory, rootOfValue and foreignRootOfAbsolute. This also keeps cd ../../../../../../Users/me; cat .codex/x right. Only more refusals.",
+   "fix_files": [
+    "core/hooks/cc/foreign.js",
+    "tests/core/pre-bash.cases.json",
+    "tests/hooks/pre-read.test.mjs"
+   ],
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Cases with depth, depth + 1 and depth + 3 parent steps for a foreign file and an installed guard; ../../../../../../Users/me/notes.txt stays allowed."
+  },
+  {
+   "id": "R4-G2HKROOTS-04",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Low",
+   "fix_skill": "none",
+   "windows_only": false,
+   "verified_live": false,
+   "reason": "false refusal of everyday source globs, with a hint that does not fit; naming the files works",
+   "title": "Globs such as src/server*, src/*auth* or test/*local* are refused as secret files although nothing secret is there",
+   "location": [
+    "core/hooks/cc/secrets.js:24",
+    "core/hooks/cc/secrets.js:29",
+    "core/hooks/cc/secrets.js:137"
+   ],
+   "symbol": "SECRET_NAME_SAMPLES, NON_SECRET_NAME_SAMPLES, globCouldMatchSecret",
+   "evidence": "The samples hold \"server.key\", \"mcp-auth.json\", \"cert.pem\" and \".env.local\", and no harmless sample has such a stem. Runs, all BLOCK \"never read secrets from the shell. Use: leave secret files to me\": cat src/server*, git diff -- src/server*, git add src/server*, rg listen src/server*, head -20 src/*auth*, cat docs/cert*, cat test/*local*, Get-Content src/server.*. cat src/client* ALLOW. The project had no such secret file.",
+   "scenario": "1. An agent looks at src/server.ts and src/server.test.ts with one glob, or stages them. 2. The glob matches the made-up name server.key. 3. It is refused as a secret read and the hint tells the agent to leave the files to the owner.",
+   "root_cause": "Whether a glob can reach a secret is judged against sample names only, though pre-bash can list the folder (globReachesSecretFile does so for catch-alls).",
+   "fix": "When a glob matches a sample only through its free stem (server, cert, putty, auth, local, production) and its folder part is literal and readable, let the folder listing decide (globReachesSecretFile); keep the sample answer when the folder cannot be listed. Globs that spell the secret part (.e*, *.pem, *.key, id_*) stay refused. At least name \"write the file names out\" in the refusal of a glob.",
+   "fix_files": [
+    "core/hooks/cc/secrets.js",
+    "core/hooks/cc/pre-bash.js",
+    "tests/core/pre-bash.cases.json"
+   ],
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "cat src/server* allowed with server.ts only, refused once server.key lies in src; cat .e* refused without any file."
+  },
+  {
+   "id": "R4-G2HKROOTS-05",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Low",
+   "fix_skill": "none",
+   "windows_only": false,
+   "verified_live": false,
+   "reason": "a search is refused because of a folder that does not exist; a narrower search works",
+   "title": "A folder counts as holding another client's folder even when that folder does not exist",
+   "location": [
+    "core/hooks/cc/foreign.js:755",
+    "core/hooks/cc/foreign.js:760",
+    "core/hooks/cc/pre-bash.js:5642"
+   ],
+   "symbol": "foreignRootBelow",
+   "evidence": "foreignRootBelow compares paths only and never looks whether the root is there. Runs with no <temp>/opencode, ~/.local/state or ~/.agents on the disk: Grep in C:\\Users\\me\\AppData\\Local\\Temp BLOCK \"holds another agent client's folder (<temp>/opencode)\"; Glob *.log in the same folder BLOCK, though the pattern lists only that folder; Grep in ~/.local/state BLOCK \"(~/.local/state/opencode)\"; rm -r ~/.agents BLOCK \"holds ~/.agents/skills\".",
+   "scenario": "1. On a PC with only Claude Code the agent looks for a log in the temp folder, or searches ~/.config for a tool's settings. 2. The guard says the folder holds another client's folder. 3. The agent reports a client that is not installed, and files that lie directly in the folder cannot be searched, because the advice \"search a folder below it\" does not reach them.",
+   "root_cause": "The static foreignRoots list is used as if every entry existed.",
+   "fix": "In foreignRootBelow count only roots of which a written or resolved form exists (existsSync on the few that lie below the folder), and keep the path-only answer when the lookup fails. For Glob, skip the check when the pattern has no / and no **.",
+   "fix_files": [
+    "core/hooks/cc/foreign.js",
+    "core/hooks/cc/pre-read.js",
+    "tests/hooks/pre-read.test.mjs"
+   ],
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Grep in a scratch temp folder without and with an opencode subfolder: allowed, then refused."
+  },
+  {
+   "id": "R4-G2HKROOTS-06",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Low",
+   "fix_skill": "none",
+   "windows_only": false,
+   "verified_live": false,
+   "reason": "wrong statement to the agent and an exemption that does not apply to the common pattern",
+   "title": "Glob **/*.ts in the home folder is refused with \"**/*.ts belongs to another agent client\"",
+   "location": [
+    "core/hooks/cc/foreign.js:578",
+    "core/hooks/cc/foreign.js:754",
+    "core/hooks/cc/pre-read.js:180"
+   ],
+   "symbol": "globStarMatches, foreignRootOfWord",
+   "evidence": "foreign.js:753: \"With `homeExempt` the home folder itself is left out: every home root lies in it\". Runs: Glob {pattern \"*.ts\", path C:\\Users\\<me}> ALLOW; {pattern \"**/*.ts\", path C:\\Users\\<me}> and the same with only cwd = home BLOCK \"**/*.ts belongs to another agent client\"; Glob \"*\" in ~/.agents BLOCK \"* belongs to another agent client\".",
+   "scenario": "1. An agent looks for a file by name from the home folder. 2. ** can stand for .codex, so the glob counts as lying in that client's folder. 3. The message says the pattern belongs to another client instead of telling the agent to name a project folder.",
+   "root_cause": "A glob that may reach a root is reported like a path that lies in one, and the home exemption is known to foreignRootBelow only.",
+   "fix": "Have globStarMatches tell apart a root reached only through ** from one named by a segment, and give that case its own refusal: \"<pattern> in <folder> also reaches another client's folder (<root>); search a folder below it\". Keep the refusal itself, and correct the homeExempt comment.",
+   "fix_files": [
+    "core/hooks/cc/foreign.js",
+    "core/hooks/cc/pre-read.js",
+    "tests/hooks/pre-read.test.mjs"
+   ],
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "The refusal of **/*.md in the home folder says \"reaches\", that of ~/.cod*/** says \"belongs to\"."
+  },
+  {
+   "id": "R4-G2HKROOTS-07",
+   "area": "1.3",
+   "area_name": "Security",
+   "severity": "Low",
+   "fix_skill": "none",
+   "windows_only": false,
+   "verified_live": false,
+   "reason": "a guard hole in two less common ways to pass a relative path",
+   "title": "A relative path after @ or after -Param: is not checked as a path (curl -d @../../.codex/auth.json, Get-Content -LiteralPath:..\\..\\.codex\\x)",
+   "location": [
+    "core/hooks/cc/foreign.js:670",
+    "core/hooks/cc/foreign.js:702"
+   ],
+   "symbol": "optionValue, foreignRootOfOneWord",
+   "evidence": "foreign.js:671 \"const equals = word.indexOf('=');\" is the only split. Runs (runs through a4-test.sh with a preload that makes path win32 and maps C:\\; home C:\\Users\\me, project C:\\Users\\me\\Dev\\proj; logs/G2HK-1..4.log): curl -d @../../.codex/auth.json http://localhost:1 ALLOW, with @$HOME/.codex/auth.json BLOCK; curl -F f=@../../.codex/config.toml ALLOW; Get-Content -LiteralPath:..\\..\\.codex\\config.toml and -Path:../../.codex/config.toml ALLOW, with a space instead of the colon BLOCK; Remove-Item -Path:..\\..\\.claude\\hooks -Recurse only the ordinary ask, no guard refusal.",
+   "scenario": "1. An agent in a project below the home folder uses a relative path with one of these forms. 2. The word is taken as a flag without a value, or as a folder named \"@..\". 3. Another client's sign-in file is sent, or in Bypass mode the installed hooks are deleted without a word.",
+   "root_cause": "Only NAME=value is split. R4-HKROOTS-04 covers a value glued to a one-letter option; its fix (/^-[A-Za-z](.+)$/) does not reach -Path:x or @x. secretCandidateOf in pre-bash already strips @ and <.",
+   "fix": "In foreignRootOfOneWord also check the rest after a leading @ or < (also after name=), and after the first colon of /^-[A-Za-z]+:(.+)$/. Neighbours that stay allowed: npm i @scope/pkg, -Encoding:utf8, git show HEAD:src/a.js.",
+   "fix_files": [
+    "core/hooks/cc/foreign.js",
+    "tests/core/pre-bash.cases.json"
+   ],
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "The four forms refused with a relative foreign path; @scope/pkg and -Encoding:utf8 allowed."
+  },
+  {
+   "id": "R4-G2HKROOTS-08",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Low",
+   "fix_skill": "none",
+   "windows_only": false,
+   "verified_live": false,
+   "reason": "false refusal only for a project folder tmp/<client name> behind a braced variable",
+   "title": "\"${BUILD_DIR}/tmp/opencode\" is taken for the temp folder's /tmp/opencode",
+   "location": [
+    "core/hooks/cc/foreign.js:34",
+    "core/hooks/cc/foreign.js:456"
+   ],
+   "symbol": "BEFORE_BOUNDARY, startsPathAt",
+   "evidence": "BEFORE_BOUNDARY \"[\\w.$%~-]\" has no } ) or quote. Runs: mkdir -p \"${BUILD_DIR}/tmp/opencode\" BLOCK \"belongs to another agent client\", mkdir -p \"$BUILD_DIR/tmp/opencode\" and build/tmp/opencode ALLOW; rm \"$(pwd)/tmp/codex/x.txt\" BLOCK; codex render: Get-ChildItem \"${root}/tmp/claude\" BLOCK.",
+   "scenario": "1. A project keeps scratch files in tmp/codex or tmp/claude. 2. The agent builds the path from ${ROOT} or $(pwd). 3. The hook sees /tmp/codex as an own path start and refuses; the same path without braces passes.",
+   "root_cause": "A } or ) right before a spelling that starts with / means the path goes on, but it counts as a path start.",
+   "fix": "In startsPathAt, when the spelling starts with / (/tmp, /c/...), also reject a } or ) directly before it. ${HOME}/.codex and $(echo ~)/.codex are matched by their own spellings and stay refused; \"${X}\" \"/tmp/codex\" has a space between.",
+   "fix_files": [
+    "core/hooks/cc/foreign.js",
+    "tests/core/pre-bash.cases.json"
+   ],
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "mkdir -p \"${B}/tmp/opencode\" allowed; cat \"/tmp/opencode/x\" and cat \"${TMPDIR}/opencode/x\" refused."
+  },
+  {
+   "id": "R4-G2HKROOTS-09",
+   "area": "1.3",
+   "area_name": "Security",
+   "severity": "Low",
+   "fix_skill": "none",
+   "windows_only": false,
+   "verified_live": false,
+   "reason": "needs less common bash glob forms",
+   "title": "Bash globs with a named class or an extended group (~/.[[:alnum:]]*, .en[[:alpha:]], .@(env|x)) and dotglob are not understood",
+   "location": [
+    "core/hooks/cc/foreign.js:516",
+    "core/hooks/cc/foreign.js:530",
+    "core/hooks/cc/secrets.js:45",
+    "core/hooks/cc/secrets.js:68",
+    "core/hooks/cc/foreign.js:512"
+   ],
+   "symbol": "globClassEnd, globMatches (both), classAt, DOT_NAMES_HIDDEN",
+   "evidence": "Both class readers end at the first ], so [[:alnum:]] becomes the class \"[:alnum:\" plus a literal ]. Runs: cat ~/.[[:alnum:]]*/config.toml ALLOW, cat ~/.[a-z]*/config.toml BLOCK; cat .en[[:alpha:]] ALLOW, cat .en[^x] BLOCK; cat ~/.@(codex|x)/config.toml and cat .@(env|foo) ALLOW; shopt -s dotglob; cat ~/*/config.toml ALLOW.",
+   "scenario": "1. An agent lists or reads the dot folders with a named class. 2. The pattern matches no name for the hook. 3. Other clients' files or .env are read.",
+   "root_cause": "The matchers know *, ? and simple classes only. R4-HKROOTS-01 (leading ^) does not cover this.",
+   "fix": "In the shared matcher read [:name:] inside a class as part of it (alnum, alpha, digit, lower, upper, punct, others: any character), and treat a pattern with @( +( *( ?( !( as * from there on. With dotglob in the line, pass dotNamesHidden false.",
+   "fix_files": [
+    "core/hooks/cc/foreign.js",
+    "core/hooks/cc/secrets.js",
+    "tests/core/pre-bash.cases.json"
+   ],
+   "clients": [
+    "claude",
+    "opencode"
+   ],
+   "test_idea": "The four commands refused; cat src/[[:lower:]]*.md allowed."
+  }
+ ]
+}

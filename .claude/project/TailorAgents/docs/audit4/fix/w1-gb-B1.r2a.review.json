@@ -1,0 +1,23 @@
+{
+ "packet": "w1-gb-B1",
+ "round": "r2a",
+ "verdict": "changes",
+ "issues": [
+  {
+   "task": "OAP-AUD4-W1-GUARD-30",
+   "severity": "must",
+   "place": "core/hooks/cc/pre-bash.js:8524 (EXPANSION_WORDS, givesExpansionWords, withExpansionWords)",
+   "problem": "The guard is weaker for ${ } words with blanks that are not exactly ${name:-a b}. The lexer now keeps every such word whole, but withExpansionWords reads the words back only when the whole word is one expansion of a plain variable name. For an array element or list (${v[0]:-a b}, ${opts[@]:-a b}), a positional parameter (${1:-a b}, ${@:-a b}) and an expansion glued to other text (foo${v:+ --x }, ${a}${v:+ --x }) the words are lost, so discards, secret reads, --no-verify, watch mode and drive-root searches that were refused at the packet base pass. None of these forms is in verdict_changes, and the notes say that in none of the weaker verdicts the text is a destructive or secret-reading command. A refused discard or secret read that becomes an allow is class 1 of the owner list. The weakening came with the first commit of the task (86bc533 has it too); round 1 did not see it.",
+   "proof": "Claude render, Bash, 6dbf0e18 against 80d2905 (logs rv-gb1-r2a-4 and -5; files in scratch/out). BLOCK -> allow: git reset ${v[0]:-HEAD~1 --hard -q} ; git reset ${opts[@]:-HEAD~1 --hard -q} ; git checkout ${v[0]:-main -- src x} ; git commit ${v[0]:-x --no-verify y} ; cat ${v[0]:-a .env b} ; grep TOKEN ${v[0]:-x .env.production y} ; mise exec ${1:-node@22 -- git reset --hard x} ; mise exec node@22${v:+ -- git reset --hard x} ; wsl -e${v:+ git reset --hard x} ; npx vitest ${1:-a --watch b} ; npx vitest ${a}${o:+ --watch b} ; npx vitest${o:+ --watch b} ; rg foo${v:+ C:/ }. BLOCK -> ask: rg foo ${1:-src C:/ x} ; ${1:-cat .env x}. ask -> allow: git diff ${1:-HEAD --output=README.md x}. The twin git reset ${v:-HEAD~1 --hard -q} stays BLOCK. Generated from the refused and asked Bash cases: 107 of 345 forms are weaker with ${v[0]:-x ... y}, 56 of 429 with ${1:-x ... y}, 52 of 345 with the glued ${v:+ ... }, 32 of 345 with ${u}${v:+ ... }; 0 of 429 with ${v:-x ... y}. Real bash splits them: printf \"<%s>\" ${v[0]:-HEAD~1 --hard -q} gives <HEAD~1><--hard><-q>, and foo${v:- C:/ } gives <foo><C:/>.",
+   "change": "Read the words of every unquoted ${ } with blanks: any parameter before the operator (name, name[...], digits, @, *, !name), and expansions that are only a part of the word (split at the blanks; the text before joins the first word, the text after the last). Add as cases that expect 2: git reset ${v[0]:-HEAD~1 --hard -q} ; cat ${v[@]:-a .env b} ; mise exec ${1:-node@22 -- git reset --hard x} ; npx vitest ${a}${o:+ --watch b} ; rg foo${v:+ C:/ }. Then compare base and new over all refused and asked Bash cases with the words after the program put into ${v[0]:-x ... y}, ${1:-x ... y}, ${v:+ ... } glued to the word before, and ${u}${v:+ ... }; list what still gets weaker and correct the notes."
+  },
+  {
+   "task": "OAP-AUD4-W1-GUARD-06",
+   "severity": "should",
+   "place": "core/hooks/cc/pre-bash.js (waitScanText / checkWaitLoop with a glued -Process{ )",
+   "problem": "One rule still does not see a block glued to a parameter: the sleep-based wait loop. It passed at the packet base too, so nothing got weaker, but the finding is that a glued { hides its commands from all rules.",
+   "proof": "PowerShell, base and head (log rv-gb1-r2a-5): 1..100 | ForEach-Object -Process{ Start-Sleep 5 } allow; with a blank before the {, or as ForEach-Object{ Start-Sleep 5 }, BLOCK.",
+   "change": "Let the wait-loop check accept a { right after -Process (and the other block parameters) as it does after ForEach-Object, with this form as a case; or name the limit in the notes."
+  }
+ ]
+}

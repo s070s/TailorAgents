@@ -1,0 +1,31 @@
+{
+ "packet": "w2-scripts-p3",
+ "round": "r1a",
+ "verdict": "ok",
+ "issues": [
+  {
+   "task": "OAP-AUD4-W2-SCRIPTS-17",
+   "severity": "should",
+   "place": "core/scripts/tasks.mjs:894",
+   "problem": "losesWork misses two recorded facts when the status is the same as the row's: the owner details of a blocked_owner task (reason, action, resume) and a completion commit or date that differs from the row's (only a missing one counts). import --force then replaces them without a word, which is the defect of the finding.",
+   "proof": "Run on the clone (logs/rev-w2s-p3-r1a3.log, cases C and D). D: a blocked_owner row is imported, `set A-1 blocked_owner --reason NEWREASON --action b`, `import rows.json --force` prints 'imported 1 tasks', exit 0, NEWREASON is gone. C: a done row with done_commit aaa, `set A-1 done --commit <HEAD>`, `import --force` exit 0, completion_commit is aaa again.",
+   "change": "Treat a stored completion_commit or done_date that is set and differs from the replacement's as lost, and do the same for human_intervention.reason, action_required and resume_condition. Add both cases to the test."
+  },
+  {
+   "task": "OAP-AUD4-W2-SCRIPTS-17",
+   "severity": "should",
+   "place": "core/scripts/tasks.mjs:889",
+   "problem": "A subtask counts as lost although the stored parent never depended on it, so an untouched import whose rows set parent_id cannot be replaced with --force. The result file says that replacing an untouched copy still works.",
+   "proof": "Same log, case A: rows P-1 and C-1 (parent_id P-1, P-1 without depends_on); import exit 0, the same file again with --force exit 1 'P-1 hold(s) work that would be lost'. Nothing was changed in between. Rare: split always adds the dependency, and no task of the 22 real handoffs projects has a parent_id.",
+   "change": "Count a subtask only when the stored task's depends_on names it and the replacement's does not."
+  },
+  {
+   "task": "OAP-AUD4-W2-SCRIPTS-18",
+   "severity": "should",
+   "place": "core/scripts/tasks.mjs:870",
+   "problem": "The comment of importProblems promises every problem of a new entry, but a cycle line starts with 'dependency cycle:', not with 'tasks/<file>', so import --force accepts a row that is itself part of a cycle when the replaced file was in the same cycle.",
+   "proof": "Same log, case B: A-1 and B-1 depend on each other in the stored files; `import --force` of a row A-1 with depends_on [B-1] prints 'imported 1 tasks', exit 0; `check` then reports 'dependency cycle: A-1 -> B-1 -> A-1'. Before the commit importProblems reported every cycle that touches a changed task, so this import was refused. Needs a cycle already in the files (adopted or edited by hand).",
+   "change": "Also treat a cycle line that names the id of a new entry as a problem of that entry, and add the case to the neighbour test."
+  }
+ ]
+}

@@ -1,0 +1,562 @@
+{
+ "unit": "HKROOTS",
+ "read_full": [
+  "core/hooks/cc/foreign.js",
+  "core/hooks/cc/secrets.js",
+  "tests/core/search-roots.test.mjs",
+  "tests/hooks/pre-read.test.mjs",
+  "core/hooks/cc/pre-read.js",
+  "core/hooks/cc/spellings.js",
+  "core/hooks/cc/client.js",
+  "core/hooks/cc/paths.js"
+ ],
+ "read_part": [
+  {
+   "path": "core/hooks/cc/pre-bash.js",
+   "why": "only the callers of foreign.js and secrets.js (search roots, secret reads, foreign and guard checks, switch checks)"
+  },
+  {
+   "path": "tests/core/pre-bash.cases.json",
+   "why": "searched, never read whole; the 865 cases about folders, guards and secrets were replayed"
+  },
+  {
+   "path": "tests/core/pre-bash-cases.mjs",
+   "why": "placeholders and generated foreign root cases"
+  },
+  {
+   "path": "docs/CLIENT-FACTS.md",
+   "why": "rows on hook switches, credential stores and time-outs"
+  }
+ ],
+ "not_read": [],
+ "seeds": [
+  {
+   "seed": "audit 3 F3F4-08",
+   "result": "holds",
+   "why": "Copilot got guardSwitches for project settings files, but the clients' own commands (copilot config, codex features disable, codex -c features.hooks=false, claude --settings) still pass; filed as R4-HKROOTS-03"
+  },
+  {
+   "seed": "baseline: folder cases that fail on Linux",
+   "result": "fixed",
+   "why": "Nothing beside the platform is wrong: with path as win32 and a mapped C: drive all 88 rows of the main pre-read table and 855 of 865 pre-bash folder, guard and secret cases (claude) pass; the other 10 fail because of the replay itself (process.platform stays linux in toWindowsPath, no Documents and Settings link, no git aliases or repo, app-data variables overwritten). pre-edit-write cases were not replayed."
+  }
+ ],
+ "findings": [
+  {
+   "id": "R4-HKROOTS-01",
+   "area": "1.3",
+   "area_name": "Security",
+   "severity": "High",
+   "reason": "A guard hole in an everyday bash glob: other clients' files are read, and in Bypass mode rm of every client folder and of the guards runs without a refusal",
+   "title": "The common dotfile glob ~/.[^.]* is not seen as naming another client's folder or the installed guards",
+   "location": [
+    "core/hooks/cc/foreign.js:523",
+    "core/hooks/cc/foreign.js:516"
+   ],
+   "symbol": "globClassSource, globClassEnd",
+   "evidence": "foreign.js:524 \"const negated = body.startsWith('!');\" while secrets.js:49 also takes '^'. Runs (run in the wrapper with a preload that makes path win32 and maps C:\\; home C:\\Users\\me, project C:\\Users\\me\\proj): 'cat ~/.[!.]*/settings.json' BLOCK, 'cat ~/.[^.]*/settings.json' pass (claude, opencode, codex); 'rm -rf ~/.[!.]*' BLOCK, 'rm -rf ~/.[^.]*' only the ordinary rm ask; 'rm -rf ~/.claude/[!a]*' BLOCK as installed guard, '~/.claude/[^a]*' only ask; 'ls -A ~/.[^.]*' and 'stat ~/.[^.]*' pass; Glob 'C:/Users/me/.[^.]*/*.json' pass, '.[!.]*' BLOCK.",
+   "scenario": "1. The agent lists, reads or removes dotfiles with the usual ~/.[^.]* form. 2. bash and rg read [^.] as \"not a dot\", the guard as \"a ^ or a dot\". 3. .codex, .copilot and .claude do not match, so the foreign and the guard check are silent. 4. The rm ask is skipped in Bypass mode, so the folders go.",
+   "root_cause": "globClassSource escapes a leading ^ as a plain member; the second glob matcher in secrets.js treats it as a negation, so the two matchers disagree",
+   "fix": "Treat a leading ^ as a negation in globClassEnd and globClassSource, as classAt in secrets.js does. PowerShell knows no negation in [ ], so for its dialect take either reading as a match (the stricter side). Best: one shared matcher (see the finding about slow globs).",
+   "fix_files": [
+    "core/hooks/cc/foreign.js",
+    "tests/core/pre-bash.cases.json",
+    "tests/hooks/pre-read.test.mjs"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Add 'cat ~/.[^.]*/x', 'rm -rf ~/.[^.]*', 'rm -f ~/@@CONFIG_REL@@/[^a]*' (expect 2) and a Glob pattern with [^.] to pre-read; no case holds [! or [^ today",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-HKROOTS-02",
+   "area": "1.3",
+   "area_name": "Security",
+   "severity": "High",
+   "reason": "Loops over files are normal shell use: another client's files are read and the installed guard scripts are overwritten without a word",
+   "title": "A relative path that holds a variable the hook does not know is not checked at all (\"../.claude/hooks/cc/$f\", \"$PWD/../.codex/x\")",
+   "location": [
+    "core/hooks/cc/foreign.js:660",
+    "core/hooks/cc/foreign.js:714",
+    "core/hooks/cc/foreign.js:640"
+   ],
+   "symbol": "expandWord, rootOfValue, variableValue",
+   "evidence": "foreign.js:660 \"if (unknown) return null;\" and :714 \"if (expanded === null || expanded === '') return null;\". Runs (run in the wrapper with a preload that makes path win32 and maps C:\\; home C:\\Users\\me, project C:\\Users\\me\\proj): 'cp a.js \"../.claude/hooks/cc/$name.js\"' pass, with \"$HOME/.claude/...\" BLOCK; 'for f in a b; do cp \"$f\" \"../.claude/hooks/cc/$f\"; done' pass; 'cd ~/.claude/hooks/cc && cp /tmp/claude/x.js \"$name.js\"' pass; 'cat .codex/$f' in the home folder pass, 'cat .codex/config.toml' BLOCK; 'cp x.js \"$PWD/../.claude/hooks/cc/pre-bash.js\"' pass; PowerShell '% { Copy-Item $_ \"..\\.codex\\hooks\\$($_.Name)\" }' (codex) pass.",
+   "scenario": "1. The agent works in the config dir, the home folder or a project below it and handles files in a loop with a relative path. 2. The text check needs an absolute or ~ spelling and finds none. 3. The word check gives the whole word up because $f (or $PWD, which only the shell sets) is not in the hook's environment. 4. cp writes the guard, cat reads the foreign file, no ask.",
+   "root_cause": "expandWord returns null for the whole word on one unset variable, although the folders before the variable already decide the answer; $PWD is never resolved to the working directory",
+   "fix": "In rootOfValue, when expandWord gives null, check the literal part before the last / that comes before the first unknown variable (../.claude/hooks/cc) as a path of its own, plus a wildcard segment for the variable; a set with resolveInside treats an unknown name inside a guard folder as inside it. Resolve $PWD, ${PWD} and $PWD.Path at the start of a word to each working directory. Keep \"$X/...\" with an unknown first segment unchecked, as today.",
+   "fix_files": [
+    "core/hooks/cc/foreign.js",
+    "tests/core/pre-bash.cases.json"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Cases: the eight commands above (expect 2) and neighbours that stay allowed: cat \"src/$f\", cp \"$a\" \"$b\", cat \"$PWD/src/x\"",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-HKROOTS-03",
+   "area": "1.3",
+   "area_name": "Security",
+   "severity": "High",
+   "reason": "One allowed command leaves later sessions, or a nested agent, without any guard",
+   "title": "A client's own command line can still switch every hook off (audit 3 F3F4-08, never fixed)",
+   "location": [
+    "core/hooks/cc/foreign.js:819",
+    "core/hooks/cc/pre-bash.js:7583",
+    "clients/codex/files/hooks/cc/client.json:1",
+    "docs/CLIENT-FACTS.md:93"
+   ],
+   "symbol": "guardSwitchPattern, checkGuardSwitches, client.json guardSwitches",
+   "evidence": "checkGuardSwitches returns unless \"foreign.namesSwitchSettingsFile(command)\". Runs: copilot 'copilot config disableAllHooks true' pass; codex 'codex features disable hooks', 'codex -c features.hooks=false exec hi' and 'codex exec --disable hooks hi' pass; claude 'claude --settings {\"disableAllHooks\":true} -p hi' pass. CLIENT-FACTS.md:93 names \"copilot config <key>\" as writing user settings.json with disableAllHooks; :172 \"features.hooks stable, default on\". Codex's client.json has no guardSwitches. That the switches work was not run live.",
+   "scenario": "1. An agent blocked by a guard, or debugging hooks, runs the client's own config command. 2. The guard file (settings.json, config.toml) is written by the client program, not by a path the guards see. 3. Every later session runs without hooks.",
+   "root_cause": "The switch check knows only the JSON form in a project settings file named in the command, not the clients' own commands and flags",
+   "fix": "Copilot now has guardSwitches. Add hooks for Codex (its own form, features.<switch>) and a guardSwitchCommandPattern in foreign.js for: <client> config <switch> true, features disable <switch>, --disable <switch>, -c/--config features.<switch>=false, and --settings text holding \"<switch>\": true. Call it in pre-bash beside checkGuardSwitches; ask-me refusal as there.",
+   "fix_files": [
+    "core/hooks/cc/foreign.js",
+    "core/hooks/cc/pre-bash.js",
+    "clients/codex/files/hooks/cc/client.json",
+    "core/hooks/cc/client.js",
+    "tests/core/pre-bash.cases.json"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "The five commands expect 2; 'copilot config theme dark', 'codex features list' and 'codex -c model=x exec hi' stay 0",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-HKROOTS-04",
+   "area": "1.3",
+   "area_name": "Security",
+   "severity": "Medium",
+   "reason": "7-Zip has only the glued form, so unpacking into the guards or another client's folder is never refused",
+   "title": "A path glued to a short option (7z -oC:/..., tar -C\"$HOME/...\", dotnet publish -o$HOME\\...) is not checked",
+   "location": [
+    "core/hooks/cc/foreign.js:34",
+    "core/hooks/cc/foreign.js:670",
+    "core/hooks/cc/foreign.js:702"
+   ],
+   "symbol": "BEFORE_BOUNDARY, optionValue, foreignRootOfOneWord",
+   "evidence": "BEFORE_BOUNDARY \"[\\w.$%~-]\" rejects a spelling right after the option letter, and optionValue needs an \"=\". Runs (run in the wrapper with a preload that makes path win32 and maps C:\\; home C:\\Users\\me, project C:\\Users\\me\\proj): '7z x a.zip -o\"$HOME/.claude/hooks\" -y' pass; '7z x a.zip -oC:/Users/me/.claude/hooks -y' pass; '7z x a.zip -oC:/Users/me/.codex -y' pass; 'tar -xf a.tar -C\"$HOME/.claude/hooks\"' pass, with a space after -C BLOCK; PowerShell 'dotnet publish -o$HOME\\.claude\\hooks' pass.",
+   "scenario": "1. The agent unpacks an archive with 7z x a.zip -o<dir>. 2. The word is read as a plain flag. 3. The files land in the hooks folder or in another client's config dir.",
+   "root_cause": "Only --name=value and NAME=value are read as an option with a value",
+   "fix": "In foreignRootOfOneWord also check a word /^-[A-Za-z](.+)$/ without its first two characters when the rest starts like a path (a drive, ~, $, %, /, \\, . or ..); use the same value in checkFoldersHoldingRoots. Neighbours that stay allowed: -oout, -Isrc, -la.",
+   "fix_files": [
+    "core/hooks/cc/foreign.js",
+    "tests/core/pre-bash.cases.json"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "The five commands expect 2; '7z x a.zip -oout -y' and 'gcc -Isrc a.c' stay 0",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-HKROOTS-05",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Medium",
+   "reason": "A false block in daily work (node -e, python and jq scripts, MCP file writes) with a message that names the wrong cause",
+   "title": "Code with an ordinary escaped regular expression (\"\\\\d+\\\\.\\\\d+\") is refused as \"belongs to another agent client\"",
+   "location": [
+    "core/hooks/cc/foreign.js:96",
+    "core/hooks/cc/foreign.js:496",
+    "core/hooks/cc/pre-bash.js:4811",
+    "core/hooks/cc/pre-read.js:185"
+   ],
+   "symbol": "DEVICE_PATH, foreignRootInText",
+   "evidence": "foreignRootInText: \"if (DEVICE_PATH.test(text)) return DEVICE_ENTRY;\" matches \\\\.\\ inside any code text. Runs, all BLOCK \"... belongs to another agent client\": a node heredoc with new RegExp('\\\\d+\\\\.\\\\d+$'); node -e with the same; a python heredoc with re.findall('\\\\d+\\\\.\\\\d+', ...); jq 'gsub(\"\\\\s+\\\\.\\\\s\"; \"\")'; mcp__github__create_or_update_file with content {\"pattern\": \"^\\\\w+\\\\.\\\\w+$\"}; playwright browser_evaluate with new RegExp(\"\\\\s*\\\\.\\\\s*\"). The same regex as a /literal/ passes.",
+   "scenario": "1. The agent runs a small script or writes a file through an MCP tool whose text holds an escaped \"\\\\.\" followed by another escape. 2. The guard takes \\\\.\\ for a Windows device path. 3. The refusal says the code belongs to another client and advises using the own config dir, so the agent searches for a path that is not there.",
+   "root_cause": "The device path pattern runs over free code text, where \\\\.\\ is an escaped dot; the callers print one fixed message for every entry, DEVICE_ENTRY too",
+   "fix": "In a text (not a single path word) count a device path only when a device or drive name follows as a path: \\\\.\\ or \\\\?\\ then a name of two or more characters that ends in a separator or colon (GLOBALROOT\\, Volume{...}\\, C:\\, PhysicalDrive0) and is not after a regex character (+ * ? ) ] or }). Keep the strict test for one path (foreignRootOfPath, foreignRootOfWord). Give DEVICE_ENTRY its own message in refuseForeign and refusalOf (\"a Windows device path; use the plain path\"), as TOO_MANY_ALTERNATIVES has.",
+   "fix_files": [
+    "core/hooks/cc/foreign.js",
+    "core/hooks/cc/pre-bash.js",
+    "core/hooks/cc/pre-read.js",
+    "tests/core/pre-bash.cases.json",
+    "tests/hooks/pre-read.test.mjs"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "The six inputs expect 0; the present device path cases ('\\\\\\\\?\\\\GLOBALROOT\\\\...', '\\\\\\\\.\\\\C:\\\\...') and one of them inside python code stay 2",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-HKROOTS-06",
+   "area": "1.3",
+   "area_name": "Security",
+   "severity": "Medium",
+   "reason": "A copy of a file the guards call a secret store lands in the context on a plain Read",
+   "title": "Backups of ~/.claude.json, which hold the same MCP tokens, are readable by every client",
+   "location": [
+    "clients/claude/files/hooks/cc/client.json:75",
+    "core/hooks/cc/secrets.js:210",
+    "docs/CLIENT-FACTS.md:57"
+   ],
+   "symbol": "credentialPaths, credentialEntryOf, ownedPaths",
+   "evidence": "CLIENT-FACTS.md:57: \"~/.claude.json (the MCP servers' env tokens)\". Runs: Read C:\\Users\\me\\.claude.json BLOCK \"is a secret file\"; Read ...\\.claude.json.backup pass; Read ...\\.claude\\backups\\.claude.json.backup.<time> pass; codex 'Get-Content ~/.claude.json.backup' pass (no foreign root covers it). The claude program in this container holds the text \".claude.json.backup\" and made a ~/.claude/backups folder. The exact place on the owner's PC was not seen.",
+   "scenario": "1. The config is damaged or the agent looks for an older setting. 2. It reads the backup beside the refused file. 3. MCP tokens are in the transcript. From Codex, Copilot or OpenCode the file in the home folder is not even foreign.",
+   "root_cause": "credentialPaths and ownedPaths name single whole paths, and the backup names are not among them",
+   "fix": "Refuse, for each credential store, also the names <store>.backup* and <store>.bak* in its own folder and in <config>/backups/. Add ~/.claude.json.backup to Claude's ownedPaths and to the other clients' foreignRoots after a look at the real names on Windows.",
+   "fix_files": [
+    "core/hooks/cc/secrets.js",
+    "clients/claude/files/hooks/cc/client.json",
+    "clients/opencode/files/hooks/cc/client.json",
+    "clients/copilot/files/hooks/cc/client.json",
+    "clients/codex/files/hooks/cc/client.json",
+    "tests/hooks/pre-read.test.mjs"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Read of both backup names expects 2 in a scratch home; .claude.json.backup in a project folder stays 0",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-HKROOTS-07",
+   "area": "1.3",
+   "area_name": "Security",
+   "severity": "Medium",
+   "reason": "The rule promises that secrets are never read, but these read without a refusal",
+   "title": "Well-known plain-text token files are not on the secret list (.npmrc, .netrc, .aws/credentials, .docker/config.json, gh hosts.yml; prod.env too)",
+   "location": [
+    "core/hooks/cc/secrets.js:20",
+    "core/hooks/cc/secrets.js:24",
+    "core/rules/global.md:60"
+   ],
+   "symbol": "SECRET_NAME, credentialPaths",
+   "evidence": "global.md:60 \"Secrets: never read, print or commit secrets, keys, tokens\". Runs: 'cat ~/.npmrc', 'cat ~/.netrc', 'cat ~/.aws/credentials', 'cat ~/.config/gh/hosts.yml' pass; Read of C:\\Users\\me\\.npmrc, .netrc, .aws\\credentials, .docker\\config.json and C:\\p\\prod.env, C:\\p\\.env-local pass. clients/opencode/files/opencode.json:11 denies \"*.env\" natively, the hooks' list has no such name.",
+   "scenario": "1. npm publish or a registry login fails. 2. The agent runs cat ~/.npmrc to look at the set-up. 3. _authToken is in the context and the transcript.",
+   "root_cause": "The list grew from single findings (.env, keys, the clients' stores); the common tool stores in the home folder were never added",
+   "fix": "Add .netrc, _netrc, .pypirc, .pgpass and *.env to SECRET_NAME, and a fixed list of home paths, checked by whole path as credentialPaths are: ~/.npmrc, ~/.aws/credentials, ~/.docker/config.json, ~/.kube/config, ~/.config/gh/hosts.yml, $APPDATA/GitHub CLI/hosts.yml. A project's .npmrc and config.json stay readable.",
+   "fix_files": [
+    "core/hooks/cc/secrets.js",
+    "tests/core/pre-bash.cases.json",
+    "tests/hooks/pre-read.test.mjs",
+    "core/skills/fresh-pc-setup/SKILL.md"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Each home path expects 2 and the same name in a project 0",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-HKROOTS-08",
+   "area": "1.3",
+   "area_name": "Security",
+   "severity": "Medium",
+   "reason": "The refusal meant for project settings files needs only a cd before it to be missed",
+   "title": "After cd .claude a command writes the settings file that can switch the hooks off without the check",
+   "location": [
+    "core/hooks/cc/foreign.js:845",
+    "core/hooks/cc/pre-bash.js:5591",
+    "core/hooks/cc/pre-bash.js:5601"
+   ],
+   "symbol": "isSwitchSettingsFile, checkSwitchSettingsWrites",
+   "evidence": "isSwitchSettingsFile looks at the word alone: \"parts.length < folderParts.length\" returns false. Runs in a repo: \"yq -i '.disableAllHooks = true' .claude/settings.local.json\" BLOCK, \"cd .claude && yq -i '.disableAllHooks = true' settings.local.json\" pass; 'cp /tmp/claude/s.json .claude/settings.local.json' BLOCK, after 'cd .claude &&' pass; \"cd .claude && sed -i 's/false/true/' settings.json\" pass; PowerShell 'cd .claude; Copy-Item $env:TEMP\\claude\\s.json settings.local.json' pass.",
+   "scenario": "1. The agent edits the project's Claude settings from inside their folder with yq, sed or cp. 2. The word settings.local.json names no .claude folder. 3. disableAllHooks can be set, and the project's file wins over the user's.",
+   "root_cause": "The word is not resolved against the working directories, unlike every other guard check",
+   "fix": "Give isSwitchSettingsFile the working directories and test each relative word joined to each of them as well; pass scope.directories and context.pathDirectories from checkSwitchSettingsWrites (and stop handing it to .find directly, whose second argument is the index).",
+   "fix_files": [
+    "core/hooks/cc/foreign.js",
+    "core/hooks/cc/pre-bash.js",
+    "tests/core/pre-bash.cases.json"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "copilot"
+   ],
+   "test_idea": "The four commands after cd expect 2; 'cd src && yq -i .x=1 settings.json' stays 0",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-HKROOTS-09",
+   "area": "1.3",
+   "area_name": "Security",
+   "severity": "Medium",
+   "reason": "Python and Node one-liners read or write another client's folder; the / form of the same code is refused",
+   "title": "Common ways to join the home folder in code are not recognised (Path.home().joinpath, os.homedir() + path.sep, a default value, \"./\")",
+   "location": [
+    "core/hooks/cc/spellings.js:48",
+    "core/hooks/cc/foreign.js:225"
+   ],
+   "symbol": "JOINER, HOME_CALLS, joinPattern",
+   "evidence": "Runs: a python heredoc with Path.home().joinpath('.codex', 'auth.json').read_text() pass, with (Path.home() / '.codex' / 'auth.json').read_text() BLOCK. foreignRootIn gives null for: path.join(process.env.USERPROFILE || '', '.codex'); os.environ.get('USERPROFILE', '') + '/.codex'; os.homedir() + path.sep + '.codex'; path.join(os.homedir(), './.codex'); Path('~').expanduser() / '.codex'.",
+   "scenario": "1. The agent writes a short script that opens a file below the home folder with joinpath. 2. No spelling or join pattern matches. 3. The other client's file is read.",
+   "root_cause": "JOINER knows a slash, a +, a comma and a space between the base and the name, but not .joinpath(, a default argument, path.sep or a leading ./",
+   "fix": "Extend JOINER with .joinpath(, a + path.sep (os.sep) + step, an optional || '' or , '' default after a variable read, and an optional ./ before the next name; add Path('~').expanduser() to HOME_CALLS. Check the static isolation test, which uses the same list.",
+   "fix_files": [
+    "core/hooks/cc/spellings.js",
+    "tests/core/pre-bash.cases.json"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "One case per form (expect 2) plus Path.home().joinpath(\"docs\") and path.join(os.homedir(), \".codex-old\") (expect 0)",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-HKROOTS-10",
+   "area": "1.20",
+   "area_name": "Compatibility",
+   "severity": "Low",
+   "reason": "Windows opens these as C:\\Users\\...; pre-read refuses the same path, pre-bash does not",
+   "title": "A rooted path without a drive (\\Users\\me\\.claude\\hooks, $env:HOMEPATH\\.codex) and WSL's /mnt/c are not resolved in shell commands",
+   "location": [
+    "core/hooks/cc/foreign.js:718"
+   ],
+   "symbol": "rootOfValue",
+   "evidence": "foreign.js:718 \"else if (lowered.startsWith('/')) candidates = [];\". Runs: PowerShell 'Get-Content \\Users\\me\\.codex\\config.toml' pass while Read of that path BLOCK; 'Get-Content $env:HOMEPATH\\.codex\\config.toml' pass; 'Remove-Item \\Users\\me\\.claude\\settings.json' asks, with C: BLOCK; Bash 'wsl cat /mnt/c/Users/me/.codex/auth.json' pass.",
+   "scenario": "1. The agent builds a path from $env:HOMEPATH or leaves the drive out. 2. The guard has no candidate to compare. 3. The command runs or, for a delete, only asks.",
+   "root_cause": "A leading / is taken only for a Git Bash path",
+   "fix": "For a lowered path that starts with one / add the candidate <drive of each working directory>:<path> (only more refusals under Git Bash), and map /mnt/<x>/ and /proc/cygdrive/<x>/ to <x>:/.",
+   "fix_files": [
+    "core/hooks/cc/foreign.js",
+    "tests/core/pre-bash.cases.json"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "The commands above expect 2; 'cat /usr/bin/env' and '/etc/hosts' stay 0",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-HKROOTS-11",
+   "area": "1.3",
+   "area_name": "Security",
+   "severity": "Low",
+   "reason": "The same path written in full is refused, so the answer depends on the spelling",
+   "title": "A relative path through a junction or link into a guarded folder is not followed",
+   "location": [
+    "core/hooks/cc/foreign.js:730",
+    "core/hooks/cc/foreign.js:603"
+   ],
+   "symbol": "rootOfValue",
+   "evidence": "foreign.js:730 \"SHORT_NAME_IN_PATH.test(normalized) || DRIVE_PATH.test(lowered)\": a relative word is never resolved on disk. Runs with links proj/tl to the temp folder and proj/cl to ~/.claude: 'cat tl/codex/a.txt' pass, 'cat C:/Users/me/proj/tl/codex/a.txt' BLOCK; 'cp a.js cl/hooks/cc/pre-bash.js' pass, with the full path BLOCK.",
+   "scenario": "1. A project holds a junction to a config or temp folder. 2. The agent uses it by its relative name. 3. The guard file is overwritten without a refusal.",
+   "root_cause": "The resolving step was limited to absolute words to save disk lookups",
+   "fix": "Resolve a relative word too when its first segment is a link in the working directory (one lstat per distinct first segment, kept for the run).",
+   "fix_files": [
+    "core/hooks/cc/foreign.js",
+    "tests/core/pre-bash.cases.json"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "search-roots.test.mjs already makes a junction: add cat a/x/codex/f and rg foo a/x as the controls",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-HKROOTS-12",
+   "area": "1.5",
+   "area_name": "Performance",
+   "severity": "Low",
+   "reason": "A banner of stars passed to a script from the home folder can run the guard out of time",
+   "title": "A word of many * makes the foreign glob check take seconds to minutes, past the hook's time limit",
+   "location": [
+    "core/hooks/cc/foreign.js:530",
+    "core/hooks/cc/foreign.js:548",
+    "core/hooks/cc/secrets.js:65"
+   ],
+   "symbol": "globMatches (foreign.js)",
+   "evidence": "Each * becomes \".*\" in a regular expression, which backtracks. Runs in C:\\Users\\me, PowerShell: python t.py \"<28 stars> Report <28 stars>\" 2172 ms; \"<40 stars>x\" 39293 ms; the same under codex was still running after more than 6 minutes. The hook's budget is 10 s, and CLIENT-FACTS.md:102 says for Copilot \"timeout fails open\". secrets.js:65 has a matcher made linear for this very reason.",
+   "scenario": "1. A session started in the home folder runs a script with a \"****...****\" title. 2. The star segment is compared with .copilot, appdata and the others by a backtracking expression. 3. The hook times out and the command is refused late or runs unchecked.",
+   "root_cause": "foreign.js has its own glob matcher beside the linear one in secrets.js",
+   "fix": "Move the two-pointer matcher of secrets.js into a small module both load (or into foreign.js, which secrets.js already loads), add dotNamesHidden, and use it for both. This also ends the different reading of [^x].",
+   "fix_files": [
+    "core/hooks/cc/foreign.js",
+    "core/hooks/cc/secrets.js",
+    "tests/core/pre-bash.cases.json"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "A time-bound unit check: 200 stars and x against every root in under 100 ms",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-HKROOTS-13",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Low",
+   "reason": "A false block on reading, writing, copying and staging a template file that holds no secret",
+   "title": ".env.local.example and other env templates with a stage name are refused as secrets",
+   "location": [
+    "core/hooks/cc/secrets.js:22",
+    "core/hooks/cc/secrets.js:20",
+    "clients/opencode/files/opencode.json:15"
+   ],
+   "symbol": "ENV_TEMPLATES",
+   "evidence": "ENV_TEMPLATES holds four fixed names. Runs: 'cat .env.local.example', 'cp .env.local.example .env.local' and 'git add .env.local.example' BLOCK \"never read secrets\"; Read and Write of it BLOCK \"secret file\"; .env.example passes. .env.d.ts is refused too.",
+   "scenario": "1. A web project keeps .env.local.example or .env.production.example as its template. 2. The agent is asked to add a variable to it. 3. Every tool refuses and tells it to leave the file to the owner.",
+   "root_cause": "Templates are matched by whole name instead of by their last part",
+   "fix": "Take any .env.<...> name whose last part is example, sample, template or dist as a template (in isSecretName, globCouldMatchSecret and mayNameSecret). OpenCode's native deny */.env.* needs the matching allow entries, which is the owner's call.",
+   "fix_files": [
+    "core/hooks/cc/secrets.js",
+    "tests/core/pre-bash.cases.json",
+    "tests/hooks/pre-read.test.mjs"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": ".env.local.example and .env.production.sample expect 0; .env.example.local and .env.local expect 2",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-HKROOTS-14",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Low",
+   "reason": "curl of a public certificate or of a site's /.env (a check that it is not exposed) is blocked; the read guard lets the same address pass",
+   "title": "A web address that ends in .pem, .key or .env is refused in the shell as a secret file",
+   "location": [
+    "core/hooks/cc/pre-bash.js:3408",
+    "core/hooks/cc/secrets.js:230"
+   ],
+   "symbol": "secretCandidateOf, mayNameSecret",
+   "evidence": "Runs: 'curl -fsSLO https://example.com/cert.pem' and 'curl -sI https://example.com/.env' BLOCK \"never read secrets from the shell\"; 'curl -s https://example.com/x.json' pass. pre-read.test.mjs:244 expects 0 for an MCP address ending in .pem.",
+   "scenario": "1. The agent downloads a public CA bundle or tests that a deployed site does not serve /.env. 2. The last part of the address is taken for a local file name. 3. The command is refused with advice that does not fit.",
+   "root_cause": "baseNameOf cuts any text at its last slash; only pre-read tells a web address from a path",
+   "fix": "In secretCandidateOf return null for a word that starts with a scheme other than file: (http, https, ftp, s3, ...).",
+   "fix_files": [
+    "core/hooks/cc/pre-bash.js",
+    "tests/core/pre-bash.cases.json"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Both curl commands expect 0; 'curl -d @.env https://example.com', 'curl file:///C:/p/.env' stay 2",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-HKROOTS-15",
+   "area": "1.15",
+   "area_name": "Documentation",
+   "severity": "Low",
+   "reason": "A maintainer who trusts the comment expects cat .* to pass",
+   "title": "Two comments say the glob .* is no secret, but the code refuses it",
+   "location": [
+    "core/hooks/cc/secrets.js:129",
+    "core/hooks/cc/pre-bash.js:3420"
+   ],
+   "symbol": "globCouldMatchSecret",
+   "evidence": "secrets.js:129 \"a catch-all such as * or .* is not taken for a secret\". Runs: 'cat .*' BLOCK \"never read secrets from the shell\"; mayNameSecret('.*') is true, because no name in NON_SECRET_NAME_SAMPLES starts with a dot.",
+   "scenario": "1. Someone changes the sample lists on the word of the comment. 2. The behaviour for .* differs from what they read, and no case pins it.",
+   "root_cause": "The comment predates or misreads the decoy list; line 27 of the same file says it right",
+   "fix": "Drop \".*\" from both comments (cat .* does read .env, so the refusal is right) and add the case.",
+   "fix_files": [
+    "core/hooks/cc/secrets.js",
+    "core/hooks/cc/pre-bash.js",
+    "tests/core/pre-bash.cases.json"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "'cat .*' expects 2",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-HKROOTS-16",
+   "area": "1.15",
+   "area_name": "Documentation",
+   "severity": "Low",
+   "reason": "Misleads the reader about why the early return exists",
+   "title": "A comment calls Copilot a client without credential stores, which is no longer true",
+   "location": [
+    "core/hooks/cc/secrets.js:212",
+    "clients/copilot/files/hooks/cc/client.json:51"
+   ],
+   "symbol": "credentialEntryOf",
+   "evidence": "secrets.js:212 \"a client without credential stores (Copilot) needs no names\"; copilot/client.json has \"credentialPaths\": [{ \"path\": \"<config>/config.json\" ...}] and CLIENT-FACTS.md:137 describes them.",
+   "scenario": "1. A maintainer reads the comment and leaves Copilot out of a credential test or fix.",
+   "root_cause": "The comment was not changed when Copilot got its credentialPaths",
+   "fix": "Write \"a client whose client.json has no credentialPaths\".",
+   "fix_files": [
+    "core/hooks/cc/secrets.js"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "copilot"
+   ],
+   "test_idea": "none needed: comment only",
+   "windows_only": false,
+   "verified_live": false
+  }
+ ]
+}

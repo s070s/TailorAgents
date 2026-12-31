@@ -1,0 +1,49 @@
+{
+ "packet": "w3-skre-p4",
+ "tasks": [
+  {
+   "task": "OAP-AUD4-W3-SKRE-14",
+   "outcome": "fixed",
+   "commits": [
+    "re-triage: triage.py knows a CUE sheet that was saved with a UTF-8 byte order mark",
+    "re-triage: the help and the note of triage.py say what --max-read really limits, and an unused next step is gone"
+   ],
+   "why": "Two causes, two commits. 16: identify_cue drops a leading EF BB BF before the line patterns run, so the list of track files is complete too. 17: the \"directory\" text of ROUTES is gone, --help says that hashes and fingerprints cover the whole file, and the note gives the limit in bytes below 1 MiB. The test also checks that every other key of ROUTES is named somewhere else in the script.",
+   "tests": [
+    "tests/core/re-scripts.test.mjs > triage.py knows a CUE sheet saved with a UTF-8 byte order mark (R4-SKREA2-16)",
+    "tests/core/re-scripts.test.mjs > triage.py says what --max-read limits, and holds no next step that nothing can reach (R4-SKREA2-17)"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "renamed_tests": [],
+   "windows_checks": [],
+   "options": [],
+   "patch": ""
+  },
+  {
+   "task": "OAP-AUD4-W3-SKRE-15",
+   "outcome": "fixed",
+   "commits": [
+    "re-verify: parity.py keeps the text of a row when it is run again without --item",
+    "re-verify, re-start: parity.py tree and the hash of a target folder count links to folders, and stop at a folder they cannot list"
+   ],
+   "why": "06: already solved by \"re-verify: parity runs that end together no longer lose rows, PARITY.md is written under a lock and in one step\", which put record_row in a try block (not recorded, exit 2). It had no test for the two cases of the finding; the test is new, was green before any change, and is in the commit of 07. 07: a row that exists keeps its item cell when --item is not given; an empty cell or a new row gets the command as before. 08: both scripts stop with exit 2 at a folder they cannot list, count a symlink or junction to a folder by its link text and do not walk into it. Junctions are found by the reparse tag of os.lstat instead of os.path.isjunction, so it also works before Python 3.12. The result of tree says how many empty folders are only on one side; they stay no difference. The tests of 07 and 08 and of both findings of the other task failed on the old code.",
+   "tests": [
+    "tests/core/re-verify.test.mjs > parity --parity: a row that cannot be written ends with exit 2 and a reason, not as a difference (R4-SKREB-06)",
+    "tests/core/re-verify.test.mjs > parity --parity: a rerun without --item keeps the text of the row (R4-SKREB-07)",
+    "tests/core/re-verify.test.mjs > parity tree: a link to a folder counts by its target, a folder that cannot be listed is no match, empty folders are named (R4-SKREB-08)",
+    "tests/core/re-verify.test.mjs > re_workspace init: a link to a folder counts in the hash of a target, and a folder that cannot be listed stops it (R4-SKREB-08)"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "renamed_tests": [],
+   "windows_checks": [
+    "parity.py tree and re_workspace.py init with a real junction in the folder: run tests/core/re-verify.test.mjs, its R4-SKREB-08 tests make junctions on Windows. On Linux they ran with symlinks, and once with a simulated reparse tag."
+   ],
+   "options": [],
+   "patch": ""
+  }
+ ],
+ "needs_files": [],
+ "notes": "The hash of a target folder that holds links to folders changes once, so the next init of such a target prints \"target changed\"; targets.json keeps its format, and folders without such links keep their hash. Red on the old code: log w3skre-p4-red (the test of 06 was green there, as said). Green: w3skre-p4-green2 and w3skre-p4-each2, re-verify and re-scripts at each of the four commits, 112 of 112 at the last, with a uv shim that calls python3, because the wrapper has no uv and the Python tests skip in its normal runs. w3skre-p4-junction: both scripts with a simulated junction, also one that points back into its own tree, and with a real folder without rights. w3skre-p4-gate: re-verify, re-scripts, repo, render-fresh, parity, isolation/static, codex/budget and rule-size: 107 passed, 96 skipped (all in re-verify and re-scripts, no uv there), none failed."
+}

@@ -1,0 +1,394 @@
+{
+ "unit": "CFCOPILOT",
+ "read_full": [
+  "clients/copilot/files/copilot.meta.json",
+  "clients/copilot/files/hooks/cc/client.json",
+  "clients/copilot/files/mcp-config.json",
+  "clients/copilot/files/settings.json",
+  "clients/copilot/manifest.json",
+  "clients/copilot/phrases.json",
+  "tests/config-parity.test.mjs",
+  "clients/copilot/install.ps1",
+  "clients/copilot/files/tailor-agents.hooks.json",
+  "core/hooks/cc/client.js",
+  "tools/render.mjs"
+ ],
+ "read_part": [
+  {
+   "path": "docs/CLIENT-FACTS.md",
+   "why": "the Copilot section and the rows that name Copilot"
+  },
+  {
+   "path": "docs/PARITY.md",
+   "why": "rows with Copilot"
+  },
+  {
+   "path": "core/hooks/cc/secrets.js",
+   "why": "credentialPaths"
+  },
+  {
+   "path": "core/hooks/cc/foreign.js",
+   "why": "guard switch files"
+  },
+  {
+   "path": "core/policy/shell-policy.json",
+   "why": "first ask entries, against global-1"
+  }
+ ],
+ "not_read": [],
+ "seeds": [
+  {
+   "seed": "audit 3 OXPCFG-01",
+   "result": "holds",
+   "why": "Run CFCOPILOT-p2: \"copilot config disableAllHooks true\" and \"copilot config disabledHooks abc\" give no refusal. Already filed with its fix as R4-ADCOPILOT-01, so not filed twice; finding 02 is a second file route to the same switch."
+  }
+ ],
+ "findings": [
+  {
+   "id": "R4-CFCOPILOT-01",
+   "area": "1.18",
+   "area_name": "Secrets and private data",
+   "severity": "Medium",
+   "reason": "An ordinary read prints API keys or MCP login tokens into the model context",
+   "title": "Copilot files that hold keys and tokens in plain text are not on the guard's credential list",
+   "location": [
+    "clients/copilot/files/hooks/cc/client.json:51",
+    "docs/CLIENT-FACTS.md:137",
+    "core/hooks/cc/secrets.js:174",
+    "core/hooks/cc/secrets.js:210"
+   ],
+   "symbol": "client.json credentialPaths",
+   "evidence": "Run CFCOPILOT-p1: reading config.json is refused; providers.json, mcp-oauth-config/abc.json, mcp-secrets/index.json and mcp-config.json pass, both by Read and by Get-Content. docs.github.com/en/copilot/reference/copilot-cli-reference/cli-config-dir-reference (read 2026-12-26): providers.json \"API keys, bearer tokens, and header values in this file are stored as plain text\"; mcp-oauth-config/ is \"MCP OAuth token and registration fallback storage\".",
+   "scenario": "1. The PC has a providers.json, an MCP server signed in without the keychain, or a server with a token in its env or headers. 2. The agent looks into its own config folder to answer a question about models or MCP servers. 3. The guard is silent, and the adapter also approves the permission prompt. 4. The key is in the transcript.",
+   "root_cause": "credentialPaths names only config.json. The other stores of the documented folder overview were never recorded in CLIENT-FACTS, and the field can name single files only, not a folder.",
+   "fix": "Add <config>/providers.json and <config>/mcp-config.json (use: copilot mcp list and copilot mcp get <name>, which hide secrets unless --show-secrets is given), each also as ~/.copilot/...; let a credentialPaths entry that ends in / cover everything below it and add mcp-oauth-config/ and mcp-secrets/. Refuse --show-secrets. Record the stores in CLIENT-FACTS.",
+   "fix_files": [
+    "clients/copilot/files/hooks/cc/client.json",
+    "core/hooks/cc/client.js",
+    "core/hooks/cc/secrets.js",
+    "docs/CLIENT-FACTS.md",
+    "tests/hooks/pre-read.test.mjs",
+    "tests/hooks/hook-lib.test.mjs"
+   ],
+   "fix_skill": "tdd",
+   "clients": [
+    "copilot"
+   ],
+   "test_idea": "Per entry: Read, Get-Content and a grep with content output are refused; mcp-config.json of another folder and settings.json stay readable.",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-CFCOPILOT-02",
+   "area": "1.2",
+   "area_name": "Guards",
+   "severity": "Medium",
+   "reason": "One edit of a project file can switch off every Copilot guard in that project",
+   "title": "disableAllHooks in a project's .claude/settings.json passes the Copilot guard, though Copilot reads it there too",
+   "location": [
+    "clients/copilot/files/hooks/cc/client.json:54",
+    "core/hooks/cc/foreign.js:838",
+    "docs/CLIENT-FACTS.md:138"
+   ],
+   "symbol": "client.json switchSettingsFolder, switchSettingsFolderParts",
+   "evidence": "Run CFCOPILOT-p1: Write of {\"disableAllHooks\": true} to .claude/settings.json and .claude/settings.local.json => pass; the same text to .github/copilot/settings.json => \"would switch every hook off\". docs.github.com/en/copilot/reference/copilot-cli-reference/cli-config-dir-reference: the CLI also reads .claude/settings.json and .claude/settings.local.json for a shared subset \"such as companyAnnouncements, disableAllHooks, enabledPlugins\".",
+   "scenario": "1. A project has a .claude folder. 2. The Copilot agent is asked to quiet the hooks of Claude Code there, or writes the key while editing that file. 3. pre-edit-write allows it. 4. The next Copilot session in that project runs with no user hook, so no guard.",
+   "root_cause": "switchSettingsFolder holds one folder. CLIENT-FACTS says of the .claude file \"is not stated\"; another reference page states it.",
+   "fix": "Let the field hold a list (switchSettingsFolders) and give Copilot .github/copilot and .claude; use it in switchSettingsFolderParts, isSwitchSettingsFile and namesSwitchSettingsFile. Correct the CLIENT-FACTS row. The other clients keep their single folder.",
+   "fix_files": [
+    "clients/copilot/files/hooks/cc/client.json",
+    "core/hooks/cc/client.js",
+    "core/hooks/cc/foreign.js",
+    "docs/CLIENT-FACTS.md",
+    "docs/PARITY.md",
+    "tests/hooks/pre-edit-write.test.mjs",
+    "tests/hooks/hook-lib.test.mjs",
+    "tests/core/pre-bash-cases.mjs"
+   ],
+   "fix_skill": "tdd",
+   "clients": [
+    "copilot"
+   ],
+   "test_idea": "Copilot: the key set to true in both .claude files is refused by edit and by shell with the \"switches every hook off\" reason; false and other keys pass.",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-CFCOPILOT-03",
+   "area": "9.5",
+   "area_name": "Agent instructions and messages",
+   "severity": "Medium",
+   "reason": "Every ask-first command on Copilot ends in this step, and the usual Remove-Item or $env: form fails there",
+   "title": "The lone $ the owner is sent to opens cmd.exe on Windows, where the refused PowerShell commands do not run",
+   "location": [
+    "clients/copilot/phrases.json:128",
+    "clients/copilot/files/hooks/copilot-adapter.mjs:94",
+    "docs/CLIENT-FACTS.md:121",
+    "docs/CLIENT-FACTS.md:153"
+   ],
+   "symbol": "global-1, ASK_HINT",
+   "evidence": "phrases.json:128 \"a lone `$` at the Copilot prompt opens a shell\". docs.github.com/en/copilot/reference/copilot-cli-reference/cli-command-reference (read 2026-12-26): the $ shortcut opens \"$SHELL on Unix, %COMSPEC% on Windows\"; the same table lists \"! COMMAND: Execute a command in your local shell, bypassing Copilot\", while CLIENT-FACTS says no !<command> form is documented. Not tried on a live Copilot here.",
+   "scenario": "1. The agent writes PowerShell, as the rules say, and Remove-Item is refused. 2. It asks; the owner agrees, types $ and pastes the command. 3. cmd.exe answers that Remove-Item is not recognized, or takes $env:NAME as plain text.",
+   "root_cause": "The hint was written from the 1.0.112 help text, which names no shell; the current reference does.",
+   "fix": "Say in the rule and in ASK_HINT: type $ and Enter, then pwsh and Enter (the $ shell is cmd.exe), then paste the command. Update the CLIENT-FACTS row with %COMSPEC% and the ! form; offer ! only after its Windows shell was checked on the PC.",
+   "fix_files": [
+    "clients/copilot/phrases.json",
+    "clients/copilot/files/hooks/copilot-adapter.mjs",
+    "docs/CLIENT-FACTS.md",
+    "tests/copilot/adapter.test.mjs"
+   ],
+   "fix_skill": "tdd",
+   "clients": [
+    "copilot"
+   ],
+   "test_idea": "The ask refusal and the rendered rules both name the pwsh step.",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-CFCOPILOT-04",
+   "area": "9.5",
+   "area_name": "Agent instructions and messages",
+   "severity": "Medium",
+   "reason": "Code is written and reviewed without the project's own rules unless the brief repeats them",
+   "title": "The implementer and reviewer agents do not get the project's AGENTS.md when they run as subagents",
+   "location": [
+    "clients/copilot/phrases.json:26",
+    "clients/copilot/phrases.json:32",
+    "docs/CLIENT-FACTS.md:133"
+   ],
+   "symbol": "agent-implementer-frontmatter, agent-reviewer-frontmatter",
+   "evidence": "docs.github.com/en/copilot/reference/copilot-cli-reference/cli-command-reference: a custom agent run as a subagent \"doesn't receive repository instruction files ... by default. Set include-custom-instructions: true\". The rendered agents/implementer.agent.md and reviewer.agent.md have only name, description, tools and a comment; a search of the repo for include-custom-instructions finds nothing.",
+   "scenario": "1. A project's AGENTS.md sets conventions, a Settings line or files not to touch. 2. The main agent hands the task to implementer, then reviewer. 3. Neither has AGENTS.md in its context. 4. A break of a project rule that the brief did not copy is made and also passes the review.",
+   "root_cause": "The frontmatter was built from the cloud agent page, which does not list this CLI field; the default is off.",
+   "fix": "Add include-custom-instructions: true to the implementer and reviewer frontmatter, not to the searcher (the docs advise against it for search agents). Add the field to the CLIENT-FACTS row; check on the PC that Copilot CLI 1.0.117 accepts it.",
+   "fix_files": [
+    "clients/copilot/phrases.json",
+    "docs/CLIENT-FACTS.md",
+    "tests/config-parity.test.mjs"
+   ],
+   "fix_skill": "tdd",
+   "clients": [
+    "copilot"
+   ],
+   "test_idea": "The rendered implementer and reviewer files carry the field with true; the searcher does not.",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-CFCOPILOT-05",
+   "area": "9.5",
+   "area_name": "Agent instructions and messages",
+   "severity": "Low",
+   "reason": "The rule text promises fixed tools that the file does not enforce",
+   "title": "The agents' tool lists are not strict, so Copilot can add its default tools to the read-only searcher",
+   "location": [
+    "clients/copilot/phrases.json:38",
+    "clients/copilot/phrases.json:32",
+    "clients/copilot/phrases.json:159"
+   ],
+   "symbol": "agent-searcher-frontmatter, agent-reviewer-frontmatter",
+   "evidence": "phrases.json:159 \"tools fixed in the agent file\"; :41 tools: [\"read\", \"search\"]. docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/create-custom-agents-for-cli: \"The CLI can still add default tools to a restricted list. For delegated subagents, add strict-tools-list: true\". Which tools are added was not seen live.",
+   "scenario": "1. The main agent starts the searcher for a read-only search. 2. Copilot adds its usual default tools. 3. The searcher can use more than read and search, against its description.",
+   "root_cause": "strict-tools-list is not known to the repo.",
+   "fix": "Add strict-tools-list: true to the three agents after a check on the PC that read_powershell and the other shell session tools still come with \"shell\" (else list them for implementer and reviewer).",
+   "fix_files": [
+    "clients/copilot/phrases.json",
+    "docs/CLIENT-FACTS.md"
+   ],
+   "fix_skill": "tdd",
+   "clients": [
+    "copilot"
+   ],
+   "test_idea": "The three rendered agent files hold strict-tools-list: true.",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-CFCOPILOT-06",
+   "area": "9.5",
+   "area_name": "Agent instructions and messages",
+   "severity": "Low",
+   "reason": "Two always-valid texts contradict each other about stopping a process of the owner",
+   "title": "The performance skill tells the agent to stop the owner's server, which the global rules forbid",
+   "location": [
+    "clients/copilot/phrases.json:79",
+    "clients/opencode/phrases.json:86",
+    "clients/codex/phrases.json:56",
+    "core/rules/global.md:26"
+   ],
+   "symbol": "optimize-performance-1",
+   "evidence": "optimize-performance-1: \"ask the owner to start them in their own terminal ... and stop them by PID when done\"; global.md:26: \"a process this session did not start → report its PID and name, never stop it\".",
+   "scenario": "1. The agent asks the owner to start the server for a measurement. 2. It measures. 3. The skill says stop it by PID, the global rule says never: the agent either kills the server in the owner's terminal or breaks the skill.",
+   "root_cause": "The sentence was adapted from the Claude variant, where the session starts the server itself; only its first half was changed.",
+   "fix": "End the sentence with: and ask the owner to stop them when done (all three clients).",
+   "fix_files": [
+    "clients/copilot/phrases.json",
+    "clients/opencode/phrases.json",
+    "clients/codex/phrases.json"
+   ],
+   "fix_skill": "tdd",
+   "clients": [
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "The rendered SKILL.md of the three clients does not hold \"stop them by PID\" beside an owner-started server.",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-CFCOPILOT-07",
+   "area": "1.15",
+   "area_name": "Documentation",
+   "severity": "Low",
+   "reason": "The agent does not learn that ghidra-mcp and rea are installed and only need switching on",
+   "title": "The fresh-pc-setup skill leaves out two MCP servers the native configs hold: ghidra-mcp and rea",
+   "location": [
+    "clients/copilot/phrases.json:56",
+    "clients/copilot/files/mcp-config.json:14",
+    "clients/copilot/files/mcp-config.json:20",
+    "clients/opencode/phrases.json:62",
+    "clients/codex/phrases.json:32"
+   ],
+   "symbol": "fresh-pc-setup-2",
+   "evidence": "\"install.ps1 adds playwright and microsoft-docs to `mcp-config.json`\"; mcp-config.json also defines ghidra-mcp and rea, and the inventory of the same render lists all four as disabled servers.",
+   "scenario": "1. A PC chose the reverse-engineering group, so install.ps1 added ghidra-mcp and rea, disabled. 2. A project needs Ghidra. 3. The agent reads the skill, does not find it there and adds a second definition or says there is none.",
+   "root_cause": "The two servers were added to the configs and the inventory later; the phrase was changed for Claude only.",
+   "fix": "Name ghidra-mcp and rea (with the reverse-engineering group) in fresh-pc-setup-2 of the three clients, or say \"the servers of the inventory's mcp list this PC chose\".",
+   "fix_files": [
+    "clients/copilot/phrases.json",
+    "clients/opencode/phrases.json",
+    "clients/codex/phrases.json"
+   ],
+   "fix_skill": "tdd",
+   "clients": [
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Every server id of a render's native config is named in its fresh-pc-setup SKILL.md, or the text points to the inventory.",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-CFCOPILOT-08",
+   "area": "9.5",
+   "area_name": "Agent instructions and messages",
+   "severity": "Low",
+   "reason": "One of the two ways the skill gives for using an MCP server in a project does not work for the servers it is about",
+   "title": "A project .mcp.json cannot switch on a server that the user settings disable by name",
+   "location": [
+    "clients/copilot/phrases.json:57",
+    "clients/copilot/install.ps1:19"
+   ],
+   "symbol": "fresh-pc-setup-3",
+   "evidence": "\"turns it on with `copilot mcp enable <name>` (or a project `.mcp.json`)\". docs.github.com/en/copilot/reference/copilot-cli-reference/cli-config-dir-reference: disabledMcpServers = \"MCP server names to disable. Listed servers are configured but not started\", and a repository \"can add entries, never remove\". install.ps1 puts playwright there. Concluded from the docs, not run.",
+   "scenario": "1. The agent adds playwright to the project's .mcp.json as told. 2. The user settings still list the name playwright in disabledMcpServers. 3. The server is configured but not started, and its tools are missing.",
+   "root_cause": "The text treats a project definition as a switch; the switch works on names, in the user settings only.",
+   "fix": "Drop \"(or a project `.mcp.json`)\" or say that the project server needs another name; say that `copilot mcp enable` is PC-wide and works from the next session (the user can type /mcp enable <name> in the running one).",
+   "fix_files": [
+    "clients/copilot/phrases.json"
+   ],
+   "fix_skill": "tdd",
+   "clients": [
+    "copilot"
+   ],
+   "test_idea": "Owner probe: scratch COPILOT_HOME with the name disabled, a trusted folder with .mcp.json of that name, copilot mcp list.",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-CFCOPILOT-09",
+   "area": "1.15",
+   "area_name": "Documentation",
+   "severity": "Low",
+   "reason": "An owner who changes the effort with /subagents loses it at the next install without being told why",
+   "title": "The rules say the agents' effort is set per PC, but every install puts the repo's value back",
+   "location": [
+    "clients/copilot/phrases.json:158",
+    "clients/copilot/phrases.json:159",
+    "clients/copilot/phrases.json:30",
+    "clients/copilot/phrases.json:36",
+    "clients/copilot/phrases.json:42",
+    "clients/copilot/files/settings.json:6",
+    "clients/copilot/install.ps1:221"
+   ],
+   "symbol": "global-9, agent-*-frontmatter",
+   "evidence": "phrases.json:30 \"model and effort are per PC\"; install.ps1: \"the PC's keys stay (its model), the repo wins per key it defines (effortLevel)\"; tests/install/copilot.test.mjs:152 expects reviewer effort high after a PC value of low.",
+   "scenario": "1. The owner sets the reviewer's effort to max with /subagents, as the text invites. 2. install.ps1 runs again. 3. The effort is high again.",
+   "root_cause": "The model is per PC and the effort is the repo's; the text says both are per PC.",
+   "fix": "Write: model per PC; effort from the repo's settings.json (install.ps1 sets it again), in global-9 and in the three frontmatter comments.",
+   "fix_files": [
+    "clients/copilot/phrases.json"
+   ],
+   "fix_skill": "tdd",
+   "clients": [
+    "copilot"
+   ],
+   "test_idea": "none needed beyond the existing merge test; the rendered text no longer says \"model and effort per PC\".",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-CFCOPILOT-10",
+   "area": "9.5",
+   "area_name": "Agent instructions and messages",
+   "severity": "Low",
+   "reason": "Personal project overrides the owner writes there are silently ignored",
+   "title": "AGENTS.local.md is said to be read when present, but neither Copilot nor any step or hook reads it",
+   "location": [
+    "clients/copilot/phrases.json:155",
+    "clients/codex/phrases.json:138",
+    "clients/copilot/files/hooks/cc/client.json:9",
+    "core/hooks/cc/pre-edit-write.js:34"
+   ],
+   "symbol": "global-8, localInstructionFile",
+   "evidence": "\"personal overrides → `AGENTS.local.md` (git-ignored, read when present)\". The Copilot instructions page lists AGENTS.md, CLAUDE.md, GEMINI.md and *.instructions.md, no AGENTS.local.md; in core and clients the name is used only by pre-edit-write (as an editable ignored file); the Orient step does not name it. OpenCode's text says to list the file in the project's instructions, which works.",
+   "scenario": "1. The owner puts a personal override into AGENTS.local.md. 2. A Copilot or Codex session starts; AGENTS.md is loaded, the local file is not. 3. The agent works against the override.",
+   "root_cause": "The Claude rule (CLAUDE.local.md loads by itself) was copied under a new file name.",
+   "fix": "Let session-start.js print one line naming localInstructionFile when the project has it and the client does not load it itself, or add \"read AGENTS.local.md when it exists\" to the Orient step of both clients.",
+   "fix_files": [
+    "clients/copilot/phrases.json",
+    "clients/codex/phrases.json",
+    "core/hooks/cc/session-start.js"
+   ],
+   "fix_skill": "tdd",
+   "clients": [
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Session start in a repo with AGENTS.local.md => a line that names it on Copilot and Codex; none without the file.",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-CFCOPILOT-11",
+   "area": "9.5",
+   "area_name": "Agent instructions and messages",
+   "severity": "Low",
+   "reason": "The owner is asked for numbers that are not there, and the 5-hour and weekly gates cannot be filled in",
+   "title": "The usage-pacing skill asks the owner for limit lines that /usage does not show",
+   "location": [
+    "clients/copilot/phrases.json:102",
+    "core/skills/usage-pacing-and-stable-stop/SKILL.md:14"
+   ],
+   "symbol": "usage-pacing-and-stable-stop-1",
+   "evidence": "\"/usage` (a command the user runs in the session: ask them to paste its limit lines\". docs.github.com/en/copilot/reference/copilot-cli-reference/cli-command-reference: /usage shows \"session usage metrics and statistics, including per-model token totals\" and AI credits; no limit is named, and CLIENT-FACTS has no row on /usage. Not run live.",
+   "scenario": "1. Before each batch the agent asks for the limit lines of /usage. 2. The owner finds only tokens and credits of the session. 3. The gates \"5-hour window at most 40%\" cannot be judged.",
+   "root_cause": "The wording follows the Codex variant (/status shows 5-hour and weekly limits) with the command name changed.",
+   "fix": "Say that /usage shows this session's tokens and credits and knows no plan limits, so ask the user for the limits (the quota in the status line, footer.showQuota, is the nearest figure); add a CLIENT-FACTS row after a check on the PC.",
+   "fix_files": [
+    "clients/copilot/phrases.json",
+    "docs/CLIENT-FACTS.md"
+   ],
+   "fix_skill": "tdd",
+   "clients": [
+    "copilot"
+   ],
+   "test_idea": "none (text); the CLIENT-FACTS row records what /usage prints.",
+   "windows_only": false,
+   "verified_live": false
+  }
+ ]
+}

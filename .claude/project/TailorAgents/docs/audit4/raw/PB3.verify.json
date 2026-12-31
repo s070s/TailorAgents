@@ -1,0 +1,257 @@
+{
+ "unit": "PB3",
+ "verdicts": [
+  {
+   "id": "R4-PB3-01",
+   "verdict": "confirmed",
+   "severity": "Critical",
+   "why": "Ran the hook with a tracked sub/file.txt: cd x; / newline / pushd / subshell / Set-Location / Push-Location / git -C (relative and absolute) / --work-tree before git checkout <file> are all allowed, while cd sub && git checkout file.txt and git -C sub restore file.txt are refused. In a scratch repo git -C sub checkout file.txt really overwrote the edit; the native deny lists only cover 'git checkout -- *'. No decision accepts it, and PowerShell with ';' is an ordinary form.",
+   "how": "run",
+   "route": "fix-here-win",
+   "route_why": "adds blocks only; folder resolution differs on Windows",
+   "better_fix": "Test against the union of the present list (context.cwd, context.inputCwd) and secretDirectories(context), not secretDirectories alone: when a cd is followed that function returns only the followed folder, so replacing the list would turn some of today's blocks into allows. Then apply the -C values in order and --work-tree to each folder. foreign.directoryOf resolves absolute folders only in drive form and lower-cases them, so the absolute cases need C:/ paths or a Windows run.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-PB3-02",
+   "verdict": "confirmed",
+   "severity": "High",
+   "why": "Ran all forms with src/app.js present: src/*.js, \"*.js\", HEAD \"src/*.js\", :/, :(glob), --pathspec-from-file and PowerShell *.js are allowed; git checkout src/app.js and git restore \"*.js\" are refused. In a scratch repo the glob, :/ and --pathspec-from-file forms each printed 'Updated 1 path from the index' and removed the edit. git checkout main, -, HEAD~1 and @{-1} would not match the proposed test.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "adds blocks only",
+   "better_fix": "",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-PB3-03",
+   "verdict": "confirmed",
+   "severity": "High",
+   "why": "Ran it: submodule foreach with git reset --hard, clean -xfd, stash, push and also \"rm -rf x\", submodule update --init --force, rebase -x/--exec 'git push' and bisect run git push are all allowed without an ask, while the bare commands are refused or ask. Only a nested bash -c is caught. checkGit never reads these words; no case or decision covers it. Ordinary form but it needs a submodule, rebase or bisect set-up, so High is right.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "adds blocks and asks only",
+   "better_fix": "As proposed, and count rm and the other ask commands too: submodule foreach \"rm -rf x\" passes today and must ask.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-PB3-04",
+   "verdict": "confirmed",
+   "severity": "Medium",
+   "why": "Ran all 17 forms: each is allowed, and the neighbours npx vite, flask run, uvicorn main:app, hugo server, npm run dev and npm start are refused. The code reads the first word without a dash as the subcommand, so 3000 in vite --port 3000 hides the server.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "adds blocks only",
+   "better_fix": "Do not accept dev/start/serve/preview as any part of a script name: build:dev, dev:build, dev:setup, test:dev and db:start end by themselves and are allowed today, and the proposed 'before or after a colon' would refuse them. Match only when the FIRST part is dev, start, serve or preview and no later part is build, setup, install, migrate, seed, test, lint, clean or stop (start:dev, dev:web, serve:docs). Add those neighbours as cases that expect 0. The rest of the fix stands.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-PB3-05",
+   "verdict": "confirmed",
+   "severity": "Medium",
+   "why": "Ran it with console and web projects: cd ~/capp && dotnet run, --project ~/capp, --project \"$HOME/capp\", cd capp; dotnet run and Set-Location capp; dotnet run are refused; from capp, cd ../web; dotnet run and Set-Location ../web; dotnet run are allowed. directoryAfter returns the raw target and dotnetRunProject passes it to path.resolve without toWindowsPath, so /c/... becomes C:\\c\\... on Windows (read, not run on Windows).",
+   "how": "run",
+   "route": "fix-here-win",
+   "route_why": "narrow false block plus added blocks; /c/ paths need Windows",
+   "better_fix": "When context.cwd is unknown judge the LAST folder of secretDirectories(context) (that is where the last cd went), not every folder: judging all would keep refusing cd capp; dotnet run from a solution folder. Forms that change to allow: a readable console project through ~, $HOME, /c/ or a cd with ; or Set-Location. Still refused: a web project in the same forms, an unreadable or missing project, several project files.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-PB3-06",
+   "verdict": "confirmed",
+   "severity": "Medium",
+   "why": "Ran the eight forms: all are refused as secret reads, and so is the common gh api x --jq 'to_entries[] | .key'; jq -r '.a.key' f, jq '.env' f and yq '.a.key' f pass. The file neighbours (jq --arg a b . .env, yq e . .env, jq --rawfile x .env, gh gist create .env, gh api --input .env) are refused today and must stay so.",
+   "how": "run",
+   "route": "fix-here-win",
+   "route_why": "narrow false block in a guard",
+   "better_fix": "The listed fix does not cover npm pkg get config.key, which the test idea expects to pass: also treat the words of npm pkg get as keys. Skip only the word right after -e/-p/-c/--eval/--print of an interpreter (node -e \"...\" .env stays refused; readFileSync('.env') stays refused through checkInterpreterSecretReads).",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-PB3-07",
+   "verdict": "confirmed",
+   "severity": "Medium",
+   "why": "Ran it: tar --exclude=.env / --exclude .env, rsync --exclude .env, zip -x .env, robocopy /XF .env, grep --exclude=.env and git diff -- . \":(exclude)*.pem\" are refused, while the same tar, rsync, zip and robocopy without the exclusion are allowed and take .env along. withoutExcludeValues covers PowerShell cmdlets only. tar -cf - .env, rsync --exclude-from .env, zip x.zip .env and grep x .env are refused and must stay so.",
+   "how": "run",
+   "route": "fix-here-win",
+   "route_why": "narrow false block in a guard",
+   "better_fix": "zip -x and robocopy /XF and /XD take a LIST: drop every word up to the next switch, not one value (zip -r x.zip . -x node_modules .env and robocopy src dst /XF a.txt .env are refused today as well). Limit -x to zip: rsync -x and tar -x mean something else.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-PB3-08",
+   "verdict": "confirmed",
+   "severity": "Medium",
+   "why": "Ran it: dotnet add package Foo, cargo install x and go install y ask; dotnet add src/App.csproj package Foo, dotnet add src/App package Foo, dotnet package add Foo, cargo +nightly install x and go -C x install y pass without an ask, in PowerShell too. The project form is the documented syntax. D-82 added the ask on purpose and does not accept this gap. Medium stays: the added package is visible in the project file and easily undone.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "adds asks only",
+   "better_fix": "As proposed. Codex and Copilot refuse an ask that has no native rule; prefix rules cannot hold a free project path, so for them the hint has to name a form that asks (dotnet add package from the project's folder).",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-PB3-09",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Ran it: kill with 25 digits and an x takes 3.2 s and Stop-Process -Id 3.9 s, with 21 digits it is instant, so the time doubles per digit and passes the 10 s hook limit at about 27 digits. OpenCode, Copilot and Codex refuse when a guard runs out of time; only Claude Code lets the command go on. Very rare input, so Low.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "no change of verdicts",
+   "better_fix": "The proposed pattern accepts exactly the same texts as today (doubled commas were never accepted), so no verdict changes.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-PB3-10",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Ran the five forms: all are refused as computed text, and ./run.sh -c \"$CFG\" passes. nestedShellCommand keeps looking for a command flag after the script file. bash run.sh -c Release and pwsh -File deploy.ps1 -c Release pass, so only a variable or an -e value is hit: Low is right.",
+   "how": "run",
+   "route": "fix-here-win",
+   "route_why": "narrow false block in a guard",
+   "better_fix": "Stop only the flag search of that shell word at its script operand and go on with the later shell words: bash run.sh sh -c \"git stash\" is refused today and must stay so. For pwsh skip the values of PWSH_VALUE_PARAMS (-ExecutionPolicy Bypass, -wd x) before taking a bare word for the script.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-PB3-11",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Ran the seven forms: all are refused, and the same gh issue create with --label ps passes. The finding is right, but its fix would open real holes (see better_fix).",
+   "how": "run",
+   "route": "fix-here-win",
+   "route_why": "narrow false block in a guard",
+   "better_fix": "Do NOT skip the value of any flag and do NOT use TEXT_ARGUMENT_COMMANDS as it is. A word after a dash word is often the shell that runs: xargs -0 bash -c, xargs -r sh -c, sudo -E bash (with -c or a heredoc), wsl -e bash, docker run --entrypoint bash, fd -x bash -c are refused today when they hold git stash and would pass; and TEXT_ARGUMENT_COMMANDS holds git (git bisect run bash -c, git submodule foreach bash -c) and fd (fd -x bash -c). Skip both tests only when the command itself is rg, grep, egrep, fgrep, echo, printf, write-output, write-host or gh (rg --pre keeps its ask), and skip the value only of the named flags --label, --lang and --language. Add all forms above as cases that expect 2.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-PB3-12",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Ran the four forms: all are refused as secret reads; git commit -m 'add server.key' and gh issue create --title 'Ignore .env' pass, so only a text whose end looks like a file name is hit. gh pr create --body-file .env, gh secret set -f .env and sd a b .env are refused and stay so with the fix.",
+   "how": "run",
+   "route": "fix-here-win",
+   "route_why": "narrow false block in a guard",
+   "better_fix": "",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-PB3-13",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Ran it: git blame .env is refused and git annotate .env is allowed, and real git annotate prints the file's lines. git diff --stat .env and --name-only .env are refused though git prints no content for them; git show --stat HEAD -- .env passes. A tracked .env read with annotate is rare, so Low.",
+   "how": "run",
+   "route": "fix-here-win",
+   "route_why": "one added block, one narrow false block",
+   "better_fix": "Before diff gets the no-patch exception, add --binary to GIT_PATCH_FLAG: git diff --stat --binary .env prints the patch (checked with real git), so the exception alone would open a secret read. See R4-PB3-V1.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-PB3-14",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Ran the seven forms: all are allowed, while npx, bunx, npm exec, pnpm exec and yarn playwright test are refused and playwright show-report is refused. The consequence is a profile in the plain temp folder or a call that waits, so Low.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "adds blocks only",
+   "better_fix": "",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-PB3-15",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Ran it: HUSKY=0, LEFTHOOK=0, SKIP=eslint, export HUSKY=0; and $env:HUSKY=0; before git commit are allowed; git commit -n and --no-verify are refused. checkGit gets prefixWords but uses them for the reverse-engineering check only. No decision covers it.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "adds blocks only",
+   "better_fix": "",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-PB3-16",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Ran it: grep -n -e \"-recent\" x.txt, grep -- \"-Recurse\" x.txt, grep -A2 -e \"-r\" f and grep -e \"-Version\" x.txt are refused as recursive; grep -rn x ., grep -nr x . and grep -e x -r . are refused and must stay so.",
+   "how": "run",
+   "route": "fix-here-win",
+   "route_why": "narrow false block in a guard",
+   "better_fix": "As proposed, and keep the same reading for the long forms and -d recurse; a word after -e is skipped only when -e ends its short group (grep -re x . stays refused).",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-PB3-17",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Ran it: cmd /c dir /b /s is refused; dir /s/b, dir /b/s, dir/s, \"dir /s/b\" and dir /a-d/s/b pass, in both shells and with cmd //c. The test is an exact match on /s. That cmd takes glued switches is documented cmd behaviour, not run here.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "adds blocks only",
+   "better_fix": "Apply the glued-switch test only when the dialect is cmd: in Git Bash dir is the GNU tool and /src/s is a path. A switch word is one or more of /[a-z] with an optional value such as :-d (dir /a-d/s/b, /o:n/s).",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-PB3-18",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Ran it: ssh -i ~/.ssh/id_ed25519 host, scp -i ~/.ssh/id_rsa a host:b and ssh -o IdentityFile=~/.ssh/id_rsa are refused in both shells. The title overstates it: a key with another name (ssh -i ~/.ssh/deploy host) and the default key without -i work, so it is friction in a rare set-up. The block is deliberate design (any command that names a secret file reads it), so changing it needs the owner.",
+   "how": "run",
+   "route": "owner",
+   "route_why": "class 1: turns a block on a secret-file argument into an allow",
+   "better_fix": "If the owner agrees, also cover -o IdentityFile=<key>; keep ssh host cat <key>, scp <key> host:, ssh-keygen -y -f <key> refused.",
+   "duplicate_of": "",
+   "settles": ""
+  }
+ ],
+ "new_findings": [
+  {
+   "id": "R4-PB3-V1",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Low",
+   "reason": "A few git flags that print a patch are not known, so a tracked secret file is shown",
+   "title": "git log --binary, --remerge-diff and git show --stat --binary print a .env past the secret check",
+   "location": [
+    "core/hooks/cc/pre-bash.js:444",
+    "core/hooks/cc/pre-bash.js:3376",
+    "core/hooks/cc/pre-bash.js:3378",
+    "core/hooks/cc/pre-bash.js:3383"
+   ],
+   "symbol": "GIT_PATCH_FLAG",
+   "evidence": "Hook runs, all allowed: git log --binary -- .env ; git log --remerge-diff -- .env ; git show --stat --binary HEAD -- .env. Refused: git log -p -- .env, git log -m -p -- .env. Real git in a scratch repo with a tracked .env: log --binary, log --remerge-diff and log --dd each printed 3 lines with the value, show --stat --binary printed 2; -W, --full-index, --color-moved, -m and -G alone printed none. (--dd: by reading, the pattern does not hold it.)",
+   "scenario": "A .env is tracked. The agent runs git log --remerge-diff or --binary over a path set that names it; git turns these flags into a patch and prints the secret values into the transcript.",
+   "root_cause": "GIT_PATCH_FLAG lists -p, -u, -U, --word-diff, --cc and others, but not the flags --binary, --dd and --remerge-diff, which also switch the patch on.",
+   "fix": "Add --binary, --dd and --remerge-diff (and --diff-merges=remerge, =cc, =combined when a run shows that they print) to GIT_PATCH_FLAG. Only allow to block for commands that name a secret file. Needed before R4-PB3-13 gives git diff the no-patch exception.",
+   "fix_files": [
+    "core/hooks/cc/pre-bash.js",
+    "tests/core/pre-bash.cases.json"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "git log --binary -- .env, git log --dd -- .env, git log --remerge-diff -- .env and git show --stat --binary HEAD -- .env expect 2; git log --stat -- .env, git log -W -- .env and git log --binary -- src/a.js expect 0.",
+   "windows_only": false,
+   "verified_live": false,
+   "route": "fix-here"
+  }
+ ]
+}

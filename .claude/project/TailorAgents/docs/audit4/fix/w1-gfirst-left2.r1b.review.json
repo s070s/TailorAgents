@@ -1,0 +1,39 @@
+{
+ "packet": "w1-gfirst-left2",
+ "round": "r1b",
+ "verdict": "changes",
+ "issues": [
+  {
+   "task": "OAP-AUD4-W1-GUARD-33",
+   "severity": "must",
+   "place": "core/hooks/cc/pre-bash.js:7958 (namesUseOf, isExpression with POWERSHELL_EXPRESSION :7165) with :8073 (withFedNames, groupNames)",
+   "problem": "A + between two PowerShell ( ) is still taken for a command that reads files: the + after a ) is a command of its own for the hook, POWERSHELL_EXPRESSION does not know it, so namesUseOf says 'reads' and it gets the names of the ( ) behind it. Adding the changed and the untracked files is an ordinary PowerShell line; it is refused as soon as the second listing holds a .key, .pem or .env file, although nothing is read. This is the same fault as -not and the casts (what stands around a ( ) is no command). The assignment form is refused since first3 and is in no list of known false blocks; the .Count form was allowed at this packet's start and is a new false block of this packet, not in verdict_changes. The packet asks that a form allowed before that reads no secret is allowed again.",
+   "proof": "Runs rv-gfl2-r1b-3, -4 and -6 (claude), 5c25682 / 7b43a6a / head. allow allow BLOCK: (@(git diff --name-only) + @(git ls-files keys)).Count | $n = (@(git diff --name-only) + @(git ls-files -o --exclude-standard)).Count; \"$n files\" | if ((@(git diff --name-only) + @(git ls-files -o)).Count -gt 0) { 'dirty' }. allow BLOCK BLOCK: $f = @(git diff --name-only) + @(git ls-files -o --exclude-standard); $f.Count | $f = @(git diff --name-only) + @(git ls-files keys); $f.Count | return @(git diff --name-only) + @(git ls-files -o) | (git diff --name-only) + (git ls-files keys) | sort | $f = @(git diff --name-only) + @(git ls-files -o); foreach ($x in $f) { \"- $x\" }. Run rv-gfl2-r1b-5: opencode, copilot and codex give the same for the forms with .Count. Allowed: the same with ; inside one @( ), and $f = $f + $g.",
+   "change": "Take an operator that stands right after a ) (+ above all) as part of the expression, 'none' in namesUseOf, and let the names of the ( ) behind it join those of the first one, so the variable or reader holds both. Cases with 0: the first, second and fourth form. Cases with 2 that are refused now and must stay so: $f = @(git ls-files src) + @(git ls-files keys); gc $f | gc (@(git ls-files src) + @(git ls-files keys)) | @(git ls-files src) + @(git ls-files keys) | % { gc $_ }."
+  },
+  {
+   "task": "OAP-AUD4-W1-GUARD-33",
+   "severity": "should",
+   "place": "core/hooks/cc/pre-bash.js:7463 (withGroupTail)",
+   "problem": "A comparison is found only right after the ) or an index. With a property between them, (gci keys\\*).FullName -like '*.md', the filter is not read and every name is kept, so files the filter leaves out refuse the command. The pipe form is a new false block of this packet, not in verdict_changes.",
+   "proof": "Runs rv-gfl2-r1b-3 and -4 (claude) and -5 (other three clients), 5c25682 / 7b43a6a / head. allow allow BLOCK: (gci keys\\*).FullName -like '*.md' | gc | (gci keys\\* -File).FullName -match '\\.md$' | % { gc $_ }. allow BLOCK BLOCK: $n = (gci keys\\*).FullName -like '*.md'; gc $n | foreach ($x in (gci keys\\*).FullName -like '*.md') { gc $x }. Allowed: (gci keys\\*).FullName | ? { $_ -like '*.md' } | gc.",
+   "change": "Skip a first word that is a path member (.FullName, .Name) before looking for the comparison, and compare the part it names as whereFilter does. $n = (gci keys\\*).FullName -like '*.key'; gc $n must stay 2."
+  },
+  {
+   "task": "OAP-AUD4-W1-GUARD-33",
+   "severity": "should",
+   "place": "core/hooks/cc/pre-bash.js:7583-7587 (SED_KEEPS_ONE_LINE, AWK_ONE_LINE)",
+   "problem": "The new patterns also let go of sed and awk scripts that do leave one line, so reads refused at this packet's start pass again. The last column of the last line is a usual way to take a name from git status. None of these is in verdict_changes, whose text gives only scripts with many lines or a count as BLOCK -> allow.",
+   "proof": "Run rv-gfl2-r1b-1 (claude), 5c25682 / 7b43a6a / head, allow BLOCK allow: f=$(git status --short | awk 'END{print $NF}'); cat \"$f\" | awk '{l=$NF} END{print l}' | f=$(git ls-files keys | awk '{if(NR==2) print}'); cat \"$f\" | awk 'BEGIN{FS=\"\\t\"} NR==2{print $1}' | awk '{a[NR]=$0} END{print a[NR]}' | f=$(git status --short | sed 's/^...//;1q'); cat \"$f\" | sed '1d;2q'.",
+   "change": "Allow $NF beside $<number> in the END and variable rules, a BEGIN{ } before the rule, { if (NR==<number>) print }, and a sed script whose last part is 1q after s commands; or list the forms as BLOCK -> allow and as open in the notes. awk 'END{print NR}' and sed 20q stay 0."
+  },
+  {
+   "task": "OAP-AUD4-W1-GUARD-33",
+   "severity": "should",
+   "place": "verdict_changes of the result file (index on a listing)",
+   "problem": "The index rule also refuses commands that only put the one name into a text. They were allowed at 5c25682 and at this packet's start and read nothing; the list gives only reads (gc, cp, git diff --) for the index. The class is known for head -1 and select -First 1 in a --body, but the owner should see that it now covers [0].",
+   "proof": "Runs rv-gfl2-r1b-2, -3 and -6 (claude), 5c25682 / 7b43a6a / head, allow allow BLOCK: $first = (git diff --name-only)[0]; gh pr comment 5 --body \"First: $first\" | gh pr comment 5 --body \"x: $((git diff --name-only)[0])\" | $first = (git diff --name-only)[0]; gh pr create --title \"Fix $first\" --body x | $n = (git status --porcelain)[0].Substring(0,2); gh pr comment 5 --body \"$n\" | $n = (gci keys\\*)[0].BaseName; npx foo \"$n\".",
+   "change": "Add these forms to verdict_changes as known false blocks, beside the ones on -First 1."
+  }
+ ]
+}

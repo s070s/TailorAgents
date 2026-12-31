@@ -1,0 +1,9 @@
+{
+ "base": "7616908",
+ "main": "06b22af on origin (pushed 2026-12-27 16:41 UTC); 466 commits after 7616908",
+ "phase": "stopped at a clean boundary on the owner's word, 2026-12-27; nothing is running",
+ "gate": "gate-p5 on 06b22af passed: 10,325 tests that passed at 7616908 still pass, 5,705 newer tests without a failure (175 skipped); 710 of all 17,259 tests fail here, each one is on the list of tests that cannot pass on this Linux computer or are unstable (baseline.json)",
+ "tasks": "550 fix tasks: 287 fixed or closed, 1 moved to OAP-AUD4-WINFIX-28, 262 open (20 of them with a saved patch); new: OAP-AUD4-LEFT-01 to -14, OAP-AUD4-WINFIX-28 to -31",
+ "next": "RESUME.md. First on a Windows PC: OAP-AUD4-WIN. In a cloud session: OAP-AUD4-LEFT-01 to -04 (guard, High)",
+ "second_audit": "not started, owner decision (OAP-AUD4-REAUDIT stays open)"
+}

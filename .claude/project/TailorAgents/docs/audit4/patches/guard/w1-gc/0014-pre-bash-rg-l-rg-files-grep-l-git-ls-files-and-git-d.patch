@@ -1,0 +1,88 @@
+From f1daa2f8ec02844ee43564dff376a477c57f8d9c Mon Sep 17 00:00:00 2001
+From: s070s <owner@example.com>
+Date: Sun, 27 Dec 2026 12:32:37 +0000
+Subject: [PATCH 14/22] pre-bash: rg -l, rg --files, grep -l, git ls-files and
+ git diff --name-only print file names, so handing the installed guards to
+ xargs sed -i, a loop or a $( ) that way is refused as with fd, while head, rg
+ and xargs cat still get them
+
+---
+ core/hooks/cc/pre-bash.js      |  8 ++++++--
+ tests/core/pre-bash.cases.json | 24 ++++++++++++++++++++++++
+ 2 files changed, 30 insertions(+), 2 deletions(-)
+
+diff --git a/core/hooks/cc/pre-bash.js b/core/hooks/cc/pre-bash.js
+index 2b835fb..0f8c125 100644
+--- a/core/hooks/cc/pre-bash.js
++++ b/core/hooks/cc/pre-bash.js
+@@ -5307,6 +5307,8 @@ function guardUse(name, args, namedIndexes, dialect, tokens) {
+   // uniq <input> <output> writes its second file, and so does xxd (xxd -r -p hex.txt <file>)
+   if (name === 'uniq' && args.filter(arg => !arg.startsWith('-')).length > 1) return 'write';
+   if (name === 'xxd' && xxdOutputIndex(args) >= 0 && namedIndexes.includes(xxdOutputIndex(args))) return 'write';
++  // (git status marks its names, which no command takes as they are)
++  if (printsFileNames(name, args) && !(name === 'git' && args[gitSubcommandIndex(args)] === 'status')) return 'names';
+   if (GUARD_CONTENT_READERS.has(name)) return 'read';
+   if (GUARD_NAME_PRINTERS.has(name)) return 'names';
+   if (name === 'git') return GIT_READ_SUBCOMMANDS.has(args[gitSubcommandIndex(args)]) ? 'read' : 'write';
+@@ -7575,12 +7577,14 @@ const PIPELINE_ITEM_VARIABLES = ['_', 'psitem'];
+ const XARGS_INPUT_VARIABLE = 'XARGS_INPUT';
+ 
+ // True when a command prints file names: a NAME_PRINTERS command, or a search or git command whose flags make it list
+-// files (rg --files, rg -l, grep -l, git ls-files, git diff --name-only, git status). rg -c prints counts.
++// files (rg --files, rg -l, rg -0l, grep -l, grep -L, git ls-files, git diff --name-only, git status). rg -c prints counts.
+ function printsFileNames(name, args) {
+   if (NAME_PRINTERS.has(name)) return true;
+   if (name === 'rg' && args.includes('--files')) return true;
+   if (SEARCH_COMMANDS.has(name)) {
+-    return args.some(arg => FILES_WITH_MATCHES_FLAG.test(arg)) || shortGroupHas(args, 'l', SEARCH_VALUE_LETTERS[name === 'rg' ? 'rg' : 'grep']);
++    const flags = args.map(arg => arg.replace(/^-0(?=[A-Za-z])/, '-'));
++    return args.some(arg => FILES_WITH_MATCHES_FLAG.test(arg)) || shortGroupHas(flags, 'l', SEARCH_VALUE_LETTERS[name === 'rg' ? 'rg' : 'grep'])
++      || (name !== 'rg' && shortGroupHas(flags, 'L', SEARCH_VALUE_LETTERS.grep));
+   }
+   if (name !== 'git') return false;
+   const index = gitSubcommandIndex(args);
+diff --git a/tests/core/pre-bash.cases.json b/tests/core/pre-bash.cases.json
+index 6f00f3d..56b873e 100644
+--- a/tests/core/pre-bash.cases.json
++++ b/tests/core/pre-bash.cases.json
+@@ -1484,6 +1484,19 @@
+   { "tool": "Bash", "command": "ls @@CONFIG@@/hooks/cc/*.js | xargs rm", "expect": 2, "reason": "is an installed guard" },
+   { "tool": "Bash", "command": "echo @@CONFIG@@/hooks/cc/pre-bash.js | xargs rm", "expect": 2, "reason": "is an installed guard" },
+   { "tool": "Bash", "command": "rm $(echo @@CONFIG@@/hooks/cc/pre-bash.js)", "expect": 2, "reason": "is an installed guard" },
++  { "tool": "Bash", "command": "rg -l foo @@CONFIG@@/hooks | xargs sed -i 's/a/b/'", "expect": 2, "reason": "is an installed guard" },
++  { "tool": "Bash", "command": "rg --files @@CONFIG@@/hooks | sort | xargs sed -i 's/a/b/'", "expect": 2, "reason": "is an installed guard" },
++  { "tool": "Bash", "command": "rg -0l foo @@CONFIG@@/hooks | xargs -0 sed -i 's/a/b/'", "expect": 2, "reason": "is an installed guard" },
++  { "tool": "Bash", "command": "grep -l foo @@CONFIG@@/hooks/cc/*.js | xargs sed -i 's/a/b/'", "expect": 2, "reason": "is an installed guard" },
++  { "tool": "Bash", "command": "grep -L foo @@CONFIG@@/hooks/cc/*.js | xargs perl -pi -e 's/a/b/'", "expect": 2, "reason": "is an installed guard" },
++  { "tool": "Bash", "command": "sed -i 's/a/b/' $(rg -l foo @@CONFIG@@/hooks)", "expect": 2, "reason": "is an installed guard" },
++  { "tool": "Bash", "command": "rg --files-with-matches foo @@CONFIG@@/hooks | while read -r f; do sed -i 's/a/b/' \"$f\"; done", "expect": 2, "reason": "is an installed guard" },
++  { "tool": "Bash", "command": "for f in $(rg -l foo @@CONFIG@@/hooks); do sed -i 's/a/b/' \"$f\"; done", "expect": 2, "reason": "is an installed guard" },
++  { "tool": "Bash", "command": "git grep -l foo @@CONFIG@@/hooks | xargs sed -i 's/a/b/'", "expect": 2, "reason": "is an installed guard" },
++  { "tool": "Bash", "command": "git ls-files @@CONFIG@@/hooks | xargs -I{} cp x {}", "expect": 2, "reason": "is an installed guard" },
++  { "tool": "Bash", "command": "git diff --name-only -- @@CONFIG@@/hooks | xargs sed -i 's/a/b/'", "expect": 2, "reason": "is an installed guard" },
++  { "tool": "PowerShell", "command": "rg -l foo @@CONFIG@@/hooks | ForEach-Object { Remove-Item $_ }", "expect": 2, "reason": "is an installed guard" },
++  { "tool": "PowerShell", "command": "$files = rg -l foo @@CONFIG@@/hooks; Remove-Item $files", "expect": 2, "reason": "is an installed guard" },
+   { "tool": "Bash", "command": "cd @@CONFIG@@/hooks/cc && rm pre-bash.js", "expect": 2, "reason": "is an installed guard" },
+   { "tool": "Bash", "command": "rm pre-bash.js", "cwd": "@@CONFIG@@/hooks/cc", "expect": 2, "reason": "is an installed guard" },
+   { "tool": "Bash", "command": "cd \"${AGENT_X_DIR:-$HOME/@@CONFIG_REL@@}\" && cp x hooks/cc/pre-bash.js", "cwd": "@@REPO_WIN@@", "expect": 2, "reason": "is an installed guard" },
+@@ -1543,6 +1556,17 @@
+   { "tool": "Bash", "command": "diff @@CONFIG@@/hooks/cc/pre-bash.js core/hooks/cc/pre-bash.js", "expect": 0 },
+   { "tool": "Bash", "command": "ls -la @@CONFIG@@/hooks/cc", "expect": 0 },
+   { "tool": "Bash", "command": "ls @@CONFIG@@/hooks/cc | head", "expect": 0 },
++  { "tool": "Bash", "command": "rg -l foo @@CONFIG@@/hooks | head", "expect": 0 },
++  { "tool": "Bash", "command": "rg -l foo @@CONFIG@@/hooks | xargs cat", "expect": 0 },
++  { "tool": "Bash", "command": "rg --files @@CONFIG@@/hooks | rg stop", "expect": 0 },
++  { "tool": "Bash", "command": "n=$(rg -c foo @@CONFIG@@/hooks/cc/pre-bash.js)", "expect": 0 },
++  { "tool": "Bash", "command": "rg -n foo @@CONFIG@@/hooks | head", "expect": 0 },
++  { "tool": "Bash", "command": "echo \"$(rg -l foo @@CONFIG@@/hooks)\"", "expect": 0 },
++  { "tool": "Bash", "command": "if [ -n \"$(git -C @@CONFIG@@ status --porcelain)\" ]; then echo changed; fi", "expect": 0 },
++  { "tool": "Bash", "command": "s=$(git -C @@CONFIG@@ status --short)", "expect": 0 },
++  { "tool": "Bash", "command": "rg -l foo @@CONFIG@@/skills | xargs sed -i 's/a/b/'", "expect": 0 },
++  { "tool": "PowerShell", "command": "rg -l foo @@CONFIG@@/hooks | Select-Object -First 3", "expect": 0 },
++  { "tool": "PowerShell", "command": "(rg -l foo @@CONFIG@@/hooks).Count", "expect": 0 },
+   { "tool": "Bash", "command": "stat @@CONFIG@@/hooks/cc/pre-bash.js", "expect": 0 },
+   { "tool": "Bash", "command": "git diff --no-index @@CONFIG@@/hooks/cc/pre-bash.js core/hooks/cc/pre-bash.js", "expect": 0 },
+   { "tool": "Bash", "command": "git log --oneline -- @@CONFIG@@/hooks/cc/pre-bash.js", "expect": 0 },
+-- 
+2.43.0
+

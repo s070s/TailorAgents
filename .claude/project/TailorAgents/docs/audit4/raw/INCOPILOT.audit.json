@@ -1,0 +1,363 @@
+{
+ "unit": "INCOPILOT",
+ "read_full": [
+  "clients/copilot/install.ps1",
+  "clients/copilot/sync.ps1",
+  "tests/install/copilot.test.mjs",
+  "tests/install/sync-copilot.test.mjs"
+ ],
+ "read_part": [
+  {
+   "path": "installer/common.ps1",
+   "why": "JSON, backup, secret-list, tree copy and client-step helpers the unit calls"
+  },
+  {
+   "path": "sync.ps1",
+   "why": "helpers and flow used by the Copilot part"
+  },
+  {
+   "path": "install.ps1",
+   "why": "order of steps, strict mode, sync-state handling"
+  },
+  {
+   "path": "installer/remove.ps1",
+   "why": "helpers of Clear-ClientConfig and the named-file check"
+  },
+  {
+   "path": "uninstall.ps1",
+   "why": "Uninstall-ClientSetup, caller of the unit"
+  },
+  {
+   "path": "installer/apps.ps1",
+   "why": "Install-AppPackage and Invoke-WingetInstall"
+  },
+  {
+   "path": "clients/opencode/install.ps1",
+   "why": "parity of the merges"
+  },
+  {
+   "path": "clients/opencode/sync.ps1",
+   "why": "parity of the sync"
+  },
+  {
+   "path": "clients/claude/install.ps1",
+   "why": "parity of the nested merge"
+  },
+  {
+   "path": "clients/claude/sync.ps1",
+   "why": "parity of the sync"
+  },
+  {
+   "path": "docs/CLIENT-FACTS.md",
+   "why": "Copilot rows"
+  },
+  {
+   "path": "docs/MANUAL.md",
+   "why": "sections 3, 4 and the sync section"
+  }
+ ],
+ "not_read": [],
+ "seeds": [],
+ "findings": [
+  {
+   "id": "R4-INCOPILOT-01",
+   "fix_skill": "tdd",
+   "clients": [
+    "copilot"
+   ],
+   "windows_only": false,
+   "verified_live": false,
+   "area": "1.1",
+   "area_name": "Correctness",
+   "severity": "High",
+   "reason": "Every Copilot install fails at its last step once the owner has set the subagent models the installer asks for",
+   "title": "The Copilot install stops with an error when none or only one subagent lacks a model",
+   "location": [
+    "clients/copilot/install.ps1:120",
+    "clients/copilot/install.ps1:121",
+    "install.ps1:56",
+    "install.ps1:161",
+    "tests/install/copilot.test.mjs:38",
+    "tests/install/copilot.test.mjs:144"
+   ],
+   "symbol": "Add-MissingModelStep",
+   "evidence": "install.ps1:120-121 `$missing = @('searcher', ...) | Where-Object {...}` then `if ($missing.Count -eq 0)`; the @() wraps only the input. install.ps1:56 sets `Set-StrictMode -Version 3.0`. Own snippet of the same statement in PowerShell 7.7.1 under strict mode 3.0: `n=0 threw: The property 'Count' cannot be found on this object`, `n=1 threw: ...` (same text), `n=2 count=2`.",
+   "scenario": "1. A first install prints \"set a model for the subagents searcher, implementer, reviewer\". 2. The owner sets all three (or two of them). 3. The next install.ps1 -Clients copilot copies the files, then Complete-ClientInstall throws. Output: \"issue: copilot: install stopped: The property 'Count' cannot be found on this object\", exit code 1, on every later run. The Node.js, restart and sign-in steps are not printed. Save-InstalledRepoState and Clear-InstalledRepoState are both skipped, so sync-state.json keeps old hashes and, after a pull that changed settings.json or mcp-config.json, sync.ps1 -Client copilot keeps refusing with \"run install.ps1 first\".",
+   "root_cause": "A pipeline result with no or one item is null or a plain string, and strict mode refuses .Count on both. The tests only cover three missing models (fresh home) and two (reviewer set).",
+   "fix": "Wrap the whole pipeline: $missing = @('searcher', 'implementer', 'reviewer' | Where-Object { ... }).",
+   "fix_files": [
+    "clients/copilot/install.ps1",
+    "tests/install/copilot.test.mjs"
+   ],
+   "test_idea": "Install over a settings.json with a model for all three subagents, and one with two of three: exit 0, no \"install stopped\", the step absent or naming only the third, and the sign-in step printed."
+  },
+  {
+   "id": "R4-INCOPILOT-02",
+   "fix_skill": "tdd",
+   "clients": [
+    "copilot",
+    "opencode"
+   ],
+   "windows_only": false,
+   "verified_live": false,
+   "area": "1.8",
+   "area_name": "Data integrity",
+   "severity": "Medium",
+   "reason": "A PC's own MCP server with one argument (or none) is broken by the install that follows a sync",
+   "title": "A one-item args list of an MCP server becomes a plain string, an empty one becomes null",
+   "location": [
+    "clients/copilot/install.ps1:173",
+    "installer/common.ps1:1151",
+    "installer/common.ps1:1155",
+    "installer/common.ps1:1159",
+    "installer/common.ps1:1160",
+    "clients/opencode/install.ps1:355",
+    "tests/install/copilot.test.mjs:269"
+   ],
+   "symbol": "Merge-CopilotServer / Resolve-SecretList",
+   "evidence": "common.ps1:1151 `return $RepoList` and copilot/install.ps1:173 `$merged['args'] = Resolve-SecretList $Existing['args'] ...`. A function's list output is unrolled. Own snippet (function returning a List[object], result put in an ordered map, ConvertTo-Json): `{\"args\":\"one\"}`, `{\"args\":null}`, `{\"args\":[\"a\",\"b\"]}`.",
+   "scenario": "1. The PC has its own server {\"command\":\"node\",\"args\":[\"C:/tools/server.js\"]} in mcp-config.json. 2. sync.ps1 -Client copilot writes it into the repo copy (Merge-RepoMcp adds every live server). 3. The next install finds args on both sides, calls Resolve-SecretList and saves \"args\": \"C:/tools/server.js\" (a string; with args [] it saves null). The file no longer has the documented shape (args is a list), so that server cannot start. Later runs keep the string. OpenCode: a one-word command list (\"command\": [\"my-server\"]) becomes a string the same way. None of the four servers in the repo today has a one-item list.",
+   "root_cause": "Resolve-SecretList returns its list without the leading comma that the other list helpers use (Merge-UniqueList: `return , $list`).",
+   "fix": "Return `, $RepoList` and `, $PcList` in all four return statements of Resolve-SecretList. The two callers assign the result directly, so nothing else changes.",
+   "fix_files": [
+    "installer/common.ps1",
+    "tests/install/copilot.test.mjs",
+    "tests/install/opencode.test.mjs"
+   ],
+   "test_idea": "Merge-CopilotServer with own and repo args ['x'] and with [] on both sides: args stays a list of one and an empty list; the same for Merge-McpServer with a one-word command."
+  },
+  {
+   "id": "R4-INCOPILOT-03",
+   "fix_skill": "tdd",
+   "clients": [
+    "copilot"
+   ],
+   "windows_only": false,
+   "verified_live": false,
+   "area": "1.8",
+   "area_name": "Data integrity",
+   "severity": "Medium",
+   "reason": "Own keys and secrets inside an object or list of Copilot's settings.json are lost on install, against the manual",
+   "title": "The settings.json merge replaces nested objects and lists whole, so the PC's own keys and secrets in them go",
+   "location": [
+    "clients/copilot/install.ps1:235",
+    "clients/copilot/install.ps1:243",
+    "docs/MANUAL.md:105",
+    "docs/MANUAL.md:279",
+    "sync.ps1:291",
+    "clients/claude/install.ps1:247",
+    "clients/opencode/install.ps1:438",
+    "tests/install/sync-copilot.test.mjs:82"
+   ],
+   "symbol": "Merge-CopilotSetting",
+   "evidence": "copilot/install.ps1:243 `else { $merged[$key] = $Incoming[$key] }`. MANUAL.md:105: \"Your own keys (also inside objects), hooks, servers and text stay\"; MANUAL.md:279: \"install keeps the PC's own values for them\". Claude (Merge-NestedSetting) and OpenCode (Merge-NestedValue) merge objects key by key; Copilot has no such step.",
+   "scenario": "Case 1: settings.json holds \"statusLine\": {\"type\":\"command\",\"command\":\"... Bearer <token>\"}. sync takes statusLine.command out and writes {\"type\":\"command\"} to the repo; the next install on the same PC replaces statusLine with that, so the command and its token are gone (only in the newest .bak). Case 2: a list as in sync-copilot.test.mjs:82 (statusChecks) loses every entry sync left out. Case 3: PC A syncs an object setting, and PC B loses its own keys in that object. Today the repo copy holds no such key besides subagents, so it starts with the first sync that brings one.",
+   "root_cause": "The nested merge that Claude and OpenCode have was not carried over to the Copilot merge, and a list that lost a secret item is not recognised.",
+   "fix": "Merge objects key by key at every depth in the last branch (one shared helper in common.ps1 instead of the two copies). When copilot.meta.json secretSettingKeys names an item under a list, keep the PC's list.",
+   "fix_files": [
+    "clients/copilot/install.ps1",
+    "installer/common.ps1",
+    "tests/install/copilot.test.mjs"
+   ],
+   "test_idea": "Sync then install on the same scratch home with an object whose command holds a token and with a list that has one token item: the live values stay as they were; an install over a PC object with an extra key keeps that key."
+  },
+  {
+   "id": "R4-INCOPILOT-04",
+   "fix_skill": "tdd",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot"
+   ],
+   "windows_only": false,
+   "verified_live": false,
+   "area": "1.18",
+   "area_name": "Security",
+   "severity": "Medium",
+   "reason": "A key value named like a secret can reach the public repo through sync",
+   "title": "Sync checks secret-looking names only in headers, env and argument lists, not for other settings",
+   "location": [
+    "sync.ps1:43",
+    "sync.ps1:11",
+    "sync.ps1:152",
+    "clients/copilot/sync.ps1:52",
+    "clients/copilot/sync.ps1:84",
+    "clients/copilot/sync.ps1:93"
+   ],
+   "symbol": "Clear-TokenValue",
+   "evidence": "sync.ps1:43 \"A value stays on this PC ... when its name or its value looks secret\"; sync.ps1:152 `if (Test-SecretValue $Node[$key] $false)` never looks at $key, and $false also switches off the long-random-word check. $SecretNamePattern is used only by Get-SecretName (headers, env), list items and name=value text.",
+   "scenario": "settings.json or an MCP server entry holds a string such as \"apiKey\": \"0f3c9a...\", \"clientSecret\": \"...\" or \"password\": \"...\" outside headers and env. It has no known token prefix, so sync writes it into clients/copilot/files, and the summary says \"0 secret value(s) left out\". The owner commits and pushes to a public repo. No key of this kind is recorded in CLIENT-FACTS for Copilot today, so it needs an own or later setting.",
+   "root_cause": "The walk over the whole document tests values only; the name test was written for the two maps.",
+   "fix": "In Clear-TokenValue also drop a string value whose key matches $SecretNamePattern and whose value is more than a reference (Test-SecretArgumentValue), and record its path. Exempt true/false/number-like text and known harmless names found by a run over the four live configs.",
+   "fix_files": [
+    "sync.ps1",
+    "tests/install/sync-copilot.test.mjs"
+   ],
+   "test_idea": "A settings.json with nested \"apiKey\": \"plain-by-name\" and an MCP entry with \"clientSecret\": neither value is in the repo files, both paths are in the meta file; \"keyboard\" and \"maxTokens\" values stay."
+  },
+  {
+   "id": "R4-INCOPILOT-05",
+   "fix_skill": "tdd",
+   "clients": [
+    "copilot",
+    "opencode"
+   ],
+   "windows_only": false,
+   "verified_live": false,
+   "area": "1.8",
+   "area_name": "Data integrity",
+   "severity": "Medium",
+   "reason": "A sync from a second PC makes the first PC's next install drop its API key from an MCP server's arguments",
+   "title": "A sync from a PC that lacks a secret removes its recorded name from the meta file",
+   "location": [
+    "clients/copilot/sync.ps1:100",
+    "clients/copilot/sync.ps1:114",
+    "clients/copilot/sync.ps1:115",
+    "clients/copilot/sync.ps1:119",
+    "clients/copilot/sync.ps1:68",
+    "installer/common.ps1:1151",
+    "clients/opencode/sync.ps1:240",
+    "tests/install/sync-copilot.test.mjs:134"
+   ],
+   "symbol": "Get-ClientExport (copilot.meta.json)",
+   "evidence": "copilot/sync.ps1:115 `secretConfigKeys = @(if ($mcpConfig) { $mcpConfig.secretPaths } else { Get-PreviousMetaList ...})`: with a live mcp-config.json the earlier names are never read. common.ps1:1151 returns the repo list when the meta names nothing for it. Line 68 keeps an unchosen inventory server of the repo copy, but not its secret names.",
+   "scenario": "1. PC A has server ctx with args [..., \"--api-key\", KEY] and syncs: the repo records mcpServers.ctx.args.2 and .3. 2. PC B installs, does not set the key yet (or did not choose an inventory server) and syncs a change of its own: the names and flags vanish from copilot.meta.json. 3. PC A pulls and installs: Get-SecretListSpec finds nothing, the repo's args replace A's list, and the key is gone without a \"set ...\" step. Other PCs are no longer told to set the secret. Header and env values stay on A, but their steps vanish too. The Copilot meta lists are empty today.",
+   "root_cause": "The meta file is rebuilt from this PC's secrets only, while the server definitions beside it are merged with the repo copy.",
+   "fix": "Keep an earlier recorded path (and its flag) when the exported document still has the server or object that held it and this PC has no value there; drop it only when that parent is gone. Same for opencode.meta.json.",
+   "fix_files": [
+    "clients/copilot/sync.ps1",
+    "clients/opencode/sync.ps1",
+    "sync.ps1",
+    "tests/install/sync-copilot.test.mjs"
+   ],
+   "test_idea": "A repo meta naming ctx.args.2/3 with flags, a live config with ctx but no key: after the sync the names and flags are still there, and an install on a home that holds the key keeps it."
+  },
+  {
+   "id": "R4-INCOPILOT-06",
+   "fix_skill": "tdd",
+   "clients": [
+    "copilot"
+   ],
+   "windows_only": false,
+   "verified_live": false,
+   "area": "1.1",
+   "area_name": "Correctness",
+   "severity": "Low",
+   "reason": "MCP servers meant to start disabled run enabled after one skipped settings.json merge",
+   "title": "If settings.json cannot be merged, the new MCP servers are added but never marked disabled",
+   "location": [
+    "clients/copilot/install.ps1:111",
+    "clients/copilot/install.ps1:196",
+    "clients/copilot/install.ps1:217",
+    "clients/copilot/install.ps1:260",
+    "tests/install/copilot.test.mjs:210"
+   ],
+   "symbol": "Merge-ClientConfig",
+   "evidence": "Lines 111-112 write mcp-config.json first, then settings.json. Line 260 `if (-not $live) { return }` leaves settings.json alone. Line 196 adds a server to the disabled list only when `-not $servers.Contains($name)`.",
+   "scenario": "1. settings.json on the PC has a comment. 2. The install adds playwright to mcp-config.json, reports settings.json as not plain JSON and leaves it. 3. The owner removes the comment and runs the install again, as the message says. 4. playwright is already in mcp-config.json, so it counts as this PC's choice and is not added to disabledMcpServers: it stays enabled in every session, and its tools load each time.",
+   "root_cause": "The disabled mark depends on state of this one run, while the server entry is saved before it is known that settings.json can be written.",
+   "fix": "Read settings.json before mcp-config.json is written; when it is not plain JSON, leave out the new servers that start disabled (the next run adds them), or write settings.json first.",
+   "fix_files": [
+    "clients/copilot/install.ps1",
+    "tests/install/copilot.test.mjs"
+   ],
+   "test_idea": "Extend the \"not plain JSON\" test: fix the file, install again, and expect disabledMcpServers to hold playwright."
+  },
+  {
+   "id": "R4-INCOPILOT-07",
+   "fix_skill": "tdd",
+   "clients": [
+    "copilot"
+   ],
+   "windows_only": false,
+   "verified_live": false,
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Low",
+   "reason": "A broken config file, already reported, also stops the end of the install with a second, unclear error",
+   "title": "A settings.json or mcp-config.json that does not parse makes the last install step throw",
+   "location": [
+    "clients/copilot/install.ps1:119",
+    "clients/copilot/install.ps1:349",
+    "installer/common.ps1:1231",
+    "installer/common.ps1:189"
+   ],
+   "symbol": "Add-MissingModelStep, Add-MissingSecretStep",
+   "evidence": "common.ps1:1231 Read-LiveJson reports the file and goes on (\"it was left alone\"), but install.ps1:119 and :349 read the same file with Read-JsonFile, which falls back to ConvertFrom-Json. Own snippet: '{ \"a\": 1' gives `Conversion from JSON failed with error: Unexpected end when deserializing object`.",
+   "scenario": "settings.json was cut off by a crash. The install prints the clear issue, then Complete-ClientInstall throws: \"copilot: install stopped: Conversion from JSON failed ...\". The steps for Node.js, restart and sign-in are missing, and the old sync-state records are not cleared.",
+   "root_cause": "The two checks after the merge read the live files again without the handling the merge has.",
+   "fix": "Read both files in Complete-ClientInstall through one helper that returns $null for text that does not parse (the issue is already listed), and skip the model and secret steps for that file.",
+   "fix_files": [
+    "clients/copilot/install.ps1",
+    "tests/install/copilot.test.mjs"
+   ],
+   "test_idea": "Install over a settings.json with the text {\"a\": 1 : one issue line for the file, no \"install stopped\", and the sign-in step is printed."
+  },
+  {
+   "id": "R4-INCOPILOT-08",
+   "fix_skill": "tdd",
+   "clients": [
+    "copilot",
+    "opencode"
+   ],
+   "windows_only": false,
+   "verified_live": false,
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Low",
+   "reason": "An empty config file ends the sync with an error that names no file",
+   "title": "Sync crashes on an empty settings.json or mcp-config.json",
+   "location": [
+    "clients/copilot/sync.ps1:41",
+    "clients/copilot/sync.ps1:42",
+    "clients/copilot/sync.ps1:77",
+    "clients/copilot/sync.ps1:80",
+    "sync.ps1:33",
+    "clients/opencode/sync.ps1:104",
+    "clients/claude/sync.ps1:90"
+   ],
+   "symbol": "Get-PortableSetting, Get-PortableMcpConfig",
+   "evidence": "ConvertFrom-JsonText gives $null for empty text (common.ps1:178); line 42 then calls `$settings.Remove($key)` and line 80 indexes `$config['mcpServers']`. Own snippet under strict mode 3.0: `You cannot call a method on a null-valued expression` and `Cannot index into a null array`. Claude's part checks this: `if ($settings -isnot [System.Collections.IDictionary]) { $settings = [ordered]@{} }`.",
+   "scenario": "mcp-config.json is an empty file (install.ps1 accepts that and treats it as absent). sync.ps1 -Client copilot stops with a bare PowerShell error that names neither the file nor the cause, and settings.json is not exported either.",
+   "root_cause": "The guard that Claude's sync has is missing in the Copilot and OpenCode parts.",
+   "fix": "When the parsed value is no object, return $null for an empty file (reported as \"absent\") and throw a message with the path for any other type; same in clients/opencode/sync.ps1.",
+   "fix_files": [
+    "clients/copilot/sync.ps1",
+    "clients/opencode/sync.ps1",
+    "tests/install/sync-copilot.test.mjs"
+   ],
+   "test_idea": "An empty mcp-config.json beside a normal settings.json: exit 0, settings.json exported, \"absent: mcp-config.json\" printed, the repo copy of mcp-config.json unchanged."
+  },
+  {
+   "id": "R4-INCOPILOT-09",
+   "fix_skill": "tdd",
+   "clients": [
+    "copilot"
+   ],
+   "windows_only": false,
+   "verified_live": false,
+   "area": "1.1",
+   "area_name": "Correctness",
+   "severity": "Low",
+   "reason": "The uninstall does not see the PC's own hook files in subfolders of hooks/",
+   "title": "The list of Copilot hook files leaves out subfolders, although Copilot reads them",
+   "location": [
+    "clients/copilot/install.ps1:43",
+    "clients/copilot/install.ps1:46",
+    "docs/CLIENT-FACTS.md:116",
+    "uninstall.ps1:433",
+    "uninstall.ps1:606"
+   ],
+   "symbol": "Get-ClientConfigFile",
+   "evidence": "install.ps1:43 \"every hook file Copilot reads (hooks/*.json)\", line 46 Get-ChildItem without -Recurse. CLIENT-FACTS.md:116: \"every `*.json` below `hooks/`, subfolders included, is read as a hook file\".",
+   "scenario": "The PC has its own hooks/mine/guard.json that runs a script of this repo, such as hooks/cc/pre-bash.js. uninstall.ps1 looks for config files that still name repo files, does not see this one, removes the script and reports no issue in the health check. Copilot then runs a hook whose script is gone. The same hook file directly in hooks/ would keep the script or be reported.",
+   "root_cause": "The function was written for the top folder only; the recorded probe says Copilot scans deeper.",
+   "fix": "List hooks/ with -Recurse, relative to the config dir, without the repo's own hooks/cc/client.json and hooks/cc/shell-policy.json; correct the comments in lines 10 and 43.",
+   "fix_files": [
+    "clients/copilot/install.ps1",
+    "tests/install/uninstall.test.mjs"
+   ],
+   "test_idea": "Uninstall with an own hooks/mine/x.json that names hooks/cc/pre-bash.js: that script stays and the output says which config names it."
+  }
+ ]
+}

@@ -1,0 +1,92 @@
+{
+ "packet": "w3-sktech-left",
+ "tasks": [
+  {
+   "task": "OAP-AUD4-W3-SKTECH-01",
+   "outcome": "fixed",
+   "commits": [
+    "tech-guides: bash.md names find, wc and ls as fine inside scripts, not every command it shows"
+   ],
+   "why": "Open review point of w3-sktech-p1 r1a: \"The commands shown above are fine inside scripts\" also covered the bad examples of the guide (rm -rf \"$dir/\"*). The bullet names find, wc and ls again; the part on what the guard blocks is unchanged.",
+   "tests": [
+    "tests/skills/tech-guides.test.mjs > <client> > tech-guides: bash.md names only the recursive ls as blocked, and ties the winpty advice to missing pseudo console support"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "renamed_tests": [],
+   "windows_checks": [],
+   "options": [],
+   "patch": ""
+  },
+  {
+   "task": "OAP-AUD4-W3-SKTECH-04",
+   "outcome": "fixed",
+   "commits": [
+    "tech-guides: security.md holds the storage name rule and the path traversal check in two bullets, the second with its own OWASP source"
+   ],
+   "why": "Open review point of w3-sktech-p1 r1a: one bullet held two rules. Now \"Stored files:\" and \"Path traversal:\"; no rule text was dropped. Different from the proposal: the second bullet cites the OWASP Path Traversal Prevention sheet, because the File Upload sheet only refers to it for the check of the final path. That sheet was fetched and states the resolve, base folder and trailing separator parts.",
+   "tests": [
+    "tests/skills/tech-guides.test.mjs > <client> > tech-guides: security.md asks for the check of the final path, and says from which .NET version XML classes are safe by default"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "renamed_tests": [],
+   "windows_checks": [],
+   "options": [],
+   "patch": ""
+  },
+  {
+   "task": "OAP-AUD4-W3-SKTECH-03",
+   "outcome": "fixed",
+   "commits": [
+    "tech-guides: performance.md gives profiling.sampling a bullet of its own"
+   ],
+   "why": "Open review point of w3-sktech-p1 r1a: the profiler bullet held two rules. profiling.sampling has its own bullet with its link and the reason; the linked page says non-blocking sampling has virtually zero overhead.",
+   "tests": [
+    "tests/skills/tech-guides.test.mjs > <client> > tech-guides: performance.md names the Python profilers of 3.15 and until when the old ones stay"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "renamed_tests": [],
+   "windows_checks": [],
+   "options": [],
+   "patch": ""
+  },
+  {
+   "task": "OAP-AUD4-W3-SKTECH-11",
+   "outcome": "fixed",
+   "commits": [
+    "tech-guides: nextjs.md asks for the ownership check in route handlers and pages too, not only in actions"
+   ],
+   "why": "Open review point of w3-sktech-p3 r1a: the shortened rule covered Server Actions only. It now names every action, route handler and page that loads the resource by id; this restores the scope the line had before and weakens nothing.",
+   "tests": [
+    "tests/skills/tech-guides.test.mjs > <client> > tech-guides: nextjs.md asks for the ownership check in actions, route handlers and pages"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "renamed_tests": [],
+   "windows_checks": [],
+   "options": [],
+   "patch": ""
+  },
+  {
+   "task": "OAP-AUD4-W3-SKTECH-15",
+   "outcome": "fixed",
+   "commits": [
+    "tech-guides: godot.md puts the Object link behind the statement that the page supports"
+   ],
+   "why": "Open review point of w3-sktech-p4 r2a: the Object page supports only the advice to use is_instance_valid(), not that x == null is true. The link moved to that half, the wording stays.",
+   "tests": [
+    "tests/skills/tech-guides.test.mjs > <client> > tech-guides: godot.md does not say that a freed object differs from null"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "renamed_tests": [],
+   "windows_checks": [],
+   "options": [],
+   "patch": ""
+  }
+ ],
+ "needs_files": [],
+ "notes": "Red run w3-sktech-left-red: the five new or changed tests failed on each of the four clients (20 failures, nothing else). [original sentence lost when the fixer of w3-scripts-p2 re-ran this script by mistake; log of w3-sktech-left-green: tests 225: pass 225]. The three places named by the fixers are all tests/skills/tech-guides.test.mjs, which those packets did change; nothing is open there. No handover file exists for this skill. The tests check guide text only."
+}

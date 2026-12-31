@@ -1,0 +1,754 @@
+{
+ "unit": "SKREB",
+ "read_full": [
+  "core/skills/re-dynamic/SKILL.md",
+  "core/skills/re-firmware/SKILL.md",
+  "core/skills/re-game/SKILL.md",
+  "core/skills/re-game/references/consoles.md",
+  "core/skills/re-managed/SKILL.md",
+  "core/skills/re-native/SKILL.md",
+  "core/skills/re-native/references/ghidra-headless.md",
+  "core/skills/re-native/scripts/DecompileExport.java",
+  "core/skills/re-native/scripts/decompile_export.py",
+  "core/skills/re-spec/SKILL.md",
+  "core/skills/re-start/SKILL.md",
+  "core/skills/re-start/references/file-formats.md",
+  "core/skills/re-start/scripts/re_workspace.py",
+  "core/skills/re-start/templates/CONTRACT.md",
+  "core/skills/re-start/templates/FINDINGS.md",
+  "core/skills/re-start/templates/PARITY.md",
+  "core/skills/re-start/templates/README.md",
+  "core/skills/re-start/templates/STATE.md",
+  "core/skills/re-start/tools.md",
+  "core/skills/re-verify/SKILL.md",
+  "core/skills/re-verify/scripts/parity.py",
+  "tests/core/re-verify.test.mjs"
+ ],
+ "read_part": [
+  {
+   "path": "tests/core/re-scripts.test.mjs",
+   "why": "read 1-470 and the script comparison at the end; the rest covers the re-triage scripts of another unit"
+  },
+  {
+   "path": "core/hooks/cc/re-artifacts.js",
+   "why": "reader of targets.json"
+  },
+  {
+   "path": "core/skills/re-triage/scripts/triage.py",
+   "why": "disc layouts and next-step texts"
+  },
+  {
+   "path": "core/scripts/heavy.mjs",
+   "why": "quoting of the command words"
+  },
+  {
+   "path": "installer/common.ps1",
+   "why": "Resolve-Selection"
+  },
+  {
+   "path": "install.ps1",
+   "why": "Save-Selection"
+  },
+  {
+   "path": "clients/claude/install.ps1",
+   "why": "plugins and selection"
+  },
+  {
+   "path": "core/skills/fresh-pc-setup/inventory.json",
+   "why": "group reverse-engineering"
+  }
+ ],
+ "not_read": [],
+ "seeds": [],
+ "findings": [
+  {
+   "id": "R4-SKREB-01",
+   "area": "1.1",
+   "area_name": "Correctness",
+   "severity": "High",
+   "reason": "A wrong rebuild gets a green parity row; no option gives an exact text comparison",
+   "title": "parity run calls differently formatted or different numbers equal, even with --tolerance 0",
+   "location": [
+    "core/skills/re-verify/scripts/parity.py:59",
+    "core/skills/re-verify/scripts/parity.py:149",
+    "core/skills/re-verify/scripts/parity.py:158",
+    "core/skills/re-verify/scripts/parity.py:163",
+    "core/skills/re-verify/scripts/parity.py:271",
+    "core/skills/re-verify/SKILL.md:13"
+   ],
+   "symbol": "numbers_close, same_content",
+   "evidence": "Run (skreb-trial1): \"1.50 007 +5 1e3\" vs \"1.5 7 5 1000\" with --tolerance 0 -> ok, exit 0. \"id 9007199254740993\" vs \"...992\" with tolerance 0 -> ok. \"count 10000000\" vs \"10000005\" by default -> ok. \"1e999\" vs \"5\" -> ok. A written file \"total=10000000\" vs \"total=10000009\" -> ok.",
+   "scenario": "1. The original is a formatter, printer or ID generator (re-spec section 1 names formatters). 2. The rebuild prints 1.5 for 1.50, drops leading zeros or is off by a few in a large integer. 3. parity.py run prints ok and records green. 4. The rebuild ships with the difference.",
+   "root_cause": "Every digit run is turned into a float and compared by value: text form is lost, integers over 2^53 collapse, the relative tolerance also covers whole numbers, and inf makes the comparison always false (so equal). The same function compares written files, although SKILL.md says only numbers in stdout get the tolerance and everything else must be equal.",
+   "fix": "Tolerance 0 means byte equality. With a tolerance: apply it only when at least one of the two numbers has a decimal point or exponent, compare whole numbers as text, treat a non-finite value as different unless the text is equal. Compare written files byte for byte unless the case asks for a tolerance (a case key), and say in the case line when a match used the tolerance. Bring SKILL.md line 13 in step.",
+   "fix_files": [
+    "core/skills/re-verify/scripts/parity.py",
+    "core/skills/re-verify/SKILL.md",
+    "tests/core/re-verify.test.mjs"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Pairs 1.50/1.5, 007/7, 9007199254740993/9007199254740992, 1e999/5 with tolerance 0 -> exit 1; 10000000/10000005 with the default -> exit 1; 1.0000001/1.0000002 with 1e-3 -> exit 0; an output file with a changed number -> exit 1.",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-SKREB-02",
+   "area": "1.1",
+   "area_name": "Correctness",
+   "severity": "Medium",
+   "reason": "Green rows for cases where both programs hung, both crashed or neither wrote the output file",
+   "title": "parity run counts a case as a match when nothing was compared",
+   "location": [
+    "core/skills/re-verify/scripts/parity.py:260",
+    "core/skills/re-verify/scripts/parity.py:217",
+    "core/skills/re-verify/scripts/parity.py:268",
+    "core/skills/re-verify/scripts/parity.py:302",
+    "core/skills/re-verify/scripts/parity.py:462",
+    "tests/core/re-verify.test.mjs:291"
+   ],
+   "symbol": "compare_case, run_with_timeout, run_cases",
+   "evidence": "Run (skreb-trial1): both programs sleep past the timeout -> \"1 of 1 cases match\", \"recorded FR-1 = green\", exit 0. Original crashes with a KeyError on USERPROFILE, rebuild does SystemExit(1) -> \"ok c1\". \"outputs\": [\"result.txt\"] written by neither -> \"ok c1\". parity.py:217 stderr=subprocess.DEVNULL.",
+   "scenario": "1. The original needs USERPROFILE or APPDATA, which the short environment removes, or waits for input. 2. It exits 1 or hangs; the rebuild does too. 3. The run says all cases match and writes a green row; the error text was thrown away, so nobody sees why.",
+   "root_cause": "A timeout, an equal failure and a missing output are treated as results of the original. The partial stdout after a timeout is collected and ignored, stderr is discarded and neither compared nor shown. SKILL.md documents only the double timeout.",
+   "fix": "Give such cases their own state: both timed out, or a declared output missing on both sides -> \"nothing compared\": exit 2 and no green row unless the case declares it (for example \"expect_timeout\": true). Keep stderr, print its last lines when a program ends with a non-zero code, and add \"(both exit N)\" to the case line. Name in SKILL.md that stderr is not compared.",
+   "fix_files": [
+    "core/skills/re-verify/scripts/parity.py",
+    "core/skills/re-verify/SKILL.md",
+    "tests/core/re-verify.test.mjs"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Both sides time out with --parity: not green. A declared output written by neither: not a match. Both exit 1 with text on stderr: the case line shows the code and the text.",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-SKREB-03",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Medium",
+   "reason": "The per-case timeout does not hold; the run stands still as long as the child lives",
+   "title": "On Windows parity run hangs when a program started a child and ended before the timeout",
+   "location": [
+    "core/skills/re-verify/scripts/parity.py:206",
+    "core/skills/re-verify/scripts/parity.py:225",
+    "core/skills/re-verify/scripts/parity.py:228"
+   ],
+   "symbol": "run_with_timeout, kill_process_tree",
+   "evidence": "parity.py:228 `process.stdout.close()` runs while the Windows reader thread of subprocess sits in fh.read() (subprocess.py _readerthread: buffer.append(fh.read())). Model run on CPython 3.13: \"close() returned after 6.0 s\", exactly when the writer went away. taskkill /T /PID of an ended process finds no children.",
+   "scenario": "1. The original is a launcher or server starter: it starts a child that inherits stdout and exits. 2. communicate() waits for the end of the pipe until the timeout. 3. taskkill finds no process with that PID, the child lives on. 4. The second communicate() times out after 5 s. 5. stdout.close() waits for the lock the reader thread holds, without limit.",
+   "root_cause": "The pipe is closed from another thread than the one reading it, and the process tree is found by a parent PID that no longer runs. On POSIX the process group covers this case, and the S7-04 test only has a parent that still runs at the timeout.",
+   "fix": "Do not close the pipe on Windows in that branch (the reader thread is a daemon thread; leave it), or write stdout to a file in the work folder instead of a pipe. Put the program in a job object, or list its children before the wait ends, so that orphans are ended too. End parity.py with a flush and os._exit when a reader thread is still blocked.",
+   "fix_files": [
+    "core/skills/re-verify/scripts/parity.py",
+    "tests/core/re-verify.test.mjs"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Program: start a child that sleeps 40 s with inherited stdout, print, exit at once; case timeout 2: the run ends in under 30 s on Windows.",
+   "windows_only": true,
+   "verified_live": false
+  },
+  {
+   "id": "R4-SKREB-04",
+   "area": "1.1",
+   "area_name": "Correctness",
+   "severity": "Medium",
+   "reason": "One subcommand gives a wrong red result for each named function and no usable names otherwise",
+   "title": "parity funcs does not know the real rz-diff JSON: --function always says \"not listed\" and every difference is named \"?\"",
+   "location": [
+    "core/skills/re-verify/scripts/parity.py:306",
+    "core/skills/re-verify/scripts/parity.py:313",
+    "core/skills/re-verify/scripts/parity.py:347",
+    "core/skills/re-verify/scripts/parity.py:376",
+    "core/skills/re-verify/scripts/parity.py:378",
+    "tests/core/re-verify.test.mjs:203",
+    "core/skills/re-verify/SKILL.md:14"
+   ],
+   "symbol": "compare_functions, judge_function_entries, NAME_KEYS",
+   "evidence": "rizin v0.8.1 and dev, librz/main/rz-diff.c diff_similarity_as_json writes {\"similarity\":N,\"type\":\"COMPLETE\",\"original\":{\"name\":..},\"modified\":{\"name\":..}|null}. A fake rz-diff printing that shape (skreb-trial1): funcs -> \"?: similarity 0.5\", \"?: similarity 0\"; funcs --function main (similarity 1.0) -> \"function main not listed in the rz-diff output\", exit 1.",
+   "scenario": "1. Rizin is installed (toolkit group). 2. The checker runs funcs a b --function main --parity FR-004. 3. The entry exists with similarity 1.0, but the name sits in the nested objects. 4. The script reports a difference and records a red row. Without --function the list of differences names no function.",
+   "root_cause": "The parser was written against an assumed shape (\"Assumed shape of rz-diff\", line 306). The names are one level deeper, an unmatched function is a null side with type UNLIKE, not a state word. The tests fake the assumed shape, so they pass.",
+   "fix": "Read the name from entry[\"original\"][\"name\"] and entry[\"modified\"][\"name\"] (either may be null); null on one side = unmatched (say in which file); --function matches either name. Remove the guessed keys. Record one real rz-diff output as the test fixture.",
+   "fix_files": [
+    "core/skills/re-verify/scripts/parity.py",
+    "tests/core/re-verify.test.mjs"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Fixture in the real shape: --function main -> exit 0; --function helper -> exit 1 and the text names helper; an entry with \"modified\": null -> \"gone: only in the original\".",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-SKREB-05",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Medium",
+   "reason": "Recorded parity results vanish without a message",
+   "title": "Parallel parity.py runs lose rows of PARITY.md",
+   "location": [
+    "core/skills/re-verify/scripts/parity.py:392",
+    "core/skills/re-verify/scripts/parity.py:412",
+    "core/skills/re-verify/SKILL.md:29",
+    "core/skills/re-verify/SKILL.md:30"
+   ],
+   "symbol": "record_row",
+   "evidence": "Run (skreb-trial2): 12 parallel \"bytes ... --parity FR-n\" calls into one repo -> \"rows of 12 parallel: 4\". SKILL.md:29-30 tells the agent to run in the background and to use one cases file per requirement.",
+   "scenario": "1. The checker splits the cases by requirement into several files and starts the runs in the background. 2. Two runs end close together. 3. Each reads PARITY.md, changes its own row and writes the whole file. 4. The later write removes the row of the earlier one; both printed \"recorded\".",
+   "root_cause": "Read-change-write of the whole file without a lock, and the write is not atomic (a kill in between leaves a cut file).",
+   "fix": "Take a lock file beside PARITY.md (exclusive create, short wait, stale after some seconds), read again under the lock, write a temporary file in the same folder and os.replace it.",
+   "fix_files": [
+    "core/skills/re-verify/scripts/parity.py",
+    "tests/core/re-verify.test.mjs"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Start 12 parallel runs with different ids: 12 rows afterwards.",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-SKREB-06",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Low",
+   "reason": "A match is reported as a difference to a caller that reads the exit code",
+   "title": "An error while recording the row ends with a traceback and exit 1, which means \"difference\"",
+   "location": [
+    "core/skills/re-verify/scripts/parity.py:467",
+    "core/skills/re-verify/scripts/parity.py:454",
+    "core/skills/re-verify/SKILL.md:8"
+   ],
+   "symbol": "main",
+   "evidence": "Run (skreb-trial1): two equal files, PARITY.md with a byte that is not UTF-8 -> \"UnicodeDecodeError: ... invalid start byte\", exit 1. record_row stands outside the try block of line 444.",
+   "scenario": "1. PARITY.md is open in a program that locks it, is read-only or was saved in another encoding. 2. parity.py compares two equal files and prints equal. 3. record_row raises. 4. Python ends with exit 1, which SKILL.md defines as \"difference\".",
+   "root_cause": "Only the comparison is inside the try block, not the write of the row.",
+   "fix": "Put record_row in the same error handling: print \"not recorded: <reason>\" to stderr and return 2.",
+   "fix_files": [
+    "core/skills/re-verify/scripts/parity.py",
+    "tests/core/re-verify.test.mjs"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "PARITY.md as invalid UTF-8 (or as a folder) and two equal files: exit 2, one line on stderr, no traceback.",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-SKREB-07",
+   "area": "1.1",
+   "area_name": "Correctness",
+   "severity": "Low",
+   "reason": "The table loses what the row checks",
+   "title": "A rerun without --item replaces the requirement text of the row with the subcommand name",
+   "location": [
+    "core/skills/re-verify/scripts/parity.py:467",
+    "core/skills/re-verify/scripts/parity.py:401",
+    "core/skills/re-verify/SKILL.md:36"
+   ],
+   "symbol": "main, record_row",
+   "evidence": "Run (skreb-trial2): --parity FR-1 --item \"header rule\", then the same without --item -> \"| FR-1 | bytes | green | ...\". SKILL.md:36 \"the checker reruns that row\".",
+   "scenario": "1. The checker records FR-1 with its text. 2. After a fix it reruns the command with --parity FR-1 only. 3. The item cell now says \"bytes\" or \"run\".",
+   "root_cause": "The default for a missing --item is the command name also when the row already exists.",
+   "fix": "When the row exists and --item is not given, keep the item cell of the old row.",
+   "fix_files": [
+    "core/skills/re-verify/scripts/parity.py",
+    "tests/core/re-verify.test.mjs"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Record with --item, record again without: the item text stays.",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-SKREB-08",
+   "area": "1.1",
+   "area_name": "Correctness",
+   "severity": "Low",
+   "reason": "A folder comparison can be green although part of a tree was never read",
+   "title": "parity tree and the folder hash skip folders they cannot read and links to folders, and still say \"equal\"",
+   "location": [
+    "core/skills/re-verify/scripts/parity.py:104",
+    "core/skills/re-verify/scripts/parity.py:143",
+    "core/skills/re-start/scripts/re_workspace.py:62"
+   ],
+   "symbol": "list_files, sha256_of_folder",
+   "evidence": "Run (skreb-trial1): a folder with mode 000 only in A -> \"equal (0 files)\", exit 0; a link to a folder only in A -> \"equal (0 files)\"; an empty folder only in A -> the same. skreb-trial2: the hash of a target folder did not change after a folder link was added.",
+   "scenario": "1. An extracted firmware or app tree holds a folder that cannot be listed (access denied, path too long on Windows) or links to folders. 2. os.walk skips the first silently and gives the second in its list of folders, which the code ignores. 3. The result is equal and a green row.",
+   "root_cause": "os.walk is called without onerror, and its second list (folder names) is never looked at.",
+   "fix": "Pass onerror that raises (exit 2 \"cannot check\"), and treat entries of the folder list that are links or junctions as entries counted by their link text, in both scripts. Say in the result how many empty folders differ, or that empty folders are not compared.",
+   "fix_files": [
+    "core/skills/re-verify/scripts/parity.py",
+    "core/skills/re-start/scripts/re_workspace.py",
+    "tests/core/re-verify.test.mjs"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "A tree with a folder link only on one side: exit 1. A folder that cannot be listed: exit 2.",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-SKREB-09",
+   "area": "1.1",
+   "area_name": "Correctness",
+   "severity": "Medium",
+   "reason": "Exports land inside the target and change its hash, or the first step ends with an error and a half-made workspace",
+   "title": "re_workspace.py init uses the target itself as the scratch folder, or fails, when the target lies in <temp>/re/ as the skill says",
+   "location": [
+    "core/skills/re-start/scripts/re_workspace.py:182",
+    "core/skills/re-start/scripts/re_workspace.py:183",
+    "core/skills/re-start/SKILL.md:17",
+    "core/skills/re-start/SKILL.md:18"
+   ],
+   "symbol": "init (scratch_dir)",
+   "evidence": "SKILL.md:17 \"unpack a zip first, into its own folder under `<temp>/re/`\". Run (skreb-trial1): init <temp>/claude/re/app -> \"scratch <temp>/claude/re/app\"; after an export there a second init says \"target changed\". init <temp>/claude/re/app.exe -> \"cannot init: [Errno 17] File exists\", exit 2, with four templates written and no targets.json.",
+   "scenario": "1. The agent unpacks app.zip into <temp>/re/app and runs init on that folder. 2. The printed scratch folder is the target folder. 3. The Ghidra project, decompiled.c and captures go there. 4. The next init reports a changed target and overwrites the recorded hash. For a single file copied to <temp>/re/app.exe, init stops after it wrote STATE.md.",
+   "root_cause": "The scratch path is <temp>/<name>/re/<basename> with no check whether the target is that path, and the templates are written before the folder is made.",
+   "fix": "When the target is, holds or lies in the scratch path, use <basename>-work (print it) and take that name in STATE.md too. Work out and create the scratch folder before any template is written. Say in SKILL.md where to unpack (for example <temp>/re/<name>/target/).",
+   "fix_files": [
+    "core/skills/re-start/scripts/re_workspace.py",
+    "core/skills/re-start/SKILL.md",
+    "tests/core/re-verify.test.mjs"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "init on <temp>/claude/re/app and on <temp>/claude/re/app.exe: exit 0, the scratch folder differs from the target, a file written there does not change the next hash.",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-SKREB-10",
+   "area": "1.1",
+   "area_name": "Correctness",
+   "severity": "Medium",
+   "reason": "The recorded hash of the first build is lost and both builds share one scratch folder",
+   "title": "Two targets with the same file name overwrite each other in the workspace",
+   "location": [
+    "core/skills/re-start/scripts/re_workspace.py:121",
+    "core/skills/re-start/scripts/re_workspace.py:126",
+    "core/skills/re-start/scripts/re_workspace.py:171",
+    "core/skills/re-start/scripts/re_workspace.py:182",
+    "core/skills/re-native/SKILL.md:24",
+    "core/skills/re-start/templates/README.md:12"
+   ],
+   "symbol": "update_targets, init",
+   "evidence": "Run (skreb-trial2): init v1/app.exe, then init v2/app.exe -> \"target changed: 4355a46b... -> 53c234e5...; STATE.md SHA-256 line updated\"; targets.json holds one entry; both print scratch .../re/app.exe. re-native SKILL.md:24 \"Two builds of the same program: diff exports\".",
+   "scenario": "1. The agent compares two versions of the same program, both named app.exe. 2. The second init is taken for a changed first target. 3. STATE.md and targets.json now describe version 2 only, and decompiled.c of version 2 replaces the one of version 1 in the shared scratch folder.",
+   "root_cause": "The entry and the scratch folder are keyed by the basename; the path of the target is not stored or compared.",
+   "fix": "Store the source path (or a label) in the entry. Same name from another path: refuse with a clear line and take --name <label>, used for the entry, the scratch folder and STATE.md. When STATE.md already describes another target, print that the new one is not in it.",
+   "fix_files": [
+    "core/skills/re-start/scripts/re_workspace.py",
+    "core/skills/re-start/SKILL.md",
+    "core/skills/re-start/templates/README.md",
+    "tests/core/re-verify.test.mjs"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Two files of the same name in two folders: the second init without --name exits 2 and changes nothing; with --name there are two entries and two scratch folders.",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-SKREB-11",
+   "area": "1.1",
+   "area_name": "Correctness",
+   "severity": "Medium",
+   "reason": "The main step of re-native stops with \"Directory not found\" as written",
+   "title": "The Ghidra export command fails on every first run: its project folder does not exist",
+   "location": [
+    "core/skills/re-native/SKILL.md:14",
+    "core/skills/re-native/references/ghidra-headless.md:7",
+    "core/skills/re-start/scripts/re_workspace.py:183"
+   ],
+   "symbol": "Export, then read slices",
+   "evidence": "Run with the real Ghidra 12.1.4 (the pinned zip) and the command as written: \"ERROR Abort due to Headless analyzer error: Directory not found: .../ghidra\", DefaultProjectManager.createProject, exit 1. re_workspace.py creates only <temp>/re/<target>/; no text says to create the ghidra subfolder. With the folder made first the same command works.",
+   "scenario": "1. The agent runs init, then the command of step 1. 2. Ghidra starts, wants to create the project in <temp>/re/<target>/ghidra and stops, because analyzeHeadless does not create the project location. 3. The agent has to find the cause itself; behind heavy.mjs that costs a slot and a start.",
+   "root_cause": "The command assumes that analyzeHeadless creates the project folder.",
+   "fix": "Create the folder in the command text (mkdir -p \"<temp>/re/<target>/ghidra\" first) in both files, or let re_workspace.py init create the ghidra subfolder and say so.",
+   "fix_files": [
+    "core/skills/re-native/SKILL.md",
+    "core/skills/re-native/references/ghidra-headless.md"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Text test: the command block of both files is preceded by the creation of the project folder.",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-SKREB-12",
+   "area": "1.1",
+   "area_name": "Correctness",
+   "severity": "Medium",
+   "reason": "Function limit, time limit, -analysisTimeoutPerFile and -deleteProject are dropped without a message",
+   "title": "The empty name filter \"\" cuts off the rest of the analyzeHeadless.bat command on Windows",
+   "location": [
+    "core/skills/re-native/references/ghidra-headless.md:7",
+    "core/skills/re-native/references/ghidra-headless.md:5",
+    "core/skills/re-native/scripts/DecompileExport.java:25"
+   ],
+   "symbol": "Java post-script arguments",
+   "evidence": "ghidra-headless.md:7 \"a limit alone needs `\"\"` before it\". support/analyzeHeadless.bat of the pinned Ghidra 12.1.4, loop over the arguments: `if \"%~1\" == \"\" goto cont`. The first empty argument ends the loop. On Linux the shell script passes it (checked: 20 functions exported).",
+   "scenario": "1. The agent wants 200 functions and no filter: ... DecompileExport.java out.c \"\" 200 600 -analysisTimeoutPerFile 300 -deleteProject. 2. The batch file stops at \"\" and passes only the arguments before it. 3. The export runs with 4000 functions and 1200 s, the analysis has no time limit and the project stays.",
+   "root_cause": "The text describes the argument handling of the script, not of the Windows launcher in front of it.",
+   "fix": "Accept a word that is not empty as \"no filter\" in both scripts (for example \"*\" or \"-\") and document only that; keep \"\" working where it arrives. Correct the header comments of DecompileExport.java and decompile_export.py too.",
+   "fix_files": [
+    "core/skills/re-native/references/ghidra-headless.md",
+    "core/skills/re-native/scripts/DecompileExport.java",
+    "core/skills/re-native/scripts/decompile_export.py",
+    "tests/core/re-scripts.test.mjs"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Static test: the reference names the placeholder, not \"\", and both scripts read it as no filter. On Windows: an export with \"*\" 20 ends with \"reached max_funcs=20\".",
+   "windows_only": true,
+   "verified_live": false
+  },
+  {
+   "id": "R4-SKREB-13",
+   "area": "1.1",
+   "area_name": "Correctness",
+   "severity": "Medium",
+   "reason": "The route for the usual PlayStation dump format stops at its first step",
+   "title": "The skills send raw BIN disc images to 7z x, which cannot open them",
+   "location": [
+    "core/skills/re-game/references/consoles.md:20",
+    "core/skills/re-start/SKILL.md:37"
+   ],
+   "symbol": "Disc images",
+   "evidence": "consoles.md:20 \"raw 2352-byte BIN sectors) opens with `7z x`\". Run with 7-Zip 25.01: a small ISO 9660 image lists SYSTEM.CNF; the same image as 2352-byte sectors, mode 1 and mode 2 -> \"ERROR: m2.bin : Cannot open the file as archive\". CD001 sits at 0x9319 in the mode 2 image (PlayStation), the text names only 0x9311 (mode 1).",
+   "scenario": "1. The owner has a BIN/CUE dump of a disc. 2. triage.py names it and the table says 7z x into a fresh folder. 3. 7-Zip refuses it. 4. No other step is given; the agent takes the image for damaged or packed.",
+   "root_cause": "7-Zip reads ISO 9660 only with 2048-byte sectors (IsoIn.h: kBlockSize = 1 << 11); the text assumes it also strips raw sectors.",
+   "fix": "Add the step: turn the data track into a 2048-byte ISO first (a short script in <temp>: for each 2352-byte sector take 2048 bytes from offset 16 in mode 1, 24 in mode 2 form 1; or bchunk under WSL), then 7z x. Name both offsets (0x9311 mode 1, 0x9319 mode 2). The next-step texts disc-psx and disc-cue of re-triage/scripts/triage.py (lines 144 to 148) need the same words.",
+   "fix_files": [
+    "core/skills/re-game/references/consoles.md",
+    "core/skills/re-start/SKILL.md",
+    "core/skills/re-triage/scripts/triage.py",
+    "tests/core/re-scripts.test.mjs"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "triage.py on a raw 2352-byte image: the next step names the conversion before 7z x.",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-SKREB-14",
+   "area": "1.1",
+   "area_name": "Correctness",
+   "severity": "Low",
+   "reason": "A raw import with the values of the table fails or puts the code at the wrong address",
+   "title": "The console table holds a language id Ghidra rejects and a wrong place for the N64 code",
+   "location": [
+    "core/skills/re-game/references/consoles.md:13",
+    "core/skills/re-game/references/consoles.md:11"
+   ],
+   "symbol": "Ghidra language / loader; Where the executable sits",
+   "evidence": "Run with Ghidra 12.1.4: -processor Z80:LE:16:default -> \"InvalidInputException: Unsupported language: Z80:LE:16:default\", exit 1; -processor z80:LE:16:default -> import succeeded. consoles.md:11 \"boot code after the header, loaded to 0x80000400\".",
+   "scenario": "Mega Drive sound program: the import with the id of the table stops. N64: the agent imports the ROM from offset 0x40 (right after the header) at 0x80000400; the boot code there runs from the RSP memory, and the game code starts at offset 0x1000. All addresses are off by 0xFC0, so jumps and pointers do not fit.",
+   "root_cause": "The ids and offsets were written without a check against Ghidra; language ids are case-sensitive.",
+   "fix": "Write z80:LE:16:default. N64: header 0x00 to 0x3F, boot code 0x40 to 0xFFF, game code from offset 0x1000 loaded to the entry point at header +0x08 (usually 0x80000400; some boot chips shift it).",
+   "fix_files": [
+    "core/skills/re-game/references/consoles.md"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "A small test holds the list of language ids of the pinned Ghidra and checks every id named in consoles.md and triage.py against it.",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-SKREB-15",
+   "area": "5.1",
+   "area_name": "Documentation",
+   "severity": "Medium",
+   "reason": "The agent gives up the parity oracle for the usual form of a published .NET app",
+   "title": "re-managed says ilspycmd cannot extract an assembly from a single-file bundle; it can",
+   "location": [
+    "core/skills/re-managed/SKILL.md:26"
+   ],
+   "symbol": ".NET notes",
+   "evidence": "re-managed SKILL.md:26 \"An assembly that exists only inside a bundle cannot be extracted by `ilspycmd`\". ILSpy tag v11.2 (the version the note names), IlspyCmdProgram.cs:226: [Option(\"-d|--dump-package\", \"Dump package assemblies into a folder. This requires the output directory option.\")]; DumpPackageAssemblies writes every entry of the bundle. The option is there since at least v9.1.",
+   "scenario": "1. The target is a self-contained single-file app. 2. The agent wants to run the original methods for re-verify. 3. The note says there is no way for that case. 4. The agent rebuilds from decompiled source (which the note calls untested) or drops the comparison with the original.",
+   "root_cause": "Only --bundle-entry was tried; the missing option was written down as a limit of the tool.",
+   "fix": "Replace the sentence: ilspycmd -d -o <out> <exe> writes the assemblies of the bundle (ask before the first run of extracted code, as re-dynamic says); then reference the wanted .dll from the console project. Test it once on Windows.",
+   "fix_files": [
+    "core/skills/re-managed/SKILL.md"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Not testable without the tool; a text check that the note names --dump-package.",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-SKREB-16",
+   "area": "5.1",
+   "area_name": "Documentation",
+   "severity": "Medium",
+   "reason": "An agent that adds the reverse-engineering group drops the other groups the owner chose",
+   "title": "The toolkit command in tools.md replaces the stored choice of tools and switches off optional Claude plugins",
+   "location": [
+    "core/skills/re-start/tools.md:3",
+    "core/skills/re-triage/scripts/check_tools.py:83"
+   ],
+   "symbol": "Reverse-engineering tools, install line",
+   "evidence": "tools.md:3 \"install.ps1 -Set Pick -Optional reverse-engineering\". installer/common.ps1 Resolve-Selection returns only the names of -Optional; Save-Selection keeps an old name only when it is not in the inventory; clients/claude/install.ps1:149 \"$EnabledPlugins.Remove($pluginId)\" for each inventory plugin outside the choice.",
+   "scenario": "1. The PC was set up with python, claude-extending and claude-web. 2. The agent installs the group with the line of tools.md. 3. selection.json now holds reverse-engineering only, the plugins of the other two groups go from settings.json, and later installs no longer cover them. Without -Clients the line also stops in a run that is not interactive.",
+   "root_cause": "-Optional names the whole choice, not an addition; the text presents it as the way to add one group.",
+   "fix": "Name setup.ps1 -Only reverse-engineering first (it adds tools and records nothing). For install.ps1 say that -Optional replaces the stored choice: list the present groups (the \"chosen\" list of selection.json) together with reverse-engineering, and name -Clients. Same words in the hints of check_tools.py.",
+   "fix_files": [
+    "core/skills/re-start/tools.md",
+    "core/skills/re-triage/scripts/check_tools.py"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Text test: the install line of tools.md names setup.ps1 -Only first and the words \"replaces the stored choice\".",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-SKREB-17",
+   "area": "5.1",
+   "area_name": "Documentation",
+   "severity": "Medium",
+   "reason": "The person or agent who has read the original code also writes the new code, although the owner chose to keep them apart",
+   "title": "The re-verify loop breaks the clean-room option of re-spec",
+   "location": [
+    "core/skills/re-verify/SKILL.md:34",
+    "core/skills/re-verify/SKILL.md:36",
+    "core/skills/re-spec/SKILL.md:18",
+    "core/skills/re-start/templates/CONTRACT.md:3"
+   ],
+   "symbol": "Loop",
+   "evidence": "re-verify SKILL.md:34 \"Reverser (see `re-native`) writes or fixes the rebuilt code from findings; the behaviour contract is `CONTRACT.md`\". re-spec SKILL.md:18 \"the implementer reads only the contract and the requirements, never the workspace\".",
+   "scenario": "1. The owner picks the clean-room option. 2. CONTRACT.md is written and the implementer builds from it. 3. A parity row is red. 4. Step 3 of the loop tells the reverser to find the cause in the original and to fix the code himself. The new code now comes from someone who read the decompiled source.",
+   "root_cause": "The loop knows two roles and names CONTRACT.md, which exists only for the clean-room option, but has no branch for that option.",
+   "fix": "Add the branch: under the clean-room option the reverser changes only FINDINGS.md and CONTRACT.md, and the implementer (who sees contract, requirements and the parity output) changes the code. Step 1: \"from findings, or under the clean-room option from CONTRACT.md only\".",
+   "fix_files": [
+    "core/skills/re-verify/SKILL.md"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Text test: the loop of re-verify names the clean-room option and the implementer.",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-SKREB-18",
+   "area": "5.1",
+   "area_name": "Documentation",
+   "severity": "Low",
+   "reason": "The agent writes a file that the check refuses, or guesses where the evidence goes",
+   "title": "re-spec asks for lines the requirements format and its checker do not know, and for a case prefix parity.py cannot select",
+   "location": [
+    "core/skills/re-spec/SKILL.md:11",
+    "core/skills/re-spec/SKILL.md:13",
+    "core/skills/re-spec/SKILL.md:14",
+    "core/skills/re-verify/SKILL.md:30",
+    "core/skills/project-requirements/SKILL.md:17"
+   ],
+   "symbol": "Requirements",
+   "evidence": "re-spec SKILL.md:14 \"Every requirement has an `evidence:` line\". project-requirements has table rows \"| ID | Requirement | Source | Verification |\". Run (skreb-trial3): FR-001 as a list item with evidence: and Acceptance: lines -> \"no requirement rows found\", exit 1; as a table row with \"F-001 (read)\" as source -> ok. parity.py run has no option to pick cases by name.",
+   "scenario": "1. The agent writes requirements with evidence and Acceptance lines, as asked. 2. tasks.mjs requirements finds no rows. 3. It then puts all cases in one cases.json with prefixes render-* and safe-*, wants one row per requirement, and finds in re-verify that each requirement needs its own file.",
+   "root_cause": "re-spec names the format of project-requirements but describes another one; the prefix idea has no counterpart in the script.",
+   "fix": "Say where it goes in the table: finding ids and labels in Source, \"unconfirmed\" plus a Q-### row for open ones. Either add --cases <glob> to parity.py run, or say \"one cases file per requirement\" in re-spec as re-verify does.",
+   "fix_files": [
+    "core/skills/re-spec/SKILL.md"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Text test: re-spec names the Source column; tasks.mjs requirements accepts the example row.",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-SKREB-19",
+   "area": "4.1",
+   "area_name": "Windows",
+   "severity": "Medium",
+   "reason": "In the normal session the check fails, so a PC with Windows Sandbox looks like one without",
+   "title": "The check for Windows Sandbox needs an elevated shell",
+   "location": [
+    "core/skills/re-dynamic/SKILL.md:11"
+   ],
+   "symbol": "Sandbox first",
+   "evidence": "re-dynamic SKILL.md:11 \"check Windows Sandbox with `Get-WindowsOptionalFeature -Online -FeatureName Containers-DisposableClientVM`\". The DISM cmdlets with -Online stop with \"The requested operation requires elevation.\" in a shell without administrator rights. Not run here (Linux).",
+   "scenario": "1. The agent runs in a normal, not elevated session. 2. The command gives an error instead of a state. 3. The next words of the rule are \"neither available: stop and ask\", so the runtime step ends although the sandbox is there.",
+   "root_cause": "A cmdlet that needs administrator rights is used for a plain read, and the text does not say what an error means.",
+   "fix": "Use a check that needs no rights: Test-Path \"$env:WINDIR\\System32\\WindowsSandbox.exe\", or Get-CimInstance Win32_OptionalFeature -Filter \"Name='Containers-DisposableClientVM'\" (InstallState 1 = on). Settle on Windows which one works in a normal shell.",
+   "fix_files": [
+    "core/skills/re-dynamic/SKILL.md"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "On Windows in a shell without administrator rights: the new check gives the state on a PC with and without the feature.",
+   "windows_only": true,
+   "verified_live": false
+  },
+  {
+   "id": "R4-SKREB-20",
+   "area": "5.1",
+   "area_name": "Documentation",
+   "severity": "Low",
+   "reason": "A newer Ghidra by hand does not fit the GhidraMCP extension, and GHIDRA_INSTALL_DIR stays unset",
+   "title": "The Ghidra set-up text sends the agent to a manual download although the toolkit installs the pinned version",
+   "location": [
+    "core/skills/re-native/references/ghidra-headless.md:3",
+    "core/skills/re-start/tools.md:10",
+    "core/skills/re-start/tools.md:41"
+   ],
+   "symbol": "Ghidra headless",
+   "evidence": "ghidra-headless.md:3 \"Needs Ghidra (zip from https://github.com/.../releases, not in winget)\" with \"Unzip Ghidra outside the repo\". tools.md:10 \"toolkit: pinned release zip, SHA-256 checked\"; tools.md:41 \"needs Ghidra 12.1.4 exactly\".",
+   "scenario": "1. re-native points to this file for the set-up. 2. The agent downloads the newest release by hand, without a hash check. 3. ghidra-mcp refuses or misbehaves with it, and the headless server finds no GHIDRA_INSTALL_DIR.",
+   "root_cause": "The line dates from before the toolkit item `ghidra` and names only the toolkit item of the JDK.",
+   "fix": "Start with: toolkit item `ghidra` (tools.md; sets GHIDRA_INSTALL_DIR, which is <ghidra> below); by hand only when the toolkit cannot be used, then version 12.1.4.",
+   "fix_files": [
+    "core/skills/re-native/references/ghidra-headless.md"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Text test: ghidra-headless.md names the toolkit item `ghidra`.",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-SKREB-21",
+   "area": "1.1",
+   "area_name": "Correctness",
+   "severity": "Low",
+   "reason": "The map of a library with many exports looks complete when it is not",
+   "title": "DecompileExport.java cuts the entry point list at 200 without saying so",
+   "location": [
+    "core/skills/re-native/scripts/DecompileExport.java:209",
+    "core/skills/re-native/scripts/decompile_export.py:163",
+    "core/skills/re-native/SKILL.md:14",
+    "tests/core/re-scripts.test.mjs:920"
+   ],
+   "symbol": "run (entry points)",
+   "evidence": "DecompileExport.java:209 \"while (eps.hasNext() && n < 200)\" with no line after the loop; the Python variant writes \"  ... (truncated)\" at 200, and the imports list has such a line in both. The test that compares the scripts does not look at this limit.",
+   "scenario": "1. The target is a DLL with more than 200 exports. 2. re-native says the map holds the exports and to start from the exported functions. 3. The agent reads 200 entries in address order and takes the missing function for not exported.",
+   "root_cause": "The Java and Python variants were brought in step for imports and strings, not for entry points.",
+   "fix": "Print \"  ... (truncated)\" when eps.hasNext() is still true after the loop (in Python only then too: today it also prints it at exactly 200), use one named limit in both scripts and add it to the comparing test.",
+   "fix_files": [
+    "core/skills/re-native/scripts/DecompileExport.java",
+    "core/skills/re-native/scripts/decompile_export.py",
+    "tests/core/re-scripts.test.mjs"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Comparing test: both scripts hold the same MAX_ENTRY_POINTS_SHOWN and the truncated line in the entry point block.",
+   "windows_only": false,
+   "verified_live": false
+  }
+ ]
+}

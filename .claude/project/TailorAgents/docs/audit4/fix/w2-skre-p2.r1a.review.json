@@ -1,0 +1,23 @@
+{
+ "packet": "w2-skre-p2",
+ "round": "r1a",
+ "verdict": "ok",
+ "issues": [
+  {
+   "task": "OAP-AUD4-W2-SKRE-12",
+   "severity": "should",
+   "place": "core/skills/re-triage/scripts/extract_endpoints.py:102",
+   "problem": "Rare: a UTF-16 string that directly follows an ASCII string of 1 to 5 characters and its one end NUL still gets the last ASCII letter in front (\"chttps://...\"). URL_RE starts with \\b, so the URL is lost without a hint. The comment above UTF16_RUN_RE says without a limit that this letter is no part of the UTF-16 string; that is only true behind ASCII strings of 6 or more characters.",
+   "proof": "logs/w2-skre-p2-r1a-t1.log: MZ 00 00 + \"abc\\0\" (also \"a\\0\", \"open\\0\", \"%s=%d\\0\") + UTF-16LE https://wide.example.io/api gives an empty url list, while triage.py finds it; behind \"abcdef\\0\" it is found. In 366 real PE files on this machine (82307 UTF-16 runs) the start is clearly wrong in about 2 cases (\"Sun\\0\" + KERNEL32.DLL gives nKERNEL32.DLL), and none of them was a URL. Lowering {5} to {2} is worse there: about 17 runs, most of them .NET strings, then lose their real first letter.",
+   "change": "Optional: say the limit in the comment (ASCII strings shorter than 6 characters), or let a URL also start behind one stray letter in UTF-16 runs. Do not simply lower the 5."
+  },
+  {
+   "task": "OAP-AUD4-W2-SKRE-10",
+   "severity": "should",
+   "place": "core/skills/re-triage/scripts/_redact.py:158",
+   "problem": "Rare: a complete key (BEGIN and END line) whose lines hold fewer than 40 base64 characters and stand in code or comment signs that is_key_material() does not strip is now printed whole; before the change it was hidden up to the END line. The rule for complete keys asks for a run of 40 characters in the first 5 lines, so it does not start for such a key.",
+   "proof": "logs/w2-skre-p2-r1a-t1.log, line \"32 True\": body wrapped at 32 characters as key += \"...\";, # or * comment lines, sb.append(\"...\\n\");, <v>...</v> keeps all body lines in the output of drop_private_key_bodies. At widths 48, 64, 70 and 76 nothing of a complete key shows in any of the 22 forms. PEM writers use 64 or 76, so this needs a hand-wrapped key.",
+   "change": "Optional: for the rule with an END line accept a shorter run (for example 24 characters with a digit and both letter cases) in the first 5 lines, and add one 32-character form to the test."
+  }
+ ]
+}

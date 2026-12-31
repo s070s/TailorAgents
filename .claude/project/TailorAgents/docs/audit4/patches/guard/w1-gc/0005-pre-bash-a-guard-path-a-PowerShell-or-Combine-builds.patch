@@ -1,0 +1,185 @@
+From ac0b102dda457296fdede581b4935e76a56ad4cb Mon Sep 17 00:00:00 2001
+From: s070s <owner@example.com>
+Date: Sun, 27 Dec 2026 10:19:27 +0000
+Subject: [PATCH 05/22] pre-bash: a guard path a PowerShell ( ), + or Combine
+ builds from loop values is followed into a pipe, a method call and a
+ variable, so Get-ChildItem (Join-Path $HOME ".x\$f") | Remove-Item and $p =
+ (Join-Path ...); Copy-Item x $p are refused
+
+---
+ core/hooks/cc/pre-bash.js      | 78 +++++++++++++++++++++++-----------
+ tests/core/pre-bash.cases.json | 12 ++++++
+ 2 files changed, 66 insertions(+), 24 deletions(-)
+
+diff --git a/core/hooks/cc/pre-bash.js b/core/hooks/cc/pre-bash.js
+index 30b9021..f0b53e3 100644
+--- a/core/hooks/cc/pre-bash.js
++++ b/core/hooks/cc/pre-bash.js
+@@ -5884,9 +5884,10 @@ function builtPathTexts(command, name, start, context) {
+ 
+ // The calls and commands whose argument the path is, the nearest first, each as its words before and after that argument:
+ // those glued to it ([IO.File]::Delete($d), then the command around each ( it stands in. _ stands for another ( ) there.
++// `pipe`: the command a | after it gives its output to; `ownPipe`: the one that gets the path itself (Join-Path ... | x).
+ function pathTakers(command, start) {
+   const own = command.words.slice(start).map(token => token.value).join(' ');
+-  const calls = [...own.matchAll(/(?:\[[\w.]+\]::|\.)\w+(?=\()/g)].map(match => ({ before: [match[0]], after: [] })).reverse();
++  const calls = [...own.matchAll(/(?:\[[\w.]+\]::|\.)\w+(?=\()/g)].map(match => ({ before: [match[0]], after: [], pipe: null })).reverse();
+   // (a quoted text at the head of an expression keeps its quote: 'x ' + ( ) runs no command)
+   const textOf = (token, index) => (token.quoted && index === 0 ? `'${token.value}'` : token.value.replace(/\($/, ''));
+   const takers = [];
+@@ -5900,7 +5901,7 @@ function pathTakers(command, start) {
+       } else if (GROUP_OPENERS.has(operator) && closed > 0) {
+         closed--;
+       } else if (operator === '(') {
+-        takers.push({ before: [], after: [] });
++        takers.push({ before: [], after: [], pipe: null });
+       } else if (operator !== WORD_PAREN && closed === 0) {
+         ended = true;
+         break;
+@@ -5910,44 +5911,67 @@ function pathTakers(command, start) {
+   }
+   let level = 0;
+   let depth = 0;
++  let ownPipe = null;
++  // (what stands after a | is no argument)
++  let piped = false;
+   for (let current = command; current && level <= takers.length; current = current.next) {
+-    if (current !== command && depth === 0 && level > 0) takers[level - 1].after.push(...current.words.map(token => token.value));
++    if (current !== command && depth === 0 && level > 0 && !piped) takers[level - 1].after.push(...current.words.map(token => token.value));
+     for (const operator of current.afterRawOperators || []) {
+       if (operator === ')') {
+-        if (depth === 0) level++;
+-        else depth--;
++        if (depth === 0) {
++          level++;
++          piped = false;
++        } else {
++          depth--;
++        }
+       } else if (GROUP_OPENERS.has(operator)) {
+-        if (depth === 0 && level > 0 && level <= takers.length) takers[level - 1].after.push('_');
++        if (depth === 0 && level > 0 && level <= takers.length && !piped) takers[level - 1].after.push('_');
+         depth++;
++      } else if (operator === '|' && depth === 0) {
++        if (level === 0 && !piped) ownPipe = current.next;
++        else if (!piped && level <= takers.length) takers[level - 1].pipe = current.next;
++        piped = true;
+       } else if (operator !== WORD_PAREN && depth === 0) {
+-        return [...calls, ...takers];
++        return { takers: [...calls, ...takers], ownPipe };
+       }
+     }
+   }
+-  return [...calls, ...takers];
++  return { takers: [...calls, ...takers], ownPipe };
+ }
+ 
+ const READING_VERB = /^(?:get|test|import|measure|compare|resolve|read)-/;
+ 
++// The properties of an item that give its path again: (Get-Item x).FullName
++const PATH_MEMBER = /^\.(?:fullname|pspath|path|providerpath)$/i;
++
+ // True when what takes a path a ( ) builds may write it. The nearest command decides, with the path as its next argument
+ // (Copy-Item x ( ) writes it, Copy-Item ( ) x reads it); a keyword, an assignment, a cast, a call that only makes a text and
+-// a command that only shows the name hand it on.
++// a command that only shows the name hand it on. Get-Item and the like hand on the items it names: to a method
++// ((Get-Item ( )).Delete()), and to a pipe, whose next command is marked as fed with a guard (checkInstalledGuards).
+ function pathMayBeWritten(command, start) {
+-  for (const { before: words, after } of pathTakers(command, start)) {
++  const { takers, ownPipe } = pathTakers(command, start);
++  const feed = consumer => {
++    if (consumer) consumer.fedGuardNames = true;
++  };
++  feed(ownPipe);
++  for (const { before: words, after, pipe } of takers) {
++    if (after.length > 0 && ITEM_WRITE_METHOD.test(`${after[0]}(`)) return true;
++    if (/^\./.test(after[0] || '') && !PATH_MEMBER.test(after[0])) return false;
+     if (POWERSHELL_ASSIGNMENT_OPS.has(words[1])) words.splice(0, 2);
+     while (words.length > 0 && (STATEMENT_KEYWORDS.has(words[0].toLowerCase()) || POWERSHELL_GROUP_KEYWORDS.has(words[0].toLowerCase())
+       || POWERSHELL_CAST_WORD.test(words[0]))) words.shift();
+-    if (words.length === 0) continue;
+-    const [first, ...args] = words;
+-    const name = commandName(first);
+-    if (DOTNET_READ_CALL.test(first)) return false;
+-    if (EXPRESSION_START.test(first) || first.startsWith('.')) {
+-      if (WRITE_CODE.test(first) || /\.(?:copyto|moveto)$/i.test(first)) return true;
+-      continue;
++    if (words.length > 0) {
++      const [first, ...args] = words;
++      const name = commandName(first);
++      if (DOTNET_READ_CALL.test(first)) return false;
++      if (EXPRESSION_START.test(first) || first.startsWith('.')) {
++        if (WRITE_CODE.test(first) || /\.(?:copyto|moveto)$/i.test(first)) return true;
++      } else if (name !== 'return' && !NAME_SHOWERS.has(name)) {
++        const use = guardUse(name, [...args, '_', ...after], [args.length], 'powershell');
++        if (use !== 'names') return use === 'write' && !READING_VERB.test(name);
++      }
+     }
+-    if (name === 'return' || NAME_SHOWERS.has(name)) continue;
+-    const use = guardUse(name, [...args, '_', ...after], [args.length], 'powershell');
+-    if (use !== 'names') return use === 'write' && !READING_VERB.test(name);
++    feed(pipe);
+   }
+   return false;
+ }
+@@ -5958,7 +5982,7 @@ function pathMayBeWritten(command, start) {
+ // into a pipe pass only to readers; into a $( ), a variable or an outer command of a ( ) expression only to a reader.
+ function checkInstalledGuards(scope, command, context) {
+   const { name, args, words, start, isChecked, directories, options, joinedPath, concatenation, codes } = scope;
+-  const fedNames = context.guardNamesFed && PIPE_LINKS.has(command.before);
++  const fedNames = (context.guardNamesFed && PIPE_LINKS.has(command.before)) || command.fedGuardNames;
+   context.guardNamesFed = false;
+   if (context.guardItemsInBlock) checkGuardItemsInBlock(command, name, args, words, start, context);
+   const guardOf = candidate => foreign.guardRootIn(candidate) || foreign.guardRootOfWord(candidate, directories, options);
+@@ -7158,9 +7182,12 @@ function recordPowershellCandidates(command, context, replaces, line, at) {
+     if (token.type === 'op' || token.value === ',') return [];
+     return token.items || valueTexts(token, context, 'powershell');
+   }));
+-  // @("$d\x", 'y'): the group is the next command
+-  const groupItems = () => (command.afterOperators[0] === '@(' && command.next
+-    ? listItems(command.next.words.filter(token => token.quoted)) : []);
++  // @("$d\x", 'y'), (Join-Path $d 'x'), ($d + '\x'): the group is the next command
++  const groupItems = () => {
++    const { next } = command;
++    if (command.afterOperators[0] === '@(' && next) return listItems(next.words.filter(token => token.quoted));
++    return command.afterOperators[0] === '(' && next && next.words.length > 0 ? builtPathTexts(next, commandName(next.words[0].value), 0, context) : [];
++  };
+   // the names a listing gave a value go through the rest of its pipe ($f | ? { $_ -like '*.ts' }: pipelineNames); a text
+   // the line set stays, whatever the pipe does
+   const goesOn = pipeFollowsLastClose(command.afterOperators || []);
+@@ -7202,6 +7229,9 @@ function recordPowershellCandidates(command, context, replaces, line, at) {
+     // ('a,b'.Split(',') is a list)
+     else if (valueTokens[0].quoted && (command.afterRawOperators || [])[0] !== WORD_PAREN
+       && !GROUP_OPENERS.has(command.after)) kind = TEXT_KIND;
++  } else if (valueTokens[0].quoted || /^[$[]/.test(valueTokens[0].value)) {
++    // $p = $d + '\x', $p = [IO.Path]::Combine($d, 'x')
++    texts = builtPathTexts({ ...command, words: valueTokens }, null, 0, context);
+   }
+   // ($f = $f | ? { ... } takes the place of the names $f had, when the hook knows what the pipe leaves)
+   let isSure = replaces;
+diff --git a/tests/core/pre-bash.cases.json b/tests/core/pre-bash.cases.json
+index 72dafd1..e078424 100644
+--- a/tests/core/pre-bash.cases.json
++++ b/tests/core/pre-bash.cases.json
+@@ -1622,6 +1622,18 @@
+   { "tool": "PowerShell", "command": "foreach ($f in 'hooks','x') { (Get-FileHash (Join-Path $HOME \"@@CONFIG_REL@@\\$f\\a.js\")).Hash }", "expect": 0 },
+   { "tool": "PowerShell", "command": "foreach ($f in 'skills','x') { Copy-Item x (Join-Path $HOME \"@@CONFIG_REL@@\\$f\") }", "expect": 0 },
+   { "tool": "PowerShell", "command": "$d = \"$HOME\\@@CONFIG_REL@@\"; [IO.File]::ReadAllText($d + '\\hooks\\cc\\pre-bash.js')", "expect": 0 },
++  { "tool": "PowerShell", "command": "foreach ($f in 'hooks','x') { Get-ChildItem (Join-Path $HOME \"@@CONFIG_REL@@\\$f\") | Remove-Item -Force }", "expect": 2, "reason": "is an installed guard" },
++  { "tool": "PowerShell", "command": "foreach ($f in 'hooks','x') { Get-ChildItem (Join-Path $HOME \"@@CONFIG_REL@@\\$f\") | Sort-Object Name | Remove-Item }", "expect": 2, "reason": "is an installed guard" },
++  { "tool": "PowerShell", "command": "foreach ($f in 'hooks','x') { (Join-Path $HOME \"@@CONFIG_REL@@\\$f\") | Remove-Item -Recurse }", "expect": 2, "reason": "is an installed guard" },
++  { "tool": "PowerShell", "command": "foreach ($f in 'hooks','x') { Join-Path $HOME \"@@CONFIG_REL@@\\$f\" | Remove-Item -Recurse }", "expect": 2, "reason": "is an installed guard" },
++  { "tool": "PowerShell", "command": "foreach ($f in 'hooks','x') { (Get-Item (Join-Path $HOME \"@@CONFIG_REL@@\\$f\")).Delete($true) }", "expect": 2, "reason": "is an installed guard" },
++  { "tool": "PowerShell", "command": "foreach ($f in 'hooks','x') { $p = (Join-Path $HOME \"@@CONFIG_REL@@\\$f\"); Copy-Item x $p -Force }", "expect": 2, "reason": "is an installed guard" },
++  { "tool": "PowerShell", "command": "foreach ($f in 'hooks','x') { $p = $HOME + \"\\@@CONFIG_REL@@\\\" + $f; Copy-Item x $p }", "expect": 2, "reason": "is an installed guard" },
++  { "tool": "PowerShell", "command": "foreach ($f in 'hooks','x') { $p = [IO.Path]::Combine($HOME, '@@CONFIG_REL@@', $f); Copy-Item x $p }", "expect": 2, "reason": "is an installed guard" },
++  { "tool": "PowerShell", "command": "foreach ($f in 'hooks','x') { Get-ChildItem (Join-Path $HOME \"@@CONFIG_REL@@\\$f\") | Select-Object Name }", "expect": 0 },
++  { "tool": "PowerShell", "command": "foreach ($f in 'hooks','x') { $p = (Join-Path $HOME \"@@CONFIG_REL@@\\$f\"); Get-Content $p }", "expect": 0 },
++  { "tool": "PowerShell", "command": "foreach ($f in 'hooks','x') { (Get-Item (Join-Path $HOME \"@@CONFIG_REL@@\\$f\")).LastWriteTime }", "expect": 0 },
++  { "tool": "PowerShell", "command": "foreach ($f in 'skills','x') { $p = (Join-Path $HOME \"@@CONFIG_REL@@\\$f\"); Copy-Item x $p }", "expect": 0 },
+   { "tool": "Bash", "command": "alias g=git\ng push", "expect": "ask", "reason": "git push" },
+   { "tool": "Bash", "command": "alias rr=rm\nrr -rf x", "expect": "ask", "reason": "rm" },
+   { "tool": "Bash", "command": "alias g=git\ng reset --hard", "expect": 2, "reason": "never discard changes" },
+-- 
+2.43.0
+

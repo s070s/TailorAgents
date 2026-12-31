@@ -1,0 +1,102 @@
+{
+ "packet": "w1-adapt-p1",
+ "tasks": [
+  {
+   "task": "OAP-AUD4-W1-ADAPT-01",
+   "outcome": "fixed",
+   "commits": [
+    "hooks: Codex refuses an edit that switches every hook off in a project's .codex/config.toml",
+    "hooks: Codex places each patch hunk of a project's .codex/config.toml by its context lines and reads the text of a file moved onto it",
+    "pre-bash: git check-ignore on a project's settings file or .codex/config.toml is no write"
+   ],
+   "why": "Codex's client.json has an own optional field tomlGuardSwitches (features.hooks, features.codex_hooks), checked by client.js. pre-edit-write reads the resulting .codex/config.toml with a small TOML reader (compared with tools/toml-merge.mjs on five texts, the rendered config.toml included: same keys) and refuses a switch that becomes false as table, dotted key, inline table or quoted key; a result it cannot read is refused when it holds the names and false; a hunk without a known place is judged as lines of [features]. A switch that was false before stays editable. The finding says shell writes of the file are refused: true for Set-Content and redirects inside a repo, but a trial showed Copy-Item and Move-Item onto it pass, so checkSwitchSettingsWrites in pre-bash.js covers the file too and points to apply_patch (its hint now names the client's own edit tool). PARITY rows, a CLIENT-FACTS row (from the verifier's run on the Linux build) and the Codex hooks line of the rules (same byte count) follow. The command-line forms stay with R4-HKROOTS-03. Round 1 fixes: patch.js now hands on each hunk's old and new lines with their context and the file the text comes from (`patched`, next to tool_input), so pre-edit-write places a hunk exactly, also when it changes lines of several tables; a hunk whose context lines differ from the file's is judged as lines of [features] too. A move onto .codex/config.toml is judged by the moved file's text with the edits applied. Two tests that compare the whole payload of an update got the new field in their expected value (still exact); the missing context was the cause of the defect. git check-ignore on a switch file passes again, for every client with such a file.",
+   "tests": [
+    "tests/codex/adapter.test.mjs: five tests on a project .codex/config.toml (round 1 added the hunk with several tables and the moved file)",
+    "tests/core/patch.test.mjs: an Update carries the file its text comes from and each hunk with its context lines",
+    "tests/core/pre-bash.cases.json: sixteen @@TOML_SWITCH@@ and @@GUARD_SWITCH@@ cases (ten, and six for git check-ignore with its neighbours)",
+    "tests/hooks/hook-lib.test.mjs: tomlGuardSwitches field breaks"
+   ],
+   "red_first": true,
+   "verdict_changes": [
+    "Codex only, allow -> block: any program the guard does not know as a reader that names <project>/.codex/config.toml, read-only ones included. Tried by us or the reviewers: Copy-Item and Move-Item onto it (also from one .codex/config.toml to another), New-Item, Rename-Item of it, git mv onto it, git update-index, sed -i, yq -i, taplo fmt, taplo fmt --check, taplo check, npx prettier --check, typos, gitleaks detect --source, difft, sg run, code, notepad, Invoke-Item, node <script> <file>, uv run python <script> <file>, npm test -- <file>, just <recipe> <file>, Get-Acl, Test-Json",
+    "Codex only, allow -> block: interpreter code that writes <project>/.codex/config.toml (node -e writeFileSync)",
+    "Codex only, allow -> block outside a repo: Set-Content, Add-Content, Out-File and redirects to .codex/config.toml (inside a repo they were blocked already, the reason may differ)",
+    "Codex only, blocked before and after with another reason: git restore, git checkout -- and git stash push of .codex/config.toml",
+    "Codex apply_patch, allow -> deny: a .codex/config.toml in which features.hooks or features.codex_hooks becomes false, also by a hunk that changes other tables and by moving a file that holds the switch onto it",
+    "every client with a switch settings file (Claude: .claude/settings.json, settings.local.json), block -> allow: git check-ignore that names it; stays blocked: git check-ignore ... > <the file>, git update-index, git restore of it",
+    "unchanged: the readers the guard knows (Get-Content, rg, git diff, Get-FileHash, python -c that only reads), git add/commit/rm/check-ignore, Remove-Item, copying or moving the file away, other keys through apply_patch, config.toml in other folders, .codex/settings.json"
+   ],
+   "renamed_tests": [],
+   "windows_checks": [
+    "changed without a Windows run",
+    "Codex on Windows, trusted scratch project: [features] hooks = false in .codex/config.toml, then `codex features list` prints hooks false (probed on the Linux build only)",
+    "apply_patch that adds that file is refused; one that adds an [mcp_servers.x] table passes"
+   ],
+   "options": [],
+   "patch": ""
+  },
+  {
+   "task": "OAP-AUD4-W1-ADAPT-02",
+   "outcome": "fixed",
+   "commits": [
+    "hooks: the Codex and Copilot adapters, land, tasks and the repo tools also run when started through a linked folder"
+   ],
+   "why": "The start checks compare real paths on both sides, in any letter case. The two adapters count a path that cannot be resolved as started, so they stay fail closed; tasks.mjs and land.mjs count it as imported. render.mjs, parity-inventory.mjs and toml-merge.mjs share the new tools/main-module.mjs (taken over from R4-TLRENDER-03; R4-SCTASKS-07 is covered by tasks.mjs). The second safety of R4-TLRENDER-03, Get-ClientTree reporting a render without the .rendered marker, is installer logic and is exported as a patch, not on the branch; it also covers clients/claude/install.ps1:79, which then is not reached without a tree.",
+   "tests": [
+    "tests/tools/linked-start.test.mjs",
+    "tests/codex/adapter.test.mjs and tests/copilot/adapter.test.mjs: the adapter answers through a config folder that is a junction or symlink"
+   ],
+   "red_first": true,
+   "verdict_changes": [
+    "Codex and Copilot, config folder reached through a link: every guard verdict applies again (before: no answer)"
+   ],
+   "renamed_tests": [],
+   "windows_checks": [
+    "changed without a Windows run",
+    "the linked-start and adapter link tests with a real junction (they remove it with fs.unlinkSync)",
+    "patch OAP-AUD4-W1-ADAPT-02.patch (installer/common.ps1, ps-check: 0 findings, no test yet): a normal install.ps1 -DryRun for each client still finds the tree; with render.mjs replaced by an empty script, install and uninstall report the issue and stop"
+   ],
+   "options": [],
+   "patch": "/home/user/a4/work/patches/OAP-AUD4-W1-ADAPT-02.patch"
+  },
+  {
+   "task": "OAP-AUD4-W1-ADAPT-03",
+   "outcome": "fixed",
+   "commits": [
+    "hooks: the Codex adapter refuses a shell patch of relative paths after a folder change",
+    "hooks: the Codex adapter looks for a folder change up to the patch apply_patch reads, and not in a commit message or search text",
+    "hooks: the Codex adapter takes only the beginnings of pwsh's -WorkingDirectory as a folder change, not --workers or --workspace"
+   ],
+   "why": "checkShellPatch refuses an apply_patch call when the text before the patch changes the folder (cd, chdir, sl, Set-Location, Push-Location, pushd, Pop-Location, popd, cd.., a drive on its own, pwsh -WorkingDirectory/-wd, .NET CurrentDirectory, also inside a wrapper) and a file header or a Move to target is relative. The hint names the apply_patch tool or absolute paths, not workdir. permission-request uses the same check, so it approves nothing there. The adapter is not reached by pre-bash.cases.json, so the cases are in its own test. Round 1 fixes: the text before the patch ends at the inline patch apply_patch reads, not at the first \"*** Begin Patch\" of the command; a folder word that is only an argument of a search or commit command (rg, grep, git log/show/commit) no longer counts, and a quote in a comment (# don't) cannot hide a later cd behind such a command; the reason says \"may change the folder\", since other commands may hold the word as text. Round 2 fix: pwsh's option counts only as -wd or a beginning of -WorkingDirectory from -wo on; --workers and --workspace before a relative patch pass.",
+   "tests": [
+    "tests/codex/adapter.test.mjs: pre-tool refuses a shell patch of relative paths after a folder change, and permission-request leaves it to the prompt"
+   ],
+   "red_first": true,
+   "verdict_changes": [
+    "Codex shell apply_patch with a relative path after a folder change: allow -> deny (25 forms in the test, an earlier \"*** Begin Patch\" in a search or a comment included)",
+    "Codex shell apply_patch with a relative path after a command that only holds a folder word as text: allow -> deny for commands other than rg, grep, git log/show/commit (echo \"cd src\", echo [Environment]::CurrentDirectory), and for a commit message in double quotes with the word after ; & | or a bracket (git commit -m \"fix (cd x)\")",
+    "Codex shell apply_patch with a relative path after a command that holds a drive on its own in quotes ($p = \"C:\", $p = 'C:'; not \"C:/x\"), or an option -wd, -wo, -wor, -work or -worki... (one or two dashes) of a program other than pwsh, such as icc -wd 1 or x --work 3: allow -> deny",
+    "unchanged: git commit -m \"fix cd handling\" and rg -n \"cd src\" docs before a relative patch pass; absolute paths after a folder change, relative paths without one, a folder change after the patch; an absolute path to a guard file stays denied; options that only start alike pass too (--workers 4, --workers=2, --workspace app, --workspaces, git --work-tree=.)"
+   ],
+   "renamed_tests": [],
+   "windows_checks": [
+    "changed without a Windows run",
+    "cd <config dir>; apply_patch of hooks.json by relative path is refused; the same with C:/... project paths passes"
+   ],
+   "options": [],
+   "patch": ""
+  }
+ ],
+ "needs_files": [
+  "core/hooks/cc/client.js",
+  "core/hooks/cc/pre-bash.js (checkSwitchSettingsWrites and GIT_INDEX_SUBCOMMANDS; the guard chain also edits this file)",
+  "tests/core/pre-bash-cases.mjs",
+  "tests/hooks/hook-lib.test.mjs",
+  "tests/copilot/adapter.test.mjs",
+  "tools/main-module.mjs (new)",
+  "tests/tools/linked-start.test.mjs (new)",
+  "core/hooks/cc/patch.js",
+  "tests/core/patch.test.mjs"
+ ],
+ "notes": "Left open, for the guard chain: checkers and formatters in check mode (taplo check, npx prettier --check, typos, Get-Acl, Test-Json) that name a switch settings file count as writers, for Claude's .claude/settings.json before this packet and now for .codex/config.toml too, with a reason that says the command writes; guardUse would need a list of check forms. Also left open: `cd .codex; Copy-Item ../x.toml config.toml` and `Rename-Item .codex/x.toml config.toml` pass (bare file name, as for the JSON settings files); a switch that is already false in one place, such as a profile's table, lets a patch set it false in another; a module-qualified Set-Location (Microsoft.PowerShell.Management\\Set-Location) before a relative patch is not seen. tools/run-tests.mjs and tools/replay-pre-bash.mjs keep their own copy of the start check (not in the packet). The tools/replay-pre-bash.mjs run needs a PC with transcripts and was not done. Round 1 runs: fx-adapt-p1-r2-red (new tests fail), -trial, -green (adapter, patch, pre-edit-write, post-edit-write, pre-bash, copilot adapter, isolation/static: no gated test fails except the two payload expectations extended afterwards), -green2 (codex adapter and patch at the final commit: 0 gated fail). Round 2 runs: fx-adapt-p1-r3-red (the --workers case fails), -trial (19 command forms), -green (codex adapter at the final code: 0 gated fail)."
+}

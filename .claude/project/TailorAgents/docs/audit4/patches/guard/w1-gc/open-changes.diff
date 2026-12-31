@@ -1,0 +1,198 @@
+diff --git a/core/hooks/cc/pre-bash.js b/core/hooks/cc/pre-bash.js
+index cc6ede2..4b82fc2 100644
+--- a/core/hooks/cc/pre-bash.js
++++ b/core/hooks/cc/pre-bash.js
+@@ -450,7 +450,9 @@ const GIT_NO_PATCH_FLAG = /^(?:-s|--no-patch|--stat(?:=.*)?|--numstat|--shortsta
+ const SEARCH_VALUE_LETTERS = { rg: 'efgtTmMCABjdrE', grep: 'efmABCdD' };
+ const GREP_LONG_VALUE_FLAGS = new Set(['--regexp', '--file', '--max-count', '--after-context', '--before-context',
+   '--context', '--include', '--exclude', '--exclude-dir', '--exclude-from', '--label', '--devices', '--directories',
+-  '--binary-files', '--group-separator']);
++  '--binary-files', '--group-separator',
++  // (git grep's own)
++  '--max-depth', '--threads']);
+ // grep's flags that take a value, from the two lists above (-e and --regexp give the pattern instead)
+ const GREP_SHORT_VALUE_FLAGS = [...SEARCH_VALUE_LETTERS.grep].filter(letter => letter !== 'e').map(letter => `-${letter}`);
+ const GREP_VALUE_FLAGS = new Set([...GREP_SHORT_VALUE_FLAGS, ...[...GREP_LONG_VALUE_FLAGS].filter(flag => flag !== '--regexp')]);
+@@ -5212,6 +5214,19 @@ const WRITE_CODE = new RegExp([
+   String.raw`\bO_(?:WRONLY|RDWR|CREAT|TRUNC|APPEND)\b`,
+   String.raw`\bchild_process\b`, String.raw`\bsubprocess\b`, String.raw`\bunlink\b`,
+ ].join('|'), 'i');
++// The same for perl and ruby only, in forms that may be ordinary text in other code: a command run without brackets (system "rm x",
++// exec @args, qx(rm x), `rm x`), the calls that change a file, the modules whose calls do, and -i switched on in the code ($^I).
++const SCRIPT_WRITE_CODE = new RegExp([
++  String.raw`(?<![\w.$@%&>:-])(?:system|exec)(?:\s*['"$@{]|\s+(?:q[qw]?\b|join\b|sprintf\b))`,
++  String.raw`(?<![\w.$@%&>:-])qx\s*[^\w\s,;=)]`, '%x[({[]', '`[^`]+`',
++  String.raw`(?<![\w.$@%&>:-])(?:truncate|link|chmod|chown|sysopen)(?:\s*\(|\s+['"$@\d])`,
++  String.raw`\bFile::(?:Copy|Path|Slurp)\b`, String.raw`\bTie::File\b`, String.raw`\bArchive::`,
++  // IO::File->new($p, 'w'), path($p)->spew('x')
++  String.raw`\bIO::File->new\s*\([^()]*,\s*(?!\s|['"](?:r['"b]|<))`, String.raw`->(?:spew|append|remove|move|copy|edit|touch)\w*`,
++  // a mode that is no plain text: open(my $f, q(>), $p), open(my $f, $mode, $p)
++  String.raw`\bopen\b[^;'"\n]{0,80},\s*(?:qq?[^\w\s]\s*\+?[>|]|\$\w+\s*,)`, String.raw`\$\^I\b`,
++].join('|'));
++const writesInCode = (name, code) => WRITE_CODE.test(code) || ((name === 'perl' || name === 'ruby') && SCRIPT_WRITE_CODE.test(code));
+ // The .NET calls that only read a file or test for it: [IO.File]::ReadAllText($HOME + '\x') reads.
+ const DOTNET_READ_CALL = /^\[(?:system\.)?io\.(?:file|directory)\]::(?:read\w*|exists|get\w*)$/i;
+ const DOTNET_READ_WORD = /^\[(?:system\.)?io\.(?:file|directory)\]::(?:read\w*|exists|get\w*)\(/i;
+@@ -5355,8 +5370,8 @@ function guardUse(name, args, namedIndexes, dialect, tokens) {
+     const first = Math.max(script, code.index);
+     const isLoaded = index => (first < 0 || index < first) && !WRITE_CODE.test(args[index])
+       && (LOAD_FLAG.test(args[index - 1]) || LOAD_FLAG_WITH_VALUE.test(args[index]));
+-    const harmless = index => index === script || configDirValues.has(index) || isLoaded(index)
+-      || (index === code.index && !WRITE_CODE.test(code.text));
++    const harmless = index => (index >= 0 && index === script) || configDirValues.has(index) || isLoaded(index)
++      || ((index < 0 || index === code.index) && !writesInCode(name, code.text));
+     return namedIndexes.every(harmless) ? 'read' : 'write';
+   }
+   if (name === 'tar' || name === 'bsdtar') return tarUse(args, namedIndexes);
+@@ -5928,7 +5943,7 @@ function shellPathsInCode(code, writesOnly) {
+ // .replace(a, b) and .exec() on a text or a regular expression, which write no file (os.replace(a, b) moves one, and code
+ // that has child_process still counts as code that writes)
+ const CODE_TEXT_CALL = /(?<!\bos)\.replace\s*\((?=\s*(?:\/(?:\\.|[^/\\\n])+\/\w*|(['"`])(?:\\.|(?!\1)[^\\\n])*\1|[^,()'"`/]+)\s*,)|(?<!\bKernel)\.exec\s*\(/g;
+-const writesFiles = code => WRITE_CODE.test(code.replace(CODE_TEXT_CALL, '.text('));
++const writesFiles = (name, code) => writesInCode(name, code.replace(CODE_TEXT_CALL, '.text('));
+ 
+ // The first path in the code of a command, relative to a folder it runs in, that `rootOf` finds a root for; else undefined.
+ // `writesOnly`: only code and shell commands that may write.
+@@ -5936,7 +5951,7 @@ function relativePathInCode(scope, context, rootOf, writesOnly) {
+   if (!CODE_INTERPRETERS.has(scope.name)) return undefined;
+   const { index: codeIndex, text: codeText } = interpreterCode(scope.name, scope.args);
+   const codes = [...scope.codes, ...scope.args.map((arg, index) => (index === codeIndex ? codeText : arg)).filter(arg => arg.includes('('))]
+-    .filter(code => !writesOnly || writesFiles(code));
++    .filter(code => !writesOnly || writesFiles(scope.name, code));
+   const folders = codes.length === 0 ? [] : runFolders(context);
+   if (folders.length === 0) return undefined;
+   // (no shell expands a {a,b} in a code, and the globs of Python and Node leave out names that start with a dot)
+@@ -6013,13 +6028,19 @@ function builtPathTexts(command, name, start, context) {
+ // (( ) .\backup) is the next argument.
+ const GROUP_MEMBERS = /^(?:\[[^\]]*\]|\??\.[A-Za-z_]\w*)+/;
+ 
+-// Adds the words that stand after the ( ) of a taker: a member of that ( ) to its `members`, the others to its arguments. The
+-// arguments of a method, and the members of another ( ) after it, are no arguments of the command.
++// The words after a ( ) that are arguments of the command around it: without the members glued to the ( ) and the arguments of a
++// method among them.
++function wordsAfterMembers(words) {
++  if (!words[0]?.followsGroup || !GROUP_MEMBERS.test(words[0].value)) return words;
++  return words[0].value.includes('(') ? [] : words.slice(1);
++}
++
++// Adds the words that stand after the ( ) of a taker: a member of that ( ) to its `members`, the others to its arguments (those
++// of another ( ) after it are left out).
+ function addWordsAfter(taker, words) {
+   const member = words[0]?.followsGroup ? GROUP_MEMBERS.exec(words[0].value) : null;
+   if (member && taker.after.length === 0) taker.members += member[0];
+-  if (!member) taker.after.push(...words.map(token => token.value));
+-  else if (!words[0].value.includes('(')) taker.after.push(...words.slice(1).map(token => token.value));
++  taker.after.push(...wordsAfterMembers(words).map(token => token.value));
+ }
+ 
+ // The calls and commands whose argument the path is, the nearest first, each as its words before and after that argument:
+@@ -6048,7 +6069,11 @@ function pathTakers(command, start) {
+         break;
+       }
+     }
+-    if (!ended && takers.length > 0 && closed === 0 && current.previous) takers.at(-1).before.unshift(...current.previous.words.map(textOf));
++    if (ended || takers.length === 0 || closed > 0 || !current.previous) continue;
++    const { words, afterRawOperators } = current.previous;
++    // (a method that is still open, (Get-Item x).CopyTo( ( ) ), is the call that gets the path)
++    const isOpenCall = words[0]?.value.includes('(') && (afterRawOperators || [])[0] !== WORD_PAREN;
++    takers.at(-1).before.unshift(...(isOpenCall ? words : wordsAfterMembers(words)).map(textOf));
+   }
+   let level = 0;
+   let depth = 0;
+@@ -6174,7 +6199,7 @@ function checkInstalledGuards(scope, command, context) {
+     shown = shown || joinedPath;
+   }
+   const namedCode = codes.find(code => guardOf(code));
+-  if (namedCode && WRITE_CODE.test(namedCode)) refuseGuard(namedCode, `${name} runs code that writes it`);
++  if (namedCode && writesInCode(name, namedCode)) refuseGuard(namedCode, `${name} runs code that writes it`);
+   const relativePath = relativePathInCode(scope, context, foreign.guardRootOfWord, true);
+   if (relativePath) refuseGuard(relativePath, `${name} runs code that writes it, in the folder of a cd`);
+   const sedScript = name === 'sed' ? sedWritingScript(args) : null;
+@@ -6274,7 +6299,7 @@ function checkSwitchSettingsWrites(scope, command, context) {
+   const { name, args, words, start, isChecked, codes } = scope;
+   if (name === null) return;
+   const writingCode = [...codes, ...(CODE_INTERPRETERS.has(name) ? [interpreterCode(name, args).text] : [])]
+-    .find(text => namesSwitchFileInCode(text) && WRITE_CODE.test(text));
++    .find(text => namesSwitchFileInCode(text) && writesInCode(name, text));
+   if (writingCode) refuse(writingCode);
+   const namedIndexes = [];
+   words.forEach((word, index) => {
+@@ -7430,8 +7455,7 @@ function powershellAppended(earlier, texts, kind) {
+ 
+ // The paths Join-Path may make of its arguments; the arguments go on after a ( ) among them: Join-Path (Split-Path $x) '.env'.
+ function joinedPathTexts(command, args, context) {
+-  const followsGroup = token => Boolean(token) && Boolean(token.followsGroup) && !token.quoted;
+-  const parts = [...args, ...(wordsAfterGroups(command, followsGroup) || [])].filter(token => !token.value.startsWith('-'));
++  const parts = [...args, ...(wordsAfterGroups(command) || [])].filter(token => !token.value.startsWith('-'));
+   return parts.map(token => partTexts(token, context, 'powershell'))
+     .reduce((paths, texts) => (paths === null ? texts : appendedTexts(appendedTexts(paths, ['/']), texts)), null) || [];
+ }
+@@ -8790,7 +8814,7 @@ function analyzeCommand(command, runsAsScript, context, depth, dotSources = 0) {
+     analyzeCommandWords(reading, runsAsScript, context, depth, dotSources);
+     Object.assign(context, { concatenation, guardNamesFed, guardItemsInBlock });
+   };
+-  const whole = powershell ? withWordsAfterGroups(written) : written;
++  const whole = powershell ? withWordsAfterGroups(written, context) : written;
+   if (whole !== written) {
+     // (its waits are in the command as written too)
+     const { sleepSeconds } = context;
+@@ -8833,20 +8857,23 @@ function commandsInArguments(command, dialect) {
+ // command of their own. The whole command, each ( ), $( ) or @( ) among its words as a computed word; the command
+ // itself when neither a word nor a second group follows a group of its, when it is no call (an expression, if, a plain
+ // assignment), or when it is itself what follows a ).
+-function withWordsAfterGroups(command) {
++function withWordsAfterGroups(command, context) {
+   const start = commandStart(command.words.map(token => token.value), null, 'powershell');
+   if (start >= command.words.length || !/^[\w.\\/~]/.test(command.words[start].value)) return command;
+-  // (Get-Item x).Length: a member of the group's value
+-  const added = wordsAfterGroups(command, token => MEMBER_READ.test(token ? token.value : ''), true);
+-  return added ? { ...command, words: [...command.words, ...added], after: 'end', next: undefined } : command;
++  const added = wordsAfterGroups(command, true);
++  if (!added) return command;
++  // (the commands after this one are not expanded yet)
++  return expandCommandWords({ ...command, words: [...command.words, ...added], after: 'end', next: undefined }, context, 'powershell');
+ }
+ 
+ // The words a PowerShell command has from its first ( ), $( ) or @( ) argument on: each group as a computed word, then the
+-// words after it, without a first one that `isMember` takes for a member read of the group; null when no word follows, nor,
+-// with `countsGroups`, a second group.
+-function wordsAfterGroups(command, isMember, countsGroups = false) {
++// words after it, without the members of a group ((Get-Item x).Length); null when no word follows, nor, with `countsGroups`, a
++// second group.
++function wordsAfterGroups(command, countsGroups = false) {
+   const group = command.next;
+-  if (command.before === ')' || !group || group.previous !== command || !isArgumentGroup(group)) return null;
++  if (command.before === ')' || !group || group.previous !== command) return null;
++  // (the words after a method call among its arguments stand apart too: Copy-Item $f.Trim() x)
++  if (!isArgumentGroup(group) && group.beforeRawOperators[0] !== WORD_PAREN) return null;
+   const words = [];
+   const computed = { type: 'word', value: COMPUTED_LIST_WORD, quoted: false, expansions: [], refs: [], braces: false, group: true };
+   let depth = 0;
+@@ -8857,7 +8884,7 @@ function wordsAfterGroups(command, isMember, countsGroups = false) {
+       depth++;
+     } else if (operator === ')') {
+       depth--;
+-    } else if (depth === 0) {
++    } else if (depth === 0 && operator !== WORD_PAREN) {
+       return false;
+     }
+     return depth >= 0;
+@@ -8867,7 +8894,7 @@ function wordsAfterGroups(command, isMember, countsGroups = false) {
+   for (let current = group; current && !ended; current = current.next) {
+     if (depth === 0) {
+       goesOn = true;
+-      words.push(...(isMember(current.words[0]) ? current.words.slice(1) : current.words));
++      words.push(...wordsAfterMembers(current.words));
+     }
+     ended = !current.next || !follow(current.afterRawOperators);
+   }
+@@ -9876,6 +9903,9 @@ function analyzeText(text, context, depth, dialect, inputsRunAsScript = false) {
+     context.uncertainRun = outerUncertain;
+     context.namesUse = namesUse;
+     checkCandidateReadings(command, context, line, index);
++    // Copy-Item (Join-Path $PWD $f) "$HOME\x\$f": the words after a ( ) are not among the command's own
++    const whole = dialect === 'powershell' ? withWordsAfterGroups(command, context) : command;
++    if (whole !== command) checkCandidateReadings(whole, context, line, index);
+     recordKnownValues(command, context, dialect);
+     recordCandidates(command, context, dialect, line, index);
+     recordStatementAssignments(command, context);

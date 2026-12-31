@@ -1,0 +1,23 @@
+{
+ "packet": "w2-hooks-p1",
+ "round": "r1b",
+ "verdict": "changes",
+ "issues": [
+  {
+   "task": "OAP-AUD4-W2-HOOKS-02",
+   "severity": "must",
+   "place": "core/hooks/cc/post-edit-write.js:88",
+   "problem": "Regression: a file the project's root .prettierignore (or .eslintignore) names is now rewritten when the package has the tool in its own node_modules. toolFolder and the prettier step run in the folder of the nearest node_modules, and prettier and an .eslintrc eslint read their ignore file only from the working directory. In a workspace where root and package both have the tool (usual with pnpm), the base ran the root's tool in the root and left the file alone. The new comment says the ignore file is read from the folder that holds the node_modules, which is only true when it lies there. better_fix chose this folder, but its own reason was that ignored files must stay untouched.",
+   "proof": "logs/w2hk-r1b-t2.log, real prettier 3 and eslint 8.57.1, bins in ./node_modules and packages/a/node_modules, root .prettierignore/.eslintignore with packages/a/src/gen, edit of packages/a/src/gen/x: base leaves 'const   a = {b:1}' and 'var a = 1' as they are, no output; head writes 'const a = { b: 1 };' and 'var a = 1;' and reports a no-var finding for the ignored file. logs/w2hk-r1b-t3.log: the same rewrite when only web/ has prettier and the root holds .prettierignore; the same binary started from the root leaves the file.",
+   "change": "Keep the nearest tool, but run prettier, and eslint when no eslint.config.* applies, in the folder nearest to the file (up to the repo root) that holds .prettierignore, or .eslintignore for eslint; without one, in the folder that holds the node_modules as now. The flat-config and biome rule stays. Add the case to the test about ignore files: tool in web/node_modules (alone, and also in the root), ignore file in the root => cwd is the root. Correct the comment above toolFolder."
+  },
+  {
+   "task": "OAP-AUD4-W2-HOOKS-06",
+   "severity": "should",
+   "place": "core/hooks/cc/pre-read.js:53",
+   "problem": "One-line prose of an MCP tool that starts with a path and ends in a secret file's name is now refused in any field, for example an issue or chat text. verdict_changes names only paths and command lines, and the 'still allowed' line says that prose and issue bodies which name certs/server.key stay allowed.",
+   "proof": "logs/w2hk-r1b-t2.log, claude render: mcp__github__create_issue body '/src/app/server.js reads certs/server.key' and mcp__slack__send text 'C:/app/a.js no longer reads C:/app/.env' => base exit 0, head exit 2 ('... is a secret file').",
+   "change": "Outside a PATH_FIELD, do not take a text as one path when a second rooted start follows a space (' C:/', ' ~/'), which no Windows path holds; add that text as an allowed case. Name the form that stays refused (a rooted start, then prose, then a relative secret path) in verdict_changes."
+  }
+ ]
+}

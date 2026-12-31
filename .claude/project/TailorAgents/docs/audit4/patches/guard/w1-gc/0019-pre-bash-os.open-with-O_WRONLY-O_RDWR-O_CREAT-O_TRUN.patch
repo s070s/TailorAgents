@@ -1,0 +1,40 @@
+From 04b9e766cb603713612c3ff8f408e122d6587b96 Mon Sep 17 00:00:00 2001
+From: s070s <owner@example.com>
+Date: Sun, 27 Dec 2026 14:13:27 +0000
+Subject: [PATCH 19/22] pre-bash: os.open with O_WRONLY, O_RDWR, O_CREAT,
+ O_TRUNC or O_APPEND counts as code that writes
+
+---
+ core/hooks/cc/pre-bash.js      | 2 ++
+ tests/core/pre-bash.cases.json | 2 ++
+ 2 files changed, 4 insertions(+)
+
+diff --git a/core/hooks/cc/pre-bash.js b/core/hooks/cc/pre-bash.js
+index f1396e4..b5edcbd 100644
+--- a/core/hooks/cc/pre-bash.js
++++ b/core/hooks/cc/pre-bash.js
+@@ -5208,6 +5208,8 @@ const WRITE_CODE = new RegExp([
+   String.raw`\b(?:WriteAll|AppendAll)\w*`, String.raw`\]::(?:Delete|Move|Copy|Replace|Create\w*|AppendText|Open\w*|Write\w*)\b`,
+   String.raw`\b(?:Set|Add|Clear)-Content\b`, String.raw`\bOut-File\b`, String.raw`\b(?:Remove|Move|Copy|Rename|New)-Item\b`,
+   String.raw`\b(?:exec|execSync|execFile|execFileSync|spawn|spawnSync|fork|system|popen|Popen|run|call|check_call|check_output)\s*\(`,
++  // os.open(p, os.O_WRONLY), fs.openSync(p, fs.constants.O_CREAT)
++  String.raw`\bO_(?:WRONLY|RDWR|CREAT|TRUNC|APPEND)\b`,
+   String.raw`\bchild_process\b`, String.raw`\bsubprocess\b`, String.raw`\bunlink\b`,
+ ].join('|'), 'i');
+ // The .NET calls that only read a file or test for it: [IO.File]::ReadAllText($HOME + '\x') reads.
+diff --git a/tests/core/pre-bash.cases.json b/tests/core/pre-bash.cases.json
+index deeb318..08a2297 100644
+--- a/tests/core/pre-bash.cases.json
++++ b/tests/core/pre-bash.cases.json
+@@ -1470,6 +1470,8 @@
+   { "tool": "Bash", "command": "node --check @@CONFIG@@/hooks/cc/pre-bash.js", "expect": 0 },
+   { "tool": "Bash", "command": "python3 - @@CONFIG@@/hooks/cc/pre-bash.js <<'EOF'\nimport sys\nprint(len(open(sys.argv[1]).read()))\nEOF", "expect": 0 },
+   { "tool": "PowerShell", "command": "python -c \"import os; open(os.path.expanduser('~/@@CONFIG_REL@@/hooks/cc/pre-bash.js'), 'r+')\"", "expect": 2, "reason": "is an installed guard" },
++  { "tool": "Bash", "command": "python3 -c \"import os; os.write(os.open(os.path.expanduser('~/@@CONFIG_REL@@/hooks/cc/pre-bash.js'), os.O_WRONLY | os.O_TRUNC), b'')\"", "expect": 2, "reason": "is an installed guard" },
++  { "tool": "Bash", "command": "python3 -c \"import os; print(os.read(os.open('@@CONFIG@@/hooks/cc/pre-bash.js', os.O_RDONLY), 9))\"", "expect": 0 },
+   { "tool": "Bash", "command": "python3 -c \"import json, os; print(json.load(open(os.path.expanduser('~/@@CONFIG_REL@@/@@GUARD_FILE@@'))))\"", "expect": 0 },
+   { "tool": "Bash", "command": "python3 -c \"import os; print(open(os.path.expanduser('~/@@CONFIG_REL@@/hooks/cc/pre-bash.js'), 'r', encoding='utf-8').read(), 'was read')\"", "expect": 0 },
+   { "tool": "Bash", "command": "python3 -c \"from pathlib import Path; print(Path('@@CONFIG@@/hooks/cc/pre-bash.js').open('rb').read())\"", "expect": 0 },
+-- 
+2.43.0
+

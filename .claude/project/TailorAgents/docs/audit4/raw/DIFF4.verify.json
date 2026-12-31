@@ -1,0 +1,90 @@
+{
+ "unit": "DIFF4",
+ "verdicts": [
+  {
+   "id": "R4-DIFF4-01",
+   "verdict": "confirmed",
+   "severity": "Medium",
+   "why": "Own trial (logs/diff4v-stale.log): a job listed as ASK (400 ms CPU in the sample) is in \"would stop\" of the following --stop run with a quiet sample. chosenTargets takes the verdicts of the new run only and SKILL.md puts --stop before the ASK lines are shown. R4-SKWIN-04 has the same harm but a different cause; its fix leaves a job without sleep.exe (a node poller) open.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "script logic, testable on fixed process lists",
+   "better_fix": "No saved file: the temp folder is shared by all sessions of the client, so one list could overwrite another. Let --stop take the PIDs of the STOP lines that were shown (--stop <pid,pid>) and stop only those that are still judged STOP; a shown line that is now ASK is printed and left running. A bare --stop is refused with exit 2. Change steps 2 and 4, eval 1 and the tests that call a bare --stop. Do it together with R4-DIFF4-02.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-DIFF4-02",
+   "verdict": "severity_changed",
+   "severity": "Low",
+   "why": "Own trial: list with 600 shows only the 12 h job, a bare --stop then takes the 3 h one too; --stop-ids 330 without the age gives exit 2 (safe). With the option repeated both runs are right. Lowered: it needs a user who names an age, and \"run it again with --stop\" can also be read as the same command plus --stop. That orphans ignore the age is not hidden: SKILL.md \"What counts\" and script line 8 tie the age to open-session jobs; only step 1 leaves it out.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "skill text and script logic",
+   "better_fix": "Text is enough: steps 2 and 4 say \"with the same --min-age-minutes as in step 1\", step 1 says the age holds for jobs of open sessions only and that younger orphans are still listed. With the PID list proposed for R4-DIFF4-01 a job that was not shown cannot be stopped at all.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-DIFF4-03",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "convert.ps1:57 picks PDFREFLOW by name and start time only, after stopping its own Word by exact id, so a helper that another Word started later is ended too; global.md says exact PID, never by name. It needs a time-out plus a second PDF conversion within those minutes, so Low is right. Not in findings.json (no row names PDFREFLOW).",
+   "how": "read",
+   "route": "fix-here-win",
+   "route_why": "script fix; Word and its helper exist only on Windows",
+   "better_fix": "The first proposal cannot work from the script itself: its thread is blocked inside Documents.Open. Do it in the watcher: after stopping its own Word, end the newer PDFREFLOW processes only when no other WINWORD process is running, else leave them. The existing time-out test must then accept a left helper when another Word is open.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-DIFF4-04",
+   "verdict": "wrong",
+   "severity": "Low",
+   "why": "Already handled by the always-loaded rules of all four clients (claude phrases.json:233, codex:125, copilot:144, opencode:154): every command gets a timeout matching its duration, unmeasured counts as long, over 2 minutes goes to the background or a covering foreground call; the skill itself names the 240 s. For Claude the scenario is also not what happens: CLIENT-FACTS.md:46 records that a foreground shell past its limit is moved to the background and keeps running, not killed. The time limits of the other clients are not shown by the finding.",
+   "how": "read",
+   "route": "",
+   "route_why": "",
+   "better_fix": "",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-DIFF4-05",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "The description excludes \"code\" while SKILL.md covers installed tools and versions and eval 1 is a library default question; tech-guides holds fixed coding rules and no steps for sources or dates. No test pins the text and no row of findings.json names this skill.",
+   "how": "read",
+   "route": "fix-here",
+   "route_why": "description text",
+   "better_fix": "The proposed text is about 35 characters longer, but two clients stand at 7846 of the 7850 that skill-authoring allows (counted in four renders). Use a text of the same length, for example \"Use for research, fact-check, cite sources, versions. Not to write code (tech-guides).\", or shorten another description in its own commit.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-DIFF4-06",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "tdd:3 triggers on \"test-first work\", tdd:16 forbids a batch written up front, workflow:83 and rules/tests.md define tests=first as all tests of the change first; the area level efficient sets tests=first with test_each_task=off (workflow:43). tdd never names tests=first. D-11 is about the default and is not touched. R4-SKPROJ-09 and -10 are other conflicts.",
+   "how": "read",
+   "route": "fix-here",
+   "route_why": "skill text",
+   "better_fix": "Add the sentence to tdd:8 as proposed, but keep the description within the budget (two clients at 7846 of 7850): \"Use for TDD (tests=tdd).\" is shorter than today; the proposed longer one does not fit.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-DIFF4-07",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "stop-stale-processes has two evals, both the main case, no near case and no project; skill-authoring:41 asks for three. The part on maintainable-code is weaker: only SKILL.md is required by the layout list (\"only what the skill needs\"), and more than 30 skills have no evals folder. The stop-stale-processes evals (3bf9c0a) are also two days older than the rule (c5a22cb). No test checks a minimum except tdd.test.mjs.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "eval data and a small test",
+   "better_fix": "Do the stop-stale-processes part (a near case that hands over to session-closeout, one with a named age, project fields) and the test that every existing evals.json has the form and at least three scenarios, with licensed-asset-sourcing and windows-agent-traps (two each) as the only listed exceptions, or filled up as well. Evals for maintainable-code are optional; a new evals file also needs its line in the four tests/render-fresh/*.paths.txt, unless R4-SKMISC1-20 takes evals out of the render first.",
+   "duplicate_of": "",
+   "settles": ""
+  }
+ ],
+ "new_findings": []
+}

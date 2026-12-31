@@ -1,0 +1,31 @@
+{
+ "packet": "w2-hooks-p2",
+ "round": "r1b",
+ "verdict": "changes",
+ "issues": [
+  {
+   "task": "OAP-AUD4-W2-HOOKS-10",
+   "severity": "must",
+   "place": "core/hooks/cc/procscan.js:23",
+   "problem": "Regression: some Authorization values that the base masked are now readable in hooks.log and in the skill output. The scheme word is masked and the secret behind it stays. (1) A header whose quote closes before the token, which is how a cmd.exe line with a variable reads once expanded (-H \"Authorization: Bearer \"%TOKEN%, a header curl accepts): quotedPartEnd stops at the closing quote and the glued token is left. (2) An unquoted header whose token is quoted or starts with -: UNQUOTED_AUTHORIZATION_VALUE refuses such a second word even after bearer, basic or token.",
+   "proof": "logs/w2hk2-r1b-red.log and logs/w2hk2-r1b-c.log, redactCommandLine of base 4e8f9e5 against head. curl -H \"Authorization: Bearer \"sekrit7 https://a.test: base 'Bearer *** https://a.test', head '\"Authorization: ***\"sekrit7 https://a.test'. Same change from masked to readable: Authorization:Bearer \"sekrit\", Authorization: Bearer 'sekrit', Authorization=Bearer \"sekrit\", Authorization: Bearer -sekrit, Authorization: Basic -sekrit.",
+   "change": "After a known scheme (bearer, basic, token, the ones the base knew) always take the next word, quoted or not and also with a leading -; keep the exclusion only for unknown schemes. When the header sits in a quoted part, also mask what is glued to its closing quote up to the next space. Add these six forms to secretForms; the normals list stays as it is."
+  },
+  {
+   "task": "OAP-AUD4-W2-HOOKS-12",
+   "severity": "should",
+   "place": "core/hooks/cc/re-artifacts.js:329",
+   "problem": "A glob next to a missing name is refused although nothing new would be staged. namesNotThereYet takes the glob text for a name that is not there yet, also when it matches only unchanged or deleted tracked files. The result file says that deleted and unchanged targets next to a missing name stay allowed, and verdict_changes does not name this form.",
+   "proof": "logs/w2hk2-r1b-c.log, claude render, repo with a tracked unchanged fw/a.bin and a deleted gone.iso: touch n.md && git add fw/*.bin n.md, and touch n.md && git add *.iso n.md: base exit 0, head exit 2 (would stage fw/*.bin). Without n.md both are allowed, and git add fw/a.bin n.md is allowed too.",
+   "change": "Leave out a word with a glob character when it matches a file git knows (for example a git ls-files run on that word lists something): the second dry run already lists what such a glob adds. Or, when the stricter verdict is meant, name the form in verdict_changes and correct the sentence in why."
+  },
+  {
+   "task": "OAP-AUD4-W2-HOOKS-07",
+   "severity": "should",
+   "place": "core/hooks/cc/pre-read.js:405",
+   "problem": "The refusal for an rg run that fails says that the files could not be listed in time and tells the agent to search a smaller folder or name a glob. For the new case (rg ends with status 2 at once) that is not true, and neither hint can help. The new test pins this text.",
+   "proof": "logs/w2hk2-r1b-c.log: a stand-in rg that prints \"rg: boom\" and exits 2 at once gives \"the files ... could not be listed in time for secret files (rg). Use: search a smaller folder or name a glob.\"",
+   "change": "Say \"could not be listed for secret files (rg failed or ran out of time)\", or keep the two cases apart and give the first line of the rg error; adapt the match in the two tests."
+  }
+ ]
+}

@@ -1,0 +1,60 @@
+From 30a64bb1132c8bb8e7bfde0e7f49c5999f65236b Mon Sep 17 00:00:00 2001
+From: s070s <owner@example.com>
+Date: Sun, 27 Dec 2026 12:13:01 +0000
+Subject: [PATCH 11/16] pre-bash: a listing sent to /dev/stdout prints its
+ names and only one sent to /dev/null prints none, so cat $(git ls-files
+ >/dev/stdout) is refused again
+
+---
+ core/hooks/cc/pre-bash.js      | 5 +++--
+ tests/core/pre-bash.cases.json | 2 ++
+ tests/hooks/pre-bash.test.mjs  | 4 +++-
+ 3 files changed, 8 insertions(+), 3 deletions(-)
+
+diff --git a/core/hooks/cc/pre-bash.js b/core/hooks/cc/pre-bash.js
+index f9d46a6..ce6da4e 100644
+--- a/core/hooks/cc/pre-bash.js
++++ b/core/hooks/cc/pre-bash.js
+@@ -2468,8 +2468,9 @@ function splitCommands(tokens, dialect = 'posix') {
+         const texts = current[WORD_OPERATORS.get(token.value)];
+         texts.push(written.value);
+         if (token.value === 'redir') current.redirectTokens.push(written);
+-        // (git ls-files >/dev/null; not 2>/dev/null)
+-        if (token.value === 'redir' && /^[1&*]$/.test(token.stream) && isNullTarget(written.value, dialect)) current.printsNothing = true;
++        // (git ls-files >/dev/null; not 2>/dev/null, and /dev/stdout prints)
++        const nullDevice = dialect === 'powershell' ? '$null' : '/dev/null';
++        if (token.value === 'redir' && /^[1&*]$/.test(token.stream) && written.value.toLowerCase() === nullDevice) current.printsNothing = true;
+         if (token.value === 'input') current.inputTokens.push(written);
+         lastSlot = { token: written, texts, index: texts.length - 1 };
+         glueNext = false;
+diff --git a/tests/core/pre-bash.cases.json b/tests/core/pre-bash.cases.json
+index 127fcdb..e72a618 100644
+--- a/tests/core/pre-bash.cases.json
++++ b/tests/core/pre-bash.cases.json
+@@ -252,6 +252,8 @@
+   { "tool": "Bash", "command": "files=\"$(git diff --name-only)\"; while read -r f; do git checkout \"$f\"; done <<< \"$files\"", "expect": 2, "reason": "never discard changes you did not make" },
+   { "tool": "Bash", "command": "files=\"$(git diff --name-only)\"; xargs git checkout <<< \"$files\"", "expect": 2, "reason": "never discard changes you did not make" },
+   { "tool": "Bash", "command": "echo \"$(git ls-files -m)\" | xargs git checkout", "expect": 2, "reason": "never discard changes you did not make" },
++  { "tool": "Bash", "command": "git checkout $(git ls-files -m >/dev/stdout)", "expect": 2, "reason": "never discard changes you did not make" },
++  { "tool": "Bash", "command": "git checkout $(git ls-files -m >/dev/null && echo main)", "expect": 0 },
+   { "tool": "Bash", "command": "x=$(git ls-files -m); y=$x; echo \"$(echo $y)\" | xargs git checkout", "expect": 2, "reason": "never discard changes you did not make" },
+   { "tool": "Bash", "command": "x=$(git branch); y=$x; echo \"$(echo $y)\" | xargs git checkout", "expect": 0 },
+   { "tool": "Bash", "command": "x=$(git ls-files core/policy); y=$x; echo \"$(echo $y)\" | xargs cat", "expect": 0 },
+diff --git a/tests/hooks/pre-bash.test.mjs b/tests/hooks/pre-bash.test.mjs
+index 1f2d557..c8359b6 100644
+--- a/tests/hooks/pre-bash.test.mjs
++++ b/tests/hooks/pre-bash.test.mjs
+@@ -411,7 +411,9 @@ describeEachClient(BASH_CLIENTS, target => {
+       'x=$(git ls-files); y=$x; echo "$y" | xargs cat', 'x=$(git ls-files); y=$x; echo "$y" | xargs -I{} cat {}', 'for f in $(git ls-files); do g=$f; echo $g | xargs cat; done',
+       'l=; for f in $(git ls-files); do l="$l $f"; done; echo $l | xargs cat', 'l=; for f in $(git ls-files); do l+=" $f"; done; echo $l | xargs cat',
+       `a=(); for f in $(git ls-files); do a+=("$f"); done; printf '%s\\n' "\${a[@]}" | xargs cat`, 'for f in $(git ls-files); do g=$f; echo ${g#./} | xargs cat; done',
+-      'x=$(git ls-files); y=$x; echo "$(echo $y)" | xargs cat', 'x=$(git ls-files); y=$x; xargs cat <<< "$(echo $y)"']) {
++      'x=$(git ls-files); y=$x; echo "$(echo $y)" | xargs cat', 'x=$(git ls-files); y=$x; xargs cat <<< "$(echo $y)"',
++      // (/dev/stdout prints them, /dev/null does not)
++      'cat $(git ls-files >/dev/stdout)', 'git ls-files >/dev/stdout | xargs cat']) {
+       checkResult(runHook(command, options), 2, LISTED);
+     }
+     checkResult(runHook('rg --files --hidden --no-ignore | xargs head -n 3', options), 2, REFUSAL);
+-- 
+2.43.0
+

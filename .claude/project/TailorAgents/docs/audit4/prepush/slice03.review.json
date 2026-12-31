@@ -1,0 +1,20 @@
+{
+  "slice": "slice03",
+  "verdict": "ok",
+  "issues": [
+    {
+      "severity": "should",
+      "place": "core/skills/flake-triage/scripts/repeat_run.sh:76",
+      "problem": "On Linux and macOS a hard stop by heavy.mjs (its timeout, Ctrl+C, a caller that ended) no longer ends the CPU loops of -L: they keep one core each busy until their backstop, VERDICT_TIMEOUT + 40 s (340 s by default). On origin/main they ended with the job.",
+      "proof": "Read, not run. Input: node heavy.mjs -- bash repeat_run.sh 10 -L 8 -- <test>, then Ctrl+C. heavy.mjs starts the job with detached (line 799) and stopJob sends SIGKILL to that one process group (line 740: process.kill(-child.pid, 'SIGKILL')). The new 'set -m' gives every loop a process group of its own, so the signal misses them, and SIGKILL lets the script's trap not run. On origin/main the loops were plain background subshells in the script's group and got the signal. The -P copies are no regression: their timeout already made its own group. Windows uses taskkill /T and is not affected. SKILL.md line 10 names this leftover for a hard kill of the script itself, so it is bounded and described, not a must.",
+      "change": "Let each loop end itself when the script is gone, for example: main=$$ before the loop, and in the loop condition also 'kill -0 \"$main\" 2>/dev/null' once per second of SECONDS; or have stopJob send TERM first and SIGKILL after a short wait."
+    },
+    {
+      "severity": "old",
+      "place": "core/skills/*/adapters/game-a.md, site-engine.md, audio-tool10mcp.md",
+      "problem": "The skills name other projects of the owner (adapters, some evals); origin/main has them too, while this part made some examples neutral (my-site).",
+      "proof": "The paths are in origin/main's tree; this diff adds none.",
+      "change": "Owner's decision, outside this push."
+    }
+  ]
+}

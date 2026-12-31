@@ -1,0 +1,47 @@
+{
+ "packet": "w1-skills-p1",
+ "round": "r1b",
+ "verdict": "changes",
+ "issues": [
+  {
+   "task": "OAP-AUD4-W1-SKREST-01",
+   "severity": "must",
+   "place": "core/skills/visual-safe-deploy/scripts/page-compare.mjs:132",
+   "problem": "New false \"same\": a visible box that exists only in the new build is no longer seen when it has an endless CSS animation that starts at opacity 0 (a blinking or pulsing dot, a badge without text). layoutSignature() pauses every endless animation and sets it to its start, so the element is at opacity 0 when collect() runs; its row gets visible=false, and compare.mjs counts elements without a partner only when row.visible is true. The \"faded\" rule helps only when the element is on both sides. The old script printed DIFF for this page, so the deploy check got weaker here.",
+   "proof": "logs/rv-skills-p1-r1b.log (own run, base e8babc0 and head f5de232 of the scripts side by side, two local servers): page /blinkonly, local has an extra 90x90 red <i> with \"animation: f 2s infinite\", keyframes 0% opacity 0, 10% to 90% opacity 1. Base: \"DIFF /blinkonly ... sets=bg\". Head: \"same /blinkonly ... elements=0/0\". Three more base runs (logs/rv-skills-p1-r1b-2.log) all print DIFF.",
+   "change": "In compare.mjs count an element without a partner when it is visible or faded, on both sides (the \"if (!other)\" line and the afterRows loop), and show it in unmatchedElements. Add this page or a snapshot pair to the tests."
+  },
+  {
+   "task": "OAP-AUD4-W1-SKREST-01",
+   "severity": "must",
+   "place": "core/skills/visual-safe-deploy/scripts/page-compare.mjs:56",
+   "problem": "Equal pages now print DIFF on every run when a link carries the page's own address. (1) addressOf() returns an address that starts with \"?\" before withoutStamp() is applied, so a pagination or filter link that keeps the current query holds x=<time> on the live side only; better_fix point 3 asks to strip that stamp. (2) A share link (facebook sharer?u=<own address>) is kept whole because its host is foreign, so the live host, and with location.href also the stamp, is inside it. (3) The new video[src] target takes a blob: address, which is random on every load. No option turns this off, so such a site can never reach N/N identical.",
+   "proof": "logs/rv-skills-p1-r1b.log (own run, base e8babc0 and head f5de232 of the scripts side by side, two local servers): base prints \"same\" for /share, /sharehost, /query and /blob (4/4 identical); head prints DIFF attr=1/1 for all four (0/4), for example \"a-href:Next|?x=1798327386071&page=2\" against \"?page=2\", and \"sharer?u=http%3A%2F%2F127.0.0.1%3A40347%2Fshare%3Fx%3D...\" against the local address. The clean page of the new test has none of these forms.",
+   "change": "Strip the stamp from every address before the \"#\"/\"?\" shortcut, also in its encoded form (%3Fx%3D, %26x%3D); replace the own origins, plain and encoded, inside foreign addresses with one fixed word; record a blob: address as \"blob:\". Put the three forms on the clean page of the browser test."
+  },
+  {
+   "task": "OAP-AUD4-W1-SKREST-01",
+   "severity": "must",
+   "place": "core/skills/visual-safe-deploy/scripts/page-compare.mjs:132",
+   "problem": "A carousel driven by a CSS animation (progress bar, next slide on animationend) is now pushed on by the script itself: layoutSignature() runs at every settle check and finishes the running animation each time, the page starts the next slide, and so on until SETTLE_MS. Which slide is shown at the end depends on how many checks fitted, so equal pages differ in text and styles from run to run. Before, such a page gave at most a layout difference, which --no-layout removes; reference.md still tells the reader that a moving carousel gives layout-only differences and to rerun with --no-layout, which no longer helps.",
+   "proof": "logs/rv-skills-p1-r1b.log (own run, base e8babc0 and head f5de232 of the scripts side by side, two local servers): the same carousel page (5 s bar) on both sides, 5 runs each. Base: text=0/0 styles=0 in all 5, layout=1 in 4 and same in 1. Head: 3 of 5 runs DIFF with text=1/1 styles=3 layout=3 sets=bg (\"Slide one\" against \"Slide three\"), 2 same. With --no-layout (logs/rv-skills-p1-r1b-2.log), 6 runs each: base 6 of 6 same, head 2 of 6 DIFF with text=1/1 styles=3.",
+   "change": "Do not finish animations again and again: for example finish only those that were running at the first check, or only transitions and animations that end within a short time, and hold the others at a fixed point on both sides. Test it with an animationend carousel on the clean page, several runs. Keep reference.md in step."
+  },
+  {
+   "task": "OAP-AUD4-W1-SKREST-01",
+   "severity": "should",
+   "place": "core/skills/visual-safe-deploy/scripts/page-compare.mjs:122",
+   "problem": "A page with lazy pictures further right in a sideways scrolling row waits the full IMAGE_WAIT_MS on every load: scrolling down never starts them, but they count as \"not complete\". That is about 5 s for each side, page and width, so a site with such a row on 60 pages and 2 widths takes about 20 minutes longer.",
+   "proof": "logs/rv-skills-p1-r1b.log (own run, base e8babc0 and head f5de232 of the scripts side by side, two local servers): /lazyrow (6 pictures, loading=lazy, in an overflow-x row): base 2924 ms, head 13474 ms; the plain page: base 2773 ms, head 3406 ms.",
+   "change": "Wait only for pictures whose request has started (count image requests with page.on(\"request\") and their end), or leave out pictures that lie outside the window sideways."
+  },
+  {
+   "task": "OAP-AUD4-W1-SKREST-01",
+   "severity": "should",
+   "place": "core/skills/visual-safe-deploy/SKILL.md:43",
+   "problem": "The new \"Not compared\" list reads as complete, but visible changes that still print \"same\" are missing from it: how a picture is cropped (object-fit, object-position), mask pictures (a common way to draw icons), clip-path, text shadow, and which of two overlapping elements is on top. The finding asks for step 4 to state what is still not compared, and an agent looks by eye only at what the list names.",
+   "proof": "logs/rv-skills-p1-r1b.log (own run, base e8babc0 and head f5de232 of the scripts side by side, two local servers): one change per page, head prints \"same\" for /objectfit, /objectpos, /mask, /clip, /textshadow and /zindex.",
+   "change": "Add to the list: picture crop (object-fit and object-position), masks and clip-path, text shadow, stacking order. Or record these in collect(), which also closes the gap."
+  }
+ ]
+}

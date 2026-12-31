@@ -1,0 +1,464 @@
+{
+ "unit": "G1SCLAND",
+ "read_full": [
+  "core/scripts/land.mjs",
+  "core/scripts/merge-keep-both.mjs",
+  "core/skills/gated-ship/SKILL.md",
+  "core/skills/gated-ship/evals/evals.json",
+  "core/skills/gated-ship/reference.md",
+  "core/skills/gated-ship/scripts/ci-check.mjs",
+  "core/skills/gated-ship/scripts/gated-push.mjs",
+  "tests/scripts/land.test.mjs",
+  "tests/scripts/merge-keep-both.test.mjs",
+  "tests/skills/gated-push.test.mjs"
+ ],
+ "read_part": [
+  {
+   "path": "tests/skills/ci-scripts.test.mjs",
+   "why": "lines 1-112 and the test names: what covers ci-check.mjs"
+  },
+  {
+   "path": "core/scripts/tasks.mjs",
+   "why": "lines 245-300: the same kind of lock"
+  },
+  {
+   "path": "core/skills/gate-and-ci-verdict/scripts/ci_watch.sh",
+   "why": "lines 1-30: how the other watcher finds runs"
+  }
+ ],
+ "not_read": [],
+ "seeds": [
+  {
+   "seed": "baseline: land tests 'push failure: main holds the finished merge locally...' and 'a lock whose live owner pid started at another time...' always fail on Linux: platform effect or defect?",
+   "result": "holds",
+   "why": "By reading: both are platform effects. The test writes the pre-receive hook without the execute bit, so git on Linux ignores it. processStartTime asks pwsh or powershell.exe, absent here, so it returns null and the live pid keeps the lock."
+  }
+ ],
+ "findings": [
+  {
+   "id": "R4-G1SCLAND-01",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Medium",
+   "reason": "text outside the conflict is silently removed, reported as resolved, then committed and pushed; the old text remains only in git history",
+   "title": "merge-keep-both deletes the start of every line that holds a lone carriage return",
+   "location": [
+    "core/scripts/merge-keep-both.mjs:42"
+   ],
+   "symbol": "splitLines",
+   "evidence": "Real git conflict; file 'keep me\\r\\r\\n' + 'progress 1\\rprogress 2\\n' + 'last\\n', one line appended on each side. Output: '1 block resolved', exit 0; the file now starts '^M$', 'progress 2$': 'keep me' and 'progress 1' are gone.",
+   "scenario": "1. A text file has a doubled line end (CR CR LF, a common Windows newline accident) or captured progress output with bare CRs. 2. Both main and the branch append to it, so git reports a conflict. 3. land.mjs calls merge-keep-both, which rewrites the whole file. 4. Every piece before a lone CR is dropped, also far from the conflict. 5. Exit 0: land.mjs commits, runs the gate and pushes.",
+   "root_cause": "The pattern /([^\\r\\n]*)(\\r\\n|\\n|$)/g cannot match at a lone CR; matchAll then steps forward and the skipped characters land in no line.",
+   "fix": "Split so that every byte belongs to a line: let the text part hold any character except \\n and take an optional last \\r as part of the line end (e.g. /([^\\n]*?)(\\r?\\n|$)/g). As a safety net compare the joined lines with the input before resolving and refuse when they differ.",
+   "fix_files": [
+    "core/scripts/merge-keep-both.mjs",
+    "tests/scripts/merge-keep-both.test.mjs"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "A file with 'a\\r\\r\\n' and 'b\\rc\\n' before a normal append block: resolved with those bytes unchanged, or refused with the file unchanged.",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-G1SCLAND-02",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Medium",
+   "reason": "two whole files are glued into one, committed as a resolved append-only conflict; only the gate can notice, and for documents it does not",
+   "title": "Two different new files with the same name, or two statements put at the same spot in code, count as an append-only conflict",
+   "location": [
+    "core/scripts/merge-keep-both.mjs:71",
+    "core/scripts/land.mjs:195",
+    "core/scripts/land.mjs:201",
+    "core/skills/gated-ship/reference.md:32"
+   ],
+   "symbol": "resolveBlock / mergeBaseIntoBranch",
+   "evidence": "Both branches add c.json: 'CONFLICT (add/add)', then 'c.json: 1 block resolved', exit 0; the file holds two complete JSON objects one after the other. Same with 'if (!x) return 2;' and 'if (x) return 1;' put at one spot of a function: both kept, exit 0.",
+   "scenario": "1. Main and the branch each create a file with the same name, or each insert a different line at the same place inside a function. 2. git writes a block with an empty base. 3. startsWith(anything, []) is true, so the block passes as 'both only appended'. 4. land.mjs commits the glued file. reference.md:32 promises 'append-only conflicts via merge-keep-both.mjs, anything else aborts'. A gate catches broken code, but not a doubled document, page or settings file it does not read.",
+   "root_cause": "An empty base only says that nothing stood there before, not that the file is one people append to; land.mjs passes every conflicted path without looking at its type.",
+   "fix": "In land.mjs stop (abort the merge) when a conflicted path has no stage 1 entry in 'git ls-files -u' (add/add). In merge-keep-both refuse an empty-base block that covers the whole file. For the insert inside code: name each file resolved this way in the result (see the finding on the missing report), so it gets looked at.",
+   "fix_files": [
+    "core/scripts/land.mjs",
+    "core/scripts/merge-keep-both.mjs",
+    "core/skills/gated-ship/reference.md",
+    "tests/scripts/land.test.mjs",
+    "tests/scripts/merge-keep-both.test.mjs"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Land a branch and a main that both add the same new file with different content: stops at merge-main, branch and main unchanged.",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-G1SCLAND-03",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Low",
+   "reason": "a heading or log entry that both sides added appears twice; small and visible, no text lost",
+   "title": "Lines that both sides added alike are kept twice",
+   "location": [
+    "core/scripts/merge-keep-both.mjs:74",
+    "core/scripts/merge-keep-both.mjs:75",
+    "core/scripts/merge-keep-both.mjs:76"
+   ],
+   "symbol": "resolveBlock",
+   "evidence": "Both sides append an empty line and '## 2026-01-02', then '- from main' or '- from branch'. Result, exit 0: the heading '## 2026-01-02' stands twice, with two empty lines between.",
+   "scenario": "1. Two branches add an entry under the same new date heading, or both take over the same line (cherry-pick) and then add their own. 2. The diff3 style that this script asks for keeps the common lines in both sides of the block. 3. The script joins the two additions without comparing them, so the common start is doubled: a doubled heading, log record or test.",
+   "root_cause": "Only the base is treated as the common start; what both sides added alike after the base is not.",
+   "fix": "When the two additions start with the same lines, keep those once (they are one insertion for git's normal style too), or refuse the block and name the doubled line.",
+   "fix_files": [
+    "core/scripts/merge-keep-both.mjs",
+    "tests/scripts/merge-keep-both.test.mjs"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Block with an empty base, ours ['## d','- b'], theirs ['## d','- a']: '## d' appears once, or the file is refused unchanged.",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-G1SCLAND-04",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Medium",
+   "reason": "a failed suite counts as a passed gate and the branch is merged and pushed; piping output through tail is an everyday habit of agents",
+   "title": "A gate that ends in a pipe always passes: land.mjs runs bash without pipefail",
+   "location": [
+    "core/scripts/land.mjs:242",
+    "core/scripts/land.mjs:536",
+    "core/skills/gated-ship/scripts/gated-push.mjs:78",
+    "core/skills/gated-ship/reference.md:34"
+   ],
+   "symbol": "runShell / runCommand",
+   "evidence": "land.mjs starts bash with ['-c', command]. Same form in a trial: bash -c 'node -e \"process.exit(3)\" | tail -5' gives exit 0; with -o pipefail it gives 3.",
+   "scenario": "1. An agent lands with --gate \"npm test 2>&1 | tail -40\" to keep the output short. 2. The tests fail, tail exits 0, so gateExit is 0. 3. land.mjs merges, pushes and deletes the worktree and branch, and prints ok:true. gated-push.mjs has the same hole with a pipe inside a step (cmd.exe and /bin/sh return the last command's status). gate-and-ci-verdict/SKILL.md:30 warns about this trap in general, but the reference of these scripts does not and neither script looks for it.",
+   "root_cause": "The exit status of a pipeline is that of its last command, and the scripts take the shell's status as the gate's result.",
+   "fix": "Start bash with ['-o', 'pipefail', '-c', command] for gate and post. In gated-push.mjs refuse a step with an unquoted single | (exit 2, with a hint that failed steps already print their last lines). Say in reference.md that output needs no tail.",
+   "fix_files": [
+    "core/scripts/land.mjs",
+    "core/skills/gated-ship/scripts/gated-push.mjs",
+    "core/skills/gated-ship/reference.md",
+    "tests/scripts/land.test.mjs",
+    "tests/skills/gated-push.test.mjs"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "--gate 'node -e \"process.exit(3)\" | tail -5': gateExit 3, main unchanged. gated-push --step with the same command: refused.",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-G1SCLAND-05",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Medium",
+   "reason": "CI is reported green from a run of another branch before the new push has a run; needs the same commit pushed to two branches",
+   "title": "ci-check.mjs takes an older run of the same commit on another branch as the result of this push",
+   "location": [
+    "core/skills/gated-ship/scripts/ci-check.mjs:75",
+    "core/skills/gated-ship/scripts/ci-check.mjs:81",
+    "core/skills/gated-ship/scripts/ci-check.mjs:68"
+   ],
+   "symbol": "findRuns / allRunsSettled",
+   "evidence": "Fake gh whose list holds one completed run of the commit from an earlier push: one 'run list' call, no waiting, 'PASS  ci  run 1', exit 0. The requested fields are 'databaseId,workflowName,status,conclusion,createdAt': no branch, no event.",
+   "scenario": "1. A commit is pushed to a staging or release branch and its CI passes. 2. Over a minute later the same commit is pushed to main (gated-push from a detached checkout does exactly this). 3. ci-check runs at once; the list holds only the old run, completed and older than 60 s, so allRunsSettled skips the wait. 4. It prints PASS and exits 0, while the run for main, often with other jobs, has not appeared yet and may fail.",
+   "root_cause": "Runs are matched by commit only, and 'all old and completed' is read as 'no further run will come', which is wrong right after a new push.",
+   "fix": "Ask for headBranch and event too, add --branch <name> (SKILL step 6 passes the pushed branch) and judge only runs of that branch, waiting for them to appear as for a new commit. Print the branch on each PASS/FAIL line.",
+   "fix_files": [
+    "core/skills/gated-ship/scripts/ci-check.mjs",
+    "core/skills/gated-ship/SKILL.md",
+    "core/skills/gated-ship/reference.md",
+    "tests/skills/ci-scripts.test.mjs"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Fake gh: first list has an old success on 'staging', later lists also a failing run on 'main'; with --branch main the exit code is 1.",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-G1SCLAND-06",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Low",
+   "reason": "a workflow that shows up late is never judged and the result is still PASS; most workflows of one push appear together",
+   "title": "ci-check.mjs stops looking for further workflows after one look 3 seconds later",
+   "location": [
+    "core/skills/gated-ship/scripts/ci-check.mjs:84",
+    "core/skills/gated-ship/scripts/ci-check.mjs:187",
+    "core/skills/gated-ship/reference.md:48"
+   ],
+   "symbol": "findRuns",
+   "evidence": "Fake gh: lists 1 and 2 hold only 'lint' (success), every later list also 'tests' (failure). ci-check called 'run list' twice and ended with '\"passed\": 1, \"total\": 1', exit 0.",
+   "scenario": "1. A push starts a quick lint workflow; the test workflow is listed more than 3 s later, or is started by workflow_run when lint ends. 2. The second look finds the same count and the loop breaks. 3. lint is watched to its end, minutes may pass, and the list is never read again. 4. Exit 0 'every run succeeded' although the tests failed. reference.md:48 says the wait exists 'so a second workflow is not missed'. ci_watch.sh has a similar gap in its own code (R4-SKGATE-13); this one needs its own fix.",
+   "root_cause": "Two equal counts 3 seconds apart are taken as proof that the list is complete, and there is no look after the watch.",
+   "fix": "After all known runs are judged, read the list again and check any run that is new; repeat until a look brings nothing new (the deadline still limits it).",
+   "fix_files": [
+    "core/skills/gated-ship/scripts/ci-check.mjs",
+    "tests/skills/ci-scripts.test.mjs"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "The fake gh above: 'tests' is found after the watch, exit 1.",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-G1SCLAND-07",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Low",
+   "reason": "CI stays unchecked after a landing that did push; never a false pass",
+   "title": "land.mjs reports only a short commit id, but the CI check needs the full one",
+   "location": [
+    "core/scripts/land.mjs:437",
+    "core/scripts/land.mjs:434",
+    "core/skills/gated-ship/SKILL.md:85"
+   ],
+   "symbol": "mergeIntoBase / mergeSha",
+   "evidence": "land.mjs:437 returns 'rev-parse', '--short', 'HEAD'; ci-check.mjs:75 hands --sha unchanged to 'gh run list --commit'. The GitHub API filter behind it (head_sha) compares the full id (from the API's documented use; not tried live).",
+   "scenario": "1. A branch is landed with land.mjs and ci=github-actions. 2. SKILL step 6 asks for --sha <testedSha>, a field only gated-push prints; the land result has mergeSha, 7 or 8 characters. 3. ci-check finds no run for it, waits a minute and prints 'CI unchecked: no CI run found for this commit' although CI runs.",
+   "root_cause": "mergeSha was made for reading, while the next step of the skill needs it as a key.",
+   "fix": "Return the full id in mergeSha (shorten it only inside the state text) and say in SKILL step 6 that land's mergeSha is the value for --sha. In ci-check.mjs refuse a --sha that is not 40 hex characters with a clear message.",
+   "fix_files": [
+    "core/scripts/land.mjs",
+    "core/skills/gated-ship/scripts/ci-check.mjs",
+    "core/skills/gated-ship/SKILL.md",
+    "tests/scripts/land.test.mjs",
+    "tests/skills/ci-scripts.test.mjs"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Success test of land: mergeSha equals git rev-parse HEAD. ci-check --sha abc1234 exits 2 and names the full id (the present tests use 'abc').",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-G1SCLAND-08",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Low",
+   "reason": "an automatic conflict resolution lands unseen; nothing is lost and the gate runs on it",
+   "title": "land.mjs does not say that it resolved conflicts by itself",
+   "location": [
+    "core/scripts/land.mjs:201",
+    "core/scripts/land.mjs:204",
+    "core/scripts/land.mjs:52"
+   ],
+   "symbol": "mergeBaseIntoBranch / result",
+   "evidence": "merge-keep-both prints '<file>: 1 block resolved' for each file; land.mjs reads only keepBoth.status and keepBoth.stderr. The result object (lines 52-55) has no field for it.",
+   "scenario": "1. A reviewed branch conflicts with main. 2. merge-keep-both joins both sides and land.mjs commits, gates, merges and pushes. 3. The JSON looks the same as for a landing without a conflict. 4. The agent reports a clean landing; nobody looks at the joined place, which no reviewer saw, and the worktree is gone.",
+   "root_cause": "The resolver's output is thrown away on success.",
+   "fix": "Add a result field such as autoResolved with the file names and blocks (also when a later step stops), name it in the header and in reference.md, and tell the agent to look at those files and to report them.",
+   "fix_files": [
+    "core/scripts/land.mjs",
+    "core/skills/gated-ship/reference.md",
+    "tests/scripts/land.test.mjs"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "The append-only conflict test also checks that the JSON names readme.txt.",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-G1SCLAND-09",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Low",
+   "reason": "after a stopped run the next run says there is nothing to land while origin lacks the merge",
+   "title": "After a run that was stopped between merge and push, a rerun says \"nothing to land\" and not that the push is missing",
+   "location": [
+    "core/scripts/land.mjs:166",
+    "core/scripts/land.mjs:540",
+    "core/scripts/land.mjs:573"
+   ],
+   "symbol": "runChecks",
+   "evidence": "Line 166: '${branch} is not ahead of ${baseBranch}: nothing to land'. Trial with git: after the local merge without a push, rev-list --count main..feature is 0. The JSON is printed only at the very end (line 573).",
+   "scenario": "1. The agent's shell ends land.mjs at its own time limit while it pushes or runs --post (up to 30 minutes). 2. No JSON was printed, so nobody saw the state text with the remaining commands. 3. The agent starts it again and reads 'nothing to land'. 4. It takes the work as landed; the merge is only local, --post did not finish, worktree and branch stay. reference.md covers only a run that reported the failure itself.",
+   "root_cause": "The refusal does not tell 'already merged by an earlier run' from 'the branch has no commits of its own'.",
+   "fix": "In the count = 0 case look whether local base is ahead of the remote and whether the worktree still exists, and add that with remainingCommands (push, post, cleanup) to the refusal.",
+   "fix_files": [
+    "core/scripts/land.mjs",
+    "core/skills/gated-ship/reference.md",
+    "tests/scripts/land.test.mjs"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Merge the branch into main by hand without a push, then land: the detail names the missing push and the clean-up commands.",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-G1SCLAND-10",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Low",
+   "reason": "a waiting landing dies after a passed gate instead of waiting on; nothing is merged and a rerun works",
+   "title": "The landing lock gives up on Windows' \"access denied\" while another landing removes the lock",
+   "location": [
+    "core/scripts/land.mjs:393"
+   ],
+   "symbol": "acquireLock",
+   "evidence": "'if (error.code !== 'EEXIST') throw error;'. acquireLock run on its own with one EPERM from mkdir: 'thrown: EPERM'. tasks.mjs:254 counts EEXIST, EPERM, EACCES and EBUSY as busy for the same kind of lock folder.",
+   "scenario": "1. Two landings run in one repo; the second waits for the lock after a long gate. 2. The first removes the lock folder while the second, or the virus scanner, has it open. 3. On Windows mkdir on a folder that is being deleted answers EPERM or EACCES, not EEXIST. 4. The second landing stops with failedStep 'internal' and a stack trace instead of waiting, so the merge of main and the gate must run again. How often Windows gives this code was not tested. The same gap in workflow.mjs is R4-SCWORKFLOW-09, in another lock.",
+   "root_cause": "Only EEXIST counts as 'the lock is held'.",
+   "fix": "Treat EPERM, EACCES and EBUSY as busy within the same waiting time, call the stale-lock check only for EEXIST, and name the last code when the time is over (a folder without write access).",
+   "fix_files": [
+    "core/scripts/land.mjs",
+    "tests/scripts/land.test.mjs"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Preload that answers the first mkdir of land.lock with EPERM: the landing waits one poll and succeeds.",
+   "windows_only": true,
+   "verified_live": true
+  },
+  {
+   "id": "R4-G1SCLAND-11",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Low",
+   "reason": "every landing onto a moved main fails for users of this git setting, with a reason that hides the cause",
+   "title": "With merge.ff=only in the user's git settings the merge of main into the branch always fails",
+   "location": [
+    "core/scripts/land.mjs:193",
+    "core/scripts/land.mjs:199"
+   ],
+   "symbol": "mergeBaseIntoBranch",
+   "evidence": "Trial: git -c merge.ff=only merge --no-edit --no-stat main on diverged branches: 'fatal: Not possible to fast-forward, aborting.', exit 128. The same with --ff: merged, exit 0. land.mjs passes neither.",
+   "scenario": "1. The user has merge.ff=only in the global git settings to avoid surprise merges. 2. Main moved on since the branch began. 3. Step 1 fails without a conflict: 'merging main into feature failed: hint: Diverging branches can't be fast-forwarded'. 4. Exit 12 and 'land again' lead to the same stop each time. The later merge into main passes --no-ff and is not affected.",
+   "root_cause": "The first merge depends on the user's merge.ff setting; the second one overrides it.",
+   "fix": "Pass --ff in the merge at line 193.",
+   "fix_files": [
+    "core/scripts/land.mjs",
+    "tests/scripts/land.test.mjs"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Set merge.ff=only in the fixture, move main, land: succeeds.",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-G1SCLAND-12",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Low",
+   "reason": "on a PC where git speaks another language two special cases are not recognised and the advice is wrong; no wrong push",
+   "title": "land.mjs looks for English git messages but does not ask git for English",
+   "location": [
+    "core/scripts/land.mjs:119",
+    "core/scripts/land.mjs:182",
+    "core/scripts/land.mjs:470"
+   ],
+   "symbol": "git / requireRemoteNotAhead / pushBase",
+   "evidence": "/couldn't find remote ref/.test(fetch.err) and /non-fast-forward|fetch first/.test(push.err), while the env adds only GIT_TERMINAL_PROMPT. re-artifacts.js:262 sets LC_ALL and LANGUAGE to C for this reason ('git's messages in English whatever the user's language').",
+   "scenario": "1. git prints translated messages (LANG or the Windows display language, with a git that ships translations). 2. The first landing into an empty remote stops at the checks, because the 'no such branch yet' text is not recognised. 3. When origin moved during the gate, the state says to push by hand, which is refused again, instead of the undo, pull and land-again advice. Not run: no git translations are installed here.",
+   "root_cause": "The branches depend on message text whose language is left to the user's settings.",
+   "fix": "Add LC_ALL: 'C' and LANGUAGE: 'C' to the env in git(). Better still: git ls-remote --exit-code for the missing branch and push --porcelain for the rejection.",
+   "fix_files": [
+    "core/scripts/land.mjs",
+    "tests/scripts/land.test.mjs"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "A git wrapper first on PATH that records its environment: LC_ALL is C on every call.",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-G1SCLAND-13",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Low",
+   "reason": "company-managed GitHub accounts cannot use --push-helper; a clear refusal before anything changes",
+   "title": "--push-helper refuses GitHub account names with an underscore",
+   "location": [
+    "core/scripts/land.mjs:47",
+    "core/scripts/land.mjs:97"
+   ],
+   "symbol": "HELPER_USER_PATTERN",
+   "evidence": "buildHelperArgs('gh:some-user_corp') throws '--push-helper must be gh:<user> with a plain GitHub user name'; 'gh:some-user' works. Pattern: /^[A-Za-z0-9][A-Za-z0-9-]*$/.",
+   "scenario": "1. The user has a managed company account; GitHub gives these the form name_shortcode. 2. land.mjs --push-helper gh:name_shortcode ends with a usage error that calls a valid name not plain. 3. The two-account push that the option exists for is not possible.",
+   "root_cause": "The pattern follows personal account names only.",
+   "fix": "Allow the underscore after the first character: /^[A-Za-z0-9][A-Za-z0-9_-]*$/ (still harmless inside the shell helper string).",
+   "fix_files": [
+    "core/scripts/land.mjs",
+    "tests/scripts/land.test.mjs"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "buildHelperArgs accepts 'gh:some-user_corp' and still refuses 'gh:bad user; rm'.",
+   "windows_only": false,
+   "verified_live": true
+  }
+ ]
+}

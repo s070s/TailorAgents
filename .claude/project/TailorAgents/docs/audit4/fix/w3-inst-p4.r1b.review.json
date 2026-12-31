@@ -1,0 +1,15 @@
+{
+ "packet": "w3-inst-p4",
+ "round": "r1b",
+ "verdict": "ok",
+ "issues": [
+  {
+   "task": "OAP-AUD4-W3-TOOLS-05",
+   "severity": "should",
+   "place": "tools/run-tests.mjs:130",
+   "problem": "reporterFlags counts only the reporters on the runner's own command line. A reporter set in NODE_OPTIONS is a reporter for node too, so the runner now adds spec next to it with one destination too few and node refuses to start: no test runs. Before this commit such a run worked. It fails loudly (exit 1), so nothing is falsely green.",
+   "proof": "Trial logs/rv-w3ip4-r1b-a.log: NODE_OPTIONS=--test-reporter=tap node tools/run-tests.mjs a.test.mjs gives ERR_INVALID_ARG_VALUE, received [ 'tap', 'spec', 'file:///.../tools/run-tests.mjs' ], exit 1. The version at 40ff110 with the same command prints the tap result and exits 0.",
+   "change": "Count the --test-reporter= and --test-reporter-destination= options of process.env.NODE_OPTIONS together with the flags (they come first in node's list, so the added ones still line up)."
+  }
+ ]
+}

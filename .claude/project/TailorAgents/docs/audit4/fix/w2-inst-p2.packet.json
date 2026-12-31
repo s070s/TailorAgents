@@ -1,0 +1,79 @@
+{
+ "packet": "w2-inst-p2",
+ "clone": "/home/user/a4/wt/chains/w2-inst",
+ "base": "2c5de1874574d57b8cfb3ec2e28c7ddf0706da15",
+ "two_reviewers": true,
+ "files": [
+  "clients/claude/install.ps1",
+  "clients/claude/manifest.json",
+  "clients/claude/sync.ps1",
+  "clients/codex/install.ps1",
+  "clients/codex/sync.ps1",
+  "clients/opencode/manifest.json",
+  "docs/MANUAL.md",
+  "installer/common.ps1",
+  "sync.ps1",
+  "tests/codex/toml-merge.test.mjs",
+  "tests/install/sync-claude.test.mjs",
+  "tests/install/sync-codex.test.mjs",
+  "tests/install/uninstall.test.mjs",
+  "tools/toml-merge.mjs",
+  "uninstall.ps1"
+ ],
+ "tied_files": [
+  "tests/core/pre-bash.cases.json",
+  "tests/render-fresh/claude.paths.txt",
+  "tests/render-fresh/opencode.paths.txt",
+  "tests/render-fresh/copilot.paths.txt",
+  "tests/render-fresh/codex.paths.txt",
+  "docs/PARITY.md",
+  "clients/claude/phrases.json",
+  "clients/opencode/phrases.json",
+  "clients/copilot/phrases.json",
+  "clients/codex/phrases.json"
+ ],
+ "tasks": [
+  {
+   "task": "OAP-AUD4-W2-INST-07",
+   "severity": "Medium",
+   "findings": [
+    "R4-INCLAUDE-V2"
+   ]
+  },
+  {
+   "task": "OAP-AUD4-W2-INST-08",
+   "severity": "Medium",
+   "findings": [
+    "R4-G2ININSTALL-04"
+   ]
+  },
+  {
+   "task": "OAP-AUD4-W2-TOOLS-01",
+   "severity": "Medium",
+   "findings": [
+    "R4-TLTOML-03"
+   ]
+  },
+  {
+   "task": "OAP-AUD4-W2-TOOLS-02",
+   "severity": "Medium",
+   "findings": [
+    "R4-INCODEX-01"
+   ]
+  },
+  {
+   "task": "OAP-AUD4-W2-INST-09",
+   "severity": "Medium",
+   "findings": [
+    "R4-INREMOVE-06"
+   ]
+  },
+  {
+   "task": "OAP-AUD4-W2-INST-10",
+   "severity": "Medium",
+   "findings": [
+    "R4-SWOWNER-02"
+   ]
+  }
+ ]
+}

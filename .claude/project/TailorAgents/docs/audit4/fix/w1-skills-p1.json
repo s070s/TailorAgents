@@ -1,0 +1,78 @@
+{
+ "packet": "w1-skills-p1",
+ "tasks": [
+  {
+   "task": "OAP-AUD4-W1-SKRUN-01",
+   "outcome": "fixed",
+   "commits": [
+    "skills: verdict.sh reads both node --test reporters, so a run of 0 tests fails on Node 24 and the adapter pass line fits a good run",
+    "worktree-item-pipeline: the site-engine adapter's error pattern also takes the spec reporter's failure mark, so a failing node test file no longer shows err=0"
+   ],
+   "why": "ZERO_TESTS_RE, POSITIVE_PASS_RE and the adapter pass line knew only the tap form (# tests 0). They now take any one leading word as the mark, the form from better_fix, which matches in the C and the C.UTF-8 locale. The error pattern in the gate-and-ci-verdict and flake-triage site-engine adapters also takes the spec failure mark, and CI_SUMMARY_RE no longer needs the '#'. The third site-engine adapter (worktree-item-pipeline, used with par_run.sh) had the old error pattern too and now has the same one.",
+   "tests": [
+    "tests/skills/skill-scripts.test.mjs > verdict.sh judges a real node --test run in both reporters and in both locales: 0 tests fail, a passing file passes",
+    "tests/skills/skill-scripts.test.mjs > the error pattern of the site-engine adapters counts a failing node --test in both reporters and in both locales"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "renamed_tests": [],
+   "windows_checks": [
+    "node tools/run-tests.mjs tests/skills/skill-scripts.test.mjs: the new verdict.sh test runs real node --test through Git Bash (LC_ALL=C and C.UTF-8)"
+   ],
+   "options": [],
+   "patch": ""
+  },
+  {
+   "task": "OAP-AUD4-W1-SKRE-01",
+   "outcome": "fixed",
+   "commits": [
+    "re-verify: parity run compares whole numbers and written files exactly, tolerance 0 means equal bytes, and a match within the tolerance is named"
+   ],
+   "why": "Tolerance 0 is byte equality. Above 0 it covers only pairs where a number has a decimal point or exponent, in stdout; whole numbers and written files are exact unless the case sets tolerance_whole_numbers or tolerance_files next to a stated tolerance (asking without a stated one is 'cannot check'). Numbers too large for a float are equal only as the same text. The case line names a match that needed the tolerance, and a failing line names the case key that would allow it. A nan, infinite or negative tolerance is refused: nan made every comparison equal. SKILL.md is in step.",
+   "tests": [
+    "tests/core/re-verify.test.mjs > parity run: tolerance 0 means equal bytes; whole numbers and numbers too large for a float compare as text (R4-SKREB-01)",
+    "tests/core/re-verify.test.mjs > parity run: a written file compares byte for byte, and a case key asks for the tolerance on files and whole numbers (R4-SKREB-01)"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "renamed_tests": [],
+   "windows_checks": [
+    "node tools/run-tests.mjs tests/core/re-verify.test.mjs (every test of this file skips in the Linux wrapper because uv is missing there)"
+   ],
+   "options": [],
+   "patch": ""
+  },
+  {
+   "task": "OAP-AUD4-W1-SKREST-01",
+   "outcome": "fixed",
+   "commits": [
+    "visual-safe-deploy: page-compare sees changed links, page and ::before backgrounds, opacity, srcset, borders, heights, picture bytes and scroll-in text",
+    "visual-safe-deploy: page-compare reports a faded-out box or page, a missing picture and form values, and no longer calls equal pages different for their own address in links or a moving carousel",
+    "visual-safe-deploy: page-compare compares endless animations by their keyframes, waits for a number that counts up, shows blinking boxes in the pictures and ignores SVG line ends",
+    "visual-safe-deploy: page-compare holds script timers of 2 s and more, so a slider or late box no longer differs between a slow live site and a fast build, and runs one-time ones once before reading",
+    "visual-safe-deploy: reference.md says how to read animation lines whose duration or delay a script picks at random",
+    "visual-safe-deploy: page-compare reads a page before and after its held script timers run, so a changed first slide or early notice is a difference, and waits for what such a timer fetches"
+   ],
+   "why": "collect() now records link and form targets (other hosts, tel: and mailto: kept whole; live and local host and the x=<time> stamp left out), src of iframe/video/audio, srcset, page and element background images, ::before/::after, opacity, border width and style, and box height; the bytes of the site's own pictures are hashed. The page is scrolled once before collecting and before the shots. Styles of elements faded out on both sides count too, for reveals that hide again. CSS animations are read at their end (endless ones at their start), because an opacity caught half way would make equal pages differ. SKILL step 4 names what is still not compared; new option --no-image-bytes for hosts that recompress pictures. The result line has new fields: elements=, pictures=, background=changed. Review round 1, all ten issues taken: (1) an element without a partner counts when it is visible or faded out (opacity 0, or shrunk to nothing by a transform), so opacity 1 to 0 on a plain box and a dot whose endless animation starts unseen are differences; (2) opacity of body and html is compared; (3) an own picture answered with 4xx/5xx is recorded as failed, so loaded against failed is a difference, also with --no-image-bytes and through a redirect; one never requested on one side stays uncounted; (4) the stamp and the own hosts are taken out of every address, also percent-encoded inside share links and in the row label of an icon link, and blob: addresses are reduced to 'blob:'; (5) animations are no longer finished at the settle checks but once, in the same step as the reading, so a carousel that waits for animationend is not pushed on; the settle loop waits for animations that end within its time; a finite animation the page holds paused is read as it stands; (6) only pictures whose request has started are waited for; (7) the shown values of form fields and input buttons are compared (not hidden fields or passwords); (8) the 'Not compared' list also names picture crop, masks, clip-path, text shadow, stacking order and what a swipe shows. SCHEMA was 6. Review round 2 (r2b), all four issues taken: (1) every endless animation is listed among the attributes, one line per keyframe with element, pseudo-element, duration, delay, direction and whether the page holds it paused, so a box that starts hidden or without width and a change in a later keyframe are differences; finite and scroll-tied ones are named under 'Not compared'; (2) the settle check also reads the visible text: when the scroll changed it, it must stand still for 1.2 s, at most 3 s in total; other pages settle as before; reference.md says what to do with a longer count; (3) before a --shots picture each endless animation is put half way (or at another quarter when its element does not show there), the same on both sides; (4) CRLF in an SVG answer counts as LF. SCHEMA is 7. Review round 3 (r3a should, r3b must), both taken: an init script in every frame holds timers of 2 s or more, so the load time no longer decides what is read. Not taken as proposed (never fire): a page behind a preloader of 3 s, or late steps of a staggered reveal, would stay hidden on both sides and real differences in them would print 'same'. So held setTimeout timers of up to 10 s run once, by length, after the first scroll, in every frame, and the page is scrolled and settled again; setInterval and longer timers never run. Strings and extra arguments are run by the browser's own setTimeout; the page gets a real timer number that clearTimeout and clearInterval both take, also for one that is about to run; a timer that opens another page is answered with 204, so the page stays. After scrolling, scripts and styles still loading are waited for as pictures are, because a held timer may load them. SKILL.md step 4 names what is not compared because of it; reference.md has the slider paragraph corrected and the sentence on random durations. SCHEMA is 8. Review round 4 (r4a: 1 must, 2 should), all taken: a page with held one-time timers is read twice, before they run and after them, and a difference in either reading counts (compare.mjs lists what both show once); the first reading sets the endless animations it paused running again. fetch and xhr requests started after the timers ran are waited for too, before the second scroll and at most 5 s each time. SKILL.md step 4 now says which timers never run: setInterval of 2 s or more, setTimeout of more than 10 s, and any timer of 2 s or more set after the held ones ran. SCHEMA is 9.",
+   "tests": [
+    "tests/skills/skill-scripts.test.mjs > page-compare reports changed links, backgrounds, ::before, opacity, srcset, borders, heights, pictures and scroll-in text, and keeps an equal page equal",
+    "tests/skills/skill-scripts.test.mjs > page-compare: an element faded out on both sides still compares its styles, one hidden on both sides does not (R4-SKWEB-01)",
+    "tests/skills/skill-scripts.test.mjs > page-compare: other bytes under the same picture name and a picture that fails on one side are differences, one never requested on one side is not (R4-SKWEB-01)",
+    "tests/skills/skill-scripts.test.mjs > page-compare: a visible element with no partner on either side is a difference",
+    "tests/skills/skill-scripts.test.mjs > page-compare: script timers of 2 s and more do not depend on how fast a page loads, and what one shows is still compared",
+    "tests/skills/skill-scripts.test.mjs > page-compare: the reading before and the one after the held timers both count, and equal entries are listed once"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "renamed_tests": [],
+   "windows_checks": [
+    "node tools/run-tests.mjs tests/skills/skill-scripts.test.mjs where playwright-core and Chrome are found (the browser test skips without them)",
+    "one page-compare of a real live site against its unchanged build: must stay N/N identical; if every picture differs, the host recompresses them (--no-image-bytes)"
+   ],
+   "options": [],
+   "patch": ""
+  }
+ ],
+ "needs_files": [],
+ "notes": "Scoped files through a4-test.sh: only repeat_run.sh 'leaves no noise copy' fails, listed in baseline.json for all four clients. Two groups of tests skip in the normal wrapper run and so were run as --cmd trials: re-verify.test.mjs with a small stand-in script for uv that starts the system python3 (18 of 18 pass; real uv not run), and the page-compare tests with PLAYWRIGHT_CORE and CHROME_PATH set (44 of 44 pass for the 4 clients). In a normal gate run on Linux they stay skipped: 2 new re-verify tests and the browser test for 4 clients are new skip entries against the baseline. A trial with one change per page (13 kinds, 2 widths) printed DIFF for each, and the equal page stayed the same in repeated runs. No comparison with a real live site was made. R4-SKGATE-V1 (dotnet filter message), named in pairs.md for the same change as SKGATE-01, is its own task OAP-AUD4-W2-SKRUN-06 and was left there. R4-SKWEB-10 (page unreadable on both sides counts as identical) is also still open as its own task. Round 1 of the review: new cases red first (logs/w1sk-r1-red.log), then 60 of 60 with the browser (w1sk-r1-green.log); scoped files with skill-scripts, repo, rule-size, codex budget and isolation static: only the known repeat_run.sh test fails (w1sk-r1-files.log). Trial w1sk-r1-trial.log: 5 equal pages (animationend carousel of 5 s, preloader removed at transitionend, chained reveals, endless pulse, page with a content security policy) stayed the same in 6 of 6 runs; the sideways lazy row takes as long as a plain page (3.6 s for both sides); 11 changed pages all print DIFF. Those timings have no test, because a time limit would depend on the PC. Round 2 of the review (r2a ok, r2b 4 issues): new cases red first (logs/w1sk-r2-red.log: /clean DIFF for the counter and the SVG, /endless same), then 36 of 36 page-compare tests with the browser for the 4 clients (w1sk-r2-green2.log). Trial w1sk-r2-trial.log: 9 equal pages (counts of 1, 2 and 2.8 s, a count to 2 in 2 s, SVG with other line ends, pulse, marquee, reveal beside a pulse, plain) same in 4 of 4 runs; 6 changed animation pages all DIFF; without the new step before the screenshot the before and after pictures of the blinking boxes are equal, with it they differ (a changed delay or a paused animation shows in the list only, not in the pictures). A plain page takes 3.7 s for both sides as before, a page whose text changes on scroll about 1 to 2 s more per side. One lost-page expectation in the browser test now leaves the new animation lines out. Animations with a random duration or delay set by a script differ on equal pages (from reading, not tried). Scoped files (w1sk-r2-files.log): only the known repeat_run.sh test fails. Round 3 of the review: both new tests red first (logs/w1sk-r3-adapter-red.log, w1sk-r3-red.log); adapter test 4 of 4 (w1sk-r3-adapter-green.log); page-compare tests with the browser 40 of 40 for the 4 clients (w1sk-r3-green.log); scoped files with repo, rule-size, codex budget, isolation static, render-fresh and parity: 243 tests, 231 pass, 12 skip, 0 fail (w1sk-r3-files.log; the browser tests are among the skips there). Trial w1sk-r3-trial.log, 390 px, live picture of 1500 ms: the code before this round printed DIFF for the 3 s fading slider, changing word and box on a tall page, the new code printed same for all 14 equal pages in 3 of 3 runs (two with 1500 ms, one with 2500 ms), among them a setTimeout chain, a script loaded by a 5 s timer, location.reload and a page with a content security policy. The page with random animation durations stays DIFF, as reference.md now says. A page with a held one-time timer is scrolled twice, about 2 s more per side (estimated from the run totals). Still open by design: a slider moved by requestAnimationFrame or by a timer under 2 s can be read at another point (reference.md says what to do). Round 4 of the review: the new unit test and the longer browser test red first (logs/w1sk-r4-red.log: the late fetch; w1sk-r4-red2.log: the first slide and the notice), then page-compare with the browser 44 of 44 for the 4 clients (w1sk-r4-green.log). Trial w1sk-r4-trial.log, 390 px, live picture of 1500 and 2500 ms: the code before this round printed same for a changed first slide, first word and early notice and DIFF for an equal page with a late fetch; the new code printed DIFF for the three in 3 of 3 runs, and same in every run for all equal pages, among them an animationend carousel, a typewriter, a fetched text that fades in on scroll and a request that never ends. Scoped files (w1sk-r4-files.log): only the known repeat_run.sh test fails, for 3 clients. The --shots show the state after the held timers, so a difference in the first state is in the list only (reference.md says so)."
+}

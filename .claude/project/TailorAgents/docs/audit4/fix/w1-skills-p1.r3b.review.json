@@ -1,0 +1,15 @@
+{
+ "packet": "w1-skills-p1",
+ "round": "r3b",
+ "verdict": "changes",
+ "issues": [
+  {
+   "task": "OAP-AUD4-W1-SKREST-01",
+   "severity": "must",
+   "place": "core/skills/visual-safe-deploy/scripts/page-compare.mjs:249",
+   "problem": "New false differences on equal pages with a script timer of 3 to 5 s (hero slider, changing headline word, newsletter box after 3 s). Scrolling and the longer settling move the reading from about 1 s after load to about 2.5 to 3.5 s at 390 px. The timer starts when the page is parsed, so a live site that needs 1.5 s for its pictures is read after the first change and the fast local build before it. That happens again in every run, and no option helps. Round 1 closed this for sliders driven by a CSS animation only. reference.md (\"A moving carousel can give layout-only differences ... rerun with --no-layout\") does not fit: a fading slider or changing word gives elements, text and styles differences, also with --no-layout.",
+   "proof": "logs/rv-w1skills-r3b-timers4.log and rv-w1skills-r3b-held.log (scripts of base e8babc0 and head 3708d7d, same pages on both servers, width 390 with a viewport meta tag, one picture that takes 1500 ms on live and 20 ms on local). Base: 6/6 identical in 3 of 3 runs. Head: 2/6 identical in 4 of 4 runs, one of them with --no-layout; DIFF for /fade3-6000, /fade4-12000 (setInterval of 3 and 4 s that moves an \"on\" class, opacity 1/0), /word3-6000 (text=1/1) and /popup3-6000 (text=1/0). With a 2500 ms live picture (one run each): base 4/6, head 0/6. With 300 and 800 ms both are 6/6.",
+   "change": "Hold long timers on both sides, so that the first state is read however long the page takes: before newPage() add context.addInitScript that makes setInterval and setTimeout with a delay of 2000 ms or more never fire (short timers, such as count-ups and reveals, stay). Tried on a copy of the head scripts: 6/6 identical in 4 of 4 runs, with a live picture of 1500 and of 2500 ms (rv-w1skills-r3b-held.log, \"held\"). Raise SCHEMA, name \"what a script shows only after 2 s or more\" under \"Not compared\" in SKILL.md step 4, correct the carousel sentence in reference.md, and add a page with a 3 s setInterval slider and a picture that is slow on the live side only to the browser test (it needs a viewport meta tag at phone width, or a tall page at 800 px)."
+  }
+ ]
+}

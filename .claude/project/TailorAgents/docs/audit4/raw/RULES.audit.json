@@ -1,0 +1,374 @@
+{
+ "unit": "RULES",
+ "read_full": [
+  "core/agents/implementer.md",
+  "core/agents/reviewer.md",
+  "core/agents/searcher.md",
+  "core/rules/csharp.md",
+  "core/rules/global.md",
+  "core/rules/justfile.md",
+  "core/rules/powershell.md",
+  "core/rules/tests.md",
+  "tests/codex/budget.test.mjs",
+  "tests/rule-size.test.mjs"
+ ],
+ "read_part": [
+  {
+   "path": "clients/claude/phrases.json",
+   "why": "the slots that fill the rules and agents; also read as the four rendered rule files"
+  },
+  {
+   "path": "clients/opencode/phrases.json",
+   "why": "same"
+  },
+  {
+   "path": "clients/copilot/phrases.json",
+   "why": "same"
+  },
+  {
+   "path": "clients/codex/phrases.json",
+   "why": "same"
+  },
+  {
+   "path": "docs/CLIENT-FACTS.md",
+   "why": "agent, skill, rule-file and plan-mode rows"
+  },
+  {
+   "path": "core/skills/workflow/SKILL.md",
+   "why": "levels the rules name"
+  },
+  {
+   "path": "core/hooks/cc/pre-bash.js",
+   "why": "ask and plan decisions"
+  }
+ ],
+ "not_read": [],
+ "seeds": [
+  {
+   "seed": "T2457-13",
+   "result": "holds",
+   "why": "CLIENT-FACTS:91 and :134 still say the Copilot filtering is not tested, and there is no row for Claude paths:. Filed as R4-RULES-10; the Claude docs now answer the Claude half."
+  }
+ ],
+ "findings": [
+  {
+   "id": "R4-RULES-01",
+   "windows_only": true,
+   "verified_live": false,
+   "fix_skill": "none",
+   "area": "1.15",
+   "area_name": "Documentation",
+   "severity": "Medium",
+   "reason": "The recipe fails on the most common case, a stray file named nul, on all four clients",
+   "title": "The command for removing a file Windows cannot delete only removes folders",
+   "location": [
+    "core/rules/global.md:28",
+    "clients/claude/phrases.json:238",
+    "clients/opencode/phrases.json:159",
+    "clients/copilot/phrases.json:149",
+    "clients/codex/phrases.json:130"
+   ],
+   "symbol": "slot reserved-name-removal",
+   "evidence": "global.md:28 \"Never create files/folders Windows can't delete normally\"; claude phrases:238 \"remove it at once (pwsh: `cmd /c rd /s /q\". rd/rmdir is the command for directories; there is no del form in any of the four slots.",
+   "scenario": "A tool writes a file called nul (the usual accident, from a redirect to nul in Git Bash). The agent runs, or on Copilot and Codex hands the owner, `cmd /c rd /s /q \"\\\\?\\C:\\...\\nul\"`. rd does not delete a file (it answers that the directory name is invalid), so the file stays, after a confirmation dialog, and the agent or the owner has no other command.",
+   "root_cause": "The recipe was written for folders; the rule covers files and folders.",
+   "fix": "Name both forms, short: file `cmd /c del /f /q \"\\\\?\\<full path>\"`, folder `cmd /c rd /s /q \"\\\\?\\<full path>\"`. Codex has only 49 bytes left in its budget (R4-RULES-09), so shorten elsewhere in the same change. The guard already asks for `cmd /c del` as it does for `rd` (seen in the probe).",
+   "fix_files": [
+    "clients/claude/phrases.json",
+    "clients/opencode/phrases.json",
+    "clients/copilot/phrases.json",
+    "clients/codex/phrases.json",
+    "tests/repo.test.mjs"
+   ],
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "tests/repo.test.mjs \"the rules file names only this client's tools and steps\": also require a `cmd /c del` form. On Windows: create a file nul through \\\\?\\ and run both commands."
+  },
+  {
+   "id": "R4-RULES-02",
+   "windows_only": false,
+   "verified_live": false,
+   "fix_skill": "none",
+   "area": "1.15",
+   "area_name": "Documentation",
+   "severity": "Medium",
+   "reason": "One \"always\" answer to a single dialog is read as approval of deploys, API writes, global config and every other ask-first item",
+   "title": "OpenCode: answering one dialog with \"always\" switches the agent to bypass for every ask-first item",
+   "location": [
+    "clients/opencode/phrases.json:140"
+   ],
+   "symbol": "slot global-1, Bypass line",
+   "evidence": "opencode phrases:140 \"the user answered a dialog with \"always\", or says \"bypass\": every ask-first item counts as approved\". OpenCode docs (opencode.ai/docs/permissions, read 2026-12-26): Allow always = \"Approve it and save the tool's proposed patterns for the project\".",
+   "scenario": "The owner answers \"always\" to the dialog of one `npm install`. By the rule the agent now counts every ask-first item as approved. The guard still asks for the shell commands on its list, but the items it cannot see (a new test set-up, `curl` API writes, a merge into a shared branch) are done without asking in chat.",
+   "root_cause": "The answer to one permission pattern is equated with a session-wide bypass.",
+   "fix": "Drop the \"always\" clause from the Bypass line, or limit it: \"an \"always\" answer approves only that command pattern\". This tightens the text, it removes no ask-first item.",
+   "fix_files": [
+    "clients/opencode/phrases.json"
+   ],
+   "clients": [
+    "opencode"
+   ],
+   "test_idea": "A text test on the OpenCode render: the Bypass line does not name \"always\" as a trigger for every item."
+  },
+  {
+   "id": "R4-RULES-03",
+   "windows_only": false,
+   "verified_live": false,
+   "fix_skill": "none",
+   "area": "1.15",
+   "area_name": "Documentation",
+   "severity": "Medium",
+   "reason": "On Claude the agent that writes the code cannot do the skill steps its own rules demand",
+   "title": "Claude agents have no Skill tool, although the rules they load tell them to load skills (and no TaskStop to stop background runs)",
+   "location": [
+    "clients/claude/phrases.json:23",
+    "clients/claude/phrases.json:30",
+    "clients/claude/phrases.json:19",
+    "clients/claude/phrases.json:243",
+    "core/rules/tests.md:6",
+    "core/rules/tests.md:10"
+   ],
+   "symbol": "slots agent-implementer-frontmatter, agent-reviewer-frontmatter",
+   "evidence": "claude phrases:23 \"tools: Read, Edit, Write, Grep, Glob, Bash\". Claude docs (code.claude.com/docs/en/sub-agents, read 2026-12-26): \"To prevent a subagent from invoking skills entirely, omit `Skill` from the `tools` list\"; the same page says a subagent loads ~/.claude/CLAUDE.md.",
+   "scenario": "The main session delegates a coding task to implementer. It loads the global rules: \"load the one the task needs: ... tech-guides (before writing code in a tech)\", \"Bug or failing check -> skill debug-protocol\", and with tests=tdd \"skill tdd\". It has no Skill tool, so none of these can be loaded and nothing tells it to read the SKILL.md files instead. Its body also says \"stop every background command you started before reporting\", yet TaskStop is not in its list either. OpenCode agents only have a deny list, so they keep the skill tool.",
+   "root_cause": "`tools` is an allow list that was written for the file and shell tools only.",
+   "fix": "Add `Skill` (and `TaskStop`) to the implementer's tools and `Skill` to the reviewer's, or say in the agent bodies to read `~/.claude/skills/<name>/SKILL.md` when a rule names a skill. The tool list is a permission choice: ask the owner. Check Copilot's list too (\"read\", \"search\", \"edit\", \"shell\"); its access to skills is not recorded.",
+   "fix_files": [
+    "clients/claude/phrases.json"
+   ],
+   "clients": [
+    "claude"
+   ],
+   "test_idea": "Static test: a Claude agent that may edit files lists Skill in tools; live: ask the implementer which skills it can load."
+  },
+  {
+   "id": "R4-RULES-04",
+   "windows_only": false,
+   "verified_live": false,
+   "fix_skill": "none",
+   "area": "1.15",
+   "area_name": "Documentation",
+   "severity": "Low",
+   "reason": "A reviewer started for a push review or for the main session's own work begins with a check that has no input",
+   "title": "The reviewer must check an evidence table that nobody is told to give it",
+   "location": [
+    "core/agents/reviewer.md:5",
+    "core/rules/global.md:42",
+    "core/rules/global.md:44",
+    "core/skills/gated-ship/SKILL.md:37"
+   ],
+   "symbol": "reviewer body, first step",
+   "evidence": "reviewer.md:5 \"first check the implementer's evidence table\"; \"a missing or false row is a finding\". global.md:42 lists what a brief holds, without the table. A search for \"evidence table\" finds an instruction to paste it only in worktree-item-pipeline/SKILL.md:31.",
+   "scenario": "The default review_push=agent sends the range of self-reviewed commits to the reviewer. No implementer wrote them, so there is no table. The reviewer looks for it and, by its text, reports the missing rows as findings. After a delegated task the main session is not told to hand the table on either, and a reviewer cannot see the implementer's reply.",
+   "root_cause": "The pass-on step exists in one skill only, and the reviewer text does not cover work without an implementer.",
+   "fix": "reviewer.md: \"when the brief has an implementer's evidence table, check it first ...\". global.md:42 or :44: name the evidence table among the things a review brief carries.",
+   "fix_files": [
+    "core/agents/reviewer.md",
+    "core/rules/global.md"
+   ],
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Text test: the reviewer body makes the table check conditional and the Agents rules name the table."
+  },
+  {
+   "id": "R4-RULES-05",
+   "windows_only": false,
+   "verified_live": false,
+   "fix_skill": "none",
+   "area": "1.15",
+   "area_name": "Documentation",
+   "severity": "Low",
+   "reason": "Only with test_gate=commit (strategy strict); the agent must break one of two rules",
+   "title": "With test_gate=commit the suite must pass before the commit, but the same rule file wants every full run on the committed tree",
+   "location": [
+    "core/rules/tests.md:6",
+    "core/rules/tests.md:12",
+    "core/agents/implementer.md:5"
+   ],
+   "symbol": "Tests: test_gate and Full suite",
+   "evidence": "tests.md:6 \"the whole suite passes before each commit/push\"; tests.md:12 names test_gate and says \"Each run is on the committed clean tree\".",
+   "scenario": "The owner sets `/workflow strict` (test_gate=commit, commit=ask). Before a commit the agent has to run the whole suite, on a tree that is not committed yet; line 12 and the implementer body (\"commit before the final check run\") say to commit first. It either commits untested work or runs on a dirty tree, where --cache does not store the pass.",
+   "root_cause": "Line 12 was written for the end run and the push gate; the commit gate was added later.",
+   "fix": "tests.md:12: \"Each run is on the committed clean tree (`test_gate=commit`: on the tree about to be committed, without `--cache`)\".",
+   "fix_files": [
+    "core/rules/tests.md"
+   ],
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Text test: the full-suite rule names the exception for test_gate=commit."
+  },
+  {
+   "id": "R4-RULES-06",
+   "windows_only": false,
+   "verified_live": false,
+   "fix_skill": "none",
+   "area": "1.15",
+   "area_name": "Documentation",
+   "severity": "Low",
+   "reason": "The rule forbids harmless template files that the guards allow on purpose; the OpenCode line states something false",
+   "title": "The secrets rule forbids every .env* file, but the guards and opencode.json allow the templates",
+   "location": [
+    "core/rules/global.md:60",
+    "clients/opencode/phrases.json:179",
+    "clients/claude/phrases.json:256",
+    "clients/copilot/phrases.json:167",
+    "clients/codex/phrases.json:150",
+    "core/hooks/cc/secrets.js:22",
+    "clients/opencode/files/opencode.json:16"
+   ],
+   "symbol": "slot global-12",
+   "evidence": "opencode phrases:179 \"`.env*` (`opencode.json` denies the read tool on them)\"; opencode.json:16 \"*/.env.example\", \"effect\": \"allow\"; secrets.js:22 ENV_TEMPLATES = .env.example, .env.sample, .env.template, .env.dist. Probe: `cat .env.example` passes the guard on all four clients, `cat .env` is refused.",
+   "scenario": "A task adds an environment variable. global.md:59 wants the docs updated when env vars change, which for many projects is .env.example. By line 60 the agent may not read or commit that file and leaves it out or asks.",
+   "root_cause": "The rule text was not updated when the templates were let through.",
+   "fix": "global-12: \"`.env*` (not the templates `.env.example`, `.sample`, `.template`, `.dist`)\" on all clients; Codex needs a matching cut for its budget.",
+   "fix_files": [
+    "clients/claude/phrases.json",
+    "clients/opencode/phrases.json",
+    "clients/copilot/phrases.json",
+    "clients/codex/phrases.json"
+   ],
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Text test: every rendered secrets line names the template exception that secrets.js holds."
+  },
+  {
+   "id": "R4-RULES-07",
+   "windows_only": false,
+   "verified_live": true,
+   "fix_skill": "none",
+   "area": "1.15",
+   "area_name": "Documentation",
+   "severity": "Low",
+   "reason": "The agent may expect a dialog in plan mode that never comes; the call is refused instead",
+   "title": "OpenCode Plan line says the guard's ask-first dialogs still show in plan mode and, in the same line, that they are refused",
+   "location": [
+    "clients/opencode/phrases.json:141"
+   ],
+   "symbol": "slot global-1, Plan line",
+   "evidence": "opencode phrases:141 \"(the guard's own ask-first dialogs excepted)\" and \"also refuses the ask-first commands above until I switch back\". Run on the OpenCode render, `git push`: default mode \"ask\"; plan mode \"permissionDecision\":\"deny\" \"plan mode is read-only: git push runs after the plan is approved\".",
+   "scenario": "In the plan agent the model reads that the guard's dialogs still show, runs an ask-first command to get the owner's answer and gets a refusal. The first half of the sentence also expects a dialog for an edit, while docs/OPENCODE-FACTS.md:111 records that the plan agent denies it with a tool error.",
+   "root_cause": "The exception is left over from before plan mode refused the ask-first commands.",
+   "fix": "\"Plan: the `plan` agent (switch with Tab): no permission dialog shows there; it edits no project file and deletes none, and the pre-bash guard refuses the ask-first commands above until I switch back to `build`.\"",
+   "fix_files": [
+    "clients/opencode/phrases.json"
+   ],
+   "clients": [
+    "opencode"
+   ],
+   "test_idea": "Text test on the OpenCode Plan line, next to the existing plan-mode case of pre-bash."
+  },
+  {
+   "id": "R4-RULES-08",
+   "windows_only": false,
+   "verified_live": false,
+   "fix_skill": "none",
+   "area": "1.15",
+   "area_name": "Documentation",
+   "severity": "Low",
+   "reason": "Always-loaded rules give opposite orders for a defect found outside the task; subagents get both",
+   "title": "\"Fix every issue found, caused by the task or not\" stands against \"no unrelated changes\" and \"nothing outside the task\"",
+   "location": [
+    "clients/claude/phrases.json:227",
+    "clients/opencode/phrases.json:148",
+    "clients/copilot/phrases.json:138",
+    "clients/codex/phrases.json:119",
+    "core/rules/global.md:15",
+    "core/rules/global.md:50",
+    "core/agents/implementer.md:5"
+   ],
+   "symbol": "Workflow step 5, Task rules (6), Code",
+   "evidence": "claude phrases:227 \"nothing outside the task\" and \"Every issue found while working, caused by the task or not, is fixed\"; global.md:15 \"(6) scope control: no unrelated changes\"; global.md:50 \"Only what the task needs\".",
+   "scenario": "An agent sees a bug in a neighbouring file. Step 5 orders a fix in its own commit and forbids handing it back; Task rule 6 and the Code section forbid the change. An implementer loads the same rules, may only touch the files of its brief, and must report \"open issues\". Which order wins depends on the run.",
+   "root_cause": "The exception is written in step 5 only; the scope rules do not point to it.",
+   "fix": "State the order once: Task rule 6 \"no unrelated changes in the task's own commits (an issue found: step 5; a subagent reports it)\". The owner decides which rule wins if this reading is not meant.",
+   "fix_files": [
+    "core/rules/global.md"
+   ],
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "none beyond the size budget test; a text rule"
+  },
+  {
+   "id": "R4-RULES-09",
+   "windows_only": false,
+   "verified_live": true,
+   "fix_skill": "none",
+   "area": "1.21",
+   "area_name": "Maintainability",
+   "severity": "Low",
+   "reason": "The next added sentence on Codex fails the budget test; the repo's own rule says to shorten above 95 %",
+   "title": "The always-loaded rules are at their size limit: Codex 99.8 %, Claude 95.2 %",
+   "location": [
+    "tests/codex/budget.test.mjs:10",
+    "tests/rule-size.test.mjs:13",
+    "core/rules/tests.md:8",
+    "core/rules/global.md:36"
+   ],
+   "symbol": "budget of the rendered rules",
+   "evidence": "Render at 7616908: codex AGENTS.md 22991 B + 1536 = 24527 of 24576 (49 left); claude CLAUDE.md 22182 of 23300 (95.2 %). tests.md:8 \"above ~95 % of the budget shorten now, before integration\".",
+   "scenario": "Any correction of the shared rules (several findings of this audit need one) breaks tests/codex/budget.test.mjs, so it is squeezed or dropped. The warning is only a test diagnostic that a passing run does not bring to anyone's attention.",
+   "root_cause": "Text grew to the limit; the 95 % step was not acted on.",
+   "fix": "Cut repeats in core/rules/global.md without dropping a rule: the install ask-first in :36 repeats :10, \"adding one is ask-first\" in :53 repeats :10, the Git ask-first sentence in :64 repeats :10, stopping processes is in :25, :26 and step 6. Do not raise the limits.",
+   "fix_files": [
+    "core/rules/global.md"
+   ],
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "The existing budget tests; both should end below 95 %."
+  },
+  {
+   "id": "R4-RULES-10",
+   "windows_only": false,
+   "verified_live": false,
+   "fix_skill": "none",
+   "area": "1.15",
+   "area_name": "Documentation",
+   "severity": "Low",
+   "reason": "If the filter does not work as assumed, the PowerShell, C#, justfile and test rules are missing or always loaded, unseen",
+   "title": "The file-type rules rely on Claude `paths:` and Copilot `applyTo` filtering that the facts file does not record as checked (audit 3 T2457-13)",
+   "location": [
+    "docs/CLIENT-FACTS.md:91",
+    "docs/CLIENT-FACTS.md:134",
+    "clients/claude/phrases.json:173",
+    "clients/copilot/phrases.json:126"
+   ],
+   "symbol": "slots rule-*-frontmatter",
+   "evidence": "CLIENT-FACTS:134 \"doc (runtime filtering not tested)\"; a search of docs/CLIENT-FACTS.md for \"paths:\" finds no row for Claude rule files.",
+   "scenario": "The repo rule wants a client fact recorded with its source before code relies on it. Claude's rules use `paths:` with no row at all, and Copilot's row says not tested, so a wrong assumption would not be noticed.",
+   "root_cause": "The fix was left out of audit 3 because it needs live probes.",
+   "fix": "Add a Claude row from the docs now (code.claude.com/docs/en/memory, 2026-12-26: \"A path-scoped rule loads when Claude uses the Read, Write, or Edit tool on a matching file\", not when a shell command changes it). Probe both clients on the PC and record the results.",
+   "fix_files": [
+    "docs/CLIENT-FACTS.md"
+   ],
+   "clients": [
+    "claude",
+    "copilot"
+   ],
+   "test_idea": "Live: ask each client which rule files are in context before and after it reads a .ps1 file."
+  }
+ ]
+}

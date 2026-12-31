@@ -1,0 +1,126 @@
+{
+ "unit": "G2ININSTALL",
+ "verdicts": [
+  {
+   "id": "R4-G2ININSTALL-01",
+   "verdict": "confirmed",
+   "severity": "Medium",
+   "why": "Ported Merge-PermissionRule and Get-OwnRule to node and ran them with the real generated asks and the repo template: an own deny on shell \"git push *\" is deny after the first install and ask after the second; an own ask on webfetch * ends as allow; another PC gets the weaker rule at once. The repo list has no repeated target today, so only synced rules are hit. No other finding covers it.",
+   "how": "run",
+   "route": "win-session",
+   "route_why": "installer logic that merges the PC's opencode.json",
+   "better_fix": "Take the first way of the fix: one rule per target, with the effect of its LAST repo rule, at the place of the first, before the comparison with the PC's own rule. Do not keep both rules in the merged list: a broad rule moved to the end (shell * ask) would then beat the repo's denies, which the comment above the function rules out. Add a test that a synced \"shell * ask\" leaves the git clean and git reset denies in force.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-G2ININSTALL-02",
+   "verdict": "confirmed",
+   "severity": "Medium",
+   "why": "Followed the path: Add-ClientInventoryItem (:40) puts every plugins.json id into $Inventory.plugins, the client inventory used in the merge; without a menu answer Resolve-Selection returns only stored names, so the id is not in $Selection.pluginIds; Add-PcSetting takes it out of the repo part and Select-ChosenPlugin (:149) out of the live one. sync.ps1 never writes selection.json, and no output line names the plugin. D-113 is about the sync side and does not accept this.",
+   "how": "read",
+   "route": "win-session",
+   "route_why": "installer logic that removes entries from the PC's settings.json",
+   "better_fix": "Mark the added items and let Select-ChosenPlugin remove a marked plugin only when the PC's previous selection named it and this run's choice does not ($previousSelection holds that in install.ps1). Keeping it whenever the live file names it, as proposed, would make a real deselection of such a plugin impossible. Print one line for each plugin the merge switches off. D-113 stays as it is.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-G2ININSTALL-03",
+   "verdict": "confirmed",
+   "severity": "Medium",
+   "why": "Merge-UniqueList and Merge-Dictionary start from the live file and only add, Select-RepoOrder and Merge-RepoMcp append every live entry the repo lacks, and the sync-state check passes once the PC has installed the pulled text. The hand-kept $Retired* lists exist for exactly this case and cover only a few names. D-63 left the install record out only because those files were outside that chain; it does not accept this behaviour.",
+   "how": "read",
+   "route": "win-session",
+   "route_why": "installer logic that removes and merges entries in the PC's config files",
+   "better_fix": "Build the record once together with R4-G1INREMOVE-03 (same file). Without a record (first install after the change) drop nothing. For a dropped deny or ask rule print the line and keep the rule (D-06). The manual sentence can go first.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-G2ININSTALL-04",
+   "verdict": "confirmed",
+   "severity": "Medium",
+   "why": "sync.ps1:513 names only the two ways; Merge-Setting lets the repo win every key it defines, and Save-MergedJson prints only \"merged: settings.json\". The stop shows only when this PC's export differs from a changed repo file, so a person who syncs his own change to a repo key loses it by following the advice. The manual says that a reinstall puts the repo's values back, but not at this message. D-112 settled the refusal, not its text. New list entries and own keys survive; the old value is in the .bak file.",
+   "how": "read",
+   "route": "fix-here-win",
+   "route_why": "message and manual text plus a read-only list of keys; the sync tests need Windows",
+   "better_fix": "Limit it to the message, the manual rows and a printed list of the keys whose value differs between the export and the repo file (names only, never values, since a value can be a secret). Leave out the comparison with git history: D-112 chose the hash record on purpose.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-G2ININSTALL-05",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Get-SecretName matches Authorization, :126-129 removes the entry and then the empty headers map, and Merge-RepoMcp takes the live server whole, so the reference in clients/opencode/files/opencode.json:122 goes. For Copilot it is only possible, since its repo mcp-config.json holds no reference today.",
+   "how": "read",
+   "route": "fix-here-win",
+   "route_why": "changes only what sync writes into the repo copy; the sync tests need Windows",
+   "better_fix": "As proposed, in one shared helper. Say in the sync output that the repo keeps the reference and that the next install puts it in place of this PC's literal value (the repo wins a header it sets, Merge-McpServer), so the token belongs in the variable.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-G2ININSTALL-06",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Merge-RepoMcp copies the live server whole, disabled included, while install.ps1:361 keeps disabled as the PC's choice. Codex handles the same switch as proposed here (tools/toml-merge.mjs keepsPcValue: the export writes the template's value) and Copilot leaves its lists out, so OpenCode is the odd one. A live server without the key also takes \"disabled\": true out of the repo.",
+   "how": "read",
+   "route": "fix-here-win",
+   "route_why": "changes only what sync writes into the repo copy, no config value is changed by hand; the sync tests need Windows",
+   "better_fix": "As proposed, also when the live server has no disabled key. The test \"keeps the repo's mcp entries for inventory servers this PC did not choose\" (tests/install/sync-opencode.test.mjs:325) now expects tool-a with disabled false from the live file and has to expect the repo's true. Goes together with R4-INOPENCODE-05.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-G2ININSTALL-07",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "ConvertFrom-JsonText returns $null for empty text and for null, :90 turns that into {}, and only the kept enabledPlugins entries are merged back. Test-RepoAheadExport is false because the repo text equals the recorded hash, so the file is written with exit 0. Git still has the old text and the status lists the file as changed, so Low is right.",
+   "how": "read",
+   "route": "fix-here-win",
+   "route_why": "changes only what sync exports; the sync tests need Windows",
+   "better_fix": "As proposed, in one shared reader for all three JSON clients, together with R4-INCOPILOT-08 and R4-INOPENCODE-11. A live file that holds {} is a valid object and stays accepted (existing tests use it).",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-G2ININSTALL-08",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "All uses of the three options are in clients/opencode/install.ps1 (:29, :171, :477) and clients/codex/install.ps1 (:203); install.ps1:194 calls Test-ClientOption only for the requested clients, and nothing else reads or reports them.",
+   "how": "read",
+   "route": "fix-here-win",
+   "route_why": "a check before anything is written; the install tests need Windows",
+   "better_fix": "",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-G2ININSTALL-09",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Write-ExportFile prints \"dry-run: write\" without a comparison and the export loop prints the \"exported\" summary in every mode. R4-SWOWNER-05 covers the closing lines of install and uninstall only, not sync.ps1.",
+   "how": "read",
+   "route": "fix-here-win",
+   "route_why": "message text and a read-only comparison; the sync tests need Windows",
+   "better_fix": "Keep the words \"dry-run: write <path>\" for a file that would change, because four sync tests match them, and print \"unchanged: <path>\" for the others. Compare with -ceq after turning CRLF into LF. Do not skip the sync-state record of an unchanged file in a real run.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-G2ININSTALL-10",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Merge-Dictionary starts with the PC's keys, and Merge-RepoSetting restores the repo's order only for enabledPlugins and the permission lists, so ConvertTo-Json writes the other keys in the PC's order. A key order that differs needs a settings.json from before the first install, so Low is right.",
+   "how": "read",
+   "route": "fix-here-win",
+   "route_why": "changes only the layout of the repo copy; the sync tests need Windows",
+   "better_fix": "Only the first way works. Format-LayoutNode (sync.ps1) also walks the live keys in their live order, and Test-SameJson depends on that order, so Copilot and OpenCode move blocks in the same way. Put one helper in sync.ps1 that orders the keys of each object as the repo copy has them (new keys last, lists left alone) and call it for settings.json, mcp-config.json, opencode.json and env.json before the text is written; clients then are claude, opencode and copilot.",
+   "duplicate_of": "",
+   "settles": ""
+  }
+ ],
+ "new_findings": []
+}

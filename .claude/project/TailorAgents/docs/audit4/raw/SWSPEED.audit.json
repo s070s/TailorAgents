@@ -1,0 +1,137 @@
+{
+ "unit": "SWSPEED",
+ "read_full": [
+  "core/hooks/cc/boot.js",
+  "core/hooks/cc/lib.js",
+  "core/hooks/cc/fsutil.js",
+  "core/hooks/cc/git.js",
+  "core/hooks/cc/paths.js",
+  "core/hooks/cc/wip.js",
+  "core/hooks/cc/spellings.js",
+  "core/hooks/cc/waitloop.js",
+  "core/hooks/cc/quick-sweep.js",
+  "core/hooks/cc/user-prompt-submit.js",
+  "core/hooks/cc/session-start.js",
+  "core/hooks/cc/stop.js",
+  "core/hooks/cc/post-edit-write.js",
+  "core/hooks/cc/pre-edit-write.js",
+  "core/hooks/cc/pre-read.js",
+  "core/hooks/cc/proc.js",
+  "core/hooks/cc/foreign.js",
+  "core/hooks/cc/secrets.js",
+  "core/hooks/cc/sweep.js",
+  "clients/claude/files/hooks/cc/permission-request.js",
+  "clients/codex/files/hooks/codex-adapter.mjs",
+  "clients/copilot/files/hooks/copilot-adapter.mjs",
+  "clients/codex/files/codex-hooks.json",
+  "clients/copilot/files/tailor-agents.hooks.json",
+  "clients/opencode/files/plugins/guards.js"
+ ],
+ "read_part": [
+  {
+   "path": "core/hooks/cc/pre-bash.js",
+   "why": "start, wait checks, rg listing, git aliases, main; the rest judged by timing and profiles"
+  },
+  {
+   "path": "core/hooks/cc/client.js",
+   "why": "field lists and checks, first 130 lines"
+  },
+  {
+   "path": "core/hooks/cc/procscan.js",
+   "why": "queries, process table, orphan checks"
+  },
+  {
+   "path": "clients/opencode/files/hooks/guard-core.mjs",
+   "why": "script runner and event handlers"
+  },
+  {
+   "path": "core/scripts/workflow.mjs",
+   "why": "settings lookup and main, for the session-start line"
+  },
+  {
+   "path": "clients/claude/files/settings.json",
+   "why": "hook registrations"
+  },
+  {
+   "path": "tests/hooks/session-start.test.mjs",
+   "why": "native git block cases"
+  },
+  {
+   "path": "docs/CLIENT-FACTS.md",
+   "why": "permission hook rows"
+  }
+ ],
+ "not_read": [
+  {
+   "path": "core/scripts/heavy.mjs",
+   "why": "no hook; its slow line reader is R4-SCHEAVY-14"
+  },
+  {
+   "path": "core/scripts/tasks.mjs",
+   "why": "not started by a hook"
+  }
+ ],
+ "seeds": [],
+ "findings": [
+  {
+   "id": "R4-SWSPEED-01",
+   "area": "1.5",
+   "area_name": "Performance",
+   "severity": "Low",
+   "reason": "A second full scan of the working tree at every Claude session start, about a quarter of the hook's time in a large repo",
+   "title": "The session start scans the whole working tree twice and, on Claude, keeps one line of the second scan",
+   "location": [
+    "core/hooks/cc/session-start.js:91",
+    "core/hooks/cc/session-start.js:96",
+    "core/hooks/cc/session-start.js:217",
+    "core/hooks/cc/git.js:34"
+   ],
+   "symbol": "gitSections, dirtySignatures",
+   "evidence": "session-start.js:91 `'status', '-sb'` then :96 `if (nativeShown) statusLines = statusLines.slice(0, 1);`; git.js:34 `'status', '--porcelain', '-z', '-uall'` ran just before. Call trace of one start: both git status runs, one after the other. 60,000 tracked files, 15 runs each (min/median): hook now 235/293 ms, with the second status swapped for a git call that reads no files 173/205 ms. git alone: status -sb 90/112 ms, status -uall 90/114 ms, the same with --branch 81/101 ms.",
+   "scenario": "1. A Claude session starts in a repo. 2. dirtySignatures runs git status over the whole tree for the snapshot. 3. gitSections runs git status -sb over the whole tree again. 4. All its lines but the first (## branch...upstream [ahead n]) are thrown away, because Claude's own git block lists the files. In a small repo the cost is one extra git start.",
+   "root_cause": "The snapshot and the branch line were written as separate steps that each ask git, and the shorter output for clients with a native git block cut the printed lines, not the work.",
+   "fix": "When nativeShown is true, take the branch line from the snapshot's own call: add --branch to it and split off the first entry, which starts with '## ', before parsePorcelainZ reads the rest (else it counts as a dirty path). When no snapshot is taken (compact, or one exists already), run git status -sb -uno for the line (47 ms against 90 ms here). Clients without a native git block keep git status -sb, whose folded folder list differs from -uall.",
+   "fix_files": [
+    "core/hooks/cc/session-start.js",
+    "core/hooks/cc/git.js",
+    "tests/hooks/session-start.test.mjs"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude"
+   ],
+   "test_idea": "Put a git shim first on PATH that logs its arguments; a startup in a dirty repo with the native block shown must log one status run, print the same ## line as git status -sb, and store a snapshot without a '## ' entry.",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-SWSPEED-02",
+   "area": "1.5",
+   "area_name": "Performance",
+   "severity": "Low",
+   "reason": "Every Codex shell call that reaches an approval pays for the whole guard run twice",
+   "title": "Codex runs every guard again when it asks for approval; Copilot reuses the answer from a moment before",
+   "location": [
+    "clients/codex/files/hooks/codex-adapter.mjs:588",
+    "clients/codex/files/hooks/codex-adapter.mjs:530",
+    "clients/copilot/files/hooks/copilot-adapter.mjs:674"
+   ],
+   "symbol": "isApproved, permissionRequest",
+   "evidence": "codex-adapter.mjs:588 `const checked = checkShell(payload, base);`, the same call as preShell at :530. copilot-adapter.mjs:674 `if (wasAllowedByPreTool(payload)) {`. Same command (git status) after pre-tool, 15 runs, min/median: Codex permission-request 105/159 ms, Copilot 41/52 ms, a bare node start 25/37 ms.",
+   "scenario": "1. Codex wants to run a shell command that needs approval (it leaves the sandbox, or a prompt rule matches). 2. PreToolUse starts the adapter and pre-bash.js. 3. PermissionRequest starts the adapter and pre-bash.js again for the same text, folder and session. A search with rg also lists its files twice.",
+   "root_cause": "Audit 3 Z1-02 (decision D-51) was fixed in the Copilot adapter only; the Codex adapter keeps its own copy of the guard-runner code (R4-ADCOPILOT-09).",
+   "fix": "Remember a shell call that pre-tool allowed, as Copilot does: a hash of tool name, command, folder, session and permission_mode, valid for 30 s, in codex-allowed-<session>.json in the temp folder, removed at session-end. Remember only a verdict 'allow' of a call that runs no patch; an ask (also one a prompt rule covers) must stay unremembered, or Codex's prompt would be skipped. The sweep's file pattern already covers the name.",
+   "fix_files": [
+    "clients/codex/files/hooks/codex-adapter.mjs",
+    "tests/codex/adapter.test.mjs"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "codex"
+   ],
+   "test_idea": "pre-tool then permission-request for one allowed command logs 'checked by pre-tool'; another command, folder, session or mode, an ask-first command covered by a prompt rule, and an entry older than 30 s all run the guards again.",
+   "windows_only": false,
+   "verified_live": false
+  }
+ ]
+}

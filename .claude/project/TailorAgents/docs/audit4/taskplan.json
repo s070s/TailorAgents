@@ -1,0 +1,4919 @@
+[
+ {
+  "parent": "OAP-AUD4-W1-GUARD",
+  "wave": 1,
+  "area": "GUARD",
+  "tasks": [
+   {
+    "task": "OAP-AUD4-W1-GUARD-01",
+    "findings": [
+     "R4-PB3-01"
+    ],
+    "severity": "Critical"
+   },
+   {
+    "task": "OAP-AUD4-W1-GUARD-02",
+    "findings": [
+     "R4-G1PB2-01"
+    ],
+    "severity": "Critical"
+   },
+   {
+    "task": "OAP-AUD4-W1-GUARD-03",
+    "findings": [
+     "R4-HKROOTS-03"
+    ],
+    "severity": "High"
+   },
+   {
+    "task": "OAP-AUD4-W1-GUARD-04",
+    "findings": [
+     "R4-HKROOTS-12"
+    ],
+    "severity": "High"
+   },
+   {
+    "task": "OAP-AUD4-W1-GUARD-05",
+    "findings": [
+     "R4-G2HKROOTS-01"
+    ],
+    "severity": "High"
+   },
+   {
+    "task": "OAP-AUD4-W1-GUARD-06",
+    "findings": [
+     "R4-PB2-01"
+    ],
+    "severity": "High"
+   },
+   {
+    "task": "OAP-AUD4-W1-GUARD-07",
+    "findings": [
+     "R4-PB2-02"
+    ],
+    "severity": "High"
+   },
+   {
+    "task": "OAP-AUD4-W1-GUARD-08",
+    "findings": [
+     "R4-PB3-02"
+    ],
+    "severity": "High"
+   },
+   {
+    "task": "OAP-AUD4-W1-GUARD-09",
+    "findings": [
+     "R4-PB3-03"
+    ],
+    "severity": "High"
+   },
+   {
+    "task": "OAP-AUD4-W1-GUARD-10",
+    "findings": [
+     "R4-PB4-01"
+    ],
+    "severity": "High"
+   },
+   {
+    "task": "OAP-AUD4-W1-GUARD-11",
+    "findings": [
+     "R4-PB4-02"
+    ],
+    "severity": "High"
+   },
+   {
+    "task": "OAP-AUD4-W1-GUARD-12",
+    "findings": [
+     "R4-PB4-03"
+    ],
+    "severity": "High"
+   },
+   {
+    "task": "OAP-AUD4-W1-GUARD-13",
+    "findings": [
+     "R4-PB4-07"
+    ],
+    "severity": "High"
+   },
+   {
+    "task": "OAP-AUD4-W1-GUARD-14",
+    "findings": [
+     "R4-PB4-V1"
+    ],
+    "severity": "High"
+   },
+   {
+    "task": "OAP-AUD4-W1-GUARD-15",
+    "findings": [
+     "R4-PB5-01"
+    ],
+    "severity": "High"
+   },
+   {
+    "task": "OAP-AUD4-W1-GUARD-16",
+    "findings": [
+     "R4-SKPAR-01"
+    ],
+    "severity": "High"
+   },
+   {
+    "task": "OAP-AUD4-W1-GUARD-17",
+    "findings": [
+     "R4-SWPOSIX-02"
+    ],
+    "severity": "High"
+   },
+   {
+    "task": "OAP-AUD4-W1-GUARD-18",
+    "findings": [
+     "R4-SWPOSIX-V1"
+    ],
+    "severity": "High"
+   },
+   {
+    "task": "OAP-AUD4-W1-GUARD-19",
+    "findings": [
+     "R4-SWPWSH-01"
+    ],
+    "severity": "High"
+   },
+   {
+    "task": "OAP-AUD4-W1-GUARD-20",
+    "findings": [
+     "R4-SWPWSH-02"
+    ],
+    "severity": "High"
+   },
+   {
+    "task": "OAP-AUD4-W1-GUARD-21",
+    "findings": [
+     "R4-SWCMD-01"
+    ],
+    "severity": "High"
+   },
+   {
+    "task": "OAP-AUD4-W1-GUARD-22",
+    "findings": [
+     "R4-SWCMD-03"
+    ],
+    "severity": "High"
+   },
+   {
+    "task": "OAP-AUD4-W1-GUARD-23",
+    "findings": [
+     "R4-SWCMD-05"
+    ],
+    "severity": "High"
+   },
+   {
+    "task": "OAP-AUD4-W1-GUARD-24",
+    "findings": [
+     "R4-SWCMD-06"
+    ],
+    "severity": "High"
+   },
+   {
+    "task": "OAP-AUD4-W1-GUARD-25",
+    "findings": [
+     "R4-SWINDIR-01"
+    ],
+    "severity": "High"
+   },
+   {
+    "task": "OAP-AUD4-W1-GUARD-26",
+    "findings": [
+     "R4-SWINDIR-02"
+    ],
+    "severity": "High"
+   },
+   {
+    "task": "OAP-AUD4-W1-GUARD-27",
+    "findings": [
+     "R4-SWINDIR-03"
+    ],
+    "severity": "High"
+   },
+   {
+    "task": "OAP-AUD4-W1-GUARD-28",
+    "findings": [
+     "R4-SWSECRET-01"
+    ],
+    "severity": "High"
+   },
+   {
+    "task": "OAP-AUD4-W1-GUARD-29",
+    "findings": [
+     "R4-SWSECRET-02"
+    ],
+    "severity": "High"
+   },
+   {
+    "task": "OAP-AUD4-W1-GUARD-30",
+    "findings": [
+     "R4-G1PB2-02"
+    ],
+    "severity": "High"
+   },
+   {
+    "task": "OAP-AUD4-W1-GUARD-31",
+    "findings": [
+     "R4-G1PB2-05"
+    ],
+    "severity": "High"
+   },
+   {
+    "task": "OAP-AUD4-W1-GUARD-32",
+    "findings": [
+     "R4-G1PB3-01"
+    ],
+    "severity": "High"
+   },
+   {
+    "task": "OAP-AUD4-W1-GUARD-33",
+    "findings": [
+     "R4-G1PB3-02"
+    ],
+    "severity": "High"
+   },
+   {
+    "task": "OAP-AUD4-W1-GUARD-34",
+    "findings": [
+     "R4-G1PB5-01"
+    ],
+    "severity": "High"
+   },
+   {
+    "task": "OAP-AUD4-W1-GUARD-35",
+    "findings": [
+     "R4-G1PB5-02"
+    ],
+    "severity": "High"
+   },
+   {
+    "task": "OAP-AUD4-W1-GUARD-36",
+    "findings": [
+     "R4-G1PB5-03"
+    ],
+    "severity": "High"
+   },
+   {
+    "task": "OAP-AUD4-W1-GUARD-37",
+    "findings": [
+     "R4-G2PB4-01"
+    ],
+    "severity": "High"
+   },
+   {
+    "task": "OAP-AUD4-W1-GUARD-38",
+    "findings": [
+     "R4-G2PB4-02"
+    ],
+    "severity": "High"
+   },
+   {
+    "task": "OAP-AUD4-W1-GUARD-39",
+    "findings": [
+     "R4-G2PB4-03"
+    ],
+    "severity": "High"
+   },
+   {
+    "task": "OAP-AUD4-W1-GUARD-40",
+    "findings": [
+     "R4-G2PB4-04"
+    ],
+    "severity": "High"
+   },
+   {
+    "task": "OAP-AUD4-W1-GUARD-41",
+    "findings": [
+     "R4-G2PB4-05"
+    ],
+    "severity": "High"
+   },
+   {
+    "task": "OAP-AUD4-W1-GUARD-42",
+    "findings": [
+     "R4-POLICY-01"
+    ],
+    "severity": "High"
+   },
+   {
+    "task": "OAP-AUD4-W1-GUARD-43",
+    "findings": [
+     "R4-POLICY-06"
+    ],
+    "severity": "High"
+   },
+   {
+    "task": "OAP-AUD4-W1-GUARD-44",
+    "findings": [
+     "R4-SWPWSH-07"
+    ],
+    "severity": "High"
+   },
+   {
+    "task": "OAP-AUD4-W1-GUARD-45",
+    "findings": [
+     "R4-SWINDIR-04"
+    ],
+    "severity": "High"
+   },
+   {
+    "task": "OAP-AUD4-W1-GUARD-46",
+    "findings": [
+     "R4-PB5-V1"
+    ],
+    "severity": "High"
+   }
+  ]
+ },
+ {
+  "parent": "OAP-AUD4-W1-ADAPT",
+  "wave": 1,
+  "area": "ADAPT",
+  "tasks": [
+   {
+    "task": "OAP-AUD4-W1-ADAPT-01",
+    "findings": [
+     "R4-SWPARITY-01"
+    ],
+    "severity": "High"
+   },
+   {
+    "task": "OAP-AUD4-W1-ADAPT-02",
+    "findings": [
+     "R4-ADCODEX-01"
+    ],
+    "severity": "High"
+   },
+   {
+    "task": "OAP-AUD4-W1-ADAPT-03",
+    "findings": [
+     "R4-ADCODEX-02"
+    ],
+    "severity": "High"
+   },
+   {
+    "task": "OAP-AUD4-W1-ADAPT-04",
+    "findings": [
+     "R4-ADOPENCODE-01"
+    ],
+    "severity": "High"
+   }
+  ]
+ },
+ {
+  "parent": "OAP-AUD4-W1-HOOKS",
+  "wave": 1,
+  "area": "HOOKS",
+  "tasks": [
+   {
+    "task": "OAP-AUD4-W1-HOOKS-01",
+    "findings": [
+     "R4-HKFILES-01"
+    ],
+    "severity": "High"
+   }
+  ]
+ },
+ {
+  "parent": "OAP-AUD4-W1-SCRIPTS",
+  "wave": 1,
+  "area": "SCRIPTS",
+  "tasks": [
+   {
+    "task": "OAP-AUD4-W1-SCRIPTS-01",
+    "findings": [
+     "R4-SCLAND-05"
+    ],
+    "severity": "High"
+   }
+  ]
+ },
+ {
+  "parent": "OAP-AUD4-W1-INST",
+  "wave": 1,
+  "area": "INST",
+  "tasks": [
+   {
+    "task": "OAP-AUD4-W1-INST-01",
+    "findings": [
+     "R4-INCOPILOT-01"
+    ],
+    "severity": "High"
+   }
+  ]
+ },
+ {
+  "parent": "OAP-AUD4-W1-SKRE",
+  "wave": 1,
+  "area": "SKRE",
+  "tasks": [
+   {
+    "task": "OAP-AUD4-W1-SKRE-01",
+    "findings": [
+     "R4-SKREB-01"
+    ],
+    "severity": "High"
+   }
+  ]
+ },
+ {
+  "parent": "OAP-AUD4-W1-SKRUN",
+  "wave": 1,
+  "area": "SKRUN",
+  "tasks": [
+   {
+    "task": "OAP-AUD4-W1-SKRUN-01",
+    "findings": [
+     "R4-SKGATE-01"
+    ],
+    "severity": "High"
+   }
+  ]
+ },
+ {
+  "parent": "OAP-AUD4-W1-SKREST",
+  "wave": 1,
+  "area": "SKREST",
+  "tasks": [
+   {
+    "task": "OAP-AUD4-W1-SKREST-01",
+    "findings": [
+     "R4-SKWEB-01"
+    ],
+    "severity": "High"
+   },
+   {
+    "task": "OAP-AUD4-W1-SKREST-02",
+    "findings": [
+     "R4-SKWIN-01"
+    ],
+    "severity": "High"
+   }
+  ]
+ },
+ {
+  "parent": "OAP-AUD4-W2-GUARD",
+  "wave": 2,
+  "area": "GUARD",
+  "tasks": [
+   {
+    "task": "OAP-AUD4-W2-GUARD-01",
+    "findings": [
+     "R4-HKROOTS-02"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-GUARD-02",
+    "findings": [
+     "R4-HKROOTS-04"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-GUARD-03",
+    "findings": [
+     "R4-HKROOTS-05"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-GUARD-04",
+    "findings": [
+     "R4-G2HKROOTS-02"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-GUARD-05",
+    "findings": [
+     "R4-G2PB4-09"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-GUARD-06",
+    "findings": [
+     "R4-PB1-02"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-GUARD-07",
+    "findings": [
+     "R4-PB1-04"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-GUARD-08",
+    "findings": [
+     "R4-PB1-05"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-GUARD-09",
+    "findings": [
+     "R4-PB1-07"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-GUARD-10",
+    "findings": [
+     "R4-PB2-04",
+     "R4-SWINDIR-05"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-GUARD-11",
+    "findings": [
+     "R4-PB2-05"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-GUARD-12",
+    "findings": [
+     "R4-PB2-06"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-GUARD-13",
+    "findings": [
+     "R4-PB2-08"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-GUARD-14",
+    "findings": [
+     "R4-PB2-09"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-GUARD-15",
+    "findings": [
+     "R4-PB2-13"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-GUARD-16",
+    "findings": [
+     "R4-PB3-04"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-GUARD-17",
+    "findings": [
+     "R4-PB3-05"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-GUARD-18",
+    "findings": [
+     "R4-PB3-06"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-GUARD-19",
+    "findings": [
+     "R4-PB3-07"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-GUARD-20",
+    "findings": [
+     "R4-PB4-04"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-GUARD-21",
+    "findings": [
+     "R4-PB4-05"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-GUARD-22",
+    "findings": [
+     "R4-PB4-06"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-GUARD-23",
+    "findings": [
+     "R4-PB4-08",
+     "R4-PB4-09"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-GUARD-24",
+    "findings": [
+     "R4-PB4-10"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-GUARD-25",
+    "findings": [
+     "R4-PB4-11"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-GUARD-26",
+    "findings": [
+     "R4-PB4-12"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-GUARD-27",
+    "findings": [
+     "R4-PB4-19"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-GUARD-28",
+    "findings": [
+     "R4-PB5-02"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-GUARD-29",
+    "findings": [
+     "R4-PB5-03"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-GUARD-30",
+    "findings": [
+     "R4-PB5-04"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-GUARD-31",
+    "findings": [
+     "R4-POLICY-V1"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-GUARD-32",
+    "findings": [
+     "R4-SWPOSIX-04",
+     "R4-G1PB3-12"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-GUARD-33",
+    "findings": [
+     "R4-SWPOSIX-08"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-GUARD-34",
+    "findings": [
+     "R4-SWPWSH-03"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-GUARD-35",
+    "findings": [
+     "R4-SWPWSH-04"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-GUARD-36",
+    "findings": [
+     "R4-SWPWSH-06"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-GUARD-37",
+    "findings": [
+     "R4-SWCMD-04"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-GUARD-38",
+    "findings": [
+     "R4-SWCMD-08"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-GUARD-39",
+    "findings": [
+     "R4-SWCMD-09"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-GUARD-40",
+    "findings": [
+     "R4-SWINDIR-08"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-GUARD-41",
+    "findings": [
+     "R4-SWINDIR-10"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-GUARD-42",
+    "findings": [
+     "R4-G1PB2-03"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-GUARD-43",
+    "findings": [
+     "R4-G1PB2-06"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-GUARD-44",
+    "findings": [
+     "R4-G1PB2-08"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-GUARD-45",
+    "findings": [
+     "R4-G1PB2-09"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-GUARD-46",
+    "findings": [
+     "R4-G1PB2-10"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-GUARD-47",
+    "findings": [
+     "R4-G1PB2-16"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-GUARD-48",
+    "findings": [
+     "R4-G1PB2-V1"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-GUARD-49",
+    "findings": [
+     "R4-G1PB3-03"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-GUARD-50",
+    "findings": [
+     "R4-G1PB3-04"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-GUARD-51",
+    "findings": [
+     "R4-G1PB3-05"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-GUARD-52",
+    "findings": [
+     "R4-G1PB3-06"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-GUARD-53",
+    "findings": [
+     "R4-G1PB3-07"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-GUARD-54",
+    "findings": [
+     "R4-G1PB3-09"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-GUARD-55",
+    "findings": [
+     "R4-G1PB3-10"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-GUARD-56",
+    "findings": [
+     "R4-G1PB3-11"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-GUARD-57",
+    "findings": [
+     "R4-G1PB3-13"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-GUARD-58",
+    "findings": [
+     "R4-G1PB3-16"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-GUARD-59",
+    "findings": [
+     "R4-G1PB3-27"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-GUARD-60",
+    "findings": [
+     "R4-G1PB5-04"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-GUARD-61",
+    "findings": [
+     "R4-G1PB5-06"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-GUARD-62",
+    "findings": [
+     "R4-G2PB4-06"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-GUARD-63",
+    "findings": [
+     "R4-G2PB4-07"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-GUARD-64",
+    "findings": [
+     "R4-G2PB4-08"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-GUARD-65",
+    "findings": [
+     "R4-G2PB4-10"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-GUARD-66",
+    "findings": [
+     "R4-HKROOTS-06"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-GUARD-67",
+    "findings": [
+     "R4-HKROOTS-07"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-GUARD-68",
+    "findings": [
+     "R4-PB1-01"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-GUARD-69",
+    "findings": [
+     "R4-POLICY-02"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-GUARD-70",
+    "findings": [
+     "R4-POLICY-03"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-GUARD-71",
+    "findings": [
+     "R4-POLICY-05"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-GUARD-72",
+    "findings": [
+     "R4-POLICY-07"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-GUARD-73",
+    "findings": [
+     "R4-SWCMD-10"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-GUARD-74",
+    "findings": [
+     "R4-SWINDIR-11"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-GUARD-75",
+    "findings": [
+     "R4-SWINDIR-12"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-GUARD-76",
+    "findings": [
+     "R4-SWTESTS-09"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-GUARD-77",
+    "findings": [
+     "R4-TLRENDER-02"
+    ],
+    "severity": "Medium"
+   }
+  ]
+ },
+ {
+  "parent": "OAP-AUD4-W2-ADAPT",
+  "wave": 2,
+  "area": "ADAPT",
+  "tasks": [
+   {
+    "task": "OAP-AUD4-W2-ADAPT-01",
+    "findings": [
+     "R4-CFCLAUDE-01"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-ADAPT-02",
+    "findings": [
+     "R4-SWSECRET-04"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-ADAPT-03",
+    "findings": [
+     "R4-ADCODEX-03"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-ADAPT-04",
+    "findings": [
+     "R4-DOCFACTS-V1"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-ADAPT-05",
+    "findings": [
+     "R4-CFCOPILOT-01"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-ADAPT-06",
+    "findings": [
+     "R4-CFCOPILOT-02"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-ADAPT-07",
+    "findings": [
+     "R4-HKFILES-09"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-ADAPT-08",
+    "findings": [
+     "R4-ADCOPILOT-03"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-ADAPT-09",
+    "findings": [
+     "R4-SWTEXT-01"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-ADAPT-10",
+    "findings": [
+     "R4-CFOPENCODE-02"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-ADAPT-11",
+    "findings": [
+     "R4-ADOPENCODE-03"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-ADAPT-12",
+    "findings": [
+     "R4-ADOPENCODE-04"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-ADAPT-13",
+    "findings": [
+     "R4-G2ADOPENCODE-01"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-ADAPT-14",
+    "findings": [
+     "R4-ADCODEX-04"
+    ],
+    "severity": "Medium"
+   }
+  ]
+ },
+ {
+  "parent": "OAP-AUD4-W2-HOOKS",
+  "wave": 2,
+  "area": "HOOKS",
+  "tasks": [
+   {
+    "task": "OAP-AUD4-W2-HOOKS-01",
+    "findings": [
+     "R4-HKBASE-01"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-HOOKS-02",
+    "findings": [
+     "R4-HKSESS-01"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-HOOKS-03",
+    "findings": [
+     "R4-HKSESS-02"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-HOOKS-04",
+    "findings": [
+     "R4-HKSESS-03"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-HOOKS-05",
+    "findings": [
+     "R4-HKSESS-04"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-HOOKS-06",
+    "findings": [
+     "R4-HKFILES-02"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-HOOKS-07",
+    "findings": [
+     "R4-HKFILES-03"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-HOOKS-08",
+    "findings": [
+     "R4-HKPROC-01"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-HOOKS-09",
+    "findings": [
+     "R4-HKPROC-02"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-HOOKS-10",
+    "findings": [
+     "R4-HKPROC-06"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-HOOKS-11",
+    "findings": [
+     "R4-DIFF1-01"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-HOOKS-12",
+    "findings": [
+     "R4-HKFILES-04"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-HOOKS-13",
+    "findings": [
+     "R4-CFCODEX-04"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-HOOKS-14",
+    "findings": [
+     "R4-HKPROC-04"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-HOOKS-15",
+    "findings": [
+     "R4-HKBASE-04"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-HOOKS-16",
+    "findings": [
+     "R4-SWTESTS-01"
+    ],
+    "severity": "Medium"
+   }
+  ]
+ },
+ {
+  "parent": "OAP-AUD4-W2-SCRIPTS",
+  "wave": 2,
+  "area": "SCRIPTS",
+  "tasks": [
+   {
+    "task": "OAP-AUD4-W2-SCRIPTS-01",
+    "findings": [
+     "R4-SCHEAVY-01"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-SCRIPTS-02",
+    "findings": [
+     "R4-SCHEAVY-03"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-SCRIPTS-03",
+    "findings": [
+     "R4-G2SCHEAVY-01"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-SCRIPTS-04",
+    "findings": [
+     "R4-G2SCHEAVY-02"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-SCRIPTS-05",
+    "findings": [
+     "R4-G2SCHEAVY-03"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-SCRIPTS-06",
+    "findings": [
+     "R4-SCLAND-03"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-SCRIPTS-07",
+    "findings": [
+     "R4-SWRACE-01"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-SCRIPTS-08",
+    "findings": [
+     "R4-G1SCLAND-02"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-SCRIPTS-09",
+    "findings": [
+     "R4-G1SCLAND-04"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-SCRIPTS-10",
+    "findings": [
+     "R4-G1SCLAND-01"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-SCRIPTS-11",
+    "findings": [
+     "R4-SCTASKS-01"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-SCRIPTS-12",
+    "findings": [
+     "R4-SCTASKS-02"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-SCRIPTS-13",
+    "findings": [
+     "R4-SCTASKS-03"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-SCRIPTS-14",
+    "findings": [
+     "R4-SCTASKS-04"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-SCRIPTS-15",
+    "findings": [
+     "R4-SCTASKS-05"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-SCRIPTS-16",
+    "findings": [
+     "R4-SCTASKS-06"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-SCRIPTS-17",
+    "findings": [
+     "R4-G1SCTASKS-01"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-SCRIPTS-18",
+    "findings": [
+     "R4-G1SCTASKS-02"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-SCRIPTS-19",
+    "findings": [
+     "R4-G1SCTASKS-03"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-SCRIPTS-20",
+    "findings": [
+     "R4-SCLAND-06"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-SCRIPTS-21",
+    "findings": [
+     "R4-G1SCLAND-05"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-SCRIPTS-22",
+    "findings": [
+     "R4-SCLAND-01"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-SCRIPTS-23",
+    "findings": [
+     "R4-SCLAND-02"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-SCRIPTS-24",
+    "findings": [
+     "R4-SWTESTS-04"
+    ],
+    "severity": "Medium"
+   }
+  ]
+ },
+ {
+  "parent": "OAP-AUD4-W2-TOOLS",
+  "wave": 2,
+  "area": "TOOLS",
+  "tasks": [
+   {
+    "task": "OAP-AUD4-W2-TOOLS-01",
+    "findings": [
+     "R4-TLTOML-03"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-TOOLS-02",
+    "findings": [
+     "R4-INCODEX-01"
+    ],
+    "severity": "Medium"
+   }
+  ]
+ },
+ {
+  "parent": "OAP-AUD4-W2-INST",
+  "wave": 2,
+  "area": "INST",
+  "tasks": [
+   {
+    "task": "OAP-AUD4-W2-INST-01",
+    "findings": [
+     "R4-SKFRESH-03"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-INST-02",
+    "findings": [
+     "R4-SKMISC2-01"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-INST-03",
+    "findings": [
+     "R4-SKWIN-16"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-INST-04",
+    "findings": [
+     "R4-SWOWNER-04"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-INST-05",
+    "findings": [
+     "R4-ININSTALL-04"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-INST-06",
+    "findings": [
+     "R4-SWOWNER-01"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-INST-07",
+    "findings": [
+     "R4-INCLAUDE-V2"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-INST-08",
+    "findings": [
+     "R4-G2ININSTALL-04"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-INST-09",
+    "findings": [
+     "R4-INREMOVE-06"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-INST-10",
+    "findings": [
+     "R4-SWOWNER-02"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-INST-11",
+    "findings": [
+     "R4-DIFF7-01"
+    ],
+    "severity": "Medium"
+   }
+  ]
+ },
+ {
+  "parent": "OAP-AUD4-W2-TEXT",
+  "wave": 2,
+  "area": "TEXT",
+  "tasks": [
+   {
+    "task": "OAP-AUD4-W2-TEXT-01",
+    "findings": [
+     "R4-RULES-01"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-TEXT-02",
+    "findings": [
+     "R4-CFCODEX-03"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-TEXT-03",
+    "findings": [
+     "R4-CFCODEX-01"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-TEXT-04",
+    "findings": [
+     "R4-CFCODEX-02"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-TEXT-05",
+    "findings": [
+     "R4-CFCOPILOT-03"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-TEXT-06",
+    "findings": [
+     "R4-CFCOPILOT-04"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-TEXT-07",
+    "findings": [
+     "R4-CFOPENCODE-01"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-TEXT-08",
+    "findings": [
+     "R4-CFOPENCODE-03"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-TEXT-09",
+    "findings": [
+     "R4-DIFF2-01"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-TEXT-10",
+    "findings": [
+     "R4-SWTESTS-03"
+    ],
+    "severity": "Medium"
+   }
+  ]
+ },
+ {
+  "parent": "OAP-AUD4-W2-SKTECH",
+  "wave": 2,
+  "area": "SKTECH",
+  "tasks": [
+   {
+    "task": "OAP-AUD4-W2-SKTECH-01",
+    "findings": [
+     "R4-SKTECH2-01"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-SKTECH-02",
+    "findings": [
+     "R4-SKTECH2-V1"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-SKTECH-03",
+    "findings": [
+     "R4-SKTECH3-05"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-SKTECH-04",
+    "findings": [
+     "R4-SKTECH3-02"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-SKTECH-05",
+    "findings": [
+     "R4-SKTECH3-03"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-SKTECH-06",
+    "findings": [
+     "R4-SKTECH4-01"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-SKTECH-07",
+    "findings": [
+     "R4-SKTECH5-01"
+    ],
+    "severity": "Medium"
+   }
+  ]
+ },
+ {
+  "parent": "OAP-AUD4-W2-SKRE",
+  "wave": 2,
+  "area": "SKRE",
+  "tasks": [
+   {
+    "task": "OAP-AUD4-W2-SKRE-01",
+    "findings": [
+     "R4-SKREB-13"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-SKRE-02",
+    "findings": [
+     "R4-SKREB-15"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-SKRE-03",
+    "findings": [
+     "R4-SKREB-11"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-SKRE-04",
+    "findings": [
+     "R4-SKREB-12"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-SKRE-05",
+    "findings": [
+     "R4-SKREB-09"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-SKRE-06",
+    "findings": [
+     "R4-SKREB-10"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-SKRE-07",
+    "findings": [
+     "R4-SKREB-16"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-SKRE-08",
+    "findings": [
+     "R4-SKREA1-01"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-SKRE-09",
+    "findings": [
+     "R4-SKREA2-01"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-SKRE-10",
+    "findings": [
+     "R4-SKREA2-02"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-SKRE-11",
+    "findings": [
+     "R4-SKREA1-12"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-SKRE-12",
+    "findings": [
+     "R4-SKREA1-03"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-SKRE-13",
+    "findings": [
+     "R4-SKREA1-04"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-SKRE-14",
+    "findings": [
+     "R4-SKREA1-05"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-SKRE-15",
+    "findings": [
+     "R4-SKREA2-03"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-SKRE-16",
+    "findings": [
+     "R4-SKREA2-06"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-SKRE-17",
+    "findings": [
+     "R4-SKREA2-08"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-SKRE-18",
+    "findings": [
+     "R4-SKREB-17"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-SKRE-19",
+    "findings": [
+     "R4-SKREB-02"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-SKRE-20",
+    "findings": [
+     "R4-SKREB-03"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-SKRE-21",
+    "findings": [
+     "R4-SKREB-04"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-SKRE-22",
+    "findings": [
+     "R4-SKREB-05"
+    ],
+    "severity": "Medium"
+   }
+  ]
+ },
+ {
+  "parent": "OAP-AUD4-W2-SKRUN",
+  "wave": 2,
+  "area": "SKRUN",
+  "tasks": [
+   {
+    "task": "OAP-AUD4-W2-SKRUN-01",
+    "findings": [
+     "R4-SKAUDIT-01"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-SKRUN-02",
+    "findings": [
+     "R4-SKAUDIT-03"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-SKRUN-03",
+    "findings": [
+     "R4-SKOPT-04"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-SKRUN-04",
+    "findings": [
+     "R4-SKOPT-05"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-SKRUN-05",
+    "findings": [
+     "R4-SKGATE-02"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-SKRUN-06",
+    "findings": [
+     "R4-SKGATE-V1"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-SKRUN-07",
+    "findings": [
+     "R4-SKOPT-07"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-SKRUN-08",
+    "findings": [
+     "R4-SKOPT-01"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-SKRUN-09",
+    "findings": [
+     "R4-SKOPT-02"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-SKRUN-10",
+    "findings": [
+     "R4-SKOPT-03"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-SKRUN-11",
+    "findings": [
+     "R4-SKPAR-02"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-SKRUN-12",
+    "findings": [
+     "R4-SKPAR-03",
+     "R4-SKPAR-V1"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-SKRUN-13",
+    "findings": [
+     "R4-SKPAR-04"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-SKRUN-14",
+    "findings": [
+     "R4-SKGATE-07"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-SKRUN-15",
+    "findings": [
+     "R4-SKAUDIT-09"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-SKRUN-16",
+    "findings": [
+     "R4-SKAUDIT-04"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-SKRUN-17",
+    "findings": [
+     "R4-SKPAR-11"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-SKRUN-18",
+    "findings": [
+     "R4-SKPAR-05"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-SKRUN-19",
+    "findings": [
+     "R4-SKPAR-09"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-SKRUN-20",
+    "findings": [
+     "R4-SWFAIL-01"
+    ],
+    "severity": "Medium"
+   }
+  ]
+ },
+ {
+  "parent": "OAP-AUD4-W2-SKREST",
+  "wave": 2,
+  "area": "SKREST",
+  "tasks": [
+   {
+    "task": "OAP-AUD4-W2-SKREST-01",
+    "findings": [
+     "R4-SCWORKFLOW-01"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-SKREST-02",
+    "findings": [
+     "R4-SKMISC1-04"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-SKREST-03",
+    "findings": [
+     "R4-SKMISC1-01",
+     "R4-SKMISC1-02"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-SKREST-04",
+    "findings": [
+     "R4-SKMISC1-03"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-SKREST-05",
+    "findings": [
+     "R4-SKPROJ-01"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-SKREST-06",
+    "findings": [
+     "R4-SKPROJ-V1"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-SKREST-07",
+    "findings": [
+     "R4-SKWIN-04"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-SKREST-08",
+    "findings": [
+     "R4-SKWIN-06"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-SKREST-09",
+    "findings": [
+     "R4-SKWIN-07"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-SKREST-10",
+    "findings": [
+     "R4-SKWIN-08"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-SKREST-11",
+    "findings": [
+     "R4-DIFF4-01"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-SKREST-12",
+    "findings": [
+     "R4-SKMISC2-03"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-SKREST-13",
+    "findings": [
+     "R4-SKMISC2-04"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-SKREST-14",
+    "findings": [
+     "R4-SKWEB-09"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-SKREST-15",
+    "findings": [
+     "R4-SKWEB-02"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-SKREST-16",
+    "findings": [
+     "R4-SKWEB-03"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-SKREST-17",
+    "findings": [
+     "R4-SKWEB-04"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-SKREST-18",
+    "findings": [
+     "R4-SKWEB-06"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-SKREST-19",
+    "findings": [
+     "R4-SKWEB-05"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-SKREST-20",
+    "findings": [
+     "R4-SKWEB-07"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-SKREST-21",
+    "findings": [
+     "R4-SKWEB-V1"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-SKREST-22",
+    "findings": [
+     "R4-SKWEB-08"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-SKREST-23",
+    "findings": [
+     "R4-SWTEXT-02"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-SKREST-24",
+    "findings": [
+     "R4-SKPAR-07"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-SKREST-25",
+    "findings": [
+     "R4-SKWIN-10"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-SKREST-26",
+    "findings": [
+     "R4-SKWIN-02"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-SKREST-27",
+    "findings": [
+     "R4-SKWIN-17"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-SKREST-28",
+    "findings": [
+     "R4-SKWIN-19"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-SKREST-29",
+    "findings": [
+     "R4-SKWIN-20"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-SKREST-30",
+    "findings": [
+     "R4-SKGATE-17"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-SKREST-31",
+    "findings": [
+     "R4-SWTESTS-02"
+    ],
+    "severity": "Medium"
+   }
+  ]
+ },
+ {
+  "parent": "OAP-AUD4-W2-DOCS",
+  "wave": 2,
+  "area": "DOCS",
+  "tasks": [
+   {
+    "task": "OAP-AUD4-W2-DOCS-01",
+    "findings": [
+     "R4-PROJECT-01"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-DOCS-02",
+    "findings": [
+     "R4-DOCFACTS-02"
+    ],
+    "severity": "Medium"
+   },
+   {
+    "task": "OAP-AUD4-W2-DOCS-03",
+    "findings": [
+     "R4-SWOWNER-03"
+    ],
+    "severity": "Medium"
+   }
+  ]
+ },
+ {
+  "parent": "OAP-AUD4-W3-GUARD",
+  "wave": 3,
+  "area": "GUARD",
+  "tasks": [
+   {
+    "task": "OAP-AUD4-W3-GUARD-01",
+    "findings": [
+     "R4-HKROOTS-10",
+     "R4-SWSECRET-03",
+     "R4-SWPRIVATE-03",
+     "R4-G2HKROOTS-03",
+     "R4-G2HKROOTS-06"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-GUARD-02",
+    "findings": [
+     "R4-G2HKROOTS-07",
+     "R4-G2HKROOTS-08",
+     "R4-G2HKROOTS-09"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-GUARD-03",
+    "findings": [
+     "R4-PB1-03",
+     "R4-PB1-09",
+     "R4-PB1-10",
+     "R4-PB1-12",
+     "R4-PB1-13"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-GUARD-04",
+    "findings": [
+     "R4-PB1-14",
+     "R4-PB1-16",
+     "R4-PB2-10",
+     "R4-PB2-11",
+     "R4-PB2-12"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-GUARD-05",
+    "findings": [
+     "R4-PB2-14",
+     "R4-PB2-15",
+     "R4-PB2-16",
+     "R4-PB2-17",
+     "R4-PB2-18"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-GUARD-06",
+    "findings": [
+     "R4-PB2-V1",
+     "R4-PB2-V2",
+     "R4-PB3-09",
+     "R4-PB3-10",
+     "R4-PB3-11"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-GUARD-07",
+    "findings": [
+     "R4-PB3-12",
+     "R4-PB3-13",
+     "R4-PB3-14",
+     "R4-PB3-16",
+     "R4-PB3-17"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-GUARD-08",
+    "findings": [
+     "R4-PB3-V1",
+     "R4-PB4-13",
+     "R4-PB4-14",
+     "R4-PB4-15",
+     "R4-PB4-16"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-GUARD-09",
+    "findings": [
+     "R4-PB4-17",
+     "R4-PB4-18",
+     "R4-PB4-20",
+     "R4-PB4-21",
+     "R4-PB4-22"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-GUARD-10",
+    "findings": [
+     "R4-PB5-05",
+     "R4-PB5-06",
+     "R4-PB5-08",
+     "R4-PB5-09",
+     "R4-PB5-10"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-GUARD-11",
+    "findings": [
+     "R4-PB5-11",
+     "R4-HKROOTS-14",
+     "R4-POLICY-08",
+     "R4-POLICY-09",
+     "R4-SKWEB-20"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-GUARD-12",
+    "findings": [
+     "R4-SWPOSIX-09",
+     "R4-SWPOSIX-10",
+     "R4-SWPOSIX-11",
+     "R4-SWPOSIX-12",
+     "R4-SWPWSH-08"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-GUARD-13",
+    "findings": [
+     "R4-SWPWSH-09",
+     "R4-SWPWSH-11",
+     "R4-SWCMD-11",
+     "R4-SWCMD-12",
+     "R4-SWINDIR-13"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-GUARD-14",
+    "findings": [
+     "R4-SWINDIR-15",
+     "R4-G1PB2-04",
+     "R4-G1PB2-07",
+     "R4-G1PB2-11",
+     "R4-G1PB2-12"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-GUARD-15",
+    "findings": [
+     "R4-G1PB2-13",
+     "R4-G1PB2-14",
+     "R4-G1PB2-15",
+     "R4-G1PB2-18",
+     "R4-G1PB3-08"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-GUARD-16",
+    "findings": [
+     "R4-G1PB3-14",
+     "R4-G1PB3-15",
+     "R4-G1PB3-17",
+     "R4-G1PB3-19",
+     "R4-G1PB3-20"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-GUARD-17",
+    "findings": [
+     "R4-G1PB3-21",
+     "R4-G1PB3-22",
+     "R4-G1PB3-23",
+     "R4-G1PB3-24",
+     "R4-G1PB3-25"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-GUARD-18",
+    "findings": [
+     "R4-G1PB3-26",
+     "R4-G1PB5-10",
+     "R4-G1PB5-11",
+     "R4-G1PB5-12",
+     "R4-G1PB5-13"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-GUARD-19",
+    "findings": [
+     "R4-G2PB4-11",
+     "R4-G2PB4-12",
+     "R4-G2PB4-13",
+     "R4-G2PB4-14",
+     "R4-G2PB4-V1"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-GUARD-20",
+    "findings": [
+     "R4-HKROOTS-13",
+     "R4-HKROOTS-15",
+     "R4-HKROOTS-16",
+     "R4-G2HKFILES-07",
+     "R4-G2HKROOTS-04"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-GUARD-21",
+    "findings": [
+     "R4-HKBASE-03",
+     "R4-HKROOTS-09"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-GUARD-22",
+    "findings": [
+     "R4-HKBASE-02"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-GUARD-23",
+    "findings": [
+     "R4-PB1-V1"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-GUARD-24",
+    "findings": [
+     "R4-TLRENDER-01",
+     "R4-TLRENDER-04",
+     "R4-TLRENDER-05",
+     "R4-TLRENDER-06",
+     "R4-TLRENDER-07"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-GUARD-25",
+    "findings": [
+     "R4-SWSECRET-05"
+    ],
+    "severity": "Low"
+   }
+  ]
+ },
+ {
+  "parent": "OAP-AUD4-W3-ADAPT",
+  "wave": 3,
+  "area": "ADAPT",
+  "tasks": [
+   {
+    "task": "OAP-AUD4-W3-ADAPT-01",
+    "findings": [
+     "R4-ADCODEX-06",
+     "R4-ADCODEX-07",
+     "R4-ADCODEX-09",
+     "R4-ADCODEX-10",
+     "R4-CFCODEX-V1"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-ADAPT-02",
+    "findings": [
+     "R4-SWSPEED-02"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-ADAPT-03",
+    "findings": [
+     "R4-ADCOPILOT-04",
+     "R4-ADCOPILOT-05",
+     "R4-ADCOPILOT-06",
+     "R4-ADCOPILOT-07",
+     "R4-ADCOPILOT-08"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-ADAPT-04",
+    "findings": [
+     "R4-ADCOPILOT-V1",
+     "R4-G2ADCOPILOT-04",
+     "R4-G2ADCOPILOT-07"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-ADAPT-05",
+    "findings": [
+     "R4-DOCFACTS-07"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-ADAPT-06",
+    "findings": [
+     "R4-ADOPENCODE-05",
+     "R4-ADOPENCODE-06",
+     "R4-ADOPENCODE-07",
+     "R4-ADOPENCODE-08",
+     "R4-ADOPENCODE-09"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-ADAPT-07",
+    "findings": [
+     "R4-ADOPENCODE-10",
+     "R4-ADOPENCODE-11",
+     "R4-ADOPENCODE-13",
+     "R4-SWRACE-12",
+     "R4-SWFAIL-05"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-ADAPT-08",
+    "findings": [
+     "R4-SWFAIL-06",
+     "R4-SWFAIL-07",
+     "R4-SWFAIL-08",
+     "R4-G2ADOPENCODE-02",
+     "R4-G2ADOPENCODE-03"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-ADAPT-09",
+    "findings": [
+     "R4-G2ADOPENCODE-04"
+    ],
+    "severity": "Low"
+   }
+  ]
+ },
+ {
+  "parent": "OAP-AUD4-W3-HOOKS",
+  "wave": 3,
+  "area": "HOOKS",
+  "tasks": [
+   {
+    "task": "OAP-AUD4-W3-HOOKS-01",
+    "findings": [
+     "R4-HKBASE-07"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-HOOKS-02",
+    "findings": [
+     "R4-SWWIRED-01"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-HOOKS-03",
+    "findings": [
+     "R4-HKBASE-12",
+     "R4-ADCOPILOT-09"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-HOOKS-04",
+    "findings": [
+     "R4-HKSESS-05",
+     "R4-HKSESS-06",
+     "R4-HKSESS-07",
+     "R4-HKSESS-08",
+     "R4-HKSESS-V1"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-HOOKS-05",
+    "findings": [
+     "R4-SWWIN-05",
+     "R4-SWRACE-11",
+     "R4-SWFAIL-10"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-HOOKS-06",
+    "findings": [
+     "R4-HKFILES-05",
+     "R4-HKFILES-08",
+     "R4-HKFILES-12",
+     "R4-HKFILES-13",
+     "R4-SWFAIL-04"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-HOOKS-07",
+    "findings": [
+     "R4-G2HKFILES-08",
+     "R4-G2HKFILES-09",
+     "R4-G2HKFILES-10",
+     "R4-G2HKFILES-11"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-HOOKS-08",
+    "findings": [
+     "R4-HKFILES-14",
+     "R4-HKFILES-15"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-HOOKS-09",
+    "findings": [
+     "R4-HKPROC-10",
+     "R4-HKPROC-11",
+     "R4-SWWIRED-02"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-HOOKS-10",
+    "findings": [
+     "R4-HKPROC-05",
+     "R4-HKPROC-07",
+     "R4-HKPROC-08",
+     "R4-HKPROC-09",
+     "R4-G1HKPROC-01"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-HOOKS-11",
+    "findings": [
+     "R4-G1HKPROC-03",
+     "R4-G1HKPROC-04",
+     "R4-G1HKPROC-05"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-HOOKS-12",
+    "findings": [
+     "R4-HKBASE-08",
+     "R4-HKBASE-11"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-HOOKS-13",
+    "findings": [
+     "R4-HKFILES-10",
+     "R4-HKFILES-11",
+     "R4-G2HKFILES-01",
+     "R4-G2HKFILES-02",
+     "R4-G2HKFILES-03"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-HOOKS-14",
+    "findings": [
+     "R4-G2HKFILES-04",
+     "R4-G2HKFILES-05",
+     "R4-G2HKFILES-06"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-HOOKS-15",
+    "findings": [
+     "R4-HKSESS-11",
+     "R4-HKSESS-13",
+     "R4-SWFAIL-03",
+     "R4-SWFAIL-09",
+     "R4-SWSPEED-01"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-HOOKS-16",
+    "findings": [
+     "R4-HKSESS-09",
+     "R4-HKSESS-10",
+     "R4-HKSESS-12",
+     "R4-SWFAIL-02"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-HOOKS-17",
+    "findings": [
+     "R4-HKPROC-03",
+     "R4-G1HKPROC-02"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-HOOKS-18",
+    "findings": [
+     "R4-HKBASE-05",
+     "R4-HKBASE-06",
+     "R4-HKBASE-09",
+     "R4-HKBASE-10"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-HOOKS-19",
+    "findings": [
+     "R4-HKSESS-14"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-HOOKS-20",
+    "findings": [
+     "R4-SWTESTS-05"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-HOOKS-21",
+    "findings": [
+     "R4-HKFILES-07"
+    ],
+    "severity": "Low"
+   }
+  ]
+ },
+ {
+  "parent": "OAP-AUD4-W3-SCRIPTS",
+  "wave": 3,
+  "area": "SCRIPTS",
+  "tasks": [
+   {
+    "task": "OAP-AUD4-W3-SCRIPTS-01",
+    "findings": [
+     "R4-SCHEAVY-10",
+     "R4-SCHEAVY-11",
+     "R4-SCHEAVY-12",
+     "R4-G2SCHEAVY-04",
+     "R4-G2SCHEAVY-V1"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SCRIPTS-02",
+    "findings": [
+     "R4-SCWORKFLOW-14",
+     "R4-SCHEAVY-02",
+     "R4-SCHEAVY-05",
+     "R4-SCHEAVY-06",
+     "R4-SCHEAVY-07"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SCRIPTS-03",
+    "findings": [
+     "R4-SCHEAVY-08",
+     "R4-SCHEAVY-09",
+     "R4-SCHEAVY-13",
+     "R4-SCHEAVY-14",
+     "R4-SCHEAVY-V1"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SCRIPTS-04",
+    "findings": [
+     "R4-SWWIN-02",
+     "R4-G2SCHEAVY-05",
+     "R4-G2SCHEAVY-06"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SCRIPTS-05",
+    "findings": [
+     "R4-SCLAND-07",
+     "R4-SCLAND-08",
+     "R4-SCLAND-09",
+     "R4-SCLAND-10",
+     "R4-SCLAND-11"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SCRIPTS-06",
+    "findings": [
+     "R4-SCLAND-12",
+     "R4-SCLAND-13",
+     "R4-SWRACE-04",
+     "R4-SWRACE-05",
+     "R4-SWRACE-06"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SCRIPTS-07",
+    "findings": [
+     "R4-SWFAIL-11",
+     "R4-G1SCLAND-07",
+     "R4-G1SCLAND-08",
+     "R4-G1SCLAND-09",
+     "R4-G1SCLAND-10"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SCRIPTS-08",
+    "findings": [
+     "R4-G1SCLAND-11",
+     "R4-G1SCLAND-12",
+     "R4-G1SCLAND-13"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SCRIPTS-09",
+    "findings": [
+     "R4-SCLAND-15",
+     "R4-SWWIN-04",
+     "R4-G1SCLAND-03"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SCRIPTS-10",
+    "findings": [
+     "R4-SCTASKS-08",
+     "R4-SCTASKS-09",
+     "R4-SCTASKS-10",
+     "R4-SCTASKS-11",
+     "R4-SCTASKS-12"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SCRIPTS-11",
+    "findings": [
+     "R4-SCTASKS-13",
+     "R4-SCTASKS-14",
+     "R4-SCTASKS-15",
+     "R4-SCTASKS-16",
+     "R4-SCTASKS-17"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SCRIPTS-12",
+    "findings": [
+     "R4-SCTASKS-18",
+     "R4-SCTASKS-19",
+     "R4-SCTASKS-V1",
+     "R4-SWRACE-07",
+     "R4-SWRACE-08"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SCRIPTS-13",
+    "findings": [
+     "R4-SWRACE-09",
+     "R4-G1SCTASKS-04",
+     "R4-G1SCTASKS-05",
+     "R4-G1SCTASKS-06",
+     "R4-G1SCTASKS-07"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SCRIPTS-14",
+    "findings": [
+     "R4-G1SCTASKS-08",
+     "R4-G1SCTASKS-09",
+     "R4-G1SCTASKS-10",
+     "R4-G1SCTASKS-11",
+     "R4-G1SCTASKS-12"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SCRIPTS-15",
+    "findings": [
+     "R4-SCWORKFLOW-04",
+     "R4-SCWORKFLOW-05",
+     "R4-SCWORKFLOW-06",
+     "R4-SCWORKFLOW-07",
+     "R4-SCWORKFLOW-08"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SCRIPTS-16",
+    "findings": [
+     "R4-SCWORKFLOW-09",
+     "R4-SCWORKFLOW-10",
+     "R4-SCWORKFLOW-11",
+     "R4-SCWORKFLOW-15",
+     "R4-SWRACE-10"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SCRIPTS-17",
+    "findings": [
+     "R4-DIFF2-02",
+     "R4-DIFF2-03",
+     "R4-DIFF6-03"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SCRIPTS-18",
+    "findings": [
+     "R4-SCLAND-19"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SCRIPTS-19",
+    "findings": [
+     "R4-G1SCLAND-06"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SCRIPTS-20",
+    "findings": [
+     "R4-SCLAND-14",
+     "R4-SCLAND-16",
+     "R4-SCLAND-17",
+     "R4-SWRACE-03"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SCRIPTS-21",
+    "findings": [
+     "R4-SCWORKFLOW-02",
+     "R4-SCWORKFLOW-03",
+     "R4-SKPROJ-10",
+     "R4-SWUSAGE-06",
+     "R4-DIFF3-05"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SCRIPTS-22",
+    "findings": [
+     "R4-SWTESTS-06"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SCRIPTS-23",
+    "findings": [
+     "R4-DIFF6-05"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SCRIPTS-24",
+    "findings": [
+     "R4-SCHEAVY-16"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SCRIPTS-25",
+    "findings": [
+     "R4-SWTESTS-10"
+    ],
+    "severity": "Low"
+   }
+  ]
+ },
+ {
+  "parent": "OAP-AUD4-W3-TOOLS",
+  "wave": 3,
+  "area": "TOOLS",
+  "tasks": [
+   {
+    "task": "OAP-AUD4-W3-TOOLS-01",
+    "findings": [
+     "R4-DOCS-04"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-TOOLS-02",
+    "findings": [
+     "R4-TLRENDER-10",
+     "R4-TLRENDER-11"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-TOOLS-03",
+    "findings": [
+     "R4-DOCS-03"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-TOOLS-04",
+    "findings": [
+     "R4-TLRENDER-08",
+     "R4-SKMISC1-20"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-TOOLS-05",
+    "findings": [
+     "R4-TLRENDER-09"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-TOOLS-06",
+    "findings": [
+     "R4-TLTOML-11",
+     "R4-DIFF7-04",
+     "R4-G2TLTOML-01",
+     "R4-G2TLTOML-04",
+     "R4-G2TLTOML-05"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-TOOLS-07",
+    "findings": [
+     "R4-G2TLTOML-06",
+     "R4-G2TLTOML-07"
+    ],
+    "severity": "Low"
+   }
+  ]
+ },
+ {
+  "parent": "OAP-AUD4-W3-INST",
+  "wave": 3,
+  "area": "INST",
+  "tasks": [
+   {
+    "task": "OAP-AUD4-W3-INST-01",
+    "findings": [
+     "R4-INCLAUDE-04",
+     "R4-INCLAUDE-07",
+     "R4-INCLAUDE-10",
+     "R4-INCLAUDE-12",
+     "R4-SWOWNER-08"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-INST-02",
+    "findings": [
+     "R4-INCLAUDE-01",
+     "R4-INCLAUDE-03",
+     "R4-INCLAUDE-05",
+     "R4-INCLAUDE-11",
+     "R4-G2ININSTALL-07"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-INST-03",
+    "findings": [
+     "R4-G2ININSTALL-10"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-INST-04",
+    "findings": [
+     "R4-INCODEX-09",
+     "R4-INCODEX-10",
+     "R4-INCODEX-12"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-INST-05",
+    "findings": [
+     "R4-INCOPILOT-07"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-INST-06",
+    "findings": [
+     "R4-INCOPILOT-08"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-INST-07",
+    "findings": [
+     "R4-INOPENCODE-09",
+     "R4-INOPENCODE-10",
+     "R4-INOPENCODE-12",
+     "R4-INOPENCODE-13",
+     "R4-SWOWNER-07"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-INST-08",
+    "findings": [
+     "R4-INOPENCODE-11",
+     "R4-G2ININSTALL-06"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-INST-09",
+    "findings": [
+     "R4-DIFF5-02"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-INST-10",
+    "findings": [
+     "R4-SKFRESH-01",
+     "R4-SKFRESH-04",
+     "R4-SKFRESH-05",
+     "R4-SKFRESH-06",
+     "R4-SKFRESH-07"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-INST-11",
+    "findings": [
+     "R4-SKFRESH-08",
+     "R4-SKFRESH-10",
+     "R4-DIFF3-02"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-INST-12",
+    "findings": [
+     "R4-SKMISC2-05",
+     "R4-SKMISC2-06",
+     "R4-SKMISC2-07",
+     "R4-SKMISC2-08",
+     "R4-SKMISC2-09"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-INST-13",
+    "findings": [
+     "R4-DIFF4-03"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-INST-14",
+    "findings": [
+     "R4-SKWIN-23",
+     "R4-SKWIN-24"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-INST-15",
+    "findings": [
+     "R4-INCOMMON-10",
+     "R4-ININSTALL-09",
+     "R4-ININSTALL-10",
+     "R4-ININSTALL-12",
+     "R4-SWWIRED-03"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-INST-16",
+    "findings": [
+     "R4-G2ININSTALL-08"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-INST-17",
+    "findings": [
+     "R4-ININSTALL-06",
+     "R4-ININSTALL-11"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-INST-18",
+    "findings": [
+     "R4-INCOMMON-01",
+     "R4-INCOMMON-02",
+     "R4-INCOMMON-05",
+     "R4-INCOMMON-07",
+     "R4-INCOMMON-08"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-INST-19",
+    "findings": [
+     "R4-INCOMMON-09",
+     "R4-G1INCOMMON-06",
+     "R4-G1INCOMMON-07",
+     "R4-G1INCOMMON-09",
+     "R4-G1INCOMMON-10"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-INST-20",
+    "findings": [
+     "R4-SWOWNER-10"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-INST-21",
+    "findings": [
+     "R4-ININSTALL-03",
+     "R4-G2ININSTALL-05",
+     "R4-G2ININSTALL-09"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-INST-22",
+    "findings": [
+     "R4-SWTESTS-08"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-INST-23",
+    "findings": [
+     "R4-INCLAUDE-13"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-INST-24",
+    "findings": [
+     "R4-DIFF1-04",
+     "R4-DIFF5-06"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-INST-25",
+    "findings": [
+     "R4-INREMOVE-10",
+     "R4-INREMOVE-15",
+     "R4-SWOWNER-05",
+     "R4-DIFF7-02",
+     "R4-DIFF7-05"
+    ],
+    "severity": "Low"
+   }
+  ]
+ },
+ {
+  "parent": "OAP-AUD4-W3-TEXT",
+  "wave": 3,
+  "area": "TEXT",
+  "tasks": [
+   {
+    "task": "OAP-AUD4-W3-TEXT-01",
+    "findings": [
+     "R4-CFCLAUDE-05",
+     "R4-CFCLAUDE-06",
+     "R4-CFCLAUDE-07",
+     "R4-CFCLAUDE-08",
+     "R4-CFCLAUDE-09"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-TEXT-02",
+    "findings": [
+     "R4-CFCLAUDE-10",
+     "R4-CFCLAUDE-V1"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-TEXT-03",
+    "findings": [
+     "R4-CFCODEX-05",
+     "R4-CFCODEX-07"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-TEXT-04",
+    "findings": [
+     "R4-CFCOPILOT-05",
+     "R4-CFCOPILOT-06",
+     "R4-CFCOPILOT-08",
+     "R4-CFCOPILOT-09",
+     "R4-CFCOPILOT-11"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-TEXT-05",
+    "findings": [
+     "R4-SKPAR-22"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-TEXT-06",
+    "findings": [
+     "R4-CFOPENCODE-04",
+     "R4-CFOPENCODE-05",
+     "R4-CFOPENCODE-07",
+     "R4-RULES-07",
+     "R4-SKFRESH-12"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-TEXT-07",
+    "findings": [
+     "R4-SWWIRED-04"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-TEXT-08",
+    "findings": [
+     "R4-RULES-04"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-TEXT-09",
+    "findings": [
+     "R4-SCHEAVY-15",
+     "R4-RULES-08",
+     "R4-RULES-09"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-TEXT-10",
+    "findings": [
+     "R4-RULES-05"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-TEXT-11",
+    "findings": [
+     "R4-SWTESTS-07"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-TEXT-12",
+    "findings": [
+     "R4-CFCODEX-06"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-TEXT-13",
+    "findings": [
+     "R4-HKPROC-V1"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-TEXT-14",
+    "findings": [
+     "R4-DOCFACTS-09"
+    ],
+    "severity": "Low"
+   }
+  ]
+ },
+ {
+  "parent": "OAP-AUD4-W3-SKTECH",
+  "wave": 3,
+  "area": "SKTECH",
+  "tasks": [
+   {
+    "task": "OAP-AUD4-W3-SKTECH-01",
+    "findings": [
+     "R4-SKTECH1-05",
+     "R4-SKTECH1-06",
+     "R4-SKTECH1-08"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SKTECH-02",
+    "findings": [
+     "R4-SKTECH1-01",
+     "R4-SKTECH1-04"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SKTECH-03",
+    "findings": [
+     "R4-SKTECH1-07"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SKTECH-04",
+    "findings": [
+     "R4-SKTECH1-02",
+     "R4-SKTECH1-03"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SKTECH-05",
+    "findings": [
+     "R4-SKTECH2-08"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SKTECH-06",
+    "findings": [
+     "R4-SKTECH2-06",
+     "R4-SKTECH2-07"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SKTECH-07",
+    "findings": [
+     "R4-SKTECH2-02",
+     "R4-SKTECH2-03"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SKTECH-08",
+    "findings": [
+     "R4-SKTECH2-04",
+     "R4-SKTECH2-05"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SKTECH-09",
+    "findings": [
+     "R4-SKTECH3-10",
+     "R4-SKTECH3-11"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SKTECH-10",
+    "findings": [
+     "R4-SKTECH3-01",
+     "R4-SKTECH3-06",
+     "R4-SKTECH3-07",
+     "R4-SKTECH3-08",
+     "R4-SKTECH3-14"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SKTECH-11",
+    "findings": [
+     "R4-SKTECH3-13",
+     "R4-SKTECH3-15"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SKTECH-12",
+    "findings": [
+     "R4-SKTECH3-04",
+     "R4-SKTECH3-12"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SKTECH-13",
+    "findings": [
+     "R4-SKTECH3-09"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SKTECH-14",
+    "findings": [
+     "R4-SKTECH4-09",
+     "R4-SKTECH4-10",
+     "R4-SKTECH4-11"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SKTECH-15",
+    "findings": [
+     "R4-SKTECH4-02"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SKTECH-16",
+    "findings": [
+     "R4-SKTECH4-03",
+     "R4-SKTECH4-04"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SKTECH-17",
+    "findings": [
+     "R4-SKTECH4-05",
+     "R4-SKTECH4-06",
+     "R4-SKTECH4-07"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SKTECH-18",
+    "findings": [
+     "R4-SKTECH4-08"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SKTECH-19",
+    "findings": [
+     "R4-SKTECH5-05",
+     "R4-SKTECH5-06",
+     "R4-SKTECH5-11"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SKTECH-20",
+    "findings": [
+     "R4-SKTECH5-02",
+     "R4-SKTECH5-03",
+     "R4-SKTECH5-04"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SKTECH-21",
+    "findings": [
+     "R4-SKTECH5-09"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SKTECH-22",
+    "findings": [
+     "R4-SKTECH5-10"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SKTECH-23",
+    "findings": [
+     "R4-SKTECH5-07",
+     "R4-SKTECH5-08"
+    ],
+    "severity": "Low"
+   }
+  ]
+ },
+ {
+  "parent": "OAP-AUD4-W3-SKRE",
+  "wave": 3,
+  "area": "SKRE",
+  "tasks": [
+   {
+    "task": "OAP-AUD4-W3-SKRE-01",
+    "findings": [
+     "R4-SWDEPS-01",
+     "R4-SWDEPS-03"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SKRE-02",
+    "findings": [
+     "R4-SKREB-14"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SKRE-03",
+    "findings": [
+     "R4-SWDEPS-07"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SKRE-04",
+    "findings": [
+     "R4-SKREB-20"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SKRE-05",
+    "findings": [
+     "R4-SKREB-21"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SKRE-06",
+    "findings": [
+     "R4-SKREB-18"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SKRE-07",
+    "findings": [
+     "R4-HKFILES-06",
+     "R4-SWWIN-06"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SKRE-08",
+    "findings": [
+     "R4-SKREA1-02",
+     "R4-SKREA2-V1",
+     "R4-SWDEPS-02"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SKRE-09",
+    "findings": [
+     "R4-SKREA1-10",
+     "R4-SKREA1-11"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SKRE-10",
+    "findings": [
+     "R4-SKREA1-13"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SKRE-11",
+    "findings": [
+     "R4-SKREA1-06",
+     "R4-SKREA1-07",
+     "R4-SKREA1-08",
+     "R4-SKREA1-09"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SKRE-12",
+    "findings": [
+     "R4-SKREA2-04",
+     "R4-SKREA2-05",
+     "R4-SKREA2-07",
+     "R4-SKREA2-09",
+     "R4-SKREA2-10"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SKRE-13",
+    "findings": [
+     "R4-SKREA2-11",
+     "R4-SKREA2-12",
+     "R4-SKREA2-13",
+     "R4-SKREA2-14",
+     "R4-SKREA2-15"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SKRE-14",
+    "findings": [
+     "R4-SKREA2-16",
+     "R4-SKREA2-17"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SKRE-15",
+    "findings": [
+     "R4-SKREB-06",
+     "R4-SKREB-07",
+     "R4-SKREB-08"
+    ],
+    "severity": "Low"
+   }
+  ]
+ },
+ {
+  "parent": "OAP-AUD4-W3-SKRUN",
+  "wave": 3,
+  "area": "SKRUN",
+  "tasks": [
+   {
+    "task": "OAP-AUD4-W3-SKRUN-01",
+    "findings": [
+     "R4-SKAUDIT-10",
+     "R4-SKAUDIT-21"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SKRUN-02",
+    "findings": [
+     "R4-SKAUDIT-17",
+     "R4-SKAUDIT-18"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SKRUN-03",
+    "findings": [
+     "R4-SKAUDIT-15",
+     "R4-SKAUDIT-16"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SKRUN-04",
+    "findings": [
+     "R4-SKAUDIT-13",
+     "R4-SKAUDIT-14"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SKRUN-05",
+    "findings": [
+     "R4-SKOPT-06"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SKRUN-06",
+    "findings": [
+     "R4-SKOPT-12",
+     "R4-SKOPT-13",
+     "R4-SWFAIL-12"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SKRUN-07",
+    "findings": [
+     "R4-SKGATE-04"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SKRUN-08",
+    "findings": [
+     "R4-SKGATE-12",
+     "R4-SKGATE-13",
+     "R4-SKGATE-14"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SKRUN-09",
+    "findings": [
+     "R4-SKGATE-03",
+     "R4-SKGATE-05",
+     "R4-SKGATE-06"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SKRUN-10",
+    "findings": [
+     "R4-SKOPT-09",
+     "R4-SKOPT-14",
+     "R4-SKOPT-15"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SKRUN-11",
+    "findings": [
+     "R4-SKOPT-08",
+     "R4-SKOPT-10",
+     "R4-SKOPT-11",
+     "R4-SKOPT-16",
+     "R4-SKOPT-17"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SKRUN-12",
+    "findings": [
+     "R4-SKOPT-18"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SKRUN-13",
+    "findings": [
+     "R4-SKPAR-20"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SKRUN-14",
+    "findings": [
+     "R4-RULES-V1"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SKRUN-15",
+    "findings": [
+     "R4-SKPAR-18",
+     "R4-SKPAR-19",
+     "R4-SWWIN-07"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SKRUN-16",
+    "findings": [
+     "R4-SKGATE-15"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SKRUN-17",
+    "findings": [
+     "R4-SWSECRET-06"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SKRUN-18",
+    "findings": [
+     "R4-SWPRIVATE-02",
+     "R4-SWUSAGE-05",
+     "R4-SWOWNER-14"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SKRUN-19",
+    "findings": [
+     "R4-SKGATE-08",
+     "R4-SKGATE-09"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SKRUN-20",
+    "findings": [
+     "R4-SKGATE-16"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SKRUN-21",
+    "findings": [
+     "R4-SKAUDIT-12"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SKRUN-22",
+    "findings": [
+     "R4-SKAUDIT-05",
+     "R4-SKAUDIT-06",
+     "R4-SKAUDIT-07",
+     "R4-SKAUDIT-08",
+     "R4-SKAUDIT-11"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SKRUN-23",
+    "findings": [
+     "R4-SKPAR-13"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SKRUN-24",
+    "findings": [
+     "R4-SKPAR-12"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SKRUN-25",
+    "findings": [
+     "R4-SKPAR-14"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SKRUN-26",
+    "findings": [
+     "R4-SKPAR-16",
+     "R4-SKPAR-17"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SKRUN-27",
+    "findings": [
+     "R4-SKPAR-15",
+     "R4-SKPAR-23"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SKRUN-28",
+    "findings": [
+     "R4-SKPAR-10"
+    ],
+    "severity": "Low"
+   }
+  ]
+ },
+ {
+  "parent": "OAP-AUD4-W3-SKREST",
+  "wave": 3,
+  "area": "SKREST",
+  "tasks": [
+   {
+    "task": "OAP-AUD4-W3-SKREST-01",
+    "findings": [
+     "R4-SKPROJ-11"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SKREST-02",
+    "findings": [
+     "R4-SKPROJ-12",
+     "R4-SKPROJ-13"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SKREST-03",
+    "findings": [
+     "R4-SKMISC1-17"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SKREST-04",
+    "findings": [
+     "R4-SKMISC1-14",
+     "R4-SKMISC1-15"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SKREST-05",
+    "findings": [
+     "R4-SCWORKFLOW-13"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SKREST-06",
+    "findings": [
+     "R4-SKMISC1-05",
+     "R4-SKMISC1-06",
+     "R4-SKMISC1-07",
+     "R4-DIFF3-03"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SKREST-07",
+    "findings": [
+     "R4-SKMISC1-08",
+     "R4-SKMISC1-09"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SKREST-08",
+    "findings": [
+     "R4-SKMISC1-16"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SKREST-09",
+    "findings": [
+     "R4-SKMISC1-12"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SKREST-10",
+    "findings": [
+     "R4-SKMISC1-10",
+     "R4-SKMISC1-11"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SKREST-11",
+    "findings": [
+     "R4-DIFF3-07"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SKREST-12",
+    "findings": [
+     "R4-SKPROJ-07"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SKREST-13",
+    "findings": [
+     "R4-SKPROJ-08",
+     "R4-DIFF3-06"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SKREST-14",
+    "findings": [
+     "R4-SKPROJ-02",
+     "R4-SKPROJ-03"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SKREST-15",
+    "findings": [
+     "R4-DIFF3-04"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SKREST-16",
+    "findings": [
+     "R4-SKPROJ-06"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SKREST-17",
+    "findings": [
+     "R4-SCTASKS-20",
+     "R4-SKPROJ-05"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SKREST-18",
+    "findings": [
+     "R4-PROJECT-06",
+     "R4-SKPROJ-04"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SKREST-19",
+    "findings": [
+     "R4-SKMISC1-19"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SKREST-20",
+    "findings": [
+     "R4-SKMISC1-18"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SKREST-21",
+    "findings": [
+     "R4-DIFF4-05"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SKREST-22",
+    "findings": [
+     "R4-DIFF4-02"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SKREST-23",
+    "findings": [
+     "R4-DIFF4-07"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SKREST-24",
+    "findings": [
+     "R4-SKWIN-05",
+     "R4-SKWIN-09"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SKREST-25",
+    "findings": [
+     "R4-SKMISC2-10",
+     "R4-SKMISC2-12",
+     "R4-SKMISC2-13"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SKREST-26",
+    "findings": [
+     "R4-SKMISC2-14"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SKREST-27",
+    "findings": [
+     "R4-SKMISC2-11"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SKREST-28",
+    "findings": [
+     "R4-SKPROJ-09"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SKREST-29",
+    "findings": [
+     "R4-DIFF4-06"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SKREST-30",
+    "findings": [
+     "R4-SKWIN-25"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SKREST-31",
+    "findings": [
+     "R4-SKWEB-19",
+     "R4-SWTEXT-03"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SKREST-32",
+    "findings": [
+     "R4-SKWEB-18",
+     "R4-SKWEB-V2"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SKREST-33",
+    "findings": [
+     "R4-SKWEB-11",
+     "R4-SKWEB-17"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SKREST-34",
+    "findings": [
+     "R4-SKWEB-10"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SKREST-35",
+    "findings": [
+     "R4-SKWEB-16"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SKREST-36",
+    "findings": [
+     "R4-SKWEB-15"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SKREST-37",
+    "findings": [
+     "R4-SKWEB-14"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SKREST-38",
+    "findings": [
+     "R4-SKWEB-12"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SKREST-39",
+    "findings": [
+     "R4-SKWEB-13"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SKREST-40",
+    "findings": [
+     "R4-SKPAR-21"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SKREST-41",
+    "findings": [
+     "R4-SKPAR-08"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SKREST-42",
+    "findings": [
+     "R4-SKWIN-14"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SKREST-43",
+    "findings": [
+     "R4-SKWIN-15"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SKREST-44",
+    "findings": [
+     "R4-SKWIN-11",
+     "R4-SKWIN-12",
+     "R4-SKWIN-13"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SKREST-45",
+    "findings": [
+     "R4-SKWIN-03"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SKREST-46",
+    "findings": [
+     "R4-SKWIN-18",
+     "R4-SKWIN-21",
+     "R4-SKWIN-22"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SKREST-47",
+    "findings": [
+     "R4-SKAUDIT-20"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SKREST-48",
+    "findings": [
+     "R4-SKPAR-24"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SKREST-49",
+    "findings": [
+     "R4-SKOPT-19",
+     "R4-SKWEB-21"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-SKREST-50",
+    "findings": [
+     "R4-DIFF7-06"
+    ],
+    "severity": "Low"
+   }
+  ]
+ },
+ {
+  "parent": "OAP-AUD4-W3-DOCS",
+  "wave": 3,
+  "area": "DOCS",
+  "tasks": [
+   {
+    "task": "OAP-AUD4-W3-DOCS-01",
+    "findings": [
+     "R4-PROJECT-03",
+     "R4-PROJECT-04"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-DOCS-02",
+    "findings": [
+     "R4-PROJECT-02"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-DOCS-03",
+    "findings": [
+     "R4-PTASKS1-02"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-DOCS-04",
+    "findings": [
+     "R4-PTASKS1-01"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-DOCS-05",
+    "findings": [
+     "R4-PTASKS2-01",
+     "R4-PTASKS2-02"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-DOCS-06",
+    "findings": [
+     "R4-PROJECT-05",
+     "R4-SWPRIVATE-01",
+     "R4-DIFF1-03"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-DOCS-07",
+    "findings": [
+     "R4-DOCS-05",
+     "R4-SWOWNER-13"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-DOCS-08",
+    "findings": [
+     "R4-PROJECT-07"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-DOCS-09",
+    "findings": [
+     "R4-PROJECT-08"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-DOCS-10",
+    "findings": [
+     "R4-RULES-10",
+     "R4-DOCFACTS-03",
+     "R4-DOCFACTS-04",
+     "R4-DOCFACTS-05",
+     "R4-SWUSAGE-02"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-DOCS-11",
+    "findings": [
+     "R4-DOCS-02",
+     "R4-DOCS-06",
+     "R4-DOCS-07",
+     "R4-DOCS-08",
+     "R4-SWPARITY-03"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-DOCS-12",
+    "findings": [
+     "R4-SWOWNER-06",
+     "R4-SWOWNER-09",
+     "R4-SWOWNER-11"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-DOCS-13",
+    "findings": [
+     "R4-ADOPENCODE-12",
+     "R4-DOCFACTS-08"
+    ],
+    "severity": "Low"
+   },
+   {
+    "task": "OAP-AUD4-W3-DOCS-14",
+    "findings": [
+     "R4-DOCS-01",
+     "R4-SWPARITY-04"
+    ],
+    "severity": "Low"
+   }
+  ]
+ },
+ {
+  "parent": "OAP-AUD4-WINFIX-01",
+  "wave": "win",
+  "area": "WIN",
+  "tasks": [
+   {
+    "task": "OAP-AUD4-WINFIX-01",
+    "findings": [
+     "R4-TLTOML-01",
+     "R4-TLTOML-04",
+     "R4-TLTOML-05",
+     "R4-TLTOML-06",
+     "R4-TLTOML-07",
+     "R4-INCODEX-02"
+    ],
+    "severity": "High"
+   }
+  ]
+ },
+ {
+  "parent": "OAP-AUD4-WINFIX-02",
+  "wave": "win",
+  "area": "WIN",
+  "tasks": [
+   {
+    "task": "OAP-AUD4-WINFIX-02",
+    "findings": [
+     "R4-ININSTALL-01",
+     "R4-ININSTALL-02",
+     "R4-ININSTALL-08",
+     "R4-ININSTALL-13"
+    ],
+    "severity": "High"
+   }
+  ]
+ },
+ {
+  "parent": "OAP-AUD4-WINFIX-03",
+  "wave": "win",
+  "area": "WIN",
+  "tasks": [
+   {
+    "task": "OAP-AUD4-WINFIX-03",
+    "findings": [
+     "R4-SCHEAVY-04"
+    ],
+    "severity": "Medium"
+   }
+  ]
+ },
+ {
+  "parent": "OAP-AUD4-WINFIX-04",
+  "wave": "win",
+  "area": "WIN",
+  "tasks": [
+   {
+    "task": "OAP-AUD4-WINFIX-04",
+    "findings": [
+     "R4-SCLAND-04"
+    ],
+    "severity": "Medium"
+   }
+  ]
+ },
+ {
+  "parent": "OAP-AUD4-WINFIX-05",
+  "wave": "win",
+  "area": "WIN",
+  "tasks": [
+   {
+    "task": "OAP-AUD4-WINFIX-05",
+    "findings": [
+     "R4-INCOPILOT-02",
+     "R4-G1INCOMMON-02",
+     "R4-INCOMMON-03",
+     "R4-INCOMMON-04",
+     "R4-INCODEX-15",
+     "R4-SWINSTALL-01"
+    ],
+    "severity": "Medium"
+   }
+  ]
+ },
+ {
+  "parent": "OAP-AUD4-WINFIX-06",
+  "wave": "win",
+  "area": "WIN",
+  "tasks": [
+   {
+    "task": "OAP-AUD4-WINFIX-06",
+    "findings": [
+     "R4-DIFF5-01",
+     "R4-ININSTALL-05",
+     "R4-SWINSTALL-03"
+    ],
+    "severity": "Medium"
+   }
+  ]
+ },
+ {
+  "parent": "OAP-AUD4-WINFIX-07",
+  "wave": "win",
+  "area": "WIN",
+  "tasks": [
+   {
+    "task": "OAP-AUD4-WINFIX-07",
+    "findings": [
+     "R4-INREMOVE-01",
+     "R4-INREMOVE-02",
+     "R4-INREMOVE-03",
+     "R4-SWINSTALL-04",
+     "R4-G1INREMOVE-01",
+     "R4-G1INREMOVE-02"
+    ],
+    "severity": "Medium"
+   }
+  ]
+ },
+ {
+  "parent": "OAP-AUD4-WINFIX-08",
+  "wave": "win",
+  "area": "WIN",
+  "tasks": [
+   {
+    "task": "OAP-AUD4-WINFIX-08",
+    "findings": [
+     "R4-G1INREMOVE-06",
+     "R4-INREMOVE-04",
+     "R4-INREMOVE-05",
+     "R4-INREMOVE-07",
+     "R4-INREMOVE-13",
+     "R4-INREMOVE-16"
+    ],
+    "severity": "Medium"
+   }
+  ]
+ },
+ {
+  "parent": "OAP-AUD4-WINFIX-09",
+  "wave": "win",
+  "area": "WIN",
+  "tasks": [
+   {
+    "task": "OAP-AUD4-WINFIX-09",
+    "findings": [
+     "R4-G1INREMOVE-04",
+     "R4-INREMOVE-08",
+     "R4-INREMOVE-09",
+     "R4-INREMOVE-11",
+     "R4-INREMOVE-14",
+     "R4-SWINSTALL-02"
+    ],
+    "severity": "Medium"
+   }
+  ]
+ },
+ {
+  "parent": "OAP-AUD4-WINFIX-10",
+  "wave": "win",
+  "area": "WIN",
+  "tasks": [
+   {
+    "task": "OAP-AUD4-WINFIX-10",
+    "findings": [
+     "R4-G2ININSTALL-02",
+     "R4-G2ININSTALL-03",
+     "R4-INREMOVE-12",
+     "R4-INCLAUDE-08"
+    ],
+    "severity": "Medium"
+   }
+  ]
+ },
+ {
+  "parent": "OAP-AUD4-WINFIX-11",
+  "wave": "win",
+  "area": "WIN",
+  "tasks": [
+   {
+    "task": "OAP-AUD4-WINFIX-11",
+    "findings": [
+     "R4-INCLAUDE-V1"
+    ],
+    "severity": "Medium"
+   }
+  ]
+ },
+ {
+  "parent": "OAP-AUD4-WINFIX-12",
+  "wave": "win",
+  "area": "WIN",
+  "tasks": [
+   {
+    "task": "OAP-AUD4-WINFIX-12",
+    "findings": [
+     "R4-INCODEX-05",
+     "R4-INCODEX-06",
+     "R4-INCODEX-07",
+     "R4-INCODEX-04",
+     "R4-INCODEX-13",
+     "R4-INCODEX-14"
+    ],
+    "severity": "Medium"
+   }
+  ]
+ },
+ {
+  "parent": "OAP-AUD4-WINFIX-13",
+  "wave": "win",
+  "area": "WIN",
+  "tasks": [
+   {
+    "task": "OAP-AUD4-WINFIX-13",
+    "findings": [
+     "R4-INCOPILOT-03",
+     "R4-INCOPILOT-06",
+     "R4-INCOPILOT-09",
+     "R4-SWINSTALL-05"
+    ],
+    "severity": "Medium"
+   }
+  ]
+ },
+ {
+  "parent": "OAP-AUD4-WINFIX-14",
+  "wave": "win",
+  "area": "WIN",
+  "tasks": [
+   {
+    "task": "OAP-AUD4-WINFIX-14",
+    "findings": [
+     "R4-INCOPILOT-05"
+    ],
+    "severity": "Medium"
+   }
+  ]
+ },
+ {
+  "parent": "OAP-AUD4-WINFIX-15",
+  "wave": "win",
+  "area": "WIN",
+  "tasks": [
+   {
+    "task": "OAP-AUD4-WINFIX-15",
+    "findings": [
+     "R4-INOPENCODE-02",
+     "R4-INOPENCODE-04",
+     "R4-INOPENCODE-05",
+     "R4-INOPENCODE-06",
+     "R4-INOPENCODE-V1",
+     "R4-G1INREMOVE-05"
+    ],
+    "severity": "Medium"
+   }
+  ]
+ },
+ {
+  "parent": "OAP-AUD4-WINFIX-16",
+  "wave": "win",
+  "area": "WIN",
+  "tasks": [
+   {
+    "task": "OAP-AUD4-WINFIX-16",
+    "findings": [
+     "R4-G2ININSTALL-01",
+     "R4-INOPENCODE-03",
+     "R4-INOPENCODE-07",
+     "R4-INOPENCODE-08",
+     "R4-INOPENCODE-14",
+     "R4-INOPENCODE-15"
+    ],
+    "severity": "Medium"
+   }
+  ]
+ },
+ {
+  "parent": "OAP-AUD4-WINFIX-17",
+  "wave": "win",
+  "area": "WIN",
+  "tasks": [
+   {
+    "task": "OAP-AUD4-WINFIX-17",
+    "findings": [
+     "R4-SKREB-19"
+    ],
+    "severity": "Medium"
+   }
+  ]
+ },
+ {
+  "parent": "OAP-AUD4-WINFIX-18",
+  "wave": "win",
+  "area": "WIN",
+  "tasks": [
+   {
+    "task": "OAP-AUD4-WINFIX-18",
+    "findings": [
+     "R4-SKMISC2-02"
+    ],
+    "severity": "Medium"
+   }
+  ]
+ },
+ {
+  "parent": "OAP-AUD4-WINFIX-19",
+  "wave": "win",
+  "area": "WIN",
+  "tasks": [
+   {
+    "task": "OAP-AUD4-WINFIX-19",
+    "findings": [
+     "R4-SWRACE-02"
+    ],
+    "severity": "Medium"
+   }
+  ]
+ },
+ {
+  "parent": "OAP-AUD4-WINFIX-20",
+  "wave": "win",
+  "area": "WIN",
+  "tasks": [
+   {
+    "task": "OAP-AUD4-WINFIX-20",
+    "findings": [
+     "R4-TLTOML-08",
+     "R4-TLTOML-09",
+     "R4-TLTOML-10",
+     "R4-TLTOML-V1",
+     "R4-G2TLTOML-02",
+     "R4-G2TLTOML-03"
+    ],
+    "severity": "Low"
+   }
+  ]
+ },
+ {
+  "parent": "OAP-AUD4-WINFIX-21",
+  "wave": "win",
+  "area": "WIN",
+  "tasks": [
+   {
+    "task": "OAP-AUD4-WINFIX-21",
+    "findings": [
+     "R4-G1INCOMMON-03",
+     "R4-G1INCOMMON-08"
+    ],
+    "severity": "Low"
+   }
+  ]
+ },
+ {
+  "parent": "OAP-AUD4-WINFIX-22",
+  "wave": "win",
+  "area": "WIN",
+  "tasks": [
+   {
+    "task": "OAP-AUD4-WINFIX-22",
+    "findings": [
+     "R4-INREMOVE-17",
+     "R4-INREMOVE-18",
+     "R4-DIFF3-01",
+     "R4-G1INREMOVE-07",
+     "R4-G1INREMOVE-09",
+     "R4-G1INREMOVE-10"
+    ],
+    "severity": "Low"
+   }
+  ]
+ },
+ {
+  "parent": "OAP-AUD4-WINFIX-23",
+  "wave": "win",
+  "area": "WIN",
+  "tasks": [
+   {
+    "task": "OAP-AUD4-WINFIX-23",
+    "findings": [
+     "R4-G1INREMOVE-03",
+     "R4-G1INREMOVE-11",
+     "R4-G1INREMOVE-13",
+     "R4-G1INREMOVE-14",
+     "R4-G1INREMOVE-15"
+    ],
+    "severity": "Low"
+   }
+  ]
+ },
+ {
+  "parent": "OAP-AUD4-WINFIX-24",
+  "wave": "win",
+  "area": "WIN",
+  "tasks": [
+   {
+    "task": "OAP-AUD4-WINFIX-24",
+    "findings": [
+     "R4-INOPENCODE-16",
+     "R4-INOPENCODE-V2",
+     "R4-INOPENCODE-V3",
+     "R4-G1INREMOVE-12"
+    ],
+    "severity": "Low"
+   }
+  ]
+ },
+ {
+  "parent": "OAP-AUD4-WINFIX-25",
+  "wave": "win",
+  "area": "WIN",
+  "tasks": [
+   {
+    "task": "OAP-AUD4-WINFIX-25",
+    "findings": [
+     "R4-INOPENCODE-V4"
+    ],
+    "severity": "Low"
+   }
+  ]
+ },
+ {
+  "parent": "OAP-AUD4-WINFIX-26",
+  "wave": "win",
+  "area": "WIN",
+  "tasks": [
+   {
+    "task": "OAP-AUD4-WINFIX-26",
+    "findings": [
+     "R4-SKFRESH-09"
+    ],
+    "severity": "Low"
+   }
+  ]
+ },
+ {
+  "parent": "OAP-AUD4-WINFIX-27",
+  "wave": "win",
+  "area": "WIN",
+  "tasks": [
+   {
+    "task": "OAP-AUD4-WINFIX-27",
+    "findings": [
+     "R4-SWFAIL-13"
+    ],
+    "severity": "Low"
+   }
+  ]
+ }
+]

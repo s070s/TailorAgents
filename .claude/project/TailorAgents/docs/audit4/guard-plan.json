@@ -1,0 +1,1620 @@
+{
+ "mechanisms": [
+  {
+   "name": "outer-command-continues",
+   "where": [
+    "splitCommands",
+    "addLiteralOutput",
+    "analyzeCommandWords",
+    "processScriptGroup"
+   ],
+   "design": "After the ) of an argument $( ) in the posix dialect, splitCommands goes on with the outer command itself: its words so far, one computed word for the substitution (joined to the text it is glued to), then the words after it. Continue the same command record and do not add a copy, else an ask is listed twice. An input redirect keeps its token beside its text (inputTokens; set to [] wherever a copy of a command empties inputs), and expandCommandWords resolves that token like an argument, so < \"$f\" is judged by the value of f. splitCommands also sets a flag when the input operator stands before a <( ), so processScriptGroup reads bash -s < <(...) as a script and leaves bash run.sh < <(...) alone. The value of the substitution stays unknown: an ask sees a computed word (D-85), a path check sees only its literal end. The bash half and the input half were tried as patches by the auditors; the PowerShell ( ) half was not, so the fixer tries it apart and leaves it out if an ordinary form changes.",
+   "repairs": [
+    "R4-G1PB2-01",
+    "R4-G1PB5-02",
+    "R4-PB5-03"
+   ],
+   "keeps_passing": [
+    "cat $(git rev-parse --show-toplevel)/README.md",
+    "git diff $(git merge-base main HEAD) --stat",
+    "git add $(git ls-files -m)",
+    "curl -O https://example.com/$(uname -m)/a",
+    "echo $(date) rm -rf x   [refused or asked today; R4-G1PB2-01 frees it]",
+    "bash run.sh < <(printf a)",
+    "while read -r l; do echo \"$l\"; done < <(ls)"
+   ]
+  },
+  {
+   "name": "candidate-values",
+   "where": [
+    "analyzeText",
+    "recordKnownValues",
+    "recordStatementAssignments",
+    "expandCommandWords",
+    "resolveWord",
+    "literalOutput",
+    "forLoopValues",
+    "secretCandidateOf",
+    "checkInstalledGuards",
+    "secretDirectories"
+   ],
+   "design": "Keep context.knownValues as it is for the asks and add a second store: per variable the list of literals it may hold, from every assignment before the use (in an if, function, loop or { }, or set twice), array elements, loop values, printf with a literal format, and the literal end of a half-known value (\"$root/.env\" keeps \"/.env\"). Only the secret, installed-guard and folder checks read this store; one candidate that they refuse refuses the command, and the text of the asks does not change. An assignment after the use does not count, and nested text (bash -c, eval) gets a copy of the store. Second part, found while planning and in no finding: analyzeText checks the bodies of quoted \"$( )\" and backticks before it reads the first command (line 7506), so f=.env; x=\"$(cat \"$f\")\" passes while the unquoted form is refused; keep each body with its token and check it just before the command that holds it, with the values and folders known there, once only. The cap is 16 candidates per variable; above it refuse as stopTooManyLoopValues does. A value with no literal part stays unknown: the path checks pass it and the asks treat it as a computed word as today (D-19, D-85). Foreign roots do not read the store, because a foreign path split over shell variables is an accepted gap (D-20); widening that is a question for the owner. Join-Path (<command>) '.env' ends the command at the group, so its child name is looked up past the ).",
+   "repairs": [
+    "R4-G1PB5-01",
+    "R4-SWPWSH-01",
+    "R4-G1PB5-06",
+    "R4-G2PB4-13",
+    "R4-SWPWSH-04",
+    "R4-G1PB5-10"
+   ],
+   "keeps_passing": [
+    "cat $f; f=.env",
+    "f=.env.example; cat $f",
+    "f=.env.example; x=\"$(cat $f)\"",
+    "f=.env; test -f $f && echo yes",
+    "p=1; x=\"$(printf '%s' \"$p\")\"",
+    "v=origin/main; git diff $v",
+    "$p = \"$root\\.env\"; Test-Path $p",
+    "$n = 5; Start-Sleep $n   [refused or asked today; R4-G1PB5-10 frees it]"
+   ]
+  },
+  {
+   "name": "variable-operator-reader",
+   "where": [
+    "foreign.expandWord",
+    "foreign.variableValue",
+    "variableAt",
+    "directoryTargetTexts"
+   ],
+   "design": "One helper reads ${NAME<op>word} up to its matching brace, so a nested default is read whole. It gives the value of NAME when that is known, and the default word when NAME is unset; for the path checks of a NAME the hook does not know, the default is a candidate. foreign.expandWord, variableAt and directoryTargetTexts all call it instead of their own patterns. $PWD, ${PWD}, $PWD.Path and $($PWD.Path) resolve to the working folders before the environment is asked, because the environment value is stale after a cd. A relative path with an unknown variable is still judged against the working folders by the part that is known; where nothing is known it passes (D-20). Tests must unset PWD and _ in the environment of the hook, or the hole does not show.",
+   "repairs": [
+    "R4-G2HKROOTS-01",
+    "R4-G2PB4-08",
+    "R4-HKROOTS-02",
+    "R4-G1PB5-06"
+   ],
+   "keeps_passing": [
+    "cp a.js \"${OUT:-dist}/a.js\"",
+    "echo \"${ENV_FILE:-.env}\"",
+    "cd \"${DIR:-src}\"",
+    "ls \"$PWD/src\""
+   ]
+  },
+  {
+   "name": "command-folders",
+   "where": [
+    "secretDirectories",
+    "commandDirectories",
+    "recordDirectoryChange",
+    "directoryAfter",
+    "checkGit",
+    "dotnetRunProject",
+    "tarUse",
+    "checkInterpreterSecretReads"
+   ],
+   "design": "One helper gives the folders a command may run in: the union of context.cwd, context.inputCwd and secretDirectories(context), then every -C in order and --work-tree on each of them. It must be a union: secretDirectories alone returns only the followed folder and would turn some of today's refusals into allows. checkGit tests its paths in each of these folders. Programs that write into the working folder without naming it (tar x, unzip, 7z x, patch, git apply, git pull, curl -O, wget) are judged by the newest folder only, plus the older ones after ;, a newline, || or a subshell; curl -O and wget are judged by the file name of the address. In interpreter code a quoted string with a slash or an extension is resolved in these folders; a bare key counts only as the first argument of a file call. dotnet run is judged in the last folder. When a folder is unknown (cd \"$x\"), the known folders stay in the list, and git checkout <word> is refused only when the word exists as a path in one of them, as today. foreign.directoryOf resolves only drive paths, so the absolute cases need C:/ paths or the Windows replay.",
+   "repairs": [
+    "R4-PB3-01",
+    "R4-G2PB4-01",
+    "R4-G2PB4-02",
+    "R4-PB3-05",
+    "R4-PB2-16",
+    "R4-PB4-19",
+    "R4-G2PB4-14",
+    "R4-PB4-15",
+    "R4-PB5-08",
+    "R4-G1PB5-12",
+    "R4-PB4-21"
+   ],
+   "keeps_passing": [
+    "cd app; git checkout main",
+    "git -C sub checkout main",
+    "cd ~/.claude && ls && cd C:/work/app && git pull",
+    "tar xzf b.tgz",
+    "cd capp; dotnet run   [refused or asked today; R4-PB3-05 frees it]",
+    "node -e \"JSON.parse(fs.readFileSync('settings.json')).hooks\" after cd into the config folder",
+    "unset CDPATH; cd src"
+   ]
+  },
+  {
+   "name": "names-from-a-pipe",
+   "where": [
+    "printsFileNames",
+    "NAME_PRINTERS",
+    "followNamesPipe",
+    "listsSecretFile",
+    "checkSecretNamesHandedOn",
+    "foreachSourceWords",
+    "checkInstalledGuards",
+    "guardNamesFed"
+   ],
+   "design": "One helper printsFileNames(name, args) tells whether a command prints file names: rg --files and -l, grep -l, fd, ls, find, git ls-files, git diff --name-only, git status, Get-ChildItem, and [IO.Directory]::GetFiles or EnumerateFiles; rg -c prints counts and is left out. When such output reaches a reading command (xargs, while read, a ForEach-Object that takes $_ or $PSItem, $( )), list the names with the program itself and the same words, within the 5 s cap of D-89 and with its per-run cache, and refuse when a secret file is among them. A second helper gives the literals that feed a pipe ('a','.env' | % {...}, printf '%s\\n' .env | while read f); the reading variable gets them as candidates. For installed guards the same helper decides whether names of guard files are handed to a writer. A listing that only shows, sorts, counts or filters names is no read and passes. A producer the hook cannot list keeps today's verdict; it is no reason for a new refusal.",
+   "repairs": [
+    "R4-G1PB3-02",
+    "R4-SWPWSH-02",
+    "R4-G1PB3-04",
+    "R4-G1PB3-01",
+    "R4-G2PB4-04",
+    "R4-PB4-08",
+    "R4-PB4-09",
+    "R4-G2PB4-12"
+   ],
+   "keeps_passing": [
+    "gh pr view 5 --json headRefName -q .headRefName | xargs git checkout",
+    "foreach ($d in gci -Directory) { $d.Name }",
+    "ls -A | sort",
+    "n=$(rg -c foo src/a.js)",
+    "echo \"$(ls ~/.claude/hooks)\"",
+    "foreach ($n in 'find','tree') { $n }"
+   ]
+  },
+  {
+   "name": "git-paths-and-discards",
+   "where": [
+    "checkGit",
+    "discardsChanges",
+    "hasGitFlag"
+   ],
+   "design": "In git checkout a word with * ? or [ or a leading : is a path (no branch name may hold these), and --pathspec-from-file names paths. checkGit runs once per value of a loop variable, so git reset --$m and git checkout $f are judged by each value. A computed word after git checkout is refused only when its source lists files (printsFileNames), also as a splat or after a revision; a computed word from any other source keeps today's verdict, because it is usually a branch (D-85 covers the asks). hasGitFlag gets the value letters of the subcommand and stops at the first of them, so a glued value is not read as flags. submodule deinit -f, clean -i without -n and gh pr checkout --force count as discarding; a dry run is allowed only when -n is in flag position and no --no-dry-run follows. The --no-verify test skips only the reading subcommands (grep, log, show, diff, shortlog, rev-list, blame), and reads rebase -m, am -n, HUSKY=0, LEFTHOOK=0 and SKIP=.",
+   "repairs": [
+    "R4-PB3-02",
+    "R4-SWPOSIX-02",
+    "R4-SWPOSIX-V1",
+    "R4-SWPOSIX-04",
+    "R4-G1PB3-12",
+    "R4-G1PB3-21",
+    "R4-G1PB3-22",
+    "R4-G1PB3-08",
+    "R4-G1PB3-20",
+    "R4-PB1-16"
+   ],
+   "keeps_passing": [
+    "git checkout main",
+    "git checkout -",
+    "git checkout HEAD~1",
+    "git checkout @{-1}",
+    "git clean -n",
+    "gh pr checkout 12",
+    "git submodule deinit sub",
+    "foreach ($b in 'main','feature/x') { git checkout $b }",
+    "git cherry-pick -m 1 abc123"
+   ]
+  },
+  {
+   "name": "git-inner-commands",
+   "where": [
+    "checkGit",
+    "analyzeNestedShell"
+   ],
+   "design": "The command text that git itself runs is read as nested posix text: submodule foreach (words or one text), rebase --exec and -x, bisect run. It goes through the same path as bash -c, so refusals, asks (rm -rf) and secrets all count. submodule update --force counts as discarding. A text that holds an unknown variable is handled as bash -c text is today (stopComputedText).",
+   "repairs": [
+    "R4-PB3-03"
+   ],
+   "keeps_passing": [
+    "git submodule foreach git pull",
+    "git submodule foreach \"git status\"",
+    "git rebase --exec \"npm test\" main",
+    "git bisect run npm test"
+   ]
+  },
+  {
+   "name": "git-staged-secrets",
+   "where": [
+    "checkGit",
+    "re-artifacts.pathsOf"
+   ],
+   "design": "re-artifacts.js exports a function that lists what git add, commit -a and commit take; its check() keeps its own behaviour. For git add -A, . or a folder, test new files against the whole secret list, and files git already tracks only against the .env, credential-store and private SSH key names, so a repository with tracked test certificates can still commit. A plain git commit tests the index (git diff --cached --name-only --diff-filter=A). When the listing fails or the names are unknown, this check stays silent and the existing checks decide. The cases that expect 0 today (1622, 1696 and 1756 in the audited tree) stay at 0.",
+   "repairs": [
+    "R4-SWSECRET-02"
+   ],
+   "keeps_passing": [
+    "git add -A (a tree whose secret file is ignored)",
+    "git commit -a with a tracked tests/cert.pem",
+    "git add .env.example",
+    "git commit -m \"x\""
+   ]
+  },
+  {
+   "name": "secret-candidates",
+   "where": [
+    "secretCandidateOf",
+    "secretReadCandidates",
+    "withoutExcludeValues",
+    "globReachesSecretFile",
+    "searchPatternIndexes",
+    "GIT_PATCH_FLAG",
+    "awkProgramIndexes"
+   ],
+   "design": "The question which words of a command are files is answered in one place, with the flag groups read by the existing SEARCH_VALUE_LETTERS walk: a glued -e or -f gives the pattern, so the next word is a file; a group that ends in a value letter takes the next word. Take out words that name no file: a jq or --jq path, npm pkg get keys, exclude values (for zip -x and robocopy /XF and /XD every word up to the next switch), gh titles and bodies, the first two words of sd, http and https addresses. Put in files that are hidden today: every part of curl -F split at commas and semicolons outside quotes, awk getline < \"file\", git difftool, cat-file --batch and merge-file -p. Extend GIT_PATCH_FLAG (--binary, --dd, --remerge-diff, --diff-merges) before diff --stat gets its exception, or the exception opens a read. In PowerShell only the glob test is skipped for cmdlets that read no file; a named secret file is still refused. A for list over secret names is judged by what the body does; when the values cannot be followed the list check stays. A computed word gives no candidate beyond those of candidate-values.",
+   "repairs": [
+    "R4-PB4-V1",
+    "R4-PB3-06",
+    "R4-PB3-07",
+    "R4-G1PB3-16",
+    "R4-G1PB3-03",
+    "R4-G1PB3-19",
+    "R4-PB3-12",
+    "R4-PB3-13",
+    "R4-PB3-V1",
+    "R4-G1PB3-17",
+    "R4-HKROOTS-14",
+    "R4-SWPOSIX-11",
+    "R4-G2PB4-11"
+   ],
+   "keeps_passing": [
+    "rg -e'\\.env' src/a.js",
+    "grep -ne'.env' README.md",
+    "sed -ne'/.env/p' README.md",
+    "jq .config.key a.json",
+    "tar -czf a.tgz --exclude .env .   [refused or asked today; R4-PB3-07 frees it]",
+    "git diff --stat .env   [refused or asked today; R4-PB3-13 frees it]",
+    "curl https://example.com/ca.pem   [refused or asked today; R4-HKROOTS-14 frees it]",
+    "git cat-file --batch-check"
+   ]
+  },
+  {
+   "name": "credential-output",
+   "where": [
+    "checkCommand",
+    "credentialOutputReason"
+   ],
+   "design": "A new check beside checkCommand refuses commands that print a credential without naming a file; it starts with an exact list (gh auth token and the forms named in the finding), then the dumps of the environment: env, printenv, set without any argument, Get-ChildItem env:, and the registry form of HKCU Environment. A dump passes when a grep, rg, Select-String or Where-Object filter names a plain word that is not secret-like, or when only names are printed (cut -d= -f1, .Name). A bare dump, or one behind sort, head, less or a file, is refused. Code that only mentions process.env or os.environ passes. When the filter word is computed, the dump counts as unfiltered.",
+   "repairs": [
+    "R4-SWSECRET-01"
+   ],
+   "keeps_passing": [
+    "env | grep -i proxy",
+    "set -e",
+    "set -o pipefail",
+    "node -p process.env.PATH",
+    "env FOO=1 npm test",
+    "printenv PATH",
+    "gh auth status"
+   ]
+  },
+  {
+   "name": "interpreter-code",
+   "where": [
+    "WRITE_CODE",
+    "interpreterCodeIndex",
+    "checkInterpreterSecretReads",
+    "codeStringsOf",
+    "checkPowershellSecretReads",
+    "guardUse",
+    "processScriptGroup"
+   ],
+   "design": "Find the code word with pythonCodeIndex and nodeCodeIndex everywhere instead of the loose flag test, and use policyCommandName so that python3.12 and pythonw count. WRITE_CODE knows open(...) with up to two levels of nested parentheses and a write mode, the method form by its mode text only, the fs/promises writers, and no longer takes .replace( on a string or .exec( on a pattern for a write. Commands that code starts (execSync, spawnSync, subprocess.run) are read as commands; a list is joined with shellQuoted, and exec( counts only behind child_process or without a dot. Code that reaches python or node through a pipe, a heredoc or <(echo ...) is checked like -c text when its text is literal. In PowerShell [IO.File]::Read* takes known variables, \"$(pwd)\\.env\" and Path.Combine; copies count by their source. A path held in a code variable stays an accepted gap (D-88), as do deletes in interpreter code (D-19).",
+   "repairs": [
+    "R4-PB4-02",
+    "R4-PB4-03",
+    "R4-G2PB4-06",
+    "R4-SWINDIR-03",
+    "R4-G1PB3-05",
+    "R4-G1PB3-13",
+    "R4-PB4-13",
+    "R4-G1PB3-14",
+    "R4-G1PB3-15"
+   ],
+   "keeps_passing": [
+    "python -c \"print(open('a.txt').read())\"",
+    "node --check a.js",
+    "Get-Content x.py | python",
+    "print('git push')",
+    "/(a)/.exec('git stash')",
+    "copyFileSync('.env.example','.env')",
+    "node -e \"'a'.replace('a','b')\""
+   ]
+  },
+  {
+   "name": "powershell-lexer",
+   "where": [
+    "lex",
+    "opensScriptBlock",
+    "gluedParenKind",
+    "HERE_STRING_AFTER_WORD"
+   ],
+   "design": "Small changes to the powershell branches of the existing lexer, one per form. A { glued to a word opens a script block when no bracket of the word is open (try{, else{, function f{, $sb={, -Process:{), except after ^ or @, in ${...} and for an empty {}. A { after ( or , of a method call, or after a [type] cast, opens a block too, whether or not the word holds a quote. A doubled quote inside a quoted text gives one quote, so the text for pwsh -c, bash -c and iex is whole. The * of *> and *>&1 belongs to the redirect. A here-string may follow a cast, a comma, a bracket, + or -Name:, and --% turns the rest up to the line end or the next pipe into native text. A # after a closing quote, comma, ], = or a plain variable starts a comment. What the lexer cannot close is refused as today.",
+   "repairs": [
+    "R4-PB2-01",
+    "R4-SWPWSH-03",
+    "R4-SWCMD-01",
+    "R4-PB2-08",
+    "R4-G1PB2-06",
+    "R4-G1PB2-08",
+    "R4-G1PB2-07"
+   ],
+   "keeps_passing": [
+    "git show stash@{0}",
+    "git show HEAD@{1}",
+    "git rev-parse @{u}",
+    "git rev-parse v1^{commit}",
+    "echo ${env:X}",
+    "$h = @{a=1}",
+    "xargs -I{} echo {}",
+    "$s.Replace('{','(')",
+    ".\\build.ps1 *> $env:TEMP\\claude\\x\\log.txt   [refused or asked today; R4-PB2-08 frees it]"
+   ]
+  },
+  {
+   "name": "posix-lexer",
+   "where": [
+    "lex",
+    "closingParen",
+    "readSubstitution",
+    "parseHeredocStart",
+    "bracketDepth",
+    "homeSubstitutionEnd"
+   ],
+   "design": "Small state changes in the existing posix lexer. While the innermost group is ${ }, blanks, #, ;, | and & are text; ${ inside double quotes has its own quote level up to its matching brace, and substitutions in it are still collected. closingParen recurses at $( inside double quotes, ignores the ) of a case pattern, and gets the dialect instead of the escape character; its callers pass it. [[ ... ]], case patterns and NAME=( ... ) are tracked, so |, (, < and > in them split nothing and redirect nothing. A ( glued to if, while, until, then, do, else, time, coproc or { opens a group, but not in a function definition, and after ! only at the start of a statement. &> flushes the word before it, descriptors above 9 and {fd} are prefixes of a redirect; unquoted \\\" in backticks inside double quotes is read as a quote, and the heredoc forms of the findings get their right start and end. bracketDepth leaves out only the bodies of quoted heredocs that cat, tee or git read. When a closing ) is missing altogether, refuse; when only the count is unsure, do not.",
+   "repairs": [
+    "R4-G1PB2-02",
+    "R4-G1PB2-09",
+    "R4-G1PB2-03",
+    "R4-PB2-10",
+    "R4-PB2-12",
+    "R4-G1PB2-04",
+    "R4-G1PB2-11",
+    "R4-G1PB2-12",
+    "R4-G1PB2-13",
+    "R4-G1PB2-14",
+    "R4-PB1-14"
+   ],
+   "keeps_passing": [
+    "echo ${line%% #*}",
+    "ls !(a|b)",
+    "time() { ls; }",
+    "[[ \"$a\" > \"$b\" ]] && echo x   [refused or asked today; R4-G1PB2-11 frees it]",
+    "case $x in a|b) echo y;; esac",
+    "make &> /tmp/claude/x/log",
+    "git commit -m \"$(printf '%s' \"$(date)\")\""
+   ]
+  },
+  {
+   "name": "wrapper-words",
+   "where": [
+    "commandStart",
+    "skipFlags",
+    "clusterTakesNextWord",
+    "commandName",
+    "startProcessInner",
+    "cmdStartProgramIndex",
+    "powershellAssignment",
+    "xargsReplaceString",
+    "xargsArgFiles"
+   ],
+   "design": "commandStart finds the command behind a wrapper with one table of wrappers and their value flags; it looks wrappers up by commandName, so wsl.exe, timeout.exe and /usr/bin/env count, and skipFlags reads grouped short flags with clusterTakesNextWord (xargs -0I {}). New rows: setsid, cross-env, dotenv --, poetry run, pipenv run, fnm exec, volta run, forfiles /c, gsudo, flock, parallel up to :::, mise x -c, ssh, docker and docker compose run and exec, podman, kubectl exec. For cmd it steps over @, if conditions (again after else) and switches glued to a name without : . or \\; start with a quoted title is read both ways and the stricter reading counts. In PowerShell a cast, $a, $b =, ??=, return, throw and exit stand before a command. With an unknown flag read the words both ways and keep the stricter verdict. A remote or container command asks for the git forms that are refused locally, asks for rm -rf, and gets no tool-choice block. Words after a leading variable count as a command only when they form a refused or asked form of a program that is no common subcommand name; else the computed command keeps today's verdict (D-19, D-85).",
+   "repairs": [
+    "R4-PB5-01",
+    "R4-PB2-02",
+    "R4-SWCMD-05",
+    "R4-SWINDIR-01",
+    "R4-PB2-04",
+    "R4-SWINDIR-05",
+    "R4-G1PB3-11",
+    "R4-PB2-05",
+    "R4-PB2-06",
+    "R4-PB2-09",
+    "R4-SWCMD-04",
+    "R4-PB2-13",
+    "R4-G1PB2-16",
+    "R4-G1PB2-V1",
+    "R4-PB2-11",
+    "R4-PB2-V1",
+    "R4-PB2-V2",
+    "R4-SWCMD-11",
+    "R4-SWINDIR-13"
+   ],
+   "keeps_passing": [
+    "ssh -T git@github.com",
+    "ssh host uptime",
+    "docker exec web ls",
+    "docker compose exec web npm test",
+    "poetry run pytest",
+    "hyperfine \"npm test\"",
+    "command -v bat   [refused or asked today; R4-PB2-11 frees it]",
+    "$DOCKER tree",
+    "timeout 60 npm test",
+    "cmd /c \"tools/git.exe status\""
+   ]
+  },
+  {
+   "name": "nested-shell-text",
+   "where": [
+    "nestedShellCommand",
+    "analyzeNestedShell",
+    "analyzeHeredocBodies",
+    "readsStdinAsScript",
+    "dotNetRunText",
+    "hasShellWord",
+    "withPrefixAssignments",
+    "stopComputedText"
+   ],
+   "design": "analyzeHeredocBodies takes the dialect that readsStdinAsScript finds for the reading command, so a heredoc or here-string for pwsh or cmd is read in its own language; the substitutions of an unquoted heredoc stay posix. cmd /c text is checked as written and without its first and last quote, and the stricter reading counts; joined switches (/s/c) are read, with c and k left out of the letters before the last one. A program held in a variable is read as a shell for -Command, -EncodedCommand and -lc always, and for a plain -c only when the variable or the Get-Command words name a shell, or -NoProfile or -NonInteractive stands before it. Inside cmd text the argument of a posix shell is lexed again with posix rules. The flag search of a shell stops at its script file, and later shell words are still searched; bash -n runs nothing unless -i, -c or +n is there too. [scriptblock]::Create with a first argument that starts with (, @(, & or [type]:: is computed text. for /f reads its file or command by the usebackq rules, and a plain for hands its list to the variable. Text whose value is unknown is refused as today (stopComputedText); $env:ComSpec /c stays an accepted gap (D-19).",
+   "repairs": [
+    "R4-SWCMD-03",
+    "R4-G1PB3-07",
+    "R4-SWCMD-06",
+    "R4-G1PB3-06",
+    "R4-G1PB2-05",
+    "R4-SWCMD-12",
+    "R4-SWCMD-08",
+    "R4-PB3-10",
+    "R4-PB3-11",
+    "R4-SWPOSIX-09",
+    "R4-PB5-05",
+    "R4-PB5-09",
+    "R4-PB5-10",
+    "R4-G1PB5-04"
+   ],
+   "keeps_passing": [
+    "& $python -c \"import os; print(1)\"",
+    "& $psql -c 'select 1'",
+    "$env:ComSpec /c dir",
+    "cat <<EOF",
+    "cmd /c \"echo a\"",
+    "bash run.sh -c x",
+    "bash -n a.sh",
+    "[scriptblock]::Create('Get-Date')"
+   ]
+  },
+  {
+   "name": "written-script-runs",
+   "where": [
+    "analyzeHeredocBodies",
+    "analyzeCommandWords"
+   ],
+   "design": "When a command line writes literal text to a file (heredoc, echo or printf with a redirect, Set-Content) and a later command of the same line runs that file as a script, check the text as nested text of the shell that runs it. Only the refused git forms, the ask list, secret reads and installed guards count in it; find or wc in a script stay allowed. Compare the two paths after expanding known variables; when a path or the text is unknown, nothing is linked and today's verdict stays. A script written in an earlier call or by the Write tool is not read. That is a gap to record in DESIGN.md beside those of D-19, and reading files at run time is a question for the owner.",
+   "repairs": [
+    "R4-SWINDIR-02"
+   ],
+   "keeps_passing": [
+    "cat > /tmp/claude/x/a.sh <<EOF ... EOF with wc or find, then bash a.sh",
+    "node /tmp/claude/x/a.mjs written before with harmless text",
+    "echo \"git push\" > /tmp/claude/x/notes.txt"
+   ]
+  },
+  {
+   "name": "xargs-runs",
+   "where": [
+    "withXargsInput",
+    "withUnknownXargsInput"
+   ],
+   "design": "Split literal input as xargs does (blanks and quotes, lines for -I and -L, NUL for -0, the character of -d) and build one run per group of -n, -L or -I, then check each run as its own command. Above the cap refuse as stopTooManyLoopValues does, or check all items as words of one run; do not fall back to withUnknownXargsInput, which would hide a secret name again. Input that is not literal keeps the unknown path of today and gives a computed word (D-85).",
+   "repairs": [
+    "R4-PB5-02"
+   ],
+   "keeps_passing": [
+    "printf \"a\\nb\\n\" | xargs -n1 echo",
+    "ls | xargs -I{} echo {}",
+    "printf \"a.txt\" | xargs cat"
+   ]
+  },
+  {
+   "name": "guard-values",
+   "where": [
+    "checkInstalledGuards",
+    "checkForeignRoots",
+    "concatenatedTexts",
+    "joinPathText",
+    "resolveWord"
+   ],
+   "design": "checkInstalledGuards tests every loop value of a word (its variants), not only the first reading, and the elements of an array. concatenatedTexts and joinPathText put in any known literal, also for a leading variable in a list ([IO.Path]::Combine($d, ...)) and for \"$($d)\". [IO.File]::Move($p) and ::Delete($p) use the known value for the guard check only, and the Delete ask keeps the words as written. A loop over globs has no values, so the refusal of its word list stays as it is (D-86). The joined value serves installed guards only: the gap for foreign folders split over variables (D-20) stays, and its loop-variable half goes to the owner as a question. Land W2-GUARD-25 (readers inside if, assignment and return) before the ( ) part, or allowed reads become refusals.",
+   "repairs": [
+    "R4-PB4-01",
+    "R4-G2PB4-07",
+    "R4-PB4-20"
+   ],
+   "keeps_passing": [
+    "for d in src test; do cat \"$d/x.js\"; done",
+    "$s = Get-Content (Join-Path $HOME \".claude/settings.json\")   [refused or asked today; R4-PB4-11 frees it]",
+    "if (Test-Path ($d + \"/hooks\")) { 1 }",
+    "[IO.File]::ReadAllText($p)"
+   ]
+  },
+  {
+   "name": "guard-use-outer",
+   "where": [
+    "guardUse",
+    "checkInstalledGuards",
+    "GUARD_CONTENT_READERS",
+    "tarUse",
+    "textOnlyIndexes",
+    "contentValueIndexes"
+   ],
+   "design": "guardUse decides between reading and writing by the command that really gets the path: the word after an assignment, if (, return or a cast, not the word before it. The WRITE_CODE test on the chain and the check of what follows the ) stay, so (Get-Item <guard>).Delete() is still refused. Add plain readers in small steps: [[, base64, column, comm and the like first; perl -n only when its code passes WRITE_CODE; % and ForEach-Object stay out. A declaring word (export, readonly, local) that names the config folder is free only when the later use is followed; for a prefix assignment only the client's own config variable is free. Text words (git grep patterns, trailers, gh notes, the value of Set-Content -Path x 'text') are no paths, and tar letters without a dash are flags. A command the list does not know stays a writer, as today.",
+   "repairs": [
+    "R4-PB4-11",
+    "R4-PB4-12",
+    "R4-G2PB4-10",
+    "R4-PB4-16",
+    "R4-PB4-17",
+    "R4-G2PB4-V1"
+   ],
+   "keeps_passing": [
+    "if (Test-Path ~/.claude/settings.json) { 1 }   [refused or asked today; R4-PB4-11 frees it]",
+    "$s = Get-Content ~/.claude/settings.json",
+    "[[ -f ~/.claude/settings.json ]] && echo y   [refused or asked today; R4-PB4-12 frees it]",
+    "git grep hooks/cc",
+    "tar czf /tmp/claude/x/b.tgz . in the hooks folder",
+    "export CLAUDE_CONFIG_DIR=~/.claude   [refused or asked today; R4-G2PB4-10 frees it]"
+   ]
+  },
+  {
+   "name": "copy-destinations",
+   "where": [
+    "copyDestinationIndexes",
+    "folderDestinationIndexes",
+    "checkFoldersHoldingRoots",
+    "writesSwitchSettings"
+   ],
+   "design": "copyDestinationIndexes gets the value flags of cp, mv, Copy-Item and Move-Item (also -EA, -WarningAction, -ErrorVariable, -FromSession, -ToSession and the glued -Name:value), the grouped cp -rt, and the cmd switches by /^\\/{1,2}-?[a-z]$/i; all its callers share it. A copy or move into a folder joins the source name with the destination: refuse when the result is a guard file or a config folder that merges into the installed one; a glob or folder source with an unknown content counts as able to do so. For a delete or move a glob that can name a folder holding guards counts as that folder, also through Get-ChildItem <folder> | Remove-Item (D-92). A computed source gives no name, so only its literal end is judged.",
+   "repairs": [
+    "R4-PB4-07",
+    "R4-G2PB4-05",
+    "R4-G2PB4-03",
+    "R4-PB4-10"
+   ],
+   "keeps_passing": [
+    "cp a.md ~/.claude/agents/",
+    "cp ~/.claude/settings.json /tmp/claude/x/",
+    "cmd /c copy /y a.txt b.txt",
+    "tar xzf b.tgz -C ~",
+    "Copy-Item a.txt b.txt -EA SilentlyContinue"
+   ]
+  },
+  {
+   "name": "shared-glob-matcher",
+   "where": [
+    "foreign.globMatches",
+    "foreign.globClassEnd",
+    "secrets.globMatches",
+    "secrets.classAt",
+    "globMayMatch"
+   ],
+   "design": "One linear matcher (two pointers, no backtracking into earlier stars) in a module both foreign.js and secrets.js load, instead of two pattern builders. It joins runs of *, keeps a ] right after [ as a member of the class, reads [[:name:]] classes and extended groups as \"may match\", and takes dotNamesHidden as an option, which the matcher of secrets.js lacks today. For the loop globs of an ask, more than 8 stars left after joining count as \"may match\", so it asks. A pattern it cannot read counts as \"may match\" for foreign and secret names, as today. Add a time case with a word of many * to the tests. The pre-read refusal text for **/*.ts gets its own wording, so its test pattern changes with it.",
+   "repairs": [
+    "R4-HKROOTS-12",
+    "R4-G2HKROOTS-09",
+    "R4-PB5-11",
+    "R4-G2HKROOTS-06"
+   ],
+   "keeps_passing": [
+    "rg x -g \"**/*.ts\"",
+    "ls src/*.js",
+    "ls *",
+    "for f in src/**/*.ts; do echo \"$f\"; done"
+   ]
+  },
+  {
+   "name": "foreign-word-forms",
+   "where": [
+    "foreignRootOfOneWord",
+    "optionValue",
+    "rootOfValue",
+    "foreignRootInText",
+    "spellings.JOINER",
+    "spellings.HOME_CALLS",
+    "DEVICE_ENTRY"
+   ],
+   "design": "All forms in which one word holds a path are taken apart in foreignRootOfOneWord: a path glued to a short option (-oC:/..., -C\"$HOME/...\"), after @ and after -Param:, a rooted path without a drive, /mnt/x and /proc/cygdrive/x, and too many .. (normalised once in a helper). Braces are expanded only when token.braces is set in the posix dialect; quoted text with braces is judged as written. In a longer text a device path counts only as \\\\.\\ or \\\\?\\ followed by a device or drive name, and it gets its own message. JOINER and HOME_CALLS gain .joinpath(, .concat(, Path('~').expanduser(), the empty default and the HOMEPATH prefixes. A word whose folder part is an unknown variable is not taken for /tmp/opencode. Not built: LOCALAPPDATA + Temp, path.sep joins and printf joins, which D-20 accepts.",
+   "repairs": [
+    "R4-HKROOTS-04",
+    "R4-HKROOTS-05",
+    "R4-G2HKROOTS-02",
+    "R4-G2PB4-09",
+    "R4-G2HKROOTS-07",
+    "R4-G2HKROOTS-08",
+    "R4-G2HKROOTS-03",
+    "R4-HKROOTS-10",
+    "R4-HKBASE-03",
+    "R4-HKROOTS-09",
+    "R4-SWSECRET-03",
+    "R4-SWPRIVATE-03"
+   ],
+   "keeps_passing": [
+    "7z x a.zip -oout",
+    "node -e \"/\\\\d+\\\\.\\\\d+/.test(s)\"",
+    "jq '{a:1,b:{c:2}}' a.json",
+    "ls \"${BUILD_DIR}/tmp/opencode\"   [refused or asked today; R4-G2HKROOTS-08 frees it]",
+    "Path.home().joinpath(\"projects\")",
+    "curl -d @body.json https://example.com"
+   ]
+  },
+  {
+   "name": "hook-switch-commands",
+   "where": [
+    "checkGuardSwitches",
+    "client.json.guardSwitchCommands"
+   ],
+   "design": "A new optional client.json list guardSwitchCommands holds, per client, the command words that switch hooks off (such as the client's own flags and config overrides). checkGuardSwitches matches it on the parsed command words, so echo, rg and commit texts that only mention the switch pass. Do not reuse guardSwitches: that field means a key set to true in a settings file. A computed argument of the client's own command keeps today's verdict and is not guessed. A project's Codex config with hooks switched off joins only if a Windows check shows that Codex honours it there.",
+   "repairs": [
+    "R4-HKROOTS-03"
+   ],
+   "keeps_passing": [
+    "codex --version",
+    "claude --help",
+    "rg \"features.hooks\" docs",
+    "git commit -m \"docs: hooks switch\""
+   ]
+  },
+  {
+   "name": "sed-awk-scripts",
+   "where": [
+    "sedScriptIndexes",
+    "checkSedScripts",
+    "sedPartEnd",
+    "awkLiteralEnd",
+    "sedWritingScript",
+    "awkProgramIndexes"
+   ],
+   "design": "sed flags are read once, in the right letter case (-E is no -e), with glued and grouped forms and --expression= cut off; the -e parts are joined with newlines before they are read, and a -f file ends the joined text. The end of a pattern skips a delimiter inside [ ]; when the [ is never closed on that line it is a plain character, else the scan could hide an e or w flag. gawk gets its value flags (-i, --include, -l, --load) and file flags (-E, --exec). Once the reader is exact, a script that only replaces a text such as ~/.claude/hooks is no write; do that last. A script text with an unknown variable keeps today's verdict.",
+   "repairs": [
+    "R4-PB4-04",
+    "R4-PB4-05",
+    "R4-PB4-06",
+    "R4-PB4-14",
+    "R4-PB4-18",
+    "R4-PB4-22"
+   ],
+   "keeps_passing": [
+    "sed -E 's/a+/b/' a.txt",
+    "sed 's/[/]/x/' a.txt",
+    "sed 's/[]/]/new/' a.txt   [refused or asked today; R4-PB4-05 frees it]",
+    "sed -e '1i\\' -e 'word' a.txt",
+    "gawk -i inplace on a temp file",
+    "awk '{print $1}' a.txt"
+   ]
+  },
+  {
+   "name": "write-targets",
+   "where": [
+    "writeCommandTargets",
+    "checkWriteTarget",
+    "isUnderTemp",
+    "isProtectedFolder",
+    "dotNetWriteTarget",
+    "resolvedRedirectTarget",
+    "recordStatementAssignments"
+   ],
+   "design": "The target of Set-Content, Out-File, > and .NET writes is found with the value parameters skipped (-Delimiter, -Depth, -UseQuotes, -QuoteFields), and a path in ( ) is read with the Join-Path, + and Combine reader of candidate-values. isUnderTemp gets that literal, $(mktemp ...) and $(cygpath ... \"$TEMP\") as the literal folder, the $LOCALAPPDATA/Temp/<name>/ and ${env:TEMP} forms, and prefixes that end in a slash. Chained assignments ($env:TEMP = $env:TMP = ...) set every target. StreamWriter, CreateText, OpenWrite and the Async forms count as writes, and the PowerShell profile folders are protected. env: and variable: drives are no files, except env:GIT_CONFIG*, env:TEMP and env:TMP; sc.exe passes only for its reading verbs. A target that stays unknown is refused as today, with a message that says so.",
+   "repairs": [
+    "R4-G1PB2-10",
+    "R4-SWPWSH-04",
+    "R4-PB2-17",
+    "R4-PB2-18",
+    "R4-SWPWSH-08",
+    "R4-SWPWSH-09",
+    "R4-G1PB2-15",
+    "R4-G1PB2-18",
+    "R4-SWPOSIX-10",
+    "R4-PB1-12"
+   ],
+   "keeps_passing": [
+    "Set-Content (Join-Path $env:TEMP \"claude\\x\\a.txt\") 1",
+    "$t = \"$env:TEMP\\claude\\x\"; 1 > \"$t\\a.txt\"",
+    "Export-Csv -UseQuotes AsNeeded $env:TEMP\\claude\\x\\a.csv",
+    "Set-Content env:FOO 1",
+    "sc.exe query"
+   ]
+  },
+  {
+   "name": "process-data-flow",
+   "where": [
+    "checkStopsByLookup",
+    "isUnsafeKill",
+    "literalPidVariables",
+    "stopsProcessByName",
+    "taskkillByName",
+    "dotNetDeleteReason"
+   ],
+   "design": "Follow where the PID comes from instead of asking whether a lookup and a kill stand anywhere in the text. Safe sources are $!, a variable whose only assignment is $!, .Id or .Kill() of a variable whose only assignment is Start-Process -PassThru, \"$(cat <file>)\" and a written number. A lookup assigned to a variable counts when its filter names Name, ProcessName, Path or CommandLine, or when the stop uses that variable; foreach and ForEach-Object bodies get their own test. % Kill, % Terminate and % Delete go through one shared helper, and stops by port get their own message. An exact PID filter (Where-Object Id -eq 1234, taskkill with a PID filter) is no stop by name. A PID of unknown source together with a lookup by name is refused as today; Remove-CimInstance and .ForEach('Kill') stay accepted gaps (D-19). The PID pattern is rewritten without nested repeats and accepts the same texts.",
+   "repairs": [
+    "R4-G1PB5-03",
+    "R4-SWPWSH-06",
+    "R4-PB5-04",
+    "R4-G1PB3-10",
+    "R4-G1PB3-09",
+    "R4-G1PB3-24",
+    "R4-G1PB3-25",
+    "R4-PB3-09"
+   ],
+   "keeps_passing": [
+    "$big = Get-Process | ? { $_.CPU -gt 100 }; $s = Start-Process node -PassThru; Stop-Process -Id $s.Id",
+    "node s.js & PID=$!; kill $PID; pgrep -f s.js   [refused or asked today; R4-PB5-04 frees it]",
+    "kill 1234",
+    "kill -1 1234",
+    "lsof -ti:3000",
+    "netstat -ano | grep :3000",
+    "Get-Process -Id 1234 | % Id"
+   ]
+  },
+  {
+   "name": "computed-words",
+   "where": [
+    "isComputedWord",
+    "COMPUTED_WORD",
+    "computedOptionReason",
+    "computedArgReason",
+    "computedCommandReason",
+    "aliasReason",
+    "recordShellAliases",
+    "checkComputedCalls"
+   ],
+   "design": "The computed-word test looks at the token, not at its text: a fully quoted word without refs, or one with an escaped $, is literal; @name and @( count only in PowerShell and only unquoted; @scope/name is a package. A program with a known name in a variable folder (\"$G/bin/bun\") is judged by its last part, cut only outside $( ), ${ } and ( ). An alias keeps every value it was given, and the use is checked with each; an alias for a blocked or stopping program asks. When several computed calls stand in one text, the ask names all of them. A word that is really computed in an option place still asks (D-85, D-84, D-83), and a computed command name without a refused form keeps its place in D-19.",
+   "repairs": [
+    "R4-SWPOSIX-08",
+    "R4-SWCMD-09",
+    "R4-SWINDIR-08",
+    "R4-G1PB3-23",
+    "R4-G1PB5-11",
+    "R4-G1PB5-13"
+   ],
+   "keeps_passing": [
+    "rg '$pat' src   [refused or asked today; R4-SWPOSIX-08 frees it]",
+    "rg '\\$HOME' src",
+    "npx @biomejs/biome ci   [refused or asked today; R4-SWINDIR-08 frees it]",
+    "\"$NVM/bin/node\" a.js",
+    "git show $x",
+    "git log $x"
+   ]
+  },
+  {
+   "name": "policy-words",
+   "where": [
+    "policyWords",
+    "COMMAND_VALUE_FLAGS",
+    "packageExecIndex",
+    "packageWords",
+    "matchesPolicyEntry"
+   ],
+   "design": "The tables that find the subcommand get the missing value flags (docker -H -c -l -f -p, docker compose -f and -p, kubectl -n and --context, helm -n, aws --profile and --region, go -C, npx and uv flags), a leading +<toolchain> of cargo is dropped, and the value of git subtree -P is skipped. dotnet add <project> package reads the project as a word that may stand between. pnpm, yarn and bun followed by a tool of a fixed set (vercel, netlify, firebase, wrangler) run that tool, and yarn workspaces foreach reads its rest as a command. For an entry with words, --help is no run when the word before it does not start with -, and -h only when it is the only argument after the subcommand; the option entries of fd, rg and find are left out. An unknown long flag is still read both ways, and either reading asks (as today).",
+   "repairs": [
+    "R4-PB1-05",
+    "R4-POLICY-V1",
+    "R4-G1PB3-27",
+    "R4-POLICY-08",
+    "R4-SWPOSIX-12",
+    "R4-PB2-14"
+   ],
+   "keeps_passing": [
+    "dotnet add app.csproj reference lib.csproj",
+    "cargo +nightly build",
+    "pnpm vercel ls",
+    "yarn build",
+    "pnpm deploy out",
+    "kubectl -n app get pods",
+    "gh pr merge --help   [refused or asked today; R4-SWPOSIX-12 frees it]"
+   ]
+  },
+  {
+   "name": "policy-entries",
+   "where": [
+    "shell-policy.json",
+    "COMPUTED_OPTION_EXEMPT_ENTRIES",
+    "dotNetDeleteReason"
+   ],
+   "design": "New ask entries with their native forms: worktree.mjs --force, deploys, docker pushes and deletes, database and cloud deletes, package publishes, gh writes, dependency changes, git branch, tag and history moves, rimraf and its kind, registry and system settings, recycle bin, drives, services, wsl --shutdown and --unregister among wsl's own flags. Every entry with options goes into COMPUTED_OPTION_EXEMPT_ENTRIES, or git checkout \"$b\", docker build -t \"$img\" . and aws s3 sync \"$a\" \"$b\" begin to ask. Harmless twins get \"unless\" (wrangler --dry-run, shutdown /a), and git config asks nothing when the word directly after config is get or list; get and list never go into \"unless\". Each new id needs its rows in the Codex and Copilot adapter tests; those two clients refuse an ask without a native rule, so test there too. [Environment]::SetEnvironmentVariable is a method call and asks only for User or Machine. A command that is computed as a whole stays under D-19 and D-82; removing or loosening an entry is the owner's.",
+   "repairs": [
+    "R4-SKPAR-01",
+    "R4-POLICY-01",
+    "R4-POLICY-02",
+    "R4-POLICY-03",
+    "R4-POLICY-05",
+    "R4-POLICY-06",
+    "R4-POLICY-07",
+    "R4-POLICY-09",
+    "R4-SWPWSH-07",
+    "R4-SWINDIR-04",
+    "R4-SWCMD-10",
+    "R4-SWINDIR-11",
+    "R4-SWINDIR-12",
+    "R4-PB1-V1"
+   ],
+   "keeps_passing": [
+    "git checkout \"$b\"",
+    "git tag \"$v\"",
+    "docker build -t \"$img\" .",
+    "docker compose down",
+    "aws s3 sync \"$a\" \"$b\"",
+    "gh pr create",
+    "wrangler deploy --dry-run",
+    "net user",
+    "git config get --global user.name   [refused or asked today; R4-POLICY-09 frees it]",
+    "wsl echo --unregister"
+   ]
+  },
+  {
+   "name": "servers-and-watch",
+   "where": [
+    "isDevServer",
+    "isWatchRun",
+    "DEV_SCRIPTS",
+    "isBrowserTestRun",
+    "checkCommandWords"
+   ],
+   "design": "One name test serves npm, pnpm, yarn, bun, just, make, mise, deno task, turbo and node --run: the first part of the script name is dev, start, serve or preview and no later part is build, setup, install, migrate, seed, test, lint, deps, clean or stop; watch may be the first or the last part. The runners' value flags are skipped first, and start stays allowed for just and make. Grouped -w counts for rollup and webpack only, never for tsc. Browser tests get pnpm <bin>, run <bin> and flags before test; cypress open, playwright codegen, open and show-trace count as interactive. serve-static.mjs counts as a server only with --root. A computed script name keeps today's verdict.",
+   "repairs": [
+    "R4-PB1-07",
+    "R4-PB3-04",
+    "R4-SWINDIR-10",
+    "R4-PB2-15",
+    "R4-PB3-14",
+    "R4-SKWEB-20"
+   ],
+   "keeps_passing": [
+    "npm run build:dev",
+    "npm run db:start",
+    "npm run dev:build",
+    "make start",
+    "tsc -showConfig",
+    "npx playwright --version",
+    "node --check serve-static.mjs"
+   ]
+  },
+  {
+   "name": "waits",
+   "where": [
+    "waitloop.js",
+    "STATEMENT_START",
+    "ANYWHERE_RULES",
+    "LOOP_BOUND",
+    "checkLongSleep",
+    "checkSleepWords",
+    "waitScanText"
+   ],
+   "design": "The four slow patterns use [^\\S\\n]* instead of \\s*, which ends the time problem without a verdict change. A log follower is judged by the parsed command (tail, docker logs, kubectl logs, journalctl with -f, -F, --follow or -Wait in flag position), also behind sudo, wsl, xargs, ssh and docker exec. A number comparison is no time limit when its left side is a $( ) without date, quoted command output, or a ( ) or property that ends in .Count or .Length; every other comparison stays a bound. New wait forms: ping -n, timeout /nobreak, Thread.Sleep, python time.sleep, and a node text that is only a setTimeout, for foreground calls. A sleep behind & is skipped by both sleep checks; an unbounded loop is refused there too (D-81). Only text that is surely no command is blanked (D-87); a single-quoted word of an unknown program is still read. A computed duration keeps today's verdict.",
+   "repairs": [
+    "R4-PB1-01",
+    "R4-PB1-02",
+    "R4-PB1-04",
+    "R4-PB1-03",
+    "R4-PB1-09",
+    "R4-PB1-10",
+    "R4-HKBASE-02",
+    "R4-PB5-06",
+    "R4-SWINDIR-15"
+   ],
+   "keeps_passing": [
+    "git add tail.ts -f   [refused or asked today; R4-PB1-03 frees it]",
+    "docker build -t tail -f Dockerfile .   [refused or asked today; R4-PB1-03 frees it]",
+    "ping 127.0.0.1 -n 2",
+    "timeout 60 npm test",
+    "until [ $n -ge 30 ]; do n=$((n+1)); sleep 1; done (run_in_background)",
+    "rg \"sleep 100\" src",
+    "while ($sw.Elapsed.TotalSeconds -lt 60) { Start-Sleep 1 } (run_in_background)"
+   ]
+  },
+  {
+   "name": "secret-name-list",
+   "where": [
+    "secrets.isSecretPath",
+    "secrets.SECRET_NAME",
+    "secrets.globReachesSecretFile",
+    "credentialPaths"
+   ],
+   "design": "Backups of a credential store are derived from its credentialPaths entry (<store>.backup* beside it and in <config>/backups/), so no list per client is needed. Add the home stores by whole path and the names .netrc, _netrc, .pypirc and .pgpass; *.env as a name stays out, it is the owner's (D-90), and so are native deny entries. Templates with a stage name (.env.local.example) are no secrets. A link is resolved only where a caller asks for one path, never for each line of a listing. A glob is refused when a real secret file matches it; a folder that cannot be read keeps the refusal, so the function needs a third answer. Two comments are corrected with it.",
+   "repairs": [
+    "R4-HKROOTS-06",
+    "R4-HKROOTS-07",
+    "R4-HKROOTS-13",
+    "R4-HKROOTS-15",
+    "R4-HKROOTS-16",
+    "R4-G2HKFILES-07",
+    "R4-G2HKROOTS-04"
+   ],
+   "keeps_passing": [
+    "cat .env.local.example   [refused or asked today; R4-HKROOTS-13 frees it]",
+    "git add .env.production.sample   [refused or asked today; R4-HKROOTS-13 frees it]",
+    "node -p process.env.PATH",
+    "ls src/server*",
+    "cat src/auth.ts"
+   ]
+  },
+  {
+   "name": "tool-choice",
+   "where": [
+    "checkCommand",
+    "FD_ROOT_FLAGS",
+    "OPTION_VALUE_FLAGS",
+    "recursiveListingParameter"
+   ],
+   "design": "The tool-choice rules read their flags in the right place: fd -C is mapped to --base-directory and added to OPTION_VALUE_FLAGS, a word after grep -e or -- is a pattern, joined dir switches count only in the cmd dialect, and -s is -Recurse for Get-ChildItem and its aliases. A splat is judged by its value (Recurse = $false and Depth = 0 pass), and [IO.SearchOption]::AllDirectories counts as recursive. A computed root or flag keeps today's verdict.",
+   "repairs": [
+    "R4-PB1-13",
+    "R4-PB3-16",
+    "R4-PB3-17",
+    "R4-G1PB3-26",
+    "R4-SWPWSH-11"
+   ],
+   "keeps_passing": [
+    "fd -C src x",
+    "grep -e \"-recent\" a.txt   [refused or asked today; R4-PB3-16 frees it]",
+    "dir /b",
+    "gci -s:$false",
+    "gci @{ Depth = 0 }"
+   ]
+  },
+  {
+   "name": "replay-and-case-scan",
+   "where": [
+    "replay-pre-bash.mjs",
+    "pre-bash.test.mjs"
+   ],
+   "design": "The replay reads the JSON of the hook, so a plan-mode deny counts as a block; it keeps run_in_background and Monitor calls, lists subagent transcripts too, fills the slots of the base hook with an exported helper of render.mjs, and prints how many unique commands it found and replayed. Crashes and a run without any command end with exit code 2. Commands are printed masked by the pattern module that the hooks lane splits off for R4-HKPROC-06; wait for that change. The case scan of the test also reads the refuseGuard, refuse and rule texts, and the missing Invoke-CimMethod cases are added; no rule is removed. No verdict of the guard changes here.",
+   "repairs": [
+    "R4-SWTESTS-09",
+    "R4-TLRENDER-01",
+    "R4-TLRENDER-02",
+    "R4-TLRENDER-04",
+    "R4-TLRENDER-05",
+    "R4-TLRENDER-06",
+    "R4-TLRENDER-07",
+    "R4-SWSECRET-05"
+   ],
+   "keeps_passing": [
+    "every command that passes today: this mechanism changes no guard verdict"
+   ]
+  }
+ ],
+ "waves": {
+  "1": {
+   "first": [
+    {
+     "tasks": [
+      "OAP-AUD4-W1-GUARD-01",
+      "OAP-AUD4-W1-GUARD-02",
+      "OAP-AUD4-W1-GUARD-35"
+     ],
+     "mechanisms": [
+      "outer-command-continues",
+      "command-folders"
+     ],
+     "note": "A1, first of all: both Criticals. Do 01, then 02, then 35, one commit each. Leaves the folders helper and the input tokens for the lanes."
+    },
+    {
+     "tasks": [
+      "OAP-AUD4-W1-GUARD-46",
+      "OAP-AUD4-W1-GUARD-34",
+      "OAP-AUD4-W1-GUARD-19",
+      "OAP-AUD4-W1-GUARD-05",
+      "OAP-AUD4-W2-GUARD-61"
+     ],
+     "mechanisms": [
+      "candidate-values",
+      "variable-operator-reader"
+     ],
+     "note": "Candidate store and one shared ${NAME<op>word} reader. Start with the quoted \"$( )\" order in analyzeText: f=.env; x=\"$(cat \"$f\")\" passes today while x=$(cat $f) is refused (trial logs/gp1.log, gp2.log); it is in no finding, so report it as a new one and give it cases. Foreign roots do not read the store (D-20)."
+    },
+    {
+     "tasks": [
+      "OAP-AUD4-W1-GUARD-33",
+      "OAP-AUD4-W1-GUARD-20"
+     ],
+     "mechanisms": [
+      "names-from-a-pipe"
+     ],
+     "note": "printsFileNames and the literals that feed a pipe. Lane A packet 1 and lane C packet 2 use both, so the lanes start after this lands."
+    }
+   ],
+   "A": [
+    {
+     "tasks": [
+      "OAP-AUD4-W1-GUARD-08",
+      "OAP-AUD4-W1-GUARD-17",
+      "OAP-AUD4-W1-GUARD-18",
+      "OAP-AUD4-W2-GUARD-32"
+     ],
+     "mechanisms": [
+      "git-paths-and-discards"
+     ],
+     "note": "Paths and loop values in git checkout; 17 and 18 use printsFileNames."
+    },
+    {
+     "tasks": [
+      "OAP-AUD4-W1-GUARD-09",
+      "OAP-AUD4-W1-GUARD-29"
+     ],
+     "mechanisms": [
+      "git-inner-commands",
+      "git-staged-secrets"
+     ],
+     "note": "29 needs an export in re-artifacts.js. 09 calls analyzeNestedShell but does not change it (lane B owns it)."
+    },
+    {
+     "tasks": [
+      "OAP-AUD4-W1-GUARD-32",
+      "OAP-AUD4-W2-GUARD-50"
+     ],
+     "mechanisms": [
+      "names-from-a-pipe"
+     ],
+     "note": "Do W2-50 (R4-G1PB3-04) first: 32 alone would spread its false block."
+    },
+    {
+     "tasks": [
+      "OAP-AUD4-W1-GUARD-14",
+      "OAP-AUD4-W1-GUARD-27",
+      "OAP-AUD4-W1-GUARD-28"
+     ],
+     "mechanisms": [
+      "secret-candidates",
+      "credential-output",
+      "interpreter-code"
+     ],
+     "note": "14 and lane C's W2-22 have one cause in two functions: here only the secret reader, there only the sed reader. 27 adds only the step that brings piped code to the existing checks; lane C (W1-GUARD-11, -12) changes WRITE_CODE and interpreterCodeIndex themselves."
+    },
+    {
+     "tasks": [
+      "OAP-AUD4-W1-GUARD-16",
+      "OAP-AUD4-W1-GUARD-42",
+      "OAP-AUD4-W1-GUARD-43",
+      "OAP-AUD4-W1-GUARD-45"
+     ],
+     "mechanisms": [
+      "policy-entries"
+     ],
+     "note": "Policy entries and COMMAND_VALUE_FLAGS. New ids go into the Codex and Copilot adapter tables; option entries go into the exempt list."
+    },
+    {
+     "tasks": [
+      "OAP-AUD4-W1-GUARD-44",
+      "OAP-AUD4-W2-GUARD-73"
+     ],
+     "mechanisms": [
+      "policy-entries"
+     ],
+     "note": "wsl's own flags (--shutdown, --unregister) need one test in commandStart, which lane B changes: keep it to one new function called there. The sc.exe part waits for R4-PB1-12 (W3-GUARD-03)."
+    }
+   ],
+   "B": [
+    {
+     "tasks": [
+      "OAP-AUD4-W1-GUARD-21",
+      "OAP-AUD4-W1-GUARD-30",
+      "OAP-AUD4-W1-GUARD-06",
+      "OAP-AUD4-W2-GUARD-34"
+     ],
+     "mechanisms": [
+      "powershell-lexer",
+      "posix-lexer"
+     ],
+     "note": "Lexer first; the other packets of the lane read its output."
+    },
+    {
+     "tasks": [
+      "OAP-AUD4-W1-GUARD-15",
+      "OAP-AUD4-W1-GUARD-07",
+      "OAP-AUD4-W1-GUARD-23",
+      "OAP-AUD4-W1-GUARD-25"
+     ],
+     "mechanisms": [
+      "wrapper-words"
+     ],
+     "note": "One wrapper table. 25: refused git forms ask on a remote host or in a container."
+    },
+    {
+     "tasks": [
+      "OAP-AUD4-W1-GUARD-22",
+      "OAP-AUD4-W2-GUARD-53",
+      "OAP-AUD4-W1-GUARD-24",
+      "OAP-AUD4-W2-GUARD-52"
+     ],
+     "mechanisms": [
+      "nested-shell-text"
+     ],
+     "note": "Program in a variable and the cmd quoting. $env:ComSpec /c stays a gap (D-19)."
+    },
+    {
+     "tasks": [
+      "OAP-AUD4-W1-GUARD-31",
+      "OAP-AUD4-W1-GUARD-26"
+     ],
+     "mechanisms": [
+      "nested-shell-text",
+      "written-script-runs"
+     ],
+     "note": "31 first, 26 uses the dialect it finds. Record the two-call form of 26 as a gap through the handover file."
+    }
+   ],
+   "C": [
+    {
+     "tasks": [
+      "OAP-AUD4-W1-GUARD-10",
+      "OAP-AUD4-W1-GUARD-37",
+      "OAP-AUD4-W1-GUARD-38",
+      "OAP-AUD4-W2-GUARD-64"
+     ],
+     "mechanisms": [
+      "variable-operator-reader",
+      "command-folders",
+      "guard-values"
+     ],
+     "note": "Folders and guard values. The foreign half of 10 goes to the owner (D-20)."
+    },
+    {
+     "tasks": [
+      "OAP-AUD4-W1-GUARD-11",
+      "OAP-AUD4-W1-GUARD-12",
+      "OAP-AUD4-W2-GUARD-62",
+      "OAP-AUD4-W1-GUARD-40"
+     ],
+     "mechanisms": [
+      "names-from-a-pipe",
+      "interpreter-code"
+     ],
+     "note": "Write forms in code; 40 uses printsFileNames."
+    },
+    {
+     "tasks": [
+      "OAP-AUD4-W1-GUARD-13",
+      "OAP-AUD4-W1-GUARD-41",
+      "OAP-AUD4-W1-GUARD-39"
+     ],
+     "mechanisms": [
+      "copy-destinations"
+     ],
+     "note": "One destination reader."
+    },
+    {
+     "tasks": [
+      "OAP-AUD4-W1-GUARD-04",
+      "OAP-AUD4-W1-GUARD-03"
+     ],
+     "mechanisms": [
+      "shared-glob-matcher",
+      "hook-switch-commands"
+     ],
+     "note": "04 is the shared matcher, on its own files; 03 adds a client.json field."
+    },
+    {
+     "tasks": [
+      "OAP-AUD4-W1-GUARD-36",
+      "OAP-AUD4-W2-GUARD-36",
+      "OAP-AUD4-W2-GUARD-30"
+     ],
+     "mechanisms": [
+      "process-data-flow"
+     ],
+     "note": "One data flow: do the source test (W2-30) before the assignment half of 36."
+    }
+   ]
+  },
+  "2": {
+   "first": [],
+   "A": [
+    {
+     "tasks": [
+      "OAP-AUD4-W2-GUARD-66",
+      "OAP-AUD4-W2-GUARD-67"
+     ],
+     "mechanisms": [
+      "secret-name-list"
+     ],
+     "note": "secrets.js. Native deny entries and *.env go to the owner (D-90)."
+    },
+    {
+     "tasks": [
+      "OAP-AUD4-W2-GUARD-18",
+      "OAP-AUD4-W2-GUARD-19",
+      "OAP-AUD4-W2-GUARD-58",
+      "OAP-AUD4-W2-GUARD-49"
+     ],
+     "mechanisms": [
+      "secret-candidates"
+     ],
+     "note": "49 and lane B's W2-13 meet at the lone * of PowerShell: independent edits, put the case of each into both."
+    },
+    {
+     "tasks": [
+      "OAP-AUD4-W2-GUARD-51",
+      "OAP-AUD4-W2-GUARD-57"
+     ],
+     "mechanisms": [
+      "interpreter-code"
+     ],
+     "note": "Same reader functions. 57 also names the .NET part in the SECRETS-03 text of DESIGN.md through the handover file."
+    },
+    {
+     "tasks": [
+      "OAP-AUD4-W2-GUARD-33",
+      "OAP-AUD4-W2-GUARD-39",
+      "OAP-AUD4-W2-GUARD-40"
+     ],
+     "mechanisms": [
+      "computed-words"
+     ],
+     "note": "40 also adds the ask entry for changeset publish."
+    },
+    {
+     "tasks": [
+      "OAP-AUD4-W2-GUARD-08",
+      "OAP-AUD4-W2-GUARD-31",
+      "OAP-AUD4-W2-GUARD-59"
+     ],
+     "mechanisms": [
+      "policy-words"
+     ],
+     "note": "Take the tool set of 31 from the deploy entry of W1-GUARD-42."
+    },
+    {
+     "tasks": [
+      "OAP-AUD4-W2-GUARD-69",
+      "OAP-AUD4-W2-GUARD-70",
+      "OAP-AUD4-W2-GUARD-71",
+      "OAP-AUD4-W2-GUARD-72"
+     ],
+     "mechanisms": [
+      "policy-entries"
+     ],
+     "note": "Entries only. 72: tag, checkout and switch go into the exempt list."
+    },
+    {
+     "tasks": [
+      "OAP-AUD4-W2-GUARD-74",
+      "OAP-AUD4-W2-GUARD-75"
+     ],
+     "mechanisms": [
+      "policy-entries"
+     ],
+     "note": "75 needs one check next to dotNetDeleteReason (lane C): add a new function, do not change that one."
+    }
+   ],
+   "B": [
+    {
+     "tasks": [
+      "OAP-AUD4-W2-GUARD-10",
+      "OAP-AUD4-W2-GUARD-56",
+      "OAP-AUD4-W2-GUARD-48",
+      "OAP-AUD4-W2-GUARD-11"
+     ],
+     "mechanisms": [
+      "wrapper-words"
+     ],
+     "note": "More rows in the wrapper table of wave 1."
+    },
+    {
+     "tasks": [
+      "OAP-AUD4-W2-GUARD-14",
+      "OAP-AUD4-W2-GUARD-37",
+      "OAP-AUD4-W2-GUARD-38"
+     ],
+     "mechanisms": [
+      "wrapper-words",
+      "nested-shell-text"
+     ],
+     "note": "cmd forms."
+    },
+    {
+     "tasks": [
+      "OAP-AUD4-W2-GUARD-15",
+      "OAP-AUD4-W2-GUARD-47",
+      "OAP-AUD4-W2-GUARD-12",
+      "OAP-AUD4-W2-GUARD-60"
+     ],
+     "mechanisms": [
+      "wrapper-words",
+      "nested-shell-text"
+     ],
+     "note": "PowerShell statements. The foreach header of 47 came with W1-GUARD-32, so only the hashtable value is left."
+    },
+    {
+     "tasks": [
+      "OAP-AUD4-W2-GUARD-42",
+      "OAP-AUD4-W2-GUARD-43",
+      "OAP-AUD4-W2-GUARD-44",
+      "OAP-AUD4-W2-GUARD-13"
+     ],
+     "mechanisms": [
+      "powershell-lexer",
+      "posix-lexer"
+     ],
+     "note": "42 with the design of R4-PB2-12 in mind (W3-GUARD-04 finishes it)."
+    },
+    {
+     "tasks": [
+      "OAP-AUD4-W2-GUARD-45",
+      "OAP-AUD4-W2-GUARD-29",
+      "OAP-AUD4-W2-GUARD-28"
+     ],
+     "mechanisms": [
+      "outer-command-continues",
+      "posix-lexer",
+      "xargs-runs"
+     ],
+     "note": "29 uses the flag of the input operator in splitCommands."
+    },
+    {
+     "tasks": [
+      "OAP-AUD4-W2-GUARD-68",
+      "OAP-AUD4-W2-GUARD-06",
+      "OAP-AUD4-W2-GUARD-07"
+     ],
+     "mechanisms": [
+      "waits"
+     ],
+     "note": "68 first: it changes no verdict and makes the others testable."
+    },
+    {
+     "tasks": [
+      "OAP-AUD4-W2-GUARD-76",
+      "OAP-AUD4-W2-GUARD-77"
+     ],
+     "mechanisms": [
+      "replay-and-case-scan"
+     ],
+     "note": "Test and tool only."
+    }
+   ],
+   "C": [
+    {
+     "tasks": [
+      "OAP-AUD4-W2-GUARD-01",
+      "OAP-AUD4-W2-GUARD-02"
+     ],
+     "mechanisms": [
+      "variable-operator-reader",
+      "foreign-word-forms"
+     ],
+     "note": "01 completes the shared reader of W1-GUARD-05."
+    },
+    {
+     "tasks": [
+      "OAP-AUD4-W2-GUARD-03",
+      "OAP-AUD4-W2-GUARD-04",
+      "OAP-AUD4-W2-GUARD-05"
+     ],
+     "mechanisms": [
+      "foreign-word-forms"
+     ],
+     "note": "All three narrow false blocks: neighbours as cases, second reviewer, Windows replay mark."
+    },
+    {
+     "tasks": [
+      "OAP-AUD4-W2-GUARD-25",
+      "OAP-AUD4-W2-GUARD-63",
+      "OAP-AUD4-W2-GUARD-23"
+     ],
+     "mechanisms": [
+      "names-from-a-pipe",
+      "guard-values",
+      "guard-use-outer"
+     ],
+     "note": "25 before 63: the other order refuses reads that pass today."
+    },
+    {
+     "tasks": [
+      "OAP-AUD4-W2-GUARD-26",
+      "OAP-AUD4-W2-GUARD-65",
+      "OAP-AUD4-W2-GUARD-24",
+      "OAP-AUD4-W2-GUARD-27"
+     ],
+     "mechanisms": [
+      "command-folders",
+      "guard-use-outer",
+      "copy-destinations"
+     ],
+     "note": "Do the low-risk readers of 26 first; its for list may be freed only when the body check knows glob loops."
+    },
+    {
+     "tasks": [
+      "OAP-AUD4-W2-GUARD-20",
+      "OAP-AUD4-W2-GUARD-21",
+      "OAP-AUD4-W2-GUARD-22"
+     ],
+     "mechanisms": [
+      "sed-awk-scripts"
+     ],
+     "note": "The sed and awk reader, in this order."
+    },
+    {
+     "tasks": [
+      "OAP-AUD4-W2-GUARD-35",
+      "OAP-AUD4-W2-GUARD-46"
+     ],
+     "mechanisms": [
+      "candidate-values",
+      "write-targets"
+     ],
+     "note": "46 uses the Join-Path reader of 35."
+    },
+    {
+     "tasks": [
+      "OAP-AUD4-W2-GUARD-09",
+      "OAP-AUD4-W2-GUARD-16",
+      "OAP-AUD4-W2-GUARD-41",
+      "OAP-AUD4-W2-GUARD-17"
+     ],
+     "mechanisms": [
+      "command-folders",
+      "servers-and-watch"
+     ],
+     "note": "One script-name test for 09, 16 and 41."
+    },
+    {
+     "tasks": [
+      "OAP-AUD4-W2-GUARD-54",
+      "OAP-AUD4-W2-GUARD-55"
+     ],
+     "mechanisms": [
+      "process-data-flow"
+     ],
+     "note": "54: Delete forms only, .ForEach('Kill') is D-19."
+    }
+   ]
+  },
+  "3": {
+   "first": [],
+   "A": [
+    {
+     "tasks": [
+      "OAP-AUD4-W3-GUARD-07",
+      "OAP-AUD4-W3-GUARD-16"
+     ],
+     "mechanisms": [
+      "git-paths-and-discards",
+      "secret-candidates",
+      "interpreter-code",
+      "servers-and-watch",
+      "tool-choice"
+     ],
+     "note": "07 holds PB3-14 (browser tests) and PB3-16, -17 (tool choice): small edits outside the lane's own functions."
+    },
+    {
+     "tasks": [
+      "OAP-AUD4-W3-GUARD-17",
+      "OAP-AUD4-W3-GUARD-20"
+     ],
+     "mechanisms": [
+      "git-paths-and-discards",
+      "process-data-flow",
+      "computed-words",
+      "secret-name-list"
+     ],
+     "note": "17 holds R4-G1PB3-24 and -25 (process stops, lane C's functions): make them last, in their own commit part."
+    },
+    {
+     "tasks": [
+      "OAP-AUD4-W3-GUARD-11",
+      "OAP-AUD4-W3-GUARD-23"
+     ],
+     "mechanisms": [
+      "secret-candidates",
+      "shared-glob-matcher",
+      "policy-words",
+      "policy-entries",
+      "servers-and-watch"
+     ],
+     "note": "11 holds R4-PB5-11 (check it against the shared matcher of W1-GUARD-04, probably only a case) and SKWEB-20 (servers). POLICY-09 and PB1-V1 are one change."
+    }
+   ],
+   "B": [
+    {
+     "tasks": [
+      "OAP-AUD4-W3-GUARD-04",
+      "OAP-AUD4-W3-GUARD-14"
+     ],
+     "mechanisms": [
+      "git-paths-and-discards",
+      "powershell-lexer",
+      "posix-lexer",
+      "wrapper-words",
+      "waits"
+     ],
+     "note": "04 holds R4-PB1-16 (git, lane A) as a small edit. 14 holds R4-SWINDIR-15 for the wait check."
+    },
+    {
+     "tasks": [
+      "OAP-AUD4-W3-GUARD-15",
+      "OAP-AUD4-W3-GUARD-06"
+     ],
+     "mechanisms": [
+      "git-paths-and-discards",
+      "posix-lexer",
+      "wrapper-words",
+      "nested-shell-text",
+      "write-targets",
+      "process-data-flow"
+     ],
+     "note": "15 holds R4-G1PB3-08 (git), G1PB2-15 and -18 (write targets); 06 holds R4-PB3-09 (PID pattern): small edits in other lanes' functions."
+    },
+    {
+     "tasks": [
+      "OAP-AUD4-W3-GUARD-10",
+      "OAP-AUD4-W3-GUARD-13"
+     ],
+     "mechanisms": [
+      "command-folders",
+      "wrapper-words",
+      "nested-shell-text",
+      "write-targets",
+      "waits",
+      "tool-choice"
+     ],
+     "note": "10 holds R4-PB5-08 (folder of cd /d). 13 frees containers only; WSL stays as it is."
+    },
+    {
+     "tasks": [
+      "OAP-AUD4-W3-GUARD-03",
+      "OAP-AUD4-W3-GUARD-22"
+     ],
+     "mechanisms": [
+      "write-targets",
+      "waits",
+      "tool-choice"
+     ],
+     "note": "03 holds R4-PB1-12 (sc.exe) and PB1-13 (fd -C)."
+    },
+    {
+     "tasks": [
+      "OAP-AUD4-W3-GUARD-24",
+      "OAP-AUD4-W3-GUARD-25"
+     ],
+     "mechanisms": [
+      "replay-and-case-scan"
+     ],
+     "note": "Tool only. 25 after R4-HKPROC-06 (OAP-AUD4-W2-HOOKS-10) has landed."
+    }
+   ],
+   "C": [
+    {
+     "tasks": [
+      "OAP-AUD4-W3-GUARD-01",
+      "OAP-AUD4-W3-GUARD-02",
+      "OAP-AUD4-W3-GUARD-21"
+     ],
+     "mechanisms": [
+      "shared-glob-matcher",
+      "foreign-word-forms"
+     ],
+     "note": "Check G2HKROOTS-09 against the matcher of W1-GUARD-04: probably only the cases are left."
+    },
+    {
+     "tasks": [
+      "OAP-AUD4-W3-GUARD-08",
+      "OAP-AUD4-W3-GUARD-09"
+     ],
+     "mechanisms": [
+      "command-folders",
+      "secret-candidates",
+      "interpreter-code",
+      "guard-values",
+      "guard-use-outer",
+      "sed-awk-scripts"
+     ],
+     "note": "08 holds R4-PB3-V1 (git patch flags, lane A): it must land before or with R4-PB3-13 of W3-GUARD-07. PB4-14 last. PB4-20: verify against wave 1 first."
+    },
+    {
+     "tasks": [
+      "OAP-AUD4-W3-GUARD-19",
+      "OAP-AUD4-W3-GUARD-18"
+     ],
+     "mechanisms": [
+      "candidate-values",
+      "command-folders",
+      "names-from-a-pipe",
+      "secret-candidates",
+      "guard-use-outer",
+      "computed-words",
+      "tool-choice"
+     ],
+     "note": "Verify G2PB4-13 and G1PB5-10 against the candidate store of wave 1 first; if they hold, only add the cases. 19 holds R4-G2PB4-11 (awk getline, lane A's reader)."
+    },
+    {
+     "tasks": [
+      "OAP-AUD4-W3-GUARD-05",
+      "OAP-AUD4-W3-GUARD-12"
+     ],
+     "mechanisms": [
+      "command-folders",
+      "secret-candidates",
+      "nested-shell-text",
+      "write-targets",
+      "policy-words",
+      "servers-and-watch"
+     ],
+     "note": "05 holds R4-PB2-14 (package flags, lane A). 12 holds SWPOSIX-09, -11 and -12 of the other lanes: small edits; SWPOSIX-11 needs the input tokens of W1-GUARD-35."
+    }
+   ]
+  }
+ }
+}

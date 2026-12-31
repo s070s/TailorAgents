@@ -1,0 +1,35 @@
+{
+ "packet": "w1-gb-B2",
+ "round": "r1c",
+ "verdict": "changes",
+ "note": "Carried over by the coordinator: must points of the packet before, still open in this clone. This is the last packet of the lane, so solve them in this fix round too; a point that cannot be solved simply: take the commits that cause it out, so the form behaves as on main.",
+ "issues": [
+  {
+   "task": "OAP-AUD4-W1-GUARD-30",
+   "severity": "must",
+   "place": "core/hooks/cc/pre-bash.js:1967 (the BRACE_TEXT branch of lex) with :2147 (the ) branch, closeGroup)",
+   "problem": "In Bash the commands of a $( ) inside an unquoted ${ } are lost as soon as a ) that closes no group of the lexer stands in it: an array fs=(...), a function f() or a case label a). Such a ( stays in its word and opens no group, but its ) still pops one, here the group of the $( ). The top of the stack is then the ${ }, so every later blank, ; and | of the $( ) is taken for text of the word and the commands after it are never read. At the packet base this did no harm, because a ${ } did not swallow separators. Discards, stashes and secret reads that were refused now pass. None of these forms is in verdict_changes, and the notes say that only the groups (a) to (f) are weaker. A refused discard or secret read that becomes an allow is class 1 of the owner list. It came with the first commit of the task (c6fef19); rounds 1 and 2 did not see it.",
+   "proof": "Rendered claude hook, Bash, 6dbf0e18 against ae0535d (log rv-gb1-r3a-7, files in scratch/out/rv-gb1-r3a-7/c7.txt), BLOCK -> allow: x=${1:-$(args=(--hard); git reset \"${args[@]}\")} ; x=${1:-$(opts=(-fd); git clean \"${opts[@]}\")} ; x=${1:-$(fs=(.env x); cat \"${fs[@]}\")} ; x=${1:-$(case $1 in a) git stash;; *) echo b;; esac)} ; x=${1:-$(case $1 in a) cat .env;; *) echo b;; esac)} ; x=${1:-$(f() { git stash; }; f)} ; x=${1:-$(f() { cat .env; }; f)} ; x=${1:-$((cat s.sh) | bash)}. ask -> allow: x=${1:-$(a=(git push); \"${a[@]}\")}. The same lines with \"${1:-$( ... )}\" in quotes, and echo $(fs=(.env x); cat \"${fs[@]}\") without the ${ }, stay BLOCK. In real bash, in a scratch folder with a dummy .env, the array, case and function forms print the file. The generator run rv-gb1-r3a-5 (every case put into echo ${v:-a $( ... )}) shows 20 refused or asked cases weaker.",
+   "change": "Let a ) close only what a ( opened: count the ( that stay in a word (name=(, f(), and take the ) of a case label for none, so that the group of the $( ) stays open until its own ). Or read the body of a $( ) in a ${ } as a text of its own up to closingParen, as the quoted form does. Add as cases that expect 2: x=${1:-$(args=(--hard); git reset \"${args[@]}\")} ; x=${1:-$(case $1 in a) git stash;; *) echo b;; esac)} ; x=${1:-$(f() { cat .env; }; f)}. Then compare base and new with every refused and asked Bash case inside x=${v:-$( ... )} and echo ${v:-a $( ... ) b}, not only with the case beside the ${ }.",
+   "carried_over_from": "w1-gb-B1.r3a.review.json"
+  },
+  {
+   "task": "OAP-AUD4-W1-GUARD-30",
+   "severity": "must",
+   "place": "core/hooks/cc/pre-bash.js:9643 (checkCandidateReadings on the reading of withExpansionWords) and :6768 (the xargs command with the texts its input may be)",
+   "problem": "The file names a pipe hands to xargs are still not checked when the command of xargs, or a flag before it, comes from a ${ } with a blank. The round 2 fix covers the same words in a while read loop and in front of a plain command, but not after xargs. These secret reads were refused at the packet base and pass now. They are not in verdict_changes and not in the groups of the notes. Class 1 of the owner list.",
+   "proof": "Log rv-gb1-r3a-7 (c6.txt), Bash, base against final, BLOCK -> allow: printf '%s\\n' a.txt .env | sort | xargs ${CAT:-cat -n} ; ... | xargs ${o:+-n 1} cat ; ... | xargs ${o:--n 1} cat ; ... | xargs cat${v:+ -n} ; ... | xargs -I{} ${CAT:-cat -n} {} ; if a; then f=.env; fi; echo \"$f\" | xargs ${CAT:-cat -n}. The twins ... | xargs cat, ... | xargs cat ${v:+-n -A} and ... | while read f; do ${CAT:-cat -n} \"$f\"; done stay BLOCK. In real bash the ${CAT:-cat -n} and the ${o:--n 1} form print the dummy .env.",
+   "change": "Work out the source of the xargs input (xargsSource: command words and start) again for the reading of withExpansionWords before checkCandidateReadings runs on it. Add as cases that expect 2: printf '%s\\n' a.txt .env | sort | xargs ${CAT:-cat -n} ; printf '%s\\n' a.txt .env | sort | xargs ${o:+-n 1} cat.",
+   "carried_over_from": "w1-gb-B1.r3a.review.json"
+  },
+  {
+   "task": "OAP-AUD4-W2-GUARD-34",
+   "severity": "must",
+   "place": "core/hooks/cc/pre-bash.js:9476 and :9483 (checkStopsByLookup, readsMember)",
+   "problem": "An ordinary, correct stop by exact PID is now refused in PowerShell when any process listing stands in an earlier statement of the line: Get-Process; (Get-Process -Id 1234).Kill(). A member after a ) now counts as the pipe going on (readsMember). The ( pushes lookedUp: pipelineLooksUp before the ; in front of it has reset pipelineLooksUp, and the ) brings that old value back. So the listing of the statement before counts as the one that .Kill() ends. The comment of the function says that a bare listing without a name does not count. The new refusals are not in verdict_changes. They came with commit 80d2905; rounds 1 and 2 did not see them.",
+   "proof": "Real hook processes, packet base 6dbf0e18 against head ae0535d, renders of claude, opencode, copilot and codex (log rv-gb1-r3b-real), allow -> BLOCK 'processes are never stopped by name' in all four: Get-Process; (Get-Process -Id 1234).Kill() ; Get-Process | Where-Object { $_.CPU -gt 10 } | Select-Object Id,Name; (Get-Process -Id 1234).Kill() ; (Get-Process).Count; (Get-Process -Id 1234).Kill() ; Get-Process; (Get-Item x).Kill(). Still allowed: (Get-Process -Id 1234).Kill() alone and Get-Process; Stop-Process -Id 1234. Runs rv-gb1-r3b-c6 and -c7 (one process) add the same with a line break in place of the ;, with | Format-Table, with $list = Get-Process; before it, and $c = (Get-Process).Where({ $_.CPU -gt 5 }).Count; $job.Kill().",
+   "change": "When a group opens after a statement separator (;, a line break, &&, ||), let it start with lookedUp false, so that only a listing of the same statement reaches the member after its ). Do not set byNameLookup for a .Where({ }) listing of which only .Count or another plain value is assigned, or list that form. Add as cases that expect 0: Get-Process; (Get-Process -Id 1234).Kill() ; Get-Process | Where-Object { $_.CPU -gt 10 } | Select-Object Id,Name; (Get-Process -Id 1234).Kill(). Keep (Get-Process).Where({ $_.Name -eq 'node' }, 'First')[0].Kill() and (Get-Process | Where-Object { $_.Name -eq 'node' }).Kill() refused.",
+   "carried_over_from": "w1-gb-B1.r3b.review.json"
+  }
+ ]
+}

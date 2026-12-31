@@ -1,0 +1,248 @@
+{
+ "unit": "SWINSTALL",
+ "read_full": [
+  "AGENTS.md",
+  "install.ps1",
+  "uninstall.ps1",
+  "installer/common.ps1",
+  "installer/remove.ps1",
+  "installer/apps.ps1",
+  "clients/claude/install.ps1",
+  "clients/codex/install.ps1",
+  "clients/copilot/install.ps1",
+  "clients/opencode/install.ps1",
+  "clients/claude/manifest.json",
+  "clients/opencode/manifest.json",
+  "clients/copilot/manifest.json",
+  "clients/codex/manifest.json",
+  "clients/claude/sync.ps1",
+  "core/skills/fresh-pc-setup/scripts/inventory.ps1"
+ ],
+ "read_part": [
+  {
+   "path": "core/skills/fresh-pc-setup/scripts/setup.ps1",
+   "why": "lines 95-510: what the toolkit step writes"
+  },
+  {
+   "path": "docs/MANUAL.md",
+   "why": "lines 90-310: install, update, remove, sync, troubleshooting"
+  },
+  {
+   "path": ".agents/project/DESIGN.md",
+   "why": "installer section"
+  },
+  {
+   "path": "sync.ps1",
+   "why": "lines 395-530: ahead check and writing"
+  },
+  {
+   "path": "tests/install/install.test.mjs",
+   "why": "test names and the write-error test"
+  },
+  {
+   "path": "tests/install/installer-state.test.mjs",
+   "why": "test names and the first 60 lines"
+  },
+  {
+   "path": "tests/install/uninstall.test.mjs",
+   "why": "test names and the unreadable-config test"
+  }
+ ],
+ "not_read": [
+  {
+   "path": "tools/toml-merge.mjs",
+   "why": "has its own unit (TLTOML)"
+  },
+  {
+   "path": "clients/opencode/sync.ps1",
+   "why": "sync writes the repo, not the PC; own units"
+  },
+  {
+   "path": "clients/copilot/sync.ps1",
+   "why": "as above"
+  },
+  {
+   "path": "clients/codex/sync.ps1",
+   "why": "as above"
+  }
+ ],
+ "seeds": [],
+ "findings": [
+  {
+   "id": "R4-SWINSTALL-01",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Low",
+   "reason": "After a write error in the middle of the copy, the installed files are in no record: uninstall does not see them and a later install misjudges them",
+   "title": "A half-finished install leaves files that no repo-files.json lists",
+   "location": [
+    "installer/common.ps1:969",
+    "installer/common.ps1:979",
+    "installer/common.ps1:1042",
+    "install.ps1:153",
+    "install.ps1:249",
+    "installer/remove.ps1:262",
+    "uninstall.ps1:158"
+   ],
+   "symbol": "Install-ClientTree, Move-RetiredRepoFile, Install-Client",
+   "evidence": "common.ps1:969-980 copies every file first, then writes the record; install.ps1:249 \"install stopped: $($_.Exception.Message)\"",
+   "scenario": "Read from the code, not run. First install: 1) Copy-Item fails on one file (locked, blocked by the antivirus, a file where a folder is needed). 2) The exception leaves Install-ClientTree before any repo-files.json is written; the config merge and pc-profile.json are skipped too. 3) uninstall.ps1 looks only for repo-files.json, says `nothing of it on this PC` (when no temp folder, backup or program is there either) and the copied hooks, rules and skills stay. Update: 1) the same failure leaves new files on disk beside the old record. 2) uninstall counts the files already updated as `changed on this PC` and does not see the new ones. 3) If the repo moves on before the next install, the half-installed text matches neither the recorded hash nor the new one, so it gets a backup that is kept for good as this PC's own edit, and a file that existed only in the half-installed version is never retired. The message names neither the backup stamp (it is only in the skipped summary line) nor the next step (run it again).",
+   "root_cause": "The record is written once at the end of the copy instead of along with it. Related: R4-INREMOVE-01 (record removed too early on uninstall) and R4-INCOMMON-03 (a single file cut off while being written).",
+   "fix": "In Install-ClientTree wrap the copy loop in try/finally: when it stops early, write repo-files.json per root as the previous record plus the entries of the files really copied or found equal (set $Record[$RecordKey] only after the write), without retiring anything. In the catch of install.ps1 add `close the program using it and run install.ps1 -Clients <client> again` and the backup stamp.",
+   "fix_files": [
+    "installer/common.ps1",
+    "install.ps1"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Extend the test at tests/install/install.test.mjs:330: a file stands where a late folder is needed; assert that repo-files.json lists exactly the files that were copied, that uninstall -Parts setup removes them, and that a second install after removing the obstacle ends with the full record and no .bak file.",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-SWINSTALL-02",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Low",
+   "reason": "Installed files stay for good while the uninstall says nothing is there; needs a changed variable or a deleted folder",
+   "title": "Uninstall finds a set-up only in the folder the environment names now, although clients.json recorded where it was installed",
+   "location": [
+    "installer/remove.ps1:262",
+    "uninstall.ps1:140",
+    "uninstall.ps1:158",
+    "uninstall.ps1:583",
+    "install.ps1:109",
+    "clients/codex/manifest.json:25"
+   ],
+   "symbol": "Test-ClientSetup, Get-ClientInventory, Save-ClientFolder",
+   "evidence": "remove.ps1:260 \"a repo-files.json in its config dir\"; uninstall.ps1:158 \"nothing of it on this PC\"",
+   "scenario": "Read from the code, not run. Case 1: install with CODEX_HOME (or CLAUDE_CONFIG_DIR, COPILOT_HOME, XDG_CONFIG_HOME) set in that terminal; run uninstall.ps1 from one without it. Test-ClientSetup looks in the default folder, finds no record and the set-up is reported as absent. clients.json holds the real folder, but the uninstall reads it only to drop entries; when another client's set-up was the last one it sees, it bins clients.json as well, and the trace is gone. Case 2: the user deletes ~/.codex by hand. The skills in ~/.agents/skills have their own repo-files.json there, but only the config dir is checked, so uninstall says nothing is there and the skills stay. Case 3: an install into a new folder overwrites the recorded one in clients.json without a word, and the old set-up stays with its hooks.",
+   "root_cause": "The test for `is it installed` looks at one folder derived from the current environment and ignores both the client's other roots and the installer's own record of folders.",
+   "fix": "Test-ClientSetup: true when any root of Get-ClientRoot holds repo-files.json. In Get-ClientInventory compare the folder with the client's configDir in clients.json; when it differs and that folder still holds repo-files.json, print a line that names it and the variable to set, count it as a set-up left (so clients.json and selection.json stay). In Save-ClientFolder add a step when the recorded folder changes and the old one still holds repo-files.json.",
+   "fix_files": [
+    "installer/remove.ps1",
+    "uninstall.ps1",
+    "install.ps1"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Install codex with CODEX_HOME at a scratch folder, uninstall without it: the output names the recorded folder and clients.json stays. Second case: delete the codex config dir, uninstall -Parts setup removes the skills under .agents/skills.",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-SWINSTALL-03",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Low",
+   "reason": "Guards can stop running without a word after a hook file is retired; no hook file was retired so far, so it is a trap for the next one",
+   "title": "Install moves retired hook files away before it rewrites the config that names them",
+   "location": [
+    "install.ps1:153",
+    "install.ps1:154",
+    "installer/common.ps1:1033",
+    "clients/claude/install.ps1:302",
+    "clients/claude/install.ps1:303",
+    "uninstall.ps1:414"
+   ],
+   "symbol": "Install-Client, Move-RetiredRepoFile, Install-Setting",
+   "evidence": "uninstall.ps1:414 \"config first (so nothing names a file that is gone)\"; install.ps1:153-154 runs the tree step, then the merge",
+   "scenario": "Read from the code, not run. 1) The repo renames or removes a script in hooks/cc and changes the command in settings.json. 2) On a PC whose settings.json has a comment, the tree copy moves the old script to *.bak-<stamp>. 3) The merge then refuses the file (left alone and reported), or the run stops between the two steps. 4) settings.json still names the old script: node cannot find it and exits with an error that is no block, so that guard is off in every session until the user repairs the file. The issue line speaks only of the comments, not of the missing guard. The uninstall avoids exactly this by cleaning the config first and keeping the files when that fails. In the git history no file under core/hooks/cc has been retired yet.",
+   "root_cause": "Install and uninstall treat the same dependency (config names file) in opposite orders; the retire step sits inside the tree copy.",
+   "fix": "Split the retire step out of Install-ClientTree and run it after Merge-ClientConfig, and only when the merge added no issue; otherwise keep the retired files recorded in repo-files.json so that the next clean run retires them. Copying new files before the merge stays right.",
+   "fix_files": [
+    "install.ps1",
+    "installer/common.ps1"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Install a tree with hooks/cc/old.js named in settings.json, put a comment into settings.json, install a tree without old.js: old.js is still there and still recorded; after the comment is removed the next install retires it.",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-SWINSTALL-04",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Low",
+   "reason": "The agent is told that removed tools are chosen here, and a removed group member returns with the next install although the manual names only essential tools",
+   "title": "Removing toolkit tools updates only selection.json: the clients' machine rules stay stale and a chosen group brings the tool back",
+   "location": [
+    "uninstall.ps1:570",
+    "uninstall.ps1:574",
+    "uninstall.ps1:771",
+    "installer/common.ps1:917",
+    "installer/common.ps1:946",
+    "docs/MANUAL.md:153"
+   ],
+   "symbol": "Save-SelectionWithout, Get-MachineRuleText, Install-PcFile",
+   "evidence": "MANUAL.md:153 \"An essential tool comes back with the next install\"; uninstall.ps1:569 \"or one of a chosen group, comes back\"",
+   "scenario": "Read from the code, not run. 1) The PC chose the group terminal-for-you and the single item hyperfine. 2) uninstall.ps1 -Parts toolkit -Tools hyperfine,bat removes both. 3) selection.json loses hyperfine, but the group name stays, since only equal names are filtered. 4) rules/machine.md (in Codex the AGENTS.md block) and pc-profile.json of every client still list hyperfine and the whole group as chosen here, and may list a removed tool under `already on this PC (use them, no question)`; agents call a missing program until the next install. No closing step says to run install.ps1. 5) The next plain install installs bat again. The script's comment says so, the manual only speaks of essential tools. The form group:-member, which records a left-out member, exists and is not used here.",
+   "root_cause": "selection.json is treated as the only holder of the choice, while the install writes the same choice into two generated files per client; the removal does not use the group:-member form.",
+   "fix": "In Save-SelectionWithout turn a chosen group with removed optional members into group:-member (Split-ChosenName and Get-GroupMember already exist), unless every member is gone, then drop the group. After a real toolkit removal with a set-up left, add the step `run install.ps1 -Clients <clients> -SkipToolkit so the machine rules no longer list the removed tools`. Correct MANUAL.md section 4.",
+   "fix_files": [
+    "uninstall.ps1",
+    "docs/MANUAL.md"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "With chosen = [terminal-for-you, hyperfine], remove bat and hyperfine through the test's package list: selection.json holds terminal-for-you:-bat, and the output has the step that names install.ps1 -SkipToolkit.",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-SWINSTALL-05",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Low",
+   "reason": "Hooks a user added to that one file stop running after an update; the install only prints `replaced`",
+   "title": "Install replaces Copilot's hook file whole, while the uninstall and the manual expect the user's own hooks in it",
+   "location": [
+    "clients/copilot/install.ps1:319",
+    "clients/copilot/install.ps1:327",
+    "installer/common.ps1:928",
+    "installer/remove.ps1:410",
+    "docs/MANUAL.md:146",
+    "docs/MANUAL.md:105",
+    "clients/codex/install.ps1:443"
+   ],
+   "symbol": "Install-CopilotHook, Install-GeneratedFile",
+   "evidence": "MANUAL.md:146 \"you may have added your own hooks to it\"; copilot/install.ps1:327 writes the template's text over the file",
+   "scenario": "Read from the code, not run. 1) The user adds a hook to ~/.copilot/hooks/tailor-agents.json, which the manual's uninstall section treats as normal. 2) The next install finds a different text and replaces the file; the line says `replaced`, nothing says that own hooks were in it. 3) A backup is made without -KeepOwnEdit, so the next change of the file (a new node path or a repo update) deletes that only copy. Codex, whose hooks.json has the same role, keeps the PC's handlers (Join-AdapterGroup), and MANUAL.md:105 promises that own hooks stay.",
+   "root_cause": "The file is written as a generated per-PC file (like pc-profile.json), but documented and uninstalled as one the user may edit.",
+   "fix": "Before writing, compare the live file's entries with the repo's: when it holds a hook that does not run copilot-adapter.mjs, move those entries into the user's own file hooks/own-hooks.json (or merge them back as Codex does) and print a line that says so. At the least pass -KeepOwnEdit with the hash of the text last installed, add a step that names the backup, and say in MANUAL.md section 3 that own Copilot hooks belong in another file in hooks/.",
+   "fix_files": [
+    "clients/copilot/install.ps1",
+    "installer/common.ps1",
+    "docs/MANUAL.md"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "copilot"
+   ],
+   "test_idea": "Install copilot, add a hook entry with another command to hooks/tailor-agents.json, install twice with a changed node path in between: the own entry still exists in a hook file, or at least in a kept backup named in the output.",
+   "windows_only": false,
+   "verified_live": false
+  }
+ ]
+}

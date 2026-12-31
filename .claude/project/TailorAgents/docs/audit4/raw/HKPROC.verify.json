@@ -1,0 +1,183 @@
+{
+ "unit": "HKPROC",
+ "verdicts": [
+  {
+   "id": "R4-HKPROC-01",
+   "verdict": "confirmed",
+   "severity": "Medium",
+   "why": "Re-run (logs/HKPROC-v1.log): empty and blank stdin give exit 0 and no output in pre-bash, pre-edit-write and pre-read, all three failClosed; the JSON text null passes too. readInput (proc.js:50-61) swallows every read error without a log line. No real client was seen sending empty input, and the EAGAIN case was forced on Linux, so the likelihood is low; Medium already counts that.",
+   "how": "run",
+   "route": "fix-here-win",
+   "route_why": "guard gets stricter; how a failed stdin read looks on Windows needs a check there",
+   "better_fix": "As suggested, plus: a failClosed guard also refuses input that parses to something other than an object (null, a number, a list), and every read error is logged. Do it in one change with 11, which touches the same function.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-HKPROC-02",
+   "verdict": "confirmed",
+   "severity": "Medium",
+   "why": "Re-run: a node -e while(true) poller that sleeps (CPU 0), one with the nohup bit and handed to init in the Git Bash table, and C:\\Users\\me\\projects\\load-lab\\heavy.mjs are all \"would stop\". verdict (procscan.js:487) decides before isBusy and leftByKilledShell; heavy.mjs:933-937 does end itself once its caller is gone.",
+   "how": "run",
+   "route": "fix-here-win",
+   "route_why": "sweep verdict; the Windows-only burner test needs a run there",
+   "better_fix": "Burner: stop only when isBusy and, for a process in the Git Bash table, no nohup bit; otherwise go on to the normal checks. heavy.mjs: match a path ending in /scripts/heavy.mjs (any folder) and not the config dirs of the clients by name: DESIGN.md:41 keeps other clients' paths out of the code, and the test entry C:/Users/x/.claude/scripts/heavy.mjs must still match. Entries 801 and 805 of the dry test and the Windows test of a real burner (sweep.test.mjs:873, k = 0) need CPU time in their data; the expected verdicts stay.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-HKPROC-03",
+   "verdict": "severity_changed",
+   "severity": "Low",
+   "why": "Re-run with TEMP as a second name of the folder: the profile of a listed, running browser is deleted; with equal spelling it is kept. Lowered: only this client's own throwaway test profiles are touched (the persistent folder is skipped, sweep.js:181), and it needs both a differently spelled path and a profile folder unchanged for an hour while the browser runs. The worst result is a broken test browser.",
+   "how": "run",
+   "route": "fix-here-win",
+   "route_why": "8.3 names and junctions exist only on Windows",
+   "better_fix": "",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-HKPROC-04",
+   "verdict": "confirmed",
+   "severity": "Medium",
+   "why": "Measured on the Node 24 of the wrapper with an undeletable file: maxRetries 3 with retryDelay 1000 takes 10001 ms, with 2000 takes 20000 ms, against the 7000 ms reserve. The --report hook has a 30 s limit (settings.json:93), and the load line and the seen file are written only after the deletion.",
+   "how": "run",
+   "route": "fix-here-win",
+   "route_why": "the retry waits on a locked folder need a check on Windows",
+   "better_fix": "As suggested. The same reserve also covers the plain run at Claude's SessionEnd: 50 s + 20 s passes its 60 s limit, so test that budget too. With the right reserve (21 s) the start run would have about 7 s left for the query, so the start needs the single short retry, not only the new formula.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-HKPROC-05",
+   "verdict": "severity_changed",
+   "severity": "Low",
+   "why": "Re-run: npx is stopped, the server is neither stopped nor reported; npm's own cmd-shim writes \"%dp0%\\..\\@playwright\\mcp\\cli.js\", so the test path @playwright/mcp\\\\cli.js is one no shim produces. Lowered: the pinned server (0.0.84) ends itself when its stdin closes (setupExitWatchdog in playwright-core, forced after 15 s), so a crashed client rarely leaves one behind; the sweep is only the second net.",
+   "how": "run",
+   "route": "fix-here-win",
+   "route_why": "the real command line of the server needs one look on Windows",
+   "better_fix": "",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-HKPROC-06",
+   "verdict": "confirmed",
+   "severity": "Medium",
+   "why": "Re-run of redactCommandLine: all 12 listed forms keep the secret readable, while --password is masked. describe() writes to hooks.log and stale-processes.mjs:285 prints the same text into the conversation. It takes an orphan with such a command line, hence not higher.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "pattern text and tests only",
+   "better_fix": "As suggested, and keep every entry of the test's normals list unmasked (/p:Configuration=Release above all); add http://host:8080/a@b as a normal so the last-@ rule does not mask an ordinary address.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-HKPROC-07",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Re-run of the chain: only 23, 22 and 21 are stopped; sh 24 (dead Windows parent, live Git Bash parent) and the busy node 25 below it are not stopped or reported. withToolDescendants (procscan.js:552-564) looks at the Windows parent only; runsBelow in the skill also follows the Git Bash parent and session leader.",
+   "how": "run",
+   "route": "fix-here-win",
+   "route_why": "process trees of Git Bash need a check on Windows",
+   "better_fix": "",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-HKPROC-08",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Run with a pwsh that prints \"stopped 851\" and hangs and a powershell.exe that fails: the skill prints \"PowerShell could not be run: nothing was stopped\" and exits 1. stopIfUnchanged (procscan.js:514-518) reads the output only at status 0.",
+   "how": "run",
+   "route": "fix-here-win",
+   "route_why": "uses PowerShell to stop processes",
+   "better_fix": "",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-HKPROC-09",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Re-run: an idle orphan node C:\\dev\\lighthouse-ui\\server.js is announced as \"busy orphaned processes ... 0 % of a core\". verdict (procscan.js:497-498) reports without isBusy, and isLighthouse searches the whole command line.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "wording and a name match, testable with a fixed list",
+   "better_fix": "As suggested; isLighthouse is also used by the skill and by isOwnLighthouse, so the narrower match must keep node_modules\\lighthouse\\cli\\index.js, npx lighthouse and the .bin shim form.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-HKPROC-10",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Ran the real quoteForCmd through a model of the cmd and C argument rules: C:\\x\\%name%\\a.ts, C:\\my dir\\%20.ts and a\\%b are garbled and swallow the next argument; say \\\"hi\\\" loses its backslashes. The suggested doubling gives every case back unchanged in the same model. Not run under a real cmd.exe.",
+   "how": "run",
+   "route": "fix-here-win",
+   "route_why": "cmd.exe quoting; the existing test runs only on Windows",
+   "better_fix": "",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-HKPROC-11",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Re-run: input {\"a gives exit 2 with \"hooks folder incomplete or unusable ... Use: reinstall this client\". isBrokenInstall (proc.js:410) counts every SyntaxError, and JSON.parse in readInput throws one.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "message and error sorting only; the guard still refuses",
+   "better_fix": "",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-HKPROC-12",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Both adapters start sweep.js only plain or with --orphans (copilot-adapter.mjs:562, 741; codex-adapter.mjs:541, 646, 724), so the --report budget is unused there; proc.js:15 and sweep.test.mjs:2 name a --quick mode that no code reads. D-128 keeps the map in client.json but does not cover unused keys. One claim is wrong: the OpenCode test does not refuse an unused budget (see R4-HKPROC-V1).",
+   "how": "read",
+   "route": "owner",
+   "route_why": "class 2: hook time-out values in clients/*/files/** (the two comments alone are fix-here)",
+   "better_fix": "Correct the two comments now (fix-here). Removing the two budget entries is the owner's choice. Do not copy the OpenCode check to the other clients: it cannot fail. Compare the keys with the scripts and flags each adapter really starts.",
+   "duplicate_of": "",
+   "settles": ""
+  }
+ ],
+ "new_findings": [
+  {
+   "id": "R4-HKPROC-V1",
+   "area": "1.8",
+   "area_name": "Testing",
+   "severity": "Low",
+   "reason": "A test that is meant to catch wrong or unused hook budgets on OpenCode can never fail",
+   "title": "The OpenCode budget test compares client.json with itself",
+   "location": [
+    "tests/opencode/config.test.mjs:19",
+    "tests/opencode/config.test.mjs:22",
+    "tests/opencode/config.test.mjs:25",
+    "clients/opencode/files/hooks/guard-core.mjs:130",
+    "core/hooks/cc/proc.js:16"
+   ],
+   "symbol": "every guard script the plugin starts has a time budget in lib.js equal to its timeout",
+   "evidence": "guard-core.mjs:130 `HOOK_TIMEOUTS_MS = client ? client.hookBudgetsMs : {}` and proc.js:16 `HOOK_TIME_BUDGETS_MS = client.hookBudgetsMs` read the same map. Run (HKPROC-v2): with \"no-such-hook.js\": 30000 added and pre-bash.js set to 99000 in OpenCode's client.json the test still passes.",
+   "scenario": "1. Someone adds a budget for a mode the plugin never starts (such as sweep.js --report, as Copilot and Codex carry), or removes the entry of a script it does start (the plugin then falls back to 10 s and the hook has no budget of its own). 2. Both sides of the comparison change together. 3. The test stays green although its name says the budgets were checked. tests/isolation/dynamic.test.mjs:489 catches only a budget whose script file never runs, not an unused flag, a wrong value or a missing key.",
+   "root_cause": "The two tables were once separate; since both read client.json the comparison has no second source.",
+   "fix": "Compare the hookBudgetsMs keys with the scripts and flags guard-core.mjs really starts (its run() calls and the detached sweep runs), in both directions, and keep the check that the plugin's kill time is the budget plus its margin.",
+   "fix_files": [
+    "tests/opencode/config.test.mjs"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "opencode"
+   ],
+   "test_idea": "Add the key sweep.js --report to a copy of client.json, then remove the stop.js key: the test must fail both times.",
+   "windows_only": false,
+   "verified_live": true,
+   "route": "fix-here",
+   "route_why": "test only, made stricter"
+  }
+ ]
+}

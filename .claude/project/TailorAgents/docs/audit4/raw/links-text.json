@@ -1,0 +1,26 @@
+{
+  "R4-RULES-02": {
+    "keep": "R4-CFOPENCODE-01",
+    "why": "Same clause in the Bypass bullet, clients/opencode/phrases.json:140. Dropping the \"always\" clause, the fix of both, repairs both. The kept one has the check against the @opencode/core source and the exact cut."
+  },
+  "R4-CFOPENCODE-08": {
+    "keep": "R4-RULES-07",
+    "why": "Same false exception (\"the guard's own ask-first dialogs excepted\") in the Plan line, clients/opencode/phrases.json:141. The replacement sentence of the kept one leaves it out and also corrects the edit dialog in the same line."
+  },
+  "R4-CFCOPILOT-07": {
+    "keep": "R4-SKFRESH-12",
+    "why": "Same slot fresh-pc-setup-2 of the same three clients leaves out ghidra-mcp and rea. Naming both servers there, with the way to add them, repairs both; the kept one also covers the PC that did not choose the group. The extra remark on microsoft-docs in the text is in R4-CFCODEX-01, which stays."
+  },
+  "R4-CFOPENCODE-09": {
+    "keep": "R4-SKFRESH-12",
+    "why": "Same sentence, clients/opencode/phrases.json:62, names three of five servers. The kept one names ghidra-mcp and rea in that slot, and in the Copilot and Codex slots with the same gap."
+  },
+  "R4-SWOWNER-12": {
+    "keep": "R4-SWPARITY-03",
+    "why": "Same section of docs/MANUAL.md (6. Configure after installing, lines 248-269) written for Claude Code only. The kept fix gives the config dir per client, the command per client and the table of settings and rules files; its better_fix adds that the user file counts per client and that --project is read by all four."
+  },
+  "R4-DOCFACTS-06": {
+    "keep": "R4-PTASKS1-01",
+    "why": "Same path in docs/CLIENT-FACTS.md:86. The kept one lists this line and file and gives the same replacement (%LOCALAPPDATA%\\GitHubCopilotCLI\\copilot.exe); its better_fix also changes the two tests that better_fix of this one names."
+  }
+}

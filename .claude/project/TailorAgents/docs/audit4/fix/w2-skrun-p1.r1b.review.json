@@ -1,0 +1,31 @@
+{
+ "packet": "w2-skrun-p1",
+ "round": "r1b",
+ "verdict": "ok",
+ "issues": [
+  {
+   "task": "OAP-AUD4-W2-SKRUN-03",
+   "severity": "should",
+   "place": "core/skills/flake-triage/SKILL.md:12",
+   "problem": "The advice -p '<the test's name>' and the proof standard \"all green and with the test named in the log\" (line 56) go wrong in two ordinary uses. (1) A skipped test is named in the log too, so 10 runs in which the test was skipped count as the proof. Tests that skip for a missing tool or on one platform are usual on Windows. (2) Runners that do not print the names of passed tests by default fail every good run.",
+   "proof": "Trial logs/w2sr-r1b.log at 9176f5b. (1) node --test with test('saves the draft', { skip: 'no bash here' }, ...) and -p 'saves the draft': VERDICT PASS, PASS 1/1, while the log says pass 0, skipped 1. (2) -p test_saves_the_draft -- python3 -m pytest test_a.py: VERDICT FAIL (required pass line missing) on a green run; with pytest -v it passes. By its documentation dotnet test at default verbosity does not list passed tests either (not run here, no dotnet).",
+   "change": "In the sentence about -p: the pattern is the line of a passed test, not only its name (for node --test for example '^(✔|ok [0-9]+ -) <name>'), and a runner that prints no names needs its verbose option (pytest -v, dotnet test --logger \"console;verbosity=normal\"). A test with a skipped test beside the name-pattern test pins it."
+  },
+  {
+   "task": "OAP-AUD4-W2-SKRUN-04",
+   "severity": "should",
+   "place": "core/skills/flake-triage/scripts/repeat_run.sh:85",
+   "problem": "A copy that exits with an error is reported as \"less load than asked\", also when it ran nearly to the end. The copy is the test itself, so for a test with its own state (the only case in which -P is allowed) this is a red run of the test under load: the flake is not fixed. The message and SKILL.md:57 only call the run not loaded enough, so the agent repeats it instead of looking at the red. The output of the copy is thrown away.",
+   "proof": "Trial logs/w2sr-r1b.log, -P 2 with a command whose first finisher fails after 2 s: 'warning: run 1: copy 1 ended with exit 1 after 2011 of 2325 ms: less load than asked', then 'PASS 1/1', exit 0. The copy gave load for 86% of the run; what it shows is a failing test.",
+   "change": "Use a separate text for a copy with an exit code other than 0 (for example \"copy 1 of the test failed with exit 1 under load\") and say in SKILL.md:57 that such a line is a red of the test, unless the copies share state. Keep \"less load\" for copies that ended early with exit 0."
+  },
+  {
+   "task": "OAP-AUD4-W2-SKRUN-04",
+   "severity": "should",
+   "place": "core/skills/flake-triage/scripts/repeat_run.sh:80",
+   "problem": "The time a copy lasted is compared with the time of the whole verdict.sh call, which includes the start of bash and the greps and sed before and after the test. In Git Bash each program start is much slower than on Linux, so for a short test this overhead can be longer than the test. Then every -P run warns although the copies ran beside the whole test, and by SKILL.md:57 no such run counts: the proof cannot be reached with -P.",
+   "proof": "Trial logs/w2sr-r1b.log, a node --test file with one quick test and -P 2: no warning with normal tools; with grep and sed made 60 ms slower, a stand-in for slow program starts, 3 of 3 runs warn ('copy 1 ended with exit 0 after 190 of 416 ms') and the last line says '3 run(s) with less load than asked'. The builder's own trial on Linux (logs/w2sr-trial.log, compat) also has a false warning: 14 of 32 ms. Not measured on Windows; the windows_checks do not name a short test.",
+   "change": "Measure the command and not the judge: for example take the end time from the last write to the log, or ignore a difference below a fixed time such as 2 s. Add a windows_checks line: repeat_run.sh 3 -P 2 -- node --test <a file with one quick test> prints no warning."
+  }
+ ]
+}

@@ -1,0 +1,23 @@
+{
+ "packet": "w3-skre-p3",
+ "round": "r1a",
+ "verdict": "ok",
+ "issues": [
+  {
+   "task": "OAP-AUD4-W3-SKRE-13",
+   "severity": "should",
+   "place": "core/skills/re-triage/scripts/triage.py:1210",
+   "problem": "secret_ish_lines no longer stops after 15 strings with a value. To count the rest it masks every later hit in full: redact(text), redact(text, followers=True) and a third redact in secret_window. A file with a secret name in most of its lines therefore takes three to four times as long as before.",
+   "proof": "Log w3-skre-p3-r1a-t2, two runs each: a 16.6 MB JSON-lines file with an accessToken in each of 150,000 lines took 24.8 s and 18.2 s before the packet and 80.3 s and 75.7 s after it. Log w3-skre-p3-r1a-t1: 37.7 MB of script lines that each hold a password took 41.0 s before and 158.8 s after, longer than the 120 s time limit of a normal command. Ordinary targets (libmergedlo.so, typescript.js) did not change.",
+   "change": "Once with_value holds 15 entries, count the further strings that looks_secret_ish accepts without masking them and without cutting a window (for example a set of the raw strings), or take the masked text already at hand instead of masking again in secret_window."
+  },
+  {
+   "task": "OAP-AUD4-W3-SKRE-12",
+   "severity": "should",
+   "place": "core/skills/re-triage/scripts/triage.py:1339",
+   "problem": "A file whose lstat fails is still counted as 'special (FIFO/socket/device)', because _is_regular turns the OSError into False. It is not in the unreadable count and there is no 'scan is not complete' note. So a folder that can be listed but not entered still looks like an empty one.",
+   "proof": "Log w3-skre-p3-r1a-t1, lines A and A2: a folder with mode 0444 and two ordinary files gives 'directory (0 files scanned)', 'SKIPPED     : 0 unreadable, 2 special (FIFO/socket/device)', no note, exit 0. Seen on Linux only; not checked on Windows.",
+   "change": "In triage_directory do the lstat inside the try block, so that its OSError goes into the unreadable list, and count as special only what lstat shows to be no regular file."
+  }
+ ]
+}

@@ -1,0 +1,88 @@
+{
+ "packet": "w2-hooks-p3",
+ "tasks": [
+  {
+   "red_first": true,
+   "verdict_changes": [],
+   "renamed_tests": [],
+   "windows_checks": [
+    "in a project with AGENTS.local.md start Codex and Copilot and ask for a rule that is only in that file: both know it"
+   ],
+   "options": [],
+   "patch": "",
+   "task": "OAP-AUD4-W2-HOOKS-13",
+   "outcome": "fixed",
+   "commits": [
+    "session-start: the project's AGENTS.local.md is printed for Codex and Copilot, which do not read it themselves, up to 4000 characters and from the main worktree when a linked one has none"
+   ],
+   "why": "Codex and Copilot do not read AGENTS.local.md, where their rules send personal overrides, and nothing said so. Following both better_fix texts (R4-CFCODEX-04 and the dropped R4-CFCOPILOT-10), session-start.js now prints the file of the repo top (the cwd outside git) under a line with its path when client.json has showLocalInstructions, which only these two set. It shows 4000 characters and names the file for the rest (Codex keeps only a preview of a hook output over about 2500 tokens, CLIENT-FACTS). A linked worktree without its own copy shows the main worktree's. An unreadable file gives a line with the error code. The rule text of both clients says it is shown at the start: codex 0 bytes more, copilot 3 fewer. OpenCode's text is left alone, as the finding says. Red run w2hk3-red, green w2hk3-g1 and w2hk3-g3.",
+   "tests": [
+    "tests/hooks/session-start.test.mjs: session-start prints the personal instruction file of the repo top (and the four tests after it)",
+    "tests/hooks/hook-lib.test.mjs: client.js refuses a client.json with any one field missing or of the wrong type",
+    "tests/parity.test.mjs",
+    "tests/codex/budget.test.mjs",
+    "tests/rule-size.test.mjs"
+   ]
+  },
+  {
+   "red_first": true,
+   "verdict_changes": [],
+   "renamed_tests": [],
+   "windows_checks": [
+    "with a file held open in a browser-profiles folder of the client's temp folder that is over an hour old: node <config dir>/hooks/cc/sweep.js --report prints its load line with \"still locked 1\" about 0.6 s later than without the folder; a plain run ends about 20 s later"
+   ],
+   "options": [],
+   "patch": "",
+   "task": "OAP-AUD4-W2-HOOKS-14",
+   "outcome": "fixed",
+   "commits": [
+    "sweep: a locked profile folder is tried only once more, for a fraction of a second, at the session start, and the time kept for its retries is the time Node really waits"
+   ],
+   "why": "Node waits attempt x retryDelay after every attempt, the last one too, so 3 retries of 2000 ms take 20 s, not 6. The reserve now comes from that formula. At the session start (--report) a locked folder gets one retry of 200 ms (0.6 s in all), counts as locked, and the session end tries it again. The plain run keeps its three retries and stops starting new folders 21 s before its limit. Checked on Node 24.24.0 with an undeletable file: 1 retry of 1000 ms takes 3001 ms; on Linux a delay under 1 s is rounded down to 0. The test runs the sweep on a clock of its own that adds these waits: every run stays under 60 s, and the start under 5 s plus the time of its query. Red run w2hk3-red, green w2hk3-g2 and w2hk3-g3.",
+   "tests": [
+    "tests/hooks/sweep.test.mjs: locked profile folders never hold a run beyond its hook's time limit, and the session start only briefly"
+   ]
+  },
+  {
+   "red_first": true,
+   "verdict_changes": [],
+   "renamed_tests": [],
+   "windows_checks": [],
+   "options": [],
+   "patch": "",
+   "task": "OAP-AUD4-W2-HOOKS-15",
+   "outcome": "fixed",
+   "commits": [
+    "stop: a wip memory that another session wrote in the launch folder is named as such, to continue or delete only when this session took over its task, and the note after a compaction says so too"
+   ],
+   "why": "findWipFile returned the launch folder's wip.md without saying that another session wrote it, so the stop told this session to finish or delete it. As in the better_fix, the block stays and only the text changes: findWipFile returns { file, otherSession }, and for another session's file the stop says to continue or delete it only if this session took over its task, otherwise to leave it, say so in one line and stop again. The note after a compaction says the same. A wip without frontmatter names no session and keeps the old text. The CLIENT-FACTS line is in the handover. Red run w2hk3-red15, green w2hk3-g3.",
+   "tests": [
+    "tests/hooks/stop.test.mjs: another session's wip memory in the launch folder -> 2 with its own advice",
+    "tests/hooks/session-start.test.mjs: after a compaction session-start says when another session wrote the wip file in the launch folder"
+   ]
+  },
+  {
+   "red_first": true,
+   "verdict_changes": [],
+   "renamed_tests": [],
+   "windows_checks": [],
+   "options": [],
+   "patch": "",
+   "task": "OAP-AUD4-W2-HOOKS-16",
+   "outcome": "fixed",
+   "commits": [
+    "stop: tests pin that the first stop in a repo the session did not start in tells the session's edits, deletes and renames from the user's own by the time of the file or its folder"
+   ],
+   "why": "Tests only: the hook is right. Six cases in which the first stop in the repo comes after the change (edited, new, deleted, deleted at the repo top, renamed, deleted with its folder), each once from after the session start (2) and once from before it (0). Red shown by mutation: with return false as the first line of changedSince all six fail in all four clients (run w2hk3-red); green w2hk3-g1 and w2hk3-g3.",
+   "tests": [
+    "tests/hooks/stop.test.mjs: the first stop in a repo the session did not start in: ... (6 tests per client)"
+   ]
+  }
+ ],
+ "needs_files": [
+  "core/hooks/cc/client.js",
+  "tests/hooks/hook-lib.test.mjs",
+  "tests/hooks/session-start.test.mjs"
+ ],
+ "notes": "The commit of task 16 lies before those of 14 and 15. docs/CLIENT-FACTS.md and docs/MANUAL.md texts are in /home/user/a4/work/handover/w2-hooks-p3.md. The logs w2hk3-green.* are of an earlier packet. Not covered: neither Codex nor Copilot is recorded to run a session start after a compaction, so whether the printed local instructions survive one there is open."
+}

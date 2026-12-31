@@ -1,0 +1,27 @@
+{
+ "packet": "w2-inst-p3",
+ "tasks": [
+  {
+   "task": "OAP-AUD4-W2-INST-11",
+   "outcome": "windows",
+   "commits": [],
+   "why": "Moved to a patch by the coordinator: it moves the code that chooses what uninstall.ps1 removes, and no uninstall run is possible on Linux (owner decision 3). Read-YesNo, Select-ClientPart, Get-AppPickName, Get-AppPickItem, Assert-KeepName, Read-ItemPick and Add-PickedApp, with the two part lists Select-ClientPart reads ($ClientParts, $SetupParts), moved word for word from uninstall.ps1 to installer/remove.ps1. The keep-all question and the last question became Test-KeepAll and Test-GoAhead with the same conditions and texts as before, so what a run removes does not change; that is why the change is in the branch and not a patch. The tests load remove.ps1 and answer through a stand-in Read-Host. How the run in uninstall.ps1 uses the answers is checked from its text only, because a test has no console. Covers R4-DIFF6-01 (Assert-KeepName is moved and tested too). R4-INREMOVE-04 (-Keep and -Tools ignored by the list) changes what is uninstalled and has its own task WINFIX-08; it stays open, and no new test pins it. The Recycle Bin text test read the last question from uninstall.ps1; it now reads it from installer/remove.ps1 and checks that file as well.",
+   "tests": [
+    "tests/install/uninstall.test.mjs > console: the run of uninstall.ps1 asks through the tested functions, takes the picked names only from the list, and a no at the last question stops it (runs here, red before)",
+    "tests/install/uninstall.test.mjs > console: a number, a name or all in the one list picks what is uninstalled, Enter keeps everything, an unknown answer asks again (skips here, needs pwsh)",
+    "tests/install/uninstall.test.mjs > console: only a yes keeps every program, removes a part or goes ahead; -Parts, -KeepApps and a dry run ask nothing (skips here, needs pwsh)"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "renamed_tests": [],
+   "windows_checks": [
+    "changed without a Windows run: `node tools/run-tests.mjs tests/install/uninstall.test.mjs`",
+    "in a real console: `uninstall.ps1 -Clients claude -DryRun` without -Parts: the keep-all question, the part questions and the one list appear, and the plan shows what was picked"
+   ],
+   "options": [],
+   "patch": "/home/user/a4/work/patches/OAP-AUD4-W2-INST-11.patch"
+  }
+ ],
+ "needs_files": [],
+ "notes": "red_first holds for the text test that runs on Linux. The two pwsh tests cover code that worked before (the finding is missing tests), so they had no red run on the repo. Both were tried in an own pwsh snippet outside the repo, with a copy of the moved functions and Get-ListText only: they pass, and one of the two fails for each of four planted faults (list numbers shifted, Enter picks all, a picked program is also returned as a tool, n counts as yes). No repo script was run. ps-check: 0 findings; the scoped run of uninstall.test.mjs and analyzer.test.mjs: 3 pass, 38 skip, 0 fail. Review point r1b (tests/install/uninstall.test.mjs:495) goes with the patch."
+}

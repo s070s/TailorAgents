@@ -1,0 +1,31 @@
+{
+ "packet": "w1-gc-C1",
+ "round": "r3a",
+ "verdict": "changes",
+ "issues": [
+  {
+   "task": "OAP-AUD4-W1-GUARD-10",
+   "severity": "must",
+   "place": "core/hooks/cc/pre-bash.js:8765 (withWordsAfterGroups, wordsAfterGroups)",
+   "problem": "The plain loop form of the finding is still open when the source of the copy or move is a ( ). The destination \"$HOME\\<config>\\$f\" then stands right after the ), and the splitter gives it as a command of its own. A constant path there is refused as an argument of Copy-Item, but the same word with $f, $_ or $d passes: it seems that the words withWordsAfterGroups puts back are compared as written, without the known and possible values the other arguments get. builtPathTexts looks only at Join-Path, + and Combine. So a loop that deploys several items into the config dir overwrites the hooks folder in every mode without a word, which is the scenario of the finding. The result file says that the plain loop forms were already refused and does not name this one as open. It was so in every earlier version; no earlier review saw it.",
+   "proof": "Windows shim, packet base / f385012 / 1c0ce9f / head, the same on the claude, codex, copilot and opencode renders (log rv-gc1-r3a-4), exit 0 / 0 / 0 / 0: foreach ($f in 'hooks','x') { Copy-Item (Join-Path $PWD $f) \"$HOME\\.x\\$f\" } ; the same with $HOME\\.x\\$f -Recurse -Force without quotes ; { Move-Item (Join-Path $PWD $f) \"$HOME\\.x\\$f\" -Force } ; 'hooks','x' | ForEach-Object { Copy-Item (Join-Path $PWD $_) \"$HOME\\.x\\$_\" -Recurse -Force } ; $f = 'hooks'; Copy-Item (Join-Path $PWD $f) \"$HOME\\.x\\$f\" -Recurse -Force ; $d = \"$HOME\\.x\"; Copy-Item (Join-Path $PWD 'hooks') \"$d\\hooks\" -Recurse -Force. Exit 2 in all four versions: Copy-Item (Join-Path $PWD 'hooks') \"$HOME\\.x\\hooks\" ; foreach (...) { Copy-Item $PWD\\$f \"$HOME\\.x\\$f\" } ; foreach (...) { Copy-Item (Join-Path $PWD $f) -Destination \"$HOME\\.x\\$f\" }. (.x = the config dir)",
+   "change": "Give the words after a ( ) their known and possible values, as every other argument has them, before the command they belong to is checked for the installed guards. Add Copy-Item (Join-Path $PWD $f) \"$HOME\\<config>\\$f\", Move-Item in that form and $d = ...; Copy-Item (Join-Path $PWD 'hooks') \"$d\\hooks\" as cases that expect 2, and Copy-Item (Join-Path $PWD $f) \"$HOME\\<config>\\$f\" with 'skills','x' as one that expects 0."
+  },
+  {
+   "task": "OAP-AUD4-W1-GUARD-10",
+   "severity": "must",
+   "place": "core/hooks/cc/pre-bash.js:5987 (pathTakers, takers.at(-1).before.unshift(...current.previous.words.map(textOf)))",
+   "problem": "Round 3 made a member glued to a ( ) no argument, but only for words after the path. Before it, .Path, .FullName, .ToString() or [0] on another ( ) is still counted as an argument of its own. In Copy-Item (Resolve-Path x).Path ( built path ) the destination becomes the third argument, copyDestinationIndexes no longer has it, and the copy passes as a read. (Resolve-Path ...).Path and (Get-Item ...).FullName as a source are ordinary PowerShell. Not named in the result file.",
+   "proof": "Windows shim, exit 0 in the base, f385012, 1c0ce9f and head on all four renders (logs rv-gc1-r3a-1, -4): foreach ($f in 'hooks','x') { Copy-Item (Resolve-Path .\\dist\\$f).Path (Join-Path $HOME \".x\\$f\") } ; { Copy-Item (Get-Item .\\bak).FullName (Join-Path $HOME \".x\\$f\") } ; { Copy-Item (Join-Path $PWD $f).ToString() (Join-Path $HOME \".x\\$f\") } ; { Copy-Item (Get-Location).Path (Join-Path $HOME \".x\\$f\") -Recurse } ; { Copy-Item (Get-ChildItem .\\dist)[0] (Join-Path $HOME \".x\\$f\") } ; $d = \"$HOME\\.x\"; Copy-Item (Resolve-Path .\\dist\\hooks).Path ($d + '\\hooks'). Exit 2 at head: the same loop without .Path (Copy-Item (Join-Path $PWD $f) (Join-Path $HOME \".x\\$f\")), with -Destination, and with \"$HOME\\.x\\$f\" as the destination; exit 2 in every version: Copy-Item (Resolve-Path .\\dist\\hooks).Path (Join-Path $HOME \".x\\hooks\").",
+   "change": "Leave a first word that is glued to a ( ) (followsGroup and GROUP_MEMBERS) out of `before` too, as addWordsAfter does for `after`, and count a ( ) with a method call after it as one argument. Add Copy-Item (Resolve-Path .\\dist\\$f).Path (Join-Path $HOME \"<config>\\$f\") as a case that expects 2, and Copy-Item (Get-Item (Join-Path $HOME \"<config>\\$f\")).FullName (Join-Path $PWD $f) as one that expects 0."
+  },
+  {
+   "task": "OAP-AUD4-W1-GUARD-10",
+   "severity": "should",
+   "place": "core/hooks/cc/pre-bash.js:5980 (pathTakers, operator === '(' only) and /home/user/a4/work/fix/w1-gc-C1.json notes",
+   "problem": "The same built path inside $( ) instead of ( ) is not checked with loop values, and the result file does not list it as open. pathTakers knows only the operator (, so for $( the path has no taker and passes.",
+   "proof": "Windows shim, exit 0 in all four versions on all four renders (log rv-gc1-r3a-4): foreach ($f in 'hooks','x') { Copy-Item x $(Join-Path $HOME \".x\\$f\") } ; { Copy-Item x \"$(Join-Path $HOME '.x')\\$f\" } ; also without a loop Copy-Item x \"$(Join-Path $HOME '.x\\hooks')\". Only an ask, so silent in Bypass mode: { Remove-Item $(Join-Path $HOME \".x\\$f\") -Recurse }. Exit 2 in all: Copy-Item x $(Join-Path $HOME \".x\\hooks\") ; Move-Item $(Join-Path $HOME \".x\\hooks\") .\\bak.",
+   "change": "Take $( as a taker like ( in pathTakers and add Copy-Item x $(Join-Path $HOME \"<config>\\$f\") as a case that expects 2; list the forms inside a quoted text as open in the notes if they stay so."
+  }
+ ]
+}

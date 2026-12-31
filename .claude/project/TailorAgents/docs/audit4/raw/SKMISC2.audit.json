@@ -1,0 +1,505 @@
+{
+ "unit": "SKMISC2",
+ "read_full": [
+  "core/skills/source-verified-research/evals/evals.json",
+  "core/skills/tailor-cv/SKILL.md",
+  "core/skills/tailor-cv/evals/evals.json",
+  "core/skills/tailor-cv/reference.md",
+  "core/skills/tailor-cv/scripts/convert.ps1",
+  "tests/skills/tailor-cv-convert.test.mjs",
+  "tests/skills/git-history-ops.test.mjs",
+  "core/skills/source-verified-research/SKILL.md"
+ ],
+ "read_part": [
+  {
+   "path": "clients/claude/phrases.json",
+   "why": "the tailor-cv, temp and skills-dir phrases"
+  },
+  {
+   "path": "clients/opencode/phrases.json",
+   "why": "the tailor-cv, temp and skills-dir phrases"
+  },
+  {
+   "path": "clients/copilot/phrases.json",
+   "why": "the tailor-cv, temp and skills-dir phrases"
+  },
+  {
+   "path": "clients/codex/phrases.json",
+   "why": "the tailor-cv, temp and skills-dir phrases"
+  },
+  {
+   "path": "core/skills/fresh-pc-setup/inventory.json",
+   "why": "prerequisites of tailor-cv (text search over the whole file)"
+  },
+  {
+   "path": "README.md",
+   "why": "the tailor-cv line"
+  }
+ ],
+ "not_read": [],
+ "seeds": [],
+ "findings": [
+  {
+   "id": "R4-SKMISC2-01",
+   "area": "1.8",
+   "area_name": "Data integrity",
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "windows_only": false,
+   "verified_live": false,
+   "severity": "High",
+   "reason": "With a space in the profile path LibreOffice hangs and moves unrelated folders of the user into a SafeMode folder; needs no Word and a long-form TEMP",
+   "title": "The LibreOffice profile address is not percent-encoded: a space in TEMP hangs the conversion and moves the user's folders",
+   "location": [
+    "core/skills/tailor-cv/scripts/convert.ps1:119",
+    "core/skills/tailor-cv/scripts/convert.ps1:29",
+    "core/skills/tailor-cv/scripts/convert.ps1:127"
+   ],
+   "symbol": "Convert-WithLibreOffice",
+   "evidence": "Line 119: $profileUrl = 'file:///' + ($LIBREOFFICE_PROFILE -replace '\\\\', '/'). LibreOffice 24.2.7 on Linux, isolated trial (logs/SKMISC2-2.log), an address of the same raw form file://.../users/First Last/deep/temp/prof: both runs crashed (\"terminate called after throwing ... RuntimeException\"), hung until killed at 45 s, wrote no output, and everything in users/ (sentinel.txt, Other/, First Last/) was moved into users/SafeMode/. With %20 instead of the space it converted and moved nothing. A % in the path crashed too (exit 134).",
+   "scenario": "1. No Word on the PC, so the script falls back to LibreOffice. 2. %TEMP% holds a space (a user name with a space where 8.3 short names are off, or TEMP set to a folder such as D:\\My Temp). 3. soffice cuts the address at the space, takes the folder above \"First Last\" (or D:\\) as its profile and tries to move its contents into SafeMode. 4. The call never returns. Seen on Linux only; on Windows the move is limited by folder rights and open files, and TEMP is often in 8.3 form, which hides the defect.",
+   "root_cause": "A file address is built by joining strings instead of encoding the path.",
+   "fix": "Build it with $profileUrl = [Uri]::new($LIBREOFFICE_PROFILE).AbsoluteUri (encodes spaces, % and non-ASCII letters; check # as well), and refuse with exit 1 when the result still holds a space.",
+   "fix_files": [
+    "core/skills/tailor-cv/scripts/convert.ps1",
+    "tests/skills/tailor-cv-convert.test.mjs"
+   ],
+   "test_idea": "Run -Engine libreoffice with TEMP set to a scratch folder \"a b\\c\" that has sentinel files beside it: exit 0, a PDF, every sentinel in place, no SafeMode folder. A cheap check without LibreOffice: the script text has no file:/// string join."
+  },
+  {
+   "id": "R4-SKMISC2-02",
+   "area": "1.8",
+   "area_name": "Data integrity",
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "windows_only": true,
+   "verified_live": false,
+   "severity": "Medium",
+   "reason": "Unsaved work in another Word document can be thrown away, or its Word stopped",
+   "title": "convert.ps1 quits Word without saving even when that Word also holds the user's documents",
+   "location": [
+    "core/skills/tailor-cv/scripts/convert.ps1:97",
+    "core/skills/tailor-cv/scripts/convert.ps1:41",
+    "core/skills/tailor-cv/scripts/convert.ps1:73",
+    "core/skills/tailor-cv/scripts/convert.ps1:56"
+   ],
+   "symbol": "Convert-WithWord",
+   "evidence": "Line 97: $word.Quit($WORD_CLOSE_WITHOUT_SAVING), run whenever Word has not exited, with no look at $word.Documents.Count. Lines 40-41 say COM \"may hand back a Word that was already open\" and promise \"a Word the user opened is never stopped\"; that promise covers only the time limit, not Quit.",
+   "scenario": "a) COM hands back an open Word (the case the comment names): $wordProcess is $null, line 73 hides the user's windows and line 97 quits it with wdDoNotSaveChanges. b) The user opens a document while a conversion runs (up to 240 s) and Word opens it in the running instance: the same Quit, or the time limit's Stop-Process, drops the edits without a prompt. Read from the code; not tried on Windows.",
+   "root_cause": "The clean-up treats the Word instance as its own without checking what else is open in it.",
+   "fix": "After closing the own document: when $word.Documents.Count is above 0, or the instance was visible before line 73, set Visible back to $true and only release the COM object; quit only an instance with no other document. Let the time limit do the same check where it can.",
+   "fix_files": [
+    "core/skills/tailor-cv/scripts/convert.ps1",
+    "tests/skills/tailor-cv-convert.test.mjs"
+   ],
+   "test_idea": "On Windows: open a second document in the instance the script uses during a slow PDF conversion; after the run that document is still open and Word is visible."
+  },
+  {
+   "id": "R4-SKMISC2-03",
+   "area": "1.8",
+   "area_name": "Data integrity",
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "windows_only": false,
+   "verified_live": false,
+   "severity": "Medium",
+   "reason": "A second application to the same company overwrites the first CV, hand edits included, with no question",
+   "title": "The CV file name has no role and nothing says what to do when the file already exists",
+   "location": [
+    "core/skills/tailor-cv/SKILL.md:80",
+    "core/skills/tailor-cv/SKILL.md:87",
+    "core/skills/tailor-cv/scripts/convert.ps1:132",
+    "core/skills/tailor-cv/scripts/convert.ps1:79"
+   ],
+   "symbol": "7. Build the CV files",
+   "evidence": "SKILL.md:80 \"File names: `<First Last> - CV - <Company>.docx` and `.pdf` in the save folder.\" The job notes (line 100) do carry <Role>. A search of SKILL.md and reference.md for overwrite/exist finds no rule. convert.ps1:132 is Move-Item ... -Force and line 79 exports over the target. The guard is silent about cp/Copy-Item onto that name (logs/SKMISC2-1.log, exit 0).",
+   "scenario": "1. The user applies for role A at Acme, edits the CV by hand and sends it. 2. Later role B at Acme with the same save folder (or a rerun of role A). 3. Step 7 copies the master onto \"<First Last> - CV - Acme.docx\" and exports over the PDF: the sent version and the edits are gone. 4. When last time's tailored CV in that folder is given as the master, the copy target is the master itself, against \"never changed\".",
+   "root_cause": "The names identify the company, not the application, and there is no check for existing files.",
+   "fix": "In step 7: when any of the four target files exists, or a target is the master's own path, never overwrite: ask once, or add the role, then a number, to the name. Same rule for the job notes.",
+   "fix_files": [
+    "core/skills/tailor-cv/SKILL.md",
+    "core/skills/tailor-cv/evals/evals.json"
+   ],
+   "test_idea": "Eval: save folder already holds \"<First Last> - CV - Acme.docx\"; the run keeps it and saves under another name or asks."
+  },
+  {
+   "id": "R4-SKMISC2-04",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "fix_skill": "tailor-cv",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "windows_only": false,
+   "verified_live": false,
+   "severity": "Medium",
+   "reason": "On a PC set up only from this repo's toolkit, reading a PDF master and every check of the result fail with no way on",
+   "title": "The skill needs pdftotext, pdfinfo, pdftoppm and pdffonts, which no toolkit list names and which have no fallback",
+   "location": [
+    "core/skills/tailor-cv/SKILL.md:26",
+    "core/skills/tailor-cv/SKILL.md:92",
+    "core/skills/tailor-cv/SKILL.md:94",
+    "core/skills/tailor-cv/SKILL.md:111",
+    "clients/claude/phrases.json:278",
+    "README.md:92"
+   ],
+   "symbol": "1. Read the master CV; 8. Check the CV",
+   "evidence": "git grep for poppler, pdfinfo, pdftoppm, pdftotext and xpdf over the whole tree finds only this skill and its phrases: fresh-pc-setup/inventory.json has no entry, README.md:92 names only \"Word or LibreOffice\". SKILL.md handles a missing Word or LibreOffice, not a missing Poppler.",
+   "scenario": "1. A fresh PC with the essential tools. 2. The user asks for a tailored CV. 3. `pdfinfo` or `pdftoppm` is not found, so the page count, the look at each page and the ATS text check cannot run; for OpenCode, Copilot and Codex the .docx master cannot be read either, because they read it through its PDF. 4. The agent either skips the checks or looks for an install, which is ask-first and has no named package.",
+   "root_cause": "A prerequisite was assumed from the PC the skill was written on.",
+   "fix": "Name Poppler as a prerequisite in SKILL.md step 0: check `pdftoppm -v` first; if missing, say so and ask before installing the one named package, or go on and report which checks were not done. The toolkit entry itself is the owner's choice.",
+   "fix_files": [
+    "core/skills/tailor-cv/SKILL.md",
+    "core/skills/fresh-pc-setup/inventory.json",
+    "README.md"
+   ],
+   "test_idea": "A check that every external program a skill's commands name is in inventory.json or marked as a prerequisite in the skill."
+  },
+  {
+   "id": "R4-SKMISC2-05",
+   "area": "1.19",
+   "area_name": "Concurrency",
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "windows_only": false,
+   "verified_live": false,
+   "severity": "Low",
+   "reason": "Two conversions at the same time without Word: one always fails with a message that hides why",
+   "title": "All LibreOffice conversions share one profile, so parallel runs fail",
+   "location": [
+    "core/skills/tailor-cv/scripts/convert.ps1:29",
+    "core/skills/tailor-cv/scripts/convert.ps1:117",
+    "core/skills/tailor-cv/scripts/convert.ps1:118"
+   ],
+   "symbol": "$LIBREOFFICE_PROFILE",
+   "evidence": "Trial with LibreOffice 24.2.7 (logs/SKMISC2-3.log): two conversions at once on one shared profile, 5 rounds: each round one run gave exit 1 and no file. With one profile per run, 3 rounds: all 6 converted. The work folder has $PID in its name (line 116), the profile does not.",
+   "scenario": "The global rules tell the agent to batch independent calls. It converts the CV and the job notes in one message; one of the two ends with exit 1 \"Program ended with non-zero exit code\", which SKILL.md explains as \"the conversion failed\".",
+   "root_cause": "Only the output folder was made private per run.",
+   "fix": "Use a profile folder per run (libreoffice-profile-$PID inside the work folder) and delete it with the work folder in a finally block; or take a named mutex around the call when the slower first start matters.",
+   "fix_files": [
+    "core/skills/tailor-cv/scripts/convert.ps1",
+    "tests/skills/tailor-cv-convert.test.mjs"
+   ],
+   "test_idea": "Start two -Engine libreoffice runs together; both exit 0 with a PDF."
+  },
+  {
+   "id": "R4-SKMISC2-06",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "windows_only": false,
+   "verified_live": false,
+   "severity": "Low",
+   "reason": "A stuck converter blocks the caller, and later runs fail while it lives",
+   "title": "LibreOffice has no time limit, and Word has none when two conversions start together",
+   "location": [
+    "core/skills/tailor-cv/scripts/convert.ps1:127",
+    "core/skills/tailor-cv/scripts/convert.ps1:71",
+    "core/skills/tailor-cv/scripts/convert.ps1:44",
+    "core/skills/tailor-cv/SKILL.md:88"
+   ],
+   "symbol": "Convert-WithLibreOffice, Get-NewWordProcess",
+   "evidence": "Line 127 calls & $soffice and waits; $TimeoutSeconds goes only to Convert-WithWord (line 158). In the trials soffice hung until killed (exit 124). Line 71: no watchdog when Get-NewWordProcess returns $null, which it does for any count other than 1 (line 44), with no message.",
+   "scenario": "a) soffice hangs on a damaged file or profile: the script waits for ever; when the shell tool kills pwsh, soffice stays alive and holds the shared profile, so the next runs fail too. b) Two convert.ps1 runs start Word within the same second: both see two new WINWORD processes, neither gets a limit, and a hidden password prompt waits for ever although SKILL.md says Word is stopped after -TimeoutSeconds.",
+   "root_cause": "The limit was added for one engine and depends on finding exactly one new process.",
+   "fix": "Start soffice as a process, wait $TimeoutSeconds, then stop its process tree and exit 1 with the time-out message. For Word, serialise the start with a named mutex so the new process is always found, or fail with a message when it is not.",
+   "fix_files": [
+    "core/skills/tailor-cv/scripts/convert.ps1",
+    "core/skills/tailor-cv/SKILL.md",
+    "tests/skills/tailor-cv-convert.test.mjs"
+   ],
+   "test_idea": "Put a stand-in soffice.com that sleeps first on PATH, run with -Engine libreoffice -TimeoutSeconds 2: exit 1 with the time-out message and no process left."
+  },
+  {
+   "id": "R4-SKMISC2-07",
+   "area": "1.8",
+   "area_name": "Error handling",
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "windows_only": false,
+   "verified_live": false,
+   "severity": "Low",
+   "reason": "The owner or agent is told to install or wait for something that is not the problem, and the tests skip instead of failing",
+   "title": "Any failure to start Word is reported as \"not installed\", and any exit of Word as a time-out",
+   "location": [
+    "core/skills/tailor-cv/scripts/convert.ps1:67",
+    "core/skills/tailor-cv/scripts/convert.ps1:162",
+    "core/skills/tailor-cv/scripts/convert.ps1:165",
+    "core/skills/tailor-cv/scripts/convert.ps1:90",
+    "tests/skills/tailor-cv-convert.test.mjs:19"
+   ],
+   "symbol": "Convert-WithWord",
+   "evidence": "Lines 67-69: catch { return $false } drops the error of New-Object; line 162 then prints \"Microsoft Word is not installed.\" Lines 90-91: any exited Word gives \"did not finish within $TimeLimitSeconds s and was stopped\". The test pattern MISSING_PROGRAM matches /not installed/ and calls t.skip.",
+   "scenario": "a) Word is installed but COM refuses to start it (repair or licence prompt, blocked by a sandbox or policy, server busy): the message says it is not installed, with the default engine the script silently goes to LibreOffice, and the Word tests are skipped on a PC that has Word. b) Word crashes after 3 s on a damaged PDF: the message blames the 240 s limit and SKILL.md:89 tells the agent to run again with a higher one.",
+   "root_cause": "Two different causes are folded into one message each.",
+   "fix": "Return $false only when the ProgID Word.Application is not registered ([type]::GetTypeFromProgID returns $null); otherwise exit 1 with the real error text. Report a time-out only when the elapsed time reached the limit, else \"Word stopped unexpectedly\" with the error.",
+   "fix_files": [
+    "core/skills/tailor-cv/scripts/convert.ps1",
+    "tests/skills/tailor-cv-convert.test.mjs"
+   ],
+   "test_idea": "Skip only when the ProgID is not registered; with Word registered, a \"not installed\" message fails the test."
+  },
+  {
+   "id": "R4-SKMISC2-08",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "windows_only": true,
+   "verified_live": false,
+   "severity": "Low",
+   "reason": "A hidden Word stays open for ever, holding memory, when the time limit cannot be set up",
+   "title": "Word leaks when setting up the time limit fails, because that runs before the try/finally",
+   "location": [
+    "core/skills/tailor-cv/scripts/convert.ps1:70",
+    "core/skills/tailor-cv/scripts/convert.ps1:71",
+    "core/skills/tailor-cv/scripts/convert.ps1:58"
+   ],
+   "symbol": "Convert-WithWord",
+   "evidence": "Word starts at line 65; lines 70-71 (Get-NewWordProcess, Register-WordTimeLimit) run before the `try {` of line 72 whose finally quits Word. Line 58 is Start-Process pwsh, found through PATH, with $ErrorActionPreference = 'Stop'.",
+   "scenario": "pwsh is started by its full path and is not on PATH (or Start-Process is refused): line 58 throws, the script exits 1, and the hidden WINWORD it just started has neither a quit nor a time limit.",
+   "root_cause": "The guarded block starts two lines too late.",
+   "fix": "Move lines 70-71 inside the try (with $wordProcess and $watchdog set to $null before it) and start the watchdog with the running host's own path, (Get-Process -Id $PID).Path.",
+   "fix_files": [
+    "core/skills/tailor-cv/scripts/convert.ps1"
+   ],
+   "test_idea": "Run with a PATH that has no pwsh: a clear message or a normal conversion, and no new WINWORD left."
+  },
+  {
+   "id": "R4-SKMISC2-09",
+   "area": "1.20",
+   "area_name": "Compatibility",
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "windows_only": false,
+   "verified_live": false,
+   "severity": "Low",
+   "reason": "The documented exit code for wrong arguments is not the one most wrong arguments give",
+   "title": "Wrong parameters exit 1, but the skill and the script say 2 means bad arguments",
+   "location": [
+    "core/skills/tailor-cv/scripts/convert.ps1:11",
+    "core/skills/tailor-cv/scripts/convert.ps1:17",
+    "core/skills/tailor-cv/scripts/convert.ps1:20",
+    "core/skills/tailor-cv/SKILL.md:88"
+   ],
+   "symbol": "param block",
+   "evidence": "convert.ps1:11 \"2 bad arguments\"; SKILL.md:88 \"2 = bad arguments\". The same param block in a scratch script run with pwsh 7 -NonInteractive -File: missing -Out, -Engine foo, -TimeoutSeconds 0 and an unknown parameter each gave exit 1. The tests cover only the checks in the script body.",
+   "scenario": "The agent leaves out -Out or passes -TimeoutSeconds 5000: exit 1, which the skill reads as \"no Word/LibreOffice or the conversion failed\", so it looks at the wrong thing first. The message on stderr does name the parameter.",
+   "root_cause": "PowerShell rejects parameters before the script body runs, always with exit 1.",
+   "fix": "Say in both places that 1 also covers parameters PowerShell itself rejects; or drop Mandatory, ValidateSet and ValidateRange and check in the body with exit 2.",
+   "fix_files": [
+    "core/skills/tailor-cv/scripts/convert.ps1",
+    "core/skills/tailor-cv/SKILL.md",
+    "tests/skills/tailor-cv-convert.test.mjs"
+   ],
+   "test_idea": "Runs without -Out and with -TimeoutSeconds 0 give the documented code."
+  },
+  {
+   "id": "R4-SKMISC2-10",
+   "area": "1.18",
+   "area_name": "Data handling",
+   "fix_skill": "tailor-cv",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "windows_only": false,
+   "verified_live": false,
+   "severity": "Low",
+   "reason": "A photo or comment the CV should not show can still travel inside the .docx sent to an employer",
+   "title": "Editing word/document.xml by hand leaves the removed photo, comments and tracked changes in the .docx",
+   "location": [
+    "clients/codex/phrases.json:163",
+    "clients/copilot/phrases.json:180",
+    "clients/opencode/phrases.json:192",
+    "clients/claude/phrases.json:272",
+    "core/skills/tailor-cv/SKILL.md:73",
+    "core/skills/tailor-cv/SKILL.md:97"
+   ],
+   "symbol": "tailor-cv-docx-edit; 8. Check the CV",
+   "evidence": "Phrase: \"edit the copy's `word/document.xml` ... zip it back with the same file order\". SKILL.md:73-74 wants the photo out; the check in line 97 names only \"(header, footer, document properties\". convert.ps1 opens the .docx read-only, so Word never saves it again without the unused parts.",
+   "scenario": "1. The master has a photo. 2. The agent deletes its paragraph from document.xml and zips all parts back. 3. The page pictures look right, but word/media/image1.* is still in the package the user sends, as are comments.xml and tracked deletions if the master had them.",
+   "root_cause": "The check looks at what is drawn, not at the parts of the package.",
+   "fix": "Add to step 8: list the .docx zip; no word/media picture that document.xml, headers or footers no longer use (remove the file and its relationship), no comments, no w:ins/w:del with old text.",
+   "fix_files": [
+    "core/skills/tailor-cv/SKILL.md"
+   ],
+   "test_idea": "Extend eval 4: the saved .docx holds no word/media file of the removed photo."
+  },
+  {
+   "id": "R4-SKMISC2-11",
+   "area": "1.4",
+   "area_name": "Text that does not match the code",
+   "fix_skill": "tailor-cv",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "windows_only": false,
+   "verified_live": false,
+   "severity": "Low",
+   "reason": "The agent gets two different rules for what the CV may claim and how far old roles are cut",
+   "title": "SKILL.md and reference.md give different rules for the headline and for old roles",
+   "location": [
+    "core/skills/tailor-cv/SKILL.md:63",
+    "core/skills/tailor-cv/reference.md:33",
+    "core/skills/tailor-cv/SKILL.md:66",
+    "core/skills/tailor-cv/reference.md:31",
+    "core/skills/tailor-cv/reference.md:52"
+   ],
+   "symbol": "6. Rewrite / Writing rules",
+   "evidence": "SKILL.md:63 \"Headline = the posting's title when every must-have is strong\"; reference.md:33 \"when the map shows strong evidence for its core duties\". SKILL.md:66 \"roles older than ~15 years cut to a line or two\"; reference.md:31-32 \"at most one line\".",
+   "scenario": "A must-have is only partial but the core duties are strong: reference.md allows the posting's title as the headline, SKILL.md forbids it. Step 6 sends the agent to both texts, so the result depends on which it follows.",
+   "root_cause": "The same rule is written twice.",
+   "fix": "Keep each rule once: in reference.md point to step 6 for the headline and for old roles, or copy the stricter wording.",
+   "fix_files": [
+    "core/skills/tailor-cv/reference.md",
+    "core/skills/tailor-cv/SKILL.md"
+   ],
+   "test_idea": "none beyond reading: a text fix"
+  },
+  {
+   "id": "R4-SKMISC2-12",
+   "area": "9.5",
+   "area_name": "Agent instructions and messages",
+   "fix_skill": "tailor-cv",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "windows_only": false,
+   "verified_live": false,
+   "severity": "Low",
+   "reason": "For a master CV or posting that is not in English the steps cannot all be followed",
+   "title": "\"Output is always English\" clashes with keeping the master's headings and the posting's own words",
+   "location": [
+    "core/skills/tailor-cv/SKILL.md:18",
+    "core/skills/tailor-cv/SKILL.md:60",
+    "core/skills/tailor-cv/SKILL.md:94",
+    "core/skills/tailor-cv/reference.md:13"
+   ],
+   "symbol": "0. Inputs; 6. Rewrite; 8. Check the CV",
+   "evidence": "SKILL.md:18 \"Output is always English.\"; line 60 \"Same sections, same order, same headings as the master\"; line 94 wants every top keyword found in the PDF text; reference.md:13 takes keywords \"in the posting's spelling\". No line says what to do when either text is in another language.",
+   "scenario": "A German master for a German posting: the headings must stay German and the body must be English, and the check for the posting's keywords fails on the English text. The agent has to break one of the rules and is not told to say so.",
+   "root_cause": "The language rule was written for English inputs only.",
+   "fix": "In step 0: when the master or the posting is not in English, say that the CV will be in English and ask whether to go on; headings are translated one to one, and keywords are checked in their English form with the original term where it is a name.",
+   "fix_files": [
+    "core/skills/tailor-cv/SKILL.md"
+   ],
+   "test_idea": "Eval with a non-English master: the headings are the English equivalents in the same order and the user was told."
+  },
+  {
+   "id": "R4-SKMISC2-13",
+   "area": "1.18",
+   "area_name": "Data handling",
+   "fix_skill": "tailor-cv",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "windows_only": false,
+   "verified_live": false,
+   "severity": "Low",
+   "reason": "Old page pictures can be checked by mistake, and private CV data stays in the temp folder",
+   "title": "The scratch folder \"for this run\" is per company, is never emptied and is not cleaned up",
+   "location": [
+    "core/skills/tailor-cv/SKILL.md:20",
+    "core/skills/tailor-cv/SKILL.md:92",
+    "core/skills/tailor-cv/SKILL.md:104"
+   ],
+   "symbol": "0. Inputs, scratch folder",
+   "evidence": "SKILL.md:20 \"Scratch folder for this run (page pictures, conversion checks): `{{agents:temp}}/tailor-cv/<company>/`; create it.\" The master's pages (line 26), the conversion checks (line 82) and the final pages (line 92) all go there; no step empties or deletes it or gives them different names.",
+   "scenario": "1. The first PDF has 3 pages, so page 3 is drawn. 2. After trimming, the PDF has 2 pages and pdftoppm writes only pages 1 and 2. 3. \"Look at every page\" now finds the old page 3. The same happens on a second run for the company. Afterwards the CV's pages, and on three clients the PRIVATE job notes as HTML, stay in %TEMP%.",
+   "root_cause": "One folder is used for several drawings and runs.",
+   "fix": "Use a new folder per run (company plus date and time) with a subfolder per drawing (master, check, final), and delete the run's folder after the report; the agent made it, so no question is needed.",
+   "fix_files": [
+    "core/skills/tailor-cv/SKILL.md"
+   ],
+   "test_idea": "none beyond reading: a text fix"
+  },
+  {
+   "id": "R4-SKMISC2-14",
+   "area": "1.16",
+   "area_name": "Tests",
+   "fix_skill": "skill-authoring",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "windows_only": false,
+   "verified_live": false,
+   "severity": "Low",
+   "reason": "Correct runs fail these evals, so their results cannot be trusted",
+   "title": "tailor-cv evals expect behaviour that the skill text forbids or that three clients do not have",
+   "location": [
+    "core/skills/tailor-cv/evals/evals.json:26",
+    "core/skills/tailor-cv/evals/evals.json:20",
+    "core/skills/tailor-cv/evals/evals.json:45",
+    "core/skills/tailor-cv/evals/evals.json:40"
+   ],
+   "symbol": "evals 2, 3 and 4",
+   "evidence": "evals.json:26 \"rebuilds with matching fonts and margins if the conversion breaks the layout\", but the Codex, Copilot and OpenCode text says to ask for the master's .docx (phrases tailor-cv-pdf-rebuild). Prompts 2 and 4 give no posting text (\"files\": []), and SKILL.md:15 makes the agent ask for it. Line 40 wants the ICU item marked missing, while step 3 calls related or smaller-scale work (1 year on a general ward) partial.",
+   "scenario": "Eval 2 on Codex, Copilot or OpenCode: the agent follows its text and fails assertion 3. Evals 2 and 4 on any client: the agent stops at step 0 to ask for the posting, so the page count, job notes and gap assertions are never reached.",
+   "root_cause": "The evals were written for the Claude text and not run against the other renders.",
+   "fix": "Put a short posting into prompts 2 and 4; word assertion 2.3 as \"rebuilds, or says the layout cannot be kept and asks for the .docx\"; in eval 3 accept partial for ICU and missing for the licence.",
+   "fix_files": [
+    "core/skills/tailor-cv/evals/evals.json"
+   ],
+   "test_idea": "none beyond running the evals per client"
+  }
+ ]
+}

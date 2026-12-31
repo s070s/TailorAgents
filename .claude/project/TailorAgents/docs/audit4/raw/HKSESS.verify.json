@@ -1,0 +1,208 @@
+{
+ "unit": "HKSESS",
+ "verdicts": [
+  {
+   "id": "R4-HKSESS-01",
+   "verdict": "confirmed",
+   "severity": "Medium",
+   "why": "Rendered hook run: .prettierrc and node_modules/.bin/prettier in web/ only => prettier not started, exit 0, no text; with the bin at the root it runs with cwd = root (logs/hksess-verify1.log). Real eslint 9.39.5 from the root with the config in packages/a: 'Oops! Something went wrong', exit 2; eslint 10.16.0 finds the config from the file (exit 1 with the finding), so the exit-2 half is limited to eslint 9.",
+   "how": "run",
+   "route": "fix-here-win",
+   "route_why": "hook logic, testable here; .cmd shims and .venv/Scripts need a check on Windows",
+   "better_fix": "The tool lookup (nearest folder from the file up to the root) is right, but cwd = the folder of the config is wrong for prettier: it reads .prettierignore only from its cwd. Tried: root .prettierignore 'src/gen' plus src/.prettierrc; cwd = src rewrites the ignored src/gen file, cwd = root leaves it. Use cwd = the folder whose node_modules holds the tool found; only for a flat eslint.config.* below that folder use the folder of the nearest eslint.config.*. Keep the root as cwd for .eslintrc (its .eslintignore is read from the cwd too). Add a test for the ignore case.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-HKSESS-02",
+   "verdict": "confirmed",
+   "severity": "Medium",
+   "why": "Rendered hook run: 1 finding, then the same text at two more places => no output; 25 findings (20 shown), then only the 5 never shown => no output. findingKey has no count and line 240 stores every finding, shown or not. DESIGN and audit 3 F1F2-11 (D-96) accept 'the same finding is not sent twice', not the loss of new ones.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "hook logic and tests, no guard rule touched",
+   "better_fix": "Keep the existing test (post-edit-write.test.mjs:234-254) green, so no expectation has to change: store per key the last count and how many were shown. A surplus over the last count is new. Findings that were only counted in '(+n more)' are sent as soon as one of the shown ones is gone; while the whole set is unchanged the hook stays silent as today.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-HKSESS-03",
+   "verdict": "confirmed",
+   "severity": "Medium",
+   "why": "Ran ruff 0.16.9 with the hook's arguments: a file holding only 'import os' ends with 0 bytes, 'Found 1 error (1 fixed, 0 remaining)', exit 0. Line 285-286 only logs output of an exit-0 run, so the model gets no text. An import added before its first use is an ordinary edit order.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "hook arguments and a test with the fake ruff",
+   "better_fix": "--unfixable F401 alone is enough: tried with a project that sets its own unfixable list, that list still holds and F401 is reported (exit 1) with the import kept. Put it after 'check --fix' (the test pins /^check --fix /). Leave out the 'n fixed' note: it would come after every harmless import sort or formatting fix.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-HKSESS-04",
+   "verdict": "confirmed",
+   "severity": "Medium",
+   "why": "Ran rustfmt 1.11.0: a file with 'async fn' in an edition 2021 crate => E0670, exit 1, which the hook turns into exit 2; with --edition 2021 it passes, but an edit of main.rs with 'mod other;' rewrites src/other.rs. A crate with an edition key in rustfmt.toml is not hit.",
+   "how": "run",
+   "route": "fix-here-win",
+   "route_why": "hook logic, testable here; line endings of a CRLF file need a look on Windows",
+   "better_fix": "--edition plus stdin works (the module file stays untouched), with four conditions: run it with cwd = the file's folder, else rustfmt.toml is not found (tried: max_width ignored from another cwd); write back only on exit 0 with non-empty output, so a silent failure never empties the file; choose newline_style from the file's own line endings (--config newline_style=Windows gives CRLF, the default wrote LF here); and the test at post-edit-write.test.mjs:230 looks for a.rs in the arguments, so it has to check the stdin content instead. Smaller first step that keeps that test: only add --edition.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-HKSESS-05",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Hook run with eslint's default layout: one of two findings fixed => a note that holds only the new total line and '(2 earlier findings unchanged)' (3 lines counted for 1 finding). Real ruff 0.16.9 prints a frame of source lines by default; --output-format concise gives one line per finding plus 'Found n errors'.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "hook logic and tests",
+   "better_fix": "As proposed. For biome --reporter=github gives one line per finding on 2.6.12, but its lines hold line=/col= fields (findingKey must drop them) and a closing 'check ... Some errors were emitted' block that has to be dropped too; keep only the lines that start with '::'.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-HKSESS-06",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Ran both: prettier 3 --write a.svelte without the plugin => 'No parser could be inferred', exit 2, with --ignore-unknown exit 0; biome 2.6.12 check --write on a file excluded by files.includes => 'No files were processed', exit 1, with --no-errors-on-unmatched exit 0. Line 277-282 turns these into a failure and into findings.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "two tool options and a test",
+   "better_fix": "",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-HKSESS-07",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Read lines 10-11 and ran the hook in a project with biome.json: a.ts starts the tool, a.mjs and a.jsonc do not. prettier formats .mts, .cts and .jsonc; eslint on an .mts file no config covers only warns (exit 0), so the wider list causes no false failure.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "extension lists and a test",
+   "better_fix": "",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-HKSESS-08",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Repo with 20,000 tracked files: 'ls-files --eol -- .' in the top folder 380 ms and 20,001 lines, ':(glob)*' 12 ms and 1 line; from a subfolder ':(glob)*' lists only that folder's own files. Only a file-creating call is affected (createsFile), so Low is right.",
+   "how": "run",
+   "route": "fix-here-win",
+   "route_why": "one pathspec; git on Windows to be checked",
+   "better_fix": "",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-HKSESS-09",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Hook run: a numbered Read-like line that quotes 'Command running in background with ID: fake2' => Stop exits 0 on a dirty repo (2 without it) and SubagentStop refuses for fake2. Not the gap of D-18. The transcripts in this container hold over 100 such quotes in the middle of a line of a tool result, while the client's real notices are at the start of the text.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "stop check gets stricter, no rule is loosened",
+   "better_fix": "Anchor the launch patterns to the start of a line instead of the start of the whole text (^ with the m flag, only in tool_result blocks): quotes in Read, Grep and source code lines are still ignored, and a command moved to the background after it had printed something would still count if the client puts that output first (not settled here).",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-HKSESS-10",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Hook run: two commits whose only message is 'docs: say why the Claude-Session: trailer is refused' => exit 2 with the advice to amend. attributionPatterns are read by stop.js only (pre-bash does not use them), so anchoring them loosens no other check.",
+   "how": "run",
+   "route": "fix-here-win",
+   "route_why": "narrow false-block fix. Now passes: the trailer text named inside a line. Still blocked: the trailer at a line start, also after an emoji, '* ' or '- ', and any session link",
+   "better_fix": "Use ^\\W* for all three patterns, not ^\\s*: a squash message lists trailers as '* Co-Authored-By: ...'. Tried with the flags 'im': the subject that names the trailer passes; trailer lines, '* Co-Authored-By:', CRLF text and the emoji before 'Generated with' are found.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-HKSESS-11",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Hook run with fake tools: mise that exits 1 with a reason on stderr => a bare '$ mise tasks' line; a just recipe with a 2,000 character comment => a line of 2,008 characters. No test names 'just --list' or 'mise.toml'.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "hook text and tests",
+   "better_fix": "",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-HKSESS-12",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "stop.js:409 calls checkAttribution without looking at waitingForAnswer, against lines 2-3 of the header. session-start.js can push 6 lines before the sections (184, 198, 201, 203, 207, 209), and 6 + 20 + 11 + 12 + 12 = 61; that needs a client without nativeGitStatus after a compaction.",
+   "how": "read",
+   "route": "fix-here",
+   "route_why": "comments only",
+   "better_fix": "",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-HKSESS-13",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Both hooks start a node child (session-start.js:123, stop.js:333), workflow.mjs:1035 calls main() on load and exports nothing, and it repeats the rev-parse of session-start.js:192. Audit 3 left it only because workflow.mjs was outside that chain's area, so it is no accepted decision.",
+   "how": "read",
+   "route": "fix-here-win",
+   "route_why": "hook and script change; the entry check must be tried through a junction and with other letter case on Windows",
+   "better_fix": "As proposed (require() of an ES module without top-level await works in Node 24, tried), but take the entry-point check of tools/run-tests.mjs:132-140 (realpath of both, lower case). The plain path compare of tasks.mjs:2143 makes the script print nothing when the config dir is a junction, and import.meta.main is missing in the first Node 24 versions while README allows any 24. The git call inside must get its time limit from the hook's remaining time.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-HKSESS-14",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "No file in tests/ holds 'not checked (timeout)'. Tried the proposed way: AGENT_HOOK_DEADLINE_MS = now with a prettier stub => exit 0, 'prettier not checked (timeout) on ...', stub not started. So the behaviour is right today and the test is cheap.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "new test only",
+   "better_fix": "",
+   "duplicate_of": "",
+   "settles": ""
+  }
+ ],
+ "new_findings": [
+  {
+   "id": "R4-HKSESS-V1",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Low",
+   "reason": "JSON and CSS files of a biome project stay unformatted, with no message, and the project's own biome check then fails",
+   "title": "In a project that uses biome only its script files are formatted; .json, .jsonc and .css files are skipped",
+   "location": [
+    "core/hooks/cc/post-edit-write.js:101",
+    "core/hooks/cc/post-edit-write.js:105",
+    "core/hooks/cc/post-edit-write.js:11"
+   ],
+   "symbol": "plannedSteps (biome step inside the ESLINT_EXTENSIONS branch)",
+   "evidence": "Rendered hook, repo with biome.json and a biome stub that logs its arguments: edits of a.ts, a.json, a.css, a.mjs and a.jsonc => one call only, 'check --write .../a.ts' (logs/hksess-verify1.log). Real biome 2.6.12 with an empty biome.json: 'biome ci .' fails (exit 1) on an unformatted a.json and a.css, and 'biome check --write' formats both. Code: \"if (ESLINT_EXTENSIONS.has(extension)) {\" holds the only biome call.",
+   "scenario": "1. A project uses biome instead of prettier and eslint. 2. The agent edits package.json or a .css file. 3. The hook starts nothing and says nothing. 4. The project's 'biome ci' fails on the formatting.",
+   "root_cause": "biome is treated as a replacement of eslint only, although it also is the formatter of the project",
+   "fix": "Give biome its own extension set (the script extensions plus .json, .jsonc, .css). For an extension outside the eslint set start it when biome is configured and prettier is not configured. The order for script files (eslint before biome) stays.",
+   "fix_files": [
+    "core/hooks/cc/post-edit-write.js",
+    "tests/hooks/post-edit-write.test.mjs"
+   ],
+   "fix_skill": "tdd",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "biome.json plus an edit of a.json and a.css => biome ran; with .prettierrc as well => only prettier ran",
+   "windows_only": false,
+   "verified_live": false,
+   "route": "fix-here"
+  }
+ ]
+}

@@ -1,0 +1,83 @@
+{
+ "packet": "w3-hooks-p1",
+ "tasks": [
+  {
+   "task": "OAP-AUD4-W3-HOOKS-01",
+   "outcome": "fixed",
+   "commits": [
+    "hooks: a temp folder that cannot be made is reported as that, with its path and the advice to check TEMP, and no longer as an incomplete hooks folder to reinstall"
+   ],
+   "why": "boot.js loads the modules in one try (reinstall advice) and makes the temp folder in its own try, with a text that names the folder and the TEMP variable. Exit codes and streams per hook are unchanged, so guards still refuse the call.",
+   "tests": [
+    "tests/hooks/hook-lib.test.mjs: with a temp folder that cannot be made every hook names it and the TEMP variable, and does not say to reinstall"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "renamed_tests": [],
+   "windows_checks": [],
+   "options": [],
+   "patch": ""
+  },
+  {
+   "task": "OAP-AUD4-W3-HOOKS-04",
+   "outcome": "fixed",
+   "commits": [
+    "post-edit-write: one line per finding without headers, source lines and totals, module, .jsonc and biome's .json and .css files are formatted too, a file a tool does not handle is no failure, and git lists only the new file's own folder"
+   ],
+   "why": "All five findings are in the same step planning and output reading. Output (05): eslint's path line and totals are dropped and the column padding is collapsed (it changes when a neighbour is fixed, which also brought old findings back); ruff and biome print GitHub annotations, read by one parser. Deviation from the finding: ruff gets --output-format github, not concise, because ruff 0.1 refuses concise with exit 2 (tried 0.1.0, 0.1.15, 0.2.0, 0.17.8), which would have become a failure on every .py edit; the text after the annotation head is the concise line. An output without a known finding (a broken biome.json) comes as it is. Options (06): --no-errors-on-unmatched for biome and --ignore-unknown for prettier, placed after the file, because prettier 1.19 and 2.0 do not know it and take the next word as its value (both tried). Extensions (07, V1): .mjs, .cjs, .mts, .cts for prettier, eslint and biome, .jsonc for prettier; biome also gets .json, .jsonc and .css when prettier has no config. Listing (08): pathspec ':(glob)*' and a 5 s limit on both git calls. Not covered: the further lines of a multi-line eslint message still count as findings of their own, because they can hold what the model needs.",
+   "tests": [
+    "tests/hooks/post-edit-write.test.mjs: takes eslint's findings without the file header and the totals; takes one line per ruff finding; takes one line per biome finding",
+    "tests/hooks/post-edit-write.test.mjs: tells prettier and biome to pass over a file they do not handle",
+    "tests/hooks/post-edit-write.test.mjs: runs prettier, eslint and biome on .mjs, .cjs, .mts and .cts files too; runs biome on .json, .jsonc and .css files",
+    "tests/hooks/post-edit-write.test.mjs: asks git for the line ends of the files in the new file's own folder only"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "renamed_tests": [],
+   "windows_checks": [
+    "node --test tests/hooks/post-edit-write.test.mjs on Windows: the fake tools are .cmd files there (new: output lines with % and the eslint totals sign, a subcommand filter)",
+    "git ls-files --eol -- ':(glob)*' run by the hook with Git for Windows: a new LF file in a folder with committed CRLF files gets CRLF (the existing line-ending test covers it)"
+   ],
+   "options": [],
+   "patch": ""
+  },
+  {
+   "task": "OAP-AUD4-W3-SKREST-21",
+   "outcome": "fixed",
+   "commits": [
+    "source-verified-research: the description takes questions about versions and leaves only coding to tech-guides"
+   ],
+   "why": "The description now names versions and excludes only coding. 6 characters longer than before; the largest client totals now are 7843 (OpenCode, Codex) and 7585 (Claude, Copilot), under the 7850 the authoring skill allows. The body and the evals already fit and are unchanged. That the wording makes an agent load the right skill was not tried with a model; no test can show it.",
+   "tests": [
+    "tests/repo.test.mjs (description budget)"
+   ],
+   "red_first": false,
+   "verdict_changes": [],
+   "renamed_tests": [],
+   "windows_checks": [],
+   "options": [],
+   "patch": ""
+  },
+  {
+   "task": "OAP-AUD4-W3-HOOKS-19",
+   "outcome": "fixed",
+   "commits": [
+    "tests: a formatter that hangs or gets no time is reported as not checked, not as a failure"
+   ],
+   "why": "New test only, the behaviour was right: one run without time left (the tool is not started) and one with a tool that hangs. With either half of isTimeout removed the test fails for all four clients (exit 2, 'failed on ... (exit -1)'), so it holds both paths.",
+   "tests": [
+    "tests/hooks/post-edit-write.test.mjs: says that a tool did not check the file when it hangs or no time is left, and does not call that a failure"
+   ],
+   "red_first": false,
+   "verdict_changes": [],
+   "renamed_tests": [],
+   "windows_checks": [
+    "the same test on Windows: the hanging fake tool is a .cmd with ping, ended by the hook as a tree"
+   ],
+   "options": [],
+   "patch": ""
+  }
+ ],
+ "needs_files": [],
+ "notes": "Checked: a scoped run of post-edit-write, hook-lib, repo, both adapter suites, render-fresh and isolation/static: 2712 tests, 33 fail, all of them known Linux failures of baseline.json, no gated one. The output shapes of eslint 10.17, biome 1.8.0/1.9.4/2.0.0/2.6.12, ruff 0.1.0/0.5.0/0.17.8 and prettier 1.19.1/2.0.5/2.8.8/3.10.3 were taken from real runs of the tools on Linux; the hook itself ran only against stubs with those shapes. No Windows run."
+}

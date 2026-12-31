@@ -1,0 +1,115 @@
+From 50c0050de49e41e65b199aa40305f3d3158d322f Mon Sep 17 00:00:00 2001
+From: s070s <owner@example.com>
+Date: Sun, 27 Dec 2026 10:29:29 +0000
+Subject: [PATCH 05/16] pre-bash: a variable set from a listing keeps the names
+ it got at that moment, so l="$l $f" in a loop over git ls-files no longer
+ ends in an internal error and x=$(git ls-files); y=$x; x=a.txt; cat $y is
+ refused again
+
+---
+ core/hooks/cc/pre-bash.js      | 23 ++++++++++++++++++-----
+ tests/core/pre-bash.cases.json |  9 +++++++++
+ tests/hooks/pre-bash.test.mjs  |  8 ++++++--
+ 3 files changed, 33 insertions(+), 7 deletions(-)
+
+diff --git a/core/hooks/cc/pre-bash.js b/core/hooks/cc/pre-bash.js
+index 0da9795..80b2647 100644
+--- a/core/hooks/cc/pre-bash.js
++++ b/core/hooks/cc/pre-bash.js
+@@ -6479,8 +6479,18 @@ class LayeredValues {
+     this.removed.add(key);
+     return had;
+   }
++
++  // All values as they are now, in a map of their own.
++  copy() {
++    const all = copyOfValues(this.parent);
++    this.removed.forEach(key => all.delete(key));
++    this.own.forEach((value, key) => all.set(key, value));
++    return all;
++  }
+ }
+ 
++const copyOfValues = values => (values instanceof LayeredValues ? values.copy() : new Map(values));
++
+ // Runs a nested text (bash -c, pwsh -Command, $( ), a wrapper's command) with its own layer of the known values and of
+ // the candidates: what it sets ends with its process or subshell.
+ function withOwnKnownValues(context, run) {
+@@ -7352,20 +7362,23 @@ function dotnetFileListing(tokens, context) {
+ }
+ 
+ // What the hook knows of a command's output: { runs, lines }. `lines` gives them (literalLine, listedLine), worked out
+-// once and only when a reader needs them; `runs`: that starts a program. The values are those the variables hold now.
++// once and only when a reader needs them; `runs`: that starts a program. The values are those the variables hold now, not
++// those a later statement gives them (x=$(git ls-files); y=$x; x=a.txt; cat $y, and l="$l $f", which is set from itself).
+ // `oneLine`: the pipe may leave one of the lines (head -1); `isText`: the lines are one text (Out-String, -join). `own`:
+ // the lines as far as they are known without the listing (echo "$dir/.env").
+ function printedOutput(runs, context, readLines) {
+-  const { candidates, dialect } = context;
++  const valuesOf = copy => ({ knownValues: copy(context.knownValues), candidates: copy(context.candidates), dialect: context.dialect });
++  // (the names of texts are read at once: laterWhenRun)
++  const current = valuesOf(runs ? copyOfValues : values => values);
+   let known = null;
+   const lines = () => {
+     if (known) return known;
+-    const { candidates: laterCandidates, dialect: laterDialect, namesUse } = context;
+-    Object.assign(context, { candidates, dialect, namesUse: 'reads' });
++    const later = { ...valuesOf(values => values), namesUse: context.namesUse };
++    Object.assign(context, current, { namesUse: 'reads' });
+     try {
+       known = readLines();
+     } finally {
+-      Object.assign(context, { candidates: laterCandidates, dialect: laterDialect, namesUse });
++      Object.assign(context, later);
+     }
+     return known;
+   };
+diff --git a/tests/core/pre-bash.cases.json b/tests/core/pre-bash.cases.json
+index fcc58d5..f951eb0 100644
+--- a/tests/core/pre-bash.cases.json
++++ b/tests/core/pre-bash.cases.json
+@@ -225,6 +225,15 @@
+   { "tool": "Bash", "command": "files=($(git ls-files -m)); git checkout \"${files[@]}\"", "expect": 2, "reason": "never discard changes you did not make" },
+   { "tool": "Bash", "command": "files=$(git ls-files -m); files+=\" a.txt\"; git checkout $files", "expect": 2, "reason": "never discard changes you did not make" },
+   { "tool": "Bash", "command": "gh pr view 5 --json headRefName -q .headRefName | xargs git checkout", "expect": 0 },
++  { "tool": "Bash", "command": "files=$(git diff --name-only); files=\"$files README.md\"; git checkout $files", "expect": 2, "reason": "never discard changes you did not make" },
++  { "tool": "Bash", "command": "x=$(git ls-files -m); y=$x; x=a.txt; git checkout $y", "expect": 2, "reason": "never discard changes you did not make" },
++  { "tool": "Bash", "command": "files=$(git diff --name-only); files=\"$files README.md\"; git add $files", "expect": 0 },
++  { "tool": "Bash", "command": "files=$(git ls-files core/policy); files=${files#./}; cat $files", "expect": 0 },
++  { "tool": "Bash", "command": "for f in $(git ls-files core/policy); do f=\"./$f\"; cat \"$f\"; done", "expect": 0 },
++  { "tool": "Bash", "command": "git ls-files core/policy | while read -r f; do f=${f#./}; cat \"$f\"; done", "expect": 0 },
++  { "tool": "Bash", "command": "a=($(git ls-files core/policy)); a=(\"${a[@]}\" README.md); cat \"${a[@]}\"", "expect": 0 },
++  { "tool": "Bash", "command": "l=; for f in $(git ls-files core/policy); do l=\"$l $f\"; done; cat $l", "expect": 0 },
++  { "tool": "Bash", "command": "files=$(git diff --name-only); files=$(echo \"$files\" | rg js); git add $files", "expect": 0 },
+   { "tool": "Bash", "command": "git branch --format='%(refname:short)' | head -1 | xargs git checkout", "expect": 0 },
+   { "tool": "Bash", "command": "git branch | while read b; do git checkout \"$b\"; done", "expect": 0 },
+   { "tool": "Bash", "command": "for b in main feature/x; do git checkout $b; done", "expect": 0 },
+diff --git a/tests/hooks/pre-bash.test.mjs b/tests/hooks/pre-bash.test.mjs
+index 4bc5f54..8d27a67 100644
+--- a/tests/hooks/pre-bash.test.mjs
++++ b/tests/hooks/pre-bash.test.mjs
+@@ -402,7 +402,11 @@ describeEachClient(BASH_CLIENTS, target => {
+       'git ls-files -z | xargs -0 cat', 'git -C keys ls-files | xargs cat', 'git ls-files | sort | grep -i key | xargs cat',
+       'git status --short | cut -c4- | xargs cat', 'git ls-files | while IFS= read -r f; do echo "$f"; cat "$f"; done',
+       'while read -r f; do cat "$f"; done < <(git ls-files)', 'for f in $(git ls-files); do cat "$f"; done', 'files=$(git ls-files); cat $files',
+-      'files=($(git ls-files)); cat "${files[@]}"', 'mapfile -t files < <(git ls-files); cat "${files[@]}"', 'xargs cat < <(git ls-files)']) {
++      'files=($(git ls-files)); cat "${files[@]}"', 'mapfile -t files < <(git ls-files); cat "${files[@]}"', 'xargs cat < <(git ls-files)',
++      // (a variable keeps the names it got when the one it was set from gets another value, and may be set from itself)
++      'x=$(git ls-files); y=$x; x=notes.md; cat $y', 'x=$(git ls-files); y=$x; unset x; cat $y', 'x=$(git ls-files); y="$x"; x=$(git ls-files src); cat $y',
++      'x=$(git ls-files); a=($x); x=notes.md; cat "${a[@]}"', 'for f in $(git ls-files); do g=$f; f=notes.md; cat "$g"; done',
++      'x=$(git ls-files); x="$x notes.md"; cat $x', 'l=; for f in $(git ls-files); do l="$l $f"; done; cat $l']) {
+       checkResult(runHook(command, options), 2, LISTED);
+     }
+     checkResult(runHook('rg --files --hidden --no-ignore | xargs head -n 3', options), 2, REFUSAL);
+@@ -417,7 +421,7 @@ describeEachClient(BASH_CLIENTS, target => {
+     for (const command of ['rg --files src | xargs cat', 'rg --files | head', "rg --files -g '*.pem'", 'rg --files keys | sort', 'cat $(git ls-files src)',
+       "git ls-files '*.ts' | xargs cat", "git ls-files | rg '\\.ts$' | xargs cat", "git ls-files | grep -v '^keys/' | xargs cat",
+       'for f in $(git ls-files); do [ -f "$f" ] && echo "$f"; done', 'files=$(git ls-files); echo "$files"', 'git ls-files | while read -r f; do echo "$f"; done',
+-      'for f in $(git ls-files src); do cat "x/$f" "$f"; done', 'f=$(git ls-files src); cat < "$f"', 'git ls-files | xargs ls -l', 'git add $(git ls-files -m)', 'rg --files nosuch | xargs cat']) {
++      'for f in $(git ls-files src); do cat "x/$f" "$f"; done', 'f=$(git ls-files src); cat < "$f"', 'git ls-files | xargs ls -l', 'git add $(git ls-files -m)', 'x=$(git ls-files); x=notes.md; y=$x; cat $y', 'rg --files nosuch | xargs cat']) {
+       checkResult(runHook(command, options), 0);
+     }
+     for (const command of ['git ls-files src | gc', "git ls-files | ? { $_ -like '*.ts' } | % { gc $_ }", 'git ls-files | % { "- $_" }',
+-- 
+2.43.0
+

@@ -1,0 +1,61 @@
+{
+ "packet": "w3-hooks-p1",
+ "clone": "/home/user/a4/wt/chains/w3-hooks",
+ "base": "c5de6a3a34f8a71fe28b92f2faadde5e2ffa6d4d",
+ "two_reviewers": true,
+ "files": [
+  "core/hooks/cc/boot.js",
+  "core/hooks/cc/post-edit-write.js",
+  "core/skills/source-verified-research/SKILL.md",
+  "core/skills/source-verified-research/evals/evals.json",
+  "core/skills/tech-guides/SKILL.md",
+  "tests/hooks/hook-lib.test.mjs",
+  "tests/hooks/post-edit-write.test.mjs"
+ ],
+ "tied_files": [
+  "tests/core/pre-bash.cases.json",
+  "tests/render-fresh/claude.paths.txt",
+  "tests/render-fresh/opencode.paths.txt",
+  "tests/render-fresh/copilot.paths.txt",
+  "tests/render-fresh/codex.paths.txt",
+  "docs/PARITY.md",
+  "clients/claude/phrases.json",
+  "clients/opencode/phrases.json",
+  "clients/copilot/phrases.json",
+  "clients/codex/phrases.json"
+ ],
+ "tasks": [
+  {
+   "task": "OAP-AUD4-W3-HOOKS-01",
+   "severity": "Low",
+   "findings": [
+    "R4-HKBASE-07"
+   ]
+  },
+  {
+   "task": "OAP-AUD4-W3-HOOKS-04",
+   "severity": "Low",
+   "findings": [
+    "R4-HKSESS-05",
+    "R4-HKSESS-06",
+    "R4-HKSESS-07",
+    "R4-HKSESS-08",
+    "R4-HKSESS-V1"
+   ]
+  },
+  {
+   "task": "OAP-AUD4-W3-SKREST-21",
+   "severity": "Low",
+   "findings": [
+    "R4-DIFF4-05"
+   ]
+  },
+  {
+   "task": "OAP-AUD4-W3-HOOKS-19",
+   "severity": "Low",
+   "findings": [
+    "R4-HKSESS-14"
+   ]
+  }
+ ]
+}

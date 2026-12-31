@@ -1,0 +1,150 @@
+{
+ "packet": "w2-adapt-p2",
+ "tasks": [
+  {
+   "task": "OAP-AUD4-W2-ADAPT-07",
+   "outcome": "fixed",
+   "commits": [
+    "copilot: an MCP tool's search words, issue texts and web addresses are read as prose, not as names of secret files"
+   ],
+   "why": "R4-HKFILES-09. The adapter hands every tool it does not know to pre-read.js as mcp__<name>, the form by which pre-read.js tells prose, search words and web addresses from paths. A plain string input names no field, so it keeps the raw name and is checked whole as before. The finding asks for R4-HKFILES-02 first (a path with a space): its two finished commits of the hooks chain were cherry-picked below this one, see notes.",
+   "tests": [
+    "tests/copilot/adapter.test.mjs"
+   ],
+   "red_first": true,
+   "verdict_changes": [
+    "copilot, unknown and MCP tools, block -> allow: a bare secret name (id_rsa, .env) or prose naming one in a field that names no file; an http(s) address whose last part looks like a secret name",
+    "unchanged, still refused: a path field naming .env or id_rsa, a path with a space, file: addresses, another client's folders, a plain string input"
+   ],
+   "renamed_tests": [],
+   "windows_checks": [],
+   "options": [],
+   "patch": ""
+  },
+  {
+   "task": "OAP-AUD4-W2-ADAPT-08",
+   "outcome": "fixed",
+   "commits": [
+    "copilot: the question, subagent, todo, web search and plan tools pass under the names the hook event sends, so their prose is no longer refused as a file path"
+   ],
+   "why": "R4-ADCOPILOT-03 together with R4-ADCOPILOT-V1 and R4-G2ADCOPILOT-07 (task W3-ADAPT-04, same PASS_TOOLS line). The pass list holds both names of each text-only tool, plus write_agent, web_search, exit_plan_mode and task_complete; permission-request never approves AskUserQuestion or ExitPlanMode. The Claude name of the todo tool is listed as another client's own name by tests/isolation/static.test.mjs, so the adapter does not name it: a call whose input is only the text field todos passes. web_fetch stays checked because of file: addresses.",
+   "tests": [
+    "tests/copilot/adapter.test.mjs",
+    "tests/isolation/static.test.mjs"
+   ],
+   "red_first": true,
+   "verdict_changes": [
+    "copilot, block -> allow: AskUserQuestion, Agent, write_agent, WebSearch, web_search, exit_plan_mode, task_complete, and any call whose only field is the text todos",
+    "copilot permission-request, allow -> prompt: AskUserQuestion, ExitPlanMode"
+   ],
+   "renamed_tests": [],
+   "windows_checks": [
+    "Copilot CLI: log one PreToolUse payload each of ask_user, task, update_todo and web_search and compare tool_name and the input fields (todos as text) with the table in docs/CLIENT-FACTS.md"
+   ],
+   "options": [],
+   "patch": ""
+  },
+  {
+   "task": "OAP-AUD4-W2-ADAPT-09",
+   "outcome": "fixed",
+   "commits": [
+    "copilot: python -I and ruby -I with a script are no longer refused as an interpreter started bare"
+   ],
+   "why": "R4-SWTEXT-01. Keep-open flags are compared in any letter case only for PowerShell; -I of python and ruby is another flag than -i. The values of python -X and -W and of ruby -I no longer count as a script. A test runs every script command of the rendered skills through the check; the skill files needed no change.",
+   "tests": [
+    "tests/copilot/adapter.test.mjs"
+   ],
+   "red_first": true,
+   "verdict_changes": [
+    "copilot, block -> allow: python, python3 or py -I with a script, -m or -c; ruby -I <folder> with a script",
+    "copilot, allow -> block: python -X <value>, -X<value> or -W <value> with no script (it starts bare)",
+    "unchanged, refused: python -I alone, python -i x.py, node -i, bash -i, lua -i x.lua, cmd /K, PWSH -I, pwsh -NOEXIT -Command x"
+   ],
+   "renamed_tests": [],
+   "windows_checks": [],
+   "options": [],
+   "patch": ""
+  },
+  {
+   "task": "OAP-AUD4-W2-ADAPT-10",
+   "outcome": "fixed",
+   "commits": [
+    "opencode: the server password file and the database that holds the provider sign-ins are refused as credential stores"
+   ],
+   "why": "R4-CFOPENCODE-02. credentialPaths lists service.json (config and state dir) and opencode.db with -wal and -shm and opencode-next.db (data dir) with their XDG and OPENCODE_CONFIG_DIR forms; OPENCODE-FACTS rows corrected. The cases of pre-bash, pre-read and pre-edit-write for each path are generated from client.json, so tests/core/pre-bash.cases.json needs no entry. Not covered: a database of another release channel, a moved database, a command of opencode itself that prints the table. 132 of the new generated cases of tests/hooks/pre-bash.test.mjs (cd into the folder, then the bare name; 11 per new path) fail in this Linux container for the same reason as the 22 of auth.json that baseline.json lists as failing: a cd to a POSIX absolute path is not followed. With a Windows path (C:/Users/me/.local/share/opencode) auth.json and opencode.db are both refused here (run w2ad-p2-try).",
+   "tests": [
+    "tests/opencode/guard-core.test.mjs",
+    "tests/hooks/pre-bash.test.mjs",
+    "tests/hooks/pre-read.test.mjs",
+    "tests/hooks/pre-edit-write.test.mjs"
+   ],
+   "red_first": true,
+   "verdict_changes": [
+    "opencode, allow -> block: reads and edits of those files by any tool or command form that already refused auth.json (cat, sqlite3, Get-Content, node -e, ...)",
+    "unchanged: a service.json or opencode.db in a project"
+   ],
+   "renamed_tests": [],
+   "windows_checks": [
+    "run tests/hooks/pre-bash.test.mjs: every \"credential store\" case of the opencode client passes"
+   ],
+   "options": [
+    "Owner choice, not done: also deny reading these files in the permission rules of clients/opencode/files/opencode.json, so OpenCode refuses them without the plugin",
+    "Leave it to the plugin guard as now"
+   ],
+   "patch": ""
+  },
+  {
+   "task": "OAP-AUD4-W2-ADAPT-11",
+   "outcome": "fixed",
+   "commits": [
+    "opencode: a guard's question stays a question for every permission check of its call, so an always answer to another dialog no longer lets it run unasked"
+   ],
+   "why": "R4-ADOPENCODE-03 together with R4-G2ADOPENCODE-02 (task W3-ADAPT-08, same map). Asks are kept by session and call id and answered to every evaluation until the call ends, its session's turn ends or a new call uses the id. Two assertions that pinned the old behaviour (the ask is used up by the first evaluation) were changed as the finding says. That OpenCode evaluates waiting requests again after always is read from the published core 2.3.0, not run.",
+   "tests": [
+    "tests/opencode/guard-core.test.mjs"
+   ],
+   "red_first": true,
+   "verdict_changes": [
+    "opencode permission hook, allow -> ask: the second and every later evaluation of a held call",
+    "opencode permission hook, ask or allow: a call no longer gets the ask of another session's call with the same id"
+   ],
+   "renamed_tests": [
+    {
+     "old": "tests/opencode/guard-core.test.mjs > the permission hook leaves other calls alone, keeps a denial, and forgets an ask once it is used",
+     "new": "tests/opencode/guard-core.test.mjs > the permission hook leaves other calls alone, keeps a denial, and keeps an ask for every evaluation of its call"
+    }
+   ],
+   "windows_checks": [
+    "OpenCode 2.3: two sessions with an open dialog each (git push in a scratch repo without a remote, rm of a scratch file); answer the first with always; the second dialog stays open and nothing runs"
+   ],
+   "options": [],
+   "patch": ""
+  },
+  {
+   "task": "OAP-AUD4-W2-ADAPT-12",
+   "outcome": "fixed",
+   "commits": [
+    "opencode: the shell guard follows the shell OpenCode really starts and a config change, so a PowerShell command is not run on its Bash check"
+   ],
+   "why": "R4-ADOPENCODE-04. create.before compares the program OpenCode starts with the dialect the call was checked in; on a difference pre-bash.js runs again for the real one, and a refusal or question replaces the command by one that prints the reason and fails. Later calls use the reported shell; config.updated reads the config files again. The user's own ! commands are left alone unless the same text is a running checked call. A shell no guard reads (cmd.exe, zsh) is refused also when no shell is configured.",
+   "tests": [
+    "tests/opencode/guard-core.test.mjs"
+   ],
+   "red_first": true,
+   "verdict_changes": [
+    "opencode, allow -> block, only when the started shell differs from the one checked: commands refused or asked in the real dialect (Start-Process git stash in pwsh), and every agent command in a shell neither Bash nor PowerShell"
+   ],
+   "renamed_tests": [],
+   "windows_checks": [
+    "OpenCode 2.3 with shell set to a bash.exe path that does not exist: Start-Process git stash prints the hook pre-bash refusal and fails, git status runs",
+    "OpenCode 2.3: change shell in a project's opencode.json while it runs; the next command is checked for the new shell"
+   ],
+   "options": [],
+   "patch": ""
+  }
+ ],
+ "needs_files": [
+  "core/hooks/cc/pre-read.js and tests/hooks/pre-read.test.mjs (only through the two cherry-picked commits)"
+ ],
+ "notes": "BEFORE LANDING: 132 new generated pre-bash cases of task 10 fail on Linux only, like the listed auth.json ones, and are not in baseline.json, so a comparison that includes tests/hooks/pre-bash.test.mjs reports them as new failures; the ids need the same listing. No gated test fails: runs w2ad-p2-full, w2ad-p2-full2, w2ad-p2-bash. Two finished commits of the hooks chain (task W2-HOOKS-06, R4-HKFILES-02) were cherry-picked first, because R4-HKFILES-09 needs that case fixed before it: 'pre-read: an MCP path with a space in it is checked ...' and 'pre-read: a slash command, a comment or a text with two rooted paths ...'. When both chains land, one side drops out on rebase. W3-ADAPT-04 is done with task 08 and W3-ADAPT-08 with task 11: close them from here. Not part of these tasks: Copilot's run_program tool (code that calls other tools) goes to pre-read only, no guard judges it as code. The names in task 08's new rows come from the GitHub hooks page, not from a run."
+}

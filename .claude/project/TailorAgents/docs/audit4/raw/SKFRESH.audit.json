@@ -1,0 +1,487 @@
+{
+ "unit": "SKFRESH",
+ "read_full": [
+  "core/skills/fresh-pc-setup/SKILL.md",
+  "core/skills/fresh-pc-setup/inventory.json",
+  "core/skills/fresh-pc-setup/scripts/setup.ps1",
+  "core/skills/fresh-pc-setup/scripts/inventory.ps1",
+  "core/skills/fresh-pc-setup/scripts/shared.ps1",
+  "tests/install/toolkit.test.mjs"
+ ],
+ "read_part": [
+  {
+   "path": "installer/common.ps1",
+   "why": "selection, menu and Install-Toolkit: callers of inventory.ps1 and setup.ps1"
+  },
+  {
+   "path": "install.ps1",
+   "why": "selection and toolkit call"
+  },
+  {
+   "path": "uninstall.ps1",
+   "why": "counterpart of the profile, PATH and release-zip steps"
+  },
+  {
+   "path": "docs/MANUAL.md",
+   "why": "install options and toolkit menu"
+  },
+  {
+   "path": "core/skills/re-start/tools.md",
+   "why": "tool texts that must match the inventory"
+  },
+  {
+   "path": ".agents/project/DESIGN.md",
+   "why": "installer and toolkit parts"
+  },
+  {
+   "path": "clients/claude/phrases.json",
+   "why": "slots of this skill"
+  },
+  {
+   "path": "clients/opencode/phrases.json",
+   "why": "slots of this skill"
+  },
+  {
+   "path": "clients/copilot/phrases.json",
+   "why": "slots of this skill"
+  },
+  {
+   "path": "clients/codex/phrases.json",
+   "why": "slots of this skill"
+  }
+ ],
+ "not_read": [],
+ "seeds": [],
+ "findings": [
+  {
+   "id": "R4-SKFRESH-01",
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "windows_only": false,
+   "verified_live": false,
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Medium",
+   "reason": "one failing `mise ls` ends the whole set-up in the middle, without the list of failed steps",
+   "title": "setup.ps1 stops with a raw PowerShell error when `mise ls -g --json` fails, for example in a project folder whose mise.toml is not trusted",
+   "location": [
+    "core/skills/fresh-pc-setup/scripts/setup.ps1:231",
+    "core/skills/fresh-pc-setup/scripts/setup.ps1:232",
+    "core/skills/fresh-pc-setup/scripts/setup.ps1:440",
+    "core/skills/fresh-pc-setup/scripts/setup.ps1:296"
+   ],
+   "symbol": "Get-InstalledMiseTool",
+   "evidence": "Line 231 catches a parse error only; line 232 `foreach ($name in @($listing.Keys))` runs on $null. Run with mise 2026.12.19 (Linux, scratch home) in a folder with an [env] mise.toml: \"Config files in ... are not trusted\", exit 1, empty stdout, for both `ls -g --json` and `use -g`; the same exit 1 and empty stdout with a broken global config.toml. Run of the same two expressions in PowerShell 7.7.1 under Set-StrictMode 3.0: \"The property 'Keys' cannot be found on this object.\"",
+   "scenario": "An agent or the owner starts setup.ps1 from a project folder whose mise.toml has an [env] section and was never trusted (or the global mise config has a typo). mise prints its reason to stderr, which line 231 throws away, and nothing to stdout. ConvertFrom-Json gives $null without an error, `.Keys` on $null throws outside Invoke-Step, and the script ends. PSScriptAnalyzer, Pester, the shell profiles, git settings and the FAILED STEPS list never run, and mise's real reason is not shown. Without the crash every `mise use -g` would still fail in that folder.",
+   "root_cause": "The comment promises \"empty when mise gives none\", but empty output is not an error for ConvertFrom-Json; and mise runs in the caller's folder, whose project config it reads.",
+   "fix": "Return the empty table when $listing is not a dictionary or $LASTEXITCODE is not 0, and say so in one line with mise's own text; run the mise calls with `-C $HOME` (tried: `mise -C <home> ls -g --json` works from the untrusted folder) or set the location to $HOME at the start.",
+   "fix_files": [
+    "core/skills/fresh-pc-setup/scripts/setup.ps1",
+    "tests/install/toolkit.test.mjs"
+   ],
+   "test_idea": "setupRun with a fake mise whose `ls` prints nothing and exits 1: Install-MiseToolList still calls `use -g` for each item, the harness exits 0 and the reason is printed."
+  },
+  {
+   "id": "R4-SKFRESH-02",
+   "fix_skill": "fresh-pc-setup",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "windows_only": false,
+   "verified_live": false,
+   "area": "1.1",
+   "area_name": "Correctness",
+   "severity": "Medium",
+   "reason": "the reverse-engineering group never brings the `jadx` command that the skills tell the agent to run",
+   "title": "The toolkit item `jadx` installs only the graphical jadx-gui, not the command-line `jadx`",
+   "location": [
+    "core/skills/fresh-pc-setup/inventory.json:462",
+    "core/skills/re-start/tools.md:15",
+    "core/skills/re-triage/scripts/check_tools.py:102",
+    "core/skills/re-managed/SKILL.md:13"
+   ],
+   "symbol": "tools[jadx]",
+   "evidence": "inventory.json: \"package\": \"Skylot.jadx\" ... \"Java and Android decompiler (jadx CLI)\". The winget manifest Skylot.jadx 1.5.7 (winget-pkgs) has one nested file, `RelativeFilePath: jadx-gui-1.5.7.exe`, alias `jadx-gui`, from jadx-gui-1.5.7-win.zip. mise's registry entry says of those bundles: \"hold only an .exe\" and that the plain zip has the `jadx` and `jadx-gui` launchers.",
+   "scenario": "The owner installs the reverse-engineering group. The agent follows re-managed (`jadx -d <out> <file>`) or the triage hint for an APK or JAR and gets \"command not found\". check_tools.py then says to install the toolkit group that is already there.",
+   "root_cause": "The winget package was taken for the full jadx release.",
+   "fix": "Take the item from mise (`\"kind\": \"mise\", \"package\": \"jadx\"`, bins jadx and jadx-gui, `\"needs\": \"openjdk21\"`) and correct the install notes in tools.md and check_tools.py; or keep winget for the GUI and say plainly that the CLI is by hand. The toolkit list is the owner's choice.",
+   "fix_files": [
+    "core/skills/fresh-pc-setup/inventory.json",
+    "core/skills/re-start/tools.md",
+    "core/skills/re-triage/scripts/check_tools.py",
+    "tests/install/toolkit.test.mjs"
+   ],
+   "test_idea": "On Windows after `setup.ps1 -Only jadx`: `jadx --version` answers in a new shell. In the inventory test: the jadx item is not Skylot.jadx while a skill runs `jadx -d`."
+  },
+  {
+   "id": "R4-SKFRESH-03",
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "windows_only": false,
+   "verified_live": false,
+   "area": "1.1",
+   "area_name": "Correctness",
+   "severity": "Medium",
+   "reason": "large programs the owner left out are installed anyway, without a word",
+   "title": "Leaving LLVM, Python, the Vulkan SDK or kubectl out of a group has no effect",
+   "location": [
+    "core/skills/fresh-pc-setup/scripts/inventory.ps1:111",
+    "core/skills/fresh-pc-setup/scripts/inventory.ps1:114",
+    "core/skills/fresh-pc-setup/scripts/inventory.ps1:48",
+    "core/skills/fresh-pc-setup/inventory.json:77",
+    "docs/MANUAL.md:81"
+   ],
+   "symbol": "Resolve-InventoryName",
+   "evidence": "Line 111 queues every group member, `included` ones too, and Get-ItemDependency (line 48) follows their `with`. The same resolution replayed over inventory.json with a script: cpp:-llvm, swift:-llvm, low-level:-llvm, python:-cpython, graphics-gpu:-vulkan-sdk and containers:-kubectl all still resolve to the left-out item, and only `included` entries (clang-tidy, cprofile, pip-pipx, spirv-tools, kustomize, ...) bring it back. docs/MANUAL.md:81 allows this only when another chosen group has it or a chosen tool needs it.",
+   "scenario": "In the menu the owner opens the group cpp, sees `llvm` in the list and leaves it out. The choice is stored as cpp:-llvm. The included entry clang-tidy (a part of LLVM, not a program of its own) stays in the group, its `with` queues llvm, and setup.ps1 installs LLVM. The same happens on every later run.",
+   "root_cause": "An `included` entry only says that a package already holds that program, but it is treated as a member that needs the package.",
+   "fix": "When a group is expanded, skip `included` members whose `with` item is in $parts.leftOut (a `needs` of a kept, installable member still brings it).",
+   "fix_files": [
+    "core/skills/fresh-pc-setup/scripts/inventory.ps1",
+    "tests/install/toolkit.test.mjs"
+   ],
+   "test_idea": "Add to the group:-item test: python:-cpython has no cpython, cpp:-llvm has no llvm, graphics-gpu:-vulkan-sdk has no vulkan-sdk; dotnet:-dotnet-sdk still has dotnet-sdk."
+  },
+  {
+   "id": "R4-SKFRESH-04",
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "windows_only": false,
+   "verified_live": false,
+   "area": "1.15",
+   "area_name": "Documentation (messages to the owner)",
+   "severity": "Low",
+   "reason": "a set-up that did nothing reports success",
+   "title": "`setup.ps1 -Only <plugin, MCP server or plugin group>` installs nothing and ends with \"setup complete\"",
+   "location": [
+    "core/skills/fresh-pc-setup/scripts/setup.ps1:134",
+    "core/skills/fresh-pc-setup/scripts/setup.ps1:135",
+    "core/skills/fresh-pc-setup/scripts/setup.ps1:510",
+    "core/skills/fresh-pc-setup/scripts/inventory.ps1:41",
+    "core/skills/fresh-pc-setup/SKILL.md:6"
+   ],
+   "symbol": "Get-SelectedTool",
+   "evidence": "Resolve-InventoryName knows tools, plugins and mcp items (inventory.ps1:41), but line 135 keeps only `$Inventory['tools']`; no line names what was dropped. SKILL.md:6 offers `-Only <group or id,…>` with \"groups, ids, tiers in `inventory.json`\".",
+   "scenario": "An agent runs `setup.ps1 -Only claude-web` or `-Only microsoft-docs`, both ids of inventory.json. The name is accepted, only the essentials are listed, the run ends with \"setup complete\" and exit 0, and the agent reports the plugin as installed.",
+   "root_cause": "The names are checked against the whole inventory, the result is filtered to one part of it in silence.",
+   "fix": "Print one line for the chosen plugin and MCP ids: \"not installed here: <ids>; plugins and MCP servers come with install.ps1\", and say in SKILL.md that -Only takes tools.",
+   "fix_files": [
+    "core/skills/fresh-pc-setup/scripts/setup.ps1",
+    "core/skills/fresh-pc-setup/SKILL.md",
+    "tests/install/toolkit.test.mjs"
+   ],
+   "test_idea": "setup.ps1 -DryRun -Only claude-web prints the line that names the plugins it does not install."
+  },
+  {
+   "id": "R4-SKFRESH-05",
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "windows_only": false,
+   "verified_live": false,
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Low",
+   "reason": "one stall loses a download of about 570 MB, although the text says it is retried",
+   "title": "A stalled Ghidra download is not retried",
+   "location": [
+    "core/skills/fresh-pc-setup/scripts/setup.ps1:38",
+    "core/skills/fresh-pc-setup/scripts/setup.ps1:311",
+    "tests/install/toolkit.test.mjs:654"
+   ],
+   "symbol": "Install-ReleaseZip",
+   "evidence": "setup.ps1:38 says a stalled download \"stops (it is retried)\". The same Invoke-WebRequest call (OperationTimeoutSeconds 2, MaximumRetryCount 2) against a local server that sends one byte and stops: one request in the server log, \"stall after 2s: ... canceled due to the configured OperationTimeout\". Against a 503 answer the same call sent three requests.",
+   "scenario": "The connection pauses for 60 seconds during the Ghidra download. The step fails at once, the partial zip is deleted, and the next run starts from zero. The test sets $DownloadRetries = 0, so it cannot see that a retry never happens.",
+   "root_cause": "-MaximumRetryCount covers HTTP error answers only, not a time-out in the body.",
+   "fix": "Put the download in a small loop of $DownloadRetries + 1 tries (optionally with -Resume on the same file), or correct the comment.",
+   "fix_files": [
+    "core/skills/fresh-pc-setup/scripts/setup.ps1",
+    "tests/install/toolkit.test.mjs"
+   ],
+   "test_idea": "A server that stalls on the first request and sends the whole zip on the second: the item is installed and the server saw two requests."
+  },
+  {
+   "id": "R4-SKFRESH-06",
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "windows_only": false,
+   "verified_live": false,
+   "area": "1.15",
+   "area_name": "Documentation (messages to the owner)",
+   "severity": "Low",
+   "reason": "the owner is asked to restart clients and terminals after a run that changed nothing",
+   "title": "\"toolkit changed\" is printed after failed steps and after \"already installed\" answers",
+   "location": [
+    "core/skills/fresh-pc-setup/scripts/setup.ps1:113",
+    "core/skills/fresh-pc-setup/scripts/setup.ps1:90",
+    "core/skills/fresh-pc-setup/scripts/setup.ps1:32",
+    "core/skills/fresh-pc-setup/scripts/setup.ps1:504",
+    "tests/install/toolkit.test.mjs:603"
+   ],
+   "symbol": "Invoke-ChangeStep",
+   "evidence": "Line 90: \"Set when a step installed a program or changed PATH or a shell profile\". Line 113 sets $ToolkitChanged after Invoke-Step whatever happened. $WingetOkCodes (line 32) are the codes that mean \"nothing to do\". The test at line 603 pins changed=True after a failed winget install.",
+   "scenario": "A package winget cannot install on this PC (or one `winget export` does not list) is tried on every run. Nothing changes, but each run ends with \"toolkit changed ... restart the clients and open a new terminal\", and install.ps1 takes that line as a program change for every client (installer/common.ps1:1265).",
+   "root_cause": "Invoke-Step does not tell its caller whether the action succeeded or did anything.",
+   "fix": "Let Invoke-Step return or record success, set the flag only then, and leave it alone for the two \"nothing to do\" winget codes. The test line 603 would have to change, so ask the owner.",
+   "fix_files": [
+    "core/skills/fresh-pc-setup/scripts/setup.ps1",
+    "tests/install/toolkit.test.mjs"
+   ],
+   "test_idea": "Exit codes -1978335135, -1978335189 and 1 leave $ToolkitChanged false; 0 and -1978334967 set it."
+  },
+  {
+   "id": "R4-SKFRESH-07",
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "windows_only": false,
+   "verified_live": false,
+   "area": "1.15",
+   "area_name": "Documentation (messages to the owner)",
+   "severity": "Low",
+   "reason": "the preview the skills tell the agent to read first does not show what would change",
+   "title": "The dry run lists tools that are already installed as if it would install them",
+   "location": [
+    "core/skills/fresh-pc-setup/scripts/setup.ps1:209",
+    "core/skills/fresh-pc-setup/scripts/setup.ps1:440",
+    "core/skills/fresh-pc-setup/SKILL.md:6"
+   ],
+   "symbol": "Get-InstalledWingetId, Install-MiseToolList",
+   "evidence": "Line 209 `if ($IsDryRun -or -not (Get-Command winget ...)) { return $null }` and line 440 `$installedTools = if ($IsDryRun) { @{} }`: a dry run never looks at what is there, so every selected item prints \"DRY RUN: winget install ...\" or \"DRY RUN: mise use -g ...\". SKILL.md:6 says \"`-DryRun` first\" and \"Every step skips what is already there\".",
+   "scenario": "On a complete PC an agent runs `setup.ps1 -DryRun` as told. It sees about a dozen install lines for Git, PowerShell, ripgrep and so on, and reports them to the owner as missing or asks to install them.",
+   "root_cause": "The two read-only listings are skipped in a dry run together with the writes.",
+   "fix": "Read `winget export` and `mise ls -g --json` in a dry run too and print only what is missing; or add one line: \"a dry run does not check what is already installed\".",
+   "fix_files": [
+    "core/skills/fresh-pc-setup/scripts/setup.ps1",
+    "tests/install/toolkit.test.mjs"
+   ],
+   "test_idea": "A dry run with a fake winget whose export lists Git.Git prints no install line for Git.Git."
+  },
+  {
+   "id": "R4-SKFRESH-08",
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "windows_only": false,
+   "verified_live": false,
+   "area": "1.1",
+   "area_name": "Correctness",
+   "severity": "Low",
+   "reason": "adding one unrelated tool can change the Node version of the whole PC",
+   "title": "A Node version the user set in the global mise config is replaced by `node@lts`",
+   "location": [
+    "core/skills/fresh-pc-setup/scripts/setup.ps1:444",
+    "core/skills/fresh-pc-setup/scripts/setup.ps1:445",
+    "core/skills/fresh-pc-setup/scripts/setup.ps1:296",
+    "core/skills/fresh-pc-setup/SKILL.md:6"
+   ],
+   "symbol": "Install-MiseToolList",
+   "evidence": "Line 445 skips an item only when `$installedTools[$toolName] -eq $requestedVersion`; for node the requested text is \"lts\" (or \"latest\"). A global `node = \"22\"` is listed as requested_version 22, so `mise use -g node@lts` runs. SKILL.md:6: \"Every step skips what is already there.\"",
+   "scenario": "The user pinned Node 22 with `mise use -g node@22` for an old project. An agent runs `setup.ps1 -Only hyperfine`. node is an essential, 22 is not \"lts\", so the global version silently becomes the newest LTS. The output shows only \"ok: mise use -g node@lts\".",
+   "root_cause": "The check compares the text of the request, not whether a working version is installed, and no message names the version that is replaced. Git settings follow the other rule (\"A value the user already set stays\").",
+   "fix": "Keep an installed node with another requested version unless -RuntimeVersion was given, and print one line that names it and the command to change it. install.ps1 always passes -RuntimeVersion, so the owner's choice there still works.",
+   "fix_files": [
+    "core/skills/fresh-pc-setup/scripts/setup.ps1",
+    "core/skills/fresh-pc-setup/SKILL.md",
+    "tests/install/toolkit.test.mjs"
+   ],
+   "test_idea": "A fake mise list with node requested_version 22: no `use -g node@lts` without -RuntimeVersion, one note line; with -RuntimeVersion Lts it runs."
+  },
+  {
+   "id": "R4-SKFRESH-09",
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "windows_only": false,
+   "verified_live": false,
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Low",
+   "reason": "a profile in another encoding is damaged, and there is no copy to go back to",
+   "title": "Shell profiles are rewritten as UTF-8 whatever their encoding, in place and without a backup",
+   "location": [
+    "core/skills/fresh-pc-setup/scripts/shared.ps1:53",
+    "core/skills/fresh-pc-setup/scripts/shared.ps1:66",
+    "core/skills/fresh-pc-setup/scripts/shared.ps1:80",
+    "core/skills/fresh-pc-setup/scripts/setup.ps1:358",
+    "core/skills/fresh-pc-setup/scripts/setup.ps1:364"
+   ],
+   "symbol": "Add-FileLine, Edit-FileLine, Add-FileLineBefore",
+   "evidence": "Each function reads with [IO.File]::ReadAllText and writes with UTF8Encoding(false). The same calls in PowerShell 7.7.1: a UTF-16 file with the line \"abc\" gets the appended \"line\" as raw UTF-8 bytes and reads back as \"abc\" plus unreadable characters; a Latin-1 file `23 E9 0A` is written back as `23 EF BF BD 0A`.",
+   "scenario": "The user's $PROFILE was saved as Unicode (UTF-16) by an editor. setup.ps1 appends the mise line as UTF-8 bytes; every new PowerShell then starts with an error and mise is never activated. In a Latin-1 .bashrc an accented letter outside the changed line is lost for good. A crash during WriteAllText leaves a cut file; the installer keeps backups of what it replaces, these functions do not.",
+   "root_cause": "The helpers take UTF-8 for granted and write straight over the user's own file.",
+   "fix": "Detect the encoding (BOM, or bytes that are not valid UTF-8) and write it back the same way, or leave such a file alone and report it; write through a temp file and move it over the original.",
+   "fix_files": [
+    "core/skills/fresh-pc-setup/scripts/shared.ps1",
+    "core/skills/fresh-pc-setup/scripts/setup.ps1",
+    "tests/install/toolkit.test.mjs"
+   ],
+   "test_idea": "Add-ProfileLine on a UTF-16 profile with a BOM: the file reads back as the old text plus the new lines. A Latin-1 file is unchanged and reported."
+  },
+  {
+   "id": "R4-SKFRESH-10",
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "windows_only": false,
+   "verified_live": false,
+   "area": "1.15",
+   "area_name": "Documentation (messages to the owner)",
+   "severity": "Low",
+   "reason": "one step is reported as failed and as ok at the same time",
+   "title": "\"ok: GitHub credential helper\" is printed after its own inner step failed or was skipped",
+   "location": [
+    "core/skills/fresh-pc-setup/scripts/setup.ps1:458",
+    "core/skills/fresh-pc-setup/scripts/setup.ps1:409",
+    "core/skills/fresh-pc-setup/scripts/setup.ps1:101"
+   ],
+   "symbol": "Initialize-Git, Initialize-GitHubCredential",
+   "evidence": "Line 458 wraps Initialize-GitHubCredential in Invoke-Step, and that function runs its own Invoke-Step (line 409), which catches the error. The same nesting run in PowerShell prints \"FAILED: gh auth setup-git\" and then \"ok: GitHub credential helper\".",
+   "scenario": "gh is signed in but `gh auth setup-git` fails. The output shows FAILED for the inner step and ok for the outer one. When gh is not signed in it prints \"skip: git login for GitHub ...\" and then \"ok: GitHub credential helper\", so a reader of the last lines takes git's GitHub login as set up.",
+   "root_cause": "Two nested step wrappers for one action.",
+   "fix": "Call Initialize-GitHubCredential directly (in a dry run print one line for it) and keep only the inner Invoke-Step.",
+   "fix_files": [
+    "core/skills/fresh-pc-setup/scripts/setup.ps1",
+    "tests/install/toolkit.test.mjs"
+   ],
+   "test_idea": "With a fake gh whose setup-git exits 1 the output has FAILED and no \"ok:\" line for the credential helper."
+  },
+  {
+   "id": "R4-SKFRESH-11",
+   "fix_skill": "fresh-pc-setup",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "windows_only": false,
+   "verified_live": false,
+   "area": "1.1",
+   "area_name": "Correctness",
+   "severity": "Low",
+   "reason": "one promised command is missing after the install",
+   "title": "The item `kubectx` promises kubens as well, but its mise package installs one release file, the kubectx one",
+   "location": [
+    "core/skills/fresh-pc-setup/inventory.json:355"
+   ],
+   "symbol": "tools[kubectx]",
+   "evidence": "inventory.json: \"github:ahmetb/kubectx\" ... \"switches contexts (kubectx) and namespaces (kubens)\". The project's .goreleaser.yml builds two archives, kubectx-archive and kubens-archive, each with one program. mise's github backend doc: \"For each install, mise downloads one release asset\", and names that start with the repository name score higher. winget and the mise registry both list kubens as its own package. The install itself was not run (Windows).",
+   "scenario": "The owner picks the containers group and runs `kubens` as the item text says: command not found.",
+   "root_cause": "Two programs of one repository were taken for one package.",
+   "fix": "Add an item for kubens (winget `ahmetb.kubens` or mise `kubens`), or take kubens out of the text. The toolkit list is the owner's choice.",
+   "fix_files": [
+    "core/skills/fresh-pc-setup/inventory.json"
+   ],
+   "test_idea": "On Windows after `setup.ps1 -Only kubectx`: `Get-Command kubectx, kubens`."
+  },
+  {
+   "id": "R4-SKFRESH-12",
+   "fix_skill": "fresh-pc-setup",
+   "clients": [
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "windows_only": false,
+   "verified_live": false,
+   "area": "1.15",
+   "area_name": "Documentation",
+   "severity": "Low",
+   "reason": "an agent that needs a reverse-engineering MCP server finds no command for it",
+   "title": "The MCP line of the skill leaves out ghidra-mcp and rea on OpenCode, Copilot and Codex",
+   "location": [
+    "clients/opencode/phrases.json:62",
+    "clients/copilot/phrases.json:56",
+    "clients/codex/phrases.json:32",
+    "core/skills/re-start/tools.md:40",
+    "clients/codex/files/config.toml:26",
+    "clients/copilot/files/mcp-config.json:14",
+    "clients/opencode/files/opencode.json:108"
+   ],
+   "symbol": "fresh-pc-setup-2, fresh-pc-setup-3",
+   "evidence": "OpenCode slot: \"`mcp.servers` defines playwright, microsoft-docs and github\"; Copilot and Codex: \"adds playwright and microsoft-docs\". All three config files also define ghidra-mcp and rea. tools.md:40 says: \"add it with the client's own command from skill `fresh-pc-setup`\"; only the Claude slot holds such a command.",
+   "scenario": "The reverse-engineering group was not chosen at install, so the installer left both servers out of the config. In a reverse-engineering project the agent follows tools.md, opens fresh-pc-setup for the command and finds playwright and terminator only.",
+   "root_cause": "The two servers were added to the configs and to the Claude text, not to the other three texts.",
+   "fix": "Name ghidra-mcp and rea in the three slots, with the add command (or: \"run install.ps1 with -Optional reverse-engineering\"), using the pinned versions of the config files.",
+   "fix_files": [
+    "clients/opencode/phrases.json",
+    "clients/copilot/phrases.json",
+    "clients/codex/phrases.json"
+   ],
+   "test_idea": "For every client the rendered fresh-pc-setup SKILL.md names each MCP server its native config defines."
+  },
+  {
+   "id": "R4-SKFRESH-13",
+   "fix_skill": "fresh-pc-setup",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "windows_only": false,
+   "verified_live": false,
+   "area": "1.15",
+   "area_name": "Documentation",
+   "severity": "Low",
+   "reason": "a free tool is sent to a manual download although a pinned way to install it exists",
+   "title": "The by-hand reason for Atlas is wrong: a package manager release exists",
+   "location": [
+    "core/skills/fresh-pc-setup/inventory.json:288"
+   ],
+   "symbol": "tools[atlas]",
+   "evidence": "inventory.json: \"download from atlasgo.io (no package manager release)\". The mise registry has atlas (\"aqua:ariga/atlas\"), and the aqua registry entry lists windows under supported_envs with a SHA-256 checksum. The install itself was not run on Windows.",
+   "scenario": "The owner picks the databases group; Atlas lands on the \"by hand\" line and the reason sends the agent or the owner to a website download without a checksum.",
+   "root_cause": "The reason was not checked against the mise registry, or is out of date.",
+   "fix": "Make it a mise item (\"aqua:ariga/atlas\") or correct the reason. The toolkit list is the owner's choice.",
+   "fix_files": [
+    "core/skills/fresh-pc-setup/inventory.json"
+   ],
+   "test_idea": "On Windows: `mise use -g aqua:ariga/atlas`, then `atlas version`."
+  }
+ ]
+}

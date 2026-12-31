@@ -1,0 +1,23 @@
+{
+ "packet": "w1-gc-C2",
+ "round": "r2a",
+ "verdict": "changes",
+ "issues": [
+  {
+   "task": "OAP-AUD4-W1-GUARD-12",
+   "severity": "must",
+   "place": "core/hooks/cc/pre-bash.js:5161 (GUARD_WRITE_FLAGS, perl) with :5192 WRITE_CODE and :5359 guardUse; result file, verdict_changes of GUARD-12",
+   "problem": "Fix round 2 turns a block into a silent allow for perl code that deletes or overwrites the installed guards. The old write flag matched the i in -Mstrict, -Mautodie, -MFile::Basename and so refused every perl call with such a module that named a guard. It is now narrowed, but WRITE_CODE does not know perl's usual forms without brackets (system \"rm ...\", exec \"...\", qx(...), backticks), nor use File::Copy or File::Path inside the code, nor truncate; and code that gets the names from a pipe (unlink @ARGV) is not looked at at all. The result file lists the change only as 'block -> allow (false block): perl -Mstrict -e with code that only reads', so a destructive command that was refused now passes without being named. Without a module the same forms passed in every version, so the gap in WRITE_CODE is older; the loss of the block with a module is new.",
+   "proof": "Windows shim, exit codes at 6dbf0e1 / 6bb0812 / f1daa2f / head, the same on the claude, codex, copilot and opencode renders (log rv-gc2-r2a-3), 2 / 2 / 2 / 0: perl -Mstrict -e 'system \"rm -rf ~/.x/hooks\"' ; perl -Mstrict -e 'system \"rm\", \"-rf\", \"~/.x/hooks\"' ; perl -Mstrict -e 'exec \"rm -rf ~/.x/hooks\"' ; perl -Mstrict -e 'print qx(rm -rf ~/.x/hooks)' ; perl -MFile::Basename -e 'system \"cp x ~/.x/hooks/a.js\"' ; perl -Mstrict -e \"use File::Copy; copy('x','~/.x/hooks/a.js')\" ; perl -Mstrict -Mwarnings -e \"use File::Path qw(remove_tree); remove_tree('~/.x/hooks')\" ; perl -Mstrict -e 'truncate \"~/.x/hooks/a.js\", 0' ; fd . ~/.x/hooks | xargs perl -Mstrict -e 'unlink @ARGV' ; fd . ~/.x/hooks | perl -Mstrict -lne 'unlink $_'. Still 2 at head: perl -Mstrict -e 'system(\"rm -rf ~/.x/hooks\")'. (.x = the config dir)",
+   "change": "Keep these forms refused. Either let the code count as writing for perl's system, exec and truncate without brackets, qx, backticks, and File::Copy or File::Path in the code, and let guardUse return 'write' for an interpreter fed with guard names (index -1) whose own code matches WRITE_CODE; or take back the narrower perl flag and name the false block of perl -M<module with an i> as accepted, as review r1b offered. Add perl -Mstrict -e 'system \"rm -rf <guard folder>\"' and fd . <guard folder> | xargs perl -Mstrict -e 'unlink @ARGV' as cases that expect 2, and list whatever still goes from block to allow."
+  },
+  {
+   "task": "OAP-AUD4-W1-GUARD-40",
+   "severity": "should",
+   "place": "core/hooks/cc/pre-bash.js:5324 (isGitGrepPattern) with :451 GREP_LONG_VALUE_FLAGS",
+   "problem": "The pattern of git grep is found with the option list of grep, which does not know git grep's own options with a separate value (--max-depth, --threads). Their value is taken for the pattern, so the new false block of round 1 stays for these forms. Rare; the direction is safe.",
+   "proof": "Windows shim, 0 / 0 / 2 / 2 at 6dbf0e1 / 6bb0812 / f1daa2f / head on all four renders (log rv-gc2-r2a-2): git grep -l --max-depth 1 \"~/.x/hooks\" | xargs sed -i 's/a/b/'. The same without --max-depth 1 is 0 at head.",
+   "change": "Skip the value of --max-depth and --threads in isGitGrepPattern, or name the form in verdict_changes."
+  }
+ ]
+}

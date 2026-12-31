@@ -1,0 +1,100 @@
+{
+ "packet": "w2-scripts-left",
+ "tasks": [
+  {
+   "task": "OAP-AUD4-W2-SCRIPTS-03",
+   "outcome": "fixed",
+   "commits": [
+    "heavy: a path whose wildcard stands for another checkout turns the cache off",
+    "heavy: the cache line for a quote that does not close says to use a script instead of another folder"
+   ],
+   "why": "Both points solved. A named path is also looked up through its first part with a wildcard (one folder level, ** read as *), so ../wt-*/test.sh and ignored/w?/a.txt turn the cache off; matches in this checkout, no match, a regular expression and an ignored node_modules link keep it. Limit: a wildcard in a second part behind a first one is not followed (../w*/x*/ finds a checkout at the first level only). The line for a quote that does not close no longer says to start in another folder but to put the command in a script of this checkout (one outside it would not be covered by the tree hash).",
+   "tests": [
+    "tests/scripts/heavy.test.mjs > heavy --cache: a command that tests another checkout or an ignored folder is never cached",
+    "tests/scripts/heavy.test.mjs > heavy --cache: folders of the same checkout, paths outside any checkout and the client's own scripts keep the cache (neighbours, passed before too)"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "renamed_tests": [],
+   "windows_checks": [
+    "heavy --cache with ../wt-*/file in a Windows checkout (drive paths, backslashes): changed without a Windows run"
+   ],
+   "options": [],
+   "patch": ""
+  },
+  {
+   "task": "OAP-AUD4-W2-SCRIPTS-08",
+   "outcome": "fixed",
+   "commits": [
+    "land: a file added to a folder that the other side renamed is no longer called new on both sides",
+    "gated-ship: the reference says that land.mjs keeps the worktree and branch when files or commits reach them after the gate"
+   ],
+   "why": "newOnBothSides counts only files with stage 2 and 3 and no stage 1. Every other file goes to merge-keep-both as before, which refuses it, so the landing still stops with nothing changed. The second commit is the optional sentence named by w2-scripts-p1 (worktree and branch kept, failedStep cleanup); land.mjs does this already.",
+   "tests": [
+    "tests/scripts/land.test.mjs > a file added to a folder that main renamed is not called new on both sides"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "renamed_tests": [],
+   "windows_checks": [],
+   "options": [],
+   "patch": ""
+  },
+  {
+   "task": "OAP-AUD4-W2-SCRIPTS-07",
+   "outcome": "fixed",
+   "commits": [
+    "gated-ship: gated-push still ends the running step and writes its log when the caller took the output pipe along",
+    "gate-and-ci-verdict: the ci-check commands name the pushed branch, so an older run of the same commit does not count"
+   ],
+   "why": "An error listener on stdout and stderr ignores EPIPE, so the script lives until its look at the caller kills the step, writes STOPPED and SUMMARY to --log and stops. Effect to know: when only the reader of the output ends and the caller lives (gated-push | head), the script now runs to its end and pushes a passed gate, where it died before. The second commit is text named by w2-scripts-p4 for OAP-AUD4-W2-SCRIPTS-21 (--branch in the ci-check commands of gate-and-ci-verdict); it has no test.",
+   "tests": [
+    "tests/skills/gated-push.test.mjs > the caller that read the output ends while a step prints: the step is killed and --log gets the SUMMARY"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "renamed_tests": [],
+   "windows_checks": [
+    "gated-push.mjs with a piped output whose caller is ended by TaskStop: changed without a Windows run (a closed pipe may report another error code there)"
+   ],
+   "options": [],
+   "patch": ""
+  },
+  {
+   "task": "OAP-AUD4-W2-SCRIPTS-17",
+   "outcome": "fixed",
+   "commits": [
+    "tasks: import --force also keeps another completion commit, date or owner details, and replaces an untouched parent whose subtask it never waited for"
+   ],
+   "why": "Both points solved. A stored completion commit, done date or owner detail (reason, action, resume) that differs from the row's counts as lost; a subtask counts only when the stored parent depends on it. The README names the new cases. Limit, as with resume_note: owner details that came from the row and are then corrected in the rows are refused too; use set blocked_owner.",
+   "tests": [
+    "tests/core/tasks.test.mjs > import --force compares the commit, date and owner details with the row's, and a subtask with the parent's dependencies"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "renamed_tests": [],
+   "windows_checks": [],
+   "options": [],
+   "patch": ""
+  },
+  {
+   "task": "OAP-AUD4-W2-SCRIPTS-18",
+   "outcome": "fixed",
+   "commits": [
+    "tasks: import --force refuses a row that is part of a dependency cycle, also when the old files had it"
+   ],
+   "why": "A cycle line that names the id of a new entry counts as a problem of that entry. Editing a task of an old cycle and importing a row beside it still work.",
+   "tests": [
+    "tests/core/tasks.test.mjs > import --force does not excuse a problem of a row because the old file had it"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "renamed_tests": [],
+   "windows_checks": [],
+   "options": [],
+   "patch": ""
+  }
+ ],
+ "needs_files": [],
+ "notes": "All 7 points solved. Named places: the land.mjs sentence and the three ci-check texts are done; the edit bullet of core/project/README.md was already there (commit of w2-scripts-p3), only confirmed. Red run: logs/w2scripts-left-red (5 of 12 failed as expected). Green: logs/w2scripts-left-green (12 of 12). Final: logs/w2scripts-left-final (569 tests: 515 pass, 48 fail, 6 skip; all 48 are in the fail list of baseline.json, no gated test failed). The test 'the caller ends while a step runs' keeps its title and checks but now shares its body with the new pipe case, so it reads the --log file and its step prints."
+}

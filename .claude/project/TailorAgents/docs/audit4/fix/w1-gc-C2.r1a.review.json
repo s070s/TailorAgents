@@ -1,0 +1,39 @@
+{
+ "packet": "w1-gc-C2",
+ "round": "r1a",
+ "verdict": "changes",
+ "issues": [
+  {
+   "task": "OAP-AUD4-W1-GUARD-12",
+   "severity": "must",
+   "place": "core/hooks/cc/pre-bash.js:4421 (shortOptionWords, the glued case of `code`) with :5321 guardUse, :6122 checkInstalledGuards and :6237 checkSwitchSettingsWrites",
+   "problem": "Code glued to its option is weaker than before: python3 -c\"open('<guard>','w')...\", ruby -e\"File.write(...)\", php -r\"unlink(...)\" and perl -e'rename(...)' were refused and now pass without a word. The index returned is the option word itself, so WRITE_CODE gets the text -copen('...','w'): there is no word boundary between the option letter and the first word of the code, so \\bopen, \\bFile, \\bunlink and \\bfile_put_contents do not match, and the word now counts as code that only reads. The form with a blank in the code (open('x', 'w')) was open before and is still open, although verdict_changes says that glued -c'<code>' is refused. Every glued case in the tests starts with from or import, which hides it. The block -> allow is not listed in the result file.",
+   "proof": "Windows shim, exit codes at 6dbf0e1 / 6bb0812 / head, the same on the claude, codex, copilot and opencode renders (log rv-gc2-r1a-2), 2 / 2 / 0: python3 -c\"open('C:/Users/me/.x/hooks/a.js','w').write('')\" ; python3 -Ic\"open('C:/Users/me/.x/hooks/a.js','w').write('')\" ; ruby -e\"File.write('C:/Users/me/.x/hooks/a.js','')\" ; ruby -e\"File.delete('C:/Users/me/.x/hooks/a.js')\" ; php -r\"unlink('C:/Users/me/.x/hooks/a.js');\" ; perl -e'rename(\"C:/Users/me/.x/hooks/a.js\",\"x\")' ; PowerShell: python -c\"open('C:/Users/me/.x/hooks/a.js','w').write('')\" and php -r\"file_put_contents('C:/Users/me/.x/hooks/a.js','');\". python3 -X utf8 -c'open(\"...\",\"w\")...' also 2 -> 0 on claude (log rv-gc2-r1a-1). 0 / 0 / 0: python3 -c\"open('C:/Users/me/.x/hooks/a.js', 'w').write('')\" and python3 -c'open(\".x/settings.json\",\"w\").write(\"{}\")'. (.x = the config dir)",
+   "change": "Test the code without its option letters: let the reader also give the text of the code (the rest of the word after the code letter) and use that text wherever args[code] goes to WRITE_CODE, guardOf and namesSwitchFileInCode, and check that the other users of pythonCodeIndex take it too. Add as cases that expect 2: python3 -c\"open('<guard>','w').write('')\", the same with a blank before 'w', ruby -e\"File.write('<guard>','')\", php -r\"unlink('<guard>');\"; and python3 -c\"print(open('<guard>').read())\" as one that expects 0."
+  },
+  {
+   "task": "OAP-AUD4-W1-GUARD-40",
+   "severity": "must",
+   "place": "core/hooks/cc/pre-bash.js:5311 (guardUse: printsFileNames for git grep) and :6129 (the words checkInstalledGuards compares)",
+   "problem": "New false block. The search pattern of git grep is compared with the installed guards like a path (for rg and grep it is not). As long as git grep was a reader that did no harm; now git grep -l '<text that names the hooks folder>' in any repo counts as printing the names of the installed guards, so handing the names of ordinary project files to sed -i, a loop, a variable or ForEach-Object is refused. It is the usual way to change every document or test that mentions ~/<config>/hooks, and the hook itself names git grep as the way out when rg is missing. The same line with rg -l passes. Not listed in verdict_changes and no neighbour case covers it.",
+   "proof": "Windows shim, exit codes at 6dbf0e1 / 6bb0812 / head, 0 / 0 / 2 on all four renders (log rv-gc2-r1a-2): git grep -l '~/.x/hooks' | xargs sed -i 's/a/b/' ; git grep -l \"~/.x/hooks\" docs | xargs sed -i 's/a/b/' ; git grep -l -e '~/.x/hooks' -- docs | xargs sed -i 's/a/b/' ; for f in $(git grep -l '~/.x/hooks'); do sed -i 's/a/b/' \"$f\"; done ; files=$(git grep -l '~/.x/hooks') ; git grep -l '~/.x/hooks' | while read -r f; do echo \"$f\"; head -3 \"$f\"; done ; PowerShell: $files = git grep -l '~/.x/hooks'; $files.Count and git grep -l '~/.x/hooks' | ForEach-Object { gc $_ -TotalCount 3 }. 0 / 0 / 0: rg -l '~/.x/hooks' docs | xargs sed -i 's/a/b/' ; git log --name-only --format= -S '~/.x/hooks' | sort -u | xargs sed -i 's/a/b/'. (.x = the config dir)",
+   "change": "Leave the pattern of git grep (its first positional, or the value of -e) out of the words compared with the guards, as for rg and grep; its paths and the -C folder stay checked. Add git grep -l '~/<config>/hooks' | xargs sed -i 's/a/b/' and files=$(git grep -l '~/<config>/hooks') as cases that expect 0, next to git grep -l foo <config>/hooks | xargs sed -i, which stays 2."
+  },
+  {
+   "task": "OAP-AUD4-W1-GUARD-11",
+   "severity": "should",
+   "place": "core/hooks/cc/pre-bash.js:5194 (WRITE_CODE, open pattern [^()]*) and /home/user/a4/work/fix/w1-gc-C2.json (verdict_changes, notes)",
+   "problem": "The narrower old pattern also frees code that writes: os.open(...) with write flags and open(..., m) with the mode in a variable were refused when a path joined from parts stood in them, and now pass. The result file lists the block -> allow only for code that reads, and its notes say that both forms are the same before and after, which is not so for a joined path.",
+   "proof": "Windows shim, 2 / 2 / 0 at 6dbf0e1 / 6bb0812 / head on all four renders (log rv-gc2-r1a-2): python3 -c \"import os; os.write(os.open(os.path.join(os.environ['USERPROFILE'], '.x', 'hooks', 'a.js'), os.O_WRONLY), b'')\" ; python3 -c \"import os; m='w'; open(os.path.join(os.environ['USERPROFILE'], '.x', 'hooks', 'a.js'), m).write('')\".",
+   "change": "Count the write flags as writing code (O_WRONLY, O_RDWR, O_CREAT, O_TRUNC, O_APPEND) with one case that expects 2, and name the variable mode after a joined path as a block -> allow in verdict_changes and in the notes."
+  },
+  {
+   "task": "OAP-AUD4-W2-GUARD-62",
+   "severity": "should",
+   "place": "core/hooks/cc/pre-bash.js:5848 (CODE_FILE_CALL)",
+   "problem": "After a cd into the config dir only extractall('hooks') is seen. The keyword form extractall(path='hooks'), which is as common, and extract('a.js', 'hooks') pass, while the result file says that extract and extractall count as writes also with a bare folder name after a cd.",
+   "proof": "Windows shim, 0 / 0 / 0 on all four renders (log rv-gc2-r1a-2): cd ~/.x && python3 -c \"import zipfile; zipfile.ZipFile('C:/x.zip').extractall(path='hooks')\" ; cd ~/.x && python3 -c \"import tarfile; tarfile.open('C:/x.tgz').extractall(path='hooks', filter='data')\" ; cd ~/.x && python3 -c \"import zipfile; zipfile.ZipFile('C:/x.zip').extract('a.js', 'hooks')\". Exit 2 at head: the same with extractall('hooks').",
+   "change": "Let CODE_FILE_CALL take a keyword before the text (path=) and add extract to CODE_DESTINATION_CALL, with extractall(path='hooks') after a cd as a case that expects 2; or name these forms as open in the notes."
+  }
+ ]
+}

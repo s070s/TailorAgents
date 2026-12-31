@@ -1,0 +1,79 @@
+{
+ "packet": "w2-adapt-p2",
+ "clone": "/home/user/a4/wt/chains/w2-adapt",
+ "base": "2c5de1874574d57b8cfb3ec2e28c7ddf0706da15",
+ "two_reviewers": true,
+ "files": [
+  "clients/copilot/files/hooks/cc/client.json",
+  "clients/copilot/files/hooks/copilot-adapter.mjs",
+  "clients/opencode/files/hooks/cc/client.json",
+  "clients/opencode/files/hooks/guard-core.mjs",
+  "clients/opencode/files/opencode.json",
+  "core/hooks/cc/pre-read.js",
+  "core/skills/audit/SKILL.md",
+  "core/skills/usage-pacing-and-stable-stop/SKILL.md",
+  "core/skills/windows-agent-traps/SKILL.md",
+  "core/skills/wired-one-end-hunter/SKILL.md",
+  "core/skills/wired-one-end-hunter/adapters/game-a.md",
+  "docs/CLIENT-FACTS.md",
+  "docs/OPENCODE-FACTS.md",
+  "tests/copilot/adapter.test.mjs",
+  "tests/opencode/guard-core.test.mjs"
+ ],
+ "tied_files": [
+  "tests/core/pre-bash.cases.json",
+  "tests/render-fresh/claude.paths.txt",
+  "tests/render-fresh/opencode.paths.txt",
+  "tests/render-fresh/copilot.paths.txt",
+  "tests/render-fresh/codex.paths.txt",
+  "docs/PARITY.md",
+  "clients/claude/phrases.json",
+  "clients/opencode/phrases.json",
+  "clients/copilot/phrases.json",
+  "clients/codex/phrases.json"
+ ],
+ "tasks": [
+  {
+   "task": "OAP-AUD4-W2-ADAPT-07",
+   "severity": "Medium",
+   "findings": [
+    "R4-HKFILES-09"
+   ]
+  },
+  {
+   "task": "OAP-AUD4-W2-ADAPT-08",
+   "severity": "Medium",
+   "findings": [
+    "R4-ADCOPILOT-03"
+   ]
+  },
+  {
+   "task": "OAP-AUD4-W2-ADAPT-09",
+   "severity": "Medium",
+   "findings": [
+    "R4-SWTEXT-01"
+   ]
+  },
+  {
+   "task": "OAP-AUD4-W2-ADAPT-10",
+   "severity": "Medium",
+   "findings": [
+    "R4-CFOPENCODE-02"
+   ]
+  },
+  {
+   "task": "OAP-AUD4-W2-ADAPT-11",
+   "severity": "Medium",
+   "findings": [
+    "R4-ADOPENCODE-03"
+   ]
+  },
+  {
+   "task": "OAP-AUD4-W2-ADAPT-12",
+   "severity": "Medium",
+   "findings": [
+    "R4-ADOPENCODE-04"
+   ]
+  }
+ ]
+}

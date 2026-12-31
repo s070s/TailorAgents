@@ -1,0 +1,395 @@
+{
+  "schema_version": "2.0",
+  "task_id": "OAP-AUD4-WINFIX-08",
+  "tracking": {
+    "project_id": "TailorAgents",
+    "execution_order": 5517,
+    "status": "done",
+    "owner_required": false,
+    "depends_on": [
+      "OAP-AUD4-SUITE"
+    ],
+    "blocked_by": [],
+    "human_intervention": {
+      "required": false,
+      "reason": null,
+      "action_required": null,
+      "resume_condition": null
+    },
+    "execution_history": {
+      "attempt_count": 0,
+      "max_attempts": 3,
+      "last_attempt_at": null,
+      "last_error": null,
+      "resume_note": "Released 2026-12-29 with main 8ee5048; the complete Windows test passed (404 installer tests, 17,479 others, 186 skipped, 0 failed)."
+    },
+    "git": {
+      "base_commit": null,
+      "completion_commit": "8ee5048",
+      "branch": null
+    },
+    "timestamps": {
+      "created_at": "2026-12-26T23:02:42Z",
+      "updated_at": "2026-12-29T00:54:41Z",
+      "completed_at": "2026-12-29T00:54:41Z"
+    },
+    "done_date": "2026-12-29",
+    "done_commit": "8ee5048"
+  },
+  "task": {
+    "title": "Windows: uninstall.ps1: 6 defects",
+    "objective": "Fix these defects at their cause: (R4-G1INREMOVE-06) When mise's tools cannot be listed, the uninstall reads that as \"nobody needs mise\" and removes it; (R4-INREMOVE-04) In a console run without -Parts, the pick list ignores -Keep and -Tools; (R4-INREMOVE-05) A kept script or hook that the config names loses the files it loads; (R4-INREMOVE-07) After an error in the -RemoveChanged pass, the next client loses its changed values without a backup; (R4-INREMOVE-13) A release-zip tool is found only under the folder name of the current inventory; (R4-INREMOVE-16) The backups part leaves the folders it empties",
+    "source": {
+      "type": "repository_issue",
+      "reference": "docs/audit4/registry.md: R4-G1INREMOVE-06, R4-INREMOVE-04, R4-INREMOVE-05, R4-INREMOVE-07, R4-INREMOVE-13, R4-INREMOVE-16"
+    }
+  },
+  "context": {
+    "repository_root": "C:\\Users\\me\\Desktop\\Dev\\TailorAgents",
+    "target_projects": [
+      "core",
+      "clients",
+      "tools",
+      "installer",
+      "tests"
+    ],
+    "target_frameworks": [
+      "Node.js 24 (ESM .mjs/.js, node --test)",
+      "PowerShell 7 (install.ps1, installer/common.ps1, clients/*/install.ps1)"
+    ],
+    "sdk_version": "Node 24",
+    "background": "Audit 4 (2026-12-26) read the whole repo at 7616908 and had every finding checked by a second agent. Registry: docs/audit4/registry.md; full finding: docs/audit4/findings.json by id. Line numbers are those of 7616908: search by symbol.",
+    "relevant_files": [
+      {
+        "path": "uninstall.ps1",
+        "purpose": "place of the defect or its fix"
+      },
+      {
+        "path": "installer/apps.ps1",
+        "purpose": "place of the defect or its fix"
+      },
+      {
+        "path": "tests/install/uninstall.test.mjs",
+        "purpose": "place of the defect or its fix"
+      },
+      {
+        "path": "installer/remove.ps1",
+        "purpose": "place of the defect or its fix"
+      },
+      {
+        "path": "core/scripts/heavy.mjs",
+        "purpose": "place of the defect or its fix"
+      },
+      {
+        "path": "core/hooks/cc/lib.js",
+        "purpose": "place of the defect or its fix"
+      }
+    ],
+    "existing_components": [
+      "Get-ToolNeed, Add-InstalledPackageSource",
+      "Read-ItemPick call",
+      "Get-StillNamedFile",
+      "$script:RemoveChangedValues",
+      "Get-ReleaseZipFolder",
+      "backups part"
+    ]
+  },
+  "requirements": {
+    "functional": [
+      {
+        "id": "FR-001",
+        "description": "R4-G1INREMOVE-06 (Medium): When mise's tools cannot be listed, the uninstall reads that as \"nobody needs mise\" and removes it no longer happens on claude, opencode, copilot, codex. Fix: Add an issue and remember the source as unknown when mise or npm is absent from PATH or gives no readable list although winget lists mise. Refuse mise and node while their source is unknown. Refresh the session PATH from the registry before the inventory is read."
+      },
+      {
+        "id": "FR-002",
+        "description": "R4-INREMOVE-04 (Low): In a console run without -Parts, the pick list ignores -Keep and -Tools no longer happens on claude, opencode, copilot, codex. Fix: Leave the -Keep names out of the items passed to Read-ItemPick and list them as kept. When -Tools is given, use it instead of the tools part of the list. Refuse -Tools when the toolkit part is not chosen."
+      },
+      {
+        "id": "FR-003",
+        "description": "R4-INREMOVE-05 (Low): A kept script or hook that the config names loses the files it loads no longer happens on claude, opencode, copilot, codex. Fix: When a kept file is a .js or .mjs of the set-up, also keep the recorded files under hooks/cc (all of them: lib.js and boot.js load most of the others) and say so in the kept line; count them in $keptCount."
+      },
+      {
+        "id": "FR-004",
+        "description": "R4-INREMOVE-07 (Low): After an error in the -RemoveChanged pass, the next client loses its changed values without a backup no longer happens on claude, opencode, copilot, codex. Fix: Wrap the second pass in try/finally that sets $script:RemoveChangedValues = $false, and set it to $false at the start of Uninstall-ClientSetup."
+      },
+      {
+        "id": "FR-005",
+        "description": "R4-INREMOVE-13 (Low): A release-zip tool is found only under the folder name of the current inventory no longer happens on claude, opencode, copilot, codex. Fix: Do not take every folder below Programs\\<id>, which could hold the owner's own files: match the inventory folder name with its version replaced by a number pattern (ghidra_<version>_PUBLIC), clear the variable when it points at one of these, then remove the parent if it is empty."
+      },
+      {
+        "id": "FR-006",
+        "description": "R4-INREMOVE-16 (Low): The backups part leaves the folders it empties no longer happens on claude, opencode, copilot, codex. Fix: Take the folders only from backup files that really went (not those in $BackupFailures)."
+      }
+    ],
+    "non_functional": [],
+    "business_rules": []
+  },
+  "constraints": {
+    "scope": {
+      "in_scope": [
+        "Fix these defects at their cause: (R4-G1INREMOVE-06) When mise's tools cannot be listed, the uninstall reads that as \"nobody needs mise\" and removes it; (R4-INREMOVE-04) In a console run without -Parts, the pick list ignores -Keep and -Tools; (R4-INREMOVE-05) A kept script or hook that the config names loses the files it loads; (R4-INREMOVE-07) After an error in the -RemoveChanged pass, the next client loses its changed values without a backup; (R4-INREMOVE-13) A release-zip tool is found only under the folder name of the current inventory; (R4-INREMOVE-16) The backups part leaves the folders it empties"
+      ],
+      "out_of_scope": []
+    },
+    "technical": [
+      "Plain JavaScript on Node 24 with the built-in node --test runner, no npm dependencies; PowerShell 7 for the installer (PSScriptAnalyzer clean).",
+      "Full suite: node <config dir>/scripts/heavy.mjs --cache -- node --test \"tests/**/*.test.mjs\" (a folder argument to node --test fails on Node 24+). Scoped runs name the test files. Commit first so --cache can reuse a pass.",
+      "After any change to core/hooks/cc/pre-bash.js: node <config dir>/scripts/heavy.mjs -- node tools/replay-pre-bash.mjs; every new block is looked at, a false block gets a fix and a case in tests/core/pre-bash.cases.json.",
+      "Codex budget test: the rendered global AGENTS.md block plus 1536 bytes must stay at or below 24576 bytes (8 KiB under Codex's 32 KiB cap); shorten clients/codex/phrases.json text when it fails.",
+      "Rules text: core/rules/*.md with named slots filled from clients/<client>/phrases.json; a rule change usually touches all four phrases.json files.",
+      "Install from a real terminal tab: pwsh -NoProfile -NonInteractive -ExecutionPolicy Bypass -File .\\install.ps1 -Clients all -Set Essentials -SkipToolkit (without -Set and -NonInteractive it waits at a menu).",
+      "Never write repo files through shell redirection; use the Write/Edit tools. Scratch files and logs go to the client's temp folder (%TEMP%\\claude for Claude Code), never into the repo.",
+      "The repo must work on any Windows PC: slow or loaded CPUs, 8 GB RAM, drives with or without 8.3 names, with or without optional tools (Playwright browsers, Python, PSScriptAnalyzer). A test skips only with a stated reason when the PC lacks an optional feature and never depends on the speed, RAM or settings of the PC it was written on; verify on the owner's laptop and desktop."
+    ],
+    "dependencies": {
+      "allow_new_dependencies": false,
+      "allowed_packages": [],
+      "forbidden_packages": [
+        "any new npm dependency",
+        "global installs",
+        "paid services"
+      ]
+    },
+    "file_operations": {
+      "allow_creation": true,
+      "allow_modification": true,
+      "allow_deletion": false,
+      "restricted_paths": [
+        "the live client config folders (~/.claude, ~/.config/opencode, ~/.copilot, ~/.codex, ~/.agents) except through install.ps1",
+        "%LOCALAPPDATA%\\TailorAgents\\selection.json (installer-owned)"
+      ]
+    },
+    "repository_rules": [
+      "Preserve existing functionality and public contracts unless explicitly instructed otherwise.",
+      "Preserve all pre-existing uncommitted changes.",
+      "Do not overwrite unrelated user changes.",
+      "Follow existing architecture and coding conventions.",
+      "Avoid unrelated refactoring and modifications.",
+      "Do not weaken, remove, or modify tests merely to make validation pass."
+    ],
+    "additional": [
+      "Owner wants the fastest finish without errors or regressions: fix all of a review's findings in one round; stop reviewer rounds that only find narrow edge cases (record the class as an accepted gap); when heavy.mjs slots are held by another session, decide at once instead of waiting 300 s.",
+      "On Windows, stopping a background task leaves its child processes (timeout, heavy.mjs, the test run) running: stop each by exact PID; never stop processes by name or another session's processes.",
+      "Never read, print or commit secrets, .env*, auth.json or pc-profile.json; tests use scratch homes.",
+      "Never bypass the Codex /hooks trust gate; after a reinstall the owner approves /hooks in Codex.",
+      "Commit messages follow the repo style (lowercase area prefix and a plain sentence, e.g. 'stop: ...', 'isolation: ...'), stage by path, no AI attribution.",
+      "Commit messages: lowercase area prefix and a plain sentence, no attribution lines."
+    ]
+  },
+  "implementation": {
+    "guidance": [
+      "Do this in a session on a Windows PC. A patch file may lie in docs/audit4/patches/: apply it, run the install tests, then push.",
+      "R4-G1INREMOVE-06 place: uninstall.ps1:330, uninstall.ps1:334, uninstall.ps1:292, installer/apps.ps1:52, installer/apps.ps1:60, installer/apps.ps1:62",
+      "R4-G1INREMOVE-06 evidence: apps.ps1:60 returns silently when mise is not on PATH, and :62 turns unreadable output into $null without an issue; npm is the same (:52, :54). Only winget adds an issue. uninstall.ps1:334 then finds no \"mise:\" entry, so mise counts as free. mise itself is found through winget export. uninstall.ps1 never refreshes PATH; setup.ps1 notes that Windows can start a window with an outdated PATH. Read, not run.",
+      "R4-G1INREMOVE-06 what happens: The terminal was opened before the set-up added the mise folder to PATH, or mise's global config has an error. The owner removes one client's set-up with -Tools all while another client stays. Node is not found, so nothing refuses for it. winget uninstalls mise and the shims leave the user PATH, and with them go Node and every mise tool of the PC. The guard hooks of the client that stays no longer run.",
+      "R4-INREMOVE-04 place: uninstall.ps1:673, uninstall.ps1:674",
+      "R4-INREMOVE-04 evidence: uninstall.ps1:673 \"$picked = @(Add-PickedApp $chosenPlans @(Read-ItemPick $appItems $candidates))\" has no $keepNames filter; the -Tools branch at :674 has one (\"$_ -notin $keepNames\") but is not reached when -Parts is missing.",
+      "R4-INREMOVE-04 what happens: uninstall.ps1 -Clients all -Keep docker-desktop,claude-desktop in a console. The list shows both items among the rest, the owner answers \"all\", and both are planned for removal. The plan is printed before \"Go ahead\", but no line says -Keep was dropped. -Tools hyperfine without -Parts is dropped the same way, and also with -Parts setup, without a word.",
+      "R4-INREMOVE-05 place: installer/remove.ps1:456, uninstall.ps1:436, tests/install/uninstall.test.mjs:584, core/scripts/heavy.mjs:36, core/hooks/cc/lib.js:7",
+      "R4-INREMOVE-05 evidence: Rendered the Claude tree and kept only the named file: \"Error: Cannot find module '.../hooks/cc/lib.js'\" for scripts/heavy.mjs and \"Cannot find module './boot'\" for hooks/cc/pre-bash.js. The full tree starts normally.",
+      "R4-INREMOVE-05 what happens: The owner's own hook, env value or hook file names ~/.claude/scripts/heavy.mjs or a file of hooks/cc. The uninstall prints \"kept (a kept config value names it)\" and removes the rest of hooks/cc. From then on each call of that hook or script fails with a missing module, while the check prints \"ok: every client's config reads and names no removed file\".",
+      "R4-INREMOVE-07 place: uninstall.ps1:448, uninstall.ps1:465, uninstall.ps1:739",
+      "R4-INREMOVE-07 evidence: uninstall.ps1:448 sets \"$script:RemoveChangedValues = $true\"; the reset at :465 is plain code after the moves, not in a finally; the caller's catch at :739 goes on with the next client.",
+      "R4-INREMOVE-07 what happens: In the second pass for the first client a config write or read throws (file locked). The catch reports \"uninstall stopped\" and the loop goes on. For the next client the first pass already runs with $RemoveChangedValues = $true, so its changed config values go at once, are not listed and are not copied to the backup folder. In a console run this also skips its question. Only the Recycle Bin copy is left.",
+      "R4-INREMOVE-13 place: uninstall.ps1:222, uninstall.ps1:252",
+      "R4-INREMOVE-13 evidence: uninstall.ps1:222 joins \"Programs\\$($Tool['id'])\\$($Tool['folder'])\", and the folder holds the version (inventory.json:474 ghidra_12.1.4_PUBLIC).",
+      "R4-INREMOVE-13 what happens: Ghidra was installed at an earlier pin, then the repo was pulled with a newer one. uninstall -Tools ghidra says \"not a toolkit item on this PC: ghidra\", and about 570 MB plus GHIDRA_INSTALL_DIR stay. After an upgrade only the new folder goes. The parent folder Programs\\ghidra always stays, empty.",
+      "R4-INREMOVE-16 place: uninstall.ps1:478, uninstall.ps1:729, uninstall.ps1:731",
+      "R4-INREMOVE-16 evidence: uninstall.ps1:478 calls Clear-EmptyFolder in the set-up part only; the backups part (:727-731), which runs after it, does not call it.",
+      "R4-INREMOVE-16 what happens: -Parts setup,backups on a PC with SKILL.md.bak-<timestamp> files. The set-up part skips the folder because the .bak file is still in it. The backups part then removes that file, and an empty skills\\<name> folder stays."
+    ],
+    "rules": [
+      "Inspect the existing implementation before modifying files.",
+      "Prefer existing abstractions, components, and dependencies.",
+      "Implement the smallest complete change satisfying all requirements.",
+      "Follow existing error-handling, asynchronous programming, and dependency-injection conventions where applicable.",
+      "Avoid speculative functionality and unsupported assumptions.",
+      "Avoid unnecessary abstractions and complexity.",
+      "Keep changes directly related to the task objective."
+    ]
+  },
+  "acceptance_criteria": [
+    {
+      "id": "AC-001",
+      "requirement_ids": [
+        "FR-001"
+      ],
+      "description": "R4-G1INREMOVE-06: A test variable that marks the mise source as unreadable with jdx.mise listed: -Tools mise must be refused with that reason.",
+      "verification_method": "source_inspection"
+    },
+    {
+      "id": "AC-002",
+      "requirement_ids": [
+        "FR-002"
+      ],
+      "description": "R4-INREMOVE-04: Move the pick into a function that takes the typed names, and assert that a kept name is not in its result.",
+      "verification_method": "source_inspection"
+    },
+    {
+      "id": "AC-003",
+      "requirement_ids": [
+        "FR-003"
+      ],
+      "description": "R4-INREMOVE-05: Extend the \"own-named\" test: after the uninstall run node on the kept heavy.mjs and expect its usage text, not a module error.",
+      "verification_method": "source_inspection"
+    },
+    {
+      "id": "AC-004",
+      "requirement_ids": [
+        "FR-004"
+      ],
+      "description": "R4-INREMOVE-07: Static test: the reset stands in a finally block; or make the first client's second pass throw and check the second client's kept lines.",
+      "verification_method": "source_inspection"
+    },
+    {
+      "id": "AC-005",
+      "requirement_ids": [
+        "FR-005"
+      ],
+      "description": "R4-INREMOVE-13: In the Ghidra test create Programs\\ghidra\\ghidra_11.0_PUBLIC only: it is offered and goes, parent folder included.",
+      "verification_method": "source_inspection"
+    },
+    {
+      "id": "AC-006",
+      "requirement_ids": [
+        "FR-006"
+      ],
+      "description": "R4-INREMOVE-16: In the backup test add a .bak file in a skill folder and assert that the folder is gone after setup,backups.",
+      "verification_method": "source_inspection"
+    }
+  ],
+  "validation": {
+    "commands": [
+      {
+        "command": "node tools/run-tests.mjs tests/install/uninstall.test.mjs",
+        "purpose": "scoped tests of the changed area",
+        "required": true
+      }
+    ],
+    "checks": [
+      "Verify every functional requirement.",
+      "Verify every applicable non-functional requirement.",
+      "Verify all applicable business rules.",
+      "Verify every acceptance criterion.",
+      "Run relevant existing and newly added tests.",
+      "Verify that existing behavior has not regressed.",
+      "Inspect the final Git diff for unrelated modifications."
+    ],
+    "existing_test_failures": "Identify pre-existing failures separately from failures introduced by the implementation. Never conceal, ignore, or weaken failing tests.",
+    "unavailable_checks": "Report every required check that cannot be executed and explain why.",
+    "expected_result": "all_required_checks_pass"
+  },
+  "execution": {
+    "workflow": [
+      {
+        "step": "inspect",
+        "action": "Inspect repository structure, Git status, relevant files, project configuration, existing implementation, and tests."
+      },
+      {
+        "step": "analyze",
+        "action": "Identify requirements, business rules, dependencies, constraints, and potential edge cases."
+      },
+      {
+        "step": "plan",
+        "action": "Determine the smallest implementation satisfying the objective and acceptance criteria."
+      },
+      {
+        "step": "implement",
+        "action": "Implement the required changes while respecting repository conventions and scope boundaries."
+      },
+      {
+        "step": "test",
+        "action": "Add or update relevant tests and execute required validation commands."
+      },
+      {
+        "step": "verify",
+        "action": "Verify acceptance criteria, inspect the final diff, and distinguish new failures from pre-existing failures."
+      },
+      {
+        "step": "report",
+        "action": "Produce the required structured execution report with verification evidence."
+      }
+    ],
+    "failure_handling": {
+      "ambiguity_policy": "Use explicit requirements and repository evidence. Do not invent requirements. Report unresolved material ambiguities that prevent correct implementation.",
+      "preserve_existing_changes": true,
+      "inspect_errors_before_retrying": true,
+      "do_not_silently_skip_failed_checks": true,
+      "stop_on_unrecoverable_errors": true,
+      "stop_on_unavoidable_scope_violations": true,
+      "report_blockers": true,
+      "retry_policy": {
+        "max_attempts": 3,
+        "require_error_analysis_before_retry": true,
+        "prevent_identical_retries": true,
+        "preserve_attempt_history": true
+      }
+    }
+  },
+  "output": {
+    "format": "json",
+    "required_fields": {
+      "status": "completed",
+      "summary": "{{implementation_summary}}",
+      "modified_files": [
+        {
+          "path": "{{modified_file_path}}",
+          "change": "{{file_change_description}}"
+        }
+      ],
+      "acceptance_criteria_results": [
+        {
+          "criterion_id": "AC-001",
+          "status": "not_verified",
+          "evidence": "{{verification_evidence}}"
+        }
+      ],
+      "validation_results": [
+        {
+          "command": "{{executed_command}}",
+          "status": "not_executed",
+          "exit_code": null,
+          "details": "{{execution_details}}"
+        }
+      ],
+      "unresolved_issues": [
+        "{{unresolved_issue}}"
+      ],
+      "human_intervention": {
+        "required": false,
+        "reason": null,
+        "action_required": null,
+        "resume_condition": null
+      },
+      "execution_metadata": {
+        "attempt_count": 0,
+        "started_at": null,
+        "completed_at": null,
+        "base_commit": null,
+        "completion_commit": null,
+        "branch": null
+      }
+    },
+    "reporting_rules": [
+      "Return valid JSON without additional Markdown formatting.",
+      "Report only changes and results supported by actual execution evidence.",
+      "Never claim that a command, build, or test succeeded unless it was executed successfully.",
+      "Distinguish completed, blocked, and failed execution.",
+      "Report every failed or unexecuted required validation.",
+      "Identify pre-existing failures separately from implementation failures.",
+      "Include evidence for every acceptance criterion.",
+      "Do not omit unresolved issues.",
+      "Do not claim completion when mandatory acceptance criteria remain unsatisfied.",
+      "Update execution tracking using actual execution events.",
+      "Preserve execution evidence across retries and resumptions.",
+      "Never fabricate Git commits, timestamps, test results, or modified files.",
+      "Identify human intervention requirements explicitly.",
+      "Return null for unavailable metadata rather than inventing values."
+    ],
+    "status_definitions": {
+      "completed": "All mandatory requirements and acceptance criteria are satisfied, and all required validation checks pass.",
+      "blocked": "Execution cannot be completed because of an unresolved essential ambiguity, unavailable dependency, external blocker, or required human intervention.",
+      "failed": "Implementation or required validation failed and the task cannot be considered complete."
+    }
+  }
+}

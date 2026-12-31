@@ -1,0 +1,171 @@
+{
+ "unit": "PB5",
+ "verdicts": [
+  {
+   "id": "R4-PB5-01",
+   "verdict": "confirmed",
+   "severity": "High",
+   "why": "Ran 12 grouped forms: xargs -0I {} / -rI {} / -0n 1 / -0P 4 with rm, git push, git reset --hard and git checkout --, xargs -0a .env cat, sudo -nu root and timeout -vk 5 10 git push are all silent ALLOW, the split forms BLOCK or ASK; real xargs, timeout and bash accept the grouped forms. Not an accepted gap, and the client deny lists match only commands that start with git. Same defect as R4-PB2-03 of another unit. A trial patch gave the wanted verdicts and no new failure in pre-bash.test.mjs.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "guard gap closed, no rule loosened",
+   "better_fix": "clusterTakesNextWord already reads such groups: in skipFlags also skip a word when clusterTakesNextWord(flag, new Set(valueFlags)) is true. xargsReplaceString and xargsArgFiles must read the group too (-0I {}, -0I{}, -0i, -0a file), else git {} after -0I {} is not marked as computed.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-PB5-02",
+   "verdict": "confirmed",
+   "severity": "Medium",
+   "why": "Ran it: printf '%s\\n' a.js .env | xargs -I{} cat {} , printf '%s\\0' .env | xargs -0 cat and printf '%s\\n' fetch push | xargs -n1 git are ALLOW; the one-item forms BLOCK or ASK. withXargsInput puts the whole input in as one text. xargs -d, with 'a.js,.env' passes the same way. A literal list of this kind is rare, so not High.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "guard gap closed, no rule loosened",
+   "better_fix": "Split as xargs does, -d <char> included. Do not fall back to withUnknownXargsInput above the cap: that path lets cat {} pass (cat list | xargs -I{} cat {} is ALLOW), so a secret name would be hidden again. Above the cap refuse as stopTooManyLoopValues does, or check all items as separate words of one run.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-PB5-03",
+   "verdict": "confirmed",
+   "severity": "Medium",
+   "why": "Ran it: bash -s [words] < <(...), . /dev/stdin < <(...), source /dev/stdin < <(...) and bash /dev/stdin < <(...) are ALLOW with git reset --hard or curl inside, while bash < <(...) and curl | bash -s BLOCK. Real bash runs the text. Medium holds: a script downloaded to a file and then run is not read either.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "guard gap closed, no rule loosened",
+   "better_fix": "The command record does not hold whether a < stands before the <( ), so processScriptGroup cannot tell the two forms yet: splitCommands must set a flag (token.process === '<' and the token before it is the input operator), then return the group when that flag is set and readsStdinAsScript(command, 'posix') is 'posix'. Tried: all forms refused, bash run.sh < <(...), bash -c x < <(...) and while ... done < <(...) stay allowed, no new test failure.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-PB5-04",
+   "verdict": "confirmed",
+   "severity": "Medium",
+   "why": "Ran all the lines: kill $PID, \"$(cat server.pid)\", $! or $p.Id of a -PassThru object followed by pgrep, ps | grep or Get-Process is BLOCK; without the lookup the same kill is ALLOW, and so are the unquoted $(cat x.pid) and a literal PID. checkStopsByLookup joins two flags without order or data flow. No decision or case asks for it.",
+   "how": "run",
+   "route": "fix-here-win",
+   "route_why": "narrow false-block fix in a guard: write down the changed forms and the neighbours that stay blocked",
+   "better_fix": "The order rule alone is unsafe: in kill $(pgrep node) and Stop-Process -Id (Get-Process node).Id the lookup also comes after the kill in command order, and so does a function body or a trap. Do the data-flow half first: count as safe $!, a variable whose only assignment in the line is $!, .Id/.Kill() of a variable whose only assignment is Start-Process -PassThru, and a quoted \"$(cat <file>)\". If the order rule is added, a lookup inside the kill's own ( ) or $( ) counts as before it, and loops and functions stay as now.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-PB5-05",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Ran it: cat <<'EOF' | bash with echo hi is BLOCK 'cannot see', bash <<'EOF' and source <(cat <<'EOF') are ALLOW; the body is already checked as a script (git reset --hard and sleep 100 in it give their own refusal). A trial fix gave ALLOW for echo hi, ask for git push, BLOCK for git reset --hard, no new test failure.",
+   "how": "run",
+   "route": "fix-here-win",
+   "route_why": "narrow false-block fix in a guard: write down the changed forms and the neighbours that stay blocked",
+   "better_fix": "Count the cat as read only when every heredoc has a quoted delimiter. With an unquoted one cat <<EOF | bash with $(curl ...) in the body is BLOCK today and would become an ask, as bash <<EOF is.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-PB5-06",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Ran all six lines: refused as described; echo \"GIT_CONFIG_KEY_0=core.hooksPath\" and git grep for it are refused too. waitScanText (D-87) blanks text-only words for the text scan only; checkSleepWords, dotNetRunText, isUnsafeKill and the GIT_CONFIG test do not use it.",
+   "how": "run",
+   "route": "fix-here-win",
+   "route_why": "narrow false-block fix in a guard: write down the changed forms and the neighbours that stay blocked",
+   "better_fix": "textOnlyIndexes does not know the pattern of git grep, so that line needs a git grep pattern reader as well (also asked for by R4-PB1-09). The GIT_CONFIG test runs on the joined tokens of the whole text, before the commands are split: move it to a per-command check, or leave the text-only words out of the joined text. A $( ) inside a double-quoted pattern must still be checked.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-PB5-07",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Ran it: Start-Process git -ArgumentList gc -Wait and Start-Process cat.exe -Wait are BLOCK as following a log; with gc in quotes or with status they are ALLOW. Overlaps R4-PB1-03 of another unit (same regular expression).",
+   "how": "run",
+   "route": "fix-here-win",
+   "route_why": "narrow false-block fix in a guard: write down the changed forms and the neighbours that stay blocked",
+   "better_fix": "STATEMENT_START alone would free $l = gc x.log -Wait, as it has no =. Add = to the allowed starts and keep a module prefix (Microsoft.PowerShell.Management\\Get-Content x -Wait). Tried with both: gc x -Wait in ( ), { }, after =, & and in try or a pipeline stays refused, no new test failure.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-PB5-08",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Ran it with /tmp and with the full temp path: cd <temp>/claude && dir > a.txt is ALLOW, with /d it is BLOCK. directoryAfter takes /d as the target, recordDirectoryChange skips it. The %TEMP% form of the scenario is refused with and without /d, for another reason.",
+   "how": "run",
+   "route": "fix-here-win",
+   "route_why": "narrow false-block fix in a guard: write down the changed forms and the neighbours that stay blocked",
+   "better_fix": "Skipping /d frees only written-out temp paths. For the scenario (cd /d %TEMP%\\<temp name> && ... > out.txt) isUnderTemp must also know %temp%/<temp name>/ and %tmp%/<temp name>/ in the cmd dialect. Neighbours that stay refused: cd /d C:/repo && ... > a.txt, and a lone cd /d.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-PB5-09",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Ran it: trap \"kill $SRV\" EXIT and trap \"rm -rf $tmp\" EXIT are refused with \"write the command out in full\", the single-quoted forms are ALLOW and ask rm. stopComputedText has its own advice only for eval and Invoke-Expression.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "message text only, no change of verdicts",
+   "better_fix": "",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-PB5-10",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Ran it: two bash -c 'sleep 25' are BLOCK, with time, inside if/then or with X=1 eval before them ALLOW. withPrefixAssignments copies the context and only confirmation and definesFunction come back. A trial copy-back of sleepSeconds refuses all three, no new test failure.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "guard gap closed, no rule loosened",
+   "better_fix": "",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-PB5-11",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Ran it: 28 stars before land.mjs took 3.2 s, 34 stars 14.4 s (refused after the 10 s hook time-out of settings.json); 28 stars before xand.mjs, a name that cannot match, ran past 8 minutes. Globs with separated stars are fast, and no agent writes such a glob by accident, so Low.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "adds asks only; joining stars keeps the meaning of the glob",
+   "better_fix": "",
+   "duplicate_of": "",
+   "settles": ""
+  }
+ ],
+ "new_findings": [
+  {
+   "id": "R4-PB5-V1",
+   "area": "1.3",
+   "area_name": "Security",
+   "severity": "High",
+   "reason": "a plain two-step command prints a secret file, on all clients, with no ask",
+   "title": "Values set earlier on the line are unknown inside a quoted \"$( )\": f=.env; x=\"$(cat \"$f\")\" prints a secret file unblocked",
+   "location": [
+    "core/hooks/cc/pre-bash.js:7506"
+   ],
+   "symbol": "analyzeText",
+   "evidence": "Hook runs, logs raw/gp1.log and raw/gp2.log: f=.env; x=\"$(cat \"$f\")\" => allow, x=$(cat $f) => BLOCK; f=.env; echo \"$(cat $f)\" => allow; the same form lets cp overwrite an installed guard file and turns the refusal of git stash into an ask.",
+   "scenario": "An agent keeps a file name in a variable and reads the file inside double quotes, the usual careful way to write it. No check sees the name.",
+   "root_cause": "analyzeText checks the bodies of quoted $( ) and backticks before it reads the first command of the line, so assignments made earlier on the same line are not known there.",
+   "fix": "Check each quoted body at the place where its own command is read, with the values known at that point (guard-plan.json, mechanism candidate-values).",
+   "fix_skill": "none",
+   "fix_files": [
+    "core/hooks/cc/pre-bash.js",
+    "tests/core/pre-bash.cases.json"
+   ],
+   "test_idea": "f=.env; x=\"$(cat \"$f\")\", f=.env; echo \"$(cat $f)\" and a guard file overwritten the same way expect 2; f=a.txt; x=\"$(cat \"$f\")\" expects 0.",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "windows_only": false,
+   "verified_live": true,
+   "route": "fix-here",
+   "route_why": "guard gets stricter, testable here"
+  }
+ ]
+}

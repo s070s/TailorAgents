@@ -1,0 +1,102 @@
+{
+ "R4-RULES-V1": {
+  "verdict": "confirmed",
+  "severity": "Low",
+  "why": "Read the memory page again (2026-12-26): patterns of user-level rules start at the session's primary working directory, and the page names a sibling git worktree as the case where path-scoped rules do not load. reference.md:34 creates the worktree beside the repo and the helper template and checklist name no rules file. Not the same as R4-RULES-10, which is about the missing facts row. It does not happen when the session was started in the workspace folder above the repos, so Low stays.",
+  "route": "fix-here-win",
+  "route_why": "text fix here; the loading behaviour is known from the docs only and needs one live check",
+  "better_fix": "As proposed. Slots with the right wording per client exist already (finish-checklist-1 and debug-protocol-1 name the tests rule: a file to read on Claude, a skill to load on OpenCode and Codex); follow them and add the same for the PowerShell rule.",
+  "duplicate_of": "",
+  "settles": "On the PC: from a session started in a repo, read a .ps1 file in a sibling worktree and see whether powershell.md is in the context."
+ },
+ "R4-DOCFACTS-V1": {
+  "verdict": "confirmed",
+  "severity": "Medium",
+  "why": "The kept hook log of the real CLI 0.170.0 shows it: SessionStart, UserPromptSubmit and Stop hold the project folder, PreToolUse holds cwd \"/tmp\" and tool_input {\"command\":\"bash\"} without a workdir. Own run EXA3-t2: with cwd C:/Users/me/.claude or .config/opencode, `Get-Content settings.json`, `rg token .` and `Get-Content projects/a.jsonl` pass, and permission-request answers allow; `cd <that folder>; Get-Content settings.json` is refused. No other id has this cause (R4-DOCFACTS-02 is about tty and write_stdin, R4-ADCODEX-02 about cd before a patch).",
+  "route": "fix-here-win",
+  "route_why": "guard fix testable here; the cwd of a Windows build has to be confirmed once",
+  "better_fix": "As proposed, except the case without a session file: do not run the whole checkWorkdir on payload.cwd there. That check also refuses a folder ABOVE another client's folder, so a session started in the temp folder would lose every shell call, and adapter.test.mjs:408 (cwd = temp folder, no session-start) would fail. Without the file refuse only when payload.cwd lies INSIDE another client's root (foreign.foreignRootOfPath). Do the same in permission-request (checkShell is shared).",
+  "duplicate_of": "",
+  "settles": "One exec_command with a workdir on Windows with a logging hook: is the workdir in the payload's cwd there too."
+ },
+ "R4-SKREA2-V1": {
+  "verdict": "confirmed",
+  "severity": "Low",
+  "why": "Own run EXA3-t2: triage.py printed the body line of a PGP private-key block and of a PuTTY key under the longest strings; the RSA PEM body in the same file was hidden. PEM_BEGIN_RE needs \"PRIVATE KEY-----\", so neither header matches. extract_endpoints.py did not print them. R4-SKREA2-02 sits in the same function but is the opposite fault (too much dropped), so not a duplicate.",
+  "route": "fix-here",
+  "route_why": "script fix with a Python test, testable on Linux",
+  "better_fix": "Do it on top of the content filter of R4-SKREA2-02. For .ppk do not count N lines: strings shorter than the minimum length are missing from the list, so a count can swallow later strings. Start at \"Private-Lines:\" and drop lines while they are base64 only, stopping at the first other line (Private-MAC:). For PGP also accept the Version:/Comment:/Hash: headers and the =CRC line, and take \" BLOCK\" as optional in all three PEM patterns.",
+  "duplicate_of": "",
+  "settles": ""
+ },
+ "R4-SKGATE-V1": {
+  "verdict": "confirmed",
+  "severity": "Medium",
+  "why": "Own run EXA3-t1: the message alone gives VERDICT PASS, the known \"No test is available\" gives FAIL. Read in the vstest source (main branch): the resource text is \"No test matches the given testcase filter `{0}` in {1}\", and RunTestsArgumentProcessor returns Fail for 0 tests only with TreatNoTestsAsError. R4-SKGATE-01 is the same list but another runner and another message, with a fix that does not cover this one. dotnet itself was not run (not installed here).",
+  "route": "fix-here",
+  "route_why": "script and test",
+  "better_fix": "Also cover the sibling message \"No tests matched the filter because it contains one or more properties that are not valid\", which passes today too: add match(es|ed) the (given testcase )?filter to the 'no tests? (...)' group (tried: matches both messages). \"Passed: 20\" of another project still gives PASS. One change with R4-SKGATE-01.",
+  "duplicate_of": "",
+  "settles": ""
+ },
+ "R4-SKPAR-V1": {
+  "verdict": "confirmed",
+  "severity": "Medium",
+  "why": "Own run EXA3-t1: the inner tree is refused as dirty when named directly; removing the outer worktree without --force deleted both, exit 0, no word about it. A LOCKED inner worktree was deleted the same way, although the script promises never to remove one. Plain git worktree remove also deletes the inner tree, and the case needs a session inside a linked worktree with an ignored .claude/, so Medium and not higher. Related to R4-SKPAR-03 (ignored files not listed), but its check gives way to --force and would not name a worktree, so not a duplicate.",
+  "route": "fix-here-win",
+  "route_why": "script and test; path comparison to be checked on Windows",
+  "better_fix": "As proposed, with two details: compare with normalizedPath on both sides (isInside alone is not case-safe or 8.3-safe on Windows), and skip listed entries whose folder no longer exists, or a stale entry blocks the clean-up for ever. Name locked inner trees as locked. Do it together with R4-SKPAR-03.",
+  "duplicate_of": "",
+  "settles": ""
+ },
+ "R4-SKPROJ-V1": {
+  "verdict": "confirmed",
+  "severity": "Medium",
+  "why": "Own run EXA3-t1: a task with 3 criteria and 2 files, edited with one --criteria and one --files, keeps 1 and 1; the output is \"PP-001 edited: files, criteria\" and check says ok. SKILL.md:26 has no word on replacing; only core/project/README.md and the script header do. R4-SKPROJ-04 (lost --verify method) and R4-SCTASKS-02 (objective) are other causes on the same command.",
+  "route": "fix-here",
+  "route_why": "skill text and an output line, testable on Linux",
+  "better_fix": "As proposed; add to the skill line that a new --criteria list also clears the stored results. No test reads the \"edited:\" line, so the old and new numbers can go into it. One change with R4-SKPROJ-04.",
+  "duplicate_of": "",
+  "settles": ""
+ },
+ "R4-SKWEB-V1": {
+  "verdict": "confirmed",
+  "severity": "Medium",
+  "why": "Own run EXA3-t2 in Chrome: of a #ddd placeholder, a filled input, a submit input, a textarea with typed text, a textarea with a placeholder, a button and a select, only the typed textarea and the button were reported. The inputs and placeholders appear in no counter (checked 3, not judged 0, hidden 1), while the header says every visible text element and SKILL.md:24 \"contrast of all text\". No other id covers it.",
+  "route": "fix-here",
+  "route_why": "script fix, testable here with Chrome",
+  "better_fix": "As proposed, and also: a select, whose pale text was counted only as \"hidden\" (the text belongs to the option without a box), should be measured with the select's own colour; leave out disabled controls (WCAG 1.4.3 exempts inactive components) and input types without text (checkbox, radio, range, color, file, hidden, image).",
+  "duplicate_of": "",
+  "settles": ""
+ },
+ "R4-SKWEB-V2": {
+  "verdict": "confirmed",
+  "severity": "Low",
+  "why": "Own run EXA3-t2: page-compare printed \"2/2 identical (1 pages x 2 widths, light)\" for one page. report has one entry per page and width, and reference.md:13-16 tells the agent to put the numbers of the output into \"<N>/<N> pages\". No other id covers it; no test holds the template line.",
+  "route": "fix-here",
+  "route_why": "text fix",
+  "better_fix": "Change only the first line of the template; the fixed \"If yes\" line and the re-ask form \"now <N>/<N> identical\" (reference.md:24) can stay, as they do not say pages.",
+  "duplicate_of": "",
+  "settles": ""
+ },
+ "R4-SKMISC1-V1": {
+  "verdict": "confirmed",
+  "severity": "Low",
+  "why": "Own run EXA3-t1 with a textconv driver for *.doc: plan lists the binary file as an ordinary text hunk and commit of the other file ends \"git apply failed: error: patch failed: f.doc:1\", index unchanged. With --no-textconv both commits work and the committed blob equals the staged one. The Git for Windows attributes file (build-extra, git-extra/gitattributes) gives .doc, .docx, .pdf, .rtf, .odt and more the astextplain driver. R4-SKMISC1-09 is the same git diff call but another setting (diff.noprefix). It refuses cleanly and loses nothing, so Low.",
+  "route": "fix-here-win",
+  "route_why": "testable on Linux with a set driver; the shipped attributes exist only on Windows",
+  "better_fix": "One change with R4-SKMISC1-09, whose better fix already lists the whole set of options, --no-textconv included.",
+  "duplicate_of": "",
+  "settles": ""
+ },
+ "R4-SKTECH2-V1": {
+  "verdict": "confirmed",
+  "severity": "Medium",
+  "why": "Own run on Python 3.13: Mock(spec=C).m(1,2,3), Mock(spec=f)(1,2,3) and patch.object(C,'m',spec=C.m) accept wrong arguments; create_autospec and autospec=True raise TypeError; spec does raise AttributeError for an unknown attribute. So testing.md:18 is wrong for spec, and line 53 names a cause that is not there when spec is used. Following the text gives a false-green test, so Medium. No other id covers it.",
+  "route": "fix-here",
+  "route_why": "text fix in a guide",
+  "better_fix": "As proposed. Line 25 (patch.object \"accepts the same autospec/spec arguments\") is right and can stay; line 67 already names create_autospec / autospec=True only.",
+  "duplicate_of": "",
+  "settles": ""
+ }
+}

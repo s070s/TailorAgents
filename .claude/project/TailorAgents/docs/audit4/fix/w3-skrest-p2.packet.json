@@ -1,0 +1,83 @@
+{
+ "packet": "w3-skrest-p2",
+ "clone": "/home/user/a4/wt/chains/w3-skrest",
+ "base": "6dbf0e18af34e57561d535e1992ae7e477f993e1",
+ "two_reviewers": false,
+ "files": [
+  "README.md",
+  "clients/claude/phrases.json",
+  "clients/codex/phrases.json",
+  "clients/copilot/phrases.json",
+  "clients/opencode/phrases.json",
+  "core/skills/stop-stale-processes/SKILL.md",
+  "core/skills/stop-stale-processes/scripts/stale-processes.mjs",
+  "core/skills/tailor-cv/SKILL.md",
+  "core/skills/tailor-cv/evals/evals.json",
+  "core/skills/tailor-cv/reference.md",
+  "core/skills/terminator-desktop/SKILL.md",
+  "core/skills/visual-safe-deploy/SKILL.md",
+  "core/skills/visual-safe-deploy/reference.md",
+  "core/skills/visual-safe-deploy/scripts/page-compare.mjs",
+  "tests/skills/stop-stale-processes.test.mjs"
+ ],
+ "tied_files": [
+  "tests/core/pre-bash.cases.json",
+  "tests/render-fresh/claude.paths.txt",
+  "tests/render-fresh/opencode.paths.txt",
+  "tests/render-fresh/copilot.paths.txt",
+  "tests/render-fresh/codex.paths.txt",
+  "docs/PARITY.md",
+  "clients/claude/phrases.json",
+  "clients/opencode/phrases.json",
+  "clients/copilot/phrases.json",
+  "clients/codex/phrases.json"
+ ],
+ "tasks": [
+  {
+   "task": "OAP-AUD4-W3-SKREST-24",
+   "severity": "Low",
+   "findings": [
+    "R4-SKWIN-05",
+    "R4-SKWIN-09"
+   ]
+  },
+  {
+   "task": "OAP-AUD4-W3-SKREST-25",
+   "severity": "Low",
+   "findings": [
+    "R4-SKMISC2-10",
+    "R4-SKMISC2-12",
+    "R4-SKMISC2-13"
+   ]
+  },
+  {
+   "task": "OAP-AUD4-W3-SKREST-26",
+   "severity": "Low",
+   "findings": [
+    "R4-SKMISC2-14"
+   ]
+  },
+  {
+   "task": "OAP-AUD4-W3-SKREST-27",
+   "severity": "Low",
+   "findings": [
+    "R4-SKMISC2-11"
+   ]
+  },
+  {
+   "task": "OAP-AUD4-W3-SKREST-30",
+   "severity": "Low",
+   "findings": [
+    "R4-SKWIN-25"
+   ]
+  },
+  {
+   "task": "OAP-AUD4-W3-SKREST-32",
+   "severity": "Low",
+   "findings": [
+    "R4-SKWEB-18",
+    "R4-SKWEB-V2"
+   ]
+  }
+ ]
+}

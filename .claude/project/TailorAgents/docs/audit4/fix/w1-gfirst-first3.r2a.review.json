@@ -1,0 +1,47 @@
+{
+ "packet": "w1-gfirst-first3",
+ "round": "r2a",
+ "verdict": "changes",
+ "issues": [
+  {
+   "task": "OAP-AUD4-W1-GUARD-20",
+   "severity": "must",
+   "place": "core/hooks/cc/pre-bash.js:6960 (checkCandidateReadings, isPassedOn) and pipedSecretNames",
+   "problem": "Fix round 1 opened a new hole. Whether a name \"came from a pipe\" is decided by its text for the whole command line, not by where the word got it: once a pipe or an input has carried .env anywhere, every later variable that holds .env (set in an if, not from a pipe) counts as passed on and is no longer refused in Resolve-Path, realpath in a $( ), @{ } or export. The value of $p = Resolve-Path $f is not followed, so the refusal of that word was the only check. Reads refused before this packet now pass; that is class 1 of the owner list and stands in no verdict_changes.",
+   "proof": "Runs rv-gf3-r2a-4 and -5 (claude render; 5c25682 / 24316da / a876eb5), BLOCK BLOCK -> allow: '.env','.env.local' | % { Test-Path $_ }; if (Test-Path .env.local) { $f = '.env.local' } else { $f = '.env' }; $p = Resolve-Path $f; gc $p (same with (Resolve-Path $f).Path; both also in the copilot render, rv-gf3-r2a-5cop) | Bash printf '%s\\n' .env .env.local | while read -r x; do [ -f \"$x\" ] && echo \"$x\"; done; if [ -f .env.local ]; then f=.env.local; else f=.env; fi; p=$(realpath \"$f\"); cat \"$p\" | echo .env | while read x; do echo \"$x\"; done; if a; then f=.env; fi; export G=\"$(realpath \"$f\")\"; cat \"$G\". BLOCK -> allow against 5c25682: the first line with $h = @{ p = $f }; gc $h.p at its end. Without the harmless first statement each of them is refused before and after.",
+   "change": "Keep the origin with the candidates (a mark on the texts that bindFedNames, readVariables, xargs or a listing gave to this very variable or word) and let only those pass; a candidate from an assignment, a branch or a loop keeps its refusal. Remove the global set of texts. Add the PowerShell and the first Bash form as cases with 2."
+  },
+  {
+   "task": "OAP-AUD4-W1-GUARD-33",
+   "severity": "must",
+   "place": "core/hooks/cc/pre-bash.js:7443 (candidateOutput) used as asText in candidatesOfVariable (:6511) and substitutedNames",
+   "problem": "Fix round 1 lost a read that the packet refused: the usual \"find the file, then read it\" with quotes. head, tail and sed -n 1p hand on every line, so a listing with more than one name becomes one text of several lines, which names no file, although the shell gives exactly one name. The same command without quotes is refused. The result file and the handover line say only that head -1 hands on every name and is refused; the opened forms are not listed. The inline \"$( | head -1)\" has the same fault since the first commit.",
+   "proof": "Runs rv-gf3-r2a-2 to -5 (5c25682 / 24316da / a876eb5), allow BLOCK -> allow: f=$(git ls-files | grep -i key | head -1); cat \"$f\" | f=$(rg --files --hidden --no-ignore -g '.env*' | head -1); cat \"$f\" (.env and .env.local in the folder) | f=$(git ls-files keys | tail -n 1); head -20 \"$f\" | f=\"$(ls -t keys/* | head -1)\"; cat \"$f\" | f=$(git diff --name-only | head -1); git diff -- \"$f\". Never refused: cat \"$(git ls-files keys | tail -1)\" and cat \"$(rg --files --hidden --no-ignore -g '.env*' | head -1)\". Refused: the same with cat $f, and f=$(find . -name '*.key' | head -1); cat \"$f\" (also before the packet).",
+   "change": "When the pipe ends in a filter that may leave one line (head, tail, sed -n, grep -m, awk NR), give the quoted word each secret name as a text of its own, not the joined text; keep the joined text for a listing that is not cut. Add f=$(... | head -1); cat \"$f\" and cat \"$(... | head -1)\" with 2 to the listing test, beside gh pr create --body \"$x\" with 0, and correct the result file."
+  },
+  {
+   "task": "OAP-AUD4-W1-GUARD-33",
+   "severity": "should",
+   "place": "core/hooks/cc/pre-bash.js:7560 (namesUseOf, NAME_SHOWERS and PATH_PRINTERS with an assignment)",
+   "problem": "Resolve-Path, Convert-Path and Get-Item in an assignment no longer count as reading, but their result is not followed as that of Join-Path is, so the read right after passes. The first round refused these forms; notes and handover name only % { Resolve-Path $_ } | gc and cat \"$(realpath \"$f\")\".",
+   "proof": "Runs rv-gf3-r2a-1 and -3, allow BLOCK -> allow: 'a','.env' | % { $p = Resolve-Path $_; gc $p } | same with (Resolve-Path $_).Path, with Convert-Path, and $p = Get-Item $_; gc $p.FullName | git ls-files | % { $p = Resolve-Path $_; gc $p }. 'a','.env' | % { $p = Join-Path $PWD $_; gc $p } is refused.",
+   "change": "Give the variable the candidates of the path argument for these commands, as joinedPathTexts does for Join-Path; else name the forms as open in the notes and in the handover line."
+  },
+  {
+   "task": "OAP-AUD4-W1-GUARD-20",
+   "severity": "should",
+   "place": "core/hooks/cc/pre-bash.js:7622 (checkHashtableEntryReads: passesNames is set to false for every entry)",
+   "problem": "A hashtable entry whose command only cuts or shows the name is refused, although the same command outside the hashtable passes. New false block, not in verdict_changes.",
+   "proof": "Run rv-gf3-r2a-3, allow allow -> BLOCK: 'a','.env' | % { @{ Name = Split-Path $_ -Leaf } }. Run -4, allow -> BLOCK against 5c25682: 'a','.env' | % { [pscustomobject]@{ Name = Split-Path $_ -Leaf; There = Test-Path $_ } }. 'a','.env' | % { Split-Path $_ -Leaf } passes.",
+   "change": "Skip the entry when its command is in NAME_SHOWERS (namesUseOf of the entry is not reads) and the name came from the pipe."
+  },
+  {
+   "task": "OAP-AUD4-W1-GUARD-33",
+   "severity": "should",
+   "place": "verdict_changes of the result file (PowerShell texts made from a listing)",
+   "problem": "The text of a pull request or comment made from changed files is freed in Bash only. In PowerShell the same lines are newly refused when one changed file is a .pem or .key, and verdict_changes, which says that every other form kept its verdict, does not name them. The first review asked to list what stays.",
+   "proof": "Runs rv-gf3-r2a-3 and -4, allow -> BLOCK against 5c25682: $f = git diff --name-only; gh pr create --title t --body \"Files: $f\" | $body = git diff --name-only | Out-String; gh pr create --title t --body $body | $body = (git diff --name-only) -join \"`n\"; gh pr create --title t --body $body. gh issue comment 5 --body \"$(git diff --name-only)\" in PowerShell passes.",
+   "change": "Treat \"text $f\" of a listing, Out-String and -join as one text as the inline $( ) is, or list the three forms as known false blocks."
+  }
+ ]
+}

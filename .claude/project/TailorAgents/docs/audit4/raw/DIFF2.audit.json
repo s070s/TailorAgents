@@ -1,0 +1,196 @@
+{
+ "unit": "DIFF2",
+ "read_full": [
+  "core/hooks/cc/sweep.js",
+  "core/rules/global.md",
+  "core/rules/tests.md",
+  "core/skills/audit/SKILL.md",
+  "core/skills/audit/adapters/game-a.md",
+  "core/skills/audit/adapters/site-engine.md",
+  "core/skills/audit/evals/evals.json",
+  "core/skills/audit/references/briefs.md",
+  "core/skills/workflow/SKILL.md",
+  "core/skills/finish-checklist/SKILL.md",
+  "core/agents/implementer.md",
+  "core/agents/reviewer.md"
+ ],
+ "read_part": [
+  {
+   "path": "core/project/README.md",
+   "why": "the diff since aa5a441"
+  },
+  {
+   "path": "core/project/ROWS.md",
+   "why": "deleted: its last text against skill project-tasks"
+  },
+  {
+   "path": "core/project/task-template.jsonc",
+   "why": "the diff"
+  },
+  {
+   "path": "core/scripts/tasks.mjs",
+   "why": "the diff, migration, adopt, row fields"
+  },
+  {
+   "path": "core/scripts/workflow.mjs",
+   "why": "the whole diff: area table, presets, conversion, area command"
+  },
+  {
+   "path": "core/skills/SKILLS-INDEX.md",
+   "why": "the diff and the header"
+  },
+  {
+   "path": "core/skills/audit-swarm-to-fix-batches/SKILL.md",
+   "why": "old text (with adapters, evals, briefs.md) against the new skill; batch_plan.py is a 100 % rename"
+  },
+  {
+   "path": "core/skills/audit/references/areas.md",
+   "why": "area ids named by SKILL.md and the evals"
+  },
+  {
+   "path": "core/skills/audit/references/severity.md",
+   "why": "long lines cut at 400 characters"
+  },
+  {
+   "path": "core/hooks/cc/procscan.js",
+   "why": "line compare with the old sweep.js; the exec-stub additions; exports against users"
+  },
+  {
+   "path": "core/hooks/cc/stop.js",
+   "why": "the caller of workflow.mjs show"
+  },
+  {
+   "path": "core/skills/project-tasks/SKILL.md",
+   "why": "task rules and row fields"
+  },
+  {
+   "path": "core/skills/tdd/SKILL.md",
+   "why": "tests=tdd"
+  },
+  {
+   "path": "core/skills/gated-ship/SKILL.md",
+   "why": "who acts on the gates before a push"
+  },
+  {
+   "path": "clients/opencode/files/hooks/guard-core.mjs",
+   "why": "what a subagent session gets"
+  },
+  {
+   "path": "docs/MANUAL.md",
+   "why": "the workflow section"
+  },
+  {
+   "path": "tests/core/workflow.test.mjs",
+   "why": "conversion cases"
+  },
+  {
+   "path": "tests/core/tasks.test.mjs",
+   "why": "adopt with tasks/done"
+  }
+ ],
+ "not_read": [],
+ "seeds": [],
+ "findings": [
+  {
+   "id": "R4-DIFF2-01",
+   "area": "1.17",
+   "area_name": "Configuration management",
+   "severity": "Medium",
+   "reason": "the owner's choice of which tests run does not reach the helper that writes the code, which is told to run more than the setting allows",
+   "title": "The workflow test settings never reach the implementer agent, whose own text still tells it to run each new test and the full suite",
+   "location": [
+    "core/agents/implementer.md:5",
+    "core/rules/global.md:42",
+    "core/rules/tests.md:6",
+    "core/skills/workflow/SKILL.md:124",
+    "clients/opencode/files/hooks/guard-core.mjs:78"
+   ],
+   "symbol": "implementer body; Agents rule 'Brief fully'",
+   "evidence": "implementer.md:5 \"commit before the final check run and run the full suite and e2e\" and \"Run each new or changed test at once, filtered to itself\"; workflow/SKILL.md:124 \"no scoped or single-test runs during the work\"; guard-core.mjs:78 \"they get no session-start text, prompt note or stop check\"; the brief list in global.md:42 names no workflow setting. `git log aa5a441..7616908 -- core/agents` is empty, although the test keys were rebuilt in 7771447.",
+   "scenario": "1. The owner sets `/workflow efficient` (tests=first, test_each_task=off, one run at the end) or keeps the default (test_end=off: no full run). 2. The main session hands a task to the implementer and lets it commit. 3. The helper does not see the `workflow:` line and nobody is told to put the test keys into the brief. 4. It runs each test at once and the full suite and e2e before its report, for each task: the usage and time the setting should save. With tests=off or tests=tdd it does not learn either how tests are to be written.",
+   "root_cause": "The commits that split the test settings into five keys changed the rules, the workflow skill and finish-checklist (main session only); the agent text and the list of what a brief holds were left as they were.",
+   "fix": "global.md:42: add to the brief list \"the test keys of the `workflow:` line that apply (tests, test_each_task, test_end, test_scope, test_gate)\". implementer.md: write tests and run them as the brief's test keys say; run the full suite or e2e only when the brief asks for it, and then as described (committed tree, `--cache --gate`). Keep both short: Codex's rules are at 99.8 % of their limit (R4-RULES-09).",
+   "fix_files": [
+    "core/agents/implementer.md",
+    "core/rules/global.md"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "In each client's render the implementer text holds no unconditional full-suite step and the brief rule names the test keys.",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-DIFF2-02",
+   "area": "1.17",
+   "area_name": "Configuration management",
+   "severity": "Low",
+   "reason": "a tracked project file changes without anybody asking for it, at the moment the agent is told to commit; only once per old file",
+   "title": "The stop check rewrites the project's tracked workflow.json when it still has the old test keys",
+   "location": [
+    "core/hooks/cc/stop.js:333",
+    "core/scripts/workflow.mjs:595",
+    "core/scripts/workflow.mjs:614",
+    "core/skills/workflow/SKILL.md:129"
+   ],
+   "symbol": "workflowCommitValue, showCommand, rewriteMigratedFile",
+   "evidence": "Run DIFF2-w3 with the stop hook: status before \"M a.txt\", after \"M .agents/project/workflow.json\" and \"M a.txt\"; the diff replaces {\"tests\":\"scoped\",\"commit\":\"ask\"} by a reformatted file with test_each_task and test_end. Run DIFF2-w2: `show` in a linked worktree without its own .agents left the main checkout with \"M .agents/project/workflow.json\".",
+   "scenario": "1. A repo has a committed .agents/project/workflow.json from before 2026-12-22. 2. The agent stops with one changed file. 3. The stop hook only wants the `commit` value, but `show --json` also converts and writes the file. 4. The agent is told to deal with its uncommitted files and finds one it never touched. From a linked worktree the change lands in the main checkout, which another session may be using.",
+   "root_cause": "Conversion was put into `show`, which was a pure read until then; stop.js, the one caller that is no person, was not looked at. R4-SCWORKFLOW-08 (needless lock) has the same function but its fix still leaves this write in the hook.",
+   "fix": "Convert only in `show` without `--json` (the form a person or the menu runs) and in the writing commands; `show --json` reads converted values without writing, as `line` does. Say so in the script header and SKILL.md:129.",
+   "fix_files": [
+    "core/scripts/workflow.mjs",
+    "core/skills/workflow/SKILL.md",
+    "tests/core/workflow.test.mjs",
+    "tests/hooks/stop-workflow.test.mjs"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Stop hook with a committed old-style project file and one changed file: the bytes of workflow.json stay the same and the advice still follows commit=ask.",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-DIFF2-03",
+   "area": "1.17",
+   "area_name": "Configuration management",
+   "severity": "Low",
+   "reason": "an old project setting loses against the user file after the conversion; needs old files in both places or an old project file with a set user key",
+   "title": "Converting an old project workflow.json drops its tests choice, so the user file's tests=off or tdd takes over in that project",
+   "location": [
+    "core/scripts/workflow.mjs:149",
+    "core/scripts/workflow.mjs:390",
+    "core/scripts/workflow.mjs:398"
+   ],
+   "symbol": "OLD_TESTS_MAPPING, migrateOldTestKeys",
+   "evidence": "Run DIFF2-w2, user {tests:off, test_writing:off}, project {tests:scoped, test_writing:on}: the script of aa5a441 prints \"tests=scoped test_writing=on (project overrides: tests, test_writing ...)\", the present one \"tests=off test_each_task=on\" with source user. Run DIFF2-w1 with the old balanced preset as project file and an old tdd user file gives tests=tdd.",
+   "scenario": "1. The user file holds the old `prototype` preset. 2. One serious project was set with the old `preset balanced --project`, which wrote tests=scoped and test_writing=on. 3. After the update the project file has no `tests` key any more, so the user file's tests=off wins. 4. The agent writes no tests in the project whose file asked for them, and `show` saves the loss to disk.",
+   "root_cause": "The comment at workflow.mjs:149 says a dropped key \"falls back to its default\", which holds for the user file only; in the project file it falls back to the user file. test_writing=on is deleted without any new key for the same reason. The tests check one file at a time.",
+   "fix": "Write the meaning out: old tests=scoped or full, and test_writing=on without a tests value that sets one, become `tests: after` in the project file (the user file may keep dropping the key). A file that had neither `tests` nor `test_writing` stays without the key.",
+   "fix_files": [
+    "core/scripts/workflow.mjs",
+    "tests/core/workflow.test.mjs"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Old user file {tests:off, test_writing:off} with an old project file {tests:scoped, test_writing:on}: `line` shows tests=after from the project, before and after `show`.",
+   "windows_only": false,
+   "verified_live": true
+  }
+ ]
+}

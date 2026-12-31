@@ -1,0 +1,31 @@
+{
+ "packet": "w1-gb-B1",
+ "round": "r3a",
+ "verdict": "changes",
+ "issues": [
+  {
+   "task": "OAP-AUD4-W1-GUARD-30",
+   "severity": "must",
+   "place": "core/hooks/cc/pre-bash.js:1967 (the BRACE_TEXT branch of lex) with :2147 (the ) branch, closeGroup)",
+   "problem": "In Bash the commands of a $( ) inside an unquoted ${ } are lost as soon as a ) that closes no group of the lexer stands in it: an array fs=(...), a function f() or a case label a). Such a ( stays in its word and opens no group, but its ) still pops one, here the group of the $( ). The top of the stack is then the ${ }, so every later blank, ; and | of the $( ) is taken for text of the word and the commands after it are never read. At the packet base this did no harm, because a ${ } did not swallow separators. Discards, stashes and secret reads that were refused now pass. None of these forms is in verdict_changes, and the notes say that only the groups (a) to (f) are weaker. A refused discard or secret read that becomes an allow is class 1 of the owner list. It came with the first commit of the task (c6fef19); rounds 1 and 2 did not see it.",
+   "proof": "Rendered claude hook, Bash, 6dbf0e18 against ae0535d (log rv-gb1-r3a-7, files in scratch/out/rv-gb1-r3a-7/c7.txt), BLOCK -> allow: x=${1:-$(args=(--hard); git reset \"${args[@]}\")} ; x=${1:-$(opts=(-fd); git clean \"${opts[@]}\")} ; x=${1:-$(fs=(.env x); cat \"${fs[@]}\")} ; x=${1:-$(case $1 in a) git stash;; *) echo b;; esac)} ; x=${1:-$(case $1 in a) cat .env;; *) echo b;; esac)} ; x=${1:-$(f() { git stash; }; f)} ; x=${1:-$(f() { cat .env; }; f)} ; x=${1:-$((cat s.sh) | bash)}. ask -> allow: x=${1:-$(a=(git push); \"${a[@]}\")}. The same lines with \"${1:-$( ... )}\" in quotes, and echo $(fs=(.env x); cat \"${fs[@]}\") without the ${ }, stay BLOCK. In real bash, in a scratch folder with a dummy .env, the array, case and function forms print the file. The generator run rv-gb1-r3a-5 (every case put into echo ${v:-a $( ... )}) shows 20 refused or asked cases weaker.",
+   "change": "Let a ) close only what a ( opened: count the ( that stay in a word (name=(, f(), and take the ) of a case label for none, so that the group of the $( ) stays open until its own ). Or read the body of a $( ) in a ${ } as a text of its own up to closingParen, as the quoted form does. Add as cases that expect 2: x=${1:-$(args=(--hard); git reset \"${args[@]}\")} ; x=${1:-$(case $1 in a) git stash;; *) echo b;; esac)} ; x=${1:-$(f() { cat .env; }; f)}. Then compare base and new with every refused and asked Bash case inside x=${v:-$( ... )} and echo ${v:-a $( ... ) b}, not only with the case beside the ${ }."
+  },
+  {
+   "task": "OAP-AUD4-W1-GUARD-30",
+   "severity": "must",
+   "place": "core/hooks/cc/pre-bash.js:9643 (checkCandidateReadings on the reading of withExpansionWords) and :6768 (the xargs command with the texts its input may be)",
+   "problem": "The file names a pipe hands to xargs are still not checked when the command of xargs, or a flag before it, comes from a ${ } with a blank. The round 2 fix covers the same words in a while read loop and in front of a plain command, but not after xargs. These secret reads were refused at the packet base and pass now. They are not in verdict_changes and not in the groups of the notes. Class 1 of the owner list.",
+   "proof": "Log rv-gb1-r3a-7 (c6.txt), Bash, base against final, BLOCK -> allow: printf '%s\\n' a.txt .env | sort | xargs ${CAT:-cat -n} ; ... | xargs ${o:+-n 1} cat ; ... | xargs ${o:--n 1} cat ; ... | xargs cat${v:+ -n} ; ... | xargs -I{} ${CAT:-cat -n} {} ; if a; then f=.env; fi; echo \"$f\" | xargs ${CAT:-cat -n}. The twins ... | xargs cat, ... | xargs cat ${v:+-n -A} and ... | while read f; do ${CAT:-cat -n} \"$f\"; done stay BLOCK. In real bash the ${CAT:-cat -n} and the ${o:--n 1} form print the dummy .env.",
+   "change": "Work out the source of the xargs input (xargsSource: command words and start) again for the reading of withExpansionWords before checkCandidateReadings runs on it. Add as cases that expect 2: printf '%s\\n' a.txt .env | sort | xargs ${CAT:-cat -n} ; printf '%s\\n' a.txt .env | sort | xargs ${o:+-n 1} cat."
+  },
+  {
+   "task": "OAP-AUD4-W1-GUARD-06",
+   "severity": "should",
+   "place": "work/fix/w1-gb-B1.json (verdict_changes of GUARD-06 and GUARD-34, and notes)",
+   "problem": "The notes say that only the groups (a) to (f) are weaker, but a free command in a glued block or a method block was often refused at the base and passes now. The new verdicts are right, since each command passes on its own too, but the forms concern secret names and process stops, and the owner has to see them.",
+   "proof": "Run rv-gb1-r3a-3 (p.txt), PowerShell, BLOCK -> allow: $x.ForEach({ Test-Path .env }) ; $x.ForEach({ (Get-Item .env).Length }) ; try{Get-Content .env.sample}catch{} ; $x.ForEach({ Get-Process -Id 1234 | Stop-Process }) ; try{Get-Process node; Stop-Process -Id 1234}catch{} ; $x.ForEach({ mise activate pwsh | Out-String | Invoke-Expression }) ; $x.ForEach({ Write-Output hello --watch }). None is in verdict_changes.",
+   "change": "Add this group with these examples to verdict_changes and to the list in the notes."
+  }
+ ]
+}

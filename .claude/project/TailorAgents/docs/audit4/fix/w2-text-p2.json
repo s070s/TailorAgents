@@ -1,0 +1,154 @@
+{
+ "packet": "w2-text-p2",
+ "tasks": [
+  {
+   "task": "OAP-AUD4-W2-TEXT-06",
+   "outcome": "fixed",
+   "commits": [
+    "copilot: the implementer and the reviewer get the project's instruction files as subagents, which Copilot leaves out unless the agent file asks for them",
+    "copilot: the comment of the subagent instructions test names the facts row that holds the fact"
+   ],
+   "why": "R4-CFCOPILOT-04. The implementer and reviewer frontmatter has include-custom-instructions: true, the searcher not (the docs advise against it for search agents). The CLI reference was read again on 2026-12-27 and says this; CLIENT-FACTS.md has a new row, marked doc, not run. Fix round 1: the test comment cites the right facts row.",
+   "tests": [
+    "tests/config-parity.test.mjs: Copilot's implementer and reviewer get the project's AGENTS.md as subagents, the searcher does not"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "renamed_tests": [],
+   "windows_checks": [
+    "Copilot on Windows (CLI 1.0.117): in a repo whose AGENTS.md holds a made-up rule, let the main agent start `implementer` and then `searcher` and ask each for that rule: the implementer knows it, the searcher does not, and neither agent file gives a warning"
+   ],
+   "options": [],
+   "patch": ""
+  },
+  {
+   "task": "OAP-AUD4-W2-TEXT-07",
+   "outcome": "fixed",
+   "commits": [
+    "opencode: an \"always\" answer to one dialog no longer counts as approval of every ask-first item"
+   ],
+   "why": "R4-CFOPENCODE-01 (covers R4-RULES-02), better_fix: the \"always\" clause is gone, `--auto` and the word bypass stay. OPENCODE-FACTS.md has a row on what \"always\" saves. The rules file gets smaller.",
+   "tests": [
+    "tests/opencode/config.test.mjs: the Bypass rule counts no \"always\" answer to one dialog as approval of every ask-first item"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "renamed_tests": [],
+   "windows_checks": [],
+   "options": [],
+   "patch": ""
+  },
+  {
+   "task": "OAP-AUD4-W2-TEXT-08",
+   "outcome": "fixed",
+   "commits": [
+    "opencode: the skill, the set-up script and the installer say to copy the whole MCP server entry into the project, because OpenCode drops one that holds only disabled"
+   ],
+   "why": "R4-CFOPENCODE-03. All three places say to copy the whole entry; the skill shows a full playwright example, which the test keeps equal to opencode.json. OPENCODE-FACTS.md has the replace rule (docs page read again 2026-12-27; the dropped entry is from the finding's run of normalize()). install.ps1: one message text only, no logic.",
+   "tests": [
+    "tests/opencode/config.test.mjs: the texts that switch an MCP server on in a project give or ask for the whole server entry"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "renamed_tests": [],
+   "windows_checks": [
+    "changed without a Windows run: clients/opencode/install.ps1 (text of the GITHUB_MCP_TOKEN step only; ps-check: 0 findings)",
+    "OpenCode on Windows: with the skill's example in a project's opencode.json, `opencode mcp list` in that folder shows playwright on; with only \"disabled\": false it stays off"
+   ],
+   "options": [],
+   "patch": ""
+  },
+  {
+   "task": "OAP-AUD4-W2-TEXT-09",
+   "outcome": "fixed",
+   "commits": [
+    "rules: a brief carries the workflow test keys, and the implementer runs single tests and the full suite only as they say",
+    "rules: the check of an agent's result names again what to look at, the changed files, the build and a sample"
+   ],
+   "why": "R4-DIFF2-01 with better_fix. global.md: the brief names the `tests` and `test_*` keys of the workflow line. implementer.md: follows those keys, a missing key is at its default (related tests only), the full suite or e2e only when the brief asks for that run, then with --cache --gate. rules/tests.md: agents read the keys from the brief, and the 'run a new test at once' line depends on test_each_task=on, as the workflow skill says. workflow/SKILL.md says it once under Combinations. The implementer sentence also holds the test_gate=commit exception of R4-RULES-05; tests.md's full-suite line is left to that task. Bytes freed in the same two Agents lines (reasons and repeats, no ask-first or safety text); every client's rules file is smaller than before this commit. guard-core.mjs was only evidence, nothing to change. Fix round 1: \"check it (`git diff --stat`, build, a sample) before use\" is back; its bytes come from the reason \"(a resumed agent carries its whole context)\" in the Review line, whose rule (resume only when the fix needs that context) stays.",
+   "tests": [
+    "tests/repo.test.mjs: the brief carries the workflow test keys, and the implementer runs no full suite or single test on its own account (all four clients)",
+    "tests/codex/budget.test.mjs",
+    "tests/rule-size.test.mjs"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "renamed_tests": [],
+   "windows_checks": [],
+   "options": [],
+   "patch": ""
+  },
+  {
+   "task": "OAP-AUD4-W2-DOCS-02",
+   "outcome": "fixed",
+   "commits": [
+    "codex: a command that starts a shell or an interpreter bare is refused by its text, because Codex shows no hook the terminal or what is typed into it later",
+    "copilot, codex: the bare-interpreter check lets a pipe over two lines, a quoted list entry and a script with its own -i flag run",
+    "copilot, codex: the bare-interpreter check leaves out comments and flags behind a pipe, and lets psql -l and a list broken after a comma run"
+   ],
+   "why": "R4-DOCFACTS-02. The check of one adapter moved unchanged into core/hooks/cc/bare-interpreter.js and both adapters load it (a missing file refuses, as with patch.js). Codex checks it after its patch checks; the text of an inline patch is left out, since its lines are file content. The tty and write_stdin checks stay as a backstop. CLIENT-FACTS.md: the write_stdin row and the shell-call note are corrected (docs read again 2026-12-27, runs from the finding); the workdir half was already right. The old assertion that a bare pwsh passes was the defect and is turned round. No case in pre-bash.cases.json: that file tests pre-bash.js, which does not change and would allow these commands on every client; the cases are in the adapter test, neighbours included. Not covered: a wrapper (cmd /c pwsh) or a script that reads input in a tty call; the option closes that. Fix round 1 (all must and should issues of r1a and r1b): the shared check now splits a script into words with their quotes; a line break after a | ends no command; a quoted first word without & is a string; a keep-open flag counts only among the interpreter's own flags, before its script, code or module, with the values of its flags skipped (node -e 1 -i does open a prompt, run here, so it stays refused); py -0, ssh -N, ruby -i with a script and bash -i -c run. Word splitting by quotes also finds a quoted program path with a space started bare, which was missed. bash -i x.sh stays refused. Fix round 2 (all issues of r2a and r2b): an interpreter's own flags end at an unquoted pipe, and sqlite3 stays open only by -interactive; psql -l is no bare start; # and <# #> comments are left out; a line break after a comma ends no command; bash and sh read their flags on over a word that starts with +. Old module against new over about 30000 made-up forms before the last edit (the glued pipe), and about 1300 pipe forms after it: every change is one listed as fix round 2, or a made-up form no agent writes (ssh host with a comma and a line break behind it; python -q|rg -i x, which now runs like python -q | cat did before).",
+   "tests": [
+    "tests/codex/adapter.test.mjs: pre-tool refuses an interpreter started bare without a tty field, and lets one with a script, code or a command run",
+    "tests/codex/adapter.test.mjs: pre-tool refuses every tty call, and checks or refuses write_stdin input",
+    "tests/copilot/adapter.test.mjs: bareInterpreterOf finds an interpreter started bare (only interactive flags), and nothing else",
+    "tests/codex/adapter.test.mjs: pre-tool lets a pipe over two lines, a quoted list entry and a script with its own -i run, and refuses their bare neighbours",
+    "tests/copilot/adapter.test.mjs: bareInterpreterOf lets a pipe over two lines, a quoted list entry and a script with its own -i run"
+   ],
+   "red_first": true,
+   "verdict_changes": [
+    "codex, allow -> deny: a shell or REPL with no script, code or command: pwsh, powershell, cmd, bash, sh, python, py, node, deno, bun, irb, ruby, lua, ipython, sqlite3, psql, mysql, also with only interactive flags (pwsh -NoProfile, py -3, cmd /k, python -)",
+    "codex, allow -> deny: an interpreter told to stay open (pwsh -NoExit -Command x, python -i x.py)",
+    "codex, allow -> deny: ssh <host> and wsl without a command, Enter-PSSession",
+    "codex, allow -> deny: any of these after another command (Set-Location src; python)",
+    "codex, unchanged allow: python x.py, python -c, pwsh -File, pwsh -NoProfile -Command, node x.mjs, node -e, node --version, cmd /c ver, ssh -T git@github.com, ssh <host> <command>, wsl ls, Get-Content x.py | python -, rg python",
+    "fix round 1, copilot (async and write_powershell calls) deny -> allow; codex as before this packet (allow): an interpreter that reads a pipe broken after the | (Get-Content x.py |<newline> python -)",
+    "same: a quoted word without & on its own line (a list entry 'python')",
+    "same: -i, --interactive, -Interactive, -NoExit after the script, code or module: python tool.py -i a.csv, py -3 tool.py -i a, python -m tool -i a, python -c x -i, node cli.js -i a, node build.mjs --interactive, bash run.sh -i, bash -c x -i, pwsh -File x.ps1 -Interactive, pwsh -Command x -NoExit, cmd /c tool -i x, and -i inside quoted code",
+    "same: py -0; ssh -N -L 8080:localhost:80 host; ruby -i -pe 'x' f.rb; bash -i -c \"ls\"",
+    "copilot and codex, allow -> deny: a quoted program path with a space started bare (& \"C:\\Program Files\\nodejs\\node.exe\"); with a script it runs",
+    "copilot and codex, allow -> deny: a bare start with a backtick line break behind it (python `<newline>)",
+    "both, unchanged deny: Set-Location src<newline>python, & \"python\", & \"...\\cmd.exe\", python -i x.py, python -I -i x.py, python -X utf8 -i x.py, node -e 1 -i, lua -i x.lua, bash -i, bash --norc -i, pwsh -NoExit -Command x, pwsh -WindowStyle Hidden -NoExit -File x.ps1, sqlite3 x.db -interactive, ruby -i, ssh host, ssh -L ... host",
+    "fix round 1, copilot and codex, allow -> deny: a quoted flag value with a space no longer hides a bare remote shell (ssh -o \"StrictHostKeyChecking no\" host, wsl --cd \"C:\\my dir\")",
+    "fix round 1, deny -> allow for bash +e -i; taken back in fix round 2: bash +e -i and bash +o posix -i are refused again",
+    "fix round 2, copilot (async and write_powershell calls) deny -> allow; codex as before this packet (allow): sqlite3 with a -i that belongs to a program behind a pipe (sqlite3 app.db \".schema\" | rg -i users), any interpreter with code and a pipe without spaces (node -p \"1\"|rg -i a), sqlite3 with a -i after its database (sqlite3 has no such flag and ends with an error)",
+    "same: psql -l, psql -q -l",
+    "same: a program named only in a comment (# first; node<newline>node x.mjs, git status # then; python, a <# ... #> block over lines)",
+    "same: a list broken after a comma (Get-Command git,<newline> python), also with a comment after the comma or the pipe",
+    "fix round 2, copilot and codex, allow -> deny: a bare start with a comment behind it or before it on another line (python # start, # don't<newline>python, <# note #> python), and an interactive flag with a pipe glued to it (python -i|rg x)",
+    "fix round 2, both, unchanged deny: # note<newline>python, <# note #>; python, rg a#b; python, echo \"# a\"; python, echo \"a,\"<newline>python, sqlite3 x.db -interactive, psql -q"
+   ],
+   "renamed_tests": [],
+   "windows_checks": [
+    "Codex on Windows: ask for `pwsh` in a terminal session (tty true): the call is refused with the hint 'started bare'; `pwsh -NoProfile -Command Get-Date` runs"
+   ],
+   "options": [
+    "Owner (native config, class 2), recommended in addition: `[features] unified_exec_tty = false` in the managed block of clients/codex/files/config.toml. CLI 0.170.0 then refuses every tty call itself, so wrappers and scripts that read input are closed too. A [features] table of the PC's own config.toml wins over the block.",
+    "Leave config.toml as it is: only the refusal by command text protects."
+   ],
+   "patch": ""
+  },
+  {
+   "task": "OAP-AUD4-W2-DOCS-03",
+   "outcome": "fixed",
+   "commits": [
+    "manual: the Codex hooks need a new approval after every install that changes them, and until then the changed guards do not run",
+    "manual: only the installer's not confirmed line about the Codex hooks is missing after an install that changes nothing"
+   ],
+   "why": "R4-SWOWNER-03. Section 3 names the installer's two lines to look for, sections 7 and 8 say after the first install and after every install that changes the hooks. Section 3 also says that a later install without changes does not print `not confirmed` again (Write-CodexTrustState prints `not trusted yet` every time; corrected in fix round 1), so /hooks is the place to look. Text only, no test.",
+   "tests": [],
+   "red_first": false,
+   "verdict_changes": [],
+   "renamed_tests": [],
+   "windows_checks": [],
+   "options": [],
+   "patch": ""
+  }
+ ],
+ "needs_files": [
+  "core/hooks/cc/bare-interpreter.js (new, shared by two adapters; in the four render-fresh lists and docs/PARITY.md)",
+  "tests/opencode/config.test.mjs",
+  "tests/repo.test.mjs",
+  "tests/support/bare-interpreter-cases.mjs (new: the command forms of fix round 1, used by the Codex and the Copilot adapter test)"
+ ],
+ "notes": "Red: logs/w2textp2-red.log (the new tests against the sources of 5b74a1e: all 8 new failures, the other 17 are the known Linux ones). Green: logs/w2textp2-green.log (12 files): 2663 tests, 2550 pass, 80 skip, 33 fail, none gated and all 33 in the baseline's failing list. logs/w2textp2-final.log: isolation, render-fresh, budgets and the bare-interpreter tests on the last code commit, 0 fail; only docs/MANUAL.md changed after it. tests/hooks/pre-bash.test.mjs was not run: pre-bash.js and its cases are unchanged. Rendered rules against 5b74a1e in bytes: claude -8, opencode -50, copilot -8, codex -8 (87 left). Merge risk: the w2-adapt chain also edits the two adapters; the moved functions now live in core/hooks/cc/bare-interpreter.js, so a change to them there must follow. Fix round 1: logs/w2textp2-f1-try.log (old module: both new tests fail; new module: they pass; old against new over about 4000 made-up forms), logs/w2textp2-f1-green.log (9 test files: 2463 tests, 2402 pass, 28 skip, 33 fail, all 33 in the baseline lists of failing tests). Fix round 2: logs/w2textp2-f2-red.log (new cases against the old module: 11 false blocks, 4 missed), logs/w2textp2-f2-try.log and logs/w2textp2-f2-diff.log (new module; old against new), logs/w2textp2-f2-green.log (the four test files on the changed module)."
+}

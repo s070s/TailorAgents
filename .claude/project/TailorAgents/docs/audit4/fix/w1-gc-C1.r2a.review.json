@@ -1,0 +1,31 @@
+{
+ "packet": "w1-gc-C1",
+ "round": "r2a",
+ "verdict": "changes",
+ "issues": [
+  {
+   "task": "OAP-AUD4-W1-GUARD-10",
+   "severity": "must",
+   "place": "core/hooks/cc/pre-bash.js:6021 (pathMayBeWritten, the PATH_MEMBER line)",
+   "problem": "Round 2 opened a hole that round 1 had closed. A next argument that starts with a dot is taken for a property read of the ( ): .\\backup and ..\\old look like .Length, so the path counts as only read. Moving, renaming or overwriting an installed guard passes again without a block or an ask when the word after the ( ) is a relative path. This is the ordinary form of a move into a backup folder. The result file does not name it; its verdict_changes still say that Move-Item and Set-Content are refused.",
+   "proof": "Windows shim, packet base / f385012 / 1c0ce9f, all four renders (logs/rv-gc1-r2a-1.log and -2.log), exit 0 / 2 / 0: foreach ($f in 'hooks','x') { Move-Item (Join-Path $HOME \".claude\\$f\") .\\backup } ; the same with ..\\backup -Force ; mv (Join-Path ...) .\\old ; Rename-Item (Join-Path ...) .old ; Set-Content (Join-Path $HOME \".claude\\$f\\a.js\") .\\x ; Move-Item ($HOME + \"\\.claude\\\" + $f) .\\backup ; Move-Item ([IO.Path]::Combine($HOME, '.claude', $f)) ..\\old ; 'hooks','x' | ForEach-Object { Move-Item (Join-Path $HOME \".claude\" $_) .\\backup } ; node .\\x.js (Join-Path ...) .\\out. robocopy (Join-Path ...) .\\backup /MOVE gives ask / 2 / ask. Still 2: Move-Item (Join-Path ...) backup, the same with -Destination .\\backup, and Move-Item \"$HOME\\.claude\\$f\" .\\backup.",
+   "change": "Take after[0] as a member only when it is glued to the ) (the lexer already marks a word that follows a group, see followsGroup in joinedPathTexts) and has the shape of a member (^\\.[A-Za-z_]\\w*). Do the same for the ITEM_WRITE_METHOD test on the line above. Add Move-Item (Join-Path ... $f) .\\backup and Rename-Item (Join-Path ... $f) .old as cases that expect 2, and Copy-Item (Join-Path ... $f) .\\backup as one that expects 0."
+  },
+  {
+   "task": "OAP-AUD4-W1-GUARD-37",
+   "severity": "must",
+   "place": "core/hooks/cc/pre-bash.js:5765 (addressNames)",
+   "problem": "Round 2 opened a hole that round 1 had closed. An address like \"$BASE/$F\" now counts as an address, and its last part, $F, is given on as the file name. That text is tested as a path with an unknown variable, which matches no root, so curl -O and wget pass inside the hooks folder. The fallback name (download) that refuses there is used only when no address is found. The comment says that an address with no readable name is refused in a guard folder, and verdict_changes says 'in the hooks folder for any address'; both are wrong now. \"https://example.com/$F\" had this gap in round 1 too.",
+   "proof": "Windows shim, packet base / f385012 / 1c0ce9f, all four renders (logs/rv-gc1-r2a-1.log and -2.log), exit 0 / 2 / 0: cd ~/.claude/hooks && curl -LO \"$BASE/$F\" ; cd ~/.claude/hooks && wget \"$BASE/$F\" ; the same with ${F} ; cd ~/.claude/hooks/cc && curl -fsSLO \"$BASE/$name\" ; cd ~/.claude/hooks/cc && curl -fsSLO \"$BASE/$name.js\" ; PowerShell cd ~\\.claude\\hooks; curl.exe -LO \"$base/$f\". Exit 0 / 0 / 0: cd ~/.claude/hooks && curl -O \"https://example.com/$F\". Exit 2: the same folder with \"$URL\" and with \"$BASE/a.js\".",
+   "change": "Give 'download' for every name that still holds a variable or a $( ), whatever the address starts with. Add cd <config dir>/hooks && curl -fsSLO \"$BASE/$F\" and \"https://example.com/$F\" as cases that expect 2, and the same two in the config dir itself as cases that expect 0."
+  },
+  {
+   "task": "OAP-AUD4-W1-GUARD-38",
+   "severity": "should",
+   "place": "core/hooks/cc/pre-bash.js:5823 (replace in CODE_DESTINATION_CALL)",
+   "problem": "The second argument of every .replace( now counts as the file a call writes, also that of a text replacement. Code that writes a harmless file and puts the bare name of a guard folder into a text is refused. Round 1 allowed it, verdict_changes does not list it, and CODE_TEXT_CALL treats the same call as a text function.",
+   "proof": "Windows shim, exit 0 / 0 / 2 (base / f385012 / 1c0ce9f) on all four renders (logs/rv-gc1-r2a-1.log and -2.log): cd ~/.claude && node -e \"fs.writeFileSync('skills/x.md', t.replace('foo','hooks'))\" ; cd ~/.claude && python3 -c \"open('notes.md','w').write(t.replace('plugins', 'hooks'))\".",
+   "change": "Count replace there only as os.replace(, as CODE_TEXT_CALL does, and add one of the two forms as a case that expects 0; or list it in verdict_changes."
+  }
+ ]
+}

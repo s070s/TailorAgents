@@ -1,0 +1,641 @@
+{
+ "unit": "PB3",
+ "read_full": [
+  "core/hooks/cc/pre-bash.js:3057-4610"
+ ],
+ "read_part": [
+  {
+   "path": "core/hooks/cc/pre-bash.js:1-784",
+   "why": "constants and lists the unit uses"
+  },
+  {
+   "path": "core/hooks/cc/pre-bash.js:6638-6785",
+   "why": "caller of the checks"
+  },
+  {
+   "path": "core/hooks/cc/pre-bash.js:7450-7574",
+   "why": "how the working folder is followed"
+  },
+  {
+   "path": "core/hooks/cc/secrets.js",
+   "why": "name matching behind the secret checks"
+  },
+  {
+   "path": "core/policy/shell-policy.json",
+   "why": "ask entries the matching reads"
+  },
+  {
+   "path": "tests/core/pre-bash-cases.mjs",
+   "why": "placeholders, first 80 lines"
+  },
+  {
+   "path": "tests/core/pre-bash.cases.json",
+   "why": "searched for each form, as the brief asks"
+  },
+  {
+   "path": "tests/hooks/pre-bash.test.mjs",
+   "why": "dotnet run tests and searches"
+  },
+  {
+   "path": ".agents/project/DESIGN.md",
+   "why": "accepted gaps, lines 28-37"
+  }
+ ],
+ "not_read": [],
+ "seeds": [],
+ "findings": [
+  {
+   "id": "R4-PB3-01",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Critical",
+   "reason": "Uncommitted work is thrown away without a block in everyday command forms",
+   "title": "git checkout <file> passes when the folder changed by \"cd x;\", a new line, pushd, Set-Location or git -C",
+   "location": [
+    "core/hooks/cc/pre-bash.js:3398",
+    "core/hooks/cc/pre-bash.js:3399",
+    "core/hooks/cc/pre-bash.js:3400",
+    "core/hooks/cc/pre-bash.js:3342"
+   ],
+   "symbol": "checkGit (checkout path test)",
+   "evidence": "pre-bash.js:3398 \"const directories = [context.cwd, context.inputCwd].filter(Boolean).map(toWindowsPath);\". Hook runs (sub/file.txt exists): allowed: \"cd sub; git checkout file.txt\" (Bash and PowerShell), \"cd sub<newline>git checkout file.txt\", \"Set-Location sub; git checkout file.txt\", \"pushd sub && git checkout file.txt\", \"(cd sub && git checkout file.txt)\", \"cd sub && ls; git checkout file.txt\", \"git -C sub checkout file.txt\", \"git -C /abs/sub checkout file.txt\", \"git --work-tree=sub checkout file.txt\". Blocked: \"cd sub && git checkout file.txt\", \"git -C sub restore file.txt\". Real git: \"git -C sub checkout file.txt\" printed \"Updated 1 path from the index\" and the edit was gone.",
+   "scenario": "1. A tracked file in sub/ has uncommitted changes of somebody else. 2. The agent runs \"Set-Location sub; git checkout file.txt\" or \"git -C <worktree> checkout src/app.js\" from another folder. 3. The hook looks for the file only below the start folder, does not find it and prints nothing. 4. git overwrites the file; the changes are lost.",
+   "root_cause": "The path test knows only context.cwd (followed for \"cd x &&\" alone, else null) and the start folder. It ignores context.pathDirectories, which secretDirectories already uses for exactly these forms, and the values of git -C and --work-tree.",
+   "fix": "Test the words against every folder of secretDirectories(context) and, for each, the folder after applying the -C values in order and --work-tree. Changed verdict: only allow to block when the word exists there; \"git checkout main\" with no such file stays allowed.",
+   "fix_files": [
+    "core/hooks/cc/pre-bash.js",
+    "tests/core/pre-bash.cases.json"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Cases with an existing file below a subfolder: cd x; / newline / pushd / Set-Location / git -C / --work-tree each followed by git checkout <file> expect 2; the same with a branch name that is no file expect 0.",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-PB3-02",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "High",
+   "reason": "Uncommitted work is thrown away without a block when the path is a glob or a git pathspec",
+   "title": "git checkout with a glob, :/ or --pathspec-from-file is not seen as a path",
+   "location": [
+    "core/hooks/cc/pre-bash.js:3399",
+    "core/hooks/cc/pre-bash.js:3400",
+    "core/hooks/cc/pre-bash.js:3121"
+   ],
+   "symbol": "checkGit / pathExists",
+   "evidence": "pre-bash.js:3399 \"const namesPath = rest.some(arg => !arg.startsWith('-')\". Hook runs, all allowed while src/app.js exists: git checkout src/*.js ; git checkout \"*.js\" ; git checkout HEAD \"src/*.js\" ; git checkout :/ ; git checkout \":(glob)**/*.js\" ; git checkout --pathspec-from-file=list.txt ; PowerShell git checkout *.js. Real git: \"git checkout src/*.js\" and \"git checkout :/\" printed \"Updated 1 path\" / \"Updated 2 paths from the index\".",
+   "scenario": "The agent wants to undo its own edits in several files and runs \"git checkout src/*.js\" (or :/ for the whole repo). fs.existsSync finds no file literally named so, the hook allows it, and every uncommitted change in the matching files goes.",
+   "root_cause": "A word counts as a path only when a file of exactly that name exists; globs, pathspec magic and --pathspec-from-file never do.",
+   "fix": "In checkout, after the GIT_SAFE_FLAGS test, treat a word as a path when it holds * ? or [ or starts with \":\" (no branch name may hold these), and --pathspec-from-file as naming paths. git checkout <branch>, -, HEAD~1 and @{-1} stay allowed.",
+   "fix_files": [
+    "core/hooks/cc/pre-bash.js",
+    "tests/core/pre-bash.cases.json"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Expect 2 for the seven forms above; expect 0 for git checkout main, git checkout -, git checkout HEAD~1, git checkout @{-1}.",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-PB3-03",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "High",
+   "reason": "reset --hard, clean -xfd, stash and push run unchecked inside git submodule foreach, rebase --exec and bisect run",
+   "title": "Commands that git itself runs (submodule foreach, rebase --exec/-x, bisect run) are never checked",
+   "location": [
+    "core/hooks/cc/pre-bash.js:3354",
+    "core/hooks/cc/pre-bash.js:3386",
+    "core/hooks/cc/pre-bash.js:3391"
+   ],
+   "symbol": "checkGit",
+   "evidence": "Hook runs, all allowed without an ask: git submodule foreach git reset --hard ; git submodule foreach --recursive git clean -xfd ; git submodule foreach 'git stash' ; git submodule foreach 'git push' ; git submodule update --init --force ; git rebase --exec 'git push' HEAD~1 ; git rebase -x 'git push' main ; git bisect run git push. checkGit never reads the words after submodule, rebase or bisect. Real git: foreach git reset --hard printed \"HEAD is now at 85b39d3\" and an uncommitted line in the submodule was gone. No case holds the word submodule.",
+   "scenario": "The agent cleans a repository with submodules with the usual \"git submodule foreach --recursive git clean -xfd\" (or resets them). The same command without the wrapper is refused; here it deletes untracked files in every submodule.",
+   "root_cause": "Other wrappers (xargs, fd -x, bash -c, git aliases) hand their inner command to the checks; the git subcommands that run a command do not.",
+   "fix": "In checkGit take the text after \"submodule foreach\" (flags skipped), each value of rebase -x/--exec (glued and = forms) and the words after \"bisect run\", and send it through analyzeText like an alias value. Refuse submodule update with --force as a discarding form.",
+   "fix_files": [
+    "core/hooks/cc/pre-bash.js",
+    "tests/core/pre-bash.cases.json"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Expect 2 for foreach with reset --hard, clean -fd and stash, expect ask for foreach git push and rebase -x \"git push\"; expect 0 for foreach git status and rebase -x \"npm test\".",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-PB3-04",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Medium",
+   "reason": "Servers start from the shell and hold the call until its time-out",
+   "title": "Common start forms of dev servers are not recognised",
+   "location": [
+    "core/hooks/cc/pre-bash.js:3088",
+    "core/hooks/cc/pre-bash.js:3095",
+    "core/hooks/cc/pre-bash.js:3096",
+    "core/hooks/cc/pre-bash.js:3100",
+    "core/hooks/cc/pre-bash.js:3105",
+    "core/hooks/cc/pre-bash.js:3108",
+    "core/hooks/cc/pre-bash.js:361",
+    "core/hooks/cc/pre-bash.js:362"
+   ],
+   "symbol": "isDevServer, DEV_SCRIPTS, ALWAYS_SERVERS",
+   "evidence": "pre-bash.js:3096 \"if (name === 'vite') return words.length === 0 ||\"; :3108 \"if (name === 'flask') return words[0] === 'run';\". Hook runs, all allowed: npx vite --port 3000 ; vite --host 0.0.0.0 ; flask --app hello run ; python -m flask run ; python -m uvicorn main:app ; python3.12 -m http.server ; ./manage.py runserver ; hugo serve ; npm run start:dev ; npm run dev:web ; npx next start ; npx astro preview ; npx storybook dev -p 6006 ; npx wrangler dev ; gunicorn app:app ; mkdocs serve ; rails server. Blocked neighbours: npx vite, flask run, uvicorn main:app, hugo server.",
+   "scenario": "The agent runs \"npx vite --port 3000\". The value 3000 is taken for the first word, so the command is no dev server; it never ends and the call blocks until the time-out, and the server may stay behind.",
+   "root_cause": "The first word without a dash is taken as the subcommand, so the value of a flag hides it (vite, flask). python -m is read only for http.server and only for the three names python, python3 and py. Package scripts match four exact names although WATCH_SCRIPT accepts name parts. The list of servers is short.",
+   "fix": "Read words with the value flags of vite and flask skipped (positionals); map python -m <module> (pythonModule, policyCommandName) to the program of that name; accept dev/start/serve/preview as a part of a script name before or after a colon, with start:prod judged on purpose; add hugo serve, next start, astro/nuxt preview, storybook dev, wrangler dev, gunicorn, mkdocs serve, rails server.",
+   "fix_files": [
+    "core/hooks/cc/pre-bash.js",
+    "tests/core/pre-bash.cases.json"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Each form above expects 2; vite build --port 1, vite --port 3000 build, flask --app hello routes, python -m flask --help and npm run build:dev-tools expect 0.",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-PB3-05",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Medium",
+   "reason": "dotnet run of a plain console project is refused as a dev server on normal paths, and a web project passes",
+   "title": "dotnet run looks in the wrong folder: Git Bash paths, ~ and \"cd x;\" are not resolved",
+   "location": [
+    "core/hooks/cc/pre-bash.js:3054",
+    "core/hooks/cc/pre-bash.js:4287",
+    "core/hooks/cc/pre-bash.js:3068"
+   ],
+   "symbol": "dotnetRunProject / dotnetRunNeverEnds",
+   "evidence": "pre-bash.js:3054 \"return path.resolve(cwd || process.cwd(), hasProject ? named : '.');\". Hook runs with a console project capp and a web project web: refused: cd ~/capp && dotnet run ; dotnet run --project ~/capp ; dotnet run --project \"$HOME/capp\" ; cd capp; dotnet run ; Set-Location capp; dotnet run. Allowed: from capp, \"cd ../web; dotnet run\" and \"Set-Location ../web; dotnet run\". path.win32.resolve('C:/x','/c/Users/me/app') gives C:\\c\\Users\\me\\app, so /c/ paths fail on Windows too.",
+   "scenario": "On Windows the agent runs \"cd /c/work/app && dotnet run\" in Git Bash. The hook reads C:\\c\\work\\app, finds nothing and refuses with \"dev servers are not started from a shell\", which is wrong advice for a console program. After \"Set-Location ../web; dotnet run\" the start folder is judged instead and a web server starts.",
+   "root_cause": "The folder and the --project value go to path.resolve without toWindowsPath, and after any cd that is not \"cd x &&\" the start folder is taken for the current one.",
+   "fix": "Pass both through toWindowsPath, and when context.cwd is unknown judge every folder of secretDirectories(context): refuse when the last known folder is not readable or not a console project.",
+   "fix_files": [
+    "core/hooks/cc/pre-bash.js",
+    "tests/hooks/pre-bash.test.mjs"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Extend the dotnet test in tests/hooks/pre-bash.test.mjs: --project ~/x, cd ~/x && dotnet run, cd x; dotnet run, and on Windows /c/... forms; from a console folder \"cd ../web; dotnet run\" expects 2.",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-PB3-06",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Medium",
+   "reason": "Ordinary JSON queries are refused with a message about secrets",
+   "title": "A JSON path that ends in .key or .env is taken for a secret file (gh --jq, jq --arg, yq eval, node -p)",
+   "location": [
+    "core/hooks/cc/pre-bash.js:3473",
+    "core/hooks/cc/pre-bash.js:3478",
+    "core/hooks/cc/pre-bash.js:3498",
+    "core/hooks/cc/pre-bash.js:482",
+    "core/hooks/cc/pre-bash.js:492",
+    "core/hooks/cc/pre-bash.js:494",
+    "core/hooks/cc/pre-bash.js:4273"
+   ],
+   "symbol": "secretReadCandidates, PATTERN_FIRST_COMMANDS",
+   "evidence": "pre-bash.js:3477 \"if (!syntax) return args;\". Hook runs, all refused with \"never read secrets from the shell\": gh api repos/o/r/actions/caches --jq '.actions_caches[].key' ; gh api x -q .data.key ; jq --arg v 1 '.env' settings.json ; jq --argjson v 1 '.env' settings.json ; yq eval \".env\" x.yaml ; yq e '.a.key' f.yaml ; node -p \"require('./x.json').key\" ; npm pkg get config.key. Allowed neighbours: jq '.env' settings.json, yq -r '.env.FOO' x.yaml.",
+   "scenario": "The agent lists cache keys with gh api ... --jq '.actions_caches[].key'. The hook refuses and says to leave secret files to the owner, though no file is named; the agent stops or asks the owner for nothing.",
+   "root_cause": "Only the first positional of a few tools is treated as a filter. jq --arg/--argjson/--slurpfile (two values each) and the yq subcommands eval/e/eval-all shift that position, gh --jq/-q and --template values and the code word of node -p are read as file names, and *.key matches any text with that ending.",
+   "fix": "Let the syntax table hold flags with two values (jq --arg, --argjson, --slurpfile, --rawfile, whose second value is a file for the last two) and leading subcommands (yq eval, e, eval-all, ea); skip the values of gh --jq/-q/--template/-t and the code word of the interpreters (checkInterpreterSecretReads reads that). A file word after them (jq --arg a b . .env, yq e . .env, gh ... --input .env) stays refused.",
+   "fix_files": [
+    "core/hooks/cc/pre-bash.js",
+    "tests/core/pre-bash.cases.json"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "The eight forms expect 0; jq --arg a b . .env, yq e . .env, jq --rawfile x .env . a.json and gh gist create .env expect 2.",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-PB3-07",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Medium",
+   "reason": "Leaving secret files out of an archive or a copy is refused, copying them all is not",
+   "title": "--exclude .env of tar, rsync, zip, robocopy and grep is refused as reading the secret",
+   "location": [
+    "core/hooks/cc/pre-bash.js:3406",
+    "core/hooks/cc/pre-bash.js:3412",
+    "core/hooks/cc/pre-bash.js:3473",
+    "core/hooks/cc/pre-bash.js:4268",
+    "core/hooks/cc/pre-bash.js:4273"
+   ],
+   "symbol": "secretCandidateOf / secretReadCandidates / withoutExcludeValues",
+   "evidence": "pre-bash.js:4268 \"const kept = bound && EXCLUDE_COMMANDS.has(name) ? withoutExcludeValues(bound) : bound;\" covers PowerShell cmdlets only. Hook runs, all refused with \"never read secrets from the shell\": tar --exclude=.env -czf <temp>/x.tgz . ; tar --exclude .env ... ; rsync -a --exclude .env src/ dst/ ; zip -r x.zip . -x .env ; robocopy src dst /XF .env ; grep --exclude=.env -n x src/app.js. Also git diff HEAD~1 -- . \":(exclude)*.pem\", while \":!.env\" passes.",
+   "scenario": "The agent packs a folder and correctly leaves .env out. The call is refused; the form that passes is the one without --exclude, which packs .env as well.",
+   "root_cause": "A word that names what a program leaves out is read as a file it opens. The rule exists for PowerShell -Exclude, rg \"!\" globs and fd -E only; git's long :(exclude) and :(top,exclude) magic is not known.",
+   "fix": "Drop the value of --exclude (separate and =) for tar, rsync, grep, of -x for zip, of /XF and /XD for robocopy, and pathspecs with :(...exclude...) for git. --exclude-from .env stays refused (existing case line 1796).",
+   "fix_files": [
+    "core/hooks/cc/pre-bash.js",
+    "tests/core/pre-bash.cases.json"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "The seven forms expect 0; tar -cf - .env, rsync --exclude-from .env a b, zip x.zip .env and grep x .env expect 2.",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-PB3-08",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Medium",
+   "reason": "A package is added without the ask when the project is named, the documented form",
+   "title": "dotnet add <project> package <name> does not ask",
+   "location": [
+    "core/hooks/cc/pre-bash.js:3904",
+    "core/hooks/cc/pre-bash.js:3906",
+    "core/hooks/cc/pre-bash.js:3836",
+    "core/policy/shell-policy.json:466",
+    "core/policy/shell-policy.json:457",
+    "core/policy/shell-policy.json:493"
+   ],
+   "symbol": "matchingWords / policyWords, dotnet-add-package",
+   "evidence": "pre-bash.js:3906 \"entry.words.every((choices, index) => choices.includes(reading[index]))\". Hook runs: dotnet add package Foo asks; allowed without an ask: dotnet add src/App.csproj package Foo ; dotnet add src/App package Foo ; dotnet package add Foo ; cargo +nightly install x ; go -C x install y.",
+   "scenario": "In a solution with several projects the agent runs \"dotnet add src/App.csproj package Foo\". New dependencies are ask-first; the hook prints nothing and the package is added.",
+   "root_cause": "The words of an entry must be the first words in order. The project operand of dotnet add, the +toolchain word of cargo and the value of go -C stand between or before them.",
+   "fix": "For dotnet drop the operand between add and package/reference, for cargo a leading +word, and add -C for go to COMMAND_VALUE_FLAGS; add an ask entry for dotnet package add. Check the generated native rules of OpenCode, Codex and Copilot for the same forms.",
+   "fix_files": [
+    "core/hooks/cc/pre-bash.js",
+    "core/policy/shell-policy.json",
+    "tests/core/pre-bash.cases.json"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "The five forms expect ask; dotnet add src/App.csproj reference ../Lib expects 0.",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-PB3-09",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Low",
+   "reason": "The hook runs out of time and is killed on a rare input, and the command is then not checked",
+   "title": "The PID pattern takes exponential time on a long digit string that is no PID",
+   "location": [
+    "core/hooks/cc/pre-bash.js:562",
+    "core/hooks/cc/pre-bash.js:564",
+    "core/hooks/cc/pre-bash.js:3812"
+   ],
+   "symbol": "PROCESS_ID, NUMERIC_PIDS",
+   "evidence": "pre-bash.js:562 \"const PROCESS_ID = /^(\\d+,?)+$|^[$%]/;\". Hook runs: kill with 25 digits and an x 3.0 s, 29 digits and x 14.5 s, 32 digits and x 108 s (Stop-Process -Id 101 s, taskkill /PID with 30 digits 55 s). The hook time-out in clients/claude/files/settings.json is 10 s.",
+   "scenario": "A kill, Stop-Process or taskkill gets a long digit string that ends in another character (a pasted id or time stamp). The regular expression tries every split of the digits, the hook passes its 10 s limit, and everything else on the command line goes unchecked where the client treats a time-out as no answer.",
+   "root_cause": "Nested quantifiers: (\\d+,?)+ can split a run of digits in 2^n ways.",
+   "fix": "Write both as /^\\d+(?:,\\d+)*,?$/ (PROCESS_ID keeps its |^[$%] part); the accepted texts stay the same apart from doubled commas.",
+   "fix_files": [
+    "core/hooks/cc/pre-bash.js",
+    "tests/core/pre-bash.cases.json"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "kill <40 digits>x answers 2 in under one second; kill 12,13 and kill 12, stay allowed.",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-PB3-10",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Low",
+   "reason": "Scripts with a -c or -e parameter cannot be started with a variable or a longer value",
+   "title": "The arguments of a script file are read as the shell's own -c or -EncodedCommand",
+   "location": [
+    "core/hooks/cc/pre-bash.js:4460",
+    "core/hooks/cc/pre-bash.js:4472",
+    "core/hooks/cc/pre-bash.js:4476",
+    "core/hooks/cc/pre-bash.js:4481",
+    "core/hooks/cc/pre-bash.js:4347"
+   ],
+   "symbol": "nestedShellCommand",
+   "evidence": "pre-bash.js:4472 \"for (let index = shellIndex + 1; index < words.length; index++)\" goes on past the script file. Hook runs, all refused with \"runs computed text the guard cannot read\": bash run.sh -c \"$CFG\" ; bash ./build.sh -arch \"$ARCH\" (\"bash -arch runs computed text\") ; pwsh -File deploy.ps1 -e production ; pwsh -File deploy.ps1 -c $cfg ; pwsh -File x.ps1 -Command $a. ./run.sh -c \"$CFG\" passes.",
+   "scenario": "The agent runs \"pwsh -File deploy.ps1 -e production\". The hook takes -e for -EncodedCommand and production for bad base64, refuses, and advises to write the command out in full, which it already is.",
+   "root_cause": "The search for a command flag does not stop at the script operand of a POSIX shell or at -File (or the first bare word of pwsh), though posixShellScript and windowsPowershellCommandIndex know where the options end.",
+   "fix": "For a POSIX shell stop at the operand posixShellScript finds; for pwsh and powershell stop after -File <script>, and for pwsh at the first bare word. bash -x -c \"...\", pwsh -NoProfile -c \"...\" and bash -o pipefail -c \"...\" stay checked.",
+   "fix_files": [
+    "core/hooks/cc/pre-bash.js",
+    "tests/core/pre-bash.cases.json"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "The five forms expect 0; bash -o pipefail -c \"git stash\", pwsh -NoProfile -c \"git stash\" and pwsh -ExecutionPolicy Bypass -c \"git stash\" expect 2.",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-PB3-11",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Low",
+   "reason": "Searches and issue texts that only mention a shell are refused",
+   "title": "The word bash or sh anywhere in a command counts as a running shell",
+   "location": [
+    "core/hooks/cc/pre-bash.js:4310",
+    "core/hooks/cc/pre-bash.js:4332",
+    "core/hooks/cc/pre-bash.js:4462",
+    "core/hooks/cc/pre-bash.js:4467"
+   ],
+   "symbol": "hasShellWord / nestedShellCommand",
+   "evidence": "pre-bash.js:4311 \"return command.words.some(token => SHELL_PROGRAMS.has(commandName(token.value)));\". Hook runs: refused as \"bash -c runs computed text\": rg bash -c \"$dir\" ; grep bash -c \"$f\" ; rg -n bash -C \"$N\" src ; rg -t sh -c \"$pat\" src ; echo bash -c \"$x\". Refused as \"find is blocked\": gh issue create --label bash --title t --body-file - with a heredoc that holds the line find . -name x ; node tool.mjs --lang bash with the same heredoc.",
+   "scenario": "The agent files an issue with the label bash and a heredoc body that quotes a find command. The body is analysed as a script because one word is bash, and the issue is refused.",
+   "root_cause": "To follow wrappers (sudo, wsl, docker exec) every word is tested, also for commands that never run their words.",
+   "fix": "Skip both tests when the command name is in TEXT_ARGUMENT_COMMANDS or is gh, and do not count the value of a flag (--label bash, --lang bash, -t sh) as a shell. docker exec web sh -c, wsl bash -c and mise exec -- bash stay checked.",
+   "fix_files": [
+    "core/hooks/cc/pre-bash.js",
+    "tests/core/pre-bash.cases.json"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "The seven forms expect 0; docker exec web sh -c \"git stash\", ssh h bash -c \"git stash\" and sudo bash with a heredoc expect 2.",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-PB3-12",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Low",
+   "reason": "Titles, bodies and replacement texts that end in a secret name are refused",
+   "title": "gh titles and bodies and sd patterns are read as secret file names",
+   "location": [
+    "core/hooks/cc/pre-bash.js:663",
+    "core/hooks/cc/pre-bash.js:3477",
+    "core/hooks/cc/pre-bash.js:4273"
+   ],
+   "symbol": "secretReadCandidates, TEXT_VALUE_FLAGS",
+   "evidence": "pre-bash.js:663 \"['gh', { separate: new Set(['-t', '--title', '-b', '--body', '--subject'])\" is used by the foreign-folder check only. Hook runs, refused with \"never read secrets from the shell\": gh pr create --title 'Rotate server.key' ; gh pr comment 5 --body 'do not commit server.key' ; gh issue create --title 'Load config/.env' ; sd '.env' '.envx' README.md. git commit -m 'add server.key' passes.",
+   "scenario": "The agent opens a pull request titled \"Rotate server.key\". The hook refuses it as a secret read.",
+   "root_cause": "The secret check has its own list of text words and does not use TEXT_VALUE_FLAGS.",
+   "fix": "Drop the values of TEXT_VALUE_FLAGS for gh from the candidates and treat the first two positionals of sd as text. --body-file .env, gh secret set -f .env and sd a b .env stay refused.",
+   "fix_files": [
+    "core/hooks/cc/pre-bash.js",
+    "tests/core/pre-bash.cases.json"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "The four forms expect 0; gh pr create --body-file .env and sd a b .env expect 2.",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-PB3-13",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Low",
+   "reason": "Two git forms get the wrong secret verdict",
+   "title": "git diff --stat or --name-only on .env is refused, git annotate .env prints it",
+   "location": [
+    "core/hooks/cc/pre-bash.js:439",
+    "core/hooks/cc/pre-bash.js:3371",
+    "core/hooks/cc/pre-bash.js:3378"
+   ],
+   "symbol": "GIT_SECRET_READ_SUBCOMMANDS, GIT_NO_PATCH_FLAG",
+   "evidence": "pre-bash.js:439 \"new Set(['grep', 'blame', 'diff', 'cat-file', 'archive', 'mv', 'add', 'stage',\" has no annotate. Hook runs: git blame .env refused, git annotate .env allowed; git diff --stat .env and git diff --name-only .env refused, while git show --stat HEAD -- .env is meant to pass (comment at line 445).",
+   "scenario": "git annotate prints every line of a tracked .env like blame does. In the other direction a check whether .env changed (git diff --name-only .env) is refused though it prints no content.",
+   "root_cause": "annotate is missing in the list, and the no-patch flags are looked at for show only.",
+   "fix": "Add annotate; for diff skip the refusal when a GIT_NO_PATCH_FLAG is present and no patch flag is, as for show.",
+   "fix_files": [
+    "core/hooks/cc/pre-bash.js",
+    "tests/core/pre-bash.cases.json"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "git annotate .env and git diff --stat -p .env expect 2; git diff --name-only .env expects 0.",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-PB3-14",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Low",
+   "reason": "Browser runs miss the profile-folder rule and interactive tools hang the call",
+   "title": "Some forms of browser test runs and interactive test tools are not recognised",
+   "location": [
+    "core/hooks/cc/pre-bash.js:3112",
+    "core/hooks/cc/pre-bash.js:3115",
+    "core/hooks/cc/pre-bash.js:3117",
+    "core/hooks/cc/pre-bash.js:4217"
+   ],
+   "symbol": "isBrowserTestRun / checkCommandWords",
+   "evidence": "pre-bash.js:3115 \"if (name === 'playwright') return args[0] === 'test';\". Hook runs, allowed: pnpm playwright test ; yarn run playwright test ; npx playwright --config x.ts test ; npx cypress run ; npx cypress open ; npx playwright codegen ; npx playwright show-trace t.zip. Refused neighbours: npx playwright test, pnpm exec playwright test, yarn playwright test by the same function.",
+   "scenario": "The agent runs \"pnpm playwright test\", the usual pnpm spelling. The browser starts with its profile in the plain temp folder, which the rule is there to prevent. \"npx cypress open\" and \"playwright codegen\" wait for a person until the time-out.",
+   "root_cause": "The test compares fixed argument positions and knows pnpm exec and yarn <bin> only.",
+   "fix": "Accept pnpm <bin>, pnpm/yarn run <bin>, and flags before test; count cypress run; refuse cypress open, playwright codegen, open and show-trace like show-report.",
+   "fix_files": [
+    "core/hooks/cc/pre-bash.js",
+    "tests/core/pre-bash.cases.json"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "The first four expect 2 \"browser run without the profile folder\", the last three 2 \"interactive test UI is blocked\"; npx playwright install and npx cypress verify expect 0.",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-PB3-15",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Low",
+   "reason": "The hook skip that --no-verify blocks is open one step further",
+   "title": "HUSKY=0, LEFTHOOK=0 and SKIP=... before git commit skip the hooks without a block",
+   "location": [
+    "core/hooks/cc/pre-bash.js:3364",
+    "core/hooks/cc/pre-bash.js:3365",
+    "core/hooks/cc/pre-bash.js:4215"
+   ],
+   "symbol": "checkGit (--no-verify)",
+   "evidence": "pre-bash.js:3366 \"stop('--no-verify skips the hooks', 'fix the hook failure');\". Hook runs, allowed: HUSKY=0 git commit -m x ; LEFTHOOK=0 git commit -m x ; SKIP=eslint git commit -m x ; PowerShell $env:HUSKY=0; git commit -m x. git commit -n and -c core.hooksPath are refused.",
+   "scenario": "A commit hook fails, --no-verify is refused, and the agent takes the documented switch of the hook manager instead. The commit skips the checks and nobody is told.",
+   "root_cause": "Only git's own flags, core.hooksPath and GIT_CONFIG_* are known; prefixWords reaches checkGit but is used for the reverse-engineering check only.",
+   "fix": "In checkGit refuse commit, push and merge when prefixWords (or an export or $env: statement before it) set HUSKY=0, HUSKY_SKIP_HOOKS, LEFTHOOK=0 or a non-empty SKIP.",
+   "fix_files": [
+    "core/hooks/cc/pre-bash.js",
+    "tests/core/pre-bash.cases.json"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "The four forms expect 2; HUSKY=1 git commit -m x and SKIP=x npm test expect 0.",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-PB3-16",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Low",
+   "reason": "A search for a text that starts with a dash is refused as recursive",
+   "title": "grep -e \"-recent\" and grep -- \"-Recurse\" are refused as recursive grep",
+   "location": [
+    "core/hooks/cc/pre-bash.js:4224",
+    "core/hooks/cc/pre-bash.js:4241"
+   ],
+   "symbol": "checkCommand (grep -r)",
+   "evidence": "pre-bash.js:4241 \"(shortFlags.some(flag => /[rR]/.test(flag))\". Hook runs: grep -n -e \"-recent\" x.txt and grep -- \"-Recurse\" x.txt give \"recursive grep is blocked\".",
+   "scenario": "The agent looks for the parameter -Recurse in one file with the documented way to give such a pattern and is told to use rg for a recursive search it did not ask for.",
+   "root_cause": "Every word that starts with a dash counts as a flag, also the value of -e and the words after --.",
+   "fix": "Look at flags only: stop at --, skip the word after a flag of GREP_VALUE_FLAGS, -e and --regexp, and read a short group up to its first value letter.",
+   "fix_files": [
+    "core/hooks/cc/pre-bash.js",
+    "tests/core/pre-bash.cases.json"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Both forms and grep -A2 -e \"-r\" f expect 0; grep -rn x ., grep -nr x . and grep -e x -r . expect 2.",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-PB3-17",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Low",
+   "reason": "The slow recursive listing runs in its usual short spelling",
+   "title": "dir /s/b and dir /b/s pass the dir /s block",
+   "location": [
+    "core/hooks/cc/pre-bash.js:4235"
+   ],
+   "symbol": "checkCommand (dir /s)",
+   "evidence": "pre-bash.js:4235 \"if (name === 'dir' && lowerArgs.includes('/s')) stop('dir /s is blocked'\". Hook runs: cmd /c dir /b /s refused; cmd /c dir /s/b, cmd /c dir /b/s and cmd /c dir/s allowed.",
+   "scenario": "The agent runs cmd /c \"dir /s/b\", the common spelling without a space, and walks the whole tree.",
+   "root_cause": "Only a word that is exactly /s counts; cmd takes switches glued together.",
+   "fix": "Test each argument with /(^|\\/)s(\\/|$)/ on words that start with \"/\" and consist of /switches only (and //s of Git Bash), and split a switch glued to dir.",
+   "fix_files": [
+    "core/hooks/cc/pre-bash.js",
+    "tests/core/pre-bash.cases.json"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "dir /s/b, dir /b/s, dir //s //b expect 2; dir /b src/s expects 0.",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-PB3-18",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Low",
+   "reason": "ssh and scp with a key file cannot be run at all",
+   "title": "ssh -i <key> is refused as reading a secret",
+   "location": [
+    "core/hooks/cc/pre-bash.js:401",
+    "core/hooks/cc/pre-bash.js:4271",
+    "core/hooks/cc/pre-bash.js:4273"
+   ],
+   "symbol": "SECRET_SAFE_COMMANDS",
+   "evidence": "pre-bash.js:399 \"Any other command that names a secret file reads it\". Hook runs, refused with \"leave secret files to me\": ssh -i ~/.ssh/id_ed25519 host uptime (Bash and PowerShell) ; scp -i ~/.ssh/id_rsa a host:b. No case covers ssh -i.",
+   "scenario": "The agent has to reach a host whose key is not the default one. ssh opens the key itself and prints nothing of it, but the call is refused and the message sends the owner to a file step that does not help.",
+   "root_cause": "The value of ssh/scp/sftp -i is an identity to log in with; the check has no notion of flags whose file is used and not shown.",
+   "fix": "Leave out the value of -i for ssh, scp and sftp only. ssh host cat ~/.ssh/id_rsa, scp ~/.ssh/id_rsa host: and ssh-keygen -y -f <key> stay refused. This turns a block into an allow, so it needs the owner's word.",
+   "fix_files": [
+    "core/hooks/cc/pre-bash.js",
+    "tests/core/pre-bash.cases.json"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "ssh -i <key> host uptime expects 0; scp <key> host:x and scp -i <key> <key> host:x expect 2.",
+   "windows_only": false,
+   "verified_live": false
+  }
+ ]
+}

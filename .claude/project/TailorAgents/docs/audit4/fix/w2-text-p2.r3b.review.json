@@ -1,0 +1,15 @@
+{
+ "packet": "w2-text-p2",
+ "round": "r3b",
+ "verdict": "ok",
+ "issues": [
+  {
+   "task": "OAP-AUD4-W2-DOCS-02",
+   "severity": "should",
+   "place": "core/hooks/cc/bare-interpreter.js:11 (INTERACTIVE_FLAGS, KEEP_OPEN_FLAGS)",
+   "problem": "Not a regression, a rest of the finding: interactive flags written as one group or shortened are not seen, so these bare starts still run on Codex and Copilot, while the separate or full spelling is refused.",
+   "proof": "logs/rev-w2textp2-r3b-try.log (module of a363e1c): bareInterpreterOf returns null for `bash -li`, `bash -ei`, `pwsh -NoE` and `pwsh -noe -c x`; `bash -i -l`, `bash -e -i` and `pwsh -NoExit` are found.",
+   "change": "Optional: for bash and sh count a letter group that holds i and no c as -i, and for pwsh take the short forms from -noe on as -NoExit, with `bash -ic \"ls\"`, `bash -lc \"ls\"` and `bash -eu x.sh -i` as neighbours that run. Or leave it as an accepted gap and name it in why."
+  }
+ ]
+}

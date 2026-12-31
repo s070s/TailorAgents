@@ -1,0 +1,591 @@
+{
+ "unit": "SKREA2",
+ "read_full": [
+  "core/skills/re-triage/scripts/triage.py",
+  "core/skills/re-triage/scripts/_redact.py"
+ ],
+ "read_part": [
+  {
+   "path": "tests/core/re-scripts.test.mjs",
+   "why": "lines 1-640 (all triage.py cases); the rest covers other scripts"
+  },
+  {
+   "path": "core/skills/re-triage/SKILL.md",
+   "why": "steps that use triage.py"
+  },
+  {
+   "path": "core/skills/re-managed/SKILL.md",
+   "why": "route texts compared"
+  },
+  {
+   "path": "core/skills/re-firmware/SKILL.md",
+   "why": "what it says about triage.py"
+  },
+  {
+   "path": "core/skills/re-game/SKILL.md",
+   "why": "route texts compared"
+  },
+  {
+   "path": "core/skills/re-game/references/consoles.md",
+   "why": "Ghidra ids and offsets compared"
+  }
+ ],
+ "not_read": [],
+ "seeds": [],
+ "findings": [
+  {
+   "id": "R4-SKREA2-01",
+   "area": "1.18",
+   "area_name": "Secrets and private data",
+   "severity": "High",
+   "reason": "A target's passwords and client secrets reach the session text and saved reports although the script says it masks them.",
+   "title": "triage.py prints secrets with camelCase names (clientSecret, dbPassword, googleApiKey) in full",
+   "location": [
+    "core/skills/re-triage/scripts/_redact.py:21",
+    "core/skills/re-triage/scripts/triage.py:264",
+    "core/skills/re-triage/scripts/triage.py:1014",
+    "core/skills/re-triage/scripts/triage.py:1074"
+   ],
+   "symbol": "KEYWORD_VALUE_RE, INTERESTING_PATTERNS secret-ish, KEYWORD_FOLLOWER_RE",
+   "evidence": "Run: {\"clientSecret\":\"S3cr3tValueXYZ123\"} and dbPassword=hunter2hunter2 were printed unmasked under LONGEST STRINGS.",
+   "scenario": "1. The agent runs triage.py on an app whose strings hold {\"clientSecret\":\"...\"} , <add key=\"SmtpPassword\" value=\"...\"/>, \"googleApiKey\":\"...\" or \"userAccessToken\":\"...\". 2. No secret pattern matches, so the string is neither masked nor left out of the longest-strings list. 3. The value is printed in full without --show-secrets. The lower-case first-word forms (\"apiKey\") are masked.",
+   "root_cause": "All three keyword patterns require a non-alphanumeric character (or \\b) before the keyword, so a keyword that follows other letters (camelCase, PascalCase) never matches; the XML key=\"...\" value=\"...\" form has no rule either.",
+   "fix": "In _redact.py and in the two patterns of triage.py accept a camelCase boundary as well: a keyword starting with a capital letter after a lower-case letter or digit (Secret, Password, ApiKey, AccessToken, PrivateKey); add privateKey to the keywords; mask value=\"...\" after a key/name attribute that holds a keyword. Use one shared keyword pattern.",
+   "fix_files": [
+    "core/skills/re-triage/scripts/_redact.py",
+    "core/skills/re-triage/scripts/triage.py",
+    "tests/core/re-scripts.test.mjs"
+   ],
+   "fix_skill": "tdd",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Strings with clientSecret, dbPassword, googleApiKey, userAccessToken and an XML SmtpPassword entry: no value in the text or JSON output of triage.py and extract_endpoints.py.",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-SKREA2-02",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Medium",
+   "reason": "URLs, paths and API names after the marker are missing and nothing says so.",
+   "title": "A private-key marker without an END line silently removes all later strings from the report",
+   "location": [
+    "core/skills/re-triage/scripts/_redact.py:68",
+    "core/skills/re-triage/scripts/triage.py:1009",
+    "core/skills/re-triage/scripts/triage.py:1044"
+   ],
+   "symbol": "drop_private_key_bodies / surface_strings",
+   "evidence": "Run on libgio-2.0.so: strings 14863, kept 11735; libssh-gcrypt.so: 2943, kept 2443; no note in the report.",
+   "scenario": "1. A program that reads PEM files holds the text \"-----BEGIN PRIVATE KEY-----\" (GLib, libssh, many apps). 2. Everything after it is dropped until an END line, and all UTF-16 strings too, because they are listed after the ASCII ones. 3. In a small test file the URL https://api.example.com/v1/login, a Windows path and a UTF-16 URL after the marker were all missing, notes was []. 4. The agent records that the program has no such endpoints.",
+   "root_cause": "The filter assumes that every BEGIN header starts a real key; its only stop condition is an END header.",
+   "fix": "After a BEGIN line drop only lines that look like key material (base64 characters only, or Proc-Type/DEK-Info headers) and stop at the first other line; filter the ASCII and UTF-16 lists separately; add a note with the number of dropped strings.",
+   "fix_files": [
+    "core/skills/re-triage/scripts/_redact.py",
+    "core/skills/re-triage/scripts/triage.py",
+    "tests/core/re-scripts.test.mjs"
+   ],
+   "fix_skill": "tdd",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "A file with a BEGIN marker, then a URL and a UTF-16 URL without END: both URLs are in interesting.url; the existing PEM body tests stay green.",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-SKREA2-03",
+   "area": "1.1",
+   "area_name": "Correctness",
+   "severity": "Medium",
+   "reason": "The main program of a macOS app is missing from the list of files to look at first.",
+   "title": "Folder scan does not recognise universal Mach-O files or Java classes and leaves them out of the notable files",
+   "location": [
+    "core/skills/re-triage/scripts/triage.py:1154",
+    "core/skills/re-triage/scripts/triage.py:1100",
+    "core/skills/re-triage/scripts/triage.py:78"
+   ],
+   "symbol": "triage_directory, NOTABLE_ROUTES",
+   "evidence": "Run on an .app folder: by_route {'cafebabe': 2, 'text/other': 1}, 'notable_files': [].",
+   "scenario": "1. The agent runs triage.py on a macOS .app (the header names this use). 2. The main executable is a universal binary, starts with CA FE BA BE and gets the internal route \"cafebabe\". 3. Folder mode never calls parse_cafebabe, \"cafebabe\" is not in NOTABLE_ROUTES, so the file is not listed, while the next step says to triage \"the top notable files\". 4. Java class files are counted under the same internal name.",
+   "root_cause": "Folder mode refines only the native-pe and unknown routes; NOTABLE_ROUTES expects macho-fat and java-class, which only the single-file path sets.",
+   "fix": "In triage_directory call parse_cafebabe(head, content) when the route is \"cafebabe\" and use its label and route.",
+   "fix_files": [
+    "core/skills/re-triage/scripts/triage.py",
+    "tests/core/re-scripts.test.mjs"
+   ],
+   "fix_skill": "tdd",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Folder with a fat Mach-O and a class file: by_route has macho-fat 1 and java-class 1, notable_files lists the fat file, no key \"cafebabe\".",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-SKREA2-04",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Medium",
+   "reason": "A locked or protected folder looks like an empty one.",
+   "title": "Folder scan hides unreadable files and folders and reports \"0 files scanned\" with exit 0",
+   "location": [
+    "core/skills/re-triage/scripts/triage.py:1131",
+    "core/skills/re-triage/scripts/triage.py:1150",
+    "core/skills/re-triage/scripts/triage.py:1132"
+   ],
+   "symbol": "triage_directory",
+   "evidence": "Run on a folder without read right: \"directory (0 files scanned)\", exit 0, no message.",
+   "scenario": "1. The agent scans a protected install folder (for example an app under WindowsApps) or a folder with a file locked by another program. 2. os.walk swallows the listing error, and an OSError on open is skipped with continue. 3. The report says 0 (or fewer) files, exit code 0, nothing about skipped entries. node_modules, __pycache__ and .git are left out without a word too, so native modules of an unpacked Electron app do not appear. Single-file mode exits 2 for the same cause.",
+   "root_cause": "os.walk is called without onerror, and the except branch counts nothing; only special files and symlinks have counters.",
+   "fix": "Pass onerror to os.walk, count unreadable files, unreadable folders and pruned folders in r.directory, print them in the SKIPPED line and as a note; exit 2 with one error line when the root itself cannot be listed.",
+   "fix_files": [
+    "core/skills/re-triage/scripts/triage.py",
+    "tests/core/re-scripts.test.mjs"
+   ],
+   "fix_skill": "tdd",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Make open and os.scandir raise PermissionError (as the existing unreadable-file test does): the report names the skipped count; an unreadable root gives exit 2.",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-SKREA2-05",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Medium",
+   "reason": "No report at all (no hash, no type) for a damaged or deliberately odd archive.",
+   "title": "A damaged ZIP or APK ends triage.py with a traceback instead of a note",
+   "location": [
+    "core/skills/re-triage/scripts/triage.py:919",
+    "core/skills/re-triage/scripts/triage.py:914",
+    "core/skills/re-triage/scripts/triage.py:918",
+    "core/skills/re-triage/scripts/triage.py:909"
+   ],
+   "symbol": "classify_zip",
+   "evidence": "Run on an APK with a damaged bundle entry: \"zlib.error: Error -3 while decompressing data\", exit 1.",
+   "scenario": "1. The target APK/IPA has a damaged compressed stream in assets/index.android.bundle or main.jsbundle, or a member name with the UTF-8 flag and bad bytes. 2. fh.read raises zlib.error, ZipFile raises UnicodeDecodeError. 3. Neither is in the except list; main catches only OSError. 4. The agent gets a traceback; the hashes already computed are lost. 260 000 mutated files gave only these two error kinds.",
+   "root_cause": "The except list names BadZipFile, OSError, RuntimeError and KeyError; zlib.error, lzma.LZMAError, EOFError and UnicodeDecodeError (ValueError) are other classes.",
+   "fix": "Add zlib.error, lzma.LZMAError, EOFError and ValueError to the except clause, and read the bundle header in its own try so that a bad entry does not lose the classification.",
+   "fix_files": [
+    "core/skills/re-triage/scripts/triage.py",
+    "tests/core/re-scripts.test.mjs"
+   ],
+   "fix_skill": "tdd",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "APK with overwritten deflate bytes in assets/index.android.bundle: exit 0, a note, sha256 present, route android.",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-SKREA2-06",
+   "area": "1.1",
+   "area_name": "Correctness",
+   "severity": "Medium",
+   "reason": "The agent is sent to look for Office macros instead of reading JavaScript or .NET code.",
+   "title": "VS Code extensions and NuGet packages are reported as Office documents",
+   "location": [
+    "core/skills/re-triage/scripts/triage.py:938",
+    "core/skills/re-triage/scripts/triage.py:136"
+   ],
+   "symbol": "classify_zip",
+   "evidence": "Run: a.vsix and a.nupkg both gave \"ZIP container  ->  Office Open XML document\", route office.",
+   "scenario": "1. The agent runs triage.py on a .vsix or .nupkg file. 2. Both formats hold [Content_Types].xml by specification. 3. The report says Office document and \"inspect macros with olevba\". 4. The real code (extension/*.js, lib/**/*.dll) is not mentioned.",
+   "root_cause": "[Content_Types].xml marks any Open Packaging file, not only Office; the check does not look for word/, xl/ or ppt/.",
+   "fix": "Before the office branch test for extension.vsixmanifest (browser-ext style JavaScript route) and *.nuspec (dotnet route); label as office only with a word/, xl/, ppt/ or visio/ member, else \"Open Packaging container\" with route zip.",
+   "fix_files": [
+    "core/skills/re-triage/scripts/triage.py",
+    "tests/core/re-scripts.test.mjs"
+   ],
+   "fix_skill": "tdd",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Synthetic vsix, nupkg and docx: only the docx has route office.",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-SKREA2-07",
+   "area": "1.1",
+   "area_name": "Correctness",
+   "severity": "Medium",
+   "reason": "The Electron code container gets the \"entropy map, structure guessing\" route instead of the extract command.",
+   "title": "Single-file run on app.asar says \"Unknown format\" although the folder scan recognises it and tells the agent to run it",
+   "location": [
+    "core/skills/re-triage/scripts/triage.py:1165",
+    "core/skills/re-triage/scripts/triage.py:71",
+    "core/skills/re-triage/scripts/triage.py:1198"
+   ],
+   "symbol": "detect_magic / triage_file",
+   "evidence": "Run: app.asar alone gave route_key unknown; the folder scan listed \"Electron archive (.asar)\".",
+   "scenario": "1. The folder scan of an Electron app lists resources/app.asar as notable and says \"Triage the top notable files individually\". 2. The agent runs triage.py on it. 3. The report says \"unknown (no known magic bytes)\" and suggests ImHex patterns. A Godot .pck file (magic GDPC) has the same gap: route unknown.",
+   "root_cause": "The .asar type is decided by file name in folder mode only; SIGNATURES has no asar or GDPC entry.",
+   "fix": "Detect the asar header in detect_magic (first uint32 is 4, JSON text starting {\"files\" at offset 16) and add GDPC with route frameworks; use that detection in both modes and drop the name-only check.",
+   "fix_files": [
+    "core/skills/re-triage/scripts/triage.py",
+    "tests/core/re-scripts.test.mjs"
+   ],
+   "fix_skill": "tdd",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Run a small valid app.asar and a GDPC file as single files: routes asar and frameworks.",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-SKREA2-08",
+   "area": "1.1",
+   "area_name": "Correctness",
+   "severity": "Medium",
+   "reason": "A vulnerable crate or module version can be missing or wrong in the vulnerability check.",
+   "title": "Rust and Go dependency lists drop or misstate versions, and the report then tells the agent to check them for vulnerabilities",
+   "location": [
+    "core/skills/re-triage/scripts/triage.py:796",
+    "core/skills/re-triage/scripts/triage.py:724",
+    "core/skills/re-triage/scripts/triage.py:723",
+    "core/skills/re-triage/scripts/triage.py:780"
+   ],
+   "symbol": "rust_dependencies, RUST_CRATE, go_dependencies, GO_MODLINE",
+   "evidence": "Run: time-0.1.43 and time-0.3.36 in one file gave packages ['time 0.3.36'].",
+   "scenario": "1. A Rust program contains two versions of one crate, which is common. 2. The dictionary keeps only the last one found. 3. Crates with build metadata (openssl-src-111.10.0+1.1.1g) are not matched at all. 4. For Go, a \"=>\" replacement line is ignored: dep golang.org/x/net v0.1.0 replaced by v0.33.0 is listed as v0.1.0. 5. The next step says \"Check the dependency versions for known vulnerabilities\".",
+   "root_cause": "crates is keyed by name only, the version pattern has no \"+metadata\" part, and GO_MODLINE knows only path, mod and dep.",
+   "fix": "Collect (name, version) pairs in a set; allow an optional +[0-9A-Za-z.-]+ part; parse \"=>\" lines and show the replacement for the dep before it.",
+   "fix_files": [
+    "core/skills/re-triage/scripts/triage.py",
+    "tests/core/re-scripts.test.mjs"
+   ],
+   "fix_skill": "tdd",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Fixture with two versions of a crate, one +metadata crate and one Go replace line: all versions appear, the replaced module shows the replacement.",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-SKREA2-09",
+   "area": "1.1",
+   "area_name": "Correctness",
+   "severity": "Low",
+   "reason": "Old DOS programs get the wrong format and the wrong Ghidra loader advice.",
+   "title": "DOS programs without a usable new-header offset are labelled \"PE (Windows)\"",
+   "location": [
+    "core/skills/re-triage/scripts/triage.py:491",
+    "core/skills/re-triage/scripts/triage.py:598",
+    "core/skills/re-triage/scripts/triage.py:1149"
+   ],
+   "symbol": "identify_mz, triage_directory",
+   "evidence": "Run: a PKLITE-style DOS file (relocation offset 0x52) gave \"PE (Windows .exe/.dll/.sys)\", route native-pe.",
+   "scenario": "1. In a packed DOS program the relocation offset is 0x40 or more, but the bytes at 0x3C are text, so the \"offset\" lies beyond the end of the file. 2. identify_mz returns early as if the read window had ended, and the PE label stays with the note \"MZ header but no PE signature\". 3. In folder mode only 4096 bytes are read, so an LE game whose header is at 0x5000 is listed as PE, while the single-file run says le-exe.",
+   "root_cause": "The early return does not compare the offset with the real file size (r.size_bytes), and folder mode does not read at the offset.",
+   "fix": "If new_header + 2 > r.size_bytes treat the file as plain DOS; if it is only beyond the window, folder mode seeks to the offset and reads the signature.",
+   "fix_files": [
+    "core/skills/re-triage/scripts/triage.py",
+    "tests/core/re-scripts.test.mjs"
+   ],
+   "fix_skill": "tdd",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "PKLITE-style file: dos-exe. LE header at 0x5000: le-exe in single-file and folder mode.",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-SKREA2-10",
+   "area": "1.1",
+   "area_name": "Correctness",
+   "severity": "Low",
+   "reason": "The agent is told to run jadx on an archive that holds only native libraries.",
+   "title": "Split APKs are reported as \"Java JAR\" and .apks sets as a plain ZIP",
+   "location": [
+    "core/skills/re-triage/scripts/triage.py:926",
+    "core/skills/re-triage/scripts/triage.py:932",
+    "core/skills/re-triage/scripts/triage.py:942"
+   ],
+   "symbol": "classify_zip",
+   "evidence": "Run: AndroidManifest.xml + lib/arm64-v8a/libil2cpp.so + META-INF/MANIFEST.MF gave \"Java JAR\", route java.",
+   "scenario": "1. The agent runs triage.py on config.arm64_v8a.apk from a split install; it has no classes.dex. 2. The APK branch needs a classes*.dex file, so a signed one falls through to the JAR check and an unsigned one to \"generic ZIP\". 3. A bundletool .apks file (toc.pb, splits/*.apk) is \"generic ZIP\" although the code label names APKS.",
+   "root_cause": "The APK check requires a dex file; the split-bundle check requires manifest.json or info.json at the root.",
+   "fix": "Treat a root AndroidManifest.xml without classes.jar as an APK (\"split or resource APK\" without dex); accept toc.pb or any set of *.apk members as the split bundle.",
+   "fix_files": [
+    "core/skills/re-triage/scripts/triage.py",
+    "tests/core/re-scripts.test.mjs"
+   ],
+   "fix_skill": "tdd",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Synthetic config split and .apks file: route android for both.",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-SKREA2-11",
+   "area": "1.1",
+   "area_name": "Correctness",
+   "severity": "Low",
+   "reason": "For minified JavaScript and for long string runs the hit says nothing about what was found.",
+   "title": "The secret-ish hit shows the first 80 characters of a long string, not the place that matched",
+   "location": [
+    "core/skills/re-triage/scripts/triage.py:1033",
+    "core/skills/re-triage/scripts/triage.py:1074"
+   ],
+   "symbol": "secret_ish_lines",
+   "evidence": "Run: 300 x, then \" password=abc\" gave the secret-ish hit \"xxxx...\" (80 x) and no other string.",
+   "scenario": "1. A string of several hundred characters has \"password=\" in the middle. 2. The masked text is cut to its first 80 characters, so the keyword is not visible. 3. The same string is left out of the longest strings, so the agent sees neither the keyword nor the context.",
+   "root_cause": "The cut is taken from the start of the string instead of around the match.",
+   "fix": "Mask first, then cut a window of about 80 characters around the first keyword, token label or mask.",
+   "fix_files": [
+    "core/skills/re-triage/scripts/triage.py",
+    "tests/core/re-scripts.test.mjs"
+   ],
+   "fix_skill": "tdd",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "A 300-character prefix before password=abc: the hit contains password=*** and not abc.",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-SKREA2-12",
+   "area": "1.17",
+   "area_name": "User messages",
+   "severity": "Low",
+   "reason": "The agent takes a cut list for the full list of URLs or addresses.",
+   "title": "The text report cuts its lists without saying so, and --strings above 15 changes nothing",
+   "location": [
+    "core/skills/re-triage/scripts/triage.py:1399",
+    "core/skills/re-triage/scripts/triage.py:272",
+    "core/skills/re-triage/scripts/triage.py:1283",
+    "core/skills/re-triage/scripts/triage.py:1394",
+    "core/skills/re-triage/scripts/triage.py:1065",
+    "core/skills/re-triage/scripts/triage.py:1387",
+    "core/skills/re-triage/scripts/triage.py:1334"
+   ],
+   "symbol": "print_report, surface_strings",
+   "evidence": "Run with 40 URLs and --strings 40: 10 URLs and 15 longest strings printed, no \"more\" line; the JSON has 15 URLs.",
+   "scenario": "1. A program has 40 URLs. 2. Collection stops at 15 per kind and the text report prints 10, with no hint that more exist. 3. The agent raises --strings to 40 as the help offers (\"how many longest strings to keep\"), but the report still prints 15. Sections (24) and notable files (20 collected, 15 shown) are cut the same way; packages and ZIP entries do print \"... more\".",
+   "root_cause": "Fixed slices in print_report and the stop at 15 have no counter; MAX_STRINGS_SHOWN ignores args.strings.",
+   "fix": "Print \"... N more (use --json)\" for every cut list, count the matches past 15 and say so, and show as many longest strings as --strings asks for.",
+   "fix_files": [
+    "core/skills/re-triage/scripts/triage.py",
+    "tests/core/re-scripts.test.mjs"
+   ],
+   "fix_skill": "tdd",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "40 URLs with --strings 40: the report has a \"more\" line for URLs and 40 longest strings.",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-SKREA2-13",
+   "area": "9.5",
+   "area_name": "Agent instructions and messages",
+   "severity": "Low",
+   "reason": "The first command the agent copies fails, or starts a download without the ask.",
+   "title": "Suggested next steps for .NET bundles and Electron contradict re-managed and fail or skip the ask",
+   "location": [
+    "core/skills/re-triage/scripts/triage.py:121",
+    "core/skills/re-triage/scripts/triage.py:901",
+    "core/skills/re-triage/scripts/triage.py:125",
+    "core/skills/re-managed/SKILL.md:24",
+    "core/skills/re-managed/SKILL.md:15"
+   ],
+   "symbol": "ROUTES dotnet and asar",
+   "evidence": "triage: \"`ilspycmd <file> -o out/`\"; re-managed: a single-file bundle \"needs `--bundle-entry <name>`\", exits 1 without it.",
+   "scenario": "1. triage.py finds a .NET single-file bundle and sets route dotnet. 2. The next step is the plain ilspycmd command, which exits 1 on a bundle according to the measured note in re-managed. 3. For Electron the step is `npx @electron/asar extract ...` without --yes and without \"ask before the first npx download\", which re-managed requires.",
+   "root_cause": "One route text serves both normal assemblies and bundles, and the route texts were not updated with re-managed.",
+   "fix": "Give the bundle its own next step (ilspycmd -l c <exe>, then --bundle-entry <Name.dll> -p -o <out> <exe>) and write the asar step as in re-managed, with the ask.",
+   "fix_files": [
+    "core/skills/re-triage/scripts/triage.py",
+    "tests/core/re-scripts.test.mjs"
+   ],
+   "fix_skill": "tdd",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Bundle fixture: next_steps contains --bundle-entry; the asar route text contains --yes and \"ask\".",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-SKREA2-14",
+   "area": "1.1",
+   "area_name": "Correctness",
+   "severity": "Low",
+   "reason": "The agent may start with the wrong engine tools.",
+   "title": "Any .pck file makes a folder a \"Godot game\"; route text points to a \"hint below\" that is not there",
+   "location": [
+    "core/skills/re-triage/scripts/triage.py:1092",
+    "core/skills/re-triage/scripts/triage.py:131",
+    "core/skills/re-triage/scripts/triage.py:1193"
+   ],
+   "symbol": "DIR_APP_MARKERS, ROUTES frameworks",
+   "evidence": "Run: a folder with a Wwise audio.pck gave app_markers [{'name': 'Godot game', 'evidence': 'audio.pck'}].",
+   "scenario": "1. A game made with another engine ships Wwise sound packages (*.pck, magic AKPK). 2. The folder scan says \"Godot game\". 3. The next step says \"find the framework's code container (hint below)\", but hints are printed above in a single-file report and not at all in a folder report.",
+   "root_cause": "The marker looks at the file name only; the route text assumes another order of the report.",
+   "fix": "Mark Godot only when the file head starts with GDPC (the head is already read); in the route text write \"see FINGERPRINTS\" for files, and print the matching hint for folders.",
+   "fix_files": [
+    "core/skills/re-triage/scripts/triage.py",
+    "tests/core/re-scripts.test.mjs"
+   ],
+   "fix_skill": "tdd",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Folder with an AKPK .pck: no Godot marker; with a GDPC .pck: marker present.",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-SKREA2-15",
+   "area": "1.15",
+   "area_name": "Documentation",
+   "severity": "Low",
+   "reason": "A firmware image with a vendor header is reported as unknown although the skill promises the hits.",
+   "title": "re-firmware says triage.py reads LZMA and cpio magic numbers and gives offsets; it does neither",
+   "location": [
+    "core/skills/re-firmware/SKILL.md:11",
+    "core/skills/re-triage/scripts/triage.py:351"
+   ],
+   "symbol": "SIGNATURES, detect_magic",
+   "evidence": "Text: \"plus gzip, LZMA, XZ, cpio, ZIP. Note each hit with its offset\"; run: a.lzma, a.cpio and SquashFS at 512 all gave unknown.",
+   "scenario": "1. The agent follows re-firmware and runs triage.py on an image with a 512-byte vendor header before a SquashFS. 2. The script checks magic numbers at offset 0 only and prints no offsets. 3. LZMA and cpio files are \"unknown\" even at offset 0.",
+   "root_cause": "The skill text describes a magic scan; the script has only a start-of-file check, without LZMA and cpio entries.",
+   "fix": "Add LZMA (5d 00 00 with a plausible size field) and cpio (070701, 070702, 070707) to SIGNATURES, and for unknown and firmware routes list the firmware magics found inside the read window with offsets; or correct the skill text to \"at offset 0\" and send the scan to binwalk.",
+   "fix_files": [
+    "core/skills/re-triage/scripts/triage.py",
+    "core/skills/re-firmware/SKILL.md",
+    "tests/core/re-scripts.test.mjs"
+   ],
+   "fix_skill": "tdd",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "LZMA, cpio and vendor header + hsqs fixtures: route firmware or compressed, and the offset 0x200 in the report.",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-SKREA2-16",
+   "area": "1.20",
+   "area_name": "Compatibility",
+   "severity": "Low",
+   "reason": "A normal one-file CUE sheet from a Windows tool gets the unknown-format route.",
+   "title": "A CUE sheet saved with a UTF-8 byte order mark is not recognised",
+   "location": [
+    "core/skills/re-triage/scripts/triage.py:372",
+    "core/skills/re-triage/scripts/triage.py:423"
+   ],
+   "symbol": "CUE_FILE_LINE, identify_cue",
+   "evidence": "Run: EF BB BF + a valid one-track CUE sheet gave \"unknown (no known magic bytes)\", route unknown.",
+   "scenario": "1. A Windows program saves the .cue file as UTF-8 with a byte order mark and FILE on the first line. 2. The pattern needs only white space before FILE, so the single FILE line does not match. 3. The route is unknown instead of disc-cue.",
+   "root_cause": "The three mark bytes are not stripped before the line patterns run.",
+   "fix": "In identify_cue strip a leading EF BB BF from head.",
+   "fix_files": [
+    "core/skills/re-triage/scripts/triage.py",
+    "tests/core/re-scripts.test.mjs"
+   ],
+   "fix_skill": "tdd",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "The existing game.cue fixture with the mark in front: route disc-cue.",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-SKREA2-17",
+   "area": "1.14",
+   "area_name": "Technical debt",
+   "severity": "Low",
+   "reason": "Small: dead text, and the owner of a big file raises --max-read for no reason.",
+   "title": "Unused \"directory\" route text and a help text that contradicts the scan",
+   "location": [
+    "core/skills/re-triage/scripts/triage.py:139",
+    "core/skills/re-triage/scripts/triage.py:1286",
+    "core/skills/re-triage/scripts/triage.py:1287",
+    "core/skills/re-triage/scripts/triage.py:810",
+    "core/skills/re-triage/scripts/triage.py:1223"
+   ],
+   "symbol": "ROUTES directory, --max-read",
+   "evidence": "Help: \"max bytes analyzed for strings/entropy/fingerprints\"; MarkerScanner: \"Streams the WHOLE file for fingerprint markers.\"",
+   "scenario": "1. ROUTES[\"directory\"] is never read: folder mode builds next_steps itself and every other lookup uses a file route. 2. --help says fingerprints stop at --max-read, but markers are searched in the whole file. 3. With --max-read below 1 MiB the note says \"analyzed the first 0 MiB only\".",
+   "root_cause": "Leftovers of earlier versions.",
+   "fix": "Delete the \"directory\" entry, take \"fingerprints\" out of the help text, and print the limit in bytes when it is below 1 MiB.",
+   "fix_files": [
+    "core/skills/re-triage/scripts/triage.py",
+    "tests/core/re-scripts.test.mjs"
+   ],
+   "fix_skill": "tdd",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Every ROUTES key is reachable (compare with SIGNATURES, FINGERPRINTS and the routes set in code).",
+   "windows_only": false,
+   "verified_live": false
+  }
+ ]
+}

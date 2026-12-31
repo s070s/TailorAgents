@@ -1,0 +1,321 @@
+{
+  "schema_version": "2.0",
+  "task_id": "OAP-AUD4-OWN-02",
+  "tracking": {
+    "project_id": "TailorAgents",
+    "execution_order": 6011,
+    "status": "done",
+    "owner_required": false,
+    "depends_on": [],
+    "blocked_by": [],
+    "human_intervention": {
+      "required": false,
+      "reason": "On Claude Code, if a safety check takes too long or Node (the program that runs it) is missing, the command runs unchecked. Codex and Copilot refuse the command in that case.",
+      "action_required": "Should Claude Code refuse a command, edit or file read when its safety check could not run? Options: a) Yes, refuse - nothing runs unchecked. If Node breaks, Claude Code can do no command, edit or file read until you repair Node in a normal terminal. b) No, keep it as it is - work goes on when a check fails, but a delete or a push can then run without a question. Recommended: a - a check that fails should not open the door, and a missing Node is rare.",
+      "resume_condition": "The letter. For a: that every PC with this set-up has Claude Code 2.1.295 or newer (claude --version shows it), or that the agent may check this."
+    },
+    "execution_history": {
+      "attempt_count": 0,
+      "max_attempts": 3,
+      "last_attempt_at": null,
+      "last_error": null,
+      "resume_note": "On main and installed on the desktop (Claude Code) 2026-12-29; full Windows run passed"
+    },
+    "git": {
+      "base_commit": null,
+      "completion_commit": "2d716e6",
+      "branch": null
+    },
+    "timestamps": {
+      "created_at": "2026-12-26T23:02:42Z",
+      "updated_at": "2026-12-28T22:08:34Z",
+      "completed_at": "2026-12-28T22:08:34Z"
+    },
+    "done_date": "2026-12-28",
+    "done_commit": "2d716e6"
+  },
+  "task": {
+    "title": "Claude Code: /workflow asks what happens when a safety check cannot run",
+    "objective": "Claude guard hooks fail open on a time-out or a missing node, and the facts file does not record it or the switch that closes it. Cause: Claude's behaviour on a failed hook was never looked up, so the difference to the fail-closed adapters stayed unseen. Fix: Write the facts row now (fix-here). For the owner: onFailure \"block\" on the four PreToolUse hooks. Tell the owner the cost: with node missing every shell, edit and read call is refused until node is repaired from a plain terminal; a CLI older than 2.1.295 has no such field.",
+    "source": {
+      "type": "repository_issue",
+      "reference": "docs/audit4/registry.md: R4-DOCFACTS-01"
+    }
+  },
+  "context": {
+    "repository_root": "C:\\Users\\me\\Desktop\\Dev\\TailorAgents",
+    "target_projects": [
+      "core",
+      "clients",
+      "tools",
+      "installer",
+      "tests"
+    ],
+    "target_frameworks": [
+      "Node.js 24 (ESM .mjs/.js, node --test)",
+      "PowerShell 7 (install.ps1, installer/common.ps1, clients/*/install.ps1)"
+    ],
+    "sdk_version": "Node 24",
+    "background": "Audit 4 (2026-12-26) read the whole repo at 7616908 and had every finding checked by a second agent. Registry: docs/audit4/registry.md; full finding: docs/audit4/findings.json by id. Line numbers are those of 7616908: search by symbol.",
+    "relevant_files": [
+      {
+        "path": "docs/CLIENT-FACTS.md",
+        "purpose": "place of the defect or its fix"
+      },
+      {
+        "path": "clients/claude/files/settings.json",
+        "purpose": "place of the defect or its fix"
+      },
+      {
+        "path": "tests/claude/config.test.mjs",
+        "purpose": "place of the defect or its fix"
+      }
+    ],
+    "existing_components": [
+      "hooks.PreToolUse / rows \"Block\" and \"Hook `timeout`\""
+    ]
+  },
+  "requirements": {
+    "functional": [
+      {
+        "id": "FR-001",
+        "description": "R4-DOCFACTS-01 (Medium): Claude guard hooks fail open on a time-out or a missing node, and the facts file does not record it or the switch that closes it no longer happens on claude. Fix: Write the facts row now (fix-here). For the owner: onFailure \"block\" on the four PreToolUse hooks. Tell the owner the cost: with node missing every shell, edit and read call is refused until node is repaired from a plain terminal; a CLI older than 2.1.295 has no such field."
+      }
+    ],
+    "non_functional": [],
+    "business_rules": [
+      {
+        "id": "BR-001",
+        "description": "Owner's answer of 2026-12-28 (D-186): The user of the set-up decides. Owner's note: \"Ask the end user probably in /workflow\". It decides over any other option in the fix texts above."
+      },
+      {
+        "id": "BR-002",
+        "description": "/workflow gets a setting with two values: refuse the call, or go on as today. Its text names both costs (Node broken: no command, edit or read until it is repaired; go on: a delete or push can run without a question)."
+      },
+      {
+        "id": "BR-003",
+        "description": "A hook that could not start cannot read workflow.json, so the choice is written to onFailure of the PreToolUse hooks in Claude Code's settings.json, and an install keeps it."
+      },
+      {
+        "id": "BR-004",
+        "description": "Value before the user has chosen: refuse, the audit's recommendation. This default is the agent's assumption, not an owner answer."
+      },
+      {
+        "id": "BR-005",
+        "description": "Only the user may choose \"go on\"; an agent never sets it by itself. AC-001 applies to the value \"refuse\". Needs Claude Code 2.1.295 or newer: check it on each PC (this desktop has 2.1.332)."
+      }
+    ]
+  },
+  "constraints": {
+    "scope": {
+      "in_scope": [
+        "Claude guard hooks fail open on a time-out or a missing node, and the facts file does not record it or the switch that closes it. Cause: Claude's behaviour on a failed hook was never looked up, so the difference to the fail-closed adapters stayed unseen. Fix: Write the facts row now (fix-here). For the owner: onFailure \"block\" on the four PreToolUse hooks. Tell the owner the cost: with node missing every shell, edit and read call is refused until node is repaired from a plain terminal; a CLI older than 2.1.295 has no such field."
+      ],
+      "out_of_scope": []
+    },
+    "technical": [
+      "Plain JavaScript on Node 24 with the built-in node --test runner, no npm dependencies; PowerShell 7 for the installer (PSScriptAnalyzer clean).",
+      "Full suite: node <config dir>/scripts/heavy.mjs --cache -- node --test \"tests/**/*.test.mjs\" (a folder argument to node --test fails on Node 24+). Scoped runs name the test files. Commit first so --cache can reuse a pass.",
+      "After any change to core/hooks/cc/pre-bash.js: node <config dir>/scripts/heavy.mjs -- node tools/replay-pre-bash.mjs; every new block is looked at, a false block gets a fix and a case in tests/core/pre-bash.cases.json.",
+      "Codex budget test: the rendered global AGENTS.md block plus 1536 bytes must stay at or below 24576 bytes (8 KiB under Codex's 32 KiB cap); shorten clients/codex/phrases.json text when it fails.",
+      "Rules text: core/rules/*.md with named slots filled from clients/<client>/phrases.json; a rule change usually touches all four phrases.json files.",
+      "Install from a real terminal tab: pwsh -NoProfile -NonInteractive -ExecutionPolicy Bypass -File .\\install.ps1 -Clients all -Set Essentials -SkipToolkit (without -Set and -NonInteractive it waits at a menu).",
+      "Never write repo files through shell redirection; use the Write/Edit tools. Scratch files and logs go to the client's temp folder (%TEMP%\\claude for Claude Code), never into the repo.",
+      "The repo must work on any Windows PC: slow or loaded CPUs, 8 GB RAM, drives with or without 8.3 names, with or without optional tools (Playwright browsers, Python, PSScriptAnalyzer). A test skips only with a stated reason when the PC lacks an optional feature and never depends on the speed, RAM or settings of the PC it was written on; verify on the owner's laptop and desktop."
+    ],
+    "dependencies": {
+      "allow_new_dependencies": false,
+      "allowed_packages": [],
+      "forbidden_packages": [
+        "any new npm dependency",
+        "global installs",
+        "paid services"
+      ]
+    },
+    "file_operations": {
+      "allow_creation": true,
+      "allow_modification": true,
+      "allow_deletion": false,
+      "restricted_paths": [
+        "the live client config folders (~/.claude, ~/.config/opencode, ~/.copilot, ~/.codex, ~/.agents) except through install.ps1",
+        "%LOCALAPPDATA%\\TailorAgents\\selection.json (installer-owned)"
+      ]
+    },
+    "repository_rules": [
+      "Preserve existing functionality and public contracts unless explicitly instructed otherwise.",
+      "Preserve all pre-existing uncommitted changes.",
+      "Do not overwrite unrelated user changes.",
+      "Follow existing architecture and coding conventions.",
+      "Avoid unrelated refactoring and modifications.",
+      "Do not weaken, remove, or modify tests merely to make validation pass."
+    ],
+    "additional": [
+      "Owner wants the fastest finish without errors or regressions: fix all of a review's findings in one round; stop reviewer rounds that only find narrow edge cases (record the class as an accepted gap); when heavy.mjs slots are held by another session, decide at once instead of waiting 300 s.",
+      "On Windows, stopping a background task leaves its child processes (timeout, heavy.mjs, the test run) running: stop each by exact PID; never stop processes by name or another session's processes.",
+      "Never read, print or commit secrets, .env*, auth.json or pc-profile.json; tests use scratch homes.",
+      "Never bypass the Codex /hooks trust gate; after a reinstall the owner approves /hooks in Codex.",
+      "Commit messages follow the repo style (lowercase area prefix and a plain sentence, e.g. 'stop: ...', 'isolation: ...'), stage by path, no AI attribution.",
+      "Commit messages: lowercase area prefix and a plain sentence, no attribution lines."
+    ]
+  },
+  "implementation": {
+    "guidance": [
+      "R4-DOCFACTS-01 place: docs/CLIENT-FACTS.md:25, docs/CLIENT-FACTS.md:43, clients/claude/files/settings.json:109",
+      "R4-DOCFACTS-01 evidence: code.claude.com/docs/en/hooks (read 2026-12-26): on PreToolUse a timed-out hook \"doesn't block the tool call\"; exit codes other than 0 and 2 do not block; \"set `\"onFailure\": \"block\"`... Requires Claude Code v2.1.295 or later\". A search for onFailure in clients, core, docs, tests and README finds nothing. CLIENT-FACTS:7 records CLI 2.1.302 and desktop 2.1.330, both new enough. CLIENT-FACTS records fail-open cases for Copilot (:102) and Codex (:191), none for Claude.",
+      "R4-DOCFACTS-01 what happens: 1. The PC pages and pre-bash.js needs more than its 10 s, or node is not on the PATH of the session. 2. Claude Code cancels the hook or gets exit 127 and goes on with its own permission flow. 3. settings.json allows the whole Bash and PowerShell tools, so an rm, a push or a read of another client's folder runs with no ask and no refusal; only the few native deny rules are left."
+    ],
+    "rules": [
+      "Inspect the existing implementation before modifying files.",
+      "Prefer existing abstractions, components, and dependencies.",
+      "Implement the smallest complete change satisfying all requirements.",
+      "Follow existing error-handling, asynchronous programming, and dependency-injection conventions where applicable.",
+      "Avoid speculative functionality and unsupported assumptions.",
+      "Avoid unnecessary abstractions and complexity.",
+      "Keep changes directly related to the task objective."
+    ]
+  },
+  "acceptance_criteria": [
+    {
+      "id": "AC-001",
+      "requirement_ids": [
+        "FR-001"
+      ],
+      "description": "R4-DOCFACTS-01: config.test.mjs: every PreToolUse hook of settings.json has onFailure \"block\" and no other event has it. On the PC: a scratch config dir with a PreToolUse hook that sleeps past its timeout, with and without the key.",
+      "verification_method": "source_inspection"
+    }
+  ],
+  "validation": {
+    "commands": [
+      {
+        "command": "node tools/run-tests.mjs tests/claude/config.test.mjs tests/opencode/facts-references.test.mjs",
+        "purpose": "scoped tests of the changed area",
+        "required": true
+      }
+    ],
+    "checks": [
+      "Verify every functional requirement.",
+      "Verify every applicable non-functional requirement.",
+      "Verify all applicable business rules.",
+      "Verify every acceptance criterion.",
+      "Run relevant existing and newly added tests.",
+      "Verify that existing behavior has not regressed.",
+      "Inspect the final Git diff for unrelated modifications."
+    ],
+    "existing_test_failures": "Identify pre-existing failures separately from failures introduced by the implementation. Never conceal, ignore, or weaken failing tests.",
+    "unavailable_checks": "Report every required check that cannot be executed and explain why.",
+    "expected_result": "all_required_checks_pass"
+  },
+  "execution": {
+    "workflow": [
+      {
+        "step": "inspect",
+        "action": "Inspect repository structure, Git status, relevant files, project configuration, existing implementation, and tests."
+      },
+      {
+        "step": "analyze",
+        "action": "Identify requirements, business rules, dependencies, constraints, and potential edge cases."
+      },
+      {
+        "step": "plan",
+        "action": "Determine the smallest implementation satisfying the objective and acceptance criteria."
+      },
+      {
+        "step": "implement",
+        "action": "Implement the required changes while respecting repository conventions and scope boundaries."
+      },
+      {
+        "step": "test",
+        "action": "Add or update relevant tests and execute required validation commands."
+      },
+      {
+        "step": "verify",
+        "action": "Verify acceptance criteria, inspect the final diff, and distinguish new failures from pre-existing failures."
+      },
+      {
+        "step": "report",
+        "action": "Produce the required structured execution report with verification evidence."
+      }
+    ],
+    "failure_handling": {
+      "ambiguity_policy": "Use explicit requirements and repository evidence. Do not invent requirements. Report unresolved material ambiguities that prevent correct implementation.",
+      "preserve_existing_changes": true,
+      "inspect_errors_before_retrying": true,
+      "do_not_silently_skip_failed_checks": true,
+      "stop_on_unrecoverable_errors": true,
+      "stop_on_unavoidable_scope_violations": true,
+      "report_blockers": true,
+      "retry_policy": {
+        "max_attempts": 3,
+        "require_error_analysis_before_retry": true,
+        "prevent_identical_retries": true,
+        "preserve_attempt_history": true
+      }
+    }
+  },
+  "output": {
+    "format": "json",
+    "required_fields": {
+      "status": "completed",
+      "summary": "{{implementation_summary}}",
+      "modified_files": [
+        {
+          "path": "{{modified_file_path}}",
+          "change": "{{file_change_description}}"
+        }
+      ],
+      "acceptance_criteria_results": [
+        {
+          "criterion_id": "AC-001",
+          "status": "not_verified",
+          "evidence": "{{verification_evidence}}"
+        }
+      ],
+      "validation_results": [
+        {
+          "command": "{{executed_command}}",
+          "status": "not_executed",
+          "exit_code": null,
+          "details": "{{execution_details}}"
+        }
+      ],
+      "unresolved_issues": [
+        "{{unresolved_issue}}"
+      ],
+      "human_intervention": {
+        "required": false,
+        "reason": null,
+        "action_required": null,
+        "resume_condition": null
+      },
+      "execution_metadata": {
+        "attempt_count": 0,
+        "started_at": null,
+        "completed_at": null,
+        "base_commit": null,
+        "completion_commit": null,
+        "branch": null
+      }
+    },
+    "reporting_rules": [
+      "Return valid JSON without additional Markdown formatting.",
+      "Report only changes and results supported by actual execution evidence.",
+      "Never claim that a command, build, or test succeeded unless it was executed successfully.",
+      "Distinguish completed, blocked, and failed execution.",
+      "Report every failed or unexecuted required validation.",
+      "Identify pre-existing failures separately from implementation failures.",
+      "Include evidence for every acceptance criterion.",
+      "Do not omit unresolved issues.",
+      "Do not claim completion when mandatory acceptance criteria remain unsatisfied.",
+      "Update execution tracking using actual execution events.",
+      "Preserve execution evidence across retries and resumptions.",
+      "Never fabricate Git commits, timestamps, test results, or modified files.",
+      "Identify human intervention requirements explicitly.",
+      "Return null for unavailable metadata rather than inventing values."
+    ],
+    "status_definitions": {
+      "completed": "All mandatory requirements and acceptance criteria are satisfied, and all required validation checks pass.",
+      "blocked": "Execution cannot be completed because of an unresolved essential ambiguity, unavailable dependency, external blocker, or required human intervention.",
+      "failed": "Implementation or required validation failed and the task cannot be considered complete."
+    }
+  }
+}

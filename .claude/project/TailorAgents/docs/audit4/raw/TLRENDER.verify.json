@@ -1,0 +1,138 @@
+{
+ "unit": "TLRENDER",
+ "verdicts": [
+  {
+   "id": "R4-TLRENDER-01",
+   "verdict": "severity_changed",
+   "severity": "Low",
+   "why": "Run (logs/TLRENDER-v1.log): in plan mode git push and rm -rf give verdict 'allow' although the hook prints a JSON deny; with the plan refusal taken out of pre-bash.js, --strict --mode plan still exits 0 with 0 new allows. Low instead of Medium: the refusal is made in one place (confirmationDecision, from the same confirmation as the ask), so a command that loses its ask shows as a new allow in the default-mode run, and the loss of the plan refusal itself is pinned by tests/core/pre-bash.cases.json:70 (git push, mode plan, expect deny) and pre-bash.test.mjs:126-127.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "developer tool, testable with a stub hook",
+   "better_fix": "",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-TLRENDER-02",
+   "verdict": "confirmed",
+   "severity": "Medium",
+   "why": "Run: commands in p/s/subagents/agent-a.jsonl and p/s/subagents/workflows/w/agent-b.jsonl were not replayed (only the top-level transcript was read); CLIENT-FACTS.md:48 records that place. In this container 4014 of 4166 recorded Bash calls are in subagent transcripts, so the replay would miss nearly all real commands.",
+   "how": "run",
+   "route": "fix-here-win",
+   "route_why": "developer tool; its real transcripts are on the PC",
+   "better_fix": "As suggested (recursive listing), plus: --limit 2000 takes the newest transcripts first, and with subagents included it will often cut the list, so also print how many unique commands were found and how many of them were replayed.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-TLRENDER-03",
+   "verdict": "confirmed",
+   "severity": "Medium",
+   "why": "Run through a symlink to the repo: render.mjs exits 0 with no output and no folder; parity-inventory.mjs exits 0 without 'parity matrix complete'. Get-ClientTree (installer/common.ps1:499-504) tests only the exit code and install.ps1/uninstall.ps1 take RepoDir from $PSScriptRoot without resolving links. By reading, one detail of the scenario is wrong: Get-StillNamedFile (installer/remove.ps1:456) keeps the hook files settings.json names; what goes is the modules they load (lib.js, client.json, ...), so the hooks that stay still break.",
+   "how": "run",
+   "route": "fix-here-win",
+   "route_why": "start check testable here with a symlink; a junction needs Windows. The Get-ClientTree guard is installer logic: hand it over as a patch for the Windows session",
+   "better_fix": "The realpath compare is right. tools/toml-merge.mjs:1171 has the same line (run: exit 0 through the link, 2 directly) and is called by clients/codex/install.ps1:92 and :422 with only an exit-code check, so it must change in the same commit, or a Codex install through a link gets an empty merge result once the render works; it is filed with the adapters under R4-ADCODEX-01, whose verifier also names render.mjs and parity-inventory.mjs. Use one shared helper for all of them.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-TLRENDER-04",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Run: a transcript line with sleep 400 and run_in_background true was replayed as a foreground call and blocked by both hooks, and a Monitor line was not collected. pre-bash.js:7637-7638 reads both the tool name and run_in_background, and settings.json:111 runs the hook for Monitor.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "developer tool, testable with a stub hook",
+   "better_fix": "",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-TLRENDER-05",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Run on an unchanged tree: 'CHANGED RULES (1)' for sleep 400, with 'Use: {{agents:wait-hint}}.' against the filled text. client.json:58 is the only slot in the base files.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "developer tool, testable here",
+   "better_fix": "renderFiles cannot be used on the one extracted file: tried, it throws 'phrases: slots no file uses: temp, temp-git-bash, ...'. Export fillSlots (or a small fillText wrapper) from render.mjs and fill the base client.json with phraseMap of clients/claude/phrases.json at the same ref. Comparing only the text before '. Use: ' would hide a changed hint.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-TLRENDER-06",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Run with an unknown slot in core/rules/global.md: uncaught RenderError, exit 1, the code the header and AGENTS.md give to new blocks, timeouts or errors. Only extractBaseHook is inside a catch; the final rmSync has no maxRetries (read).",
+   "how": "run",
+   "route": "fix-here-win",
+   "route_why": "developer tool; the clean-up of a file in use shows only on Windows",
+   "better_fix": "",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-TLRENDER-07",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Run with CLAUDE_CONFIG_DIR on a folder without projects: 'replayed 0 unique commands' and exit 0 with --strict. The count is printed, so it can be seen, but the exit code says clean.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "developer tool, testable here",
+   "better_fix": "",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-TLRENDER-08",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Run: core/.env and core/skills/audit/node_modules/p/i.js were rendered (274 files instead of 272) while git status was empty. The installer takes this render, and only render-fresh.test.mjs (tracked sources, exact path list) would notice, which the installer does not run. Local copy on the same PC, so Low.",
+   "how": "run",
+   "route": "fix-here-win",
+   "route_why": "renderer change, testable here; an install needs a check on Windows",
+   "better_fix": "Do both: the git listing (-z, only for the repo itself) and, as a fallback, the .gitignore folder and secret names in LEFTOVER_FILE, because git can be missing, the repo can be a plain download, or git can refuse the folder. An ignored file that is tracked must stay: ls-files --others does that, a name filter must not drop a tracked file silently.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-TLRENDER-09",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Run: a file with a passing test and an open timer, and one that leaves a child process with open pipes, still ran at 20 s and 15 s with AGENTS_TEST_TIMEOUT_MS=3000. The header speaks of a test, not a file, but nothing ends the run or names the file.",
+   "how": "run",
+   "route": "fix-here-win",
+   "route_why": "test runner, testable here; process trees differ on Windows",
+   "better_fix": "Do NOT use --test-force-exit. On Node 24.24 it loses results without a word: tests/repo.test.mjs reported 27 and 40 tests instead of 53 in 2 of 3 runs and tests/render.test.mjs 26 instead of 34 in 1 of 3, all with exit 0 (logs/TLRENDER-v3.log). It also does not end a file that hangs at top level before its tests (logs/TLRENDER-v2.log). Give the run an outer limit instead (own variable, default well above a normal full run): start node --test asynchronously, at the limit stop its process tree, print the files that have not finished and exit non-zero; state in the header and AGENTS.md that AGENTS_TEST_TIMEOUT_MS covers single tests.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-TLRENDER-10",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "The repo root holds no .json file (ls and git ls-files), so the loop in tests/repo.test.mjs:31-35 has no pass and the test cannot fail. Tracked JSON outside core/ and clients/: .agents/project/config.json, 25 task files, one file each in tests/core and tests/isolation.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "test made stricter, none removed",
+   "better_fix": "",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-TLRENDER-11",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Read: the check takes only the folders hooks and plugins of a render; no test names compare-sheet, font-match, fonts-drawn, heading-outline or preview-css. Run: node --check over every script of the four renders fails only for worktree-item-pipeline/scripts/item-pipeline.js, so the widened check passes today. R4-SKWEB-21 asks for behaviour tests of the same scripts; this is the syntax check of all skill scripts, so both stay.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "test made stricter",
+   "better_fix": "As suggested; page-compare.mjs in visual-safe-deploy is also loaded by no test (its tests import compare.mjs) and is covered by the widened check too. Take the folders skills and scripts into the same loop, and check that the one exception still exists.",
+   "duplicate_of": "",
+   "settles": ""
+  }
+ ],
+ "new_findings": []
+}

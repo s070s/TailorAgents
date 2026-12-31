@@ -1,0 +1,60 @@
+{
+ "packet": "w1-ga-A5",
+ "clone": "/home/user/a4/wt/chains/w1-ga",
+ "base": "6dbf0e18af34e57561d535e1992ae7e477f993e1",
+ "two_reviewers": true,
+ "plan": "/home/user/a4/work/guard-plan.json (mechanisms: policy-entries)",
+ "plan_note": "Policy entries and COMMAND_VALUE_FLAGS. New ids go into the Codex and Copilot adapter tables; option entries go into the exempt list.",
+ "files": [
+  "core/hooks/cc/pre-bash.js",
+  "core/policy/shell-policy.json",
+  "core/rules/global.md",
+  "core/skills/parallel-helpers/SKILL.md",
+  "core/skills/parallel-helpers/scripts/worktree.mjs",
+  "tests/codex/adapter.test.mjs",
+  "tests/copilot/adapter.test.mjs",
+  "tests/core/pre-bash.cases.json"
+ ],
+ "tied_files": [
+  "tests/core/pre-bash.cases.json",
+  "tests/hooks/pre-bash.test.mjs",
+  "tests/codex/adapter.test.mjs",
+  "tests/copilot/adapter.test.mjs",
+  "tests/opencode/guard-core.test.mjs",
+  "docs/PARITY.md",
+  "clients/claude/phrases.json",
+  "clients/opencode/phrases.json",
+  "clients/copilot/phrases.json",
+  "clients/codex/phrases.json"
+ ],
+ "tasks": [
+  {
+   "task": "OAP-AUD4-W1-GUARD-16",
+   "severity": "High",
+   "findings": [
+    "R4-SKPAR-01"
+   ]
+  },
+  {
+   "task": "OAP-AUD4-W1-GUARD-42",
+   "severity": "High",
+   "findings": [
+    "R4-POLICY-01"
+   ]
+  },
+  {
+   "task": "OAP-AUD4-W1-GUARD-43",
+   "severity": "High",
+   "findings": [
+    "R4-POLICY-06"
+   ]
+  },
+  {
+   "task": "OAP-AUD4-W1-GUARD-45",
+   "severity": "High",
+   "findings": [
+    "R4-SWINDIR-04"
+   ]
+  }
+ ]
+}

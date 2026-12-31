@@ -1,0 +1,114 @@
+{
+ "unit": "CFOPENCODE",
+ "verdicts": [
+  {
+   "id": "R4-CFOPENCODE-01",
+   "verdict": "severity_changed",
+   "severity": "Low",
+   "why": "The clause is there and is wrong: @opencode/core 2.3.0 permission reply \"always\" only saves the proposed patterns for the project. But the agent is never told which reply was given (reply() ends the wait with undefined, and guard-core.mjs does not forward permission replies), and guard asks are set again on every call, so the clause only acts when the user says in chat that they chose \"always\". That makes it Low, not Medium. No entry in decisions.md covers it.",
+   "how": "read",
+   "route": "fix-here",
+   "route_why": "rule text, tightens approval; no ask-first item removed",
+   "better_fix": "Drop the clause \"the user answered a dialog with \"always\"\" from the Bypass bullet; keep --auto and \"bypass\".",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-CFOPENCODE-02",
+   "verdict": "confirmed",
+   "severity": "Medium",
+   "why": "Rerun (CFOPENCODE-v1, opencode render): Read of <config>/service.json and of opencode.db, and sqlite3 on opencode.db selecting from credential, all pass; the same sqlite3 call on auth.json is refused. The 2.3.0 Linux CLI binary builds the names itself: opencode.db in the data dir (opencode-<channel>.db for other channels) and service.json in the config dir and the state dir; core 2.3.0 imports auth.json into the credential table.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "adds paths to the guards own credential list; a native read deny in opencode.json stays an owner item",
+   "better_fix": "credentialPaths has no wildcards: secrets.js compares the exact file name and path, so service-*.json and opencode*.db would never match. List literal entries: <config>/service.json, ~/.local/state/opencode/service.json, $XDG_STATE_HOME/opencode/service.json, and opencode.db, opencode.db-wal, opencode.db-shm and opencode-next.db under ~/.local/share/opencode and $XDG_DATA_HOME/opencode. The name opencode.db is settled from the 2.3.0 binary, so no PC check is needed for the release channel. Correct OPENCODE-FACTS.md:26 (state dir too) and :27.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-CFOPENCODE-03",
+   "verdict": "confirmed",
+   "severity": "Medium",
+   "why": "Ran normalize() of the published @opencode/core 2.3.0 on the exact snippet: the entry is dropped with \"skipped malformed recognized value\", while the entry with type and command is kept. config/plugin/mcp.ts then sets servers by name, last file wins with the whole object, so the global disabled entry stays. The defect is not Windows-only.",
+   "how": "run",
+   "route": "fix-here-win",
+   "route_why": "text in phrases, facts and an install.ps1 message; the message needs a look on Windows",
+   "better_fix": "",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-CFOPENCODE-04",
+   "verdict": "severity_changed",
+   "severity": "Low",
+   "why": "The 2.3.0 subagent tool has the sessionID input and its result text tells the model to call it again with that id; the four slots and PARITY.md:328 say there is no such way. Low, not Medium: a fresh helper briefed in the same worktree still gives a right result, at the cost of re-reading, only on a conflict or fix round, and the tool description shows the model the better way.",
+   "how": "read",
+   "route": "fix-here",
+   "route_why": "skill wording and a PARITY row",
+   "better_fix": "As proposed, and say that the call needs the same `agent` again (required input; another agent name switches the child) and works only from the session that started the helper. Also name sessionID in worktree-item-pipeline-4 (phrases.json:121).",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-CFOPENCODE-05",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "The 2.3.0 Input schema of src/tool/plugin/subagent.ts has an optional model (\"providerID/modelID#variant\", only when the user explicitly asks). phrases.json:170 and OPENCODE-FACTS.md:97 deny it, phrases.json:101 says \"Task call\", and config.test.mjs:177 pins that word.",
+   "how": "read",
+   "route": "fix-here",
+   "route_why": "rule text, facts and a test pattern that follows the wording",
+   "better_fix": "As proposed; keep the test equally strict (match \"subagent call: the project's implementer agent\"), and note in OPENCODE-FACTS.md section 8 that its \"a model/effort pair on the subagent tool\" gap ended with 2.3.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-CFOPENCODE-06",
+   "verdict": "confirmed",
+   "severity": "Medium",
+   "why": "Rerun (CFOPENCODE-v1) with the child session created and started first: the launch turn still gets the \"uncommitted changes\" follow-up, and after the real end with a further file the count stays 1. In core 2.3.0 the finish notice is admitted straight to the inbox, not through the prompt hook, so nothing resets the check. D-18 accepts this gap because no launch or notice text reaches the transcript; that is still so, but the plugin already gets the child events, so the reason no longer forces the gap. The once-per-prompt part is intended (guard-core.test.mjs:902).",
+   "how": "run",
+   "route": "owner",
+   "route_why": "class 3: D-18 accepts the plain checks for OpenCode",
+   "better_fix": "While a child of the session is active, run stop.js with stop_hook_active true and leave stopPromptSent unset: this skips only the wip and uncommitted checks and keeps the attribution check. Count a child active from session.created with parentID or session.execution.started, and inactive on succeeded, failed and interrupted; clearing on succeeded alone would switch the check off for good after a failed child.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-CFOPENCODE-07",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "global-1 of OpenCode has no such line, Copilot and Codex have one, and PARITY.md gives no reason. When guards.js does not load nothing else can report it: the GUARDS_INACTIVE_NOTE comes from the plugin itself and covers only a missing Node.",
+   "how": "read",
+   "route": "fix-here",
+   "route_why": "adds one rule line",
+   "better_fix": "Use the first line `now <date> ... UTC` as the sign, not `workflow:`: session-start.js leaves the workflow line out when workflow.mjs fails or its settings file is broken. Limit the bullet to the main session, because guard-core gives subagent sessions no start text though they read AGENTS.md too.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-CFOPENCODE-08",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "pre-bash.js:7599-7602 turns every confirmation into a deny in plan mode, shown by the audit runs p1 and p2 for push, rm, install, merge and others; guard-core.mjs editRefusal also refuses a patch deletion there. So no guard dialog can show in plan mode and the parenthesis is false.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "text only; the guard behaviour stays",
+   "better_fix": "",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-CFOPENCODE-09",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "opencode.json defines playwright, microsoft-docs, ghidra-mcp, rea and github, all disabled; phrases.json:62 names three, while the inventory slot lists all five.",
+   "how": "read",
+   "route": "fix-here",
+   "route_why": "skill text",
+   "better_fix": "Fix together with finding 03, which rewrites the same sentence.",
+   "duplicate_of": "",
+   "settles": ""
+  }
+ ],
+ "new_findings": []
+}

@@ -1,0 +1,15 @@
+{
+ "packet": "w3-scripts-p1",
+ "round": "r1a",
+ "verdict": "ok",
+ "issues": [
+  {
+   "task": "OAP-AUD4-W3-SCRIPTS-02",
+   "severity": "should",
+   "place": "core/scripts/heavy.mjs:871",
+   "problem": "projectHash is the hash of the checkout's root folder, so each linked worktree of one project gets its own hash. The skill text calls every line with another hash another project's and only a rough hint, so times measured in the main checkout are set aside in a new worktree of the same project.",
+   "proof": "Trial (logs/rev-w3scripts-p1-r1a-t2.log): the same command in a repo and in its linked worktree gave projectHash 7791f3dceb4c and 2377d0941403. The parallel-helpers and worktree-item-pipeline skills work in such worktrees. The finding's better_fix names the repo top level, so the change follows it; this is a side effect, not a wrong result.",
+   "change": "Say it in core/skills/estimate-deadline/SKILL.md: a line from another worktree of this project has another projectHash (hash that worktree's root too, for example the first one of git worktree list). No code change is needed."
+  }
+ ]
+}

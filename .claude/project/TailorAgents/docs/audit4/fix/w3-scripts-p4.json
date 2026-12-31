@@ -1,0 +1,45 @@
+{
+ "packet": "w3-scripts-p4",
+ "tasks": [
+  {
+   "task": "OAP-AUD4-W3-SCRIPTS-07",
+   "outcome": "fixed",
+   "commits": ["land, ci-check: a merge that could not be aborted, conflicts resolved without a reviewer and a merge an ended run left unpushed are reported, the full commit id is there for the CI check, and a lock folder Windows is still removing is waited for"],
+   "why": "SWFAIL-11 (better_fix): abortMerge looks at the branch tip and an empty CLEAN_TREE_STATUS after git merge --abort; when either differs, the state names the worktree, the old tip and the abort command. SCLAND-07 (better_fix): mergeSha stays short, the new field mergeShaFull holds the full id and is named in SKILL step 6 and reference.md; the ci-check note 'no CI run found' asks for the full id when --sha has fewer than 40 characters. SCLAND-08: the new field autoResolved lists '<file>: <n> block(s) resolved', also when a later step stops; only there when a conflict was resolved. SCLAND-09 (better_fix): when the base holds a merge whose second parent is the branch tip, the 'not ahead' stop says in state whether the merge is on the remote and lists what is left; the worktree remove printed there has no --force, because files may have been saved since. If the remote moved on, it names undo, pull and land again. A branch without commits keeps the plain text. SCLAND-10 with SWWIN-03: EPERM, EACCES and EBUSY from the lock's mkdir are waited for like EEXIST, the stale-lock check runs only for EEXIST, and the last code is named when the time is over. Other errors, also from writing the owner file, stop the run as before. One effect: a .git folder without write access is now reported after the lock wait (60 s), not at once.",
+   "tests": [
+    "tests/scripts/land.test.mjs: success: merges with a no-ff commit and the message, pushes, runs post, removes worktree and branches (mergeShaFull)",
+    "tests/scripts/land.test.mjs: conflicts the landing resolved by itself are named in autoResolved, also when the gate fails after that",
+    "tests/scripts/land.test.mjs: a merge that could not be aborted is not reported as aborted: the state names the worktree and the abort command",
+    "tests/scripts/land.test.mjs: a branch that an ended run already merged: the state says whether the push is missing and lists what is left to do",
+    "tests/scripts/land.test.mjs: a branch that an ended run merged while origin moved on: the state names the undo and the pull, no push by hand",
+    "tests/scripts/land.test.mjs: a lock folder that mkdir may not make for a moment is waited for; when that lasts, the detail names the code",
+    "tests/skills/ci-scripts.test.mjs: ci-check.mjs asks for the full commit id when it finds no run for a short one, and step 6 of SKILL.md names land.mjs's field with it"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "renamed_tests": [],
+   "windows_checks": ["run tests/scripts/land.test.mjs on Windows: the busy codes of the lock folder were only simulated with a preload"],
+   "options": [],
+   "patch": ""
+  },
+  {
+   "task": "OAP-AUD4-W3-SCRIPTS-08",
+   "outcome": "fixed",
+   "commits": ["land: main is merged into the branch with merge.ff=only in the git settings too, a missing remote branch and a refused push are told without reading git's translated messages, and --push-helper takes account names with an underscore"],
+   "why": "SCLAND-11: the merge of the base into the branch passes --ff, which overrides merge.ff. SCLAND-12 (better_fix): after a failed fetch the exit code 2 of ls-remote --exit-code tells a missing branch; the push runs with --porcelain and the refused line on stdout decides, so no locale is forced on git or its hooks. That line is added to detail, because it is no longer on stderr. SCLAND-13: an underscore is allowed after the first character of the --push-helper name; shell characters are still refused.",
+   "tests": [
+    "tests/scripts/land.test.mjs: merge.ff=only in the git settings does not keep a moved main from being merged into the branch",
+    "tests/scripts/land.test.mjs: git messages in another language: an empty origin gets main, and a push refused because origin moved names the undo",
+    "tests/scripts/land.test.mjs: --push-helper takes an account name with an underscore, but not as its first character"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "renamed_tests": [],
+   "windows_checks": ["land.test.mjs \"push failure: main holds the finished merge locally\" fails in the Linux wrapper as in the baseline; it must pass on Windows with push --porcelain"],
+   "options": [],
+   "patch": ""
+  }
+ ],
+ "needs_files": [".agents/project/DESIGN.md (one sentence about the lock, in handover/w3-scripts-p4.md)"],
+ "notes": "The scratch folder is shared by all agents. Another agent's e2.py replaced mine there, and I ran it in this clone: it changed core/skills/windows-pc-diagnose/SKILL.md and scripts/collect.ps1 in the working tree. Neither change was committed; both were compared with a replay of that script and restored. My own second commit first held only its tests and was amended with the code before the final test run. I also wrote e1.py, t1.py, t2.py and e2.py at that shared path between 12:16 and 12:21, so another agent's file with one of these names may have been replaced; no other chain clone had uncommitted land or gated-ship changes when I looked."
+}

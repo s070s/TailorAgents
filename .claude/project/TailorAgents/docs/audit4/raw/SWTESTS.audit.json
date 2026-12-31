@@ -1,0 +1,468 @@
+{
+ "unit": "SWTESTS",
+ "read_full": [
+  "tests/isolation/allowed.json",
+  "tests/isolation/dynamic.test.mjs",
+  "tests/isolation/fs-tracer.cjs",
+  "tests/isolation/fs-tracer.test.mjs",
+  "tests/isolation/static.test.mjs",
+  "tests/support/hook-matcher.mjs",
+  "tests/support/rendered-clients.mjs",
+  "tests/support/tree-files.mjs",
+  "tests/shell-policy.test.mjs",
+  "tests/config-parity.test.mjs",
+  "tests/rule-size.test.mjs",
+  "tests/workflow-menu.test.mjs",
+  "tests/repo.test.mjs",
+  "tests/render-fresh.test.mjs",
+  "tests/parity.test.mjs",
+  "tests/codex/budget.test.mjs",
+  "tests/core/search-roots.test.mjs",
+  "tests/claude/config.test.mjs",
+  "tests/opencode/config.test.mjs",
+  "tests/install/helpers.mjs",
+  "tests/core/pre-bash-cases.mjs",
+  "tools/run-tests.mjs"
+ ],
+ "read_part": [
+  {
+   "path": "tests/hooks/pre-bash.test.mjs",
+   "why": "case runners and the refusal text test"
+  },
+  {
+   "path": "tests/hooks/stop.test.mjs",
+   "why": "change attribution tests"
+  },
+  {
+   "path": "tests/hooks/pre-edit-write.test.mjs",
+   "why": "guard switch cases"
+  },
+  {
+   "path": "tests/opencode/guard-core.test.mjs",
+   "why": "sampled by risk"
+  },
+  {
+   "path": "tests/install/apps.test.mjs",
+   "why": "early returns"
+  },
+  {
+   "path": "tests/install/installer-state.test.mjs",
+   "why": "early returns"
+  },
+  {
+   "path": "tests/install/toolkit.test.mjs",
+   "why": "early returns"
+  },
+  {
+   "path": "tests/skills/long-run-skills.test.mjs",
+   "why": "script tests"
+  },
+  {
+   "path": "tests/skills/skill-scripts.test.mjs",
+   "why": "script tests"
+  },
+  {
+   "path": "tests/skills/script-fixes.test.mjs",
+   "why": "remove-folder tests"
+  },
+  {
+   "path": "tests/skills/skill-pipeline.test.mjs",
+   "why": "worktree tests"
+  },
+  {
+   "path": "tests/scripts/merge-keep-both.test.mjs",
+   "why": "write and refusal tests"
+  },
+  {
+   "path": "tests/scripts/land.test.mjs",
+   "why": "titles and the push failure test"
+  },
+  {
+   "path": "tests/core/tasks.test.mjs",
+   "why": "check tests"
+  },
+  {
+   "path": "core/hooks/cc/stop.js",
+   "why": "change attribution"
+  },
+  {
+   "path": "core/hooks/cc/pre-edit-write.js",
+   "why": "guard switch check"
+  },
+  {
+   "path": "core/hooks/cc/pre-bash.js",
+   "why": "branches no test runs"
+  },
+  {
+   "path": "core/scripts/merge-keep-both.mjs",
+   "why": "refusals and writeAll"
+  },
+  {
+   "path": "core/scripts/land.mjs",
+   "why": "merge and push steps"
+  },
+  {
+   "path": "core/scripts/tasks.mjs",
+   "why": "check rules"
+  },
+  {
+   "path": "core/skills/windows-dev-env/scripts/remove-folder.mjs",
+   "why": "refusals"
+  },
+  {
+   "path": "core/skills/parallel-helpers/scripts/worktree.mjs",
+   "why": "remove"
+  }
+ ],
+ "not_read": [],
+ "seeds": [],
+ "findings": [
+  {
+   "id": "R4-SWTESTS-01",
+   "area": "1.12",
+   "area_name": "Tests",
+   "severity": "Medium",
+   "reason": "Main work of the stop hook in every repo the session did not start in; a break stays green.",
+   "title": "The stop hook's rule for a repo the session did not start in has no test that can fail",
+   "location": [
+    "core/hooks/cc/stop.js:320",
+    "core/hooks/cc/stop.js:282",
+    "core/hooks/cc/stop.js:264",
+    "tests/hooks/stop.test.mjs:527",
+    "tests/hooks/stop.test.mjs:545"
+   ],
+   "symbol": "changedSince, folderMtimeMs",
+   "evidence": "Mutation run SWTESTS-slow2: with `return false;` as the first line of changedSince, tests/hooks/stop.test.mjs still ends with 196 tests, 175 pass, 0 fail, 21 skipped. A coverage run shows that stop.js:282 `>= startMs) return true;`, stop.js:320 `changed = true` and the whole of folderMtimeMs (264) never run. Both tests named '... a session edit there -> 2' make a first stop before the edit; that stop writes the snapshot, so the later 2 comes from the snapshot comparison (stop.js:311), not from this rule.",
+   "scenario": "The session starts in a non-git folder, edits a file in a child repo and stops for the first time there. If changedSince breaks, that stop returns 0 and the session's own edits are also stored as the user's (userOwn), so no later stop reports them. Every test stays green. The delete and rename path (the folder time) has never run at all.",
+   "root_cause": "The tests always stop once before the session's edit, so only the snapshot path answers 2.",
+   "fix": "Add cases in which the first stop in the repo comes after the session's edit: a changed file, a deleted file, a renamed file and a file deleted with its folder. Each expects 2; the same state made before the session start expects 0.",
+   "fix_files": [
+    "tests/hooks/stop.test.mjs"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Put `return false;` first in changedSince: the new cases must go red.",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-SWTESTS-02",
+   "area": "1.12",
+   "area_name": "Tests",
+   "severity": "Medium",
+   "reason": "Only net before a recursive delete of the home folder, a main checkout or unmerged work; no test would notice its loss.",
+   "title": "The refusals of the two scripts that delete folders are mostly untested",
+   "location": [
+    "core/skills/windows-dev-env/scripts/remove-folder.mjs:83",
+    "core/skills/windows-dev-env/scripts/remove-folder.mjs:84",
+    "core/skills/windows-dev-env/scripts/remove-folder.mjs:87",
+    "core/skills/windows-dev-env/scripts/remove-folder.mjs:88",
+    "core/skills/parallel-helpers/scripts/worktree.mjs:161",
+    "core/skills/parallel-helpers/scripts/worktree.mjs:172",
+    "core/skills/parallel-helpers/scripts/worktree.mjs:183",
+    "core/skills/parallel-helpers/scripts/worktree.mjs:199"
+   ],
+   "symbol": "refusal(), checkRemovable(), removeWorktree()",
+   "evidence": "Coverage run over all of tests/skills (SWTESTS-cov3): these return or refuse statements never run. remove-folder.mjs:83 `return \"a drive root\"`, 84 the home folder, 87 `it holds the current directory`, 88 `a main repo checkout (.git directory)`; worktree.mjs:161 the --repo checkout itself, 172 git status failed, 183 `cwd is inside the worktree`, 199 `not merged into`. tests/skills/script-fixes.test.mjs:175 tests only the four Windows system folders; no other test calls remove-folder.mjs.",
+   "scenario": "Somebody changes refusal() (R4-SKWIN-01 and R4-SKWIN-02 ask for exactly that) and drops or inverts the home, current-folder or .git line. The suite stays green, and the next clean-up with a wrong --path deletes the folder.",
+   "root_cause": "The tests were written for single earlier bugs (links, system folders), not for the list of refusals.",
+   "fix": "One table test per script: every refusal with a scratch folder, exit code 1 and the reason text, and the folder still there afterwards. For the home folder set HOME and USERPROFILE to a scratch folder. Test the drive root through an exported refusal(), never by running the delete.",
+   "fix_files": [
+    "tests/skills/script-fixes.test.mjs",
+    "tests/skills/skill-pipeline.test.mjs",
+    "core/skills/windows-dev-env/scripts/remove-folder.mjs"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Remove one refusal line at a time in a scratch copy: exactly its case goes red.",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-SWTESTS-03",
+   "area": "1.12",
+   "area_name": "Tests",
+   "severity": "Medium",
+   "reason": "Every credential store and several guard files can leave the guard lists without one red test.",
+   "title": "The client.json guard lists are checked only by cases made from the same lists",
+   "location": [
+    "tests/core/pre-bash-cases.mjs:203",
+    "tests/core/pre-bash-cases.mjs:188",
+    "tests/hooks/pre-edit-write.test.mjs:231",
+    "tests/hooks/pre-read.test.mjs:260",
+    "clients/claude/files/hooks/cc/client.json:75",
+    "clients/opencode/files/hooks/cc/client.json:51",
+    "clients/opencode/files/hooks/cc/client.json:46",
+    "clients/copilot/files/hooks/cc/client.json:51",
+    "clients/codex/files/hooks/cc/client.json:50",
+    "clients/claude/files/hooks/cc/client.json:12"
+   ],
+   "symbol": "credentialPathCases, guardFileCases, credentialPaths, guardFiles, attributionPatterns",
+   "evidence": "Mutation run SWTESTS-slow: credentialPaths emptied for all four clients, opencode.jsonc, opencode-repo-rules.json and env.json taken out of OpenCode's guardFiles, and three of Claude's four attributionPatterns removed. The stop, pre-edit-write, pre-read, hook-lib, session-start, guard-core, Copilot adapter and Codex adapter suites show no failure that the unchanged tree does not show. In the same run a removed question tool was caught, so the method works. pre-bash.test.mjs was not part of that run; it builds its cases with `for (const entry of client.credentialPaths || [])` too. The fast config suites (client-json, config-parity, parity, static) stay green for each of these entries as well.",
+   "scenario": "An edit or a merge drops `~/.claude.json` from Claude's credentialPaths, or auth.json from Codex's. The generated cases for it disappear with it, the suite is green, and the guards let an agent read the token file.",
+   "root_cause": "The expected values are read from the data under test. Only foreignRoots (tests/isolation/static.test.mjs) and the agent and MCP files (tests/config-parity.test.mjs) have a check from outside. Same kind of fault as R4-HKPROC-V1, at other lists.",
+   "fix": "Write the expected credentialPaths, guardFiles and attributionPatterns of each client as literals in one test, with one commit-message sample per attribution pattern. Keep the generated cases for the spellings.",
+   "fix_files": [
+    "tests/config-parity.test.mjs",
+    "tests/hooks/stop.test.mjs"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Delete one entry of each list in a scratch copy: the literal test names it.",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-SWTESTS-04",
+   "area": "1.12",
+   "area_name": "Tests",
+   "severity": "Medium",
+   "reason": "A script that rewrites source files during a merge; its byte-loss refusal and its failure paths have never run.",
+   "title": "merge-keep-both: the test named 'a failed write' never reaches a failed write, and three refusals are untested",
+   "location": [
+    "tests/scripts/merge-keep-both.test.mjs:165",
+    "core/scripts/merge-keep-both.mjs:125",
+    "core/scripts/merge-keep-both.mjs:87"
+   ],
+   "symbol": "writeAll, resolveFile, resolveLines",
+   "evidence": "Mutation run SWTESTS-slow2: with the 'not valid UTF-8' refusal and the 'a conflict block starts inside the block' refusal deleted, and both catch blocks of writeAll returning null (success), tests/scripts/merge-keep-both.test.mjs still ends with 76 pass, 0 fail. The test puts a folder at the temp path (`fs.mkdirSync(second + '.merge-keep-both.tmp');`), which is answered by the `fs.existsSync(temp)` check before anything is written. A coverage run shows that the third refusal, 'the block ends before its ======= line' (line 105), never runs either.",
+   "scenario": "A change breaks the write or replace failure path: on a full disk or a locked file the script reports success and land.mjs commits files that still hold conflict markers. Or the UTF-8 check goes, and a Latin-1 source file loses its umlauts in a landing. All 76 tests stay green.",
+   "root_cause": "The test makes the failure in a way an earlier check already answers.",
+   "fix": "Rename the present test to what it checks (something already at the temp path). Add a real write failure and a replace failure with a preload that makes fs.writeFileSync and fs.renameSync throw once, and cases for a file with a Latin-1 byte, a nested <<<<<<< and a block that ends before =======.",
+   "fix_files": [
+    "tests/scripts/merge-keep-both.test.mjs"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Return null from either catch block: the new cases must go red.",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-SWTESTS-05",
+   "area": "1.12",
+   "area_name": "Tests",
+   "severity": "Low",
+   "reason": "Needs a second fault to do harm; the common edit forms are tested.",
+   "title": "The guard-switch check of the edit hook is untested for replace_all, an empty old_string and \\u escapes",
+   "location": [
+    "core/hooks/cc/pre-edit-write.js:207",
+    "core/hooks/cc/pre-edit-write.js:208",
+    "core/hooks/cc/pre-edit-write.js:226",
+    "tests/hooks/pre-edit-write.test.mjs:328"
+   ],
+   "symbol": "resultingText, namesGuardSwitch",
+   "evidence": "Mutation run SWTESTS-slow2: with the empty old_string and replace_all branches skipped and the \\uXXXX decoding switched off, tests/hooks/pre-edit-write.test.mjs has the same 50 failures as the Linux baseline and no new one. `replace_all` does not occur in the test file.",
+   "scenario": "The replace_all branch breaks in a refactoring. An Edit of settings.json with replace_all true that turns `\"disableAllHooks\": false` into true is then computed as 'no change' and passes; every hook is off from then on.",
+   "root_cause": "The case table has the Write, Edit and MultiEdit forms, but not the options of an edit.",
+   "fix": "Three more rows in the switch table: replace_all true with false -> true, an empty old_string that puts a switch into an empty file, and a broken JSON text that names the switch with a \\u escape. All expect 2.",
+   "fix_files": [
+    "tests/hooks/pre-edit-write.test.mjs"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Skip each branch in turn: its row goes red.",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-SWTESTS-06",
+   "area": "1.12",
+   "area_name": "Tests",
+   "severity": "Low",
+   "reason": "The check is a second look at files that tasks.mjs itself writes; a dead rule only hides a hand-made mistake.",
+   "title": "21 rules of `tasks.mjs check` can be removed without a red test",
+   "location": [
+    "core/scripts/tasks.mjs:1589",
+    "core/scripts/tasks.mjs:1602",
+    "core/scripts/tasks.mjs:1612",
+    "core/scripts/tasks.mjs:1623",
+    "core/scripts/tasks.mjs:1624",
+    "core/scripts/tasks.mjs:1626",
+    "core/scripts/tasks.mjs:1638",
+    "core/scripts/tasks.mjs:1651",
+    "core/scripts/tasks.mjs:1674",
+    "tests/core/tasks.test.mjs:1999"
+   ],
+   "symbol": "checkTask, checkResults, checkConfig, check",
+   "evidence": "Mutation run SWTESTS-slow2: the problems.push of 21 lines (1543, 1574, 1577, 1589, 1590, 1602, 1611, 1612, 1623, 1624, 1626, 1634, 1635, 1636, 1638, 1650 to 1653, 1659, 1674) switched off at once; tests/core/tasks.test.mjs still ends with 78 pass, 0 fail. The test 'check still catches a broken field...' has four cases.",
+   "scenario": "A task file edited by hand says done without a matching done_date, names an unknown requirement, or exists twice under one id. If the rule for it is broken, check answers ok and nobody learns of it.",
+   "root_cause": "Tests were added per bug; nothing ties the list of rules to a list of cases.",
+   "fix": "Turn the four-case table into one row per rule: change one field of a valid task or config, expect exit 1 and the rule's text. Where a rule cannot be reached because loading fails first, delete the rule.",
+   "fix_files": [
+    "tests/core/tasks.test.mjs"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Count the problems.push calls of the check part and compare with the rows.",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-SWTESTS-07",
+   "area": "1.12",
+   "area_name": "Tests",
+   "severity": "Low",
+   "reason": "The hooks refuse the same reads; the deny list matters only when a hook is down.",
+   "title": "Eleven deny rules and the sweep --report hook of Claude's settings.json are pinned by no test",
+   "location": [
+    "clients/claude/files/settings.json:38",
+    "clients/claude/files/settings.json:41",
+    "clients/claude/files/settings.json:58",
+    "clients/claude/files/settings.json:92",
+    "tests/claude/config.test.mjs:209",
+    "tests/isolation/dynamic.test.mjs:489"
+   ],
+   "symbol": "permissions.deny, hooks.SessionStart",
+   "evidence": "Mutation run SWTESTS-mut0-75: the config, client-json, config-parity, parity and static suites stay green after deleting each of `git checkout -- *` (Bash and PowerShell), mise.local.toml, *.pem, *.key and the six id_* rules, and after deleting either SessionStart group. A search of tests/ finds no other suite that names these rules in Claude's settings. The Windows run of dynamic.test.mjs notices a missing session-start.js, but its `key.split(' ')[0]` compares script names only, so the lost `sweep.js --report` call is covered by the other sweep.js call. OpenCode's same rules are compared with secrets.js (tests/config-parity.test.mjs:110).",
+   "scenario": "A merge of settings.json drops the *.pem and id_rsa lines or the report sweep at the session start. The suite is green; the backstop or the leftover report is gone.",
+   "root_cause": "Tests exist for the rules that were once reported as missing, not for the list.",
+   "fix": "Give Claude's Read deny rules the comparison with secrets.js that OpenCode's rules have, add `git checkout -- a` to the deny test for both shells, and compare the wired hook commands with the keys of hookBudgetsMs, arguments included.",
+   "fix_files": [
+    "tests/claude/config.test.mjs",
+    "tests/config-parity.test.mjs"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude"
+   ],
+   "test_idea": "Delete one deny rule or one hook group: a test names it.",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-SWTESTS-08",
+   "area": "1.12",
+   "area_name": "Tests",
+   "severity": "Low",
+   "reason": "Wrong only on a PC without the tool; the count of skipped tests is then too low.",
+   "title": "Five tests count as passed when their tool is missing",
+   "location": [
+    "tests/install/apps.test.mjs:143",
+    "tests/install/apps.test.mjs:153",
+    "tests/install/installer-state.test.mjs:189",
+    "tests/install/toolkit.test.mjs:634",
+    "tests/skills/long-run-skills.test.mjs:251"
+   ],
+   "symbol": "early return in test bodies",
+   "evidence": "apps.test.mjs:143 `if (output.includes('no storage module')) return;`, apps.test.mjs:153 and installer-state.test.mjs:189 return when Git Bash is not at the derived place, toolkit.test.mjs:634 `if (!gitAvailable) return;`, long-run-skills.test.mjs:251 `if (!listening) return; // this PC has no IPv6 loopback`. None calls t.skip. The verdict.sh tests of skill-scripts.test.mjs do it right (`return t.skip('bash is not available')`).",
+   "scenario": "Git comes from Scoop or as a portable copy, so bin\\bash.exe is not three folders above git's exec path. The two tests of the Git Bash search and of the escaped dollar sign check nothing and are reported as passed.",
+   "root_cause": "A plain return ends a node test as passed.",
+   "fix": "Take the test context and return t.skip('<reason>') in the five places.",
+   "fix_files": [
+    "tests/install/apps.test.mjs",
+    "tests/install/installer-state.test.mjs",
+    "tests/install/toolkit.test.mjs",
+    "tests/skills/long-run-skills.test.mjs"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "A static test over tests/**: no `if (...) return;` directly in a test body before its first assertion without t.skip.",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-SWTESTS-09",
+   "area": "1.12",
+   "area_name": "Tests",
+   "severity": "Low",
+   "reason": "The dropped refusals are second nets behind other rules; what is wrong is the promise of the test.",
+   "title": "The test 'every refusal text of pre-bash.js has a case' does not see refusals made through refuseGuard, refuse or rule tables",
+   "location": [
+    "tests/hooks/pre-bash.test.mjs:982",
+    "tests/hooks/pre-bash.test.mjs:968",
+    "core/hooks/cc/pre-bash.js:5469",
+    "core/hooks/cc/pre-bash.js:5483",
+    "core/hooks/cc/pre-bash.js:5592",
+    "core/hooks/cc/pre-bash.js:5647",
+    "core/hooks/cc/pre-bash.js:7342"
+   ],
+   "symbol": "LITERAL, chunksOf",
+   "evidence": "The scan matches only `\\b(?:stop|lib\\.block)\\(` followed by a quoted text, yet its comment promises `so dropping a rule leaves a case red`. Mutation run SWTESTS-slow3: with the refusals at pre-bash.js 5469, 5483, 5592, 5647 and the Invoke-CimMethod rule at 7342 deleted, the file has 214 failures, the same number as the Linux baseline, and the failing cases are the same. The two cases for moving the config dir's parent (tests/core/pre-bash.cases.json:1419 and 1420) have no `reason`, so they do not show which rule answered.",
+   "scenario": "A refactoring loses the refusal of a pipe block that writes the installed guards. The author trusts the comment and the green run.",
+   "root_cause": "The scan reads call sites of two functions; the guard refusals were later moved into helpers with a second text argument.",
+   "fix": "Let the scan also read refuseGuard(..., 'text'), refuse(...) and `rule: 'text'`, add cases for the five places or remove those that no command can reach, and give cases 1419 and 1420 a reason.",
+   "fix_files": [
+    "tests/hooks/pre-bash.test.mjs",
+    "tests/core/pre-bash.cases.json"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Delete the refusal at line 5483: the scan or a case goes red.",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-SWTESTS-10",
+   "area": "1.12",
+   "area_name": "Tests",
+   "severity": "Low",
+   "reason": "Rare paths, but each leaves a worktree or main in the middle of a merge when it is wrong.",
+   "title": "land.mjs: the abort paths of the branch merge and the 'base moved during the merge' stop are untested",
+   "location": [
+    "core/scripts/land.mjs:197",
+    "core/scripts/land.mjs:210",
+    "core/scripts/land.mjs:432",
+    "core/scripts/land.mjs:171"
+   ],
+   "symbol": "mergeBaseIntoBranch, mergeIntoMain",
+   "evidence": "Coverage run SWTESTS-cov2 with tests/scripts/land.test.mjs: never run are the bodies at land.mjs:197 (merge failed without a conflict: `git(worktree, ['merge', '--abort']);`), 210 (the resolved merge cannot be committed), 432 (`HEAD^1` is not the checked base tip) and 171 (no remote). The three land tests that fail on Linux check the push, the time limit and a reused process id, none of these.",
+   "scenario": "A pre-commit hook of the user's repo refuses the resolved merge. If the abort is broken, the worktree stays in a half-finished merge while the JSON line says `merge aborted`; no test shows it.",
+   "root_cause": "The conflict tests cover a refusal by merge-keep-both and the success, not a failure of git itself.",
+   "fix": "Three cases: an untracked file in the worktree that main adds (merge fails without a conflict), a pre-commit hook that exits 1 after an append-only conflict, and a repo without the remote. Each checks that no MERGE_HEAD is left and that the state text is true.",
+   "fix_files": [
+    "tests/scripts/land.test.mjs"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Remove the abort at line 198 or 211 in a scratch copy: the new cases go red.",
+   "windows_only": false,
+   "verified_live": true
+  }
+ ]
+}

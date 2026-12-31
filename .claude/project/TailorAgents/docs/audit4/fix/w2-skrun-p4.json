@@ -1,0 +1,89 @@
+{
+ "packet": "w2-skrun-p4",
+ "tasks": [
+  {
+   "task": "OAP-AUD4-W2-SKRUN-17",
+   "outcome": "fixed",
+   "commits": [
+    "worktree-item-pipeline: say that the coordinator makes the item's worktree where the subagent tool makes none, and that the implementer stops in the main checkout"
+   ],
+   "why": "As better_fix: plain text in the Implement stage of SKILL.md, no new slot, so the phrases files stay as they are. Where the subagent tool makes no worktree, the coordinator runs worktree.mjs add before each launch and gives path and branch in the brief. The implementer runs git rev-parse --git-dir in its worktree: .git means the main checkout, so it stops with blocked. git merge --ff-only main and HEAD == main could not notice that. The item-pipeline.js row of docs/PARITY.md names the same step.",
+   "tests": [
+    "tests/skills/skill-pipeline.test.mjs > the Implement stage says how the item worktree is made where the subagent tool makes none"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "renamed_tests": [],
+   "windows_checks": [],
+   "options": [],
+   "patch": ""
+  },
+  {
+   "task": "OAP-AUD4-W2-SKRUN-18",
+   "outcome": "fixed",
+   "commits": [
+    "worktree-item-pipeline, session-closeout: clean up a merged item with worktree.mjs remove, which unlinks junctions first and asks nothing, instead of plain git commands"
+   ],
+   "why": "The clean-up of SKILL.md step 6, integrator-protocol.md step 7 and item-pipeline.js step 6 is now one worktree.mjs remove --repo --name --branch, run from the main checkout because the script refuses a cwd inside the worktree. The base worktree of the red-test step uses the same command without --branch. The site-engine adapter of windows-agent-traps says the same. Taken over from R4-SKPAR-06 and R4-CFCLAUDE-11: the test runs every literal git, cd and node command of the three texts through each client's guard, and none may be asked about or refused; it first checks that git branch -d does get a question. The guard rule is unchanged. session-closeout got the two lines of the p3 handover, and its fallback without scripts removes the junction first. windows-dev-env/reference.md and the pipeline's site-engine adapter were only evidence. That git itself empties a junction's target is not proven, so no text claims it.",
+   "tests": [
+    "tests/skills/skill-pipeline.test.mjs > the integrator cleans up with worktree.mjs remove, and no command of its steps is asked about or refused",
+    "tests/skills/skill-pipeline.test.mjs > worktree remove unlinks node_modules junctions at any depth before deleting (existing; fails on Linux in the baseline too)"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "renamed_tests": [],
+   "windows_checks": [
+    "run tests/skills/skill-pipeline.test.mjs on Windows: worktree.mjs remove on a worktree with an ignored node_modules junction, target file still there"
+   ],
+   "options": [],
+   "patch": ""
+  },
+  {
+   "task": "OAP-AUD4-W2-SKRUN-19",
+   "outcome": "fixed",
+   "commits": [
+    "worktree-item-pipeline: par_run.sh refuses the main checkout also when MAIN is not set, by asking git instead of the variable"
+   ],
+   "why": "As better_fix: par_run.sh compares git's absolute --git-dir with --git-common-dir. Equal = main checkout (a subfolder of it and a separate clone too): exit 2, and the message names PAR_ALLOW_MAIN=1. A linked worktree and a folder outside git run; the MAIN comparison stays for folders outside git. Header and SKILL.md say so, and MAIN is gone from the usage line.",
+   "tests": [
+    "tests/skills/skill-pipeline.test.mjs > par_run.sh refuses the main checkout without MAIN set, and runs in a linked worktree and in a folder outside git"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "renamed_tests": [],
+   "windows_checks": [
+    "run tests/skills/skill-pipeline.test.mjs on Windows (Git Bash: paths of git rev-parse --path-format=absolute)"
+   ],
+   "options": [],
+   "patch": ""
+  },
+  {
+   "task": "OAP-AUD4-W2-SKRUN-20",
+   "outcome": "fixed",
+   "commits": [
+    "worktree-item-pipeline: par_run.sh exits 1 when a test is red or has no result, and names the keys that never ran instead of ending with DONE and exit 0"
+   ],
+   "why": "After xargs the script counts the result lines per key, a key given twice included, writes '<key> rc=missing err=0 t=0 log=none' for each one without a result, ends with 'DONE <green>/<keys> green' (also printed), and exits 1 unless every key is green. Exit codes are in the header, SKILL.md and PARTEXT of item-pipeline.js. Exit 75 is not used. tests/skills/long-run-skills.test.mjs expected exit 0 for a key with rc=75 lock-timeout; that is now 1 as the finding says (stricter). An outfile that cannot be written and a broken VERDICT_ERROR_RE now give exit 1 too (logs/w2s4-trial.log).",
+   "tests": [
+    "tests/skills/skill-pipeline.test.mjs > par_run.sh exits 1 when a key is red, by its exit code or its error lines, and DONE counts the green ones",
+    "tests/skills/skill-pipeline.test.mjs > par_run.sh writes rc=missing for every key without a result, a key given twice included, and exits 1",
+    "tests/skills/long-run-skills.test.mjs > par_run.sh records rc=75 lock-timeout for a key whose lock stays held by a live holder"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "renamed_tests": [],
+   "windows_checks": [
+    "run tests/skills/skill-pipeline.test.mjs and tests/skills/long-run-skills.test.mjs on Windows (Git Bash xargs, awk and kill -9 of a run's shell)"
+   ],
+   "options": [],
+   "patch": ""
+  }
+ ],
+ "needs_files": [
+  "tests/skills/long-run-skills.test.mjs (changed: one expectation, task 20)",
+  "core/skills/worktree-item-pipeline/evals/evals.json (changed: the expected clean-up of eval 1, task 18)",
+  "core/skills/worktree-item-pipeline/references/recovery.md (not changed: the line from handover/w2-skrun-p3.md about ignored files is still open)",
+  "core/skills/git-history-ops/SKILL.md:29 and core/skills/usage-pacing-and-stable-stop/SKILL.md:52 (not changed: they still clean up with plain git worktree remove, the same gap as task 18)"
+ ],
+ "notes": "Red run of all new tests: logs/w2s4-red.ndjson. Final run: logs/w2s4-end.ndjson; the only failures are the four junction tests that fail on Linux in the baseline. par_run.sh with no keys (R4-SKPAR-10) is OAP-AUD4-W3-SKRUN-28 and was left alone: with no key it still runs one empty key and can exit 0. The session-closeout part of handover/w2-skrun-p3.md is done."
+}

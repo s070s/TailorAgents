@@ -1,0 +1,135 @@
+{
+ "unit": "SKTECH2",
+ "verdicts": [
+  {
+   "id": "R4-SKTECH2-01",
+   "verdict": "confirmed",
+   "severity": "Medium",
+   "why": "Read the four lines; none names a platform. Fetched dotnet/runtime v10.0.0: TimeZoneInfo.Unix.NonAndroid.cs reads the TZ variable, TimeZoneInfo.Win32.cs and the shared TimeZoneInfo.cs read no environment variable. The Microsoft _tzset page allows only the form tzn[+|-]hh[dzn]; the Node 24 page accepts IANA names. Not run on Windows, but the sources settle it. Both runs then pass without testing the zone, so Medium holds.",
+   "how": "read",
+   "route": "fix-here",
+   "route_why": "text fix in guides; the sources settle the platform behaviour",
+   "better_fix": "As proposed, plus: an injected TimeProvider does not reach code that reads DateTime.Now or TimeZoneInfo.Local; for such code only a changed OS zone, a Linux container or WSL tests a second zone. In row 48 keep `TZ=UTC` for Unix and Node and name the .NET on Windows exception.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-SKTECH2-02",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Fetched efcore v10.0.0: TranslateOrderBy throws NotSupportedException for DateTimeOffset, TimeSpan and ulong, and the SQLite translator lists the four comparison operators for these types as restricted, which ends in \"could not be translated\". Nothing is moved to the client by itself. Low holds: the failure is loud and the same bullet gives the right replacement.",
+   "how": "read",
+   "route": "fix-here",
+   "route_why": "text fix in a guide, no safety line touched",
+   "better_fix": "",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-SKTECH2-03",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "The cited EF page ties the extra query per item to lazy loading only, and the next sentence of the bullet says that lazy loading is off by default. Line 94 names only lazy or per-item loading, so the bullet is the only wrong place.",
+   "how": "read",
+   "route": "fix-here",
+   "route_why": "text fix in a guide, no safety line touched",
+   "better_fix": "As proposed, but say \"null, empty or only partly filled\": EF fills a navigation with related entities the same context already tracks.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-SKTECH2-04",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "The PostgreSQL 18 CREATE TABLE page says that COPY always uses the given values regardless of ALWAYS, and the COPY page says the same for identity columns. The first half of the advised fix (advance the sequence) is right, so Low holds. The pg_restore part of the scenario is weak, because pg_dump normally writes the sequence values too; plain COPY loads are the real case.",
+   "how": "read",
+   "route": "fix-here",
+   "route_why": "text fix in a guide, no safety line touched",
+   "better_fix": "As proposed, but name `COPY` only and not pg_restore.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-SKTECH2-05",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "The PostgreSQL 18 vacuuming page has Minimum(vacuum max threshold, base + scale factor * tuples); the 17 page has no such limit. The 18 configuration page gives the default 100,000,000 and -1 for no limit. The guide claims both versions.",
+   "how": "read",
+   "route": "fix-here",
+   "route_why": "text fix in a guide, no safety line touched",
+   "better_fix": "",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-SKTECH2-06",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "SKILL.md:6-7 limits Performance to speed work. Of the 16 bullets in lines 30-46 only 40, 41 and 43 are about run time or fits; average=, zero_division, multiclass ROC AUC, reliability curves and sample size for isotonic are nowhere in the always-read sections. D-165 keeps those sections always read and is not touched by the move.",
+   "how": "read",
+   "route": "fix-here",
+   "route_why": "text fix in a guide, no safety line touched",
+   "better_fix": "As proposed; do it together with R4-SKTECH2-08, since 32+38 are among the moved bullets.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-SKTECH2-07",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Ran an own check of all 219 links (125 pages) of the seven guides: exactly these five anchors are missing and copy_on_write.html is a 230-byte meta refresh page. The replacement anchors ruff-plugin, in-memory-as-a-database-fake, tracking-no-tracking-and-identity-resolution, ab-testing, post-tuning-the-decision-threshold and copy-on-write exist. The SQL Server link is on line 136, not 135.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "text fix in a guide, no safety line touched",
+   "better_fix": "",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-SKTECH2-08",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Read every pair. 27+31, 23+85, 32+38 (ml) and 44+133 say the same; 19+20, 12+30, 6+84, 23+82 and 88+89 overlap but each half holds a detail of its own. No decision covers repeats inside one guide. Low holds: it costs tokens only.",
+   "how": "read",
+   "route": "fix-here",
+   "route_why": "text fix in a guide, no safety line touched",
+   "better_fix": "Merge, but keep the details: testing.md:30 also names network and disk, :84 names storage and cookies; ml-evaluation.md:88 asks to record library and data versions. In ux-ui-accessibility.md keep apart that the 5-second limit holds for moving, blinking or scrolling content, while auto-updating content (line 59) has no such limit in WCAG 2.2.2.",
+   "duplicate_of": "",
+   "settles": ""
+  }
+ ],
+ "new_findings": [
+  {
+   "id": "R4-SKTECH2-V1",
+   "area": "9.5",
+   "area_name": "Technology guides",
+   "fix_skill": "skill-authoring",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "windows_only": false,
+   "verified_live": false,
+   "severity": "Medium",
+   "reason": "The text gives spec a check it does not have; a test double built that way accepts wrong calls and the test passes without an error",
+   "title": "testing.md says a mock with spec raises TypeError on wrong arguments; only autospec does",
+   "location": [
+    "core/skills/tech-guides/cross-cutting/testing.md:18",
+    "core/skills/tech-guides/cross-cutting/testing.md:53"
+   ],
+   "symbol": "Correctness: autospec/spec",
+   "evidence": "testing.md:18 \"Create test doubles with `autospec`/`spec`: a call with the wrong arguments raises `TypeError`\"; line 53 gives the cause as \"Mock without `spec`/`autospec`\". Run on Python 3.13 with class C whose m takes one argument: Mock(spec=C).m(1,2,3) no error; Mock(spec=f)(1,2,3) no error; patch.object(C,\"m\",spec=C.m) then C().m(1,2,3) no error; create_autospec(C)().m(1,2,3) TypeError. The cited unittest.mock page: \"The spec only applies to the mock itself, so we still have the same issue with any methods on the mock\".",
+   "scenario": "An agent writes Mock(spec=Client) as the guide allows and the code under test calls client.send() with a wrong argument list. By the guide this raises TypeError; in fact the call is accepted, the test is green and production fails. When it looks up the symptom, line 53 says the cause is a missing spec, which is present.",
+   "root_cause": "Two mechanisms with different checks were joined in one sentence.",
+   "fix": "Line 18: \"Create test doubles with `create_autospec` or `autospec=True`: a call with the wrong arguments raises `TypeError` and a missing attribute `AttributeError`; `spec` alone checks only attribute names, not call arguments\". Line 53 cause: \"Mock without `autospec` (`spec` alone does not check arguments)\".",
+   "fix_files": [
+    "core/skills/tech-guides/cross-cutting/testing.md"
+   ],
+   "test_idea": "None mechanical for the text; the five-line Python run in the evidence shows the difference.",
+   "route": "fix-here",
+   "route_why": "text fix in a guide"
+  }
+ ]
+}

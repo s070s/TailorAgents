@@ -1,0 +1,14 @@
+{ "packet": "w3-skre-p2", "round": "r1a", "verdict": "changes", "issues": [
+ { "task": "OAP-AUD4-W3-SKRE-09", "severity": "must", "place": "core/skills/re-start/SKILL.md:35",
+   "problem": "The new text is not true for most engines of its own row. The row lists Unity, Godot, Unreal, GameMaker, Cocos and Defold and says the engine detection of an APK, IPA or .app is done by triage.py; re-triage/SKILL.md:15 says for these inputs that the engine is in the fingerprints of triage.py. For an APK triage.py knows only Flutter and Unity of these engines and names nothing for the others, so the scenario of R4-SKREA1-11 stays for them: no engine line, the app is taken for plain Java and jadx comes first. The new test checks only Flutter and Unity.",
+   "proof": "Trials rev-w3-skre-p2-r1a-2 and -3: APK fixtures with libgodot_android.so + assets/project.binary, libUnreal.so, libcocos2djs.so, libyoyo.so + assets/game.droid, and libdmengine.so + game.dmanifest give no FINGERPRINTS block in triage.py, and the next step is 'skill re-managed (Android), jadx -d out/'. The fingerprint list for archives (triage.py:986-994) has only Flutter and Unity as engines. app_inspect.py on the unpacked folder does name Cocos2d-x and Defold.",
+   "change": "Text only: in both files say that triage.py names Flutter and Unity in an APK, IPA or .app, and that for any other engine no fingerprint is no proof of a plain app: extract a copy and run app_inspect.py on the folder, and look at the library names under lib/ (Godot and Unreal are not named there either)." },
+ { "task": "OAP-AUD4-W3-SKRE-11", "severity": "should", "place": "core/skills/re-triage/scripts/extract_endpoints.py:185",
+   "problem": "Whole-literal hosts with a country ending are listed only in code files. In .json, .xml and the other config files the chunk is the whole line, so 'whole' is never true for a quoted value, and the same literal is still dropped without a word unless --keep-noise is given.",
+   "proof": "Trial rev-w3-skre-p2-r1a-3: c.json with {\"host\": \"api.myservice.de\"} and strings.xml with <string name=\"host\">api.other.de</string> give no host; A.java with \"api.java.de\" does. Only the .java case is in the new test.",
+   "change": "In host_in_context let 'whole' also hold when the host is enclosed by a matching pair of quotes or by > and < in the chunk; add a .json and an .xml line to the R4-SKREA1-06 test." },
+ { "task": "OAP-AUD4-W3-SKRE-10", "severity": "should", "place": "core/skills/re-triage/scripts/check_tools.py:100",
+   "problem": "The purpose text of lldb still says '(macOS/Linux)', and on Windows the new hint right below it tells how to install it there. The two lines contradict each other.",
+   "proof": "Trial rev-w3-skre-p2-r1a with os.name nt: 'debug: LLVM debugger (macOS/Linux)' with the hint 'toolkit item llvm (setup.ps1 -Only llvm, skill fresh-pc-setup; winget LLVM.LLVM)'.",
+   "change": "Drop '(macOS/Linux)' from the purpose text of lldb." }
+] }

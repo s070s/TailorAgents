@@ -1,0 +1,55 @@
+{
+ "packet": "w2-text-p2",
+ "round": "r1b",
+ "verdict": "changes",
+ "issues": [
+  {
+   "task": "OAP-AUD4-W2-DOCS-02",
+   "severity": "must",
+   "place": "core/hooks/cc/bare-interpreter.js:112",
+   "problem": "New false block on Codex for a very ordinary form: a script that has its own -i, --interactive or -Interactive option is refused as \"started bare\", because KEEP_OPEN_FLAGS is searched in every word of the command, also in the words after the script name, which the interpreter never reads. Before this commit the check did not run on Codex; now every Codex shell call goes through it. The hint is also wrong for the agent (\"run a script file\" is what it did). verdict_changes names only `python -i x.py` for this rule, not these forms.",
+   "proof": "logs/w2textp2-r1b-base.log (render of 837e08e) against logs/w2textp2-r1b-new.log (04dbbd8), codex-adapter.mjs pre-tool, tool Bash, no tty field: `python tool.py -i input.csv -o out.csv`, `py -3 tool.py -i a.txt`, `python -m http.tool -i a`, `node cli.js -i src/a.ts`, `node build.mjs --interactive`, `bash run.sh -i`, `pwsh -File x.ps1 -Interactive` were all ALLOW and are all deny now.",
+   "change": "Count a keep-open flag only while the interpreter still reads its own options: stop at the first word that is no flag (the script), at -m or -c for python, at -File for PowerShell. Keep `python -i x.py`, `python -I -i x.py`, `lua -i x.lua`, `bash -i`, `pwsh -NoExit -Command x` refused. Add the seven forms above to the allowed lists of the Codex adapter test and of the Copilot bareInterpreterOf test (the shared module gives Copilot the same fix), and list the Copilot deny -> allow change in verdict_changes."
+  },
+  {
+   "task": "OAP-AUD4-W2-DOCS-02",
+   "severity": "must",
+   "place": "core/hooks/cc/bare-interpreter.js:80",
+   "problem": "New false block on Codex for a PowerShell pipe that is broken over two lines: commandSegments splits at each line break, also after a trailing |, so the interpreter that reads the pipe counts as started bare. Its input is the pipe, so nothing can be typed into it. The result file lists the one-line form as unchanged and does not name this one.",
+   "proof": "Same two logs: `Get-Content x.py |<newline>  python -`, `@'<newline>print(1)<newline>'@ |<newline>  python -` and `rg foo |<newline> node -` were ALLOW and are deny now; `@'...'@ | python -` on one line stays ALLOW.",
+   "change": "Do not end a segment at a line break when the text before it ends with a | outside quotes. Allowed cases for the three forms, and `Set-Location src<newline>python` as the neighbour that stays refused."
+  },
+  {
+   "task": "OAP-AUD4-W2-DOCS-02",
+   "severity": "should",
+   "place": "core/hooks/cc/bare-interpreter.js:16",
+   "problem": "`py -0` (the Windows launcher lists the installed Pythons and ends) is refused on Codex as a bare start: LAUNCHER_VERSION_FLAG takes any digit. `py -0p` and `py --list` pass. An agent uses this on Windows to see which versions there are. Also changed and not named in verdict_changes: `ssh -N -L ... host` (no shell opens), `ruby -i -pe ... file` (in-place edit) and `bash -i -c \"ls\"` (ends after the command).",
+   "proof": "Same two logs: all four ALLOW before, deny now.",
+   "change": "Let the version flag be /^-[1-9](\\.\\d+)?$/ and add `py -0` to the allowed cases. For the other three: allow them with a case each, or list them in verdict_changes."
+  },
+  {
+   "task": "OAP-AUD4-W2-TEXT-09",
+   "severity": "should",
+   "place": "core/rules/global.md:43",
+   "problem": "The cut that frees bytes makes the rule on an agent's result vaguer: \"check it (`git diff --stat`, build, a sample) before relying on it\" is now \"check it (build too) first\". It no longer says what to look at (which files changed, a sample of the result) or what the check comes before. result.why calls the cut words \"reasons and repeats\", but this list is said nowhere else in that rule.",
+   "proof": "git show 837e08e -- core/rules/global.md, second changed line, for all four clients.",
+   "change": "Keep the content in few bytes, for example \"check it (`git diff --stat`, build, a sample) before use\", and take the bytes from another reason or repeat."
+  },
+  {
+   "task": "OAP-AUD4-W2-DOCS-03",
+   "severity": "should",
+   "place": "docs/MANUAL.md:119",
+   "problem": "\"A later install that changes nothing does not print it again\" follows both installer lines but is true only for `not confirmed`; `not trusted yet` is printed by every install until the trust entries exist.",
+   "proof": "clients/codex/install.ps1:568-572 Write-CodexTrustState: the `not trusted yet` branch does not look at $Changed, only the elseif does.",
+   "change": "Name the line: \"A later install that changes nothing does not print `not confirmed` again\"."
+  },
+  {
+   "task": "OAP-AUD4-W2-TEXT-06",
+   "severity": "should",
+   "place": "tests/config-parity.test.mjs:86",
+   "problem": "The comment points to the wrong facts row.",
+   "proof": "It cites Copilot \"Agent file frontmatter\", whose text does not name include-custom-instructions; the same commit put the fact into the row \"Project instructions in a subagent\".",
+   "change": "Cite \"Project instructions in a subagent\"."
+  }
+ ]
+}

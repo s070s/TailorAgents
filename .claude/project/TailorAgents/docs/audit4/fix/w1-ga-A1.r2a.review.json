@@ -1,0 +1,23 @@
+{
+ "packet": "w1-ga-A1",
+ "round": "r2a",
+ "verdict": "changes",
+ "issues": [
+  {
+   "task": "OAP-AUD4-W1-GUARD-08",
+   "severity": "must",
+   "place": "core/hooks/cc/pre-bash.js:3594",
+   "problem": "Same class as the $env: issue of round 1, still open: a PowerShell variable whose value starts with a type literal is taken for a glob, because the hook holds the raw text of the expression ([regex]::Match(...) and so on) as the value of the variable and GIT_PATHSPEC finds the [ in it. An ordinary branch change is refused on all four clients, most of all on the two whose shell is PowerShell. The packet base allows these forms, and neither verdict_changes nor notes name them.",
+   "proof": "/home/user/a4/logs/rv-gaA1-r2a-4.log (columns: base, 397e787, head), base allowed and head BLOCK \"never discard changes you did not make\": $m = [regex]::Match($out,'x').Value; git checkout $m | $m = [regex]::Match('On branch x','branch (.*)').Groups[1].Value; git checkout $m | $b = [Environment]::GetEnvironmentVariable('B'); git checkout $b | $b = [System.IO.Path]::GetFileName($p); git checkout $b | $b = [IO.File]::ReadAllText('x.branch').Trim(); git checkout $b | $b = [string]'main'; git checkout $b | foreach ($b in [array](git branch)) { git checkout $b }. The value judged is e.g. \"[regex]::Match($out,x\" (debug print in /home/user/a4/logs/rv-gaA1-r2a-6.log). The same expression in the command passes: git checkout ([regex]::Match($out,'x').Value).",
+   "change": "Do not judge a value by GIT_PATHSPEC when its assignment (or foreach source) starts with an unquoted type literal: that is an expression, not a text. Do it where the value is recorded; taking ^[Type]:: out in withoutExpansions alone is not enough (a trial, /home/user/a4/logs/rv-gaA1-r2a-5.log, third column, still refused the first, the GetFileName and the [string] form). Add cases with expect 0 for [regex]::Match(...).Value, [Environment]::GetEnvironmentVariable and [string]'main', and with expect 2 for git checkout [ab]*.js, $p = '[ab]*.js'; git checkout $p and $f = [IO.Directory]::GetFiles('src'); git checkout $f (all three are refused now)."
+  },
+  {
+   "task": "OAP-AUD4-W1-GUARD-18",
+   "severity": "should",
+   "place": "core/hooks/cc/pre-bash.js:7470",
+   "problem": "Resolve-Path with a glob of its own gives file names, but git checkout does not learn of it, while Get-Item with the same glob and Resolve-Path (git ls-files -m) are refused. The known gaps in notes do not name it.",
+   "proof": "/home/user/a4/logs/rv-gaA1-r2a-4.log, PowerShell, base and head allowed: git checkout (Resolve-Path src/*.js) | $p = Resolve-Path *.js; git checkout $p | Resolve-Path *.js | % { git checkout $_ }. Refused at head: git checkout (Get-Item src/*.js).FullName | Get-Item src/*.js | % { git checkout $_ }.",
+   "change": "Count a PATH_PRINTERS command with a glob among its words as a listing for checkListedCheckout, with one case; or name the form as a known gap in notes."
+  }
+ ]
+}

@@ -1,0 +1,74 @@
+{
+ "packet": "w2-skrun-p1",
+ "clone": "/home/user/a4/wt/chains/w2-skrun",
+ "base": "c6b48b960824275e6942b3c84fbf172e43d9daea",
+ "two_reviewers": true,
+ "files": [
+  "core/skills/audit/SKILL.md",
+  "core/skills/audit/references/briefs.md",
+  "core/skills/audit/references/severity.md",
+  "core/skills/flake-triage/SKILL.md",
+  "core/skills/flake-triage/adapters/game-a.md",
+  "core/skills/flake-triage/adapters/site-engine.md",
+  "core/skills/flake-triage/scripts/repeat_run.sh",
+  "core/skills/gate-and-ci-verdict/reference.md",
+  "core/skills/gate-and-ci-verdict/scripts/verdict.sh",
+  "tests/skills/skill-scripts.test.mjs"
+ ],
+ "tied_files": [
+  "tests/core/pre-bash.cases.json",
+  "tests/render-fresh/claude.paths.txt",
+  "tests/render-fresh/opencode.paths.txt",
+  "tests/render-fresh/copilot.paths.txt",
+  "tests/render-fresh/codex.paths.txt",
+  "docs/PARITY.md",
+  "clients/claude/phrases.json",
+  "clients/opencode/phrases.json",
+  "clients/copilot/phrases.json",
+  "clients/codex/phrases.json"
+ ],
+ "tasks": [
+  {
+   "task": "OAP-AUD4-W2-SKRUN-01",
+   "severity": "Medium",
+   "findings": [
+    "R4-SKAUDIT-01"
+   ]
+  },
+  {
+   "task": "OAP-AUD4-W2-SKRUN-02",
+   "severity": "Medium",
+   "findings": [
+    "R4-SKAUDIT-03"
+   ]
+  },
+  {
+   "task": "OAP-AUD4-W2-SKRUN-03",
+   "severity": "Medium",
+   "findings": [
+    "R4-SKOPT-04"
+   ]
+  },
+  {
+   "task": "OAP-AUD4-W2-SKRUN-04",
+   "severity": "Medium",
+   "findings": [
+    "R4-SKOPT-05"
+   ]
+  },
+  {
+   "task": "OAP-AUD4-W2-SKRUN-05",
+   "severity": "Medium",
+   "findings": [
+    "R4-SKGATE-02"
+   ]
+  },
+  {
+   "task": "OAP-AUD4-W2-SKRUN-06",
+   "severity": "Medium",
+   "findings": [
+    "R4-SKGATE-V1"
+   ]
+  }
+ ]
+}

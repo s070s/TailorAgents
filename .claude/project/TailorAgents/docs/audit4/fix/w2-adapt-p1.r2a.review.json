@@ -1,0 +1,47 @@
+{
+ "packet": "w2-adapt-p1",
+ "round": "r2a",
+ "verdict": "changes",
+ "issues": [
+  {
+   "task": "OAP-AUD4-W2-ADAPT-02",
+   "severity": "must",
+   "place": "core/hooks/cc/secrets.js:464",
+   "problem": "searchExpression always sets the i flag and calls that the stricter side. For a negated class it is the looser side: /[^a-z]/i matches no capital letter, so a pattern such as \"[^a-z]+\": is judged to match nothing while rg and grep print the token line. The same holds for the Grep tool (matchesShown is shared). The first round's pattern issue is therefore not fully solved.",
+   "proof": "/home/user/a4/scratch/out/w2ad-r2a-3/c3.txt (log w2ad-r2a-3), claude render, settings.json with a filled DUMMY_API_KEY on line 15; each command was also run for real and its output held the token. Exit 0: rg '\"[^a-z]+\": \"' F; rg -n '[^a-z]_[^a-z]' F; rg -n '^ +\"[^a-z]' F; cat F | rg '\"[^a-z]+\":'; the first two patterns by the Grep tool with output_mode content on the file and on its folder. Also grep '[^a-z ]\\{8,\\}' F (w2ad-r2a-2). rg KEY F gives exit 2. Same cause: rg '\\b{start}DUMMY' F, since JavaScript reads {start} as text.",
+   "change": "Refuse when the expression matches either with or without the i flag (keep both forms in matchesShown). Treat \\b{...} as not read (null). Add a negated class for rg, grep and the Grep tool to configSecretCases."
+  },
+  {
+   "task": "OAP-AUD4-W2-ADAPT-02",
+   "severity": "must",
+   "place": "core/hooks/cc/pre-bash.js:413",
+   "problem": "node's usual way to read a JSON file, require('<file>'), and an import of it are not seen as a read, so the token is printed. The result file says node read calls of the file without another key are refused, and does not name this as a known gap.",
+   "proof": "/home/user/a4/scratch/out/w2ad-r2a-3/c3.txt (log w2ad-r2a-3), claude render, settings.json with a filled DUMMY_API_KEY on line 15; each command was also run for real and its output held the token. Exit 0: node -p \"require('F').env\"; node -p \"JSON.stringify(require('F'), null, 2)\"; node -e \"const s = require('F'); console.log(JSON.stringify(s.env, null, 2))\"; node --input-type=module -e \"import s from 'F' with {type:'json'}; console.log(s)\"; the first one as a PowerShell command too (w2ad-r2a-1/ps.txt). The readFileSync form of the same read gives exit 2.",
+   "change": "For the settings-file check also match require('<path>'), import('<path>') and import x from '<path>', and follow the keys read after them with codePlaces (require gives the parsed object, so require('F').model stays allowed). Add the refused forms and the .language neighbour to configSecretCases."
+  },
+  {
+   "task": "OAP-AUD4-W2-ADAPT-02",
+   "severity": "must",
+   "place": "core/hooks/cc/pre-bash.js:4153",
+   "problem": "A settings file given by < is checked only when the command is in CONFIG_TEXT_READERS. Any other command that gets it, and $(<file), prints the token. For secret files the same hook refuses < for every command. The result file names only the while read loop as a gap.",
+   "proof": "/home/user/a4/scratch/out/w2ad-r2a-3/c3.txt (log w2ad-r2a-3), claude render, settings.json with a filled DUMMY_API_KEY on line 15; each command was also run for real and its output held the token. Exit 0: python3 -m json.tool < F; python3 -c 'import sys,json; print(json.load(sys.stdin))' < F; echo \"$(<F)\"; x=$(<F); echo \"$x\"; xargs echo < F; mapfile -t a < F; echo ${a[@]}. cat F | python3 -m json.tool gives exit 2. In the same run python3 -m json.tool < .env and echo \"$(<.env)\" give exit 2.",
+   "change": "Check command.inputs for every command: a command that is not known shows all it is handed (as afterCommand already says for a pipe), TEXT_SINKS and the known readers as now; a $(<file) and a while read loop as a cat of the file. Add these forms and wc -l < F, jq .language < F as passing neighbours to configSecretCases."
+  },
+  {
+   "task": "OAP-AUD4-W2-ADAPT-02",
+   "severity": "should",
+   "place": "core/hooks/cc/secrets.js:471",
+   "problem": "printedForms writes the number of cat -n and nl without the spaces before it, so a search for the number with a leading space passes. verdict_changes says a numbered text searched again by its number is refused.",
+   "proof": "/home/user/a4/scratch/out/w2ad-r2a-3/c3.txt (log w2ad-r2a-3), claude render, settings.json with a filled DUMMY_API_KEY on line 15; each command was also run for real and its output held the token. Exit 0: cat -n F | grep ' 15'; cat -n F | rg ' 1[0-9]\\b'; nl -ba F | rg ' 15'. cat -n F | rg '^ +15' gives exit 2.",
+   "change": "Pad the number to six places in that form (String(number).padStart(6)) and add one such case."
+  },
+  {
+   "task": "OAP-AUD4-W2-ADAPT-02",
+   "severity": "should",
+   "place": "core/hooks/cc/pre-bash.js:4011",
+   "problem": "blockAfter reads only the first script block of ForEach-Object. With a begin block before it, the block that prints the lines is not looked at and the read passes.",
+   "proof": "Same run: PowerShell Get-Content 'F' | % { $i=0 } { \"$i $_\" } gives exit 0 (by reading it prints every line; no PowerShell here); the named form -Begin {$i=0} -Process { $i++; $_ } gives exit 2.",
+   "change": "When a second { follows the block directly, count ForEach-Object as showing all, or read every block. Add the case."
+  }
+ ]
+}

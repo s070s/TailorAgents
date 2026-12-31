@@ -1,0 +1,108 @@
+From 73b10d4523774d669f70574049d77b42819634fa Mon Sep 17 00:00:00 2001
+From: s070s <owner@example.com>
+Date: Sun, 27 Dec 2026 08:59:16 +0000
+Subject: [PATCH 01/16] pre-bash: a glob, a pathspec such as :/ and
+ --pathspec-from-file count as paths of git checkout, so git checkout src/*.js
+ is refused and git checkout "${b##*/}" passes
+
+---
+ core/hooks/cc/pre-bash.js      | 25 +++++++++++++++++--------
+ tests/core/pre-bash.cases.json | 25 +++++++++++++++++++++++++
+ 2 files changed, 42 insertions(+), 8 deletions(-)
+
+diff --git a/core/hooks/cc/pre-bash.js b/core/hooks/cc/pre-bash.js
+index f7a542b..4eaf28e 100644
+--- a/core/hooks/cc/pre-bash.js
++++ b/core/hooks/cc/pre-bash.js
+@@ -265,6 +265,10 @@ const CMD_NULL_DEVICE = 'nul';
+ // git submodule foreach <command>, git bisect run <command>
+ const GIT_COMMAND_RUNNERS = new Map([['submodule', 'foreach'], ['bisect', 'run']]);
+ const GIT_SAFE_FLAGS = new Set(['-b', '-B', '--orphan', '--track', '--detach']);
++// A word of git checkout that can only be a path: a glob, or pathspec magic (:/, :(glob)x). No branch name may hold
++// these characters. What an expansion holds (${b##*/}, $b.Trim('* '), $(git branch --list 'x*')) is no part of the name.
++const GIT_PATHSPEC = /^:|[*?[]/;
++const EXPANSION_TEXT = /\$\([\s\S]*\)|`[\s\S]*`|\$\{[^}]*(?:\}|$)|\$(?:\w+(?:\.\w+(?:\([\s\S]*)?|\[[^\]]*\])*|[*?@#!$-])/g;
+ // git stash subcommands that only read; every other form (bare git stash included) moves changes away.
+ const GIT_STASH_READ_ONLY = new Set(['list', 'show']);
+ const GIT_HOOKS_PATH = /^core\.hookspath(=|$)/i;
+@@ -3552,8 +3556,8 @@ function checkGitSecretReads(subcommand, rest) {
+   }
+ }
+ 
+-// restore and reset discard changes in the forms of discardsChanges; checkout with --force or with a path.
+-// A path counts when it exists from any folder the command may run in (commandFolders), git -C and --work-tree applied.
++// restore and reset discard changes in the forms of discardsChanges; checkout with --force or with a path: a GIT_PATHSPEC
++// word, or one that exists from any folder the command may run in (commandFolders), git -C and --work-tree applied.
+ function checkGitDiscards(args, index, context, prefixWords) {
+   const subcommand = args[index];
+   const rest = args.slice(index + 1);
+@@ -3565,11 +3569,13 @@ function checkGitDiscards(args, index, context, prefixWords) {
+   if (hasGitFlag(rest, '--force', 3, 'f')) stop('never discard changes you did not make', 'git switch <branch> to change branches; else ask');
+   if (rest.some(arg => GIT_SAFE_FLAGS.has(arg))) return;
+   const directories = commandFolders(context, gitFolderChanges(args.slice(0, index), prefixWords));
+-  const namesPath = rest.some(arg => !arg.startsWith('-')
+-    && directories.some(directory => pathExists(directory, toWindowsPath(arg))));
+-  if (rest.includes('--') || namesPath) {
+-    stop('never discard changes you did not make', 'git switch <branch> to change branches; restoring files needs the owner\'s go');
+-  }
++  const namesPath = rest.some(arg => !arg.startsWith('-') && (GIT_PATHSPEC.test(arg.replace(EXPANSION_TEXT, ''))
++    || directories.some(directory => pathExists(directory, toWindowsPath(arg)))));
++  if (rest.includes('--') || hasGitFlag(rest, '--pathspec-from-file', 13) || namesPath) pathCheckoutBlocked();
++}
++
++function pathCheckoutBlocked() {
++  stop('never discard changes you did not make', 'git switch <branch> to change branches; restoring files needs the owner\'s go');
+ }
+ 
+ // git -C $(git rev-parse --show-toplevel) checkout src/a.txt: the hook cannot look the word up in a folder a $( ) gives,
+@@ -4518,7 +4524,10 @@ function checkCommand(name, args, context, argTokens = [], inputUnknown = false,
+   const ownValues = bound ? bound.filter(arg => !arg.fromGroup).map(arg => arg.value) : args;
+   const ownArgs = bound ? args.filter((arg, index) => !argTokens[index].fromGroup) : args;
+   checkSecretArguments(name, args, argTokens, context);
+-  if (name === 'git') checkGit(args, context, inputUnknown, prefixWords);
++  // (the pattern a ( ) lists branches by is no path of the checkout: git checkout (git branch --list 'x*'))
++  const isCheckout = name === 'git' && args[gitSubcommandIndex(args)] === 'checkout';
++  const gitArgs = isCheckout ? args.filter((arg, index) => !argTokens[index]?.fromGroup || !GIT_PATHSPEC.test(arg)) : args;
++  if (name === 'git') checkGit(gitArgs, context, inputUnknown, prefixWords);
+   if (name === 'git' && listItems.size > 0) checkGit(bound.flatMap(arg => arg.items || [arg.value]), context, inputUnknown, prefixWords);
+   // fd -x git add {}: the names come from fd's output
+   const execAt = name === 'fd' ? args.findIndex(arg => /^(-x|-X|--exec|--exec-batch)$/.test(arg)) : -1;
+diff --git a/tests/core/pre-bash.cases.json b/tests/core/pre-bash.cases.json
+index 43b50e1..6ba0bc7 100644
+--- a/tests/core/pre-bash.cases.json
++++ b/tests/core/pre-bash.cases.json
+@@ -180,6 +180,31 @@
+   { "tool": "Bash", "command": "git config clean.requireForce off", "expect": 2, "reason": "git clean -n lists what would go" },
+   { "tool": "Bash", "command": "git checkout -f main", "expect": 2, "reason": "git switch <branch> to change branches" },
+   { "tool": "Bash", "command": "git checkout docs", "expect": 2, "reason": "git switch <branch> to change branches; restoring files needs the owner's go" },
++  { "tool": "Bash", "command": "git checkout src/*.js", "expect": 2, "reason": "never discard changes you did not make" },
++  { "tool": "Bash", "command": "git checkout \"*.js\"", "expect": 2, "reason": "never discard changes you did not make" },
++  { "tool": "Bash", "command": "git checkout HEAD \"src/*.js\"", "expect": 2, "reason": "never discard changes you did not make" },
++  { "tool": "Bash", "command": "git checkout HEAD~1 'src/[ab]?.js'", "expect": 2, "reason": "never discard changes you did not make" },
++  { "tool": "Bash", "command": "git checkout :/", "expect": 2, "reason": "never discard changes you did not make" },
++  { "tool": "Bash", "command": "git checkout \":(glob)**/*.js\"", "expect": 2, "reason": "never discard changes you did not make" },
++  { "tool": "Bash", "command": "git checkout --pathspec-from-file=list.txt", "expect": 2, "reason": "never discard changes you did not make" },
++  { "tool": "Bash", "command": "git checkout HEAD --pathspec-from-file list.txt", "expect": 2, "reason": "never discard changes you did not make" },
++  { "tool": "Bash", "command": "git checkout \"$d/*.js\"", "expect": 2, "reason": "never discard changes you did not make" },
++  { "tool": "Bash", "command": "p='*.js'; git checkout $p", "expect": 2, "reason": "never discard changes you did not make" },
++  { "tool": "PowerShell", "command": "git checkout *.js", "expect": 2, "reason": "never discard changes you did not make" },
++  { "tool": "PowerShell", "command": "git checkout ('*.js')", "expect": 2, "reason": "never discard changes you did not make" },
++  { "tool": "Bash", "command": "git checkout -", "expect": 0 },
++  { "tool": "Bash", "command": "git checkout HEAD~1", "expect": 0 },
++  { "tool": "Bash", "command": "git checkout @{-1}", "expect": 0 },
++  { "tool": "Bash", "command": "git checkout 'main^{commit}'", "expect": 0 },
++  { "tool": "Bash", "command": "git checkout \"${b##*/}\"", "expect": 0 },
++  { "tool": "Bash", "command": "git checkout \"${branches[0]}\"", "expect": 0 },
++  { "tool": "Bash", "command": "git checkout \"$*\"", "expect": 0 },
++  { "tool": "Bash", "command": "git checkout $(git branch --list 'feat/*' | head -1)", "expect": 0 },
++  { "tool": "Bash", "command": "git checkout -b \"$(git branch --list 'x*')\"", "expect": 0 },
++  { "tool": "PowerShell", "command": "git checkout $branches[0]", "expect": 0 },
++  { "tool": "PowerShell", "command": "git checkout $b.Trim('* ')", "expect": 0 },
++  { "tool": "PowerShell", "command": "git checkout (git branch --list 'feat/*' | select -First 1)", "expect": 0 },
++  { "tool": "PowerShell", "command": "git checkout (git for-each-ref --format='%(refname:short)' 'refs/heads/*' | select -First 1)", "expect": 0 },
+   { "tool": "Bash", "command": "git commit -qm \"-n is fine\"", "expect": 0 },
+   { "tool": "Bash", "command": "git commit -sm \"-n is fine\"", "expect": 0 },
+   { "tool": "Bash", "command": "git commit -qm x -n", "expect": 2, "reason": "--no-verify skips the hooks" },
+-- 
+2.43.0
+

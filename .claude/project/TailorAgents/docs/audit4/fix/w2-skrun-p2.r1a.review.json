@@ -1,0 +1,31 @@
+{
+ "packet": "w2-skrun-p2",
+ "round": "r1a",
+ "verdict": "ok",
+ "issues": [
+  {
+   "task": "OAP-AUD4-W2-SKRUN-10",
+   "severity": "should",
+   "place": "core/skills/optimize-performance/stacks.json:307",
+   "problem": "The script analyzer command still ends with exit 0 and prints nothing for a script that does not parse: -Severity Warning,Error leaves out the severity ParseError. The filter is older than this change, but the command, the commit subject and the new test now say that the scan fails on findings.",
+   "proof": "Printed command run in bash with pwsh 7 on a folder whose only script is 'function Get-A { if ( }': no output, exit 0. The same command with -Severity ParseError,Warning,Error prints IfStatementMissingCondition and gives exit 1. A folder with one alias gives exit 1, a clean one exit 0, as claimed.",
+   "change": "Use -Severity ParseError,Warning,Error in the command."
+  },
+  {
+   "task": "OAP-AUD4-W2-SKRUN-11",
+   "severity": "should",
+   "place": "core/skills/parallel-helpers/scripts/worktree.mjs:190",
+   "problem": "The new refusal comes after the links are already unlinked, but it gives only their number and says \"no file deleted\". SKILL.md:108 and reference.md:89 still say that a refusal means \"nothing deleted\". When a tracked link was unlinked, the next remove refuses with \"D <link>\" as uncommitted work, although the script itself caused it, and nothing tells the reader that git restore brings it back; the way it names is --force.",
+   "proof": "Trial logs/w2sr2-r1a.log, part F: a worktree with a tracked link \"lnk\" and a node_modules link, a file written at \"worktree remove\": refusal with dirty [\"?? late.txt\"], linksUnlinked 2, both links gone. After late.txt was deleted by hand, the second remove without a late file gives exit 1, reason \"uncommitted or untracked files; ... pass --force\", dirty [\"D lnk\"].",
+   "change": "Name the unlinked links in this answer and say that git restore brings back a tracked one and that a node_modules link has to be made again; correct \"nothing deleted\" for this case in reference.md (and SKILL.md), naming the files in needs_files."
+  },
+  {
+   "task": "OAP-AUD4-W2-SKRUN-08",
+   "severity": "should",
+   "place": "core/skills/code-health/SKILL.md:14",
+   "problem": "The new words \"the plan names a missing one only when a manifest declares it\" are not true when no tool of the role is ready: then the plan proposes the first missing tool although no manifest declares it.",
+   "proof": "plan.mjs:531-533 calls proposal() when named is empty; the same rule printed \"security missing pip-audit\" for an empty requirements.txt in logs/w2sr2-r1a.log, part D, and the older test that expects \"analyze missing eslint\" for a project without any analyzer pins it.",
+   "change": "Say \"beside a ready tool the plan names a missing one only when a manifest declares it\"."
+  }
+ ]
+}

@@ -1,0 +1,138 @@
+{
+ "unit": "G2HKFILES",
+ "verdicts": [
+  {
+   "id": "R4-G2HKFILES-01",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "G2HKFV-1: with game.iso staged, git commit -m x is refused; with $NOFILES, \"$f\", ~/repo/game.iso, -- ~/repo/game.iso and PowerShell $files it is allowed. Run for real, $NOFILES (empty) and ~ both commit game.iso. Not filed elsewhere: HKFILES-04 is about git add.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "tightens a guard, testable on Linux",
+   "better_fix": "For a computed pathspec check the whole index only, not commit -a as well: a new file can only be committed by path when it is in the index already, and the -a listing would newly refuse the commit because of an unrelated changed tracked .bin. Pass the other pathspecs through toPath. git commit -m \"$msg\" and git commit -m x $files with a clean index must stay allowed.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-G2HKFILES-02",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "G2HKFV-1: all four commands are refused as \"could not be checked\" and end with status 0 when run for real; a mistyped source gets the same text. The dry run gives 128 \"bad source\" for the glob and 128 \"Unable to create ...index.lock\" for a held lock, so the two can be told apart. Related to HKFILES-10 ($PWD in git add), but another cause.",
+   "how": "run",
+   "route": "fix-here-win",
+   "route_why": "narrow false-block fix; changed: git mv with a glob, into a folder made in the line, chained git mv, git add after mkdir and cd; still refused: the same with an artefact name as destination, index.lock held, $files, {}",
+   "better_fix": "As proposed, but keep the refusal for every 128 whose message is not \"bad source\" or a missing destination folder, instead of looking for index.lock alone.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-G2HKFILES-03",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "G2HKFV-1: git mv old.bin old.txt is refused, the real command works. Trial patch (G2HKFV-3: destination by name, sources by size and hash only): that form passes, git mv b.txt a.iso and git mv <copy of target> b2.txt stay refused.",
+   "how": "run",
+   "route": "fix-here-win",
+   "route_why": "narrow false-block fix; changed: git mv <matching tracked name> <plain name>; still refused: a matching destination, a copy of a target",
+   "better_fix": "",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-G2HKFILES-04",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "G2HKFV-1: with diff.renames=copies git lists c.iso as C100, the commit is allowed and holds it; without the setting it is refused. A tracked file staged with a target's bytes (M) is committed too, while git add and git commit -am of it are refused. The M half needs a size in targets.json, which no tool writes yet (HKFILES-06).",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "tightens a guard, testable on Linux",
+   "better_fix": "The proposed fix works (G2HKFV-3): --no-renames with ACT for names, a second list of M for size and hash only; a staged change of a tracked old.bin and a plain rename stay allowed.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-G2HKFILES-05",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "G2HKFV-1: g.iso only in .git/tmp-index, GIT_INDEX_FILE=.git/tmp-index git commit -m x is allowed and the commit holds g.iso; the other way round a clean commit is refused for the default index. PowerShell $env:GIT_INDEX_FILE=...; git commit is allowed as well.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "tightens a guard, testable on Linux",
+   "better_fix": "Do not resolve the value against the folder: git reads a relative GIT_INDEX_FILE from the top of the work tree (G2HKFV-2: from sub/ the value .git/tmp-index works, ../.git/tmp-index is an empty index). Hand the value on as written, only through toPath, in the env of the listing run; G2HKFV-3 shows this right from the top and from sub/. Treat an earlier export or $env:GIT_INDEX_FILE= in the line as a failed listing.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-G2HKFILES-06",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "G2HKFV-1: git add libfoo.so.1 and libssl.so.1.1 are allowed, libz.so is refused. With the proposed pattern (G2HKFV-3) libc.so.6 is refused and notes.so.md passes.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "tightens a guard, testable on Linux",
+   "better_fix": "",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-G2HKFILES-07",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "G2HKFV-1: settings.txt -> .env and config/current -> ../.env: Read, Grep and Edit are allowed, Read of .env is refused. The shell has the same gap: cat settings.txt is allowed. In plan mode a Write to a link in the temp folder that leads to a project file is allowed, the project file itself refused. Needs a link whose own name is harmless, so Low.",
+   "how": "run",
+   "route": "fix-here-win",
+   "route_why": "tightens a guard; links need a check on Windows",
+   "better_fix": "isSecretPath is also called for each line of rg and folder listings (pre-read.js:221, pre-bash.js:3617, 3641, 3723): resolve the link only through a flag that the single-path callers set, pre-bash.js:3424 included, and resolve relative words against the passed folder. For the plan-mode part demand that the path and the link's target both lie in the allowed folders, instead of changing canonical(), which prefixesOf uses too.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-G2HKFILES-08",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "G2HKFV-1: the four hand-written files are refused as generated; the same sentence without # passes. D-94 chose \"marker on comment lines only\" to let prose pass; that # and * are headings and list items in Markdown is not covered there.",
+   "how": "run",
+   "route": "fix-here-win",
+   "route_why": "narrow false-block fix (the marker rule of D-94 stays); changed: headings and list items in .md, \"do not edit <other thing>\"; still refused: every usual generated header",
+   "better_fix": "The proposed list of statements is too narrow: it lets \"// Generated by the protocol buffer compiler.  DO NOT EDIT!\", \"# THIS IS AN AUTOGENERATED FILE. DO NOT EDIT THIS FILE DIRECTLY.\", \"# do not edit manually\" and \"// This is an auto-generated file. Do not edit\" through (checked). Keep the present pattern and take out only: in .md files every marker but an HTML comment; elsewhere \"do not edit\" followed by the/any/files/these or \"this <not file, directly, manually, by hand at the line end>\", and \"auto-generated\" followed by header, comment, marker. A trial pattern of this kind kept 12 usual headers and freed the 4 examples. Quote the matched line in the refusal.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-G2HKFILES-09",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "G2HKFV-1: groups.Select(t => t.Skip(1)) in .cs and the same in .kt are refused, g => g.Skip(1) passes; a markdown cell that names pytest.mark.skip is refused on insert and on replace.",
+   "how": "run",
+   "route": "fix-here-win",
+   "route_why": "narrow false-block fix; changed: t.Skip( outside .go, notebook cells of type markdown or raw; still refused: t.Skip( in .go, every marker in code cells",
+   "better_fix": "Smallest change: only t.Skip( gets a file type (.go) and markdown or raw cells are skipped (cell_type of the call, else of the stored cell). A full map of patterns to file types is only needed for the [Test, Ignore(...)] form of finding 10.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-G2HKFILES-10",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "G2HKFV-1: it.only.each, it.skip.each, describe.skip.each, it.concurrent.only, # ruff: noqa, # flake8: noqa, # mypy: ignore-errors, # pyright: ignore, <!-- eslint-disable --> in .vue, [Test, Ignore(\"x\")] and #[expect(...)] are all allowed; the plain forms are refused. HKFILES-12 names other forms.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "tightens a check, testable on Linux",
+   "better_fix": "Accept a backtick after .each as well (it.only.each`table`), which the proposed \\( misses; tried in G2HKFV-3: \\b(it|test|describe|suite|context)(\\.\\w+)*\\.only(\\.\\w+)*\\s*[(`] and ...\\.skip\\.each\\s*[(`] refuse the new forms, it.each(...) and test.skip(isCI, 'reason') stay allowed. Limit \"attributes before Ignore\" to .cs files: [Injectable, Ignore] is an ordinary array in TypeScript. Do it together with HKFILES-12.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-G2HKFILES-11",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "G2HKFV-1 with USER set: $USER.ts with a @generated marker and $USER.tsx in which the edit completes a ts-ignore comment are allowed, both are refused for $user2. The .gitignore part is only half true: with the folder out/ ignored, out/$USER.txt is still refused, because the expanded name lies in the same folder; it fails for patterns that name the file and for values that hold a path. The Windows names ($username, $path) are read, not run.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "tightens a check, testable on Linux with $USER",
+   "better_fix": "",
+   "duplicate_of": "",
+   "settles": ""
+  }
+ ],
+ "new_findings": []
+}

@@ -1,0 +1,184 @@
+{
+ "unit": "SWPOSIX",
+ "verdicts": [
+  {
+   "id": "R4-SWPOSIX-01",
+   "verdict": "confirmed",
+   "severity": "High",
+   "why": "Ran all eight silent forms and the blocked neighbours (default and bypass mode): results as claimed; line 6105 sets null for an array or an assignment after &&. Real git: the two array forms reset and cleaned a scratch repo. Not in D-19 and not in findings.json (PB2-10 is about array words read as commands). The part on a second assignment is also in R4-G1PB5-01 (gap round, not in findings.json).",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "adds blocks only",
+   "better_fix": "Follow literal arrays and keep the set of possible literals as proposed. Limit the new ask for an unread $x or \"${x[@]}\" in flag position to git reset and git clean: for git commit it would ask on ordinary calls such as git commit -m x \"${files[@]}\", which Codex and Copilot refuse.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-SWPOSIX-02",
+   "verdict": "confirmed",
+   "severity": "High",
+   "why": "Ran all seven forms: silent; the neighbours with --, restore and f=README.md block. Real git in a scratch repo: xargs, $( ), HEAD $( ) and the loop each restored the files (Updated n paths). checkGit gets inputUnknown but does not use it for checkout. PB3-01, PB3-02 and PB1-06 cover other forms.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "adds blocks only",
+   "better_fix": "Refuse xargs git checkout only when the producer of the pipe lists files (git diff --name-only, git ls-files, git status, rg, fd, ls, find): gh pr view 5 --json headRefName -q .headRefName | xargs git checkout and git branch ... | xargs git checkout hand over a branch and must stay allowed. The same rule serves while read f.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-SWPOSIX-03",
+   "verdict": "confirmed",
+   "severity": "High",
+   "why": "Ran the five forms: silent; also grep KEY <\"$f\" and source < \"$f\". The same file as an argument or as < .env blocks. Line 6655 reads command.inputs as written, while output targets go through resolvedRedirectTarget. Not in findings.json; R4-G1PB5-02 of the gap round is the same defect and needs merging.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "adds blocks only",
+   "better_fix": "",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-SWPOSIX-04",
+   "verdict": "confirmed",
+   "severity": "Medium",
+   "why": "Ran the three loops: silent, while mode=hard; git reset --$mode and f=-fd; git clean $f block and the git branch loop asks. The cause is shared with PB4-01, but its fix (path checks) does not touch checkGit.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "adds blocks only",
+   "better_fix": "Running checkGit once per loop value also covers the loop part of R4-SWPOSIX-02 (each value tested with pathExists); do both in one change.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-SWPOSIX-05",
+   "verdict": "confirmed",
+   "severity": "Medium",
+   "why": "Ran all forms: silent in default mode, while npm install and env CI=1 npm install ask and npm run dev and npx vite block. commandStart has no branch for these runners; findings.json has none (PB2-04 is about spellings, PB3-04 about server names). R4-SWINDIR-05 of a parallel sweep is the same defect.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "adds blocks and asks only",
+   "better_fix": "As proposed, but for concurrently skip the values of -n/--names, -c/--prefix-colors and -p/--prefix before reading words as commands: concurrently -n vite,api \"npm run lint\" \"npm test\" must stay allowed.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-SWPOSIX-06",
+   "verdict": "confirmed",
+   "severity": "Medium",
+   "why": "Ran the five forms plus lsof | xargs kill, fuser -k and Get-NetTCPConnection | % { Stop-Process }: all silent; kill $(pgrep node) and the ps pipe block. The accepted gap speaks of stops by name through other calls, not by port. Not in findings.json; R4-G1PB3-10 of the gap round (confirmed there) is the same defect.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "adds blocks only",
+   "better_fix": "Give it its own message, and count a port lookup only when it stands before the kill: kill $PID; lsof -i :3000 (a check that the port is free) is allowed today and must stay so (see PB5-04 for the same trap with names).",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-SWPOSIX-07",
+   "verdict": "confirmed",
+   "severity": "Medium",
+   "why": "Ran the five forms plus pnpm dlx rimraf and the PowerShell form in default mode: silent, rm -rf dist asks; plan mode lets npx rimraf dist run too. shell-policy.json has no entry; D-19 names only code of other interpreters. Not in findings.json; R4-SWINDIR-11 of a parallel sweep is the same defect.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "adds asks only, no rule is loosened",
+   "better_fix": "",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-SWPOSIX-08",
+   "verdict": "confirmed",
+   "severity": "Medium",
+   "why": "Ran the eight forms: ask in default mode, refused in plan mode; also rg '`' src and the PowerShell forms, single and double quoted. The owner decision G2CD-09 (D-85) covers words that are computed ($f, \"$pat\", $( )), not quoted literals. Common in searches of CSS, JSDoc and scripts, so Medium holds.",
+   "how": "run",
+   "route": "fix-here-win",
+   "route_why": "narrow false ask in a guard: quoted or escaped literals only; rg \"$pat\" src, rg $o cat pat, rg \"$(cmd)\" src, rg --pre cat x and Get-Content @f keep their verdict",
+   "better_fix": "",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-SWPOSIX-09",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Ran the five forms: refused; the for loop and xargs -I{} bash -n {} pass. bash -n runs nothing, so nothing hidden can run. No case in pre-bash.cases.json pins it.",
+   "how": "run",
+   "route": "fix-here-win",
+   "route_why": "narrow false-block fix in a guard: only -n or -o noexec among the shell's own options; cat x.sh | bash, ls | xargs bash and xargs -n1 bash -c stay blocked",
+   "better_fix": "As proposed, but not when the options also hold -i, -c or +n. In the use text name the per-file form: xargs bash -n a.sh b.sh checks only the first file, xargs -n1 bash -n checks each.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-SWPOSIX-10",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Ran the four forms: refused with the text about a repo; T=/tmp/claude and ~/AppData/Local/Temp/claude pass. PB2-18 is about the PowerShell prefixes, not this.",
+   "how": "run",
+   "route": "fix-here-win",
+   "route_why": "narrow false-block fix in a guard: the named literal templates and $LOCALAPPDATA/Temp/<temp name>/; bare mktemp -d, mktemp -d ./x.XXXX and an unread $T stay blocked",
+   "better_fix": "",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-SWPOSIX-11",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Ran the three forms and for d in .env dist; do [ -e \"$d\" ] ...: refused, while the same test on a plain variable passes. The loop word itself reads nothing. The body check is needed first: for f in .env; do cat < \"$f\"; done is stopped only by the list today.",
+   "how": "run",
+   "route": "fix-here-win",
+   "route_why": "narrow false-block fix in a guard: for loops whose body only tests or lists; cat, grep, source and < \"$f\" in the body stay blocked",
+   "better_fix": "As proposed; it must land after or with R4-SWPOSIX-03 (input redirects per loop value). When the values cannot be followed (nested text, too many values, a glob such as .env*), keep the list check.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-SWPOSIX-12",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Ran the seven forms: ask in default mode; npm install --help and gh release create --help are refused in plan mode. INFO_FLAGS serves only noArgs entries. Case 2072 (gated-push --help x) is the only pinned one and stays.",
+   "how": "run",
+   "route": "fix-here-win",
+   "route_why": "narrow false ask in a guard: a trailing --help of the listed CLIs; git push origin main -o --help, npm install x -- --help, rm --help and node ... --help stay asked",
+   "better_fix": "As proposed, but only for entries with words (not the option entries of fd, rg and find) and only when the word before --help does not start with -: git push origin main -o --help and gh pr merge 5 --body -h pass the word as a value and do the action. Accept -h only when it is the only argument after the subcommand.",
+   "duplicate_of": "",
+   "settles": ""
+  }
+ ],
+ "new_findings": [
+  {
+   "id": "R4-SWPOSIX-V1",
+   "area": "1.3",
+   "area_name": "Security",
+   "severity": "High",
+   "reason": "uncommitted work of others is overwritten without a block in the usual PowerShell pipelines",
+   "title": "PowerShell git checkout with computed file names (a group, a variable, foreach, ForEach-Object) discards changes without the refusal",
+   "location": [
+    "core/hooks/cc/pre-bash.js:3399",
+    "core/hooks/cc/pre-bash.js:3354"
+   ],
+   "symbol": "checkGit",
+   "evidence": "Hook runs with README.md and a.txt present, all silent (default mode): git checkout (git ls-files -m) ; git checkout $(git diff --name-only) ; $files = git diff --name-only; git checkout $files ; foreach ($f in 'README.md','a.txt') { git checkout $f } ; git diff --name-only | % { git checkout $_ }. Also silent: foreach ($m in 'soft','hard') { git reset --$m }. Blocked: $f='README.md'; git checkout $f. pre-bash.js:3399 tests only literal words with pathExists.",
+   "scenario": "1. In Copilot or Codex, whose shell is PowerShell, the agent wants to undo its edits and runs git checkout (git ls-files -m). 2. checkGit gets no word for the group, or the text $files or $_, finds no such file and takes the call for a branch change. 3. PowerShell hands the list over as separate arguments and git restores every changed file, those of other sessions included.",
+   "root_cause": "Same rule as R4-SWPOSIX-02, whose fix names Bash forms only ($( ), backticks, token.variants, xargs). The PowerShell group after the command (command.after), a variable set from a command, foreach values and $_ need their own handling.",
+   "fix": "In checkGit, for the PowerShell dialect, treat as a path form: checkout followed by a ( ), $( ) or @( ) group whose command lists files (git diff --name-only, git ls-files, git status, Get-ChildItem, fd, rg); checkout of $_ or a foreach variable whose source is such a command; checkout of a variable whose only assignment is such a command. Test the quoted literals of a foreach list with pathExists and with discardsChanges. git checkout $branch, git checkout (git rev-parse HEAD) and $b = git branch --show-current; git checkout $b stay allowed.",
+   "fix_files": [
+    "core/hooks/cc/pre-bash.js",
+    "tests/core/pre-bash.cases.json"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "PowerShell cases: each silent command above expects 2; the three allowed neighbours stay 0.",
+   "windows_only": false,
+   "verified_live": false,
+   "route": "fix-here",
+   "route_why": "adds blocks only"
+  }
+ ]
+}

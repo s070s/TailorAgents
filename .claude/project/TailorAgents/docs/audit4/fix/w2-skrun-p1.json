@@ -1,0 +1,121 @@
+{
+ "packet": "w2-skrun-p1",
+ "tasks": [
+  {
+   "task": "OAP-AUD4-W2-SKRUN-01",
+   "outcome": "fixed",
+   "commits": [
+    "audit: the uncommitted scope lists staged and new files too, not only edited ones"
+   ],
+   "why": "The uncommitted form is now git diff --name-only HEAD plus git ls-files --others --exclude-standard, both from the repo's root folder (ls-files lists only below the current folder), and the text says that the scope is both lists. The test takes the commands out of the rendered skill and runs them in a scratch repo with a modified, a staged, a new, an ignored and an unchanged file.",
+   "tests": [
+    "tests/skills/long-run-skills.test.mjs > the audit commands for uncommitted changes list modified, staged and new files"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "renamed_tests": [],
+   "windows_checks": [],
+   "options": [],
+   "patch": ""
+  },
+  {
+   "task": "OAP-AUD4-W2-SKRUN-02",
+   "outcome": "fixed",
+   "commits": [
+    "audit: the evidence for a secret or personal data is its place and kind, never the value, in the skill, both briefs and the severity rules"
+   ],
+   "why": "Section 4 of the skill, the auditor brief, the verifier brief and the rules in severity.md say: for a secret or personal data the evidence is path:line and its kind, never the value. The skill names every place it holds for (finding, registry, report, brief, fix item, quoted command output). The skill and the auditor brief say that the fix for a secret always includes rotating it. The proposed eval with a planted key was not added, because it needs a model run.",
+   "tests": [
+    "tests/skills/long-run-skills.test.mjs > the audit skill, both briefs and the severity rules keep the value of a secret out of the evidence"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "renamed_tests": [],
+   "windows_checks": [],
+   "options": [],
+   "patch": ""
+  },
+  {
+   "task": "OAP-AUD4-W2-SKRUN-03",
+   "outcome": "fixed",
+   "commits": [
+    "flake-triage: repeat_run.sh judges each run with verdict.sh without a variable, so a run of 0 tests fails; -p and -z go through and the text asks for the test's name in the log"
+   ],
+   "why": "repeat_run.sh finds verdict.sh in the neighbour skill by itself; VERDICT_SH still names another one. The second, weaker judge inside the script is gone: a missing verdict.sh is a usage error (exit 2). -z and -p are handed through. N = 0, which gave PASS 0/0 and exit 0, and values that are not numbers are refused. Seen on Node 24: node --test with a name pattern that matches nothing counts the file as one passed test, so verdict.sh passes it too; SKILL.md therefore asks for -p '<the test's name>' or a look at the first log, and a test runs that case. The old call forms (-P first, no --) still work.",
+   "tests": [
+    "tests/skills/skill-scripts.test.mjs > repeat_run.sh judges each run with verdict.sh: 0 tests fail, -z allows them, -p needs its line",
+    "tests/skills/skill-scripts.test.mjs > repeat_run.sh -p with the test name fails a node --test run whose name pattern matches nothing"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "renamed_tests": [],
+   "windows_checks": [
+    "node tools/run-tests.mjs tests/skills/skill-scripts.test.mjs in Git Bash on Windows: the two new repeat_run.sh tests pass (the path to verdict.sh is built from a path with backslashes)"
+   ],
+   "options": [],
+   "patch": ""
+  },
+  {
+   "task": "OAP-AUD4-W2-SKRUN-04",
+   "outcome": "fixed",
+   "commits": [
+    "flake-triage: repeat_run.sh -L loads the CPU without copies of the test, -P warns about a copy that ended early, and one adapter's proof uses its load injector"
+   ],
+   "why": "Done as the better_fix says: -P keeps its meaning, -L K is a new option with K busy loops of the shell. The loops end with the measured run, at Ctrl+C or TERM, and by themselves after VERDICT_TIMEOUT + 40 s when the script is killed hard (TERM and the hard kill were tried, Ctrl+C was not). A copy that failed, or ended in the first half of the measured run, prints a warning with its exit code and times, and the last line counts such runs; a copy that ends about together with the measured run prints none, else nearly every run would warn. The run still counts as passed, SKILL.md says that it is no run under load. SKILL.md says when each load fits. The game-a proof uses CJ_STALL and forbids -P; the site-engine adapter keeps -P and names -L for a shared temp dir. gate-and-ci-verdict/reference.md line 12 states the right rule and needed no change.",
+   "tests": [
+    "tests/skills/skill-scripts.test.mjs > repeat_run.sh -L loads the CPU for the whole run without a second copy of the test, and stops it",
+    "tests/skills/skill-scripts.test.mjs > repeat_run.sh -P warns about a copy that failed or ended early, and not about one that ran along",
+    "tests/skills/skill-scripts.test.mjs > flake-triage says when -L and when -P fits, and the game-a proof does not run copies of one suite"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "renamed_tests": [],
+   "windows_checks": [
+    "node tools/run-tests.mjs tests/skills/skill-scripts.test.mjs in Git Bash on Windows: the -L, -P and \"leaves no noise copy\" tests pass; they count shells through /proc of Git Bash",
+    "repeat_run.sh 1 -L 2 -- sleep 5 in Git Bash: two bash.exe use a core each and are gone after the last line"
+   ],
+   "options": [],
+   "patch": ""
+  },
+  {
+   "task": "OAP-AUD4-W2-SKRUN-05",
+   "outcome": "fixed",
+   "commits": [
+    "gate-and-ci-verdict: verdict.sh stops with exit 2 at a pattern that is not a valid regular expression instead of passing the run, and repeat_run.sh stops with it"
+   ],
+   "why": "verdict.sh tries -e (or VERDICT_ERROR_RE) and -p on empty input before the command starts; grep's exit code 2 gives a message with the pattern and exit 2, and the command does not run. repeat_run.sh passes that on and stops at the first run instead of printing PASS 0/N.",
+   "tests": [
+    "tests/skills/skill-scripts.test.mjs > verdict.sh and repeat_run.sh stop with exit 2 at a pattern that is not a valid regular expression, before the command runs"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "renamed_tests": [],
+   "windows_checks": [],
+   "options": [],
+   "patch": ""
+  },
+  {
+   "task": "OAP-AUD4-W2-SKRUN-06",
+   "outcome": "fixed",
+   "commits": [
+    "gate-and-ci-verdict: verdict.sh fails a dotnet test run whose filter matches no test"
+   ],
+   "why": "The group 'no tests? (...)' also takes 'match(es|ed) the (given testcase )?filter', which covers both vstest messages. A solution where another project prints 'Passed: 20' (both summary forms) still passes. dotnet itself was not run here; the messages are those of the finding.",
+   "tests": [
+    "tests/skills/skill-scripts.test.mjs > verdict.sh fails a dotnet test run whose filter matches no test, unless another project ran tests"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "renamed_tests": [],
+   "windows_checks": [
+    "verdict.sh -- dotnet test --filter FullyQualifiedName~Nmae on a real test project prints VERDICT FAIL (... 0 tests ran ...); the same with a right filter prints PASS"
+   ],
+   "options": [],
+   "patch": ""
+  }
+ ],
+ "needs_files": [
+  "tests/skills/long-run-skills.test.mjs (holds the text tests of the audit skill; two tests added)"
+ ],
+ "notes": "Red run with all new tests on the old sources: logs/w2sr-red.log (every new test fails for all four clients). Scoped files with codex budget, rule-size, isolation static, repo, render-fresh, parity and claude config: 463 tests, 450 pass, 12 skip, 1 fail (logs/w2sr-files.log). The failure is \"repeat_run.sh leaves no noise copy\" for one client; baseline.json lists it for all four, and it also passed for all four in logs/w2sr-green.log. That green log has one other failure per client, a typing mistake in the new -P test (it looked for \"1 run\" instead of \"1 run(s)\"), corrected before the commit. Trial of TERM, hard kill, CPU time, typing mistakes and the old call forms: logs/w2sr-trial.log. After TERM two small .copyN files stay beside the log in the temp folder. Seen, not changed (outside the packet's files): par_run.sh of worktree-item-pipeline also hands VERDICT_ERROR_RE to grep unchecked; from reading, a bad pattern gives \"err=\" without a number there, which is not the documented green \"err=0\" but names no reason."
+}

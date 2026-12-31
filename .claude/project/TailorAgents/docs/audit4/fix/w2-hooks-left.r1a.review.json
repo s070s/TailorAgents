@@ -1,0 +1,15 @@
+{
+ "packet": "w2-hooks-left",
+ "round": "r1a",
+ "verdict": "ok",
+ "issues": [
+  {
+   "task": "OAP-AUD4-W2-HOOKS-07",
+   "severity": "should",
+   "place": "core/hooks/cc/pre-read.js:271 (listingRuns, the path.isAbsolute(name) test)",
+   "problem": "The same gap stays open for an absolute path that has a needless segment but does not climb back: /./, a closing /. or a double slash. rg takes the working directory off the front of such a path and is left with a name that a glob such as ./** or **/web/** matches, so it reads a git-ignored .env there; the listing resolves the path first and skips it as given. The base refused these forms, and they are neither fixed nor named in verdict_changes. No must: it needs a needless segment in an absolute path, a glob that starts with ./ or names the folder below **, and an ignored .env, and a client that cleans the path before it starts rg does not have it.",
+   "proof": "logs/w2hkl-r1a-b.log (rg 14.1.0, base 2dd85ba, 2ad7bd1 and head): cwd=<repo>/web with path=<repo>/web/. or <repo>/web/./ and glob=./**, with path=<repo>/./web or <repo>//web and glob=**/web/**; cwd=<repo> with path=<repo>/./web or <repo>/./cfg and glob=./**: rg prints the .env, base 2, head 0. The commit's own cases are right: in logs/w2hkl-r1a-fz.log (559 combinations) head refuses 32 more that rg reads and no clean one.",
+   "change": "In listingRuns skip an absolute name only when it has no needless segment: (path.isAbsolute(name) && !/[^\\\\/][\\\\/]+(?:[\\\\/]|\\.{1,2}(?:[\\\\/]|$))/.test(name)) in place of the CLIMBS_BACK test there; CLIMBS_BACK stays in the line below. Tried on a scratch render (logs/w2hkl-r1a-c.log): all six forms are refused, no clean combination of the 559 changes. Add one form to LISTING_CASES, or name the forms in verdict_changes."
+  }
+ ]
+}

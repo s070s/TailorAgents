@@ -1,0 +1,23 @@
+{
+ "packet": "w2-scripts-p4",
+ "round": "r1b",
+ "verdict": "ok",
+ "issues": [
+  {
+   "task": "OAP-AUD4-W2-SCRIPTS-23",
+   "severity": "should",
+   "place": "core/skills/gated-ship/scripts/gated-push.mjs:90",
+   "problem": "changesOnlyItsShell treats every & or | outside quotes as a second command. A cd whose only addition is a redirect (2>&1) or a stop on failure (|| exit 1) is therefore accepted, and the next check still runs in the repo root and passes.",
+   "proof": "Trial w2p4-r1b-trial on the clone (web/t.js exits 5, t.js in the root exits 0): --chain \"cd web || exit 1 && node t.js\" and --chain \"cd web >/dev/null 2>&1 && node t.js\" both end with exit 0, stepsPassed 2/2, 'all checks passed'. The plain \"cd web && node t.js\" and \"cd web 2>/dev/null && node t.js\" are refused.",
+   "change": "Before the separator test, cut redirects (such as [0-9]*>&[0-9]) and a trailing || exit [n] / || exit /b [n] from the unquoted text; add both forms to the refused list of the test. 'cd web || node check.mjs' and 'cd web; node check.mjs' stay accepted."
+  },
+  {
+   "task": "OAP-AUD4-W2-SCRIPTS-21",
+   "severity": "should",
+   "place": "core/skills/gate-and-ci-verdict/reference.md:18",
+   "problem": "Three other installed texts give the ci-check.mjs call for the pushed SHA without --branch: this line, core/skills/gate-and-ci-verdict/SKILL.md:40 and adapters/game-a.md:13. An agent that follows them still gets the old run of another branch as a pass. The files are outside the packet, but needs_files is empty, so the gap is recorded nowhere.",
+   "proof": "git grep ci-check.mjs shows the three calls with --repo and --sha only. The new test case 'branch-any' pins that such a call exits 0 on the old staging run.",
+   "change": "Name the three files in needs_files with the text to add (--branch <pushed branch>; --branch main in the adapter only if its pushes go to main), or pass it to the packet that owns gate-and-ci-verdict/reference.md."
+  }
+ ]
+}

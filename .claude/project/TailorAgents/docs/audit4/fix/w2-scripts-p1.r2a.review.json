@@ -1,0 +1,15 @@
+{
+ "packet": "w2-scripts-p1",
+ "round": "r2a",
+ "verdict": "ok",
+ "issues": [
+  {
+   "task": "OAP-AUD4-W2-SCRIPTS-03",
+   "severity": "should",
+   "place": "core/scripts/heavy.mjs:1075 (otherFolderInTokens, named path)",
+   "problem": "A path whose wildcard stands in the name of the other checkout itself (../b*/t.txt, ../wt-*/test.sh) is still not seen as another checkout: checkoutRootOf climbs from the unmatched name to the common parent folder, which lies in no checkout, so the cache stays on. Unusual form, so no must.",
+   "proof": "logs/rv-w2s1-r2a-2.log: cwd a, `cat ../b*/t.txt | grep -q ok`, then a commit in b that changes t.txt: the second run prints \"(cached\" without a reason line, while `bash ../b/t.sh` and `cat ../b/t.txt` turn the cache off.",
+   "change": "Optional: for a named word with a wildcard, look up the folders its part up to and with the first wildcard segment matches (fs.globSync) and turn the cache off when one is another checkout; or leave it as a known limit in the comment."
+  }
+ ]
+}

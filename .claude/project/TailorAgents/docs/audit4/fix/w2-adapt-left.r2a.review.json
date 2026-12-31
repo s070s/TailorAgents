@@ -1,0 +1,15 @@
+{
+ "packet": "w2-adapt-left",
+ "round": "r2a",
+ "verdict": "ok",
+ "issues": [
+  {
+   "task": "OAP-AUD4-W2-ADAPT-02",
+   "severity": "should",
+   "place": "core/hooks/cc/pre-bash.js:3604",
+   "problem": "The Test-Path exit still passes one form that keeps the path in a variable: -OutVariable (or -ov) on the command in the ( ). The packet's base refused it, and verdict_changes does not name it. No must: the form is rare, and the plain Get-Item server.key -OutVariable p; gc $p passes at the base and at head too, in all four clients.",
+   "proof": "Runs w2adl-r2a-t1 and -t2, exit at 2c5de18 -> head: Test-Path (Get-Item server.key -OutVariable p); gc $p gives 2 -> 0 in all four renders, the same with -ov p (claude and copilot renders run). The forms of the r1a must issue are refused again: Test-Path ($p = Get-Item server.key), also without spaces, with $script:p, ${p}, $h.p, a second variable, inside if ( ), while ( ), with && and with a pipe.",
+   "change": "Do not take the exit when the words of the command in the ( ) hold -OutVariable, -ov or -PipelineVariable, -pv; add Test-Path (Get-Item server.key -OutVariable p); Get-Content $p as a refused case. Or name the form in verdict_changes under a recorded gap."
+  }
+ ]
+}

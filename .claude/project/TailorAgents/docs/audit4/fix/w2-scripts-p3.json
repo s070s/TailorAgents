@@ -1,0 +1,113 @@
+{
+ "packet": "w2-scripts-p3",
+ "tasks": [
+  {
+   "task": "OAP-AUD4-W2-SCRIPTS-13",
+   "outcome": "fixed",
+   "commits": [
+    "tasks: a command refuses an option it does not use, so the reason of a blocked task or a new title is no longer lost without a word"
+   ],
+   "why": "COMMAND_OPTIONS lists the options each command reads; main refuses any other one by name before the project is opened. set also refuses --reason/--action/--resume unless the status is blocked_owner (the message names --error and --note) and --commit/--date unless it is done. set --force and --retry are accepted on every status, as an existing test does: they store nothing that could be lost. adopt keeps --title, --prefix, which it reads. README says so.",
+   "tests": [
+    "tests/core/tasks.test.mjs > an option the command does not use is refused by name and changes nothing"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "renamed_tests": [],
+   "windows_checks": [],
+   "options": [],
+   "patch": ""
+  },
+  {
+   "task": "OAP-AUD4-W2-SCRIPTS-14",
+   "outcome": "fixed",
+   "commits": [
+    "tasks: show prints every limit of a task: technical and other constraints, packages, allowed deletions, blockers and the target of an NFR"
+   ],
+   "why": "show prints blocked_by, in_scope (when it says more than the objective), technical, additional, allowed and forbidden packages, allow_new_dependencies and allow_deletion when true, and each NFR with category, target and method (an edit --nfr needs these three). Empty ones stay out. background, stack, components and source are context, not limits: the README now says they stay in the file. A plain task gets a technical block only when config.json has such limits.",
+   "tests": [
+    "tests/core/tasks.test.mjs > show prints every limit of a task, and a plain task none of these lines"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "renamed_tests": [],
+   "windows_checks": [],
+   "options": [],
+   "patch": ""
+  },
+  {
+   "task": "OAP-AUD4-W2-SCRIPTS-15",
+   "outcome": "fixed",
+   "commits": [
+    "tasks: add and edit take --guidance, --out-of-scope, --command and --nfr, so the skills' steps for a parent task and a coverage gap can be done"
+   ],
+   "why": "As in better_fix: --requirements still refuses NFR ids (the message now names --nfr), and --nfr \"NFR-001|category|target|method=text\" is its own repeatable option. --command is \"command # purpose\", not command=purpose, because many commands hold a = and a forgotten purpose would then cut the command without a word. On edit the project's validation_commands stay and an optional command stays optional. A criterion loses the ID of an NFR the edit removed. The three skills and the README name the options and that edit replaces the list. The commit also holds the README line that w2-scripts-p2 handed over (what --objective changes).",
+   "tests": [
+    "tests/core/tasks.test.mjs > add and edit write guidance, out_of_scope, commands and NFR rows; edit replaces the list it is given"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "renamed_tests": [],
+   "windows_checks": [],
+   "options": [],
+   "patch": ""
+  },
+  {
+   "task": "OAP-AUD4-W2-SCRIPTS-16",
+   "outcome": "fixed",
+   "commits": [
+    "tasks: coverage reads the IDs and dropped cells of REQUIREMENTS.md as requirements does, and fails when the file has no ID row"
+   ],
+   "why": "As in better_fix: one helper (tableCellsOf) trims the line, splits it and strips * and ` from every cell for both commands. coverage stays independent of the table header, so tables requirements does not know still count. A file with only dropped rows passes; one without any ID row fails. requirements now also accepts a bold dropped: cell.",
+   "tests": [
+    "tests/core/tasks.test.mjs > coverage reads IDs as requirements does: bold, in backticks, in an indented table, and a dropped cell in either"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "renamed_tests": [],
+   "windows_checks": [],
+   "options": [],
+   "patch": ""
+  },
+  {
+   "task": "OAP-AUD4-W2-SCRIPTS-17",
+   "outcome": "fixed",
+   "commits": [
+    "tasks: import --force and adopt --force refuse to replace a task that holds work, and a replaced task keeps its order"
+   ],
+   "why": "Both commands stop with the ids and write nothing when the stored task holds work the new version lacks: a status other than todo that differs, more attempts, a pass or fail result, another last_error or resume_note, a completion commit, the parent link, or subtasks the new version does not depend on. It is a comparison because an adopted task brings its own history: adopting an untouched copy again with --force still works. The plain refusal names --force only for tasks without work. Limits: a resume_note set by the row itself and then corrected in the rows is refused too, and content changed with edit is not protected (neither is asked for).",
+   "tests": [
+    "tests/core/tasks.test.mjs > import --force and adopt --force refuse a task that holds work, by its id, and keep the order of one they replace",
+    "tests/core/tasks.test.mjs > adopt --force refuses to undo work done in the repo, and takes a source task whose history is the same"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "renamed_tests": [],
+   "windows_checks": [],
+   "options": [],
+   "patch": ""
+  },
+  {
+   "task": "OAP-AUD4-W2-SCRIPTS-18",
+   "outcome": "fixed",
+   "commits": [
+    "tasks: a later-ordered dependency counts only between open tasks, edit is refused only for problems it adds, and adopt repairs the order and says what check still reports"
+   ],
+   "why": "The later-ordered problem needs two open tasks. importProblems reports for a changed task and its dependants only problems the stored files did not have; new rows, also with --force, get no such excuse, and neither does a stored file of the wrong shape, because the lists could not be rebuilt from it. adopt gives open tasks their own orders again in dependency order (the sequence in which next reaches them) and prints how many problems check still reports. The adopted source is not changed. Not run on the real handoffs projects. A project adopted earlier is not reordered; there is no separate reorder command.",
+   "tests": [
+    "tests/core/tasks.test.mjs > a later-ordered dependency counts only between open tasks",
+    "tests/core/tasks.test.mjs > edit and split fail only on problems they add, not on those the task already had",
+    "tests/core/tasks.test.mjs > adopt orders open tasks behind their dependencies and says how many problems check still reports",
+    "tests/core/tasks.test.mjs > import --force does not excuse a problem of a row because the old file had it (a neighbour case, passed before the change)"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "renamed_tests": [],
+   "windows_checks": [],
+   "options": [],
+   "patch": ""
+  }
+ ],
+ "needs_files": [],
+ "notes": "Red run: logs/w2scripts-p3-red (9 of the 10 new tests failed; the tenth is the neighbour case of task 18). Final run: logs/w2scripts-p3-final (tasks, repo, isolation/static, parity, linked-start, render-fresh: 182 pass, 0 fail). The new option forms pass the pre-bash guard of all four renders without a block or ask (logs/w2scripts-p3-guard). No existing test expectation changed. The skill line for edit now says that an edit replaces the whole list, which is half of R4-SKPROJ-V1; the counts edit should print and the --verify text of R4-SKPROJ-04 are still open. Seen, not changed: a single-value option given twice (--depends-on a --depends-on b) keeps only the last value without a word."
+}

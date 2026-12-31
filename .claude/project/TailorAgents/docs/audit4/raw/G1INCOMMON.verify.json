@@ -1,0 +1,126 @@
+{
+ "unit": "G1INCOMMON",
+ "verdicts": [
+  {
+   "id": "R4-G1INCOMMON-01",
+   "verdict": "confirmed",
+   "severity": "Medium",
+   "why": "Own copy of Backup-File/Clear-OlderBackup, run without -KeepOwnEdit: after the second changed merge only the installer's own first result is left as .bak, the owner's original is gone. common.ps1:928, :1242 and codex/install.ps1:389 all call it that way. MANUAL.md:103 and D-105 accept that older generations go, so this is a request to change that decision, not a slip. It is not refuted by D-105 because RR-INST-02 later treated the same loss as a regression and fixed it for the tree copy only (docs/audit3/STATUS.md:28 records the harm). Not run on an install.",
+   "how": "run",
+   "route": "owner",
+   "route_why": "class 3: reverses the accepted cost of D-105 (only the newest backup stays)",
+   "better_fix": "Pruning by a recorded hash does not work well for the merged files: Claude Code and Codex rewrite settings.json and config.toml themselves, so most backups would match no recorded text and pile up. For merged files keep the oldest and the newest backup (at most two). For hooks/tailor-agents.json, a file the installer writes whole, use the recorded hash with -KeepOwnEdit as the tree copy does. Leave pc-profile.json, machine.md, selection.json and clients.json as they are. Tell the owner that a kept old config backup may hold tokens for longer. Do the text together with R4-INCOMMON-10.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-G1INCOMMON-02",
+   "verdict": "confirmed",
+   "severity": "Medium",
+   "why": "Own copy of Copy-TreeFile and Backup-File with .claude/skills as a symbolic link to .agents/skills: after one run with both clients the .bak holds Claude's text and the owner's edit is gone, live file = Codex's text. Nothing in install.ps1 or common.ps1 resolves links or compares roots. One detail is wrong: later installs do not add one more backup each time; over five runs with changing repo texts exactly one .bak stayed. Linked skill folders are an unusual set-up, but the edit is lost for good, so Medium holds. The junction form itself was not run on Windows.",
+   "how": "run",
+   "route": "win-session",
+   "route_why": "installer logic that overwrites and backs up files on the PC",
+   "better_fix": "Do the Backup-File part first, it is small and enough to stop the loss: when <file>.bak-<this run's stamp> exists, keep it and do not copy again. For the check of the roots, resolve links on every existing parent folder (ResolveLinkTarget on the folder alone misses a linked parent), and compare only different clients with each other: a config dir that is itself a link to a dotfiles folder must stay allowed.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-G1INCOMMON-03",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "install.ps1:109 replaces the client's entry without comparing, and Test-ClientSetup (remove.ps1:262) and uninstall.ps1:136-140 look only in the folder of the current variable; nothing reads the old folder from clients.json. Step 2 of the scenario is only partly right: pwsh -NoProfile started from a window whose profile set the variable inherits it, so it needs a start from another shell or a variable that was removed or changed. The guards lose the old folder only in sessions that do not have the variable (foreignRoots also lists $CLAUDE_CONFIG_DIR and the others).",
+   "how": "read",
+   "route": "win-session",
+   "route_why": "changes which set-up uninstall.ps1 removes",
+   "better_fix": "Do not make it an issue: people use two config dirs on purpose (one variable value per account), and an issue would give exit 1 and drop the client's sync-state records on every change between them. Print a step with both paths, and only while the old folder still holds repo-files.json. Keep the old folder in the client's `roots` list of clients.json, which foreign.js already reads, or teach recordedFolders the new key. uninstall.ps1 should name the other folder and how to remove it (run again with the variable set), not remove it unasked.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-G1INCOMMON-04",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "The only write of repo-files.json is common.ps1:1042, after the whole loop at 969-975; an error in the loop goes to the catch at install.ps1:248, so neither Move-RetiredRepoFile nor the record runs (install.test.mjs:330 pins that the error is reported, not what the record says). A plain second install repairs both cases, because identical files are recorded again, so the damage needs an uninstall (A) or a pull that removes the file (B) before that second run: Low is right.",
+   "how": "read",
+   "route": "win-session",
+   "route_why": "installer logic that copies and retires files",
+   "better_fix": "As suggested, with three limits: a file the stopped run did not reach keeps its previous hash; no file is retired in a run that stopped; the hash is recorded after the copy of that file ended. If the loop goes on past a locked file, that file keeps its previous hash too, and R4-G1INCOMMON-05 must see the issue.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-G1INCOMMON-05",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "install.ps1:153-154 retires inside the tree copy and merges after it; Read-LiveJson (common.ps1:1229-1232) leaves a config with comments alone, and nothing checks whether it names a retired file. The hook commands are node \"<config>/hooks/cc/<file>\", so a missing file ends in exit 1; CLIENT-FACTS row 191 records that this fails open in Codex. It needs a renamed or removed hook file and a config the merge refuses at the same time, so Low.",
+   "how": "read",
+   "route": "win-session",
+   "route_why": "installer logic that moves files, and its order",
+   "better_fix": "Simpler and safer than asking which files are named: when Merge-ClientConfig added an issue, retire nothing in this run and keep the old entries in repo-files.json, so the next clean run retires them. Keeping only the named file would break it anyway, because it loads others of hooks/cc (R4-INREMOVE-05), and Get-StillNamedFile is in remove.ps1, which install.ps1 does not load. DESIGN.md:47 states the present order and needs the new one.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-G1INCOMMON-06",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Save-SyncState, Clear-SyncState, Save-ClientFolder and Save-Selection read the whole file, change it and write it; a search of install.ps1, uninstall.ps1, sync.ps1 and installer/ finds no lock, while install.ps1:69 names parallel runs as a case. Write-Utf8LfFile keeps each file whole, so only entries are lost, and the next install of that client writes them again. Not reproduced.",
+   "how": "read",
+   "route": "fix-here-win",
+   "route_why": "adds a lock; needs a run on Windows",
+   "better_fix": "A fixed mutex name would make the installer tests stop or wait for each other: run-tests.mjs runs several files at once, each with its own LOCALAPPDATA. Build the name from a hash of the data folder's full path (%LOCALAPPDATA%\\TailorAgents, lower case). Treat AbandonedMutexException as taken. A lock only around each read-change-write would also cure the lost entries without holding up a second client's long install.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-G1INCOMMON-07",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Both catches are bare (common.ps1:165 and :345) and Save-SyncState writes what Read-SyncState gave it. The scenarios are narrower than written: on Windows a file that another program holds without sharing can as a rule not be moved or replaced either, so Move-Item at :168 or the move in Write-Utf8LfFile throws and the record stays, unless the lock ends in the moment between. The usual result is therefore a false \"is not valid JSON ... was set aside\" issue and a stopped client. A sync-state.json that really is broken is emptied to one client's keys without a word in every case.",
+   "how": "read",
+   "route": "fix-here-win",
+   "route_why": "error handling in common.ps1; file locks need Windows",
+   "better_fix": "Read the bytes with a few short retries on IOException and let the last error through with the path; catch only the parse. The silent empty answer of Read-SyncState is meant for sync.ps1's reading (comment at :343), so keep it there with a warning, and only let Save-SyncState and Clear-SyncState refuse to write over a file they could not read.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-G1INCOMMON-08",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Own copy of the branch: a record entry ../other/file.md with a fitting hash moves the file outside the folder to .bak, and Get-FileHash on a folder throws, which would stop the client's install on each run. remove.ps1:252-253 has the check, common.ps1:1023-1033 has none. It needs a wrong record, so Low.",
+   "how": "run",
+   "route": "win-session",
+   "route_why": "installer logic that moves files",
+   "better_fix": "As suggested, but print a step, not an issue, and drop the entry from the new record: kept and reported as an issue it would give exit 1 and clear the sync-state records on every run.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-G1INCOMMON-09",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Run in pwsh after Set-Location: GetFullPath('../inner') resolves from the folder the process started in, GetUnresolvedProviderPathFromPSPath from the prompt's folder. sync.ps1:39 and :72 and common.ps1:482/489 use the first. The manual shows only pwsh -File without these parameters, where both folders are the same, so Low.",
+   "how": "run",
+   "route": "fix-here-win",
+   "route_why": "path parameters of sync.ps1",
+   "better_fix": "sync.ps1:39 runs before common.ps1 is loaded and line 40 reuses $RepoDir, so load common.ps1 through $PSScriptRoot first or resolve in place. Wrap the result in [IO.Path]::GetFullPath, because line 77 counts on it to spell out 8.3 short names. Leave Get-FullPath itself as it is.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-G1INCOMMON-10",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Assert-ScratchHome compares write roots only with five fixed folders below the real profile (common.ps1:45, :413) and scratchEnv spreads process.env, so a config folder moved by a variable the helper does not override would be accepted. Today the helper sets all four variables, so it needs a later mistake.",
+   "how": "read",
+   "route": "fix-here-win",
+   "route_why": "test safety net; needs a run on Windows",
+   "better_fix": "Only the first half of the fix: add the folder each client's variable (with envChild) names in User and Machine scope to $forbidden. Refusing every root outside HOME breaks install.test.mjs:388, :406 and :431, which put XDG_CONFIG_HOME and CODEX_HOME beside the scratch home on purpose, and the suggested test asks for the opposite of them. A variable set only in a shell profile is not in the registry: let helpers.mjs also hand the config-dir values of its own process.env to the check. Test the check with such a handed-over value, not with the real registry.",
+   "duplicate_of": "",
+   "settles": ""
+  }
+ ],
+ "new_findings": []
+}

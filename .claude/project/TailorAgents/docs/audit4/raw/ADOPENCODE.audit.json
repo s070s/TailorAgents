@@ -1,0 +1,444 @@
+{
+ "unit": "ADOPENCODE",
+ "read_full": [
+  "clients/opencode/files/hooks/guard-core.mjs",
+  "clients/opencode/files/plugins/guards.js",
+  "tests/opencode/guard-core.test.mjs",
+  "tests/opencode/modes.test.mjs",
+  "docs/OPENCODE-FACTS.md",
+  "core/hooks/cc/patch.js",
+  "core/hooks/cc/quick-sweep.js",
+  "core/hooks/cc/client.js",
+  "core/hooks/cc/pre-read.js"
+ ],
+ "read_part": [
+  {
+   "path": "core/hooks/cc/stop.js",
+   "why": "transcript and stop_hook_active handling only; belongs to HKSESS"
+  },
+  {
+   "path": "core/hooks/cc/pre-edit-write.js",
+   "why": "path handling and main body only; belongs to HKFILES"
+  },
+  {
+   "path": "core/hooks/cc/session-start.js",
+   "why": "input fields and sources the plugin uses"
+  },
+  {
+   "path": "clients/opencode/files/opencode.json",
+   "why": "permission rules and MCP servers"
+  },
+  {
+   "path": "docs/PARITY.md",
+   "why": "rows that name OpenCode"
+  }
+ ],
+ "not_read": [],
+ "seeds": [
+  {
+   "seed": "baseline: guard-core test 'config files follow OpenCode's order...' fails on Linux: platform effect or defect?",
+   "result": "wrong",
+   "why": "Platform effect, no defect. systemConfigFolder() returns /etc/opencode on Linux, while the test expects the scratch folder it sets through ProgramData, which only the win32 branch reads (base-1.ndjson: actual ../../../../../etc/opencode/opencode.json, expected program-data/opencode/opencode.json). On Windows both agree. The order itself matches the published 2.3.0 source, except OPENCODE_CONFIG_CONTENT (finding 04)."
+  }
+ ],
+ "findings": [
+  {
+   "id": "R4-ADOPENCODE-01",
+   "clients": [
+    "opencode"
+   ],
+   "windows_only": false,
+   "verified_live": false,
+   "fix_skill": "tdd",
+   "area": "1.18",
+   "area_name": "Security",
+   "severity": "High",
+   "reason": "Edits of the installed guards or of another client's settings pass when the path starts with ~/ (or /c/ on Windows)",
+   "title": "write, edit and patch with a ~/ or /c/ path skip the installed-guard and other-client checks",
+   "location": [
+    "clients/opencode/files/hooks/guard-core.mjs:267",
+    "clients/opencode/files/hooks/guard-core.mjs:269",
+    "clients/opencode/files/hooks/guard-core.mjs:325",
+    "clients/opencode/files/hooks/guard-core.mjs:327",
+    "clients/opencode/files/hooks/guard-core.mjs:330",
+    "clients/opencode/files/hooks/guard-core.mjs:735"
+   ],
+   "symbol": "resolveFrom, editPayloads, shellRefusal",
+   "evidence": "guard-core.mjs:269 `return path.resolve(directory, filePath);`. Trial ADOPENCODE-p3: write ~/.config/opencode/plugins/guards.js => allowed, ~/.config/opencode/opencode.json => allowed, ~/.codex/config.toml => allowed; the same guards.js by absolute path => REFUSED. Trial p1: patch 'Update File: ~/.codex/config.toml' => allowed; read of ~/.claude/settings.json => REFUSED. published npm package @opencode/core 2.3.0 (the version the repo targets), src/file-access.ts resolvePath, run here: '~/.claude/settings.json' => /home/me/.claude/settings.json; edit, write, patch and the shell workdir all go through it, and it also turns /c/x, /cygdrive/c/x and /mnt/c/x into C:/x on Windows (FSUtil.windowsPath). path.win32.resolve('C:\\\\proj','/c/Users/me/.codex') = C:\\c\\Users\\me\\.codex.",
+   "scenario": "1. The model calls write with path ~/.config/opencode/opencode.json or ~/.claude/settings.json. 2. The plugin turns it into <project>/~/.claude/settings.json before pre-edit-write.js sees it, so that script's own ~ and /c/ handling never applies. 3. The guard allows it. 4. OpenCode expands ~ to the home folder and overwrites the guard file or the other client's settings. On Windows /c/Users/... does the same, for the shell workdir too (~ in workdir is caught by its text). The other way round, a plan child's scratch file under /c/.../Temp/opencode is refused.",
+   "root_cause": "The plugin resolves paths with plain path.resolve, not the way OpenCode does; the pre-resolved text hides the ~ or /c/ start from the guard scripts.",
+   "fix": "Resolve as OpenCode does: map /x/, /x:/, /cygdrive/x/ and /mnt/x/ to X:/ on Windows, then ~ , ~/ and ~\\ to the home folder, then path.resolve. Use it in resolveFrom, and expand patch paths before patch.editPayloads and patchDeletionAsk get them (or pass the raw path plus cwd: pre-edit-write.js expands it itself).",
+   "fix_files": [
+    "clients/opencode/files/hooks/guard-core.mjs",
+    "core/hooks/cc/patch.js",
+    "tests/opencode/guard-core.test.mjs"
+   ],
+   "test_idea": "write, edit and patch (update, move target, delete) of ~/.codex/config.toml, ~/<own config dir>/plugins/guards.js and, on Windows, /c/... forms are refused; the workdir /c/<home>/.codex is refused; ~/project/a.ts passes."
+  },
+  {
+   "id": "R4-ADOPENCODE-02",
+   "clients": [
+    "opencode"
+   ],
+   "windows_only": false,
+   "verified_live": false,
+   "fix_skill": "tdd",
+   "area": "1.1",
+   "area_name": "Correctness",
+   "severity": "High",
+   "reason": "Every enabled MCP server is unusable on OpenCode: its tools are reachable only through the tool the guards refuse",
+   "title": "The refusal of execute (Code Mode) also switches off all MCP tools",
+   "location": [
+    "clients/opencode/files/hooks/guard-core.mjs:97",
+    "clients/opencode/files/hooks/guard-core.mjs:101",
+    "clients/opencode/files/hooks/guard-core.mjs:809",
+    "clients/opencode/files/opencode.json:97",
+    "docs/OPENCODE-FACTS.md:122"
+   ],
+   "symbol": "CODE_TOOLS, CODE_TOOL_REFUSAL, mcp.servers",
+   "evidence": "guard-core.mjs:101 `const CODE_TOOLS = new Set(['execute']);`. published npm package @opencode/core 2.3.0 (the version the repo targets): src/tool/mcp.ts adds every MCP tool with `codemode: tool.codemode !== false`; src/tool.ts snapshot offers directly only tools with `tool.options?.codemode === false`, the rest only inside execute; the server key is described as 'Expose this server's tools through Code Mode. Defaults to true.' opencode.json sets no codemode key and no execute rule. This fits the probe in OPENCODE-FACTS.md:122 (the script saw only tools.opencode.*). The same source answers the open question there: nested calls run through `run` = beforeExecute + executeTool, so they do fire execute.before, with the id of the execute call.",
+   "scenario": "1. The owner enables playwright, github or microsoft-docs in opencode.json. 2. OpenCode lists its tools only in the Code Mode catalog. 3. The model calls execute; the plugin refuses with 'Use: the shell tool for commands and the edit, write or patch tools'. 4. No MCP tool can ever be called, and nothing says why.",
+   "root_cause": "execute was refused as an unguarded code runner without knowing that OpenCode 2.3 puts all MCP tools behind it by default.",
+   "fix": "Turn Code Mode off instead of refusing its only door: the rule { action: execute, resource: *, effect: deny } in opencode.json makes OpenCode offer MCP tools directly (src/tool.ts whollyDisabled), where execute.before guards each one; or set codemode: false on each server. Keep the refusal as a backstop, let its text name that setting, and record the source in OPENCODE-FACTS section 11. Config values are the owner's decision; it replaces the reason of D-75, not its protection.",
+   "fix_files": [
+    "clients/opencode/files/opencode.json",
+    "clients/opencode/files/hooks/guard-core.mjs",
+    "docs/OPENCODE-FACTS.md",
+    "tests/opencode/config.test.mjs"
+   ],
+   "test_idea": "Config test: the last execute rule is a deny on *, or every mcp server has codemode false. Live on Windows: enable microsoft-docs and call one of its tools."
+  },
+  {
+   "id": "R4-ADOPENCODE-03",
+   "clients": [
+    "opencode"
+   ],
+   "windows_only": false,
+   "verified_live": false,
+   "fix_skill": "tdd",
+   "area": "1.9",
+   "area_name": "Concurrency",
+   "severity": "Medium",
+   "reason": "A waiting rm or git push dialog is approved by itself when the user answers another dialog with \"always\"",
+   "title": "Answering one permission dialog with always releases every other waiting guard dialog",
+   "location": [
+    "clients/opencode/files/hooks/guard-core.mjs:838",
+    "clients/opencode/files/hooks/guard-core.mjs:844",
+    "clients/opencode/files/hooks/guard-core.mjs:848",
+    "tests/opencode/guard-core.test.mjs:474"
+   ],
+   "symbol": "evaluatePermission",
+   "evidence": "guard-core.mjs:838 `pendingAsks.delete(callId);` at the first evaluation. published npm package @opencode/core 2.3.0 (the version the repo targets), src/permission.ts reply: after an `always` answer it loops over all pending requests, runs `evaluateInput` (which triggers the evaluate hook again) and releases each one whose effect is allow. Trial ADOPENCODE-p3: first evaluation of A (git push) and B (rm -rf build, another session): ask ask; B evaluated again: allow, also when the native rule says ask.",
+   "scenario": "1. Two calls wait for an answer: git push in one session, rm -rf build in a subagent or a second session of the project. 2. The user picks 'always' for git push. 3. OpenCode evaluates the waiting rm again; the plugin has forgotten its ask and answers allow. 4. rm runs without the user having answered its dialog.",
+   "root_cause": "An ask is dropped at its first evaluation, although OpenCode may evaluate the same call again while the dialog is open.",
+   "fix": "Keep the ask, marked as shown, until execute.after of that call or the end of the turn (succeeded, failed, interrupted), and answer ask with the reason on every evaluation of the same call and action. The log line in afterTool then only counts asks never shown.",
+   "fix_files": [
+    "clients/opencode/files/hooks/guard-core.mjs",
+    "tests/opencode/guard-core.test.mjs"
+   ],
+   "test_idea": "Two pending asks, evaluate both, evaluate the second again: still ask with the reason; after execute.after the entry is gone. The assertions 'the pending ask was used by the first evaluation' and 'a later ask of the call is lifted' change."
+  },
+  {
+   "id": "R4-ADOPENCODE-04",
+   "clients": [
+    "opencode"
+   ],
+   "windows_only": false,
+   "verified_live": false,
+   "fix_skill": "tdd",
+   "area": "1.1",
+   "area_name": "Correctness",
+   "severity": "Medium",
+   "reason": "Commands can be checked in the wrong shell language, so blocked commands pass",
+   "title": "The shell language is read once at start, but OpenCode reloads its config and can run another shell than the configured one",
+   "location": [
+    "clients/opencode/files/hooks/guard-core.mjs:574",
+    "clients/opencode/files/hooks/guard-core.mjs:579",
+    "clients/opencode/files/hooks/guard-core.mjs:1020",
+    "clients/opencode/files/hooks/guard-core.mjs:499",
+    "docs/OPENCODE-FACTS.md:25"
+   ],
+   "symbol": "createGuards (shellDialect), configFiles, shell create.before hook",
+   "evidence": "guard-core.mjs:574 `OpenCode reads its config once at start, and so does the plugin.` published npm package @opencode/core 2.3.0 (the version the repo targets): src/config.ts watches the config files and publishes config.updated; src/config/plugin/shell.ts reloads the shell on it. Trial ADOPENCODE-p3: project shell bash.exe, `Start-Process git stash` allowed; opencode.json changed to pwsh: still allowed; plugin started anew: REFUSED (never stash changes). A write of the project's opencode.json by the agent is allowed. src/shell/select.ts: a configured shell that is not on disk falls back to pwsh or powershell, an unset one takes %SHELL% first; OPENCODE_CONFIG_CONTENT is read after the project files. configFiles knows none of these.",
+   "scenario": "1. A project's opencode.json gets or changes its shell key while OpenCode runs, or Git Bash was moved, so the configured bash.exe is missing. 2. OpenCode runs the next commands in pwsh. 3. The plugin still checks them as Bash. 4. PowerShell forms such as Start-Process git stash pass unchecked.",
+   "root_cause": "The plugin guesses the shell from files at start instead of using the shell OpenCode reports for the call.",
+   "fix": "In the create.before hook compare shellDialectOf(event.shell), the program OpenCode really starts, with the language the running call was checked in, and throw a refusal when they differ; then use the reported shell for later calls. Read the config again on a config.updated event. Correct the comment and OPENCODE-FACTS line 25.",
+   "fix_files": [
+    "clients/opencode/files/hooks/guard-core.mjs",
+    "docs/OPENCODE-FACTS.md",
+    "tests/opencode/guard-core.test.mjs"
+   ],
+   "test_idea": "Guards made with a bash config, create.before with shell pwsh.exe: refused, and the next Start-Process git stash is checked as PowerShell. A changed project file plus config.updated switches the language."
+  },
+  {
+   "id": "R4-ADOPENCODE-05",
+   "clients": [
+    "opencode"
+   ],
+   "windows_only": false,
+   "verified_live": false,
+   "fix_skill": "tdd",
+   "area": "1.20",
+   "area_name": "Compatibility",
+   "severity": "Medium",
+   "reason": "Ordinary GitHub and browser MCP calls are refused on OpenCode and pass on Claude Code",
+   "title": "MCP calls are checked as if they were file tools: repository paths, web addresses and file contents are refused",
+   "location": [
+    "clients/opencode/files/hooks/guard-core.mjs:394",
+    "clients/opencode/files/hooks/guard-core.mjs:385",
+    "clients/opencode/files/hooks/guard-core.mjs:812",
+    "clients/opencode/files/hooks/guard-core.mjs:813",
+    "core/hooks/cc/pre-read.js:38",
+    "core/hooks/cc/pre-read.js:50"
+   ],
+   "symbol": "pathLikeInput, pathTexts, beforeTool",
+   "evidence": "guard-core.mjs:813 `tool_name: READ_TOOLS.get(tool) || tool` sends github_x, while pre-read.js:38 knows MCP tools by `/^mcp__/`. Trial ADOPENCODE-p1: pathLikeInput({owner,repo,path:'/'}) = {\"path\":\"/\"}; github_get_file_contents {owner,repo,path:'/'} REFUSED '/ holds another agent client's folder'; playwright_browser_navigate https://github.com/o/r/blob/main/.env and https://example.com/docs/server.key REFUSED as secret file; github_push_files with files [{path:'.gitignore',content:'.env'}] REFUSED. The last three with the mcp__ name: exit 0; tests/hooks/pre-read.test.mjs:109 expects exit 0 for the first.",
+   "scenario": "1. The model lists the root of a GitHub repository, opens a web page whose address ends in .env or .key, or pushes a .gitignore. 2. pathLikeInput drops owner and repo, which pre-read.js needs to see a remote path, and passes every text below a key such as files (contents too) as a path. 3. The call is refused as a secret file or another client's folder.",
+   "root_cause": "pathLikeInput throws away the fields and names pre-read.js decides by, and the tool name lacks the mcp__ mark. Finding R4-HKFILES-09 is the same name gap in the Copilot adapter.",
+   "fix": "Send the tool name as mcp__<tool> for tools that are not in READ_TOOLS, keep owner and repo when both are texts, and below a path-like key take only nested fields that are path-like themselves or wholly a path (not content, text or body). Do it together with R4-HKFILES-02, which concerns spaces in mcp__ paths.",
+   "fix_files": [
+    "clients/opencode/files/hooks/guard-core.mjs",
+    "tests/opencode/guard-core.test.mjs"
+   ],
+   "test_idea": "Allowed: get_file_contents {owner,repo,path:'/'}, navigate to https://example.com/docs/server.key, push_files with content '.env'. Refused as before: {path:'<project>/.env'}, file:///<home>/.claude/settings.json, {options:{filePath:'~/.claude/settings.json'}}."
+  },
+  {
+   "id": "R4-ADOPENCODE-06",
+   "clients": [
+    "opencode"
+   ],
+   "windows_only": false,
+   "verified_live": false,
+   "fix_skill": "tdd",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Low",
+   "reason": "After one error of the event stream the stop check is off until OpenCode restarts, with only a log line",
+   "title": "The event stream is never opened again after it fails or ends",
+   "location": [
+    "clients/opencode/files/hooks/guard-core.mjs:1005",
+    "clients/opencode/files/hooks/guard-core.mjs:1007",
+    "clients/opencode/files/hooks/guard-core.mjs:1009"
+   ],
+   "symbol": "followEvents",
+   "evidence": "guard-core.mjs:1007 `for await (const event of ctx.event.subscribe({ signal: controller.signal })) onEvent(event);` stands in one try without a loop. Trial ADOPENCODE-p1 with a stream that throws once: 'subscriptions 1 follow-ups 0 note false' with uncommitted work present. A stream that just ends is not even logged.",
+   "scenario": "1. The stream throws or ends while the background service runs for days. 2. Finished turns, new sessions' parents and assistant texts are no longer seen. 3. No session gets the check for uncommitted files, wip memory or attribution, and nobody is told.",
+   "root_cause": "followEvents runs once and treats every end as final.",
+   "fix": "Loop until the signal is aborted: subscribe again after a short, growing pause, log an unexpected end too, and after several failures in a row add a note to the model requests like GUARDS_INACTIVE_NOTE.",
+   "fix_files": [
+    "clients/opencode/files/hooks/guard-core.mjs",
+    "tests/opencode/guard-core.test.mjs"
+   ],
+   "test_idea": "A fake stream that throws once, then works: a turn finished afterwards still gets its follow-up."
+  },
+  {
+   "id": "R4-ADOPENCODE-07",
+   "clients": [
+    "opencode"
+   ],
+   "windows_only": false,
+   "verified_live": false,
+   "fix_skill": "tdd",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Low",
+   "reason": "One failed start of node leaves a false \"guards inactive\" note and extra dialogs until restart",
+   "title": "The node-missing state is never cleared, although the guards run again",
+   "location": [
+    "clients/opencode/files/hooks/guard-core.mjs:572",
+    "clients/opencode/files/hooks/guard-core.mjs:573",
+    "clients/opencode/files/hooks/guard-core.mjs:718",
+    "clients/opencode/files/hooks/guard-core.mjs:845",
+    "clients/opencode/files/hooks/guard-core.mjs:910"
+   ],
+   "symbol": "nodeMissing",
+   "evidence": "guard-core.mjs:718 `if (result.spawnError === 'ENOENT') nodeMissing = true;` and nothing sets it back. Trial ADOPENCODE-p1: node absent at start, then present: `find / -name x` is REFUSED by pre-bash, the system prompt still says 'guards inactive: node was not found on PATH, so none of the guard scripts ... ran', and a native ask stays ask.",
+   "scenario": "1. node is replaced by an update while OpenCode runs, and one spawn fails. 2. Later calls are guarded again. 3. Every request still tells the model that no guard ran and to install Node.js, and commands with a native ask rule show dialogs the owner does not want.",
+   "root_cause": "The flag is only ever set.",
+   "fix": "Set nodeMissing to false in run() when a script did start (no spawnError).",
+   "fix_files": [
+    "clients/opencode/files/hooks/guard-core.mjs",
+    "tests/opencode/guard-core.test.mjs"
+   ],
+   "test_idea": "nodeCommand names a file that appears after the first call: the next request has no inactive note and a native ask is lifted."
+  },
+  {
+   "id": "R4-ADOPENCODE-08",
+   "clients": [
+    "opencode"
+   ],
+   "windows_only": false,
+   "verified_live": false,
+   "fix_skill": "tdd",
+   "area": "1.9",
+   "area_name": "Concurrency",
+   "severity": "Low",
+   "reason": "The stop follow-up can land in a new turn, and that turn then gets no stop check of its own",
+   "title": "A prompt sent while the stop check runs still gets the old follow-up and loses its own check",
+   "location": [
+    "clients/opencode/files/hooks/guard-core.mjs:955",
+    "clients/opencode/files/hooks/guard-core.mjs:972",
+    "clients/opencode/files/hooks/guard-core.mjs:974",
+    "clients/opencode/files/hooks/guard-core.mjs:888"
+   ],
+   "symbol": "turnFinished, prompt",
+   "evidence": "guard-core.mjs:972 `state.stopPromptSent = true;` is set after the awaited stop.js, whatever happened meanwhile. Trial ADOPENCODE-p1: new prompt accepted during the check: 0 follow-ups; after the old check: 1; after the new turn finished with uncommitted work: still 1.",
+   "scenario": "1. A turn ends and stop.js starts (git status and workflow.mjs take a moment on Windows). 2. The user sends the next task; prompt() clears stopPromptSent. 3. The old check then sends 'uncommitted changes ... commit the task's files' into the new turn and sets stopPromptSent. 4. The new turn ends as stop_hook_active, so its own uncommitted files are not reported.",
+   "root_cause": "The result of a check is not tied to the user prompt it was made for.",
+   "fix": "Count user prompts in the session state; turnFinished keeps the number it started with and drops its result when the number has changed.",
+   "fix_files": [
+    "clients/opencode/files/hooks/guard-core.mjs",
+    "tests/opencode/guard-core.test.mjs"
+   ],
+   "test_idea": "Push succeeded, call session.prompt before whenIdle: no follow-up for the old turn, one for the new turn."
+  },
+  {
+   "id": "R4-ADOPENCODE-09",
+   "clients": [
+    "opencode"
+   ],
+   "windows_only": false,
+   "verified_live": false,
+   "fix_skill": "tdd",
+   "area": "1.18",
+   "area_name": "Security",
+   "severity": "Low",
+   "reason": "The image tool can read images from and write into another client's folder unchecked",
+   "title": "experimental_image_generate is listed as a tool that touches no file, but it reads local images and saves to a path",
+   "location": [
+    "clients/opencode/files/hooks/guard-core.mjs:92",
+    "clients/opencode/files/hooks/guard-core.mjs:95",
+    "clients/opencode/files/hooks/guard-core.mjs:96"
+   ],
+   "symbol": "UNGUARDED_TOOLS",
+   "evidence": "guard-core.mjs:92 `built-in tools that touch no file by path`. published npm package @opencode/core 2.3.0 (the version the repo targets), src/tool/plugin/image-generate.ts input: images = 'Local file paths (relative to the session directory or absolute) or http(s) URLs', path = 'Where to save the image ... an existing file is overwritten'. Trial ADOPENCODE-p1: path <home>/.claude/a.png => allowed.",
+   "scenario": "1. The model edits or creates an image with a source or target in a folder that belongs to another client or to the installed set-up. 2. No guard runs; the file is read, or an existing image is overwritten. Only image files are affected, so the harm is small.",
+   "root_cause": "The tool list was made from the docs page, which does not show the inputs.",
+   "fix": "Take the tool out of UNGUARDED_TOOLS, send images and path to pre-read.js and path also to pre-edit-write.js.",
+   "fix_files": [
+    "clients/opencode/files/hooks/guard-core.mjs",
+    "tests/opencode/guard-core.test.mjs"
+   ],
+   "test_idea": "experimental_image_generate with path or images in another client's folder is refused; a project path passes."
+  },
+  {
+   "id": "R4-ADOPENCODE-10",
+   "clients": [
+    "opencode"
+   ],
+   "windows_only": false,
+   "verified_live": false,
+   "fix_skill": "tdd",
+   "area": "1.17",
+   "area_name": "User messages",
+   "severity": "Low",
+   "reason": "The message blames client.json when another file is missing",
+   "title": "The guards-inactive message names client.json also when patch.js or another module is missing",
+   "location": [
+    "clients/opencode/files/hooks/guard-core.mjs:37",
+    "clients/opencode/files/hooks/guard-core.mjs:40",
+    "clients/opencode/files/hooks/guard-core.mjs:554"
+   ],
+   "symbol": "clientError, inactiveGuards",
+   "evidence": "guard-core.mjs:554 `guards inactive: hooks/cc/client.json missing or invalid (${error.message})`, while the same try loads paths.js, patch.js and quick-sweep.js. Trial ADOPENCODE-p3 without patch.js: 'guards inactive: hooks/cc/client.json missing or invalid (Cannot find module './cc/patch.js' Require stack: ...' over several lines.",
+   "scenario": "1. One module is missing after a broken install. 2. Every tool call is refused with a text that points to a healthy client.json and a multi-line require stack. 3. The user or agent looks at the wrong file.",
+   "root_cause": "One catch and one fixed text for four modules.",
+   "fix": "Name the file that failed (the module of a MODULE_NOT_FOUND error, else client.json) and use only the first line of the error; say 'install.ps1 -Clients opencode' as REINSTALL_HINT does.",
+   "fix_files": [
+    "clients/opencode/files/hooks/guard-core.mjs",
+    "tests/opencode/guard-core.test.mjs"
+   ],
+   "test_idea": "Without patch.js the refusal names patch.js, not client.json, and is one line."
+  },
+  {
+   "id": "R4-ADOPENCODE-11",
+   "clients": [
+    "opencode"
+   ],
+   "windows_only": false,
+   "verified_live": false,
+   "fix_skill": "tdd",
+   "area": "1.1",
+   "area_name": "Correctness",
+   "severity": "Low",
+   "reason": "A harmless shell call is refused and has to be repeated",
+   "title": "An empty workdir is refused although OpenCode runs such a call in the project folder",
+   "location": [
+    "clients/opencode/files/hooks/guard-core.mjs:730",
+    "clients/opencode/files/hooks/guard-core.mjs:731"
+   ],
+   "symbol": "shellRefusal",
+   "evidence": "guard-core.mjs:731 `typeof input.workdir !== 'string' || input.workdir === ''`. Trial ADOPENCODE-p1: git status with workdir '' => REFUSED 'workdir is no folder path the guard can read'. published npm package @opencode/core 2.3.0 (the version the repo targets): resolvePath('/proj','') run here gives /proj; OpenCode itself strips empty optional texts for the subagent tool, so models do send them.",
+   "scenario": "1. A model fills the optional workdir with an empty text. 2. The guard refuses. 3. The call costs another round, each time.",
+   "root_cause": "Empty text is treated like a wrong type.",
+   "fix": "Treat '' as no workdir; keep the refusal for values that are no text.",
+   "fix_files": [
+    "clients/opencode/files/hooks/guard-core.mjs",
+    "tests/opencode/guard-core.test.mjs"
+   ],
+   "test_idea": "workdir '' runs like no workdir and starts no pre-read; workdir 7 stays refused."
+  },
+  {
+   "id": "R4-ADOPENCODE-12",
+   "clients": [
+    "opencode"
+   ],
+   "windows_only": false,
+   "verified_live": false,
+   "fix_skill": "none",
+   "area": "1.14",
+   "area_name": "Documentation",
+   "severity": "Low",
+   "reason": "Later work relies on facts that the published 2.3.0 source contradicts or already settles",
+   "title": "OPENCODE-FACTS and two comments hold open or outdated facts about nested calls, config reload and shell resources",
+   "location": [
+    "docs/OPENCODE-FACTS.md:25",
+    "docs/OPENCODE-FACTS.md:47",
+    "docs/OPENCODE-FACTS.md:122",
+    "docs/OPENCODE-FACTS.md:124",
+    "clients/opencode/files/hooks/guard-core.mjs:97",
+    "clients/opencode/files/hooks/guard-core.mjs:574"
+   ],
+   "symbol": "sections 1, 3 and 11",
+   "evidence": "FACTS:122 `do not fire execute.before`; published npm package @opencode/core 2.3.0 (the version the repo targets): they do (src/tool.ts run = beforeExecute + executeTool). FACTS:25 `The config is read at start`; src/config.ts watches the files and reloads. FACTS:47 `A shell call's resource is the command text`; src/tool/plugin/shell.ts passes one resource per parsed command (scan run here: 'cd $(git push)' gives 'cd $(git push)' and 'git push'). FACTS:124 (abort signal, awaited cleanup) `not recorded`; the plugin adapter closes the stream on abort and awaits the cleanup.",
+   "scenario": "1. An agent writes a permission rule or changes the plugin from these rows. 2. It writes rules for whole chained commands that OpenCode never compares, or keeps a workaround whose reason is gone.",
+   "root_cause": "The facts come from probes of 2.0.29 and docs pages; the npm source of the same version was not used.",
+   "fix": "Correct the four rows with the source file names of @opencode/core and @opencode/plugin 2.3.0, and shorten the two comments to the settled fact.",
+   "fix_files": [
+    "docs/OPENCODE-FACTS.md",
+    "clients/opencode/files/hooks/guard-core.mjs"
+   ],
+   "test_idea": "none needed beyond tests/opencode/facts-references.test.mjs"
+  },
+  {
+   "id": "R4-ADOPENCODE-13",
+   "clients": [
+    "opencode"
+   ],
+   "windows_only": false,
+   "verified_live": false,
+   "fix_skill": "tdd",
+   "area": "1.8",
+   "area_name": "Resource use",
+   "severity": "Low",
+   "reason": "Memory grows slowly in the background service that runs for days",
+   "title": "Session state is never dropped",
+   "location": [
+    "clients/opencode/files/hooks/guard-core.mjs:568",
+    "clients/opencode/files/hooks/guard-core.mjs:618",
+    "clients/opencode/files/hooks/guard-core.mjs:987",
+    "clients/opencode/files/hooks/guard-core.mjs:996"
+   ],
+   "symbol": "sessions, onEvent",
+   "evidence": "guard-core.mjs:568 `const sessions = new Map();`; a search of clients/opencode for sessions.delete and session.deleted finds nothing. Each entry keeps up to 40 whole prompt and answer texts plus the session-start text; line 996 stores texts for any session whose agent is not known yet.",
+   "scenario": "1. The background service stays up for days with many sessions and pasted prompts. 2. Every session's last 40 texts stay in memory of the OpenCode process, although stop.js reads only the last turn.",
+   "root_cause": "No clean-up on the end of a session and no limit on kept text.",
+   "fix": "Delete the entry and its pending asks on session.deleted, keep only the entries since the last user prompt, and drop the transcript once the turn's stop check has run.",
+   "fix_files": [
+    "clients/opencode/files/hooks/guard-core.mjs",
+    "tests/opencode/guard-core.test.mjs"
+   ],
+   "test_idea": "After a stop check the next transcript starts with the new prompt; session.deleted removes the state."
+  }
+ ]
+}

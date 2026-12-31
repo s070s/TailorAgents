@@ -1,0 +1,167 @@
+{
+ "packet": "w2-hooks-p1",
+ "tasks": [
+  {
+   "task": "OAP-AUD4-W2-HOOKS-01",
+   "outcome": "fixed",
+   "commits": [
+    "hooks: a missing module that a hook loads besides lib.js refuses the call or is reported, instead of ending with exit 1"
+   ],
+   "why": "loadLib takes the hook's own modules and loads them inside its guarded load: waitloop (pre-bash), git and wip (session-start, stop), procscan and with it waitloop (sweep). spellings needs no entry, foreign.js loads it. The new test also showed that without client.js './client' resolved to client.json, so the hook ran on with unchecked fields; boot.js now asks for ./client.js and refuses. A missing boot.js still ends with exit 1, as better_fix says: it holds the guarded load itself. The foreign.js-only test became a loop over every module each guard loads and the own modules of the other hooks.",
+   "tests": [
+    "tests/hooks/hook-lib.test.mjs > without any one module it loads, a hook reports it like a missing client.json: a guard refuses the call, no hook exits 1"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "renamed_tests": [
+    {
+     "old": "tests/hooks/hook-lib.test.mjs > claude > without foreign.js every guard refuses the call",
+     "new": "tests/hooks/hook-lib.test.mjs > claude > without any one module it loads, a hook reports it like a missing client.json: a guard refuses the call, no hook exits 1"
+    },
+    {
+     "old": "tests/hooks/hook-lib.test.mjs > opencode > without foreign.js every guard refuses the call",
+     "new": "tests/hooks/hook-lib.test.mjs > opencode > without any one module it loads, a hook reports it like a missing client.json: a guard refuses the call, no hook exits 1"
+    },
+    {
+     "old": "tests/hooks/hook-lib.test.mjs > copilot > without foreign.js every guard refuses the call",
+     "new": "tests/hooks/hook-lib.test.mjs > copilot > without any one module it loads, a hook reports it like a missing client.json: a guard refuses the call, no hook exits 1"
+    },
+    {
+     "old": "tests/hooks/hook-lib.test.mjs > codex > without foreign.js every guard refuses the call",
+     "new": "tests/hooks/hook-lib.test.mjs > codex > without any one module it loads, a hook reports it like a missing client.json: a guard refuses the call, no hook exits 1"
+    }
+   ],
+   "windows_checks": [],
+   "options": [],
+   "patch": ""
+  },
+  {
+   "task": "OAP-AUD4-W2-HOOKS-02",
+   "outcome": "fixed",
+   "commits": [
+    "post-edit-write: prettier, eslint, biome and a venv's ruff are found in the nearest folder up to the repo root and run where their config is found",
+    "post-edit-write: prettier and an .eslintrc eslint run where the nearest ignore file is, so a package's own tool leaves the files named in the root's ignore file alone",
+    "post-edit-write: prettier runs beside its node_modules, where its plugins are, and gets the ignore files by name; an .eslintrc eslint takes the ignore file beside its node_modules first"
+   ],
+   "why": "As in better_fix: node_modules/.bin and .venv/Scripts/ruff.exe are searched from the file up to the repo root, the nearest wins; the tool runs in the folder that holds its node_modules, and eslint in the folder of the nearest eslint.config.* below that. Biome gets the same rule for biome.json(c): tried with biome 2 hoisted to the root, a biome.json only in web/ makes a run from the root stop with 'Found a nested root configuration' (exit 1, reported as a finding), a run from web/ formats, also for a nested config with root: false. ruff keeps the repo root as working directory. Planned steps are objects now, because they carry a folder. Ignore files: the first fix round moved prettier to the folder of an ignore file, which review round 2 showed to be wrong twice (a plugin installed in the package only is not found from the repo root; a hoisted prettier or eslint no longer read the root's ignore file when the package has one too). Now prettier always runs in the folder that holds its node_modules; when another folder between the file and the repo root has a .gitignore or .prettierignore, all of them are named with --ignore-path, else no argument is added. Prettier 3 reads all of them, prettier 2 only the last, which is the .prettierignore of the tool's own folder, else the nearest one. An .eslintrc eslint runs in its own folder when that has a .eslintignore or eslintIgnore, else in the nearest folder that has one. Tried through the hook against the base with real prettier 3 and 2 and eslint 8.57.1 (log w2hk-r2fix-real): the package's prettier with prettier-plugin-organize-imports formats beside a root .gitignore or .prettierignore and leaves the ignored file; every hoisted case has the base's result. Changes from the base that stay: a hoisted prettier 3 also honours the .gitignore and .prettierignore of a folder below the root; prettier 2 honours a .gitignore when no .prettierignore exists and the .gitignore is not only in its own folder. Limits: with several ignore files prettier 2 reads only the last named and eslint only one per run.",
+   "tests": [
+    "tests/hooks/post-edit-write.test.mjs > post-edit-write finds a tool installed in a subfolder of the repo and runs it in the folder that holds its node_modules",
+    "tests/hooks/post-edit-write.test.mjs > post-edit-write runs the ruff of the nearest .venv (skips on Windows: a script cannot stand in for ruff.exe)",
+    "tests/hooks/post-edit-write.test.mjs > post-edit-write runs a hoisted eslint or biome in the folder of the nearest eslint.config.* or biome.json(c), and an .eslintrc eslint where its ignore file is",
+    "tests/hooks/post-edit-write.test.mjs > post-edit-write runs the .eslintrc eslint of a subfolder where the ignore file is, so an ignored file stays as it is",
+    "tests/hooks/post-edit-write.test.mjs > post-edit-write runs prettier in the folder that holds its node_modules, where it finds its plugins, and names the ignore files of the other folders"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "renamed_tests": [],
+   "windows_checks": [
+    "`node tools/run-tests.mjs tests/hooks/post-edit-write.test.mjs` on Windows (.cmd shims and their working directory); an edit in a project whose .venv lies in a subfolder runs that ruff.exe"
+   ],
+   "options": [],
+   "patch": ""
+  },
+  {
+   "task": "OAP-AUD4-W2-HOOKS-03",
+   "outcome": "fixed",
+   "commits": [
+    "post-edit-write: a second finding with the same text and the findings left out as (+n more) are sent instead of counting as known",
+    "post-edit-write: when equal findings are fixed, the ones already shown are not sent again as the ones only counted"
+   ],
+   "why": "The state holds per file and finding key the last count and the lines that were shown. More than the last count is new (the ones at a place not shown before first); the ones only counted in (+n more) come once a shown one is gone; an unchanged set stays silent, so the older test of 25 findings passes as it was. A state file of the old form (session temp file, a list of keys) counts as empty: a session running across the update gets its findings once more. When equal findings all moved, the hook names the right number but cannot tell which place is the new one. Review round 1: at most as many findings count as 'only counted' as there are at a place not shown before, so 25 equal findings cut to the 5 shown ones send nothing; both cases of the review are in the test.",
+   "tests": [
+    "tests/hooks/post-edit-write.test.mjs > post-edit-write sends a new finding whose text equals one already sent, and no old one again",
+    "tests/hooks/post-edit-write.test.mjs > post-edit-write sends the findings it only counted as (+n more) once one of the shown ones is gone"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "renamed_tests": [],
+   "windows_checks": [],
+   "options": [],
+   "patch": ""
+  },
+  {
+   "task": "OAP-AUD4-W2-HOOKS-04",
+   "outcome": "fixed",
+   "commits": [
+    "post-edit-write: ruff check --fix no longer deletes an import added before its first use, it is reported instead"
+   ],
+   "why": "--unfixable F401 after check --fix, as in better_fix; no 'n fixed' note. Real ruff 0.16.9 with these arguments on a file holding only 'import os': the import stays, F401 is printed, exit 1, which the hook sends as a finding.",
+   "tests": [
+    "tests/hooks/post-edit-write.test.mjs > post-edit-write runs ruff on a .py file only when the project configures ruff (ruff.toml, .ruff.toml or [tool.ruff])"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "renamed_tests": [],
+   "windows_checks": [],
+   "options": [],
+   "patch": ""
+  },
+  {
+   "task": "OAP-AUD4-W2-HOOKS-05",
+   "outcome": "fixed",
+   "commits": [
+    "post-edit-write: rustfmt gets the crate's edition and only the edited file's text, so async code passes and no other module is rewritten"
+   ],
+   "why": "The edition comes from the nearest Cargo.toml with a [package], or the [workspace.package] it inherits from; a manifest without one keeps rustfmt's 2015 (as cargo fmt), rustfmt.toml's edition decides where Cargo.toml names none, else 2021. The text goes in on stdin with the file's folder as working directory; the output is written back only on exit 0, non-empty and changed. newline_style follows the file's first line end, unless the project's rustfmt.toml sets another than Auto (tried with rustfmt 1.11.0: CRLF in, LF out without it). lib.run has a new input option (core/hooks/cc/proc.js, also through the worker thread for .cmd tools). The old test 'runs rustfmt on .rs and gofmt -w on .go files' looked for the file name in rustfmt's arguments, which is the defect (named in better_fix): split into the gofmt test and four rustfmt tests.",
+   "tests": [
+    "tests/hooks/post-edit-write.test.mjs > post-edit-write gives rustfmt only the edited file's text, in its folder, and writes the result back",
+    "tests/hooks/post-edit-write.test.mjs > post-edit-write leaves a .rs file as it is when rustfmt fails or prints nothing",
+    "tests/hooks/post-edit-write.test.mjs > post-edit-write tells rustfmt the edition of the crate, as cargo fmt does",
+    "tests/hooks/post-edit-write.test.mjs > post-edit-write keeps the line endings of a .rs file, unless the project's rustfmt.toml sets them"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "renamed_tests": [
+    {
+     "old": "tests/hooks/post-edit-write.test.mjs > claude > post-edit-write runs rustfmt on .rs and gofmt -w on .go files",
+     "new": "tests/hooks/post-edit-write.test.mjs > claude > post-edit-write runs gofmt -w on .go files"
+    },
+    {
+     "old": "tests/hooks/post-edit-write.test.mjs > opencode > post-edit-write runs rustfmt on .rs and gofmt -w on .go files",
+     "new": "tests/hooks/post-edit-write.test.mjs > opencode > post-edit-write runs gofmt -w on .go files"
+    },
+    {
+     "old": "tests/hooks/post-edit-write.test.mjs > copilot > post-edit-write runs rustfmt on .rs and gofmt -w on .go files",
+     "new": "tests/hooks/post-edit-write.test.mjs > copilot > post-edit-write runs gofmt -w on .go files"
+    },
+    {
+     "old": "tests/hooks/post-edit-write.test.mjs > codex > post-edit-write runs rustfmt on .rs and gofmt -w on .go files",
+     "new": "tests/hooks/post-edit-write.test.mjs > codex > post-edit-write runs gofmt -w on .go files"
+    }
+   ],
+   "windows_checks": [
+    "`node tools/run-tests.mjs tests/hooks/post-edit-write.test.mjs tests/hooks/hook-lib.test.mjs` on Windows: the stand-in rustfmt.cmd gets its stdin through the worker thread of proc.js, which does not run on Linux",
+    "edit a CRLF .rs file and an LF one with the real rustfmt.exe: each keeps its line endings"
+   ],
+   "options": [],
+   "patch": ""
+  },
+  {
+   "task": "OAP-AUD4-W2-HOOKS-06",
+   "outcome": "fixed",
+   "commits": [
+    "pre-read: an MCP path with a space in it is checked for a secret file's name, by its rooted start or its slash in a path field",
+    "pre-read: a slash command, a comment or a text with two rooted paths in an MCP field is not taken for one path with a space"
+   ],
+   "why": "As in better_fix, with the rooted start a little narrower to keep prose free: the drive, ~, variable or file: must be followed by a slash, and a text that starts with a slash needs a second folder level ('/renew the server.pem' is a slash command, '// reads ./.env' a comment). A text of more than one line and a web address stay prose. The check for other clients' folders is unchanged. Review round 1: the first folder of a text that starts with a slash holds no space, and outside a field named for a path a second rooted start after a space makes the text prose.",
+   "tests": [
+    "tests/hooks/pre-read.test.mjs > the new cases in SECRET_CASES ('an MCP path with a space ...' and its neighbours; review round 1: 4 allowed forms and 3 that stay refused)"
+   ],
+   "red_first": true,
+   "verdict_changes": [
+    "allow -> refuse: one-line text of an MCP tool with a space, any field, that starts like C:/, ~/, $HOME/, ${HOME}/, $env:X/, %X%/, file:/ or /a/ and whose last part is a secret file's name (C:/Users/<Jane> Doe/app/.env, ~/my certs/server.pem, /c/My Projects/.env)",
+    "allow -> refuse: the same with any slash in a field named for a path (path, file, dir, folder, cwd, root, uri, location, source, target, dest), e.g. file: my app/.env",
+    "side effect, allow -> refuse: a one-line text in any MCP field that starts with a rooted path, goes on as prose or as a command line and ends in a relative path of a secret file ('/src/app/server.js reads certs/server.key', 'C:/tools/x.exe --cert a/server.pem'); a text cannot be told from a folder name with spaces here",
+    "still allowed: .env.example and other files below a folder with a space; prose, queries and issue bodies that name certs/server.key or src/.env; 'button Upload server.key' in a target field; /renew the server.pem and /renew the certs/server.pem; // reads ./.env and /* reads config/.env; outside a field named for a path, a text with a second rooted start after a space ('C:/app/a.js no longer reads C:/app/.env'); https://example.com/my certs/server.pem; texts with a line break"
+   ],
+   "renamed_tests": [],
+   "windows_checks": [],
+   "options": [],
+   "patch": ""
+  }
+ ],
+ "needs_files": [
+  "core/hooks/cc/proc.js"
+ ],
+ "notes": "proc.js (input option of run, 5 small lines) is outside the packet's list but in the chain's; R4-HKSESS-04 names it. pre-bash.js changed only in its loadLib line; the transcript replay of AGENTS.md needs the owner's PC."
+}

@@ -1,0 +1,66 @@
+{
+ "unit": "DIFF6",
+ "verdicts": [
+  {
+   "id": "R4-DIFF6-01",
+   "verdict": "confirmed",
+   "severity": "Medium",
+   "why": "No test names Read-ItemPick, Add-PickedApp, Read-YesNo or Assert-KeepName. uninstall.test.mjs starts uninstall.ps1 only with -NonInteractive; its one run that gives no -Parts checks the refusal, so uninstall.ps1:652 and :673 never run. toolkit.test.mjs:452 shows that a stand-in Read-Host works. The printed plan and the last \"Go ahead\" question lower the harm of a wrong pick, but this is untested code that decides which programs go. Not in findings.json; R4-INREMOVE-04 and -10 are behaviour faults of the same list.",
+   "how": "read",
+   "route": "fix-here-win",
+   "route_why": "functions move unchanged, plus tests; the pwsh tests run only on Windows",
+   "better_fix": "Move Get-AppPickName along with the other functions: Get-AppPickItem calls it, so a test that loads only installer/remove.ps1 fails without it. Move Assert-KeepName too and test it. The keep-all question (:652) and the final question (:705) stay in the main script; a source check can cover them. Do it together with the fixes of R4-INREMOVE-04 and -10, which change the same call.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-DIFF6-02",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "All four cases of rename-migration.test.mjs call runInstall. The former names occur elsewhere in tests/ only for toml-merge, the guards and allowed.json, so uninstall.ps1:642-645, sync.ps1:497 and the marker replacement at clients/codex/install.ps1:160 have no test. The code itself reads correct. Not in findings.json (no entry names the former folder or rename-migration).",
+   "how": "read",
+   "route": "fix-here-win",
+   "route_why": "tests only; they need pwsh and Windows",
+   "better_fix": "As proposed. Rename only the two marker lines of AGENTS.md: Test-CodexBlockChanged compares the rules text after them, so a former name put into that text would make the block count as changed and stay. Run sync.ps1 with -RepoDir on a scratch repo, because a test run that is not a dry run may not write into this repo.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-DIFF6-03",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Run on a copy of 7616908 for {\"full_suite\":\"always\"} and {\"test_writing\":false}: after set tests=off, line gives test_each_task=off test_end=off without tests=off, show gives tests=after (default) and the file loses tests; the prototype preset loses it too; tests=tdd gains test_each_task, test_end and test_scope. Low is right: it needs a hand-written invalid old value, and the line names the key as ignored. The proposed fix was tried in the copy: all these cases then keep the set value and workflow.test.mjs passes (273 of 273). Not in findings.json.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "script logic, testable on Linux",
+   "better_fix": "",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-DIFF6-04",
+   "verdict": "wrong",
+   "severity": "Low",
+   "why": "already filed as R4-INCOMMON-08. The defect is real (own snippet: [int] on 99999999999 throws), but the confirmed entry in findings.json already names uninstall.ps1:203 and :373 in its better_fix, with the pattern ^[0-9]{1,4}$. That pattern is also the better one: \\d{1,4} still throws on digits of other scripts (run). Its fix_files must gain uninstall.ps1 so that the two places are not lost.",
+   "how": "run",
+   "route": "",
+   "route_why": "",
+   "better_fix": "",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-DIFF6-05",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "The comment at workflow.test.mjs:463 contradicts workflow.mjs:360-361 and the later test \"tests=tdd or tests=off set alone keeps its new meaning\"; both came with commit 7771447. The condition at :464 skips tdd and off for no reason: with it removed the four cases pass (run). The comment at :1680 leaves out the strict column, while the check itself uses LEVEL_NAMES. Not in findings.json.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "test and comment text; the check gets stricter",
+   "better_fix": "",
+   "duplicate_of": "",
+   "settles": ""
+  }
+ ],
+ "new_findings": []
+}

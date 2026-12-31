@@ -1,0 +1,77 @@
+From bed62a02392cfb5fc4cd42d8ea2f2c395f86136e Mon Sep 17 00:00:00 2001
+From: s070s <owner@example.com>
+Date: Sun, 27 Dec 2026 12:26:19 +0000
+Subject: [PATCH] uninstall: a very long number in the list of programs and
+ tools or in -Tools is read as an unknown name instead of ending the run with
+ a conversion error
+
+---
+ installer/remove.ps1             |  2 +-
+ tests/install/uninstall.test.mjs | 17 +++++++++++++++++
+ uninstall.ps1                    |  2 +-
+ 3 files changed, 19 insertions(+), 2 deletions(-)
+
+diff --git a/installer/remove.ps1 b/installer/remove.ps1
+index 82822cf..4505725 100644
+--- a/installer/remove.ps1
++++ b/installer/remove.ps1
+@@ -650,7 +650,7 @@ function Read-ItemPick($AppItems, $Candidates) {
+         $tokens = @((Read-Host -Prompt $prompt).Trim() -split '[,\s]+' | Where-Object { $_ })
+         if ($tokens.Count -eq 0) { return @() }
+         if ('all' -in $tokens) { return $known }
+-        $names = @($tokens | ForEach-Object { if ($_ -match '^\d+$' -and [int]$_ -ge 1 -and [int]$_ -le $entries.Count) { $known[[int]$_ - 1] } else { $_ } })
++        $names = @($tokens | ForEach-Object { if ($_ -match $MenuNumberPattern -and [int]$_ -ge 1 -and [int]$_ -le $entries.Count) { $known[[int]$_ - 1] } else { $_ } })
+         if (@($names | Where-Object { $_ -notin $known }).Count -eq 0) { return @($names | Select-Object -Unique) }
+         $prompt = "Numbers go from 1 to $($entries.Count), names as listed; numbers or names, comma-separated, or all (empty = keep everything)"
+     }
+diff --git a/tests/install/uninstall.test.mjs b/tests/install/uninstall.test.mjs
+index 8a0836a..929397f 100644
+--- a/tests/install/uninstall.test.mjs
++++ b/tests/install/uninstall.test.mjs
+@@ -444,6 +444,7 @@ test('console: a number, a name or all in the one list picks what is uninstalled
+     { answers: ['5, python, 5'], tools: 'python', claude: '', codex: '' },
+     { answers: ['9', '4'], tools: 'hyperfine', claude: '', codex: '' },
+     { answers: ['0', '4'], tools: 'hyperfine', claude: '', codex: '' },
++    { answers: ['99999999999', '4'], tools: 'hyperfine', claude: '', codex: '' },
+     { answers: ['2, codex-desktop', ''], tools: '', claude: '', codex: '' },
+   ];
+   const result = runRemoveFunctions(newLayout('console-pick'), [
+@@ -466,6 +467,22 @@ test('console: a number, a name or all in the one list picks what is uninstalled
+   assert.match(result.output, /^Numbers go from 1 to 5, names as listed/m);
+ });
+ 
++test('-Tools takes numbers and names, and names a number too long for the list as unknown', { skip: noPwsh }, () => {
++  const layout = newLayout('tools-numbers');
++  const resolver = [
++    `$ast = [Management.Automation.Language.Parser]::ParseFile(${quotePwsh(UNINSTALL)}, [ref]$null, [ref]$null)`,
++    "$ast.EndBlock.Statements | Where-Object { $_ -is [Management.Automation.Language.FunctionDefinitionAst] -and $_.Name -eq 'Resolve-ToolName' } | ForEach-Object { . ([scriptblock]::Create($_.Extent.Text)) }",
++  ];
++  const result = runRemoveFunctions(layout, [
++    ...CONSOLE_STAND_IN, ...resolver,
++    '"picked: $(@(Resolve-ToolName $candidates @(\'2,hyperfine\')) -join \',\')"',
++    'try { Resolve-ToolName $candidates @(\'99999999999\') } catch { "refused: $($_.Exception.Message)" }',
++  ]);
++  assert.equal(result.status, 0, result.output);
++  assert.match(result.output, /^picked: python,hyperfine\r?$/m);
++  assert.match(result.output, /^refused: not a toolkit item on this PC: 99999999999; on this PC: hyperfine, python\r?$/m);
++});
++
+ test('console: only a yes keeps every program, removes a part or goes ahead; -Parts, -KeepApps and a dry run ask nothing', { skip: noPwsh }, () => {
+   const show = (label, answers, call) => `$script:asked = 0; ${enqueue(answers)}; "${label}: $(${call}) asked=$script:asked"`;
+   const parts = (label, answers, requested) => ['$plans = @(New-TestPlans); $script:asked = 0', enqueue(answers), `Select-ClientPart $plans ${requested}`, `"${label}: claude=$($plans[0].chosen -join ',') codex=$($plans[1].chosen -join ',') asked=$script:asked"`];
+diff --git a/uninstall.ps1 b/uninstall.ps1
+index 4ca931f..71c61a8 100644
+--- a/uninstall.ps1
++++ b/uninstall.ps1
+@@ -295,7 +295,7 @@ function Resolve-ToolName($Candidates, [string[]]$Requested) {
+     $known = @($Candidates | ForEach-Object { $_['name'] })
+     if ('all' -in $tokens) { return $known }
+     $names = @($tokens | ForEach-Object {
+-            if ($_ -match '^\d+$' -and [int]$_ -ge 1 -and [int]$_ -le $Candidates.Count) { $known[[int]$_ - 1] } else { $_ }
++            if ($_ -match $MenuNumberPattern -and [int]$_ -ge 1 -and [int]$_ -le $Candidates.Count) { $known[[int]$_ - 1] } else { $_ }
+         })
+     $unknown = @($names | Where-Object { $_ -notin $known })
+     if ($unknown.Count -gt 0) {
+-- 
+2.43.0
+

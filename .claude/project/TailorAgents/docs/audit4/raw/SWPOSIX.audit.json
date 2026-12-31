@@ -1,0 +1,412 @@
+{
+ "unit": "SWPOSIX",
+ "read_full": [
+  "core/rules/global.md",
+  "AGENTS.md"
+ ],
+ "read_part": [
+  {
+   "path": ".agents/project/DESIGN.md",
+   "why": "beginning and end only"
+  },
+  {
+   "path": "core/hooks/cc/pre-bash.js",
+   "why": "wrappers, variables, git, computed words, stdin shells, process stops, main; about 1,900 of 7,663 lines"
+  },
+  {
+   "path": "core/policy/shell-policy.json",
+   "why": "every ask entry without its native forms"
+  },
+  {
+   "path": "tests/core/pre-bash.cases.json",
+   "why": "searched by reason, form and expectation"
+  },
+  {
+   "path": "clients/claude/files/hooks/cc/client.json",
+   "why": "roots and modes"
+  },
+  {
+   "path": "clients/copilot/files/hooks/copilot-adapter.mjs",
+   "why": "how an ask becomes a deny"
+  },
+  {
+   "path": "clients/codex/files/hooks/codex-adapter.mjs",
+   "why": "how an ask becomes a deny"
+  },
+  {
+   "path": "/home/user/a4/work/decisions.md",
+   "why": "D-19, D-20, D-83 to D-85 and searches"
+  }
+ ],
+ "not_read": [
+  {
+   "path": "core/hooks/cc/foreign.js",
+   "why": "covered by HKROOTS; only its effect was tested"
+  }
+ ],
+ "seeds": [],
+ "findings": [
+  {
+   "id": "R4-SWPOSIX-01",
+   "area": "1.3",
+   "area_name": "Security",
+   "severity": "High",
+   "reason": "a secret is printed or changes are discarded without a block or ask when the value sits in a bash array, a second assignment or one after &&",
+   "title": "Text held in a bash array, or in a variable set after && or set twice, is not seen by the block rules",
+   "location": [
+    "core/hooks/cc/pre-bash.js:6105",
+    "core/hooks/cc/pre-bash.js:6106",
+    "core/hooks/cc/pre-bash.js:3188"
+   ],
+   "symbol": "recordKnownValues, ambiguousVariables, discardsChanges",
+   "evidence": "pre-bash.js:6104 \"a=(git push) sets an array: its words are not followed\". Hook runs, all silent: files=(.env README.md); cat \"${files[@]}\" ; F=(.env .env.local); grep KEY \"${F[@]}\" ; args=(--hard); git reset \"${args[@]}\" ; opts=(-fd); git clean \"${opts[@]}\" ; opts=(--no-verify); git commit -m x \"${opts[@]}\" ; cd sub && f=../.env && cat $f ; f=a.txt; f=.env; cat $f ; M=--soft; [ -n \"$x\" ] && M=--hard; git reset $M. Blocked: f=.env; cat $f ; opts=\"-fd\"; git clean $opts ; PowerShell $a=@('--hard'); git reset $a. Real git with the two arrays: \"Removing new.txt\", \"HEAD is now at 390d9c6\".",
+   "scenario": "1. An agent builds its options or file list as an array, the usual safe bash style, or chains the assignment with &&. 2. The hook records the variable as unknown (null). 3. The secret, discard and --no-verify rules test only the written word \"${args[@]}\", which matches nothing; only the ask list treats unknown words as a possible match. 4. The secret is printed or the uncommitted work is gone.",
+   "root_cause": "Bash arrays are never read (PowerShell ones are), and an unknown value counts as harmless for the block rules.",
+   "fix": "Follow a=( literal words ) and a+=( ... ) as PowerShell lists are followed (items as words for \"${a[@]}\", ${a[*]} and ${a[0]}). For a variable with several literal assignments, or one after &&, keep the set of possible literals and test the block rules against each. Let git reset, git clean and git commit ask when an unread \"${x[@]}\" or $x stands in flag position, as computedOptionReason does for git branch.",
+   "fix_files": [
+    "core/hooks/cc/pre-bash.js",
+    "tests/core/pre-bash.cases.json"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode"
+   ],
+   "test_idea": "Cases: each silent command above expects 2; files=(a.txt b.txt); cat \"${files[@]}\" stays 0; args=(--soft HEAD~1); git reset \"${args[@]}\" stays 0.",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-SWPOSIX-02",
+   "area": "1.3",
+   "area_name": "Security",
+   "severity": "High",
+   "reason": "uncommitted work of others is overwritten without a block or ask in everyday pipelines",
+   "title": "git checkout with computed file names (xargs, $( ), a loop or read variable, an array) discards changes without the refusal",
+   "location": [
+    "core/hooks/cc/pre-bash.js:3399",
+    "core/hooks/cc/pre-bash.js:3354"
+   ],
+   "symbol": "checkGit",
+   "evidence": "pre-bash.js:3399 \"const namesPath = rest.some(arg => !arg.startsWith('-')\" tests only literal words. Hook runs, all silent: git diff --name-only | xargs git checkout ; git ls-files -m | xargs -I{} git checkout {} ; git checkout $(git ls-files -m) ; git checkout HEAD $(git ls-files -m) ; for f in README.md src/app.js; do git checkout \"$f\"; done ; git diff --name-only | while read f; do git checkout \"$f\"; done ; git checkout HEAD~1 \"$f\". Blocked: the same with -- or with git restore, and f=README.md; git checkout \"$f\". Real git: \"Updated 1 path from the index\", git status empty afterwards.",
+   "scenario": "1. The agent wants to undo its edits and runs git ls-files -m | xargs git checkout. 2. checkGit gets no file name (xargsInputUnknown is not used) or the text \"$(git ls-files -m)\", finds no such file and takes it for a branch. 3. git restores every changed file, those of other sessions included.",
+   "root_cause": "Only a literal path that exists counts. Sibling of R4-PB3-01 (folder) and R4-PB3-02 (globs); the loop part has the cause of R4-PB4-01 (token.variants is not read).",
+   "fix": "In checkGit treat as a path form: checkout whose input is unknown xargs words; checkout with a $( ) or backtick word whose body lists files (git diff --name-only, git ls-files, git status, rg/fd/ls); checkout with a second non-flag word after a revision when either is computed. Test every loop value (token.variants) with pathExists. A single \"$branch\" or $(git rev-parse ...) stays allowed.",
+   "fix_files": [
+    "core/hooks/cc/pre-bash.js",
+    "tests/core/pre-bash.cases.json"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode"
+   ],
+   "test_idea": "Cases: each silent command above expects 2; git checkout \"$branch\", git checkout \"$(git rev-parse HEAD)\", for b in main feature/x; do git checkout $b; done stay 0.",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-SWPOSIX-03",
+   "area": "1.3",
+   "area_name": "Security",
+   "severity": "High",
+   "reason": "a secret file is read and printed without the block in a common loop form",
+   "title": "A secret file named by a variable after < is not seen",
+   "location": [
+    "core/hooks/cc/pre-bash.js:6655"
+   ],
+   "symbol": "analyzeCommandWords (inputFiles)",
+   "evidence": "pre-bash.js:6655 \"const inputFiles = [...command.inputs,\" uses the written text; only output targets go through resolvedRedirectTarget (6559). Hook runs, silent: f=.env; cat < \"$f\" ; f=.env; while read -r l; do echo $l; done < \"$f\" ; f=.env; jq . < \"$f\" ; f=.env; mapfile -t a < \"$f\"; echo \"${a[@]}\" ; f=.env; echo \"$(<$f)\". Blocked: f=.env; cat \"$f\" ; cat < .env ; while read l; do echo $l; done < .env. In the wrapper the loop printed \"read K=v\".",
+   "scenario": "1. The agent keeps the file name in a variable and reads it line by line with done < \"$f\". 2. The hook tests the text \"$f\" against the secret names and finds none. 3. The keys are printed into the session.",
+   "root_cause": "Input redirects are the one place where known values are not put in.",
+   "fix": "Resolve input redirect tokens like output ones (keep inputTokens beside inputs, run resolvedRedirectTarget, and test every loop value), before the secret check at 6655 and in the candidates of checkForeignRoots (4838).",
+   "fix_files": [
+    "core/hooks/cc/pre-bash.js",
+    "tests/core/pre-bash.cases.json"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode"
+   ],
+   "test_idea": "Cases: the five silent commands expect 2; f=a.txt; cat < \"$f\" stays 0.",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-SWPOSIX-04",
+   "area": "1.3",
+   "area_name": "Security",
+   "severity": "Medium",
+   "reason": "a discard form runs with neither block nor ask when the flag comes from a loop",
+   "title": "A loop variable that holds a git flag is not checked against its values",
+   "location": [
+    "core/hooks/cc/pre-bash.js:3188",
+    "core/hooks/cc/pre-bash.js:3354"
+   ],
+   "symbol": "discardsChanges, checkGit",
+   "evidence": "Hook runs, silent: for m in soft hard; do git reset --$m; done ; for f in -n -fd; do git clean $f; done ; for f in -n -f; do git clean \"$f\" -d; done. Asked: for o in -D -v; do git branch $o foo; done. Blocked: mode=hard; git reset --$mode.",
+   "scenario": "1. The agent runs the dry run and the real clean in one loop: for f in -n -f. 2. The hook knows both values (token.variants), but checkGit gets only the text \"$f\". 3. Untracked files are deleted without a refusal.",
+   "root_cause": "Same cause as R4-PB4-01 (rules read token.value, not token.variants); checkGit needs its own fix.",
+   "fix": "Run checkGit once per loop value: replace each word that has variants by each value (bounded by MAX_LOOP_VALUES) and stop on the first refusal.",
+   "fix_files": [
+    "core/hooks/cc/pre-bash.js",
+    "tests/core/pre-bash.cases.json"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode"
+   ],
+   "test_idea": "Cases: the three silent commands expect 2; for m in soft mixed; do git reset --$m; done stays 0.",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-SWPOSIX-05",
+   "area": "1.3",
+   "area_name": "Security",
+   "severity": "Medium",
+   "reason": "ask-first installs and refused dev servers run unchecked behind the usual npm runners",
+   "title": "cross-env, dotenv --, concurrently and run-p hide the command they run",
+   "location": [
+    "core/hooks/cc/pre-bash.js:2534",
+    "core/hooks/cc/pre-bash.js:2598"
+   ],
+   "symbol": "commandStart",
+   "evidence": "commandStart knows npx but no runner that takes a command: \"['npx', 'bunx', 'pnpx'].includes(commandName(word))\". Hook runs, silent: npx cross-env CI=1 npm install ; cross-env CI=1 pnpm install ; npx cross-env NODE_ENV=dev npm run dev ; npx cross-env NODE_ENV=dev vite ; npx cross-env CI=1 git reset --hard ; npx dotenv-cli -- git push ; npx concurrently \"npm run dev\" \"npm run api\" ; npx -y concurrently \"git push\" \"npm install\" ; npx run-p dev api. The same commands without the runner block or ask.",
+   "scenario": "1. On Windows the agent sets a variable the portable way: npx cross-env CI=1 npm install. 2. The hook takes cross-env for the program. 3. The install runs without the ask; with npm run dev a server starts in the tool call and hangs it.",
+   "root_cause": "The wrapper list has shell wrappers and package runners, but not these command runners. R4-PB2-04 is about other spellings of known wrappers.",
+   "fix": "In commandStart skip cross-env, cross-env-shell and env-cmd with their NAME=value words, and dotenv, dotenv-cli and dotenvx run up to --. For concurrently analyse each non-flag word as command text, reading npm:<script> as npm run <script>; for run-p, run-s and npm-run-all check each script name as npm run <name>.",
+   "fix_files": [
+    "core/hooks/cc/pre-bash.js",
+    "tests/core/pre-bash.cases.json"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Cases for each form; npx cross-env NODE_ENV=test vitest run and npx concurrently \"npm run lint\" \"npm test\" stay 0.",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-SWPOSIX-06",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Medium",
+   "reason": "a server of another session or of the owner is stopped without a check",
+   "title": "Stopping whatever holds a port passes the guard, although the rule allows only processes the session started",
+   "location": [
+    "core/hooks/cc/pre-bash.js:7226",
+    "core/hooks/cc/pre-bash.js:7305",
+    "core/hooks/cc/pre-bash.js:7335",
+    "core/hooks/cc/pre-bash.js:7373"
+   ],
+   "symbol": "checkStopsByLookup, looksUpProcessesByName",
+   "evidence": "global.md: \"a process this session did not start → report its PID and name, never stop it\". Hook runs, silent: npx kill-port 3000 ; taskkill //F //PID $(netstat -ano | grep :3000 | awk '{print $5}' | head -1) ; netstat -ano | grep :3000 | awk '{print $5}' | xargs kill ; kill -9 $(lsof -ti:3000) ; PowerShell Stop-Process -Id (Get-NetTCPConnection -LocalPort 3000).OwningProcess -Force. Blocked: kill $(pgrep node), ps aux | grep node | awk ... | xargs kill.",
+   "scenario": "1. A dev server fails with \"port 3000 in use\". 2. The agent runs npx kill-port 3000 or the netstat pipe, the most common advice. 3. The port belongs to the dev server of another session or of the owner; it is killed without its PID or name being shown.",
+   "root_cause": "Only lookups by name or listing count as lookups (pgrep, pidof, ps, tasklist, Get-Process); a lookup by port gives unchecked PIDs in the same way.",
+   "fix": "Count netstat, lsof, ss and Get-NetTCPConnection as lookups in checkStopsByLookup, and refuse kill-port (also through npx and dlx) and fuser -k. Text: \"a port may belong to another session: read the owner PID and name, stop it by exact PID only when this session started it\". kill 12345 and a kill from the session's .pid file stay allowed.",
+   "fix_files": [
+    "core/hooks/cc/pre-bash.js",
+    "tests/core/pre-bash.cases.json"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Cases for each form in Bash and PowerShell expect 2; netstat -ano | grep 3000 alone, kill 1234 and kill $(cat <temp>/server.pid) stay 0.",
+   "windows_only": true,
+   "verified_live": false
+  },
+  {
+   "id": "R4-SWPOSIX-07",
+   "area": "1.3",
+   "area_name": "Security",
+   "severity": "Medium",
+   "reason": "folders are deleted for good without the ask that rm gets",
+   "title": "npx rimraf, del-cli and shx rm delete files without the ask",
+   "location": [
+    "core/policy/shell-policy.json:209"
+   ],
+   "symbol": "ask entries rm, remove-item",
+   "evidence": "No entry names them (search for rimraf in shell-policy.json, pre-bash.js and the cases: no hit). Hook runs, silent: npx rimraf dist ; npx -y rimraf node_modules ; rimraf dist ; npx del-cli dist ; npx shx rm -rf dist. rm -rf dist asks. global.md: \"rm and Remove-Item stay ask-first commands even for files this session created\".",
+   "scenario": "1. On Windows the agent uses npx rimraf <folder>, the usual replacement for rm -rf. 2. npx is skipped, rimraf is on no list. 3. The folder is deleted without the question; with a wrong path the owner's files are gone.",
+   "root_cause": "The delete entries list shell commands only. Not one of the accepted gaps in D-19 (those are code in other interpreters).",
+   "fix": "Add an ask entry for rimraf and del-cli without an argument condition, and read shx <command> as the command in commandStart. Regenerate the OpenCode asks and the Codex rules.",
+   "fix_files": [
+    "core/policy/shell-policy.json",
+    "core/hooks/cc/pre-bash.js",
+    "tests/core/pre-bash.cases.json",
+    "clients/codex/files/rules/tailor-agents.rules"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Cases: npx rimraf dist, rimraf dist and npx shx rm -rf dist expect ask; npm run clean stays 0.",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-SWPOSIX-08",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Medium",
+   "reason": "plain searches ask in Claude Code and OpenCode and are refused in Copilot, Codex and plan mode",
+   "title": "rg, fd and gh api ask when a quoted literal pattern starts with $, @ or a backtick",
+   "location": [
+    "core/hooks/cc/pre-bash.js:569",
+    "core/hooks/cc/pre-bash.js:3963",
+    "core/hooks/cc/pre-bash.js:6340"
+   ],
+   "symbol": "isComputedWord, computedOptionReason",
+   "evidence": "pre-bash.js:569 \"const COMPUTED_WORD = /^(\\$|@[\\w({]|`)/;\" is tested on the text without its quotes. Hook runs, ask: rg '$HOME' core ; rg -n '$schema' package.json ; rg '@media' src ; rg '@param' src ; rg -n '`git push`' README.md ; rg \"\\$store\" src ; fd '$x' src ; gh api repos/a/b --jq '$x'. Copilot adapter for rg '$HOME' core: \"permissionDecision\":\"deny\"; Codex adapter: deny; Claude plan mode: \"plan mode is read-only: rg $HOME\". Allowed: grep -n '$HOME' a.txt.",
+   "scenario": "1. The agent searches CSS for '@media', JSDoc for '@param' or a script for '$HOME', in single quotes, which no shell expands. 2. The hook takes the pattern for a variable that could be --pre. 3. The owner gets a pointless question; in Copilot, Codex and plan mode the search is refused, with advice that does not fit.",
+   "root_cause": "The quoting is lost: words are checked as strings, although the lexer keeps in token.refs whether a word holds an expansion. The @ form is a PowerShell splat, but it counts in a POSIX shell too.",
+   "fix": "In computedOptionReason (and computedArgReason) take the word's token: a word without refs, fully quoted, or with an escaped $ is literal text and starts no option; count @name and @( only in PowerShell and only unquoted. A real rg \"$pat\" src keeps its ask.",
+   "fix_files": [
+    "core/hooks/cc/pre-bash.js",
+    "tests/core/pre-bash.cases.json"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Cases in Bash and PowerShell: the listed literals expect 0; rg \"$pat\" src, rg $o cat pat and Get-Content @f keep today's verdict. Neighbours that stay asked: rg --pre cat x, rg \"$(cmd)\" src.",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-SWPOSIX-09",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Low",
+   "reason": "a pure syntax check of shell scripts is refused, the advice does not fit",
+   "title": "xargs bash -n and a pipe into bash -n are refused as running hidden text",
+   "location": [
+    "core/hooks/cc/pre-bash.js:6872"
+   ],
+   "symbol": "readsStdinAsScript",
+   "evidence": "Hook runs, \"a shell runs text piped into it that the hook cannot see\": git ls-files '*.sh' | xargs bash -n ; git ls-files '*.sh' | xargs -n1 bash -n ; rg --files -g '*.sh' | xargs -r bash -n ; ls *.sh | xargs -n 1 sh -n ; git show HEAD:x.sh | bash -n. Allowed: for f in scripts/*.sh; do bash -n \"$f\"; done, and xargs -I{} bash -n {}.",
+   "scenario": "1. After editing scripts the agent checks them with git ls-files '*.sh' | xargs bash -n. 2. xargs gives the names as arguments and an empty stdin, and -n runs nothing. 3. The hook sees bash without a script word behind a pipe and refuses.",
+   "root_cause": "The check forgets that xargs takes the pipe, and does not know -n (noexec).",
+   "fix": "In checkTextPipedToShell return early when the shell's own options hold -n or -o noexec. xargs bash without -n stays refused.",
+   "fix_files": [
+    "core/hooks/cc/pre-bash.js",
+    "tests/core/pre-bash.cases.json"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode"
+   ],
+   "test_idea": "Cases: the five forms expect 0; cat x.sh | bash, ls | xargs bash and echo x | bash -c \"cat\" keep their verdicts.",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-SWPOSIX-10",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Low",
+   "reason": "writes that do land in the temp folder are refused as writes to a repo",
+   "title": "A temp folder made with mktemp or cygpath, or reached through $LOCALAPPDATA/Temp, is not known as temp",
+   "location": [
+    "core/hooks/cc/pre-bash.js:6559",
+    "core/hooks/cc/pre-bash.js:5779",
+    "core/hooks/cc/pre-bash.js:244"
+   ],
+   "symbol": "resolvedRedirectTarget, literalOutput, POSIX_TEMP_PREFIXES",
+   "evidence": "Hook runs, block \"shell writes to $T/a (a repo, this client's own files, ...)\": T=$(mktemp -d /tmp/claude/x.XXXX); echo a > \"$T/a\" ; T=\"$(cygpath -u \"$TEMP\")/claude\"; echo x > \"$T/y\" ; echo x > \"$LOCALAPPDATA/Temp/claude/y\" ; echo x > \"${TMPDIR:-/tmp}/claude/y\". Allowed: T=/tmp/claude; echo x > \"$T/y\" ; echo x > ~/AppData/Local/Temp/claude/y.",
+   "scenario": "1. The agent makes a scratch folder in its temp folder with mktemp -d, as the rules want scratch files there. 2. The hook cannot read the value and calls it a write to a repo. 3. The agent takes the path for wrong and tries other forms.",
+   "root_cause": "literalOutput reads echo and printf only; the prefix list has $TEMP and $TMP but not the folder above them.",
+   "fix": "Read $(mktemp [-d] <literal template>) and $(cygpath -u|-m \"$TEMP\") as the literal folder (template X as text), add $LOCALAPPDATA/Temp/<name>/ to the prefixes, and when the target stays unread say \"a path the hook cannot read: write <temp>/<name> out\" instead of naming a repo. A bare mktemp stays refused.",
+   "fix_files": [
+    "core/hooks/cc/pre-bash.js",
+    "tests/core/pre-bash.cases.json"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode"
+   ],
+   "test_idea": "Cases: the first three forms expect 0; T=$(mktemp -d ./x.XXXX); echo a > \"$T/a\" stays 2.",
+   "windows_only": true,
+   "verified_live": false
+  },
+  {
+   "id": "R4-SWPOSIX-11",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Low",
+   "reason": "a check that only tests or lists the file is refused as reading secrets",
+   "title": "A for loop over .env names is refused whatever its body does",
+   "location": [
+    "core/hooks/cc/pre-bash.js:401",
+    "core/hooks/cc/pre-bash.js:4271"
+   ],
+   "symbol": "SECRET_SAFE_COMMANDS, checkCommand",
+   "evidence": "Hook runs, \"never read secrets from the shell\": for f in README.md .env; do test -f \"$f\" || echo \"missing $f\"; done ; for f in .env; do ls \"$f\"; done ; for f in .env; do git check-ignore \"$f\"; done. Allowed: f=.env; [ -f \"$f\" ] && echo \"$f exists\", and test -f .env.",
+   "scenario": "1. The agent checks which set-up files exist with one loop. 2. checkCommand takes the keyword for as a command that reads its words. 3. The check is refused.",
+   "root_cause": "\"for\" is on no safe list, so its value list counts as files it reads.",
+   "fix": "Do not check the word list of for itself; check each command of the body with every loop value (token.variants), so cat \"$f\" in the body still blocks. Do both in one change, since today only the list check stops for f in .env; do cat $f; done.",
+   "fix_files": [
+    "core/hooks/cc/pre-bash.js",
+    "tests/core/pre-bash.cases.json"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode"
+   ],
+   "test_idea": "Cases: the three forms expect 0; for f in .env .env.local; do cat $f; done, and the same with grep, source and < \"$f\", stay 2.",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-SWPOSIX-12",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Low",
+   "reason": "reading a help text asks, and is refused in Copilot, Codex and plan mode",
+   "title": "--help and -h of an ask-first command ask as if the command ran",
+   "location": [
+    "core/hooks/cc/pre-bash.js:3917",
+    "core/hooks/cc/pre-bash.js:342"
+   ],
+   "symbol": "matchesPolicyEntry, INFO_FLAGS",
+   "evidence": "Hook runs, ask: npm install --help ; cargo add --help ; uv sync --help ; winget install --help ; gh release create --help ; gh pr merge --help ; git push -h. INFO_FLAGS (line 342) serves only the entries without arguments (line 3912). global.md: \"Unsure about a flag, option, API or version ... → --help\".",
+   "scenario": "1. The rules tell the agent to read --help before it guesses a flag. 2. It runs gh release create --help. 3. The owner is asked to confirm a release; Copilot, Codex and plan mode refuse the help text.",
+   "root_cause": "The policy match has no exception for a call that only prints help.",
+   "fix": "In confirmationReason return null when the last argument is exactly --help (or -h for git, gh, npm, cargo, uv) and no -- stands before it. Not for rm, node, bash or a computed word. Neighbours that stay asked: git push origin --help-x, npm install x -- --help, node gated-push.mjs --help x (pinned case 2072).",
+   "fix_files": [
+    "core/hooks/cc/pre-bash.js",
+    "tests/core/pre-bash.cases.json"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Cases: the listed forms expect 0; the neighbours expect ask.",
+   "windows_only": false,
+   "verified_live": false
+  }
+ ]
+}

@@ -1,0 +1,30 @@
+{
+ "unit": "PTASKS2",
+ "verdicts": [
+  {
+   "id": "R4-PTASKS2-01",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "All 16 cited lines hold the quoted text: one real PC path, the owner's first name once, two other project names with task ids and running times. `tasks.mjs show OC-IMP-08` prints the project names. No decision accepts it (D-39 only covers deleting, moving or hiding these files). Low is right: no secret, and the files are finished records. That the repo is public is taken from the rubric, not checked.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "neutral wording in place, nothing deleted or moved; cleaning git history stays with the owner (class 8)",
+   "better_fix": "One place is missing: OC-IMP-01.json:42 names the same project as OC-IMP-02.json:42. The BP-... task ids (OC-IMP-01.json:64, OC-IMP-02.json:64) and the file name breakpoint-tests.js (OC-IMP-05.json:64) must go too; a search for the project name with a capital letter misses them. Names and path replaced on a copy: `tasks.mjs check` stays ok (24 tasks). The suggested test only catches the path, not the names. It must match the JSON-escaped form (double backslash) and would fail until OC-FIX-01.json (R4-PTASKS1-01) is changed too. Same class as R4-PTASKS1-01 and R4-PROJECT-01: do them in one change; OC-STRIP-GHA.json:67 is in both PTASKS units.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-PTASKS2-02",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "All 31 cited lines match. .github, bootstrap.ps1, claude/, opencode/ and tests/replay-pre-bash.mjs do not exist (the replay command fails with 'Cannot find module'), and tests/*.test.mjs matches 8 of 73 test files. OC-IMP-08 was created 2026-11-15, after commit 7b1ac80 (2026-11-07) removed the CI it describes. `show` prints the old commands. All 24 tasks are done and `next` offers none, so Low is right.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "text in finished task files, nothing deleted or moved",
+   "better_fix": "`tasks.mjs show` does not print context.background, with or without --full (0 hits for OC-IMP-06, OC-IMP-08 and OO-VERIFY-LIVE), so the suggested sentence alone does not reach the reader in the scenario. Replacing validation.commands would rewrite the record of what was run and drop OC-STRIP-GHA's own `gh api` check. Instead keep the commands, start each command's purpose with 'former repo, record only: ' (show prints it) and add the background sentence for readers of the file. Tried on a copy for all 12 files: `tasks.mjs check` ok, show carries the note. Edit by hand and run only `tasks.mjs check`, not `build` (the PTASKS1 check found that build migrates all 24 files). Drop the suggested test, because the old commands stay as a record. Same change as R4-PTASKS1-02, which shares OC-IMP-08, OC-OWN-NEXT and OC-STRIP-GHA.",
+   "duplicate_of": "",
+   "settles": ""
+  }
+ ],
+ "new_findings": []
+}

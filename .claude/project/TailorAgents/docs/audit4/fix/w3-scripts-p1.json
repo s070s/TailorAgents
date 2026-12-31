@@ -1,0 +1,55 @@
+{
+ "packet": "w3-scripts-p1",
+ "tasks": [
+  {
+   "task": "OAP-AUD4-W3-SCRIPTS-01",
+   "outcome": "fixed",
+   "commits": [
+    "browser-gate: failures and page errors stand on short lines before the JSON summary, --ready polls on through a throw, a function or a promise, a global Playwright is found, and a wrong --summary result is named"
+   ],
+   "why": "SCHEAVY-10: the last line is one short JSON object (failureCount and pageErrorCount in place of the lists); up to 5 page errors and 10 failures stand on lines before it, each below 400 characters, with the number left out, so the whole output fits the 20 lines heavy.mjs prints. SCHEAVY-11: the two nested global layouts, a relative explicit folder and PLAYWRIGHT_BROWSERS_PATH=0. SCHEAVY-12: a --summary result of the wrong shape is stage summary and names the shape. G2SCHEAVY-04 and V1: --ready is polled with page.evaluate in a wrapper: a throw is not ready yet (its text is in the timeout message), a function is called, a promise awaited, a navigation survived; a syntax error still fails at once. Existing expectations that read json.failures and json.pageErrors now read the new lines, because the one long line is the defect of SCHEAVY-10.",
+   "tests": [
+    "tests/scripts/browser-gate.test.mjs: many long failures and page errors: short lines before the JSON summary, whole when run under heavy.mjs",
+    "tests/scripts/browser-gate.test.mjs: --ready polls on while it throws, calls a function and waits for a promise; only a syntax error ends it at once",
+    "tests/scripts/browser-gate.test.mjs: --ready waits for a page that builds its object late, and across a navigation, with no page error",
+    "tests/scripts/browser-gate.test.mjs: a --summary function whose result has the wrong shape fails with stage summary and the expected shape",
+    "tests/scripts/browser-gate.test.mjs: a global playwright or @playwright/test, a relative PLAYWRIGHT_CORE and PLAYWRIGHT_BROWSERS_PATH=0 are found"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "renamed_tests": [],
+   "windows_checks": [
+    "run tests/scripts/browser-gate.test.mjs with an installed Playwright: its browser tests skip in the Linux wrapper (all but the leftover-process test, which needs pwsh, passed in a trial with a real Chromium)"
+   ],
+   "options": [],
+   "patch": ""
+  },
+  {
+   "task": "OAP-AUD4-W3-SCRIPTS-02",
+   "outcome": "fixed",
+   "commits": [
+    "heavy: a refused log no longer ends the run, the slot is checked on a new process list, a nested run with a broken parent chain counts once, hidden files anywhere turn --cache off, and a duration line names its project by a hash"
+   ],
+   "why": "SCWORKFLOW-14: projectHash (hash of the checkout root, else of the working folder) in each duration line; the skill filters on it, treats older lines as a rough hint and names the call operator of --pwsh. SCHEAVY-02: an error of the log stream is noted once and the job keeps its exit code; the first word is cut at 40 characters. SCHEAVY-05: the recheck after the CPU sample reads the process list again (one more query, about 0.65 s, only when no other heavy job runs; the overlapping CPU sample of D-119 stays). SCHEAVY-06: a nested run names its outer heavy.mjs in its lock, so its own client counts one job where the parent chain is broken; for other clients the header says that it counts twice. SCHEAVY-07: git ls-files runs at the checkout root.",
+   "tests": [
+    "tests/scripts/heavy.test.mjs: heavy: a log that cannot be opened is noted, and the job keeps its exit code and frees its slot",
+    "tests/scripts/heavy.test.mjs: heavy: a job that came ahead during the CPU sample is seen before the start",
+    "tests/scripts/heavy.test.mjs: heavy: a heavy.mjs inside a job counts once for its own client where the parent chain is broken",
+    "tests/scripts/heavy.test.mjs: heavy --cache: a hidden file elsewhere in the checkout turns the cache off in a subfolder too",
+    "tests/scripts/heavy.test.mjs: heavy: a duration line names its project by a hash: one per checkout, whatever the folder in it, and no path"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "renamed_tests": [],
+   "windows_checks": [
+    "run tests/scripts/heavy.test.mjs: many slot tests fail in the Linux wrapper before and after the change",
+    "start a heavy job that runs heavy.mjs again through a nested Git Bash program (timeout or env) with 2 slots: a third job of the same client starts",
+    "a start with no other heavy job now makes two process list queries: check that the extra time is about 0.65 s"
+   ],
+   "options": [],
+   "patch": ""
+  }
+ ],
+ "needs_files": [],
+ "notes": "DESIGN.md text for the second process list query and the parentPid field of a lock: handover/w3-scripts-p1.md."
+}

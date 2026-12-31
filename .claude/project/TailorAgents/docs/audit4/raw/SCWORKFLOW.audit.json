@@ -1,0 +1,536 @@
+{
+ "unit": "SCWORKFLOW",
+ "read_full": [
+  "core/scripts/workflow.mjs",
+  "core/skills/estimate-deadline/SKILL.md",
+  "core/skills/finish-checklist/SKILL.md",
+  "core/skills/workflow/SKILL.md",
+  "tests/workflow-menu.test.mjs",
+  "core/rules/global.md",
+  "core/rules/tests.md"
+ ],
+ "read_part": [
+  {
+   "path": "tests/core/workflow.test.mjs",
+   "why": "about two thirds read, all test names listed; the rest are more cases of the same kinds"
+  },
+  {
+   "path": "core/hooks/cc/stop.js",
+   "why": "the reader of the commit setting"
+  },
+  {
+   "path": "core/hooks/cc/session-start.js",
+   "why": "the reader of the workflow line"
+  },
+  {
+   "path": "core/hooks/cc/pre-bash.js",
+   "why": "the exception for the own workflow script"
+  },
+  {
+   "path": "core/skills/gated-ship/SKILL.md",
+   "why": "push review"
+  },
+  {
+   "path": "core/scripts/heavy.mjs",
+   "why": "durations and the command hash"
+  },
+  {
+   "path": "core/scripts/tasks.mjs",
+   "why": "lock handling to compare"
+  },
+  {
+   "path": "docs/MANUAL.md",
+   "why": "the workflow section"
+  }
+ ],
+ "not_read": [],
+ "seeds": [],
+ "findings": [
+  {
+   "id": "R4-SCWORKFLOW-01",
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "windows_only": false,
+   "verified_live": true,
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Medium",
+   "reason": "with review_at=end or push (the efficient strategy) the documented command says there is nothing to review, so the one promised review is skipped",
+   "title": "One review at the end is judged on the uncommitted files only, so after per-task commits it finds nothing",
+   "location": [
+    "core/skills/finish-checklist/SKILL.md:7",
+    "core/skills/workflow/SKILL.md:103",
+    "core/skills/workflow/SKILL.md:104",
+    "core/skills/workflow/SKILL.md:132",
+    "core/rules/global.md:6",
+    "core/skills/gated-ship/SKILL.md:35",
+    "core/scripts/workflow.mjs:865",
+    "core/scripts/workflow.mjs:957"
+   ],
+   "symbol": "review-kind with review_at=end|push",
+   "evidence": "After `preset efficient`, a commit with hooks/guard.js + 300 lines and a commit with 200 lines: `review-kind` (the exact command of finish-checklist) prints \"none: no changes\"; --range prints both commits as agent and \"push review: off (review_push=off)\". With review_at=push review_push=agent: \"push review: nothing to review\".",
+   "scenario": "The owner picks `efficient` (commit=auto, flow=per-task, review_at=end, review_push=off). Each task is committed without a review, because the review comes \"once over the whole diff, after the last task\". At the end the agent follows finish-checklist, runs review-kind without --base, gets \"none: no changes\" and reports the review as done. The risky and large commits were never reviewed. With review_at=push the push review in gated-ship lists only commits judged self and takes agent commits as already reviewed, which they are not.",
+   "root_cause": "review-kind defaults to the working tree against HEAD and --range assumes a review per commit; no text names the base for review_at=end or push, and gated-ship does not mention review_at.",
+   "fix": "finish-checklist, the workflow skill (rows end and push) and global.md: with review_at=end, push or flow=batch with commits, run `review-kind --base <commit before the first task>` (push: `--base <upstream>`) and review that whole range. gated-ship: with review_at=push review the whole range whatever review_push says. In the script, let --range say \"review_at=push|end: the whole range is unreviewed\" instead of \"nothing to review\".",
+   "fix_files": [
+    "core/skills/finish-checklist/SKILL.md",
+    "core/skills/workflow/SKILL.md",
+    "core/rules/global.md",
+    "core/skills/gated-ship/SKILL.md",
+    "core/scripts/workflow.mjs"
+   ],
+   "test_idea": "Repo with preset efficient and two commits after a base: review-kind --range must not say nothing to review; static test that finish-checklist names --base for review_at=end."
+  },
+  {
+   "id": "R4-SCWORKFLOW-02",
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "windows_only": false,
+   "verified_live": false,
+   "area": "1.15",
+   "area_name": "Documentation",
+   "severity": "Low",
+   "reason": "the end run is placed before the review fixes and the commit in one place and after the last commit in others",
+   "title": "For flow=batch the end test run comes before the review fixes and the commit, against the rule that it runs on the final committed tree",
+   "location": [
+    "core/skills/workflow/SKILL.md:120",
+    "core/skills/workflow/SKILL.md:128",
+    "core/skills/workflow/SKILL.md:88",
+    "core/rules/global.md:6",
+    "core/rules/tests.md:12"
+   ],
+   "symbol": "flow=batch and test_end=on",
+   "evidence": "SKILL.md:120 \"the end run, one review of the whole diff, fix, commit\"; SKILL.md:128 \"runs on the final tree, after the last commit when commits are allowed\".",
+   "scenario": "flow=batch with test_end=on (for example `tdd` plus flow=batch): the agent runs the whole suite on an uncommitted tree, then reviews, fixes and commits. The fixes are never covered by the end run, heavy.mjs --cache cannot reuse a pass of an uncommitted tree, and following the other sentence means a second full run.",
+   "root_cause": "The batch order was not updated when test_end was defined as a run on the committed final tree.",
+   "fix": "Batch order in both files: implement all tasks, each with its related tests, one review of the whole diff, fix, commit, then the end run.",
+   "fix_files": [
+    "core/skills/workflow/SKILL.md",
+    "core/rules/global.md"
+   ],
+   "test_idea": "Static test: in the batch sentence of both files \"commit\" comes before \"end run\"."
+  },
+  {
+   "id": "R4-SCWORKFLOW-03",
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "windows_only": false,
+   "verified_live": false,
+   "area": "1.15",
+   "area_name": "Documentation",
+   "severity": "Low",
+   "reason": "the agent and the menu cannot tell what review=strict does",
+   "title": "The meaning of review=strict starts with \"same, plus\", but it is the first row, so nothing says same as what",
+   "location": [
+    "core/skills/workflow/SKILL.md:95",
+    "core/skills/workflow/SKILL.md:56"
+   ],
+   "symbol": "What each level means: review strict",
+   "evidence": "\"| review | strict | same, plus a re-review after every fix round\" is the first review row; the row it means (agent) follows it.",
+   "scenario": "The menu lists each value \"with the one-line meaning from the table\". The owner sees as the first option of review: \"same, plus a re-review after every fix round, at most 2, then the main session\", with no earlier option to compare with. The base (one reviewer pass per task, fix every finding) is not stated.",
+   "root_cause": "The rows were turned round to most thorough first and the text of this row was kept.",
+   "fix": "Write: \"one `reviewer` pass per task, fix every finding, and a re-review after every fix round, at most 2, then the main session\".",
+   "fix_files": [
+    "core/skills/workflow/SKILL.md"
+   ],
+   "test_idea": "Static test: the first row of each key does not start with \"same\"."
+  },
+  {
+   "id": "R4-SCWORKFLOW-04",
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "windows_only": false,
+   "verified_live": true,
+   "area": "1.15",
+   "area_name": "Documentation",
+   "severity": "Low",
+   "reason": "the menu shows a wrong current or reset value when both files set the same key",
+   "title": "The menu tells the agent to read the user file's value from show --json, which hides it when the project file sets the same key",
+   "location": [
+    "core/skills/workflow/SKILL.md:51",
+    "core/skills/workflow/SKILL.md:56",
+    "core/scripts/workflow.mjs:497"
+   ],
+   "symbol": "Menu steps 1 and 4; mergeLayers",
+   "evidence": "User file tests=tdd, project file tests=off: show --json prints only \"value\": \"off\", \"source\": \"project\". SKILL.md:56 says \"source `user`, else the default\".",
+   "scenario": "Both files set `tests`. The owner opens the menu for all projects: the agent marks the default (after) as the current value and shows \"after -> ...\" although the user file says tdd. On a reset of the project file it must show \"the user file's or the default\" value, which the named command does not give, so it shows the default.",
+   "root_cause": "show --json gives only the winning value and its source.",
+   "fix": "Add the per-file values to show --json (for example \"user\" and \"project\" fields next to value and source) and name them in steps 1 and 4.",
+   "fix_files": [
+    "core/scripts/workflow.mjs",
+    "core/skills/workflow/SKILL.md"
+   ],
+   "test_idea": "Set one key in both files; show --json must hold both values."
+  },
+  {
+   "id": "R4-SCWORKFLOW-05",
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "windows_only": false,
+   "verified_live": false,
+   "area": "1.15",
+   "area_name": "Documentation",
+   "severity": "Low",
+   "reason": "after a change the owner is not told that the running session keeps the old setting, and parts of the setup already use the new one",
+   "title": "A changed setting applies from the next session, but neither the script nor the menu says so, and two readers use the new value at once",
+   "location": [
+    "core/skills/workflow/SKILL.md:24",
+    "core/skills/workflow/SKILL.md:57",
+    "core/skills/workflow/SKILL.md:10",
+    "core/scripts/workflow.mjs:741",
+    "core/scripts/workflow.mjs:669",
+    "core/hooks/cc/stop.js:333",
+    "core/scripts/workflow.mjs:997"
+   ],
+   "symbol": "Menu step 5; setCommand output; workflowCommitValue",
+   "evidence": "SKILL.md:24 \"A change applies from the next session; the current line stays as printed.\"; step 5 only says \"run `show` and print the new effective values\"; stop.js:333 runs `show --json` live at each stop.",
+   "scenario": "The owner sets commit=ask in the menu because the agent should stop committing on its own. The agent prints commit=ask as the new effective value. The session line, called authoritative, still allows auto, so the agent goes on committing without asking. The stop hook and review-kind already read the new file, so for the same key the hook says ask while the line says auto.",
+   "root_cause": "The rule about when a change applies is only in the usage paragraph; the owner-facing steps and the script output leave it out, and live readers were added later.",
+   "fix": "Print \"applies from the next session\" in the preset, area, set and reset output and in menu step 5, and name the two live readers (stop check, review-kind) in the skill. Whether a change should apply at once in the running session is for the owner to decide.",
+   "fix_files": [
+    "core/scripts/workflow.mjs",
+    "core/skills/workflow/SKILL.md"
+   ],
+   "test_idea": "The output of set, preset, area and reset ends with the note."
+  },
+  {
+   "id": "R4-SCWORKFLOW-06",
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "windows_only": false,
+   "verified_live": true,
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Low",
+   "reason": "the project settings are dropped without a word when git refuses the folder",
+   "title": "When git refuses the repository (dubious ownership), the project workflow.json is ignored and the line says \"defaults\"",
+   "location": [
+    "core/scripts/workflow.mjs:334",
+    "core/scripts/workflow.mjs:641",
+    "core/skills/workflow/SKILL.md:10"
+   ],
+   "symbol": "findProjectRoot",
+   "evidence": "Project file commit=ask push=never; with GIT_TEST_ASSUME_DIFFERENT_OWNER=1 git says \"fatal: detected dubious ownership\", `line` prints \"workflow: defaults\" and review-kind says \"not inside a git repository\".",
+   "scenario": "A repo cloned from an elevated shell or by another Windows account (git then refuses it). The session starts with \"workflow: defaults\" although the project file says commit=ask push=never. The skill promises \"(project file not read: ...)\" when git \"timed out or failed\", but any non-zero exit counts as outside a repository.",
+   "root_cause": "`if (result.status !== 0) return { root: null, problem: null }` takes every git failure as \"no repository\".",
+   "fix": "Treat only the \"not a git repository\" message (run git with LC_ALL=C) as no repository; for any other failure return the first stderr line as problem. Add tests for the \"(project file not read: ...)\" suffix, which no test covers today.",
+   "fix_files": [
+    "core/scripts/workflow.mjs",
+    "tests/core/workflow.test.mjs"
+   ],
+   "test_idea": "Run line with GIT_TEST_ASSUME_DIFFERENT_OWNER=1, and with a PATH without git; expect the \"(project file not read: ...)\" suffix."
+  },
+  {
+   "id": "R4-SCWORKFLOW-07",
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "windows_only": false,
+   "verified_live": true,
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Low",
+   "reason": "a locked or unreadable file is called invalid JSON and the advice leads to deleting good settings",
+   "title": "A settings file that cannot be read (access denied, in use) is reported as \"not valid JSON; fix or reset\"",
+   "location": [
+    "core/scripts/workflow.mjs:417",
+    "core/scripts/workflow.mjs:445",
+    "core/scripts/workflow.mjs:45"
+   ],
+   "symbol": "readSettingsFile, readSettingsFileStrict",
+   "evidence": "File without read permission: line prints \"(ignored: user file: whole file (not valid JSON))\"; set prints \"is not valid JSON (EACCES: permission denied ...); fix or reset\".",
+   "scenario": "An antivirus or editor holds workflow.json when the session starts. The line says the file is not valid JSON and the session runs on defaults. The skill then says to fix it with `set` or `reset`; a reset deletes a good file.",
+   "root_cause": "One catch covers both readFileSync and JSON.parse.",
+   "fix": "Read and parse in separate steps: retry EPERM, EBUSY and EACCES a few times as the rename does, then report \"whole file (cannot be read: <code>)\" without the reset advice.",
+   "fix_files": [
+    "core/scripts/workflow.mjs",
+    "core/skills/workflow/SKILL.md"
+   ],
+   "test_idea": "A folder named workflow.json (EISDIR works on every system): line and set must not say \"not valid JSON\"."
+  },
+  {
+   "id": "R4-SCWORKFLOW-08",
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "windows_only": false,
+   "verified_live": true,
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Low",
+   "reason": "show, a read command, warns falsely where the config folder is not writable and waits 2 s on any lock",
+   "title": "show takes the write lock on every settings file even when nothing has to be converted",
+   "location": [
+    "core/scripts/workflow.mjs:595",
+    "core/scripts/workflow.mjs:600",
+    "core/scripts/workflow.mjs:613",
+    "core/hooks/cc/stop.js:333"
+   ],
+   "symbol": "rewriteMigratedFile",
+   "evidence": "User file {\"docs\":\"off\"} in a read-only folder: show prints \"workflow: not rewriting .../workflow.json (cannot write ... (EACCES))\". With a held lock show took 2.011 s and printed \"settings file is locked\".",
+   "scenario": "Codex runs in workspace-write, where only the workspace and the temp folder are writable: every `$workflow` or `show` prints a warning about a rewrite nobody asked for and that is not needed. The stop hook runs show too, so each stop with changes creates and removes workflow.json.lock in the project folder and waits up to 2 s per file when a lock is held.",
+   "root_cause": "The lock is taken before the check whether the file holds old keys.",
+   "fix": "Read the file first without a lock and return when migrateOldTestKeys reports no change; lock and read again only when there is something to convert.",
+   "fix_files": [
+    "core/scripts/workflow.mjs"
+   ],
+   "test_idea": "New-style file plus a held lock (or a read-only folder): show must print no warning and return at once."
+  },
+  {
+   "id": "R4-SCWORKFLOW-09",
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "windows_only": true,
+   "verified_live": false,
+   "area": "1.19",
+   "area_name": "Concurrency",
+   "severity": "Low",
+   "reason": "a short lock problem on Windows gives \"cannot write\" and exit 1, once even after the settings were written",
+   "title": "The lock file has no retry for the busy errors of Windows that the rename and tasks.mjs do handle",
+   "location": [
+    "core/scripts/workflow.mjs:536",
+    "core/scripts/workflow.mjs:574"
+   ],
+   "symbol": "acquireLock, withLock",
+   "evidence": "Simulated EBUSY on removing the lock: \"cannot write .../workflow.json (EBUSY)\", exit 1, but the file holds commit=ask and the .lock stays. Simulated one EPERM on opening the lock: exit 1 at once. tasks.mjs:254 counts \"EEXIST\", \"EPERM\", \"EACCES\", \"EBUSY\" as busy.",
+   "scenario": "Two sessions write at once, or the antivirus still has the new .lock open. Opening a file that is being deleted gives EPERM on Windows, so set fails at once instead of waiting. If removing the lock fails, the script exits 1 after a finished write; the skill says that means nothing was written, and the lock left behind makes writes in the next 10 s fail.",
+   "root_cause": "Only EEXIST is seen as \"busy\", and the rmSync in finally has no maxRetries and its error replaces the result.",
+   "fix": "Treat EPERM, EACCES and EBUSY as busy within the same attempts (keep the last code for the message, so a folder without write access is still named); remove the lock with maxRetries and ignore a final failure, since stale locks are taken over.",
+   "fix_files": [
+    "core/scripts/workflow.mjs"
+   ],
+   "test_idea": "Preload that makes openSync(*.lock) fail once with EPERM and rmSync(*.lock) fail with EBUSY: set must exit 0 with the file written."
+  },
+  {
+   "id": "R4-SCWORKFLOW-10",
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "windows_only": false,
+   "verified_live": true,
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Low",
+   "reason": "the owner believes a folder always gets an agent review while the glob can never match",
+   "title": "review_always accepts globs that can never match: {a,b}, a leading / or ./, and a folder with a trailing slash",
+   "location": [
+    "core/scripts/workflow.mjs:290",
+    "core/scripts/workflow.mjs:709",
+    "core/scripts/workflow.mjs:778"
+   ],
+   "symbol": "globListProblem, globListFromText",
+   "evidence": "set 'review_always=src/{api,db}/**' --project: \"1 setting(s) written\", file holds \"src/{api\" and \"db}/**\". /src/**, ./src/** and src/ are accepted too; review-kind for a new src/api/a.js then says \"self\".",
+   "scenario": "The owner types src/{api,db}/** in the menu. The comma splits it into two literal pieces, both are accepted and stored. A small change under src/api gets a self-review; nothing says that the list has no effect.",
+   "root_cause": "The check covers length, control characters, backslash and ** count, not syntax the matcher does not support.",
+   "fix": "Refuse { } [ ] and a leading ! with a message that names the supported signs; strip a leading / or ./ ; read a trailing / as /**.",
+   "fix_files": [
+    "core/scripts/workflow.mjs",
+    "tests/core/workflow.test.mjs"
+   ],
+   "test_idea": "set with each of these forms: refused, or matching src/api/a.js."
+  },
+  {
+   "id": "R4-SCWORKFLOW-11",
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "windows_only": false,
+   "verified_live": true,
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Low",
+   "reason": "agent rule files get a self-review where the same rule in SKILL.md or AGENTS.md gets the agent review",
+   "title": "The \"agent instructions\" group misses AGENTS.override.md and rule, agent, command and prompt folders",
+   "location": [
+    "core/scripts/workflow.mjs:213",
+    "core/scripts/workflow.mjs:911"
+   ],
+   "symbol": "RISKY_PATHS agent instructions; isDocsPath",
+   "evidence": "500-line AGENTS.override.md: \"self: docs only, 500 changed lines\"; the same as AGENTS.md: \"agent: risky path\". One line in core/rules/global.md or agents/reviewer.md: \"self ... no risky path\". Comment at 912: \"which the risky list and a reviewer pass cover\".",
+   "scenario": "Codex reads AGENTS.override.md instead of AGENTS.md. A full rewrite of it counts as documentation and is never sent to the reviewer, whatever its size. In a repo that keeps its rules outside the dot folders (like this one) a changed sentence in core/rules or core/agents is a self-review, while one in core/skills/x/SKILL.md is not.",
+   "root_cause": "The risky group lists some instruction files by name; the docs exclusion lists the folders separately and its comment assumes the group covers them.",
+   "fix": "Add `override` to the file name pattern, and .md files in the folders of AGENT_STEERING_FOLDER (or at least correct the comment).",
+   "fix_files": [
+    "core/scripts/workflow.mjs",
+    "tests/core/workflow.test.mjs"
+   ],
+   "test_idea": "RISKY_CASES: AGENTS.override.md, core/rules/a.md, agents/reviewer.md."
+  },
+  {
+   "id": "R4-SCWORKFLOW-12",
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "windows_only": false,
+   "verified_live": true,
+   "area": "1.5",
+   "area_name": "Performance",
+   "severity": "Low",
+   "reason": "every small React hook or design token change costs a reviewer agent",
+   "title": "The guard and hook group also matches React hooks folders and design-token files",
+   "location": [
+    "core/scripts/workflow.mjs:195",
+    "core/scripts/workflow.mjs:185"
+   ],
+   "symbol": "RISKY_PATHS guard and hook code",
+   "evidence": "One line in src/hooks/useUser.tsx: \"agent: risky path src/hooks/useUser.tsx (guard and hook code)\"; one line in src/design-tokens.css: the same.",
+   "scenario": "In a React or Vue project src/hooks/ holds ordinary interface code. With the default review=sized each one-line change there starts a reviewer pass, and nothing in the project file can switch that off (review_always only adds paths).",
+   "root_cause": "The folder name hooks and the word token(s) are taken as security code in every project.",
+   "fix": "Leave out files in hooks/ whose name is use<Upper>*.(ts|tsx|js|jsx|vue), and .css/.scss/.less files for the word token(s). Keep every other match; the reduced cover is an owner choice.",
+   "fix_files": [
+    "core/scripts/workflow.mjs",
+    "tests/core/workflow.test.mjs"
+   ],
+   "test_idea": "src/hooks/useUser.tsx and src/design-tokens.css give self; hooks/run.js, .claude/hooks/x.js and src/token-store.ts stay agent."
+  },
+  {
+   "id": "R4-SCWORKFLOW-13",
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "windows_only": false,
+   "verified_live": false,
+   "area": "1.15",
+   "area_name": "Documentation",
+   "severity": "Low",
+   "reason": "a docs-only task ends without the tests that read the changed file",
+   "title": "finish-checklist says \"text or docs only: formatter only\" while the test rule demands the tests that read a changed doc",
+   "location": [
+    "core/skills/finish-checklist/SKILL.md:7",
+    "core/rules/tests.md:8",
+    "core/skills/workflow/SKILL.md:86"
+   ],
+   "symbol": "Finish: scale of the checks",
+   "evidence": "finish-checklist \"text or docs only → formatter only\"; tests.md:8 \"for every changed file (code, data, docs, fixtures ...) also run every test that names or reads it\".",
+   "scenario": "The agent changes a SKILL.md or a README that a test checks (this repo has many such tests). The last checklist it reads says the formatter is enough, so the broken test shows up only at the next full run or push.",
+   "root_cause": "The short scale in the checklist was not aligned with the test impact rule.",
+   "fix": "Write: \"text or docs only → formatter, and the tests that name or read the changed files\".",
+   "fix_files": [
+    "core/skills/finish-checklist/SKILL.md"
+   ],
+   "test_idea": "Static test: the docs-only part of finish-checklist names the tests that read the file."
+  },
+  {
+   "id": "R4-SCWORKFLOW-14",
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "windows_only": false,
+   "verified_live": false,
+   "area": "1.15",
+   "area_name": "Documentation",
+   "severity": "Low",
+   "reason": "a step time can come from another project, so the estimate is wrong",
+   "title": "The estimate reads step times from durations.jsonl, but its lines do not say which project ran the command",
+   "location": [
+    "core/skills/estimate-deadline/SKILL.md:8",
+    "core/scripts/heavy.mjs:817",
+    "core/scripts/heavy.mjs:144"
+   ],
+   "symbol": "Deadline: measured values; recordDuration",
+   "evidence": "heavy.mjs:817 writes at, program, commandHash, seconds, exitCode; the hash is of the command text only. heavy.mjs:144 also puts \"& \" before a quoted first word with --pwsh, which the skill's hash recipe leaves out.",
+   "scenario": "`npm test` takes 8 s in one project and 6 minutes in another. Both have the same program and hash in the PC-wide file. The skill tells the agent to use the measured value, so it plans a 6-minute step with 8 s. With --pwsh and a quoted program path the hash computed as described matches no line.",
+   "root_cause": "The command text was replaced by a hash for privacy, without a field for the project; the recipe in the skill does not mention the call operator.",
+   "fix": "Write a short hash of the working folder (or repo root) as an extra field in heavy.mjs and tell the skill to filter on it; add the \"& \" case, or give heavy.mjs a read command that prints the times of a given command.",
+   "fix_files": [
+    "core/scripts/heavy.mjs",
+    "core/skills/estimate-deadline/SKILL.md"
+   ],
+   "test_idea": "Run the same command through heavy.mjs in two folders: the two lines differ in the new field."
+  },
+  {
+   "id": "R4-SCWORKFLOW-15",
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "windows_only": false,
+   "verified_live": false,
+   "area": "1.15",
+   "area_name": "Documentation",
+   "severity": "Low",
+   "reason": "who reads the script header misses three strategies and one level",
+   "title": "The header of workflow.mjs names four presets and four levels; there are seven and five",
+   "location": [
+    "core/scripts/workflow.mjs:3",
+    "core/scripts/workflow.mjs:4",
+    "core/scripts/workflow.mjs:16"
+   ],
+   "symbol": "header comment",
+   "evidence": "Line 3 \"preset <effective|balanced|efficient|prototype>\"; line 144 PRESET_NAMES holds strict, effective, tdd, balanced, autonomous, efficient, prototype; line 97 LEVEL_NAMES starts with strict.",
+   "scenario": "An agent that opens the script for its usage takes strict, tdd and autonomous for invalid names, and reads that a preset is always one level in all four areas, which is not so for tdd and autonomous.",
+   "root_cause": "The header was not updated when the strategies were added.",
+   "fix": "Lines 3 and 4: list all names (preset seven, area five); lines 16 and 17: five levels, and tdd and autonomous are balanced with changes.",
+   "fix_files": [
+    "core/scripts/workflow.mjs"
+   ],
+   "test_idea": "Static test: the header usage lines hold every name of PRESET_NAMES and LEVEL_NAMES."
+  }
+ ]
+}

@@ -1,0 +1,23 @@
+{
+  "packet": "w3-inst-p1",
+  "round": "r1b",
+  "verdict": "changes",
+  "issues": [
+    {
+      "task": "OAP-AUD4-W3-INST-02",
+      "severity": "must",
+      "place": "clients/claude/sync.ps1:103",
+      "problem": "The secret names of a private marketplace still leave the repo in the very case R4-INCLAUDE-03 describes: the PC that was told to add the marketplace and has not done it yet. Its plugin is chosen, so install.ps1 (Add-PcSetting, Merge-Setting) has already written enabledPlugins 'tool@private' into the live settings.json, while Clear-IncompleteSetting left the marketplace out. Merge-RepoSetting passes only the enabledPlugins entries that are NOT live to Add-RepoMarketplaceSetting, so 'private' is not in KeptMarketplaces: extraKnownMarketplaces.private and its secretSettingKeys entry are dropped, although the exported enabledPlugins still names tool@private. When the plugin is not in the inventory (the usual case for a private one), secretPluginKeys goes empty too, because it looks only at the plugins.json ids and Test-KeptRepoPlugin drops a chosen plugin that is not installed. The result file's claim 'the key of a marketplace an exported plugin uses stays' does not hold here, and the new test covers only a PC that never chose the plugin.",
+      "proof": "Functions loaded one by one into a scratch pwsh trial. Repo: enabledPlugins tool@private, extraKnownMarketplaces.private without url, secretSettingKeys ['extraKnownMarketplaces.private.source.url'], secretPluginKeys ['marketplaces.private.url']. Live file as Add-PcSetting + Add-MissingSecretStep + Merge-Setting produce it on such a PC: {enabledPlugins:{a@market:true,tool@private:true}, extraKnownMarketplaces:{market}}. Get-ClientExport gives, with the plugin in the inventory: extraKnownMarketplaces {market} only, secretSettingKeys [], secretPluginKeys ['marketplaces.private.url']; with the plugin chosen and not in the inventory: secretSettingKeys [], secretPluginKeys []. Only with the plugin not chosen do all three names stay.",
+      "change": "Pass all exported enabledPlugins ids to Add-RepoMarketplaceSetting (@($merged.Keys)); tried in the same trial, extraKnownMarketplaces.private and its secretSettingKeys entry then stay in all three cases, and a marketplace no plugin uses (superpowers-dev) still leaves. For secretPluginKeys also count the marketplaces of the plugins the exported settings.json enables, not only those in plugins.json; Test-KeptRepoPlugin (D-113) can stay as it is. Correct the comments, and add a test with tool@private in the live enabledPlugins and in selection.json, once in and once outside the inventory."
+    },
+    {
+      "task": "OAP-AUD4-W3-INST-06",
+      "severity": "should",
+      "place": "tests/install/sync-opencode.test.mjs:348",
+      "problem": "The new tests were put between a comment and the test it describes: '// ConvertFrom-Json would read a date-like text as a DateTime ...' now stands above the empty-file tests, and the date-like test further down has no comment.",
+      "proof": "Lines 348-349 at the head of the chain: the date-like comment, directly followed by the loop over emptyName/otherName; 'sync opencode keeps a date-like text ...' comes after the two new tests without it.",
+      "change": "Move the comment back above the date-like test, and give the new loop the comment its Copilot twin has."
+    }
+  ]
+}

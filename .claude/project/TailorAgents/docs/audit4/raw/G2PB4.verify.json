@@ -1,0 +1,208 @@
+{
+ "unit": "G2PB4",
+ "verdicts": [
+  {
+   "id": "R4-G2PB4-01",
+   "verdict": "confirmed",
+   "severity": "High",
+   "why": "Ran all ten forms (default and bypass mode, logs G2PB4v-1): tar x, unzip, 7z x, patch, git apply, git pull, curl -O and wget after cd ~/.claude or ~/.claude/hooks are allowed silently; -C ~/.claude, cp -r new/* . and a named member hooks are refused. Not in findings.json (R4-PB4-10 is about agents/ and rules/, R4-PB4-19 and R4-HKROOTS-08 about a named project settings file) and no accepted gap.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "adds refusals only",
+   "better_fix": "Use only the newest folder (plus the older ones after ;, a newline, || or a subshell, as R4-PB4-15 proposes), not every earlier one: with every earlier one cd ~/.claude && ls && cd <project> && git pull would be refused; cp a . and git add . already are (run). For curl -O and wget join the file name from the address with the folder and test that path, so a harmless download is judged by its name. Expand-Archive without -DestinationPath makes a folder of its own and stays allowed.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-G2PB4-02",
+   "verdict": "confirmed",
+   "severity": "High",
+   "why": "Ran: node -e, python -c, the python heredoc and the PowerShell form that write settings.json or hooks/cc/pre-bash.js after cd ~/.claude are allowed in every mode, and cd ~ && python -c \"open('.codex/auth.json')\" is allowed; the full path in the same code, sed -i settings.json and cat .codex/auth.json are refused. R4-HKROOTS-08 covers the project settings word, not code.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "adds refusals only",
+   "better_fix": "Same fix, with a limit: below the config dir a bare key such as s[\"hooks\"] or \"agents\" would resolve to a guard folder, so together with any write call a script that only reads the settings would be refused. Count a quoted string without a slash or an extension only as the first argument of a file call (rm, rename, open ...); count strings with a slash or an extension always. The read-only node -e form must stay allowed.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-G2PB4-03",
+   "verdict": "confirmed",
+   "severity": "High",
+   "why": "Ran all nine forms: allowed in every mode, also for ~/.codex; cp -r templates/.claude/hooks ~/.claude is refused. A real cp -r onto an existing home/.claude replaced settings.json and the hook file. Correction: a real mv onto an existing non-empty .claude fails (\"Directory not empty\"), so the harm is with cp, rsync, unzip and Copy-Item. D-92 is about the source folder, not the destination.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "adds refusals only",
+   "better_fix": "As suggested; mv and Move-Item need it only for completeness. tar xzf b.tgz -C ~ without members names nothing and stays allowed.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-G2PB4-04",
+   "verdict": "confirmed",
+   "severity": "High",
+   "why": "Ran all eight forms: allowed, sed -i included; the same with fd is refused in the pipe, $( ), for and while forms. A trial copy with the fix refuses all eight, keeps | head, | xargs cat and plain rg -n allowed, and pre-bash.test.mjs has no new failure (214 before and after). R4-G1PB3-02 is the secret-file side, R4-PB4-09 the quoted \"$( )\".",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "adds refusals only",
+   "better_fix": "Leave -c out of the list: it prints counts, and n=$(rg -c foo <hook file>) is allowed today and would be refused as handed-on names. Keep the write flags first (rg --pre, git --output). As with fd, cat $(rg -l foo <hooks>) is then refused too; the pipe into xargs cat stays the free form.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-G2PB4-05",
+   "verdict": "confirmed",
+   "severity": "High",
+   "why": "Ran: cmd /c copy /y, copy /b /y a+b and //c \"copy /y ...\" onto settings.json are allowed in every mode, without /y refused; also onto a project .claude\\settings.json. cmd /c copy /y <settings.json> x.json is refused although it only reads. move /y is refused already. R4-PB4-07 does not cover cmd switches.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "adds refusals only (copying a guard away with /y becomes free)",
+   "better_fix": "WINDOWS_SWITCH does not match //y (Git Bash spelling) or /-y, both allowed too: use /^\\/{1,2}-?[a-z]$/i. Tried in a copy with the last path as the destination in the cmd dialect: all forms refused, copying away allowed, no new failure in pre-bash.test.mjs.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-G2PB4-06",
+   "verdict": "confirmed",
+   "severity": "Medium",
+   "why": "Ran: rm, cp from fs/promises (required, taken apart, imported, as fsp) and require(\"fs\").promises.rm on the hooks folder, zipfile and tarfile extractall are allowed in every mode; writeFile, rmSync and unpack_archive are refused. D-19 accepts interpreter deletes for the asks only, not for the installed guards; R4-PB4-02 is about open().",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "adds refusals only",
+   "better_fix": "Same fix, but leave open out of the fs/promises list: open(path) without a mode only reads. Tried in a copy: all seven forms refused; readFile, readdir and namelist() allowed; no new failure in pre-bash.test.mjs.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-G2PB4-07",
+   "verdict": "confirmed",
+   "severity": "Medium",
+   "why": "Ran: the + forms, -Destination, Set-Content, \"$($d)\\settings.json\" (direct and through $f) and Combine($d, ...) are allowed; Join-Path $d, \"$d\\...\" and $f = $d + ... are refused. D-20 accepts a variable holding the base only for another client's folder.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "adds refusals only; the foreign-folder half is the accepted gap D-20, leave it",
+   "better_fix": "Three parts are needed. (1) Any known literal in concatenatedTexts: tried, it stops only the + forms. (2) Combine($d, ...) still passes, because the word there is $d with a comma: put the value in for a leading variable of a list word too. (3) \"$($d)\" in resolveWord. Use the value only for the installed-guard text, so D-20 does not change. Do R4-PB4-11 first or together: in the trial $s = Get-Content ($d + ...) and if (Test-Path ($d + ...)), allowed today, became refused.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-G2PB4-08",
+   "verdict": "confirmed",
+   "severity": "Medium",
+   "why": "Ran: cp and sed -i on relative guard names after cd \"${CLAUDE_CONFIG_DIR:-$HOME/.claude}\" (also /hooks, also unquoted) are allowed, and cat opencode/opencode.json after the XDG form; with $HOME/.claude refused. R4-G1PB5-06 (same shell form, secret file words) does not touch the folder list. Overlaps R4-G2HKROOTS-01 of this round (expandWord), not yet in findings.json.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "adds refusals only",
+   "better_fix": "D=\"${CLAUDE_CONFIG_DIR:-$HOME/.claude}\"; cd \"$D\" passes too and is not reached by directoryTargetTexts: take the default from the candidate list of R4-G1PB5-01/06, or read the operator forms in foreign.expandWord (R4-G2HKROOTS-01), which directoryOf uses. Match the closing brace of a nested default. Fix once for both findings.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-G2PB4-09",
+   "verdict": "confirmed",
+   "severity": "Medium",
+   "why": "Ran: the jq filter, the GraphQL query, the seven destructurings and the seven-object JSON in curl (Bash and PowerShell) are refused with the 64-alternatives message; six groups or a plain jq filter pass; a{1..100}b in quotes is called an installed guard. Same defect as R4-G2HKROOTS-02 of this round (not in findings.json yet), which adds pre-read.",
+   "how": "run",
+   "route": "fix-here-win",
+   "route_why": "narrow false-block fix in a guard",
+   "better_fix": "Do not go by quoted: it is true for a word quoted only in part (~/.{a,b}/\"x\"), where bash still expands the braces. Use token.braces and the posix dialect; the lexer already expands small unquoted groups into words. Redirect targets need the same flag from redirectTokens. Stays refused: unquoted groups over the cap, and any text foreignRootIn finds.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-G2PB4-10",
+   "verdict": "confirmed",
+   "severity": "Medium",
+   "why": "Ran: export, local, readonly, declare -r, the prefix form, [string]$d = and $env:CLAUDE_CONFIG_DIR = are refused as writes; D=~/.claude; ls $D passes. R4-PB4-11 and R4-PB4-12 name other forms.",
+   "how": "run",
+   "route": "fix-here-win",
+   "route_why": "narrow false-block fix in a guard",
+   "better_fix": "Free a declaring word only when the later use is really checked. Ran with D=~: export, readonly, declare and $env: values are followed, but local inside a function and [string]$d are not (only the project settings check caught them), so those two need the value followed first (R4-G1PB5-01), else local d=~/.claude; rm -rf \"$d/hooks\" would open. For a prefix assignment free only the client's own configDirEnv: DESTDIR=~/.claude make install, HOME=~/.claude npm test and GIT_WORK_TREE= stay refused, also export GIT_WORK_TREE=~/.claude; git checkout -- . .",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-G2PB4-11",
+   "verdict": "severity_changed",
+   "severity": "Low",
+   "why": "Ran: the three getline forms on .env and ~/.ssh/id_rsa are allowed and real awk prints the file; awk on .env, \"cat .env\" | getline and sed r are refused. Low, as R4-G1PB3-15 (plain read calls in other languages): an agent joins a file by naming it as an argument, which is refused; getline < with a literal secret name is a rare form.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "adds refusals only",
+   "better_fix": "As suggested. A full path to another client's folder in the program text is refused already (run); only relative names need the foreign check.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-G2PB4-12",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Ran: the three lines are refused with \"handed the guard's items\", also with a line break instead of ;, while the second pipelines alone ask or pass. The flag is set at 5519 and cleared nowhere.",
+   "how": "run",
+   "route": "fix-here-win",
+   "route_why": "narrow false-block fix in a guard",
+   "better_fix": "Also keep the flag when the first pipeline is assigned or kept as a whole: $x = Get-ChildItem <hooks> | Where-Object { ... }; $x | Remove-Item and Remove-Item $x are refused today only by this flag (run) and must stay refused. The suggested exception covers only $_ assigned inside the block.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-G2PB4-13",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Ran: all five printf forms are allowed; \"$(echo .env)\" and \"$(printf .env)\" are refused. D-20 accepts printf joins only for another client's folder, and the finding leaves that out.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "adds refusals only; foreign folders stay as D-20",
+   "better_fix": "Limit the filled text to the secret and guard checks. It is the same candidate list as R4-G1PB5-01; build it there.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-G2PB4-14",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Ran: --directory ~ with .codex or .claude/hooks as member is allowed, -C ~ and --directory= are refused; real tar takes the separate value. The glued -C part is already filed as R4-HKROOTS-04.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "adds refusals only",
+   "better_fix": "Drop the glued part (R4-HKROOTS-04). Not for git, whose --directory is a prefix for git apply. The old style tar xzfC b.tgz ~ .claude/hooks passes too: for tar take the folder from tarRoles (role directory), which knows every spelling. Fix R4-G2PB4-V1 with it, else tar czf x.tgz --directory <hooks> . becomes a new false block (seen in the trial).",
+   "duplicate_of": "",
+   "settles": ""
+  }
+ ],
+ "new_findings": [
+  {
+   "id": "R4-G2PB4-V1",
+   "area": "1.1",
+   "area_name": "Correctness",
+   "severity": "Low",
+   "reason": "A read-only backup or listing of the hooks folder is refused with a message that makes no sense",
+   "title": "tar czf or tzf without a dash is refused in the hooks folder: the letters czf are taken for a guard file",
+   "location": [
+    "core/hooks/cc/pre-bash.js:5117",
+    "core/hooks/cc/pre-bash.js:5121"
+   ],
+   "symbol": "tarUse, tarRoles",
+   "evidence": "Refused with \"czf is an installed guard (tar writes, moves, deletes or links it)\": tar czf /tmp/claude/hooks.tgz -C ~/.claude/hooks cc ; the same with --directory=$HOME/.claude/hooks . ; cd ~/.claude/hooks && tar czf /tmp/claude/hooks.tgz . ; PowerShell tar czf ... -C $HOME\\.claude\\hooks . ; tar tzf ... -C ~/.claude/hooks. Allowed: the same with -czf, and tar czf /tmp/claude/hooks.tgz ~/.claude/hooks (logs G2PB4v-5, -7; preload that makes path win32)",
+   "scenario": "1. The agent backs up the hooks with the common spelling tar czf ... -C ~/.claude/hooks . 2. The word czf is resolved in that folder and counts as a guard name. 3. tarUse knows only archive, member, read and directory as reading roles, so the role flag makes it a write, and the agent is told to ask the owner.",
+   "root_cause": "tarRoles gives the dashless letters the role flag, but tarUse treats a named index with that role as written.",
+   "fix": "In tarUse let the role flag count as reading for a word that is only the old-style letters (index 0 without a dash); a flag with a glued value keeps the role of that value, as today. An extract stays a write by its mode.",
+   "fix_files": [
+    "core/hooks/cc/pre-bash.js",
+    "tests/core/pre-bash.cases.json"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "tar czf /tmp/@@TEMP_NAME@@/b.tgz -C @@CONFIG@@/hooks . and tar tzf of it expect 0; tar xzf b.tgz -C @@CONFIG@@/hooks and tar czf @@CONFIG@@/hooks/x.tgz src expect 2.",
+   "windows_only": false,
+   "verified_live": false,
+   "route": "fix-here-win",
+   "route_why": "narrow false-block fix in a guard"
+  }
+ ]
+}

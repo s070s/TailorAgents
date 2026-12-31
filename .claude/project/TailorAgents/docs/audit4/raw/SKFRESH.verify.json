@@ -1,0 +1,162 @@
+{
+ "unit": "SKFRESH",
+ "verdicts": [
+  {
+   "id": "R4-SKFRESH-01",
+   "verdict": "severity_changed",
+   "severity": "Low",
+   "why": "Real: mise 2026.12.19 in a folder with an untrusted [env] mise.toml gave exit 1 and empty stdout for `ls -g --json`, and the copied expressions in PowerShell 7.7.1 under strict mode 3.0 threw \"The property 'Keys' cannot be found on this object\" outside any Invoke-Step. Lowered one step: it needs a start folder with an untrusted config (a mise.toml with only [tools] works) or a broken global config, the run ends with an error and not a false success, and starting it from another folder works.",
+   "how": "run",
+   "route": "fix-here-win",
+   "route_why": "setup.ps1 logic; its tests need pwsh on Windows",
+   "better_fix": "Guard with `$listing -isnot [System.Collections.IDictionary]` (print mise's own stderr line, return the empty table) and set the location to $HOME before the mise steps of the run part. Do not add `-C $HOME` to the calls: tests/install/toolkit.test.mjs pins the exact call `mise ls -g --json` and its fake mise dispatches on the first argument.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-SKFRESH-02",
+   "verdict": "confirmed",
+   "severity": "Medium",
+   "why": "Read the winget manifest Skylot.jadx 1.5.7: one nested file jadx-gui-1.5.7.exe, alias jadx-gui, from the -win.zip. re-managed/SKILL.md:13 and triage.py:120-124 tell the agent to run `jadx -d`. `mise lock --platform windows-x64` resolves `jadx` to jadx-1.5.7.zip, which holds the command-line launcher. Not installed on Windows.",
+   "how": "run",
+   "route": "owner",
+   "route_why": "class 4: toolkit list and winget ids",
+   "better_fix": "Use the mise registry name `jadx` (it carries the asset pattern for the plain zip), not `github:skylot/jadx` without that option. The winget package also brought a Java 11 runtime as a dependency; the mise one does not, so `needs: openjdk21` is required.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-SKFRESH-03",
+   "verdict": "confirmed",
+   "severity": "Medium",
+   "why": "Replayed the resolution over the Claude inventory: cpp, swift and low-level without llvm, python without cpython, graphics-gpu without vulkan-sdk and containers without kubectl all bring the item back, and only `included` entries pull it in. The menu does not list `included` entries and refuses them as names to leave out, so there is no way around it. MANUAL.md:81 promises the opposite. The dotnet, rust, go, java, kotlin, scala, ruby, android and reverse-engineering cases are kept by real members and stay right.",
+   "how": "run",
+   "route": "fix-here-win",
+   "route_why": "selection logic in inventory.ps1; its tests need pwsh on Windows",
+   "better_fix": "",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-SKFRESH-04",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Read inventory.ps1:41 and :89-124 (plugins and MCP ids are accepted) and setup.ps1:135 (only `tools` are kept, nothing is printed); the run then ends with `setup complete`. install.ps1 passes tool ids only, so just direct -Only calls are affected.",
+   "how": "read",
+   "route": "fix-here-win",
+   "route_why": "setup.ps1 message; its tests need pwsh on Windows",
+   "better_fix": "Print the line only for names given with -Only. Without -Only the recorded choice in pc-profile.json holds plugin and MCP ids as well, and the line would show on every plain run.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-SKFRESH-05",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Ran the same Invoke-WebRequest arguments in PowerShell 7.7.1 against a local server: the stalled body got one request and then the OperationTimeout error, a 503 got three requests. The comment at setup.ps1:38 says a stall is retried, and the stall test sets $DownloadRetries = 0.",
+   "how": "run",
+   "route": "fix-here-win",
+   "route_why": "setup.ps1 download step; its tests need pwsh on Windows",
+   "better_fix": "Loop over the whole download without -Resume (simple, and the SHA-256 check stays the last word), and drop -MaximumRetryCount or keep the loop to time-outs, so an HTTP error is not tried nine times.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-SKFRESH-06",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Read: Invoke-ChangeStep (setup.ps1:110-114) sets the flag after every step, and the two `nothing to do` codes pass through it when `winget export` does not list the package; installer/common.ps1:1265 then takes it as a program change. The failed-step half is pinned on purpose by toolkit.test.mjs:603 (changed=True), and a failed installer can leave changes behind.",
+   "how": "read",
+   "route": "fix-here-win",
+   "route_why": "setup.ps1 logic; its tests need pwsh on Windows",
+   "better_fix": "Fix only the half with no pinned test: leave the flag alone for -1978335135 and -1978335189 (0 and the reboot code still set it). Keep changed=True after a failed step; changing that test expectation would be an owner decision.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-SKFRESH-07",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Read: setup.ps1:209 and :440 return no list in a dry run, so every selected item prints an install line, while SKILL.md says `-DryRun` first and `Every step skips what is already there`; no line says that the dry run did not look.",
+   "how": "read",
+   "route": "fix-here-win",
+   "route_why": "setup.ps1 message; its tests need pwsh on Windows",
+   "better_fix": "Take the second variant: one line `a dry run does not check what is already installed`, plus the same words in SKILL.md. Reading the real lists would break toolkit.test.mjs:52 and install.test.mjs:31, which expect the Git.Git install line in a dry run also on a PC that has Git.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-SKFRESH-08",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "With a global config of node = \"22\" mise 2026.12.19 lists requested_version 22, which differs from the `lts` that setup.ps1:445 compares, and `mise use -g node@lts` in a scratch home rewrote the config to node = \"lts\". node is an essential, so every run does it, and no line names the replaced version.",
+   "how": "run",
+   "route": "fix-here-win",
+   "route_why": "setup.ps1 logic; its tests need pwsh on Windows",
+   "better_fix": "Keep a requested version that is neither `lts` nor `latest` (a pin of the user) for versionLine items only, and print the note; items the inventory pins must still move (toolkit.test.mjs pins npm:pinned 1.0.0 to 2.0.0). install.ps1 always passes -RuntimeVersion, also when nobody chose a line, so the note must be printed there too when the pin is replaced.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-SKFRESH-09",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Ran copies of the read and write calls in PowerShell 7.7.1: a UTF-16 file reads back as `abc` plus garbage after the append, and Latin-1 23 E9 0A becomes 23 EF BF BD 0A. No backup is made in setup.ps1 or shared.ps1. Low is right: profiles are almost always UTF-8, and the Latin-1 loss needs an old hook line to be replaced or a hook line to insert before.",
+   "how": "run",
+   "route": "win-session",
+   "route_why": "rewrites the user's own files on the PC",
+   "better_fix": "Leave a file alone and report it when it has a UTF-16 or UTF-32 BOM or is not valid UTF-8; that is smaller and safer than writing other encodings back. Keep a UTF-8 BOM that is there (WriteAllText drops it now).",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-SKFRESH-10",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Ran a copy of the two nested Invoke-Step calls: it prints `FAILED: gh auth setup-git` and then `ok: GitHub credential helper`, with one failure counted, so the exit code and the FAILED STEPS list are right and only the ok line is wrong. The skip paths (setup.ps1:394, :400, :406) return normally and get the same ok line.",
+   "how": "run",
+   "route": "fix-here-win",
+   "route_why": "setup.ps1 output; its tests need pwsh on Windows",
+   "better_fix": "",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-SKFRESH-11",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "`mise lock --platform windows-x64` on `github:ahmetb/kubectx` resolves to the one file kubectx_v0.11.0_windows_x86_64.zip; .goreleaser.yml packs kubens into its own archive, and the mise registry has `kubens` as a separate tool that resolves for windows-x64.",
+   "how": "run",
+   "route": "owner",
+   "route_why": "class 4: toolkit list",
+   "better_fix": "",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-SKFRESH-12",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Read the three slots: none names ghidra-mcp or rea, while tools.md:40 sends the agent to this skill for the add command. The Codex, Copilot and OpenCode installers leave out servers this PC did not choose (codex/install.ps1:404-407, copilot/install.ps1:193-201, opencode/install.ps1:376), so the case is real. Only the Claude slot has the commands.",
+   "how": "read",
+   "route": "fix-here",
+   "route_why": "text of three client slots",
+   "better_fix": "",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-SKFRESH-13",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "The mise registry has atlas (aqua:ariga/atlas), and `mise lock --platform windows-x64` resolves it to atlas-windows-amd64-v1.4.0.exe; the aqua entry lists windows with a SHA-256 file. So `no package manager release` is wrong. The install was not run on Windows.",
+   "how": "run",
+   "route": "owner",
+   "route_why": "class 4: toolkit list",
+   "better_fix": "",
+   "duplicate_of": "",
+   "settles": ""
+  }
+ ],
+ "new_findings": []
+}

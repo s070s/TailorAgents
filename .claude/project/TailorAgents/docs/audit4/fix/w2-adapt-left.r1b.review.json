@@ -1,0 +1,23 @@
+{
+ "packet": "w2-adapt-left",
+ "round": "r1b",
+ "verdict": "ok",
+ "issues": [
+  {
+   "task": "OAP-AUD4-W2-ADAPT-02",
+   "severity": "should",
+   "place": "core/hooks/cc/pre-bash.js:3622 (lineHoldsReader)",
+   "problem": "The result says that the changed name-printer lines only print the settings file's name. That is not true for a line that copies, moves or links the file under the printed name and then reads the copy: the reader's words are literal, so the line passes and shows the token. The commit before this change refused these lines. No net loss against the packet base (2c5de18) or 7616908, which let them pass, and cp <file> x.json; cat x.json passes everywhere (recorded gap: a copy made first and read elsewhere), so this is no must. But copying the newest backup and looking at the copy is an ordinary way to work, and verdict_changes does not name it.",
+   "proof": "Runs rev-w2adl-r1b-1 and -2 (claude render, settings.json and .bak copy with a filled DUMMY_API_KEY), exit 2 at 68c228f, exit 0 at head: latest=$(ls -t F.bak-* | head -1); cp \"$latest\" x.json; cat x.json (also with mv, with jq . x.json, with tee x.json < \"$latest\"); ln -s \"$(realpath F)\" x.json; cat x.json; ls F.bak-* | head -1 | xargs -I{} cp {} x.json; cat x.json; cd \"$(dirname \"$(ls -t F.bak-* | head -1)\")\" && cat settings.json.bak-20260101-000000; PowerShell $b = gci 'F.bak-*' | sort LastWriteTime | select -Last 1; Copy-Item $b.FullName x.json; Get-Content x.json. The cp form run for real on a dummy file prints the token.",
+   "change": "In lineHoldsReader let a reader with literal words count as before when the line also holds a command that copies, moves, links or changes folder (cp, mv, ln, install, tee, Copy-Item, Move-Item, New-Item, cd and their aliases) with a computed word or behind a pipe; add the cp form as a refused case. Or list these forms in verdict_changes as block -> allow under the recorded copy gap."
+  },
+  {
+   "task": "OAP-AUD4-W2-ADAPT-02",
+   "severity": "should",
+   "place": "core/hooks/cc/pre-bash.js:3597",
+   "problem": "The new comment says 'Test-Path (Join-Path . .env) only tests the file', but exactly this command is still refused, in all four clients: join-path is not in SECRET_SAFE_COMMANDS, so the check at line 4774 refuses its words before. The same holds for Test-Path (Join-Path . 'server.key') and Test-Path (Resolve-Path .env). Only a path whose single words name no secret (Join-Path $HOME '.claude.json') and Test-Path (Get-Item .env) pass now; the second is not in verdict_changes.",
+   "proof": "Runs rev-w2adl-r1b-1, -2 and -7616908: Test-Path (Join-Path . '.env'), if (Test-Path (Join-Path $PWD '.env')) { 'yes' } and Test-Path (Join-Path . .env) give exit 2 at 7616908, 2c5de18, 68c228f and head; Test-Path (Get-Item .env) gives exit 2 before and exit 0 at head.",
+   "change": "Either let the check at line 4774 pass the words of a Join-Path or Resolve-Path that is the argument of Test-Path too (with the case, and Get-Content (Join-Path . .env) as the refused neighbour), or name in the comment the form that really passes (Join-Path $HOME .claude.json). Add Test-Path (Get-Item .env) to verdict_changes."
+  }
+ ]
+}

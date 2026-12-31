@@ -1,0 +1,5 @@
+{ "packet": "w3-skre-p1", "round": "r1b", "verdict": "ok", "issues": [
+ { "task": "OAP-AUD4-W3-SKRE-01", "severity": "should", "place": "core/skills/re-triage/scripts/app_inspect.py:576",
+   "problem": "il2cpp_next_step gives 'look for a newer Cpp2IL' for every version neither tool reads, also for one below 16. A newer Cpp2IL is the way only above the ranges; below them the metadata is too old (or its version field was altered).",
+   "proof": "Trial log w3skre-p1-r1b: version 15 and -3 both print 'neither Il2CppDumper 6.7.46 nor Cpp2IL pre-release.21 reads metadata version 15: look for a newer Cpp2IL'.",
+   "change": "Give the 'look for a newer Cpp2IL' part only when the version is above the highest last version; below the lowest first version say that the metadata is older than both tools read, and add 15 to the test." } ] }

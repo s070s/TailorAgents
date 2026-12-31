@@ -1,0 +1,39 @@
+{
+ "packet": "w1-gc-C1",
+ "round": "r3b",
+ "verdict": "changes",
+ "issues": [
+  {
+   "task": "OAP-AUD4-W1-GUARD-10",
+   "severity": "must",
+   "place": "core/hooks/cc/pre-bash.js:5987 (pathTakers, the backward walk: takers.at(-1).before.unshift(...current.previous.words.map(textOf)))",
+   "problem": "A copy onto an installed guard still passes when the source is a ( ) with a property, method or index, such as (Resolve-Path .\\dist\\$f).Path or (Get-Item .\\dist\\$f).FullName. The walk back counts .Path as one more argument, so the built path is taken for a third argument and not for the destination. Round 3 taught only the walk forward (addWordsAfter) that the members of another ( ) are no arguments. This is an ordinary way to write a copy in PowerShell, it overwrites the hooks without a block or an ask, and it also passes without a loop when the path is $d + '\\hooks'. It is not a regression: every version has it. The result file does not list it; it names only the comma list of ( ) as open.",
+   "proof": "Windows shim, packet base / f385012 / 1c0ce9f / head, the same on the claude, codex, copilot and opencode renders (logs/rv-gc1-r3b-2.log), exit 0 / 0 / 0 / 0: foreach ($f in 'hooks','x') { Copy-Item (Resolve-Path .\\dist\\$f).Path (Join-Path $HOME \".claude\\$f\") -Recurse -Force } ; the same with (Get-Item .\\dist\\$f).FullName, (Get-ChildItem .\\dist\\$f)[0] and (Join-Path $PSScriptRoot $f).Replace('\\','/') as the source ; $d = \"$HOME\\.claude\"; Copy-Item (Resolve-Path .\\dist\\hooks).Path ($d + '\\hooks') -Recurse -Force. The + and Combine forms pass too (claude render). Exit 2 at head: the same source with \"$HOME\\.claude\\$f\" or (Join-Path $HOME \".claude\\hooks\") as the destination, with -Destination ( ), and Copy-Item (Join-Path $PSScriptRoot $f) (Join-Path $HOME \".claude\\$f\").",
+   "change": "In the walk back, leave out the first word of current.previous when it has followsGroup, matches GROUP_MEMBERS and does not end in ( (so .CopyTo( stays a call). Tried on a scratch copy (logs/rv-gc1-r3b-3.log, claude render): the forms above become 2, and nothing else changes in 343 commands, the PowerShell cases of this packet included. Add Copy-Item (Resolve-Path .\\dist\\$f).Path (Join-Path ... $f) as a case that expects 2, and Copy-Item (Get-Item (Join-Path ... $f)).FullName (Join-Path .\\bak $f) as one that expects 0."
+  },
+  {
+   "task": "OAP-AUD4-W1-GUARD-10",
+   "severity": "should",
+   "place": "/home/user/a4/work/fix/w1-gc-C1.json notes and verdict_changes",
+   "problem": "Two other places a built path can go are still open and not listed: a variable with a type or a cast, and a redirect. The result says that $p = (Join-Path ... $f) is followed.",
+   "proof": "Windows shim, packet base / f385012 / 1c0ce9f / head, all four renders (logs/rv-gc1-r3b-2.log), exit 0 in every version: foreach ($f in 'hooks','x') { [string]$p = (Join-Path $HOME \".claude\\$f\"); Copy-Item x $p } ; { $p = [string](Join-Path $HOME \".claude\\$f\"); Copy-Item x $p } ; { 'x' > (Join-Path $HOME \".claude\\$f\\a.js\") } ; without a loop: [string]$p = Join-Path $HOME \".claude\\hooks\"; Copy-Item x $p. Exit 2: [string]$p = \"$HOME\\.claude\\hooks\"; Copy-Item x $p ; 'x' > (Join-Path $HOME \".claude\\hooks\\a.js\").",
+   "change": "Follow them like the forms without a type and like the other writes, or name them as open in the notes."
+  },
+  {
+   "task": "OAP-AUD4-W1-GUARD-10",
+   "severity": "should",
+   "place": "/home/user/a4/work/fix/w1-gc-C1.json verdict_changes",
+   "problem": "Commands that only read or back up a guard are refused now and are not listed. The full names Where-Object, Select-Object and Measure-Object pass, but their aliases are refused, which the entry on the pipe (Copy-Item, Out-Null, ConvertTo-Json) does not tell. The verdict is that of the written-out path, so only the list is short.",
+   "proof": "Windows shim, packet base / f385012 / 1c0ce9f / head (logs/rv-gc1-r3b-1.log and -2.log), inside foreach ($f in 'hooks','x') { ... }, exit 0 / 0 / 2 / 2: gci (Join-Path $HOME \".claude\\$f\") | ? Name -like '*.js' ; | select Name,Length ; | ft Name ; | measure ; | where { $_.Length -gt 3 } ; Get-ChildItem (Join-Path ...) | ForEach-Object { Get-FileHash $_ }. Exit 0 / 2 / 2 / 2: Compress-Archive (Join-Path ...) bak.zip. Exit 0 / 2 / 0 / 2: fc.exe (Join-Path ...) .\\core\\$f. Exit 0 in all: the same with Select-Object Name, Length.",
+   "change": "Add these forms to verdict_changes as accepted cost."
+  },
+  {
+   "task": "OAP-AUD4-W1-GUARD-38",
+   "severity": "should",
+   "place": "core/hooks/cc/pre-bash.js:5823 (CODE_FILE_CALL)",
+   "problem": "os.replace is known now as a call that moves a file, but only its second argument is read. Moving the hooks folder away with it passes after a cd, while os.replace('hooks/a.js', ...) and Path('hooks').rename() are refused. It is open in every version and not listed.",
+   "proof": "Windows shim, packet base / f385012 / 1c0ce9f / head, claude render (logs/rv-gc1-r3b-1.log): cd ~/.claude && python3 -c \"import os; os.replace('hooks', 'old')\" gives 0 / 0 / 0 / 0. At head os.replace('a.tmp', 'hooks'), os.replace('hooks/a.js', 'old') and Path('hooks').rename('old') give 2.",
+   "change": "Add os\\.replace to CODE_FILE_CALL with os.replace('hooks', 'old') as a case that expects 2, or name it as open."
+  }
+ ]
+}

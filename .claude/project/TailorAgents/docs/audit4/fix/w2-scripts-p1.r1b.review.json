@@ -1,0 +1,31 @@
+{
+ "packet": "w2-scripts-p1",
+ "round": "r1b",
+ "verdict": "changes",
+ "issues": [
+  {
+   "task": "OAP-AUD4-W2-SCRIPTS-03",
+   "severity": "must",
+   "place": "core/scripts/heavy.mjs:1027",
+   "problem": "In a worktree that lies inside the main checkout (.claude/worktrees/x), a `cd ..` back to the root of the worktree turns the cache off, with a wrong reason. After a cd the loop sets `folder` to the new folder and goes on; the operand of that cd is then the next token and is checked again as a named path, now resolved against the folder it already led to. `..` therefore means one level too high: above the worktree, in the main checkout. The limit of the finding (better_fix: a cd that stays in the same checkout keeps the cache) and the claim in the result file are not met for the place where agents work most.",
+   "proof": "Trial w2p1-r1b-t1 (render claude, clean worktree main/.claude/worktrees/x, two runs each): `cd web && cat a.txt && cd .. && cat tests/b.txt`, `cd .. && cat tests/b.txt` started in web, and `pushd web; cd ..; true` all print twice `cache off for this run (the command names .., in another git checkout; start heavy.mjs in the folder under test)`. The same commands in the main checkout, and `cd ../tests && cat b.txt` in the worktree, are cached. The new test for kept folders uses only a checkout that lies in no other one, so it does not see this.",
+   "change": "Do not check the operand of a folder change again: skip the words up to the one folderOperand took (it is already judged by workFolder), or resolve them against the folder before the change. Add a nested worktree (git worktree add ignored/wt) with `cd sub && cat b.txt && cd .. && ...` and a start in its sub folder with `cd .. && ...` to the test for kept folders."
+  },
+  {
+   "task": "OAP-AUD4-W2-SCRIPTS-03",
+   "severity": "should",
+   "place": "core/scripts/heavy.mjs:72",
+   "problem": "The false green of the finding stays for `cmd //c \"cd /d <other checkout> && ...\"`. In Git Bash, where heavy.mjs runs its commands, //c is the usual spelling, because Git Bash rewrites a single /c; SHELL_COMMAND_OPTION knows only /c. `cd -- ../b` is missed too: folderOperand takes `--` as the folder, and ../b is then resolved below it.",
+   "proof": "Trial w2p1-r1b-t2 (a stand-in named cmd that passes the text to sh): `cmd //c \"cd /d ../sub && cat s.txt\"` was stored; after a commit in ../sub that changed s.txt the next run printed `exit 0 (cached: ...)` with the old content. With /c the cache was off. Trial w2p1-r1b-t1: `cd -- ../sub && cat s.txt` was stored and reprinted.",
+   "change": "Accept //c in SHELL_COMMAND_OPTION (`\\/{1,2}c`), and skip `--` in folderOperand. Add both forms to the table of the test for another checkout."
+  },
+  {
+   "task": "OAP-AUD4-W2-SCRIPTS-03",
+   "severity": "should",
+   "place": "core/scripts/heavy.mjs:957",
+   "problem": "A submodule counts as another checkout, so a command that names a file in one or works in one is never cached any more, although the key covers it: the tree hash holds the commit of the submodule, and the status call with --ignore-submodules=none turns the cache off when its files or its commit differ. The old cache was right for these commands; the reason `outside this checkout` is wrong for them.",
+   "proof": "Trial w2p1-r1b-t1: in a clean checkout with the submodule vendor/lib, `cd vendor/lib && cat s.txt` and `cat vendor/lib/s.txt` print `cache off for this run (... outside this checkout / in another git checkout)` on both runs. Trial w2p1-r1b-t2: an edit, an untracked file and a new commit in the submodule each give `cache off for this run (uncommitted or untracked files)`, so a stored pass could not hide them.",
+   "change": "In checkoutRootOf go on upwards when the folder with the .git is a submodule of this checkout (a gitlink: `git ls-files -s -- <folder>` in toplevel gives mode 160000), and add one case to the test for kept folders. Nested worktrees and clones stay another checkout."
+  }
+ ]
+}

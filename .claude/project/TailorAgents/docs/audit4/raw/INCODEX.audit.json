@@ -1,0 +1,490 @@
+{
+ "unit": "INCODEX",
+ "read_full": [
+  "clients/codex/install.ps1",
+  "clients/codex/sync.ps1",
+  "tests/install/codex.test.mjs",
+  "tests/install/sync-codex.test.mjs",
+  "installer/common.ps1",
+  "install.ps1",
+  "tools/toml-merge.mjs",
+  "sync.ps1",
+  "clients/codex/manifest.json",
+  "clients/codex/files/config.toml",
+  "clients/codex/files/codex-hooks.json",
+  "clients/codex/files/codex.meta.json"
+ ],
+ "read_part": [
+  {
+   "path": "uninstall.ps1",
+   "why": "the callers of the Clear-* steps and the changed-items pass"
+  },
+  {
+   "path": "installer/remove.ps1",
+   "why": "Clear-RepoJson, called by Clear-CodexHook"
+  },
+  {
+   "path": "tests/codex/toml-merge.test.mjs",
+   "why": "test names and the merge and export cases"
+  },
+  {
+   "path": "tests/install/uninstall.test.mjs",
+   "why": "the Codex block tests"
+  },
+  {
+   "path": "docs/CLIENT-FACTS.md",
+   "why": "Codex section"
+  },
+  {
+   "path": "docs/MANUAL.md",
+   "why": "sync, uninstall and troubleshooting text"
+  }
+ ],
+ "not_read": [],
+ "seeds": [],
+ "findings": [
+  {
+   "id": "R4-INCODEX-01",
+   "fix_skill": "none",
+   "clients": [
+    "codex"
+   ],
+   "windows_only": false,
+   "verified_live": true,
+   "area": "1.18",
+   "area_name": "Data handling",
+   "severity": "High",
+   "reason": "A key in a comment of the managed block is written into the public repo's config.toml, with \"0 secret value(s) left out\"",
+   "title": "sync.ps1 -Client codex copies comments of the managed block into the repo without looking for secrets",
+   "location": [
+    "tools/toml-merge.mjs:1048",
+    "tools/toml-merge.mjs:1007",
+    "clients/codex/sync.ps1:44",
+    "clients/codex/sync.ps1:66"
+   ],
+   "symbol": "portableSection / isSecretPair",
+   "evidence": "Own run (a4-test --cmd, log /home/user/a4/logs/INCODEX-p1.log): exportManagedBlock with sync.ps1's name pattern and token patterns kept both `command = \"npx\" # key sk-ccc...` and the line `# env = { API_TOKEN = \"sk-ccc...\" }`, with secretPaths []. toml-merge.mjs:1048 `let text = section.text;` keeps every comment; only pairs are tested, and :1007 tests only the quoted texts of a pair, so a comment behind a quoted value is not seen.",
+   "scenario": "1. The owner or an agent puts a server key into the managed block, then comments the line out, or notes the key behind a value. 2. Before the next install, sync.ps1 -Client codex runs. 3. The key stands in clients/codex/files/config.toml and the summary says 0 secrets were left out. 4. git add and a push publish it. sync.ps1:16 promises \"No secret reaches the repo\". The JSON clients have no comments, so only Codex is hit.",
+   "root_cause": "The export edits the live text of a section and tests key/value statements only; comment statements and trailing comments are never tested or dropped.",
+   "fix": "In portableSection leave out the live section's own comments: write only comments the repo template's section has, and cut a trailing comment that the template's pair does not have. At the least run valuePatterns, the name=value test and the long-word test over each comment and drop the ones that match, adding them to secretPaths.",
+   "fix_files": [
+    "tools/toml-merge.mjs",
+    "tests/codex/toml-merge.test.mjs",
+    "tests/install/sync-codex.test.mjs"
+   ],
+   "test_idea": "exportManagedBlock on a block with a token in a full-line comment and in a trailing comment: neither token is in text."
+  },
+  {
+   "id": "R4-INCODEX-02",
+   "fix_skill": "none",
+   "clients": [
+    "codex"
+   ],
+   "windows_only": false,
+   "verified_live": true,
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Medium",
+   "reason": "The PC loses a secret the manual says install keeps, and after a sync every PC loses the shared values beside it",
+   "title": "A secret added to an inline map the repo also sets is removed by the next install, and sync takes the whole map out of the repo",
+   "location": [
+    "tools/toml-merge.mjs:693",
+    "tools/toml-merge.mjs:705",
+    "tools/toml-merge.mjs:1047",
+    "clients/codex/sync.ps1:53",
+    "docs/MANUAL.md:279"
+   ],
+   "symbol": "carryPcEdits / portableSection",
+   "evidence": "Own run (a4-test --cmd, log /home/user/a4/logs/INCODEX-p1.log): REA_API_KEY added to [mcp_servers.rea] env and MY_API_TOKEN to [shell_environment_policy] set. Install alone: both \"reset to the repo value\". Sync: secretPaths = mcp_servers.rea.env, shell_environment_policy.set, and neither NO_UPDATE_NOTIFIER nor CI = \"true\" is left in the repo text. Install after that: both \"removed (no longer in the repo)\", PC still has key: false. docs/MANUAL.md:279: \"install keeps the PC's own values for them\".",
+   "scenario": "1. The owner adds a variable with a secret name to env = { ... } of the rea server, or to set = { ... }. 2. sync.ps1 -Client codex drops the whole pair, so CI, PAGER, GIT_TERMINAL_PROMPT and the others are gone from the repo file; the summary only says \"1 secret value(s) left out\". 3. After commit and install, no PC has these variables any more, and this PC's own secret is gone too (it stays only in config.toml.bak-*). Without step 2 the next install removes the secret already.",
+   "root_cause": "The merge and the export treat an inline table as one value; the other clients leave out and keep single names (sync-copilot test: mcpServers.local.env.API_KEY).",
+   "fix": "Treat an inline table under env, http_headers or shell_environment_policy.set per inner key: the export removes only the secret inner keys (path mcp_servers.rea.env.REA_API_KEY), and the merge keeps inner keys of the PC that the template never set. A smaller step: when a secret pair also exists in the template, export the template's pair, and let carryPcEdits keep a pair whose path is in secretConfigKeys.",
+   "fix_files": [
+    "tools/toml-merge.mjs",
+    "clients/codex/sync.ps1",
+    "clients/codex/install.ps1",
+    "tests/codex/toml-merge.test.mjs",
+    "tests/install/sync-codex.test.mjs"
+   ],
+   "test_idea": "Install, add a secret to env of a repo table that has env, sync, install again: the PC still holds the secret and the repo file still holds the shared names."
+  },
+  {
+   "id": "R4-INCODEX-03",
+   "fix_skill": "none",
+   "clients": [
+    "codex"
+   ],
+   "windows_only": false,
+   "verified_live": true,
+   "area": "1.18",
+   "area_name": "Data handling",
+   "severity": "Medium",
+   "reason": "A key of the PC lands in the console, the log and the transcript of the agent that runs the install",
+   "title": "The install prints the old value of a reset config.toml key, a secret included",
+   "location": [
+    "clients/codex/install.ps1:428",
+    "tools/toml-merge.mjs:705"
+   ],
+   "symbol": "Install-CodexConfig, notes of carryPcEdits",
+   "evidence": "Own run (a4-test --cmd, log /home/user/a4/logs/INCODEX-p1.log): note = config.toml: mcp_servers.rea.env reset to the repo value (was { NO_UPDATE_NOTIFIER = \"1\", REA_API_KEY = \"sk-ccc...\" }). install.ps1:428 writes each note with `Write-Output \"note: $note\"`. The secret step at :637 says \"Only names are printed.\"",
+   "scenario": "1. A repo key of the managed block on this PC holds a token: a server url with ?token=..., an Authorization header, an env map. 2. install.ps1 runs, also with -DryRun. 3. The full value is printed; with an agent running the install it goes to the model and the transcript file.",
+   "root_cause": "The note is built from the raw live text without the secret test the export uses.",
+   "fix": "Leave the old value out of the note (the backup beside the file has it): \"... reset to the repo value (the old value is in config.toml.bak-<time>)\". Or print it only for booleans and numbers.",
+   "fix_files": [
+    "tools/toml-merge.mjs",
+    "tests/codex/toml-merge.test.mjs"
+   ],
+   "test_idea": "carryPcEdits with a token in a changed env map: no note holds the token."
+  },
+  {
+   "id": "R4-INCODEX-04",
+   "fix_skill": "none",
+   "clients": [
+    "codex"
+   ],
+   "windows_only": false,
+   "verified_live": false,
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Medium",
+   "reason": "The role silently runs another model than the one this PC chose",
+   "title": "A role file's own model line is lost when the file has CRLF line ends or the model stands in single quotes",
+   "location": [
+    "clients/codex/install.ps1:219",
+    "clients/codex/install.ps1:234",
+    "clients/codex/install.ps1:253"
+   ],
+   "symbol": "$CodexModelLinePattern / Get-ClientTreeFileText",
+   "evidence": "Pattern `[^\\r\\n]*$` with (?m): in .NET $ stands only before \\n. Own pwsh 7 snippet with the literal pattern: LF True, CRLF False, single quotes (model = 'x') False, indented False.",
+   "scenario": "1. The owner sets model = \"...\" in ~/.codex/agents/searcher.toml as the manual step asks, with an editor or with PowerShell (Get-Content | Set-Content writes CRLF), or writes the valid TOML form model = '...'. 2. The next install finds no model line, so it writes the repo file without one. 3. The role runs the default model; no \"kept\" line is printed, only the general \"set a top-level model line\" step. The chosen model is left only in the .bak file.",
+   "root_cause": "A line pattern stands in for reading TOML, and it leaves out the \\r before the line end.",
+   "fix": "Use `(?m)^[ \\t]*model[ \\t]*=[ \\t]*(?:\"[^\"\\r\\n]*\"|'[^'\\r\\n]*')[^\\r\\n]*(?=\\r?$)`, apply it to the text before the first table only, and trim the line put into the new file. When a target holds a model key the pattern cannot read, add an issue instead of dropping it.",
+   "fix_files": [
+    "clients/codex/install.ps1",
+    "tests/install/codex.test.mjs"
+   ],
+   "test_idea": "Repeat the Z12-03 test with the role file turned into CRLF and with model = 'x'; the model stays."
+  },
+  {
+   "id": "R4-INCODEX-05",
+   "fix_skill": "none",
+   "clients": [
+    "codex"
+   ],
+   "windows_only": true,
+   "verified_live": false,
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Medium",
+   "reason": "The install deletes the Codex program itself as soon as the package names its program codex.exe",
+   "title": "When winget's Codex program is itself called codex.exe, the link step deletes it",
+   "location": [
+    "clients/codex/install.ps1:322",
+    "clients/codex/install.ps1:326",
+    "clients/codex/install.ps1:316",
+    "clients/codex/install.ps1:63"
+   ],
+   "symbol": "Sync-CodexCommand",
+   "evidence": "install.ps1:326 `if ($current) { Remove-Item -LiteralPath $link -Force }`; $link is always codex.exe in the program's folder and is never compared with $program. Clear-ClientAppLink has that check at :63 (`$link.FullName -ieq $program.FullName`). Read from the code; no Windows run.",
+   "scenario": "1. A later package version sets \"entrypoint\": \"codex.exe\" in codex-package.json (Get-CodexFolderProgram takes any name; the test \"whatever its name\" expects changes). 2. $current is the program itself; a file with one name has no LinkType, so $sameFile is false. 3. The step removes codex.exe, then New-Item fails because its target is gone. 4. The issue says \"could not link ... quit every codex window\"; the CLI is gone while winget still lists it as installed, so the next run does not bring it back by itself.",
+   "root_cause": "The case \"link path = program path\" is handled in the uninstall function only.",
+   "fix": "In Sync-CodexCommand return right after computing $link when $link -ieq $program.FullName. Also make the new link under a temporary name and move it over codex.exe, so a failed link never leaves the folder without one.",
+   "fix_files": [
+    "clients/codex/install.ps1",
+    "tests/install/codex.test.mjs"
+   ],
+   "test_idea": "Package folder with codex.exe only and codex-package.json entrypoint codex.exe: after the install codex.exe is still there, byte for byte."
+  },
+  {
+   "id": "R4-INCODEX-06",
+   "fix_skill": "none",
+   "clients": [
+    "codex"
+   ],
+   "windows_only": false,
+   "verified_live": false,
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Medium",
+   "reason": "The owner's own rules text is written back damaged",
+   "title": "An AGENTS.md that is not UTF-8 is read as UTF-8 and written back with broken characters",
+   "location": [
+    "clients/codex/install.ps1:603",
+    "clients/codex/install.ps1:617",
+    "clients/codex/install.ps1:158"
+   ],
+   "symbol": "Install-CodexInstruction / Clear-CodexInstruction",
+   "evidence": "install.ps1:603 `[Text.UTF8Encoding]::new($false).GetString([IO.File]::ReadAllBytes($targetPath))`. Own pwsh snippet: Latin-1 \"für\" comes back as bytes 66 ef bf bd 72; a UTF-16 file starts with ef bf bd ef bf bd and keeps a NUL after every letter.",
+   "scenario": "1. The PC has a ~/.codex/AGENTS.md saved as ANSI or UTF-16 (Windows PowerShell 5.1 Set-Content and > write these). 2. The install puts its block in front and saves the whole file as UTF-8: every umlaut is U+FFFD, a UTF-16 text is unreadable to the model. 3. No message. The next run sees the file as unchanged. The good text is only in AGENTS.md.bak-*, and the next install that changes the block prunes that backup.",
+   "root_cause": "The decoder replaces invalid bytes instead of refusing them, although the comment above says the PC's text is kept as it is.",
+   "fix": "Decode with [Text.UTF8Encoding]::new($false, $true) and check for a UTF-16 BOM first. On failure add an issue (\"AGENTS.md is not UTF-8, so it was left alone: save it as UTF-8 and run again\"), as for broken markers. Do the same in Clear-CodexInstruction.",
+   "fix_files": [
+    "clients/codex/install.ps1",
+    "tests/install/codex.test.mjs",
+    "tests/install/uninstall.test.mjs"
+   ],
+   "test_idea": "AGENTS.md with byte 0xFC and one in UTF-16 LE: the file stays byte for byte and the run names it."
+  },
+  {
+   "id": "R4-INCODEX-07",
+   "fix_skill": "none",
+   "clients": [
+    "codex"
+   ],
+   "windows_only": false,
+   "verified_live": false,
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Medium",
+   "reason": "After a normal git pull the uninstall leaves the rules of a removed set-up active and blames the owner for an edit",
+   "title": "Uninstall takes the AGENTS.md block for hand-edited whenever the repo's rules changed since the install, and misses real edits at the block's end",
+   "location": [
+    "clients/codex/install.ps1:171",
+    "clients/codex/install.ps1:187",
+    "clients/codex/install.ps1:191"
+   ],
+   "symbol": "Test-CodexBlockChanged",
+   "evidence": "install.ps1:187 `$rules = Read-TreeText $InstructionFileName` is the tree rendered from the repo as it is now; :191 compares with `StartsWith(\"$($rules.TrimEnd())`n`n\"`. Nothing records what the install wrote: AGENTS.md is in mergedFiles, so repo-files.json has no hash of it. Read from the code.",
+   "scenario": "1. Install Codex. 2. git pull brings a change of core/rules/global.md. 3. uninstall.ps1 -Clients codex. 4. The block no longer starts with the new text, so it stays, listed as \"kept (changed on this PC): AGENTS.md: managed block\", although nobody edited it. Hooks, skills and scripts are gone, but Codex still reads rules that name them. The other way round, a line the owner adds just above the end marker is not seen: only the start is compared, so it goes without being listed or put into the backup folder.",
+   "root_cause": "The installed block is judged against today's repo instead of against a record of what was installed.",
+   "fix": "At install, record the SHA-256 of the written block (LF form), for example in repo-files.json under a name of its own or in the start marker line; at uninstall compare the live block with it. Keep today's comparison only for blocks without a record.",
+   "fix_files": [
+    "clients/codex/install.ps1",
+    "installer/common.ps1",
+    "tests/install/uninstall.test.mjs"
+   ],
+   "test_idea": "Install from a tree, uninstall with a -TreeDir whose AGENTS.md differs: the block goes. Add a line above the end marker: it is listed as changed."
+  },
+  {
+   "id": "R4-INCODEX-08",
+   "fix_skill": "none",
+   "clients": [
+    "codex"
+   ],
+   "windows_only": false,
+   "verified_live": true,
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Low",
+   "reason": "Keys the owner added to an MCP server vanish without a word when the server is no longer chosen",
+   "title": "Leaving out an MCP server drops the PC's own keys in its table without a note",
+   "location": [
+    "clients/codex/install.ps1:423",
+    "tools/toml-merge.mjs:732",
+    "tools/toml-merge.mjs:764"
+   ],
+   "symbol": "Install-CodexConfig --omit / mergeText",
+   "evidence": "Own run (a4-test --cmd, log /home/user/a4/logs/INCODEX-p1.log): [mcp_servers.ghidra-mcp] with enabled = true, startup_timeout_sec = 60 and env = { API_KEY }, merged with omit mcp_servers.ghidra-mcp: state merged, notes [], kept [], table gone. A reset value and a retired repo key both get a note.",
+   "scenario": "1. The optional server was chosen, switched on and given a key in config.toml. 2. A later install runs with -Set Essentials or another -Optional list. 3. The table goes with the owner's key and settings; the output says only \"merged: config.toml\". The old text is in the newest backup only. A table the repo itself drops goes the same way.",
+   "root_cause": "Old block sections whose table is not in the new block are never looked at again after line 732.",
+   "fix": "In mergeText add a note for each old block section that is not in finalSections, and name the keys of the PC (not in repo-keys) that went with it, without their values.",
+   "fix_files": [
+    "tools/toml-merge.mjs",
+    "tests/codex/toml-merge.test.mjs"
+   ],
+   "test_idea": "Merge with omit for a table with an extra key: notes name the table and the key."
+  },
+  {
+   "id": "R4-INCODEX-09",
+   "fix_skill": "none",
+   "clients": [
+    "codex"
+   ],
+   "windows_only": false,
+   "verified_live": true,
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Low",
+   "reason": "One extra line from node stops the Codex install before the guard hooks are written",
+   "title": "Node's stderr is mixed into the JSON result of toml-merge.mjs",
+   "location": [
+    "clients/codex/install.ps1:425",
+    "clients/codex/install.ps1:427",
+    "clients/codex/install.ps1:104",
+    "clients/codex/install.ps1:106",
+    "clients/codex/sync.ps1:44",
+    "clients/codex/sync.ps1:52"
+   ],
+   "symbol": "Install-CodexConfig, Clear-CodexConfig, Get-PortableCodexConfig",
+   "evidence": "install.ps1:425 `$output = & node @arguments 2>&1`, then ConvertFrom-Json at :427 on exit 0. Own run (a4-test --cmd, log /home/user/a4/logs/INCODEX-p1.log): with NODE_OPTIONS=--inspect=0 or --experimental-loader the same call prints \"Debugger listening on ...\" or \"ExperimentalWarning\" before {\"valid\":true}.",
+   "scenario": "1. NODE_OPTIONS (or a warning of a later Node version) makes node write to stderr. 2. The exit code is 0, but the text is no JSON, so ConvertFrom-Json throws. 3. The Codex client ends with \"install stopped: ...\" after the tree copy, before Install-CodexHook and Install-CodexInstruction: a first install has no hooks.json, so no guard runs. The message does not name node's warning as the cause.",
+   "root_cause": "stderr and stdout are read as one stream, and the parse error is not handled.",
+   "fix": "Keep the streams apart: take only the lines that are no ErrorRecord as the JSON, use the ErrorRecords for the failure message. On a parse error add an issue and return, so hooks.json and AGENTS.md are still written. One helper for the three calls.",
+   "fix_files": [
+    "clients/codex/install.ps1",
+    "clients/codex/sync.ps1",
+    "tests/install/codex.test.mjs"
+   ],
+   "test_idea": "Install with NODE_OPTIONS=--inspect=0 in the environment: exit 0, hooks.json written."
+  },
+  {
+   "id": "R4-INCODEX-10",
+   "fix_skill": "none",
+   "clients": [
+    "codex"
+   ],
+   "windows_only": false,
+   "verified_live": true,
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Low",
+   "reason": "A PC that lacks a needed secret is not told, or is asked for one of a server it does not have",
+   "title": "The \"secret still missing\" step looks for the last name anywhere in config.toml instead of at its path",
+   "location": [
+    "clients/codex/install.ps1:644",
+    "clients/codex/install.ps1:645"
+   ],
+   "symbol": "Add-MissingCodexSecretStep",
+   "evidence": "install.ps1:645 `if ($configText -match \"(?m)^\\s*$([regex]::Escape($name))\\s*=\") { continue }` with $name = the last path part. Own pwsh snippet: the name env of mcp_servers.playwright.env matches the repo's own `env = { ... }` line under [mcp_servers.rea]. Copilot uses Test-ConfigPathSet with the whole path (clients/copilot/install.ps1). No Codex test covers this function.",
+   "scenario": "1. sync on one PC left out mcp_servers.playwright.env; its path goes to codex.meta.json. 2. A second PC that chose the rea server installs: any line starting with env = counts as set, so no step is printed and the server runs without its key. 3. The other way, a PC that did not choose the server named in the path is asked to set a key for it. Today secretConfigKeys is empty, so this shows with the first secret that is synced.",
+   "root_cause": "A text search stands in for a lookup in the parsed TOML.",
+   "fix": "Let toml-merge.mjs answer it (a small command \"has <file> <path>...\" on parseToml and lookUp) and skip paths under the servers in Get-OmittedServerKey.",
+   "fix_files": [
+    "clients/codex/install.ps1",
+    "tools/toml-merge.mjs",
+    "tests/install/codex.test.mjs"
+   ],
+   "test_idea": "-TreeDir with codex.meta.json naming mcp_servers.playwright.env, once with another env line in the file (step printed) and once with the key set (no step)."
+  },
+  {
+   "id": "R4-INCODEX-11",
+   "fix_skill": "none",
+   "clients": [
+    "codex"
+   ],
+   "windows_only": false,
+   "verified_live": false,
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Low",
+   "reason": "Every install ends with exit 1 and a false statement on a PC that raised Codex's limit",
+   "title": "The AGENTS.md size check ignores project_doc_max_bytes in the PC's config.toml",
+   "location": [
+    "clients/codex/install.ps1:32",
+    "clients/codex/install.ps1:615"
+   ],
+   "symbol": "Install-CodexInstruction / $InstructionByteLimit",
+   "evidence": "install.ps1:615 \"Codex reads only the first $InstructionByteLimit (project_doc_max_bytes)\"; :31 calls 32768 the default. The key is read nowhere: a search of the repo finds project_doc_max_bytes only in comments, texts and docs.",
+   "scenario": "1. The owner has long rules of his own and sets project_doc_max_bytes = 65536 in config.toml. 2. Every install reports the issue \"would be N bytes; Codex reads only the first 32768 ... shorten your own text\" and exits 1. 3. The issue also drops the sync-state records of this client (Clear-InstalledRepoState), so sync.ps1 falls back to file times.",
+   "root_cause": "The default is used as if it were the PC's value.",
+   "fix": "Read the top-level project_doc_max_bytes from the live config.toml and use it as the limit when it is set; name the key as the second way out in the message.",
+   "fix_files": [
+    "clients/codex/install.ps1",
+    "tests/install/codex.test.mjs"
+   ],
+   "test_idea": "config.toml with project_doc_max_bytes = 65536 and an AGENTS.md of 40 KB: exit 0, no issue."
+  },
+  {
+   "id": "R4-INCODEX-12",
+   "fix_skill": "none",
+   "clients": [
+    "codex"
+   ],
+   "windows_only": false,
+   "verified_live": true,
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Low",
+   "reason": "The install always says the guards are not trusted, although they are",
+   "title": "The trust check fails when the path of hooks.json holds an apostrophe",
+   "location": [
+    "clients/codex/install.ps1:538"
+   ],
+   "symbol": "Get-CodexTrustKey",
+   "evidence": "install.ps1:538 pattern `[\"']([^\"'\\r\\n]*hooks\\.json:[a-z_]+:\\d+:\\d+)[\"']`. Own pwsh snippet on [hooks.state.\"C:/Users/<O>'Brien/.codex/hooks.json:stop:0:0\"]: the found key is \"Brien/.codex/hooks.json:stop:0:0\".",
+   "scenario": "1. The Windows profile folder is C:\\Users\\<O>'Brien. 2. The owner approves the hooks with /hooks. 3. Each later install still prints \"not trusted yet: the guard hooks of SessionStart, ..., so Codex skips them\", which is false. Install-CodexHook handles the same apostrophe in the command text (:510).",
+   "root_cause": "Either quote mark ends the key, whichever one opened it.",
+   "fix": "Match the two forms apart: \"((?:[^\"\\\\\\r\\n]|\\\\.)*hooks\\.json:[a-z_]+:\\d+:\\d+)\" or '([^'\\r\\n]*hooks\\.json:[a-z_]+:\\d+:\\d+)'.",
+   "fix_files": [
+    "clients/codex/install.ps1",
+    "tests/install/codex.test.mjs"
+   ],
+   "test_idea": "The trust-state test with a scratch home folder named o'brien."
+  },
+  {
+   "id": "R4-INCODEX-13",
+   "fix_skill": "none",
+   "clients": [
+    "codex"
+   ],
+   "windows_only": false,
+   "verified_live": false,
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Low",
+   "reason": "A hook of the owner is deleted without a message",
+   "title": "A second hook group that holds the adapter is dropped together with the owner's handlers in it",
+   "location": [
+    "clients/codex/install.ps1:463",
+    "clients/codex/install.ps1:453"
+   ],
+   "symbol": "Merge-CodexHook",
+   "evidence": "install.ps1:463 `if ($placed) { continue }` skips the whole group. The comment at :453 says \"the PC's own groups, handlers and events stay\". Select-NonAdapterGroup (:494) keeps such handlers for retired events. Read from the code.",
+   "scenario": "1. hooks.json has two groups of one event with the adapter command, for example after the owner copied the group to add a matcher and a handler of his own. 2. The next install keeps the first group and drops the second one with that handler. 3. Later groups move up one place, so Codex's trust for them no longer fits, but the \"approve them again\" step is printed only for retired events.",
+   "root_cause": "The duplicate branch drops the group instead of taking only the adapter handler out of it.",
+   "fix": "For a further adapter group keep its other handlers as a group of their own (as Select-NonAdapterGroup does), and add the event to $movedEvents when a group went or later groups moved.",
+   "fix_files": [
+    "clients/codex/install.ps1",
+    "tests/install/codex.test.mjs"
+   ],
+   "test_idea": "PreToolUse with two adapter groups, the second with node my-extra.mjs: that handler is still there after the install."
+  },
+  {
+   "id": "R4-INCODEX-14",
+   "fix_skill": "none",
+   "clients": [
+    "codex"
+   ],
+   "windows_only": true,
+   "verified_live": false,
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Low",
+   "reason": "After a removal `codex` can still start an old build",
+   "title": "Uninstall leaves the codex.exe link behind when winget upgraded Codex after the last install",
+   "location": [
+    "clients/codex/install.ps1:63",
+    "clients/codex/install.ps1:310"
+   ],
+   "symbol": "Clear-ClientAppLink",
+   "evidence": "install.ps1:63 returns when `$link.LinkType -ne 'HardLink'`; :310 says \"A winget upgrade replaces the program but leaves the link on the old build\". PowerShell reports HardLink only for a file with more than one name, and the old build then has just the name codex.exe. Read from the code; no Windows run.",
+   "scenario": "1. install.ps1 made codex.exe. 2. winget upgrade OpenAI.Codex replaced the build-named program. 3. uninstall.ps1 -Clients codex -Parts cli: codex.exe has one name left, so the step returns without removing it or saying so. 4. winget removes its own files; the old codex.exe stays in the package folder, which the comment at :57 wants to prevent.",
+   "root_cause": "The link count stands in for a record that the installer made this file.",
+   "fix": "Also remove codex.exe when it is not the program itself, the package folder is winget's Codex folder and the build-named program stands beside it. Or record the made link in the client's state and remove what is recorded.",
+   "fix_files": [
+    "clients/codex/install.ps1",
+    "tests/install/uninstall.test.mjs"
+   ],
+   "test_idea": "Package folder with the program and a separate codex.exe that is no link: the uninstall step removes codex.exe."
+  },
+  {
+   "id": "R4-INCODEX-15",
+   "fix_skill": "none",
+   "clients": [
+    "codex"
+   ],
+   "windows_only": false,
+   "verified_live": false,
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Low",
+   "reason": "An interrupted write leaves half a config.toml, and Codex does not start with it",
+   "title": "config.toml and AGENTS.md are overwritten in place, not through a temp file",
+   "location": [
+    "clients/codex/install.ps1:392",
+    "clients/codex/install.ps1:82"
+   ],
+   "symbol": "Save-CodexText / Save-ReducedText",
+   "evidence": "install.ps1:392 `[IO.File]::WriteAllText($Path, $Text, [Text.UTF8Encoding]::new($false))`. common.ps1:108 describes Write-Utf8LfFile: \"so an interrupted write never leaves half a file\"; hooks.json goes through it. Same cause as R4-INCOMMON-03, which names line 392; line 82 (uninstall) is added here.",
+   "scenario": "1. Codex or its desktop app runs and reads config.toml while the install writes it, or the PC loses power. 2. The file is cut off: the reader sees invalid TOML or a config without the owner's keys. 3. Only the .bak file (install) or the Recycle Bin (uninstall) has the old text.",
+   "root_cause": "Write-Utf8LfFile turns CRLF into LF, so these two functions, which must keep line ends, write by themselves.",
+   "fix": "Split the temp-file write (with its hard link and symlink handling) out of Write-Utf8LfFile as a function that takes the text as it is, and use it in both places.",
+   "fix_files": [
+    "installer/common.ps1",
+    "clients/codex/install.ps1",
+    "tests/install/installer-state.test.mjs"
+   ],
+   "test_idea": "A static check that no installer file calls WriteAllText on a live config path; a CRLF config keeps its line ends through the new function."
+  }
+ ]
+}

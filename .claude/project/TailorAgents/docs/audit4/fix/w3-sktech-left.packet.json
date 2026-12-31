@@ -1,0 +1,139 @@
+{
+ "packet": "w3-sktech-left",
+ "clone": "/home/user/a4/wt/chains/w3-sktech",
+ "base": "2dd85bacc76e1b2770aa8e6f4facf1cb01d2d658",
+ "two_reviewers": false,
+ "files": [
+  "clients/claude/phrases.json",
+  "clients/codex/phrases.json",
+  "clients/copilot/phrases.json",
+  "clients/opencode/phrases.json",
+  "core/skills/tech-guides/SKILL.md",
+  "core/skills/tech-guides/command-line/bash.md",
+  "core/skills/tech-guides/cross-cutting/architecture-api.md",
+  "core/skills/tech-guides/cross-cutting/concurrency.md",
+  "core/skills/tech-guides/cross-cutting/performance.md",
+  "core/skills/tech-guides/cross-cutting/reliability-observability.md",
+  "core/skills/tech-guides/cross-cutting/security.md",
+  "core/skills/tech-guides/cross-cutting/testing.md",
+  "core/skills/tech-guides/cross-cutting/ux-ui-accessibility.md",
+  "core/skills/tech-guides/data-science/ml-evaluation.md",
+  "core/skills/tech-guides/data-science/python-data.md",
+  "core/skills/tech-guides/databases/ef-core.md",
+  "core/skills/tech-guides/databases/postgresql.md",
+  "core/skills/tech-guides/databases/sql-server.md",
+  "core/skills/tech-guides/databases/sql.md",
+  "core/skills/tech-guides/databases/sqlite.md",
+  "core/skills/tech-guides/full-stack/aspnet-core.md",
+  "core/skills/tech-guides/full-stack/html-css.md",
+  "core/skills/tech-guides/full-stack/nextjs.md",
+  "core/skills/tech-guides/full-stack/node.md",
+  "core/skills/tech-guides/full-stack/react.md",
+  "core/skills/tech-guides/games/godot.md",
+  "core/skills/tech-guides/games/unity.md",
+  "core/skills/tech-guides/low-level/c-cpp.md",
+  "core/skills/tech-guides/low-level/rust.md",
+  "core/skills/tech-guides/software/csharp-dotnet.md",
+  "core/skills/tech-guides/software/git.md",
+  "core/skills/tech-guides/software/pyside6-qt.md",
+  "core/skills/tech-guides/software/python.md",
+  "core/skills/tech-guides/software/typescript-javascript.md",
+  "docs/PARITY.md",
+  "tests/core/pre-bash.cases.json",
+  "tests/render-fresh/claude.paths.txt",
+  "tests/render-fresh/codex.paths.txt",
+  "tests/render-fresh/copilot.paths.txt",
+  "tests/render-fresh/opencode.paths.txt",
+  "tests/skills/tech-guides.test.mjs"
+ ],
+ "tied_files": [
+  "tests/core/pre-bash.cases.json",
+  "tests/render-fresh/claude.paths.txt",
+  "tests/render-fresh/opencode.paths.txt",
+  "tests/render-fresh/copilot.paths.txt",
+  "tests/render-fresh/codex.paths.txt",
+  "docs/PARITY.md",
+  "clients/claude/phrases.json",
+  "clients/opencode/phrases.json",
+  "clients/copilot/phrases.json",
+  "clients/codex/phrases.json"
+ ],
+ "points": [
+  {
+   "from": "w3-sktech-p1.r1a.review.json",
+   "task": "OAP-AUD4-W3-SKTECH-01",
+   "severity": "should",
+   "place": "core/skills/tech-guides/command-line/bash.md:94"
+  },
+  {
+   "from": "w3-sktech-p1.r1a.review.json",
+   "task": "OAP-AUD4-W3-SKTECH-04",
+   "severity": "should",
+   "place": "core/skills/tech-guides/cross-cutting/security.md:28"
+  },
+  {
+   "from": "w3-sktech-p1.r1a.review.json",
+   "task": "OAP-AUD4-W3-SKTECH-03",
+   "severity": "should",
+   "place": "core/skills/tech-guides/cross-cutting/performance.md:21"
+  },
+  {
+   "from": "w3-sktech-p3.r1a.review.json",
+   "task": "OAP-AUD4-W3-SKTECH-11",
+   "severity": "should",
+   "place": "core/skills/tech-guides/full-stack/nextjs.md:70"
+  },
+  {
+   "from": "w3-sktech-p4.r2a.review.json",
+   "task": "OAP-AUD4-W3-SKTECH-15",
+   "severity": "should",
+   "place": "core/skills/tech-guides/games/godot.md:89"
+  }
+ ],
+ "named_by_the_fixers": [
+  "w3-sktech-p1: tests/skills/tech-guides.test.mjs",
+  "w3-sktech-p2: tests/skills/tech-guides.test.mjs",
+  "w3-sktech-p3: tests/skills/tech-guides.test.mjs"
+ ],
+ "tasks": [
+  {
+   "task": "OAP-AUD4-W3-SKTECH-01",
+   "severity": "Low",
+   "findings": [
+    "R4-SKTECH1-05",
+    "R4-SKTECH1-06",
+    "R4-SKTECH1-08"
+   ]
+  },
+  {
+   "task": "OAP-AUD4-W3-SKTECH-04",
+   "severity": "Low",
+   "findings": [
+    "R4-SKTECH1-02",
+    "R4-SKTECH1-03"
+   ]
+  },
+  {
+   "task": "OAP-AUD4-W3-SKTECH-03",
+   "severity": "Low",
+   "findings": [
+    "R4-SKTECH1-07"
+   ]
+  },
+  {
+   "task": "OAP-AUD4-W3-SKTECH-11",
+   "severity": "Low",
+   "findings": [
+    "R4-SKTECH3-13",
+    "R4-SKTECH3-15"
+   ]
+  },
+  {
+   "task": "OAP-AUD4-W3-SKTECH-15",
+   "severity": "Low",
+   "findings": [
+    "R4-SKTECH4-02"
+   ]
+  }
+ ]
+}

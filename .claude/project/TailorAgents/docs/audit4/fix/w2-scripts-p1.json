@@ -1,0 +1,125 @@
+{
+ "packet": "w2-scripts-p1",
+ "tasks": [
+  {
+   "red_first": true,
+   "verdict_changes": [],
+   "renamed_tests": [],
+   "windows_checks": [],
+   "options": [],
+   "patch": "",
+   "task": "OAP-AUD4-W2-SCRIPTS-01",
+   "outcome": "fixed",
+   "commits": [
+    "heavy: a refused write of the duration record or removal of a lock no longer replaces the exit code, log path and tail of a finished job"
+   ],
+   "why": "recordDuration catches its errors and prints \"heavy: duration not recorded (<code>)\"; a refused trim only leaves the trim to the next run. Every removal of a lock (stale and temporary locks, the own lock in the finally block and in leave(), the durations lock) goes through removeLock, which leaves a refused removal for the next check. Trial: SIGTERM with a lock that cannot be removed ends with 143.",
+   "tests": [
+    "tests/scripts/heavy.test.mjs > claude > heavy: a refused write of the duration record or removal of a lock never replaces the result of the job"
+   ]
+  },
+  {
+   "red_first": true,
+   "verdict_changes": [],
+   "renamed_tests": [],
+   "windows_checks": [
+    "changed without a Windows run: with a live `node -e` process whose text holds an arrow, a bullet and a curly quote, `heavy.mjs -- \"echo ok\"` must not print \"could not read the process list\"; the PowerShell helper with the UTF-8 line must still not count as a running job of another heavy.mjs"
+   ],
+   "options": [],
+   "patch": "",
+   "task": "OAP-AUD4-W2-SCRIPTS-02",
+   "outcome": "fixed",
+   "commits": [
+    "heavy: the process list is read in UTF-8 and without raw control characters, so a special character in a command line no longer hides the heavy jobs of other clients"
+   ],
+   "why": "PROCESS_LIST_SCRIPT sets the same UTF-8 output line as the sweep (UTF8_OUTPUT of procscan.js, after the helper marker), and raw control characters become spaces before JSON.parse (the pattern of procscan.js, now exported). The parsing is tested; no Linux test covers the encoding line.",
+   "tests": [
+    "tests/scripts/heavy.test.mjs > claude > heavy: a control character in a command line does not hide the running job of another agent client"
+   ]
+  },
+  {
+   "red_first": true,
+   "verdict_changes": [],
+   "renamed_tests": [],
+   "windows_checks": [
+    "the two named tests on Windows: drive letters, /c/ paths and 8.3 names in the comparison of checkout roots were not run there",
+    "a worktree whose node_modules is a junction to the main checkout: `heavy.mjs --cache -- \"node node_modules/<tool> ...\"` keeps the cache (lstat of a junction and git check-ignore on it were not run there)",
+    "`heavy.mjs --cache -- 'cmd //c \"cd /d ..\\<other checkout> && ...\"'` prints the cache-off reason"
+   ],
+   "options": [],
+   "patch": "",
+   "task": "OAP-AUD4-W2-SCRIPTS-03",
+   "outcome": "fixed",
+   "commits": [
+    "heavy: --cache is off, with the reason, when the command works in or names another checkout or the folder is ignored by git",
+    "heavy: --cache also sees a folder change inside $(...), after a comment, behind cd --, in cmd //c and in eval",
+    "heavy: a cd back to the root of a worktree inside the main checkout keeps the cache",
+    "heavy: a named path behind a linked node_modules that git ignores keeps the cache",
+    "heavy: a submodule counts as part of its checkout, so commands that work in it keep the cache"
+   ],
+   "why": "cacheKeyFor turns the cache off, with a reason that ends in \"start heavy.mjs in the folder under test\", when the cwd is ignored by git; when cd, pushd, Set-Location or an option (-C, --prefix, --cwd, --dir, --directory, --chdir) names a folder outside the checkout, an ignored one or one only the shell knows (a variable, $(...)); or when a word names a path in another git checkout, also a worktree nested in this one. Folders of the same checkout, paths outside any checkout and the config and skills folders keep the cache. global.md says \"run in the folder under test\"; the bytes were freed in the same sentence. Review round 1, all issues solved: the reader looks inside $(...) and `...` (a cd there does not change the outer folder), skips comments, cd skips --, and cmd //c, eval \"...\" and make -C<folder> are read; a command line given to cmd or pwsh keeps its backslashes (cd ..\\b); a line whose quote or $( does not close as read, e.g. a here-document with an apostrophe, turns the cache off with its own reason. The operand of a cd is judged once, from the folder before it. A named path that leaves the checkout through a link git ignores (node_modules) keeps the cache, a cd into it does not. A submodule recorded in the index of this checkout counts as this checkout; its ignored folders do not, nor do submodules of submodules, nested clones and worktrees.",
+   "tests": [
+    "tests/scripts/heavy.test.mjs > claude > heavy --cache: a command that tests another checkout or an ignored folder is never cached",
+    "tests/scripts/heavy.test.mjs > claude > heavy --cache: folders of the same checkout, paths outside any checkout and the client's own scripts keep the cache"
+   ]
+  },
+  {
+   "red_first": true,
+   "verdict_changes": [],
+   "renamed_tests": [],
+   "windows_checks": [],
+   "options": [],
+   "patch": "",
+   "task": "OAP-AUD4-W2-SCRIPTS-04",
+   "outcome": "fixed",
+   "commits": [
+    "heavy: a failed --cache run, forced ones too, removes the stored pass, and a pass is not stored after a failure noted while it ran"
+   ],
+   "why": "HEAVY_NO_CACHE=1 skips only the two reads. A failure of a --cache run notes its time under the key taken before the job and removes the stored pass; a pass is stored only when its run started after the last noted failure, and a stored pass older than a noted failure is not reprinted. A failing run without --cache still computes no key and leaves the cache alone, as the finding asks for --cache runs only.",
+   "tests": [
+    "tests/scripts/heavy.test.mjs > claude > heavy --cache: a failed forced rerun removes the stored pass, also when it leaves a report in the checkout",
+    "tests/scripts/heavy.test.mjs > claude > heavy --cache: a pass is not stored after a failure noted while it ran"
+   ]
+  },
+  {
+   "red_first": true,
+   "verdict_changes": [],
+   "renamed_tests": [],
+   "windows_checks": [
+    "exit 141 for `yes | head -1` in Git Bash (the named test checks it)"
+   ],
+   "options": [],
+   "patch": "",
+   "task": "OAP-AUD4-W2-SCRIPTS-05",
+   "outcome": "fixed",
+   "commits": [
+    "heavy: bash runs the job with pipefail, so failing tests before a pipe are no longer reported and stored as a pass"
+   ],
+   "why": "shellFor starts bash with -o pipefail; exit 141 gets a hint that heavy.mjs keeps the full log and needs no head or grep -q. The cache key names the option, so a false pass stored by the older script is not reused. A nested bash -c does not inherit the option.",
+   "tests": [
+    "tests/scripts/heavy.test.mjs > claude > heavy --cache: tests that fail before a pipe keep their exit code and are not stored"
+   ]
+  },
+  {
+   "red_first": true,
+   "verdict_changes": [],
+   "renamed_tests": [],
+   "windows_checks": [],
+   "options": [],
+   "patch": "",
+   "task": "OAP-AUD4-W2-SCRIPTS-06",
+   "outcome": "fixed",
+   "commits": [
+    "land: files saved or commits made in the worktree after the gate stop the clean-up instead of being deleted"
+   ],
+   "why": "cleanUp first compares the tips of the branch and the worktree with the gated commit and repeats the clean check. When either differs nothing is removed (worktree, local and remote branch stay), failedStep is cleanup, cleanupOk is false, and the detail names the files (at most 10) or commits and the commands to finish, without --force.",
+   "tests": [
+    "tests/scripts/land.test.mjs > claude > files saved or commits made in the worktree after the gate: landed, worktree and branches are kept, the detail names them"
+   ]
+  }
+ ],
+ "needs_files": [
+  "core/skills/gated-ship/reference.md (land.mjs paragraph): optional sentence that the worktree and branch are kept, with failedStep \"cleanup\", when files or commits reach them after the gate"
+ ],
+ "notes": "New tests: all red on the old code, green on the new. File run (heavy, land, rule-size, codex budget, render, render-fresh, parity, isolation/static, repo, sweep, stop-stale-processes): no gated test fails; the other --cache tests, which fail here only in the whole file because of leftover locks, pass when run alone. One earlier file run was stopped by hand and repeated on the final commits. Fix round 1: each new test part red on the commit before it, green after (logs w2s1-fix2-t1, -t2); heavy, isolation/static, render-fresh and repo run on the final commits (w2s1-fix2-files): no gated test fails; all 13 --cache tests pass when run without the rest of the file (w2s1-fix2-cache)."
+}

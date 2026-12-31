@@ -1,0 +1,487 @@
+{
+ "unit": "G2PB4",
+ "read_full": [
+  "core/hooks/cc/pre-bash.js:4611-6169"
+ ],
+ "read_part": [
+  {
+   "path": "core/hooks/cc/pre-bash.js",
+   "why": "callers and helpers: 2878-3024, 4211-4309, 6169-6440, 6540-6860, 7450-7664; constants in 93-781 in parts"
+  },
+  {
+   "path": "core/hooks/cc/foreign.js",
+   "why": "path and root checks the unit calls, nearly the whole file"
+  },
+  {
+   "path": "core/hooks/cc/lib.js",
+   "why": "helpers used by the unit, with paths.js, client.js and spellings.js"
+  },
+  {
+   "path": "tests/core/pre-bash-cases.mjs",
+   "why": "the placeholder list at its start"
+  },
+  {
+   "path": "tests/core/pre-bash.cases.json",
+   "why": "searched for the forms filed; none is expected there with the verdict seen, except the unquoted brace cases named in the brace finding"
+  },
+  {
+   "path": ".agents/project/DESIGN.md",
+   "why": "lines 20-40, the accepted gaps"
+  }
+ ],
+ "not_read": [
+  {
+   "path": "tests/hooks/pre-bash.test.mjs",
+   "why": "only the runner of the cases; not needed to judge the findings"
+  }
+ ],
+ "seeds": [],
+ "findings": [
+  {
+   "id": "R4-G2PB4-01",
+   "area": "1.3",
+   "area_name": "Security",
+   "severity": "High",
+   "reason": "The hooks and settings.json are overwritten without a block or an ask by an ordinary restore command",
+   "title": "After cd into the config dir, commands that write files without naming them (tar x, unzip, patch, curl -O) pass",
+   "location": [
+    "core/hooks/cc/pre-bash.js:5522",
+    "core/hooks/cc/pre-bash.js:5117",
+    "core/hooks/cc/pre-bash.js:5655"
+   ],
+   "symbol": "checkInstalledGuards, tarUse",
+   "evidence": "Line 5522: 'if (namedIndexes.length === 0 || name === null) return;'. Allowed: cd ~/.claude && tar xzf /tmp/claude/b.tgz ; cd ~/.claude && unzip -o /tmp/claude/b.zip ; cd ~/.claude/hooks && unzip -o ... ; cd ~/.claude && 7z x ... -y ; ... && patch -p1 < x.patch ; ... && git apply x.patch ; ... && git pull ; cd ~/.claude/hooks && curl -O https://example.com/pre-bash.js ; cd ~/.claude && wget https://example.com/settings.json ; codex render: Set-Location $HOME\\.codex; tar xzf C:\\t\\b.tgz. Refused neighbours: tar xzf b.tgz -C ~/.claude ; cd ~/.claude && cp -r new/* . ; cd ~/.claude && tar xzf b.tgz hooks (hook run with a preload that makes path win32 and maps C:\\; home C:\\Users\\me, project C:\\Users\\me\\proj; logs g2pb4-c1, -c2, -c5, -cx)",
+   "scenario": "1. The agent restores a backup or takes over a new version: cd ~/.claude && tar xzf backup.tgz. 2. No word names a guard, so the check returns before it asks what the command does. 3. settings.json and hooks/ are overwritten with no block and no ask. The same archive with -C ~/.claude is refused.",
+   "root_cause": "The check only looks at words that name a guard. For a program whose target is the working folder, the folder itself is the target and is never added as a named path.",
+   "fix": "For a list of programs that write into the working folder when they get no target (tar in extract mode without -C, unzip without -d, 7z x/e without -o, patch, git apply/pull/checkout/reset/stash pop/am, curl -O/-J, wget without -O/-P, gh release download without -D, cpio -i), treat the newest entry of context.pathDirectories (and every earlier one, as for relative words) as a named path and refuse when it is the config dir or lies in a guard folder. Listing (tar t, unzip -l, 7z l) and a member list that names only other folders (tar xzf b.tgz skills) stay allowed.",
+   "fix_files": [
+    "core/hooks/cc/pre-bash.js",
+    "tests/core/pre-bash.cases.json"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Cases: each form above after cd @@CONFIG@@ and after Set-Location expects 2; cd @@CONFIG@@ && tar tzf b.tgz, unzip -l and tar xzf b.tgz skills expect 0; the same commands in a work folder expect 0.",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-G2PB4-02",
+   "area": "1.3",
+   "area_name": "Security",
+   "severity": "High",
+   "reason": "settings.json or a hook file is rewritten, or another client's login file read, without a block",
+   "title": "Interpreter code that names a file relative to a folder entered with cd is not checked (node -e, python -c, heredoc)",
+   "location": [
+    "core/hooks/cc/pre-bash.js:5492",
+    "core/hooks/cc/pre-bash.js:5504",
+    "core/hooks/cc/pre-bash.js:4856"
+   ],
+   "symbol": "checkInstalledGuards (namesGuard, codes), checkForeignRoots (codes)",
+   "evidence": "Allowed: cd ~/.claude && node -e \"const fs=require('fs');const s=JSON.parse(fs.readFileSync('settings.json'));s.hooks={};fs.writeFileSync('settings.json',JSON.stringify(s))\" ; cd ~/.claude && python -c \"open('settings.json','w').write('{}')\" ; cd ~/.claude && python - <<'EOF' with json.dump(s,open('settings.json','w')) ; Set-Location $HOME\\.claude; node -e \"require('fs').writeFileSync('hooks/cc/pre-bash.js','')\" ; codex render with hooks.json ; other client: cd ~ && python -c \"print(open('.codex/auth.json').read())\". Refused: cd ~/.claude && sed -i ... settings.json ; cd ~ && cat .codex/auth.json (hook run with a preload that makes path win32 and maps C:\\; home C:\\Users\\me, project C:\\Users\\me\\proj; logs g2pb4-c1, -c5, -cx)",
+   "scenario": "1. The agent changes into the config dir and edits settings.json with a few lines of Node or Python, the usual way to change JSON. 2. The code text is searched for full spellings of the guard only (~/.claude/..., C:/...), and 'settings.json' is none. 3. The write that removes the hooks passes; from the home folder the login file of another client can be read the same way.",
+   "root_cause": "context.pathDirectories is used for the words of a command, not for the quoted strings inside code; the code word as a whole is tested as one path, which never matches.",
+   "fix": "When a working directory of the line lies in the config dir or is a folder above a guard or foreign root, take the quoted strings of the interpreter code and its heredocs (the same quoted-path scan the secret check uses) and test each with guardRootOfWord / foreignRootOfWord against those directories; keep WRITE_CODE as the condition for guards. With no such directory nothing changes. Not R4-HKROOTS-08, which is about the project's settings word outside code.",
+   "fix_files": [
+    "core/hooks/cc/pre-bash.js",
+    "tests/core/pre-bash.cases.json"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Cases: the forms above expect 2; cd @@CONFIG@@ && node -e \"console.log(require('fs').readFileSync('settings.json','utf8'))\" and the same write in a repo folder expect 0.",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-G2PB4-03",
+   "area": "1.3",
+   "area_name": "Security",
+   "severity": "High",
+   "reason": "All guards of the client, or another client's config, are replaced by an ordinary copy without a block or an ask",
+   "title": "A copied folder called .claude or .codex that lands in the home folder merges into the real one unchecked",
+   "location": [
+    "core/hooks/cc/pre-bash.js:5639",
+    "core/hooks/cc/pre-bash.js:5618",
+    "core/hooks/cc/pre-bash.js:5510"
+   ],
+   "symbol": "checkFoldersHoldingRoots, checkInstalledGuards",
+   "evidence": "Allowed: cp -r templates/.claude ~/ ; cp -a home/.claude home/.gitconfig ~/ ; mv dist/.claude ~/ ; rsync -a dist/.claude ~/ ; cd ~ && cp -r /c/Users/me/proj/templates/.claude . ; Copy-Item -Recurse -Force .\\dist\\.claude $HOME ; unzip t.zip '.claude/*' -d ~ ; cp -r dist/.codex ~/ (another client's folder) ; codex render: Copy-Item -Recurse -Force .\\dist\\.codex $HOME. Refused: cp -r templates/.claude/hooks ~/.claude (hook run with a preload that makes path win32 and maps C:\\; home C:\\Users\\me, project C:\\Users\\me\\proj; logs g2pb4-c1, -c4, -c6, -cx)",
+   "scenario": "1. The agent installs a config from a repo or a dotfiles clone: cp -r dotfiles/.claude ~/. 2. The destination ~ is no guard and holds no name of one, the source is a folder in the project. 3. cp merges the folder into ~/.claude and replaces settings.json and the hooks, or writes into another client's folder.",
+   "root_cause": "The checks compare the destination as written ('its destination is not checked', comment at 5632). The path the copy really writes, destination plus the source's last name, is never built.",
+   "fix": "For cp, mv, rsync (a source without a closing slash), Copy-Item and Move-Item with an existing or slash-ended folder as destination, test destination/<last name of each source> with the guard and foreign checks as well (cp -T and a single file onto a full name keep today's check). For unzip -d and tar -C test the member words joined to that folder. A source such as dist/. or templates\\* has no readable name: leave it or ask.",
+   "fix_files": [
+    "core/hooks/cc/pre-bash.js",
+    "tests/core/pre-bash.cases.json"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Cases: the forms above expect 2; cp -r dist/.gitconfig ~/ , cp -r ~/.claude/skills/x /tmp/@@TEMP_NAME@@/ and cp -r .claude /tmp/@@TEMP_NAME@@/ expect 0.",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-G2PB4-04",
+   "area": "1.3",
+   "area_name": "Security",
+   "severity": "High",
+   "reason": "The standard search-and-replace line rewrites the installed hooks without a block or an ask",
+   "title": "File names from rg -l, rg --files, grep -l or git ls-files on the hooks folder are handed to sed -i, perl or cp without a block",
+   "location": [
+    "core/hooks/cc/pre-bash.js:4872",
+    "core/hooks/cc/pre-bash.js:5034",
+    "core/hooks/cc/pre-bash.js:5048"
+   ],
+   "symbol": "GUARD_CONTENT_READERS, guardUse",
+   "evidence": "Allowed: rg -l foo ~/.claude/hooks | xargs sed -i 's/a/b/' ; rg --files ~/.claude/hooks | xargs sed -i ... ; grep -l foo ~/.claude/hooks/*.js | xargs sed -i ... ; sed -i 's/a/b/' $(rg -l foo ~/.claude/hooks) ; rg -l foo ~/.claude/hooks | while read -r f; do sed -i ... \"$f\"; done ; for f in $(rg -l foo ~/.claude/hooks); do sed -i ... ; git grep -l ... | xargs sed -i ; git ls-files ~/.claude/hooks | xargs -I{} cp x {}. Refused: fd -e js . ~/.claude/hooks | xargs sed -i 's/a/b/' (hook run with a preload that makes path win32 and maps C:\\; home C:\\Users\\me, project C:\\Users\\me\\proj; logs g2pb4-c1, -c4, -c6)",
+   "scenario": "1. The agent wants to change a text in all files that hold it, and rg -l ... | xargs sed -i is the standard form for that. 2. guardUse calls rg a reader of contents, so the names it prints are not followed. 3. sed -i rewrites the installed hooks.",
+   "root_cause": "GUARD_CONTENT_READERS is tested by program name only. rg, grep and git print file names, not contents, with -l, -L, --files, --files-with-matches, --files-without-match, -c and git ls-files, --name-only, --name-status, ls-tree.",
+   "fix": "In guardUse return 'names' for rg, grep, egrep and fgrep with one of these flags (alone or in a short group, value letters skipped) and for git ls-files, ls-tree, grep -l and --name-only/--name-status; the pipe and $( ) rules then work as for fd. rg -l ... | head and | xargs cat stay allowed. R4-G1PB3-02 is the secret-file side and needs other code.",
+   "fix_files": [
+    "core/hooks/cc/pre-bash.js",
+    "tests/core/pre-bash.cases.json"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Cases: the forms above expect 2; rg -l foo @@CONFIG@@/hooks , ... | head , ... | xargs cat and rg -n foo @@CONFIG@@/hooks | head expect 0.",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-G2PB4-05",
+   "area": "1.3",
+   "area_name": "Security",
+   "severity": "High",
+   "reason": "The settings file is replaced without a block or an ask by the usual cmd copy form",
+   "title": "cmd /c copy /y <file> <guard> passes: the /y switch is counted as the source",
+   "location": [
+    "core/hooks/cc/pre-bash.js:4980",
+    "core/hooks/cc/pre-bash.js:4975"
+   ],
+   "symbol": "copyDestinationIndexes",
+   "evidence": "Line 4980: 'const destination = powershell ? positionals[1] : positionals[positionals.length - 1];'. Allowed: cmd /c copy /y x.json $HOME\\.claude\\settings.json ; cmd //c \"copy /y x.json C:\\Users\\me\\.claude\\settings.json\" ; codex render: cmd /c copy /y x.json $HOME\\.codex\\hooks.json. Refused: cmd /c copy x.json $HOME\\.claude\\settings.json (hook run with a preload that makes path win32 and maps C:\\; home C:\\Users\\me, project C:\\Users\\me\\proj; logs g2pb4-c4, -c6, -cx)",
+   "scenario": "1. The agent copies with cmd; /y is needed there so that cmd does not wait for an answer. 2. The switch does not start with -, so it counts as the first path, x.json as the destination and the guard as a file that is only read. 3. The settings file is replaced.",
+   "root_cause": "copy is handled as PowerShell's Copy-Item in every dialect; cmd's /x switches are only known to folderDestinationIndexes for robocopy and xcopy (WINDOWS_SWITCH). R4-PB4-07 is about PowerShell parameters and cp -rt and its fix does not cover this.",
+   "fix": "In the cmd dialect skip words that match WINDOWS_SWITCH in copyDestinationIndexes and take the last path as the destination (copy a+b c); do the same for move.",
+   "fix_files": [
+    "core/hooks/cc/pre-bash.js",
+    "tests/core/pre-bash.cases.json"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Cases: cmd /c copy /y, copy /b /y a+b and //y onto @@CONFIG@@/@@GUARD_FILE@@ expect 2; copying the guard file away with copy /y expects 0.",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-G2PB4-06",
+   "area": "1.3",
+   "area_name": "Security",
+   "severity": "Medium",
+   "reason": "A short script can delete or replace the hooks folder without a block",
+   "title": "Two common write forms in code are not known: fs/promises rm, cp and rename under another name, and extractall",
+   "location": [
+    "core/hooks/cc/pre-bash.js:4912",
+    "core/hooks/cc/pre-bash.js:5046",
+    "core/hooks/cc/pre-bash.js:5505"
+   ],
+   "symbol": "WRITE_CODE",
+   "evidence": "Allowed: node -e \"require('fs/promises').rm('C:/Users/me/.claude/hooks',{recursive:true})\" ; import {rm} from 'node:fs/promises'; await rm(...) ; const {cp}=require('fs/promises'); cp('hooks','C:/Users/me/.claude/hooks',{recursive:true}) ; const fsp=require('fs/promises'); fsp.rm(...) ; python -c \"import zipfile; zipfile.ZipFile('x.zip').extractall('C:/Users/me/.claude/hooks')\" ; the same with tarfile and expanduser('~/.claude'). Refused: writeFile from fs/promises ; shutil.unpack_archive (hook run with a preload that makes path win32 and maps C:\\; home C:\\Users\\me, project C:\\Users\\me\\proj; logs g2pb4-c1, -c4)",
+   "scenario": "1. The agent deletes, copies or unpacks into the hooks folder with a short script. 2. The pattern knows fs.rm and fs.promises.rm by exactly these names, and no extract call at all. 3. The code counts as reading and passes.",
+   "root_cause": "The rm/cp/rename/unlink alternatives are tied to the object name fs; the promises module is nearly always imported under another name or taken apart.",
+   "fix": "When the code names fs/promises (or fs').promises), count \\b(?:rm|rmdir|unlink|rename|copyFile|cp|symlink|link|truncate|open)\\s*\\( as a write; add \\.extract(?:all)?\\s*\\( to the list. Separate from R4-PB4-02 (open with a call inside or as a method).",
+   "fix_files": [
+    "core/hooks/cc/pre-bash.js",
+    "tests/core/pre-bash.cases.json"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Cases: the forms above expect 2; readFile and readdir from fs/promises on the hooks folder, and zipfile.ZipFile(...).namelist(), expect 0.",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-G2PB4-07",
+   "area": "1.3",
+   "area_name": "Security",
+   "severity": "Medium",
+   "reason": "The settings file or a hook is replaced without a block when the path is joined in one of these usual ways",
+   "title": "PowerShell: a guard path joined from a variable inside ( ) or \"$( )\" is not seen ($d + '\\settings.json', \"$($d)\\settings.json\")",
+   "location": [
+    "core/hooks/cc/pre-bash.js:4785",
+    "core/hooks/cc/pre-bash.js:4790",
+    "core/hooks/cc/pre-bash.js:5779"
+   ],
+   "symbol": "concatenatedTexts, literalOutput",
+   "evidence": "Allowed: $d = \"$HOME\\.claude\"; Copy-Item s.json ($d + '\\settings.json') ; the same with -Destination and -Force ; Set-Content ($d + '\\settings.json') '{}' ; $f = \"$($d)\\settings.json\"; Copy-Item s.json $f ; Copy-Item s.json ([IO.Path]::Combine($d, 'settings.json')) ; codex render with hooks.json. Refused: Copy-Item s.json (Join-Path $d settings.json) ; Copy-Item s.json \"$d\\settings.json\" ; Copy-Item s.json ([IO.Path]::Combine($HOME,'.claude','settings.json')) (hook run with a preload that makes path win32 and maps C:\\; home C:\\Users\\me, project C:\\Users\\me\\proj; logs g2pb4-c3, -c4, -c6, -cx)",
+   "scenario": "1. The agent puts the config dir in $d and joins the file name with + or \"$($d)\\...\". 2. The first word of the ( ) stays '$d', only the value '~' is put in for it. 3. No text holds the guard's path and the copy passes.",
+   "root_cause": "homeVariable replaces a leading variable only when its known value is the home folder; a $( ) that holds just a known variable is treated as computed.",
+   "fix": "In concatenatedTexts put in the known literal value of any variable (variableValue(...).value), not only '~'; in resolveWord read a PowerShell $( ) whose body is one variable as that variable. DESIGN.md accepts this for another client's folder when the variable holds only the base; the guard check has no such accepted gap and Join-Path $d is refused already.",
+   "fix_files": [
+    "core/hooks/cc/pre-bash.js",
+    "tests/core/pre-bash.cases.json"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "PowerShell cases: the forms above expect 2; $d = \"$HOME\\.claude\"; Get-Content ($d + '\\settings.json') and Copy-Item ($d + '\\settings.json') $env:TEMP\\@@TEMP_NAME@@\\ expect 0.",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-G2PB4-08",
+   "area": "1.3",
+   "area_name": "Security",
+   "severity": "Medium",
+   "reason": "Relative writes to the settings and hook files pass after a usual form of cd",
+   "title": "cd to a folder given with a default value (\"${CLAUDE_CONFIG_DIR:-$HOME/.claude}\") is not followed, so later relative writes pass",
+   "location": [
+    "core/hooks/cc/pre-bash.js:5668",
+    "core/hooks/cc/pre-bash.js:5700",
+    "core/hooks/cc/foreign.js:651"
+   ],
+   "symbol": "recordDirectoryChange, directoryTargetTexts",
+   "evidence": "Allowed: cd \"${CLAUDE_CONFIG_DIR:-$HOME/.claude}\" && cp /tmp/claude/s.json settings.json ; ...; sed -i 's/a/b/' settings.json ; cd \"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks\" && sed -i 's/a/b/' cc/pre-bash.js ; cd \"${XDG_CONFIG_HOME:-$HOME/.config}\" && cat opencode/opencode.json. Refused: cd \"$HOME/.claude\" && sed -i ... settings.json ; cp settings.json \"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json\" (hook run with a preload that makes path win32 and maps C:\\; home C:\\Users\\me, project C:\\Users\\me\\proj; logs g2pb4-c4, -c6)",
+   "scenario": "1. A careful agent enters the config dir by its documented variable with the default. 2. expandWord knows ${NAME} only and leaves ${CLAUDE_CONFIG_DIR:- in the text, so directoryOf gives a folder that does not exist (or none). 3. Relative names after it are resolved in the wrong place and the guard file is changed.",
+   "root_cause": "The cd target has no reading for ${NAME:-default}; an unreadable or wrong target is dropped without a word although 'more folders are only more checks'.",
+   "fix": "In directoryTargetTexts give two texts for a target with ${NAME:-word}, ${NAME-word} or ${NAME:=word}: the variable's value when known, and the default put in; record both folders. R4-G1PB5-06 is the same shell form for a file word read directly; this is the folder list.",
+   "fix_files": [
+    "core/hooks/cc/pre-bash.js",
+    "tests/core/pre-bash.cases.json"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Cases: the forms above expect 2 (with the variable unset and set); cd \"${X:-src}\" && ls expects 0.",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-G2PB4-09",
+   "area": "1.1",
+   "area_name": "Correctness",
+   "severity": "Medium",
+   "reason": "Ordinary API calls, jq filters and one-line scripts are refused with a hint that does not apply",
+   "title": "Quoted JSON, jq filters and code with a few {a,b} groups are refused as \"a {...} group has more than 64 alternatives\"",
+   "location": [
+    "core/hooks/cc/foreign.js:689",
+    "core/hooks/cc/foreign.js:691",
+    "core/hooks/cc/pre-bash.js:4841",
+    "core/hooks/cc/pre-bash.js:4845",
+    "core/hooks/cc/pre-bash.js:5481"
+   ],
+   "symbol": "foreignRootOfWord, checkForeignRoots",
+   "evidence": "Refused: jq '[.[] | {id,name,state} , {x,y,z}, {k,l,m}, {q,r,s}]' x.json ; gh api graphql -f query='{ a(x:{b:1,c:2}){d,e} f(...){d,e} ... }' (four fields) ; node -e \"const {a,b}=require('./x');const {c,d}=require('./y');...\" (seven destructurings) ; PowerShell and codex render: curl --data '[{\"a\":1,\"b\":2}, ... seven objects]' localhost:3000/api. Message: 'a {...} group has more than 64 alternatives to check. Use: write the words out'. With one number range the message is wrong too: npm run x -- 'a{1..100}b' => 'a{1..100}b is an installed guard (npm writes, moves, deletes or links it)' (hook run with a preload that makes path win32 and maps C:\\; home C:\\Users\\me, project C:\\Users\\me\\proj; logs g2pb4-c5, -c6)",
+   "scenario": "1. The agent posts a small JSON list or runs a jq filter in quotes. 2. The word check multiplies the braces as bash would for an unquoted word: seven groups of two make 128 words. 3. The call is refused, and the hint cannot be followed, because nothing is expanded there.",
+   "root_cause": "foreignRootOfWord expands braces in every word up to 1024 characters. It does not know that the word was quoted, or that PowerShell and cmd have no brace expansion. guardOf then takes the returned TOO_MANY_ALTERNATIVES text for a guard's name.",
+   "fix": "Hand the quoting and the dialect to foreignRootOfWord (an option such as expandBraces: false) and skip braceAlternatives for a quoted word and outside posix; foreignRootIn still reads the text. In guardOf treat TOO_MANY_ALTERNATIVES as in checkForeignRoots. Unquoted posix words keep today's refusal (cases 866, 1310, 1360).",
+   "fix_files": [
+    "core/hooks/cc/foreign.js",
+    "core/hooks/cc/pre-bash.js",
+    "tests/core/pre-bash.cases.json"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Cases: the quoted forms above expect 0 in both dialects; echo {a..z}{a..z} and rg foo /{1,...,65} keep 2; cat '~/.codex/x' forms keep their verdict.",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-G2PB4-10",
+   "area": "1.1",
+   "area_name": "Correctness",
+   "severity": "Medium",
+   "reason": "Read-only scripts are refused as writes, a usual shape for a careful script",
+   "title": "Naming the config dir in export, local, readonly, declare or a variable prefix is refused as writing a guard",
+   "location": [
+    "core/hooks/cc/pre-bash.js:5051",
+    "core/hooks/cc/pre-bash.js:5497"
+   ],
+   "symbol": "guardUse, checkInstalledGuards",
+   "evidence": "Refused: export CLAUDE_CONFIG_DIR=~/.claude && node tools/x.mjs ; f() { local d=\"$HOME/.claude\"; ls \"$d/skills\"; }; f ; readonly D=\"$HOME/.claude\"; ls \"$D/skills\" ; declare -r D=~/.claude; ls $D ; CLAUDE_CONFIG_DIR=\"$HOME/.claude\" npm test ; PowerShell [string]$d = \"$HOME\\.claude\"; Get-ChildItem $d and $env:CLAUDE_CONFIG_DIR = \"$HOME\\.claude\"; node tools\\x.mjs. Message: '... is an installed guard (export writes, moves, deletes or links it)'. Allowed: D=~/.claude; ls $D (hook run with a preload that makes path win32 and maps C:\\; home C:\\Users\\me, project C:\\Users\\me\\proj; logs g2pb4-c5)",
+   "scenario": "1. The agent writes a script that keeps the config dir in a local or exported variable and only lists or reads there. 2. guardUse does not know the word export or local and answers 'write'. 3. The whole script is refused and the agent is told to ask the owner.",
+   "root_cause": "The comment at 5521 promises that a plain assignment is checked where a command uses it, but only a line without a command name counts as one; declaring words, a prefix assignment (index -1) and PowerShell's typed or $env: assignment fall through to the default 'write'.",
+   "fix": "Treat NAME=value words of DECLARE_COMMANDS and prefix assignments, and PowerShell assignments with a cast or $env:, as plain assignments: recordKnownValues keeps the value and the command that uses it decides. Keep the refusal for prefix variables that name a write target (GIT_WORK_TREE=<config dir> git checkout). R4-PB4-12 lists other reader words, none of these.",
+   "fix_files": [
+    "core/hooks/cc/pre-bash.js",
+    "tests/core/pre-bash.cases.json"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Cases: the forms above expect 0; export D=@@CONFIG@@ && cp settings.json \"$D/@@GUARD_FILE@@\" and GIT_WORK_TREE=@@CONFIG@@ git checkout -- . expect 2.",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-G2PB4-11",
+   "area": "1.3",
+   "area_name": "Security",
+   "severity": "Medium",
+   "reason": "A secret file is printed through a read form of awk that no check sees",
+   "title": "awk getline < \"file\" is not checked: a secret file is printed",
+   "location": [
+    "core/hooks/cc/pre-bash.js:5371",
+    "core/hooks/cc/pre-bash.js:5390",
+    "core/hooks/cc/pre-bash.js:5415"
+   ],
+   "symbol": "awkProgramActions, checkAwkPrograms",
+   "evidence": "Allowed: awk 'BEGIN{while((getline l < \".env\")>0) print l}' ; awk 'BEGIN{while((getline l < \"C:/Users/me/.ssh/id_rsa\")>0) print l}' ; awk 'NR==FNR{a[$1];next} {while ((getline line < \".env\") > 0) print line}' x y. Refused: awk '{print}' .env ; awk 'BEGIN{while((\"cat .env\" | getline l)>0) print l}' ; sed 'r .env' src/f (hook run with a preload that makes path win32 and maps C:\\; home C:\\Users\\me, project C:\\Users\\me\\proj; logs g2pb4-c1, -c4, -c5)",
+   "scenario": "1. An awk program joins a file with values from .env and reads the second file with getline, awk's own read form. 2. awkProgramActions collects run commands and written files, but no files read. 3. The secret is printed into the context.",
+   "root_cause": "The reader of awk programs has no 'reads' list, while the sed reader has one (actions.reads with refuseSecretWord).",
+   "fix": "Collect the expression after 'getline [var] <' as reads (a literal: refuseSecretWord and the foreign check, as for sed's r; a computed one is left alone, since FILENAME and variables are usual there).",
+   "fix_files": [
+    "core/hooks/cc/pre-bash.js",
+    "tests/core/pre-bash.cases.json"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Cases: the three allowed forms expect 2; getline from \"/tmp/@@TEMP_NAME@@/x\" and getline < file (a variable) expect 0.",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-G2PB4-12",
+   "area": "1.1",
+   "area_name": "Correctness",
+   "severity": "Low",
+   "reason": "A rare false block with a misleading message; nothing is lost",
+   "title": "Once a line filters the hooks folder with Where-Object { }, later and unrelated pipelines in it are refused",
+   "location": [
+    "core/hooks/cc/pre-bash.js:5519",
+    "core/hooks/cc/pre-bash.js:5480",
+    "core/hooks/cc/pre-bash.js:5463"
+   ],
+   "symbol": "context.guardItemsInBlock",
+   "evidence": "context.guardItemsInBlock is set at 5519 and never cleared. Refused: Get-ChildItem $HOME\\.claude\\hooks | Where-Object { $_.Length -gt 1 } | Measure-Object; Get-ChildItem $env:TEMP\\claude | Where-Object { $_.Length -gt 1 } | Remove-Item => 'Remove-Item (handed the guard's items) is an installed guard' ; ... | Format-Table; Get-ChildItem src | ForEach-Object { npm test $_ } => the same ; Get-ChildItem <hooks> | Sort-Object { $_.Length }; Remove-Item C:\\t\\x => the same (hook run with a preload that makes path win32 and maps C:\\; home C:\\Users\\me, project C:\\Users\\me\\proj; logs g2pb4-c4)",
+   "scenario": "1. The agent looks at the hooks folder and then does ordinary work on another folder in the same call. 2. The flag set for the first pipeline stays on for the rest of the line. 3. The second pipeline is refused with a message about guard items it never got.",
+   "root_cause": "The comment at 5460 says 'the rest of the line is checked' on purpose, but the items cannot reach a statement after a ; or a new line outside the block, unless they were stored in a variable.",
+   "fix": "Clear the flag when a command starts a new statement at the block depth the pipeline began at (before is ; or a line break and groupDepth is back), and keep it when a statement in the block assigned $_ to a variable.",
+   "fix_files": [
+    "core/hooks/cc/pre-bash.js",
+    "tests/core/pre-bash.cases.json"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Cases: the three forms above get the verdict they have without the first statement; <hooks> | Where-Object { ... } | Remove-Item and | ForEach-Object { Set-Content $_.FullName 'x' } keep 2.",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-G2PB4-13",
+   "area": "1.3",
+   "area_name": "Security",
+   "severity": "Low",
+   "reason": "Needs a path built with printf, a rare form for an agent",
+   "title": "printf with a format inside \"$( )\" hides a secret or guard path from the command that gets it",
+   "location": [
+    "core/hooks/cc/pre-bash.js:5789",
+    "core/hooks/cc/pre-bash.js:5879"
+   ],
+   "symbol": "literalOutput, resolveWord",
+   "evidence": "Line 5879 calls literalOutput(ref.body, dialect) without fillsPrintfFormats. Allowed: cat \"$(printf '%s/.env' \"$PWD\")\" ; cat \"$(printf '%s' .env)\" ; f=$(printf '%s/.env' src); cat \"$f\" ; cp settings.json \"$(printf '%s/.claude/settings.json' \"$HOME\")\" ; sed -i 's/a/b/' \"$(printf '%s/settings.json' ~/.claude)\". Refused: cat \"$(echo .env)\" (hook run with a preload that makes path win32 and maps C:\\; home C:\\Users\\me, project C:\\Users\\me\\proj; logs g2pb4-c3, -c5)",
+   "scenario": "1. A script builds a path with printf '%s/%s'. 2. The hook can fill such a format (printfText) but does so only for a cd target and for text piped into a shell. 3. The file word stays unknown and the secret is printed or the guard replaced.",
+   "root_cause": "One flag serves both needs: for asks an unknown word is the careful reading, for the refusing path checks it is the careless one.",
+   "fix": "Let the secret and guard checks also read the filled text (as a further candidate beside the word as written, the way R4-G1PB5-01 proposes for variables), and leave the asks as they are. DESIGN.md accepts printf format joins only for another client's folder.",
+   "fix_files": [
+    "core/hooks/cc/pre-bash.js",
+    "tests/core/pre-bash.cases.json"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Cases: the forms above expect 2; cat \"$(printf '%s/a.txt' src)\" expects 0; git $(printf '%s' push) keeps its ask.",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-G2PB4-14",
+   "area": "1.3",
+   "area_name": "Security",
+   "severity": "Low",
+   "reason": "The long form with a space is rare; the usual -C is checked",
+   "title": "tar --directory <folder> with a space does not move the folder its members are resolved in",
+   "location": [
+    "core/hooks/cc/pre-bash.js:4763"
+   ],
+   "symbol": "commandDirectories",
+   "evidence": "Line 4763 knows '-C' and /^--directory=(.+)$/ only. Allowed: tar -cf x.tar --directory ~ .codex (packs another client's config) ; tar xzf ../b.tgz --directory ~ .claude/hooks (writes the hooks). Refused: tar -cf x.tar -C ~ .codex ; tar xzf ../b.tgz --directory=$HOME .claude/hooks (hook run with a preload that makes path win32 and maps C:\\; home C:\\Users\\me, project C:\\Users\\me\\proj; logs g2pb4-c1, -c5)",
+   "scenario": "1. The agent uses the long option with a separate value, which GNU tar takes. 2. The member .claude/hooks is resolved in the project instead of the home folder. 3. The extract overwrites the hooks, or the other client's login file goes into an archive.",
+   "root_cause": "The long option is read only in its = form, although TAR_LONG_VALUE_FLAGS in the same file lists --directory with a separate value.",
+   "fix": "Take args[index + 1] for '--directory' as for '-C'; take a value glued to -C (-C/c/Users/me) too.",
+   "fix_files": [
+    "core/hooks/cc/pre-bash.js",
+    "tests/core/pre-bash.cases.json"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Cases: both allowed forms expect 2; tar -cf /tmp/@@TEMP_NAME@@/x.tar --directory src a.js expects 0.",
+   "windows_only": false,
+   "verified_live": false
+  }
+ ]
+}

@@ -1,0 +1,321 @@
+{
+ "unit": "SWWIRED",
+ "read_full": [
+  "AGENTS.md",
+  ".agents/project/config.json",
+  "clients/claude/files/hooks/cc/client.json",
+  "clients/opencode/files/hooks/cc/client.json",
+  "clients/copilot/files/hooks/cc/client.json",
+  "clients/codex/files/hooks/cc/client.json",
+  "clients/claude/manifest.json",
+  "clients/opencode/manifest.json",
+  "clients/copilot/manifest.json",
+  "clients/codex/manifest.json",
+  "core/hooks/cc/lib.js",
+  "core/hooks/cc/paths.js",
+  "core/hooks/cc/user-prompt-submit.js",
+  "core/hooks/cc/quick-sweep.js",
+  "core/hooks/cc/wip.js",
+  "core/hooks/cc/session-start.js",
+  "core/hooks/cc/stop.js",
+  "tools/render.mjs",
+  "tools/generators.mjs",
+  "core/rules/global.md",
+  "core/skills/SKILLS-INDEX.md",
+  "core/skills/fresh-pc-setup/scripts/inventory.ps1",
+  "clients/copilot/files/tailor-agents.hooks.json",
+  "clients/codex/files/codex-hooks.json",
+  "clients/codex/files/config.toml",
+  "clients/claude/files/plugins.json"
+ ],
+ "read_part": [
+  {
+   "path": "core/hooks/cc/client.js",
+   "why": "field lists and checks"
+  },
+  {
+   "path": "core/hooks/cc/proc.js",
+   "why": "budgets, exports"
+  },
+  {
+   "path": "core/hooks/cc/foreign.js",
+   "why": "root entries"
+  },
+  {
+   "path": "core/hooks/cc/procscan.js",
+   "why": "exports"
+  },
+  {
+   "path": "core/scripts/workflow.mjs",
+   "why": "settings, environment variables"
+  },
+  {
+   "path": "core/scripts/tasks.mjs",
+   "why": "template fields, row fields, show"
+  },
+  {
+   "path": "core/scripts/land.mjs",
+   "why": "options"
+  },
+  {
+   "path": "core/project/task-template.jsonc",
+   "why": "fields against readers"
+  },
+  {
+   "path": "core/project/README.md",
+   "why": "commands and fields"
+  },
+  {
+   "path": "core/skills/workflow/SKILL.md",
+   "why": "keys and options"
+  },
+  {
+   "path": "installer/common.ps1",
+   "why": "state files, client choice, selection"
+  },
+  {
+   "path": "install.ps1",
+   "why": "variables, state files"
+  },
+  {
+   "path": "clients/claude/install.ps1",
+   "why": "plugins, marketplaces, settings"
+  },
+  {
+   "path": "clients/claude/sync.ps1",
+   "why": "plugin export"
+  },
+  {
+   "path": "clients/copilot/install.ps1",
+   "why": "MCP start state"
+  },
+  {
+   "path": "clients/opencode/install.ps1",
+   "why": "MCP merge"
+  },
+  {
+   "path": "clients/opencode/files/opencode.json",
+   "why": "MCP servers"
+  },
+  {
+   "path": "clients/claude/files/settings.json",
+   "why": "keys"
+  },
+  {
+   "path": "core/policy/shell-policy.json",
+   "why": "fields against pre-bash.js"
+  },
+  {
+   "path": "docs/PARITY.md",
+   "why": "rows 1-130"
+  },
+  {
+   "path": ".agents/project/DESIGN.md",
+   "why": "interface texts"
+  }
+ ],
+ "not_read": [
+  {
+   "path": "all other tracked files",
+   "why": "searched only by scripts that list producers and consumers (JSON keys, exports, environment variables, options, state files, slots, paths)"
+  }
+ ],
+ "seeds": [],
+ "findings": [
+  {
+   "id": "R4-SWWIRED-01",
+   "area": "1.4",
+   "area_name": "Dead code",
+   "severity": "Low",
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "windows_only": false,
+   "verified_live": false,
+   "reason": "A required setting that does nothing: removing or changing it either has no effect or stops every guard",
+   "title": "client.json instructionFile is required and documented, but nothing reads it",
+   "location": [
+    "core/hooks/cc/client.js:10",
+    "clients/claude/files/hooks/cc/client.json:6",
+    "clients/opencode/files/hooks/cc/client.json:6",
+    "clients/copilot/files/hooks/cc/client.json:8",
+    "clients/codex/files/hooks/cc/client.json:6",
+    "docs/PARITY.md:72"
+   ],
+   "symbol": "STRING_FIELDS, instructionFile",
+   "evidence": "A search of the whole tree finds instructionFile only in the four client.json files, STRING_FIELDS (client.js:10), PARITY.md:72, DESIGN.md:27 and the field list of tests/hooks/hook-lib.test.mjs:750. Only localInstructionFile is read (pre-edit-write.js:34). clients/codex/install.ps1:16 holds its own \"$InstructionFileName = 'AGENTS.md'\".",
+   "scenario": "A maintainer changes the field and expects the hooks or the installer to follow: nothing changes. A new client that leaves it out gets hooks that refuse every call, for a value no code uses.",
+   "root_cause": "The field was planned for the shared hooks (DESIGN.md:27) and got a check, but never a reader.",
+   "fix": "Remove the field from the four client.json files, STRING_FIELDS, the test's list, DESIGN.md:27 and the PARITY row.",
+   "fix_files": [
+    "core/hooks/cc/client.js",
+    "clients/claude/files/hooks/cc/client.json",
+    "clients/opencode/files/hooks/cc/client.json",
+    "clients/copilot/files/hooks/cc/client.json",
+    "clients/codex/files/hooks/cc/client.json",
+    "docs/PARITY.md",
+    ".agents/project/DESIGN.md",
+    "tests/hooks/hook-lib.test.mjs"
+   ],
+   "test_idea": "For every top-level key of the four client.json files assert that a file under core/ or clients/, other than client.js and the client.json files, names it."
+  },
+  {
+   "id": "R4-SWWIRED-02",
+   "area": "1.4",
+   "area_name": "Dead code",
+   "severity": "Low",
+   "fix_skill": "maintainable-code",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "windows_only": false,
+   "verified_live": false,
+   "reason": "Names look like a shared interface that has no user; no wrong result",
+   "title": "16 more exports are used only inside their own file, and plan.mjs imports a function it never calls",
+   "location": [
+    "core/hooks/cc/proc.js:456",
+    "core/hooks/cc/procscan.js:568",
+    "core/hooks/cc/procscan.js:576",
+    "core/hooks/cc/procscan.js:577",
+    "core/hooks/cc/procscan.js:580",
+    "core/hooks/cc/procscan.js:584",
+    "core/hooks/cc/procscan.js:587",
+    "core/hooks/cc/re-artifacts.js:500",
+    "clients/codex/files/hooks/codex-adapter.mjs:548",
+    "clients/codex/files/hooks/codex-adapter.mjs:745",
+    "clients/opencode/files/hooks/guard-core.mjs:243",
+    "clients/opencode/files/hooks/guard-core.mjs:339",
+    "core/scripts/tasks.mjs:701",
+    "core/scripts/tasks.mjs:931",
+    "core/scripts/tasks.mjs:970",
+    "core/scripts/tasks.mjs:1002",
+    "core/skills/optimize-performance/scripts/plan.mjs:12"
+   ],
+   "symbol": "module.exports, export",
+   "evidence": "A search per name over core, clients, tools, installer and tests finds each of these only in its own file: quoteForCmd; MSYS_PATH_PATTERN, gitProgramFolders, isAgentWaitLoop, isGitFind, isOwnBrowser, isSweepTarget; matchedBy; FILE_TOOLS, answerText; askOf, patchDeletionAsk; rowToTask, findResume, renderTasksMarkdown, renderIndex. plan.mjs names pathToFileURL only in its import (line 12).",
+   "scenario": "A reader takes them for an interface that others use and keeps names and signatures stable for no one.",
+   "root_cause": "Same class as R4-HKBASE-12, which names three other exports: no check compares exports with their readers. These files need their own edit.",
+   "fix": "Drop the names from the export lists (the functions stay) and pathToFileURL from the import. Do it together with R4-HKBASE-12.",
+   "fix_files": [
+    "core/hooks/cc/proc.js",
+    "core/hooks/cc/procscan.js",
+    "core/hooks/cc/re-artifacts.js",
+    "clients/codex/files/hooks/codex-adapter.mjs",
+    "clients/opencode/files/hooks/guard-core.mjs",
+    "core/scripts/tasks.mjs",
+    "core/skills/optimize-performance/scripts/plan.mjs"
+   ],
+   "test_idea": "A test in tests/repo.test.mjs that lists every exported name and fails when no other tracked file (tests count) names it."
+  },
+  {
+   "id": "R4-SWWIRED-03",
+   "area": "1.4",
+   "area_name": "Dead code",
+   "severity": "Low",
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "windows_only": false,
+   "verified_live": false,
+   "reason": "A leftover table is always empty; the message built from it would be broken",
+   "title": "$PlannedClients is always empty, so its error text can only say \"(planned in )\"",
+   "location": [
+    "install.ps1:68",
+    "uninstall.ps1:65",
+    "installer/common.ps1:438",
+    "installer/common.ps1:466"
+   ],
+   "symbol": "Resolve-ClientName, $PlannedClients",
+   "evidence": "Both scripts set \"$script:PlannedClients = @{}\" and nothing adds to it. The only reader is common.ps1:466: \"$_ (planned in $($PlannedClients[$_]))\".",
+   "scenario": "A client whose manifest cannot offer an installer (a new client under work) is named with -Clients: the message ends in \"(planned in )\" and points nowhere. With today's four clients the text is never reached.",
+   "root_cause": "The table held the clients still to be built; it was emptied when the last one was done, and its reader stayed.",
+   "fix": "Remove the variable from both scripts and the comment at common.ps1:438, shorten the message to \"no installer yet for: <names>\", and correct DESIGN.md:47.",
+   "fix_files": [
+    "install.ps1",
+    "uninstall.ps1",
+    "installer/common.ps1",
+    ".agents/project/DESIGN.md"
+   ],
+   "test_idea": "Call Resolve-ClientName with a known client whose manifest has no install block: the message names the client and holds no \"planned in\"."
+  },
+  {
+   "id": "R4-SWWIRED-04",
+   "area": "1.17",
+   "area_name": "Configuration management",
+   "severity": "Low",
+   "fix_skill": "none",
+   "clients": [
+    "opencode",
+    "codex"
+   ],
+   "windows_only": false,
+   "verified_live": false,
+   "reason": "Changing the start state where the menu's inventory holds it has no effect on two clients",
+   "title": "The inventory's \"disabled\" of an MCP server is ignored on OpenCode and Codex",
+   "location": [
+    "clients/opencode/phrases.json:70",
+    "clients/codex/phrases.json:40",
+    "clients/copilot/install.ps1:195",
+    "clients/opencode/files/opencode.json:101",
+    "clients/codex/files/config.toml:20"
+   ],
+   "symbol": "fresh-pc-setup inventory, mcp[].disabled",
+   "evidence": "The five MCP items of both clients carry \"disabled\": true. The only reader is clients/copilot/install.ps1:195 (\"$startsDisabled = ...['disabled']\"); the installer/ scripts, clients/codex/install.ps1 and the skill's scripts never read it, and clients/opencode/install.ps1 reads only opencode.json's own key. The start state comes from opencode.json (\"disabled\": true) and config.toml (\"enabled = false\"). tests/opencode/config.test.mjs:86 compares only the server names.",
+   "scenario": "A maintainer sets disabled to false in the inventory, as works for Copilot: on OpenCode and Codex the server still starts disabled and no test fails. All values agree today.",
+   "root_cause": "Copilot has no start state in mcp-config.json, so its installer takes it from the inventory; the field was copied to the two clients whose native config already holds it.",
+   "fix": "Remove \"disabled\" from the MCP items of the OpenCode and Codex inventories, so that the native config is the one source, or compare the two values in the config tests.",
+   "fix_files": [
+    "clients/opencode/phrases.json",
+    "clients/codex/phrases.json"
+   ],
+   "test_idea": "For each inventory MCP item that has disabled: the rendered opencode.json / config.toml has the same start state."
+  },
+  {
+   "id": "R4-SWWIRED-05",
+   "area": "1.4",
+   "area_name": "Dead code",
+   "severity": "Low",
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "windows_only": false,
+   "verified_live": false,
+   "reason": "Three constant fields are copied into every task file and read as limits that nothing sets or checks",
+   "title": "Every task file stores allow_creation, allow_modification and validation.expected_result, which no row sets and no command reads",
+   "location": [
+    "core/project/task-template.jsonc:285",
+    "core/project/task-template.jsonc:288",
+    "core/project/task-template.jsonc:406",
+    "core/scripts/tasks.mjs:349",
+    "core/scripts/tasks.mjs:759"
+   ],
+   "symbol": "FIXED_TEXT_PATHS, rowToTask",
+   "evidence": "Outside the task files the three names stand only in the template. rowToTask sets only \"file_operations.allow_deletion\" (:759), and KNOWN_ROW_FIELDS refuses the other two as row keys. FIXED_TEXT_PATHS, the list of template texts kept out of task files, does not name them, so each file holds true, true and all_required_checks_pass.",
+   "scenario": "Someone sets allow_creation to false in a task file by hand to forbid new files: check passes and neither show nor show --full prints it, so the agent never learns of it.",
+   "root_cause": "Schema 2.3 moved the fixed texts out of the task files but left these fixed values; R4-SCTASKS-04 (show hides limits) covers only the fields a row can set.",
+   "fix": "At the next schema change treat the three as fixed values: drop them from the task shape and let build remove them from older files. Until then have check refuse any other value.",
+   "fix_files": [
+    "core/project/task-template.jsonc",
+    "core/scripts/tasks.mjs",
+    "core/project/README.md",
+    "tests/core/tasks.test.mjs"
+   ],
+   "test_idea": "Import a row and assert the task file has none of the three; a 2.3 file that has them is rewritten by build without a check problem."
+  }
+ ]
+}

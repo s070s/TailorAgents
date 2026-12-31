@@ -1,0 +1,118 @@
+{
+ "packet": "w3-skrun-p4",
+ "tasks": [
+  {
+   "task": "OAP-AUD4-W3-SKRUN-14",
+   "outcome": "fixed",
+   "commits": [
+    "parallel-helpers: the helper rules name the rule files or skills for tests and PowerShell, which may not load by themselves in a worktree beside the project"
+   ],
+   "why": "RULES-V1: the rules file template and its checklist have a line that names the file-type rules to read (Claude, Copilot) or the skills to load (OpenCode, Codex, whose C# and justfile rules are in the rules file already), through the new slot parallel-helpers-reference-3. docs/CLIENT-FACTS.md has a row for the sibling worktree case, read again on the memory page on 2026-12-27; the full row on how paths: loads stays with R4-RULES-10 (OAP-AUD4-W3-DOCS-10).",
+   "tests": [
+    "tests/skills/skill-pipeline.test.mjs > the helper rules tell a helper to take the rules for tests and PowerShell before it edits such a file"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "renamed_tests": [],
+   "windows_checks": [
+    "Claude Code, session started in a repo: read a .ps1 file in a worktree beside the repo and ask which rule files are in context; powershell.md is expected to be missing"
+   ],
+   "options": [],
+   "patch": ""
+  },
+  {
+   "task": "OAP-AUD4-W3-SKRUN-15",
+   "outcome": "fixed",
+   "commits": [
+    "parallel-helpers: worktree.mjs finds the base branch itself and exits 1 for one that does not exist, says how to go on after a failed node_modules copy, and takes a cloud placeholder folder as a folder",
+    "parallel-helpers: the remove command that worktree.mjs prints after a failed node_modules copy names the base that add was given, so it also runs in a repo whose main branch git cannot tell"
+   ],
+   "why": "SKPAR-18 with SKGATE-11: worktree.mjs finds the base as leftovers.mjs does, for list, add and remove; a base that does not exist exits 1 before anything changes. remove needs a base only with --branch, add only for a new branch. The close-out command needs no --base now, so session-closeout is unchanged here. SKPAR-19: a failed node_modules step prints added, branch and the commands to go on with (better_fix: a hint, no automatic undo). SWWIN-07: a listed link is unlinked only when lstat agrees; a failing lstat stops the run, a vanished entry does not. remove-folder.mjs already did this. Round 2: the printed remove command carries the --base that add was given, and the test runs the printed text itself in a repo on trunk.",
+   "tests": [
+    "tests/skills/skill-pipeline.test.mjs > worktree list, add and remove find the base branch themselves in a repo on master",
+    "tests/skills/skill-pipeline.test.mjs > worktree list, add and remove exit 1 for a base that does not exist, before anything changes",
+    "tests/skills/skill-pipeline.test.mjs > worktree add whose node_modules copy fails names the worktree it made, and the steps it gives make a second try work",
+    "tests/skills/skill-pipeline.test.mjs > worktree remove takes a folder that the listing calls a link, but lstat does not, as a folder"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "renamed_tests": [],
+   "windows_checks": [
+    "tests/skills/skill-pipeline.test.mjs passes on Windows (junction and robocopy paths)",
+    "worktree.mjs remove of a clean worktree below a OneDrive folder that holds an online-only folder removes it, with linksUnlinked 0"
+   ],
+   "options": [],
+   "patch": ""
+  },
+  {
+   "task": "OAP-AUD4-W3-SKRUN-16",
+   "outcome": "fixed",
+   "commits": [
+    "program-ledger: the ledger template holds the in-flight table that a session resumes from, and the set-up check asks for it"
+   ],
+   "why": "SKGATE-15: the template has the in-flight table above Entries with the header row of the skill, and the set-up check names it.",
+   "tests": [
+    "tests/skills/long-run-skills.test.mjs > the ledger template holds the in-flight table of program-ledger above its entries, and the set-up check names it"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "renamed_tests": [],
+   "windows_checks": [],
+   "options": [],
+   "patch": ""
+  },
+  {
+   "task": "OAP-AUD4-W3-SKRUN-17",
+   "outcome": "fixed",
+   "commits": [
+    "security-audit, optimize-performance: the trufflehog report with the found secrets in clear is deleted after the last count, also when the audit stops early"
+   ],
+   "why": "SWSECRET-06: step 6 of security-audit deletes the trufflehog report after the last count, also when the audit stops early, and the note the plan prints says the same. No jq pipe and no sweep rule: the better_fix calls the deletion step enough.",
+   "tests": [
+    "tests/skills/optimize-performance.test.mjs > the report of the secret scanner is deleted after the last count, by the skill and by the plan"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "renamed_tests": [],
+   "windows_checks": [],
+   "options": [],
+   "patch": ""
+  },
+  {
+   "task": "OAP-AUD4-W3-SKRUN-18",
+   "outcome": "fixed",
+   "commits": [
+    "session-closeout, program-ledger, windows-dev-env, usage-pacing-and-stable-stop: examples and evals use made-up project names",
+    "session-closeout, usage-pacing-and-stable-stop: the final report has no part for the next step, which owner-report forbids, and names what was not finished",
+    "session-start: a pending cleanup note and the ledger that wip.md names are printed with the skill to load, so the descriptions of session-closeout, program-ledger and orient no longer ask for a load at each start",
+    "session-start: a session in a linked worktree gets the pending cleanup note and the ledger from the memory folder of the main checkout, which all worktrees share",
+    "session-start, program-ledger: a ledger path with a space or in bold is named whole, not cut, and the skill asks for it in backticks"
+   ],
+   "why": "Three findings, three commits. SWPRIVATE-02: the places its better_fix names for now are neutral. The evals of the eight skills with adapters keep their project field and prompts: they pick an adapter by that name and wait for the owner's answer on the adapters (R4-SKGATE-18, R4-SKMISC1-13); client-content-guard names nobody. No test holds the names, on purpose. SWOWNER-14: the two reports ask for no next step any more and name what was not finished. SWUSAGE-05: session-start.js prints one line for pending-cleanup notes and one for the ledger that wip.md names; the descriptions of session-closeout and program-ledger wait for those lines, and orient is only for a user who asks for it. orient has no disable-model-invocation: the new description already ends the needless loads on all four clients. Round 2, worktrees: the memory folder of the main checkout is searched after cwd and top for the cleanup notes and the ledger (new row in docs/CLIENT-FACTS.md). The check for another session's wip stays for a session that moved in from another project; it does not apply when the session was launched in this repo, because a new session never wrote the old wip, so with the check a client that records originSessionId would never name the ledger in a worktree. Round 2, ledger path: an unquoted path from a drive (C:/, /c/) or ~/ on is taken with its spaces, asterisks are left out, and the skill asks for backticks. Another path from / on ends at a space as before: with spaces, a line that names a /command before the ledger would be read as one path.",
+   "tests": [
+    "tests/hooks/session-start.test.mjs > session-start names a pending cleanup note of the project, with the skill to load, also from a subfolder",
+    "tests/hooks/session-start.test.mjs > session-start names the ledger that the wip memory names, with the skill to load",
+    "tests/hooks/session-start.test.mjs > session-start prints no cleanup or ledger line for a memory folder with neither, and none without one",
+    "tests/skills/long-run-skills.test.mjs > no skill description asks to be loaded at every session start",
+    "tests/skills/long-run-skills.test.mjs > the final reports of session-closeout and usage-pacing ask for no \"next\" part, which owner-report has not",
+    "tests/hooks/session-start.test.mjs > session-start in a linked worktree names the cleanup note and the ledger of the main checkout's memory folder",
+    "tests/hooks/session-start.test.mjs > session-start names a ledger path that is not in backticks whole, with its spaces, or not at all"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "renamed_tests": [],
+   "windows_checks": [
+    "Claude Code: start a session in a linked worktree of a repo whose memory folder (main checkout) holds a project-x-cleanup.md; the session-start note names it"
+   ],
+   "options": [],
+   "patch": ""
+  }
+ ],
+ "needs_files": [
+  "tests/skills/long-run-skills.test.mjs (tests of program-ledger, session-closeout and usage-pacing)",
+  "tests/skills/optimize-performance.test.mjs (test of the trufflehog note)",
+  "tests/hooks/session-start.test.mjs (tests of session-start.js)",
+  "core/hooks/cc/post-edit-write.js (one phrase: the wip size note keeps the ledger's path, as program-ledger now says)"
+ ],
+ "notes": "Final run of 18 test files: 3014 pass, 61 skip, 61 fail, all 61 listed as failing on Linux in baseline.json. Every new test failed on the old sources first. One new phrase slot in all four phrases.json; no file added to or removed from a render. worktree-item-pipeline has no file-type rules line in its item brief: on Claude its worktrees lie inside the project, elsewhere the same line would help; its SKILL.md is not in this packet. Round 2: three new commits; run w3skrunp4-r2 of 11 test files: 843 pass, 30 skip, 4 fail, all 4 known in baseline.json; the changed and new tests failed on the round 1 sources (w3skrunp4-r2-red). Not changed: stop.js and the note after a compaction still look for wip.md only in the folders of cwd and the worktree's top, so in a linked worktree they miss the shared one; that gap is older than this packet and needs its own decision, because a parallel session's wip lies in the same folder."
+}

@@ -1,0 +1,154 @@
+{
+ "unit": "PTASKS1",
+ "read_full": [
+  ".agents/project/tasks/OC-D01.json",
+  ".agents/project/tasks/OC-D02.json",
+  ".agents/project/tasks/OC-D03.json",
+  ".agents/project/tasks/OC-D04.json",
+  ".agents/project/tasks/OC-D05.json",
+  ".agents/project/tasks/OC-D06.json",
+  ".agents/project/tasks/OC-D07.json",
+  ".agents/project/tasks/OC-D08.json",
+  ".agents/project/tasks/OC-D09.json",
+  ".agents/project/tasks/OC-D10.json",
+  ".agents/project/tasks/OC-D11.json",
+  ".agents/project/tasks/OC-FIX-01.json"
+ ],
+ "read_part": [
+  {
+   "path": "core/scripts/tasks.mjs",
+   "why": "show, check, build and the migration: which fields of old tasks are read"
+  },
+  {
+   "path": "core/hooks/cc/session-start.js",
+   "why": "seed W1456-02"
+  },
+  {
+   "path": "tests/hooks/session-start.test.mjs",
+   "why": "seed W1456-02, L123-02 test"
+  }
+ ],
+ "not_read": [],
+ "seeds": [
+  {
+   "seed": "audit 3 W1456-02",
+   "result": "fixed",
+   "why": "session-start.js takes the git top level (projectFolderRoot(top, commonDir), falling back to the main worktree) and passes it to resumeTaskLine; tests/hooks/session-start.test.mjs:132 starts the session in sub/deeper and expects the resume line. Checked by reading, test not run here."
+  }
+ ],
+ "findings": [
+  {
+   "id": "R4-PTASKS1-01",
+   "area": "1.18",
+   "area_name": "Data handling",
+   "severity": "Low",
+   "reason": "The public repo shows the owner's Windows user name and PC folder layout; no secret is exposed.",
+   "title": "A finished task file in the public repo still names real paths on the owner's PC",
+   "location": [
+    ".agents/project/tasks/OC-FIX-01.json:69",
+    ".agents/project/tasks/OC-FIX-01.json:161",
+    ".agents/project/tasks/OC-STRIP-GHA.json:67",
+    "docs/CLIENT-FACTS.md:86",
+    ".agents/project/archive/handoffs/OptimizeClaudeForPc/HANDOFF.md:3",
+    ".agents/project/archive/handoffs/OptimizeClaudeForPc/project.json:5",
+    ".agents/project/archive/handoffs/OptimizeClaudeForPc/archive/search-reputable-sources-for-atomic-dragonfly.md:14",
+    ".agents/project/archive/handoffs/OptimizeOpenCodeForPc/HANDOFF.md:5",
+    ".agents/project/archive/handoffs/OptimizeOpenCodeForPc/project.json:5"
+   ],
+   "symbol": "context.relevant_files[0].path, validation.commands[0].command",
+   "evidence": "OC-FIX-01.json:69 \"path\": \"C:\\\\Users\\\\me\\\\.claude\\\\projects\\\\C--Users-me-Desktop-Dev-OptimizeClaudeForPc\\\\memory\\\\...\"; `tasks.mjs show OC-FIX-01` prints both paths.",
+   "scenario": "1. Someone opens the public repo or searches it. 2. The task file gives the owner's Windows account name, the Desktop\\Dev folder layout and the name of a private memory file. The other listed places do the same.",
+   "root_cause": "The old handoffs projects were moved into the repo without replacing machine paths by neutral ones.",
+   "fix": "In OC-FIX-01.json write both paths as ~/.claude/projects/<project slug>/memory/... ; do the same with neutral paths in the other listed places. Edit in place, delete or move nothing (D-39). Git history keeps the old text; rewriting history is the owner's decision.",
+   "fix_files": [
+    ".agents/project/tasks/OC-FIX-01.json",
+    ".agents/project/tasks/OC-STRIP-GHA.json",
+    "docs/CLIENT-FACTS.md",
+    ".agents/project/archive/handoffs/OptimizeClaudeForPc/HANDOFF.md",
+    ".agents/project/archive/handoffs/OptimizeClaudeForPc/project.json",
+    ".agents/project/archive/handoffs/OptimizeClaudeForPc/archive/search-reputable-sources-for-atomic-dragonfly.md",
+    ".agents/project/archive/handoffs/OptimizeOpenCodeForPc/HANDOFF.md",
+    ".agents/project/archive/handoffs/OptimizeOpenCodeForPc/project.json"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "A static test in tests/repo.test.mjs: no file under docs/ or .agents/project/ holds C:\\Users\\<name> except a neutral name such as me.",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-PTASKS1-02",
+   "area": "1.15",
+   "area_name": "Documentation",
+   "severity": "Low",
+   "reason": "Only finished tasks are affected, but their text describes a repo layout, a CI and commands that no longer exist.",
+   "title": "Finished task files describe the old repo as if it were this one, with commands that cannot run",
+   "location": [
+    ".agents/project/tasks/OC-D01.json:64",
+    ".agents/project/tasks/OC-D01.json:155",
+    ".agents/project/tasks/OC-D02.json:64",
+    ".agents/project/tasks/OC-D02.json:155",
+    ".agents/project/tasks/OC-D03.json:64",
+    ".agents/project/tasks/OC-D03.json:155",
+    ".agents/project/tasks/OC-D04.json:64",
+    ".agents/project/tasks/OC-D04.json:155",
+    ".agents/project/tasks/OC-D05.json:64",
+    ".agents/project/tasks/OC-D05.json:155",
+    ".agents/project/tasks/OC-D06.json:64",
+    ".agents/project/tasks/OC-D06.json:155",
+    ".agents/project/tasks/OC-D07.json:64",
+    ".agents/project/tasks/OC-D07.json:155",
+    ".agents/project/tasks/OC-D08.json:64",
+    ".agents/project/tasks/OC-D08.json:155",
+    ".agents/project/tasks/OC-D09.json:64",
+    ".agents/project/tasks/OC-D09.json:155",
+    ".agents/project/tasks/OC-D10.json:64",
+    ".agents/project/tasks/OC-D10.json:155",
+    ".agents/project/tasks/OC-D11.json:64",
+    ".agents/project/tasks/OC-D11.json:155",
+    ".agents/project/tasks/OC-FIX-01.json:66",
+    ".agents/project/tasks/OC-FIX-01.json:171",
+    ".agents/project/tasks/OC-IMP-08.json:64",
+    ".agents/project/tasks/OC-OWN-NEXT.json:64",
+    ".agents/project/tasks/OC-STRIP-GHA.json:64"
+   ],
+   "symbol": "context.background, constraints.technical, validation.commands",
+   "evidence": "OC-D01.json:64 \"CI runs the suite in .github/workflows/test.yml\", project_id is \"TailorAgents\"; `ls .github` and `ls tests/replay-pre-bash.mjs`: No such file or directory. `tasks.mjs show OC-D02` prints both old commands.",
+   "scenario": "1. An agent looks up earlier work with `tasks.mjs show OC-D07` or finds the file by search. 2. It reads that the source is claude/ with bootstrap.ps1, that CI exists, and that the full suite is `node --test \"tests/*.test.mjs\"`. 3. That command now reaches only the 8 test files directly in tests/, and the replay command fails because the script is now tools/replay-pre-bash.mjs.",
+   "root_cause": "When the two old projects were adopted, and again at the rename, only project_id was changed; the project texts copied into each task stayed those of OptimizeClaudeForPc. config.json already holds the current texts.",
+   "fix": "In the listed task files start context.background with one sentence: written for the former repo OptimizeClaudeForPc, paths and commands are of that time, current ones are in AGENTS.md. Replace validation.commands by the two commands of .agents/project/config.json. Keep the objectives and commit ids as the record. Run tasks.mjs check afterwards. Move or delete nothing (D-39).",
+   "fix_files": [
+    ".agents/project/tasks/OC-D01.json",
+    ".agents/project/tasks/OC-D02.json",
+    ".agents/project/tasks/OC-D03.json",
+    ".agents/project/tasks/OC-D04.json",
+    ".agents/project/tasks/OC-D05.json",
+    ".agents/project/tasks/OC-D06.json",
+    ".agents/project/tasks/OC-D07.json",
+    ".agents/project/tasks/OC-D08.json",
+    ".agents/project/tasks/OC-D09.json",
+    ".agents/project/tasks/OC-D10.json",
+    ".agents/project/tasks/OC-D11.json",
+    ".agents/project/tasks/OC-FIX-01.json",
+    ".agents/project/tasks/OC-IMP-08.json",
+    ".agents/project/tasks/OC-OWN-NEXT.json",
+    ".agents/project/tasks/OC-STRIP-GHA.json"
+   ],
+   "fix_skill": "project-tasks",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "In tests/repo.test.mjs: every repo script named in validation.commands of .agents/project/tasks/*.json exists.",
+   "windows_only": false,
+   "verified_live": false
+  }
+ ]
+}

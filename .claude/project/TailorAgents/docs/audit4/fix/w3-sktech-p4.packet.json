@@ -1,0 +1,69 @@
+{
+ "packet": "w3-sktech-p4",
+ "clone": "/home/user/a4/wt/chains/w3-sktech",
+ "base": "2dd85bacc76e1b2770aa8e6f4facf1cb01d2d658",
+ "two_reviewers": false,
+ "files": [
+  "core/skills/tech-guides/full-stack/nextjs.md",
+  "core/skills/tech-guides/full-stack/react.md",
+  "core/skills/tech-guides/games/godot.md",
+  "core/skills/tech-guides/games/unity.md",
+  "core/skills/tech-guides/low-level/c-cpp.md",
+  "core/skills/tech-guides/low-level/rust.md",
+  "tests/skills/tech-guides.test.mjs"
+ ],
+ "tied_files": [
+  "tests/core/pre-bash.cases.json",
+  "tests/render-fresh/claude.paths.txt",
+  "tests/render-fresh/opencode.paths.txt",
+  "tests/render-fresh/copilot.paths.txt",
+  "tests/render-fresh/codex.paths.txt",
+  "docs/PARITY.md",
+  "clients/claude/phrases.json",
+  "clients/opencode/phrases.json",
+  "clients/copilot/phrases.json",
+  "clients/codex/phrases.json"
+ ],
+ "tasks": [
+  {
+   "task": "OAP-AUD4-W3-SKTECH-14",
+   "severity": "Low",
+   "findings": [
+    "R4-SKTECH4-09",
+    "R4-SKTECH4-10",
+    "R4-SKTECH4-11"
+   ]
+  },
+  {
+   "task": "OAP-AUD4-W3-SKTECH-15",
+   "severity": "Low",
+   "findings": [
+    "R4-SKTECH4-02"
+   ]
+  },
+  {
+   "task": "OAP-AUD4-W3-SKTECH-16",
+   "severity": "Low",
+   "findings": [
+    "R4-SKTECH4-03",
+    "R4-SKTECH4-04"
+   ]
+  },
+  {
+   "task": "OAP-AUD4-W3-SKTECH-17",
+   "severity": "Low",
+   "findings": [
+    "R4-SKTECH4-05",
+    "R4-SKTECH4-06",
+    "R4-SKTECH4-07"
+   ]
+  },
+  {
+   "task": "OAP-AUD4-W3-SKTECH-18",
+   "severity": "Low",
+   "findings": [
+    "R4-SKTECH4-08"
+   ]
+  }
+ ]
+}

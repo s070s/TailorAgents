@@ -1,0 +1,146 @@
+{
+ "packet": "w2-scripts-left",
+ "clone": "/home/user/a4/wt/chains/w2-scripts",
+ "base": "c1ccdd5d28ddf5cc481d2b71e52af179954e7cef",
+ "two_reviewers": false,
+ "files": [
+  "clients/claude/phrases.json",
+  "clients/codex/phrases.json",
+  "clients/copilot/phrases.json",
+  "clients/opencode/phrases.json",
+  "core/hooks/cc/procscan.js",
+  "core/project/README.md",
+  "core/rules/global.md",
+  "core/scripts/heavy.mjs",
+  "core/scripts/land.mjs",
+  "core/scripts/merge-keep-both.mjs",
+  "core/scripts/tasks.mjs",
+  "core/skills/gate-and-ci-verdict/SKILL.md",
+  "core/skills/gate-and-ci-verdict/adapters/game-a.md",
+  "core/skills/gate-and-ci-verdict/adapters/site-engine.md",
+  "core/skills/gate-and-ci-verdict/reference.md",
+  "core/skills/gated-ship/SKILL.md",
+  "core/skills/gated-ship/evals/evals.json",
+  "core/skills/gated-ship/reference.md",
+  "core/skills/gated-ship/scripts/ci-check.mjs",
+  "core/skills/gated-ship/scripts/gated-push.mjs",
+  "core/skills/project-task-list/SKILL.md",
+  "core/skills/project-tasks/SKILL.md",
+  "core/skills/task-decompose/SKILL.md",
+  "core/skills/usage-pacing-and-stable-stop/adapters/game-a.md",
+  "core/skills/usage-pacing-and-stable-stop/adapters/site-engine.md",
+  "core/skills/visual-safe-deploy/evals/evals.json",
+  "docs/PARITY.md",
+  "tests/core/pre-bash.cases.json",
+  "tests/core/tasks.test.mjs",
+  "tests/render-fresh/claude.paths.txt",
+  "tests/render-fresh/codex.paths.txt",
+  "tests/render-fresh/copilot.paths.txt",
+  "tests/render-fresh/opencode.paths.txt",
+  "tests/scripts/heavy.test.mjs",
+  "tests/scripts/land.test.mjs",
+  "tests/scripts/merge-keep-both.test.mjs",
+  "tests/skills/ci-scripts.test.mjs",
+  "tests/skills/gated-push.test.mjs"
+ ],
+ "tied_files": [
+  "tests/core/pre-bash.cases.json",
+  "tests/render-fresh/claude.paths.txt",
+  "tests/render-fresh/opencode.paths.txt",
+  "tests/render-fresh/copilot.paths.txt",
+  "tests/render-fresh/codex.paths.txt",
+  "docs/PARITY.md",
+  "clients/claude/phrases.json",
+  "clients/opencode/phrases.json",
+  "clients/copilot/phrases.json",
+  "clients/codex/phrases.json"
+ ],
+ "points": [
+  {
+   "from": "w2-scripts-p1.r2a.review.json",
+   "task": "OAP-AUD4-W2-SCRIPTS-03",
+   "severity": "should",
+   "place": "core/scripts/heavy.mjs:1075 (otherFolderInTokens, named path)"
+  },
+  {
+   "from": "w2-scripts-p1.r2b.review.json",
+   "task": "OAP-AUD4-W2-SCRIPTS-03",
+   "severity": "should",
+   "place": "core/scripts/heavy.mjs:1114"
+  },
+  {
+   "from": "w2-scripts-p2.r1a.review.json",
+   "task": "OAP-AUD4-W2-SCRIPTS-08",
+   "severity": "should",
+   "place": "core/scripts/land.mjs:200 (newOnBothSides) and :220"
+  },
+  {
+   "from": "w2-scripts-p2.r1a.review.json",
+   "task": "OAP-AUD4-W2-SCRIPTS-07",
+   "severity": "should",
+   "place": "core/skills/gated-ship/scripts/gated-push.mjs:117 (passOn)"
+  },
+  {
+   "from": "w2-scripts-p3.r1a.review.json",
+   "task": "OAP-AUD4-W2-SCRIPTS-17",
+   "severity": "should",
+   "place": "core/scripts/tasks.mjs:894"
+  },
+  {
+   "from": "w2-scripts-p3.r1a.review.json",
+   "task": "OAP-AUD4-W2-SCRIPTS-17",
+   "severity": "should",
+   "place": "core/scripts/tasks.mjs:889"
+  },
+  {
+   "from": "w2-scripts-p3.r1a.review.json",
+   "task": "OAP-AUD4-W2-SCRIPTS-18",
+   "severity": "should",
+   "place": "core/scripts/tasks.mjs:870"
+  }
+ ],
+ "named_by_the_fixers": [
+  "w2-scripts-p1: core/skills/gated-ship/reference.md (land.mjs paragraph): optional sentence that the worktree and branch are kept, with failedStep \"cleanup\", when files or commits reach them after the gate",
+  "w2-scripts-p2: core/project/README.md (the `edit` bullet, text in handover/w2-scripts-p2.md; the file is in the list of w2-scripts-p3)",
+  "w2-scripts-p4: core/skills/gate-and-ci-verdict/reference.md (step 1 of reading a CI run): in the ci-check.mjs command write `--sha <sha> --branch <pushed branch>`, and \"It filters by commit and branch\" for \"It filters by commit\" (OAP-AUD4-W2-SCRIPTS-21; the packets w2-skrun-p1, w2-skrun-p3 and w2-skrun-left own this file)",
+  "w2-scripts-p4: core/skills/gate-and-ci-verdict/SKILL.md (paragraph on the CI level): in the ci-check.mjs command write `--sha <sha> --branch <pushed branch>` (OAP-AUD4-W2-SCRIPTS-21; no packet lists this file)",
+  "w2-scripts-p4: core/skills/gate-and-ci-verdict/adapters/game-a.md (line \"CI:\"): in the ci-check.mjs command write `--sha <sha> --branch <pushed branch>` (OAP-AUD4-W2-SCRIPTS-21; no packet lists this file)"
+ ],
+ "tasks": [
+  {
+   "task": "OAP-AUD4-W2-SCRIPTS-03",
+   "severity": "Medium",
+   "findings": [
+    "R4-G2SCHEAVY-01"
+   ]
+  },
+  {
+   "task": "OAP-AUD4-W2-SCRIPTS-08",
+   "severity": "Medium",
+   "findings": [
+    "R4-G1SCLAND-02"
+   ]
+  },
+  {
+   "task": "OAP-AUD4-W2-SCRIPTS-07",
+   "severity": "Medium",
+   "findings": [
+    "R4-SWRACE-01"
+   ]
+  },
+  {
+   "task": "OAP-AUD4-W2-SCRIPTS-17",
+   "severity": "Medium",
+   "findings": [
+    "R4-G1SCTASKS-01"
+   ]
+  },
+  {
+   "task": "OAP-AUD4-W2-SCRIPTS-18",
+   "severity": "Medium",
+   "findings": [
+    "R4-G1SCTASKS-02"
+   ]
+  }
+ ]
+}

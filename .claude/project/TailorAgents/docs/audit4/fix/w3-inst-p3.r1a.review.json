@@ -1,0 +1,15 @@
+{
+ "packet": "w3-inst-p3",
+ "round": "r1a",
+ "verdict": "ok",
+ "issues": [
+  {
+   "task": "OAP-AUD4-W3-INST-19",
+   "severity": "should",
+   "place": "installer/common.ps1:414",
+   "problem": "Get-RealConfigDir reads the user and machine variables with [Environment]::GetEnvironmentVariable(name, scope). A registry value stored with a % (REG_EXPAND_SZ, e.g. XDG_CONFIG_HOME = %USERPROFILE%\\.config) is expanded with the variables of the running process, and in a test USERPROFILE is the scratch home. The scratch config folder then counts as a real one, and every install and sync test of that client is refused on such a PC; the folder meant by the value is not the one added.",
+   "proof": "By reading, not run on Windows (Linux has no registry scope). .NET reads the User and Machine scope through RegistryKey.GetValue(name), which expands REG_EXPAND_SZ values from the process environment. tests/install/helpers.mjs scratchEnv sets USERPROFILE to layout.home and XDG_CONFIG_HOME to <layout.home>/.config, so the forbidden folder becomes <scratch>\\.config\\opencode, the same as the OpenCode write root, and Assert-ScratchHome throws. It fails loudly and only on a PC with such a value, so it is no must.",
+   "change": "For the two registry scopes only, leave out a folder that lies inside this run's own $env:USERPROFILE (Test-PathInside); the check above has already refused a real home. The real folder is still handed over by scratchEnv, whose process has the value expanded with the real profile."
+  }
+ ]
+}

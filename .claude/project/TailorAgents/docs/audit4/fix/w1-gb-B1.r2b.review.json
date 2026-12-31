@@ -1,0 +1,39 @@
+{
+ "packet": "w1-gb-B1",
+ "round": "r2b",
+ "verdict": "changes",
+ "issues": [
+  {
+   "task": "OAP-AUD4-W1-GUARD-30",
+   "severity": "must",
+   "place": "core/hooks/cc/pre-bash.js:7110 (checkCandidateReadings) and :7159 (checkCandidateReading)",
+   "problem": "In Bash a secret read that was refused now passes when a ${ } with a blank stands before the command, as an assignment (LC_ALL=${LANG%% *}) or as the command name, and the secret file is known only as a possible value (\"${ENV_FILE:-.env}\", \"${1:-.env}\", $(printf '%s' .env)). The lexer now keeps X=${o:-a b} as one word. checkCandidateReadings puts the texts of the words in and fieldsOfText splits this one at the blank, although bash never splits an assignment before a command. The part after the blank then counts as the command name, it differs from the written name, and checkCandidateReading returns before checkSecretArguments. This came with the first GUARD-30 commit, is not in verdict_changes, and the notes say that in none of the weaker forms the text is a secret-reading command. A refused secret read that becomes an allow is class 1 of the owner list.",
+   "proof": "Real hook processes, packet base 6dbf0e18 against 80d2905 (log rv-gb1-r2b-real; claude and opencode renders, on claude in bypassPermissions too), BLOCK -> allow: LC_ALL=${LANG%% *} cat \"${ENV_FILE:-.env}\" ; LC_ALL=${l%% *} grep KEY \"${ENV_FILE:-.env}\" ; X=${o:-a b} source \"${ENV_FILE:-.env}\" ; ${SUDO:+sudo -n} cat \"${1:-.env}\" ; ${CAT:-cat -n} \"${ENV_FILE:-.env}\". Run rv-gb1-r2b-d adds X=${o:-a b} cat ${F:-src/.env} ; X=${o:-a b} cat src/$(printf '%s' .env) ; ${o:-a b} cat \"${1:-.env}\". The twins LC_ALL=C cat \"${ENV_FILE:-.env}\" and X=$y cat \"${1:-.env}\" stay BLOCK. In real bash, in a scratch folder with a dummy .env, the first form and the ${CAT:-cat -n} form print the file.",
+   "change": "In checkCandidateReadings do not split the text of an assignment word before the command. For a command name that is a ${x:-a b} or ${x:+a b}, compare with the command its words give, or run the candidate check on the reading of withExpansionWords as well. Add as cases that expect 2: LC_ALL=${LANG%% *} cat \"${ENV_FILE:-.env}\" ; ${SUDO:+sudo -n} cat \"${1:-.env}\" ; ${CAT:-cat -n} \"${ENV_FILE:-.env}\". Then compare base and head over the refused Bash cases with X=${o:-a b} and ${o:-a b} put before them."
+  },
+  {
+   "task": "OAP-AUD4-W1-GUARD-06",
+   "severity": "must",
+   "place": "core/hooks/cc/pre-bash.js:2116 (lex, the { branch) and :1820 (bracesStayInWord; also OAP-AUD4-W2-GUARD-34)",
+   "problem": "In PowerShell some secret reads in a glued block or a method block were refused at the packet base and now pass, and one ask is lost. The base kept try{ or $x.ForEach({ in the word and refused these lines by the .env further on. Now the block is opened and gets the reading of the spaced twin, and that reading does not see an @( ) list inside a block. The gap of the twin is old, but the glued forms got weaker. They are not in verdict_changes, and the notes say that no weaker form is a secret-reading command. Class 1 of the owner list.",
+   "proof": "Real hook processes, base against head, same in all four renders with the PowerShell tool (log rv-gb1-r2b-real), BLOCK -> allow: $dirs.ForEach({ @('.env','.env.local') | ForEach-Object { if (Test-Path $_) { Get-Content $_ } } }) ; try{$f = @('x', '.env'); Get-Content @f}catch{} ; try{ @('a.txt','.env') | % { gc $_ } }catch{}. ask -> allow: $x.ForEach({ & \"$g\" push }) ; try{ & \"$g\" push }catch{ }. Without a block all of them are refused or asked at head: @('a.txt','.env') | % { gc $_ } and $f = @('x', '.env'); Get-Content @f are BLOCK. Run rv-gb1-r2b-c shows the splat form weaker in 11 wrappers (try{ }, else{ }, function f{ }, $sb={ }, do{ }, -Process{ }, @{a={ }} and others).",
+   "change": "Read an @( ) list and its splat inside a script block as outside one, so that both the glued and the spaced forms are refused, and keep the ask for & \"$g\" push in a block. If that belongs to another packet of the lane, do not let these forms pass until then: give them to the owner as a class 1 choice, list them in verdict_changes and correct the notes. Add the three BLOCK forms as cases that expect 2."
+  },
+  {
+   "task": "OAP-AUD4-W1-GUARD-30",
+   "severity": "should",
+   "place": "core/hooks/cc/pre-bash.js:8543 (withOwnArguments, used in writtenWordsReason and analyzeCommandWords)",
+   "problem": "The fix round brings new false asks for ordinary command names with a readable default. The words of the default count as arguments of an unknown program, so the -r of cp -r is taken for rm -r. Round 1 asked to skip the guesses that the default text rules out; docker compose up is solved, but other forms that passed at the base and at the reviewed head now ask. None is in verdict_changes, and the why says ${PAGER:-less -R} still passes, which holds only without a file name.",
+   "proof": "Log rv-gb1-r2b-real (claude and opencode), allow at the base and ask at head: ${PAGER:-less -R} file (asked as rm) ; ${CP:-cp -r} src dst (rm) ; ${JQ:-jq -r} .a f.json (rm) ; ${HELM:-helm upgrade} x y (npm upgrade). Run rv-gb1-r2b-c adds ${CHMOD:-chmod -R} 755 src, and shows allow at 86bc533 for all five.",
+   "change": "When the first word of the default is a literal program name, let its own flags count for that program only, and guess another program from the words after the ${ } as before. Add ${PAGER:-less -R} file and ${CP:-cp -r} src dst as cases that expect 0, or list the new asks with the reason and correct the why."
+  },
+  {
+   "task": "OAP-AUD4-W1-GUARD-30",
+   "severity": "should",
+   "place": "core/hooks/cc/pre-bash.js:838 (startsComment, used by the wait-loop check)",
+   "problem": "The same fault is left in the reader of the wait loops: startsComment takes a # after a blank inside ${ } for a comment, so a wait loop later on that line is not seen. The finding says that the rest of the line after ${line%% #*} is not checked, and for this rule that is still so. Nothing got weaker here.",
+   "proof": "Log rv-gb1-r2b-real, base and head: v=${l%% #*}; until test -f x; do sleep 5; done is allow, the same with ${l%%#*} is BLOCK. Run rv-gb1-r2b-c: v=${l%% #*}; while true; do sleep 10; done is allow. In run rv-gb1-r2b-a 36 refused wait cases are no longer refused with v=${l%% #*}; before them.",
+   "change": "Let startsComment, or its callers, pass over a # inside an open ${ }, and add v=${l%% #*}; until test -f x; do sleep 5; done as a case that expects 2; or name the rest in the notes for the packet that holds the wait rules."
+  }
+ ]
+}

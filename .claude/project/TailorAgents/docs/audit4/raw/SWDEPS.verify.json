@@ -1,0 +1,90 @@
+{
+ "unit": "SWDEPS",
+ "verdicts": [
+  {
+   "id": "R4-SWDEPS-01",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Metadata.cs at tag v6.7.46 throws for a version above 31, winget holds only 6.7.46, and Cpp2IL at pre-release.21 accepts 23 to 106 with '6.3.0b1 => v39'. All five places name Il2CppDumper first or with no limit, and app_inspect.py already prints the metadata version. Not in findings.json. Low: the same line names Cpp2IL as the other choice and the tool stops with a clear error.",
+   "how": "read",
+   "route": "fix-here",
+   "route_why": "text and a small script change",
+   "better_fix": "As proposed, with both ranges: Il2CppDumper metadata 16 to 31, Cpp2IL pre-release.21 metadata 23 to 106 (so neither reads Unity 6.6 beta and later, metadata 107 and up; say 'look for a newer Cpp2IL' there). triage.py does not read the version, so its hint can only state the limit.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-SWDEPS-02",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Compared with a clone of the upstream project: the comment in _redact.py:25-26 and the AKIA, AIza, sk_live, gh, xox and JWT patterns are those of upstream extract_endpoints.py, and commit 649867d moved them out of the marked file. _redact.py has no header, and the notices file says that only the listed files hold third-party code. Upstream has no NOTICE file. R4-DOCS-09 is about the repo's own licence, not this.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "missing licence notice, text only",
+   "better_fix": "",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-SWDEPS-03",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Both upstream READMEs say it today (terrascan: archived, no longer maintained; clinic: not actively maintained, results may not be accurate; npm latest 13.0.0 of 2023-06-28). inventory.json:169 and :361 say nothing, while dredd, swagger-cli and tfsec are marked. Not in findings.json, no decision covers it.",
+   "how": "read",
+   "route": "fix-here",
+   "route_why": "only the describing text changes; dropping an item would be owner",
+   "better_fix": "Add the status to the two 'why' texts only and leave the items in the list: terrascan 'archived upstream, prefer checkov or trivy', clinic 'no longer maintained, prefer 0x'. All three replacements are already toolkit items. Dropping the two items is a separate owner choice.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-SWDEPS-04",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "The winget-pkgs tree holds Insecure.Nmap 7.60 and 7.80 only, the 7.80 manifest points to nmap-7.80-setup.exe, and nmap.org offers 7.993 (changelog 2026-10-23). The inventory text does not say so. Not in findings.json.",
+   "how": "read",
+   "route": "owner",
+   "route_why": "toolkit list",
+   "better_fix": "",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-SWDEPS-05",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "mise lock for windows-x64 resolves github:cloudflare/cfssl to the one file cfssl_1.7.2_windows_amd64.exe; the registry names cfssl and cfssljson resolve to two separate files, so the proposed fix works. Same cause as R4-SKFRESH-11 (kubectx), but another item with its own fix. The install was not run on Windows.",
+   "how": "run",
+   "route": "owner",
+   "route_why": "toolkit list",
+   "better_fix": "",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-SWDEPS-06",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "All ten ids exist in the winget-pkgs tree, and the installer manifests read (fio, JMeter, OpenOCD, OptiPNG, libwebp, UPX, innoextract) carry a SHA-256 and the expected program. R4-SKFRESH-13 covers Atlas only, and R4-SKREA1-12 is about install folders, not hints. The installs were not run.",
+   "how": "read",
+   "route": "owner",
+   "route_why": "toolkit list; the check_tools.py hints alone could be fix-here",
+   "better_fix": "Split it: the hints in check_tools.py can change now, the inventory items wait for the owner. Also in winget: krzys-h.UndertaleModTool 0.9.2.0 (GUI only; the command-line tool stays by hand; tools.md calls the whole tool by hand) and RadareOrg.Radare2 6.2.6 (check_tools.py 'r2'); grpcurl is already a toolkit item (mise), which its hint does not say. Tell the owner that DEVCOM.JMeter is a repackaged 32-bit MSI from a third party, not an Apache build; keeping JMeter by hand is reasonable.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-SWDEPS-07",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "The three commands carry no version. Run in a private npm cache: with an older @electron/asar cached, `npx --yes @electron/asar` replaced it with the newest release without a question, so the 'ask before the first download' does not cover later releases. R4-SKREA2-13 changes the same triage.py line but only for the ask, not the version.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "text and one hint line; no toolkit version changes",
+   "better_fix": "As proposed: @electron/asar@4.3.4 (pack and extract) and prettier@3.10.3 both worked. Do the triage.py line together with R4-SKREA2-13. The claim that every other npx run is pinned is too wide: `npx playwright --version` in windows-dev-env (SKILL.md:49, reference.md:53) and in the browser.mjs messages has no version either, so the proposed repo test must cover or exempt it.",
+   "duplicate_of": "",
+   "settles": ""
+  }
+ ],
+ "new_findings": []
+}

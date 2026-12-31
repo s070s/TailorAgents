@@ -1,0 +1,330 @@
+{
+ "unit": "DIFF5",
+ "read_full": [
+  "core/skills/windows-pc-diagnose/SKILL.md",
+  "core/skills/windows-pc-diagnose/evals/evals.json",
+  "core/skills/windows-pc-diagnose/scripts/collect.ps1",
+  "install.ps1",
+  "uninstall.ps1",
+  "docs/PARITY.md",
+  "docs/MANUAL.md",
+  "core/skills/fresh-pc-setup/scripts/inventory.ps1",
+  "tests/install/rename-migration.test.mjs"
+ ],
+ "read_part": [
+  {
+   "path": "core/skills/wired-one-end-hunter/SKILL.md",
+   "why": "the whole diff aa5a441..7616908 and the code around it"
+  },
+  {
+   "path": "core/skills/workflow/SKILL.md",
+   "why": "the whole diff aa5a441..7616908 and the code around it"
+  },
+  {
+   "path": "core/skills/worktree-item-pipeline/SKILL.md",
+   "why": "the whole diff aa5a441..7616908 and the code around it"
+  },
+  {
+   "path": "docs/CLIENT-FACTS.md",
+   "why": "the whole diff aa5a441..7616908 and the code around it"
+  },
+  {
+   "path": "installer/apps.ps1",
+   "why": "the whole diff aa5a441..7616908 and the code around it"
+  },
+  {
+   "path": "installer/common.ps1",
+   "why": "the whole diff aa5a441..7616908 and the code around it"
+  },
+  {
+   "path": "installer/remove.ps1",
+   "why": "the whole diff aa5a441..7616908 and the code around it"
+  },
+  {
+   "path": "sync.ps1",
+   "why": "the whole diff aa5a441..7616908 and the code around it"
+  },
+  {
+   "path": "tests/claude/client-json.test.mjs",
+   "why": "the whole diff aa5a441..7616908 and the code around it"
+  },
+  {
+   "path": "tests/codex/adapter.test.mjs",
+   "why": "the whole diff aa5a441..7616908 and the code around it"
+  },
+  {
+   "path": "tests/codex/toml-merge.test.mjs",
+   "why": "the whole diff aa5a441..7616908 and the code around it"
+  },
+  {
+   "path": "tests/config-parity.test.mjs",
+   "why": "the whole diff aa5a441..7616908 and the code around it"
+  },
+  {
+   "path": "tests/copilot/adapter.test.mjs",
+   "why": "the whole diff aa5a441..7616908 and the code around it"
+  },
+  {
+   "path": "tests/core/pre-bash-cases.mjs",
+   "why": "the whole diff aa5a441..7616908 and the code around it"
+  },
+  {
+   "path": "tests/core/pre-bash.cases.json",
+   "why": "the whole diff aa5a441..7616908 and the code around it"
+  },
+  {
+   "path": "tests/core/re-scripts.test.mjs",
+   "why": "the whole diff aa5a441..7616908 and the code around it"
+  },
+  {
+   "path": "tests/core/tasks.test.mjs",
+   "why": "the whole diff aa5a441..7616908 and the code around it"
+  },
+  {
+   "path": "core/hooks/cc/client.js",
+   "why": "diff: new client.json fields"
+  },
+  {
+   "path": "core/hooks/cc/foreign.js",
+   "why": "data folder names, guard and foreign roots, switch settings"
+  },
+  {
+   "path": "core/skills/fresh-pc-setup/scripts/setup.ps1",
+   "why": "diff: runtime line, profile lines"
+  },
+  {
+   "path": "core/skills/fresh-pc-setup/inventory.json",
+   "why": "groups and version lines, rendered for each client"
+  },
+  {
+   "path": "clients/copilot/install.ps1",
+   "why": "former hook file"
+  },
+  {
+   "path": "clients/codex/install.ps1",
+   "why": "former AGENTS.md block"
+  },
+  {
+   "path": "core/scripts/workflow.mjs",
+   "why": "levels and old keys against the skill"
+  },
+  {
+   "path": "tests/install/toolkit.test.mjs",
+   "why": "group:-item tests"
+  },
+  {
+   "path": "tests/install/uninstall.test.mjs",
+   "why": "runtime line and backup tests"
+  }
+ ],
+ "not_read": [],
+ "seeds": [],
+ "findings": [
+  {
+   "id": "R4-DIFF5-01",
+   "area": "1.1",
+   "area_name": "Correctness",
+   "severity": "Medium",
+   "reason": "a plugin or MCP server the owner left out comes back on a later install, without a word",
+   "title": "A left-out group member is forgotten when another client is installed in between",
+   "location": [
+    "core/skills/fresh-pc-setup/scripts/inventory.ps1:36",
+    "install.ps1:92",
+    "installer/common.ps1:681",
+    "docs/MANUAL.md:91"
+   ],
+   "symbol": "Select-KnownName, Save-Selection",
+   "evidence": "inventory.ps1:36 keeps only left-out names `-in $knownNames` of this run's clients; install.ps1:92 then drops the recorded `group:-item`, because its group is known. Same steps replayed in Node over the four rendered inventories: claude `frontend:-frontend-design:-modern-web-guidance` -> codex keeps the last choice and saves `frontend` -> claude again installs frontend-design. The same for gamedev:-unity and devops:-github (Copilot in between) and reverse-engineering:-ghidra-mcp:-rea (Codex first, Claude in between).",
+   "scenario": "1. install.ps1 -Clients claude, group frontend, the two plugins left out: selection.json holds frontend:-frontend-design:-modern-web-guidance. 2. install.ps1 -Clients codex with Enter or without a console (keep the last choice). Codex's inventory has no Claude plugins, so the names are cut and selection.json now says frontend. No `ignored` line is printed. 3. The next install for Claude installs both plugins. MANUAL.md:91 promises that the last choice `restores exactly those items`.",
+   "root_cause": "A left-out name this run does not know is taken for one the repo dropped, but it can also belong to a client that is not in this run. Whole names of other clients are kept (Save-Selection), left-out members are not.",
+   "fix": "Keep the recorded text of a chosen group: use the cut form only to resolve this run's items, and let Save-Selection write back, for each group still chosen by `keep the last choice`, the left-out members this run's inventory does not know. An explicit new pick of the group (menu or -Optional) replaces the entry only for the members it could show.",
+   "fix_files": [
+    "install.ps1",
+    "installer/common.ps1",
+    "core/skills/fresh-pc-setup/scripts/inventory.ps1",
+    "tests/install/installer-state.test.mjs"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Scratch home: install claude with -Optional frontend:-frontend-design, then codex without a choice; selection.json must still hold frontend:-frontend-design, and a claude run after it must not list the plugin.",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-DIFF5-02",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Low",
+   "reason": "after a repo update every install stops before it does anything, until the owner names the choice again",
+   "title": "A recorded left-out member that is no longer an optional member of its group stops every install",
+   "location": [
+    "core/skills/fresh-pc-setup/scripts/inventory.ps1:36",
+    "core/skills/fresh-pc-setup/scripts/inventory.ps1:109",
+    "install.ps1:223"
+   ],
+   "symbol": "Select-KnownName, Resolve-InventoryName",
+   "evidence": "inventory.ps1:36 keeps a left-out name that is known anywhere in the inventory; line 109 throws `is not a member of group` unless it is an optional, installable member of that group. Replayed in Node with bat set to essential and selection terminal-for-you:-bat: `bat is not a member of group terminal-for-you`. The test at toolkit.test.mjs:718 covers only a name that is gone from the whole inventory.",
+   "scenario": "1. selection.json holds terminal-for-you:-bat. 2. A pull makes bat essential, turns it into a reference item, or moves it to another group. 3. install.ps1 keeps the last choice (Enter, or no console): install.ps1:223 throws and the whole run ends, for all clients. The message does not name selection.json, and each later run ends the same way.",
+   "root_cause": "The filter for recorded names checks `known in the inventory`, the resolver checks `optional member of this group`.",
+   "fix": "In Select-KnownName keep a left-out name only when Get-GroupMember of that group lists it. A new -Optional value still gets the error.",
+   "fix_files": [
+    "core/skills/fresh-pc-setup/scripts/inventory.ps1",
+    "tests/install/toolkit.test.mjs"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Resolve-Selection with a previous choice terminal-for-you:-hyperfine (known, not a member) returns terminal-for-you and Resolve-InventoryName does not throw.",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-DIFF5-03",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Low",
+   "reason": "a tool the owner uninstalled is installed again by the next update run",
+   "title": "An optional tool removed with uninstall.ps1 comes back when its group was chosen, and the manual says only essentials do",
+   "location": [
+    "uninstall.ps1:570",
+    "uninstall.ps1:574",
+    "docs/MANUAL.md:153"
+   ],
+   "symbol": "Save-SelectionWithout",
+   "evidence": "uninstall.ps1:574 drops only names equal to the removed one from `chosen`; a group name stays. The comment at 568-569 admits it: `or one of a chosen group, comes back`. MANUAL.md:153 names only one case: `An essential tool comes back with the next install`. No output line says it. The form group:-item, which could record the removal, came later (commit 5295388) and is not used here.",
+   "scenario": "1. selection.json holds terminal-for-you. 2. uninstall.ps1 -Parts toolkit -Tools delta removes delta; chosen still holds terminal-for-you. 3. After the next git pull, install.ps1 with the last choice installs delta again. The owner was told nothing at either step.",
+   "root_cause": "The uninstall was written before a choice could leave a group member out, and was not adapted.",
+   "fix": "For each removed optional tool add :-<name> to every chosen group that has it as a member (Get-GroupMember), so the last choice keeps it out. Until then, print a line and correct the manual.",
+   "fix_files": [
+    "uninstall.ps1",
+    "docs/MANUAL.md",
+    "tests/install/uninstall.test.mjs"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "selection.json with chosen [terminal-for-you], delta removed: chosen becomes [terminal-for-you:-delta] and a following dry-run install does not list delta.",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-DIFF5-04",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Low",
+   "reason": "an old JDK or .NET SDK stays although the run reports the tool as uninstalled",
+   "title": "The uninstall removes one major version of a runtime when the install put down two",
+   "location": [
+    "uninstall.ps1:241",
+    "uninstall.ps1:245",
+    "installer/common.ps1:699",
+    "core/skills/fresh-pc-setup/scripts/setup.ps1:180"
+   ],
+   "symbol": "Get-InstalledWingetPackage",
+   "evidence": "uninstall.ps1:241 returns the pinned id when it is installed, else line 245 the newest one: always one package. setup.ps1:180 makes a package id per major (Temurin.{major}.JDK), so another major is another winget package beside the first. Feed answers read 2026-12-26: adoptium LTS 25, newest 27; dotnet LTS 10, newest 11. tests/install/uninstall.test.mjs:446 lists SDK.11 and SDK.12 as installed and expects a removal of 12 only.",
+   "scenario": "1. Installed with the default line: JDK 25 and .NET SDK 10. 2. A later run answers the runtime question with 2 (newest release): JDK 27 and SDK 11 come beside them. The same happens with Lts alone once the vendor names a new LTS. 3. uninstall.ps1 -Parts toolkit -Tools jdk,dotnet-sdk removes 25 and 10 and reports them as uninstalled. JDK 27 and SDK 11 stay, and no line says so (a second run would find them).",
+   "root_cause": "One inventory item can now stand for several installed packages, but the uninstall still maps it to one.",
+   "fix": "Return every installed id that matches the version line (the pinned one included) and uninstall each, or list the majors that stay as a step for the owner. Say in the manual that a change of the line installs beside the old version.",
+   "fix_files": [
+    "uninstall.ps1",
+    "docs/MANUAL.md",
+    "tests/install/uninstall.test.mjs"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Dry run with Temurin.25.JDK and Temurin.27.JDK both installed and -Tools jdk: both ids are named.",
+   "windows_only": true,
+   "verified_live": false
+  },
+  {
+   "id": "R4-DIFF5-05",
+   "area": "1.18",
+   "area_name": "Secrets and private data",
+   "severity": "Low",
+   "reason": "copies of config files with MCP tokens sit in a folder no guard knows",
+   "title": "The uninstall's backup folder holds other clients' config files, and every client may read it",
+   "location": [
+    "installer/remove.ps1:222",
+    "uninstall.ps1:90",
+    "uninstall.ps1:730",
+    "clients/claude/files/hooks/cc/client.json:62",
+    "docs/MANUAL.md:143"
+   ],
+   "symbol": "Save-BackupCopy, $BackupRoot; client.json foreignRoots",
+   "evidence": "Run DIFF5-p1 (claude and codex renders): Read C:/Users/me/.copilot/mcp-config.json and its .bak-<time> copy -> `belongs to another agent client`; Read C:/Users/me/TailorAgents-backup/<time>/copilot/mcp-config.json and .../codex/config.toml -> exit 0, silent. Codex: Get-Content of .claude/settings.json is refused, of TailorAgents-backup/x/claude/settings.json is not. A search for TailorAgents-backup finds no line in core/ or clients/.",
+   "scenario": "1. uninstall.ps1 -Clients copilot -Parts setup,backups -RemoveChanged. The live mcp-config.json (when it holds changed values) and every *.bak-* copy, with tokens in env or headers, are copied to ~/TailorAgents-backup in plain text. 2. Claude Code stays on the PC. An agent that looks for old settings, or searches the home folder, reads the copies; at their old place the guard refused them. 3. The folder is never cleaned up, and neither the manual nor the closing line says that it can hold secrets.",
+   "root_cause": "The backup folder (commit 1a3f766) was placed outside every folder the guards know. Same kind of gap as R4-HKROOTS-06, at a new place that needs its own entry.",
+   "fix": "Add ~/TailorAgents-backup to every client's foreignRoots with a use text (`ask the owner; it holds backups with possible secrets`), or refuse it as a guard root for reading. Say in the closing line and in the manual that the folder can hold tokens and may be deleted once checked.",
+   "fix_files": [
+    "clients/claude/files/hooks/cc/client.json",
+    "clients/opencode/files/hooks/cc/client.json",
+    "clients/copilot/files/hooks/cc/client.json",
+    "clients/codex/files/hooks/cc/client.json",
+    "uninstall.ps1",
+    "docs/MANUAL.md",
+    "tests/isolation/allowed.json"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "foreignRootCases creates the read, copy and search cases by itself once the entry is in client.json.",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-DIFF5-06",
+   "area": "1.14",
+   "area_name": "Tests",
+   "severity": "Low",
+   "reason": "the only code that removes or moves the old-name files outside install.ps1 has no test",
+   "title": "The rename is tested for install.ps1 only; the uninstall and sync paths for the old names are not",
+   "location": [
+    "tests/install/rename-migration.test.mjs:1",
+    "uninstall.ps1:642",
+    "sync.ps1:497",
+    "clients/copilot/install.ps1:56",
+    "clients/codex/install.ps1:160"
+   ],
+   "symbol": "Move-FormerSelectionFolder, Clear-ClientConfig (Copilot), Clear-CodexInstruction",
+   "evidence": "A search for `former`, `OptimizeAgents` and `optimize-agents` in tests/install finds only rename-migration.test.mjs, and its one runner is `runInstall`. The four other places (uninstall moves the folder; sync moves it; uninstall removes hooks/optimize-agents.json; uninstall takes the old AGENTS.md block out) are run by no test. Only removeManagedBlock of toml-merge has a case.",
+   "scenario": "A PC with the set-up from before the rename pulls the repo and runs uninstall.ps1 (MANUAL section 5, start fresh) or sync.ps1 before install.ps1. If one of these branches breaks, Copilot keeps running the old hook file, whose adapter is gone, or Codex keeps the old rules block. The suite stays green.",
+   "root_cause": "Commit 4ad22a4 changed install, uninstall and sync, and added tests for the first.",
+   "fix": "Add to rename-migration.test.mjs: uninstall -Parts setup of copilot and codex over a set-up given its former names, uninstall -DryRun and sync -DryRun with only the former data folder (nothing moves, its records are read), and sync with a real move.",
+   "fix_files": [
+    "tests/install/rename-migration.test.mjs"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "As in the fix: after the uninstall neither hooks/optimize-agents.json nor an optimize-agents block is left, and the own text after the block is unchanged.",
+   "windows_only": true,
+   "verified_live": false
+  }
+ ]
+}

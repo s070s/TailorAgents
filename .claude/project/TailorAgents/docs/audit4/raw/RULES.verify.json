@@ -1,0 +1,163 @@
+{
+ "unit": "RULES",
+ "verdicts": [
+  {
+   "id": "R4-RULES-01",
+   "verdict": "confirmed",
+   "severity": "Medium",
+   "why": "All four slots hold only `cmd /c rd /s /q`, while global.md:28 covers files and folders; rd takes directories only, and no other text in core or clients gives a file form. Probe of the four renders: the guard answers `ask` to the `cmd /c del /f /q \"\\\\?\\...\"` form exactly as to rd, so the added form opens no hole. The rd and del behaviour itself was not run (no cmd here).",
+   "how": "run",
+   "route": "fix-here-win",
+   "route_why": "text fix plus test; both commands need one run on Windows",
+   "better_fix": "Keep the rd form first and add a short file form, e.g. \"(folder `cmd /c rd /s /q \"\\\\?\\<full path>\"`, file `cmd /c del /f /q` with the same path)\". tests/repo.test.mjs:234-235 pins the text up to \"(`cmd /c rd ...`) for me to run\" and \"remove it at once (pwsh: `cmd /c rd\", so both patterns must change in the same commit. Codex has 49 bytes left: do it with or after R4-RULES-09.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-RULES-02",
+   "verdict": "confirmed",
+   "severity": "Medium",
+   "why": "opencode phrases.json:140 says it literally. The OpenCode permissions page (read 2026-12-26) says an \"always\" answer saves only the proposed patterns, as project-scoped allow rules. Only the guard-listed shell commands still get a dialog; the ask-first items that are asked in chat do not. No decision covers it; the Copilot and Codex lines have no such clause. The same defect is filed as R4-CFOPENCODE-01 in another unit: fix once.",
+   "how": "read",
+   "route": "fix-here",
+   "route_why": "tightens a rule text, no ask-first item removed",
+   "better_fix": "",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-RULES-03",
+   "verdict": "confirmed",
+   "severity": "Medium",
+   "why": "claude phrases.json:23 and :30 list no Skill and no TaskStop. The Claude sub-agents page (read 2026-12-26) says to omit `Skill` from `tools` to stop a subagent invoking skills, and that a custom subagent loads ~/.claude/CLAUDE.md, whose text orders skills (debug-protocol, tdd, tech-guides). D-17 and D-123 accept the reviewer's shell write access and its short list, not the missing Skill tool. From the docs only, not run live.",
+   "how": "read",
+   "route": "owner",
+   "route_why": "class 2 in kind: an agent tool allow list; which tools an agent gets is the owner's choice",
+   "better_fix": "Options for the owner: (a) add `Skill` to implementer and reviewer and `TaskStop` to the implementer, the only one told to stop its background commands (the reviewer has no such order); (b) without a tool change, one sentence in the two agent bodies for Claude: read `~/.claude/skills/<name>/SKILL.md` when a rule names a skill. (a) is recommended. The Copilot half stays open: its docs list no skill alias for `tools`, so probe it on the PC.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-RULES-04",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "reviewer.md:5 makes the table check the unconditional first step and a missing row a finding. The pass-on order exists only in worktree-item-pipeline/SKILL.md:31; gated-ship:35-38 (push review of self-reviewed commits) and global.md:42-44 name no table. The impact is a wasted step or a false finding, so Low holds.",
+   "how": "read",
+   "route": "fix-here",
+   "route_why": "rule and agent text, nothing weakened",
+   "better_fix": "reviewer.md: \"when the brief holds an implementer's evidence table, check it first (...; a missing or false row is a finding); when an implementer did the work and the brief has no table, say so in one line\". The hand-on order costs always-loaded bytes in global.md:44 (Codex has 49 left), so land it after R4-RULES-09.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-RULES-05",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "tests.md:6 (`test_gate=commit`: the suite passes before each commit) and tests.md:12 (names test_gate, \"Each run is on the committed clean tree\") cannot both hold; workflow/SKILL.md:43 sets this gate for the strict test level only. heavy.mjs cacheKeyFor (834-857) only turns the cache off on a dirty tree, so nothing breaks beyond the contradiction.",
+   "how": "read",
+   "route": "fix-here",
+   "route_why": "rule text",
+   "better_fix": "tests.md:12: \"Each run is on the committed clean tree (`test_gate=commit`: on the tree about to be committed)\". Leave out \"without --cache\": on a dirty tree heavy.mjs prints \"cache off for this run\" and runs normally. In implementer.md:5 add the same exception to \"commit before the final check run\".",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-RULES-06",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Probe on all four renders: `cat .env.example` and `git add .env.example` pass, `cat .env` is refused; secrets.js:22 and opencode.json:16-23 allow the four templates on purpose, while the rendered line forbids every `.env*`. The OpenCode note that the read tool is denied on them is false for the templates.",
+   "how": "run",
+   "route": "owner",
+   "route_why": "class 5: narrows a safety line (secrets rule)",
+   "better_fix": "Shorter, same meaning: \"`.env*` (templates such as `.env.example` excepted)\". On Codex this needs 44 bytes of the 49 left, so do it with or after R4-RULES-09. Related: R4-HKROOTS-13 (stage-named templates) should use the same list.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-RULES-07",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Probe on the OpenCode render in plan mode: `git push` and `npm install x` get \"deny ... plan mode is read-only\", in default mode `git push` gets \"ask\"; pre-bash confirmationDecision (7596-7612) never asks in plan mode, and guard-core.mjs:788 refuses a patch deletion there too. OPENCODE-FACTS:111 records that a project edit in the plan agent is a tool error, not a dialog. So both exceptions in the first half of the line are wrong.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "text correction, no guard change",
+   "better_fix": "",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-RULES-08",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Both orders are in the always-loaded text (step 5 in all four phrases files; global.md:15 item 6 and :50). It is milder than described: step 5 names the way out itself (\"an unrelated fix in its own commit\"), tests.md:11 repeats it, and global.md:42 has an agent report open issues for the main session to fix. \"nothing outside the task\" is not in the Codex step 5. What is left is a missing pointer, so Low.",
+   "how": "read",
+   "route": "fix-here",
+   "route_why": "rule text; the order is already implied by step 5, the fix only states it",
+   "better_fix": "Only global.md:15 (6): \"scope control: no unrelated changes, refactoring or extra functionality in the task's commits (an issue found: Workflow 5)\". The subagent case is already covered by global.md:42 and the implementer body.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-RULES-09",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Rendered sizes reproduced: codex AGENTS.md 22991 + 1536 = 24527 of 24576 (49 left, 99.8 %); claude 22182 of 23300 (95.2 %); opencode 24224 of 25600 (94.6 %) and copilot 24457 of 25800 (94.8 %). Both tests only print a diagnostic above 95 %.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "text cuts of repeats; no limit raised, no ask-first item or safety line dropped",
+   "better_fix": "Two of the named cuts are not pure repeats: global.md:64 \"unless a standing instruction covers them\" and :36 \"Toolkit installs and `mise install` of already-pinned versions are exempt\" stand nowhere else in the shared rules and must stay (move them to :10); :25 (stop processes before deleting their folders) differs from :26. Cutting an ask-first line itself is owner class 5, so cut the wording around it. Do this first: 01, 04, 06 and 08 need the bytes.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-RULES-10",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "CLIENT-FACTS has no row for Claude `paths:` rule files, and :91, :134 and :152 say the Copilot applyTo filtering was not tested. The Claude memory page (read 2026-12-26) documents the filter, so on Claude only the record and the live check are missing.",
+   "how": "read",
+   "route": "fix-here-win",
+   "route_why": "the docs row can be written here; both clients need a probe on the PC",
+   "better_fix": "The Claude row should hold the whole documented behaviour: a path-scoped rule loads on Read, Write or Edit of a matching file and on a Bash command that counts as a read (`cat`, `head` on one file), not when a shell command changes the file; patterns of user-level rules (`~/.claude/rules/`) are relative to the session's primary working directory (see R4-RULES-V1). Then probe both clients on the PC.",
+   "duplicate_of": "",
+   "settles": ""
+  }
+ ],
+ "new_findings": [
+  {
+   "id": "R4-RULES-V1",
+   "windows_only": false,
+   "verified_live": false,
+   "fix_skill": "none",
+   "area": "1.15",
+   "area_name": "Documentation",
+   "severity": "Low",
+   "reason": "Helpers in a sibling worktree write tests and PowerShell without the rules meant for those files, and nothing shows it",
+   "title": "Claude: the file-type rules do not load for files in a worktree beside the project, and the helper brief does not name them",
+   "location": [
+    "core/skills/parallel-helpers/reference.md:34",
+    "clients/claude/phrases.json:196",
+    "clients/claude/phrases.json:188"
+   ],
+   "symbol": "parallel-helpers rules file template, \"Your worktree\"; slots rule-*-frontmatter",
+   "evidence": "Claude docs (code.claude.com/docs/en/memory, read 2026-12-26): patterns of user-level rules are relative to \"the session's primary working directory\", and \"To have path-scoped rules load for files in a sibling git worktree, start Claude Code in that worktree or move the session there\". reference.md:34 puts each helper worktree at `<workspace>\\<Repo>-wt-p<n>-<id>`, beside the repo. The helper template (reference.md:25-57) and the brief checklist (SKILL.md:60-73) name no rules file.",
+   "scenario": "The lead session runs in <Repo> and starts helpers whose worktrees are siblings of it. A helper edits tests/foo.test.mjs or a .ps1 file in its worktree. The file is outside the primary working directory, so by the docs `~/.claude/rules/tests.md` and `powershell.md` do not load, and the helper works without the scoped-run, test-impact and PowerShell rules.",
+   "root_cause": "`**/` patterns were taken as \"any file on the PC\"; for user-level rules they start at the session's folder.",
+   "fix": "Add one line to the helper template and its checklist: before editing a test, .ps1, .cs or justfile, read the matching file in this client's rules folder (a slot; on OpenCode and Codex the skills rules-tests and rules-powershell). Record the fact in docs/CLIENT-FACTS.md with R4-RULES-10.",
+   "fix_files": [
+    "core/skills/parallel-helpers/reference.md",
+    "core/skills/parallel-helpers/SKILL.md",
+    "clients/claude/phrases.json",
+    "clients/opencode/phrases.json",
+    "clients/copilot/phrases.json",
+    "clients/codex/phrases.json",
+    "docs/CLIENT-FACTS.md"
+   ],
+   "clients": [
+    "claude"
+   ],
+   "test_idea": "Text test: the rendered helper template names the tests and PowerShell rules of its client. Live on the PC: from a session in a repo, read a .ps1 file in a sibling worktree and ask which rule files are in context.",
+   "route": "fix-here-win",
+   "route_why": "text fix here; the loading behaviour is from the docs and needs one live check"
+  }
+ ]
+}

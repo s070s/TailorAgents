@@ -1,0 +1,20 @@
+{
+  "slice": "slice01",
+  "verdict": "ok",
+  "issues": [
+    {
+      "severity": "should",
+      "place": "core/scripts/heavy.mjs pwshScript (startsAsScript)",
+      "problem": "A --pwsh script that begins with a comment and then has param(...), [CmdletBinding()] or using gets the OutputEncoding line in front of it, so param no longer stands first and PowerShell refuses it; on origin/main the command was passed as written.",
+      "proof": "By reading, not run. Input: heavy.mjs --pwsh -- \"# build<newline>param($x = 1)<newline>npm test\". parseArguments keeps the one word as is, /^(?:using\\s|param\\s*\\(|\\[cmdletbinding)/i does not match a text that starts with '#', so the script becomes '[Console]::OutputEncoding = ...', then the comment, then param(...).",
+      "change": "Skip leading comments (# ... to the line end, <# ... #>) and blank space before the test for using, param and [CmdletBinding."
+    },
+    {
+      "severity": "should",
+      "place": "core/scripts/tasks.mjs settledProblems / acquireProjectLock",
+      "problem": "check now needs a writable temp folder once it has found a problem. Where the lock folder cannot be made for another reason than EEXIST, EPERM, EACCES or EBUSY (a read-only mount, a full disk), it ends with a stack trace instead of the problems it already holds; origin/main printed them.",
+      "proof": "By reading, not run. mkdirSync(lockDir) gives EROFS or ENOSPC: LOCK_BUSY_CODES lacks both, isBusy is false, acquireProjectLock throws, and settledProblems has no catch, so commandCheck never prints found.problems. The exit code is still not 0.",
+      "change": "In settledProblems return the first result (with the note) also when the lock cannot be made."
+    }
+  ]
+}

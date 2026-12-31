@@ -1,0 +1,102 @@
+{
+ "R4-PB1-V1": {
+  "verdict": "confirmed",
+  "severity": "Low",
+  "why": "Ran the hook: the three write forms with --show-scope pass, the same command without it asks. Real git 2.43: \"config --global --show-scope user.name zz\" exits 0 and writes ~/.gitconfig; --show-origin with a write exits 129. Same policy entry as R4-PB1-15 and R4-POLICY-09, but the opposite defect (missed write, not a false ask). Trial fix in a copy: the forms are caught and pre-bash.test.mjs has no new failure against the Linux baseline (log extra-a1-full).",
+  "route": "fix-here",
+  "route_why": "adds an ask only",
+  "better_fix": "Drop --show-scope from unless in the same change as R4-PB1-15: alone it makes the read \"git config --global --show-scope user.name\", which passes today, ask (seen in the trial).",
+  "duplicate_of": "",
+  "settles": ""
+ },
+ "R4-PB2-V1": {
+  "verdict": "confirmed",
+  "severity": "Low",
+  "why": "Ran the hook: timeout \"$T\" git push, ${T:-60} git reset --hard, \"${LIMIT}s\" git stash, -k 5 $T git stash, .5 git push and \"$T\" rm x all pass; timeout 60 git push asks. Real timeout takes all these durations. R4-PB2-03 and R4-PB5-01 are about grouped flags and do not cover it. Trial fix in a copy: the forms are caught and pre-bash.test.mjs has no new failure against the Linux baseline (log extra-a1-full). timeout /t 5 still passes and timeout /t 120 is still refused.",
+  "route": "fix-here",
+  "route_why": "guard gap closed, nothing loosened",
+  "better_fix": "The suggested fix works. It does not cover timeout $(cat n) git push, which still passes because the lexer splits the substitution off; add it as a known gap or handle it separately.",
+  "duplicate_of": "",
+  "settles": ""
+ },
+ "R4-PB2-V2": {
+  "verdict": "confirmed",
+  "severity": "Low",
+  "why": "Ran the hook: PATH+=:/x git push, x+=1 git stash, PATH+=:/x rm -rf y and arr[0]=1 git push pass; PATH=\"$PATH:/x\" git push asks. Real bash runs the command after all of them (for arr[0]=1 it prints an error first and still runs it). R4-PB2-13 is the PowerShell side with another pattern.",
+  "route": "fix-here",
+  "route_why": "guard gap closed, nothing loosened",
+  "better_fix": "Widening ASSIGNMENT alone breaks the reader at pre-bash.js:6093-6100: a plain \"a[1]=x; echo hi\" then ends in \"the guard hit an internal error\" and is refused (seen in the trial), because the second pattern there does not match and is destructured. Change that pattern too, to /^([A-Za-z_]\\w*)((?:\\[[^\\]]*\\])?\\+?)=([\\s\\S]*)$/, so an indexed or appended value counts as computed. With both changes pre-bash.test.mjs has no new failure. Add \"a[1]=x; echo hi\" as a case that expects 0.",
+  "duplicate_of": "",
+  "settles": ""
+ },
+ "R4-PB3-V1": {
+  "verdict": "confirmed",
+  "severity": "Low",
+  "why": "Ran the hook: log --binary, --remerge-diff, --dd and show --stat --binary on .env pass, log -p is refused. Real git 2.43 in a scratch repo with a merge prints the values for all four, and also for log --diff-merges=on, separate, 1, cc, combined and remerge; -W, -m, --full-index, -G and shortened flags print none. R4-PB3-13 is another gap (annotate, diff --stat). Trial fix in a copy: the forms are caught and pre-bash.test.mjs has no new failure against the Linux baseline (log extra-a1-full).",
+  "route": "fix-here",
+  "route_why": "adds blocks for secret files only",
+  "better_fix": "Add --binary, --dd, --remerge-diff and --diff-merges=<any value but off or none> to GIT_PATCH_FLAG: a run shows that on, separate, 1, cc, combined and remerge all print the patch. log --diff-merges=off -- .env stays allowed.",
+  "duplicate_of": "",
+  "settles": ""
+ },
+ "R4-PB4-V1": {
+  "verdict": "confirmed",
+  "severity": "High",
+  "why": "Ran the hook: sed -ne'p', sed -e'p', grep -e'KEY', grep -ne'KEY', rg -e'KEY', grep -fpats and awk -fp.awk on .env, and sed -ne'p' ~/.ssh/id_rsa, all pass; sed -n p .env is refused. The real programs print the secret line. R4-PB4-06 concerns the sed script reader (line 4673), its fix does not touch secretReadCandidates. High fits: a secret is shown after a slightly unusual form. Trial fix in a copy: the forms are caught and pre-bash.test.mjs has no new failure against the Linux baseline (log extra-a1-full). grep -ne'.env' README.md, sed -ne'/.env/p' README.md, rg -e'\\.env' src/a.js, grep -A3 and rg -tjs stay allowed.",
+  "route": "fix-here",
+  "route_why": "guard gets stricter, testable here",
+  "better_fix": "",
+  "duplicate_of": "",
+  "settles": ""
+ },
+ "R4-HKPROC-V1": {
+  "verdict": "confirmed",
+  "severity": "Low",
+  "why": "Read guard-core.mjs:130 and proc.js:16: both sides are client.json hookBudgetsMs. Ran the test in a copy with an invented script, pre-bash.js at 99000 and the stop.js entry removed: it still passes. dynamic.test.mjs:489 finds only a named script that never runs. R4-HKPROC-12 and R4-CFCODEX-09 are the unused Copilot and Codex entries, not this test.",
+  "route": "fix-here",
+  "route_why": "test only, made stricter",
+  "better_fix": "Read the started scripts from the run('<script>', [...]) calls and the detached sweep start in guard-core.mjs and compare them with the hookBudgetsMs keys in both directions. R4-HKPROC-12 wants to give Copilot and Codex the check OpenCode has: do this one first, since that check does not work.",
+  "duplicate_of": "",
+  "settles": ""
+ },
+ "R4-HKSESS-V1": {
+  "verdict": "confirmed",
+  "severity": "Low",
+  "why": "Read plannedSteps: the only biome call is in the ESLINT_EXTENSIONS branch. Ran the hook in a repo with biome.json and a logging stub, edits of a.ts, a.json, a.css, a.mjs and a.jsonc: one biome call, for a.ts, and no message for the others. That real biome formats .json and .css is taken from the finding, not rerun. R4-HKSESS-07 adds extensions to the lists but does not give biome .json or .css.",
+  "route": "fix-here",
+  "route_why": "testable here with a stub",
+  "better_fix": "Also add the biome extensions to the condition that fills configured (post-edit-write.js:95): .jsonc is in none of its sets, so configuredTools would not run for it. Do it with R4-HKSESS-06 (--no-errors-on-unmatched) and R4-HKSESS-07, which change the same lines.",
+  "duplicate_of": "",
+  "settles": ""
+ },
+ "R4-POLICY-V1": {
+  "verdict": "confirmed",
+  "severity": "Medium",
+  "why": "Ran the hook: all listed pnpm, yarn and bun forms pass, pnpm exec and npx ask. Ran pnpm 10.28, yarn 1.22 and bun 1.4 in a scratch project with a stub node_modules/.bin/vercel: each starts it by its bare name, npm does not. R4-POLICY-01 (missing tool names) and R4-PB2-14 (value flags) have other causes. Medium stays: a deploy without the ask, but only where the deploy tool is a project dependency. Trial fix in a copy: the forms are caught and pre-bash.test.mjs has no new failure against the Linux baseline (log extra-a1-full).",
+  "route": "fix-here",
+  "route_why": "adds asks only",
+  "better_fix": "The suggested fix works with a fixed set (vercel, netlify, firebase, wrangler) in packageExecIndex for pnpm, yarn and bun: pnpm vercel, yarn vercel --prod, yarn workspace web vercel deploy and pnpm --filter web vercel deploy ask; pnpm vercel ls, pnpm rm x, yarn unlink x, yarn build and pnpm deploy out stay allowed. Take the set from the same names R4-POLICY-01 adds to deploy-cli.",
+  "duplicate_of": "",
+  "settles": ""
+ },
+ "R4-ADCOPILOT-V1": {
+  "verdict": "confirmed",
+  "severity": "Low",
+  "why": "Ran the adapter: WebSearch and web_search with a query that names server.key, and WebSearch with ~/.codex/config.toml, are denied; a plain query passes. GitHub's hooks reference (read today) maps web_search to WebSearch for PascalCase PreToolUse; not seen on a live Copilot. With both names in PASS_TOOLS the queries pass and WebFetch of a file: address stays refused; adapter.test.mjs has no new failure. R4-ADCOPILOT-03 corrects other names in the same list, R4-HKFILES-09 is about MCP tools and would not cure the foreign folder case.",
+  "route": "fix-here-win",
+  "route_why": "narrow false-block fix in a guard: WebSearch and web_search pass, WebFetch and unknown tools stay checked",
+  "better_fix": "Make it one change with R4-ADCOPILOT-03 (same line). If R4-HKFILES-09 sends unknown tools as mcp__<name>, keep web_search in PASS_TOOLS all the same.",
+  "duplicate_of": "",
+  "settles": ""
+ },
+ "R4-CFCLAUDE-V1": {
+  "verdict": "confirmed",
+  "severity": "Low",
+  "why": "Read compact() (resume only for not_approved), the pre branch (no review field) and the phrase that tells the coordinator to relaunch with pre. The log CFCLAUDE-v1 shows it: integrator returns null, result has neither review nor tests, and the relaunch prompt lacks the minor problem. No step in SKILL.md or recovery.md covers this result. R4-CFCLAUDE-06 is the dead reviewer, R4-SKPAR-12 the protocol text: other causes.",
+  "route": "fix-here",
+  "route_why": "script and text, testable with runTemplate",
+  "better_fix": "",
+  "duplicate_of": "",
+  "settles": ""
+ }
+}

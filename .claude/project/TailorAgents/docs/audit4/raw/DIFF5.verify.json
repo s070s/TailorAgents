@@ -1,0 +1,78 @@
+{
+ "unit": "DIFF5",
+ "verdicts": [
+  {
+   "id": "R4-DIFF5-01",
+   "verdict": "confirmed",
+   "severity": "Medium",
+   "why": "Replayed Select-KnownName and Save-Selection in Node over the four rendered inventories (log DIFF5-v1): 18 group/member/client combinations lose the left-out member, among them frontend:-frontend-design (claude, then any other client), devops:-github (Copilot in between) and reverse-engineering:-ghidra-mcp (Claude in between). The ignored line tests whole names only, so nothing is printed. One-client runs are normal use: session-start.js:114 itself asks for install.ps1 -Clients <id>. No test and no decision covers it; SKFRESH-03 is another cause.",
+   "how": "run",
+   "route": "win-session",
+   "route_why": "installer logic that decides what is installed; its tests need pwsh",
+   "better_fix": "Simplest form: Resolve-Selection returns the cut names for this run, and Save-Selection adds to each saved group that was also in the previous choice the left-out members Get-KnownInventoryName does not know. That works the same for the menu, -Optional and the last choice, because the unknown members could not be shown or named in this run.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-DIFF5-02",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Select-KnownName keeps a left-out name found anywhere in the inventory; Resolve-InventoryName (line 109) throws unless it is an optional, installable member of that group, and install.ps1:223 has no catch around it. The replay over the current four inventories gives no case that throws today, so it needs a later inventory change (member made essential or reference, or moved to another group). A way out exists (menu answer 1 to 3, -Set or -Optional), so Low.",
+   "how": "read",
+   "route": "fix-here-win",
+   "route_why": "selection logic in inventory.ps1; its tests need pwsh",
+   "better_fix": "",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-DIFF5-03",
+   "verdict": "severity_changed",
+   "severity": "Medium",
+   "why": "Save-SelectionWithout drops only entries equal to the removed name, and nothing prints that a chosen group brings the tool back. The menu records group names (answer 1 records every group, answer 3 the picked ones), so this is the usual case and not a rare one: the function fails at its stated purpose for nearly every optional tool. MANUAL.md:153 names essentials only, which tells the owner the wrong thing. The code comment knows it, but no decision accepts it.",
+   "how": "read",
+   "route": "win-session",
+   "route_why": "uninstall logic that rewrites selection.json on the PC",
+   "better_fix": "As suggested, for every chosen group that has the tool as a member (jdk is in java, kotlin, scala and android), and without adding a member twice. Get-GroupMember and the merged $Inventory are loaded at that point. Depends on R4-SKFRESH-03: until that is fixed, a left-out llvm, cpython, vulkan-sdk or kubectl still comes back.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-DIFF5-04",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Get-InstalledWingetPackage returns exactly one id (the pinned one first, else the newest major), and setup.ps1 makes a package id with the major in it and never removes the older one. A change from Lts to Latest, or a new LTS, therefore leaves two packages and one is removed without a word about the other. The test at uninstall.test.mjs:446 fixes this with SDK.11 and SDK.12 installed. INREMOVE-02 is the mise side (node) with another cause. That winget keeps both majors side by side was not run.",
+   "how": "read",
+   "route": "win-session",
+   "route_why": "uninstall logic that removes programs on the PC",
+   "better_fix": "Do not uninstall every matching major by itself: another major can be one the owner installed for a project, and the uninstall cannot tell. Keep removing one, and list the other installed majors as a step with their winget ids (or offer them as separate entries in the console list). Correct the manual as suggested.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-DIFF5-05",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Log DIFF5-p1 shows it: Claude is refused ~/.copilot/mcp-config.json and its .bak copy but may read mcp-config.json under ~/TailorAgents-backup; Codex is refused ~/.claude/settings.json but may read its copy there. uninstall.ps1:730 copies every *.bak-* file there, also in the recipes with -Parts setup,backups,temp. Neither the closing line nor MANUAL.md:143 says the folder can hold secrets. HKROOTS-06 covers only the backups of ~/.claude.json, so this place needs its own entry. Low, because it needs an uninstall of one client while another stays.",
+   "how": "run",
+   "route": "fix-here-win",
+   "route_why": "adds refusals and a text line; look at the folder on Windows",
+   "better_fix": "Add the plain string \"~/TailorAgents-backup\" to the four foreignRoots lists: entries are strings only (client.js STRING_LIST_FIELDS), so a use text is not possible there. tests/isolation/allowed.json needs no change, its first row already covers foreignRoots of every client. Then no client can restore a file from the folder for the owner, so the manual should say that copying back is done by hand.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-DIFF5-06",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "A search over tests/ finds the former names only in rename-migration.test.mjs (install only), toml-merge.test.mjs, pre-read.test.mjs, pre-bash.cases.json and allowed.json. No test reaches uninstall.ps1:642, sync.ps1:497, Copilot install.ps1:56 or the marker replacement in Codex install.ps1:160. By reading, the four branches look right, and they serve a one-time move, so Low stands.",
+   "how": "read",
+   "route": "fix-here-win",
+   "route_why": "new tests only; they need pwsh",
+   "better_fix": "",
+   "duplicate_of": "",
+   "settles": ""
+  }
+ ],
+ "new_findings": []
+}

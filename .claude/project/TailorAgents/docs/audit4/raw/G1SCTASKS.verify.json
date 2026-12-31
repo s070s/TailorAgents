@@ -1,0 +1,150 @@
+{
+ "unit": "G1SCTASKS",
+ "verdicts": [
+  {
+   "id": "R4-G1SCTASKS-01",
+   "verdict": "confirmed",
+   "severity": "Medium",
+   "why": "Ran it: a done task with a result and a dropped one are both open todos after import --force, their orders go from 10 and 30 to 40 and 60, the only output is 'imported 3 tasks' and check says ok. The skill limits --force to your own fresh import, but the refusal itself offers it without that limit. R4-SCTASKS-05 mentions the reset only as evidence for another defect. adopt --force does the same (ran it: a task done in the repo is todo again).",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "logic of tasks.mjs, testable on Linux",
+   "better_fix": "Do not use 'status other than todo' as the sign of work: a fresh import may hold blocked_owner and done rows, and the existing test 'import refuses to overwrite without --force' forces over SAMPLE_ROWS, which has both, and expects exit 0. Refuse, naming the ids, when the existing file shows work: status dropped, attempt_count above 0, a criterion result pass or fail (an imported done row has not_recorded), last_error set, a status or resume_note that differs from the row's while the file is not a plain todo, or subtasks that name it as parent. Keep the existing order when the row gives none. Use the same check in adopt --force.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-G1SCTASKS-02",
+   "verdict": "confirmed",
+   "severity": "Medium",
+   "why": "Ran adopt on copies of the 22 real projects: all exit 0; 6 then fail check for order (269 lines, 168 of them on done tasks; the two big ones 123 and 139), one more only for the placeholder text. edit --title on such a task is refused with the old problem, against the comment at line 912. One claim is too strong: a repair exists. Moving the dependency forward (edit DM-2 --order 5) works in one command, and so does working from the far end of a chain; for about 100 open tasks that is still one command each.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "logic of tasks.mjs, testable on Linux",
+   "better_fix": "As proposed; the comparison with the problems before the edit should cover all of importProblems (also checkTask), so that an old placeholder problem does not block an unrelated edit either. The test 'check reports dependency cycles, ... later-ordered task' uses todo tasks and stays valid. The sort for open tasks can be a separate step: the first two parts already clear 4 of the 6 projects.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-G1SCTASKS-03",
+   "verdict": "confirmed",
+   "severity": "Medium",
+   "why": "Ran it: with a local-mode project at the top, init --root packages/x picks tracked and check fails at once naming git-mode tracked; that command removes the shared line, git status then lists the main project's four files as untracked and the main project's check fails. init with ignored or tracked is refused and points to local, which is refused too. The set-up is unusual, but following the tool's advice exposes records meant to stay private.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "logic of tasks.mjs, testable on Linux",
+   "better_fix": "",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-G1SCTASKS-04",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Ran it on the 22 real projects: in 4 of them folders stay behind (research, tools, media-pipeline, plans, public-copy, landing, questions, scripts, tuning-lab) and the output gives only the counts. README names what is copied and the source is kept, so Low.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "logic of tasks.mjs, testable on Linux",
+   "better_fix": "",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-G1SCTASKS-05",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Ran it: id index with --force prints 'imported 1 tasks', the file then holds the generated list and check says ok; id 12 ends in a TypeError stack trace at line 805, and so does an id that is a list. add index is refused already ('already exists').",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "logic of tasks.mjs, testable on Linux",
+   "better_fix": "",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-G1SCTASKS-06",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Ran it: init --git ignored followed by git-mode tracked turns the byte E9 of a .gitignore into EF BF BD, and a UTF-16 file differs from byte 1. The existing byte-for-byte test uses ASCII only.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "logic of tasks.mjs, testable on Linux",
+   "better_fix": "",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-G1SCTASKS-07",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Ran it with a git that ends with 128 and 'detected dubious ownership': next says there is no repository, git-mode tracked --root . prints success with exit 0 while the exclude line stays, and check says ok until git works again.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "logic of tasks.mjs, testable on Linux",
+   "better_fix": "Not in runGit for every call: git cat-file -e on an unknown commit also ends with 128 and other text ('Not a valid object name'), so the proposed rule would replace the message '<sha> is not a commit of this repository'. Apply it only to the rev-parse calls that look for the repository (resolveRoot, excludeFile, requireLocalModeRoot, scaffold and the --git-dir probe), set LC_ALL=C so the text can be compared, and keep a missing git program (ENOENT) as 'no repository', so --root still works without git.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-G1SCTASKS-08",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Ran it with a temp folder without write permission: 10.08 s, then 'another tasks.mjs run holds the project lock', and no lock folder exists.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "logic of tasks.mjs, testable on Linux",
+   "better_fix": "As proposed, and catch ENOENT in the same place: a TEMP that names a missing folder ends in a stack trace today (ran it).",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-G1SCTASKS-09",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "loadTaskFile checks the typed name with existsSync and set renames its temp file to that name, so on a file system that ignores case the file gets the typed case, which check refuses; edit and split build entry.file from the typed id and fail the same check. Ran the import part on Linux: --force with id dm-1 passes, and without DM-1.json check reports 'depends_on unknown task DM-1'.",
+   "how": "read",
+   "route": "fix-here-win",
+   "route_why": "same refusal on both systems, the rename itself needs a look on Windows",
+   "better_fix": "As proposed; let findTaskFile prefer an exact match, so a folder that already holds both spellings (Linux) stays usable.",
+   "duplicate_of": "",
+   "settles": "On Windows: set dm-001 doing on DM-001.json, then list the folder and run check."
+  },
+  {
+   "id": "R4-G1SCTASKS-10",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Ran it: with A-1 and A-2 done, set A-1 todo prints only 'A-1 -> todo', check says ok, and with A-1 blocked next offers A-3 behind A-2. edit A-2 --depends-on with two open tasks on the done A-2 passes, and check says ok. A note and not a check problem is right, as set done --force makes the same state on purpose.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "logic of tasks.mjs, testable on Linux",
+   "better_fix": "",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-G1SCTASKS-11",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Ran it: the note 'half done: see branch x' is replaced by 'dropped: not needed' without a message. The drop test compares the whole note only for a task without an earlier one, and coverage reads only the start, so the fix breaks neither.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "logic of tasks.mjs, testable on Linux",
+   "better_fix": "",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-G1SCTASKS-12",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Ran it: with E-1 and E-2 both at order 10, import and check accept them, split E-2 is refused with 'E-2-a.json: depends_on E-1, which is ordered later'; after edit E-2 --order 20 the same split works. Not the same as R4-SCTASKS-11 (interrupted split).",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "logic of tasks.mjs, testable on Linux",
+   "better_fix": "",
+   "duplicate_of": "",
+   "settles": ""
+  }
+ ],
+ "new_findings": []
+}

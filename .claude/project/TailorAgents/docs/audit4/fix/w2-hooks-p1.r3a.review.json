@@ -1,0 +1,15 @@
+{
+ "packet": "w2-hooks-p1",
+ "round": "r3a",
+ "verdict": "ok",
+ "issues": [
+  {
+   "task": "OAP-AUD4-W2-HOOKS-02",
+   "severity": "should",
+   "place": "/home/user/a4/work/fix/w2-hooks-p1.json, why of task 02",
+   "problem": "The list 'Changes from the base that stay' misses one that goes the other way: when the root and the package both have the tool and both have an ignore file, prettier 2 and an .eslintrc eslint now read only the package's file, so a file that only the root's ignore file names is rewritten, where the base (the root's tool, run in the root) left it alone. The text names only the general limit (one ignore file per run) and says that the hoisted cases have the base's result, which does not cover this layout. Prettier 3 is right here.",
+   "proof": "logs/w2hk-r3a-t1.log, real tools through the hook: 'p2 rw both own ignore, ignored by root': base unchanged, head writes the file; the same case with p3: both unchanged. The eslint half by reading: eslintFolder takes tool.folder (web) when it has an ignore file; the test '[.eslintignore, web/.eslintignore] => web' with hoisted true pins it.",
+   "change": "Name this case in the result file. No code change needed: neither tool reads two ignore files in one run, and the package's own run ignores the root's file too."
+  }
+ ]
+}

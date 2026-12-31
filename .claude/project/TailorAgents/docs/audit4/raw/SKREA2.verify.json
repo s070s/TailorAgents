@@ -1,0 +1,245 @@
+{
+ "unit": "SKREA2",
+ "verdicts": [
+  {
+   "id": "R4-SKREA2-01",
+   "verdict": "severity_changed",
+   "severity": "Medium",
+   "why": "Run SKREA2-v1: clientSecret, dbPassword, googleApiKey and the add key=\"SmtpPassword\" value=\"...\" form are printed whole; apiKey and \"client_secret\": are masked. It needs the value to sit in one of the longest strings: a short line inside the git binary was not shown, a 900-character JSON line was. Small config files always show it. Medium for that reason. Same defect as R4-SKREA1-01 in the other unit (confirmed Medium): one fix task.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "script fix with a Python test, testable on Linux (re-scripts tests need a uv shim in a4-test.sh, else they skip)",
+   "better_fix": "Fix once together with R4-SKREA1-01. The shared keyword test must also catch an underscore prefix without \"=\" or \":\" (set client_secret \"x\", set auth_token \"x\" and db_password x leak today, because the secret-ish pattern needs \\b before the word and does not list auth_token or pwd). The patterns use re.I, so a capital-letter boundary needs a scoped case-sensitive part; a bounded letter prefix is simpler.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-SKREA2-02",
+   "verdict": "confirmed",
+   "severity": "Medium",
+   "why": "Run: after a lone BEGIN PRIVATE KEY string the later URL, the Windows path and the UTF-16 URL are missing, notes is empty. The auditor log SKREA2-t2 shows 3128 of 14863 strings lost on libgio. drop_private_key_bodies stops only at an END line and UTF-16 strings follow the ASCII ones in one list.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "script fix with a Python test, testable on Linux (re-scripts tests need a uv shim in a4-test.sh, else they skip)",
+   "better_fix": "The stated fix (base64 characters only, stop at the first other line) LEAKS key bodies in source form: \"MIIE...\\n\" in quotes or with \" +\" after it was printed in my trial, while it is hidden today. Before the test strip white space, quotes, a literal \\n, commas and + from the line, then drop it when the rest is empty or base64 only; keep Proc-Type/DEK-Info and the END line dropped. Tried on a copy: plain, indented, quoted and concatenated keys stay hidden, the URLs come back, the 29 re-scripts tests pass. Add these four key forms to the test.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-SKREA2-03",
+   "verdict": "confirmed",
+   "severity": "Medium",
+   "why": "Run on an .app folder: by_route cafebabe 2, notable_files empty, while the single-file run on the same executable gives macho-fat. Folder mode never calls parse_cafebabe and NOTABLE_ROUTES has no cafebabe.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "script fix with a Python test, testable on Linux (re-scripts tests need a uv shim in a4-test.sh, else they skip)",
+   "better_fix": "As proposed. Tried on a copy: works and the 29 re-scripts tests still pass.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-SKREA2-04",
+   "verdict": "severity_changed",
+   "severity": "Low",
+   "why": "Run on a folder with an unreadable file, an unreadable folder and node_modules: \"1 files scanned\", exit 0, no word about the three others; os.walk has no onerror and the except branch only continues. Low: it needs a protected or locked target, a scan with 0 files is visible, and the twin finding for extract_endpoints.py (R4-SKREA1-08) is Low as well.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "script fix with a Python test, testable on Linux (re-scripts tests need a uv shim in a4-test.sh, else they skip)",
+   "better_fix": "As proposed; a pruned node_modules counts as information, not as an error, and must not change the exit code.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-SKREA2-05",
+   "verdict": "severity_changed",
+   "severity": "Low",
+   "why": "Run: a damaged assets/index.android.bundle ends with a zlib.error traceback, a member name with the UTF-8 flag and bad bytes with UnicodeDecodeError, exit 1. Damage in any other member is harmless (route android). Low: it needs a damaged archive in one of two entries and the failure is loud, no wrong result.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "script fix with a Python test, testable on Linux (re-scripts tests need a uv shim in a4-test.sh, else they skip)",
+   "better_fix": "As proposed. Tried on a copy: works and the 29 re-scripts tests still pass. The separate try for the bundle header is needed: with the longer except list alone the APK is only \"ZIP container\", route zip.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-SKREA2-06",
+   "verdict": "confirmed",
+   "severity": "Medium",
+   "why": "Run: a.vsix and a.nupkg both give \"Office Open XML document\", route office, with the olevba step. The branch tests only for [Content_Types].xml, which every Open Packaging file has.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "script fix with a Python test, testable on Linux (re-scripts tests need a uv shim in a4-test.sh, else they skip)",
+   "better_fix": "As proposed, but choose the JavaScript route for a .vsix only when extension/package.json is a member; a Visual Studio extension has the same extension.vsixmanifest and holds .dll files. For .nupkg say to extract first: the dotnet route text passes the file itself to ilspycmd.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-SKREA2-07",
+   "verdict": "severity_changed",
+   "severity": "Low",
+   "why": "Run: app.asar alone gives route unknown and the ImHex step; the folder scan names it by its file name. A GDPC file is unknown too. Low: the folder report already prints the asar extraction step, so only a direct run on the archive is unhelpful.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "script fix with a Python test, testable on Linux (re-scripts tests need a uv shim in a4-test.sh, else they skip)",
+   "better_fix": "As proposed. Tried on a copy: works and the 29 re-scripts tests still pass. No existing test depends on the name-only check.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-SKREA2-08",
+   "verdict": "confirmed",
+   "severity": "Medium",
+   "why": "Run: time 0.1.43 and 0.3.36 give only 0.3.36, openssl-src-111.10.0+1.1.1g is missing, and a Go dep replaced by v0.33.0 is listed as v0.1.0. The report then says to check these versions for vulnerabilities.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "script fix with a Python test, testable on Linux (re-scripts tests need a uv shim in a4-test.sh, else they skip)",
+   "better_fix": "As proposed. The Rust part (set of pairs, optional +metadata) was tried on a copy: all four crates listed, tests pass.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-SKREA2-09",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Run: a DOS file with relocation offset 0x52 and text at 0x3C gives \"PE (Windows)\", native-pe; an LE program with its header at 0x5000 is le-exe alone and native-pe in the folder scan.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "script fix with a Python test, testable on Linux (re-scripts tests need a uv shim in a4-test.sh, else they skip)",
+   "better_fix": "As proposed; changing the early return to len(data) < new_header + 2 <= r.size_bytes corrects the first case on a copy and the tests pass, the folder case needs the extra read. Keep a note for \"header offset lies beyond the end of the file\", because a cut-off PE looks the same.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-SKREA2-10",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Run: AndroidManifest.xml + lib/*.so + META-INF gives Java JAR; manifest + resources.arsc and toc.pb + splits/*.apk give generic ZIP.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "script fix with a Python test, testable on Linux (re-scripts tests need a uv shim in a4-test.sh, else they skip)",
+   "better_fix": "",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-SKREA2-11",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Run: 300 x before \" password=abc\" gives a hit of 80 x only; the same string is kept out of the longest strings. The cut shown[:80] is from the start.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "script fix with a Python test, testable on Linux (re-scripts tests need a uv shim in a4-test.sh, else they skip)",
+   "better_fix": "As proposed; cut only after masking, as today, never before.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-SKREA2-12",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Run with 40 URLs and --strings 40: 10 URLs and 15 longest strings printed, no \"more\" line; JSON holds 15 URLs and 40 strings. print_report uses fixed slices and MAX_STRINGS_SHOWN.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "script fix with a Python test, testable on Linux (re-scripts tests need a uv shim in a4-test.sh, else they skip)",
+   "better_fix": "As proposed, but leave the default report at 15 longest strings and show more only when --strings is given: the default of --strings is 25, so following it blindly makes every report longer.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-SKREA2-13",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Read ROUTES dotnet and asar against re-managed lines 15 and 24: the bundle fingerprint sets route dotnet, whose step is the plain ilspycmd command that re-managed measured as exit 1 on a bundle; the asar step lacks --yes and the ask before the first npx download. Log SKREA2-t1 shows the step for a bundle.",
+   "how": "read",
+   "route": "fix-here",
+   "route_why": "script fix with a Python test, testable on Linux (re-scripts tests need a uv shim in a4-test.sh, else they skip)",
+   "better_fix": "As proposed. Write the bundle step together with R4-SKREB-15 (ilspycmd -d dumps the assemblies of a bundle), so both texts say the same.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-SKREA2-14",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Run: a folder with only a Wwise audio.pck (AKPK) gives \"Godot game\" and the \"hint below\" text; the folder report prints no hint. The marker tests the file name only.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "script fix with a Python test, testable on Linux (re-scripts tests need a uv shim in a4-test.sh, else they skip)",
+   "better_fix": "As proposed. The markers get only the path, so the Godot test needs the head as well; share the GDPC check with R4-SKREA2-07.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-SKREA2-15",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Run: LZMA, cpio and SquashFS after a 512-byte header all give unknown with no notes; detect_magic tests offset 0 only and SIGNATURES has no LZMA or cpio. re-firmware line 11 lists both and asks for each hit with its offset. The unknown route still names a magic search with binwalk, so Low.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "script fix with a Python test, testable on Linux (re-scripts tests need a uv shim in a4-test.sh, else they skip)",
+   "better_fix": "",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-SKREA2-16",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Run: the same one-track sheet is disc-cue without and unknown with a UTF-8 byte order mark; with REM on the first line it is recognised.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "script fix with a Python test, testable on Linux (re-scripts tests need a uv shim in a4-test.sh, else they skip)",
+   "better_fix": "As proposed. Tried on a copy: works and the 29 re-scripts tests still pass.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-SKREA2-17",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Read: every ROUTES lookup uses a file route or a fixed key, never \"directory\". Run with --max-read 1000: the NSIS marker behind 5000 bytes is still found and the note says \"the first 0 MiB only\".",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "script fix with a Python test, testable on Linux (re-scripts tests need a uv shim in a4-test.sh, else they skip)",
+   "better_fix": "",
+   "duplicate_of": "",
+   "settles": ""
+  }
+ ],
+ "new_findings": [
+  {
+   "id": "R4-SKREA2-V1",
+   "area": "1.3",
+   "area_name": "Security",
+   "severity": "Low",
+   "reason": "Private keys in two common formats reach the model and the saved report although masking is on by default",
+   "title": "triage.py prints the body of PGP private-key blocks and PuTTY .ppk keys",
+   "location": [
+    "core/skills/re-triage/scripts/_redact.py:39",
+    "core/skills/re-triage/scripts/_redact.py:40",
+    "core/skills/re-triage/scripts/triage.py:1006"
+   ],
+   "symbol": "PEM_BEGIN_RE, PEM_END_RE, drop_private_key_bodies",
+   "evidence": "Run SKREA2-v1: a 64-character body line after \"-----BEGIN PGP PRIVATE KEY BLOCK-----\" and one after \"Private-Lines: 1\" were printed under LONGEST STRINGS; the same line in an RSA PEM was hidden.",
+   "scenario": "1. The agent runs triage.py on a file or firmware part that holds a PGP private-key block or a PuTTY key. 2. PEM_BEGIN_RE needs \"PRIVATE KEY-----\", so \"PRIVATE KEY BLOCK-----\" and \"PuTTY-User-Key-File-\" never match. 3. The base64 lines are among the longest strings and are printed without --show-secrets.",
+   "root_cause": "The header patterns know only the PEM form.",
+   "fix": "Allow an optional \" BLOCK\" in PEM_BEGIN_RE, PEM_END_RE and PEM_INLINE_RE, let the body filter accept the empty line, Version:/Comment: headers and the =CRC line of a PGP block, and treat \"Private-Lines: N\" as the start of a body of N lines. Do it together with R4-SKREA2-02.",
+   "fix_files": [
+    "core/skills/re-triage/scripts/_redact.py",
+    "tests/core/re-scripts.test.mjs"
+   ],
+   "fix_skill": "tdd",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Add a PGP block and a .ppk text (fake body built from parts) to the private-key test: no body line in the text or JSON report.",
+   "windows_only": false,
+   "verified_live": false,
+   "route": "fix-here",
+   "route_why": "script fix with a Python test, testable on Linux (re-scripts tests need a uv shim in a4-test.sh, else they skip)"
+  }
+ ]
+}

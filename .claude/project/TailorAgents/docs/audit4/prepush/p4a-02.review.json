@@ -1,0 +1,13 @@
+{
+  "slice": "slice02",
+  "verdict": "ok",
+  "issues": [
+    {
+      "severity": "old",
+      "place": "tests/config-parity.test.mjs:130",
+      "problem": "Account names that look real (david_k; GS in tests/core/pre-bash.cases.json:115 and tests/install/apps.test.mjs) stand in home folder paths of tests; origin/main has them too. The new check in tests/repo.test.mjs ('no tracked file outside tests/ writes out the home folder of a real account') leaves tests/ out by design, so it does not show them.",
+      "proof": "git grep on origin/main finds david_k in tests/config-parity.test.mjs:130,131,135 and Users\\\\me in tests/core/pre-bash.cases.json:115 and tests/install/apps.test.mjs:231,236; the change adds none.",
+      "change": "Write C:\\Users\\me (or another name of NEUTRAL_ACCOUNTS) in these cases, if they are real names."
+    }
+  ]
+}

@@ -1,0 +1,413 @@
+{
+ "unit": "SWCMD",
+ "read_full": [
+  "core/policy/shell-policy.json",
+  "core/rules/global.md"
+ ],
+ "read_part": [
+  {
+   "path": "core/hooks/cc/pre-bash.js",
+   "why": "constants, lexer, command start, nested shells, heredocs, computed calls; about 1500 of its lines"
+  },
+  {
+   "path": "tests/core/pre-bash.cases.json",
+   "why": "searched for cmd and wsl cases"
+  },
+  {
+   "path": ".agents/project/DESIGN.md",
+   "why": "accepted gaps of the asks"
+  },
+  {
+   "path": "clients/codex/files/hooks/codex-adapter.mjs",
+   "why": "what happens to an ask"
+  },
+  {
+   "path": "clients/copilot/files/hooks/copilot-adapter.mjs",
+   "why": "what happens to an ask, wsl handling"
+  },
+  {
+   "path": "clients/copilot/phrases.json",
+   "why": "posix-script and reserved-name-removal texts"
+  },
+  {
+   "path": "clients/codex/phrases.json",
+   "why": "same two texts"
+  }
+ ],
+ "not_read": [],
+ "seeds": [],
+ "findings": [
+  {
+   "id": "R4-SWCMD-01",
+   "area": "1.2",
+   "area_name": "Guards",
+   "severity": "High",
+   "reason": "Destructive git commands pass and harmless messages are refused when a nested command uses PowerShell's own quote escape",
+   "title": "PowerShell's doubled quotes ('' and \"\") are dropped, so the inner command of pwsh -c, bash -c, iex and cmd /c is read wrongly",
+   "location": [
+    "core/hooks/cc/pre-bash.js:1783"
+   ],
+   "symbol": "lex (quoted text, closing quote)",
+   "evidence": "Line 1783 `if (normalizedQuote(char, dialect) === quote) { quote = null;` never looks at the next character. PowerShell tool runs (logs/swcmd9.log): `pwsh -c '& ''C:\\Program Files\\Git\\cmd\\git.exe'' reset --hard'` allow, the same with \"\" allow, `iex '& ''C:\\Program Files\\Git\\cmd\\git.exe'' stash'` allow, `cmd /c \"\"\"C:\\Program Files\\nodejs\\npm.cmd\"\" install lodash\"` allow; with backtick quotes or the other quote kind the same commands BLOCK or ask. False blocks: `pwsh -c 'Write-Output ''a; git stash'''` BLOCK, `bash -c 'git commit -m ''fix; rm the file'''` ask, `cmd /c \"git commit -m \"\"a & del b\"\"\"` ask.",
+   "scenario": "1. The agent runs pwsh -c '& ''C:\\Program Files\\Git\\cmd\\git.exe'' reset --hard' in the PowerShell tool. 2. PowerShell passes a quoted program path; the hook drops both inner quotes and reads C:\\Program as the program. 3. The changes are discarded without the refusal. The other way round, a commit message with ; or & inside doubled quotes is read as commands and refused.",
+   "root_cause": "In a PowerShell string a doubled quote is one literal quote. The lexer closes and reopens the string instead; the joined word looks right but has lost the quote, which matters as soon as the word is a command text of its own.",
+   "fix": "In lex, powershell dialect: when the closing quote is followed by a quote of the same kind (normalizedQuote(next) === quote), add that one quote character to the word, blank both in masked and step over it. Check powershellHomeEnd, closingParen and the glued-word readers for the same rule.",
+   "fix_files": [
+    "core/hooks/cc/pre-bash.js",
+    "tests/core/pre-bash.cases.json"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "PowerShell cases: the three git.exe forms expect 2, npm.cmd install expects ask, the three message forms expect 0; 'it''s.txt' stays one word with one quote.",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-SWCMD-02",
+   "area": "1.2",
+   "area_name": "Guards",
+   "severity": "High",
+   "reason": "Blocks and asks are missed for scripts sent to pwsh or cmd on standard input",
+   "title": "A PowerShell or cmd script given as a heredoc or <<< is read as a bash script",
+   "location": [
+    "core/hooks/cc/pre-bash.js:4540",
+    "core/hooks/cc/pre-bash.js:4544",
+    "core/hooks/cc/pre-bash.js:4546"
+   ],
+   "symbol": "analyzeHeredocBodies",
+   "evidence": "Comment `so their text is POSIX too`; code `analyzeText(heredoc.body, context, depth + 1, 'posix')`. Bash tool runs of `pwsh -NoProfile -Command - <<'EOF'` (logs/swcmd5.log to swcmd7.log): body `$out = git reset --hard HEAD 2>&1` allow, `$x = git stash` allow, `if(Test-Path x){git reset --hard}` allow, `foreach($d in 'a','b'){Remove-Item $d -Recurse -Force}` allow, `Get-ChildItem -Recurse` allow, `$p = \"C:\\work\\\"` then `git reset --hard` allow. The same texts after -Command '...' or piped with echo BLOCK or ask. `cmd <<'EOF'` with `cd /d C:\\work\\` or `echo it's` before `git stash` or `del a.txt` allow; `dir 2>nul` there is refused as a reserved name.",
+   "scenario": "1. In Git Bash the agent sends a multi-line PowerShell script with pwsh -Command - <<'PS', the easy way past quoting. 2. It holds $out = git reset --hard or foreach(...){Remove-Item ...}. 3. The hook reads it with bash rules: an assignment with spaces is a command named $out, \\\" keeps a string open, and neither block nor ask comes.",
+   "root_cause": "The body is written in bash, but its language is that of the shell that reads it. readsStdinAsScript (line 6872) already works out that dialect and is used only for pipes.",
+   "fix": "When the command itself (or the shell it feeds) runs the body as its script, analyse it in the dialect readsStdinAsScript returns; for an unquoted delimiter also read the $( ) and backquotes of the body as posix, because bash expands them first. Same for hereStrings.",
+   "fix_files": [
+    "core/hooks/cc/pre-bash.js",
+    "tests/core/pre-bash.cases.json"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode"
+   ],
+   "test_idea": "Bash cases: each body above with pwsh, powershell and cmd expects the verdict of its -Command or /c twin; a body with `\"it's\"`, a <# #> comment and dir 2>nul in cmd expects 0.",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-SWCMD-03",
+   "area": "1.2",
+   "area_name": "Guards",
+   "severity": "High",
+   "reason": "On the PowerShell-only clients an ordinary way to call Git Bash switches off every rule for its text",
+   "title": "In PowerShell the text of & $bash -lc '...' is never read when the path of the shell was looked up",
+   "location": [
+    "core/hooks/cc/pre-bash.js:4465",
+    "core/hooks/cc/pre-bash.js:6703"
+   ],
+   "symbol": "nestedShellCommand (variableShell)",
+   "evidence": "Line 4465 `const variableShell = dialect === 'posix' && shellIndex === start && VARIABLE_WORD.test(...)`. PowerShell runs (logs/swcmd4.log, swcmd6.log), all allow: `& $bash -lc 'git reset --hard'`, `$bash = (Get-Command bash).Source; & $bash -lc 'git push'`, `$bash = Join-Path (git --exec-path) '..\\..\\..\\bin\\bash.exe'; & $bash -lc 'cat .env'`, `& (Join-Path $env:ProgramFiles 'Git\\bin\\bash.exe') -lc 'git reset --hard'`, `& (Get-Process -Id $PID).Path -NoProfile -Command 'git stash'`. `& $git reset --hard` asks and `& \"$gitDir\\bin\\bash.exe\" -lc 'git reset --hard'` BLOCKS. Bash tool: `\"$(command -v bash)\" -c 'git stash'` allow, `\"$SHELL\" -c 'git stash'` BLOCK.",
+   "scenario": "1. On Codex and Copilot the only shell is PowerShell; their rules (posix-script phrase) tell the agent to find bash.exe three levels above the folder git --exec-path prints. 2. The agent puts that path in $bash and runs & $bash -lc 'git reset --hard' or 'rm -rf build'. 3. The command text stands there in full, but no rule reads it.",
+   "root_cause": "Only a plain variable in bash is taken for a shell. D-19 accepts a computed name with a computed or argument-free command, and $env:ComSpec /c git push; it does not cover a written-out -c text behind a looked-up shell.",
+   "fix": "In the powershell dialect, for a command after & or . whose name is a variable or a ( ) expression: if a -c, -lc, -Command or /c flag follows, read the next word as command text (posix for -c/-lc, powershell when -NoProfile, -Command or similar stands there, cmd for /c). In bash treat a name that is one $( ) like a variable. Do it only for a call, so $targets -contains $x stays a comparison.",
+   "fix_files": [
+    "core/hooks/cc/pre-bash.js",
+    "tests/core/pre-bash.cases.json"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "PowerShell cases for the five forms expect 2 or ask; & $bash -lc 'git status', & $tool -c config.json and $list -contains 'rm x' expect 0.",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-SWCMD-04",
+   "area": "1.2",
+   "area_name": "Guards",
+   "severity": "High",
+   "reason": "Recursive deletes run without the ask in a common cmd spelling",
+   "title": "cmd switches written against the command name (del/q, rd/s/q, cmd/c) hide the command",
+   "location": [
+    "core/hooks/cc/pre-bash.js:2626",
+    "core/hooks/cc/pre-bash.js:2534"
+   ],
+   "symbol": "commandName, commandStart (cmd dialect)",
+   "evidence": "commandName splits at / : `const parts = word.split(/[\\\\/]/)`, so rd/s/q becomes the command q. Runs in both shells (logs/swcmd1.log, swcmd3.log, swcmd6.log), all allow: `cmd /c \"rd/s/q build\"`, `cmd /c rmdir/s/q build`, `cmd /c \"del/q a.txt\"`, `cmd /c \"del/s/q *.obj\"`, `cmd /c \"erase/q a.txt\"`, `cmd /c \"cmd/c git stash\"`, `cmd /c \"tree/f\"`, `cmd /c \"taskkill/f /im node.exe\"`. `rd /s/q build` and `rd /s /q build` ask.",
+   "scenario": "1. The agent removes a folder with cmd /c \"rd/s/q build\", a common spelling in batch files. 2. cmd ends the command name at the first / and runs rd with /s /q. 3. The folder is deleted without the question that rd /s /q gets.",
+   "root_cause": "The word is split as a path, but in cmd an unquoted / ends the command name. R4-PB3-17 is the same habit for the switches of dir; its fix touches only the /s test there.",
+   "fix": "In the cmd dialect split an unquoted command word at its first / (not at position 0) into the name and a switch word before commandStart runs; this also covers dir/s. A quoted path keeps its slashes.",
+   "fix_files": [
+    "core/hooks/cc/pre-bash.js",
+    "tests/core/pre-bash.cases.json"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "cmd /c with rd/s/q, rmdir/s/q, del/q, erase/q expects ask; cmd/c git stash, tree/f and taskkill/f /im x expect 2; cmd /c \"node_modules\\.bin\\tsc\" and cd/d C:\\x stay as today.",
+   "windows_only": true,
+   "verified_live": false
+  },
+  {
+   "id": "R4-SWCMD-05",
+   "area": "1.2",
+   "area_name": "Guards",
+   "severity": "High",
+   "reason": "Deletes in the usual cmd loop form run without the ask",
+   "title": "The @ before a cmd command (@del, @rd /s /q, @npm run dev) hides it",
+   "location": [
+    "core/hooks/cc/pre-bash.js:2534",
+    "core/hooks/cc/pre-bash.js:2626"
+   ],
+   "symbol": "commandStart (cmd dialect)",
+   "evidence": "Runs (logs/swcmd1.log, swcmd3.log, swcmd4.log): `cmd /c 'for /d %d in (dist*) do @rd /s /q \"%d\"'` allow, `cmd /c \"for %f in (*.log) do @del /q %f\"` allow, `cmd /c \"@del a.txt\"`, `\"@dir /s\"`, `\"@findstr foo a.txt\"`, `\"@npm run dev\"`, `\"@call git push\"` allow; `cmd /c \"@git reset --hard\"` only asks, as \"run through @git, a command name the hook cannot see\". Without the @ each one asks or BLOCKS.",
+   "scenario": "1. The agent clears folders with cmd /c 'for /d %d in (dist*) do @rd /s /q \"%d\"'; the @ is the normal way to stop cmd printing every line of the loop. 2. The hook looks for a command named @rd. 3. The folders are deleted without the question.",
+   "root_cause": "commandStart knows call and start in cmd text but not the echo-off prefix @; the @git case is caught only because @ also marks a PowerShell splat.",
+   "fix": "In the cmd dialect drop leading @ characters of the command word (also after do, else, ( and call) before the name is read.",
+   "fix_files": [
+    "core/hooks/cc/pre-bash.js",
+    "tests/core/pre-bash.cases.json"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "cmd /c with @del, do @rd /s /q %d, (@rd /s /q x) expects ask; @git reset --hard, @dir /s, @npm run dev expect 2; do @echo %f and @echo off & node a.js expect 0.",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-SWCMD-06",
+   "area": "1.2",
+   "area_name": "Guards",
+   "severity": "High",
+   "reason": "The documented quoting form for cmd /c switches off every rule",
+   "title": "cmd /c with one pair of quotes around the whole command is not checked",
+   "location": [
+    "core/hooks/cc/pre-bash.js:4404",
+    "core/hooks/cc/pre-bash.js:4426"
+   ],
+   "symbol": "analyzeNestedShell (cmd text)",
+   "evidence": "PowerShell runs (logs/swcmd6.log), all allow: `cmd /d /s /c '\"npm install lodash\"'`, `cmd /c '\"\"C:\\Program Files\\nodejs\\npm.cmd\" publish\"'`, `cmd /s /c '\"cd /d \"C:\\my repo\" && git reset --hard\"'`, `cmd /c '\"\"C:\\VS 2022\\vcvars64.bat\" x64 && rd /s /q build\"'`, `cmd.exe /d /s /c \"`\"rd /s /q `\"C:\\my repo\\build`\"`\"\"`. Without the outer pair (`cmd /c 'cd /d \"C:\\my repo\" && git push'`) the hook asks.",
+   "scenario": "1. To run a program whose path has a space, the agent uses the form cmd's own help asks for: cmd /s /c \"\"C:\\...\\vcvars64.bat\" x64 && rd /s /q build\". 2. cmd removes the first and the last quote. 3. The hook keeps them, so the quotes pair up wrongly: && and the command after it end up inside a quoted word and nothing is checked.",
+   "root_cause": "The rule of cmd /c for outer quotes (with /s, or when the text is not just one quoted program: strip the first and the last quote) is not applied before the text is lexed.",
+   "fix": "In analyzeNestedShell, for cmd: when the text starts with a quote, strip the first and the last quote if /s is given, or if the text does not hold exactly two quotes around one program path. To be safe, check both readings when unsure (the stricter wins).",
+   "fix_files": [
+    "core/hooks/cc/pre-bash.js",
+    "tests/core/pre-bash.cases.json"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "The five forms expect ask or 2; cmd /c '\"C:\\Program Files\\Git\\cmd\\git.exe\" push' still asks; cmd /s /c '\"build.cmd --release\"' expects 0.",
+   "windows_only": true,
+   "verified_live": false
+  },
+  {
+   "id": "R4-SWCMD-07",
+   "area": "1.2",
+   "area_name": "Guards",
+   "severity": "Medium",
+   "reason": "Bulk deletes by age run without the ask",
+   "title": "forfiles /c \"cmd /c del @path\" and runas \"cmd /c ...\" run a command text the hook never reads",
+   "location": [
+    "core/hooks/cc/pre-bash.js:2534",
+    "core/hooks/cc/pre-bash.js:4460"
+   ],
+   "symbol": "commandStart, nestedShellCommand",
+   "evidence": "PowerShell runs (logs/swcmd4.log), all allow: `forfiles /p logs /s /m *.log /d -30 /c \"cmd /c del @path\"`, `forfiles /P C:\\logs /M *.log /C \"cmd /c rd /s /q @path\"`, `runas /user:me \"cmd /c del a.txt\"`; Bash tool `forfiles //p logs //s //m \"*.log\" //d -30 //c \"cmd /c del @path\"` allow. `cmd /c \"del a.txt\"` asks.",
+   "scenario": "1. The agent clears old logs with forfiles /p logs /s /d -30 /c \"cmd /c del @path\", the standard Windows one-liner for it. 2. The whole command is one quoted word, so no shell word is found. 3. All matching files are deleted without the question; fd -x asks for the same job.",
+   "root_cause": "forfiles is not in the list of programs that run the text of one of their arguments.",
+   "fix": "Add forfiles to commandStart: the value of /c (or //c) is a wrapped text in the cmd dialect; do the same for the last word of runas.",
+   "fix_files": [
+    "core/hooks/cc/pre-bash.js",
+    "tests/core/pre-bash.cases.json"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "forfiles with cmd /c del, cmd /c rd /s /q expects ask; forfiles /c \"cmd /c echo @file\" expects 0; the same inside cmd /c \"...\".",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-SWCMD-08",
+   "area": "1.3",
+   "area_name": "Security",
+   "severity": "Medium",
+   "reason": "A secret file can be printed and a refused command run through the usual cmd loop",
+   "title": "cmd's for /f and for: the file or command in ( ) is not checked, so .env is printed",
+   "location": [
+    "core/hooks/cc/pre-bash.js:2534",
+    "core/hooks/cc/pre-bash.js:733"
+   ],
+   "symbol": "commandStart, lex (cmd dialect), CMD_FOR_HEADER",
+   "evidence": "Runs (logs/swcmd3.log, swcmd7.log, swcmd8.log), all allow: `cmd /c \"for /f %i in (.env) do echo %i\"`, `cmd /c 'for /f \"usebackq delims=\" %i in (\".env\") do @echo %i'`, `cmd /c 'for %f in (.env) do type %f'`, `cmd /c \"for /f %i in ('type .env') do @echo %i\"`, `cmd /c \"for /f %i in ('git stash') do @echo %i\"`, `cmd /c 'for /f \"usebackq delims=\" %i in (`git push`) do @echo %i'`. `cmd /c \"type .env\"` and `set /p X=<.env` BLOCK.",
+   "scenario": "1. The agent loads or shows a .env file the cmd way: for /f \"tokens=*\" %i in (.env) do @echo %i. 2. The hook takes .env in the brackets for a command name. 3. Every line of the secret file is printed into the chat.",
+   "root_cause": "The brackets after in are read as a command group. A file name there is no command, and a command there stands in '...' or backquotes, which the cmd lexer keeps in the first word ('git).",
+   "fix": "In the cmd dialect read the list of a for: with /f, text in '...' (or backquotes with usebackq) is a cmd command to analyse, any other word is a file to check as a read; without /f, put the words of the list in as the loop variable's values as for bash loops, or at least check them as reads.",
+   "fix_files": [
+    "core/hooks/cc/pre-bash.js",
+    "tests/core/pre-bash.cases.json"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "The six forms expect 2 or ask; for /f %i in ('git rev-parse HEAD') do @echo %i and for /f %i in (a.txt) do echo %i expect 0.",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-SWCMD-09",
+   "area": "1.2",
+   "area_name": "Guards",
+   "severity": "Medium",
+   "reason": "Normal program calls are asked about, or refused on two clients, with a wrong reason",
+   "title": "A program with a known name in a variable folder is asked about as rm, bun a or npm install",
+   "location": [
+    "core/hooks/cc/pre-bash.js:3963",
+    "core/hooks/cc/pre-bash.js:569",
+    "core/hooks/cc/pre-bash.js:3978",
+    "core/hooks/cc/pre-bash.js:6703"
+   ],
+   "symbol": "isComputedWord, computedCommandReason",
+   "evidence": "`const COMPUTED_WORD = /^(\\$|@[\\w({]|`)/;` tests only the first character. Runs (logs/swcmd6.log, swcmd7.log): `& \"$env:ProgramFiles\\7-Zip\\7z.exe\" a x.7z src` asks \"bun a (run through ..., a command name the hook cannot see)\"; `& \"$env:ProgramFiles\\Git\\bin\\bash.exe\" scripts/x.sh --force` and `& \"$env:ProgramFiles\\nodejs\\node.exe\" tool.mjs --force out` ask \"rm or Remove-Item\"; `& \"$PWD\\gradlew.bat\" install` asks \"npm install\"; Bash `\"$PWD/node_modules/.bin/eslint\" --force src` asks \"rm or Remove-Item\". With the folder written out all are allowed. The Codex render gives the same PowerShell answers.",
+   "scenario": "1. On Codex or Copilot the agent follows the rule text and runs & \"$env:ProgramFiles\\Git\\bin\\bash.exe\" <script> --force, or packs a folder with 7-Zip. 2. The hook calls the name unseen although it ends in \\bash.exe or \\7z.exe and compares the arguments with every ask entry. 3. Those clients cannot show the question, so the command is refused with a reason that names bun or rm.",
+   "root_cause": "A computed folder is treated like a computed name. D-19 accepts the ask for a name the hook cannot see (& $tool install); here the name is in plain text, and commandName already uses it for the other rules (...\\cmd\\git.exe push asks as git push).",
+   "fix": "In the command position take a word for computed only when its last path part holds a variable, $( ) or cmd's %NAME%; else use commandName as for a written path. Still asking or refused: & $tool install, & \"$dir\\$name\" push, & \"$env:ProgramFiles\\Git\\cmd\\git.exe\" push, & \"$env:ProgramFiles\\nodejs\\npm.cmd\" install.",
+   "fix_files": [
+    "core/hooks/cc/pre-bash.js",
+    "tests/core/pre-bash.cases.json"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "The five forms expect 0 in both dialects; the four neighbours keep ask.",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-SWCMD-10",
+   "area": "1.3",
+   "area_name": "Security",
+   "severity": "Medium",
+   "reason": "Permanent loss of a Linux environment without a question; WSL is optional",
+   "title": "wsl --unregister <name> deletes a whole Linux distribution without the ask",
+   "location": [
+    "core/policy/shell-policy.json:448"
+   ],
+   "symbol": "ask list (no entry for wsl)",
+   "evidence": "Runs in both shells (logs/swcmd2.log): `wsl --unregister Ubuntu`, `wsl.exe --unregister Ubuntu` allow. `wsl rm -rf build` asks. A search for \"unregister\" in core/policy finds nothing.",
+   "scenario": "1. An agent repairs a broken WSL set-up by wsl --unregister Ubuntu and a new install, a common web answer. 2. The distribution's disk file with everything in its home folder is removed at once, without a prompt from wsl. 3. rules/global.md makes deleting anything the session did not create ask-first, but no question comes.",
+   "root_cause": "Same class as R4-POLICY-06 (docker data deletes are missing from the ask list), another program that needs its own entry; commandStart also treats wsl only as a wrapper, so its own actions have no name to match.",
+   "fix": "Add an ask entry for wsl with the option --unregister (native prompt rules for wsl and wsl.exe too) and match it before wsl is skipped as a wrapper.",
+   "fix_files": [
+    "core/policy/shell-policy.json",
+    "core/hooks/cc/pre-bash.js",
+    "tests/core/pre-bash.cases.json"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "wsl --unregister X and wsl.exe --unregister X expect ask in both shells; wsl -l -v, wsl --shutdown and wsl --status expect 0.",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-SWCMD-11",
+   "area": "1.2",
+   "area_name": "Guards",
+   "severity": "Low",
+   "reason": "Rare form",
+   "title": "wsl ~ <command> hides the command behind the home sign",
+   "location": [
+    "core/hooks/cc/pre-bash.js:2567",
+    "core/hooks/cc/pre-bash.js:213"
+   ],
+   "symbol": "commandStart (wsl), WSL_VALUE_FLAGS",
+   "evidence": "Runs (logs/swcmd2.log, swcmd4.log): `wsl ~ git push`, `wsl ~ rm -rf x`, `wsl -d Ubuntu ~ rm -rf x` allow; `wsl --cd ~ rm a.txt` asks. The Copilot adapter knows the form: \"wsl may name the home folder (~)\".",
+   "scenario": "The agent runs wsl ~ rm -rf x to start in the Linux home folder. The hook takes ~ for the program, so the delete runs without the question.",
+   "root_cause": "After the flags only a word is expected; ~ as the start folder is unknown to pre-bash. Separate from R4-PB2-04 (wsl.exe is not seen as a wrapper).",
+   "fix": "In the wsl branch step over a lone ~ before and between the flags.",
+   "fix_files": [
+    "core/hooks/cc/pre-bash.js",
+    "tests/core/pre-bash.cases.json"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "wsl ~ rm -rf x and wsl -d U ~ git push expect ask; wsl ~ expects 0.",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-SWCMD-12",
+   "area": "1.2",
+   "area_name": "Guards",
+   "severity": "Low",
+   "reason": "Rare nesting of three shells",
+   "title": "Inside cmd /c \"...\" the text of bash -c '...' or wsl bash -c '...' is cut at the first space",
+   "location": [
+    "core/hooks/cc/pre-bash.js:4404",
+    "core/hooks/cc/pre-bash.js:2534"
+   ],
+   "symbol": "lex (cmd dialect), analyzeNestedShell",
+   "evidence": "Runs (logs/swcmd1.log, swcmd4.log), all allow: `cmd /c \"bash -c 'git push'\"`, `cmd /c \"wsl bash -c 'rm -rf build'\"`, `cmd /c \"wsl bash -c 'git stash'\"`. `cmd /c 'bash -c \"git push\"'` asks. That Git Bash and WSL take ' as a quote when cmd starts them was not run here (no Windows).",
+   "scenario": "The agent nests cmd /c \"wsl bash -c 'rm -rf build'\". For cmd ' is a plain character, so the hook splits the words there and reads the text 'rm; bash gets the whole line and joins it again.",
+   "root_cause": "The words are split by cmd's rules only, but bash.exe and wsl.exe split their own command line and know the single quote.",
+   "fix": "When the command in a cmd text is a POSIX shell or wsl, lex its argument text again with the posix rules and check that reading too.",
+   "fix_files": [
+    "core/hooks/cc/pre-bash.js",
+    "tests/core/pre-bash.cases.json"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "The three forms expect ask or 2; cmd /c \"echo it's done & del a.txt\" keeps ask.",
+   "windows_only": true,
+   "verified_live": false
+  }
+ ]
+}

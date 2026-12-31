@@ -1,0 +1,127 @@
+{
+ "packet": "w1-gfirst-left3",
+ "clone": "/home/user/a4/wt/chains/w1-gfirst",
+ "base": "c5de6a3a34f8a71fe28b92f2faadde5e2ffa6d4d",
+ "two_reviewers": true,
+ "plan": "/home/user/a4/work/guard-plan.json (mechanisms: names-from-a-pipe)",
+ "plan_note": "Last round of the names-from-a-pipe work; the clone was moved onto the published main (base c5de6a3), the packet's commits are base..HEAD and the new ones you make. Three review rounds each found new forms where a PowerShell filter or block the hook cannot read makes it LOSE the names of a listing. Do not add a case per form. ROOT RULE, to be put in one place: a step after a ( ) (Where-Object, .Where({ }), ForEach-Object, .ForEach({ }), -like/-match/-replace, a text method, +, a comma, a pipe over a line break) may drop names only when the hook has positively read the whole test or value as literal text and compared it with every spelling the name can have there (the whole line and the bare name). Anything else (a variable or $( ) anywhere in the pattern, a method, a second statement, an unknown operator, a changed line) keeps EVERY name of the listing and of every part of the sum. So \"unreadable\" must never be null/empty: it is \"all names\". A reading of a .Count or of a listing as text stays allowed. If following a kind of step cannot be made to obey this rule simply, take the following of that step out again, so the form is refused as on main. False blocks that remain are listed in the notes; they are accepted when the form was refused on main (c5de6a3) too. Check the forms of all three rounds (r1 to r3, a and b, and the older w1-gfirst-first3 reviews) in one table: a read of a secret file that main refuses must be refused. Also keep the cost of nested ( ) linear (memo by start and end) or stop at the hook's own time limit.",
+ "files": [
+  "clients/claude/phrases.json",
+  "clients/codex/phrases.json",
+  "clients/copilot/phrases.json",
+  "clients/opencode/phrases.json",
+  "core/hooks/cc/foreign.js",
+  "core/hooks/cc/pre-bash.js",
+  "core/hooks/cc/secrets.js",
+  "core/hooks/cc/spellings.js",
+  "docs/PARITY.md",
+  "tests/codex/adapter.test.mjs",
+  "tests/copilot/adapter.test.mjs",
+  "tests/core/pre-bash.cases.json",
+  "tests/hooks/pre-bash.test.mjs",
+  "tests/opencode/guard-core.test.mjs"
+ ],
+ "tied_files": [
+  "tests/core/pre-bash.cases.json",
+  "tests/hooks/pre-bash.test.mjs",
+  "tests/codex/adapter.test.mjs",
+  "tests/copilot/adapter.test.mjs",
+  "tests/opencode/guard-core.test.mjs",
+  "docs/PARITY.md",
+  "clients/claude/phrases.json",
+  "clients/opencode/phrases.json",
+  "clients/copilot/phrases.json",
+  "clients/codex/phrases.json"
+ ],
+ "tasks": [
+  {
+   "task": "OAP-AUD4-W1-GUARD-33",
+   "severity": "High",
+   "findings": [
+    "R4-G1PB3-02"
+   ]
+  },
+  {
+   "task": "OAP-AUD4-W1-GUARD-20",
+   "severity": "High",
+   "findings": [
+    "R4-SWPWSH-02"
+   ]
+  }
+ ],
+ "points": [
+  {
+   "from": "w1-gfirst-left2.r3a.review.json",
+   "task": "OAP-AUD4-W1-GUARD-33",
+   "severity": "must",
+   "place": "core/hooks/cc/pre-bash.js:8057 (whereFilter: only a right side that starts with $ counts as unknown), used by withMember :7594, since commit 013b263"
+  },
+  {
+   "from": "w1-gfirst-left2.r3a.review.json",
+   "task": "OAP-AUD4-W1-GUARD-33",
+   "severity": "should",
+   "place": "core/hooks/cc/pre-bash.js:7986 and :8057 (whereFilter gives null), verdict_changes of the result file"
+  },
+  {
+   "from": "w1-gfirst-left2.r3a.review.json",
+   "task": "OAP-AUD4-W1-GUARD-33",
+   "severity": "should",
+   "place": "core/hooks/cc/pre-bash.js:7497 (tailWords, isOneStatement) and :7483 (MEMBER_BLOCK)"
+  },
+  {
+   "from": "w1-gfirst-left2.r3a.review.json",
+   "task": "OAP-AUD4-W1-GUARD-33",
+   "severity": "should",
+   "place": "core/hooks/cc/pre-bash.js:7790 (commandInput) with outputOfRange and outputOfGroup"
+  },
+  {
+   "from": "w1-gfirst-left2.r3b.review.json",
+   "task": "OAP-AUD4-W1-GUARD-33",
+   "severity": "must",
+   "place": "core/hooks/cc/pre-bash.js:7385 (outputOfRange: pipeFollowsLastClose after a ( ) that is a whole value) with outputOfCommand for ForEach-Object, since commit 013b263"
+  },
+  {
+   "from": "w1-gfirst-left2.r3b.review.json",
+   "task": "OAP-AUD4-W1-GUARD-33",
+   "severity": "must",
+   "place": "core/hooks/cc/pre-bash.js:8057 (whereFilter: valueOf gives line.text) with withMember and withOperators"
+  },
+  {
+   "from": "w1-gfirst-left2.r3b.review.json",
+   "task": "OAP-AUD4-W1-GUARD-33",
+   "severity": "must",
+   "place": "core/hooks/cc/pre-bash.js:7461 (summedOutput: parts[0] when no part runs) with :7788 (commandInput, elementStart), since commit cab408f"
+  },
+  {
+   "from": "review before the push",
+   "task": "OAP-AUD4-W1-GUARD-33",
+   "severity": "should",
+   "place": "core/hooks/cc/pre-bash.js: checkCandidateReading does not run checkConfigSecretReads: if a; then f=~/.claude/settings.json; fi; cat \"$f\" with a token in the file passes; mayBeRefused must then say yes for a configsWithSecrets file too (prepush/slice01.review.json, slice02.review.json)"
+  },
+  {
+   "from": "review before the push",
+   "task": "OAP-AUD4-W1-GUARD-33",
+   "severity": "should",
+   "place": "core/hooks/cc/pre-bash.js: followPipeline starts with afterOperators/next in text order: head -n $((1+2)) <settings file with a token> | wc -c is refused; use endOperators as at the two other places (prepush/slice01.review.json)"
+  },
+  {
+   "from": "review before the push",
+   "task": "OAP-AUD4-W1-GUARD-33",
+   "severity": "should",
+   "place": "core/hooks/cc/pre-bash.js: analyzeCommand, PowerShell: set context.sleepSeconds = waitedBefore before readAlso(whole): bash -c \"sleep 20; ls\" (Get-Location) x counts 40 s (prepush/fixes.review.json)"
+  },
+  {
+   "from": "review before the push",
+   "task": "OAP-AUD4-W1-GUARD-33",
+   "severity": "should",
+   "place": "core/hooks/cc/pre-bash.js: checkSwitchSettingsWrites on Codex takes $x -eq '.codex/config.toml' and if ($changed -contains $f) for a write (prepush/fixes.review.json)"
+  },
+  {
+   "from": "review before the push",
+   "task": "OAP-AUD4-W1-GUARD-33",
+   "severity": "should",
+   "place": "core/hooks/cc/pre-bash.js: small doubles: viaXargs/runsByXargs, BLOCK_OPENING_WORDS/BLOCK_OPENER_WORDS, BLOCK_CLOSING_WORDS/BLOCK_CLOSERS (prepush/slice02.review.json)"
+  }
+ ],
+ "named_by_the_fixers": []
+}

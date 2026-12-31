@@ -1,0 +1,96 @@
+{
+ "packet": "w3-skrun-p4",
+ "clone": "/home/user/a4/wt/chains/w3-skrun",
+ "base": "4c523559c65a3dab88ff5b816aeda7c6ab3a78eb",
+ "two_reviewers": true,
+ "files": [
+  "clients/claude/phrases.json",
+  "clients/codex/phrases.json",
+  "clients/copilot/phrases.json",
+  "clients/opencode/phrases.json",
+  "core/hooks/cc/session-start.js",
+  "core/hooks/cc/sweep.js",
+  "core/hooks/cc/wip.js",
+  "core/rules/global.md",
+  "core/skills/client-content-guard/evals/evals.json",
+  "core/skills/flake-triage/evals/evals.json",
+  "core/skills/gate-and-ci-verdict/evals/evals.json",
+  "core/skills/licensed-asset-sourcing/evals/evals.json",
+  "core/skills/optimize-performance/scripts/plan.mjs",
+  "core/skills/optimize-performance/stacks.json",
+  "core/skills/orient/SKILL.md",
+  "core/skills/owner-report/SKILL.md",
+  "core/skills/parallel-helpers/SKILL.md",
+  "core/skills/parallel-helpers/reference.md",
+  "core/skills/parallel-helpers/scripts/worktree.mjs",
+  "core/skills/program-ledger/SKILL.md",
+  "core/skills/program-ledger/assets/ledger-template.md",
+  "core/skills/program-ledger/evals/evals.json",
+  "core/skills/security-audit/SKILL.md",
+  "core/skills/session-closeout/SKILL.md",
+  "core/skills/session-closeout/evals/evals.json",
+  "core/skills/session-closeout/scripts/leftovers.mjs",
+  "core/skills/usage-pacing-and-stable-stop/SKILL.md",
+  "core/skills/usage-pacing-and-stable-stop/evals/evals.json",
+  "core/skills/windows-agent-traps/evals/evals.json",
+  "core/skills/windows-dev-env/evals/evals.json",
+  "core/skills/windows-dev-env/scripts/remove-folder.mjs",
+  "core/skills/wired-one-end-hunter/evals/evals.json",
+  "core/skills/worktree-item-pipeline/evals/evals.json",
+  "docs/CLIENT-FACTS.md",
+  "tests/skills/skill-pipeline.test.mjs"
+ ],
+ "tied_files": [
+  "tests/core/pre-bash.cases.json",
+  "tests/render-fresh/claude.paths.txt",
+  "tests/render-fresh/opencode.paths.txt",
+  "tests/render-fresh/copilot.paths.txt",
+  "tests/render-fresh/codex.paths.txt",
+  "docs/PARITY.md",
+  "clients/claude/phrases.json",
+  "clients/opencode/phrases.json",
+  "clients/copilot/phrases.json",
+  "clients/codex/phrases.json"
+ ],
+ "tasks": [
+  {
+   "task": "OAP-AUD4-W3-SKRUN-14",
+   "severity": "Low",
+   "findings": [
+    "R4-RULES-V1"
+   ]
+  },
+  {
+   "task": "OAP-AUD4-W3-SKRUN-15",
+   "severity": "Low",
+   "findings": [
+    "R4-SKPAR-18",
+    "R4-SKPAR-19",
+    "R4-SWWIN-07"
+   ]
+  },
+  {
+   "task": "OAP-AUD4-W3-SKRUN-16",
+   "severity": "Low",
+   "findings": [
+    "R4-SKGATE-15"
+   ]
+  },
+  {
+   "task": "OAP-AUD4-W3-SKRUN-17",
+   "severity": "Low",
+   "findings": [
+    "R4-SWSECRET-06"
+   ]
+  },
+  {
+   "task": "OAP-AUD4-W3-SKRUN-18",
+   "severity": "Low",
+   "findings": [
+    "R4-SWPRIVATE-02",
+    "R4-SWUSAGE-05",
+    "R4-SWOWNER-14"
+   ]
+  }
+ ]
+}

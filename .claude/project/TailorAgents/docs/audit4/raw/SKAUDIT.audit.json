@@ -1,0 +1,721 @@
+{
+ "unit": "SKAUDIT",
+ "read_full": [
+  "core/skills/audit/SKILL.md",
+  "core/skills/audit/adapters/game-a.md",
+  "core/skills/audit/adapters/site-engine.md",
+  "core/skills/audit/evals/evals.json",
+  "core/skills/audit/references/areas.md",
+  "core/skills/audit/references/briefs.md",
+  "core/skills/audit/references/severity.md",
+  "core/skills/audit/scripts/batch_plan.py",
+  "core/skills/code-health/SKILL.md",
+  "core/skills/security-audit/SKILL.md",
+  "core/skills/test-coverage/SKILL.md",
+  "core/skills/wired-one-end-hunter/SKILL.md",
+  "core/skills/wired-one-end-hunter/adapters/game-a.md",
+  "core/skills/wired-one-end-hunter/adapters/site-engine.md",
+  "core/skills/wired-one-end-hunter/evals/evals.json",
+  "core/skills/wired-one-end-hunter/scripts/pair_scan.py"
+ ],
+ "read_part": [
+  {
+   "path": "tests/skills/long-run-skills.test.mjs",
+   "why": "batch_plan, pair_scan and skill-text tests (the file that really covers this unit)"
+  },
+  {
+   "path": "core/skills/optimize-performance/scripts/plan.mjs",
+   "why": "called by three skills of the unit"
+  },
+  {
+   "path": "core/skills/optimize-performance/stacks.json",
+   "why": "roles the skills ask for"
+  },
+  {
+   "path": "tests/skills/script-fixes.test.mjs",
+   "why": "searched: nothing covers this unit"
+  },
+  {
+   "path": "tests/skills/skill-scripts.test.mjs",
+   "why": "searched: nothing covers this unit"
+  }
+ ],
+ "not_read": [],
+ "seeds": [],
+ "findings": [
+  {
+   "id": "R4-SKAUDIT-01",
+   "area": "1.15",
+   "area_name": "Documentation",
+   "severity": "Medium",
+   "reason": "an audit of \"my uncommitted changes\" silently leaves out every new file and every staged file",
+   "title": "The audit scope for uncommitted changes misses new and staged files",
+   "location": [
+    "core/skills/audit/SKILL.md:18"
+   ],
+   "symbol": "1. Choose the audit, Scope, current changes",
+   "evidence": "SKILL.md:18 \"current changes: uncommitted (`git diff --name-only`)\". Scratch repo with a modified, a staged and an untracked file: the command printed only the modified one; git status listed \" M a\", \"A  staged.js\", \"?? untracked.js\".",
+   "scenario": "The owner says \"audit my changes\" before a commit. The agent runs the uncommitted form. New files (usually the bulk of a feature) and staged files are not in the list, are not audited, and the report does not say so.",
+   "root_cause": "`git diff --name-only` compares the working tree with the index only.",
+   "fix": "Uncommitted = `git diff --name-only HEAD` plus `git ls-files --others --exclude-standard`; say that both lists together are the scope. Keep the staged form for \"staged only\".",
+   "fix_files": [
+    "core/skills/audit/SKILL.md"
+   ],
+   "test_idea": "Text test: the uncommitted form in the rendered audit skill names HEAD and ls-files --others; or run the quoted commands in a scratch repo with the three file states.",
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-SKAUDIT-02",
+   "area": "1.15",
+   "area_name": "Documentation",
+   "severity": "Medium",
+   "reason": "a \"clean\" code-health result while ESLint, mypy or dotnet format never ran",
+   "title": "code-health promises every analyzer, but the plan it runs prints only the first ready one per stack",
+   "location": [
+    "core/skills/code-health/SKILL.md:3",
+    "core/skills/code-health/SKILL.md:14",
+    "core/skills/security-audit/SKILL.md:12",
+    "core/skills/optimize-performance/scripts/plan.mjs:479"
+   ],
+   "symbol": "step 4 (Baseline); printRole",
+   "evidence": "code-health/SKILL.md:14 \"run every analyzer, linter and type check the plan prints\". Run: node project with tsc and eslint installed and declared printed one line, \"analyze   ready    npx tsc --noEmit\"; Python project with ruff, mypy, pyright, bandit, pip-audit printed only \"ruff check .\" and \"bandit\".",
+   "scenario": "Owner: \"clean up and lint this project\". The plan prints one analyze line per stack. The agent runs tsc, fixes it, reports all analyzers clean. ESLint (declared in the project) and the other options of stacks.json were never named, so the report does not list them as \"could not run\" either. Same for pip-audit in security-audit.",
+   "root_cause": "printRole returns at the first ready option (right for tests or profiling, where one tool is enough); analyze and security options are complementary, not alternatives.",
+   "fix": "In plan.mjs print every option of the roles analyze and security that is ready (and the missing ones the project declares), or add an --all switch that code-health, security-audit and the audit baseline pass. Until then the two skills must say that the plan names one tool per role and that the other configured linters and type checks have to be run too.",
+   "fix_files": [
+    "core/skills/optimize-performance/scripts/plan.mjs",
+    "core/skills/code-health/SKILL.md",
+    "core/skills/security-audit/SKILL.md",
+    "tests/skills/optimize-performance.test.mjs"
+   ],
+   "fix_skill": "tdd",
+   "test_idea": "Node fixture that declares typescript and eslint with both bins present: the analyze role must name both.",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-SKAUDIT-03",
+   "area": "1.18",
+   "area_name": "Data handling",
+   "severity": "Medium",
+   "reason": "a secret found by the audit is copied into a report file that may be committed",
+   "title": "The audit skill requires a code quote as evidence and has no exception for secrets",
+   "location": [
+    "core/skills/audit/SKILL.md:43",
+    "core/skills/audit/SKILL.md:45",
+    "core/skills/audit/references/briefs.md:19",
+    "core/skills/audit/references/severity.md:7",
+    "core/skills/audit/references/severity.md:14"
+   ],
+   "symbol": "4. Findings, registry, report; auditor brief",
+   "evidence": "SKILL.md:43 \"evidence (a code quote under 15 words, command output or an observed step)\"; severity.md:7 \"leaked production key in the repo\" is its own critical example. No file under core/skills/audit mentions redaction; security-audit/SKILL.md:16 says \"A found secret is never printed, quoted or copied\".",
+   "scenario": "An auditor of area 1.3 finds a hard-coded key. The brief demands a quote for every finding (\"A finding without evidence is not reported\"), so the key line goes into the finding JSON, into the registry `.agents/project/audit-<date>.md` (a tracked file in git mode \"tracked\") and into the owner report. The general \"never print secrets\" rule stands against an explicit evidence format.",
+   "root_cause": "The evidence rule was written for ordinary code; the exception lives only in security-audit, which auditors that work from the brief do not load.",
+   "fix": "Add to SKILL.md section 4 and to the auditor and verifier briefs: for a secret or personal data the evidence is `path:line` and its kind, never the value; the fix always includes rotation.",
+   "fix_files": [
+    "core/skills/audit/SKILL.md",
+    "core/skills/audit/references/briefs.md",
+    "core/skills/audit/references/severity.md"
+   ],
+   "verified_live": false,
+   "test_idea": "Text test: the rendered auditor brief holds the \"never the value\" line; an eval with a planted fake key asserts that the value is absent from the registry.",
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "windows_only": false
+  },
+  {
+   "id": "R4-SKAUDIT-04",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Medium",
+   "reason": "a wrong path or glob gives the same clean verdict as a real clean scan, also with --gate",
+   "title": "pair_scan.py reports \"nothing one-ended found\" when it scanned no file at all",
+   "location": [
+    "core/skills/wired-one-end-hunter/scripts/pair_scan.py:92",
+    "core/skills/wired-one-end-hunter/scripts/pair_scan.py:146",
+    "core/skills/wired-one-end-hunter/scripts/pair_scan.py:161",
+    "core/skills/wired-one-end-hunter/scripts/pair_scan.py:192"
+   ],
+   "symbol": "walk, main",
+   "evidence": "Runs: `--root /no/such --gate`, `--src \"source/**/*.ts\" --gate` and `--src \"src\\**\\*.ts\" --gate` each printed \"summary: nothing one-ended found\" and exited 0, on a tree with a dead event. A missing --allow file is ignored without a word (pair_scan.py:161).",
+   "scenario": "The agent mistypes the root, uses Windows backslashes in a glob, or a project gate keeps an old folder name after a move. The scan reads zero files and says that nothing is wrong; with --gate the check stays green for good.",
+   "root_cause": "os.walk swallows a missing root and the script never counts the files it read.",
+   "fix": "Exit 2 with one line when --root is not a folder, when no file matched --src, or when the --allow file does not exist; turn backslashes in globs into \"/\"; print the number of files scanned in the summary.",
+   "fix_files": [
+    "core/skills/wired-one-end-hunter/scripts/pair_scan.py",
+    "tests/skills/long-run-skills.test.mjs"
+   ],
+   "fix_skill": "tdd",
+   "test_idea": "Missing root, a --src that matches nothing and a missing allow file each exit 2; the summary names the file count.",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-SKAUDIT-05",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Medium",
+   "reason": "a disabled listener, a main cause of \"nothing happens\", is reported as wired",
+   "title": "pair_scan.py counts commented-out code as a producer or consumer",
+   "location": [
+    "core/skills/wired-one-end-hunter/scripts/pair_scan.py:155",
+    "core/skills/wired-one-end-hunter/scripts/pair_scan.py:16"
+   ],
+   "symbol": "main (match loop)",
+   "evidence": "Run on two files, `// bus.on(\"quiet\", show)` and `bus.emit(\"quiet\")`: \"summary: nothing one-ended found\". The header (line 16) warns only of \"false positives\".",
+   "scenario": "Someone commented out the connect line while debugging. The feature is green and does nothing. The skill sends the agent to pair_scan.py, which drops the key because it saw both ends, so the real defect is not among the candidates.",
+   "root_cause": "The patterns run over the raw text, comments included.",
+   "fix": "Before matching, skip hits on a line whose text before the match starts a line comment (`#` for .gd, `//` for js/ts and similar), and name what still stays unseen (block comments, strings) in the header as possible false negatives.",
+   "fix_files": [
+    "core/skills/wired-one-end-hunter/scripts/pair_scan.py",
+    "tests/skills/long-run-skills.test.mjs"
+   ],
+   "fix_skill": "tdd",
+   "test_idea": "A commented-out on() with a live emit() reports PRODUCED-NOT-CONSUMED, for js and gd.",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-SKAUDIT-06",
+   "area": "1.1",
+   "area_name": "Code quality",
+   "severity": "Low",
+   "reason": "different events with \"/\" or spaces in the name merge into one key and hide each other",
+   "title": "pair_scan.py cuts keys at characters outside its class, so unrelated channels look paired",
+   "location": [
+    "core/skills/wired-one-end-hunter/scripts/pair_scan.py:38",
+    "core/skills/wired-one-end-hunter/scripts/pair_scan.py:39",
+    "core/skills/wired-one-end-hunter/scripts/pair_scan.py:43",
+    "core/skills/wired-one-end-hunter/scripts/pair_scan.py:44",
+    "core/skills/wired-one-end-hunter/scripts/pair_scan.py:106"
+   ],
+   "symbol": "PRESETS js-events, godot-groups; keys_of",
+   "evidence": "Run: `bus.emit(\"user/created\")` and `bus.on(\"user/deleted\")` give \"summary: nothing one-ended found\" (both become \"user\"). Godot: add_to_group(\"npc-enemy\") is read as \"npc\", while groups=[\"npc-enemy\"] in a .tscn gives \"npc-enemy\", reported as PRODUCED-NOT-CONSUMED although a script queries it.",
+   "scenario": "A project names events \"area/action\" or \"order placed\", or Godot groups with a hyphen. Dead events vanish from the list and live groups are listed as dead.",
+   "root_cause": "The key group matches `[\\w:.-]+` or `\\w+` without requiring the closing quote; keys_of splits .tscn group lists on the same class.",
+   "fix": "Capture up to the matching closing quote (for example `([\"'`])((?:(?!\\1).)+)\\1` with the key as the used group) in all presets, and split .tscn group lists by their quoted strings.",
+   "fix_files": [
+    "core/skills/wired-one-end-hunter/scripts/pair_scan.py",
+    "tests/skills/long-run-skills.test.mjs"
+   ],
+   "fix_skill": "tdd",
+   "test_idea": "user/created against user/deleted gives two rows; the group npc-enemy added in a scene and queried in a script gives none.",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-SKAUDIT-07",
+   "area": "1.1",
+   "area_name": "Code quality",
+   "severity": "Low",
+   "reason": "common producer and consumer forms are misread, so rows are wrong in both directions",
+   "title": "The pair_scan.py presets miss await, typed emits and .jsx, and take disconnect() for a listener",
+   "location": [
+    "core/skills/wired-one-end-hunter/scripts/pair_scan.py:34",
+    "core/skills/wired-one-end-hunter/scripts/pair_scan.py:42",
+    "core/skills/wired-one-end-hunter/scripts/pair_scan.py:43"
+   ],
+   "symbol": "PRESETS",
+   "evidence": "Runs: a signal used only through `await done` is listed PRODUCED-NOT-CONSUMED; `x.disconnect(\"off_only\", g)` alone makes an emitted signal count as consumed; `bus.emit<Foo>('generic')` and `new CustomEvent<Foo>('typed')` are not seen; a listener in v.jsx is not read (\"src\": .ts .tsx .js .mjs). Every engine signal (pressed, timeout, body_entered) is listed CONSUMED-NOT-PRODUCED.",
+   "scenario": "On a Godot 4 project the list is filled with engine signals and awaited signals, and a signal that is only ever disconnected is missing; on a React project in .jsx every event looks unconsumed.",
+   "root_cause": "The pattern `connect\\(\\s*[\"'&]+` also matches inside \"disconnect(\", and the presets cover only the plainest forms.",
+   "fix": "Add `await <name>` as a consumer, a word boundary before connect, an optional `<...>` before the parenthesis, and .jsx, .cjs, .mts and .cts; with a declare pattern, put consumed names that no file declares into their own kind (engine or library signal).",
+   "fix_files": [
+    "core/skills/wired-one-end-hunter/scripts/pair_scan.py",
+    "tests/skills/long-run-skills.test.mjs"
+   ],
+   "fix_skill": "tdd",
+   "test_idea": "One gd and one js fixture with each form and its expected row.",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-SKAUDIT-08",
+   "area": "1.20",
+   "area_name": "Compatibility",
+   "severity": "Low",
+   "reason": "on Windows a Tests folder counts as product code, which hides test-only wiring",
+   "title": "pair_scan.py compares test folder names with letter case although Windows ignores it",
+   "location": [
+    "core/skills/wired-one-end-hunter/scripts/pair_scan.py:80",
+    "core/skills/wired-one-end-hunter/scripts/pair_scan.py:140",
+    "core/skills/wired-one-end-hunter/scripts/pair_scan.py:141",
+    "core/skills/wired-one-end-hunter/scripts/pair_scan.py:93",
+    "core/skills/wired-one-end-hunter/scripts/pair_scan.py:132"
+   ],
+   "symbol": "is_test; walk (skip_dirs)",
+   "evidence": "pair_scan.py:80 \"Windows file names compare without regard to case\", yet line 141 tests `(\"/\" + folder + \"/\") in (\"/\" + rel)`. Run with os.name set to nt on t/Tests/a.ts: `--tests tests` gives \"nothing one-ended found\", `--tests \"tests/**\"` gives TEST-ONLY-CONSUMER.",
+   "scenario": "A Unity or .NET project keeps tests in `Tests/`. The default test list (\"tests\", \"test\") does not match it, so a listener that exists only in a test counts as real and the dead event is not listed. Skipped folders (`Build`, `Out`) have the same problem.",
+   "root_cause": "Only the glob branch got the case rule.",
+   "fix": "Compare the folder names and the skip list in lower case when os.name is nt.",
+   "fix_files": [
+    "core/skills/wired-one-end-hunter/scripts/pair_scan.py",
+    "tests/skills/long-run-skills.test.mjs"
+   ],
+   "fix_skill": "tdd",
+   "windows_only": true,
+   "test_idea": "Windows-only test: Tests/a.ts with --tests tests gives TEST-ONLY-CONSUMER.",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "verified_live": true
+  },
+  {
+   "id": "R4-SKAUDIT-09",
+   "area": "1.15",
+   "area_name": "Documentation",
+   "severity": "Medium",
+   "reason": "the prescribed proof step fails in its usual case and leaves the fix taken out of the tree",
+   "title": "The A/B proof saves the whole diff, so the patch does not apply again after only the fix was reverted",
+   "location": [
+    "core/skills/wired-one-end-hunter/SKILL.md:34"
+   ],
+   "symbol": "3. Prove it with the right test, Prove teeth",
+   "evidence": "SKILL.md:34 \"save your fix with `git diff > <temp>/fix.patch`, revert it with the ... tool\". Run (src.js and test.js changed, src.js reverted): \"error: patch failed: test.js:1 / error: test.js: patch does not apply\", exit 1; src.js stayed reverted.",
+   "scenario": "The red test was added to an existing test file and the fix to a source file. The agent saves the diff, takes the fix out, sees red, then applies the patch: git apply refuses all of it because the test change is already there. stash and restore are blocked, so the agent retypes the fix by hand.",
+   "root_cause": "The diff is not limited to the files that get reverted.",
+   "fix": "Write `git diff -- <fix files> > <temp>/fix.patch` and `git apply <temp>/fix.patch`; a new source file is not in the diff, so copy it to <temp> first.",
+   "fix_files": [
+    "core/skills/wired-one-end-hunter/SKILL.md"
+   ],
+   "test_idea": "Text test: the rendered line holds `git diff -- `; or run the documented steps in a scratch repo.",
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-SKAUDIT-10",
+   "area": "1.20",
+   "area_name": "Compatibility",
+   "severity": "Low",
+   "reason": "the branch scope command fails in PowerShell, with a clear error",
+   "title": "The merge-base form of the branch scope does not work in PowerShell",
+   "location": [
+    "core/skills/audit/SKILL.md:18"
+   ],
+   "symbol": "1. Choose the audit, Scope, the branch against its base",
+   "evidence": "SKILL.md:18 \"`git diff --name-only $(git merge-base HEAD <base>)...HEAD`\". PowerShell 7 passes two arguments (\"[464bf09...]\" and \"[...HEAD]\"); git prints its usage text, exit 129. In bash the same line works.",
+   "scenario": "In Codex or Copilot (PowerShell shells) \"audit my branch\" starts with a page of git usage text; the agent has to find another form by itself.",
+   "root_cause": "PowerShell ends an argument after a leading `$(...)`; and three dots already mean \"from the merge base\", so the substitution is not needed.",
+   "fix": "Use `git diff --name-only <base>...HEAD` in every client, as worktree-item-pipeline does; change eval 2 to match.",
+   "fix_files": [
+    "core/skills/audit/SKILL.md",
+    "core/skills/audit/evals/evals.json"
+   ],
+   "clients": [
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Text test over all rendered skills: no `$(...)` directly followed by other argument text in the copilot and codex renders.",
+   "fix_skill": "none",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-SKAUDIT-11",
+   "area": "1.15",
+   "area_name": "Documentation",
+   "severity": "Low",
+   "reason": "an agent that copies the custom-pair example gets a traceback",
+   "title": "The custom regex example in the pair_scan.py header has doubled backslashes",
+   "location": [
+    "core/skills/wired-one-end-hunter/scripts/pair_scan.py:5"
+   ],
+   "symbol": "module docstring, usage",
+   "evidence": "Line 5 shows `--produce 'emit\\\\(\\\\s*[\"\\\\x27]([\\\\w:.-]+)'`. Run as written: \"re.PatternError: missing ), unterminated subpattern at position 6\" with a traceback; with single backslashes it works. --help does not print the docstring, so the source text is what a reader copies.",
+   "scenario": "SKILL.md:26 says \"its header lists the forms\". The agent reads the file, copies the example for its own event bus and gets a Python traceback.",
+   "root_cause": "The docstring is not a raw string, so the backslashes were doubled for Python and not for the reader.",
+   "fix": "Make the docstring raw (r\"\"\") with single backslashes, pass it to argparse as the description, and turn a re.error into one line with exit 2.",
+   "fix_files": [
+    "core/skills/wired-one-end-hunter/scripts/pair_scan.py",
+    "tests/skills/long-run-skills.test.mjs"
+   ],
+   "test_idea": "Run the usage example taken from the header against a fixture; a bad regex exits 2 with one line.",
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-SKAUDIT-12",
+   "area": "1.15",
+   "area_name": "Documentation",
+   "severity": "Low",
+   "reason": "the command fails, and when completed it counts .test.tsx files as product code",
+   "title": "The pair_scan.py command in the site-engine adapter cannot run and overrides the test patterns",
+   "location": [
+    "core/skills/wired-one-end-hunter/adapters/site-engine.md:10"
+   ],
+   "symbol": "Channels, events",
+   "evidence": "site-engine.md:10 \"`pair_scan.py --preset js-events --src \"src/**/*.ts*\" --tests \"**/*.test.ts\"`\". Run: \"error: the following arguments are required: --root\". With --root and a listener only in a.test.tsx: \"nothing one-ended found\"; without --tests: \"TEST-ONLY-CONSUMER\".",
+   "scenario": "The agent runs the adapter line. It fails; after adding --root, a component event whose only listener is a .test.tsx file is hidden.",
+   "root_cause": "--tests replaces the defaults, and the pattern covers fewer files than --src.",
+   "fix": "Use `python -I -X utf8 \"{{agents:skills-dir}}/wired-one-end-hunter/scripts/pair_scan.py\" --root . --preset js-events --src \"src/**/*.ts*\"` without --tests (the defaults cover test and spec files and __tests__).",
+   "fix_files": [
+    "core/skills/wired-one-end-hunter/adapters/site-engine.md"
+   ],
+   "test_idea": "Text test: every pair_scan.py command in the skill and its adapters has --root.",
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-SKAUDIT-13",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Low",
+   "reason": "a wrong --size hangs the script and fills the RAM",
+   "title": "batch_plan.py loops forever with --size 0 or a negative size",
+   "location": [
+    "core/skills/audit/scripts/batch_plan.py:63",
+    "core/skills/audit/scripts/batch_plan.py:86",
+    "core/skills/audit/scripts/batch_plan.py:89"
+   ],
+   "symbol": "main",
+   "evidence": "`--size 0` with one item: no output, killed by timeout after 10 s (exit 124). Line 89 `len(batches[b][\"items\"]) < a.size` is never true, and line 88 appends a new batch on each turn.",
+   "scenario": "An agent passes 0 for \"no limit\". The process uses a full core and grows until it is killed.",
+   "root_cause": "--size is not checked.",
+   "fix": "Refuse a size below 1 through bad_input (exit 2).",
+   "fix_files": [
+    "core/skills/audit/scripts/batch_plan.py",
+    "tests/skills/long-run-skills.test.mjs"
+   ],
+   "fix_skill": "tdd",
+   "test_idea": "--size 0 and --size -1 exit 2 with one line.",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-SKAUDIT-14",
+   "area": "1.20",
+   "area_name": "Compatibility",
+   "severity": "Low",
+   "reason": "two helpers can get the same file in one batch when it is spelled in two ways",
+   "title": "batch_plan.py treats src/a.ts, src\\a.ts and ./src/A.ts as different files",
+   "location": [
+    "core/skills/audit/scripts/batch_plan.py:84",
+    "core/skills/audit/scripts/batch_plan.py:89",
+    "core/skills/audit/scripts/batch_plan.py:104"
+   ],
+   "symbol": "main",
+   "evidence": "Three items with the files \"src/a.ts\", \"src\\\\a.ts\" and \"./src/A.ts\" all land in one batch: \"B1: A(H), B(H), C(H)\". SKILL.md:52 promises \"batches with **disjoint files**\".",
+   "scenario": "Fix items are merged from several auditors, some with Windows paths from tool output. Two parallel helpers edit the same file and their merge conflicts.",
+   "root_cause": "Paths are compared as raw strings.",
+   "fix": "Compare a normalised key (backslashes to \"/\", no leading \"./\", lower case) and keep the given spelling for the output.",
+   "fix_files": [
+    "core/skills/audit/scripts/batch_plan.py",
+    "tests/skills/long-run-skills.test.mjs"
+   ],
+   "fix_skill": "tdd",
+   "test_idea": "The three spellings land in three successive batches.",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-SKAUDIT-15",
+   "area": "1.15",
+   "area_name": "Documentation",
+   "severity": "Low",
+   "reason": "the agent must read the script source to learn the input format",
+   "title": "The audit skill never names the JSON fields of items.json, and its own fix item format has other names",
+   "location": [
+    "core/skills/audit/SKILL.md:52",
+    "core/skills/audit/references/briefs.md:40",
+    "core/skills/audit/scripts/batch_plan.py:4"
+   ],
+   "symbol": "5. Fixing; Fix item block",
+   "evidence": "SKILL.md:52 \"fix items (format in `references/briefs.md`), then `python ... batch_plan.py\" items.json`\"; briefs.md:44 gives a Markdown block with \"Severity high\". Only batch_plan.py:4 shows {\"id\",\"sev\",\"files\",\"waits\",\"last\"}.",
+   "scenario": "The agent writes the fix items as briefs.md shows, turns them into JSON with \"severity\": \"high\" and gets \"has sev None; use C, H, M or L\", then has to open the script.",
+   "root_cause": "The hand-over between the Markdown fix item and the script input is not written down.",
+   "fix": "Add the one-line JSON shape with sev, files, waits and last under \"Fix item block\" in briefs.md.",
+   "fix_files": [
+    "core/skills/audit/references/briefs.md"
+   ],
+   "test_idea": "Run the JSON example of briefs.md through batch_plan.py.",
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-SKAUDIT-16",
+   "area": "1.15",
+   "area_name": "Documentation",
+   "severity": "Low",
+   "reason": "auditors are asked for data that their fixed return format has no place for",
+   "title": "The auditor brief asks for seed verdicts but its return format has no field for them, nor for a title",
+   "location": [
+    "core/skills/audit/references/briefs.md:9",
+    "core/skills/audit/references/briefs.md:18",
+    "core/skills/audit/references/briefs.md:19",
+    "core/skills/audit/references/briefs.md:38",
+    "core/skills/audit/references/briefs.md:55"
+   ],
+   "symbol": "Auditor brief",
+   "evidence": "briefs.md:9 \"Seed hypotheses (verify each: confirmed / narrowed / stale / wrong, with evidence)\"; line 18 \"Return ONLY compact findings\"; the field list on line 19 has no title and no seed result, while the registry row (line 38) needs a title and line 55 needs \"Seeds not filed, with reasons\".",
+   "scenario": "An auditor rejects two seeds. By the format it returns findings only, so the coordinator cannot tell a rejected seed from one that was never checked, and invents the titles itself.",
+   "root_cause": "The return format was not updated with the seed step and the registry columns.",
+   "fix": "Return {findings: [... with title], seeds: [{seed, result, evidence}], not_checked: [{area, why}]}.",
+   "fix_files": [
+    "core/skills/audit/references/briefs.md"
+   ],
+   "verified_live": false,
+   "test_idea": "Text test: every registry column has a field of the auditor format.",
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "windows_only": false
+  },
+  {
+   "id": "R4-SKAUDIT-17",
+   "area": "1.15",
+   "area_name": "Documentation",
+   "severity": "Low",
+   "reason": "with auto, areas that git and config can answer are skipped for a wrong reason and some domains are never mentioned",
+   "title": "The auto rule of areas.md contradicts its own table and says nothing about domains 5, 9, 13 and 14",
+   "location": [
+    "core/skills/audit/references/areas.md:8",
+    "core/skills/audit/references/areas.md:247",
+    "core/skills/audit/references/areas.md:248",
+    "core/skills/audit/references/areas.md:252",
+    "core/skills/audit/references/areas.md:254",
+    "core/skills/audit/references/areas.md:208"
+   ],
+   "symbol": "auto",
+   "evidence": "areas.md:8 \"never 7, 11 or 12 (owner data only)\", but 12.1, 12.2, 12.6 and 12.8 list \"git history\" or \"config\" as evidence. Domains 5, 9, 13 and 14 are neither picked nor excluded, although 9.6 and 13.1 need only code and config.",
+   "scenario": "\"Audit the whole project\" with auto: licences and trackers (9.5, 9.6), alerting (13.1), CI and release practice (12.1, 12.8) are left out, and the skill gives no reason that the report could state.",
+   "root_cause": "The auto rule was written per domain, the evidence per area.",
+   "fix": "State the rule by evidence: auto takes the domains named and, from 5, 9, 12, 13 and 14, the areas whose evidence is code, config, docs or git history; areas with only owner data are never picked by auto. Print the domains left out.",
+   "fix_files": [
+    "core/skills/audit/references/areas.md"
+   ],
+   "verified_live": false,
+   "test_idea": "Script test: a domain that auto calls \"owner data only\" has no row with other evidence.",
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "windows_only": false
+  },
+  {
+   "id": "R4-SKAUDIT-18",
+   "area": "1.15",
+   "area_name": "Documentation",
+   "severity": "Low",
+   "reason": "the named skill has no tool for the job",
+   "title": "areas.md sends load, soak and build-size checks to skill measure, which has only tokei and hyperfine",
+   "location": [
+    "core/skills/audit/references/areas.md:19",
+    "core/skills/audit/references/areas.md:66",
+    "core/skills/audit/references/areas.md:194",
+    "core/skills/measure/SKILL.md:6"
+   ],
+   "symbol": "Checked by (1.6, 2.26, 8.8)",
+   "evidence": "areas.md:194 \"measure (load and soak runs) when the owner allows them\"; measure/SKILL.md:6 covers `tokei` and `hyperfine` only. The load tools (k6, oha, autocannon, locust) are the `load` role of optimize-performance (stacks.json).",
+   "scenario": "The auditor of 1.6 or 8.8 loads measure, finds no way to put load on a server, and marks the area not checked although the plan script would name a tool.",
+   "root_cause": "The skill that owns load tools is optimize-performance.",
+   "fix": "Name `optimize-performance (plan.mjs --roles load)` in 1.6 and 8.8; for 2.26 name the build output size read from the build folder.",
+   "fix_files": [
+    "core/skills/audit/references/areas.md"
+   ],
+   "verified_live": false,
+   "test_idea": "none beyond a text check that areas naming load runs name optimize-performance.",
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "windows_only": false
+  },
+  {
+   "id": "R4-SKAUDIT-19",
+   "area": "1.15",
+   "area_name": "Documentation",
+   "severity": "Low",
+   "reason": "a read-only audit can end up editing code or adding tests",
+   "title": "The read-only audit baseline points at skills whose steps fix code, without limiting them to measuring",
+   "location": [
+    "core/skills/audit/SKILL.md:25",
+    "core/skills/audit/SKILL.md:8",
+    "core/skills/code-health/SKILL.md:16",
+    "core/skills/security-audit/SKILL.md:14",
+    "core/skills/test-coverage/SKILL.md:15"
+   ],
+   "symbol": "2. Evidence baseline",
+   "evidence": "audit/SKILL.md:8 \"Read-only: the audit writes nothing but its registry\"; line 25 runs `code-health`, `security-audit` and `test-coverage`, whose bodies say \"Fix findings at the root\", \"upgrade it by the rules of skill dependency-upgrades\" and \"Add tests\". No line says which steps apply.",
+   "scenario": "The agent loads code-health for the baseline. Its step 3 wants failing tests fixed first and step 5 fixes findings, so files change before the owner has seen a finding or agreed to a fix.",
+   "root_cause": "The audit names whole skills where it needs only their plan and baseline steps.",
+   "fix": "Add one sentence to section 2: from these skills only the plan and baseline steps run (code-health 1 and 4, security-audit 1 and 3, test-coverage 1 and 3); a failing test or finding becomes a finding, nothing is fixed.",
+   "fix_files": [
+    "core/skills/audit/SKILL.md"
+   ],
+   "verified_live": false,
+   "test_idea": "Eval: an audit of a project with a lint error leaves `git status` clean.",
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "windows_only": false
+  },
+  {
+   "id": "R4-SKAUDIT-20",
+   "area": "1.8",
+   "area_name": "Testing",
+   "severity": "Low",
+   "reason": "most rules of both scripts can break without a red test",
+   "title": "The Godot presets, --gate and --allow of pair_scan.py and the wait, last and cycle rules of batch_plan.py have no test",
+   "location": [
+    "tests/skills/long-run-skills.test.mjs:118",
+    "tests/skills/long-run-skills.test.mjs:174",
+    "core/skills/wired-one-end-hunter/scripts/pair_scan.py:30",
+    "core/skills/wired-one-end-hunter/scripts/pair_scan.py:193",
+    "core/skills/audit/scripts/batch_plan.py:70",
+    "core/skills/audit/scripts/batch_plan.py:98"
+   ],
+   "symbol": "batch_plan.py and pair_scan.py tests",
+   "evidence": "A search of tests/ for godot-signals, godot-groups, DECLARED-ONLY and \"cycle in waits\" finds nothing, and --gate and --allow are never passed to pair_scan.py. The only passing batch_plan.py case has three items without waits or last.",
+   "scenario": "A change to the .tscn group parsing, the allowlist or the order of \"last\" items goes through the suite unnoticed. The wrong results of this unit (keys, disconnect, await) sat in untested presets.",
+   "root_cause": "Tests were added per audit finding, not per documented rule.",
+   "fix": "Add one fixture per preset, a gate and allow case (exit 0 and 1), and batch_plan.py cases for waits, last after every ordinary batch, the cycle exit and the hot-file chain.",
+   "fix_files": [
+    "tests/skills/long-run-skills.test.mjs"
+   ],
+   "fix_skill": "tdd",
+   "verified_live": false,
+   "test_idea": "As in the fix; check each by breaking the rule once.",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "windows_only": false
+  },
+  {
+   "id": "R4-SKAUDIT-21",
+   "area": "1.15",
+   "area_name": "Documentation",
+   "severity": "Low",
+   "reason": "the adapter of one project is not found by the stated name rule",
+   "title": "The adapter rule \"<repo-folder-name>.md\" cannot find site-engine.md",
+   "location": [
+    "core/skills/audit/SKILL.md:10",
+    "core/skills/audit/adapters/site-engine.md:3",
+    "core/skills/wired-one-end-hunter/adapters/site-engine.md:3",
+    "core/skills/SKILLS-INDEX.md:3"
+   ],
+   "symbol": "Adapter",
+   "evidence": "SKILL.md:10 \"`adapters/<repo-folder-name>.md` when one exists\"; the adapter file is site-engine.md, while the folder it describes is \"site-engine CMS and Businesses\" (adapters/site-engine.md:3).",
+   "scenario": "The agent works in that folder, looks for an adapter with the folder name, finds none and goes on without the domains, the baseline commands and the \"never submit a live form\" limits of the adapter (the project profile still catches part of it).",
+   "root_cause": "Adapter names are short project names; the rule asks for the folder name.",
+   "fix": "Say in both skills and the index: list the adapters folder and take the one whose name or first lines match the project, or give each adapter a line with the folder names it serves.",
+   "fix_files": [
+    "core/skills/audit/SKILL.md",
+    "core/skills/wired-one-end-hunter/SKILL.md",
+    "core/skills/SKILLS-INDEX.md"
+   ],
+   "verified_live": false,
+   "test_idea": "none (text rule).",
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "windows_only": false
+  }
+ ]
+}

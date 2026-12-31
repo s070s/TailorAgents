@@ -1,0 +1,130 @@
+{
+ "packet": "w2-skrest-p2",
+ "tasks": [
+  {
+   "task": "OAP-AUD4-W2-SKREST-06",
+   "outcome": "fixed",
+   "commits": [
+    "project-tasks: the skill says a list option of edit replaces the whole list, edit prints the old and new number, and new criteria keep the shared verification method"
+   ],
+   "why": "The skill says that a list option of edit replaces the whole list and that new criteria clear the stored results; edit prints the old and new number of each replaced list (files, requirements, criteria, depends_on). Done with R4-SKPROJ-04, as pairs.md asks: --verify is in the edit line of the skill, and new criteria without --verify keep the method all the old ones share, else source_inspection.",
+   "tests": [
+    "tests/core/tasks.test.mjs > edit says how many entries a replaced list had and has, and keeps the method its criteria share"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "renamed_tests": [],
+   "windows_checks": [],
+   "options": [],
+   "patch": ""
+  },
+  {
+   "task": "OAP-AUD4-W2-SKREST-07",
+   "outcome": "fixed",
+   "commits": [
+    "stop-stale-processes: an idle job that sleeps inside a script, follows a file in any tail or Get-Content form or holds a nested session is asked about, not stopped"
+   ],
+   "why": "An idle job of an open session is ASK when a sleep.exe or a process of this client runs below it, and for tail with any flag group holding f (-fn 100, -200f) and Get-Content, gc, cat or type with -Wait. The skill says that idle is not the same as finished. tail -n 5 and gc -Tail 5 stay STOP.",
+   "tests": [
+    "tests/skills/stop-stale-processes.test.mjs > <client> > open sessions: a job that waits inside a script, follows a file or holds a nested session is ASK, though idle"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "renamed_tests": [],
+   "windows_checks": [
+    "changed without a Windows run: node tools/run-tests.mjs tests/skills/stop-stale-processes.test.mjs tests/hooks/sweep.test.mjs",
+    "a real job of an open session that runs a polling script (sleep 60 inside the file) shows sleep.exe below it and is an ASK line"
+   ],
+   "options": [],
+   "patch": ""
+  },
+  {
+   "task": "OAP-AUD4-W2-SKREST-08",
+   "outcome": "fixed",
+   "commits": [
+    "stop-stale-processes: a sure leftover with an editor or another program of the user below it is asked about by name instead of stopped with it, and key agents stay out of the tree"
+   ],
+   "why": "A sure leftover (orphan or idle job) with a program below it that is no Git tool, shell, agent-kind program, test browser (with its helper processes) or console helper is ASK as a whole and the line names the program. mintty, ssh-agent and gpg-agent stay out of the tree. Side effect: a helper such as esbuild.exe below a leftover also turns it into a question.",
+   "tests": [
+    "tests/skills/stop-stale-processes.test.mjs > <client> > a program of the user below a sure leftover makes it ASK, names the program and is not stopped; key agents stay out",
+    "tests/skills/stop-stale-processes.test.mjs > <client> > open sessions: an old idle job with a program of the user below it is ASK"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "renamed_tests": [],
+   "windows_checks": [
+    "changed without a Windows run: node tools/run-tests.mjs tests/skills/stop-stale-processes.test.mjs tests/hooks/sweep.test.mjs",
+    "an editor opened from a leftover job shell is named in an ASK line"
+   ],
+   "options": [],
+   "patch": ""
+  },
+  {
+   "task": "OAP-AUD4-W2-SKREST-09",
+   "outcome": "fixed",
+   "commits": [
+    "sweep, stop-stale-processes: when Git Bash's process table cannot be read, a node or PowerShell that looks parentless is left running and asked about, since a live Git Bash may have started it"
+   ],
+   "why": "readMsysTable tells \"no Git Bash on this PC\" (null, as before) from \"the query failed\" (logged in hooks.log). After a failed query the skill lists everything as ASK, open-session jobs too, keeps Git programs out of the tree and prints one note; the sweep stops no node, PowerShell or browser. The sweep still stops a wait loop in Git's own launcher (git\\bin\\bash.exe), which only a Windows program starts: that is the existing test the verifier wants kept.",
+   "tests": [
+    "tests/skills/stop-stale-processes.test.mjs > <client> > Git Bash's table unreadable: nothing is a sure leftover, what looks parentless is ASK, and a note says so",
+    "tests/skills/stop-stale-processes.test.mjs > <client> > open sessions: with Git Bash's table unreadable an idle job is ASK, since not all that runs below it is known",
+    "tests/hooks/sweep.test.mjs > <client> > sweep: with Git Bash's table unreadable, a node or PowerShell that looks parentless is not stopped: a live Git Bash may have started it"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "renamed_tests": [],
+   "windows_checks": [
+    "changed without a Windows run: node tools/run-tests.mjs tests/skills/stop-stale-processes.test.mjs tests/hooks/sweep.test.mjs"
+   ],
+   "options": [],
+   "patch": ""
+  },
+  {
+   "task": "OAP-AUD4-W2-SKREST-10",
+   "outcome": "fixed",
+   "commits": [
+    "stop-stale-processes: an ASK line names every program that stops with it on indented below lines, and step 1 describes the lines as they are printed"
+   ],
+   "why": "Each ASK line is followed by one indented \"below <pid>: <pid> <name> ...\" line per process that stops with it, secrets masked; steps 1 and 3 of the skill describe it. A PID below an ASK line is still refused by --stop-ids.",
+   "tests": [
+    "tests/skills/stop-stale-processes.test.mjs > <client> > --stop-ids stops an approved ASK line with what is below it, and refuses a PID that starts no line"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "renamed_tests": [],
+   "windows_checks": [],
+   "options": [],
+   "patch": ""
+  },
+  {
+   "task": "OAP-AUD4-W2-SKREST-11",
+   "outcome": "fixed",
+   "commits": [
+    "stop-stale-processes: --stop takes the PIDs of the STOP lines that were shown, so a job listed as ASK is never stopped by a second look, and the skill repeats the named age in the stop steps"
+   ],
+   "why": "--stop takes the PIDs of the STOP lines that were shown and stops only those still judged STOP; a named one that is ASK or no line now, and a STOP line that was not named, are printed as left running. A bare --stop ends with exit 2. The list ends with the ready command. Steps 1, 2 and 4 now also say how --min-age-minutes counts and that it is repeated, which is the text fix of R4-DIFF4-02. The existing tests that called a bare --stop now name the PIDs, as the finding asks; their expected verdicts are unchanged.",
+   "tests": [
+    "tests/skills/stop-stale-processes.test.mjs > <client> > --stop stops only the named STOP lines: a job listed as ASK stays, though its next sample is quiet",
+    "tests/skills/stop-stale-processes.test.mjs > <client> > --stop leaves a process it was not given running, also one below a named line, and names one that is no leftover any more",
+    "tests/skills/stop-stale-processes.test.mjs > <client> > bad arguments exit 2 and stop nothing"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "renamed_tests": [],
+   "windows_checks": [
+    "changed without a Windows run: node tools/run-tests.mjs tests/skills/stop-stale-processes.test.mjs tests/hooks/sweep.test.mjs",
+    "the test \"--stop stops a real process by its PID ...\" runs only on Windows and its call was changed"
+   ],
+   "options": [],
+   "patch": ""
+  }
+ ],
+ "needs_files": [
+  "tests/core/tasks.test.mjs (test of tasks.mjs, changed)",
+  "core/hooks/cc/sweep.js (caller of readMsysTable, one line changed)",
+  "core/skills/stop-stale-processes/evals/evals.json (eval 1 names the PIDs, changed)",
+  "core/project/README.md (NOT changed, not in the packet: its edit line lacks [--verify method], and its edit bullet should add \"without --verify new criteria keep the method all the old ones share\"; belongs to OAP-AUD4-W3-SKREST-18)"
+ ],
+ "notes": "Final scoped run (logs/skrest2-final): 375 tests, 8 failures, all in baseline.json (sweep.test.mjs: ping missing, case-sensitive folders). R4-DIFF4-02 (OAP-AUD4-W3-SKREST-22) is done with task 11 and R4-SKPROJ-04 (part of OAP-AUD4-W3-SKREST-18) with task 06, except core/project/README.md. New made-up PIDs in the tests start at 999000, because a run leaves out its own parent chain and small PIDs collided with it once here; older tests in that file still use small ones. Not fixed, no finding covers it: the automatic sweep (withToolDescendants in procscan.js) still stops every program below an orphaned heavy.mjs run, an editor included; the same cause as task 08."
+}

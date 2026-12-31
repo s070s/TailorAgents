@@ -1,0 +1,230 @@
+{
+ "unit": "PB1",
+ "verdicts": [
+  {
+   "id": "R4-PB1-01",
+   "verdict": "confirmed",
+   "severity": "Medium",
+   "why": "Ran it: a heredoc of 12000 four-digit lines plus \"sleep 1\" 6.7-7.2 s, 30000 one-letter lines 20 s, \"sleep 1\" and 60000 line breaks 33 s, a git commit -F - heredoc of 20000 short lines with the word sleep 11 s; 12000 lines without sleep under 0.7 s. Ordinary text is far from the limit (1500 lines of 35 characters: under 1 s), so Medium, not High. On Claude Code the 10 s hook time-out lets the call run; the OpenCode, Copilot and Codex adapters refuse a guard that ran out of time, so there it is only a false refusal.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "speed fix, no verdict changes",
+   "better_fix": "As proposed. Tried on a copy: with [^\\S\\n]* in the four patterns every input above passes in under 0.7 s, and waits split over lines (do / line break / sleep 5, a function body, then / sleep 60) stay refused. pre-bash.test.mjs and sweep.test.mjs show no failure caused by it (the only one not in the Linux baseline was a sweep masking test that passed on the second run).",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-PB1-02",
+   "verdict": "confirmed",
+   "severity": "Medium",
+   "why": "Ran all forms: tail -100f, -5f, -fn20, docker logs -f, docker compose logs -f / --follow, kubectl logs -f and journalctl -f are allowed; tail -f, ssh host tail -f and docker logs --tail 20 -f web are refused. The pattern at line 697 has no digit in its flag group and catches docker logs only through the word tail in --tail. No decision accepts it (D-50 covers the Monitor tool only).",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "adds blocks only",
+   "better_fix": "As proposed, but keep the inner-command look-through wide: sudo tail -F, wsl tail -f, xargs tail -f and ssh/docker exec are refused today and must stay refused.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-PB1-03",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Ran all seven forms: each is refused as following a log, while git log --oneline --follow tail.js (flag before the word) is allowed. The rule tests the word anywhere in the masked text of the command.",
+   "how": "run",
+   "route": "fix-here-win",
+   "route_why": "narrow false block in a guard",
+   "better_fix": "One change with R4-PB1-02. Forms that become allowed: rg tail ... --follow/-F, git add tail.ts -f, git log tail.js --follow, docker build -t tail -f Dockerfile, node scripts/tail.mjs --follow, Start-Process ... -ArgumentList cat -Wait. Stay refused: tail -f/-F/--follow, Get-Content/gc/cat/type -Wait, and tail behind sudo, ssh host, wsl, xargs, docker/kubectl exec.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-PB1-04",
+   "verdict": "confirmed",
+   "severity": "Medium",
+   "why": "Ran it in the background: the rg -c, cat status and (Get-Process msbuild).Count loops are allowed; the same waits as until rg -q and while (Get-Process msbuild) are refused as having no time limit. LOOP_BOUND takes any -lt/-gt before a word. The sweep stops such a shell only once the program that started it is gone, so within a long session it runs on.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "adds blocks only",
+   "better_fix": "The left side has more good forms than the fix names; all of these are allowed today and must stay so: $sw.Elapsed.TotalSeconds -lt 60 (a property, stopwatch not in the name), $n++ -lt 30 and (++$n) -lt 30, (( SECONDS < 600 )), $(date +%s) -ge $end, [ $i -lt \"$max\" ]. So refuse only when the left side is a $( ) without date, a quoted command output, or a ( ) / property that ends in .Count or .Length; leave everything else as a bound.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-PB1-05",
+   "verdict": "confirmed",
+   "severity": "Medium",
+   "why": "Ran it: all nine forms pass without an ask; dotnet add package, cargo install, go install, docker push, docker --context x push and firebase deploy ask. docker compose -f a.yml push passes too. The project form is the documented dotnet syntax. D-82 set these asks on purpose and does not accept the gap.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "adds asks only; the native rules are generated from the policy",
+   "better_fix": "As proposed; keep dotnet add <project> reference and cargo +nightly build without an ask (both allowed today). docker compose push needs -f/-p/--project-name read as value flags of compose. Codex and Copilot refuse an ask without a native rule, and a prefix rule cannot hold a free project path, so the hint there has to name a form that asks (dotnet add package from the project folder).",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-PB1-06",
+   "verdict": "severity_changed",
+   "severity": "Critical",
+   "why": "Ran it: git -C core checkout <file>, with an absolute -C, with --work-tree and in PowerShell are allowed; git checkout <file>, cd core && git checkout policy and git -C core restore policy are refused. In a scratch repo git -C d checkout f overwrote the uncommitted edit. By the rubric a destructive command that runs without its block in an ordinary form is Critical, and git -C is the usual form for a worktree or second repo. The glob half is wider than written: the unquoted git checkout *.md, ?EADME.md and git checkout :/ are allowed too and really discard edits. PB3 reports the same defect (R4-PB3-01, -02).",
+   "how": "run",
+   "route": "fix-here-win",
+   "route_why": "adds blocks only; folder resolution differs on Windows",
+   "better_fix": "Keep testing the present folders (context.cwd, context.inputCwd) and add the -C folders (applied in order, a relative one below the one before) and --work-tree; do not replace the list, or some of today's blocks go. commandDirectories resolves every -C against the start folders only, so it does not add them up. Treat a word that holds * ? [ or starts with : as a path (no branch name can hold them).",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-PB1-07",
+   "verdict": "confirmed",
+   "severity": "Medium",
+   "why": "Ran it: every listed form is allowed, in the background too (npm run start:dev), and the neighbours npm run dev, uvicorn, npx tsc -w, npx next dev and npm run build:watch are refused. One example is wrong: tsc -bw ends at once with \"Unknown compiler option '-bw'\" (run with TypeScript 6.0.3), so it needs no rule; rollup -cw is a real form.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "adds blocks only",
+   "better_fix": "Do not match dev, start, serve or preview as the last part of a script name: build:dev, db:start and deploy:dev end by themselves and are allowed today. Match only when the first part is one of them and no later part is build, setup, install, migrate, seed, test, lint, deps, clean or stop; watch may be the first or last part. Leave the short group -bw out for tsc.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-PB1-08",
+   "verdict": "confirmed",
+   "severity": "Medium",
+   "why": "Ran it: the four exclude forms are refused and the same commands without the exclude are allowed. Also refused: --exclude='.env*', zip -x \"*.env\", diff -r -x .env, robocopy /XF .env, and tar --exclude .env in PowerShell. withoutExcludeValues runs only for the PowerShell cmdlets of EXCLUDE_COMMANDS. PB3 reports the same defect (R4-PB3-07).",
+   "how": "run",
+   "route": "fix-here-win",
+   "route_why": "narrow false block in a guard",
+   "better_fix": "Limit it by program: --exclude (glued or next word) for tar, rsync and diff (-x too for diff), the list after -x/--exclude up to the next switch or a lone @ for zip, the list after /XF and /XD up to the next switch for robocopy. Not -x of rsync or tar (other meanings). Stay refused: tar -cf - .env, --exclude-from .env, tar -X .env, zip x.zip .env.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-PB1-09",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Ran all seven forms: refused as a sleep. The neighbours npm test # sleep 60, rg \"foo|sleep 60\", a note in single quotes without backquotes and cat > file <<EOF are allowed, so it needs a separator, bracket or backquote right before the word. D-87 records what is blanked and does not accept these.",
+   "how": "run",
+   "route": "fix-here-win",
+   "route_why": "narrow false block in a guard",
+   "better_fix": "Leave out the last part (blank a single-quoted word of any program that is no shell or runner): it would let through ssh host 'sleep 100', wsl, docker exec, su -c, xargs and every wrapper missing from the list. Blank only the words after a script file of node or python (node tools/x.mjs note T1 '...', not after -e or -c). The rest of the fix stands; cat <<EOF | bash stays refused.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-PB1-10",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Ran it: both forms and a plain sleep 60 & are refused, while a finite background loop (for i in $(seq 1 100); do sleep 5; done) & is allowed; node app.js & sleep 40 is rightly refused. checkLongSleep and checkSleepWords look at run_in_background only.",
+   "how": "run",
+   "route": "fix-here-win",
+   "route_why": "narrow false block in a guard",
+   "better_fix": "As proposed, but both checkLongSleep and checkSleepWords must skip the detached sleep, or the second one still refuses. Unbounded loops sent to the background stay refused.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-PB1-11",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Ran all forms in PowerShell: allowed, and ping -n 100 localhost and timeout /t 100 /nobreak are refused. ping is the part that matters: timeout.exe ends at once with an error when its input is redirected, as it mostly is under an agent's shell tool (known Windows behaviour, not run here).",
+   "how": "run",
+   "route": "fix-here-win",
+   "route_why": "adds blocks only; Windows programs",
+   "better_fix": "As proposed; also refuse ping -t (never ends, allowed today). waitloop.js is shared with the sweep, so a changed WAIT_COMMANDS also changes which orphaned shells it stops: run sweep.test.mjs. Read a bare timeout <n> as a wait only in PowerShell and cmd text and only when no command follows the number.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-PB1-12",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Ran it in PowerShell: sc.exe query, qc and stop are refused as \"shell writes to query/qc/stop\"; in Bash sc.exe query is allowed. commandName drops .exe before POWERSHELL_WRITE_ALIASES is read.",
+   "how": "run",
+   "route": "fix-here-win",
+   "route_why": "narrow false block in a guard",
+   "better_fix": "Let only the reading verbs through (query, queryex, qc, qdescription, qfailure, enumdepend, sdshow, also after a \\\\server name). sc.exe stop, delete, create and config are refused today, if by accident; opening them is an owner decision, so keep them refused, with a message that names the service change. sc x.txt a stays refused (tests/core/pre-bash.cases.json:2215).",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-PB1-13",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Ran it: fd -C / foo, -C ~ foo and -C C:/ foo are allowed; --base-directory C:/ and fd foo C:/ are refused. FD_ROOT_FLAGS lacks -C, which is the short form of --base-directory in fd; fd is not installed here, so that part is known fd behaviour and was not run (one fd --help settles it).",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "adds a block only",
+   "better_fix": "As proposed, with two additions: searchRoots treats only the flag text --base-directory as a base, so -C must be mapped to it or relative roots resolve wrongly; and -C belongs in OPTION_VALUE_FLAGS for fd too, since fd -C \"$d\" foo asks today as if $d were an option.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-PB1-14",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Ran it: a quoted heredoc of 51 colour printf lines is refused as nesting more than 100 deep, 40 lines pass, 101 lines of echo \":(\" are refused. bracketDepth counts the raw text on purpose (its comment says quotes are ignored), but unclosed brackets add up over lines.",
+   "how": "run",
+   "route": "fix-here-win",
+   "route_why": "narrow false block in a guard",
+   "better_fix": "Leave out only the bodies of quoted heredocs that cat, tee or git read. bracketDepth is called once, on the whole command, so a body fed to bash or pwsh would be read as a nested script without any depth limit. The rule for [ after an escape character is safe everywhere.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-PB1-15",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Ran it: git config list --global, get --global user.name and --global user.name ask; --global --list and --global --get do not. --get-urlmatch --global asks as well. Each is a read in git.",
+   "how": "run",
+   "route": "fix-here-win",
+   "route_why": "narrow false ask in a guard",
+   "better_fix": "Fix it in pre-bash only. The native OpenCode rules (git config *--global*) and Codex prefix rules come from the policy and may go on asking; narrowing them is an owner matter. Count as a read: get or list as the word right after config, --get-urlmatch, or exactly one word after the flags with none of --unset, --unset-all, --add, --replace-all, --edit, -e, --remove-section, --rename-section.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-PB1-16",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Ran it: HUSKY=0, LEFTHOOK=0 and SKIP=x before git commit, export HUSKY=0; and $env:HUSKY=0; are allowed; --no-verify and core.hooksPath are refused. No decision covers it. PB3 reports the same defect (R4-PB3-15).",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "adds blocks only",
+   "better_fix": "Leave out PRE_COMMIT_ALLOW_NO_CONFIG: it only lets a commit pass when the repo has no pre-commit config and skips no hook.",
+   "duplicate_of": "",
+   "settles": ""
+  }
+ ],
+ "new_findings": [
+  {
+   "id": "R4-PB1-V1",
+   "area": "1.2",
+   "area_name": "Guards",
+   "fix_files": [
+    "core/policy/shell-policy.json",
+    "tests/core/pre-bash.cases.json"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "copilot",
+    "codex"
+   ],
+   "windows_only": false,
+   "verified_live": true,
+   "severity": "Low",
+   "reason": "a change of the global git config runs without the ask set for it, in a form an agent seldom writes",
+   "title": "git config --global --show-scope <key> <value> changes the global config without the ask",
+   "location": [
+    "core/policy/shell-policy.json:621"
+   ],
+   "symbol": "policy entry git-config-global, unless",
+   "evidence": "Hook runs, all allowed without an ask: \"git config --global --show-scope user.name x\", \"git config --show-scope --global commit.gpgsign false\", \"git config --system --show-scope a.b c\". git 2.43 in a scratch home: git config --global --show-scope user.name x ends with 0 and writes name = x to ~/.gitconfig. The same with --show-origin is refused by git itself (exit 129, only applicable to --get and --list).",
+   "scenario": "An agent that has just read a value with --show-scope repeats the command with a new value. The global config changes and no question is asked.",
+   "root_cause": "The unless list takes --show-scope as the sign of a read, but git accepts that flag with a write as well.",
+   "fix": "Drop --show-scope from the unless list of git-config-global. A read with it still has --get or --list, or is a key without a value (R4-PB1-15), so do both in one change.",
+   "test_idea": "git config --global --show-scope user.name x expects ask; git config --global --show-scope --list and --show-scope --get user.name expect 0.",
+   "route": "fix-here",
+   "route_why": "adds an ask only"
+  }
+ ]
+}

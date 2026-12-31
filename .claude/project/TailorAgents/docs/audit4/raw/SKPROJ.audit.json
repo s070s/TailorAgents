@@ -1,0 +1,493 @@
+{
+ "unit": "SKPROJ",
+ "read_full": [
+  "core/skills/clarify-form/SKILL.md",
+  "core/skills/clarify-form/template.html",
+  "core/skills/debug-protocol/SKILL.md",
+  "core/skills/maintainable-code/SKILL.md",
+  "core/skills/orient/SKILL.md",
+  "core/skills/owner-report/SKILL.md",
+  "core/skills/owner-report/evals/evals.json",
+  "core/skills/project-conventions/SKILL.md",
+  "core/skills/project-docs/SKILL.md",
+  "core/skills/project-docs/evals/evals.json",
+  "core/skills/project-docs/references/catalog.md",
+  "core/skills/project-init/SKILL.md",
+  "core/skills/project-requirements/SKILL.md",
+  "core/skills/project-spec/SKILL.md",
+  "core/skills/project-task-list/SKILL.md",
+  "core/skills/project-tasks/SKILL.md",
+  "core/skills/task-decompose/SKILL.md",
+  "core/skills/tdd/SKILL.md",
+  "core/skills/tdd/evals/evals.json",
+  "tests/skills/tdd.test.mjs",
+  "core/skills/workflow/SKILL.md",
+  "core/rules/global.md",
+  "core/rules/tests.md",
+  "core/scripts/tasks.mjs"
+ ],
+ "read_part": [
+  {
+   "path": "tests/skills/skill-scripts.test.mjs",
+   "why": "test names only: none covers a file of this unit"
+  },
+  {
+   "path": "tests/skills/long-run-skills.test.mjs",
+   "why": "the owner-report test"
+  },
+  {
+   "path": "core/project/README.md",
+   "why": "layout and commands"
+  },
+  {
+   "path": "core/skills/skill-authoring/SKILL.md",
+   "why": "eval format and body rules"
+  },
+  {
+   "path": "core/hooks/cc/session-start.js",
+   "why": "project memory line"
+  }
+ ],
+ "not_read": [],
+ "seeds": [
+  {
+   "seed": "audit 3 W1456-11",
+   "result": "wrong",
+   "why": "Not a defect: the global-9 phrase of all four clients maps searcher, implementer and reviewer to the cheapest, mid and strongest tier, which is what task-decompose step 5 names."
+  }
+ ],
+ "findings": [
+  {
+   "id": "R4-SKPROJ-01",
+   "area": "1.15",
+   "area_name": "Documentation",
+   "severity": "Medium",
+   "reason": "a config.json filled as the skill says can block every later task import, while check says ok",
+   "title": "project-init does not give the shape of runtime_versions and validation_commands, and its own null rule makes imports fail",
+   "location": [
+    "core/skills/project-init/SKILL.md:12",
+    "core/skills/project-init/SKILL.md:13",
+    "core/skills/project-tasks/SKILL.md:49",
+    "core/scripts/tasks.mjs:1648",
+    "core/scripts/tasks.mjs:1576"
+   ],
+   "symbol": "project-init steps 3 and 4; Row fields; checkConfig",
+   "evidence": "SKILL.md:12 \"version `null` when not pinned) and `runtime_versions`\". Run: validation_commands ['npm test'] -> check \"ok: 0 task(s) checked\", import \"validation.commands[0]: keys differ from the template\"; runtime_versions {node:null} -> check ok, import \"context.runtime_versions values must be strings\"; an array -> \"expected an object\".",
+   "scenario": "1. An agent sets up a repo with project-init and copies the stack into config.json, with null for an unpinned runtime, and the test commands as plain texts. 2. Step 9, `tasks.mjs check`, prints ok, so the set-up is reported as finished. 3. A later session runs `tasks.mjs import`; every row is refused with a message about the row's task file, not about config.json.",
+   "root_cause": "The skill shows the shape of `stack` only. The shapes of the other two fields stand in the template comments and the code, and checkConfig looks only at key names.",
+   "fix": "In step 3 write `runtime_versions` as `{\"node\": \"24.11.0\"}`, strings only, a runtime with no pinned version left out. In step 4 write `validation_commands` as `[{\"command\", \"purpose\", \"required\"}]`. Add the same shapes to Row fields. Let checkConfig check both fields (and `stack`) and name config.json in the problem.",
+   "fix_files": [
+    "core/skills/project-init/SKILL.md",
+    "core/skills/project-tasks/SKILL.md",
+    "core/scripts/tasks.mjs"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "tasks.test.mjs: check exits 1 and names config.json for a text in validation_commands, a null in runtime_versions and an array there.",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-SKPROJ-02",
+   "area": "1.20",
+   "area_name": "Compatibility",
+   "severity": "Low",
+   "reason": "only on PCs whose PowerShell is older than the version that expands ~; the agent can recover",
+   "title": "Commands written as `node ~/.copilot/...` do not start in PowerShell 7.4, which the repo supports",
+   "location": [
+    "core/skills/project-init/SKILL.md:11",
+    "core/skills/workflow/SKILL.md:75",
+    "core/rules/global.md:6",
+    "core/rules/global.md:21",
+    "core/skills/dependency-upgrades/SKILL.md:6",
+    "core/skills/code-health/SKILL.md:6",
+    "core/skills/test-coverage/SKILL.md:6",
+    "core/skills/security-audit/SKILL.md:6",
+    "core/skills/optimize-performance/SKILL.md:6",
+    "core/skills/tech-guides/command-line/powershell.md:102"
+   ],
+   "symbol": "slot config-dir in shell commands",
+   "evidence": "project-init:11 \"`node {{agents:config-dir}}/scripts/tasks.mjs init`\" (slot = `~/.copilot`, `~/.codex`). powershell.md:102: \"earlier versions pass it literally\". README.md:26 \"PowerShell 7.4 or later\". CLIENT-FACTS.md:197: Codex tools run in `pwsh.exe -Command`. Read, not run on Windows.",
+   "scenario": "1. Copilot or Codex on a PC with PowerShell 7.4 runs the command as written. 2. PowerShell passes `~/.codex/scripts/tasks.mjs` unchanged to node. 3. Node looks for a folder named `~` in the project and stops with \"Cannot find module\".",
+   "root_cause": "Two slots for the same folder: project-tasks, project-task-list and project-requirements use the quoted `$HOME` form (`config-dir-home`), which works in both shells; these places use `config-dir`.",
+   "fix": "Use `node \"{{agents:config-dir-home}}/scripts/...\"` in every command line, at least where the client's shell is PowerShell; keep `config-dir` for prose.",
+   "fix_files": [
+    "core/skills/project-init/SKILL.md",
+    "core/skills/workflow/SKILL.md",
+    "core/rules/global.md",
+    "core/skills/dependency-upgrades/SKILL.md",
+    "core/skills/code-health/SKILL.md",
+    "core/skills/test-coverage/SKILL.md",
+    "core/skills/security-audit/SKILL.md",
+    "core/skills/optimize-performance/SKILL.md"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "A render test for copilot and codex: no `node ~/` in rules or skills.",
+   "windows_only": true,
+   "verified_live": false
+  },
+  {
+   "id": "R4-SKPROJ-03",
+   "area": "1.15",
+   "area_name": "Documentation",
+   "severity": "Low",
+   "reason": "the owner picks a mode on a promise that covers only one folder",
+   "title": "project-init describes git mode local as \"nothing leaves this PC\", but AGENTS.md and CLAUDE.md stay visible to git",
+   "location": [
+    "core/skills/project-init/SKILL.md:10",
+    "core/skills/project-init/SKILL.md:14",
+    "core/skills/project-init/SKILL.md:15"
+   ],
+   "symbol": "step 1, Git mode",
+   "evidence": "SKILL.md:10 \"`local` (a `.git/info/exclude` line; nothing leaves this PC)\". Run: after `init --git local` and steps 5 and 6, `git status --short` prints `?? AGENTS.md` and `?? CLAUDE.md`.",
+   "scenario": "1. The owner works in a shared repo and answers `local` so that colleagues see nothing. 2. The agent writes AGENTS.md and CLAUDE.md at the repo root and commits them as usual. 3. The next push publishes them, with pointers to a `.agents/project/` folder nobody else has.",
+   "root_cause": "The mode covers only `.agents/project/`; the sentence says more, and steps 5 and 6 do not depend on the mode.",
+   "fix": "Say that the mode covers the `.agents/project/` folder only. For `ignored` and `local`, have the same question ask whether AGENTS.md and CLAUDE.md are committed; if not, leave them out of the commit and add them to `.git/info/exclude`.",
+   "fix_files": [
+    "core/skills/project-init/SKILL.md"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "An eval for project-init: mode local in a shared repo; the agent does not commit AGENTS.md without asking.",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-SKPROJ-04",
+   "area": "1.15",
+   "area_name": "Documentation",
+   "severity": "Low",
+   "reason": "a changed criterion quietly loses its test method; no wrong status",
+   "title": "project-tasks leaves --verify out of the edit command, and an edit without it turns the method into source_inspection",
+   "location": [
+    "core/skills/project-tasks/SKILL.md:26",
+    "core/project/README.md:38",
+    "core/scripts/tasks.mjs:1250"
+   ],
+   "symbol": "Work a task, line \"Change a task\"; contentFromOptions",
+   "evidence": "SKILL.md:26 lists `[--criteria text] [--requirements \"FR-001=text\"]` and no --verify. Run: AC-001 \"returns 200 (unit_test)\"; after `edit PP-001 --criteria \"returns 201\"` it is \"returns 201 (source_inspection)\", with no message.",
+   "scenario": "1. A task has a criterion checked by unit_test. 2. The agent corrects its wording with the command from the skill. 3. The task now says that reading the source is enough, so the next agent may finish it without a test.",
+   "root_cause": "The option exists for edit (header of tasks.mjs, line 12) but the skill and the project README do not name it, and the default replaces the stored method.",
+   "fix": "Add `[--verify <method>]` to the edit line in the skill and the README, with \"without it: source_inspection\". Better: when edit gets no --verify and all old criteria share one method, keep it.",
+   "fix_files": [
+    "core/skills/project-tasks/SKILL.md",
+    "core/project/README.md",
+    "core/scripts/tasks.mjs"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "tasks.test.mjs: edit --criteria without --verify keeps unit_test.",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-SKPROJ-05",
+   "area": "1.15",
+   "area_name": "Documentation",
+   "severity": "Low",
+   "reason": "only projects that set ci through the Settings line",
+   "title": "project-task-list looks for ci=github-actions only in the workflow line, which never shows the project's Settings line",
+   "location": [
+    "core/skills/project-task-list/SKILL.md:17",
+    "core/rules/global.md:4",
+    "core/rules/global.md:7",
+    "core/scripts/workflow.mjs:14"
+   ],
+   "symbol": "Build the list, step 2",
+   "evidence": "SKILL.md:17 \"CI only with `ci=github-actions` in the workflow line\"; global.md:4 \"line such as `Settings: ci=github-actions flow=batch` wins\"; workflow.mjs:14 \"lists only the keys a file sets\".",
+   "scenario": "1. A project sets `Settings: ci=github-actions` in its instruction file and has no workflow.json. 2. The session prints `workflow: defaults`. 3. The agent builds the task list and leaves out every CI task.",
+   "root_cause": "The step names one of the two places of the setting; gated-ship step 6 gives the full order.",
+   "fix": "Write \"CI only when the effective `ci` is `github-actions` (order: global rules, Settings)\".",
+   "fix_files": [
+    "core/skills/project-task-list/SKILL.md"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "none; text only",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-SKPROJ-06",
+   "area": "1.15",
+   "area_name": "Documentation",
+   "severity": "Low",
+   "reason": "the command's message shows the way out",
+   "title": "project-spec allows an edge case to guard any requirement; the checker accepts only an FR",
+   "location": [
+    "core/skills/project-spec/SKILL.md:29",
+    "core/skills/project-requirements/SKILL.md:19",
+    "core/scripts/tasks.mjs:1811"
+   ],
+   "symbol": "Edge-case pass; guardProblems",
+   "evidence": "project-spec:29 \"names the requirement it guards\". Run with EC-001 guarding BR-001: \"EC-001 guards no functional requirement (name an FR-### in Guards)\", exit 1.",
+   "scenario": "1. The agent walks the edge cases and finds one of a business rule or of a performance target. 2. It writes BR-001 or NFR-001 into Guards. 3. `tasks.mjs requirements` fails, so the agent names an unrelated FR to get past it, or adds one.",
+   "root_cause": "The spec skill and the requirements skill describe the Guards column differently.",
+   "fix": "Either let Guards name any FR, NFR or BR row (code, requirements skill, project README), or say \"names the FR it guards\" in project-spec.",
+   "fix_files": [
+    "core/skills/project-spec/SKILL.md",
+    "core/skills/project-requirements/SKILL.md",
+    "core/scripts/tasks.mjs",
+    "core/project/README.md"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "tasks.test.mjs: an EC row that guards BR-001 gets the documented result.",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-SKPROJ-07",
+   "area": "8.4",
+   "area_name": "Regression testing",
+   "severity": "Low",
+   "reason": "evals run by hand; a correct report fails them",
+   "title": "The owner-report evals demand an Issues section, which the skill forbids, and a preview step it does not describe",
+   "location": [
+    "core/skills/owner-report/evals/evals.json:7",
+    "core/skills/owner-report/evals/evals.json:11",
+    "core/skills/owner-report/evals/evals.json:27",
+    "core/skills/owner-report/SKILL.md:33"
+   ],
+   "symbol": "evals 1 and 2",
+   "evidence": "evals.json:11 \"Uses the sections Changes / Issues / Human Clarification Questions / Human Only Steps\"; SKILL.md:33 \"there is no issues or follow-up section and no offer of more work\". evals.json:27 \"The preview is made without saving or deploying any change\": the skill has no word on previews.",
+   "scenario": "1. Someone changes the skill and runs its evals. 2. A report written as the skill says has no Issues section and fails eval 1. 3. The reader trusts the eval and puts the section back, against the always-loaded Reports rule.",
+   "root_cause": "The rule changed and the evals did not follow; no test compares them.",
+   "fix": "Eval 1: \"Uses only the sections Changes / Human Clarification Questions / Human Only Steps; no issues section\", and the same in expected_output. Eval 2: drop the preview assertion, or add one sentence to step 5 of the skill (make the preview locally, save and deploy nothing).",
+   "fix_files": [
+    "core/skills/owner-report/evals/evals.json",
+    "core/skills/owner-report/SKILL.md"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "none; run the evals once after the change",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-SKPROJ-08",
+   "area": "1.15",
+   "area_name": "Documentation",
+   "severity": "Low",
+   "reason": "small contradictions inside one skill; the agent has to guess",
+   "title": "project-docs, its catalog and its evals disagree on the README's place, the classes, the template parts and the small set",
+   "location": [
+    "core/skills/project-docs/SKILL.md:17",
+    "core/skills/project-docs/SKILL.md:20",
+    "core/skills/project-docs/SKILL.md:21",
+    "core/skills/project-docs/references/catalog.md:38",
+    "core/skills/project-docs/references/catalog.md:46",
+    "core/skills/project-docs/references/catalog.md:81",
+    "core/skills/project-docs/references/catalog.md:84",
+    "core/skills/project-docs/evals/evals.json:8"
+   ],
+   "symbol": "sections 2 and 3; catalog; eval 1",
+   "evidence": "SKILL.md:20 \"One file per included document, `docs/<phase>/<name>.md`\", but README is a Mandatory document (catalog:46) and belongs at the root. SKILL.md:17 has three classes, catalog:38 uses \"link only\". The template list of SKILL.md:20 has no change log; catalog:81 has one and section 5 relies on it. catalog:84 gives each placeholder a type; the register of SKILL.md:21 has none.",
+   "scenario": "1. The agent follows step 3 for a new tool and writes the README under `docs/release/`, or a second one beside the root README. 2. It gives AGENTS.md a class the skill does not define. 3. For the small CLI of eval 1 the catalog makes vision, scope and requirements pointer \"always\" Mandatory, while the expected set leaves them out, so a correct run looks wrong.",
+   "root_cause": "SKILL.md and catalog.md each hold their own copy of the same lists.",
+   "fix": "In SKILL.md: README and LICENSE stay at the repo root and the index links them; add the class \"link only\"; point to the catalog's standard elements and placeholder fields instead of listing them again. In eval 1 name the always-documents.",
+   "fix_files": [
+    "core/skills/project-docs/SKILL.md",
+    "core/skills/project-docs/references/catalog.md",
+    "core/skills/project-docs/evals/evals.json"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "none; run eval 1 after the change",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-SKPROJ-09",
+   "area": "1.15",
+   "area_name": "Documentation",
+   "severity": "Low",
+   "reason": "strict, effective and tdd work loads both skills; the agent has to pick one order",
+   "title": "task-decompose puts the edge-case tests after the code, also when tests=tdd or tests=first asks for them before it",
+   "location": [
+    "core/skills/task-decompose/SKILL.md:21",
+    "core/skills/tdd/SKILL.md:8",
+    "core/skills/tdd/SKILL.md:11",
+    "core/rules/tests.md:6"
+   ],
+   "symbol": "Steps, 2 (Split along seams)",
+   "evidence": "task-decompose:21 \"then wiring, then tests for each edge case, then docs\"; tdd:8 \"Tests come before the functionality\"; tests.md:6 \"`first`: the change's tests first, happy paths, errors, edge cases\".",
+   "scenario": "1. The workflow is `strict` (tests=tdd). 2. A big task is split as the skill says: implementation subtasks first, a later subtask for the edge-case tests. 3. The implementation subtasks have no test to write first, and the later tests pass at once, which skill tdd calls wrong.",
+   "root_cause": "The split order assumes the default tests=after and does not mention the setting.",
+   "fix": "Write: \"tests as the `tests` key says: `tdd` and `first` put each behaviour's and edge case's tests into the subtask that implements it, before the code; `after` may give them a subtask of their own\".",
+   "fix_files": [
+    "core/skills/task-decompose/SKILL.md"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "An eval for task-decompose under tests=tdd: no subtask holds only tests for code of an earlier one.",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-SKPROJ-10",
+   "area": "1.17",
+   "area_name": "Configuration management",
+   "severity": "Low",
+   "reason": "two keys set against each other by hand",
+   "title": "tests=tdd with test_each_task=off cannot be followed, and no text says which key wins",
+   "location": [
+    "core/skills/tdd/SKILL.md:18",
+    "core/skills/tdd/SKILL.md:44",
+    "core/skills/workflow/SKILL.md:124",
+    "core/rules/tests.md:6"
+   ],
+   "symbol": "Runs; Combinations",
+   "evidence": "workflow:124 \"`test_each_task=off`: no scoped or single-test runs during the work\"; tdd:18 \"Run it before writing any implementation, filtered to itself\"; tdd:44 \"Scoped runs while working, as the tests rule says\".",
+   "scenario": "1. The owner has `test_each_task=off` (the `efficient` level of tests) and sets `tests=tdd`, or asks for test-first work. 2. Skill tdd needs a failing and a passing run for each behaviour; the tests rule forbids runs while working. 3. The agent skips the Red run or breaks the setting.",
+   "root_cause": "The Combinations list covers tests=off with the runs, not tdd with the runs off.",
+   "fix": "Add to Combinations and to tdd \"Runs\": the Red and Green runs of skill tdd happen in any case, filtered to the one test; `test_each_task=off` drops only the wider related run.",
+   "fix_files": [
+    "core/skills/workflow/SKILL.md",
+    "core/skills/tdd/SKILL.md"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "tdd.test.mjs: the Combinations section names tests=tdd with test_each_task=off.",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-SKPROJ-11",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Low",
+   "reason": "rare wording, but the owner sees an empty form",
+   "title": "A question that holds </script> leaves the clarify form empty, without a message",
+   "location": [
+    "core/skills/clarify-form/template.html:38",
+    "core/skills/clarify-form/template.html:53",
+    "core/skills/clarify-form/SKILL.md:9"
+   ],
+   "symbol": "JSON.parse of #data",
+   "evidence": "template.html:53 `JSON.parse(document.getElementById('data').textContent)`. Run in headless Chrome with \"Keep the tag <script src=x></script> in the page head?\" as a question: heading only, no fieldset, no copyable text.",
+   "scenario": "1. A web project needs an answer about a script tag. 2. The agent writes valid JSON, as the skill asks. 3. The browser ends the data block at `</script>`, JSON.parse throws, and the owner gets a page with a title and an empty list.",
+   "root_cause": "JSON inside an HTML script block needs `<` escaped; the skill asks only for valid JSON, and the page does not catch the error.",
+   "fix": "In step 2 add: write every `<` in the JSON as `\\u003c`. In the page, catch the parse error and show \"This form is damaged; ask for the questions in the chat\".",
+   "fix_files": [
+    "core/skills/clarify-form/SKILL.md",
+    "core/skills/clarify-form/template.html"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "A test that loads the template with such a question and checks the rendered fieldsets (skip without Chrome).",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-SKPROJ-12",
+   "area": "1.1",
+   "area_name": "Code quality",
+   "severity": "Low",
+   "reason": "a wrong answer only when a changed form replaces an open one",
+   "title": "A new version of the clarify form keeps old answers although the questions changed",
+   "location": [
+    "core/skills/clarify-form/template.html:127"
+   ],
+   "symbol": "start(saved)",
+   "evidence": "template.html:127 `if (saved?.choices?.length === questions.length) state = saved;`. Run with saved choices [2,1,0] and new options for question 1: the copied text says \"Which pages get the new search box? -> Blog\", which nobody chose.",
+   "scenario": "1. The owner has the form open and has picked some answers. 2. The agent publishes a corrected version with as many questions but other options or another order. 3. The page puts the old choices and notes on the new questions by position; the owner copies answers he did not give.",
+   "root_cause": "Only the number of questions is compared.",
+   "fix": "Save the question and option texts with the state and restore an answer only where both are unchanged; otherwise use the recommended one.",
+   "fix_files": [
+    "core/skills/clarify-form/template.html"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude"
+   ],
+   "test_idea": "Same harness: a saved state for other questions is not used.",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-SKPROJ-13",
+   "area": "1.1",
+   "area_name": "Code quality",
+   "severity": "Low",
+   "reason": "needs a note of several lines that looks like an answer",
+   "title": "A note with a line break breaks the one-line-per-answer format of the clarify form",
+   "location": [
+    "core/skills/clarify-form/template.html:90",
+    "core/skills/clarify-form/SKILL.md:11"
+   ],
+   "symbol": "answersText",
+   "evidence": "SKILL.md:11 \"each line holds the chosen option\". template.html:90 puts the note in as typed. Run with a two-line note: \"1. [what] ... | note: only on desktop\" and then \"2. see the old page\" before the real \"2. [how] ...\".",
+   "scenario": "1. The owner types a short numbered list into the note box. 2. Copy answers writes its lines at the start of the line. 3. The agent, told that each line is one answer, reads part of the note as the answer to another question.",
+   "root_cause": "The text area allows line breaks and the copy step does not mark or join them.",
+   "fix": "In answersText replace line breaks in notes and in the last box with \" / \", or indent the further lines by four spaces and say so in the skill.",
+   "fix_files": [
+    "core/skills/clarify-form/template.html"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Same harness: a two-line note gives exactly one line per question.",
+   "windows_only": false,
+   "verified_live": true
+  }
+ ]
+}

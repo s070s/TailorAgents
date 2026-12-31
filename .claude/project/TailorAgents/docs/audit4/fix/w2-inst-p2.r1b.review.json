@@ -1,0 +1,15 @@
+{
+ "packet": "w2-inst-p2",
+ "round": "r1b",
+ "verdict": "ok",
+ "issues": [
+  {
+   "task": "OAP-AUD4-W2-INST-10",
+   "severity": "should",
+   "place": "uninstall.ps1:812",
+   "problem": "The last line now says without a limit that uninstalled programs, tools and plugins are not in the Recycle Bin and come back only with a new install. That is false for a Claude Code CLI put down by its own installer and for release-zip tools: their files do go to the bin. The question at uninstall.ps1:725 has the same wording. The error is on the safe side (nothing is promised that is not there), so it does not block.",
+   "proof": "Uninstall-ClientApp, case 'native': `Move-PathToBin @(Get-AppNativePath $App) $HOME $App['name']`; Uninstall-ReleaseZip: `Move-PathToBin @($folder) $null ...`. docs/MANUAL.md:156 and the script help say it right: only the programs, tools and plugins `that winget, npm, mise, PowerShell or Claude Code uninstall`. By reading; not run.",
+   "change": "Use the limit of the manual in the last line, for example: `removed files and folders are in the Recycle Bin; what winget, npm, mise, PowerShell or Claude Code uninstalled is not and comes back only with a new install`. Change the matching assertion in tests/install/uninstall.test.mjs (`uninstalled programs, tools and plugins are not in it`) with it."
+  }
+ ]
+}

@@ -1,0 +1,118 @@
+{
+ "packet": "w2-skrest-p5",
+ "tasks": [
+  {
+   "task": "OAP-AUD4-W2-SKREST-24",
+   "outcome": "fixed",
+   "commits": [
+    "windows-agent-traps: text_health.py finds broken Greek, German, French, Cyrillic and other text that was read as cp1252 or Latin-1, not only five fixed letter pairs"
+   ],
+   "why": "The five fixed markers are replaced by a general test: characters are turned back into cp1252 or Latin-1 bytes and looked up as UTF-8. As better_fix says, a file is reported for two or more such sequences in a row, or a single one that starts with U+00C2, U+00C3, U+00E2 or U+00F0. Added to that: a single one with a control character counts too (keeps the old Latin-1 Greek marker), a broken BOM counts, and a capital A with tilde at the end of a word in capitals before a closing quote, ellipsis or dash is not reported (correct Portuguese). Tried on /usr/share, the Python and the Node libraries of this machine: 9 files reported, all really broken (one a deliberate sample). The adapter and SKILL.md lines are true now and need no change. Known limit: one single broken letter of the Greek, Cyrillic or Polish kind alone in a whole file is not reported, since correct text can look the same.",
+   "tests": [
+    "tests/skills/skill-scripts.test.mjs > claude > text_health finds UTF-8 text of any language that was read as cp1252 or Latin-1",
+    "tests/skills/skill-scripts.test.mjs > claude > text_health leaves correct accented text alone, a capital before a closing quote, an ellipsis or a dash too"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "renamed_tests": [],
+   "windows_checks": [],
+   "options": [],
+   "patch": ""
+  },
+  {
+   "task": "OAP-AUD4-W2-SKREST-25",
+   "outcome": "fixed",
+   "commits": [
+    "windows-dev-env: edit-keep-eol.mjs drops a BOM and an unmeant closing newline of --find-file and --replace-file, and refuses such a file when it is not UTF-8"
+   ],
+   "why": "As better_fix: both files are read as strict UTF-8 and lose a BOM; the texts are matched as given first, and only when that finds nothing are they tried without their closing newline, which the output says; a replace file that alone ends with a newline is refused unless --keep-final-newline is given, which takes both files exactly. Whole-line edits and deletes work as before. Added: when the newline of the find text is replaced by a text without one, the output says that the next line now follows on the same line. A file that cannot be read gives a one-line message instead of a stack trace.",
+   "tests": [
+    "tests/skills/script-fixes.test.mjs > claude > edit-keep-eol.mjs takes the closing newline and the BOM of --find-file and --replace-file not as part of a text inside a line",
+    "tests/skills/script-fixes.test.mjs > claude > edit-keep-eol.mjs still replaces and deletes whole lines given with their newline",
+    "tests/skills/script-fixes.test.mjs > claude > edit-keep-eol.mjs refuses a --replace-file that alone ends with a newline, unless --keep-final-newline is given",
+    "tests/skills/script-fixes.test.mjs > claude > edit-keep-eol.mjs refuses a --find-file or --replace-file that is not UTF-8 and leaves the file unchanged"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "renamed_tests": [],
+   "windows_checks": [],
+   "options": [],
+   "patch": ""
+  },
+  {
+   "task": "OAP-AUD4-W2-SKREST-26",
+   "outcome": "fixed",
+   "commits": [
+    "windows-dev-env: remove-folder.mjs also refuses the home, system, .git and current folder when the path reaches it through a link, a short name or a subst drive"
+   ],
+   "why": "The home, system-folder and current-directory refusals compare the real path of the whole target with the real path of the folder, next to the text comparison; the .git refusal looks at the real name too (GIT~1). A --path that is itself a link is still only unlinked.",
+   "tests": [
+    "tests/skills/script-fixes.test.mjs > claude > remove-folder.mjs refuses the home folder, a system folder and the current directory also when the path goes through a link"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "renamed_tests": [],
+   "windows_checks": [
+    "remove-folder.mjs with scratch folders only (USERPROFILE set to a scratch home for that one run): the 8.3 short name of the scratch home, a path through a subst drive and the 8.3 name of a scratch .git folder must each print \"refused\" and delete nothing."
+   ],
+   "options": [],
+   "patch": ""
+  },
+  {
+   "task": "OAP-AUD4-W2-SKREST-27",
+   "outcome": "fixed",
+   "commits": [
+    "windows-pc-diagnose: the jq queries give the oldest and the newest time of an event and count the crashes per faulting module, instead of the oldest as the last and whole messages"
+   ],
+   "why": "Both queries stand in the skill as whole commands, with first and last as min and max of the times; the second takes only id 1000 and prints module, count and times, never a message. A message without the English text lands in the group \"not named\" and the skill says what to do then. collect.ps1 is unchanged.",
+   "tests": [
+    "tests/skills/windows-pc-diagnose.test.mjs > the jq queries of the skill count the events, name the oldest and the newest time and print no message"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "renamed_tests": [],
+   "windows_checks": [
+    "Run both jq commands of windows-pc-diagnose section 2 on a real report, in PowerShell 7 and in Git Bash."
+   ],
+   "options": [],
+   "patch": ""
+  },
+  {
+   "task": "OAP-AUD4-W2-SKREST-28",
+   "outcome": "fixed",
+   "commits": [
+    "windows-pc-diagnose: the rollbacks say what they do not bring back: added registry values, network providers after a winsock reset, the delayed start of a service"
+   ],
+   "why": "Text only. Registry: list the values and keys the fix adds and delete exactly those before the import. Network: the winsock catalog is recorded, the dump is named as the undo of the ip reset only, and the text says that the winsock reset has no undo and which programs may need a reinstall (Microsoft docs of netsh winsock: reset removes custom layered providers). Service: StartupType in PowerShell 7 instead of StartType (Set-Service accepts AutomaticDelayedStart there). Eval 3 has a new assertion.",
+   "tests": [],
+   "red_first": false,
+   "verdict_changes": [],
+   "renamed_tests": [],
+   "windows_checks": [
+    "On a throwaway registry key: a value added after reg export must stay after reg import and be gone after the described undo.",
+    "On a throwaway service with delayed start: (Get-Service <name>).StartupType in pwsh must show AutomaticDelayedStart, and Set-Service with that value must bring the delay back."
+   ],
+   "options": [],
+   "patch": ""
+  },
+  {
+   "task": "OAP-AUD4-W2-SKREST-29",
+   "outcome": "fixed",
+   "commits": [
+    "windows-pc-diagnose: the clean boot steps keep the services and startup items of security software on"
+   ],
+   "why": "As better_fix: the clean boot steps tick the services of security software again before OK and leave its startup items on; nothing is said about staying offline. Eval 2 has a new assertion.",
+   "tests": [],
+   "red_first": false,
+   "verdict_changes": [],
+   "renamed_tests": [],
+   "windows_checks": [],
+   "options": [],
+   "patch": ""
+  }
+ ],
+ "needs_files": [
+  "tests/skills/windows-pc-diagnose.test.mjs (new test for the jq queries, the test file of that skill)"
+ ],
+ "notes": "The clone was clean and no task of this packet had been started; the notes about w2-scripts-p4 and w2-adapt-p1 in the prompt belong to other clones and were not touched. Tasks 28 and 29 are text, so nothing could be red first. Runs: script-fixes, windows-pc-diagnose, repo, render, render-fresh, parity, isolation/static and codex/budget: 245 pass, 6 skip, 0 fail, no gated test lost. Of skill-scripts only the seven text_health tests were run (28 of 28 over the four renders), since only they changed."
+}

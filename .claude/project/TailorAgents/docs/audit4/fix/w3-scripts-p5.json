@@ -1,0 +1,59 @@
+{
+ "packet": "w3-scripts-p5",
+ "tasks": [
+  {
+   "red_first": true,
+   "verdict_changes": [],
+   "renamed_tests": [],
+   "windows_checks": [
+    "run tests/scripts/merge-keep-both.test.mjs and tests/skills/script-fixes.test.mjs on Windows: the refused renames were only simulated here"
+   ],
+   "options": [],
+   "patch": "",
+   "task": "OAP-AUD4-W3-SCRIPTS-09",
+   "outcome": "fixed",
+   "commits": [
+    "merge-keep-both: a ======= heading line no longer passes for the end of the base, blank lines and headings both sides added alike are kept once, and it, edit-keep-eol.mjs and safe_edit.py try a rename again that Windows refuses for a moment"
+   ],
+   "why": "SCLAND-15 (better_fix): a block with more than one ======= line after its base marker is split where the base stands in git's stage 1 and theirs in stage 3 of the file; when not exactly one split fits, or there are no stages, the block is refused. An added ======= heading is therefore still kept. G1SCLAND-03 (better_fix): only blank lines and # headings that both additions start with alike are kept once; every other common line stays in both. SWWIN-04: the last rename of merge-keep-both.mjs, edit-keep-eol.mjs and safe_edit.py is tried up to 10 times, 50 ms apart, on EPERM, EACCES and EBUSY (PermissionError in Python); the temp file is removed when it still fails. One old test pinned the defect (a single EPERM ended the run): its simulated failure now lasts, its expected message is unchanged.",
+   "tests": [
+    "tests/scripts/merge-keep-both.test.mjs: a ======= heading underline that both sides changed is part of the base: refused, file unchanged",
+    "tests/scripts/merge-keep-both.test.mjs: an added ======= heading is kept as text: git's versions of the file show where the base ends",
+    "tests/scripts/merge-keep-both.test.mjs: more than one ======= line after the base marker is refused where git has no versions of the file",
+    "tests/scripts/merge-keep-both.test.mjs: blank lines and headings both sides added alike are kept once, any other common line stays in both",
+    "tests/scripts/merge-keep-both.test.mjs: a rename that Windows refuses for a moment is tried again, so every file is resolved",
+    "tests/skills/script-fixes.test.mjs: edit-keep-eol.mjs tries a rename again that Windows refuses for a moment, and gives up without a temp file when it lasts",
+    "tests/skills/script-fixes.test.mjs: safe_edit.py tries a replace again that Windows refuses for a moment, and gives up without a temp file when it lasts"
+   ]
+  },
+  {
+   "red_first": true,
+   "verdict_changes": [],
+   "renamed_tests": [],
+   "windows_checks": [],
+   "options": [],
+   "patch": "",
+   "task": "OAP-AUD4-W3-SCRIPTS-10",
+   "outcome": "fixed",
+   "commits": [
+    "tasks: set stores the commit HEAD or a branch names, an unknown key inside a row item is refused by name, show drops an owner step that is over, an interrupted split can be run again, and next no longer says all done while an open task waits for an unknown dependency"
+   ],
+   "why": "SCTASKS-08: --commit and --base store the short hash of the commit that HEAD, a branch or a tag names; a given hash stays as it is. SCTASKS-09: unknown keys inside nfr, ac, files, commands, fr, br, stack and human items are refused with the row, the field and its allowed keys (that list takes the place of a separate hint), a human that is no object is refused, and a shape problem names the missing and the extra keys. This also refuses an id inside an ac item, which was dropped before. SCTASKS-10: show prints the owner step only while human_intervention.required is true and last_error only until the task is done; leaving blocked_owner clears the three details. Details an older run left behind are no longer shown, but a later blocked_owner without options still accepts them. SCTASKS-11 (better_fix): ids of the rows are not inherited from the parent, and when the parent already waits for a row's id that has no file, rows whose file exists with this parent are skipped and counted in the output; ids of other tasks and a complete split are refused as before. SCTASKS-12 (better_fix): an open task that is left over is returned with the label 'waiting on an unknown or circular dependency, run check', which next, TASKS.md, index.json and the session-start line show; README.md names it.",
+   "tests": [
+    "tests/core/tasks.test.mjs: set stores the commit that HEAD or a branch names, and a given hash as it is",
+    "tests/core/tasks.test.mjs: import refuses an unknown key inside a row item, human and stack, names it with the allowed ones and writes nothing",
+    "tests/core/tasks.test.mjs: a shape problem names the missing and the extra keys",
+    "tests/core/tasks.test.mjs: show has the owner step only while it is open and the error only until the task is done",
+    "tests/core/tasks.test.mjs: show leaves out the owner step that an older run stored in a task that no longer waits for it",
+    "tests/core/tasks.test.mjs: the same split run again completes one that stopped after the parent or after some subtasks",
+    "tests/core/tasks.test.mjs: a split that is no rerun, or names another task's id, still refuses an existing id",
+    "tests/core/tasks.test.mjs: next names an open task that waits for an unknown or circular dependency instead of saying all done"
+   ]
+  }
+ ],
+ "needs_files": [
+  "tests/skills/script-fixes.test.mjs (test file of the two skill scripts)",
+  "core/project/README.md (resume point, split, show, --commit and blocked_owner lines; named by the better_fix of R4-SCTASKS-12)"
+ ],
+ "notes": ""
+}

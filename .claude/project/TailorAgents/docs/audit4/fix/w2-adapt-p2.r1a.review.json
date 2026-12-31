@@ -1,0 +1,15 @@
+{
+ "packet": "w2-adapt-p2",
+ "round": "r1a",
+ "verdict": "ok",
+ "issues": [
+  {
+   "task": "OAP-AUD4-W2-ADAPT-10",
+   "severity": "should",
+   "place": "clients/opencode/files/hooks/cc/client.json:61",
+   "problem": "opencode-next.db is on the credential list without its -wal and -shm files, although opencode.db has them. The write-ahead log holds recently written rows, the credential table's included.",
+   "proof": "Run r1a-w2adp2-3 (opencode render): Read and cat of ~/.local/share/opencode/opencode-next.db and of opencode.db-wal exit 2; Read and cat of opencode-next.db-wal and opencode-next.db-shm exit 0. The finding's fix names the data dir's opencode*.db with -wal and -shm; its better_fix lists only opencode-next.db itself.",
+   "change": "Add opencode-next.db-wal and opencode-next.db-shm under ~/.local/share/opencode/ and $XDG_DATA_HOME/opencode/ with the same use text, and add the two names to the list in the guard-core test."
+  }
+ ]
+}

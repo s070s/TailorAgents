@@ -1,0 +1,94 @@
+{
+ "packet": "w3-skrest-p3",
+ "clone": "/home/user/a4/wt/chains/w3-skrest",
+ "base": "6dbf0e18af34e57561d535e1992ae7e477f993e1",
+ "two_reviewers": false,
+ "files": [
+  "core/skills/visual-safe-deploy/scripts/browser.mjs",
+  "core/skills/visual-safe-deploy/scripts/page-compare.mjs",
+  "core/skills/visual-safe-deploy/scripts/repo-fingerprint.mjs",
+  "core/skills/visual-safe-deploy/scripts/serve-static.mjs",
+  "core/skills/visual-safe-deploy/scripts/wait-live.mjs",
+  "core/skills/web-quality-audit/SKILL.md",
+  "core/skills/web-quality-audit/scripts/browser.mjs",
+  "core/skills/web-quality-audit/scripts/compare-sheet.mjs",
+  "core/skills/web-quality-audit/scripts/contrast-scan.mjs",
+  "core/skills/web-quality-audit/scripts/font-match.mjs",
+  "core/skills/web-quality-audit/scripts/fonts-drawn.mjs",
+  "core/skills/web-quality-audit/scripts/heading-outline.mjs",
+  "core/skills/web-quality-audit/scripts/preview-css.mjs",
+  "core/skills/windows-dev-env/SKILL.md",
+  "core/skills/windows-dev-env/reference.md"
+ ],
+ "tied_files": [
+  "tests/core/pre-bash.cases.json",
+  "tests/render-fresh/claude.paths.txt",
+  "tests/render-fresh/opencode.paths.txt",
+  "tests/render-fresh/copilot.paths.txt",
+  "tests/render-fresh/codex.paths.txt",
+  "docs/PARITY.md",
+  "clients/claude/phrases.json",
+  "clients/opencode/phrases.json",
+  "clients/copilot/phrases.json",
+  "clients/codex/phrases.json"
+ ],
+ "tasks": [
+  {
+   "task": "OAP-AUD4-W3-SKREST-33",
+   "severity": "Low",
+   "findings": [
+    "R4-SKWEB-11",
+    "R4-SKWEB-17"
+   ]
+  },
+  {
+   "task": "OAP-AUD4-W3-SKREST-34",
+   "severity": "Low",
+   "findings": [
+    "R4-SKWEB-10"
+   ]
+  },
+  {
+   "task": "OAP-AUD4-W3-SKREST-35",
+   "severity": "Low",
+   "findings": [
+    "R4-SKWEB-16"
+   ]
+  },
+  {
+   "task": "OAP-AUD4-W3-SKREST-36",
+   "severity": "Low",
+   "findings": [
+    "R4-SKWEB-15"
+   ]
+  },
+  {
+   "task": "OAP-AUD4-W3-SKREST-37",
+   "severity": "Low",
+   "findings": [
+    "R4-SKWEB-14"
+   ]
+  },
+  {
+   "task": "OAP-AUD4-W3-SKREST-38",
+   "severity": "Low",
+   "findings": [
+    "R4-SKWEB-12"
+   ]
+  },
+  {
+   "task": "OAP-AUD4-W3-SKREST-39",
+   "severity": "Low",
+   "findings": [
+    "R4-SKWEB-13"
+   ]
+  },
+  {
+   "task": "OAP-AUD4-W3-SKREST-42",
+   "severity": "Low",
+   "findings": [
+    "R4-SKWIN-14"
+   ]
+  }
+ ]
+}

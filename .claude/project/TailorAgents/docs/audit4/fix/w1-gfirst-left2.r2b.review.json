@@ -1,0 +1,31 @@
+{
+ "packet": "w1-gfirst-left2",
+ "round": "r2b",
+ "verdict": "changes",
+ "issues": [
+  {
+   "task": "OAP-AUD4-W1-GUARD-33",
+   "severity": "must",
+   "place": "core/hooks/cc/pre-bash.js:7750 (commandInput, the branch for the ) of a static call), since commit 013b263",
+   "problem": "The guard is weaker than at the packet's start: a method call after a ( ) that then goes into a pipe loses every name of the listing, so the read behind it passes. commandInput takes the ) of .Where({ }), .Substring( ), .Trim( ), .Replace( ) or .ForEach({ }) for the ) of a static call such as [IO.Directory]::GetFiles( ) and asks for the output of the words after the group alone, which list nothing. Forms with a variable were refused at 7b43a6a and pass since 013b263; sums whose last part ends in such a call were still refused at 72ae428 and pass since the fix round, where the + is no reader any more. None of them is in verdict_changes, the open list or the handover line. Cutting the status letters off git status and sorting is an ordinary line.",
+   "proof": "Runs rv-gfl2-r2b-4, -5 and -6 (claude; opencode, copilot and codex give the same for -4 and -5), 5c25682 / 7b43a6a / 72ae428 / head, keys/server.key among the names. allow BLOCK allow allow: $k = (git status --short).Substring(3) | sort; gc $k | $a = (git status --porcelain).Trim() | sort -Unique; $a | % { gc $_ } | $k = (git ls-files).Where({ $_ -match 'keys' }) | sort; $k | % { gc $_ } | $latest = (gci keys\\*).Where({ $_.Length -gt 0 }) | sort LastWriteTime -Descending | select -First 1; gc $latest.FullName. allow BLOCK BLOCK allow: $f = @(git ls-files keys) + @(git ls-files src).Where({ $_ -like '*.ts' }) | sort; gc $f | $f = ((git diff --name-only) + (git ls-files -o)).Where({ $_ }) | sort -Unique; npx eslint $f. Never refused, same cause: (git status --short).Substring(3) | % { gc $_ }; (git ls-files keys).Where({ $_ -like 'keys*' }) | gc. Refused as it should be: the same without the pipe, and .Where{ ... } | gc without the ( ).",
+   "change": "Take that branch only when the call is no member behind a ( ) (commands[at - 1] is not the tail of a group); else go on with the group and its tail as for (x)[0] | gc. Cases with 2: the first, third and fifth form and (git status --short).Substring(3) | % { gc $_ }. Cases with 0: $x = (git ls-files).Where({ $_ -like '*.ts' }) | sort; npx eslint $x, and [IO.Directory]::GetFiles('src') | gc."
+  },
+  {
+   "task": "OAP-AUD4-W1-GUARD-33",
+   "severity": "must",
+   "place": "core/hooks/cc/pre-bash.js:7463 (groupClose) and :7519 (isGroupOperator)",
+   "problem": "The r1 must on two added ( ) is not solved when one part has a .Where. (1) groupClose counts the ) of a method call as the close of the outer ( ), though its ( is no opener there, so .Count, -join or a comparison behind the outer ( ) is not seen and every name stays: ((x).Where({ }) + (y)).Count and also ((x).Where({ })).Count for a command that gets the number. The .Count of the sum was allowed at this packet's start and is a new false block of the packet. (2) isGroupOperator says no for a member with a block, so @(x).Where{ } + @(y) is still taken for a reader and refused in every use, while .Where({ }) + @(y) passes. Nothing is read; neither is in the known false blocks.",
+   "proof": "Runs rv-gfl2-r2b-4, -5, -6 (claude; -4 and -5 the same on the other three), 5c25682 / 7b43a6a / 72ae428 / head. allow allow BLOCK BLOCK: $n = ((git ls-files src).Where({ $_ -like '*.ts' }) + (git ls-files keys)).Count; node x.js $n. allow BLOCK BLOCK BLOCK: $n = (@(git diff --name-only).Where({ $_ -like '*.ts' }) + @(git ls-files -o)).Count; node x.js $n | $s = (@(git diff --name-only).Where({ $_ -like '*.ts' }) + @(git ls-files -o)) -join ', '; gh pr comment 5 --body $s | $f = (@(git diff --name-only).Where({ $_ -like '*.ts' }) + @(git ls-files -o)) -like '*.ts'; npx eslint $f | $s = ((git ls-files).Where({ $_ -match 'keys' })) -join ', '; gh pr comment 5 --body $s | $f = @(git diff --name-only).Where{ $_ -like '*.ts' } + @(git ls-files -o); $f.Count | foreach ($x in @(git ls-files src).Where{ $_ -like '*.ts' } + @(git ls-files keys)) { \"- $x\" }. allow BLOCK allow BLOCK: $f = @((git ls-files src).Where{ $_ -like '*.ts' } + ((git ls-files keys) | sort)); $f.Count. Allowed: the same sums without the .Where.",
+   "change": "In groupClose leave out the ) that belongs to a method call (WORD_PAREN among afterRawOperators), and in isGroupOperator look at what stands after the block of .Where{ }. Cases with 0: the first, third and sixth form. Must stay 2: $f = @(git ls-files src).Where{ $_ -like '*.ts' } + @(git ls-files keys); gc $f."
+  },
+  {
+   "task": "OAP-AUD4-W1-GUARD-33",
+   "severity": "should",
+   "place": "core/hooks/cc/pre-bash.js:7477 (BLOCK_END) in groupTail and withMember",
+   "problem": "The fix round refuses .Where({ ... }, 'First') again. The } must now end the word, but with a second argument the word is \"},\", so the filter is not read and every name is kept. First, Last and a number are the documented arguments of .Where( ), and the form was allowed at 5c25682 and after the first six commits (72ae428). The pipe form was allowed even at the packet's start. Not in verdict_changes. The same rule does not read .Where{ ... }[0] and a .Where({ }) written over several lines (both refused since first3).",
+   "proof": "Runs rv-gfl2-r2b-1 and -2 (all four clients) and -3 (claude), 5c25682 / 7b43a6a / 72ae428 / head. allow BLOCK allow BLOCK: $first = (git ls-files).Where({ $_ -like '*.ts' }, 'First'); npx eslint $first | @(git diff --name-only).Where({ $_ -match '\\.ts$' }, 'Last', 5) | $x = (git ls-files).Where({ $_ -like '*.ts' }, 'First').Count; node x.js $x. allow allow allow BLOCK: (gci keys\\*).Where({ $_.Name -like '*.md' }, 'First').FullName | gc. allow BLOCK BLOCK BLOCK: $x = (git ls-files).Where{ $_ -like '*.ts' }[0]; gc $x.",
+   "change": "Let the block end at } followed by a comma too, and read the words up to it as the filter for no mode, First, Last, Default and Split; keep every name for Until and SkipUntil. Case with 0: the first form; with 2: $x = (git ls-files).Where({ $_ -like '*.key' }, 'First'); gc $x. List the forms over several lines as a known false block if they stay."
+  }
+ ]
+}

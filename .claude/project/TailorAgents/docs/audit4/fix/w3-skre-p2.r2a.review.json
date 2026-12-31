@@ -1,0 +1,6 @@
+{ "packet": "w3-skre-p2", "round": "r2a", "verdict": "ok", "issues": [
+ { "task": "OAP-AUD4-W3-SKRE-11", "severity": "should", "place": "core/skills/re-triage/scripts/extract_endpoints.py:180",
+   "problem": "The fix round made every quoted name in a config file a whole value, also the key of a JSON pair. Dotted message keys of a language file (app.signed.in, auth.sign.in, mail.send.to) are now listed as hosts. The result file says a key stays out, but that holds only for a key in front of =, and the new test has only that form.",
+   "proof": "Trial rev-w3-skre-p2-r2a-2: en.json with the keys app.signed.in, auth.sign.in and mail.send.to and one value api.myservice.de lists all four as hosts; with the script of 468c7f5, before the fix round, the same file gives none of them.",
+   "change": "In host_in_context do not count the quote pair as a value when the text behind the closing quote starts with a colon (spaces allowed), and add such a JSON key to the R4-SKREA1-06 test." }
+] }

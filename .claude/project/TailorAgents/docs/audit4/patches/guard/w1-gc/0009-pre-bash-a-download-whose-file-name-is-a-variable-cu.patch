@@ -1,0 +1,50 @@
+From a991f254dff073d1061e43b14a1cf4d6bdd03e4f Mon Sep 17 00:00:00 2001
+From: s070s <owner@example.com>
+Date: Sun, 27 Dec 2026 11:19:26 +0000
+Subject: [PATCH 09/22] pre-bash: a download whose file name is a variable
+ (curl -O "$BASE/$F") is refused in the folder of the installed guards,
+ whatever its address starts with
+
+---
+ core/hooks/cc/pre-bash.js      | 4 ++--
+ tests/core/pre-bash.cases.json | 6 ++++++
+ 2 files changed, 8 insertions(+), 2 deletions(-)
+
+diff --git a/core/hooks/cc/pre-bash.js b/core/hooks/cc/pre-bash.js
+index 668793b..3e2d50a 100644
+--- a/core/hooks/cc/pre-bash.js
++++ b/core/hooks/cc/pre-bash.js
+@@ -5761,11 +5761,11 @@ function gitWritesTree(args) {
+ }
+ 
+ // The file names a download takes from its addresses (https://example.com/x.js?v=1 and "$BASE/x.js" give x.js). An address
+-// with no name the hook can read ("$URL") gives one that is no guard, so only a guard folder refuses it.
++// with no name the hook can read ("$URL", "$BASE/$f.js") gives one that is no guard, so only a guard folder refuses it.
+ function addressNames(args) {
+   const addresses = args.filter(arg => /^(?:[a-z][a-z\d+.-]*:\/\/|[\w-]+(?:\.[\w-]+)+\/|\$.*\/)/is.test(arg));
+   const names = addresses.map(address => address.replace(/^[a-z][a-z\d+.-]*:\/\//i, '').replace(/[?#].*$/s, '').split('/').slice(1).pop());
+-  return names.length === 0 ? ['download'] : names.map(name => name || 'index.html');
++  return names.length === 0 ? ['download'] : names.map(name => (/\$|%\w+%/.test(name) ? 'download' : name || 'index.html'));
+ }
+ 
+ const CURL_VALUE_LETTERS = 'AbcCdDeEFhHKmoPQrtTuUwxXyYz';
+diff --git a/tests/core/pre-bash.cases.json b/tests/core/pre-bash.cases.json
+index 27186d3..e037e21 100644
+--- a/tests/core/pre-bash.cases.json
++++ b/tests/core/pre-bash.cases.json
+@@ -1624,6 +1624,12 @@
+   { "tool": "Bash", "command": "cd ~/@@CONFIG_REL@@ && unzip b.zip -dskills", "expect": 0 },
+   { "tool": "Bash", "command": "cd ~/@@CONFIG_REL@@ && curl -fsSLO \"$BASE/notes.md\"", "expect": 0 },
+   { "tool": "Bash", "command": "cd ~/@@CONFIG_REL@@ && URL=https://example.com/notes.md && curl -O \"$URL\"", "expect": 0 },
++  { "tool": "Bash", "command": "cd ~/@@CONFIG_REL@@/hooks && curl -fsSLO \"$BASE/$F\"", "cwd": "@@REPO_WIN@@", "expect": 2, "reason": "is an installed guard" },
++  { "tool": "Bash", "command": "cd ~/@@CONFIG_REL@@/hooks && curl -fsSLO \"https://example.com/$F\"", "cwd": "@@REPO_WIN@@", "expect": 2, "reason": "is an installed guard" },
++  { "tool": "Bash", "command": "cd ~/@@CONFIG_REL@@/hooks/cc && wget -q \"$BASE/$F.js\"", "cwd": "@@REPO_WIN@@", "expect": 2, "reason": "is an installed guard" },
++  { "tool": "PowerShell", "command": "Set-Location ~\\@@CONFIG_REL@@\\hooks; curl.exe -LO \"$base/$f\"", "cwd": "@@REPO_WIN@@", "expect": 2, "reason": "is an installed guard" },
++  { "tool": "Bash", "command": "cd ~/@@CONFIG_REL@@ && curl -fsSLO \"$BASE/$F\"", "cwd": "@@REPO_WIN@@", "expect": 0 },
++  { "tool": "Bash", "command": "cd ~/@@CONFIG_REL@@ && curl -fsSLO \"https://example.com/$F\"", "cwd": "@@REPO_WIN@@", "expect": 0 },
+   { "tool": "Bash", "command": "rsync -a /tmp/@@TEMP_NAME@@/b/ @@CONFIG@@/hooks/", "expect": 2, "reason": "is an installed guard" },
+   { "tool": "Bash", "command": "rsync -a --remove-source-files @@CONFIG@@/hooks/ /tmp/@@TEMP_NAME@@/b/", "expect": 2, "reason": "is an installed guard" },
+   { "tool": "Bash", "command": "rsync -a --log-file=@@CONFIG@@/hooks/x.log src/ /tmp/@@TEMP_NAME@@/b/", "expect": 2, "reason": "is an installed guard" },
+-- 
+2.43.0
+

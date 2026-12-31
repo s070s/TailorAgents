@@ -1,0 +1,47 @@
+{
+ "packet": "w1-gfirst-first3",
+ "round": "r1a",
+ "verdict": "changes",
+ "issues": [
+  {
+   "task": "OAP-AUD4-W1-GUARD-20",
+   "severity": "must",
+   "place": "core/hooks/cc/pre-bash.js:6937 (checkCandidateReadings: if (isPowershellValue(...)) return;)",
+   "problem": "The early return skips the whole candidate reading of a PowerShell statement that starts with a quoted text or @{, although the same statement may read a file further on. Forms that were refused now pass, so the guard is weaker than before the packet, also with a variable that surely holds .env. verdict_changes lists none of them. The class is on the owner list (a block turned into an allow for a secret read).",
+   "proof": "Runs rv-gf3-r1a-4 (against 5c25682) and rv-gf3-r1a-5 (against the packet base e8babc0), BLOCK -> allow in both: $f = '.env'; \"x\" + [IO.File]::ReadAllText($f) | 'a.txt', '.env' | % { \"--- $_ ---`n\" + [IO.File]::ReadAllText($_) } | 'a.txt', '.env' | % { '{0}: {1}' -f $_, [IO.File]::ReadAllText($_) }. BLOCK -> allow against 5c25682 only: if (Test-Path .env.local) { $f = '.env.local' } else { $f = '.env' }; \"--- $f ---`n\" + [IO.File]::ReadAllText($f). Run rv-gf3-r1a-1, the same change: if ($c) { $f = '.env' }; \"x\", [IO.File]::ReadAllText($f) and @{ a = gc $f } and @{ a = [IO.File]::ReadAllText($f) }. Because of the same return the packet's own mechanism misses 'a','.env' | % { \"x\" + [IO.File]::ReadAllText($_) } and git ls-files | % { \"--- $_ ---\" + [IO.File]::ReadAllText($_) } (allow -> allow).",
+   "change": "Do not return there: skip only the check of the value's own words (as holdsValue does in checkSecretArguments) and still run checkPowershellSecretReads and the reading of a command inside @{ } with each candidate put in. Add the forms above as cases with 2, beside % { \"- $_\" } and % { [pscustomobject]@{ File = $_ } } with 0."
+  },
+  {
+   "task": "OAP-AUD4-W1-GUARD-20",
+   "severity": "must",
+   "place": "core/hooks/cc/pre-bash.js:8154 (holdsValue) and the why and verdict_changes of the result file",
+   "problem": ".ForEach({ }) on a list with a blank after the comma was refused for the list itself and now passes, with the block still not read. The result file only says that ('.env','a').ForEach({ }) is \"still open\"; it does not say that the blank form was refused before. The finding asks to free the blank form of its false block only together with the test of the block.",
+   "proof": "Runs rv-gf3-r1a-4 and -5, BLOCK -> allow against both 5c25682 and e8babc0: $x = 'a.txt', '.env'; $x.ForEach({ gc $_ }) | ('a.txt', '.env').ForEach({ gc $_ }) | $x = 'a.txt', '.env'; $x.ForEach{ gc $_ }.",
+   "change": "Keep the refusal of the list as long as the line has a .ForEach( or .Where( block (or a taker the hook does not follow), until R4-SWPWSH-03 lets the hook read the block. Add the three forms as cases with 2."
+  },
+  {
+   "task": "OAP-AUD4-W1-GUARD-33",
+   "severity": "must",
+   "place": "core/hooks/cc/pre-bash.js:7078 (fileListing, globs of FOLDER_LISTERS)",
+   "problem": "For Get-ChildItem the listing takes every file the path glob matches and ignores -Include and -Filter, which choose the files. The usual way to read some files of a folder (PowerShell needs the \\* for -Include) is refused as soon as a .env lies in that folder, and the message says, wrongly, that .env is a file the command would read. This is a new false block and is not in verdict_changes. The values of -Include and -Filter are also taken as path globs.",
+   "proof": "Runs rv-gf3-r1a-1, -4 and -5, folder with .env and notes.md, allow -> BLOCK: gci .\\* -Include *.md | gc | gci .\\* -Include *.json,*.md | gc | gci .\\* -Include *.md,*.json | % { gc $_.FullName } | gc (gci .\\* -Include *.md) | gci * -File -Include *.md | Get-Content | gci keys\\* -Filter *.md | gc. Message: \"<folder>/.env is a secret file this command would read\".",
+   "change": "Apply -Include and -Filter (with their abbreviations, the : form and lists) to the files of the glob before they count, and leave their values out of the globs; or give no listing (null, today's verdict) when one is present and names no secret file. Cases: the first three forms 0, gci .\\* -Include *.key,.env* | gc 2."
+  },
+  {
+   "task": "OAP-AUD4-W1-GUARD-33",
+   "severity": "should",
+   "place": "core/hooks/cc/pre-bash.js:6798 (recordPosixCandidates, substitutedNames gives candidateNames)",
+   "problem": "A listing kept in a variable gives its names one by one, also where the variable is used in quotes and so is one text of many lines. A pull request body or a comment that only shows changed file names is then refused, while the same text written as \"$( )\" passes (candidateOutput handles that case on purpose). Not in verdict_changes.",
+   "proof": "Run rv-gf3-r1a-4, allow -> BLOCK: x=\"$(git diff --name-only --cached)\"; gh pr create --title t --body \"$x\" and files=\"$(git ls-files)\"; gh issue comment 5 --body \"$files\", with keys/server.key among the names; gh pr create --title t --body \"$(git diff --name-only --cached)\" passes before and after. Run -2: x=\"$(git status --short)\"; node report.js \"$x\" likewise.",
+   "change": "Where a posix word with such a variable is quoted, use the joined text as candidateOutput does; keep the single names for an unquoted use, for and arrays. If that is not cheap, list the forms in verdict_changes."
+  },
+  {
+   "task": "OAP-AUD4-W1-GUARD-33",
+   "severity": "should",
+   "place": "core/hooks/cc/pre-bash.js:7356 (lineFilter, LINE_FILTERS hands on every line for head, tail and Select-Object -First)",
+   "problem": "head, tail and select -First hand on all lines of the listing, so taking the first file is refused for a secret file anywhere in the repo, and the message says the command would read it.",
+   "proof": "Run rv-gf3-r1a-2, allow -> BLOCK: git ls-files | head -1 | xargs cat (as head -n 1) and cat $(git ls-files | head -1). The first file of that repo is keys/a.md, no secret; the message names keys/server.key, which is not read.",
+   "change": "For a listing whose order the hook knows (git ls-files, or after sort) apply the count of head and tail; else at least let the text say \"may read\". Or list the form as a known false block in the result file."
+  }
+ ]
+}

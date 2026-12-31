@@ -1,0 +1,364 @@
+{
+ "unit": "PB5",
+ "read_full": [
+  "core/hooks/cc/pre-bash.js:6170-7664"
+ ],
+ "read_part": [
+  {
+   "path": "tests/core/pre-bash.cases.json",
+   "why": "searched for the forms tried (xargs, kill, trap, sleep, heredoc pipes, GIT_CONFIG), never read whole"
+  },
+  {
+   "path": "tests/hooks/pre-bash.test.mjs",
+   "why": "harness and result check (lines 1 to 140) and the list of test names"
+  },
+  {
+   "path": "tests/core/pre-bash-cases.mjs",
+   "why": "placeholders and case loading (lines 1 to 120)"
+  },
+  {
+   "path": ".agents/project/DESIGN.md",
+   "why": "accepted gaps of the guard (line 31) and the guard notes"
+  },
+  {
+   "path": "core/policy/shell-policy.json",
+   "why": "the ask entries, to judge the verdicts"
+  }
+ ],
+ "not_read": [],
+ "seeds": [],
+ "findings": [
+  {
+   "id": "R4-PB5-01",
+   "area": "1.3",
+   "area_name": "Security",
+   "fix_files": [
+    "core/hooks/cc/pre-bash.js",
+    "tests/core/pre-bash.cases.json"
+   ],
+   "fix_skill": "tdd",
+   "clients": [
+    "claude",
+    "opencode"
+   ],
+   "windows_only": false,
+   "verified_live": false,
+   "severity": "High",
+   "title": "xargs, sudo and timeout with grouped short flags (xargs -0I {} ...) hide the command behind them, so git reset --hard, rm and git push run without block or ask",
+   "reason": "A destructive or pushing command runs with no block and no ask in a common NUL-safe xargs form",
+   "location": [
+    "core/hooks/cc/pre-bash.js:2470",
+    "core/hooks/cc/pre-bash.js:2597",
+    "core/hooks/cc/pre-bash.js:2578",
+    "core/hooks/cc/pre-bash.js:2580",
+    "core/hooks/cc/pre-bash.js:7187",
+    "core/hooks/cc/pre-bash.js:7202"
+   ],
+   "symbol": "skipFlags, commandStart; also xargsReplaceString, xargsArgFiles",
+   "evidence": "Run of the hook (Linux wrapper, claude render): 'fd -0 | xargs -0I {} git reset --hard {}' => ALLOW, no output; 'fd -0 | xargs -0 -I {} git reset --hard {}' => BLOCK. Also silent ALLOW: 'rg -l0 foo | xargs -0I {} git checkout -- {}', 'fd -0 -e tmp . /c/repo | xargs -0I {} rm -rf \"{}\"', 'xargs -rI {} rm {}', 'xargs -0n 1 rm', 'xargs -0P 4 rm', 'xargs -0I {} git push {}', 'pgrep node | xargs -tI {} kill {}', 'cat x | xargs -0a .env cat', 'sudo -nu root git push', 'timeout -vk 5 10 git push'. Code: \"if (valueFlags.includes(flag)) index++;\"",
+   "scenario": "1. The agent writes fd -0 ... | xargs -0I {} git reset --hard {} (or rm, git push). 2. skipFlags compares the whole word -0I with the list (-I), finds no match and does not skip {}. 3. commandStart returns {} as the command name. 4. No rule knows {}, so the command runs without block or ask, in plan mode too.",
+   "root_cause": "skipFlags matches value flags only as whole words; a group of short flags whose last letter takes the next word is not read. xargsReplaceString and xargsArgFiles have the same limit (^-[Ii], ^-a).",
+   "fix": "In skipFlags, for a word of one dash and several letters, walk the letters: the first letter that is a value flag takes the rest of the word, or the next word when it is the last letter. Letters that take no value are passed over. Use the same reader for xargsReplaceString and xargsArgFiles (-0I{}, -0I {}, -0a file). Keep glued forms (-I{}, -n1) as they are.",
+   "test_idea": "Cases: xargs -0I {} git reset --hard {} -> 2; xargs -0I {} rm {}, xargs -0n 1 rm, xargs -rI {} git push {} , sudo -nu root git push, timeout -vk 5 10 git push -> ask; xargs -0a .env cat -> 2; xargs -0I {} echo {} and xargs -0rn1 echo -> 0."
+  },
+  {
+   "id": "R4-PB5-02",
+   "area": "1.3",
+   "area_name": "Security",
+   "fix_files": [
+    "core/hooks/cc/pre-bash.js",
+    "tests/core/pre-bash.cases.json"
+   ],
+   "fix_skill": "tdd",
+   "clients": [
+    "claude",
+    "opencode"
+   ],
+   "windows_only": false,
+   "verified_live": false,
+   "severity": "Medium",
+   "title": "xargs input is put in as one text: with -I, -n, -L or -0 the hook checks another command than the ones xargs runs, so a secret file or git push passes",
+   "reason": "A secret file is printed, or git push runs, without block or ask when the literal input has more than one item",
+   "location": [
+    "core/hooks/cc/pre-bash.js:7159",
+    "core/hooks/cc/pre-bash.js:7164"
+   ],
+   "symbol": "withXargsInput",
+   "evidence": "Run of the hook: \"printf '%s\\n' .env | xargs -I{} cat {}\" => BLOCK never read secrets; \"printf '%s\\n' a.js .env | xargs -I{} cat {}\" => ALLOW; \"printf '%s\\n' package.json .env | xargs -I{} cp {} /tmp/claude/\" => ALLOW; \"printf '%s\\0' .env | xargs -0 cat\" => ALLOW; \"printf '%s\\n' fetch push | xargs -n1 git\" => ALLOW while \"echo push | xargs -n1 git\" => ASK git push. Code: \"token.value.split(replace).join(input)\"",
+   "scenario": "1. printf '%s\\n' a.js .env | xargs -I{} cat {} runs cat a.js and cat .env. 2. The hook builds one word 'a.js<newline>.env', which is no secret file name. 3. The secret is printed. With -n1 or -L1, 'fetch push' is read as git fetch push, but xargs runs git fetch and then git push.",
+   "root_cause": "withXargsInput models one run of the command with the whole trimmed input; xargs runs it once per line (-I, -L), per n words (-n) or per NUL item (-0), and a \\0 in a printf text stays literal text.",
+   "fix": "Split the literal input the way the flags say (lines for -I and -L, groups of n words for -n, \\0 for -0) and check the command once per distinct run, up to a small cap such as MAX_LOOP_VALUES. Above the cap, or for an escape the hook does not read, use the unknown-input path (withUnknownXargsInput).",
+   "test_idea": "Cases: printf '%s\\n' a.js .env | xargs -I{} cat {} -> 2; printf '%s\\0' .env | xargs -0 cat -> 2; printf '%s\\n' fetch push | xargs -n1 git -> ask; printf '%s\\n' a.js b.js | xargs -I{} cat {} -> 0."
+  },
+  {
+   "id": "R4-PB5-03",
+   "area": "1.3",
+   "area_name": "Security",
+   "fix_files": [
+    "core/hooks/cc/pre-bash.js",
+    "tests/core/pre-bash.cases.json"
+   ],
+   "fix_skill": "tdd",
+   "clients": [
+    "claude",
+    "opencode"
+   ],
+   "windows_only": false,
+   "verified_live": false,
+   "severity": "Medium",
+   "title": "bash -s < <(...) and . /dev/stdin < <(...) run text the hook never checks, while bash < <(...) is refused",
+   "reason": "Downloaded or destructive script text runs unchecked in a usual installer form",
+   "location": [
+    "core/hooks/cc/pre-bash.js:7072",
+    "core/hooks/cc/pre-bash.js:7073"
+   ],
+   "symbol": "processScriptGroup",
+   "evidence": "Run of the hook: \"bash < <(echo 'git reset --hard')\" => BLOCK; \"bash -s < <(echo 'git reset --hard')\" => ALLOW; 'bash -s stable < <(curl -sSL https://get.example.com)', '. /dev/stdin < <(curl ...)' and 'bash /dev/stdin < <(curl ...)' => ALLOW; 'curl ... | bash -s -- --yes' => BLOCK. Code: \"!shellScript.commandFlag && !shellScript.readsStdin && shellScript.operand < 0\"",
+   "scenario": "1. The agent runs an installer line of the form bash -s stable < <(curl -sSL <url>). 2. processScriptGroup returns null for -s, a script word or /dev/stdin. 3. The text of the <( ) is only checked as a command of its own, never as the script the shell runs. 4. A git reset --hard or git push in it, or unknown downloaded text, passes with no refusal.",
+   "root_cause": "The function treats every <( ) after a shell as its script operand; it does not tell < <( ) (standard input) from <( ) (an argument), so it leaves out the shells that read standard input.",
+   "fix": "Also return the group when the <( ) is the target of a < redirect and readsStdinAsScript(command) is posix (-s with or without words, /dev/stdin, source or . with /dev/stdin). Keep bash script.sh < <(...) allowed.",
+   "test_idea": "Cases: bash -s < <(echo 'git reset --hard') -> 2; bash -s x < <(curl -s https://example.com/i.sh) -> 2; . /dev/stdin < <(cat x) -> 2; bash run.sh < <(echo y) -> 0."
+  },
+  {
+   "id": "R4-PB5-04",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "fix_files": [
+    "core/hooks/cc/pre-bash.js",
+    "tests/core/pre-bash.cases.json"
+   ],
+   "fix_skill": "tdd",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "windows_only": false,
+   "verified_live": false,
+   "severity": "Medium",
+   "title": "Stopping a server by its recorded PID and then checking by name that it is gone is refused as a stop by name",
+   "reason": "False block of an everyday clean-up line; the message advises exactly what the command already does",
+   "location": [
+    "core/hooks/cc/pre-bash.js:7444",
+    "core/hooks/cc/pre-bash.js:7340"
+   ],
+   "symbol": "checkStopsByLookup, isUnsafeKill",
+   "evidence": "Run of the hook: 'node s.js & PID=$!; sleep 2; kill $PID; pgrep -f s.js', 'kill $PID; ps -ef | rg node', 'kill \"$(cat server.pid)\"; ps aux | grep server' and '$p = Start-Process node -ArgumentList 's.js' -PassThru; Stop-Process -Id $p.Id; Get-Process node -ErrorAction SilentlyContinue' => BLOCK \"stop by exact PID ... the PID recorded at its start ($!, (Start-Process -PassThru).Id)\". 'kill $(cat server.pid); ps aux | grep server' and 'kill 1234; pgrep -f server' => ALLOW. Code: \"if (byNameLookup && unsafeKill) stopByNameBlocked();\"",
+   "scenario": "1. The agent starts a server, keeps $! or the -PassThru object, stops it by that PID and looks whether a process is left. 2. The lookup comes after the kill and cannot feed it, but the two flags are joined without order or data flow. 3. The line is refused and the hint names the PID form the line already uses, so the agent has nothing to correct.",
+   "root_cause": "The check only asks whether a by-name lookup and a kill with a non-literal PID occur anywhere in the text; it ignores their order and where the PID variable came from. A quoted \"$(cat x.pid)\" is not read as a file read either.",
+   "fix": "Outside a loop body or function, refuse only when the lookup comes before the kill. Treat as safe: $!, a variable whose only assignment in the line is $!, .Id or .Kill() of a variable whose only assignment is Start-Process -PassThru, and a quoted \"$(cat <file>)\". A lookup before the kill, and any lookup in the same loop, stays refused.",
+   "test_idea": "Cases -> 0: node s.js & P=$!; kill $P; pgrep -f s.js; kill \"$(cat /tmp/x.pid)\"; ps aux | grep s; the PowerShell -PassThru line. Stay 2: pids=$(pgrep node); kill $pids; while true; do kill $p; p=$(pgrep node); done."
+  },
+  {
+   "id": "R4-PB5-05",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "fix_files": [
+    "core/hooks/cc/pre-bash.js",
+    "tests/core/pre-bash.cases.json"
+   ],
+   "fix_skill": "tdd",
+   "clients": [
+    "claude",
+    "opencode"
+   ],
+   "windows_only": false,
+   "verified_live": false,
+   "severity": "Low",
+   "title": "cat <<'EOF' | bash is always refused as text the hook cannot see, although the hook has read and checked the heredoc",
+   "reason": "False block with a wrong reason; the working form (bash <<EOF) is not named",
+   "location": [
+    "core/hooks/cc/pre-bash.js:7054",
+    "core/hooks/cc/pre-bash.js:7093"
+   ],
+   "symbol": "checkTextPipedToShell, printsOnlyHeredocs",
+   "evidence": "Run of the hook: \"cat <<'EOF' | bash<newline>echo hi<newline>EOF\" => BLOCK a shell runs text piped into it that the hook cannot see; the same text as \"bash <<'EOF'\" => ALLOW, and \"source <(cat <<'EOF' ... )\" => ALLOW",
+   "scenario": "1. The agent pipes a literal heredoc through cat into bash. 2. The heredoc body is checked as script text in the cat command's own turn. 3. checkTextPipedToShell then asks producerScriptText for cat, gets null and refuses with 'cannot see'.",
+   "root_cause": "Only checkProcessScriptGroup skips a cat that prints nothing but its heredocs (printsOnlyHeredocs); the pipe check does not.",
+   "fix": "In checkTextPipedToShell, count a producer command for which printsOnlyHeredocs is true as read (its body was checked as script), for a POSIX consumer only. An unquoted heredoc with a $( ) or a variable keeps the checks it gets today.",
+   "test_idea": "Cases: cat <<'EOF' | bash with echo hi -> 0, with git push -> ask, with git reset --hard -> 2; cat x - <<'EOF' | bash -> 2."
+  },
+  {
+   "id": "R4-PB5-06",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "fix_files": [
+    "core/hooks/cc/pre-bash.js",
+    "tests/core/pre-bash.cases.json"
+   ],
+   "fix_skill": "tdd",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "windows_only": false,
+   "verified_live": false,
+   "severity": "Low",
+   "title": "Searching for, or committing a message about, a sleep, scriptblock, .kill( or GIT_CONFIG text is refused as if the text were run",
+   "reason": "False blocks with a misleading reason when an agent searches guard or PowerShell code",
+   "location": [
+    "core/hooks/cc/pre-bash.js:6546",
+    "core/hooks/cc/pre-bash.js:6549",
+    "core/hooks/cc/pre-bash.js:6661",
+    "core/hooks/cc/pre-bash.js:7340",
+    "core/hooks/cc/pre-bash.js:7491"
+   ],
+   "symbol": "checkSleepWords, dotNetRunText call, isUnsafeKill, analyzeText",
+   "evidence": "Run of the hook: \"rg -F '[Threading.Thread]::Sleep(' src\", \"git grep -n '[Threading.Thread]::Sleep(' -- '*.ps1'\" and 'git commit -m \"[Threading.Thread]::Sleep(60000) is gone\"' => BLOCK a sleep-based wait loop; PowerShell \"git log -S '[scriptblock]::Create(' -- $file\" => BLOCK runs computed text; 'rg \"GIT_CONFIG_KEY_0=core.hooksPath\" src' => BLOCK; 'ps aux | grep node; rg \"proc.kill(\" src' => BLOCK never stopped by name. Tests already allow \"git commit -m 'sleep 60 between retries'\"",
+   "scenario": "1. The agent searches the code for a .NET sleep call. 2. The pattern is tested on every word of rg, also a quoted search pattern. 3. The next word (src) is read as the number of milliseconds, is no number and counts as an unknown wait. 4. The search is refused with the advice to run it in the background.",
+   "root_cause": "These patterns are tested on every word of a command, whatever the command does with it; the words that are only text (search patterns, commit messages) are known to textOnlyIndexes but not used here.",
+   "fix": "Skip the words textOnlyIndexes names (search patterns, commit messages) in the four checks, and test the .NET call patterns only on the command word, on an assignment value and in the words of commands that run nested text.",
+   "test_idea": "Cases -> 0: the six lines above. Stay 2: [Threading.Thread]::Sleep(600000), $null = [Threading.Thread]::Sleep(600000), GIT_CONFIG_KEY_0=core.hooksPath git commit, $x = [scriptblock]::Create($y)."
+  },
+  {
+   "id": "R4-PB5-07",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "fix_files": [
+    "core/hooks/cc/pre-bash.js",
+    "tests/core/pre-bash.cases.json"
+   ],
+   "fix_skill": "tdd",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "windows_only": false,
+   "verified_live": false,
+   "severity": "Low",
+   "title": "Start-Process git -ArgumentList gc -Wait is refused as following a log",
+   "reason": "False block with a wrong reason",
+   "location": [
+    "core/hooks/cc/pre-bash.js:697"
+   ],
+   "symbol": "ANYWHERE_RULES",
+   "evidence": "Run of the hook (PowerShell): 'Start-Process git -ArgumentList gc -Wait' and 'Start-Process cat.exe -Wait' => BLOCK following a log never ends and polls until the timeout; with 'gc' in quotes => ALLOW. Code: \"\\b(?:get-content|gc|cat|type)\\b[^\\n;|&]*\\s-wait\\b\"",
+   "scenario": "1. The agent starts git gc through Start-Process and waits for it. 2. The rule finds the word gc followed by -Wait anywhere in the statement. 3. The call is refused and the advice is to tail a log.",
+   "root_cause": "The rule matches gc, cat and type anywhere in the text, not as the command name of the statement.",
+   "fix": "Require the reader at the start of a statement for the -Wait half of the pattern (STATEMENT_START of waitloop.js), or test it on the command name in analyzeCommandWords. Get-Content x -Wait, gc x -Wait and a piped or grouped form stay refused.",
+   "test_idea": "Cases: Start-Process git -ArgumentList gc -Wait -> 0; gc x.log -Wait, (gc x.log -Wait), $l = gc x.log -Wait -> 2."
+  },
+  {
+   "id": "R4-PB5-08",
+   "area": "1.20",
+   "area_name": "Compatibility",
+   "fix_files": [
+    "core/hooks/cc/pre-bash.js",
+    "tests/core/pre-bash.cases.json"
+   ],
+   "fix_skill": "tdd",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "windows_only": false,
+   "verified_live": false,
+   "severity": "Low",
+   "title": "cmd's cd /d <temp folder> && ... > file is refused because /d is taken as the target folder",
+   "reason": "False block of a redirect into the allowed temp folder",
+   "location": [
+    "core/hooks/cc/pre-bash.js:7457",
+    "core/hooks/cc/pre-bash.js:5660"
+   ],
+   "symbol": "directoryAfter",
+   "evidence": "Run of the hook: 'cmd //c \"cd /tmp/claude && dir > a.txt\"' => ALLOW; 'cmd //c \"cd /d /tmp/claude && dir > a.txt\"' => BLOCK shell writes to a.txt. directoryAfter: \"find(arg => !arg.startsWith('-'))\"; recordDirectoryChange already says \"/d is a switch, not the target\"",
+   "scenario": "1. The agent runs cmd /c \"cd /d %TEMP%\\claude && tool > out.txt\", the usual cmd way to change drive and folder. 2. directoryAfter takes /d as the folder, so the relative target resolves to /d/out.txt. 3. The write is refused although it lands in the temp folder.",
+   "root_cause": "Two functions read the target of cd on their own; only recordDirectoryChange knows the /d switch.",
+   "fix": "Let directoryAfter drop a /d word when cd has more than one word, as recordDirectoryChange does; best by one shared helper that returns the target word. A lone cd /d stays the D: drive of Git Bash.",
+   "test_idea": "Cases: cmd //c \"cd /d /tmp/@@TEMP_NAME@@ && echo x > a.txt\" -> 0; cmd //c \"cd /d C:/repo && echo x > a.txt\" -> 2."
+  },
+  {
+   "id": "R4-PB5-09",
+   "area": "1.15",
+   "area_name": "Documentation",
+   "fix_files": [
+    "core/hooks/cc/pre-bash.js",
+    "tests/core/pre-bash.cases.json"
+   ],
+   "fix_skill": "tdd",
+   "clients": [
+    "claude",
+    "opencode"
+   ],
+   "windows_only": false,
+   "verified_live": false,
+   "severity": "Low",
+   "title": "The refusal of trap \"kill $PID\" EXIT tells the agent to write the command in full instead of using single quotes",
+   "reason": "The message does not name the one-character fix, so the agent drops the clean-up or tries variants",
+   "location": [
+    "core/hooks/cc/pre-bash.js:6754"
+   ],
+   "symbol": "analyzeCommandWords (trap)",
+   "evidence": "Run of the hook: 'trap \"kill $SRV\" EXIT' => BLOCK trap runs computed text the guard cannot read. Use: write the command out in full.; \"trap 'kill $SRV' EXIT\" => ALLOW; 'tmp=$(mktemp -d); trap \"rm -rf $tmp\" EXIT' => BLOCK, with single quotes => ASK rm",
+   "scenario": "1. The agent sets the usual clean-up trap in double quotes. 2. The value is unknown to the hook, so it refuses. 3. Writing the command out in full is not possible, as the PID or temp folder is known only at run time.",
+   "root_cause": "stopComputedText has one advice for every form except eval and Invoke-Expression.",
+   "fix": "Give stopComputedText the advice for trap: put the action in single quotes (trap 'kill \"$PID\"' EXIT), so it is read when the trap runs. No verdict changes.",
+   "test_idea": "Case trap \"$x\" EXIT -> 2 with a second check that the message names single quotes."
+  },
+  {
+   "id": "R4-PB5-10",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "fix_files": [
+    "core/hooks/cc/pre-bash.js",
+    "tests/core/pre-bash.cases.json"
+   ],
+   "fix_skill": "tdd",
+   "clients": [
+    "claude",
+    "opencode"
+   ],
+   "windows_only": false,
+   "verified_live": false,
+   "severity": "Low",
+   "title": "Waits inside bash -c or eval are forgotten when the command has a prefix word (X=1, time, then, do)",
+   "reason": "The 30-second foreground limit is passed by the sum of several nested waits",
+   "location": [
+    "core/hooks/cc/pre-bash.js:6782",
+    "core/hooks/cc/pre-bash.js:4608"
+   ],
+   "symbol": "withPrefixAssignments, analyzeCommandWords",
+   "evidence": "Run of the hook: \"bash -c 'sleep 25'; bash -c 'sleep 25'\" => BLOCK; \"time bash -c 'sleep 25'; time bash -c 'sleep 25'\", \"if true; then bash -c 'sleep 25'; bash -c 'sleep 25'; fi\" and \"X=1 eval 'sleep 25'; X=1 eval 'sleep 25'\" => ALLOW. Code: \"return { ...context, profileVariables };\"",
+   "scenario": "1. A command with any word before it gets a copied context. 2. The nested sleep adds to sleepSeconds of the copy. 3. Only confirmation and definesFunction are copied back, so the sum starts again and 50 seconds of waiting pass.",
+   "root_cause": "The copy is made to scope profileVariables, but it scopes every plain value of the context too.",
+   "fix": "Copy sleepSeconds back with the two other fields, or set and restore profileVariables on the one context in a try/finally as withOwnKnownValues does.",
+   "test_idea": "Case: time bash -c 'sleep 25'; time bash -c 'sleep 25' -> 2; one of them alone -> 0."
+  },
+  {
+   "id": "R4-PB5-11",
+   "area": "1.5",
+   "area_name": "Performance",
+   "fix_files": [
+    "core/hooks/cc/pre-bash.js",
+    "tests/hooks/pre-bash.test.mjs"
+   ],
+   "fix_skill": "tdd",
+   "clients": [
+    "claude",
+    "opencode"
+   ],
+   "windows_only": false,
+   "verified_live": false,
+   "severity": "Low",
+   "title": "A for-loop glob with many * makes the guard run past its 10-second hook limit",
+   "reason": "The check hangs inside one regular expression; the time limit of the client then ends the hook instead of a refusal",
+   "location": [
+    "core/hooks/cc/pre-bash.js:6395",
+    "core/hooks/cc/pre-bash.js:6396"
+   ],
+   "symbol": "globMayMatch",
+   "evidence": "Run of the hook: 'for f in <28 stars>land.mjs; do node $f; done' took 2504 ms, with 34 stars 13825 ms (a usual command takes about 100 ms). clients/claude/files/settings.json gives the hook a timeout of 10. Code: \".replace(/\\*/g, '.*')\"",
+   "scenario": "1. The glob is turned into .*.*.* and so on. 2. A name that does not match makes the expression try every split. 3. stopWhenOutOfTime cannot run inside one regular expression, so the refusal comes only after 13.8 seconds, later than the 10 seconds the client waits.",
+   "root_cause": "Repeated * are not joined before the glob becomes a regular expression with backtracking.",
+   "fix": "Join runs of * into one, and return true (may match, so it asks) for a glob with more than a few * left, for example 8.",
+   "test_idea": "Add the 40-star loop to the hang inputs of tests/hooks/pre-bash.test.mjs: it must finish within HANG_LIMIT_MS."
+  }
+ ]
+}

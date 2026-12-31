@@ -1,0 +1,343 @@
+{
+ "unit": "ADCODEX",
+ "read_full": [
+  "clients/codex/files/codex-hooks.json",
+  "clients/codex/files/hooks/codex-adapter.mjs",
+  "clients/codex/files/hooks/codex-asks.mjs",
+  "tests/codex/adapter.test.mjs",
+  "tests/codex/asks.test.mjs",
+  "core/hooks/cc/patch.js",
+  "core/hooks/cc/stop.js",
+  "core/hooks/cc/boot.js",
+  "core/hooks/cc/quick-sweep.js",
+  "clients/codex/files/hooks/cc/client.json"
+ ],
+ "read_part": [
+  {
+   "path": "clients/copilot/files/hooks/copilot-adapter.mjs",
+   "why": "parity: failure handling, typed input, post-tool, main check"
+  },
+  {
+   "path": "docs/CLIENT-FACTS.md",
+   "why": "Codex section"
+  },
+  {
+   "path": "docs/PARITY.md",
+   "why": "Codex rows"
+  },
+  {
+   "path": ".agents/project/DESIGN.md",
+   "why": "Codex lines"
+  },
+  {
+   "path": "clients/codex/install.ps1",
+   "why": "how <CFG> is filled and quoted in hooks.json"
+  }
+ ],
+ "not_read": [],
+ "seeds": [],
+ "findings": [
+  {
+   "id": "R4-ADCODEX-01",
+   "windows_only": false,
+   "verified_live": true,
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "High",
+   "reason": "Every Codex guard is off without a word when the config folder is reached through a link",
+   "title": "A linked config folder (junction or symbolic link) makes the adapter do nothing: all guards pass",
+   "location": [
+    "clients/codex/files/hooks/codex-adapter.mjs:770",
+    "clients/copilot/files/hooks/copilot-adapter.mjs:907",
+    "core/scripts/tasks.mjs:2143",
+    "core/scripts/land.mjs:578",
+    "tools/toml-merge.mjs:1171"
+   ],
+   "symbol": "main() start check",
+   "evidence": "Run: `git reset --hard` through <config>/hooks/codex-adapter.mjs = deny; the same call through a symlink to that folder = exit 0, no output. session-start through the link prints nothing either. Line 770: `path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)`. scripts/tasks.mjs --help through the link also prints nothing.",
+   "scenario": "1. ~/.codex (or CODEX_HOME) is a junction or symlink to another drive or a dotfiles folder. 2. hooks.json runs node with the link path. 3. Node resolves the main module to its real path, so import.meta.url differs from argv[1] and main() is never called. 4. The hook ends with exit 0 and no output, so the `if (-not $?)` fallback in codex-hooks.json does not fire and Codex runs every call unchecked. 5. Only the missing \"guards: active\" line shows it, and the rules then send the owner to /hooks, which does not help.",
+   "root_cause": "The start check compares an unresolved path with a resolved one; tools/run-tests.mjs already compares real paths.",
+   "fix": "Compare fs.realpathSync of both sides without regard to letter case (as tools/run-tests.mjs:134-136 does), and treat an error of realpathSync as \"started directly\" in the two adapters so they stay fail closed. Same change in the other places.",
+   "fix_files": [
+    "clients/codex/files/hooks/codex-adapter.mjs",
+    "clients/copilot/files/hooks/copilot-adapter.mjs",
+    "core/scripts/tasks.mjs",
+    "core/scripts/land.mjs",
+    "tools/toml-merge.mjs"
+   ],
+   "test_idea": "Link the rendered tree (junction on Windows, symlink elsewhere) and assert that pre-tool of `git reset --hard` through the link is a deny; same for the Copilot adapter and scripts/tasks.mjs."
+  },
+  {
+   "id": "R4-ADCODEX-02",
+   "windows_only": false,
+   "verified_live": true,
+   "fix_skill": "none",
+   "clients": [
+    "codex"
+   ],
+   "area": "1.18",
+   "area_name": "Security",
+   "severity": "High",
+   "reason": "A patch run after a folder change is checked against the wrong files and even auto-approved",
+   "title": "A shell patch after `cd` is checked in the session folder, not in the folder it changes",
+   "location": [
+    "clients/codex/files/hooks/codex-adapter.mjs:490",
+    "clients/codex/files/hooks/codex-adapter.mjs:498",
+    "clients/codex/files/hooks/codex-adapter.mjs:514"
+   ],
+   "symbol": "checkShellPatch, checkShell",
+   "evidence": "Run: patch of <config>/hooks.json by absolute path = deny (\"is an installed guard file\"). `cd <config>; apply_patch @'...Update File: hooks.json...'@` = no output (allowed), also `cd <config>/hooks/cc && ...pre-bash.js`, `cd <home>; ....claude/settings.json`. permission-request for the first form answers behavior allow. Line 498: `patch.editPayloads(patchText, directory)`.",
+   "scenario": "1. The agent runs `cd <folder>; apply_patch @'...'@` with file names relative to that folder. 2. The adapter resolves the names from the session folder or workdir. 3. pre-edit-write judges files that are not the ones changed: a guard file or a file of another client passes, and the permission hook removes Codex's own prompt. 4. The other way round, in plan mode `cd <temp>/codex; apply_patch` is refused as a project edit (seen in a run).",
+   "root_cause": "checkShellPatch only knows the start folder of the call; a folder change before apply_patch in the same script is not looked at.",
+   "fix": "When a shell patch names a relative path and the text before apply_patch holds a folder change (cd, chdir, sl, Set-Location, Push-Location, pushd, Pop-Location, popd), refuse it with \"Use: the apply_patch tool, or absolute paths in the patch\". Patches with only absolute paths stay as they are.",
+   "fix_files": [
+    "clients/codex/files/hooks/codex-adapter.mjs",
+    "tests/codex/adapter.test.mjs"
+   ],
+   "test_idea": "Deny for cd, Set-Location and Push-Location (joined by ;, && and a line break) before a patch of hooks.json by relative path, in pre-tool and as no approval in permission-request; allow the same with an absolute project path."
+  },
+  {
+   "id": "R4-ADCODEX-03",
+   "windows_only": false,
+   "verified_live": true,
+   "fix_skill": "none",
+   "clients": [
+    "codex"
+   ],
+   "area": "9.5",
+   "area_name": "Agent instructions and messages",
+   "severity": "Medium",
+   "reason": "The agent hands an ordinary push or install to the owner although a rule covers the plain form",
+   "title": "The refusal says no spelling is covered for `git -C <repo> push`, `git.exe push` and `npm.cmd install`",
+   "location": [
+    "clients/codex/files/hooks/codex-adapter.mjs:116",
+    "clients/codex/files/hooks/codex-adapter.mjs:329",
+    "clients/codex/files/hooks/codex-asks.mjs:105"
+   ],
+   "symbol": "NO_RULE_HINT, askAnswer, startsLikeRule",
+   "evidence": "Run: `git -C C:/x/repo push origin main` -> \"no Codex prompt rule (...) covers this command in any spelling\". Same for `git.exe push`, `git --no-pager push`, `npm.cmd install`, `npm --prefix app install`; `git push` and `npm install` are rules.",
+   "scenario": "1. The agent runs `git -C <repo> push` (the installed skills use `git -C` widely). 2. The adapter says no spelling is covered and tells it to ask the user to run it. 3. The owner runs the push by hand, although `git push` from that folder would have shown Codex's own prompt.",
+   "root_cause": "startsLikeRule compares the raw first and second word: a program extension, or an option before the subcommand, makes it say that no rule starts like this.",
+   "fix": "In startsLikeRule compare the first word without .exe/.cmd/.bat and look for the rule's second word after leading options (and their values) too, so these forms get ASK_HINT. Name the change in the hint: no program extension, no option before the subcommand, change the folder with workdir or `Set-Location <dir>; ...`.",
+   "fix_files": [
+    "clients/codex/files/hooks/codex-adapter.mjs",
+    "clients/codex/files/hooks/codex-asks.mjs",
+    "tests/codex/asks.test.mjs",
+    "tests/codex/adapter.test.mjs"
+   ],
+   "test_idea": "askAnswer of the five commands above gives ASK_HINT, not NO_RULE_HINT; `git diff --output x`, `robocopy a b /MIR` and `yarn` keep NO_RULE_HINT."
+  },
+  {
+   "id": "R4-ADCODEX-04",
+   "windows_only": false,
+   "verified_live": true,
+   "fix_skill": "none",
+   "clients": [
+    "codex"
+   ],
+   "area": "1.14",
+   "area_name": "Tests",
+   "severity": "Medium",
+   "reason": "Codex could lose every lint and format report after an edit and the tests would stay green",
+   "title": "The post-tool test cannot fail when the post-edit report is dropped",
+   "location": [
+    "tests/codex/adapter.test.mjs:678",
+    "tests/codex/adapter.test.mjs:682"
+   ],
+   "symbol": "test 'post-tool answers a patch with the post-edit report ...'",
+   "evidence": "Line 682: `if (result.answer) assert.equal(...)`. Mutation run: line 622 of the adapter changed so that the report of post-edit-write.js is never passed on; all 4 post-tool tests still pass.",
+   "scenario": "1. A change breaks reading the exit-2 text or the additionalContext of post-edit-write.js. 2. The test patch (plain.txt) never gives a report, so the assertion is skipped. 3. Codex no longer hears about lint errors after its edits, and nothing turns red.",
+   "root_cause": "The test uses a file with no report and makes its only check depend on an answer.",
+   "fix": "Use a render whose hooks/cc/post-edit-write.js is a stub (as the sweep tests do): one that writes to stderr with exit 2, one that prints additionalContext, one that is silent; assert the exact text or the empty output for each.",
+   "fix_files": [
+    "tests/codex/adapter.test.mjs"
+   ],
+   "test_idea": "The three stub cases; repeat the mutation above and see the test fail."
+  },
+  {
+   "id": "R4-ADCODEX-05",
+   "windows_only": false,
+   "verified_live": true,
+   "fix_skill": "none",
+   "clients": [
+    "copilot",
+    "codex"
+   ],
+   "area": "1.8",
+   "area_name": "Error handling",
+   "severity": "Low",
+   "reason": "A broken hook script goes unnoticed: no log line, no note, and the context still says the guards are active",
+   "title": "A crashed session-start, prompt, stop or post-edit script leaves no trace",
+   "location": [
+    "clients/codex/files/hooks/codex-adapter.mjs:278",
+    "clients/codex/files/hooks/codex-adapter.mjs:613",
+    "clients/codex/files/hooks/codex-adapter.mjs:644",
+    "clients/codex/files/hooks/codex-adapter.mjs:710",
+    "clients/copilot/files/hooks/copilot-adapter.mjs:475"
+   ],
+   "symbol": "runGuard, uncheckedNote, sessionStart, stop",
+   "evidence": "Run with the four scripts replaced by a syntax error: post-tool, prompt and stop print nothing, session-start prints only \"guards: active ...\", and hooks.log gains 0 bytes. The header (lines 44-45) promises \"a line in the hooks.log\". Line 278 logs only `if (result.error)`.",
+   "scenario": "1. A half-finished install or a missing module makes a script end with exit 1. 2. spawnSync sets no error for that, so nothing is logged; uncheckedNote answers only for status -1. 3. The uncommitted-files check, the prompt note and the lint report stop working and nobody can see why.",
+   "root_cause": "Only spawn failures and time-outs count as \"did not answer\"; any other exit code outside 0 and 2 is ignored outside pre-tool.",
+   "fix": "In runGuard of both adapters log the exit code and the first stderr line for every status other than 0 and 2; let uncheckedNote answer for every such status; in sessionStart add one line when session-start.js did not answer.",
+   "fix_files": [
+    "clients/codex/files/hooks/codex-adapter.mjs",
+    "clients/copilot/files/hooks/copilot-adapter.mjs",
+    "tests/codex/adapter.test.mjs"
+   ],
+   "test_idea": "Tree with broken scripts: each event adds one hooks.log line, and post-tool names the unchecked file."
+  },
+  {
+   "id": "R4-ADCODEX-06",
+   "windows_only": false,
+   "verified_live": true,
+   "fix_skill": "none",
+   "clients": [
+    "codex"
+   ],
+   "area": "9.5",
+   "area_name": "Agent instructions and messages",
+   "severity": "Low",
+   "reason": "With no rules file the agent is sent back to the form that was just refused",
+   "title": "When rules/tailor-agents.rules is missing, `git push` is refused with \"use the plain form\"",
+   "location": [
+    "clients/codex/files/hooks/codex-adapter.mjs:329",
+    "clients/codex/files/hooks/codex-adapter.mjs:330",
+    "clients/codex/files/hooks/codex-asks.mjs:71"
+   ],
+   "symbol": "askAnswer, installedPrefixes",
+   "evidence": "Run on a tree without the rules file: `git push` -> \"Codex asks before an ask-first command only when it runs as a plain top-level command spelled as in rules/tailor-agents.rules\". Line 329 needs `prefixes.length > 0` for the other hint.",
+   "scenario": "1. The rules file is gone or unreadable. 2. installedPrefixes returns [] without a word. 3. The plain `git push` is refused with the advice to run exactly that form, so the agent repeats it and never learns that the set-up is broken.",
+   "root_cause": "An empty list stands for three cases: no file, an argument list and write_stdin text.",
+   "fix": "Let installedPrefixes report a missing or empty file (null) and log it; askAnswer then says: the rules file is missing, tell the user (install.ps1 -Clients codex restores it).",
+   "fix_files": [
+    "clients/codex/files/hooks/codex-adapter.mjs",
+    "clients/codex/files/hooks/codex-asks.mjs",
+    "tests/codex/adapter.test.mjs"
+   ],
+   "test_idea": "Tree without the rules file: the refusal of `git push` names the missing file and the installer, not the plain form."
+  },
+  {
+   "id": "R4-ADCODEX-07",
+   "windows_only": false,
+   "verified_live": true,
+   "fix_skill": "none",
+   "clients": [
+    "codex"
+   ],
+   "area": "1.18",
+   "area_name": "Security",
+   "severity": "Low",
+   "reason": "A comment with an apostrophe hides an apply_patch call whose patch nobody checks",
+   "title": "An apostrophe in a # comment lets an unreadable apply_patch call pass",
+   "location": [
+    "clients/codex/files/hooks/codex-adapter.mjs:387",
+    "clients/codex/files/hooks/codex-adapter.mjs:409",
+    "clients/codex/files/hooks/codex-adapter.mjs:425"
+   ],
+   "symbol": "statementStart, isTextWord",
+   "evidence": "Run: `rg -n x src # it's a search<newline>apply_patch (Get-Content evil.patch -Raw)` and `git commit -m fix # don't push yet<newline>apply_patch $patch` = allowed. Same call with the comment `# a search` = deny.",
+   "scenario": "1. A script starts with rg or git commit and a comment such as \"# don't push yet\". 2. statementStart opens a single-quoted string at the apostrophe, so the line break no longer ends the statement. 3. The apply_patch on the next line counts as a word of the search command, and its patch from a file or variable runs unchecked.",
+   "root_cause": "The quote reader of statementStart knows no comments; the Copilot adapter's reader skips them.",
+   "fix": "In statementStart, outside quotes, skip from a # at a word start to the end of the line, and <# ... #> blocks.",
+   "fix_files": [
+    "clients/codex/files/hooks/codex-adapter.mjs",
+    "tests/codex/adapter.test.mjs"
+   ],
+   "test_idea": "Both commands above are refused; `rg -n apply_patch src # what's here` stays allowed."
+  },
+  {
+   "id": "R4-ADCODEX-08",
+   "windows_only": false,
+   "verified_live": true,
+   "fix_skill": "none",
+   "clients": [
+    "codex"
+   ],
+   "area": "1.1",
+   "area_name": "Correctness",
+   "severity": "Low",
+   "reason": "Harmless commands that name a file or text \"apply_patch\" are refused as patch calls",
+   "title": "False blocks on apply_patch as a file name or as text of git -C, git add, git diff, git grep, fd and gh",
+   "location": [
+    "clients/codex/files/hooks/codex-adapter.mjs:365",
+    "clients/codex/files/hooks/codex-adapter.mjs:377",
+    "clients/codex/files/hooks/codex-adapter.mjs:425"
+   ],
+   "symbol": "SHELL_PATCH, TEXT_ONLY_STATEMENT",
+   "evidence": "Run, all refused with \"this command runs apply_patch\": `git add apply_patch.mjs`, `git diff apply_patch.mjs`, `git grep apply_patch`, `git -C . commit -m \"fix apply_patch\"`, `fd apply_patch`, `Get-Content apply_patch.md`, `node --test apply_patch.test.mjs`, `gh pr create --title \"fix apply_patch\"`.",
+   "scenario": "1. The agent works in a repo that deals with apply_patch. 2. It stages, compares or reads a file of that name in the current folder. 3. The refusal says the command runs a patch; its advice covers only search words and commit messages, not file names.",
+   "root_cause": "The list of text-only commands holds rg, grep and git log/show/commit with no option before the subcommand, and the word pattern also matches a file name with another extension.",
+   "fix": "Let SHELL_PATCH end like SHELL_PATCH_PATH (an extension other than exe, bat, cmd or ps1 is a file name), accept `git -C <dir>` before the subcommand, and add git add, diff, grep and fd without -x/-X/--exec to the text-only commands. Must stay refused: `rg --pre apply_patch`, `git config alias.x apply_patch`, `fd -x apply_patch`, any pipe into apply_patch.",
+   "fix_files": [
+    "clients/codex/files/hooks/codex-adapter.mjs",
+    "tests/codex/adapter.test.mjs"
+   ],
+   "test_idea": "Add the listed commands to the allowed cases and the four forms that must stay refused to the denied cases of the ADAPT-10 test."
+  },
+  {
+   "id": "R4-ADCODEX-09",
+   "windows_only": false,
+   "verified_live": true,
+   "fix_skill": "none",
+   "clients": [
+    "codex"
+   ],
+   "area": "1.18",
+   "area_name": "Security",
+   "severity": "Low",
+   "reason": "A command split over two write_stdin calls is never seen whole",
+   "title": "write_stdin accepts a line that PowerShell would still continue",
+   "location": [
+    "clients/codex/files/hooks/codex-adapter.mjs:513"
+   ],
+   "symbol": "checkShell (PARTIAL_LINE_REFUSAL)",
+   "evidence": "Run: write_stdin chars \"git `\\n\" = allowed, then \"push --force\\n\" = allowed; \"git reset `\\n\" then \"--hard\\n\" = allowed; together in one call they are refused. Line 513 checks only `!command.endsWith('\\n')`. The Copilot adapter refuses this (leavesInputUnfinished).",
+   "scenario": "1. A tty session is open (the payload may lack tty, see CLIENT-FACTS row write_stdin). 2. The agent types a line ending in a backtick or with an open quote. 3. PowerShell waits and joins it with the next input, which the guards judged alone.",
+   "root_cause": "\"Whole lines only\" is tested by the last character, not by whether the line is complete PowerShell.",
+   "fix": "Move leavesInputUnfinished and hereStringClosingIndex from the Copilot adapter to a shared module in core/hooks/cc and refuse with PARTIAL_LINE_REFUSAL when it is true.",
+   "fix_files": [
+    "clients/codex/files/hooks/codex-adapter.mjs",
+    "clients/copilot/files/hooks/copilot-adapter.mjs",
+    "tests/codex/adapter.test.mjs"
+   ],
+   "test_idea": "write_stdin with \"git `\\n\", with an open double quote and with an open here-string is refused; \"git status\\n\" stays allowed."
+  },
+  {
+   "id": "R4-ADCODEX-10",
+   "windows_only": false,
+   "verified_live": true,
+   "fix_skill": "none",
+   "clients": [
+    "codex"
+   ],
+   "area": "1.1",
+   "area_name": "Correctness",
+   "severity": "Low",
+   "reason": "Files changed by a patch through the shell get no format or lint check",
+   "title": "The post-edit check never runs for a patch sent through the shell tool",
+   "location": [
+    "clients/codex/files/hooks/codex-adapter.mjs:618",
+    "clients/codex/files/codex-hooks.json:16",
+    "clients/codex/files/hooks/codex-adapter.mjs:356"
+   ],
+   "symbol": "postTool, PostToolUse matcher",
+   "evidence": "Line 618: `if (toolKind(payload.tool_name) !== 'edit') return null;` and the matcher names only apply_patch, Edit and Write. Run: post-tool for a Bash call holding an inline patch = no output. The adapter's own refusal text (lines 356-357) offers the inline shell patch as a way.",
+   "scenario": "1. The agent runs `apply_patch @'...'@` in the shell, which pre-tool accepts and checks as edits. 2. If Codex reports the call as Bash, no post-tool hook starts. 3. The files are neither formatted nor linted and nobody is told. Whether Codex reports such a call as apply_patch is not probed.",
+   "root_cause": "pre-tool treats a shell patch as an edit, post-tool does not; the matcher was narrowed on the ground that only edit tools give an answer.",
+   "fix": "Without a wider matcher (it would start a hook after every shell call): name only the apply_patch tool in the two refusal texts, and record the gap in docs/CLIENT-FACTS.md.",
+   "fix_files": [
+    "clients/codex/files/hooks/codex-adapter.mjs",
+    "docs/CLIENT-FACTS.md"
+   ],
+   "test_idea": "The refusal texts name the apply_patch tool and no longer offer the inline shell form."
+  }
+ ]
+}

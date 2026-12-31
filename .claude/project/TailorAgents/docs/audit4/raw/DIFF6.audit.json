@@ -1,0 +1,301 @@
+{
+ "unit": "DIFF6",
+ "read_full": [
+  "tests/install/rename-migration.test.mjs",
+  "tests/install/helpers.mjs",
+  "tests/parity.test.mjs",
+  "tests/isolation/allowed.json",
+  "core/scripts/workflow.mjs",
+  "tools/parity-inventory.mjs"
+ ],
+ "read_part": [
+  {
+   "path": "tests/core/workflow.test.mjs",
+   "why": "every hunk of git diff aa5a441..7616908, plus the code around the hunks where needed"
+  },
+  {
+   "path": "tests/hooks/hook-lib.test.mjs",
+   "why": "every hunk of git diff aa5a441..7616908, plus the code around the hunks where needed"
+  },
+  {
+   "path": "tests/hooks/pre-edit-write.test.mjs",
+   "why": "every hunk of git diff aa5a441..7616908, plus the code around the hunks where needed"
+  },
+  {
+   "path": "tests/hooks/pre-read.test.mjs",
+   "why": "every hunk of git diff aa5a441..7616908, plus the code around the hunks where needed"
+  },
+  {
+   "path": "tests/hooks/sweep.test.mjs",
+   "why": "every hunk of git diff aa5a441..7616908, plus the code around the hunks where needed"
+  },
+  {
+   "path": "tests/install/apps.test.mjs",
+   "why": "every hunk of git diff aa5a441..7616908, plus the code around the hunks where needed"
+  },
+  {
+   "path": "tests/install/claude.test.mjs",
+   "why": "every hunk of git diff aa5a441..7616908, plus the code around the hunks where needed"
+  },
+  {
+   "path": "tests/install/codex.test.mjs",
+   "why": "every hunk of git diff aa5a441..7616908, plus the code around the hunks where needed"
+  },
+  {
+   "path": "tests/install/copilot.test.mjs",
+   "why": "every hunk of git diff aa5a441..7616908, plus the code around the hunks where needed"
+  },
+  {
+   "path": "tests/install/install.test.mjs",
+   "why": "every hunk of git diff aa5a441..7616908, plus the code around the hunks where needed"
+  },
+  {
+   "path": "tests/install/installer-state.test.mjs",
+   "why": "every hunk of git diff aa5a441..7616908, plus the code around the hunks where needed"
+  },
+  {
+   "path": "tests/install/sync-codex.test.mjs",
+   "why": "every hunk of git diff aa5a441..7616908, plus the code around the hunks where needed"
+  },
+  {
+   "path": "tests/install/toolkit.test.mjs",
+   "why": "every hunk of git diff aa5a441..7616908, plus the code around the hunks where needed"
+  },
+  {
+   "path": "tests/install/uninstall.test.mjs",
+   "why": "every hunk of git diff aa5a441..7616908, plus the code around the hunks where needed"
+  },
+  {
+   "path": "tests/isolation/dynamic.test.mjs",
+   "why": "every hunk of git diff aa5a441..7616908, plus the code around the hunks where needed"
+  },
+  {
+   "path": "tests/render-fresh/claude.paths.txt",
+   "why": "every hunk of git diff aa5a441..7616908, plus the code around the hunks where needed"
+  },
+  {
+   "path": "tests/render-fresh/codex.paths.txt",
+   "why": "every hunk of git diff aa5a441..7616908, plus the code around the hunks where needed"
+  },
+  {
+   "path": "uninstall.ps1",
+   "why": "parameters, inventory, pick lists, shared state and main flow"
+  },
+  {
+   "path": "install.ps1",
+   "why": "main flow from line 78"
+  },
+  {
+   "path": "sync.ps1",
+   "why": "entry part around the folder move"
+  },
+  {
+   "path": "installer/common.ps1",
+   "why": "lines 1-420, menus"
+  },
+  {
+   "path": "installer/remove.ps1",
+   "why": "config clean-up and backup helpers"
+  },
+  {
+   "path": "clients/copilot/install.ps1",
+   "why": "uninstall steps, MCP and setting merge, former hook file"
+  },
+  {
+   "path": "clients/opencode/install.ps1",
+   "why": "Clear-OpenCodeConfig"
+  },
+  {
+   "path": "clients/codex/install.ps1",
+   "why": "uninstall steps"
+  },
+  {
+   "path": "tools/toml-merge.mjs",
+   "why": "markers, removal, --keep"
+  },
+  {
+   "path": "tests/codex/toml-merge.test.mjs",
+   "why": "former markers and --keep cases"
+  },
+  {
+   "path": "core/hooks/cc/foreign.js",
+   "why": "clients.json candidates and guard roots"
+  },
+  {
+   "path": "docs/MANUAL.md",
+   "why": "Remove section"
+  },
+  {
+   "path": "tests/render-fresh.test.mjs",
+   "why": "how the path lists are used"
+  }
+ ],
+ "not_read": [],
+ "seeds": [],
+ "findings": [
+  {
+   "id": "R4-DIFF6-01",
+   "area": "1.14",
+   "area_name": "Testing",
+   "severity": "Medium",
+   "reason": "the list that decides which programs and tools leave the PC in the normal console run can break without a failing test",
+   "title": "No test covers the uninstaller's console questions and its one keep/uninstall list",
+   "location": [
+    "uninstall.ps1:192",
+    "uninstall.ps1:210",
+    "uninstall.ps1:652",
+    "uninstall.ps1:673",
+    "tests/install/helpers.mjs:16",
+    "docs/MANUAL.md:117"
+   ],
+   "symbol": "Read-ItemPick, Add-PickedApp, Select-ClientPart",
+   "evidence": "A search of tests/ for \"Read-ItemPick|Add-PickedApp|Read-YesNo|Assert-KeepName\" gives no hit. Every uninstall test starts pwsh through helpers.mjs:16 `PWSH_ARGS = ['-NoProfile', '-NonInteractive', ...` and passes -Parts, so the branch at uninstall.ps1:673 never runs. Commit 3147eeb, which added the list, says \"a console shows one keep/uninstall list\" and brought tests for -KeepApps, -Keep and -KeepMcpServers only.",
+   "scenario": "1. A later change shifts the numbering of the list by one, or reads an empty answer as \"all\". 2. The suite stays green. 3. The owner runs uninstall.ps1 in a console, types the number of one tool, and another program is uninstalled. The install menu has tests of the same kind (toolkit.test.mjs replaces Read-Host), the uninstall list has none.",
+   "root_cause": "uninstall.ps1 defines the functions in the script that also runs them, so a test cannot load them alone the way it loads installer/common.ps1 and installer/remove.ps1.",
+   "fix": "Move Read-YesNo, Get-AppPickItem, Read-ItemPick and Add-PickedApp into installer/remove.ps1 and test them with a stand-in Read-Host: an empty answer keeps everything, a number and a name pick the item shown, \"all\" picks all, an unknown name asks again, a picked program joins its client's plan and is not returned as a tool.",
+   "fix_files": [
+    "uninstall.ps1",
+    "installer/remove.ps1",
+    "tests/install/uninstall.test.mjs"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "runRemoveFunctions with a queue of answers in place of Read-Host, two programs and two tools: check the returned names and the chosen parts for \"\", \"2\", \"all\", \"x\" then \"1\".",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-DIFF6-02",
+   "area": "1.14",
+   "area_name": "Testing",
+   "severity": "Low",
+   "reason": "two of the three scripts that move the former data folder, and the uninstall of a former Codex rules block, can break without a failing test",
+   "title": "The rename from the former repo name is tested for install.ps1 only, not for uninstall.ps1 and sync.ps1",
+   "location": [
+    "uninstall.ps1:642",
+    "sync.ps1:497",
+    "clients/codex/install.ps1:160",
+    "tests/install/rename-migration.test.mjs:1"
+   ],
+   "symbol": "Move-FormerSelectionFolder calls, Clear-CodexInstruction",
+   "evidence": "rename-migration.test.mjs:1 \"install.ps1 on a PC set up before the repo was renamed\"; all four cases call runInstall. A search of tests/ for OptimizeAgentsForPc and optimize-agents finds no uninstall or sync case; toml-merge.test.mjs covers config.toml, but nothing covers AGENTS.md with the former markers in Clear-CodexInstruction. Commit 4ad22a4 says \"install, uninstall and sync move the former %LOCALAPPDATA% data folder\".",
+   "scenario": "1. A later clean-up drops the call, or the lines after it that work out the paths again (uninstall.ps1:643-645). 2. A PC that was set up before the rename and never reinstalled runs uninstall.ps1 -Clients all -Parts setup. 3. The former folder with clients.json and selection.json stays, or the Codex rules block stays in AGENTS.md, and the suite is green.",
+   "root_cause": "The rename commit tested the install side only. R4-DIFF1-04 names the same gap for Copilot's former hook file; these places need their own cases.",
+   "fix": "Add to rename-migration.test.mjs: an uninstall of all set-ups with the data folder and the AGENTS.md markers renamed back (both gone afterwards, the PC's own text stays; a dry run lists the former folder and moves nothing), and a sync.ps1 run with the former folder that moves it and still finds its sync-state.json.",
+   "fix_files": [
+    "tests/install/rename-migration.test.mjs"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Install codex, rename TailorAgents to the former name, rewrite AGENTS.md with withFormerNames, run uninstall.ps1 -Parts setup: neither data folder is left and AGENTS.md holds no marker.",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-DIFF6-03",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Low",
+   "reason": "after a hand-written wrong value in an old key, tests=off is reported as written but never takes effect",
+   "title": "An old test key with an invalid value makes workflow.mjs undo a later \"set tests=off\" and rewrite \"tests=tdd\"",
+   "location": [
+    "core/scripts/workflow.mjs:363",
+    "core/scripts/workflow.mjs:390",
+    "core/scripts/workflow.mjs:392",
+    "tests/core/workflow.test.mjs:632"
+   ],
+   "symbol": "isOldTestFile, migrateOldTestKeys",
+   "evidence": "Run on workflow.json {\"full_suite\":\"always\"}: `set tests=off` prints \"1 setting(s) written\", `line` prints \"workflow: test_each_task=off test_end=off (ignored: user file: full_suite)\", `show` prints \"tests=after (default)\" and removes tests from the file. The same with {\"test_writing\":false}. After `preset prototype` the line has no tests=off either. With `set tests=tdd`, show writes test_end=on into the file, which nobody set.",
+   "scenario": "1. A workflow.json edited by hand holds full_suite or test_writing with a value the old version did not know (false in place of \"off\"). 2. The conversion leaves that entry in place, so the file counts as old for good. 3. The owner sets tests=off or the prototype preset. 4. The next read takes tests=off as the old value and drops it, so the agent goes on writing tests after the code.",
+   "root_cause": "isOldTestFile looks only at whether the old key exists, while the conversion removes the key only when its value is valid. The test \"migration leaves unknown and invalid entries as they are\" stops after one show and sets nothing afterwards.",
+   "fix": "Count a file as old only when full_suite or test_writing holds a value the conversion knows (OLD_FULL_SUITE_VALUES, OLD_TEST_WRITING_VALUES) or tests has an old-only value. An invalid old key then stays, is still named as ignored, and no longer changes the meaning of tests.",
+   "fix_files": [
+    "core/scripts/workflow.mjs",
+    "tests/core/workflow.test.mjs"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "For {\"full_suite\":\"always\"} and {\"test_writing\":false}: set tests=off, then line and show give tests=off (user) and the file still holds it; the same for tests=tdd without new run keys.",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-DIFF6-04",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Low",
+   "reason": "a mistyped answer ends the console uninstall with a raw conversion error instead of asking again",
+   "title": "A very long number in the uninstaller's lists stops the run",
+   "location": [
+    "uninstall.ps1:203",
+    "uninstall.ps1:373"
+   ],
+   "symbol": "Read-ItemPick, Resolve-ToolName",
+   "evidence": "uninstall.ps1:203 `if ($_ -match '^\\d+$' -and [int]$_ -ge 1 -and [int]$_ -le $entries.Count)`: the same expression as installer/common.ps1:605, for which R4-INCOMMON-08 shows \"Cannot convert value ... to type System.Int32\". Read here, not run.",
+   "scenario": "The owner types the numbers without commas (12345678901) in the list of programs and tools. The conversion throws, no catch is around it, and the uninstall ends with a PowerShell error. Nothing was removed, but the answers given so far are lost.",
+   "root_cause": "The same cause as R4-INCOMMON-08 at two more places in another file, which its fix_files do not name.",
+   "fix": "Match ^\\d{1,4}$ in both places, so a longer number counts as an unknown name: the list asks again, and -Tools gives its \"not a toolkit item on this PC\" message.",
+   "fix_files": [
+    "uninstall.ps1",
+    "tests/install/uninstall.test.mjs"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "With the list functions testable (R4-DIFF6-01): the answers 99999999999 and then an empty line return no item and no error.",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-DIFF6-05",
+   "area": "1.14",
+   "area_name": "Testing",
+   "severity": "Low",
+   "reason": "a wrong comment in the test tells the next editor the opposite of what the script does, and the case named \"shown\" checks nothing for two of four values",
+   "title": "The workflow test still says that tests=tdd and tests=off alone are read as old values, and skips their check for that reason",
+   "location": [
+    "tests/core/workflow.test.mjs:463",
+    "tests/core/workflow.test.mjs:464",
+    "tests/core/workflow.test.mjs:1680",
+    "core/scripts/workflow.mjs:361"
+   ],
+   "symbol": "set tests=<value> is accepted and shown",
+   "evidence": "workflow.test.mjs:463 \"A lone tdd or off is also an old value, so show reads it\"; workflow.mjs:361 \"tests=tdd or tests=off alone is read as the new meaning\". Line 464 checks show only `if (value === 'first' || value === 'after')`. Line 1680 describes the area table without its first level, strict.",
+   "scenario": "Someone who changes the conversion reads the comment and takes the lone tdd or off for an old value. The later case at \"tests=tdd or tests=off set alone keeps its new meaning\" would catch it for the text output, so no wrong behaviour slips through today; the misleading comment and the case that checks nothing for two values stay.",
+   "root_cause": "Commit 7771447 changed the rule for a lone tdd or off while it was written and left the first wording and the condition; bb4cec8 added strict without the comment.",
+   "fix": "Remove the comment and the condition, so all four values are checked through show --json, and add strict to the comment at line 1680.",
+   "fix_files": [
+    "tests/core/workflow.test.mjs"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "The case itself, without the condition: tests=tdd and tests=off give { value, source: \"user\" }.",
+   "windows_only": false,
+   "verified_live": false
+  }
+ ]
+}

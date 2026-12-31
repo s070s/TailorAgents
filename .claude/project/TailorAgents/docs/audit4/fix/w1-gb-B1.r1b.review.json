@@ -1,0 +1,31 @@
+{
+ "packet": "w1-gb-B1",
+ "round": "r1b",
+ "verdict": "changes",
+ "issues": [
+  {
+   "task": "OAP-AUD4-W1-GUARD-06",
+   "severity": "must",
+   "place": "core/hooks/cc/pre-bash.js:1810 (bracesStayInWord) and :2105 (the { branch of lex)",
+   "problem": "A { glued to an argument of an ordinary program now opens a block, and the words after its } are no longer read as words of that command. So commands that were refused or asked before this commit pass in PowerShell. Only names in braces right after a path character are kept; after ] ! : or a quote, or with a / or $ in the braces, the rest of the line is lost. An unquoted regex such as [0-9]{3} is an ordinary slip. PowerShell does end the word at the {, but it hands the later words to the same program, so .env is still read and reset --hard still runs. The notes say 'Weaker verdicts are only the ones listed', and none of these is listed; the note on git -C {y} stash calls the limit 'not changed', but this commit brings many new forms into it. Turning a refused secret read or a discard into an allow is class 1 of the owner list.",
+   "proof": "Runs rv-gb1-r1b-9 (claude render) and -8 (codex render), 86bc533 against 6dbf0e18, same verdicts in both, PowerShell tool. BLOCK -> allow: rg [0-9]{3} .env ; rg [A-Z0-9]{20} .env ; rg sk-[a-z]{4} .env ; cat x:{a} .env ; rg [0-9]{3} C:/ ; rg --files -g !{dist}/** C:/ ; git -C C:/repos/{a/b} reset --hard ; git -C C:/repos/{$name} reset --hard ; git clean -e !{c} -fd ; git commit -m msg:{x} --no-verify ; git commit -m \"msg\"{x} --no-verify ; npx tsc -p x/{a/b} --watch ; npm --prefix web/{a/b} run dev. ask -> allow: git branch x{a/b} -D ; git worktree remove wt/{a/b} --force. Run rv-gb1-r1b-6 adds ask -> allow: gh api repos/{owner/x}/y -X DELETE ; npm -w x{a/b} install lodash ; robocopy a{b/c} d /MIR. The PowerShell 7 parser reads each of the forms tried with 0 errors and with the later words as arguments of the same command (rg [0-9]{3} .env gives <rg> <[0-9]> <{3}> <.env>), and a native test program started that way receives .env, reset --hard and --no-verify. (Lists such as {a,b} are a parse error in PowerShell and run nothing, so they do not matter.)",
+   "change": "Keep the words after the } of a block glued to an argument as words of the command they stand in, and read the text in the braces as commands as well; or check such a command a second time with the brace text left in its word, as before this commit. Do not only add characters to BRACED_NAMES. Add as cases that expect 2: rg [0-9]{3} .env ; git -C C:/repos/{a/b} reset --hard ; git commit -m msg:{x} --no-verify ; rg --files -g !{dist}/** C:/ ; and as ask: git worktree remove wt/{a/b} --force. Then compare old and new over all refused and asked PowerShell cases with a {x}, {x/y} or [a]{3} argument put before the words that decide."
+  },
+  {
+   "task": "OAP-AUD4-W1-GUARD-30",
+   "severity": "should",
+   "place": "core/hooks/cc/pre-bash.js:8204 (unknownCommandWordsReason) and :8607 (computedCommandReason)",
+   "problem": "Some ordinary Bash lines that passed now ask, and none of them is in verdict_changes. Splitting a text into an array with blanks inside the ( ) asks because the ${ } word is taken for a command name. A command name with a readable default is still guessed as another program (docker compose up is asked as npm up), although the change reads its words and exempts it from the neighbouring check. The same command with a one-word value asked before, so this is an old false ask that now reaches more forms.",
+   "proof": "Runs rv-gb1-r1b-1, -3 and -5 (claude render), allow -> ask: a=( ${x//,/ } ); echo ${a[0]} ; files=( ${LIST//:/ } ) ; ${DC:-docker compose} up -d (asked as 'npm up') ; ${RUNNER:-npx jest} a (asked as 'bun a'). a=(${x//,/ }) without the blanks still passes.",
+   "change": "Do not take the first word inside name=( ... ) for a command name, or list these forms in verdict_changes with the reason. For a ${x:-a b} command name whose words are read, skip only the guesses of computedCommandReason that name a program the default text rules out, or list them."
+  },
+  {
+   "task": "OAP-AUD4-W1-GUARD-30",
+   "severity": "should",
+   "place": "work/fix/w1-gb-B1.json (verdict_changes and notes)",
+   "problem": "Refusals that became allows are missing from the list, while the notes say that all weaker verdicts are listed and that in each the text was no command. The new verdicts are right (kill takes process ids, and kill $pid passes too; the quotes belong to the file name), but the owner has to see them.",
+   "proof": "Run rv-gb1-r1b-3, Bash, BLOCK -> allow: kill ${pid:-1 2} ; kill ${pid:+-9 12} ; kill ${p//,/ } ; kill ${p// /}. With p=$(pgrep node); before it, kill ${p//,/ } and kill ${p:-1 2} stay refused. Run rv-gb1-r1b-5, PowerShell, BLOCK -> allow: gc '''.env'''.",
+   "change": "Add these forms to verdict_changes of GUARD-30 and GUARD-21 and correct the sentence in the notes; add kill ${p//,/ } (0) and p=$(pgrep node); kill ${p//,/ } (2) as cases."
+  }
+ ]
+}

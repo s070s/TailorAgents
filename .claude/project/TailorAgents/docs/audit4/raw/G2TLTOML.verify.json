@@ -1,0 +1,90 @@
+{
+ "unit": "G2TLTOML",
+ "verdicts": [
+  {
+   "id": "R4-G2TLTOML-01",
+   "verdict": "severity_changed",
+   "severity": "Low",
+   "why": "Own run with the real template and [mcp_servers.rea.env] written as Codex 0.170.0 writes it (rust-v0.170.0 edit.rs replace_mcp_servers, document_helpers.rs table_from_pairs): the export loses exactly the env line, secretPaths and notes are empty, and the next install elsewhere removes env with \"no longer in the repo\". Lowered: it needs a sync between the mcp add and the next install plus a commit of the visible diff, and the only value hit today is NO_UPDATE_NOTIFIER of one server that ships switched off. Not filed yet: R4-TLTOML-01 covers merge and remove, R4-INCODEX-02 the export of a map that holds a secret.",
+   "how": "run",
+   "route": "fix-here-win",
+   "route_why": "sync export writes only the repo file; check once with a real codex mcp add",
+   "better_fix": "As suggested, but clients/codex/sync.ps1 must change too: Get-PortableCodexConfig returns only text and secretPaths, so a note of the export is never printed. Do the per-inner-key secret test together with R4-INCODEX-02.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-G2TLTOML-02",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Own run: two comment lines above [projects.p] inside the block are gone after merge and after remove; the only note is about the table. sections() cuts at the header line, insertionPoint() does not.",
+   "how": "run",
+   "route": "win-session",
+   "route_why": "merge and remove logic that rewrites a file on the PC",
+   "better_fix": "Do not change sections() for every caller. A trial of that change broke two things: the export drops the comment above the first table of the repo template (tests/codex/toml-merge.test.mjs:277 fails), and removeText wrote \"# mine\\nnetwork_access = true\" without its [sandbox_workspace_write] header, because pcKeySection (line 825) takes statements[0] as the header. Attach the comment lines only to the foreign sections of the live block in mergeText and removeText (and take them off the section before). Leave out the second half (moving other comments): the block does not record the repo's comments, so an old repo comment would count as the PC's.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-G2TLTOML-03",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Own run: both former marker names inside a \"\"\" string come back as the new names after merge, state merged, no note, and remove does not restore them. In a file with mixed endings a string line that starts with the start marker turns the LF of the following own lines into CRLF; the control without that line gives the file back exactly.",
+   "how": "run",
+   "route": "win-session",
+   "route_why": "merge and remove logic that rewrites a file on the PC",
+   "better_fix": "As suggested; when the first parse fails, keep the text as it is so that invalid TOML is still refused with its own line number.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-G2TLTOML-04",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Own run: merge with a missing template gives exit 0, state merged, text \"\" and no note; remove takes the whole block, export returns the live tables, check says valid. The callers write the staged file right before the call (clients/codex/install.ps1:420 and :97) and check that the live file exists (installer/remove.ps1:514), so it needs an outside cause, and a backup exists: Low holds.",
+   "how": "run",
+   "route": "fix-here-win",
+   "route_why": "only adds a refusal, writes nothing new; check one install and one uninstall on Windows",
+   "better_fix": "As suggested; test \"no table\" on the template before --omit is applied, so that a PC that omits every server still merges.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-G2TLTOML-05",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Own run: the table, array-of-tables, \"is a value\" and \"is an inline table\" errors all name one line too many, a duplicate key names the right line. With the header start passed in as `at` all four are right and no test on error lines fails.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "message only, testable on Linux",
+   "better_fix": "",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-G2TLTOML-06",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Own run with a valid live file and a template that starts with a conflict marker: export gives \"config.toml: line 1, column 1: expected a key\", merge and remove give \"config.toml was left alone: line 1, column 1: ...\". Both files are called config.toml, so nothing points to the repo copy.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "message only, testable on Linux",
+   "better_fix": "As suggested, for remove as well (removeText parses the template at line 861). Keep the prefix \"config.toml: line\" for an error in the live file; tests/codex/toml-merge.test.mjs asserts it.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-G2TLTOML-07",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Own run: --omit \"mcp_servers.a b\" and a folder as config.toml end in a stack trace with exit 1 for merge, remove, check and also export (its catch takes only TomlError and Refusal). install.ps1:426 joins that text into the issue. Nothing is written.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "error text and exit code, testable on Linux",
+   "better_fix": "As suggested, but name the bad --omit key in the message; the usage line alone would hide the cause in the installer's issue. Cover export and its spec file too.",
+   "duplicate_of": "",
+   "settles": ""
+  }
+ ],
+ "new_findings": []
+}

@@ -1,0 +1,39 @@
+{
+ "packet": "w2-hooks-p2",
+ "round": "r1a",
+ "verdict": "changes",
+ "issues": [
+  {
+   "task": "OAP-AUD4-W2-HOOKS-07",
+   "severity": "must",
+   "place": "core/hooks/cc/pre-read.js:256",
+   "problem": "New false block: a Grep in a folder below the repo root with a slashed glob such as !**/node_modules/** or !node_modules/** is refused for a .env that the root .gitignore ignores (plain entry \".env\"). The base allowed it, and the Grep does not read that file. The run from the search folder uses the target \".\"; rg 14.1.0 started in a subfolder with \".\" does not apply a parent .gitignore to a dot-name file (rg 15.1.0 does), with the absolute folder it does. The refusal text (\"is a secret file this search would read\") is then false, the comment on secretFilesSearched (\"A git-ignored .env is thus no reason to refuse\") no longer holds, and the change is not in verdict_changes. No minimum rg version is named in the set-up, so PCs with rg 14 are hit.",
+   "proof": "logs/w2hk2-r1a-t3.log, scratch/out/w2hk2-r1a-t3/o.txt: repo with .gitignore \".env\", web/.env, web/src/a.ts. Grep glob=!**/node_modules/** with cwd=<repo>/web: base exit 0, head exit 2; path=<repo>/web with cwd=<repo>: base 0, head 2. scratch/out/w2hk2-r1a-t2/o.txt: rg 14.1.0 itself with that glob and the absolute folder, from the repo root or from web, does not read web/.env; only target \".\" from web does. rg 15.1.0 checked by hand: \".\" is right there.",
+   "change": "In listingRuns give the first run the folder itself as target: targets: [below.folder] with cwd: below.folder. Tried on a scratch copy: both cases 0 again (w2hk2-r1a-t4) and tests/hooks/pre-read.test.mjs has the same results as run w2hk2-07 (w2hk2-r1a-t5). Add a test case: an ignored .env in a subfolder, the ignore file at the repo root, glob !**/node_modules/** -> allowed."
+  },
+  {
+   "task": "OAP-AUD4-W2-HOOKS-07",
+   "severity": "should",
+   "place": "core/hooks/cc/pre-read.js:405",
+   "problem": "A listing that failed with an rg error is now refused with the text for a time-out: \"could not be listed in time ... search a smaller folder or name a glob\". Neither the reason nor the advice fits.",
+   "proof": "scratch/out/w2hk2-r1a-t1/o.txt, case \"broken rg\" (an rg that prints an error and ends with 2 at once): exit 2 with that text. The new test pins it.",
+   "change": "Drop \"in time\" or give the rg error its own text."
+  },
+  {
+   "task": "OAP-AUD4-W2-HOOKS-10",
+   "severity": "should",
+   "place": "core/hooks/cc/procscan.js:18 and :27; tests/hooks/sweep.test.mjs:657",
+   "problem": "When the quote stands around the whole argument (how Windows programs quote an argument with a space), only the first word of the password is masked, the rest stays readable. The added case tool \"/password:hunter33 x\" has this form but asserts only the first word. A passphrase usually has spaces.",
+   "proof": "scratch/out/w2hk2-r1a-t1/o.txt: \"/password:hunter xx\" -> \"/password:*** xx\"; \"pass:hunter xx\" -> \"pass:*** xx\"; pass:\"hunter xx\" is not masked at all. The -u \"user:pass word\" form is masked up to the closing quote.",
+   "change": "When the flag or pass: follows an opening quote, mask up to that quote; let pass: take a quoted value too. Assert the last word in the test."
+  },
+  {
+   "task": "OAP-AUD4-W2-HOOKS-12",
+   "severity": "should",
+   "place": "core/hooks/cc/re-artifacts.js:329 (namesNotThereYet); /home/user/a4/work/fix/w2-hooks-p2.json task 12",
+   "problem": "Two verdict changes are not listed. (1) git add *.exe n.txt with a tracked, unchanged tool.exe and n.txt not there yet is now refused although it stages no target: the glob word is taken for a missing name; the same command with tool.exe spelled out stays allowed. (2) git add {x,y}.iso with a missing file is now refused, while the why says brace words are left out.",
+   "proof": "scratch/out/w2hk2-r1a-t1/o.txt: \"touch n.txt && git add *.exe n.txt\" 0->2 (\"would stage *.exe\"), \"git add tool.exe n.txt\" 0->0, \"git add {game,other}.iso\" and \"git add {x,y}.iso\" 0->2.",
+   "change": "Add both forms to verdict_changes and correct the sentence on braces; the refusal of an unmatched glob may stay as the strict side."
+  }
+ ]
+}

@@ -1,0 +1,31 @@
+{
+ "packet": "w2-skrest-p4",
+ "round": "r1a",
+ "verdict": "changes",
+ "issues": [
+  {
+   "task": "OAP-AUD4-W2-SKREST-21",
+   "severity": "must",
+   "place": "core/skills/web-quality-audit/scripts/contrast-scan.mjs:72",
+   "problem": "A submit or reset button with an empty value attribute (value=\"\", the usual form of an icon-only search button) shows no text, but the scan measures it as if it showed \"Submit\" or \"Reset\". The browser uses its own label only when the value attribute is missing; element.value is \"\" in both cases. So the change adds a false WCAG failure for text that is not on the page. Before the change such a button was not measured.",
+   "proof": "Trial rv-skrest-p4-r1a (/home/user/a4/logs/rv-skrest-p4-r1a.log): <input type=submit value='' style='color:#fff;background:#fff'> gives \"#ffffff on #ffffff  1:1 < WCAG AA 4.5:1 ... \\\"Submit\\\"\", and a #ddd one on #eee gives 1.17:1. In the same Chrome at 30 px the button with value='' is 16 px wide (no label) and the one without the attribute 109 px (label \"Submit\").",
+   "change": "Use the browser's label only when the attribute is missing, for example: return element.hasAttribute(\"value\") ? element.value : { submit: \"Submit\", reset: \"Reset\" }[element.type] ?? element.value. Add <input type=\"submit\" value=\"\"> with a pale colour of its own to the page of the new test; it must be in no pair and not be counted."
+  },
+  {
+   "task": "OAP-AUD4-W2-SKREST-21",
+   "severity": "should",
+   "place": "core/skills/web-quality-audit/SKILL.md:65",
+   "problem": "The end of step 2, \"check those by eye\", used to cover the text on photos or gradients too, because all of it was one sentence. The new sentence about form fields stands in between and \"Hero text ...\" starts a new sentence, so \"those\" now means only the hero text and the step no longer tells the agent to look at the text that was not judged.",
+   "proof": "Before: \"Text on photos or gradients, and hidden or zero-size text, is counted as not judged (...), and hero text over a positioned photo is judged against the colour behind it — check those by eye.\" After 456a630: \"... (both numbers are in the summary); text of form fields, ... (WCAG exempts them). Hero text over a positioned photo is judged against the colour behind it — check those by eye.\"",
+   "change": "Put the form-field sentence before \"Text on photos or gradients\" and leave the old sentence whole."
+  },
+  {
+   "task": "OAP-AUD4-W2-SKREST-23",
+   "severity": "should",
+   "place": "tests/repo.test.mjs:84",
+   "problem": "The new test was put between an existing comment and the test it describes: \"Collects every problem before failing, so one run lists them all.\" now stands above the uv comment, and the tech-guides link test has lost it.",
+   "proof": "git show a3bedbe -- tests/repo.test.mjs: the added lines start directly below that comment and end above test('tech-guides: every relative link resolves, ...').",
+   "change": "Move the new comment and test above the \"Collects every problem\" comment."
+  }
+ ]
+}

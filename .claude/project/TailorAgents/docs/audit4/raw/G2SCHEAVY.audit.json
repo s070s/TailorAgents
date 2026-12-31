@@ -1,0 +1,234 @@
+{
+ "unit": "G2SCHEAVY",
+ "read_full": [
+  "core/scripts/heavy.mjs",
+  "core/scripts/browser-gate.mjs",
+  "tests/scripts/heavy.test.mjs",
+  "tests/scripts/browser-gate.test.mjs"
+ ],
+ "read_part": [
+  {
+   "path": "core/hooks/cc/proc.js",
+   "why": "resolveCommand and findGitBash"
+  },
+  {
+   "path": "core/hooks/cc/fsutil.js",
+   "why": "writeFileAtomic"
+  },
+  {
+   "path": "core/hooks/cc/procscan.js",
+   "why": "how the sweep judges heavy.mjs and reads PowerShell output"
+  },
+  {
+   "path": "core/skills/gate-and-ci-verdict/SKILL.md",
+   "why": "exit code traps and the --cache form"
+  },
+  {
+   "path": "core/skills/playwright-e2e/SKILL.md",
+   "why": "how browser-gate is called"
+  },
+  {
+   "path": ".agents/project/DESIGN.md",
+   "why": "recorded design of the slots"
+  }
+ ],
+ "not_read": [],
+ "seeds": [],
+ "findings": [
+  {
+   "id": "R4-G2SCHEAVY-01",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Medium",
+   "reason": "A false green for code that is broken, stored for 24 hours; needs a command that leaves the current checkout",
+   "title": "--cache reprints an old pass when the command tests another checkout, or a folder the checkout ignores",
+   "location": [
+    "core/scripts/heavy.mjs:837",
+    "core/scripts/heavy.mjs:849",
+    "core/scripts/heavy.mjs:855",
+    "core/scripts/heavy.mjs:8"
+   ],
+   "symbol": "cacheKeyFor",
+   "evidence": "The key is built from `rev-parse HEAD^{tree}` of the current folder. Trial, cwd = repo a, command `cd ../b && bash test.sh` (also `npm --prefix <b> test`): pass stored, then b got a commit that breaks the test; second run \"exit 0 (cached: this command passed on the same clean tree ...)\", without --cache exit 1. Same result from a non-git project folder that a surrounding clean repo ignores.",
+   "scenario": "1. The session's folder is the main checkout, and an agent tests its worktree with `heavy.mjs --cache -- \"cd <worktree> && npm test\"` or `npm --prefix <worktree> test`. 2. The pass is filed under the tree of the main checkout. 3. The agent commits a change in the worktree; main has not moved. 4. The next run, the reviewer and the gate get \"exit 0 (cached)\" for code that was never tested. The same happens when the cwd lies in an ignored folder: git status is clean and the tree hash never changes.",
+   "root_cause": "The key describes the checkout around the cwd; nothing checks that the command tests that checkout.",
+   "fix": "In cacheKeyFor turn the cache off, with a reason line, (a) when the command changes folder (cd, pushd, Set-Location) or names a path (absolute or with ..) that lies in another git checkout, and (b) when `git check-ignore -q .` says the cwd is ignored. Paths of the client's config dir (verdict.sh) stay allowed. Say in the header and in global.md: start heavy.mjs in the folder under test.",
+   "fix_files": [
+    "core/scripts/heavy.mjs",
+    "tests/scripts/heavy.test.mjs",
+    "core/rules/global.md"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Two scratch repos: run `cd ../b && ...` with --cache twice with a commit in b between them, count the real runs (2) and expect the reason line; the same with a cwd in an ignored folder; a verdict.sh path in the config dir still caches.",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-G2SCHEAVY-02",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Medium",
+   "reason": "A known failure is followed by a reprinted pass on the same tree, which a landing gate accepts",
+   "title": "A forced rerun that fails leaves the stored pass in place, so the next --cache run says exit 0 again",
+   "location": [
+    "core/scripts/heavy.mjs:140",
+    "core/scripts/heavy.mjs:864",
+    "core/scripts/heavy.mjs:970",
+    "tests/scripts/heavy.test.mjs:745"
+   ],
+   "symbol": "parseArguments, main",
+   "evidence": "`useCache = options.includes('--cache') && process.env.HEAVY_NO_CACHE !== '1'`. Trial on one clean tree: --cache pass; HEAVY_NO_CACHE=1 --cache gives exit 1; plain run gives exit 1; --cache again gives \"exit 0 (cached: this command passed on the same clean tree ...)\".",
+   "scenario": "1. A suite passed once and is stored. 2. The agent doubts it and forces a rerun with HEAVY_NO_CACHE=1, as the rule and the cached line itself say. 3. It fails (a flaky test, a changed tool, .env or service). 4. With the variable set the cache code is skipped as a whole, so the old entry stays. 5. The landing gate runs the same command with --cache and gets the old pass. Two runs of one command side by side have the same hole: the failure is never noted, the pass is stored.",
+   "root_cause": "Only passes touch the cache; a newer failure of the same key does not remove the entry, and a forced rerun does not even compute the key.",
+   "fix": "Let HEAVY_NO_CACHE=1 skip only the reading. After a run with --cache, compute the key again: on a failure delete the entry of that key (print \"stored pass removed\"), on a pass store the new one. Do not store a pass when a failure of the same key was noted while it ran.",
+   "fix_files": [
+    "core/scripts/heavy.mjs",
+    "tests/scripts/heavy.test.mjs"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Pass, then HEAVY_NO_CACHE=1 with a flag file that makes the command fail, then --cache: the command must really run and give its failure.",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-G2SCHEAVY-03",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Medium",
+   "reason": "Failed tests are reported as exit 0 and the false pass is stored for the gate",
+   "title": "A job that ends in a pipe loses the exit code of the tests, and --cache stores it as a pass",
+   "location": [
+    "core/scripts/heavy.mjs:622",
+    "core/scripts/heavy.mjs:5",
+    "core/scripts/heavy.mjs:970"
+   ],
+   "symbol": "shellFor",
+   "evidence": "`args: ['-c', command]` without pipefail. Trial: `heavy.mjs --cache -- 'sh -c \"echo 3 failing; exit 1\" | tail -5'` printed \"heavy: exit 0\" and the line \"3 failing\"; the second call printed \"exit 0 (cached: this command passed ...)\". With --pwsh the same pipe gives exit 1.",
+   "scenario": "1. An agent runs `heavy.mjs --cache -- \"npm test 2>&1 | tail -40\"` out of habit, although heavy.mjs already prints only the tail. 2. The tests fail, tail ends with 0. 3. heavy.mjs says exit 0 and stores the pass. 4. Every later run of that command on this tree is a reprinted pass. R4-G1SCLAND-04 names the same trap in land.mjs and gated-push.mjs; heavy.mjs starts its own shell and has the cache on top, so it needs its own fix.",
+   "root_cause": "bash -c returns the status of the last command of a pipeline unless pipefail is set.",
+   "fix": "Start bash with ['-o', 'pipefail', '-c', command]. A command that ends in `| head` or `| grep -q` can then give 141: when the code is 141 or the command has a single |, add the hint that heavy.mjs keeps the full log and needs no tail. One sentence in the header.",
+   "fix_files": [
+    "core/scripts/heavy.mjs",
+    "tests/scripts/heavy.test.mjs"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "`heavy.mjs --cache -- 'exit3-command | tail -5'` must give 3 and store nothing; `a || b` stays as it is.",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-G2SCHEAVY-04",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Low",
+   "reason": "The gate fails at once on a page that needs a moment to start; the message names the cause",
+   "title": "browser-gate stops at the first --ready check that throws instead of polling on",
+   "location": [
+    "core/scripts/browser-gate.mjs:178",
+    "core/scripts/browser-gate.mjs:4",
+    "core/skills/playwright-e2e/SKILL.md:10"
+   ],
+   "symbol": "runInPage",
+   "evidence": "Header: \"--ready is polled in the page until truthy\". Page that sets window.APP after 700 ms, default 60 s limit: `--ready \"APP.state === 'ready'\"` ended after 0.7 s with stage ready, \"ReferenceError: APP is not defined\", exit 1; `window.APP.state` the same with a TypeError; `window.APP && APP.state === 'ready'` passed.",
+   "scenario": "1. A page builds its test object after load (module, fetch, game engine). 2. The agent writes the natural --ready expression without a guard. 3. The first poll throws, Playwright rejects waitForFunction, and the gate ends long before --timeout. 4. Whether it passes depends on how fast the page starts, so it can look flaky. The throw also shows up in pageErrors as if the page had caused it.",
+   "root_cause": "waitForFunction rejects when its predicate throws; the gate passes the raw expression.",
+   "fix": "Wrap the expression: evaluate it in the page with try/catch, count a throw as not ready yet and keep its text; on the timeout report \"ready timed out (last error: ...)\". A syntax error should still fail at once (check it with new Function first).",
+   "fix_files": [
+    "core/scripts/browser-gate.mjs",
+    "tests/scripts/browser-gate.test.mjs"
+   ],
+   "fix_skill": "playwright-e2e",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Page that sets window.APP after 700 ms with the unguarded expression: exit 0; a page that never sets it: stage ready, timed out, with the last error; pageErrorCount 0.",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-G2SCHEAVY-05",
+   "area": "1.20",
+   "area_name": "Compatibility",
+   "severity": "Low",
+   "reason": "Letters outside ASCII are damaged for good in the log and the tail of --pwsh jobs",
+   "title": "The output of a --pwsh job is written in the console's code page but read and logged as UTF-8",
+   "location": [
+    "core/scripts/heavy.mjs:620",
+    "core/scripts/heavy.mjs:699",
+    "core/scripts/heavy.mjs:726"
+   ],
+   "symbol": "shellFor, tailCollector",
+   "evidence": "procscan.js:107: PowerShell writes \"in the console's code page (437 here) unless told otherwise\"; shellFor sets nothing and tailCollector uses `new StringDecoder('utf8')`. pwsh 7.7 with the console encoding set to 437: `Write-Output 'Prüfung → ok'` gives the bytes P r 0x81 f u n g, space, 0x1a.",
+   "scenario": "1. On Windows a job runs with --pwsh and a script, a Pester test or an analyzer prints an umlaut, a check mark or an arrow. 2. PowerShell encodes it in code page 437 or 850; signs that page lacks are lost. 3. heavy.mjs writes the bytes to the log and decodes them as UTF-8. 4. The agent sees replacement signs, and a search for the text in the log finds nothing. R4-SCHEAVY-03 covers only the process list helper.",
+   "root_cause": "Only the sweep's own query sets [Console]::OutputEncoding.",
+   "fix": "For --pwsh put `[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)` on its own line before the command, together with the exit code line of R4-SCHEAVY-08.",
+   "fix_files": [
+    "core/scripts/heavy.mjs",
+    "tests/scripts/heavy.test.mjs"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "On Windows: heavy.mjs --pwsh -- \"Write-Output 'Prüfung → ok'\" prints the text and the log holds it as UTF-8.",
+   "windows_only": true,
+   "verified_live": false
+  },
+  {
+   "id": "R4-G2SCHEAVY-06",
+   "area": "1.17",
+   "area_name": "User messages",
+   "severity": "Low",
+   "reason": "A stopped run looks like a run that hangs or like a short, clean log",
+   "title": "A run ended by a signal or because its caller left says so nowhere, neither in its output nor in the log",
+   "location": [
+    "core/scripts/heavy.mjs:924",
+    "core/scripts/heavy.mjs:936",
+    "core/scripts/heavy.mjs:933"
+   ],
+   "symbol": "leave",
+   "evidence": "leave() stops the job, removes the lock and exits without any output. Trial: a job that printed \"ok 1\", \"ok 2\" and then waited, ended with SIGTERM: exit 143, stdout and stderr empty, log exactly \"ok 1 - first / ok 2 - second\".",
+   "scenario": "1. An agent starts heavy.mjs with & or nohup and its output in a file (Codex and OpenCode have no background mode here), or a tool time-out ends the call. 2. The starting shell ends, heavy.mjs stops the job within 3 s. 3. The output file is empty and the log ends after some passing tests, with no word that the run was cut off. 4. The agent waits for a result that never comes, or takes the log for a complete one.",
+   "root_cause": "The comment says that nobody reads the result once the caller is gone; the log and a redirected output are still read.",
+   "fix": "In leave() write one line to the log before ending it and to stdout: \"heavy: stopped (its caller ended | SIGTERM), exit <code>, the job did not finish\".",
+   "fix_files": [
+    "core/scripts/heavy.mjs",
+    "tests/scripts/heavy.test.mjs"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Extend the test of the gone caller: the log ends with the stopped line; the same for a SIGTERM case.",
+   "windows_only": false,
+   "verified_live": true
+  }
+ ]
+}

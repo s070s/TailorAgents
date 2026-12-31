@@ -1,0 +1,110 @@
+{
+ "packet": "w2-inst-left",
+ "clone": "/home/user/a4/wt/chains/w2-inst",
+ "base": "2c5de1874574d57b8cfb3ec2e28c7ddf0706da15",
+ "two_reviewers": false,
+ "files": [
+  "README.md",
+  "clients/claude/install.ps1",
+  "clients/claude/manifest.json",
+  "clients/claude/phrases.json",
+  "clients/claude/sync.ps1",
+  "clients/codex/install.ps1",
+  "clients/codex/phrases.json",
+  "clients/codex/sync.ps1",
+  "clients/copilot/install.ps1",
+  "clients/copilot/phrases.json",
+  "clients/opencode/install.ps1",
+  "clients/opencode/manifest.json",
+  "clients/opencode/phrases.json",
+  "core/skills/fresh-pc-setup/inventory.json",
+  "core/skills/fresh-pc-setup/scripts/inventory.ps1",
+  "core/skills/fresh-pc-setup/scripts/setup.ps1",
+  "core/skills/tailor-cv/scripts/convert.ps1",
+  "core/skills/windows-pc-diagnose/SKILL.md",
+  "core/skills/windows-pc-diagnose/scripts/collect.ps1",
+  "docs/MANUAL.md",
+  "docs/PARITY.md",
+  "install.ps1",
+  "installer/apps.ps1",
+  "installer/common.ps1",
+  "installer/remove.ps1",
+  "sync.ps1",
+  "tests/codex/toml-merge.test.mjs",
+  "tests/core/pre-bash.cases.json",
+  "tests/install/helpers.mjs",
+  "tests/install/install.test.mjs",
+  "tests/install/sync-claude.test.mjs",
+  "tests/install/sync-codex.test.mjs",
+  "tests/install/toolkit.test.mjs",
+  "tests/install/uninstall.test.mjs",
+  "tests/render-fresh/claude.paths.txt",
+  "tests/render-fresh/codex.paths.txt",
+  "tests/render-fresh/copilot.paths.txt",
+  "tests/render-fresh/opencode.paths.txt",
+  "tests/skills/tailor-cv-convert.test.mjs",
+  "tests/skills/windows-pc-diagnose.test.mjs",
+  "tools/toml-merge.mjs",
+  "uninstall.ps1"
+ ],
+ "tied_files": [
+  "tests/core/pre-bash.cases.json",
+  "tests/render-fresh/claude.paths.txt",
+  "tests/render-fresh/opencode.paths.txt",
+  "tests/render-fresh/copilot.paths.txt",
+  "tests/render-fresh/codex.paths.txt",
+  "docs/PARITY.md",
+  "clients/claude/phrases.json",
+  "clients/opencode/phrases.json",
+  "clients/copilot/phrases.json",
+  "clients/codex/phrases.json"
+ ],
+ "points": [
+  {
+   "from": "w2-inst-p1.r1b.review.json",
+   "task": "OAP-AUD4-W2-INST-04",
+   "severity": "should",
+   "place": "README.md:50"
+  },
+  {
+   "from": "w2-inst-p2.r1a.review.json",
+   "task": "OAP-AUD4-W2-INST-09",
+   "severity": "should",
+   "place": "uninstall.ps1:499"
+  },
+  {
+   "from": "w2-inst-p2.r1b.review.json",
+   "task": "OAP-AUD4-W2-INST-10",
+   "severity": "should",
+   "place": "uninstall.ps1:812"
+  }
+ ],
+ "named_by_the_fixers": [
+  "w2-inst-p1: tests/install/apps.test.mjs (changed: it holds the tests of the closing-step helpers of installer/common.ps1)",
+  "w2-inst-p1: clients/codex/install.ps1 (not changed: Add-CodexPathStep adds its own `open a new terminal for codex` step, which repeats the general one when this run installed Codex; it is still needed when Codex was there before)",
+  "w2-inst-p2: tests/install/codex.test.mjs (changed: it holds the install tests of clients/codex/install.ps1)"
+ ],
+ "tasks": [
+  {
+   "task": "OAP-AUD4-W2-INST-04",
+   "severity": "Medium",
+   "findings": [
+    "R4-SWOWNER-04"
+   ]
+  },
+  {
+   "task": "OAP-AUD4-W2-INST-09",
+   "severity": "Medium",
+   "findings": [
+    "R4-INREMOVE-06"
+   ]
+  },
+  {
+   "task": "OAP-AUD4-W2-INST-10",
+   "severity": "Medium",
+   "findings": [
+    "R4-SWOWNER-02"
+   ]
+  }
+ ]
+}

@@ -1,0 +1,76 @@
+{
+ "packet": "w1-adapt-p2",
+ "tasks": [
+  {
+   "task": "OAP-AUD4-W1-ADAPT-04",
+   "outcome": "fixed",
+   "commits": [
+    "hooks: the OpenCode plugin checks a ~/ or /c/ path where OpenCode opens it, in edits, patches, the workdir and reads"
+   ],
+   "why": "resolveFrom in guard-core.mjs now resolves a path as OpenCode does (checked in the published @opencode/core 2.3.0 resolvePath and @opencode/util 2.3.0 windowsPath): on Windows /x/, /x:/, /cygdrive/x/ and /mnt/x/ become X:/, then ~, ~/ (and ~\\ on Windows) the home folder, then the project folder. write, edit, patch (move target and patched.source too), the deletion dialog, the plan-child temp check, the lint step and the shell workdir all use it. patch.js editPayloads takes an optional resolve; its default, and so Codex and Copilot, is unchanged. Beyond the finding: the read tools pass their path raw and pre-read.js knows /c/ but not /cygdrive/c, /mnt/c or /c:/, so the plugin maps the drive form of a read tool's path too (Windows only, one small function).",
+   "tests": [
+    "tests/opencode/guard-core.test.mjs: edits: a path spelled ~/ is checked where OpenCode opens it, in every edit tool and patch header",
+    "tests/opencode/guard-core.test.mjs: a plan child's ~/ path counts as scratch only where OpenCode opens it, and the lint step gets that path",
+    "tests/opencode/guard-core.test.mjs: resolveFrom resolves a path as OpenCode does, the drive forms on Windows only",
+    "tests/opencode/guard-core.test.mjs: Windows: the /c/, /cygdrive/c/ and /mnt/c/ forms ... (runs on Windows only)"
+   ],
+   "red_first": true,
+   "verdict_changes": [
+    "OpenCode write, edit, patch (add, update, move target, delete) of ~/<installed guard file> or ~/<another client's folder>: allow -> deny",
+    "OpenCode on Windows, the same files spelled /c/..., /c:/..., /cygdrive/c/... or /mnt/c/...: allow -> deny (edits, shell workdir; reads, globs and greps for /c:/, /cygdrive/ and /mnt/)",
+    "OpenCode plan child: a scratch file in the own temp folder spelled ~/... or /c/...: deny -> allow",
+    "OpenCode edits of ~/ paths now also meet the other edit checks at the real file (lockfile, secret, git-ignored)",
+    "unchanged: ~/project/a.ts, src/~/a.ts, relative and absolute paths pass; ~other/x stays a project path; a plan child's ~/project/a.ts stays refused"
+   ],
+   "renamed_tests": [],
+   "windows_checks": [
+    "changed without a Windows run",
+    "run tests/opencode/guard-core.test.mjs on Windows: the test \"Windows: the /c/, /cygdrive/c/ and /mnt/c/ forms ...\" is skipped on Linux",
+    "one live check in OpenCode: write to /c/Users/<user>/.codex/x.txt is refused, write to /c/<project>/x.txt passes"
+   ],
+   "options": [],
+   "patch": ""
+  },
+  {
+   "task": "OAP-AUD4-W1-HOOKS-01",
+   "outcome": "fixed",
+   "commits": [
+    "pre-read: a search's paths field, as Copilot's Grep and Glob send it, names the folders that are checked, not the working directory",
+    "pre-read: a search's paths field replaces the working directory only for Copilot; for the other clients both are checked"
+   ],
+   "why": "For the search tools (Grep, Glob, List) pre-read.js takes the folders from the folder field and every entry of paths (text or list; docs/CLIENT-FACTS.md, Copilot tool names). The secret listing runs rg once over all of them; a pattern is read from the folders in paths too. MCP tools keep their paths as a list of files. A search of several folders keeps no clean listing, so it walks each time. Review round 1 (r1a must, r1b should, same issue, correct): only Copilot's Grep and Glob have paths, so it stands for the working directory only there (new optional client.json key searchPathsField, true in Copilot's, checked by client.js). For Claude Code, OpenCode and Codex a search without a single folder field checks the working directory as before, whatever paths holds, and the entries of paths as well. A client.json without the key gets the stricter reading, so old and new installed files work together.",
+   "tests": [
+    "tests/hooks/pre-read.test.mjs: 25 cases with paths per client (9 foreign-folder, 16 secret-listing) and one Windows-only Glob pattern case; the 7 cases with clean paths and a .env or another client's folder in the working directory expect 0 on Copilot and 2 on the other three",
+    "tests/copilot/adapter.test.mjs: pre-tool checks the folders a Grep's paths names for secret files, not the working directory",
+    "tests/hooks/hook-lib.test.mjs: client.js refuses a client.json with any one field missing or of the wrong type, and names it (searchPathsField)",
+    "tests/parity.test.mjs: row guard:searchPathsField"
+   ],
+   "red_first": true,
+   "verdict_changes": [
+    "every client: Grep with paths (text or list) on a folder that holds a secret file rg lists, any entry of the list: allow -> deny",
+    "every client: Grep with paths on an ignored folder that holds a key: allow -> deny",
+    "Copilot only: Grep with paths on clean folders while the working directory holds a .env or another client's folder: deny -> allow (narrow false-block fix)",
+    "Copilot only: Glob (or List) with paths on a folder while the working directory holds another client's folder: deny -> allow (names only)",
+    "Copilot only: Grep with paths that name nothing on disk while the working directory holds a .env: deny -> allow (rg reads nothing there)",
+    "every client: Glob on Windows with a pattern that reaches another client's folder from a folder in paths: allow -> deny",
+    "unchanged on Claude Code, OpenCode and Codex: a search with paths and no single folder field in a working directory that holds a .env or another client's folder stays deny",
+    "unchanged on every client: no paths, an empty list or an empty text checks the working directory (deny with a .env there); paths naming a secret file or another client's folder stays deny; path behaves as before; an MCP tool's paths is a list of files"
+   ],
+   "renamed_tests": [],
+   "windows_checks": [
+    "changed without a Windows run",
+    "run tests/hooks/pre-read.test.mjs on Windows: \"a Glob pattern is read from the folder paths names too\" is skipped on Linux",
+    "in Copilot: a Grep limited to src in a project with an unignored .env runs; a Grep with paths = that project folder is refused"
+   ],
+   "options": [],
+   "patch": ""
+  }
+ ],
+ "needs_files": [
+  "docs/OPENCODE-FACTS.md (section 6: the path forms OpenCode resolves; exact text in /home/user/a4/work/handover/w1-adapt-p2.md)",
+  "clients/copilot/files/hooks/cc/client.json (changed: searchPathsField, the client difference as data, as AGENTS.md asks and both reviews name)",
+  "core/hooks/cc/client.js (changed: checks the new optional key)",
+  "tests/hooks/hook-lib.test.mjs (changed: one case for the key's type)"
+ ],
+ "notes": "No case went into tests/core/pre-bash.cases.json: neither fix touches pre-bash, and those cases do not reach the plugin's edit tools or pre-read.js; the cases are in the matching tests. Runs: fx-adapt-p2-t1-red and -t2-red (new tests fail), -t1-green (guard-core, patch, codex adapter, isolation/static) and -t2-green (pre-read, copilot adapter, guard-core, codex adapter, isolation/static at the final code): 0 gated tests fail, 0 new tests fail. Seen and left: pre-read resolves a relative Glob pattern against <cwd>/~ when path is ~ (readDirectories does not expand ~), as before; a Grep of several hundred paths may pass Windows' command-line limit for rg and is then refused as not listed in time. Review round 1: runs fx-adapt-p2-r2-red (the new expectations fail on the old code), -r2-green (pre-read, hook-lib, copilot adapter, parity, isolation/static, render-fresh), -r2-again (pre-read), -r2-parity (client-json, config-parity). The only gated tests that fail in them are pre-read's kept-listing tests ('a forged kept Grep listing ...', 'a clean Grep listing is reused ...', 'the kept Grep listings are one small file ...'), a different set per run. They are timing-dependent here and not from this packet: run fx-adapt-p2-r2-flake2 ran the whole file four times at this code and four times with core, clients and tests of the base e8babc0, and they fail in runs of both; probable cause (not proved): both searches end within LISTING_CLOCK_SLACK_MS (100 ms) of the folder's creation, so no listing is kept. baseline.json lists only one of them as unstable. Left as it is, outside this packet. Seen and left: a wrongly named directory or cwd field on a search tool still replaces the working directory for every client, as before this packet (r1b mentions it)."
+}

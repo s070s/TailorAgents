@@ -1,0 +1,333 @@
+{
+ "unit": "DIFF1",
+ "read_full": [
+  "core/hooks/cc/procscan.js",
+  "AGENTS.md",
+  "core/skills/tailor-cv/SKILL.md",
+  "core/skills/clarify-form/SKILL.md",
+  "core/skills/orient/SKILL.md",
+  "core/skills/program-ledger/SKILL.md",
+  "clients/copilot/files/settings.json",
+  "clients/opencode/files/commands/maintainable-code.md",
+  "clients/opencode/files/commands/orient.md"
+ ],
+ "read_part": [
+  {
+   "path": "core/skills/audit/references/areas.md",
+   "why": "every hunk of git diff aa5a441..7616908 with its callers and tests; the unchanged rest was covered by the file auditors"
+  },
+  {
+   "path": "core/skills/audit/references/briefs.md",
+   "why": "every hunk of git diff aa5a441..7616908 with its callers and tests; the unchanged rest was covered by the file auditors"
+  },
+  {
+   "path": "core/skills/audit/references/severity.md",
+   "why": "every hunk of git diff aa5a441..7616908 with its callers and tests; the unchanged rest was covered by the file auditors"
+  },
+  {
+   "path": "core/skills/audit/scripts/batch_plan.py",
+   "why": "every hunk of git diff aa5a441..7616908 with its callers and tests; the unchanged rest was covered by the file auditors"
+  },
+  {
+   "path": "core/skills/automation-pacing/SKILL.md",
+   "why": "every hunk of git diff aa5a441..7616908 with its callers and tests; the unchanged rest was covered by the file auditors"
+  },
+  {
+   "path": "core/skills/clarify-form/template.html",
+   "why": "every hunk of git diff aa5a441..7616908 with its callers and tests; the unchanged rest was covered by the file auditors"
+  },
+  {
+   "path": "core/skills/client-content-guard/SKILL.md",
+   "why": "every hunk of git diff aa5a441..7616908 with its callers and tests; the unchanged rest was covered by the file auditors"
+  },
+  {
+   "path": "core/skills/code-health/SKILL.md",
+   "why": "every hunk of git diff aa5a441..7616908 with its callers and tests; the unchanged rest was covered by the file auditors"
+  },
+  {
+   "path": "core/skills/dependency-upgrades/SKILL.md",
+   "why": "every hunk of git diff aa5a441..7616908 with its callers and tests; the unchanged rest was covered by the file auditors"
+  },
+  {
+   "path": "core/skills/estimate-deadline/SKILL.md",
+   "why": "every hunk of git diff aa5a441..7616908 with its callers and tests; the unchanged rest was covered by the file auditors"
+  },
+  {
+   "path": "core/skills/find-and-search/SKILL.md",
+   "why": "every hunk of git diff aa5a441..7616908 with its callers and tests; the unchanged rest was covered by the file auditors"
+  },
+  {
+   "path": "core/skills/finish-checklist/SKILL.md",
+   "why": "every hunk of git diff aa5a441..7616908 with its callers and tests; the unchanged rest was covered by the file auditors"
+  },
+  {
+   "path": "core/skills/flake-triage/SKILL.md",
+   "why": "every hunk of git diff aa5a441..7616908 with its callers and tests; the unchanged rest was covered by the file auditors"
+  },
+  {
+   "path": "core/skills/fresh-pc-setup/SKILL.md",
+   "why": "every hunk of git diff aa5a441..7616908 with its callers and tests; the unchanged rest was covered by the file auditors"
+  },
+  {
+   "path": "core/skills/fresh-pc-setup/inventory.json",
+   "why": "every hunk of git diff aa5a441..7616908 with its callers and tests; the unchanged rest was covered by the file auditors"
+  },
+  {
+   "path": "core/skills/fresh-pc-setup/scripts/inventory.ps1",
+   "why": "every hunk of git diff aa5a441..7616908 with its callers and tests; the unchanged rest was covered by the file auditors"
+  },
+  {
+   "path": "core/skills/fresh-pc-setup/scripts/setup.ps1",
+   "why": "every hunk of git diff aa5a441..7616908 with its callers and tests; the unchanged rest was covered by the file auditors"
+  },
+  {
+   "path": "core/skills/fresh-pc-setup/scripts/shared.ps1",
+   "why": "every hunk of git diff aa5a441..7616908 with its callers and tests; the unchanged rest was covered by the file auditors"
+  },
+  {
+   "path": "core/skills/gate-and-ci-verdict/SKILL.md",
+   "why": "every hunk of git diff aa5a441..7616908 with its callers and tests; the unchanged rest was covered by the file auditors"
+  },
+  {
+   "path": "core/skills/gated-ship/SKILL.md",
+   "why": "every hunk of git diff aa5a441..7616908 with its callers and tests; the unchanged rest was covered by the file auditors"
+  },
+  {
+   "path": "core/skills/git-gh/SKILL.md",
+   "why": "every hunk of git diff aa5a441..7616908 with its callers and tests; the unchanged rest was covered by the file auditors"
+  },
+  {
+   "path": "core/skills/git-history-ops/SKILL.md",
+   "why": "every hunk of git diff aa5a441..7616908 with its callers and tests; the unchanged rest was covered by the file auditors"
+  },
+  {
+   "path": "core/skills/git-history-ops/evals/evals.json",
+   "why": "every hunk of git diff aa5a441..7616908 with its callers and tests; the unchanged rest was covered by the file auditors"
+  },
+  {
+   "path": "core/skills/git-history-ops/scripts/split-staged.mjs",
+   "why": "every hunk of git diff aa5a441..7616908 with its callers and tests; the unchanged rest was covered by the file auditors"
+  },
+  {
+   "path": "core/skills/licensed-asset-sourcing/SKILL.md",
+   "why": "every hunk of git diff aa5a441..7616908 with its callers and tests; the unchanged rest was covered by the file auditors"
+  },
+  {
+   "path": "core/skills/maintainable-code/SKILL.md",
+   "why": "every hunk of git diff aa5a441..7616908 with its callers and tests; the unchanged rest was covered by the file auditors"
+  },
+  {
+   "path": "core/skills/owner-report/SKILL.md",
+   "why": "every hunk of git diff aa5a441..7616908 with its callers and tests; the unchanged rest was covered by the file auditors"
+  },
+  {
+   "path": "core/skills/parallel-helpers/SKILL.md",
+   "why": "every hunk of git diff aa5a441..7616908 with its callers and tests; the unchanged rest was covered by the file auditors"
+  },
+  {
+   "path": "core/skills/project-docs/SKILL.md",
+   "why": "every hunk of git diff aa5a441..7616908 with its callers and tests; the unchanged rest was covered by the file auditors"
+  },
+  {
+   "path": "core/skills/project-docs/evals/evals.json",
+   "why": "every hunk of git diff aa5a441..7616908 with its callers and tests; the unchanged rest was covered by the file auditors"
+  },
+  {
+   "path": "core/skills/project-docs/references/catalog.md",
+   "why": "every hunk of git diff aa5a441..7616908 with its callers and tests; the unchanged rest was covered by the file auditors"
+  },
+  {
+   "path": "core/skills/project-init/SKILL.md",
+   "why": "every hunk of git diff aa5a441..7616908 with its callers and tests; the unchanged rest was covered by the file auditors"
+  },
+  {
+   "path": "core/skills/project-requirements/SKILL.md",
+   "why": "every hunk of git diff aa5a441..7616908 with its callers and tests; the unchanged rest was covered by the file auditors"
+  },
+  {
+   "path": "core/skills/project-spec/SKILL.md",
+   "why": "every hunk of git diff aa5a441..7616908 with its callers and tests; the unchanged rest was covered by the file auditors"
+  },
+  {
+   "path": "core/skills/project-task-list/SKILL.md",
+   "why": "every hunk of git diff aa5a441..7616908 with its callers and tests; the unchanged rest was covered by the file auditors"
+  },
+  {
+   "path": "core/skills/project-tasks/SKILL.md",
+   "why": "every hunk of git diff aa5a441..7616908 with its callers and tests; the unchanged rest was covered by the file auditors"
+  },
+  {
+   "path": "core/hooks/cc/sweep.js",
+   "why": "compared with the version before the split into procscan.js"
+  },
+  {
+   "path": "core/hooks/cc/pre-edit-write.js",
+   "why": "guard switch and settings folder callers"
+  },
+  {
+   "path": "core/hooks/cc/pre-bash.js",
+   "why": "guard switch checks"
+  },
+  {
+   "path": "installer/common.ps1",
+   "why": "move of the former data folder, retired files"
+  },
+  {
+   "path": "installer/remove.ps1",
+   "why": "Clear-GeneratedFile"
+  },
+  {
+   "path": "core/scripts/workflow.mjs",
+   "why": "strategies and levels the README names"
+  },
+  {
+   "path": "tools/parity-inventory.mjs",
+   "why": "what the README says it does"
+  },
+  {
+   "path": "tests/skills/stop-stale-processes.test.mjs",
+   "why": "exec stub case"
+  },
+  {
+   "path": "tests/install/rename-migration.test.mjs",
+   "why": "what of the rename is tested"
+  },
+  {
+   "path": "tests/install/uninstall.test.mjs",
+   "why": "-KeepMcpServers test"
+  }
+ ],
+ "not_read": [],
+ "seeds": [],
+ "findings": [
+  {
+   "id": "R4-DIFF1-01",
+   "verified_live": false,
+   "windows_only": true,
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Medium",
+   "reason": "A running job of an open session can be force-stopped as a leftover when its command holds a quote, a variable or ~",
+   "title": "The new check for a program that replaced its bash -c shell compares raw command text, so quotes, variables and ~ make a live job look orphaned",
+   "location": [
+    "core/hooks/cc/procscan.js:252",
+    "core/hooks/cc/procscan.js:254",
+    "core/hooks/cc/procscan.js:259",
+    "core/hooks/cc/procscan.js:271"
+   ],
+   "symbol": "execStubOf",
+   "evidence": "procscan.js:259 `if (String(candidate.c || '').includes(programArguments)) return candidate;`. Trial DIFF1-t1 (logs/DIFF1-t1.log), always with the live chain claude.exe -> heavy.mjs -> bash launcher -> bash -c stub: `find src -name core.log -mtime +3` gives nothing; `find src -name '*.log' -mtime +3` gives 'would stop 403 find.exe' in sweep.js --orphans and STOP in the skill; a busy `grep -rE 'foo|bar' src docs` gives 'would stop 403 grep.exe'; `node ~/.claude/scripts/heavy.mjs ...` gives 'would stop 403 node.exe'; `tests/run.sh 'my case' all`, `tests/run.sh $HOME/work/app all` and `./t.sh` (under 8 characters) are STOP in the skill.",
+   "scenario": "1. A client or heavy.mjs starts `bash -c \"find src -name '*.log' ...\"`; bash replaces itself with the program, and the helper process Windows lists as its parent has already ended (the state commit 4ed5ad0 saw live on 2026-12-20). 2. Bash has removed the quotes and filled in $HOME and ~, so the program's own command line is no longer a part of the stub's text. 3. execStubOf finds no stub, launcherGone says true. 4. The quick sweep of any client force-stops a find, a busy Git tool or a nested heavy.mjs; stop-stale-processes lists a running script as STOP, a sure leftover, and --stop ends it with everything below it. The job of an open session dies with no reason shown. How often the helper is gone can only be measured on Windows.",
+   "root_cause": "The fix of commit 4ed5ad0 was made for one seen command (plain words) and matches the text before bash expansion against the text after it; its only test uses plain words.",
+   "fix": "Do not rely on equal text. Take as the stub a live Git Bash process that is missing from the table, runs `-c`, started at most about 2 s before the program, and whose script names the program (base name) after quotes are dropped and slashes made equal. When such a shell exists but the match is not certain, do not count the program as an orphan (sweep: null or report; skill: ASK, never STOP). Keep the case without any stub as an orphan.",
+   "fix_files": [
+    "core/hooks/cc/procscan.js",
+    "tests/skills/stop-stale-processes.test.mjs",
+    "tests/hooks/sweep.test.mjs"
+   ],
+   "fix_skill": "debug-protocol",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Table test over sweep.js --orphans and stale-processes.mjs with the live chain and scripts holding single quotes, $HOME, ~, a glob and a very short command: none is stopped; the same without the stub is."
+  },
+  {
+   "id": "R4-DIFF1-02",
+   "verified_live": false,
+   "windows_only": false,
+   "area": "1.15",
+   "area_name": "Documentation",
+   "severity": "Low",
+   "reason": "Codex is told there is no GitHub server although the set-up now ships one",
+   "title": "The Codex fresh-pc-setup text still says GitHub needs no server of ours, although config.toml and the inventory now have it",
+   "location": [
+    "clients/codex/phrases.json:32",
+    "clients/codex/phrases.json:33",
+    "clients/codex/phrases.json:42",
+    "clients/codex/files/config.toml:37",
+    "clients/codex/install.ps1:632"
+   ],
+   "symbol": "fresh-pc-setup-2, fresh-pc-setup-3",
+   "evidence": "phrases.json:33 \"GitHub needs no server of ours (`gh` covers it)\" and :32 \"install.ps1 adds playwright and microsoft-docs\"; config.toml:37 `[mcp_servers.github]` and phrases.json:42 `\"id\": \"github\"` were added by commit a40570d, which did not touch the two texts. The OpenCode text names github.",
+   "scenario": "1. The PC chose the devops group, so install.ps1 adds the github server, off, and tells the owner to set GITHUB_MCP_TOKEN and enable it per project. 2. In such a project the owner asks Codex to turn it on. 3. The agent reads the skill, answers that there is no such server, or adds a second definition by hand.",
+   "root_cause": "Half-done change: same text slots as R4-SKFRESH-12 (which is about ghidra-mcp and rea), but here the text says the opposite of the config.",
+   "fix": "In fresh-pc-setup-2 name github too (or point to the mcp list of the inventory); in fresh-pc-setup-3 replace the sentence with: the github server stays off, `gh` covers GitHub; to use it set GITHUB_MCP_TOKEN and enable it in the project. Fix together with R4-SKFRESH-12.",
+   "fix_files": [
+    "clients/codex/phrases.json"
+   ],
+   "fix_skill": "fresh-pc-setup",
+   "clients": [
+    "codex"
+   ],
+   "test_idea": "For each client, every server name in its native config occurs in the rendered fresh-pc-setup SKILL.md or the text points to the inventory list."
+  },
+  {
+   "id": "R4-DIFF1-03",
+   "verified_live": false,
+   "windows_only": false,
+   "area": "1.15",
+   "area_name": "Documentation",
+   "severity": "Low",
+   "reason": "The file that now holds every option is not named as one to keep current",
+   "title": "AGENTS.md and the project config still name only README.md as the owner guide, although the guide moved to docs/MANUAL.md",
+   "location": [
+    "AGENTS.md:14",
+    ".agents/project/config.json:30",
+    "README.md:38"
+   ],
+   "symbol": "owner guide line",
+   "evidence": "AGENTS.md:14 \"`README.md` is the owner's guide; keep it in step with `install.ps1`, `sync.ps1` and the clients\"; config.json:30 \"README.md is the owner's guide\"; README.md:38 \"Full step-by-step guide: [docs/MANUAL.md]\". Commit e856198 moved the install, update, remove, sync and owner-step sections there and left both lines. No test under tests/ reads MANUAL.md (search: no hit), and uninstall.ps1 is not in the line.",
+   "scenario": "1. An agent changes an option or a message of install.ps1 or uninstall.ps1. 2. It follows AGENTS.md, finds nothing about the option in the README and is done. 3. The manual, the only text with the option tables, goes stale; it already has wrong lines (R4-DOCS-02, R4-DOCS-06).",
+   "root_cause": "Docs split without updating the two places that say which doc to maintain.",
+   "fix": "AGENTS.md:14: \"README.md is the overview and docs/MANUAL.md the owner's guide; keep both in step with install.ps1, uninstall.ps1, sync.ps1 and the clients\". Same wording in config.json. Add a small test that every public parameter of the three scripts is named in the manual (exceptions: TreeDir, ConfigDir, RepoDir).",
+   "fix_files": [
+    "AGENTS.md",
+    ".agents/project/config.json",
+    "tests/repo.test.mjs"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Read the param() blocks of install.ps1, uninstall.ps1 and sync.ps1 and require \"-<Name>\" in docs/MANUAL.md, with a short list of internal parameters."
+  },
+  {
+   "id": "R4-DIFF1-04",
+   "verified_live": false,
+   "windows_only": false,
+   "area": "1.14",
+   "area_name": "Testing",
+   "severity": "Low",
+   "reason": "Two new installer branches can break without a failing test",
+   "title": "No test covers the uninstall of Copilot's former hook file or the installer step for the GitHub server token",
+   "location": [
+    "clients/copilot/install.ps1:56",
+    "clients/codex/install.ps1:629",
+    "clients/opencode/install.ps1:531"
+   ],
+   "symbol": "Clear-ClientConfig, Add-CodexMcpTokenStep",
+   "evidence": "copilot/install.ps1:56 `if (Test-Path ... $FormerHookFileRelativePath) { Clear-GeneratedFile ... -Backup }`: a search of tests/ for optimize-agents.json finds only rename-migration.test.mjs, whose Copilot case runs install.ps1, never uninstall.ps1. A search for \"GITHUB_MCP_TOKEN\" in tests/ finds only sync-opencode.test.mjs, so neither client's step is checked.",
+   "scenario": "1. A later clean-up of the rename code drops or breaks the uninstall line. 2. A PC set up before the rename and never reinstalled runs uninstall.ps1: hooks/copilot-adapter.mjs goes, hooks/optimize-agents.json stays. 3. Copilot still starts the missing adapter at every event. The suite stays green. For the token step, a wrong selection id would silently drop the only place that names GITHUB_MCP_TOKEN to the owner.",
+   "root_cause": "Commits 4ad22a4 and a40570d added the branches with tests for the install side and the config only.",
+   "fix": "Add an uninstall case to rename-migration.test.mjs (former hook file present, -Parts setup: file gone, copy in the backup folder), and one install case per client with github chosen, with and without the variable set.",
+   "fix_files": [
+    "tests/install/rename-migration.test.mjs",
+    "tests/install/codex.test.mjs",
+    "tests/install/opencode.test.mjs"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "copilot",
+    "codex",
+    "opencode"
+   ],
+   "test_idea": "As in fix; both need PowerShell, so they skip on Linux and run on the PC."
+  }
+ ]
+}

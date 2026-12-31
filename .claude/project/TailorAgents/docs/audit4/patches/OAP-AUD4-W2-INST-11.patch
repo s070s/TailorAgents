@@ -1,0 +1,361 @@
+From 1e14a0331617d737bc3a215ce844b83a960e9b94 Mon Sep 17 00:00:00 2001
+From: s070s <owner@example.com>
+Date: Sun, 27 Dec 2026 03:10:27 +0000
+Subject: [PATCH] uninstall: the console questions and the pick list stand in
+ installer/remove.ps1, and tests answer them (number, name, all, Enter,
+ unknown, yes or no)
+
+---
+ installer/remove.ps1             | 93 +++++++++++++++++++++++++++++++
+ tests/install/uninstall.test.mjs | 96 +++++++++++++++++++++++++++++++-
+ uninstall.ps1                    | 81 +--------------------------
+ 3 files changed, 188 insertions(+), 82 deletions(-)
+
+diff --git a/installer/remove.ps1 b/installer/remove.ps1
+index 14e929f..82822cf 100644
+--- a/installer/remove.ps1
++++ b/installer/remove.ps1
+@@ -572,3 +572,96 @@ function Clear-UserPathEntry([string]$Folder) {
+     if (-not $DryRun) { [Environment]::SetEnvironmentVariable('AGENTS_PATH_REFRESH', $null, 'User') }
+     Write-Change 'removed' "$Folder from the user PATH"
+ }
++
++# --- the questions of a console run (here and not in uninstall.ps1, so that a test can load and answer them)
++
++$ClientParts = @('setup', 'backups', 'temp', 'desktop', 'cli')
++# The parts that are not programs or tools: all that -KeepApps removes, and the per-part questions of a console run.
++$SetupParts = @('setup', 'backups', 'temp')
++
++# y or n (empty = n), asked again until it is one of them.
++function Read-YesNo([string]$Question) {
++    for (;;) {
++        $answer = (Read-Host -Prompt "$Question [y/N]").Trim().ToLowerInvariant()
++        if ($answer -in @('', 'n', 'no')) { return $false }
++        if ($answer -in @('y', 'yes')) { return $true }
++    }
++}
++
++# Whether every program and tool stays: -KeepApps, else a question in a console run without -Parts.
++function Test-KeepAll([bool]$KeepApps, $RequestedParts) {
++    if ($KeepApps) { return $true }
++    if ($null -ne $RequestedParts) { return $false }
++    return Read-YesNo 'Keep every client program, toolkit tool and Claude Code plugin (remove only set-up, backups or temp folders)?'
++}
++
++# The parts to remove per client: -Parts where given, else a question per present set-up part (the programs are
++# picked in one list with the toolkit items, Read-ItemPick).
++function Select-ClientPart($Plans, $RequestedParts) {
++    foreach ($plan in $Plans) {
++        if ($plan.present.Count -eq 0) { Write-Output "$($plan.client): nothing of it on this PC"; continue }
++        foreach ($part in $ClientParts) {
++            if (-not $plan.present.Contains($part)) { continue }
++            $wanted = if ($null -ne $RequestedParts) { $part -in $RequestedParts } elseif ($part -in $SetupParts) { Read-YesNo "$($plan.client): remove $($plan.present[$part])?" } else { $false }
++            if ($wanted) { $plan.chosen.Add($part) }
++        }
++    }
++}
++
++# Whether the printed plan is carried out: a dry run and a run with -Parts do not ask.
++function Test-GoAhead($RequestedParts) {
++    if ($DryRun -or $null -ne $RequestedParts) { return $true }
++    return Read-YesNo 'Go ahead? Files and folders go to the Recycle Bin; programs, tools and plugins are uninstalled and come back only with a new install'
++}
++
++# --- programs and tools to keep
++
++# The name a client program is kept or picked by: <client>-desktop or <client>-cli.
++function Get-AppPickName([string]$Client, $App) { return "$Client-$($App['kind'])" }
++
++# The client programs of these plans that are on this PC, as pick items (name, label, client, kind).
++function Get-AppPickItem($Plans) {
++    return @(foreach ($plan in $Plans) {
++            foreach ($app in $plan.apps) {
++                if ($plan.present.Contains($app['kind'])) { [ordered]@{ name = Get-AppPickName $plan.client $app; label = $app['name']; client = $plan.client; kind = $app['kind'] } }
++            }
++        })
++}
++
++# -Keep checked against the programs and toolkit items on this PC; throws on a name that is neither.
++function Assert-KeepName([string[]]$Names, $AppItems, $Candidates) {
++    $known = @(@($AppItems | ForEach-Object { $_.name }) + @($Candidates | ForEach-Object { $_['name'] }))
++    $unknown = @($Names | Where-Object { $_ -notin $known })
++    if ($unknown.Count -gt 0) {
++        throw "not a client program or toolkit item on this PC: $($unknown -join ', '); on this PC: $(Get-ListText $known) (toolkit items only with -Parts toolkit)"
++    }
++}
++
++# One list of the client programs and toolkit items on this PC, each marked keep; the answer names the ones to
++# uninstall (numbers or names, comma-separated, or all; empty = keep everything).
++function Read-ItemPick($AppItems, $Candidates) {
++    $entries = @(@($AppItems | ForEach-Object { [ordered]@{ name = $_.name; text = "$($_.label), $($_.kind)" } }) +
++        @($Candidates | ForEach-Object { [ordered]@{ name = $_['name']; text = "$($_['kind'])$(if ($_['item'].Contains('why')) { ": $($_['item']['why'])" })" } }))
++    if ($entries.Count -eq 0) { return @() }
++    $lines = for ($index = 0; $index -lt $entries.Count; $index++) { '{0,3}. [keep] {1} ({2})' -f ($index + 1), $entries[$index].name, $entries[$index].text }
++    $known = @($entries | ForEach-Object { $_.name })
++    $prompt = "Client programs and toolkit items on this PC, all kept:`n$($lines -join "`n")`nNumbers or names to uninstall, comma-separated, or all (empty = keep everything)"
++    for (;;) {
++        $tokens = @((Read-Host -Prompt $prompt).Trim() -split '[,\s]+' | Where-Object { $_ })
++        if ($tokens.Count -eq 0) { return @() }
++        if ('all' -in $tokens) { return $known }
++        $names = @($tokens | ForEach-Object { if ($_ -match '^\d+$' -and [int]$_ -ge 1 -and [int]$_ -le $entries.Count) { $known[[int]$_ - 1] } else { $_ } })
++        if (@($names | Where-Object { $_ -notin $known }).Count -eq 0) { return @($names | Select-Object -Unique) }
++        $prompt = "Numbers go from 1 to $($entries.Count), names as listed; numbers or names, comma-separated, or all (empty = keep everything)"
++    }
++}
++
++# The picked programs join their plans' chosen parts; the other names are returned (the toolkit items picked).
++function Add-PickedApp($Plans, [string[]]$Names) {
++    foreach ($item in @(Get-AppPickItem $Plans | Where-Object { $_.name -in $Names })) {
++        $plan = @($Plans | Where-Object { $_.client -eq $item.client })[0]
++        if ($item.kind -notin $plan.chosen) { $plan.chosen.Add($item.kind) }
++    }
++    $appNames = @(Get-AppPickItem $Plans | ForEach-Object { $_.name })
++    return @($Names | Where-Object { $_ -notin $appNames })
++}
+diff --git a/tests/install/uninstall.test.mjs b/tests/install/uninstall.test.mjs
+index a7101f0..9dee49d 100644
+--- a/tests/install/uninstall.test.mjs
++++ b/tests/install/uninstall.test.mjs
+@@ -9,6 +9,7 @@ import { parseToml } from '../../tools/toml-merge.mjs';
+ import { REPO_DIR, fileHashes, installedHashes, newHome, newScratchRoot, noPwsh, quotePwsh, readJson, removeScratchRoot, runInstall, runPwsh, scratchEnv, writeJson } from './helpers.mjs';
+ 
+ const UNINSTALL = path.join(REPO_DIR, 'uninstall.ps1');
++const REMOVE_FUNCTIONS = path.join(REPO_DIR, 'installer', 'remove.ps1');
+ const OWN_MANIFEST = 'repo-files.json';
+ const INSTRUCTION_START = '<!-- >>> tailor-agents';
+ 
+@@ -285,12 +286,12 @@ test('a config the uninstall cannot read keeps the set-up files it names, and th
+ 
+ // winget, npm, mise and Claude Code delete what they uninstall for good; only files and folders go to the Recycle Bin.
+ test('no text of the uninstall promises the Recycle Bin for programs, tools and plugins', () => {
+-  const script = readText(UNINSTALL);
++  const functions = readText(REMOVE_FUNCTIONS);
+   const manual = readText(path.join(REPO_DIR, 'docs', 'MANUAL.md'));
+-  for (const [name, text] of [['uninstall.ps1', script], ['docs/MANUAL.md', manual]]) {
++  for (const [name, text] of [['uninstall.ps1', readText(UNINSTALL)], ['installer/remove.ps1', functions], ['docs/MANUAL.md', manual]]) {
+     assert.doesNotMatch(text, /(everything|anything) removed (goes to|is in) the \**Recycle Bin/i, name);
+   }
+-  const question = /Read-YesNo '(Go ahead[^']*)'/.exec(script)[1];
++  const question = /Read-YesNo '(Go ahead[^']*)'/.exec(functions)[1];
+   assert.match(question, /Files and folders go to the Recycle Bin/);
+   assert.match(question, /programs, tools and plugins .* only with a new install/);
+ });
+@@ -406,6 +407,95 @@ test('toolkit: the PATH repair profile line goes with the last hook line, not be
+   assert.equal(readText(profilePath), `Set-Alias ll ls\n${direnvLine}\n`, 'the repair line goes before its last hook line does');
+ });
+ 
++// The console way. A test has no console (Test-InteractiveConsole), so the questions are answered through a stand-in
++// Read-Host, and how the run of uninstall.ps1 uses the answers is read from its text.
++const CONSOLE_STAND_IN = [
++  '$script:answers = [System.Collections.Generic.Queue[string]]::new()', '$script:prompts = ""', '$script:asked = 0',
++  'function Read-Host { param($Prompt) $script:asked++; $script:prompts += "$Prompt`n"; $script:answers.Dequeue() }',
++  'function New-TestApp($Kind, $Name) { return [ordered]@{ kind = $Kind; name = $Name } }',
++  'function New-TestPlan($Client, $Present, $Apps) { return [ordered]@{ client = $Client; present = $Present; apps = @($Apps); chosen = [System.Collections.Generic.List[string]]::new() } }',
++  // Codex Desktop is an app of its client that is not on this PC
++  `function New-TestPlans {
++    New-TestPlan 'claude' ([ordered]@{ setup = 'its set-up'; temp = 'its temp folder'; desktop = 'x'; cli = 'x' }) @((New-TestApp 'desktop' 'Claude desktop app'), (New-TestApp 'cli' 'Claude Code CLI'))
++    New-TestPlan 'codex' ([ordered]@{ cli = 'x' }) @((New-TestApp 'desktop' 'Codex Desktop'), (New-TestApp 'cli' 'Codex CLI'))
++  }`,
++  "$candidates = @([ordered]@{ name = 'hyperfine'; kind = 'winget'; item = [ordered]@{ why = 'benchmarks' } }, [ordered]@{ name = 'python'; kind = 'mise'; item = [ordered]@{} })",
++];
++const enqueue = answers => answers.map(answer => `$script:answers.Enqueue('${answer}')`).join('; ');
++
++test('console: a number, a name or all in the one list picks what is uninstalled, Enter keeps everything, an unknown answer asks again', { skip: noPwsh }, () => {
++  // the list: 1 claude-desktop, 2 claude-cli, 3 codex-cli, 4 hyperfine, 5 python
++  const cases = [
++    { answers: ['2, hyperfine'], tools: 'hyperfine', claude: 'cli', codex: '' },
++    { answers: [''], tools: '', claude: '', codex: '' },
++    { answers: ['1'], tools: '', claude: 'desktop', codex: '' },
++    { answers: ['3 5'], tools: 'python', claude: '', codex: 'cli' },
++    { answers: ['codex-cli,4'], tools: 'hyperfine', claude: '', codex: 'cli' },
++    { answers: ['all'], tools: 'hyperfine,python', claude: 'desktop,cli', codex: 'cli' },
++    { answers: ['5, python, 5'], tools: 'python', claude: '', codex: '' },
++    { answers: ['9', '4'], tools: 'hyperfine', claude: '', codex: '' },
++    { answers: ['0', '4'], tools: 'hyperfine', claude: '', codex: '' },
++    { answers: ['2, codex-desktop', ''], tools: '', claude: '', codex: '' },
++  ];
++  const result = runRemoveFunctions(newLayout('console-pick'), [
++    ...CONSOLE_STAND_IN,
++    ...cases.flatMap(({ answers }, index) => [
++      '$plans = @(New-TestPlans); $script:asked = 0', enqueue(answers),
++      '$tools = @(Add-PickedApp $plans @(Read-ItemPick @(Get-AppPickItem $plans) $candidates))',
++      `"case ${index}: tools=$($tools -join ',') claude=$($plans[0].chosen -join ',') codex=$($plans[1].chosen -join ',') asked=$script:asked"`,
++    ]),
++    '$script:asked = 0; $none = @(Read-ItemPick @() @()); "nothing on the PC: $($none.Count) asked=$script:asked"',
++    '$script:prompts',
++  ]);
++  assert.equal(result.status, 0, result.output);
++  const lines = result.output.split(/\r?\n/);
++  cases.forEach(({ answers, tools, claude, codex }, index) => {
++    assert.ok(lines.includes(`case ${index}: tools=${tools} claude=${claude} codex=${codex} asked=${answers.length}`), `${JSON.stringify(answers)}: ${result.output}`);
++  });
++  assert.ok(lines.includes('nothing on the PC: 0 asked=0'), result.output);
++  assert.match(result.output, /all kept:\r?\n {2}1\. \[keep\] claude-desktop \(Claude desktop app, desktop\)\r?\n {2}2\. \[keep\] claude-cli \(Claude Code CLI, cli\)\r?\n {2}3\. \[keep\] codex-cli \(Codex CLI, cli\)\r?\n {2}4\. \[keep\] hyperfine \(winget: benchmarks\)\r?\n {2}5\. \[keep\] python \(mise\)\r?\n/);
++  assert.match(result.output, /^Numbers go from 1 to 5, names as listed/m);
++});
++
++test('console: only a yes keeps every program, removes a part or goes ahead; -Parts, -KeepApps and a dry run ask nothing', { skip: noPwsh }, () => {
++  const show = (label, answers, call) => `$script:asked = 0; ${enqueue(answers)}; "${label}: $(${call}) asked=$script:asked"`;
++  const parts = (label, answers, requested) => ['$plans = @(New-TestPlans); $script:asked = 0', enqueue(answers), `Select-ClientPart $plans ${requested}`, `"${label}: claude=$($plans[0].chosen -join ',') codex=$($plans[1].chosen -join ',') asked=$script:asked"`];
++  const result = runRemoveFunctions(newLayout('console-questions'), [
++    ...CONSOLE_STAND_IN,
++    show('go y', ['y'], 'Test-GoAhead $null'), show('go YES', [' YES '], 'Test-GoAhead $null'),
++    show('go n', ['n'], 'Test-GoAhead $null'), show('go no', ['No'], 'Test-GoAhead $null'), show('go Enter', [''], 'Test-GoAhead $null'),
++    show('go other', ['maybe', 'n'], 'Test-GoAhead $null'), show('go parts', [], "Test-GoAhead @('setup')"),
++    '$DryRun = $true', show('go dry run', [], 'Test-GoAhead $null'), '$DryRun = $false',
++    show('keep y', ['y'], 'Test-KeepAll $false $null'), show('keep Enter', [''], 'Test-KeepAll $false $null'),
++    show('keep switch', [], 'Test-KeepAll $true $null'), show('keep parts', [], "Test-KeepAll $false @('setup')"), show('keep no part', [], 'Test-KeepAll $false @()'),
++    ...parts('parts asked', ['n', 'y'], '$null'), ...parts('parts given', [], "@('setup', 'cli')"),
++    "Select-ClientPart @(New-TestPlan 'copilot' ([ordered]@{}) @()) $null",
++    "Assert-KeepName @('codex-cli', 'python') @(Get-AppPickItem $plans) $candidates",
++    "try { Assert-KeepName @('python', 'codex-desktop') @(Get-AppPickItem $plans) $candidates } catch { \"refused: $($_.Exception.Message)\" }",
++    '$script:prompts',
++  ]);
++  assert.equal(result.status, 0, result.output);
++  const lines = result.output.split(/\r?\n/);
++  for (const line of [
++    'go y: True asked=1', 'go YES: True asked=1', 'go n: False asked=1', 'go no: False asked=1', 'go Enter: False asked=1',
++    'go other: False asked=2', 'go parts: True asked=0', 'go dry run: True asked=0',
++    'keep y: True asked=1', 'keep Enter: False asked=1', 'keep switch: True asked=0', 'keep parts: False asked=0', 'keep no part: False asked=0',
++    // the programs are not asked about one by one: they are picked in the list
++    'parts asked: claude=temp codex= asked=2', 'parts given: claude=setup,cli codex=cli asked=0',
++    'copilot: nothing of it on this PC', 'claude: remove its set-up? [y/N]', 'claude: remove its temp folder? [y/N]',
++  ]) assert.ok(lines.includes(line), `${line} in ${result.output}`);
++  assert.match(result.output, /^refused: not a client program or toolkit item on this PC: codex-desktop; on this PC: claude-desktop, /m);
++});
++
++test('console: the run of uninstall.ps1 asks through the tested functions, takes the picked names only from the list, and a no at the last question stops it', () => {
++  const run = readText(UNINSTALL).split('\n# --- run\n')[1];
++  assert.doesNotMatch(run, /Read-Host|Read-YesNo/, 'a question here is one no test can answer');
++  assert.match(run, /\n +\$keepAll = Test-KeepAll \$keepAll \$requestedParts\n +Select-ClientPart \$chosenPlans \$requestedParts\n/);
++  assert.match(run, /\$toolkitWanted = if \(\$keepAll\) \{ \$false \}/);
++  assert.match(run, /if \(\$null -eq \$requestedParts\) \{ \$picked = @\(Add-PickedApp \$chosenPlans @\(Read-ItemPick \$appItems \$candidates\)\) \}/);
++  assert.match(run, /elseif \(-not \(Test-GoAhead \$requestedParts\)\) \{ Write-Output 'stopped: nothing was removed'; \$anything = \$false \}\n\n +if \(\$anything\) \{\n/);
++});
++
+ test('backups and the temp folder go on their own; the set-up stays', { skip: noPwsh }, () => {
+   const layout = newLayout('backups');
+   install(layout, 'claude');
+diff --git a/uninstall.ps1 b/uninstall.ps1
+index a7d42d2..5ec2013 100644
+--- a/uninstall.ps1
++++ b/uninstall.ps1
+@@ -66,9 +66,6 @@ if (Test-PackagedProcess) {
+ $KnownClients = @('claude', 'opencode', 'copilot', 'codex')
+ $script:PlannedClients = @{}
+ $script:TreeDir = ''
+-$ClientParts = @('setup', 'backups', 'temp', 'desktop', 'cli')
+-# The parts that are not programs or tools: all that -KeepApps removes, and the per-part questions of a console run.
+-$SetupParts = @('setup', 'backups', 'temp')
+ $AllParts = $ClientParts + @('toolkit')
+ $Timestamp = "$(Get-Date -Format 'yyyyMMdd-HHmmss-fff')-$PID"
+ $script:Counts = [ordered]@{ created = 0; replaced = 0; unchanged = 0 }
+@@ -109,15 +106,6 @@ function Write-NewIssue {
+     $script:PrintedIssueCount = $Issues.Count
+ }
+ 
+-# y or n (empty = n), asked again until it is one of them.
+-function Read-YesNo([string]$Question) {
+-    for (;;) {
+-        $answer = (Read-Host -Prompt "$Question [y/N]").Trim().ToLowerInvariant()
+-        if ($answer -in @('', 'n', 'no')) { return $false }
+-        if ($answer -in @('y', 'yes')) { return $true }
+-    }
+-}
+-
+ # -Parts as part names (app = desktop and cli, all = every part); $null when not given.
+ function Resolve-PartName([string[]]$Requested) {
+     if (-not $Requested) { return $null }
+@@ -153,71 +141,6 @@ function Get-ClientInventory([string]$Client, [switch]$WithBackups) {
+     return [ordered]@{ client = $Client; present = $present; backups = $backups; apps = $apps; chosen = [System.Collections.Generic.List[string]]::new() }
+ }
+ 
+-# The parts to remove per client: -Parts where given, else a question per present set-up part (the programs are
+-# picked in one list with the toolkit items, Read-ItemPick).
+-function Select-ClientPart($Plans, $RequestedParts) {
+-    foreach ($plan in $Plans) {
+-        if ($plan.present.Count -eq 0) { Write-Output "$($plan.client): nothing of it on this PC"; continue }
+-        foreach ($part in $ClientParts) {
+-            if (-not $plan.present.Contains($part)) { continue }
+-            $wanted = if ($null -ne $RequestedParts) { $part -in $RequestedParts } elseif ($part -in $SetupParts) { Read-YesNo "$($plan.client): remove $($plan.present[$part])?" } else { $false }
+-            if ($wanted) { $plan.chosen.Add($part) }
+-        }
+-    }
+-}
+-
+-# --- programs and tools to keep
+-
+-# The name a client program is kept or picked by: <client>-desktop or <client>-cli.
+-function Get-AppPickName([string]$Client, $App) { return "$Client-$($App['kind'])" }
+-
+-# The client programs of these plans that are on this PC, as pick items (name, label, client, kind).
+-function Get-AppPickItem($Plans) {
+-    return @(foreach ($plan in $Plans) {
+-            foreach ($app in $plan.apps) {
+-                if ($plan.present.Contains($app['kind'])) { [ordered]@{ name = Get-AppPickName $plan.client $app; label = $app['name']; client = $plan.client; kind = $app['kind'] } }
+-            }
+-        })
+-}
+-
+-# -Keep checked against the programs and toolkit items on this PC; throws on a name that is neither.
+-function Assert-KeepName([string[]]$Names, $AppItems, $Candidates) {
+-    $known = @(@($AppItems | ForEach-Object { $_.name }) + @($Candidates | ForEach-Object { $_['name'] }))
+-    $unknown = @($Names | Where-Object { $_ -notin $known })
+-    if ($unknown.Count -gt 0) {
+-        throw "not a client program or toolkit item on this PC: $($unknown -join ', '); on this PC: $(Get-ListText $known) (toolkit items only with -Parts toolkit)"
+-    }
+-}
+-
+-# One list of the client programs and toolkit items on this PC, each marked keep; the answer names the ones to
+-# uninstall (numbers or names, comma-separated, or all; empty = keep everything).
+-function Read-ItemPick($AppItems, $Candidates) {
+-    $entries = @(@($AppItems | ForEach-Object { [ordered]@{ name = $_.name; text = "$($_.label), $($_.kind)" } }) +
+-        @($Candidates | ForEach-Object { [ordered]@{ name = $_['name']; text = "$($_['kind'])$(if ($_['item'].Contains('why')) { ": $($_['item']['why'])" })" } }))
+-    if ($entries.Count -eq 0) { return @() }
+-    $lines = for ($index = 0; $index -lt $entries.Count; $index++) { '{0,3}. [keep] {1} ({2})' -f ($index + 1), $entries[$index].name, $entries[$index].text }
+-    $known = @($entries | ForEach-Object { $_.name })
+-    $prompt = "Client programs and toolkit items on this PC, all kept:`n$($lines -join "`n")`nNumbers or names to uninstall, comma-separated, or all (empty = keep everything)"
+-    for (;;) {
+-        $tokens = @((Read-Host -Prompt $prompt).Trim() -split '[,\s]+' | Where-Object { $_ })
+-        if ($tokens.Count -eq 0) { return @() }
+-        if ('all' -in $tokens) { return $known }
+-        $names = @($tokens | ForEach-Object { if ($_ -match '^\d+$' -and [int]$_ -ge 1 -and [int]$_ -le $entries.Count) { $known[[int]$_ - 1] } else { $_ } })
+-        if (@($names | Where-Object { $_ -notin $known }).Count -eq 0) { return @($names | Select-Object -Unique) }
+-        $prompt = "Numbers go from 1 to $($entries.Count), names as listed; numbers or names, comma-separated, or all (empty = keep everything)"
+-    }
+-}
+-
+-# The picked programs join their plans' chosen parts; the other names are returned (the toolkit items picked).
+-function Add-PickedApp($Plans, [string[]]$Names) {
+-    foreach ($item in @(Get-AppPickItem $Plans | Where-Object { $_.name -in $Names })) {
+-        $plan = @($Plans | Where-Object { $_.client -eq $item.client })[0]
+-        if ($item.kind -notin $plan.chosen) { $plan.chosen.Add($item.kind) }
+-    }
+-    $appNames = @(Get-AppPickItem $Plans | ForEach-Object { $_.name })
+-    return @($Names | Where-Object { $_ -notin $appNames })
+-}
+-
+ # --- toolkit
+ 
+ # Where setup.ps1 unpacks a release-zip item.
+@@ -669,7 +592,7 @@ try {
+     $plans = @(foreach ($client in @(Get-AvailableClient)) { Get-ClientInventory $client -WithBackups:($client -in $requestedClients) })
+     $chosenPlans = @($plans | Where-Object { $_.client -in $requestedClients })
+     # a console run without -Parts first offers to keep every program and tool
+-    if ($null -eq $requestedParts -and -not $keepAll) { $keepAll = Read-YesNo 'Keep every client program, toolkit tool and Claude Code plugin (remove only set-up, backups or temp folders)?' }
++    $keepAll = Test-KeepAll $keepAll $requestedParts
+     Select-ClientPart $chosenPlans $requestedParts
+     $appItems = @(Get-AppPickItem $chosenPlans)
+     # the programs -Keep names stay out of the chosen parts
+@@ -722,7 +645,7 @@ try {
+     }
+     $anything = @($chosenPlans | Where-Object { $_.chosen.Count -gt 0 }).Count -gt 0 -or $toolPlan.going.Count -gt 0
+     if (-not $anything) { Write-Output 'nothing to remove' }
+-    elseif (-not $DryRun -and $null -eq $requestedParts -and -not (Read-YesNo 'Go ahead? Files and folders go to the Recycle Bin; programs, tools and plugins are uninstalled and come back only with a new install')) { Write-Output 'stopped: nothing was removed'; $anything = $false }
++    elseif (-not (Test-GoAhead $requestedParts)) { Write-Output 'stopped: nothing was removed'; $anything = $false }
+ 
+     if ($anything) {
+         if (@($chosenPlans | Where-Object { 'setup' -in $_.chosen }).Count -gt 0) { $script:PcProfile = Get-PcProfile }
+-- 
+2.43.0
+

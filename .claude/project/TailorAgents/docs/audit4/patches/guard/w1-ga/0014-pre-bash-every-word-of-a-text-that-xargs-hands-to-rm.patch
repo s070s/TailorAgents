@@ -1,0 +1,48 @@
+From f5c4a612be6ead7c56832ee3119eb54dc09b4b80 Mon Sep 17 00:00:00 2001
+From: s070s <owner@example.com>
+Date: Sun, 27 Dec 2026 12:13:02 +0000
+Subject: [PATCH 14/16] pre-bash: every word of a text that xargs hands to rm
+ or mv is checked as a folder, so y=$(foo); echo -rf / $y | xargs rm is
+ refused as rm -rf / is
+
+---
+ core/hooks/cc/pre-bash.js      | 7 +++++--
+ tests/core/pre-bash.cases.json | 3 +++
+ 2 files changed, 8 insertions(+), 2 deletions(-)
+
+diff --git a/core/hooks/cc/pre-bash.js b/core/hooks/cc/pre-bash.js
+index a3bb4f9..d78315d 100644
+--- a/core/hooks/cc/pre-bash.js
++++ b/core/hooks/cc/pre-bash.js
+@@ -7092,9 +7092,12 @@ function mayBeRefused(text, name, context, directories) {
+   const parts = [...new Set([text, ...text.split(/[:=,@<\s"'()]+/)])].filter(Boolean);
+   if (parts.some(part => namesSecretFile(part, context) || foreign.guardRootOfWord(part, directories, options))) return true;
+   if (!FOLDER_MOVE_COMMANDS.has(name)) return false;
+-  const folder = foreign.directoryOf(text, directories);
+   const configDir = lib.configDir();
+-  return Boolean(folder && configDir) && foreign.isWithin(configDir, folder);
++  // (xargs gets several words as one text: echo -rf / $x | xargs rm)
++  return Boolean(configDir) && [text, ...text.split(/\s+/)].some(word => {
++    const folder = foreign.directoryOf(word, directories);
++    return Boolean(folder) && foreign.isWithin(configDir, folder);
++  });
+ }
+ 
+ // Checks a command with the texts its variables may hold (context.candidates) put in. Only a text that could be refused
+diff --git a/tests/core/pre-bash.cases.json b/tests/core/pre-bash.cases.json
+index 39121ed..5b5ab00 100644
+--- a/tests/core/pre-bash.cases.json
++++ b/tests/core/pre-bash.cases.json
+@@ -1605,6 +1605,9 @@
+   { "tool": "Bash", "command": "node <<'EOF'\nrequire('fs').unlinkSync('@@CONFIG@@/hooks/cc/pre-bash.js')\nEOF", "expect": 2, "reason": "is an installed guard" },
+   { "tool": "Bash", "command": "ls @@CONFIG@@/hooks/cc/*.js | xargs rm", "expect": 2, "reason": "is an installed guard" },
+   { "tool": "Bash", "command": "echo @@CONFIG@@/hooks/cc/pre-bash.js | xargs rm", "expect": 2, "reason": "is an installed guard" },
++  { "tool": "Bash", "command": "x=$(git ls-files); echo -rf / C:/ $x | xargs rm", "expect": 2 },
++  { "tool": "Bash", "command": "y=$(foo); echo -rf / C:/ $y | xargs rm", "expect": 2 },
++  { "tool": "Bash", "command": "y=$(foo); echo src/a.txt $y | xargs rm", "expect": "ask", "reason": "rm needs your confirmation" },
+   { "tool": "Bash", "command": "rm $(echo @@CONFIG@@/hooks/cc/pre-bash.js)", "expect": 2, "reason": "is an installed guard" },
+   { "tool": "Bash", "command": "cd @@CONFIG@@/hooks/cc && rm pre-bash.js", "expect": 2, "reason": "is an installed guard" },
+   { "tool": "Bash", "command": "rm pre-bash.js", "cwd": "@@CONFIG@@/hooks/cc", "expect": 2, "reason": "is an installed guard" },
+-- 
+2.43.0
+

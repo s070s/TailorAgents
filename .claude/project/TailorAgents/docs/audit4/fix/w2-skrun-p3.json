@@ -1,0 +1,109 @@
+{
+ "packet": "w2-skrun-p3",
+ "tasks": [
+  {
+   "task": "OAP-AUD4-W2-SKRUN-12",
+   "outcome": "fixed",
+   "commits": [
+    "parallel-helpers: worktree.mjs remove refuses and names ignored files that exist nowhere else and other worktrees inside the folder, instead of deleting them without a word",
+    "parallel-helpers: worktree.mjs remove no longer asks about tool folders that ignore themselves, such as .pytest_cache or .venv"
+   ],
+   "why": "remove reads git status with --ignored=matching and refuses, with an \"ignored\" list, files that no tool rebuilds, that are no links and that the main checkout does not hold byte for byte; --force overrides it after asking the user, and dirty and ignored files are named in one refusal. Clear tool folders (node_modules, .next, caches) are left out at any depth; ordinary words (dist, build, out, bin) only where git ignores that folder itself, so plans/dist/notes.md is still named. R4-SKPAR-V1: another listed worktree inside the folder refuses the removal, also with --force, and is named, with (locked) if so; entries whose folder is gone are skipped, both sides go through normalizedPath. Same root cause, found on the way: status.showUntrackedFiles=no hid untracked files from the check, so the status call sets the option itself. git output buffer raised, because a long ignored list over 1 MB would have failed the status. Fix round 1 (must, confirmed): a tool folder that ignores itself through its own .gitignore \"*\" is not named by git, only its content, so its files were refused. A path with a tool folder above it is now skipped at once; only the folders above count, so a plain ignored file that is itself named like a tool folder is still reported. The rebuildable test got .pytest_cache and a nested api/.venv, red before the change (logs/w2s3-f1-red.log).",
+   "tests": [
+    "tests/skills/skill-pipeline.test.mjs > worktree remove refuses ignored files that exist nowhere else, names them, and removes them with --force",
+    "tests/skills/skill-pipeline.test.mjs > worktree remove takes a worktree whose ignored files can be rebuilt or are the same in the main checkout",
+    "tests/skills/skill-pipeline.test.mjs > worktree remove counts untracked files also where status.showUntrackedFiles=no hides them",
+    "tests/skills/skill-pipeline.test.mjs > worktree remove refuses, also with --force, while another worktree of the repo lies inside the folder"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "renamed_tests": [],
+   "windows_checks": [
+    "run tests/skills/skill-pipeline.test.mjs on Windows (path comparison of nested worktrees, a node_modules junction must not count as an ignored file)"
+   ],
+   "options": [],
+   "patch": ""
+  },
+  {
+   "task": "OAP-AUD4-W2-SKRUN-13",
+   "outcome": "fixed",
+   "commits": [
+    "parallel-helpers: worktree.mjs add points copied workspace packages at the worktree, and names those that still load the main checkout",
+    "parallel-helpers, windows-dev-env: say that a copied node_modules lacks the packages' own node_modules, and to install in the worktree there"
+   ],
+   "why": "As better_fix: copy as before, then only links whose target lies in the repo outside node_modules become links to the same package in the worktree (top level, scopes, nested node_modules, .pnpm and .store). Junction mode warns and names the packages (JSON \"warning\", \"notThisWorktree\"); copy names only packages the branch does not have. Found on the way: with a --repo whose node_modules is itself a link, cp -a copied only the link; the copy now starts from the real folder, so the re-pointing can never reach the main checkout. One text line in each of the two skills and their references. Fix round 1 (should, right): both references now say that only the root node_modules is copied and that a repo whose packages have a node_modules of their own (pnpm) needs the install in the worktree. The text names --node-modules none for that case, so that the install does not start on a copied node_modules; that pnpm step was not run here.",
+   "tests": [
+    "tests/skills/skill-pipeline.test.mjs > worktree add --node-modules copy points workspace packages at the worktree, and names one that the branch does not have",
+    "tests/skills/skill-pipeline.test.mjs > worktree add --node-modules copy replaces a workspace package that was copied as a real folder (simulates robocopy with cp -rL; added after the fix)",
+    "tests/skills/skill-pipeline.test.mjs > worktree add --node-modules junction warns and names the workspace packages that load the main checkout",
+    "tests/skills/skill-pipeline.test.mjs > worktree add --node-modules copy from a checkout whose node_modules is a junction makes a real copy and leaves the source alone",
+    "tests/skills/skill-pipeline.test.mjs > worktree add without workspace packages prints no warning (guards against a false warning; green before the fix)"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "renamed_tests": [],
+   "windows_checks": [
+    "run tests/skills/skill-pipeline.test.mjs on Windows: the robocopy half (junctions copied as real folders, then replaced by junctions) ran here only in a simulation"
+   ],
+   "options": [],
+   "patch": ""
+  },
+  {
+   "task": "OAP-AUD4-W2-SKRUN-14",
+   "outcome": "fixed",
+   "commits": [
+    "session-closeout: leftovers.mjs checks a detached worktree by its commit, so a clean gate worktree is safe to remove instead of kept as unmerged work"
+   ],
+   "why": "Without a branch the HEAD commit of the porcelain block is used for the merge check and for ahead. A clean detached worktree on a merged commit is SAFE-TO-REMOVE (with \"no branch to delete\", so nobody adds --branch) or MERGED-CLEAN; one with a commit of its own or an uncommitted file stays KEEP. gate-and-ci-verdict/reference.md and gated-ship/SKILL.md were only evidence and needed no change.",
+   "tests": [
+    "tests/skills/long-run-skills.test.mjs > leftovers.mjs: a clean detached worktree on a merged commit is safe to remove, one with a commit of its own is kept"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "renamed_tests": [],
+   "windows_checks": [],
+   "options": [],
+   "patch": ""
+  },
+  {
+   "task": "OAP-AUD4-W2-SKRUN-15",
+   "outcome": "fixed",
+   "commits": [
+    "wired-one-end-hunter: the A/B proof saves only the fix files, so the patch applies again after the fix was taken out"
+   ],
+   "why": "The step saves git diff -- <fix files>, names git apply <temp>/fix.patch, and says to copy a new source file first. The documented steps were run in a scratch repo: the whole diff is refused (exit 1), the limited one applies (logs/w2s3-t15steps.log).",
+   "tests": [
+    "tests/skills/long-run-skills.test.mjs > wired-one-end-hunter saves only the fix files for the A/B proof"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "renamed_tests": [],
+   "windows_checks": [],
+   "options": [],
+   "patch": ""
+  },
+  {
+   "task": "OAP-AUD4-W2-SKRUN-16",
+   "outcome": "fixed",
+   "commits": [
+    "wired-one-end-hunter: pair_scan.py exits 2 when it scanned no file or the allowlist is missing, reads backslashes in globs, and prints the number of files"
+   ],
+   "why": "A root that is no folder, a --src that matches no file and a missing --allow file each exit 2 with one line on stderr and nothing on stdout, also with --gate and --json. Backslashes in --src and --tests count as \"/\". The text summary names the number of files scanned.",
+   "tests": [
+    "tests/skills/long-run-skills.test.mjs > pair_scan.py exits 2 with one line when it can scan nothing: missing root, a --src without a file, a missing allow file",
+    "tests/skills/long-run-skills.test.mjs > pair_scan.py reads backslashes in --src and --tests globs as folders, and the summary names the number of files"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "renamed_tests": [],
+   "windows_checks": [],
+   "options": [],
+   "patch": ""
+  }
+ ],
+ "needs_files": [
+  "core/skills/session-closeout/SKILL.md (in the list of packet p4)",
+  "core/skills/worktree-item-pipeline/references/recovery.md"
+ ],
+ "notes": "Scoped run logs/w2s3-files.log (both changed test files, render-fresh, parity, repo, isolation static, claude and opencode config): 425 tests, 421 pass, 4 fail; the 4 are the junction test of worktree remove in the four renders, all in baseline.json (on Linux the pattern node_modules/ does not match a link). Exact text for the two files outside the list: /home/user/a4/work/handover/w2-skrun-p3.md; nothing in them is wrong without it, they only miss the new refusals. heavy.mjs and gated-ship/SKILL.md were not touched. Seen, not changed: pair_scan.py stays silent when only one of several --src globs matches nothing. Fix round 1: logs/w2s3-f1-files.log (skill-pipeline, codex/budget, render-fresh, isolation static, the tests directly under tests/): 266 tests, 262 pass, the same 4 baseline failures."
+}

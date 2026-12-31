@@ -1,0 +1,31 @@
+{
+ "packet": "w3-skrun-p4",
+ "round": "r1b",
+ "verdict": "changes",
+ "issues": [
+  {
+   "task": "OAP-AUD4-W3-SKRUN-18",
+   "severity": "must",
+   "place": "core/hooks/cc/session-start.js:196",
+   "problem": "A session that starts in a linked git worktree gets no pending-cleanup line and no ledger line, although the project has the note. The folders searched are the transcript's own, cwd and the worktree's top; the memory folder of the main checkout is not among them. Claude keeps one memory folder per repository for all its worktrees, so the note is always in the folder that is not searched. The same commit took the check at session start out of the description of session-closeout, and the body now says the session-start note names these memories, so in a worktree a pending cleanup is found by nobody. The better_fix of R4-SWUSAGE-05 warns of exactly this.",
+   "proof": "Log w3skrunp4-r1b-trial2: project-a-cleanup.md in the memory folder of the main checkout gives the line for a start there, and 0 lines for a start in a worktree made with git worktree add. code.claude.com/docs/en/memory, read 2026-12-27: \"The <project> path is derived from the git repository, so all worktrees and subdirectories within the same repo share one auto memory directory\". The hook already treats this case for .agents/project (projectFolderRoot with commonDir).",
+   "change": "Also search the memory folder of the main checkout (the parent of commonDir when its last part is .git) for the cleanup notes and for the wip.md that names the ledger, after cwd and top; keep the check for another session's wip. Add a session-start test that starts in a linked worktree, with the note in the main checkout's memory folder."
+  },
+  {
+   "task": "OAP-AUD4-W3-SKRUN-18",
+   "severity": "should",
+   "place": "core/hooks/cc/wip.js:13",
+   "problem": "An unquoted ledger path with a space is cut at the space and printed as if it were the path. The comment says such a path does not count. The plans folder lies below the user folder, and a Windows user name with a space is ordinary. program-ledger SKILL.md asks for the path in wip.md without saying that it goes in backticks.",
+   "proof": "Log w3skrunp4-r1b-trial2: wip.md with \"Ledger: C:\\Users\\<Jane> Doe\\.claude\\plans\\app-move.ledger.md\" prints \"program ledger: Doe\\.claude\\plans\\app-move.ledger.md (skill program-ledger)\". In backticks it comes out right.",
+   "change": "Take an unquoted path that starts with a drive letter, ~/ or / up to .ledger.md with its spaces, say in program-ledger SKILL.md that the path goes in backticks, and add the case to the ledger test."
+  },
+  {
+   "task": "OAP-AUD4-W3-SKRUN-15",
+   "severity": "should",
+   "place": "core/skills/parallel-helpers/scripts/worktree.mjs:187",
+   "problem": "The remove command printed in `next` leaves out the --base that add was given. Where the base is neither main nor master and there is no origin/HEAD, remove --branch now refuses without --base, so the printed way out of the failure fails and the second add stops at \"folder already exists\".",
+   "proof": "Log w3skrunp4-r1b-trial: repo on trunk, add --base trunk with an unreadable file in node_modules, then the printed remove: exit 1, \"base branch main does not exist ...; nothing changed. Pass --base <branch>\"; add again: exit 1, \"folder already exists\".",
+   "change": "Append --base <base> to the printed command when options.base was given and --branch is printed; run the printed text itself in the test, with a base that is not main."
+  }
+ ]
+}

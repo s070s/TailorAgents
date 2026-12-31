@@ -1,0 +1,15 @@
+{
+ "packet": "w3-scripts-p2",
+ "round": "r1a",
+ "verdict": "ok",
+ "issues": [
+  {
+   "task": "OAP-AUD4-W3-SCRIPTS-04",
+   "severity": "should",
+   "place": "core/scripts/heavy.mjs:677",
+   "problem": "The check for a --pwsh command that must keep its first line looks only at the very first characters. A command that begins with a comment and then has using or param still gets the UTF-8 line in front of it and now fails; before this commit it ran.",
+   "proof": "Trial with the container's PowerShell 7 and the script text pwshScript builds: '# c\\nusing namespace System.Text\\n[StringBuilder]::new(\"b\").ToString()' printed b with exit 0 when passed as before, and now ends with a ParserError ('using' statement must appear before any other statements), exit 1. '<# x #> param($a=3) $a' printed 3 before and now says that param is not recognized, exit 1. Rare in a heavy.mjs command, so not a must.",
+   "change": "Let the pattern skip leading white space and comments, for example /^(?:\\s|<#[\\s\\S]*?#>|#[^\\n]*\\n)*(?:using\\s|param\\s*\\(|\\[cmdletbinding)/i, and add one such command to the cases of the test \"runs PowerShell with --pwsh\"."
+  }
+ ]
+}

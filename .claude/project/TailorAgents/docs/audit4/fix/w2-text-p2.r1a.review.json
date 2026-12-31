@@ -1,0 +1,39 @@
+{
+ "packet": "w2-text-p2",
+ "round": "r1a",
+ "verdict": "changes",
+ "issues": [
+  {
+   "task": "OAP-AUD4-W2-DOCS-02",
+   "severity": "must",
+   "place": "core/hooks/cc/bare-interpreter.js:80",
+   "problem": "New false block on Codex for ordinary PowerShell: commandSegments splits at every line break, also after a trailing |, so an interpreter that reads a pipe counts as started bare; and a quoted string without & on its own line (a list entry) counts as a command. The shared check had this on Copilot before; this commit brings it to every Codex shell call. The result file lists `Get-Content x.py | python -` as unchanged and names none of these forms.",
+   "proof": "logs/rev-w2textp2-r1a-base.log (render of 837e08e) against logs/rev-w2textp2-r1a-head.log (04dbbd8), codex-adapter.mjs pre-tool, tool Bash: `Get-Content x.py |<newline>  python -`, `@'<newline>print(1)<newline>'@ |<newline>  python -` and `$tools = @(<newline>  'git'<newline>  'python'<newline>)` were allowed and are now denied with 'python started bare goes on reading input itself'. The same pipe on one line stays allowed.",
+   "change": "Do not end a segment at a line break when the text so far ends with a | (outside quotes), and do not count a quoted program word without a leading & as a command (in PowerShell it is only a string). Add the three forms to the allowed list of the new codex adapter test, keep `Set-Location src<newline>python` and `& \"...\\cmd.exe\"` as denied neighbours, add the same cases to the copilot bareInterpreterOf test (its verdict changes too), and list the changed forms in verdict_changes."
+  },
+  {
+   "task": "OAP-AUD4-W2-DOCS-02",
+   "severity": "should",
+   "place": "core/hooks/cc/bare-interpreter.js:133",
+   "problem": "Two more forms change from allow to deny on Codex although they read no typed input, and verdict_changes does not name them: a port forward with ssh -N, and ruby -i with a script (in-place edit, not interactive). The refusal gives them a false reason.",
+   "proof": "Same two logs: `ssh -N -L 8080:localhost:80 me@host` and `ruby -i -pe 'x' f.rb` are allowed on 837e08e and denied on 04dbbd8.",
+   "change": "Treat ssh -N like -f (no shell opens) and leave ruby out of the -i keep-open rule, with a case for each; or, if they are to stay refused as on Copilot, list them in verdict_changes."
+  },
+  {
+   "task": "OAP-AUD4-W2-DOCS-03",
+   "severity": "should",
+   "place": "docs/MANUAL.md:119",
+   "problem": "'A later install that changes nothing does not print it again' is true only for the `not confirmed` line. The text refers to both lines, and `not trusted yet` is printed by every install until config.toml holds the trust entries.",
+   "proof": "clients/codex/install.ps1 Write-CodexTrustState: `if ($untrusted.Count -gt 0)` prints 'not trusted yet' without looking at $Changed; only the elseif for 'not confirmed' needs $Changed.",
+   "change": "Write: A later install that changes nothing does not print `not confirmed` again: if you are not sure ..."
+  },
+  {
+   "task": "OAP-AUD4-W2-TEXT-06",
+   "severity": "should",
+   "place": "tests/config-parity.test.mjs:86",
+   "problem": "The test comment cites the wrong facts row.",
+   "proof": "It names Copilot \"Agent file frontmatter\"; that row does not mention include-custom-instructions. The same commit put the fact into the new row \"Project instructions in a subagent\".",
+   "change": "Name the row \"Project instructions in a subagent\" in the comment."
+  }
+ ]
+}

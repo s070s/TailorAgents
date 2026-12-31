@@ -1,0 +1,23 @@
+{
+ "packet": "w2-scripts-p2",
+ "round": "r1a",
+ "verdict": "ok",
+ "issues": [
+  {
+   "task": "OAP-AUD4-W2-SCRIPTS-08",
+   "severity": "should",
+   "place": "core/scripts/land.mjs:200 (newOnBothSides) and :220",
+   "problem": "A conflicted path without a stage 1 entry is not always new on both sides. When main renames a folder and the branch adds a file to the old folder (CONFLICT file location), the path has one entry only, of the branch. The landing stops correctly (merge-keep-both refused it before as well), but the detail now says something false: the file is \"new in both feature and main with different content\". An agent then looks for a second version that does not exist. A rename of one file to two names gives the same text.",
+   "proof": "logs/rev-w2s2-r1a.log T1: main did git mv old new, the branch added old/added.txt; git ls-files -u lists only stage 2 of new/added.txt; land.mjs printed \"conflict in new/added.txt: new in both feature and main with different content, so keeping both would glue two files into one\".",
+   "change": "In newOnBothSides count only paths that have a stage 2 and a stage 3 entry and no stage 1. Every other path goes to merge-keep-both as before, which refuses it when it has no conflict block."
+  },
+  {
+   "task": "OAP-AUD4-W2-SCRIPTS-07",
+   "severity": "should",
+   "place": "core/skills/gated-ship/scripts/gated-push.mjs:117 (passOn)",
+   "problem": "When the ended caller also held the reading end of the script's output pipe, gated-push.mjs dies of an unhandled EPIPE at the next output of the step, before the one-second look at the caller. The step's tree then runs on and --log gets no STOPPED or SUMMARY line, although the header and reference.md say the running step is killed. Nothing is pushed, so this is no must. A step that does not handle EPIPE itself ends at its own next write; a quiet or tolerant one stays. The new test writes to a file and does not see it.",
+   "proof": "logs/rev-w2s2-r1a.log T2: launcher with stdio pipe killed during a step that prints every 200 ms and ignores EPIPE: 3 s later gated-push.mjs is gone, the step still runs (ticks 27 -> 32) and the --log file holds only the first line.",
+   "change": "Add an error listener on process.stdout and process.stderr that ignores EPIPE, so the script lives until its look at the caller kills the step, writes the log and stops."
+  }
+ ]
+}

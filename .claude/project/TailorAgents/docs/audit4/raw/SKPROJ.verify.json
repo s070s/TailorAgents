@@ -1,0 +1,196 @@
+{
+ "unit": "SKPROJ",
+ "verdicts": [
+  {
+   "id": "R4-SKPROJ-01",
+   "verdict": "confirmed",
+   "severity": "Medium",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "skill text and tasks.mjs, testable on Linux",
+   "better_fix": "As suggested, but `required` is optional (mergeCommands sets true): checkConfig must demand only `command` and `purpose` as non-empty texts, else it refuses configs that import today. Run the same config check in import, add and split, so that their message names config.json and not the task file.",
+   "duplicate_of": "",
+   "settles": "",
+   "why": "Ran it: with [\"npm test\"], with {command} but no purpose, with runtime_versions {node:null} and with an array, check prints ok (exit 0) while import exits 1 and names only tasks/PP-001.json; `add` is blocked the same way. No skill shows the shape of either field, and \"put the test commands into validation_commands\" makes the text list the natural guess."
+  },
+  {
+   "id": "R4-SKPROJ-02",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "how": "read",
+   "route": "fix-here-win",
+   "route_why": "render testable here; start of the command needs PowerShell 7.4 or 7.5 on Windows",
+   "better_fix": "The file list is incomplete. Also change core/agents/implementer.md, core/agents/reviewer.md, core/skills/{git-gh,lighthouse,visual-safe-deploy,web-quality-audit}/SKILL.md, gated-ship/SKILL.md and reference.md, playwright-e2e/SKILL.md with adapters/game-a.md, and re-native/references/ghidra-headless.md. The guard treats the quoted $HOME form of heavy.mjs like the ~ form (run on the Claude render: npm test allowed, git push still asks). The Codex AGENTS.md grows by about 12 bytes with about 49 left: run tests/codex/budget.test.mjs and shorten elsewhere if needed, never raise the budget.",
+   "duplicate_of": "",
+   "settles": "",
+   "why": "Rendered Codex and Copilot trees hold `node ~/...` in their always-loaded rules and in about 20 more files each. Both clients use pwsh on Windows (CLIENT-FACTS 107, 197), the README allows 7.4, and powershell.md:102 says versions before 7.6 pass `~` literally. Low: current PowerShell expands it and the agent can recover. Not run on Windows."
+  },
+  {
+   "id": "R4-SKPROJ-03",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "skill text",
+   "better_fix": "As suggested; add the two files to .git/info/exclude only when git does not track them already (an exclude line has no effect on tracked files).",
+   "duplicate_of": "",
+   "settles": "",
+   "why": "Ran init --git local and then wrote both files: git status shows ?? AGENTS.md and ?? CLAUDE.md. Steps 5 and 6 do not depend on the mode, and the project README limits the promise to \"nothing about the folder\", which the skill leaves out."
+  },
+  {
+   "id": "R4-SKPROJ-04",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "skill text and tasks.mjs, testable on Linux",
+   "better_fix": "",
+   "duplicate_of": "",
+   "settles": "",
+   "why": "Ran it: a unit_test criterion edited with the command from the skill becomes source_inspection, and the only output is \"edited: criteria\". The README names the default for `add` only; the edit line of skill and README has no --verify."
+  },
+  {
+   "id": "R4-SKPROJ-05",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "skill text",
+   "better_fix": "",
+   "duplicate_of": "",
+   "settles": "",
+   "why": "Ran workflow.mjs line in a project whose AGENTS.md says Settings: ci=github-actions: it prints \"workflow: defaults\". project-task-list:17 names only that line, while gated-ship:82 gives the full order with the Settings line."
+  },
+  {
+   "id": "R4-SKPROJ-06",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "skill text",
+   "better_fix": "Change only project-spec:29: \"names the FR it guards; for a case of a BR or NFR, the FR that applies it (the BR or NFR may be named beside it)\". Requirements skill, README and checker already agree, so the code needs no change.",
+   "duplicate_of": "",
+   "settles": "",
+   "why": "Ran it: EC-001 with Guards BR-001 fails (\"guards no functional requirement\"), while \"BR-001, FR-001\" passes. project-requirements:19 and the project README both say FR, so project-spec:29 is the odd one out."
+  },
+  {
+   "id": "R4-SKPROJ-07",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "how": "read",
+   "route": "fix-here",
+   "route_why": "eval text follows the skill; no assertion is dropped",
+   "better_fix": "Eval 1 as suggested, with the two Human headings unchanged (D-40). Eval 2: keep the assertion and add the sentence to step 5 of the skill; dropping it would loosen a test (owner class 6).",
+   "duplicate_of": "",
+   "settles": "",
+   "why": "evals.json:11 demands an Issues section and :7 repeats it; SKILL.md:33 says there is no issues section. No test compares them. The preview assertion of eval 2 is only undocumented in the skill: a correct answer can still meet it, so that half is the weaker one."
+  },
+  {
+   "id": "R4-SKPROJ-08",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "how": "read",
+   "route": "fix-here",
+   "route_why": "skill text",
+   "better_fix": "As suggested. Say also that index, placeholders, traceability and governance stay directly in docs/, since the docs/<phase>/ rule contradicts their paths too. In eval 1 change only expected_output; the assertions can stay.",
+   "duplicate_of": "",
+   "settles": "",
+   "why": "Checked each part: SKILL.md:20 puts every included document under docs/<phase>/ and the README is one (catalog:46); \"link only\" is not among the three classes of SKILL.md:17; the change log and the placeholder type are only in the catalog. Eval 1: only its expected_output leaves out the four \"always\" documents (vision, scope, requirements pointer); no assertion forbids them, so a correct run does not fail."
+  },
+  {
+   "id": "R4-SKPROJ-09",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "how": "read",
+   "route": "fix-here",
+   "route_why": "skill text",
+   "better_fix": "",
+   "duplicate_of": "",
+   "settles": "",
+   "why": "task-decompose:21 orders \"then tests for each edge case\" after implementation and wiring and never names the tests key; tdd:8 and tests.md:6 put tests first. The strategies strict, effective and tdd set tests=tdd, and tdd:21 calls a test that passes at once wrong."
+  },
+  {
+   "id": "R4-SKPROJ-10",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "how": "read",
+   "route": "fix-here",
+   "route_why": "skill text; states which key wins, no key, level or default changes",
+   "better_fix": "As suggested, and put the same exception in core/rules/tests.md:6 (\"off: no run while working\"), the rule tdd \"Runs\" points to; it is always loaded for test work, so keep it to a few words and check the size tests.",
+   "duplicate_of": "",
+   "settles": "",
+   "why": "workflow:124 forbids single-test runs with test_each_task=off, tdd:18 and :22 need them, and the Combinations list is silent. No strategy or area level pairs the two keys (tdd always comes with on; efficient uses first with off), so it takes a hand-set key or a test-first request under efficient: Low."
+  },
+  {
+   "id": "R4-SKPROJ-11",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "template and skill text, testable with headless Chromium",
+   "better_fix": "",
+   "duplicate_of": "",
+   "settles": "",
+   "why": "Ran the page in headless Chromium: with </script> in a question it renders 0 fieldsets and Copy answers does nothing; the same question with every < written as \\u003c renders and copies correctly, so the suggested escape works."
+  },
+  {
+   "id": "R4-SKPROJ-12",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "template, testable with headless Chromium",
+   "better_fix": "As suggested; the comparison of the option texts also covers the saved index that no longer exists (\"undefined\" in the copied text).",
+   "duplicate_of": "",
+   "settles": "",
+   "why": "Ran it with a saved state [2,1,0] and other options for question 1: the copied text says \"-> Blog\". A saved index past the new options gives \"-> undefined\". The wrong choice is visible as the ticked option, so Low is right. Claude only: window.claude.hot exists only on an artifact page."
+  },
+  {
+   "id": "R4-SKPROJ-13",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "template, testable with headless Chromium",
+   "better_fix": "Use the \" / \" variant for notes and the last box: it keeps the promise of one line per answer, so the skill text needs no change.",
+   "duplicate_of": "",
+   "settles": "",
+   "why": "Ran it with a two-line note: the copied text holds \"2. see the old page\" on its own line before the real \"2. [how] ...\", against SKILL.md:11 \"each line holds the chosen option\". The [how] tag helps an agent to tell them apart, so it stays Low."
+  }
+ ],
+ "new_findings": [
+  {
+   "id": "R4-SKPROJ-V1",
+   "area": "1.15",
+   "area_name": "Documentation",
+   "severity": "Medium",
+   "reason": "an ordinary correction of one criterion silently removes the others, and the task can then be set done without them",
+   "title": "project-tasks does not say that edit --criteria, --files and --requirements replace the whole list, so changing one criterion deletes the others",
+   "location": [
+    "core/skills/project-tasks/SKILL.md:26",
+    "core/scripts/tasks.mjs:1370"
+   ],
+   "symbol": "Work a task, line \"Change a task\"; commandEdit",
+   "evidence": "SKILL.md:26 lists `[--files path=purpose] [--criteria text]` with no word on replacing; only core/project/README.md:60 and the header of tasks.mjs say \"a repeated list option replaces that list\", and the skill does not point there. Run: a task with 3 criteria and 2 files; `edit PP-001 --criteria \"bad input returns 422\" --verify unit_test --files src/c.mjs=code` prints \"PP-001 edited: files, criteria\", exit 0; show lists 1 criterion and 1 file; check says ok.",
+   "scenario": "1. A task has three acceptance criteria and one needs a new wording. 2. The agent runs the edit command of the skill with that one criterion. 3. The other two are gone, no message says so, check passes, and the task can be set done with one result.",
+   "root_cause": "The replace rule stands only in the script header and the project README, and the command does not report what it removed.",
+   "fix": "In SKILL.md:26 add: \"a list option replaces the whole list: repeat it for every entry that stays\". Let edit print the old and new number for each replaced list (\"criteria 3 -> 1\"). Fix together with R4-SKPROJ-04 (same line).",
+   "fix_files": [
+    "core/skills/project-tasks/SKILL.md",
+    "core/scripts/tasks.mjs"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "tasks.test.mjs: edit with one --criteria on a task with three prints the old and new number.",
+   "windows_only": false,
+   "verified_live": true,
+   "route": "fix-here",
+   "route_why": "skill text and an output line, testable on Linux"
+  }
+ ]
+}

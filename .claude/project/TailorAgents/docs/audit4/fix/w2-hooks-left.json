@@ -1,0 +1,49 @@
+{
+ "packet": "w2-hooks-left",
+ "tasks": [
+  {
+   "task": "OAP-AUD4-W2-HOOKS-02",
+   "outcome": "closed",
+   "commits": [],
+   "red_first": false,
+   "why": "The open point asks for no code, only for the case to be named, which this does for the result of w2-hooks-p1. One more change from the base stays in core/hooks/cc/post-edit-write.js (prettierIgnoreArgs, eslintFolder): when the repo root and the package both have the tool and both have an ignore file, prettier 2 and an .eslintrc eslint read only the package's ignore file, so a file that only the root's ignore file names is formatted; the base ran the root's tool in the root and left it alone. Prettier 3 reads both files and leaves it alone. Neither older tool can read two ignore files in one run, and the package's own run from its folder ignores the root's file too, so there is nothing to fix; the comments of both functions already state the one-file limit. Confirmed by reading the code at 2ad7bd1 and by the reviewer's run w2hk-r3a-t1; not run again. Named place core/hooks/cc/proc.js: done in the earlier packet (it is in the chain's diff).",
+   "tests": [],
+   "verdict_changes": [],
+   "renamed_tests": [],
+   "windows_checks": [],
+   "options": [],
+   "patch": ""
+  },
+  {
+   "task": "OAP-AUD4-W2-HOOKS-07",
+   "outcome": "fixed",
+   "red_first": true,
+   "commits": [
+    "pre-read: a Grep with a slashed glob and an absolute path that goes into a folder and out again is also checked with that path as it is given, so a .env that rg reads there is refused again",
+    "hooks: the example paths with a space use the folder name Test User"
+   ],
+   "why": "The point is right and as small as the reviewer said: listingRuns skipped every absolute path as given; now it skips one only when it does not climb back (CLIMBS_BACK). A trial against rg 14.1.0 itself (run w2hkl-fz, 312 combinations of folder, path and glob) showed that CLIMBS_BACK also missed a /./ before the .. (src/./.. with src/**, <cwd>/./../cfg), relative and absolute, so the pattern takes that in too. Before: 25 combinations that rg reads were allowed; with the reviewer's change alone 5; with this commit 0. The 8 combinations refused although rg reads no secret there are the same before and after. Red run w2hkl-red: the new case of the absolute path fails in all four clients on the old code; the src/./.. case was added after that run, its red is the 'READS 0 0 2' line of w2hkl-fz. Green w2hkl-green (pre-read and isolation/static): 0 gated failures, 0 new failures; after it only a comment was re-wrapped.",
+   "tests": [
+    "tests/hooks/pre-read.test.mjs: Grep of that folder by an absolute path out of it and back, with a glob that repeats it -> 2",
+    "tests/hooks/pre-read.test.mjs: Grep of that folder as src/./.. from there, with a glob that repeats src -> 2",
+    "tests/hooks/pre-read.test.mjs: Grep of that folder by that path, with a glob for a clean folder below / with a slashed negation -> 0"
+   ],
+   "verdict_changes": [
+    "Grep path=<cwd>/../web (also <cwd>/../cfg, <cwd>/.., <repo>/cfg/../web) with a slashed glob that matches the name rg gives there (../web/**, ../**, **/web/**, ../*/.env) and a git-ignored .env there: allow -> refused",
+    "Grep path=src/./.. glob=src/** and path=<cwd>/./../cfg with ./** or web/**, with a git-ignored .env there: allow -> refused",
+    "unchanged, allowed: the same absolute path with ../web/src/** (a clean folder) or !**/node_modules/**"
+   ],
+   "renamed_tests": [],
+   "windows_checks": [
+    "pre-read: Grep with path C:\\Users\\me\\repo\\web\\..\\web and glob ../web/** from the folder web, whose .env the .gitignore above hides: refused"
+   ],
+   "options": [],
+   "patch": ""
+  }
+ ],
+ "needs_files": [
+  "core/hooks/cc/pre-bash.js + core/hooks/cc/re-artifacts.js, as a task of its own in the guard chain: cp x.iso . && git add -A (or a folder) in a repo with .agents/project/re/. Not done here because it is not small: pre-bash keeps no list of what the earlier parts of a command write; it would need the written names of cp, mv, curl -o/-O and Copy-Item (the source's name when the destination is a folder), the folder of each part, and a check-ignore so that an ignored target stays allowed. A git commit in a later command still checks the staged set",
+  "core/skills/stop-stale-processes/scripts/stale-processes.mjs (orphanAskReason), outside this packet's files and folder: a wording of its own for a program under a live shell that does not name it; it works as it is"
+ ],
+ "notes": "core/hooks/cc/pre-bash.js is not touched. Named places confirmed as done in the earlier packets: core/hooks/cc/proc.js, core/hooks/cc/client.js, tests/hooks/hook-lib.test.mjs, tests/hooks/session-start.test.mjs."
+}

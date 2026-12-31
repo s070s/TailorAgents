@@ -1,0 +1,15 @@
+{
+ "packet": "w3-scripts-p6",
+ "round": "r2a",
+ "verdict": "ok",
+ "issues": [
+  {
+   "task": "OAP-AUD4-W3-SCRIPTS-11",
+   "severity": "should",
+   "place": "core/scripts/tasks.mjs:1831",
+   "problem": "show of a task whose own file holds null inside context.relevant_files, validation.commands or a requirements list still ends with a stack trace. Nothing is written, check names the file, and every other command tried is sound, so only the message of show is wrong.",
+   "proof": "Trial w3sp6-r2a-t: 308 changes of one task file (each key up to three levels deleted or set to null, [null] or 5), each with set on it, set on another task, show, edit and check. 1534 of 1540 runs end without a stack trace; the 6 others are all show W-2, in describeTask and the lines after it (1831, 1837, 1852, 1854).",
+   "change": "In show, leave out list entries that are no object (as checkRequirementLinks does with filter(isPlainObject)). Not needed for this packet to land."
+  }
+ ]
+}

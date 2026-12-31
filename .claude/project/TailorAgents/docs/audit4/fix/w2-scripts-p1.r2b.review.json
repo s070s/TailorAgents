@@ -1,0 +1,15 @@
+{
+ "packet": "w2-scripts-p1",
+ "round": "r2b",
+ "verdict": "ok",
+ "issues": [
+  {
+   "task": "OAP-AUD4-W2-SCRIPTS-03",
+   "severity": "should",
+   "place": "core/scripts/heavy.mjs:1114",
+   "problem": "Every reason of otherFolderReason gets the ending \"start heavy.mjs in the folder under test\", also the new one for a quote that does not close as read. There the advice is wrong: the caller is in the folder under test, and starting it elsewhere changes nothing. The cache stays off on each run and the line does not say what would help.",
+   "proof": "Trial w2p1-r2b-t1, cwd = root of the clean checkout under test, command names no other folder: `echo $'it\\'s'` and, with --pwsh, a here-string that holds an apostrophe followed by `npm test` both print \"cache off for this run (heavy.mjs cannot tell where a quote or $( of the command ends; start heavy.mjs in the folder under test)\" on both runs.",
+   "change": "Add the ending only to the reasons about a folder; let the reason for the unclosed quote say what helps, e.g. \"put the command in a script file\"."
+  }
+ ]
+}

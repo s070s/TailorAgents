@@ -1,0 +1,16 @@
+// closeout-tasks.mjs [--write]  Task changes after the last push at the owner's stop. Coordinator only. Run set-done.mjs --write first.
+import fs from 'node:fs'; import { execFileSync as x } from 'node:child_process';
+const W='/home/user/a4/work',H='/home/user/handoffs',T=`${H}/TailorAgents/tasks`,write=process.argv.includes('--write'),sha=x('git',['-C','/home/user/tailoragents','rev-parse','--short=7','origin/main'],{encoding:'utf8'}).trim();
+const run=(...a)=>{console.log(a.join(' ').slice(0,230));if(write)x('/opt/node24/bin/node',['tools/tasks.mjs',...a,'--no-root'],{cwd:H,stdio:['ignore','ignore','inherit']})};
+const open=id=>fs.existsSync(`${T}/${id}.json`),done=id=>fs.existsSync(`${T}/done/${id}.json`); const read=f=>JSON.parse(fs.readFileSync(f)); const stop=read(`${W}/stop.json`);
+x('node',[`${W}/tools/stop-rows.mjs`],{stdio:'inherit'}); const rows=read('/home/user/a4/scratch/rows-stop/imports.json'); for(const r of rows)if(open(r.id)||done(r.id))throw new Error(`exists: ${r.id}`);
+run('import','TailorAgents','/home/user/a4/scratch/rows-stop/imports.json');
+if(open('OAP-AUD4-W2-INST-11'))run('set','TailorAgents','OAP-AUD4-W2-INST-11','done','--note','not fixed here: moved to OAP-AUD4-WINFIX-28 (patch file, needs a Windows PC)');
+const lane={};for(const [i,ch] of stop.guard.entries())for(const f of fs.readdirSync(`${W}/fix`).filter(f=>f.startsWith(ch+'-')&&/^[\w-]+\.json$/.test(f)))for(const t of read(`${W}/fix/${f}`).tasks??[])lane[t.task]=[ch,`OAP-AUD4-LEFT-0${i+1}`];
+for(const [id,[ch,l]] of Object.entries(lane).sort())if(open(id))run('set','TailorAgents',id,'todo','--note',`A fix exists but is not on main: docs/audit4/patches/guard/${ch}/. Go on with ${l}, which lists the open review points; result and review files: docs/audit4/fix/${ch}-*.json.`);
+for(const [id,n] of Object.entries(stop.notes_tasks))if(open(id))run('set','TailorAgents',id,'todo','--note',n);
+const s=read('/home/user/a4/scratch/rows/imports.json').find(r=>r.id==='OAP-AUD4-SUITE');s.depends_on=['OAP-AUD4-AUDIT'];s.title='Audit 4: full Linux test run of main at the stop';s.objective='Run the full gate of plan section 20 on the main that holds every finished fix at the owner\'s stop (2026-12-27).';s.fr=['The full Linux gate passes on that main.'];
+fs.writeFileSync('/home/user/a4/scratch/rows-stop/suite.json',JSON.stringify([s],null,1)); run('import','TailorAgents','/home/user/a4/scratch/rows-stop/suite.json','--force');
+run('set','TailorAgents','OAP-AUD4-SUITE','done','--commit',sha,'--note',`Full run on ${sha} passed: ${process.env.GATE_LINE??'see docs/audit4/STATUS.md'}. Changes pushed later need their own full run. The second audit (OAP-AUD4-REAUDIT) was not started, owner decision.`);
+for(const f of fs.readdirSync(T).filter(f=>/^OAP-AUD4-W[123]-[A-Z]+\.json$/.test(f))){const d=read(`${T}/${f}`).tracking.depends_on;const left=d.filter(i=>!done(i)&&!(i==='OAP-AUD4-W2-INST-11'));console.log(f,`${d.length-left.length}/${d.length} done`);if(!left.length)run('set','TailorAgents',f.slice(0,-5),'done','--commit',sha,'--note','every subtask is done')}
+if(write)console.log(x('/opt/node24/bin/node',['tools/tasks.mjs','check','TailorAgents'],{cwd:H,encoding:'utf8'}).trim().split('\n').at(-1));

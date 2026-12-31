@@ -1,0 +1,722 @@
+{
+ "unit": "SKMISC1",
+ "read_full": [
+  "core/skills/SKILLS-INDEX.md",
+  "core/skills/ast-grep/SKILL.md",
+  "core/skills/client-content-guard/SKILL.md",
+  "core/skills/client-content-guard/evals/evals.json",
+  "core/skills/client-content-guard/reference.md",
+  "core/skills/dependency-upgrades/SKILL.md",
+  "core/skills/find-and-search/SKILL.md",
+  "core/skills/git-gh/SKILL.md",
+  "core/skills/git-history-ops/SKILL.md",
+  "core/skills/git-history-ops/evals/evals.json",
+  "core/skills/git-history-ops/scripts/split-staged.mjs",
+  "core/skills/jq-yq/SKILL.md",
+  "core/skills/licensed-asset-sourcing/SKILL.md",
+  "core/skills/licensed-asset-sourcing/adapters/game-a.md",
+  "core/skills/licensed-asset-sourcing/adapters/site-engine.md",
+  "core/skills/licensed-asset-sourcing/evals/evals.json",
+  "core/skills/licensed-asset-sourcing/references/recipes.md",
+  "core/skills/licensed-asset-sourcing/scripts/gdrive_tree.py",
+  "core/skills/prompt-builder/SKILL.md",
+  "core/skills/prompt-builder/evals/evals.json",
+  "core/skills/prompt-builder/references/targets.md",
+  "core/skills/repomix/SKILL.md",
+  "core/skills/skill-authoring/SKILL.md",
+  "core/skills/skill-authoring/evals/evals.json",
+  "core/skills/source-verified-research/SKILL.md"
+ ],
+ "read_part": [
+  {
+   "path": "tests/skills/git-history-ops.test.mjs",
+   "why": "read whole; second list"
+  },
+  {
+   "path": "tests/skills/tailor-cv-convert.test.mjs",
+   "why": "first 60 lines: it covers convert.ps1, which is not in this unit"
+  },
+  {
+   "path": "tests/skills/skill-scripts.test.mjs",
+   "why": "the browser.mjs and gdrive_tree parts"
+  },
+  {
+   "path": "tests/repo.test.mjs",
+   "why": "read for the description budget"
+  },
+  {
+   "path": "core/skills/web-quality-audit/scripts/preview-css.mjs",
+   "why": "to check the client-content-guard commands"
+  },
+  {
+   "path": "core/skills/optimize-performance/scripts/plan.mjs",
+   "why": "first 130 lines and one run, for dependency-upgrades"
+  },
+  {
+   "path": "core/scripts/merge-keep-both.mjs",
+   "why": "header, for git-gh"
+  }
+ ],
+ "not_read": [],
+ "seeds": [
+  {
+   "seed": "audit 3 Z7-06",
+   "result": "wrong",
+   "why": "The skip was right: cmp shows both browser.mjs files equal, and tests/skills/skill-scripts.test.mjs \"both browser.mjs copies stay identical\" compares them."
+  },
+  {
+   "seed": "audit 3 S7C8-03",
+   "result": "holds",
+   "why": "The evals files are still rendered and installed for every client (26 files, about 75 KB each); filed as the last finding."
+  }
+ ],
+ "findings": [
+  {
+   "id": "R4-SKMISC1-01",
+   "area": "1.18",
+   "area_name": "Data handling",
+   "severity": "Medium",
+   "reason": "A commit silently holds other groups' files; the later group cannot be committed",
+   "title": "split-staged commits files the agent did not choose when it is run from a subfolder",
+   "location": [
+    "core/skills/git-history-ops/scripts/split-staged.mjs:154",
+    "core/skills/git-history-ops/scripts/split-staged.mjs:160",
+    "core/skills/git-history-ops/scripts/split-staged.mjs:175"
+   ],
+   "symbol": "commit()",
+   "evidence": "Run in sub/ with root.txt and sub/s.txt staged: \"commit --ids 2\" printed \"committed 2 as 2294c70; left: 1\", and git show --stat listed root.txt and sub/s.txt (logs/SKMISC1-split.log, case 1).",
+   "scenario": "1. The agent works in a subfolder of the repo and runs plan. 2. commit --ids 2 runs git apply --cached -R there; git apply skips every path outside the current folder without an error, so root.txt stays staged. 3. git commit takes everything staged, so the first group also holds root.txt, exit 0. 4. The chosen root file of a later group is then already in, and its commit has nothing to do.",
+   "root_cause": "git diff --cached covers the whole repo, git apply only the current folder; the script uses the start folder for both.",
+   "fix": "Resolve the work tree top once (git rev-parse --show-toplevel, decoded as UTF-8) and run every git call there. After the un-stage step also check that git diff --cached is empty, and refuse otherwise.",
+   "fix_files": [
+    "core/skills/git-history-ops/scripts/split-staged.mjs",
+    "tests/skills/git-history-ops.test.mjs"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Two staged files, one in the root and one in sub/; run plan and commit from sub/ and assert that HEAD holds only the chosen file.",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-SKMISC1-02",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Medium",
+   "reason": "A commit holds a change on the wrong lines although the script reports success",
+   "title": "split-staged can commit a hunk at the wrong place in a file with repeated blocks",
+   "location": [
+    "core/skills/git-history-ops/scripts/split-staged.mjs:159",
+    "core/skills/git-history-ops/scripts/split-staged.mjs:160",
+    "core/skills/git-history-ops/scripts/split-staged.mjs:171"
+   ],
+   "symbol": "commit()",
+   "evidence": "f.yml with equal 8-line blocks, line 60 changed plus 8 lines added near the top: after --ids 2 then --ids 1 it printed \"all hunks committed\", yet git diff showed \"c: CHANGED\" one block too low (logs/SKMISC1-split.log, case 3).",
+   "scenario": "1. The first staged hunk adds lines, a later hunk edits one of several equal blocks (YAML, JSON, test tables). 2. The agent commits the later hunk first. 3. git apply starts looking at the new-side line number, which is off by the lines not applied yet, and finds an equal block there. 4. The wrong block is changed in the commit; at the end the work tree differs from HEAD.",
+   "root_cause": "Each hunk patch keeps its new-side start as if all earlier hunks of the file were in; git apply looks for the context from that position.",
+   "fix": "Rewrite the new-side start of a hunk when it is applied: old start plus the added-minus-removed lines of the hunks of that file that are already committed or chosen now. As a check, when all hunks are committed compare git write-tree of HEAD with the tree of the planned index and fail loudly when they differ.",
+   "fix_files": [
+    "core/skills/git-history-ops/scripts/split-staged.mjs",
+    "tests/skills/git-history-ops.test.mjs"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "File of equal blocks; commit the later hunk first; assert that HEAD holds the change at the right line and that the final tree equals the planned index tree.",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-SKMISC1-03",
+   "area": "1.18",
+   "area_name": "Data handling",
+   "severity": "Medium",
+   "reason": "Staged-only text can be lost and the grouping plan is gone after an ordinary failing pre-commit hook",
+   "title": "A failed commit leaves split-staged stuck, and the advice it prints deletes the saved diff",
+   "location": [
+    "core/skills/git-history-ops/scripts/split-staged.mjs:123",
+    "core/skills/git-history-ops/scripts/split-staged.mjs:154",
+    "core/skills/git-history-ops/scripts/split-staged.mjs:163",
+    "core/skills/git-history-ops/scripts/split-staged.mjs:164",
+    "core/skills/git-history-ops/scripts/split-staged.mjs:14",
+    "core/skills/git-history-ops/scripts/split-staged.mjs:152"
+   ],
+   "symbol": "commit(), plan()",
+   "evidence": "With a failing pre-commit hook: \"git commit failed\", retry: \"the staged changes differ from the plan: run plan again\"; after plan, no file in the repo folder still held STAGED-VERSION (logs/SKMISC1-t4.log).",
+   "scenario": "1. plan saves all.patch and hunk files. 2. commit un-stages everything, stages group 1, then git commit fails: a hook says no, no user.name, or a hook takes over 60 s (GIT_TIMEOUT_MS; measured \"spawnSync git ETIMEDOUT\"). 3. state.json still says \"planned\", so a retry refuses and says to run plan again. 4. plan sees only group 1 as staged, deletes the state folder with all.patch and the other hunks, and plans group 1 alone. Text that was staged but differs from the work tree now exists only as a loose git object.",
+   "root_cause": "The phase is written only after a good commit, nothing is rolled back on failure, and plan removes the old state without a look.",
+   "fix": "On any failure after the un-stage step put the index back (git read-tree <tree saved with git write-tree before the step>), so the same commit call can be repeated; print the hook output, not only its first line. Give git commit a much longer limit than the read commands. plan refuses or keeps the old state folder while a split is unfinished.",
+   "fix_files": [
+    "core/skills/git-history-ops/scripts/split-staged.mjs",
+    "tests/skills/git-history-ops.test.mjs"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Repo with a pre-commit hook that exits 1: commit fails, the index equals the planned one, and after the hook is removed the same commit call works.",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-SKMISC1-04",
+   "area": "1.15",
+   "area_name": "Documentation",
+   "severity": "Medium",
+   "reason": "Whoever follows the return line loses the split changes and all unstaged edits",
+   "title": "The printed way back after a split throws work away, and the guard refuses it",
+   "location": [
+    "core/skills/git-history-ops/SKILL.md:13",
+    "core/skills/git-history-ops/scripts/split-staged.mjs:135"
+   ],
+   "symbol": "Rules for every mode 1; plan()",
+   "evidence": "Script line: \"return to it only after asking: git reset --hard\"; run after one group: the lines added to a and b, one never staged, were gone. pre-bash on all four clients: exit 2 \"never discard changes you did not make\".",
+   "scenario": "1. plan makes a branch at HEAD, which does not hold the staged work. 2. The agent prints the return line, as rule 1 says, and calls it ask-first. 3. After a yes the guard still refuses the command, so the owner types it. 4. The work tree goes back to the state before the changes: staged work lives on only in the reflog or all.patch, unstaged edits are gone.",
+   "root_cause": "One return command is used for merges and for splits, and it was not checked against the guard.",
+   "fix": "Split mode: print git reset --soft <backup> (the commits are undone, the whole change is staged again). Merge modes: git reset --keep <backup> (keeps or refuses on local edits; the guard lets it run, probed). Change rule 1 and the script text; keep \"ask first\".",
+   "fix_files": [
+    "core/skills/git-history-ops/SKILL.md",
+    "core/skills/git-history-ops/scripts/split-staged.mjs",
+    "tests/skills/git-history-ops.test.mjs"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "After a split with one unstaged extra line, run the printed return command and assert that the work tree files are unchanged.",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-SKMISC1-05",
+   "area": "1.15",
+   "area_name": "Documentation",
+   "severity": "Low",
+   "reason": "A merged repo can land inside an existing folder without a warning",
+   "title": "git-history-ops says read-tree stops when the target folder exists, but it mixes the two",
+   "location": [
+    "core/skills/git-history-ops/SKILL.md:41"
+   ],
+   "symbol": "Merge another repo, step 3",
+   "evidence": "Text: \"(stops if the folder exists)\". Run with an existing docs/mine.txt: git read-tree --prefix=docs/ -u other/main gave rc 0 and docs held mine.txt and one.txt (logs/SKMISC1-t4.log).",
+   "scenario": "1. The owner asks to merge a repo under docs/. 2. docs/ exists; the agent relies on the stop named in the text. 3. git refuses only entries with the same path, so both sets of files end up in docs/ in the merge commit.",
+   "root_cause": "The text describes a refusal git makes only for equal paths.",
+   "fix": "Say \"refuses only a file that already exists there\" and make the check a step: git ls-files -- <folder> must print nothing, else ask for another folder.",
+   "fix_files": [
+    "core/skills/git-history-ops/SKILL.md"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Extend the subfolder merge test with an existing folder and pin the documented check.",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-SKMISC1-06",
+   "area": "1.15",
+   "area_name": "Documentation",
+   "severity": "Low",
+   "reason": "The agent sees an empty or unrelated diff before it groups the hunks",
+   "title": "git-history-ops says to read the hunks with git diff after the plan, which shows nothing",
+   "location": [
+    "core/skills/git-history-ops/SKILL.md:20"
+   ],
+   "symbol": "Split staged changes, step 2",
+   "evidence": "Text: \"or `git diff` after it\". plan un-stages nothing (that happens at split-staged.mjs:154 in commit): after plan git diff --stat showed only the one never-staged line.",
+   "scenario": "1. The agent runs plan first. 2. It runs git diff to read the hunks, as told. 3. Everything is still staged, so the diff is empty and the grouping is guessed from the hunk headers.",
+   "root_cause": "The text assumes that plan un-stages the changes.",
+   "fix": "Write \"read the hunks with git diff --cached, before or after the plan\" (after the first commit: git diff).",
+   "fix_files": [
+    "core/skills/git-history-ops/SKILL.md"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Static check is enough; or assert in the plan test that git diff --cached is unchanged after plan.",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-SKMISC1-07",
+   "area": "1.15",
+   "area_name": "Documentation",
+   "severity": "Low",
+   "reason": "The merges and the backup go to whatever branch is current",
+   "title": "The collapse steps never check out the target branch",
+   "location": [
+    "core/skills/git-history-ops/SKILL.md:26",
+    "core/skills/git-history-ops/SKILL.md:28",
+    "core/skills/git-history-ops/SKILL.md:13"
+   ],
+   "symbol": "Collapse branches and worktrees",
+   "evidence": "Step 1: \"Back it up (rule 1)\", and rule 1 is \"git branch backup/<yyyy-mm-dd>-<what> HEAD\"; step 3 is \"git merge --no-ff --no-edit <branch>\". No step switches to the target.",
+   "scenario": "1. The session stands on feat/a, the owner names integration as the target. 2. The backup is made of feat/a (HEAD), not of the target. 3. git merge adds feat/b and feat/c to feat/a.",
+   "root_cause": "The steps take for granted that the target is checked out.",
+   "fix": "Step 1: \"git switch <target> (or work in the worktree that has it checked out), check with git branch --show-current, then back it up\".",
+   "fix_files": [
+    "core/skills/git-history-ops/SKILL.md"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Eval 3: add the assertion that the target is checked out before the backup and the merges.",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-SKMISC1-08",
+   "area": "1.20",
+   "area_name": "Compatibility",
+   "severity": "Low",
+   "reason": "Stray folders outside the repo, a missed merge in progress, or a refusal on Windows",
+   "title": "split-staged reads git paths as Latin-1, so a repo under a folder with an accent is handled wrongly",
+   "location": [
+    "core/skills/git-history-ops/scripts/split-staged.mjs:37",
+    "core/skills/git-history-ops/scripts/split-staged.mjs:89",
+    "core/skills/git-history-ops/scripts/split-staged.mjs:97",
+    "core/skills/git-history-ops/scripts/split-staged.mjs:98",
+    "core/skills/git-history-ops/scripts/split-staged.mjs:135"
+   ],
+   "symbol": "git(), stateFolder(), refuseUnsafeRepoState()",
+   "evidence": "In /mnt/a4/scratch/josé plan created a second folder \"josÃ©\" beside the repo and stored the plan there; in a linked worktree of it with MERGE_HEAD present, plan exited 0 (logs/SKMISC1-t4.log).",
+   "scenario": "1. The repo lies under C:\\Users\\<José>\\. 2. rev-parse --absolute-git-dir prints UTF-8, decoded as Latin-1. 3. mkdir -p makes C:\\Users\\<JosÃ©>\\... (or fails without rights there). 4. In a linked worktree --git-path is absolute too, so the check for a merge or rebase in progress looks at a path that does not exist and lets the split run.",
+   "root_cause": "One Latin-1 decoder, meant for patch bytes, is also used for path output.",
+   "fix": "Decode path output with readableName() (it exists already) in stateFolder and refuseUnsafeRepoState.",
+   "fix_files": [
+    "core/skills/git-history-ops/scripts/split-staged.mjs",
+    "tests/skills/git-history-ops.test.mjs"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Run plan in a repo folder with an accent: the state folder is inside .git and no sibling folder appears; a merge in progress in a linked worktree is refused.",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-SKMISC1-09",
+   "area": "1.17",
+   "area_name": "Configuration management",
+   "severity": "Low",
+   "reason": "The plan shows broken file names and no hunk can be committed",
+   "title": "split-staged fails for a user who set diff.noprefix",
+   "location": [
+    "core/skills/git-history-ops/scripts/split-staged.mjs:105",
+    "core/skills/git-history-ops/scripts/split-staged.mjs:59"
+   ],
+   "symbol": "stagedPatch()",
+   "evidence": "With git config diff.noprefix true: plan lists \"diff --git a a  @@ -1 +0,0 @@\" and commit ends \"git diff header lacks filename information when removing 1 leading pathname component\" (logs/SKMISC1-split.log, case 6).",
+   "scenario": "1. The user's git config has diff.noprefix=true. 2. The saved patch has no a/ and b/ prefixes. 3. git apply strips one path part and refuses every patch.",
+   "root_cause": "git diff follows the user's diff settings; only colour, external diff and renames are fixed by options.",
+   "fix": "Add --src-prefix=a/ --dst-prefix=b/ --unified=3 --no-relative to the git diff call.",
+   "fix_files": [
+    "core/skills/git-history-ops/scripts/split-staged.mjs",
+    "tests/skills/git-history-ops.test.mjs"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Set diff.noprefix and diff.mnemonicPrefix in the test repo and run plan and commit.",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-SKMISC1-10",
+   "area": "1.18",
+   "area_name": "Data handling",
+   "severity": "Low",
+   "reason": "One downloaded file overwrites another without a message",
+   "title": "gdrive_tree gives three equal titles only two paths when the file ids start alike",
+   "location": [
+    "core/skills/licensed-asset-sourcing/scripts/gdrive_tree.py:51",
+    "core/skills/licensed-asset-sourcing/scripts/gdrive_tree.py:53",
+    "core/skills/licensed-asset-sourcing/scripts/gdrive_tree.py:54",
+    "tests/skills/skill-scripts.test.mjs:472"
+   ],
+   "symbol": "unique_path()",
+   "evidence": "Three entries \"tex.png\" with ids 0B6JabcdefAAAA, ...BBBB, ...CCCC printed tex.png, tex~0B6Jab.png and tex~0B6Jab.png again (logs/SKMISC1-misc.log).",
+   "scenario": "1. A public folder holds three or more files with the same title and old-style ids of one owner, which share their first characters. 2. Two lines get the same path. 3. The per-file curl -o writes the third over the second; only one is checked for its license and use.",
+   "root_cause": "The new name is not checked against the names already printed, and six id characters need not differ.",
+   "fix": "Loop until the name is free: use the last characters of the id, then the whole id.",
+   "fix_files": [
+    "core/skills/licensed-asset-sourcing/scripts/gdrive_tree.py",
+    "tests/skills/skill-scripts.test.mjs"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Three equal titles with ids that share their first 6 characters give three paths.",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-SKMISC1-11",
+   "area": "1.20",
+   "area_name": "Compatibility",
+   "severity": "Low",
+   "reason": "Every download of the documented loop fails until the agent strips the CR",
+   "title": "On Windows gdrive_tree ends its lines with CR LF, so ids read in Git Bash break the download address",
+   "location": [
+    "core/skills/licensed-asset-sourcing/scripts/gdrive_tree.py:74",
+    "core/skills/licensed-asset-sourcing/references/recipes.md:30",
+    "core/skills/licensed-asset-sourcing/references/recipes.md:32"
+   ],
+   "symbol": "walk()",
+   "evidence": "print() writes text-mode line ends. A line \"x.bin<TAB>ABC\\r\\n\" through read -r path id and the recipe's curl gave \"curl: (3) URL rejected: Malformed input to a URL function\" (logs/SKMISC1-t4.log).",
+   "scenario": "1. The agent saves the list with python in Git Bash. 2. It reads path and id line by line for the recipe's curl. 3. The id carries a CR into the middle of the address, and curl refuses it.",
+   "root_cause": "Python on Windows turns \\n into \\r\\n on standard output.",
+   "fix": "sys.stdout.reconfigure(encoding=\"utf-8\", newline=\"\\n\") at the start of main() (this also covers a call without -X utf8).",
+   "fix_files": [
+    "core/skills/licensed-asset-sourcing/scripts/gdrive_tree.py",
+    "tests/skills/skill-scripts.test.mjs"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "On Windows assert that the raw output of main() holds no CR; on Linux assert that stdout.newlines handling is set through a fake platform or a source check.",
+   "windows_only": true,
+   "verified_live": false
+  },
+  {
+   "id": "R4-SKMISC1-12",
+   "area": "9.5",
+   "area_name": "Intellectual property and asset licenses",
+   "severity": "Low",
+   "reason": "On the other clients the itch.io, Freesound and long-download steps cannot be followed as written",
+   "title": "The asset download recipes need tools and modes that three clients do not have",
+   "location": [
+    "core/skills/licensed-asset-sourcing/references/recipes.md:23",
+    "core/skills/licensed-asset-sourcing/references/recipes.md:33",
+    "core/skills/licensed-asset-sourcing/references/recipes.md:35",
+    "core/skills/licensed-asset-sourcing/references/recipes.md:39",
+    "core/skills/licensed-asset-sourcing/adapters/game-a.md:4",
+    "clients/opencode/phrases.json:15",
+    "clients/codex/phrases.json:15"
+   ],
+   "symbol": "Recipes",
+   "evidence": "recipes.md:39 \"Check with `tabs_context` right before a browser step\"; :33 \"run in the background with a results file\", while the OpenCode slot says \"background shells are not used here\". The file has no slot.",
+   "scenario": "1. An agent on OpenCode or Codex follows the Drive recipe and starts a background run its own rules forbid. 2. For itch.io it looks for \"the in-app browser session\" and the tool tabs_context, which only the Claude pane has. 3. The game-a adapter also names a research file under this client's own plans folder, where it was never written.",
+   "root_cause": "Text written for one client went into core/ without slots, against skill-authoring:46.",
+   "fix": "Use the existing background-mode slot at :33; name the browser step neutrally (\"a visible browser the user can see; without one, put the item on the user's link list\") and drop :39 or move it to a Claude slot.",
+   "fix_files": [
+    "core/skills/licensed-asset-sourcing/references/recipes.md",
+    "core/skills/licensed-asset-sourcing/adapters/game-a.md"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Add tabs_context to the client-only names that the static isolation test refuses in the other renders.",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-SKMISC1-13",
+   "area": "1.18",
+   "area_name": "Data handling",
+   "severity": "Medium",
+   "reason": "A public repo and every install carry names, folder paths and work habits of the owner",
+   "title": "The skills index and the asset adapters publish the owner's private projects",
+   "location": [
+    "core/skills/SKILLS-INDEX.md:1",
+    "core/skills/SKILLS-INDEX.md:8",
+    "core/skills/SKILLS-INDEX.md:21",
+    "core/skills/licensed-asset-sourcing/adapters/game-a.md:3",
+    "core/skills/licensed-asset-sourcing/adapters/game-a.md:6",
+    "core/skills/licensed-asset-sourcing/adapters/site-engine.md:3",
+    "core/skills/licensed-asset-sourcing/evals/evals.json:22"
+   ],
+   "symbol": "whole files",
+   "evidence": "SKILLS-INDEX.md:8 \"burning the owner's office-job usage (hard stop 2026-10-07)\"; site-engine.md:3 names the workspace path \"client sites/site-engine CMS and Businesses\".",
+   "scenario": "1. The repo is public. 2. Anyone can read the names of two private projects, their folder layout, owner decisions by number and work habits. 3. Every user who installs the set-up gets the same text in each client.",
+   "root_cause": "Project adapters and session notes were put into the shared source instead of the projects.",
+   "fix": "Owner decides: keep neutral example adapters (web/CMS, game) here and move the real ones into the private projects, or accept the names. Remove the office-job remark and the workspace path either way.",
+   "fix_files": [
+    "core/skills/SKILLS-INDEX.md",
+    "core/skills/licensed-asset-sourcing/adapters/game-a.md",
+    "core/skills/licensed-asset-sourcing/adapters/site-engine.md",
+    "core/skills/licensed-asset-sourcing/evals/evals.json"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "A repo check with a list of private names kept outside the repo.",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-SKMISC1-14",
+   "area": "1.15",
+   "area_name": "Documentation",
+   "severity": "Low",
+   "reason": "A wasted dialog on Claude and OpenCode, a refusal on Copilot and Codex",
+   "title": "find-and-search offers fd -x as the bulk form, which the guards ask about or refuse",
+   "location": [
+    "core/skills/find-and-search/SKILL.md:8",
+    "core/policy/shell-policy.json:233"
+   ],
+   "symbol": "Find files",
+   "evidence": "Text: \"bulk: `fd … -x <cmd> {}` / `-X <cmd>`\". Probe \"fd -t f -e ts x src -x wc -l {}\": Claude and OpenCode ask, the Copilot adapter answers \"permissionDecision\":\"deny\", the Codex adapter \"deny ... this form was not run\".",
+   "scenario": "1. An agent on Copilot or Codex loads the skill and uses the bulk form. 2. The guard refuses it with a hint to ask the user. 3. The agent loses a turn or asks the owner to run a harmless count by hand.",
+   "root_cause": "The ask entry fd-exec was added to the policy and the skill text kept the old advice.",
+   "fix": "Replace it with a form that runs without asking (for example fd -0 ... | xargs -0 <cmd>, after a probe on all four clients), or say that -x is ask-first and refused on Copilot and Codex.",
+   "fix_files": [
+    "core/skills/find-and-search/SKILL.md"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "A static test that runs the command examples of this skill through pre-bash and expects no ask.",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-SKMISC1-15",
+   "area": "1.15",
+   "area_name": "Documentation",
+   "severity": "Low",
+   "reason": "The same facts end up in two places, or where the next client does not look",
+   "title": "find-and-search sends build commands and conventions to project memory, the global rules send them to AGENTS.md",
+   "location": [
+    "core/skills/find-and-search/SKILL.md:10",
+    "clients/claude/phrases.json:244",
+    "clients/opencode/phrases.json:167",
+    "clients/copilot/phrases.json:155",
+    "clients/codex/phrases.json:138"
+   ],
+   "symbol": "Navigate code; \"Where a rule lives\"",
+   "evidence": "Skill: \"Durable facts (build/test commands, measured times, conventions, gotchas) → ... memory\". Global rules: \"project facts (build/test/lint/run commands, ... conventions ...) → the project {{agents:instruction-file}}\".",
+   "scenario": "1. An agent finds out the test command. 2. The skill, loaded at the start of code tasks, sends it to this client's memory folder. 3. AGENTS.md stays without it, and the other clients work it out again.",
+   "root_cause": "A copy of a rule in the skill that did not follow the rule.",
+   "fix": "Drop the sentence, or point to the global line: \"durable facts: where the global rules say\".",
+   "fix_files": [
+    "core/skills/find-and-search/SKILL.md"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "None beyond a text check.",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-SKMISC1-16",
+   "area": "1.15",
+   "area_name": "Documentation",
+   "severity": "Low",
+   "reason": "The usual jq rewrite is refused and the refusal points to the hand edit the skill forbids",
+   "title": "jq-yq promises JSON editing but gives no way that works in a repo",
+   "location": [
+    "core/skills/jq-yq/SKILL.md:3",
+    "core/skills/jq-yq/SKILL.md:6",
+    "core/skills/jq-yq/SKILL.md:7"
+   ],
+   "symbol": "JSON bullet",
+   "evidence": "Description: \"Query and edit JSON with jq\"; the JSON bullet lists only reads. Probe `jq \".a=1\" f.json > t && mv t f.json`: exit 2 \"shell writes to t (a repo ...). Use: Write/Edit tool\".",
+   "scenario": "1. The task is to change a value in package.json. 2. jq cannot write in place, and the redirect into the repo is refused. 3. The hint says Edit tool, the skill says \"never regex or hand-edits on structured files\", so the agent has no allowed way.",
+   "root_cause": "The edit recipe was written for YAML only.",
+   "fix": "Add to the JSON bullet: in place with yq -i -o json '.key = \"v\"' f.json (then git diff for indentation), or jq into <temp> and copy back.",
+   "fix_files": [
+    "core/skills/jq-yq/SKILL.md"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Run the documented command through pre-bash (no ask, no block) and, where yq is installed, on a sample file.",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-SKMISC1-17",
+   "area": "1.4",
+   "area_name": "Dependencies",
+   "severity": "Low",
+   "reason": "A vulnerable package can wait behind harmless updates or be left out",
+   "title": "dependency-upgrades puts security fixes first but never looks for them",
+   "location": [
+    "core/skills/dependency-upgrades/SKILL.md:9",
+    "core/skills/dependency-upgrades/SKILL.md:12",
+    "core/skills/dependency-upgrades/SKILL.md:14"
+   ],
+   "symbol": "steps 1 to 3",
+   "evidence": "Step 3: \"security fixes first\"; step 1 runs plan.mjs with \"--roles outdated,tests\", whose output for a Node project shows only \"npm outdated\" and the test command, though plan.mjs has a role \"security\".",
+   "scenario": "1. The agent runs the plan and the outdated command. 2. The list has current, wanted and latest, nothing about known holes. 3. The order \"security first\" is guessed from memory. 4. A vulnerable indirect package never shows up at all.",
+   "root_cause": "The security role is missing from the plan call and from the list written in step 2.",
+   "fix": "Use --roles outdated,security,tests, run the security command it prints, and add a column \"advisory\" to outdated.md.",
+   "fix_files": [
+    "core/skills/dependency-upgrades/SKILL.md"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Text check: the roles named in the skill include security.",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-SKMISC1-18",
+   "area": "1.15",
+   "area_name": "Documentation",
+   "severity": "Low",
+   "reason": "A skill added by these steps fails the full suite",
+   "title": "skill-authoring leaves out the parity row and the parity test",
+   "location": [
+    "core/skills/skill-authoring/SKILL.md:46",
+    "core/skills/skill-authoring/SKILL.md:47",
+    "core/skills/skill-authoring/SKILL.md:49",
+    "core/skills/skill-authoring/evals/evals.json:9"
+   ],
+   "symbol": "In TailorAgents",
+   "evidence": "Text: a file \"only one client needs ... gets a row in `docs/PARITY.md`\". A new core skill with its path lines added: tests/parity.test.mjs failed 3 tests, \"skill:zz-demo: in the render of claude, opencode, codex, copilot but has no row\".",
+   "scenario": "1. An agent adds a skill to core/skills and follows the list. 2. The four scoped tests pass. 3. The full suite, or the next session, fails on the matrix.",
+   "root_cause": "The parity matrix has a row per skill, but the steps name it only for client-only files.",
+   "fix": "Add \"a row skill:<name> in docs/PARITY.md\" to line 47 and tests/parity.test.mjs to line 49, and an assertion to eval 1.",
+   "fix_files": [
+    "core/skills/skill-authoring/SKILL.md",
+    "core/skills/skill-authoring/evals/evals.json"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "The parity test already covers it.",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-SKMISC1-19",
+   "area": "1.15",
+   "area_name": "Documentation",
+   "severity": "Low",
+   "reason": "The update is lost at the next install, or changes one client only",
+   "title": "prompt-builder tells the agent to update a row in the installed copy",
+   "location": [
+    "core/skills/prompt-builder/references/targets.md:3",
+    "AGENTS.md:8"
+   ],
+   "symbol": "intro of targets.md",
+   "evidence": "targets.md:3 \"read the official docs again and update the row\". AGENTS.md: \"Installed trees are built, never edited in place\".",
+   "scenario": "1. An agent in any project uses the skill with an old row. 2. It edits references/targets.md in its own config folder. 3. The next install.ps1 run replaces the file, the other three clients never had the change, and the as-of date there stays old.",
+   "root_cause": "The instruction fits the source repo, but the text is read in the installed copy.",
+   "fix": "Say: \"read the official docs again and use them for this prompt; only in the TailorAgents repo update the row in core/\".",
+   "fix_files": [
+    "core/skills/prompt-builder/references/targets.md"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "None beyond a text check.",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-SKMISC1-20",
+   "area": "1.21",
+   "area_name": "Maintainability",
+   "severity": "Low",
+   "reason": "26 unused files (about 75 KB) per client, open to file searches in the skill folders",
+   "title": "Every install carries the skills' eval files, which nothing reads there",
+   "location": [
+    "core/skills/SKILLS-INDEX.md:3",
+    "core/skills/skill-authoring/SKILL.md:17",
+    "tests/render-fresh/claude.paths.txt:53"
+   ],
+   "symbol": "evals/",
+   "evidence": "Render count: \"claude 26 75452\", the same number of files for opencode, copilot and codex (logs/SKMISC1-misc.log). The evals are a check of the source, run by hand.",
+   "scenario": "1. install.ps1 renders and copies evals/evals.json of 26 skills into four client folders. 2. An agent that lists or searches a skill folder also reads expected answers and example prompts, a fake password among them. 3. Nothing at run time uses them.",
+   "root_cause": "The renderer copies every tracked file of core/skills; audit 3 (S7C8-03) left it because it lay in another area.",
+   "fix": "Leave evals/ out of the render (the manifests' exclude or one rule in tools/render.mjs), drop the lines from the four path lists and correct SKILLS-INDEX.md:3 and :41.",
+   "fix_files": [
+    "tools/render.mjs",
+    "tests/render-fresh/claude.paths.txt",
+    "tests/render-fresh/opencode.paths.txt",
+    "tests/render-fresh/copilot.paths.txt",
+    "tests/render-fresh/codex.paths.txt",
+    "core/skills/SKILLS-INDEX.md"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "render-fresh lists hold no evals/ path.",
+   "windows_only": false,
+   "verified_live": true
+  }
+ ]
+}

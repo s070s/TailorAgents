@@ -1,0 +1,162 @@
+{
+ "unit": "ININSTALL",
+ "verdicts": [
+  {
+   "id": "R4-ININSTALL-01",
+   "verdict": "confirmed",
+   "severity": "High",
+   "why": "Replayed the patterns of sync.ps1:47-65 in node (not sync.ps1 itself): a bare hex value, `--token <hex>`, `X-Api-Key: <hex>`, ghu_, ghr_, hf_ and ctx7sk- values are exported; --token=<hex>, TOKEN=<hex> and ghp_ are left out. Clear-TokenValue (sync.ps1:152) gets no key name, and the client scripts test names only in env, headers and environment maps. The header (line 11-12) promises names are tested; the only other net is the owner reading git diff before the commit. No decision accepts it (D-91 only says sync.ps1 was outside that area).",
+   "how": "run",
+   "route": "win-session",
+   "route_why": "sync logic that decides what is written into the repo and what install merges back; needs a pwsh run",
+   "better_fix": "Also cover a quoted value: the embedded pattern refuses a quote right after =, so `TOKEN=\"<hex>\" node x`, `--apiKey='<hex>'` and `$env:TOKEN='<hex>'` are exported too (same replay). For the key-name test, exempt more than apiKeyHelper: awsAuthRefresh, awsCredentialExport and otelHeadersHelper hold commands, and a key such as session_new or an *_env_var name matches the pattern as well; test those by value only. No string key of today's JSON files under clients/*/files is newly hit (only the Authorization {env:} reference, which stays), so the byte-for-byte tests can hold.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-ININSTALL-02",
+   "verdict": "confirmed",
+   "severity": "Medium",
+   "why": "Replayed the home patterns in node: Read(//c/Users/me/notes/**), node \"/c/Users/me/x.js\" and the doubled-backslash form stay unchanged, C:/ and C:\\ forms become tokens. sync.ps1 has no other step for them and no warning; toml-merge.mjs:1029-1034 has the doubled form, not /c/. Result: the user name in a tracked file and a rule or hook that is dead on another PC.",
+   "how": "run",
+   "route": "win-session",
+   "route_why": "sync and install merge logic, needs a pwsh round trip on Windows",
+   "better_fix": "New tokens touch more files than listed: the `tokens` map in clients/claude, copilot and opencode sync.ps1 and their *.meta.json files (the byte-for-byte sync tests compare them). Keep the optional extra leading slash outside the token, and expand to the target PC's own drive letter in lower case. The warning when the user folder name is still in the export text is the cheap part and worth having in any case.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-ININSTALL-03",
+   "verdict": "severity_changed",
+   "severity": "Low",
+   "why": "By reading: Test-PackagedProcess is called only at install.ps1:63 and uninstall.ps1:60 (setup.ps1 has its own copy of the check), never in sync.ps1, which writes sync-state.json under %LOCALAPPDATA% (525). But the harm is a wrong refusal that -Force ends (and -Force then refreshes the private record), not a lost change; and docs/CLIENT-FACTS.md:54 records that the Microsoft Store PowerShell started from the desktop app has its own identity and writes to the real folder, so only another pwsh build is hit.",
+   "how": "read",
+   "route": "fix-here-win",
+   "route_why": "adds a refusal, moves or deletes nothing; the redirect itself shows only on Windows",
+   "better_fix": "Refuse before Move-FormerSelectionFolder (sync.ps1:497), which would move the old data folder inside the private copy too. A refusal is right only through Test-PackagedProcess, so a Store PowerShell keeps passing.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-ININSTALL-04",
+   "verdict": "confirmed",
+   "severity": "Medium",
+   "why": "By reading: the dry toolkit step installs nothing, Get-ClientTree (common.ps1:491) adds the `install Node` issue without a dry-run branch, Install-Client then skips every step because $ClientTree is null, and install.ps1:266 exits 1. MANUAL.md:19 says the installer brings Node itself and README.md:53 offers -DryRun as the preview. The only test of the message is for uninstall.",
+   "how": "read",
+   "route": "fix-here-win",
+   "route_why": "message and exit code of a dry run; check on a PC without Node",
+   "better_fix": "As suggested, but keep the present issue for uninstall.ps1 (tests/install/uninstall.test.mjs:605 pins it): make the note depend on $DryRun and a toolkit step that ran in install.ps1, not on $DryRun alone.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-ININSTALL-05",
+   "verdict": "severity_changed",
+   "severity": "Low",
+   "why": "By reading: any issue clears all records of the client (install.ps1:161-162); without a record sync.ps1:477-479 lets a newer live file win, so after a left-alone settings.json is cleaned up and synced before the second install the pulled text is overwritten. It needs a failed install whose message says to run install.ps1 again, an edit, and a sync first; the overwritten repo file is tracked and sync's own next step shows git status. D-112 accepts recording only on a clean run, not the removal of older records.",
+   "how": "read",
+   "route": "win-session",
+   "route_why": "decides when sync overwrites repo files",
+   "better_fix": "Keep the per-file idea, but the test RR-INST-03 (installer-state.test.mjs:242) pins the removal for exactly this left-alone file, so its expectation has to be turned around on purpose, not dropped. A file whose merge did run is recorded, a left-alone or skipped one keeps its old record; the old record then refuses only while the repo text really differs from what this PC last had.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-ININSTALL-06",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "By reading: apps.ps1:10 lacks -1978334967 (0x8A150109, the arithmetic checked), so Invoke-WingetInstall goes to the issue branch and returns false, while setup.ps1:34 and :245 treat the code as installed. Low because these client programs rarely ask for a restart.",
+   "how": "read",
+   "route": "fix-here-win",
+   "route_why": "one exit code; testable with the fake winget where pwsh runs",
+   "better_fix": "",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-ININSTALL-07",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "By reading: Copy-TreeFile skips the backup when the target holds the installer's own earlier text (common.ps1:1001-1002) and Clear-OlderBackup keeps a backup that holds a PC edit, while install.ps1:11-12 and :164 and MANUAL.md:103 say every changed file is backed up and only the newest backup stays. D-105 is an older state of the backup rule and does not cover the texts.",
+   "how": "read",
+   "route": "fix-here-win",
+   "route_why": "texts and a counter only",
+   "better_fix": "Update the two patterns in tests/install/installer-state.test.mjs:47 and :56, which match the present summary text. `Only the newest backup` stays true for merged and generated files (Backup-File without -KeepOwnEdit), so say it per kind.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-ININSTALL-08",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "By reading: sync.ps1:474 compares with -eq, which ignores case for strings in PowerShell; the export then overwrites a repo copy that differs only in case, before the record is even looked at. -ceq is used for the same kind of check elsewhere (sync.ps1:382, common.ps1:926).",
+   "how": "read",
+   "route": "win-session",
+   "route_why": "decides when sync overwrites a repo file; one operator, take it along with 05",
+   "better_fix": "",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-ININSTALL-09",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "By reading: Read-OwnJsonFile (common.ps1:164-171) moves the broken file and only adds to $Issues; Resolve-Selection (install.ps1:222) can throw right after, and neither the finally block nor anything after it prints the list. In the scenario given, the corrected run passes -Optional and so replaces the choice anyway; what is really lost without a word is the runtimeVersion choice and other clients' names.",
+   "how": "read",
+   "route": "fix-here-win",
+   "route_why": "prints collected issues, changes no file",
+   "better_fix": "",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-ININSTALL-10",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "By reading: install.ps1:222 passes no toolkit flag, Resolve-Selection asks whenever the console is interactive (common.ps1:682), and Get-MachineRuleText writes the names under `Optional toolkit chosen here`. The command comes from the session note itself (session-start.js:114). Low: Enter keeps the last choice, so only an answer of 1 or 3 does harm.",
+   "how": "read",
+   "route": "fix-here-win",
+   "route_why": "a console prompt, needs a try in a real console",
+   "better_fix": "The choice also drives Claude plugins and MCP servers, so do not drop the menu for good: keep the recorded choice silently with -SkipToolkit, leave -Set Pick as the way to the menu, and with nothing recorded ask with a text that says no program is installed in this run.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-ININSTALL-11",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "By reading: apps.ps1:175-176, clients/copilot/install.ps1, clients/codex/install.ps1 and clients/opencode/install.ps1 all return on $DryRun before the winget check. Rare, since the guide's prerequisites are themselves installed with winget.",
+   "how": "read",
+   "route": "fix-here-win",
+   "route_why": "message order in a dry run",
+   "better_fix": "",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-ININSTALL-12",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "A search of the whole repo finds `toolchain folder` only in install.ps1:264 and MANUAL.md:288; no line names one.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "text only",
+   "better_fix": "",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-ININSTALL-13",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "By reading: Clear-TokenValue and the Copilot and OpenCode sync scripts join raw keys with dots; Test-ConfigPathSet (common.ps1:1180) and Get-PathListItem (sync.ps1:255) split on every dot, so mcpServers -> io is not found and the `set ...` step returns on every install. Whether a client accepts a dotted server name was not checked, which keeps it Low.",
+   "how": "read",
+   "route": "win-session",
+   "route_why": "path format shared by sync export and install merge",
+   "better_fix": "Smaller and without a format change: let Get-ConfigNode and Get-PathListItem try the longest run of parts that is a key of the current object before a single part; old and new meta files then both read right.",
+   "duplicate_of": "",
+   "settles": ""
+  }
+ ],
+ "new_findings": []
+}

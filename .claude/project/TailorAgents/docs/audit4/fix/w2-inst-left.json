@@ -1,0 +1,83 @@
+{
+ "packet": "w2-inst-left",
+ "tasks": [
+  {
+   "task": "OAP-AUD4-W2-INST-04",
+   "outcome": "fixed",
+   "commits": [
+    "guides: the git config commands say to use your own name and e-mail and to skip them where Git already has both"
+   ],
+   "why": "The review point holds: the README quick start is one block to paste, and it would overwrite a set Git identity with the placeholder values. A comment line above the two commands, and the bullet in MANUAL section 1, now say to use your own values and to skip the commands where Git has them. Text only, no new test.",
+   "tests": [],
+   "red_first": false,
+   "verdict_changes": [],
+   "renamed_tests": [],
+   "windows_checks": [],
+   "options": [],
+   "patch": ""
+  },
+  {
+   "task": "OAP-AUD4-W2-INST-09",
+   "outcome": "fixed",
+   "commits": [
+    "uninstall -DryRun: the step about the replaced CLAUDE.md or AGENTS.md names the backup where it is now, not in a backup folder a dry run never makes"
+   ],
+   "why": "The review point holds: Save-BackupCopy copies nothing in a dry run, but Add-RulesBackupStep named the backup folder whenever the backups part was chosen. It names that folder only in a real run now. Printed text only; what is removed, moved or backed up is unchanged, so no patch. The changed line was tried as a copy in an own pwsh snippet: dry and real run, with and without the backups part.",
+   "tests": [
+    "tests/install/uninstall.test.mjs > a CLAUDE.md or AGENTS.md from before the install is not put back, and a step names the backup that holds it (now also a dry run with setup,backups; skips here, needs pwsh)"
+   ],
+   "red_first": false,
+   "verdict_changes": [],
+   "renamed_tests": [],
+   "windows_checks": [
+    "changed without a Windows run: `node tools/run-tests.mjs tests/install/uninstall.test.mjs`"
+   ],
+   "options": [],
+   "patch": ""
+  },
+  {
+   "task": "OAP-AUD4-W2-INST-10",
+   "outcome": "fixed",
+   "commits": [
+    "uninstall: the last line names who uninstalled what is not in the Recycle Bin, because a client's own installer files and release-zip tools do go there"
+   ],
+   "why": "The review point holds: Uninstall-ClientApp (native) and Uninstall-ReleaseZip use Move-PathToBin. The last line now has the limit of the manual and the script help. The question `Go ahead?` still has the wording without the limit: the reviewer asked only for the last line, and OAP-AUD4-W2-INST-11.patch moves the question's line, so a change here made that patch fail to apply (tried). Change it in Test-GoAhead when that patch is applied. Printed text only, no patch.",
+   "tests": [
+    "tests/install/uninstall.test.mjs > the last line of the uninstall names who uninstalled what is not in the Recycle Bin (runs here)",
+    "tests/install/uninstall.test.mjs > uninstall -DryRun lists what would go and writes nothing; a winget program is a dry-run line (expected text changed with the line; skips here, needs pwsh)"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "renamed_tests": [],
+   "windows_checks": [
+    "changed without a Windows run: `node tools/run-tests.mjs tests/install/uninstall.test.mjs`",
+    "when OAP-AUD4-W2-INST-11.patch is applied: give the question in Test-GoAhead (installer/remove.ps1) the same limit as the last line (`programs, tools and plugins that winget, npm, mise, PowerShell or Claude Code uninstall do not, and come back only with a new install`)"
+   ],
+   "options": [],
+   "patch": ""
+  },
+  {
+   "task": "OAP-AUD4-W2-INST-06",
+   "outcome": "fixed",
+   "commits": [
+    "install codex: the step to open a new terminal is left out when the run already lists the general one"
+   ],
+   "why": "Not a task of the packet file, but the place w2-inst-p1 named as not changed (clients/codex/install.ps1, in this packet's files). install.ps1 prints the general step at the end of the same client's run whenever $ProgramChanged is true, so Add-CodexPathStep skips its own then; it stays when no program was added in the run, and the step to add a missing folder to the user PATH always stays. The logic was tried as a copy in an own pwsh snippet with a stand-in PATH. Printed text only.",
+   "tests": [
+    "tests/install/install.test.mjs > the Codex step for a new terminal is left out when the run has the general one; a folder missing from the PATH stays a step (skips here, needs pwsh)"
+   ],
+   "red_first": false,
+   "verdict_changes": [],
+   "renamed_tests": [],
+   "windows_checks": [
+    "changed without a Windows run: `node tools/run-tests.mjs tests/install/install.test.mjs tests/install/codex.test.mjs`; the new test reads (never writes) this PC's user PATH and needs one entry in it"
+   ],
+   "options": [],
+   "patch": ""
+  }
+ ],
+ "needs_files": [
+  "tests/install/apps.test.mjs and tests/install/codex.test.mjs (confirmed: both were changed by w2-inst-p1 and w2-inst-p2 as they say; nothing open, not changed here)"
+ ],
+ "notes": "Final run logs/instl-green (uninstall, install, codex install and repo tests): 56 pass, 85 skip, 0 fail; the skipped tests need pwsh, so their expectations are unproven until the Windows run. Red run: logs/instl-10red, on the unfixed last line. ps-check: 0 findings on both changed scripts. OAP-AUD4-W2-INST-11.patch still applies on the new head, and with it the uninstall tests that run here pass (logs/instl-withpatch). No repo script was run; no change deletes, moves, overwrites or merges PC files or chooses what is removed, so there is no patch."
+}

@@ -1,0 +1,15 @@
+{
+ "packet": "w2-hooks-p1",
+ "round": "r2a",
+ "verdict": "changes",
+ "issues": [
+  {
+   "task": "OAP-AUD4-W2-HOOKS-02",
+   "severity": "must",
+   "place": "core/hooks/cc/post-edit-write.js:102",
+   "problem": "The fix round broke the ordinary hoisted case, which the base and round 1 had right: prettier only in the root's node_modules, a .prettierignore in the package, and a file that the root's .prettierignore or .gitignore names. prettierFolder now always takes the .prettierignore nearest to the file, so the hoisted tool runs in web/ instead of the root, no longer reads the root's ignore file and rewrites the ignored file without a word. eslintFolder does the same for an .eslintrc eslint with a .eslintignore (or eslintIgnore) in both folders. The result file names this only as a limit ('only the nearest counts'), not as a change from the base. The review of round 1 asked for the nearest ignore file and did not consider this case.",
+   "proof": "logs/w2hk-r2a-t1.log, real prettier 3.10.2 only in ./node_modules/.bin, web/.prettierignore 'dist', edit of web/src/gen/x.ts. Case both-ignore (root .prettierignore 'web/src/gen') and case gitignore-root (the same line in the root .gitignore): base and 4d23c0f leave 'const   a = {b:1}', head writes 'const a = { b: 1 };', exit 0, no output. eslint 8.57.1 run directly with a .eslintignore in the root and in web/: from the root 'File ignored because of a matching ignore pattern', from web/ (the folder eslintFolder picks, by reading) it fixes the file and reports no-var.",
+   "change": "Let the tool's own folder win when it holds an ignore file, and only then look for the nearest one. prettierFolder: tool.folder if it holds a .prettierignore, or if it is the repo root and has a .gitignore; else as now. eslintFolder without an eslint.config.*: tool.folder if hasIgnores(tool.folder); else as now. This keeps the base's result for a hoisted tool and all cases of the present tests (there the tool lies in web/). Add the hoisted cases (tool in '.' only): root .prettierignore + web/.prettierignore => '', root .gitignore + web/.prettierignore => '', root .eslintignore + web/.eslintignore => ''. Correct the comments above both functions and the limit in the result file. (Passing every ignore file with a repeated --ignore-path works in prettier 3.10.2, but 2.8.8 then read only the last one, so it is no general way.)"
+  }
+ ]
+}

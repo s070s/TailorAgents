@@ -1,0 +1,31 @@
+{
+ "packet": "w2-skre2-p1",
+ "round": "r1a",
+ "verdict": "changes",
+ "issues": [
+  {
+   "task": "OAP-AUD4-W2-SKRE-21",
+   "severity": "must",
+   "place": "core/skills/re-verify/scripts/parity.py:447",
+   "problem": "funcs --function <name> still gives a wrong red result (and a red row with --parity) for a function that matches in full. entries_of takes every entry with the name on either side, but rz-diff pairs many originals with one rebuilt function: each original without a function of the same name gets its best lookalike of the whole rebuilt list, also one that already has its own pair. One removed, renamed or unnamed (fcn.*) original whose best lookalike is helper makes the run for helper red. In a rebuild such originals are the normal case.",
+   "proof": "The packet's own real output (scratch/out/skre2-rzdiff/diff.json) has two entries with modified sym.imp.printf: original fcn.00001040 and original sym.imp.printf; for printf the script reports both. rizin v0.8.1 librz/arch/similarity.c, analysis_match_functions: for each fcn_a the loop runs over the whole list_b and never takes a matched fcn_b out. Tried with the head's entries_of and judge_function_entries on two constructed entries in that shape, sym.helper -> sym.helper 1.0 COMPLETE and sym.old_helper -> sym.helper 0.6 PARTIAL, name helper: (False, 'sym.old_helper -> sym.helper: similarity 0.6'). The fixture does not show it: the fcn.00001040 entry of the real output was left out.",
+   "change": "In entries_of let the original side decide: when entries carry the name in original, judge only those; use the modified side only when no original has the name (only_b, puts). Same order for the prefix form. Add a case with a full helper pair plus another original paired with helper: exit 0. Put the left-out entry back into the fixture."
+  },
+  {
+   "task": "OAP-AUD4-W2-SKRE-21",
+   "severity": "should",
+   "place": "tests/core/re-verify.test.mjs:286",
+   "problem": "The comment says the constant is what rz-diff printed for two small C programs. It is put together from two runs and shortened.",
+   "proof": "logs/skre2-rzdiff.log: in the run with the different programs sym.deregister_tm_clones has 0.911765 PARTIAL; the 1.000000 COMPLETE entry with addr 4240 on both sides comes from the second run (same.json). The two fcn.* entries of the first run are missing.",
+   "change": "Use the first output whole and a second constant for the full match, or say in the comment that the entries come from two runs and which were left out."
+  },
+  {
+   "task": "OAP-AUD4-W2-SKRE-20",
+   "severity": "should",
+   "place": "core/skills/re-verify/scripts/parity.py:290",
+   "problem": "The job object is made and filled only after the program already runs, and the first case also imports ctypes and loads kernel32 in that gap. A child started before AssignProcessToJobObject is not in the job, and a launcher that has ended by then cannot be assigned; the result is not checked. That is the launcher case of the finding: the run no longer hangs, but the child lives on. The docstring (line 232) says the job holds every process the program starts.",
+   "proof": "By reading, not run on Windows: Popen at line 288 without CREATE_SUSPENDED, WindowsJob(process) at line 290 with import ctypes, WinDLL and CreateJobObjectW inside __init__ before the assignment. Only processes started after the assignment inherit the job. The new test starts Python as launcher, which needs far longer to start its child than a small native launcher, so it would not show this on Windows either.",
+   "change": "Create the job (import, WinDLL, CreateJobObjectW) before Popen and only assign after it, which leaves a very small gap; or start the program suspended and resume it after the assignment. Correct the docstring: a child started before the assignment is not held."
+  }
+ ]
+}

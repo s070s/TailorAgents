@@ -1,0 +1,80 @@
+{
+ "packet": "w2-text-p2",
+ "clone": "/home/user/a4/wt/chains/w2-text",
+ "base": "4ea3bec9a5abcf57ba82867a53930ef279e7f0b3",
+ "two_reviewers": true,
+ "files": [
+  "clients/codex/files/hooks/codex-adapter.mjs",
+  "clients/codex/install.ps1",
+  "clients/copilot/files/hooks/copilot-adapter.mjs",
+  "clients/copilot/phrases.json",
+  "clients/opencode/files/hooks/guard-core.mjs",
+  "clients/opencode/install.ps1",
+  "clients/opencode/phrases.json",
+  "core/agents/implementer.md",
+  "core/rules/global.md",
+  "core/rules/tests.md",
+  "core/skills/workflow/SKILL.md",
+  "docs/CLIENT-FACTS.md",
+  "docs/MANUAL.md",
+  "docs/OPENCODE-FACTS.md",
+  "tests/codex/adapter.test.mjs",
+  "tests/config-parity.test.mjs"
+ ],
+ "tied_files": [
+  "tests/core/pre-bash.cases.json",
+  "tests/render-fresh/claude.paths.txt",
+  "tests/render-fresh/opencode.paths.txt",
+  "tests/render-fresh/copilot.paths.txt",
+  "tests/render-fresh/codex.paths.txt",
+  "docs/PARITY.md",
+  "clients/claude/phrases.json",
+  "clients/opencode/phrases.json",
+  "clients/copilot/phrases.json",
+  "clients/codex/phrases.json"
+ ],
+ "tasks": [
+  {
+   "task": "OAP-AUD4-W2-TEXT-06",
+   "severity": "Medium",
+   "findings": [
+    "R4-CFCOPILOT-04"
+   ]
+  },
+  {
+   "task": "OAP-AUD4-W2-TEXT-07",
+   "severity": "Medium",
+   "findings": [
+    "R4-CFOPENCODE-01"
+   ]
+  },
+  {
+   "task": "OAP-AUD4-W2-TEXT-08",
+   "severity": "Medium",
+   "findings": [
+    "R4-CFOPENCODE-03"
+   ]
+  },
+  {
+   "task": "OAP-AUD4-W2-TEXT-09",
+   "severity": "Medium",
+   "findings": [
+    "R4-DIFF2-01"
+   ]
+  },
+  {
+   "task": "OAP-AUD4-W2-DOCS-02",
+   "severity": "Medium",
+   "findings": [
+    "R4-DOCFACTS-02"
+   ]
+  },
+  {
+   "task": "OAP-AUD4-W2-DOCS-03",
+   "severity": "Medium",
+   "findings": [
+    "R4-SWOWNER-03"
+   ]
+  }
+ ]
+}

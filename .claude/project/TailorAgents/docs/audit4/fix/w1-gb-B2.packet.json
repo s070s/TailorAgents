@@ -1,0 +1,54 @@
+{
+ "packet": "w1-gb-B2",
+ "clone": "/home/user/a4/wt/chains/w1-gb",
+ "base": "6dbf0e18af34e57561d535e1992ae7e477f993e1",
+ "two_reviewers": true,
+ "plan": "/home/user/a4/work/guard-plan.json (mechanisms: wrapper-words)",
+ "plan_note": "One wrapper table. 25: refused git forms ask on a remote host or in a container.",
+ "files": [
+  "core/hooks/cc/pre-bash.js",
+  "tests/core/pre-bash.cases.json"
+ ],
+ "tied_files": [
+  "tests/core/pre-bash.cases.json",
+  "tests/hooks/pre-bash.test.mjs",
+  "tests/codex/adapter.test.mjs",
+  "tests/copilot/adapter.test.mjs",
+  "tests/opencode/guard-core.test.mjs",
+  "docs/PARITY.md",
+  "clients/claude/phrases.json",
+  "clients/opencode/phrases.json",
+  "clients/copilot/phrases.json",
+  "clients/codex/phrases.json"
+ ],
+ "tasks": [
+  {
+   "task": "OAP-AUD4-W1-GUARD-15",
+   "severity": "High",
+   "findings": [
+    "R4-PB5-01"
+   ]
+  },
+  {
+   "task": "OAP-AUD4-W1-GUARD-07",
+   "severity": "High",
+   "findings": [
+    "R4-PB2-02"
+   ]
+  },
+  {
+   "task": "OAP-AUD4-W1-GUARD-23",
+   "severity": "High",
+   "findings": [
+    "R4-SWCMD-05"
+   ]
+  },
+  {
+   "task": "OAP-AUD4-W1-GUARD-25",
+   "severity": "High",
+   "findings": [
+    "R4-SWINDIR-01"
+   ]
+  }
+ ]
+}

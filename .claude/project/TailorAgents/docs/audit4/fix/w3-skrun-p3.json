@@ -1,0 +1,89 @@
+{
+ "packet": "w3-skrun-p3",
+ "tasks": [
+  {
+   "task": "OAP-AUD4-W3-SKRUN-10",
+   "outcome": "fixed",
+   "commits": [
+    "optimize-performance: plan.mjs reads a packages folder that NuGet did not fill, says which workspace packages node --test leaves out, refuses unknown options and a second folder, and quotes a temp path with a space without the punctuation after it"
+   ],
+   "why": "SKOPT-09: packages/ is skipped only when a direct subfolder holds a .nupkg file (better_fix); in a workspace root (workspaces field or pnpm-workspace.yaml) the node --test lines name the packages whose declared runner they do not run. A root whose packages declare no other runner keeps the plain line, since node --test finds their tests. SKOPT-14: an unknown option or a second folder prints the problem and the usage line and exits 1. SKOPT-15: punctuation after a <temp> path stays outside the quotes, and the note (and the same words in security-audit) advises single quotes around the whole command, which keep the inner double quotes. Tried in a render: the shell guard lets the new form through with a spaced temp folder and still blocks it for a path outside temp.",
+   "tests": [
+    "tests/skills/optimize-performance.test.mjs > plan: a packages folder is project code, unless NuGet filled it",
+    "tests/skills/optimize-performance.test.mjs > plan: in a workspace root, node --test says which packages it does not test",
+    "tests/skills/optimize-performance.test.mjs > plan: an unknown option or a second folder prints the usage and exits 1",
+    "tests/skills/optimize-performance.test.mjs > plan: with a space in the temp folder the notes name the right files, and the secret scan stays one word"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "renamed_tests": [],
+   "windows_checks": [],
+   "options": [],
+   "patch": ""
+  },
+  {
+   "task": "OAP-AUD4-W3-SKRUN-11",
+   "outcome": "fixed",
+   "commits": [
+    "optimize-performance: the plan reads Pipfile, setup.cfg, setup.py and Directory.Build.props, has outdated commands for Rust and Yarn and names a role without a tool, and its Rust coverage, CMake and running-server lines work as printed"
+   ],
+   "why": "SKOPT-08: the Rust coverage command starts with env, and the follow-up commands moved to the note; heavy.mjs itself needed no change. The merge takes the folder instead of a wildcard, which quotes for a spaced path would switch off. SKOPT-10: Pipfile, setup.cfg and setup.py are read; Directory.Build.props and Directory.Packages.props count also above the stack folder, inside the project folder given. A setup.py that builds its lists in variables is still not read. SKOPT-11: cargo update --dry-run --verbose for Rust and yarn outdated for Yarn 1 (both tried here); Yarn 2 and newer get yarn npm info with a note (taken from Yarn's command list, not run here). With --roles a found stack prints n/a for each role it has no tool for, also when it has none at all; the old test expected such a stack to be missing from the output, which the finding names as the defect, so that expectation changed. SKOPT-16: -C Release for ctest, and notes that compile_commands.json needs Ninja. SKOPT-17: py-spy has its PID form, the other cpu tools say that they have none, and step 5 says what to do then. The test of project-local programs now looks for the py-spy command before its new note instead of at the line end.",
+   "tests": [
+    "tests/skills/optimize-performance.test.mjs > declaredNames reads each manifest format, not free text",
+    "tests/skills/optimize-performance.test.mjs > plan: packages declared in a Directory.Build.props above the stack, or in a Pipfile, are not proposed again",
+    "tests/skills/optimize-performance.test.mjs > stacks.json: a Python marker that can declare dependencies is also read for them",
+    "tests/skills/optimize-performance.test.mjs > plan: Rust and both kinds of Yarn have an outdated line, and --roles never leaves a role out in silence",
+    "tests/skills/optimize-performance.test.mjs > stacks.json: commands run through heavy.mjs, fit the Visual Studio generator, and cpu tools say how a running server is read"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "renamed_tests": [],
+   "windows_checks": [
+    "With a small CMake project made by the Visual Studio generator and built in Release: ctest --test-dir build -C Release --output-on-failure runs its tests (without -C they are Not Run)",
+    "tests/skills/optimize-performance.test.mjs > plan --roles: prints only those roles, with the folder anywhere among the arguments (fails on Linux before and after the change; its expectation for PowerShell changed)"
+   ],
+   "options": [],
+   "patch": ""
+  },
+  {
+   "task": "OAP-AUD4-W3-SKRUN-12",
+   "outcome": "fixed",
+   "commits": [
+    "optimize-performance: the plan names the guide of a framework only when the project or a package in it declares that framework, and asks to read only the SQL guides of the databases in use"
+   ],
+   "why": "SKOPT-18: guides may be { guide, when } with name patterns; React, Next.js, pandas/NumPy, ML, PySide6, ASP.NET Core and EF Core are named only when a manifest declares them. A nested package.json counts too, so a monorepo keeps its React guide. ASP.NET Core is found by the project SDK or a FrameworkReference, which declaredNames now reads. SQL has no manifests, so its line says to read only the guides of the databases in use. code-health needed no change.",
+   "tests": [
+    "tests/skills/optimize-performance.test.mjs > plan: a guide for a framework is named only when the project, or a package in it, declares the framework",
+    "tests/skills/optimize-performance.test.mjs > stacks.json names only inventory tools, known roles and existing tech guides"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "renamed_tests": [],
+   "windows_checks": [],
+   "options": [],
+   "patch": ""
+  },
+  {
+   "task": "OAP-AUD4-W3-SKRUN-13",
+   "outcome": "fixed",
+   "commits": [
+    "parallel-helpers: the clean-up also removes the temp merge worktree, and brings the local main up to date before the helper branches are deleted"
+   ],
+   "why": "SKPAR-20: section 5 removes <tmp> first, without --branch, and fast-forwards the local main before the helper branches; while the main checkout stays busy they are listed as pending. The test checks the text and runs that order in a scratch repo: temp worktree and branch are both gone.",
+   "tests": [
+    "tests/skills/skill-pipeline.test.mjs > the clean-up of parallel-helpers after a merge in the temp worktree leaves neither that worktree nor the branch"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "renamed_tests": [],
+   "windows_checks": [],
+   "options": [],
+   "patch": ""
+  }
+ ],
+ "needs_files": [
+  "core/skills/security-audit/SKILL.md (one line: single quotes, the same form as the plan prints)",
+  "tests/skills/skill-pipeline.test.mjs (test of parallel-helpers)"
+ ],
+ "notes": "Final run of 8 test files (optimize-performance, skill-pipeline, long-run-skills, repo, isolation/static, render-fresh, parity, tech-guides): 663 pass, 8 skip, 28 fail, all 28 in the fail list of baseline.json. The new tests failed on the old sources first. No file was added to or removed from a render."
+}

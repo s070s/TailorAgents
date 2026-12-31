@@ -1,0 +1,444 @@
+{
+ "unit": "HKPROC",
+ "read_full": [
+  "core/hooks/cc/proc.js",
+  "core/hooks/cc/procscan.js",
+  "core/hooks/cc/sweep.js",
+  "tests/hooks/sweep.test.mjs",
+  "core/hooks/cc/quick-sweep.js",
+  "core/hooks/cc/waitloop.js",
+  "core/hooks/cc/paths.js",
+  "core/hooks/cc/user-prompt-submit.js",
+  "core/skills/stop-stale-processes/scripts/stale-processes.mjs",
+  "core/skills/stop-stale-processes/SKILL.md"
+ ],
+ "read_part": [
+  {
+   "path": "tests/hooks/hook-lib.test.mjs",
+   "why": "lines 1-330, 500-539 and 700-731 plus all test names; the rest covers other hook modules"
+  },
+  {
+   "path": "core/hooks/cc/client.js",
+   "why": "the fields this unit reads"
+  },
+  {
+   "path": "core/scripts/heavy.mjs",
+   "why": "how a job is started and ended"
+  },
+  {
+   "path": "core/scripts/land.mjs",
+   "why": "seed only"
+  }
+ ],
+ "not_read": [],
+ "seeds": [
+  {
+   "seed": "audit 3 L5-03 (Low), skipped then: core/scripts/land.mjs is outside this area",
+   "result": "holds",
+   "why": "The original finding text is not in the work folder, the repo or its history, so it could not be matched word for word. What still stands in land.mjs next to the L5 fixes of proc.js: git() at land.mjs:118 starts plain 'git' with a time limit (L5-01 made proc.js start the real git.exe because a time-out ends only Git's wrapper), and findBash() at land.mjs:221 falls back to a bare 'bash'. No finding filed here: land.mjs belongs to unit SCLAND."
+  }
+ ],
+ "findings": [
+  {
+   "id": "R4-HKPROC-01",
+   "area": "1.3",
+   "area_name": "Security",
+   "severity": "Medium",
+   "reason": "A guard lets every call through, unlogged, when its input cannot be read",
+   "title": "The guards allow the call when reading their input fails or gives nothing",
+   "location": [
+    "core/hooks/cc/proc.js:54",
+    "core/hooks/cc/proc.js:58",
+    "core/hooks/cc/proc.js:429"
+   ],
+   "symbol": "readInput, main",
+   "evidence": "proc.js:54-58 `} catch { text = ''; }` then `if (text.trim() === '') return {};`. Run (HKPROC-trial3): `git reset --hard HEAD~3` to pre-bash.js: exit 2; same payload over a non-blocking pipe with a slow writer: exit 0, no output, no hooks.log line; readFileSync(0) made to throw EAGAIN: exit 0; empty stdin: exit 0.",
+   "scenario": "1. The client starts pre-bash.js and stdin cannot be read at that moment (EAGAIN on a non-blocking pipe, EOF or a read error). 2. readInput swallows the error and returns {}. 3. The guard finds no command and exits 0. 4. A command it would block runs, and nothing records it. A crash in the same guard refuses with exit 2 (failClosed), so the two failure paths disagree.",
+   "root_cause": "readInput treats a read error and an empty input alike as an empty payload, and main does not tell a failClosed guard about it.",
+   "fix": "readInput: keep the read error (retry EAGAIN for a short bounded time) and let main, with failClosed, refuse on a read error or an empty input; the other hooks keep {}. Check sweep.js and other hooks started with stdio ignore still run.",
+   "fix_files": [
+    "core/hooks/cc/proc.js",
+    "tests/hooks/hook-lib.test.mjs"
+   ],
+   "test_idea": "Per client: pre-bash.js, pre-edit-write.js and pre-read.js with empty stdin and with a preload that makes readFileSync(0) throw EAGAIN must exit 2; sweep.js --orphans with ignored stdin still exits 0.",
+   "verified_live": true,
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "windows_only": false
+  },
+  {
+   "id": "R4-HKPROC-02",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Medium",
+   "reason": "Kills a running program of the user that is no leftover of this tooling",
+   "title": "The sweep stops any parentless node -e program with a while(true) loop, and any script named heavy.mjs, idle or started with nohup",
+   "location": [
+    "core/hooks/cc/procscan.js:103",
+    "core/hooks/cc/procscan.js:104",
+    "core/hooks/cc/procscan.js:397",
+    "core/hooks/cc/procscan.js:487",
+    "core/hooks/cc/sweep.js:9"
+   ],
+   "symbol": "BURNER_PATTERN, HEAVY_RUN_PATTERN, isOwnToolProcess, verdict",
+   "evidence": "procscan.js:487 `if (isOwnToolProcess(processInfo, scope)) return 'stop';` runs before the busy and nohup checks. Dry run (HKPROC-trial1), CPU time 0: `node -e \"(async()=>{while(true){await backup();await new Promise(r=>setTimeout(r,60000))}})()\"` gives `would stop 811`; the same with the nohup bit set in the Git Bash table `would stop 814`; `node C:\\Users\\me\\projects\\load-lab\\heavy.mjs --serve` `would stop 812`.",
+   "scenario": "1. The user (or an agent on purpose, with nohup) starts a small node -e poller that sleeps between rounds, and the starting terminal closes. 2. Within 5 minutes any client's quick sweep runs. 3. The text while(true) alone counts as a \"CPU burner\", so the process is force-stopped mid-work, although it used no CPU, names no folder of this set-up and sweep.js:9-11 says such jobs are only reported. The toolkit's own heavy.mjs leaves by itself 3 s after its caller is gone, so an orphaned \"heavy.mjs\" that still runs is more likely another program.",
+   "root_cause": "The own-tool verdict rests on words in the command line, without a CPU check, an owner check or the nohup check the other verdicts have.",
+   "fix": "In verdict: a burner counts as stop only when isBusy is true (else no verdict; with nohup report); heavy.mjs only when its path is a client's <config dir>/scripts/heavy.mjs; anything else goes on to the report path. Correct the comments at sweep.js:7-11 and procscan.js:99-102.",
+   "fix_files": [
+    "core/hooks/cc/procscan.js",
+    "core/hooks/cc/sweep.js",
+    "tests/hooks/sweep.test.mjs"
+   ],
+   "test_idea": "Fixed list: an idle node -e while(true) with an await, one with the nohup bit, and C:\\x\\heavy.mjs are not stopped; a busy for(;;){} orphan and <config>/scripts/heavy.mjs still are. The burner in the present test (k 0) needs CPU time.",
+   "verified_live": true,
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "windows_only": false
+  },
+  {
+   "id": "R4-HKPROC-03",
+   "area": "1.18",
+   "area_name": "Data handling",
+   "severity": "Medium",
+   "reason": "A browser profile in use loses files when %TEMP% has two spellings",
+   "title": "The stale-profile cleanup deletes the profile of a running browser whose command line spells the temp folder differently",
+   "location": [
+    "core/hooks/cc/sweep.js:197",
+    "core/hooks/cc/sweep.js:180",
+    "core/hooks/cc/procscan.js:203"
+   ],
+   "symbol": "isStaleProfile, ownProfileFolders",
+   "evidence": "sweep.js:197 `commandLines.includes(lib.normalizeSlashes(folder).toLowerCase())` compares one spelling, while procscan.js:203 says `Every spelling of %TEMP% a command line may contain (long and 8.3 form)`. Run (HKPROC-trial1), browser alive with a live parent, TEMP a second name of the same folder: `profiles deleted 1`, live profile gone; with equal spelling it stays.",
+   "scenario": "1. TEMP is C:\\Users\\<LONGNA~1>\\AppData\\Local\\Temp in the client's environment (usual for long or spaced user names), and a browser was started with the long path (or the other way round). 2. Its profile folder itself was last changed over an hour ago. 3. The next session start or end finds the folder \"named by no running process\" and deletes it recursively: open files stay, the rest (cookies, storage, settings) is gone under the running browser.",
+   "root_cause": "The in-use test uses only the spelling of lib.TEMP_DIR, not the spellings tempScope collects.",
+   "fix": "Test the folder in every spelling: for each scope.ownTemps entry, <ownTemp>browser-profiles/<name>, with a separator or quote after the name; also compare browserProfile() of each running browser. Keep the folder when any matches.",
+   "fix_files": [
+    "core/hooks/cc/sweep.js",
+    "tests/hooks/sweep.test.mjs"
+   ],
+   "test_idea": "TEMP as a link (junction on Windows) to the real folder, a live chrome.exe with the real path in --user-data-dir and a folder 2 h old: sweep.js --report keeps it.",
+   "verified_live": true,
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "windows_only": false
+  },
+  {
+   "id": "R4-HKPROC-04",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Medium",
+   "reason": "One locked profile holds a Claude session start for 20 s and can cost the load line",
+   "title": "A locked profile folder holds the sweep 20 s, not the 6 s its time reserve assumes",
+   "location": [
+    "core/hooks/cc/sweep.js:49",
+    "core/hooks/cc/sweep.js:52",
+    "core/hooks/cc/sweep.js:240",
+    "core/hooks/cc/sweep.js:293"
+   ],
+   "symbol": "PROFILE_DELETE_RESERVE_MS, deleteStaleProfiles",
+   "evidence": "sweep.js:52 `PROFILE_DELETE_RETRIES * PROFILE_DELETE_RETRY_DELAY_MS + 1000` = 7000. Node waits i x retryDelay after every attempt, the last one too. Measured on v24.24.0 with an undeletable file, maxRetries 3, retryDelay 1000: `EPERM ... ms 10004` (1+2+3+4 s), so 2000 gives 20 s. Node's src/node_file.cc RmSync has the same `Sleep(i * retryDelay)` for Windows.",
+   "scenario": "1. A profile folder over an hour old holds a file some process keeps open. 2. Every Claude session start waits 20 s in the --report hook. 3. When the process query took long and the folder is reached near the 15 s limit, the run ends at about 35 s: Claude kills the hook at 30 s, the load line and busy-orphan report are lost and the seen file is not written.",
+   "root_cause": "The comment and constant take the retry time as maxRetries x retryDelay; the real wait grows per attempt and includes one after the last.",
+   "fix": "With --report delete with maxRetries 0 or 1 and a short delay (count it as locked; the session end tries again), and compute the reserve as retryDelay x (n+1)(n+2)/2 for n retries.",
+   "fix_files": [
+    "core/hooks/cc/sweep.js",
+    "tests/hooks/sweep.test.mjs"
+   ],
+   "clients": [
+    "claude"
+   ],
+   "test_idea": "Preload that makes fs.rmSync record its options: the sum of the growing waits must be below the reserve, and the --report run must end within its budget with a locked folder.",
+   "fix_skill": "none",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-HKPROC-05",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Medium",
+   "reason": "The promised clean-up never finds the real server, and its test hides that",
+   "title": "An orphaned Playwright MCP server is not recognised: only the npx process that starts it matches",
+   "location": [
+    "core/hooks/cc/procscan.js:412",
+    "tests/hooks/sweep.test.mjs:605",
+    "core/skills/stop-stale-processes/scripts/stale-processes.mjs:52",
+    ".agents/project/DESIGN.md:39"
+   ],
+   "symbol": "isSweepTarget",
+   "evidence": "procscan.js:412 `return commandLine.includes('@playwright/mcp');` on the raw command line. npm's Windows shim starts the server by a backslash path (cmd-shim lib/index.js:63 `shTarget.split('/').join('\\\\')`). Dry run (HKPROC-trial1): npx `would stop 801`; server `...\\_npx\\...\\@playwright\\mcp\\cli.js`: not stopped, not reported. The test uses a mixed path no program produces: `node_modules\\\\@playwright/mcp\\\\cli.js`.",
+   "scenario": "1. A client with the Playwright MCP on crashes. 2. npx is orphaned and stopped by the sweep; the server under it runs on. 3. No later sweep sees the server, since its command line holds @playwright\\mcp with backslashes. sweep.js:18, DESIGN.md:39 and the stop-stale-processes skill all say it is stopped.",
+   "root_cause": "The command line is compared without normalising its slashes, unlike the other own-folder checks in the same file.",
+   "fix": "Compare lib.normalizeSlashes(commandLine), and take a matched npx's descendants along as withToolDescendants does for own tools. Same normalising for the label in stale-processes.mjs:123.",
+   "fix_files": [
+    "core/hooks/cc/procscan.js",
+    "core/skills/stop-stale-processes/scripts/stale-processes.mjs",
+    "tests/hooks/sweep.test.mjs"
+   ],
+   "test_idea": "Orphan with the real shim command line (\"node\" \"C:\\Users\\me\\AppData\\Local\\npm-cache\\_npx\\x\\node_modules\\.bin\\\\..\\@playwright\\mcp\\cli.js\") is stopped; the same under a live parent is not. Replace the mixed path at sweep.test.mjs:605.",
+   "verified_live": true,
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "windows_only": false
+  },
+  {
+   "id": "R4-HKPROC-06",
+   "area": "1.3",
+   "area_name": "Security",
+   "severity": "Medium",
+   "reason": "Passwords and tokens can stay readable in hooks.log and in the skill's output",
+   "title": "The command-line masking misses common secret forms",
+   "location": [
+    "core/hooks/cc/procscan.js:18",
+    "core/hooks/cc/procscan.js:22",
+    "core/hooks/cc/procscan.js:24",
+    "core/hooks/cc/procscan.js:30",
+    "core/hooks/cc/procscan.js:416"
+   ],
+   "symbol": "SECRET_VALUE_PATTERN, URL_PASSWORD_PATTERN, HEADER_SECRET_PATTERN, redactCommandLine",
+   "evidence": "Run of redactCommandLine (HKPROC-trial1), left readable: `--passphrase hunter16`, `--passphrase=hunter17`, `--private-key-passphrase hunter24`, `--pwd hunter18`, `/pass:hunter1`, `/password:hunter2`, `--password:hunter3`, `:_authToken hunter7`, `Authorization: *** hunter20` (from `ApiKey hunter20`), `X-Api-Secret: hunter21`, `u:***@hunter11@h` (password with an @), `-passin pass:hunter15`.",
+   "scenario": "1. A program started with such a flag is a busy or stopped orphan, or is listed by stop-stale-processes. 2. describe() writes its command line to hooks.log, which is kept, or the skill prints it into the conversation. 3. A short secret (under 32 characters) is readable there, although procscan.js:416-417 says values after password flags and Authorization headers are masked.",
+   "root_cause": "The patterns want the secret word at the end of the flag name followed by = or a space, and know only the bearer, basic and token schemes.",
+   "fix": "Add passphrase and pwd to the flag words; accept : as separator and / as flag start; mask everything after Authorization: up to the closing quote; add secret to the header names; let the URL password run to the last @ before the next / or space; mask pass:<value>. Keep the `normals` list of the test unchanged.",
+   "fix_files": [
+    "core/hooks/cc/procscan.js",
+    "tests/hooks/sweep.test.mjs"
+   ],
+   "test_idea": "Add each listed form to secretForms in \"masks the secret forms of a command line a plain flag pattern misses\".",
+   "verified_live": true,
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "windows_only": false
+  },
+  {
+   "id": "R4-HKPROC-07",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Low",
+   "reason": "A stopped heavy job can leave its real test run working",
+   "title": "Stopping an orphaned heavy.mjs run misses the programs below a Git Bash program such as env or timeout",
+   "location": [
+    "core/hooks/cc/procscan.js:552",
+    "core/hooks/cc/procscan.js:557",
+    "core/skills/stop-stale-processes/scripts/stale-processes.mjs:155",
+    "core/skills/playwright-e2e/SKILL.md:7"
+   ],
+   "symbol": "withToolDescendants",
+   "evidence": "procscan.js:558 `parent.i === candidate.pp` follows Windows parents only, though sweep.js:12-13 says Windows lists such programs `with a parent that has already exited`. Dry run (HKPROC-trial1), heavy.mjs -> bash -> env/sh (Windows parent gone, Git Bash parent alive) -> busy node playwright: `would stop 823 ; 822 ; 821`; sh 824 and node 825 stay and are not reported.",
+   "scenario": "1. An orphaned heavy.mjs run of the form the skill playwright-e2e prescribes (`-- env TEMP=... npx playwright test`) is found. 2. The sweep stops heavy.mjs and its two bash processes. 3. The test run below keeps its CPU load. The skill stop-stale-processes handles the same tree through runsBelow, which also follows the Git Bash parent and session leader.",
+   "root_cause": "The descendant walk never got the Git Bash table; the skill has its own, better walk.",
+   "fix": "Give withToolDescendants the msysTable and use one shared \"runs below\" check (move runsBelow from stale-processes.mjs to procscan.js), leaving out jobs that ignore hang-ups.",
+   "fix_files": [
+    "core/hooks/cc/procscan.js",
+    "core/hooks/cc/sweep.js",
+    "core/skills/stop-stale-processes/scripts/stale-processes.mjs",
+    "tests/hooks/sweep.test.mjs"
+   ],
+   "test_idea": "The chain above with its Git Bash table: all five are stopped, children first; a nohup member stays.",
+   "verified_live": true,
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "windows_only": false
+  },
+  {
+   "id": "R4-HKPROC-08",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Low",
+   "reason": "The log and the skill say \"not stopped\" for processes that were stopped",
+   "title": "When the stop script times out, what it already stopped is lost and reported wrongly",
+   "location": [
+    "core/hooks/cc/procscan.js:514",
+    "core/hooks/cc/procscan.js:516",
+    "core/hooks/cc/sweep.js:156",
+    "core/hooks/cc/sweep.js:160",
+    "core/skills/stop-stale-processes/scripts/stale-processes.mjs:319"
+   ],
+   "symbol": "stopIfUnchanged",
+   "evidence": "Run (HKPROC-trial1) with a pwsh that prints `stopped 851` and then hangs, and a powershell.exe that prints `stopped 852`: hooks.log says `not stopped (exited, PID reused, or access denied) 851 node.exe`. Code: `if (result.status === 0) return new Set(...)`.",
+   "scenario": "1. On a loaded PC pwsh stops some targets and passes its time limit. 2. Its output is dropped and powershell.exe runs the list again. 3. The first targets are logged as not stopped; when the second shell fails too, the skill prints \"PowerShell could not be run: nothing was stopped\", which is false.",
+   "root_cause": "Only the output of a run with status 0 is read.",
+   "fix": "Collect the \"stopped <id>\" lines of every run, also a failed one, pass only the rest to the second shell, and return null only when no shell started; word the message for a partial stop.",
+   "fix_files": [
+    "core/hooks/cc/procscan.js",
+    "core/hooks/cc/sweep.js",
+    "core/skills/stop-stale-processes/scripts/stale-processes.mjs",
+    "tests/hooks/sweep.test.mjs"
+   ],
+   "test_idea": "Fake pwsh and powershell.exe on PATH as in the run above: 851 and 852 are both logged as stopped.",
+   "verified_live": true,
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "windows_only": false
+  },
+  {
+   "id": "R4-HKPROC-09",
+   "area": "1.11",
+   "area_name": "Logging and monitoring",
+   "severity": "Low",
+   "reason": "The owner is told an idle program is busy",
+   "title": "Idle parentless test browsers, wait loops and anything with \"lighthouse\" in its path are announced as \"busy\" with 0 % of a core",
+   "location": [
+    "core/hooks/cc/procscan.js:497",
+    "core/hooks/cc/procscan.js:324",
+    "core/hooks/cc/sweep.js:104",
+    "core/hooks/cc/paths.js:14"
+   ],
+   "symbol": "verdict, isLighthouse, firstReports, BUSY_ORPHANS_NOTE",
+   "evidence": "Run (HKPROC-trial1), an idle parentless `node C:\\dev\\lighthouse-ui\\server.js`: `busy orphaned processes left running (not a known leftover, so not stopped; tell the user their PID and name): 831 node.exe 0 % of a core (C:\\Program Files\\nodejs\\node.exe)`.",
+   "scenario": "1. A user's dev server lives in a folder whose name holds \"lighthouse\", or an idle headless browser of the Playwright MCP is left. 2. verdict reports it without being busy. 3. The agent tells the owner about a \"busy\" process with 0 %, named only node.exe, so the owner cannot tell what it is or why it is listed.",
+   "root_cause": "One note text serves two kinds of report, and isLighthouse searches the whole command line for the bare word.",
+   "fix": "Word the note without \"busy\" and give each entry its cause (busy, wait loop, lighthouse run, test browser); isLighthouse: match the package path or program (node_modules/lighthouse/, lighthouse as a command word) only.",
+   "fix_files": [
+    "core/hooks/cc/procscan.js",
+    "core/hooks/cc/sweep.js",
+    "core/hooks/cc/paths.js",
+    "tests/hooks/sweep.test.mjs"
+   ],
+   "test_idea": "An idle orphan node C:\\dev\\lighthouse-ui\\server.js is not reported; an idle foreign headless browser is reported without the word busy.",
+   "verified_live": true,
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "windows_only": false
+  },
+  {
+   "id": "R4-HKPROC-10",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Low",
+   "reason": "A formatter gets a wrong file name for paths with a part that starts with %",
+   "title": "Arguments for .cmd tools break when a backslash stands before % or a quote",
+   "location": [
+    "core/hooks/cc/proc.js:128",
+    "core/hooks/cc/proc.js:129",
+    "core/hooks/cc/post-edit-write.js:269"
+   ],
+   "symbol": "quoteForCmd",
+   "evidence": "Run (HKPROC-trial2): `C:\\x\\%name%\\a.ts` becomes `\"C:\\x\\\"^%\"name\"^%\"\\a.ts\"`; read by the Windows argument rules (modelled in the run) with a following word `next` it is one argument `C:\\x\"%name%\\a.ts next`. `tr ail\\`, `100%` and `a%PATH%b` come through right.",
+   "scenario": "1. An edited file lies in a folder or has a name that starts with % (C:\\my dir\\%20.ts). 2. post-edit-write runs the project's formatter through its .cmd shim. 3. The \\ before the inserted closing quote escapes it, so the path is garbled and swallows the arguments after it; the check fails with a \"file not found\" of the tool.",
+   "root_cause": "Backslashes are doubled only before the final quote, not before the quotes the % escape and \"\" insert.",
+   "fix": "Double every run of backslashes that stands directly before a \" or a % (and at the end) before replacing them.",
+   "fix_files": [
+    "core/hooks/cc/proc.js",
+    "tests/hooks/hook-lib.test.mjs"
+   ],
+   "test_idea": "Add 'C:\\\\x\\\\%name%\\\\a.ts', 'a\\\\%b' and 'say \\\\\"hi\\\\\"' to the args of \"run() hands a .cmd tool its arguments unchanged\".",
+   "windows_only": true,
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "verified_live": false
+  },
+  {
+   "id": "R4-HKPROC-11",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Low",
+   "reason": "Sends the owner to reinstall when only one hook input was malformed",
+   "title": "A malformed hook input is reported as a broken install",
+   "location": [
+    "core/hooks/cc/proc.js:59",
+    "core/hooks/cc/proc.js:410"
+   ],
+   "symbol": "isBrokenInstall, readInput",
+   "evidence": "Run (HKPROC-trial1), a cut-off JSON input to pre-bash.js: `hooks folder incomplete or unusable (Unterminated string in JSON at position 47 ...) ... Use: reinstall this client.` Code: `error instanceof SyntaxError`.",
+   "scenario": "1. A client or adapter passes a truncated or malformed payload once. 2. JSON.parse throws a SyntaxError. 3. The guard refuses (right) but says the hooks folder is unusable and to reinstall the client, which cannot help.",
+   "root_cause": "Every SyntaxError counts as a module that cannot be parsed, also one from JSON.parse or a regular expression at run time.",
+   "fix": "Parse the input in main in its own try with its own message (\"the hook input is not valid JSON\"; Use: repeat the call), and count a SyntaxError as a broken install only when it comes from loading a module.",
+   "fix_files": [
+    "core/hooks/cc/proc.js",
+    "tests/hooks/hook-lib.test.mjs"
+   ],
+   "test_idea": "pre-bash.js with the input `{\"a` exits 2, names the input and does not say reinstall; a module with a syntax error still does.",
+   "verified_live": true,
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "windows_only": false
+  },
+  {
+   "id": "R4-HKPROC-12",
+   "area": "1.14",
+   "area_name": "Technical debt",
+   "severity": "Low",
+   "reason": "Configuration and comments describe runs that do not exist",
+   "title": "Copilot and Codex carry a time budget for sweep.js --report, which they never run, and two comments name a --quick mode that is gone",
+   "location": [
+    "clients/copilot/files/hooks/cc/client.json:23",
+    "clients/codex/files/hooks/cc/client.json:22",
+    "core/hooks/cc/proc.js:15",
+    "tests/hooks/sweep.test.mjs:2"
+   ],
+   "symbol": "hookBudgetsMs, HOOK_TIME_BUDGETS_MS",
+   "evidence": "client.json `\"sweep.js --report\": 30000`; codex-adapter.mjs:645 `a plain run, not --report`; copilot-adapter.mjs:741 and 562 start only [] and ['--orphans']. proc.js:15 `is started detached by --quick`, while sweep.js reads only --report and --orphans.",
+   "scenario": "A reader looking for how the sweep starts on Copilot or Codex, or for the --quick mode, follows a budget and a flag nothing uses. The OpenCode test refuses such an unused budget (tests/opencode/config.test.mjs:25); the other clients have no such check.",
+   "root_cause": "Left over from the change that moved the quick sweep into quick-sweep.js and made the startup sweep a plain run.",
+   "fix": "Remove the two budget entries and name quick-sweep.js in both comments; give Copilot and Codex the unused-budget check OpenCode has.",
+   "fix_files": [
+    "clients/copilot/files/hooks/cc/client.json",
+    "clients/codex/files/hooks/cc/client.json",
+    "core/hooks/cc/proc.js",
+    "tests/hooks/sweep.test.mjs"
+   ],
+   "test_idea": "For Copilot and Codex: every hookBudgetsMs key is a script and flag set the adapter starts.",
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "windows_only": false,
+   "verified_live": false
+  }
+ ]
+}

@@ -1,0 +1,324 @@
+{
+ "unit": "SKTECH2",
+ "read_full": [
+  "core/skills/tech-guides/cross-cutting/testing.md",
+  "core/skills/tech-guides/cross-cutting/ux-ui-accessibility.md",
+  "core/skills/tech-guides/data-science/ml-evaluation.md",
+  "core/skills/tech-guides/data-science/python-data.md",
+  "core/skills/tech-guides/databases/ef-core.md",
+  "core/skills/tech-guides/databases/postgresql.md",
+  "core/skills/tech-guides/databases/sql-server.md",
+  "tests/skills/tech-guides.test.mjs",
+  "core/skills/tech-guides/SKILL.md",
+  "core/skills/tech-guides/guide-format.md"
+ ],
+ "read_part": [
+  {
+   "path": "tests/repo.test.mjs",
+   "why": "only the tech-guides checks"
+  },
+  {
+   "path": "core/skills/tech-guides/databases/sql.md",
+   "why": "skimmed for contradictions with the engine guides"
+  },
+  {
+   "path": "core/skills/tech-guides/cross-cutting/reliability-observability.md",
+   "why": "only the time and Verify lines"
+  },
+  {
+   "path": "core/skills/optimize-performance/scripts/plan.mjs",
+   "why": "only printStack, for the seed"
+  }
+ ],
+ "not_read": [],
+ "seeds": [
+  {
+   "seed": "audit 3 S6-10 (Low), skipped then: core/skills/optimize-performance is outside the SC area; see open_issues",
+   "result": "holds",
+   "why": "plan.mjs:517 still prints every guide of a stack (stack.guides.map), so the SQL stack (stacks.json:339) names all four database guides. The place is outside this unit and R4-SKOPT-18 covers it, so no finding is filed here."
+  }
+ ],
+ "findings": [
+  {
+   "id": "R4-SKTECH2-01",
+   "area": "9.5",
+   "area_name": "Technology guides",
+   "fix_skill": "skill-authoring",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "windows_only": true,
+   "verified_live": false,
+   "severity": "Medium",
+   "reason": "The advised time-zone run changes nothing for .NET, and sets a wrong zone for C-runtime programs such as Python, on the Windows PCs this set-up is for; the run passes without testing the zone",
+   "title": "The guides test time zones by setting TZ, which .NET on Windows ignores and the Windows C runtime reads in another format",
+   "location": [
+    "core/skills/tech-guides/cross-cutting/testing.md:48",
+    "core/skills/tech-guides/cross-cutting/testing.md:73",
+    "core/skills/tech-guides/cross-cutting/testing.md:90",
+    "core/skills/tech-guides/cross-cutting/reliability-observability.md:100"
+   ],
+   "symbol": "Verify: TZ=UTC and a DST zone",
+   "evidence": "testing.md:90 \"Run the suite with `TZ=UTC` and with a DST zone set in the environment\". dotnet/runtime v10.0.0 (fetched): TimeZoneInfo.Unix.NonAndroid.cs:226 reads the TZ variable, TimeZoneInfo.Win32.cs holds no read of it. Microsoft _tzset page: \"set TZ=tzn [+|-]hh[:mm[:ss] ][dzn]\", so an IANA name like Europe/Berlin is not a valid value. Python docs, time.tzset(): \"Availability: Unix\". Only Node takes IANA names from TZ.",
+   "scenario": "On Windows an agent follows the Verify step for a .NET suite: both runs use the PC zone, the results are equal and it reports the code as time-zone safe. For Python code that uses local time, TZ=UTC works but an IANA zone gives a wrong offset without an error. A suite that fails only in CI is not reproduced by the fix in line 48.",
+   "root_cause": "The rule was written for Unix and names neither the platform nor the runtimes it holds for; the bullets carry no source.",
+   "fix": "State the condition: TZ with an IANA name works on Unix, and on Windows for Node only. For .NET on Windows inject a TimeProvider whose LocalTimeZone is the test zone (FakeTimeProvider.SetLocalTimeZone); for Python pass a ZoneInfo explicitly; or run the suite in a Linux container or WSL. Add: assert the zone inside the run. Keep it in testing.md and link from reliability-observability.md.",
+   "fix_files": [
+    "core/skills/tech-guides/cross-cutting/testing.md",
+    "core/skills/tech-guides/cross-cutting/reliability-observability.md"
+   ],
+   "test_idea": "On Windows: run a .NET and a Python one-liner that prints the local offset with TZ=Europe/Berlin and TZ=UTC; neither pair may be taken as proof unless the printed offset follows."
+  },
+  {
+   "id": "R4-SKTECH2-02",
+   "area": "9.5",
+   "area_name": "Technology guides",
+   "fix_skill": "skill-authoring",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "windows_only": false,
+   "verified_live": false,
+   "severity": "Low",
+   "reason": "An agent expects a slow but working query and ships code that throws at run time",
+   "title": "ef-core.md says SQLite evaluates DateTimeOffset, TimeSpan and ulong ordering on the client; EF Core throws",
+   "location": [
+    "core/skills/tech-guides/databases/ef-core.md:117"
+   ],
+   "symbol": "Edge cases: SQLite provider",
+   "evidence": "ef-core.md:117 \"`DateTimeOffset`, `TimeSpan` or `ulong` (evaluated on the client)\". efcore v10.0.0 SqliteQueryableMethodTranslatingExpressionVisitor.cs:144-149 (fetched): for these types \"throw new NotSupportedException(\". The same guide says at line 19 that untranslatable expressions throw.",
+   "scenario": "An agent writes OrderBy(x => x.CreatedAt) on a DateTimeOffset column with SQLite, reads that this is evaluated on the client and leaves it. The query throws NotSupportedException (ordering) or \"could not be translated\" (comparison) at run time.",
+   "root_cause": "The wording of the Microsoft page (\"have to be evaluated on the client\") was shortened to something that reads as automatic.",
+   "fix": "Write: \"ordering throws `NotSupportedException` and comparison throws `could not be translated`; store UTC `DateTime` or use a value converter, or switch with `AsEnumerable()` after filtering\".",
+   "fix_files": [
+    "core/skills/tech-guides/databases/ef-core.md"
+   ],
+   "test_idea": "None mechanical; an EF Core 10 SQLite sample with OrderBy on DateTimeOffset shows the exception."
+  },
+  {
+   "id": "R4-SKTECH2-03",
+   "area": "9.5",
+   "area_name": "Technology guides",
+   "fix_skill": "skill-authoring",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "windows_only": false,
+   "verified_live": false,
+   "severity": "Low",
+   "reason": "A wrong cause for a symptom: with the default settings the loop gives missing data, not extra queries",
+   "title": "ef-core.md says an unloaded navigation in a loop causes N+1 queries; without lazy loading it sends no query and is null or empty",
+   "location": [
+    "core/skills/tech-guides/databases/ef-core.md:52"
+   ],
+   "symbol": "Performance: Include or projection",
+   "evidence": "ef-core.md:52 \"touching a lazy or unloaded navigation inside a loop causes N+1 queries\", then \"Lazy loading is off by default\". The cited EF page ties the extra query to lazy loading only: \"With lazy loading, a Blog's Posts are only (lazily) loaded when its Posts property is accessed\".",
+   "scenario": "An agent reviews a loop over blog.Posts without Include in a project with the default (no lazy loading). It reports a slow N+1 and looks for many queries in the log. The real defect is worse: Posts is empty or null, so the output is wrong. No row of the guide names that symptom.",
+   "root_cause": "Two different cases (lazy loading on, navigation not loaded) were merged into one sentence.",
+   "fix": "Split it: \"with lazy loading or a query per item, N+1 queries; without lazy loading an unloaded navigation is null or empty and no query is sent (wrong results)\". Add an error row \"Related collection is empty or null, High, not loaded, Include or projection\".",
+   "fix_files": [
+    "core/skills/tech-guides/databases/ef-core.md"
+   ],
+   "test_idea": "None mechanical; a review against the cited page is enough."
+  },
+  {
+   "id": "R4-SKTECH2-04",
+   "area": "9.5",
+   "area_name": "Technology guides",
+   "fix_skill": "skill-authoring",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "windows_only": false,
+   "verified_live": false,
+   "severity": "Low",
+   "reason": "The advised fix does not stop the named failure when the data is loaded with COPY, the usual bulk load",
+   "title": "postgresql.md gives GENERATED ALWAYS as the fix for duplicate identity keys after a data load, but COPY ignores ALWAYS",
+   "location": [
+    "core/skills/tech-guides/databases/postgresql.md:88",
+    "core/skills/tech-guides/databases/postgresql.md:27"
+   ],
+   "symbol": "Errors: Duplicate key from identity column after data load",
+   "evidence": "postgresql.md:88 \"Advance the sequence past `max(id)`; use `ALWAYS`\"; line 27 \"`ALWAYS` rejects explicit values unless `OVERRIDING SYSTEM VALUE`\". The cited CREATE TABLE page, PostgreSQL 18 (fetched): \"In the COPY command, user-specified values are always used regardless of this setting.\"",
+   "scenario": "An agent changes the column to GENERATED ALWAYS so that a load can no longer insert ids. The next COPY or pg_restore data load writes explicit ids again, the sequence stays behind and the next insert fails with a duplicate key.",
+   "root_cause": "The exception for COPY in the cited page was left out.",
+   "fix": "Line 27: add \"in `INSERT`; `COPY` always takes the given values\". Line 88: \"run `setval(pg_get_serial_sequence(...), max(id))` after every load with explicit ids; `ALWAYS` guards `INSERT` only, not `COPY`\".",
+   "fix_files": [
+    "core/skills/tech-guides/databases/postgresql.md"
+   ],
+   "test_idea": "None mechanical; on a PostgreSQL instance COPY an id into a GENERATED ALWAYS column."
+  },
+  {
+   "id": "R4-SKTECH2-05",
+   "area": "9.5",
+   "area_name": "Technology guides",
+   "fix_skill": "skill-authoring",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "windows_only": false,
+   "verified_live": false,
+   "severity": "Low",
+   "reason": "The formula is out of date for one of the two versions the guide claims; only very large tables are affected",
+   "title": "The autovacuum threshold in postgresql.md leaves out the upper limit that PostgreSQL 18 added",
+   "location": [
+    "core/skills/tech-guides/databases/postgresql.md:43"
+   ],
+   "symbol": "Performance: Autovacuum triggers",
+   "evidence": "postgresql.md:43 \"`autovacuum_vacuum_threshold + scale_factor × reltuples`\"; line 3 says 17 and 18. PostgreSQL 18 page (fetched): \"Minimum(vacuum max threshold, vacuum base threshold + vacuum scale factor * number of tuples)\", autovacuum_vacuum_max_threshold default 100,000,000. The 17 page does not have the parameter.",
+   "scenario": "An agent tunes a table with a billion rows on PostgreSQL 18. By the guide the default waits for 200 million dead rows; in fact vacuum starts at 100 million. It raises or lowers the scale factor without effect because the limit decides.",
+   "root_cause": "The rule was not checked against 18, although guide-format.md asks that version-sensitive rules name the version they changed in.",
+   "fix": "Add: \"PostgreSQL 18 caps this at `autovacuum_vacuum_max_threshold` (default 100 million, -1 = no cap)\".",
+   "fix_files": [
+    "core/skills/tech-guides/databases/postgresql.md"
+   ],
+   "test_idea": "None mechanical; compare with the versioned documentation page."
+  },
+  {
+   "id": "R4-SKTECH2-06",
+   "area": "9.5",
+   "area_name": "Technology guides",
+   "fix_skill": "skill-authoring",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "windows_only": false,
+   "verified_live": false,
+   "severity": "Low",
+   "reason": "An agent that follows SKILL.md skips most rules on metrics and calibration, which decide if a result is right",
+   "title": "ml-evaluation.md keeps its rules on metrics and calibration under Performance, a section SKILL.md says to read only for speed work",
+   "location": [
+    "core/skills/tech-guides/data-science/ml-evaluation.md:29",
+    "core/skills/tech-guides/data-science/ml-evaluation.md:30",
+    "core/skills/tech-guides/data-science/ml-evaluation.md:31",
+    "core/skills/tech-guides/data-science/ml-evaluation.md:32",
+    "core/skills/tech-guides/data-science/ml-evaluation.md:33",
+    "core/skills/tech-guides/data-science/ml-evaluation.md:34",
+    "core/skills/tech-guides/data-science/ml-evaluation.md:35",
+    "core/skills/tech-guides/data-science/ml-evaluation.md:36",
+    "core/skills/tech-guides/data-science/ml-evaluation.md:37",
+    "core/skills/tech-guides/data-science/ml-evaluation.md:38",
+    "core/skills/tech-guides/data-science/ml-evaluation.md:39",
+    "core/skills/tech-guides/data-science/ml-evaluation.md:42",
+    "core/skills/tech-guides/data-science/ml-evaluation.md:45",
+    "core/skills/tech-guides/data-science/ml-evaluation.md:46",
+    "core/skills/tech-guides/SKILL.md:6"
+   ],
+   "symbol": "## Performance",
+   "evidence": "SKILL.md:6-7 \"read Correctness, Errors and causes, Bad practices and Edge cases, plus Performance for speed work\". ml-evaluation.md:31 (under ## Performance) \"need an explicit `average=` for multiclass\"; line 33 \"ROC AUC needs probabilities or `decision_function` scores\". Of 16 bullets only 40, 41 and 43 are about run time.",
+   "scenario": "An agent reviews model evaluation code and reads the sections SKILL.md names. It does not see the rules on average= and zero_division, multiclass ROC AUC, reliability curves, small samples with isotonic calibration, or reporting the spread. The tables repeat only some of them (accuracy on rare events, scores for AUC).",
+   "root_cause": "\"Performance\" was read as model performance; in the guide format it means speed.",
+   "fix": "Move the metric and calibration bullets to Correctness; leave under Performance the multimetric scoring, ensemble=False and permutation test cost bullets.",
+   "fix_files": [
+    "core/skills/tech-guides/data-science/ml-evaluation.md"
+   ],
+   "test_idea": "None mechanical; a check that `## Performance` of this guide names no metric (average=, zero_division) would hold the move."
+  },
+  {
+   "id": "R4-SKTECH2-07",
+   "area": "9.5",
+   "area_name": "Technology guides",
+   "fix_skill": "skill-authoring",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "windows_only": false,
+   "verified_live": false,
+   "severity": "Low",
+   "reason": "The source of a rule is not found at once: five anchors no longer exist and one page is only a redirect",
+   "title": "Five documentation anchors are dead and the pandas Copy-on-Write page has moved",
+   "location": [
+    "core/skills/tech-guides/data-science/ml-evaluation.md:100",
+    "core/skills/tech-guides/data-science/python-data.md:109",
+    "core/skills/tech-guides/data-science/python-data.md:114",
+    "core/skills/tech-guides/databases/ef-core.md:106",
+    "core/skills/tech-guides/databases/ef-core.md:158",
+    "core/skills/tech-guides/databases/sql-server.md:135"
+   ],
+   "symbol": "source links",
+   "evidence": "All 125 linked pages were fetched and each #anchor searched. Missing: \"#tunedthresholdclassifiercv-tuning-on-training-data-via-internal-cv\", \"#automated-fixes\" (now ruff-plugin), \"#inmemory-as-a-database-fake\" (now in-memory-as-a-database-fake), \"#tracking,-no-tracking-and-identity-resolution\" (now without the comma), \"#a-b-testing\" (now ab-testing). user_guide/copy_on_write.html answers 230 bytes: \"The page has been moved to\" migration.html.",
+   "scenario": "An agent or the owner opens the source to check a rule and lands at the top of a long page. A fetch tool that does not follow a meta refresh gets no content for the Copy-on-Write rules, which five places in python-data.md cite.",
+   "root_cause": "The links point to unversioned pages whose headings change, and no script checks anchors.",
+   "fix": "Use the anchors named above; for the scikit-learn link use #post-tuning-the-decision-threshold; point [copy-on-write] to https://pandas.pydata.org/docs/user_guide/migration.html#copy-on-write.",
+   "fix_files": [
+    "core/skills/tech-guides/data-science/ml-evaluation.md",
+    "core/skills/tech-guides/data-science/python-data.md",
+    "core/skills/tech-guides/databases/ef-core.md",
+    "core/skills/tech-guides/databases/sql-server.md"
+   ],
+   "test_idea": "A tool under tools/ (not in the suite, it needs the network) that fetches each linked page once and lists missing anchors and meta refresh pages."
+  },
+  {
+   "id": "R4-SKTECH2-08",
+   "area": "9.5",
+   "area_name": "Technology guides",
+   "fix_skill": "skill-authoring",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "windows_only": false,
+   "verified_live": false,
+   "severity": "Low",
+   "reason": "The same rules are read several times, which costs tokens and lets copies drift",
+   "title": "Guides of this unit state the same rule twice in one file",
+   "location": [
+    "core/skills/tech-guides/cross-cutting/testing.md:19",
+    "core/skills/tech-guides/cross-cutting/testing.md:20",
+    "core/skills/tech-guides/cross-cutting/testing.md:12",
+    "core/skills/tech-guides/cross-cutting/testing.md:30",
+    "core/skills/tech-guides/cross-cutting/testing.md:27",
+    "core/skills/tech-guides/cross-cutting/testing.md:31",
+    "core/skills/tech-guides/cross-cutting/testing.md:23",
+    "core/skills/tech-guides/cross-cutting/testing.md:85",
+    "core/skills/tech-guides/cross-cutting/testing.md:6",
+    "core/skills/tech-guides/cross-cutting/testing.md:84",
+    "core/skills/tech-guides/data-science/ml-evaluation.md:32",
+    "core/skills/tech-guides/data-science/ml-evaluation.md:38",
+    "core/skills/tech-guides/data-science/ml-evaluation.md:23",
+    "core/skills/tech-guides/data-science/ml-evaluation.md:82",
+    "core/skills/tech-guides/data-science/ml-evaluation.md:88",
+    "core/skills/tech-guides/data-science/ml-evaluation.md:89",
+    "core/skills/tech-guides/cross-cutting/ux-ui-accessibility.md:31",
+    "core/skills/tech-guides/cross-cutting/ux-ui-accessibility.md:59",
+    "core/skills/tech-guides/databases/sql-server.md:44",
+    "core/skills/tech-guides/databases/sql-server.md:133"
+   ],
+   "symbol": "Correctness, Performance and Edge cases bullets",
+   "evidence": "ml-evaluation.md:32 \"average precision ... does not interpolate\" and :38 \"`average_precision_score` does not interpolate\". testing.md:27 and :31 both say to fake Task.Delay with a fake TimeProvider. ux-ui-accessibility.md:31 and :59 both state WCAG 2.2.2. sql-server.md:44 and :133 both say to retry the whole transaction after a deadlock.",
+   "scenario": "SKILL.md tells an agent to read several sections in full, so it reads each of these rules twice. A correction must be made in both places.",
+   "root_cause": "Bullets were added per section and per source page without a check for an existing rule.",
+   "fix": "Merge the pairs: testing.md 19+20, 12+30, 27+31, 23+85, 6+84; ml-evaluation.md 32+38, 23+82, 88+89; ux-ui-accessibility.md 31+59; sql-server.md 44+133. Keep the bullet in the section that is always read.",
+   "fix_files": [
+    "core/skills/tech-guides/cross-cutting/testing.md",
+    "core/skills/tech-guides/data-science/ml-evaluation.md",
+    "core/skills/tech-guides/cross-cutting/ux-ui-accessibility.md",
+    "core/skills/tech-guides/databases/sql-server.md"
+   ],
+   "test_idea": "None mechanical that is reliable; a review of the merged bullets is enough."
+  }
+ ]
+}

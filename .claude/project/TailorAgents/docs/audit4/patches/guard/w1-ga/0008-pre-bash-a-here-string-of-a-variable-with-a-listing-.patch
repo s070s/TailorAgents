@@ -1,0 +1,123 @@
+From 8c17d9027cc97b76edf91d0c0292ae0c9768c47b Mon Sep 17 00:00:00 2001
+From: s070s <owner@example.com>
+Date: Sun, 27 Dec 2026 10:29:30 +0000
+Subject: [PATCH 08/16] pre-bash: a here-string of a variable with a listing
+ gives file names, and a listing that prints nothing gives none, so xargs git
+ checkout <<< "$files" is refused and a branch chosen by ls x >/dev/null &&
+ echo main passes
+
+---
+ core/hooks/cc/pre-bash.js      | 33 +++++++++++++++++++++++++--------
+ tests/core/pre-bash.cases.json | 10 ++++++++++
+ 2 files changed, 35 insertions(+), 8 deletions(-)
+
+diff --git a/core/hooks/cc/pre-bash.js b/core/hooks/cc/pre-bash.js
+index 9ba8e6a..0ddca75 100644
+--- a/core/hooks/cc/pre-bash.js
++++ b/core/hooks/cc/pre-bash.js
+@@ -1973,6 +1973,7 @@ function lex(text, dialect) {
+       // 2>f and &>f: the word before is part of the operator; x>f: the word before is an argument
+       // (PowerShell's *>f writes every stream)
+       const fdPrefix = inWord && !wordQuoted && (dialect === 'powershell' ? /^[\d&*]$/ : /^[\d&]$/).test(word);
++      const stream = fdPrefix ? word : '1';
+       if (fdPrefix) {
+         word = '';
+         inWord = false;
+@@ -1994,7 +1995,7 @@ function lex(text, dialect) {
+         if (text[cursor] === '&') cursor++;
+         masked += text.slice(index + 1, cursor);
+         index = cursor - 1;
+-        pushOp('redir');
++        pushOp('redir', { stream });
+       }
+     } else if (char === '&') {
+       if (next === '>' && !inWord) {
+@@ -2465,6 +2466,8 @@ function splitCommands(tokens, dialect = 'posix') {
+         const texts = current[WORD_OPERATORS.get(token.value)];
+         texts.push(written.value);
+         if (token.value === 'redir') current.redirectTokens.push(written);
++        // (git ls-files >/dev/null; not 2>/dev/null)
++        if (token.value === 'redir' && /^[1&*]$/.test(token.stream) && isNullTarget(written.value, dialect)) current.printsNothing = true;
+         if (token.value === 'input') current.inputTokens.push(written);
+         lastSlot = { token: written, texts, index: texts.length - 1 };
+         glueNext = false;
+@@ -7435,7 +7438,7 @@ function outputOfCommand(line, at, context, from) {
+   // (foreach ($x in $files | sort): the words after `in`)
+   const head = foreachSourceWords(command, command.previous, dialect) ? 2 : commandStart(command.words.map(token => token.value), null, dialect);
+   const tokens = from || command.words.slice(head);
+-  if (tokens.length === 0) return null;
++  if (tokens.length === 0 || printsNothing(command, tokens)) return null;
+   const listsDotnetFiles = powershell ? dotnetFileListing(tokens, context) : null;
+   if (listsDotnetFiles) return printedOutput(true, context, listsDotnetFiles);
+   // ('a,b'.Split(','), & 'git')
+@@ -7447,12 +7450,7 @@ function outputOfCommand(line, at, context, from) {
+   const name = commandName(tokens[0].value);
+   const args = tokens.slice(1);
+   if (SHELL_TEXT_PRODUCERS.has(name) && !(powershell && args.length === 0) && !viaXargs(command, dialect)) {
+-    // files=$(git ls-files); echo "$files" | xargs cat
+-    if (args.some(token => holdsListing(token, context))) {
+-      const output = printedOutput(true, context, () => printedTexts(name, args.map(token => withCurrentTexts(token, context)), context).map(literalLine));
+-      return { ...output, own: printedTexts(name, args, context).map(literalLine), oneLine: args.some(token => holdsListing(token, context, true)) };
+-    }
+-    return printedOutput(false, context, () => printedTexts(name, args, context).map(literalLine));
++    return listingInTexts(name, args, context) || printedOutput(false, context, () => printedTexts(name, args, context).map(literalLine));
+   }
+   if (!powershell && printsOnlyHeredocs(command)) {
+     return printedOutput(false, context, () => command.heredocs.flatMap(heredoc => heredoc.body.split('\n')).map(literalLine));
+@@ -7476,6 +7474,22 @@ function outputOfCommand(line, at, context, from) {
+   return printsUnreadNames(line, at, tokens, context) ? printedOutput(true, context, () => []) : null;
+ }
+ 
++// True for a command that only tests: ls x >/dev/null 2>&1 && echo main, git diff --name-only | rg -q x.
++function printsNothing(command, tokens) {
++  const name = commandName(tokens[0].value);
++  const args = tokens.slice(1).map(token => token.value);
++  return Boolean(command.printsNothing) || (SEARCH_COMMANDS.has(name)
++    && (args.includes('--quiet') || shortGroupHas(args, 'q', SEARCH_VALUE_LETTERS[name === 'rg' ? 'rg' : 'grep'])));
++}
++
++// files=$(git ls-files); echo "$files" | xargs cat: what echo or a here-string (`tokens`: its words) prints of a variable that
++// holds the names of a listing; null when none does.
++function listingInTexts(name, tokens, context) {
++  if (!tokens.some(token => holdsListing(token, context))) return null;
++  const output = printedOutput(true, context, () => printedTexts(name, tokens.map(token => withCurrentTexts(token, context)), context).map(literalLine));
++  return { ...output, own: printedTexts(name, tokens, context).map(literalLine), oneLine: tokens.some(token => holdsListing(token, context, true)) };
++}
++
+ // True when a command (`tokens`: its words) prints file names the hook cannot list: those of a folder or with an unknown
+ // word (ls src, git diff --name-only "$base"), or a part of a listing's lines (awk '/^ M/{print $2}', $_.Substring(3)).
+ // No check that reads a name gets one from it, but git checkout knows that its word is a path (checkListedCheckout).
+@@ -7619,6 +7633,9 @@ function redirectedInput(line, at, context) {
+     const body = /^\$\(([\s\S]*)\)$/.exec(text);
+     const output = body && outputOfBody(body[1], context, 'posix');
+     if (output) return output;
++    // done <<< "$files"
++    const listing = listingInTexts('echo', lex(`"${text.replace(/"/g, '')}"`, 'posix').tokens, context);
++    if (listing) return listing;
+     return printedOutput(false, context, () => {
+       const texts = wordTexts(text, context);
+       return texts === TOO_MANY_CANDIDATES ? [] : texts.flatMap(value => value.split('\n')).filter(Boolean).map(literalLine);
+diff --git a/tests/core/pre-bash.cases.json b/tests/core/pre-bash.cases.json
+index e27802a..17bfbc2 100644
+--- a/tests/core/pre-bash.cases.json
++++ b/tests/core/pre-bash.cases.json
+@@ -244,6 +244,16 @@
+   { "tool": "Bash", "command": "files=($(git ls-files -m)); git checkout \"${files[@]}\"", "expect": 2, "reason": "never discard changes you did not make" },
+   { "tool": "Bash", "command": "files=$(git ls-files -m); files+=\" a.txt\"; git checkout $files", "expect": 2, "reason": "never discard changes you did not make" },
+   { "tool": "Bash", "command": "gh pr view 5 --json headRefName -q .headRefName | xargs git checkout", "expect": 0 },
++  { "tool": "Bash", "command": "files=\"$(git diff --name-only)\"; while read -r f; do git checkout \"$f\"; done <<< \"$files\"", "expect": 2, "reason": "never discard changes you did not make" },
++  { "tool": "Bash", "command": "files=\"$(git diff --name-only)\"; xargs git checkout <<< \"$files\"", "expect": 2, "reason": "never discard changes you did not make" },
++  { "tool": "Bash", "command": "files=\"$(git diff --name-only)\"; while read -r f; do echo \"$f\"; done <<< \"$files\"", "expect": 0 },
++  { "tool": "Bash", "command": "bs=\"$(git branch --list 'x*')\"; while read -r b; do git checkout \"$b\"; done <<< \"$bs\"", "expect": 0 },
++  { "tool": "Bash", "command": "b=$(ls foo >/dev/null 2>&1 && echo main || echo master); git checkout $b", "expect": 0 },
++  { "tool": "Bash", "command": "b=$(git diff --name-only | rg -q foo && echo main || echo dev); git checkout $b", "expect": 0 },
++  { "tool": "Bash", "command": "b=$(git diff --name-only | grep --quiet foo && echo main || echo dev); git checkout $b", "expect": 0 },
++  { "tool": "PowerShell", "command": "$b = $(if (git ls-files -m > $null) { 'x' } else { 'main' }); git checkout $b", "expect": 0 },
++  { "tool": "Bash", "command": "git checkout $(git ls-files -m 2>/dev/null)", "expect": 2, "reason": "never discard changes you did not make" },
++  { "tool": "Bash", "command": "git diff --name-only | rg foo | xargs git checkout", "expect": 2, "reason": "never discard changes you did not make" },
+   { "tool": "Bash", "command": "files=$(git diff --name-only); files=\"$files README.md\"; git checkout $files", "expect": 2, "reason": "never discard changes you did not make" },
+   { "tool": "Bash", "command": "x=$(git ls-files -m); y=$x; x=a.txt; git checkout $y", "expect": 2, "reason": "never discard changes you did not make" },
+   { "tool": "Bash", "command": "files=$(git diff --name-only); files=\"$files README.md\"; git add $files", "expect": 0 },
+-- 
+2.43.0
+

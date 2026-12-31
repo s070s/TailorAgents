@@ -1,0 +1,103 @@
+{
+ "packet": "w1-gfirst-left2",
+ "clone": "/home/user/a4/wt/chains/w1-gfirst",
+ "base": "e8babc0d71a17c4f8d326c7f7ae2cf4303cb9c3a",
+ "two_reviewers": true,
+ "plan": "/home/user/a4/work/guard-plan.json (mechanisms: names-from-a-pipe)",
+ "plan_note": "printsFileNames and the literals that feed a pipe. Lane A packet 1 and lane C packet 2 use both, so the lanes start after this lands. This is the extra round for first3: the points with severity must have to be solved, at their cause; prefer the simplest rule that covers a whole class of forms over another special case. A form that was allowed before the packet and reads no secret must be allowed again.",
+ "files": [
+  "clients/claude/phrases.json",
+  "clients/codex/phrases.json",
+  "clients/copilot/phrases.json",
+  "clients/opencode/phrases.json",
+  "core/hooks/cc/foreign.js",
+  "core/hooks/cc/pre-bash.js",
+  "core/hooks/cc/secrets.js",
+  "core/hooks/cc/spellings.js",
+  "docs/PARITY.md",
+  "tests/codex/adapter.test.mjs",
+  "tests/copilot/adapter.test.mjs",
+  "tests/core/pre-bash.cases.json",
+  "tests/hooks/pre-bash.test.mjs",
+  "tests/opencode/guard-core.test.mjs"
+ ],
+ "tied_files": [
+  "tests/core/pre-bash.cases.json",
+  "tests/hooks/pre-bash.test.mjs",
+  "tests/codex/adapter.test.mjs",
+  "tests/copilot/adapter.test.mjs",
+  "tests/opencode/guard-core.test.mjs",
+  "docs/PARITY.md",
+  "clients/claude/phrases.json",
+  "clients/opencode/phrases.json",
+  "clients/copilot/phrases.json",
+  "clients/codex/phrases.json"
+ ],
+ "tasks": [
+  {
+   "task": "OAP-AUD4-W1-GUARD-33",
+   "severity": "High",
+   "findings": [
+    "R4-G1PB3-02"
+   ]
+  },
+  {
+   "task": "OAP-AUD4-W1-GUARD-20",
+   "severity": "High",
+   "findings": [
+    "R4-SWPWSH-02"
+   ]
+  }
+ ],
+ "points": [
+  {
+   "from": "w1-gfirst-first3.r3a.review.json",
+   "task": "OAP-AUD4-W1-GUARD-33",
+   "severity": "must",
+   "place": "core/hooks/cc/pre-bash.js:6587 (candidateChoices: asText is now ref.quoted in PowerShell too) with :7829 (groupNames gives candidateValue whatever stands after the group) and :7369 (leavesOneLine)"
+  },
+  {
+   "from": "w1-gfirst-first3.r3a.review.json",
+   "task": "OAP-AUD4-W1-GUARD-20",
+   "severity": "should",
+   "place": "core/hooks/cc/pre-bash.js:7699 (namesUseOf, isTyped) and :6914 / :7951 (recordPowershellCandidates, powershellAssignment)"
+  },
+  {
+   "from": "w1-gfirst-first3.r3a.review.json",
+   "task": "OAP-AUD4-W1-GUARD-33",
+   "severity": "should",
+   "place": "verdict_changes of the result file ([string]::Join of a listing kept in a variable)"
+  },
+  {
+   "from": "w1-gfirst-first3.r3b.review.json",
+   "task": "OAP-AUD4-W1-GUARD-33",
+   "severity": "must",
+   "place": "core/hooks/cc/pre-bash.js:7091 (POWERSHELL_EXPRESSION) used in namesUseOf (:7704)"
+  },
+  {
+   "from": "w1-gfirst-first3.r3b.review.json",
+   "task": "OAP-AUD4-W1-GUARD-33",
+   "severity": "must",
+   "place": "core/hooks/cc/pre-bash.js:7829 (groupNames)"
+  },
+  {
+   "from": "w1-gfirst-first3.r3b.review.json",
+   "task": "OAP-AUD4-W1-GUARD-33",
+   "severity": "should",
+   "place": "core/hooks/cc/pre-bash.js:7369 (leavesOneLine, sed and awk)"
+  },
+  {
+   "from": "w1-gfirst-first3.r3b.review.json",
+   "task": "OAP-AUD4-W1-GUARD-33",
+   "severity": "should",
+   "place": "core/hooks/cc/pre-bash.js:7588 (lineFilter for grep and rg: secretReadCandidates) with :7376 (leavesOneLine)"
+  },
+  {
+   "from": "w1-gfirst-first3.r3b.review.json",
+   "task": "OAP-AUD4-W1-GUARD-33",
+   "severity": "should",
+   "place": "verdict_changes of the result file (known false blocks) and the handover line"
+  }
+ ],
+ "named_by_the_fixers": []
+}

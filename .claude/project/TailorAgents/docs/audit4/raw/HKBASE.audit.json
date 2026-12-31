@@ -1,0 +1,470 @@
+{
+ "unit": "HKBASE",
+ "read_full": [
+  "core/hooks/cc/boot.js",
+  "core/hooks/cc/client.js",
+  "core/hooks/cc/fsutil.js",
+  "core/hooks/cc/git.js",
+  "core/hooks/cc/lib.js",
+  "core/hooks/cc/patch.js",
+  "core/hooks/cc/paths.js",
+  "core/hooks/cc/quick-sweep.js",
+  "core/hooks/cc/spellings.js",
+  "core/hooks/cc/timefmt.js",
+  "core/hooks/cc/user-prompt-submit.js",
+  "core/hooks/cc/waitloop.js",
+  "core/hooks/cc/wip.js",
+  "core/hooks/cc/proc.js",
+  "tests/core/patch.test.mjs",
+  "tests/hooks/hook-lib.test.mjs",
+  "tests/hooks/user-prompt-submit.test.mjs"
+ ],
+ "read_part": [
+  {
+   "path": "core/hooks/cc/sweep.js",
+   "why": "caller: busy queue, session file cleanup"
+  },
+  {
+   "path": "core/hooks/cc/stop.js",
+   "why": "caller of wip.js, git.js, timefmt.js"
+  },
+  {
+   "path": "core/hooks/cc/session-start.js",
+   "why": "caller of fsutil.js, git.js, wip.js"
+  },
+  {
+   "path": "core/hooks/cc/foreign.js",
+   "why": "user of spellings.js"
+  },
+  {
+   "path": "core/hooks/cc/pre-bash.js",
+   "why": "user of waitloop.js and quick-sweep.js"
+  },
+  {
+   "path": "core/hooks/cc/procscan.js",
+   "why": "user of waitloop.js"
+  },
+  {
+   "path": "tests/core/search-roots.test.mjs",
+   "why": "seed"
+  }
+ ],
+ "not_read": [],
+ "seeds": [
+  {
+   "seed": "baseline: hook-lib, patch and search-roots tests that fail here (baseline.json, fail): platform effect or defect?",
+   "result": "wrong",
+   "why": "Platform effects, no defect. patch.test.mjs (1 test) uses C:/p/a.txt, which path.resolve on Linux takes as a relative path. search-roots.test.mjs (4 tests) needs the drive form of folders and a junction, which foreign.js resolves on Windows only. No hook-lib test is in the fail list; 13 per client are skipped because they are for cmd or drive paths."
+  }
+ ],
+ "findings": [
+  {
+   "id": "R4-HKBASE-01",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Medium",
+   "reason": "With one file of the hooks folder missing, every shell guard of Claude Code is off instead of refusing",
+   "title": "A missing waitloop.js switches pre-bash off: the hook ends with exit 1, which lets the call run",
+   "location": [
+    "core/hooks/cc/pre-bash.js:9",
+    "core/hooks/cc/pre-bash.js:10",
+    "core/hooks/cc/session-start.js:9",
+    "core/hooks/cc/session-start.js:10",
+    "core/hooks/cc/stop.js:11",
+    "core/hooks/cc/stop.js:12",
+    "core/hooks/cc/sweep.js:29",
+    "core/hooks/cc/boot.js:39",
+    "core/hooks/cc/boot.js:42"
+   ],
+   "symbol": "loadLib and the requires after it",
+   "evidence": "Run (logs/HKBASE-t1.log), command git push --force: \"waitloop gone: pre-bash exit 1: Error: Cannot find module './waitloop'\"; also \"git gone: session-start exit 1\", \"git gone: stop exit 1\", \"wip gone: session-start exit 1\", \"wip gone: stop exit 1\", \"procscan gone: sweep exit 1\". boot.js:39: \"a missing module would otherwise exit 1, which lets the call run\".",
+   "scenario": "1. An interrupted install or an antivirus quarantine leaves hooks/cc without waitloop.js. 2. pre-bash.js loads lib.js through boot.js and then requires waitloop.js at top level, outside boot.js and lib.main. 3. Node ends with exit 1, which Claude Code treats as a hook error that does not block. 4. Every destructive or secret-reading command runs unchecked. Session start prints a stack on stderr and gives no context when git.js or wip.js is missing.",
+   "root_cause": "Only the modules lib.js requires are inside the guarded load; modules a hook requires itself at top level are not.",
+   "fix": "Let loadLib take the extra modules a hook needs (loadLib(HOOK, mode, [\"./spellings\", \"./waitloop\"])) and load them inside its try, or register an uncaught-error handler in boot.js that calls fail(failureMode, ...) until lib.main has started. Use it in pre-bash, session-start, stop and sweep.",
+   "fix_files": [
+    "core/hooks/cc/boot.js",
+    "core/hooks/cc/pre-bash.js",
+    "core/hooks/cc/session-start.js",
+    "core/hooks/cc/stop.js",
+    "core/hooks/cc/sweep.js",
+    "tests/hooks/hook-lib.test.mjs"
+   ],
+   "fix_skill": "tdd",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "In hook-lib.test.mjs replace the foreign.js-only test by a loop: for every module file in hooks/cc, delete it from a copy, run each hook, and expect the exit code and stream of CLIENT_FAILURE_REPORTS, never exit 1.",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-HKBASE-02",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Medium",
+   "reason": "Agents can hold a call for minutes or leave an endless background loop, and the sweep does not stop some of these loops later",
+   "title": "Common wait forms are not known: ping <host> -n 120, timeout /nobreak /t 120, timeout.exe 120 and a loop around [Threading.Thread]::Sleep",
+   "location": [
+    "core/hooks/cc/waitloop.js:3",
+    "core/hooks/cc/waitloop.js:9",
+    "core/hooks/cc/pre-bash.js:709",
+    "core/hooks/cc/pre-bash.js:712",
+    "core/hooks/cc/pre-bash.js:749"
+   ],
+   "symbol": "WAIT_COMMANDS, WAIT_WORD, WAIT_STATEMENT, SLEEP_STATEMENT",
+   "evidence": "Runs of pre-bash (logs/HKBASE-t1.log): exit 2 for \"ping -n 120 127.0.0.1\", \"timeout /t 120\" and a loop with Start-Sleep; exit 0 for \"ping 127.0.0.1 -n 120\", \"timeout /nobreak /t 120\", \"timeout.exe 120\", \"until grep -q x run.log; do ping 127.0.0.1 -n 6 > /dev/null; done\" (foreground and background) and \"while (-not (Test-Path x)) { [Threading.Thread]::Sleep(5000) }\" (foreground and background). Sweep dry run (logs/HKBASE-t4.log): stops the orphaned loops with Start-Sleep, \"ping -n 6 127.0.0.1\" and Thread.Sleep, not those with \"ping 127.0.0.1 -n 6\" and \"timeout /nobreak /t 5\". waitloop.js:3: \"a form one of them knows is never missed by the other\".",
+   "scenario": "1. sleep is refused, so the agent uses the usual Windows idiom ping 127.0.0.1 -n 60 or timeout /nobreak /t 60. 2. The pattern wants -n or /t directly after the program name. 3. The foreground call hangs for its whole time, or an unbounded background loop goes on after the session. 4. The sweep does not know the ping and timeout forms, so the orphan stays. The Thread.Sleep loop is known to the sweep but not to pre-bash, against the header.",
+   "root_cause": "WAIT_COMMANDS fixes the option position, and pre-bash builds its loop check from WAIT_COMMANDS without THREAD_SLEEP_CALL_START, which procscan.js adds.",
+   "fix": "In waitloop.js let words that are no statement end stand before the option: ping(?:\\.exe)?\\s+(?:[^\\s;&|]+\\s+){0,4}-n\\b, timeout(?:\\.exe)?\\s+(?:\\/nobreak\\s+)?\\/t\\b, and timeout.exe or, in PowerShell and cmd, timeout with a number and no command after it (GNU timeout 60 <command> stays free). Export one WAIT pattern with the Thread.Sleep call in it for both users, and give SLEEP_STATEMENT and WAIT_WORD the same forms.",
+   "fix_files": [
+    "core/hooks/cc/waitloop.js",
+    "core/hooks/cc/pre-bash.js",
+    "core/hooks/cc/procscan.js",
+    "tests/core/pre-bash.cases.json",
+    "tests/hooks/sweep.test.mjs"
+   ],
+   "fix_skill": "tdd",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Cases -> 2: the six forms above. Stay 0: ping 127.0.0.1 -n 2, ping example.com, timeout 60 npm test, rg \"timeout /nobreak\" src. One table of wait forms run through both pre-bash and the sweep.",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-HKBASE-03",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Medium",
+   "reason": "Ordinary Python and PowerShell spellings read or write another client's config or temp folder without a refusal",
+   "title": "Path.home().joinpath(...), Path(\"~\").expanduser() / ..., $env:HOMEPATH and os.environ.get(\"LOCALAPPDATA\") + Temp are not seen as another client's folder",
+   "location": [
+    "core/hooks/cc/spellings.js:7",
+    "core/hooks/cc/spellings.js:37",
+    "core/hooks/cc/spellings.js:39",
+    "core/hooks/cc/spellings.js:45"
+   ],
+   "symbol": "HOME_PREFIXES, HOME_CALLS, TEMP_CALLS, JOINER",
+   "evidence": "Runs of pre-bash, claude render (logs/HKBASE-t2.log): exit 2 for (Path.home() / '.codex'); exit 0 for \"print(Path.home().joinpath('.codex','config.toml').read_text())\", \"(Path('~').expanduser() / '.codex').exists()\", \"require('os').homedir().concat('/.codex')\", \"os.path.join(os.environ.get('LOCALAPPDATA'), 'Temp', 'codex')\" and Get-Content \"$env:HOMEPATH\\.codex\\config.toml\".",
+   "scenario": "1. The agent writes a short Python script that uses pathlib. 2. Path.home().joinpath(\".codex\", \"config.toml\") is the documented method form of the / operator. 3. After path.home() JOINER accepts a slash, a +, a comma or a space, but no method call. 4. The command runs and reads or changes the other client's files.",
+   "root_cause": "JOINER knows separators only, and the lists hold no expanduser() on Path(\"~\"), no HOMEPATH alone and no LOCALAPPDATA temp folder in code form.",
+   "fix": "Add \\.(?:joinpath|concat)\\(\\s*[quote]? to JOINER; add path('~').expanduser() in its quote styles to HOME_CALLS; add $env:homepath, ${env:homepath}, $homepath and %homepath% to HOME_PREFIXES (still after the longer homedrive+homepath forms); build the temp folder also as codeVariableSpellings(\"localappdata\") JOINER temp.",
+   "fix_files": [
+    "core/hooks/cc/spellings.js",
+    "tests/core/pre-bash.cases.json",
+    "tests/isolation/static.test.mjs"
+   ],
+   "fix_skill": "tdd",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Cases -> 2 with @@FOREIGN_CONFIG_REL@@ and @@FOREIGN_TEMP_NAME@@ for each form above. Stay 0: Path.home().joinpath(\"projects\"), and the same forms with this client's own folder.",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-HKBASE-04",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Medium",
+   "reason": "With two sessions in one project folder, one is told to continue or delete the other's working notes",
+   "title": "The stop check tells a session to finish or delete the wip memory of another session of the same folder",
+   "location": [
+    "core/hooks/cc/wip.js:57",
+    "core/hooks/cc/wip.js:58",
+    "core/hooks/cc/wip.js:61",
+    "core/hooks/cc/stop.js:345"
+   ],
+   "symbol": "findWipFile, isOtherSessionsWip",
+   "evidence": "Run (logs/HKBASE-t2.log): session \"mine\", wip.md in its launch folder's memory with \"originSessionId: other-session\": exit 2, \"wip memory exists. Use: ...wip.md: task finished and every finish check done → delete it; otherwise continue the work\". wip.js:58 returns the file without the isOtherSessionsWip test that wip.js:61 makes.",
+   "scenario": "1. Session A works on a long task in the project and keeps wip.md. 2. Session B is started in the same folder for a small task. 3. B is done; its stop is blocked with A's wip.md. 4. B's task is finished, so the text read as written says to delete the file (A loses its notes for the next compaction), or B goes on with A's work at the same time.",
+   "root_cause": "The check for another session's wip covers only folders the session moved into. The launch folder returns the file at once, and the message does not say that another session wrote it.",
+   "fix": "Keep the hit (a new session may resume an older wip), but return whether another session wrote it, and let stop.js then say: written by another session: leave it unless you took over its task; never delete it if that session may still run. Block for it only when this session touched the file since its start, or say it without a block.",
+   "fix_files": [
+    "core/hooks/cc/wip.js",
+    "core/hooks/cc/stop.js",
+    "tests/hooks/stop.test.mjs"
+   ],
+   "fix_skill": "tdd",
+   "clients": [
+    "claude"
+   ],
+   "test_idea": "stop.test.mjs: launch-folder wip with another originSessionId gives no advice to delete; with this session's id or none it blocks as today.",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-HKBASE-05",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Low",
+   "reason": "The time shown to the agent is wrong until the session ends, and the AI-attribution check of the session is silently off",
+   "title": "An empty or damaged session start file is never replaced: the elapsed time stays 00:00:00 for the whole session",
+   "location": [
+    "core/hooks/cc/user-prompt-submit.js:44",
+    "core/hooks/cc/user-prompt-submit.js:46",
+    "core/hooks/cc/stop.js:62",
+    "core/hooks/cc/session-start.js:190"
+   ],
+   "symbol": "user-prompt-submit handler",
+   "evidence": "Run (logs/HKBASE-t2.log) with an empty session-s1.start: three prompts one second apart all print \"elapsed 00:00:00\", and the file still has size 0. stop.js:62: \"if (startSeconds === null) return [];\".",
+   "scenario": "1. A power loss or a full disk leaves the .start file empty or filled with NUL bytes. 2. Each prompt finds the file, cannot read a time and counts from now. 3. The file exists, so nobody writes a new one. 4. The estimate and deadline skill sees no elapsed time, and the stop hook skips the check for attributed commits.",
+   "root_cause": "The code writes a start time only when the file is missing, not when its content is unusable.",
+   "fix": "Write the start file whenever readStartSeconds returns null, in user-prompt-submit.js and session-start.js (which has the same existsSync test).",
+   "fix_files": [
+    "core/hooks/cc/user-prompt-submit.js",
+    "core/hooks/cc/session-start.js",
+    "tests/hooks/user-prompt-submit.test.mjs"
+   ],
+   "fix_skill": "tdd",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Extend \"a corrupt start file counts from now\": after the first prompt the file holds epoch seconds, and a second prompt later shows more than 0.",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-HKBASE-06",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Low",
+   "reason": "A side file that fails stops the output that matters: workflow settings, resume task, git state, time and bypass note",
+   "title": "When the start file cannot be written, the whole session-start context and the prompt line are lost without a word",
+   "location": [
+    "core/hooks/cc/user-prompt-submit.js:48",
+    "core/hooks/cc/session-start.js:190",
+    "core/hooks/cc/fsutil.js:27"
+   ],
+   "symbol": "writeFileAtomic calls before writeOut",
+   "evidence": "Run (logs/HKBASE-t2.log) with a read-only temp folder: user-prompt-submit and session-start both end with exit 0 and print nothing; with the folder writable the same call prints \"now ... local\", the profile notice and \"workflow: defaults\".",
+   "scenario": "1. The disk is full, or antivirus holds the file longer than the 500 ms of retries. 2. writeFileAtomic throws. 3. main() logs to hooks.log (which fails on a full disk too) and ends with exit 0. 4. The agent starts without its workflow settings and does not know it.",
+   "root_cause": "The write comes before the output and its error is not caught where it happens.",
+   "fix": "Wrap the start-file and snapshot writes in a small helper that logs and goes on, so the output is always printed.",
+   "fix_files": [
+    "core/hooks/cc/user-prompt-submit.js",
+    "core/hooks/cc/session-start.js",
+    "tests/hooks/user-prompt-submit.test.mjs",
+    "tests/hooks/session-start.test.mjs"
+   ],
+   "fix_skill": "tdd",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Preload that makes fs.writeFileSync throw ENOSPC for *.start*: both hooks still print their first line.",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-HKBASE-07",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Low",
+   "reason": "Every call is refused and the only advice given cannot fix it",
+   "title": "An unusable temp folder is reported as an incomplete hooks folder, with the advice to reinstall",
+   "location": [
+    "core/hooks/cc/boot.js:41",
+    "core/hooks/cc/boot.js:44"
+   ],
+   "symbol": "loadLib",
+   "evidence": "Run (logs/HKBASE-t2.log) with TEMP below a file: \"hook pre-read: hooks folder incomplete or unusable (ENOTDIR: not a directory, mkdir '/mnt/a4/scratch/file/x/claude'). Use: reinstall this client.\"",
+   "scenario": "1. TEMP points to a drive that is gone or a folder without write access. 2. ensureTempDir throws in the same try as the module load. 3. All guards refuse every call and say to reinstall. 4. A reinstall changes nothing.",
+   "root_cause": "Two different failures share one catch and one text.",
+   "fix": "Give ensureTempDir its own try with a text such as: the temp folder <path> cannot be made (<error>). Use: ask the user to check the TEMP variable and the free disk space.",
+   "fix_files": [
+    "core/hooks/cc/boot.js",
+    "tests/hooks/hook-lib.test.mjs"
+   ],
+   "fix_skill": "tdd",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Guard run with TEMP, TMP and TMPDIR below a file: exit 2 and a text that names the temp folder, not a reinstall.",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-HKBASE-08",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Low",
+   "reason": "Two sweeps run at once, which the comment rules out; each starts a slow PowerShell process query",
+   "title": "Two shell calls at the same moment can both claim the quick sweep",
+   "location": [
+    "core/hooks/cc/quick-sweep.js:46",
+    "core/hooks/cc/quick-sweep.js:49"
+   ],
+   "symbol": "claimQuickRun",
+   "evidence": "Run (logs/HKBASE-t2.log): B has read the age of the outdated marker, then A claims, then B goes on: {\"A\":true,\"B\":true}.",
+   "scenario": "1. The marker is older than 5 minutes and two parallel calls both see that. 2. A renames it away and creates a new one. 3. B renames A's new marker away and creates another. 4. Both start sweep.js --orphans.",
+   "root_cause": "The age is checked before the rename, not on the file that was renamed. rotateLog in proc.js had the same fault and now checks after its rename.",
+   "fix": "After the rename, stat the claimed file: when it is recent, rename it back (or create the marker again) and return false. Add sweep\\.last\\.\\d+ to SESSION_FILE_PATTERN in sweep.js, so a file left by a killed hook goes too.",
+   "fix_files": [
+    "core/hooks/cc/quick-sweep.js",
+    "core/hooks/cc/sweep.js",
+    "tests/hooks/sweep.test.mjs"
+   ],
+   "fix_skill": "tdd",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "The interleaving above through a wrapped fs.statSync: only one claim is true and the marker keeps its new time.",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-HKBASE-09",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Low",
+   "reason": "The user is never told about a process that uses a CPU core, because it is already marked as reported",
+   "title": "A report about busy orphaned processes is lost for good when its queue file cannot be deleted or read",
+   "location": [
+    "core/hooks/cc/user-prompt-submit.js:29",
+    "core/hooks/cc/user-prompt-submit.js:31"
+   ],
+   "symbol": "takeBusyReports",
+   "evidence": "Run (logs/HKBASE-t2.log): with rmSync failing (EBUSY) the prompt prints only the time line, busy-orphans.json.101.tmp and busy-orphans.seen stay; with a cut-off JSON file the queue is dropped and busy-orphans.seen stays.",
+   "scenario": "1. The sweep queues a report and marks the process as seen. 2. The prompt hook takes and reads the queue. 3. Antivirus holds the renamed file, rmSync throws, and main() ends the hook. 4. The read reports are not printed, and the process stays in the seen file, so no later sweep reports it.",
+   "root_cause": "The delete stands outside the try, before the reports are returned, and the catch for an unreadable queue does not clear the seen file as the branch for an old queue does.",
+   "fix": "Put the delete in its own try (the sweep removes a leftover after 7 days) and remove SEEN_BUSY_FILE in the catch as well.",
+   "fix_files": [
+    "core/hooks/cc/user-prompt-submit.js",
+    "tests/hooks/sweep.test.mjs"
+   ],
+   "fix_skill": "tdd",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Preload where rmSync of busy-orphans.json.* throws: the prompt still shows the report. Broken JSON: the seen file is gone afterwards.",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-HKBASE-10",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Low",
+   "reason": "The user is asked to look at processes that ended hours ago",
+   "title": "Old busy-process reports are shown as current when a new one joins the queue",
+   "location": [
+    "core/hooks/cc/user-prompt-submit.js:24",
+    "core/hooks/cc/sweep.js:131",
+    "core/hooks/cc/sweep.js:133"
+   ],
+   "symbol": "BUSY_REPORT_MAX_AGE_MS, queueReports",
+   "evidence": "Run (logs/HKBASE-t4.log): the queue held process 204 and was 3 hours old, process 204 was not in the process list; a sweep added 300; the prompt then shows \"204 game.exe 99 % of a core ...; 300 other.exe 100 % of a core\".",
+   "scenario": "1. A long run without a new prompt queues a report at the start. 2. Hours later another sweep adds one, which rewrites the file and its time. 3. The one-hour limit looks at the file time only. 4. The next prompt names the ended process, whose PID may belong to another program by now.",
+   "root_cause": "The age is kept per file, not per report.",
+   "fix": "Store { text, at } per report (and read plain texts of older files as old), and filter by age in user-prompt-submit.js; or let queueReports drop queued entries whose process is not in the current list.",
+   "fix_files": [
+    "core/hooks/cc/user-prompt-submit.js",
+    "core/hooks/cc/sweep.js",
+    "tests/hooks/sweep.test.mjs"
+   ],
+   "fix_skill": "tdd",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "The run above as a test: only 300 is shown.",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-HKBASE-11",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Low",
+   "reason": "Removing a worktree or folder can fail for some seconds with \"in use\" by a hidden process",
+   "title": "The detached sweep keeps the project folder as its working directory, so Windows refuses to delete that folder meanwhile",
+   "location": [
+    "core/hooks/cc/quick-sweep.js:73",
+    "clients/codex/files/hooks/codex-adapter.mjs:632",
+    "clients/copilot/files/hooks/copilot-adapter.mjs:711",
+    "clients/opencode/files/hooks/guard-core.mjs:208"
+   ],
+   "symbol": "startOrphansRunIfDue, startDetached, startDetachedSweep",
+   "evidence": "quick-sweep.js:73: \"{ detached: true, stdio: 'ignore', windowsHide: true }\" has no cwd, nor have the three other starts; sweep.js and procscan.js hold no chdir. Read only; the lock itself needs Windows.",
+   "scenario": "1. A shell call in a worktree claims the sweep, which starts there. 2. The sweep and its PowerShell child run for some seconds (up to the 60 s budget). 3. The next call goes to the main repo and removes the worktree. 4. Windows does not delete a folder that is the working directory of a running process.",
+   "root_cause": "spawn takes the working directory of the caller when none is given.",
+   "fix": "Pass cwd: os.tmpdir() (or the hooks folder) in the four spawn calls; the sweep uses no relative paths.",
+   "fix_files": [
+    "core/hooks/cc/quick-sweep.js",
+    "clients/codex/files/hooks/codex-adapter.mjs",
+    "clients/copilot/files/hooks/copilot-adapter.mjs",
+    "clients/opencode/files/hooks/guard-core.mjs",
+    "tests/hooks/pre-bash.test.mjs"
+   ],
+   "fix_skill": "tdd",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "The stand-in sweep.js of \"the call that claims the quick sweep starts sweep.js\" also logs process.cwd(): it is not the project folder.",
+   "windows_only": true,
+   "verified_live": false
+  },
+  {
+   "id": "R4-HKBASE-12",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Low",
+   "reason": "Dead interface in files that every guard call loads",
+   "title": "Exports nothing uses: lib.BUSY_ORPHANS_NOTE, spellings.NAME_END, git.parsePorcelainZ",
+   "location": [
+    "core/hooks/cc/lib.js:18",
+    "core/hooks/cc/spellings.js:81",
+    "core/hooks/cc/git.js:67"
+   ],
+   "symbol": "module.exports",
+   "evidence": "grep over core, clients and tests: BUSY_ORPHANS_NOTE is used only through paths in proc.js:419, NAME_END only in spellings.js, parsePorcelainZ only in git.js.",
+   "scenario": "A reader takes them for a shared interface and keeps them stable for no user. No wrong result.",
+   "root_cause": "Left over when lib.js was split into modules.",
+   "fix": "Remove the three exports, or export parsePorcelainZ for a direct test of its rename entries and say so.",
+   "fix_files": [
+    "core/hooks/cc/lib.js",
+    "core/hooks/cc/spellings.js",
+    "core/hooks/cc/git.js"
+   ],
+   "fix_skill": "maintainable-code",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "None needed; the suite passes without them.",
+   "windows_only": false,
+   "verified_live": false
+  }
+ ]
+}

@@ -1,0 +1,31 @@
+{
+ "packet": "w3-scripts-p3",
+ "round": "r1a",
+ "verdict": "changes",
+ "issues": [
+  {
+   "task": "OAP-AUD4-W3-SCRIPTS-06",
+   "severity": "must",
+   "place": "core/scripts/workflow.mjs:759",
+   "problem": "With diff.autoRefreshIndex=false, git diff --numstat lists every binary file that only got a new time (an image, a DLL, any tracked binary touched by an editor or a build) as \"- - <file>\". Only text files are left out. review-kind therefore counts unchanged binaries as changed files: a clean tree is no longer \"none\", a docs-only change loses its \"docs only\" rule and goes to a reviewer agent when it is over the limit, and an untouched binary in a risky folder makes the change \"risky\". The new comment \"--numstat leaves such files out either way\" is wrong, and the new test covers a text file only.",
+   "proof": "Run in copies of the clone (logs w3sp3-r1a-head and w3sp3-r1a-base): one committed img.png with a new time. Before the commit: \"none: no changes\"; with 200 lines added to README.md \"self: docs only, 201 changed lines in 1 file (limit 80)\". At e7fcadd: \"self: 0 changed lines in 1 file (limit 80), no risky path, binary (0 lines): img.png\" and \"agent: 201 changed lines in 2 files (limit 80), binary (0 lines): img.png\". Plain git 2.43 shows the same: git -c diff.autoRefreshIndex=false diff --numstat HEAD prints \"-\\t-\\timg.png\", without the option it prints nothing.",
+   "change": "Keep the index untouched without the false entries, for example: drop a binary entry of a working-tree diff (HEAD, --base, empty tree) that GIT_OPTIONAL_LOCKS=0 git status --porcelain and a comparison of its blob id show as unchanged, or run the working-tree diff on a temporary copy of the index (GIT_INDEX_FILE), which gave no entry for the touched image and left .git/index as it was in a trial. Correct the comment, and add a touched binary file to the test (clean tree = none, docs-only stays docs only)."
+  },
+  {
+   "task": "OAP-AUD4-W3-SCRIPTS-05",
+   "severity": "must",
+   "place": "core/scripts/land.mjs:696",
+   "problem": "SCLAND-09 is only fixed for a removal that succeeds: the ignored files are named only when git worktree remove ends with 0. When git empties the worktree but cannot delete the folder itself, the ignored files are gone and nothing names them, although the list was already collected. That is the usual failure on Windows, the one the script's own header describes (a parent process whose current folder is inside the worktree).",
+   "proof": "Trial in a copy of the clone (log w3sp3-r1a-head): worktree with an ignored local.env in a folder whose parent refuses the delete. Result: failedStep cleanup, \"worktree remove failed (error: failed to delete '.../wt': Permission denied); run: ... worktree remove --force ...\", no warnings field; afterwards the folder exists and local.env does not.",
+   "change": "Add the warning also when the removal failed: name the ignored files that no longer exist as deleted, and those that are still there as files the printed worktree remove --force will delete. Add a test with a removal that empties the folder and then fails."
+  },
+  {
+   "task": "OAP-AUD4-W3-SCRIPTS-06",
+   "severity": "should",
+   "place": "core/skills/worktree-item-pipeline/scripts/merge_item.sh:40",
+   "problem": "The comment says that when ps -W lists nothing, the age decides (the lock counts as held). The script runs with set -o pipefail, so when ps itself fails the pipeline returns ps's failure whatever awk decides, land_holds returns not held, and merge_item.sh merges beside a running land.mjs.",
+   "proof": "bash -c 'set -o pipefail; false | awk \"{} END { exit !(found || NR < 2) }\"; echo $?' prints 1 (not held); with true in place of false it prints 0 (held).",
+   "change": "Keep the exit code of ps out of the result, for example { ps -W 2>/dev/null || true; } | awk ..."
+  }
+ ]
+}

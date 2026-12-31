@@ -1,0 +1,31 @@
+{
+ "packet": "w1-gb-B1",
+ "round": "r1a",
+ "verdict": "changes",
+ "issues": [
+  {
+   "task": "OAP-AUD4-W1-GUARD-06",
+   "severity": "must",
+   "place": "core/hooks/cc/pre-bash.js:1810",
+   "problem": "The guard is weaker for a names-only brace in an argument when the character before it is not in PATH_CHARACTER (] ! \" : = ~). The { now opens a block, so every word after it is lost to the command: BLOCK turns into allow for a secret read, a discard, --no-verify and a drive-root search. These forms are not in verdict_changes, and the result's notes say 'Weaker verdicts are only the ones listed'. A secret-reading or destructive block that becomes an allow is class 1 of the owner list.",
+   "proof": "Claude render, packet base against head, PowerShell, all BLOCK -> allow: rg [A-Z0-9]{20} .env ; rg AKIA[A-Z0-9]{16} .env ; rg --% [A-Z]{3} .env ; rg [0-9]{3} C:/ ; rg foo -g !{dist}/** C:/ ; git clean -e !{dist} -fdx ; git --% clean -e [Bb]{in} -fdx ; git add src/[ab]{c,d} .env ; git commit -m \"x\"{y} --no-verify ; git commit --trailer=a={y} --no-verify ; ask -> allow: git config alias.x={y} --global (logs rgb1a-1, -2, -4, -5, -6). Run in PowerShell 7 on a scratch file: rg --% [A-Z]{3} .env prints the secret line. Limit of the harm: without --% PowerShell hands {3} to a program as -encodedCommand ... -inputFormat xml, so rg and git clean stop with an option error there; the hole that really runs is the --% form.",
+   "change": "In bracesStayInWord keep BRACED_NAMES in the word of an argument after ] and ! too (not after a [type] cast such as ForEach([scriptblock]{yarn}), which must stay a block), and after a quote, : or = where the word is a plain argument and no -Name: parameter, hashtable key or switch label; or let the words after a glued block still count as words of the command. Add cases for rg [A-Z0-9]{20} .env, rg [0-9]{3} C:/ and git clean -e !{dist} -fdx. List every form that still gets weaker in verdict_changes and correct the notes."
+  },
+  {
+   "task": "OAP-AUD4-W1-GUARD-30",
+   "severity": "must",
+   "place": "core/hooks/cc/pre-bash.js:8206",
+   "problem": "unknownCommandWordsReason no longer asks for a ${x:-a b} or ${x:+a b} command name, on the ground that 'its words are read'. When the words are variables themselves they cannot be read: withExpansionWords builds them with refs: [] and expansions: [], so $DEFAULT counts as a known literal command name and nothing asks. The ask is lost, and the forms are not in verdict_changes.",
+   "proof": "Bash, claude render, ask at the packet base -> allow at head: ${RUN:-$DEFAULT $FLAGS} \"$@\" ; ${RUN:-$TOOL $SUB} ; ${CMD:-$DEF $x} $args ; sudo ${x:-$CMD $y} ; env ${x:-$CMD $y} ; xargs ${x:-$CMD $y}. The twins still ask: ${RUN:-$DEFAULT} \"$@\" ; $DEFAULT $FLAGS ; sudo $CMD $y (logs rgb1a-3, -4, -6). In real bash with a git stub, DEFAULT=git; FLAGS=stash; ${RUN:-$DEFAULT $FLAGS} runs git stash.",
+   "change": "In withExpansionWords give each piece the refs (and unresolved state) of the part of the token it comes from, so a piece with a $ in it is a computed word; then ${RUN:-$DEFAULT $FLAGS} asks as $DEFAULT $FLAGS does and ${PAGER:-less -R} still passes. Add ${RUN:-$DEFAULT $FLAGS} \"$@\" as an ask case (with its line in BASH_ONLY_ASKS if the adapter tests need one)."
+  },
+  {
+   "task": "OAP-AUD4-W2-GUARD-34",
+   "severity": "should",
+   "place": "core/hooks/cc/pre-bash.js:9329",
+   "problem": "The commit says (Get-Process).Where({ }) picks processes by name as | Where-Object does, but that holds only when the block is the only argument and the result goes straight to a pipe or .ForEach(. With the mode argument the finding names, or with .Kill() on the result, the stop by name still passes.",
+   "proof": "PowerShell, allow at head: (Get-Process).Where({$_.Name -eq 'node'},'First') | Stop-Process ; (Get-Process).Where({$_.Name -eq 'node'}, 'First').ForEach({$_.Kill()}) ; (Get-Process).Where({$_.Name -eq 'node'}).Kill() ; foreach($p in (Get-Process).Where({$_.Name -eq 'node'})){$p.Kill()}. BLOCK for the twins (Get-Process | Where-Object {$_.Name -eq 'node'}).Kill() and foreach($p in (Get-Process | Where-Object {$_.Name -eq 'node'})){$p.Kill()} (logs rgb1a-1, -2). They were allowed at the packet base too, so nothing got weaker.",
+   "change": "Keep the lookup through the words between the block's } and the method's ) (, 'First'), and treat a .Where block after a process listing as a by-name lookup for the kills of the same command line, as filtersLookup does for | Where-Object; or narrow the commit subject and the why to the forms covered."
+  }
+ ]
+}

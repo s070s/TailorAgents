@@ -1,0 +1,162 @@
+{
+ "unit": "G1SCLAND",
+ "verdicts": [
+  {
+   "id": "R4-G1SCLAND-01",
+   "verdict": "confirmed",
+   "severity": "Medium",
+   "why": "Ran a full landing: a file with 'keep me' CR CR LF and 'progress 1' CR 'progress 2' was landed with ok:true and origin's main has lost 'keep me' and 'progress 1'. Such files are rare and git history keeps the text, so Medium.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "script and test",
+   "better_fix": "The proposed pattern works: tried on 7 inputs (CR CR LF, lone CR, CR at the end, empty), every byte is kept, and 20 MB take 0.1 s. Keep the joined-equals-input check as the safety net.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-G1SCLAND-02",
+   "verdict": "confirmed",
+   "severity": "Medium",
+   "why": "Ran a full landing with the same new c.json on both sides: ok:true, pushed, and the file holds two JSON objects. Keeping both sides of an empty-base block is the script's documented design (header lines 6-7, tests), but reference.md:32 promises 'append-only', which add/add is not.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "script, text and test; it only refuses more",
+   "better_fix": "Do only the land.mjs part: stop when a conflicted path has no stage 1 entry. Do not refuse whole-file empty-base blocks in merge-keep-both.mjs: the tests 'two table rows, two list items...' and '--theirs-first' use exactly such files and expect exit 0. Lines inserted at one spot in code stay allowed and are named through the report field of finding 08.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-G1SCLAND-03",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Ran a landing where both sides add '## d' and then a line of their own: the heading stands twice, exit 0. diff3 keeps the common lines in both sides, and the script compares only with the base.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "script and test",
+   "better_fix": "Do not keep every common start once: two entries that begin alike (both '  {', then id 1 or id 2) are joined correctly today and would lose an opening line. Keep the common start once only for blank lines and Markdown headings; leave everything else as it is.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-G1SCLAND-04",
+   "verdict": "confirmed",
+   "severity": "Medium",
+   "why": "Ran both scripts with 'node -e \"process.exit(3)\" | tail -5': land.mjs gave gateExit 0, ok:true and pushed; gated-push.mjs gave PASS and pushed:true. The pre-bash guard lets both commands through. The skill's own gate form has no pipe, so Medium.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "scripts, text and tests; a stricter gate",
+   "better_fix": "As proposed. With pipefail a gate that ends in '| head' or '| grep -q' can fail with 141 although it is fine (yes | head -1 gave 141): say so in reference.md together with 'no tail needed'. Only an unquoted single | may be refused in gated-push.mjs, never ||, which reference.md sends to --step.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-G1SCLAND-05",
+   "verdict": "confirmed",
+   "severity": "Medium",
+   "why": "Ran it with a fake gh whose first list holds one completed success 5 minutes old and whose later lists add a failing run: one 'run list' call, PASS, exit 0. Neither branch nor event is asked for. A false green, but it needs the same commit on two branches, so Medium.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "script, text and test",
+   "better_fix": "As proposed, with --branch optional: without it the present behaviour and its test ('does not wait to settle on old completed runs') stay. With it, pass --branch to gh run list as well.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-G1SCLAND-06",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Ran it with a fake gh that lists a failing 'tests' run from the third look on: two looks, then PASS and exit 0. R4-SKGATE-13 is the same kind of gap in ci_watch.sh, another file with its own code, so this is not a duplicate.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "script and test",
+   "better_fix": "As proposed, with one settle wait before the last look (a workflow_run job appears some seconds after the first run ends), skipped when the runs were already settled at the start.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-G1SCLAND-07",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "land.mjs:437 returns the short id, SKILL step 6 asks for testedSha, which land never prints, and ci-check.mjs:75 passes the value on unchanged; with a fake gh that knows only full ids it ends in 'no CI run found'. That GitHub's head_sha needs the full id was not tried live, but ci_watch.sh:15 expands the id for that reason. Never a false green.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "script, text and test",
+   "better_fix": "Leave mergeSha short (two land tests compare it with rev-parse --short) and add a field with the full id, named in SKILL step 6 and reference.md. In ci-check.mjs do not refuse short ids (its tests use 'abc'): add 'give the full commit id' to the 'no CI run found' note when --sha has fewer than 40 characters.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-G1SCLAND-08",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "In the trial landings with a resolved conflict the JSON had ok:true, detail null and no other hint; land.mjs:201-207 uses only status and stderr of the resolver. The gate ran on the result, so Low.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "script, text and test",
+   "better_fix": "",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-G1SCLAND-09",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Ran it: after a local merge without a push, land says 'feature is not ahead of main: nothing to land', state 'nothing changed', no word about the missing push. reference.md:37 explains the 'not ahead' stop only for a run that printed its state.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "script, text and test",
+   "better_fix": "As proposed; also name the case only when a merge commit on the base has the branch tip as its second parent, so a new branch without commits keeps the plain text. Keep the words 'not ahead' (a test matches them).",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-G1SCLAND-10",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Ran land.mjs with a preload that answers the first mkdir of land.lock with EPERM: failedStep 'internal' and a stack trace after a passed gate, nothing merged. tasks.mjs:254 treats these codes as busy for the same kind of lock. How often Windows gives the code is not known.",
+   "how": "run",
+   "route": "fix-here-win",
+   "route_why": "lock code for Windows error codes; run the land tests there",
+   "better_fix": "",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-G1SCLAND-11",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Ran it with merge.ff=only and a moved main: failedStep merge-main, 'Not possible to fast-forward, aborting', main and branch unchanged. With --ff added in a copy the same landing succeeds.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "one git option and a test",
+   "better_fix": "",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-G1SCLAND-12",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Ran it with a git wrapper that translates the message: a landing into a remote without main stops at checks instead of going on. Rare on Windows: the file list of the Git for Windows installer leaves the translations out, so only another git build (such as MSYS2's own) is affected. No wrong push, so Low, at the bottom of the class.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "script and test",
+   "better_fix": "Prefer the message-free way: ls-remote --exit-code for the missing branch and push --porcelain for the rejection. If the environment is used, set it only for the fetch and the push, not in git() as a whole, so that commit and merge hooks keep the user's locale.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-G1SCLAND-13",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Ran it: gh:name_corp ends in the usage error, exit 2, nothing changed. Managed GitHub accounts do have the form name_shortcode, and an underscore is harmless inside the helper string.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "pattern and test",
+   "better_fix": "",
+   "duplicate_of": "",
+   "settles": ""
+  }
+ ],
+ "new_findings": []
+}

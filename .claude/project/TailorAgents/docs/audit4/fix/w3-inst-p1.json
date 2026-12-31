@@ -1,0 +1,121 @@
+{
+ "packet": "w3-inst-p1",
+ "tasks": [
+  {
+   "task": "OAP-AUD4-W3-INST-02",
+   "outcome": "fixed",
+   "commits": [
+    "sync: a Claude sync from a PC with less no longer drops marketplaces and secret names other PCs need, exports only user plugins without local paths, and never empties the repo's settings.json",
+    "sync: a chosen Claude plugin that still waits for its private marketplace keeps the marketplace and its secret names in the repo",
+    "sync: plugins.json lists marketplaces and plugins by name also when nothing is kept from the repo, so two PCs no longer swap them"
+   ],
+   "why": "INCLAUDE-01: plugins.json and extraKnownMarketplaces keep the repo's entry of a marketplace this PC lacks while a plugin kept from the repo comes from it; superpowers-dev, which no plugin uses, still leaves with a sync from a PC without it, as D-37 wants; Test-KeptRepoPlugin (D-113) is unchanged. plugins.json lists marketplaces by name, as it does plugins, so PCs do not swap them. INCLAUDE-03: a recorded env name, a setting path without a list position, and the key of a marketplace that a plugin of the exported plugins.json or settings.json uses stay when this PC does not hold them, and leave when it holds a plain value; statusLine without its command goes back into the export. The cost: a name nobody needs any more has to be deleted by hand, so sync prints the kept names (handover for the manual). INCLAUDE-05: only user-scope plugins are exported, old project entries leave, and Install-Plugin no longer skips a chosen plugin because of a project entry. Add-ClientInventoryItem was left as it is on purpose: the inventory it builds also decides what the merge and uninstall remove, and a plugin it offers from a project entry is now really installed when chosen. INCLAUDE-11: the path key is left out, the rest passes ConvertTo-PortableNode, and Install-Plugin expands the tokens again. G2ININSTALL-07: Read-LiveConfig in sync.ps1 gives nothing for an empty file (absent, repo copy untouched) and stops with the path for null, a list or broken JSON; {} stays valid. The functions were loaded one by one into an own pwsh trial (no repo script ran) with the old and the new code: every case was wrong before and right after. Review round 1 (second commit): a PC that had chosen the plugin of a private marketplace and not added the marketplace yet still dropped the marketplace, its settings key and, for a plugin outside the inventory, its plugins key, because only plugins missing from the live enabledPlugins were counted. Now every plugin the exported settings.json names counts, in both files; without a settings export (live file empty or absent) the repo's settings.json, which stays, is read for it. Trial: the names were lost before and stay after, with the plugin in and outside the inventory, also with an empty live settings.json; a marketplace no plugin uses still leaves, so does one whose plugin this PC removed, and the repo's real settings.json with its keys outside lists reversed comes back byte for byte. Test-KeptRepoPlugin is unchanged. Review round 2 (third commit): the sort by name did nothing when all entries had one type, because pwsh then sorts a converted copy; both [Array]::Sort calls now cast the items to [object[]] (the one for the plugins had the defect before this packet). Trial: zoo, market and z@zoo, a@market came out unsorted before and sorted after, a list with a kept repo entry, with one entry and with none is as before, and the repo's real plugins.json with both lists reversed comes back byte for byte, which it did not before.",
+   "tests": [
+    "tests/install/sync-claude.test.mjs > sync claude: keeps the marketplace of a kept repo plugin in both files, and drops one no plugin comes from (skips here, needs pwsh)",
+    "tests/install/sync-claude.test.mjs > sync claude: keeps the recorded secret names this PC does not hold, with the setting that waits for one, and says so (skips here, needs pwsh)",
+    "tests/install/sync-claude.test.mjs > sync claude: a chosen plugin in the inventory that waits for its private marketplace keeps the marketplace and its secret names (skips here, needs pwsh)",
+    "tests/install/sync-claude.test.mjs > sync claude: a chosen plugin outside the inventory that waits for its private marketplace keeps the marketplace and its secret names (skips here, needs pwsh)",
+    "tests/install/sync-claude.test.mjs > sync claude: exports only user-scope plugins, one entry each, and no folder path of this PC (skips here, needs pwsh)",
+    "tests/install/sync-claude.test.mjs > sync claude: an empty settings.json is absent and leaves the repo copy; one that is no JSON object stops the sync and is named (skips here, needs pwsh)",
+    "tests/install/claude.test.mjs > install claude installs a chosen plugin that plugins.json also or only lists at project scope, and expands a home folder in a marketplace address (skips here, needs pwsh)",
+    "tests/install/sync-claude.test.mjs > sync claude: lists the marketplaces and plugins of this PC by name in plugins.json when nothing is kept from the repo (skips here, needs pwsh)"
+   ],
+   "red_first": false,
+   "verdict_changes": [],
+   "renamed_tests": [],
+   "windows_checks": [
+    "changed without a Windows run: `node tools/run-tests.mjs tests/install/sync-claude.test.mjs tests/install/claude.test.mjs`; `sync.ps1 -Client claude -DryRun` on a real PC"
+   ],
+   "options": [],
+   "patch": ""
+  },
+  {
+   "task": "OAP-AUD4-W3-INST-03",
+   "outcome": "fixed",
+   "commits": [
+    "sync: Claude, Copilot and OpenCode exports keep the repo's key order at every depth, so a PC with another order no longer moves whole blocks of the diff"
+   ],
+   "why": "Get-RepoOrderedNode in sync.ps1 orders the keys of every object as the repo copy has them, new keys last, lists left alone. Format-LayoutJson calls it (Copilot settings.json and mcp-config.json, opencode.json), Claude's settings.json and OpenCode's env.json call it directly. Own pwsh trial: the repo's real files of the three clients with all object keys outside lists reversed at every depth came back byte for byte; the old code moved the blocks in the small cases.",
+   "tests": [
+    "tests/install/sync-claude.test.mjs > sync claude: writes settings.json in the repo's key order at every depth, new keys last, so a sync without a change moves nothing (skips here, needs pwsh)",
+    "tests/install/sync-copilot.test.mjs > sync copilot keeps the repo's key order in settings.json and mcp-config.json, so a PC with another order moves nothing (skips here, needs pwsh)",
+    "tests/install/sync-opencode.test.mjs > sync opencode keeps the repo's key order in opencode.json and env.json, so a PC with another order moves nothing (skips here, needs pwsh)"
+   ],
+   "red_first": false,
+   "verdict_changes": [],
+   "renamed_tests": [],
+   "windows_checks": [
+    "changed without a Windows run: `node tools/run-tests.mjs tests/install/sync-claude.test.mjs tests/install/sync-copilot.test.mjs tests/install/sync-opencode.test.mjs`"
+   ],
+   "options": [],
+   "patch": ""
+  },
+  {
+   "task": "OAP-AUD4-W3-INST-05",
+   "outcome": "fixed",
+   "commits": [
+    "install: a Copilot settings.json or mcp-config.json that does not parse no longer stops the last install steps, it is reported once"
+   ],
+   "why": "Read-MergedConfig in clients/copilot/install.ps1 reads both files for the closing checks; for text that does not parse the model and secret steps of that file are skipped, because the merge already reported it. A file with comments is still read. Own pwsh trial of Complete-ClientInstall: the old code threw 'Conversion from JSON failed', the new one reaches the sign-in step; empty and commented files keep their steps. Claude hands over the document its merge read and Codex reads its config.toml there as plain text, so neither has the defect; OpenCode has it, see needs_files.",
+   "tests": [
+    "tests/install/copilot.test.mjs > install copilot over a settings.json and mcp-config.json that do not parse reports each once and still ends with its last steps (skips here, needs pwsh)"
+   ],
+   "red_first": false,
+   "verdict_changes": [],
+   "renamed_tests": [],
+   "windows_checks": [
+    "changed without a Windows run: `node tools/run-tests.mjs tests/install/copilot.test.mjs`"
+   ],
+   "options": [],
+   "patch": ""
+  },
+  {
+   "task": "OAP-AUD4-W3-INST-06",
+   "outcome": "fixed",
+   "commits": [
+    "sync: an empty Copilot or OpenCode config file counts as absent and leaves the repo copy, one that is no JSON object is named in the error",
+    "tests: the note on date-like texts stands above its OpenCode sync test again, and the empty-file tests have their own"
+   ],
+   "why": "Copilot's and OpenCode's exports read through Read-LiveConfig, the reader made for the Claude part of W3-INST-02: an empty file prints 'absent: <name> (empty on this PC; ...)', the other file is still exported, and null, a list or broken JSON stops the sync with the path before anything is written. Own pwsh trial, old and new code: 'Cannot index into a null array', 'You cannot call a method on a null-valued expression' and the missing Keys property are gone. Review round 1 (second commit): the misplaced comment in sync-opencode.test.mjs is back above its test.",
+   "tests": [
+    "tests/install/sync-copilot.test.mjs > sync copilot: an empty mcp-config.json is absent, leaves the repo copy and does not stop the export of settings.json; a broken one is named (skips here, needs pwsh)",
+    "tests/install/sync-copilot.test.mjs > sync copilot: an empty settings.json is absent, leaves the repo copy and does not stop the export of mcp-config.json; a broken one is named (skips here, needs pwsh)",
+    "tests/install/sync-opencode.test.mjs > sync opencode: an empty env.json is absent, leaves the repo copy and does not stop the export of opencode.json; a broken one is named (skips here, needs pwsh)",
+    "tests/install/sync-opencode.test.mjs > sync opencode: an empty opencode.json is absent, leaves the repo copy and does not stop the export of env.json; a broken one is named (skips here, needs pwsh)"
+   ],
+   "red_first": false,
+   "verdict_changes": [],
+   "renamed_tests": [],
+   "windows_checks": [
+    "changed without a Windows run: `node tools/run-tests.mjs tests/install/sync-copilot.test.mjs tests/install/sync-opencode.test.mjs`"
+   ],
+   "options": [],
+   "patch": ""
+  },
+  {
+   "task": "OAP-AUD4-W3-INST-09",
+   "outcome": "fixed",
+   "commits": [
+    "install: a recorded left-out tool that is no longer an optional member of its group is ignored instead of stopping every install"
+   ],
+   "why": "Select-KnownName keeps a left-out name only when Get-GroupMember of that group lists it, the same test Resolve-InventoryName makes; install.ps1 and setup.ps1 both use it. A new -Optional value with such a name is still refused. Own pwsh trial over the rendered claude and codex inventories: the old code threw 'hyperfine is not a member of group terminal-for-you', the new one keeps terminal-for-you:-bat; also with bat made essential and with a group name that is an item now.",
+   "tests": [
+    "tests/install/toolkit.test.mjs > toolkit: a recorded left-out name that is no optional member of its group is ignored, not refused; -Optional still refuses it (skips here, needs pwsh)"
+   ],
+   "red_first": false,
+   "verdict_changes": [],
+   "renamed_tests": [],
+   "windows_checks": [
+    "changed without a Windows run: `node tools/run-tests.mjs tests/install/toolkit.test.mjs`"
+   ],
+   "options": [],
+   "patch": ""
+  }
+ ],
+ "needs_files": [
+  "tests/install/sync-opencode.test.mjs (changed: the tests of clients/opencode/sync.ps1)",
+  "clients/opencode/install.ps1 (not changed: Add-MissingSecretStep reads a broken opencode.json again and throws as Copilot's did, R4-INOPENCODE-10, task W3-INST-07; Read-MergedConfig is the pattern)",
+  "docs/MANUAL.md, docs/CLIENT-FACTS.md (texts in handover/w3-inst-p1.md)"
+ ],
+ "notes": "red_first is false because the installer tests need pwsh and skip here; each defect was seen in an own pwsh trial of the old functions before the new ones were tried. W3-INST-06 also settles R4-INOPENCODE-11 (empty and broken opencode.json or env.json, task W3-INST-08). The test 'install claude names a private marketplace as a manual step and skips its plugins' keeps its checks; its script moved into runPluginStep, which now also sets $ConfigDir because Install-Plugin expands path tokens. Scoped run (tests/install files of the change, isolation/static, render-fresh, repo): 87 pass, 165 skip, 0 fail. ps-check: 0 findings. Nothing here deletes, moves or overwrites files on the PC, so there is no patch file. Review round 1: scoped run (sync-claude, sync-opencode, isolation/static, repo) 69 pass, 60 skip, 0 fail; ps-check 0 findings; the new sync tests skip here, so the behaviour is proven by the pwsh trial of the single functions, not by the tests. Review round 2: scoped run (sync-claude, isolation/static, repo) 69 pass, 29 skip, 0 fail; ps-check 0 findings."
+}

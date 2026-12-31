@@ -1,0 +1,138 @@
+{
+ "unit": "CFCOPILOT",
+ "verdicts": [
+  {
+   "id": "R4-CFCOPILOT-01",
+   "verdict": "confirmed",
+   "severity": "Medium",
+   "why": "Run CFCOPILOT-v1: config.json is refused; mcp-config.json, providers.json, mcp-oauth-config/a.json and mcp-secrets/index.json pass pre-read, and the two of them tried with Get-Content pass pre-bash. The docs page (read again) says providers.json holds keys as plain text. No D-nn accepts it. Medium stays: it needs a token kept in those files, which Windows Credential Manager makes less usual.",
+   "how": "run",
+   "route": "fix-here-win",
+   "route_why": "adds refusals to the guard data; path matching needs one check on Windows",
+   "better_fix": "The proposed replacement is only half safe. In Copilot CLI 1.0.117 (run offline in a scratch home) `copilot mcp list` and `copilot mcp get <name>` mask values, but `copilot mcp list --json` and `copilot mcp get <name> --json` print env and header values in clear, as `--show-secrets` does, and the guard passes all three (CFCOPILOT-v1). Refuse --json and --show-secrets on `copilot mcp list|get`, and word the `use` text as `copilot mcp list` or `copilot mcp get <name>` without --json. For folder entries also extend CREDENTIAL_PATH_ENTRY in client.js (it rejects a trailing /; hook-lib.test.mjs:811 pins that for `<config>/` alone, keep it) and credentialPathCases in tests/core/pre-bash-cases.mjs. COPILOT_PROVIDERS_CONFIG can move providers.json; a variable that names the file itself is not expressible today.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-CFCOPILOT-02",
+   "verdict": "confirmed",
+   "severity": "Medium",
+   "why": "Run CFCOPILOT-v1: writing disableAllHooks true to .claude/settings.json and .claude/settings.local.json passes pre-edit-write, the same text in .github/copilot/settings.json is refused. `copilot help config` of 1.0.117 says hooks and disableAllHooks are also read from both .claude files, and that the key in the primary repository's settings disables user hooks. Shell writes into a repo are refused for another reason, so the edit tool is the open way.",
+   "how": "run",
+   "route": "fix-here-win",
+   "route_why": "adds a refusal to a guard; path forms need one check on Windows",
+   "better_fix": "",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-CFCOPILOT-03",
+   "verdict": "confirmed",
+   "severity": "Medium",
+   "why": "The help text inside Copilot CLI 1.0.117 says: a lone $ opens $SHELL, or %COMSPEC% on Windows. phrases.json:128 and ASK_HINT send the owner there with a PowerShell command. git push still works in cmd.exe; Remove-Item, its aliases and $env: forms do not. Read from the shipped help and docs, not tried on Windows.",
+   "how": "run",
+   "route": "fix-here-win",
+   "route_why": "text and hint fix; the shell needs one look on Windows",
+   "better_fix": "Better than the pwsh detour: offer `! <command>`. The 1.0.117 help says a prompt that starts with ! runs the command without the agent, on Windows in PowerShell with powershellFlags (cmd.exe only when no PowerShell is found), and adds the command and its output to the conversation, so the agent also sees the result. Keep `$`, then pwsh, as the second way for interactive commands. The online reference says the output is not added; the installed version's help says it is, so check that on the PC. Also change the copies in docs/CLIENT-FACTS.md:121 and :153 and .agents/project/DESIGN.md:30.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-CFCOPILOT-04",
+   "verdict": "confirmed",
+   "severity": "Medium",
+   "why": "The CLI reference states that a custom agent run as a subagent gets no AGENTS.md unless include-custom-instructions is true, and recommends it for agents that edit or review code. The rendered agent files do not have it, and the bodies in core/agents do not tell the agent to read AGENTS.md. The runtime of 1.0.117 holds the field name, so the PC's version knows it.",
+   "how": "read",
+   "route": "fix-here-win",
+   "route_why": "agent frontmatter text; one live subagent run on the PC shows the effect",
+   "better_fix": "",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-CFCOPILOT-05",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "The how-to page says the CLI can still add default tools to a restricted list and that strict-tools-list: true omits them for delegated subagents; the 1.0.117 runtime holds the field name. The rendered searcher has only tools: [read, search]. Which tools are added was not seen, so Low is right. D-17 accepts writes through the reviewer's shell, not extra tools for the searcher.",
+   "how": "read",
+   "route": "fix-here-win",
+   "route_why": "needs a look on the PC at the tools each agent then gets",
+   "better_fix": "Do the searcher now: it needs no shell tools, so nothing can go missing. Add the field to implementer and reviewer only after the PC check that read_powershell and the other shell session tools stay.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-CFCOPILOT-06",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "The render of optimize-performance has the sentence (CFCOPILOT-v1), and core/rules/global.md:26 forbids stopping a process the session did not start. The same sentence is in the OpenCode and Codex phrases. No D-nn covers it.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "skill text; it makes the text stricter, no safety line is weakened",
+   "better_fix": "",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-CFCOPILOT-07",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "The rendered skill line names playwright and microsoft-docs only, while mcp-config.json, config.toml and opencode.json all define ghidra-mcp and rea, disabled. Claude's fresh-pc-setup-3 names them. Same defect as R4-SKFRESH-12 and, for OpenCode, R4-CFOPENCODE-09 in other units.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "skill text",
+   "better_fix": "Point to the inventory's mcp list instead of naming servers, and say that install.ps1 adds only the servers this PC chose: today's text also claims microsoft-docs on a PC that did not choose it. Fix once together with R4-SKFRESH-12.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-CFCOPILOT-08",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Run with Copilot CLI 1.0.117 in a scratch home: with playwright in disabledMcpServers and a trusted project whose .mcp.json defines playwright, `copilot mcp list` shows the workspace server as disabled; a server of another name in the same file is enabled; `copilot mcp enable playwright` cleared the user setting and turned it on.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "skill text",
+   "better_fix": "",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-CFCOPILOT-09",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Merge-SubagentSetting lets the repo win for effortLevel, settings.json defines it for all three agents, and tests/install/copilot.test.mjs:152 expects high after the install. global-9 and the three frontmatter comments say model and effort are set per PC.",
+   "how": "read",
+   "route": "fix-here",
+   "route_why": "text fix only; keeping the PC's effort instead would be an owner decision (config value)",
+   "better_fix": "",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-CFCOPILOT-10",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "localInstructionFile is used only by pre-edit-write.js:34, no skill, hook or Orient step names AGENTS.local.md, the Copilot instructions page does not list it, and the 1.0.117 runtime does not hold the name. The Codex text only says git-ignored, not read. Overlaps R4-CFCODEX-04, which rates it Medium; merge the two and settle one severity.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "rule text or one session-start line",
+   "better_fix": "Prefer the session-start line: it works without the agent remembering a step. Drive it by a client.json flag (R4-CFCODEX-04 proposes the same) and leave Claude out, which loads its own file.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-CFCOPILOT-11",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "`copilot help commands` of 1.0.117 describes /usage as session usage metrics and statistics, and the reference lists tokens and AI credits, no plan limit. The slot asks for its limit lines. The same slot already tells the agent to ask the user for the plan limits, so little is lost. The command itself was not run in a session.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "skill text",
+   "better_fix": "Name the figure that exists: `copilot help config` says footer.showQuota shows account-wide Copilot plan usage in the footer (off by default, toggled with the quota item of /statusline). Ask the user to read that; say that Copilot shows no 5-hour or weekly window unless a check on the PC finds one.",
+   "duplicate_of": "",
+   "settles": ""
+  }
+ ],
+ "new_findings": []
+}

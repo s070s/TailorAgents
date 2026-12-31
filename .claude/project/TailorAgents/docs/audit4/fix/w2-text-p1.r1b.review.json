@@ -1,0 +1,23 @@
+{
+ "packet": "w2-text-p1",
+ "round": "r1b",
+ "verdict": "changes",
+ "issues": [
+  {
+   "task": "OAP-AUD4-W2-TEXT-04",
+   "severity": "must",
+   "place": "/home/user/a4/work/fix/w2-text-p1.json:88",
+   "problem": "The Windows check for this task cannot pass as written. It asks for `Start-Sleep 45` to come back after about 30 s \"without a guard refusal\", but the pre-bash guard refuses that command on Codex before it runs. Whoever runs the list on the PC gets a refusal and never sees the 30 s hand-back, which was only seen on Linux and is what the check has to settle.",
+   "proof": "logs/r1b-w2textp1-sleep.log, codex render of HEAD through hooks/codex-adapter.mjs pre-tool: `Start-Sleep 45` (tool names Bash and exec_command) -> deny \"a sleep-based wait loop or long sleep polls instead of waiting for the job\"; `ping -n 46 127.0.0.1` and `pwsh -Command \"Start-Sleep 45\"` -> the same deny; `node -e 'setTimeout(()=>{},45000)'` -> silent (allowed). logs/r1b-w2textp1-try.log: write_stdin with empty chars and wait with a cell_id -> silent, so the rest of the check is right.",
+   "change": "In windows_checks of the result file replace `Start-Sleep 45` with `node -e 'setTimeout(()=>{},45000)'`. No commit needs to change."
+  },
+  {
+   "task": "OAP-AUD4-W2-TEXT-01",
+   "severity": "should",
+   "place": "core/rules/global.md:26",
+   "problem": "The bytes for the recipe were freed by merging two rules with different deadlines, and the result file calls the second one a repeat. Before: every started process stops before the session ends, and only a load generator or helper process stops before the report. Now every started process stops before the report, on all four clients. On Claude the rules allow a dev server through the preview tools (global-5), so an agent that starts a preview for the owner to look at must now stop it before the report that points to it.",
+   "proof": "git show e7a3833 -- core/rules/global.md: \"before the session ends stop every process it started ... a load generator or helper process you start is recorded by PID at start and stopped by PID before your report\" became \"before your report and before the session ends stop every process you started\". clients/claude/phrases.json global-5: \"use preview tools / `.claude/launch.json`\"; session-closeout-2 stops the preview at session close, not at each report. Read, not tried in a live session.",
+   "change": "Keep the two deadlines in short form, e.g. \"before the session ends stop every process you started, children included (note its PID at the start), by exact PID, never by name; helpers and load generators before your report\", and keep the rule-size and codex/budget tests green."
+  }
+ ]
+}

@@ -1,0 +1,15 @@
+{
+ "packet": "w2-skrun-p4",
+ "round": "r1a",
+ "verdict": "ok",
+ "issues": [
+  {
+   "task": "OAP-AUD4-W2-SKRUN-18",
+   "severity": "should",
+   "place": "core/skills/worktree-item-pipeline/SKILL.md:39",
+   "problem": "The sentence \"Not with git's own commands: they know nothing of junctions\" states as a fact what nobody has checked. The same words are in references/integrator-protocol.md:28 and in the comment above the new clean-up test in tests/skills/skill-pipeline.test.mjs.",
+   "proof": "R4-SKPAR-05 says \"git's behaviour on a junction was not run on Windows\" and \"That git really empties the junction target is NOT proven\"; the result file says \"not proven, so no text claims it\", but the sentence tells the reader that git does not handle junctions.",
+   "change": "Say only what is known in all three places, for example: \"Not with git's own commands: it is not proven that they leave the target of a junction alone, and the branch delete is a question that a subagent cannot answer.\""
+  }
+ ]
+}

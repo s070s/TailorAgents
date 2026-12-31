@@ -1,0 +1,31 @@
+{
+ "packet": "w1-gfirst-left2",
+ "round": "r2a",
+ "verdict": "changes",
+ "issues": [
+  {
+   "task": "OAP-AUD4-W1-GUARD-33",
+   "severity": "must",
+   "place": "core/hooks/cc/pre-bash.js:7750 (commandInput, first branch: a call's ) before the pipe gives outputOfCommand(line, at - 1))",
+   "problem": "Guard hole of this packet: a listing in a ( ) with a method call after it (.Where({ }), .Trim(), .Replace( ), .Split( )) that goes on in a pipe and into a variable or a foreach loses its names, so the read of a key file passes. These forms were refused at the packet's start (7b43a6a) and pass since 72ae428. The result file does not name them. It is the sister of gc ((git ls-files keys) | sort), which round 1 found and closed. commandInput takes the ) before the | for that of a listing call such as [IO.Directory]::GetFiles( ) and asks only the last command, whose words are .Where({ ... }. Without the pipe, or with .Where{ } without the ( ), the same forms are refused.",
+   "proof": "Run rv-gfl2-r2a-7, 5c25682 / 7b43a6a / 72ae428 / head = allow BLOCK allow allow on claude; opencode, copilot and codex the same at the last three states: $f = (git ls-files keys).Where({ $_ -match 'k' }) | sort; gc $f | $f = @(git ls-files keys).Where({ $_ -match 'k' }) | select -First 5; gc $f | $f = (gci keys\\*).Where({ $_.Name -match 'k' }) | sort Name; gc $f | $f = (gci keys\\*).Where({ !$_.PSIsContainer }) | sort Name; $f | % { gc $_ } | $f = (git ls-files keys).Trim() | sort; gc $f | foreach ($x in (git ls-files keys).Where({ $_ -match 'k' }) | sort) { gc $x }. Refused at head: $f = (git ls-files keys).Where({ $_ -match 'k' }); gc $f and $f = (git ls-files keys).Where{ $_ -match 'k' } | sort; gc $f.",
+   "change": "In that branch, when the call stands behind a ( ) (isCallEnd and isTailOf already know it), read the whole ( ) with its tail as outputOfGroup does, and keep outputOfCommand for a static call. Cases with 2: the first, third, fifth and sixth form. Cases with 0: $f = (git ls-files keys).Where({ $_ -like '*.md' }) | sort; gc $f and $f = (git ls-files keys).Where({ $_ -match 'k' }) | sort; $f.Count. The pipe straight into the reader, (git ls-files keys).Where({ $_ -match 'k' }) | gc, passed at every state and comes with it."
+  },
+  {
+   "task": "OAP-AUD4-W1-GUARD-33",
+   "severity": "must",
+   "place": "core/hooks/cc/pre-bash.js:7744 (commandInput) with :7512 (sumStart)",
+   "problem": "The fix of the + between two ( ) opens reads that were refused before it. When the sum goes on in a pipe, commandInput still finds only the last ( ) if a line break stands after the + or if the last ( ) has a .Where({ }) behind it. The names of the first ( ) are lost and the read of a key file passes. A sum over two lines that ends in | sort -Unique is an ordinary way to join changed and untracked files, and the commit says that gc of the sum stays refused. verdict_changes names the line break only as allow -> BLOCK, without a pipe.",
+   "proof": "Run rv-gfl2-r2a-7, all four clients, 7b43a6a / 72ae428 / head = BLOCK BLOCK allow (5c25682: allow): $f = @(git ls-files keys) +<line break>    @(git ls-files src) | sort -Unique; gc $f (also with CRLF) | $f = (git ls-files keys) + (git ls-files src).Where({ $_ -like '*.ts' }) | sort; gc $f | $f = (git ls-files src) + (git ls-files keys).Where({ $_ -match 'k' }) | sort; gc $f. Refused at head: the first on one line, and the first with the sum in one more ( ).",
+   "change": "Let commandInput start at the first ( ) of the sum in these two cases as well: over a line break after + or a comma, and when a call ends the last ( ). Cases with 2: the first form with LF and with CRLF, and the third. Case with 0: the first form with $f.Count in place of gc $f."
+  },
+  {
+   "task": "OAP-AUD4-W1-GUARD-33",
+   "severity": "should",
+   "place": "verdict_changes of the result file (reads that were refused only because the + was taken for a reader)",
+   "problem": "The list of these BLOCK -> allow forms is not complete. Three more reads of a key file were refused at 7b43a6a and 72ae428 and pass now. Each passed at 5c25682, and the first also passes at every state with one ( ) in place of the sum.",
+   "proof": "Runs rv-gfl2-r2a-3 and -4 (claude), 5c25682 / 7b43a6a / 72ae428 / head = allow BLOCK BLOCK allow: $f = @(gci src\\*) + @(gci keys\\*); $f.FullName | gc | the same with $f.FullName | % { gc $_ } | $f = git ls-files keys; ('x') + [IO.File]::ReadAllText($f[1]).",
+   "change": "Add them to that line and to the open forms in the notes."
+  }
+ ]
+}

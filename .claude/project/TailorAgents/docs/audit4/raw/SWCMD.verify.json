@@ -1,0 +1,150 @@
+{
+ "unit": "SWCMD",
+ "verdicts": [
+  {
+   "id": "R4-SWCMD-01",
+   "verdict": "confirmed",
+   "severity": "High",
+   "why": "Reran all seven forms on the claude render (logs/swcmdv1.log): same results, and the PowerShell parser confirms the inner text keeps the quotes. More ordinary holes found (logs/swcmdv2.log): `pwsh -c \"Write-Output \"\"it's done\"\"; git stash\"`, `bash -c \"echo \"\"it's done\"\"; git reset --hard\"` and `pwsh -c 'Write-Output ''a # b''; git stash'` are allowed; with backtick quotes the first one blocks. Not in findings.json, not in D-19.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "lexer fix, stricter and testable on Linux",
+   "better_fix": "As suggested; add the three forms above to the cases (an apostrophe or # inside the doubled quotes hides every command after it).",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-SWCMD-02",
+   "verdict": "severity_changed",
+   "severity": "Medium",
+   "why": "All listed bodies are allowed and their -Command or piped twins block or ask. Lowered: the usual spaced forms sent the same way do block or ask (`if (Test-Path x) { git reset --hard }`, `try { git stash } catch { }`, foreach with spaces, `$x = Get-Content .env`, `& 'C:\\...\\git.exe' reset --hard`); only an assignment with git, glued braces, a string ending in a backslash or an odd quote gets through. R4-PB5-03 and R4-PB5-05 are other causes.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "stricter guard read, testable on Linux",
+   "better_fix": "As suggested. With an unquoted delimiter bash also turns \\$, \\` and \\\\ into the bare character before the shell reads the body (`\\$x = git stash` runs `$x = git stash`, allowed today), so undo those escapes before the PowerShell or cmd reading.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-SWCMD-03",
+   "verdict": "confirmed",
+   "severity": "High",
+   "why": "All five PowerShell forms and `\"$(command -v bash)\" -c 'git stash'` are allowed; `& (Get-Command bash).Source -lc 'git reset --hard'` too. A shell path written out in $bash earlier in the command blocks, so only looked-up paths are missed. The Codex and Copilot posix-script phrase does send the agent to a looked-up bash.exe when the default path is missing. D-19 covers computed names without a readable command text, not this.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "stricter guard read, testable on Linux",
+   "better_fix": "Leave out the /c part: `$env:ComSpec /c git push` is an accepted gap (D-19) and changing it is the owner's. Read -lc and pwsh's -NoProfile/-Command always; a bare -c is also python's and psql's flag, so keep `& $python -c \"import os; print(1)\"`, `& $py -c \"from a import find; find('x')\"` and `& $psql -c 'select 1'` allowed, as the $VAR -c rule for bash does today.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-SWCMD-04",
+   "verdict": "severity_changed",
+   "severity": "Medium",
+   "why": "All eight forms are allowed in both shells while the spaced ones ask or block; cmd ends a command name at an unquoted / (as in ipconfig/all), known behaviour, not run here. Lowered: it needs cmd /c plus a switch glued to the name, which an agent seldom writes, and the usual `rd /s /q` and `rd /s/q` do ask. Shares only dir/s with R4-PB3-17, whose fix does not reach the command name of the others.",
+   "how": "run",
+   "route": "fix-here-win",
+   "route_why": "cmd splitting of the name needs a look on Windows",
+   "better_fix": "A split at the first / would lose today's blocks for `cmd /c \"C:/Git/cmd/git.exe reset --hard\"` (BLOCK) and `cmd /c \"tools/git.exe push\"` (ask). Split only when the name holds no : . or backslash and the rest is one or more /x switches (/s/q, /f, /a:h), or check both readings and take the stricter one. commandStart gets plain strings, so the quoted flag has to come from the tokens.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-SWCMD-05",
+   "verdict": "confirmed",
+   "severity": "High",
+   "why": "Reran in both shells: @del, @rd (alone, after do, in brackets, after `@echo off &`), @dir /s, @findstr, @npm run dev and @call git push are allowed, @git reset --hard only asks; without the @ each one asks or blocks. `do @rd /s /q \"%d\"` is the normal spelling in a cmd loop. Not in findings.json.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "stricter guard read, testable on Linux",
+   "better_fix": "As suggested, and keep the reader for secret files as it is (`cmd /c \"@type .env\"` blocks already).",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-SWCMD-06",
+   "verdict": "confirmed",
+   "severity": "High",
+   "why": "All five forms are allowed in PowerShell, `cmd //s //c '\"git reset --hard\"'` in the Bash tool too; without the outer pair the same commands ask or block. Stripping the first and last quote is the rule cmd /? documents, and the pair is the standard way to call vcvars64.bat with further commands. Not in findings.json.",
+   "how": "run",
+   "route": "fix-here-win",
+   "route_why": "cmd quote rule and how PowerShell passes the text need a check on Windows",
+   "better_fix": "Always check both readings (as written, and without the first and the last quote) and keep the stricter one: the exact rule also looks at special characters and at whether the quoted text names a program, which the hook cannot know.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-SWCMD-07",
+   "verdict": "confirmed",
+   "severity": "Medium",
+   "why": "The three forfiles forms (PowerShell and Git Bash) are allowed; the same del in cmd /c asks and fd -x asks. forfiles appears nowhere in core, the clients or the docs, so it is no accepted gap. runas is a weak example: it asks for a password at a console the agent does not have.",
+   "how": "run",
+   "route": "fix-here-win",
+   "route_why": "forfiles quoting to be checked on Windows",
+   "better_fix": "Do forfiles only; also decode its 0xHH characters (0x22 is a quote) before the text is read, and keep `forfiles /c \"cmd /c echo @file\"` allowed. Drop runas or take it as a side case.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-SWCMD-08",
+   "verdict": "confirmed",
+   "severity": "Medium",
+   "why": "All forms are allowed in both shells, also `for /f \"tokens=1,2 delims==\" %a in (.env) do set %a=%b`, the usual cmd loader; `type .env` and `set /p X=<.env` block, and the bash loop `for f in .env; do cat $f; done` blocks. Medium stays: a secret is printed, but only through cmd /c with for /f, which agents seldom use here.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "stricter guard read, testable on Linux",
+   "better_fix": "The quote rule is incomplete: without usebackq \"...\" is a literal text and '...' a command; with usebackq \"...\" is a file, '...' a literal text and `...` a command. Reading every other word as a file would refuse `for /f %i in (\"my .env\")`. A plain for only names the files: put its list in as the loop variable's values, do not count it as a read.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-SWCMD-09",
+   "verdict": "confirmed",
+   "severity": "Medium",
+   "why": "Reran the five forms: all ask, and all pass with the folder written out. Also `& \"$env:ProgramFiles\\Git\\cmd\\git.exe\" add -A` asks as \"npm add\" and `& \"$PSScriptRoot\\build.ps1\" --force out` as rm. D-19 keeps the ask on purpose for a name the hook cannot see (`& $tool install`), D-83 for `$X -rf src`; here the name is in plain text, and git.exe push and npm.cmd install still ask through their own entries.",
+   "how": "run",
+   "route": "fix-here-win",
+   "route_why": "narrow false-block fix; changed forms and the neighbours that keep the ask are listed",
+   "better_fix": "Cut the last path part only outside $( ), ${ } and ( ): `$(ls /usr/bin/git) push`, `${G##*/} push` and `& (Get-Command git) push` hold a / or a plain ending inside the expansion and must keep their ask, as must `& $tool install`, `& \"$env:X\\$name\" install`, `$X -rf src` and `& $cmd -Recurse x`.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-SWCMD-10",
+   "verdict": "confirmed",
+   "severity": "Medium",
+   "why": "`wsl --unregister Ubuntu` and wsl.exe are allowed in both shells; no policy entry, hook text or doc names it. It deletes the distribution's disk for good, but WSL is optional and the command is far rarer than the docker deletes of R4-POLICY-06 (same class, other program, own entry).",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "adds an ask entry, removes nothing",
+   "better_fix": "Match --unregister only among wsl's own flags, before the first command word (`wsl echo --unregister` stays allowed), and by commandName so wsl.exe counts (see R4-PB2-04).",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-SWCMD-11",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "`wsl ~ git push`, `wsl ~ rm -rf x` and `wsl -d Ubuntu ~ rm -rf x` are allowed, `wsl git push` and `wsl --cd ~ rm a.txt` ask; the wsl branch skips only flags. The Copilot adapter already treats ~ as the home folder. Which places wsl accepts the ~ in was not run here. The fix of R4-PB2-04 does not cover it.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "stricter guard read, testable on Linux",
+   "better_fix": "Step over a lone ~ among wsl's flags also when flags follow it (`wsl ~ -d Ubuntu rm -rf x` is allowed today).",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-SWCMD-12",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "The three forms are allowed in both shells, also `cmd /c \"bash -c 'git reset --hard'\"` and `cmd /c \"bash -lc 'rm -rf build'\"`, while double quotes inside ask. The MSYS start-up code takes ' as a quote when a Windows program starts bash, from knowledge, not run here. Low stays: a shell in cmd in a shell is rare.",
+   "how": "run",
+   "route": "fix-here-win",
+   "route_why": "needs one check on Windows that bash.exe and wsl.exe join the text",
+   "better_fix": "",
+   "duplicate_of": "",
+   "settles": ""
+  }
+ ],
+ "new_findings": []
+}

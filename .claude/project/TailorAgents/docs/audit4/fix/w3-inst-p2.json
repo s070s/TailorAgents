@@ -1,0 +1,40 @@
+{
+ "packet": "w3-inst-p2",
+ "tasks": [
+  {
+   "task": "OAP-AUD4-W3-INST-10",
+   "outcome": "fixed",
+   "commits": ["fresh-pc-setup: setup goes on when mise gives no tool list, starts a stalled download again, and says what it did not install, change or check"],
+   "why": "SKFRESH-01: Get-InstalledMiseTool returns the empty table for anything that is no JSON object and prints mise's own stderr text; Install-MiseToolList runs in $HOME (Push-Location, set back in finally) instead of a Set-Location in the run part, so the ls, use and reshim calls are all covered, a caller keeps its folder and a test can see it; the calls themselves are unchanged. SKFRESH-04: one line names the plugins and MCP servers among the names given with -Only, not the recorded choice; SKILL.md says they come with install.ps1. SKFRESH-05: Save-WebFile tries the whole download again ($DownloadRetries times, 5 s apart as before) and replaces -MaximumRetryCount, so an HTTP error still gets three requests, not nine; the SHA-256 check stays after it. A connection that cannot be made is now retried too. SKFRESH-06: the two winget codes for nothing to do leave the toolkit-changed flag alone; 0, the reboot code and a failed install still set it (the pinned expectation is unchanged). One side effect: when winget itself cannot be started the flag stays unset, because nothing ran. SKFRESH-07: the second variant, one line in a dry run and the same in SKILL.md; it names winget and mise tools only, because the dry run does look for the PowerShell modules and the release zip. No file of the PC is deleted, moved or chosen differently, so this is a commit, not a patch. Own pwsh trial on Linux with the functions loaded one by one from the old and the new file (no repo script ran), a stand-in mise and winget and a local server: old = the Keys error thrown, True after both nothing-to-do codes, one request for a stalled body; new = both items tried with the reason printed, in the home folder, False for the two codes, two requests and a whole file, three requests for a server that always stalls and for a 503.",
+   "tests": [
+    "tests/install/toolkit.test.mjs > toolkit: a mise that gives no tool list is named with its reason, every item is still tried, and mise runs in the home folder (skips here, needs pwsh)",
+    "tests/install/toolkit.test.mjs > toolkit: setup.ps1 -Only names the plugins and MCP servers it does not install, and a dry run says that it checks no installed tool (skips here, needs pwsh)",
+    "tests/install/toolkit.test.mjs > toolkit: a download that stalls once is started again and arrives whole (skips here, needs pwsh)",
+    "tests/install/toolkit.test.mjs > toolkit: a winget install with nothing to do is no toolkit change; an install, one that needs a restart and a failed one are (skips here, needs pwsh)"
+   ],
+   "red_first": false,
+   "verdict_changes": [],
+   "renamed_tests": [],
+   "windows_checks": ["changed without a Windows run: `node tools/run-tests.mjs tests/install/toolkit.test.mjs tests/install/install.test.mjs tests/install/apps.test.mjs`"],
+   "options": [],
+   "patch": ""
+  },
+  {
+   "task": "OAP-AUD4-W3-INST-13",
+   "outcome": "fixed",
+   "commits": ["tailor-cv: a conversion past its time limit no longer ends the PDF helper of another open Word, only a helper nobody else can be using"],
+   "why": "DIFF4-03: after stopping its own Word by id, the watcher ends the PDFREFLOW processes started since then only when no WINWORD with another id is running; else it leaves them. The comment states the rest: such a helper stays until it is ended by hand or the user signs out. The existing time-out test now skips its last check (no helper left) when another Word is open, as the finding's better_fix asks, because leaving the helper is then the right behaviour; without another Word it checks as before. The new test runs the watcher's own command text with stand-ins for the process commands, so it needs no Word. Its script was run here in pwsh against both versions: the old one stops helper 22 also with another Word running, the new one leaves it.",
+   "tests": [
+    "tests/skills/tailor-cv-convert.test.mjs > the time limit stops the PDF reflow helpers started since its Word only when no other Word is running (skips here, needs pwsh)"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "renamed_tests": [],
+   "windows_checks": ["changed without a Windows run: `node tools/run-tests.mjs tests/skills/tailor-cv-convert.test.mjs`, once with no Word open and once with a Word window open"],
+   "options": [],
+   "patch": ""
+  }
+ ],
+ "needs_files": [],
+ "notes": "ps-check: 2 files, 0 findings. Scoped run w3-inst-p2-a compared with baseline.json: no gated test fails. The new tests skip here because the wrapper has no pwsh; they were checked by hand trials as described, the toolkit ones not in their test form."
+}

@@ -1,0 +1,6 @@
+{ "packet": "w3-skre-p1", "round": "r1a", "verdict": "ok", "issues": [
+ { "task": "OAP-AUD4-W3-SKRE-01", "severity": "should", "place": "core/skills/re-triage/scripts/app_inspect.py:576",
+   "problem": "The advice for a version no tool reads is right only above 106. Below 16 (Unity before 5.3, or a header with a changed version field) it also says to look for a newer Cpp2IL, which reads 23 and up, so a newer one is no reason to expect support.",
+   "proof": "Log rev-w3-skre-p1-r1a: app_inspect.py on a global-metadata.dat with version 15 and with -5 prints 'neither Il2CppDumper 6.7.46 nor Cpp2IL pre-release.21 reads metadata version 15: look for a newer Cpp2IL'. The finding asks for that advice only for 107 and up.",
+   "change": "Add ': look for a newer Cpp2IL' only when the version is above the last one of Cpp2IL; below, say that no listed tool reads it and to go on with Ghidra." }
+] }

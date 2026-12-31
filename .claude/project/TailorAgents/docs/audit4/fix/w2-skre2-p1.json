@@ -1,0 +1,148 @@
+{
+ "packet": "w2-skre2-p1",
+ "tasks": [
+  {
+   "task": "OAP-AUD4-W2-SKRE-05",
+   "outcome": "fixed",
+   "commits": [
+    "re-start: init gives a target that lies at its own scratch path another scratch folder, and makes the folder before the notes"
+   ],
+   "why": "As better_fix: <name>-work when the target (or another file) has the scratch path; a target inside its scratch folder keeps it; the folder is made before the templates and STATE.md names it. One addition: a target that holds <temp>/re itself is refused, because no name in there lies outside it. SKILL.md says to unpack into <temp>/re/<name>/<name>/.",
+   "tests": [
+    "tests/core/re-verify.test.mjs > re_workspace init: a target that lies where its scratch folder would be gets another scratch folder (R4-SKREB-09)"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "renamed_tests": [],
+   "windows_checks": [],
+   "options": [],
+   "patch": ""
+  },
+  {
+   "task": "OAP-AUD4-W2-SKRE-06",
+   "outcome": "fixed",
+   "commits": [
+    "re-start: init refuses a second target with the same file name until --name gives it a label, and keeps the path of each target"
+   ],
+   "why": "targets.json entries hold \"path\", relative to the repo or as ~/... from the home folder, so a committed file holds no user name (a path elsewhere stays whole). Same name with another path and other content: exit 2, nothing changed, the text names --name <label>. The same content at another path is the same target, moved. A later run without --name finds the entry by its path. An entry without a path takes the given one, so old files are read; re-artifacts.js ignores the new key. init says when STATE.md does not name the target. The pinned targets.json object in the old init test got the path key.",
+   "tests": [
+    "tests/core/re-verify.test.mjs > re_workspace init: a second target with the same file name is refused without --name and kept apart with it (R4-SKREB-10)",
+    "tests/core/re-verify.test.mjs > re_workspace init: targets.json keeps no user name in the path of a target (R4-SKREB-10)"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "renamed_tests": [],
+   "windows_checks": [],
+   "options": [],
+   "patch": ""
+  },
+  {
+   "task": "OAP-AUD4-W2-SKRE-18",
+   "outcome": "fixed",
+   "commits": [
+    "re-verify: under the clean-room option the implementer writes and fixes the new code, the reverser only findings and contract"
+   ],
+   "why": "Steps 1 and 3 of the loop and its last line have the clean-room branch; re-spec and CONTRACT.md already say the same and stay as they are.",
+   "tests": [
+    "tests/core/re-verify.test.mjs > the loop of re-verify keeps the reverser away from the new code under the clean-room option (R4-SKREB-17)"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "renamed_tests": [],
+   "windows_checks": [],
+   "options": [],
+   "patch": ""
+  },
+  {
+   "task": "OAP-AUD4-W2-SKRE-19",
+   "outcome": "fixed",
+   "commits": [
+    "re-verify: a parity case where both programs time out or neither writes its output is no match, and a failing program shows its error text"
+   ],
+   "why": "As better_fix: such a case prints NONE, the run exits 2 and writes no row, unless the case sets expect_timeout or expect_missing_outputs. An error case without its file stays a match, with (both exit N) and (file X written by neither). stderr goes to a temporary file and its last 3 lines are shown for a program that ends with an error. Two old tests pinned the double timeout as a match; the finding names that as the defect, so they expect exit 2 now.",
+   "tests": [
+    "tests/core/re-verify.test.mjs > parity run: a case where nothing was compared is no match and records no row (R4-SKREB-02)",
+    "tests/core/re-verify.test.mjs > parity run: a program that ends with an error shows the end of its error text (R4-SKREB-02)"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "renamed_tests": [
+    {
+     "old": "parity run: a per-case timeout fails the case, and matches only when both time out",
+     "new": "parity run: a per-case timeout fails the case, and compares nothing when both time out"
+    },
+    {
+     "old": "parity run: both sides timing out still match, and the case line says so",
+     "new": "parity run: a case where nothing was compared is no match and records no row (R4-SKREB-02)"
+    }
+   ],
+   "windows_checks": [],
+   "options": [],
+   "patch": ""
+  },
+  {
+   "task": "OAP-AUD4-W2-SKRE-20",
+   "outcome": "fixed",
+   "commits": [
+    "re-verify: on Windows a program that starts a child and ends no longer holds a parity run beyond its timeout",
+    "re-verify: on Windows the job object is made before the program starts, so only a child started in the first moment escapes it"
+   ],
+   "why": "A job object holds the program and what it starts, so the child is ended although the program is gone; taskkill still runs first. The pipe is no longer closed while the reader thread of subprocess holds it, and parity.py ends with os._exit when such a thread is left. Not seen red: the hang exists only on Windows, and the new test passed here before the fix (POSIX process group). The Windows branch ran here only against a stand-in for kernel32 (log skre2-20), which shows the call order, not the effect. Review round 1: the job is made before Popen and only the assignment follows it; the docstring says which children it does not hold. A program that cannot be started closes the job too. Call order shown with the same kind of stand-in (log skre2-r1-20). Starting suspended would close the last gap, but needs an undocumented resume call that cannot be tried here.",
+   "tests": [
+    "tests/core/re-verify.test.mjs > parity run: a program that starts a child and ends at once is cut off at the timeout, and its child is ended (R4-SKREB-03)"
+   ],
+   "red_first": false,
+   "verdict_changes": [],
+   "renamed_tests": [],
+   "windows_checks": [
+    "parity.py, Windows branch of the timeout (job object, taskkill, os._exit) changed without a Windows run: run tests/core/re-verify.test.mjs there; the test with R4-SKREB-03 must pass in under 30 s and hang or fail on 360cbf6",
+    "parity.py: a small native launcher (a .exe or .cmd that starts a 40 s child and ends at once) as rebuilt program, timeout 2: the child must be gone after the run; if it lives on, the gap between start and assignment matters and the program has to start suspended"
+   ],
+   "options": [],
+   "patch": ""
+  },
+  {
+   "task": "OAP-AUD4-W2-SKRE-21",
+   "outcome": "fixed",
+   "commits": [
+    "re-verify: funcs reads the function names where rz-diff really puts them and does not call an unlisted function a difference",
+    "re-verify: funcs --function judges the original of that name, not every other original rz-diff pairs with the same rebuilt function"
+   ],
+   "why": "The guessed keys are gone; names come from original and modified, null = only in the other file. The official static build of rizin 0.8.1 was run once in the wrapper on two small C programs (log skre2-rzdiff). It leaves out main and entry0, so a function that is not listed is now \"not compared\" (exit 2, no row) instead of a red row; the old test expected exit 1 for an unlisted name, the wrong red result of the finding. The other entries of that test were rewritten to the real shape. Review round 1: --function takes the original of that name first (exact, then behind the prefix), and the name of a rebuilt function only when no original has it; other originals that rz-diff pairs with the same rebuilt function no longer make the run red. One step more than the review asked, same cause: by the rebuilt name (an original without names) only the closest of the paired originals counts. Confirmed in similarity.c of rizin v0.8.1. The fixture is now the first output whole, and a second constant holds the first four entries of the run of one program against itself (the log cuts off the rest). Seen red first (log skre2-r1-red21).",
+   "tests": [
+    "tests/core/re-verify.test.mjs > parity funcs: rz-diff exit 0 is not a match; only all similarities 1.0 match"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "renamed_tests": [],
+   "windows_checks": [],
+   "options": [],
+   "patch": ""
+  },
+  {
+   "task": "OAP-AUD4-W2-SKRE-22",
+   "outcome": "fixed",
+   "commits": [
+    "re-verify: parity runs that end together no longer lose rows, PARITY.md is written under a lock and in one step"
+   ],
+   "why": "Another way than the finding: a system lock (flock, msvcrt.locking) on PARITY.md.lock instead of exclusive create with a stale time. It ends with its process, so a killed run blocks nobody and no run takes away a live lock. The text is written to a temporary file and replaced. A row that cannot be written gives exit 2 and \"not recorded\" instead of a traceback. 60 runs at once kept 60 rows (log skre2-22).",
+   "tests": [
+    "tests/core/re-verify.test.mjs > parity --parity: runs that end at the same time all keep their row (R4-SKREB-05)"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "renamed_tests": [],
+   "windows_checks": [
+    "parity.py, Windows branch of the lock and of os.replace changed without a Windows run: the test with R4-SKREB-05 must pass there and leave only PARITY.md in the folder"
+   ],
+   "options": [],
+   "patch": ""
+  }
+ ],
+ "needs_files": [
+  "tests/core/re-scripts.test.mjs",
+  "core/skills/re-triage/scripts/_redact.py",
+  "core/skills/re-triage/scripts/extract_endpoints.py"
+ ],
+ "notes": "Review points of leftovers.md, all three fixed, each seen red first (log skre2-left-red), files and tests are the ones in needs_files: (1) OAP-AUD4-W2-SKRE-08, \"re-triage: masking finds a second secret name that starts inside the ending of the first\": the search for a value without = or : goes on behind the secret word. 300000 random lines: 4543 differ, none shows more values than before; speed on long lines about the same (log skre2-fuzz). (2) OAP-AUD4-W2-SKRE-12, \"re-triage: extract_endpoints.py finds a UTF-16 URL right behind a short ASCII string\": one stray letter in front of a URL scheme is dropped from a UTF-16 run and the location moves with it. Host names without a scheme can still carry the letter; the comment says so. (3) OAP-AUD4-W2-SKRE-10, \"re-triage: a complete private key with short lines in code or comments is hidden as a whole\": with an END line, two of the first five lines with a mixed base64 run of 24 or more characters are enough. Lines under 24 characters are still not seen; one such run alone does not count, because it may be a name in a program. The wrapper has no uv, so the Python tests skip in its normal runs; they ran with a uv shim that calls python3: re-verify 25 of 25 at the parity commits (skre2-22), re-scripts 50 of 50 at the head (skre2-left). Red on the old code: skre2-red. Head without shim: repo, parity, render-fresh, isolation/static, codex/budget, re-verify, re-scripts: 97 pass, 66 skip, 0 fail (skre2-files); rule-size 3 pass (skre2-files2). Seen, not changed: on Windows subprocess writes a large stdin text without a time limit, so a program that never reads it could still hold a case; init does not record \"size\", so re-artifacts.js cannot recognise a renamed copy (known gap F6-09). No guard and no PowerShell file changed. Review round 1: all three issues fixed in two new commits; re-verify 25 of 25 with the uv shim (skre2-r1-20)."
+}

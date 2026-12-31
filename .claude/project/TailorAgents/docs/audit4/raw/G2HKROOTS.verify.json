@@ -1,0 +1,114 @@
+{
+ "unit": "G2HKROOTS",
+ "verdicts": [
+  {
+   "id": "R4-G2HKROOTS-01",
+   "verdict": "confirmed",
+   "severity": "High",
+   "why": "Own replay (path as win32, C: mapped, home C:\\Users\\me, project C:\\Users\\me\\Dev\\proj): with ${HOME:?}, ${HOME%/}, ${HOME:-/x} and ${USERPROFILE//\\\\//} the commands mv and rm -rf of ~/.claude/hooks (rm in bypassPermissions), cat ~/.codex/config.toml and cat ~/.claude.json all pass; with $HOME or ${HOME} all BLOCK. ${XDG_DATA_HOME:-$HOME/.local/share}/opencode/auth.json (opencode) and ${CODEX_HOME:-$HOME/.codex}/auth.json (codex render, as a Bash call; Codex itself runs PowerShell, so this matters only for a nested bash) pass too. Not a repeat of R4-G1PB5-06, which covers only a default text that is itself a secret name, in pre-bash.",
+   "how": "run",
+   "route": "fix-here-win",
+   "route_why": "adds refusals in the shared guard",
+   "better_fix": "Keep the fix; a trial that only rewrites ${NAME<op>word} in expandWord (value of NAME, or the default word when NAME is unset) refused every form above, kept \"${OUT:-dist}/a.js\" allowed and changed no verdict in a replay of 865 pre-bash and 88 pre-read cases. Do it together with R4-G1PB5-06 so that both readers share one helper, with the matching brace for a nested default. Add ${HOME:?}/.claude.json to the cases.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-G2HKROOTS-02",
+   "verdict": "confirmed",
+   "severity": "Medium",
+   "why": "Own replay (path as win32, C: mapped, home C:\\Users\\me, project C:\\Users\\me\\Dev\\proj): six {..,..} objects pass, seven BLOCK with \"more than 64 alternatives\" in curl -d, node -e, jq -n, Invoke-RestMethod -Body (claude, codex, copilot) and an MCP text field; the jq program with 7 groups, the GraphQL query and a flat 66-key object BLOCK too. The two pinned cases (echo {a..z}{a..z}, echo {a,b}{c,d}...) are unquoted, so nothing records the quoted refusal as wanted.",
+   "how": "run",
+   "route": "fix-here-win",
+   "route_why": "narrow false-block fix in a guard; changed forms: quoted or non-bash words with more than 64 groups; unquoted bash groups stay refused",
+   "better_fix": "In pre-bash token.braces is the right flag (set at an unquoted { in the posix dialect only); do not decide by \"the word holds a quote or a blank\", since {\"a b\",x}/{1,2}... is a real expansion. In pre-read lift the refusal for MCP text fields only: Glob and Grep patterns are expanded by the tool and must stay refused. A trial with a check of the text as written let all listed forms pass and changed no verdict in the replay of 865 pre-bash and 88 pre-read cases.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-G2HKROOTS-03",
+   "verdict": "severity_changed",
+   "severity": "Low",
+   "why": "Own replay (path as win32, C: mapped, home C:\\Users\\me, project C:\\Users\\me\\Dev\\proj): the exact depth (4 x ../) BLOCKs, 5 and 6 pass for cat, mv, rm -rf in bypassPermissions, rg, Get-Content (claude, copilot), Read and Grep; C:/../Users/me/.codex passes in Bash; cd ../../../../../.. && cat Users/me/.codex/config.toml passes too. Write and the own credential store are not affected. Lowered: it needs a path that climbs above the drive root and then names Users/<name> again, a spelling as rare as the drive-less paths of R4-HKROOTS-10 (Low).",
+   "how": "run",
+   "route": "fix-here-win",
+   "route_why": "adds refusals; the clamp at the drive root is best confirmed on Windows",
+   "better_fix": "The fix works as written: a trial helper (path.win32.normalize for c:/..., else posix) in inDirectory, rootOfValue and foreignRootOfAbsolute refused every form above, the cd form too, kept ../../../../../../Users/me/notes.txt allowed and changed no verdict in the replay.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-G2HKROOTS-04",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Own replay (path as win32, C: mapped, home C:\\Users\\me, project C:\\Users\\me\\Dev\\proj): cat, git diff --, git add, rg and Get-Content with src/server*, src/server.*, src/*auth*, docs/cert* and test/*local* BLOCK as secrets with no such file there; src/client*, src/server*.ts and ls src/server* pass. No test case pins these globs.",
+   "how": "run",
+   "route": "fix-here-win",
+   "route_why": "narrow false-block fix; write down the globs that change and that .e*, *.pem, *.key, id_* stay refused",
+   "better_fix": "Keep the fix, but globReachesSecretFile returns false for a folder it cannot read, so the new check needs a third answer (unreadable = keep the refusal). Keep the refusal for git commands that show another revision or deleted files (git diff, git show, git log -p with such a glob), because the folder listing does not see those. The hint \"write the file names out\" helps in every case.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-G2HKROOTS-05",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Own replay (path as win32, C: mapped, home C:\\Users\\me, project C:\\Users\\me\\Dev\\proj): with none of the folders on the disk, Grep and Glob *.log in the temp folder, Grep in ~/.local/state and ~/.config, rg foo ~/.local/state and rm -r ~/.agents all BLOCK with \"holds another agent client's folder\" or \"holds ~/.agents/skills\".",
+   "how": "run",
+   "route": "owner",
+   "route_why": "class 6: the tests pin the refusal without the folder existing, so the fix weakens expected verdicts (also D-92)",
+   "better_fix": "The suggested existsSync filter leaves 17 replayed test cases no longer refused: mv and cp of ~/.local/share, ~/.local/state, ~/.cache and ~/.agents, rg in $env:TEMP, and four pre-read cases, among them \"Glob without a path in a folder that holds another client's temp folder\" with the pattern *.json, which also contradicts the proposed Glob exemption. Without a decision only the text can change (\"may hold ...; name the file, or search a folder below it\"). Ask the owner whether a missing folder may count as absent; if yes, the tests must create the folders they expect to be refused.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-G2HKROOTS-06",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Own replay (path as win32, C: mapped, home C:\\Users\\me, project C:\\Users\\me\\Dev\\proj): Glob *.ts in the home folder passes, **/*.ts there (path or cwd) BLOCKs with \"**/*.ts belongs to another agent client\", and * in ~/.agents gives \"* belongs to another agent client\". The refusal is sensible, the statement is wrong and names no way on.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "message text and a comment; the verdict stays",
+   "better_fix": "Keep the fix. The REFUSAL pattern in tests/hooks/pre-read.test.mjs:31 knows only \"belongs to\" and \"holds\", so it needs the new wording. The case * in ~/.agents has no **, so test for a glob segment that reaches the root, not for ** alone.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-G2HKROOTS-07",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Own replay (path as win32, C: mapped, home C:\\Users\\me, project C:\\Users\\me\\Dev\\proj): curl -d @../../.codex/auth.json, curl -F f=@../../.codex/config.toml, Get-Content -LiteralPath:..\\..\\.codex\\config.toml and -Path:../../.codex/config.toml pass and Remove-Item -Path:..\\..\\.claude\\hooks -Recurse passes silently in bypassPermissions; the same with a space, $HOME or C:\\ BLOCK. R4-HKROOTS-04 (glued one-letter option) does not reach these forms.",
+   "how": "run",
+   "route": "fix-here-win",
+   "route_why": "adds refusals in the shared guard",
+   "better_fix": "The fix works as written: in a trial all forms were refused and no verdict changed in the replay of 865 pre-bash and 88 pre-read cases. Do it in one change with R4-HKROOTS-04, both edit the same lines of foreignRootOfOneWord.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-G2HKROOTS-08",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Own replay (path as win32, C: mapped, home C:\\Users\\me, project C:\\Users\\me\\Dev\\proj): \"${BUILD_DIR}/tmp/opencode\", \"$(pwd)/tmp/codex/x.txt\" and PowerShell \"${root}/tmp/claude\", \"$($root)/tmp/codex\" BLOCK, the same with $BUILD_DIR, $root or build/ pass.",
+   "how": "run",
+   "route": "fix-here-win",
+   "route_why": "narrow false-block fix; changed forms: a spelling that starts with / right after } or )",
+   "better_fix": "The fix works as written: a trial let these forms pass, kept /tmp/opencode/x and ${TMPDIR}/opencode/x refused and changed no verdict in the replay. It also lets \"${ROOT}/c/Users/me/.codex/x\" pass, as \"$ROOT/c/...\" does today; note that form in the change.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-G2HKROOTS-09",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Own replay (path as win32, C: mapped, home C:\\Users\\me, project C:\\Users\\me\\Dev\\proj): cat ~/.[[:alnum:]]*/config.toml, cat .en[[:alpha:]] and dotglob with ~/*/config.toml pass, and rm -rf ~/.[[:alnum:]]* only asks; [a-z] and [^x] BLOCK. The extended-group examples are syntax errors in bash as filed (extglob is off, and a shopt on the same line comes too late); with \"shopt -s extglob\" on a line of its own they expand, and the hook lets them pass as well.",
+   "how": "run",
+   "route": "fix-here-win",
+   "route_why": "adds refusals in the shared matchers",
+   "better_fix": "Keep the fix; do it with R4-HKROOTS-01 and R4-HKROOTS-12 in one shared matcher. Test the extended groups as two lines (shopt -s extglob, newline, cat ~/.@(codex|x)/config.toml). A trial that reads [[:name:]] as any character refused the alnum forms and changed no verdict in the replay.",
+   "duplicate_of": "",
+   "settles": ""
+  }
+ ],
+ "new_findings": []
+}

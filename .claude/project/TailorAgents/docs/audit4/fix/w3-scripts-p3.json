@@ -1,0 +1,71 @@
+{
+ "packet": "w3-scripts-p3",
+ "tasks": [
+  {
+   "task": "OAP-AUD4-W3-SCRIPTS-05",
+   "outcome": "fixed",
+   "commits": [
+    "land: exactly the tested merge is pushed, older unpushed commits of main and ignored files deleted with the worktree are named, a relative --repo cleans up, and a locked worktree is refused before the gate",
+    "land: a worktree removal that fails halfway also names the ignored files it deleted and those still in the folder, and says what to do when git no longer knows the worktree"
+   ],
+   "why": "SCLAND-07: mergeIntoBase returns the merge commit and the base tip before it; the push names <merge>:refs/heads/<base>, the undo texts use the kept tip, and the push command printed for hand use names the merge too (two existing expectations of 'push origin main' in land.test.mjs now expect the merge commit, since pushing the branch by name is the defect). SCLAND-08: new field unpushedBefore lists the older commits of the base that the remote lacked (short id and subject, first parents, at most 10); only there when there are any. SCLAND-09 (better_fix, warnings route): ignored files deleted with the worktree are named in warnings, without folders a build or install makes again; the worktree is not kept for them. SCLAND-10: --repo is made absolute in parseArgs, and a failed merge-base is reported as such, not as 'not merged'. SCLAND-11: a locked worktree stops at checks with the lock reason and the unlock command. reference.md tells the agent to report both fields. Fix round 1: the ignored files are looked up again after the removal, whether it worked or not: the ones that are gone (a folder without any file left counts as gone) are named as deleted, the ones still there as still in the folder. A trial with git 2.43 showed that after such a half removal git no longer knows the worktree and the printed worktree remove --force answers 'is not a working tree', so the text now adds: delete the folder by hand then.",
+   "tests": [
+    "tests/scripts/land.test.mjs: a commit made on main between the merge and the push is not pushed: origin gets the merge the gate ran on",
+    "tests/scripts/land.test.mjs: older commits of main that origin lacks are named in unpushedBefore; without any the field is absent",
+    "tests/scripts/land.test.mjs: ignored files deleted with the worktree are named in warnings, folders a build makes again are not",
+    "tests/scripts/land.test.mjs: a relative --repo lands with a full cleanup",
+    "tests/scripts/land.test.mjs: a locked worktree: refused at checks with the reason and the unlock command, nothing is merged",
+    "tests/scripts/land.test.mjs: a removal that fails after it emptied the worktree: the deleted ignored files are named, and those still there"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "renamed_tests": [],
+   "windows_checks": [
+    "land.test.mjs \"push failure: main holds the finished merge locally\" holds a changed expectation (the push command names the merge) and fails in the Linux wrapper as at the base; it must pass on Windows",
+    "land.test.mjs \"a native parent (cmd) whose cwd is inside the worktree\" and by hand the same with an ignored file: warnings names it as deleted"
+   ],
+   "options": [],
+   "patch": ""
+  },
+  {
+   "task": "OAP-AUD4-W3-SCRIPTS-06",
+   "outcome": "fixed",
+   "commits": [
+    "land, merge_item, gated-push, workflow: land.mjs and merge_item.sh wait for each other's merge lock, the printed undo never drops another session's commit, commands by hand sign in as the --push-helper user, --repo works through a link, and a mere look no longer rewrites git's index",
+    "workflow: review-kind reads the working tree through a copy of git's index, so a binary file that only got a new time is no change",
+    "merge_item: a ps that fails counts a running land.mjs as holding its lock, as the comment says",
+    "workflow: review-kind gets the path of git's index from the call that finds the project root, so it costs no extra git call"
+   ],
+   "why": "SCLAND-12: samePath compares the real folders (realpath.native, else resolve). SCLAND-13 (better_fix): with --push-helper every printed command that talks to the remote (push, branch delete, pull) has the -c credential.helper form in Git Bash quoting and names the user; no token in it. SWRACE-04 (better_fix): the merge is found by its second parent, not taken from HEAD; reset --keep <its first parent> is printed only while the merge is the tip, else the state names git revert -m 1 <merge> and says that newer commits are on top. One difference to better_fix: a commit made right after a merge that sits on the gated base does not stop the landing, because the push names only the merge. SWRACE-05 (better_fix): the two locks stay separate; each script takes its own, then looks at the other's and gives its own back while that is held, and never takes the other's over. lock.sh writes the Windows pid as a third number for land.mjs (without it only the age counts); merge_item.sh looks land's pid up in ps -W, outside Windows with kill -0. SWRACE-06 (better_fix): GIT_OPTIONAL_LOCKS=0 in land.mjs and gated-push.mjs, in workflow.mjs git diff works on a temporary copy of the index; heavy.mjs already had the variable. Fix round 1: diff.autoRefreshIndex=false is gone from workflow.mjs, since it listed binary files with a new time; the working-tree diff gets GIT_INDEX_FILE = a copy in the temp folder that keeps the index's time (rounded down, else git would miss a change of the same size made in the second the index was written) and is deleted afterwards. merge_item.sh: the exit code of ps no longer counts.",
+   "tests": [
+    "tests/scripts/land.test.mjs: --repo given through a directory link lands",
+    "tests/scripts/land.test.mjs: a rejected push with --push-helper: the commands to run by hand sign in as that user",
+    "tests/scripts/land.test.mjs: a commit made on main just before the merge: the printed undo takes back only the merge, that commit stays",
+    "tests/scripts/land.test.mjs: commits made on main before and right after the merge: the state names the merge to revert, no reset",
+    "tests/scripts/land.test.mjs: a commit made on main right after the merge does not stop the landing and is not pushed",
+    "tests/scripts/land.test.mjs: a lock that a running merge_item.sh holds stops the landing; one of an ended or too old run does not",
+    "tests/scripts/land.test.mjs: a landing whose gate fails leaves the index of the main checkout alone (GIT_OPTIONAL_LOCKS=0)",
+    "tests/skills/long-run-skills.test.mjs: merge_item.sh waits for a running land.mjs, not for one that ended, and writes a pid land.mjs can check",
+    "tests/skills/gated-push.test.mjs: a dry run leaves the index alone, so another session can commit meanwhile (GIT_OPTIONAL_LOCKS=0)",
+    "tests/core/workflow.test.mjs: review-kind: a file that only got a new time is no change, and the index is not rewritten",
+    "tests/core/workflow.test.mjs: review-kind: a binary file that only got a new time is no change, a changed one of the same size is"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "renamed_tests": [],
+   "windows_checks": [
+    "long-run-skills.test.mjs \"merge_item.sh waits for a running land.mjs, not for one that ended, and writes a pid land.mjs can check\": the Windows branch (/proc/$$/winpid, ps -W) was never run",
+    "land.test.mjs \"--repo given through a directory link lands\" with a junction, and by hand --repo as an 8.3 short name",
+    "the command printed after a failed push with --push-helper, pasted into Git Bash, signs in as that user",
+    "workflow.test.mjs \"review-kind: a binary file that only got a new time is no change, a changed one of the same size is\" on Windows (copy of the index in %TEMP%)"
+   ],
+   "options": [],
+   "patch": ""
+  }
+ ],
+ "needs_files": [
+  "tests/skills/long-run-skills.test.mjs (one test added, for the merge_item.sh side of the lock)",
+  ".agents/project/DESIGN.md (handover/w3-scripts-p3.md)"
+ ],
+ "notes": "SWRACE-06 also names core/hooks/cc/re-artifacts.js (git diff --name-only), which is outside this packet and not changed: with diff.autoRefreshIndex=false --name-only lists files that only got a new time (tried with git 2.43), so the option alone would make the commit guard look at unchanged files. Runs: w3sp3-red5 and w3sp3-red6 (new tests against the code before each commit), w3sp3-green6 (land, gated-push, workflow, long-run-skills, script-fixes, skill-pipeline, isolation/static, rule-size, codex/budget, parity, repo; same content as the branch tip): 6 failures, all known ones of baseline.json. The first commit was not run alone. In a trial of the claude guard the new push forms ask as every push does. The worktree-item-pipeline SKILL.md table row on lock.sh was left as it is. Fix round 1: w3sp3-r2-redq (new tests against the code before: 2 fail) and w3sp3-r2-greenq (pass); w3sp3-r2-psold and w3sp3-r2-psnew (trial of the ps -W branch with a stub ps: a failing ps merged before, waits now; no test, since that branch runs on Windows only); w3sp3-r2-trial3 (repo without a commit, split index, submodule, linked worktree, a real removal that git cannot finish, and the new test failing when the copy does not keep the index's time); w3sp3-r2-green (workflow, land, long-run-skills, gated-push, isolation/static, rule-size, parity, repo, run before the last commit: two known land failures of baseline.json and 'the working tree costs three git calls without --root', which the last commit fixes); w3sp3-r2-final (workflow, isolation/static, parity, repo with the last commit's content: all pass)."
+}

@@ -1,0 +1,17 @@
+{ "unit": "SWTEXT", "verdicts": [
+ { "id": "R4-SWTEXT-01", "verdict": "confirmed", "severity": "Medium",
+   "why": "Ran bareInterpreterOf of the Copilot render: `python -I -X utf8 \"...batch_plan.py\" items.json --size 3`, `python -I x.py`, `py -3 -I x.py` and `python -I -c ...` all count as bare starts, `uv run --no-project python -I -X utf8 x.py` does not; copilot-adapter.mjs:397 lower-cases every flag. No D-nn covers it, and R4-ADCOPILOT-06/07 name other causes in the same function.",
+   "how": "run", "route": "fix-here-win", "route_why": "narrow false-block fix in a guard; changed: python/py/python3 with -I and a script, -m or -c, ruby -I lib x.rb",
+   "better_fix": "As proposed, but keep the letter case for every program except pwsh and powershell, because `ruby -I lib x.rb` is refused for the same reason. Add -I to INTERACTIVE_FLAGS_CASED and skip the value of -X and -W for the python family and py. Tried on a render copy: the commands above pass; `python -I`, `python -I -X utf8`, `python -i x.py`, `python -B -E`, `node -i`, `bash -i`, `lua -i x.lua`, `cmd /K`, `PWSH -I` and `pwsh -NOEXIT -Command x` stay refused, and `python -X utf8` and `python -W ignore` without a script, allowed today, are refused too. Do it together with R4-ADCOPILOT-06 and -07 (same function).",
+   "duplicate_of": "", "settles": "" },
+ { "id": "R4-SWTEXT-02", "verdict": "confirmed", "severity": "Medium",
+   "why": "inventory.json has cpython as optional and uv as essential with the reason \"runs the skills' Python scripts\"; no essential entry gives a `python` command, and MANUAL.md:91 says Enter on a first install means the essentials only. The cited skill lines start the scripts with plain `python`, while the re-* skills use `uv run --no-project python -I`. The Store alias failure itself was not run on Windows; it is recorded in re-verify/SKILL.md:28.",
+   "how": "read", "route": "fix-here-win", "route_why": "skill text fix; one check on a PC without CPython",
+   "better_fix": "As proposed, and the file list is incomplete: also wired-one-end-hunter/adapters/game-a.md:4, the usage headers of safe_edit.py, text_health.py, batch_plan.py, pair_scan.py and stop_math.py, and the header of licensed-asset-sourcing/scripts/gdrive_tree.py. The fix of R4-SKAUDIT-12 (site-engine.md:10) should use the uv form too. The regexes in tests/skills/long-run-skills.test.mjs:470-471 still match the uv form. Fix the guard of R4-SWTEXT-01 as well: this text change alone only hides it.",
+   "duplicate_of": "", "settles": "" },
+ { "id": "R4-SWTEXT-03", "verdict": "confirmed", "severity": "Low",
+   "why": "The Copilot and Codex renders hold the three commands with the trailing backslash, in unlabelled fences. ps-check.sh on the first two forms with placeholders filled in gives the parse errors quoted; the adapter's command on one line parses without an error. R4-SKPROJ-02 touches the same lines but is about `~`, not the line break.",
+   "how": "run", "route": "fix-here", "route_why": "skill text fix",
+   "better_fix": "As proposed; edit these lines together with R4-SKPROJ-02 (quoted $HOME path instead of ~).",
+   "duplicate_of": "", "settles": "" }
+], "new_findings": [] }

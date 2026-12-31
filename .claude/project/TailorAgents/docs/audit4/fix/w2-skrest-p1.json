@@ -1,0 +1,104 @@
+{
+ "packet": "w2-skrest-p1",
+ "tasks": [
+  {
+   "task": "OAP-AUD4-W2-SKREST-01",
+   "outcome": "fixed",
+   "commits": [
+    "workflow: a review at the end or before the push covers the commits already made: the texts name review-kind's --base, and --range with review_at=push lists the whole range"
+   ],
+   "why": "finish-checklist, the workflow skill (rows end, push, batch), gated-ship and global.md now name the base of the whole range: the commit noted before the first task, or the merge base with the upstream for review_at=push. review-kind --range with review_at=push lists every commit of the range instead of \"nothing to review\" or \"off\"; with review=off, and for review_at=end, its output is unchanged, as the verifier asked. gated-ship runs that review also with review_push=off. The bytes added to global.md were freed in the same line: the rendered size is the same as before (codex 49 B left).",
+   "tests": [
+    "tests/core/workflow.test.mjs > review-kind: --range with review_at=push names every commit for the push review, whatever review_push says",
+    "tests/core/workflow.test.mjs > the texts that run a review after commits name the base of the whole range"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "renamed_tests": [],
+   "windows_checks": [],
+   "options": [],
+   "patch": ""
+  },
+  {
+   "task": "OAP-AUD4-W2-SKREST-02",
+   "outcome": "fixed",
+   "commits": [
+    "git-history-ops: the printed way back is git reset --soft after a split and --keep after a merge, so it no longer throws uncommitted work away and the guard lets it run"
+   ],
+   "why": "plan prints git reset --soft <backup>; rule 1 of the skill names --soft after a split and --keep after a merge, what each keeps, and stays ask-first. The claude and opencode renders of pre-bash let both run and refuse --hard; pre-bash.cases.json already holds the --soft, --keep and --hard cases.",
+   "tests": [
+    "tests/skills/git-history-ops.test.mjs > <client> > the printed way back undoes the split commits and leaves every file in the work tree as it was"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "renamed_tests": [],
+   "windows_checks": [],
+   "options": [],
+   "patch": ""
+  },
+  {
+   "task": "OAP-AUD4-W2-SKREST-03",
+   "outcome": "fixed",
+   "commits": [
+    "git-history-ops: split-staged commits only the chosen hunks from a subfolder too, puts each on its own lines in a file with equal blocks, and says when the end result is not the planned one"
+   ],
+   "why": "Every git call runs at the top of the work tree, and after the un-stage step an index that still holds changes is refused. The new-side line of a hunk is corrected for the earlier hunks of the file that are not in the index; chosen ids are applied in ascending order. After the last hunk the planned files are compared with the tree saved by plan; a difference ends with exit 1 and names the files (files outside the plan do not count).",
+   "tests": [
+    "tests/skills/git-history-ops.test.mjs > <client> > run from a subfolder, commit takes only the chosen file and leaves the other for later",
+    "tests/skills/git-history-ops.test.mjs > <client> > hunks of a file with equal blocks land on their own lines, committed as 3 then 2 then 1 (and three other orders)",
+    "tests/skills/git-history-ops.test.mjs > <client> > the last commit fails loudly when a planned file is not what was planned, another file does not matter"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "renamed_tests": [],
+   "windows_checks": [
+    "node tools/run-tests.mjs tests/skills/git-history-ops.test.mjs (the new cases use a pre-commit hook written as a sh script)"
+   ],
+   "options": [],
+   "patch": ""
+  },
+  {
+   "task": "OAP-AUD4-W2-SKREST-04",
+   "outcome": "fixed",
+   "commits": [
+    "git-history-ops: a split commit that fails puts the staging back, prints the hook's output and can be repeated, and a new plan keeps the saved diff of an unfinished split"
+   ],
+   "why": "Any failure between the un-stage step and the end of git commit writes the index file back, so the same call can be repeated; the whole hook output is printed; git commit gets 30 minutes instead of 60 s. plan moves the folder of an unfinished split with another diff aside (git-history-ops-2, ...) and prints where. A run killed from outside is not undone by itself: the refusal then prints the git read-tree command that stages the plan again. The index file is copied instead of git read-tree, which would drop skip-worktree and intent-to-add marks.",
+   "tests": [
+    "tests/skills/git-history-ops.test.mjs > <client> > a commit a hook refuses puts the staging back, prints the hook's output, and the same call works afterwards",
+    "tests/skills/git-history-ops.test.mjs > <client> > a new plan keeps the saved diff of an unfinished split and drops it when the split is done or the same",
+    "tests/skills/git-history-ops.test.mjs > <client> > refuses outside a repo, with nothing staged, on a changed index and on a repeated hunk"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "renamed_tests": [],
+   "windows_checks": [
+    "node tools/run-tests.mjs tests/skills/git-history-ops.test.mjs (the new cases use a pre-commit hook written as a sh script)"
+   ],
+   "options": [],
+   "patch": ""
+  },
+  {
+   "task": "OAP-AUD4-W2-SKREST-05",
+   "outcome": "fixed",
+   "commits": [
+    "tasks.mjs: check, import, add and split name config.json when stack, runtime_versions or validation_commands has the wrong shape, and the skills show the right one"
+   ],
+   "why": "project-init and Row fields of project-tasks show the shapes of stack, runtime_versions and validation_commands (an unpinned runtime is left out). check, import, add and split run one shape check of these three fields and name config.json before any row is looked at; `required` stays optional and a stack item may still be a plain text. New refusals beyond the finding: an empty purpose or command text, and a wrong config field also when every row overrides it.",
+   "tests": [
+    "tests/core/tasks.test.mjs > check, import, add and split name config.json when a field every task copies has the wrong shape"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "renamed_tests": [],
+   "windows_checks": [],
+   "options": [],
+   "patch": ""
+  }
+ ],
+ "needs_files": [
+  "tests/core/workflow.test.mjs",
+  "tests/core/tasks.test.mjs"
+ ],
+ "notes": "Final scoped run skrest1-final: 543 tests, 543 pass (workflow, tasks, git-history-ops, repo, render, render-fresh, parity, rule-size, codex budget, isolation static, workflow-menu). The red runs and the scoped green runs per task went through --cmd because the test slots were taken. Left for their own tasks: R4-SKMISC1-08 (stateFolder and refuseUnsafeRepoState still read paths as Latin-1; the new path reads decode UTF-8) and R4-SKMISC1-09 (diff options). Lines changed in shared files: one line in global.md, the push-review paragraph of gated-ship step 1. No handover file needed."
+}

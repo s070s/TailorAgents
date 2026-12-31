@@ -1,0 +1,130 @@
+{
+ "packet": "w2-scripts-p4",
+ "tasks": [
+  {
+   "task": "OAP-AUD4-W2-SCRIPTS-19",
+   "outcome": "fixed",
+   "commits": [
+    "tasks: a project in a subfolder no longer reads or strips the local-mode line of the project at the git top level",
+    "tasks: check offers another git mode only when git places the project below its top level, not when git gives no answer"
+   ],
+   "why": "excludeFile returns null for a root that is not the git top level, so check, git-mode, init and the refusal in scaffold leave the shared line alone. The top level is asked of git (--show-prefix), so a link or short Windows name in the root does not matter. A subfolder project whose config says local is reported with a way out that works. Round 2 (r1a must): the \"not the top-level folder (run git-mode tracked or ignored)\" line now comes only when git answers with a non-empty prefix; when git gives no answer (no repository, other owner, git missing) check says that and names no mode.",
+   "tests": [
+    "tests/core/tasks.test.mjs > a project in a subfolder leaves the local mode of the top-level project alone",
+    "tests/core/tasks.test.mjs > check does not call a local-mode project misplaced when git gives no answer"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "renamed_tests": [],
+   "windows_checks": [],
+   "options": [],
+   "patch": ""
+  },
+  {
+   "task": "OAP-AUD4-W2-SCRIPTS-20",
+   "outcome": "fixed",
+   "commits": [
+    "skills: the evals and adapters of the deploy skills say client site instead of the name of a real one"
+   ],
+   "why": "Neutral words (client site, client-site) in the 5 files, the rules kept, as in better_fix. No test holds the name. A case-blind git grep finds it now only in one archived handoff under .agents/project/archive; that file and the git history are for the owner (class 8).",
+   "tests": [
+    "git grep for the name: only the archived handoff is left"
+   ],
+   "red_first": false,
+   "verdict_changes": [],
+   "renamed_tests": [],
+   "windows_checks": [],
+   "options": [],
+   "patch": ""
+  },
+  {
+   "task": "OAP-AUD4-W2-SCRIPTS-21",
+   "outcome": "fixed",
+   "commits": [
+    "gated-ship: ci-check takes --branch and judges only the runs of the pushed branch, not an older run of the same commit"
+   ],
+   "why": "--branch is optional: with it only runs of that branch are asked for (gh run list --branch) and waited for; without it the present behaviour stays, as in better_fix. The PASS/FAIL line and the JSON name branch and event. SKILL step 6, reference.md and one adapter pass or explain --branch. Round 2 (r1a and r1b should): the issue is right; the three other texts with the call are not in this packet's files, so they stand in needs_files with the exact text.",
+   "tests": [
+    "tests/skills/ci-scripts.test.mjs > <client> > ci-check.mjs --branch waits for the run of that branch instead of taking an older run of the commit on another one",
+    "tests/skills/ci-scripts.test.mjs > <client> > ci-check.mjs refuses an empty --branch, and step 6 of SKILL.md passes the pushed branch"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "renamed_tests": [],
+   "windows_checks": [],
+   "options": [],
+   "patch": ""
+  },
+  {
+   "task": "OAP-AUD4-W2-SCRIPTS-22",
+   "outcome": "fixed",
+   "commits": [
+    "gated-ship: gated-push and ci-check refuse an option they do not know instead of dropping the check behind it"
+   ],
+   "why": "Both scripts check the word at the option place against KNOWN_FLAGS and exit 2 before anything runs or gh is asked. A value that starts with -- stays accepted (existing test R5-18). Words without -- and the form --step=x, both read wrongly before, are refused too.",
+   "tests": [
+    "tests/skills/gated-push.test.mjs > <client> > an option the script does not know is refused before anything runs",
+    "tests/skills/ci-scripts.test.mjs > <client> > ci-check.mjs refuses an option it does not know before it asks gh anything"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "renamed_tests": [],
+   "windows_checks": [],
+   "options": [],
+   "patch": ""
+  },
+  {
+   "task": "OAP-AUD4-W2-SCRIPTS-23",
+   "outcome": "fixed",
+   "commits": [
+    "gated-ship: gated-push refuses a check that is only a cd or set, because the next check would run without it",
+    "gated-ship: gated-push also refuses a cd or set that only adds a redirect or a closing exit"
+   ],
+   "why": "A chain part or --step that is a single cd, chdir, pushd, popd, set, setlocal, export, unset, source, \".\" or bare VAR=x is refused with exit 2 and the --step form to use. Refused for --step too, because it loses the state in the same way. A part that also runs a program (cd web; npm test) is accepted. Not covered: an activate script of a virtual environment and the state such a mixed part leaves for the next one; reference.md says that a cd or set holds only inside its own part. Round 2 (r1b should): redirects (2>&1, >file, &>file) and a closing || exit [/b] [n] are cut before the separator test, so such a cd or set is refused too. The --step form in the message leaves the || exit out, because cmd.exe gives && precedence over || and would then skip the command and pass.",
+   "tests": [
+    "tests/skills/gated-push.test.mjs > <client> > a check that only changes its own shell is refused with the --step form, which runs in that folder",
+    "tests/skills/gated-push.test.mjs > <client> > a check that starts like a shell change but runs a program is not refused"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "renamed_tests": [],
+   "windows_checks": [
+    "gated-push.mjs on Windows: --chain \"cd /d web && npm test\" and --chain \"set CI=1 && npm test\" exit 2 with the --step hint; --step \"cd /d web && node check.mjs\" runs in web (cmd.exe); --chain \"cd web || exit /b 1 && npm test\" and --chain \"cd web >nul 2>&1 && npm test\" exit 2 too, with the hint without the || exit",
+    "tests/skills/gated-push.test.mjs on Windows"
+   ],
+   "options": [],
+   "patch": ""
+  },
+  {
+   "task": "OAP-AUD4-W2-SCRIPTS-24",
+   "outcome": "fixed",
+   "commits": [
+    "merge-keep-both tests: a failed write, a failed replace and the refusals of a non-UTF-8 file and a broken block are run"
+   ],
+   "why": "Test only. The old test is renamed to what it checks and now pins the message. New cases: the second write fails after half a file (ENOSPC), the first or second replace fails (EPERM), a Latin-1 file, a nested block, a block that ends before =======. Six mutations of the script (each catch returning null, no clean-up of temp files, each of the three refusals gone or changed) each turned a new case red.",
+   "tests": [
+    "tests/scripts/merge-keep-both.test.mjs > <client> > a failed write leaves every file unchanged and no temp file, with a message and no stack trace",
+    "tests/scripts/merge-keep-both.test.mjs > <client> > a file that cannot be replaced ends the run with the list of files already resolved, and no temp file stays",
+    "tests/scripts/merge-keep-both.test.mjs > <client> > a file that is not UTF-8 is refused and keeps its bytes",
+    "tests/scripts/merge-keep-both.test.mjs > <client> > a block that starts inside another one, or ends before its =======, is refused with the line, file unchanged"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "renamed_tests": [
+    {
+     "old": "a failed write leaves every file unchanged, with a message and no stack trace",
+     "new": "something already at the temp path of one file is kept and leaves every file unchanged"
+    }
+   ],
+   "windows_checks": [],
+   "options": [],
+   "patch": ""
+  }
+ ],
+ "needs_files": [
+  "core/skills/gate-and-ci-verdict/reference.md (step 1 of reading a CI run): in the ci-check.mjs command write `--sha <sha> --branch <pushed branch>`, and \"It filters by commit and branch\" for \"It filters by commit\" (OAP-AUD4-W2-SCRIPTS-21; the packets w2-skrun-p1, w2-skrun-p3 and w2-skrun-left own this file)",
+  "core/skills/gate-and-ci-verdict/SKILL.md (paragraph on the CI level): in the ci-check.mjs command write `--sha <sha> --branch <pushed branch>` (OAP-AUD4-W2-SCRIPTS-21; no packet lists this file)",
+  "core/skills/gate-and-ci-verdict/adapters/game-a.md (line \"CI:\"): in the ci-check.mjs command write `--sha <sha> --branch <pushed branch>` (OAP-AUD4-W2-SCRIPTS-21; no packet lists this file)"
+ ],
+ "notes": "Scoped tests green on the final state: ci-scripts, gated-push, merge-keep-both, repo, rule-size, render-fresh, parity, isolation/static (362 pass); core/tasks with ci-scripts, repo and rule-size at the third commit (207 pass; tasks.mjs has not changed since). Tasks 19 to 21 were written by the earlier run; their tests were run against the old scripts here and failed (19, 21). For the owner: the archived handoff and the git history still hold the client name of task 20. Round 2: core/tasks, gated-push, repo (257 pass), render-fresh and isolation/static (28 pass) on the final tree; both extended tests failed before their fix."
+}

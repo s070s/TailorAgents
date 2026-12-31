@@ -1,0 +1,373 @@
+{
+ "unit": "SKTECH5",
+ "read_full": [
+  "core/skills/tech-guides/software/csharp-dotnet.md",
+  "core/skills/tech-guides/software/git.md",
+  "core/skills/tech-guides/software/pyside6-qt.md",
+  "core/skills/tech-guides/software/python.md",
+  "core/skills/tech-guides/software/typescript-javascript.md",
+  "tests/skills/tech-guides.test.mjs",
+  "core/skills/tech-guides/SKILL.md",
+  "core/skills/tech-guides/guide-format.md"
+ ],
+ "read_part": [
+  {
+   "path": "core/rules/global.md",
+   "why": "only the Code section, to check the \"project rule\" the TypeScript guide names"
+  }
+ ],
+ "not_read": [],
+ "seeds": [],
+ "findings": [
+  {
+   "id": "R4-SKTECH5-01",
+   "area": "9.5",
+   "area_name": "Technology guides",
+   "severity": "Medium",
+   "title": "python.md recommends a restricted unpickler for files from users or the network; the Python docs no longer do",
+   "reason": "Security advice that can end in running code from untrusted data, and that contradicts the security guide",
+   "location": [
+    "core/skills/tech-guides/software/python.md:83",
+    "core/skills/tech-guides/software/python.md:48",
+    "core/skills/tech-guides/software/python.md:66",
+    "core/skills/tech-guides/software/python.md:124"
+   ],
+   "symbol": "pickle rules, [restricting-globals]",
+   "evidence": "Line 83: \"`json`, or a restricted unpickler\". The 3.14 and 3.15 pickle pages (fetched) have no \"Restricting Globals\" section (anchor only in 3.13); they say \"pickle is not suitable for use with untrusted data\".",
+   "scenario": "An agent has to read a pickle that comes from users or the network. The guide offers a restricted unpickler as an equal choice to json, so it writes a find_class allow-list. One allowed class or function with side effects is enough to run attacker code. Line 47 and cross-cutting/security.md:35 (\"never unpickle\") say the opposite. The link given as the source lands on a page without that section.",
+   "root_cause": "The rule was taken from the older pickle page; the section was removed in the 3.14 docs, the version the guide applies to.",
+   "fix": "Line 83: Do = \"`json` or another data-only format\". Line 48: \"If you must store or send your own pickles, sign them with `hmac` and verify before unpickling; an allow-list in `find_class()` does not make untrusted data safe\" with the link #security-considerations. Remove row 66 or its allow-list advice, and the dead reference at line 124.",
+   "fix_files": [
+    "core/skills/tech-guides/software/python.md"
+   ],
+   "test_idea": "Assert that python.md does not contain \"or a restricted unpickler\" or \"#restricting-globals\".",
+   "fix_skill": "skill-authoring",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-SKTECH5-02",
+   "area": "9.5",
+   "area_name": "Technology guides",
+   "severity": "Medium",
+   "title": "git.md says filter-repo leaves commit messages and refs/original untouched; that is only true for filter-branch",
+   "reason": "The agent believes a backup of the old history exists after a rewrite that cannot be undone",
+   "location": [
+    "core/skills/tech-guides/software/git.md:56",
+    "core/skills/tech-guides/software/git.md:51",
+    "core/skills/tech-guides/software/git.md:46"
+   ],
+   "symbol": "Security, bullet on filter-branch/filter-repo",
+   "evidence": "Line 56: \"`refs/original` still holds the old history until removed\" for both tools. filter-repo manual: hashes in messages \"are replaced with new commit hashes\"; it runs `git reflog expire --expire=now --all` and `git gc --prune=now` itself.",
+   "scenario": "A secret is to be purged. The guide sends the agent to git filter-repo (line 51), does not say that it needs a fresh clone, and says refs/original keeps the old history. The agent runs it with --force in the working clone; reflog and old objects are gone and nothing is left to go back to.",
+   "root_cause": "A statement from the filter-branch manual was widened to filter-repo; the cited source is only the filter-branch page.",
+   "fix": "Line 56: name filter-branch only; add \"`git filter-repo` updates cited hashes, keeps no refs/original, expires the reflog and prunes old objects at once: run it in a fresh clone and keep a backup clone\". Line 46: say that these clean-up steps are for filter-branch. Source: the filter-repo manual.",
+   "fix_files": [
+    "core/skills/tech-guides/software/git.md"
+   ],
+   "test_idea": "Assert that no line of git.md names both `filter-repo` and `refs/original` as holding the old history.",
+   "fix_skill": "skill-authoring",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-SKTECH5-03",
+   "area": "9.5",
+   "area_name": "Technology guides",
+   "severity": "Low",
+   "title": "git.md recommends `git clean -fd`, which the guard blocks, and the test that should notice checks two words only",
+   "reason": "The recommended step ends in a block; the test name promises more than it checks",
+   "location": [
+    "core/skills/tech-guides/software/git.md:82",
+    "tests/skills/tech-guides.test.mjs:40"
+   ],
+   "symbol": "Bad practices row 'git clean -fdx'; test 'git.md names no command the guard refuses'",
+   "evidence": "Line 82: \"`git clean -nd`, then `-fd`\". Guard run (log SKTECH5-guard): \"BLOCK | git clean -fd | hook pre-bash: never discard changes you did not make\". The test only looks for \"reset --hard ORIG_HEAD\" and \"stash\".",
+   "scenario": "The agent does the dry run, follows the Do column with `git clean -fd`, and is refused. The test stays green, because it never runs the recommended commands through the guard.",
+   "root_cause": "The Do column was not checked against the shell policy; the test was written for two single words.",
+   "fix": "Do column: \"`git clean -nd` to list, then delete only the listed paths you created, or ask\". In the test, run the commands of the Do and Fix columns through the rendered pre-bash hook and allow no block.",
+   "fix_files": [
+    "core/skills/tech-guides/software/git.md",
+    "tests/skills/tech-guides.test.mjs"
+   ],
+   "test_idea": "Take the backticked git commands of the Do and Fix columns, feed them to pre-bash.js and expect exit 0 or an ask.",
+   "fix_skill": "skill-authoring",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-SKTECH5-04",
+   "area": "9.5",
+   "area_name": "Technology guides",
+   "severity": "Low",
+   "title": "git.md says `post-*` hooks cannot change the result of the command; post-checkout sets the exit code",
+   "reason": "Wrong cause search when a checkout fails although the branch was switched",
+   "location": [
+    "core/skills/tech-guides/software/git.md:35"
+   ],
+   "symbol": "Correctness, hooks bullet",
+   "evidence": "Line 35: \"`post-*` hooks cannot change the result of the command\". Run with a post-checkout hook that exits 3: `git checkout -q -b x` gave exit 1 and the branch was x. githooks: \"the hook's exit status becomes the exit status of these two commands\".",
+   "scenario": "A post-checkout hook (Git LFS installs one) fails. `git checkout` or `git switch` returns non-zero although the switch worked. The agent rules the hook out because of the guide and looks for another cause or repeats the command.",
+   "root_cause": "The sentence of the manual on post-commit and post-merge was generalised to all post hooks.",
+   "fix": "Write: \"`post-*` hooks run after the work is done and cannot stop it, but the exit status of `post-checkout` becomes that of `git switch`/`git checkout`\".",
+   "fix_files": [
+    "core/skills/tech-guides/software/git.md"
+   ],
+   "test_idea": "None mechanical; a check against the githooks page is enough.",
+   "fix_skill": "skill-authoring",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-SKTECH5-05",
+   "area": "9.5",
+   "area_name": "Technology guides",
+   "severity": "Low",
+   "title": "csharp-dotnet.md says TreatWarningsAsErrors affects only the C# compiler; NuGet obeys it too",
+   "reason": "A restore that breaks on a package warning is not traced to this property",
+   "location": [
+    "core/skills/tech-guides/software/csharp-dotnet.md:94",
+    "core/skills/tech-guides/software/csharp-dotnet.md:97"
+   ],
+   "symbol": "Edge cases, TreatWarningsAsErrors",
+   "evidence": "Line 94: \"`TreatWarningsAsErrors` affects only the C# compiler\". NuGet docs (fetched): \"NuGet observes the following warning properties: TreatWarningsAsErrors\"; the audit page: \"to treat all (C#, NuGet, MSBuild, etc) warnings as errors\".",
+   "scenario": "A new project gets TreatWarningsAsErrors as the Verify part says. Later a vulnerability is published for a package, restore fails with NU1903 as an error, and the guide says that this property cannot be the reason.",
+   "root_cause": "The sentence was taken from the compiler options page, which leaves NuGet out.",
+   "fix": "Write: \"`TreatWarningsAsErrors` covers the C# compiler and NuGet restore (`NU1901` to `NU1904` audit warnings then break the build; exempt them with `WarningsNotAsErrors`); `-warnaserror` covers all MSBuild tasks\", with the NuGet auditing page as source.",
+   "fix_files": [
+    "core/skills/tech-guides/software/csharp-dotnet.md"
+   ],
+   "test_idea": "None mechanical; a check against the NuGet page is enough.",
+   "fix_skill": "skill-authoring",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-SKTECH5-06",
+   "area": "9.5",
+   "area_name": "Technology guides",
+   "severity": "Low",
+   "title": "csharp-dotnet.md says removing from a Dictionary during foreach throws; since .NET Core 3.0 it does not",
+   "reason": "Correct code is reported as a High defect or gets a needless copy",
+   "location": [
+    "core/skills/tech-guides/software/csharp-dotnet.md:55"
+   ],
+   "symbol": "Errors and causes, 'Collection was modified'",
+   "evidence": "Line 55: \"Adding/removing during `foreach` on a `List<T>`/`Dictionary`\". Dictionary.Remove docs (fetched): \".NET Core 3.0+ only: This mutating method may be safely called without invalidating active enumerators\".",
+   "scenario": "The guide applies to .NET 10. In a review the agent sees `dictionary.Remove(key)` inside a foreach over the same dictionary and reports a High error that cannot occur.",
+   "root_cause": "The row states the .NET Framework behaviour without a version.",
+   "fix": "Cause: \"Adding or removing during `foreach` on a `List<T>`, or adding to a `Dictionary` (its `Remove` and `Clear` are safe since .NET Core 3.0)\".",
+   "fix_files": [
+    "core/skills/tech-guides/software/csharp-dotnet.md"
+   ],
+   "test_idea": "None mechanical; a check against the API page is enough.",
+   "fix_skill": "skill-authoring",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-SKTECH5-07",
+   "area": "9.5",
+   "area_name": "Technology guides",
+   "severity": "Low",
+   "title": "typescript-javascript.md does not say that `strict` is on by default since TypeScript 6.0",
+   "reason": "For the current major versions the guide gives the wrong meaning to a missing `strict`",
+   "location": [
+    "core/skills/tech-guides/software/typescript-javascript.md:6",
+    "core/skills/tech-guides/software/typescript-javascript.md:10",
+    "core/skills/tech-guides/software/typescript-javascript.md:3"
+   ],
+   "symbol": "Correctness, strict and noImplicitAny",
+   "evidence": "Line 6: \"without it whole classes of null and implicit-`any` bugs compile silently\"; line 3 covers \"TypeScript 5.x to 7\". The cited tsconfig page (fetched): \"Since TypeScript 6.0, strict is enabled by default\". npm latest is 7.1.2.",
+   "scenario": "A project without `strict` in tsconfig.json moves from 5.x to 6 or 7. The build fails with many new errors; the agent reads that a missing `strict` means unchecked code and looks for the cause elsewhere. In a review of a 7.x project it reports a missing setting that is already on.",
+   "root_cause": "The guide was not re-checked against 6 and 7 (line 3 says so), and the changed default has no version note as guide-format.md asks.",
+   "fix": "Line 6: \"`strict` is the default since TypeScript 6.0; in 5.x it is off unless set. An existing project keeps its value: on an upgrade from 5.x set `strict: false` explicitly if it had none and the owner has not asked for it\". Re-check the other flags against 7 and drop the disclaimer in line 3.",
+   "fix_files": [
+    "core/skills/tech-guides/software/typescript-javascript.md"
+   ],
+   "test_idea": "Assert that the `strict` bullet of the guide names \"6.0\".",
+   "fix_skill": "skill-authoring",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-SKTECH5-08",
+   "area": "9.5",
+   "area_name": "Technology guides",
+   "severity": "Low",
+   "title": "typescript-javascript.md tells the agent to switch compiler settings on without the condition used elsewhere",
+   "reason": "Can lead to an unasked change of an existing project; the test for this does not see it",
+   "location": [
+    "core/skills/tech-guides/software/typescript-javascript.md:104",
+    "core/skills/tech-guides/software/typescript-javascript.md:40",
+    "tests/skills/tech-guides.test.mjs:86"
+   ],
+   "symbol": "Verify, Compiler bullet; test 'project settings are conditions, not imperatives'",
+   "evidence": "Line 104: \"`tsc --noEmit` with `strict`, `noUncheckedIndexedAccess`, ... on.\" Line 40: \"enable it when the runtime strips types\". Test regex: \"/^- (Enable|Build with|Add|Run code-style)\\b/m\".",
+   "scenario": "An agent finishes a change in an existing project and follows Verify. It turns on noUncheckedIndexedAccess and exactOptionalPropertyTypes, gets hundreds of errors unrelated to the task, or commits the changed tsconfig. The C# guide has \"for a new project or when the owner asks\" at the same place.",
+   "root_cause": "The condition was added to the bullets under Correctness only; the test matches four opening words, for TypeScript no positive check exists.",
+   "fix": "Line 104: \"`tsc --noEmit` with the project's own tsconfig; in a new project or when the owner asks also with ...\". Line 40: add \"(new project or owner request)\". Test: every bullet that names one of these flags must carry the condition.",
+   "fix_files": [
+    "core/skills/tech-guides/software/typescript-javascript.md",
+    "tests/skills/tech-guides.test.mjs"
+   ],
+   "test_idea": "For each bullet of the TypeScript guide that names one of the listed flags, require \"new project\" or \"owner\" in the same bullet.",
+   "fix_skill": "skill-authoring",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-SKTECH5-09",
+   "area": "9.5",
+   "area_name": "Technology guides",
+   "severity": "Low",
+   "title": "pyside6-qt.md warns against QueuedConnection in one thread with the reason that belongs to BlockingQueuedConnection",
+   "reason": "Correct Qt code is judged as a deadlock",
+   "location": [
+    "core/skills/tech-guides/software/pyside6-qt.md:71"
+   ],
+   "symbol": "Bad practices, 'QueuedConnection'",
+   "evidence": "Line 71: \"`QueuedConnection` assumed for same-thread objects\" ... \"A blocking queued connection in one thread deadlocks\". Run with PySide6 6.12.1: a `Qt.QueuedConnection` slot in the same thread printed \"queued slot ran in same thread\".",
+   "scenario": "An agent reviews code that uses a queued connection in the GUI thread to run a slot after the current handler. It reports a deadlock and removes the connection type; the slot then runs at once inside the handler.",
+   "root_cause": "Two connection types were mixed in one row; line 12 has the rule right.",
+   "fix": "First column: \"`BlockingQueuedConnection` between objects of one thread\"; Do: \"auto connection, or `QueuedConnection` to defer the slot\"; keep the reason.",
+   "fix_files": [
+    "core/skills/tech-guides/software/pyside6-qt.md"
+   ],
+   "test_idea": "None mechanical.",
+   "fix_skill": "skill-authoring",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-SKTECH5-10",
+   "area": "9.5",
+   "area_name": "Technology guides",
+   "severity": "Low",
+   "title": "python.md describes the subprocess and stdin/stdout encodings without the change in 3.15",
+   "reason": "Wrong statement for the current Python release, which the PySide6 guide already covers",
+   "location": [
+    "core/skills/tech-guides/software/python.md:17",
+    "core/skills/tech-guides/software/python.md:102",
+    "core/skills/tech-guides/software/python.md:16"
+   ],
+   "symbol": "subprocess text mode; UX/UI stdin/stdout encoding",
+   "evidence": "Line 17: \"without `encoding=` uses the locale encoding\". Run with a Latin-1 locale: 3.14.11 gave \"stdin iso8859-1 ... subprocess ISO-8859-1\", 3.15.3 gave \"utf8_mode 1 stdin utf-8 ... subprocess utf-8\".",
+   "scenario": "On 3.15 a Windows program that writes in the ANSI or OEM code page is read with text=True. It now fails with a UTF-8 decode error, while the guide says the locale encoding is used. Only the open() bullet (line 15) names the change.",
+   "root_cause": "PEP 686 turns UTF-8 mode on by default in 3.15; the note was added to one of the four bullets it touches.",
+   "fix": "State once in line 16: \"3.15 turns UTF-8 mode on by default (PEP 686), which changes `open()`, subprocess text mode and stdio\", and add \"up to 3.14\" to lines 17 and 102; for native Windows tools name `encoding=\"oem\"` or `\"locale\"`.",
+   "fix_files": [
+    "core/skills/tech-guides/software/python.md"
+   ],
+   "test_idea": "Assert that every bullet of python.md with \"locale encoding\" or \"follows the locale\" also names 3.14 or 3.15.",
+   "fix_skill": "skill-authoring",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-SKTECH5-11",
+   "area": "9.5",
+   "area_name": "Technology guides",
+   "severity": "Low",
+   "title": "Four of the five guides state the same rule twice",
+   "reason": "Needless tokens each time a guide is read",
+   "location": [
+    "core/skills/tech-guides/software/csharp-dotnet.md:93",
+    "core/skills/tech-guides/software/csharp-dotnet.md:34",
+    "core/skills/tech-guides/software/typescript-javascript.md:94",
+    "core/skills/tech-guides/software/typescript-javascript.md:22",
+    "core/skills/tech-guides/software/typescript-javascript.md:97",
+    "core/skills/tech-guides/software/typescript-javascript.md:32",
+    "core/skills/tech-guides/software/git.md:94",
+    "core/skills/tech-guides/software/git.md:30",
+    "core/skills/tech-guides/software/git.md:99",
+    "core/skills/tech-guides/software/git.md:15",
+    "core/skills/tech-guides/software/git.md:57",
+    "core/skills/tech-guides/software/git.md:34",
+    "core/skills/tech-guides/software/pyside6-qt.md:97",
+    "core/skills/tech-guides/software/pyside6-qt.md:93"
+   ],
+   "symbol": "Edge cases and Verify bullets",
+   "evidence": "typescript-javascript.md:22 and :94 both say \"month 12 becomes January of the next year\"; csharp-dotnet.md:34 and :93 both forbid the factory for cookies; pyside6-qt.md:93 and :97 both ask for a finite waitSignal timeout.",
+   "scenario": "SKILL.md has the agent read Correctness and Edge cases together, so it reads each of these rules twice. When one copy is corrected the other stays old.",
+   "root_cause": "The Edge cases part was filled with rules that Correctness already had.",
+   "fix": "Delete the later bullet of each pair (csharp 93, typescript 94 and 97, git 94, 99 and 57, pyside6 97); move a detail that only the later one has into the first (AbortSignal from typescript 97).",
+   "fix_files": [
+    "core/skills/tech-guides/software/csharp-dotnet.md",
+    "core/skills/tech-guides/software/typescript-javascript.md",
+    "core/skills/tech-guides/software/git.md",
+    "core/skills/tech-guides/software/pyside6-qt.md"
+   ],
+   "test_idea": "None; a test for repeated meaning would be brittle.",
+   "fix_skill": "skill-authoring",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "windows_only": false,
+   "verified_live": false
+  }
+ ]
+}

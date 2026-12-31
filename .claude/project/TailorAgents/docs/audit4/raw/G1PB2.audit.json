@@ -1,0 +1,651 @@
+{
+ "unit": "G1PB2",
+ "read_full": [
+  "core/hooks/cc/pre-bash.js:1330-3056"
+ ],
+ "read_part": [
+  {
+   "path": "core/hooks/cc/pre-bash.js:93-781",
+   "why": "searched for the constants the unit uses"
+  },
+  {
+   "path": "core/hooks/cc/pre-bash.js:1090-1330",
+   "why": "heredoc start and wait check"
+  },
+  {
+   "path": "core/hooks/cc/pre-bash.js:4270-4300",
+   "why": "caller of writeCommandTargets"
+  },
+  {
+   "path": "core/hooks/cc/pre-bash.js:4530-4546",
+   "why": "dialect of heredoc bodies"
+  },
+  {
+   "path": "core/hooks/cc/pre-bash.js:6262-6290",
+   "why": "assignment reader"
+  },
+  {
+   "path": "core/hooks/cc/pre-bash.js:6638-6912",
+   "why": "analyzeCommandWords, readsStdinAsScript"
+  },
+  {
+   "path": "core/hooks/cc/pre-bash.js:7037-7062",
+   "why": "text piped to a shell"
+  },
+  {
+   "path": "core/hooks/cc/pre-bash.js:7475-7572",
+   "why": "analyzeText"
+  },
+  {
+   "path": "core/hooks/cc/foreign.js:286-382",
+   "why": "seeds"
+  },
+  {
+   "path": "tests/core/pre-bash.cases.json",
+   "why": "searched for the filed forms"
+  },
+  {
+   "path": ".agents/project/DESIGN.md",
+   "why": "accepted gaps"
+  }
+ ],
+ "not_read": [
+  {
+   "path": "tests/core/pre-bash-cases.mjs",
+   "why": "case runner; not needed to judge the parser"
+  },
+  {
+   "path": "tests/hooks/pre-bash.test.mjs",
+   "why": "runner tests; the cases were searched instead"
+  }
+ ],
+ "seeds": [
+  {
+   "seed": "G4G5-01",
+   "result": "fixed",
+   "why": "Run: echo and git commit -m with a while-sleep loop in the text, a quoted heredoc to the temp folder and Set-Content with the loop text are allowed; the bare loop is blocked."
+  },
+  {
+   "seed": "G10G11-09",
+   "result": "holds",
+   "why": "By reading: foreign.js buildForeignRoots (371-378) still drops a root whose every folder holds an own folder; its comment gives that as intended."
+  },
+  {
+   "seed": "G10G11-10",
+   "result": "holds",
+   "why": "By reading: foreign.js canonical() (289) has no memo."
+  }
+ ],
+ "findings": [
+  {
+   "id": "R4-G1PB2-01",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Critical",
+   "reason": "A hard reset, git clean and the reading of .env pass without a block in an everyday form",
+   "title": "Words after an unquoted $( ) are cut off from their command: git reset $(git merge-base main HEAD) --hard and cat $(git rev-parse --show-toplevel)/.env pass",
+   "location": [
+    "core/hooks/cc/pre-bash.js:2264",
+    "core/hooks/cc/pre-bash.js:2277",
+    "core/hooks/cc/pre-bash.js:2285",
+    "core/hooks/cc/pre-bash.js:2299"
+   ],
+   "symbol": "splitCommands (group.outer)",
+   "evidence": "Runs (claude render, Bash), unquoted form / same with \"$( )\": `git reset $(git merge-base main HEAD) --hard` ALLOW / BLOCK; `git reset $(git rev-parse HEAD~1) --hard` ALLOW; `git clean $(a) -fdx` ALLOW / BLOCK; `git checkout $(a) -- .` ALLOW / BLOCK; `cat $(git rev-parse --show-toplevel)/.env` ALLOW / BLOCK; `grep KEY $(pwd)/.env`, `head -5 $(dirname $0)/.env`, `cat $(dirname a)/id_rsa`, `cat < $(pwd)/.env` ALLOW; `cp $(pwd)/.env x`, `tee $(pwd)/src/a.txt`, `taskkill $(a) /im node.exe /f` ALLOW / BLOCK. Before a command: `GIT_DIR=$(pwd)/.git git reset --hard`, `PATH=$(pwd)/node_modules/.bin:$PATH rm -rf /c/x`, `LOG=$(date +%F).log npm publish`, `timeout $(a) git push` ALLOW. PowerShell: `git reset (git merge-base main HEAD) --hard`, `git clean (f) -fdx`, `Get-Content $(pwd)/.env`, `Set-Content -Value (Get-Date) -Path src/a.txt` ALLOW. Backticks are read right.",
+   "scenario": "An agent wants to drop its last commits and writes git reset $(git merge-base main HEAD) --hard. splitCommands closes the git command at the $( and puts the words after the ) into a new command named --hard. The git rule sees git reset with no --hard, and the uncommitted work is lost with no block. In the same way /.env after the ) becomes a command of its own and the secret is printed. In X=$(a)/b git push the word /b is taken for the program and git push for its arguments.",
+   "root_cause": "At the ) of a $( ) that is an argument (group.outer) splitCommands only adds output it can read (addLiteralOutput); the words that follow, glued or not, stay in the fresh command made at the separator. The comment \"a word glued after the ) continues the word ... in a fragment of its own: left as it is\" records it. Only the command-name and redirect-target places continue the outer command.",
+   "fix": "At the ) of an argument $( ) go on with the outer command as is done for namesCommand: push (or, when the $( was glued, append to the last word) one computed word \"$(body)\" with its refs and expansions, glue the next word when gluedAfter is set, and add the following words to that command. Do the same for PowerShell ( ) and $( ) that stand among the arguments of a command (keep withGroupArguments working). An assignment word then stays one word (X=$(a)/b), and an input redirect (< $( )/.env) gets the slot treatment that redir has.",
+   "fix_files": [
+    "core/hooks/cc/pre-bash.js",
+    "tests/core/pre-bash.cases.json"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Pairs with and without quotes: git reset $(git rev-parse HEAD~1) --hard, git clean $(x) -fdx, git checkout $(x) -- ., cat $(git rev-parse --show-toplevel)/.env, cat < $(pwd)/.env, GIT_DIR=$(pwd)/.git git reset --hard, PATH=$(pwd)/bin:$PATH git push, PowerShell git reset (git merge-base main HEAD) --hard; cat $(git rev-parse --show-toplevel)/README.md stays allowed",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-G1PB2-02",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "High",
+   "reason": "Everything after an ordinary strip-the-comment expansion runs unchecked",
+   "title": "An unquoted ${line%% #*} starts a comment for the hook, and a blank inside ${ } ends the word: the rest of the line is not checked",
+   "location": [
+    "core/hooks/cc/pre-bash.js:1862",
+    "core/hooks/cc/pre-bash.js:1874",
+    "core/hooks/cc/pre-bash.js:2008",
+    "core/hooks/cc/pre-bash.js:2010"
+   ],
+   "symbol": "lex (group brace)",
+   "evidence": "Runs (Bash): `for l in a; do v=${l%% #*}; git reset --hard; done` ALLOW, `v=${l# #}; rm -rf /c/x` ALLOW, `v=${l%% #*} && git push` ALLOW, `echo ${x/ #/y} && git stash` ALLOW; the same with `${l%%#*}` or `${l%% *};` BLOCK. Blank only: `X=${l%% *} git push`, `X=${y:-a b} git stash`, `git -C ${x:-a b} stash` ALLOW. Real bash 5 runs the command after it each time (checked with a git stub).",
+   "scenario": "A script strips trailing comments with v=${line%% #*} and goes on with ; git reset --hard on the same line. The blank ends the word, so the # counts as the start of a comment and the lexer skips to the end of the line. In X=${l%% *} git push the part *} becomes the command name.",
+   "root_cause": "Inside a brace group the lexer still treats blanks as word ends and # after a blank as a comment; only < and > check inExpansion().",
+   "fix": "While the innermost group is \"brace\", keep blanks, #, ;, | and & as text of the word (quotes, $( ), backticks and the closing } handled as now). closingParen needs the same rule for ${ } (see 03).",
+   "fix_files": [
+    "core/hooks/cc/pre-bash.js",
+    "tests/core/pre-bash.cases.json"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "v=${l%% #*}; git reset --hard blocks; X=${l%% *} git push asks; echo ${x:-$(git stash)} still blocks",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-G1PB2-03",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Medium",
+   "reason": "A form that is rare but hides every later command of the call from all rules",
+   "title": "closingParen runs past the end of \"$( )\": a quote, a ( or \" #\" in a third level of quotes, or a PowerShell comment or here-string in it, hides all commands after it",
+   "location": [
+    "core/hooks/cc/pre-bash.js:1459",
+    "core/hooks/cc/pre-bash.js:1472",
+    "core/hooks/cc/pre-bash.js:1480",
+    "core/hooks/cc/pre-bash.js:1484",
+    "core/hooks/cc/pre-bash.js:1486"
+   ],
+   "symbol": "closingParen",
+   "evidence": "Runs (Bash): `git commit -m \"$(printf \"%s\" \"$(echo \"don't\")\")\" && git push` ALLOW; `msg=\"$(printf \"%s\" \"$(git log -1 --format=\"%s #%h\")\")\"; git push` ALLOW; `x=\"$(cat \"$(ls \"Bob's\")\")\"; git reset --hard` ALLOW; `x=\"$(basename \"$(echo \"f (1\")\")\"<newline>git stash` ALLOW; `x=\"$(echo ${y%% #*})\"; git push` and `x=\"$(echo ${y//(/})\"; git stash` ALLOW. PowerShell: `$m = \"$(<newline> Get-Date # don't<newline>)\"<newline>git push` ALLOW (ASK without the comment), `\"$(f <# it's #>)\"; git stash`, `\"a $(if ($y) { @'<newline>it's<newline>'@ })\"<newline>git stash`, `\"$(f \"$(f \"it's\")\")\"; git stash` ALLOW. bash runs the last command each time.",
+   "scenario": "An agent builds a commit message with a nested \"$( \"$( \"...\" )\" )\" whose inner text has an apostrophe or \" #\". The end of the outer substitution is not found, so the rest of the call counts as quoted text and the && git push or ; git reset --hard after it is never checked.",
+   "root_cause": "closingParen keeps one flat quote flag, so the third level of quotes is read as unquoted: its apostrophe opens a string, its ( counts and its # starts a comment. In PowerShell it knows no comments, here-strings or curly quotes at all. R4-PB2-12 covers the other direction (it ends too early, only the substitution itself is missed); its check says nested quotes without a ) are read right, which these runs disprove.",
+   "fix": "Recurse at $( (and backticks) inside double quotes, skip ${ } as text, and give the powershell dialect line comments, <# #>, @' '@ / @\" \"@ and normalizedQuote. When no closing ) is found, refuse the call as unreadable instead of taking the rest as text.",
+   "fix_files": [
+    "core/hooks/cc/pre-bash.js",
+    "tests/core/pre-bash.cases.json"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "The forms above block or ask; \"$(cd \"$(dirname \"$0\")\" && pwd)\" followed by an allowed command stays allowed",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-G1PB2-04",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Low",
+   "reason": "Rare form, but it hides all commands after it",
+   "title": "Double quotes inside \"${x:-\"...\"}\" end the string for the hook, so an apostrophe in them hides the rest of the call",
+   "location": [
+    "core/hooks/cc/pre-bash.js:1777",
+    "core/hooks/cc/pre-bash.js:1797"
+   ],
+   "symbol": "lex (quote state)",
+   "evidence": "Runs (Bash): `echo \"${x:-\"don't\"}\"; git push` ALLOW, `echo \"${x:-\"don't\"}\" && rm -rf /c/x` ALLOW; `echo ${x:-\"it's\"}; git push` ASK. bash prints don't and runs the command after it.",
+   "scenario": "A default text with an apostrophe is quoted again inside a quoted expansion. The inner \" closes the outer string for the lexer, the apostrophe opens a new one, and the rest of the line is quoted text.",
+   "root_cause": "The quote state knows $( ) inside \"...\" but no ${ }, in which bash opens a new quoting level.",
+   "fix": "In the posix dialect, at ${ inside \"...\", read up to the matching } with its own quote level and keep it as text (substitutions in it still collected).",
+   "fix_files": [
+    "core/hooks/cc/pre-bash.js",
+    "tests/core/pre-bash.cases.json"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "echo \"${x:-\"don't\"}\"; git push asks; the trim idiom \"${x#\"${x%%[![:space:]]*}\"}\" stays allowed",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-G1PB2-05",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "High",
+   "reason": "PowerShell scripts fed on standard input lose most asks and blocks",
+   "title": "A heredoc or here-string fed to pwsh or cmd is read as bash text, so PowerShell assignments, here-strings, paths and .NET calls in it are not checked",
+   "location": [
+    "core/hooks/cc/pre-bash.js:4544",
+    "core/hooks/cc/pre-bash.js:4546",
+    "core/hooks/cc/pre-bash.js:6872"
+   ],
+   "symbol": "analyzeHeredocBodies",
+   "evidence": "Runs (Bash tool): `pwsh -c - <<'EOF'<newline>$out = git push<newline>EOF` ALLOW, `pwsh -c '$out = git push'` ASK; body `Get-Content .\\.env` ALLOW, with -c BLOCK; body `Start-Process git -ArgumentList 'push'` ALLOW; body `[IO.Directory]::Delete('C:/x',$true)` ALLOW, with -c ASK; body `[IO.File]::WriteAllText('src/a.txt','x')` ALLOW; body with a here-string `@'..it's..'@`, then `Remove-Item C:\\x -Recurse` ALLOW; body `$p = \"C:\\x\\\"`, then `git push` ALLOW; `pwsh -c - <<< '$o = git push'` ALLOW; `cmd <<'EOF'` with `gi^t push` ALLOW. The same text through a pipe (`echo '$o = git push' | pwsh -c -`) ASKs. No pwsh here: how PowerShell itself reads the form is from its language rules, not run.",
+   "scenario": "From Git Bash an agent avoids quoting trouble by feeding a script: pwsh -NoProfile -Command - <<'EOF'. Its lines are lexed as bash: $out = git push is a command named $out, a path that ends in \\\" keeps the string open, and the .NET checks never run. The push or delete runs with no ask.",
+   "root_cause": "analyzeHeredocBodies always passes 'posix' (\"Both exist only in POSIX shells, so their text is POSIX too\"). The heredoc is a bash form, but its text is the script of the program that reads it. checkTextPipedToShell already uses readsStdinAsScript for the dialect.",
+   "fix": "Read the body and the here-string in the dialect readsStdinAsScript(command) names (powershell, cmd or posix); for an unquoted heredoc keep the posix reading as well, for the $( ) that bash runs first.",
+   "fix_files": [
+    "core/hooks/cc/pre-bash.js",
+    "tests/core/pre-bash.cases.json"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Each body above gets the verdict of its -c twin; bash <<EOF and cat <<EOF cases stay as they are",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-G1PB2-06",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Medium",
+   "reason": "Hides all later commands when the text holds one apostrophe or quote",
+   "title": "PowerShell here-strings after a cast or -Name: ([xml]@'...'@, -Body:@'...'@) are not recognised",
+   "location": [
+    "core/hooks/cc/pre-bash.js:165",
+    "core/hooks/cc/pre-bash.js:1841"
+   ],
+   "symbol": "HERE_STRING_AFTER_WORD",
+   "evidence": "`const HERE_STRING_AFTER_WORD = /[=,(+]$/;`. Runs (PowerShell): `$x = [xml]@'<newline><a>it's</a><newline>'@<newline>git push` ALLOW, with a space before @' or with `[xml]$x = @'` ASK; `$x = [regex]@'..it's..'@<newline>Remove-Item -Recurse -Force C:/x` ALLOW; `Invoke-RestMethod u -Body:@'..it's..'@<newline>git push` ALLOW; `[string]@\"..{\"a\": \"5\\\"\"}..\"@<newline>git push` ALLOW. No pwsh here: how PowerShell itself reads the form is from its language rules, not run.",
+   "scenario": "An agent parses inline XML with [xml]@' ... '@, a common PowerShell form. The @' is read as an ordinary quote, the apostrophe in the text ends it, and from there on code and text are swapped: the commands after the here-string are quoted text to the hook.",
+   "root_cause": "A glued here-string is accepted only after = , ( +. PowerShell also starts one after the ] of a cast or an index and after the : of a parameter.",
+   "fix": "Add ] and a parameter's colon (^-\\w+:$) to the characters it may follow (and [ ! ? { | ; & for completeness); the check that only blanks follow the opener on its line stays.",
+   "fix_files": [
+    "core/hooks/cc/pre-bash.js",
+    "tests/core/pre-bash.cases.json"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "[xml]@'...it's...'@ then git push asks; the same text alone is allowed",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-G1PB2-07",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Low",
+   "reason": "Needs a comment with no blank before the # and a quote in it",
+   "title": "In PowerShell a # right after a quoted text, a variable, ] , or , or an operator is not seen as a comment, so a quote in the comment hides the next lines",
+   "location": [
+    "core/hooks/cc/pre-bash.js:1862"
+   ],
+   "symbol": "lex (comment)",
+   "evidence": "Runs (PowerShell): `$x = 'a'# don't<newline>git push` ALLOW, `$x = $y# don't<newline>git push` ALLOW, `@(<newline> 'a',# don't<newline> 'b'<newline>)<newline>git push` ALLOW; with a blank before the #, or after ) } or |, ASK. No pwsh here: how PowerShell itself reads the form is from its language rules, not run.",
+   "scenario": "A list or an assignment has a comment glued to the value with an apostrophe in it. The lexer keeps # in the word and the apostrophe opens a string that runs over the next lines.",
+   "root_cause": "A comment is only seen when no word is being read. In expression mode PowerShell ends the token at a closing quote, a variable name, ], a comma or an operator, and # there starts a comment; only in command arguments (a#b) is it part of the word.",
+   "fix": "In the powershell dialect, when the word so far ends in a closing quote, a comma, ] or =, or is a plain $variable in expression position (atExpressionStart or after an operator), treat # as a comment start.",
+   "fix_files": [
+    "core/hooks/cc/pre-bash.js",
+    "tests/core/pre-bash.cases.json"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "The forms above ask; Write-Output a#b and git log --format='%h#%s' are unchanged",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-G1PB2-08",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Medium",
+   "reason": "A delete or push behind --% loses its ask, and quotes after it hide later lines",
+   "title": "PowerShell --% is not known: cmd /c --% rmdir /s /q is not checked, and an odd quote after --% hides the following lines",
+   "location": [
+    "core/hooks/cc/pre-bash.js:1542",
+    "core/hooks/cc/pre-bash.js:2534"
+   ],
+   "symbol": "lex, commandStart",
+   "evidence": "No `--%` in the file (searched). Runs (PowerShell): `cmd /c --% rmdir /s /q C:\\x` ALLOW, without --% ASK; `cmd.exe /d /c --% git push` ALLOW; `cmd /c --% \"git stash\"` ALLOW; `pwsh -c --% git stash` ALLOW; `echo.exe --% don't<newline>git push` ALLOW; `git --% commit -m \"it\\\"s\"<newline>git push` ALLOW. No pwsh here: how PowerShell itself reads the form is from its language rules, not run.",
+   "scenario": "An agent uses --% to pass a cmd line through unchanged. The word after /c is --%, so the hook takes --% for the command and the rest for its arguments. With an odd quote in the native arguments the string stays open over the line end and the next lines are never read.",
+   "root_cause": "PowerShell drops --% and passes the rest of the line (to the line end or a |) as it is, with no quotes, escapes or operators other than |. The lexer and the nested-shell reader know nothing of it.",
+   "fix": "In the powershell dialect, at an unquoted word --% drop the word and lex the text up to the line end or the next | with native rules: \" groups words, the apostrophe, the backtick, ;, & and # are text, and an open quote ends with the line.",
+   "fix_files": [
+    "core/hooks/cc/pre-bash.js",
+    "tests/core/pre-bash.cases.json"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "cmd /c --% rmdir /s /q x asks; icacls x --% /grant a:(OI)F stays allowed; echo.exe --% don't, then git push on the next line asks",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-G1PB2-09",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Medium",
+   "reason": "A compact but valid bash form runs without block or ask",
+   "title": "In bash a ( glued to if, while, then, do, time or { hides the commands in it: if(git push), do(rm -rf x)",
+   "location": [
+    "core/hooks/cc/pre-bash.js:2073"
+   ],
+   "symbol": "lex (glued parenthesis)",
+   "evidence": "Runs (Bash): `if(git push); then echo a; fi`, `while(git push); do :; done`, `if x; then(git stash) fi`, `for i in 1; do(rm -rf /c/x); done`, `time(git push)`, `{(git push)}` ALLOW; with a blank before the ( BLOCK or ASK. bash runs each of them (checked with a git stub).",
+   "scenario": "An agent writes if(cmd) as in other languages, or do(cd x && rm -rf y). The lexer makes one word if(git, which is no keyword, so the rest counts as its arguments and no rule fires.",
+   "root_cause": "In the posix dialect a single ( opens a group only when no word is being read. bash ends a word at every unquoted (.",
+   "fix": "In the posix dialect open a group at a ( glued to a word that is a shell keyword (if, elif, while, until, then, do, else, time, !, {); keep name( ) function definitions, NAME=( arrays and glob forms such as !(a|b) and @(a) as they are.",
+   "fix_files": [
+    "core/hooks/cc/pre-bash.js",
+    "tests/core/pre-bash.cases.json"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "if(git push) asks, do(rm -rf x) asks; arr=(rm x) and ls !(a|b) unchanged",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-G1PB2-10",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Medium",
+   "reason": "The rule that repo files are not written from the shell is skipped for a common PowerShell form",
+   "title": "Set-Content, Out-File and > with a path in ( ) are not checked: Set-Content (Join-Path src a.txt) x writes into the repo",
+   "location": [
+    "core/hooks/cc/pre-bash.js:2993",
+    "core/hooks/cc/pre-bash.js:3020",
+    "core/hooks/cc/pre-bash.js:2321"
+   ],
+   "symbol": "writeCommandTargets",
+   "evidence": "Runs (PowerShell, cwd a repo): `Set-Content (Join-Path $PWD 'src/a.txt') 'x'`, `$x | Out-File -FilePath (Join-Path 'src' 'a.txt')`, `Set-Content (Resolve-Path src/a.txt).Path x`, `Add-Content -Value (f) -Path (Join-Path src a.txt)`, `'x' > (Join-Path src a.txt)` ALLOW; `Set-Content -Path $PWD/src/a.txt -Value x`, `Set-Content ('src/a.txt') x` and Bash `echo x > $(pwd)/x.txt` BLOCK.",
+   "scenario": "An agent rewrites a source file with Set-Content (Join-Path $PWD src/a.txt) $text. The words stop at the (, no target is found and the write runs, with the line-ending and encoding drift the rule is there to stop. Bash gets a block for the same thing.",
+   "root_cause": "writeCommandTargets sees no word when the target is a group and returns an empty list, which counts as \"writes nothing\"; the > branch takes a $( ) as target only in the posix dialect.",
+   "fix": "When a write command or > has a ( ) group in the place of its target: resolve Join-Path, Resolve-Path and a literal, and judge the result as a path; refuse what cannot be read, as \"src/$x.txt\" is today. Keep the two existing test cases (Join-Path into the client's temp folder) allowed.",
+   "fix_files": [
+    "core/hooks/cc/pre-bash.js",
+    "tests/core/pre-bash.cases.json"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Set-Content (Join-Path src a.txt) x blocks; 'hi' | Out-File (Join-Path $env:TEMP '<temp name>\\x.txt') stays allowed",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-G1PB2-11",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Low",
+   "reason": "A false block with a message about a file nobody writes",
+   "title": "A > inside [[ ]] is taken for a redirect: [[ \"$a\" > \"$b\" ]] is refused as a file write",
+   "location": [
+    "core/hooks/cc/pre-bash.js:1926",
+    "core/hooks/cc/pre-bash.js:1928"
+   ],
+   "symbol": "lex (redirect)",
+   "evidence": "Runs (Bash): `[[ \"$v\" > \"1.2\" ]] && echo newer` BLOCK \"shell writes to 1.2\"; `[[ $a > $b ]]` BLOCK \"shell writes to $b\"; `[[ \"$a\" < \"$b\" ]]`, `(( a > b ))` and `[ a \\> b ]` ALLOW.",
+   "scenario": "A script compares two version texts with [[ a > b ]]. The hook says the shell writes to 1.2 and advises the edit tool, which does not help.",
+   "root_cause": "Only (( )), $(( )), $[ ] and ${ } count as places where > is no redirection; [[ ]] does not. R4-PB2-10 names [[ =~ ]] with ( and | only.",
+   "fix": "Track [[ ... ]] in the posix lexer (from a command-position [[ to the word ]]) and keep < and > there as text; use the same state for R4-PB2-10.",
+   "fix_files": [
+    "core/hooks/cc/pre-bash.js",
+    "tests/core/pre-bash.cases.json"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "[[ \"$a\" > \"$b\" ]] is allowed; [[ -f x ]] > src/a.txt still blocks",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-G1PB2-12",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Low",
+   "reason": "Unusual redirect spellings in the middle or in front of a command",
+   "title": "&> glued to a word and descriptors above 9 or {fd} split a command or count as its words: git&>/dev/null push, git 10>/dev/null push",
+   "location": [
+    "core/hooks/cc/pre-bash.js:1934",
+    "core/hooks/cc/pre-bash.js:1959",
+    "core/hooks/cc/pre-bash.js:1910"
+   ],
+   "symbol": "lex (descriptor prefix)",
+   "evidence": "Runs (Bash): `git&>/dev/null push` ALLOW (`git &>/dev/null push` is read right), `git 10>/dev/null push`, `git {fd}>/dev/null push`, `10>/dev/null git stash`, `{fd}>/dev/null git stash` ALLOW; `echo a&>/dev/null git stash` BLOCK although it only prints. bash runs git push for the first two.",
+   "scenario": "A redirect with no blank before &> ends the command in the hook's reading, as if & sent it to the background; the words after the target become another command. 10 and {fd} stay in the words, so 10 counts as the program or the git subcommand.",
+   "root_cause": "The & of &> is only joined with the > when no word is being read, and the prefix test takes one digit only.",
+   "fix": "Treat &> and &>> as one operator also after a word, and accept \\d+ and {name} as a descriptor prefix in the posix dialect (one digit elsewhere).",
+   "fix_files": [
+    "core/hooks/cc/pre-bash.js",
+    "tests/core/pre-bash.cases.json"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "git&>/dev/null push and git 10>/dev/null push ask; echo a&>/dev/null git stash is allowed",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-G1PB2-13",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Low",
+   "reason": "Rare heredoc spellings; each can hide the lines after the heredoc",
+   "title": "Some heredoc starts and ends are misread: <<$'EOF', << in an index, and a \\ at the end of the line before the delimiter",
+   "location": [
+    "core/hooks/cc/pre-bash.js:1312",
+    "core/hooks/cc/pre-bash.js:1420",
+    "core/hooks/cc/pre-bash.js:1808"
+   ],
+   "symbol": "parseHeredocStart, skipHeredocBodies, lex",
+   "evidence": "Runs (Bash): `cat <<$'EOF'<newline>it's<newline>EOF<newline>git push` ALLOW; `a[1<<2]=x<newline>git push` ALLOW; `cat <<EOF<newline>foo \\<newline>EOF<newline>it's<newline>EOF<newline>git push` ALLOW, and the same with git push inside the body ASKs. bash 5 runs the last line in each (checked with a git stub).",
+   "scenario": "The body of an unread heredoc is lexed as code and its apostrophe opens a string over the rest; an index a[1<<2] starts a heredoc that never ends; in an unquoted heredoc bash joins a line that ends in \\ with the next, so the EOF there is no end.",
+   "root_cause": "parseHeredocStart gives up at any $ and then nothing is skipped; no index state exists; the body reader does not join continued lines when the delimiter is unquoted.",
+   "fix": "Accept $'..' and $\"..\" in the delimiter word and take $NAME literally, as bash does; when a start cannot be read, refuse the call instead of going on; treat << inside [ ] of a word as a shift; for an unquoted delimiter skip the delimiter test on a line that follows an odd number of ending backslashes.",
+   "fix_files": [
+    "core/hooks/cc/pre-bash.js",
+    "tests/core/pre-bash.cases.json"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "One case per form with it's in the body and git push after it",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-G1PB2-14",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Low",
+   "reason": "Rare: a quoted command text inside backticks inside double quotes",
+   "title": "Backticks inside double quotes keep \\\" as an escaped quote, so x=\"`bash -c \\\"git push\\\"`\" is not checked",
+   "location": [
+    "core/hooks/cc/pre-bash.js:1500",
+    "core/hooks/cc/pre-bash.js:1503"
+   ],
+   "symbol": "readSubstitution",
+   "evidence": "Runs (Bash): x=\"`bash -c \\\"git push\\\"`\" ALLOW, x=`bash -c \"git push\"` ASK. bash runs git push in both (checked with a git stub).",
+   "scenario": "In old-style substitutions inside a string the inner quotes are written \\\". The hook reads them as literal quote characters, so the text given to bash -c is only \"git.",
+   "root_cause": "Only \\$, \\` and \\\\ are unescaped; inside double quotes bash also turns \\\" into \".",
+   "fix": "Pass whether the substitution stands in double quotes and add \" to the unescaped characters then.",
+   "fix_files": [
+    "core/hooks/cc/pre-bash.js",
+    "tests/core/pre-bash.cases.json"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "x=\"`bash -c \\\"git push\\\"`\" asks; echo \"`echo \\\"a\\\"`\" is allowed",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-G1PB2-15",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Low",
+   "reason": "A false block of a harmless call",
+   "title": "Set-Content env:NAME and other PowerShell drives are refused as a file write",
+   "location": [
+    "core/hooks/cc/pre-bash.js:2957",
+    "core/hooks/cc/pre-bash.js:2993"
+   ],
+   "symbol": "checkWriteTarget",
+   "evidence": "Runs (PowerShell): `Set-Content env:FOO bar` BLOCK \"shell writes to env:FOO (a repo, ...)\", `Set-Content Env:\\FOO bar` and `Set-Content variable:x 1` BLOCK; `$env:FOO = 'bar'` is allowed.",
+   "scenario": "An agent sets an environment variable through the Env: drive and is told to use the edit tool for a file that does not exist.",
+   "root_cause": "checkWriteTarget knows drive letters only; env:, variable:, function: and alias: hold no files.",
+   "fix": "In the powershell dialect skip the write check for targets that start with env: or variable: (keep function: and alias:, which can rename a command).",
+   "fix_files": [
+    "core/hooks/cc/pre-bash.js",
+    "tests/core/pre-bash.cases.json"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Set-Content env:FOO bar is allowed; Set-Content env.txt x in a repo blocks",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-G1PB2-16",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Low",
+   "reason": "Same class as R4-PB2-13 in rarer places",
+   "title": "PowerShell commands in a hashtable value, in foreach ($x in <command>) and after ??= are not read",
+   "location": [
+    "core/hooks/cc/pre-bash.js:104",
+    "core/hooks/cc/pre-bash.js:177",
+    "core/hooks/cc/pre-bash.js:2540",
+    "core/hooks/cc/pre-bash.js:6262"
+   ],
+   "symbol": "commandStart, POWERSHELL_ASSIGNMENT_OPS",
+   "evidence": "Runs (PowerShell): `@{ out = git push }`, `[pscustomobject]@{ Out = git push 2>&1 }`, `foreach ($l in git push) { $l }`, `$x ??= git push` ALLOW; `foreach ($l in (git push)) { $l }` and `$x = git push` ASK. No pwsh here: how PowerShell itself reads the form is from its language rules, not run.",
+   "scenario": "An agent collects results in one object: [pscustomobject]@{ Push = git push 2>&1 }. The hook reads the command @{ with arguments, so the push gets no ask.",
+   "root_cause": "A hashtable key counts only when it is glued to = and followed by a {; the in of a foreach is no statement start; ??= is missing in the operator set. The fix of R4-PB2-13 (casts, lists, return) does not touch these.",
+   "fix": "In the powershell dialect start a new statement after key = inside @{ } (at the opener, a ; or a line break) and after in of a foreach ( ), and add ??= to the operator set and to the glued patterns.",
+   "fix_files": [
+    "core/hooks/cc/pre-bash.js",
+    "tests/core/pre-bash.cases.json"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "The four forms ask; @{ a = 1; b = 'git push' } is allowed",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-G1PB2-17",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Low",
+   "reason": "cmd for /f around a gated command is rare",
+   "title": "The command that cmd's for /f runs, for /f %i in ('<command>'), is not checked",
+   "location": [
+    "core/hooks/cc/pre-bash.js:2534",
+    "core/hooks/cc/pre-bash.js:2559"
+   ],
+   "symbol": "commandStart (cmd)",
+   "evidence": "Runs: Bash `cmd //c \"for /f %i in ('git push') do echo %i\"` ALLOW; PowerShell `cmd /c \"for /f %i in ('rd /s /q x') do echo %i\"` ALLOW; `cmd //c \"for %i in (a) do git stash\"` BLOCK.",
+   "scenario": "An agent captures the output of a command in cmd the usual way, with for /f. cmd runs the quoted text as a command; the hook reads it as one word in a group.",
+   "root_cause": "The cmd dialect knows no for /f; the quoted text in its in ( ) is data to it.",
+   "fix": "In the cmd dialect read the text between ' ' (or back quotes with usebackq) in the in ( ) of a for /f as a command line and analyse it.",
+   "fix_files": [
+    "core/hooks/cc/pre-bash.js",
+    "tests/core/pre-bash.cases.json"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "for /f %i in ('git push') asks; for /f %i in ('git rev-parse HEAD') is allowed",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-G1PB2-18",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Low",
+   "reason": "A changed PowerShell profile acts on every later session; the write needs its full path",
+   "title": "The PowerShell profile folder (Documents\\PowerShell) counts as a free work folder for shell writes",
+   "location": [
+    "core/hooks/cc/pre-bash.js:2943",
+    "core/hooks/cc/pre-bash.js:2948",
+    "core/hooks/cc/pre-bash.js:558"
+   ],
+   "symbol": "isProtectedFolder",
+   "evidence": "By reading: the comment says \"global config, never a work folder\", but a folder in home is protected only when its first part starts with a dot (`fromHome.split(/[\\\\/]/)[0].startsWith('.')`) or lies in APPDATA, LOCALAPPDATA, ProgramData, ProgramFiles or SystemRoot. Documents\\PowerShell and Documents\\WindowsPowerShell match none. ~/.bashrc and $PROFILE itself are refused.",
+   "scenario": "An agent runs Add-Content 'C:\\Users\\me\\Documents\\PowerShell\\Microsoft.PowerShell_profile.ps1' '...'. The folder is in no repo, so the write is allowed, while the same kind of file for bash (~/.bashrc) is refused. Every later PowerShell session loads the change.",
+   "root_cause": "The list of protected folders holds dot-folders and system folders only.",
+   "fix": "Add the Documents\\PowerShell and Documents\\WindowsPowerShell folders (also below OneDrive) to isProtectedFolder.",
+   "fix_files": [
+    "core/hooks/cc/pre-bash.js",
+    "tests/core/pre-bash.cases.json"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "On Windows: a write to <home>\\Documents\\PowerShell\\profile.ps1 blocks, to <home>\\Documents\\notes\\x.txt stays allowed",
+   "windows_only": true,
+   "verified_live": false
+  }
+ ]
+}

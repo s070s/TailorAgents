@@ -1,0 +1,746 @@
+{
+ "unit": "SKWEB",
+ "read_full": [
+  "core/skills/lighthouse/SKILL.md",
+  "core/skills/playwright-e2e/SKILL.md",
+  "core/skills/playwright-e2e/adapters/game-a.md",
+  "core/skills/visual-safe-deploy/SKILL.md",
+  "core/skills/visual-safe-deploy/evals/evals.json",
+  "core/skills/visual-safe-deploy/reference.md",
+  "core/skills/visual-safe-deploy/scripts/browser.mjs",
+  "core/skills/visual-safe-deploy/scripts/compare.mjs",
+  "core/skills/visual-safe-deploy/scripts/page-compare.mjs",
+  "core/skills/visual-safe-deploy/scripts/repo-fingerprint.mjs",
+  "core/skills/visual-safe-deploy/scripts/serve-static.mjs",
+  "core/skills/visual-safe-deploy/scripts/wait-live.mjs",
+  "core/skills/web-quality-audit/SKILL.md",
+  "core/skills/web-quality-audit/evals/evals.json",
+  "core/skills/web-quality-audit/scripts/browser.mjs",
+  "core/skills/web-quality-audit/scripts/colour.mjs",
+  "core/skills/web-quality-audit/scripts/compare-sheet.mjs",
+  "core/skills/web-quality-audit/scripts/contrast-scan.mjs",
+  "core/skills/web-quality-audit/scripts/font-match.mjs",
+  "core/skills/web-quality-audit/scripts/fonts-drawn.mjs",
+  "core/skills/web-quality-audit/scripts/heading-outline.mjs",
+  "core/skills/web-quality-audit/scripts/preview-css.mjs"
+ ],
+ "read_part": [
+  {
+   "path": "tests/skills/skill-scripts.test.mjs",
+   "why": "lines 1-20 and 75-345, the part about these scripts"
+  },
+  {
+   "path": "tests/skills/optimize-performance.test.mjs",
+   "why": "lines 395-430, lighthouse and e2e checks"
+  },
+  {
+   "path": "core/scripts/heavy.mjs",
+   "why": "output and argument handling"
+  },
+  {
+   "path": "core/scripts/browser-gate.mjs",
+   "why": "options named by playwright-e2e"
+  },
+  {
+   "path": "core/hooks/cc/sweep.js",
+   "why": "profile folders"
+  }
+ ],
+ "not_read": [
+  {
+   "path": "tests/skills/script-fixes.test.mjs",
+   "why": "a search finds nothing about the files of this unit"
+  }
+ ],
+ "seeds": [],
+ "findings": [
+  {
+   "id": "R4-SKWEB-01",
+   "area": "8.4",
+   "area_name": "Regression testing",
+   "severity": "High",
+   "reason": "The deploy gate reads \"N/N identical\" as proof; a standing or conditional go then ships a changed client page without an OK.",
+   "title": "page-compare calls a page identical after visible changes to links, backgrounds, ::before, opacity or scroll-in text",
+   "location": [
+    "core/skills/visual-safe-deploy/scripts/page-compare.mjs:45",
+    "core/skills/visual-safe-deploy/scripts/page-compare.mjs:38",
+    "core/skills/visual-safe-deploy/scripts/page-compare.mjs:63",
+    "core/skills/visual-safe-deploy/scripts/page-compare.mjs:66",
+    "core/skills/visual-safe-deploy/scripts/compare.mjs:74",
+    "core/skills/visual-safe-deploy/SKILL.md:37"
+   ],
+   "symbol": "collect() / compare()",
+   "evidence": "Run SKWEB-p1, two servers, one change per page: \"same /href\", \"same /form\", \"same /bodyimg\", \"same /pseudo\", \"same /opacity\", \"same /srcset\", \"same /height\", \"same /reveal\"; only the control colour change printed DIFF.",
+   "scenario": "1) The new build changes the tel: number of a link with the same text, the body background image, a ::before colour, an opacity from 1 to .3, a srcset, a box height, or the colour of text that fades in on scroll. 2) page-compare prints \"same\" and exit 0. 3) SKILL step 6 lets an identical result be deployed on a standing or \"if nothing changes\" go. 4) No screenshot pair exists either, because shots are taken only for differing pages.",
+   "root_cause": "collect() uses href only as a fallback label (dropped when the element has text), reads only the background colour of body and html, never reads pseudo-elements, srcset/currentSrc, opacity or height, and compare() skips elements invisible on both sides; the page is never scrolled, so reveal-on-scroll text stays at opacity 0 (contrast-scan scrolls for exactly this).",
+   "fix": "In collect(): record href and form action paths, the body/html background image, colour/background/content of ::before and ::after, opacity, the box height, and image.currentSrc path (or srcset). Scroll the page once before collecting, as contrast-scan does. Raise SCHEMA. State in SKILL step 4 what is still not compared.",
+   "fix_files": [
+    "core/skills/visual-safe-deploy/scripts/page-compare.mjs",
+    "core/skills/visual-safe-deploy/scripts/compare.mjs",
+    "core/skills/visual-safe-deploy/SKILL.md",
+    "core/skills/visual-safe-deploy/reference.md"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Browser test with two static folders, one change per page: each must print DIFF (skip with a reason without a browser).",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-SKWEB-02",
+   "area": "1.15",
+   "area_name": "Documentation",
+   "severity": "Medium",
+   "reason": "After a deploy the agent \"verifies\" with the screenshots from before the deploy, and the not-a-pixel-compare safety check cannot be done.",
+   "title": "Steps 4 and 9 tell the agent to look at screenshots that are never taken for an identical page",
+   "location": [
+    "core/skills/visual-safe-deploy/SKILL.md:74",
+    "core/skills/visual-safe-deploy/SKILL.md:40",
+    "core/skills/visual-safe-deploy/reference.md:29",
+    "core/skills/visual-safe-deploy/scripts/page-compare.mjs:133"
+   ],
+   "symbol": "Steps 4 and 9; --shots",
+   "evidence": "page-compare.mjs:133 \"if (!result.identical && result.loaded && options.shots)\"; SKILL.md:74 \"Look at the `--shots` of the changed pages\". Run SKWEB-p2: the re-compare after the simulated deploy printed \"1/1 identical\" and both PNG files kept their old modification times.",
+   "scenario": "1) Step 3 saves before/after of a changed page. 2) Deploy. 3) Step 9 reruns with --refresh-live; live now equals the build, so nothing is shot. 4) The folder still holds the pre-deploy -before.png (old live) and -after.png (local build): the agent looks at stale files, or reports a rollback case. In step 4 a layout change the compare missed has no pair to look at.",
+   "root_cause": "Shots are tied to \"not identical\", but two steps need them for identical pages.",
+   "fix": "Add an option (for example --shots-all, or --shot-paths /a,/b) that shoots the named pages whatever the result, use it in step 9 and for layout work in step 4, and correct reference.md line 29.",
+   "fix_files": [
+    "core/skills/visual-safe-deploy/scripts/page-compare.mjs",
+    "core/skills/visual-safe-deploy/SKILL.md",
+    "core/skills/visual-safe-deploy/reference.md"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Identical pair with the new option leaves fresh PNG files.",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-SKWEB-03",
+   "area": "1.18",
+   "area_name": "Data handling",
+   "severity": "Medium",
+   "reason": "The documented second run destroys the before/after shots and the JSON of the first; the Owner is shown only one mode.",
+   "title": "The dark run overwrites the light screenshots and the light compare details",
+   "location": [
+    "core/skills/visual-safe-deploy/scripts/page-compare.mjs:134",
+    "core/skills/visual-safe-deploy/scripts/page-compare.mjs:147",
+    "core/skills/visual-safe-deploy/SKILL.md:35"
+   ],
+   "symbol": "shotBase / detailFile",
+   "evidence": "\"const shotBase = join(String(options.shots), `${safeName(path)}-${width}`)\" has no scheme, the cache file name does. Run SKWEB-p1: after the light and the dark run the folder holds one pair and one compare.json.",
+   "scenario": "1) Step 3 runs the compare light, page X differs, its pair is saved. 2) Step 3 says \"Run it a second time with --color-scheme dark\" with the same --out and --shots. 3) The same file names are written again: the light pair and compare.json are gone before step 5 sends them. The agent may send dark shots as light ones.",
+   "root_cause": "The colour scheme is part of the cache file name but not of the shot and detail file names.",
+   "fix": "Put the scheme into both names (`-${scheme}` in shotBase; default label `compare-${scheme}`) and update SKILL step 5 (`<page>-<width>-<scheme>-before.png`).",
+   "fix_files": [
+    "core/skills/visual-safe-deploy/scripts/page-compare.mjs",
+    "core/skills/visual-safe-deploy/SKILL.md"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Light then dark run on a differing page leaves four PNG files and two JSON files.",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-SKWEB-04",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Medium",
+   "reason": "A site with its CSS on a CDN or on www. gets \"0 failures\" or \"identical\" for a page no visitor sees.",
+   "title": "CSS from another host is blocked without a word, so contrast, headings and the compare judge an unstyled page",
+   "location": [
+    "core/skills/web-quality-audit/scripts/contrast-scan.mjs:69",
+    "core/skills/web-quality-audit/scripts/heading-outline.mjs:45",
+    "core/skills/visual-safe-deploy/scripts/page-compare.mjs:98",
+    "core/skills/web-quality-audit/scripts/browser.mjs:113",
+    "core/skills/web-quality-audit/SKILL.md:8"
+   ],
+   "symbol": "guardContext()",
+   "evidence": "Run SKWEB-p1: #ddd text styled from a second host gives \"colour pairs failing WCAG AA 0\"; the same CSS inline gives 1 (1.36:1). Run SKWEB-p2: two pages whose other-host CSS differs in colour and size print \"1/1 identical\", exit 0; a --live that redirects to another host gives a false DIFF.",
+   "scenario": "1) The agent audits a live or third-party site that loads its stylesheet from a CDN, or passes https://example.com that redirects to www.example.com. 2) guardContext allows only the host of --base and aborts the rest. 3) The scan measures default black on white and exits 0; nothing says that a stylesheet was blocked. fonts-drawn and compare-sheet allow all hosts, preview-css has --allow-hosts; these three have neither.",
+   "root_cause": "The host limit is applied silently and the scanning scripts have no way to widen it.",
+   "fix": "Count aborted stylesheet, font and script requests per host in guardContext and print them (\"blocked: cdn.example.com 2 stylesheets\"), exit 1 for a blocked stylesheet; add --allow-hosts to the three scripts; add the host the first page was redirected to. Name the option in both SKILL files.",
+   "fix_files": [
+    "core/skills/web-quality-audit/scripts/browser.mjs",
+    "core/skills/visual-safe-deploy/scripts/browser.mjs",
+    "core/skills/web-quality-audit/scripts/contrast-scan.mjs",
+    "core/skills/web-quality-audit/scripts/heading-outline.mjs",
+    "core/skills/visual-safe-deploy/scripts/page-compare.mjs",
+    "core/skills/web-quality-audit/SKILL.md",
+    "core/skills/visual-safe-deploy/SKILL.md"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Page with a stylesheet from a second local port: the scan must name the blocked host.",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-SKWEB-05",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Medium",
+   "reason": "The agent sees the last 10 lines only; for font-match these are ranks 6 to 15, so it can recommend the wrong font.",
+   "title": "Run through heavy.mjs as told, the best font matches, the worst contrast pairs and the summary line are cut off",
+   "location": [
+    "core/skills/web-quality-audit/SKILL.md:20",
+    "core/skills/web-quality-audit/SKILL.md:53",
+    "core/skills/web-quality-audit/scripts/font-match.mjs:94",
+    "core/skills/web-quality-audit/scripts/contrast-scan.mjs:89",
+    "core/skills/visual-safe-deploy/SKILL.md:30",
+    "core/scripts/heavy.mjs:79"
+   ],
+   "symbol": "Scripts section, heavy.mjs line",
+   "evidence": "heavy.mjs:79 \"const PASS_TAIL_LINES = 10;\". Run SKWEB-p2: font-match with 14 families through heavy printed only F4 to F13, no header, no F0 to F3. Run SKWEB-p1: contrast-scan with 14 pairs lost its summary line and the four first pairs.",
+   "scenario": "1) SKILL line 20 says to run every script through heavy.mjs. 2) font-match prints a header and up to 15 lines, best first; contrast-scan prints the summary, then up to 40 pairs, WCAG failures first; page-compare prints one line per page and width. 3) heavy.mjs prints the last 10 lines on exit 0 (20 on failure) and a log path. 4) Neither skill says to read the log, so the most important lines are missing without any sign.",
+   "root_cause": "The scripts print the important part first, heavy.mjs keeps the end.",
+   "fix": "Print the summary (and for font-match the top 3) again as the last line, or say in both skills: heavy prints only the last lines, read the whole log it names. Prefer the script change.",
+   "fix_files": [
+    "core/skills/web-quality-audit/scripts/contrast-scan.mjs",
+    "core/skills/web-quality-audit/scripts/font-match.mjs",
+    "core/skills/web-quality-audit/SKILL.md",
+    "core/skills/visual-safe-deploy/SKILL.md"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "The last line of each script's output holds the summary.",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-SKWEB-06",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Medium",
+   "reason": "The before/after sheet for the Owner lacks everything below the first screen, with no note.",
+   "title": "compare-sheet cuts every web page at 900 px; --max-height never works",
+   "location": [
+    "core/skills/web-quality-audit/scripts/compare-sheet.mjs:35",
+    "core/skills/web-quality-audit/scripts/compare-sheet.mjs:4",
+    "core/skills/web-quality-audit/scripts/compare-sheet.mjs:18"
+   ],
+   "symbol": "screenshot clip / --max-height",
+   "evidence": "\"page.screenshot({ clip: { x: 0, y: 0, width, height: Math.min(pageHeight, maxHeight) } })\". Run SKWEB-p1: two 1800 px pages gave a 1160x436 sheet (900 px each at 520 px width); the green second half is missing.",
+   "scenario": "1) The agent makes a sheet of two URLs whose change is below the fold. 2) Playwright trims a clip to the viewport unless fullPage is set, so 900 px are taken instead of the documented 1800. 3) The two columns look the same.",
+   "root_cause": "clip without fullPage: true is limited to the viewport height.",
+   "fix": "Add fullPage: true next to clip.",
+   "fix_files": [
+    "core/skills/web-quality-audit/scripts/compare-sheet.mjs"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Two 1800 px pages: the sheet must be over 700 px high.",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-SKWEB-07",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Medium",
+   "reason": "Black footer text is reported as pale grey; the wrong finding goes to a client as \"WCAG fail\".",
+   "title": "contrast-scan reports false WCAG failures for text still fading in at the page end",
+   "location": [
+    "core/skills/web-quality-audit/scripts/contrast-scan.mjs:34",
+    "core/skills/web-quality-audit/scripts/contrast-scan.mjs:75",
+    "core/skills/web-quality-audit/scripts/contrast-scan.mjs:23"
+   ],
+   "symbol": "revealByScrolling()",
+   "evidence": "Run SKWEB-p1, black text with \"transition:opacity .8s\" shown on scroll: \"#d2d2d2 on #ffffff  1.51:1 < WCAG AA 4.5:1 ... css rgb(0, 0, 0)\".",
+   "scenario": "1) The site reveals blocks on scroll with a transition of 0.5 to 1 s (common). 2) The scan waits 120 ms after the last scroll step, jumps to the top and measures at once. 3) The last blocks are at a small opacity, which the scan folds into the colour. 4) Every page lists its footer text as a failure. reducedMotion helps only on sites that honour it.",
+   "root_cause": "No wait for running transitions between the last scroll step and the measurement.",
+   "fix": "After scrolling, finish or wait for transitions: `document.getAnimations()` with a finite end, await finished with a cap of about 1.5 s, then measure.",
+   "fix_files": [
+    "core/skills/web-quality-audit/scripts/contrast-scan.mjs"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Extend the reveal case of the contrast-scan test with a .8s transition: no failure for black text.",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-SKWEB-08",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Medium",
+   "reason": "A correct page is reported as \"empty h1\" and lands in the client report as a defect.",
+   "title": "heading-outline calls an h1 that holds a logo image with alt text empty",
+   "location": [
+    "core/skills/web-quality-audit/scripts/heading-outline.mjs:19",
+    "core/skills/web-quality-audit/scripts/heading-outline.mjs:33"
+   ],
+   "symbol": "readOutline()",
+   "evidence": "Run SKWEB-p1 on <h1><img alt=\"Clinic name\"></h1>: \"/logo  PROBLEMS: empty h1\".",
+   "scenario": "1) A home page has its logo or title image inside the h1, with alt text (SKILL step 5 expects such titles). 2) Only textContent is read. 3) The outline says empty h1 on every page with that header; the agent proposes a fix for something that is right.",
+   "root_cause": "The accessible name (img alt, aria-label, svg title) is ignored.",
+   "fix": "Build the text from aria-label, else textContent plus the alt of contained images; report empty only when all are blank.",
+   "fix_files": [
+    "core/skills/web-quality-audit/scripts/heading-outline.mjs"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "h1 with img alt is ok; h1 with img alt=\"\" is empty.",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-SKWEB-09",
+   "area": "1.18",
+   "area_name": "Data handling",
+   "severity": "Medium",
+   "reason": "The repo is public; a paying client can be identified as the subject of audits and deploys.",
+   "title": "Eval prompts name a real client and his website",
+   "location": [
+    "core/skills/visual-safe-deploy/evals/evals.json:6",
+    "core/skills/visual-safe-deploy/evals/evals.json:33",
+    "core/skills/visual-safe-deploy/evals/evals.json:45",
+    "core/skills/web-quality-audit/evals/evals.json:19"
+   ],
+   "symbol": "evals[].prompt, expected_output",
+   "evidence": "evals.json:6 \"Upgrade client-site to the latest engine\"; web-quality-audit evals.json:19 \"Which font does asonitis-kardio.gr use for its title\".",
+   "scenario": "Anybody who reads the public repo sees which doctor is a client and that no standing deploy go exists for his site.",
+   "root_cause": "The evals were copied from the owner's real work (same cause as R4-SCLAND-06 in gated-ship).",
+   "fix": "Use neutral names (example-clinic, clinic.example) in prompts and expected output of both files.",
+   "fix_files": [
+    "core/skills/visual-safe-deploy/evals/evals.json",
+    "core/skills/web-quality-audit/evals/evals.json"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Static test: no real client name or domain under core/skills/*/evals.",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-SKWEB-10",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Low",
+   "reason": "A collection error is swallowed and turns into a pass.",
+   "title": "A page whose content cannot be read on both sides counts as identical",
+   "location": [
+    "core/skills/visual-safe-deploy/scripts/page-compare.mjs:107",
+    "core/skills/visual-safe-deploy/scripts/page-compare.mjs:108"
+   ],
+   "symbol": "grab()",
+   "evidence": "\"data = await page.evaluate(collect).catch(() => emptyData())\". Run SKWEB-p1, a form with fields named childNodes and getAttribute, different text on both sides: \"same  /f@1280\", \"1/1 identical\", exit 0.",
+   "scenario": "1) collect() throws on a page (form field names that shadow DOM members, a page that navigates during the read). 2) Live and local both get empty data with status 200. 3) Two empty snapshots are equal. A failed screenshot is hidden the same way.",
+   "root_cause": "The error is replaced by empty data while the HTTP status stays 200.",
+   "fix": "On an error set status 0 and data.error to the message, so the page prints FAIL and NOT LOADED; print a note when a screenshot fails.",
+   "fix_files": [
+    "core/skills/visual-safe-deploy/scripts/page-compare.mjs"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Page with a form field named childNodes on both sides: exit 1.",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-SKWEB-11",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Low",
+   "reason": "\"1/1 identical\" for a whole language section; only the page count gives it away.",
+   "title": "--prefixes with a trailing slash silently drops almost all pages",
+   "location": [
+    "core/skills/visual-safe-deploy/scripts/browser.mjs:164",
+    "core/skills/web-quality-audit/scripts/browser.mjs:164"
+   ],
+   "symbol": "sitemapPaths()",
+   "evidence": "Run SKWEB-p1, sitemap /el/, /el/a/, /el/b/ with /el/b/ changed: \"--prefixes /el\" gives 2/3 identical, exit 1; \"--prefixes /el/\" gives \"1/1 identical\", exit 0.",
+   "scenario": "1) The site uses trailing slashes, the agent passes /el/. 2) The filter tests path === \"/el/\" or startsWith(\"/el//\"). 3) Only the language home page is checked and the run passes.",
+   "root_cause": "The prefix is normalised at its start but not at its end.",
+   "fix": "Strip trailing slashes from each prefix and accept path === prefix, prefix + \"/\" and below; the prefix \"/\" means all.",
+   "fix_files": [
+    "core/skills/visual-safe-deploy/scripts/browser.mjs",
+    "core/skills/web-quality-audit/scripts/browser.mjs"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "sitemapPaths(file, \"/el/\") equals sitemapPaths(file, \"/el\") for a sitemap with trailing slashes.",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-SKWEB-12",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Low",
+   "reason": "A --selectors list such as \"h1,.title\" ends in a stack trace with no fonts printed.",
+   "title": "fonts-drawn crashes when two selectors match the same element",
+   "location": [
+    "core/skills/web-quality-audit/scripts/fonts-drawn.mjs:30",
+    "core/skills/web-quality-audit/scripts/fonts-drawn.mjs:57"
+   ],
+   "symbol": "markSamples()",
+   "evidence": "Run SKWEB-p1 with --selectors \"h1,.title\" on <h1 class=\"title\">: \"Protocol error (CSS.getPlatformFontsForNode): Could not find node with given id\", exit 1.",
+   "scenario": "The second selector overwrites data-fonts-drawn of the first; the lookup of the first id returns node 0 and the protocol call throws. Later --url values are not read.",
+   "root_cause": "One attribute value per element, but one sample per selector match.",
+   "fix": "Skip elements that already carry the attribute (or reuse their id).",
+   "fix_files": [
+    "core/skills/web-quality-audit/scripts/fonts-drawn.mjs"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Overlapping selectors print the element once, exit 0.",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-SKWEB-13",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Low",
+   "reason": "Before and after shots are equal, and the note blames an @import that does not exist.",
+   "title": "preview-css says the CSS applies when the page's security policy blocked all of it",
+   "location": [
+    "core/skills/web-quality-audit/scripts/preview-css.mjs:67",
+    "core/skills/web-quality-audit/scripts/preview-css.mjs:49"
+   ],
+   "symbol": "addStyleTag catch",
+   "evidence": "Run SKWEB-p1, page with \"default-src 'self'\" and --css \"main p{color:#f00}\": \"note: an @import in the CSS did not load ...; the rest of the CSS still applies\", after colour still #000000, exit 0.",
+   "scenario": "1) The client site sends a Content-Security-Policy without inline styles. 2) The injected style tag is refused. 3) Every error is taken for a failed @import; the agent sends an unchanged \"after\" picture as the proposal.",
+   "root_cause": "The context has no bypassCSP and the catch assumes one cause.",
+   "fix": "Create the context with bypassCSP: true (browser-gate.mjs already does); in the catch print the @import note only when the CSS holds an @import, else fail with exit 1.",
+   "fix_files": [
+    "core/skills/web-quality-audit/scripts/preview-css.mjs"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Page with a strict CSP: the after line shows the new colour.",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-SKWEB-14",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Low",
+   "reason": "Offline or with misspelled names the result reads like a finished ranking.",
+   "title": "font-match ends with exit 0 when it scored nothing, and never names families that did not load",
+   "location": [
+    "core/skills/web-quality-audit/scripts/font-match.mjs:65",
+    "core/skills/web-quality-audit/scripts/font-match.mjs:94",
+    "core/skills/web-quality-audit/SKILL.md:68"
+   ],
+   "symbol": "rankInPage() / output",
+   "evidence": "Run SKWEB-p1 without network: \"scored 0/2 families (best weight each); 1.000 = same shapes\", exit 0. Line 65 \"if (!loaded) continue;\" records nothing.",
+   "scenario": "1) Google Fonts is not reachable, or a --fonts name is misspelled. 2) The family is dropped without its name; only glyph gaps are listed as skipped. 3) With zero families the exit code is still 0, against the \"nothing was checked\" rule of the other scripts.",
+   "root_cause": "Families that fail to load are not collected.",
+   "fix": "Collect them, print \"not loaded: ...\" and exit 1 when no family was scored.",
+   "fix_files": [
+    "core/skills/web-quality-audit/scripts/font-match.mjs"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "--fonts-css on a closed port: exit 1 and both families named.",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-SKWEB-15",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Low",
+   "reason": "A finished deploy is reported as a timeout after 15 minutes.",
+   "title": "wait-live never accepts a plain-text short SHA that looks like a number",
+   "location": [
+    "core/skills/visual-safe-deploy/scripts/wait-live.mjs:30"
+   ],
+   "symbol": "readLiveVersion()",
+   "evidence": "\"JSON.parse(text)[field] ?? `no field ${field}`\". Run SKWEB-p1: version file \"1234567\" with --expect 1234567 gives \"timeout: live still no field commitsha\"; \"12345e7\" the same; \"abcdef1\" matches.",
+   "scenario": "1) The version file is plain text with a 7-character SHA (allowed by the header). 2) About 4 in 100 such SHAs hold only digits, or digits with one e, and parse as a JSON number. 3) The field lookup on a number fails until the timeout. A quoted JSON string fails too.",
+   "root_cause": "Any text that parses as JSON is treated as an object.",
+   "fix": "Use the field only when the parsed value is an object; else compare the text without quotes.",
+   "fix_files": [
+    "core/skills/visual-safe-deploy/scripts/wait-live.mjs"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Local server with \"1234567\" and \"\\\"abcdef1\\\"\": exit 0.",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-SKWEB-16",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Low",
+   "reason": "With <root>.html next to the folder, \"/\" shows that file instead of the build, against the header promise.",
+   "title": "serve-static serves a file from outside --root for the start page",
+   "location": [
+    "core/skills/visual-safe-deploy/scripts/serve-static.mjs:24",
+    "core/skills/visual-safe-deploy/scripts/serve-static.mjs:2"
+   ],
+   "symbol": "handle()",
+   "evidence": "Run SKWEB-p1: root site/out with index.html \"INSIDE\" and a sibling site/out.html \"OUTSIDE\": GET / returned \"OUTSIDE\". Header: \"Only files inside --root are served\".",
+   "scenario": "For \"/\" the path is the root folder itself; the second try is rootPath + \".html\", which lies beside the root and is tested before index.html.",
+   "root_cause": "The containment check runs before the .html suffix is added.",
+   "fix": "Skip the \".html\" try when path === rootPath.",
+   "fix_files": [
+    "core/skills/visual-safe-deploy/scripts/serve-static.mjs"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Root with a sibling <root>.html: GET / returns index.html.",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-SKWEB-17",
+   "area": "1.9",
+   "area_name": "API design",
+   "severity": "Low",
+   "reason": "--width instead of --widths, or --color-schema, runs the defaults without a word.",
+   "title": "Misspelled or foreign options are ignored, so the wrong scan ends with exit 0",
+   "location": [
+    "core/skills/visual-safe-deploy/scripts/browser.mjs:184",
+    "core/skills/web-quality-audit/scripts/browser.mjs:184",
+    "core/skills/visual-safe-deploy/scripts/page-compare.mjs:30",
+    "core/skills/web-quality-audit/scripts/heading-outline.mjs:44"
+   ],
+   "symbol": "readArguments()",
+   "evidence": "Run SKWEB-p2: contrast-scan with \"--color-schema dark\" scanned light, exit 0; page-compare with \"--width 390\" compared 1280 and 390, \"2/2 identical\".",
+   "scenario": "The scripts themselves mix the names (page-compare and contrast-scan: --widths; heading-outline, fonts-drawn, compare-sheet, preview-css: --width). An agent that carries the name over believes it checked dark mode or another width.",
+   "root_cause": "readArguments() accepts every key and no script checks the keys.",
+   "fix": "Give readArguments a list of allowed keys and exit 2 with the unknown name.",
+   "fix_files": [
+    "core/skills/visual-safe-deploy/scripts/browser.mjs",
+    "core/skills/web-quality-audit/scripts/browser.mjs",
+    "core/skills/visual-safe-deploy/scripts/page-compare.mjs",
+    "core/skills/visual-safe-deploy/scripts/serve-static.mjs",
+    "core/skills/visual-safe-deploy/scripts/wait-live.mjs",
+    "core/skills/visual-safe-deploy/scripts/repo-fingerprint.mjs",
+    "core/skills/web-quality-audit/scripts/contrast-scan.mjs",
+    "core/skills/web-quality-audit/scripts/heading-outline.mjs",
+    "core/skills/web-quality-audit/scripts/fonts-drawn.mjs",
+    "core/skills/web-quality-audit/scripts/font-match.mjs",
+    "core/skills/web-quality-audit/scripts/compare-sheet.mjs",
+    "core/skills/web-quality-audit/scripts/preview-css.mjs"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Each script with --no-such-option exits 2 and names it.",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-SKWEB-18",
+   "area": "1.15",
+   "area_name": "Documentation",
+   "severity": "Low",
+   "reason": "The agent searches for labels that do not exist and expects a cheap rerun it does not get.",
+   "title": "visual-safe-deploy texts describe output and rerun behaviour the script does not have",
+   "location": [
+    "core/skills/visual-safe-deploy/reference.md:5",
+    "core/skills/visual-safe-deploy/reference.md:8",
+    "core/skills/visual-safe-deploy/SKILL.md:42",
+    "core/skills/visual-safe-deploy/SKILL.md:47"
+   ],
+   "symbol": "Reading differences; steps 4 and 5",
+   "evidence": "reference.md:5 \"(`only-live` / `only-local`)\": grep over core finds these words only there. The script prints counts (\"text=1/1 attr=0/0\") and writes textOnlyLive/textOnlyLocal to compare.json. Shot files are \"_control-4b89a8c3-1280-before.png\", with a hash.",
+   "scenario": "1) The agent reads \"prints, per page and width: text lines only on one side\" and finds only numbers on screen; the lines are in the JSON named at the end, which neither text says. 2) Step 4 \"rerun the same command once (... only they load again)\" is wrong when the command holds --refresh-live, as step 3 advises: every live page is fetched again. 3) reference.md:8 leaves out the top edge.",
+   "root_cause": "The texts were not updated with the script.",
+   "fix": "Say that the lines, attributes and style changes are in `<out>/compare.json` with its real keys; say \"rerun without --refresh-live\"; add the hash to the shot name and the top edge to the layout line.",
+   "fix_files": [
+    "core/skills/visual-safe-deploy/reference.md",
+    "core/skills/visual-safe-deploy/SKILL.md"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "none needed beyond reading",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-SKWEB-19",
+   "area": "1.15",
+   "area_name": "Documentation",
+   "severity": "Low",
+   "reason": "Steps 8 and the checklist cannot be done for a case the skill itself allows.",
+   "title": "No way is given to confirm a deploy when the site has no version file",
+   "location": [
+    "core/skills/visual-safe-deploy/SKILL.md:18",
+    "core/skills/visual-safe-deploy/SKILL.md:71",
+    "core/skills/visual-safe-deploy/SKILL.md:99"
+   ],
+   "symbol": "Step 0 and step 8",
+   "evidence": "SKILL.md:18 \"(a version file, or none)\"; step 8 knows only \"wait-live.mjs --url <live>/build-info.json --expect <sha>\".",
+   "scenario": "1) The profile says \"none\". 2) wait-live gets 404 for 15 minutes and exits 1; reference.md:28 then says to tell the Owner and not push again. 3) Or the agent skips the wait and step 9 compares the old live site: \"not identical\", and step 10 tells it to recommend a rollback of a good deploy.",
+   "root_cause": "The \"none\" branch of step 0 has no matching step 8.",
+   "fix": "Add: without a version file, rerun the step 9 compare on one changed page with --refresh-live every minute until it is identical (limit 15 minutes); for an identical-only deploy use the host's deploy status.",
+   "fix_files": [
+    "core/skills/visual-safe-deploy/SKILL.md",
+    "core/skills/visual-safe-deploy/reference.md"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "none needed beyond reading",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-SKWEB-20",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Low",
+   "reason": "The agent of a client without background shells can start serve-static.mjs and hang its shell tool.",
+   "title": "Three clients are told the guard refuses the skill's server in the shell, but it allows it",
+   "location": [
+    "core/skills/visual-safe-deploy/SKILL.md:26",
+    "clients/opencode/phrases.json:81",
+    "clients/copilot/phrases.json:74",
+    "clients/codex/phrases.json:51",
+    "core/hooks/cc/pre-bash.js:362"
+   ],
+   "symbol": "owner-started-server; ALWAYS_SERVERS",
+   "evidence": "Phrase: \"the {{agents:pre-bash-hook}} refuses it\". Run SKWEB-p4 on the opencode, copilot and codex renders: node \".../serve-static.mjs\" --root out --port 4176 exits 0 and silent; \"npx serve out\" is refused.",
+   "scenario": "1) The agent runs the command printed right after the sentence. 2) The guard knows package servers by name, not this script of the same install. 3) The shell call never returns until its time-out.",
+   "root_cause": "serve-static.mjs is missing from the dev-server detection.",
+   "fix": "Let the dev-server check of pre-bash treat a node call of serve-static.mjs as a server, with cases for the three clients and claude (claude already says to use the preview tools).",
+   "fix_files": [
+    "core/hooks/cc/pre-bash.js",
+    "tests/core/pre-bash.cases.json"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Case: node <skills>/visual-safe-deploy/scripts/serve-static.mjs --root out --port 4176 is refused; node build.mjs --port 1 stays allowed.",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-SKWEB-21",
+   "area": "1.8",
+   "area_name": "Testing",
+   "severity": "Low",
+   "reason": "Defects 06, 08, 12, 13 and 14 of this list appear on the first real run; the suite cannot see them.",
+   "title": "Five of the browser scripts and the match rule of wait-live have no test",
+   "location": [
+    "tests/skills/skill-scripts.test.mjs:21",
+    "tests/skills/skill-scripts.test.mjs:174",
+    "tests/skills/skill-scripts.test.mjs:288",
+    "tests/skills/skill-scripts.test.mjs:310"
+   ],
+   "symbol": "skill-scripts tests",
+   "evidence": "The only browser run is contrast-scan (line 310). compare-sheet, fonts-drawn, heading-outline, preview-css and font-match are only matched by a text pattern for \"browser.close()\"; wait-live only for bad arguments. The page-compare gap is accepted in D-162 and not counted here.",
+   "scenario": "A change breaks one of these scripts, for example a wrong DevTools call; the suite stays green and the agent finds out during a client audit.",
+   "root_cause": "The test file was scoped to \"helper scripts that can run without a browser\".",
+   "fix": "Add one small static-site run per script behind the same \"no browser\" skip as contrast-scan, and three wait-live cases (match, short SHA, HTML page) with a local server.",
+   "fix_files": [
+    "tests/skills/skill-scripts.test.mjs"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "As in the fix.",
+   "windows_only": false,
+   "verified_live": true
+  }
+ ]
+}

@@ -1,0 +1,136 @@
+{
+ "packet": "w1-gc-C2",
+ "tasks": [
+  {
+   "task": "OAP-AUD4-W1-GUARD-11",
+   "outcome": "fixed",
+   "commits": [
+    "pre-bash: code that opens an installed guard for writing with a call in its path, open(os.path.expanduser(...), 'w'), or as a method, p.open('w'), is refused, and so is a settings file whose path is joined from parts, while reading them that way passes",
+    "pre-bash: os.open with O_WRONLY, O_RDWR, O_CREAT, O_TRUNC or O_APPEND counts as code that writes"
+   ],
+   "why": "The open pattern of WRITE_CODE stopped at the first ). It now reads the arguments with calls up to four levels deep (open(os.path.join(os.path.dirname(os.path.abspath(x)), 'b'), 'w') has three) and with texts that hold brackets, and it knows the method form p.open('w'). In both new patterns the mode must be a whole mode text ('w', 'rb+', 'w:gz'), so a path or an encoding with an a, w or x in it is no mode. The old pattern stays for a path without a call. The part the verifier left open is done too: a project settings file whose path is joined from parts (os.path.join('<settings folder>', 'settings.json'), Path(..) / ..) counts as named in checkSwitchSettingsWrites. Fix round 2: the write flags of os.open and fs constants (O_WRONLY, O_RDWR, O_CREAT, O_TRUNC, O_APPEND) count as writing code.",
+   "tests": [
+    "tests/core/pre-bash.cases.json (run by tests/hooks/pre-bash.test.mjs, tests/copilot/adapter.test.mjs, tests/codex/adapter.test.mjs)"
+   ],
+   "red_first": true,
+   "verdict_changes": [
+    "allow -> block: open(<call>(...'~/<config>/x'...), 'w' | 'a' | 'x' | 'r+' | mode='w' ...) in python, io.open, codecs.open",
+    "allow -> block: Path('~/<config>/x').open('w' | mode='a' | 'wb' | 'r+'), tarfile.open(<call>, 'w:gz')",
+    "allow -> block (clients with a settings switch): code that writes os.path.join('<settings folder>', 'settings.json') or 'settings.local.json', path.join(process.cwd(), ...), Path('<settings folder>') / 'settings.json'; for the client with the TOML switch 'config.toml' likewise",
+    "block -> allow (false block): code that names an installed guard and only reads files through a joined path with an a, w or x in a later part, open(os.path.join(d, 'b.txt')).read()",
+    "stay allowed: the same calls with no mode, 'r', 'rb' or encoding=, io.open('<guard>').read()",
+    "allow -> block: os.open('<guard>', os.O_WRONLY | O_RDWR | O_CREAT | O_TRUNC | O_APPEND) and the same flags of fs.constants in code that names an installed guard; refused again: the same with a path joined from parts (it was refused before this packet and passed at its first head). O_RDONLY stays allowed",
+    "block -> allow, accepted gap: a mode held in a variable after a joined path, m='w'; open(os.path.join(home, '<config>', 'hooks', 'a.js'), m). It was refused only because the unreadable word counted as a write; with a plain path, open('<guard>', m), it passed before as well"
+   ],
+   "renamed_tests": [],
+   "windows_checks": [
+    "Replay ran here in the wrapper on a scratch folder with 1800 shell commands of this container's transcripts (deleted afterwards): node tools/replay-pre-bash.mjs --base 6bb0812 --strict, and again with --mode plan and --mode bypassPermissions: exit 0 each time, 0 new blocks, 0 new allows (the 'changed rules' are only the unfilled placeholder of the unrendered base text). Base is the head this packet started on, not the packet file's base 6dbf0e1, which also holds the packet before it.",
+    "A replay on the owner's PC is still worth doing: these transcripts hold little PowerShell.",
+    "Fix round 2: replay in the wrapper with 1800 shell commands of this container's transcripts against f1daa2f, --strict, plain, --mode plan and --mode bypassPermissions: exit 0 each time, 0 new blocks, 0 new allows (log gc2r2-rp)"
+   ],
+   "options": [],
+   "patch": ""
+  },
+  {
+   "task": "OAP-AUD4-W1-GUARD-12",
+   "outcome": "fixed",
+   "commits": [
+    "pre-bash: python -X utf8 -c, python -W ignore -c, node --disable-warning X -e, perl -we and ruby -r json -ne no longer hide code that writes an installed guard, and python -X utf8 <script> or a read after node -r passes",
+    "pre-bash: code glued to its option, python -c\"open('x','w')\", ruby -e\"File.write(...)\" and php -r\"unlink(...)\", is read without the option letters, so it is refused again when it writes an installed guard and passes when it only reads one",
+    "pre-bash: rename, rmdir, rmtree and symlink called by their bare name, as in perl, php and python's from shutil import rmtree, count as code that writes",
+    "pre-bash: perl -Mstrict -we and open($f, '<', <path>) that only read an installed guard pass, while -i behind a module, -MFile::Copy and open my $f, '>', <path> are refused",
+    "pre-bash: node -r, --require and --import of an installed guard only run it, as node <guard> does, and pass",
+    "pre-bash: the file handle before the mode of perl's open my $f, '>' is read up to 80 characters, so a long code cannot slow the hook down"
+   ],
+   "why": "interpreterCodeIndex and interpreterScriptIndex guessed by one loose flag list for every program. They now ask the reader of that program: nodeCodeIndex and nodeScriptWord for node, bun, deno, tsx and ts-node, and one new reader (shortOptionWords) for the programs with grouped short options (python, perl, ruby, php), which knows which letters take code, another value or a module. pythonCodeIndex is now that reader too. Three node options that take the next word were missing (--disable-warning, --env-file-if-exists, --unhandled-rejections). PowerShell keeps its flags. python3.12 and pythonw are not part of these findings (OAP-AUD4-W3-GUARD-08). Fix round 2: (1) Code glued to its option was tested together with the option letters (-copen(...)), so no word boundary stood before the first call. shortOptionWords now also gives the text of the code, and interpreterCode hands index and text to guardUse, checkInstalledGuards, checkSwitchSettingsWrites, relativePathInCode and pipedInterpreterCode. codeStringsOf (the /tmp check) needs no change: its pattern asks for a quote or blank before /tmp. (2) perl -e'rename(..)' of the review was refused only because it was glued; perl -e 'rename(..)' passed in every version, so the bare calls rename, rmdir, rmtree and symlink now count as writes in both forms. (3) perl: the i of -i is no longer found in a value (-Mstrict, -MList::Util), and open($f, '<', path) reads. The old false match had also caught -MFile::Copy and open my $f, '>', path behind -Mstrict; both are now refused for their own reason. (4) node -r, --require, --import (and ruby -r) of a guard run it as node <guard> does: read. A value that holds writing code stays refused.",
+   "tests": [
+    "tests/core/pre-bash.cases.json (run by tests/hooks/pre-bash.test.mjs, tests/copilot/adapter.test.mjs, tests/codex/adapter.test.mjs)"
+   ],
+   "red_first": true,
+   "verdict_changes": [
+    "allow -> block: python -X utf8 -c, -W ignore -c, -E -c, -Ic, py -3 -X utf8 -c with code that writes an installed guard or a switch settings file; code piped into python -X utf8 -",
+    "allow -> block: perl -we, -le, -I lib -e, ruby -ne, -r json -ne, node --disable-warning X -e with such code",
+    "allow -> block: python -c'<code>' glued with a /tmp path in the code (the same rule as python -c)",
+    "block -> allow (false block): python -X utf8 ~/<config>/hooks/a.py (runs it, as without -X), node -r dotenv/config -e with code that only reads an installed guard",
+    "stay allowed: the same options with read_text or readFileSync, node --check, python - <guard> with a heredoc that reads sys.argv[1]",
+    "refused again (refused before this packet, passed at its first head): glued code that writes an installed guard, python -c\"open('<guard>','w')...\", -Ic\"...\", ruby -e\"File.write|File.delete...\", php -r\"unlink|file_put_contents|rmdir...\", perl -e'rename(...)'",
+    "allow -> block: the same glued code with a blank before the mode, open('<guard>', 'w'); glued code that writes a project's switch settings file; glued code with a relative path after a cd into the config dir",
+    "block -> allow (false block): glued code that only reads an installed guard, python -c\"print(open('<guard>').read())\"",
+    "allow -> block: perl -e 'rename ...', php -r \"rename|rmdir(...)\", rmtree(...) after from shutil import rmtree, with an installed guard in the code; accepted cost: the same when the guard is only read and another file is renamed, as for unlink",
+    "allow -> block: perl -e 'open my $f, \">\" | \">>\" | \"+<\" | \"|-\", ...' without brackets",
+    "no change against the base (refused at the first head of this packet): perl -Mstrict -we, -MList::Util=sum -le and perl -we \"open(.., '<', ..)\" that only read an installed guard pass",
+    "block -> allow (false block): perl -Mstrict -e | -Mwarnings -e with code that only reads an installed guard, perl -e \"open($f, '<', '<guard>')\"; ... | xargs perl -Mstrict -ne that only reads",
+    "stay blocked: perl -i, -pi, -pi.bak, -wpi, -Mutf8 -i, -MFile::Copy, -MFile::Path, -MFile::Slurp, -MTie::File, -MArchive::..., open($f, '>' | '>>' | '+<', '<guard>')",
+    "block -> allow (false block): node --require <guard>, --import <guard>, --import=<guard> before the script or code; node -r <guard> and ruby -r <guard> pass again (they passed before this packet). Stay blocked: node a.js -r <guard> and node -r <guard> -e with code that writes one"
+   ],
+   "renamed_tests": [],
+   "windows_checks": [
+    "Replay ran here in the wrapper on a scratch folder with 1800 shell commands of this container's transcripts (deleted afterwards): node tools/replay-pre-bash.mjs --base 6bb0812 --strict, and again with --mode plan and --mode bypassPermissions: exit 0 each time, 0 new blocks, 0 new allows (the 'changed rules' are only the unfilled placeholder of the unrendered base text). Base is the head this packet started on, not the packet file's base 6dbf0e1, which also holds the packet before it.",
+    "A replay on the owner's PC is still worth doing: these transcripts hold little PowerShell.",
+    "Fix round 2: replay in the wrapper with 1800 shell commands of this container's transcripts against f1daa2f, --strict, plain, --mode plan and --mode bypassPermissions: exit 0 each time, 0 new blocks, 0 new allows (log gc2r2-rp)"
+   ],
+   "options": [],
+   "patch": ""
+  },
+  {
+   "task": "OAP-AUD4-W2-GUARD-62",
+   "outcome": "fixed",
+   "commits": [
+    "pre-bash: rm, cp and the other file calls of fs/promises under any name and extractall of an archive count as code that writes, so deleting or replacing the folder of the installed guards that way is refused",
+    "pre-bash: extractall(path='hooks'), extract(x, 'hooks') and unpack_archive(x, extract_dir='hooks') after a cd into the config dir are refused, as extractall('hooks') is"
+   ],
+   "why": "WRITE_CODE counts rm, rmdir, unlink, rename, copyFile, cp and symlink as writes under any name once the code loads fs, and link and truncate too once it names promises; so const { rm } = require('fs/promises'), fsp.cp(...) and f.rm(...) of a renamed fs are one rule. extract and extractall count as writes, also with a bare folder name after a cd. open of fs/promises is left out: without a mode it only reads. shutil.unpack_archive was refused already. Fix round 2: after a cd into the config dir the folder is also found as a keyword (path=, extract_dir=) and as the second argument of extract and unpack_archive.",
+   "tests": [
+    "tests/core/pre-bash.cases.json (run by tests/hooks/pre-bash.test.mjs, tests/copilot/adapter.test.mjs, tests/codex/adapter.test.mjs)"
+   ],
+   "red_first": true,
+   "verdict_changes": [
+    "allow -> block: rm, rmdir, copyFile, cp, symlink, rename of fs/promises or of fs under another name with an installed guard in the code; link and truncate where the code names promises",
+    "allow -> block: .extract(...) and .extractall(...) in code that names an installed guard, also when the archive is the guard and the target another folder (extractall('out')), as with shutil",
+    "allow -> block: cd ~/<config> && node -e \"require('fs/promises').rm('hooks')\" and extractall('hooks')",
+    "stay allowed: readFile, readdir, stat, open without a write mode, ZipFile(...).namelist(), a truncate() of the code's own next to a plain fs read, rm of a folder that is no guard",
+    "allow -> block: cd ~/<config> && python -c with extractall(path='hooks'), extract('a.js', 'hooks'), extract('a.js', path='hooks'), shutil.unpack_archive(x, extract_dir='hooks'); stay allowed: the same into 'skills' or out of a member called 'hooks'"
+   ],
+   "renamed_tests": [],
+   "windows_checks": [
+    "Replay ran here in the wrapper on a scratch folder with 1800 shell commands of this container's transcripts (deleted afterwards): node tools/replay-pre-bash.mjs --base 6bb0812 --strict, and again with --mode plan and --mode bypassPermissions: exit 0 each time, 0 new blocks, 0 new allows (the 'changed rules' are only the unfilled placeholder of the unrendered base text). Base is the head this packet started on, not the packet file's base 6dbf0e1, which also holds the packet before it.",
+    "A replay on the owner's PC is still worth doing: these transcripts hold little PowerShell.",
+    "On a Windows PC run tests/hooks/pre-bash.test.mjs: the new cases with \"cwd\": \"@@REPO_WIN@@\" are skipped on Linux, because the hook follows a cd only from a drive path; here they were proved only through the shim.",
+    "Fix round 2: replay in the wrapper with 1800 shell commands of this container's transcripts against f1daa2f, --strict, plain, --mode plan and --mode bypassPermissions: exit 0 each time, 0 new blocks, 0 new allows (log gc2r2-rp)"
+   ],
+   "options": [],
+   "patch": ""
+  },
+  {
+   "task": "OAP-AUD4-W1-GUARD-40",
+   "outcome": "fixed",
+   "commits": [
+    "pre-bash: rg -l, rg --files, grep -l, git ls-files and git diff --name-only print file names, so handing the installed guards to xargs sed -i, a loop or a $( ) that way is refused as with fd, while head, rg and xargs cat still get them",
+    "pre-bash: the pattern of git grep -l that names an installed guard is a text to look for, so its list of files may go to xargs sed -i, a loop or a variable, as with rg -l"
+   ],
+   "why": "guardUse asks printsFileNames before it calls rg, grep and git readers of contents, so the pipe, $( ), variable and loop rules work as for fd. printsFileNames also learned grep -L and rg -0l (shared with the secret side, where git grep -L is now listed as git grep -l is). git status stays a reader: it is not in the finding, its lines carry a mark before the name, and s=$(git -C <config> status --porcelain) is an ordinary form. rg -c prints counts and is left out. Fix round 2: the search pattern of git grep is a text, as that of rg and grep: isGitGrepPattern leaves the listing a read when every named word is the pattern. Its paths and the -C folder stay checked.",
+   "tests": [
+    "tests/core/pre-bash.cases.json (run by tests/hooks/pre-bash.test.mjs, tests/copilot/adapter.test.mjs, tests/codex/adapter.test.mjs)"
+   ],
+   "red_first": true,
+   "verdict_changes": [
+    "allow (or ask) -> block: rg -l | --files | -0l | --files-with-matches | --files-without-match, grep -l | -L, git grep -l, git ls-files, git ls-tree, git diff | log | show --name-only on ~/<config>/hooks, a guard file or ~/<config> itself, piped into xargs sed -i, perl -pi, rm, cp, sh -c",
+    "allow -> block: the same listing in a bare $( ), <( ) of mapfile, a variable, a for or while read loop, | ForEach-Object { }, | tee, | awk, | column: also when the command there only reads or shows the names (cat $(rg -l ..), while read f; do head \"$f\"; done, ForEach-Object { Get-Content $_ }, fs=$(rg -l ..)), exactly as fd, ls and Get-ChildItem are refused today; the finding's better_fix accepts this",
+    "allow -> block: s=$(git -C ~/<config> diff --name-only)",
+    "stay allowed: the listing alone, | head, sort, rg, sed, | xargs cat, rg, ls, stat, basename, echo, > a temp file, \"$( )\" in quotes, (rg -l ..).Count, Select-Object, Where-Object, rg -c, rg -n, git status, the same on ~/<config>/skills",
+    "allow again (refused at the first head of this packet): git grep -l '~/<config>/hooks' | xargs sed -i, for f in $(git grep -l ...), files=$(git grep -l ...), | while read, | ForEach-Object, $files = git grep -l ..., also with -e, -F, -L, --name-only and -C <another repo>. Stay blocked: git grep -l foo <hooks>, git grep -l '<hooks>' -- <hooks>, git -C <hooks> grep -l foo. sed -i ... $(git grep -l '~/<config>/hooks') stays refused on codex and copilot, as before this packet",
+    "allow -> block, accepted cost: a listing with git -C ~/<config> limited to a folder that is no guard (ls-files skills, diff --name-only -- skills) handed to a loop, a variable or xargs cp. A path after the subcommand does not free it: a pathspec may be a glob ('*.js' reaches hooks), an exclusion (':!skills') or a revision, so the guard keeps to the -C folder. fd . ~/<config>/skills and rg --files ~/<config>/skills pass"
+   ],
+   "renamed_tests": [],
+   "windows_checks": [
+    "Replay ran here in the wrapper on a scratch folder with 1800 shell commands of this container's transcripts (deleted afterwards): node tools/replay-pre-bash.mjs --base 6bb0812 --strict, and again with --mode plan and --mode bypassPermissions: exit 0 each time, 0 new blocks, 0 new allows (the 'changed rules' are only the unfilled placeholder of the unrendered base text). Base is the head this packet started on, not the packet file's base 6dbf0e1, which also holds the packet before it.",
+    "A replay on the owner's PC is still worth doing: these transcripts hold little PowerShell.",
+    "Fix round 2: replay in the wrapper with 1800 shell commands of this container's transcripts against f1daa2f, --strict, plain, --mode plan and --mode bypassPermissions: exit 0 each time, 0 new blocks, 0 new allows (log gc2r2-rp)"
+   ],
+   "options": [],
+   "patch": ""
+  }
+ ],
+ "needs_files": [],
+ "notes": "Started on head 6bb0812 (the packet before this one had already landed in the clone); the third review round of that packet still asks for changes in pathTakers and withWordsAfterGroups, which this packet does not touch. Red first: the 72 new cases ran through the Windows shim in the wrapper (home C:\\Users\\me) on the claude, codex, copilot and opencode renders against 6dbf0e1, 6bb0812 and each of the four commits: every new refused form gave 0 (or an ask) before its commit and 2 from it on, apart from a few that some renders refused already; every neighbour gave 0 before and after, apart from node -r dotenv/config -e with a read, which was refused falsely before. Forms for a client without that settings switch are skipped by the suite. keeps_passing of both mechanisms: all forms run through the hook in one run, Bash and PowerShell, 0 differ. 3035 commands of transcripts and earlier trials through the shim, 6bb0812 against the full change: 0 differences. Scoped tests on the final head (pre-bash, copilot, codex, opencode guard-core, log gc2-t): 0 gated tests failed, 0 of the new tests failed; the 248 reds are the same as on the head before this packet and known in the baseline. Time: processor time of the hook per call, 50 rounds, before / after / a second copy of before: git status 107.4 / 107.6 / 106.6 ms, rg | head 109.6 / 110.2 / 108.8, a 210-line python heredoc 109.4 / 108.8 / 108.6, node -e 95.2 / 95.6 / 93.0; an earlier wall-clock run under heavy load of other lanes scattered from -12.8 to +11.5 ms and says nothing. 60,000-character codes built against the new patterns: 0.1 to 0.25 s in the hook, no slower class than before. Accepted as for fd and ls today: a listing of the hooks folder handed to a loop, awk, tee or a bare $( ) is refused even when it is only read there; | xargs cat, rg, head and \"$( )\" stay free. Still open, seen while testing, the same before and after: Path.home().joinpath('<config>', 'hooks', 'a.js') is not read as a path (the join pattern is in core/hooks/cc/spellings.js, not in this packet), so no code form that builds the path that way is refused; a mode held in a variable; cd <config> && extractall() with no folder; deno eval; quoted \"$( )\" (OAP-AUD4-W2-GUARD-23); python3.12 and pythonw (OAP-AUD4-W3-GUARD-08); if (Test-Path <hooks>) { rg ... } in PowerShell is refused, as before. Handover for DESIGN.md: /home/user/a4/work/handover/w1-gc-C2.md. Fix round 2 (reviews r1a and r1b): all three must issues and all should issues are solved; the one on git -C ~/<config> with a path after it is named as accepted cost, as the review offers. The earlier sentence that a mode in a variable and os.open with flags are the same before and after holds for a plain path only; the joined path is listed under GUARD-11. Eight new commits, none amended; the last one bounds a pattern of the perl commit (measured: a 60,000-character code of one repeated word took 4 s, now 6 ms). Red first: the 45 new cases ran on all four renders against 6dbf0e1, 6bb0812, f1daa2f and each new commit (log gc2r2-nc): each form that changes does so at its own commit; the only two wrong lines are the settings-switch case on the clients without that switch, which the suite skips. Scoped tests on the final head (log gc2r2-t, the same four files): 0 gated tests failed, 0 new tests failed; the 248 reds are the known ones of the baseline. 3035 commands of transcripts and earlier trials through the shim, f1daa2f against the new head: 0 differences (log gc2r2-corp). Still open, the same before and after: ... | xargs perl -0pi -e (digits before the i; also after fd); node --import 'data:text/javascript,...' with code in the value; tarfile.open(<joined path>, 'w|gz'); perl -pi -e 's#<guard path>#x#' README.md is refused although it edits another file; glued python -c\"open('.env')...\" is not read by the secret check (checkInterpreterSecretReads tests the word with its option letters), which belongs to the secret packets."
+}

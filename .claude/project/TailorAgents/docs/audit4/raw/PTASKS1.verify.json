@@ -1,0 +1,30 @@
+{
+ "unit": "PTASKS1",
+ "verdicts": [
+  {
+   "id": "R4-PTASKS1-01",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "All nine cited lines hold a real account path, and `tasks.mjs show OC-FIX-01` prints both paths. No decision accepts it (D-39 only covers moving, deleting or hiding these files). Low is right for these lines: no secret, and nothing on the PC reads these finished or archived texts. That the repo is public is taken from the rubric, not checked.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "neutral wording in place, no file deleted or moved; cleaning git history stays with the owner (class 8)",
+   "better_fix": "The place list is incomplete. Also change .agents/project/archive/handoffs/OptimizeOpenCodeForPc/HANDOFF.md:12, lines 39, 51, 95, 96 and 105 of search-reputable-sources-for-atomic-dragonfly.md (line 14 also names a second account built from a surname), tests/install/apps.test.mjs:208 and :213 (change input and expected text together) and tests/core/pre-bash.cases.json:115 (same command with C:\\Users\\me). CLIENT-FACTS.md:86 becomes %LOCALAPPDATA%\\GitHubCopilotCLI\\copilot.exe; OC-STRIP-GHA.json:67 becomes .github/workflows/test.yml. The static test must also match the forward-slash, JSON-escaped (double backslash) and C--Users-<name> slug forms. Tried on a copy for OC-FIX-01: tasks.mjs check stays ok. Same cause as R4-PROJECT-01 and R4-PTASKS2-01 (other units): do them in one change, and if the owner decides about the archive there, follow that.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-PTASKS1-02",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Run on a copy: `show OC-D07` prints both old commands; tests/replay-pre-bash.mjs fails with 'Cannot find module'; .github, bootstrap.ps1 and claude/ do not exist; tests/*.test.mjs matches 8 of 73 test files. All 24 tasks are done and `next` never offers them, so Low is right. D-39 does not cover an in-place note.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "text in finished task files, nothing deleted or moved",
+   "better_fix": "The suggested sentence in context.background does not reach the reader in the scenario: `tasks.mjs show` never prints background, with or without --full (tried: 0 hits). Replacing validation.commands would also rewrite the record of what was run then, and drop OC-FIX-01's own rg command. Instead keep the commands, start each command's purpose with 'former repo, record only: ' (show prints it), and add the background sentence for readers of the file. Tried on a copy for the 12 files: check ok, show carries the note. Edit the files by hand and run only `tasks.mjs check`: `tasks.mjs build` also migrates all 24 files to the newer schema (about 3500 lines removed). Drop the suggested test, since the old commands stay as a record. OC-IMP-08, OC-OWN-NEXT and OC-STRIP-GHA are also in R4-PTASKS2-02: do both in one change.",
+   "duplicate_of": "",
+   "settles": ""
+  }
+ ],
+ "new_findings": []
+}

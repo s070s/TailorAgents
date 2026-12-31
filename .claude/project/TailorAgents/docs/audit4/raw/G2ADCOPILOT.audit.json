@@ -1,0 +1,261 @@
+{
+ "unit": "G2ADCOPILOT",
+ "read_full": [
+  "clients/copilot/files/hooks/copilot-adapter.mjs",
+  "clients/copilot/files/tailor-agents.hooks.json",
+  "clients/codex/files/hooks/codex-adapter.mjs",
+  "core/hooks/cc/pre-read.js",
+  "core/hooks/cc/stop.js",
+  "core/hooks/cc/patch.js",
+  "core/hooks/cc/client.js",
+  "core/hooks/cc/paths.js",
+  "core/hooks/cc/quick-sweep.js"
+ ],
+ "read_part": [
+  {
+   "path": "tests/copilot/adapter.test.mjs",
+   "why": "helpers, keystroke, interpreter, permission, memory and stop tests; the policy table part only by title"
+  },
+  {
+   "path": "docs/CLIENT-FACTS.md",
+   "why": "Copilot section"
+  },
+  {
+   "path": "core/hooks/cc/pre-bash.js",
+   "why": "main function only"
+  },
+  {
+   "path": "core/hooks/cc/proc.js",
+   "why": "time budget part"
+  }
+ ],
+ "not_read": [],
+ "seeds": [
+  {
+   "seed": "audit 3 Z7-01",
+   "result": "holds",
+   "why": "runGuard, hookDecision, log and the marker functions still stand in both adapters; already R4-ADCOPILOT-09"
+  },
+  {
+   "seed": "audit 3 OXPCFG-01",
+   "result": "holds",
+   "why": "not run again: checkGuardSwitches still needs a settings file named in the command; already R4-ADCOPILOT-01"
+  }
+ ],
+ "findings": [
+  {
+   "id": "R4-G2ADCOPILOT-01",
+   "area": "1.2",
+   "area_name": "Guards",
+   "severity": "Medium",
+   "reason": "A destructive command typed after a raw Ctrl-C or Escape character runs with no refusal and with the approval prompt suppressed",
+   "title": "A raw control character (Ctrl-C, Escape) in front of a typed command hides the command from the guards, and the call is even approved",
+   "location": [
+    "clients/copilot/files/hooks/copilot-adapter.mjs:108",
+    "clients/copilot/files/hooks/copilot-adapter.mjs:320",
+    "clients/copilot/files/hooks/copilot-adapter.mjs:332",
+    "clients/copilot/files/hooks/copilot-adapter.mjs:678",
+    "clients/codex/files/hooks/codex-adapter.mjs:124"
+   ],
+   "symbol": "LINE_EDIT_KEY, keystrokeRefusalOf",
+   "evidence": "Run G2ADCOPILOT-t3, write_powershell {shellId, input}: \"\\u0003git push --force origin main{enter}\", \"\\u0003Remove-Item -Recurse -Force src{enter}\", \"\\u0003rm -rf src{enter}\", \"\\u001b[Agit push{enter}\" and \"git reset --hard\\u0003{enter}\" => pre-tool silent, permission-request {\"behavior\":\"allow\"}. \"git push{enter}\" => deny. Run t4: Codex refuses the same text (\"this input holds a control key\").",
+   "scenario": "1. A command hangs in an async shell. 2. The agent sends Ctrl-C as its character and the next command in one write_powershell call. 3. LINE_EDIT_KEY knows only written key names such as {tab} and {ctrl+...}, so the raw character stays in the text. 4. pre-bash reads the program name as \"<Ctrl-C>git\", knows no rule for it and is silent. 5. pre-tool lets it run and permission-request prints an allow, so Copilot does not ask either.",
+   "root_cause": "Only key names in braces are looked for; the raw characters those keys stand for are not. The Codex adapter has that check (UNCHECKABLE_INPUT), Copilot has not.",
+   "fix": "In keystrokeRefusalOf refuse text with a control character other than CR and LF (the Codex pattern UNCHECKABLE_INPUT) with LINE_EDIT_REFUSAL. A call that holds only Ctrl-C and nothing else runs no command and may pass, so that a hanging command can still be stopped.",
+   "fix_files": [
+    "clients/copilot/files/hooks/copilot-adapter.mjs",
+    "tests/copilot/adapter.test.mjs"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "copilot"
+   ],
+   "test_idea": "write_powershell with \\u0003, \\t, \\b, \\u001b[A or \\u007f before or inside \"git push{enter}\": pre-tool denies and permission-request prints nothing; \"\\u0003\" alone passes.",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-G2ADCOPILOT-02",
+   "area": "1.2",
+   "area_name": "Guards",
+   "severity": "Medium",
+   "reason": "If Copilot reports write_powershell under the name Bash, as it does powershell, every keystroke check is off and destructive input is approved",
+   "title": "Keys typed into a running shell are read as a plain command when the call is named Bash or powershell",
+   "location": [
+    "clients/copilot/files/hooks/copilot-adapter.mjs:255",
+    "clients/copilot/files/hooks/copilot-adapter.mjs:242",
+    "clients/copilot/files/hooks/copilot-adapter.mjs:548",
+    "docs/CLIENT-FACTS.md:122"
+   ],
+   "symbol": "isKeystrokeCall",
+   "evidence": "Line 255: `if (SHELL_TOOL.test(name)) return KEYSTROKE_TOOL.test(name);`. Runs G2ADCOPILOT-t1 and t3: Bash {shellId:\"1\", input:\"git push{enter}\"}, {input:\"git reset --hard{enter}\"}, {input:\"{up}{enter}\"} and {input:\"git pu\"} => pre-tool silent, permission-request {\"behavior\":\"allow\"}. The same input under write_powershell or send_shell_input is refused.",
+   "scenario": "1. The hook file registers PascalCase PreToolUse, for which Copilot reports the powershell tool as Bash (CLIENT-FACTS, probe). The name it gives write_powershell there was never recorded. 2. If that is Bash too, the payload is Bash {shellId, input}. 3. The early return calls it no keystroke call, and shellCommandOf takes `input` as the command with \"{enter}\" left in it. 4. pre-bash sees `git push{enter}` or `--hard{enter}`, which match no rule, and is silent. Unfinished lines and {up} pass as well.",
+   "root_cause": "The shell-name test returns before the input shape is looked at, although the comment and CLIENT-FACTS say a call with a shell id and text counts \"whatever its name\".",
+   "fix": "For a shell name without write_, treat the call as keystrokes when it has a shell id, no non-empty `command`, and one of the other key-text fields (input, text, keys, chars, data). {command, shellId} stays a normal command. Record the reported name after an owner probe.",
+   "fix_files": [
+    "clients/copilot/files/hooks/copilot-adapter.mjs",
+    "tests/copilot/adapter.test.mjs",
+    "docs/CLIENT-FACTS.md"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "copilot"
+   ],
+   "test_idea": "Bash {shellId, input:\"git push{enter}\"} gives the ask hint, {input:\"git pu\"} the partial-line refusal, {command:\"git status\", shellId:\"x\"} still passes.",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-G2ADCOPILOT-03",
+   "area": "1.2",
+   "area_name": "Guards",
+   "severity": "Medium",
+   "reason": "Two ordinary calls read a sign-in file or another client's file that the same text in one call is refused for",
+   "title": "A folder change typed into a running shell is forgotten: the next typed command is still checked against the project folder",
+   "location": [
+    "clients/copilot/files/hooks/copilot-adapter.mjs:543",
+    "clients/copilot/files/hooks/copilot-adapter.mjs:558",
+    "clients/copilot/files/hooks/copilot-adapter.mjs:579",
+    "clients/copilot/files/hooks/copilot-adapter.mjs:601"
+   ],
+   "symbol": "preShell",
+   "evidence": "Runs G2ADCOPILOT-t1 and t3 (cwd C:/Users/me/proj), write_powershell on shell 1: \"cd C:/Users/me/.copilot{enter}\" => silent and approved, then \"Get-Content config.json{enter}\" => silent and approved. In one call => deny \"never read secrets from the shell\". Same with \"cd C:/Users/<me{enter}>\" and \"Get-Content .claude/settings.json{enter}\" (one call: \"belongs to another agent client\").",
+   "scenario": "1. The agent starts an async shell and types `cd` to another folder into it. 2. That shell keeps the folder. 3. The next write_powershell call names a relative path. 4. The adapter gives pre-bash the session folder of the payload, so the path is resolved below the project, where nothing is protected. 5. The read of Copilot's own config.json (its possible plain-text token store) or of another client's file runs, and permission-request approves it.",
+   "root_cause": "A running shell has a folder of its own, but the adapter always passes payload.cwd and keeps nothing per shell id. D-19 accepts functions kept from an earlier call, not the folder.",
+   "fix": "Refuse a typed line that changes the folder (cd, chdir, sl, Set-Location, Push-Location, Pop-Location) with the hint to use absolute paths or `cd X; command` in one new powershell call. An async start that changes the folder needs the same hint, or a per-shell note that makes later relative paths count as unknown.",
+   "fix_files": [
+    "clients/copilot/files/hooks/copilot-adapter.mjs",
+    "tests/copilot/adapter.test.mjs"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "copilot"
+   ],
+   "test_idea": "write_powershell \"cd ~{enter}\" is refused; \"Get-Content C:/x/a.txt{enter}\" passes; mode async with \"cd x; npm test\" gets the decided answer.",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-G2ADCOPILOT-04",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Medium",
+   "reason": "After a renamed input field in a client update every shell command would run unchecked, with no message",
+   "title": "A shell call without any tool input is let through: a renamed input field switches the shell guard off silently",
+   "location": [
+    "clients/copilot/files/hooks/copilot-adapter.mjs:185",
+    "clients/copilot/files/hooks/copilot-adapter.mjs:551",
+    "clients/codex/files/hooks/codex-adapter.mjs:161",
+    "clients/codex/files/hooks/codex-adapter.mjs:512",
+    "core/hooks/cc/pre-read.js:321"
+   ],
+   "symbol": "preShell; Codex checkShell",
+   "evidence": "Runs G2ADCOPILOT-t1 and t4: {tool_name:\"Bash\", arguments:{command:\"git push --force\"}} => silent on Copilot and on Codex; {toolName:\"powershell\", toolArguments:{command:\"git push --force\"}} => silent; {toolName:\"view\", toolArguments:{path:\".env\"}} => silent. An edit without input and a call without a tool name are refused.",
+   "scenario": "1. A Copilot or Codex update sends the arguments under another field name (Copilot already uses three: tool_input, toolArgs, toolInput). 2. normalizePayload finds none and tool_input is undefined. 3. The shell branch sees an empty command and hasInput(undefined) is false, so it answers null, as for an empty call. 4. Every shell command and file read runs unguarded and nobody is told.",
+   "root_cause": "A missing input is treated like the empty input {}. The adapters defend against a renamed tool name (NO_TOOL_NAME) and a renamed command field (UNREADABLE_SHELL), but not against a renamed input field.",
+   "fix": "In both adapters refuse a shell call and a known file-read tool (READ_TOOLS, FILE_TOOLS) whose tool input is undefined or null, with a text like NO_TOOL_NAME (\"the hook input may have changed\"). Keep {} allowed, and keep MCP and unknown tools without arguments allowed.",
+   "fix_files": [
+    "clients/copilot/files/hooks/copilot-adapter.mjs",
+    "clients/codex/files/hooks/codex-adapter.mjs",
+    "tests/copilot/adapter.test.mjs",
+    "tests/codex/adapter.test.mjs"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "A payload with the arguments under an unknown field is denied for Bash and view on both clients; powershell {} and an MCP tool without input still pass.",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-G2ADCOPILOT-05",
+   "area": "1.2",
+   "area_name": "Guards",
+   "severity": "Low",
+   "reason": "A line PowerShell still continues is let through, so the next call completes a command no guard saw whole",
+   "title": "The check for unfinished typed lines misses an open bracket with text after it, a closing && and a block comment",
+   "location": [
+    "clients/copilot/files/hooks/copilot-adapter.mjs:280",
+    "clients/copilot/files/hooks/copilot-adapter.mjs:291",
+    "clients/copilot/files/hooks/copilot-adapter.mjs:304",
+    "clients/copilot/files/hooks/copilot-adapter.mjs:316"
+   ],
+   "symbol": "leavesInputUnfinished, UNFINISHED_LINE_END",
+   "evidence": "Run G2ADCOPILOT-t3: \"Get-Content (Join-Path $HOME{enter}\" then \"'.claude/settings.json'){enter}\" => each silent and approved; both in one call => deny \"belongs to another agent client\". \"& (Get-Command git{enter}\" then \").Source push --force{enter}\" => both silent. \"git status &&{enter}\" => silent. Run t1: \"<# don't #> git status{enter}\" => refused as unfinished though it is complete.",
+   "scenario": "1. The agent types a long command into a running shell over two calls and breaks it inside a bracket. 2. Only the last character is tested, and it is no bracket. 3. PowerShell waits and joins the next input. 4. The guards judged two halves. The other way round, an apostrophe in a <# #> comment counts as an open quote and a whole line is refused.",
+   "root_cause": "Brackets are looked for only at the end of the line instead of being counted, && is not in the list, and <# #> comments are not skipped.",
+   "fix": "Count (, [ and { outside quotes, here-strings and comments and refuse while one is open; add && to the line ends; skip <# #> blocks. When the function moves to a shared module for R4-ADCODEX-09, move this version.",
+   "fix_files": [
+    "clients/copilot/files/hooks/copilot-adapter.mjs",
+    "tests/copilot/adapter.test.mjs"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "copilot"
+   ],
+   "test_idea": "keystrokeRefusalOf: the two bracket halves and \"x &&{enter}\" are refused; \"(a){enter}\" and \"<# don't #> git status{enter}\" pass.",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-G2ADCOPILOT-06",
+   "area": "1.2",
+   "area_name": "Guards",
+   "severity": "Low",
+   "reason": "The interpreter that later reads the typed text is not noticed, so that text is judged as PowerShell",
+   "title": "A bare interpreter is not found when its quoted path has a space or it stands in a script block",
+   "location": [
+    "clients/copilot/files/hooks/copilot-adapter.mjs:384",
+    "clients/copilot/files/hooks/copilot-adapter.mjs:386",
+    "clients/copilot/files/hooks/copilot-adapter.mjs:352"
+   ],
+   "symbol": "bareStartOf, commandSegments",
+   "evidence": "Run G2ADCOPILOT-t4, mode async: `& \"C:/Program Files/Git/bin/bash.exe\"`, `& \"C:\\Program Files\\PowerShell\\7\\pwsh.exe\" -NoProfile` and `if ($true) { python }` => allowed; `& 'C:/Tools/bash.exe'` => refused. Then write_powershell `import shutil; shutil.rmtree(\"src\"){enter}` => allowed.",
+   "scenario": "1. The agent opens Git Bash or pwsh in an async shell by its full path, which on Windows lies in C:\\Program Files. 2. `command.trim().split(/\\s+/)` cuts the quoted path at the space, so the program reads as \"Program\". 3. The start is allowed. 4. What it types later goes to that program while the guards read it as PowerShell.",
+   "root_cause": "The command is split at white space without regard to quotes, and script blocks are not split into commands.",
+   "fix": "Take the first word with its quotes (a quoted string is one word) and also look at the commands inside { }. Solve it together with R4-ADCOPILOT-06 and 07, which change the same splitter.",
+   "fix_files": [
+    "clients/copilot/files/hooks/copilot-adapter.mjs",
+    "tests/copilot/adapter.test.mjs"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "copilot"
+   ],
+   "test_idea": "bareInterpreterOf finds the two C:/Program Files forms and `if ($true) { python }`; `& \"C:/Program Files/nodejs/node.exe\" x.js` stays null.",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-G2ADCOPILOT-07",
+   "area": "1.1",
+   "area_name": "Correctness",
+   "severity": "Low",
+   "reason": "A plan or closing summary that mentions a protected path cannot be handed to the user",
+   "title": "The plan-approval tool's text is checked as a file path, so a plan that names ~/.claude or ends in .env is refused",
+   "location": [
+    "clients/copilot/files/hooks/copilot-adapter.mjs:152",
+    "clients/copilot/files/hooks/copilot-adapter.mjs:592",
+    "clients/copilot/files/hooks/copilot-adapter.mjs:652"
+   ],
+   "symbol": "PASS_TOOLS, PLAN_EXIT_TOOLS",
+   "evidence": "Run G2ADCOPILOT-t2, pre-tool: exit_plan_mode {summary:\"1. Move the token out of config/.env\"} => deny \"is a secret file\"; exit_plan_mode {summary:\"Plan: keep ~/.claude/settings.json as it is\"} => deny \"belongs to another agent client\"; task_complete {summary:\"Removed the key from config/.env\"} => deny.",
+   "scenario": "1. The agent plans in plan mode and calls the plan-approval tool the adapter itself names. 2. toolKind does not know it, so its prose goes to pre-read.js. 3. pre-read reads the text as a path and refuses. 4. The agent has to reword the plan to have it approved. Whether Copilot raises PreToolUse for this tool, and under which name, is not probed.",
+   "root_cause": "PLAN_EXIT_TOOLS is used only for the permission answer; pre-tool has no entry for it. R4-ADCOPILOT-03 and V1 name other text tools, not this one.",
+   "fix": "Treat PLAN_EXIT_TOOLS (exit_plan_mode, and ExitPlanMode if Copilot uses it) as pass tools in toolKind. permission-request keeps refusing to approve them, since that check comes first. Add task_complete after its name is confirmed.",
+   "fix_files": [
+    "clients/copilot/files/hooks/copilot-adapter.mjs",
+    "tests/copilot/adapter.test.mjs"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "copilot"
+   ],
+   "test_idea": "exit_plan_mode with either summary passes pre-tool, and permission-request still prints nothing for it.",
+   "windows_only": false,
+   "verified_live": false
+  }
+ ]
+}

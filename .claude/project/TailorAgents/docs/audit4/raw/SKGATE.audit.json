@@ -1,0 +1,663 @@
+{
+ "unit": "SKGATE",
+ "read_full": [
+  "core/skills/gate-and-ci-verdict/SKILL.md",
+  "core/skills/gate-and-ci-verdict/adapters/game-a.md",
+  "core/skills/gate-and-ci-verdict/adapters/site-engine.md",
+  "core/skills/gate-and-ci-verdict/evals/evals.json",
+  "core/skills/gate-and-ci-verdict/reference.md",
+  "core/skills/gate-and-ci-verdict/scripts/ci_watch.sh",
+  "core/skills/gate-and-ci-verdict/scripts/verdict.sh",
+  "core/skills/program-ledger/SKILL.md",
+  "core/skills/program-ledger/adapters/game-a.md",
+  "core/skills/program-ledger/adapters/audio-tool10mcp.md",
+  "core/skills/program-ledger/adapters/site-engine.md",
+  "core/skills/program-ledger/assets/ledger-template.md",
+  "core/skills/program-ledger/assets/plan-skeleton.md",
+  "core/skills/program-ledger/evals/evals.json",
+  "core/skills/session-closeout/SKILL.md",
+  "core/skills/session-closeout/evals/evals.json",
+  "core/skills/session-closeout/scripts/leftovers.mjs",
+  "core/skills/usage-pacing-and-stable-stop/SKILL.md",
+  "core/skills/usage-pacing-and-stable-stop/adapters/game-a.md",
+  "core/skills/usage-pacing-and-stable-stop/adapters/site-engine.md",
+  "core/skills/usage-pacing-and-stable-stop/evals/evals.json",
+  "core/skills/usage-pacing-and-stable-stop/scripts/stop_math.py",
+  "tests/skills/ci-scripts.test.mjs",
+  "tests/skills/long-run-skills.test.mjs"
+ ],
+ "read_part": [
+  {
+   "path": "tests/skills/skill-scripts.test.mjs",
+   "why": "tests of verdict.sh and repeat_run.sh"
+  },
+  {
+   "path": "tests/skills/script-fixes.test.mjs",
+   "why": "test of leftovers.mjs"
+  },
+  {
+   "path": "core/skills/gated-ship/SKILL.md",
+   "why": "CI watch step, detached worktree"
+  },
+  {
+   "path": "core/skills/gated-ship/scripts/ci-check.mjs",
+   "why": "compared with ci_watch.sh"
+  },
+  {
+   "path": "core/skills/parallel-helpers/scripts/worktree.mjs",
+   "why": "remove command named by session-closeout"
+  },
+  {
+   "path": "core/scripts/heavy.mjs",
+   "why": "how the command after -- is passed on"
+  },
+  {
+   "path": "core/skills/flake-triage/SKILL.md",
+   "why": "uses the same adapter facts"
+  },
+  {
+   "path": "core/hooks/cc/post-edit-write.js",
+   "why": "wip.md size note"
+  }
+ ],
+ "not_read": [],
+ "seeds": [],
+ "findings": [
+  {
+   "id": "R4-SKGATE-01",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "High",
+   "reason": "The tool that defines 'green' passes a Node 24 test run that ran nothing, and the recipe for one project can never pass",
+   "title": "verdict.sh does not know the output of node --test on Node 24: a run of 0 tests gets VERDICT PASS",
+   "location": [
+    "core/skills/gate-and-ci-verdict/scripts/verdict.sh:17",
+    "core/skills/gate-and-ci-verdict/scripts/verdict.sh:18",
+    "core/skills/gate-and-ci-verdict/scripts/verdict.sh:5",
+    "core/skills/gate-and-ci-verdict/adapters/site-engine.md:5",
+    "core/skills/gate-and-ci-verdict/adapters/site-engine.md:8",
+    "core/skills/flake-triage/adapters/site-engine.md:10",
+    "tests/skills/skill-scripts.test.mjs:495"
+   ],
+   "symbol": "ZERO_TESTS_RE, POSITIVE_PASS_RE, the -p example",
+   "evidence": "Run on Node v24.24.0: `verdict.sh -l l2 -- node --test 'none/*.test.mjs'` printed 'VERDICT PASS (exit 0)' while the log held 'ℹ tests 0 ... ℹ pass 0'. `verdict.sh -p '^# fail 0$' -- node --test b.test.mjs` with 1 passing test printed 'VERDICT FAIL (exit 0 but required pass line /^# fail 0$/ missing)'. With --test-reporter=tap the zero run fails as intended.",
+   "scenario": "1. A glob or filter in the test command matches no file. 2. node --test exits 0 and, writing to a file on Node 24, uses the spec reporter: 'ℹ tests 0'. 3. ZERO_TESTS_RE looks for '^# tests 0$' (the TAP form), finds nothing, and the verdict is PASS. 4. The skill tells the agent that a run of 0 tests fails, so the work is merged untested. The other way round: every good run fails when the adapter's '-p ^# fail 0$' is used; '^not ok ' never matches either.",
+   "root_cause": "The patterns were written for the TAP output that node --test gave without a terminal before Node 23; the test feeds hand-written TAP lines through echo and never runs node --test.",
+   "fix": "Accept any leading mark: '^[^[:alnum:]]*tests 0$' and '^[^[:alnum:]]*pass [1-9]' (works byte-wise for 'ℹ' in any locale). Change the header example and both adapters to forms that match both reporters, e.g. -p '^[^[:alnum:]]*fail 0$' and an error pattern that also takes '✖', and CI_SUMMARY_RE without the '#'.",
+   "fix_files": [
+    "core/skills/gate-and-ci-verdict/scripts/verdict.sh",
+    "core/skills/gate-and-ci-verdict/adapters/site-engine.md",
+    "core/skills/flake-triage/adapters/site-engine.md",
+    "tests/skills/skill-scripts.test.mjs"
+   ],
+   "fix_skill": "gate-and-ci-verdict",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Run verdict.sh around a real `node --test 'none/*.test.mjs'` (expects FAIL, 0 tests) and around a real one-test file (expects PASS), with the default and the tap reporter.",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-SKGATE-02",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Medium",
+   "reason": "A typing mistake in the error pattern switches the error check off and the run is reported as passed",
+   "title": "verdict.sh passes a run when the -e pattern is not a valid regular expression",
+   "location": [
+    "core/skills/gate-and-ci-verdict/scripts/verdict.sh:45",
+    "core/skills/gate-and-ci-verdict/scripts/verdict.sh:47"
+   ],
+   "symbol": "error-marker check",
+   "evidence": "`verdict.sh -e 'debug>|(' -z -- echo 'debug> SCRIPT ERROR'` printed 'grep: Unmatched ( or \\(' and then 'VERDICT PASS (exit 0)', exit 0.",
+   "scenario": "1. The agent passes -e (or VERDICT_ERROR_RE) with an unbalanced bracket. 2. grep exits 2, which the elif reads as 'no match'. 3. The last line says VERDICT PASS although the log holds the error marker.",
+   "root_cause": "grep's exit code 2 (error) is treated like 1 (no match).",
+   "fix": "Before running the command, test each given pattern (`printf '' | grep -E -- \"$err\"`; exit 2 = bad pattern) and leave with a usage message and exit 2; same for -p.",
+   "fix_files": [
+    "core/skills/gate-and-ci-verdict/scripts/verdict.sh",
+    "tests/skills/skill-scripts.test.mjs"
+   ],
+   "fix_skill": "gate-and-ci-verdict",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "verdict.sh -e '(' -- echo ok exits 2, names the pattern and does not run the command; same for -p.",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-SKGATE-03",
+   "area": "1.20",
+   "area_name": "Compatibility",
+   "severity": "Low",
+   "reason": "Anchored checks miss lines of programs that write Windows line ends; one direction is a false pass",
+   "title": "verdict.sh keeps the carriage return of CRLF logs, so patterns ending in $ do not match",
+   "location": [
+    "core/skills/gate-and-ci-verdict/scripts/verdict.sh:41",
+    "core/skills/gate-and-ci-verdict/scripts/verdict.sh:17"
+   ],
+   "symbol": "sed line that makes the clean copy",
+   "evidence": "`verdict.sh -- printf '# tests 0\\r\\n'` gave 'VERDICT PASS (exit 0)'; `verdict.sh -p '^all passed$' -z -- printf 'all passed\\r\\n'` gave 'required pass line ... missing'.",
+   "scenario": "1. A runner started from PowerShell or a .NET tool writes CRLF. 2. The clean copy only loses its colour codes. 3. '^# tests 0$' does not match (false pass) and a -p pattern with $ does not match (false fail).",
+   "root_cause": "The clean-up step strips ANSI codes only.",
+   "fix": "Add `;s/\\r$//` to the sed expression.",
+   "fix_files": [
+    "core/skills/gate-and-ci-verdict/scripts/verdict.sh",
+    "tests/skills/skill-scripts.test.mjs"
+   ],
+   "fix_skill": "gate-and-ci-verdict",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "The two commands above: expect FAIL for the first and PASS for the second.",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-SKGATE-04",
+   "area": "1.15",
+   "area_name": "Documentation",
+   "severity": "Low",
+   "reason": "An agent believes the script checks the number of tests, which it does not",
+   "title": "The skill says verdict.sh implements the whole FAIL rule, but it never checks for fewer tests than expected and the skill does not name the option that could",
+   "location": [
+    "core/skills/gate-and-ci-verdict/SKILL.md:20",
+    "core/skills/gate-and-ci-verdict/SKILL.md:24",
+    "core/skills/gate-and-ci-verdict/scripts/verdict.sh:4"
+   ],
+   "symbol": "The verdict rule, step 3",
+   "evidence": "SKILL.md:20 'fewer tests than expected'; SKILL.md:24 '`scripts/verdict.sh` implements 1-3'. The script has no count check; -p ('or a test count') is described only in its header.",
+   "scenario": "1. A selector picks 3 of 400 suites. 2. verdict.sh prints PASS. 3. The agent has read that rules 1-3 are covered and claims green.",
+   "root_cause": "The sentence was not limited to what the script does.",
+   "fix": "Say that verdict.sh covers 1-3 except the expected count, and show -p '<summary line with the expected count>' for that.",
+   "fix_files": [
+    "core/skills/gate-and-ci-verdict/SKILL.md"
+   ],
+   "fix_skill": "gate-and-ci-verdict",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Text test: the SKILL.md paragraph on verdict.sh names -p.",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-SKGATE-05",
+   "area": "1.17",
+   "area_name": "User messages",
+   "severity": "Low",
+   "reason": "A mistake in the call reads as a failed test run",
+   "title": "verdict.sh reports a log path it cannot write, or an option without a value, as a failed run",
+   "location": [
+    "core/skills/gate-and-ci-verdict/scripts/verdict.sh:21",
+    "core/skills/gate-and-ci-verdict/scripts/verdict.sh:24",
+    "core/skills/gate-and-ci-verdict/scripts/verdict.sh:36"
+   ],
+   "symbol": "option parsing and the log redirect",
+   "evidence": "`verdict.sh -l /mnt/a4/scratch/nodir/x.log -z -- echo hi` printed 'VERDICT FAIL (exit 1) log=/mnt/a4/scratch/nodir/x.log'; `verdict.sh -t` printed '$2: unbound variable' and exited 1. The header promises exit 2 for usage.",
+   "scenario": "1. -l names a folder that does not exist. 2. The redirect fails, so the command never starts, yet rc=1 becomes 'VERDICT FAIL (exit 1)' with a log that does not exist. 3. The agent looks for a test failure that never happened.",
+   "root_cause": "Only the default log folder is created and checked; option values are read without a check.",
+   "fix": "Create the folder of -l and test that the log can be written (else a message and exit 2); check that every option has a value (exit 2).",
+   "fix_files": [
+    "core/skills/gate-and-ci-verdict/scripts/verdict.sh",
+    "tests/skills/skill-scripts.test.mjs"
+   ],
+   "fix_skill": "gate-and-ci-verdict",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "-l in a missing folder either works or exits 2 without a VERDICT line; -t without a value exits 2.",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-SKGATE-06",
+   "area": "1.20",
+   "area_name": "Compatibility",
+   "severity": "Low",
+   "reason": "The log path in the verdict cannot be opened as printed by the file tools or PowerShell",
+   "title": "On Windows verdict.sh prints a Git Bash path for its log",
+   "location": [
+    "core/skills/gate-and-ci-verdict/scripts/verdict.sh:32",
+    "core/skills/gate-and-ci-verdict/scripts/verdict.sh:49",
+    "core/skills/gate-and-ci-verdict/scripts/verdict.sh:50"
+   ],
+   "symbol": "log_dir and the VERDICT line",
+   "evidence": "verdict.sh:32 'log_dir=\"${TMPDIR:-/tmp}/{{agents:temp-name}}/logs\"' is printed unconverted; windows-agent-traps/SKILL.md:37 'Git Bash `/tmp` is not the Windows `/tmp` Python sees'.",
+   "scenario": "1. On Windows a run fails and prints log=/tmp/claude/logs/verdict.x.log. 2. The skill says to read the log first. 3. A native file tool or PowerShell (the shell of Copilot and Codex) looks for C:\\tmp\\claude\\logs and finds nothing.",
+   "root_cause": "The script never converts the path for the reader.",
+   "fix": "When cygpath exists, print `$(cygpath -m \"$log\")` in the VERDICT lines.",
+   "fix_files": [
+    "core/skills/gate-and-ci-verdict/scripts/verdict.sh"
+   ],
+   "fix_skill": "windows-agent-traps",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "On Windows: the path after log= exists for node fs.existsSync.",
+   "windows_only": true,
+   "verified_live": false
+  },
+  {
+   "id": "R4-SKGATE-07",
+   "area": "1.1",
+   "area_name": "Correctness",
+   "severity": "Medium",
+   "reason": "The worktrees the skills themselves tell agents to make are never offered for removal, with a wrong reason",
+   "title": "leftovers.mjs calls every detached worktree 'KEEP (unmerged or uncommitted work)', also a clean one on a merged commit",
+   "location": [
+    "core/skills/session-closeout/scripts/leftovers.mjs:146",
+    "core/skills/session-closeout/scripts/leftovers.mjs:149",
+    "core/skills/session-closeout/scripts/leftovers.mjs:150",
+    "core/skills/gate-and-ci-verdict/reference.md:9",
+    "core/skills/gated-ship/SKILL.md:52"
+   ],
+   "symbol": "mergedClean",
+   "evidence": "Clean worktree made with `git worktree add --detach ../gate-p1 main`, run with --mine 'gate-*': 'branch=(detached) ahead=- changed-files=0 ... KEEP (unmerged or uncommitted work)'. worktree.mjs remove --name gate-p1 then removed it without a complaint.",
+   "scenario": "1. A gate runs in a detached worktree, as reference.md:9 and gated-ship step 3 ask. 2. At close-out leftovers.mjs lists it as KEEP with unmerged work although it is this session's, clean and holds nothing. 3. The skill forbids touching unmerged items, so the folder (often with node_modules) stays, or the owner is asked about work that does not exist.",
+   "root_cause": "`mergedClean = branch && ...`: without a branch name the merge check is skipped and read as unmerged.",
+   "fix": "Without a branch use the worktree's HEAD commit (`HEAD <sha>` of the porcelain block) for isMerged and ahead; the hint for removal has no --branch then.",
+   "fix_files": [
+    "core/skills/session-closeout/scripts/leftovers.mjs",
+    "tests/skills/long-run-skills.test.mjs"
+   ],
+   "fix_skill": "session-closeout",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Detached clean worktree on main with a matching --mine: SAFE-TO-REMOVE; the same with an own commit on the detached HEAD: KEEP.",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-SKGATE-08",
+   "area": "1.1",
+   "area_name": "Correctness",
+   "severity": "Low",
+   "reason": "The report says local and remote are equal when the remote has commits the local branch lacks",
+   "title": "leftovers.mjs prints 'main = origin/main' when main is behind",
+   "location": [
+    "core/skills/session-closeout/scripts/leftovers.mjs:156",
+    "core/skills/session-closeout/scripts/leftovers.mjs:159"
+   ],
+   "symbol": "pushed/unpushed lines",
+   "evidence": "origin/main one commit ahead of main: output 'pushed    main = origin/main as of the last fetch (0a67026)'.",
+   "scenario": "1. Another session pushed. 2. The close-out fetches and runs leftovers.mjs. 3. It reads 'main = origin/main' and writes the old SHA into the state notes as the current truth; the clean-stop rule 'main == origin/main' looks met.",
+   "root_cause": "Only origin/base..base is counted, not the other direction.",
+   "fix": "Use `rev-list --left-right --count origin/<base>...<base>` and print 'behind   <base> is n commit(s) behind origin/<base>' (or both numbers).",
+   "fix_files": [
+    "core/skills/session-closeout/scripts/leftovers.mjs",
+    "tests/skills/long-run-skills.test.mjs"
+   ],
+   "fix_skill": "session-closeout",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Set refs/remotes/origin/main one commit ahead: the output says behind and does not print 'main = origin/main'.",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-SKGATE-09",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Low",
+   "reason": "A mistyped call looks like 'no leftovers'",
+   "title": "leftovers.mjs ignores unknown options and patterns whose folder does not exist, and crashes on a port range",
+   "location": [
+    "core/skills/session-closeout/scripts/leftovers.mjs:29",
+    "core/skills/session-closeout/scripts/leftovers.mjs:68",
+    "core/skills/session-closeout/scripts/leftovers.mjs:172"
+   ],
+   "symbol": "readArguments, matchPattern, ports",
+   "evidence": "`--repos rp --tmp '/x/*' --port 3000` and `--temp '~/tmp-*' --temp '%TEMP%/x-*'` both printed nothing, exit 0. `--ports 3000-3010` ended with 'RangeError [ERR_SOCKET_BAD_PORT]: Port should be >= 0 and < 65536' and a stack.",
+   "scenario": "1. The profile's temp pattern starts with ~ or %TEMP%, or an option is misspelt. 2. The script prints nothing about it. 3. The agent reports that no temp folders or servers are left. The skill itself says unknown must never be read as clean.",
+   "root_cause": "Options are stored under any name, a missing parent folder returns an empty list, and port values are not checked.",
+   "fix": "Refuse unknown options and bad ports with one line and exit 2; print 'unknown   <pattern>: folder does not exist' for a pattern whose parent folder is missing.",
+   "fix_files": [
+    "core/skills/session-closeout/scripts/leftovers.mjs",
+    "tests/skills/long-run-skills.test.mjs"
+   ],
+   "fix_skill": "session-closeout",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "--repos exits 2; --temp '~/x-*' prints an unknown line; --ports 3000-3010 exits 2 with one line.",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-SKGATE-10",
+   "area": "9.5",
+   "area_name": "Agent instructions and messages",
+   "severity": "Low",
+   "reason": "The two rules cannot both be followed at the end of a session, so own folders stay or the owner gets needless questions",
+   "title": "session-closeout step 3 says to remove own SAFE-TO-REMOVE worktrees and, four bullets on, never to touch anything recent",
+   "location": [
+    "core/skills/session-closeout/SKILL.md:53",
+    "core/skills/session-closeout/SKILL.md:60",
+    "core/skills/session-closeout/scripts/leftovers.mjs:63"
+   ],
+   "symbol": "Step 3, bullets 2 and 5",
+   "evidence": "SKILL.md:60 'anything not matched by `--mine`, recent, unmerged or uncommitted: list it, never touch it, ask'. leftovers printed for an own, merged worktree: 'age=0.0h recent  SAFE-TO-REMOVE (yours, merged, clean)'.",
+   "scenario": "1. A session ends; its worktrees were used within the last 6 hours, so all are marked recent. 2. Bullet 2 says remove them, bullet 5 says never touch a recent item. 3. The agent either leaves them all or asks about each.",
+   "root_cause": "'recent' was meant for items of other sessions (SKILL.md:48) but the list joins it with 'or'.",
+   "fix": "Write: 'anything not matched by --mine (above all when recent), and anything unmerged or uncommitted: list it, never touch it, ask'.",
+   "fix_files": [
+    "core/skills/session-closeout/SKILL.md"
+   ],
+   "fix_skill": "session-closeout",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "none (text); eval 3 covers the case of the other session's recent item.",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-SKGATE-11",
+   "area": "1.1",
+   "area_name": "Correctness",
+   "severity": "Low",
+   "reason": "On a repo whose main branch is not called main the branch stays, with a false reason",
+   "title": "The close-out's remove command assumes the base branch main, while leftovers.mjs finds it itself",
+   "location": [
+    "core/skills/session-closeout/SKILL.md:53",
+    "core/skills/parallel-helpers/scripts/worktree.mjs:181",
+    "core/skills/session-closeout/scripts/leftovers.mjs:41"
+   ],
+   "symbol": "worktree.mjs remove, base default",
+   "evidence": "Repo with branch master: leftovers said 'SAFE-TO-REMOVE (yours, merged, clean)'; the documented command answered '\"branchDeleted\":false,\"branchKept\":\"not merged into main\"'.",
+   "scenario": "1. A repo uses master. 2. leftovers.mjs detects master and offers the worktree. 3. worktree.mjs compares with 'main', which does not exist, keeps the branch and says it is not merged; the agent reports unmerged work.",
+   "root_cause": "Two scripts of one flow work out the base branch in different ways; the skill does not pass --base.",
+   "fix": "Give worktree.mjs the same base detection as leftovers.mjs (default when --base is missing), or add `--base <base>` to the command in the skill and print the base in leftovers.mjs.",
+   "fix_files": [
+    "core/skills/parallel-helpers/scripts/worktree.mjs",
+    "core/skills/session-closeout/SKILL.md",
+    "tests/skills/long-run-skills.test.mjs"
+   ],
+   "fix_skill": "session-closeout",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "master repo: worktree.mjs remove without --base deletes the merged branch.",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-SKGATE-12",
+   "area": "1.1",
+   "area_name": "Correctness",
+   "severity": "Low",
+   "reason": "A short commit id gives a broken request or 'no run', although the run exists",
+   "title": "ci_watch.sh doubles a short SHA that the current folder's repo does not know",
+   "location": [
+    "core/skills/gate-and-ci-verdict/scripts/ci_watch.sh:15"
+   ],
+   "symbol": "full=$(git rev-parse ...)",
+   "evidence": "Run with abc1234 inside a repo without that commit: the request was \"repos/o/r/actions/runs?head_sha=abc1234\\nabc1234&per_page=100\" (a line break and the id twice).",
+   "scenario": "1. The script is called with a short SHA from a folder that is another repo or has not fetched the commit. 2. git rev-parse prints the word itself and fails, then `|| echo` prints it again. 3. The API gets a URL with a line break; the answer is GH_API_FAILED or 'no run', reported as CI unchecked.",
+   "root_cause": "git rev-parse without --verify --quiet echoes an unknown argument on stdout.",
+   "fix": "Use `git rev-parse --verify --quiet \"$sha^{commit}\"`; when the result is not 40 hex characters, stop with a message that the full SHA is needed (the API's head_sha takes only that).",
+   "fix_files": [
+    "core/skills/gate-and-ci-verdict/scripts/ci_watch.sh",
+    "tests/skills/ci-scripts.test.mjs"
+   ],
+   "fix_skill": "gate-and-ci-verdict",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Call with an unknown short SHA in a scratch repo: one line that asks for the full SHA, exit 2.",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-SKGATE-13",
+   "area": "1.1",
+   "area_name": "Correctness",
+   "severity": "Low",
+   "reason": "'every run succeeded' can be said before a slower workflow has even appeared",
+   "title": "ci_watch.sh stops at the first look at which all listed runs are done, without waiting for further workflows",
+   "location": [
+    "core/skills/gate-and-ci-verdict/scripts/ci_watch.sh:39",
+    "core/skills/gate-and-ci-verdict/scripts/ci_watch.sh:3"
+   ],
+   "symbol": "main loop, break",
+   "evidence": "With one completed run in the first answer the script asked for the run list once (count of head_sha calls: 1) and exited 0. gated-ship/reference.md:48 describes the wait ci-check.mjs has 'so a second workflow is not missed'.",
+   "scenario": "1. A push starts a short lint workflow and, seconds later, the test workflow (or one started by workflow_run). 2. A poll sees only the finished lint run. 3. The script breaks and exits 0 = every run succeeded; the test run was never looked at.",
+   "root_cause": "The settle wait added to ci-check.mjs was not added to the older script.",
+   "fix": "After all listed runs are completed, look once more after a pause unless the newest created_at is over a minute old, and go on when the list grew.",
+   "fix_files": [
+    "core/skills/gate-and-ci-verdict/scripts/ci_watch.sh",
+    "tests/skills/ci-scripts.test.mjs"
+   ],
+   "fix_skill": "gate-and-ci-verdict",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Fake gh that lists one completed run first and a second, failed run at the next call: expect exit 1.",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-SKGATE-14",
+   "area": "1.1",
+   "area_name": "Correctness",
+   "severity": "Low",
+   "reason": "A commit with a skipped workflow can never be reported green",
+   "title": "ci_watch.sh and ci-check.mjs count a skipped run as a failed one",
+   "location": [
+    "core/skills/gate-and-ci-verdict/scripts/ci_watch.sh:59",
+    "core/skills/gated-ship/scripts/ci-check.mjs:193",
+    "core/skills/gated-ship/scripts/ci-check.mjs:189"
+   ],
+   "symbol": "conclusion check",
+   "evidence": "Two completed runs, success and skipped: 'RUN 2 'automerge' conclusion=skipped', exit 1. The header defines 1 as 'some run failed/cancelled'. ci-check.mjs prints FAIL for every conclusion other than success.",
+   "scenario": "1. A repo has a workflow whose jobs are all left out by an `if:` (for example one for bot pull requests). 2. GitHub gives that run the conclusion skipped. 3. Both watchers end with exit 1, and the agent looks for a failure that is not there.",
+   "root_cause": "Only the word success is accepted.",
+   "fix": "Treat skipped and neutral as not failed, name them in the output, and still require at least one run with success.",
+   "fix_files": [
+    "core/skills/gate-and-ci-verdict/scripts/ci_watch.sh",
+    "core/skills/gated-ship/scripts/ci-check.mjs",
+    "tests/skills/ci-scripts.test.mjs"
+   ],
+   "fix_skill": "gate-and-ci-verdict",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "success + skipped gives 0; only skipped does not give 0; success + failure gives 1.",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-SKGATE-15",
+   "area": "9.5",
+   "area_name": "Agent instructions and messages",
+   "severity": "Low",
+   "reason": "A ledger made from the template lacks the table that a session resumes from after a compaction",
+   "title": "The ledger template and the set-up check leave out the in-flight table that the skill puts at the top of every ledger",
+   "location": [
+    "core/skills/program-ledger/SKILL.md:42",
+    "core/skills/program-ledger/SKILL.md:65",
+    "core/skills/program-ledger/assets/ledger-template.md:7"
+   ],
+   "symbol": "In-flight table",
+   "evidence": "SKILL.md:42 'The top of the ledger (and of a session's `wip.md`) is one table of what is running now'. ledger-template.md goes from the resume note straight to '## Entries'; its tables are Usage log, Batches and Held work.",
+   "scenario": "1. An agent sets up a program with the template, as the skill says. 2. The ledger has no in-flight table and the finish check in SKILL.md:65 does not ask for one. 3. Running agents' ids end up in prose entries, and session-closeout step 4 asks for a table that is not there.",
+   "root_cause": "The table was added to the skill later; the template and the check were not updated.",
+   "fix": "Add '## In flight' with the header row of SKILL.md:45 above '## Entries' in the template, and name it in the set-up check.",
+   "fix_files": [
+    "core/skills/program-ledger/assets/ledger-template.md",
+    "core/skills/program-ledger/SKILL.md"
+   ],
+   "fix_skill": "program-ledger",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Text test: the template holds the header row '| Task | Worktree | Branch | Agent (role, id) | State | Next step |'.",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-SKGATE-16",
+   "area": "9.5",
+   "area_name": "Agent instructions and messages",
+   "severity": "Low",
+   "reason": "Agents of three clients are sent to tools, models and folders they do not have",
+   "title": "Adapters and evals of the long-run skills carry facts of Claude Code into the OpenCode, Copilot and Codex installs",
+   "location": [
+    "core/skills/usage-pacing-and-stable-stop/adapters/game-a.md:3",
+    "core/skills/usage-pacing-and-stable-stop/adapters/game-a.md:6",
+    "core/skills/usage-pacing-and-stable-stop/adapters/game-a.md:10",
+    "core/skills/program-ledger/adapters/game-a.md:11",
+    "core/skills/program-ledger/adapters/game-a.md:4",
+    "core/skills/session-closeout/evals/evals.json:13",
+    "core/skills/usage-pacing-and-stable-stop/evals/evals.json:38"
+   ],
+   "symbol": "adapters",
+   "evidence": "'Read the reset time from `get_usage`', '(`list_sessions` isRunning)', 'Models: Opus for audits', and '`{{agents:config-dir}}/projects/<project-folder-slug>/memory/`'. docs/PARITY.md:331: 'OpenCode has no memory of its own'. The skill texts themselves use per-client slots for the same tools.",
+   "scenario": "1. A Codex or OpenCode session resumes the example project. 2. The adapter, which overrides the skill's defaults, tells it to call get_usage and list_sessions and to read a memory and a live ledger under its own config folder. 3. Those do not exist there; the ledger is in the config folder of the client that made it.",
+   "root_cause": "Only SKILL.md files were made client-neutral; the test for list_sessions reads SKILL.md alone.",
+   "fix": "Use the existing slots (usage-pacing-and-stable-stop-1 and -3, instruction-file) or neutral words ('the usage reading of the skill', 'strongest model'), and say that plan files and memory belong to the client that wrote them.",
+   "fix_files": [
+    "core/skills/usage-pacing-and-stable-stop/adapters/game-a.md",
+    "core/skills/program-ledger/adapters/game-a.md",
+    "core/skills/session-closeout/evals/evals.json",
+    "core/skills/usage-pacing-and-stable-stop/evals/evals.json",
+    "tests/skills/long-run-skills.test.mjs"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Extend the list_sessions test to every file of these skill folders in the non-Claude renders.",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-SKGATE-17",
+   "area": "1.8",
+   "area_name": "Testing",
+   "severity": "Medium",
+   "reason": "Wrong stop times, a red CI run called green and a foreign worktree called safe to remove would all pass the suite",
+   "title": "The main results of stop_math.py, ci_watch.sh and leftovers.mjs are not checked by any test",
+   "location": [
+    "tests/skills/long-run-skills.test.mjs:207",
+    "tests/skills/ci-scripts.test.mjs:196",
+    "tests/skills/script-fixes.test.mjs:382",
+    "core/skills/usage-pacing-and-stable-stop/scripts/stop_math.py:85",
+    "core/skills/gate-and-ci-verdict/scripts/ci_watch.sh:59",
+    "core/skills/session-closeout/scripts/leftovers.mjs:149"
+   ],
+   "symbol": "tests of the three scripts",
+   "evidence": "Changed copies: stop_math.py with `merged_by = stop` and `last = merged_by + dur(d)`, and ci_watch.sh without `bad=1`: ci-scripts and long-run-skills gave 'tests 204, pass 204, fail 0'. leftovers.mjs with `mergedClean = changed === 0` and every worktree 'yours': no leftovers test failed (the 2 repeat_run failures are in the baseline).",
+   "scenario": "1. A later edit breaks the last-start sum, the exit code for a failed run, or the merged/ownership check. 2. The suite, the only check of this repo, stays green. 3. Agents start work too late, report red CI as passed, or remove another session's worktree as their own.",
+   "root_cause": "The tests cover the special cases found in earlier audits, not the basic result; stop_math is matched only on 'last new M'.",
+   "fix": "Add: --stop 05:00 --now 23:10 --ci 48m gives merged by 04:00, M 00:48, S 01:45; ci_watch with a failed run exits 1, with no run exits 2; leftovers gives MERGED-CLEAN without --mine and KEEP for an unmerged branch and for a changed file.",
+   "fix_files": [
+    "tests/skills/long-run-skills.test.mjs",
+    "tests/skills/ci-scripts.test.mjs"
+   ],
+   "fix_skill": "test-coverage",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "The three changed copies above must each make a test fail.",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-SKGATE-18",
+   "area": "1.18",
+   "area_name": "Data handling",
+   "severity": "Medium",
+   "reason": "Personal and client facts of the owner are in a public repo and are installed on every PC that uses it",
+   "title": "The example adapters hold the owner's private projects, a client site's name, PC, city and work habits",
+   "location": [
+    "core/skills/usage-pacing-and-stable-stop/adapters/game-a.md:3",
+    "core/skills/usage-pacing-and-stable-stop/adapters/game-a.md:6",
+    "core/skills/usage-pacing-and-stable-stop/adapters/game-a.md:11",
+    "core/skills/usage-pacing-and-stable-stop/adapters/site-engine.md:7",
+    "core/skills/gate-and-ci-verdict/adapters/site-engine.md:9",
+    "core/skills/gate-and-ci-verdict/adapters/game-a.md:13",
+    "core/skills/program-ledger/adapters/game-a.md:6",
+    "core/skills/program-ledger/adapters/audio-tool10mcp.md:6"
+   ],
+   "symbol": "adapters",
+   "evidence": "'Owner's weekly usage is for their office job', a quoted message about using the plan for work, a CPU model and 'Timezone: berlin', '`main` = production deploy' next to a client site's name, and private GitHub repos named as '(private)'.",
+   "scenario": "1. Anyone who opens or installs the repo reads which private repos the owner has, which client site deploys from which branch, how the owner uses the plan for a job, and the PC and city. 2. For other users the adapters are dead text about projects they do not have.",
+   "root_cause": "Project adapters live in the shared skill source instead of in the projects or in a folder that is not published.",
+   "fix": "Ask the owner: move the project adapters out of the public source (project profile of each repo, or a local folder that the install keeps) and leave one neutral example; at the least take out the job, city, PC, client name and quotes. The git history keeps the old text, which is a separate decision.",
+   "fix_files": [
+    "core/skills/usage-pacing-and-stable-stop/adapters/game-a.md",
+    "core/skills/usage-pacing-and-stable-stop/adapters/site-engine.md",
+    "core/skills/gate-and-ci-verdict/adapters/game-a.md",
+    "core/skills/gate-and-ci-verdict/adapters/site-engine.md",
+    "core/skills/program-ledger/adapters/game-a.md",
+    "core/skills/program-ledger/adapters/audio-tool10mcp.md",
+    "core/skills/program-ledger/adapters/site-engine.md"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Repo test: skill adapters hold no GitHub owner name, no time zone city and no CPU model.",
+   "windows_only": false,
+   "verified_live": false
+  }
+ ]
+}

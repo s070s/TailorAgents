@@ -1,0 +1,15 @@
+{
+ "packet": "w3-inst-p2",
+ "round": "r1a",
+ "verdict": "ok",
+ "issues": [
+  {
+   "task": "OAP-AUD4-W3-INST-10",
+   "severity": "should",
+   "place": "core/skills/fresh-pc-setup/SKILL.md:6",
+   "problem": "The new text says of all MCP servers that they \"come with `install.ps1`, never from here\". That is not true for Claude, and not for the terminator server on any client: the last bullet of the same file says the opposite. Only the plugins and MCP servers listed in inventory.json come with install.ps1.",
+   "proof": "Rendered for Claude, line 6 says \"plugins and MCP servers come with `install.ps1`, never from here\", while the MCP bullet (slots fresh-pc-setup-2 and -3) says \"only in projects that need them, added when first needed (`-s local` ...): `claude mcp add -s local playwright ...`\". Claude's filled inventory.json has no mcp items, clients/claude/install.ps1 has no line that names mcp, and the end of the Claude setup.ps1 says \"MCP servers are added per project (-s local) when first needed, never here\". The line setup.ps1 prints is less of a problem, because it names the inventory items it means.",
+   "change": "Limit the sentence to the inventory, for example: \"the plugins and MCP servers listed there come with `install.ps1`, never from here\"."
+  }
+ ]
+}

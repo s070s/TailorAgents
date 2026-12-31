@@ -1,0 +1,62 @@
+{
+  "R4-INREMOVE-19": {
+    "keep": "R4-INCLAUDE-08",
+    "why": "Both are Test-OwnHookHandler (clients/claude/install.ps1:105) comparing the plain config path with a command escaped by -BashCommand. Comparing with the ConvertTo-BashDoubleQuoted prefix too lets re-install and uninstall recognise the hooks; the kept fix also covers sync. Carry over: -BashCommand at install.ps1:80 and the escaped form in Get-StillNamedFile (no effect on today's repo settings.json)."
+  },
+  "R4-INCOMMON-06": {
+    "keep": "R4-ININSTALL-13",
+    "why": "Both are the dotted secret path split at every dot in Test-ConfigPathSet/Get-ConfigNode (installer/common.ps1:1180). The kept fix (longest run of parts that is a key) goes into Get-ConfigNode and also into Get-PathListItem in sync.ps1, which the dropped one leaves out."
+  },
+  "R4-ININSTALL-07": {
+    "keep": "R4-INCOMMON-10",
+    "why": "Same summary line (install.ps1:164), same header (install.ps1:11-12) and same MANUAL.md:103 sentence, left behind when Copy-TreeFile changed its backup rule. Counting the backups really made and correcting the two texts repairs both."
+  },
+  "R4-SWRACE-13": {
+    "keep": "R4-G1INCOMMON-06",
+    "why": "Same unlocked read-change-write of clients.json (install.ps1:105-113) and the sync state (common.ps1:352-354). The one named mutex in install, uninstall and sync repairs both. Carry over: an abandoned mutex is taken over, and holding it only around each read-change-write avoids blocking a long install."
+  },
+  "R4-G1INCOMMON-04": {
+    "keep": "R4-SWINSTALL-01",
+    "why": "Same single write of repo-files.json after the copy loop in Install-ClientTree (common.ps1:969-1042). Writing the previous record plus the really copied files in a finally, with $Record set only after the copy, repairs both; the kept fix also corrects the stop message."
+  },
+  "R4-G1INCOMMON-05": {
+    "keep": "R4-SWINSTALL-03",
+    "why": "Same order fault: Move-RetiredRepoFile runs inside Install-ClientTree (common.ps1:1033) before Merge-ClientConfig (install.ps1:153-154). Retiring after the merge, and nothing when the merge added an issue, repairs both."
+  },
+  "R4-DIFF5-03": {
+    "keep": "R4-SWINSTALL-04",
+    "why": "Same place, Save-SelectionWithout (uninstall.ps1:570-577): a chosen group stays whole when a member is removed. The kept fix writes the group:-member form and corrects MANUAL.md section 4, which is the whole fix of the dropped one. Carry over: it depends on R4-SKFRESH-03 for llvm, cpython, vulkan-sdk and kubectl, and the dropped finding was rated Medium."
+  },
+  "R4-G1INREMOVE-16": {
+    "keep": "R4-SWINSTALL-04",
+    "why": "Same cause: Save-SelectionWithout updates selection.json only, while machine.md and pc-profile.json hold the same choice. The kept better_fix rewrites the pc-profile.json selection and machine.md for each client whose set-up stays, so setup.ps1 (which reads pc-profile.json) no longer brings the tool back."
+  },
+  "R4-DIFF5-04": {
+    "keep": "R4-DIFF3-01",
+    "why": "Same place, Get-InstalledWingetPackage (uninstall.ps1:241-245), returns one id although two majors of a line can be installed. Naming or offering every other installed major repairs both; the kept fix also adds the line in setup.ps1. Carry over: the manual sentence that a line change installs beside the old version."
+  },
+  "R4-DIFF6-01": {
+    "keep": "R4-DIFF7-01",
+    "why": "Same test gap for Read-ItemPick, Add-PickedApp, Get-AppPickItem and Read-YesNo in uninstall.ps1, with the same fix: move them to installer/remove.ps1 and test with a stand-in Read-Host. The kept one also covers the keep-all and the final question. Carry over: move and test Assert-KeepName as well."
+  },
+  "R4-DIFF6-02": {
+    "keep": "R4-DIFF5-06",
+    "why": "Same missing uninstall and sync cases in rename-migration.test.mjs for the former names (uninstall.ps1:642, sync.ps1:497, clients/codex/install.ps1:160). The kept fix lists those cases and Copilot's former hook file as well. Carry over: rename only the two marker lines of AGENTS.md, and run sync with -RepoDir on a scratch repo."
+  },
+  "R4-G1INREMOVE-08": {
+    "keep": "R4-SWOWNER-02",
+    "why": "Same sentences (uninstall.ps1:705, :789, :23 and MANUAL.md:150) that promise the Recycle Bin for programs, tools and plugins too. The new wording of the kept fix in all four places repairs both."
+  },
+  "R4-INCOPILOT-04": {
+    "keep": "R4-ININSTALL-01",
+    "why": "Same line: Clear-TokenValue (sync.ps1:152) tests the value and never the key name. Testing the key against $SecretNamePattern there repairs all JSON clients. Carry over: also exempt oauthClientId, authProviderType and sessionSync."
+  },
+  "R4-INOPENCODE-01": {
+    "keep": "R4-ININSTALL-01",
+    "why": "Same cause: the walk in the shared Clear-TokenValue (sync.ps1:152) ignores the key name. It runs over the whole opencode.json, so the key-name test there also catches oauth.client_secret, plugin options, lsp env and flat servers. Carry over: skip permission maps (\"*.key\" is a key there) and keybinds, and use the long-word check for maps named headers, environment and env."
+  },
+  "R4-INCLAUDE-02": {
+    "keep": "R4-ININSTALL-01",
+    "why": "Same cause: outside env, Claude's export relies on Clear-TokenValue (sync.ps1:152), which ignores the key name; the kept finding names the same hooks[].headers.X-Api-Key case and its key-name test removes it. Carry over: use the long-word check for headers maps at any depth, and keep a value that is only $NAME or ${NAME}."
+  }
+}

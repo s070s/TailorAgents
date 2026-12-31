@@ -1,0 +1,112 @@
+From 7f823fe321b0e53ea07104e58dbd9c42a0178959 Mon Sep 17 00:00:00 2001
+From: s070s <owner@example.com>
+Date: Sun, 27 Dec 2026 10:29:29 +0000
+Subject: [PATCH 06/16] pre-bash: a PowerShell variable with a scope, the *>
+ redirect and an item or method after a ( ) are no glob, so git checkout
+ $env:BRANCH, git checkout main *>$null and git checkout (git tag)[-1] pass
+
+---
+ core/hooks/cc/pre-bash.js      | 21 +++++++++++++++------
+ tests/core/pre-bash.cases.json | 19 +++++++++++++++++++
+ 2 files changed, 34 insertions(+), 6 deletions(-)
+
+diff --git a/core/hooks/cc/pre-bash.js b/core/hooks/cc/pre-bash.js
+index 80b2647..22e3930 100644
+--- a/core/hooks/cc/pre-bash.js
++++ b/core/hooks/cc/pre-bash.js
+@@ -269,7 +269,7 @@ const GH_CHECKOUT_VALUE_FLAGS = new Set(['-b', '--branch', '-R', '--repo']);
+ // A word of git checkout that can only be a path: a glob, or pathspec magic (:/, :(glob)x). No branch name may hold
+ // these characters. What an expansion holds (${b##*/}, $b.Trim('* '), $(git branch --list 'x*')) is no part of the name.
+ const GIT_PATHSPEC = /^:|[*?[]/;
+-const EXPANSION_TEXT = /\$\([\s\S]*\)|`[\s\S]*`|\$\{[^}]*(?:\}|$)|\$(?:\w+(?:\.\w+(?:\([\s\S]*)?|\[[^\]]*\])*|[*?@#!$-])/g;
++const EXPANSION_TEXT = /\$\([\s\S]*\)|`[\s\S]*`|\$\{[^}]*(?:\}|$)|\$(?:(?:\w+:)?\w+(?:\.\w+(?:\([\s\S]*)?|\[[^\]]*\])*|[*?@#!$-])/g;
+ // git stash subcommands that only read; every other form (bare git stash included) moves changes away.
+ const GIT_STASH_READ_ONLY = new Set(['list', 'show']);
+ const GIT_HOOKS_PATH = /^core\.hookspath(=|$)/i;
+@@ -1770,7 +1770,8 @@ function lex(text, dialect) {
+     const source = text.slice(wordStart, index);
+     if (!POWERSHELL_METHOD_WORD.test(source) || !POWERSHELL_METHOD_SOURCE_START.test(source)) return 'group';
+     if (source.startsWith('.') && text[wordStart - 1] !== ')') return 'group';
+-    if (source.startsWith('[') && !atExpressionStart()) return 'group';
++    // ((git tag)[0].Trim('* '))
++    if (source.startsWith('[') && text[wordStart - 1] !== ')' && !atExpressionStart()) return 'group';
+     return 'method';
+   };
+   // PowerShell reads the statement's next word as an expression: nothing came before it in the statement but an
+@@ -1970,7 +1971,8 @@ function lex(text, dialect) {
+         continue;
+       }
+       // 2>f and &>f: the word before is part of the operator; x>f: the word before is an argument
+-      const fdPrefix = inWord && !wordQuoted && /^(\d|&)$/.test(word);
++      // (PowerShell's *>f writes every stream)
++      const fdPrefix = inWord && !wordQuoted && (dialect === 'powershell' ? /^[\d&*]$/ : /^[\d&]$/).test(word);
+       if (fdPrefix) {
+         word = '';
+         inWord = false;
+@@ -8552,8 +8554,9 @@ function commandsInArguments(command, dialect) {
+ function withWordsAfterGroups(command) {
+   const start = commandStart(command.words.map(token => token.value), null, 'powershell');
+   if (start >= command.words.length || !/^[\w.\\/~]/.test(command.words[start].value)) return command;
+-  // (Get-Item x).Length: a member of the group's value
+-  const added = wordsAfterGroups(command, token => MEMBER_READ.test(token ? token.value : ''), true);
++  // (Get-Item x).Length, (git tag)[-1], (git branch)[0].Trim('* '): a member or an item of the group's value
++  const isMember = token => Boolean(token) && (MEMBER_READ.test(token.value) || (token.followsGroup && /^(?:\.[A-Za-z_]|\[)/.test(token.value)));
++  const added = wordsAfterGroups(command, isMember, true);
+   return added ? { ...command, words: [...command.words, ...added], after: 'end', next: undefined } : command;
+ }
+ 
+@@ -8568,6 +8571,8 @@ function wordsAfterGroups(command, isMember, countsGroups = false) {
+   let depth = 0;
+   // false at an operator that ends the command
+   const follow = operators => operators.every(operator => {
++    // (the end of a method call: the words go on after (git log -1).Trim())
++    if (operator === WORD_PAREN) return true;
+     if (GROUP_OPENERS.has(operator)) {
+       if (depth === 0) words.push(computed);
+       depth++;
+@@ -8583,7 +8588,11 @@ function wordsAfterGroups(command, isMember, countsGroups = false) {
+   for (let current = group; current && !ended; current = current.next) {
+     if (depth === 0) {
+       goesOn = true;
+-      words.push(...(isMember(current.words[0]) ? current.words.slice(1) : current.words));
++      const [first] = current.words;
++      const isCall = Boolean(first) && first.value.includes('(');
++      if (!isMember(first)) words.push(...current.words);
++      // (the other words of a call are its arguments: .Replace('* ', ''))
++      else if (!isCall) words.push(...current.words.slice(1));
+     }
+     ended = !current.next || !follow(current.afterRawOperators);
+   }
+diff --git a/tests/core/pre-bash.cases.json b/tests/core/pre-bash.cases.json
+index f951eb0..c609c57 100644
+--- a/tests/core/pre-bash.cases.json
++++ b/tests/core/pre-bash.cases.json
+@@ -203,6 +203,25 @@
+   { "tool": "Bash", "command": "git checkout -b \"$(git branch --list 'x*')\"", "expect": 0 },
+   { "tool": "PowerShell", "command": "git checkout $branches[0]", "expect": 0 },
+   { "tool": "PowerShell", "command": "git checkout $b.Trim('* ')", "expect": 0 },
++  { "tool": "PowerShell", "command": "git checkout $env:BRANCH", "expect": 0 },
++  { "tool": "PowerShell", "command": "git checkout \"$env:USERNAME/x\"", "expect": 0 },
++  { "tool": "PowerShell", "command": "git checkout $script:branch", "expect": 0 },
++  { "tool": "PowerShell", "command": "git checkout \"$env:B/*.js\"", "expect": 2, "reason": "never discard changes you did not make" },
++  { "tool": "PowerShell", "command": "git checkout ':/'", "expect": 2, "reason": "never discard changes you did not make" },
++  { "tool": "PowerShell", "command": "git checkout -q main *>$null; npm test", "expect": 0 },
++  { "tool": "PowerShell", "command": "git checkout main *>&1 | Out-Null", "expect": 0 },
++  { "tool": "PowerShell", "command": "git checkout *.js *>$null", "expect": 2, "reason": "never discard changes you did not make" },
++  { "tool": "PowerShell", "command": "git checkout * > $null", "expect": 2, "reason": "never discard changes you did not make" },
++  { "tool": "PowerShell", "command": "git reset --hard *>$null", "expect": 2, "reason": "never discard changes you did not make" },
++  { "tool": "PowerShell", "command": "git checkout (git tag)[-1]", "expect": 0 },
++  { "tool": "PowerShell", "command": "git checkout (git branch --list 'x*').Trim('* ')", "expect": 0 },
++  { "tool": "PowerShell", "command": "git checkout (git branch --list 'x*')[0].Trim('* ')", "expect": 0 },
++  { "tool": "PowerShell", "command": "git checkout (git branch --list 'x*').Replace('* ', '')", "expect": 0 },
++  { "tool": "PowerShell", "command": "git checkout (git branch).Trim('* ') src/*.js", "expect": 2, "reason": "never discard changes you did not make" },
++  { "tool": "PowerShell", "command": "git checkout (git tag)[0] *.js", "expect": 2, "reason": "never discard changes you did not make" },
++  { "tool": "PowerShell", "command": "git reset (git log -1 --format=%H).Trim() --hard", "expect": 2, "reason": "never discard changes you did not make" },
++  { "tool": "PowerShell", "command": "git checkout (git ls-files -m)[0]", "expect": 2, "reason": "never discard changes you did not make" },
++  { "tool": "PowerShell", "command": "git checkout (git ls-files -m).Trim()", "expect": 2, "reason": "never discard changes you did not make" },
+   { "tool": "PowerShell", "command": "git checkout (git branch --list 'feat/*' | select -First 1)", "expect": 0 },
+   { "tool": "PowerShell", "command": "git checkout (git for-each-ref --format='%(refname:short)' 'refs/heads/*' | select -First 1)", "expect": 0 },
+   { "tool": "Bash", "command": "git diff --name-only | xargs git checkout", "expect": 2, "reason": "never discard changes you did not make" },
+-- 
+2.43.0
+

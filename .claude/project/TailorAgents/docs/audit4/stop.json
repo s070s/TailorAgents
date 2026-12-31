@@ -1,0 +1,423 @@
+{
+ "guard": [
+  "w1-gfirst",
+  "w1-ga",
+  "w1-gb",
+  "w1-gc"
+ ],
+ "notes": {
+  "w1-gfirst": "The largest open point: a PowerShell filter or block the hook cannot read loses the names of a listing. Rule to build in: what cannot be read keeps every name."
+ },
+ "areas": [
+  {
+   "name": "client adapters",
+   "packets": [
+    "w2-adapt-left"
+   ],
+   "files": [
+    "clients/opencode/files/plugins/guard-core.mjs",
+    "core/hooks/cc/client.js"
+   ]
+  },
+  {
+   "name": "hooks",
+   "packets": [
+    "w2-hooks-left",
+    "w3-hooks-p1"
+   ],
+   "files": [
+    "core/hooks/cc/session-start.js",
+    "tests/hooks/session-start.test.mjs"
+   ]
+  },
+  {
+   "name": "other skills and reverse-engineering skills",
+   "packets": [
+    "w1-skills-p2",
+    "w2-skrest-left",
+    "w3-skre-left"
+   ],
+   "files": [
+    "tests/skills/skill-scripts.test.mjs",
+    "tests/core/re-scripts.test.mjs"
+   ]
+  },
+  {
+   "name": "audit, performance and long-run skills",
+   "packets": [
+    "w2-skrun-left",
+    "w3-skrun-p1",
+    "w3-skrun-p2",
+    "w3-skrun-p3",
+    "w3-skrun-p4"
+   ],
+   "files": [
+    "tests/skills/long-run-skills.test.mjs"
+   ]
+  },
+  {
+   "name": "rules text and client config",
+   "packets": [
+    "w2-text-p1",
+    "w2-text-p2",
+    "w2-text-p3"
+   ],
+   "files": [
+    "core/rules/global.md"
+   ]
+  },
+  {
+   "name": "installer and tools",
+   "packets": [
+    "w3-inst-p1",
+    "w3-inst-p2",
+    "w3-inst-p3",
+    "w3-inst-p4"
+   ],
+   "files": [
+    "installer/common.ps1",
+    "tools/run-tests.mjs"
+   ]
+  },
+  {
+   "name": "command line scripts",
+   "packets": [
+    "w3-scripts-p1",
+    "w3-scripts-p2",
+    "w3-scripts-p3",
+    "w3-scripts-p4",
+    "w3-scripts-p5",
+    "w3-scripts-p6"
+   ],
+   "files": [
+    "core/scripts/heavy.mjs",
+    "core/scripts/land.mjs"
+   ]
+  }
+ ],
+ "rows": [
+  {
+   "title": "Docs: put the noted facts and rules of the finished fixes into the client facts, the manual and DESIGN.md",
+   "files": [
+    "docs/OPENCODE-FACTS.md",
+    "docs/CLIENT-FACTS.md",
+    "docs/MANUAL.md",
+    ".agents/project/DESIGN.md",
+    "AGENTS.md",
+    "core/project/README.md",
+    "core/skills/session-closeout/SKILL.md",
+    "core/skills/worktree-item-pipeline/references/recovery.md"
+   ],
+   "ref": "docs/audit4/handover/",
+   "objective": "Add the texts that fixes on main rely on. The exact old and new text of each place is in the named handover file.",
+   "fr": [
+    "docs/OPENCODE-FACTS.md: path forms of the tools (w1-adapt-p2.md) and the prompt hook of subagent sessions (w2-adapt-p3.md).",
+    "docs/CLIENT-FACTS.md: memory file, personal instruction files of the four clients (w2-hooks-p3.md), plugin list with scopes (w3-inst-p1.md).",
+    "docs/MANUAL.md: personal notes per client (w2-hooks-p3.md) and secret names in the sync paragraph (w3-inst-p1.md).",
+    ".agents/project/DESIGN.md: Copilot line (w2-text-p1.md), heavy and land lock lines (w3-scripts-p1.md, -p3.md, -p4.md).",
+    "AGENTS.md: the limit for a whole test run (w3-inst-p4.md).",
+    "core/project/README.md: the edit bullet (w2-scripts-p2.md) and [--verify method] in the edit line.",
+    "The two skill texts of w2-skrun-p3.md, unless they are in place already."
+   ],
+   "guidance": [
+    "The guard texts (w1-*.md in the same folder) are NOT part of this task: they go with the guard groups.",
+    "Search first: a text may be in place already.",
+    "client facts keep their source and date."
+   ],
+   "ac": [
+    [
+     "The text stands in the file and agrees with the code on main.",
+     "source_inspection"
+    ],
+    [
+     "The text stands in the file and agrees with the code on main.",
+     "source_inspection"
+    ],
+    [
+     "The text stands in the file and agrees with the code on main.",
+     "source_inspection"
+    ],
+    [
+     "The text stands in the file and agrees with the code on main.",
+     "source_inspection"
+    ],
+    [
+     "The text stands in the file and agrees with the code on main.",
+     "source_inspection"
+    ],
+    [
+     "The text stands in the file and agrees with the code on main.",
+     "source_inspection"
+    ],
+    [
+     "The text stands in the file and agrees with the code on main.",
+     "source_inspection"
+    ]
+   ],
+   "cmd": "node tools/run-tests.mjs tests/repo.test.mjs tests/parity.test.mjs"
+  },
+  {
+   "title": "Small points across areas from the reviews before the pushes",
+   "ref": "docs/audit4/leftovers.md",
+   "objective": "Solve the points of docs/audit4/leftovers.md that no group took up. None of them blocks a fix on main.",
+   "files": [
+    "tools/run-tests.mjs",
+    "tools/replay-pre-bash.mjs",
+    "core/hooks/cc/pre-read.js",
+    "tests/codex/adapter.test.mjs",
+    "core/scripts/heavy.mjs",
+    "core/scripts/tasks.mjs",
+    "core/scripts/workflow.mjs",
+    "core/scripts/gated-push.mjs",
+    "core/scripts/land.mjs",
+    "core/skills/git-history-ops/SKILL.md",
+    "core/skills/usage-pacing-and-stable-stop/SKILL.md",
+    "core/skills/gate-and-ci-verdict/SKILL.md",
+    "core/skills/gate-and-ci-verdict/reference.md",
+    "core/skills/gated-ship/reference.md",
+    "core/hooks/cc/bare-interpreter.js"
+   ],
+   "fr": [
+    "tools/run-tests.mjs and tools/replay-pre-bash.mjs use the shared main-module helper instead of their own copy.",
+    "pre-read.js: a one-line MCP text that starts with a web route and names a secret file is judged like the same text on two lines.",
+    "The codex adapter test runs the shell cases of configSecretCases(), and the 5 Bash cases with @@SETTINGS_FOLDER_OTHER@@ run for at least one client.",
+    "heavy.mjs: an apostrophe in a config folder and grep -c with a quoted apostrophe do not change how the command is started.",
+    "tasks.mjs: the messages of import --force and of an empty purpose name what the user can do; workflow.mjs review-kind --range --json gives the kind also with review_push=off.",
+    "repeat_run.sh works with the oldest bash the README allows, or its need of bash 5 (EPOCHREALTIME) is stated and checked.",
+    "gated-push.mjs and land.mjs: the start note says whether the caller still answers.",
+    "git-history-ops and usage-pacing-and-stable-stop clean up a worktree without losing git-ignored files, as worktree.mjs does.",
+    "gate-and-ci-verdict and gated-ship texts name the current options (--branch) and exit codes of ci-check.mjs and ci_watch.sh.",
+    "A git add after a copy of a binary into the repo in the same command is refused as the later commit is (needs the write targets of the earlier parts in pre-bash.js).",
+    "bare-interpreter.js: `cmd /k <command>` keeps a prompt open and is judged like a bare start."
+   ],
+   "guidance": [
+    "Rows \"goes to: cross-area chain\" of leftovers.md give the place of each point; rows that name w1-gfirst-left3 belong to the guard group tasks.",
+    "The needs_files lists in docs/audit4/fix/*.json name further places."
+   ],
+   "ac": [
+    [
+     "The point is solved with a test, or closed with a reason.",
+     "unit_test"
+    ],
+    [
+     "The point is solved with a test, or closed with a reason.",
+     "unit_test"
+    ],
+    [
+     "The point is solved with a test, or closed with a reason.",
+     "unit_test"
+    ],
+    [
+     "The point is solved with a test, or closed with a reason.",
+     "unit_test"
+    ],
+    [
+     "The point is solved with a test, or closed with a reason.",
+     "unit_test"
+    ],
+    [
+     "The point is solved with a test, or closed with a reason.",
+     "unit_test"
+    ],
+    [
+     "The point is solved with a test, or closed with a reason.",
+     "unit_test"
+    ],
+    [
+     "The point is solved with a test, or closed with a reason.",
+     "unit_test"
+    ],
+    [
+     "The point is solved with a test, or closed with a reason.",
+     "unit_test"
+    ],
+    [
+     "The point is solved with a test, or closed with a reason.",
+     "unit_test"
+    ],
+    [
+     "The point is solved with a test, or closed with a reason.",
+     "unit_test"
+    ]
+   ]
+  },
+  {
+   "title": "Five points of the last review before the push at the stop",
+   "ref": "docs/audit4/prepush/slice01.review.json, slice02.review.json, slice03.review.json",
+   "objective": "Solve five small points the last whole-change review found in the commits after 72a5faa. The first, second, third and fifth are rare cases that worked before those commits.",
+   "files": [
+    "core/scripts/heavy.mjs",
+    "core/scripts/tasks.mjs",
+    "core/scripts/workflow.mjs",
+    "core/skills/program-ledger/SKILL.md",
+    "core/skills/SKILLS-INDEX.md",
+    "core/skills/flake-triage/scripts/repeat_run.sh",
+    "tests/scripts/heavy.test.mjs",
+    "tests/core/tasks.test.mjs",
+    "tests/core/workflow.test.mjs"
+   ],
+   "fr": [
+    "heavy.mjs --pwsh runs a script that starts with a comment and then has param, [CmdletBinding()] or using as written.",
+    "tasks.mjs check prints its problems also when the temp folder cannot be written (read-only or full).",
+    "workflow.mjs review-kind gives the kind also when the temp folder cannot be written.",
+    "program-ledger names its adapter file by the same rule as SKILLS-INDEX.md.",
+    "repeat_run.sh -L: on Linux and macOS its CPU loops end soon after a hard stop by heavy.mjs."
+   ],
+   "guidance": [
+    "pwshScript in heavy.mjs: skip leading comments (# and <# #>) before the test for using, param and [CmdletBinding.",
+    "settledProblems in tasks.mjs: return the first result when the lock cannot be made.",
+    "withIndexCopy in workflow.mjs: when the copy cannot be made, read from the repository's own index as before.",
+    "program-ledger/SKILL.md line 10: list the adapters folder and take the file whose name or first lines match.",
+    "repeat_run.sh:76: let each loop end itself when the script's process is gone.",
+    "All five were found by reading, not by a run: write the failing test first."
+   ],
+   "ac": [
+    [
+     "A test shows the case, or the texts agree.",
+     "unit_test"
+    ],
+    [
+     "A test shows the case, or the texts agree.",
+     "unit_test"
+    ],
+    [
+     "A test shows the case, or the texts agree.",
+     "unit_test"
+    ],
+    [
+     "A test shows the case, or the texts agree.",
+     "source_inspection"
+    ],
+    [
+     "A test shows the case, or the texts agree.",
+     "unit_test"
+    ]
+   ],
+   "cmd": "node tools/run-tests.mjs tests/scripts/heavy.test.mjs tests/core/tasks.test.mjs tests/core/workflow.test.mjs"
+  },
+  {
+   "id": "OAP-AUD4-WINFIX-28",
+   "order": 5537,
+   "title": "Windows: uninstall: the console questions and the pick list stand in functions of their own",
+   "objective": "Apply docs/audit4/patches/OAP-AUD4-W2-INST-11.patch on a Windows PC, test it there and push it. The change removes or overwrites files on the PC, so it was not put on main from Linux (owner decision 2026-12-26).",
+   "ref": "docs/audit4/patches/OAP-AUD4-W2-INST-11.patch; OAP-AUD4-W2-INST-11",
+   "files": [
+    "uninstall.ps1",
+    "installer/remove.ps1",
+    "tests/install/uninstall.test.mjs"
+   ],
+   "dep": [
+    "OAP-AUD4-SUITE"
+   ],
+   "fr": [
+    "The patch is applied on the current main (or its change is made by hand where the context has moved), its tests pass on Windows, and it is on main."
+   ],
+   "guidance": [
+    "git apply --3way docs/audit4/patches/OAP-AUD4-W2-INST-11.patch (path in handoffs) in a clone of TailorAgents.",
+    "The defect itself: OAP-AUD4-W2-INST-11 in docs/audit4/taskplan.json and docs/audit4/findings.json.",
+    "Open review point: tests/install/uninstall.test.mjs:495 (docs/audit4/fix/w2-inst-p3.r1b.review.json)."
+   ],
+   "ac": [
+    [
+     "The install tests pass on Windows with the patch, and a run with -DryRun first lists only the expected files.",
+     "manual_test"
+    ]
+   ],
+   "cmd": "node tools/run-tests.mjs tests/install/uninstall.test.mjs tests/install/install.test.mjs tests/install/installer-state.test.mjs"
+  },
+  {
+   "id": "OAP-AUD4-WINFIX-29",
+   "order": 5538,
+   "title": "Windows: uninstall: a very long number in the list of programs, and the other small points of the patch",
+   "objective": "Apply docs/audit4/patches/OAP-AUD4-W3-INST-18.patch on a Windows PC, test it there and push it. The change removes or overwrites files on the PC, so it was not put on main from Linux (owner decision 2026-12-26).",
+   "ref": "docs/audit4/patches/OAP-AUD4-W3-INST-18.patch; OAP-AUD4-W3-INST-18",
+   "files": [
+    "uninstall.ps1",
+    "installer/remove.ps1",
+    "tests/install/uninstall.test.mjs"
+   ],
+   "dep": [
+    "OAP-AUD4-SUITE",
+    "OAP-AUD4-WINFIX-28"
+   ],
+   "fr": [
+    "The patch is applied on the current main (or its change is made by hand where the context has moved), its tests pass on Windows, and it is on main."
+   ],
+   "guidance": [
+    "git apply --3way docs/audit4/patches/OAP-AUD4-W3-INST-18.patch (path in handoffs) in a clone of TailorAgents.",
+    "The defect itself: OAP-AUD4-W3-INST-18 in docs/audit4/taskplan.json and docs/audit4/findings.json.",
+    "This patch fits only after OAP-AUD4-W2-INST-11.patch (WINFIX-28). Checked at the stop: the four patches apply one after the other in the order WINFIX-28, -29, -30, -31."
+   ],
+   "ac": [
+    [
+     "The install tests pass on Windows with the patch, and a run with -DryRun first lists only the expected files.",
+     "manual_test"
+    ]
+   ],
+   "cmd": "node tools/run-tests.mjs tests/install/uninstall.test.mjs tests/install/install.test.mjs tests/install/installer-state.test.mjs"
+  },
+  {
+   "id": "OAP-AUD4-WINFIX-30",
+   "order": 5539,
+   "title": "Windows: two installer runs at the same time",
+   "objective": "Apply docs/audit4/patches/OAP-AUD4-W3-INST-19.patch on a Windows PC, test it there and push it. The change removes or overwrites files on the PC, so it was not put on main from Linux (owner decision 2026-12-26).",
+   "ref": "docs/audit4/patches/OAP-AUD4-W3-INST-19.patch; OAP-AUD4-W3-INST-19",
+   "files": [
+    "install.ps1",
+    "uninstall.ps1",
+    "installer/common.ps1",
+    "tests/install/install.test.mjs",
+    "tests/install/installer-state.test.mjs"
+   ],
+   "dep": [
+    "OAP-AUD4-SUITE"
+   ],
+   "fr": [
+    "The patch is applied on the current main (or its change is made by hand where the context has moved), its tests pass on Windows, and it is on main."
+   ],
+   "guidance": [
+    "git apply --3way docs/audit4/patches/OAP-AUD4-W3-INST-19.patch (path in handoffs) in a clone of TailorAgents.",
+    "The defect itself: OAP-AUD4-W3-INST-19 in docs/audit4/taskplan.json and docs/audit4/findings.json."
+   ],
+   "ac": [
+    [
+     "The install tests pass on Windows with the patch, and a run with -DryRun first lists only the expected files.",
+     "manual_test"
+    ]
+   ],
+   "cmd": "node tools/run-tests.mjs tests/install/uninstall.test.mjs tests/install/install.test.mjs tests/install/installer-state.test.mjs"
+  },
+  {
+   "id": "OAP-AUD4-WINFIX-31",
+   "order": 5540,
+   "title": "Windows: a render that left no complete tree stops the install of that client",
+   "objective": "Apply docs/audit4/patches/OAP-AUD4-W1-ADAPT-02.patch on a Windows PC, test it there and push it. The change removes or overwrites files on the PC, so it was not put on main from Linux (owner decision 2026-12-26).",
+   "ref": "docs/audit4/patches/OAP-AUD4-W1-ADAPT-02.patch; OAP-AUD4-W1-ADAPT-02",
+   "files": [
+    "installer/common.ps1",
+    "tests/install/install.test.mjs"
+   ],
+   "dep": [
+    "OAP-AUD4-SUITE"
+   ],
+   "fr": [
+    "The patch is applied on the current main (or its change is made by hand where the context has moved), its tests pass on Windows, and it is on main."
+   ],
+   "guidance": [
+    "git apply --3way docs/audit4/patches/OAP-AUD4-W1-ADAPT-02.patch (path in handoffs) in a clone of TailorAgents.",
+    "The defect itself: OAP-AUD4-W1-ADAPT-02 in docs/audit4/taskplan.json and docs/audit4/findings.json.",
+    "The patch has no test yet: add one. The part of the task outside the installer is on main."
+   ],
+   "ac": [
+    [
+     "The install tests pass on Windows with the patch, and a run with -DryRun first lists only the expected files.",
+     "manual_test"
+    ]
+   ],
+   "cmd": "node tools/run-tests.mjs tests/install/uninstall.test.mjs tests/install/install.test.mjs tests/install/installer-state.test.mjs"
+  }
+ ],
+ "notes_tasks": {
+  "OAP-AUD4-W3-SCRIPTS-15": "Tests for this task were started and are saved in docs/audit4/patches/w3-scripts-workflow-tests-started.diff (base: tests/core/workflow.test.mjs at 5f344fd); the fix itself is not started."
+ }
+}

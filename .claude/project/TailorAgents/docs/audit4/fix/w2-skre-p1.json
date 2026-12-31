@@ -1,0 +1,121 @@
+{
+ "packet": "w2-skre-p1",
+ "tasks": [
+  {
+   "task": "OAP-AUD4-W2-SKRE-01",
+   "outcome": "fixed",
+   "commits": [
+    "re-game: a raw 2352-byte disc image becomes a 2048-byte ISO before 7z x, with the command, and triage.py says so first"
+   ],
+   "why": "consoles.md now says that 7-Zip refuses 2352-byte sectors, names both CD001 offsets and holds a one-line Python command that writes the 2048 data bytes of each sector (mode 1 and 2, by the mode byte) into a new ISO; it refuses an existing output file. triage.py puts the conversion in front of the 7z step for every image it finds with a raw layout (disc-iso and disc-psx); the CUE text and the routing row of re-start say it too. The test takes the command out of consoles.md and runs it. The claude render of the guard allows the command.",
+   "tests": [
+    "tests/core/re-scripts.test.mjs > a raw 2352-byte disc image is sent through the 2048-byte conversion before 7z, and the command of consoles.md does it (R4-SKREB-13)"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "renamed_tests": [],
+   "windows_checks": [
+    "node tools/run-tests.mjs tests/core/re-scripts.test.mjs (its Python tests skip in the Linux wrapper without a uv shim; here they passed with a shim that calls python3 3.13)"
+   ],
+   "options": [],
+   "patch": ""
+  },
+  {
+   "task": "OAP-AUD4-W2-SKRE-02",
+   "outcome": "fixed",
+   "commits": [
+    "re-managed: ilspycmd --dump-package writes the assemblies of a single-file bundle"
+   ],
+   "why": "The sentence that called this impossible is replaced by the command. Checked again in the source of ILSpy v11.2 (IlspyCmdProgram.cs: option -d|--dump-package, the output folder is created, every bundle entry is written). The text says it was not run yet and asks before the first run of extracted code.",
+   "tests": [
+    "tests/core/re-scripts.test.mjs > re-managed names the ilspycmd option that writes the assemblies of a single-file bundle (R4-SKREB-15)"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "renamed_tests": [],
+   "windows_checks": [
+    "ilspycmd --dump-package -o <out> <exe> on a .NET single-file app writes its .dll files; if it does, drop \"not run yet\" in re-managed/SKILL.md"
+   ],
+   "options": [],
+   "patch": ""
+  },
+  {
+   "task": "OAP-AUD4-W2-SKRE-03",
+   "outcome": "fixed",
+   "commits": [
+    "re-native: the Ghidra project folder is made before the export, by re_workspace.py init or mkdir"
+   ],
+   "why": "re_workspace.py init makes <temp>/re/<target>/ghidra, also when it runs again on an older workspace. SKILL.md and ghidra-headless.md name mkdir -p for a run without init. An empty folder does not change the hash of a target folder.",
+   "tests": [
+    "tests/core/re-scripts.test.mjs > re_workspace.py init makes the Ghidra project folder in the scratch folder (R4-SKREB-11)",
+    "tests/core/re-scripts.test.mjs > the Ghidra project folder exists before the export runs: init makes it, both texts name mkdir (R4-SKREB-11)"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "renamed_tests": [],
+   "windows_checks": [],
+   "options": [],
+   "patch": ""
+  },
+  {
+   "task": "OAP-AUD4-W2-SKRE-04",
+   "outcome": "fixed",
+   "commits": [
+    "re-native: the export scripts take - as no name filter, because analyzeHeadless.bat stops at an empty argument"
+   ],
+   "why": "Checked in the source of Ghidra 12.1.4: the .bat loop ends at the first empty argument, and AnalyzeHeadless passes \"-\" on as a script argument. Both scripts read \"-\" (and still \"\") as no filter; the reference and both header comments offer only \"-\". The guard of the scripts is a text test; javac finds no syntax error, a real compile needs Ghidra.",
+   "tests": [
+    "tests/core/re-scripts.test.mjs > the Ghidra export takes \"-\" as no name filter, and no text offers the empty argument (R4-SKREB-12)"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "renamed_tests": [],
+   "windows_checks": [
+    "analyzeHeadless.bat ... -postScript DecompileExport.java <out> - 20 600 -deleteProject: the export ends with \"reached max_funcs=20\", has no \"filter\" line and the project is deleted"
+   ],
+   "options": [],
+   "patch": ""
+  },
+  {
+   "task": "OAP-AUD4-W2-SKRE-07",
+   "outcome": "fixed",
+   "commits": [
+    "re-start: the toolkit line adds the tools with setup.ps1 and says that install.ps1 -Optional replaces the stored choice"
+   ],
+   "why": "tools.md names setup.ps1 -Only reverse-engineering first (setup.ps1 only reads pc-profile.json, it records nothing) and says that it brings only the tools. install.ps1 is named for the two MCP entries, with -Clients, the warning that -Optional replaces the stored choice, and where to read the present names (chosen in selection.json). The check_tools.py hint names setup.ps1 only.",
+   "tests": [
+    "tests/core/re-scripts.test.mjs > the toolkit hints add the group with setup.ps1 and say that install.ps1 -Optional replaces the stored choice (R4-SKREB-16)"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "renamed_tests": [],
+   "windows_checks": [],
+   "options": [],
+   "patch": ""
+  },
+  {
+   "task": "OAP-AUD4-W2-SKRE-08",
+   "outcome": "fixed",
+   "commits": [
+    "re-triage: masking covers camelCase and prefixed secret names, whole quoted values, name and value pairs and Basic logins, and lists lines with a value first",
+    "re-triage: a secret name at the end of a string no longer hides the value behind it from the masks, and names with a long ending are masked too"
+   ],
+   "why": "One name list in _redact.py serves the masks and the secret-ish search of triage.py, and it matches inside longer names (clientSecret, DB_PASSWORD, userAccessToken). Quoted values, also with escaped quotes, go up to the closing quote (at most 1000 characters, else the old rule). Added: name/value attribute and JSON pairs, elements with spaces, plist pairs on one line, subscripts, =>, a quoted Password in a connection string (the URL rule put *** in front of it and left the value), and Basic when the word decodes to user:password. PublicKeyToken, \"Basic authentication\" and tokenizer stay readable. Because names now match inside longer names, the secret-ish list shows lines with a value first, then prompts, then plain names. Covers R4-SKREA2-01 as well, as pairs.md asks: all its forms are in the test. Cost: triage of a 120 MB node binary took 17 s instead of 9 s; git and openssl are unchanged within 0.1 s. Fix round r1a: both issues were right. Must: the masks now look for the next name directly behind each name, not behind its value, and join the spans, so a closing quote taken for an opening one (label:\"Password:\",password:\"x\") cannot hide the next name; the follower pass works the same way inside redact(text, followers=True). This replaces the proposed two passes (unquoted, then quoted), because those would still show the rest of a second value with spaces. Bearer and Basic are found in the same step, so access_token: Bearer <token> no longer leaves the token (the base commit did). Should: endings of up to 60 characters in all four patterns. Proof: a trial with 550000 random lines of names, quotes, separators and values against redact() and the follower pass of the base commit found no value that the base hides and the new code shows. One difference is meant: a run of letters glued to the name (passwordabc...) counts as a name, where the old follower pass cut it after 20 characters. Cost: triage of the 120 MB node binary takes about 2 to 3 s more than before this round (17 to 19 s against 15 to 17 s), git is unchanged; the test with hostile long lines takes 7 to 8 s, limit 60 s. In code lines the secret-ish list can show one more *** than before.",
+   "tests": [
+    "tests/core/re-scripts.test.mjs > triage.py masks camelCase, prefixed and quoted secrets, attribute pairs and Basic headers, and keeps harmless text (R4-SKREA1-01, R4-SKREA2-01)",
+    "tests/core/re-scripts.test.mjs > triage.py lists lines that hold a secret value before plain names with a secret word (R4-SKREA1-01)",
+    "tests/core/re-scripts.test.mjs > masking stays fast on long lines of secret words, quotes and backslashes (R4-SKREA1-01) (green before and after: a limit for the new patterns)"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "renamed_tests": [],
+   "windows_checks": [
+    "node tools/run-tests.mjs tests/core/re-scripts.test.mjs (its Python tests skip in the Linux wrapper without a uv shim; here they passed with a shim that calls python3 3.13)"
+   ],
+   "options": [],
+   "patch": ""
+  }
+ ],
+ "needs_files": [],
+ "notes": "OAP-AUD4-W2-SKRE-09 (R4-SKREA2-01, packet w2-skre-p2) is done by the commit of OAP-AUD4-W2-SKRE-08: close it there with that commit. Known limits of the masking: an unquoted value with a space, comma or & is masked only up to that character (a rule for it would eat harmless text), and value=\"...\" in front of its key=\"...\" is not matched. The scoped runs of the wrapper skip the Python tests (no uv); they ran in logs skre1-red (8 of 9 new tests failed), skre1-g3 (54 pass, 0 fail) with a uv shim. No PowerShell file changed. Fix round r1a: red in log skre1-r1-red (9 of the 11 new forms leaked), green in skre1-r1-g6 (38 pass, 0 fail, with the uv shim); comparison of the final code with the base commit in skre1-r1-g5 and skre1-r1-g7, the Bearer case in skre1-r1-g7 (the one failed test in skre1-r1-g5 is the __pycache__ that the comparison script itself made)."
+}

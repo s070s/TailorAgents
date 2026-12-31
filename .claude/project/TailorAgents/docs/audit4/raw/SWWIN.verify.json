@@ -1,0 +1,90 @@
+{
+ "unit": "SWWIN",
+ "verdicts": [
+  {
+   "id": "R4-SWWIN-01",
+   "verdict": "confirmed",
+   "severity": "Medium",
+   "why": "Read node_file.cc of 24.0.0 to 24.13.1: up to 24.13.0 RmSync builds the path from UTF-8 bytes and returns without an error on not_found; 24.13.1 uses ToPath(). With a preload that makes rmSync do nothing on such paths, every tasks.mjs command after the first ended with 'another tasks.mjs run holds the project lock', and so did the second workflow.mjs set with 'settings file is locked'. High on such a PC, one step lower because it needs an old 24.x and a non-ASCII path. The heavy.mjs locks and sweeps only leave clutter. The Windows behaviour itself was read, not run.",
+   "how": "run",
+   "route": "owner",
+   "route_why": "class 4: a minimum version",
+   "better_fix": "Name 24.13.1 as the floor for this defect; 24.21.0 if retryDelay must work too (24.20 still divides it by 1000; 24.22.0 is not needed for either). Put the check in one shared function in installer/common.ps1 and call it from all four clients: today only opencode, copilot and codex have a step for a missing node (clients/opencode/install.ps1:162, clients/copilot/install.ps1:129, clients/codex/install.ps1:273). It only adds a manual step and never replaces the user's Node.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-SWWIN-02",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Rebuilt libuv's quoting and the quoted()/globify() steps of dcrt0.cc in a small script: grep -c 'a\\\\b' f, a UNC path in single quotes and sed 's/\\\\/x/' arrive with one backslash, while a single backslash and \\\" arrive whole. The doubled form is rare in gate commands, so Low. Not run on Windows.",
+   "how": "run",
+   "route": "fix-here-win",
+   "route_why": "argument quoting for Git Bash; needs a real run on Windows",
+   "better_fix": "Take the quoting variant, not the environment variable (every child would inherit it, and the command line the process checks read would no longer show the command). Escaping each \\ and \" and wrapping in double quotes gave every sample back unchanged in the same model. With windowsVerbatimArguments the program name is not quoted either, so also pass argv0: '\"' + bashPath + '\"' (the path holds 'Program Files'). Only for Git Bash on Windows; the pwsh branch stays as it is.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-SWWIN-03",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "land.mjs:393 rethrows every code but EEXIST, while tasks.mjs:254 waits on EPERM, EACCES and EBUSY for the same kind of folder lock. Not in findings.json, but the gap round filed the same defect as R4-G1SCLAND-10 (confirmed there by a run with a simulated EPERM): keep one of the two. How often Windows gives the code is not known.",
+   "how": "read",
+   "route": "fix-here-win",
+   "route_why": "lock code for Windows error codes",
+   "better_fix": "Call removeOldTakeoverGuard and removeStaleLock only for EEXIST, as in R4-G1SCLAND-10; for the other codes only wait and try again.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-SWWIN-04",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Ran with one simulated EPERM: merge-keep-both.mjs resolved a.md, left b.md and c.md with their markers and ended with exit 1; edit-keep-eol.mjs ended with exit 1 and an unchanged file. safe_edit.py:59 has one os.replace without a retry (read). Nothing is lost and a rerun works. R4-SKWIN-13 changes the same rename line of edit-keep-eol.mjs.",
+   "how": "run",
+   "route": "fix-here-win",
+   "route_why": "Windows rename errors; simulated here",
+   "better_fix": "",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-SWWIN-05",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "The PowerShell tokenizer ends a '...' string at any single-quote character (IsSingleQuote) unless a second one follows, and these three places double only the straight one. In post-edit-write.js a failing pwsh run is not silent: it ends in exit 2 with 'pwsh failed on <file>' after every edit of a .ps1 there. remove-folder.mjs then says 'no process names it'. Invoke-ScriptAnalyzer -Path resolves wildcards (GetResolvedPSPathFromPSPath). Not run: no pwsh here.",
+   "how": "read",
+   "route": "fix-here-win",
+   "route_why": "PowerShell quoting; needs pwsh to test",
+   "better_fix": "As proposed ('$&$&' is right: the tokenizer keeps the second of the pair). In post-edit-write.js write -Path ([WildcardPattern]::Escape('...')) in parentheses. R4-SCHEAVY-V1 changes the same quoteWord function: fix both together.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-SWWIN-06",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Ran main() with a cp1252 stdout and a Greek target name: all five workspace files are written, then UnicodeEncodeError at the first print, so no scratch line. With --json it ends with 0, because json.dumps writes ASCII. A name the PC's own code page holds (Greek on a Greek PC) works.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "script and test; a cp1252 stream reproduces it on Linux",
+   "better_fix": "",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-SWWIN-07",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "libuv's directory listing marks every reparse point as a link, while lstat accepts only symlinks and mount points. Ran remove with a listing that calls a real folder a link: 'ENOTEMPTY: directory not empty, rmdir', exit 1, worktree still there. So a clean worktree with a placeholder folder cannot be removed. A placeholder file deleted early is committed content of a worktree that goes anyway. That OneDrive shows the attribute to node rests on remove-folder.mjs:31-32, not on a run.",
+   "how": "run",
+   "route": "fix-here-win",
+   "route_why": "OneDrive placeholders exist only on Windows",
+   "better_fix": "As proposed; a failing lstat must throw (ENOENT excepted), so that no delete runs after an entry that could not be checked.",
+   "duplicate_of": "",
+   "settles": ""
+  }
+ ],
+ "new_findings": []
+}

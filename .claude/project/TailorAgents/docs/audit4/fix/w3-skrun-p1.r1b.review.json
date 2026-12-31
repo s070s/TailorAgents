@@ -1,0 +1,15 @@
+{
+ "packet": "w3-skrun-p1",
+ "round": "r1b",
+ "verdict": "changes",
+ "issues": [
+  {
+   "task": "OAP-AUD4-W3-SKRUN-05",
+   "severity": "must",
+   "place": "core/skills/worktree-item-pipeline/references/integrator-protocol.md:19; also core/skills/worktree-item-pipeline/SKILL.md:37, core/skills/flake-triage/SKILL.md:64, clients/claude/files/skills/worktree-item-pipeline/scripts/item-pipeline.js:125",
+   "problem": "The new condition \"the branch changes neither the test nor code it covers\" sends every red test that the branch ADDED to the comparison with main. Main does not have that test, so the run there always fails, and the rule then reads \"Red on main = pre-existing (record, do not fix)\". A new test that is red now and then because of the branch's own bug is thus recorded as pre-existing and merged, which is the harm of SKOPT-06. NEW tests are the first group the integrator runs (step 3 or 4), so this is an ordinary case. Before the change it hit only a new test that was red twice; now it hits every red new test.",
+   "proof": "Log w3skrun-p1-r1b: in a scratch repo whose branch adds new.test.mjs, repeat_run.sh 3 -- node --test new.test.mjs gives PASS 3/3 on the branch and PASS 0/3 (three times VERDICT FAIL exit 1) in the detached worktree of main, where the file is missing. None of the four texts says what to do when main lacks the test.",
+   "change": "Add one clause to the four pipeline texts: a test that main does not have is not run there; any red of it in the 3 reruns or the 10 runs on the branch is a regression of the branch (fix at the root), and a run on main counts as red only when the test itself ran and failed there. Let the existing test for these texts check the clause."
+  }
+ ]
+}

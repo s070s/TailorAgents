@@ -1,0 +1,126 @@
+{
+ "unit": "INCOMMON",
+ "verdicts": [
+  {
+   "id": "R4-INCOMMON-01",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Own snippet of the same pattern (pwsh 7.7.1): the returned set is an Object[] whose Contains is case-sensitive, a single name comes back as a String (substring test), and with the unary comma it stays a case-blind HashSet, also when empty (still truthy, so the cache works). Only a missing mention results, which the comment at 852-855 calls a question at most. That a listed tool really has capitals in its program name on PATH was not checked on a PC.",
+   "how": "run",
+   "route": "fix-here-win",
+   "route_why": "installer/common.ps1; the install tests need Windows",
+   "better_fix": "Fix as suggested. The \"none\" half of the test needs its own folder in AGENTS_OPTIONAL_TOOL_PATH with only myjust.cmd in it: layout.bin also holds the fake programs of helpers.mjs, so the one-name form never occurs there.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-INCOMMON-02",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Move-RetiredRepoFile raises no counter and Test-ClientChanged reads only created, replaced and merged; $ProgramChanged is set false only at apps.ps1:12, and a snippet of the flag shows the second client asking too. The audit 3 record of I1-03 (D-108) names a created, replaced or merged file, a program or the toolkit as signals; it does not mention removals or the carry-over, so this is no accepted decision.",
+   "how": "run",
+   "route": "fix-here-win",
+   "route_why": "counter, flag and message only; the install tests need Windows",
+   "better_fix": "As suggested, but write $Counts['removed']++ : in strict mode $Counts.removed on an ordered map without that key throws (run), and runCommon in install.test.mjs and uninstall.ps1 build $Counts without it. Put \"N removed\" after \"unchanged\" in the summary, so the pattern \"0 merged, N unchanged\" in installer-state.test.mjs:47 stays valid. Move-FormerCopilotHook (clients/copilot/install.ps1:335) also removes without counting. A toolkit change must keep asking every client.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-INCOMMON-03",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Copy-TreeFile writes with Copy-Item or WriteAllText straight onto the live file (1005-1006), and so does Save-CodexText; only Write-Utf8LfFile uses a temp file and a move. After a killed run the partial file matches neither hash, so the next install replaces it but keeps it as a .bak \"own edit\" that is never pruned (the scenario means that backup, not the live file). The window is short, so Low holds. Not reproduced.",
+   "how": "read",
+   "route": "win-session",
+   "route_why": "installer logic that overwrites files on the PC",
+   "better_fix": "As suggested, plus: Copy-Item -Force overwrites a read-only target, while a move onto a read-only target should fail on Windows, so clear that attribute first; retry a few times when the target is held open (antivirus) instead of ending the client's install. Move raw bytes: Write-Utf8LfFile changes line ends. The Codex part is also R4-INCODEX-15; do both in one change.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-INCOMMON-04",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "The copy loop of Merge-Dictionary run on an OrderedHashtable with http_proxy and HTTP_PROXY leaves only HTTP_PROXY; with an OrderedHashtable as the target both stay. Every live config passes through it (Merge-Setting, Copilot, OpenCode, remove.ps1). Rare: Windows environment names ignore case, so mostly two MCP server names or header maps are at stake, and a .bak is made.",
+   "how": "run",
+   "route": "win-session",
+   "route_why": "installer logic that merges the PC's config files",
+   "better_fix": "As suggested for Merge-Dictionary. The result then answers Contains case-sensitively (run), so a live key that differs from a repo key only in case would stay beside it instead of being replaced: for env maps, drop the live spelling when the repo sets the same name in another case. Test both directions, and uninstall (remove.ps1:314 and 400).",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-INCOMMON-05",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "The step and the \"removed\" line print the record key, which has the root prefix cut off at 973; for Codex skills the root is ~/.agents/skills (clients/codex/manifest.json roots), while the created and replaced lines print the uncut path.",
+   "how": "read",
+   "route": "fix-here-win",
+   "route_why": "message text only; the install tests need Windows",
+   "better_fix": "As suggested; pass the root prefix to Move-RetiredRepoFile. Only installer-state.test.mjs:75 needs new text (it expects \"- skills\" at the start of the step); line 91 still matches.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-INCOMMON-06",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Own snippet of the same walk: mcpServers.io.x/t.headers.Authorization split at every dot is not found although the value is there. sync.ps1:148-157 joins keys without an escape, and both callers then add the \"set ... on this PC\" step. secretConfigKeys is empty in the repo today, so it needs such a server to be synced first. Same defect as R4-ININSTALL-13 in another unit.",
+   "how": "run",
+   "route": "fix-here-win",
+   "route_why": "read-only lookup in installer/common.ps1; the install tests need Windows",
+   "better_fix": "The longest-run walk works (run: found with the value there, not found for an absent header). Close R4-ININSTALL-13 with the same change.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-INCOMMON-07",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "runCommon loads only common.ps1, so Get-ChosenToolId takes lines 885-886 in the only two tests that read this text; install.ps1:203 loads inventory.ps1 first, and uninstall never calls Get-MachineRuleText. Resolve-InventoryName itself is tested in toolkit.test.mjs:687-704, so only the call at 883 is untested.",
+   "how": "read",
+   "route": "fix-here-win",
+   "route_why": "installer code and a test that needs pwsh on Windows",
+   "better_fix": "As suggested; both machine-rules tests (install.test.mjs:451 and 483) need the rendered inventory.ps1 then, since the raw file holds a phrase slot. The helper at toolkit.test.mjs:687 already loads both scripts, so the two tests can use the same way.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-INCOMMON-08",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Run: [int] on 99999999999 throws, outside the try at 450, 605 and 631; \",\" passes the \"if ($Requested)\" check, gives an empty list, and indexing it throws \"Index was outside the bounds of the array\" as at install.ps1:202. \"Nothing was written yet\" is true except that Move-FormerSelectionFolder (install.ps1:190) has already run on a PC with the old data folder.",
+   "how": "run",
+   "route": "fix-here-win",
+   "route_why": "input check; the install tests need Windows",
+   "better_fix": "Use ^[0-9]{1,4}$ (\\d also matches other scripts' digits, on which [int] throws: run) at every place that casts: common.ps1:450, 605, 610 and 631, and the same pattern in uninstall.ps1:203 and 373. Line 610 must change together with 605, or a long number that passes 605 throws there. The \"no client named\" error in Resolve-ClientName also covers uninstall.ps1 -Clients \",\", which today goes on with no client.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-INCOMMON-09",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Searched the whole tree: the name stands only at common.ps1:131 and in DESIGN.md:48. Copy-TreeFile compares length and hash itself (993-995).",
+   "how": "read",
+   "route": "fix-here",
+   "route_why": "unused function and its mention; a search and the parser settle it",
+   "better_fix": "",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-INCOMMON-10",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Copy-TreeFile makes no backup when the target holds the text of the previous record (1001-1002) and Clear-OlderBackup -KeepOwnEdit keeps every own edit (151); installer-state.test.mjs:24 and 205 pin both. The summary, install.ps1:12 and MANUAL.md:103 still state the older rule (D-105), which RR-INST-02 (e66a87e) replaced, so changing the text reverses no decision. Same summary defect as R4-ININSTALL-07 in another unit.",
+   "how": "read",
+   "route": "fix-here-win",
+   "route_why": "summary count and text; the install tests need Windows",
+   "better_fix": "As suggested, but keep the text \"N replaced (backed up as ...)\" shape in mind: installer-state.test.mjs:47 and 56 match it and need the new text. Only the tree copy skips or keeps backups this way: generated and merged files still get one backup and keep only the newest, so the manual must say both. A dry run makes no backup and must not count one as made.",
+   "duplicate_of": "",
+   "settles": ""
+  }
+ ],
+ "new_findings": []
+}

@@ -1,0 +1,54 @@
+{
+ "unit": "G2ADOPENCODE",
+ "verdicts": [
+  {
+   "id": "R4-G2ADOPENCODE-01",
+   "verdict": "confirmed",
+   "severity": "Medium",
+   "why": "Own trial (log G2ADOPENCODE-ver1, rendered plugin, fake context): a child of a build session is refused with the false text 'started from a plan session' after one model request of the parent under plan, and a plan child may write after the parent turns to build. @opencode/core 2.3.0 subagent tool: 'Subagents always run in the background', and it prompts the child through the session.prompt hook for the first task and each follow-up. No decision covers it (D-74 is only about scratch files of plan children), no test asserts it, not filed elsewhere.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "plugin code with tests that run on Linux; no guard rule or permission list is loosened",
+   "better_fix": "As suggested, with one condition: store the inherited mode only once the parent's own agent is known. Storing it as soon as the parent is known fixes 'default' for good when the parent's lookup is slow, and breaks the existing test 'a session lookup that answers after its time limit ...' (seen in run ver2). With that condition a trial patch passed all of guard-core.test.mjs except the known Linux failure (ver3).",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-G2ADOPENCODE-02",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Own trial: with one id in two sessions the git status evaluation gets the ask and the git push evaluation gets allow, also when opencode.json's native rule had set ask; an execute.after of the other session drops the ask too. Core 2.3.0 passes the provider's id through (CallID.make(input.call.id)), and its openai-chat protocol keeps that id. It needs repeating ids and two calls at the same moment, so Low is right.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "plugin code with tests that run on Linux; no guard rule or permission list is loosened",
+   "better_fix": "Key by session id and call id as suggested (trial patch: right in both orders, existing tests pass). Fix together with R4-ADOPENCODE-03, which changes how long the same map keeps an ask; that finding's clean-up at the end of a turn is the one needed here.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-G2ADOPENCODE-03",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Own trial: the edit with replaceAll true that completes a check-silencing comment passes; with the flag handed on it is refused, and a harmless replaceAll still passes. The published edit tool of core 2.3.0 replaces all matches only when input.replaceAll === true, and pre-edit-write.js:208 already handles replace_all.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "plugin code with tests that run on Linux; no guard rule or permission list is loosened",
+   "better_fix": "Add replace_all only when input.replaceAll === true; an always present replace_all: false breaks the existing test 'editPayloads maps each OpenCode 2 edit tool to the Claude hook payload'.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-G2ADOPENCODE-04",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Own trial with a missing node: a git push of an implementer session passes the guard, the build request holds the note, the implementer request has an empty system list, although the comments at lines 16 and 233 promise the note in every model request. OpenCode's own asks stay dialogs then (D-49), so Low is right.",
+   "how": "run",
+   "route": "fix-here",
+   "route_why": "plugin code with tests that run on Linux; no guard rule or permission list is loosened",
+   "better_fix": "Push the note before the returns, but not for INTERNAL_AGENTS (title, summary, compaction): 'every session' as written would also put it into OpenCode's title requests. Trial patch did this and the existing tests pass.",
+   "duplicate_of": "",
+   "settles": ""
+  }
+ ],
+ "new_findings": []
+}

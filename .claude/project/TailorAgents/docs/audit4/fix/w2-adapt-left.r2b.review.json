@@ -1,0 +1,15 @@
+{
+ "packet": "w2-adapt-left",
+ "round": "r2b",
+ "verdict": "ok",
+ "issues": [
+  {
+   "task": "OAP-AUD4-W2-ADAPT-02",
+   "severity": "should",
+   "place": "core/hooks/cc/pre-bash.js:3604",
+   "problem": "The Test-Path exit still passes two rare forms that keep the secret file's name, in all four clients. (1) The name printer has its own -OutVariable, -ov or -PipelineVariable: assignsOutput only sees $p = . (2) The printer stands in a ( ) of its own before the pipe, so command.after is ')' and not '|': the same Tee-Object line that the new case refuses, with one more pair of brackets. Both were refused at the packet's base and are not in verdict_changes. No must: no ordinary way to write it, and Get-Item server.key -OutVariable p; gc $p without Test-Path passes at 2c5de18 and 68c228f too.",
+   "proof": "Runs w2adleft-r2b-c2-2c5de18, -68c228f and -HEAD, exit 2 -> 2 -> 0 in claude, opencode, copilot and codex: if (Test-Path (Get-Item server.key -OutVariable p)) { gc $p }; Test-Path ((Get-Item server.key) | Tee-Object -Variable p); gc $p. Run w2adleft-r2b-c1 (claude) shows the same for -ov p and for Get-ChildItem server.key -PipelineVariable p. The usual forms are right at head: if (Test-Path ($p = Get-Item server.key)) { Get-Content $p }, if ((Test-Path ($p = ...))), Test-Path ($p = (Get-Item server.key)) and Test-Path (Get-Item server.key | Tee-Object -Variable p) give 2.",
+   "change": "Take the exit only when no argument is -OutVariable, -ov, -PipelineVariable or -pv (also with :value), and when the bracket that closes after the command is not followed by a pipe inside the Test-Path argument; add the two forms as refused cases. Or list both in verdict_changes as block -> allow."
+  }
+ ]
+}

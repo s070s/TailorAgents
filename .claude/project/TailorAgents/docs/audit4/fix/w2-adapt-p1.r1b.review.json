@@ -1,0 +1,55 @@
+{
+ "packet": "w2-adapt-p1",
+ "round": "r1b",
+ "verdict": "changes",
+ "issues": [
+  {
+   "task": "OAP-AUD4-W2-ADAPT-02",
+   "severity": "must",
+   "place": "core/hooks/cc/pre-bash.js:3858",
+   "problem": "Ordinary ways to look at a line range still print the token. The line numbers of a later head or Select-Object -First are taken as lines of the whole file, but only an earlier command that returned a check counts as \"not the whole text\": tail, sort, tac and Get-Content -Tail return undefined and are filtered out, and firstLinesOf ignores Select-Object -Skip. head -n -3 (all but the last 3 lines) is read as the first 3.",
+   "proof": "logs/w2ad-r1b-t1.log, scratch/out/w2ad-r1b-t1/head.txt and base.txt (settings.json of 29 lines, DUMMY_API_KEY filled on line 23): exit 0 for \"tail -n +20 F | head -n 10\", \"tail -n 10 F | head -5\", \"cat F | tail -n +20 | head -n 10\", \"Get-Content F | Select-Object -Skip 20 -First 10\", \"Get-Content F -Tail 10 | Select-Object -First 5\", \"head -n -3 F\", \"sort F | head -3\"; codex: \"Get-Content config.toml | Select-Object -Skip 3 -First 3\" on the file whose token is on line 5. All but the sort form (order not worked out) print the token line. \"cat F\" is refused.",
+   "change": "Count first lines only when every command before it passes the text on unchanged (cat, Get-Content without -Tail, type); else treat it as showing all. Work out Select-Object -Skip n -First m and tail -n +n as the range they are, or as showing all. head -n -<k> shows all. Add these forms to configSecretCases."
+  },
+  {
+   "task": "OAP-AUD4-W2-ADAPT-02",
+   "severity": "must",
+   "place": "core/hooks/cc/secrets.js:433",
+   "problem": "keysShown takes any key a query names as the only thing it prints. A query that prints the whole document while it names a harmless key therefore passes: del(), an assignment, an object merge, select(), and in PowerShell Select-Object -ExcludeProperty and $text -replace. jq del(.hooks) is a normal way to look at settings.json without its long hooks block.",
+   "proof": "logs/w2ad-r1b-t1.log, scratch/out/w2ad-r1b-t1/head.txt and base.txt (settings.json of 29 lines, DUMMY_API_KEY filled on line 23): exit 0 for jq 'del(.hooks)' F, jq 'del(.permissions, .hooks)' F, jq '.model = \"x\"' F, jq '. + {model:\"x\"}' F, jq 'select(.model)' F, \"Get-Content F -Raw | ConvertFrom-Json | Select-Object * -ExcludeProperty hooks | ConvertTo-Json\", \"$c | Select-Object -ExcludeProperty hooks\", \"$t = Get-Content F -Raw; $t -replace 'model','x'\"; copilot: jq 'del(.mcpServers.y)' mcp-config.json with a Bearer header at server x. jq . on the same file is refused.",
+   "change": "Let a jq or yq filter pass by its keys only when it is a plain selection: paths, commas, pipes, keys, length, to_entries and the like. A filter with del, delpaths, an assignment (=, |=, +=), a bare . used as an operand, select, with_entries, walk or if shows all. In PowerShell treat -ExcludeProperty, -replace and any use of the variable without .<key>, -Property or -ExpandProperty as showing all. Add the forms to configSecretCases."
+  },
+  {
+   "task": "OAP-AUD4-W2-ADAPT-02",
+   "severity": "must",
+   "place": "core/hooks/cc/secrets.js:418",
+   "problem": "matchesShown reads every pattern as a JavaScript expression. In plain grep \\| is \"or\", in JavaScript it is a literal bar, so the usual grep form with two words is judged to match nothing and passes while grep prints the token line.",
+   "proof": "logs/w2ad-r1b-t1.log, scratch/out/w2ad-r1b-t1/head.txt and base.txt (settings.json of 29 lines, DUMMY_API_KEY filled on line 23): exit 0 for grep -n 'API_KEY\\|language' F, grep -n -i \"token\\|key\" F and cat F | grep -i 'token\\|key'; grep -nE 'token|KEY' F is refused.",
+   "change": "For grep without -E or -P translate the basic form (\\| \\( \\) \\{ \\} \\+ \\? are operators) or, simpler, test both readings and refuse when either matches. For -F compare as fixed text: rg -F '[' F is refused today because the pattern is no valid expression. Add cases for both."
+  },
+  {
+   "task": "OAP-AUD4-W2-ADAPT-02",
+   "severity": "should",
+   "place": "core/hooks/cc/pre-bash.js:3823",
+   "problem": "New false blocks on commands that print nothing of the token: the usual validity checks of the file, its last lines, and the names of its top-level keys. The hint (name one key) does not help with a validity check.",
+   "proof": "logs/w2ad-r1b-t1.log, scratch/out/w2ad-r1b-t1/head.txt and base.txt (settings.json of 29 lines, DUMMY_API_KEY filled on line 23), base exit 0, head exit 2: jq empty F; jq . F > /dev/null && echo ok; node -e \"JSON.parse(require('fs').readFileSync('F','utf8')); console.log('ok')\"; tail -n 3 F; Get-Content F -Tail 3; diff -q F F.bak; (Get-Content F -Raw | ConvertFrom-Json).PSObject.Properties.Name.",
+   "change": "Let jq empty, output sent to /dev/null or $null, and diff -q pass, and work out tail -n <k> and -Tail <k> from the number of lines. The node form may stay refused."
+  },
+  {
+   "task": "OAP-AUD4-W2-ADAPT-05",
+   "severity": "should",
+   "place": "core/hooks/cc/pre-read.js:226",
+   "problem": "readShows knows only offset and limit. The Copilot adapter hands the input of its view tool on unchanged (copilot-adapter.mjs:571), so a view of a harmless line range given in another field is refused as a whole read, and the hint tells the agent to use offset and limit, which no CLIENT-FACTS row records for Copilot.",
+   "proof": "Same run: Read {path: <config>/mcp-config.json, view_range: [1,3]} with the token on line 7 is refused in the copilot render (exit 0 at the base). The field name view_range is from memory of the tool, not confirmed here: it is not in CLIENT-FACTS and not readable in the 1.0.117 program.",
+   "change": "Look up the range field of the view tool, record it in CLIENT-FACTS and read it in readShows (or map it in the adapter). If it cannot be settled here, add a windows_checks line and word the hint without field names."
+  },
+  {
+   "task": "OAP-AUD4-W2-ADAPT-05",
+   "severity": "should",
+   "place": "core/hooks/cc/secrets.js:219",
+   "problem": "Every file of an rg or Grep listing is now resolved to absolute paths, in every client, before any name is compared (openedAbsolutes moved above the name filter), and configFileOf works out the names a second time. The hook takes about twice as long on a large folder, which halves the size of tree that is checked before the listing time limit refuses the search.",
+   "proof": "logs/w2ad-r1b-t1.log, scratch/out/w2ad-r1b-t1/head.txt and base.txt (settings.json of 29 lines, DUMMY_API_KEY filled on line 23): pre-bash for rg foo on 40000 files, base 242 to 291 ms, head 476 to 561 ms (claude, copilot, codex).",
+   "change": "Call openedAbsolutes only when a store matches by name or the client has a folder store and the text (or the directory) holds its name or a ~<digit> part; reuse the names for configFileOf."
+  }
+ ]
+}

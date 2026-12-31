@@ -1,0 +1,236 @@
+{
+ "unit": "INCLAUDE",
+ "verdicts": [
+  {
+   "id": "R4-INCLAUDE-01",
+   "verdict": "severity_changed",
+   "severity": "Low",
+   "why": "The code does this: sync.ps1:125 writes only the live marketplaces, Merge-RepoSetting has no branch for extraKnownMarketplaces, and install.ps1:237 takes the unused one off the lean PC. With the CLI (2.1.358, scratch config) installing foo@custom without its marketplace fails (\"No marketplace by that name has been added\", exit 1). Low, because it needs a plugin from a marketplace other than claude-plugins-official (the repo has none today) plus a sync from a PC that never chose it; the failure is printed as an issue and git keeps the entry.",
+   "how": "run",
+   "route": "fix-here-win",
+   "route_why": "changes what sync writes into the repo copy, keeps D-113 as it is; the install tests need Windows",
+   "better_fix": "As suggested. Keep only marketplaces named by a kept repo plugin, so superpowers-dev (no plugin uses it) still leaves with the next sync, as D-37 wants.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-INCLAUDE-02",
+   "verdict": "confirmed",
+   "severity": "Medium",
+   "why": "Get-SecretName runs only on env (sync.ps1:93); a 40-character hex value gives no hit in the value patterns or the name=value pattern (run). Claude Code's http hooks and url marketplaces do take a headers map; docs/CLIENT-FACTS.md does not name it for Claude, so that part is from general knowledge of the client. Same root as R4-ININSTALL-01 (rated High for all clients), which names hooks[].headers.X-Api-Key too: fix both in one change.",
+   "how": "run",
+   "route": "fix-here-win",
+   "route_why": "stricter export; the install tests need Windows",
+   "better_fix": "Fix it once in Clear-TokenValue (R4-ININSTALL-01) and add the headers maps there with the long-word check. Leave a header value that is only a variable reference ($NAME, ${NAME}, also after Bearer or Basic) in the export: $ReferencePattern knows only {env:} and {file:}, and \"Bearer $MY_TOKEN\" already counts as a secret today (run).",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-INCLAUDE-03",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "sync.ps1:150-152 take the names from the live file alone when the part was exported, and settings.meta.json has checkAhead false, so nothing stops it. A value set as a user environment variable never shows in settings.env, though install.ps1:331 offers that way.",
+   "how": "read",
+   "route": "fix-here-win",
+   "route_why": "changes only the repo meta file and copy; the install tests need Windows",
+   "better_fix": "Keep old names only for env keys, paths without a list position, and marketplaces a repo plugin still uses; a path such as permissions.allow.1 points to another item after a change and must not be carried over. The object itself (statusLine without its command) has to be kept in Merge-RepoSetting as well, or the name points at nothing.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-INCLAUDE-04",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Invoke-ClaudeJson returns $null without -Required (clients/claude/phrases.json, fresh-pc-setup-shared-ps1-1); the same expressions throw \"Cannot index into a null array.\" for both lists (run), while an empty JSON list gives no item and no error (run). The throw leaves Install-Client before the sync-state step and the summary; the settings merge is done by then and the exit code is 1.",
+   "how": "run",
+   "route": "fix-here-win",
+   "route_why": "error handling around two list calls; the install tests need Windows",
+   "better_fix": "As suggested. Keep adding an issue (not only a step), so that install.ps1:162 clears the sync records.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-INCLAUDE-05",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "With the CLI (2.1.358, scratch config) a plugin installed at user and at project scope is listed twice, the project entry last, and also from a folder outside that project. The hashtable then keeps scope project (run) and install.ps1:389 skips the plugin without a line.",
+   "how": "run",
+   "route": "fix-here-win",
+   "route_why": "selection of list entries, no file merge; the install tests need Windows",
+   "better_fix": "As suggested, and let Get-UninstalledRepoPlugin drop repo entries whose scope is not user, or an old project entry in plugins.json would be carried along for ever.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-INCLAUDE-06",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "After the early return at install.ps1:362 there is no issue, plugins.json is recorded and the next sync drops the chosen plugin from it; a plugin whose install failed goes the same way through the file-time fallback. One part is wrong: the entry stays in enabledPlugins, because the settings merge has already written it into the live settings.json and Merge-RepoEnabledPlugin keeps live entries. Without plugins.json the plugin is still no longer offered on a new PC.",
+   "how": "read",
+   "route": "owner",
+   "route_why": "class 3: changes the rule settled in D-113 (chosen and absent means removed here)",
+   "better_fix": "Leaving plugins.json out of the records does not help: without a record Test-RepoAheadExport compares file times, and the settings.json just written is newer than the repo file. Drop a repo plugin only when a record shows it was really installed here. A cheaper sign without a new record: a chosen plugin that is still in the live enabledPlugins but not installed was not removed by `claude plugin uninstall`, which takes that entry out (run), so keep it.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-INCLAUDE-07",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "The item added at install.ps1:40 has no enabled key and :390 always finds it in the inventory, so no disable call follows. With the CLI (scratch config) `plugin install` turns an existing enabledPlugins false into true (run).",
+   "how": "run",
+   "route": "fix-here-win",
+   "route_why": "one field copied into the menu item; the install tests need Windows",
+   "better_fix": "",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-INCLAUDE-08",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "For C:\\Users\\<a$b>\\.claude the installed command holds a\\$b, the own-prefix search gives -1 and the sync pattern leaves the path as it is (run). A re-install with unchanged hooks does not double them (equal handlers are skipped at :196), so it shows only after a hook change, at uninstall and at sync. Such a home path is rare.",
+   "how": "run",
+   "route": "win-session",
+   "route_why": "decides which hook entries install and uninstall take out of the PC's settings.json",
+   "better_fix": "As suggested; the home patterns of sync.ps1 need the escaped form as well as the config-dir ones.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-INCLAUDE-09",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Compared every allow, deny and ask rule of all versions of the Claude settings.json in git, legacy paths included, with the current file and the retired lists: Read(**/.env.*) is the only former rule that is not listed (last in e7ad209, gone with 5975875).",
+   "how": "run",
+   "route": "owner",
+   "route_why": "class 1: takes a deny entry off a PC (also D-06)",
+   "better_fix": "As suggested. The native deny list then covers only the names in settings.json; other .env.<name> files rest on the hooks' secret list, which the owner should know when deciding.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-INCLAUDE-10",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Test-SettingPathSet accepts any item at the recorded index, and after the first install the repo's own 14 allow rules or its Stop hook fill that index. Clear-IncompleteSetting returns early for list paths, so only the step is lost.",
+   "how": "read",
+   "route": "fix-here-win",
+   "route_why": "only decides whether a step is printed; the install tests need Windows",
+   "better_fix": "The secret test lives in sync.ps1 and is not loaded in an install, so the first variant does not work as written. Count a list path as set when the live list holds an item that the repo list lacks (for hooks: a handler that is not the repo's own): the source PC then stays silent, as sync-claude.test.mjs:167 wants, and a PC without the item keeps the step.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-INCLAUDE-11",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "With the CLI (2.1.358, scratch config) `plugin marketplace list --json` prints \"source\": \"directory\" and the full \"path\" for a local marketplace; sync.ps1:114 copies the key and no token step follows. No code reads it: install.ps1:373 handles only repo and url.",
+   "how": "run",
+   "route": "fix-here-win",
+   "route_why": "stricter export; the install tests need Windows",
+   "better_fix": "Leave path out and pass the rest through ConvertTo-PortableNode, since the url of a git source can be a local folder too.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-INCLAUDE-12",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "Only the plugin source of Add-InstalledPackageSource fills the variable, only Get-InstalledPackage -Toolkit reads that source, and its one caller is uninstall.ps1:250; Install-Plugin runs only from install.ps1.",
+   "how": "read",
+   "route": "fix-here-win",
+   "route_why": "dead code; the install tests need Windows",
+   "better_fix": "As suggested. In apps.test.mjs (I5-03) only the kept= line and its assertion go with the variable; the assertion that the list is read once stays.",
+   "duplicate_of": "",
+   "settles": ""
+  },
+  {
+   "id": "R4-INCLAUDE-13",
+   "verdict": "confirmed",
+   "severity": "Low",
+   "why": "A search of tests/ finds no use of Invoke-PluginCommand, \"plugin disable\", the already-texts or \"not portable\"; the dry-run test asserts one install and one marketplace line. playwright is essential with enabled false, so the disable line is there to assert.",
+   "how": "read",
+   "route": "fix-here-win",
+   "route_why": "tests only, they need pwsh on Windows",
+   "better_fix": "In the test of Invoke-PluginCommand the fake claude function must set $global:LASTEXITCODE itself (a function does not), and must be defined before the call so that no real claude can run once the test flag is off.",
+   "duplicate_of": "",
+   "settles": ""
+  }
+ ],
+ "new_findings": [
+  {
+   "id": "R4-INCLAUDE-V1",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Medium",
+   "fix_skill": "none",
+   "clients": [
+    "claude"
+   ],
+   "windows_only": false,
+   "verified_live": false,
+   "route": "fix-here-win",
+   "reason": "The next sync with a current CLI writes plugins into the repo that no PC can install, and the installer then offers them and can end with an error",
+   "title": "Claude Code's built-in plugins (@builtin) are exported to plugins.json and then offered and installed like ordinary ones",
+   "location": [
+    "clients/claude/sync.ps1:6",
+    "clients/claude/sync.ps1:118",
+    "clients/claude/install.ps1:8",
+    "clients/claude/install.ps1:39",
+    "clients/claude/install.ps1:149",
+    "clients/claude/install.ps1:388"
+   ],
+   "symbol": "$PluginIdsNotPortable, Get-PortablePlugin, Add-ClientInventoryItem, Select-ChosenPlugin",
+   "evidence": "Both files have \"$PluginIdsNotPortable = '@synced$|@inline$|@skills-dir$'\". Run of claude 2.1.358 on Linux with a new scratch config: `plugin list --json` holds six entries such as {\"id\":\"cc-plugin-verbs@builtin\",\"scope\":\"user\",\"enabled\":true}. `plugin install cc-plugin-verbs@builtin --scope user --json` answers \"not found in marketplace \\\"builtin\\\"\", exit 1; `plugin disable` of it works and writes \"cc-plugin-verbs@builtin\": false into enabledPlugins. docs/CLIENT-FACTS.md:44 was checked on 2.1.302. The Windows CLI was not run.",
+   "scenario": "1. sync.ps1 -Client claude runs with such a CLI: plugins.json gets the six @builtin ids. 2. Every install now lists them in the menu as \"not in inventory.json yet\". 3. With the answer \"everything\" on a PC whose CLI version lacks one of them, `claude plugin install` fails: an issue, exit 1, and the sync records are dropped. 4. On a PC that did not choose them Select-ChosenPlugin takes them for inventory plugins nobody chose and removes the owner's \"cc-plugin-verbs@builtin\": false from settings.json, so a built-in plugin he switched off is on again.",
+   "root_cause": "The list of id endings that are not portable was written before the CLI listed its built-in plugins.",
+   "fix": "Add @builtin$ to the pattern in both files, and use the pattern also in Add-ClientInventoryItem and Get-UninstalledRepoPlugin, so that a repo copy that already holds such ids does no harm. Leave such ids out of the exported enabledPlugins too. Add the ending to docs/CLIENT-FACTS.md.",
+   "fix_files": [
+    "clients/claude/sync.ps1",
+    "clients/claude/install.ps1",
+    "docs/CLIENT-FACTS.md",
+    "tests/install/sync-claude.test.mjs",
+    "tests/install/claude.test.mjs"
+   ],
+   "test_idea": "Fake plugin list with x@builtin: plugins.json does not name it. Install with a plugins.json that holds x@builtin and a live enabledPlugins false for it: the menu lacks it, no install call, the false stays.",
+   "route_why": "one more id ending in a filter; the install tests need Windows, and one look at the list of the Windows CLI"
+  },
+  {
+   "id": "R4-INCLAUDE-V2",
+   "area": "1.18",
+   "area_name": "Secrets and private data",
+   "severity": "Medium",
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "windows_only": false,
+   "verified_live": false,
+   "route": "fix-here-win",
+   "reason": "A chat webhook address is a credential in itself, and a notification hook is an ordinary place for one; it goes into a public repo",
+   "title": "Sync exports webhook addresses whose secret is a part of the URL path (Slack, Discord)",
+   "location": [
+    "sync.ps1:62",
+    "sync.ps1:54",
+    "sync.ps1:128",
+    "clients/claude/sync.ps1:98"
+   ],
+   "symbol": "$SecretValuePatterns, Test-SecretValue",
+   "evidence": "Run of the value patterns, the name=value pattern and the long-word pattern of sync.ps1 on `curl -s -X POST -d '{}' https://hooks.slack.com/services/T0000/B0000/<24 characters>` and `https://discord.com/api/webhooks/<id>/<48 characters>`: no hit in any of them. The names SLACK_WEBHOOK_URL and DISCORD_HOOK do not match $SecretNamePattern, so such a value stays in env too. R4-ININSTALL-01 lists other forms and prefixes, not this one.",
+   "scenario": "The PC's settings.json has a Notification or Stop hook that posts to a Slack or Discord webhook with curl. sync.ps1 -Client claude writes the command with the full address into clients/claude/files/settings.json and reports 0 secret values left out; a commit and push publishes it, and anyone can post to the channel.",
+   "root_cause": "The patterns know a secret by its prefix, its name or user:password@, not by the host and path of a webhook.",
+   "fix": "Add patterns for the known webhook addresses (hooks.slack.com/services/, discord.com or discordapp.com/api/webhooks/, *.webhook.office.com/) to $SecretValuePatterns and WEBHOOK to $SecretNamePattern. The Codex export gets both from sync.ps1 (clients/codex/sync.ps1:37), so tools/toml-merge.mjs needs no change. Do it together with R4-ININSTALL-01.",
+   "fix_files": [
+    "sync.ps1",
+    "tests/install/sync-claude.test.mjs",
+    "tests/codex/toml-merge.test.mjs"
+   ],
+   "test_idea": "Live settings with a Stop hook that calls curl with a Slack-shaped address built from parts: the address is not in the repo copy and hooks.Stop.0.hooks.0.command is in secretSettingKeys.",
+   "route_why": "stricter export; the install tests need Windows"
+  }
+ ]
+}

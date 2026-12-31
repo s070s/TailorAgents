@@ -1,0 +1,425 @@
+{
+  "schema_version": "2.0",
+  "task_id": "OAP-AUD4-OWN-10",
+  "tracking": {
+    "project_id": "TailorAgents",
+    "execution_order": 6019,
+    "status": "done",
+    "owner_required": false,
+    "depends_on": [],
+    "blocked_by": [],
+    "human_intervention": {
+      "required": false,
+      "reason": "The safety checks also stop or question six kinds of harmless commands. You get needless questions, and Copilot and Codex refuse some of these commands outright.",
+      "action_required": "Which of these six kinds should pass? Options: a) All six: (1) searches in the temp, home or current folder, (2) test runs of publish and push that send nothing, (3) commands that only mention the word apply_patch, (4) switching on a project's own commit checks, (5) work on a folder said to hold another agent program's files when there are none, (6) test runs of git clean - fewest stops, but 4, 5 and 6 make the protection a little weaker. b) Only 1, 2 and 3 - the most common stops go away and no real protection is lost. For 5 only the message gets clearer; 4 and 6 stay as they are. c) None - no change to the protection, and the needless stops stay. Recommended: b - it removes the daily trouble and keeps the protection.",
+      "resume_condition": "The letter, or the numbers that may pass. Real pushes, publishes, deletes and patches keep their check with every answer; OpenCode and Codex may still ask about test runs through their own lists."
+    },
+    "execution_history": {
+      "attempt_count": 0,
+      "max_attempts": 3,
+      "last_attempt_at": null,
+      "last_error": null,
+      "resume_note": "On main and installed on the desktop (Claude Code) 2026-12-29; full Windows run passed"
+    },
+    "git": {
+      "base_commit": null,
+      "completion_commit": "2d716e6",
+      "branch": null
+    },
+    "timestamps": {
+      "created_at": "2026-12-26T23:02:42Z",
+      "updated_at": "2026-12-28T22:08:53Z",
+      "completed_at": "2026-12-28T22:08:53Z"
+    },
+    "done_date": "2026-12-28",
+    "done_commit": "2d716e6"
+  },
+  "task": {
+    "title": "Let three kinds of harmless commands pass",
+    "objective": "Fix these defects at their cause: (R4-SWPWSH-05) rg and fd on a path that starts with $env:TEMP, $HOME or $PWD ask as if the path could be an option; (R4-SWINDIR-17) npm publish --dry-run and git push --dry-run ask as if they published; (R4-ADCODEX-08) False blocks on apply_patch as a file name or as text of git -C, git add, git diff, git grep, fd and gh; (R4-SWINDIR-14) git config --unset core.hooksPath and moving .git/hooks/pre-commit away pass, while git config core.hooksPath .githooks is refused as skipping the hooks; (R4-G2HKROOTS-05) A folder counts as holding another client's folder even when that folder does not exist; (R4-CFCLAUDE-04) The deny rule for git clean -f also refuses dry runs whose path holds an \"f\"",
+    "source": {
+      "type": "repository_issue",
+      "reference": "docs/audit4/registry.md: R4-SWPWSH-05, R4-SWINDIR-17, R4-ADCODEX-08, R4-SWINDIR-14, R4-G2HKROOTS-05, R4-CFCLAUDE-04"
+    }
+  },
+  "context": {
+    "repository_root": "C:\\Users\\me\\Desktop\\Dev\\TailorAgents",
+    "target_projects": [
+      "core",
+      "clients",
+      "tools",
+      "installer",
+      "tests"
+    ],
+    "target_frameworks": [
+      "Node.js 24 (ESM .mjs/.js, node --test)",
+      "PowerShell 7 (install.ps1, installer/common.ps1, clients/*/install.ps1)"
+    ],
+    "sdk_version": "Node 24",
+    "background": "Audit 4 (2026-12-26) read the whole repo at 7616908 and had every finding checked by a second agent. Registry: docs/audit4/registry.md; full finding: docs/audit4/findings.json by id. Line numbers are those of 7616908: search by symbol.",
+    "relevant_files": [
+      {
+        "path": "core/hooks/cc/pre-bash.js",
+        "purpose": "place of the defect or its fix"
+      },
+      {
+        "path": "tests/core/pre-bash.cases.json",
+        "purpose": "place of the defect or its fix"
+      },
+      {
+        "path": "core/rules/global.md",
+        "purpose": "place of the defect or its fix"
+      },
+      {
+        "path": "core/policy/shell-policy.json",
+        "purpose": "place of the defect or its fix"
+      },
+      {
+        "path": "clients/codex/files/hooks/codex-adapter.mjs",
+        "purpose": "place of the defect or its fix"
+      },
+      {
+        "path": "tests/codex/adapter.test.mjs",
+        "purpose": "place of the defect or its fix"
+      },
+      {
+        "path": "core/hooks/cc/foreign.js",
+        "purpose": "place of the defect or its fix"
+      },
+      {
+        "path": "core/hooks/cc/pre-read.js",
+        "purpose": "place of the defect or its fix"
+      },
+      {
+        "path": "tests/hooks/pre-read.test.mjs",
+        "purpose": "place of the defect or its fix"
+      },
+      {
+        "path": "clients/claude/files/settings.json",
+        "purpose": "place of the defect or its fix"
+      },
+      {
+        "path": "tests/claude/config.test.mjs",
+        "purpose": "place of the defect or its fix"
+      }
+    ],
+    "existing_components": [
+      "computedOptionReason, isComputedWord",
+      "ask entries git-push, npm-publish (no unless)",
+      "SHELL_PATCH, TEXT_ONLY_STATEMENT",
+      "GIT_CONFIG_READ_FLAGS, checkGitConfig",
+      "foreignRootBelow",
+      "permissions.deny git clean -*f*"
+    ]
+  },
+  "requirements": {
+    "functional": [
+      {
+        "id": "FR-001",
+        "description": "R4-SWPWSH-05 (Medium): rg and fd on a path that starts with $env:TEMP, $HOME or $PWD ask as if the path could be an option no longer happens on claude, opencode, copilot, codex. Fix: Works as proposed. Tried as a patch (home, userprofile, temp, tmp, pwd, psscriptroot, localappdata, appdata, with or without env: and braces, at the word's start and followed by / or \\ or the word's end): all forms silent; rg foo $f, rg \"$pat\" src, rg $env:X src and rg \"$PWDX\" src still ask, HOME=--pre and $env:TEMP = '--pre=x' in the same line are still stopped because the known value is put in first, and tests/hooks/pre-bash.test.mjs shows no failure beyond the baseline. Update DESIGN.md:31. Check on Windows that rg -n foo $env:TEMP stays refused by the foreign-folder check; that check..."
+      },
+      {
+        "id": "FR-002",
+        "description": "R4-SWINDIR-17 (Low): npm publish --dry-run and git push --dry-run ask as if they published no longer happens on claude, opencode, copilot, codex. Fix: If the owner agrees: unless compares whole words, so --dry-run is enough and npm publish --dry-run=false keeps its ask. The native asks of OpenCode and Codex (argv git push, npm publish) still prompt; say so or leave those clients as they are."
+      },
+      {
+        "id": "FR-003",
+        "description": "R4-ADCODEX-08 (Low): False blocks on apply_patch as a file name or as text of git -C, git add, git diff, git grep, fd and gh no longer happens on codex. Fix: Split it. (a) File names: let SHELL_PATCH skip a name with an extension other than exe, bat, cmd, ps1; tried, git add/Get-Content of such a file pass and apply_patch.bat, .exe and pipes stay refused, no new test failure; this does not touch the D-78 list. (b) More text-only commands (git -C, add, diff, grep, fd): the proposed list is unsafe as written, git grep -O\"apply_patch\" and --open-files-in-pager run a program and are refused today only by the word match; exclude them like rg --pre. gh pr create --title is named in the finding but not covered by its fix."
+      },
+      {
+        "id": "FR-004",
+        "description": "R4-SWINDIR-14 (Low): git config --unset core.hooksPath and moving .git/hooks/pre-commit away pass, while git config core.hooksPath .githooks is refused as skipping the hooks no longer happens on claude, opencode, copilot, codex. Fix: Split it. First half: refuse the unset only when the key is set now and the folder it names holds a hook file; unsetting a dead value repairs a repo and should pass. Second half for the owner: allow a folder inside the work tree that holds a hook, never /dev/null, an empty folder or --global."
+      },
+      {
+        "id": "FR-005",
+        "description": "R4-G2HKROOTS-05 (Low): A folder counts as holding another client's folder even when that folder does not exist no longer happens on claude, opencode, copilot, codex. Fix: The suggested existsSync filter leaves 17 replayed test cases no longer refused: mv and cp of ~/.local/share, ~/.local/state, ~/.cache and ~/.agents, rg in $env:TEMP, and four pre-read cases, among them \"Glob without a path in a folder that holds another client's temp folder\" with the pattern *.json, which also contradicts the proposed Glob exemption. Without a decision only the text can change (\"may hold ...; name the file, or search a folder below it\"). Ask the owner whether a missing folder may count as absent; if yes, the tests must create the folders they expect to be refused."
+      },
+      {
+        "id": "FR-006",
+        "description": "R4-CFCLAUDE-04 (Low): The deny rule for git clean -f also refuses dry runs whose path holds an \"f\" no longer happens on claude. Fix: The suggested list misses forcing forms the rule denies today, for example git clean -d -xf, -qfd, -Xf, -Xdf. pre-bash.js refuses the first two (run), so only the backstop gets thinner, but the owner should see that. Add \"git clean -q*f*\", \"git clean -X*f*\" and \"git clean * -xf*\", or keep the rule and write the gap down; the second is the cheaper choice."
+      }
+    ],
+    "non_functional": [],
+    "business_rules": [
+      {
+        "id": "BR-001",
+        "description": "Owner's answer of 2026-12-28 (D-173): Only kinds 1, 2 and 3 pass: searches in the temp, home or current folder (R4-SWPWSH-05), test runs of publish and push (R4-SWINDIR-17), commands that only mention apply_patch (R4-ADCODEX-08). It decides over any other option in the fix texts above."
+      },
+      {
+        "id": "BR-002",
+        "description": "R4-G2HKROOTS-05: only the message gets clearer. R4-SWINDIR-14, second half, and R4-CFCLAUDE-04 stay as they are and are written down as accepted gaps."
+      },
+      {
+        "id": "BR-003",
+        "description": "Real pushes, publishes, deletes and patches keep their check."
+      }
+    ]
+  },
+  "constraints": {
+    "scope": {
+      "in_scope": [
+        "Fix these defects at their cause: (R4-SWPWSH-05) rg and fd on a path that starts with $env:TEMP, $HOME or $PWD ask as if the path could be an option; (R4-SWINDIR-17) npm publish --dry-run and git push --dry-run ask as if they published; (R4-ADCODEX-08) False blocks on apply_patch as a file name or as text of git -C, git add, git diff, git grep, fd and gh; (R4-SWINDIR-14) git config --unset core.hooksPath and moving .git/hooks/pre-commit away pass, while git config core.hooksPath .githooks is refused as skipping the hooks; (R4-G2HKROOTS-05) A folder counts as holding another client's folder even when that folder does not exist; (R4-CFCLAUDE-04) The deny rule for git clean -f also refuses dry runs whose path holds an \"f\""
+      ],
+      "out_of_scope": []
+    },
+    "technical": [
+      "Plain JavaScript on Node 24 with the built-in node --test runner, no npm dependencies; PowerShell 7 for the installer (PSScriptAnalyzer clean).",
+      "Full suite: node <config dir>/scripts/heavy.mjs --cache -- node --test \"tests/**/*.test.mjs\" (a folder argument to node --test fails on Node 24+). Scoped runs name the test files. Commit first so --cache can reuse a pass.",
+      "After any change to core/hooks/cc/pre-bash.js: node <config dir>/scripts/heavy.mjs -- node tools/replay-pre-bash.mjs; every new block is looked at, a false block gets a fix and a case in tests/core/pre-bash.cases.json.",
+      "Codex budget test: the rendered global AGENTS.md block plus 1536 bytes must stay at or below 24576 bytes (8 KiB under Codex's 32 KiB cap); shorten clients/codex/phrases.json text when it fails.",
+      "Rules text: core/rules/*.md with named slots filled from clients/<client>/phrases.json; a rule change usually touches all four phrases.json files.",
+      "Install from a real terminal tab: pwsh -NoProfile -NonInteractive -ExecutionPolicy Bypass -File .\\install.ps1 -Clients all -Set Essentials -SkipToolkit (without -Set and -NonInteractive it waits at a menu).",
+      "Never write repo files through shell redirection; use the Write/Edit tools. Scratch files and logs go to the client's temp folder (%TEMP%\\claude for Claude Code), never into the repo.",
+      "The repo must work on any Windows PC: slow or loaded CPUs, 8 GB RAM, drives with or without 8.3 names, with or without optional tools (Playwright browsers, Python, PSScriptAnalyzer). A test skips only with a stated reason when the PC lacks an optional feature and never depends on the speed, RAM or settings of the PC it was written on; verify on the owner's laptop and desktop."
+    ],
+    "dependencies": {
+      "allow_new_dependencies": false,
+      "allowed_packages": [],
+      "forbidden_packages": [
+        "any new npm dependency",
+        "global installs",
+        "paid services"
+      ]
+    },
+    "file_operations": {
+      "allow_creation": true,
+      "allow_modification": true,
+      "allow_deletion": false,
+      "restricted_paths": [
+        "the live client config folders (~/.claude, ~/.config/opencode, ~/.copilot, ~/.codex, ~/.agents) except through install.ps1",
+        "%LOCALAPPDATA%\\TailorAgents\\selection.json (installer-owned)"
+      ]
+    },
+    "repository_rules": [
+      "Preserve existing functionality and public contracts unless explicitly instructed otherwise.",
+      "Preserve all pre-existing uncommitted changes.",
+      "Do not overwrite unrelated user changes.",
+      "Follow existing architecture and coding conventions.",
+      "Avoid unrelated refactoring and modifications.",
+      "Do not weaken, remove, or modify tests merely to make validation pass."
+    ],
+    "additional": [
+      "Owner wants the fastest finish without errors or regressions: fix all of a review's findings in one round; stop reviewer rounds that only find narrow edge cases (record the class as an accepted gap); when heavy.mjs slots are held by another session, decide at once instead of waiting 300 s.",
+      "On Windows, stopping a background task leaves its child processes (timeout, heavy.mjs, the test run) running: stop each by exact PID; never stop processes by name or another session's processes.",
+      "Never read, print or commit secrets, .env*, auth.json or pc-profile.json; tests use scratch homes.",
+      "Never bypass the Codex /hooks trust gate; after a reinstall the owner approves /hooks in Codex.",
+      "Commit messages follow the repo style (lowercase area prefix and a plain sentence, e.g. 'stop: ...', 'isolation: ...'), stage by path, no AI attribution.",
+      "Commit messages: lowercase area prefix and a plain sentence, no attribution lines."
+    ]
+  },
+  "implementation": {
+    "guidance": [
+      "R4-SWPWSH-05 place: core/hooks/cc/pre-bash.js:6350, core/hooks/cc/pre-bash.js:3963, core/hooks/cc/pre-bash.js:569, core/rules/global.md:35",
+      "R4-SWPWSH-05 evidence: Line 6350: 'const mayBeOption = word => isComputedWord(word, dialect) && !isLoopOverPaths(word, context);'. Hook runs (logs swpwsh-p1, -p2, -p6): rg -n error \"$env:TEMP\\claude\\logs\\x.log\" ; rg foo \"$PWD\\src\" ; rg foo $PSScriptRoot\\src ; rg foo $HOME\\repo\\src ; fd -e log . \"$env:TEMP\\claude\\logs\" ; $log = \"$env:TEMP\\claude\\x.log\"; rg -n error $log ; Bash rg -n foo \"$HOME/repo/src\" all ask 'a computed word may be an option unless -- comes before it'. Codex and Copilot adapters: deny, 'Copilot...",
+      "R4-SWPWSH-05 what happens: 1. An agent sends a build log to $env:TEMP\\copilot\\b.log, as the rules say. 2. It runs rg -n error \"$env:TEMP\\copilot\\b.log\", as the rules say. 3. Copilot and Codex refuse the call and tell it to ask the user; Claude Code shows a dialog, and plan mode refuses.",
+      "R4-SWINDIR-17 place: core/policy/shell-policy.json:6, core/policy/shell-policy.json:35",
+      "R4-SWINDIR-17 evidence: Hook runs (logs swindir-6, -7): npm publish --dry-run => \"npm publish needs your confirmation\" ; git push --dry-run origin main => \"git push needs your confirmation\". gated-push.mjs --dry-run is let through by \"unless\": [\"--dry-run\"].",
+      "R4-SWINDIR-17 what happens: 1. Before a release the agent checks the package content with npm publish --dry-run. 2. The owner gets a dialog that says npm publish and has to work out whether it is real. 3. Copilot turns the ask into a refusal.",
+      "R4-ADCODEX-08 place: clients/codex/files/hooks/codex-adapter.mjs:365, clients/codex/files/hooks/codex-adapter.mjs:377, clients/codex/files/hooks/codex-adapter.mjs:425",
+      "R4-ADCODEX-08 evidence: Run, all refused with \"this command runs apply_patch\": `git add apply_patch.mjs`, `git diff apply_patch.mjs`, `git grep apply_patch`, `git -C . commit -m \"fix apply_patch\"`, `fd apply_patch`, `Get-Content apply_patch.md`, `node --test apply_patch.test.mjs`, `gh pr create --title \"fix apply_patch\"`.",
+      "R4-ADCODEX-08 what happens: 1. The agent works in a repo that deals with apply_patch. 2. It stages, compares or reads a file of that name in the current folder. 3. The refusal says the command runs a patch; its advice covers only search words and commit messages, not file names.",
+      "R4-SWINDIR-14 place: core/hooks/cc/pre-bash.js:300, core/hooks/cc/pre-bash.js:3293",
+      "R4-SWINDIR-14 evidence: pre-bash.js:300 lists \"--unset\" and \"--unset-all\" as read flags. Hook runs (logs swindir-2, -7), allowed: git config --unset core.hooksPath ; git config unset core.hooksPath ; mv .git/hooks/pre-commit .git/hooks/pre-commit.bak ; npx husky uninstall ; lefthook uninstall. Refused: git config core.hooksPath .githooks, .husky/_ and hooks, with \"core.hooksPath skips the hooks. Use: fix the hook failure\". npx husky, which sets the same key, passes.",
+      "R4-SWINDIR-14 what happens: 1. In a husky project core.hooksPath is .husky/_; a commit fails in the hook. 2. git config --unset core.hooksPath passes, and every later commit skips the checks, which --no-verify may not do. The other way round: a fresh clone's README says git config core.hooksPath .githooks to turn the hooks on; the agent is refused and told to fix a hook failure that does not exist.",
+      "R4-G2HKROOTS-05 place: core/hooks/cc/foreign.js:755, core/hooks/cc/foreign.js:760, core/hooks/cc/pre-bash.js:5642",
+      "R4-G2HKROOTS-05 evidence: foreignRootBelow compares paths only and never looks whether the root is there. Runs with no <temp>/opencode, ~/.local/state or ~/.agents on the disk: Grep in C:\\Users\\me\\AppData\\Local\\Temp BLOCK \"holds another agent client's folder (<temp>/opencode)\"; Glob *.log in the same folder BLOCK, though the pattern lists only that folder; Grep in ~/.local/state BLOCK \"(~/.local/state/opencode)\"; rm -r ~/.agents BLOCK \"holds ~/.agents/skills\".",
+      "R4-G2HKROOTS-05 what happens: 1. On a PC with only Claude Code the agent looks for a log in the temp folder, or searches ~/.config for a tool's settings. 2. The guard says the folder holds another client's folder. 3. The agent reports a client that is not installed, and files that lie directly in the folder cannot be searched, because the advice \"search a folder below it\" does not reach them.",
+      "R4-CFCLAUDE-04 place: clients/claude/files/settings.json:39, clients/claude/files/settings.json:42, tests/claude/config.test.mjs:192",
+      "R4-CFCLAUDE-04 evidence: settings.json:39 \"Bash(git clean -*f*)\". Trial cfclaude1: \"git clean -nd frontend\", \"git clean -n -- src/files\" and \"git clean --dry-run -d docs/fixtures\" pass pre-bash.js silently (exit 0) but match this rule; \"git clean -nd\" does not. The test tries dry runs without a path only.",
+      "R4-CFCLAUDE-04 what happens: 1. pre-bash tells the agent \"git clean -n lists what would go\". 2. The agent runs git clean -nd frontend. 3. The native rule refuses it, because * matches any text, spaces and paths included."
+    ],
+    "rules": [
+      "Inspect the existing implementation before modifying files.",
+      "Prefer existing abstractions, components, and dependencies.",
+      "Implement the smallest complete change satisfying all requirements.",
+      "Follow existing error-handling, asynchronous programming, and dependency-injection conventions where applicable.",
+      "Avoid speculative functionality and unsupported assumptions.",
+      "Avoid unnecessary abstractions and complexity.",
+      "Keep changes directly related to the task objective."
+    ]
+  },
+  "acceptance_criteria": [
+    {
+      "id": "AC-001",
+      "requirement_ids": [
+        "FR-001"
+      ],
+      "description": "R4-SWPWSH-05: The forms above expect 0; rg foo $f, rg \"$pat\" src, $env:TEMP = '--pre'; rg foo $env:TEMP\\x and rg $env:X src keep the ask",
+      "verification_method": "unit_test"
+    },
+    {
+      "id": "AC-002",
+      "requirement_ids": [
+        "FR-002"
+      ],
+      "description": "R4-SWINDIR-17: The two forms expect 0; git push -n --force origin main is the owner's choice; npm publish --tag next still asks",
+      "verification_method": "unit_test"
+    },
+    {
+      "id": "AC-003",
+      "requirement_ids": [
+        "FR-003"
+      ],
+      "description": "R4-ADCODEX-08: Add the listed commands to the allowed cases and the four forms that must stay refused to the denied cases of the ADAPT-10 test.",
+      "verification_method": "unit_test"
+    },
+    {
+      "id": "AC-004",
+      "requirement_ids": [
+        "FR-004"
+      ],
+      "description": "R4-SWINDIR-14: git config --unset core.hooksPath expects 2; git config core.hooksPath /dev/null stays 2",
+      "verification_method": "unit_test"
+    },
+    {
+      "id": "AC-005",
+      "requirement_ids": [
+        "FR-005"
+      ],
+      "description": "R4-G2HKROOTS-05: Grep in a scratch temp folder without and with an opencode subfolder: allowed, then refused.",
+      "verification_method": "unit_test"
+    },
+    {
+      "id": "AC-006",
+      "requirement_ids": [
+        "FR-006"
+      ],
+      "description": "R4-CFCLAUDE-04: Add \"git clean -nd frontend\" and \"git clean --dry-run -d docs/fixtures\" to the commands that no deny rule may match; keep the four forcing forms denied.",
+      "verification_method": "unit_test"
+    }
+  ],
+  "validation": {
+    "commands": [
+      {
+        "command": "node tools/run-tests.mjs tests/codex/adapter.test.mjs tests/codex/asks.test.mjs tests/hooks/pre-read.test.mjs tests/core/search-roots.test.mjs tests/claude/config.test.mjs",
+        "purpose": "scoped tests of the changed area",
+        "required": true
+      }
+    ],
+    "checks": [
+      "Verify every functional requirement.",
+      "Verify every applicable non-functional requirement.",
+      "Verify all applicable business rules.",
+      "Verify every acceptance criterion.",
+      "Run relevant existing and newly added tests.",
+      "Verify that existing behavior has not regressed.",
+      "Inspect the final Git diff for unrelated modifications."
+    ],
+    "existing_test_failures": "Identify pre-existing failures separately from failures introduced by the implementation. Never conceal, ignore, or weaken failing tests.",
+    "unavailable_checks": "Report every required check that cannot be executed and explain why.",
+    "expected_result": "all_required_checks_pass"
+  },
+  "execution": {
+    "workflow": [
+      {
+        "step": "inspect",
+        "action": "Inspect repository structure, Git status, relevant files, project configuration, existing implementation, and tests."
+      },
+      {
+        "step": "analyze",
+        "action": "Identify requirements, business rules, dependencies, constraints, and potential edge cases."
+      },
+      {
+        "step": "plan",
+        "action": "Determine the smallest implementation satisfying the objective and acceptance criteria."
+      },
+      {
+        "step": "implement",
+        "action": "Implement the required changes while respecting repository conventions and scope boundaries."
+      },
+      {
+        "step": "test",
+        "action": "Add or update relevant tests and execute required validation commands."
+      },
+      {
+        "step": "verify",
+        "action": "Verify acceptance criteria, inspect the final diff, and distinguish new failures from pre-existing failures."
+      },
+      {
+        "step": "report",
+        "action": "Produce the required structured execution report with verification evidence."
+      }
+    ],
+    "failure_handling": {
+      "ambiguity_policy": "Use explicit requirements and repository evidence. Do not invent requirements. Report unresolved material ambiguities that prevent correct implementation.",
+      "preserve_existing_changes": true,
+      "inspect_errors_before_retrying": true,
+      "do_not_silently_skip_failed_checks": true,
+      "stop_on_unrecoverable_errors": true,
+      "stop_on_unavoidable_scope_violations": true,
+      "report_blockers": true,
+      "retry_policy": {
+        "max_attempts": 3,
+        "require_error_analysis_before_retry": true,
+        "prevent_identical_retries": true,
+        "preserve_attempt_history": true
+      }
+    }
+  },
+  "output": {
+    "format": "json",
+    "required_fields": {
+      "status": "completed",
+      "summary": "{{implementation_summary}}",
+      "modified_files": [
+        {
+          "path": "{{modified_file_path}}",
+          "change": "{{file_change_description}}"
+        }
+      ],
+      "acceptance_criteria_results": [
+        {
+          "criterion_id": "AC-001",
+          "status": "not_verified",
+          "evidence": "{{verification_evidence}}"
+        }
+      ],
+      "validation_results": [
+        {
+          "command": "{{executed_command}}",
+          "status": "not_executed",
+          "exit_code": null,
+          "details": "{{execution_details}}"
+        }
+      ],
+      "unresolved_issues": [
+        "{{unresolved_issue}}"
+      ],
+      "human_intervention": {
+        "required": false,
+        "reason": null,
+        "action_required": null,
+        "resume_condition": null
+      },
+      "execution_metadata": {
+        "attempt_count": 0,
+        "started_at": null,
+        "completed_at": null,
+        "base_commit": null,
+        "completion_commit": null,
+        "branch": null
+      }
+    },
+    "reporting_rules": [
+      "Return valid JSON without additional Markdown formatting.",
+      "Report only changes and results supported by actual execution evidence.",
+      "Never claim that a command, build, or test succeeded unless it was executed successfully.",
+      "Distinguish completed, blocked, and failed execution.",
+      "Report every failed or unexecuted required validation.",
+      "Identify pre-existing failures separately from implementation failures.",
+      "Include evidence for every acceptance criterion.",
+      "Do not omit unresolved issues.",
+      "Do not claim completion when mandatory acceptance criteria remain unsatisfied.",
+      "Update execution tracking using actual execution events.",
+      "Preserve execution evidence across retries and resumptions.",
+      "Never fabricate Git commits, timestamps, test results, or modified files.",
+      "Identify human intervention requirements explicitly.",
+      "Return null for unavailable metadata rather than inventing values."
+    ],
+    "status_definitions": {
+      "completed": "All mandatory requirements and acceptance criteria are satisfied, and all required validation checks pass.",
+      "blocked": "Execution cannot be completed because of an unresolved essential ambiguity, unavailable dependency, external blocker, or required human intervention.",
+      "failed": "Implementation or required validation failed and the task cannot be considered complete."
+    }
+  }
+}

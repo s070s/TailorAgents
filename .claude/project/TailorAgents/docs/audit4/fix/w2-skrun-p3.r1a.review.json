@@ -1,0 +1,23 @@
+{
+ "packet": "w2-skrun-p3",
+ "round": "r1a",
+ "verdict": "changes",
+ "issues": [
+  {
+   "task": "OAP-AUD4-W2-SKRUN-12",
+   "severity": "must",
+   "place": "core/skills/parallel-helpers/scripts/worktree.mjs:224",
+   "problem": "Tool folders that ignore themselves with their own .gitignore holding \"*\" (.pytest_cache, .ruff_cache, .mypy_cache, .venv made by Python 3.13 or uv) are reported as files that exist nowhere else, and the removal is refused, when the repo's own .gitignore does not list them. git status --ignored=matching then prints the contents (.venv/.gitignore, .venv/bin/), not the folder, and lostIgnoredFiles tests only basename(current), never the folders above it. TOOL_FOLDERS names exactly these folders and SKILL.md and reference.md say rebuildable files and caches do not count, so code and text disagree. The user is asked about cache files and pushed to --force, which also overrides the dirty check.",
+   "proof": "logs/w2s3-r1a-trial.log, part A2: only .pytest_cache with its standard .gitignore in the worktree; remove exits 1 with \"ignored\":[\".pytest_cache/.gitignore\",\".pytest_cache/README.md\",\".pytest_cache/v/cache/lastfailed\"]. logs/w2s3-r1a-trial3.log: the same with a real python3 -m venv .venv. logs/w2s3-r1a-trial2.log, part E: with the folders also in the root .gitignore the removal works.",
+   "change": "In lostIgnoredFiles return at once when any segment of ignoredPath is in TOOL_FOLDERS (ignoredPath.split(\"/\").some(...)); keep OUTPUT_FOLDERS as it is. Add a .pytest_cache with its own .gitignore \"*\" that the root .gitignore does not list to the test \"worktree remove takes a worktree whose ignored files can be rebuilt...\"."
+  },
+  {
+   "task": "OAP-AUD4-W2-SKRUN-13",
+   "severity": "should",
+   "place": "core/skills/windows-dev-env/reference.md:27",
+   "problem": "The new row promises that copy serves typecheck, tests and build in any repo with workspaces, and parallel-helpers/reference.md:96 says only that build output is missing. Dependencies that a workspace package keeps in its own node_modules (always with pnpm; with npm on a version conflict) are missing too: only the root node_modules is copied, and the package link now leads to the worktree's package, which has none. The package then fails to load, or falls back to another version in the root.",
+   "proof": "logs/w2s3-r1a-trial.log, part C: packages/shared/node_modules/dep links into .pnpm; after add --node-modules copy the app in the worktree stops with \"Cannot find module 'dep'\" from packages/shared/index.js, and add printed no warning.",
+   "change": "Extend the sentence in parallel-helpers/reference.md: the worktree's own packages have no build output and no node_modules of their own yet; where the repo has packages/*/node_modules (pnpm), run the package manager's install in the worktree. No code change needed."
+  }
+ ]
+}

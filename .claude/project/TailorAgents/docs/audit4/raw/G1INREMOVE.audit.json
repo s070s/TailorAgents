@@ -1,0 +1,641 @@
+{
+ "unit": "G1INREMOVE",
+ "read_full": [
+  "installer/remove.ps1",
+  "uninstall.ps1"
+ ],
+ "read_part": [
+  {
+   "path": "tests/install/uninstall.test.mjs",
+   "why": "test names of the whole file and the cases for changed values, backups, toolkit, -Keep and -KeepMcpServers"
+  },
+  {
+   "path": "installer/common.ps1",
+   "why": "path, JSON, config-dir, tree-copy and merge helpers the unit calls"
+  },
+  {
+   "path": "installer/apps.ps1",
+   "why": "package lists and app source"
+  },
+  {
+   "path": "clients/claude/install.ps1",
+   "why": "merge and clean-up steps"
+  },
+  {
+   "path": "clients/opencode/install.ps1",
+   "why": "merge and clean-up steps"
+  },
+  {
+   "path": "clients/copilot/install.ps1",
+   "why": "merge and clean-up steps"
+  },
+  {
+   "path": "clients/codex/install.ps1",
+   "why": "merge and clean-up steps"
+  },
+  {
+   "path": "core/skills/fresh-pc-setup/scripts/setup.ps1",
+   "why": "what the toolkit writes: profile, PATH, git config, tools"
+  },
+  {
+   "path": "docs/MANUAL.md",
+   "why": "section 4 and 5"
+  }
+ ],
+ "not_read": [],
+ "seeds": [],
+ "findings": [
+  {
+   "id": "R4-G1INREMOVE-01",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "High",
+   "reason": "Programs the owner had before are uninstalled without a question",
+   "title": "The toolkit part takes every known program on the PC, also ones the set-up never installed or chose",
+   "location": [
+    "uninstall.ps1:252",
+    "uninstall.ps1:253",
+    "uninstall.ps1:263",
+    "uninstall.ps1:675",
+    "uninstall.ps1:571",
+    "uninstall.ps1:4",
+    "install.ps1:95"
+   ],
+   "symbol": "Get-ToolkitCandidate",
+   "evidence": "uninstall.ps1:252 walks all of \"$Inventory['tools']\" and :263 only tests \"$installed.Contains($key)\". selection.json (chosen, optional) is read only in Save-SelectionWithout (:571). The inventory holds Google.Chrome, Docker.DockerDesktop, PostgreSQL.PostgreSQL.18, 7zip.7zip, Python.Python.3.14 as optional items. Line 4 promises \"Removes what install.ps1 set up\". Read, not run.",
+   "scenario": "The owner had Chrome, Docker Desktop and PostgreSQL long before and never chose those groups. \"-Parts toolkit -Tools all\" or \"-Parts app,toolkit -Keep git,node\" uninstalls all three with winget. A run with -Parts asks no question, and neither the plan lines nor the console pick list say which items the set-up brought. winget uninstall is not undone from the Recycle Bin.",
+   "root_cause": "Presence on the PC is taken as proof that the set-up installed the item; the install records the choice, but not what it really installed, and the uninstall does not even read the choice.",
+   "fix": "Let the install record the ids it really installed (absent before, present after) in selection.json. In the uninstall, let \"all\" and -Keep without -Tools take only those; list the rest as \"on this PC before the set-up\" and take them only when named one by one. For a PC without that record, use the chosen and essential ids and say that ownership is not known.",
+   "fix_files": [
+    "uninstall.ps1",
+    "install.ps1",
+    "core/skills/fresh-pc-setup/scripts/setup.ps1",
+    "docs/MANUAL.md"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "AGENTS_TEST_INSTALLED_PACKAGES with Google.Chrome and a selection.json without its group: -Tools all -DryRun must not print winget uninstall Google.Chrome.",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-G1INREMOVE-02",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Medium",
+   "reason": "git add -p stops working after a normal removal",
+   "title": "Removing delta or gh leaves git set to use them, so git add -p fails and pushes lose their login",
+   "location": [
+    "uninstall.ps1:526",
+    "uninstall.ps1:560",
+    "uninstall.ps1:561",
+    "docs/MANUAL.md:153",
+    "core/skills/fresh-pc-setup/scripts/setup.ps1:57",
+    "core/skills/fresh-pc-setup/scripts/setup.ps1:410"
+   ],
+   "symbol": "Clear-ToolSetting",
+   "evidence": "Clear-ToolSetting returns for every tool but mise and direnv. setup.ps1 sets core.pager=delta and interactive.diffFilter=\"delta --color-only\", and says itself: git prints \"cannot run delta\" for every diff otherwise. Run in a scratch repo with both keys and no delta: git diff printed \"error: cannot run delta\", git add -p ended with \"error: mismatched output from interactive.diffFilter\", exit 1.",
+   "scenario": "The set-up installed delta. uninstall -Parts toolkit -Tools delta reports success. From then on each git diff or git log in a terminal starts with an error, and git add -p cannot stage anything. With gh removed after gh auth setup-git, git's GitHub credential helper names a missing program. The manual only says \"git config stays\", not that git is broken by it.",
+   "root_cause": "Clear-ToolSetting undoes profile lines and the PATH entry, but not the git settings that name the removed program.",
+   "fix": "In Clear-ToolSetting: for delta, unset core.pager, interactive.diffFilter and delta.navigate while they still hold setup.ps1's values; for gh, unset the credential helper entries that call gh auth git-credential. Say each one. Correct the manual's \"git config stays\".",
+   "fix_files": [
+    "uninstall.ps1",
+    "docs/MANUAL.md"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Scratch HOME with a .gitconfig holding the three delta keys: a dry run of -Tools delta must list them; a value the owner changed stays.",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-G1INREMOVE-03",
+   "area": "1.1",
+   "area_name": "Correctness",
+   "severity": "Medium",
+   "reason": "Leftover rules and a false \"changed on this PC\" after a normal pull",
+   "title": "After a git pull, the uninstall takes values the set-up wrote for the owner's own",
+   "location": [
+    "installer/remove.ps1:286",
+    "installer/remove.ps1:298",
+    "installer/remove.ps1:306",
+    "clients/claude/install.ps1:80",
+    "clients/claude/install.ps1:81",
+    "clients/claude/install.ps1:16",
+    "installer/remove.ps1:332"
+   ],
+   "symbol": "Select-NonRepoValue, Clear-RepoEntry",
+   "evidence": "The live config is compared only with a fresh render of today's checkout: remove.ps1:306 walks \"$Incoming.Keys\", :298 needs an equal value. Claude's lists of former rules ($RetiredDenyRules, $RetiredAllowRules, $RetiredEnvValues), which prove that earlier versions wrote other values, are used in Merge-Setting only, not in Clear-ClientConfig. Read, not run.",
+   "scenario": "The owner pulls a version that changed the model or an MCP server version and dropped some deny rules, then runs uninstall -Parts setup. The old model and server are reported as \"kept (changed on this PC)\" although the owner changed nothing, repo-files.json stays and the set-up still counts as present. The dropped rules and keys stay in settings.json with no line at all, so for example an old git stash or git clean deny rule goes on blocking.",
+   "root_cause": "The install does not record the values it wrote to the JSON configs. Codex has the same gap in its TOML block (R4-TLTOML-08); the JSON clients need their own fix.",
+   "fix": "Save the repo part that each merge wrote (a small JSON record beside repo-files.json, secrets left out) and let Clear-RepoJson and Clear-RepoEntry use that record; without one use the current render plus the retired lists.",
+   "fix_files": [
+    "installer/remove.ps1",
+    "installer/common.ps1",
+    "clients/claude/install.ps1",
+    "clients/copilot/install.ps1",
+    "clients/opencode/install.ps1"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot"
+   ],
+   "test_idea": "Install from tree A, change model and drop one deny rule in tree B, uninstall from B: neither value may stay or be called changed.",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-G1INREMOVE-04",
+   "area": "1.8",
+   "area_name": "Data integrity",
+   "severity": "Medium",
+   "reason": "A protection the owner set himself disappears silently",
+   "title": "Own settings and deny rules that equal the repo's, or that the install replaced, are gone after the uninstall and nothing says so",
+   "location": [
+    "installer/remove.ps1:282",
+    "installer/remove.ps1:294",
+    "installer/remove.ps1:298",
+    "docs/MANUAL.md:121",
+    "installer/common.ps1:1242"
+   ],
+   "symbol": "Select-NonRepoValue",
+   "evidence": "remove.ps1:282: \"a value equal to the repo's\" goes; :294 drops every list item the repo also has. MANUAL.md:121: \"Your own keys, hooks, servers and text stay.\" Save-MergedJson calls Backup-File without -KeepOwnEdit, so a later install that changes the file deletes the backup from before the first install. Read, not run.",
+   "scenario": "Before the set-up the owner had \"model\": \"opus\", an own effortLevel and an own deny rule Read(**/.env). The install replaced the first two and merged the third with the same repo rule. Uninstall -Parts setup removes all three. Claude then runs on default settings and may read .env again, although the owner had blocked that before. The run prints only \"reduced: settings.json\".",
+   "root_cause": "The install does not record which repo values were already there or what it replaced, so the uninstall cannot tell them apart and does not say so. R4-INREMOVE-06 covers only the whole-file CLAUDE.md and AGENTS.md.",
+   "fix": "At the first merge record, per path, that a value was there before (and for non-secret values the old one). On uninstall keep an equal value or list item that was there before, and name replaced values in a step. Until then correct MANUAL.md:121 and print a step that names the oldest config backup.",
+   "fix_files": [
+    "installer/remove.ps1",
+    "installer/common.ps1",
+    "docs/MANUAL.md"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot"
+   ],
+   "test_idea": "settings.json with own deny Read(**/.env) and model opus, then install and uninstall: the deny rule must still be there and a line must name the replaced model.",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-G1INREMOVE-05",
+   "area": "1.1",
+   "area_name": "Correctness",
+   "severity": "Medium",
+   "reason": "Most OpenCode users set these models as told, and all keep three broken agents",
+   "title": "OpenCode's agents.<name>.model entries stay after the uninstall, although the comment says they go",
+   "location": [
+    "clients/opencode/install.ps1:106",
+    "clients/opencode/install.ps1:130",
+    "clients/opencode/install.ps1:95",
+    "clients/opencode/install.ps1:503",
+    "clients/opencode/install.ps1:34"
+   ],
+   "symbol": "Clear-OpenCodeConfig",
+   "evidence": "install.ps1:106 takes the repo's agents from \"$incoming['agents']\", but clients/opencode/files/opencode.json has no agents key, so $repoAgents is always empty and Clear-RepoEntry at :130 never removes one. The comment at :95 says \"The repo's MCP servers and agents go whole\". Read, not run.",
+   "scenario": "The install tells the owner to set agents.searcher.model, agents.implementer.model and agents.reviewer.model, and -AgentModel writes them. After uninstall -Parts setup the files agents/*.md are gone, but opencode.json still holds the three entries with only a model. By the installer's own comment (:34) such an entry is \"an agent of its own with only a model\", so searcher and reviewer remain without their instructions and read-only limits. No line lists them.",
+   "root_cause": "The agents are defined by the rendered agents/*.md files, but the clean-up looks for them in the JSON template.",
+   "fix": "Build $repoAgents from the rendered tree's agents/*.md names (an empty object each) as well as from the template, so an entry with only a model goes; an entry with other keys of the owner stays and is listed.",
+   "fix_files": [
+    "clients/opencode/install.ps1"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "opencode"
+   ],
+   "test_idea": "Install with -AgentModel searcher=x/y, uninstall -Parts setup: opencode.json must have no agents key.",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-G1INREMOVE-06",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Medium",
+   "reason": "All mise tools and the guard hooks of the clients that stay stop working",
+   "title": "When mise's tools cannot be listed, the uninstall reads that as \"nobody needs mise\" and removes it",
+   "location": [
+    "uninstall.ps1:330",
+    "uninstall.ps1:334",
+    "uninstall.ps1:292",
+    "installer/apps.ps1:52",
+    "installer/apps.ps1:60",
+    "installer/apps.ps1:62"
+   ],
+   "symbol": "Get-ToolNeed, Add-InstalledPackageSource",
+   "evidence": "apps.ps1:60 returns silently when mise is not on PATH, and :62 turns unreadable output into $null without an issue; npm is the same (:52, :54). Only winget adds an issue. uninstall.ps1:334 then finds no \"mise:\" entry, so mise counts as free. mise itself is found through winget export. uninstall.ps1 never refreshes PATH; setup.ps1 notes that Windows can start a window with an outdated PATH. Read, not run.",
+   "scenario": "The terminal was opened before the set-up added the mise folder to PATH, or mise's global config has an error. The owner removes one client's set-up with -Tools all while another client stays. Node is not found, so nothing refuses for it. winget uninstalls mise and the shims leave the user PATH, and with them go Node and every mise tool of the PC. The guard hooks of the client that stays no longer run.",
+   "root_cause": "\"Could not be read\" and \"none installed\" give the same empty result, and the reason that a set-up needs Node is attached to the node item only, not to mise.",
+   "fix": "Add an issue and remember the source as unknown when mise or npm is absent from PATH or gives no readable list although winget lists mise. Refuse mise and node while their source is unknown. Refresh the session PATH from the registry before the inventory is read.",
+   "fix_files": [
+    "uninstall.ps1",
+    "installer/apps.ps1"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "A test variable that marks the mise source as unreadable with jdx.mise listed: -Tools mise must be refused with that reason.",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-G1INREMOVE-07",
+   "area": "1.8",
+   "area_name": "Data integrity",
+   "severity": "Medium",
+   "reason": "Rollback data and unfinished work go under a harmless label",
+   "title": "The temp part removes undo files and worktrees, but the question calls the folder logs, caches and browser profiles",
+   "location": [
+    "uninstall.ps1:143",
+    "uninstall.ps1:736",
+    "docs/MANUAL.md:123",
+    "core/skills/windows-pc-diagnose/SKILL.md:26",
+    "core/skills/windows-pc-diagnose/SKILL.md:28",
+    "core/rules/tests.md:11",
+    "core/skills/re-start/scripts/re_workspace.py:9"
+   ],
+   "symbol": "Get-ClientInventory, temp part",
+   "evidence": "uninstall.ps1:143 says \"(logs, caches, browser profiles)\". The repo's own skills put other things there: windows-pc-diagnose exports registry keys to \"<temp>\\<name>.reg\" and netsh settings to \"<temp>\\net.txt\" as the only way back, tests.md makes \"a <temp> worktree of HEAD\", re-start keeps copies, dumps and decompiled code in <temp>/re/<target>/.",
+   "scenario": "An agent fixed a Windows problem and left the registry export in the temp folder. Weeks later the owner answers y to the temp question, or uses the recipe -Parts setup,backups,temp, and empties the Recycle Bin. The undo file for the registry change is gone. A worktree with uncommitted test work goes the same way, and its repo keeps a dead worktree entry.",
+   "root_cause": "The part takes the whole folder without looking in it, and its text was written before the skills stored work there.",
+   "fix": "List what is not log, cache or profile (*.reg, net.txt, re/, folders with a .git entry) in the plan and the question. Keep those unless the owner confirms or passes a switch. Name them in MANUAL.md. Better also: let windows-pc-diagnose store its undo files outside temp.",
+   "fix_files": [
+    "uninstall.ps1",
+    "docs/MANUAL.md",
+    "core/skills/windows-pc-diagnose/SKILL.md"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "A temp folder with x.reg and a folder with a .git file: the plan names both, and -Parts temp keeps them.",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-G1INREMOVE-08",
+   "area": "1.17",
+   "area_name": "User messages",
+   "severity": "Medium",
+   "reason": "The owner consents to a deletion on a false promise",
+   "title": "The last question promises that everything goes to the Recycle Bin, although programs and tools are uninstalled for good",
+   "location": [
+    "uninstall.ps1:705",
+    "uninstall.ps1:23",
+    "uninstall.ps1:789",
+    "uninstall.ps1:491",
+    "uninstall.ps1:492",
+    "uninstall.ps1:511",
+    "uninstall.ps1:512",
+    "uninstall.ps1:519",
+    "clients/codex/install.ps1:64",
+    "docs/MANUAL.md:150"
+   ],
+   "symbol": "run section",
+   "evidence": "uninstall.ps1:705: \"Go ahead (everything removed goes to the Recycle Bin)?\"; :789: \"anything removed is in the Recycle Bin\". The same run calls winget uninstall (:491, :513), npm uninstall -g (:492), claude plugin uninstall (:511), mise unuse -g (:512), Uninstall-Module (:519) and Remove-Item for the codex.exe link.",
+   "scenario": "In a console the owner picks the ChatGPT desktop app and some tools in the list, reads the question and answers y, because everything can be fetched back. The app's own data may go with it (the script's own note at :148 says so, but in this flow it is printed only in the plan), and none of the programs, plugins or modules is in the Recycle Bin. The closing line repeats the promise.",
+   "root_cause": "The sentence dates from the file parts and was kept when the programs and the toolkit joined.",
+   "fix": "Build the text from the plan: files and folders go to the Recycle Bin; name the programs, tools and plugins that are uninstalled and must be installed again. Correct :23, :789 and MANUAL.md:150 the same way.",
+   "fix_files": [
+    "uninstall.ps1",
+    "docs/MANUAL.md"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Capture the prompt with one program picked: it must not claim the Recycle Bin for it.",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-G1INREMOVE-09",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Low",
+   "reason": "Kept servers stop starting; the repo's own ones are off by default",
+   "title": "Node and uv may go although kept MCP servers or plugins start with npx or uvx",
+   "location": [
+    "uninstall.ps1:320",
+    "uninstall.ps1:325",
+    "uninstall.ps1:328",
+    "uninstall.ps1:338",
+    "clients/copilot/files/mcp-config.json:5",
+    "docs/MANUAL.md:139"
+   ],
+   "symbol": "Get-ToolNeed",
+   "evidence": "Get-ToolNeed('node') knows set-ups, npm client programs and mise or npm tools; it never looks at $KeepMcpServers, at the servers in the configs or at Claude plugins. The repo's kept servers run \"npx -y @playwright/mcp\" and \"uvx --from ... ghidra-mcp\". The plugin items in the inventory have no needs entry. Read, not run.",
+   "scenario": "uninstall -Clients all -Parts setup,toolkit -KeepMcpServers -Tools node,uv: the servers stay \"as the PC's own\", Node and uv go in the same run, and every kept server fails at its next start. The owner's own npx servers and the Playwright plugin of Claude fail the same way. The check at the end prints ok.",
+   "root_cause": "The list of what needs a runtime leaves out the MCP servers and plugins, even those this run was told to keep.",
+   "fix": "Read the commands in the native configs that stay (npx, npm, node, uvx, uv) and add them to the reasons for node and uv. Give the plugin items that start a server a needs entry.",
+   "fix_files": [
+    "uninstall.ps1",
+    "installer/remove.ps1"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "-KeepMcpServers with -Tools node,uv -DryRun: both must be refused with the server names.",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-G1INREMOVE-10",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Low",
+   "reason": "Own tools of one language break",
+   "title": "Ruby may go although the PC's own gem: tools need it",
+   "location": [
+    "uninstall.ps1:100",
+    "uninstall.ps1:297",
+    "uninstall.ps1:344",
+    "docs/MANUAL.md:153",
+    "core/skills/fresh-pc-setup/inventory.json:224"
+   ],
+   "symbol": "$BackendNeeds",
+   "evidence": "uninstall.ps1:100 maps npm:, pipx:, dotnet:, go: and cargo: to a runtime; gem: is missing, although the inventory installs gem:rubocop, gem:rspec and others with needs ruby-runtime. Get-OwnToolDependent (:297) knows only the prefixes in that map.",
+   "scenario": "The owner installed gem:jekyll with mise. uninstall -Tools ruby-runtime finds no dependent, because jekyll is not an inventory item and gem: is unknown, and winget removes Ruby. jekyll stops working. For an own npm: or pipx: tool the same call is refused with the tool's name.",
+   "root_cause": "The map of backends was not extended when the gem: items joined the inventory.",
+   "fix": "Add 'gem:' = 'ruby-runtime' to $BackendNeeds, and a test that every backend prefix in inventory.json is in the map.",
+   "fix_files": [
+    "uninstall.ps1",
+    "tests/install/uninstall.test.mjs"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "AGENTS_TEST_INSTALLED_PACKAGES=RubyInstallerTeam.RubyWithDevKit.4.0,mise:gem:jekyll: -Tools ruby-runtime must be refused, naming gem:jekyll.",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-G1INREMOVE-11",
+   "area": "1.8",
+   "area_name": "Data integrity",
+   "severity": "Low",
+   "reason": "Small loss, against the manual",
+   "title": "Keys the owner added to one of the repo's MCP servers go without a word",
+   "location": [
+    "installer/remove.ps1:322",
+    "installer/remove.ps1:333",
+    "installer/remove.ps1:345",
+    "docs/MANUAL.md:121",
+    "clients/copilot/install.ps1:72",
+    "clients/opencode/install.ps1:124"
+   ],
+   "symbol": "Clear-RepoEntry",
+   "evidence": "remove.ps1:333 compares only \"$repoEntry.Keys\"; keys that exist only in the live entry are never looked at, and :345 removes the entry whole. MANUAL.md:121 says \"Your own keys (...) stay\", and :135 that changed values are listed. Read, not run.",
+   "scenario": "The owner added \"timeout\", \"cwd\" or an own env variable with a token to the playwright server in Copilot's mcp-config.json. The uninstall removes the entry with them. It prints no \"changed on this PC\" line, makes no copy in the backup folder and the dry run says nothing. Only the binned old config still has them.",
+   "root_cause": "Only a changed repo key counts as a change of the PC; an added key does not.",
+   "fix": "Collect live keys that are neither in the repo entry nor equal to it. Without -RemoveChanged keep the entry and report \"<entry>.<key> (added on this PC)\"; with it back the config up first, as for changed values. At least print the names of the keys that go.",
+   "fix_files": [
+    "installer/remove.ps1",
+    "docs/MANUAL.md"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "copilot",
+    "opencode"
+   ],
+   "test_idea": "Copilot playwright with an extra timeout: a run without -RemoveChanged lists it as kept.",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-G1INREMOVE-12",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Low",
+   "reason": "A failed run removes parts it says it kept",
+   "title": "A config that could not be read still loses the files its clean-up depends on",
+   "location": [
+    "clients/opencode/install.ps1:85",
+    "clients/opencode/install.ps1:91",
+    "clients/copilot/install.ps1:55",
+    "uninstall.ps1:426",
+    "uninstall.ps1:428",
+    "docs/MANUAL.md:156"
+   ],
+   "symbol": "Clear-ClientConfig",
+   "evidence": "OpenCode's Clear-ClientConfig calls \"Clear-GeneratedFile $RuleRecordName\" (:91) and Copilot's removes the hook file (:55) whatever happened to the config before. uninstall.ps1:428 then says \"its set-up files stayed\". Read, not run.",
+   "scenario": "opencode.json has a comment, so it is left alone. In the same step opencode-repo-rules.json goes to the Recycle Bin. The owner removes the comment and, after a pull, runs install or uninstall again: without the record every rule of the earlier version counts as the owner's own and stays for good. In Copilot the guard hook file goes while the message says that the set-up files stayed, so the guards are off without a word.",
+   "root_cause": "The steps inside Clear-ClientConfig do not look at whether the config step before them failed.",
+   "fix": "Return from Clear-ClientConfig when an issue was added by the config step, before the rule record or the hook file is removed.",
+   "fix_files": [
+    "clients/opencode/install.ps1",
+    "clients/copilot/install.ps1"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "opencode",
+    "copilot"
+   ],
+   "test_idea": "opencode.json with a comment: after a failed uninstall opencode-repo-rules.json must still exist; the same for hooks/tailor-agents.json.",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-G1INREMOVE-13",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Low",
+   "reason": "Only with links in the folder and in a run that is not interactive",
+   "title": "The size check follows folder links, so it counts foreign files and can run without end",
+   "location": [
+    "installer/remove.ps1:94",
+    "installer/remove.ps1:95",
+    "installer/remove.ps1:97",
+    "installer/remove.ps1:99",
+    "installer/remove.ps1:112",
+    "installer/remove.ps1:133"
+   ],
+   "symbol": "Get-PathSize",
+   "evidence": "Get-PathSize lists files with RecurseSubdirectories and AttributesToSkip = 0; Move-PathToBin's own Get-ChildItem -Recurse does not follow links. Own snippet with the same options: a link to a folder with 1,000,000 bytes was counted in full, where Get-ChildItem found 0 files; a folder with 1 file and three links to its parent gave 265,721 files in 9 seconds and was still going.",
+   "scenario": "The temp folder holds a worktree whose node_modules is a junction to the main one, or a pnpm node_modules full of junctions. In a run that is not interactive the size check counts the linked files again for every link: the folder is refused as \"larger than the Recycle Bin\" although it is small, or the uninstall hangs at \"--- temp folder\" when links form a circle. The shell would only move the links.",
+   "root_cause": "The .NET enumeration follows junctions and symbolic links unless ReparsePoint is skipped.",
+   "fix": "Set AttributesToSkip to ReparsePoint (hidden and system files stay counted).",
+   "fix_files": [
+    "installer/remove.ps1"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "A trash test with a junction to a folder above the size limit: the folder must go, and the link's target must stay.",
+   "windows_only": false,
+   "verified_live": true
+  },
+  {
+   "id": "R4-G1INREMOVE-14",
+   "area": "1.1",
+   "area_name": "Correctness",
+   "severity": "Low",
+   "reason": "The preview hides a refusal that is known beforehand",
+   "title": "The dry run lists files as going that the real run refuses",
+   "location": [
+    "installer/remove.ps1:124",
+    "installer/remove.ps1:128",
+    "installer/remove.ps1:133",
+    "installer/remove.ps1:186",
+    "docs/MANUAL.md:33"
+   ],
+   "symbol": "Move-ToRecycleBin",
+   "evidence": "remove.ps1:124: \"if ($existing.Count -eq 0 -or $DryRun) { return @() }\" comes before the checks for a too long path (:128) and for the bin's limit or a drive without a bin (:133), so :186 prints \"would remove\". MANUAL.md:33 says a dry run shows \"what it would do\". Read, not run.",
+   "scenario": "The bin is turned off for the drive, or the temp folder is larger than it. The dry run lists everything as \"would remove\" and exits 0. The real run cleans the config, then keeps the files with one issue each and exits 1, so the set-up is half removed. The owner had checked first, as the manual advises.",
+   "root_cause": "The early return for a dry run stands before the read-only checks.",
+   "fix": "Run both checks in a dry run too and return the refused paths, with \"would stay: <reason>\" lines; skip only the move itself.",
+   "fix_files": [
+    "installer/remove.ps1"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "AGENTS_TEST_RECYCLE_CAPACITY_MB=1 with a 2 MB file in the temp folder: the dry run must name the sizes.",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-G1INREMOVE-15",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Low",
+   "reason": "Rare; the leftover entry needs a hand edit",
+   "title": "A folder in use at the very end leaves the removed client in clients.json for good",
+   "location": [
+    "installer/remove.ps1:204",
+    "uninstall.ps1:477",
+    "uninstall.ps1:478",
+    "uninstall.ps1:480",
+    "uninstall.ps1:739",
+    "uninstall.ps1:770",
+    "uninstall.ps1:593"
+   ],
+   "symbol": "Clear-EmptyFolder, Uninstall-ClientSetup",
+   "evidence": "Clear-EmptyFolder calls Remove-Item without a try (remove.ps1:204) under ErrorActionPreference Stop. uninstall.ps1:477 has removed repo-files.json before :478 calls it, and only :480 adds the client to $RemovedSetups. :593 removes the shared folder outside any catch. Read, not run.",
+   "scenario": "A terminal or Explorer window stands in ~/.claude/skills/<name>. Windows refuses to delete that empty folder, the exception ends the client's part: its backups and temp parts are skipped, and clients.json keeps its entry. The next run finds no repo-files.json, so the set-up is not offered again, and the guards of the other clients go on protecting the folders of a client that is gone.",
+   "root_cause": "Removing an empty folder is only tidying, but its failure counts as a failure of the whole client, after the record is gone.",
+   "fix": "Catch the error in Clear-EmptyFolder (and at :593) and only name the folder that stayed. Remove repo-files.json last.",
+   "fix_files": [
+    "installer/remove.ps1",
+    "uninstall.ps1"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Hold an empty set-up folder open as the current folder of a child process: the client must leave clients.json and the backups part must run.",
+   "windows_only": true,
+   "verified_live": false
+  },
+  {
+   "id": "R4-G1INREMOVE-16",
+   "area": "1.7",
+   "area_name": "Reliability",
+   "severity": "Low",
+   "reason": "A removed tool is installed again and agents are told that it is there",
+   "title": "A removed tool stays in the choice of the clients that keep their set-up and comes back through the skill",
+   "location": [
+    "uninstall.ps1:568",
+    "uninstall.ps1:570",
+    "uninstall.ps1:771",
+    "installer/common.ps1:946",
+    "installer/common.ps1:917",
+    "core/skills/fresh-pc-setup/scripts/setup.ps1:124"
+   ],
+   "symbol": "Save-SelectionWithout",
+   "evidence": "Save-SelectionWithout edits selection.json only. The same choice also stands in each client's pc-profile.json (common.ps1:946) and in rules/machine.md (:917), and setup.ps1:124 reads \"$pcProfile['selection']['optional']\" when it runs without -Only. Read, not run.",
+   "scenario": "uninstall -Parts toolkit -Tools shellcheck while Claude's set-up stays. machine.md, which loads in every session, still says that shellcheck is chosen here. When the fresh-pc-setup skill next runs setup.ps1 to repair the toolkit, it reads pc-profile.json and installs shellcheck again, which the comment at :568 says the function prevents for the next install.",
+   "root_cause": "The choice is stored in three places and the uninstall updates one.",
+   "fix": "Take the removed names out of pc-profile.json (selection.chosen and selection.optional) and write machine.md anew for each client whose set-up stays, or let setup.ps1 read selection.json first.",
+   "fix_files": [
+    "uninstall.ps1",
+    "core/skills/fresh-pc-setup/scripts/setup.ps1"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "Remove a chosen optional tool with one set-up left: its name must be in neither pc-profile.json nor machine.md.",
+   "windows_only": false,
+   "verified_live": false
+  },
+  {
+   "id": "R4-G1INREMOVE-17",
+   "area": "1.17",
+   "area_name": "User messages",
+   "severity": "Low",
+   "reason": "A part of the request is dropped silently",
+   "title": "-Tools without the toolkit part is ignored without a word",
+   "location": [
+    "uninstall.ps1:38",
+    "uninstall.ps1:660",
+    "uninstall.ps1:671",
+    "uninstall.ps1:674",
+    "docs/MANUAL.md:136"
+   ],
+   "symbol": "run section",
+   "evidence": "$Tools is read only inside \"if ($toolkitWanted)\" (:671, :674) and in the -KeepApps check (:629). A -Keep name in the same case is checked and refused (:670). Read, not run.",
+   "scenario": "uninstall -Clients codex -Parts setup,app -Tools hyperfine: the set-up and the programs go, hyperfine stays, no line mentions it and the exit code is 0. A misspelt tool name goes unnoticed too. R4-INREMOVE-04 is the console run without -Parts; this is the run with -Parts and needs its own check.",
+   "root_cause": "The options are not checked against each other at the start, apart from -KeepApps.",
+   "fix": "Stop at the start when -Tools is given with -Parts that lack toolkit: \"-Tools needs the toolkit part\".",
+   "fix_files": [
+    "uninstall.ps1"
+   ],
+   "fix_skill": "none",
+   "clients": [
+    "claude",
+    "opencode",
+    "copilot",
+    "codex"
+   ],
+   "test_idea": "-Parts setup -Tools hyperfine -DryRun must end with an error that names the missing part.",
+   "windows_only": false,
+   "verified_live": false
+  }
+ ]
+}

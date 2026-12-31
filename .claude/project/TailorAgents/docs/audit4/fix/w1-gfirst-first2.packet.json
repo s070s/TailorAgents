@@ -1,0 +1,64 @@
+{
+ "packet": "w1-gfirst-first2",
+ "clone": "/home/user/a4/wt/chains/w1-gfirst",
+ "base": "e8babc0d71a17c4f8d326c7f7ae2cf4303cb9c3a",
+ "two_reviewers": true,
+ "plan": "/home/user/a4/work/guard-plan.json (mechanisms: candidate-values, variable-operator-reader)",
+ "plan_note": "Candidate store and one shared ${NAME<op>word} reader. Start with the quoted \"$( )\" order in analyzeText: f=.env; x=\"$(cat \"$f\")\" passes today while x=$(cat $f) is refused (trial logs/gp1.log, gp2.log); it is in no finding, so report it as a new one and give it cases. Foreign roots do not read the store (D-20).",
+ "files": [
+  "core/hooks/cc/foreign.js",
+  "core/hooks/cc/pre-bash.js",
+  "core/hooks/cc/secrets.js",
+  "core/hooks/cc/spellings.js",
+  "tests/core/pre-bash.cases.json"
+ ],
+ "tied_files": [
+  "tests/core/pre-bash.cases.json",
+  "tests/hooks/pre-bash.test.mjs",
+  "tests/codex/adapter.test.mjs",
+  "tests/copilot/adapter.test.mjs",
+  "tests/opencode/guard-core.test.mjs",
+  "docs/PARITY.md",
+  "clients/claude/phrases.json",
+  "clients/opencode/phrases.json",
+  "clients/copilot/phrases.json",
+  "clients/codex/phrases.json"
+ ],
+ "tasks": [
+  {
+   "task": "OAP-AUD4-W1-GUARD-46",
+   "severity": "High",
+   "findings": [
+    "R4-PB5-V1"
+   ]
+  },
+  {
+   "task": "OAP-AUD4-W1-GUARD-34",
+   "severity": "High",
+   "findings": [
+    "R4-G1PB5-01"
+   ]
+  },
+  {
+   "task": "OAP-AUD4-W1-GUARD-19",
+   "severity": "High",
+   "findings": [
+    "R4-SWPWSH-01"
+   ]
+  },
+  {
+   "task": "OAP-AUD4-W1-GUARD-05",
+   "severity": "High",
+   "findings": [
+    "R4-G2HKROOTS-01"
+   ]
+  },
+  {
+   "task": "OAP-AUD4-W2-GUARD-61",
+   "severity": "Medium",
+   "findings": [
+    "R4-G1PB5-06"
+   ]
+  }
+ ]
+}

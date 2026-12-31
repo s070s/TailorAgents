@@ -1,0 +1,45 @@
+{
+ "packet": "w3-skre-p4",
+ "clone": "/home/user/a4/wt/chains/w3-skre",
+ "base": "2dd85bacc76e1b2770aa8e6f4facf1cb01d2d658",
+ "two_reviewers": false,
+ "files": [
+  "core/skills/re-start/scripts/re_workspace.py",
+  "core/skills/re-triage/scripts/triage.py",
+  "core/skills/re-verify/SKILL.md",
+  "core/skills/re-verify/scripts/parity.py",
+  "tests/core/re-scripts.test.mjs",
+  "tests/core/re-verify.test.mjs"
+ ],
+ "tied_files": [
+  "tests/core/pre-bash.cases.json",
+  "tests/render-fresh/claude.paths.txt",
+  "tests/render-fresh/opencode.paths.txt",
+  "tests/render-fresh/copilot.paths.txt",
+  "tests/render-fresh/codex.paths.txt",
+  "docs/PARITY.md",
+  "clients/claude/phrases.json",
+  "clients/opencode/phrases.json",
+  "clients/copilot/phrases.json",
+  "clients/codex/phrases.json"
+ ],
+ "tasks": [
+  {
+   "task": "OAP-AUD4-W3-SKRE-14",
+   "severity": "Low",
+   "findings": [
+    "R4-SKREA2-16",
+    "R4-SKREA2-17"
+   ]
+  },
+  {
+   "task": "OAP-AUD4-W3-SKRE-15",
+   "severity": "Low",
+   "findings": [
+    "R4-SKREB-06",
+    "R4-SKREB-07",
+    "R4-SKREB-08"
+   ]
+  }
+ ]
+}

@@ -1,0 +1,15 @@
+{
+ "packet": "w2-skrest-p2",
+ "round": "r1b",
+ "verdict": "ok",
+ "issues": [
+  {
+   "task": "OAP-AUD4-W2-SKREST-11",
+   "severity": "should",
+   "place": "core/skills/stop-stale-processes/scripts/stale-processes.mjs:442",
+   "problem": "With no STOP line the last line of the list has no verb, because \"stops\" stands only in the optional --stop part; it also offers --stop-ids when there is no ASK line at all.",
+   "proof": "Trial logs/skrest-p2-r1b-t1.log, cases \"empty list\" and \"only ask\": \"nothing was stopped (list only): --stop-ids <pid,pid> the ASK lines the user approved\", the first with \"sure: 0  unsure: 0\".",
+   "change": "Write \"--stop-ids <pid,pid>${age} stops the ASK lines the user approved\", and print each part only when the list has such lines."
+  }
+ ]
+}

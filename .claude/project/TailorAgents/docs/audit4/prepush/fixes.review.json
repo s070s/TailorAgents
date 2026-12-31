@@ -1,0 +1,48 @@
+{
+  "slice": "fixes",
+  "verdict": "ok",
+  "issues": [
+    {
+      "severity": "should",
+      "place": "core/hooks/cc/pre-bash.js:7512 with 6323-6331 and 6356-6359",
+      "problem": "Codex only: a PowerShell comparison with a loop variable that may be .codex/config.toml is now refused as a write. checkSwitchSettingsWrites takes the variable at the start of an expression for a command name, and guardUse answers 'write' for every name it does not know. 9fa6b8d opens this for candidate values; f28c3d0 (also in this push) already did it for the literal path. Kept as should: a rare form, one client, it errs on the safe side, and reading, testing, listing, staging and copying the file away still pass.",
+      "proof": "By reading, not run. Codex: foreach ($f in @('.codex/config.toml','AGENTS.md')) { if ($changed -contains $f) { 'x' } }. For the command [$changed, -contains, $f] the word $f has the two texts as candidates. mayBeRefused('.codex/config.toml') is now true (7512), so checkCandidateReading runs checkSwitchSettingsWrites (7591). start is 0, the path at index 2 passes 6357, and writesSwitchSettings('$changed') reaches the last line of guardUse (5806), 'write': refused with 'a shell command writes .codex/config.toml'. Literal form: git diff --name-only | Where-Object { $_ -eq '.codex/config.toml' } takes the same lines at 8998. origin/main returns at once for Codex (guardSwitches is empty) and lets both pass. Claude and Copilot: isSwitchFile equals isSwitchSettingsFile there (no tomlGuardSwitches), so 9fa6b8d changes nothing. OpenCode has no switches: only readings that could not refuse fall away.",
+      "change": "In checkSwitchSettingsWrites return before the word check for a PowerShell expression: words[start] starts with $, no & before it, and args[0] is a comparison operator (-eq, -ne, -like, -match, -contains, -in and their not/i/c forms) or the in of a foreach head. Add both commands above as cases with @@TOML_SWITCH@@, expect 0."
+    },
+    {
+      "severity": "should",
+      "place": "core/hooks/cc/pre-bash.js:8869-8875",
+      "problem": "One form of foreground wait over 30 s passes now that both origin/main and the commit before 9a6fa9d refused: the shell text before the $( ) waits itself and also runs the words after the $( ) (\"$@\"). Both waits are real, but the longest reading counts, not their sum. Kept as should: a contrived form, and a wait is no damage.",
+      "proof": "By reading, not run. Bash: sh -c 'sleep 20; docker exec \"$@\"' _ $(docker ps -q) sleep 20 waits 40 s. As written: analyzeNestedShell reads the text, 20 s. The reading [sleep, 20] from commandsInArguments starts again at waitedBefore (0): 20 s. longest = 20, no refusal; no policy entry asks for docker exec. checkLongSleep finds neither sleep in the raw text (a quote and a ) are no STATEMENT_START). Before 9a6fa9d the two were added: 40, refused. On origin/main the words after the ) were a command of their own: 20 + 20, refused. No other form was found: sleepSeconds is never below the as-written total, commands before and after still add up, several $( ) give readings that are each the end of the one before, and loops and functions are counted by the raw-text checks, which did not change.",
+      "change": "Add the waits of a reading to those of the command as written when a nested shell's text (nestedShellCommand) stands before the first afterGroup word; else keep the longest. Or leave it and name the limit in the comment."
+    },
+    {
+      "severity": "should",
+      "place": "core/hooks/cc/pre-bash.js:8861-8866",
+      "problem": "The PowerShell reading just above has the fault that 9a6fa9d repairs for bash. It restores sleepSeconds after readAlso(whole), but starts it from the total that already holds the waits of the command as written, so they count twice inside the reading and a 20 s wait is refused. Not from these three commits (cf0448a7), but from this push.",
+      "proof": "By reading, not run. PowerShell: bash -c \"sleep 20; ls\" (Get-Location) x. As written: 20 s (nested shell text). withWordsAfterGroups returns a longer command, because the word x follows the group. readAlso(whole) reads the same text again: 20 + 20 = 40 > 30, stop at 8795. origin/main has no such reading (withGroupArguments adds only quoted literals) and counts 20: allowed. It needs shell text before the ( ) and a word or a second group after it; docker exec (docker ps -q) bash -c \"sleep 20\" is fine.",
+      "change": "Set context.sleepSeconds = waitedBefore before readAlso(whole); the restore after it stays. Add the command above as a PowerShell case, expect 0."
+    },
+    {
+      "severity": "old",
+      "place": "core/hooks/cc/pre-bash.js:9089 and 9141-9145",
+      "problem": "A wait in a nested shell behind a prefix word is lost for the commands after it: withPrefixAssignments gives the text a copy of the context, and only confirmation and definesFunction are handed back. timeout 60 bash -c \"sleep 20\"; sleep 20 waits 40 s and passes.",
+      "proof": "Same lines on origin/main.",
+      "change": "Hand sleepSeconds back to lineContext too."
+    },
+    {
+      "severity": "old",
+      "place": "core/hooks/cc/pre-bash.js:8427-8447",
+      "problem": "analyzeWrittenText starts from the waits already counted, so n=web; bash -c \"sleep 20; curl $n\" reaches 40 in the reading as written, stops there and asks for a needless confirmation.",
+      "proof": "Same function on origin/main (6187).",
+      "change": "Start the reading from the total before the nested text."
+    },
+    {
+      "severity": "old",
+      "place": "core/hooks/cc/pre-bash.js:7540",
+      "problem": "With TOO_MANY_CANDIDATES the refusal is skipped when the first word is an assignment, also when a command follows it: X=1 cat \"${a[@]}\" over more than 1024 texts is not checked, while cat \"${a[@]}\" is refused. c5de6a3 lets such a line get this far instead of ending in an error. A secret file's name written out in the list is still refused at the loop's head.",
+      "proof": "origin/main has no candidate values and lets it pass as well.",
+      "change": "Skip only when every word is an assignment."
+    }
+  ]
+}

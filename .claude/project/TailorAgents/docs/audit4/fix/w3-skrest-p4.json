@@ -1,0 +1,57 @@
+{
+ "packet": "w3-skrest-p4",
+ "tasks": [
+  {
+   "task": "OAP-AUD4-W3-SKREST-46",
+   "outcome": "fixed",
+   "commits": [
+    "windows-pc-diagnose: a 41 without a 1001 is read from its stop code and power button time, the restore point runs in Windows PowerShell and is checked, chkdsk is in the elevated list"
+   ],
+   "why": "R4-SKWIN-18: the restore point is made and checked with powershell.exe -NoProfile -Command, elevated; the text names the 24-hour limit and System Protection, and tells the agent to ask again when no new point exists. R4-SKWIN-21: chkdsk moved from 'also read-only' into the list that needs an elevated prompt. R4-SKWIN-22: collect.ps1 stores BugcheckCode and PowerButtonTimestamp of event 41 (new Get-EventField, read from the event XML), the skill quotes a jq query for them and says what each value means; with both 0 the agent asks the owner. Meaning of the fields and the 24-hour limit are from Microsoft Learn (event-id-41-restart, Checkpoint-Computer 5.1). Storing the fields of 1000/1002 (R4-SKWIN-23) is not in this packet and is not done.",
+   "tests": [
+    "tests/skills/windows-pc-diagnose.test.mjs: the skill makes and checks a restore point in Windows PowerShell, because pwsh has no such commands",
+    "tests/skills/windows-pc-diagnose.test.mjs: the jq queries of the skill count the events, name the oldest and the newest time and print no message",
+    "tests/skills/windows-pc-diagnose.test.mjs: a Kernel-Power 41 in the report has its stop code and power button time, the other events only their message (Windows only)"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "renamed_tests": [],
+   "windows_checks": [
+    "core/skills/windows-pc-diagnose/scripts/collect.ps1: changed without a Windows run",
+    "run tests/skills/windows-pc-diagnose.test.mjs (the event 41 field test skips on Linux)",
+    "on a PC with a Kernel-Power 41 in its log: the report's 41 has BugcheckCode and PowerButtonTimestamp",
+    "elevated prompt: both powershell.exe commands of the restore point paragraph work from pwsh; the second one shows the new point"
+   ],
+   "options": [],
+   "patch": ""
+  },
+  {
+   "task": "OAP-AUD4-W3-SKREST-50",
+   "outcome": "fixed",
+   "commits": [
+    "windows-pc-diagnose tests: a section of the report that a script error skipped fails, and the sections that need no elevation must be ok"
+   ],
+   "why": "R4-DIFF7-06. New sectionProblem(): os, systemEvents, applicationEvents, startupCommands and runKeys must be ok and os must have a build number; reliability and disks may be skipped, but not for a PowerShell script error (property not found, term not recognized and the like; the wordings were taken from a pwsh 7 run); the same holds for notRead entries. The check has its own test on made-up sections, so it is proven on Linux too: with the old acceptance rule in its place that test fails.",
+   "tests": [
+    "tests/skills/windows-pc-diagnose.test.mjs: the report check refuses a section that a script error skipped, and accepts one that needs elevation or is not on the PC",
+    "tests/skills/windows-pc-diagnose.test.mjs: runs without elevation, exits 0 and writes a report whose sections are ok, or skipped for a reason of the PC (Windows only)"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "renamed_tests": [
+    {
+     "old": "runs without elevation, exits 0 and writes a report with every section ok or skipped with a reason",
+     "new": "runs without elevation, exits 0 and writes a report whose sections are ok, or skipped for a reason of the PC"
+    }
+   ],
+   "windows_checks": [
+    "run tests/skills/windows-pc-diagnose.test.mjs without elevation: the five required sections are ok",
+    "misspell $os.Caption in a copy of collect.ps1: the run test must fail"
+   ],
+   "options": [],
+   "patch": ""
+  }
+ ],
+ "needs_files": [],
+ "notes": "The four tests that run pwsh skip on Linux. The new collector functions and the stand-in Get-WinEvent of the test were tried as a copied snippet in pwsh 7 on Linux and gave the expected JSON. ps-check: 0 findings."
+}

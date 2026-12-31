@@ -1,0 +1,97 @@
+{
+ "packet": "w3-inst-p4",
+ "tasks": [
+  {
+   "task": "OAP-AUD4-W3-INST-23",
+   "outcome": "fixed",
+   "commits": [
+    "tests: the plugin step's disable line and the results of a plugin command (done, already done, issue) are checked with a stand-in claude"
+   ],
+   "why": "INCLAUDE-13, tests only; clients/claude/install.ps1 is unchanged. The dry-run test now asserts the disable line of the essential plugin that stays off. A new test runs Invoke-PluginCommand on its own with AGENTS_INSTALL_TEST empty in the child process, a scratch home and a claude function that sets $global:LASTEXITCODE: exit 0, both 'already' texts, another error (one issue) and a 300-character error cut at 200. Both tests skip here (no pwsh in the wrapper). An own trial with only that function's text and the test's script passed, and two mutations (the 'already disabled' text gone, the issue line gone) changed the result; no repo script ran. The new assertion in the dry-run test has not run anywhere yet.",
+   "tests": [
+    "tests/install/claude.test.mjs > install claude: the plugin step runs (dry run, fake claude) (skips here, needs pwsh)",
+    "tests/install/claude.test.mjs > install claude: a plugin command that fails is an issue, one that finds its goal already met is done (skips here, needs pwsh)"
+   ],
+   "red_first": false,
+   "verdict_changes": [],
+   "renamed_tests": [],
+   "windows_checks": [
+    "run tests/install/claude.test.mjs on Windows: the two tests of the plugin step named above, written without a Windows run"
+   ],
+   "options": [],
+   "patch": ""
+  },
+  {
+   "task": "OAP-AUD4-W3-TOOLS-01",
+   "outcome": "fixed",
+   "commits": [
+    "tests: the parity check also fails on a row of a file no client leaves out or of a slot that is not uneven, and on a wording cell that does not match the client's slot"
+   ],
+   "why": "DOCS-04: both tables are now compared in both directions by two functions that take the text, so the tests also apply the finding's three changes (a row for a slot that does not exist, an exclude row no manifest backs, a wrong Claude cell of heavy-background), a wrong OpenCode cell and a missing row in memory and expect the exact problem. docs/PARITY.md has no wrong row today and is unchanged. The old checks passed those changes, as the finding and its verifier recorded; I did not repeat that run.",
+   "tests": [
+    "tests/parity.test.mjs > every manifest exclusion of another client has a row naming that client, and every row its exclusion",
+    "tests/parity.test.mjs > every phrase slot with text for one client that another client leaves empty has a row whose cells match each client, and no other slot has one"
+   ],
+   "red_first": false,
+   "verdict_changes": [],
+   "renamed_tests": [
+    {
+     "old": "tests/parity.test.mjs > every manifest exclusion of another client has a row naming that client",
+     "new": "tests/parity.test.mjs > every manifest exclusion of another client has a row naming that client, and every row its exclusion"
+    },
+    {
+     "old": "tests/parity.test.mjs > every phrase slot with text for one client that another client leaves empty has a row with a cell for each client",
+     "new": "tests/parity.test.mjs > every phrase slot with text for one client that another client leaves empty has a row whose cells match each client, and no other slot has one"
+    }
+   ],
+   "windows_checks": [],
+   "options": [],
+   "patch": ""
+  },
+  {
+   "task": "OAP-AUD4-W3-TOOLS-05",
+   "outcome": "fixed",
+   "commits": [
+    "run-tests: a test file that never ends stops the run after AGENTS_TEST_RUN_TIMEOUT_MS (default 3 hours) with the names of the files still running"
+   ],
+   "why": "TLRENDER-09, by the better_fix and without --test-force-exit. The runner starts node --test asynchronously; at the limit it stops the process tree (taskkill /T /F on Windows, the ps parent links elsewhere), prints the files still running and the number not started, and exits 1. The files are known through a second reporter in the same file that prints nothing and reports file starts and ends over the IPC channel, so there is no temp file; the caller's own reporters keep working and spec stays the default. The default of 3 hours is above the 25 to 30 minutes of a full run. Limit: a process whose parent already ended is out of reach of the tree stop; the file that left it is still named. The header says that AGENTS_TEST_TIMEOUT_MS covers single tests; the sentence for AGENTS.md is in the handover.",
+   "tests": [
+    "tests/tools/run-tests.test.mjs > a test file that never ends stops the run at AGENTS_TEST_RUN_TIMEOUT_MS, names the file and leaves no process of the run",
+    "tests/tools/run-tests.test.mjs > the results reach the caller through its own reporter too, with and without a destination",
+    "tests/tools/run-tests.test.mjs > the run timeout is three hours unless a positive integer override says otherwise, and never too long for a timer"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "renamed_tests": [],
+   "windows_checks": [
+    "run tests/tools/run-tests.test.mjs on Windows: the stop of the process tree goes through taskkill there and is changed without a Windows run"
+   ],
+   "options": [],
+   "patch": ""
+  },
+  {
+   "task": "OAP-AUD4-W3-TOOLS-07",
+   "outcome": "fixed",
+   "commits": [
+    "toml-merge: a mistake in the repo's template is named as the template's, and a bad --omit key or an unreadable file gives one line instead of a stack trace"
+   ],
+   "why": "G2TLTOML-06: merge, remove and export parse the template through one function that names the repo's clients/codex/files/config.toml with its line; an export whose own result would not parse says so. The text for a mistake in the live file is unchanged. G2TLTOML-07: a bad --omit key exits 2 with the key named above the usage line; a file that cannot be read exits 1 with '<path> cannot be read: <code>', on stderr for merge, remove and check, as { error } for export, which is what clients/codex/sync.ps1 reads; the export's spec file is covered too. What is merged or removed did not change. Only a missing file still counts as empty: a config.toml that existsSync could not see for lack of access was taken as missing and is now refused.",
+   "tests": [
+    "tests/codex/toml-merge.test.mjs > a mistake in the repo template is named as the template's, with the live file valid",
+    "tests/codex/toml-merge.test.mjs > the command line answers a bad --omit key with exit 2 and an unreadable file with exit 1, each named in a line, without a stack trace"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "renamed_tests": [],
+   "windows_checks": [
+    "run tests/codex/toml-merge.test.mjs on Windows: the test expects EISDIR for a folder given as a file, not seen on Windows yet"
+   ],
+   "options": [],
+   "patch": ""
+  }
+ ],
+ "needs_files": [
+  "AGENTS.md: one clause about AGENTS_TEST_RUN_TIMEOUT_MS, exact text in /home/user/a4/work/handover/w3-inst-p4.md"
+ ],
+ "notes": "Last scoped run (log w3ip4-final): 145 tests, 126 pass, 19 skip (pwsh), 0 fail. With three or more reporters (the a4 wrapper passes two of its own) node prints one harmless MaxListenersExceededWarning on stderr; a normal run with none or one does not."
+}

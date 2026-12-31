@@ -1,0 +1,365 @@
+From 7477f8b69eb67e99eb4a374e77a75ad356fb149c Mon Sep 17 00:00:00 2001
+From: s070s <owner@example.com>
+Date: Sun, 27 Dec 2026 12:30:08 +0000
+Subject: [PATCH] install, uninstall, sync: two runs at the same time no longer
+ lose each other's entries in the shared state files, and a state file that
+ cannot be read for a moment is tried again and never written over
+
+---
+ install.ps1                            | 41 ++++++-----
+ installer/common.ps1                   | 94 ++++++++++++++++++++------
+ tests/install/install.test.mjs         | 12 ++++
+ tests/install/installer-state.test.mjs | 71 ++++++++++++++++++-
+ uninstall.ps1                          | 14 ++--
+ 5 files changed, 187 insertions(+), 45 deletions(-)
+
+diff --git a/install.ps1 b/install.ps1
+index 06309fc..5d1fefb 100644
+--- a/install.ps1
++++ b/install.ps1
+@@ -86,32 +86,39 @@ function Get-SelectedId($Items, [string[]]$ChosenOptional) {
+ }
+ 
+ # Writes selection.json; names this run's inventory does not know (another client's plugins or groups) are kept, and
+-# the clients of this run join "migrated" (their pc-profile.json selection is taken in and never read again).
++# the clients of this run join "migrated" (their pc-profile.json selection is taken in and never read again). The file is
++# read again first: another run may have written it while this one asked its questions.
+ function Save-Selection($PreviousSelection, [string[]]$Clients) {
+     $knownNames = Get-KnownInventoryName $Inventory
+-    # a group with members left out (group:-item) counts as its group
+-    $keptNames = @(if ($PreviousSelection) { @($PreviousSelection['chosen']) | Where-Object { ($_ -split ':-')[0] -notin $knownNames } })
+-    $previousMigrated = @(if ($PreviousSelection) { $PreviousSelection['migrated'] })
+-    $migrated = @($previousMigrated + $Clients | Where-Object { $_ } | Select-Object -Unique)
+-    $document = [ordered]@{ chosen = @(@($Selection.chosen) + $keptNames | Select-Object -Unique); optional = @($Selection.optional); migrated = $migrated; runtimeVersion = $Selection.runtimeVersion }
+     Write-Output '--- selection.json'
+-    Install-GeneratedFile -Path $SelectionPath -Text (($document | ConvertTo-Json -Depth 5) + "`n") -Label $SelectionPath
++    Invoke-WithStateLock {
++        $current = if ($DryRun) { $null } else { Read-OwnJsonFile $SelectionPath }
++        $records = @(@($PreviousSelection, $current) | Where-Object { $_ -is [System.Collections.IDictionary] })
++        # a group with members left out (group:-item) counts as its group
++        $keptNames = @($records | ForEach-Object { Get-SelectionName $_ } | Where-Object { ($_ -split ':-')[0] -notin $knownNames })
++        $migrated = @(@($records | ForEach-Object { $_['migrated'] }) + $Clients | Where-Object { $_ } | Select-Object -Unique)
++        $document = [ordered]@{ chosen = @(@($Selection.chosen) + $keptNames | Select-Object -Unique); optional = @($Selection.optional); migrated = $migrated; runtimeVersion = $Selection.runtimeVersion }
++        Install-GeneratedFile -Path $SelectionPath -Text (($document | ConvertTo-Json -Depth 5) + "`n") -Label $SelectionPath
++    }
+ }
+ 
+ # Writes clients.json: each installed client's folders (config dir, install roots, temp folder, owned paths), so every
+ # client's guards know the others wherever they live; clients of earlier runs are kept, a broken file is started anew.
+ function Save-ClientFolder([string[]]$Clients) {
+-    $known = [ordered]@{}
+-    try {
+-        $previous = Read-JsonFile $ClientsFilePath
+-        if ($previous -and $previous['clients'] -is [System.Collections.IDictionary]) { $known = $previous['clients'] }
+-    }
+-    catch { Write-Output "note: $ClientsFilePath could not be read ($($_.Exception.Message)); it is written anew" }
+-    foreach ($client in $Clients) { Select-Client $client; $known[$client] = Get-ClientFolder $client $ClientManifest $ConfigDir }
+-    $sorted = [ordered]@{}
+-    foreach ($name in @($known.Keys | Sort-Object)) { $sorted[$name] = $known[$name] }
+     Write-Output '--- clients.json'
+-    Install-GeneratedFile -Path $ClientsFilePath -Text (([ordered]@{ clients = $sorted } | ConvertTo-Json -Depth 5) + "`n") -Label $ClientsFilePath
++    Invoke-WithStateLock {
++        $known = [ordered]@{}
++        $clientsText = Read-TextFile $ClientsFilePath
++        try {
++            $previous = ConvertFrom-JsonText $clientsText
++            if ($previous -and $previous['clients'] -is [System.Collections.IDictionary]) { $known = $previous['clients'] }
++        }
++        catch { Write-Output "note: $ClientsFilePath could not be read ($($_.Exception.Message)); it is written anew" }
++        foreach ($client in $Clients) { Select-Client $client; $known[$client] = Get-ClientFolder $client $ClientManifest $ConfigDir }
++        $sorted = [ordered]@{}
++        foreach ($name in @($known.Keys | Sort-Object)) { $sorted[$name] = $known[$name] }
++        Install-GeneratedFile -Path $ClientsFilePath -Text (([ordered]@{ clients = $sorted } | ConvertTo-Json -Depth 5) + "`n") -Label $ClientsFilePath
++    }
+ }
+ 
+ # Records the repo's client files (the top level of clients/<client>/files, which holds the files sync.ps1 rebuilds) as
+diff --git a/installer/common.ps1 b/installer/common.ps1
+index 1ca276d..ef76c65 100644
+--- a/installer/common.ps1
++++ b/installer/common.ps1
+@@ -54,6 +54,10 @@ $FormerSelectionFolderName = 'OptimizeAgentsForPc'
+ $ClientsFileName = 'clients.json'
+ # Next to selection.json: the SHA-256 of each repo client file as this PC last installed or synced it (sync.ps1).
+ $SyncStateFileName = 'sync-state.json'
++# How long a run waits while another one changes the shared files of that folder (Invoke-WithStateLock).
++$StateLockWaitSeconds = 60
++$FileReadTries = 5
++$FileReadWaitMilliseconds = 200
+ 
+ if (-not ('TailorAgents.NativeMethod' -as [type])) {
+     Add-Type -Namespace TailorAgents -Name NativeMethod -MemberDefinition @'
+@@ -156,13 +160,29 @@ function Read-JsonFile([string]$Path) {
+     return ConvertFrom-JsonText (Get-Content -LiteralPath $Path -Raw)
+ }
+ 
++# The text of a file, '' when there is none. One that another program holds for a moment (antivirus, backup) is tried
++# again; the last error goes out with the path, so an unreadable file is never taken for an empty or a broken one.
++function Read-TextFile([string]$Path) {
++    for ($try = 1; ; $try++) {
++        if (-not (Test-Path -LiteralPath $Path)) { return '' }
++        try { return "$(Get-Content -LiteralPath $Path -Raw -ErrorAction Stop)" }
++        catch [IO.IOException] {
++            if ($try -ge $FileReadTries) { throw "$Path could not be read and was left as it is ($($_.Exception.Message))" }
++            Start-Sleep -Milliseconds $FileReadWaitMilliseconds
++        }
++    }
++}
++
+ # Read-JsonFile for a file this installer wrote: one that does not parse (an interrupted write) is reported with its
+-# path, set aside as <file>.broken-<timestamp> (not in a dry run) and read as absent, so the run goes on.
++# path, set aside as <file>.broken-<timestamp> (not in a dry run) and read as absent, so the run goes on. One that
++# cannot be read stops the step instead (Read-TextFile): its records are still good.
+ function Read-OwnJsonFile([string]$Path) {
+-    try { return Read-JsonFile $Path }
++    $text = Read-TextFile $Path
++    try { return ConvertFrom-JsonText $text }
+     catch {
+         $brokenPath = "$Path.broken-$Timestamp"
+-        $Issues.Add("$Path is not valid JSON ($($_.Exception.Message)); it $(if ($DryRun) { 'would be' } else { 'was' }) set aside as $brokenPath and written anew")
++        $lostText = if ((Split-Path -Leaf $Path) -eq $OwnManifestName) { '; files the repo dropped before this run are no longer known, so a leftover one stays until you delete it' } else { '' }
++        $Issues.Add("$Path is not valid JSON ($($_.Exception.Message)); it $(if ($DryRun) { 'would be' } else { 'was' }) set aside as $brokenPath and written anew$lostText")
+         if (-not $DryRun) { Move-Item -LiteralPath $Path -Destination $brokenPath -Force }
+         return $null
+     }
+@@ -346,30 +366,66 @@ function Get-TextHash([string]$Text) {
+     return [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes))
+ }
+ 
+-# The recorded hashes by key; empty when there is no record or it cannot be read (sync then falls back to file times).
+-function Read-SyncState {
+-    $document = try { Read-JsonFile (Get-SyncStatePath) } catch { $null }
+-    if ($document -isnot [System.Collections.IDictionary]) { return [ordered]@{} }
+-    return $document
++# Runs one read-change-write of the files all clients share in %LOCALAPPDATA%\TailorAgents (selection.json, clients.json,
++# sync-state.json) while no other install, uninstall or sync run is in one, so two runs do not lose each other's entries.
++# Held for that step only: a second client's install does not wait for the first one's downloads. The name comes from the
++# data folder, so the scratch homes of the tests do not wait for each other.
++function Invoke-WithStateLock([scriptblock]$StateChange) {
++    $stateFolder = Get-FullPath (Join-Path $env:LOCALAPPDATA $SelectionFolderName)
++    $stateMutex = [Threading.Mutex]::new($false, "Local\TailorAgents-state-$((Get-TextHash $stateFolder.ToLowerInvariant()).Substring(0, 16))")
++    $stateLockHeld = $false
++    try {
++        try { $stateLockHeld = $stateMutex.WaitOne([TimeSpan]::FromSeconds($StateLockWaitSeconds)) }
++        # its owner ended without giving it back: it is this run's now
++        catch [Threading.AbandonedMutexException] { $stateLockHeld = $true }
++        if (-not $stateLockHeld) { throw "another install.ps1, uninstall.ps1 or sync.ps1 run has been changing the files in $stateFolder for $StateLockWaitSeconds s; run this again once it has ended" }
++        & $StateChange
++    }
++    finally {
++        if ($stateLockHeld) { $stateMutex.ReleaseMutex() }
++        $stateMutex.Dispose()
++    }
++}
++
++# The recorded hashes by key; empty when there is no record. One that does not parse, or that cannot be read, is empty
++# with a warning (sync then falls back to file times); with -ForUpdate an unreadable one throws, because the write after
++# it would drop the records of every other file.
++function Read-SyncState([switch]$ForUpdate) {
++    $statePath = Get-SyncStatePath
++    try { $text = Read-TextFile $statePath }
++    catch {
++        if ($ForUpdate) { throw }
++        Write-Warning "$($_.Exception.Message); without its records file times decide which side changed"
++        return [ordered]@{}
++    }
++    if (-not $text.Trim()) { return [ordered]@{} }
++    $document = try { ConvertFrom-JsonText $text } catch { $null }
++    if ($document -is [System.Collections.IDictionary]) { return $document }
++    Write-Warning "$statePath holds no valid JSON record$(if ($ForUpdate) { ' and is written anew' }): for the files it named, file times decide which side changed until their client is installed or synced again"
++    return [ordered]@{}
+ }
+ 
+ # Records repo files as this PC now has them ($Texts: path -> text); other files' records stay.
+ function Save-SyncState([System.Collections.IDictionary]$Texts) {
+-    $state = Read-SyncState
+-    foreach ($path in @($Texts.Keys)) { $state[(Get-SyncStateKey $path)] = Get-TextHash $Texts[$path] }
+-    Write-Utf8LfFile (Get-SyncStatePath) (($state | ConvertTo-Json -Depth 3) + "`n")
++    $hashes = [ordered]@{}
++    foreach ($path in @($Texts.Keys)) { $hashes[(Get-SyncStateKey $path)] = Get-TextHash $Texts[$path] }
++    Invoke-WithStateLock {
++        $state = Read-SyncState -ForUpdate
++        foreach ($key in @($hashes.Keys)) { $state[$key] = $hashes[$key] }
++        Write-Utf8LfFile (Get-SyncStatePath) (($state | ConvertTo-Json -Depth 3) + "`n")
++    }
+ }
+ 
+ # Drops repo files' records; a missing record file is left missing.
+ function Clear-SyncState([string[]]$Paths) {
+-    if (-not (Test-Path -LiteralPath (Get-SyncStatePath))) { return }
+-    $state = Read-SyncState
+-    $removed = 0
+-    foreach ($path in $Paths) {
+-        $key = Get-SyncStateKey $path
+-        if ($state.Contains($key)) { $state.Remove($key); $removed++ }
+-    }
+-    if ($removed -gt 0) { Write-Utf8LfFile (Get-SyncStatePath) (($state | ConvertTo-Json -Depth 3) + "`n") }
++    $keys = @($Paths | ForEach-Object { Get-SyncStateKey $_ })
++    Invoke-WithStateLock {
++        if (-not (Test-Path -LiteralPath (Get-SyncStatePath))) { return }
++        $state = Read-SyncState -ForUpdate
++        $recordedKeys = @($keys | Where-Object { $state.Contains($_) })
++        foreach ($key in $recordedKeys) { $state.Remove($key) }
++        if ($recordedKeys.Count -gt 0) { Write-Utf8LfFile (Get-SyncStatePath) (($state | ConvertTo-Json -Depth 3) + "`n") }
++    }
+ }
+ 
+ # A client.json ownedPaths entry (~/<path>, <temp>/<path>, $NAME[/<path>]) as an absolute path; '' for an unset variable.
+diff --git a/tests/install/install.test.mjs b/tests/install/install.test.mjs
+index 0e2b2b1..c79b965 100644
+--- a/tests/install/install.test.mjs
++++ b/tests/install/install.test.mjs
+@@ -586,6 +586,18 @@ test('install writes clients.json with each client\'s folders, keeps the clients
+   assert.deepEqual(Object.keys(readJson(clientsFileOf(layout)).clients), ['claude']);
+ });
+ 
++test('selection.json keeps the names and clients another run recorded while this one asked its questions', { skip: noPwsh }, () => {
++  const layout = newHome(scratchRoot, 'selection-reread');
++  writeJson(layout.selection, { chosen: ['name-of-the-other-run'], optional: [], migrated: ['codex'], runtimeVersion: 'Lts' });
++  const result = runInstallFunctions(layout, [
++    "$DryRun = $false; function Get-KnownInventoryName($Inventory) { return @('just') }; $Inventory = @{}",
++    `$SelectionPath = ${quotePwsh(layout.selection)}`, "$Selection = [ordered]@{ chosen = @('just'); optional = @('just'); runtimeVersion = 'Latest' }",
++    "Save-Selection -PreviousSelection ([ordered]@{ chosen = @('name-read-before'); migrated = @('claude') }) -Clients @('claude')",
++  ]);
++  assert.equal(result.status, 0, result.output);
++  assert.deepEqual(readJson(layout.selection), { chosen: ['just', 'name-read-before', 'name-of-the-other-run'], optional: ['just'], migrated: ['claude', 'codex'], runtimeVersion: 'Latest' });
++});
++
+ test('a client installed at a custom path is refused by the other client\'s installed guards, and its text names that path', { skip: noPwsh }, () => {
+   const layout = newHome(scratchRoot, 'clients-guard');
+   const customCodex = path.join(scratchRoot, 'clients-guard-codex-home');
+diff --git a/tests/install/installer-state.test.mjs b/tests/install/installer-state.test.mjs
+index b62c4ba..e326563 100644
+--- a/tests/install/installer-state.test.mjs
++++ b/tests/install/installer-state.test.mjs
+@@ -2,11 +2,11 @@
+ // selection.json), the steps it prints and the commands it writes into Claude's settings.json.
+ import { test, before, after } from 'node:test';
+ import assert from 'node:assert/strict';
+-import { spawnSync } from 'node:child_process';
++import { spawn, spawnSync } from 'node:child_process';
+ import crypto from 'node:crypto';
+ import fs from 'node:fs';
+ import path from 'node:path';
+-import { INSTALL, REPO_DIR, SCRIPT_TIMEOUT_MS, SYNC, newHome, newScratchRoot, noPwsh, quotePwsh, readJson, removeScratchRoot, runInstall, runPwsh, scratchEnv, writeJson, writeTree } from './helpers.mjs';
++import { INSTALL, PWSH_ARGS, REPO_DIR, SCRIPT_TIMEOUT_MS, SYNC, newHome, newScratchRoot, noPwsh, quotePwsh, readJson, removeScratchRoot, runInstall, runPwsh, scratchEnv, writeJson, writeTree } from './helpers.mjs';
+ 
+ const RULE_FILE = 'rules/tests.md';
+ const RETIRED_FILE = 'skills/retired-example/SKILL.md';
+@@ -156,7 +156,7 @@ test('a broken repo-files.json is reported with its path, set aside, and the run
+   fs.rmSync(path.join(layout.claude, 'pc-profile.json'));
+   const result = installClaude(layout);
+   assert.equal(result.status, 1, result.output);
+-  assert.match(result.output, new RegExp(`issue: .*repo-files\\.json is not valid JSON .* set aside as .*repo-files\\.json\\.broken-`));
++  assert.match(result.output, new RegExp(`issue: .*repo-files\\.json is not valid JSON .* set aside as .*repo-files\\.json\\.broken-.* and written anew; files the repo dropped before this run are no longer known`));
+   assert.ok(fs.readdirSync(layout.claude).some(name => name.startsWith('repo-files.json.broken-')));
+   assert.ok(fs.existsSync(path.join(layout.claude, 'pc-profile.json')), 'the later steps ran');
+   assert.ok(Object.keys(readJson(recordPath)).length > 50, 'a valid record was written anew');
+@@ -319,6 +319,71 @@ test('relative folders given to sync.ps1 and install.ps1 count from the folder o
+   assert.deepEqual(fs.readdirSync(prompt).sort(), ['live', 'tree'], 'an empty -RepoDir writes nothing into the folder of the prompt');
+ });
+ 
++// The files all clients share in the data folder (selection.json, clients.json, sync-state.json): PowerShell text that
++// loads the common functions, and a run of it beside others.
++const stateScript = statements => ["$ErrorActionPreference = 'Stop'", 'Set-StrictMode -Version 3.0', `. ${quotePwsh(path.join(REPO_DIR, 'installer', 'common.ps1'))}`, ...statements].join('\n');
++const stateFileOf = layout => path.join(path.dirname(layout.selection), 'sync-state.json');
++
++test('two runs that record at the same time lose none of each other\'s sync-state entries', { skip: noPwsh }, async () => {
++  const layout = newHome(scratchRoot, 'state-parallel');
++  const record = name => new Promise(resolve => {
++    const child = spawn('pwsh', [...PWSH_ARGS, '-Command', stateScript([`foreach ($number in 1..20) { Save-SyncState ([ordered]@{ "C:\\repo\\${name}-$number.json" = 'text' }) }`])], { env: scratchEnv(layout), stdio: 'ignore' });
++    child.on('close', resolve);
++  });
++  assert.deepEqual(await Promise.all(['one', 'two', 'three'].map(record)), [0, 0, 0]);
++  assert.equal(Object.keys(readJson(stateFileOf(layout))).length, 60);
++});
++
++test('a run that finds the shared files taken waits, then stops with a message and writes nothing; one whose holder was ended goes on', { skip: noPwsh }, async () => {
++  const layout = newHome(scratchRoot, 'state-held');
++  writeJson(stateFileOf(layout), { other: 'AA' });
++  const save = () => runPwsh(['-Command', stateScript(['$StateLockWaitSeconds = 1', "Save-SyncState ([ordered]@{ 'C:\\repo\\x.json' = 'text' })"])], scratchEnv(layout));
++  const holder = spawn('pwsh', [...PWSH_ARGS, '-Command', stateScript(["Invoke-WithStateLock { 'held'; Start-Sleep -Seconds 600 }"])], { env: scratchEnv(layout), stdio: ['ignore', 'pipe', 'inherit'] });
++  const ended = new Promise(resolve => holder.on('close', resolve));
++  try {
++    await new Promise((resolve, reject) => {
++      holder.stdout.on('data', chunk => { if (String(chunk).includes('held')) resolve(); });
++      ended.then(() => reject(new Error('the holder ended early')));
++    });
++    const refused = save();
++    assert.notEqual(refused.status, 0, refused.output);
++    assert.match(refused.output, /another install\.ps1, uninstall\.ps1 or sync\.ps1 run/);
++    assert.deepEqual(readJson(stateFileOf(layout)), { other: 'AA' });
++  } finally {
++    holder.kill();
++    await ended;
++  }
++  const saved = save();
++  assert.equal(saved.status, 0, saved.output);
++  assert.equal(Object.keys(readJson(stateFileOf(layout))).length, 2);
++});
++
++test('a sync-state.json another program holds open is not written over; a broken one is, with a warning', { skip: noPwsh }, () => {
++  const layout = newHome(scratchRoot, 'state-unreadable');
++  const statePath = stateFileOf(layout);
++  writeJson(statePath, { other: 'AA' });
++  const save = "Save-SyncState ([ordered]@{ 'C:\\repo\\x.json' = 'text' })";
++  const busy = runPwsh(['-Command', stateScript([
++    '$FileReadWaitMilliseconds = 10', `$held = [IO.File]::Open(${quotePwsh(statePath)}, 'Open', 'ReadWrite', 'None')`,
++    `try { ${save}; 'saved' } catch { "refused: $($_.Exception.Message)" }`,
++    '"read: $((Read-SyncState 3> $null).Count)"',
++    // the installer's own records are no broken JSON either: nothing is set aside
++    '$Issues = [System.Collections.Generic.List[string]]::new(); $DryRun = $false; $Timestamp = "test"',
++    `try { Read-OwnJsonFile ${quotePwsh(statePath)} } catch { "own record refused, issues=$($Issues.Count)" }`, '$held.Dispose()',
++  ])], scratchEnv(layout));
++  assert.equal(busy.status, 0, busy.output);
++  assert.match(busy.output, /^refused: .*sync-state\.json could not be read and was left as it is/m);
++  assert.match(busy.output, /^read: 0\r?$/m);
++  assert.match(busy.output, /^own record refused, issues=0\r?$/m);
++  assert.deepEqual(readJson(statePath), { other: 'AA' });
++
++  fs.writeFileSync(statePath, '{"a": "AB');
++  const broken = runPwsh(['-Command', stateScript([save])], scratchEnv(layout));
++  assert.equal(broken.status, 0, broken.output);
++  assert.match(broken.output, /WARNING: .*sync-state\.json holds no valid JSON record and is written anew/);
++  assert.equal(Object.keys(readJson(statePath)).length, 1);
++});
++
+ // RR-INST-04: a hard-linked config is written in place, so the link to the other copy stays.
+ test('Write-Utf8LfFile writes through a hard link instead of replacing it (RR-INST-04)', { skip: noPwsh }, () => {
+   const layout = newHome(scratchRoot, 'hard-link');
+diff --git a/uninstall.ps1 b/uninstall.ps1
+index 9a6ff8e..2d8cc84 100644
+--- a/uninstall.ps1
++++ b/uninstall.ps1
+@@ -589,12 +589,14 @@ function Clear-ToolSetting([string]$Name) {
+ # selection.json without the removed items, so the next install does not bring back an optional one it chose (an
+ # essential tool, or one of a chosen group, comes back unless that install runs with -SkipToolkit).
+ function Save-SelectionWithout([string[]]$Names) {
+-    $document = Read-JsonFile $SelectionPath
+-    if ($document -isnot [System.Collections.IDictionary]) { return }
+-    foreach ($key in @('chosen', 'optional')) {
+-        if ($document.Contains($key)) { $document[$key] = @(@($document[$key]) | Where-Object { $_ -notin $Names }) }
++    Invoke-WithStateLock {
++        $document = Read-JsonFile $SelectionPath
++        if ($document -isnot [System.Collections.IDictionary]) { return }
++        foreach ($key in @('chosen', 'optional')) {
++            if ($document.Contains($key)) { $document[$key] = @(@($document[$key]) | Where-Object { $_ -notin $Names }) }
++        }
++        Save-RewrittenFile $SelectionPath (($document | ConvertTo-Json -Depth 5) + "`n")
+     }
+-    Save-RewrittenFile $SelectionPath (($document | ConvertTo-Json -Depth 5) + "`n")
+ }
+ 
+ # clients.json without the clients whose set-up went; with no set-up left, it, selection.json and sync-state.json go too.
+@@ -791,7 +793,7 @@ try {
+         Write-NewIssue
+         $anySetupLeft = @($plans | Where-Object { $_.present.Contains('setup') -and $_.client -notin $removedSetups }).Count -gt 0
+         $backupsChosen = @($chosenPlans | Where-Object { 'backups' -in $_.chosen }).Count -gt 0
+-        if ($removedSetups.Count -gt 0 -or $backupsChosen) { Save-SharedState @($removedSetups) $anySetupLeft $backupsChosen }
++        if ($removedSetups.Count -gt 0 -or $backupsChosen) { Invoke-WithStateLock { Save-SharedState @($removedSetups) $anySetupLeft $backupsChosen } }
+         if ($anySetupLeft -and $removedTools.Count -gt 0) { Save-SelectionWithout @($removedTools) }
+         Test-PcHealth $plans
+     }
+-- 
+2.43.0
+
