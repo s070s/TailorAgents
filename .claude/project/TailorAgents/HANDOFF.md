@@ -9,6 +9,8 @@ New sessions open in the project's own repo and work on the repo `C:\Users\me\De
 - `re-*` (nine skills) became `reverse-engineer` with `parts/`; new skill `exact-enumeration`. Descriptions: 191 characters left for Claude Code, 159 for Codex and OpenCode.
 - 30 skills shortened, 252,000 to 192,000 characters in SKILL.md; rarely needed parts open on demand. Two reviewers compared old and new: 15 weakened rules, all restored. Whether agents open the moved parts at the right moment was not tried.
 - The game-a folder's 34 gd-* agents keep their names (its task lists use them) and hold only that project's facts.
+- Trial in a throwaway project, 22:49 to 22:55: planner, implementer, writer, reviewer, security-reviewer and releaser took a small feature from plan to a pushed tag. In a live subagent the guard refused the implementer's `git push` and let the releaser's through. Fixed on the way: the guard refused `org.mjs --config-dir <config dir>`, so the script finds the setting itself; code review ran as the implementer. Outside bypass permissions mode a push needs a click, so an unattended `claude -p` run ends with the push open. Not tried: the legal-reviewer, media-maker, finance-analyst, tester and researcher in a real task; the helpers in the other three clients; the companies other than software.
+- Checks: installers 135, guard and client tests 17,999, skills 2,478, texts and render green.
 - Source texts: the owner's own (or made with an AI for the owner), cleared for publishing on 2026-12-31.
 
 ## 2026-12-31 20:45: model settings in /workflow and skill model-fit
