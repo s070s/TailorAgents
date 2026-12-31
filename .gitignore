@@ -33,3 +33,7 @@ mcp-auth.json
 node_modules/
 __pycache__/
 .venv/
+
+# Claude Code: per-PC settings and agent worktrees (the rest of .claude/ is tracked)
+.claude/settings.local.json
+.claude/worktrees/
