@@ -71,7 +71,7 @@ PARITY_RELATIVE_PATH = os.path.join(".agents", "project", "re", "PARITY.md")
 PARITY_HEADER = (
     "# Parity\n\n"
     "One row per requirement or function. green = matches the original, yellow = partial (gap named "
-    "in the evidence), red = differs or not checked yet. Rows are written by `parity.py` (`parts/verify.md`).\n\n"
+    "in the evidence), red = differs or not checked yet. Rows are written by `parity.py` (skill `reverse-engineer`).\n\n"
     "| id | item | status | evidence |\n"
     "|---|---|---|---|\n"
 )

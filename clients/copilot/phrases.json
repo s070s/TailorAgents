@@ -27,6 +27,7 @@
     "name: researcher",
     "description: \"Mid model (set per PC), medium effort: research on the web and in documents, every claim with its source; changes nothing.\"",
     "tools: [\"read\", \"search\", \"web\"]",
+    "strict-tools-list: true",
     "include-custom-instructions: true",
     "# model per PC: settings.json subagents.agents.researcher.model or /subagents; effortLevel comes from the repo (install.ps1 sets it again)"
   ],
@@ -41,6 +42,7 @@
     "name: writer",
     "description: \"Mid model (set per PC), medium effort: documents, marketing and product texts, translations; runs no commands.\"",
     "tools: [\"read\", \"search\", \"edit\"]",
+    "strict-tools-list: true",
     "include-custom-instructions: true",
     "# model per PC: settings.json subagents.agents.writer.model or /subagents; effortLevel comes from the repo (install.ps1 sets it again)"
   ],
@@ -69,6 +71,7 @@
     "name: legal-reviewer",
     "description: \"Strongest model (set per PC), high effort: licences, privacy, contracts, advertising claims, compliance; may stop a release.\"",
     "tools: [\"read\", \"search\", \"web\"]",
+    "strict-tools-list: true",
     "include-custom-instructions: true",
     "# model per PC: settings.json subagents.agents.legal-reviewer.model or /subagents; effortLevel comes from the repo (install.ps1 sets it again)"
   ],

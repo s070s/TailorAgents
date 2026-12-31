@@ -101,6 +101,8 @@ Full step-by-step guide: [docs/MANUAL.md](docs/MANUAL.md) (install, every option
   - `git-history-ops`: split staged changes into commits, trial-merge without touching the work tree, or merge another repository, with a backup branch first and nothing pushed or rewritten without asking.
   - `skill-authoring`: write or rework a skill: folder layout, a description that names when to use it, a body of at most 500 lines, scripts for mechanical work, evals, and this repo's render and budget steps.
   - `clarify-form`: more than ~3 clarifying questions go out as one form with the recommended answers pre-selected and a note box each; you paste the answers back (Claude: an artifact; the other clients: a page in your browser). On request it also collects every open decision of a project (task files, requirements, design documents, ledger, audit registry), puts them into the same form, writes your answers back where they belong and names what they unblock.
+  - `orchestrator`: runs work that needs several specialities: picks the roles (1,270 role cards of five companies: software, game, marketing, music, investing, and 100 technology sheets, opened one at a time), starts the right helpers, passes requests between them, and follows who may approve, stop and release what. `/workflow set companies=software,game` chooses the companies, `vetoes` whether a security or legal stop holds.
+  - `exact-enumeration`: list, generate or count every item of a set by script, with an independent check of the total.
   - `model-fit` (Claude Code): picks the smallest model, effort and ultracode state for a task, checks the result and steps up when it falls short; `/workflow set model_fit=on` uses it before every task.
   - `game-dev`: design, balance, art, UX, playtest, review and release of a game in any engine: nine topic files, read one at a time; engine rules stay in `tech-guides`, other work goes to the skill that already does it.
   - `tailor-cv`: tailor a master CV (.docx or .pdf) to a pasted job posting: requirement-to-evidence map, questions before writing, the CV as .docx + .pdf in the master's look, private job notes with cover letter and interview prep (Word or LibreOffice does the conversions; Poppler, which this setup does not install, does the page and text checks: the skill asks about it when it is missing).
@@ -153,7 +155,7 @@ Full step-by-step guide: [docs/MANUAL.md](docs/MANUAL.md) (install, every option
 | Path | What it does |
 |---|---|
 | `core/rules/` | `global.md` applies to all projects; the others cover C#, justfile, PowerShell and tests. |
-| `core/agents/` | Three helper agents: `implementer` (writes code), `reviewer` (checks work) and `searcher` (finds things, read-only). |
+| `core/agents/` | Twelve helper agents, each with only the tools its work needs: `searcher`, `researcher`, `planner`, `implementer`, `writer`, `media-maker`, `tester`, `finance-analyst`, `reviewer`, `security-reviewer`, `legal-reviewer`, `releaser` (the only one that pushes or publishes). |
 | `core/hooks/cc/` | Guard scripts that run automatically around agent actions. |
 | `core/policy/shell-policy.json` | List of commands that need your approval first, such as `git push`. The guard asks nothing for a test run that sends nothing (`git push --dry-run` or `-n`, `npm publish --dry-run`); Codex's ask rules still ask for those. OpenCode's ask rules count only while Node.js is missing; its dialog comes from the guard. |
 | `core/scripts/` | Helper scripts that agents run. |
@@ -196,6 +198,7 @@ Skills (`core/skills/<name>/SKILL.md`):
 | Speed | `measure`, `performance-engineering`, `lighthouse` |
 | Git and release | `git-gh`, `branch-merge`, `git-history-ops`, `gate-and-ci-verdict`, `gated-ship` |
 | Websites | `client-content-guard`, `visual-safe-deploy`, `web-quality-audit` |
+| Work of several specialities | `orchestrator` |
 | Long or parallel work | `parallel-helpers`, `worktree-item-pipeline`, `program-ledger`, `progress-report`, `usage-pacing-and-stable-stop`, `model-fit`, `session-closeout` |
 | Games | `game-dev`, `tech-guides` (its `games` folder), `reverse-engineer` |
 | Reverse engineering | `reverse-engineer` |

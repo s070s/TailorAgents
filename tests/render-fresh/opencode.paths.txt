@@ -90,6 +90,7 @@ skills/code-health/SKILL.md
 skills/debug-protocol/SKILL.md
 skills/dependency-upgrades/SKILL.md
 skills/estimate-deadline/SKILL.md
+skills/exact-enumeration/SKILL.md
 skills/find-and-search/SKILL.md
 skills/finish-checklist/SKILL.md
 skills/flake-triage/SKILL.md

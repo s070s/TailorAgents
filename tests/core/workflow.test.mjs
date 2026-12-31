@@ -218,7 +218,8 @@ test('secret_use: allow by default, a project file only tightens it, and a file 
 
 test('model keys: open by default, take a model, a full model id and model/effort, and refuse anything else', withSandbox(({ run, userFile }) => {
   const good = ['model=opus', 'model=claude-opus-5-6', 'model=claude-opus-5-6[1m]', 'model=auto', 'effort=max', 'effort=low', 'effort=auto', 'ultracode=on', 'ultracode=off',
-    'model_fit=on', 'searcher=haiku', 'implementer=sonnet/high', 'reviewer=fable/xhigh', 'reviewer=auto'];
+    'model_fit=on', 'searcher=haiku', 'implementer=sonnet/high', 'reviewer=fable/xhigh', 'reviewer=auto',
+    'companies=all', 'companies=off', 'companies=software,game', 'vetoes=on', 'vetoes=off'];
   for (const pair of good) {
     assert.equal(run('set', pair).status, 0, pair);
     const [key, value] = pair.split('=');
@@ -226,7 +227,8 @@ test('model keys: open by default, take a model, a full model id and model/effor
     assert.equal(effective(run)[key], value);
   }
   const bad = ['model=gpt', 'model=claude-<id>', 'model=claude-', 'model=opus/high', 'model=claude-x y', 'effort=ultra', 'ultracode=auto', 'implementer=<model>/<effort>',
-    'implementer=high', 'implementer=opus/', 'implementer=opus/ultra', 'reviewer=claude-opus-5-6', 'planner=opus'];
+    'implementer=high', 'implementer=opus/', 'implementer=opus/ultra', 'reviewer=claude-opus-5-6', 'planner=opus',
+    'companies=', 'companies=<companies>', 'companies=Game', 'companies=software,', 'companies=software game', 'vetoes=yes'];
   const before = fs.readFileSync(userFile, 'utf8');
   for (const pair of bad) assert.equal(run('set', pair).status, 1, pair);
   assert.equal(fs.readFileSync(userFile, 'utf8'), before);
@@ -898,7 +900,7 @@ test('values lists every key with its allowed values and default, then every are
   const result = run('values');
   assert.equal(result.status, 0, result.stderr);
   const lines = result.stdout.trim().split('\n');
-  assert.equal(lines.length, 31 + 1 + AREA_NAMES.length * LEVEL_NAMES.length + 1);
+  assert.equal(lines.length, 33 + 1 + AREA_NAMES.length * LEVEL_NAMES.length + 1);
   // every key lists its values most detailed, safest and most time-consuming first
   const expectedOrder = {
     clarify: 'thorough|normal|blockers|off', plan: 'full|brief|off', requirements: 'full|light|off', tasks: 'files|list|off', deadline: 'ask|off',
@@ -908,6 +910,7 @@ test('values lists every key with its allowed values and default, then every are
     commit: 'ask|auto|off', push: 'never|ask|auto', docs: 'on|off', report: 'full|brief', ci: 'github-actions|off', flow: 'per-task|batch', guard_failure: 'refuse|go-on', secret_use: 'refuse|allow',
     model: 'fable|opus|sonnet|haiku|claude-<id>|auto', effort: 'max|xhigh|high|medium|low|auto', ultracode: 'on|off', model_fit: 'on|off',
     searcher: 'fable|opus|sonnet|haiku|<model>/<effort>|auto', implementer: 'fable|opus|sonnet|haiku|<model>/<effort>|auto', reviewer: 'fable|opus|sonnet|haiku|<model>/<effort>|auto',
+    companies: '<companies>|all|off', vetoes: 'on|auto|off',
   };
   for (const [key, order] of Object.entries(expectedOrder)) assert.ok(lines.includes(`${key}: ${order} (default ${DEFAULTS[key]})`), `${key}: ${order}`);
   for (const areaName of AREA_NAMES) {

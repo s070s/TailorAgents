@@ -1,6 +1,6 @@
 ---
 name: orchestrator
-description: "Run work that needs 2+ specialities: pick roles, helpers, reviews. Not for small tasks."
+description: "Use when work needs 2+ specialities (design, code, texts, security, release...) or a named role: picks roles, helpers, approvals. Not for small tasks."
 ---
 
 # Orchestrator

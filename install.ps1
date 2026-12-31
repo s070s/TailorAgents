@@ -49,7 +49,7 @@ param(
     # OpenCode: the model (provider/model-id, optionally #variant) and per-agent models (searcher=provider/model,...).
     [string]$Model,
     [string[]]$AgentModel,
-    # Codex: per-role models (-CodexAgentModel searcher=gpt-5.5,reviewer=gpt-5.5; roles searcher, implementer, reviewer).
+    # Codex: per-role models (-CodexAgentModel searcher=gpt-5.5,reviewer=gpt-5.5; the roles are the files in agents/).
     [string[]]$CodexAgentModel,
     # Tests: install this already-rendered tree instead of rendering one (exactly one client).
     [string]$TreeDir

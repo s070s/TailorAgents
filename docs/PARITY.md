@@ -102,6 +102,7 @@ A cell is `present` (the client's render holds the item), `equivalent: <what the
 | `skill:debug-protocol` | present | present | present | present |
 | `skill:dependency-upgrades` | present | present | present | present |
 | `skill:estimate-deadline` | present | present | present | present |
+| `skill:exact-enumeration` | present | present | present | present |
 | `skill:find-and-search` | present | present | present | present |
 | `skill:finish-checklist` | present | present | present | present |
 | `skill:flake-triage` | present | present | present | present |

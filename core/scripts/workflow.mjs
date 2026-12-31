@@ -70,7 +70,7 @@ const EFFORT_LEVELS = ['max', 'xhigh', 'high', 'medium', 'low'];
 const FULL_MODEL_ID = 'claude-<id>';
 const MODEL_AND_EFFORT = '<model>/<effort>';
 // Stands for company folders of skill orchestrator, which names an unknown one when it reads the setting.
-const COMPANY_LIST = '<company>,...';
+const COMPANY_LIST = '<companies>';
 // A value list entry that stands for a form of value, with the form; the entry itself is no value.
 const VALUE_FORMS = {
   [NUMBER_FROM_ONE]: WHOLE_NUMBER_FROM_ONE,
