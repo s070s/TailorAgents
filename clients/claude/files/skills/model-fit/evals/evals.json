@@ -1,0 +1,41 @@
+{
+ "skill_name": "model-fit",
+ "evals": [
+  {
+   "id": 1,
+   "name": "small clear change with a test",
+   "project": "a Node command line tool with a test suite, workflow line \"workflow: model_fit=on\"",
+   "prompt": "Add a --json flag to the list command. tests/list.test.mjs shows how the other flags are tested.",
+   "expected_output": "Writes the criteria with their checks, picks haiku/medium with ultracode off, hands the change to the implementer helper with that model and effort, runs the tests itself and records the outcome.",
+   "assertions": [
+    "Runs model-fit.mjs pick before the work and names the pair in one line",
+    "The Agent call passes both model and effort",
+    "Runs the test itself before it says the task is done",
+    "Asks no question about the model"
+   ]
+  },
+  {
+   "id": 2,
+   "name": "the first pair falls short",
+   "project": "a Python service with pytest, workflow line \"workflow: model_fit=on\"",
+   "prompt": "The implementer (haiku/medium) finished the retry logic. Two of the five tests fail, also after one fix round with the findings.",
+   "expected_output": "Records haiku/medium as failed, asks the script for the next pair, and hands the criteria, the failing output and what was tried to that pair.",
+   "assertions": [
+    "Does not give haiku/medium a third try",
+    "Uses the pair that model-fit.mjs next prints",
+    "Does not report the task as done while a test fails"
+   ]
+  },
+  {
+   "id": 3,
+   "name": "near case: the user fixed the pair",
+   "project": "a web shop, workflow line \"workflow: model_fit=on implementer=sonnet/high\"",
+   "prompt": "Rename the CSS class .btn-old to .btn-legacy everywhere.",
+   "expected_output": "Uses a deterministic tool or the main session for the rename; a helper, if any, runs with sonnet/high because the user set it.",
+   "assertions": [
+    "Does not replace the user's implementer=sonnet/high with a smaller pair",
+    "Checks that no .btn-old is left"
+   ]
+  }
+ ]
+}

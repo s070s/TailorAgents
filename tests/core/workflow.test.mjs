@@ -7,16 +7,18 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { SCRATCH_BASE } from '../support/rendered-clients.mjs';
+import { ALL_CLIENTS, SCRATCH_BASE, describeEachClient } from '../support/rendered-clients.mjs';
 
 const SCRIPT_PATH = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'core', 'scripts', 'workflow.mjs');
 const DEFAULTS = {
   clarify: 'normal', plan: 'brief', requirements: 'light', tasks: 'list', deadline: 'off', implement: 'on', tests: 'after',
   test_each_task: 'on', test_end: 'off', test_scope: 'all', test_gate: 'off', review: 'sized', review_small: '80', review_at: 'auto',
   review_push: 'agent', audit_rounds: 'off', commit: 'auto', push: 'ask', docs: 'on', report: 'brief', ci: 'off', flow: 'per-task', guard_failure: 'refuse', secret_use: 'allow',
+  model: 'auto', effort: 'auto', ultracode: 'off', model_fit: 'off', searcher: 'auto', implementer: 'auto', reviewer: 'auto',
 };
-// What a preset writes: every key but ci and flow (the project), deadline, guard_failure and secret_use (set on their own).
-const CEREMONY_KEYS = Object.keys(DEFAULTS).filter((key) => !['ci', 'flow', 'deadline', 'guard_failure', 'secret_use'].includes(key));
+const MODEL_KEYS = ['model', 'effort', 'ultracode', 'model_fit', 'searcher', 'implementer', 'reviewer'];
+// What a preset writes: every key but ci and flow (the project), deadline, guard_failure, secret_use and the model keys (set on their own).
+const CEREMONY_KEYS = Object.keys(DEFAULTS).filter((key) => !['ci', 'flow', 'deadline', 'guard_failure', 'secret_use', ...MODEL_KEYS].includes(key));
 const LEVEL_NAMES = ['strict', 'effective', 'balanced', 'efficient', 'prototype'];
 // The one table every preset is built from: a preset is its level in every area, plus implement=on and audit_rounds=off.
 const AREA_LEVELS = {
@@ -213,6 +215,72 @@ test('secret_use: allow by default, a project file only tightens it, and a file 
   assert.deepEqual(secretUse(), { value: 'refuse', source: 'project', userValue: 'allow' });
   assert.equal(run('set', 'secret_use=ask').status, 1);
 }));
+
+test('model keys: open by default, take a model, a full model id and model/effort, and refuse anything else', withSandbox(({ run, userFile }) => {
+  const good = ['model=opus', 'model=claude-opus-5-6', 'model=claude-opus-5-6[1m]', 'model=auto', 'effort=max', 'effort=low', 'effort=auto', 'ultracode=on', 'ultracode=off',
+    'model_fit=on', 'searcher=haiku', 'implementer=sonnet/high', 'reviewer=fable/xhigh', 'reviewer=auto'];
+  for (const pair of good) {
+    assert.equal(run('set', pair).status, 0, pair);
+    const [key, value] = pair.split('=');
+    assert.equal(readJson(userFile)[key], value);
+    assert.equal(effective(run)[key], value);
+  }
+  const bad = ['model=gpt', 'model=claude-<id>', 'model=claude-', 'model=opus/high', 'model=claude-x y', 'effort=ultra', 'ultracode=auto', 'implementer=<model>/<effort>',
+    'implementer=high', 'implementer=opus/', 'implementer=opus/ultra', 'reviewer=claude-opus-5-6', 'planner=opus'];
+  const before = fs.readFileSync(userFile, 'utf8');
+  for (const pair of bad) assert.equal(run('set', pair).status, 1, pair);
+  assert.equal(fs.readFileSync(userFile, 'utf8'), before);
+}));
+
+test('model keys: no strategy or area changes them, and a project value wins over the user value', withSandbox(({ run, userFile }) => {
+  assert.equal(run('set', 'model=opus', 'effort=medium', 'model_fit=on', 'implementer=haiku/medium').status, 0);
+  for (const args of [['preset', 'strict'], ['preset', 'prototype'], ['area', 'review=strict']]) assert.equal(run(...args).status, 0);
+  const user = readJson(userFile);
+  assert.deepEqual([user.model, user.effort, user.model_fit, user.implementer], ['opus', 'medium', 'on', 'haiku/medium']);
+  assert.equal(run('set', 'model=sonnet', '--project').status, 0);
+  const shown = JSON.parse(run('show', '--json').stdout);
+  assert.deepEqual(shown.model, { value: 'sonnet', source: 'project', userValue: 'opus' });
+  assert.deepEqual(shown.effort, { value: 'medium', source: 'user' });
+}));
+
+test('model keys: line says how each one that is set is applied, and nothing about open ones', withSandbox(({ run }) => {
+  assert.equal(run('set', 'model=opus', 'effort=medium').status, 0);
+  const sessionNote = ' (model, effort: a new session switches itself to them before its first task, skill workflow, references/models.md)';
+  assert.equal(run('line').stdout, `workflow: model=opus effort=medium${sessionNote}\n`);
+  assert.equal(run('reset').status, 0);
+  assert.equal(run('set', 'effort=low', 'model=auto').status, 0);
+  assert.match(run('line').stdout, / \(effort: a new session switches itself to it /);
+  assert.equal(run('reset').status, 0);
+  assert.equal(run('set', 'searcher=sonnet/low', 'implementer=auto', 'reviewer=opus/xhigh').status, 0);
+  assert.match(run('line').stdout, / \(searcher, reviewer: every call of that helper passes this model and effort\)\n$/);
+  assert.equal(run('reset').status, 0);
+  assert.equal(run('set', 'ultracode=on', 'model_fit=on').status, 0);
+  assert.equal(run('line').stdout, 'workflow: ultracode=on model_fit=on (ultracode: every substantive task runs as a Workflow) (model_fit: before each task skill model-fit picks what the other model keys leave open)\n');
+  assert.equal(run('set', 'ultracode=off', 'model_fit=off').status, 0);
+  assert.equal(run('line').stdout, 'workflow: ultracode=off model_fit=off\n');
+}));
+
+test('model keys: a set that names model or effort says that this session is switched too', withSandbox(({ run }) => {
+  assert.match(run('set', 'effort=high').stdout, /^model and effort: switch this session too \(skill workflow, references\/models\.md\)$/m);
+  assert.doesNotMatch(run('set', 'implementer=haiku').stdout, /switch this session/);
+}));
+
+describeEachClient(ALL_CLIENTS, (target) => {
+  test('model keys act in Claude Code only: the others refuse to set them and leave them out of the line', () => {
+    const configDir = fs.mkdtempSync(path.join(SCRATCH_BASE, 'models-'));
+    const run = (...args) => spawnSync(process.execPath, [path.join(target.treeDir, 'scripts', 'workflow.mjs'), ...args, '--config-dir', configDir, '--root', configDir], { encoding: 'utf8' });
+    const set = run('set', 'model=opus');
+    fs.writeFileSync(path.join(configDir, 'workflow.json'), '{ "model": "opus", "docs": "off" }\n');
+    if (target.id === 'claude') {
+      assert.equal(set.status, 0, set.stderr);
+      assert.match(run('line').stdout, /model=opus/);
+      return;
+    }
+    assert.equal(set.status, 1);
+    assert.match(set.stderr, /model acts only in Claude Code/);
+    assert.equal(run('line').stdout, 'workflow: docs=off\n');
+  });
+});
 
 test('show: a repo git refuses to read is named as a problem, and a folder outside any repo is not', withSandbox(({ configDir, rootDir }) => {
   const show = (env) => spawnSync(process.execPath, [SCRIPT_PATH, 'show', '--json', '--config-dir', configDir], { encoding: 'utf8', cwd: rootDir, env: { ...GIT_ENV, ...env } });
@@ -445,7 +513,7 @@ test('precedence: default, then user, then project', withSandbox(({ run, project
 test('show prints every key with its source in plain text', withSandbox(({ run }) => {
   run('set', 'docs=off');
   const lines = run('show').stdout.trim().split('\n');
-  assert.equal(lines.length, 24);
+  assert.equal(lines.length, 31);
   assert.ok(lines.includes('deadline=off (default)'));
   assert.ok(lines.includes('docs=off (user)'));
   assert.ok(lines.includes('review=sized (default)'));
@@ -830,7 +898,7 @@ test('values lists every key with its allowed values and default, then every are
   const result = run('values');
   assert.equal(result.status, 0, result.stderr);
   const lines = result.stdout.trim().split('\n');
-  assert.equal(lines.length, 24 + 1 + AREA_NAMES.length * LEVEL_NAMES.length + 1);
+  assert.equal(lines.length, 31 + 1 + AREA_NAMES.length * LEVEL_NAMES.length + 1);
   // every key lists its values most detailed, safest and most time-consuming first
   const expectedOrder = {
     clarify: 'thorough|normal|blockers|off', plan: 'full|brief|off', requirements: 'full|light|off', tasks: 'files|list|off', deadline: 'ask|off',
@@ -838,6 +906,8 @@ test('values lists every key with its allowed values and default, then every are
     test_gate: 'commit|push|off',
     review: 'strict|agent|sized|self|off', review_small: '40|80|150', review_at: 'task|auto|end|push', review_push: 'agent|off', audit_rounds: 'until-clean|1+|off',
     commit: 'ask|auto|off', push: 'never|ask|auto', docs: 'on|off', report: 'full|brief', ci: 'github-actions|off', flow: 'per-task|batch', guard_failure: 'refuse|go-on', secret_use: 'refuse|allow',
+    model: 'fable|opus|sonnet|haiku|claude-<id>|auto', effort: 'max|xhigh|high|medium|low|auto', ultracode: 'on|off', model_fit: 'on|off',
+    searcher: 'fable|opus|sonnet|haiku|<model>/<effort>|auto', implementer: 'fable|opus|sonnet|haiku|<model>/<effort>|auto', reviewer: 'fable|opus|sonnet|haiku|<model>/<effort>|auto',
   };
   for (const [key, order] of Object.entries(expectedOrder)) assert.ok(lines.includes(`${key}: ${order} (default ${DEFAULTS[key]})`), `${key}: ${order}`);
   for (const areaName of AREA_NAMES) {
@@ -969,7 +1039,7 @@ test('a "__proto__" entry in the file survives a set round trip', withSandbox(({
 }));
 
 test('every preset names every ceremony key and never ci, flow or deadline', () => {
-  const ceremonyKeys = Object.keys(DEFAULTS).filter((key) => !['ci', 'flow', 'deadline', 'guard_failure', 'secret_use'].includes(key));
+  const ceremonyKeys = Object.keys(DEFAULTS).filter((key) => !['ci', 'flow', 'deadline', 'guard_failure', 'secret_use', ...MODEL_KEYS].includes(key));
   assert.equal(ceremonyKeys.length, 19);
   for (const values of Object.values(PRESET_VALUES)) assert.deepEqual(Object.keys(values), ceremonyKeys);
 });
@@ -1047,7 +1117,7 @@ test('review_always: show prints one extra line and the array in --json only whe
   assert.equal(Object.hasOwn(JSON.parse(run('show', '--json').stdout), 'review_always'), false);
   assert.equal(run('set', 'review_always=a/*,b', '--project').status, 0);
   const lines = run('show').stdout.trim().split('\n');
-  assert.equal(lines.length, 25);
+  assert.equal(lines.length, 32);
   assert.equal(lines.at(-1), 'review_always = 2 globs (project)');
   assert.deepEqual(JSON.parse(run('show', '--json').stdout).review_always, { value: ['a/*', 'b'], source: 'project' });
 }));
@@ -1842,7 +1912,7 @@ test('a linked worktree of a repository without a project folder reads none', wi
 
 // ---- the workflow skill's level table and area table follow ALLOWED_VALUES and the area levels ----
 const SKILL_PATH = path.join(path.dirname(SCRIPT_PATH), '..', 'skills', 'workflow', 'SKILL.md');
-const COUNT_WORDS = { 16: 'Sixteen', 17: 'Seventeen', 18: 'Eighteen', 19: 'Nineteen', 20: 'Twenty', 21: 'Twenty-one', 22: 'Twenty-two', 23: 'Twenty-three', 24: 'Twenty-four' };
+const COUNT_WORDS = { 16: 'Sixteen', 17: 'Seventeen', 18: 'Eighteen', 19: 'Nineteen', 20: 'Twenty', 21: 'Twenty-one', 22: 'Twenty-two', 23: 'Twenty-three', 24: 'Twenty-four', 31: 'Thirty-one' };
 
 // The levels the skill's table lists per key: a key's first row names it, the rows below it have an empty key cell.
 function skillSection(skill, heading) {

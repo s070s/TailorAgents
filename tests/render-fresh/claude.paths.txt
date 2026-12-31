@@ -111,6 +111,8 @@ skills/lighthouse/SKILL.md
 skills/maintainable-code/SKILL.md
 skills/maintainable-code/references/principles.md
 skills/measure/SKILL.md
+skills/model-fit/SKILL.md
+skills/model-fit/scripts/model-fit.mjs
 skills/orient/SKILL.md
 skills/orient/assets/map-template.md
 skills/orient/scripts/map.mjs
@@ -274,6 +276,7 @@ skills/wired-one-end-hunter/SKILL.md
 skills/wired-one-end-hunter/scripts/pair_scan.py
 skills/workflow/SKILL.md
 skills/workflow/references/change-settings.md
+skills/workflow/references/models.md
 skills/worktree-item-pipeline/SKILL.md
 skills/worktree-item-pipeline/adapters/example-web-app.md
 skills/worktree-item-pipeline/references/integrator-protocol.md

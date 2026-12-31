@@ -7,7 +7,7 @@ Only a bare `workflow` with no argument starts the menu; every typed form (a str
 3. Detail: "one strategy for everything", "a level per area" or "single settings".
    - One strategy: the seven strategies, most thorough first, each with its purpose from the strategy table (split into rounds as the question tool needs).
    - A level per area: ask which areas to change (several allowed): planning, tests, review, git. Then for each picked area ask its level, each option with what it does in that area in plain words (from the table and "What each level means"), the current one marked when the area's keys match a level exactly.
-4. Single settings: ask which areas to change (several allowed): Planning (`clarify`, `plan`, `requirements`, `tasks`, `deadline`, `docs`, `report`), Tests (`tests`, `test_each_task`, `test_end`, `test_scope`, `test_gate`), Review (`review`, `review_small`, `review_at`, `review_push`, `audit_rounds`), Git (`commit`, `push`), Other (`implement`, `ci`, `flow`, `guard_failure`, `secret_use`; `guard_failure` with the user-file scope only). Then ask which keys of each picked area to change (several allowed). Then for each picked key list its allowed values in the table's order, each with the one-line meaning from the table "What each level means" below (the allowed values also print with `values`), and mark the current value (with the user-file scope, the value in the user file from `show --json`: `userValue`, else the value with source `user`, else the default). Do not restate a second list. `1+` stands for a number: offer 1, 2 and 3, and take another one as typed text. A value the user types instead (an "Other" answer) goes to the script as given; it refuses a bad one. `review_always` takes globs, asked as typed text, and only with `--project` (the script refuses it for the user file).
+4. Single settings: ask which areas to change (several allowed): Planning (`clarify`, `plan`, `requirements`, `tasks`, `deadline`, `docs`, `report`), Tests (`tests`, `test_each_task`, `test_end`, `test_scope`, `test_gate`), Review (`review`, `review_small`, `review_at`, `review_push`, `audit_rounds`), Git (`commit`, `push`), Models (`model`, `effort`, `ultracode`, `model_fit`, `searcher`, `implementer`, `reviewer`; Claude Code only), Other (`implement`, `ci`, `flow`, `guard_failure`, `secret_use`; `guard_failure` with the user-file scope only). Then ask which keys of each picked area to change (several allowed). Then for each picked key list its allowed values in the table's order, each with the one-line meaning from the table "What each level means" below (the allowed values also print with `values`), and mark the current value (with the user-file scope, the value in the user file from `show --json`: `userValue`, else the value with source `user`, else the default). Do not restate a second list. `1+` stands for a number: offer 1, 2 and 3, and take another one as typed text. `claude-<id>` stands for a full model id and `<model>/<effort>` for a pair such as `opus/high`, both typed text. A value the user types instead (an "Other" answer) goes to the script as given; it refuses a bad one. `review_always` takes globs, asked as typed text, and only with `--project` (the script refuses it for the user file).
 5. Show the command that will run (`preset <name>`, `area a=level ...` or `set k=v ...`, with `--project` when chosen) and the keys that change, old value to new. With the user-file scope, name each picked key whose source is `project` as "still overridden in this project by the project file", here and after the run. After a yes, run it; then run `show` and print the new effective values. If the script exits 1, show its message, say nothing was written, and go back to step 3 (step 2 for a project-root error). After a no, change nothing.
 
 ## What each level means
@@ -79,3 +79,40 @@ Every list of a key's values (this table, `values`, the menus) puts them most de
 | | go-on | the call goes on without the check: a delete or push can run without a question |
 | secret_use | refuse | a command that names a secret file is refused, also when a program only uses the file |
 | | allow | the default: a program is started with an `.env` file, and ssh logs in with a key file; printing, copying or sending the file stays refused |
+| model | fable | the main session runs on Fable: the most capable, twice the price of Opus |
+| | opus | on Opus: complex and long work |
+| | sonnet | on Sonnet: well-scoped work, half the price of Opus |
+| | haiku | on Haiku: small, exact work at a fraction of the price |
+| | claude-<id> | on exactly this model, e.g. `claude-opus-5-6` |
+| | auto | the default: whatever the app's model menu or `model_fit` gives |
+| effort | max | the main session thinks as long as it can: rarely worth its tokens |
+| | xhigh | for the hardest long work |
+| | high | for difficult work |
+| | medium | what Opus, Sonnet and Haiku start from |
+| | low | for simple, quick work |
+| | auto | the default: whatever the app's effort menu or `model_fit` gives |
+| ultracode | on | every substantive task runs as a multi-agent Workflow: most thorough, most usage |
+| | off | the default: a Workflow only when the message or the app's own switch asks for it, or `model_fit` finds that a task needs one |
+| model_fit | on | before each task skill model-fit picks the smallest model and effort that should do it, checks the result and steps up when it falls short |
+| | off | the default: the fixed choices and the global Agents rules decide |
+| searcher | fable | the search helper runs on Fable, at the effort its own file sets |
+| | opus | on Opus, same effort |
+| | sonnet | on Sonnet, same effort |
+| | haiku | on Haiku, same effort |
+| | <model>/<effort> | on this model at this effort, e.g. `opus/high` |
+| | auto | the default: the model and effort in the helper's own file |
+| implementer | fable | the coding helper runs on Fable, at the effort its own file sets |
+| | opus | on Opus, same effort |
+| | sonnet | on Sonnet, same effort |
+| | haiku | on Haiku, same effort |
+| | <model>/<effort> | on this model at this effort, e.g. `opus/high` |
+| | auto | the default: the model and effort in the helper's own file |
+| reviewer | fable | the review helper runs on Fable, at the effort its own file sets |
+| | opus | on Opus, same effort |
+| | sonnet | on Sonnet, same effort |
+| | haiku | on Haiku, same effort |
+| | <model>/<effort> | on this model at this effort, e.g. `opus/high` |
+| | auto | the default: the model and effort in the helper's own file; below Opus with high effort a review misses more, so only the user sets that |
+
+## What `secret_use=allow` lets through
+`secret_use=allow` lets the shell guard pass these, and only these: `--env-file` (and `--env-file-if-exists`) of node, bun, tsx and `npx tsx` with a script file; `--env-file` of `docker run` with an image, of `docker compose` `up`, `run` or `build`, and of `uv run`; `ssh -i <key>` and `ssh -o IdentityFile=<key>`. A form that shows the values stays refused (`-e`, `-p`, `compose config`, `env`, `printenv` or a shell in the container or under `uv run`), and so does every other read, copy or send of the file. The started program gets the values, so a badly written one could still show them.

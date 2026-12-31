@@ -107,6 +107,7 @@ A cell is `present` (the client's render holds the item), `equivalent: <what the
 | `skill:lighthouse` | present | present | present | present |
 | `skill:maintainable-code` | present | present | present | present |
 | `skill:measure` | present | present | present | present |
+| `skill:model-fit` | present | gap: no model and effort switch per session and helper call in this set-up (the workflow model keys act only in Claude Code) | gap: no model and effort switch per session and helper call in this set-up (the workflow model keys act only in Claude Code) | gap: no model and effort switch per session and helper call in this set-up (the workflow model keys act only in Claude Code) |
 | `skill:orient` | present | present | present | present |
 | `skill:owner-report` | present | present | present | present |
 | `skill:parallel-helpers` | present | present | present | present |
@@ -321,6 +322,8 @@ The gap reasons are those of `file:plugins.json`: OpenCode loads only its own pl
 
 | Item | Claude Code | OpenCode | Codex | Copilot |
 |---|---|---|---|---|
+| `skill-file:model-fit/scripts/model-fit.mjs` | present | gap: the model keys act only in Claude Code (row `skill:model-fit`) | gap: the model keys act only in Claude Code (row `skill:model-fit`) | gap: the model keys act only in Claude Code (row `skill:model-fit`) |
+| `skill-file:workflow/references/models.md` | present | gap: the model keys act only in Claude Code (row `skill:model-fit`) | gap: the model keys act only in Claude Code (row `skill:model-fit`) | gap: the model keys act only in Claude Code (row `skill:model-fit`) |
 | `skill-file:worktree-item-pipeline/scripts/item-pipeline.js` | present | equivalent: skill text: one implementer, reviewer and integrator per item as subagents, from the skill's briefs (slot `worktree-item-pipeline-3`), in a worktree that the coordinator makes with `worktree.mjs add` | equivalent: the same skill text, with `spawn_agent` | equivalent: the same skill text |
 
 ## Files a client leaves out (manifest `exclude`)
