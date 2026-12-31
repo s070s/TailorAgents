@@ -101,6 +101,7 @@ Full step-by-step guide: [docs/MANUAL.md](docs/MANUAL.md) (install, every option
   - `git-history-ops`: split staged changes into commits, trial-merge without touching the work tree, or merge another repository, with a backup branch first and nothing pushed or rewritten without asking.
   - `skill-authoring`: write or rework a skill: folder layout, a description that names when to use it, a body of at most 500 lines, scripts for mechanical work, evals, and this repo's render and budget steps.
   - `clarify-form`: more than ~3 clarifying questions go out as one form with the recommended answers pre-selected and a note box each; you paste the answers back (Claude: an artifact; the other clients: a page in your browser). On request it also collects every open decision of a project (task files, requirements, design documents, ledger, audit registry), puts them into the same form, writes your answers back where they belong and names what they unblock.
+  - `game-dev`: design, balance, art, UX, playtest, review and release of a game in any engine: nine topic files, read one at a time; engine rules stay in `tech-guides`, other work goes to the skill that already does it.
   - `tailor-cv`: tailor a master CV (.docx or .pdf) to a pasted job posting: requirement-to-evidence map, questions before writing, the CV as .docx + .pdf in the master's look, private job notes with cover letter and interview prep (Word or LibreOffice does the conversions; Poppler, which this setup does not install, does the page and text checks: the skill asks about it when it is missing).
   - `stop-stale-processes`: on request, stop what any session left running (closed sessions' leftovers and, in Claude Code only, idle old background jobs of open ones) by exact PID, ask about the unsure ones, report each stopped process; the user's own apps are never listed.
 - Reverse-engineering skills (scope and guardrails first; no DRM removal, online-game cheats or anti-cheat bypass, or antivirus evasion):
@@ -202,6 +203,7 @@ Skills (`core/skills/<name>/SKILL.md`):
 | Git and release | `git-gh`, `branch-merge`, `git-history-ops`, `gate-and-ci-verdict`, `gated-ship` |
 | Websites | `client-content-guard`, `visual-safe-deploy`, `web-quality-audit` |
 | Long or parallel work | `parallel-helpers`, `worktree-item-pipeline`, `program-ledger`, `progress-report`, `usage-pacing-and-stable-stop`, `session-closeout` |
+| Games | `game-dev`, `tech-guides` (its `games` folder), `re-game` |
 | Reverse engineering | `re-start`, `re-triage`, `re-native`, `re-managed`, `re-game`, `re-firmware`, `re-dynamic`, `re-spec`, `re-verify` |
 | Windows and desktop | `fresh-pc-setup`, `windows-agent-traps`, `windows-dev-env`, `windows-pc-diagnose`, `stop-stale-processes`, `terminator-desktop`, `automation-pacing` |
 | Command-line tools | `ast-grep`, `jq-yq`, `repomix`, `tasks-runtimes` |

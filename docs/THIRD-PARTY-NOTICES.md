@@ -13,6 +13,33 @@ The reverse-engineering skills (`core/skills/re-*`) were written for this repo. 
 | [LaurieWired/GhidraMCP](https://github.com/LaurieWired/GhidraMCP) | Apache-2.0 | Not bundled: the optional, disabled-by-default MCP entry `ghidra-mcp` runs it from the git URL pinned to commit 1e980252087b2479a21b9ca6d82d5829538651a7 (tag 2.0) through `uvx`, started by your client. Its Ghidra extension (`GhidraMCP-release-2-0.zip`) is installed by you. |
 | [LING71671/open-reverselab](https://github.com/LING71671/open-reverselab) | Apache-2.0 | Read only: note and report templates. No code copied. |
 
+The game-development skill (`core/skills/game-dev`) condenses ideas and check lists from two MIT-licensed collections, rewritten in this repo's own words:
+
+| Project | Licence | Use |
+|---|---|---|
+| [Donchitos/Claude-Code-Game-Studios](https://github.com/Donchitos/Claude-Code-Game-Studios) | MIT, Copyright (c) 2026 Donchitos | Adapted: topics, gates and check lists in `core/skills/game-dev/references/`. |
+| [AlterLab-IEU/AlterLab_GameForge](https://github.com/AlterLab-IEU/AlterLab_GameForge) | MIT, Copyright (c) 2026 Cem Ipek, AlterLab Creative Technologies Laboratory | Adapted: topics and check lists in `core/skills/game-dev/references/`. |
+
+## MIT License (applies to the parts adapted from the two collections above)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
 ## Apache License 2.0 (applies to the copied files above)
 
                                  Apache License

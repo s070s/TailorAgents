@@ -79,6 +79,16 @@ skills/fresh-pc-setup/inventory.json
 skills/fresh-pc-setup/scripts/inventory.ps1
 skills/fresh-pc-setup/scripts/setup.ps1
 skills/fresh-pc-setup/scripts/shared.ps1
+skills/game-dev/SKILL.md
+skills/game-dev/references/art-and-assets.md
+skills/game-dev/references/balance.md
+skills/game-dev/references/code-review.md
+skills/game-dev/references/concept.md
+skills/game-dev/references/design-docs.md
+skills/game-dev/references/disciplines.md
+skills/game-dev/references/playtest-and-qa.md
+skills/game-dev/references/stages-and-release.md
+skills/game-dev/references/ux-and-hud.md
 skills/gate-and-ci-verdict/SKILL.md
 skills/gate-and-ci-verdict/adapters/example-web-app.md
 skills/gate-and-ci-verdict/reference.md

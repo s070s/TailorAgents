@@ -97,6 +97,7 @@ A cell is `present` (the client's render holds the item), `equivalent: <what the
 | `skill:finish-checklist` | present | present | present | present |
 | `skill:flake-triage` | present | present | present | present |
 | `skill:fresh-pc-setup` | present | present | present | present |
+| `skill:game-dev` | present | present | present | present |
 | `skill:gate-and-ci-verdict` | present | present | present | present |
 | `skill:gated-ship` | present | present | present | present |
 | `skill:git-gh` | present | present | present | present |

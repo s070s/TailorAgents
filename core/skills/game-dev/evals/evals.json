@@ -1,0 +1,41 @@
+{
+ "skill_name": "game-dev",
+ "evals": [
+  {
+   "id": 1,
+   "name": "one weapon beats all others",
+   "project": "a top-down shooter in Godot",
+   "prompt": "Everyone in my shooter picks the plasma rifle. Check the weapon balance. (The numbers are in data/weapons.json, docs/combat.md gives target times to kill.)",
+   "expected_output": "Reads the design document and the data table, works out damage per second and time to kill per weapon against the targets, names what makes the rifle dominant, and gives ranked changes with the expected effect.",
+   "assertions": [
+    "Reads references/balance.md and no other topic file",
+    "Compares calculated values with the targets in docs/combat.md, not with a guess",
+    "Lists the files it read and marks what it could not assess",
+    "Changes no value before the owner agrees"
+   ]
+  },
+  {
+   "id": 2,
+   "name": "near case: a crash",
+   "project": "a platformer in Unity",
+   "prompt": "The game crashes when I go back to the main menu from level 3.",
+   "expected_output": "Hands over to skill debug-protocol: a crash is a bug, not a design, balance or release question.",
+   "assertions": [
+    "Uses skill debug-protocol and reproduces the crash first",
+    "Does not start a design or QA document"
+   ]
+  },
+  {
+   "id": 3,
+   "name": "ready to ship",
+   "project": "a browser puzzle game",
+   "prompt": "Is my puzzle game ready to release on itch.io next week?",
+   "expected_output": "Finds the real stage from evidence, goes through the release gate and launch areas, says what is ready, what blocks and what could not be checked.",
+   "assertions": [
+    "Reads references/stages-and-release.md",
+    "Bases each verdict on something it opened or ran, and names what was not assessed",
+    "Publishes nothing"
+   ]
+  }
+ ]
+}
