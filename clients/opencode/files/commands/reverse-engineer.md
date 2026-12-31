@@ -1,5 +1,5 @@
 ---
-description: Reverse engineer an app, game or format into requirements and tasks (skill re-start)
+description: Reverse engineer an app, game or format into requirements and tasks (skill reverse-engineer)
 ---
 
-Load the `re-start` skill and follow it for this target: $ARGUMENTS
+Load the `reverse-engineer` skill and follow it for this target: $ARGUMENTS

@@ -106,15 +106,8 @@ Full step-by-step guide: [docs/MANUAL.md](docs/MANUAL.md) (install, every option
   - `tailor-cv`: tailor a master CV (.docx or .pdf) to a pasted job posting: requirement-to-evidence map, questions before writing, the CV as .docx + .pdf in the master's look, private job notes with cover letter and interview prep (Word or LibreOffice does the conversions; Poppler, which this setup does not install, does the page and text checks: the skill asks about it when it is missing).
   - `stop-stale-processes`: on request, stop what any session left running (closed sessions' leftovers and, in Claude Code only, idle old background jobs of open ones) by exact PID, ask about the unsure ones, report each stopped process; the user's own apps are never listed.
 - Reverse-engineering skills (scope and guardrails first; no DRM removal, online-game cheats or anti-cheat bypass, or antivirus evasion):
-  - `re-start`: scope, permission, guardrails and routing.
-  - `re-triage`: identify a file or app (format, packer, framework, engine).
-  - `re-native`: native PE/ELF/Mach-O code with headless Ghidra.
-  - `re-managed`: .NET, Java/Android, iOS, JS/Electron/WASM, web APIs, protocols.
-  - `re-game`: game engines, assets, formats, console images.
-  - `re-firmware`: firmware images: identify, extract, file system, raw images, QEMU user mode.
-  - `re-dynamic`: runtime observation, sandboxed only.
-  - `re-spec`: findings into requirements and tasks.
-  - `re-verify`: parity checks of a rebuilt program against the original (`parity.py`, `PARITY.md`).
+  - `SKILL.md`: scope, permission, guardrails and routing; the parts are opened only when the target needs them.
+  - `parts/`: triage (identify a file or app), native (PE/ELF/Mach-O with headless Ghidra), managed (.NET, Java/Android, iOS, JS/Electron/WASM, web APIs, protocols), game (engines, assets, console images), firmware, dynamic (sandboxed only), spec (findings into requirements and tasks), verify (parity checks, `parity.py`, `PARITY.md`).
 
 ## Isolation
 
@@ -204,8 +197,8 @@ Skills (`core/skills/<name>/SKILL.md`):
 | Git and release | `git-gh`, `branch-merge`, `git-history-ops`, `gate-and-ci-verdict`, `gated-ship` |
 | Websites | `client-content-guard`, `visual-safe-deploy`, `web-quality-audit` |
 | Long or parallel work | `parallel-helpers`, `worktree-item-pipeline`, `program-ledger`, `progress-report`, `usage-pacing-and-stable-stop`, `model-fit`, `session-closeout` |
-| Games | `game-dev`, `tech-guides` (its `games` folder), `re-game` |
-| Reverse engineering | `re-start`, `re-triage`, `re-native`, `re-managed`, `re-game`, `re-firmware`, `re-dynamic`, `re-spec`, `re-verify` |
+| Games | `game-dev`, `tech-guides` (its `games` folder), `reverse-engineer` |
+| Reverse engineering | `reverse-engineer` |
 | Windows and desktop | `fresh-pc-setup`, `windows-agent-traps`, `windows-dev-env`, `windows-pc-diagnose`, `stop-stale-processes`, `terminator-desktop`, `automation-pacing` |
 | Command-line tools | `ast-grep`, `jq-yq`, `repomix`, `tasks-runtimes` |
 | Writing and research | `owner-report`, `persona-roles`, `persona-users`, `prompt-builder`, `skill-authoring`, `source-verified-research`, `tailor-cv`, `teach-me`, `licensed-asset-sourcing` |

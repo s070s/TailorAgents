@@ -1,4 +1,4 @@
-// Tests of the parity checker (skill re-verify) and the workspace script (skill re-start): both are bundled
+// Tests of the parity checker (skill reverse-engineer) and the workspace script: both are bundled
 // standard-library Python scripts, run the same way as in re-scripts.test.mjs, in temp folders only.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -12,8 +12,8 @@ import { SCRATCH_BASE } from '../support/rendered-clients.mjs';
 
 const REPO_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const SKILLS_DIR = path.join(REPO_DIR, 'core', 'skills');
-const PARITY_SCRIPT = path.join(SKILLS_DIR, 're-verify', 'scripts', 'parity.py');
-const WORKSPACE_SCRIPT = path.join(SKILLS_DIR, 're-start', 'scripts', 're_workspace.py');
+const PARITY_SCRIPT = path.join(SKILLS_DIR, 'reverse-engineer', 'scripts', 'parity.py');
+const WORKSPACE_SCRIPT = path.join(SKILLS_DIR, 'reverse-engineer', 'scripts', 're_workspace.py');
 const SCRIPT_TIMEOUT_MS = 120000;
 const EXIT_MATCH = 0;
 const EXIT_DIFFERENT = 1;
@@ -250,7 +250,7 @@ test('parity --parity writes and replaces one row of PARITY.md; funcs without ri
   assert.match(text, /\| FR-001 \| header bytes \| green \| bytes equal \|/);
   assert.match(text, /\| FR-002 \|/);
   // the header is the template's text (S7-26)
-  const template = fs.readFileSync(path.join(SKILLS_DIR, 're-start', 'templates', 'PARITY.md'), 'utf8').replaceAll('\r\n', '\n');
+  const template = fs.readFileSync(path.join(SKILLS_DIR, 'reverse-engineer', 'templates', 'PARITY.md'), 'utf8').replaceAll('\r\n', '\n');
   assert.ok(text.replaceAll('\r\n', '\n').startsWith(template), 'PARITY_HEADER equals templates/PARITY.md');
   // green on a difference is refused and writes nothing (S7-27)
   const refused = runScript(PARITY_SCRIPT, ['bytes', first, other, '--parity', 'FR-003', '--status', 'green', '--repo', repo]);
@@ -611,7 +611,7 @@ test('re_workspace init: a target that lies where its scratch folder would be ge
   const { repo, scratchRoot, init } = makeWorkspaceFixture();
   writeFile(scratchRoot, 'pack/pack/main.bin', 'x');
   assert.equal(init(path.join(scratchRoot, 'pack', 'pack')).report.scratch, path.join(scratchRoot, 'pack'));
-  assert.match(fs.readFileSync(path.join(SKILLS_DIR, 're-start', 'SKILL.md'), 'utf8'), /into `<temp>\/re\/<name>\/<name>\/`/);
+  assert.match(fs.readFileSync(path.join(SKILLS_DIR, 'reverse-engineer', 'SKILL.md'), 'utf8'), /into `<temp>\/re\/<name>\/<name>\/`/);
   // no scratch folder lies outside the folder that holds them all; a refusal leaves no workspace behind
   fs.rmSync(path.join(repo, '.agents'), { recursive: true });
   const root = init(scratchRoot);
@@ -671,8 +671,8 @@ test('re_workspace init: targets.json keeps no user name in the path of a target
   assert.deepEqual(JSON.parse(read('targets.json')).targets.map(entry => entry.path), ['~/downloads/tool.exe', 'sub/inner.exe']);
 });
 
-test('the loop of re-verify keeps the reverser away from the new code under the clean-room option (R4-SKREB-17)', () => {
-  const loop = fs.readFileSync(path.join(SKILLS_DIR, 're-verify', 'SKILL.md'), 'utf8').split('## Loop')[1];
+test('the loop of parts/verify.md keeps the reverser away from the new code under the clean-room option (R4-SKREB-17)', () => {
+  const loop = fs.readFileSync(path.join(SKILLS_DIR, 'reverse-engineer', 'parts', 'verify.md'), 'utf8').split('## Loop')[1];
   const step = (number) => loop.split('\n').find(line => line.startsWith(`${number}. `));
   for (const number of [1, 3]) {
     assert.match(step(number), /clean-room option/, `step ${number}`);
@@ -725,7 +725,7 @@ test('parity run: a program that ends with an error shows the end of its error t
   assert.equal(one.code, EXIT_DIFFERENT);
   assert.match(one.stdout, /exit code 0 vs 1\n(?:.*\n)*.*rebuilt stderr: no such option/);
   assert.doesNotMatch(one.stdout, /a warning/, 'only the text of a program that failed');
-  assert.match(fs.readFileSync(path.join(SKILLS_DIR, 're-verify', 'SKILL.md'), 'utf8'), /stderr is not compared/);
+  assert.match(fs.readFileSync(path.join(SKILLS_DIR, 'reverse-engineer', 'parts', 'verify.md'), 'utf8'), /stderr is not compared/);
 });
 
 test('parity run: a program that starts a child and ends at once is cut off at the timeout, and its child is ended (R4-SKREB-03)', { skip: PYTHON_CASES_SKIP }, () => {
@@ -770,8 +770,8 @@ test('parity --parity: runs that end at the same time all keep their row (R4-SKR
 
 // ---- audit 4, low severity: requirement rows, size of a target, output encoding -----------------------------------------
 
-test('re-spec describes requirements in the table format that tasks.mjs reads (R4-SKREB-18)', () => {
-  const spec = fs.readFileSync(path.join(SKILLS_DIR, 're-spec', 'SKILL.md'), 'utf8');
+test('parts/spec.md describes requirements in the table format that tasks.mjs reads (R4-SKREB-18)', () => {
+  const spec = fs.readFileSync(path.join(SKILLS_DIR, 'reverse-engineer', 'parts', 'spec.md'), 'utf8');
   const examples = [...spec.matchAll(/`(\| (?:FR|NFR|EC)-\d+ \|.*?\|)`/g)].map(match => match[1]);
   assert.deepEqual(examples.map(row => row.split('|')[1].trim()), ['FR-001', 'NFR-001', 'EC-001']);
   const tables = [['ID', 'Requirement', 'Source', 'Verification'], ['ID', 'Category', 'Requirement', 'Target', 'Source', 'Verification'],

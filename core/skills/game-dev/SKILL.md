@@ -1,6 +1,6 @@
 ---
 name: game-dev
-description: "Design, balance, art, UX, playtest or release a game, any engine. Not for engine code (tech-guides), reversing (re-game)."
+description: "Design, balance, art, UX, playtest or release a game, any engine. Not for engine code (tech-guides), reversing (reverse-engineer)."
 ---
 
 # Game development
@@ -40,7 +40,7 @@ The parts of making a game that ordinary software skills do not cover. Each topi
 | Player or specialist profiles | `persona-users`, `persona-roles` |
 | Several helpers at once | `parallel-helpers` |
 | Land and push finished work | `gated-ship` |
-| Take a shipped game or its formats apart | `re-start`, `re-game` |
+| Take a shipped game or its formats apart | `reverse-engineer` |
 
 ## Gotchas
 - A rule taken from another game is a starting value, not a target: say where a number comes from and test it in this game.

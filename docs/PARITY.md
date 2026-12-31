@@ -135,16 +135,8 @@ A cell is `present` (the client's render holds the item), `equivalent: <what the
 | `skill:project-task-list` | present | present | present | present |
 | `skill:project-tasks` | present | present | present | present |
 | `skill:prompt-builder` | present | present | present | present |
-| `skill:re-dynamic` | present | present | present | present |
-| `skill:re-firmware` | present | present | present | present |
-| `skill:re-game` | present | present | present | present |
-| `skill:re-managed` | present | present | present | present |
-| `skill:re-native` | present | present | present | present |
-| `skill:re-spec` | present | present | present | present |
-| `skill:re-start` | present | present | present | present |
-| `skill:re-triage` | present | present | present | present |
-| `skill:re-verify` | present | present | present | present |
 | `skill:repomix` | present | present | present | present |
+| `skill:reverse-engineer` | present | present | present | present |
 | `skill:security-audit` | present | present | present | present |
 | `skill:session-closeout` | present | present | present | present |
 | `skill:skill-authoring` | present | present | present | present |
@@ -187,7 +179,7 @@ The other clients run a skill by name, so a command that loads a skill is that s
 | `command:project-spec` | equivalent: skill `/project-spec` | present | equivalent: skill `$project-spec` | equivalent: skill `/project-spec` |
 | `command:project-task-list` | equivalent: skill `/project-task-list` | present | equivalent: skill `$project-task-list` | equivalent: skill `/project-task-list` |
 | `command:project-tasks` | equivalent: skill `/project-tasks` | present | equivalent: skill `$project-tasks` | equivalent: skill `/project-tasks` |
-| `command:reverse-engineer` | equivalent: skill `/re-start` | present | equivalent: skill `$re-start` | equivalent: skill `/re-start` |
+| `command:reverse-engineer` | equivalent: skill `/reverse-engineer` | present | equivalent: skill `$reverse-engineer` | equivalent: skill `/reverse-engineer` |
 | `command:task-decompose` | equivalent: skill `/task-decompose` | present | equivalent: skill `$task-decompose` | equivalent: skill `/task-decompose` |
 | `command:workflow` | equivalent: skill `/workflow` | present | equivalent: skill `$workflow` | equivalent: skill `/workflow` |
 

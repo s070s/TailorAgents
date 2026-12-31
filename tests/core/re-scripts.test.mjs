@@ -18,11 +18,10 @@ import { SCRATCH_BASE } from '../support/rendered-clients.mjs';
 
 const REPO_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const SKILLS_DIR = path.join(REPO_DIR, 'core', 'skills');
-const TRIAGE_SCRIPTS = path.join(SKILLS_DIR, 're-triage', 'scripts');
-const NATIVE_SCRIPTS = path.join(SKILLS_DIR, 're-native', 'scripts');
-const RE_SKILLS = fs.readdirSync(SKILLS_DIR).filter(name => name.startsWith('re-')).sort();
-// The whole skill set shares one description budget; this set gets this share of it.
-const RE_DESCRIPTION_BUDGET_CHARS = 540;
+const TRIAGE_SCRIPTS = path.join(SKILLS_DIR, 'reverse-engineer', 'scripts');
+const NATIVE_SCRIPTS = TRIAGE_SCRIPTS;
+const RE_DIR = path.join(SKILLS_DIR, 'reverse-engineer');
+const RE_PARTS = fs.readdirSync(path.join(RE_DIR, 'parts')).map(name => `parts/${name}`).sort();
 const SCRIPT_TIMEOUT_MS = 120000;
 
 const UV_AVAILABLE = spawnSync('uv', ['--version'], { encoding: 'utf8', shell: false }).status === 0;
@@ -130,38 +129,27 @@ function readFrontmatter(filePath) {
   return fields;
 }
 
-test('every re-* skill has a name matching its folder and a description', () => {
-  for (const skill of RE_SKILLS) {
-    const fields = readFrontmatter(path.join(SKILLS_DIR, skill, 'SKILL.md'));
-    assert.ok(fields, `${skill} has no frontmatter`);
-    assert.equal(fields.name, skill);
-    assert.ok(fields.description, `${skill} has no description`);
-    assert.ok(!(fields.unquotedKeys || []).includes('description'), `${skill}: unquoted description is not valid YAML`);
-  }
+test('the skill has a name matching its folder and a quoted description, and its parts have no frontmatter', () => {
+  const fields = readFrontmatter(path.join(RE_DIR, 'SKILL.md'));
+  assert.equal(fields.name, 'reverse-engineer');
+  assert.ok(fields.description);
+  assert.ok(!(fields.unquotedKeys || []).includes('description'), 'unquoted description is not valid YAML');
+  for (const part of RE_PARTS) assert.match(fs.readFileSync(path.join(RE_DIR, part), 'utf8'), /^# /, part);
 });
 
-test('the re-start routing table names every re-* skill and tools.md has the game and emulator rows', () => {
-  const routing = fs.readFileSync(path.join(SKILLS_DIR, 're-start', 'SKILL.md'), 'utf8');
-  for (const skill of RE_SKILLS.filter(name => name !== 're-start')) {
-    assert.ok(routing.includes('`' + skill + '`'), `re-start routing does not name ${skill}`);
+test('the routing table names every part and tools.md has the game and emulator rows', () => {
+  const routing = fs.readFileSync(path.join(SKILLS_DIR, 'reverse-engineer', 'SKILL.md'), 'utf8');
+  for (const part of RE_PARTS) {
+    assert.ok(routing.includes('`' + part + '`'), `the routing does not name ${part}`);
   }
-  const toolsCatalogue = fs.readFileSync(path.join(SKILLS_DIR, 're-start', 'tools.md'), 'utf8');
+  const toolsCatalogue = fs.readFileSync(path.join(SKILLS_DIR, 'reverse-engineer', 'tools.md'), 'utf8');
   for (const tool of ['UndertaleModTool', 'unrpa', 'unrpyc', 'blutter', 'Mesen', 'mGBA', 'DuckStation', 'melonDS', 'ares', 'BlastEm']) {
     assert.match(toolsCatalogue, new RegExp('\\b' + tool + '\\b'), `tools.md does not name ${tool}`);
   }
 });
 
-test(`re-* skill descriptions together stay within ${RE_DESCRIPTION_BUDGET_CHARS} characters`, () => {
-  const total = RE_SKILLS.reduce((sum, skill) => {
-    const fields = readFrontmatter(path.join(SKILLS_DIR, skill, 'SKILL.md')) || {};
-    return sum + (fields.description || '').length;
-  }, 0);
-  assert.ok(total <= RE_DESCRIPTION_BUDGET_CHARS, `descriptions total ${total} characters`);
-});
-
 test('every bundled Python script compiles', { skip: SKIP_REASON }, () => {
-  const scripts = [...fs.readdirSync(TRIAGE_SCRIPTS).map(name => path.join(TRIAGE_SCRIPTS, name)),
-    ...fs.readdirSync(NATIVE_SCRIPTS).map(name => path.join(NATIVE_SCRIPTS, name))].filter(file => file.endsWith('.py'));
+  const scripts = fs.readdirSync(TRIAGE_SCRIPTS).map(name => path.join(TRIAGE_SCRIPTS, name)).filter(file => file.endsWith('.py'));
   assert.ok(scripts.length >= 5, `found ${scripts.length} scripts`);
   const source = 'import ast,sys\nfor p in sys.argv[1:]:\n    ast.parse(open(p,encoding="utf-8").read(),p)\n';
   const result = spawnSync('uv', ['run', '--no-project', 'python', '-I', '-c', source, ...scripts], { encoding: 'utf8', timeout: SCRIPT_TIMEOUT_MS });
@@ -376,7 +364,7 @@ test('triage.py and extract_endpoints.py mask the same token shapes the same way
   }
 });
 
-test('triage.py finds Windows paths, not "monotonic"; single stray words keep the route; fat Mach-O points to re-native', { skip: SKIP_REASON }, () => {
+test('triage.py finds Windows paths, not "monotonic"; single stray words keep the route; fat Mach-O points to parts/native.md', { skip: SKIP_REASON }, () => {
   const directory = makeTempDir();
   try {
     const triage = path.join(TRIAGE_SCRIPTS, 'triage.py');
@@ -398,7 +386,7 @@ test('triage.py finds Windows paths, not "monotonic"; single stray words keep th
     fatHeader.writeUInt32BE(0x0100000c, 8);
     const fat = runJson(triage, [writeFile(directory, 'fat.bin', Buffer.concat([fatHeader, Buffer.alloc(64)])), '--no-strings']);
     assert.equal(fat.data.route_key, 'macho-fat');
-    assert.ok(fat.data.next_steps[0].includes('re-native') && !fat.data.next_steps.join('\n').includes('ios.md'), fat.data.next_steps[0]);
+    assert.ok(fat.data.next_steps[0].includes('parts/native.md') && !fat.data.next_steps.join('\n').includes('ios.md'), fat.data.next_steps[0]);
   } finally {
     fs.rmSync(directory, { recursive: true, force: true });
   }
@@ -963,7 +951,7 @@ test('a raw 2352-byte disc image is sent through the 2048-byte conversion before
   const directory = makeTempDir();
   try {
     const triage = path.join(TRIAGE_SCRIPTS, 'triage.py');
-    const consoles = fs.readFileSync(path.join(SKILLS_DIR, 're-game', 'references', 'consoles.md'), 'utf8');
+    const consoles = fs.readFileSync(path.join(SKILLS_DIR, 'reverse-engineer', 'references', 'consoles.md'), 'utf8');
     const program = consoles.match(/python -I -c "([^"]+)" <track\.bin> <track\.iso>/)?.[1];
     assert.ok(program, 'consoles.md holds the conversion command');
     const cooked = Buffer.alloc(20 * 2048, 0x41);
@@ -994,15 +982,15 @@ test('a raw 2352-byte disc image is sent through the 2048-byte conversion before
   }
 });
 
-test('re-managed names the ilspycmd option that writes the assemblies of a single-file bundle (R4-SKREB-15)', () => {
-  const managed = fs.readFileSync(path.join(SKILLS_DIR, 're-managed', 'SKILL.md'), 'utf8');
+test('parts/managed.md names the ilspycmd option that writes the assemblies of a single-file bundle (R4-SKREB-15)', () => {
+  const managed = fs.readFileSync(path.join(SKILLS_DIR, 'reverse-engineer', 'parts', 'managed.md'), 'utf8');
   assert.match(managed, /`ilspycmd --dump-package -o <out> <exe>`/);
   assert.doesNotMatch(managed, /cannot be extracted/);
 });
 
 test('the Ghidra project folder exists before the export runs: init makes it, both texts name mkdir (R4-SKREB-11)', () => {
-  for (const file of ['SKILL.md', path.join('references', 'ghidra-headless.md')]) {
-    const text = fs.readFileSync(path.join(SKILLS_DIR, 're-native', file), 'utf8');
+  for (const file of [path.join('parts', 'native.md'), path.join('references', 'ghidra-headless.md')]) {
+    const text = fs.readFileSync(path.join(RE_DIR, file), 'utf8');
     const folderStep = text.indexOf('mkdir -p "<temp>/re/<target>/ghidra"');
     assert.ok(folderStep >= 0 && folderStep < text.indexOf('-postScript DecompileExport.java'), `${file} makes the folder before the command`);
   }
@@ -1014,7 +1002,7 @@ test('re_workspace.py init makes the Ghidra project folder in the scratch folder
     const target = writeFile(directory, 'app.exe', makePe());
     const repo = path.join(directory, 'repo');
     fs.mkdirSync(repo);
-    const script = path.join(SKILLS_DIR, 're-start', 'scripts', 're_workspace.py');
+    const script = path.join(SKILLS_DIR, 'reverse-engineer', 'scripts', 're_workspace.py');
     const init = () => spawnSync('uv', ['run', '--no-project', 'python', '-I', script, 'init', target, '--repo', repo, '--json'], {
       encoding: 'utf8', timeout: SCRIPT_TIMEOUT_MS, env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1', TEMP: directory, TMP: directory, TMPDIR: directory },
     });
@@ -1032,7 +1020,7 @@ test('re_workspace.py init makes the Ghidra project folder in the scratch folder
 test('the Ghidra export takes "-" as no name filter, and no text offers the empty argument (R4-SKREB-12)', () => {
   const java = fs.readFileSync(path.join(NATIVE_SCRIPTS, 'DecompileExport.java'), 'utf8');
   const python = fs.readFileSync(path.join(NATIVE_SCRIPTS, 'decompile_export.py'), 'utf8');
-  const reference = fs.readFileSync(path.join(SKILLS_DIR, 're-native', 'references', 'ghidra-headless.md'), 'utf8');
+  const reference = fs.readFileSync(path.join(SKILLS_DIR, 'reverse-engineer', 'references', 'ghidra-headless.md'), 'utf8');
   assert.match(java, /NO_FILTER = "-";/);
   assert.match(java, /args\[1\]\.isEmpty\(\) \|\| args\[1\]\.equals\(NO_FILTER\)/);
   assert.match(python, /^NO_FILTER = "-"$/m);
@@ -1043,7 +1031,7 @@ test('the Ghidra export takes "-" as no name filter, and no text offers the empt
 });
 
 test('the toolkit hints add the group with setup.ps1 and say that install.ps1 -Optional replaces the stored choice (R4-SKREB-16)', () => {
-  const tools = fs.readFileSync(path.join(SKILLS_DIR, 're-start', 'tools.md'), 'utf8');
+  const tools = fs.readFileSync(path.join(SKILLS_DIR, 'reverse-engineer', 'tools.md'), 'utf8');
   const adding = tools.indexOf('setup.ps1 -Only reverse-engineering');
   const replacing = tools.indexOf('install.ps1 -Clients');
   assert.ok(adding >= 0 && adding < replacing, 'setup.ps1 comes first');
@@ -1222,7 +1210,7 @@ test('check_tools.py finds 7-Zip and Wireshark in their install folders and prin
   } finally {
     fs.rmSync(directory, { recursive: true, force: true });
   }
-  assert.match(fs.readFileSync(path.join(SKILLS_DIR, 're-triage', 'SKILL.md'), 'utf8'), /not on PATH/);
+  assert.match(fs.readFileSync(path.join(SKILLS_DIR, 'reverse-engineer', 'parts', 'triage.md'), 'utf8'), /not on PATH/);
 });
 
 test('extract_endpoints.py reads UTF-16 strings of binaries and UTF-16 and UTF-32 text files (R4-SKREA1-03)', { skip: SKIP_REASON }, () => {
@@ -1271,8 +1259,8 @@ test('extract_endpoints.py counts the files it leaves out by extension and names
   } finally {
     fs.rmSync(directory, { recursive: true, force: true });
   }
-  assert.match(fs.readFileSync(path.join(SKILLS_DIR, 're-triage', 'SKILL.md'), 'utf8'), /--all-ext/);
-  assert.match(fs.readFileSync(path.join(SKILLS_DIR, 're-firmware', 'SKILL.md'), 'utf8'), /extract_endpoints\.py <root> --all-ext/);
+  assert.match(fs.readFileSync(path.join(SKILLS_DIR, 'reverse-engineer', 'parts', 'triage.md'), 'utf8'), /--all-ext/);
+  assert.match(fs.readFileSync(path.join(SKILLS_DIR, 'reverse-engineer', 'parts', 'firmware.md'), 'utf8'), /extract_endpoints\.py <root> --all-ext/);
 });
 
 test('extract_endpoints.py lists download and update addresses on GitHub and npm and counts the well-known ones it hides (R4-SKREA1-05)', { skip: SKIP_REASON }, () => {
@@ -1299,7 +1287,7 @@ test('extract_endpoints.py lists download and update addresses on GitHub and npm
   } finally {
     fs.rmSync(directory, { recursive: true, force: true });
   }
-  assert.match(fs.readFileSync(path.join(SKILLS_DIR, 're-triage', 'SKILL.md'), 'utf8'), /--keep-noise/);
+  assert.match(fs.readFileSync(path.join(SKILLS_DIR, 'reverse-engineer', 'parts', 'triage.md'), 'utf8'), /--keep-noise/);
 });
 
 test('triage.py folder mode tells universal Mach-O files from Java classes and lists them as notable (R4-SKREA2-03)', { skip: SKIP_REASON }, () => {
@@ -1461,7 +1449,7 @@ test('Il2CppDumper is named only for the metadata versions it reads (R4-SWDEPS-0
 });
 
 test('every text that offers Il2CppDumper names its last metadata version (R4-SWDEPS-01)', () => {
-  const files = [path.join('re-start', 'tools.md'), path.join('re-game', 'SKILL.md'), path.join('re-triage', 'scripts', 'triage.py'), path.join('fresh-pc-setup', 'inventory.json')];
+  const files = [path.join('reverse-engineer', 'tools.md'), path.join('reverse-engineer', 'parts', 'game.md'), path.join('reverse-engineer', 'scripts', 'triage.py'), path.join('fresh-pc-setup', 'inventory.json')];
   for (const file of files) {
     const lines = fs.readFileSync(path.join(SKILLS_DIR, file), 'utf8').split('\n').filter(line => line.includes('Il2CppDumper'));
     assert.ok(lines.length > 0, file);
@@ -1474,7 +1462,7 @@ const GHIDRA_LANGUAGE_IDS = ['6502:LE:16:default', '68000:BE:32:default', 'ARM:L
   'PowerPC:BE:32:default', 'SuperH4:LE:32:default', 'x86:LE:16:Protected Mode', 'x86:LE:16:Real Mode', 'x86:LE:32:default', 'z80:LE:16:default'];
 
 test('the Ghidra language ids of consoles.md and triage.py are ids Ghidra knows, and N64 game code starts at 0x1000 (R4-SKREB-14)', () => {
-  const consoles = fs.readFileSync(path.join(SKILLS_DIR, 're-game', 'references', 'consoles.md'), 'utf8');
+  const consoles = fs.readFileSync(path.join(SKILLS_DIR, 'reverse-engineer', 'references', 'consoles.md'), 'utf8');
   const triage = fs.readFileSync(path.join(TRIAGE_SCRIPTS, 'triage.py'), 'utf8');
   for (const [name, text] of [['consoles.md', consoles], ['triage.py', triage]]) {
     const ids = [...text.matchAll(/\b\w+:(?:LE|BE):\d+:(?:\w+ Mode|\w+)/g)].map(match => match[0]);
@@ -1487,21 +1475,19 @@ test('the Ghidra language ids of consoles.md and triage.py are ids Ghidra knows,
 
 test('the npx commands of the reverse-engineering skills name a version, the same one for the same package (R4-SWDEPS-07)', () => {
   const versions = new Map();
-  for (const skill of RE_SKILLS) {
-    for (const file of fs.readdirSync(path.join(SKILLS_DIR, skill), { recursive: true }).filter(name => /\.(md|py)$/.test(name))) {
-      const text = fs.readFileSync(path.join(SKILLS_DIR, skill, file), 'utf8');
-      for (const [command, name, version] of text.matchAll(/`npx (?:-\S+ )*((?:@[\w.-]+\/)?[\w.-]+)(?:@([\w.-]+))?/g)) {
-        assert.match(version ?? '', /^\d+\.\d+\.\d+$/, `${skill}/${file}: ${command}`);
-        assert.equal(version, versions.get(name) ?? version, `${skill}/${file}: ${command}`);
-        versions.set(name, version);
-      }
+  for (const file of fs.readdirSync(RE_DIR, { recursive: true }).filter(name => /\.(md|py)$/.test(name))) {
+    const text = fs.readFileSync(path.join(RE_DIR, file), 'utf8');
+    for (const [command, name, version] of text.matchAll(/`npx (?:-\S+ )*((?:@[\w.-]+\/)?[\w.-]+)(?:@([\w.-]+))?/g)) {
+      assert.match(version ?? '', /^\d+\.\d+\.\d+$/, `${file}: ${command}`);
+      assert.equal(version, versions.get(name) ?? version, `${file}: ${command}`);
+      versions.set(name, version);
     }
   }
   assert.deepEqual([...versions.keys()].sort(), ['@electron/asar', 'prettier']);
 });
 
 test('the Ghidra set-up starts with the toolkit item, and a download by hand names the same version (R4-SKREB-20)', () => {
-  const reference = fs.readFileSync(path.join(SKILLS_DIR, 're-native', 'references', 'ghidra-headless.md'), 'utf8');
+  const reference = fs.readFileSync(path.join(SKILLS_DIR, 'reverse-engineer', 'references', 'ghidra-headless.md'), 'utf8');
   const inventory = fs.readFileSync(path.join(SKILLS_DIR, 'fresh-pc-setup', 'inventory.json'), 'utf8');
   const version = inventory.match(/"id": "ghidra",.*?"version": "([^"]+)"/)[1];
   const toolkit = reference.indexOf('toolkit item `ghidra`');
@@ -1614,7 +1600,7 @@ test('every file with the upstream copyright line is listed under Copied in the 
     .map(entry => path.join(entry.parentPath, entry.name))
     .filter(file => /^\W*(?:.*\n)?\W*Copyright 2026 reverse-engineering skill contributors/.test(fs.readFileSync(file, 'utf8')))
     .map(file => path.relative(REPO_DIR, file).replaceAll('\\', '/')));
-  assert.ok(listed.includes('core/skills/re-triage/scripts/_redact.py'), 'the redaction was moved out of a copied script');
+  assert.ok(listed.includes('core/skills/reverse-engineer/scripts/_redact.py'), 'the redaction was moved out of a copied script');
   assert.deepEqual(marked.sort(), listed.sort());
   for (const file of listed) assert.match(fs.readFileSync(path.join(REPO_DIR, file), 'utf8').slice(0, 900), /modified for\s+(?:\/\/ )?TailorAgents/i, file);
 });
@@ -1668,8 +1654,8 @@ test('the skills send APK, IPA and .app targets to triage.py for the engine, and
   } finally {
     fs.rmSync(directory, { recursive: true, force: true });
   }
-  const rows = (skill, pattern) => fs.readFileSync(path.join(SKILLS_DIR, skill, 'SKILL.md'), 'utf8').split('\n').filter(line => pattern.test(line));
-  const texts = [...rows('re-start', /^\| (?:Flutter app|game \()/), ...rows('re-triage', /^\| `app_inspect\.py/)];
+  const rows = (file, pattern) => fs.readFileSync(path.join(RE_DIR, file), 'utf8').split('\n').filter(line => pattern.test(line));
+  const texts = [...rows('SKILL.md', /^\| (?:Flutter app|game \()/), ...rows('parts/triage.md', /^\| `app_inspect\.py/)];
   assert.equal(texts.length, 3);
   for (const text of texts) assert.match(text, /APK, IPA or `\.app`[^|]*`triage\.py`/, text);
 });
@@ -1696,9 +1682,9 @@ test('the skills say that no engine fingerprint is no proof of a plain app, and 
   } finally {
     fs.rmSync(directory, { recursive: true, force: true });
   }
-  const row = (skill, start) => fs.readFileSync(path.join(SKILLS_DIR, skill, 'SKILL.md'), 'utf8').split('\n').find(line => line.startsWith(start));
-  for (const text of [row('re-start', '| game ('), row('re-triage', '| `app_inspect.py')]) assert.match(text, /no fingerprint there is no proof of a plain app/, text);
-  assert.match(row('re-triage', '| `app_inspect.py'), /fresh folder.*`libgodot_android\.so`.*`libUnreal\.so`/);
+  const row = (file, start) => fs.readFileSync(path.join(RE_DIR, file), 'utf8').split('\n').find(line => line.startsWith(start));
+  for (const text of [row('SKILL.md', '| game ('), row('parts/triage.md', '| `app_inspect.py')]) assert.match(text, /no fingerprint there is no proof of a plain app/, text);
+  assert.match(row('parts/triage.md', '| `app_inspect.py'), /fresh folder.*`libgodot_android\.so`.*`libUnreal\.so`/);
 });
 
 test('check_tools.py on Windows offers no Xcode, brew or apt step outside WSL, and libraries per run with uv (R4-SKREA1-13)', { skip: SKIP_REASON }, () => {
@@ -1983,7 +1969,7 @@ test('triage.py knows split APKs without dex code and sets of split APKs (R4-SKR
       assert.equal(report.route_key, route, `${name}: ${report.file_label}`);
       assert.match(report.file_label, label, name);
       assert.equal(/jadx/.test(report.next_steps[0]), ['android', 'java'].includes(route) && !name.startsWith('config.'), `${name}: ${report.next_steps[0]}`);
-      if (name.startsWith('config.')) assert.match(report.next_steps[0], /base APK.*re-native.*apktool/, name);
+      if (name.startsWith('config.')) assert.match(report.next_steps[0], /base APK.*parts\/native\.md.*apktool/, name);
     }
   } finally {
     fs.rmSync(directory, { recursive: true, force: true });
@@ -2074,11 +2060,11 @@ test('triage.py says how much of each list its report leaves out, and prints as 
   }
 });
 
-test('triage.py gives a .NET single-file bundle the ilspycmd steps of re-managed, not the command that fails on it (R4-SKREA2-13)', { skip: SKIP_REASON }, () => {
+test('triage.py gives a .NET single-file bundle the ilspycmd steps of parts/managed.md, not the command that fails on it (R4-SKREA2-13)', { skip: SKIP_REASON }, () => {
   const directory = makeTempDir();
   try {
     const triage = path.join(TRIAGE_SCRIPTS, 'triage.py');
-    const managed = fs.readFileSync(path.join(SKILLS_DIR, 're-managed', 'SKILL.md'), 'utf8');
+    const managed = fs.readFileSync(path.join(SKILLS_DIR, 'reverse-engineer', 'parts', 'managed.md'), 'utf8');
     const source = fs.readFileSync(triage, 'utf8').match(/DOTNET_BUNDLE_SIG = bytes\(\[([^\]]+)\]/)[1];
     const marker = Buffer.from(source.match(/0x[0-9a-f]{2}/g).map(Number));
     assert.equal(marker.length, 32);
@@ -2145,7 +2131,7 @@ test('triage.py knows LZMA and cpio files and lists the firmware parts inside an
     const words = run('words.txt', Buffer.from('the words hsqs and sqsh, UBI# too, 070701 and 070707 are magic numbers\n'));
     assert.deepEqual([words.route_key, words.embedded], ['unknown', []]);
     assert.equal(run('data.bin', Buffer.concat([Buffer.alloc(100, 0x11), lzma])).route_key, 'unknown');
-    const firmware = fs.readFileSync(path.join(SKILLS_DIR, 're-firmware', 'SKILL.md'), 'utf8');
+    const firmware = fs.readFileSync(path.join(SKILLS_DIR, 'reverse-engineer', 'parts', 'firmware.md'), 'utf8');
     assert.match(firmware, /prints each part it finds inside with its offset/);
   } finally {
     fs.rmSync(directory, { recursive: true, force: true });

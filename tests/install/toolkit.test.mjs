@@ -616,7 +616,7 @@ test('toolkit: the inventory installs the commands it names, from the package th
   // no current package: winget stops at 7.80 of 2019, mise has none; JMeter's package is not from its makers
   for (const id of ['nmap', 'jmeter']) assert.equal(byId(id).kind, 'reference', id);
   assert.equal(byId('image-optimizers'), undefined);
-  const hints = fs.readFileSync(path.join(renders.claude, '..', 're-triage', 'scripts', 'check_tools.py'), 'utf8');
+  const hints = fs.readFileSync(path.join(renders.claude, '..', 'reverse-engineer', 'scripts', 'check_tools.py'), 'utf8');
   for (const name of ['UPX.UPX', 'dscharrer.innoextract', 'Rizin.Cutter', 'Microsoft.WinDbg', 'RadareOrg.Radare2', 'krzys-h.UndertaleModTool']) {
     assert.ok(hints.includes(`winget ${name}`), `check_tools.py names ${name}`);
   }
