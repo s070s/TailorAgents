@@ -2,6 +2,11 @@
 
 New sessions open in the project's own repo and work on the repo `C:\Users\me\Desktop\Dev\TailorAgents` (GitHub `s070s/TailorAgents`, branch `main`; GitHub shows it public on 2026-12-20, notes before called it private). On another PC: clone it there, run `install.ps1` for the clients you use, and adjust `repository_root` only in your head (task files keep this PC's path). Recommended: Opus 5.5, effort high.
 
+## 2026-12-31 20:45: model settings in /workflow and skill model-fit
+- Seven new workflow keys, Claude Code only: `model`, `effort`, `ultracode`, `model_fit`, `searcher`, `implementer`, `reviewer` (31 keys in all). A new session switches itself (skill workflow, `references/models.md`), because the desktop app's start flags beat every settings file.
+- Skill `model-fit`: picks the smallest pair for a task, checks the result, one fix or one fresh try, then the next pair; the record is `model-fit.json` in the config dir. The owner uses it with `model_fit=on`.
+- Next, waiting for the owner's answers to a form: a large set of role texts (five companies) becomes subagents and skills in one common format. Nothing built yet.
+
 ## 2026-12-31 19:05: game-dev skill and merged CV skill: main 9f4f5cc9 pushed, installed on the desktop for Claude Code only
 - Owner request: bring the project-bound gd-* skills of the game-a folder (80) and cv-optimize's linkedin-cv into the bundle without duplicates.
 - New skill `game-dev`: a router with nine topic files. What another skill already does is only pointed to. 80 separate skills could not fit: the descriptions of all skills share 8,000 characters; now 20 are left for Codex and OpenCode, 178 for Claude Code and Copilot. The next new skill needs others shortened first.
