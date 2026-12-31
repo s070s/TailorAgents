@@ -7,7 +7,7 @@ description: "Use when work needs 2+ specialities (design, code, texts, security
 
 You, the main session, are the manager: you talk to the owner, pick the roles, start the helpers, check their results and report. A helper is a real subagent with fixed tools; a role card is the expert knowledge it loads for one task. Cards cost nothing until one is opened.
 
-`O` below = `node "{{agents:skills-dir}}/orchestrator/scripts/org.mjs"`, always with `--config-dir "{{agents:config-dir-home}}"`.
+`O` below = `node "{{agents:skills-dir}}/orchestrator/scripts/org.mjs"`.
 
 ## When
 - The task needs two or more specialities (design and code and texts, code and security and release), or the owner calls it.

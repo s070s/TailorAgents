@@ -4,8 +4,10 @@
 //   node org.mjs tech <words>                         one technology sheet with the steps of its group
 //   node org.mjs list [<company>]                     companies, or the departments of one with their role ids
 //   node org.mjs check                                the cards follow references/role-format.md
-// --config-dir <dir> (else env AGENTS_CONFIG_DIR) names the client's config dir, where scripts/workflow.mjs reads the
-// setting `companies`; --org <dir> reads other cards. Exit: 0 ok, 1 nothing found or a check failed, 2 usage.
+// The setting `companies` comes from scripts/workflow.mjs of the client's config dir: --config-dir <dir>, else env
+// AGENTS_CONFIG_DIR, else the config dir this skill is installed for. The skill passes none, because the shell guard
+// refuses a command that names the config dir. --org <dir> reads other cards.
+// Exit: 0 ok, 1 nothing found or a check failed, 2 usage.
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -19,6 +21,7 @@ const DEFAULT_LIMIT = 8;
 const PURPOSE_CHARS = 160;
 // A longer card is printed as an outline first; one part of it is asked for by its heading.
 const WHOLE_CARD_CHARS = 9000;
+const WORKFLOW_SCRIPT = path.join('scripts', 'workflow.mjs');
 const SETTING_TIMEOUT_MS = 15000;
 const COMPANY_FILE = '_company.md';
 const TECH_FOLDER = 'tech';
@@ -99,13 +102,20 @@ function readOrganisation(orgDir) {
   return { orgDir, companies, roles, technologies };
 }
 
+// The config dir holds the skills folder; only Codex keeps its skills elsewhere (~/.agents/skills).
+function installedConfigDir() {
+  const aboveSkills = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
+  const codexDir = process.env.CODEX_HOME ?? path.join(os.homedir(), '.codex');
+  return [aboveSkills, codexDir].find((folder) => fs.existsSync(path.join(folder, WORKFLOW_SCRIPT)));
+}
+
 // The workflow setting `companies`; without a config dir or an answer, the default.
 function companiesSetting(options) {
-  const configDir = options['config-dir'] ?? process.env.AGENTS_CONFIG_DIR;
+  const configDir = options['config-dir'] ?? process.env.AGENTS_CONFIG_DIR ?? installedConfigDir();
   if (!configDir) return DEFAULT_COMPANIES;
   // A quoted "~/..." is not expanded by the shell.
   const expanded = path.resolve(/^~(?=$|[\\/])/.test(configDir) ? os.homedir() + configDir.slice(1) : configDir);
-  const script = path.join(expanded, 'scripts', 'workflow.mjs');
+  const script = path.join(expanded, WORKFLOW_SCRIPT);
   const answer = spawnSync(process.execPath, [script, 'show', '--json', '--config-dir', expanded], { encoding: 'utf8', timeout: SETTING_TIMEOUT_MS, windowsHide: true });
   try {
     return JSON.parse(answer.stdout).companies.value;

@@ -112,6 +112,32 @@ describeEachClient(ALL_CLIENTS, client => {
     }
   });
 
+  test('installed in a config dir, the script finds the setting without an option', () => {
+    const configDir = fs.mkdtempSync(path.join(SCRATCH_BASE, 'test-org-installed-'));
+    try {
+      const installed = path.join(configDir, 'skills', 'orchestrator');
+      fs.cpSync(path.join(client.treeDir, 'skills', 'orchestrator'), installed, { recursive: true });
+      fs.mkdirSync(path.join(configDir, 'scripts'));
+      fs.copyFileSync(path.join(client.treeDir, 'scripts', 'workflow.mjs'), path.join(configDir, 'scripts', 'workflow.mjs'));
+      fs.writeFileSync(path.join(configDir, 'workflow.json'), '{ "companies": "software,music" }');
+      const found = runOrg(path.join(installed, 'scripts', 'org.mjs'), 'find', 'mix a metal song', '--limit', '1');
+      assert.match(found.stdout, /^metal-mix-engineer \[music/, found.stderr);
+    } finally {
+      fs.rmSync(configDir, { recursive: true, force: true });
+    }
+  });
+
+  test('the shell guard lets the command of the skill through', t => {
+    if (client.id !== 'claude') return t.skip('the other clients run the same guard through their adapters');
+    const skill = fs.readFileSync(path.join(client.treeDir, 'skills', 'orchestrator', 'SKILL.md'), 'utf8');
+    const command = `${/`O` below = `([^`]+)`/.exec(skill)[1]} find code review`;
+    const answer = spawnSync(process.execPath, [path.join(client.treeDir, 'hooks', 'cc', 'pre-bash.js')], {
+      encoding: 'utf8', timeout: TIMEOUT_MS, env: hookEnvironment(SCRATCH_BASE),
+      input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', permission_mode: 'bypassPermissions', cwd: REPO_DIR, tool_input: { command } }),
+    });
+    assert.equal(answer.status, 0, `${command}: ${answer.stderr}`);
+  });
+
   test('a helper other than the releaser cannot push, the main session and the releaser can', t => {
     if (client.id !== 'claude') return t.skip('only Claude Code tells the hook which helper runs a command');
     const hook = path.join(client.treeDir, 'hooks', 'cc', 'pre-bash.js');

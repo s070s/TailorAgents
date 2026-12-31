@@ -75,6 +75,7 @@ Make review catch real defects quickly and respectfully.
 - functional-code-review: Check a change for correctness, edge cases, concurrency, compatibility and missing tests, with severity on each comment. → Review with verdict
 - pull-request-splitting-guidance: Divide an oversized change into ordered reviewable parts that each build and pass. → Split plan
 - review-process-improvement: Measure wait time, size and rework and set ownership, checklists and what automation should check instead. → Review guidelines and measures
+runs: reviewer
 uses: security-diff-review
 limits: Does not review its own changes or merge without required approval; style already handled by linters is not argued.
 
