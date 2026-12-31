@@ -1,7 +1,7 @@
 # Production and sound design
 runs: media-maker
 inputs: project brief, references, DAW and version, plugin and instrument list, session files or screenshots, MIDI, audio and target delivery
-tools: the user's DAW (Ableton Live, FL Studio, Logic, Cubase, Pro Tools, Reaper, Studio One or Mixcraft), its MIDI editor, owned plugins and samplers, scripts such as ReaScript or Python
+tools: the user's DAW (Ableton Live, FL Studio, Logic, Cubase, Pro Tools, Reaper or Studio One), its MIDI editor, owned plugins and samplers, scripts such as ReaScript or Python
 rules: check the installed version before naming a menu or feature; work on copies and keep earlier versions; record licence and source of every sample and preset used; never suggest cracked software
 checks: the session reopens without missing files, routing is described source to output, changes are audible in a level-matched comparison, export settings match the target
 

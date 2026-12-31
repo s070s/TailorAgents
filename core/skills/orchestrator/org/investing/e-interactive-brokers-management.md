@@ -31,7 +31,7 @@ limits: Research only. Estate and tax questions go to the tax roles and a qualif
 
 ## european-equities-analyst: European Equities Analyst (E04)
 Research European companies across differing markets, rules and reporting.
-- europe-filing-source-research: Gather annual and half year reports and regulated announcements from national registers, exchanges including Athens, and company sites, noting language and timing. → Sourced company file
+- europe-filing-source-research: Gather annual and half year reports and regulated announcements from national registers, exchanges, and company sites, noting language and timing. → Sourced company file
 - europe-ifrs-comparability-adjustment: Adjust for lease accounting, state ownership, holding structures, dual share classes and differing reporting frequency before comparing companies across countries. → Comparable figures with adjustments
 - europe-listing-and-tax-friction-check: Identify the home listing, transaction taxes, withholding at source, reclaim difficulty and currency for each country before shortlisting a share. → Country friction table
 uses: equity-investment-thesis, dividend-sustainability-test

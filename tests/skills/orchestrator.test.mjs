@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { REPO_DIR, SCRATCH_BASE, describeEachClient, hookEnvironment } from '../support/rendered-clients.mjs';
+import { ALL_CLIENTS, REPO_DIR, SCRATCH_BASE, describeEachClient, hookEnvironment } from '../support/rendered-clients.mjs';
 
 const TIMEOUT_MS = 30000;
 const SKILL_DIR = path.join(REPO_DIR, 'core', 'skills', 'orchestrator');
@@ -95,7 +95,7 @@ test('wrong use exits 2', () => {
   }
 });
 
-describeEachClient(client => {
+describeEachClient(ALL_CLIENTS, client => {
   test('the workflow setting companies chooses where find looks', () => {
     const configDir = fs.mkdtempSync(path.join(SCRATCH_BASE, 'test-org-config-'));
     try {
@@ -116,7 +116,7 @@ describeEachClient(client => {
     if (client.id !== 'claude') return t.skip('only Claude Code tells the hook which helper runs a command');
     const hook = path.join(client.treeDir, 'hooks', 'cc', 'pre-bash.js');
     const push = (helper, command = 'git push origin feature') => spawnSync(process.execPath, [hook], {
-      encoding: 'utf8', timeout: TIMEOUT_MS, env: hookEnvironment(client, SCRATCH_BASE),
+      encoding: 'utf8', timeout: TIMEOUT_MS, env: hookEnvironment(SCRATCH_BASE),
       input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', permission_mode: 'bypassPermissions', cwd: REPO_DIR, tool_input: { command }, ...(helper && { agent_id: 'a1', agent_type: helper }) }),
     });
     assert.equal(push(null).status, 0);

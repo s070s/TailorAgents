@@ -117,6 +117,7 @@ A cell is `present` (the client's render holds the item), `equivalent: <what the
 | `skill:maintainable-code` | present | present | present | present |
 | `skill:measure` | present | present | present | present |
 | `skill:model-fit` | present | gap: no model and effort switch per session and helper call in this set-up (the workflow model keys act only in Claude Code) | gap: no model and effort switch per session and helper call in this set-up (the workflow model keys act only in Claude Code) | gap: no model and effort switch per session and helper call in this set-up (the workflow model keys act only in Claude Code) |
+| `skill:orchestrator` | present | present | present | present |
 | `skill:orient` | present | present | present | present |
 | `skill:owner-report` | present | present | present | present |
 | `skill:parallel-helpers` | present | present | present | present |
