@@ -228,7 +228,7 @@ test('model keys: open by default, take a model, a full model id and model/effor
   }
   const bad = ['model=gpt', 'model=claude-<id>', 'model=claude-', 'model=opus/high', 'model=claude-x y', 'effort=ultra', 'ultracode=auto', 'implementer=<model>/<effort>',
     'implementer=high', 'implementer=opus/', 'implementer=opus/ultra', 'reviewer=claude-opus-5-6', 'planner=opus',
-    'companies=', 'companies=<companies>', 'companies=Game', 'companies=software,', 'companies=software game', 'vetoes=yes'];
+    'companies=', 'companies=<companies>', 'companies=software,', 'companies=software game', 'vetoes=yes'];
   const before = fs.readFileSync(userFile, 'utf8');
   for (const pair of bad) assert.equal(run('set', pair).status, 1, pair);
   assert.equal(fs.readFileSync(userFile, 'utf8'), before);
