@@ -9,6 +9,9 @@ import path from 'node:path';
 import { PWSH_ARGS, REPO_DIR, SCRIPT_TIMEOUT_MS, fileHashes, installedHashes, newHome, newScratchRoot, noPwsh, readJson, removeScratchRoot, runInstall, runPwsh, scratchEnv, writeJson, writeTree } from './helpers.mjs';
 
 const ADAPTER_RELATIVE = 'hooks/copilot-adapter.mjs';
+// The subagents the repo sets an effort for, in the order install.ps1 names them.
+const REPO_SUBAGENTS = readJson(path.join(REPO_DIR, 'clients', 'copilot', 'files', 'settings.json')).subagents.agents;
+const SUBAGENTS = Object.keys(REPO_SUBAGENTS);
 // The PC's own Copilot files that the install must leave alone, byte for byte.
 const OWN_FILES = {
   'config.json': '// Copilot CLI state\n{ "trustedFolders": ["C:/work"], }\n',
@@ -34,8 +37,8 @@ test('install copilot installs the tree, the merged settings.json and mcp-config
   const layout = newHome(scratchRoot, 'fresh');
   const result = installCopilot(layout);
   assert.equal(result.status, 0, result.output);
-  // Z12-04: no subagent has a model on a fresh PC, so the steps name all three
-  assert.match(result.output, /set a model for the subagents searcher, implementer, reviewer /);
+  // Z12-04: no subagent has a model on a fresh PC, so the steps name all of them
+  assert.ok(result.output.includes(`set a model for the subagents ${SUBAGENTS.join(', ')} (`), result.output);
   for (const relative of ['instructions/tailor-agents.instructions.md', 'instructions/tests.instructions.md', 'agents/reviewer.agent.md',
     ADAPTER_RELATIVE, 'hooks/cc/pre-bash.js', 'hooks/cc/client.json', 'hooks/cc/shell-policy.json', 'hooks/tailor-agents.json',
     'skills/finish-checklist/SKILL.md', 'scripts/heavy.mjs', 'scripts/workflow.mjs', 'rules/machine.md', 'pc-profile.json', 'repo-files.json',
@@ -140,17 +143,15 @@ test('install copilot over an existing set-up: the dry run changes nothing, the 
 
     const first = installCopilot(layout);
     assert.equal(first.status, 0, first.output);
-    // the PC's reviewer model is kept, so only the other two subagents are named
-    assert.match(first.output, /set a model for the subagents searcher, implementer [(]/);
+    // the PC's reviewer model is kept, so only the other subagents are named
+    assert.ok(first.output.includes(`set a model for the subagents ${SUBAGENTS.filter(name => name !== 'reviewer').join(', ')} (`), first.output);
     const settings = readJson(copilotFile(layout, 'settings.json'));
     assert.equal(settings.myOwnKey, 'kept');
     assert.equal(settings.model, 'some-model', 'the PC\'s model stays');
     assert.equal(settings.includeCoAuthoredBy, false, 'the repo defines includeCoAuthoredBy');
     assert.deepEqual(settings.ignoredSkillsLocations, ['C:/mine/skills', '~/.agents/skills']);
     assert.deepEqual(settings.disabledMcpServers, ['my-server', 'playwright']);
-    assert.deepEqual(settings.subagents, { maxConcurrency: 2, agents: {
-      reviewer: { model: 'big-model', effortLevel: 'high' }, searcher: { effortLevel: 'low' }, implementer: { effortLevel: 'medium' },
-    } });
+    assert.deepEqual(settings.subagents, { maxConcurrency: 2, agents: { ...REPO_SUBAGENTS, reviewer: { model: 'big-model', effortLevel: 'high' } } });
     const servers = readJson(copilotFile(layout, 'mcp-config.json')).mcpServers;
     assert.deepEqual(Object.keys(servers), ['my-server', 'playwright'], 'the unchosen inventory server goes, the PC\'s own stays');
     assert.deepEqual(servers['my-server'], { type: 'local', command: 'my-server', tools: ['*'] });
@@ -176,10 +177,10 @@ test('install copilot over an existing set-up: the dry run changes nothing, the 
 
 // R4-INCOPILOT-01: with one or no subagent left to name, the check ended the install with an error
 for (const [folder, withModel, named] of [
-  ['one-model-missing', ['searcher', 'reviewer'], 'implementer'],
-  ['no-model-missing', ['searcher', 'implementer', 'reviewer'], null],
+  ['one-model-missing', SUBAGENTS.filter(name => name !== 'implementer'), 'implementer'],
+  ['no-model-missing', SUBAGENTS, null],
 ]) {
-  test(`install copilot finishes when the subagents ${withModel.join(', ')} have a model, and names ${named ? `only ${named}` : 'none'}`, { skip: noPwsh }, () => {
+  test(`install copilot finishes when ${withModel.length} subagents have a model, and names ${named ? `only ${named}` : 'none'}`, { skip: noPwsh }, () => {
     const layout = newHome(scratchRoot, folder);
     writeJson(copilotFile(layout, 'settings.json'), { subagents: { agents: Object.fromEntries(withModel.map(name => [name, { model: 'some-model' }])) } });
     const result = installCopilot(layout);
