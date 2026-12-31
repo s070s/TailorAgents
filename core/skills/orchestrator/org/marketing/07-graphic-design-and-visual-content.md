@@ -100,7 +100,7 @@ Draw original artwork that stock or photography cannot provide.
 - illustration-style-definition: Set line, shape, colour, texture, perspective and character treatment with samples that others can follow. → Illustration style guide
 - custom-spot-and-hero-illustration: Develop thumbnails, sketch, approval and final art in layers, with crop variants. → Final illustration files
 - illustration-rights-and-originality-record: Record references, sources, any AI assistance and agreed usage, and check resemblance to existing works. → Provenance and usage record
-uses: image-art-direction-brief, game studio/Concept Artist
+uses: image-art-direction-brief, role concept-artist
 limits: Traces or imitates no protected work. Changes after sketch approval are agreed first.
 
 ## icon-designer: Icon Designer

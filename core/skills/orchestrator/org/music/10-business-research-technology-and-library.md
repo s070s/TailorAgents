@@ -64,7 +64,7 @@ Build reliable software that processes, analyses or generates music and audio.
 - audio-plugin-build-validation: Structure VST3, AU or CLAP plugins with JUCE or similar, handle state, automation and sample rate changes and run a plugin validator. → Plugin build and validation log
 - computational-music-analysis-pipeline: Extract tempo, key, chords or features with librosa, music21 or similar and measure accuracy against hand-labelled examples, on material the user may process. → Analysis script and accuracy report
 - ai-music-model-evaluation: Test transcription, separation or generation models for quality, latency, licence and training data terms before building on them, using a small fixed test set. → Evaluation table and recommendation
-uses: tech c-and-cpp-systems-engineering, tech python-engineering, game studio/Audio Programmer
+uses: tech c-and-cpp-systems-engineering, tech python-engineering, role audio-programmer
 limits: Checks library, SDK and model licences; publishing, signing and distribution need the owner's approval.
 
 ## midi-librarian: midi-librarian

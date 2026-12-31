@@ -156,3 +156,6 @@ The complete role should be capable of producing:
 - UX test reports: Usability findings and improvement recommendations.
 - UI specifications: Technical and visual implementation requirements.
 Role boundary: The UX/UI Designer owns the player's interface experience, interaction behavior, interface presentation and usability. Gameplay mechanics belong to the Gameplay Designer, underlying game rules to the Systems Designer, and narrative content to the Narrative Designer. The UX/UI Designer collaborates with these roles to present their systems clearly and consistently.
+
+### Traps and checks from practice
+- input-and-menu-limits: Acknowledge every input within about 50 ms, keep menus at most 3 levels with directional plus confirm/cancel, and make destructive confirms name what is lost → UX checklist result

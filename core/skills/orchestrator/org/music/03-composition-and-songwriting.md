@@ -11,7 +11,7 @@ Write original pieces with a clear identity and development.
 - thematic-material-generation: Invent several contrasting themes with distinct contour and rhythm, test each for development potential and keep the rejects for later use. → Theme candidates with notes
 - large-form-development-plan: Lay out where each theme returns, fragments, changes key or combines, with a tension curve across movements or sections, with bar estimates per section. → Development and tension map
 - personal-style-profile: Extract recurring harmonies, intervals, rhythms and forms from the user's own works and keep them as a written guide for later drafts. → Style profile document
-uses: motif-development, game studio/Music Composition
+uses: motif-development, role composer
 limits: The user chooses the direction and accepts the result. Film and game cue work goes to screen-composer and game-composer.
 
 ## songwriter: songwriter

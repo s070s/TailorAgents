@@ -22,9 +22,6 @@ Design, construct, test, maintain, and optimize skeletal rigs and deformation sy
 - Rig Optimization: Reduce unnecessary bones, influences, and runtime overhead.
 - Rig Validation: Test deformation, hierarchy, animation compatibility, and export integrity.
 
-### skills Architecture
-Organize skills into the following independent modules.
-
 #### Rigging Foundations
 Essential
 1\. `rigging-fundamentals`

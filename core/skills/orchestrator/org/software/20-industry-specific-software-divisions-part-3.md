@@ -10,7 +10,7 @@ Bring game engine technology into products and shared studio foundations.
 - game-middleware-selection-and-integration: Evaluate audio, physics, networking or UI middleware for platform support, licence terms, source access and performance, then isolate it behind a replaceable interface. → Middleware decision and wrapper
 - realtime-engine-in-non-game-product: Embed Unity, Unreal or Godot in training, visualization or configurator products, planning licensing, app integration, device limits, updates and accessibility. → Embedding architecture and prototype
 - game-platform-certification-preparation: Check builds against current console and store requirements for saves, accounts, suspend, controller loss and privacy, using only the documents the platform holder provided. → Certification checklist and fixes
-uses: game studio/Technical Director, game studio/Compatibility Testing, role game-engine-architect
+uses: role technical-director, role game-automated-testing, role game-engine-architect
 limits: Platform confidential material stays within licensed staff; engine and licence purchases are approved by leadership.
 
 ## game-backend-engineer: Game Backend Engineer
@@ -19,7 +19,7 @@ Run the server side of games: accounts, progression, economy and sessions.
 - game-matchmaking-and-session-service: Match players by skill, latency and party, allocate dedicated servers, handle backfill, reconnect and draining, and measure queue time against match quality. → Matchmaking and allocation service
 - live-ops-remote-config-and-events: Ship timed events, store offers and tuning through versioned configuration with validation, staged rollout, server time and instant revert without a client release. → Live configuration pipeline
 - player-save-and-progression-migration: Version save data, migrate old schemas, resolve cross-device conflicts and keep backups so no update destroys player progress during rollout or rollback. → Save migration with tests
-uses: game studio/Multiplayer Programmer, game studio/Economy Designer, role multiplayer-programmer
+uses: role multiplayer-programmer, role economy-designer, role multiplayer-programmer
 limits: Bans, refunds and economy changes affecting players are approved by the game's operations owner.
 
 ## hospitality-systems-engineer: Hospitality Systems Engineer

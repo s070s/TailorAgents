@@ -296,8 +296,6 @@ Maintain the following metrics:
 - Outstanding release blockers.
 - Defect distribution by game version.
 
-#### Required skills Structure
-
 #### Agent Operating Rules
 1. Never create a bug report without sufficient evidence or clearly mark assumptions.
 2. Never confuse symptoms with confirmed root causes.

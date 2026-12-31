@@ -260,9 +260,6 @@ The agent must enforce:
 11. Quest content must remain consistent with established lore.
 12. Optional content must not unintentionally block critical progression.
 
-### skills File Structure
-Recommended directory structure:
-
 ### Agent Boundaries and Collaboration
 - Game Design Director: Overall design direction and approval
 - Narrative Designer: Narrative structure, dialogue, character arcs

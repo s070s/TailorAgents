@@ -82,7 +82,7 @@ Build immersive applications that do not make people ill.
 - vr-frame-timing-optimization: Hold the headset's refresh rate by cutting draw calls, overdraw and shader cost, using foveation and verifying dropped frames on device. → Frame timing fixes
 - vr-locomotion-and-comfort-design: Offer teleport and smooth movement with comfort options, stable horizon, seated mode and no forced camera motion unless the user chooses it. → Comfort settings and test notes
 - openxr-runtime-and-input-integration: Use OpenXR action bindings and extensions across headsets, handle focus and tracking loss and boundaries and test each runtime that will be supported. → Portable headset integration
-uses: game studio/Performance Optimization, role unity-specialist, role unreal-engine-specialist
+uses: role game-performance-optimization, role unity-specialist, role unreal-engine-specialist
 limits: Comfort and accessibility testing with people needs consent; store submission is approved by the product owner.
 
 ## xr-engineer: XR Engineer

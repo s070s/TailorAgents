@@ -156,8 +156,6 @@ the agent should help produce and maintain the following deliverables:
 - Asset specification sheets: Communicate requirements to production.
 - Concept revision reports: Track feedback and design changes.
 
-### skills Architecture
-
 ### Recommended Skill Priorities
 - Essential: Visual Development
 - Essential: Environment Concept Design

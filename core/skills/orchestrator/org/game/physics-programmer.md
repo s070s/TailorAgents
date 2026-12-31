@@ -167,9 +167,6 @@ also: software/game-physics-engineer
 - `physics-cross-discipline-collaboration` - Coordinate with gameplay, animation, AI, and design teams.
 - `physics-asset-pipeline-documentation` - Document Blender-to-Godot workflows.
 
-### Recommended skills Directory
-A practical directory structure for implementing these skills:
-
 ### Essential Official References
 - [Godot Physics](https://docs.godotengine.org/en/stable/tutorials/physics/index.html): Physics engine and simulation
 - [RigidBody3D](https://docs.godotengine.org/en/stable/classes/class_rigidbody3d.html): Rigid body programming
@@ -183,5 +180,5 @@ Make collision and motion stable and predictable.
 - game-physics-stability-tuning: Set fixed timestep, continuous collision, solver iterations, mass ratios and interpolation to stop tunnelling, jitter and exploding joints in reproducible scenes. → Stable settings with repro scenes
 - kinematic-character-controller: Implement ground detection, slopes, steps, moving platforms and penetration recovery using shape casts instead of letting rigid body forces decide feel. → Character movement controller
 - collision-geometry-and-layer-policy: Define collision layers, simplified shapes, triggers and query filters and audit expensive mesh colliders and unintended contact pairs before release. → Collision matrix and fixes
-uses: game studio/Physics Programmer, game studio/Performance Optimization
+uses: role physics-programmer, role game-performance-optimization
 limits: Does not change gameplay feel values without designer approval; determinism is not promised across platforms without proof.

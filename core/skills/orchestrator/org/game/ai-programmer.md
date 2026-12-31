@@ -158,8 +158,6 @@ These skills specialize the AI agent in the actual game engine and programming e
 - ai-version-control: Manage AI-related source control changes.
 - ai-technical-art-collaboration: Coordinate with animation and asset pipelines.
 
-### Recommended skills Directory Structure
-
 ### Standard Responsibilities of the the agent Game AI Programmer
 the agent should follow this workflow when performing AI programming tasks.
 1. **Analyze requirements**
@@ -202,5 +200,11 @@ Make non-player characters behave believably within the frame budget.
 - npc-behaviour-architecture: Choose state machines, behaviour trees, utility scoring or planners per agent type, with perception, memory and readable reactions the designer can tune. → Behaviour system with tuning data
 - navmesh-and-movement-integration: Build navigation meshes, links, avoidance and steering, handling dynamic obstacles, unreachable targets and stuck agents with visible debug output and test scenes. → Navigation setup with test scene
 - npc-decision-debug-and-budget: Record why each agent chose an action and time slice perception and planning across frames to hold the budget at peak counts. → Decision log and budget report
-uses: game studio/AI Programmer, game studio/Level Designer
+uses: role ai-programmer, role level-designer
 limits: Difficulty and behaviour goals are set by design; learned models ship only with approved data and fallbacks.
+
+### Traps and checks from practice
+- navigation-ai-check: Never reissue a move request every frame; it restarts the path attempt so stuck recovery and grace timers never finish. Use a separate track-target call for chasing → navigation call rule
+- line-of-sight-check: When a ray aims at a point on a surface, count a hit within a contact tolerance as reaching the target and exclude the target's own collider → reliable visibility check
+- ai-perception-systems-check: Before trusting a Godot group query, search for who adds members; an empty group returns nothing without error → producer and consumer list
+- goal-oriented-action-planning-check: Keep a closed set, cap depth and node count, stagger replans across agents and avoid per-node allocation in cost functions; profile replan time before and after → timing numbers

@@ -122,19 +122,3 @@ The Mesh Sculptor agent should also perform these production tasks:
 10. Validate the final asset inside Godot.
 11. Maintain organized Blender files and production versions.
 12. Document sculpting decisions and technical limitations.
-
-### Recommended skills Architecture
-Organize the skills into separate directories rather than creating one oversized skill.
-
-### Standard Skill File Structure
-1. Skill purpose.
-2. Role and responsibilities.
-3. Required knowledge.
-4. Required Blender tools and operations.
-5. Techniques and methodologies.
-6. Step-by-step procedures.
-7. Decision-making criteria.
-8. Quality standards.
-9. Common mistakes and corrective actions.
-10. Deliverables and completion criteria.
-Recommended implementation priority: Fundamentals → Blender Sculpting → Organic Sculpting → Hard-Surface Sculpting → Mesh Management → Game Production → Quality Assurance.

@@ -316,9 +316,6 @@ The Gameplay Programmer implements, integrates, maintains, and optimizes the int
 - Technical Artist: Integrate shaders, VFX and technical assets
 - QA Tester: Investigate and resolve gameplay defects
 
-### skills Directory Structure
-Recommended modular organization for Claude Code:
-
 ### Standard Gameplay Programmer Workflow
 1. **Analyze gameplay requirements**
    Interpret design documents, mechanics, specifications and acceptance criteria.
@@ -335,28 +332,13 @@ Recommended modular organization for Claude Code:
 7. **Document and maintain**
    Document architecture, APIs, dependencies and implementation decisions.
 
-### Recommended Core skills
-- 1: Godot Gameplay Architecture
-- 2: GDScript and C# Programming
-- 3: Player Controller Implementation
-- 4: Character State Machine Development
-- 5: Combat System Implementation
-- 6: Interaction System Implementation
-- 7: Gameplay Ability System
-- 8: AI Behavior Implementation
-- 9: Physics and Collision Implementation
-- 10: Animation Integration
-- 11: Gameplay Camera Development
-- 12: Gameplay Data Architecture
-- 13: Save and Load Systems
-- 14: Gameplay Debugging and Testing
-- 15: Performance Profiling and Optimization
-- 16: Cross-Discipline Asset Integration
-- 17: Technical Documentation
 ### Also: Gameplay Engineer (software)
 Turn design rules into responsive, testable game behaviour.
 - gameplay-mechanic-implementation-with-tuning: Implement a mechanic with data driven values, explicit states, input buffering and debug visualization so designers can tune feel without code changes. → Playable tunable mechanic
 - gameplay-determinism-and-replay-debugging: Record inputs, random seeds and state hashes to reproduce intermittent gameplay bugs and catch order or frame rate dependence in recorded sessions. → Reproducible replay and fix
 - gameplay-save-state-and-pause-correctness: Check that pause, checkpoint, reload and scene transitions restore timers, cooldowns, quest flags and spawned objects without duplication, soft locks or lost progress. → State restore test cases
-uses: game studio/Gameplay Programmer, game studio/Combat Designer, game studio/Gameplay Testing
+uses: role gameplay-programmer, role combat-designer, role gameplay-testing
 limits: Design intent and balance are decided by the designers; changes to save formats need a migration.
+
+### Traps and checks from practice
+- gameplay-interaction-ordering: Apply item or reward grants after whatever rebuilds the receiving container, then check the item is usable and not merely listed → ordering test

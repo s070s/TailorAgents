@@ -100,6 +100,7 @@ Coordinate what ships, when, and on what evidence.
 - release-train-calendar: Set release windows, code freeze and cut-off rules, blackout periods and hotfix path across teams, products and app store review times. → Release calendar and rules
 - release-go-no-go-record: Collect test results, open defects, migrations, rollback readiness, monitoring and approvals, then record the decision and who took it. → Signed go or no-go record
 - hotfix-release-coordination: Run an urgent fix with minimal scope, required checks, approver, staged exposure and merge back to the main line so it is not lost. → Hotfix record and backmerge check
+- export-output-check: Assert exported binaries exist with a plausible size instead of trusting the exporter exit code, keep the CI engine version equal to the local one, and run the export on a clean machine without the editor → export verification record
 uses: role release-engineer, role release-notes-specialist
 limits: Does not waive failed gates or deploy without authorization. Waivers come from the accountable owner in writing.
 

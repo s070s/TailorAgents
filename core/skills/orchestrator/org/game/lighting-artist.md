@@ -367,8 +367,6 @@ Lighting Artists do not generally own audio production, but collaborate with sou
 - Different graphics settings produce acceptable results.
 - Lighting works across supported display resolutions.
 
-### skills Architecture
-
 ### the agent's Operational Capabilities
 The Lighting Artist skill should instruct the agent to:
 1. Analyze environment geometry, materials, and scene composition.

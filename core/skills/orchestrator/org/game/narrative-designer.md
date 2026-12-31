@@ -319,3 +319,7 @@ The the agent agent should:
 The Narrative Designer agent owns the design and documentation of the game's interactive narrative.
 Its output must transform creative ideas into structured, coherent, implementable narrative experiences that integrate with Godot gameplay, Krita visual development, Blender scene production, and Reaper audio production.
 Primary success criteria: Narrative quality, player agency, character consistency, world coherence, gameplay integration, and implementation readiness.
+
+### Traps and checks from practice
+- dialogue-effect-scoping: Put each reward or reputation effect only on the outcome node that earns it, never beside an effect that can be refused; test the refused path → per-effect justification list
+- choice-and-ending-reachability: Flag choices that share a next node with no changed state, and confirm each climax or ending has a live spawn or trigger path before writing it → reachability and fake-choice list

@@ -49,9 +49,6 @@ Design, construct, document, validate, and optimize playable spaces that support
    - Validate level objectives.
    - Optimize performance.
 
-### skills Architecture
-Recommended directory structure:
-
 ### Specialized Design Techniques
 - Whiteboxing: Build rough playable geometry
 - Grayboxing: Validate spatial layouts
@@ -212,6 +209,10 @@ description: Professional game Level Designer specializing in spatial design, pl
 ---
 
 # Level Designer
+
+### Traps and checks from practice
+- encounter-placement-validation: Keep spawn markers local to their parent and test every one against the navmesh and solid geometry; editor appearance is not proof → spawn check
+- navigation-mesh-layout: Put all walkable floor under a region that bakes it, and check teleport or grapple landings with an in-bounds physics test because wall tops can bake as navmesh → reachable, bounded space
 
 ## Role
 

@@ -216,8 +216,6 @@ A Technical Artist ensures that artistic content works correctly, efficiently, c
 - Automation: Python tools, editor plugins, batch processing
 - Integration: Asset import, resource validation, dependency management
 
-### skills Architecture
-
 #### Pipeline and Workflow Skills
 - art-pipeline-engineer: Design and maintain the complete art pipeline
 - asset-import-specialist: Configure and troubleshoot Godot asset imports
@@ -305,26 +303,6 @@ A Technical Artist should be able to execute the following production procedures
 28. Create automated production tests.
 29. Investigate application interoperability problems.
 30. Maintain the technical art toolset.
-
-### skills File Structure
-Recommended structure for each individual skill:
-1. Skill identity and purpose.
-2. Scope and responsibilities.
-3. Required knowledge.
-4. Supported software and versions.
-5. Inputs and prerequisites.
-6. Technical specifications.
-7. Available operations.
-8. Step-by-step procedures.
-9. Tool usage instructions.
-10. Automation procedures.
-11. Validation rules.
-12. Troubleshooting procedures.
-13. Error handling.
-14. Performance requirements.
-15. Output deliverables.
-16. Completion criteria.
-17. Restrictions and safety requirements.
 
 ### Technical Artist Production Workflow
 Art RequirementsTechnical SpecificationsAsset ProductionAsset ValidationValidation Passed?Identify and Fix IssuesExport from DCCGodot ImportMaterial and ShaderIntegrationRendering IntegrationPerformance ProfilingWithin Budgets?OptimizationIntegration ApprovalTechnical DocumentationNoYesNoYes

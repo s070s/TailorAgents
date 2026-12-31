@@ -17,8 +17,8 @@ The game-development skill (`core/skills/game-dev`) condenses ideas and check li
 
 | Project | Licence | Use |
 |---|---|---|
-| [Donchitos/Claude-Code-Game-Studios](https://github.com/Donchitos/Claude-Code-Game-Studios) | MIT, Copyright (c) 2026 Donchitos | Adapted: topics, gates and check lists in `core/skills/game-dev/references/`. |
-| [AlterLab-IEU/AlterLab_GameForge](https://github.com/AlterLab-IEU/AlterLab_GameForge) | MIT, Copyright (c) 2026 Cem Ipek, AlterLab Creative Technologies Laboratory | Adapted: topics and check lists in `core/skills/game-dev/references/`. |
+| [Donchitos/Claude-Code-Game-Studios](https://github.com/Donchitos/Claude-Code-Game-Studios) | MIT, Copyright (c) 2026 Donchitos | Adapted: topics, gates and check lists in `core/skills/game-dev/references/`; single points in `core/skills/orchestrator/org/game/`. |
+| [AlterLab-IEU/AlterLab_GameForge](https://github.com/AlterLab-IEU/AlterLab_GameForge) | MIT, Copyright (c) 2026 Cem Ipek, AlterLab Creative Technologies Laboratory | Adapted: topics and check lists in `core/skills/game-dev/references/`; single points in `core/skills/orchestrator/org/game/`. |
 
 ## MIT License (applies to the parts adapted from the two collections above)
 

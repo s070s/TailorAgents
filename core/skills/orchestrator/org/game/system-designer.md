@@ -26,9 +26,6 @@ Primary responsibilities:
 13. Evaluate systems through prototypes and playtesting.
 14. Maintain system documentation throughout development.
 
-### skills Architecture
-Recommended skill directory:
-
 ### Specialized Knowledge and Techniques
 
 #### Systems Thinking
@@ -212,6 +209,9 @@ description: Designs, analyzes, specifies, prototypes, balances, and maintains i
 ---
 
 # Systems Designer
+
+### Traps and checks from practice
+- modifier-apply-order: Check where in init or frame order a modifier or grant applies; a grant made before its container is rebuilt is silently lost → ordering check
 
 ## Role
 

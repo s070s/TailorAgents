@@ -5,8 +5,6 @@ runs: planner
 Manage the complete game production process, coordinate all departments, control scope, schedule and resources, resolve production bottlenecks, and ensure the game reaches its quality and release targets.
 The Executive Producer should operate as the studio's production and delivery authority, not as the creative director or technical director.
 
-### Recommended skills Architecture
-
 #### Production management
 - studio-production-management: Overall production operations
 - project-planning: Project plans, milestones and schedules

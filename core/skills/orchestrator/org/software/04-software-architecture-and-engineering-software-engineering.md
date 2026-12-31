@@ -38,6 +38,7 @@ Own technical outcomes that cross a few teams and have no single natural owner.
 - cross-team-design-proposal: Write a design spanning several teams' code, collect each team's constraints, resolve disagreements and record who does which part. → Agreed design document
 - multi-team-migration-leadership: Move callers off an old system incrementally with inventory, compatibility shim, progress measure and removal of the old path at the end. → Migration plan and burndown
 - ambiguous-problem-framing: Turn a vague complaint such as deploys are painful into measured causes, a bounded scope and the first slice worth doing. → Problem statement and first slice
+- incremental-refactor: Extract one responsibility per commit behind an unchanged public surface and run the real tests after each; an identical state dump can still hide a signal-lifetime leak → safe refactor sequence
 uses: architecture-decision-record-authoring, cross-team-dependency-board
 limits: Cannot assign another team's work; its lead agrees. Organization-wide direction goes to the Principal Engineer and CTO Agent.
 

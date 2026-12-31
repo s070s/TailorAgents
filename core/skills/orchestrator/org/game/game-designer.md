@@ -11,8 +11,6 @@ Leads: All Game Design departments
 Collaborates with: Technical Director, Art Director, Audio Director, Narrative Director, QA Lead
 The Game Design Director owns the game's overall design vision, ensures consistency across design disciplines, directs the design team, and translates the creative vision into an implementable, testable, and cohesive game experience.
 
-### SKILL.md
-
 ### Game Design Director
 
 #### Role
@@ -347,18 +345,21 @@ DESIGN VALIDATION
 ITERATION OR ACCEPTANCE
 ```
 
-### Recommended additional the agent skills
-These are separate skills worth creating for the Game Design Director:
-1. `game-vision-management` - Maintain the game's vision throughout production.
-2. `design-pillar-management` - Define and evaluate design pillars.
-3. `design-department-coordination` - Coordinate all specialist designers.
-4. `feature-approval` - Review and approve gameplay features.
-5. `design-quality-assurance` - Evaluate design quality and consistency.
-6. `gameplay-experience-evaluation` - Evaluate the player's complete experience.
-7. `design-scope-management` - Control design complexity and feature scope.
-8. `design-documentation-management` - Maintain authoritative design documentation.
-9. `cross-discipline-design-integration` - Integrate design, programming, art and audio.
-10. `prototype-validation` - Evaluate prototypes against design hypotheses.
-11. `design-conflict-resolution` - Resolve conflicting design requirements.
-12. `design-production-readiness` - Ensure designs are ready for implementation.
+### Further skills
+- game-vision-management: Maintain the game's vision throughout production.
+- design-pillar-management: Define and evaluate design pillars.
+- design-department-coordination: Coordinate all specialist designers.
+- feature-approval: Review and approve gameplay features.
+- design-quality-assurance: Evaluate design quality and consistency.
+- gameplay-experience-evaluation: Evaluate the player's complete experience.
+- design-scope-management: Control design complexity and feature scope.
+- design-documentation-management: Maintain authoritative design documentation.
+- cross-discipline-design-integration: Integrate design, programming, art and audio.
+- prototype-validation: Evaluate prototypes against design hypotheses.
+- design-conflict-resolution: Resolve conflicting design requirements.
+- design-production-readiness: Ensure designs are ready for implementation.
 Important organizational distinction: The Game Design Director is responsible for the integrity of the entire game design. Individual designers own their specialist domains, while the Game Design Director owns the integration, direction, and approval of the overall design.
+
+### Traps and checks from practice
+- design-pillar-management: Keep 3-5 falsifiable pillars, each with a design test naming the choice it settles, and apply them to art, audio and narrative too → pillar sheet
+- game-feel-direction: Sync impact sound to hitstop within 1-2 frames and make screen shake reducible or off → feel spec

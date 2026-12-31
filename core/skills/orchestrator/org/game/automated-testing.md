@@ -420,3 +420,7 @@ An automated testing task is complete when:
 - Test reports are generated.
 - Known limitations are documented.
 Primary success metric: Reliable detection of real defects while minimizing false positives, flaky tests, maintenance overhead, and unnecessary execution time.
+
+### Traps and checks from practice
+- godot-silent-script-error-gate: A GDScript runtime error aborts only its function and the run can still exit 0; fail on exit code, lines starting SCRIPT ERROR or a debug> prompt, with and without -d, under a timeout → gate script
+- headless-layout-and-timing-traps: A headless window is 64x64, so force the ship resolution and assert rect intersections not coordinates; wait on game time, not wall time or frame counts → stable tests

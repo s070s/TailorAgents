@@ -1,5 +1,5 @@
 # Game Programmer/Engineer
-runs: releaser
+runs: implementer
 
 ## build-and-deployment-programmer: Build and Deployment Programmer
 also: software/game-build-engineer
@@ -129,8 +129,6 @@ The following skills define the responsibilities, tasks, workflows, technical op
 - Troubleshooting Guides: Maintain solutions for common build failures.
 - Version Documentation: Record supported toolchain versions.
 
-### Recommended skills Structure
-
 ### Core Technical Tools
 - Game engine: Godot CLI, Godot Export Templates
 - Source control: Git
@@ -164,5 +162,10 @@ Produce reproducible, signed game builds for every platform.
 - game-build-farm-and-cache: Automate engine builds on dedicated agents with incremental and shared derived caches, clean rebuild checks, symbol upload and build time tracking. → Build pipeline with timings
 - game-large-asset-version-control: Set up Perforce or Git LFS with file locking, ignore rules, branch layout and storage hygiene so binary conflicts and bloat are avoided. → Version control setup and rules
 - game-patch-and-store-delivery: Produce small patches with stable chunk layout, upload to store branches through official tools and verify install, update and rollback. → Verified patch and release branch
-uses: game studio/Build and Deployment Programmer, game studio/Game Distribution platforms, role build-engineer
+uses: role build-and-deployment-programmer, role game-distribution-platforms, role build-engineer
 limits: Promoting a build to players needs release approval; signing keys and store accounts are held by authorized staff.
+
+### Traps and checks from practice
+- godot-ci-test-gate: A GDScript runtime error aborts only its function and the run can still exit 0; fail the gate on a logged SCRIPT ERROR line or debug> prompt as well as the exit code → trustworthy gate
+- engine-version-pinning: Keep the engine version pinned in CI equal to the local one and change both together, or CI verifies an engine nobody runs → version check
+- project-settings-hygiene: Strip autoload and editor-plugin entries in project.godot that point to a gitignored, machine-local addon before committing → clean settings diff

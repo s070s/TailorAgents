@@ -160,8 +160,6 @@ The following skills define the Animator's professional responsibilities, tasks,
 - animation-reusability: Create reusable animation assets and libraries.
 - animation-style-guide: Maintain animation standards and guidelines.
 
-### Recommended skills Architecture
-
 ### Core Responsibilities of the Animator Agent
 1. Analyze animation requirements from game design specifications.
 2. Determine whether an animation requires 2D, 3D, skeletal, frame-by-frame, or procedural techniques.

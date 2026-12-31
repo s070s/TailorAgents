@@ -79,7 +79,7 @@ Explain why sounds behave and are heard as they do.
 - instrument-spectrum-explanation: Relate harmonics, inharmonicity, formants, resonances and attack transients of strings, pipes, membranes and voice to the timbre heard, using a supplied spectrum where available. → Acoustic explanation with partials
 - auditory-perception-analysis: Apply critical bands, masking, equal-loudness contours, missing fundamental and precedence effect to explain what a listener will notice, at realistic playback levels. → Perceptual diagnosis and remedy
 - acoustic-calculation: Compute wavelength, string and pipe frequencies, room-independent beat rates, decibel sums and combination tones with formulas and units shown, stating temperature and boundary assumptions. → Worked calculation
-uses: temperament-cent-calculation, game studio/Sound Design
+uses: temperament-cent-calculation, role sound-designer
 limits: Room treatment belongs to studio-acoustics. Hearing damage or tinnitus questions go to a doctor or audiologist.
 
 ## music-psychology: music-psychology

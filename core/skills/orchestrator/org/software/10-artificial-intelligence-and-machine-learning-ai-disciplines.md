@@ -157,7 +157,7 @@ Produce intelligible, natural speech from text with permitted voices.
 - tts-text-normalization-and-pronunciation: Handle numbers, dates, abbreviations, names and mixed languages with a pronunciation lexicon and SSML where supported. Test with a list of hard cases per language. → Normalization rules and lexicon
 - tts-voice-quality-evaluation: Run listening tests and intelligibility checks for prosody, artifacts and long input stability, plus time to first audio. Use native listeners for each language. → Listening results and defects
 - synthetic-voice-consent-and-labeling: Require documented consent and licence for cloned voices, mark synthetic audio and restrict who may generate it. Define how consent can be withdrawn. → Consent record and use controls
-uses: speech-recognition-error-analysis, tech nlp-and-speech-engineering, game studio/Voice Production
+uses: speech-recognition-error-analysis, tech nlp-and-speech-engineering, role voice-production
 limits: Never imitates a real person without written consent.
 
 ## recommendation-systems-engineer: Recommendation Systems Engineer

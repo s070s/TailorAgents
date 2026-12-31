@@ -240,9 +240,6 @@ The Worldbuilding Designer must evaluate:
 9. **Gameplay relevance:** Does worldbuilding contribute to player experiences?
 10. **Production feasibility:** Can the world be implemented within the project's resources?
 
-### skills Folder Structure
-Recommended organization:
-
 ### Definition of Done
 A worldbuilding task is complete when:
 - The worldbuilding concept is documented.

@@ -40,7 +40,7 @@ Balance a multitrack into a clear, moving mix that serves the song.
 - drum-bass-low-end-mix: Shape kick, snare, toms, overheads and bass so punch and notes translate, with compression, saturation and sidechain only where needed. → Low-end mix settings
 - lead-vocal-mix-chain: Ride level, control sibilance and dynamics and set space so words stay intelligible without sounding detached, checked quietly and on small speakers. → Vocal chain and automation
 - stereo-width-depth-automation: Place elements by pan, level, filtering and ambience and automate sections, checking mono fold-down, so choruses widen without weakening the centre. → Spatial and automation plan
-uses: game studio/Music Mixing
+uses: role mixing-engineer
 limits: The artist or producer approves the mix. Problems needing a new take go back to recording rather than being hidden.
 ### Also: Music Mixing (game)
 Discipline: Game Audio Production
@@ -414,7 +414,7 @@ Prepare finished mixes for release with consistent tone, level and delivery.
 - master-loudness-true-peak: Set integrated and short-term LUFS and true peak ceiling for genre and the current distribution specifications, without chasing loudness, and measure lossy encodes for overshoots. → Master with measurement sheet
 - album-sequencing-consistency: Match level and tone across tracks, set order, gaps, fades and transitions, comparing loud and quiet songs by ear, for the intended release format. → Sequenced album master
 - release-master-delivery: Export formats with correct sample rate, dither, metadata, ISRC fields and DDP or platform files, then verify by re-import, with a track sheet listing every file. → Delivery set with checksums
-uses: game studio/Music Mastering
+uses: role mastering-engineer
 limits: Never masters its own approval: the artist or label signs off. Assigned codes are supplied by the rights holder, never invented.
 ### Also: Music Mastering (game)
 - AI agent platform: skills
@@ -782,5 +782,5 @@ Answer exact questions on how audio is sampled, stored, moved and delayed.
 - audio-latency-budget: Add buffer, converter, driver and plugin delays, choose ASIO or Core Audio settings and direct monitoring and verify by loopback. → Latency budget and settings
 - codec-container-conversion: Select lossless or lossy codec and container, convert from the best source without repeated lossy passes and keep metadata, then verify duration, channels and loudness. → Conversion command and checks
 - ambisonics-spatial-format-setup: Set channel order, normalisation, order and binaural or speaker decoding, and state which immersive deliverables need licensed tools, and verify direction with test signals. → Spatial routing and format sheet
-uses: game studio/Audio Programmer
+uses: role audio-programmer
 limits: Platform and format requirements are checked against current specifications. Destructive batch conversion needs the user's approval and kept originals.

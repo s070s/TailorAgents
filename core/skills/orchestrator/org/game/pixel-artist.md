@@ -176,9 +176,6 @@ Relevant skills:
 - `pixel-gameplay-feedback-coordination`: Align visual feedback with sound cues.
 - `pixel-cinematic-timing`: Coordinate animated visual sequences with music and sound.
 
-### Standard skills Structure
-Recommended structure:
-
 ### Required Contents of Every SKILL.md
 Every skill should define:
 1. **Role:** What professional responsibility the skill covers.

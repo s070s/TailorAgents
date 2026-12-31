@@ -152,9 +152,6 @@ runs: media-maker
 - texture-vfx-collaboration: Support effects-related textures
 - texture-art-direction-collaboration: Maintain visual consistency
 
-### skills Structure
-Recommended structure:
-
 ### Standard SKILL.md Specification
 Every skill should follow a consistent structure.
 ```

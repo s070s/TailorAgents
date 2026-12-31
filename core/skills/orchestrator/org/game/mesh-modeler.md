@@ -183,8 +183,6 @@ Each skill represents a specialized capability that the agent can execute indepe
 - Exported model: Godot-compatible `.glb` or other agreed format.
 - Technical documentation: Mesh specifications and validation results.
 
-### Recommended skills Architecture
-
 ### Skill Execution Standards
 1. **Purpose:** What the skill accomplishes.
 2. **Responsibilities:** What the skill owns.

@@ -277,9 +277,6 @@ The Compatibility Tester must produce:
 14. Compatibility Regression Test Suite.
 15. Final Compatibility Certification Report.
 
-### skills Directory Structure
-Recommended implementation:
-
 ### Agent Completion Criteria
 The Compatibility Tester can declare a build compatibility-tested when:
 - All required target platforms have been tested.
@@ -323,7 +320,7 @@ Check that people with disabilities can use marketing content.
 - marketing-web-accessibility-audit: Test pages against WCAG with automated checks plus keyboard, zoom, focus and screen reader walkthroughs. → Findings by success criterion
 - marketing-media-accessibility-check: Check captions, transcripts, audio description need, flashing, contrast on images and meaningful alt text. → Media accessibility findings
 - marketing-document-and-email-accessibility: Check tagged PDFs, reading order, headings, link text, colour-only meaning and plain language. → Document and email findings
-uses: game studio/Accessibility, tech ui-interaction-and-visual-design
+uses: role game-accessibility, tech ui-interaction-and-visual-design
 limits: Automated passes are not conformance. Does not certify legal compliance.
 
 ## usability-tester: Usability Tester

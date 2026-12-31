@@ -193,3 +193,7 @@ The Economy Designer should collaborate with:
 - Godot Developer: Technical implementation and integration
 - Executive Producer: Scope, production priorities, and delivery
 Important architectural distinction: The Economy Designer owns the economic rules and balance. The Godot Developer owns their software implementation. The Economy Designer provides implementation specifications, validates behavior, and approves economic outcomes.
+
+### Traps and checks from practice
+- currency-flow-analysis-check: List which grants pass through the central reward multiplier and which bypass it, then show each change's result under every mode multiplier → per-mode impact table
+- economy-inflation-control-check: Check permanent upgrades that raise earn rates for compounding across repeated runs; judge whether early struggle still matters by the third run → progression curve check

@@ -422,8 +422,6 @@ Techniques:
 - Asset specification templates.
 - Visual comparison boards.
 
-### Recommended skills Directory
-
 ### Core Art Director Operating Workflow
 1. **Define artistic vision**
    Establish the game's identity, aesthetic pillars, references, and visual goals.

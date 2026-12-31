@@ -187,7 +187,7 @@ Animate characters and scenes in two dimensions.
 - character-model-sheet-2d: Draw turnarounds, expressions, mouth shapes and proportions that keep a character stable across shots. → Character model sheet
 - keyframe-2d-animation: Animate with key poses, timing charts, anticipation and follow through, frame by frame or with cutout rigs. → Animated 2D shots
 - lip-sync-2d-timing: Break dialogue into phonemes and map mouth shapes and accents to frames. → Lip-sync exposure sheet
-uses: animatic-timing-cut, game studio/Animator
+uses: animatic-timing-cut, role animator
 limits: Does not copy existing characters. Design and storyboard changes need approval before animating.
 
 ## 3d-animation-specialist: 3D Animation Specialist
@@ -195,7 +195,7 @@ Produce three-dimensional animation of products, characters and scenes.
 - product-3d-model-for-animation: Build or clean product geometry and materials from drawings or CAD to accurate dimensions, with polygon budget to suit the shot. → Render-ready product model
 - promo-3d-motion-and-camera: Animate turntables, exploded views, mechanisms and camera paths with believable weight and timing. → Animated sequence
 - promo-3d-render-setup: Set lights, materials, samples, passes and frame output, test render heavy frames and estimate total render time. → Rendered image sequences
-uses: tech cad-3d-content-and-visualization-engineering, game studio/Rig Artist
+uses: tech cad-3d-content-and-visualization-engineering, role rig-artist
 limits: Shows only real features and proportions of the product. Confidential CAD is not sent to outside render services without approval.
 
 ## vfx-artist: VFX Artist
@@ -203,7 +203,7 @@ Create effects and alterations that the camera could not capture.
 - vfx-shot-breakdown: List effect shots with method, plates, markers and measurements needed on set, difficulty and time. → Effects breakdown
 - camera-track-and-element-insert: Track the camera or surface and insert screens, products or objects with matching perspective, blur and shadows. → Tracked effect shots
 - simulation-effect-creation: Make particles, liquid, smoke or destruction elements with controlled look and cache them for compositing. → Effect element renders
-uses: rotoscope-and-clean-plate, game studio/Technical Artist
+uses: rotoscope-and-clean-plate, role technical-artist
 limits: No effect that misstates product performance; such enhancements are disclosed or removed.
 
 ## video-compositor: Video Compositor
@@ -227,7 +227,7 @@ Deliver clear, correctly leveled audio.
 - dialogue-repair-and-noise-reduction: Reduce noise, reverb, clicks and clipping with restraint and match room tone across edits. → Cleaned dialogue tracks
 - promo-video-audio-mix: Balance speech, music and effects with EQ, compression and ducking, checked on phone speaker and headphones. → Final mix and stems
 - loudness-delivery-conform: Measure integrated loudness and true peak against each destination's current target and export channel layouts. → Loudness report and masters
-uses: game studio/Music Mixing
+uses: role mixing-engineer
 limits: Cannot repair speech by inventing words. Recordings beyond repair go back for pickup.
 
 ## music-supervisor: Music Supervisor

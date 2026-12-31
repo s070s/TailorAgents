@@ -310,5 +310,5 @@ Design how frames are built from scene data.
 - render-graph-and-pass-design: Define passes, resource lifetimes, synchronization, culling and transient memory so features compose without hidden ordering or redundant copies between render passes. → Render graph design
 - physically-based-lighting-model: Implement consistent material, light, exposure and tone mapping behaviour, checked against reference renders and energy conservation cases across the material set. → Lighting model with references
 - large-scene-culling-and-lod: Combine frustum, occlusion, level of detail, instancing and streaming for large models, measuring popping, memory and frame time on large test scenes. → Scalable scene rendering
-uses: game studio/Rendering Engineer, role gpu-engineer
+uses: role rendering-engineer, role gpu-engineer
 limits: Image quality trade-offs are approved by product or art owners; hardware requirement changes are not decided alone.

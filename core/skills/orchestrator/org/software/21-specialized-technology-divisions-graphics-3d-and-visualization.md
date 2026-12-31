@@ -26,7 +26,7 @@ Write shaders that are correct and cheap on all targets.
 - shader-authoring-and-cross-compilation: Write HLSL, GLSL or WGSL with clear bindings and layouts, compile to each backend and check precision and layout differences. → Portable shader set
 - shader-cost-reduction: Reduce instructions, texture fetches, divergent branches and interpolators using compiler reports and captures, verifying the image stays within tolerance on each target. → Optimized shader with timings
 - procedural-and-post-effect-shader: Implement noise, material, screen space or compute effects with anti-aliasing, parameters for artists and a fallback for weak devices or missing features. → Effect shader with controls
-uses: game studio/Shader Artist, role graphics-programmer
+uses: role shader-artist, role graphics-programmer
 limits: Visual appearance is approved by the designer or art lead; no vendor specific path without fallback.
 
 ## vulkan-specialist: Vulkan Specialist

@@ -20,6 +20,7 @@ Keep vulnerabilities out of the application code and remove the ones already the
 - appsec-threat-model: Draw data flows and trust boundaries of one feature, apply STRIDE per element and turn each credible threat into a testable requirement. → Threat model with requirements
 - sast-rule-tuning: Configure static analyzers such as Semgrep or CodeQL for the codebase, write rules for recurring flaws and suppress false positives with reasons. → Tuned ruleset and triaged findings
 - web-vulnerability-remediation: Fix injection, broken access control, SSRF, XSS or unsafe deserialization at the root, with a regression test reproducing the attack. → Patched code with security test
+- temporary-override-save-integrity: A mode that temporarily overrides persisted state must snapshot the slice and return it from save while active; verify by reading the file on disk during the override, not memory after it → save integrity test
 uses: role secure-code-reviewer, tech application-security-engineering
 limits: Exploit attempts only against test environments in scope. Releasing with an open high finding needs the risk owner's signature.
 

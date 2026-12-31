@@ -526,25 +526,3 @@ The Combat Designer should maintain structured databases that can be consumed by
    Perform regression testing and verify design specifications.
 10. **Documentation**
     Update databases, specifications and implementation references.
-
-### Standard skills Structure
-Use a consistent directory structure for each Combat Designer skill.
-1. Skill identity and purpose.
-2. Role responsibilities.
-3. Required knowledge.
-4. Tasks and operations.
-5. Design methodologies.
-6. Step-by-step workflows.
-7. Decision-making rules.
-8. Input requirements.
-9. Output requirements.
-10. Deliverable templates.
-11. Quality assurance criteria.
-12. Collaboration and dependencies.
-13. Godot-specific procedures.
-14. Krita-specific procedures.
-15. Blender-specific procedures.
-16. Reaper-specific procedures.
-17. Common mistakes and prevention.
-18. Definition of Done.
-Architecture recommendation: Keep the 18 skills independent, with the Combat Design Director coordinating them. Use shared databases and standardized specifications as the source of truth to prevent conflicting combat mechanics, duplicate work and inconsistent implementation.

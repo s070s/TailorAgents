@@ -229,19 +229,6 @@ audio-programmer/
     +-- audio-automated-testing/
 ```
 
-### Individual Skill File Structure
-```
----
-name: godot-audio-buses
-description: >
-  Configure, implement, debug and maintain Godot
-  audio bus layouts, routing, effects and runtime
-  audio mixing. Use when working on audio routing,
-  volume control or mixer architecture.
----
-
-# Godot Audio Buses
-
 ## 1. Role
 Define the skill's technical responsibility.
 

@@ -202,27 +202,6 @@ the agent should understand and apply:
 - Branching and GPU execution
 - Precision and numerical stability
 
-### Required skills Structure
-Each individual skill should follow a consistent structure.
-1. Skill identity and professional role
-2. Purpose and scope
-3. Responsibilities
-4. Required technical knowledge
-5. Software-specific knowledge
-6. Production tasks
-7. Operational procedures
-8. Technical techniques
-9. Step-by-step workflows
-10. Quality standards
-11. Validation procedures
-12. Debugging procedures
-13. Optimization techniques
-14. Common mistakes and solutions
-15. Deliverables and documentation
-16. Collaboration and dependencies
-17. Automation opportunities
-18. Completion criteria
-
 ### Official Technical References
 Use these as the authoritative technical foundations for the skills.
 - Godot: [Godot Shader Documentation](https://docs.godotengine.org/en/stable/tutorials/shaders/)
@@ -244,3 +223,8 @@ Use these as the authoritative technical foundations for the skills.
 - Establishing consistent material production pipelines.
 - Maintaining reusable shader and material libraries.
 - Documenting technical implementations.
+
+### Traps and checks from practice
+- godot-compatibility-renderer: On the Compatibility renderer assume no compute, SDFGI, SSAO, SSR or CompositorEffect; do screen effects with a ColorRect shader reading hint_screen_texture → feasible effect plan
+- shader-performance-budgeting: At 60 fps budget the 16.6 ms frame roughly as geometry 4-6, lighting 2-3, shadows 2-3, particles 1-2, post 1-2, UI under 1, and profile on the target renderer → GPU budget check
+- godot-particles: A CPUParticles3D with no mesh draws nothing; create particles through one shared helper that sets mesh, color ramp and scale curve → visible, consistent effects

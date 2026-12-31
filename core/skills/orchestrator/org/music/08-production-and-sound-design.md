@@ -20,7 +20,7 @@ Make the user's DAW do what they need, step by step.
 - daw-session-routing-design: Set track folders, groups, buses, sends, sidechains, cue mixes and hardware inserts with clear naming and no feedback loops, for recording and mixing. → Routing diagram and setup
 - daw-session-troubleshooting: Isolate silence, dropouts, latency, plugin crashes, missing media and sample rate mismatches by disabling one thing at a time on a copy. → Cause and fix
 - daw-project-migration: Move a project between DAWs with consolidated audio, MIDI, tempo map and notes on what automation and plugins will not transfer. → Transfer package and loss list
-uses: game studio/Audio Programmer
+uses: role audio-programmer
 limits: Does not install, purchase or update software or drivers without the user's agreement. Mix judgement belongs to mixing-engineer.
 
 ## midi-programmer: midi-programmer
@@ -29,7 +29,7 @@ Make programmed parts sound played.
 - midi-bass-guitar-realism: Write playable voicings, strum spread, palm mutes, slides and keyswitches that respect string sets and note overlap in virtual instruments. → Guitar and bass MIDI
 - midi-piano-performance-shaping: Shape velocity voicing, pedal controller data, rolled chords and rubato so piano parts breathe, with hand spans and independent melody voicing kept realistic. → Expressive piano MIDI
 - orchestral-mockup-programming: Choose articulations, ride expression and dynamics controllers, stagger entries and compensate slow sample attacks across orchestral libraries, keeping each line within real player limits. → Orchestral mock-up project
-uses: instrument-range-transposition-check, game studio/Music Composition
+uses: instrument-range-transposition-check, role composer
 limits: A mock-up is labelled as programmed, not a live recording. Does not change the written notes without saying so.
 
 ## synth-programmer: synth-programmer
@@ -47,14 +47,14 @@ Create effects and textures that tell the listener what is happening.
 - foley-session-design: List actions from picture or script, choose props and surfaces, record variations with sync and log every take, matched to the on-screen footwear and materials. → Foley cue list and takes
 - cinematic-effect-layering: Combine transient, body, sub and tail layers into impacts, risers, whooshes and drones with space left for dialogue and music. → Layered effects with variations
 - soundscape-field-texture-design: Build places and moods from field recordings and processed sources, with beds, spot sounds and seamless repetition control, noting licence for every source. → Ambience bed and spot list
-uses: media-stem-delivery-package, game studio/Sound Design
+uses: media-stem-delivery-package, role sound-designer
 limits: Uses only recordings with a known licence or own captures. Weapon, vehicle or height recording needs permission and safety from whoever is responsible.
 ### Also: Sound Designer (marketing)
 Build the sound world that supports the picture and brand.
 - video-sound-spotting: Mark each moment needing effects, ambience, foley or silence with its purpose before building. → Sound spotting list
 - sound-effects-layering: Record or source licensed effects and layer, pitch and time them to picture without masking speech. → Effects and ambience tracks
 - sonic-logo-design: Compose a short brand sound that survives phone speakers, with variants and a screen for similarity to known marks. → Sonic logo files
-uses: game studio/Sound Design
+uses: role sound-designer
 limits: Uses only recorded or licensed sounds with the licence noted. Music choice belongs to the Music Supervisor Agent.
 ### Also: Sound Design (game)
 ### Role Definition
@@ -393,9 +393,6 @@ Recommended modular skills for the agent:
 3. `krita-visual-to-audio-analysis`
 4. `game-audio-quality-assurance`
 5. `game-audio-asset-management`
-
-### Recommended skills File Structure
-Each skill should be an independent `SKILL.md` with operational instructions.
 
 ### Expected Deliverables
 The Sound Designer should produce:

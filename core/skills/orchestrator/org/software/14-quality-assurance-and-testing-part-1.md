@@ -392,9 +392,6 @@ The skills should be capable of performing the following specialized operations:
 - Validate asset changes.
 - Coordinate department-specific verification.
 
-### skills Architecture
-Recommended modular structure:
-
 ### Skill Operating Rules
 The skills must:
 1. Operate as a QA Director, not merely a bug-report generator.
@@ -433,6 +430,7 @@ Plan and run testing for a team so releases get trustworthy evidence on time.
 - release-test-plan: Scope testing for one release from changed areas and risk: levels, environments, data, owners, entry and exit criteria and cuts. → Release test plan
 - defect-triage-meeting: Set severity and priority separately, assign owners, merge duplicates and decide fix now, defer or reject with reasons. → Triaged defect list
 - release-readiness-report: Summarize executed and skipped tests, open defects, known risks and evidence against exit criteria in one go or no-go recommendation. → Release readiness recommendation
+- tests-that-miss-their-claim: Check a suite boots the real layer its heading names, and before rewriting an assertion a fix turned red ask whether it passed because of the bug → suite audit notes
 uses: role release-manager, tech qa-strategy-and-test-architecture
 limits: Recommends; the release owner decides. Severity is not lowered to meet a date.
 

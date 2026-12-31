@@ -272,10 +272,6 @@ The Analytics Agent should produce the following reports:
 12. Measurement criteria.
 13. Data limitations.
 
-### skills Architecture
-The agent should use separate, reusable skills rather than one oversized instruction file.
-Recommended directory:
-
 #### Skill responsibilities
 - analytics-strategy: Analytics planning, KPI frameworks, measurement strategy
 - data-collection: Data acquisition, event instrumentation, integrations
@@ -424,3 +420,7 @@ The Analytics Agent is considered operational when it can:
 - Communicate findings to other agents.
 - Protect player data and document limitations.
 Primary objective: Transform game development, gameplay, marketing and commercial data into reliable, measurable intelligence that improves the game's quality, player experience, production efficiency and commercial success.
+
+### Traps and checks from practice
+- data-validation-check: Count an event as wired only when a real consumer or test assertion reads it; read values where gameplay consumes them, not from the producer's private field → producer and consumer table
+- gameplay-analytics-check: For balance numbers prefer seeded headless play runs over hand-played or screenshot judgement, and record the seed → reproducible measurement

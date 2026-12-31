@@ -304,9 +304,6 @@ Maintain the following documents:
 - UI/UX: Define interface audio feedback
 - QA: Establish audio testing requirements
 
-### skills Architecture
-Organize the Audio Director knowledge into independent, reusable skills.
-
 ### Expected the agent Capabilities
 The Audio Director skill should enable the agent to:
 1. **Analyze:** Examine game concepts, mechanics, environments, characters, animations, and narrative requirements to identify audio needs.
@@ -333,3 +330,6 @@ The Audio Director should own:
 - Audio performance budgets.
 - Audio department documentation.
 The Audio Director collaborates with the Game Director on overall creative decisions and with the Lead Programmer on technical architecture. The role does not automatically replace the specialist responsibilities of composers, sound designers, audio programmers, recording engineers, or mixing engineers.
+
+### Traps and checks from practice
+- sound-effects-direction: Give any sound that can fire more than about 3 times a minute a round-robin pool plus pitch and volume randomisation; build weapon hits from sub thud, mid crack, high sweetener and tail → variation spec

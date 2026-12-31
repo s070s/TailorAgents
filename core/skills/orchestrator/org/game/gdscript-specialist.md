@@ -22,8 +22,6 @@ Design, implement, optimize, debug, maintain, and standardize GDScript code acro
 14. Code quality and maintainability.
 15. Technical documentation.
 
-### skills Structure
-
 #### GDScript Fundamentals
 - gdscript-language-expert: GDScript syntax, semantics and language features
 - gdscript-typing: Static typing, type inference and type safety
@@ -212,3 +210,14 @@ Its responsibilities are:
 - Apply programming standards.
 - Validate implementation.
 - Report modifications, dependencies, risks and test results.
+
+### Traps and checks from practice
+- gdscript-async-programming-check: Do not let a timer, tween or signal lambda capture a freeable node; an is_instance_valid check inside does not help. Bind a Callable on that object or capture a weakref → safe deferred call
+- gdscript-error-handling-check: set_meta silently drops keys containing a dot; use underscores and confirm with has_meta → metadata naming rule
+- godot-node-architecture-check: Turning _process or _physics_process off before the node enters the tree does not stick; do it inside _ready → correct idle processing
+- godot-autoload-management-check: Scripts compiled by a headless -s run load before autoloads exist; reach singletons by /root path, not by bare name → tests that compile
+- gdscript-code-style-check: Search .gd files with rg --glob "*.gd"; ripgrep has no gdscript file type → working search command
+- godot-scene-text-editing: Hand-written Transform3D text in .tscn is row-major, so transpose a column basis and verify the loaded global_transform → correct rotation
+- godot-resource-management-check: Resources are shared by path; duplicate before per-instance tuning → no cross-instance mutation
+- godot-export-path-case: Match res:// path case to the files; mismatches pass on Windows and fail on Linux export or CI → case check
+- godot-physics-queries: intersect_shape returns colliders, not damage owners; resolve the receiving object before calling damage methods → correct hit handling

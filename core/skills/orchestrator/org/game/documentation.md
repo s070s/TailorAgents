@@ -20,8 +20,6 @@ The Documentation Agent ensures that project knowledge is accurate, accessible, 
 - Release Documentation: Prepare patch notes, changelogs, release notes and installation guides.
 - Knowledge Management: Organize, maintain and validate the project's documentation repository.
 
-### skills Architecture
-
 #### Documentation Planning Skill
 Purpose: Plan and manage the project's documentation requirements.
 Tasks:
@@ -529,9 +527,6 @@ The Documentation Agent must enforce the following rules:
 12. Keep player-facing and developer-facing documentation separate.
 13. Never modify production code without explicit authorization.
 14. Never mark documentation as verified without validation.
-
-### Recommended skills Directory
-A practical implementation is to separate skills by responsibility rather than create one oversized skill.
 
 ### Agent Deliverables
 The Documentation Agent is responsible for maintaining these final deliverables:

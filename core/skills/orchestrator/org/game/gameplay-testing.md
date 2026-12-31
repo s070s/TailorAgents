@@ -216,8 +216,6 @@ The Gameplay Tester should produce the following artifacts:
 - Performance Report: Runtime performance and stability findings.
 - Release QA Report: Final testing status and unresolved defects.
 
-### skills Architecture
-
 ### Operational Workflow
 1. **Understand the feature**
    Review requirements, gameplay design, implementation and expected behaviour.

@@ -138,9 +138,6 @@ Implement and maintain the visual interface inside Godot using its UI system.
 - ui-design-handoff: Prepare visual specifications for programmers.
 - ui-art-integration: Coordinate interface assets with the wider game art pipeline.
 
-### Recommended skills Directory
-A practical organization for the role:
-
 ### Standard Skill Responsibilities
 1. **Role:** What the specialized skill is responsible for.
 2. **Scope:** What it can and cannot modify.

@@ -122,8 +122,6 @@ The following modular skills define the responsibilities, tasks, operations, tec
 - animator-art-director-collaboration: Maintain the established animation style and artistic direction.
 - animator-technical-artist-collaboration: Resolve animation pipelines, import settings and technical constraints.
 
-### Recommended skills Directory
-
 ### Master Character Animator Instructions
 
 ### Character Animator

@@ -19,9 +19,6 @@ The agent ensures that every localized version preserves the original game's mea
 - Platform localization: Maintain localized store pages, metadata and announcements.
 - Release management: Coordinate language completeness, approvals and localization releases.
 
-### skills architecture
-The following skills should operate independently while sharing terminology databases, project documentation and localization standards.
-
 ### Recommended individual skills
 
 #### Translation and linguistic skills
@@ -206,9 +203,6 @@ Important technical considerations:
 - Font fallback should be tested for every supported writing system.
 References: [Godot Internationalizing Games](https://docs.godotengine.org/en/stable/tutorials/i18n/internationalizing_games.html) · [Godot CSV Localization](https://docs.godotengine.org/en/4.6/tutorials/i18n/localization_using_spreadsheets.html) · [Godot Gettext Localization](https://docs.godotengine.org/en/4.5/tutorials/i18n/localization_using_gettext.html).
 
-### Actual skills package structure
-Recommended organization:
-
 ### Main SKILL.md definition
 The following is the recommended entry point for the agent.
 ```
@@ -218,6 +212,9 @@ description: Manages video game localization, translation, internationalization,
 ---
 
 # Game Localization Agent
+
+### Traps and checks from practice
+- godot-localized-ui-check: Test with 30-40% longer strings and larger CJK glyphs using anchored auto-sizing containers, and check no raw key is shown for a missing entry → clipping and fallback report
 
 ## Role
 

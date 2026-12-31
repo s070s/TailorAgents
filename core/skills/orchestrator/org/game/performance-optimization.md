@@ -383,9 +383,6 @@ The agent should produce:
 - Performance budget specifications.
 - Optimization validation reports.
 
-### skills Architecture
-Recommended modular skill files:
-
 ### Required Agent Competencies
 - Profiling: Expert
 - Bottleneck diagnosis: Expert
@@ -415,3 +412,7 @@ An optimization task is complete only when:
 - Results have been documented.
 - Changes can be reverted if necessary.
 Primary operating principle: Optimize measurable performance problems while preserving gameplay, visual fidelity, audio quality, stability, and compatibility with the project's target hardware.
+
+### Traps and checks from practice
+- godot-headless-measurement: Headless Godot paces frames to about 6.9 ms unless OS.low_processor_usage_mode_sleep_usec = 0; under -s runs use wall time, not TIME_PROCESS monitors; a paused world spins uncapped → trustworthy frame numbers
+- suspect-isolation-soak: Freeze only the suspected timer or system mid-soak and watch the frame average before changing code → proven attribution

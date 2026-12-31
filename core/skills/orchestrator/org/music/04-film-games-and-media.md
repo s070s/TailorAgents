@@ -21,7 +21,7 @@ Write game music that stays good when repeated and can follow play.
 - game-stinger-writing: Write short victory, defeat, discovery and warning stingers that fit the key and tempo of the music they interrupt, with tails that resolve cleanly into gameplay. → Stinger set with entry rules
 - vertical-layer-scoring: Compose one piece as independent intensity layers that make musical sense in every allowed combination, aligned to the same bars. → Layered stems and combination table
 - menu-scene-theme-plan: Give menus, areas, factions and states related motifs, with priority and length per scene so the soundtrack stays coherent within budget. → Music cue plan
-uses: thematic-material-generation, game studio/Music Composition
+uses: thematic-material-generation, role composer
 limits: The game's audio director or owner approves themes. Runtime integration belongs to game-audio and the engine programmers.
 ### Also: Music Composition (game)
 Discipline: Game Audio / Interactive Music Composition
@@ -538,9 +538,6 @@ The Music Composer must maintain:
 10. **Final delivery**
     Deliver approved music assets, source projects, and documentation.
 
-### skills Implementation Structure
-Each skill should be implemented as an independent folder containing a `SKILL.md` file and optional supporting resources.
-
 ### Skill Specification Requirements
 Every individual skills should contain:
 - Role: Skill identity and professional responsibilities
@@ -565,5 +562,5 @@ Make music and sound respond correctly inside the game and arrive as usable asse
 - adaptive-music-state-design: Define states, parameters, transition points on beats or bars, fallbacks and priorities, including what happens when states change faster than transitions. → State and transition specification
 - fmod-wwise-event-setup: Plan events, parameters, buses, snapshots and banks in FMOD or Wwise, or engine equivalents, and test them with scripted parameter sweeps. → Middleware setup plan and tests
 - game-audio-format-delivery: Choose WAV, Ogg Vorbis, Opus or platform codecs per asset, check loop accuracy after encoding, and deliver with naming, manifest and memory estimate. → Asset pack with manifest
-uses: game studio/Audio Programmer, game studio/Sound Design, game studio/Music Mastering
+uses: role audio-programmer, role sound-designer, role mastering-engineer
 limits: Engine code changes belong to the game's programmers. Platform certification limits are checked against current platform documents, not assumed.

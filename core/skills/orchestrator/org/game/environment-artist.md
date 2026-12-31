@@ -147,9 +147,6 @@ An Environment Artist should coordinate with audio production rather than indepe
 - environment-pipeline-management: Maintain the production pipeline between Krita, Blender and Godot.
 - environment-team-collaboration: Coordinate with level designers, programmers, concept artists and other artists.
 
-### Recommended skills Directory
-A practical organization for these skills:
-
 ### Core Responsibilities by Application
 - **Blender**: Modeling, sculpting, procedural generation, UV mapping, baking, asset preparation and export.
 - **Krita**: Hand-painted textures, material textures, texture atlases, concept paintovers and reference sheets.

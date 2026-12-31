@@ -141,23 +141,6 @@ These skills should work together to perform complete technical operations.
 - Release preparation: Build Verification → Compatibility Testing → Performance Testing → Release Management
 - Technical audit: Architecture Review → Code Review → Pipeline Review → Performance Review → Technical Debt Assessment
 
-### Recommended skills Directory
-A practical organization separates individual capabilities into categories rather than creating one enormous skill.
-
-### Standard Skill Structure
-1. **Role:** What technical responsibility the skill owns.
-2. **Objectives:** What outcomes it must achieve.
-3. **Responsibilities:** What it is accountable for.
-4. **Tasks:** What work it performs.
-5. **Operations:** How it executes each task.
-6. **Techniques:** Engineering methodologies and practices.
-7. **Tools:** Godot, Krita, Blender, REAPER, Git, and relevant utilities.
-8. **Inputs:** Required information and project artifacts.
-9. **Outputs:** Expected deliverables.
-10. **Validation:** How results are verified.
-11. **Constraints:** Technical limitations and dependencies.
-12. **Handoffs:** Which disciplines or skills receive its outputs.
-
 ### Recommended Technical Director Priorities
 For a project using this particular toolchain, prioritize implementation in this order:
 - 1: Technical architecture and project structure

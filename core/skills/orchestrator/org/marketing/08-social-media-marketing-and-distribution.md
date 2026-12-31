@@ -524,9 +524,6 @@ The Community Management Agent must exchange structured information with other a
 - Audio Director: Soundtrack and sound-effect feedback
 Communication principle: Community Management collects, organizes, communicates, and escalates player information. It does not independently override development, QA, publishing, or production decisions.
 
-### Required skills File Structure
-Recommended directory structure:
-
 ### Agent Operating Rules
 The `SKILL.md` should enforce the following:
 1. **Accuracy:** Only communicate verified game information.

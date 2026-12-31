@@ -117,20 +117,6 @@ These skills connect multiplayer programming with the other production disciplin
 - multiplayer-audio-synchronization: Coordinating audio events, timing and playback across networked clients
 - multiplayer-animation-integration: Connecting Blender animation assets with replicated gameplay states
 
-### Recommended skills Directory
-
-### Required SKILL.md Structure
-```
----
-name: multiplayer-architecture
-description: >
-  Designs and implements multiplayer game architecture
-  for Godot projects. Use when developing networked
-  gameplay, client-server systems, or multiplayer infrastructure.
----
-
-# Multiplayer Architecture
-
 ## 1. Role
 Define the skill's technical responsibility.
 
@@ -188,5 +174,5 @@ Keep networked players in a consistent and fair world.
 - netcode-model-selection-and-replication: Choose server authoritative, lockstep or rollback by genre and player count, then define replicated state, tick rate, snapshots, interest management and bandwidth budget. → Netcode design and replication
 - client-prediction-and-lag-compensation: Implement prediction, reconciliation, interpolation and bounded server rewind, tested under latency, jitter and packet loss with visible correction metrics under bad networks. → Responsive networked movement
 - network-cheat-surface-review: Check what clients can forge, see or replay, move authority and validation server side and rate limit messages that can crash or grief. → Cheat surface findings
-uses: game studio/Multiplayer Programmer, role game-backend-engineer
+uses: role multiplayer-programmer, role game-backend-engineer
 limits: Anti-cheat data collection needs privacy approval; player sanctions are decided by operations.

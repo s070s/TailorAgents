@@ -21,9 +21,6 @@ Evaluate the game's accessibility across visual, auditory, motor, cognitive, int
 14. Verify accessibility fixes.
 15. Maintain accessibility testing documentation.
 
-### skills Architecture
-Recommended skill directory:
-
 ### Individual Skill Specifications
 
 #### Accessibility Auditing
@@ -482,3 +479,8 @@ An accessibility test is complete when:
 - Relevant regression tests have passed.
 - Results have been documented.
 Agent completion criterion: Deliver a documented, evidence-based assessment of accessibility barriers across the supported game experience, with clear defects, reproduction steps, player impact, and verified remediation status.
+
+### Traps and checks from practice
+- color-contrast-testing: Measure text at 4.5:1 minimum and play-essential UI at 3:1; offer HUD and menu text scaling over 100-200% and retest layout at both ends → contrast and scale findings
+- motor-accessibility-testing: List every hold-only action and simultaneous-button input; each needs a toggle or alternative, and quick-time events need extendable timing or a skip → gap list
+- subtitle-accessibility: Require subtitles on by default with speaker names and size and background options, and a visual pair for every gameplay-critical audio cue → subtitle and cue requirements

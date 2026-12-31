@@ -204,5 +204,5 @@ Build editor tools that remove repetitive and error prone content work.
 - game-editor-extension-tool: Build an in-editor tool with undo, validation, preview and batch safety for designers or artists, using the engine's editor API. → Working editor tool
 - game-content-validation-gate: Check assets for naming, references, budgets, missing localization and broken data at commit or build time, reporting the file and fix. → Content validation rules
 - dcc-to-engine-export-automation: Script Blender, Maya or Houdini export with scale, axis, rig and naming conventions so reimport is repeatable and errors are caught early. → Export script and conventions
-uses: game studio/Tools and Editor, game studio/Technical Artist
+uses: role tools-and-editor, role technical-artist
 limits: Bulk changes to assets run with preview and version control; content owners approve destructive edits.
