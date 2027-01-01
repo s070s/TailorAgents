@@ -1547,7 +1547,8 @@ describeEachClient(ALL_CLIENTS, target => {
       assert.match(result.stdout, warning, copyCommand);
       assert.match(result.stdout, /PASS 1\/1 \(noise copies: 1.*1 run\(s\) with a warning/, copyCommand);
     }
-    const along = copies('sleep 5');
+    // repeat_run.sh stops the copy itself; a short sleep ended too early when a loaded PC stretched the measured run
+    const along = copies('sleep 120');
     assert.equal(along.status, 0, along.stdout + along.stderr);
     assert.doesNotMatch(along.stdout, /warning/);
     assert.deepEqual(fs.readdirSync(scratchDir).filter((name) => /\.copy\d+$/.test(name)), []);

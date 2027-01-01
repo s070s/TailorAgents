@@ -22,6 +22,8 @@ describeEachClient(ALL_CLIENTS, target => {
   const PAR_RUN = path.join(SKILLS_DIR, 'worktree-item-pipeline', 'scripts', 'par_run.sh');
   const RUN_TIMEOUT_MS = 180000; // git and Git Bash starts take tens of seconds on a PC loaded by other jobs
   const SHORT_RUN_TIMEOUT_SECONDS = 15;
+  // only ends a hang: lock.sh starts some 40 small programs, which took over 30 s on a loaded PC
+  const LOCK_RUN_TIMEOUT_MS = 120000;
   const DEAD_PID = '2000000'; // above the pid range of Git Bash and of Windows in practice
 
   let testDir;
@@ -932,7 +934,7 @@ describeEachClient(ALL_CLIENTS, target => {
   function runLockScript(name, script) {
     const lockScript = forwardSlashes(path.join(SKILLS_DIR, 'worktree-item-pipeline', 'scripts', 'lock.sh'));
     const lock = path.join(testDir, name);
-    const result = spawnSync(bash, ['-c', `. "${lockScript}"\nlock="${forwardSlashes(lock)}"\n${script}`], { encoding: 'utf8', timeout: SHORT_RUN_TIMEOUT_SECONDS * 2000 });
+    const result = spawnSync(bash, ['-c', `. "${lockScript}"\nlock="${forwardSlashes(lock)}"\n${script}`], { encoding: 'utf8', timeout: LOCK_RUN_TIMEOUT_MS });
     return { code: result.status, output: `${result.stdout}${result.stderr}`, lock };
   }
 

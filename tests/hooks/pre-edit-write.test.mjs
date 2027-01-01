@@ -491,7 +491,9 @@ describeEachClient(ALL_CLIENTS, target => {
   // The installed agent files (client.json guardFiles) set the tools of the read-only tiers: no edit of them
   test('an installed agent file is a guard file; a user agent file of the config dir stays editable', () => {
     const agentFiles = (CLIENT.guardFiles || []).filter(name => name.startsWith('agents/'));
-    assert.equal(agentFiles.length, 3, 'implementer, reviewer and searcher');
+    for (const helper of ['implementer', 'reviewer', 'searcher', 'releaser']) {
+      assert.ok(agentFiles.some(name => path.basename(name).startsWith(`${helper}.`)), `${helper}: ${agentFiles}`);
+    }
     for (const name of agentFiles) {
       const result = runHook({ file_path: path.join(CONFIG_ROOT, ...name.split('/')), content: 'x\n' }, { [CLIENT.configDirEnv]: CONFIG_ROOT });
       assert.equal(result.status, 2, `${name}: ${result.stderr}`);

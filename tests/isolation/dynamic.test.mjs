@@ -340,9 +340,9 @@ function writeTranscript(filePath, lines) {
 
 // ---- registrations: [{ event, matcher, script, args }] ------------------------------------------------------------
 
-// `node "<path>" args` (Claude) or `node '<path>' event; ...` (Codex): the script and its plain-word arguments.
+// `node "<path>" args` (Claude) or `$env:NODE_OPTIONS = $null; node '<path>' event; ...` (Codex): the script and its plain-word arguments.
 function parseNodeCommand(command) {
-  const match = /^node\s+(["'])(.+?)\1((?:\s+[\w-]+)*)/.exec(command);
+  const match = /^(?:\$env:NODE_OPTIONS = \$null; )?node\s+(["'])(.+?)\1((?:\s+[\w-]+)*)/.exec(command);
   assert.ok(match, `not a node hook command: ${command}`);
   return { script: match[2], args: match[3].trim().split(/\s+/).filter(Boolean) };
 }

@@ -1001,7 +1001,7 @@ test('a session started from a plan session is read-only: plan refusals for ask-
   await startTurn(guards, 'plan-parent', 'plan');
   await createChildSession(guards, 'plan-child', 'plan-parent');
   await createChildSession(guards, 'plan-grandchild', 'plan-child');
-  await assert.rejects(beforeCall(guards, 'shell', { command: 'git push origin main' }, { sessionID: 'plan-child', agent: 'general' }), /plan mode is read-only: .*git push/);
+  await assert.rejects(beforeCall(guards, 'shell', { command: 'rm -rf build' }, { sessionID: 'plan-child', agent: 'general' }), /plan mode is read-only: .*rm/);
   await assert.rejects(beforeCall(guards, 'write', { path: path.join(projectDir, 'notes.md'), content: 'x' }, { sessionID: 'plan-child', agent: 'general' }), /plan mode is read-only.*Use: describe the change in the plan/);
   await assert.rejects(beforeCall(guards, 'edit', { path: 'a.ts', oldString: 'a', newString: 'b' }, { sessionID: 'plan-grandchild', agent: 'explore' }), /plan mode is read-only/);
   await beforeCall(guards, 'read', { path: 'readme.md' }, { sessionID: 'plan-child', agent: 'general' });
@@ -1040,7 +1040,7 @@ test('a subagent keeps the mode its work was handed over in when the user switch
     await requestAs(planParent, 'build');
     await writeAs(buildChild);
     await assert.rejects(writeAs(planChild), planRefusal);
-    await assert.rejects(beforeCall(guards, 'shell', { command: 'git push origin main' }, { sessionID: planChild, agent: 'general' }), planRefusal);
+    await assert.rejects(beforeCall(guards, 'shell', { command: 'rm -rf build' }, { sessionID: planChild, agent: 'general' }), planRefusal);
     // a subagent of the plan child is handed the child's kept mode, not the main session's new one
     await createChildSession(guards, `${planChild}-sub`, planChild);
     await hand(`${planChild}-sub`);
@@ -1093,7 +1093,7 @@ test('a session whose start the plugin did not see gets its parent from the sess
   guards.ctx.sessionInfos.set('early-plan', { agent: 'plan' });
   guards.ctx.sessionInfos.set('early-child', { parentID: 'early-plan', agent: 'general' });
   guards.ctx.sessionInfos.set('early-grandchild', { parentID: 'early-child' });
-  await assert.rejects(beforeCall(guards, 'shell', { command: 'git push origin main' }, { sessionID: 'early-child', agent: 'general' }), /plan mode is read-only: .*git push/);
+  await assert.rejects(beforeCall(guards, 'shell', { command: 'rm -rf build' }, { sessionID: 'early-child', agent: 'general' }), /plan mode is read-only: .*rm/);
   await assert.rejects(beforeCall(guards, 'write', { path: path.join(projectDir, 'notes.md'), content: 'x' }, { sessionID: 'early-grandchild', agent: 'explore' }), /plan mode is read-only/);
   await beforeCall(guards, 'read', { path: 'readme.md' }, { sessionID: 'early-child', agent: 'general' });
   const prompt = { sessionID: 'early-grandchild', messageID: 'm', prompt: { text: 'do it', files: [] }, delivery: 'steer' };
@@ -1644,7 +1644,7 @@ test('a session lookup that answers after its time limit does not hold edits bac
   await beforeCall(guards, 'write', { path: projectFile, content: 'x' }, { sessionID: 'slow-child', agent: 'general' });
   await new Promise(resolve => setTimeout(resolve, 2 * SLOW_ANSWER_MS));
   await assert.rejects(beforeCall(guards, 'write', { path: projectFile, content: 'x' }, { sessionID: 'slow-child', agent: 'general' }), /plan mode is read-only/);
-  await assert.rejects(beforeCall(guards, 'shell', { command: 'git push origin main' }, { sessionID: 'slow-child', agent: 'general' }), /plan mode is read-only/);
+  await assert.rejects(beforeCall(guards, 'shell', { command: 'rm -rf build' }, { sessionID: 'slow-child', agent: 'general' }), /plan mode is read-only/);
 });
 
 // Every tool call's whole input stayed in memory, in subagent sessions too, though the stop check reads only names.
