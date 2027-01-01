@@ -4,7 +4,8 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { choosePart, cloudHooks, filterGuideTable, helperFacts, installRepo, mergeSettings } from '../../tools/install-repo.mjs';
+import { choosePart, commitRepo, filterGuideTable, helperFacts, installRepo, removePcCopies, removeRepo } from '../../tools/install-repo.mjs';
+import { cloudHooks, mergeSettings } from '../../tools/repo-settings.mjs';
 import { REPO_DIR, hookEnvironment, makeScratchTemp } from '../support/rendered-clients.mjs';
 
 const PACKS = JSON.parse(fs.readFileSync(path.join(REPO_DIR, 'clients', 'claude', 'repo', 'packs.json'), 'utf8'));
@@ -308,4 +309,145 @@ test('choosing: lists add to the packs, `without` takes away', () => {
   assert.deepEqual(Object.keys(chosen.mcpServers), ['other']);
   assert.deepEqual(Object.keys(packs.p.mcpServers), ['docs', 'other'], 'the packs stay as they are');
   assert.deepEqual(chosen.setup, ['x']);
+});
+
+const CONFIG = '.claude/tailor-agents.json';
+const commitAll = repo => {
+  git(repo.repoDir, 'config', 'user.name', 't');
+  git(repo.repoDir, 'config', 'user.email', 't@example.invalid');
+  git(repo.repoDir, 'add', '-A');
+  git(repo.repoDir, 'commit', '-q', '-m', 'state');
+};
+const status = repo => git(repo.repoDir, 'status', '--porcelain', '--untracked-files=all');
+const write = (repo, name, text) => fs.writeFileSync(path.join(repo.repoDir, name), text);
+
+test('the packs of a run are written to the choice file; auto keeps an earlier choice', () => {
+  const repo = makeRepo({}, { 'App.sln': '' });
+  fs.rmSync(path.join(repo.repoDir, CONFIG));
+  assert.throws(() => repo.install(), /--packs/);
+  repo.install({ packs: ['auto'] });
+  assert.deepEqual(JSON.parse(repo.read(CONFIG)), { packs: ['core', 'dotnet'] });
+  write(repo, CONFIG, JSON.stringify({ packs: ['core'], skills: ['game-dev'] }));
+  repo.install({ packs: ['auto'] });
+  assert.deepEqual(JSON.parse(repo.read(CONFIG)), { packs: ['core'], skills: ['game-dev'] });
+  repo.install({ packs: ['python'] });
+  assert.deepEqual(JSON.parse(repo.read(CONFIG)), { packs: ['core', 'python'], skills: ['game-dev'] });
+});
+
+test('workflow settings are written by the script that knows them; a wrong one stops the install', () => {
+  const repo = makeRepo({ packs: ['core'] });
+  assert.throws(() => repo.install({ workflow: ['test_scope=never-heard-of'] }), /workflow settings/);
+  assert.ok(!repo.has(LOCK));
+  repo.install({ workflow: ['test_scope=related', 'push=auto'] });
+  const settings = JSON.parse(repo.read('.agents/project/workflow.json'));
+  assert.deepEqual([settings.test_scope, settings.push], ['related', 'auto']);
+});
+
+test('an update follows our changed values and never the repo\'s own', () => {
+  const repo = makeRepo({ packs: ['core'] }, { '.claude/settings.json': '{"env":{"PAGER":"less"},"permissions":{"deny":["Own"]}}' });
+  repo.install();
+  const settings = JSON.parse(repo.read('.claude/settings.json'));
+  assert.equal(settings.env.PAGER, 'less');
+  const lock = JSON.parse(repo.read(LOCK));
+  assert.ok(!Object.hasOwn(lock.added.env, 'PAGER'));
+  // a value and a rule an earlier version of ours had added
+  settings.env.OLD_NAME = '1';
+  settings.permissions.deny.push('Old');
+  lock.added.env.OLD_NAME = '1';
+  lock.added.deny.push('Old');
+  write(repo, '.claude/settings.json', JSON.stringify(settings));
+  write(repo, LOCK, JSON.stringify(lock));
+  repo.install();
+  const updated = JSON.parse(repo.read('.claude/settings.json'));
+  assert.equal(updated.env.OLD_NAME, undefined);
+  assert.ok(!updated.permissions.deny.includes('Old'));
+  assert.ok(updated.permissions.deny.includes('Own'));
+});
+
+test('a removal leaves exactly the files and values of the repo', () => {
+  const own = {
+    'README.md': 'x\n', '.claude/settings.json': '{"env":{"PAGER":"less"},"hooks":{"Stop":[{"hooks":[{"type":"command","command":"own"}]}]}}',
+    '.mcp.json': '{"mcpServers":{"mine":{"command":"x"}}}', '.claude/project-profile.md': '# Profile\n', '.claude/agents/mine.md': 'mine\n',
+  };
+  const repo = makeRepo({ packs: ['core', 'dotnet'] }, own);
+  fs.mkdirSync(path.join(repo.homeDir, '.claude'));
+  fs.writeFileSync(path.join(repo.homeDir, '.claude', 'CLAUDE.md'), 'rules\n');
+  fs.rmSync(path.join(repo.repoDir, CONFIG));
+  commitAll(repo);
+  repo.install({ packs: ['dotnet'] });
+  const result = removeRepo(repo.repoDir);
+  assert.deepEqual(result.kept, ['.claude/project-profile.md']);
+  for (const name of ['.claude/settings.json', '.mcp.json']) {
+    assert.deepEqual(JSON.parse(repo.read(name)), JSON.parse(own[name]), name);
+    write(repo, name, own[name]);
+  }
+  assert.equal(status(repo), '');
+  assert.ok(!repo.has('.claude/skills') && !repo.has('.claude/hooks') && !repo.has('.claude/settings.local.json'));
+  assert.throws(() => removeRepo(repo.repoDir), /no set-up of TailorAgents/);
+});
+
+test('a removal keeps and names a file the repo changed, and works for an install without a record of its values', () => {
+  const repo = makeRepo({ packs: ['core', 'dotnet'] });
+  repo.install();
+  const { files } = JSON.parse(repo.read(LOCK));
+  write(repo, LOCK, JSON.stringify({ files }));
+  fs.appendFileSync(path.join(repo.repoDir, '.claude/skills/orient/SKILL.md'), 'own line\n');
+  assert.deepEqual(removeRepo(repo.repoDir, { dryRun: true }).kept, ['.claude/skills/orient/SKILL.md']);
+  assert.ok(repo.has(LOCK), 'a dry run removes nothing');
+  assert.deepEqual(removeRepo(repo.repoDir).kept, ['.claude/skills/orient/SKILL.md']);
+  assert.equal(status(repo), '?? .claude/skills/orient/SKILL.md\n');
+});
+
+test('a commit holds the files of the install and nothing else', () => {
+  const repo = makeRepo({ packs: ['core'] }, { '.gitignore': '*.cjs\n', 'README.md': 'x\n' });
+  commitAll(repo);
+  write(repo, 'README.md', 'being edited\n');
+  write(repo, 'new.txt', 'mine\n');
+  assert.equal(repo.install({ workflow: ['push=auto'] }).commitBlock, null);
+  assert.ok(commitRepo(repo.repoDir).committed);
+  assert.equal(status(repo), ' M README.md\n?? new.txt\n');
+  const committed = git(repo.repoDir, 'ls-files');
+  for (const name of ['.claude/hooks/cloud-hook.cjs', '.agents/project/workflow.json', LOCK]) assert.ok(committed.includes(name), name);
+  assert.match(commitRepo(repo.repoDir).reason, /nothing to commit/);
+
+  // an update, then a removal: both commit only what they changed
+  const changed = '.claude/skills/orient/SKILL.md';
+  fs.appendFileSync(path.join(repo.repoDir, changed), 'own line\n');
+  repo.install({ packs: ['game'] });
+  assert.ok(commitRepo(repo.repoDir).committed);
+  assert.equal(status(repo), ` M ${changed}\n M README.md\n?? new.txt\n`);
+  removeRepo(repo.repoDir);
+  assert.ok(commitRepo(repo.repoDir).committed);
+  assert.equal(status(repo), ` M ${changed}\n M README.md\n?? new.txt\n`);
+  assert.doesNotMatch(git(repo.repoDir, 'ls-files'), /settings\.json|cloud-hook|lock/);
+});
+
+test('no commit: staged changes, own edits in a shared file, a folder git ignores', () => {
+  const staged = makeRepo({ packs: ['core'] }, { 'README.md': 'x\n' });
+  commitAll(staged);
+  write(staged, 'README.md', 'y\n');
+  git(staged.repoDir, 'add', 'README.md');
+  staged.install();
+  assert.match(commitRepo(staged.repoDir).reason, /staged already \(README\.md\)/);
+  assert.equal(git(staged.repoDir, 'diff', '--cached', '--name-only'), 'README.md\n');
+
+  const edited = makeRepo({ packs: ['core'] }, { '.claude/settings.json': '{}' });
+  commitAll(edited);
+  write(edited, '.claude/settings.json', '{"env":{"MINE":"1"}}');
+  assert.match(edited.install().commitBlock, /settings\.json also holds changes of your own/);
+  assert.match(edited.install().commitBlock, /settings\.json/, 'a second run still says so');
+
+  const ignored = makeRepo({ packs: ['core'] }, { '.gitignore': '.claude/\n' });
+  ignored.install();
+  assert.match(commitRepo(ignored.repoDir).reason, /git ignores/);
+});
+
+test('the copies on a PC go again, without the ones edited there', () => {
+  const repo = makeRepo({ packs: ['core'] });
+  repo.install();
+  runHook(repo, 'session-start.js', { hook_event_name: 'SessionStart', source: 'startup' });
+  fs.appendFileSync(configFile(repo, 'hooks/cc/stop.js'), '// edited\n');
+  writeConfigFile(repo, 'mine.txt', 'mine\n');
+  assert.deepEqual(removePcCopies({ homeDir: repo.homeDir }).kept, ['hooks/cc/stop.js']);
+  assert.deepEqual(fs.readdirSync(configFile(repo, '.')).toSorted(), ['hooks', 'mine.txt']);
 });
