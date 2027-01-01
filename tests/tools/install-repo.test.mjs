@@ -1,0 +1,204 @@
+// tools/install-repo.mjs: the set-up inside a repo, for cloud sessions, in scratch repos and scratch homes.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { choosePart, filterGuideTable, helperFacts, installRepo, mergeSettings } from '../../tools/install-repo.mjs';
+import { REPO_DIR, hookEnvironment, makeScratchTemp } from '../support/rendered-clients.mjs';
+
+const PACKS = JSON.parse(fs.readFileSync(path.join(REPO_DIR, 'clients', 'claude', 'repo', 'packs.json'), 'utf8'));
+const LOCK = '.claude/tailor-agents.lock.json';
+
+function git(repoDir, ...args) {
+  const result = spawnSync('git', ['-C', repoDir, ...args], { encoding: 'utf8' });
+  assert.equal(result.status, 0, result.stderr);
+  return result.stdout;
+}
+
+// A scratch repo with the given choice, and a scratch home without a config dir.
+function makeRepo(config, files = {}) {
+  const root = makeScratchTemp('install-repo');
+  const repoDir = path.join(root, 'repo');
+  const homeDir = path.join(root, 'home');
+  fs.mkdirSync(homeDir, { recursive: true });
+  fs.mkdirSync(repoDir);
+  git(repoDir, 'init', '-q', '-b', 'main');
+  const all = { '.claude/tailor-agents.json': JSON.stringify(config), ...files };
+  for (const [name, text] of Object.entries(all)) {
+    fs.mkdirSync(path.dirname(path.join(repoDir, name)), { recursive: true });
+    fs.writeFileSync(path.join(repoDir, name), text);
+  }
+  const read = name => fs.readFileSync(path.join(repoDir, name), 'utf8');
+  const has = name => fs.existsSync(path.join(repoDir, name));
+  return { root, repoDir, homeDir, read, has, install: options => installRepo(repoDir, { homeDir, ...options }) };
+}
+
+// A hook as Claude Code starts it from the repo's settings.json.
+function runHook(repo, hookFile, input, environment) {
+  const launcher = path.join(repo.repoDir, '.claude', 'hooks', 'cloud-hook.cjs');
+  const env = hookEnvironment(repo.root, { HOME: repo.homeDir, USERPROFILE: repo.homeDir, CLAUDE_CONFIG_DIR: null, CLAUDE_CODE_REMOTE: null, ...environment });
+  return spawnSync(process.execPath, [launcher, hookFile], { cwd: repo.repoDir, env, input: JSON.stringify({ cwd: repo.repoDir, session_id: 'test', ...input }), encoding: 'utf8' });
+}
+
+test('every pack installs: each name it lists exists', () => {
+  const repo = makeRepo({ packs: Object.keys(PACKS), setup: { NODE_MAJOR: '24', GODOT_VERSION: '4.7.2' } });
+  const result = repo.install();
+  assert.deepEqual(result.kept, []);
+  for (const pack of Object.values(PACKS)) {
+    for (const skill of pack.skills ?? []) assert.ok(repo.has(`.claude/skills/${skill}/SKILL.md`), skill);
+    for (const agent of pack.agents ?? []) assert.ok(repo.has(`.claude/agents/${agent}.md`), agent);
+  }
+});
+
+test('a repo gets the parts of its packs and no others', () => {
+  const repo = makeRepo({ packs: ['core', 'dotnet'], without: ['tdd'] });
+  repo.install();
+  assert.ok(repo.has('.claude/rules/csharp.md'));
+  assert.ok(repo.has('.claude/skills/tech-guides/software/csharp-dotnet.md'));
+  assert.ok(!repo.has('.claude/skills/tech-guides/games/godot.md'));
+  assert.ok(!repo.has('.claude/skills/game-dev'));
+  assert.ok(!repo.has('.claude/skills/tdd'));
+  assert.ok(!repo.has('.claude/agents/media-maker.md'));
+  const guideTable = repo.read('.claude/skills/tech-guides/SKILL.md');
+  assert.match(guideTable, /csharp-dotnet\.md/);
+  assert.doesNotMatch(guideTable, /godot\.md|## Video games/);
+  assert.ok(JSON.parse(repo.read('.mcp.json')).mcpServers['microsoft-learn']);
+});
+
+test('the installed texts name no folder of the PC and hold no open slot', () => {
+  const repo = makeRepo({ packs: ['core'] });
+  repo.install();
+  const rules = repo.read('.claude/rules/tailor-agents.md');
+  assert.match(rules, /^# How these rules apply in this repo/);
+  assert.doesNotMatch(rules, /\$env:TEMP|~\/\.claude\/(rules|agents)\//);
+  assert.ok(!repo.has('.claude/project/README.md'), 'a repo may keep its own records in .claude/project');
+  assert.ok(repo.has('.claude/tailor-agents/project/task-template.jsonc'));
+});
+
+test('a wrong name in the choice stops the install before anything is written', () => {
+  for (const config of [{ packs: ['dotnett'] }, { packs: ['core'], skills: ['no-such-skill'] }, { pack: ['core'] }, { packs: ['node'], setup: { NODE_MAJOR: '24; rm x' } }]) {
+    const repo = makeRepo(config);
+    assert.throws(() => repo.install(), /tailor-agents\.json/);
+    assert.ok(!repo.has(LOCK));
+  }
+});
+
+test('a second run changes nothing; an update keeps what the repo changed and removes what is no longer chosen', () => {
+  const repo = makeRepo({ packs: ['core', 'game'] });
+  repo.install();
+  git(repo.repoDir, 'add', '-A');
+  assert.equal(repo.install().written, 0);
+  assert.equal(git(repo.repoDir, 'diff', '--name-only'), '');
+
+  const changed = '.claude/skills/orient/SKILL.md';
+  fs.appendFileSync(path.join(repo.repoDir, changed), 'own line\n');
+  fs.writeFileSync(path.join(repo.repoDir, '.claude/tailor-agents.json'), JSON.stringify({ packs: ['core'] }));
+  const result = repo.install();
+  assert.deepEqual(result.kept, [changed]);
+  assert.match(repo.read(changed), /own line/);
+  assert.ok(!repo.has('.claude/skills/game-dev'), 'its files and its folder are gone');
+  assert.deepEqual(repo.install().kept, [changed], 'the changed file stays known');
+});
+
+test('CRLF from a checkout is no change', () => {
+  const repo = makeRepo({ packs: ['core'] });
+  repo.install();
+  const file = path.join(repo.repoDir, '.claude/skills/orient/SKILL.md');
+  fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace(/\n/g, '\r\n'));
+  assert.deepEqual(repo.install().kept, []);
+});
+
+test('a file the repo already has under that name is kept', () => {
+  const repo = makeRepo({ packs: ['core'] }, { '.claude/agents/tester.md': 'own tester\n' });
+  assert.deepEqual(repo.install().kept, ['.claude/agents/tester.md']);
+  assert.equal(repo.read('.claude/agents/tester.md'), 'own tester\n');
+});
+
+test('each helper gets the facts of the project profile that are for it', () => {
+  const profile = '# Profile\n\n## For every helper\n\nTests: `npm test`.\n\n## People\n\nprivate\n\n## For tester\n\nNo e2e.\n';
+  assert.equal(helperFacts(profile, 'tester'), 'Tests: `npm test`.\n\nNo e2e.');
+  const repo = makeRepo({ packs: ['core'] }, { '.claude/project-profile.md': profile });
+  repo.install();
+  assert.match(repo.read('.claude/agents/tester.md'), /## This repo\n\nTests: `npm test`\.\n\nNo e2e\.\n$/);
+  assert.doesNotMatch(repo.read('.claude/agents/reviewer.md'), /No e2e|private/);
+});
+
+test('settings: the repo keeps its own keys, deny rules and hooks; ours are not doubled', () => {
+  const source = { env: { CI: 'true', PAGER: 'cat' }, attribution: { commit: '' }, outputStyle: 'Concise', model: 'x', permissions: { allow: ['Bash'], deny: ['A'] },
+    hooks: { Stop: [{ hooks: [{ type: 'command', command: 'node "~/.claude/hooks/cc/stop.js"', timeout: 20 }] }], SessionEnd: [{ hooks: [{ type: 'command', command: 'node "~/.claude/hooks/cc/sweep.js"' }] }] } };
+  const own = { env: { CI: 'false' }, permissions: { allow: ['Read'], deny: ['B'] }, hooks: { Stop: [{ hooks: [{ type: 'command', command: 'own' }] }] } };
+  const once = mergeSettings(own, source, false);
+  assert.deepEqual(mergeSettings(once, source, false), once);
+  assert.deepEqual(once.env, { CI: 'false', PAGER: 'cat' });
+  assert.deepEqual(once.permissions, { allow: ['Read'], deny: ['B', 'A'] });
+  assert.equal(once.hooks.Stop.length, 2);
+  assert.equal(once.hooks.SessionEnd, undefined);
+  assert.equal(once.model, undefined);
+});
+
+test('the rules are left out on a PC that has the global ones', () => {
+  const repo = makeRepo({ packs: ['core'] });
+  repo.install();
+  assert.ok(!repo.has('.claude/settings.local.json'));
+  fs.mkdirSync(path.join(repo.homeDir, '.claude'));
+  fs.writeFileSync(path.join(repo.homeDir, '.claude', 'CLAUDE.md'), 'rules\n');
+  repo.install();
+  const [excluded] = JSON.parse(repo.read('.claude/settings.local.json')).claudeMdExcludes;
+  assert.ok(excluded.endsWith('repo/.claude/rules/tailor-agents.md'));
+});
+
+test('outside a cloud session every hook is silent and writes nothing', () => {
+  const repo = makeRepo({ packs: ['core'] });
+  repo.install();
+  const result = runHook(repo, 'pre-bash.js', { tool_name: 'Bash', tool_input: { command: 'git reset --hard' } });
+  assert.deepEqual([result.status, result.stdout, result.stderr], [0, '', '']);
+  assert.ok(!fs.existsSync(path.join(repo.homeDir, '.claude')));
+});
+
+test('in a cloud session the start puts the scripts into the config dir and shows the repo\'s workflow', () => {
+  const repo = makeRepo({ packs: ['core'] }, { '.agents/project/workflow.json': '{"push":"auto"}' });
+  repo.install();
+  const result = runHook(repo, 'session-start.js', { hook_event_name: 'SessionStart', source: 'startup' }, { CLAUDE_CODE_REMOTE: 'true' });
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /workflow: .*push=auto/);
+  assert.doesNotMatch(result.stdout, /pc-profile|install\.ps1/);
+  assert.ok(fs.existsSync(path.join(repo.homeDir, '.claude', 'scripts', 'heavy.mjs')));
+  assert.ok(fs.existsSync(path.join(repo.homeDir, '.claude', 'project', 'task-template.jsonc')));
+  assert.ok(fs.existsSync(path.join(repo.homeDir, '.claude', 'tailor-agents', 'skills', 'orient', 'SKILL.md')));
+  const again = runHook(repo, 'session-start.js', { hook_event_name: 'SessionStart', source: 'resume' }, { CLAUDE_CODE_REMOTE: 'true' });
+  assert.doesNotMatch(again.stdout, /could not be put/);
+});
+
+test('in a cloud session the guards refuse what they refuse on a PC', () => {
+  const repo = makeRepo({ packs: ['core'] });
+  repo.install();
+  const cloud = { CLAUDE_CODE_REMOTE: 'true' };
+  const refused = runHook(repo, 'pre-read.js', { hook_event_name: 'PreToolUse', tool_name: 'Read', tool_input: { file_path: path.join(repo.repoDir, '.env') } }, cloud);
+  assert.equal(refused.status, 2);
+  const allowed = runHook(repo, 'pre-read.js', { hook_event_name: 'PreToolUse', tool_name: 'Read', tool_input: { file_path: path.join(repo.repoDir, 'README.md') } }, cloud);
+  assert.equal(allowed.status, 0, allowed.stderr);
+});
+
+test('a failing set-up step is named at the session start', { skip: spawnSync('bash', ['-c', 'true']).status !== 0 && 'needs bash' }, () => {
+  const repo = makeRepo({ packs: ['core'] });
+  repo.install();
+  const script = path.join(repo.repoDir, '.claude', 'cloud-setup.sh');
+  fs.writeFileSync(script, 'echo "SDK missing"\nexit 1\n');
+  assert.match(runHook(repo, 'setup', {}, { CLAUDE_CODE_REMOTE: 'true' }).stdout, /set-up incomplete[\s\S]*SDK missing/);
+  fs.writeFileSync(script, 'echo fine\n');
+  assert.equal(runHook(repo, 'setup', {}, { CLAUDE_CODE_REMOTE: 'true' }).stdout, '');
+});
+
+test('the guide table loses a section without guides and keeps text without links', () => {
+  const text = 'Intro\n\n## A\n| [one](a/one.md) | x |\n\n## B\n| [two](b/two.md) | y |\n\nAuthors: [f](guide-format.md)\n';
+  const filtered = filterGuideTable(text, new Set(['a/one']));
+  assert.match(filtered, /Intro[\s\S]*a\/one/);
+  assert.doesNotMatch(filtered, /two/);
+});
+
+test('choosing: lists add to the packs, `without` takes away', () => {
+  const chosen = choosePart({ packs: ['p'], skills: ['b'], without: ['a'] }, { p: { skills: ['a', 'c'], setup: ['x'] } });
+  assert.deepEqual([...chosen.skills], ['c', 'b']);
+  assert.deepEqual(chosen.setup, ['x']);
+});

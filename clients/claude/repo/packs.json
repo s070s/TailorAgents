@@ -1,0 +1,72 @@
+{
+  "core": {
+    "skills": ["workflow", "orient", "find-and-search", "clarify-form", "git-gh", "debug-protocol", "finish-checklist",
+      "maintainable-code", "code-health", "test-suite", "tdd", "audit", "security-audit", "gated-ship",
+      "gate-and-ci-verdict", "project-tasks", "project-requirements", "task-decompose", "program-ledger",
+      "session-closeout", "progress-report", "owner-report", "estimate-deadline", "model-fit", "parallel-helpers",
+      "source-verified-research", "tech-guides", "jq-yq", "ast-grep"],
+    "agents": ["searcher", "researcher", "planner", "implementer", "tester", "reviewer", "security-reviewer", "releaser"],
+    "guides": ["cross-cutting/performance", "cross-cutting/concurrency", "cross-cutting/reliability-observability",
+      "cross-cutting/testing", "cross-cutting/security", "cross-cutting/architecture-api", "software/git",
+      "command-line/bash"],
+    "rules": ["tests"]
+  },
+  "dotnet": {
+    "skills": ["test-coverage", "dependency-upgrades", "performance-engineering", "measure", "flake-triage"],
+    "guides": ["software/csharp-dotnet"],
+    "rules": ["csharp"],
+    "setup": ["dotnet"],
+    "mcpServers": { "microsoft-learn": { "type": "http", "url": "https://learn.microsoft.com/api/mcp" } }
+  },
+  "aspnet": {
+    "guides": ["full-stack/aspnet-core", "databases/ef-core", "databases/sql"]
+  },
+  "node": {
+    "skills": ["dependency-upgrades", "test-coverage"],
+    "guides": ["full-stack/node", "software/typescript-javascript"],
+    "setup": ["node"]
+  },
+  "web": {
+    "skills": ["playwright-e2e", "web-quality-audit", "lighthouse", "persona-users", "performance-engineering"],
+    "agents": ["writer"],
+    "guides": ["full-stack/html-css", "cross-cutting/ux-ui-accessibility"]
+  },
+  "react": {
+    "guides": ["full-stack/react", "software/typescript-javascript"]
+  },
+  "nextjs": {
+    "guides": ["full-stack/nextjs", "full-stack/react"]
+  },
+  "client-site": {
+    "skills": ["client-content-guard", "visual-safe-deploy"],
+    "agents": ["legal-reviewer", "writer"]
+  },
+  "python": {
+    "skills": ["test-coverage", "performance-engineering"],
+    "guides": ["software/python"]
+  },
+  "game": {
+    "skills": ["game-dev", "licensed-asset-sourcing", "performance-engineering", "wired-one-end-hunter"],
+    "agents": ["media-maker"],
+    "guides": ["games/game-dev"]
+  },
+  "web-game": {
+    "skills": ["playwright-e2e"],
+    "guides": ["software/typescript-javascript", "full-stack/html-css", "full-stack/node"],
+    "setup": ["node"]
+  },
+  "godot": {
+    "skills": ["flake-triage"],
+    "guides": ["games/godot"],
+    "setup": ["godot"]
+  },
+  "unity": {
+    "skills": ["test-coverage"],
+    "guides": ["games/unity", "software/csharp-dotnet"],
+    "rules": ["csharp"]
+  },
+  "planning": {
+    "skills": ["project-init", "project-spec", "project-task-list", "project-docs", "system-design", "tech-stack-architect"],
+    "agents": ["writer"]
+  }
+}

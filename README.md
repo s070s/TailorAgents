@@ -66,6 +66,7 @@ Full step-by-step guide: [docs/MANUAL.md](docs/MANUAL.md) (install, every option
 | Remove a set-up, a program or tools (`uninstall.ps1`; `-KeepApps`, `-Keep` and `-KeepMcpServers` keep programs, tools and MCP servers) | [Remove](docs/MANUAL.md#4-remove) |
 | Remove everything and install one client anew | [Start fresh](docs/MANUAL.md#5-start-fresh-with-one-client) |
 | `/workflow`, `settings.json`, your own rules, `sync.ps1` | [Configure](docs/MANUAL.md#6-configure-after-installing) |
+| The set-up inside a repo, fitted to its technology, for Claude Code cloud sessions (`tools/install-repo.mjs`) | [Cloud sessions](docs/MANUAL.md#cloud-sessions-the-set-up-inside-a-repo) |
 | Sign-ins and other steps only you can do | [Steps only you can do](docs/MANUAL.md#7-steps-only-you-can-do) |
 | Error messages | [Troubleshooting](docs/MANUAL.md#8-troubleshooting) |
 
@@ -233,6 +234,7 @@ Some skills also have `scripts/`, `references/`, `evals/` (test prompts with the
 | `installer/remove.ps1` | Uninstall functions. |
 | `tools/render.mjs` | Builds one client's tree. |
 | `tools/generators.mjs` | Creates some text during the build, such as approval rules. |
+| `tools/install-repo.mjs` | Installs a fitted Claude Code set-up into a repo, for cloud sessions; its packs, launcher and toolchain steps are in `clients/claude/repo/`. |
 | `tools/run-tests.mjs` | Runs the tests to fit the free memory. |
 | `tools/parity-inventory.mjs` | Checks `docs/PARITY.md` against the four builds. |
 | `tools/replay-pre-bash.mjs` | Replays past commands to check changes to `pre-bash.js`. |
