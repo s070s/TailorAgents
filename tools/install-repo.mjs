@@ -28,6 +28,9 @@ const PROFILE_FILE = '.claude/project-profile.md';
 const MCP_FILE = '.mcp.json';
 const RULES_FILE = '.claude/rules/tailor-agents.md';
 const LAUNCHER = 'cloud-hook.cjs';
+// the hooks are CommonJS, also in a repo whose package.json says "type": "module"
+const HOOKS_PACKAGE_FILE = '.claude/hooks/package.json';
+const HOOKS_PACKAGE = { type: 'commonjs' };
 const LAUNCHER_ARGUMENT = `\${CLAUDE_PROJECT_DIR}/.claude/hooks/${LAUNCHER}`;
 const SETUP_HOOK_TIMEOUT_S = 300;
 // the values of a cloud session's Linux container; cloud-hook.cjs links the skills folder there
@@ -197,6 +200,7 @@ function buildFiles(repoDir, config, chosen, rendered) {
   const preface = fs.readFileSync(path.join(SOURCE_DIR, 'rules-preface.md'), 'utf8');
   files.set(RULES_FILE, Buffer.from(preface + adaptText(RULES_FILE, rendered.get('CLAUDE.md').toString('utf8'), chosen, profileText)));
   files.set(`.claude/hooks/${LAUNCHER}`, fs.readFileSync(path.join(SOURCE_DIR, LAUNCHER)));
+  files.set(HOOKS_PACKAGE_FILE, Buffer.from(toJson(HOOKS_PACKAGE)));
   files.set(ATTRIBUTES_FILE, Buffer.from(ATTRIBUTES_TEXT));
   if (chosen.setup.length > 0) files.set('.claude/cloud-setup.sh', Buffer.from(setupScript(chosen.setup, config.setup ?? {})));
   return files;

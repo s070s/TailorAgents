@@ -186,6 +186,33 @@ test('in a cloud session the guards refuse what they refuse on a PC', () => {
   assert.equal(allowed.status, 0, allowed.stderr);
 });
 
+test('the hooks run in a repo whose package.json says "type": "module"', () => {
+  const repo = makeRepo({ packs: ['core'] }, { 'package.json': '{"type":"module"}' });
+  repo.install();
+  const result = runHook(repo, 'session-start.js', { hook_event_name: 'SessionStart', source: 'startup' }, { CLAUDE_CODE_REMOTE: 'true' });
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /workflow: /);
+});
+
+test('push=auto: only a plain push of the own working branch needs no question', () => {
+  const repo = makeRepo({ packs: ['core'] }, { '.agents/project/workflow.json': '{"push":"auto"}' });
+  repo.install();
+  git(repo.repoDir, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-q', '--allow-empty', '-m', 'start');
+  const asks = (command, input = {}) => {
+    const result = runHook(repo, 'pre-bash.js', { hook_event_name: 'PreToolUse', permission_mode: 'default', tool_name: 'Bash', tool_input: { command }, ...input }, { CLAUDE_CODE_REMOTE: 'true' });
+    return result.status !== 0 || result.stdout !== '';
+  };
+  assert.ok(asks('git push origin main'), 'the main branch');
+  git(repo.repoDir, 'checkout', '-q', '-b', 'work/one');
+  assert.ok(!asks('git push -u origin work/one'));
+  assert.ok(!asks('git status -sb'));
+  for (const command of ['git push', 'git push origin main', 'git push origin heads/main', 'git push origin work/one:main', 'git push --force origin work/one',
+    'git push origin +work/one', 'git push origin work/two', 'git push other work/one', 'git push origin work/one && git push origin main']) assert.ok(asks(command), command);
+  assert.ok(asks('git push origin work/one', { permission_mode: 'plan' }), 'plan mode');
+  fs.writeFileSync(path.join(repo.repoDir, '.agents/project/workflow.json'), '{"push":"ask"}');
+  assert.ok(asks('git push origin work/one'), 'push=ask');
+});
+
 test('a failing set-up step is named at the session start', { skip: spawnSync('bash', ['-c', 'true']).status !== 0 && 'needs bash' }, () => {
   const repo = makeRepo({ packs: ['core'] });
   repo.install();

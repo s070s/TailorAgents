@@ -342,6 +342,7 @@ A Claude Code cloud session starts on a fresh Linux machine that sees only the r
 After a change in this repo, run the same command again with every repo's folder. It updates what nobody changed, removes what is no longer chosen, and names each file it left alone because the repo changed it or had its own.
 
 - The hooks do nothing on a PC: there your own install already runs them. The PC also skips the repo's copy of the rules (`claudeMdExcludes` in the git-ignored `.claude/settings.local.json`).
+- With `push=auto` in the repo's `.agents/project/workflow.json` a cloud session pushes its own working branch without a question. A push to the main branch, a forced one or any other form still asks.
 - `.claude/cloud-setup.sh` installs what the cloud machine lacks: the .NET SDK of `global.json` with Roslynator, another Node version, or Godot. For .NET, add `builds.dotnet.microsoft.com` and `ci.dot.net` to the allowed domains of the cloud environment, and `learn.microsoft.com` for the Microsoft documentation server; for Godot, `downloads.godotengine.org` when GitHub's download is refused. The session start says what is missing.
 - Hooks load only in a session with this one repo. Programs that need Windows or a licence (WPF, the Unity editor) do not run there.
 
