@@ -1,5 +1,5 @@
 {
-  "resume_task_id": "OAP-AUD4-W3-ADAPT-07",
+  "resume_task_id": "OAP-AUD4-WIN",
   "resume_label": "next task",
   "tasks": [
     {
@@ -4772,7 +4772,7 @@
     {
       "task_id": "OAP-AUD4-W3-ADAPT-07",
       "execution_order": 3007,
-      "status": "todo",
+      "status": "done",
       "owner_required": false,
       "depends_on": [
         "OAP-AUD4-AUDIT"
@@ -4802,7 +4802,7 @@
     {
       "task_id": "OAP-AUD4-W3-ADAPT",
       "execution_order": 3010,
-      "status": "todo",
+      "status": "done",
       "owner_required": false,
       "depends_on": [
         "OAP-AUD4-AUDIT",
@@ -5749,7 +5749,7 @@
     {
       "task_id": "OAP-AUD4-W3-TEXT-04",
       "execution_order": 3052.6666666666665,
-      "status": "todo",
+      "status": "done",
       "owner_required": false,
       "depends_on": [
         "OAP-AUD4-AUDIT"
@@ -5859,7 +5859,7 @@
     {
       "task_id": "OAP-AUD4-W3-TEXT",
       "execution_order": 3060,
-      "status": "todo",
+      "status": "done",
       "owner_required": false,
       "depends_on": [
         "OAP-AUD4-AUDIT",

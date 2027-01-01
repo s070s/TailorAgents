@@ -1,13 +1,27 @@
 {
   "schema_version": "2.0",
-  "task_id": "OAP-AUD4-W3-ADAPT-07",
+  "task_id": "OAP-AUD4-W3-TEXT",
   "tracking": {
     "project_id": "TailorAgents",
-    "execution_order": 3007,
-    "status": "todo",
+    "execution_order": 3060,
+    "status": "done",
     "owner_required": false,
     "depends_on": [
-      "OAP-AUD4-AUDIT"
+      "OAP-AUD4-AUDIT",
+      "OAP-AUD4-W3-TEXT-01",
+      "OAP-AUD4-W3-TEXT-02",
+      "OAP-AUD4-W3-TEXT-03",
+      "OAP-AUD4-W3-TEXT-04",
+      "OAP-AUD4-W3-TEXT-05",
+      "OAP-AUD4-W3-TEXT-06",
+      "OAP-AUD4-W3-TEXT-07",
+      "OAP-AUD4-W3-TEXT-08",
+      "OAP-AUD4-W3-TEXT-09",
+      "OAP-AUD4-W3-TEXT-10",
+      "OAP-AUD4-W3-TEXT-11",
+      "OAP-AUD4-W3-TEXT-12",
+      "OAP-AUD4-W3-TEXT-13",
+      "OAP-AUD4-W3-TEXT-14"
     ],
     "blocked_by": [],
     "human_intervention": {
@@ -21,27 +35,27 @@
       "max_attempts": 3,
       "last_attempt_at": null,
       "last_error": null,
-      "resume_note": "Done in 704d7b3e except SWFAIL-05, Codex preload case: the wrapper in codex-hooks.json turns exit 2 into 1; the fix needs a hook re-trust and a live Codex"
+      "resume_note": null
     },
     "git": {
       "base_commit": null,
-      "completion_commit": null,
+      "completion_commit": "28782d0e",
       "branch": null
     },
     "timestamps": {
-      "created_at": "2026-12-26T23:02:45Z",
-      "updated_at": "2026-12-29T15:45:24Z",
-      "completed_at": null
+      "created_at": "2026-12-26T23:02:42Z",
+      "updated_at": "2027-01-01T02:06:42Z",
+      "completed_at": "2027-01-01T02:06:42Z"
     },
-    "done_date": null,
-    "done_commit": null
+    "done_date": "2027-01-01",
+    "done_commit": "28782d0e"
   },
   "task": {
-    "title": "clients/opencode/files/hooks/guard-core.mjs: 5 small defects",
-    "objective": "Fix these defects at their cause: (R4-ADOPENCODE-10) The guards-inactive message names client.json also when patch.js or another module is missing; (R4-ADOPENCODE-11) An empty workdir is refused although OpenCode runs such a call in the project folder; (R4-ADOPENCODE-13) Session state is never dropped; (R4-SWRACE-12) OpenCode: two turn ends close together share one transcript file and both pass the once-per-prompt check; (R4-SWFAIL-05) A guard answer that is not readable JSON counts as 'allow' in OpenCode, Codex and Copilot",
+    "title": "Audit 4, wave 3: rules, agents, phrases and client config (30 findings in 14 tasks)",
+    "objective": "Fix every confirmed Low finding of audit 4 in: rules, agents, phrases and client config. The subtasks hold the work; this task is done when they are done and their commits are on main.",
     "source": {
       "type": "repository_issue",
-      "reference": "docs/audit4/registry.md: R4-ADOPENCODE-10, R4-ADOPENCODE-11, R4-ADOPENCODE-13, R4-SWRACE-12, R4-SWFAIL-05"
+      "reference": "docs/audit4/registry.md"
     }
   },
   "context": {
@@ -58,54 +72,172 @@
       "PowerShell 7 (install.ps1, installer/common.ps1, clients/*/install.ps1)"
     ],
     "sdk_version": "Node 24",
-    "background": "Audit 4 (2026-12-26) read the whole repo at 7616908 and had every finding checked by a second agent. Registry: docs/audit4/registry.md; full finding: docs/audit4/findings.json by id. Line numbers are those of 7616908: search by symbol.",
+    "background": "Audit 4 (2026-12-26), base 7616908. Work state: docs/audit4/STATUS.md.",
     "relevant_files": [
       {
-        "path": "clients/opencode/files/hooks/guard-core.mjs",
+        "path": "clients/claude/files/skills/worktree-item-pipeline/scripts/item-pipeline.js",
         "purpose": "place of the defect or its fix"
       },
       {
-        "path": "tests/opencode/guard-core.test.mjs",
+        "path": "tests/claude/config.test.mjs",
         "purpose": "place of the defect or its fix"
       },
       {
-        "path": "clients/copilot/files/hooks/copilot-adapter.mjs",
+        "path": "core/skills/worktree-item-pipeline/SKILL.md",
+        "purpose": "place of the defect or its fix"
+      },
+      {
+        "path": "core/skills/worktree-item-pipeline/references/integrator-protocol.md",
+        "purpose": "place of the defect or its fix"
+      },
+      {
+        "path": "clients/claude/phrases.json",
+        "purpose": "place of the defect or its fix"
+      },
+      {
+        "path": "clients/codex/phrases.json",
         "purpose": "place of the defect or its fix"
       },
       {
         "path": "clients/codex/files/hooks/codex-adapter.mjs",
         "purpose": "place of the defect or its fix"
+      },
+      {
+        "path": "docs/PARITY.md",
+        "purpose": "place of the defect or its fix"
+      },
+      {
+        "path": "docs/CLIENT-FACTS.md",
+        "purpose": "place of the defect or its fix"
+      },
+      {
+        "path": "clients/copilot/phrases.json",
+        "purpose": "place of the defect or its fix"
+      },
+      {
+        "path": "clients/opencode/phrases.json",
+        "purpose": "place of the defect or its fix"
+      },
+      {
+        "path": "core/rules/global.md",
+        "purpose": "place of the defect or its fix"
+      },
+      {
+        "path": "clients/copilot/install.ps1",
+        "purpose": "place of the defect or its fix"
+      },
+      {
+        "path": "clients/copilot/files/settings.json",
+        "purpose": "place of the defect or its fix"
+      },
+      {
+        "path": "core/skills/usage-pacing-and-stable-stop/SKILL.md",
+        "purpose": "place of the defect or its fix"
+      },
+      {
+        "path": "core/skills/worktree-item-pipeline/references/recovery.md",
+        "purpose": "place of the defect or its fix"
+      },
+      {
+        "path": "docs/OPENCODE-FACTS.md",
+        "purpose": "place of the defect or its fix"
+      },
+      {
+        "path": "tests/opencode/config.test.mjs",
+        "purpose": "place of the defect or its fix"
+      },
+      {
+        "path": "core/hooks/cc/pre-bash.js",
+        "purpose": "place of the defect or its fix"
+      },
+      {
+        "path": "core/skills/re-start/tools.md",
+        "purpose": "place of the defect or its fix"
+      },
+      {
+        "path": "clients/codex/files/config.toml",
+        "purpose": "place of the defect or its fix"
+      },
+      {
+        "path": "clients/copilot/files/mcp-config.json",
+        "purpose": "place of the defect or its fix"
+      },
+      {
+        "path": "clients/opencode/files/opencode.json",
+        "purpose": "place of the defect or its fix"
+      },
+      {
+        "path": "core/agents/reviewer.md",
+        "purpose": "place of the defect or its fix"
+      },
+      {
+        "path": "core/skills/gated-ship/SKILL.md",
+        "purpose": "place of the defect or its fix"
+      },
+      {
+        "path": ".agents/project/DESIGN.md",
+        "purpose": "place of the defect or its fix"
+      },
+      {
+        "path": "core/scripts/heavy.mjs",
+        "purpose": "place of the defect or its fix"
+      },
+      {
+        "path": "core/agents/implementer.md",
+        "purpose": "place of the defect or its fix"
+      },
+      {
+        "path": "tests/codex/budget.test.mjs",
+        "purpose": "place of the defect or its fix"
+      },
+      {
+        "path": "tests/rule-size.test.mjs",
+        "purpose": "place of the defect or its fix"
+      },
+      {
+        "path": "core/rules/tests.md",
+        "purpose": "place of the defect or its fix"
+      },
+      {
+        "path": "tests/config-parity.test.mjs",
+        "purpose": "place of the defect or its fix"
+      },
+      {
+        "path": "clients/claude/files/settings.json",
+        "purpose": "place of the defect or its fix"
+      },
+      {
+        "path": "tests/isolation/dynamic.test.mjs",
+        "purpose": "place of the defect or its fix"
+      },
+      {
+        "path": "clients/codex/install.ps1",
+        "purpose": "place of the defect or its fix"
+      },
+      {
+        "path": "tests/install/codex.test.mjs",
+        "purpose": "place of the defect or its fix"
+      },
+      {
+        "path": "clients/opencode/files/hooks/guard-core.mjs",
+        "purpose": "place of the defect or its fix"
+      },
+      {
+        "path": "core/hooks/cc/proc.js",
+        "purpose": "place of the defect or its fix"
+      },
+      {
+        "path": "tests/opencode/facts-references.test.mjs",
+        "purpose": "place of the defect or its fix"
       }
     ],
-    "existing_components": [
-      "clientError, inactiveGuards",
-      "shellRefusal",
-      "sessions, onEvent",
-      "turnFinished",
-      "permissionDecisionOf, hookDecision"
-    ]
+    "existing_components": []
   },
   "requirements": {
     "functional": [
       {
         "id": "FR-001",
-        "description": "R4-ADOPENCODE-10 (Low): The guards-inactive message names client.json also when patch.js or another module is missing no longer happens on opencode. Fix: Name the file that failed (the module of a MODULE_NOT_FOUND error, else client.json) and use only the first line of the error; say 'install.ps1 -Clients opencode' as REINSTALL_HINT does."
-      },
-      {
-        "id": "FR-002",
-        "description": "R4-ADOPENCODE-11 (Low): An empty workdir is refused although OpenCode runs such a call in the project folder no longer happens on opencode. Fix: Treat '' as no workdir; keep the refusal for values that are no text."
-      },
-      {
-        "id": "FR-003",
-        "description": "R4-ADOPENCODE-13 (Low): Session state is never dropped no longer happens on opencode. Fix: Delete the state and its pending asks on session.deleted and keep only the entries since the last user prompt. Do not empty the transcript after the first stop check: the follow-up turn and later finishes run stop.js again and read it."
-      },
-      {
-        "id": "FR-004",
-        "description": "R4-SWRACE-12 (Low): OpenCode: two turn ends close together share one transcript file and both pass the once-per-prompt check no longer happens on opencode. Fix: Chaining the checks per session is the part that fixes both; do it together with R4-ADOPENCODE-08. Keep the chained promise in pendingChecks so cleanup still waits, and let a failed check not break the chain."
-      },
-      {
-        "id": "FR-005",
-        "description": "R4-SWFAIL-05 (Low): A guard answer that is not readable JSON counts as 'allow' in OpenCode, Codex and Copilot no longer happens on opencode, copilot, codex. Fix: As suggested, and only in the pre-tool path: guard-core.test.mjs:1170 expects null for plain text from refusalOf, so add the check to failureOf, verdictOf and guardFailureOf. For the preload case it helps OpenCode only (its plugin does not run in node); in Codex the refusal of an unreadable answer should then go out as exit 2 with stderr, which CLIENT-FACTS row 190 allows. Do not name the preload as fixed for Copilot."
+        "description": "All subtasks of OAP-AUD4-W3-TEXT are done and pushed after the full Linux test run."
       }
     ],
     "non_functional": [],
@@ -114,7 +246,7 @@
   "constraints": {
     "scope": {
       "in_scope": [
-        "Fix these defects at their cause: (R4-ADOPENCODE-10) The guards-inactive message names client.json also when patch.js or another module is missing; (R4-ADOPENCODE-11) An empty workdir is refused although OpenCode runs such a call in the project folder; (R4-ADOPENCODE-13) Session state is never dropped; (R4-SWRACE-12) OpenCode: two turn ends close together share one transcript file and both pass the once-per-prompt check; (R4-SWFAIL-05) A guard answer that is not readable JSON counts as 'allow' in OpenCode, Codex and Copilot"
+        "Fix every confirmed Low finding of audit 4 in: rules, agents, phrases and client config. The subtasks hold the work; this task is done when they are done and their commits are on main."
       ],
       "out_of_scope": []
     },
@@ -159,28 +291,11 @@
       "On Windows, stopping a background task leaves its child processes (timeout, heavy.mjs, the test run) running: stop each by exact PID; never stop processes by name or another session's processes.",
       "Never read, print or commit secrets, .env*, auth.json or pc-profile.json; tests use scratch homes.",
       "Never bypass the Codex /hooks trust gate; after a reinstall the owner approves /hooks in Codex.",
-      "Commit messages follow the repo style (lowercase area prefix and a plain sentence, e.g. 'stop: ...', 'isolation: ...'), stage by path, no AI attribution.",
-      "Commit messages: lowercase area prefix and a plain sentence, no attribution lines."
+      "Commit messages follow the repo style (lowercase area prefix and a plain sentence, e.g. 'stop: ...', 'isolation: ...'), stage by path, no AI attribution."
     ]
   },
   "implementation": {
-    "guidance": [
-      "R4-ADOPENCODE-10 place: clients/opencode/files/hooks/guard-core.mjs:37, clients/opencode/files/hooks/guard-core.mjs:40, clients/opencode/files/hooks/guard-core.mjs:554",
-      "R4-ADOPENCODE-10 evidence: guard-core.mjs:554 `guards inactive: hooks/cc/client.json missing or invalid (${error.message})`, while the same try loads paths.js, patch.js and quick-sweep.js. Trial ADOPENCODE-p3 without patch.js: 'guards inactive: hooks/cc/client.json missing or invalid (Cannot find module './cc/patch.js' Require stack: ...' over several lines.",
-      "R4-ADOPENCODE-10 what happens: 1. One module is missing after a broken install. 2. Every tool call is refused with a text that points to a healthy client.json and a multi-line require stack. 3. The user or agent looks at the wrong file.",
-      "R4-ADOPENCODE-11 place: clients/opencode/files/hooks/guard-core.mjs:730, clients/opencode/files/hooks/guard-core.mjs:731",
-      "R4-ADOPENCODE-11 evidence: guard-core.mjs:731 `typeof input.workdir !== 'string' || input.workdir === ''`. Trial ADOPENCODE-p1: git status with workdir '' => REFUSED 'workdir is no folder path the guard can read'. published npm package @opencode/core 2.3.0 (the version the repo targets): resolvePath('/proj','') run here gives /proj; OpenCode itself strips empty optional texts for the subagent tool, so models do send them.",
-      "R4-ADOPENCODE-11 what happens: 1. A model fills the optional workdir with an empty text. 2. The guard refuses. 3. The call costs another round, each time.",
-      "R4-ADOPENCODE-13 place: clients/opencode/files/hooks/guard-core.mjs:568, clients/opencode/files/hooks/guard-core.mjs:618, clients/opencode/files/hooks/guard-core.mjs:987, clients/opencode/files/hooks/guard-core.mjs:996",
-      "R4-ADOPENCODE-13 evidence: guard-core.mjs:568 `const sessions = new Map();`; a search of clients/opencode for sessions.delete and session.deleted finds nothing. Each entry keeps up to 40 whole prompt and answer texts plus the session-start text; line 996 stores texts for any session whose agent is not known yet.",
-      "R4-ADOPENCODE-13 what happens: 1. The background service stays up for days with many sessions and pasted prompts. 2. Every session's last 40 texts stay in memory of the OpenCode process, although stop.js reads only the last turn.",
-      "R4-SWRACE-12 place: clients/opencode/files/hooks/guard-core.mjs:962, clients/opencode/files/hooks/guard-core.mjs:958, clients/opencode/files/hooks/guard-core.mjs:972, clients/opencode/files/hooks/guard-core.mjs:978, clients/copilot/files/hooks/copilot-adapter.mjs:854",
-      "R4-SWRACE-12 evidence: Line 962 names the file 'opencode-transcript-<session id>.jsonl'; Copilot and Codex add '-${process.pid}'. Line 978 deletes it when a check ends, onEvent starts the next check without waiting for the running one (line 998), and stopPromptSent is read at 958 but set at 972, after stop.js. Read from the code, not reproduced.",
-      "R4-SWRACE-12 what happens: 1. A turn ends and stop.js runs. 2. The result of a background subagent starts a short turn that ends before that check is done. 3. The second check starts with stop_hook_active still false and writes the same file. 4. The first check deletes the file under the second, which then sees no transcript; when both refuse, the session gets two follow-ups for one prompt.",
-      "R4-SWFAIL-05 place: clients/opencode/files/hooks/guard-core.mjs:254, clients/codex/files/hooks/codex-adapter.mjs:292, clients/copilot/files/hooks/copilot-adapter.mjs:500",
-      "R4-SWFAIL-05 evidence: Run swfail-1, status 0 and stdout 'x{...\"permissionDecision\":\"ask\"...}': codex {\"kind\":\"allow\"}, copilot null null, opencode null null null.",
-      "R4-SWFAIL-05 what happens: 1. Something adds text to a guard script's stdout: a NODE_OPTIONS preload that prints a line, a debug print left in, a cut-off output. 2. JSON.parse throws and the catch returns null. 3. The caller reads null as 'no decision', so an ask-first command such as git push runs. A guard that crashes is refused in the same place."
-    ],
+    "guidance": [],
     "rules": [
       "Inspect the existing implementation before modifying files.",
       "Prefer existing abstractions, components, and dependencies.",
@@ -197,47 +312,15 @@
       "requirement_ids": [
         "FR-001"
       ],
-      "description": "R4-ADOPENCODE-10: Without patch.js the refusal names patch.js, not client.json, and is one line.",
-      "verification_method": "unit_test"
-    },
-    {
-      "id": "AC-002",
-      "requirement_ids": [
-        "FR-002"
-      ],
-      "description": "R4-ADOPENCODE-11: workdir '' runs like no workdir and starts no pre-read; workdir 7 stays refused.",
-      "verification_method": "unit_test"
-    },
-    {
-      "id": "AC-003",
-      "requirement_ids": [
-        "FR-003"
-      ],
-      "description": "R4-ADOPENCODE-13: After a stop check the next transcript starts with the new prompt; session.deleted removes the state.",
-      "verification_method": "unit_test"
-    },
-    {
-      "id": "AC-004",
-      "requirement_ids": [
-        "FR-004"
-      ],
-      "description": "R4-SWRACE-12: Two session.execution.succeeded events in a row with a slow stop.js: one follow-up, and each stop.js run could read its transcript.",
-      "verification_method": "unit_test"
-    },
-    {
-      "id": "AC-005",
-      "requirement_ids": [
-        "FR-005"
-      ],
-      "description": "R4-SWFAIL-05: Give each adapter a fake pre-bash.js that prints 'x' before an ask decision and exits 0: the call is refused with 'did not answer'.",
-      "verification_method": "unit_test"
+      "description": "Every subtask is done; the gate of docs/audit4/PLAN.md section 20 passed on the pushed commit.",
+      "verification_method": "integration_test"
     }
   ],
   "validation": {
     "commands": [
       {
-        "command": "node tools/run-tests.mjs tests/opencode/guard-core.test.mjs tests/opencode/modes.test.mjs",
-        "purpose": "scoped tests of the changed area",
+        "command": "node tools/run-tests.mjs",
+        "purpose": "full suite",
         "required": true
       }
     ],

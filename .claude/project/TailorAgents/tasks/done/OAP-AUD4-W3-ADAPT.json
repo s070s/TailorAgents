@@ -4,7 +4,7 @@
   "tracking": {
     "project_id": "TailorAgents",
     "execution_order": 3010,
-    "status": "todo",
+    "status": "done",
     "owner_required": false,
     "depends_on": [
       "OAP-AUD4-AUDIT",
@@ -34,16 +34,16 @@
     },
     "git": {
       "base_commit": null,
-      "completion_commit": null,
+      "completion_commit": "28782d0e",
       "branch": null
     },
     "timestamps": {
       "created_at": "2026-12-26T23:02:42Z",
-      "updated_at": "2026-12-26T23:02:45Z",
-      "completed_at": null
+      "updated_at": "2027-01-01T02:06:42Z",
+      "completed_at": "2027-01-01T02:06:42Z"
     },
-    "done_date": null,
-    "done_commit": null
+    "done_date": "2027-01-01",
+    "done_commit": "28782d0e"
   },
   "task": {
     "title": "Audit 4, wave 3: client adapters and their client files (31 findings in 9 tasks)",

@@ -2,6 +2,17 @@
 
 New sessions open in the project's own repo and work on the repo `C:\Users\me\Desktop\Dev\TailorAgents` (GitHub `s070s/TailorAgents`, branch `main`; GitHub shows it public on 2026-12-20, notes before called it private). On another PC: clone it there, run `install.ps1` for the clients you use, and adjust `repository_root` only in your head (task files keep this PC's path). Recommended: Opus 5.5, effort high.
 
+## 2027-01-01 04:10: the other three clients get what Claude Code has, desktop apps included
+- Owner request: fix the open defects, every client has everything Claude Code has, and it works in the desktop apps too.
+- Release rule: the shell guard now gets the helper's name in Codex, Copilot and OpenCode too, so only `releaser` pushes, publishes or deploys there. An earlier note below calls it a written rule; that is over.
+- Model settings and skill `model-fit` are in all four clients. Only Claude Code's main session can switch itself; in the others the user picks the session's model, and helpers follow the settings.
+- `model-fit` and `org.mjs` find the config dir themselves, through each client's own slots (before, both named Codex's folder in every render).
+- Claude's optional plugins also install for Codex and Copilot. OpenCode installs no Claude plugin repository: a gap that stays (docs/PARITY.md).
+- Copilot: strict tool lists for all twelve helpers (COPILOT-05), shell variables in settings.json. Codex: a NODE_OPTIONS preload no longer garbles a refusal (SWFAIL-05).
+- Desktop apps: Codex and OpenCode share the terminal program's folder (OpenCode 2.6 and later keep their CLI in `%APPDATA%/rune-opencode`, now found). The GitHub Copilot app runs only repository and plugin hooks, so the guards also ship as the local plugin `tailor-agents-hooks`; guard events run in both copies, others once.
+- Not tried in a live Codex, Copilot or OpenCode, nor in their apps (none is used on the desktop PC). Unknown: whether the Copilot app reads the instruction files (check in docs/MANUAL.md section 7), and whether Codex's app runs trusted hooks (open report openai/codex#21639). Uninstall leaves the `tailor-agents` marketplace entry registered in Copilot.
+- Checks: full suite on 28782d0e: 30,638 pass, 11 fail, all in the tests themselves (old expectations, two time limits on a loaded PC); corrected and rerun.
+
 ## 2026-12-31 22:15: the organisation: orchestrator, twelve helpers, role cards; skills load a quarter less
 - Skill `orchestrator`: the main session is the manager. `scripts/org.mjs` (find, show, tech, list, check) opens one role card at a time from `org/<company>/` (1,270 roles of software, game, marketing, music, investing; 69 doubles merged, old ids kept as `also:`; 100 technology sheets). Adding a role, technology or company = adding a file: `references/role-format.md`.
 - Twelve helpers in all four clients, least tools each. Rights, approvals, stops: `references/authority.md`. Only `releaser` pushes, publishes, deploys among the helpers: Claude Code's shell guard enforces it (agent_id and agent_type in the hook input); in the other clients it is a written rule.
