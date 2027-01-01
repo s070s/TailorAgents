@@ -188,12 +188,49 @@ test('the rules are left out on a PC that has the global ones', () => {
   assert.ok(excluded.endsWith('repo/.claude/rules/tailor-agents.md'));
 });
 
-test('outside a cloud session every hook is silent and writes nothing', () => {
+const configFile = (repo, name) => path.join(repo.homeDir, '.claude', name);
+
+function writeConfigFile(repo, name, text) {
+  fs.mkdirSync(path.dirname(configFile(repo, name)), { recursive: true });
+  fs.writeFileSync(configFile(repo, name), text);
+}
+
+test('on a PC with the global set-up every hook is silent and writes nothing', () => {
   const repo = makeRepo({ packs: ['core'] });
   repo.install();
-  const result = runHook(repo, 'pre-bash.js', { tool_name: 'Bash', tool_input: { command: 'git reset --hard' } });
-  assert.deepEqual([result.status, result.stdout, result.stderr], [0, '', '']);
-  assert.ok(!fs.existsSync(path.join(repo.homeDir, '.claude')));
+  writeConfigFile(repo, 'repo-files.json', '{}');
+  for (const hookFile of ['session-start.js', 'pre-bash.js', 'setup']) {
+    const result = runHook(repo, hookFile, { tool_name: 'Bash', tool_input: { command: 'git reset --hard' } });
+    assert.deepEqual([result.status, result.stdout, result.stderr], [0, '', ''], hookFile);
+  }
+  assert.deepEqual(fs.readdirSync(path.join(repo.homeDir, '.claude')), ['repo-files.json']);
+});
+
+test('on a PC without the global set-up the guards run, and a file of the person is never replaced', () => {
+  const repo = makeRepo({ packs: ['core'] }, { '.agents/project/workflow.json': '{"push":"auto"}' });
+  repo.install();
+  writeConfigFile(repo, 'scripts/heavy.mjs', 'mine\n');
+  const start = () => runHook(repo, 'session-start.js', { hook_event_name: 'SessionStart', source: 'startup' });
+  const first = start();
+  assert.equal(first.status, 0, first.stderr);
+  assert.match(first.stdout, /workflow: /);
+  assert.equal(fs.readFileSync(configFile(repo, 'scripts/heavy.mjs'), 'utf8'), 'mine\n');
+  assert.ok(fs.existsSync(configFile(repo, 'tailor-agents/skills/orient/SKILL.md')));
+
+  // a newer install of the repo updates what the launcher wrote, not what was edited since
+  const workflowScript = path.join(repo.repoDir, '.claude', 'scripts', 'workflow.mjs');
+  fs.appendFileSync(workflowScript, '// newer\n');
+  fs.appendFileSync(configFile(repo, 'hooks/cc/stop.js'), '// edited\n');
+  fs.appendFileSync(path.join(repo.repoDir, '.claude', 'hooks', 'cc', 'stop.js'), '// newer\n');
+  start();
+  assert.match(fs.readFileSync(configFile(repo, 'scripts/workflow.mjs'), 'utf8'), /\/\/ newer\n$/);
+  assert.match(fs.readFileSync(configFile(repo, 'hooks/cc/stop.js'), 'utf8'), /\/\/ edited\n$/);
+
+  const refused = runHook(repo, 'pre-read.js', { hook_event_name: 'PreToolUse', tool_name: 'Read', tool_input: { file_path: path.join(repo.repoDir, '.env') } });
+  assert.equal(refused.status, 2);
+  git(repo.repoDir, 'checkout', '-q', '-b', 'work/one');
+  const push = runHook(repo, 'pre-bash.js', { hook_event_name: 'PreToolUse', permission_mode: 'default', tool_name: 'Bash', tool_input: { command: 'git push origin work/one' } });
+  assert.ok(push.status !== 0 || push.stdout !== '', 'push=auto without a question is for the cloud only');
 });
 
 test('in a cloud session the start puts the scripts into the config dir and shows the repo\'s workflow', () => {
