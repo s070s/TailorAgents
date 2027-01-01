@@ -1,6 +1,6 @@
 'use strict';
 // Starts a TailorAgents hook of this repo, in cloud sessions only: on a PC the user's own install already runs the same
-// hooks. Usage (from .claude/settings.json): node cloud-hook.cjs <hook file in hooks/cc> | setup
+// hooks. Usage (from .claude/settings.json): node -e "require('<this file>')" <hook file in hooks/cc> | setup
 // session-start.js first puts the scripts where the rules and skills name them (~/.claude), because a cloud session
 // starts without the user's config dir. `setup` runs .claude/cloud-setup.sh, which installs the repo's toolchain.
 // With `push=auto` in the repo's workflow file the session's own branch is pushed without a question: pre-bash.js asks
@@ -95,7 +95,8 @@ function runPreBash(hookPath) {
 }
 
 function main(hookFile) {
-  if (process.env.CLAUDE_CODE_REMOTE !== 'true') return;
+  // Copilot CLI runs the hooks of .claude/settings.json too, with payloads of its own
+  if (process.env.COPILOT_CLI || process.env.CLAUDE_CODE_REMOTE !== 'true') return;
   if (hookFile === SETUP) {
     runSetup();
     return;
@@ -112,4 +113,5 @@ function main(hookFile) {
   else require(hookPath);
 }
 
-main(process.argv[2] || '');
+// with `node -e` the hook's name is the only argument
+main(process.argv.at(-1));

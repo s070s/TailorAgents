@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { choosePart, filterGuideTable, helperFacts, installRepo, mergeSettings } from '../../tools/install-repo.mjs';
+import { choosePart, cloudHooks, filterGuideTable, helperFacts, installRepo, mergeSettings } from '../../tools/install-repo.mjs';
 import { REPO_DIR, hookEnvironment, makeScratchTemp } from '../support/rendered-clients.mjs';
 
 const PACKS = JSON.parse(fs.readFileSync(path.join(REPO_DIR, 'clients', 'claude', 'repo', 'packs.json'), 'utf8'));
@@ -36,9 +36,11 @@ function makeRepo(config, files = {}) {
 
 // A hook as Claude Code starts it from the repo's settings.json.
 function runHook(repo, hookFile, input, environment) {
-  const launcher = path.join(repo.repoDir, '.claude', 'hooks', 'cloud-hook.cjs');
-  const env = hookEnvironment(repo.root, { HOME: repo.homeDir, USERPROFILE: repo.homeDir, CLAUDE_CONFIG_DIR: null, CLAUDE_CODE_REMOTE: null, ...environment });
-  return spawnSync(process.execPath, [launcher, hookFile], { cwd: repo.repoDir, env, input: JSON.stringify({ cwd: repo.repoDir, session_id: 'test', ...input }), encoding: 'utf8' });
+  const env = hookEnvironment(repo.root, {
+    HOME: repo.homeDir, USERPROFILE: repo.homeDir, CLAUDE_CONFIG_DIR: null, CLAUDE_CODE_REMOTE: null, COPILOT_CLI: null, CLAUDE_PROJECT_DIR: repo.repoDir, ...environment,
+  });
+  const script = `require(${JSON.stringify(path.join(repo.repoDir, '.claude', 'hooks', 'cloud-hook.cjs'))})`;
+  return spawnSync(process.execPath, ['-e', script, hookFile], { cwd: repo.repoDir, env, input: JSON.stringify({ cwd: repo.repoDir, session_id: 'test', ...input }), encoding: 'utf8' });
 }
 
 test('every pack installs: each name it lists exists', () => {
@@ -141,6 +143,38 @@ test('settings: the repo keeps its own keys, deny rules and hooks; ours are not 
   assert.equal(once.hooks.Stop.length, 2);
   assert.equal(once.hooks.SessionEnd, undefined);
   assert.equal(once.model, undefined);
+});
+
+// The hook commands as text: one form for every shell, because Copilot CLI reads .claude/settings.json too and starts
+// `command` in PowerShell on Windows, without `args` (docs/CLIENT-FACTS.md).
+test('a hook starts from its command alone, in every shell', () => {
+  const repo = makeRepo({ packs: ['core'] });
+  repo.install();
+  const handlers = Object.values(JSON.parse(repo.read('.claude/settings.json')).hooks).flat().flatMap(entry => entry.hooks);
+  assert.ok(handlers.length > 0);
+  for (const handler of handlers) assert.equal(handler.args, undefined);
+  const command = handlers.find(handler => handler.command.endsWith(' pre-read.js')).command;
+  const input = JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Read', cwd: repo.repoDir, session_id: 'test', tool_input: { file_path: path.join(repo.repoDir, '.env') } });
+  const shells = [['bash', '-c'], ['pwsh', '-NoProfile', '-NonInteractive', '-Command']].filter(([name]) => spawnSync(name, ['--version']).status === 0);
+  const environment = { HOME: repo.homeDir, USERPROFILE: repo.homeDir, CLAUDE_CONFIG_DIR: null, CLAUDE_CODE_REMOTE: 'true', COPILOT_CLI: null };
+  for (const projectDir of [repo.repoDir, null]) {
+    const env = hookEnvironment(repo.root, { ...environment, CLAUDE_PROJECT_DIR: projectDir });
+    for (const [name, ...args] of shells) assert.notEqual(spawnSync(name, [...args, command], { cwd: repo.repoDir, env, input }).status, 0, name);
+    assert.equal(spawnSync(command, { shell: true, cwd: repo.repoDir, env, input }).status, 2, 'the default shell');
+  }
+});
+
+test('an update replaces the hooks of an earlier install, which had args', () => {
+  const source = { env: {}, permissions: { deny: [] }, hooks: { Stop: [{ hooks: [{ type: 'command', command: 'node "~/.claude/hooks/cc/stop.js"' }] }] } };
+  const earlier = { hooks: { Stop: [{ hooks: [{ type: 'command', command: 'node', args: ['${CLAUDE_PROJECT_DIR}/.claude/hooks/cloud-hook.cjs', 'stop.js'] }] }] } };
+  assert.deepEqual(mergeSettings(earlier, source, false).hooks, cloudHooks(source.hooks, false));
+});
+
+test('the hooks do nothing in Copilot CLI, which reads the same settings file', () => {
+  const repo = makeRepo({ packs: ['core'] });
+  repo.install();
+  const result = runHook(repo, 'pre-bash.js', { toolName: 'powershell' }, { CLAUDE_CODE_REMOTE: 'true', COPILOT_CLI: '1' });
+  assert.deepEqual([result.status, result.stdout, result.stderr], [0, '', '']);
 });
 
 test('the rules are left out on a PC that has the global ones', () => {

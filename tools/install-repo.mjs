@@ -31,7 +31,10 @@ const LAUNCHER = 'cloud-hook.cjs';
 // the hooks are CommonJS, also in a repo whose package.json says "type": "module"
 const HOOKS_PACKAGE_FILE = '.claude/hooks/package.json';
 const HOOKS_PACKAGE = { type: 'commonjs' };
-const LAUNCHER_ARGUMENT = `\${CLAUDE_PROJECT_DIR}/.claude/hooks/${LAUNCHER}`;
+const LAUNCHER_PATH = `/.claude/hooks/${LAUNCHER}`;
+// No `args` and no shell variable: Copilot CLI reads .claude/settings.json too, ignores `args` and runs `command` in
+// PowerShell on Windows; a `node` without its script fails there, and a failing hook refuses every tool call.
+const LAUNCHER_COMMAND = `node -e "require((process.env.CLAUDE_PROJECT_DIR||process.cwd())+'${LAUNCHER_PATH}')"`;
 const SETUP_HOOK_TIMEOUT_S = 300;
 // the values of a cloud session's Linux container; cloud-hook.cjs links the skills folder there
 const CLOUD_PHRASES = { temp: '/tmp/claude', 'skills-dir': '$HOME/.claude/tailor-agents/skills' };
@@ -139,25 +142,26 @@ function adaptText(repoPath, text, chosen, profileText) {
   return facts === '' ? adapted : `${adapted.trimEnd()}\n\n## This repo\n\n${facts}\n`;
 }
 
-// The rendered hooks as launcher calls without a shell, so they start alike on Windows and Linux.
+// The rendered hooks as launcher calls that read the same in bash, PowerShell and cmd.
 export function cloudHooks(hooks, hasSetup) {
   const result = {};
   for (const [event, entries] of Object.entries(hooks)) {
     for (const entry of entries) {
       const handlers = entry.hooks.map(handler => [HOOK_COMMAND.exec(handler.command)?.[1], handler])
         .filter(([file]) => file && !PC_ONLY_HOOKS.has(file))
-        .map(([file, handler]) => ({ ...handler, command: 'node', args: [LAUNCHER_ARGUMENT, file] }));
+        .map(([file, handler]) => ({ ...handler, command: `${LAUNCHER_COMMAND} ${file}` }));
       if (handlers.length > 0) (result[event] ??= []).push({ ...entry, hooks: handlers });
     }
   }
   if (hasSetup) {
-    const setup = { type: 'command', command: 'node', args: [LAUNCHER_ARGUMENT, 'setup'], timeout: SETUP_HOOK_TIMEOUT_S };
+    const setup = { type: 'command', command: `${LAUNCHER_COMMAND} setup`, timeout: SETUP_HOOK_TIMEOUT_S };
     (result.SessionStart ??= []).push({ matcher: 'startup|resume', hooks: [setup] });
   }
   return result;
 }
 
-const isOwnHookEntry = entry => (entry.hooks ?? []).some(handler => (handler.args ?? []).includes(LAUNCHER_ARGUMENT));
+// in the command, or in the `args` of an install before 2027-01-01
+const isOwnHookEntry = entry => (entry.hooks ?? []).some(handler => [handler.command, ...(handler.args ?? [])].some(text => String(text).includes(LAUNCHER_PATH)));
 
 // The repo's own settings stay: its keys win, its deny rules and hooks are kept beside ours.
 export function mergeSettings(existing, source, hasSetup) {
