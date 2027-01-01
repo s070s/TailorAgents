@@ -46,8 +46,8 @@ Contents:
 |---|---|
 | To be asked | `.\install.ps1` in a console: 1 this PC, 2 repos, 3 both |
 | This PC: the set-up works in every project here | `.\install.ps1 -Clients claude` ([Common installs](#common-installs)) |
-| A repo: the set-up is fitted to it and goes along to a cloud session and to other PCs (Claude Code) | `.\install.ps1 -Repo "C:\path\to\repo"` ([Repos](#repos-the-set-up-inside-a-repo)) |
-| Both in one run | `.\install.ps1 -Scope Both -Clients claude -Repo "C:\path\to\repo"` |
+| A repo: the set-up is fitted to it and goes along to a cloud session and to other PCs | `.\install.ps1 -Repo "C:\path\to\repo"` ([Repos](#repos-the-set-up-inside-a-repo)) |
+| Both in one run, for the same assistants | `.\install.ps1 -Scope Both -Clients claude -Repo "C:\path\to\repo"` |
 
 The set-up on this PC wins: the hooks a repo carries do nothing here while it is installed.
 
@@ -120,7 +120,7 @@ pwsh -NoProfile -NonInteractive -ExecutionPolicy Bypass -File .\install.ps1 -Cli
 
 ### Repos: the set-up inside a repo
 
-A Claude Code cloud session starts on a fresh Linux machine that sees only the repo, never your PC's `~/.claude`. This puts a fitted copy of the Claude Code set-up into the repo's `.claude` folder; it also works on a PC without the set-up of this repo.
+A Claude Code cloud session starts on a fresh Linux machine that sees only the repo, never your PC's `~/.claude`. This puts a fitted copy of the set-up into the repo; it also works on a PC without the set-up of this repo. A repo gets Claude Code unless you name other assistants.
 
 See first what would change:
 ```powershell
@@ -142,16 +142,17 @@ pwsh -NoProfile -ExecutionPolicy Bypass -File .\uninstall.ps1 -Repo "C:\path\to\
 | Option | What it does |
 |---|---|
 | `-Repo <folders>` / `all` | The repos. `all` is the list in `%LOCALAPPDATA%\TailorAgents\repos.json`, which never leaves this PC; a folder that is gone is named and skipped |
+| `-Clients claude,copilot` / `all` | The repo's assistants. Left out: the repo's saved choice; the first time a console asks, and elsewhere it is `claude`. One that is no longer named is taken out |
 | `-Packs dotnet,aspnet` | The technology parts; `core` always comes along. Left out: the repo's saved choice; the first time they are proposed from its files, and a console asks you to confirm |
 | `-Workflow test_scope=related,push=auto` | The repo's `/workflow` settings (`.agents/project/workflow.json`). Left out: a console asks for a repo that has none, else nothing changes |
 | `-Git Ask` / `None` / `Commit` | `Ask` (the default in a console) offers a commit of the set-up's files, then a push; `Commit` only commits; `None` (the default elsewhere) prints the command for later |
 | `-DryRun` | Names the counts and the files that would be left alone; writes nothing |
 
-- An update changes what nobody changed, removes what is no longer chosen, and names each file it left alone because the repo changed it or had its own. Of `.claude/settings.json` and `.mcp.json` it touches only the values an install added.
+- An update changes what nobody changed, removes what is no longer chosen, and names each file it left alone because the repo changed it or had its own. Of `.claude/settings.json`, `.mcp.json` and `AGENTS.md` it touches only what an install added.
 - The commit holds the set-up's files and nothing else. There is none when other files are staged already, when a shared file also holds changes of yours that are not committed, or when Git ignores `.claude`. A push happens only after a yes in a console, never forced, and first names the other commits it would take along.
-- The choice of parts is `.claude/tailor-agents.json`:
+- The choice of parts is `.claude/tailor-agents.json`, whatever the assistants are:
   ```json
-  { "packs": ["core", "dotnet", "aspnet"], "skills": ["system-design"], "without": ["tdd"], "setup": {} }
+  { "clients": ["claude"], "packs": ["core", "dotnet", "aspnet"], "skills": ["system-design"], "without": ["tdd"], "setup": {} }
   ```
   The packs are in `clients/claude/repo/packs.json`: `core`, `dotnet`, `aspnet`, `node`, `web`, `react`, `nextjs`, `client-site`, `python`, `game`, `web-game`, `godot`, `unity`, `planning`. `skills`, `agents`, `guides` and `rules` add single parts, `without` takes names out. `setup` holds `NODE_MAJOR` (pack `node` or `web-game`) and `GODOT_VERSION` (pack `godot`). `client-site` and `planning` are never proposed: no file shows them.
 - `"pushDeploys": true` in that file marks a repo whose push changes a live site: the push question then wants the repo's name instead of a yes.
@@ -159,7 +160,24 @@ pwsh -NoProfile -ExecutionPolicy Bypass -File .\uninstall.ps1 -Repo "C:\path\to\
 - The hooks run in a cloud session and on a PC without the set-up of this repo; there they copy their scripts into `~/.claude`, never over a file of yours. On a PC that has it they do nothing, and it skips the repo's copy of the rules (`claudeMdExcludes` in the git-ignored `.claude/settings.local.json`).
 - With `push=auto` in the repo's `.agents/project/workflow.json` a cloud session pushes its own working branch without a question. A push to the main branch, a forced one or any other form still asks.
 - `.claude/cloud-setup.sh` installs what the cloud machine lacks: the .NET SDK of `global.json` with Roslynator, another Node version, or Godot. For .NET, add `builds.dotnet.microsoft.com` and `ci.dot.net` to the allowed domains of the cloud environment, and `learn.microsoft.com` for the Microsoft documentation server; for Godot, `downloads.godotengine.org` when GitHub's download is refused. The session start says what is missing.
-- Hooks load only in a session with this one repo. Programs that need Windows or a licence (WPF, the Unity editor) do not run there.
+- Claude Code's hooks load only in a session with this one repo. Programs that need Windows or a licence (WPF, the Unity editor) do not run there.
+
+What each assistant gets, and where its guards run. Each one adds another copy of the chosen skills to the repo.
+
+| Assistant | Files | Guards on a PC | Cloud |
+|---|---|---|---|
+| Claude Code | `.claude/`, `.mcp.json` | yes | yes |
+| GitHub Copilot | `.github/skills`, `agents`, `instructions`, `hooks`, `tailor-agents`; `.mcp.json` | after you trust the folder | the Bash form of the hooks is there; not tried in a real cloud run |
+| OpenCode | `.opencode/` | yes | it has no cloud sessions |
+| OpenAI Codex | `.agents/skills`, `.codex/`, a marked block in `AGENTS.md` that names its rules file | after you trust the repo and approve the hooks with `/hooks` | skills and rules; its cloud reportedly runs no repo hooks |
+
+- Each assistant's guards do nothing on a PC that has the set-up of this repo for that assistant; elsewhere they copy their scripts into its config folder, never over a file of yours.
+- An `.opencode/opencode.json`, `.codex/config.toml` or `.codex/hooks.json` the repo already has is left alone and named; that assistant then lacks what the file would have switched on.
+- Beside the set-up on a PC, Codex lists the skills of both, Copilot loads its rules twice and prefers your global helper over the repo's helper of the same name.
+- Left out: OpenCode's `/commands`, and Copilot's `copilot-setup-steps.yml` (a GitHub Actions file that installs tools on its cloud machine).
+
+Removal and the engine:
+
 - `uninstall.ps1 -Repo` removes the installed files nobody changed and the values an install added. Files the repo changed, its project profile and its workflow settings stay and are named. An install from before 2027-01-01 recorded no values: there the values equal to ours go.
 - `tools/install-repo.mjs` does the work and runs on its own too, for example without PowerShell; its first lines name its options.
 

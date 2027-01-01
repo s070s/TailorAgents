@@ -54,7 +54,7 @@ const remoteHead = folder => git(folder, 'ls-remote', 'origin', 'main').slice(0,
 function runAsked(layout, answers, command) {
   const script = [
     "$ErrorActionPreference = 'Stop'; Set-StrictMode -Version 3.0",
-    `$RepoDir = ${quotePwsh(REPO_DIR)}; $TreeDir = ''; $DryRun = $false; $Timestamp = 'test'`,
+    `$RepoDir = ${quotePwsh(REPO_DIR)}; $TreeDir = ''; $DryRun = $false; $Timestamp = 'test'; $KnownClients = @('claude', 'opencode', 'copilot', 'codex')`,
     '$Issues = [System.Collections.Generic.List[string]]::new()',
     '$Counts = [ordered]@{ created = 0; replaced = 0; backedUp = 0; unchanged = 0 }',
     ". (Join-Path $RepoDir 'installer\\common.ps1'); . (Join-Path $RepoDir 'installer\\repos.ps1')",
@@ -100,8 +100,9 @@ test('-Git Commit commits the set-up of several repos and never pushes', options
   const folders = ['one', 'two'].map(name => makeRepo(layout, name));
   const heads = folders.map(remoteHead);
   fs.writeFileSync(path.join(folders[0], 'App.sln'), 'being edited\n');
-  const result = run(layout, INSTALL, '-Repo', folders.join(','), '-Packs', 'python', '-Git', 'Commit');
+  const result = run(layout, INSTALL, '-Repo', folders.join(','), '-Packs', 'python', '-Clients', 'claude,codex', '-Git', 'Commit');
   assert.equal(result.status, 0, result.output);
+  assert.deepEqual(readJson(path.join(folders[0], ...CHOICE)).clients, ['claude', 'codex']);
   assert.equal(git(folders[0], 'status', '--porcelain'), ' M App.sln\n');
   assert.equal(git(folders[1], 'status', '--porcelain'), '');
   assert.deepEqual(readJson(path.join(folders[1], ...CHOICE)).packs, ['core', 'python']);
@@ -119,7 +120,7 @@ test('wrong parameters and folders stop before anything is written', options, ()
     [['-Scope', 'Repo'], /needs -Repo/],
     [['-Scope', 'Pc', '-Repo', folder], /-Repo goes with/],
     [['-Clients', 'claude', '-Packs', 'dotnet'], /go with -Repo/],
-    [['-Repo', folder, '-Clients', 'codex'], /Claude Code set-up only/],
+    [['-Repo', folder, '-Clients', 'cursor'], /no client cursor/],
     [['-Repo', folder, '-Git', 'Ask'], /needs a console/],
     [['-Repo', folder, '-Packs', 'dotnett'], /no pack dotnett/],
     [['-Repo', folder, '-Workflow', 'push=maybe'], /workflow settings/],
@@ -165,11 +166,13 @@ test('uninstall.ps1 -Repo takes the set-up out, keeps the repo\'s own files and 
 test('console: the scope, the repo, its parts, the workflow, then commit and push', options, () => {
   const layout = freshHome();
   const folder = makeRepo(layout, 'one');
-  const command = "if ((Resolve-InstallScope '' @() $false) -ne 'Repo') { throw 'scope' }; Install-RepoSet @(Read-RepoChoice) @() @() ''";
-  const result = runAsked(layout, ['2', 'nowhere', folder, '2', 'dotnett', 'dotnet, web', 'y', 'y'], command);
+  const command = "if ((Resolve-InstallScope '' @() $false) -ne 'Repo') { throw 'scope' }; Install-RepoSet @(Read-RepoChoice) @() @() @() ''";
+  const result = runAsked(layout, ['2', 'nowhere', folder, '2', 'cursor', 'claude copilot', 'dotnett', 'dotnet, web', 'y', 'y'], command);
   assert.equal(result.status, 0, result.output);
   assert.match(result.output, /found dotnet \(App\.sln\)/);
   assert.match(result.output, /no part dotnett/);
+  assert.match(result.output, /no assistant cursor/);
+  assert.ok(fs.existsSync(path.join(folder, '.github', 'hooks', 'tailor-agents.json')));
   assert.match(result.output, /pushed to origin\/main/);
   assert.doesNotMatch(result.output, /left over|issue:/);
   assert.deepEqual(readJson(path.join(folder, ...CHOICE)).packs, ['core', 'dotnet', 'web']);
@@ -183,7 +186,7 @@ test('console: a push names other commits, and a live site asks for the repo\'s 
   const head = remoteHead(folder);
   git(folder, 'commit', '-q', '--allow-empty', '-m', 'not pushed yet');
   writeJson(path.join(folder, ...CHOICE), { packs: ['core'], pushDeploys: true });
-  const command = `Install-RepoSet @(${quotePwsh(folder)}) @() @('push=auto') ''`;
+  const command = `Install-RepoSet @(${quotePwsh(folder)}) @() @() @('push=auto') ''`;
   const refused = runAsked(layout, ['y', 'y'], command);
   assert.match(refused.output, /also holds 1 earlier commit[\s\S]*not pushed yet/);
   assert.match(refused.output, /REDEPLOYS THE LIVE SITE/);
@@ -200,7 +203,7 @@ test('console: own edits in a shared file are never committed', options, () => {
   const layout = freshHome();
   const folder = makeRepo(layout, 'one', { 'App.sln': '', '.claude/settings.json': '{}' });
   fs.writeFileSync(path.join(folder, '.claude', 'settings.json'), '{"env":{"MINE":"1"}}');
-  const result = runAsked(layout, ['1'], `Install-RepoSet @(${quotePwsh(folder)}) @('core') @() ''`);
+  const result = runAsked(layout, ['1'], `Install-RepoSet @(${quotePwsh(folder)}) @('claude') @('core') @() ''`);
   assert.match(result.output, /not committed, \.claude\/settings\.json also holds changes of your own/);
   assert.equal(git(folder, 'rev-list', '--count', 'HEAD').trim(), '1');
 });

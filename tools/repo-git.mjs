@@ -29,10 +29,11 @@ export function commitFiles(repoDir, names, message) {
   const staged = stagedFiles(repoDir);
   if (staged.length > 0) return { reason: `other changes are staged already (${staged.slice(0, 3).join(', ')}${staged.length > 3 ? ', ...' : ''})` };
   const wanted = new Set(names);
+  const topFolders = [...new Set(names.map(name => name.split('/')[0]))];
   // an ignore rule such as *.cjs may hide a single file of the install; those are added by name
   const changed = [
     ...gitLines(repoDir, ['diff', '--name-only', '-z']),
-    ...gitLines(repoDir, ['ls-files', '--others', '-z', '--', '.claude', '.agents', '.mcp.json']),
+    ...gitLines(repoDir, ['ls-files', '--others', '-z', '--', ...topFolders]),
   ].filter(name => wanted.has(name));
   if (changed.length === 0) return { reason: 'nothing to commit' };
   const added = runGit(repoDir, ['--literal-pathspecs', 'add', '-f', '-A', '--pathspec-from-file=-', '--pathspec-file-nul'], changed.join('\0'));

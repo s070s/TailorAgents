@@ -1,6 +1,6 @@
 # The set-up inside repos, for install.ps1 and uninstall.ps1 (-Repo, -Scope). The files themselves are the work of
 # tools/install-repo.mjs; here are the questions, this PC's list of repos and the Git step. Dot-sourced after common.ps1;
-# reads $RepoDir, $DryRun, $Issues, $Counts and $Timestamp of the caller.
+# reads $RepoDir, $KnownClients, $DryRun, $Issues, $Counts and $Timestamp of the caller.
 
 $RepoListFileName = 'repos.json'
 $RepoChoiceFile = '.claude\tailor-agents.json'
@@ -9,6 +9,11 @@ $RepoFolderInPlan = 'all'
 # what most repos want: the change's own tests, and a cloud session that pushes its own branch by itself
 $CloudWorkflow = 'test_scope=related,push=auto'
 $MaxListedCommits = 5
+# what a person still does in an assistant before the repo's guards run there
+$RepoClientSteps = [ordered]@{
+    copilot = 'Copilot: open the repo once and trust the folder. Optional, for tools on the machine of its cloud agent: a GitHub Actions file .github/workflows/copilot-setup-steps.yml, which is not written here'
+    codex   = 'Codex: open the repo once, trust it and approve its hooks with /hooks'
+}
 
 # --- this PC's list of repos
 
@@ -131,7 +136,21 @@ function Write-KeptFile($Result) {
     foreach ($name in @($Result['kept'])) { Write-Output "kept (the repo's own): $name" }
 }
 
-# --- parts and workflow
+# --- clients, parts and workflow
+
+# The clients for --clients: -Clients, else for a repo without a choice yet a question in a console; '' keeps the choice.
+function Resolve-RepoClient([string]$Folder, [string[]]$Clients) {
+    if ($Clients) { return @($Clients | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim().ToLowerInvariant() } | Where-Object { $_ }) -join ',' }
+    if ((Test-Path -LiteralPath (Join-Path $Folder $RepoChoiceFile)) -or -not (Test-InteractiveConsole)) { return '' }
+    for (;;) {
+        $answer = (Read-Host -Prompt "Assistants for $(Split-Path -Leaf $Folder): $($KnownClients -join ', ') or all, comma-separated [claude]").Trim().ToLowerInvariant()
+        if (-not $answer) { return '' }
+        $names = @($answer -split '[,\s]+' | Where-Object { $_ })
+        $unknown = @($names | Where-Object { $_ -notin @($KnownClients) + 'all' })
+        if ($unknown.Count -eq 0) { return $names -join ',' }
+        "no assistant $($unknown -join ', ')" | Out-Host
+    }
+}
 
 # The packs for --packs: -Packs, else for a repo without a choice yet what its files show, confirmed in a console.
 function Resolve-RepoPack([string]$Folder, [string[]]$Packs) {
@@ -205,7 +224,7 @@ function Complete-RepoGit([string]$Folder, $Result, [string]$Git) {
     $name = Split-Path -Leaf $Folder
     if ($DryRun) { return }
     if ($Result['commitBlock']) { Write-Output "$name`: not committed, $($Result['commitBlock']): commit it yourself"; return }
-    $changes = Invoke-RepoGit $Folder @('status', '--porcelain', '--', '.claude', '.agents', '.mcp.json')
+    $changes = Invoke-RepoGit $Folder @('status', '--porcelain', '--', '.claude', '.agents', '.github', '.opencode', '.codex', '.mcp.json', 'AGENTS.md')
     if ($changes.ok -and $changes.lines.Count -eq 0) { Write-Output "$name`: nothing to commit"; return }
     $isAsking = $Git -eq 'Ask' -or (-not $Git -and (Test-InteractiveConsole))
     if ($Git -ne 'Commit' -and -not ($isAsking -and (Read-YesNo "$name`: commit the set-up's files (only those)?"))) {
@@ -225,7 +244,7 @@ function Assert-GitChoice([string]$Git) {
 
 # --- install and removal
 
-function Install-RepoSet([string[]]$Folders, [string[]]$Packs, [string[]]$Workflow, [string]$Git) {
+function Install-RepoSet([string[]]$Folders, [string[]]$Clients, [string[]]$Packs, [string[]]$Workflow, [string]$Git) {
     Assert-ScratchRepo $Folders
     $workflowFile = { param($folder) Test-Path -LiteralPath (Join-Path $folder $RepoWorkflowFile) }
     $newRepos = @($Folders | Where-Object { -not (& $workflowFile $_) })
@@ -234,12 +253,15 @@ function Install-RepoSet([string[]]$Folders, [string[]]$Packs, [string[]]$Workfl
     foreach ($folder in $Folders) {
         Write-Output "=== $folder$(if ($DryRun) { ' (dry run)' })"
         try {
+            $clientText = Resolve-RepoClient $folder $Clients
             $arguments = @('--packs', (Resolve-RepoPack $folder $Packs))
+            if ($clientText) { $arguments += @('--clients', $clientText) }
             if ($workflowText -and ($Workflow -or $folder -in $newRepos)) { $arguments += @('--workflow', $workflowText) }
             $result = Invoke-RepoTool $folder $arguments
             if ($result['error']) { $Issues.Add("$folder`: $($result['error'])"); continue }
-            Write-Output "$(if ($DryRun) { 'would write' } else { 'wrote' }) $($result['written']) files, $(if ($DryRun) { 'remove' } else { 'removed' }) $($result['removed']); $($result['skills']) skills, $($result['agents']) helpers; parts: $(@($result['packs']) -join ', ')"
+            Write-Output "$(if ($DryRun) { 'would write' } else { 'wrote' }) $($result['written']) files, $(if ($DryRun) { 'remove' } else { 'removed' }) $($result['removed']); $($result['skills']) skills, $($result['agents']) helpers; parts: $(@($result['packs']) -join ', '); for $(@($result['clients']) -join ', ')"
             Write-KeptFile $result
+            foreach ($client in $RepoClientSteps.Keys) { if ($client -in @($result['clients'])) { Write-Output $RepoClientSteps[$client] } }
             $done.Add($folder)
             Complete-RepoGit $folder $result $Git
         }
@@ -248,13 +270,11 @@ function Install-RepoSet([string[]]$Folders, [string[]]$Packs, [string[]]$Workfl
     Save-RepoList -Added @($done)
 }
 
-# After the last repo went, the copies its hooks made on a PC without the global set-up go too.
+# After the last repo went, the copies its hooks made on a PC without a global set-up go too.
 function Clear-RepoPcCopy {
     if ($DryRun -or (Test-PackagedProcess) -or @(Read-RepoList).Count -gt 0) { return }
-    $configDir = Get-ClientConfigDir (Read-ClientManifest 'claude')
-    if (Test-Path -LiteralPath (Join-Path $configDir $OwnManifestName)) { return }
     $result = @(Invoke-RepoScript 'install-repo.mjs' @('--remove-pc-copies', '--json'))[0]
-    if ($result['removed'] -gt 0) { Write-Output "removed $($result['removed']) copies from $configDir" }
+    if ($result['removed'] -gt 0) { Write-Output "removed $($result['removed']) copies from the assistants' config folders" }
     Write-KeptFile $result
 }
 

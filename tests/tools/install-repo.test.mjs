@@ -4,36 +4,11 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { choosePart, commitRepo, filterGuideTable, helperFacts, installRepo, removePcCopies, removeRepo } from '../../tools/install-repo.mjs';
+import { choosePart, commitRepo, removePcCopies, removeRepo } from '../../tools/install-repo.mjs';
+import { filterGuideTable, helperFacts } from '../../tools/repo-clients.mjs';
 import { cloudHooks, mergeSettings } from '../../tools/repo-settings.mjs';
-import { REPO_DIR, hookEnvironment, makeScratchTemp } from '../support/rendered-clients.mjs';
-
-const PACKS = JSON.parse(fs.readFileSync(path.join(REPO_DIR, 'clients', 'claude', 'repo', 'packs.json'), 'utf8'));
-const LOCK = '.claude/tailor-agents.lock.json';
-
-function git(repoDir, ...args) {
-  const result = spawnSync('git', ['-C', repoDir, ...args], { encoding: 'utf8' });
-  assert.equal(result.status, 0, result.stderr);
-  return result.stdout;
-}
-
-// A scratch repo with the given choice, and a scratch home without a config dir.
-function makeRepo(config, files = {}) {
-  const root = makeScratchTemp('install-repo');
-  const repoDir = path.join(root, 'repo');
-  const homeDir = path.join(root, 'home');
-  fs.mkdirSync(homeDir, { recursive: true });
-  fs.mkdirSync(repoDir);
-  git(repoDir, 'init', '-q', '-b', 'main');
-  const all = { '.claude/tailor-agents.json': JSON.stringify(config), ...files };
-  for (const [name, text] of Object.entries(all)) {
-    fs.mkdirSync(path.dirname(path.join(repoDir, name)), { recursive: true });
-    fs.writeFileSync(path.join(repoDir, name), text);
-  }
-  const read = name => fs.readFileSync(path.join(repoDir, name), 'utf8');
-  const has = name => fs.existsSync(path.join(repoDir, name));
-  return { root, repoDir, homeDir, read, has, install: options => installRepo(repoDir, { homeDir, ...options }) };
-}
+import { REPO_DIR, hookEnvironment } from '../support/rendered-clients.mjs';
+import { LOCK, PACKS, git, makeRepo } from '../support/scratch-repo.mjs';
 
 // A hook as Claude Code starts it from the repo's settings.json.
 function runHook(repo, hookFile, input, environment) {
@@ -312,13 +287,6 @@ test('choosing: lists add to the packs, `without` takes away', () => {
 });
 
 const CONFIG = '.claude/tailor-agents.json';
-const commitAll = repo => {
-  git(repo.repoDir, 'config', 'user.name', 't');
-  git(repo.repoDir, 'config', 'user.email', 't@example.invalid');
-  git(repo.repoDir, 'add', '-A');
-  git(repo.repoDir, 'commit', '-q', '-m', 'state');
-};
-const status = repo => git(repo.repoDir, 'status', '--porcelain', '--untracked-files=all');
 const write = (repo, name, text) => fs.writeFileSync(path.join(repo.repoDir, name), text);
 
 test('the packs of a run are written to the choice file; auto keeps an earlier choice', () => {
@@ -373,7 +341,7 @@ test('a removal leaves exactly the files and values of the repo', () => {
   fs.mkdirSync(path.join(repo.homeDir, '.claude'));
   fs.writeFileSync(path.join(repo.homeDir, '.claude', 'CLAUDE.md'), 'rules\n');
   fs.rmSync(path.join(repo.repoDir, CONFIG));
-  commitAll(repo);
+  repo.commitAll();
   repo.install({ packs: ['dotnet'] });
   const result = removeRepo(repo.repoDir);
   assert.deepEqual(result.kept, ['.claude/project-profile.md']);
@@ -381,7 +349,7 @@ test('a removal leaves exactly the files and values of the repo', () => {
     assert.deepEqual(JSON.parse(repo.read(name)), JSON.parse(own[name]), name);
     write(repo, name, own[name]);
   }
-  assert.equal(status(repo), '');
+  assert.equal(repo.status(), '');
   assert.ok(!repo.has('.claude/skills') && !repo.has('.claude/hooks') && !repo.has('.claude/settings.local.json'));
   assert.throws(() => removeRepo(repo.repoDir), /no set-up of TailorAgents/);
 });
@@ -395,17 +363,17 @@ test('a removal keeps and names a file the repo changed, and works for an instal
   assert.deepEqual(removeRepo(repo.repoDir, { dryRun: true }).kept, ['.claude/skills/orient/SKILL.md']);
   assert.ok(repo.has(LOCK), 'a dry run removes nothing');
   assert.deepEqual(removeRepo(repo.repoDir).kept, ['.claude/skills/orient/SKILL.md']);
-  assert.equal(status(repo), '?? .claude/skills/orient/SKILL.md\n');
+  assert.equal(repo.status(), '?? .claude/skills/orient/SKILL.md\n');
 });
 
 test('a commit holds the files of the install and nothing else', () => {
   const repo = makeRepo({ packs: ['core'] }, { '.gitignore': '*.cjs\n', 'README.md': 'x\n' });
-  commitAll(repo);
+  repo.commitAll();
   write(repo, 'README.md', 'being edited\n');
   write(repo, 'new.txt', 'mine\n');
   assert.equal(repo.install({ workflow: ['push=auto'] }).commitBlock, null);
   assert.ok(commitRepo(repo.repoDir).committed);
-  assert.equal(status(repo), ' M README.md\n?? new.txt\n');
+  assert.equal(repo.status(), ' M README.md\n?? new.txt\n');
   const committed = git(repo.repoDir, 'ls-files');
   for (const name of ['.claude/hooks/cloud-hook.cjs', '.agents/project/workflow.json', LOCK]) assert.ok(committed.includes(name), name);
   assert.match(commitRepo(repo.repoDir).reason, /nothing to commit/);
@@ -415,16 +383,16 @@ test('a commit holds the files of the install and nothing else', () => {
   fs.appendFileSync(path.join(repo.repoDir, changed), 'own line\n');
   repo.install({ packs: ['game'] });
   assert.ok(commitRepo(repo.repoDir).committed);
-  assert.equal(status(repo), ` M ${changed}\n M README.md\n?? new.txt\n`);
+  assert.equal(repo.status(), ` M ${changed}\n M README.md\n?? new.txt\n`);
   removeRepo(repo.repoDir);
   assert.ok(commitRepo(repo.repoDir).committed);
-  assert.equal(status(repo), ` M ${changed}\n M README.md\n?? new.txt\n`);
+  assert.equal(repo.status(), ` M ${changed}\n M README.md\n?? new.txt\n`);
   assert.doesNotMatch(git(repo.repoDir, 'ls-files'), /settings\.json|cloud-hook|lock/);
 });
 
 test('no commit: staged changes, own edits in a shared file, a folder git ignores', () => {
   const staged = makeRepo({ packs: ['core'] }, { 'README.md': 'x\n' });
-  commitAll(staged);
+  staged.commitAll();
   write(staged, 'README.md', 'y\n');
   git(staged.repoDir, 'add', 'README.md');
   staged.install();
@@ -432,7 +400,7 @@ test('no commit: staged changes, own edits in a shared file, a folder git ignore
   assert.equal(git(staged.repoDir, 'diff', '--cached', '--name-only'), 'README.md\n');
 
   const edited = makeRepo({ packs: ['core'] }, { '.claude/settings.json': '{}' });
-  commitAll(edited);
+  edited.commitAll();
   write(edited, '.claude/settings.json', '{"env":{"MINE":"1"}}');
   assert.match(edited.install().commitBlock, /settings\.json also holds changes of your own/);
   assert.match(edited.install().commitBlock, /settings\.json/, 'a second run still says so');
@@ -448,6 +416,6 @@ test('the copies on a PC go again, without the ones edited there', () => {
   runHook(repo, 'session-start.js', { hook_event_name: 'SessionStart', source: 'startup' });
   fs.appendFileSync(configFile(repo, 'hooks/cc/stop.js'), '// edited\n');
   writeConfigFile(repo, 'mine.txt', 'mine\n');
-  assert.deepEqual(removePcCopies({ homeDir: repo.homeDir }).kept, ['hooks/cc/stop.js']);
+  assert.deepEqual(removePcCopies({ homeDir: repo.homeDir }).kept, [configFile(repo, 'hooks/cc/stop.js')]);
   assert.deepEqual(fs.readdirSync(configFile(repo, '.')).toSorted(), ['hooks', 'mine.txt']);
 });

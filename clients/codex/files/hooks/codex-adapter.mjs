@@ -62,6 +62,9 @@ const HOOKS_DIR = path.dirname(fileURLToPath(import.meta.url));
 const GUARDS_DIR = path.join(HOOKS_DIR, 'cc');
 export const CONFIG_DIR = path.dirname(HOOKS_DIR);
 const OWN_CONFIG_DIR_ENV = 'CODEX_HOME';
+// The folder whose rules/ Codex prompts by: a repo's own .codex when the guards run from a repo's set-up
+// (tools/repo-launcher/launch.cjs)
+const RULES_ROOT = process.env.TAILOR_AGENTS_REPO_CONFIG || CONFIG_DIR;
 // The rules file name, for the hint (codex-asks.mjs holds the same name; this one is here so the hint exists even when
 // that module cannot load).
 const RULES_FILE_NAME = 'rules/tailor-agents.rules';
@@ -546,7 +549,7 @@ function patchDeletion(patchText, directory) {
   const commands = asks.scriptCommands(command);
   const isOneWord = commands !== null && commands.length === 1 && commands[0].length === 2;
   // one Remove-Item form names one file, so several deleted files go through the chat
-  const prefixes = asks.installedPrefixes(CONFIG_DIR);
+  const prefixes = asks.installedPrefixes(RULES_ROOT);
   let use = 'ask the user in chat to delete it (no plain Remove-Item form of this path reaches Codex\'s prompt)';
   if (prefixes === null) use = `ask the user in chat to delete it (${RULES_FILE_NAME} is missing: install.ps1 -Clients codex writes it again)`;
   else if (isOneWord && targets.length === 1 && asks.isCovered(command, prefixes)) use = `run \`${command}\` as a plain command so Codex asks the user`;
@@ -707,7 +710,7 @@ function preShell(payload, guardBase) {
   if (verdict.kind === 'allow' && !checked.runsPatch) rememberAllowedCall(payload.session_id, checked.fingerprint);
   if (verdict.kind === 'ask') {
     // Codex matches no prompt rule for an argv list or for write_stdin text, so no rule covers them
-    const prefixes = isStdin || isListCommand(payload.tool_input) ? [] : asks.installedPrefixes(CONFIG_DIR);
+    const prefixes = isStdin || isListCommand(payload.tool_input) ? [] : asks.installedPrefixes(RULES_ROOT);
     const answer = askAnswer(command, verdict.reason, prefixes);
     if (answer) return answer;
   }

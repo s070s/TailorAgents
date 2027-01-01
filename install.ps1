@@ -199,11 +199,11 @@ function Write-NewIssue {
 }
 
 # The repo part of a run; the repos are named (or asked for) before anything is written.
-function Invoke-RepoInstall([string[]]$Folders) {
+function Invoke-RepoInstall([string[]]$Folders, [string[]]$RepoClients) {
     try {
         [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
         Assert-RepoProgram
-        Install-RepoSet $Folders $Packs $Workflow $Git
+        Install-RepoSet -Folders $Folders -Clients $RepoClients -Packs $Packs -Workflow $Workflow -Git $Git
     }
     finally {
         Write-NewIssue
@@ -269,12 +269,11 @@ function Install-Client([string]$Client) {
 $repoFolders = @()
 if ($Scope -ne 'Pc') {
     Assert-GitChoice $Git
-    if ($Clients -and $Scope -eq 'Repo' -and (@($Clients | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() }) -ne 'claude')) { throw 'a repo gets the Claude Code set-up only: leave -Clients out, or use -Scope Both' }
     $repoFolders = @(if ($Repo) { Resolve-RepoName $Repo } elseif (Test-InteractiveConsole) { Read-RepoChoice } else { throw "-Scope $Scope needs -Repo in a non-interactive run" })
     Assert-ScratchRepo $repoFolders
 }
 if ($Scope -eq 'Repo') {
-    Invoke-RepoInstall $repoFolders
+    Invoke-RepoInstall $repoFolders $Clients
     Exit-OnIssue
     return
 }
@@ -400,7 +399,7 @@ Write-NewIssue
 if ($Scope -eq 'Both') {
     # Node and Git may have come with this run
     Add-RegistryPathToSession
-    Invoke-RepoInstall $repoFolders
+    Invoke-RepoInstall $repoFolders $Clients
 }
 elseif (-not $DryRun -and (Test-InteractiveConsole) -and 'claude' -in $requestedClients -and @(Read-RepoList).Count -gt 0) {
     if (Read-YesNo "Update the set-up inside your $(@(Read-RepoList).Count) repo(s) too?") { Invoke-RepoInstall @(Get-RememberedRepo) }

@@ -543,7 +543,9 @@ function machineRules() {
 // Whether Copilot loads an `applyTo: "**"` instructions file before any file is in context is not verified
 // (CLIENT-FACTS), so the start note names the global rules file as required reading.
 function globalRulesNote() {
-  const rulesPath = path.join(CONFIG_DIR, 'instructions', GLOBAL_RULES_FILE).replaceAll('\\', '/');
+  // a repo's own .github when the guards run from a repo's set-up (tools/repo-launcher/launch.cjs)
+  const rulesRoot = process.env.TAILOR_AGENTS_REPO_CONFIG || CONFIG_DIR;
+  const rulesPath = path.join(rulesRoot, 'instructions', GLOBAL_RULES_FILE).replaceAll('\\', '/');
   return `global rules: ${rulesPath} (read it now unless it is already in your context)`;
 }
 

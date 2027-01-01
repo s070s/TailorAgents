@@ -135,3 +135,7 @@ Read from the OpenCode 2 docs pages named on 2026-11-24, then probed on 2026-11-
 | Tool ids `todoread` and `invalid` (OpenCode's own, passed unguarded); `session.text.ended` still sent on 2.3 with a `text` field (section 5 records it for 2.0.29). | not recorded for 2.3 |
 | A share link holds `opencode.ai/s/` (an attribution pattern of `hooks/cc/client.json`). | not recorded |
 | `OPENCODE_GIT_BASH_PATH` names Git Bash for the scripts (`gitBashEnv` of `hooks/cc/client.json`): a variable of the old OptimizeOpenCodeForPc scripts (`.agents/project/DESIGN.md`, "Measured differences between A and B", scripts); whether OpenCode itself reads it is not recorded. | not recorded |
+
+## 12. The set-up inside a repo (run 2027-01-01)
+
+`opencode run --standalone` of 2.6.5 against a local mock model, in a scratch repo with `install-repo.mjs --clients all` and scratch `XDG_*` folders: the rules file named in `.opencode/opencode.json` (`instructions`), the skills, the agents and the MCP server of `.opencode/` reached the model, and the plugin `.opencode/plugins/tailor-agents.js` refused a secret read and turned `git push` into a permission question.

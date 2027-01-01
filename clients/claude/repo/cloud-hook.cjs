@@ -3,15 +3,14 @@
 // set-up. With that one (repo-files.json in the config dir, which install.ps1 writes) the same hooks run from there, and
 // this file does nothing. Usage (from .claude/settings.json): node -e "require('<this file>')" <hook file in hooks/cc> | setup
 // session-start.js first puts the scripts where the rules and skills name them (~/.claude). In the cloud that folder is
-// the session's own; on a PC a file that this launcher did not write, or that changed since, is never replaced
-// (tailor-agents/from-repo.json there records what it wrote). Cloud only: `setup` runs .claude/cloud-setup.sh, which
+// the session's own; on a PC copy-parts.cjs never replaces a file of the person. Cloud only: `setup` runs .claude/cloud-setup.sh, which
 // installs the repo's toolchain, and with `push=auto` in the repo's workflow file the session's own branch is pushed
 // without a question: pre-bash.js asks before every push. Everything else it asks or refuses stays.
 const { spawnSync } = require('child_process');
-const crypto = require('crypto');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { PROFILE_FILE, copyParts, profileText } = require('./copy-parts.cjs');
 
 const CLAUDE_DIR = path.resolve(__dirname, '..');
 const CONFIG_DIR = process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude');
@@ -19,8 +18,6 @@ const CONFIG_DIR = process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.cl
 const COPIED_FOLDERS = [['hooks', 'hooks'], ['scripts', 'scripts'], ['tailor-agents/project', 'project']];
 const SKILLS_FOLDER = 'tailor-agents/skills';
 const SKILLS_LINK = path.join(CONFIG_DIR, SKILLS_FOLDER);
-const PC_RECORD = path.join(CONFIG_DIR, 'tailor-agents', 'from-repo.json');
-const PROFILE_FILE = 'pc-profile.json';
 const IS_CLOUD = process.env.CLAUDE_CODE_REMOTE === 'true';
 // install.ps1's own record of a finished global set-up
 const HAS_GLOBAL_SETUP = fs.existsSync(path.join(CONFIG_DIR, 'repo-files.json'));
@@ -30,7 +27,6 @@ const SETUP = 'setup';
 // below the hook's own timeout in settings.json, so the note is still printed
 const SETUP_TIMEOUT_MS = 280000;
 const SETUP_NOTE_LINES = 8;
-const BYTES_PER_GB = 1024 ** 3;
 // one plain command and nothing else: no force, no other remote, no source:target, no chain
 const PLAIN_BRANCH_PUSH = /^git push (?:(?:-u|--set-upstream) )?origin ([\w][\w./-]*)$/;
 const PROTECTED_BRANCHES = ['main', 'master'];
@@ -42,56 +38,12 @@ function linkSkills() {
   fs.symlinkSync(path.join(CLAUDE_DIR, 'skills'), SKILLS_LINK, 'junction');
 }
 
-function profileText() {
-  const profile = {
-    threads: os.cpus().length, ramGb: Math.round(os.totalmem() / BYTES_PER_GB), heavySlots: 1, freeRamFloorGb: 2,
-  };
-  return `${JSON.stringify(profile, null, 2)}\n`;
-}
-
 function prepareCloudConfigDir() {
   for (const [source, target] of COPIED_FOLDERS) {
     fs.cpSync(path.join(CLAUDE_DIR, source), path.join(CONFIG_DIR, target), { recursive: true, force: true });
   }
   linkSkills();
   fs.writeFileSync(path.join(CONFIG_DIR, PROFILE_FILE), profileText());
-}
-
-const hashOf = content => crypto.createHash('sha256').update(content).digest('hex');
-
-function readPcRecord() {
-  try {
-    return JSON.parse(fs.readFileSync(PC_RECORD, 'utf8')).files ?? {};
-  } catch {
-    return {};
-  }
-}
-
-// The same files for a PC: copies, not a link, because two repos may be open at once.
-function preparePcConfigDir() {
-  const files = new Map([[PROFILE_FILE, Buffer.from(profileText())]]);
-  for (const [source, target] of [...COPIED_FOLDERS, ['skills', SKILLS_FOLDER]]) {
-    const sourceDir = path.join(CLAUDE_DIR, source);
-    for (const entry of fs.readdirSync(sourceDir, { recursive: true, withFileTypes: true })) {
-      if (!entry.isFile()) continue;
-      const filePath = path.join(entry.parentPath, entry.name);
-      files.set(path.join(target, path.relative(sourceDir, filePath)).replace(/\\/g, '/'), fs.readFileSync(filePath));
-    }
-  }
-  const record = readPcRecord();
-  const before = JSON.stringify(record);
-  for (const [name, content] of files) {
-    const filePath = path.join(CONFIG_DIR, name);
-    const wanted = hashOf(content);
-    const current = fs.existsSync(filePath) ? hashOf(fs.readFileSync(filePath)) : null;
-    if (current !== null && current !== record[name]) continue;
-    if (current !== wanted) {
-      fs.mkdirSync(path.dirname(filePath), { recursive: true });
-      fs.writeFileSync(filePath, content);
-    }
-    record[name] = wanted;
-  }
-  if (JSON.stringify(record) !== before) fs.writeFileSync(PC_RECORD, `${JSON.stringify({ files: record }, null, 2)}\n`);
 }
 
 function runSetup() {
@@ -154,7 +106,7 @@ function main(hookFile) {
   if (hookFile === SESSION_START) {
     try {
       if (IS_CLOUD) prepareCloudConfigDir();
-      else preparePcConfigDir();
+      else copyParts(CONFIG_DIR, [...COPIED_FOLDERS, ['skills', SKILLS_FOLDER]].map(([source, target]) => [path.join(CLAUDE_DIR, source), target]));
     } catch (error) {
       console.log(`repo set-up: the TailorAgents scripts could not be put into ${CONFIG_DIR} (${error.message})`);
     }
