@@ -269,8 +269,9 @@ export function installRepo(repoDir, { dryRun = false, homeDir = os.homedir(), p
   const source = JSON.parse(claudeRender.get('settings.json').toString('utf8'));
   const read = name => readText(path.join(repoDir, name));
   const { texts, added } = sharedWithOurs(read, { clients, chosen, source, recorded: lock.added ?? recordOfSource(source, chosen.mcpServers) });
-  // AGENTS.md is the repo's alone unless our block is in it or comes now
-  const isOurs = name => name !== AGENTS_FILE || clients.includes('codex') || texts[name] !== read(name);
+  // a shared file without anything of ours is the repo's alone: its changes are no reason against a commit
+  const holdsOurs = { [SETTINGS_FILE]: clients.includes(CLAUDE), [MCP_FILE]: Object.keys(added.mcpServers).length > 0, [AGENTS_FILE]: clients.includes('codex') };
+  const isOurs = name => holdsOurs[name] || texts[name] !== read(name);
   const sharedFiles = [...Object.keys(texts).filter(isOurs), ...(workflow.length > 0 ? [WORKFLOW_FILE] : [])];
   const edited = sharedFiles.filter(name => hasOwnEdits(repoDir, name, lock));
   const result = {

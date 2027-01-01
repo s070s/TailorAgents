@@ -390,6 +390,17 @@ test('a commit holds the files of the install and nothing else', () => {
   assert.doesNotMatch(git(repo.repoDir, 'ls-files'), /settings\.json|cloud-hook|lock/);
 });
 
+test('a server file that holds nothing of ours is no reason against a commit', () => {
+  const own = '{\n  "mcpServers": { "mine": { "command": "node" } }\n}\n';
+  const repo = makeRepo({ packs: ['core'] }, { 'README.md': 'x' });
+  repo.commitAll();
+  fs.writeFileSync(path.join(repo.repoDir, '.mcp.json'), own);
+  assert.equal(repo.install().commitBlock, null);
+  assert.ok(commitRepo(repo.repoDir).committed);
+  assert.equal(repo.status(), '?? .mcp.json\n');
+  assert.equal(repo.read('.mcp.json'), own);
+});
+
 test('no commit: staged changes, own edits in a shared file, a folder git ignores', () => {
   const staged = makeRepo({ packs: ['core'] }, { 'README.md': 'x\n' });
   staged.commitAll();
